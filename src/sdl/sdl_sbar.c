@@ -44,6 +44,7 @@
 #include <86box/pcmcia.h>
 #include <86box/plat.h>
 #include <86box/indicator.h>
+#include <86box/keyboard.h>
 
 #include "sdl_icons.h"
 #include "sdl_sbar.h"
@@ -77,6 +78,11 @@ typedef struct {
 
 static sdl_sbar_pane_t sdl_sbar_panes[SDL_SBAR_MAX_PANES];
 static int             sdl_sbar_npanes = 0;
+
+/* Which lock lights show, and their state as last read. */
+static int     sdl_sbar_has_locks = 0;
+static int     sdl_sbar_has_kana  = 0;
+static uint8_t sdl_sbar_leds[SDL_SBAR_MAX_LEDS];
 
 static void
 sdl_sbar_add(indicator_kind_t kind, int index, sdl_icon_t icon, sdl_sbar_style_t style, int latched)
@@ -203,12 +209,27 @@ sdl_sbar_cdrom_shown(int i)
     return 1;
 }
 
+/* Like Qt's MainWindow::hasKanaLock(). */
+static int
+sdl_sbar_kana_shown(void)
+{
+    if (machine_get_kbd_device(machine) == &keyboard_ax_device)
+        return 1;
+
+    return machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD) && (keyboard_type == KEYBOARD_TYPE_AX);
+}
+
 void
 sdl_sbar_rebuild(void)
 {
     bus_owner_t sasi_owner;
 
     sdl_sbar_npanes = 0;
+
+    /* Lock lights, like Qt's: an AT or PS/2 keyboard has them. */
+    sdl_sbar_has_locks = machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD);
+    sdl_sbar_has_kana  = sdl_sbar_kana_shown();
+    memset(sdl_sbar_leds, 0, sizeof(sdl_sbar_leds));
 
     if (cassette_enable)
         sdl_sbar_add(IND_CASSETTE, 0, SDL_ICON_cassette, SDL_SBAR_STYLE_EMPTY_ACTIVE, 0);
@@ -297,7 +318,15 @@ sdl_sbar_rebuild(void)
 int
 sdl_sbar_poll(void)
 {
-    int changed = 0;
+    int     changed = 0;
+    uint8_t leds[SDL_SBAR_MAX_LEDS];
+
+    /* Num, Caps, Scroll, Kana: the order they show in. */
+    keyboard_get_states(&leds[1], &leds[0], &leds[2], &leds[3]);
+    if (memcmp(leds, sdl_sbar_leds, sizeof(leds)) != 0) {
+        memcpy(sdl_sbar_leds, leds, sizeof(leds));
+        changed = 1;
+    }
 
     for (int i = 0; i < sdl_sbar_npanes; i++) {
         sdl_sbar_pane_t *p      = &sdl_sbar_panes[i];
@@ -334,6 +363,24 @@ sdl_sbar_poll(void)
     }
 
     return changed;
+}
+
+int
+sdl_sbar_get_leds(int icons[SDL_SBAR_MAX_LEDS])
+{
+    static const sdl_icon_t on[SDL_SBAR_MAX_LEDS]  = { SDL_ICON_num_lock_on, SDL_ICON_caps_lock_on,
+                                                       SDL_ICON_scroll_lock_on, SDL_ICON_kana_lock_on };
+    static const sdl_icon_t off[SDL_SBAR_MAX_LEDS] = { SDL_ICON_num_lock_off, SDL_ICON_caps_lock_off,
+                                                       SDL_ICON_scroll_lock_off, SDL_ICON_kana_lock_off };
+    int n = 0;
+
+    for (int i = 0; i < SDL_SBAR_MAX_LEDS; i++) {
+        if ((i < 3) ? !sdl_sbar_has_locks : !sdl_sbar_has_kana)
+            continue;
+        icons[n++] = sdl_sbar_leds[i] ? on[i] : off[i];
+    }
+
+    return n;
 }
 
 int

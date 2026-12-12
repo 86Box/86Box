@@ -11,8 +11,9 @@
  *          The UI has its own ImGui context, separate from the OSD's, so
  *          the two keep their own fonts, styles and input state. For now it
  *          draws a status bar below the emulator image with the devices'
- *          icons at its left, like the Qt frontend's, and the emulation
- *          speed at its right. The bar takes no input.
+ *          icons at its left, like the Qt frontend's, and the keyboard's
+ *          emulation speed, the guest's refresh rate and the keyboard's lock
+ *          lights at its right. The bar takes no input.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
@@ -31,6 +32,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/plat.h>
+#include <86box/video.h>
 
 #include "sdl_icons.h"
 #include "sdl_imgui.h"
@@ -66,6 +68,11 @@ static std::atomic<int>  sdl_ui_speed { -1 };
 static std::atomic<bool> sdl_ui_panes_dirty { true };
 static std::atomic<bool> sdl_ui_poll_now { false };
 static Uint32            sdl_ui_last_poll = 0;
+
+/* The refresh rate is read once a second, like in Qt. */
+#define SDL_UI_HZ_INTERVAL 1000
+static Uint32            sdl_ui_last_hz   = 0;
+static char              sdl_ui_hz_text[64] = { 0 };
 
 void
 sdl_ui_init(void)
@@ -197,6 +204,24 @@ sdl_ui_poll_indicators(void)
         changed          = sdl_sbar_poll() || changed;
     }
 
+    if ((Uint32) (now - sdl_ui_last_hz) >= SDL_UI_HZ_INTERVAL) {
+        char hz[sizeof(sdl_ui_hz_text)];
+
+        sdl_ui_last_hz = now;
+        const monitor_t *mon = video_primary_monitor;
+        if ((mon == nullptr) || mon->mon_hide_refresh_rate)
+            hz[0] = '\0';
+        else if (mon->mon_dpms)
+            std::snprintf(hz, sizeof(hz), "Monitor in sleep mode");
+        else
+            std::snprintf(hz, sizeof(hz), "%d Hz%s", mon->mon_actualrenderedframes.load(),
+                          mon->mon_interlace ? "i" : "");
+        if (std::strcmp(hz, sdl_ui_hz_text) != 0) {
+            std::memcpy(sdl_ui_hz_text, hz, sizeof(hz));
+            changed = true;
+        }
+    }
+
     if (changed)
         sdl_ui_request_redraw();
 }
@@ -224,23 +249,23 @@ sdl_ui_draw_icon(ImDrawList *draw, const sdl_sbar_look_t &look, ImVec2 p0, float
         sdl_icons_draw(draw, SDL_ICON_write_active, SDL_ICON_NORMAL, p0, p1);
 }
 
-/* Draw the icons from left on. Returns where they end. */
+/* Width of a row of count icons. */
 static float
-sdl_ui_draw_icons(ImDrawList *draw, float left, float top, float bar_h)
+sdl_ui_icons_width(int count)
+{
+    return (count > 0) ? (count * SDL_UI_ICON_SIZE + (count - 1) * SDL_UI_ICON_GAP) : 0.0f;
+}
+
+/* Draw the device icons from left on. Returns where they end. */
+static float
+sdl_ui_draw_icons(ImDrawList *draw, float scale, float left, float top, float bar_h)
 {
     const int count = sdl_sbar_count();
 
     if (count == 0)
         return left;
 
-    /* The bitmap closest to the icon's size in output pixels; the disabled
-       look is made against the bar's own color. */
-    const ImGuiIO &io    = ImGui::GetIO();
-    const float    scale = (io.DisplayFramebufferScale.y > 0.0f) ? io.DisplayFramebufferScale.y : 1.0f;
-    if (!sdl_icons_load((int) (SDL_UI_ICON_SIZE * scale + 0.5f), ImGui::GetColorU32(ImGuiCol_WindowBg)))
-        return left;
-
-    const float width = count * SDL_UI_ICON_SIZE + (count - 1) * SDL_UI_ICON_GAP;
+    const float width = sdl_ui_icons_width(count);
     /* Each icon on whole output pixels, so the bitmaps are not resampled
        at a fractional scale. */
     const float x0 = floorf(left * scale) / scale;
@@ -255,6 +280,20 @@ sdl_ui_draw_icons(ImDrawList *draw, float left, float top, float bar_h)
     }
 
     return x0 + width;
+}
+
+/* Draw str ending at right if it does not go past left. Returns where the
+   next item to its left ends. */
+static float
+sdl_ui_draw_text_right(ImDrawList *draw, const char *str, float right, float left, float y, ImU32 color)
+{
+    const float x = right - ImGui::CalcTextSize(str).x;
+
+    if (x < left)
+        return right;
+
+    draw->AddText(ImVec2(x, y), color, str);
+    return x - SDL_UI_STATUS_PAD_X;
 }
 
 static void
@@ -282,16 +321,54 @@ sdl_ui_draw_status_bar(void)
 
     draw->AddLine(pos, ImVec2(display.x, pos.y), border);
 
-    const float icons_end = sdl_ui_draw_icons(draw, SDL_UI_STATUS_PAD_X, pos.y, bar_h);
+    /* The bitmaps closest to the icons' size in output pixels; the
+       disabled look is made against the bar's own color. */
+    const ImGuiIO &io       = ImGui::GetIO();
+    const float    scale    = (io.DisplayFramebufferScale.y > 0.0f) ? io.DisplayFramebufferScale.y : 1.0f;
+    const bool     icons_ok = sdl_icons_load((int) (SDL_UI_ICON_SIZE * scale + 0.5f),
+                                             ImGui::GetColorU32(ImGuiCol_WindowBg));
 
-    /* The speed at the right, as long as it does not run into the icons. */
+    float left = SDL_UI_STATUS_PAD_X;
+    if (icons_ok)
+        left = sdl_ui_draw_icons(draw, scale, left, pos.y, bar_h) + SDL_UI_STATUS_PAD_X;
+
+    /* At the right, from the edge in: the lock lights, the refresh rate
+       and, past a separator, the speed. Each is left out if it would run into what is left of
+       it. */
+    float right = display.x - SDL_UI_STATUS_PAD_X;
+
+    int       leds[SDL_SBAR_MAX_LEDS];
+    const int nleds = icons_ok ? sdl_sbar_get_leds(leds) : 0;
+    if ((nleds > 0) && (right - sdl_ui_icons_width(nleds) >= left)) {
+        const float x0 = floorf((right - sdl_ui_icons_width(nleds)) * scale) / scale;
+        const float y  = floorf((pos.y + (bar_h - SDL_UI_ICON_SIZE) * 0.5f) * scale) / scale;
+        for (int i = 0; i < nleds; i++) {
+            const float x = floorf((x0 + i * (SDL_UI_ICON_SIZE + SDL_UI_ICON_GAP)) * scale) / scale;
+            sdl_icons_draw(draw, (sdl_icon_t) leds[i], SDL_ICON_NORMAL, ImVec2(x, y),
+                           ImVec2(x + SDL_UI_ICON_SIZE, y + SDL_UI_ICON_SIZE));
+        }
+        right = x0 - SDL_UI_STATUS_PAD_X;
+    }
+
+    /* The event thread writes it too, but not while this draws. */
+    const float hz_right = right;
+    if (sdl_ui_hz_text[0] != '\0')
+        right = sdl_ui_draw_text_right(draw, sdl_ui_hz_text, right, left, text_y, text);
+
     const int speed = sdl_ui_speed.load();
     if (speed >= 0) {
-        char        line[16];
+        char line[16];
         std::snprintf(line, sizeof(line), "%d%%", speed);
-        const float text_x = display.x - SDL_UI_STATUS_PAD_X - ImGui::CalcTextSize(line).x;
-        if (text_x >= icons_end + SDL_UI_STATUS_PAD_X)
-            draw->AddText(ImVec2(text_x, text_y), text, line);
+
+        /* A separator between the two, if the refresh rate showed. */
+        float       speed_right = right;
+        const float sep_x       = floorf(right * scale) / scale + 0.5f / scale;
+        if (right != hz_right)
+            speed_right = right - SDL_UI_STATUS_PAD_X;
+        const float before = speed_right;
+        speed_right        = sdl_ui_draw_text_right(draw, line, speed_right, left, text_y, text);
+        if ((speed_right != before) && (right != hz_right))
+            draw->AddLine(ImVec2(sep_x, pos.y + 5.0f), ImVec2(sep_x, pos.y + bar_h - 4.0f), border);
     }
 
     ImGui::End();

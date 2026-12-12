@@ -8,7 +8,8 @@
  *
  *          Device icons of the SDL frontend's status bar: which devices
  *          get one, with which icon, and what each shows, following the
- *          Qt frontend's status bar. Event thread only.
+ *          Qt frontend's status bar, and the keyboard's lock lights.
+ *          Event thread only.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
@@ -55,6 +56,12 @@ extern int sdl_sbar_poll(void);
  * right. */
 extern int  sdl_sbar_count(void);
 extern void sdl_sbar_get_look(int i, sdl_sbar_look_t *look);
+
+/* The keyboard's lock lights the machine has, left to right: Num, Caps,
+ * Scroll and Kana Lock, like in Qt. Fills icons (sdl_icon_t) with each
+ * one's on or off icon and returns how many. */
+#define SDL_SBAR_MAX_LEDS 4
+extern int sdl_sbar_get_leds(int icons[SDL_SBAR_MAX_LEDS]);
 
 #ifdef __cplusplus
 }
