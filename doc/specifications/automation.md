@@ -180,7 +180,12 @@ at the call's return address with the caller's stack pointer, the call has
 returned (by `IRET` or `RETF 2`), and the registers returned are added. Not
 seen: hardware interrupts, `INT3` and `INTO`, and the calls a handler passes on
 with `PUSHF` and `CALL FAR` instead of `INT` (a TSR chaining to the BIOS). An
-`INT` that faults (a stack page not present, say) and runs again is one call.
+`INT` that faults before its handler is reached (a gate or a stack page not
+present) and that the fault's handler resumes runs again from the same stack:
+that is one call. A fault whose handler does the call itself and returns past
+the `INT` (V86 mode with IOPL below 3, a gate's DPL below CPL) is a call that
+returned. The same `INT` from the same stack while a call from it is still
+waiting, without a fault, is a new call, and the waiting one is given up.
 
 While a call waits for its return, the dynamic recompiler interprets the
 guest's code instead, so that the return is seen; the guest runs slower until

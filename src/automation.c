@@ -944,9 +944,11 @@ typedef struct {
     uint32_t ms;
     uint16_t ret_cs;
     uint32_t ret_ip;
+    uint32_t int_ip; /* the INT instruction, where a fault in it resumes */
     uint16_t ret_ss;
     uint32_t ret_sp;
     int      ret_sp32;
+    int      faulted; /* the INT faulted before its handler was reached */
 } itr_wait_t;
 
 extern void cpu_386_flags_rebuild(void);
@@ -1029,13 +1031,23 @@ automation_int_enter(uint8_t vector)
     sp32 = (mode == 2) && stack32;
     sp   = sp32 ? ESP : SP;
 
-    /* An INT that faulted (a stack page not present, say) runs again after the
-       fault: still the same call. */
-    if (automation_int_pending) {
-        const itr_wait_t *w = &itr_wait[automation_int_pending - 1];
+    /* The same INT again, from the same stack, as a call still waiting. After
+       a fault in it whose handler resumed it (a gate not present, a stack page
+       not present), it is the same call. Otherwise the caller has left that
+       call (a longjmp) and makes a new one. */
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
 
-        if ((w->ret_ip == cpu_state.pc) && (w->ret_cs == CS) && (w->ret_ss == SS) && (w->ret_sp == sp))
+        if ((w->int_ip != cpu_state.oldpc) || (w->ret_cs != CS) || (w->ret_ss != SS) || (w->ret_sp != sp))
+            continue;
+        if (w->faulted) {
+            /* Those above it never came back. */
+            itr_give_up(i + 1);
+            w->faulted = 0;
             return;
+        }
+        itr_give_up(i);
+        break;
     }
 
     r = &itr_ring[itr_next & (ITR_RING - 1)];
@@ -1088,9 +1100,20 @@ automation_int_enter(uint8_t vector)
         memmove(&itr_wait[0], &itr_wait[1], (ITR_PENDING - 1) * sizeof(itr_wait[0]));
         automation_int_pending--;
     }
-    itr_wait[automation_int_pending] = (itr_wait_t) { itr_next, (uint32_t) emu_ms, CS, cpu_state.pc, SS, sp, sp32 };
+    itr_wait[automation_int_pending] = (itr_wait_t) { itr_next, (uint32_t) emu_ms, CS, cpu_state.pc, cpu_state.oldpc, SS, sp, sp32, 0 };
     automation_int_pending++;
     itr_next++;
+}
+
+/* The INT just entered faulted before its handler was reached. The fault's
+   handler may do the call itself and return past the INT (V86 mode with IOPL
+   below 3, a gate's DPL below CPL), or resume the INT, which then runs
+   again. */
+void
+automation_int_fault(void)
+{
+    if (automation_int_pending)
+        itr_wait[automation_int_pending - 1].faulted = 1;
 }
 
 void
