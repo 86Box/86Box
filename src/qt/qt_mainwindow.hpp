@@ -208,6 +208,7 @@ private:
     class PcCardMenu              *pcCardMenu   = nullptr;
 
     bool hasKanaLock();
+    bool hasLockLeds();
     void refreshMidiOutMenu();
     void switchMidiOut(int device, int port = -1);
     void showMidiLcd(bool show);

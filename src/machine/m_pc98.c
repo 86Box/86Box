@@ -859,6 +859,14 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     thread_release_mutex(d->kbd_lock);
 }
 
+/* Mirror the LED byte (bit 0 NUM, bit 2 CAPS, bit 3 KANA, as MAME's
+ * pc98_kbd.cpp documents it) on the status bar's indicators. */
+static void
+pc98_kbd_update_leds(const pc98_mb_t *d)
+{
+    keyboard_update_states(!!(d->kbd_leds & 0x04u), d->kbd_leds & 0x01u, 0, !!(d->kbd_leds & 0x08u));
+}
+
 /* The keyboards of the 486 boards take host commands, each answered with
  * ACK (FAh) or NAK (FCh) through the same FIFO as the key codes, as NP2kai's
  * keystat.c and MAME's pc98_kbd.cpp model them:
@@ -893,6 +901,7 @@ pc98_kbd_command(pc98_mb_t *d, uint8_t data)
             pc98_kbd_queue(d, (uint8_t) (0x70u | d->kbd_leds));
         } else if ((data & 0xf0u) == 0x70u) {
             d->kbd_leds = data & 0x0fu;
+            pc98_kbd_update_leds(d);
             pc98_kbd_queue(d, 0xfa);
         }
     } else {
@@ -4725,6 +4734,8 @@ pc98_mb_reset(void *priv)
     d->rs_iir_toggle = d->rs_msr_delta = d->rs_sig_irq_latched = 0;
     d->rs_msr_prev = pc98_rs_modem_bits_active(d);
     pc98_rs_update_clock(d);
+    d->kbd_leds = 0;
+    pc98_kbd_update_leds(d);
     pc98_kbd_clear(d);
     for (uint8_t ch = 0; ch < 4; ch++) {
         dma[ch].page_h = 0;
