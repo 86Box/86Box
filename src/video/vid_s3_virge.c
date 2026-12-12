@@ -4993,11 +4993,84 @@ dest_pixel_lit_texture_modulate(s3d_state_t *state)
         state->dest_rgba.a = a;
 }
 
+/* Z buffer test of a pixel. z is 16.16. Returns 0 if the pixel is not drawn. */
+static __inline int
+s3d_z_test(virge_t *virge, const s3d_t *s3d_tri, uint32_t z_addr, uint32_t z)
+{
+    uint8_t *vram   = virge->svga.vram;
+    int      update = 1;
+    uint16_t src_z  = Z_READ(z_addr);
+
+    Z_CLIP(src_z, z >> 16);
+    if (update && (s3d_tri->cmd_set & CMD_SET_ZUP))
+        Z_WRITE(z_addr, src_z);
+
+    return update;
+}
+
+/* Colours and writes a pixel that passed the Z test. */
+static __inline void
+s3d_draw_pixel(virge_t *virge, const s3d_t *s3d_tri, s3d_state_t *state, uint32_t dest_addr, int x, int y)
+{
+    uint8_t  *vram = virge->svga.vram;
+    const int bpp  = (s3d_tri->cmd_set >> 2) & 7;
+    uint32_t  dest_col;
+
+    state->dest_pixel(state);
+
+    if (s3d_tri->cmd_set & CMD_SET_FE) {
+        int a              = state->a >> 7;
+        state->dest_rgba.r = ((state->dest_rgba.r * a) + (s3d_tri->fog_r * (255 - a))) / 255;
+        state->dest_rgba.g = ((state->dest_rgba.g * a) + (s3d_tri->fog_g * (255 - a))) / 255;
+        state->dest_rgba.b = ((state->dest_rgba.b * a) + (s3d_tri->fog_b * (255 - a))) / 255;
+    }
+
+    if (s3d_tri->cmd_set & CMD_SET_ABC_ENABLE) {
+        uint32_t src_col;
+        int      src_r = 0;
+        int      src_g = 0;
+        int      src_b = 0;
+
+        switch (bpp) {
+            case 0: /*8 bpp*/
+                /*Not implemented yet*/
+                break;
+            case 1: /*16 bpp*/
+                src_col = *(uint16_t *) &vram[dest_addr & virge->vram_mask];
+                RGB15_TO_24(src_col, src_r, src_g, src_b);
+                break;
+            case 2: /*24 bpp*/
+                src_col = (*(uint32_t *) &vram[dest_addr & virge->vram_mask]) & 0xffffff;
+                RGB24_TO_24(src_col, src_r, src_g, src_b);
+                break;
+        }
+
+        state->dest_rgba.r = ((state->dest_rgba.r * state->dest_rgba.a) + (src_r * (255 - state->dest_rgba.a))) / 255;
+        state->dest_rgba.g = ((state->dest_rgba.g * state->dest_rgba.a) + (src_g * (255 - state->dest_rgba.a))) / 255;
+        state->dest_rgba.b = ((state->dest_rgba.b * state->dest_rgba.a) + (src_b * (255 - state->dest_rgba.a))) / 255;
+    }
+
+    switch (bpp) {
+        case 0: /*8 bpp*/
+            /*Not implemented yet*/
+            break;
+        case 1: /*16 bpp*/
+            RGB15(state->dest_rgba.r, state->dest_rgba.g, state->dest_rgba.b, dest_col, x, y);
+            *(uint16_t *) &vram[dest_addr] = dest_col;
+            break;
+        case 2: /*24 bpp*/
+            dest_col                          = RGB24(state->dest_rgba.r, state->dest_rgba.g, state->dest_rgba.b);
+            *(uint8_t *) &vram[dest_addr]     = dest_col & 0xff;
+            *(uint8_t *) &vram[dest_addr + 1] = (dest_col >> 8) & 0xff;
+            *(uint8_t *) &vram[dest_addr + 2] = (dest_col >> 16) & 0xff;
+            break;
+    }
+}
+
 static void
 tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int32_t dx2,
     int render_lane, int render_lanes)
 {
-    uint8_t *vram    = virge->svga.vram;
     int      x_dir   = s3d_tri->tlr ? 1 : -1;
     int      use_z   = !(s3d_tri->cmd_set & CMD_SET_ZB_MODE);
     int      y_count = yc;
@@ -5134,69 +5207,8 @@ tri(virge_t *virge, s3d_t *s3d_tri, s3d_state_t *state, int yc, int32_t dx1, int
             xe &= 0xfff;
 
             for (; x != xe; x = (x + x_dir) & 0xfff) {
-                int      update = 1;
-                uint16_t src_z  = 0;
-
-                if (use_z) {
-                    src_z = Z_READ(z_addr);
-                    Z_CLIP(src_z, z >> 16);
-                }
-
-                if (update) {
-                    uint32_t dest_col;
-
-                    state->dest_pixel(state);
-
-                    if (s3d_tri->cmd_set & CMD_SET_FE) {
-                        int a              = state->a >> 7;
-                        state->dest_rgba.r = ((state->dest_rgba.r * a) + (s3d_tri->fog_r * (255 - a))) / 255;
-                        state->dest_rgba.g = ((state->dest_rgba.g * a) + (s3d_tri->fog_g * (255 - a))) / 255;
-                        state->dest_rgba.b = ((state->dest_rgba.b * a) + (s3d_tri->fog_b * (255 - a))) / 255;
-                    }
-
-                    if (s3d_tri->cmd_set & CMD_SET_ABC_ENABLE) {
-                        uint32_t src_col;
-                        int      src_r = 0;
-                        uint32_t src_g = 0;
-                        uint32_t src_b = 0;
-
-                        switch (bpp) {
-                            case 0: /*8 bpp*/
-                                /*Not implemented yet*/
-                                break;
-                            case 1: /*16 bpp*/
-                                src_col = *(uint16_t *) &vram[dest_addr & virge->vram_mask];
-                                RGB15_TO_24(src_col, src_r, src_g, src_b);
-                                break;
-                            case 2: /*24 bpp*/
-                                src_col = (*(uint32_t *) &vram[dest_addr & virge->vram_mask]) & 0xffffff;
-                                RGB24_TO_24(src_col, src_r, src_g, src_b);
-                                break;
-                        }
-
-                        state->dest_rgba.r = ((state->dest_rgba.r * state->dest_rgba.a) + (src_r * (255 - state->dest_rgba.a))) / 255;
-                        state->dest_rgba.g = ((state->dest_rgba.g * state->dest_rgba.a) + (src_g * (255 - state->dest_rgba.a))) / 255;
-                        state->dest_rgba.b = ((state->dest_rgba.b * state->dest_rgba.a) + (src_b * (255 - state->dest_rgba.a))) / 255;
-                    }
-
-                    switch (bpp) {
-                        case 0: /*8 bpp*/
-                            /*Not implemented yet*/
-                            break;
-                        case 1: /*16 bpp*/
-                            RGB15(state->dest_rgba.r, state->dest_rgba.g, state->dest_rgba.b, dest_col, x, state->y);
-                            *(uint16_t *) &vram[dest_addr] = dest_col;
-                            break;
-                        case 2: /*24 bpp*/
-                            dest_col                          = RGB24(state->dest_rgba.r, state->dest_rgba.g, state->dest_rgba.b);
-                            *(uint8_t *) &vram[dest_addr]     = dest_col & 0xff;
-                            *(uint8_t *) &vram[dest_addr + 1] = (dest_col >> 8) & 0xff;
-                            *(uint8_t *) &vram[dest_addr + 2] = (dest_col >> 16) & 0xff;
-                            break;
-                    }
-
-                    if (use_z && (s3d_tri->cmd_set & CMD_SET_ZUP))
-                        Z_WRITE(z_addr, src_z);
+                if (!use_z || s3d_z_test(virge, s3d_tri, z_addr, z)) {
+                    s3d_draw_pixel(virge, s3d_tri, state, dest_addr, x, state->y);
                 }
 
                 z += dzdx;
