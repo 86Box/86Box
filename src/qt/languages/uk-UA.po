@@ -1792,9 +1792,6 @@ msgstr "Ініціалізувати перемикач пам'яті при з�
 msgid "Onboard 26K sound (SW7)"
 msgstr "Вбудований 26K-звук (SW7)"
 
-msgid "Onboard: %1"
-msgstr "Вбудований: %1"
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
 

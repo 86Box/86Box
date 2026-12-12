@@ -888,7 +888,7 @@ static const device_config_t pc98_86_internal_config[] = {
 };
 
 const device_t pc98_86_internal_device = {
-    .name          = "NEC PC-9801-86",
+    .name          = "NEC PC-9821 (Yamaha YM2608)",
     .internal_name = "pc9821_sound",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = PC98_86_ONBOARD,

@@ -356,10 +356,7 @@ SettingsSound::onCurrentMachineChanged(const int machineId)
             QString name = card.name;
             if (i == 0 && c == SOUND_INTERNAL && m_has_snd && machine_get_snd_device(machineId)) {
                 const QString devName = DeviceConfig::DeviceName(machine_get_snd_device(machineId), machine_get_snd_device(machineId)->internal_name, 0);
-                if (m_fixed_snd)
-                    name = tr("Onboard: %1").arg(devName);
-                else
-                    name += QString(" (%1)").arg(devName);
+                name += QStringLiteral(" (%1)").arg(devName);
             }
             int row = rows[i].add(name, c);
             scSound[i]->addDevice(card.dev, name);

@@ -1740,9 +1740,6 @@ msgstr "開機時初始化記憶體開關 (SW3)"
 msgid "Onboard 26K sound (SW7)"
 msgstr "內建 26K 音效卡 (SW7)"
 
-msgid "Onboard: %1"
-msgstr "板載：%1"
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
 
