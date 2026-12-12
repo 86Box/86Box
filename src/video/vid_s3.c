@@ -332,7 +332,7 @@ typedef struct s3_t {
         uint16_t x2, ropmix;
         uint16_t pat_x, pat_y;
         int16_t  desty_axstp, desty_axstp2;
-        int16_t  destx_distp;
+        int16_t  destx_distp, destx_distp2;
         int16_t  maj_axis_pcnt, maj_axis_pcnt2;
         int16_t  err_term, err_term2;
         uint16_t cmd, cmd2;
@@ -369,10 +369,10 @@ typedef struct s3_t {
         /* The two polygon edges, each stepped as a Bresenham line from its start to its end point. */
         struct {
             int x, y;
-            int err, adx, ady, sx, ymaj, left;
+            int err, dia, ax, sx, ymaj, left; /* error term, diagonal and axial steps, X direction */
             int end_x, end_y;
         } poly_edge[2];
-        int poly_trapezoid; /* Filling a 4-point trapezoid: the edges can come in either order */
+        int poly_trapezoid; /* 1: 4-point trapezoid, 2: Bresenham trapezoid (edges in either order) */
 
         uint32_t dat_buf;
         int      dat_count;
@@ -1324,11 +1324,16 @@ s3_accel_out_fifo(s3_t *s3, uint16_t port, uint8_t val)
         case 0x8d4a:
         case 0x8eea:
             s3->accel.x2              = (s3->accel.x2 & 0xf00) | val;
+            s3->accel.destx_distp2    = (int16_t) ((s3->accel.destx_distp2 & 0x3f00) | val);
             s3->accel.point_2_updated = 1;
             break;
         case 0x8d4b:
         case 0x8eeb:
-            s3->accel.x2              = (s3->accel.x2 & 0xff) | ((val & 0x0f) << 8);
+            s3->accel.x2           = (s3->accel.x2 & 0xff) | ((val & 0x0f) << 8);
+            s3->accel.destx_distp2 = (int16_t) ((s3->accel.destx_distp2 & 0xff) | ((val & 0x3f) << 8));
+            if (val & 0x20)
+                s3->accel.destx_distp2 |= ~0x3fff;
+
             s3->accel.point_2_updated = 1;
             break;
 
@@ -3333,7 +3338,7 @@ s3_io_remove(s3_t *s3)
     io_removehandler(0x8ee8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_removehandler(0x92e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_removehandler(0x96e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
-    io_removehandler(0x9ae8, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
+    io_removehandler(0x9ae8, 0x0004, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
     io_removehandler(0x9ee8, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
     io_removehandler(0xa2e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_removehandler(0xa6e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
@@ -3386,7 +3391,7 @@ s3_io_set_alt(s3_t *s3)
         io_sethandler(0x9148, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0x9548, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     }
-    if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868)
+    if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868 || s3->chip == S3_TRIO64) /* with CMD2 */
         io_sethandler(0x9948, 0x0004, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
     else
         io_sethandler(0x9948, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
@@ -3450,7 +3455,7 @@ s3_io_set(s3_t *s3)
         io_sethandler(0x92e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0x96e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     }
-    if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868)
+    if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868 || s3->chip == S3_TRIO64) /* with CMD2 (9AEAh) */
         io_sethandler(0x9ae8, 0x0004, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
     else
         io_sethandler(0x9ae8, 0x0002, s3_accel_in, s3_accel_in_w, NULL, s3_accel_out, s3_accel_out_w, NULL, s3);
@@ -7828,8 +7833,8 @@ polygon_edge_start(s3_t *s3, int e, int x1, int y1, int x2, int y2)
 
     s3->accel.poly_edge[e].x     = x1;
     s3->accel.poly_edge[e].y     = y1;
-    s3->accel.poly_edge[e].adx   = adx;
-    s3->accel.poly_edge[e].ady   = ady;
+    s3->accel.poly_edge[e].dia   = 2 * (MIN(adx, ady) - MAX(adx, ady));
+    s3->accel.poly_edge[e].ax    = 2 * MIN(adx, ady);
     s3->accel.poly_edge[e].sx    = (x2 < x1) ? -1 : 1;
     s3->accel.poly_edge[e].ymaj  = (ady > adx);
     s3->accel.poly_edge[e].err   = 2 * MIN(adx, ady) - MAX(adx, ady) - (x2 > x1);
@@ -7845,7 +7850,7 @@ polygon_edge_row_end(s3_t *s3, int e)
     if (!s3->accel.poly_edge[e].ymaj) {
         while (s3->accel.poly_edge[e].left && (s3->accel.poly_edge[e].err < 0)) {
             s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
-            s3->accel.poly_edge[e].err += 2 * s3->accel.poly_edge[e].ady;
+            s3->accel.poly_edge[e].err += s3->accel.poly_edge[e].ax;
             s3->accel.poly_edge[e].left--;
         }
     }
@@ -7863,12 +7868,12 @@ polygon_edge_down(s3_t *s3, int e)
     if (s3->accel.poly_edge[e].ymaj) {
         if (s3->accel.poly_edge[e].err >= 0) {
             s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
-            s3->accel.poly_edge[e].err += 2 * (s3->accel.poly_edge[e].adx - s3->accel.poly_edge[e].ady);
+            s3->accel.poly_edge[e].err += s3->accel.poly_edge[e].dia;
         } else
-            s3->accel.poly_edge[e].err += 2 * s3->accel.poly_edge[e].adx;
+            s3->accel.poly_edge[e].err += s3->accel.poly_edge[e].ax;
     } else {
         s3->accel.poly_edge[e].x += s3->accel.poly_edge[e].sx;
-        s3->accel.poly_edge[e].err += 2 * (s3->accel.poly_edge[e].ady - s3->accel.poly_edge[e].adx);
+        s3->accel.poly_edge[e].err += s3->accel.poly_edge[e].dia;
     }
     s3->accel.poly_edge[e].left--;
 }
@@ -7906,6 +7911,38 @@ trapezoid_setup(s3_t *s3)
     s3->accel.poly_trapezoid  = 1;
 }
 
+/* A Bresenham parameter trapezoid (Vision868/968 5.4.3.16) takes each edge as the programmer gives it:
+   start (CUR_X/CUR_Y, CUR_X2/CUR_Y2), MAJ_AXIS_PCNT(2) steps, DESTX_DIASTP(2) and DESTY_AXSTP(2) as the
+   diagonal and axial steps, ERR_TERM(2) and the direction in bits 7-5 of CMD or CMD2, downward. An edge
+   stops when its steps are used up; the fill covers the lines edge 1 reaches but the last one (real
+   Vision968). */
+static void
+trapezoid_bres_edge(s3_t *s3, int e, int x, int y, int err, int dia, int ax, int maj, uint16_t dir)
+{
+    s3->accel.poly_edge[e].x     = x;
+    s3->accel.poly_edge[e].y     = y;
+    s3->accel.poly_edge[e].err   = err;
+    s3->accel.poly_edge[e].dia   = dia;
+    s3->accel.poly_edge[e].ax    = ax;
+    s3->accel.poly_edge[e].sx    = (dir & 0x20) ? 1 : -1;
+    s3->accel.poly_edge[e].ymaj  = !!(dir & 0x40);
+    s3->accel.poly_edge[e].left  = maj & 0xfff;
+    s3->accel.poly_edge[e].end_x = x;
+    s3->accel.poly_edge[e].end_y = 0x7fffffff; /* polygon_row() stops on edge 1's steps instead */
+}
+
+static void
+trapezoid_bres_setup(s3_t *s3)
+{
+    trapezoid_bres_edge(s3, 0, s3->accel.poly_cx >> 20, s3->accel.poly_cy, s3->accel.err_term,
+                        s3->accel.destx_distp, s3->accel.desty_axstp, s3->accel.maj_axis_pcnt, s3->accel.cmd);
+    trapezoid_bres_edge(s3, 1, s3->accel.poly_cx2 >> 20, s3->accel.poly_cy2, s3->accel.err_term2,
+                        s3->accel.destx_distp2, s3->accel.desty_axstp2, s3->accel.maj_axis_pcnt2, s3->accel.cmd2);
+    s3->accel.point_1_updated = 0;
+    s3->accel.point_2_updated = 0;
+    s3->accel.poly_trapezoid  = 2;
+}
+
 /* The next row of a polygon command: sets poly_cy, poly_x (left end) and *width (0: nothing on
    this row). Returns 0 once an edge has reached its end point's row. */
 static int
@@ -7918,6 +7955,8 @@ polygon_row(s3_t *s3, int *width)
         return 0;
 
     xl = polygon_edge_row_end(s3, 0);
+    if ((s3->accel.poly_trapezoid == 2) && !s3->accel.poly_edge[0].left)
+        return 0; /* the last line edge 1 reaches */
     xr = polygon_edge_row_end(s3, 1);
     if (s3->accel.poly_trapezoid && (xl > xr)) {
         int t = xl;
@@ -9829,6 +9868,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
         case 3: /*Polygon Fill Solid (Vision868/968 and Trio64 only)*/
         case 4: /*4-point Trapezoid Fill Solid (Vision868/968 and Trio64 only)*/
+        case 5: /*Bresenham Parameter Trapezoid Fill Solid (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
@@ -9837,6 +9877,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
                 if (cmd == 4)
                     trapezoid_setup(s3);
+                else if (cmd == 5)
+                    trapezoid_bres_setup(s3);
                 else
                     polygon_setup(s3);
 
@@ -10304,6 +10346,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
         case 11: /*Polygon Fill Pattern (Vision868/968 and Trio64 only)*/
         case 12: /*4-point Trapezoid Fill Pattern (Vision868/968 and Trio64 only)*/
+        case 13: /*Bresenham Parameter Trapezoid Fill Pattern (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
@@ -10312,6 +10355,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
                 if (cmd == 12)
                     trapezoid_setup(s3);
+                else if (cmd == 13)
+                    trapezoid_bres_setup(s3);
                 else
                     polygon_setup(s3);
 
