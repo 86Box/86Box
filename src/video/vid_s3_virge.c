@@ -4185,66 +4185,47 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 virge->s3d.h      = virge->s3d.lycnt;
                 virge->s3d.rop    = (virge->s3d.cmd_set >> 17) & 0xff;
             }
-            while (virge->s3d.h) {
-                int x;
-                int new_x;
-                int first_pixel = 1;
+            /* Each line of pixels ends at the line's X for that Y and starts next to where the one below it
+               ended. END0 replaces the first start and END1 the last end. */
+            {
+                const int x_dir  = virge->s3d.line_dir ? 1 : -1;
+                int       prev_x = 0;
 
-                x = virge->s3d.dest_x >> 20;
+                while (virge->s3d.h) {
+                    const int cur_x = (int32_t) virge->s3d.dest_x >> 20;
+                    int       x     = (cur_x == prev_x) ? cur_x : (prev_x + x_dir);
+                    int       xend  = cur_x;
 
-                if (virge->s3d.h == virge->s3d.lycnt && ((virge->s3d.line_dir && x > virge->s3d.lxend0) ||
-                    (!virge->s3d.line_dir && x < virge->s3d.lxend0)))
-                    x = virge->s3d.lxend0;
+                    if (virge->s3d.h == virge->s3d.lycnt)
+                        x = virge->s3d.lxend0;
+                    if (virge->s3d.h == 1)
+                        xend = virge->s3d.lxend1;
 
-                if (virge->s3d.h == 1)
-                    new_x = virge->s3d.lxend1 + (virge->s3d.line_dir ? 1 : -1);
-                else
-                    new_x = (virge->s3d.dest_x + virge->s3d.ldx) >> 20;
+                    for (; ((xend - x) * x_dir) >= 0; x += x_dir) {
+                        uint32_t dest_addr = virge->s3d.dest_base + (x * x_mul) +
+                                             (virge->s3d.dest_y * virge->s3d.dest_str);
+                        uint32_t source    = virge->s3d.pat_fg_clr;
+                        uint32_t dest      = 0;
+                        uint32_t pattern   = virge->s3d.pat_fg_clr;
+                        uint32_t out       = 0;
+                        int      update    = 1;
 
-                if ((virge->s3d.line_dir && x > new_x) || (!virge->s3d.line_dir && x < new_x))
-                    goto skip_line;
+                        CLIP(x, virge->s3d.dest_y);
 
-                do {
-                    uint32_t dest_addr = virge->s3d.dest_base + (x * x_mul) +
-                             (virge->s3d.dest_y * virge->s3d.dest_str);
-                    uint32_t source    = 0;
-                    uint32_t dest      = 0;
-                    uint32_t pattern;
-                    uint32_t out    = 0;
-                    int      update = 1;
+                        if (update) {
+                            READ(dest_addr, dest);
 
-                    if ((virge->s3d.h == virge->s3d.lycnt || !first_pixel) &&
-                        ((virge->s3d.line_dir && x < virge->s3d.lxend0) ||
-                        (!virge->s3d.line_dir && x > virge->s3d.lxend0)))
-                        update = 0;
+                            MIX();
 
-                    if ((virge->s3d.h == 1 || !first_pixel) &&
-                        ((virge->s3d.line_dir && x > virge->s3d.lxend1) ||
-                        (!virge->s3d.line_dir && x < virge->s3d.lxend1)))
-                        update = 0;
-
-                    CLIP(x, virge->s3d.dest_y);
-
-                    if (update) {
-                        READ(dest_addr, dest);
-                        source = pattern = virge->s3d.pat_fg_clr;
-
-                        MIX();
-
-                        WRITE(dest_addr, out);
+                            WRITE(dest_addr, out);
+                        }
                     }
 
-                    if (x < new_x)
-                        x++;
-                    else if (x > new_x)
-                        x--;
-                    first_pixel = 0;
-                } while (x != new_x);
-
-skip_line:
-                virge->s3d.dest_x += virge->s3d.ldx;
-                virge->s3d.dest_y--;
-                virge->s3d.h--;
+                    prev_x = cur_x;
+                    virge->s3d.dest_x += virge->s3d.ldx;
+                    virge->s3d.dest_y--;
+                    virge->s3d.h--;
+                }
             }
             break;
 
