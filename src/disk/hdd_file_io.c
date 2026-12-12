@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdbool.h>
+#include <time.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
