@@ -490,6 +490,8 @@ pc98_opn_create(pc98_opn_type_t type, uint32_t            clock,
 
     if (type == PC98_OPN_YM2608)
         handle->chip = new pc98_opn_chip<ymfm::ym2608>(clock, irq, priv);
+    else if (type == PC98_OPN_YMF288)
+        handle->chip = new pc98_opn_chip<ymfm::ymf288>(clock, irq, priv);
     else if (type == PC98_OPN_YM3438)
         handle->chip = new pc98_opn_chip<ymfm::ym3438>(clock, irq, priv);
     else

@@ -50,6 +50,7 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_vpx3225d.h>
 #include "vid_cl54xx_pc98.h"
+#include <86box/snd_pc98_wsn.h>
 
 #ifdef ENABLE_CL54XX_LOG
 int cl54xx_do_log = ENABLE_CL54XX_LOG;
@@ -258,6 +259,11 @@ typedef struct gd54xx_t {
         uint8_t       setup;   /* 46E8h */
         uint8_t       check;   /* 51E3h */
         uint8_t       vram_id; /* 5BE1h */
+        uint8_t       fm_ctrl;  /* 51E0h, WSN sound */
+        uint8_t       mode;     /* 56E1h, WSN */
+        uint8_t       snd_id;   /* 57E1h, WSN sound */
+        uint8_t       pcm_ctrl; /* 5BE1h bits other than 3, WSN sound */
+        void         *snd;      /* WSN sound part */
         mem_mapping_t ext_window;
         mem_mapping_t ext_window_mirror;
         mem_mapping_t ext_window3;
@@ -7020,6 +7026,17 @@ pc98_gd5430_onboard_init(const device_t *info)
      42E1h  WSN: bits 4-3 = 11b open the F00000h window.
      46E8h  (no offset) bit 3 enables the board's memory.
      51E1h/51E3h (no offset), 59E1h, 5BE1h  WSN identification.
+     51E0h, 57E1h, 5BE1h  WSN: sound part controls, see snd_pc98_wsn.c.
+            57E1h sets the sound ID on A460h, 5BE1h enables the PCM.
+
+   Windows 95's SYSDETMG.DLL and the board's WAB.VXD identify MELCO boards
+   from a signature: the low nibble of 59E1h (after 80h to 56E1h) in bits
+   11-8, the GD54xx (CR27) in bits 7-6, bit 3 of 5BE1h with the chip in
+   bits 1-0, whether A460h follows 57E1h (40h, 70h, 50h give 30h, 00h, 20h
+   in bits 5-4) in bit 5, else whether a mono CRTC answers in bit 4, and
+   51E1h = C2h in bit 3. The WSN-A2F is 0CAAh and the A4F 0CABh; a board
+   no signature matches falls through to the GA-98NB probe, which accepts
+   any GD5434 whose 40E1h reads back.
 
    Memory, while 46E8h bit 3 and the chip's MISC bit 1 are set:
 
@@ -7067,6 +7084,14 @@ pc98_cbus_select_output(gd54xx_t *gd54xx, int selected)
     pc98_wab_select_output(gd54xx, selected);
 }
 
+static void
+pc98_cbus_snd_update(gd54xx_t *gd54xx)
+{
+    if (gd54xx->pc98.snd)
+        pc98_wsn_snd_set_ctrl(gd54xx->pc98.snd, gd54xx->pc98.fm_ctrl,
+                              gd54xx->pc98.snd_id, gd54xx->pc98.pcm_ctrl);
+}
+
 static uint8_t
 pc98_cbus_in(uint16_t port, void *priv)
 {
@@ -7084,9 +7109,15 @@ pc98_cbus_in(uint16_t port, void *priv)
         if (port == 0x51e3)
             return gd54xx->pc98.check;
         if (port == (0x59e1 + ofs))
-            return 0x06;
+            return 0x0c;
+        if (port == (0x51e0 + ofs))
+            return gd54xx->pc98.fm_ctrl;
+        if (port == (0x56e1 + ofs))
+            return gd54xx->pc98.mode;
+        if (port == (0x57e1 + ofs))
+            return gd54xx->pc98.snd_id;
         if (port == (0x5be1 + ofs))
-            return gd54xx->pc98.vram_id;
+            return (gd54xx->pc98.vram_id & 0x08) | (gd54xx->pc98.pcm_ctrl & ~0x08);
         if (port == (0x42e1 + ofs))
             return gd54xx->pc98.wnd;
     }
@@ -7116,7 +7147,26 @@ pc98_cbus_out(uint16_t port, uint8_t val, void *priv)
             gd54xx->pc98.check = val;
             return;
         }
-        if ((port == (0x59e1 + ofs)) || (port == (0x5be1 + ofs)))
+        if (port == (0x51e0 + ofs)) {
+            gd54xx->pc98.fm_ctrl = val;
+            pc98_cbus_snd_update(gd54xx);
+            return;
+        }
+        if (port == (0x56e1 + ofs)) {
+            gd54xx->pc98.mode = val;
+            return;
+        }
+        if (port == (0x57e1 + ofs)) {
+            gd54xx->pc98.snd_id = val;
+            pc98_cbus_snd_update(gd54xx);
+            return;
+        }
+        if (port == (0x5be1 + ofs)) {
+            gd54xx->pc98.pcm_ctrl = val & ~0x08;
+            pc98_cbus_snd_update(gd54xx);
+            return;
+        }
+        if (port == (0x59e1 + ofs))
             return;
         if (port == (0x42e1 + ofs)) {
             gd54xx->pc98.wnd = val;
@@ -7127,6 +7177,30 @@ pc98_cbus_out(uint16_t port, uint8_t val, void *priv)
     vga = pc98_cbus_vga_port(gd54xx, port);
     if (vga)
         gd54xx_out(vga, val, gd54xx);
+}
+
+/* A 16-bit cycle at one of the chip's ports reaches the chip as a word
+   access, index and data together: the WSN's Windows 95 driver programs the
+   sequencer, graphics controller and CRTC with OUT DX,AX to 44E2h, 4EE2h and
+   54E2h. The data registers are 100h further up, so splitting the word into
+   two byte cycles would lose the data. */
+static uint16_t
+pc98_cbus_inw(uint16_t port, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint16_t vga    = pc98_cbus_vga_port(gd54xx, port);
+
+    return gd54xx_in(vga, gd54xx) | (gd54xx_in(vga + 1, gd54xx) << 8);
+}
+
+static void
+pc98_cbus_outw(uint16_t port, uint16_t val, void *priv)
+{
+    gd54xx_t      *gd54xx = priv;
+    const uint16_t vga    = pc98_cbus_vga_port(gd54xx, port);
+
+    gd54xx_out(vga, val & 0xff, gd54xx);
+    gd54xx_out(vga + 1, val >> 8, gd54xx);
 }
 
 static int
@@ -7335,6 +7409,13 @@ pc98_cbus_reset(gd54xx_t *gd54xx)
         gd54xx->pc98.setup = 0x18;
     }
     gd54xx->pc98.check   = 0xc2;
+    /* Sound: ID off A460h, codec on (5BE1h bits 2-1 = 11b, as NP2kai's
+       F7h has them), FM interrupt unmasked. */
+    gd54xx->pc98.fm_ctrl  = 0x00;
+    gd54xx->pc98.mode     = 0x00;
+    gd54xx->pc98.snd_id   = 0x00;
+    gd54xx->pc98.pcm_ctrl = 0xf7;
+    pc98_cbus_snd_update(gd54xx);
     gd54xx->pc98.vram_id = (gd54xx->vram_size == (2 << 20)) ? 0xff : 0xf7;
     gd54xx->svga.miscout = 0;
     gd54xx_reset_blit(gd54xx);
@@ -7356,15 +7437,18 @@ pc98_cbus_init(const device_t *info)
     /* The board relocates VGA I/O; SVGA must not install the PC ports. */
     gd54xx->svga.priv_parent = gd54xx;
     for (uint16_t i = 0; i < 16; i++)
-        io_sethandler(0x40e0 + ofs + (i << 8), 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x40e0 + ofs + (i << 8), 1, pc98_cbus_in, pc98_cbus_inw, NULL, pc98_cbus_out, pc98_cbus_outw, NULL, gd54xx);
     for (size_t i = 0; i < (sizeof(vga_ports) / sizeof(vga_ports[0])); i++)
-        io_sethandler(vga_ports[i] + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(vga_ports[i] + ofs, 1, pc98_cbus_in, pc98_cbus_inw, NULL, pc98_cbus_out, pc98_cbus_outw, NULL, gd54xx);
     io_sethandler(0x40e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
     io_sethandler(0x46e8, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
     if (gd54xx->pc98.wsn) {
         io_sethandler(0x51e1, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
         io_sethandler(0x51e3, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x56e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x57e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
         io_sethandler(0x59e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
+        io_sethandler(0x51e0 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
         io_sethandler(0x5be1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
         io_sethandler(0x42e1 + ofs, 1, pc98_cbus_in, NULL, NULL, pc98_cbus_out, NULL, NULL, gd54xx);
     }
@@ -7392,6 +7476,8 @@ pc98_cbus_init(const device_t *info)
     gd54xx->pc98.maps_added = 1;
 
     pc98_gfx_mode_listen(pc98_cbus_gfx_mode_changed, gd54xx);
+    if (gd54xx->pc98.wsn)
+        gd54xx->pc98.snd = device_add(&pc98_wsn_sound_device);
     pc98_cbus_reset(gd54xx);
     return gd54xx;
 }
