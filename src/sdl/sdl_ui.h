@@ -43,12 +43,20 @@ extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
  * the OSD. Event thread only. */
 extern void sdl_ui_present(void);
 
-/* Provisional: the text the window title used to carry, shown verbatim in
- * the status bar. Any thread. */
-extern void sdl_ui_set_status_text(const char *text);
+/* The emulation speed in percent, shown at the right of the status bar. Any
+ * thread. */
+extern void sdl_ui_set_speed(int percent);
 
 /* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
 extern void sdl_ui_request_redraw(void);
+
+/* The configuration changed: work out again which devices get an icon on the
+ * status bar. Any thread. */
+extern void sdl_ui_update_panes(void);
+
+/* An indicator's empty or write protect state changed; see indicator.h. Any
+ * thread. */
+extern void sdl_ui_indicators_changed(void);
 
 /* True when the event loop should present the last frame again so the UI
  * is up to date. Rate limited; takes the request. Event thread only. */

@@ -71,7 +71,22 @@ add_library(ui OBJECT
 # confused with USE_SDL_UI, which marks any build of the SDL frontend.
 if(SDL_UI)
     add_compile_definitions(USE_SDL_IMGUI_UI)
-    target_sources(ui PRIVATE sdl_ui.cpp)
+    target_sources(ui PRIVATE sdl_ui.cpp sdl_icons.cpp sdl_sbar.c)
+
+    # The status bar's icons, shared with the Qt frontend.
+    set(SDL_UI_ICONS
+        active write_active write_protected record run pause
+        cartridge cassette floppy_525 floppy_35
+        cdrom cdr cdrw dvdrom hd_dvdrom bdrom
+        rdisk zip jaz syquest mo tape hard_disk network
+    )
+    list(TRANSFORM SDL_UI_ICONS REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/qt/icons/\\1.ico")
+
+    include(EmbedFile)
+    add_library(sdl_icons OBJECT)
+    embed_files(sdl_icons HEADER sdl_icons_embedded.h PREFIX sdl_icon_ LIST SDL_ICONS_LIST FILES ${SDL_UI_ICONS})
+    target_link_libraries(ui sdl_icons)
+    target_link_libraries(86Box sdl_icons)
 endif()
 
 if(USE_SDL_SHADER)

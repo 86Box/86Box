@@ -9,6 +9,9 @@
 #include <86box/version.h>
 
 #include "sdl_osd.h"
+#ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui.h"
+#endif
 
 int
 ui_msgbox(int flags, char *message)
@@ -129,7 +132,9 @@ ui_sb_update_tip(UNUSED(int arg))
 void
 ui_sb_update_panes(void)
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_update_panes();
+#endif
 }
 
 void

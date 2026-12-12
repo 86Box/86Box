@@ -10,17 +10,18 @@
  *
  *          The UI has its own ImGui context, separate from the OSD's, so
  *          the two keep their own fonts, styles and input state. For now it
- *          draws a status bar below the emulator image with what the window
- *          title used to show.
+ *          draws a status bar below the emulator image with the devices'
+ *          icons at its left, like the Qt frontend's, and the emulation
+ *          speed at its right. The bar takes no input.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
  *          Copyright 2026 David Hrdlička.
  */
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <mutex>
 #include "sdl_compat.h"
 
 #include "imgui.h"
@@ -31,7 +32,9 @@
 #include <86box/86box.h>
 #include <86box/plat.h>
 
+#include "sdl_icons.h"
 #include "sdl_imgui.h"
+#include "sdl_sbar.h"
 #include "sdl_ui.h"
 
 extern "C" {
@@ -43,6 +46,8 @@ extern int         mouse_capture;
    font. */
 #define SDL_UI_STATUS_BAR_H   24
 #define SDL_UI_STATUS_PAD_X   8.0f
+#define SDL_UI_ICON_SIZE      16.0f
+#define SDL_UI_ICON_GAP       6.0f
 
 /* At most one extra present per this many milliseconds. */
 #define SDL_UI_REDRAW_INTERVAL 16
@@ -53,9 +58,14 @@ static bool              sdl_ui_bar_pressed    = false;
 static std::atomic<bool> sdl_ui_redraw_pending { false };
 static Uint32            sdl_ui_last_present   = 0;
 
-/* Set from the speed timer and the pausing thread, drawn on the event thread. */
-static std::mutex        sdl_ui_status_mutex;
-static char              sdl_ui_status_text[512] = { 0 };
+/* Set from the speed timer, drawn on the event thread; -1 until known. */
+static std::atomic<int>  sdl_ui_speed { -1 };
+
+/* Set from any thread; the icons are worked out and read on the event
+   thread. */
+static std::atomic<bool> sdl_ui_panes_dirty { true };
+static std::atomic<bool> sdl_ui_poll_now { false };
+static Uint32            sdl_ui_last_poll = 0;
 
 void
 sdl_ui_init(void)
@@ -73,6 +83,8 @@ sdl_ui_init(void)
 void
 sdl_ui_deinit(void)
 {
+    /* The icons live in the context's atlas. */
+    sdl_icons_unload();
     sdl_imgui_destroy(sdl_ui_ctx);
     sdl_ui_ctx         = nullptr;
     sdl_ui_bar_pressed = false;
@@ -158,6 +170,93 @@ sdl_ui_handle_event(const SDL_Event *event, int osd_open)
     return 1;
 }
 
+/* Bring the icons up to date: work them out again after a configuration
+   change, and read their state when it was announced or on a timer. Asks
+   for a redraw when they look different. Event thread only. */
+static void
+sdl_ui_poll_indicators(void)
+{
+    const Uint32 now = (Uint32) SDL_GetTicks();
+    bool         changed = false;
+
+    if (sdl_ui_ctx == nullptr)
+        return;
+
+    if (sdl_ui_panes_dirty.exchange(false)) {
+        sdl_sbar_rebuild();
+        sdl_ui_poll_now = true;
+        changed         = true;
+    }
+
+    /* Hidden, the bar shows nothing; latched access waits for it. */
+    if (sdl_ui_status_bar_height() == 0)
+        return;
+
+    if (sdl_ui_poll_now.exchange(false) || ((Uint32) (now - sdl_ui_last_poll) >= SDL_SBAR_POLL_INTERVAL)) {
+        sdl_ui_last_poll = now;
+        changed          = sdl_sbar_poll() || changed;
+    }
+
+    if (changed)
+        sdl_ui_request_redraw();
+}
+
+/* Draw one icon with its badges into the square at p0, size wide. */
+static void
+sdl_ui_draw_icon(ImDrawList *draw, const sdl_sbar_look_t &look, ImVec2 p0, float size)
+{
+    const ImVec2 p1(p0.x + size, p0.y + size);
+    const float  half = size * 0.5f;
+    const ImVec2 mid(p0.x + half, p0.y + half);
+
+    sdl_icons_draw(draw, (sdl_icon_t) look.icon, look.disabled ? SDL_ICON_DISABLED : SDL_ICON_NORMAL, p0, p1);
+
+    if (look.badges & SDL_SBAR_BADGE_ACTIVE)
+        sdl_icons_draw(draw, SDL_ICON_active, SDL_ICON_NORMAL, p0, p1);
+    if (look.badges & SDL_SBAR_BADGE_RECORD)
+        sdl_icons_draw(draw, SDL_ICON_record, SDL_ICON_NORMAL, mid, p1);
+    if (look.badges & (SDL_SBAR_BADGE_PLAY | SDL_SBAR_BADGE_PAUSE))
+        sdl_icons_draw(draw, (look.badges & SDL_SBAR_BADGE_PLAY) ? SDL_ICON_run : SDL_ICON_pause, SDL_ICON_NORMAL,
+                       ImVec2(p0.x, mid.y), ImVec2(mid.x, p1.y));
+    if (look.badges & SDL_SBAR_BADGE_WRITE_PROTECTED)
+        sdl_icons_draw(draw, SDL_ICON_write_protected, SDL_ICON_NORMAL, p0, p1);
+    if (look.badges & SDL_SBAR_BADGE_WRITE_ACTIVE)
+        sdl_icons_draw(draw, SDL_ICON_write_active, SDL_ICON_NORMAL, p0, p1);
+}
+
+/* Draw the icons from left on. Returns where they end. */
+static float
+sdl_ui_draw_icons(ImDrawList *draw, float left, float top, float bar_h)
+{
+    const int count = sdl_sbar_count();
+
+    if (count == 0)
+        return left;
+
+    /* The bitmap closest to the icon's size in output pixels; the disabled
+       look is made against the bar's own color. */
+    const ImGuiIO &io    = ImGui::GetIO();
+    const float    scale = (io.DisplayFramebufferScale.y > 0.0f) ? io.DisplayFramebufferScale.y : 1.0f;
+    if (!sdl_icons_load((int) (SDL_UI_ICON_SIZE * scale + 0.5f), ImGui::GetColorU32(ImGuiCol_WindowBg)))
+        return left;
+
+    const float width = count * SDL_UI_ICON_SIZE + (count - 1) * SDL_UI_ICON_GAP;
+    /* Each icon on whole output pixels, so the bitmaps are not resampled
+       at a fractional scale. */
+    const float x0 = floorf(left * scale) / scale;
+    const float y  = floorf((top + (bar_h - SDL_UI_ICON_SIZE) * 0.5f) * scale) / scale;
+
+    for (int i = 0; i < count; i++) {
+        sdl_sbar_look_t look;
+        const float     x = floorf((x0 + i * (SDL_UI_ICON_SIZE + SDL_UI_ICON_GAP)) * scale) / scale;
+
+        sdl_sbar_get_look(i, &look);
+        sdl_ui_draw_icon(draw, look, ImVec2(x, y), SDL_UI_ICON_SIZE);
+    }
+
+    return x0 + width;
+}
+
 static void
 sdl_ui_draw_status_bar(void)
 {
@@ -176,22 +275,24 @@ sdl_ui_draw_status_bar(void)
                  | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus
                  | ImGuiWindowFlags_NoInputs);
 
-    /* The same line the window title shows without the UI, as is. */
-    char line[sizeof(sdl_ui_status_text)];
-    {
-        std::lock_guard<std::mutex> lock(sdl_ui_status_mutex);
-        std::memcpy(line, sdl_ui_status_text, sizeof(line));
-    }
-
     ImDrawList  *draw   = ImGui::GetWindowDrawList();
     const ImU32  text   = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32  border = ImGui::GetColorU32(ImGuiCol_Border);
     const float  text_y = pos.y + (bar_h - ImGui::GetFontSize()) * 0.5f;
 
     draw->AddLine(pos, ImVec2(display.x, pos.y), border);
-    draw->PushClipRect(pos, ImVec2(display.x - SDL_UI_STATUS_PAD_X, display.y), true);
-    draw->AddText(ImVec2(SDL_UI_STATUS_PAD_X, text_y), text, line);
-    draw->PopClipRect();
+
+    const float icons_end = sdl_ui_draw_icons(draw, SDL_UI_STATUS_PAD_X, pos.y, bar_h);
+
+    /* The speed at the right, as long as it does not run into the icons. */
+    const int speed = sdl_ui_speed.load();
+    if (speed >= 0) {
+        char        line[16];
+        std::snprintf(line, sizeof(line), "%d%%", speed);
+        const float text_x = display.x - SDL_UI_STATUS_PAD_X - ImGui::CalcTextSize(line).x;
+        if (text_x >= icons_end + SDL_UI_STATUS_PAD_X)
+            draw->AddText(ImVec2(text_x, text_y), text, line);
+    }
 
     ImGui::End();
 }
@@ -199,6 +300,9 @@ sdl_ui_draw_status_bar(void)
 void
 sdl_ui_present(void)
 {
+    /* A guest frame shows the icons as they are now too. */
+    sdl_ui_poll_indicators();
+
     sdl_ui_redraw_pending = false;
     sdl_ui_last_present   = (Uint32) SDL_GetTicks();
 
@@ -216,13 +320,10 @@ sdl_ui_present(void)
 }
 
 void
-sdl_ui_set_status_text(const char *text)
+sdl_ui_set_speed(int percent)
 {
-    {
-        std::lock_guard<std::mutex> lock(sdl_ui_status_mutex);
-        std::snprintf(sdl_ui_status_text, sizeof(sdl_ui_status_text), "%s", text);
-    }
-    sdl_ui_request_redraw();
+    if (sdl_ui_speed.exchange(percent) != percent)
+        sdl_ui_request_redraw();
 }
 
 void
@@ -231,9 +332,26 @@ sdl_ui_request_redraw(void)
     sdl_ui_redraw_pending = true;
 }
 
+void
+sdl_ui_update_panes(void)
+{
+    sdl_ui_panes_dirty = true;
+    sdl_ui_request_redraw();
+}
+
+void
+sdl_ui_indicators_changed(void)
+{
+    sdl_ui_poll_now = true;
+    sdl_ui_request_redraw();
+}
+
 int
 sdl_ui_redraw_due(void)
 {
+    /* No guest frame may come to show new access. */
+    sdl_ui_poll_indicators();
+
     if (!sdl_ui_redraw_pending)
         return 0;
 
