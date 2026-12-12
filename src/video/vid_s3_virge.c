@@ -155,6 +155,7 @@ typedef struct s3d_t {
     uint32_t tex_bdr_clr;
     uint32_t color0;
     uint32_t color1;
+    int      extended; /* ViRGE/DX and later: their own mode, not the ViRGE's */
     uint32_t tbv;
     uint32_t tbu;
     int32_t  TdVdX;
@@ -2435,6 +2436,9 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
             break;
         case 0xb508:
             virge->s3d_tri.tbu = val & 0xfffff;
+            /* The ViRGE/DX and later power on compatible with the ViRGE. Bit 31 selects their own mode
+               (ViRGE/DX and GX booklet p. 3-7). */
+            virge->s3d_tri.extended = (virge->chip >= S3_VIRGEDX) && (val >> 31);
             break;
         case 0xb50c:
             virge->s3d_tri.TdWdX = val;
@@ -5439,7 +5443,7 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
 
     state.vram       = virge->svga.vram;
     state.vram_mask  = virge->vram_mask;
-    state.tex_nowrap = !(s3d_tri->cmd_set & CMD_SET_TWE);
+    state.tex_nowrap = !(s3d_tri->cmd_set & CMD_SET_TWE) && !s3d_tri->extended;
     state.tex_fetch  = tex_fetchers[(s3d_tri->cmd_set >> 5) & 7];
     state.blend4     = (((s3d_tri->cmd_set >> 5) & 7) >= 3) && (((s3d_tri->cmd_set >> 5) & 7) <= 5);
     state.color0     = s3d_tri->color0;
@@ -5502,11 +5506,14 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
     {
         int filter = (s3d_tri->cmd_set >> 12) & 7;
 
+        /* V2TPP is Fast Bilinear there. */
+        if ((filter == 5) && (virge->chip >= S3_VIRGEDX))
+            filter = 6;
         if (!virge->bilinear_enabled)
             filter &= ~2;
         if (!(s3d_tri->cmd_set & (1 << 29)))
             state.tex_sample = tex_samplers_flat[filter];
-        else if (virge->chip >= S3_VIRGEDX)
+        else if (s3d_tri->extended)
             state.tex_sample = tex_samplers_persp_375[filter];
         else
             state.tex_sample = tex_samplers_persp[filter];
