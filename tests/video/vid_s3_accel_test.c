@@ -2461,6 +2461,22 @@ polygon_draw(const poly_edge_t *l, const poly_edge_t *r, uint16_t cmd)
     }
 }
 
+/* The pixels a polygon fill draws, per test_polygon's model. */
+static void
+polygon_hits(const poly_edge_t *l, const poly_edge_t *r, int hits[80][120])
+{
+    int left[80];
+    int right[80];
+
+    polygon_edge_ends(l, left);
+    polygon_edge_ends(r, right);
+    memset(hits, 0, sizeof(int) * 80 * 120);
+    for (int y = 0; y < l->pt[l->n - 1][1]; y++)
+        if ((left[y] >= 0) && (right[y] >= 0))
+            for (int x = left[y]; x <= right[y] && left[y] < right[y]; x++)
+                hits[y][x]++;
+}
+
 static void
 test_polygon(void)
 {
@@ -2481,17 +2497,9 @@ test_polygon(void)
     color_w(0xa6e8, color());
     for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++)
         for (int xor = 0; xor < 2; xor++) {
-            int  left[80];
-            int  right[80];
             char what[32];
 
-            polygon_edge_ends(&shapes[s][0], left);
-            polygon_edge_ends(&shapes[s][1], right);
-            memset(hits, 0, sizeof(hits));
-            for (int y = 0; y < shapes[s][0].pt[shapes[s][0].n - 1][1]; y++)
-                if ((left[y] >= 0) && (right[y] >= 0))
-                    for (int x = left[y]; x <= right[y] && left[y] < right[y]; x++)
-                        hits[y][x]++;
+            polygon_hits(&shapes[s][0], &shapes[s][1], hits);
             memset(vram, 0x5a, sizeof(vram));
             port_w(0xbae8, xor ? 0x0025 : 0x0027);
             polygon_draw(&shapes[s][0], &shapes[s][1], 0x6011);
@@ -2510,6 +2518,63 @@ test_polygon(void)
                     }
             }
         }
+}
+
+/* Polygon fill pattern (CMD type 11: Vision868 and Vision968 5.4.3.13, Trio32/64 13.3.3.13) as a real
+   Vision968 draws it: the pixels of test_polygon, each taken from the 8x8 pattern whose top left corner
+   PAT_X/PAT_Y (EAEAh/EAE8h) give, column (x & 7) and line (y & 7): "each copy is aligned to an 8-pixel
+   boundary". A colour pattern goes through FRGD_MIX = display memory (PIX_CNTL A000h); with a mono
+   pattern (PIX_CNTL A0C0h) a pattern pixel selects FRGD_MIX (all ones) or BKGD_MIX (zero). */
+#define POLY_PAT_X 128
+#define POLY_PAT_Y 8
+
+static void
+test_polygon_pattern(void)
+{
+    static const poly_edge_t shape[2] = {
+        { 4, { { 50, 14 }, { 30, 40 }, { 38, 54 }, { 26, 66 } } },
+        { 4, { { 50, 14 }, { 80, 24 }, { 90, 46 }, { 60, 66 } } }
+    };
+    static const uint8_t mono[8] = { 0xf0, 0x88, 0x84, 0x82, 0x81, 0x41, 0x21, 0x1f };
+    uint32_t             old     = 0x5a5a5a5a & depth_mask();
+    uint32_t             bg      = 0x00123456 & depth_mask();
+    int                  hits[80][120];
+
+    polygon_hits(&shape[0], &shape[1], hits);
+    for (int m = 0; m < 2; m++) {
+        int bad = 0;
+
+        memset(vram, 0x5a, sizeof(vram));
+        if (m) {
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    pix_w(POLY_PAT_X + x, POLY_PAT_Y + y, ((mono[y] << x) & 0x80) ? depth_mask() : 0);
+            color_w(0xaee8, 0xffffffff); /* RD_MASK */
+            port_w(0xbee8, 0xa0c0);
+            port_w(0xbae8, 0x0027);
+            port_w(0xb6e8, 0x0007);
+            color_w(0xa6e8, color());
+            color_w(0xa2e8, bg);
+        } else {
+            blt_source(POLY_PAT_X, POLY_PAT_Y, 8, 8);
+            port_w(0xbee8, 0xa000);
+            port_w(0xbae8, 0x0067);
+        }
+        port_w(0xeaea, POLY_PAT_X);
+        port_w(0xeae8, POLY_PAT_Y);
+        polygon_draw(&shape[0], &shape[1], m ? 0x6813 : 0x6811);
+        for (int y = 0; y < 80; y++)
+            for (int x = 0; x < 120; x++) {
+                uint32_t want = old;
+
+                if (hits[y][x] && m)
+                    want = ((mono[y & 7] << (x & 7)) & 0x80) ? color() : bg;
+                else if (hits[y][x])
+                    want = blt_pixel(POLY_PAT_X + (x & 7), POLY_PAT_Y + (y & 7));
+                if ((pix(x, y) != want) && !bad++)
+                    check(0, "%s pattern: pixel (%d, %d) is %X, not %X", m ? "mono" : "colour", x, y, pix(x, y), want);
+            }
+    }
 }
 
 int
@@ -2560,6 +2625,7 @@ main(int argc, char **argv)
     run("ropblt", test_ropblt, C_868 | C_968);
     run("polyline", test_polyline, C_TRIO64 | C_868 | C_968);
     run("polygon", test_polygon, C_TRIO64 | C_868 | C_968);
+    run("polygon_pattern", test_polygon_pattern, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
