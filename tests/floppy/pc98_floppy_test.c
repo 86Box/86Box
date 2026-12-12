@@ -1600,6 +1600,8 @@ ready_attention(pc98_mb_t *b)
     CHECK(b->sis_q_n[bank] == 1);
     fire(&b->seek_irq_timer[bank]);
     CHECK(asserted_irqs & (1u << (bank ? 11 : 10)));
+    /* A READY change is no seek: DnB stays clear, or HSFLOP.PDR drops it. */
+    CHECK((fdc_in(bank ? 0x90 : 0xc8, b) & 0x0f) == 0);
     const uint8_t sis[]  = { 0x08 };
     uint8_t       res[7] = { 0 };
     command(b, bank, sis, sizeof(sis));
