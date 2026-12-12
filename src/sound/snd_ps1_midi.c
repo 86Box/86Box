@@ -97,7 +97,8 @@ ps1midi_read(uint16_t addr, void *priv)
         case 2:
             return !!ps1midi->irq_pend;
         case 5:
-            return (!fifo8_is_empty(&ps1midi->fifo)) | (midi_tx_ready(&ps1midi->midi_tx) << 5);
+            return (fifo8_is_empty(&ps1midi->fifo) ? 0x00 : 0x01) |
+                   (midi_tx_ready(&ps1midi->midi_tx) ? 0x20 : 0x00);
     }
     return 0xFF;
 }
