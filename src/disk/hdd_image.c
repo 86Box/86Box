@@ -129,9 +129,6 @@ wr64(uint8_t *p, uint64_t v)
     wr32(p + 4, (uint32_t) (v >> 32));
 }
 
-static uint32_t
-hdd_image_sector_bytes(uint8_t id);
-
 static const uint8_t zero_block[65536];
 
 /* Read or write len bytes at byte offset off of a non-VHD image.
@@ -142,7 +139,7 @@ static const uint8_t zero_block[65536];
    devices keep buffered stdio, because they may need sector-aligned access,
    which the stdio buffer provides. */
 static int
-hdd_image_file_io(uint8_t id, uint64_t off, void *buf, size_t len, int is_write)
+hdd_image_file_read(uint8_t id, uint64_t off, void *buf, size_t len)
 {
     FILE *f = hdd_images[id].file;
 
@@ -152,12 +149,27 @@ hdd_image_file_io(uint8_t id, uint64_t off, void *buf, size_t len, int is_write)
     if (hdd_images[id].is_block_device) {
         if (fseeko64(f, (int64_t) off, SEEK_SET) == -1)
             return -1;
-        if (is_write)
-            return ((fwrite(buf, 1, len, f) == len) && (fflush(f) == 0)) ? 0 : -1;
         return (fread(buf, 1, len, f) == len) ? 0 : -1;
     }
 
-    return is_write ? hdd_file_pwrite(f, buf, len, off) : hdd_file_pread(f, buf, len, off);
+    return hdd_file_pread(f, buf, len, off);
+}
+
+static int
+hdd_image_file_write(uint8_t id, uint64_t off, const void *buf, size_t len)
+{
+    FILE *f = hdd_images[id].file;
+
+    if (!f)
+        return -1;
+
+    if (hdd_images[id].is_block_device) {
+        if (fseeko64(f, (int64_t) off, SEEK_SET) == -1)
+            return -1;
+        return ((fwrite(buf, 1, len, f) == len) && (fflush(f) == 0)) ? 0 : -1;
+    }
+
+    return hdd_file_pwrite(f, buf, len, off);
 }
 
 static uint32_t
@@ -1187,7 +1199,7 @@ hdd_image_load(int id)
         ret                        = 1;
     }
 
-    /* From here on, data goes through positioned I/O (hdd_image_file_io());
+    /* From here on, data goes through positioned I/O (hdd_image_file_read/write());
        push out anything still in the stream's buffer first. */
     if (hdd_images[id].file && fflush(hdd_images[id].file) != 0)
         hdd_image_log("hdd_image_load(): Error flushing the image\n");
@@ -1245,8 +1257,8 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
         if (hdd_images[id].vhd->error || non_transferred_sectors)
             return -1;
     } else {
-        if (hdd_image_file_io(id, ((uint64_t) sector * ss) + hdd_images[id].base, buffer,
-                              (size_t) count * ss, 0) < 0) {
+        if (hdd_image_file_read(id, ((uint64_t) sector * ss) + hdd_images[id].base, buffer,
+                                (size_t) count * ss) < 0) {
             hdd_image_log("Hard disk image %i: Read error\n", id);
             return -1;
         }
@@ -1313,8 +1325,8 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
         if (hdd_images[id].vhd->error || non_transferred_sectors)
             return -1;
     } else {
-        if (hdd_image_file_io(id, ((uint64_t) sector * ss) + hdd_images[id].base, buffer,
-                              (size_t) count * ss, 1) < 0) {
+        if (hdd_image_file_write(id, ((uint64_t) sector * ss) + hdd_images[id].base, buffer,
+                                 (size_t) count * ss) < 0) {
             hdd_image_log("Hard disk image %i: Write error\n", id);
             return -1;
         }
@@ -1364,7 +1376,7 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
         while (left) {
             const size_t chunk = (left > sizeof(zero_block)) ? sizeof(zero_block) : (size_t) left;
 
-            if (hdd_image_file_io(id, off, (void *) zero_block, chunk, 1) < 0) {
+            if (hdd_image_file_write(id, off, zero_block, chunk) < 0) {
                 hdd_image_log("Hard disk image %i: Zero error\n", id);
                 return -1;
             }
@@ -1477,7 +1489,7 @@ hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt,
             const uint64_t off = (uint64_t) hdd_images[id].base +
                                  (uint64_t) track * hdd_images[id].spt * 512ULL +
                                  (uint64_t) slot * 256ULL;
-            if (hdd_image_file_io(id, off, buffer, (size_t) chunk * 256u, 0) < 0)
+            if (hdd_image_file_read(id, off, buffer, (size_t) chunk * 256u) < 0)
                 return 0;
 
             lba += chunk;
@@ -1542,7 +1554,7 @@ hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt
             const uint64_t off = (uint64_t) hdd_images[id].base +
                                  (uint64_t) track * hdd_images[id].spt * 512ULL +
                                  (uint64_t) slot * 256ULL;
-            if (hdd_image_file_io(id, off, (void *) buffer, (size_t) chunk * 256u, 1) < 0)
+            if (hdd_image_file_write(id, off, buffer, (size_t) chunk * 256u) < 0)
                 return 0;
 
             lba += chunk;
