@@ -209,6 +209,7 @@ typedef struct cs5530_t {
     /* The board's MIDI UART, at the Sound Blaster base (see
        cs5530_midi_uart_read()). */
     uint16_t midi_base;
+    midi_tx_t midi_tx;
     uint8_t  midi_ier;
     uint8_t  midi_lcr;
     uint8_t  midi_mcr;
@@ -1235,8 +1236,10 @@ cs5530_midi_uart_read(uint16_t port, void *priv)
             ret = dev->midi_mcr;
             break;
         case 5:
-            /* The transmitter is always empty: the byte goes out at once. */
-            ret = 0x60 | (dev->midi_rx_count ? 0x01 : 0x00);
+            /* THRE tracks the holding register, TEMT includes the shifter. */
+            ret = (dev->midi_tx.count ? 0 : 0x40) |
+                  (midi_tx_ready(&dev->midi_tx) ? 0x20 : 0) |
+                  (dev->midi_rx_count ? 0x01 : 0);
             break;
         case 6:
             ret = 0x00;
@@ -1265,7 +1268,7 @@ cs5530_midi_uart_write(uint16_t port, uint8_t val, void *priv)
             if (dev->midi_lcr & 0x80)
                 dev->midi_dl = (dev->midi_dl & 0xff00) | val;
             else
-                midi_raw_out_byte(val);
+                midi_tx_write(&dev->midi_tx, val);
             break;
         case 1:
             if (dev->midi_lcr & 0x80)
@@ -2275,6 +2278,7 @@ cs5530_reset(void *priv)
     cs5530_t *dev = (cs5530_t *) priv;
     uint8_t  *conf;
 
+    midi_tx_reset(&dev->midi_tx);
     memset(dev->pci_conf, 0x00, sizeof(dev->pci_conf));
 
     for (int f = 0; f < 5; f++) {
@@ -2473,6 +2477,7 @@ cs5530_init(UNUSED(const device_t *info))
     dev->src_snd   = sound_source_add_stream(I_NORMAL, cs5530_abm_get_buffer, dev);
     dev->abm_clock = sound_source_get_pos_ptr(dev->src_snd);
     dev->line_mon  = sound_line_monitor_add(cs5530_line_gain, dev);
+    midi_tx_init(&dev->midi_tx, NULL, 2, NULL, NULL);
     midi_in_handler(1, cs5530_midi_input_msg, cs5530_midi_input_sysex, cs5530_midi_input_remain, dev);
     timer_set_delay_u64(&dev->acpi_timer, (uint64_t) ((double) TIMER_USEC * 8388608.0 * 1000000.0 / ACPI_TIMER_FREQ));
 

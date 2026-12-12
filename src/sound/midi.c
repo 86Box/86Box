@@ -186,11 +186,11 @@ midi_out_device_init(void)
     }
 }
 
-#define MIDI_BYTE_US        320.0 /* one byte at 31250 baud */
-#define MIDI_OUT_QUEUE_SIZE 256
+static unsigned int midi_out_generation;
+#define MIDI_OUT_QUEUE_SIZE 1024
 
-/* Outgoing messages are queued and released by an emulated timer, so the
-   emulation thread is paced to the MIDI wire rate without sleeping. */
+/* Space successive host SysEx packets without sleeping on the emulation
+   thread. Short messages only queue to preserve order behind unsent SysEx. */
 typedef struct midi_out_entry_t {
     uint8_t      msg[8];
     uint8_t     *sysex;
@@ -225,18 +225,44 @@ midi_out_timer_poll(void *priv)
         return;
     }
 
-    e = &midi_out_queue[midi_out_queue_head];
-    midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
-    midi_out_queue_count--;
-    midi_out_dispatch(e);
-    timer_advance_u64(&midi_out_timer, (uint64_t) (e->pace_us * TIMER_USEC));
+    /* Release one SysEx and the short messages that follow it. */
+    do {
+        e = &midi_out_queue[midi_out_queue_head];
+        midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
+        midi_out_queue_count--;
+        midi_out_dispatch(e);
+        if (e->pace_us > 0.0)
+            timer_on_auto(&midi_out_timer, e->pace_us);
+    } while (midi_out_queue_count && !midi_out_queue[midi_out_queue_head].sysex);
 }
 
 static void
-midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, unsigned int sysex_len, double pace_us)
+midi_out_submit(uint8_t *msg, unsigned int msg_len, uint8_t *sysex, unsigned int sysex_len, double pace_us)
 {
     midi_out_entry_t  tmp = { 0 };
-    midi_out_entry_t *e;
+    midi_device_t    *dev = midi_out->m_out_device;
+
+    /* The transmitting port has already clocked these bytes. Only queue
+       short messages to preserve order behind pending host SysEx. */
+    if (!sysex && !midi_out_queue_count) {
+        if (dev->play_msg)
+            dev->play_msg(msg);
+        return;
+    }
+    if (sysex && !midi_out_queue_count && !timer_is_enabled(&midi_out_timer)) {
+        if (dev->play_sysex)
+            dev->play_sysex(sysex, sysex_len);
+        if (dev->pace_sysex)
+            timer_on_auto(&midi_out_timer, pace_us);
+        return;
+    }
+
+    /* A writer ignoring busy must not force earlier packets out ahead of
+       their deadlines. Drop the incoming message whole on overrun. */
+    if (midi_out_queue_count == MIDI_OUT_QUEUE_SIZE) {
+        pclog("MIDI: output queue overrun\n");
+        return;
+    }
 
     if (sysex) {
         tmp.sysex = (uint8_t *) malloc(sysex_len);
@@ -244,24 +270,11 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
             return;
         memcpy(tmp.sysex, sysex, sysex_len);
         tmp.len = sysex_len;
-    } else
+    } else {
         memcpy(tmp.msg, msg, msg_len);
+        tmp.len = msg_len;
+    }
     tmp.pace_us = pace_us;
-
-    /* Wire idle: send straight away and start the busy period. */
-    if (!timer_is_enabled(&midi_out_timer) && !midi_out_queue_count) {
-        midi_out_dispatch(&tmp);
-        timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
-        return;
-    }
-
-    /* Queue full: release the oldest entry early rather than lose data. */
-    if (midi_out_queue_count == MIDI_OUT_QUEUE_SIZE) {
-        e = &midi_out_queue[midi_out_queue_head];
-        midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
-        midi_out_queue_count--;
-        midi_out_dispatch(e);
-    }
 
     midi_out_queue[(midi_out_queue_head + midi_out_queue_count) % MIDI_OUT_QUEUE_SIZE] = tmp;
     midi_out_queue_count++;
@@ -270,7 +283,7 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
 static void
 midi_out_queue_clear(void)
 {
-    timer_disable(&midi_out_timer);
+    timer_stop(&midi_out_timer);
     while (midi_out_queue_count) {
         free(midi_out_queue[midi_out_queue_head].sysex);
         midi_out_queue[midi_out_queue_head].sysex = NULL;
@@ -286,6 +299,7 @@ midi_out_init(midi_device_t *device)
 
     midi_out->m_out_device = device;
 
+    midi_out_generation++;
     midi_out_queue_head  = 0;
     midi_out_queue_count = 0;
     timer_add(&midi_out_timer, midi_out_timer_poll, NULL, 0);
@@ -481,79 +495,148 @@ midi_raw_out_thru_rt_byte(uint8_t val)
 }
 
 void
-midi_raw_out_byte(uint8_t val)
+midi_stream_write(midi_t *stream, uint8_t val)
 {
     double pace_us;
 
     if (!midi_out || !midi_out->m_out_device)
         return;
 
+    /* A live output change invalidates partial messages on every port. */
+    if (stream->generation != midi_out_generation) {
+        stream->midi_status  = 0;
+        stream->midi_pos     = 0;
+        stream->midi_cmd_pos = 0;
+        stream->midi_cmd_len = 0;
+        stream->generation   = midi_out_generation;
+    }
+
     if (midi_out->m_out_device->write && midi_out->m_out_device->write(val))
         return;
 
     /* Test for a realtime MIDI message */
     if (val >= 0xf8) {
-        midi_out->midi_rt_buf[0] = val;
-        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, MIDI_BYTE_US);
+        stream->midi_rt_buf[0] = val;
+        midi_out_submit(stream->midi_rt_buf, 1, NULL, 0, 0.0);
+        if (val == 0xff)
+            midi_reset();
         return;
     }
 
     /* Test for a active sysex transfer */
-    if (midi_out->midi_status == 0xf0) {
+    if (stream->midi_status == 0xf0) {
         if (!(val & 0x80)) {
-            if (midi_out->midi_pos < (SYSEX_SIZE - 1))
-                midi_out->midi_sysex_data[midi_out->midi_pos++] = val;
+            if (stream->midi_pos < (SYSEX_SIZE - 1))
+                stream->midi_sysex_data[stream->midi_pos++] = val;
             return;
         } else {
-            midi_out->midi_sysex_data[midi_out->midi_pos++] = 0xf7;
+            stream->midi_sysex_data[stream->midi_pos++] = 0xf7;
 
-            if ((midi_out->midi_sysex_start) && (midi_out->midi_pos >= 4) && (midi_out->midi_pos <= 9) && (midi_out->midi_sysex_data[1] == 0x41) && (midi_out->midi_sysex_data[3] == 0x16)) {
+            if ((stream->midi_sysex_start) && (stream->midi_pos >= 4) && (stream->midi_pos <= 9) && (stream->midi_sysex_data[1] == 0x41) && (stream->midi_sysex_data[3] == 0x16)) {
                 /* pclog("MIDI: Skipping invalid MT-32 SysEx MIDI message\n"); */
             } else {
-                if (midi_out->midi_sysex_start) {
-                    if (midi_out->midi_sysex_data[5] == 0x7f)
-                        midi_out->midi_sysex_delay = 290; /* All parameters reset */
-                    else if ((midi_out->midi_sysex_data[5] == 0x10) && (midi_out->midi_sysex_data[6] == 0x00) && (midi_out->midi_sysex_data[7] == 0x04))
-                        midi_out->midi_sysex_delay = 145; /* Viking Child */
-                    else if ((midi_out->midi_sysex_data[5] == 0x10) && (midi_out->midi_sysex_data[6] == 0x00) && (midi_out->midi_sysex_data[7] == 0x01))
-                        midi_out->midi_sysex_delay = 30; /* Dark Sun 1 */
+                if (stream->midi_sysex_start) {
+                    if (stream->midi_sysex_data[5] == 0x7f)
+                        stream->midi_sysex_delay = 290; /* All parameters reset */
+                    else if ((stream->midi_sysex_data[5] == 0x10) && (stream->midi_sysex_data[6] == 0x00) && (stream->midi_sysex_data[7] == 0x04))
+                        stream->midi_sysex_delay = 145; /* Viking Child */
+                    else if ((stream->midi_sysex_data[5] == 0x10) && (stream->midi_sysex_data[6] == 0x00) && (stream->midi_sysex_data[7] == 0x01))
+                        stream->midi_sysex_delay = 30; /* Dark Sun 1 */
                     else
-                        midi_out->midi_sysex_delay = (unsigned int) (((double) (midi_out->midi_pos) * 1.25) / 3.125) + 2;
+                        stream->midi_sysex_delay = (unsigned int) (((double) (stream->midi_pos) * 1.25) / 3.125) + 2;
 
-                    midi_out->midi_sysex_start = plat_get_ticks();
+                    stream->midi_sysex_start = plat_get_ticks();
                 }
 
                 /* Pace SysEx to the 31.25 kbaud MIDI rate (10 bits per byte),
                    with a 40 ms minimum gap between Roland DT1 messages. */
-                pace_us = midi_out->midi_pos * MIDI_BYTE_US;
-                if ((midi_out->midi_pos > 4) && (midi_out->midi_sysex_data[1] == 0x41) && (midi_out->midi_sysex_data[4] == 0x12) && (pace_us < 40000.0))
+                pace_us = stream->midi_pos * MIDI_BYTE_US;
+                if ((stream->midi_pos > 4) && (stream->midi_sysex_data[1] == 0x41) && (stream->midi_sysex_data[4] == 0x12) && (pace_us < 40000.0))
                     pace_us = 40000.0;
-                if (midi_out->midi_sysex_start && ((midi_out->midi_sysex_delay * 1000.0) > pace_us))
-                    pace_us = midi_out->midi_sysex_delay * 1000.0;
-                midi_out_submit(NULL, 0, midi_out->midi_sysex_data, midi_out->midi_pos, pace_us);
+                if (stream->midi_sysex_start && ((stream->midi_sysex_delay * 1000.0) > pace_us))
+                    pace_us = stream->midi_sysex_delay * 1000.0;
+                midi_out_submit(NULL, 0, stream->midi_sysex_data, stream->midi_pos, pace_us);
             }
         }
     }
 
     if (val & 0x80) {
-        midi_out->midi_status  = val;
-        midi_out->midi_cmd_pos = 0;
-        midi_out->midi_cmd_len = MIDI_evt_len[val];
-        if (midi_out->midi_status == 0xf0) {
-            midi_out->midi_sysex_data[0] = 0xf0;
-            midi_out->midi_pos           = 1;
+        stream->midi_status  = val;
+        stream->midi_cmd_pos = 0;
+        stream->midi_cmd_len = MIDI_evt_len[val];
+        if (stream->midi_status == 0xf0) {
+            stream->midi_sysex_data[0] = 0xf0;
+            stream->midi_pos           = 1;
         }
     }
 
-    if (midi_out->midi_cmd_len) {
-        midi_out->midi_cmd_buf[midi_out->midi_cmd_pos++] = val;
-        if (midi_out->midi_cmd_pos >= midi_out->midi_cmd_len) {
-            /* Short messages are paced to the MIDI wire rate as well. */
-            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0,
-                            midi_out->midi_cmd_len * MIDI_BYTE_US);
-            midi_out->midi_cmd_pos = 1;
+    if (stream->midi_cmd_len) {
+        stream->midi_cmd_buf[stream->midi_cmd_pos++] = val;
+        if (stream->midi_cmd_pos >= stream->midi_cmd_len) {
+            midi_out_submit(stream->midi_cmd_buf, stream->midi_cmd_len, NULL, 0, 0.0);
+            stream->midi_cmd_pos = 1;
         }
     }
+}
+
+void
+midi_raw_out_byte(uint8_t val)
+{
+    midi_stream_write(midi_out, val);
+}
+
+/* 8N1 at 31,250 baud. Advance from the previous deadline so a late CPU
+   timeslice does not add a little latency to every byte of a transfer. */
+static void
+midi_tx_tick(void *priv)
+{
+    midi_tx_t *tx = priv;
+    uint8_t    val = tx->fifo[tx->head];
+
+    tx->head = (tx->head + 1) % tx->size;
+    if (--tx->count)
+        timer_advance_u64(&tx->timer, MIDI_BYTE_US * TIMER_USEC);
+
+    if (tx->stream.generation == midi_out_generation)
+        midi_stream_write(&tx->stream, val);
+    if (tx->complete)
+        tx->complete(tx->priv);
+}
+
+void
+midi_tx_reset(midi_tx_t *tx)
+{
+    timer_disable(&tx->timer);
+    tx->head = tx->count = 0;
+    memset(&tx->stream, 0, sizeof(tx->stream));
+    tx->stream.generation = midi_out_generation;
+}
+
+void
+midi_tx_init(midi_tx_t *tx, uint8_t *fifo, unsigned int size, void (*complete)(void *), void *priv)
+{
+    if (!size || (!fifo && (size > sizeof(tx->data))))
+        fatal("Invalid MIDI transmitter size");
+
+    tx->fifo     = fifo ? fifo : tx->data;
+    tx->size     = size;
+    tx->complete = complete;
+    tx->priv     = priv;
+    timer_add(&tx->timer, midi_tx_tick, tx, 0);
+    midi_tx_reset(tx);
+}
+
+void
+midi_tx_write(midi_tx_t *tx, uint8_t val)
+{
+    if (tx->stream.generation != midi_out_generation)
+        midi_tx_reset(tx);
+    if (!midi_tx_ready(tx))
+        return;
+
+    tx->fifo[(tx->head + tx->count) % tx->size] = val;
+    if (++tx->count == 1)
+        timer_set_delay_u64(&tx->timer, MIDI_BYTE_US * TIMER_USEC);
 }
 
 void

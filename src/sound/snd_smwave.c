@@ -53,7 +53,7 @@
 #define SMWAVE_SET_PORTS      0x50
 
 #define SMWAVE_MCU_RAM_SIZE   8192
-#define SMWAVE_MIDI_FIFO_SIZE 4096
+#define SMWAVE_MIDI_FIFO_SIZE 2
 #define SMWAVE_MCU_TICK_US    100
 #define SMWAVE_UART_BIT_CYC   32 /* 12 MHz / 12 = 1 MHz machine cycles; 1e6 / 31250 = 32 */
 
@@ -304,27 +304,34 @@ smwave_line_gain(void *priv, double *l, double *r)
 /* 8031 MIDI Microprocessor & MPU-401 Serial Link                     */
 /* ------------------------------------------------------------------ */
 
+static int
+smwave_mpu_tx_ready_cb(void *priv)
+{
+    const smwave_t *smw = priv;
+
+    if (smw->external_midi && (smw->sb.mpu->tx.count >= smw->sb.mpu->tx_limit))
+        return 0;
+    return !smw->mcu_running || ((smw->fifo_count + !!smw->tx_bits_left) < SMWAVE_MIDI_FIFO_SIZE);
+}
+
 static void
 smwave_mpu_tx_cb(void *priv, uint8_t val)
 {
-    smwave_t *smw = (smwave_t *) priv;
+    smwave_t *smw = priv;
 
-    if (smw->fifo_count < SMWAVE_MIDI_FIFO_SIZE) {
+    if (!smwave_mpu_tx_ready_cb(smw))
+        return;
+
+    /* The external connector runs in parallel with the 8031 serial input,
+       including while the on-board processor is held in reset. */
+    if (smw->external_midi)
+        midi_tx_write(&smw->sb.mpu->tx, val);
+
+    if (smw->mcu_running) {
         smw->midi_fifo[smw->fifo_w] = val;
         smw->fifo_w = (smw->fifo_w + 1) % SMWAVE_MIDI_FIFO_SIZE;
         smw->fifo_count++;
     }
-
-    if (smw->external_midi)
-        midi_raw_out_byte(val);
-}
-
-static int
-smwave_mpu_tx_ready_cb(void *priv)
-{
-    const smwave_t *smw = (const smwave_t *) priv;
-
-    return smw->fifo_count < (SMWAVE_MIDI_FIFO_SIZE - 16);
 }
 
 static void

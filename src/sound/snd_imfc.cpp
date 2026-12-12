@@ -5409,12 +5409,25 @@ private:
 		*/
 	}
 
+	bool txBusy = false;
+	uint8_t txData = 0;
+
 public:
 	PD71051() = default;
 	// MIDI_PORT_1 = 0x10
-	void writePort1([[maybe_unused]] uint8_t value)
+	void writePort1(uint8_t value)
 	{
-		// This doesn't do anything for now
+		txData = value;
+		txBusy = true;
+	}
+
+	bool finishTransmit(uint8_t &value)
+	{
+		if (!txBusy)
+			return false;
+		value = txData;
+		txBusy = false;
+		return true;
 	}
 
 	static uint8_t readPort1()
@@ -5467,6 +5480,7 @@ public:
 
 			const bool softwareReset = (value & 0x40) != 0;
 			if (softwareReset) {
+				txBusy = false;
 				setState(WAITING_FOR_WRITE_MODE);
 			}
 			break;
@@ -5488,10 +5502,7 @@ public:
 				bit7: ^DSR Input Pin State
 			*/
 			// clang-format on
-			if (midiin_r != midiin_w)
-				return 3; /* TxRDY + RxRDY */
-			else
-				return 1 /* TxRDY */;
+			return (txBusy ? 0 : 5) | (midiin_r != midiin_w ? 2 : 0);
 		}
 		return 0;
 	}
@@ -5616,6 +5627,9 @@ private:
 	CyclicBufferState<uint8_t> m_bufferFromMidiInState;
 	uint8_t m_bufferFromMidiIn_lastActiveSenseCodeCountdown = 0;
 	CyclicBufferState<uint8_t> m_bufferToMidiOutState;
+	pc_timer_t m_txTimer = {};
+	midi_t m_txStream = {};
+	bool m_resetTx = false;
 	uint8_t m_midiOutActiveSensingCountdown        = 0;
 	uint8_t m_midiOut_CommandInProgress            = 0;
 	uint8_t m_runningCommandOnMidiInTimerCountdown = 0;
@@ -7167,10 +7181,7 @@ private:
 		if (val >= 2) {
 			return;
 		}
-		// wait until all the data has been sent
-		while (m_bufferToMidiOutState.hasData()) {
-			log_info("setNodeParameterChainMode - waiting for m_bufferToMidiOutState to be empty");
-		};
+		waitForMidiOut();
 		m_chainMode = val == 0 ? CHAIN_MODE_DISABLED : CHAIN_MODE_ENABLED;
 		if (m_cardMode == THRU_MODE) {
 			return;
@@ -7713,7 +7724,10 @@ private:
 	// ROM Address: 0x0E0F
 	void resetMidiOutBuffersAndPorts()
 	{
+		thread_wait_mutex(m_hardwareMutex);
 		m_bufferToMidiOutState.reset();
+		m_resetTx = true;
+		thread_release_mutex(m_hardwareMutex);
 		m_midiOut_CommandInProgress            = 0;
 		m_runningCommandOnMidiInTimerCountdown = 10;
 		m_midiTransmitReceiveFlag &= 0xFE; // clear bit0 - disable
@@ -7724,23 +7738,42 @@ private:
 		sendActiveSenseCode();
 	}
 
-	// ROM Address: 0x0E36
-	void writeMidiOutPortDuringInterruptHandler()
+	// Only the emulation thread can run the MIDI parser and its timers.
+	// The firmware thread fills the card's existing 256-byte buffer.
+	static void midiTxTick(void *priv)
 	{
-		thread_wait_mutex(m_hardwareMutex);
-		m_midi.writePort1(m_bufferToMidiOutState.popData());
-		thread_release_mutex(m_hardwareMutex);
-		// m_midi.writePort1(m_bufferToMidiOut[m_bufferToMidiOutState.getLastReadByteIndex()]);
-		// m_bufferToMidiOutState.increaseLastReadByteIndex();
-		// if (m_bufferToMidiOutState.getLastReadByteIndex() ==
-		// m_bufferToMidiOutState.getIndexForNextWriteByte()) {
-		//	m_bufferToMidiOutState.setDataCleared();
-		// }
-		m_midiTransmitReceiveFlag &= 0xFE; // Transmit Disable
-		thread_wait_mutex(m_hardwareMutex);
-		m_midi.writePort2(m_midiTransmitReceiveFlag);
-		thread_release_mutex(m_hardwareMutex);
-		initMidiOutActiveSensingCountdownMusicMode();
+		auto &card = *static_cast<MusicFeatureCard *>(priv);
+		timer_advance_u64(&card.m_txTimer, MIDI_BYTE_US * TIMER_USEC);
+
+		uint8_t value = 0;
+		thread_wait_mutex(card.m_hardwareMutex);
+		const bool reset = card.m_resetTx;
+		card.m_resetTx = false;
+		const bool sent = card.m_midi.finishTransmit(value);
+		auto &queue = card.m_bufferToMidiOutState;
+		queue.lock();
+		if (queue.hasData())
+			card.m_midi.writePort1(queue.popData());
+		queue.unlock();
+		thread_release_mutex(card.m_hardwareMutex);
+
+		if (reset)
+			card.m_txStream = {};
+		else if (sent)
+			midi_stream_write(&card.m_txStream, value);
+	}
+
+	void waitForMidiOut()
+	{
+		// The emulation clock is stopped during boot and shutdown.
+		while (keepRunning && m_finishedBootupSequence) {
+			m_bufferToMidiOutState.lock();
+			const bool empty = m_bufferToMidiOutState.isEmpty();
+			m_bufferToMidiOutState.unlock();
+			if (empty)
+				break;
+			plat_delay_ms(1);
+		}
 	}
 
 	// ROM Address: 0x0E5B
@@ -7753,38 +7786,19 @@ private:
 				m_midiOut_CommandInProgress = 0;
 			}
 		}
-		midi_raw_out_byte(midiData);
-
-		/* FIXME: remove when midi out and timeouts are done
-
-		m_bufferToMidiOutState.lock();
-		while (m_bufferToMidiOutState.isBufferFull()) {
-		        m_bufferToMidiOutState.unlock();
-		        m_bufferToMidiOutState.lock();
+		while (keepRunning) {
+			m_bufferToMidiOutState.lock();
+			if (!m_bufferToMidiOutState.isBufferFull()) {
+				m_bufferToMidiOutState.pushData(midiData);
+				m_bufferToMidiOutState.unlock();
+				break;
+			}
+			m_bufferToMidiOutState.unlock();
+			// Active sensing is optional and must never stall a timer.
+			if ((midiData == 0xfe) || !m_finishedBootupSequence)
+				break;
+			plat_delay_ms(1);
 		}
-		m_bufferToMidiOutState.pushData(midiData);
-		m_midiTransmitReceiveFlag |= 1; // Transmit Enable
-		thread_wait_mutex(m_hardwareMutex);
-		m_midi.writePort2(m_midiTransmitReceiveFlag);
-		thread_release_mutex(m_hardwareMutex);
-		m_bufferToMidiOutState.unlock();
-
-		end of FIXME
-		*/
-
-		// do {
-		//	enableInterrupts();
-		//	delayNop();
-		//	disableInterrupts();
-		//	m_bufferToMidiOut[m_bufferToMidiOutState.getIndexForNextWriteByte()]
-		//= midiData; } while
-		// (m_bufferToMidiOutState.getLastReadByteIndex() ==
-		// m_bufferToMidiOutState.getIndexForNextWriteByte() + 1);
-		// m_bufferToMidiOutState.increaseIndexForNextWriteByte();
-		// m_bufferToMidiOutState.setDataAdded();
-		// m_midiTransmitReceiveFlag |= 1; // Transmit Enable
-		// m_midi.writePort2(m_midiTransmitReceiveFlag);
-		// enableInterrupts();
 	}
 
 	// ROM Address: 0x0E9B
@@ -7933,14 +7947,7 @@ private:
 		m_midi.writePort2(5); // Transmit Enable / Receive Enable
 		thread_release_mutex(m_hardwareMutex);
 		delayExEx();
-		thread_wait_mutex(m_hardwareMutex);
-		// wait until TxRDY
-		while ((m_midi.readPort2() & 1) == 0) {
-			thread_release_mutex(m_hardwareMutex);
-			thread_wait_mutex(m_hardwareMutex);
-		};
-		m_midi.writePort1(0xFE); // send "Active Sense" code
-		thread_release_mutex(m_hardwareMutex);
+		send_midi_byte_to_MidiOut(0xfe);
 		delayExEx();
 		thread_wait_mutex(m_hardwareMutex);
 		m_midi.writePort2(4); // Transmit Disable / Receive Enable
@@ -12581,13 +12588,7 @@ private:
 			};
 			m_bufferToSystemState.unlock();
 		} else {
-			// target is "midi out"
-			m_bufferToMidiOutState.lock();
-			while (!m_bufferToMidiOutState.isEmpty()) {
-				m_bufferToMidiOutState.unlock();
-				m_bufferToMidiOutState.lock();
-			}
-			m_bufferToMidiOutState.unlock();
+			waitForMidiOut();
 		}
 
 		// clang-format off
@@ -13266,6 +13267,8 @@ public:
 		// now start the main program
 		keepRunning        = true;
 		m_hardwareMutex    = thread_create_mutex();
+		timer_add(&m_txTimer, midiTxTick, this, 0);
+		timer_set_delay_u64(&m_txTimer, MIDI_BYTE_US * TIMER_USEC);
 		m_mainThread       = thread_create_named(imfMainThreadStart, this, "imfc-main");
 		MFC_AddEvent(CallInterruptHandler, 0.5, 0);
 
@@ -13460,9 +13463,6 @@ public:
                 thread_release_mutex(m_hardwareMutex);
                 if ((midiStatus & 2) != 0) {
                         readMidiInPortDuringInterruptHandler();
-                } else if (((m_midiTransmitReceiveFlag & 1) != 0) &&
-                           ((midiStatus & 1) == 0)) {
-                        writeMidiOutPortDuringInterruptHandler();
                 } else {
                         // clang-format off
 
@@ -13493,6 +13493,7 @@ public:
 		//LOG_MSG("IMFC: Shutting down");
 
 		keepRunning = false;
+		timer_disable(&m_txTimer);
 		MFC_RemoveEvents(CallInterruptHandler);
 
 		// Remove access to the IO ports

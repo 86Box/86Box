@@ -185,7 +185,7 @@ typedef struct sscape_t {
     /* MIDI UART */
     uint8_t uart_ctrl;
     uint8_t uart_reset;
-    double  uart_tx_busy;
+    midi_tx_t midi_tx;
     uint8_t uart_fifo[256];
     uint8_t uart_fifo_r;
     uint8_t uart_fifo_w;
@@ -546,7 +546,7 @@ sscape_obp_sources(sscape_t *dev, obp_source_t *out)
 {
     int n = 0;
 
-    if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && (dev->uart_tx_busy <= 0.0)))
+    if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && midi_tx_ready(&dev->midi_tx)))
         out[n++] = (obp_source_t) { 6, 0x47 };
     if ((dev->int_ctrl & 0x08) && dev->otto_irq)
         out[n++] = (obp_source_t) { 5, 0x46 };
@@ -887,7 +887,7 @@ sscape_uart_ctrl_read(const sscape_t *dev)
         ret |= 0x20;
         if (dev->uart_fifo_n)
             ret |= 0x01;
-        if (dev->uart_tx_busy <= 0.0)
+        if (midi_tx_ready(&dev->midi_tx))
             ret |= 0x02;
     }
     return ret;
@@ -923,7 +923,7 @@ sscape_odie_read(sscape_t *dev, uint8_t reg)
             break;
         case 0x07:
             ret = 0;
-            if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && (dev->uart_tx_busy <= 0.0)))
+            if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && midi_tx_ready(&dev->midi_tx)))
                 ret |= 0x01;
             if (dev->otto_irq)
                 ret |= 0x02;
@@ -1039,6 +1039,7 @@ sscape_odie_write(sscape_t *dev, uint8_t reg, uint8_t val)
             dev->uart_ctrl  = val & 0xc0;
             dev->uart_reset = ((val & 0x18) == 0x18);
             if (dev->uart_reset) {
+                midi_tx_reset(&dev->midi_tx);
                 dev->uart_fifo_n = 0;
                 dev->uart_fifo_r = dev->uart_fifo_w = 0;
             }
@@ -1046,8 +1047,7 @@ sscape_odie_write(sscape_t *dev, uint8_t reg, uint8_t val)
             break;
         case 0x05:
             if (!dev->uart_reset) {
-                midi_raw_out_byte(val);
-                dev->uart_tx_busy = 320.0; /* 10 bits at 31250 baud */
+                midi_tx_write(&dev->midi_tx, val);
                 sscape_update_obp_irq(dev);
             }
             break;
@@ -1305,6 +1305,7 @@ sscape_subsystem_reset(sscape_t *dev)
     dev->adctl         = 0;
     dev->misc          = 0;
     dev->test          = 0;
+    midi_tx_reset(&dev->midi_tx);
     dev->uart_ctrl     = 0;
     dev->uart_reset    = 0;
     dev->uart_fifo_n   = 0;
@@ -1748,9 +1749,6 @@ sscape_tick(void *priv)
     } else
         dev->midiclk_us = 0.0;
 
-    if (dev->uart_tx_busy > 0.0)
-        dev->uart_tx_busy -= dev->tick_us;
-
     sscape_update_obp_irq(dev);
 
     timer_advance_u64(&dev->tick_timer, dev->tick_period);
@@ -1932,6 +1930,7 @@ sscape_init(UNUSED(const device_t *info))
     io_sethandler(dev->base, 6, sscape_read, NULL, NULL, sscape_write, NULL, NULL, dev);
     io_sethandler(dev->wave_base, 4, sscape_codec_read, NULL, NULL, sscape_codec_write, NULL, NULL, dev);
 
+    midi_tx_init(&dev->midi_tx, NULL, 1, NULL, NULL);
     sscape_subsystem_reset(dev);
 
     timer_add(&dev->tick_timer, sscape_tick, dev, 0);
