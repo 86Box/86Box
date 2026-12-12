@@ -1836,6 +1836,9 @@ msgstr ""
 msgid "Monitor in sleep mode"
 msgstr "Zaslon v načinu spanja"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "Senčilniki GLSL"
 

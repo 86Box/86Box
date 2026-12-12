@@ -961,10 +961,13 @@ test_reset_routes(void)
         CHECK(!b.fdc_route_lock);
         CHECK(f.stat == 0);
         fdc_out(ctrl, 0, &b);
-        fire(&f.timer);
+        CHECK(!timer_is_enabled(&f.timer));
         CHECK(f.stat == 0x80);
-        CHECK(f.reset_stat == 4); /* Reset notifications do not count installed drives. */
-        CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
+        /* The ready changes are pending as the reset ends, and only when a
+         * drive is READY (HSFLOP.PDR expects no interrupt otherwise). */
+        CHECK(f.reset_stat == (fdc_pc98_any_ready(&f) ? 4 : 0));
+        if (fdc_pc98_any_ready(&f))
+            CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
         fifo_close(f.fifo_p);
     }
 }
@@ -989,11 +992,11 @@ test_reset_across_identities(void)
             select_bank(&b, !bank);
             fdc_out(release_port, 0, &b);
             CHECK(f.dor & 4);
-            CHECK(timer_is_enabled(&f.timer));
+            CHECK(!timer_is_enabled(&f.timer));
             CHECK(f.dma_ch == (bank ? 3 : 2) && f.irq == (bank ? 10 : 11));
-            fire(&f.timer);
-            CHECK(f.stat == 0x80 && f.reset_stat == 4);
-            CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
+            CHECK(f.stat == 0x80 && f.reset_stat == (fdc_pc98_any_ready(&f) ? 4 : 0));
+            if (fdc_pc98_any_ready(&f))
+                CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
             CHECK(!drq[2] && !drq[3]);
             /* Repeat the exact per-port bytes: the physical level, rather
              * than either identity's stale previous value, determines edges. */

@@ -1060,6 +1060,34 @@ fdc_sis(fdc_t *fdc)
     fdc->paramstogo = 2;
 }
 
+/* After a reset the 765 has forgotten every drive's READY state, and its
+   READY poll reports each drive that it finds ready as a ready change: an
+   interrupt, with SENSE INTERRUPT STATUS returning C0h + unit.  IBM PC
+   adapters tie READY high, so all four drives "change" and the generic core
+   raises the interrupt 8 us after any reset.  PC-98 wires the drives' real
+   READY to the 765, so with no drive ready there is no interrupt at all.
+   NEC's Windows 95 floppy driver (HSFLOP.PDR, the reset at its offset 7CFh in
+   object 3) depends on both halves: it reads ST3 with SENSE DRIVE STATUS
+   first, and
+     - with the drive not ready it resets the FDC and sends SPECIFY straight
+       away, expecting no interrupt.  An interrupt arriving then reached its
+       handler without a request and it jumped through null (exception 0E
+       at FD8008F0, the real-mode INT 2 vector), or, raised later, was taken
+       for the completion of its next command and the driver stalled;
+     - with the drive ready it releases the reset and polls SENSE INTERRUPT
+       STATUS within microseconds, draining C0h + unit until 80h, so the ready
+       change must already be pending when the reset ends. */
+static int
+fdc_pc98_any_ready(fdc_t *fdc)
+{
+    for (int unit = 0; unit < 4; unit++) {
+        if (fdd_is_ready(fdc->fdd[real_drive(fdc, unit)]))
+            return 1;
+    }
+
+    return 0;
+}
+
 static void
 fdc_soft_reset(fdc_t *fdc)
 {
@@ -1070,8 +1098,13 @@ fdc_soft_reset(fdc_t *fdc)
         timer_set_delay_u64(&fdc->timer, 1000 * TIMER_USEC);
         fdc->interrupt = -5;
     } else {
-        timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
-        fdc->interrupt = -1;
+        if (fdc->flags & FDC_FLAG_PC98) {
+            timer_disable(&fdc->timer);
+            fdc->interrupt = 0;
+        } else {
+            timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
+            fdc->interrupt = -1;
+        }
 
         fdc->perp &= 0xfc;
 
@@ -1081,6 +1114,16 @@ fdc_soft_reset(fdc_t *fdc)
         }
 
         fdc_ctrl_reset(fdc, 1);
+
+        /* PC-98: the READY poll's ready changes, at once (see above). */
+        if (fdc->flags & FDC_FLAG_PC98) {
+            memset(fdc->pcn, 0x00, 4 * sizeof(uint16_t));
+            if (fdc_pc98_any_ready(fdc)) {
+                fdc_int(fdc, 1);
+                fdc->reset_stat = 4;
+            }
+            fdc->fintr = 0; /* fdc_int() sets it; the ready changes are not a seek end */
+        }
     }
 }
 

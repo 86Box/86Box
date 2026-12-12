@@ -2038,8 +2038,18 @@ pc98_update_layout(pc98_86box_t *d)
     const unsigned g_line = pc98_gdc_line_cycles(g);
     if (t->aw && g->aw && g_line && (t_line == g_line || t_line == 2u * g_line)) {
         const unsigned g_dots  = 8u * (t_line / g_line);
-        const unsigned t_left  = 8u * ((unsigned) t->hs + t->hbp);
-        const unsigned g_left  = g_dots * ((unsigned) g->hs + g->hbp);
+        /* At 31.47 kHz the two layers share one left edge whatever their
+         * HS + HBP.  The firmware's 31 kHz SYNC blocks (text HS 8 / HBP 8
+         * characters, graphics HS 2 / HBP 4 words; NP2kai's defaults are the
+         * same) start the text 128 dots and the graphics 96 dots after
+         * HSYNC, yet are meant to overlay, as the 24 kHz blocks do exactly
+         * (176 dots each).  Placed by HS + HBP, every text screen sat 32 dots
+         * right of the graphics and lost its last four columns to the
+         * 640-dot frame.  MAME and the MiSTer PC-9821 core draw both layers
+         * from one origin. */
+        const int      common  = !!(d->core.display_freq & 1u);
+        const unsigned t_left  = common ? 0u : 8u * ((unsigned) t->hs + t->hbp);
+        const unsigned g_left  = common ? 0u : g_dots * ((unsigned) g->hs + g->hbp);
         const unsigned t_right = t_left + 8u * t->aw;
         const unsigned g_right = g_left + g_dots * g->aw;
         const unsigned left    = t_left < g_left ? t_left : g_left;

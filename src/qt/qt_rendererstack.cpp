@@ -233,6 +233,8 @@ RendererStack::monitorStatus(const monitor_t *monitor)
         return {};
 
     auto hz = monitor->mon_actualrenderedframes.load();
+    if (hz == 0)
+        return tr("No signal");
 #ifdef SCREENSHOT_MODE
     hz = ((hz + 2) / 5) * 5;
 #endif

@@ -1891,6 +1891,9 @@ msgstr "5 MHz"
 msgid "Monitor in sleep mode"
 msgstr "Οθόνη σε λειτουργία αναμονής"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "GLSL shaders"
 

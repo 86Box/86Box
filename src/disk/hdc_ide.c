@@ -187,6 +187,7 @@ typedef struct ide_board_t {
     int        inited;
     int        diag;
     int        force_ata3;
+    int        pdc20262_quirk;
     int        turbo_mapped;
 
     /* Optional controller-local PIO data-port wait, in nanoseconds per 16-bit word. */
@@ -3490,8 +3491,11 @@ ide_readb(uint16_t addr, void *priv)
         case 0x6: /* Drive/Head */
             if (ide->type == IDE_NONE)
                 ret = 0x7f;
-            else
+            else {
                 ret = ide->tf->drvsel | ((ch & 1) ? 0xb0 : 0xa0);
+                if (dev->pdc20262_quirk)
+                    ret ^= 0x10;
+            }
             break;
 
         /* For ATAPI: Bit 5 is DMA ready, but without overlapped or interlaved DMA, it is
@@ -4336,6 +4340,26 @@ ide_board_set_force_ata3(int board, int force_ata3)
         ide_boards[board]->force_ata3 = force_ata3;
 }
 
+/* The Promise Ultra66 (PDC20262) BIOS 2.00b18 interrupt handler ends by
+   toggling the device-select bit of the drive/head register and reading
+   the other device's status (FUN_15fd in U66 2.00b18), a workaround for
+   the 20262's interrupt-clear erratum. On the real chip the toggle is
+   harmless in context; in an emulator the interrupt lands between the
+   IDENTIFY wait loop's status polls, the toggle selects the other
+   (absent) device, and every following status read misses the drive
+   that just asserted DRQ. Modelling the 20262 drive/head readback with
+   the select bit inverted makes the handler's toggle write back the
+   device that was already selected, which is the observed net effect
+   on hardware. Only the 20262 boards get this. */
+void
+ide_board_set_pdc20262_quirk(int board, int on)
+{
+    ide_log("ide_board_set_pdc20262_quirk(%i, %i)\n", board, on);
+
+    if ((ide_boards[board] != NULL) && ide_boards[board]->inited)
+        ide_boards[board]->pdc20262_quirk = on;
+}
+
 static void ide_board_reset(int board);
 
 static void
@@ -4908,11 +4932,34 @@ ide_pc98_init(int board)
     return ide_boards[board];
 }
 
+/* A hardware reset of a PC-98 onboard IDE bank's drives, at power-on or on a
+   restart (hdc_ide_pc9821ap.c): beyond ide_board_reset(), the drives post the
+   power-on diagnostic code (error register 01h), which the IDE BIOS checks
+   before it takes a drive, and drop the geometry and READ/WRITE MULTIPLE
+   block size the last program set. */
 void
 ide_pc98_reset(int board)
 {
-    if ((board >= 0) && (board < 2) && (ide_boards[board] != NULL))
-        ide_board_reset(board);
+    if ((board < 0) || (board >= 2) || (ide_boards[board] == NULL))
+        return;
+
+    ide_board_reset(board);
+
+    for (int d = board << 1; d < ((board << 1) + 2); d++) {
+        ide_t *ide = ide_drives[d];
+
+        if ((ide == NULL) || (ide->type == IDE_NONE) || (ide->type & IDE_SHADOW))
+            continue;
+
+        ide_reset_registers(ide);
+        if (ide->type == IDE_HDD) {
+            ide->cfg_hpc          = ide->hpc;
+            ide->cfg_spt          = ide->spt;
+            ide->params_specified = 0;
+            ide->blocksize        = 0;
+            ide->blockcount       = 0;
+        }
+    }
 }
 
 void
@@ -5341,11 +5388,23 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
 
     /* The machine starts first: a chip of its own, then the chipset's IDE on
        the boards the machine has. Some old machines bring theirs up only
-       with the Internal controller selected. */
+       with the Internal controller selected. A non-QUAD machine still has
+       its primary/secondary IDE brought up by its chipset device (e.g. the
+       UMC UM8886AF on the PCChips M919/M915i, which adds its own IDE unit
+       during machine init), so the plan must claim those boards for the
+       machine too; otherwise a PCI IDE card is planned onto the very
+       primary/secondary pair the chipset already owns, and the card's
+       channels end up wired to the onboard drives. */
     if ((m->flags & MACHINE_IDE_QUAD) &&
         (!(m->flags & MACHINE_IDE_INTERNAL) || (hdc[0] == HDC_INTERNAL))) {
         ide_plan_claim(&plan, ide_plan_boards(m->ide_device, 1), m->ide_device, 1, 1);
         for (int board = 0; board < 4; board++) {
+            if (m->flags & (MACHINE_IDE_PRI << board))
+                ide_plan_claim(&plan, 1 << board, NULL, 0, 1);
+        }
+    } else if ((m->flags & MACHINE_IDE_DUAL) &&
+               (!(m->flags & MACHINE_IDE_INTERNAL) || (hdc[0] == HDC_INTERNAL))) {
+        for (int board = 0; board < 2; board++) {
             if (m->flags & (MACHINE_IDE_PRI << board))
                 ide_plan_claim(&plan, 1 << board, NULL, 0, 1);
         }

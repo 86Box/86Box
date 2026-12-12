@@ -25,6 +25,7 @@
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
+#    include "sdl_ui_sbar.h"
 #endif
 #include "cpu.h"
 
@@ -817,11 +818,10 @@ ui_window_title(char *str)
     if (!str)
         return sdl_win_title;
 #ifdef USE_SDL_IMGUI_UI
-    /* Provisional: the UI shows what the title used to in its status bar,
-       and the title stays as set by sdl_set_qt_title(). */
+    /* The status bar shows the speed instead, and the title stays as set by
+       sdl_set_qt_title(). */
     memset(sdl_win_title, 0, sizeof(sdl_win_title));
     strncpy(sdl_win_title, str, sizeof(sdl_win_title) - 1);
-    sdl_ui_set_status_text(sdl_win_title);
 #else
 #    ifdef __APPLE__
     if (eventthread == SDL_GetCurrentThreadID())
@@ -848,6 +848,9 @@ ui_emu_status(int speed_percent)
     char temp[200];
     snprintf(temp, sizeof(temp), mouse_msg[mouse_msg_idx], speed_percent);
     ui_window_title(temp);
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_set_speed(speed_percent);
+#endif
 }
 
 void

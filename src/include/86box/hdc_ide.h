@@ -268,6 +268,7 @@ extern int  ide_board_claimed(int board);
 extern int  ide_pci_card_boards(uint32_t taken, int boards[2]);
 extern void ide_pci_boards_init(uint32_t boards);
 extern void ide_board_set_force_ata3(int board, int force_ata3);
+extern void ide_board_set_pdc20262_quirk(int board, int on);
 extern void ide_board_set_intrq_callback(int board, void (*cb)(int set, void *priv), void *priv);
 #ifdef EMU_ISAPNP_H
 extern void ide_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv);

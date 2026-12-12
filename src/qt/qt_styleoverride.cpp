@@ -284,12 +284,15 @@ StyleOverride::generatedIconPixmap(QIcon::Mode iconMode, const QPixmap &pixmap, 
         return QProxyStyle::generatedIconPixmap(iconMode, pixmap, option);
     }
 
-    auto image = pixmap.toImage();
+    auto        image = pixmap.toImage();
+    const qreal dpr   = pixmap.devicePixelRatio();
 
+    // Use logical pixels so downscaling to a 1x screen cannot sample only transparent cells.
     for (int y = 0; y < image.height(); y++) {
+        const int row = int((y + 0.5) / dpr);
         for (int x = 0; x < image.width(); x++) {
-            // checkerboard transparency
-            if (((x ^ y) & 1) == 0) {
+            const int column = int((x + 0.5) / dpr);
+            if (((column ^ row) & 1) == 0) {
                 image.setPixelColor(x, y, Qt::transparent);
                 continue;
             }

@@ -1834,6 +1834,9 @@ msgstr ""
 msgid "Monitor in sleep mode"
 msgstr "Màn hình chế độ chờ/ngủ"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "Shader GLSL"
 

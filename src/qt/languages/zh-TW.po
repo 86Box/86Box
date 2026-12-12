@@ -1863,6 +1863,9 @@ msgstr "5 MHz"
 msgid "Monitor in sleep mode"
 msgstr "監視器處於睡眠模式"
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr "GLSL 著色器"
 
