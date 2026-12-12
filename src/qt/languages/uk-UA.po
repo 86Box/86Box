@@ -1789,11 +1789,8 @@ msgstr "Символи US ANSI (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Ініціалізувати перемикач пам'яті при завантаженні (SW3)"
 
-msgid "Onboard 26K sound (SW7)"
-msgstr "Вбудований 26K-звук (SW7)"
-
-msgid "Onboard: %1"
-msgstr "Вбудований: %1"
+msgid "Onboard FM sound (SW7)"
+msgstr "Вбудований FM-звук (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
@@ -1917,6 +1914,9 @@ msgstr "5 МГц"
 
 msgid "Monitor in sleep mode"
 msgstr "Монітор у сплячому режимі"
+
+msgid "No signal"
+msgstr ""
 
 msgid "GLSL shaders"
 msgstr "Шейдери GLSL"

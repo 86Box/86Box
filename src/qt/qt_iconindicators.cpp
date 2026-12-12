@@ -1,5 +1,7 @@
-#include <QSize>
+#include <QApplication>
 #include <QPainter>
+#include <QSize>
+#include <QStyleOption>
 #include "qt_iconindicators.hpp"
 
 QIcon
@@ -36,7 +38,14 @@ getIndicatorIcon(IconIndicator indicator)
 QPixmap
 getIconWithIndicator(const QIcon &icon, const QSize &size, QIcon::Mode iconMode, IconIndicator indicator)
 {
-    auto iconPixmap = icon.pixmap(size, iconMode);
+    QPixmap iconPixmap;
+    if (iconMode == QIcon::Disabled) {
+        // Qt 5 sets the device pixel ratio after generating the disabled icon.
+        // Give the style the final ratio before it applies the checkerboard.
+        QStyleOption option;
+        iconPixmap = QApplication::style()->generatedIconPixmap(iconMode, icon.pixmap(size), &option);
+    } else
+        iconPixmap = icon.pixmap(size, iconMode);
 
     if (indicator == None)
         return iconPixmap;

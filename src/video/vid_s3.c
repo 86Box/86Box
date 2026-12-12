@@ -6045,7 +6045,7 @@ s3_accel_in(uint16_t port, void *priv)
             if (s3->chip >= S3_86C928) {
                 if (s3_enable_fifo(s3))
                     s3_wait_fifo_idle(s3);
-                return s3->accel.desty_axstp >> 8;
+                return (s3->accel.desty_axstp >> 8) & 0x3f; /* 14-bit register, bits 15-14 read 0 */
             }
             break;
 
@@ -6062,7 +6062,7 @@ s3_accel_in(uint16_t port, void *priv)
             if (s3->chip >= S3_86C928) {
                 if (s3_enable_fifo(s3))
                     s3_wait_fifo_idle(s3);
-                return s3->accel.destx_distp >> 8;
+                return (s3->accel.destx_distp >> 8) & 0x3f;
             }
             break;
 
@@ -6075,7 +6075,7 @@ s3_accel_in(uint16_t port, void *priv)
         case 0x92e9:
             if (s3_enable_fifo(s3))
                 s3_wait_fifo_idle(s3);
-            return s3->accel.err_term >> 8;
+            return (s3->accel.err_term >> 8) & 0x3f;
 
         case 0x9548:
         case 0x96e8:

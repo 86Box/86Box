@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-11 01:03+0000\n"
+"PO-Revision-Date: 2026-12-12 11:48+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1734,11 +1734,14 @@ msgstr "US ANSI 符号 (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "启动时初始化内存开关 (SW3)"
 
+msgid "Onboard FM sound (SW7)"
+msgstr "板载 FM 音源 (SW7)"
+
 msgid "Onboard 26K sound (SW7)"
 msgstr "板载 26K 声卡 (SW7)"
 
 msgid "Onboard: %1"
-msgstr "板载：%1"
+msgstr "板载: %1"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "软驱端口切换 (SW3-1)"
@@ -1765,7 +1768,7 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr "每次垂直回扫时触发 IRQ 2"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "跳过 BIOS 定时器检查（处理器升级）"
+msgstr "跳过 BIOS 定时器检查 (处理器升级)"
 
 msgid "Override CPU type in BDA (0480h)"
 msgstr "覆写 BDA (0480h) 中的 CPU 类型信息"
@@ -1862,6 +1865,9 @@ msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "显示器处于睡眠状态"
+
+msgid "No signal"
+msgstr ""
 
 msgid "GLSL shaders"
 msgstr "GLSL 着色器"
@@ -3409,7 +3415,7 @@ msgid "Five + 2 Wheels"
 msgstr "五键 + 双滚轮"
 
 msgid "A3 - SMT2 Serial / SMT3(R)V"
-msgstr "A3 - SMT2 串行 / SMT3(R)V"
+msgstr "A3 - SMT2 Serial / SMT3(R)V"
 
 msgid "Q1 - SMT3(R) Serial"
 msgstr "Q1 - SMT3(R) Serial"
@@ -3790,7 +3796,7 @@ msgid "Generic MM58167 RTC"
 msgstr "通用 MM58167 RTC"
 
 msgid "OPL2Board (External Device)"
-msgstr "OPL2Board（外置设备）"
+msgstr "OPL2Board (外置设备)"
 
 msgid "Unable to find Dot-Matrix fonts. TrueType fonts in the \"roms/printer/fonts\" directory are required for the emulation of the Generic ESC/P 2 Dot-Matrix Printer."
 msgstr "无法找到点阵字体。仿真通用 ESC/P 2 点阵打印机需要使用 \"roms/printer/fonts\" 目录中的 TrueType 字体。"
@@ -3989,10 +3995,10 @@ msgstr "清除 NVRAM(&W)"
 
 msgid "This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?"
 msgstr ""
-"这将删除虚拟机位于 “nvr” 子目录中的所有 NVRAM 文件 (及相关文件)，"
+"这将删除虚拟机位于 \"nvr\" 子目录中的所有 NVRAM 文件 (及相关文件)，"
 "可能需要重新配置 BIOS (以及虚拟机内可能的其他设备)设置。\n"
 "\n"
-"确定要擦除虚拟机 “%1” 的所有 NVRAM 内容吗?"
+"确定要擦除虚拟机 \"%1\" 的所有 NVRAM 内容吗?"
 
 msgid "Success"
 msgstr "成功"
@@ -4487,7 +4493,7 @@ msgid "Only RAM and video memory can be written."
 msgstr "只有内存和显存区域可被写入。"
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
-msgstr "未写入（目标为不可写RAM或VRAM，或模拟器正忙）。"
+msgstr "未写入 (目标为不可写RAM或VRAM，或模拟器正忙)。"
 
 msgid "The emulator is busy; try again."
 msgstr "模拟器正忙，请重试。"
@@ -4496,7 +4502,7 @@ msgid "Copied %1 bytes from %2 to the clipboard"
 msgstr "从 %2 复制 %1 个字节至剪贴板"
 
 msgid " (%1 could not be read)"
-msgstr " (无法读取 %1 )"
+msgstr " (无法读取 %1)"
 
 msgid " of a %1 byte selection"
 msgstr " (选块共 %1 字节)"

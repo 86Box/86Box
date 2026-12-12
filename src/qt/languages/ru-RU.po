@@ -1746,10 +1746,7 @@ msgstr ""
 msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
-msgid "Onboard 26K sound (SW7)"
-msgstr ""
-
-msgid "Onboard: %1"
+msgid "Onboard FM sound (SW7)"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -1874,6 +1871,9 @@ msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "Монитор в спящем режиме"
+
+msgid "No signal"
+msgstr ""
 
 msgid "GLSL shaders"
 msgstr "Шейдеры GLSL"

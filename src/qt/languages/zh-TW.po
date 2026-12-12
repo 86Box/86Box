@@ -1737,11 +1737,8 @@ msgstr "US ANSI 符號 (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "開機時初始化記憶體開關 (SW3)"
 
-msgid "Onboard 26K sound (SW7)"
-msgstr "內建 26K 音效卡 (SW7)"
-
-msgid "Onboard: %1"
-msgstr "板載：%1"
+msgid "Onboard FM sound (SW7)"
+msgstr "內建 FM 音源 (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
@@ -1865,6 +1862,9 @@ msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "監視器處於睡眠模式"
+
+msgid "No signal"
+msgstr ""
 
 msgid "GLSL shaders"
 msgstr "GLSL 著色器"

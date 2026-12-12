@@ -1419,7 +1419,10 @@ load_network(void)
 
 /* Whether a COM port is enabled when the config doesn't say.  COM1 and COM2
  * are, except on a PC-98, where COM2 is a channel of an optional PC-9861K
- * expansion board and stays off until it is enabled. */
+ * expansion board and stays off until it is enabled.  On the PC-9821Xe10,
+ * COM4 is the 2nd CCU on the mainboard, which its firmware reports whatever
+ * the setting (the ITF sets bit 3 of F800:0E91h in shadow RAM, and Windows
+ * 95's detection reads it), so it is on unless switched off. */
 static int
 serial_default_enabled(int c)
 {
@@ -1427,6 +1430,8 @@ serial_default_enabled(int c)
         return 1;
     if (c == 1)
         return !machine_has_bus(machine, MACHINE_PC98);
+    if (c == 3)
+        return machine_has_bus(machine, MACHINE_PC98) && machine_pc98_com_available(machine, 3);
 
     return 0;
 }
