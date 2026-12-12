@@ -3713,10 +3713,13 @@ ide_callback(void *priv)
             break;
 
         case WIN_FLUSH_CACHE:
-            /* Also FLUSH CACHE EXT: the image reaches stable storage first. */
-            if ((ide->type == IDE_ATAPI) || ((ide->type == IDE_HDD) && (hdd_image_flush(ide->hdd_num) < 0)))
+            /* Also FLUSH CACHE EXT: the image reaches stable storage first.
+               A failed host flush is logged but never aborts the command. */
+            if (ide->type == IDE_ATAPI)
                 err = ABRT_ERR;
             else {
+                if ((ide->type == IDE_HDD) && (hdd_image_flush(ide->hdd_num) < 0))
+                    ide_log("IDE %i: host flush of hard disk %i failed, ignored\n", ide->channel, ide->hdd_num);
                 ide->tf->atastat = DRDY_STAT | DSC_STAT;
                 ide_irq_raise(ide);
             }
