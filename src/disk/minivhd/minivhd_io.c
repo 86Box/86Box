@@ -102,36 +102,44 @@ mvhd_write_empty_sectors(FILE *f, int sector_count)
  * If the block is sparse, the sector bitmap in memory will be
  * zeroed. Otherwise, the sector bitmap is read from the VHD file.
  *
+ * All data access after mvhd_open() uses positioned I/O (mvhd_pread() and
+ * mvhd_pwrite()), which goes straight to the OS, so no fflush() is needed
+ * after writes.
+ *
  * \param [in] vhdm MiniVHD data structure
  * \param [in] blk The block for which to read the sector bitmap from
  */
 static void
 read_sect_bitmap(MVHDMeta *vhdm, int blk)
 {
+    const size_t len = (size_t) vhdm->bitmap.sector_count * MVHD_SECTOR_SIZE;
+
     if (vhdm->block_offset[blk] != MVHD_SPARSE_BLK) {
-        mvhd_fseeko64(vhdm->f, (uint64_t)vhdm->block_offset[blk] * MVHD_SECTOR_SIZE, SEEK_SET);
-        if (!fread(vhdm->bitmap.curr_bitmap, vhdm->bitmap.sector_count * MVHD_SECTOR_SIZE, 1, vhdm->f))
+        if (mvhd_pread(vhdm->f, vhdm->bitmap.curr_bitmap, len,
+                       (int64_t) vhdm->block_offset[blk] * MVHD_SECTOR_SIZE) != (int64_t) len)
             vhdm->error = 1;
     } else
-        memset(vhdm->bitmap.curr_bitmap, 0, vhdm->bitmap.sector_count * MVHD_SECTOR_SIZE);
+        memset(vhdm->bitmap.curr_bitmap, 0, len);
 
     vhdm->bitmap.curr_block = blk;
+    vhdm->bitmap.dirty      = 0;
 }
 
 /**
- * \brief Write the current sector bitmap in memory to file
+ * \brief Write the current sector bitmap in memory to file, if it changed
  *
  * \param [in] vhdm MiniVHD data structure
  */
 static void
 write_curr_sect_bitmap(MVHDMeta* vhdm)
 {
-    if (vhdm->bitmap.curr_block >= 0) {
-        int64_t abs_offset = (int64_t)vhdm->block_offset[vhdm->bitmap.curr_block] * MVHD_SECTOR_SIZE;
-        if (mvhd_fseeko64(vhdm->f, abs_offset, SEEK_SET) == -1)
+    if ((vhdm->bitmap.curr_block >= 0) && vhdm->bitmap.dirty) {
+        const size_t  len        = (size_t) vhdm->bitmap.sector_count * MVHD_SECTOR_SIZE;
+        const int64_t abs_offset = (int64_t) vhdm->block_offset[vhdm->bitmap.curr_block] * MVHD_SECTOR_SIZE;
+
+        if (mvhd_pwrite(vhdm->f, vhdm->bitmap.curr_bitmap, len, abs_offset) != (int64_t) len)
             vhdm->error = 1;
-        if (!fwrite(vhdm->bitmap.curr_bitmap, MVHD_SECTOR_SIZE, vhdm->bitmap.sector_count, vhdm->f))
-            vhdm->error = 1;
+        vhdm->bitmap.dirty = 0;
     }
 }
 
@@ -147,11 +155,28 @@ write_bat_entry(MVHDMeta *vhdm, int blk)
     uint64_t table_offset = vhdm->sparse.bat_offset + ((uint64_t)blk * sizeof *vhdm->block_offset);
     uint32_t offset = mvhd_to_be32(vhdm->block_offset[blk]);
 
-    if (mvhd_fseeko64(vhdm->f, table_offset, SEEK_SET) == -1)
+    if (mvhd_pwrite(vhdm->f, &offset, sizeof offset, (int64_t) table_offset) != (int64_t) sizeof offset)
         vhdm->error = 1;
-    if (!fwrite(&offset, sizeof offset, 1, vhdm->f))
-        vhdm->error = 1;
-    fflush(vhdm->f);
+}
+
+/**
+ * \brief Write len zero bytes at offset
+ */
+static void
+write_zeros(MVHDMeta *vhdm, int64_t offset, int64_t len)
+{
+    const int64_t zero_len = (int64_t) vhdm->format_buffer.sector_count * MVHD_SECTOR_SIZE;
+
+    while (len > 0) {
+        const size_t chunk = (size_t) ((len > zero_len) ? zero_len : len);
+
+        if (mvhd_pwrite(vhdm->f, vhdm->format_buffer.zero_data, chunk, offset) != (int64_t) chunk) {
+            vhdm->error = 1;
+            return;
+        }
+        offset += chunk;
+        len -= chunk;
+    }
 }
 
 /**
@@ -165,6 +190,10 @@ write_bat_entry(MVHDMeta *vhdm, int blk)
  * and then re-inserting the footer at the new file end. The BAT table entry for the
  * new block is updated with the new offset.
  *
+ * Only the old footer's bytes and the new sector bitmap are written as
+ * zeroes; writing the footer past the end of the file extends it, and the
+ * OS guarantees that the skipped range (the block data) reads as zeroes.
+ *
  * \param [in] vhdm MiniVHD data structure
  * \param [in] blk The block number to create
  */
@@ -172,65 +201,60 @@ static void
 create_block(MVHDMeta *vhdm, int blk)
 {
     uint8_t footer[MVHD_FOOTER_SIZE] = { 0 };
+    int64_t file_end = mvhd_fsize(vhdm->f);
+    int64_t start;
 
-    /* Seek to where the footer SHOULD be */
-    mvhd_fseeko64(vhdm->f, -MVHD_FOOTER_SIZE, SEEK_END);
-    (void) !fread(footer, sizeof footer, 1, vhdm->f);
-    mvhd_fseeko64(vhdm->f, -MVHD_FOOTER_SIZE, SEEK_END);
+    if (file_end < MVHD_FOOTER_SIZE) {
+        vhdm->error = 1;
+        return;
+    }
+
+    /* Read where the footer SHOULD be */
+    start = file_end - MVHD_FOOTER_SIZE;
+    if (mvhd_pread(vhdm->f, footer, sizeof footer, start) != (int64_t) sizeof footer)
+        vhdm->error = 1;
 
     if (!mvhd_is_conectix_str(footer)) {
         /* Oh dear. We use the header instead, since something has gone wrong at the footer */
-        mvhd_fseeko64(vhdm->f, 0, SEEK_SET);
-        if (!fread(footer, sizeof footer, 1, vhdm->f))
+        if (mvhd_pread(vhdm->f, footer, sizeof footer, 0) != (int64_t) sizeof footer)
             vhdm->error = 1;
-        mvhd_fseeko64(vhdm->f, 0, SEEK_END);
+        start = file_end;
     }
 
-    int64_t abs_offset = mvhd_ftello64(vhdm->f);
+    int64_t abs_offset = start;
     if ((abs_offset % MVHD_SECTOR_SIZE) != 0) {
         /* Yikes! We're supposed to be on a sector boundary. Add some padding */
-        int64_t padding_amount = ((int64_t) MVHD_SECTOR_SIZE) - (abs_offset % MVHD_SECTOR_SIZE);
-        uint8_t zero_byte = 0;
-        for (int i = 0; i < padding_amount; i++) {
-            if (!fwrite(&zero_byte, sizeof zero_byte, 1, vhdm->f))
-                vhdm->error = 1;
-        }
-        abs_offset += padding_amount;
+        abs_offset += ((int64_t) MVHD_SECTOR_SIZE) - (abs_offset % MVHD_SECTOR_SIZE);
     }
 
     uint32_t sect_offset = (uint32_t)(abs_offset / MVHD_SECTOR_SIZE);
     int blk_size_sectors = vhdm->sparse.block_sz / MVHD_SECTOR_SIZE;
-    if (!mvhd_write_empty_sectors(vhdm->f, vhdm->bitmap.sector_count + blk_size_sectors))
-        vhdm->error = 1;
 
-    /* Add a bit of padding. That's what Windows appears to do, although it's not strictly necessary... */
-    if (!mvhd_write_empty_sectors(vhdm->f, 5))
-        vhdm->error = 1;
+    /* Padding, then the (empty) sector bitmap; this also clears the old footer. */
+    write_zeros(vhdm, start, (abs_offset - start) + (int64_t) vhdm->bitmap.sector_count * MVHD_SECTOR_SIZE);
 
-    /* And we finish with the footer */
-    if (!fwrite(footer, sizeof footer, 1, vhdm->f))
+    /* Then the block data, a bit of padding (that's what Windows appears to do,
+       although it's not strictly necessary...) and we finish with the footer. */
+    const int64_t footer_offset = abs_offset +
+        ((int64_t) vhdm->bitmap.sector_count + blk_size_sectors + 5) * MVHD_SECTOR_SIZE;
+    if (mvhd_pwrite(vhdm->f, footer, sizeof footer, footer_offset) != (int64_t) sizeof footer)
         vhdm->error = 1;
 
     /* We no longer have a sparse block. Update that BAT! */
     vhdm->block_offset[blk] = sect_offset;
     write_bat_entry(vhdm, blk);
-
-    fflush(vhdm->f);
 }
 
 int
 mvhd_fixed_read(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *out_buff) {
-    int64_t addr = 0ULL;
     int transfer_sectors = 0;
     int truncated_sectors = 0;
     uint32_t total_sectors = (uint32_t)(vhdm->footer.curr_sz / MVHD_SECTOR_SIZE);
 
     check_sectors(offset, num_sectors, total_sectors, &transfer_sectors, &truncated_sectors);
 
-    addr = ((int64_t) offset) * MVHD_SECTOR_SIZE;
-    if (mvhd_fseeko64(vhdm->f, addr, SEEK_SET) == -1)
-        vhdm->error = 1;
-    if (!fread(out_buff, transfer_sectors * MVHD_SECTOR_SIZE, 1, vhdm->f) && !feof(vhdm->f))
+    const size_t len = (size_t) transfer_sectors * MVHD_SECTOR_SIZE;
+    if (mvhd_pread(vhdm->f, out_buff, len, (int64_t) offset * MVHD_SECTOR_SIZE) != (int64_t) len)
         vhdm->error = 1;
 
     return truncated_sectors;
@@ -246,42 +270,77 @@ mvhd_sparse_read(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *out_buf
     check_sectors(offset, num_sectors, total_sectors, &transfer_sectors, &truncated_sectors);
 
     uint8_t* buff = (uint8_t*)out_buff;
-    int64_t addr = 0ULL;
-    uint32_t s = 0;
-    uint32_t ls = 0;
-    int blk = 0;
-    int prev_blk = -1;
-    int sib = 0;
-    ls = offset + transfer_sectors;
+    uint32_t s = offset;
+    const uint32_t ls = offset + transfer_sectors;
 
-    for (s = offset; s < ls; s++) {
-        blk = s / vhdm->sect_per_block;
-        sib = s % vhdm->sect_per_block;
-        if (blk != prev_blk) {
-            prev_blk = blk;
-            if (vhdm->bitmap.curr_block != blk) {
-                read_sect_bitmap(vhdm, blk);
-                if (mvhd_fseeko64(vhdm->f, (uint64_t)sib * MVHD_SECTOR_SIZE, SEEK_CUR) == -1)
-                    vhdm->error = 1;
-            } else if (vhdm->block_offset[blk] != MVHD_SPARSE_BLK) {
-                addr = (((int64_t) vhdm->block_offset[blk]) + vhdm->bitmap.sector_count + sib) *
-                       MVHD_SECTOR_SIZE;
-                if (mvhd_fseeko64(vhdm->f, addr, SEEK_SET) == -1)
-                    vhdm->error = 1;
-            }
-        }
+    while (s < ls) {
+        const int blk = s / vhdm->sect_per_block;
+        int       sib = s % vhdm->sect_per_block;
 
-        if (VHD_TESTBIT(vhdm->bitmap.curr_bitmap, sib)) {
-            if (!fread(buff, MVHD_SECTOR_SIZE, 1, vhdm->f) && !feof(vhdm->f))
-                vhdm->error = 1;
+        if (vhdm->bitmap.curr_block != blk)
+            read_sect_bitmap(vhdm, blk);
+
+        /* Sectors of this block covered by the request */
+        int n = vhdm->sect_per_block - sib;
+        if ((uint32_t) n > (ls - s))
+            n = (int) (ls - s);
+
+        if (vhdm->block_offset[blk] == MVHD_SPARSE_BLK) {
+            memset(buff, 0, (size_t) n * MVHD_SECTOR_SIZE);
         } else {
-            memset(buff, 0, MVHD_SECTOR_SIZE);
-            mvhd_fseeko64(vhdm->f, MVHD_SECTOR_SIZE, SEEK_CUR);
+            const int end = sib + n;
+            while (sib < end) {
+                /* Run of sectors that are all present, or all absent */
+                const int present = VHD_TESTBIT(vhdm->bitmap.curr_bitmap, sib) ? 1 : 0;
+                int       run     = 1;
+                for (int next = sib + 1; next < end; next++, run++) {
+                    if ((VHD_TESTBIT(vhdm->bitmap.curr_bitmap, next) ? 1 : 0) != present)
+                        break;
+                }
+
+                const size_t len = (size_t) run * MVHD_SECTOR_SIZE;
+                if (present) {
+                    const int64_t addr = ((int64_t) vhdm->block_offset[blk] + vhdm->bitmap.sector_count + sib) *
+                                         MVHD_SECTOR_SIZE;
+                    if (mvhd_pread(vhdm->f, buff, len, addr) != (int64_t) len)
+                        vhdm->error = 1;
+                } else
+                    memset(buff, 0, len);
+
+                buff += len;
+                sib += run;
+            }
+            s += n;
+            continue;
         }
-        buff += MVHD_SECTOR_SIZE;
+
+        buff += (size_t) n * MVHD_SECTOR_SIZE;
+        s += n;
     }
 
     return truncated_sectors;
+}
+
+/**
+ * \brief Find which image in a differencing chain holds a sector
+ */
+static MVHDMeta *
+diff_sector_owner(MVHDMeta *vhdm, uint32_t s)
+{
+    MVHDMeta *curr_vhdm = vhdm;
+
+    while (curr_vhdm->footer.disk_type == MVHD_TYPE_DIFF) {
+        const int blk = s / curr_vhdm->sect_per_block;
+        const int sib = s % curr_vhdm->sect_per_block;
+
+        if (curr_vhdm->bitmap.curr_block != blk)
+            read_sect_bitmap(curr_vhdm, blk);
+        if (VHD_TESTBIT(curr_vhdm->bitmap.curr_bitmap, sib))
+            break;
+        curr_vhdm = curr_vhdm->parent;
+    }
+
+    return curr_vhdm;
 }
 
 int
@@ -294,39 +353,31 @@ mvhd_diff_read(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *out_buff)
     check_sectors(offset, num_sectors, total_sectors, &transfer_sectors, &truncated_sectors);
 
     uint8_t *buff = (uint8_t*)out_buff;
-    MVHDMeta *curr_vhdm = vhdm;
-    uint32_t s = 0;
-    uint32_t ls = 0;
-    int blk = 0;
-    int sib = 0;
-    ls = offset + transfer_sectors;
+    uint32_t s = offset;
+    const uint32_t ls = offset + transfer_sectors;
 
-    for (s = offset; s < ls; s++) {
-        while (curr_vhdm->footer.disk_type == MVHD_TYPE_DIFF) {
-            blk = s / curr_vhdm->sect_per_block;
-            sib = s % curr_vhdm->sect_per_block;
-            if (curr_vhdm->bitmap.curr_block != blk) {
-                read_sect_bitmap(curr_vhdm, blk);
-            }
-            if (!VHD_TESTBIT(curr_vhdm->bitmap.curr_bitmap, sib)) {
-                curr_vhdm = curr_vhdm->parent;
-            } else { break; }
-        }
+    while (s < ls) {
+        /* Gather a run of sectors held by the same image in the chain, then
+           read them with one call to that image's read function. */
+        MVHDMeta *owner = diff_sector_owner(vhdm, s);
+        int       run   = 1;
+        while (((s + run) < ls) && (diff_sector_owner(vhdm, s + run) == owner))
+            run++;
 
         /* We handle actual sector reading using the fixed or sparse functions,
            as a differencing VHD is also a sparse VHD */
-        if ((curr_vhdm->footer.disk_type == MVHD_TYPE_DIFF) ||
-            (curr_vhdm->footer.disk_type == MVHD_TYPE_DYNAMIC))
-            mvhd_sparse_read(curr_vhdm, s, 1, buff);
+        if ((owner->footer.disk_type == MVHD_TYPE_DIFF) ||
+            (owner->footer.disk_type == MVHD_TYPE_DYNAMIC))
+            mvhd_sparse_read(owner, s, run, buff);
         else
-            mvhd_fixed_read(curr_vhdm, s, 1, buff);
-        if (curr_vhdm->error) {
-            curr_vhdm->error = 0;
+            mvhd_fixed_read(owner, s, run, buff);
+        if (owner->error) {
+            owner->error = 0;
             vhdm->error = 1;
         }
 
-        curr_vhdm = vhdm;
-        buff += MVHD_SECTOR_SIZE;
+        buff += (size_t) run * MVHD_SECTOR_SIZE;
+        s += run;
     }
 
     return truncated_sectors;
@@ -335,19 +386,15 @@ mvhd_diff_read(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *out_buff)
 int
 mvhd_fixed_write(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *in_buff)
 {
-    int64_t addr = 0ULL;
     int transfer_sectors = 0;
     int truncated_sectors = 0;
     uint32_t total_sectors = (uint32_t)(vhdm->footer.curr_sz / MVHD_SECTOR_SIZE);
 
     check_sectors(offset, num_sectors, total_sectors, &transfer_sectors, &truncated_sectors);
 
-    addr = (int64_t)offset * MVHD_SECTOR_SIZE;
-    if (mvhd_fseeko64(vhdm->f, addr, SEEK_SET) == -1)
+    const size_t len = (size_t) transfer_sectors * MVHD_SECTOR_SIZE;
+    if (mvhd_pwrite(vhdm->f, in_buff, len, (int64_t) offset * MVHD_SECTOR_SIZE) != (int64_t) len)
         vhdm->error = 1;
-    if (!fwrite(in_buff, transfer_sectors * MVHD_SECTOR_SIZE, 1, vhdm->f))
-        vhdm->error = 1;
-    fflush(vhdm->f);
 
     return truncated_sectors;
 }
@@ -362,55 +409,51 @@ mvhd_sparse_diff_write(MVHDMeta *vhdm, uint32_t offset, int num_sectors, void *i
     check_sectors(offset, num_sectors, total_sectors, &transfer_sectors, &truncated_sectors);
 
     uint8_t* buff = (uint8_t *) in_buff;
-    int64_t addr = 0ULL;
-    uint32_t s = 0;
-    uint32_t ls = 0;
-    int blk = 0;
-    int prev_blk = -1;
-    int sib = 0;
-    ls = offset + transfer_sectors;
+    uint32_t s = offset;
+    const uint32_t ls = offset + transfer_sectors;
 
     if (offset < total_sectors) {
-        for (s = offset; s < ls; s++) {
-            blk = s / vhdm->sect_per_block;
-            sib = s % vhdm->sect_per_block;
-            if (vhdm->bitmap.curr_block != blk && prev_blk >= 0) {
+        while (s < ls) {
+            const int blk = s / vhdm->sect_per_block;
+            const int sib = s % vhdm->sect_per_block;
+
+            if (vhdm->bitmap.curr_block != blk) {
                 /* Write the sector bitmap for the previous block, before we replace it. */
                 write_curr_sect_bitmap(vhdm);
-            }
-
-            if (vhdm->block_offset[blk] == MVHD_SPARSE_BLK) {
-                /* "read" the sector bitmap first, before creating a new block, as the bitmap will be
-                   zero either way */
+                /* For a sparse block this just zeroes the bitmap, which is
+                   what a newly created block has on disk too. */
                 read_sect_bitmap(vhdm, blk);
+            }
+
+            if (vhdm->block_offset[blk] == MVHD_SPARSE_BLK)
                 create_block(vhdm, blk);
-            }
 
-            if (blk != prev_blk) {
-                if (vhdm->bitmap.curr_block != blk) {
-                    read_sect_bitmap(vhdm, blk);
-                    if (mvhd_fseeko64(vhdm->f, (uint64_t)sib * MVHD_SECTOR_SIZE, SEEK_CUR) == -1)
-                        vhdm->error = 1;
-                } else {
-                    addr = (((int64_t) vhdm->block_offset[blk]) + vhdm->bitmap.sector_count + sib) *
-                           MVHD_SECTOR_SIZE;
-                    if (mvhd_fseeko64(vhdm->f, addr, SEEK_SET) == -1)
-                        vhdm->error = 1;
-                }
-                prev_blk = blk;
-            }
+            /* Sectors of this block covered by the request */
+            int n = vhdm->sect_per_block - sib;
+            if ((uint32_t) n > (ls - s))
+                n = (int) (ls - s);
 
-            if (!fwrite(buff, MVHD_SECTOR_SIZE, 1, vhdm->f))
+            const size_t  len  = (size_t) n * MVHD_SECTOR_SIZE;
+            const int64_t addr = ((int64_t) vhdm->block_offset[blk] + vhdm->bitmap.sector_count + sib) *
+                                 MVHD_SECTOR_SIZE;
+            if (mvhd_pwrite(vhdm->f, buff, len, addr) != (int64_t) len)
                 vhdm->error = 1;
-            VHD_SETBIT(vhdm->bitmap.curr_bitmap, sib);
-            buff += MVHD_SECTOR_SIZE;
+
+            for (int i = sib; i < (sib + n); i++) {
+                if (!VHD_TESTBIT(vhdm->bitmap.curr_bitmap, i)) {
+                    VHD_SETBIT(vhdm->bitmap.curr_bitmap, i);
+                    vhdm->bitmap.dirty = 1;
+                }
+            }
+
+            buff += len;
+            s += n;
         }
     }
 
-    /* And write the sector bitmap for the last block we visited to disk */
+    /* And write the sector bitmap for the last block we visited to disk,
+       if this write allocated any sectors in it */
     write_curr_sect_bitmap(vhdm);
-
-    fflush(vhdm->f);
 
     return truncated_sectors;
 }

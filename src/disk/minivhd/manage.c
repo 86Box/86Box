@@ -150,12 +150,14 @@ read_bat(MVHDMeta *vhdm, MVHDError* err)
         return -1;
     }
 
-    mvhd_fseeko64(vhdm->f, vhdm->sparse.bat_offset, SEEK_SET);
+    /* One read for the whole table; a short read leaves the rest zeroed, as
+       the per-entry reads this replaces did. */
+    (void) mvhd_pread(vhdm->f, vhdm->block_offset,
+                      (size_t) vhdm->sparse.max_bat_ent * sizeof *vhdm->block_offset,
+                      (int64_t) vhdm->sparse.bat_offset);
 
-    for (uint32_t i = 0; i < vhdm->sparse.max_bat_ent; i++) {
-        (void) !fread(&vhdm->block_offset[i], sizeof *vhdm->block_offset, 1, vhdm->f);
+    for (uint32_t i = 0; i < vhdm->sparse.max_bat_ent; i++)
         vhdm->block_offset[i] = mvhd_from_be32(vhdm->block_offset[i]);
-    }
     return 0;
 }
 
@@ -671,8 +673,7 @@ mvhd_diff_update_par_timestamp(MVHDMeta* vhdm, int* err)
 
     /* Generate and write the updated sparse header */
     mvhd_header_to_buffer(&vhdm->sparse, sparse_buff);
-    mvhd_fseeko64(vhdm->f, (int64_t)vhdm->footer.data_offset, SEEK_SET);
-    fwrite(sparse_buff, sizeof sparse_buff, 1, vhdm->f);
+    (void) mvhd_pwrite(vhdm->f, sparse_buff, sizeof sparse_buff, (int64_t)vhdm->footer.data_offset);
 
     return 0;
 }

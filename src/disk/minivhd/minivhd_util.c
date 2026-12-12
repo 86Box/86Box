@@ -46,6 +46,15 @@
 #include <time.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <windows.h>
+# include <io.h>
+#else
+# include <unistd.h>
+#endif
 #include "minivhd.h"
 #include "internal.h"
 #include "xml2_encoding.h"
@@ -426,6 +435,100 @@ mvhd_fseeko64(FILE* stream, int64_t offset, int origin)
     return fseeko64(stream, offset, origin);
 #else /* This should work with linux (with _FILE_OFFSET_BITS), and hopefully OS X and BSD */
     return fseeko(stream, offset, origin);
+#endif
+}
+
+
+/* Positioned I/O on the file underneath a stdio stream. The stream's own
+   buffer and file position are bypassed, so after a stream is opened and its
+   headers are read, all further data access must use these two functions. */
+static int64_t
+mvhd_pio(FILE *stream, void *buf, size_t len, int64_t offset, int is_write)
+{
+    uint8_t *p    = (uint8_t *) buf;
+    size_t   done = 0;
+
+    if (offset < 0)
+        return -1;
+
+#ifdef _WIN32
+    HANDLE h = (HANDLE) _get_osfhandle(_fileno(stream));
+    if (h == INVALID_HANDLE_VALUE)
+        return -1;
+
+    while (done < len) {
+        const uint64_t pos   = (uint64_t) offset + done;
+        const DWORD    chunk = (DWORD) (((len - done) > 0x40000000) ? 0x40000000 : (len - done));
+        OVERLAPPED     ov    = { 0 };
+        DWORD          n     = 0;
+        BOOL           ok;
+
+        ov.Offset     = (DWORD) pos;
+        ov.OffsetHigh = (DWORD) (pos >> 32);
+        if (is_write)
+            ok = WriteFile(h, p + done, chunk, &n, &ov);
+        else
+            ok = ReadFile(h, p + done, chunk, &n, &ov);
+        if (!ok) {
+            if (!is_write && (GetLastError() == ERROR_HANDLE_EOF))
+                break;
+            return -1;
+        }
+        if (n == 0)
+            break;
+        done += n;
+    }
+#else
+    const int fd = fileno(stream);
+
+    while (done < len) {
+        const ssize_t n = is_write ? pwrite(fd, p + done, len - done, (off_t) (offset + done)) :
+                                  pread(fd, p + done, len - done, (off_t) (offset + done));
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (n == 0)
+            break;
+        done += (size_t) n;
+    }
+#endif
+
+    return (int64_t) done;
+}
+
+
+int64_t
+mvhd_pread(FILE *stream, void *buf, size_t len, int64_t offset)
+{
+    return mvhd_pio(stream, buf, len, offset, 0);
+}
+
+
+int64_t
+mvhd_pwrite(FILE *stream, const void *buf, size_t len, int64_t offset)
+{
+    return mvhd_pio(stream, (void *) buf, len, offset, 1);
+}
+
+
+int64_t
+mvhd_fsize(FILE *stream)
+{
+#ifdef _WIN32
+    LARGE_INTEGER size;
+    HANDLE        h = (HANDLE) _get_osfhandle(_fileno(stream));
+
+    if ((h == INVALID_HANDLE_VALUE) || !GetFileSizeEx(h, &size))
+        return -1;
+    return (int64_t) size.QuadPart;
+#else
+    struct stat st;
+
+    if (fstat(fileno(stream), &st) != 0)
+        return -1;
+    return (int64_t) st.st_size;
 #endif
 }
 

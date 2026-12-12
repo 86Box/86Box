@@ -17,6 +17,8 @@
 #ifndef EMU_HDD_H
 #define EMU_HDD_H
 
+#include <stdio.h>
+
 #define IMG_FMT_RAW         0
 #define IMG_FMT_HDI         1
 #define IMG_FMT_HDX         2
@@ -315,6 +317,12 @@ extern int      hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uin
 extern int      hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
 extern int      hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count);
 extern int      hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count);
+
+/* Positioned I/O on a raw image file that bypasses the stdio buffer, so writes
+   need no fflush(). Once used on a stream, do not also access its data with
+   fread()/fwrite(). Return 0 if all len bytes were transferred, else -1. */
+extern int      hdd_file_pread(FILE *f, void *buf, size_t len, uint64_t off);
+extern int      hdd_file_pwrite(FILE *f, const void *buf, size_t len, uint64_t off);
 extern uint32_t hdd_image_get_last_sector(uint8_t id);
 extern uint32_t hdd_image_get_pos(uint8_t id);
 extern uint8_t  hdd_image_get_type(uint8_t id);
