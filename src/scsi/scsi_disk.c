@@ -1047,13 +1047,12 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
             break;
 
         /* SYNCHRONIZE CACHE (10) and (16): the whole image reaches stable
-           storage, whatever range the command names. */
+           storage, whatever range the command names. A failed host flush
+           is logged but never fails the command. */
         case GPCMD_SYNCHRONIZE_CACHE:
         case GPCMD_SYNCHRONIZE_CACHE_16:
-            if (hdd_image_flush(dev->id) < 0) {
-                scsi_disk_write_error(dev);
-                break;
-            }
+            if (hdd_image_flush(dev->id) < 0)
+                scsi_disk_log(dev->log, "Host flush of hard disk %i failed, ignored\n", dev->id);
             scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
             scsi_disk_command_complete(dev);
             break;
