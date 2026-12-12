@@ -8978,14 +8978,15 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
+            /* 386DX socket: 386DX/Am386DX plus Cx486DLC/DRx2 and RapidCAD. */
             .package     = CPU_PKG_386DX,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 16000000,
-            .max_bus     = 20000000,
+            .max_bus     = 40000000,
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,
-            .max_multi   = 0
+            .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PC98,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED,
