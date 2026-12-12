@@ -236,7 +236,6 @@ test_cpus(void)
     cpu_override = 0;
 }
 
-#ifdef PC98_EXPERIMENTAL
 static void
 test_bx4_cpus(void)
 {
@@ -303,7 +302,6 @@ test_xe10_profile(void)
         files[n].present = 0;
 }
 
-#endif
 
 static void
 test_ap2_profile(void)
@@ -571,13 +569,9 @@ main(void)
     test_ini = ini_new();
     test_cpus();
     test_cpu_upgrades();
-#ifdef PC98_EXPERIMENTAL
     CHECK(sizeof(machines) / sizeof(machines[0]) == 5);
     test_bx4_cpus();
     test_xe10_profile();
-#else
-    CHECK(sizeof(machines) / sizeof(machines[0]) == 3);
-#endif
     test_ap2_profile();
     test_roms();
     test_bx4_roms();

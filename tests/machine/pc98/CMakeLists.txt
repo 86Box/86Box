@@ -23,7 +23,7 @@ pc98_registration(pc9801bx4 bx4_profile)
 pc98_registration(pc9821xe10 xe10_profile)
 pc98_registration(pc9821ap2 ap2_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n${xe10_profile}\n#endif\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n${bx4_profile}\n${xe10_profile}\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h" pc98_header)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
@@ -80,7 +80,6 @@ target_include_directories(pc98_machine_tests PRIVATE
 target_compile_features(pc98_machine_tests PRIVATE c_std_11)
 target_compile_definitions(pc98_machine_tests PRIVATE
     "$<$<CONFIG:Release>:RELEASE_BUILD>"
-    "$<$<BOOL:${DEV_BRANCH}>:PC98_EXPERIMENTAL>"
     # cpu.c uses the Windows name; plat.h maps it only inside 86Box.
     "$<$<NOT:$<PLATFORM_ID:Windows>>:stricmp=strcasecmp>")
 set_property(TARGET pc98_machine_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
