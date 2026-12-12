@@ -1477,6 +1477,9 @@ machine_at_optiplexe1_init(const machine_t *model)
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
 
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
     return ret;
 }
 
@@ -1701,6 +1704,9 @@ machine_at_como_init(const machine_t *model)
     /* The LM78 Hardware Monitor on this board is optional. */
     if (enable_hwm)
         device_add(&lm78_device);
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
