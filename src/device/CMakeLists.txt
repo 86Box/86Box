@@ -138,15 +138,9 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND VFIO AND VFIO_AVAILABLE)
     add_compile_definitions(USE_VFIO)
     target_sources(dev PRIVATE vfio.c)
 
-    # Embed the device preparation script, as not every supported compiler has #embed.
-    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vfio_setup_sh.h"
-        COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/vfio-setup.sh"
-                "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/vfio_setup_sh.h" -DNAME=vfio_setup_sh
-                -P "${PROJECT_SOURCE_DIR}/cmake/EmbedFile.cmake"
-        DEPENDS vfio-setup.sh "${PROJECT_SOURCE_DIR}/cmake/EmbedFile.cmake"
-        COMMENT "Embedding vfio-setup.sh")
-    target_sources(dev PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vfio_setup_sh.h")
-    target_include_directories(dev PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    # Embed the device preparation script.
+    include(EmbedFile)
+    embed_files(dev HEADER vfio_setup_sh.h FILES vfio-setup.sh)
 
     # An installed copy is preferred, as it comes with a polkit policy.
     include(GNUInstallDirs)
