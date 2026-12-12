@@ -70,7 +70,7 @@ qcow2_snapshots_load(qcow2_t *q)
     if (q->nb_snapshots > QCOW2_MAX_SNAPSHOTS)
         return QCOW2_ERR_TOO_LARGE;
 
-    q->snapshots = (qcow2_snapshot_t *) calloc(q->nb_snapshots, sizeof(qcow2_snapshot_t));
+    q->snapshots = (qcow2_snapshot_t *) qcow2_calloc(q->nb_snapshots, sizeof(qcow2_snapshot_t));
     if (!q->snapshots)
         return QCOW2_ERR_NO_MEMORY;
 
@@ -160,7 +160,7 @@ qcow2_switch_snapshot_table(qcow2_t *q, qcow2_snapshot_t *snaps, uint32_t count)
         uint64_t pos = 0;
 
         clusters = qcow2_div_round_up(size, cs);
-        buf      = (uint8_t *) calloc((size_t) clusters, (size_t) cs);
+        buf      = (uint8_t *) qcow2_calloc(clusters, cs);
         if (!buf)
             return QCOW2_ERR_NO_MEMORY;
         for (uint32_t i = 0; i < count; i++) {
@@ -878,7 +878,7 @@ static int
 count_references(qcow2_t *q, counts_t *c, int refcounts)
 {
     const uint64_t cs    = q->cluster_size;
-    uint8_t       *table = (uint8_t *) malloc(q->cluster_size);
+    uint8_t       *table = (uint8_t *) qcow2_malloc(q->cluster_size);
     int            ret;
 
     if (!table)
@@ -1079,8 +1079,8 @@ rebuild_refcounts(qcow2_t *q, counts_t *c)
     if (ret != QCOW2_OK)
         return ret;
 
-    rt    = (uint64_t *) calloc((size_t) (rt_clusters * cs / 8), sizeof(uint64_t));
-    block = (uint8_t *) malloc((size_t) cs);
+    rt    = (uint64_t *) qcow2_calloc(rt_clusters * cs / 8, sizeof(uint64_t));
+    block = (uint8_t *) qcow2_malloc(cs);
     if (!rt || !block) {
         free(rt);
         free(block);

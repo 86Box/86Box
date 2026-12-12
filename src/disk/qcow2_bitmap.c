@@ -109,8 +109,8 @@ qcow2_bitmaps_load(qcow2_t *q, const uint8_t *ext, uint32_t length)
         return QCOW2_OK;
     }
 
-    dir        = (uint8_t *) malloc((size_t) q->bitmap_dir_size + 1);
-    q->bitmaps = (qcow2_bitmap_t *) calloc(q->nb_bitmaps, sizeof(qcow2_bitmap_t));
+    dir        = (uint8_t *) qcow2_malloc(q->bitmap_dir_size + 1);
+    q->bitmaps = (qcow2_bitmap_t *) qcow2_calloc(q->nb_bitmaps, sizeof(qcow2_bitmap_t));
     if (!dir || !q->bitmaps) {
         free(dir);
         free(q->bitmaps);
@@ -195,8 +195,8 @@ bitmap_load(qcow2_t *q, qcow2_bitmap_t *b, uint64_t size)
     if (b->foreign || (b->table_size != data_clusters(q, size, b->granularity_bits)))
         return QCOW2_ERR_UNSUPPORTED;
 
-    b->data  = (uint8_t *) calloc(b->table_size ? b->table_size : 1, (size_t) cs);
-    b->dirty = (uint8_t *) calloc(b->table_size ? b->table_size : 1, 1);
+    b->data  = (uint8_t *) qcow2_calloc(b->table_size, cs);
+    b->dirty = (uint8_t *) qcow2_calloc(b->table_size, 1);
     if (!b->data || !b->dirty)
         ret = QCOW2_ERR_NO_MEMORY;
     else
@@ -511,7 +511,7 @@ bitmaps_commit(qcow2_t *q, qcow2_bitmap_t *list, uint32_t count)
     if (count) {
         uint64_t pos = 0;
 
-        dir = (uint8_t *) calloc((size_t) qcow2_div_round_up(dir_size, cs), (size_t) cs);
+        dir = (uint8_t *) qcow2_calloc(qcow2_div_round_up(dir_size, cs), cs);
         if (!dir) {
             ret = QCOW2_ERR_NO_MEMORY;
             goto fail;

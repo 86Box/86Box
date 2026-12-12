@@ -668,7 +668,7 @@ qcow2_compact(qcow2_t *q, const qcow2_compact_options_t *o, qcow2_compact_result
     qcow2_check_result_t   check;
     map_t                  m;
     uint8_t               *buf = NULL;
-    uint64_t               top;
+    uint64_t               top = 0;
     uint64_t               start_top;
     int                    bitmaps_moved = 0;
     int                    tracked;

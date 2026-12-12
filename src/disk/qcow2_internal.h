@@ -43,6 +43,7 @@
 #define QCOW2_MAX_SNAPSHOT_TABLE 0x4000000ULL /* 64 MiB, as in QEMU. */
 #define QCOW2_MAX_BITMAPS        65535u
 #define QCOW2_MAX_BITMAP_DIR     0x4000000ULL
+#define QCOW2_MAX_ALLOC          0x20000000ULL /* 512 MiB, QEMU's largest bitmap. */
 #define QCOW2_MAX_RESERVED       16
 #define QCOW2_MAX_FREED          256 /* Ranges of freed clusters waiting for a sync. */
 
@@ -261,6 +262,10 @@ void     qcow2_put_be32(uint8_t *p, uint32_t v);
 void     qcow2_put_be64(uint8_t *p, uint64_t v);
 uint64_t qcow2_div_round_up(uint64_t value, uint64_t divisor);
 char    *qcow2_strdup(const char *s);
+
+/* Allocations sized from image metadata; NULL above QCOW2_MAX_ALLOC. */
+void    *qcow2_malloc(uint64_t size);
+void    *qcow2_calloc(uint64_t count, uint64_t size);
 
 /* Host files. */
 int     qcow2_file_read(FILE *fp, uint64_t offset, void *buffer, size_t length);

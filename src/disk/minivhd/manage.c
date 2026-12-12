@@ -509,8 +509,7 @@ mvhd_open(const char* path, int readonly, int* err)
         goto cleanup_vhdm;
     }
 
-    //This is safe, as we've just checked for potential overflow above
-    strcpy(vhdm->filename, path);
+    snprintf(vhdm->filename, sizeof vhdm->filename, "%s", path);
 
     if (readonly)
         vhdm->f = mvhd_fopen((const char*)vhdm->filename, "rb", err);

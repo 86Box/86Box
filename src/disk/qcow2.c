@@ -131,6 +131,22 @@ qcow2_strdup(const char *s)
     return d;
 }
 
+void *
+qcow2_malloc(uint64_t size)
+{
+    if (size > QCOW2_MAX_ALLOC)
+        return NULL;
+    return malloc((size_t) (size ? size : 1));
+}
+
+void *
+qcow2_calloc(uint64_t count, uint64_t size)
+{
+    if ((count > QCOW2_MAX_ALLOC) || (size > QCOW2_MAX_ALLOC) || (size && (count > QCOW2_MAX_ALLOC / size)))
+        return NULL;
+    return calloc((size_t) (count ? count : 1), (size_t) (size ? size : 1));
+}
+
 /* Host file access. */
 
 static int
@@ -398,7 +414,7 @@ qcow2_load_table(qcow2_t *q, uint64_t offset, uint64_t entries, uint64_t **table
 int
 qcow2_write_table(qcow2_t *q, uint64_t offset, const uint64_t *table, uint64_t entries, uint64_t clusters)
 {
-    uint8_t *buf = (uint8_t *) calloc((size_t) (clusters ? clusters : 1), q->cluster_size);
+    uint8_t *buf = (uint8_t *) qcow2_calloc(clusters ? clusters : 1, q->cluster_size);
     int      ret;
 
     if (!buf)
@@ -467,7 +483,7 @@ cache_victim(qcow2_t *q, qcow2_cache_t *c)
     }
 
     if (!c->data[victim]) {
-        c->data[victim] = (uint8_t *) malloc(q->cluster_size);
+        c->data[victim] = (uint8_t *) qcow2_malloc(q->cluster_size);
         if (!c->data[victim])
             return -1;
     }
