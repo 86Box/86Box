@@ -355,6 +355,8 @@ MPU401_ReadStatus(mpu_t *mpu)
         ret |= STATUS_INPUT_NOT_READY;
     if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
         ret |= STATUS_OUTPUT_NOT_READY;
+    if (!mpu->tx_cb && !midi_out_ready())
+        ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
 }

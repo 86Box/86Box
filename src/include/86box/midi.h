@@ -37,6 +37,7 @@ typedef struct midi_device_t {
     void (*poll)(void);
     void (*reset)(void);
     int (*write)(uint8_t val);
+    int pace_sysex; /* Enforce spacing between SysEx packets on a host port. */
 } midi_device_t;
 
 typedef struct midi_in_handler_t {
@@ -79,6 +80,7 @@ extern void midi_in_close(void);
 extern void midi_raw_out_rt_byte(uint8_t val);
 extern void midi_raw_out_thru_rt_byte(uint8_t val);
 extern void midi_raw_out_byte(uint8_t val);
+extern int  midi_out_ready(void);
 extern void midi_clear_buffer(void);
 extern void midi_poll(void);
 extern void midi_reset(void);

@@ -78,6 +78,7 @@ rtmidi_output_init(UNUSED(const device_t *info))
     dev->play_msg   = rtmidi_play_msg;
     dev->play_sysex = rtmidi_play_sysex;
     dev->write      = rtmidi_write;
+    dev->pace_sysex = 1;
 
     try {
         if (!midiout)
