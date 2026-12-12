@@ -1750,7 +1750,7 @@ msgstr ""
 msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
-msgid "Onboard 26K sound (SW7)"
+msgid "Onboard FM sound (SW7)"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"

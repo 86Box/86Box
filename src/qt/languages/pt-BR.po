@@ -1714,8 +1714,8 @@ msgstr "Símbolos US ANSI (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Inicializa a chave de memória no boot (SW3)"
 
-msgid "Onboard 26K sound (SW7)"
-msgstr "Som integrado 26K (SW7)"
+msgid "Onboard FM sound (SW7)"
+msgstr "Som FM integrado (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"

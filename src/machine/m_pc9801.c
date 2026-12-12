@@ -252,7 +252,7 @@ static const device_config_t pc9801da_config[] = {
     },
     {
         .name        = "onboard_sound",
-        .description = "Onboard 26K sound (SW7)",
+        .description = "Onboard FM sound (SW7)",
         .type        = CONFIG_BINARY,
         .default_int = 1
     },
