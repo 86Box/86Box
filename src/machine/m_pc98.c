@@ -2486,15 +2486,23 @@ pc98_fdc_serve_sis(pc98_mb_t *d, unsigned bank)
  * floppy driver (HSFLOP.PDR) reads the MSR in its interrupt handler and takes
  * a seek end as its own only with one of these bits set; otherwise it files
  * the status as a ready change and waits for the seek until its timeout,
- * forever retrying the recalibrate before its first READ ID. */
+ * forever retrying the recalibrate before its first READ ID.
+ *
+ * Only seek ends (ST0 SE set) count. A READY change (ST0 C0h + unit, queued by
+ * pc98_fdc_ready_poll) leaves DnB clear, and HSFLOP relies on that: with DnB
+ * set it takes the interrupt for a seek end, finds SE clear and drops it, so a
+ * disk swap never reached its media-change flag and Windows 95 went on using
+ * the previous disk's cached sectors. */
 static uint8_t
 pc98_fdc_seek_busy(const pc98_mb_t *d)
 {
     uint8_t busy = 0u;
 
     for (unsigned bank = 0; bank < 2u; bank++) {
-        for (unsigned n = 0; n < d->sis_q_n[bank]; n++)
-            busy |= (uint8_t) (1u << (d->sis_q[bank][n][0] & 3u));
+        for (unsigned n = 0; n < d->sis_q_n[bank]; n++) {
+            if (d->sis_q[bank][n][0] & 0x20u)
+                busy |= (uint8_t) (1u << (d->sis_q[bank][n][0] & 3u));
+        }
     }
     return busy;
 }
