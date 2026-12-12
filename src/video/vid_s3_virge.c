@@ -3965,7 +3965,9 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
             count_mask = ~0x7;
             break;
         case CMD_SET_ITA_WORD:
-            count_mask = ~0xf;
+            /* Rows of mono data are packed by the byte here too, unlike the books say (measured on a ViRGE/VX).
+               ELSA's OS/2 driver counts on it. */
+            count_mask = (virge->s3d.cmd_set & CMD_SET_MS) ? ~0x7 : ~0xf;
             break;
         case CMD_SET_ITA_DWORD:
         default:
