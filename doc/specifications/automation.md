@@ -104,9 +104,10 @@ startup), `frames` (frames rendered) and `held`.
 | `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so VESA and other SVGA text modes such as 132x25 or 80x60 are read whatever their mode number, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With other cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
 | `memr <addr> <len> [<view>] [<width>]` | Read up to 65536 bytes of memory, anywhere in the 4 GB address space; `data` is hex. See [Memory views](#memory-views) for `view` and `width`. |
 | `memw <addr> <hex> [<view>] [<width>]` | Write bytes to memory. |
-| `int10 on\|off\|clear` | Trace the guest's INT 10h calls (the video BIOS), or stop. Needs a 286 or later CPU. `clear` empties the trace and the counts. See [INT 10h trace](#int-10h-trace). |
-| `int10 read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max`, oldest first, as hex `data` of 56-byte records. With `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls not yet returned) and `recsize`. |
-| `int10 counts` | The calls per AH since `clear`, as `ah`, 256 numbers, with `next`. |
+| `inttrace on <vector>... [capture <seg>:<reg> <len>]... [timeout <ms>]` | Trace the guest's `INT` instructions for the vectors given, in hex (`inttrace on 10 21 33`), replacing any trace before: the registers at each call, up to 4 captures of `<len>` bytes (1-128) at a pointer (`ds:dx`, `ds:si`, `es:di`, `es:bp`, `ds:bx`, ...) as the call starts, and the registers returned. A call not back within `timeout` ms of emulated time (default 1000; 0 for no limit) is given up. Needs a 286 or later CPU. Reply has `vectors`, `captures`, `recsize` and `timeout_ms`. See [Interrupt trace](#interrupt-trace). |
+| `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
+| `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
+| `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
 | `pcir <bus> <dev> <func> <reg> [<len> [<width>]]` | Read `len` bytes (default 4) of a PCI function's configuration space from `reg`, in configuration cycles of `width` bytes (default 1), straight from the function: the configuration mechanism and the guest's 0CF8h aren't touched. `data` is hex (FF where nothing answers); `present` says whether a card is at `bus`:`dev`. |
@@ -170,41 +171,56 @@ $ 86Box --automation tcp:7086 --automation-token-file /tmp/86box.token &
 $ (echo "auth $(cat /tmp/86box.token)"; echo status) | socat - TCP:127.0.0.1:7086
 ```
 
-## INT 10h trace
+## Interrupt trace
 
-`int10 on` records every INT 10h instruction the guest runs, in real, V86 or
-protected mode, with the registers the caller gave: AX, BX, CX, DX, SI, DI, BP,
-ES, DS and its return address. When the processor is back at that return
-address with the caller's stack pointer, the call has returned (by `IRET` or
-`RETF 2`), and the registers returned are added. A call that never comes back,
-because the program left it another way, stays without them; at most 16 calls
-wait for their return at once, and a hard reset drops them. The calls a handler
-makes with `PUSHF` and `CALL FAR` instead of `INT` (a TSR passing a call on to
-the BIOS) are not seen. While a call waits for its return, the dynamic
-recompiler interprets the guest's code instead, so that the return is seen;
-the guest runs slower until then, and after a call that never comes back,
-until `int10 clear`, `int10 off` or a reset. The trace needs a 286 or later CPU: with an
-8088, 8086, 80186 or NEC V20/V30, `int10 on` fails.
+`inttrace on` records the `INT n` instructions the guest runs for the vectors
+given: INT 10h for the video BIOS, 13h for disks, 21h for DOS, 33h for the
+mouse, and so on, in real, V86 or protected mode. When the processor is back
+at the call's return address with the caller's stack pointer, the call has
+returned (by `IRET` or `RETF 2`), and the registers returned are added. Not
+seen: hardware interrupts, `INT3` and `INTO`, and the calls a handler passes on
+with `PUSHF` and `CALL FAR` instead of `INT` (a TSR chaining to the BIOS). An
+`INT` that faults (a stack page not present, say) and runs again is one call.
 
-The last 65536 calls are kept. Read them with `int10 read`, from the `next` of
-the previous read, often enough not to lose any (the reply's `lost`). Each
-record, little-endian:
+While a call waits for its return, the dynamic recompiler interprets the
+guest's code instead, so that the return is seen; the guest runs slower until
+then (`interpreting` in `inttrace read`). A call that hasn't returned within
+the timeout (it left by another way: a longjmp, a DOS extender switching
+modes) is given up on, as are calls that a later call's return shows never
+came back, so the recompiler doesn't stay off. Interpreted code doesn't count
+CPU cycles exactly as recompiled code does, so a run with the trace on can take
+a different course from one without it. The trace needs a 286 or later CPU:
+with an 8088, 8086, 80186 or NEC V20/V30, `inttrace on` fails.
+
+The last 32768 calls are kept. Read them with `inttrace read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` bytes, little-endian:
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 4 | call number, from 0 at `int10 clear` |
-| 4 | 4 | emulated ms at the call (low 32 bits) |
-| 8 | 4 | emulated ms at the return |
-| 12 | 1 | mode: 0 real, 1 V86, 2 protected |
-| 13 | 1 | calls already waiting for their return (the nesting depth) |
-| 14 | 1 | 1 once returned: the registers returned and the flags are valid |
-| 15 | 1 | low byte of the flags returned (bit 0, CF) |
-| 16 | 20 | AX, BX, CX, DX, SI, DI, BP, ES, DS, the caller's CS, as given |
-| 36 | 2 | the caller's return IP |
-| 38 | 16 | AX, BX, CX, DX, SI, DI, BP, ES returned |
-| 54 | 2 | 0 |
+| 0 | 4 | call number, from 0 at `inttrace on` or `clear` |
+| 4 | 1 | vector |
+| 5 | 1 | mode: 0 real, 1 V86, 2 protected |
+| 6 | 1 | calls already waiting for their return (the nesting depth) |
+| 7 | 1 | state: 0 waiting for its return, 1 returned, 2 given up |
+| 8 | 8 | CPU cycles since `inttrace on` or `clear`, at the call |
+| 16 | 8 | the same at the return |
+| 24 | 4 | emulated ms at the call (low 32 bits) |
+| 28 | 4 | emulated ms at the return |
+| 32 | 4 | EFLAGS at the call |
+| 36 | 4 | EFLAGS returned (bit 0, CF) |
+| 40 | 32 | EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP at the call |
+| 72 | 12 | CS, DS, ES, FS, GS, SS at the call |
+| 84 | 4 | the caller's return EIP |
+| 88 | 28 | EAX, EBX, ECX, EDX, ESI, EDI, EBP returned |
+| 116 | 4 | DS, ES returned |
+| 120 | 4 | bytes captured at each pointer (one byte each; fewer than asked when a page isn't there) |
+| 124 | | the bytes at each pointer, in the order of `captures`, each taking its `len` (zeros after what was captured) |
 
-In protected mode the registers are their low 16 bits and CS is the selector.
+The fields returned are valid in state 1. A pointer's offset is the low 16
+bits of the register in real and V86 mode, and all 32 in protected mode.
+Capturing reads the guest's memory as the call starts, through the paging
+tables if paging is on, without touching any page that isn't present.
 
 ## Serial ports
 

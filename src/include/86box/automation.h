@@ -62,13 +62,16 @@ extern void automation_log_text(const char *text, int newline);
 /* Called on a fatal error, instead of automation_close(): the client gets
    the message before the connection closes. */
 extern void automation_fatal(const char *msg);
-/* INT 10h trace (int10 command): the CPU core calls automation_int10_enter()
-   for an INT 10h instruction, before it runs, and automation_int10_check()
-   after each instruction while automation_int10_pending is nonzero. */
-extern int  automation_int10_on;
-extern int  automation_int10_pending;
-extern void automation_int10_enter(void);
-extern void automation_int10_check(void);
+/* Interrupt trace (inttrace command): the CPU core calls
+   automation_int_enter() for an INT n instruction of a vector traced, before
+   it runs, and automation_int_check() after each instruction while
+   automation_int_pending is nonzero. */
+extern int     automation_int_on;
+extern int     automation_int_pending;
+extern uint8_t automation_int_traced[32];
+#    define automation_int_traced_vector(v) (automation_int_on && (automation_int_traced[(v) >> 3] & (1 << ((v) &7))))
+extern void    automation_int_enter(uint8_t vector);
+extern void    automation_int_check(void);
 #else
 #    define automation_init()
 #    define automation_close()
@@ -79,10 +82,10 @@ extern void automation_int10_check(void);
 #    define automation_audio(src, buf, size)
 #    define automation_log_text(text, newline)
 #    define automation_fatal(msg)
-#    define automation_int10_on      0
-#    define automation_int10_pending 0
-#    define automation_int10_enter()
-#    define automation_int10_check()
+#    define automation_int_pending 0
+#    define automation_int_traced_vector(v) 0
+#    define automation_int_enter(vector)
+#    define automation_int_check()
 #endif
 
 #ifdef __cplusplus

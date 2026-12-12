@@ -463,8 +463,8 @@ exec386_2386(int32_t cycs)
             if (gdbstub_instruction())
                 return;
 #endif
-            if (automation_int10_pending)
-                automation_int10_check();
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }

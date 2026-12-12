@@ -39,8 +39,8 @@ opINT(uint32_t fetchdat)
     UN_USED(cycles_old);
     uint8_t temp = getbytef();
 
-    if ((temp == 0x10) && automation_int10_on)
-        automation_int10_enter();
+    if (automation_int_traced_vector(temp))
+        automation_int_enter(temp);
 
     if ((cr0 & 1) && (cpu_state.eflags & VM_FLAG) && (IOPL != 3)) {
         if (cr4 & CR4_VME) {

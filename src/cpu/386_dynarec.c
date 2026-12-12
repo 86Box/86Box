@@ -1372,9 +1372,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cycles_old       = cycles;
             oldtsc           = tsc;
             tsc_old          = tsc;
-            /* While an INT 10h call waits for its return (automation int10),
-               interpret, so that the return is seen between blocks. */
-            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int10_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
+            /* While a traced interrupt call waits for its return (automation
+               inttrace), interpret, so that the return is seen between blocks. */
+            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
             {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
@@ -1525,8 +1525,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             if (gdbstub_instruction())
                 return;
 #    endif
-            if (automation_int10_pending)
-                automation_int10_check();
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION()) {
                 cycles_main -= (cycles_start - cycles);
                 return;
@@ -1990,8 +1990,8 @@ block_ended:
             if (gdbstub_instruction())
                 return;
 #endif
-            if (automation_int10_pending)
-                automation_int10_check();
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }

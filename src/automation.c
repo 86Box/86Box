@@ -901,127 +901,249 @@ cmd_info(void)
               dopause ? "true" : "false", frame_w, frame_h);
 }
 
-/* ---- INT 10h trace ---- */
+/* ---- Interrupt trace ---- */
 
-/* Every INT 10h instruction the guest runs (int10 on): its registers in,
-   and, once the processor is back at the caller's return address with the
-   caller's stack, the registers out. Calls the BIOS's handler makes are seen
-   only when it uses an INT instruction too (not PUSHF, CALL FAR). */
-#define INT10_RING    65536 /* records kept; a power of two */
-#define INT10_PENDING 16    /* calls waiting for their return */
+/* Every INT n instruction the guest runs for the vectors asked for (inttrace
+   on): its registers in, optionally some bytes behind a pointer, and, once the
+   processor is back at the caller's return address with the caller's stack,
+   the registers out. Calls a handler passes on with PUSHF, CALL FAR instead of
+   an INT instruction are not seen, nor hardware interrupts, INT3 or INTO. */
+#define ITR_RING        32768 /* records kept; a power of two */
+#define ITR_PENDING     16    /* calls waiting for their return */
+#define ITR_READ_MAX    1024  /* records an inttrace read returns by default */
+#define ITR_CAPTURE_MAX 128   /* bytes captured behind a pointer */
+#define ITR_CAPTURES    4     /* pointers captured */
+#define ITR_HEAD        124   /* bytes of a record before what was captured */
+
+#define ITR_WAITING  0
+#define ITR_RETURNED 1
+#define ITR_GAVE_UP  2 /* not back within the timeout, or crowded out */
 
 typedef struct {
-    uint32_t seq;    /* call number, from 0 at int10 clear */
-    uint32_t ms;     /* emulated ms at the call */
-    uint32_t ret_ms; /* emulated ms at the return */
-    uint8_t  mode;   /* 0 real, 1 V86, 2 protected */
-    uint8_t  depth;  /* calls already waiting for their return */
-    uint8_t  done;   /* 1: returned, out[] and rflags valid */
-    uint8_t  rflags; /* low byte of the flags returned */
-    uint16_t in[10]; /* AX, BX, CX, DX, SI, DI, BP, ES, DS, caller's CS */
-    uint16_t in_ip;  /* caller's return IP */
-    uint16_t out[8]; /* AX, BX, CX, DX, SI, DI, BP, ES returned */
-    uint16_t pad;
-} int10_rec_t; /* 56 bytes */
+    uint32_t seq;        /* call number, from 0 at inttrace on or clear */
+    uint8_t  vector;
+    uint8_t  mode;       /* 0 real, 1 V86, 2 protected */
+    uint8_t  depth;      /* calls already waiting for their return */
+    uint8_t  state;      /* ITR_* */
+    uint64_t call_tsc;   /* CPU cycles since inttrace on or clear, at the call */
+    uint64_t ret_tsc;    /* and at the return */
+    uint32_t ms;         /* emulated ms at the call (low 32 bits) */
+    uint32_t ret_ms;
+    uint32_t eflags;
+    uint32_t ret_eflags;
+    uint32_t in[8];      /* EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP */
+    uint16_t sin[6];     /* CS, DS, ES, FS, GS, SS */
+    uint32_t ret_eip;    /* the caller's return address */
+    uint32_t out[7];     /* EAX, EBX, ECX, EDX, ESI, EDI, EBP returned */
+    uint16_t sout[2];    /* DS, ES returned */
+    uint8_t  captured[ITR_CAPTURES]; /* bytes captured behind each pointer */
+} itr_rec_t;
 
 typedef struct {
     uint32_t seq;
+    uint32_t ms;
     uint16_t ret_cs;
     uint32_t ret_ip;
     uint16_t ret_ss;
     uint32_t ret_sp;
     int      ret_sp32;
-} int10_wait_t;
+} itr_wait_t;
 
 extern void cpu_386_flags_rebuild(void);
 
-int                 automation_int10_on;
-int                 automation_int10_pending;
-static int10_rec_t *int10_ring;
-static uint32_t     int10_next;       /* seq of the next call */
-static uint64_t     int10_count[256]; /* calls per AH since int10 clear */
-static int10_wait_t int10_wait[INT10_PENDING];
+/* cpu_state.regs index of EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP. */
+static const int itr_regs[8] = { 0, 3, 1, 2, 6, 7, 5, 4 };
+
+int                 automation_int_on;
+int                 automation_int_pending;
+uint8_t             automation_int_traced[32]; /* bitmap of the vectors traced */
+static itr_rec_t   *itr_ring;
+static uint8_t     *itr_cap;          /* ITR_RING x itr_cap_total bytes captured */
+static uint32_t     itr_next;         /* seq of the next call */
+static uint32_t     itr_gave_up;      /* calls given up since on or clear */
+static uint32_t    *itr_count[256];   /* per traced vector: calls per AH */
+static itr_wait_t   itr_wait[ITR_PENDING];
+static uint64_t     itr_tsc0;
+static uint32_t     itr_timeout = 1000; /* emulated ms a call may take; 0: no limit */
+static int          itr_ncap;         /* pointers captured: segment, register, length */
+static x86seg      *itr_cap_seg[ITR_CAPTURES];
+static int          itr_cap_reg[ITR_CAPTURES]; /* 0 DX, 1 SI, 2 DI, 3 BP, 4 BX */
+static int          itr_cap_len[ITR_CAPTURES];
+static int          itr_cap_total;
+static char         itr_cap_name[ITR_CAPTURES][8]; /* "ds:dx" */
 
 static void
-int10_clear(void)
+itr_clear(void)
 {
-    int10_next               = 0;
-    automation_int10_pending = 0;
-    memset(int10_count, 0, sizeof(int10_count));
-}
-
-void
-automation_int10_enter(void)
-{
-    int10_rec_t *r;
-    uint32_t     sp;
-    int          sp32;
-
-    if (!int10_ring)
-        return;
-    r = &int10_ring[int10_next & (INT10_RING - 1)];
-    memset(r, 0, sizeof(*r));
-    r->seq   = int10_next;
-    r->ms    = (uint32_t) emu_ms;
-    r->mode  = !(msw & 1) ? 0 : ((cpu_state.eflags & VM_FLAG) ? 1 : 2);
-    r->depth = automation_int10_pending;
-    r->in[0] = AX;
-    r->in[1] = BX;
-    r->in[2] = CX;
-    r->in[3] = DX;
-    r->in[4] = SI;
-    r->in[5] = DI;
-    r->in[6] = BP;
-    r->in[7] = ES;
-    r->in[8] = DS;
-    r->in[9] = CS;
-    r->in_ip = cpu_state.pc;
-    int10_count[AX >> 8]++;
-
-    sp32 = (r->mode == 2) && stack32;
-    sp   = sp32 ? ESP : SP;
-    if (automation_int10_pending == INT10_PENDING) {
-        /* The oldest never came back (the program left by another way). */
-        memmove(&int10_wait[0], &int10_wait[1], (INT10_PENDING - 1) * sizeof(int10_wait[0]));
-        automation_int10_pending--;
+    itr_next               = 0;
+    itr_gave_up            = 0;
+    automation_int_pending = 0;
+    itr_tsc0               = (uint64_t) tsc;
+    for (int v = 0; v < 256; v++) {
+        if (itr_count[v])
+            memset(itr_count[v], 0, 256 * sizeof(uint32_t));
     }
-    int10_wait[automation_int10_pending] = (int10_wait_t) { int10_next, CS, cpu_state.pc, SS, sp, sp32 };
-    automation_int10_pending++;
-    int10_next++;
+}
+
+static itr_rec_t *
+itr_rec(uint32_t seq)
+{
+    return ((itr_next - seq) <= ITR_RING) ? &itr_ring[seq & (ITR_RING - 1)] : NULL;
+}
+
+/* Waiting call i (and those above it) won't be followed any further. */
+static void
+itr_give_up(int i)
+{
+    for (int k = i; k < automation_int_pending; k++) {
+        itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+        if (r && (r->state == ITR_WAITING)) {
+            r->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+    }
+    automation_int_pending = i;
+}
+
+static uint32_t
+itr_reg(int reg, int full)
+{
+    static const int regs[] = { 2, 6, 7, 5, 3 }; /* EDX, ESI, EDI, EBP, EBX */
+    uint32_t         v      = cpu_state.regs[regs[reg]].l;
+
+    return full ? v : (v & 0xffff);
 }
 
 void
-automation_int10_check(void)
+automation_int_enter(uint8_t vector)
 {
-    for (int i = automation_int10_pending - 1; i >= 0; i--) {
-        int10_wait_t *w = &int10_wait[i];
+    itr_rec_t *r;
+    uint32_t   sp;
+    int        sp32;
+    int        mode = !(msw & 1) ? 0 : ((cpu_state.eflags & VM_FLAG) ? 1 : 2);
+
+    if (!itr_ring)
+        return;
+
+    sp32 = (mode == 2) && stack32;
+    sp   = sp32 ? ESP : SP;
+
+    /* An INT that faulted (a stack page not present, say) runs again after the
+       fault: still the same call. */
+    if (automation_int_pending) {
+        const itr_wait_t *w = &itr_wait[automation_int_pending - 1];
+
+        if ((w->ret_ip == cpu_state.pc) && (w->ret_cs == CS) && (w->ret_ss == SS) && (w->ret_sp == sp))
+            return;
+    }
+
+    r = &itr_ring[itr_next & (ITR_RING - 1)];
+    memset(r, 0, sizeof(*r));
+    cpu_386_flags_rebuild();
+    r->seq     = itr_next;
+    r->vector  = vector;
+    r->mode    = mode;
+    r->depth   = automation_int_pending;
+    r->call_tsc = (uint64_t) tsc - itr_tsc0;
+    r->ms      = (uint32_t) emu_ms;
+    r->eflags  = (cpu_state.eflags << 16) | cpu_state.flags;
+    for (int k = 0; k < 8; k++)
+        r->in[k] = cpu_state.regs[itr_regs[k]].l;
+    r->sin[0]  = CS;
+    r->sin[1]  = DS;
+    r->sin[2]  = ES;
+    r->sin[3]  = FS;
+    r->sin[4]  = GS;
+    r->sin[5]  = SS;
+    r->ret_eip = cpu_state.pc;
+    if (itr_count[vector])
+        itr_count[vector][(cpu_state.regs[0].l >> 8) & 0xff]++;
+
+    if (itr_cap_total) {
+        uint8_t *cap = &itr_cap[(itr_next & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            uint32_t addr = itr_cap_seg[c]->base + itr_reg(itr_cap_reg[c], mode == 2);
+
+            for (r->captured[c] = 0; r->captured[c] < itr_cap_len[c]; r->captured[c]++) {
+                uint32_t b;
+
+                if (!mem_access(VIEW_LINEAR, addr + r->captured[c], 1, 0, &b))
+                    break;
+                cap[r->captured[c]] = b;
+            }
+            cap += itr_cap_len[c];
+        }
+    }
+
+    if (automation_int_pending == ITR_PENDING) {
+        /* The oldest never came back (the program left by another way). */
+        itr_rec_t *old = itr_rec(itr_wait[0].seq);
+
+        if (old && (old->state == ITR_WAITING)) {
+            old->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+        memmove(&itr_wait[0], &itr_wait[1], (ITR_PENDING - 1) * sizeof(itr_wait[0]));
+        automation_int_pending--;
+    }
+    itr_wait[automation_int_pending] = (itr_wait_t) { itr_next, (uint32_t) emu_ms, CS, cpu_state.pc, SS, sp, sp32 };
+    automation_int_pending++;
+    itr_next++;
+}
+
+void
+automation_int_check(void)
+{
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
+        itr_rec_t  *r;
+
         if ((cpu_state.pc != w->ret_ip) || (CS != w->ret_cs) || (SS != w->ret_ss) || ((w->ret_sp32 ? ESP : SP) != w->ret_sp))
             continue;
-        if ((int10_next - w->seq) <= INT10_RING) {
-            int10_rec_t *r = &int10_ring[w->seq & (INT10_RING - 1)];
+        if ((r = itr_rec(w->seq))) {
             cpu_386_flags_rebuild();
-            r->done   = 1;
-            r->ret_ms = (uint32_t) emu_ms;
-            r->rflags = cpu_state.flags & 0xff;
-            r->out[0] = AX;
-            r->out[1] = BX;
-            r->out[2] = CX;
-            r->out[3] = DX;
-            r->out[4] = SI;
-            r->out[5] = DI;
-            r->out[6] = BP;
-            r->out[7] = ES;
+            r->state      = ITR_RETURNED;
+            r->ret_tsc    = (uint64_t) tsc - itr_tsc0;
+            r->ret_ms     = (uint32_t) emu_ms;
+            r->ret_eflags = (cpu_state.eflags << 16) | cpu_state.flags;
+            for (int k = 0; k < 7; k++)
+                r->out[k] = cpu_state.regs[itr_regs[k]].l;
+            r->sout[0] = DS;
+            r->sout[1] = ES;
         }
         /* Those above it never came back. */
-        automation_int10_pending = i;
+        itr_give_up(i + 1);
+        automation_int_pending = i;
         return;
+    }
+
+    /* Calls that have taken too long: the recompiler stays off while any is
+       waiting, so they are not followed for ever. */
+    if (itr_timeout && ((uint32_t) emu_ms - itr_wait[0].ms) > itr_timeout) {
+        int keep = 0;
+
+        while ((keep < automation_int_pending) && (((uint32_t) emu_ms - itr_wait[keep].ms) > itr_timeout))
+            keep++;
+        /* Waits are oldest first: give up the old ones, keep the rest. */
+        for (int k = 0; k < keep; k++) {
+            itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+            if (r && (r->state == ITR_WAITING)) {
+                r->state = ITR_GAVE_UP;
+                itr_gave_up++;
+            }
+        }
+        memmove(&itr_wait[0], &itr_wait[keep], (automation_int_pending - keep) * sizeof(itr_wait[0]));
+        automation_int_pending -= keep;
     }
 }
 
 void
 automation_reset(int hard)
 {
-    automation_int10_pending = 0;
+    itr_give_up(0);
     if (hard)
         hard_resets++;
     else
@@ -2301,6 +2423,230 @@ keys_begin(void)
 }
 
 static void
+sb_le(strbuf_t *sb, uint64_t v, int bytes)
+{
+    uint8_t b[8];
+
+    for (int i = 0; i < bytes; i++)
+        b[i] = (uint8_t) (v >> (i * 8));
+    sb_hex(sb, b, bytes);
+}
+
+/* One record, little-endian, as the doc lays it out. */
+static void
+sb_itr_rec(strbuf_t *sb, const itr_rec_t *r)
+{
+    sb_le(sb, r->seq, 4);
+    sb_le(sb, r->vector, 1);
+    sb_le(sb, r->mode, 1);
+    sb_le(sb, r->depth, 1);
+    sb_le(sb, r->state, 1);
+    sb_le(sb, r->call_tsc, 8);
+    sb_le(sb, r->ret_tsc, 8);
+    sb_le(sb, r->ms, 4);
+    sb_le(sb, r->ret_ms, 4);
+    sb_le(sb, r->eflags, 4);
+    sb_le(sb, r->ret_eflags, 4);
+    for (int k = 0; k < 8; k++)
+        sb_le(sb, r->in[k], 4);
+    for (int k = 0; k < 6; k++)
+        sb_le(sb, r->sin[k], 2);
+    sb_le(sb, r->ret_eip, 4);
+    for (int k = 0; k < 7; k++)
+        sb_le(sb, r->out[k], 4);
+    for (int k = 0; k < 2; k++)
+        sb_le(sb, r->sout[k], 2);
+    for (int c = 0; c < ITR_CAPTURES; c++)
+        sb_le(sb, r->captured[c], 1);
+    if (itr_cap_total) {
+        const uint8_t *cap = &itr_cap[(r->seq & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            sb_hex(sb, cap, r->captured[c]);
+            for (int k = r->captured[c]; k < itr_cap_len[c]; k++)
+                sb_le(sb, 0, 1);
+            cap += itr_cap_len[c];
+        }
+    }
+}
+
+static void
+sb_itr_vectors(strbuf_t *sb)
+{
+    int first = 1;
+
+    sb_printf(sb, "[");
+    for (int v = 0; v < 256; v++) {
+        if (automation_int_traced[v >> 3] & (1 << (v & 7))) {
+            sb_printf(sb, "%s%d", first ? "" : ",", v);
+            first = 0;
+        }
+    }
+    sb_printf(sb, "]");
+}
+
+static void
+sb_itr_captures(strbuf_t *sb)
+{
+    sb_printf(sb, ",\"captures\":[");
+    for (int c = 0; c < itr_ncap; c++)
+        sb_printf(sb, "%s{\"ptr\":\"%s\",\"len\":%d}", c ? "," : "", itr_cap_name[c], itr_cap_len[c]);
+    sb_printf(sb, "]");
+}
+
+/* inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]
+   | off | clear | read [<from> [<max>]] | counts */
+static void
+cmd_inttrace(int argc, char **argv)
+{
+    if (!strcmp(argv[1], "on")) {
+        static const char *segs[] = { "cs", "ds", "es", "fs", "gs", "ss" };
+        static const char *regs[] = { "dx", "si", "di", "bp", "bx" };
+        x86seg            *seg_ptr[] = { &cpu_state.seg_cs, &cpu_state.seg_ds, &cpu_state.seg_es,
+                                         &cpu_state.seg_fs, &cpu_state.seg_gs, &cpu_state.seg_ss };
+        uint8_t            traced[32] = { 0 };
+        x86seg            *cap_seg[ITR_CAPTURES] = { 0 };
+        int                cap_reg[ITR_CAPTURES] = { 0 };
+        int                cap_len[ITR_CAPTURES] = { 0 };
+        char               cap_name[ITR_CAPTURES][8] = { { 0 } };
+        int                ncap       = 0;
+        int                total      = 0;
+        uint32_t           timeout    = 1000;
+        int                any        = 0;
+
+        /* Only the 286 and later cores (exec386*) are hooked. */
+        if (cpu_s->cpu_type < CPU_286) {
+            respond_error("inttrace needs a 286 or later CPU");
+            return;
+        }
+        for (int a = 2; a < argc; a++) {
+            char *end;
+
+            if (!strcmp(argv[a], "capture") && ((a + 2) < argc) && (ncap < ITR_CAPTURES)) {
+                char  spec[8];
+                char *colon;
+
+                snprintf(spec, sizeof(spec), "%s", argv[a + 1]);
+                colon         = strchr(spec, ':');
+                cap_len[ncap] = atoi(argv[a + 2]);
+                cap_seg[ncap] = NULL;
+                cap_reg[ncap] = -1;
+                if (colon) {
+                    *colon = '\0';
+                    for (int k = 0; k < 6; k++)
+                        cap_seg[ncap] = !strcasecmp(spec, segs[k]) ? seg_ptr[k] : cap_seg[ncap];
+                    for (int k = 0; k < 5; k++)
+                        cap_reg[ncap] = !strcasecmp(colon + 1, regs[k]) ? k : cap_reg[ncap];
+                }
+                if (!cap_seg[ncap] || (cap_reg[ncap] < 0) || (cap_len[ncap] < 1) || (cap_len[ncap] > ITR_CAPTURE_MAX)) {
+                    respond_error("capture <seg>:<reg> <len>: seg cs, ds, es, fs, gs or ss; reg dx, si, di, bp or bx; "
+                                  "len 1 to 128; up to 4 of them");
+                    return;
+                }
+                for (int k = 0; k < 6; k++) {
+                    if (cap_seg[ncap] == seg_ptr[k])
+                        snprintf(cap_name[ncap], sizeof(cap_name[0]), "%s:%s", segs[k], regs[cap_reg[ncap]]);
+                }
+                total += cap_len[ncap++];
+                a += 2;
+            } else if (!strcmp(argv[a], "timeout") && ((a + 1) < argc)) {
+                timeout = strtoul(argv[++a], NULL, 0);
+            } else {
+                unsigned long v = strtoul(argv[a], &end, 16);
+
+                if (*end || (end == argv[a]) || (v > 0xff)) {
+                    respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]; "
+                                  "vectors in hex (10 21)");
+                    return;
+                }
+                traced[v >> 3] |= 1 << (v & 7);
+                any = 1;
+            }
+        }
+        if (!any) {
+            respond_error("inttrace on: which vectors? (in hex, e.g. inttrace on 10 21)");
+            return;
+        }
+        if (!itr_ring)
+            itr_ring = calloc(ITR_RING, sizeof(itr_rec_t));
+        free(itr_cap);
+        itr_cap = total ? calloc(ITR_RING, total) : NULL;
+        for (int v = 0; v < 256; v++) {
+            if ((traced[v >> 3] & (1 << (v & 7))) && !itr_count[v])
+                itr_count[v] = calloc(256, sizeof(uint32_t));
+        }
+        if (!itr_ring || (total && !itr_cap)) {
+            respond_error("out of memory");
+            return;
+        }
+        memcpy(automation_int_traced, traced, sizeof(traced));
+        itr_ncap          = ncap;
+        itr_cap_total     = total;
+        memcpy(itr_cap_seg, cap_seg, sizeof(cap_seg));
+        memcpy(itr_cap_reg, cap_reg, sizeof(cap_reg));
+        memcpy(itr_cap_len, cap_len, sizeof(cap_len));
+        memcpy(itr_cap_name, cap_name, sizeof(cap_name));
+        itr_timeout       = timeout;
+        itr_clear();
+        automation_int_on = 1;
+        resp.len          = 0;
+        sb_printf(&resp, "{\"ok\":true,\"vectors\":");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"recsize\":%d,\"timeout_ms\":%u,\"ms\":%llu,\"held\":%s}", ITR_HEAD + itr_cap_total,
+                  itr_timeout, (unsigned long long) emu_ms, is_held() ? "true" : "false");
+    } else if (!strcmp(argv[1], "off")) {
+        automation_int_on = 0;
+        itr_give_up(0);
+        respond_ok_time();
+    } else if (!strcmp(argv[1], "clear")) {
+        itr_clear();
+        respond_ok_time();
+    } else if (!itr_ring) {
+        respond_error("inttrace: the trace was never turned on");
+    } else if (!strcmp(argv[1], "read")) {
+        /* Records from call number from (or the oldest still kept) on, at most
+           max, oldest first. */
+        uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+        uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : ITR_READ_MAX;
+        uint32_t first = (itr_next > ITR_RING) ? (itr_next - ITR_RING) : 0;
+        uint32_t start = (from < first) ? first : from;
+        uint32_t n     = (start < itr_next) ? (itr_next - start) : 0;
+
+        if (n > max)
+            n = max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"vectors\":", automation_int_on ? "true" : "false");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,\"lost\":%u,\"pending\":%d,"
+                         "\"interpreting\":%s,\"gave_up\":%u,\"recsize\":%d,\"data\":\"",
+                  itr_next, first, start, n, (start > from) ? (start - from) : 0, automation_int_pending,
+                  automation_int_pending ? "true" : "false", itr_gave_up, ITR_HEAD + itr_cap_total);
+        for (uint32_t k = 0; k < n; k++)
+            sb_itr_rec(&resp, &itr_ring[(start + k) & (ITR_RING - 1)]);
+        sb_printf(&resp, "\"}");
+    } else if (!strcmp(argv[1], "counts")) {
+        int first = 1;
+
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"next\":%u,\"counts\":{", itr_next);
+        for (int v = 0; v < 256; v++) {
+            if (!itr_count[v] || !(automation_int_traced[v >> 3] & (1 << (v & 7))))
+                continue;
+            sb_printf(&resp, "%s\"%02x\":[", first ? "" : ",", v);
+            for (int k = 0; k < 256; k++)
+                sb_printf(&resp, "%s%u", k ? "," : "", itr_count[v][k]);
+            sb_printf(&resp, "]");
+            first = 0;
+        }
+        sb_printf(&resp, "}}");
+    } else
+        respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>] | off | clear | "
+                      "read [<from> [<max>]] | counts");
+}
+
+static void
 handle_request(char *line)
 {
     static char copy[REQ_MAX];
@@ -2639,51 +2985,8 @@ handle_request(char *line)
                 respond_ok_time();
         }
         free(buf);
-    } else if (!strcmp(argv[0], "int10") && (argc >= 2)) {
-        if (!strcmp(argv[1], "on")) {
-            /* Only the 286 and later cores (exec386*) are hooked. */
-            if (cpu_s->cpu_type < CPU_286)
-                respond_error("int10 needs a 286 or later CPU");
-            else {
-                if (!int10_ring)
-                    int10_ring = calloc(INT10_RING, sizeof(int10_rec_t));
-                automation_int10_on = 1;
-                respond_ok_time();
-            }
-        } else if (!strcmp(argv[1], "off")) {
-            automation_int10_on      = 0;
-            automation_int10_pending = 0;
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "clear")) {
-            int10_clear();
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "read") && !int10_ring) {
-            respond_error("int10 read: the trace was never turned on");
-        } else if (!strcmp(argv[1], "read")) {
-            /* Records from call number from (or the oldest still kept) on,
-               at most max, as hex of int10_rec_t, oldest first. */
-            uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
-            uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : INT10_RING;
-            uint32_t first = (int10_next > INT10_RING) ? (int10_next - INT10_RING) : 0;
-            uint32_t start = (from < first) ? first : from;
-            uint32_t n     = (start < int10_next) ? (int10_next - start) : 0;
-            if (n > max)
-                n = max;
-            resp.len = 0;
-            sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,\"lost\":%u,\"pending\":%d,\"recsize\":%u,\"data\":\"",
-                      automation_int10_on ? "true" : "false", int10_next, first, start, n, (start > from) ? (start - from) : 0,
-                      automation_int10_pending, (unsigned) sizeof(int10_rec_t));
-            for (uint32_t i = 0; i < n; i++)
-                sb_hex(&resp, (const uint8_t *) &int10_ring[(start + i) & (INT10_RING - 1)], sizeof(int10_rec_t));
-            sb_printf(&resp, "\"}");
-        } else if (!strcmp(argv[1], "counts")) {
-            resp.len = 0;
-            sb_printf(&resp, "{\"ok\":true,\"next\":%u,\"ah\":[", int10_next);
-            for (int i = 0; i < 256; i++)
-                sb_printf(&resp, "%s%llu", i ? "," : "", (unsigned long long) int10_count[i]);
-            sb_printf(&resp, "]}");
-        } else
-            respond_error("int10 on, off, clear, read [from [max]] or counts");
+    } else if (!strcmp(argv[0], "inttrace") && (argc >= 2)) {
+        cmd_inttrace(argc, argv);
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);
