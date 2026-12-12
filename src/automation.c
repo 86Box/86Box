@@ -59,6 +59,7 @@ typedef int sock_t;
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "x86.h"
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops_conv.h"
@@ -900,9 +901,127 @@ cmd_info(void)
               dopause ? "true" : "false", frame_w, frame_h);
 }
 
+/* ---- INT 10h trace ---- */
+
+/* Every INT 10h instruction the guest runs (int10 on): its registers in,
+   and, once the processor is back at the caller's return address with the
+   caller's stack, the registers out. Calls the BIOS's handler makes are seen
+   only when it uses an INT instruction too (not PUSHF, CALL FAR). */
+#define INT10_RING    65536 /* records kept; a power of two */
+#define INT10_PENDING 16    /* calls waiting for their return */
+
+typedef struct {
+    uint32_t seq;    /* call number, from 0 at int10 clear */
+    uint32_t ms;     /* emulated ms at the call */
+    uint32_t ret_ms; /* emulated ms at the return */
+    uint8_t  mode;   /* 0 real, 1 V86, 2 protected */
+    uint8_t  depth;  /* calls already waiting for their return */
+    uint8_t  done;   /* 1: returned, out[] and rflags valid */
+    uint8_t  rflags; /* low byte of the flags returned */
+    uint16_t in[10]; /* AX, BX, CX, DX, SI, DI, BP, ES, DS, caller's CS */
+    uint16_t in_ip;  /* caller's return IP */
+    uint16_t out[8]; /* AX, BX, CX, DX, SI, DI, BP, ES returned */
+    uint16_t pad;
+} int10_rec_t; /* 56 bytes */
+
+typedef struct {
+    uint32_t seq;
+    uint16_t ret_cs;
+    uint32_t ret_ip;
+    uint16_t ret_ss;
+    uint32_t ret_sp;
+    int      ret_sp32;
+} int10_wait_t;
+
+extern void cpu_386_flags_rebuild(void);
+
+int                 automation_int10_on;
+int                 automation_int10_pending;
+static int10_rec_t *int10_ring;
+static uint32_t     int10_next;       /* seq of the next call */
+static uint64_t     int10_count[256]; /* calls per AH since int10 clear */
+static int10_wait_t int10_wait[INT10_PENDING];
+
+static void
+int10_clear(void)
+{
+    int10_next               = 0;
+    automation_int10_pending = 0;
+    memset(int10_count, 0, sizeof(int10_count));
+}
+
+void
+automation_int10_enter(void)
+{
+    int10_rec_t *r;
+    uint32_t     sp;
+    int          sp32;
+
+    if (!int10_ring)
+        return;
+    r = &int10_ring[int10_next & (INT10_RING - 1)];
+    memset(r, 0, sizeof(*r));
+    r->seq   = int10_next;
+    r->ms    = (uint32_t) emu_ms;
+    r->mode  = !(msw & 1) ? 0 : ((cpu_state.eflags & VM_FLAG) ? 1 : 2);
+    r->depth = automation_int10_pending;
+    r->in[0] = AX;
+    r->in[1] = BX;
+    r->in[2] = CX;
+    r->in[3] = DX;
+    r->in[4] = SI;
+    r->in[5] = DI;
+    r->in[6] = BP;
+    r->in[7] = ES;
+    r->in[8] = DS;
+    r->in[9] = CS;
+    r->in_ip = cpu_state.pc;
+    int10_count[AX >> 8]++;
+
+    sp32 = (r->mode == 2) && stack32;
+    sp   = sp32 ? ESP : SP;
+    if (automation_int10_pending == INT10_PENDING) {
+        /* The oldest never came back (the program left by another way). */
+        memmove(&int10_wait[0], &int10_wait[1], (INT10_PENDING - 1) * sizeof(int10_wait[0]));
+        automation_int10_pending--;
+    }
+    int10_wait[automation_int10_pending] = (int10_wait_t) { int10_next, CS, cpu_state.pc, SS, sp, sp32 };
+    automation_int10_pending++;
+    int10_next++;
+}
+
+void
+automation_int10_check(void)
+{
+    for (int i = automation_int10_pending - 1; i >= 0; i--) {
+        int10_wait_t *w = &int10_wait[i];
+        if ((cpu_state.pc != w->ret_ip) || (CS != w->ret_cs) || (SS != w->ret_ss) || ((w->ret_sp32 ? ESP : SP) != w->ret_sp))
+            continue;
+        if ((int10_next - w->seq) <= INT10_RING) {
+            int10_rec_t *r = &int10_ring[w->seq & (INT10_RING - 1)];
+            cpu_386_flags_rebuild();
+            r->done   = 1;
+            r->ret_ms = (uint32_t) emu_ms;
+            r->rflags = cpu_state.flags & 0xff;
+            r->out[0] = AX;
+            r->out[1] = BX;
+            r->out[2] = CX;
+            r->out[3] = DX;
+            r->out[4] = SI;
+            r->out[5] = DI;
+            r->out[6] = BP;
+            r->out[7] = ES;
+        }
+        /* Those above it never came back. */
+        automation_int10_pending = i;
+        return;
+    }
+}
+
 void
 automation_reset(int hard)
 {
+    automation_int10_pending = 0;
     if (hard)
         hard_resets++;
     else
@@ -2520,6 +2639,51 @@ handle_request(char *line)
                 respond_ok_time();
         }
         free(buf);
+    } else if (!strcmp(argv[0], "int10") && (argc >= 2)) {
+        if (!strcmp(argv[1], "on")) {
+            /* Only the 286 and later cores (exec386*) are hooked. */
+            if (cpu_s->cpu_type < CPU_286)
+                respond_error("int10 needs a 286 or later CPU");
+            else {
+                if (!int10_ring)
+                    int10_ring = calloc(INT10_RING, sizeof(int10_rec_t));
+                automation_int10_on = 1;
+                respond_ok_time();
+            }
+        } else if (!strcmp(argv[1], "off")) {
+            automation_int10_on      = 0;
+            automation_int10_pending = 0;
+            respond_ok_time();
+        } else if (!strcmp(argv[1], "clear")) {
+            int10_clear();
+            respond_ok_time();
+        } else if (!strcmp(argv[1], "read") && !int10_ring) {
+            respond_error("int10 read: the trace was never turned on");
+        } else if (!strcmp(argv[1], "read")) {
+            /* Records from call number from (or the oldest still kept) on,
+               at most max, as hex of int10_rec_t, oldest first. */
+            uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+            uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : INT10_RING;
+            uint32_t first = (int10_next > INT10_RING) ? (int10_next - INT10_RING) : 0;
+            uint32_t start = (from < first) ? first : from;
+            uint32_t n     = (start < int10_next) ? (int10_next - start) : 0;
+            if (n > max)
+                n = max;
+            resp.len = 0;
+            sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,\"lost\":%u,\"pending\":%d,\"recsize\":%u,\"data\":\"",
+                      automation_int10_on ? "true" : "false", int10_next, first, start, n, (start > from) ? (start - from) : 0,
+                      automation_int10_pending, (unsigned) sizeof(int10_rec_t));
+            for (uint32_t i = 0; i < n; i++)
+                sb_hex(&resp, (const uint8_t *) &int10_ring[(start + i) & (INT10_RING - 1)], sizeof(int10_rec_t));
+            sb_printf(&resp, "\"}");
+        } else if (!strcmp(argv[1], "counts")) {
+            resp.len = 0;
+            sb_printf(&resp, "{\"ok\":true,\"next\":%u,\"ah\":[", int10_next);
+            for (int i = 0; i < 256; i++)
+                sb_printf(&resp, "%s%llu", i ? "," : "", (unsigned long long) int10_count[i]);
+            sb_printf(&resp, "]}");
+        } else
+            respond_error("int10 on, off, clear, read [from [max]] or counts");
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);

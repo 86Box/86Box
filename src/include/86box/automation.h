@@ -62,6 +62,13 @@ extern void automation_log_text(const char *text, int newline);
 /* Called on a fatal error, instead of automation_close(): the client gets
    the message before the connection closes. */
 extern void automation_fatal(const char *msg);
+/* INT 10h trace (int10 command): the CPU core calls automation_int10_enter()
+   for an INT 10h instruction, before it runs, and automation_int10_check()
+   after each instruction while automation_int10_pending is nonzero. */
+extern int  automation_int10_on;
+extern int  automation_int10_pending;
+extern void automation_int10_enter(void);
+extern void automation_int10_check(void);
 #else
 #    define automation_init()
 #    define automation_close()
@@ -72,6 +79,10 @@ extern void automation_fatal(const char *msg);
 #    define automation_audio(src, buf, size)
 #    define automation_log_text(text, newline)
 #    define automation_fatal(msg)
+#    define automation_int10_on      0
+#    define automation_int10_pending 0
+#    define automation_int10_enter()
+#    define automation_int10_check()
 #endif
 
 #ifdef __cplusplus

@@ -33,6 +33,7 @@
 #include <86box/plat_unused.h>
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
+#include <86box/automation.h>
 #ifdef USE_DYNAREC
 #    include "codegen.h"
 #    include "codegen_backend.h"
@@ -1371,7 +1372,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cycles_old       = cycles;
             oldtsc           = tsc;
             tsc_old          = tsc;
-            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
+            /* While an INT 10h call waits for its return (automation int10),
+               interpret, so that the return is seen between blocks. */
+            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int10_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
             {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
@@ -1522,6 +1525,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             if (gdbstub_instruction())
                 return;
 #    endif
+            if (automation_int10_pending)
+                automation_int10_check();
             if (DEBUGGER_INSTRUCTION()) {
                 cycles_main -= (cycles_start - cycles);
                 return;
@@ -1985,6 +1990,8 @@ block_ended:
             if (gdbstub_instruction())
                 return;
 #endif
+            if (automation_int10_pending)
+                automation_int10_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }
