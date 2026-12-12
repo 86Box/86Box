@@ -97,6 +97,7 @@ typedef struct sensation_t {
     int     midi_w;
     int     midi_used;
     int     uart_in;
+    midi_tx_t midi_tx;
     int     uart_out;
     int     sysex;
 
@@ -944,12 +945,16 @@ sensation_mma_write(uint16_t addr, uint8_t val, void *priv)
                     } else
                         dev->sensation_mma_status &= ~0x8c;
 
+                    if (!dev->uart_out) {
+                        midi_tx_reset(&dev->midi_tx);
+                        dev->sensation_mma_status &= ~0x08;
+                    }
                     sensation_update_mma_irq_status(dev);
                     break;
 
                 case 0xe:
                     if (dev->uart_out) {
-                        midi_raw_out_byte(val);
+                        midi_tx_write(&dev->midi_tx, val);
 
                         dev->sensation_mma_status &= ~0x08;
                         sensation_update_mma_irq_status(dev);
@@ -1260,7 +1265,7 @@ sensation_mma_timer_poll(void *priv)
 
     if (dev->sensation_midi_ctrl & 0x3f) {
         if ((dev->sensation_midi_ctrl & 0x3f) != 0x3f) {
-            if (dev->uart_out)
+            if (dev->uart_out && midi_tx_ready(&dev->midi_tx))
                 dev->sensation_mma_status |= 0x08;
             if (dev->sensation_midi_ctrl & 0x10)
                 dev->sensation_mma_status |= 0x80;
@@ -1476,6 +1481,7 @@ sensation_init(const device_t *info)
 
     dev->visdac_freq = 44100;
     dev->visdac_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) dev->visdac_freq));
+    midi_tx_init(&dev->midi_tx, NULL, 1, NULL, NULL);
     timer_add(&dev->sensation_mma_timer_count, sensation_mma_timer_poll, dev, 1);
     timer_add(&dev->visdac_timer_count, sensation_visdac_poll, dev, 1);
 
