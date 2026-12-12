@@ -302,8 +302,17 @@ pc9821ap_ide_devctl_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
 /* Dual-bank interface: 0432h selects the bank the task file addresses and
    reads it back; 0430h reads the bank that last raised the interrupt, with
    bit 7 set until this read.  A write with bit 7 set changes neither (the IDE
-   BIOS writes 80h before it reads 0432h).  Bits 6-4 of a write are kept for
-   the read-back, as NP2kai keeps them (dat & 71h); only bit 0 selects. */
+   BIOS writes 80h before it reads 0432h).  Bit 6 of a select is kept for the
+   read-back, as NP2kai keeps it (dat & 71h); only bit 0 selects.
+
+   A write with bit 5 or 4 set programs a bank's PIO timing instead and
+   leaves the selection alone: the IDE BIOS builds those values as
+   ((unit / 2) + 1) << 4 | (PIO mode - 1) (flash bank 3 + 0EDDh..0EE7h, kept
+   at work RAM 2080h, written at 0CD4h..0CE2h), and NEC's NECCDM.SYS writes
+   1Fh + mode (22h for PIO mode 3) after SET FEATURES 03h and then clears
+   nIEN through 074Ch without selecting bank 1 again.  Taking 22h as a bank 0
+   select left the CD-ROM's nIEN set from the BIOS probe, so NECCDM waited
+   forever for its interrupt. */
 static uint8_t
 pc9821ap_ide_bank_inb(uint16_t port, void *priv)
 {
@@ -325,7 +334,9 @@ pc9821ap_ide_bank_outb(uint16_t port, uint8_t val, void *priv)
     if (val & 0x80u)
         return;
     if (port == PC9821AP_IDE_PORT_BANK) {
-        dev->bank_reg = val & 0x71u;
+        if (val & 0x30u)
+            return; /* PIO timing, not emulated */
+        dev->bank_reg = val & 0x41u;
         dev->bank     = val & 0x01u;
     } else
         dev->bank_irq = val & 0x71u;
