@@ -98,6 +98,11 @@ typedef struct pc98_video_t {
     uint8_t video_ff[8];
     uint8_t ex_video_ff[0x80];
     uint8_t gfx_ff;
+    uint8_t border_color;     /* 006Ch border/overscan color */
+    uint8_t mon_freq_6e;      /* 006Eh 15/24 kHz select (VX/DA) */
+    uint8_t ext_attr_ff[0x20];/* 006Eh extended attribute F/Fs (Ap2/BX4/Xe10) */
+    uint8_t ruled_line_color; /* 00A7h ruled-line color (Ap2/BX4/Xe10) */
+    uint8_t dpms_ctrl;        /* 09A2h DPMS HSYNC/VSYNC mask (Ap2/BX4/Xe10) */
 
     uint8_t *ipl_rom; /* optional, owned by caller unless load helper used */
     size_t   ipl_size;
@@ -189,6 +194,7 @@ int pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max
 extern const device_t pc9801_video_device;
 extern const device_t pc9821ap2_video_device;
 extern const device_t pc9801bx4_video_device;
+extern const device_t pc9821xe10_video_device;
 extern const device_t pc9801da_video_device;
 extern int            pc9801_video_firmware_available(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
@@ -198,6 +204,7 @@ pc98_model_t          pc9801_video_get_model(void *priv);
 void pc9801_video_vrtc_reset(void *priv);
 /* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */
 void pc9801_video_set_display_freq(void *priv, uint8_t freq);
+void pc9801_video_set_cg_backup(void *priv, int select);
 #endif
 
 #ifdef __cplusplus

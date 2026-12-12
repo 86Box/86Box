@@ -115,6 +115,7 @@ typedef struct aic6360_t {
     uint8_t    phase, target, lun, atn, req;
     uint8_t    selecting, command_pending, command_active;
     uint8_t    pio_pending;
+    uint8_t    onboard;
     uint8_t    cdb[16], cdb_pos;
     uint8_t    msg[8], reply[5], reply_pos, reply_len, msg_complete;
     unsigned   msg_pos, msg_len;
@@ -729,7 +730,8 @@ aic6360_write(uint16_t port, uint8_t val, void *priv)
                 break;
             case PORTA:
             case PORTB:
-                dev->regs[reg] = val; /* General-purpose R/W ports. */
+                if (dev->onboard)
+                    dev->regs[reg] = val; /* General-purpose R/W ports. */
                 break;
             default:
                 dev->regs[reg] = val;
@@ -851,6 +853,7 @@ aic6360_init(const device_t *info)
        disconnect allowed, asynchronous startup, all message classes. */
     uint8_t jumper_irq = (irq == 2) ? 9 : ((irq >= 9) ? irq : 9);
     aic6360_t *dev = aic6360_chip_init(bus, 7 | ((jumper_irq - 9) << 3) | (dma ? ((dma - 4) << 5) : 0), 0x14 | (bios_en ? 0x40 : 0), NULL, NULL);
+    dev->onboard   = info->local & AIC_LOCAL_ONBOARD;
     dev->base      = base;
     dev->dma       = dma;
     dev->irq       = (irq == 2) ? 9 : irq; /* IRQ 2 is cascaded to IRQ 9 on an AT */

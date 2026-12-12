@@ -311,6 +311,25 @@ ics2494_init(const device_t *info)
             ics2494->freq[14] =  75000000.0;
             ics2494->freq[15] =  65000000.0;
             break;
+        case 256:
+            /* ICS data book 1995, B-16: ICS2494-256 standard pattern. */
+            ics2494->freq[0x0] =  25175000.0;
+            ics2494->freq[0x1] =  28322000.0;
+            ics2494->freq[0x2] =  40000000.0;
+            ics2494->freq[0x3] =         0.0; /* EXTFREQ input, not connected by this model. */
+            ics2494->freq[0x4] =  50000000.0;
+            ics2494->freq[0x5] =  77000000.0;
+            ics2494->freq[0x6] =  36000000.0;
+            ics2494->freq[0x7] =  44889000.0;
+            ics2494->freq[0x8] = 130000000.0;
+            ics2494->freq[0x9] = 120000000.0;
+            ics2494->freq[0xa] =  80000000.0;
+            ics2494->freq[0xb] =  31500000.0;
+            ics2494->freq[0xc] = 110000000.0;
+            ics2494->freq[0xd] =  65000000.0;
+            ics2494->freq[0xe] =  75000000.0;
+            ics2494->freq[0xf] =  72000000.0;
+            break;
         case 304:
             /* CH9294E/ICS2494A(N)-304 for Tseng ET4000AX/W32 series */
             ics2494->freq[0x0] = 50350000.0;
@@ -404,6 +423,20 @@ ics2494_close(void *priv)
     if (ics2494)
         free(ics2494);
 }
+
+const device_t ics2494m_256_device = {
+    .name          = "ICS2494M-256 Clock Generator",
+    .internal_name = "ics2494m_256",
+    .flags         = 0,
+    .local         = 256,
+    .init          = ics2494_init,
+    .close         = ics2494_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
 
 const device_t ics2494an_304_device = {
     .name          = "ICS2494AN-304 Clock Generator",

@@ -9,6 +9,7 @@
  *          ImGui UI layer of the SDL frontend: its own ImGui context, the
  *          bars around the emulator image and redrawing them when no guest
  *          frame is coming. Built with the SDL_UI option (USE_SDL_IMGUI_UI).
+ *          What the status bar shows is set through sdl_ui_sbar.h.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
@@ -42,10 +43,6 @@ extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
 /* Draw the UI over the whole window, after the emulator image and before
  * the OSD. Event thread only. */
 extern void sdl_ui_present(void);
-
-/* Provisional: the text the window title used to carry, shown verbatim in
- * the status bar. Any thread. */
-extern void sdl_ui_set_status_text(const char *text);
 
 /* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
 extern void sdl_ui_request_redraw(void);

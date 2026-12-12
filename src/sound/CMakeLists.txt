@@ -91,7 +91,12 @@ add_library(snd OBJECT
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_pcm.c
     snd_pc98_spb.c
+    snd_pc98_14.c
+    tms3631/tms3631.c
+    tms3631/tms3631_tone.c
+    tms3631/tms3631_stereo.c
     snd_ps1_midi.c
     snd_sensation.c
     snd_ymf701.c
@@ -101,6 +106,7 @@ add_library(snd OBJECT
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_pcm.c
     snd_pc98_spb.c
 )
 

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 06:26+0000\n"
+"PO-Revision-Date: 2026-12-10 15:24+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -185,8 +185,8 @@ msgstr "Змінити контрастність монохромного ди�
 msgid "Disable pixel and line doubling"
 msgstr "Вимкнути подвоєння пікселів та рядків"
 
-msgid "Video capture card"
-msgstr "Карта відеозахоплення"
+msgid "Video capture card:"
+msgstr "Карта відеозахоплення:"
 
 msgid "Video input"
 msgstr "Вхід відео"
@@ -5311,9 +5311,6 @@ msgstr "Залиште порожнім, щоб знайти FFmpeg у сист�
 msgid "Executables"
 msgstr "Виконувані файли"
 
-msgid "Audio backend:"
-msgstr "Аудіо-бекенд:"
-
 msgid "Host bridge"
 msgstr "Міст до основної системи"
 
@@ -6226,7 +6223,6 @@ msgstr ""
 msgid "A00 (Japanese)"
 msgstr "A00 (японське)"
 
-#, fuzzy
 msgid "A02 (European)"
 msgstr "A02 (європейське)"
 
@@ -6281,5 +6277,29 @@ msgstr "Швидкість передачі даних каналу 3 (COM3) (б
 msgid "PC-98 Window Accelerator Board"
 msgstr "Плата PC-98 Window Accelerator"
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "Плата NEC Window Accelerator Board B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] Плата NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] Плата NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] Плата NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"
+
+msgid "OPN timer flag compatibility"
+msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

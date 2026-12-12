@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * RDV-EVID-053, RDV-EVID-061: V2200 §§5.1-5.13, 6; PCI register/host-memory adapter.
+ * RDV-EVID-053, RDV-EVID-061: V2200 Â§Â§5.1-5.13, 6; PCI register/host-memory adapter.
  * Hardware timing E1: no VGA BIOS, reset-ROM, or rasterizer is synthesized.
  */
 #ifndef RDV2X_BOARD_BUS_H
@@ -109,6 +109,10 @@ rdv_result rdv_board_bus_init(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, si
 rdv_result rdv_board_bus_init_profile(rdv_board_bus *b, rdv_chip chip, uint8_t *vram, size_t bytes,
                                       const uint8_t *risc_rom, size_t rom_bytes,
                                       const rvux_profile *profile);
+/* Bind an immutable Creative CT6240 flash image to a V1000 before its first
+ * tick. The caller retains the image until the board is destroyed. This
+ * mapping is independent from the separate RISC reset-vector ROM. */
+rdv_result rdv_board_bind_creative_flash(rdv_board_bus *b, const uint8_t *flash, size_t flash_bytes);
 void rdv_board_bus_destroy(rdv_board_bus *b);
 /* Board-owned clock providers pass effective frequencies and bus geometry.
  * The scheduler does not depend on the encoding or location of the PLL. */

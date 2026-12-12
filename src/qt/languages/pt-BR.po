@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 01:24+0000\n"
+"PO-Revision-Date: 2026-12-11 01:00+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -184,8 +184,8 @@ msgstr "Alterar contraste para exibição monocromática"
 msgid "Disable pixel and line doubling"
 msgstr "Desativar a duplicação de pixels e linhas"
 
-msgid "Video capture card"
-msgstr "Placa de captura de vídeo"
+msgid "Video capture card:"
+msgstr "Placa de captura de vídeo:"
 
 msgid "Video input"
 msgstr "Entrada de vídeo"
@@ -5191,9 +5191,6 @@ msgstr "Deixe em branco para encontrar o FFmpeg no PATH do sistema."
 msgid "Executables"
 msgstr "Executáveis"
 
-msgid "Audio backend:"
-msgstr "Backend de áudio:"
-
 msgid "Host bridge"
 msgstr "Ponte de host"
 
@@ -6056,7 +6053,7 @@ msgid "Scenic/MX2 video digitizer"
 msgstr "Digitalizador de vídeo Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Entrada direta LPB"
 
 msgid "Video input digitizer"
 msgstr "Digitalizador de entrada de vídeo"
@@ -6151,5 +6148,29 @@ msgstr "Taxa de bits do canal 3 (COM3) (bps)"
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 Window Accelerator Board"
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""
+
+msgid "OPN timer flag compatibility"
+msgstr "Compatibilidade com a flag de timer OPN"
+
+msgid "TFTP folder:"
+msgstr "Pasta TFTP:"
+
+msgid "Boot file:"
+msgstr "Arquivo de boot:"
+
+msgid "Select TFTP folder"
+msgstr "Selecione a pasta TFTP"
+
+msgid "Select boot file"
+msgstr "Selecione o arquivo de boot"

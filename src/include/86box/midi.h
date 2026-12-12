@@ -63,9 +63,6 @@ typedef struct midi_t {
     int            thruchan;
     int            midi_clockout;
     unsigned int   midi_sysex_start;
-    unsigned int   midi_sysex_pace_start;
-    unsigned int   midi_sysex_pace_delay;
-    int            midi_sysex_pacing;
     unsigned int   midi_sysex_delay;
     unsigned int   midi_pos;
     midi_device_t *m_out_device;

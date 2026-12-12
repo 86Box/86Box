@@ -184,8 +184,8 @@ msgstr "Zmień kontrast dla ekranu monochromatycznego"
 msgid "Disable pixel and line doubling"
 msgstr "Wyłącz podwajanie pikseli i linii"
 
-msgid "Video capture card"
-msgstr "Karta przechwytywania obrazu"
+msgid "Video capture card:"
+msgstr "Karta przechwytywania obrazu:"
 
 msgid "Video input"
 msgstr "Wejście wideo"
@@ -5342,9 +5342,6 @@ msgstr ""
 msgid "Executables"
 msgstr "Pliki wykonywalne"
 
-msgid "Audio backend:"
-msgstr "Silnik dźwięku:"
-
 msgid "Host bridge"
 msgstr "Mostek hosta"
 
@@ -6304,5 +6301,29 @@ msgstr ""
 msgid "PC-98 Window Accelerator Board"
 msgstr ""
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr ""
+
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr ""
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr ""
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""
+
+msgid "OPN timer flag compatibility"
+msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
 msgstr ""

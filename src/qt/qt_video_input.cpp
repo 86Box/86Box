@@ -838,6 +838,24 @@ ffmpegAudioOutputArgs(const QString &output)
              QStringLiteral("-f"), QStringLiteral("s16le"), output };
 }
 
+/* Puts the audio on its timestamps at 48 kHz from time 0: a hole is filled
+ * with silence and an overlap is dropped once it passes 0.1 s. A local file
+ * also stretches or squeezes its audio by at most 0.5 %, whatever its sample
+ * rate, to close a smaller hole. A looping file needs that: FFmpeg moves each
+ * loop on by the audio's end minus its earliest demuxed packet time, and in a
+ * file whose first audio packet is encoder priming that an edit list drops
+ * (AAC in MP4 starts 1024 samples before 0), every loop wrap leaves a hole
+ * that long. Left to the 0.1 s rule, the holes add up over the wraps and come
+ * out as one long silence (FFmpeg fftools/ffmpeg_demux.c seek_to_start;
+ * libswresample swresample.c swr_next_pts). */
+QString
+ffmpegAudioFilter(bool network)
+{
+    return QStringLiteral("aresample=%1:async=1:first_pts=0%2")
+        .arg(VIDEO_INPUT_AUDIO_RATE)
+        .arg(network ? QString() : QStringLiteral(":max_soft_comp=0.005"));
+}
+
 /* An audio-only programme (the FM radio): the source's first audio track as
  * 48 kHz stereo 16-bit PCM. Started on the first read, so programmes nobody
  * listens to cost nothing. A local file is held back by the buffer (it is
@@ -1135,7 +1153,7 @@ private:
             const QString audioPath = (withAudio && !split && !enterSplit) ? pipe.addOutput() : QString();
             if (!audioPath.isEmpty()) {
                 args << QStringLiteral("-y") << QStringLiteral("-map") << QStringLiteral("0:a:0?")
-                     << QStringLiteral("-af") << QStringLiteral("aresample=%1:async=1:first_pts=0").arg(VIDEO_INPUT_AUDIO_RATE)
+                     << QStringLiteral("-af") << ffmpegAudioFilter(network)
                      << ffmpegAudioOutputArgs(audioPath);
             }
 
@@ -1150,7 +1168,7 @@ private:
                 QStringList audioArgs = ffmpegInputArgs(input, false, seekSeconds);
                 audioArgs << QStringLiteral("-map") << QStringLiteral("0:a:0") << QStringLiteral("-vn") << QStringLiteral("-sn")
                           << QStringLiteral("-dn") << QStringLiteral("-af")
-                          << QStringLiteral("aresample=%1:async=1:first_pts=0").arg(VIDEO_INPUT_AUDIO_RATE)
+                          << ffmpegAudioFilter(false)
                           << ffmpegAudioOutputArgs(QStringLiteral("pipe:1"));
                 QStringList loopArgs = ffmpegInputArgs(input, false);
                 loopArgs << audioArgs.mid(ffmpegInputArgs(input, false, seekSeconds).size());

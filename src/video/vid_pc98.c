@@ -27,6 +27,7 @@
 #include <86box/vid_cga.h>
 #include <86box/vid_pc98.h>
 #include "vid_s3_pc98.h"
+#include "vid_cl54xx_pc98.h"
 #include <86box/vid_pc98_wab.h>
 #include <86box/video.h>
 #include <86box/ui.h>
@@ -39,6 +40,8 @@
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
 #define PC98_KANJI_X04_PATH       "roms/machines/pc9801/24256c-x04.bin"
 #define PC9821AP2_BACKUP_RAM_FILE "pc9821ap2_sram.nvr"
+#define PC9801BX4_BACKUP_RAM_FILE "pc9801bx4_sram.nvr"
+#define PC9821XE10_BACKUP_RAM_FILE "pc9821xe10_sram.nvr"
 #define PC9821AP2_MEMSW_FILE      "pc9821ap2_memsw.nvr"
 #define PC98_MEMSW_FILE           "pc98_memsw.nvr"
 
@@ -54,8 +57,47 @@
  * clocks are derived from it, so command execution speeds up with it. */
 #define PC98_DOT_CLOCK_31K_HZ 25175000u
 #define PC98_MAX_LINES        480u
+#define PC98_MAX_WIDTH        640u
 
 typedef struct pc98_86box_t pc98_86box_t;
+
+/* Where each GDC's picture sits in the frame buffer.
+ *
+ * The graphics GDC is a video sync slave of the text GDC (VSYNC command 6Eh
+ * versus 6Fh).  At the end of each master VSYNC pulse the slave resets its
+ * sync generator to line up with the master, and from then on each chip
+ * runs its own SYNC timing (uPD7220 GDC Design Manual v3, section 4.25.1).
+ * Both chips therefore start counting their back porch at the same raster
+ * line and each begins its active display after its own VBP; horizontally,
+ * each starts after its own HS + HBP.  The board overlays the two outputs.
+ * Dragon Buster sets the graphics VBP 32 lines larger than the text VBP to
+ * show its playfield below a two-row score bar.
+ *
+ * The frame is the union of both layers' active areas, in both directions,
+ * so a game that narrows or shortens the picture gets a frame of that size
+ * (Dragon Buster: 576x448) rather than a 640x400 frame with a black margin.
+ *
+ * Each chip also reports vertical blanking for its own active window.
+ *
+ * The offsets only have meaning while the two chips stay locked, that is
+ * while their frame and line periods match.  Otherwise, and for interlaced
+ * graphics, the layers keep their old shared 640-dot origin and blanking.
+ *
+ * The layout is computed once per frame, at raster line 0, so a frame is
+ * drawn and presented with one geometry. */
+typedef struct pc98_layout_t {
+    unsigned start;   /* raster line of frame buffer row 0 */
+    unsigned end;     /* raster line after the last frame buffer row */
+    unsigned width;   /* frame width in dots */
+    unsigned height;  /* frame height in frame buffer rows */
+    unsigned active_start[2]; /* text, graphics: raster lines of each chip's */
+    unsigned active_end[2];   /* active display, for its vertical blanking */
+    unsigned text_dy; /* frame buffer row of the text layer's first line */
+    unsigned graph_dy;
+    unsigned text_dx; /* frame buffer column of the text layer's first dot */
+    unsigned graph_dx;
+    int      locked;
+} pc98_layout_t;
 
 typedef struct pc98_plane_map_t {
     pc98_86box_t *dev;
@@ -65,7 +107,7 @@ typedef struct pc98_plane_map_t {
 struct pc98_86box_t {
     pc98_video_t     core;
     monitor_t       *monitor;
-    uint32_t       (*linear_graphics)[640];
+    uint32_t       (*linear_graphics)[PC98_MAX_WIDTH];
     /* Even entries mark cached graphics. Odd entries mark rows to interpolate. */
     uint8_t          linear_rows[PC98_MAX_LINES];
     pc_timer_t       scan_timer;
@@ -80,7 +122,8 @@ struct pc98_86box_t {
     uint64_t         vram_page_deadline;
     uint8_t          vram_write_read;
     uint8_t          in_vsync;
-    uint8_t          in_vblank;
+    uint8_t          in_vblank[2]; /* text, graphics GDC */
+    pc98_layout_t    layout;       /* current frame; see pc98_update_layout */
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
     uint16_t         odd_line_level; /* 0..256 scale for hidden 200-line rasters */
@@ -110,8 +153,8 @@ struct pc98_86box_t {
     mem_mapping_t    ipl_high_map;
     mem_mapping_t    ipl_reset_map;
     mem_mapping_t    ide_bios_map;
-    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3) or the PCI
-     * BIOS (bank 0); see flash_window_out(). */
+    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3), the PCI
+     * BIOS or the ACFG ROM (bank 0); see flash_window_out(). */
     uint8_t          flash_window;
     mem_mapping_t    pci_bios_map;
     void            *onboard_gd5430;
@@ -120,7 +163,10 @@ struct pc98_86box_t {
      * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */
     uint8_t         *shadow_ram;
     uint8_t          window_bank;
+    uint8_t          window_a_bank; /* 0463h: A0000h-BFFFFh RAM window bank */
     uint8_t          ram_bios_ctrl;
+    uint8_t          vram_detach;   /* 0EAAh: detach planar/text VRAM from CPU bus */
+    uint8_t          display_relay; /* 0FACh: display output relay */
     mem_mapping_t    window_map;
 };
 
@@ -551,6 +597,14 @@ pc98_page_changed(pc98_86box_t *d, uint8_t display, uint8_t cpu)
     d->vram_page_deadline = tsc + (uint64_t) ((clocks + divisor - 1) / divisor);
 }
 
+/* Report the graphics modes that C-bus window accelerators yield to. */
+static void
+pc98_gfx_mode_sync(const pc98_86box_t *d)
+{
+    pc98_gfx_mode_set((d->core.ex_video_ff[0x00] ? PC98_GFX_16COLOR : 0) |
+                      (d->core.ex_video_ff[0x10] ? PC98_GFX_256COLOR : 0));
+}
+
 static void
 pc98_outb(uint16_t port, uint8_t val, void *priv)
 {
@@ -562,6 +616,8 @@ pc98_outb(uint16_t port, uint8_t val, void *priv)
         uint8_t display = d->core.display_page, cpu = d->core.cpu_page;
         pc98_video_out8(&d->core, port, val);
         pc98_page_changed(d, display, cpu);
+        if (port == 0x006au)
+            pc98_gfx_mode_sync(d);
     }
     pc98_gdc_schedule(d);
 }
@@ -709,6 +765,71 @@ ram_bios_in(uint16_t port, void *priv)
     return ((const pc98_86box_t *) priv)->ram_bios_ctrl;
 }
 
+static void
+window_a_bank_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->window_a_bank = val & 0xfeu;
+    flushmmucache();
+}
+
+static uint8_t
+window_a_bank_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->window_a_bank;
+}
+
+static void
+vram_detach_apply(pc98_86box_t *d)
+{
+    const int attach = !(d->vram_detach & 1u);
+
+    if (attach) {
+        mem_mapping_enable(&d->tvram_map);
+        for (unsigned i = 0; i < 4u; i++)
+            mem_mapping_enable(&d->gvram_map[i]);
+    } else {
+        mem_mapping_disable(&d->tvram_map);
+        for (unsigned i = 0; i < 4u; i++)
+            mem_mapping_disable(&d->gvram_map[i]);
+    }
+    flushmmucache();
+}
+
+static uint8_t
+vram_detach_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return ((const pc98_86box_t *) priv)->vram_detach & 1u;
+}
+
+static void
+vram_detach_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+    (void) port;
+
+    d->vram_detach = val & 1u;
+    vram_detach_apply(d);
+}
+
+static uint8_t
+display_relay_in(uint16_t port, void *priv)
+{
+    (void) port;
+    return (uint8_t) (0xfcu | (((const pc98_86box_t *) priv)->display_relay & 0x03u));
+}
+
+static void
+display_relay_out(uint16_t port, uint8_t val, void *priv)
+{
+    (void) port;
+    ((pc98_86box_t *) priv)->display_relay = val & 0x03u;
+}
+
 static uint8_t
 ipl_rb(uint32_t addr, void *priv)
 {
@@ -786,10 +907,10 @@ ide_bios_rl(uint32_t addr, void *priv)
 
 
 /*
- * BX4 flash window select, port 063Ch.  The BX4 decodes a 32 KiB window of
- * its flash at D8000h-DFFFFh, which shows either the IDE BIOS (logical bank
- * 3) or the PCI BIOS (logical bank 0).  There is no NEC documentation; this
- * is what the firmware does with it:
+ * BX4 flash window select, port 063Ch.  The BX4 shows one 16 KiB half of a
+ * flash bank at D8000h-DBFFFh: bit 0 picks logical bank 0 (1) or the IDE
+ * BIOS in bank 3 (0), and with bank 0 bit 1 picks its upper half.  There is
+ * no NEC documentation; this is what the firmware does with it:
  *
  *   - The system BIOS's PCI BIOS gates (bank 6 offsets 56C3h and 56D2h, the
  *     targets of the F000:560Ch/560Fh jump table) read 063Ch, clear bit 1,
@@ -797,21 +918,28 @@ ide_bios_rl(uint32_t addr, void *priv)
  *     the bank-0 PCI BIOS dispatchers, restoring 063Ch on the way out.  The
  *     BIOS32 service directory (_32_ at bank 6 offset 4C40h) enters through
  *     the same gates.
- *   - The IDE BIOS gate (bank 6 offset 5672h) sets bits 0 and 1 (03h) before
- *     it calls the IDE BIOS; POST does this once.
+ *   - The ACFG gate (bank 6 offset 5672h, F560:0018h) sets bit 0, copies
+ *     BL bit 0 to bit 1 and far-calls the pointer at 0000:04ACh.
+ *     F560:0015h enters it with BL = 1 and D800:000Ch (so 03h); POST does
+ *     this once, from FD80:2690h, before the option-ROM scan.  The
+ *     upper half of bank 0 is NEC's ACFG (C-bus plug and play) ROM: its
+ *     000Ch entry copies 16 KiB from D800:0000h to 4000:0000h, i.e. itself,
+ *     runs the copy, then switches to 01h for 3 KiB of the PCI BIOS
+ *     (bank 0 offsets 4133h-418Dh) and back to 03h.  Its 0018h entry is a
+ *     PnP-BIOS style dispatcher (function 40h, else 82h), which the IDE BIOS
+ *     and the bank-0 halves reach through the shared gate at offset 003Ah
+ *     that sets 03h and jumps to D800:0018h.
+ *   - The BIOS's IDE BIOS data reader (bank 6 offset 6000h) writes 00h and
+ *     reads IDE BIOS tables at D9C0h.  With no IDE device the ITF leaves 01h
+ *     (bank 4 offset 0231h), which hides the IDE BIOS from the option-ROM
+ *     scan.
  *
- * So bits 1:0 = 01b select the PCI BIOS and anything else leaves the IDE BIOS,
- * which also agrees with NP2kai's handling of the same port.
- *
- * Only the lower 16 KiB of bank 0 (the PCI BIOS proper) is shown, at
- * D8000h-DBFFFh.  The upper 16 KiB of bank 0 is a separate option ROM (55AAh
- * at offset 4009h) that copies "itself" from D800:0000h, so it cannot be
- * visible at DC000h while the PCI BIOS is at D8000h; exposing it there makes
- * the BIOS option-ROM scan run it and hang when no IDE drive is present (the
- * ITF then leaves 063Ch at 01h, bank 4 offset 0231h).  How the real board
- * maps that half is unknown.  The IDE BIOS work RAM at DA000h-DBFFFh stays in
- * front of the window while its 1E8Eh gate is open; the real-mode PCI BIOS
- * functions (bank 0 offsets 065Eh and 02EFh-03BCh) are below DA000h.
+ * So 01h shows the PCI BIOS, 03h the ACFG ROM, and 00h/02h the IDE BIOS.
+ * Neither bank-0 half is an option ROM at D8000h (the ACFG ROM's 55AAh sits
+ * at offset 4009h, i.e. at its offset 0009h only while 03h is selected,
+ * which the scan never sees).  The IDE BIOS work RAM at DA000h-DBFFFh stays
+ * in front of the window while its 1E8Eh gate is open; the real-mode PCI
+ * BIOS functions (bank 0 offsets 065Eh and 02EFh-03BCh) are below DA000h.
  */
 #define PC98_FLASH_WINDOW_BASE 0x000d8000u
 #define PC98_FLASH_WINDOW_SIZE 0x00004000u
@@ -821,7 +949,9 @@ static uint8_t
 pci_bios_rb(uint32_t addr, void *priv)
 {
     const pc98_86box_t *d = (const pc98_86box_t *) priv;
-    return d->firmware_banks[addr & (PC98_FLASH_WINDOW_SIZE - 1u)];
+    /* 063Ch bit 1: the upper half of bank 0 (the ACFG ROM). */
+    const uint32_t      half = (d->flash_window & 0x02u) ? PC98_FLASH_WINDOW_SIZE : 0u;
+    return d->firmware_banks[half + (addr & (PC98_FLASH_WINDOW_SIZE - 1u))];
 }
 
 static uint16_t
@@ -839,9 +969,8 @@ pci_bios_rl(uint32_t addr, void *priv)
 static void
 flash_window_update(pc98_86box_t *d)
 {
-    const int pci = ((d->flash_window & 0x03u) == 0x01u);
-
-    if (pci)
+    /* Bit 0: bank 0 (PCI BIOS or ACFG ROM) instead of the IDE BIOS. */
+    if (d->flash_window & 0x01u)
         mem_mapping_enable(&d->pci_bios_map);
     else
         mem_mapping_disable(&d->pci_bios_map);
@@ -1059,6 +1188,9 @@ pc98_scale_rgb(uint32_t rgb, unsigned level)
 static void
 pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
 {
+    const unsigned   oy           = d->layout.graph_dy;
+    const unsigned   ox           = d->layout.graph_dx;
+    const unsigned   width        = d->layout.width;
     pc98_video_t    *v            = &d->core;
     const upd7220_t *g            = &v->graph_gdc;
     const unsigned   lr           = g->lr ? g->lr : 1u;
@@ -1068,7 +1200,9 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
     const int        mixed_mode   = (display_mode == 0x00u);
     const int        bitmap_mode  = (display_mode == 0x02u);
     const int        hide_odd     = v->video_ff[4] && lr > 1u;
-    const bool       interpolate  = d->linear_graphics && lr == 2u && !(g->mode & 0x08u) && zoom == 1u;
+    /* linear_graphics pairs frame buffer rows; an odd layer offset would
+     * pair the wrong lines. */
+    const bool       interpolate  = d->linear_graphics && lr == 2u && !(g->mode & 0x08u) && zoom == 1u && !(oy & 1u);
     const unsigned   active_lines = g->al ? ((unsigned) g->al << interlace) : 400u;
     unsigned         back_y       = 0;
 
@@ -1082,26 +1216,28 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
         upd7220_partition_t area;
         upd7220_get_graphics_partition(g, part, &area);
 
-        const int area_bitmap = bitmap_mode || area.im;
         /* The GDC exposes only three bitmap areas in mixed mode.  Area four
          * may still be text there; the area limit applies when IM selects
          * bitmap data, matching the controller's update path. */
         if (mixed_mode && area.im && part >= 3u)
             break;
 
-        unsigned lines;
-        if (area_bitmap) {
-            lines = area.len ? area.len : 0x400u;
-            if (interlace)
-                lines <<= 1;
-        } else {
-            /* The graphics GDC is not connected to TVRAM or the character
-             * generator. Non-bitmap areas produce no text on this board. */
-            lines = area.len ? ((area.len + lr - 1u) / lr) * lr : 0u;
-            back_y += lines * zoom;
-            continue;
-        }
+        /* Every area paints from bitmap memory.  In graphics mode the
+         * uPD7220A datasheet requires IM=0 in every area, and the PC-98 BIOS
+         * programs it that way.  In mixed mode an IM=0 area is a character
+         * area, but the graphics GDC has no character generator: the board
+         * still reads G-VRAM at the address the GDC puts out (Plamo Linux's
+         * egcfb console runs in mixed mode with IM=0). */
+        unsigned lines = area.len ? area.len : 0x400u;
+        if (interlace)
+            lines <<= 1;
 
+        /* With IM set the GDC advances its display address every other
+         * display cycle (uPD7220A datasheet, PRAM byte 3), so the area
+         * fetches AW/2 words per line at half the pitch.  Mixed mode uses
+         * the halved pitch and width for every area, as before; the egcfb
+         * console needs it to fill 400 lines instead of repeating every
+         * 200.  MAME uses the same rule. */
         const unsigned pitch_shift = bitmap_mode ? area.im : 1u;
         unsigned       addr_pitch  = g->pitch >> pitch_shift;
         if (!addr_pitch)
@@ -1118,15 +1254,19 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
             const unsigned y_divisor = mixed_mode ? 1u : lr;
             const uint32_t line_addr = (area.sad & 0x3ffffu) + (y / y_divisor) * addr_pitch;
             for (unsigned z = 0; z < zoom; z++) {
-                /* The 640x400 buffer starts at the active picture origin;
-                 * VBP belongs to raster timing, not a row offset in this buffer. */
-                const unsigned dst_y = back_y + y * zoom + z;
-                if (dst_y < first || dst_y >= last || dst_y >= PC98_MAX_LINES || dst_y >= active_lines)
+                /* Rows count from this GDC's first active line; oy places
+                 * that line in the frame buffer (see pc98_layout). */
+                const unsigned src_y = back_y + y * zoom + z;
+                if (src_y < first || src_y >= last || src_y >= active_lines)
+                    continue;
+                /* Frame buffer row: the layer starts oy rows down. */
+                const unsigned dst_y = src_y + oy;
+                if (dst_y >= PC98_MAX_LINES)
                     continue;
                 /* The PC-98 200-line flip-flop blanks odd graphics rasters;
                    the odd-raster brightness option dims them.
                    The text layer is rendered independently. */
-                const int dim = hide_odd && (dst_y & 1u);
+                const int dim = hide_odd && (src_y & 1u);
                 if (interpolate && (dst_y & 1u) && (dim || (!mixed_mode && (y & 1u)))) {
                     d->linear_rows[dst_y] = 1;
                     continue;
@@ -1135,14 +1275,16 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                     continue;
 
                 for (unsigned w = 0; w < width_words; w++) {
+                    /* Each plane is a 32 KB window, so the word address wraps
+                     * at 16384 words (14 bits), not at the 16000-word picture. */
                     const uint32_t wa = (line_addr + (area.wd + 1u) * (w % display_pitch)) & 0x3fffu;
                     const uint16_t pb = v->gvram[v->display_page & 1][PC98_PLANE_B][wa];
                     const uint16_t pr = v->gvram[v->display_page & 1][PC98_PLANE_R][wa];
                     const uint16_t pg = v->gvram[v->display_page & 1][PC98_PLANE_G][wa];
                     const uint16_t pi = v->gvram[v->display_page & 1][PC98_PLANE_E][wa];
                     for (unsigned bit = 0; bit < 16; bit++) {
-                        const unsigned x = w * 16u + bit;
-                        if (x >= 640u)
+                        const unsigned x = w * 16u + bit + ox;
+                        if (x >= width)
                             break;
                         unsigned pen = ((pb >> bit) & 1u) | (((pr >> bit) & 1u) << 1) | (((pg >> bit) & 1u) << 2);
                         if (v->ex_video_ff[0])
@@ -1172,6 +1314,8 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
                           unsigned sy, unsigned y,
                           int cursor_on, int blink_off)
 {
+    const unsigned ox             = d->layout.text_dx;
+    const unsigned width          = d->layout.width;
     pc98_video_t *v              = &d->core;
     unsigned      last_underline = 0;
     uint16_t      last_pcg       = 0xffffu;
@@ -1260,11 +1404,11 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
             for (unsigned sx = 0; sx < 8u; sx++) {
                 if (!(bits & (0x80u >> sx)))
                     continue;
-                const unsigned x = ((col + half) * 8u + sx) * widthmul;
-                if (x >= 640u)
+                const unsigned x = ((col + half) * 8u + sx) * widthmul + ox;
+                if (x >= width)
                     continue;
                 d->monitor->target_buffer->line[y][x] = pc98_digital_rgb(color);
-                if (widthmul == 2u && x + 1u < 640u)
+                if (widthmul == 2u && x + 1u < width)
                     d->monitor->target_buffer->line[y][x + 1u] = pc98_digital_rgb(color);
             }
             last_underline = underline;
@@ -1277,6 +1421,7 @@ static void
 pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
                  unsigned first, unsigned last)
 {
+    const unsigned oy = d->layout.text_dy;
     pc98_video_t *v = &d->core;
     unsigned      pitch, lr, widthmul, char_size;
     const int     cursor_on = pc98_cursor_phase(d, g);
@@ -1319,7 +1464,7 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
             const uint32_t source_base = (area.sad + (source_line / lr) * pitch) & 0x0fffu;
 
             pc98_render_text_scanline(d, g, source_base, pitch, widthmul,
-                                      lr, char_size, source_line % lr, y,
+                                      lr, char_size, source_line % lr, y + oy,
                                       cursor_on, blink_off);
         }
         /* A zero-length text area is empty and introduces no gap. */
@@ -1327,29 +1472,26 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
     }
 }
 
+
+static unsigned
+pc98_active_width(const pc98_86box_t *d)
+{
+    return d->layout.width;
+}
+
 static unsigned
 pc98_active_height(const pc98_86box_t *d)
 {
-    unsigned h = 0u;
-    if (d->core.text_gdc.de && d->core.text_gdc.al)
-        h = d->core.text_gdc.al;
-    if (d->core.graph_gdc.de && d->core.graph_gdc.al) {
-        const unsigned interlace = ((d->core.graph_gdc.mode & 0x09u) == 0x09u) ? 1u : 0u;
-        const unsigned gh        = (unsigned) d->core.graph_gdc.al << interlace;
-        if (gh > h)
-            h = gh;
-    }
-    if (!h)
-        h = 400u;
-    if (h > PC98_MAX_LINES)
-        h = PC98_MAX_LINES;
-    return h;
+    return d->layout.height;
 }
 
 static void
 pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, unsigned last)
 {
-    const pc98_video_t *v = &d->core;
+    const pc98_video_t *v     = &d->core;
+    const unsigned      oy    = d->layout.graph_dy;
+    const unsigned      ox    = d->layout.graph_dx;
+    const unsigned      width = d->layout.width;
     if (!g->de)
         return;
 
@@ -1372,12 +1514,17 @@ pc98_render_pegc_graphics(pc98_86box_t *d, const upd7220_t *g, unsigned first, u
 
         const unsigned start = (first > back_y) ? (first - back_y) : 0u;
         for (unsigned line = start; line < lines && back_y + line < last; line++) {
-            const unsigned y       = back_y + line;
+            const unsigned y       = back_y + line + oy;
+            if (y >= PC98_MAX_LINES || (int) y >= d->monitor->target_buffer->h)
+                break;
             const uint32_t row_off = (vad_8px + line * pitch_8px) << 3;
             uint32_t      *dst     = d->monitor->target_buffer->line[y];
             for (unsigned x = 0; x < 640u; x++) {
+                const unsigned dx = x + ox;
+                if (dx >= width)
+                    break;
                 const uint8_t pen = v->ext_gvram[page_base + ((row_off + x) & page_mask)];
-                dst[x]            = makecol(v->pegc_palette[pen][0],
+                dst[dx]           = makecol(v->pegc_palette[pen][0],
                                             v->pegc_palette[pen][1],
                                             v->pegc_palette[pen][2]);
             }
@@ -1397,25 +1544,41 @@ pc98_render_lines(pc98_86box_t *d, unsigned first, unsigned last)
     if (last > max_y)
         last = max_y;
     for (unsigned y = first; y < last; y++) {
-        memset(d->monitor->target_buffer->line[y], 0, 640u * sizeof(uint32_t));
+        memset(d->monitor->target_buffer->line[y], 0, PC98_MAX_WIDTH * sizeof(uint32_t));
         d->linear_rows[y] = 0;
     }
 
-    if (d->core.video_ff[7]) {
-        if (d->core.has_pegc && d->core.pegc_palette_active)
-            pc98_render_pegc_graphics(d, &d->core.graph_gdc, first, last);
-        else
-            pc98_render_graphics(d, first, last);
-        pc98_render_text(d, &d->core.text_gdc, first, last);
+    if (d->core.video_ff[7] && !(d->core.dpms_ctrl & 0xc0u)) {
+        const pc98_layout_t *layout = &d->layout;
+        /* Each layer renders in its own line numbering; first/last are
+         * frame buffer rows, so shift them by the layer's offset. */
+        if (last > layout->graph_dy) {
+            const unsigned gf = first > layout->graph_dy ? first - layout->graph_dy : 0u;
+            const unsigned gl = last - layout->graph_dy;
+            if (d->core.has_pegc && d->core.pegc_palette_active)
+                pc98_render_pegc_graphics(d, &d->core.graph_gdc, gf, gl);
+            else
+                pc98_render_graphics(d, gf, gl);
+        }
+        if (last > layout->text_dy) {
+            const unsigned tf = first > layout->text_dy ? first - layout->text_dy : 0u;
+            unsigned       tl = last - layout->text_dy;
+            /* The text GDC blanks after its own active lines. */
+            if (layout->locked && tl > d->core.text_gdc.al)
+                tl = d->core.text_gdc.al;
+            if (tl > tf)
+                pc98_render_text(d, &d->core.text_gdc, tf, tl);
+        }
     }
 }
 
 static void
 pc98_interpolate_rasters(pc98_86box_t *d)
 {
-    static const uint32_t black[640] = { 0 };
+    static const uint32_t black[PC98_MAX_WIDTH] = { 0 };
 
     const unsigned        height     = pc98_active_height(d);
+    const unsigned        width      = pc98_active_width(d);
 
     for (unsigned y = 1; y < height; y += 2u) {
         if (!d->linear_rows[y])
@@ -1426,7 +1589,7 @@ pc98_interpolate_rasters(pc98_86box_t *d)
         uint32_t *dst = d->monitor->target_buffer->line[y];
 
         /* Text uses opaque pixels, including black. Only fill the graphics gaps. */
-        for (unsigned x = 0; x < 640u; x++) {
+        for (unsigned x = 0; x < width; x++) {
             if (!dst[x])
                 dst[x] = cga_interpolate_linear_pixel(above[x], below[x]) | 0xff000000u;
         }
@@ -1606,15 +1769,15 @@ pc98_speed_changed(void *priv)
 static void
 pc98_set_retrace(pc98_86box_t *d, int hblank)
 {
-    upd7220_set_retrace(&d->core.text_gdc, hblank, d->in_vsync, d->in_vblank);
-    upd7220_set_retrace(&d->core.graph_gdc, hblank, d->in_vsync, d->in_vblank);
+    upd7220_set_retrace(&d->core.text_gdc, hblank, d->in_vsync, d->in_vblank[0]);
+    upd7220_set_retrace(&d->core.graph_gdc, hblank, d->in_vsync, d->in_vblank[1]);
 }
 
 static void
 pc98_begin_vsync(pc98_86box_t *d)
 {
-    d->in_vsync  = 1;
-    d->in_vblank = 1;
+    d->in_vsync     = 1;
+    d->in_vblank[0] = d->in_vblank[1] = 1;
     pc98_set_retrace(d, 0);
     /* In one-shot mode, CRTV fires once after power-on and once per reset write at 64h. */
     if (d->vrtc_armed || d->continuous_vrtc) {
@@ -1695,7 +1858,8 @@ pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max_row
     if (lr > 32u)
         lr = 32u;
     widthmul = v->video_ff[2] ? 2u : 1u;
-    nrows    = pc98_active_height(d) / lr;
+    /* Only the text GDC's own active lines hold text rows. */
+    nrows    = ((d->layout.locked && g->al) ? g->al : pc98_active_height(d)) / lr;
     if (pitch > (unsigned) max_cols)
         pitch = (unsigned) max_cols;
     if (nrows > (unsigned) max_rows)
@@ -1785,6 +1949,109 @@ pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
     *active_end   = (uint16_t) active;
 }
 
+static unsigned
+pc98_gdc_frame_lines(const upd7220_t *g)
+{
+    return (unsigned) g->vs + g->vbp + g->al + g->vfp;
+}
+
+static unsigned
+pc98_gdc_line_cycles(const upd7220_t *g)
+{
+    return (unsigned) g->hs + g->hbp + g->aw + g->hfp;
+}
+
+/* Height of the shared-origin frame, used while the chips are not locked. */
+static unsigned
+pc98_unlocked_height(const pc98_86box_t *d)
+{
+    unsigned h = 0u;
+    if (d->core.text_gdc.de && d->core.text_gdc.al)
+        h = d->core.text_gdc.al;
+    if (d->core.graph_gdc.de && d->core.graph_gdc.al) {
+        const unsigned interlace = ((d->core.graph_gdc.mode & 0x09u) == 0x09u) ? 1u : 0u;
+        const unsigned gh        = (unsigned) d->core.graph_gdc.al << interlace;
+        if (gh > h)
+            h = gh;
+    }
+    if (!h)
+        h = 400u;
+    if (h > PC98_MAX_LINES)
+        h = PC98_MAX_LINES;
+    return h;
+}
+
+static void
+pc98_update_layout(pc98_86box_t *d)
+{
+    const upd7220_t *t = &d->core.text_gdc;
+    const upd7220_t *g = &d->core.graph_gdc;
+    pc98_layout_t   *l = &d->layout;
+    uint16_t         total, active_start, active_end, vsync_start;
+
+    pc98_raster_limits(d, &total, &active_start, &active_end, &vsync_start);
+    l->start           = active_start;
+    l->end             = active_end;
+    l->width           = PC98_MAX_WIDTH;
+    l->height          = pc98_unlocked_height(d);
+    l->active_start[0] = l->active_start[1] = active_start;
+    l->active_end[0]   = l->active_end[1] = active_end;
+    l->text_dy         = 0u;
+    l->graph_dy        = 0u;
+    l->text_dx         = 0u;
+    l->graph_dx        = 0u;
+    l->locked          = 0;
+
+    /* Lock on timing alone: the sync generators run while display is off,
+     * so toggling DE must not resize the frame. */
+    if (!t->al || !t->vs || !g->al || !g->vs)
+        return;
+    if (g->mode & 0x08u)
+        return;
+    if (pc98_gdc_frame_lines(t) != total || pc98_gdc_frame_lines(g) != total)
+        return;
+
+    const unsigned t_end = (unsigned) t->vbp + t->al;
+    const unsigned g_end = (unsigned) g->vbp + g->al;
+    const unsigned start = t->vbp < g->vbp ? t->vbp : g->vbp;
+    const unsigned end   = t_end > g_end ? t_end : g_end;
+    if (end > vsync_start)
+        return;
+
+    l->start           = start;
+    l->end             = end;
+    l->height          = end - start;
+    if (l->height > PC98_MAX_LINES)
+        l->height = PC98_MAX_LINES;
+    l->active_start[0] = t->vbp;
+    l->active_end[0]   = t_end;
+    l->active_start[1] = g->vbp;
+    l->active_end[1]   = g_end;
+    l->text_dy         = (unsigned) t->vbp - start;
+    l->graph_dy        = (unsigned) g->vbp - start;
+    l->locked          = 1;
+
+    /* A text display cycle is one 8-dot character.  Both chips share the
+     * line period, so a graphics cycle is 8 dots times the ratio of the two
+     * line lengths: 2 at 2.5 MHz (16-dot words), 1 at 5 MHz. */
+    const unsigned t_line = pc98_gdc_line_cycles(t);
+    const unsigned g_line = pc98_gdc_line_cycles(g);
+    if (t->aw && g->aw && g_line && (t_line == g_line || t_line == 2u * g_line)) {
+        const unsigned g_dots  = 8u * (t_line / g_line);
+        const unsigned t_left  = 8u * ((unsigned) t->hs + t->hbp);
+        const unsigned g_left  = g_dots * ((unsigned) g->hs + g->hbp);
+        const unsigned t_right = t_left + 8u * t->aw;
+        const unsigned g_right = g_left + g_dots * g->aw;
+        const unsigned left    = t_left < g_left ? t_left : g_left;
+        const unsigned right   = t_right > g_right ? t_right : g_right;
+        l->text_dx             = t_left - left;
+        l->graph_dx            = g_left - left;
+        l->width               = right - left;
+        if (l->width > PC98_MAX_WIDTH)
+            l->width = PC98_MAX_WIDTH;
+    }
+}
+
 /* Each phase is an integer number of master GDC display words (two clocks).
  * Prefer the text master; use graphics when only the slave is programmed.
  * The reset fallback is the NEC 24 kHz, 80-word, 440-line display. */
@@ -1820,9 +2087,10 @@ pc98_raster_phase_delay(pc98_86box_t *d, unsigned phase)
 static void
 pc98_arm_raster(pc98_86box_t *d, unsigned first_vsync_us)
 {
-    d->in_vsync    = 0;
-    d->in_vblank   = 1;
-    d->raster_line = 0;
+    d->in_vsync     = 0;
+    d->in_vblank[0] = d->in_vblank[1] = 1;
+    d->raster_line  = 0;
+    pc98_update_layout(d);
     memset(d->gdc_clock_remainder, 0, sizeof(d->gdc_clock_remainder));
     for (unsigned i = 0; i < 2; i++)
         d->gdc_clock_denominator[i] = (uint128_t) TIMER_USEC * (1000000u * pc98_gdc_clock_divisor(d, i));
@@ -1976,28 +2244,34 @@ pc98_scan_tick(void *priv)
     if (d->raster_line >= total_lines) {
         d->raster_line = 0;
         d->in_vsync    = 0;
+        pc98_update_layout(d);
     }
-    d->in_vblank = d->raster_line < active_start || d->raster_line >= active_end;
+    const pc98_layout_t *layout = &d->layout;
+    for (unsigned i = 0; i < 2u; i++)
+        d->in_vblank[i] = d->raster_line < layout->active_start[i] || d->raster_line >= layout->active_end[i];
     pc98_set_retrace(d, 0);
-    if (d->raster_line == active_end)
+
+    /* The frame buffer covers both GDCs' active lines, which can start and
+     * end on different raster lines (see pc98_layout_t). */
+    if (d->raster_line == layout->end)
         pc98_present_frame(d);
     if (d->raster_line == vsync_start)
         pc98_begin_vsync(d);
 
     /* Sample display memory as the beam enters each active line. Writes to
      * an already scanned row must not redraw that row at frame end. */
-    if (!d->output_override && !(d->wab_regs[3] & 2) && d->raster_line >= active_start && d->raster_line < active_end && d->monitor->target_buffer) {
+    if (!d->output_override && !(d->wab_regs[3] & 2) && d->raster_line >= layout->start && d->raster_line < layout->end && d->monitor->target_buffer) {
         unsigned interlace = !!(d->core.graph_gdc.mode & 0x08u);
-        unsigned y         = (d->raster_line - active_start) << interlace;
+        unsigned y         = (d->raster_line - layout->start) << interlace;
         if (!y) {
             video_wait_for_buffer_monitor(d->monitor);
             memset(d->linear_rows, 0, sizeof(d->linear_rows));
-            unsigned height = (active_end - active_start) << interlace;
+            unsigned height = (layout->end - layout->start) << interlace;
             unsigned max_h  = pc98_active_height(d);
             if ((unsigned) d->monitor->target_buffer->h < max_h)
                 max_h = (unsigned) d->monitor->target_buffer->h;
             for (unsigned row = height; row < max_h; row++)
-                memset(d->monitor->target_buffer->line[row], 0, 640u * sizeof(uint32_t));
+                memset(d->monitor->target_buffer->line[row], 0, PC98_MAX_WIDTH * sizeof(uint32_t));
         }
         pc98_render_lines(d, y, y + (1u << interlace));
     }
@@ -2030,19 +2304,20 @@ pc98_present_frame(pc98_86box_t *d)
 
     /* Reapply the geometry after init and reset, when the renderer may
      * need sizing even if the monitor's dimensions match. */
+    const int disp_x = (int) pc98_active_width(d);
     const int disp_y = (int) pc98_active_height(d);
-    if (d->need_resize || monitor->mon_xsize != 640 || monitor->mon_ysize != disp_y || video_force_resize_get_monitor(monitor)) {
-        monitor->mon_xsize = 640;
+    if (d->need_resize || monitor->mon_xsize != disp_x || monitor->mon_ysize != disp_y || video_force_resize_get_monitor(monitor)) {
+        monitor->mon_xsize = disp_x;
         monitor->mon_ysize = disp_y;
-        set_screen_size_monitor(640, disp_y, monitor);
+        set_screen_size_monitor(disp_x, disp_y, monitor);
         video_force_resize_set_monitor(0, monitor);
         d->need_resize = 0;
     }
     if (d->linear_graphics)
         pc98_interpolate_rasters(d);
-    video_blit_memtoscreen_monitor(0, 0, 640, disp_y, monitor);
+    video_blit_memtoscreen_monitor(0, 0, disp_x, disp_y, monitor);
     frames++;
-    monitor->mon_res_x = 640;
+    monitor->mon_res_x = disp_x;
     monitor->mon_res_y = disp_y;
     monitor->mon_bpp   = (d->core.has_pegc && d->core.pegc_palette_active) ? 8 : 4;
     d->frame_no++;
@@ -2088,9 +2363,58 @@ pc9821ap2_available(void)
 }
 
 static int
+pc98_fonts_available(void)
+{
+    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+}
+
+/* The BX4 and the Xe10 share one ROM set. */
+static int
 pc98_bx4_available(void)
 {
-    return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
+    return pc98_bx4_banks_available() && pc98_fonts_available();
+}
+
+/* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
+static const char *
+pc98_backup_ram_file(pc98_model_t model)
+{
+    if (model == PC98_MODEL_AP2)
+        return PC9821AP2_BACKUP_RAM_FILE;
+    if (model == PC98_MODEL_BX4)
+        return (pc98_board_variant == PC98_VARIANT_XE10) ? PC9821XE10_BACKUP_RAM_FILE : PC9801BX4_BACKUP_RAM_FILE;
+    return NULL;
+}
+
+static void
+pc98_backup_ram_save(pc98_86box_t *d)
+{
+    const char *file = pc98_backup_ram_file(d->core.model);
+
+    if (!d->core.backup_ram_dirty || !file)
+        return;
+    FILE *f = nvr_fopen((char *) file, "wb");
+    if (f) {
+        (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
+        fclose(f);
+        d->core.backup_ram_dirty = false;
+    }
+}
+
+/* The board's CG backup RAM select line.  The firmware releases it after each
+ * access to its settings (and the BX4 PCI BIOS after each ESCD access), so
+ * the contents are written out then: device close does not run on every
+ * way out of the emulator. */
+void
+pc9801_video_set_cg_backup(void *priv, int select)
+{
+    pc98_86box_t *d = (pc98_86box_t *) priv;
+
+    if (!d)
+        return;
+    if (d->core.cg_backup_select && !select)
+        pc98_backup_ram_save(d);
+    d->core.cg_backup_select = !!select;
 }
 
 /* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
@@ -2234,8 +2558,10 @@ pc98_init(const device_t *info)
     d->core.ipl_size = PC98_IPL_REGION_SIZE;
     d->core.owns_ipl = 0;
 
-    if (d->core.model == PC98_MODEL_AP2) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "rb");
+    /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2, the BX4 with
+     * 18F2h index 17h bit 0 (both in m_pc98.c). */
+    if (pc98_backup_ram_file(d->core.model)) {
+        FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
         if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
             memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
         if (f)
@@ -2270,6 +2596,9 @@ pc98_init(const device_t *info)
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
     }
+    d->window_a_bank = 0x0au;
+    io_sethandler(0x0463, 1, (d->core.model == PC98_MODEL_BX4) ? window_a_bank_in : NULL, NULL, NULL,
+                  window_a_bank_out, NULL, NULL, d);
 
     d->ide_bios = pc98_ide_bios_find(d);
     if (d->ide_bios)
@@ -2318,7 +2647,7 @@ pc98_init(const device_t *info)
      * ports are the motherboard PIT and must remain available. */
     {
         static const uint16_t vp[] = {
-            0x0060, 0x0062, 0x0068, 0x006a,
+            0x0060, 0x0062, 0x0068, 0x006a, 0x006c, 0x006e,
             0x0070, 0x0072, 0x0074, 0x0076, 0x0078, 0x007a, 0x007c, 0x007e,
             0x00a0, 0x00a1, 0x00a2, 0x00a3, 0x00a4, 0x00a5, 0x00a6, 0x00a8, 0x00a9, 0x00aa, 0x00ac, 0x00ae
         };
@@ -2332,14 +2661,21 @@ pc98_init(const device_t *info)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
         else if (PC98_MODEL_IS_486(d->core.model))
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
-        if (d->core.has_pegc)
+        if (d->core.has_pegc) {
+            io_sethandler(0x00a7, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x09a0, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+            io_sethandler(0x09a2, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
+            io_sethandler(0x0eaa, 1, vram_detach_in, NULL, NULL, vram_detach_out, NULL, NULL, d);
+        }
+        if (d->core.model == PC98_MODEL_BX4)
+            io_sethandler(0x0fac, 1, display_relay_in, NULL, NULL, display_relay_out, NULL, NULL, d);
     }
 
     d->monitor = video_monitor_pending;
     video_inform_card(NULL, &pc98_timings, VIDEO_FLAG_TYPE_SPECIAL, d->monitor);
     d->need_resize = 1;
     pc98_active    = d; /* this device now owns the display; see pc98_scan_tick */
+    pc98_gfx_mode_sync(d);
     video_set_override_handler(d, pc98_set_override);
     d->vrtc_armed  = 1; /* The hardware produces one initial CRTV request. */
     timer_add(&d->scan_timer, pc98_scan_tick, d, 0);
@@ -2348,7 +2684,8 @@ pc98_init(const device_t *info)
 
     /* The BX4's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled && device_get_config_int("onboard_gd5430"))
+    if ((d->core.model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_BX4) && !pc98_wab_enabled &&
+        device_get_config_int("onboard_gd5430"))
         d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
 
     if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
@@ -2386,6 +2723,10 @@ pc98_reset(void *priv)
         d->window_bank   = PC98_WINDOW_IDENTITY;
         mem_mapping_disable(&d->window_map);
     }
+    d->window_a_bank   = 0x0au;
+    d->vram_detach     = 0;
+    d->display_relay   = 0;
+    vram_detach_apply(d);
     d->need_resize     = 1;
     d->output_override = 0;
     d->core.ems_selected = 0;
@@ -2394,6 +2735,7 @@ pc98_reset(void *priv)
     d->logged_state = 0;
 #endif
     pc98_video_reset(&d->core);
+    pc98_gfx_mode_sync(d);
     if (d->wab_gpu)
         pc98_wab_reset(d);
     pc98_pegc_sync_linear_map(d);
@@ -2429,18 +2771,13 @@ pc98_close(void *priv)
     if (pc98_active == d) {
         video_set_override_handler(NULL, NULL);
         pc98_active = NULL;
+        pc98_gfx_mode_set(0);
     }
 
     if (d->core.model == PC98_MODEL_AP2)
         pc98_memsw_save(d);
 
-    if (d->core.backup_ram_dirty) {
-        FILE *f = nvr_fopen(PC9821AP2_BACKUP_RAM_FILE, "wb");
-        if (f) {
-            (void) fwrite(d->backup_ram, 1, sizeof(d->backup_ram), f);
-            fclose(f);
-        }
-    }
+    pc98_backup_ram_save(d);
 
     free(d->ipl);
     free(d->firmware_banks);
@@ -2530,6 +2867,31 @@ const device_t pc9801bx4_video_device = {
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
     .config        = pc9801bx4_video_config
+};
+
+/* The PC-9821Xe10 runs the BX4 firmware on a board without a PCI bus or the
+ * onboard GD5430 (MiSTer PC-9821 core, docs/user/hardware.md); a C-bus
+ * window accelerator can still be fitted. */
+static const device_config_t pc9821xe10_video_config[] = {
+    { .name        = "linear_line_doubling",
+      .description = "Linear interpolation (200-line graphics)",
+      .type        = CONFIG_BINARY,
+      .default_int = 0 },
+    { .name = "", .type = CONFIG_END }
+};
+
+const device_t pc9821xe10_video_device = {
+    .name          = "NEC PC-9821Xe10 graphics (experimental)",
+    .internal_name = "pc9821xe10_video",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_MODEL_BX4,
+    .init          = pc98_init,
+    .close         = pc98_close,
+    .reset         = pc98_reset,
+    .available     = pc98_bx4_available,
+    .speed_changed = pc98_speed_changed,
+    .force_redraw  = pc98_force_redraw,
+    .config        = pc9821xe10_video_config
 };
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs

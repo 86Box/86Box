@@ -273,6 +273,14 @@ xtce_core_nmi_pending(void)
     return core_is_nec ? nec_cpu->nmiPending() : intel_cpu->nmiPending();
 }
 
+/* True while an asserted NMI has not yet been latched by the core, so it is
+   not mistaken for one the core has already taken. */
+int
+xtce_core_nmi_sampling(void)
+{
+    return core_is_nec ? 0 : intel_cpu->nmiSampling();
+}
+
 int
 xtce_core_in_vector_fetch(void)
 {

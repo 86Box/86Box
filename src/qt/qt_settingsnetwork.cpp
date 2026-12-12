@@ -31,6 +31,9 @@ extern "C" {
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QSignalBlocker>
 #include "qt_deviceconfig.hpp"
@@ -67,6 +70,12 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         auto *option_list_line  = findChild<QWidget *>(QString("lineOptionList%1").arg(i + 1));
         auto *slirp_8023_rx     = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         auto *slirp_fwd_btn     = findChild<QPushButton *>(QString("pushButtonSlirpFwd%1").arg(i + 1));
+        auto *tftp_label        = findChild<QLabel *>(QString("labelSlirpTftp%1").arg(i + 1));
+        auto *tftp_line         = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+        auto *boot_label        = findChild<QLabel *>(QString("labelSlirpBoot%1").arg(i + 1));
+        auto *boot_line         = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+        auto *tftp_btn          = findChild<QPushButton *>(QString("pushButtonSlirpTftp%1").arg(i + 1));
+        auto *boot_btn          = findChild<QPushButton *>(QString("pushButtonSlirpBoot%1").arg(i + 1));
 
         // Shared secret
         auto *secret_label = findChild<QLabel *>(QString("labelSecret%1").arg(i + 1));
@@ -108,6 +117,12 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         option_list_line->setVisible(false);
         slirp_8023_rx->setVisible(false);
         slirp_fwd_btn->setVisible(false);
+        tftp_label->setVisible(false);
+        tftp_line->setVisible(false);
+        boot_label->setVisible(false);
+        boot_line->setVisible(false);
+        tftp_btn->setVisible(false);
+        boot_btn->setVisible(false);
 
         // VDE
         vde_socket_label->setVisible(false);
@@ -193,6 +208,12 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
                     option_list_line->setVisible(ethernet);
                     slirp_8023_rx->setVisible(ethernet);
                     slirp_fwd_btn->setVisible(true);
+                    tftp_label->setVisible(ethernet);
+                    tftp_line->setVisible(ethernet);
+                    boot_label->setVisible(ethernet);
+                    boot_line->setVisible(ethernet);
+                    tftp_btn->setVisible(ethernet);
+                    boot_btn->setVisible(ethernet);
                     break;
                 }
                 default:
@@ -245,6 +266,29 @@ SettingsNetwork::SettingsNetwork(QWidget *parent)
         connect(nic_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
         connect(net_type_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
         connect(intf_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
+
+        auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+        auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+        auto *tftp_btn  = findChild<QPushButton *>(QString("pushButtonSlirpTftp%1").arg(i + 1));
+        auto *boot_btn  = findChild<QPushButton *>(QString("pushButtonSlirpBoot%1").arg(i + 1));
+        connect(tftp_btn, &QPushButton::clicked, this, [this, tftp_line] {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("Select TFTP folder"), tftp_line->text());
+            if (!dir.isEmpty())
+                tftp_line->setText(QDir::toNativeSeparators(dir));
+        });
+        connect(boot_btn, &QPushButton::clicked, this, [this, tftp_line, boot_line] {
+            const QString root = tftp_line->text();
+            const QString file = QFileDialog::getOpenFileName(this, tr("Select boot file"), root);
+            if (file.isEmpty())
+                return;
+            // The boot file name is served relative to the TFTP folder.
+            if (!root.isEmpty()) {
+                const QDir    dir(root);
+                const QString rel = dir.relativeFilePath(file);
+                boot_line->setText(rel.startsWith("..") ? QFileInfo(file).fileName() : rel);
+            } else
+                boot_line->setText(QFileInfo(file).fileName());
+        });
     }
 }
 
@@ -287,6 +331,10 @@ SettingsNetwork::changed()
         if (cbox->currentData().toInt() == NET_TYPE_SLIRP) {
             auto *slirp_8023_rx = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
             has_changed |= (net_cards_conf[i].slirp_8023_rx != slirp_8023_rx->isChecked());
+            auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+            auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+            has_changed |= (QString(net_cards_conf[i].slirp_tftp_path) != tftp_line->text());
+            has_changed |= (QString(net_cards_conf[i].slirp_bootfile) != boot_line->text());
         }
         cbox                         = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
         auto *hostname_value         = findChild<QLineEdit *>(QString("hostnameSwitch%1").arg(i + 1));
@@ -361,6 +409,14 @@ SettingsNetwork::save(int soft)
         net_cards_conf[i].net_type   = cbox->currentData().toInt();
         auto *slirp_8023_rx          = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         net_cards_conf[i].slirp_8023_rx = (net_cards_conf[i].net_type == NET_TYPE_SLIRP) && slirp_8023_rx->isChecked();
+        memset(net_cards_conf[i].slirp_tftp_path, '\0', sizeof(net_cards_conf[i].slirp_tftp_path));
+        memset(net_cards_conf[i].slirp_bootfile, '\0', sizeof(net_cards_conf[i].slirp_bootfile));
+        if (net_cards_conf[i].net_type == NET_TYPE_SLIRP) {
+            auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+            auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+            snprintf(net_cards_conf[i].slirp_tftp_path, sizeof(net_cards_conf[i].slirp_tftp_path), "%s", tftp_line->text().toUtf8().constData());
+            snprintf(net_cards_conf[i].slirp_bootfile, sizeof(net_cards_conf[i].slirp_bootfile), "%s", boot_line->text().toUtf8().constData());
+        }
         cbox                         = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
         auto *hostname_value         = findChild<QLineEdit *>(QString("hostnameSwitch%1").arg(i + 1));
         auto *promisc_value          = findChild<QCheckBox *>(QString("boxPromisc%1").arg(i + 1));
@@ -500,6 +556,8 @@ SettingsNetwork::initializeHostOptions()
 
         auto *slirp_8023_rx = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         slirp_8023_rx->setChecked(net_cards_conf[i].slirp_8023_rx);
+        findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1))->setText(net_cards_conf[i].slirp_tftp_path);
+        findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1))->setText(net_cards_conf[i].slirp_bootfile);
 
         if (net_cards_conf[i].net_type == NET_TYPE_VDE) {
 #ifdef HAS_VDE

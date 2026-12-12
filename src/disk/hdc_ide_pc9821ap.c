@@ -28,6 +28,17 @@
  *          probe (0432h <- 07h, checking read-back 01h) to select bank 1
  *          and strand the single-bank IDE BIOS off the primary disk.
  *
+ *          The PC-9801BX4 and PC-9821Xe10 (ide_pc9801bx4_device) have two
+ *          banks, each an IDE channel behind the same task file: their IDE BIOS
+ *          (flash bank 3) selects one through 0432h (unit / 2, bank 3 offset
+ *          0D16h), and its interrupt handler saves 0432h (write 80h, which
+ *          changes nothing, then read), selects its bank, reads the status,
+ *          writes 0433h and restores the saved bank (offsets 19BCh-1A4Bh).
+ *          NP2kai's cbus/ideio.c decodes the same ports: a write with bit 7
+ *          clear selects, 0430h latches the bank that raised the interrupt
+ *          with bit 7 set until it is read.  The MiSTer PC-9821 core measured
+ *          the Xe10 with an ATAPI CD-ROM or a second disk on bank 1.
+ *
  *          The IDE BIOS itself (D8000h..D9FFFh) is part of each machine's own
  *          firmware, so the machine maps it, not this interface: for the
  *          Ap2, see pc98_ide_bios_find() in vid_pc98.c.
@@ -46,6 +57,8 @@
 #include <86box/device.h>
 #include <86box/hdc_ide.h>
 #include <86box/hdc.h>
+#include <86box/hdd.h>
+#include <86box/cdrom.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
@@ -53,7 +66,12 @@
 #define PC9821AP_IDE_PORT_TF       0x0640 /* task file, even ports 0640h..064Eh */
 #define PC9821AP_IDE_TF_SPAN       16
 #define PC9821AP_IDE_PORT_ALT      0x074c /* Alternate Status / Device Control */
+#define PC9821AP_IDE_PORT_DIR      0x074e /* Digital Input Register */
 #define PC9821AP_IDE_PORT_GATE     0x1e8e /* work-RAM gate */
+#define PC9821AP_IDE_PORT_BANK_IRQ 0x0430 /* dual-bank: bank that interrupted */
+#define PC9821AP_IDE_PORT_BANK     0x0432 /* dual-bank: task-file bank select */
+#define PC9821AP_IDE_PORT_BANK_ACK 0x0433 /* dual-bank: written by the IRQ handler */
+#define PC9821AP_IDE_PORT_PRES     0x0435 /* dual-bank: IDE HDD presence (bit 1) */
 
 /* Task-file data register, as hdc_ide.c numbers it. */
 #define PC9821AP_IDE_REG_DATA      0u
@@ -89,24 +107,49 @@ pc9821ap_ide_log(const char *fmt, ...)
 #endif
 
 typedef struct pc9821ap_ide_t {
-    void         *board;
+    void         *boards[2]; /* [1] only on the dual-bank interface */
+    uint8_t       banks;     /* 1 or 2 */
+    uint8_t       bank;      /* 0432h: the bank the task file addresses */
+    uint8_t       bank_reg;  /* 0432h as written (bits 6-4 and 0) */
+    uint8_t       bank_irq;  /* 0430h: bank that interrupted, bit 7 = unread */
+    uint8_t       hdd_presence; /* 0435h: bit 1 = 1 when no IDE drive present */
     uint8_t       gate;
+    uint8_t       irq_lines[2];
     uint8_t       irq_line;
     uint8_t       work_ram[PC9821AP_IDE_WORK_RAM_SIZE];
     mem_mapping_t work_ram_map;
 } pc9821ap_ide_t;
 
-/* The channel's INTRQ as the IDE core gives it, already gated by nIEN. */
-static void
-pc9821ap_ide_irq(int set, void *priv)
-{
-    pc9821ap_ide_t *dev  = (pc9821ap_ide_t *) priv;
-    const uint8_t   line = !!set;
+#define PC9821AP_IDE_BOARD(dev) ((dev)->boards[(dev)->bank])
 
+/* A channel's INTRQ as the IDE core gives it, already gated by nIEN.  Both
+   banks share the one interrupt line. */
+static void
+pc9821ap_ide_bank_irq(pc9821ap_ide_t *dev, unsigned bank, int set)
+{
+    const uint8_t was = dev->irq_lines[bank];
+
+    dev->irq_lines[bank] = !!set;
+    if (set && !was)
+        dev->bank_irq = (uint8_t) (0x80u | bank);
+
+    const uint8_t line = dev->irq_lines[0] | dev->irq_lines[1];
     if (line != dev->irq_line) {
         dev->irq_line = line;
         picint_common(1 << PC9821AP_IDE_IRQ, PIC_IRQ_EDGE, line, NULL);
     }
+}
+
+static void
+pc9821ap_ide_irq(int set, void *priv)
+{
+    pc9821ap_ide_bank_irq((pc9821ap_ide_t *) priv, 0, set);
+}
+
+static void
+pc9821ap_ide_irq1(int set, void *priv)
+{
+    pc9821ap_ide_bank_irq((pc9821ap_ide_t *) priv, 1, set);
 }
 
 static void
@@ -204,7 +247,7 @@ pc9821ap_ide_tf_inb(uint16_t port, void *priv)
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
-    return ide_readb(reg, dev->board);
+    return ide_readb(reg, PC9821AP_IDE_BOARD(dev));
 }
 
 static uint16_t
@@ -214,7 +257,7 @@ pc9821ap_ide_tf_inw(uint16_t port, void *priv)
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
     if (reg == PC9821AP_IDE_REG_DATA)
-        return ide_readw(PC9821AP_IDE_REG_DATA, dev->board);
+        return ide_readw(PC9821AP_IDE_REG_DATA, PC9821AP_IDE_BOARD(dev));
 
     return (uint16_t) pc9821ap_ide_tf_inb(port, priv) | 0xff00u;
 }
@@ -225,7 +268,7 @@ pc9821ap_ide_tf_outb(uint16_t port, uint8_t val, void *priv)
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
-    ide_writeb(reg, val, dev->board);
+    ide_writeb(reg, val, PC9821AP_IDE_BOARD(dev));
 }
 
 static void
@@ -235,9 +278,9 @@ pc9821ap_ide_tf_outw(uint16_t port, uint16_t val, void *priv)
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
     if (reg == PC9821AP_IDE_REG_DATA)
-        ide_writew(PC9821AP_IDE_REG_DATA, val, dev->board);
+        ide_writew(PC9821AP_IDE_REG_DATA, val, PC9821AP_IDE_BOARD(dev));
     else
-        ide_writeb(reg, (uint8_t) (val & 0xffu), dev->board);
+        ide_writeb(reg, (uint8_t) (val & 0xffu), PC9821AP_IDE_BOARD(dev));
 }
 
 static uint8_t
@@ -245,7 +288,7 @@ pc9821ap_ide_alt_inb(UNUSED(uint16_t port), void *priv)
 {
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
 
-    return ide_read_alt_status(0u, dev->board);
+    return ide_read_alt_status(0u, PC9821AP_IDE_BOARD(dev));
 }
 
 static void
@@ -253,7 +296,93 @@ pc9821ap_ide_devctl_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
 {
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
 
-    ide_write_devctl(0u, val, dev->board);
+    ide_write_devctl(0u, val, PC9821AP_IDE_BOARD(dev));
+}
+
+/* Dual-bank interface: 0432h selects the bank the task file addresses and
+   reads it back; 0430h reads the bank that last raised the interrupt, with
+   bit 7 set until this read.  A write with bit 7 set changes neither (the IDE
+   BIOS writes 80h before it reads 0432h).  Bits 6-4 of a write are kept for
+   the read-back, as NP2kai keeps them (dat & 71h); only bit 0 selects. */
+static uint8_t
+pc9821ap_ide_bank_inb(uint16_t port, void *priv)
+{
+    pc9821ap_ide_t *dev = (pc9821ap_ide_t *) priv;
+
+    if (port == PC9821AP_IDE_PORT_BANK)
+        return dev->bank_reg;
+
+    const uint8_t ret = dev->bank_irq;
+    dev->bank_irq &= 0x7fu;
+    return ret;
+}
+
+static void
+pc9821ap_ide_bank_outb(uint16_t port, uint8_t val, void *priv)
+{
+    pc9821ap_ide_t *dev = (pc9821ap_ide_t *) priv;
+
+    if (val & 0x80u)
+        return;
+    if (port == PC9821AP_IDE_PORT_BANK) {
+        dev->bank_reg = val & 0x71u;
+        dev->bank     = val & 0x01u;
+    } else
+        dev->bank_irq = val & 0x71u;
+}
+
+/* Whether a disk or an ATAPI drive is configured on board b's channel. */
+static int
+pc9821ap_ide_bank_present(unsigned b)
+{
+    for (int i = 0; i < HDD_NUM; i++) {
+        if ((hdd[i].bus_type == HDD_BUS_IDE) && ((hdd[i].ide_channel >> 1) == b))
+            return 1;
+    }
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if ((cdrom[i].bus_type == CDROM_BUS_ATAPI) && ((cdrom[i].ide_channel >> 1) == b))
+            return 1;
+    }
+    return 0;
+}
+
+/* 0433h: the IDE BIOS's interrupt handler writes 01h; nothing is known to
+   depend on it.  Reads give 02h while bank 1 is selected and has a device
+   (NP2kai's ideio_i433), else 00h. */
+static uint8_t
+pc9821ap_ide_ack_inb(UNUSED(uint16_t port), void *priv)
+{
+    const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
+
+    return (dev->bank && pc9821ap_ide_bank_present(1)) ? 0x02u : 0x00u;
+}
+
+static void
+pc9821ap_ide_ack_outb(UNUSED(uint16_t port), UNUSED(uint8_t val), UNUSED(void *priv))
+{
+}
+
+static uint8_t
+pc9821ap_ide_dir_inb(UNUSED(uint16_t port), void *priv)
+{
+    const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
+    const uint8_t         sdh = ide_readb(6u, PC9821AP_IDE_BOARD(dev));
+
+    /* Bit 6 = Write Gate (1 = normal), bits 5-2 = inverted head select,
+     * bits 1-0 = 10b master / 01b slave. */
+    return (uint8_t) (0x40u | (((~sdh) & 0x0fu) << 2) | ((sdh & 0x10u) ? 0x01u : 0x02u));
+}
+
+static uint8_t
+pc9821ap_ide_435_inb(UNUSED(uint16_t port), void *priv)
+{
+    return ((const pc9821ap_ide_t *) priv)->hdd_presence;
+}
+
+static void
+pc9821ap_ide_435_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
+{
+    ((pc9821ap_ide_t *) priv)->hdd_presence = val;
 }
 
 static void
@@ -270,9 +399,26 @@ pc9821ap_ide_handlers(pc9821ap_ide_t *dev, int set)
     io_handler(set, PC9821AP_IDE_PORT_ALT, 1,
                pc9821ap_ide_alt_inb, NULL, NULL,
                pc9821ap_ide_devctl_outb, NULL, NULL, dev);
+    io_handler(set, PC9821AP_IDE_PORT_DIR, 1,
+               pc9821ap_ide_dir_inb, NULL, NULL,
+               NULL, NULL, NULL, dev);
     io_handler(set, PC9821AP_IDE_PORT_GATE, 1,
                pc9821ap_ide_gate_inb, NULL, NULL,
                pc9821ap_ide_gate_outb, NULL, NULL, dev);
+    if (dev->banks > 1) {
+        io_handler(set, PC9821AP_IDE_PORT_BANK_IRQ, 1,
+                   pc9821ap_ide_bank_inb, NULL, NULL,
+                   pc9821ap_ide_bank_outb, NULL, NULL, dev);
+        io_handler(set, PC9821AP_IDE_PORT_BANK, 1,
+                   pc9821ap_ide_bank_inb, NULL, NULL,
+                   pc9821ap_ide_bank_outb, NULL, NULL, dev);
+        io_handler(set, PC9821AP_IDE_PORT_BANK_ACK, 1,
+                   pc9821ap_ide_ack_inb, NULL, NULL,
+                   pc9821ap_ide_ack_outb, NULL, NULL, dev);
+        io_handler(set, PC9821AP_IDE_PORT_PRES, 1,
+                   pc9821ap_ide_435_inb, NULL, NULL,
+                   pc9821ap_ide_435_outb, NULL, NULL, dev);
+    }
 }
 
 /* A hard reset: the work-RAM gate closed (1E8Eh reads FEh as found,
@@ -289,10 +435,13 @@ pc9821ap_ide_reset(void *priv)
 
     pc9821ap_ide_set_work_ram(dev, 0x00u); /* gate closed */
 
-    if (dev->board != NULL)
-        ide_pc98_reset(0);
-
-    pc9821ap_ide_irq(0, dev);
+    for (unsigned b = 0; b < dev->banks; b++) {
+        if (dev->boards[b] != NULL)
+            ide_pc98_reset((int) b);
+        pc9821ap_ide_bank_irq(dev, b, 0);
+    }
+    dev->bank = dev->bank_reg = dev->bank_irq = 0;
+    dev->hdd_presence = (pc9821ap_ide_bank_present(0) || pc9821ap_ide_bank_present(1)) ? 0x00u : 0x02u;
 }
 
 static void
@@ -307,30 +456,39 @@ pc9821ap_ide_close(void *priv)
 
     mem_mapping_disable(&dev->work_ram_map);
 
-    if (dev->board != NULL) {
-        ide_board_set_intrq_callback(0, NULL, NULL);
-        ide_pc98_close(0);
-        dev->board = NULL;
+    for (unsigned b = 0; b < dev->banks; b++) {
+        if (dev->boards[b] != NULL) {
+            ide_board_set_intrq_callback((int) b, NULL, NULL);
+            ide_pc98_close((int) b);
+            dev->boards[b] = NULL;
+        }
     }
 
     free(dev);
 }
 
 static void *
-pc9821ap_ide_init(UNUSED(const device_t *info))
+pc9821ap_ide_init(const device_t *info)
 {
     pc9821ap_ide_t *dev = (pc9821ap_ide_t *) calloc(1, sizeof(*dev));
     if (!dev)
         return NULL;
 
-    dev->board = ide_pc98_init(0);
-    if (!dev->board) {
-        pc9821ap_ide_log("PC-9821Ap IDE: primary board already claimed\n");
-        free(dev);
-        return NULL;
+    dev->banks = info->local ? 2 : 1;
+    for (unsigned b = 0; b < dev->banks; b++) {
+        dev->boards[b] = ide_pc98_init((int) b);
+        if (!dev->boards[b]) {
+            pc9821ap_ide_log("PC-98 onboard IDE: board %u already claimed\n", b);
+            if (b)
+                ide_pc98_close(0);
+            free(dev);
+            return NULL;
+        }
     }
 
     ide_board_set_intrq_callback(0, pc9821ap_ide_irq, dev);
+    if (dev->banks > 1)
+        ide_board_set_intrq_callback(1, pc9821ap_ide_irq1, dev);
 
     mem_mapping_add(&dev->work_ram_map, PC9821AP_IDE_WORK_RAM_BASE, PC9821AP_IDE_WORK_RAM_SIZE,
                     pc9821ap_ide_ram_readb, pc9821ap_ide_ram_readw, pc9821ap_ide_ram_readl,
@@ -357,4 +515,21 @@ const device_t ide_pc9821ap_device = {
     .config        = NULL,
     .short_name    = "PC-9821Ap IDE",
     .ide_boards    = ide_boards_primary
+};
+
+/* PC-9801BX4 / PC-9821Xe10: the same interface with a second bank. */
+const device_t ide_pc9801bx4_device = {
+    .name          = "NEC PC-9801BX4/PC-9821Xe10 Onboard IDE",
+    .internal_name = "ide_pc9801bx4",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = 1,
+    .init          = pc9821ap_ide_init,
+    .close         = pc9821ap_ide_close,
+    .reset         = pc9821ap_ide_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "PC-9801BX4 IDE",
+    .ide_boards    = ide_boards_pri_sec
 };

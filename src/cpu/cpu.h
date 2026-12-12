@@ -884,6 +884,9 @@ extern int soft_reset_387;
 
 extern int reset_on_hlt;
 extern int hlt_reset_pending;
+/* Called when HLT stops the CPU, for boards that act on the halt cycle. */
+extern void (*hlt_hook)(void *priv);
+extern void  *hlt_hook_priv;
 
 extern cyrix_t cyrix;
 

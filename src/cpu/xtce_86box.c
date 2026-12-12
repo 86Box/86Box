@@ -820,7 +820,7 @@ execxtce(int32_t cycs)
         }
 
         /* NMI taken: the line is edge triggered and consumed by the core. */
-        if (nmi_line && !xtce_core_nmi_pending()) {
+        if (nmi_line && !xtce_core_nmi_pending() && !xtce_core_nmi_sampling()) {
             nmi_enable = 0;
             nmi        = 0;
             nmi_line   = false;

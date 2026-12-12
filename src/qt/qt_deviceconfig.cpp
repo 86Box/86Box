@@ -49,6 +49,7 @@ extern "C" {
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/device.h>
+#include <86box/vid_pc98_wab.h>
 #include <86box/machine.h>
 #include <86box/mouse.h>
 #include <86box/midi_rtmidi.h>
@@ -62,6 +63,7 @@ extern "C" {
 }
 
 #include "qt_filefield.hpp"
+#include "qt_elidingcombobox.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_preferences.hpp"
@@ -398,7 +400,15 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
             case CONFIG_HEX16:
             case CONFIG_HEX20:
                 {
-                    auto *cbox = new QComboBox();
+                    QComboBox *cbox;
+                    if (device_context->dev == &pc98_wab_device && !strcmp(config->name, "model")) {
+                        cbox = new ElidingComboBox();
+                        cbox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                        cbox->setMinimumContentsLength(20);
+                        cbox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                    } else {
+                        cbox = new QComboBox();
+                    }
                     cbox->setObjectName(config->name);
                     cbox->setMaxVisibleItems(30);
                     auto *model        = cbox->model();
@@ -723,7 +733,36 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         line->setFrameShape(QFrame::HLine);
         line->setFrameShadow(QFrame::Sunken);
         dc.ui->formLayout->insertRow(1, line);
-        dc.setFixedSize(dc.minimumSizeHint());
+        if (device == &pc98_wab_device) {
+            dc.setFixedWidth(qMin(640, util::screenOfWidget(&dc)->availableGeometry().width()));
+            auto *model = dc.findChild<QComboBox *>("model");
+            if (!pc98_wab_supports_a2(settings ? settings->currentMachine() : machine)) {
+                if (model->currentData().toInt() == PC98_WAB_A2)
+                    model->setCurrentIndex(model->findData(PC98_WAB_B3));
+                model->removeItem(model->findData(PC98_WAB_A2));
+            }
+            auto *window = dc.findChild<QComboBox *>("vram_addr");
+            auto *label = dc.ui->formLayout->labelForField(window);
+            const auto updateWindow = [&dc, model, window, label] {
+                const bool visible = model->currentData().toInt() == PC98_WAB_B3;
+                if (visible && dc.ui->formLayout->indexOf(window) < 0)
+                    dc.ui->formLayout->addRow(label, window);
+                else if (!visible && dc.ui->formLayout->indexOf(window) >= 0) {
+                    const auto row = dc.ui->formLayout->takeRow(window);
+                    delete row.labelItem;
+                    delete row.fieldItem;
+                }
+                window->setVisible(visible);
+                label->setVisible(visible);
+                dc.ui->formLayout->activate();
+                dc.ui->verticalLayout->activate();
+                dc.setFixedSize(dc.width(), dc.minimumSizeHint().height());
+            };
+            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, updateWindow);
+            updateWindow();
+        } else {
+            dc.setFixedSize(dc.minimumSizeHint());
+        }
     }
 
     if (dc.exec() == QDialog::Accepted) {

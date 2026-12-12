@@ -26,6 +26,8 @@
 #endif
 
 #define VERITE_ROM "roms/video/verite/phx49.rom"
+#define CT6240_ROM "roms/video/creative_ct6240/ct6240-cgl-rev3.rom"
+#define CT6240_BOOTSTRAP_OFFSET 0x10000u
 #define ROM_SIZE   0x8000
 #define BAR_SIZE   0x1000000
 #define TICK_US    50
@@ -50,6 +52,10 @@
 #define PLL_VGA_CLOCK 0x40000
 #define PLL_WORD_MASK 0xfffff
 #define PLL_REF_HZ    14318180.0
+
+enum {
+    VERITE_CREATIVE_CT6240 = 1,
+};
 
 enum {
     CRTC_TEST   = 0x80,
@@ -86,6 +92,8 @@ typedef struct {
     uint8_t       regs[256];
     uint8_t       vga_enable, vga_ext_index, vga_bandwidth, vga_trap_control;
     uint8_t       pci_slot, irq_state, irq_line, irq_asserted, command;
+    uint8_t       pci_revision;
+    bool          vga_bar_mirrors;
     uint8_t       bar_hi, io_hi, io_installed, pci_control, dac_command0;
     uint32_t      rom_bar, bank, frame_base_b, frame[2], pitch[2];
     unsigned      scanout_offset;
@@ -685,6 +693,15 @@ verite_port_read(uint16_t port, unsigned width, verite_t *v)
 {
     const unsigned reg = port & 0xff;
     uint32_t value = 0;
+    /* Sample the DMA status at the start of the PCI I/O read. The guest can
+       patch a list's link immediately before polling busy. Running deferred
+       bus work first can complete that newly linked list during the read and
+       make the guest submit it again. */
+    if (reg == 0x43 && width == 1) {
+        (void) rdv_board_native_read(&v->board, reg, width, &value);
+        verite_sync_throttled(v, 128u);
+        return value;
+    }
     if (reg < 0x10 || reg == 0x42 || reg == 0x48 || reg == 0x4a || reg == 0x64 ||
         (reg == 0x40 && (v->board.host_fifo_count != 0u ||
                          v->board.device.risc.input.size >= v->board.device.risc.input.limit)) ||
@@ -791,6 +808,10 @@ verite_vga_in(uint16_t port, void *priv)
     verite_t *v = priv;
     if (port == 0x3c3)
         return v->vga_enable;
+    /* Creative's BIOS reads the PCI BAR high bytes through these VGA
+       ports. The same addresses still accept indexed VGA writes. */
+    if (v->vga_bar_mirrors && (port == 0x3de || port == 0x3df))
+        return port == 0x3de ? v->bar_hi : v->io_hi;
     if (port == 0x3de)
         return v->vga_ext_index;
     if (port == 0x3df) {
@@ -966,7 +987,7 @@ verite_pci_read(int func, int addr, int len, void *priv)
         case 0x07:
             return 2;
         case 0x08:
-            return 2;
+            return v->pci_revision;
         case 0x0b:
             return 3;
         case 0x13:
@@ -1037,6 +1058,73 @@ verite_available(void)
     return rom_present(VERITE_ROM);
 }
 
+static bool
+ct6240_valid_image(const uint8_t *image)
+{
+    static const uint8_t pci_identity[] = { 'P', 'C', 'I', 'R', 0x63, 0x11, 0x01, 0x00 };
+    if (image[0] != 0x55 || image[1] != 0xaa || image[2] != ROM_SIZE / 512)
+        return false;
+
+    const unsigned pci_offset = image[0x18] | ((unsigned) image[0x19] << 8);
+    if (pci_offset > ROM_SIZE - sizeof(pci_identity) ||
+        memcmp(image + pci_offset, pci_identity, sizeof(pci_identity)))
+        return false;
+
+    unsigned checksum = 0;
+    for (unsigned i = 0; i < ROM_SIZE; ++i)
+        checksum += image[i];
+    static const uint8_t erased_word[] = { 0xff, 0xff, 0xff, 0xff };
+    return !(checksum & 255) &&
+           memcmp(image + CT6240_BOOTSTRAP_OFFSET, erased_word, sizeof(erased_word)) != 0;
+}
+
+static uint8_t *
+ct6240_load_image(void)
+{
+    FILE *file = rom_fopen(CT6240_ROM, "rb");
+    if (!file)
+        return NULL;
+
+    uint8_t *image = malloc(RDV_CREATIVE_FLASH_BYTES);
+    const bool loaded = image &&
+        fread(image, 1, RDV_CREATIVE_FLASH_BYTES, file) == RDV_CREATIVE_FLASH_BYTES &&
+        fgetc(file) == EOF && feof(file);
+    fclose(file);
+    if (!loaded || !ct6240_valid_image(image)) {
+        free(image);
+        return NULL;
+    }
+
+    return image;
+}
+
+static int
+ct6240_available(void)
+{
+    uint8_t *image = ct6240_load_image();
+    const bool available = image != NULL;
+    free(image);
+    return available;
+}
+
+static int
+ct6240_init_rom(rom_t *bios)
+{
+    uint8_t *image = ct6240_load_image();
+    if (!image)
+        return -1;
+
+    /* The original x86 option ROM occupies only the first 32 KiB.
+       Keep the whole paired image alive for the on-card RISC. */
+    bios->rom = image;
+    bios->sz = ROM_SIZE;
+    bios->mask = ROM_SIZE - 1;
+    mem_mapping_add(&bios->mapping, 0xc0000, ROM_SIZE,
+                    rom_read, rom_readw, rom_readl, NULL, NULL, NULL,
+                    bios->rom, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM_WS, bios);
+    return 0;
+}
+
 static void
 verite_speed_changed(void *priv)
 {
@@ -1083,19 +1171,25 @@ verite_reset(void *priv)
 static void *
 verite_init(const device_t *info)
 {
+    const bool creative = info->local == VERITE_CREATIVE_CT6240;
     rvux_profile profile;
     if (!rvux_profile_load(&profile, "v1000"))
         return NULL;
     profile.fabric_enabled = device_get_config_int("experimental_native_cache_timing") != 0;
     profile.fabric.native_cache_timing = profile.fabric_enabled;
-    const unsigned memory_mb = device_get_config_int("memory") == 2 ? 2u : 4u;
+    const unsigned memory_mb = !creative && device_get_config_int("memory") == 2 ? 2u : 4u;
     const unsigned vram_size = memory_mb << 20;
     verite_t *v = calloc(1, sizeof(*v));
     if (!v)
         return NULL;
+    /* Rev 3 selects the supplied ge3 firmware variant. */
+    v->pci_revision = creative ? 3u : 2u;
+    v->vga_bar_mirrors = creative;
     v->word_colors = malloc(65536 * sizeof(*v->word_colors));
-    if (!v->word_colors || rom_init(&v->bios, VERITE_ROM, 0xc0000, ROM_SIZE,
-                                     ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL))
+    if (!v->word_colors ||
+        (creative ? ct6240_init_rom(&v->bios) :
+                    rom_init(&v->bios, VERITE_ROM, 0xc0000, ROM_SIZE,
+                             ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL)))
         goto fail;
     video_inform_card(&v->vga.svga.timing, &verite_timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     if (svga_init(info, &v->vga.svga, v, vram_size, verite_recalctimings,
@@ -1105,6 +1199,11 @@ verite_init(const device_t *info)
     if (rdv_board_bus_init_profile(&v->board, RDV_CHIP_V1000, v->vga.svga.vram, vram_size,
                                    NULL, 0, &profile) != RDV_OK)
         goto fail_svga;
+    if (creative) {
+        if (rdv_board_bind_creative_flash(&v->board, v->bios.rom, RDV_CREATIVE_FLASH_BYTES) != RDV_OK)
+            goto fail_board;
+        v->board.pci_config[8] = v->pci_revision;
+    }
     rdv86_apply_shared_settings(&v->board);
     rdv_board_jit_bind_hardware_mode(&v->board);
     v->board.dynarec_pace_dma = true;
@@ -1204,21 +1303,29 @@ verite_close(void *priv)
     free(v);
 }
 
+#define VERITE_COMMON_CONFIG \
+    RDV86_DYNAREC_CONFIG \
+    { .name = "experimental_native_cache_timing", .description = "Model experimental RISC cache timing", \
+      .type = CONFIG_BINARY | CONFIG_WARN_PERFORMANCE, .default_int = 0 }, \
+    RDV86_RENDERING_CONFIG \
+    RDV86_ADVANCED_CONFIG \
+    RDV86_UNALIGNED_DMA_CONFIG \
+    RDV86_ZERO_DMA_TERMINATOR_CONFIG \
+    RDV86_RISC_COMPATIBILITY_CONFIG \
+    RDV86_MULTIPASS_Z_CONFIG \
+    { .name = "", .description = "", .type = CONFIG_END }
+
 static const device_config_t verite_config[] = {
     RDV86_GRAPHICS_CONFIG
     { .name = "memory", .description = "Memory size", .type = CONFIG_SELECTION, .default_int = 4,
       .selection = { { .description = "2 MB", .value = 2 }, { .description = "4 MB", .value = 4 },
                      { .description = "" } } },
-    RDV86_DYNAREC_CONFIG
-    { .name = "experimental_native_cache_timing", .description = "Model experimental RISC cache timing",
-      .type = CONFIG_BINARY | CONFIG_WARN_PERFORMANCE, .default_int = 0 },
-    RDV86_RENDERING_CONFIG
-    RDV86_ADVANCED_CONFIG
-    RDV86_UNALIGNED_DMA_CONFIG
-    RDV86_ZERO_DMA_TERMINATOR_CONFIG
-    RDV86_RISC_COMPATIBILITY_CONFIG
-    RDV86_MULTIPASS_Z_CONFIG
-    { .name = "", .description = "", .type = CONFIG_END }
+    VERITE_COMMON_CONFIG
+};
+
+static const device_config_t ct6240_config[] = {
+    RDV86_GRAPHICS_CONFIG
+    VERITE_COMMON_CONFIG
 };
 
 const device_t verite_v1000_device = {
@@ -1232,4 +1339,18 @@ const device_t verite_v1000_device = {
     .speed_changed = verite_speed_changed,
     .force_redraw = verite_redraw,
     .config = verite_config
+};
+
+const device_t creative_ct6240_device = {
+    .name = "Creative 3D Blaster PCI (CT6240)",
+    .internal_name = "creative_ct6240",
+    .flags = DEVICE_PCI,
+    .local = VERITE_CREATIVE_CT6240,
+    .init = verite_init,
+    .close = verite_close,
+    .reset = verite_reset,
+    .available = ct6240_available,
+    .speed_changed = verite_speed_changed,
+    .force_redraw = verite_redraw,
+    .config = ct6240_config
 };

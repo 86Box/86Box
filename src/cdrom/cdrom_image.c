@@ -622,6 +622,18 @@ index_file_close(track_index_t *idx)
 }
 
 /* Internal functions. */
+
+/* Absolute frame just past the last index of a track that has any sectors. */
+static uint64_t
+image_track_end(const track_t *ct)
+{
+    for (int j = ct->max_index; j >= 1; j--)
+        if (ct->idx[j].length != 0ULL)
+            return ct->idx[j].start + ct->idx[j].length;
+
+    return ct->idx[1].start;
+}
+
 static int
 image_get_track(const cd_image_t *img, const uint32_t sector)
 {
@@ -1605,408 +1617,777 @@ static int compare_points(const void* a, const void* b)
 }
 #endif
 
+/*
+   Nero Burning ROM (.nrg) images.
+
+   The layout follows Aaru's Nero reader (Aaru.Images/Nero): the image data is
+   followed by a chain of big-endian chunks, located through a footer at the
+   end of the file. Old images ("NERO") use 32-bit offsets, Nero 5.5 and later
+   ("NER5") use 64-bit offsets. Disc-at-once sessions are described by a DAOI
+   or DAOX chunk plus a CUES or CUEX cue sheet, track-at-once sessions by a
+   TINF, ETNF or ETN2 chunk. SINF gives the number of tracks of each session.
+ */
+#define NRG_MAX_TRACKS   99
+#define NRG_MAX_CHUNK    (1U << 20)
+
+#define NRG_ID(a, b, c, d) ((((uint32_t) (a)) << 24) | (((uint32_t) (b)) << 16) | \
+                            (((uint32_t) (c)) << 8) | ((uint32_t) (d)))
+
+enum nrg_mode {
+    NRG_DATA           = 0x00, /* Mode 1, 2048 bytes. */
+    NRG_DATA_M2F1      = 0x02, /* Mode 2 Form 1, 2048 bytes. */
+    NRG_DATA_M2F2      = 0x03, /* Mode 2, 2336 bytes. */
+    NRG_DATA_RAW       = 0x05, /* Mode 1, 2352 bytes. */
+    NRG_DATA_M2_RAW    = 0x06, /* Mode 2, 2352 bytes. */
+    NRG_AUDIO          = 0x07, /* Audio, 2352 bytes. */
+    NRG_AUDIO_ALT      = 0x08, /* Audio, 2352 bytes. */
+    NRG_DATA_RAW_SUB   = 0x0f, /* Mode 1, 2352 bytes plus 96 bytes of subchannel. */
+    NRG_AUDIO_SUB      = 0x10, /* Audio, 2352 bytes plus 96 bytes of subchannel. */
+    NRG_DATA_M2_RAWSUB = 0x11  /* Mode 2, 2352 bytes plus 96 bytes of subchannel. */
+};
+
+typedef struct nrg_track_t {
+    uint64_t offset;      /* File offset of the first sector (index 0 if stored). */
+    uint64_t length;      /* Bytes from offset to the end of the track. */
+    uint64_t pregap;      /* DAO: bytes from offset to index 1. */
+    uint32_t mode;
+    uint32_t sector_size;
+    int64_t  start_lba;   /* TAO: where the track starts on the disc. */
+    int      tao;
+} nrg_track_t;
+
+typedef struct nrg_cue_t {
+    uint8_t ctl_adr;
+    uint8_t track;
+    uint8_t index;
+    int32_t lba;
+} nrg_cue_t;
+
+typedef struct nrg_t {
+    nrg_track_t tracks[NRG_MAX_TRACKS];
+    int         tracks_num;
+    nrg_cue_t  *cues;
+    int         cues_num;
+    uint32_t    session_tracks[NRG_MAX_TRACKS];
+    int         sessions_num;
+    int         disc_type;
+    uint8_t     upc[14];
+    uint64_t    data_end;
+} nrg_t;
+
 static uint16_t
-read_uint16_nrg(FILE *infile)
+nrg_be16(const uint8_t *p)
 {
-    uint16_t buffer;
-    (void) !fread(&buffer, 2, 1, infile);
-    buffer = bswap16(buffer);
-    return buffer;
+    return (p[0] << 8) | p[1];
 }
 
 static uint32_t
-read_uint32_nrg(FILE *infile)
+nrg_be32(const uint8_t *p)
 {
-    uint32_t buffer;
-    (void) !fread(&buffer, 4, 1, infile);
-    buffer = bswap32(buffer);
-    return buffer;
+    return (((uint32_t) p[0]) << 24) | (((uint32_t) p[1]) << 16) |
+           (((uint32_t) p[2]) << 8) | ((uint32_t) p[3]);
 }
 
 static uint64_t
-read_uint64_nrg(FILE *infile)
+nrg_be64(const uint8_t *p)
 {
-    uint64_t buffer;
-    (void) !fread(&buffer, 8, 1, infile);
-    buffer = bswap64(buffer);
-    return buffer;
+    return (((uint64_t) nrg_be32(p)) << 32) | nrg_be32(p + 4);
 }
 
-struct nrg_cue_t
+static uint8_t
+nrg_bcd(const uint8_t x)
 {
-    struct nrg_cue_t* next;
+    return ((x >> 4) * 10) + (x & 0x0f);
+}
 
-    uint8_t attr;
-    uint8_t point;
-    uint8_t index;
-    uint32_t start;
-};
-
-typedef struct nrg_cue_t nrg_cue_t;
-
-enum nrg_dao_mode {
-    Data         = 0x0000,
-    DataM2F1     = 0x0002,
-    DataM2F2     = 0x0003,
-    DataRaw      = 0x0005,
-    DataM2Raw    = 0x0006,
-    Audio        = 0x0007,
-    AudioAlt     = 0x0008,
-    DataRawSub   = 0x000F,
-    AudioSub     = 0x0010,
-    DataM2RawSub = 0x0011
-};
+static uint32_t
+nrg_mode_sector_size(const uint32_t mode)
+{
+    switch (mode) {
+        case NRG_DATA:
+        case NRG_DATA_M2F1:
+            return COOKED_SECTOR_SIZE;
+        case NRG_DATA_M2F2:
+            return 2336;
+        case NRG_DATA_RAW_SUB:
+        case NRG_AUDIO_SUB:
+        case NRG_DATA_M2_RAWSUB:
+            return 2448;
+        default:
+            return RAW_SECTOR_SIZE;
+    }
+}
 
 static int
-image_load_nrg_fp(cd_image_t *img, FILE* file, const char* nrgfile)
+nrg_mode_is_audio(const uint32_t mode)
 {
-    bool parse_ended = false;
-    uint32_t session = 1;
-    uint32_t real_track_num = 1;
-    uint16_t media_type = 0;
-    alignas(16) char idbuffer[16];
+    return (mode == NRG_AUDIO) || (mode == NRG_AUDIO_ALT) || (mode == NRG_AUDIO_SUB);
+}
 
-    nrg_cue_t* first = NULL;
+static int
+nrg_add_track(nrg_t *nrg, const nrg_track_t *trk)
+{
+    if (nrg->tracks_num >= NRG_MAX_TRACKS)
+        return 0;
 
-    fseeko64(file, -12ll, SEEK_END);
-    (void) !fread(idbuffer, 12, 1, file);
-    bool nero5 = (idbuffer[0] == 'N' && idbuffer[1] == 'E' && idbuffer[2] == 'R' && idbuffer[3] == '5');
-    bool nero4 = false;
-    if (!nero5)
-        nero4 = (idbuffer[4] == 'N' && idbuffer[5] == 'E' && idbuffer[6] == 'R' && idbuffer[7] == 'O');
-    if (nero5 || nero4) {
-        fseeko64(file, nero4 ? -4ll : -8ll, SEEK_END);
-        int64_t offset = nero4 ? read_uint32_nrg(file) : read_uint64_nrg(file);
-        int64_t chunk_pos = 0;
-        fseeko64(file, offset, SEEK_SET);
-        while (true) {
-            // Parse SINF chunks first to identify the sessions.
-            // Also parse CUEX chunks to identify useful information.
-            chunk_pos = ftello64(file);
-            (void) !fread(idbuffer, 4, 1, file);
-            uint32_t chunk_size = read_uint32_nrg(file);
-            if (memcmp(idbuffer, "TOCT", 4) == 0)
-                media_type = read_uint16_nrg(file);
-            else if (memcmp(idbuffer, "SINF", 4) == 0) {
-                uint32_t track_num = read_uint32_nrg(file);
-                real_track_num += track_num;
-                session++;
-            } else if (memcmp(idbuffer, "CUEX", 4) == 0) {
-                for (uint32_t i = 0; i < chunk_size; i += 8) {
-                    nrg_cue_t* cue_point = calloc(1, sizeof(nrg_cue_t));
-                    (void) !fread(&cue_point->attr, 1, 1, file);
-                    (void) !fread(&cue_point->point, 1, 1, file);
-                    (void) !fread(&cue_point->index, 1, 1, file);
-                    fseeko64(file, 1, SEEK_CUR);
-                    cue_point->start = read_uint32_nrg(file) + 150;
-                    cue_point->attr = ((cue_point->attr & 0xF) << 4) | ((cue_point->attr & 0xF0) >> 4);
-                    cue_point->point = bcd2bin(cue_point->point);
-                    cue_point->index = bcd2bin(cue_point->index);
+    nrg->tracks[nrg->tracks_num++] = *trk;
+    return 1;
+}
 
-                    if (!first)
-                        first = cue_point;
-                    else {
-                        nrg_cue_t* cur = first;
-                        while (cur->next) {
-                            cur = cur->next;
-                        }
-                        cur->next = cue_point;
-                    }
-                }
-            } else if (memcmp(idbuffer, "CUES", 4) == 0) {
-                for (uint32_t i = 0; i < chunk_size; i += 8) {
-                    uint8_t m = 0, s = 0, f = 0;
-                    nrg_cue_t* cue_point = calloc(1, sizeof(nrg_cue_t));
-                    (void) !fread(&cue_point->attr, 1, 1, file);
-                    (void) !fread(&cue_point->point, 1, 1, file);
-                    (void) !fread(&cue_point->index, 1, 1, file);
-                    fseeko64(file, 2, SEEK_CUR);
-                    cue_point->point = bcd2bin(cue_point->point);
-                    cue_point->index = bcd2bin(cue_point->index);
+static int
+nrg_add_cue(nrg_t *nrg, const uint8_t ctl_adr, const uint8_t track, const uint8_t index,
+            const int32_t lba)
+{
+    nrg_cue_t *cues = realloc(nrg->cues, (nrg->cues_num + 1) * sizeof(nrg_cue_t));
 
-                    (void) !fread(&m, 1, 1, file);
-                    (void) !fread(&s, 1, 1, file);
-                    (void) !fread(&f, 1, 1, file);
+    if (cues == NULL)
+        return 0;
 
-                    m = bcd2bin(m);
-                    s = bcd2bin(s);
-                    f = bcd2bin(f);
+    nrg->cues                = cues;
+    nrg->cues[nrg->cues_num] = (nrg_cue_t) { ctl_adr, nrg_bcd(track), nrg_bcd(index), lba };
+    nrg->cues_num++;
+    return 1;
+}
 
-                    cue_point->start = MSFtoLBA(m, s, f);
+/* DAOI (32-bit offsets) and DAOX (64-bit offsets). */
+static int
+nrg_parse_dao(nrg_t *nrg, const uint8_t *data, const uint32_t size, const int v2)
+{
+    const uint32_t entry_size = v2 ? 42 : 30;
 
-                    if (!first)
-                        first = cue_point;
-                    else {
-                        nrg_cue_t* cur = first;
-                        while (cur->next) {
-                            cur = cur->next;
-                        }
-                        cur->next = cue_point;
-                    }
-                }
-            } else if (memcmp(idbuffer, "END!", 4) == 0)
-                parse_ended = true;
-            fseeko64(file, chunk_pos + chunk_size + 8, SEEK_SET);
-            if (parse_ended)
-                break;
+    if (size < 22)
+        return 0;
+
+    if (!nrg->upc[0])
+        memcpy(nrg->upc, data + 4, 13);
+
+    for (uint32_t i = 22; (i + entry_size) <= size; i += entry_size) {
+        const uint8_t *e   = data + i;
+        nrg_track_t    trk = { 0 };
+        uint64_t       index0;
+        uint64_t       index1;
+        uint64_t       end;
+
+        trk.sector_size = nrg_be16(e + 12);
+        trk.mode        = e[14];
+        if (v2) {
+            index0 = nrg_be64(e + 18);
+            index1 = nrg_be64(e + 26);
+            end    = nrg_be64(e + 34);
+        } else {
+            index0 = nrg_be32(e + 18);
+            index1 = nrg_be32(e + 22);
+            end    = nrg_be32(e + 26);
         }
-        parse_ended = false;
-        // Now we seek to the start offset, and start parsing DAOX chunks.
-        // Parse ETNF/ETN2 chunks too as well.
-        fseeko64(file, offset, SEEK_SET);
-        real_track_num = 1;
-        session = 1;
-        while (true) {
-            // Parse SINF chunks first to identify the sessions.
-            // Also parse CUEX chunks to identify useful information.
-            chunk_pos = ftello64(file);
-            *(uint32_t*)idbuffer = read_uint32_nrg(file);
-            uint32_t chunk_size = read_uint32_nrg(file);
-            if (memcmp(idbuffer, "XOAD", 4) == 0) {
-                uint64_t lead_out_length = 0;
-                uint8_t first_trk_num = 0;
-                uint8_t last_trk_num  = 0;
-                fseeko64(file, 20, SEEK_CUR);
-                (void) !fread(&first_trk_num, 1, 1, file);
-                (void) !fread(&last_trk_num, 1, 1, file);
 
-                for (real_track_num = first_trk_num; real_track_num <= last_trk_num; real_track_num++) {
-                    fseeko64(file, 12, SEEK_CUR);
-                    uint16_t sect_size = read_uint16_nrg(file);
-                    uint8_t  mode_byte = 0;
-                    // The mode is a single byte, followed by 3 unknown bytes.
-                    (void) !fread(&mode_byte, 1, 1, file);
-                    uint16_t sect_mode = mode_byte;
-                    fseeko64(file, 3, SEEK_CUR);
-                    uint64_t sect_start_pregap = read_uint64_nrg(file);
-                    uint64_t sect_start_index1 = read_uint64_nrg(file);
-                    uint64_t sect_end = read_uint64_nrg(file);
-
-                    // MagicISO fixes, per Aaru.
-                    if (sect_size == 2352) {
-                        if (sect_mode == 0)
-                            sect_mode = 0x0005;
-                        if (sect_mode == 0x0002 || sect_mode == 0x0003)
-                            sect_mode = 0x0006;
-                    }
-
-                    if (!sect_size) {
-                        switch (sect_mode) {
-                            case Data:
-                                sect_size = 2048;
-                                break;
-                            case DataM2F1:
-                                sect_size = 2048;
-                                break;
-                            case DataM2F2:
-                                sect_size = 2336;
-                                break;
-                            case Audio:
-                            case AudioAlt: // ???
-                                sect_size = 2352;
-                                break;
-                            case DataRaw:
-                                sect_size = 2352;
-                                break;
-                            case DataRawSub:
-                                sect_size = 2448;
-                                break;
-                            case AudioSub:
-                                sect_size = 2448;
-                                break;
-
-                            case DataM2Raw:
-                                sect_size = 2352;
-                                break;
-
-                            case DataM2RawSub:
-                                sect_size = 2448;
-                                break;
-                        }
-                    }
-
-                    if (first_trk_num == real_track_num && session != 1) {
-                        uint64_t next_start_rec = sect_start_pregap / sect_size;
-                        image_insert_track(img, session - 1, 0xb0);
-                        track_t* track = &img->tracks[img->tracks_num - 1];
-                        track->extra[0] = cdrom_lba_to_msf_accurate(next_start_rec) >> 16;
-                        track->extra[1] = cdrom_lba_to_msf_accurate(next_start_rec) >> 8;
-                        track->extra[2] = cdrom_lba_to_msf_accurate(next_start_rec);
-                        track->extra[3] = (session == 2) ? 2 : 1;
-
-                        track->idx[1].start = (0x40 * 60 * 75) + (0x02 * 75);
-
-                        if (session == 2) {
-                            image_insert_track(img, session - 1, 0xc0);
-                            track = &img->tracks[img->tracks_num - 1];
-
-                            track->idx[1].start = 0x5f * 75 * 60;
-                        }
-                    }
-
-                    image_insert_track(img, session, real_track_num);
-                    track_t* track = &img->tracks[img->tracks_num - 1];
-
-                    track->sector_size = sect_size;
-                    switch (sect_mode) {
-                        case Data:
-                            track->mode = 1;
-                            track->form = 0;
-                            track->sector_size = 2048;
-                            track->attr = 0x14;
-                            break;
-                        case DataM2F1:
-                            track->mode = 2;
-                            track->form = 1;
-                            track->sector_size = 2048;
-                            track->attr = 0x14;
-                            break;
-                        case DataM2F2:
-                            track->mode = 2;
-                            track->form = 2;
-                            track->sector_size = 2336;
-                            track->attr = 0x14;
-                            break;
-                        case Audio:
-                        case AudioAlt: // ???
-                            track->mode = 0;
-                            track->form = 0;
-                            track->sector_size = 2352;
-                            track->attr = 0x10;
-                            img->has_audio = 1;
-                            break;
-                        case DataRaw:
-                            track->mode = 1;
-                            track->form = 0;
-                            track->sector_size = 2352;
-                            track->attr = 0x14;
-                            break;
-                        case DataRawSub:
-                            track->mode = 1;
-                            track->form = 0;
-                            track->sector_size = 2448;
-                            track->attr = 0x14;
-                            track->subch_type = 0x08;
-                            break;
-                        case AudioSub:
-                            track->mode = 0;
-                            track->form = 0;
-                            track->sector_size = 2448;
-                            track->attr = 0x10;
-                            track->subch_type = 0x08;
-                            break;
-
-                        case DataM2Raw:
-                            track->mode = 2;
-                            track->form = 2;
-                            track->sector_size = 2352;
-                            track->attr = 0x14;
-                            break;
-
-                        case DataM2RawSub:
-                            track->mode = 2;
-                            track->form = 1;
-                            track->sector_size = 2448;
-                            track->attr = 0x14;
-                            track->subch_type = 0x08;
-                            break;
-                    }
-                    int bin_error = 0;
-
-                    track->max_index = 1;
-                    track->idx[1].file = bin_init(0, nrgfile, &bin_error);
-                    track->idx[1].start = sect_start_index1 / track->sector_size;
-                    track->idx[1].length = (sect_end - sect_start_index1) / track->sector_size;
-                    track->idx[1].type = INDEX_NORMAL;
-                    track->idx[0] = track->idx[1];
-                    track->idx[0].file = bin_init(0, nrgfile, &bin_error);
-                    track->idx[0].length = (sect_start_index1 - sect_start_pregap) / track->sector_size;
-                    track->idx[0].start = sect_start_pregap / track->sector_size;
-                    track->idx[1].file_start = (sect_start_index1 - sect_start_pregap) / track->sector_size;
-
-                    track->skip = sect_start_pregap;
-
-                    // Process CUE nodes for this.
-                    nrg_cue_t* cur = first;
-                    int indices_for_track = 0;
-                    while (cur) {
-                        if (cur->point == track->point) {
-                            indices_for_track++;
-                            break;
-                        }
-                        cur = cur->next;
-                    }
-
-                    cur = first;
-
-                    if (indices_for_track) {
-                        while (cur) {
-                            if (cur->point == track->point) {
-                                if (track->idx[cur->index].file && cur->start > track->idx[cur->index].start) {
-                                    track->idx[cur->index].length -= cur->start - track->idx[cur->index].start;
-                                    track->idx[cur->index].start = cur->start;
-                                }
-                                if (cur->attr)
-                                    track->attr = cur->attr;
-                            }
-                            cur = cur->next;
-                        }
-                        if (track->idx[0].start == track->idx[1].start) {
-                            if (track->idx[0].file)
-                                bin_close(track->idx[0].file);
-                            memset(&track->idx[0], 0, sizeof(track->idx[0]));
-                        }
-                    }
-
-                    if (first_trk_num == real_track_num)
-                        lead_out_length = sect_start_pregap / sect_size;
-
-                    lead_out_length += (sect_end - sect_start_pregap) / sect_size;
-
-                    /* Can't do much if the indices don't exist here. */
-                }
-
-                image_insert_track(img, session, 0xa0);
-                int track_a0_idx = img->tracks_num - 1;
-
-                image_insert_track(img, session, 0xa1);
-                int track_a1_idx = img->tracks_num - 1;
-
-                image_insert_track(img, session, 0xa2);
-                int track_a2_idx = img->tracks_num - 1;
-
-                track_t* track_a0 = &img->tracks[track_a0_idx];
-                track_a0->attr = 0x14;
-                track_a0->max_index = 1;
-                track_a0->idx[0].type = INDEX_SPECIAL;
-                track_a0->idx[1].type = INDEX_SPECIAL;
-                track_a0->idx[1].start = MSFtoLBA(first_trk_num, media_type, 0);
-
-                track_t* track_a1 = &img->tracks[track_a1_idx];
-                track_a1->attr = 0x14;
-                track_a1->max_index = 1;
-                track_a1->idx[0].type = INDEX_SPECIAL;
-                track_a1->idx[1].type = INDEX_SPECIAL;
-                track_a1->idx[1].start = MSFtoLBA(last_trk_num, 0, 0);
-
-                track_t* track_a2 = &img->tracks[track_a2_idx];
-                track_a2->attr = 0x14;
-                track_a2->max_index = 1;
-                track_a2->idx[0].type = INDEX_SPECIAL;
-                track_a2->idx[1].type = INDEX_SPECIAL;
-                track_a2->idx[1].start = lead_out_length;
-
-                session++;
-            } if (memcmp(idbuffer, "!DNE", 4) == 0)
-                parse_ended = true;
-            fseeko64(file, chunk_pos + chunk_size + 8, SEEK_SET);
-            if (parse_ended)
-                break;
+        /* MagicISO writes cooked modes for raw tracks. */
+        if (trk.sector_size == RAW_SECTOR_SIZE) {
+            if (trk.mode == NRG_DATA)
+                trk.mode = NRG_DATA_RAW;
+            else if ((trk.mode == NRG_DATA_M2F1) || (trk.mode == NRG_DATA_M2F2))
+                trk.mode = NRG_DATA_M2_RAW;
         }
-    } else {
-        fclose(file);
-        return -1;
+
+        if (trk.sector_size == 0)
+            trk.sector_size = nrg_mode_sector_size(trk.mode);
+
+        if ((index1 < index0) || (end < index1))
+            return 0;
+
+        trk.offset = index0;
+        trk.length = end - index0;
+        trk.pregap = index1 - index0;
+
+        if (!nrg_add_track(nrg, &trk))
+            return 0;
     }
+
+    return 1;
+}
+
+/* TINF (Nero 4), ETNF (32-bit offsets) and ETN2 (64-bit offsets). */
+static int
+nrg_parse_tao(nrg_t *nrg, const uint8_t *data, const uint32_t size, const int version)
+{
+    const uint32_t entry_size = (version == 0) ? 12 : ((version == 1) ? 20 : 32);
+    /* TINF has no start addresses, Nero puts the tracks one after another. */
+    int64_t        lba        = -150;
+
+    for (uint32_t i = 0; (i + entry_size) <= size; i += entry_size) {
+        const uint8_t *e   = data + i;
+        nrg_track_t    trk = { .tao = 1 };
+
+        if (version == 2) {
+            trk.offset    = nrg_be64(e);
+            trk.length    = nrg_be64(e + 8);
+            trk.mode      = nrg_be32(e + 16);
+            trk.start_lba = nrg_be32(e + 20);
+        } else {
+            trk.offset = nrg_be32(e);
+            trk.length = nrg_be32(e + 4);
+            trk.mode   = nrg_be32(e + 8);
+            if (version == 1)
+                trk.start_lba = nrg_be32(e + 12);
+            else
+                trk.start_lba = (lba > 0) ? lba : 0;
+        }
+
+        trk.sector_size = nrg_mode_sector_size(trk.mode);
+
+        if (version == 2) {
+            /*
+               ETN2 points to index 1, move it to index 0 to include
+               the 150 sectors of pre-gap that Nero always writes.
+             */
+            if ((trk.start_lba >= 150) && (trk.offset >= (150ULL * trk.sector_size))) {
+                trk.start_lba -= 150;
+                trk.offset    -= 150ULL * trk.sector_size;
+                trk.length    += 150ULL * trk.sector_size;
+            }
+        } else if (version == 0)
+            lba += trk.length / trk.sector_size;
+
+        if (!nrg_add_track(nrg, &trk))
+            return 0;
+    }
+
+    return 1;
+}
+
+static int
+nrg_parse_chunks(nrg_t *nrg, FILE *fp)
+{
+    uint8_t  footer[12];
+    uint64_t pos;
+
+    if (fseeko64(fp, 0, SEEK_END) != 0)
+        return 0;
+
+    const uint64_t file_len = ftello64(fp);
+
+    if ((file_len < 12) || (fseeko64(fp, -12LL, SEEK_END) != 0) ||
+        (fread(footer, 1, 12, fp) != 12))
+        return 0;
+
+    if ((nrg_be32(footer + 4) == NRG_ID('N', 'E', 'R', 'O')) &&
+        (nrg_be32(footer + 8) < file_len)) {
+        pos = nrg_be32(footer + 8);
+    } else if ((nrg_be32(footer) == NRG_ID('N', 'E', 'R', '5')) &&
+               (nrg_be64(footer + 4) < file_len)) {
+        pos = nrg_be64(footer + 4);
+    } else
+        return 0;
+
+    nrg->data_end = pos;
+
+    while ((pos + 8) <= file_len) {
+        uint8_t hdr[8];
+
+        if ((fseeko64(fp, pos, SEEK_SET) != 0) || (fread(hdr, 1, 8, fp) != 8))
+            return 0;
+
+        const uint32_t id   = nrg_be32(hdr);
+        const uint32_t size = nrg_be32(hdr + 4);
+
+        if (id == NRG_ID('E', 'N', 'D', '!'))
+            break;
+
+        if (size > (file_len - pos - 8))
+            return 0;
+
+        uint8_t *data = NULL;
+
+        switch (id) {
+            default:
+                /* CDTX, DINF, MTYP, RELO and anything unknown is skipped. */
+                break;
+            case NRG_ID('C', 'U', 'E', 'S'):
+            case NRG_ID('C', 'U', 'E', 'X'):
+            case NRG_ID('D', 'A', 'O', 'I'):
+            case NRG_ID('D', 'A', 'O', 'X'):
+            case NRG_ID('T', 'I', 'N', 'F'):
+            case NRG_ID('E', 'T', 'N', 'F'):
+            case NRG_ID('E', 'T', 'N', '2'):
+            case NRG_ID('S', 'I', 'N', 'F'):
+            case NRG_ID('T', 'O', 'C', 'T'):
+                if (size > NRG_MAX_CHUNK)
+                    return 0;
+                data = malloc(size + 1);
+                if ((data == NULL) || (fread(data, 1, size, fp) != size)) {
+                    free(data);
+                    return 0;
+                }
+                break;
+        }
+
+        int ok = 1;
+
+        switch (id) {
+            default:
+                break;
+            case NRG_ID('C', 'U', 'E', 'S'):
+                /* Mode, track, index, two zero bytes, then MSF, all in BCD. */
+                for (uint32_t i = 0; ok && ((i + 8) <= size); i += 8) {
+                    const uint8_t *e = data + i;
+                    ok = nrg_add_cue(nrg, e[0], e[1], e[2],
+                                     (int32_t) MSFtoLBA(nrg_bcd(e[5]), nrg_bcd(e[6]),
+                                                        nrg_bcd(e[7])) - 150);
+                }
+                break;
+            case NRG_ID('C', 'U', 'E', 'X'):
+                /* Mode, track and index in BCD, a zero byte, then a signed LBA. */
+                for (uint32_t i = 0; ok && ((i + 8) <= size); i += 8) {
+                    const uint8_t *e = data + i;
+                    ok = nrg_add_cue(nrg, e[0], e[1], e[2], (int32_t) nrg_be32(e + 4));
+                }
+                break;
+            case NRG_ID('D', 'A', 'O', 'I'):
+                ok = nrg_parse_dao(nrg, data, size, 0);
+                break;
+            case NRG_ID('D', 'A', 'O', 'X'):
+                ok = nrg_parse_dao(nrg, data, size, 1);
+                break;
+            case NRG_ID('T', 'I', 'N', 'F'):
+                ok = nrg_parse_tao(nrg, data, size, 0);
+                break;
+            case NRG_ID('E', 'T', 'N', 'F'):
+                ok = nrg_parse_tao(nrg, data, size, 1);
+                break;
+            case NRG_ID('E', 'T', 'N', '2'):
+                ok = nrg_parse_tao(nrg, data, size, 2);
+                break;
+            case NRG_ID('S', 'I', 'N', 'F'):
+                if ((size >= 4) && (nrg->sessions_num < NRG_MAX_TRACKS))
+                    nrg->session_tracks[nrg->sessions_num++] = nrg_be32(data);
+                break;
+            case NRG_ID('T', 'O', 'C', 'T'):
+                /* The first byte is the disc type: 00h CD-DA/CD-ROM, 10h CD-I, 20h CD-ROM XA. */
+                if (size >= 1)
+                    nrg->disc_type = data[0];
+                break;
+        }
+
+        free(data);
+
+        if (!ok)
+            return 0;
+
+        pos += 8ULL + size;
+    }
+
+    return 1;
+}
+
+/* Find the mode and form of a data track from its first sector. */
+static void
+nrg_detect_data_mode(track_t *ct, track_file_t *tf, const uint64_t pos)
+{
+    static const uint8_t sync[12] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                      0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
+    uint8_t              buf[2448];
+
+    if (tf->read(tf, buf, pos, ct->sector_size) <= 0)
+        return;
+
+    if (ct->sector_size >= RAW_SECTOR_SIZE) {
+        if (!memcmp(buf, sync, 12) && ((buf[15] == 1) || (buf[15] == 2))) {
+            ct->mode = buf[15];
+            ct->form = (ct->mode == 2) ? (((buf[18] & 0x20) >> 5) + 1) : 0;
+        }
+    } else if (ct->sector_size == 2336) {
+        /* XA sectors start with the sub-header, which is stored twice. */
+        if (!memcmp(buf, buf + 4, 4)) {
+            ct->form  = ((buf[2] & 0x20) >> 5) + 1;
+            ct->skip += 8;
+        } else
+            ct->form = 0;
+    }
+}
+
+/* Fill in A0, A1 and A2 of a session from its tracks. */
+static void
+nrg_finish_session(cd_image_t *img, const int toc, const int disc_type)
+{
+    const track_t *ft    = &(img->tracks[toc + 3]);
+    const track_t *lt    = ft;
+    int            mode2 = 0;
+
+    for (int i = toc + 3; (i < img->tracks_num) && (img->tracks[i].session == ft->session); i++) {
+        lt     = &(img->tracks[i]);
+        mode2 |= (lt->mode == 2);
+    }
+
+    for (int j = 0; j < 3; j++) {
+        track_t *ct   = &(img->tracks[toc + j]);
+        ct->attr      = lt->attr;
+        ct->mode      = j ? lt->mode : ft->mode;
+        ct->form      = j ? lt->form : ft->form;
+        ct->max_index = 1;
+    }
+
+    img->tracks[toc].idx[1].start     = (ft->point * 60 * 75) +
+                                        (((disc_type >= 0) ? disc_type : (mode2 ? 0x20 : 0x00)) * 75);
+    img->tracks[toc + 1].idx[1].start = lt->point * 60 * 75;
+    img->tracks[toc + 2].idx[1].start = image_track_end(lt);
+}
+
+/*
+   Insert B0 and C0 after all but the last session: B0 gives the start of the
+   next session's program area and the lead-out of the last session.
+ */
+static int
+nrg_add_session_pointers(cd_image_t *img)
+{
+    const int      last_session = img->tracks[img->tracks_num - 1].session;
+    const uint64_t lead_out     = image_track_end(&(img->tracks[img->tracks_num - 1]));
+
+    for (int s = 1; s < last_session; s++) {
+        int      at       = -1;
+        uint64_t next_pos = 0;
+
+        for (int j = 0; j < img->tracks_num; j++) {
+            const track_t *jt = &(img->tracks[j]);
+            if (jt->session != (s + 1))
+                continue;
+            if (at < 0)
+                at = j;
+            if ((jt->point >= 1) && (jt->point <= 99)) {
+                next_pos = jt->idx[0].length ? jt->idx[0].start : jt->idx[1].start;
+                break;
+            }
+        }
+
+        if (at < 0)
+            continue;
+
+        const int count  = (s == 1) ? 2 : 1;
+        track_t  *tracks = realloc(img->tracks, (img->tracks_num + count) * sizeof(track_t));
+
+        if (tracks == NULL)
+            return 0;
+
+        img->tracks = tracks;
+        memmove(&(img->tracks[at + count]), &(img->tracks[at]),
+                (img->tracks_num - at) * sizeof(track_t));
+        img->tracks_num += count;
+
+        for (int j = 0; j < count; j++) {
+            track_t *bt = &(img->tracks[at + j]);
+            memset(bt, 0x00, sizeof(track_t));
+            bt->session   = s;
+            bt->point     = j ? 0xc0 : 0xb0;
+            bt->attr      = 0x50;
+            bt->max_index = 1;
+            for (int k = 0; k < 3; k++)
+                bt->idx[k].type = INDEX_SPECIAL;
+        }
+
+        track_t *b0      = &(img->tracks[at]);
+        b0->extra[0]     = (next_pos / 75) / 60;
+        b0->extra[1]     = (next_pos / 75) % 60;
+        b0->extra[2]     = next_pos % 75;
+        b0->extra[3]     = count;
+        b0->idx[1].start = lead_out;
+
+        if (count == 2)
+            img->tracks[at + 1].idx[1].start = 0x5f * 75 * 60;
+    }
+
+    return 1;
+}
+
+static void
+nrg_set_track_mode(track_t *ct, const uint32_t mode)
+{
+    switch (mode) {
+        case NRG_AUDIO:
+        case NRG_AUDIO_ALT:
+        case NRG_AUDIO_SUB:
+            ct->mode = 0;
+            ct->form = 0;
+            break;
+        case NRG_DATA_M2F1:
+            ct->mode = 2;
+            ct->form = 1;
+            break;
+        case NRG_DATA_M2F2:
+        case NRG_DATA_M2_RAW:
+        case NRG_DATA_M2_RAWSUB:
+            ct->mode = 2;
+            ct->form = 0;
+            break;
+        default:
+            ct->mode = 1;
+            ct->form = 0;
+            break;
+    }
+}
+
+static track_t *
+nrg_insert_track(cd_image_t *img, track_file_t *tf, const uint8_t session, const uint8_t point,
+                 const nrg_track_t *nt, const int ctl, const uint64_t offset,
+                 const int64_t first_lba, const int64_t index1, const int64_t sectors,
+                 const int64_t *cue, const uint8_t *has_cue)
+{
+    int64_t   bounds[100];
+    int       last  = 1;
+    track_t  *ct    = image_insert_track(img, session, point);
+    const int audio = nrg_mode_is_audio(nt->mode);
+
+    ct->attr        = 0x10 | (((ctl >= 0) ? ctl : 0x00) & 0x0b) | (audio ? 0x00 : 0x04);
+    ct->sector_size = nt->sector_size;
+    ct->subch_type  = (nt->sector_size == 2448) ? 0x08 : 0x00;
+    ct->skip        = offset;
+    nrg_set_track_mode(ct, nt->mode);
+
+    /*
+       Index 0 is the pre-gap and index 1 the track start. Further indexes
+       come from the cue sheet and are kept if they are in order and inside
+       the track; each index runs up to the next one that is kept.
+     */
+    bounds[0] = first_lba;
+    bounds[1] = index1;
+    for (int j = 2; j < 100; j++) {
+        bounds[j] = -1;
+        if ((cue != NULL) && has_cue[j] && (cue[j] > bounds[last]) &&
+            (cue[j] < (first_lba + sectors))) {
+            bounds[j] = cue[j];
+            last      = j;
+        }
+    }
+    ct->max_index = last;
+
+    for (int j = 0; j <= last; j++) {
+        track_index_t *ci    = &(ct->idx[j]);
+        const int64_t  start = bounds[j];
+        int64_t        end   = first_lba + sectors;
+
+        if ((j >= 2) && (start < 0))
+            continue;
+
+        for (int k = j + 1; k <= last; k++)
+            if ((k < 2) || (bounds[k] >= 0)) {
+                end = bounds[k];
+                break;
+            }
+
+        if (end <= start)
+            continue;
+
+        ci->type        = INDEX_NORMAL;
+        ci->file        = tf;
+        ci->start       = start + 150;
+        ci->length      = end - start;
+        ci->file_start  = start - first_lba;
+        ci->file_length = ci->length;
+    }
+
+    if (audio)
+        img->has_audio = 1;
+    else {
+        img->has_data = 1;
+        if (nt->sector_size != COOKED_SECTOR_SIZE)
+            nrg_detect_data_mode(ct, tf, offset + (uint64_t) (index1 - first_lba) * nt->sector_size);
+    }
+
+    return ct;
+}
+
+static int
+image_load_nrg(cd_image_t *img, const char *nrgfile)
+{
+    nrg_t        *nrg      = calloc(1, sizeof(nrg_t));
+    track_file_t *tf       = NULL;
+    FILE         *fp       = plat_fopen(nrgfile, "rb");
+    int           error    = 0;
+    int           ok;
+    int           built    = 0;
+    int           toc      = -1;
+    int64_t       next_lba = 0;
+    uint8_t       sess_of[NRG_MAX_TRACKS];
+
+    if ((nrg == NULL) || (fp == NULL)) {
+        if (fp != NULL)
+            fclose(fp);
+        free(nrg);
+        return 0;
+    }
+
+    nrg->disc_type = -1;
+    ok             = nrg_parse_chunks(nrg, fp);
+    fclose(fp);
+
+    if (ok && (nrg->tracks_num > 0))
+        tf = bin_init(0, nrgfile, &error);
+
+    ok = ok && (tf != NULL);
+
+    /*
+       Session boundaries come from SINF. Without one, or with only one (which
+       MagicISO writes for discs with more than 15 tracks), all tracks are in
+       the first session. Tracks beyond the last SINF go to the last session.
+     */
+    if (ok) {
+        int session = 1;
+        int sinf    = 0;
+        int left    = (nrg->sessions_num > 1) ? (int) nrg->session_tracks[0] : nrg->tracks_num;
+
+        for (int i = 0; i < nrg->tracks_num; i++) {
+            if (left <= 0) {
+                while (((sinf + 1) < nrg->sessions_num) && (left <= 0))
+                    left = nrg->session_tracks[++sinf];
+                if ((left > 0) && (i > 0))
+                    session++;
+                else
+                    left = nrg->tracks_num;
+            }
+            sess_of[i] = session;
+            left--;
+        }
+    }
+
+    img->tracks_num = 0;
+    img->tracks     = NULL;
+
+    for (int i = 0; ok && (i < nrg->tracks_num); i++) {
+        const nrg_track_t *nt         = &(nrg->tracks[i]);
+        const uint8_t      session    = sess_of[i];
+        const int          sess_first = (i == 0) || (sess_of[i - 1] != session);
+        const int          seq        = i + 1;
+        const uint64_t     ss         = nt->sector_size;
+        int64_t            cue[100];
+        uint8_t            has_cue[100] = { 0 };
+        int                ctl        = -1;
+        uint64_t           offset     = nt->offset;
+        uint64_t           length     = nt->length;
+        int64_t            first_lba;
+        int64_t            index1;
+
+        for (int j = 0; j < nrg->cues_num; j++) {
+            const nrg_cue_t *c = &(nrg->cues[j]);
+            if ((c->track == seq) && (c->index <= 99)) {
+                cue[c->index]     = c->lba;
+                has_cue[c->index] = 1;
+                ctl               = c->ctl_adr >> 4;
+            }
+        }
+
+        /*
+           Where the track would start without a cue sheet: right after the
+           previous one, or after the lead-out and lead-in for a new session.
+         */
+        if (sess_first && (session > 1))
+            next_lba += ((session == 2) ? 6750 : 2250) + 4500;
+
+        if (!nt->tao) {
+            const int64_t pregap = nt->pregap / ss;
+
+            if (has_cue[1])
+                index1 = cue[1];
+            else
+                index1 = ((session == 1) && sess_first) ? 0 : (next_lba + pregap);
+            first_lba = index1 - pregap;
+        } else if (has_cue[1]) {
+            index1    = cue[1];
+            first_lba = has_cue[0] ? cue[0] : index1;
+        } else if (sess_first) {
+            /* Nero writes 150 sectors of pre-gap before the first track of a session. */
+            const uint64_t pregap = MIN(150ULL, offset / ss);
+
+            index1     = nt->start_lba;
+            first_lba  = index1 - (int64_t) pregap;
+            offset    -= pregap * ss;
+            length    += pregap * ss;
+        } else {
+            first_lba = nt->start_lba;
+            index1    = first_lba + 150;
+        }
+
+        /* Only keep as much of a pre-gap before LBA 0 as fits before the disc starts. */
+        if (first_lba < -150) {
+            const uint64_t skip = (uint64_t) (-150 - first_lba) * ss;
+            if (skip >= length)
+                break;
+            offset   += skip;
+            length   -= skip;
+            first_lba = -150;
+        }
+
+        /* Hidden track: let the first track start at LBA 0. */
+        if ((seq == 1) && (first_lba > 0) && (offset >= ((uint64_t) first_lba * ss))) {
+            offset   -= (uint64_t) first_lba * ss;
+            length   += (uint64_t) first_lba * ss;
+            first_lba = 0;
+        }
+
+        /* The track data has to be before the chunks. */
+        if (offset >= nrg->data_end)
+            break;
+        if ((offset + length) > nrg->data_end)
+            length = nrg->data_end - offset;
+
+        const int64_t sectors = length / ss;
+
+        if (index1 < first_lba)
+            index1 = first_lba;
+        if ((sectors <= 0) || (index1 >= (first_lba + sectors)) || (index1 < 0))
+            break;
+
+        if (sess_first) {
+            if (toc >= 0)
+                nrg_finish_session(img, toc, nrg->disc_type);
+            toc = img->tracks_num;
+            for (int j = 0; j < 3; j++)
+                image_insert_track(img, session, 0xa0 + j);
+        }
+
+        nrg_insert_track(img, tf, session, seq, nt, ctl, offset, first_lba, index1, sectors,
+                         cue, has_cue);
+
+        next_lba = first_lba + sectors;
+        built++;
+    }
+
+    /*
+       MagicISO writes DVD images with a single track whose offsets point past
+       the data: the track then covers everything after the 150 sectors of
+       pre-gap up to the chunks.
+     */
+    if (ok && !built && (nrg->tracks_num == 1) &&
+        !(nrg->data_end % nrg->tracks[0].sector_size) &&
+        ((nrg->data_end / nrg->tracks[0].sector_size) > 150)) {
+        const nrg_track_t *nt = &(nrg->tracks[0]);
+
+        img->tracks_num = 0;
+        toc             = 0;
+        for (int j = 0; j < 3; j++)
+            image_insert_track(img, 1, 0xa0 + j);
+        nrg_insert_track(img, tf, 1, 1, nt, -1, 150ULL * nt->sector_size, 0, 0,
+                         (nrg->data_end / nt->sector_size) - 150, NULL, NULL);
+        built = 1;
+    }
+
+    if (ok && built) {
+        nrg_finish_session(img, toc, nrg->disc_type);
+        ok = nrg_add_session_pointers(img);
+
+        /* Media catalog number, if the DAO chunk has one. */
+        if (strspn((const char *) nrg->upc, "0123456789") >= 13)
+            memcpy(img->mcn, nrg->upc, 13);
+    }
+
+    free(nrg->cues);
+    free(nrg);
+
+    if (!ok || !built) {
+        free(img->tracks);
+        img->tracks     = NULL;
+        img->tracks_num = 0;
+        if (tf != NULL)
+            tf->close(tf);
+        return 0;
+    }
+
     return 1 + !img->has_audio;
 }
 
@@ -2882,17 +3263,6 @@ image_load_cue(cd_image_t *img, const char *cuefile)
 
     const int ret = image_load_cue_fp(img, cuefile, fp);
     fclose(fp);
-    return ret;
-}
-
-static int
-image_load_nrg(cd_image_t *img, const char *nrgfile)
-{
-    FILE *fp = plat_fopen(nrgfile, "rb");
-    if (fp == NULL)
-        return 0;
-
-    const int ret = image_load_nrg_fp(img, fp, nrgfile);
     return ret;
 }
 
@@ -4313,8 +4683,7 @@ image_get_track_info(const void *local, const uint32_t track,
     }
 
     if (ct != NULL) {
-        const uint32_t pos = end ? (ct->idx[1].start + ct->idx[1].length) :
-                                   ct->idx[1].start;
+        const uint32_t pos = end ? image_track_end(ct) : ct->idx[1].start;
 
         ti->number = ct->point;
         ti->attr   = ct->attr;

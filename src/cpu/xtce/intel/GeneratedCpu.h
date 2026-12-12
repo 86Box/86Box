@@ -819,6 +819,8 @@ public:
         esc_ctx_ = ctx;
     }
     bool nmiPending() const { return nmi_pending_; }
+    // The line is high but has not yet been sampled long enough to latch.
+    bool nmiSampling() const { return nmi_line_ && !nmi_pending_ && nmi_samples_ < 2; }
     bool inInterrupt() const { return group_ == interruptGroup; }
     uint8_t currentOpcode() const { return opcode_; }
     void setNmiLine(const bool level) { nmi_line_ = level; }

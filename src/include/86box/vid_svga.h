@@ -495,6 +495,7 @@ extern uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga)
 extern void    bt481_render_24bpp_lowres(svga_t *svga);
 extern void    bt481_render_24bpp_highres(svga_t *svga);
 extern void    bt481_recalctimings(void *priv, svga_t *svga);
+extern void    bt481_ramdac_set_6_8(void *priv, svga_t *svga, int high);
 
 extern void    bt48x_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga);
 extern uint8_t bt48x_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga);
@@ -594,6 +595,7 @@ extern const device_t ibm_rgb528_ramdac_device;
 extern const device_t ch9201_device;
 extern const device_t ch9204_device;
 extern const device_t ics1494m_540_device;
+extern const device_t ics2494m_256_device;
 extern const device_t ics2494an_304_device;
 extern const device_t ics2494an_305_device;
 extern const device_t ics2494an_318_device;

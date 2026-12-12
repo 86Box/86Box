@@ -407,10 +407,26 @@ pc98_ipl_window_offset(uint32_t addr)
     return UINT32_MAX;
 }
 
+pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
+
+/* The BX4 and the Xe10 run the same firmware, so both machines load the one
+ * set under the dump author's getitf98 file names. */
 static void
 pc98_bx4_bank_path(unsigned bank, char *path, size_t len)
 {
     snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
+}
+
+int
+pc98_bx4_banks_available(void)
+{
+    char path[PC98_ROM_PATH_MAX];
+    for (unsigned bank = 0; bank < 8; bank++) {
+        pc98_bx4_bank_path(bank, path, sizeof(path));
+        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
+            return 0;
+    }
+    return 1;
 }
 
 int
@@ -424,13 +440,7 @@ pc98_ipl_available_for_model(pc98_model_t model)
         return pc98_da_ipl_available();
     if (model != PC98_MODEL_BX4)
         return 0;
-    char path[PC98_ROM_PATH_MAX];
-    for (unsigned bank = 0; bank < 8; bank++) {
-        pc98_bx4_bank_path(bank, path, sizeof(path));
-        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
-            return 0;
-    }
-    return 1;
+    return pc98_bx4_banks_available();
 }
 
 uint8_t *

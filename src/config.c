@@ -1386,6 +1386,17 @@ load_network(void)
         sprintf(temp, "net_%02i_slirp_8023_rx", c + 1);
         nc->slirp_8023_rx = (nc->net_type == NET_TYPE_SLIRP) && ini_section_get_int(cat, temp, 0);
 
+        nc->slirp_tftp_path[0] = '\0';
+        nc->slirp_bootfile[0]  = '\0';
+        if (nc->net_type == NET_TYPE_SLIRP) {
+            snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
+            p = ini_section_get_string(cat, temp, "");
+            snprintf(nc->slirp_tftp_path, sizeof(nc->slirp_tftp_path), "%s", p ? p : "");
+            snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
+            p = ini_section_get_string(cat, temp, "");
+            snprintf(nc->slirp_bootfile, sizeof(nc->slirp_bootfile), "%s", p ? p : "");
+        }
+
         sprintf(temp, "net_%02i_secret", c + 1);
         p = ini_section_get_string(cat, temp, NULL);
         strncpy(nc->secret, p ? p : "", sizeof(nc->secret) - 1);
@@ -3513,7 +3524,7 @@ config_load(void)
         load_other_removable_devices(); /* Other removable devices */
         load_other_peripherals();       /* Other peripherals */
         const device_t *capture_device = NULL;
-        if (machine_has_bus(machine, MACHINE_BUS_PCI) && capture_card_type != CAPTURE_CARD_NONE)
+        if ((capture_card_type != CAPTURE_CARD_NONE) && device_is_valid(capture_card_get_device(capture_card_type), machine))
             capture_device = capture_card_get_device(capture_card_type);
         video_input_load_ini(config, machine, gfxcard, capture_device,
                              legacy_ffmpeg, sizeof(legacy_ffmpeg));
@@ -4487,6 +4498,18 @@ save_network(void)
         sprintf(temp, "net_%02i_slirp_8023_rx", c + 1);
         if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_8023_rx)
             ini_section_set_int(cat, temp, 1);
+        else
+            ini_section_delete_var(cat, temp);
+
+        snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
+        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0')
+            ini_section_set_string(cat, temp, nc->slirp_tftp_path);
+        else
+            ini_section_delete_var(cat, temp);
+
+        snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
+        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0' && nc->slirp_bootfile[0] != '\0')
+            ini_section_set_string(cat, temp, nc->slirp_bootfile);
         else
             ini_section_delete_var(cat, temp);
 

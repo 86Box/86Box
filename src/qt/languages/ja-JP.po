@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 19:57+0000\n"
+"PO-Revision-Date: 2026-12-10 13:11+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -184,8 +184,8 @@ msgstr "単色モニター用コントラストを変更"
 msgid "Disable pixel and line doubling"
 msgstr "ピクセルおよびラインの2倍化を無効にする"
 
-msgid "Video capture card"
-msgstr "ビデオキャプチャカード"
+msgid "Video capture card:"
+msgstr "ビデオキャプチャカード:"
 
 msgid "Video input"
 msgstr "ビデオ入力"
@@ -1524,7 +1524,7 @@ msgid "Advanced settings differ from their defaults."
 msgstr ""
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872 マウス"
 
 msgid "External"
 msgstr ""
@@ -5137,9 +5137,6 @@ msgstr ""
 msgid "Executables"
 msgstr ""
 
-msgid "Audio backend:"
-msgstr ""
-
 msgid "Host bridge"
 msgstr ""
 
@@ -6062,7 +6059,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "汎用"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
@@ -6080,7 +6077,7 @@ msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "PC-9861/K RS-232C拡張インターフェースボード"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr ""
@@ -6095,7 +6092,31 @@ msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr ""
 
 msgid "PC-98 Window Accelerator Board"
+msgstr "PC-98ウィンドウアクセラレータボード"
+
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] NEC ウィンドウアクセラレータボードB (PC-9801-85, S3 86c928)"
+
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] NEC ウィンドウアクセラレータボードB3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] NEC ウィンドウアクセラレータボードA2 (PC-9821A-E11, Matrox MGA-II)"
+
+msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
+
+msgid "OPN timer flag compatibility"
+msgstr "OPN タイマーフラグの互換性"
+
+msgid "TFTP folder:"
 msgstr ""
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "NEC ウィンドウアクセラレータボードB3 (PC-9801-96)"
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""

@@ -291,6 +291,42 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME VideoInput.Bt848Audio COMMAND vid_bt848_tests)
 
+    add_executable(vid_philips_tuner_tests
+        vid_philips_tuner_test.c
+        ../../src/video/vid_philips_tuner.c
+        ../../src/video/vid_tv_station.c
+        ../../src/sound/fm_radio.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_philips_tuner_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_philips_tuner_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_philips_tuner_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.PhilipsTuner COMMAND vid_philips_tuner_tests)
+
+    add_executable(vid_tda9850_tests
+        vid_tda9850_test.c
+        ../../src/video/vid_tda9850.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_tda9850_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_tda9850_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_tda9850_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.TDA9850 COMMAND vid_tda9850_tests)
+
     add_executable(vid_msp3405d_tests
         vid_msp3405d_test.c
         ../../src/video/vid_msp3405d.c
@@ -301,4 +337,21 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
+
+    # Bt829A decoder: register model through the 86Box I2C bus, status,
+    # output field size and data, decimation.
+    add_executable(vid_bt829_tests
+        vid_bt829_test.c
+        ../../src/video/vid_bt829.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_bt829_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_bt829_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_bt829_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.Bt829 COMMAND vid_bt829_tests)
 endif()

@@ -15734,7 +15734,7 @@ case 0x7402:
 // -------------------------------------------------------------------------
 case 0x7403:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending() && !repeat_finished_;
     if (interrupt_pending) {
         jumpLocal(5);
     }

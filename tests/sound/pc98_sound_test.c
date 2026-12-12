@@ -1,6 +1,7 @@
 /* Exercise production PC-98 sound board ports and the real ymfm cores.
  * Host adapters capture only I/O, interrupts, mixing and timer scheduling.
  * No sound BIOS or copyrighted rhythm samples are required. */
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +19,8 @@
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/snd_ad1848.h>
+#include <86box/filters.h>
 
 static unsigned checks, failures;
 #define CHECK(x)                                                    \
@@ -35,6 +38,8 @@ joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
+static int         config_switches = 8, config_music_rom;
+static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
 static unsigned    active_count;
@@ -55,9 +60,19 @@ device_get_config_int(const char *name)
         return config_base;
     if (!strcmp(name, "irq"))
         return config_irq;
-    if (!strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
+    if (!strcmp(name, "switches"))
+        return config_switches;
+    if (!strcmp(name, "foot16") || !strcmp(name, "center_left") || !strcmp(name, "center_right"))
+        return 100;
+    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom") || !strcmp(name, "timer_compat"))
         return 0;
     return 4; /* Sound BIOS disabled. */
+}
+int
+device_get_config_hex20(const char *name)
+{
+    CHECK(!strcmp(name, "rom_addr"));
+    return config_music_rom;
 }
 void
 picint_common(uint16_t num, int level, int set, uint8_t *state)
@@ -78,7 +93,14 @@ sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *),
     return priv;
 }
 const int *sound_source_get_pos_ptr(void *src) { return src ? &sound_pos_global : NULL; }
-void       sound_source_remove(void *src) { (void) src; }
+void
+sound_source_remove(void *src)
+{
+    if (src == mix_priv) {
+        mix = NULL;
+        mix_priv = NULL;
+    }
+}
 void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
 void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
 int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
@@ -88,10 +110,16 @@ int        joystick_get_button_count(int type) { return type == TEST_PADDLE ? 1 
 int
 pc98_rom_find_quiet(const char *const *paths, char *out, size_t len)
 {
-    (void) paths;
-    (void) out;
-    (void) len;
+    if (config_music_rom && (strstr(paths[0], "vfz01_00.bin") || strstr(paths[0], "vfz02_00.bin"))) {
+        snprintf(out, len, "%s", paths[0]);
+        return 1;
+    }
     return 0;
+}
+int
+pc98_rom_has_size(const char *path, size_t len)
+{
+    return strstr(path, "vfz") && len == 0x2000;
 }
 int
 rom_load_linear(const char *fn, uint32_t addr, int sz, int off, uint8_t *ptr)
@@ -118,7 +146,13 @@ rom_init(rom_t *rom, const char *fn, uint32_t addr, int sz, int mask, int off, u
 int
 rom_init_interleaved(rom_t *rom, const char *fn1, const char *fn2, uint32_t addr, int sz, int mask, int off, uint32_t flags)
 {
-    (void) fn2;
+    if (config_music_rom) {
+        CHECK(strstr(fn1, "vfz02_00.bin") && strstr(fn2, "vfz01_00.bin"));
+        CHECK(addr == (uint32_t) config_music_rom && sz == 0x4000 && mask == 0x3fff);
+        CHECK(off == 0 && flags == MEM_MAPPING_EXTERNAL);
+        mapped_music_rom = rom;
+        return 0;
+    }
     return rom_init(rom, fn1, addr, sz, mask, off, flags);
 }
 int
@@ -127,6 +161,18 @@ rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, 
     (void) data;
     return rom_init(rom, NULL, addr, sz, mask, 0, flags);
 }
+/* The built-in PCM's CS4231 is 86Box's ad1848 core; record only what the
+ * board's port decoder hands it. */
+double     low_fir_ad1848_coef[SB16_NCoef];
+static int codec_irq = -1, codec_dma = -1;
+void       ad1848_init(ad1848_t *ad1848, uint8_t type) { (void) ad1848; (void) type; }
+void       ad1848_setirq(ad1848_t *ad1848, int irq) { (void) ad1848; codec_irq = irq; }
+void       ad1848_setdma(ad1848_t *ad1848, int dma) { (void) ad1848; codec_dma = dma; }
+uint8_t    ad1848_read(uint16_t addr, void *priv) { (void) priv; return (uint8_t) (0xc0u | addr); }
+void       ad1848_write(uint16_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; }
+void       ad1848_update(ad1848_t *ad1848) { (void) ad1848; }
+void       ad1848_speed_changed(ad1848_t *ad1848) { (void) ad1848; }
+void       ad1848_set_source(ad1848_t *ad1848, void *src) { (void) ad1848; (void) src; }
 const uint8_t *
 pc98_da_cbus_rom(void)
 {
@@ -621,9 +667,197 @@ test_86_joystick(unsigned base_setting, uint16_t port)
     CHECK(active_count == 0 && !ports[port].priv);
 }
 
+static void
+program_music_keys(uint16_t port, const uint8_t keys[8], bool sync)
+{
+    outb(port, 0x80);
+    for (unsigned ch = 0; ch < 8; ++ch) {
+        outb(port, 0x80 | keys[ch]);
+        outb(port, 0xc0 | keys[ch]);
+        outb(port, 0x80 | keys[ch]);
+    }
+    if (sync) {
+        outb(port, 0xc0);
+        outb(port, 0x80);
+    }
+    outb(port, 0);
+}
+
+static int32_t
+stereo_peak(const int32_t *buffer, unsigned start, unsigned end, unsigned channel)
+{
+    int32_t peak = 0;
+    for (unsigned i = start; i < end; ++i) {
+        int32_t magnitude = abs(buffer[2 * i + channel]);
+        if (magnitude > peak)
+            peak = magnitude;
+    }
+    return peak;
+}
+
+static void
+test_music_generator(uint8_t switches, unsigned irq_select)
+{
+    static const unsigned lines[] = { 3, 10, 12, 13 };
+    const uint16_t base = (uint16_t) (((switches & 0xf0) << 6) | ((switches & 0x0f) << 4) | 8);
+    const uint16_t ppi_c = base + 4;
+    const uint16_t mask = base + 0x100;
+    const uint16_t count = base + 0x104;
+    const uint16_t control = base + 0x106;
+    const uint8_t keys[8] = { 0, 0x01, 0x2a, 0, 0, 0x2a, 0, 0 };
+    int32_t pcm[512 * 2] = { 0 };
+
+    config_switches = switches;
+    config_irq = (int) irq_select;
+    config_music_rom = irq_select == 3 ? 0xcc000 : 0;
+    void *dev = pc98_14_device.init(&pc98_14_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    CHECK(!config_music_rom || mapped_music_rom != NULL);
+    CHECK(inb(0x008e) == switches && inb(0x808e) == switches);
+    CHECK(inb(control | 0x4000) == irq_select << 6);
+    CHECK(inb(ppi_c + 1) == 0xff && inb(mask + 1) == 0xff);
+    CHECK(inb(mask) == 0xff);
+
+    outb(base + 6, 0x80);
+    outb(base + 6, 0x0f); /* 8255 bit set/reset can drive CE. */
+    CHECK(inb(ppi_c) == 0x80);
+    outb(base + 6, 0x0e);
+    outb(base, 0xff);
+    outb(base + 2, 0xff);
+    outb(mask + 2, 0x24);
+    CHECK(inb(mask) == 0xdb && inb(mask | 0xc000) == 0xdb);
+    program_music_keys(ppi_c, keys, false);
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 0 && stereo_peak(pcm, 0, 512, 1) == 0);
+
+    program_music_keys(ppi_c, keys, true);
+    outb(base, 0x80); /* Right DAC at half gain. */
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 1500);
+    CHECK(stereo_peak(pcm, 0, 512, 1) == 752);
+
+    memset(pcm, 0, sizeof(pcm));
+    sound_pos_global = 256;
+    outb(base + 2, 0);
+    mix(pcm, 512, mix_priv);
+    sound_pos_global = 0;
+    CHECK(stereo_peak(pcm, 0, 256, 0) == 1500 && stereo_peak(pcm, 256, 512, 0) == 0);
+    CHECK(stereo_peak(pcm, 256, 512, 1) == 752);
+
+    memset(pcm, 0, sizeof(pcm));
+    outb(base, 0);
+    outb(mask, 2); /* CH2 bypasses both envelope DACs. */
+    mix(pcm, 512, mix_priv);
+    CHECK(stereo_peak(pcm, 0, 512, 0) == 1500 && stereo_peak(pcm, 0, 512, 1) == 1500);
+
+    /* Boot ROM initializes this timer to mode 3, divisor 0x0267. */
+    outb(control, 0xb6);
+    outb(count, 0x67);
+    outb(count, 0x02);
+    const unsigned irq = 1u << lines[irq_select];
+    CHECK(irq_lines == irq);
+    advance(600);
+    CHECK(irq_lines == irq);
+    outb(control, 0x80); /* Counter 2 latch holds both halves during reads. */
+    const uint8_t lo = inb(count);
+    advance(800);
+    CHECK(irq_lines == 0);
+    CHECK((lo | (inb(count) << 8)) >= 300);
+    advance(1300);
+    CHECK(irq_lines == irq);
+
+    pc98_14_device.reset(dev);
+    CHECK(irq_lines == 0 && active_count == 0);
+    CHECK(inb(mask) == 0xff);
+    pc98_14_device.close(dev);
+    CHECK(!ports[base].priv && !ports[mask | 0xc000].priv && !ports[0x008e].priv && !mix);
+    mapped_music_rom = NULL;
+    config_music_rom = 0;
+}
+
+static void
+test_pcm_internal_86_id(void)
+{
+    /* PC-9801BX4/PC-9821Xe10 built-in sound with a PC-9801-86 board fitted.
+     * Measured on an Xe10: A460h reads 73h with the sound on and the -86
+     * board's ID with it off.  The harness holds one handler per port, so
+     * the -86 board's A460h handler is called directly. */
+    config_base = 0; /* 188h: ID 4xh. */
+    config_irq  = 3;
+    void *b86   = pc98_86_device.init(&pc98_86_device);
+    CHECK(b86 != NULL);
+    if (!b86)
+        return;
+    const port_t id86 = ports[0xa460];
+    CHECK(id86.priv == b86);
+    ports[0xa460] = (port_t) { 0 };
+
+    void *pcm = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
+    CHECK(pcm != NULL);
+    if (!pcm) {
+        ports[0xa460] = id86;
+        pc98_86_device.close(b86);
+        return;
+    }
+
+    /* Power-on: decoder off, nothing routed, the -86 board owns its ID. */
+    CHECK(codec_irq == 15 && codec_dma == 4);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0x0c24) == 0x1c);
+    CHECK(inb(0xa460) == 0xff && inb(0x0f44) == 0xff && inb(0x0f48) == 0xff);
+    CHECK(id86.read(0xa460, b86) == 0x40);
+
+    /* Decoder on, as the ITF leaves it (0C24h = C1h): ID 73h, -86 off the bus. */
+    outb(0x0c24, 0xc1);
+    CHECK(inb(0x0c24) == 0xdd);
+    CHECK(pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0xa460) == 0x73 && inb(0x0f48) == 0xa2);
+    CHECK(id86.read(0xa460, b86) == 0xff);
+    CHECK((inb(0xa460) & id86.read(0xa460, b86)) == 0x73); /* What the guest sees. */
+    CHECK(inb(0x0f44) == 0xc0 && inb(0x0f47) == 0xc3);     /* CS4231 at +4..+7. */
+
+    /* INT5 and DMA channel 3, the factory setting. */
+    outb(0x0f40, 0x23);
+    CHECK(inb(0x0f40) == 0x23 && codec_irq == 12 && codec_dma == 3);
+
+    /* Writes to A460h still reach the -86 board (OPNA extended mode); its
+     * ID reads 41h below once the built-in sound lets go of the port. */
+    id86.write(0xa460, 0x01, b86);
+
+    /* Move the ID to B460h: A460h is the -86 board's again. */
+    outb(0x0c24, 0xe1);
+    outb(0x0c2b, 0x60);
+    outb(0x0c2d, 0xb4);
+    CHECK(inb(0x0c2b) == 0x60 && inb(0x0c2d) == 0xb4);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460) && pc98_pcm_internal_claims_port(0xb460));
+    CHECK(!ports[0xa460].priv && inb(0xb460) == 0x73);
+    CHECK(id86.read(0xa460, b86) == 0x41);
+    outb(0x0c2b, 0x60);
+    outb(0x0c2d, 0xa4);
+    CHECK(pc98_pcm_internal_claims_port(0xa460) && !ports[0xb460].priv);
+
+    /* Decoder off (0C24h = 41h, the setting off): the -86 board answers. */
+    outb(0x0c24, 0x41);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(inb(0xa460) == 0xff && id86.read(0xa460, b86) == 0x41);
+
+    pc98_pcm_internal_device.close(pcm);
+    CHECK(!pc98_pcm_internal_claims_port(0xa460));
+    CHECK(!ports[0xa460].priv && !ports[0x0f40].priv && !ports[0x0f48].priv);
+    CHECK(!ports[0x0c24].priv && !ports[0x0c2b].priv && !ports[0x0c2d].priv);
+    CHECK(id86.read(0xa460, b86) == 0x41);
+    ports[0xa460] = id86;
+    pc98_86_device.close(b86);
+    CHECK(!ports[0xa460].priv && active_count == 0);
+}
+
 int
 main(void)
 {
+    for (unsigned irq = 0; irq < 4; ++irq)
+        test_music_generator(irq & 1 ? 0x9a : 8, irq);
     for (unsigned base = 0; base < 2; base++)
         for (unsigned irq = 0; irq < 4; irq++)
             test_speak(base, irq);
@@ -632,6 +866,7 @@ main(void)
     test_86_pcm_clock();
     test_86_pcm_irq();
     test_86_internal();
+    test_pcm_internal_86_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */

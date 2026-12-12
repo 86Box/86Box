@@ -23,7 +23,7 @@
 #include <86box/86box.h>
 #include <86box/hdd.h>
 
-unsigned int hdd_table[128][3] = {
+unsigned int hdd_table[HDD_TABLE_COUNT + 1][3] = {
   // clang-format off
     {  306,  4, 17 }, /* 0 - 7 */
     {  615,  2, 17 },
@@ -167,6 +167,14 @@ unsigned int hdd_table[128][3] = {
     { 1036, 16, 63 },
     { 1120, 16, 59 },
     { 1054, 16, 63 },
+
+    {  609,  8, 17 }, /* 127-133 */
+    { 1221,  8, 17 },
+    { 1813,  8, 17 },
+    { 2457,  8, 17 },
+    { 3518,  8, 17 },
+    { 4897,  8, 17 },
+    { 7539,  8, 17 },
     {    0,  0,  0 }
   // clang-format on
 };
@@ -674,7 +682,12 @@ hdd_preset_t hdd_speed_presets[] = {
     { .name = "[ATA-4] Seagate Medalist 9140 Pro",                .internal_name = "ST39140A",                         .model = "ST39140A",                                                    .tracks = 17662, .hpc = 16, .spt = 63, .zones = 16, .avg_spt = 295, .heads =  8, .rpm = 7200,  .full_stroke_ms = 21, .track_seek_ms = 2,   .rcache_num_seg = 16, .rcache_seg_size =  512, .max_multiple = 32 },
     { .name = "[ATA-4] Seagate Medalist 13030",                   .internal_name = "ST313030A",                        .model = "ST313030A",                                                   .tracks = 25232, .hpc = 16, .spt = 63, .zones = 16, .avg_spt = 290, .heads =  6, .rpm = 5400,  .full_stroke_ms = 16, .track_seek_ms = 1.5, .rcache_num_seg = 16, .rcache_seg_size =  512, .max_multiple = 32 },
     { .name = "[ATA-4] Seagate Medalist 17240",                   .internal_name = "ST317240A",                        .model = "ST317240A",                                                   .tracks = 33416, .hpc = 16, .spt = 63, .zones = 16, .avg_spt = 290, .heads =  8, .rpm = 5400,  .full_stroke_ms = 16, .track_seek_ms = 1.5, .rcache_num_seg = 16, .rcache_seg_size =  512, .max_multiple = 32 },
+    { .name = "[ATA-4] Toshiba MK1016GAP",                        .internal_name = "MK1016GAP",                        .model = "TOSHIBA MK1016GAP",                                           .tracks = 19485, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  2, .rpm = 4200,  .full_stroke_ms = 13, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
+    { .name = "[ATA-4] Toshiba MK1214GAP",                        .internal_name = "MK1214GAP",                        .model = "TOSHIBA MK1214GAP",                                           .tracks = 23392, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  2, .rpm = 4200,  .full_stroke_ms = 13, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
+    { .name = "[ATA-4] Toshiba MK2016GAP",                        .internal_name = "MK2016GAP",                        .model = "TOSHIBA MK2016GAP",                                           .tracks = 38760, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  4, .rpm = 4200,  .full_stroke_ms = 13, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
     { .name = "[ATA-4] Toshiba MK4006MAV",                        .internal_name = "MK4006MAV",                        .model = "TOSHIBA MK4006MAV",                                           .tracks =  7944, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  6, .rpm = 4200,  .full_stroke_ms = 25, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
+    { .name = "[ATA-4] Toshiba MK6014MAP",                        .internal_name = "MK6014MAP",                        .model = "TOSHIBA MK6014MAP",                                           .tracks = 12416, .hpc = 15, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  2, .rpm = 4200,  .full_stroke_ms = 13, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
+    { .name = "[ATA-4] Toshiba MK6411MAT",                        .internal_name = "MK6411MAT",                        .model = "TOSHIBA MK6411MAT",                                           .tracks = 13424, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 230, .heads =  4, .rpm = 4200,  .full_stroke_ms = 24, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 32 },
     { .name = "[ATA-4] Western Digital Caviar 14300",             .internal_name = "AC14300",                          .model = "WDC AC14300R",                                                .tracks =  8912, .hpc = 15, .spt = 63, .zones =  8, .avg_spt = 195, .heads =  2, .rpm = 5400,  .full_stroke_ms = 21, .track_seek_ms = 5.5, .rcache_num_seg =  8, .rcache_seg_size =  512, .max_multiple = 16 },
     { .name = "[ATA-4] Western Digital Caviar 23200",             .internal_name = "AC23200",                          .model = "WDC AC23200L",                                                .tracks =  6296, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 210, .heads =  4, .rpm = 5400,  .full_stroke_ms = 21, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  256, .max_multiple = 16 },
     { .name = "[ATA-4] Western Digital Caviar 24300",             .internal_name = "AC24300",                          .model = "WDC AC24300L",                                                .tracks =  8354, .hpc = 16, .spt = 63, .zones =  8, .avg_spt = 210, .heads =  4, .rpm = 5400,  .full_stroke_ms = 21, .track_seek_ms = 3,   .rcache_num_seg =  8, .rcache_seg_size =  256, .max_multiple = 16 },

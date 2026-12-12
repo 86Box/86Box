@@ -9,6 +9,9 @@
 #include <86box/version.h>
 
 #include "sdl_osd.h"
+#ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui_sbar.h"
+#endif
 
 int
 ui_msgbox(int flags, char *message)
@@ -129,7 +132,9 @@ ui_sb_update_tip(UNUSED(int arg))
 void
 ui_sb_update_panes(void)
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_update_panes();
+#endif
 }
 
 void
@@ -141,25 +146,37 @@ ui_sb_update_text(void)
 void
 ui_sb_set_text(UNUSED(char *wstr))
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_STATUS, wstr);
+#endif
 }
 
 void
 ui_sb_bugui(UNUSED(char *str))
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_BUGUI, str);
+#endif
 }
 
 void
 ui_sb_set_ready(UNUSED(int ready))
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    /* As in Qt: not ready clears the debug and status texts. */
+    if (ready == 0) {
+        sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_BUGUI, NULL);
+        sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_STATUS, NULL);
+    }
+#endif
 }
 
 void
 ui_sb_mt32lcd(UNUSED(char *str))
 {
-    /* No-op. */
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_set_text(SDL_UI_SBAR_TEXT_MT32LCD, str);
+#endif
 }
 
 extern void update_mouse_msg(void);

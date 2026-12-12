@@ -541,6 +541,7 @@ static const device_t pc9801bx4_motherboard_device = {
 int
 machine_pc9801bx4_init(const machine_t *model)
 {
+    pc98_board_variant = PC98_VARIANT_BX4;
     if (!bios_only)
         pclog("[PC98] BX4 experimental: running supplied BX4 firmware; PMC is not "
               "implemented; onboard IDE uses the Ap2 model\n");
@@ -565,6 +566,79 @@ machine_pc9801bx4_init(const machine_t *model)
     if (!video)
         return 0;
     device_add_params(&pc9801bx4_motherboard_device, video);
+    device_add(&pc9801bx4_cache_device);
+    if (model->ide_device)
+        device_add(model->ide_device);
+    if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return 1;
+}
+
+/* PC-9821Xe10: the BX4's firmware (the same eight flash banks) on a board
+ * without a PCI bus or onboard GD5430, an Am486DX4 that resets with the DX2
+ * signature 0432h, the 063Dh strap that makes the ITF call it a DX4, and a
+ * 2nd CCU.  Measured on a real machine by the MiSTer PC-9821 core
+ * (github.com/doublej472/MiSTer_PC9821, docs/user/hardware.md,
+ * docs/pc9821-port-status.md, docs/probes/PORTS.TXT). */
+const device_t pc9821xe10_device = {
+    .name          = "NEC PC-9821Xe10",
+    .internal_name = "pc9821xe10",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pc9801bx4_config
+};
+
+static const device_t pc9821xe10_motherboard_device = {
+    .name          = "NEC PC-9821Xe10 motherboard (experimental)",
+    .internal_name = "pc9821xe10_motherboard",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = 0,
+    .init          = pc98_mb_init,
+    .close         = pc98_mb_close,
+    .reset         = pc98_mb_reset,
+    .available     = NULL,
+    .speed_changed = pc98_mb_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Whether COM slot port (0-based) has a serial port behind it on PC-98
+ * machine m: COM1 is the built-in 8251, COM2 and COM3 the two channels of a
+ * PC-9861K board, and COM4 the PC-9821Xe10's 2nd CCU (m_pc98.c), which no
+ * other board has.  The Ports settings grey out the rest. */
+int
+machine_pc98_com_available(int m, int port)
+{
+    if ((port >= 0) && (port < 3))
+        return 1;
+    return (port == 3) && (machines[m].init == machine_pc9821xe10_init);
+}
+
+int
+machine_pc9821xe10_init(const machine_t *model)
+{
+    pc98_board_variant = PC98_VARIANT_XE10;
+    if (!bios_only)
+        pclog("[PC98] Xe10 experimental: running supplied Xe10 firmware; PMC is not "
+              "implemented\n");
+    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
+        return 0;
+    if (bios_only)
+        return 1;
+
+    /* No PCI bus: 0CF8h-0CFFh float, and the BIOS then takes its non-PCI IDE
+     * path (the MiSTer core removed a host bridge for that reason). */
+    void *video = device_add(model->vid_device);
+    if (!video)
+        return 0;
+    device_add_params(&pc9821xe10_motherboard_device, video);
     device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);

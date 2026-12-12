@@ -445,8 +445,13 @@ pc98_86_pcm_in(uint16_t port, void *priv)
             /*
              * Board ID.  Bit 4 reflects the port base, and the low two bits
              * read back the OPNA mask register.  4x means "PC-9801-86 at
-             * 188h", which is what drivers look for.
+             * 188h", which is what drivers look for.  On the PC-9801BX4 and
+             * PC-9821Xe10 the built-in sound's ID takes the port while it is
+             * on (A460h reads 73h with an -86 board fitted), so stay off the
+             * bus then.
              */
+            if (pc98_pcm_internal_claims_port(0xa460u))
+                return 0xffu;
             return (uint8_t) (0x40u | ((dev->base == 0x0288u) ? 0x10u : 0x00u) | dev->id_mask);
 
         case 0xa466u:
@@ -671,6 +676,7 @@ pc98_86_init(const device_t *info)
         free(dev);
         return NULL;
     }
+    pc98_opn_set_timer_compat(dev->opn, device_get_config_int("timer_compat"));
 
     dev->src_fm = sound_source_add_stream(I_NORMAL, pc98_86_get_buffer, dev);
     sound_source_set_label(dev->src_fm, "FM");
@@ -837,6 +843,17 @@ static const device_config_t pc98_86_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name        = "",
+        .description = "Compatibility",
+        .type        = CONFIG_ADVANCED
+    },
+    {
+        .name        = "timer_compat",
+        .description = "OPN timer flag compatibility",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -855,6 +872,21 @@ const device_t pc98_86_device = {
     .config        = pc98_86_config
 };
 
+static const device_config_t pc98_86_internal_config[] = {
+    {
+        .name        = "",
+        .description = "Compatibility",
+        .type        = CONFIG_ADVANCED
+    },
+    {
+        .name        = "timer_compat",
+        .description = "OPN timer flag compatibility",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 const device_t pc98_86_internal_device = {
     .name          = "NEC PC-9801-86",
     .internal_name = "pc9821_sound",
@@ -862,5 +894,6 @@ const device_t pc98_86_internal_device = {
     .local         = PC98_86_ONBOARD,
     .init          = pc98_86_init,
     .close         = pc98_86_close,
-    .reset         = pc98_86_reset
+    .reset         = pc98_86_reset,
+    .config        = pc98_86_internal_config
 };
