@@ -557,6 +557,7 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     fdc->dma_ch = 2;
     fdc->fifo_p = fifo16_init();
     timer_add(&fdc->timer, fdc_callback, fdc, 0);
+    timer_add(&fdc->reset_timer, fdc_reset_poll, fdc, 0);
     board->fdc = fdc;
     board->dsw3 = PC98_VX_DSW3_DEFAULT;
     timer_add(&board->seek_irq_timer[0], pc98_seek_irq_640_tick, board, 0);
@@ -566,6 +567,7 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     pc98_mb_reset(board);
     fdd_reset(); /* Actual startup ordering: media timers come after the board. */
     fire(&fdc->timer);
+    fire(&fdc->reset_timer);
 }
 
 static void
@@ -726,6 +728,7 @@ test_fixed_port_selection(void)
         pc98_mb_reset(&b);
         fdc_reset(&f);
         fire(&f.timer);
+        fire(&f.reset_timer);
 
         const unsigned dip = 4u | (bank << 3);
         CHECK((fdc_in(0xbe, &b) & 0x0f) == dip);
@@ -828,6 +831,7 @@ test_specify_dma_mode(void)
         fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
         fdc_out(bank ? 0x94 : 0xcc, 0, &b);
         fire(&f.timer);
+        fire(&f.reset_timer);
         const uint8_t dma_specify[] = { 0x03, 0xef, 0x02 };
         command(&b, bank, dma_specify, sizeof(dma_specify));
         CHECK(f.dma == bank); /* 640KB gate is off; 1MB gate is connected. */
@@ -962,6 +966,7 @@ test_reset_routes(void)
         CHECK(f.stat == 0);
         fdc_out(ctrl, 0, &b);
         fire(&f.timer);
+        fire(&f.reset_timer);
         CHECK(f.stat == 0x80);
         CHECK(f.reset_stat == 4); /* Reset notifications do not count installed drives. */
         CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
@@ -989,9 +994,10 @@ test_reset_across_identities(void)
             select_bank(&b, !bank);
             fdc_out(release_port, 0, &b);
             CHECK(f.dor & 4);
-            CHECK(timer_is_enabled(&f.timer));
+            CHECK(timer_is_enabled(&f.reset_timer));
             CHECK(f.dma_ch == (bank ? 3 : 2) && f.irq == (bank ? 10 : 11));
             fire(&f.timer);
+            fire(&f.reset_timer);
             CHECK(f.stat == 0x80 && f.reset_stat == 4);
             CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
             CHECK(!drq[2] && !drq[3]);
@@ -1019,6 +1025,7 @@ test_machine_reset_order(void)
         pc98_mb_reset(&b); /* device_reset_all visits the board before its FDC. */
         fdc_reset(&f);
         fire(&f.timer);
+        fire(&f.reset_timer);
         CHECK((fdc_in(0xbe, &b) & 3) == 0);
         CHECK(f.rate == 2 && f.bit_rate == 250);
         CHECK(f.densel_polarity == 0);
@@ -1093,6 +1100,7 @@ test_recalibrate_after_reset(void)
             fdc_out(bank ? 0x94 : 0xcc, 0x80, &b);
             fdc_out(bank ? 0x94 : 0xcc, 0, &b);
             fire(&f.timer);
+            fire(&f.reset_timer);
             CHECK(fdd_current_track(&drives[unit]) == 16);
             CHECK(f.pcn[unit] == 0);
             const uint8_t recal[] = { 0x07, (uint8_t) unit };

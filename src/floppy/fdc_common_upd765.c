@@ -296,6 +296,7 @@ static void
 fdc_pc98_abort(fdc_t *fdc)
 {
     timer_disable(&fdc->timer);
+    timer_disable(&fdc->reset_timer);
     if (fdc->irq != 0xff)
         picintc(1 << fdc->irq);
     dma_set_drq(fdc->dma_ch, 0);
@@ -1060,6 +1061,28 @@ fdc_sis(fdc_t *fdc)
     fdc->paramstogo = 2;
 }
 
+/* The interrupt after a reset comes from the 765's READY poll, which visits
+   the drives once every 1.024 ms (MAME's uPD765 polls on the same period).
+   NEC's PC-98 Windows 95 floppy driver (HSFLOP.PDR) resets the FDC, sends
+   SPECIFY and only then waits for that interrupt.  Raised 8 us after the
+   reset, it arrived in the middle of SPECIFY, before the driver had a request
+   for it, and the driver jumped through a null request (exception 0E at
+   FD8008F0, the real-mode INT 2 vector).  On the command timer, a SPECIFY
+   could also replace it.  PC-98 therefore raises it on its own timer, one
+   poll period after the reset. */
+#define FDC_PC98_READY_POLL_US 1024
+
+static void
+fdc_reset_poll(void *priv)
+{
+    fdc_t *fdc = (fdc_t *) priv;
+
+    fdc_int(fdc, 1);
+    fdc->fintr = 0;
+    memset(fdc->pcn, 0x00, 4 * sizeof(uint16_t));
+    fdc->reset_stat = 4;
+}
+
 static void
 fdc_soft_reset(fdc_t *fdc)
 {
@@ -1070,8 +1093,14 @@ fdc_soft_reset(fdc_t *fdc)
         timer_set_delay_u64(&fdc->timer, 1000 * TIMER_USEC);
         fdc->interrupt = -5;
     } else {
-        timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
-        fdc->interrupt = -1;
+        if (fdc->flags & FDC_FLAG_PC98) {
+            timer_disable(&fdc->timer);
+            fdc->interrupt = 0;
+            timer_set_delay_u64(&fdc->reset_timer, FDC_PC98_READY_POLL_US * TIMER_USEC);
+        } else {
+            timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
+            fdc->interrupt = -1;
+        }
 
         fdc->perp &= 0xfc;
 
@@ -3411,6 +3440,7 @@ fdc_close(void *priv)
     /* Stop timers. */
     timer_disable(&fdc->watchdog_timer);
     timer_disable(&fdc->timer);
+    timer_disable(&fdc->reset_timer);
 
     /* Detaching a native controller must also release its bus outputs. */
     if (fdc->flags & FDC_FLAG_PC98) {
@@ -3475,6 +3505,7 @@ fdc_init(const device_t *info)
     fdc->fifo_p = (void *) fifo16_init();
 
     timer_add(&fdc->timer, fdc_callback, fdc, 0);
+    timer_add(&fdc->reset_timer, fdc_reset_poll, fdc, 0);
 
     fdc_reset(fdc);
 

@@ -205,6 +205,7 @@ typedef struct fdc_t {
 
     pc_timer_t timer;
     pc_timer_t watchdog_timer;
+    pc_timer_t reset_timer; /* PC-98: the READY poll interrupt after a reset */
 
     void *fdd[4];
 
