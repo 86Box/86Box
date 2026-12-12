@@ -4237,12 +4237,20 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 virge->s3d.dest_l = virge->s3d.plxstart;
             virge->s3d.h   = virge->s3d.pycnt & 0x7ff;
             virge->s3d.rop = (virge->s3d.cmd_set >> 17) & 0xff;
+            /* Every part of a polygon starts at Y START, unlike the books say (measured on a ViRGE/VX). */
+            virge->s3d.dest_y = virge->s3d.pystart;
             while (virge->s3d.h) {
                 int x    = virge->s3d.dest_l >> 20;
                 int xend = virge->s3d.dest_r >> 20;
-                int y    = virge->s3d.pystart & 0x7ff;
+                int y    = virge->s3d.dest_y;
                 int xdir = (x < xend) ? 1 : -1;
-                do {
+
+                /* The right-hand pixel of the two edges isn't drawn. */
+                if (xdir < 0) {
+                    x--;
+                    xend--;
+                }
+                while (x != xend) {
                     uint32_t dest_addr = virge->s3d.dest_base + (x * x_mul) + (y * virge->s3d.dest_str);
                     uint32_t source    = 0;
                     uint32_t dest      = 0;
@@ -4262,12 +4270,12 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                     }
 
                     x = (x + xdir) & 0x7ff;
-                } while (x != (xend + xdir));
+                }
 
                 virge->s3d.dest_l += virge->s3d.pldx;
                 virge->s3d.dest_r += virge->s3d.prdx;
                 virge->s3d.h--;
-                virge->s3d.pystart = (virge->s3d.pystart - 1) & 0x7ff;
+                virge->s3d.dest_y = (virge->s3d.dest_y - 1) & 0x7ff;
             }
             break;
 
