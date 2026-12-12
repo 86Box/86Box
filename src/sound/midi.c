@@ -190,18 +190,33 @@ midi_out_device_init(void)
 #define MIDI_OUT_QUEUE_SIZE 256
 
 /* Outgoing messages are queued and released by an emulated timer, so the
-   emulation thread is paced to the MIDI wire rate without sleeping. */
+   emulation thread is paced to the MIDI wire rate without sleeping.
+   pace_us is the time a message occupies the wire. gap_us is extra time the
+   receiver needs after a SysEx; it only holds back the next SysEx. */
 typedef struct midi_out_entry_t {
     uint8_t      msg[8];
     uint8_t     *sysex;
     unsigned int len;
     double       pace_us;
+    double       gap_us;
 } midi_out_entry_t;
 
 static midi_out_entry_t midi_out_queue[MIDI_OUT_QUEUE_SIZE];
 static unsigned int     midi_out_queue_head = 0;
 static unsigned int     midi_out_queue_count = 0;
 static pc_timer_t       midi_out_timer;
+static uint64_t         midi_out_gap_end = 0;
+
+/* Time left, in 32.32 timer units, before the receiver accepts another SysEx. */
+static uint64_t
+midi_out_gap_left(void)
+{
+    uint64_t cycles = midi_out_gap_end - tsc;
+
+    if (midi_out_gap_end <= tsc || cycles > (1ULL << 40))
+        return 0;
+    return cycles << 32;
+}
 
 static void
 midi_out_dispatch(midi_out_entry_t *e)
@@ -211,6 +226,7 @@ midi_out_dispatch(midi_out_entry_t *e)
             midi_out->m_out_device->play_sysex(e->sysex, e->len);
         free(e->sysex);
         e->sysex = NULL;
+        midi_out_gap_end = tsc + (((uint64_t) ((e->pace_us + e->gap_us) * TIMER_USEC)) >> 32);
     } else if (midi_out->m_out_device->play_msg)
         midi_out->m_out_device->play_msg(e->msg);
 }
@@ -219,6 +235,7 @@ static void
 midi_out_timer_poll(void *priv)
 {
     midi_out_entry_t *e;
+    uint64_t          wait;
 
     if (!midi_out || !midi_out->m_out_device || !midi_out_queue_count) {
         timer_disable(&midi_out_timer);
@@ -226,6 +243,10 @@ midi_out_timer_poll(void *priv)
     }
 
     e = &midi_out_queue[midi_out_queue_head];
+    if (e->sysex && ((wait = midi_out_gap_left()) != 0)) {
+        timer_set_delay_u64(&midi_out_timer, wait);
+        return;
+    }
     midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
     midi_out_queue_count--;
     midi_out_dispatch(e);
@@ -233,10 +254,11 @@ midi_out_timer_poll(void *priv)
 }
 
 static void
-midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, unsigned int sysex_len, double pace_us)
+midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, unsigned int sysex_len, double pace_us, double gap_us)
 {
     midi_out_entry_t  tmp = { 0 };
     midi_out_entry_t *e;
+    uint64_t          wait;
 
     if (sysex) {
         tmp.sysex = (uint8_t *) malloc(sysex_len);
@@ -247,11 +269,17 @@ midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, 
     } else
         memcpy(tmp.msg, msg, msg_len);
     tmp.pace_us = pace_us;
+    tmp.gap_us  = gap_us;
 
-    /* Wire idle: send straight away and start the busy period. */
+    /* A SysEx arriving inside the previous SysEx's gap has to wait for it. */
+    if (sysex && !timer_is_enabled(&midi_out_timer) && !midi_out_queue_count && ((wait = midi_out_gap_left()) != 0))
+        timer_set_delay_u64(&midi_out_timer, wait);
+
+    /* Wire idle: send straight away and start the busy period, if any. */
     if (!timer_is_enabled(&midi_out_timer) && !midi_out_queue_count) {
         midi_out_dispatch(&tmp);
-        timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
+        if (pace_us > 0.0)
+            timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
         return;
     }
 
@@ -484,6 +512,7 @@ void
 midi_raw_out_byte(uint8_t val)
 {
     double pace_us;
+    double wire_us;
 
     if (!midi_out || !midi_out->m_out_device)
         return;
@@ -494,7 +523,7 @@ midi_raw_out_byte(uint8_t val)
     /* Test for a realtime MIDI message */
     if (val >= 0xf8) {
         midi_out->midi_rt_buf[0] = val;
-        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, MIDI_BYTE_US);
+        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, 0.0, 0.0);
         return;
     }
 
@@ -523,14 +552,17 @@ midi_raw_out_byte(uint8_t val)
                     midi_out->midi_sysex_start = plat_get_ticks();
                 }
 
-                /* Pace SysEx to the 31.25 kbaud MIDI rate (10 bits per byte),
-                   with a 40 ms minimum gap between Roland DT1 messages. */
-                pace_us = midi_out->midi_pos * MIDI_BYTE_US;
+                /* The SysEx occupies the wire for its length at 31.25 kbaud
+                   (10 bits per byte). The receiver may need longer to process
+                   it: at least 40 ms between Roland DT1 messages, or the
+                   per-message delay above. That gap only holds back the next SysEx. */
+                wire_us = midi_out->midi_pos * MIDI_BYTE_US;
+                pace_us = wire_us;
                 if ((midi_out->midi_pos > 4) && (midi_out->midi_sysex_data[1] == 0x41) && (midi_out->midi_sysex_data[4] == 0x12) && (pace_us < 40000.0))
                     pace_us = 40000.0;
                 if (midi_out->midi_sysex_start && ((midi_out->midi_sysex_delay * 1000.0) > pace_us))
                     pace_us = midi_out->midi_sysex_delay * 1000.0;
-                midi_out_submit(NULL, 0, midi_out->midi_sysex_data, midi_out->midi_pos, pace_us);
+                midi_out_submit(NULL, 0, midi_out->midi_sysex_data, midi_out->midi_pos, wire_us, pace_us - wire_us);
             }
         }
     }
@@ -548,9 +580,9 @@ midi_raw_out_byte(uint8_t val)
     if (midi_out->midi_cmd_len) {
         midi_out->midi_cmd_buf[midi_out->midi_cmd_pos++] = val;
         if (midi_out->midi_cmd_pos >= midi_out->midi_cmd_len) {
-            /* Short messages are paced to the MIDI wire rate as well. */
-            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0,
-                            midi_out->midi_cmd_len * MIDI_BYTE_US);
+            /* Short messages take no wire time: a burst of them must not delay
+               a note-on past its note-off. They still queue behind a pending SysEx. */
+            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0, 0.0, 0.0);
             midi_out->midi_cmd_pos = 1;
         }
     }
