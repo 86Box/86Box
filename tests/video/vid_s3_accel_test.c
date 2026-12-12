@@ -2170,6 +2170,348 @@ test_bres_readback(void)
     check(port_r(0x92e8) == 0x3ffb, "ERR_TERM after a line: %04X, not 3FFB", port_r(0x92e8));
 }
 
+/* ROPBLT (CMD type 14, Vision868 and Vision968 5.4.3.18) as a real Vision968 draws it: each pixel is the
+   ROP3 code in ROPMIX (D2E8h bits 7-0) applied to the source, the pattern and the destination. The pattern
+   is the 8x8 block at PAT_X/PAT_Y, aligned to the screen (column x & 7, line y & 7), whatever the source;
+   with a mono pattern (ROPMIX bit 8) a pattern pixel that has all the RD_MASK bits gives PAT_FG_COLOR
+   (EEE8h), any other PAT_BG_COLOR (E6E8h). After a CPU source DESTY_AXSTP ends one line below the
+   rectangle, as after a screen source. */
+#define ROP_PAT_X 128
+#define ROP_PAT_Y 8
+
+static uint32_t
+rop3(uint8_t rop, uint32_t p, uint32_t s, uint32_t d)
+{
+    uint32_t r = 0;
+
+    for (int i = 0; i < 8; i++)
+        if (rop & (1 << i))
+            r |= ((i & 4) ? p : ~p) & ((i & 2) ? s : ~s) & ((i & 1) ? d : ~d);
+    return r & depth_mask();
+}
+
+static void
+test_ropblt(void)
+{
+    static const uint8_t rops[]  = { 0x96, 0xb8, 0xf0, 0x5a, 0xca, 0x6c };
+    static const uint8_t mono[8] = { 0xf0, 0x88, 0x84, 0x82, 0x81, 0x41, 0x21, 0x1f };
+    const int            sx = 8, sy = 12, dx = 45, dy = 30, w = 22, h = 13;
+    uint32_t             fg = color();
+    uint32_t             bg = 0x00123456 & depth_mask();
+    uint32_t             want[16][25];
+
+    /* Cases 0-5: screen source, colour pattern; 6-7: screen source, mono pattern; 8: CPU mono source with a
+       mono pattern and ROP B8h, as ELSA's Windows 95 driver draws text (CMD DBB3h). */
+    for (int c = 0; c < 9; c++) {
+        int     monop = c >= 6;
+        int     cpu   = c == 8;
+        uint8_t rop   = (c < 6) ? rops[c] : ((c == 6) ? 0xf0 : 0xb8);
+        char    what[48];
+        int     bad = 0;
+
+        blt_source(0, 0, ROP_PAT_X + 8, 60);
+        if (monop)
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    pix_w(ROP_PAT_X + x, ROP_PAT_Y + y, ((mono[y] << x) & 0x80) ? depth_mask() : 0);
+        for (int y = dy - 1; y <= dy + h; y++)
+            for (int x = dx - 1; x <= dx + w; x++) {
+                uint32_t d = pix(x, y);
+                uint32_t p = pix(ROP_PAT_X + (x & 7), ROP_PAT_Y + (y & 7));
+                uint32_t s = cpu ? (((y - dy) & 1) ? bg : fg) : pix(sx + x - dx, sy + y - dy);
+
+                if (monop)
+                    p = ((mono[y & 7] << (x & 7)) & 0x80) ? fg : bg;
+                want[y - dy + 1][x - dx + 1] = ((x < dx) || (x >= dx + w) || (y < dy) || (y >= dy + h)) ? d : rop3(rop, p, s, d);
+            }
+
+        color_w(0xaee8, 0xffffffff); /* RD_MASK */
+        port_w(0xeaea, ROP_PAT_X);
+        port_w(0xeae8, ROP_PAT_Y);
+        color_w(0xeee8, fg); /* PAT_FG_COLOR */
+        color_w(0xe6e8, bg); /* PAT_BG_COLOR */
+        port_w(0xd2e8, (monop ? 0x100 : 0) | rop);
+        port_w(0x8ee8, dx);
+        port_w(0x8ae8, dy);
+        port_w(0x96e8, w - 1);
+        port_w(0xbee8, h - 1);
+        if (cpu) {
+            port_w(0xbee8, 0xa080); /* the CPU data selects FRGD_MIX or BKGD_MIX */
+            port_w(0xbae8, 0x0020);
+            port_w(0xb6e8, 0x0000);
+            color_w(0xa6e8, fg);
+            color_w(0xa2e8, bg);
+            port_w(0x9ae8, 0xdbb3);
+            for (int y = 0; y < h; y++)
+                for (int i = 0; i < (w + 15) / 16; i++)
+                    port_w(0xe2e8, (y & 1) ? 0x0000 : 0xffff);
+        } else {
+            port_w(0xbee8, 0xa000);
+            port_w(0xbae8, 0x0067); /* source: display memory */
+            port_w(0x86e8, sx);
+            port_w(0x82e8, sy);
+            port_w(0x9ae8, 0xc8f1);
+        }
+        snprintf(what, sizeof(what), "%s source, %s pattern, ROP %02X", cpu ? "CPU mono" : "screen",
+                 monop ? "mono" : "colour", rop);
+        for (int y = dy - 1; y <= dy + h; y++)
+            for (int x = dx - 1; x <= dx + w; x++)
+                if ((pix(x, y) != want[y - dy + 1][x - dx + 1]) && !bad++)
+                    check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want[y - dy + 1][x - dx + 1]);
+        check(port_r(0x8ae8) == dy + h, "%s: DESTY_AXSTP %X, not %X", what, port_r(0x8ae8), dy + h);
+    }
+}
+
+/* Polyline/2-point line (CMD type 9: Vision868 and Vision968 5.4.3.11, Trio32/64 13.3.3.11): a line from
+   CUR_X/CUR_Y to DESTX/DESTY. Measured on a real Vision968: the chip computes the parameters the books
+   give software for a line (MAJ_AXIS_PCNT = MAX, DESTY_AXSTP = 2 * MIN, DESTX_DIASTP = 2 * (MIN - MAX),
+   the error term 1 lower if X goes right: Vision968 ERR_TERM2, p. 2-9), leaves them in those registers,
+   and draws MAX + 1 pixels from start to end, the last one unless CMD bit 2 is set. CUR_X/CUR_Y end on
+   the end point, so a chain draws each joint twice. */
+static void
+polyline_model(int x1, int y1, int x2, int y2, int last_off, int hits[80][120], int16_t *err)
+{
+    int dx  = x2 - x1;
+    int dy  = y2 - y1;
+    int max = MAX(abs(dx), abs(dy));
+    int min = MIN(abs(dx), abs(dy));
+    int e   = 2 * min - max - (dx > 0);
+
+    for (int k = 0; k <= max; k++) {
+        if ((k < max) || !last_off)
+            hits[y1][x1]++;
+        if (k == max)
+            break;
+        if (abs(dy) > abs(dx)) {
+            y1 += (dy < 0) ? -1 : 1;
+            if (e >= 0)
+                x1 += (dx < 0) ? -1 : 1;
+        } else {
+            x1 += (dx < 0) ? -1 : 1;
+            if (e >= 0)
+                y1 += (dy < 0) ? -1 : 1;
+        }
+        e += (e >= 0) ? 2 * (min - max) : 2 * min;
+    }
+    *err = (int16_t) e;
+}
+
+static void
+polyline_check(const char *what, int hits[80][120], uint32_t old)
+{
+    int bad = 0;
+
+    for (int y = 0; y < 80; y++)
+        for (int x = 0; x < 120; x++) {
+            uint32_t want = (hits[y][x] & 1) ? old ^ color() : old;
+
+            if ((pix(x, y) != want) && !bad++)
+                check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want);
+        }
+}
+
+static void
+test_polyline(void)
+{
+    static const int ends[][2] = {
+        { 17,  0   },
+        { 17,  6   },
+        { 17,  17  },
+        { 6,   17  },
+        { 0,   17  },
+        { -6,  17  },
+        { -17, 17  },
+        { -17, 6   },
+        { -17, 0   },
+        { -17, -6  },
+        { -17, -17 },
+        { -6,  -17 },
+        { 0,   -17 },
+        { 6,   -17 },
+        { 17,  -17 },
+        { 17,  -6  },
+        { 0,   0   },
+        { 1,   0   },
+        { -1,  0   },
+        { 0,   -1  }
+    };
+    static const int chain[][2] = {
+        { 90,  20 },
+        { 100, 60 },
+        { 60,  70 },
+        { 30,  50 },
+        { 30,  20 },
+        { 65,  45 }
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+    int16_t  err = 0;
+
+    port_w(0xbee8, 0xa000);
+    port_w(0xbae8, 0x0025); /* FRGD_MIX: FRGD_COLOR, XOR */
+    color_w(0xa6e8, color());
+
+    /* Single segments from (60, 40): pixels, and what the chip leaves in the registers. */
+    for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+        int dx  = ends[i][0];
+        int dy  = ends[i][1];
+        int max = MAX(abs(dx), abs(dy));
+        int min = MIN(abs(dx), abs(dy));
+
+        memset(hits, 0, sizeof(hits));
+        memset(vram, 0x5a, sizeof(vram));
+        polyline_model(60, 40, 60 + dx, 40 + dy, 0, hits, &err);
+        port_w(0x86e8, 60);
+        port_w(0x82e8, 40);
+        port_w(0x8ee8, 60 + dx);
+        port_w(0x8ae8, 40 + dy);
+        port_w(0x9ae8, 0x2811);
+        polyline_check("segment", hits, old);
+        check((port_r(0x86e8) == 60 + dx) && (port_r(0x82e8) == 40 + dy), "segment to %+d,%+d: CUR_X/CUR_Y %u,%u",
+              dx, dy, port_r(0x86e8), port_r(0x82e8));
+        check((port_r(0x96e8) == max) && (port_r(0x8ae8) == 2 * min) && (port_r(0x8ee8) == ((2 * (min - max)) & 0x3fff))
+                  && (port_r(0x92e8) == (err & 0x3fff)),
+              "segment to %+d,%+d: MAJ_AXIS_PCNT %04X, DESTY_AXSTP %04X, DESTX_DIASTP %04X, ERR_TERM %04X", dx, dy,
+              port_r(0x96e8), port_r(0x8ae8), port_r(0x8ee8), port_r(0x92e8));
+    }
+
+    /* A chain: only the next end point and CMD for each further segment; with CMD bit 2 the end points
+       are left out, so the joints are drawn once. */
+    for (int last_off = 0; last_off < 2; last_off++) {
+        int x = 30;
+        int y = 20;
+
+        memset(hits, 0, sizeof(hits));
+        memset(vram, 0x5a, sizeof(vram));
+        port_w(0x86e8, x);
+        port_w(0x82e8, y);
+        for (size_t i = 0; i < sizeof(chain) / sizeof(chain[0]); i++) {
+            polyline_model(x, y, chain[i][0], chain[i][1], last_off, hits, &err);
+            x = chain[i][0];
+            y = chain[i][1];
+            port_w(0x8ee8, x);
+            port_w(0x8ae8, y);
+            port_w(0x9ae8, 0x2811 | (last_off ? 0x0004 : 0));
+        }
+        polyline_check(last_off ? "chain, CMD bit 2 = 1" : "chain", hits, old);
+    }
+}
+
+/* Polygon fill solid (CMD type 3: Vision868 and Vision968 5.4.3.12, Trio32/64 13.3.3.12) as a real
+   Vision968 draws it: each edge is stepped like a polyline segment (see test_polyline), and each row is
+   filled from the last pixel the left edge draws on it to the last pixel the right edge draws on it, if
+   that is further right. The bottom row isn't filled. Commands as in the books' table: each CMD fills
+   down to the first end point an edge reaches, then that edge (or both) gets its next end point. */
+typedef struct {
+    int n;
+    int pt[5][2];
+} poly_edge_t;
+
+static void
+polygon_edge_ends(const poly_edge_t *e, int last[80])
+{
+    int16_t err;
+    int     hits[80][120];
+
+    for (int y = 0; y < 80; y++)
+        last[y] = -1;
+    for (int i = 0; i + 1 < e->n; i++) {
+        int x1 = e->pt[i][0], y1 = e->pt[i][1], x2 = e->pt[i + 1][0], y2 = e->pt[i + 1][1];
+
+        memset(hits, 0, sizeof(hits));
+        polyline_model(x1, y1, x2, y2, 0, hits, &err);
+        /* The last pixel on a row in drawing order: X steps one way along the whole segment. */
+        for (int y = 0; y < 80; y++)
+            for (int x = (x2 >= x1) ? 0 : 119; (x2 >= x1) ? (x < 120) : (x >= 0); x += (x2 >= x1) ? 1 : -1)
+                if (hits[y][x])
+                    last[y] = x;
+    }
+}
+
+static void
+polygon_draw(const poly_edge_t *l, const poly_edge_t *r, uint16_t cmd)
+{
+    int i = 1;
+    int j = 1;
+
+    port_w(0x86e8, l->pt[0][0]);
+    port_w(0x82e8, l->pt[0][1]);
+    port_w(0x8ee8, l->pt[1][0]);
+    port_w(0x8ae8, l->pt[1][1]);
+    port_w(0x86ea, r->pt[0][0]);
+    port_w(0x82ea, r->pt[0][1]);
+    port_w(0x8eea, r->pt[1][0]);
+    port_w(0x8aea, r->pt[1][1]);
+    port_w(0x9ae8, cmd);
+    while ((i < l->n - 1) || (j < r->n - 1)) {
+        int yl = l->pt[i][1];
+        int yr = r->pt[j][1];
+
+        if ((yl <= yr) && (i < l->n - 1)) {
+            i++;
+            port_w(0x8ee8, l->pt[i][0]);
+            port_w(0x8ae8, l->pt[i][1]);
+        }
+        if ((yr <= yl) && (j < r->n - 1)) {
+            j++;
+            port_w(0x8eea, r->pt[j][0]);
+            port_w(0x8aea, r->pt[j][1]);
+        }
+        port_w(0x9ae8, cmd);
+    }
+}
+
+static void
+test_polygon(void)
+{
+    static const poly_edge_t shapes[][2] = {
+        { { 4, { { 50, 14 }, { 30, 40 }, { 38, 54 }, { 26, 66 } } }, { 4, { { 50, 14 }, { 80, 24 }, { 90, 46 }, { 60, 66 } } } },
+        { { 2, { { 60, 14 }, { 28, 66 } } },                         { 2, { { 60, 14 }, { 92, 66 } } }                         },
+        { { 2, { { 30, 16 }, { 60, 66 } } },                         { 2, { { 90, 16 }, { 60, 66 } } }                         },
+        { { 2, { { 45, 18 }, { 25, 62 } } },                         { 2, { { 75, 18 }, { 95, 62 } } }                         },
+        { { 2, { { 58, 12 }, { 54, 68 } } },                         { 2, { { 62, 12 }, { 67, 68 } } }                         },
+        { { 3, { { 60, 12 }, { 30, 40 }, { 60, 68 } } },             { 3, { { 60, 12 }, { 90, 40 }, { 60, 68 } } }             },
+        { { 2, { { 90, 14 }, { 25, 66 } } },                         { 2, { { 96, 14 }, { 50, 66 } } }                         },
+        { { 2, { { 60, 20 }, { 60, 60 } } },                         { 2, { { 60, 20 }, { 60, 60 } } }                         },
+    };
+    uint32_t old = 0x5a5a5a5a & depth_mask();
+    int      hits[80][120];
+
+    port_w(0xbee8, 0xa000);
+    color_w(0xa6e8, color());
+    for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++)
+        for (int xor = 0; xor < 2; xor++) {
+            int  left[80];
+            int  right[80];
+            char what[32];
+
+            polygon_edge_ends(&shapes[s][0], left);
+            polygon_edge_ends(&shapes[s][1], right);
+            memset(hits, 0, sizeof(hits));
+            for (int y = 0; y < shapes[s][0].pt[shapes[s][0].n - 1][1]; y++)
+                if ((left[y] >= 0) && (right[y] >= 0))
+                    for (int x = left[y]; x <= right[y] && left[y] < right[y]; x++)
+                        hits[y][x]++;
+            memset(vram, 0x5a, sizeof(vram));
+            port_w(0xbae8, xor ? 0x0025 : 0x0027);
+            polygon_draw(&shapes[s][0], &shapes[s][1], 0x6011);
+            snprintf(what, sizeof(what), "shape %d, %s", (int) s, xor ? "XOR" : "NEW");
+            if (xor)
+                polyline_check(what, hits, old);
+            else {
+                int bad = 0;
+
+                for (int y = 0; y < 80; y++)
+                    for (int x = 0; x < 120; x++) {
+                        uint32_t want = hits[y][x] ? (color() & depth_mask()) : old;
+
+                        if ((pix(x, y) != want) && !bad++)
+                            check(0, "%s: pixel (%d, %d) is %X, not %X", what, x, y, pix(x, y), want);
+                    }
+            }
+        }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2215,6 +2557,9 @@ main(int argc, char **argv)
     run("line_draw_off", test_line_draw_off, C_BOOK);
     run("line_end", test_line_end, C_TRIO64V);
     run("bres_readback", test_bres_readback, C_ALL);
+    run("ropblt", test_ropblt, C_868 | C_968);
+    run("polyline", test_polyline, C_TRIO64 | C_868 | C_968);
+    run("polygon", test_polygon, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();

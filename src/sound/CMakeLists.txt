@@ -94,6 +94,7 @@ add_library(snd OBJECT
     snd_pc98_pcm.c
     snd_pc98_spb.c
     snd_pc98_14.c
+    snd_pc98_wsn.c
     tms3631/tms3631.c
     tms3631/tms3631_tone.c
     tms3631/tms3631_stereo.c

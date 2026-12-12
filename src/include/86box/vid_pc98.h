@@ -150,6 +150,30 @@ pc98_video_digital_color(const pc98_video_t *v, unsigned pen)
     return (v->palette[reg_for_pen[pen & 3u]] >> shift) & 7u;
 }
 
+static inline uint16_t
+pc98_text_kanji_code(uint16_t tw)
+{
+    return (uint16_t) (((tw & 0x7fu) << 8) | ((tw >> 8) & 0x7fu));
+}
+
+static inline uint8_t
+pc98_text_glyph_row(const pc98_video_t *v, uint16_t tw, unsigned line, unsigned right, unsigned lr)
+{
+    if (tw & 0xff00u) {
+        const uint16_t code = pc98_text_kanji_code(tw);
+        /* Kanji row zero is blank. Its addresses overlap the ANK banks
+         * in font_rom, so neither half may fetch an ANK glyph here. */
+        if (code < 0x100u)
+            return 0;
+        return v->font_rom[((uint32_t) code << 5) + ((line & 15u) << 1) + (right & 1u)];
+    }
+
+    /* FONTSEL=0 doubles 8x8 scanlines vertically when LR >= 16. */
+    if (v->video_ff[3])
+        return v->font_rom[0x800u + tw * 16u + (line & 15u)];
+    return v->font_rom[tw * 8u + ((lr >= 16u) ? ((line >> 1) & 7u) : (line & 7u))];
+}
+
 /* Planar GVRAM access through GRCG/EGC. word_off is 0..0x3fff. */
 uint16_t pc98_gvram_read16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t mem_mask);
 void     pc98_gvram_write16(pc98_video_t *v, unsigned plane, uint16_t word_off, uint16_t data, uint16_t mem_mask);

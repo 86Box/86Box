@@ -40,7 +40,7 @@ int mach64_width[8] = { WIDTH_1BIT, WIDTH_4BIT, 0, 1, 1, 2, 2, 0 };
 int mach64_do_log = ENABLE_MACH64_LOG;
 
 void
-mach64_log(const char *fmt, ...);
+mach64_log(const char *fmt, ...)
 {
     va_list ap;
 
@@ -4236,6 +4236,10 @@ mach64gtb_init(const device_t *info)
         mach64->rage2c        = 1;
         mach64->agp           = !!(info->flags & DEVICE_AGP);
         mach64->pci_id        = mach64->agp ? 0x475a : 0x4756;
+        /* The Dell OptiPlex E1, TriGem Como and Delhi-III BIOS ROMs carry a video
+           BIOS for 4757h ("GW"). */
+        if (info->local & MACH64_FLAG_ONBOARD)
+            mach64->pci_id = 0x4757;
         /* ATI PRG Appendix B BIOS ASIC code 473Ah: IIC, not II+ (479Ah).
            The AGP IIC is PCI-66/FRAME only (AMD article 18872), so it has
            neither the Pro's AGP capability nor its texture/setup engine. */
@@ -4257,8 +4261,12 @@ mach64gtb_init(const device_t *info)
         mach64->mem_cntl = mach64->vram_size + 3;
     else
         mach64->mem_cntl = 11 + ((mach64->vram_size - 8) / 2);
-    if (mach64->rage2c)
-        mach64->config_stat0 = device_get_bios_local(info, device_get_config_bios("bios_ver")) | (1 << 4);
+    if (mach64->rage2c) {
+        if (info->local & MACH64_FLAG_ONBOARD)
+            mach64->config_stat0 = 4 | (1 << 4); /* SDRAM; there is no BIOS list to take it from. */
+        else
+            mach64->config_stat0 = device_get_bios_local(info, device_get_config_bios("bios_ver")) | (1 << 4);
+    }
     if (info->local & MACH64_FLAG_RAGEPRO) {
         /* The 3D Rage Pro: the GT-B's 2D and 3D engines and
            front-end scaler with its own setup engine, second texture, bus
@@ -4328,6 +4336,7 @@ mach64gtb_init(const device_t *info)
     if (info->local & MACH64_FLAG_ONBOARD)
         /* On-board: the video BIOS is part of the system BIOS. */
         ati_eeprom_load(&mach64->eeprom, (info->local & MACH64_FLAG_RAGEPRO) ? "mach64ragepro_onboard.nvr" :
+                                         (info->local & MACH64_FLAG_RAGE2C) ? "mach64rage2c_onboard.nvr" :
                                          original ? "mach64rage_onboard.nvr" : rage2 ? "mach64rage2_onboard.nvr" : "mach64rage2p_onboard.nvr", 1);
     else if (info->local & MACH64_FLAG_RAGEXL) {
         /* The Rage XL card's BIOS in the 64K ROM BAR: the whole part is
@@ -5358,6 +5367,57 @@ static const device_config_t mach64gtb_onboard_config[] = {
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
+static const device_config_t mach64gtc_agp_onboard_config[] = {
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = "8 MB", .value = 8 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "render_threads",
+        .description    = "Render threads",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1", .value = 1 },
+            { .description = "2", .value = 2 },
+            { .description = "4", .value = 4 },
+            { .description = ""              }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "fixed_io",
+        .description    = "I/O base",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Assigned by the BIOS",          .value = 0x0000 },
+            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
+            { .description = ""                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 // clang-format on
 
 const device_t mach64gx_isa_device = {
@@ -5704,6 +5764,20 @@ const device_t mach64gtb_onboard_device = {
     .speed_changed = mach64_speed_changed,
     .force_redraw  = mach64_force_redraw,
     .config        = mach64gtb_onboard_config
+};
+
+const device_t mach64gtc_agp_onboard_device = {
+    .name          = "ATI Rage IIc AGP (On-Board)",
+    .internal_name = "mach64_rage2c_agp_onboard",
+    .flags         = DEVICE_AGP,
+    .local         = MACH64_GTB | MACH64_FLAG_RAGE2C | MACH64_FLAG_ONBOARD,
+    .init          = mach64gtb_init,
+    .close         = mach64_close,
+    .reset         = mach64_reset,
+    .available     = NULL,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = mach64gtc_agp_onboard_config
 };
 
 const device_t mach64vt3_onboard_device = {

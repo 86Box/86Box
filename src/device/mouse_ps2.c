@@ -186,16 +186,25 @@ ps2_write(void *priv)
             kbc_at_dev_reset(dev, 1);
         else  switch (dev->command) {
             case 0xe8: /* set mouse resolution */
+                mouse_ps2_log("%s: Set mouse resolution [%02X]\n", dev->name, val);
+                if (val > 3) {
+                    kbc_at_dev_queue_add(dev, 0xfc, 0);
+                    break;
+                }
                 dev->resolution = val;
                 kbc_at_dev_queue_add(dev, 0xfa, 0);
-                mouse_ps2_log("%s: Set mouse resolution [%02X]\n", dev->name, val);
                 break;
 
             case 0xf3: /* set sample rate */
+                mouse_ps2_log("%s: Set sample rate [%02X]\n", dev->name, val);
+                if ((val != 10) && (val != 20) && (val != 40) && (val != 60) &&
+                    (val != 80) && (val != 100) && (val != 200)) {
+                    kbc_at_dev_queue_add(dev, 0xfc, 0);
+                    break;
+                }
                 dev->rate = val;
                 mouse_set_sample_rate((double) val);
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* Command response */
-                mouse_ps2_log("%s: Set sample rate [%02X]\n", dev->name, val);
                 break;
 
             default:

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-08 13:09+0000\n"
+"PO-Revision-Date: 2026-12-12 16:31+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -777,7 +777,7 @@ msgid "FM synth driver:"
 msgstr "Οδηγός FM synth:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Πρόγραμμα οδήγησης synthesizer C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (πιο ακριβές)"
@@ -786,10 +786,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (γρήγορο)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (μεγαλύτερη ακρίβεια)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Παλαιού τύπου"
 
 msgid "FM Radio Stations"
 msgstr "Ραδιοφωνικοί σταθμοί FM"
@@ -1372,13 +1372,13 @@ msgid "Click to capture mouse"
 msgstr "Κλικ για αγκίστρωση ποντικιού"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Κλικ για δέσμευση εισόδου"
 
 msgid "Press %1 to release mouse"
 msgstr "Πατήστε %1 για απαγκίστρωση ποντικιού"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Πατήστε %1 για αποδέσμευση εισόδου"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Πατήστε %1 ή το μεσαίο κουμπί για απαγκίστρωση ποντικιού"
@@ -1556,22 +1556,24 @@ msgid "Internal device"
 msgstr "Εσωτερική συσκευή"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Μην το τροποποιείτε αν δεν γνωρίζετε."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr ""
+"Καταργήστε την επιλογή ενός διακόπτη για χρήση της αντίστοιχης συμπεριφοράς "
+"του φύλλου δεδομένων."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Γνωρίζω τι κάνω"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Συμβατότητα προγράμματος οδήγησης"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Οι ρυθμίσεις για προχωρημένους διαφέρουν από τις προεπιλεγμένες."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Ποντίκι NEC PC-9872"
 
 msgid "External"
 msgstr "Εξωτερικός"
@@ -1751,22 +1753,22 @@ msgid "Compatibility"
 msgstr "Συμβατότητα"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Αντιστοίχιση πληκτρολογίου κεντρικού συστήματος"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Θέσεις πλήκτρων PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Σύμβολα US ANSI (διάταξη πλήκτρων PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Σύμβολα US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Αρχικοποίηση διακόπτη μνήμης κατά την εκκίνηση (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Ενσωματωμένος ήχος FM (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Εναλλαγή θύρας μονάδας δισκέτας (SW3-1)"
@@ -1799,10 +1801,10 @@ msgid "Override CPU type in BDA (0480h)"
 msgstr "Παράκαμψη τύπου επεξεργαστή στην περιοχή δεδομένων BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Διεπαφή SASI NEC PC-9801-27"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Βάση I/O"
 
 msgid "FreeDOS(98) boot compatibility"
 msgstr ""

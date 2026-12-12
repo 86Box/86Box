@@ -68,28 +68,9 @@ svga_render_blank(svga_t *svga)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
-    uint32_t char_width = 0;
-
-    switch (svga->seqregs[1] & 9) {
-        case 0:
-            char_width = 9;
-            break;
-        case 1:
-            char_width = 8;
-            break;
-        case 8:
-            char_width = 18;
-            break;
-        case 9:
-            char_width = 16;
-            break;
-
-        default:
-            break;
-    }
-
+    /* hdisp is in pixels here, as for the other renderers. */
     uint32_t *line_ptr   = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-    int32_t   line_width = (uint32_t) (svga->hdisp + svga->scrollcache) * char_width * sizeof(uint32_t);
+    int32_t   line_width = (uint32_t) (svga->hdisp + svga->scrollcache) * sizeof(uint32_t);
 
     if (svga->x_add < 0) {
         line_ptr = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][0];
