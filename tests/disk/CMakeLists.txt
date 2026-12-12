@@ -1,6 +1,7 @@
 if(BUILD_TESTING)
     add_executable(hdd_image_tests
         hdd_image_test.cpp
+        ../../src/disk/hdd_file_io.c
         ../../src/disk/hdd_image.c
     )
     target_compile_definitions(hdd_image_tests PRIVATE IS_TEST)
