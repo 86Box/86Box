@@ -2401,7 +2401,7 @@ s3_accel_write_fifo(s3_t *s3, uint32_t addr, uint8_t val)
                 addr = 0x92e8;
                 break; /*ALT_ERR*/
             case 0x8112:
-                addr = 0x92ee;
+                addr = 0x92ea;
                 break;
 
             case 0x8118:
