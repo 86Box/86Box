@@ -463,7 +463,8 @@ create_sparse_diff(const char* path, const char* par_path, uint64_t size_in_byte
     fp = NULL;
     free(vhdm);
     vhdm = mvhd_open(path, false, err);
-    goto end;
+    /* The new image opens its own handle to the parent; drop ours. */
+    goto cleanup_par_vhdm;
 
 cleanup_vhdm:
     free(vhdm);
