@@ -622,6 +622,7 @@ enum {
     CMD_SET_FORMAT_16   = (1 << 2),
     CMD_SET_FORMAT_24   = (2 << 2),
 
+    CMD_SET_DE  = (1 << 5),
     CMD_SET_MS  = (1 << 6),
     CMD_SET_IDS = (1 << 7),
     CMD_SET_MP  = (1 << 8),
@@ -2975,6 +2976,8 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
             (x < virge->s3d.clip_l || x > virge->s3d.clip_r || \
              y < virge->s3d.clip_t || y > virge->s3d.clip_b))  \
              update = 0;                                       \
+        if (!(virge->s3d.cmd_set & CMD_SET_DE))                \
+             update = 0;                                       \
     } while (0)
 
 #define CLIP_3D(x, y)                                                  \
@@ -3860,7 +3863,7 @@ s3_virge_bitblt_copy_rows(virge_t *virge, int x_mul, int x_inc, int y_inc)
     uint32_t d_lo  = 0xffffffff;
     uint32_t d_hi  = 0;
 
-    if ((virge->s3d.cmd_set & (CMD_SET_IDS | CMD_SET_TP)) || (virge->s3d.rop != 0xcc) || (x_mul > 2) || (h <= 0))
+    if (!(virge->s3d.cmd_set & CMD_SET_DE) || (virge->s3d.cmd_set & (CMD_SET_IDS | CMD_SET_TP)) || (virge->s3d.rop != 0xcc) || (x_mul > 2) || (h <= 0))
         return 0;
     /* The pixel loop wraps x at 0x7ff and never wraps y. */
     if ((sx < 0) || (dx < 0) || ((sx + w - 1) > 0x7ff) || ((dx + w - 1) > 0x7ff) || (sy_lo < 0) || (dy_lo < 0))
