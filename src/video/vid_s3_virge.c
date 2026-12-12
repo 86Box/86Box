@@ -787,6 +787,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 0x31:
                     virge->ma_ext = (virge->ma_ext & 0x1c) | ((val & 0x30) >> 4);
+                    /* Bit 3 selects the enhanced (64k at A0000) window or the GR06-mapped one, see s3_out(). */
+                    s3_virge_updatemapping(virge);
                     break;
                 case 0x32:
                     s3_virge_update_irqs(virge);
