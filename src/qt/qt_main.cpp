@@ -811,12 +811,12 @@ main(int argc, char *argv[])
 
     // pc_reset_hard_init();
 
-    QTimer onesec;
-    QObject::connect(&onesec, &QTimer::timeout, &app, [] {
-        pc_onesec();
+    QTimer speed_tick;
+    QObject::connect(&speed_tick, &QTimer::timeout, &app, [] {
+        pc_speed_tick();
     });
-    onesec.setTimerType(Qt::PreciseTimer);
-    onesec.start(1000);
+    speed_tick.setTimerType(Qt::PreciseTimer);
+    speed_tick.start(RUNCTL_SPEED_TICK_MS);
 
     /* Initialize the rendering window, or fullscreen. */
     QTimer::singleShot(0, &app, [] {

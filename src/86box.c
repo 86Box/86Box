@@ -2292,9 +2292,9 @@ pc_run(void)
     }
 }
 
-/* Handler for the 1-second timer: sample the emulation speed. */
+/* Handler for the speed timer (every RUNCTL_SPEED_TICK_MS): sample the emulation speed. */
 void
-pc_onesec(void)
+pc_speed_tick(void)
 {
     runctl_speed_update();
 }
