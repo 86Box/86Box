@@ -4908,11 +4908,34 @@ ide_pc98_init(int board)
     return ide_boards[board];
 }
 
+/* A hardware reset of a PC-98 onboard IDE bank's drives, at power-on or on a
+   restart (hdc_ide_pc9821ap.c): beyond ide_board_reset(), the drives post the
+   power-on diagnostic code (error register 01h), which the IDE BIOS checks
+   before it takes a drive, and drop the geometry and READ/WRITE MULTIPLE
+   block size the last program set. */
 void
 ide_pc98_reset(int board)
 {
-    if ((board >= 0) && (board < 2) && (ide_boards[board] != NULL))
-        ide_board_reset(board);
+    if ((board < 0) || (board >= 2) || (ide_boards[board] == NULL))
+        return;
+
+    ide_board_reset(board);
+
+    for (int d = board << 1; d < ((board << 1) + 2); d++) {
+        ide_t *ide = ide_drives[d];
+
+        if ((ide == NULL) || (ide->type == IDE_NONE) || (ide->type & IDE_SHADOW))
+            continue;
+
+        ide_reset_registers(ide);
+        if (ide->type == IDE_HDD) {
+            ide->cfg_hpc          = ide->hpc;
+            ide->cfg_spt          = ide->spt;
+            ide->params_specified = 0;
+            ide->blocksize        = 0;
+            ide->blockcount       = 0;
+        }
+    }
 }
 
 void
