@@ -12,38 +12,45 @@
  *          window accelerator side (vid_cl54xx.c) owns the board's control
  *          registers and passes them on here.
  *
- *          No board documentation was available. Sources: a description
- *          of the board (j02.nobody.jp/jto98/n_desk_sound/a4f.htm: I/O
- *          188h-18Fh, A460h, 4xE0h, 5xE0h; FM interrupt fixed at INT5;
- *          JP6 turns the FM off), a FreeBSD(98) patch for its PCM
+ *          No board documentation was available. Sources: MELCO's own
+ *          software for the board (WSN98.COM v2.10, the DOS initialiser,
+ *          and the Windows 3.1 wave driver WSNSOUND.DRV with VWSND.386, in
+ *          wsna_31.exe from Buffalo's support site), a description of the
+ *          board (j02.nobody.jp/jto98/n_desk_sound/a4f.htm: I/O 188h-18Fh,
+ *          A460h, 4xE0h, 5xE0h; FM interrupt fixed at INT5; JP6 turns the
+ *          FM off), a FreeBSD(98) patch for its PCM
  *          (s-sasaji.ddo.jp/pcunix/wsn_pcm228r.diff), and the probe in
- *          Windows 95's SYSDETMG.DLL and the board's WAB.VXD. Ports below
- *          are given without the board offset (2 on the WSN):
+ *          Windows 95's SYSDETMG.DLL and the board's WAB.VXD. None of them
+ *          touches NEC's 0C24h port decoder: the codec is at 0F40h. Ports
+ *          below are given without the board offset (2 on the WSN):
  *
- *            51E0h  bit 1 masks the FM interrupt (FreeBSD sets it when
- *                   the PCM also uses INT5).
- *            57E1h  FreeBSD's "SYS ENABLE" sets bits 6 and 4 and clears
- *                   bit 5. The Windows 95 probe writes 40h, 70h and 50h
- *                   and reads 30h, 00h and 20h in bits 5-4 of A460h.
- *                   Taken here as: bit 6 puts the sound ID on A460h, and
- *                   bits 5-4, inverted, are bits 5-4 of the ID, so 70h
- *                   shows 4xh ("-86 board at 188h") and 40h 7xh (the ID
- *                   of the MATE-X PCM).
- *                   WAB.VXD runs the same probe at every boot and
- *                   leaves 50h, so with the board's driver loaded the
- *                   ID reads 6xh.
- *            5BE1h  FreeBSD's "PCM ENABLE" clears bit 2 and sets bit 1;
- *                   the codec answers here only in that state. Bit 3 is
- *                   the video memory size.
- *
+ *            51E0h  bit 1 masks the FM interrupt. VWSND.386 sets it,
+ *                   WSN98.COM and FreeBSD clear it unless the PCM shares
+ *                   INT5.
+ *            57E1h  bit 6 puts the sound ID on A460h. WSN98.COM and
+ *                   WSNSOUND.DRV clear it and then expect A460h to read
+ *                   Fxh, else another board's sound ("Internal Sound
+ *                   Enable") is in the way. Bits 5-4, inverted, are bits
+ *                   5-4 of the ID: WSN98.COM's /F sets 70h for 4xh (the
+ *                   -86 board at 188h, also VWSND.386's choice) and /P
+ *                   50h for 6xh. The Windows 95 probe writes 40h, 70h and
+ *                   50h and reads 30h, 00h and 20h in bits 5-4.
+ *            5BE1h  bit 1 enables the codec: WSN98.COM clears it to turn
+ *                   the PCM and line input off, and sets bits 2-1 (06h)
+ *                   to turn them on. It also initialises the codec before
+ *                   writing 5BE1h at all, so the codec answers from power
+ *                   on; NP2kai's reset value F7h has bits 2-1 set. Bit 2
+ *                   has no known effect here. Bit 3 is the video memory
+ *                   size.
+
  *          The codec block at 0F40h: +0 interrupt and DMA as on the
  *          MATE-X PCM (FreeBSD's table has INT0, INT1 and INT5, no INT41),
  *          +3 reads FFh (FreeBSD skips the WSS signature check for it),
  *          +4..+7 the CS4231.
  *
  *          A460h writes keep bits 1-0 as on the -86 board: bit 0 selects
- *          the YMF288's six-channel mode, bit 1 mutes it. Whether the WSN
- *          decodes them is not known.
+ *          the YMF288's six-channel mode, bit 1 mutes it. VWSND.386 writes
+ *          them that way (bits 1-0 = 01b).
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -109,7 +116,7 @@ typedef struct pc98_wsn_snd_t {
 static int
 pc98_wsn_pcm_enabled(const pc98_wsn_snd_t *dev)
 {
-    return (dev->pcm_ctrl & 0x06) == 0x02;
+    return (dev->pcm_ctrl & 0x02) != 0;
 }
 
 static void

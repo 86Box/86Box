@@ -7409,8 +7409,8 @@ pc98_cbus_reset(gd54xx_t *gd54xx)
         gd54xx->pc98.setup = 0x18;
     }
     gd54xx->pc98.check   = 0xc2;
-    /* Sound: ID off A460h, PCM off (bits 2-1 = 11b, as NP2kai's F7h
-       for 5BE1h has them), FM interrupt unmasked. */
+    /* Sound: ID off A460h, codec on (5BE1h bits 2-1 = 11b, as NP2kai's
+       F7h has them), FM interrupt unmasked. */
     gd54xx->pc98.fm_ctrl  = 0x00;
     gd54xx->pc98.mode     = 0x00;
     gd54xx->pc98.snd_id   = 0x00;
