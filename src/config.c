@@ -2172,6 +2172,15 @@ load_hard_disks(void)
         p = ini_section_get_string(cat, temp, "");
         strncpy(hdd[c].vhd_parent, p, sizeof(hdd[c].vhd_parent) - 1);
 
+        /* QCOW2: an external data file the user allowed outside the image's
+           directory, and whether writes are ordered on stable storage. */
+        sprintf(temp, "hdd_%02i_qcow2_data_file", c + 1);
+        p = ini_section_get_string(cat, temp, "");
+        strncpy(hdd[c].qcow2_data_file, p, sizeof(hdd[c].qcow2_data_file) - 1);
+
+        sprintf(temp, "hdd_%02i_safe_writes", c + 1);
+        hdd[c].safe_writes = ini_section_get_int(cat, temp, 0) ? 1 : 0;
+
         /* Raw device flag - when set, path is treated as block device */
         sprintf(temp, "hdd_%02i_raw_device", c + 1);
         hdd[c].raw_device = ini_section_get_int(cat, temp, 0) ? 1 : 0;
@@ -5223,6 +5232,19 @@ save_hard_disks(void)
             path_normalize(hdd[c].vhd_parent);
             ini_section_set_string(cat, temp, hdd[c].vhd_parent);
         } else
+            ini_section_delete_var(cat, temp);
+
+        sprintf(temp, "hdd_%02i_qcow2_data_file", c + 1);
+        if (hdd_is_valid(c) && hdd[c].qcow2_data_file[0]) {
+            path_normalize(hdd[c].qcow2_data_file);
+            ini_section_set_string(cat, temp, hdd[c].qcow2_data_file);
+        } else
+            ini_section_delete_var(cat, temp);
+
+        sprintf(temp, "hdd_%02i_safe_writes", c + 1);
+        if (hdd_is_valid(c) && hdd[c].safe_writes)
+            ini_section_set_int(cat, temp, 1);
+        else
             ini_section_delete_var(cat, temp);
 
         sprintf(temp, "hdd_%02i_raw_device", c + 1);

@@ -20,6 +20,7 @@ extern "C" {
 #include <86box/hdd.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+extern int qcow2_test_syncs;
 }
 
 namespace {
@@ -108,6 +109,26 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     const auto actual = read_image();
     ASSERT_EQ(actual.size(), 4 * cylinder_bytes);
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
+}
+
+// A guest's cache flush is a sync point only with safe writes; otherwise
+// it just hands the writes to the operating system.
+TEST_F(HddImage, GuestFlushSyncsOnlyWithSafeWrites)
+{
+    const auto data = pattern(512);
+    for (const int safe : { 0, 1 }) {
+        SCOPED_TRACE(safe);
+        hdd[0].safe_writes = static_cast<uint8_t>(safe);
+        ASSERT_EQ(hdd_image_load(0), 1);
+        ASSERT_EQ(hdd_image_write(0, 3, 1, const_cast<uint8_t *>(data.data())), 0);
+        qcow2_test_syncs = 0;
+        ASSERT_EQ(hdd_image_flush(0), 0);
+        EXPECT_EQ(qcow2_test_syncs, safe);
+        const auto contents = read_image();
+        ASSERT_GE(contents.size(), 4 * 512u);
+        EXPECT_TRUE(std::equal(data.begin(), data.end(), contents.begin() + 3 * 512)) << "the write reached the file";
+        hdd_image_close(0);
+    }
 }
 
 TEST_F(HddImage, ExistingRawImageMatchingGeometryKeepsAllContents)
@@ -541,6 +562,7 @@ path_get_extension(char *path)
 }
 
 void path_normalize(char *) {}
+void plat_remove(char *path) { std::remove(path); }
 int plat_is_block_device(const char *) { return 0; }
 int64_t plat_get_block_device_size(const char *) { return -1; }
 plat_device_vol_locked_t *plat_lock_volumes(FILE *) { return nullptr; }

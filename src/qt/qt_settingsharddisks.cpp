@@ -21,6 +21,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/hdd.h>
 #include <86box/hdd_audio.h>
+#include <86box/qcow2.h>
 }
 
 #include <QStandardItemModel>
@@ -35,6 +36,9 @@ extern "C" {
 #include "qt_harddiskdialog.hpp"
 
 #include "qt_settingsharddisks.hpp"
+#include <QStringBuilder>
+#include <QGridLayout>
+#include <QCheckBox>
 #include "ui_qt_settingsharddisks.h"
 
 #include "qt_harddrive_common.hpp"
@@ -55,6 +59,9 @@ const int DataBusChannelPrevious = Qt::UserRole + 3;
 const int DataCustomVendor        = Qt::UserRole + 4;
 const int DataCustomModel         = Qt::UserRole + 5;
 const int DataCustomVersion       = Qt::UserRole + 6;
+const int DataSafeWrites          = Qt::UserRole + 7; /* ColumnBus */
+const int DataQcow2DataFile       = Qt::UserRole + 8; /* ColumnFilename */
+const int DataParent              = Qt::UserRole + 9; /* ColumnFilename */
 
 QIcon hard_disk_icon;
 
@@ -142,6 +149,15 @@ SettingsHarddisks::addRow(QAbstractItemModel *model, void *priv)
         model->setData(filenameIndex, fileName);
 
     model->setData(filenameIndex, fileName, Qt::UserRole);
+    model->setData(filenameIndex, QString::fromUtf8(hd->qcow2_data_file), DataQcow2DataFile);
+    model->setData(filenameIndex, QString::fromUtf8(hd->vhd_parent), DataParent);
+    model->setData(busIndex, hd->safe_writes ? 1 : 0, DataSafeWrites);
+    {
+        /* For QCOW2 images: format, clusters and the backing chain. */
+        char description[2048];
+        if (hdd_image_describe(hd->fn, description, sizeof(description)))
+            model->setData(filenameIndex, QString(fileName % QStringLiteral("\n") % QString::fromUtf8(description)), Qt::ToolTipRole);
+    }
 
     ic[row] = hd->tracks;
     ih[row] = hd->hpc;
@@ -203,6 +219,20 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     for (int i = 0; i < model->columnCount(); i++)
         ui->treeView->resizeColumnToContents(i);
 
+    /* Offered only in builds whose sync points wait for the host disk;
+       otherwise it would protect nothing. A setting already stored is
+       kept, and applies, either way. */
+    checkBoxSafeWrites = new QCheckBox(tr("Safe writes (QCOW2): order every write on the host disk; slower"), ui->hdControls);
+    checkBoxSafeWrites->setToolTip(tr("Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."));
+    checkBoxSafeWrites->setHidden(true);
+    if (auto *grid = qobject_cast<QGridLayout *>(ui->hdControls->layout()))
+        grid->addWidget(checkBoxSafeWrites, grid->rowCount(), 0, 1, grid->columnCount());
+    connect(checkBoxSafeWrites, &QCheckBox::toggled, this, [this](bool checked) {
+        auto idx = ui->treeView->selectionModel()->currentIndex();
+        if (idx.isValid())
+            ui->treeView->model()->setData(idx.siblingAtColumn(ColumnBus), checked ? 1 : 0, DataSafeWrites);
+    });
+
     auto *tableSelectionModel = ui->treeView->selectionModel();
     connect(tableSelectionModel, &QItemSelectionModel::currentRowChanged, this, &SettingsHarddisks::onTableRowChanged);
     onTableRowChanged(QModelIndex());
@@ -242,6 +272,7 @@ SettingsHarddisks::changed()
         has_changed |= (hdd[i].speed_preset  != idx.siblingAtColumn(ColumnSpeed).data(Qt::UserRole).toUInt());
         has_changed |= (hdd[i].audio_profile != ia[i]);
         has_changed |= (hdd[i].vhd_blocksize != ib[i]);
+        has_changed |= (hdd[i].safe_writes   != idx.data(DataSafeWrites).toUInt());
         has_changed |= (QString::fromUtf8(hdd[i].custom_vendor) != idx.siblingAtColumn(ColumnSpeed).data(DataCustomVendor).toString());
         has_changed |= (QString::fromUtf8(hdd[i].custom_model) != idx.siblingAtColumn(ColumnSpeed).data(DataCustomModel).toString());
         has_changed |= (QString::fromUtf8(hdd[i].custom_version) != idx.siblingAtColumn(ColumnSpeed).data(DataCustomVersion).toString());
@@ -291,6 +322,11 @@ SettingsHarddisks::save(int soft)
 
         QByteArray fileName  = idx.siblingAtColumn(ColumnFilename).data(Qt::UserRole).toString().toUtf8();
         strncpy(hdd[i].fn, fileName.data(), sizeof(hdd[i].fn) - 1);
+        QByteArray dataFile = idx.siblingAtColumn(ColumnFilename).data(DataQcow2DataFile).toString().toUtf8();
+        strncpy(hdd[i].qcow2_data_file, dataFile.data(), sizeof(hdd[i].qcow2_data_file) - 1);
+        QByteArray parent = idx.siblingAtColumn(ColumnFilename).data(DataParent).toString().toUtf8();
+        strncpy(hdd[i].vhd_parent, parent.data(), sizeof(hdd[i].vhd_parent) - 1);
+        hdd[i].safe_writes = idx.data(DataSafeWrites).toUInt() ? 1 : 0;
         hdd[i].priv = nullptr;
     }
 }
@@ -619,6 +655,13 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &current)
     ui->comboBoxSpeed->setHidden(hidden);
     ui->comboBoxAudio->setHidden(hidden);
     ui->pushButtonConfigure->setHidden(hidden);
+
+    {
+        const QByteArray fn = current.siblingAtColumn(ColumnFilename).data(Qt::UserRole).toString().toUtf8();
+        QSignalBlocker   blocker(checkBoxSafeWrites);
+        checkBoxSafeWrites->setHidden(hidden || !qcow2_syncs_to_disk() || !image_is_qcow2(fn.constData(), 0));
+        checkBoxSafeWrites->setChecked(current.siblingAtColumn(ColumnBus).data(DataSafeWrites).toUInt() != 0);
+    }
 
     uint32_t bus        = current.siblingAtColumn(ColumnBus).data(DataBus).toUInt();
     uint32_t busChannel = current.siblingAtColumn(ColumnBus).data(DataBusChannel).toUInt();
