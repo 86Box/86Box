@@ -1828,6 +1828,9 @@ msgstr ""
 msgid "Monitor in sleep mode"
 msgstr ""
 
+msgid "No signal"
+msgstr ""
+
 msgid "GLSL shaders"
 msgstr ""
 
