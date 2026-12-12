@@ -10388,7 +10388,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             if ((s3->accel.cmd & 0x100) && !cpu_input)
                 return; /*Wait for data from CPU*/
 
-            if (s3->accel.ropmix & 0x100) {
+            /* Mono pattern table for the packed 24 bpp CPU transfer path below only. */
+            if (s3->is_24bpp && (s3->accel.ropmix & 0x100)) {
                 switch (s3->accel.cmd & 0x600) {
                     case 0x000:
                     case 0x600:
@@ -10611,40 +10612,12 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                             break;
                     }
 
-                    if (s3->accel.ropmix & 0x100) { /*Mono pattern used*/
-                        if (use_rop_mix <= 1)
-                            pat_dat = mono_pattern[s3->accel.py & 7][s3->accel.px & 7] ? s3->accel.pat_fg_color : s3->accel.pat_bg_color;
-                        else {
-                            switch (mono_pattern[s3->accel.py & 7][s3->accel.px & 7] ? (frgd_mix & 1) : (bkgd_mix & 1)) {
-                                case 0:
-                                    pat_dat = s3->accel.pat_bg_color;
-                                    break;
-                                case 1:
-                                    pat_dat = s3->accel.pat_fg_color;
-                                    break;
-                                default:
-                                    break;
-                            }
-                        }
-                    } else {
-                        switch ((mix_dat & mix_mask) ? frgd_mix : bkgd_mix) {
-                            case 0:
-                                pat_dat = s3->accel.bkgd_color;
-                                break;
-                            case 1:
-                                pat_dat = s3->accel.frgd_color;
-                                break;
-                            case 2:
-                                pat_dat = cpu_dat;
-                                break;
-                            case 3:
-                                READ(s3->accel.pattern + (s3->accel.px * x_mul), pat_dat);
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
+                    /* The 8x8 pattern at PAT_X/PAT_Y, aligned to the screen (column x & 7, line y & 7),
+                       whatever the source; a mono pattern pixel selects PAT_FG_COLOR when it has all the
+                       RD_MASK bits, else PAT_BG_COLOR (Vision968 5.4.3.18 and table 2-1). */
+                    READ(srcbase + ((((s3->accel.pat_y & 0xfff) + (s3->accel.dy & 7)) * s3->width) + (s3->accel.pat_x & 0xfff) + (s3->accel.dx & 7)) * x_mul, pat_dat);
+                    if (s3->accel.ropmix & 0x100)
+                        pat_dat = ((pat_dat & rd_mask) == rd_mask) ? s3->accel.pat_fg_color : s3->accel.pat_bg_color;
 
                     if (s3->accel.multifunc[0xe] & 0x100) {
                         if (s3->accel.multifunc[0xe] & 0x80) {
@@ -10717,14 +10690,15 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
 
                     s3->accel.sy--;
 
-                    if (cpu_input)
-                        return;
-
+                    /* After the last line, also with a CPU source (real Vision968). */
                     if (s3->accel.sy < 0) {
                         s3->accel.destx_distp = s3->accel.dx;
                         s3->accel.desty_axstp = s3->accel.dy;
                         return;
                     }
+
+                    if (cpu_input)
+                        return;
                 }
             }
             break;
