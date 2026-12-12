@@ -1683,13 +1683,13 @@ esdi_init(UNUSED(const device_t *info))
     } else
         mca_add(esdi_mca_read, esdi_mca_write, esdi_mca_feedb, NULL, dev);
 
+    /* Set the reply timer. */
+    timer_add(&dev->timer, esdi_callback, dev, 0);
+
     /* Mark for a reset. */
     dev->in_reset = 1;
     dev->status = STATUS_BUSY;
     esdi_mca_set_callback(dev, ESDI_TIME * 50);
-
-    /* Set the reply timer. */
-    timer_add(&dev->timer, esdi_callback, dev, 0);
 
     return dev;
 }
