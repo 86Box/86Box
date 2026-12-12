@@ -12860,7 +12860,6 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9821ap_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
-#ifdef PC98_EXPERIMENTAL
     /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator
        on an internal PCI bus (no slots) served by the bank-0 PCI BIOS; the
        PMC is not implemented. */
@@ -12969,7 +12968,6 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9801bx4_device,
         .aliases = { "PC-9821XE10", "PC98XE10", "" }
     },
-#endif
 
     /* Socket 3 (PCI) machines */
     /* 486 machines which utilize the PCI bus */

@@ -181,9 +181,6 @@ option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
-if(DEV_BRANCH)
-    add_compile_definitions(PC98_EXPERIMENTAL)
-endif()
 option(POWERVR_PCX_DEV "PowerVR PCX: developer/test settings in the device" OFF)
 option(ENABLE_VORTEX2_LOG "Enable Aureal Vortex 2 logging"                  OFF)
 
