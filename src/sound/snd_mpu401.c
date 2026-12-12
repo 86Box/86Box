@@ -346,9 +346,12 @@ MPU401_Reset(mpu_t *mpu)
     }
 }
 
+static unsigned int midi_trace_status_reads = 0; /* TEMPORARY trace */
+
 static uint8_t
 MPU401_ReadStatus(mpu_t *mpu)
 {
+    midi_trace_status_reads++;
     uint8_t ret = 0x3f & ~mpu->status_clear;
 
     if (!mpu->queue_used)
@@ -800,6 +803,11 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     static unsigned int length;
     static unsigned int cnt;
     static unsigned int posd;
+
+    pclog("MIDITRACE mpu  t=%.0fus data=%02x intelligent=%i mode=%i status_reads_since_last_write=%u\n",
+          (double) tsc * 4294967296.0 / (double) TIMER_USEC, val, mpu->intelligent, mpu->mode,
+          midi_trace_status_reads);
+    midi_trace_status_reads = 0;
 
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
         if (mpu->tx_cb != NULL) {
