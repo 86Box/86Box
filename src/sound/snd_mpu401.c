@@ -244,6 +244,13 @@ MPU401_ClrQueue(mpu_t *mpu)
     MPU401_UpdateIRQ(mpu, 0);
 }
 
+/* Everything the MPU-401 sends to MIDI out goes through its own FIFO. */
+static void
+MPU401_Out(mpu_t *mpu, uint8_t val)
+{
+    midi_out_fifo_write(&mpu->fifo, val);
+}
+
 static void
 MPU401_Reset(mpu_t *mpu)
 {
@@ -251,11 +258,12 @@ MPU401_Reset(mpu_t *mpu)
 
     midi_reset();
     /* Clear MIDI buffers, terminate notes. */
+    midi_out_fifo_clear(&mpu->fifo);
     midi_clear_buffer();
     for (i = 0xb0; i <= 0xbf; i++) {
-        midi_raw_out_byte(i);
-        midi_raw_out_byte(0x7b);
-        midi_raw_out_byte(0);
+        MPU401_Out(mpu, i);
+        MPU401_Out(mpu, 0x7b);
+        MPU401_Out(mpu, 0);
     }
 
     mpu->state.irq_pending = 0;
@@ -336,12 +344,13 @@ MPU401_Reset(mpu_t *mpu)
 
     /* Clear MIDI buffers, terminate notes. */
     if (mpu->tx_cb == NULL) {
+        midi_out_fifo_clear(&mpu->fifo);
         midi_clear_buffer();
 
         for (i = 0xb0; i <= 0xbf; i++) {
-            midi_raw_out_byte(i);
-            midi_raw_out_byte(0x7b);
-            midi_raw_out_byte(0);
+            MPU401_Out(mpu, i);
+            MPU401_Out(mpu, 0x7b);
+            MPU401_Out(mpu, 0);
         }
     }
 }
@@ -354,6 +363,9 @@ MPU401_ReadStatus(mpu_t *mpu)
     if (!mpu->queue_used)
         ret |= STATUS_INPUT_NOT_READY;
     if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
+        ret |= STATUS_OUTPUT_NOT_READY;
+    /* The MIDI out FIFO drains at the MIDI wire rate; polling drivers wait while it is full. */
+    if (!mpu->tx_cb && !midi_out_fifo_ready(&mpu->fifo))
         ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
@@ -805,7 +817,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
         if (mpu->tx_cb != NULL) {
             mpu->tx_cb(mpu->tx_priv, val);
         } else {
-            midi_raw_out_byte(val);
+            MPU401_Out(mpu, val);
             if (val == 0xff)
                 midi_reset();
         }
@@ -956,13 +968,13 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                     break;
             }
         } else if (val & 0x80) {
-            midi_raw_out_byte(MSG_EOX);
+            MPU401_Out(mpu, MSG_EOX);
             mpu->state.wsm = 0;
             return;
         }
 
         if (!length || (cnt < length)) {
-            midi_raw_out_byte(val);
+            MPU401_Out(mpu, val);
             cnt++;
         }
 
@@ -1137,13 +1149,13 @@ MPU401_IntelligentOut(mpu_t *mpu, uint8_t track)
                     break;
             }
             if (retrigger) {
-                midi_raw_out_byte(0x80 | chan);
-                midi_raw_out_byte(key);
-                midi_raw_out_byte(0);
+                MPU401_Out(mpu, 0x80 | chan);
+                MPU401_Out(mpu, key);
+                MPU401_Out(mpu, 0);
             }
             if (send) {
                 for (uint8_t i = 0; i < mpu->playbuf[track].vlength; ++i)
-                    midi_raw_out_byte(mpu->playbuf[track].value[i]);
+                    MPU401_Out(mpu, mpu->playbuf[track].value[i]);
             }
             break;
 
@@ -1299,16 +1311,16 @@ MPU401_NotesOff(mpu_t *mpu, unsigned int i)
         for (uint8_t j = 0;j < 4; j++)
             mpu->chanref[mpu->ch_toref[i]].key[j] = 0;
 
-        midi_raw_out_byte(0xb0 | i);
-        midi_raw_out_byte(123);
-        midi_raw_out_byte(0);
+        MPU401_Out(mpu, 0xb0 | i);
+        MPU401_Out(mpu, 123);
+        MPU401_Out(mpu, 0);
     } else if (mpu->chanref[mpu->ch_toref[i]].on) {
         for (uint8_t key = 0; key < 128; key++) {
             if ((mpu->chanref[mpu->ch_toref[i]].M_GETKEY) &&
                 !(mpu->inputref[i].on && (mpu->inputref[i].M_GETKEY))) {
-                midi_raw_out_byte(0x80 | i);
-                midi_raw_out_byte(key);
-                midi_raw_out_byte(0);
+                MPU401_Out(mpu, 0x80 | i);
+                MPU401_Out(mpu, key);
+                MPU401_Out(mpu, 0);
             }
             mpu->chanref[mpu->ch_toref[i]].M_DELKEY;
         }
@@ -1421,7 +1433,7 @@ MPU401_InputSysex(void *priv, uint8_t *buffer, uint32_t len, int abort)
     } else if (mpu->filter.sysex_thru && mpu->midi_thru) {
         /* The buffer has the F0 already. */
         for (i = 0; i < len; i++)
-            midi_raw_out_byte(*(buffer + i));
+            MPU401_Out(mpu, *(buffer + i));
     }
     return 0;
 }
@@ -1510,9 +1522,9 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
                             for (key = 0; key < 128; key++) {
                                 if (!(mpu->chanref[chrefnum].on && (mpu->chanref[chrefnum].M_GETKEY))) {
                                     if (mpu->inputref[chan].on && mpu->inputref[chan].M_GETKEY) {
-                                        midi_raw_out_byte(0x80 | chan);
-                                        midi_raw_out_byte(key);
-                                        midi_raw_out_byte(0);
+                                        MPU401_Out(mpu, 0x80 | chan);
+                                        MPU401_Out(mpu, key);
+                                        MPU401_Out(mpu, 0);
                                     }
                                     mpu->inputref[chan].M_DELKEY;
                                 }
@@ -1584,7 +1596,7 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
                                 send = 1;
                             if (mpu->filter.commonmsgs_thru)
                                 for (i = 0; i < len; i++)
-                                    midi_raw_out_byte(msg[i]);
+                                    MPU401_Out(mpu, msg[i]);
                         }
                     }
                     if (send) {
@@ -1633,12 +1645,12 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
         }
         if (send_thru && mpu->midi_thru) {
             if (retrigger_thru) {
-                midi_raw_out_byte(0x80 | (msg[0] & 0xf));
-                midi_raw_out_byte(msg[1]);
-                midi_raw_out_byte(msg[2]);
+                MPU401_Out(mpu, 0x80 | (msg[0] & 0xf));
+                MPU401_Out(mpu, msg[1]);
+                MPU401_Out(mpu, msg[2]);
             }
             for (i = 0; i < len; i++)
-                midi_raw_out_byte(msg[i]);
+                MPU401_Out(mpu, msg[i]);
         }
         if (send) {
             if (mpu->state.rec == M_RECON) {
@@ -1733,6 +1745,7 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
     if (!(mode & M_PC98))
         io_sethandler(0x2A20, 16,
                       NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+    midi_out_fifo_init(&mpu->fifo, mpu->fifo_buf, MPU401_FIFO_SIZE);
     timer_add(&mpu->mpu401_event_callback, MPU401_Event, mpu, 0);
     timer_add(&mpu->mpu401_eoi_callback, MPU401_EOIHandler, mpu, 0);
 

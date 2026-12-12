@@ -1,6 +1,8 @@
 #ifndef EMU_SOUND_MIDI_H
 #define EMU_SOUND_MIDI_H
 
+#include <86box/timer.h>
+
 #define SYSEX_SIZE 8192
 
 #define RENDER_RATE                100
@@ -80,6 +82,20 @@ extern void midi_raw_out_rt_byte(uint8_t val);
 extern void midi_raw_out_thru_rt_byte(uint8_t val);
 extern void midi_raw_out_byte(uint8_t val);
 extern void midi_clear_buffer(void);
+
+/* A MIDI out FIFO belonging to one interface, drained at the MIDI baud rate. */
+typedef struct midi_out_fifo_t {
+    uint8_t     *buf;
+    unsigned int size;
+    unsigned int head;
+    unsigned int count;
+    pc_timer_t   timer;
+} midi_out_fifo_t;
+
+extern void midi_out_fifo_init(midi_out_fifo_t *fifo, uint8_t *buf, unsigned int size);
+extern void midi_out_fifo_write(midi_out_fifo_t *fifo, uint8_t val);
+extern void midi_out_fifo_clear(midi_out_fifo_t *fifo);
+extern int  midi_out_fifo_ready(const midi_out_fifo_t *fifo);
 extern void midi_poll(void);
 extern void midi_reset(void);
 

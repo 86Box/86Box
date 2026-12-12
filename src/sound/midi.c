@@ -186,97 +186,103 @@ midi_out_device_init(void)
     }
 }
 
-#define MIDI_BYTE_US        320.0 /* one byte at 31250 baud */
-#define MIDI_OUT_QUEUE_SIZE 256
+#define MIDI_BYTE_US          320.0 /* one byte at 31250 baud */
+#define MIDI_OUT_DEFAULT_SIZE 4096
 
-/* Outgoing messages are queued and released by an emulated timer, so the
-   emulation thread is paced to the MIDI wire rate without sleeping. */
-typedef struct midi_out_entry_t {
-    uint8_t      msg[8];
-    uint8_t     *sysex;
-    unsigned int len;
-    double       pace_us;
-} midi_out_entry_t;
+/* Each MIDI out interface owns a FIFO (its own storage and length). A timer
+   releases one byte every MIDI_BYTE_US, like a UART shifting bytes out at
+   31.25 kbaud, so a byte reaches the device when its last bit has left the
+   wire. Each released byte goes to the device's write hook or, for devices
+   without one, to the shared byte parser below, which calls play_msg /
+   play_sysex once a message is complete. After a SysEx the receiver may need
+   extra time to process it; that gap only holds back the next SysEx.
+   Interfaces without a FIFO of their own share a default one. */
+static midi_out_fifo_t midi_out_default_fifo;
+static uint8_t         midi_out_default_buf[MIDI_OUT_DEFAULT_SIZE];
+static uint64_t        midi_out_gap_end = 0;
 
-static midi_out_entry_t midi_out_queue[MIDI_OUT_QUEUE_SIZE];
-static unsigned int     midi_out_queue_head = 0;
-static unsigned int     midi_out_queue_count = 0;
-static pc_timer_t       midi_out_timer;
+static void midi_out_wire_byte(uint8_t val);
 
-static void
-midi_out_dispatch(midi_out_entry_t *e)
+/* Time left, in 32.32 timer units, before the receiver accepts another SysEx. */
+static uint64_t
+midi_out_gap_left(void)
 {
-    if (e->sysex) {
-        if (midi_out->m_out_device->play_sysex)
-            midi_out->m_out_device->play_sysex(e->sysex, e->len);
-        free(e->sysex);
-        e->sysex = NULL;
-    } else if (midi_out->m_out_device->play_msg)
-        midi_out->m_out_device->play_msg(e->msg);
+    uint64_t cycles = midi_out_gap_end - tsc;
+
+    if (midi_out_gap_end <= tsc || cycles > (1ULL << 40))
+        return 0;
+    return cycles << 32;
+}
+
+static uint8_t
+midi_out_fifo_pop(midi_out_fifo_t *fifo)
+{
+    uint8_t val = fifo->buf[fifo->head];
+
+    fifo->head = (fifo->head + 1) % fifo->size;
+    fifo->count--;
+    return val;
 }
 
 static void
-midi_out_timer_poll(void *priv)
+midi_out_fifo_poll(void *priv)
 {
-    midi_out_entry_t *e;
+    midi_out_fifo_t *fifo = (midi_out_fifo_t *) priv;
+    uint64_t         wait;
 
-    if (!midi_out || !midi_out->m_out_device || !midi_out_queue_count) {
-        timer_disable(&midi_out_timer);
+    if (!midi_out || !midi_out->m_out_device || !fifo->count)
+        return;
+
+    if ((fifo->buf[fifo->head] == 0xf0) && ((wait = midi_out_gap_left()) != 0)) {
+        timer_advance_u64(&fifo->timer, wait);
         return;
     }
 
-    e = &midi_out_queue[midi_out_queue_head];
-    midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
-    midi_out_queue_count--;
-    midi_out_dispatch(e);
-    timer_advance_u64(&midi_out_timer, (uint64_t) (e->pace_us * TIMER_USEC));
+    midi_out_wire_byte(midi_out_fifo_pop(fifo));
+    if (fifo->count)
+        timer_advance_u64(&fifo->timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
 }
 
-static void
-midi_out_submit(const uint8_t *msg, unsigned int msg_len, const uint8_t *sysex, unsigned int sysex_len, double pace_us)
+void
+midi_out_fifo_init(midi_out_fifo_t *fifo, uint8_t *buf, unsigned int size)
 {
-    midi_out_entry_t  tmp = { 0 };
-    midi_out_entry_t *e;
+    fifo->buf   = buf;
+    fifo->size  = size;
+    fifo->head  = 0;
+    fifo->count = 0;
+    timer_add(&fifo->timer, midi_out_fifo_poll, fifo, 0);
+}
 
-    if (sysex) {
-        tmp.sysex = (uint8_t *) malloc(sysex_len);
-        if (!tmp.sysex)
-            return;
-        memcpy(tmp.sysex, sysex, sysex_len);
-        tmp.len = sysex_len;
-    } else
-        memcpy(tmp.msg, msg, msg_len);
-    tmp.pace_us = pace_us;
-
-    /* Wire idle: send straight away and start the busy period. */
-    if (!timer_is_enabled(&midi_out_timer) && !midi_out_queue_count) {
-        midi_out_dispatch(&tmp);
-        timer_set_delay_u64(&midi_out_timer, (uint64_t) (pace_us * TIMER_USEC));
+void
+midi_out_fifo_write(midi_out_fifo_t *fifo, uint8_t val)
+{
+    if (!midi_out || !midi_out->m_out_device)
         return;
-    }
 
-    /* Queue full: release the oldest entry early rather than lose data. */
-    if (midi_out_queue_count == MIDI_OUT_QUEUE_SIZE) {
-        e = &midi_out_queue[midi_out_queue_head];
-        midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
-        midi_out_queue_count--;
-        midi_out_dispatch(e);
-    }
+    /* FIFO full: release the oldest byte early rather than lose data. */
+    if (fifo->count == fifo->size)
+        midi_out_wire_byte(midi_out_fifo_pop(fifo));
 
-    midi_out_queue[(midi_out_queue_head + midi_out_queue_count) % MIDI_OUT_QUEUE_SIZE] = tmp;
-    midi_out_queue_count++;
+    fifo->buf[(fifo->head + fifo->count) % fifo->size] = val;
+    fifo->count++;
+
+    if (!timer_is_enabled(&fifo->timer))
+        timer_set_delay_u64(&fifo->timer, (uint64_t) (MIDI_BYTE_US * TIMER_USEC));
 }
 
-static void
-midi_out_queue_clear(void)
+void
+midi_out_fifo_clear(midi_out_fifo_t *fifo)
 {
-    timer_disable(&midi_out_timer);
-    while (midi_out_queue_count) {
-        free(midi_out_queue[midi_out_queue_head].sysex);
-        midi_out_queue[midi_out_queue_head].sysex = NULL;
-        midi_out_queue_head = (midi_out_queue_head + 1) % MIDI_OUT_QUEUE_SIZE;
-        midi_out_queue_count--;
-    }
+    timer_disable(&fifo->timer);
+    fifo->head  = 0;
+    fifo->count = 0;
+}
+
+/* Like a UART's THRE: guests that poll the status port can wait for this. */
+int
+midi_out_fifo_ready(const midi_out_fifo_t *fifo)
+{
+    return fifo->count < fifo->size;
 }
 
 void
@@ -286,9 +292,8 @@ midi_out_init(midi_device_t *device)
 
     midi_out->m_out_device = device;
 
-    midi_out_queue_head  = 0;
-    midi_out_queue_count = 0;
-    timer_add(&midi_out_timer, midi_out_timer_poll, NULL, 0);
+    midi_out_gap_end = 0;
+    midi_out_fifo_init(&midi_out_default_fifo, midi_out_default_buf, MIDI_OUT_DEFAULT_SIZE);
 }
 
 static void midi_in_poll(void *priv);
@@ -324,7 +329,8 @@ midi_in_queue_clear(void)
 void
 midi_out_close(void)
 {
-    midi_out_queue_clear();
+    midi_out_fifo_clear(&midi_out_default_fifo);
+    midi_out_gap_end = 0;
 
     if (midi_out && midi_out->m_out_device) {
         free(midi_out->m_out_device);
@@ -483,7 +489,19 @@ midi_raw_out_thru_rt_byte(uint8_t val)
 void
 midi_raw_out_byte(uint8_t val)
 {
+    if (!midi_out || !midi_out->m_out_device)
+        return;
+
+    midi_out_fifo_write(&midi_out_default_fifo, val);
+}
+
+/* A byte has left the wire. Give it to the device if it takes raw bytes,
+   otherwise assemble messages from the byte stream. */
+static void
+midi_out_wire_byte(uint8_t val)
+{
     double pace_us;
+    double wire_us;
 
     if (!midi_out || !midi_out->m_out_device)
         return;
@@ -494,7 +512,7 @@ midi_raw_out_byte(uint8_t val)
     /* Test for a realtime MIDI message */
     if (val >= 0xf8) {
         midi_out->midi_rt_buf[0] = val;
-        midi_out_submit(midi_out->midi_rt_buf, 1, NULL, 0, MIDI_BYTE_US);
+        play_msg(midi_out->midi_rt_buf);
         return;
     }
 
@@ -523,14 +541,18 @@ midi_raw_out_byte(uint8_t val)
                     midi_out->midi_sysex_start = plat_get_ticks();
                 }
 
-                /* Pace SysEx to the 31.25 kbaud MIDI rate (10 bits per byte),
-                   with a 40 ms minimum gap between Roland DT1 messages. */
-                pace_us = midi_out->midi_pos * MIDI_BYTE_US;
+                /* The wire time is already paid by the byte FIFO. The receiver may
+                   need longer to process the SysEx: at least 40 ms between Roland
+                   DT1 messages, or the per-message delay above. That gap only
+                   holds back the next SysEx. */
+                wire_us = midi_out->midi_pos * MIDI_BYTE_US;
+                pace_us = wire_us;
                 if ((midi_out->midi_pos > 4) && (midi_out->midi_sysex_data[1] == 0x41) && (midi_out->midi_sysex_data[4] == 0x12) && (pace_us < 40000.0))
                     pace_us = 40000.0;
                 if (midi_out->midi_sysex_start && ((midi_out->midi_sysex_delay * 1000.0) > pace_us))
                     pace_us = midi_out->midi_sysex_delay * 1000.0;
-                midi_out_submit(NULL, 0, midi_out->midi_sysex_data, midi_out->midi_pos, pace_us);
+                play_sysex(midi_out->midi_sysex_data, midi_out->midi_pos);
+                midi_out_gap_end = tsc + (((uint64_t) ((pace_us - wire_us) * TIMER_USEC)) >> 32);
             }
         }
     }
@@ -548,9 +570,7 @@ midi_raw_out_byte(uint8_t val)
     if (midi_out->midi_cmd_len) {
         midi_out->midi_cmd_buf[midi_out->midi_cmd_pos++] = val;
         if (midi_out->midi_cmd_pos >= midi_out->midi_cmd_len) {
-            /* Short messages are paced to the MIDI wire rate as well. */
-            midi_out_submit(midi_out->midi_cmd_buf, midi_out->midi_cmd_len, NULL, 0,
-                            midi_out->midi_cmd_len * MIDI_BYTE_US);
+            play_msg(midi_out->midi_cmd_buf);
             midi_out->midi_cmd_pos = 1;
         }
     }
@@ -561,6 +581,9 @@ midi_clear_buffer(void)
 {
     if (!midi_out)
         return;
+
+    midi_out_fifo_clear(&midi_out_default_fifo);
+    midi_out_gap_end = 0;
 
     midi_out->midi_pos     = 0;
     midi_out->midi_status  = 0x00;
