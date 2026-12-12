@@ -4665,7 +4665,18 @@ dest_pixel_unlit_texture_triangle(s3d_state_t *state)
 static void
 dest_pixel_lit_texture_decal(s3d_state_t *state)
 {
+    int r = state->r >> 7;
+    int g = state->g >> 7;
+    int b = state->b >> 7;
+    int a = state->a >> 7;
+
     state->tex_sample(state);
+
+    /* The texture covers the lit colour by its alpha. */
+    CLAMP_RGBA(r, g, b, a);
+    state->dest_rgba.r = S3D_BLEND(state->dest_rgba.r, r, state->dest_rgba.a);
+    state->dest_rgba.g = S3D_BLEND(state->dest_rgba.g, g, state->dest_rgba.a);
+    state->dest_rgba.b = S3D_BLEND(state->dest_rgba.b, b, state->dest_rgba.a);
 
     if (state->cmd_set & CMD_SET_ABC_SRC)
         state->dest_rgba.a = state->a >> 7;
@@ -4680,7 +4691,7 @@ dest_pixel_lit_texture_reflection(s3d_state_t *state)
     state->dest_rgba.g += (state->g >> 7);
     state->dest_rgba.b += (state->b >> 7);
     if (state->cmd_set & CMD_SET_ABC_SRC)
-        state->dest_rgba.a += (state->a >> 7);
+        state->dest_rgba.a = state->a >> 7;
 
     CLAMP_RGBA(state->dest_rgba.r, state->dest_rgba.g, state->dest_rgba.b, state->dest_rgba.a);
 }
@@ -4730,11 +4741,13 @@ s3d_draw_pixel(virge_t *virge, const s3d_t *s3d_tri, s3d_state_t *state, uint32_
 
     state->dest_pixel(state);
 
-    if (s3d_tri->cmd_set & CMD_SET_FE) {
-        int a              = state->a >> 7;
-        state->dest_rgba.r = ((state->dest_rgba.r * a) + (s3d_tri->fog_r * (255 - a))) / 255;
-        state->dest_rgba.g = ((state->dest_rgba.g * a) + (s3d_tri->fog_g * (255 - a))) / 255;
-        state->dest_rgba.b = ((state->dest_rgba.b * a) + (s3d_tri->fog_b * (255 - a))) / 255;
+    /* Gouraud shaded triangles aren't fogged (ViRGE/VX book p. 19-32). */
+    if ((s3d_tri->cmd_set & CMD_SET_FE) && ((s3d_tri->cmd_set >> 27) & 7)) {
+        int a = state->a >> 7;
+        CLAMP(a);
+        state->dest_rgba.r = S3D_BLEND(state->dest_rgba.r, s3d_tri->fog_r, a);
+        state->dest_rgba.g = S3D_BLEND(state->dest_rgba.g, s3d_tri->fog_g, a);
+        state->dest_rgba.b = S3D_BLEND(state->dest_rgba.b, s3d_tri->fog_b, a);
     }
 
     if (s3d_tri->cmd_set & CMD_SET_ABC_ENABLE) {
@@ -4757,9 +4770,9 @@ s3d_draw_pixel(virge_t *virge, const s3d_t *s3d_tri, s3d_state_t *state, uint32_
                 break;
         }
 
-        state->dest_rgba.r = ((state->dest_rgba.r * state->dest_rgba.a) + (src_r * (255 - state->dest_rgba.a))) / 255;
-        state->dest_rgba.g = ((state->dest_rgba.g * state->dest_rgba.a) + (src_g * (255 - state->dest_rgba.a))) / 255;
-        state->dest_rgba.b = ((state->dest_rgba.b * state->dest_rgba.a) + (src_b * (255 - state->dest_rgba.a))) / 255;
+        state->dest_rgba.r = S3D_BLEND(state->dest_rgba.r, src_r, state->dest_rgba.a);
+        state->dest_rgba.g = S3D_BLEND(state->dest_rgba.g, src_g, state->dest_rgba.a);
+        state->dest_rgba.b = S3D_BLEND(state->dest_rgba.b, src_b, state->dest_rgba.a);
     }
 
     switch (bpp) {
