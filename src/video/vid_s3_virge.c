@@ -156,6 +156,8 @@ typedef struct s3d_t {
     uint32_t color0;
     uint32_t color1;
     int      extended; /* ViRGE/DX and later: their own mode, not the ViRGE's */
+    int      log_d;    /* Own mode: the mip level is L0 minus 0: nothing (level = D), 1: log2 D, 2: 2 log2 D, 3: 1.5 log2 D */
+    uint32_t l0;
     uint32_t tbv;
     uint32_t tbu;
     int32_t  TdVdX;
@@ -2433,12 +2435,14 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
             break;
         case 0xb504:
             virge->s3d_tri.tbv = val & 0xfffff;
+            virge->s3d_tri.l0  = val >> 22;
             break;
         case 0xb508:
             virge->s3d_tri.tbu = val & 0xfffff;
             /* The ViRGE/DX and later power on compatible with the ViRGE. Bit 31 selects their own mode
                (ViRGE/DX and GX booklet p. 3-7). */
             virge->s3d_tri.extended = (virge->chip >= S3_VIRGEDX) && (val >> 31);
+            virge->s3d_tri.log_d    = virge->s3d_tri.extended ? ((val >> 29) & 3) : 0;
             break;
         case 0xb50c:
             virge->s3d_tri.TdWdX = val;
@@ -4380,6 +4384,8 @@ typedef struct s3d_state_t {
 
     uint32_t cmd_set;
     int      max_d;
+    int      log_d;
+    uint32_t l0;
 
     uint8_t *vram;
     uint32_t vram_mask;
@@ -4564,6 +4570,37 @@ tex_vertical(const s3d_state_t *state, int level, int32_t u, int32_t v)
                     (v >> (18 + (9 - level) - 7)) & 0x7f);
 }
 
+/*
+ * ViRGE/DX and later, own mode: the mip level from the interpolated D, as S4.27.
+ * The books give the formulas (ViRGE/DX and GX booklet p. 3-7), S3's GX2 and Trio3D Windows 95 drivers the
+ * formats: D is loaded with W (S12.19), L0 is 5.5.
+ * Their log2 is the exponent plus the mantissa taken as a fraction.
+ */
+static __inline int32_t
+tex_log_d(const s3d_state_t *state)
+{
+    int64_t log2_d;
+    int64_t d;
+
+    if (state->d <= 0)
+        return INT32_MAX;
+
+    {
+        const int exponent = 31 - __builtin_clz((uint32_t) state->d);
+
+        log2_d = ((int64_t) (exponent - 19) << 27) + ((((int64_t) state->d << 27) >> exponent) - (1 << 27));
+    }
+
+    if (state->log_d == 2)
+        log2_d *= 2;
+    else if (state->log_d == 3)
+        log2_d += log2_d >> 1;
+
+    d = ((int64_t) state->l0 << 22) - log2_d;
+
+    return (d < 0) ? 0 : ((d > INT32_MAX) ? INT32_MAX : (int32_t) d);
+}
+
 /* persp_shift: 0 = no perspective correction. filter: CMD_SET bits 14-12. */
 static __inline void
 tex_sample(s3d_state_t *state, int persp_shift, int filter)
@@ -4592,7 +4629,7 @@ tex_sample(s3d_state_t *state, int persp_shift, int filter)
             texel = tex_bilinear(state, state->max_d, u, v);
     } else {
         /* M1TPP and M4TPP take the nearest mip level, M2TPP and M8TPP blend two. */
-        const int32_t d      = (state->d < 0) ? 0 : state->d;
+        const int32_t d      = state->log_d ? tex_log_d(state) : ((state->d < 0) ? 0 : state->d);
         const int     lower  = (filter & 1) ? (d >> 27) : (int) (((uint32_t) d + (1 << 26)) >> 27);
         const int     weight = (filter & 1) ? ((d >> 20) & 0x7f) : 0;
         const int     level  = MAX(state->max_d - lower, 0);
@@ -5438,6 +5475,8 @@ s3_virge_triangle(virge_t *virge, s3d_t *s3d_tri, int render_lane, int render_la
     state.tbv = s3d_tri->tbv << 11;
 
     state.max_d = (s3d_tri->cmd_set >> 8) & 15;
+    state.log_d = s3d_tri->log_d;
+    state.l0    = s3d_tri->l0;
 
     state.tex_bdr_clr = s3d_tri->tex_bdr_clr;
 
