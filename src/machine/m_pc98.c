@@ -4989,16 +4989,18 @@ pc98_mb_init(const device_t *info)
     i8251_set_status_callbacks(d->usart_rs, d, pc98_rs_line, pc98_rs_line, pc98_rs_line);
 
     /* COM2 and COM3 are the two channels of a PC-9861K expansion board;
-     * the board is fitted while either is enabled. */
-    {
-        uint32_t board = 0;
+     * the board is fitted while either is enabled.  A fitted board decodes
+     * both channels, as the real one does: Windows 95's detection (SYSDETMG
+     * DetectCOM2COM3) finds the board through channel 2 and then registers
+     * channel 3 as well, with the IRQ read from its jumper bits at 0B2h.  With
+     * channel 3 undecoded, 0B2h read FFh, which put it on INT6 (IRQ 13) over
+     * the bus mouse.  A disabled slot leaves its channel with nothing
+     * attached. */
+    if (com_ports[1].enabled || com_ports[2].enabled) {
+        const uint32_t board = PC9861K_CFG(0, machine_get_config_int("pc9861k_ch2_irq"), machine_get_config_int("pc9861k_ch2_baud")) |
+                               PC9861K_CFG(1, machine_get_config_int("pc9861k_ch3_irq"), machine_get_config_int("pc9861k_ch3_baud"));
 
-        if (com_ports[1].enabled)
-            board |= PC9861K_CFG(0, machine_get_config_int("pc9861k_ch2_irq"), machine_get_config_int("pc9861k_ch2_baud"));
-        if (com_ports[2].enabled)
-            board |= PC9861K_CFG(1, machine_get_config_int("pc9861k_ch3_irq"), machine_get_config_int("pc9861k_ch3_baud"));
-        if (board != 0)
-            device_add_params(&pc9861k_device, (void *) (uintptr_t) board);
+        device_add_params(&pc9861k_device, (void *) (uintptr_t) board);
     }
 
     /* The PC-9821Xe10's 2nd CCU, on the COM4 slot: a 16550 at 238h-23Fh on
