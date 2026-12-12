@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-12 11:48+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -3409,7 +3409,7 @@ msgid "Five + 2 Wheels"
 msgstr "五键 + 双滚轮"
 
 msgid "A3 - SMT2 Serial / SMT3(R)V"
-msgstr "A3 - SMT2 串行 / SMT3(R)V"
+msgstr "A3 - SMT2 Serial / SMT3(R)V"
 
 msgid "Q1 - SMT3(R) Serial"
 msgstr "Q1 - SMT3(R) Serial"
@@ -4496,7 +4496,7 @@ msgid "Copied %1 bytes from %2 to the clipboard"
 msgstr "从 %2 复制 %1 个字节至剪贴板"
 
 msgid " (%1 could not be read)"
-msgstr " (无法读取 %1 )"
+msgstr " (无法读取 %1)"
 
 msgid " of a %1 byte selection"
 msgstr " (选块共 %1 字节)"
