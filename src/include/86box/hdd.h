@@ -17,6 +17,7 @@
 #ifndef EMU_HDD_H
 #define EMU_HDD_H
 
+#include <stddef.h>
 #include <stdio.h>
 
 #define IMG_FMT_RAW         0
@@ -26,12 +27,15 @@
 #define IMG_FMT_VHD_DYNAMIC 4
 #define IMG_FMT_VHD_DIFF    5
 #define IMG_FMT_NHD         6
+#define IMG_FMT_QCOW2       7
+#define IMG_FMT_QCOW2_DIFF  8
 
 #define HDD_IMAGE_RAW       0
 #define HDD_IMAGE_HDI       1
 #define HDD_IMAGE_HDX       2
 #define HDD_IMAGE_VHD       3
 #define HDD_IMAGE_NHD       4
+#define HDD_IMAGE_QCOW2     5
 
 #define HDD_VHD_BLOCK_LARGE 4096
 #define HDD_VHD_BLOCK_SMALL 1024
@@ -199,12 +203,15 @@ typedef struct hard_disk_t {
     uint8_t            raw_device;   /* Path is a raw block device
                                         (e.g. /dev/sdX, /dev/diskN) */
     uint8_t            lpt_bridge;   /* Bus LPT: HDD_LPT_* */
+    uint8_t            safe_writes;  /* QCOW2: sync points between write steps */
 
     void              *priv;
 
     char               fn[MAX_IMAGE_PATH_LEN];     /* Name of current image file */
     /* Differential VHD parent file */
     char               vhd_parent[1280];
+    /* QCOW2 external data file the user allowed outside the image's directory */
+    char               qcow2_data_file[MAX_IMAGE_PATH_LEN];
 
     uint32_t           seek_pos;
     uint32_t           seek_len;
@@ -276,7 +283,8 @@ typedef enum hdd_image_result_t {
     HDD_IMAGE_ERR_TRUNCATED     = -6,
     HDD_IMAGE_ERR_VHD_TIMESTAMP = -7,
     HDD_IMAGE_ERR_VHD           = -8,
-    HDD_IMAGE_ERR_EXISTS        = -9
+    HDD_IMAGE_ERR_EXISTS        = -9,
+    HDD_IMAGE_ERR_BACKING       = -10  /* The parent (backing) image is missing or unreadable. */
 } hdd_image_result_t;
 
 typedef void (*hdd_image_progress_cb_t)(int percent, void *priv);
@@ -289,7 +297,10 @@ typedef struct hdd_image_create_params_t {
     uint32_t                spt;
     uint32_t                sector_size;
     uint32_t                vhd_blocksize;
-    const char             *vhd_parent;
+    const char             *vhd_parent;         /* Also the backing file of IMG_FMT_QCOW2_DIFF. */
+    uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
+    int                     qcow2_version;      /* 0 or 3; 2 for very old readers. */
+    int                     qcow2_preallocate;  /* Allocate all metadata up front. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
     void                   *progress_priv;
@@ -340,6 +351,19 @@ extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t s
 extern int      hdd_image_probe(const char *path, hdd_image_info_t *info);
 extern int      hdd_image_fix_vhd_timestamp(const char *path);
 extern int      hdd_image_create(hdd_image_create_params_t *params);
+/* Hands the image's buffered writes on (guest cache flushes). */
+extern int      hdd_image_flush(uint8_t id);
+/* Releases sectors the guest no longer uses, where the format can. */
+extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);
+/* The QCOW2 image of a loaded disk, or NULL. */
+extern struct qcow2_t *hdd_image_get_qcow2(uint8_t id);
+/* A short description of an image for tooltips; 0 if there is nothing
+   to add to the file name. */
+extern int      hdd_image_describe(const char *path, char *buf, size_t size);
+/* The parent of a QCOW2 image as stored in it, even if it is missing. */
+extern int      hdd_image_qcow2_backing_name(const char *path, char *buf, size_t size);
+/* Points a QCOW2 image at another parent image. */
+extern int      hdd_image_qcow2_relink(const char *path, const char *new_parent);
 
 /* Sector I/O of a removable drive's slot, implemented in rdisk.c. */
 extern int      rdisk_ata_read(int slot, uint32_t sector, uint32_t count, uint8_t *buffer);
@@ -357,6 +381,7 @@ extern int image_is_hdi(const char *s);
 extern int image_is_hdx(const char *s, int check_signature);
 extern int image_is_vhd(const char *s, int check_signature);
 extern int image_is_nhd(const char *s, int check_signature);
+extern int image_is_qcow2(const char *s, int check_signature);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);

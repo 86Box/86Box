@@ -5,6 +5,8 @@
 
 #include <QDialog>
 
+class QCheckBox;
+
 namespace Ui {
 class HarddiskDialog;
 }
@@ -60,9 +62,17 @@ private:
     bool disallowSizeModifications = false;
 
     QStringList filters;
-    // "Dynamic-size VHD" is number 4 in the `filters` list and the
-    // comboBoxFormat model
-    const uint8_t DEFAULT_DISK_FORMAT = 4;
+
+    /* The Block Size row holds the VHD block size or the QCOW2 cluster
+       size, with the QCOW2 options beside it. */
+    QCheckBox *checkQcow2Preallocate = nullptr;
+    QCheckBox *checkQcow2Version2    = nullptr;
+    int        blockSizeKind         = -1;
+    void       populateBlockSizes(bool qcow2);
+    bool       relinkQcow2Parent(const QByteArray &fileName);
+
+    int  imageFormat() const;
+    void setImageFormat(int format);
 
     bool checkAndAdjustCylinders();
     bool checkAndAdjustHeads();

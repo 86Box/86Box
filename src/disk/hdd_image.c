@@ -38,6 +38,10 @@
 #include <86box/plat.h>
 #include <86box/random.h>
 #include <86box/hdd.h>
+#include <86box/qcow2.h>
+#ifndef IS_TEST
+#    include <86box/ui.h>
+#endif
 #include "minivhd/minivhd.h"
 #include "minivhd/internal.h"
 
@@ -48,8 +52,9 @@
 #define HDI_MAX_IMAGE_BYTES  0x100000000ULL
 
 typedef struct hdd_image_t {
-    FILE     *file; /* Used for HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_NHD, and HDD_IMAGE_HDX. */
-    MVHDMeta *vhd;  /* Used for HDD_IMAGE_VHD. */
+    FILE     *file;  /* Used for HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_NHD, and HDD_IMAGE_HDX. */
+    MVHDMeta *vhd;   /* Used for HDD_IMAGE_VHD. */
+    qcow2_t  *qcow2; /* Used for HDD_IMAGE_QCOW2. */
     uint32_t  base;
     uint32_t  pos;
     uint32_t  last_sector;
@@ -57,7 +62,7 @@ typedef struct hdd_image_t {
     uint32_t  spt;
     uint32_t  hpc;
     uint32_t  cylinders;
-    uint8_t   type; /* HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_HDX, HDD_IMAGE_VHD, or HDD_IMAGE_NHD */
+    uint8_t   type; /* HDD_IMAGE_RAW, HDD_IMAGE_HDI, HDD_IMAGE_HDX, HDD_IMAGE_VHD, HDD_IMAGE_NHD, or HDD_IMAGE_QCOW2 */
     uint8_t   loaded;
     uint8_t   is_block_device; /* 1 if this is a raw block device (e.g., /dev/disk4s1) */
     uint8_t   read_only;
@@ -261,6 +266,105 @@ image_is_vhd(const char *s, int check_signature)
             return 1;
     } else
         return 0;
+}
+
+/* QCOW2 images are recognized by extension and signature, never by
+   signature alone: a guest could write a QCOW2 header, naming any host
+   file as its backing file, into the first sector of a raw image. */
+int
+image_is_qcow2(const char *s, int check_signature)
+{
+    const char *ext = path_get_extension((char *) s);
+
+    if (strcasecmp(ext, "QCOW2") && strcasecmp(ext, "QCOW"))
+        return 0;
+
+    return check_signature ? qcow2_file_is_qcow2(s) : 1;
+}
+
+/* A QCOW2 image may ask whether its external data file may be used when
+   it lies outside the image's directory. The answer is remembered per
+   disk. */
+#ifndef IS_TEST
+static int
+qcow2_allow_data_file(void *opaque, const char *image, const char *data_file)
+{
+    const int id = (int) (intptr_t) opaque;
+    char      message[2 * MAX_IMAGE_PATH_LEN + 512];
+
+    if ((id >= 0) && (id < HDD_NUM) && !strcmp(hdd[id].qcow2_data_file, data_file))
+        return 1;
+
+    snprintf(message, sizeof(message),
+             "The QCOW2 image\n%s\nkeeps its data in a file outside its own directory:\n%s\n\n"
+             "86Box will write to that file. Only allow this if you trust the image.\n\nAllow it?",
+             image, data_file);
+    if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN, "QCOW2 data file", message) != 1)
+        return 0;
+    if ((id >= 0) && (id < HDD_NUM)) {
+        strncpy(hdd[id].qcow2_data_file, data_file, sizeof(hdd[id].qcow2_data_file) - 1);
+        hdd[id].qcow2_data_file[sizeof(hdd[id].qcow2_data_file) - 1] = '\0';
+    }
+    return 1;
+}
+#endif
+
+/* Looking at an image that no disk uses, read-only (probing, describing
+   it), reads only its header and metadata: nothing in its data file is
+   written or reaches a guest, so there is nothing to ask. The question
+   comes when the image is attached, and its answer is remembered then. */
+static int
+qcow2_allow_data_file_to_inspect(void *opaque, const char *image, const char *data_file)
+{
+    (void) opaque;
+    (void) image;
+    (void) data_file;
+    return 1;
+}
+
+/* Open options for a disk slot, or -1 for an image not attached yet. */
+static qcow2_open_options_t
+qcow2_options(int id, int read_only)
+{
+    qcow2_open_options_t options;
+
+    memset(&options, 0, sizeof(options));
+    options.read_only   = read_only;
+    options.safe_writes = ((id >= 0) && (id < HDD_NUM)) ? hdd[id].safe_writes : 0;
+    options.opaque      = (void *) (intptr_t) id;
+    if ((id < 0) && read_only)
+        options.allow_data_file = qcow2_allow_data_file_to_inspect;
+#ifndef IS_TEST
+    else
+        options.allow_data_file = qcow2_allow_data_file;
+#endif
+    return options;
+}
+
+static int
+qcow2_result_to_hdd(int res)
+{
+    switch (res) {
+        case QCOW2_OK:
+            return HDD_IMAGE_OK;
+        case QCOW2_ERR_INVALID_PARAM:
+            return HDD_IMAGE_ERR_INVALID_PARAM;
+        case QCOW2_ERR_OPEN:
+        case QCOW2_ERR_DATA_FILE:
+            return HDD_IMAGE_ERR_OPEN;
+        case QCOW2_ERR_BACKING:
+            return HDD_IMAGE_ERR_BACKING;
+        case QCOW2_ERR_TOO_LARGE:
+            return HDD_IMAGE_ERR_TOO_LARGE;
+        case QCOW2_ERR_EXISTS:
+            return HDD_IMAGE_ERR_EXISTS;
+        case QCOW2_ERR_NOT_QCOW2:
+        case QCOW2_ERR_UNSUPPORTED:
+        case QCOW2_ERR_CORRUPT:
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        default:
+            return HDD_IMAGE_ERR_IO;
+    }
 }
 
 void
@@ -588,6 +692,22 @@ hdd_image_probe(const char *path, hdd_image_info_t *info)
         return res;
     }
 
+    if (image_is_qcow2(path, 1)) {
+        fclose(fp);
+        int                        qcow2_error = 0;
+        const qcow2_open_options_t options     = qcow2_options(-1, 1);
+        qcow2_t                   *q           = qcow2_open_ex(path, &options, &qcow2_error);
+        if (!q)
+            return qcow2_result_to_hdd(qcow2_error);
+
+        info->type        = HDD_IMAGE_QCOW2;
+        info->sector_size = 512u;
+        info->size_bytes  = qcow2_get_size(q) & ~511ULL;
+        calc_raw_chs(info->size_bytes, &info->cylinders, &info->heads, &info->spt);
+        qcow2_close(q);
+        return HDD_IMAGE_OK;
+    }
+
     if (image_is_vhd(path, 1)) {
         fclose(fp);
         int       vhd_error = 0;
@@ -645,6 +765,93 @@ vhd_fixed_progress_cb(uint32_t current_sector, uint32_t total_sectors)
         vhd_progress_ctx.cb((int) (((uint64_t) current_sector * 100ULL) / total_sectors), vhd_progress_ctx.priv);
 }
 
+static const char *
+path_last_component(const char *path)
+{
+    const char *name = path;
+
+    for (const char *p = path; *p; p++) {
+        if ((*p == '/') || (*p == '\\'))
+            name = p + 1;
+    }
+    return name;
+}
+
+/* A backing file next to the new image is stored by name only, so that
+   the pair can be moved together. */
+static const char *
+qcow2_backing_reference(const char *image, const char *parent)
+{
+    const char  *image_name  = path_last_component(image);
+    const char  *parent_name = path_last_component(parent);
+    const size_t dir_len     = (size_t) (image_name - image);
+
+    if (dir_len && (dir_len == (size_t) (parent_name - parent)) && !strncmp(image, parent, dir_len))
+        return parent_name;
+    return parent;
+}
+
+/* A QCOW2 image can sit on top of another QCOW2 image, a VHD or a plain raw
+   image; other containers with their own header would be read as raw data. */
+static int
+qcow2_parent_supported(const char *parent)
+{
+    if (image_is_qcow2(parent, 1))
+        return 1;
+    if (qcow2_file_is_qcow2(parent) || image_is_vhd(parent, 1))
+        return 1;
+    return !image_is_hdi(parent) && !image_is_nhd(parent, 0) && !image_is_hdx(parent, 0) && !image_is_vhd(parent, 0);
+}
+
+static int
+hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
+{
+    qcow2_create_params_t qparams = { 0 };
+
+    if (sector_size != 512u)
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    qparams.path                 = params->path;
+    qparams.cluster_size         = params->qcow2_cluster_size;
+    qparams.exclusive            = params->exclusive;
+    qparams.version              = params->qcow2_version;
+    qparams.preallocate_metadata = params->qcow2_preallocate;
+
+    if (params->format == IMG_FMT_QCOW2_DIFF) {
+        if (!params->vhd_parent || !params->vhd_parent[0])
+            return HDD_IMAGE_ERR_INVALID_PARAM;
+        if (!qcow2_parent_supported(params->vhd_parent))
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        qparams.backing_file = qcow2_backing_reference(params->path, params->vhd_parent);
+    } else {
+        if (!params->cylinders || !params->heads || !params->spt)
+            return HDD_IMAGE_ERR_INVALID_PARAM;
+        qparams.size = (uint64_t) params->cylinders * params->heads * params->spt * 512ULL;
+        if (qparams.size > HDD_MAX_IMAGE_BYTES)
+            return HDD_IMAGE_ERR_TOO_LARGE;
+    }
+
+    const int res = qcow2_create(&qparams);
+    if (res != QCOW2_OK) {
+        hdd_image_log("QCOW2: Could not create '%s': %s\n", params->path, qcow2_strerror(res));
+        return qcow2_result_to_hdd(res);
+    }
+
+    if (params->format == IMG_FMT_QCOW2_DIFF) {
+        /* The new image takes the size of its backing file. */
+        int      qcow2_error = 0;
+        qcow2_t *q           = qcow2_open(params->path, 1, &qcow2_error);
+        if (!q)
+            return qcow2_result_to_hdd(qcow2_error);
+        calc_raw_chs(qcow2_get_size(q) & ~511ULL, &params->cylinders, &params->heads, &params->spt);
+        qcow2_close(q);
+    }
+
+    if (params->progress_cb)
+        params->progress_cb(100, params->progress_priv);
+    return HDD_IMAGE_OK;
+}
+
 int
 hdd_image_create(hdd_image_create_params_t *params)
 {
@@ -652,6 +859,9 @@ hdd_image_create(hdd_image_create_params_t *params)
         return HDD_IMAGE_ERR_INVALID_PARAM;
 
     const uint32_t sector_size = params->sector_size ? params->sector_size : 512u;
+
+    if ((params->format == IMG_FMT_QCOW2) || (params->format == IMG_FMT_QCOW2_DIFF))
+        return hdd_image_create_qcow2(params, sector_size);
 
     if (params->format >= IMG_FMT_VHD_FIXED && params->format <= IMG_FMT_VHD_DIFF) {
         if (sector_size != 512u)
@@ -900,6 +1110,98 @@ sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_si
     return native_table || !physical_table;
 }
 
+static void
+hdd_image_close_backend(uint8_t id)
+{
+    if (hdd_images[id].file != NULL) {
+        fclose(hdd_images[id].file);
+        hdd_images[id].file = NULL;
+    }
+    if (hdd_images[id].vhd != NULL) {
+        mvhd_close(hdd_images[id].vhd);
+        hdd_images[id].vhd = NULL;
+    }
+    if (hdd_images[id].qcow2 != NULL) {
+        qcow2_close(hdd_images[id].qcow2);
+        hdd_images[id].qcow2 = NULL;
+    }
+}
+
+static int
+hdd_image_load_qcow2(int id, const char *fn)
+{
+    int                        qcow2_error = 0;
+    const qcow2_open_options_t options     = qcow2_options(id, hdd_images[id].read_only);
+    qcow2_t                   *q           = qcow2_open_ex(fn, &options, &qcow2_error);
+
+    if (!q) {
+        pclog("hdd_image_load(): QCOW2: Cannot open '%s': %s\n", fn, qcow2_strerror(qcow2_error));
+#ifndef IS_TEST
+        char message[MAX_IMAGE_PATH_LEN + 256];
+        snprintf(message, sizeof(message), "The hard disk image could not be opened:\n%s\n\n%s.",
+                 fn, qcow2_strerror(qcow2_error));
+        ui_msgbox(MBX_ERROR, message);
+#endif
+        return 0;
+    }
+
+    if (qcow2_get_read_only_reason(q) & ~QCOW2_RO_REQUESTED) {
+        pclog("hdd_image_load(): QCOW2: '%s' is attached read-only\n", fn);
+        hdd_images[id].read_only = 1;
+#ifndef IS_TEST
+        if (qcow2_get_read_only_reason(q) & (QCOW2_RO_CORRUPT | QCOW2_RO_DIRTY)) {
+            char message[MAX_IMAGE_PATH_LEN + 256];
+            snprintf(message, sizeof(message),
+                     "The hard disk image\n%s\nis damaged and has been attached read-only.\n\n"
+                     "'qemu-img check -r all' can repair it.", fn);
+            ui_msgbox(MBX_WARNING, message);
+        }
+#endif
+    }
+
+    /* Remember the backing file, as for differencing VHDs, so that a
+       missing image is recreated on top of it. */
+    if (qcow2_get_backing_path(q)) {
+        strncpy(hdd[id].vhd_parent, qcow2_get_backing_path(q), sizeof(hdd[id].vhd_parent) - 1);
+        hdd[id].vhd_parent[sizeof(hdd[id].vhd_parent) - 1] = '\0';
+    }
+
+    /* A QCOW2 image stores no geometry. Keep the configured one if it fits
+       and grow the image if it does not; otherwise derive one. */
+    const uint64_t image_size = qcow2_get_size(q) & ~511ULL;
+    uint64_t       full_size  = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
+
+    if (full_size > image_size) {
+        int res = QCOW2_ERR_READ_ONLY;
+
+        if (!hdd_images[id].read_only && (full_size <= HDD_MAX_IMAGE_BYTES))
+            res = qcow2_grow(q, full_size);
+        if (res != QCOW2_OK) {
+            hdd_image_log("QCOW2: Cannot grow '%s' to %llu bytes: %s\n", fn, (unsigned long long) full_size, qcow2_strerror(res));
+            full_size = 0;
+        }
+    }
+    if (!full_size) {
+        calc_raw_chs(image_size, &hdd[id].tracks, &hdd[id].hpc, &hdd[id].spt);
+        full_size = ((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks) << 9LL;
+    }
+    if (!full_size || ((full_size >> 9) - 1) > UINT32_MAX) {
+        pclog("hdd_image_load(): QCOW2: '%s' has an unusable size\n", fn);
+        qcow2_close(q);
+        return 0;
+    }
+
+    hdd_images[id].qcow2       = q;
+    hdd_images[id].type        = HDD_IMAGE_QCOW2;
+    hdd_images[id].sector_size = 512u;
+    hdd_images[id].spt         = hdd[id].spt;
+    hdd_images[id].hpc         = hdd[id].hpc;
+    hdd_images[id].cylinders   = hdd[id].tracks;
+    hdd_images[id].last_sector = (uint32_t) ((full_size >> 9) - 1);
+    hdd_images[id].loaded      = 1;
+    return 1;
+}
+
 void
 hdd_image_init(void)
 {
@@ -916,6 +1218,7 @@ hdd_image_load(int id)
     char    *fn        = hdd[id].fn;
     int      is_hdx[2] = { 0, 0 };
     int      is_vhd[2] = { 0, 0 };
+    int      is_qcow2[2] = { 0, 0 };
     int      vhd_error = 0;
 
     if (id > 0) {
@@ -939,13 +1242,7 @@ hdd_image_load(int id)
     hdd_images[id].sasi_padded     = 0;
 
     if (hdd_images[id].loaded) {
-        if (hdd_images[id].file) {
-            fclose(hdd_images[id].file);
-            hdd_images[id].file = NULL;
-        } else if (hdd_images[id].vhd) {
-            mvhd_close(hdd_images[id].vhd);
-            hdd_images[id].vhd = NULL;
-        }
+        hdd_image_close_backend((uint8_t) id);
         hdd_images[id].loaded = 0;
     }
 
@@ -994,6 +1291,9 @@ hdd_image_load(int id)
     is_vhd[0] = image_is_vhd(fn, 0);
     is_vhd[1] = image_is_vhd(fn, 1);
 
+    is_qcow2[0] = image_is_qcow2(fn, 0);
+    is_qcow2[1] = image_is_qcow2(fn, 1);
+
     hdd_images[id].pos = 0;
 
     if (fn[0] == '.') {
@@ -1032,6 +1332,9 @@ hdd_image_load(int id)
             } else if (is_hdx[0]) {
                 params.format      = IMG_FMT_HDX;
                 params.sector_size = 512u;
+            } else if (is_qcow2[0]) {
+                params.format      = hdd[id].vhd_parent[0] ? IMG_FMT_QCOW2_DIFF : IMG_FMT_QCOW2;
+                params.sector_size = 512u;
             } else if (is_vhd[0]) {
                 if (hdd[id].vhd_parent[0])
                     params.format = IMG_FMT_VHD_DIFF;
@@ -1046,9 +1349,9 @@ hdd_image_load(int id)
             }
 
             int create_res = hdd_image_create(&params);
-            if (create_res != HDD_IMAGE_OK && is_vhd[0] && hdd[id].vhd_parent[0]) {
+            if (create_res != HDD_IMAGE_OK && (is_vhd[0] || is_qcow2[0]) && hdd[id].vhd_parent[0]) {
                 hdd[id].vhd_parent[0] = '\0';
-                params.format         = IMG_FMT_VHD_DYNAMIC;
+                params.format         = is_qcow2[0] ? IMG_FMT_QCOW2 : IMG_FMT_VHD_DYNAMIC;
                 params.vhd_parent     = NULL;
                 create_res            = hdd_image_create(&params);
             }
@@ -1076,6 +1379,9 @@ hdd_image_load(int id)
                 hdd_images[id].loaded      = 1;
                 return 1;
             }
+
+            if (is_qcow2[0])
+                is_qcow2[1] = image_is_qcow2(fn, 1);
 
             hdd_images[id].file = plat_fopen(fn, "rb+");
             if (hdd_images[id].file == NULL) {
@@ -1153,6 +1459,12 @@ hdd_image_load(int id)
         hdd[id].hpc                = info.heads;
         hdd[id].tracks             = info.cylinders;
         full_size                  = info.size_bytes;
+    } else if (is_qcow2[1]) {
+        fclose(hdd_images[id].file);
+        hdd_images[id].file = NULL;
+        if (!hdd_image_load_qcow2(id, fn))
+            goto fail_image_path;
+        return 1;
     } else if (is_vhd[1]) {
         fclose(hdd_images[id].file);
         hdd_images[id].file = NULL;
@@ -1229,7 +1541,7 @@ hdd_image_seek(uint8_t id, uint32_t sector)
     const uint64_t addr = (uint64_t) sector * ss;
 
     hdd_images[id].pos = sector;
-    if (hdd_images[id].type != HDD_IMAGE_VHD) {
+    if ((hdd_images[id].type != HDD_IMAGE_VHD) && (hdd_images[id].type != HDD_IMAGE_QCOW2)) {
         if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (addr + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("hdd_image_seek(): Error seeking\n");
             return -1;
@@ -1250,7 +1562,14 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
         return rdisk_ata_read(id - HDD_NUM, sector, count, buffer);
 #endif
 
-    if (hdd_images[id].type == HDD_IMAGE_VHD) {
+    if (hdd_images[id].type == HDD_IMAGE_QCOW2) {
+        const int res = qcow2_read(hdd_images[id].qcow2, (uint64_t) sector << 9, buffer, (size_t) count << 9);
+        hdd_images[id].pos = (res == QCOW2_OK) ? (sector + count) : sector;
+        if (res != QCOW2_OK) {
+            hdd_image_log("Hard disk image %i: QCOW2 read error: %s\n", id, qcow2_strerror(res));
+            return -1;
+        }
+    } else if (hdd_images[id].type == HDD_IMAGE_VHD) {
         hdd_images[id].vhd->error = 0;
         non_transferred_sectors   = mvhd_read_sectors(hdd_images[id].vhd, sector, count, buffer);
         hdd_images[id].pos        = sector + count - non_transferred_sectors - 1;
@@ -1304,6 +1623,32 @@ hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     return 0;
 }
 
+/* A QCOW2 image that found corruption, or failed a metadata update, takes
+   no more writes; the disk follows it and the user is told once. */
+static void
+hdd_image_qcow2_failed(uint8_t id)
+{
+    const int reason = qcow2_get_read_only_reason(hdd_images[id].qcow2);
+
+    if (hdd_images[id].read_only || !(reason & ~QCOW2_RO_REQUESTED))
+        return;
+    hdd_images[id].read_only = 1;
+    pclog("Hard disk image %i: QCOW2 image is now read-only\n", id);
+#ifndef IS_TEST
+    {
+        char message[MAX_IMAGE_PATH_LEN + 256];
+
+        snprintf(message, sizeof(message),
+                 (reason & QCOW2_RO_CORRUPT)
+                     ? "The hard disk image\n%s\nis corrupt and has been made read-only to protect its data.\n\n"
+                       "'qemu-img check -r all' can repair it."
+                     : "Writing to the hard disk image\n%s\nfailed; it has been made read-only for this session.",
+                 hdd[id].fn);
+        ui_msgbox(MBX_ERROR, message);
+    }
+#endif
+}
+
 int
 hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
@@ -1318,7 +1663,17 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     if (hdd_images[id].read_only || hdd[id].wp)
         return -1;
 
-    if (hdd_images[id].type == HDD_IMAGE_VHD) {
+    if (hdd_images[id].type == HDD_IMAGE_QCOW2) {
+        int res = qcow2_write(hdd_images[id].qcow2, (uint64_t) sector << 9, buffer, (size_t) count << 9);
+        if (res == QCOW2_OK)
+            res = qcow2_flush(hdd_images[id].qcow2);
+        hdd_images[id].pos = (res == QCOW2_OK) ? (sector + count) : sector;
+        if (res != QCOW2_OK) {
+            hdd_image_log("Hard disk image %i: QCOW2 write error: %s\n", id, qcow2_strerror(res));
+            hdd_image_qcow2_failed(id);
+            return -1;
+        }
+    } else if (hdd_images[id].type == HDD_IMAGE_VHD) {
         hdd_images[id].vhd->error = 0;
         non_transferred_sectors   = mvhd_write_sectors(hdd_images[id].vhd, sector, count, buffer);
         hdd_images[id].pos        = sector + count - non_transferred_sectors - 1;
@@ -1363,7 +1718,17 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
     if (hdd_images[id].read_only || hdd[id].wp)
         return -1;
 
-    if (hdd_images[id].type == HDD_IMAGE_VHD) {
+    if (hdd_images[id].type == HDD_IMAGE_QCOW2) {
+        int res = qcow2_write_zeroes(hdd_images[id].qcow2, (uint64_t) sector << 9, (uint64_t) count << 9);
+        if (res == QCOW2_OK)
+            res = qcow2_flush(hdd_images[id].qcow2);
+        hdd_images[id].pos = (res == QCOW2_OK) ? (sector + count) : sector;
+        if (res != QCOW2_OK) {
+            hdd_image_log("Hard disk image %i: QCOW2 zero error: %s\n", id, qcow2_strerror(res));
+            hdd_image_qcow2_failed(id);
+            return -1;
+        }
+    } else if (hdd_images[id].type == HDD_IMAGE_VHD) {
         hdd_images[id].vhd->error   = 0;
         int non_transferred_sectors = mvhd_format_sectors(hdd_images[id].vhd, sector, count);
         hdd_images[id].pos          = sector + count - non_transferred_sectors - 1;
@@ -1595,13 +1960,7 @@ hdd_image_unload(uint8_t id, UNUSED(int fn_preserve))
         return;
 
     if (hdd_images[id].loaded) {
-        if (hdd_images[id].file != NULL) {
-            fclose(hdd_images[id].file);
-            hdd_images[id].file = NULL;
-        } else if (hdd_images[id].vhd != NULL) {
-            mvhd_close(hdd_images[id].vhd);
-            hdd_images[id].vhd = NULL;
-        }
+        hdd_image_close_backend(id);
         hdd_images[id].loaded = 0;
     }
 
@@ -1623,13 +1982,7 @@ hdd_image_close(uint8_t id)
         hdd_images[id].locked_drives = NULL;
     }
 
-    if (hdd_images[id].file != NULL) {
-        fclose(hdd_images[id].file);
-        hdd_images[id].file = NULL;
-    } else if (hdd_images[id].vhd != NULL) {
-        mvhd_close(hdd_images[id].vhd);
-        hdd_images[id].vhd = NULL;
-    }
+    hdd_image_close_backend(id);
 
     memset(&hdd_images[id], 0, sizeof(hdd_image_t));
     hdd_images[id].loaded = 0;
@@ -1641,9 +1994,172 @@ hdd_image_sync(uint8_t id)
     if (!hdd_images[id].loaded)
         return;
 
-    if (hdd_images[id].file != NULL) {
+    if (hdd_images[id].file != NULL)
         fflush(hdd_images[id].file);
+    else if (hdd_images[id].qcow2 != NULL)
+        qcow2_flush(hdd_images[id].qcow2);
+}
+
+/* The guest's FLUSH CACHE or SYNCHRONIZE CACHE: the buffered writes go to
+   the operating system, which outlives a crash of the emulator but not of
+   the host. A disk with safe writes takes a full sync point, which would
+   also wait for the host disk if sync points did (qcow2_file_sync()); for
+   now none does. */
+int
+hdd_image_flush(uint8_t id)
+{
+    const int durable = (id < HDD_NUM) && hdd[id].safe_writes;
+    int       ret     = QCOW2_OK;
+
+    if ((id >= HDD_NUM) || !hdd_images[id].loaded || hdd_images[id].read_only)
+        return 0;
+
+    if (hdd_images[id].qcow2 != NULL)
+        ret = durable ? qcow2_sync(hdd_images[id].qcow2) : qcow2_flush(hdd_images[id].qcow2);
+    else {
+        FILE *fp = (hdd_images[id].vhd != NULL) ? hdd_images[id].vhd->f : hdd_images[id].file;
+
+        if (fp != NULL)
+            ret = durable ? qcow2_sync_stream(fp) : ((fflush(fp) == 0) ? QCOW2_OK : QCOW2_ERR_IO);
     }
+    return (ret == QCOW2_OK) ? 0 : -1;
+}
+
+int
+hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count)
+{
+    int res;
+
+    if ((id >= HDD_NUM) || !hdd_images[id].loaded || hdd_images[id].read_only || hdd[id].wp)
+        return -1;
+    if (hdd_images[id].type != HDD_IMAGE_QCOW2)
+        return 0; /* Nothing to release; the data stays. */
+
+    res = qcow2_discard(hdd_images[id].qcow2, (uint64_t) sector << 9, (uint64_t) count << 9);
+    if (res == QCOW2_OK)
+        res = qcow2_flush(hdd_images[id].qcow2);
+    if (res != QCOW2_OK) {
+        hdd_image_qcow2_failed(id);
+        return -1;
+    }
+    return 0;
+}
+
+struct qcow2_t *
+hdd_image_get_qcow2(uint8_t id)
+{
+    if ((id >= HDD_NUM) || !hdd_images[id].loaded)
+        return NULL;
+    return hdd_images[id].qcow2;
+}
+
+static void
+append(char *buf, size_t size, const char *fmt, ...)
+{
+    const size_t len = strlen(buf);
+    va_list      ap;
+
+    if (len + 1 >= size)
+        return;
+    va_start(ap, fmt);
+    vsnprintf(buf + len, size - len, fmt, ap);
+    va_end(ap);
+}
+
+int
+hdd_image_describe(const char *path, char *buf, size_t size)
+{
+    qcow2_open_options_t options;
+    qcow2_info_t         info;
+    qcow2_t             *q;
+    int                  error = 0;
+
+    if (!buf || !size)
+        return 0;
+    buf[0] = '\0';
+    if (!path || !image_is_qcow2(path, 1))
+        return 0;
+
+    /* No questions here. */
+    options = qcow2_options(-1, 1);
+    q       = qcow2_open_ex(path, &options, &error);
+    if (!q) {
+        options.skip_backing = 1;
+        if ((error == QCOW2_ERR_BACKING) && ((q = qcow2_open_ex(path, &options, &error)) != NULL)) {
+            snprintf(buf, size, "QCOW2; parent image missing: %s", qcow2_get_backing_name(q));
+            qcow2_close(q);
+        } else
+            snprintf(buf, size, "QCOW2; cannot be opened: %s", qcow2_strerror(error));
+        return 1;
+    }
+
+    qcow2_get_info(q, &info);
+    snprintf(buf, size, "QCOW2 version %i, %u KiB clusters%s, %i-bit reference counts", info.version,
+             (unsigned) (info.cluster_size >> 10), info.extended_l2 ? " with subclusters" : "", info.refcount_bits);
+    if (info.compression_type == 1)
+        append(buf, size, ", zstd");
+    if (info.data_file)
+        append(buf, size, "\nData file: %s%s", info.data_file, info.data_file_raw ? " (raw)" : "");
+    if (info.snapshots)
+        append(buf, size, "\n%u snapshot%s", (unsigned) info.snapshots, (info.snapshots == 1) ? "" : "s");
+    if (info.bitmaps)
+        append(buf, size, "\n%u dirty bitmap%s", (unsigned) info.bitmaps, (info.bitmaps == 1) ? "" : "s");
+
+    /* The backing chain, as far as it is QCOW2. */
+    for (const qcow2_t *link = q; link; link = qcow2_get_backing(link)) {
+        qcow2_info_t li;
+
+        qcow2_get_info(link, &li);
+        if (li.backing_path)
+            append(buf, size, "\n%s %s (%s)", (link == q) ? "Parent:" : "  then", li.backing_path,
+                   li.backing_format ? li.backing_format : "?");
+    }
+
+    qcow2_close(q);
+    return 1;
+}
+
+int
+hdd_image_qcow2_backing_name(const char *path, char *buf, size_t size)
+{
+    qcow2_open_options_t options;
+    qcow2_t             *q;
+    int                  error = 0;
+
+    memset(&options, 0, sizeof(options));
+    options.read_only    = 1;
+    options.skip_backing = 1;
+    q                    = qcow2_open_ex(path, &options, &error);
+    if (!q)
+        return qcow2_result_to_hdd(error);
+    snprintf(buf, size, "%s", qcow2_get_backing_name(q) ? qcow2_get_backing_name(q) : "");
+    qcow2_close(q);
+    return HDD_IMAGE_OK;
+}
+
+int
+hdd_image_qcow2_relink(const char *path, const char *new_parent)
+{
+    qcow2_open_options_t options = qcow2_options(-1, 0);
+    qcow2_t             *q;
+    int                  error = 0;
+    int                  res;
+
+    if (!path || !new_parent || !*new_parent)
+        return HDD_IMAGE_ERR_INVALID_PARAM;
+    if (!qcow2_parent_supported(new_parent))
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    options.skip_backing = 1;
+    q                    = qcow2_open_ex(path, &options, &error);
+    if (!q)
+        return qcow2_result_to_hdd(error);
+    res = qcow2_set_backing(q, qcow2_backing_reference(path, new_parent), NULL);
+    qcow2_close(q);
+    if (res != QCOW2_OK) {
+        hdd_image_log("QCOW2: Could not relink '%s' to '%s': %s\n", path, new_parent, qcow2_strerror(res));
+    }
+    return qcow2_result_to_hdd(res);
 }
 
 void

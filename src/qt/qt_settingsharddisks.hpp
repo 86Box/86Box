@@ -44,6 +44,7 @@ private:
     void                   enableCurrentlySelectedChannel();
     void                   populateAudioProfiles();
     void                   repopulateSpeeds(int bus, int channel, uint32_t preferredSpeed, bool updateSelectedRow);
+    class QCheckBox       *checkBoxSafeWrites = nullptr;
     void                   addRow(QAbstractItemModel *model, void *priv);
     void                   addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskDialog &dlg);
 

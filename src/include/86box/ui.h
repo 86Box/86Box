@@ -17,6 +17,8 @@
 #ifndef EMU_UI_H
 #define EMU_UI_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif

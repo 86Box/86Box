@@ -103,6 +103,7 @@
 #define GPCMD_VERIFY_10                               0x2f
 #define GPCMD_READ_POSITION                           0x34
 #define GPCMD_SYNCHRONIZE_CACHE                       0x35
+#define GPCMD_SYNCHRONIZE_CACHE_16                    0x91
 #define GPCMD_READ_BUFFER                             0x3c
 #define GPCMD_WRITE_SAME_10                           0x41
 #define GPCMD_READ_SUBCHANNEL                         0x42

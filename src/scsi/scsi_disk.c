@@ -67,9 +67,11 @@ const uint8_t scsi_disk_command_flags[0x100] = {
     [0x2a ... 0x2b] = IMPLEMENTED | CHECK_READY,
     [0x2e]          = IMPLEMENTED | CHECK_READY,
     [0x2f]          = IMPLEMENTED | CHECK_READY | SCSI_ONLY,
+    [0x35]          = IMPLEMENTED | CHECK_READY,
     [0x41]          = IMPLEMENTED | CHECK_READY,
     [0x55]          = IMPLEMENTED,
     [0x5a]          = IMPLEMENTED,
+    [0x91]          = IMPLEMENTED | CHECK_READY,
     [0xa8]          = IMPLEMENTED | CHECK_READY,
     [0xaa]          = IMPLEMENTED | CHECK_READY,
     [0xae]          = IMPLEMENTED | CHECK_READY,
@@ -1049,6 +1051,17 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
            sends it -- the Adaptec 1.x BIOSes do, before the boot -- and
            was told ILLEGAL REQUEST gave up on the drive. */
         case GPCMD_START_STOP_UNIT:
+            scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_disk_command_complete(dev);
+            break;
+
+        /* SYNCHRONIZE CACHE (10) and (16): the whole image reaches stable
+           storage, whatever range the command names. A failed host flush
+           is logged but never fails the command. */
+        case GPCMD_SYNCHRONIZE_CACHE:
+        case GPCMD_SYNCHRONIZE_CACHE_16:
+            if (hdd_image_flush(dev->id) < 0)
+                scsi_disk_log(dev->log, "Host flush of hard disk %i failed, ignored\n", dev->id);
             scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
             scsi_disk_command_complete(dev);
             break;
