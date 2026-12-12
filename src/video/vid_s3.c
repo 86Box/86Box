@@ -3680,6 +3680,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x31:
                     s3->ma_ext             = (s3->ma_ext & 0x1c) | ((val & 0x30) >> 4);
                     svga->force_dword_mode = !!(val & 0x08);
+                    /* Bit 3 selects the enhanced (64k at A0000) window instead of the
+                       GR06-mapped one; leaving enhanced mode must bring the VGA window
+                       back when linear addressing is off (e.g. Win98 full-screen DOS box). */
+                    s3_updatemapping(s3);
                     break;
 
                 case 0x40:
