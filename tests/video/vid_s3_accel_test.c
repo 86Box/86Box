@@ -2775,6 +2775,60 @@ test_trapezoid_bres(void)
         }
 }
 
+/* Packed ALT_ERR: a store to 8112h, or the high half of a doubleword store to 8110h, writes ERR_TERM2 (92EAh;
+   Vision868 and Vision968 table 5-1, p. 5-2; Trio32/64 table 13-1, p. 13-5). Only Bresenham parameter trapezoids
+   read it, so the test draws one with ERR_TERM2 through the port, then with a wrong value through the port
+   corrected through packed MMIO. On a real Vision968 a trapezoid came out the same all three ways, and a wrong
+   value through 8112h after the right one through the port drew the wrong edge. */
+static void
+test_packed_err_term2(void)
+{
+    static const int p[4][2] = {
+        { 45, 16 },
+        { 28, 60 },
+        { 70, 16 },
+        { 92, 60 }
+    };
+    static uint32_t ref[80][120];
+    int             d1   = 0xc0 | ((p[1][0] >= p[0][0]) ? 0x20 : 0);
+    int             d2   = 0xc0 | ((p[3][0] >= p[2][0]) ? 0x20 : 0);
+    int             dx1  = p[1][0] - p[0][0];
+    int             dx2  = p[3][0] - p[2][0];
+    int             e1   = (2 * MIN(abs(dx1), p[1][1] - p[0][1]) - MAX(abs(dx1), p[1][1] - p[0][1]) - (dx1 < 0)) & 0x3fff;
+    int             e2   = (2 * MIN(abs(dx2), p[3][1] - p[2][1]) - MAX(abs(dx2), p[3][1] - p[2][1]) - (dx2 < 0)) & 0x3fff;
+    int             diff = 0;
+
+    for (int pass = 0; pass < 4; pass++) {
+        int bad = 0;
+
+        memset(vram, 0x5a, sizeof(vram));
+        port_w(0xbee8, 0xa000);
+        port_w(0xbae8, 0x0027);
+        color_w(0xa6e8, color());
+        trapezoid_bres_edge_w(0x86e8, 0x82e8, 0x8ee8, 0x8ae8, 0x92e8, 0x96e8, p[0][0], p[0][1], p[1][0], p[1][1]);
+        trapezoid_bres_edge_w(0x86ea, 0x82ea, 0x8eea, 0x8aea, 0x92ea, 0x96ea, p[2][0], p[2][1], p[3][0], p[3][1]);
+        if (pass)
+            port_w(0x92ea, (e2 - 40) & 0x3fff);
+        if (pass == 1)
+            mmio_w(0xa8112, e2);
+        else if (pass == 2)
+            mmio_l(0xa8110, (e2 << 16) | e1);
+        port_w(0x9aea, d2);
+        port_w(0x9ae8, 0xa011 | d1);
+        for (int y = 0; y < 80; y++)
+            for (int x = 0; x < 120; x++) {
+                if (!pass)
+                    ref[y][x] = pix(x, y);
+                else if (pass == 3)
+                    diff += (pix(x, y) != ref[y][x]);
+                else if ((pix(x, y) != ref[y][x]) && !bad++)
+                    check(0, "%s: pixel (%d, %d) is %X, not %X", (pass == 1) ? "8112h" : "8110h", x, y, pix(x, y),
+                          ref[y][x]);
+            }
+    }
+    check(diff, "a wrong ERR_TERM2 draws the same trapezoid");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2826,6 +2880,7 @@ main(int argc, char **argv)
     run("polygon_pattern", test_polygon_pattern, C_TRIO64 | C_868 | C_968);
     run("trapezoid", test_trapezoid, C_TRIO64 | C_868 | C_968);
     run("trapezoid_bres", test_trapezoid_bres, C_TRIO64 | C_868 | C_968);
+    run("packed_err_term2", test_packed_err_term2, C_TRIO64 | C_868 | C_968);
 
     if (verbose)
         print_matrix();
