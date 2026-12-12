@@ -2563,11 +2563,19 @@ pc98_fdc_ready_poll(void *priv)
         return;
 
     /* A host swap ejects and inserts while paused, so READY may look
-     * unchanged; the removal hook records the drop. */
-    const uint8_t changed = (ready ^ d->ready_seen) | (d->fdc->ready_dropped & d->ready_seen);
+     * unchanged; the removal hook records the drop as a fall the poll did
+     * not see. ST0 NR carries the new READY level, so software can tell a
+     * removal from an insertion. */
+    const uint8_t fell = d->fdc->ready_dropped & d->ready_seen;
+    const uint8_t seen = d->ready_seen & ~fell;
     for (unsigned unit = 0; unit < 4u; unit++) {
-        if (changed & (1u << unit))
-            pc98_fdc_queue_sis(d, bank, (uint8_t) (0xc0u | unit), (uint8_t) d->fdc->pcn[unit]);
+        const uint8_t bit = (uint8_t) (1u << unit);
+        const uint8_t pcn = (uint8_t) d->fdc->pcn[unit];
+
+        if (fell & bit)
+            pc98_fdc_queue_sis(d, bank, (uint8_t) (0xc8u | unit), pcn);
+        if ((ready ^ seen) & bit)
+            pc98_fdc_queue_sis(d, bank, (uint8_t) (0xc0u | unit | ((ready & bit) ? 0u : 0x08u)), pcn);
     }
     d->ready_seen         = ready;
     d->fdc->ready_dropped = 0u;
