@@ -46,7 +46,6 @@
 #    include <fcntl.h>
 #    include <unistd.h>
 #endif
-#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/plat.h>
 #include "qcow2_internal.h"
