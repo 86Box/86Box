@@ -3471,9 +3471,11 @@ s3_io_set(s3_t *s3)
     if (s3->chip == S3_VISION968 || s3->chip == S3_VISION868) {
         io_sethandler(0xd2e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0xe6e8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
-        io_sethandler(0xeae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
         io_sethandler(0xeee8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     }
+    /* PAT_Y/PAT_X: the 868/968 and the Trio64 (Trio32/64 book p. 18-25) */
+    if ((s3->chip == S3_VISION968) || (s3->chip == S3_VISION868) || (s3->chip == S3_TRIO64))
+        io_sethandler(0xeae8, 0x0004, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
     io_sethandler(0xfee8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
 
     s3_io_set_alt(s3);
@@ -10282,7 +10284,8 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 while (polygon_row(s3, &x_count)) {
                     int y = s3->accel.poly_cy;
 
-                    s3->accel.src  = srcbase + s3->accel.pattern + ((y & 7) * s3->width * x_mul);
+                    /* The 8x8 pattern sits at PAT_X/PAT_Y, tiled on 8-pixel screen boundaries. */
+                    s3->accel.src  = srcbase + (((s3->accel.pat_y + (y & 7)) * s3->width) + s3->accel.pat_x) * x_mul;
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
 
                     while (x_count-- && count--) {
