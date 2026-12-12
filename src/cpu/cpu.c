@@ -612,7 +612,8 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
          * Do not expose other Socket 3 CPUs merely because their package fits. */
         const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
         const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        if (!(dx2 || dx4))
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 62500000 && cpu_s->multi == 2.5;
+        if (!(dx2 || dx4 || pentium_p24t))
             return 0;
     }
 
@@ -620,7 +621,10 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         /* The measured PC-9821Xe10's CPU is an Am486DX4 (reset signature
          * 0432h, no CPUID), which the firmware's 063Dh strap turns into a
          * DX4 at 100 MHz. */
-        if (strcmp(cpu_family->internal_name, "am486dx4") || (cpu_s->rspeed != 100000000) || (cpu_s->multi != 3.0))
+        const int idx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int am486dx4 = !strcmp(cpu_family->internal_name, "am486dx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 83333333 && cpu_s->multi == 2.5;
+        if (!(idx4 || am486dx4 || pentium_p24t))
             return 0;
     }
 
