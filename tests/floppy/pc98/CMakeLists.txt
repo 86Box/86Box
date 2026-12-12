@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(pc98_floppy_tests C)
     enable_testing()
+    set(EMU_BUILD_NUM 0)
+    configure_file(../../../src/include/86box/version.h.in
+        ${CMAKE_CURRENT_BINARY_DIR}/include/86box/version.h)
 endif()
 set(pc98_floppy_sources
     ../../../src/floppy/fdd_img.c
@@ -16,7 +19,8 @@ add_executable(pc98_floppy_tests ../pc98_floppy_test.c ${pc98_floppy_sources})
 add_executable(pc98_floppy_dma_tests ../pc98_floppy_dma_test.c ${pc98_floppy_sources})
 foreach(target pc98_floppy_tests pc98_floppy_dma_tests)
 target_include_directories(${target} PRIVATE
-    ../../../src/include ../../../src/cpu)
+    ../../../src/include ../../../src/cpu
+    ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_compile_features(${target} PRIVATE c_std_11)
 if(NOT WIN32)
     target_link_libraries(${target} PRIVATE m)

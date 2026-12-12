@@ -1833,7 +1833,8 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                                If the two ID's are identical, then we do not need to do
                                anything regarding the sector size.
                              */
-                        }
+                        } else if (!drv->xfer.dma && ((dev->state == STATE_05_READ_ID) || (dev->state == STATE_09_READ_ID)))
+                            drv->ctrl->write_sector_ready(drv->ctrl_priv);
                         dev->state++;
                     } else {
                         if (dev->last_sector.id.c != dev->req_sector.id.c) {
@@ -2864,10 +2865,15 @@ d86f_turbo_poll(void *priv, const int side)
             dev->state = STATE_IDLE;
             break;
 
+        case STATE_05_READ_ID:
+        case STATE_09_READ_ID:
+            if (!drv->xfer.dma)
+                drv->ctrl->write_sector_ready(drv->ctrl_priv);
+            fallthrough;
         case STATE_02_READ_ID: case STATE_02_FIND_DATA:
-        case STATE_05_READ_ID: case STATE_05_FIND_DATA:
+        case STATE_05_FIND_DATA:
         case STATE_06_READ_ID: case STATE_06_FIND_DATA:
-        case STATE_09_READ_ID: case STATE_09_FIND_DATA:
+        case STATE_09_FIND_DATA:
         case STATE_0C_READ_ID: case STATE_0C_FIND_DATA:
         case STATE_11_READ_ID: case STATE_11_FIND_DATA:
         case STATE_16_READ_ID: case STATE_16_FIND_DATA:
