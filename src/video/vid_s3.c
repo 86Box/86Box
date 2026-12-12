@@ -372,6 +372,7 @@ typedef struct s3_t {
             int err, adx, ady, sx, ymaj, left;
             int end_x, end_y;
         } poly_edge[2];
+        int poly_trapezoid; /* Filling a 4-point trapezoid: the edges can come in either order */
 
         uint32_t dat_buf;
         int      dat_count;
@@ -7887,6 +7888,22 @@ polygon_setup(s3_t *s3)
                            s3->accel.x2 & 0xfff, s3->accel.desty_axstp2 & 0xfff);
         s3->accel.point_2_updated = 0;
     }
+    s3->accel.poly_trapezoid = 0;
+}
+
+/* A 4-point trapezoid (Vision868/968 5.4.3.14) is filled like one polygon step whose edges start at
+   CUR_X/CUR_Y and CUR_X2 and end at DESTX/DESTY and DESTX2, both on CUR_Y's and DESTY's lines (a
+   real Vision968 ignores CUR_Y2 and DESTY2), in either order. */
+static void
+trapezoid_setup(s3_t *s3)
+{
+    polygon_edge_start(s3, 0, s3->accel.poly_cx >> 20, s3->accel.poly_cy,
+                       s3->accel.destx_distp & 0xfff, s3->accel.desty_axstp & 0xfff);
+    polygon_edge_start(s3, 1, s3->accel.poly_cx2 >> 20, s3->accel.poly_cy,
+                       s3->accel.x2 & 0xfff, s3->accel.desty_axstp & 0xfff);
+    s3->accel.point_1_updated = 0;
+    s3->accel.point_2_updated = 0;
+    s3->accel.poly_trapezoid  = 1;
 }
 
 /* The next row of a polygon command: sets poly_cy, poly_x (left end) and *width (0: nothing on
@@ -7900,8 +7917,14 @@ polygon_row(s3_t *s3, int *width)
     if ((s3->accel.poly_edge[0].y >= s3->accel.poly_edge[0].end_y) || (s3->accel.poly_edge[1].y >= s3->accel.poly_edge[1].end_y))
         return 0;
 
-    xl                = polygon_edge_row_end(s3, 0);
-    xr                = polygon_edge_row_end(s3, 1);
+    xl = polygon_edge_row_end(s3, 0);
+    xr = polygon_edge_row_end(s3, 1);
+    if (s3->accel.poly_trapezoid && (xl > xr)) {
+        int t = xl;
+
+        xl = xr;
+        xr = t;
+    }
     s3->accel.poly_cy = s3->accel.poly_edge[0].y;
     s3->accel.poly_x  = xl;
     *width            = (xl < xr) ? (xr - xl + 1) : 0;
@@ -9805,13 +9828,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             break;
 
         case 3: /*Polygon Fill Solid (Vision868/968 and Trio64 only)*/
+        case 4: /*4-point Trapezoid Fill Solid (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
                 if (s3->chip != S3_TRIO64 && s3->chip != S3_VISION968 && s3->chip != S3_VISION868)
                     break;
 
-                polygon_setup(s3);
+                if (cmd == 4)
+                    trapezoid_setup(s3);
+                else
+                    polygon_setup(s3);
 
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
@@ -10276,13 +10303,17 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             break;
 
         case 11: /*Polygon Fill Pattern (Vision868/968 and Trio64 only)*/
+        case 12: /*4-point Trapezoid Fill Pattern (Vision868/968 and Trio64 only)*/
             {
                 int x_count;
 
                 if ((s3->chip != S3_TRIO64) && (s3->chip != S3_VISION968) && (s3->chip != S3_VISION868))
                     break;
 
-                polygon_setup(s3);
+                if (cmd == 12)
+                    trapezoid_setup(s3);
+                else
+                    polygon_setup(s3);
 
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
