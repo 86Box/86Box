@@ -617,7 +617,7 @@ sb_dsp_set_default_rate(sb_dsp_t *dsp)
 void
 sb_dsp_reset(sb_dsp_t *dsp)
 {
-    midi_clear_buffer();
+    midi_tx_reset(&dsp->midi_tx);
 
     if (dsp->sb_8_enable) {
         dsp->sb_8_enable = 0;
@@ -2494,7 +2494,7 @@ sb_write(uint16_t addr, uint8_t val, void *priv)
             return;
         case 0xC: /* Command/data write */
             if (dsp->uart_midi || dsp->onebyte_midi) {
-                midi_raw_out_byte(val);
+                midi_tx_write(&dsp->midi_tx, val);
                 dsp->onebyte_midi = 0;
                 return;
             }
@@ -2676,6 +2676,8 @@ sb_read(uint16_t addr, void *priv)
                 ret = 0x00;
             else
                 ret = 0xff;
+            if (!midi_tx_ready(&dsp->midi_tx))
+                ret |= 0x80;
             break;
         case 0xE: /* Read data ready */
             dsp->irq_update(dsp->irq_priv, 0);
@@ -2836,6 +2838,7 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     dsp->dma_writew = sb_16_write_dma;
     dsp->dma_priv   = dsp;
 
+    midi_tx_init(&dsp->midi_tx, NULL, 1, NULL, NULL);
     sb_doreset(dsp);
 
     timer_add(&dsp->output_timer, pollsb, dsp, 0);

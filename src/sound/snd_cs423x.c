@@ -1256,6 +1256,7 @@ cs423x_init(const device_t *info)
 
     /* Initialize SBPro codec. The WSS codec is initialized later by cs423x_reset */
     dev->sb = device_add_inst(&sb_pro_compat_device, 1);
+    dev->sb->mpu->tx_limit = 16; /* Crystal MPU-401 transmit FIFO */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb); /* CD audio filter for the default context */
     /* Init the SBPro OPL3 since sb_pro_compat_init does not */
     dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);

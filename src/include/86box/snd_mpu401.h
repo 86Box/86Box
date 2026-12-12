@@ -21,6 +21,8 @@
 #ifndef SOUND_MPU401_H
 #define SOUND_MPU401_H
 
+#include <86box/midi.h>
+
 #define MPU401_VERSION      0x15
 #define MPU401_REVISION     0x01
 #define MPU401_QUEUE        32
@@ -101,6 +103,8 @@ typedef struct mpu_t {
         int      wsd;
         int      wsm;
         int      wsd_start;
+        unsigned int data_len;
+        unsigned int data_pos;
         int      run_irq;
         int      track_req;
         int      send_now;
@@ -170,6 +174,9 @@ typedef struct mpu_t {
         uint8_t  trmask;
         uint32_t key[4];
     } chanref[5], inputref[16];
+    midi_tx_t    tx;
+    uint8_t      tx_fifo[SYSEX_SIZE];
+    unsigned int tx_limit;
     pc_timer_t mpu401_event_callback;
     pc_timer_t mpu401_eoi_callback;
     void     (*ext_irq_update)(void *priv, int set);

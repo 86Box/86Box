@@ -81,6 +81,7 @@ typedef struct es137x_t {
     uint16_t sr_ram[128];
 
     uint8_t  uart_data;
+    midi_tx_t midi_tx;
     uint8_t  uart_ctrl;
     uint8_t  uart_status;
     uint8_t  uart_res;
@@ -343,6 +344,12 @@ es137x_set_tx_irq(es137x_t *dev, int set)
 }
 
 static void
+es137x_tx_complete(void *priv)
+{
+    es137x_set_tx_irq(priv, 1);
+}
+
+static void
 es137x_update_rx_irq(es137x_t *dev)
 {
     dev->uart_status &= ~UART_STATUS_RXINT;
@@ -554,7 +561,8 @@ es137x_reset(void *priv)
         dev->uart_fifo[i] = 0xffff0000;
 
     /* Reset the UART TX. */
-    es137x_set_tx_irq(dev, 0);
+    midi_tx_reset(&dev->midi_tx);
+    es137x_set_tx_irq(dev, 1);
 
     /* Reset the UART (RX) FIFO. */
     es137x_reset_fifo(dev);
@@ -1223,8 +1231,8 @@ es137x_outb(uint16_t port, uint8_t val, void *priv)
         case 0x08:
             audiopci_log("MIDI data = %02x\n", val);
             /* TX does not use FIFO. */
-            midi_raw_out_byte(val);
-            es137x_set_tx_irq(dev, 1);
+            midi_tx_write(&dev->midi_tx, val);
+            es137x_set_tx_irq(dev, 0);
             break;
 
         /* UART Control Register, Address 09H
@@ -1235,13 +1243,12 @@ es137x_outb(uint16_t port, uint8_t val, void *priv)
 
             if ((val & 0x03) == 0x03) {
                 /* Reset TX */
+                midi_tx_reset(&dev->midi_tx);
                 es137x_set_tx_irq(dev, 1);
 
                 /* Software reset */
                 es137x_reset_fifo(dev);
             } else {
-                es137x_set_tx_irq(dev, 1);
-
                 es137x_update_tx_irq(dev);
                 es137x_update_rx_irq(dev);
             }
@@ -3172,6 +3179,7 @@ es1370_init(const device_t *info)
     dev->master_vol_l = 1 << 15;
     dev->master_vol_r = 1 << 15;
 
+    midi_tx_init(&dev->midi_tx, NULL, 1, es137x_tx_complete, dev);
     es137x_reset(dev);
 
     es137x_speed_changed(dev);
@@ -3230,6 +3238,7 @@ es1371_init(const device_t *info)
         device_add(ac97_codec_get(codec));
     }
 
+    midi_tx_init(&dev->midi_tx, NULL, 1, es137x_tx_complete, dev);
     es137x_reset(dev);
 
     return dev;
