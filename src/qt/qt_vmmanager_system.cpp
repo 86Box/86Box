@@ -749,20 +749,16 @@ VMManagerSystem::setupVars()
     if (video_config.contains("voodoo") && (video_config["voodoo"].toInt() != 0)) {
         char temp[512];
         device_get_name(&voodoo_device, 0, temp);
-        auto voodoo_config = getCategory(QString(temp));
-        int  voodoo_type   = voodoo_config["type"].toInt();
-        switch (voodoo_type) {
-            case 0:
-            default:
-                voodoo_name = tr("3Dfx Voodoo Graphics");
-                break;
-            case 1:
-                voodoo_name = tr("Obsidian SB50 + Amethyst (2 TMUs)");
-                break;
-            case 2:
-                voodoo_name = tr("3Dfx Voodoo 2");
-                break;
-        }
+        auto    voodoo_config = getCategory(QString(temp));
+        QString voodoo_type   = voodoo_config["type"];
+        if ((voodoo_type.isEmpty()) || (voodoo_type == "0"))
+            voodoo_type = "voodoo";
+        else if (voodoo_type == "1")
+            voodoo_type = "obsidian_sb50";
+        else if (voodoo_type == "2")
+            voodoo_type = "voodoo_2";
+
+        voodoo_name = tr(device_get_bios_name(&voodoo_device, voodoo_type.toUtf8().constData()));
 
         if (voodoo_config["sli"].toInt() == 1)
             voodoo_name.append(" (SLI)");
