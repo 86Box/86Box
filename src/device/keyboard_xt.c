@@ -579,9 +579,11 @@ kbd_init(const device_t *info)
     if (dev->type == KBD_83_KEY) {
         keyboard_set_table(scancode_xt);
         keyboard_send = kbd_adddata_xt;
+        keyboard_set_soft_layout(KBD_SOFT_XT_83);
     } else {
         keyboard_set_table(scancode_set1);
         keyboard_send = kbd_adddata_xt_10x;
+        keyboard_set_soft_layout((dev->type == KBD_102_KEY) ? KBD_SOFT_ISO_102 : KBD_SOFT_ANSI_101);
     }
 
     return dev;

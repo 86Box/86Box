@@ -2517,6 +2517,7 @@ kbd_init(const device_t *info)
     timer_add(&kbd->send_delay_timer, kbd_epoch_poll, kbd, 1);
 
     keyboard_set_table(scancode_set8a);
+    keyboard_set_soft_layout(KBD_SOFT_PS55);
     keyboard_mode = 0x8a;
 
     return kbd;
