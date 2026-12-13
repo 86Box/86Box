@@ -63,17 +63,13 @@ find_package(Qt${QT_MAJOR}LinguistTools REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
 # Keep resource paths stable for saved layouts. Build the pack with the
 # host rcc so this also works when cross-compiling.
-set(board_pack "${CMAKE_CURRENT_BINARY_DIR}/../86Box-expansion.rcc")
 if(USE_QT6)
     qt6_add_binary_resources(expansion_art expansion.qrc DESTINATION "${board_pack}")
 else()
     qt5_add_binary_resources(expansion_art expansion.qrc DESTINATION "${board_pack}")
 endif()
 add_dependencies(86Box expansion_art)
-if(APPLE AND CMAKE_MACOSX_BUNDLE)
-    set_source_files_properties("${board_pack}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
-    target_sources(86Box PRIVATE "${board_pack}")
-else()
+if(NOT (APPLE AND CMAKE_MACOSX_BUNDLE))
     if(CMAKE_CONFIGURATION_TYPES)
         add_custom_target(copy_expansion_art
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>"

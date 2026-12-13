@@ -380,7 +380,13 @@ add_subdirectory(osd)
 add_subdirectory(plat)
 
 if (QT)
+    set(board_pack "${CMAKE_CURRENT_BINARY_DIR}/86Box-expansion.rcc")
     add_subdirectory(qt)
+    if(APPLE AND CMAKE_MACOSX_BUNDLE)
+        # Source properties must be visible in the directory that created 86Box.
+        set_source_files_properties("${board_pack}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(86Box PRIVATE "${board_pack}")
+    endif()
 else()
     add_compile_definitions(USE_SDL_UI)
     add_subdirectory(sdl)
