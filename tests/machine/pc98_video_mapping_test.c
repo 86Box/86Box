@@ -44,6 +44,7 @@ video_set_override_handler(void *priv, void (*set_override)(void *, int))
     (void) set_override;
 }
 
+static bool           wab_window_enabled;
 static uint32_t       wab_prefix;
 const device_t        s3_pc9821ap2_device = { .internal_name = "s3_pc9821ap2" };
 static int            gpu_token;
@@ -63,10 +64,11 @@ s3_pc98_init_window(void *gpu, mem_mapping_t *map)
 }
 
 void
-s3_pc98_set_window_prefix(void *gpu, uint32_t prefix)
+s3_pc98_set_window(void *gpu, bool enabled, uint32_t prefix)
 {
     CHECK(gpu == &gpu_token);
-    wab_prefix = prefix;
+    wab_window_enabled = enabled;
+    wab_prefix = enabled ? prefix : 0;
 }
 
 void
@@ -1038,7 +1040,7 @@ test_ap2_wab(void)
     CHECK(d && wab_installed);
     if (!d)
         return;
-    CHECK(!wab_selected && !d->wab_map.enable && !wab_prefix);
+    CHECK(!wab_selected && !d->wab_map.enable && !wab_window_enabled && !wab_prefix);
     pc98_wab_out(0xfaa, 0, d);
     pc98_wab_out(0xfab, 0xff, d); /* XF98_NECS3's presence test. */
     CHECK(pc98_wab_in(0xfab, d) == 0x12);
@@ -1073,10 +1075,10 @@ test_ap2_wab(void)
 
     pc98_wab_out(0xfaa, 2, d);
     pc98_wab_out(0xfab, 0, d);
-    CHECK(d->wab_map.enable && d->wab_map.base == 0xf80000 && !wab_prefix);
+    CHECK(wab_window_enabled && d->wab_map.enable && d->wab_map.base == 0xf80000 && !wab_prefix);
     pc98_wab_out(0xfaa, 1, d);
     pc98_wab_out(0xfab, 0xff, d);
-    CHECK(!d->wab_map.enable);
+    CHECK(!wab_window_enabled && !d->wab_map.enable);
     pc98_wab_out(0xfab, 0x88, d);
     pc98_wab_out(0xfaa, 3, d);
     pc98_wab_out(0xfab, 3, d);
@@ -1092,7 +1094,7 @@ test_ap2_wab(void)
     pc98_wab_out(0xfab, 0xf8, d);
     CHECK(wab_prefix == 0xf8000000);
     pc98_reset(d);
-    CHECK(!wab_selected && !d->wab_map.enable && !wab_prefix && pc98_wab_in(0xfab, d) == 0x12);
+    CHECK(!wab_selected && !d->wab_map.enable && !wab_window_enabled && !wab_prefix && pc98_wab_in(0xfab, d) == 0x12);
     pc9821ap2_video_device.close(d);
     CHECK(!wab_installed);
     wab_option = 0;

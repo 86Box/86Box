@@ -508,19 +508,45 @@ test_pc98_linear_window(void)
     s3.card_type = S3_PC9821AP2;
     mem_mapping_disable(&s3.mmio_mapping); /* The onboard card initializes with this off. */
 
+    /* NT 3.5 selects bank 15 to upload the cursor at VRAM offset FFC00h. */
+    pc98_s3_writew(0xf801d4, 0xf05a, &s3);
+    pc98_s3_writew(0xf801d4, 0x1058, &s3);
+    check(!s3.svga.mapping.enable, "unselected 64 KiB aperture stays disabled");
+    s3_pc98_set_window(&s3, true, 0);
+    check(s3.svga.mapping.enable && s3.svga.mapping.base == 0xf00000 && s3.svga.mapping.size == 0x10000 &&
+          !s3.linear_mapping.enable && s3.svga.fb_only, "Ap2 banked window at F00000h");
+    s3.svga.chain4 = 8;
+    pc98_s3_writew(0xf801d4, 0x0f35, &s3);
+    check(s3_decode_addr(&s3.svga, 0xf0fc00, 1) == 0xffc00, "bank 15 cursor upload");
+    pc98_s3_writew(0xf801d4, 0x0058, &s3);
+    check(!s3.svga.mapping.enable && !s3.svga.fb_only, "CR58 closes the banked window");
+    pc98_s3_writew(0xf801d4, 0x1058, &s3);
+    s3_pc98_set_window(&s3, false, 0);
+    check(!s3.svga.mapping.enable && !s3.svga.fb_only, "controller closes the banked window");
+
+    /* Windows 3.1 ACCH8J uses the same bank through the local-bus window. */
+    s3_pc98_set_window(&s3, true, 0xf0000000);
+    pc98_s3_writew(0xf0f801d4, 0x405a, &s3);
+    check(s3.svga.mapping.enable && s3.svga.mapping.base == 0xf0400000 &&
+          s3.svga.mapping.size == 0x10000 && !s3.linear_mapping.enable, "Ap2 high banked window");
+    check(s3_decode_addr(&s3.svga, 0xf040fc00, 1) == 0xffc00, "local-bus cursor upload");
+    pc98_s3_writew(0xf0f801d4, 0x1258, &s3);
+    check(!s3.svga.mapping.enable && s3.linear_mapping.enable, "wide window replaces banked aperture");
+    s3_pc98_set_window(&s3, false, 0);
+
     /* Program the 86C928 through the NEC register window, as ACCMXX does. */
     pc98_s3_writew(0xf0f801d4, 0x1258, &s3);
     pc98_s3_writew(0xf0f801d4, 0x405a, &s3);
     pc98_s3_writew(0xf0f801d4, 0x0059, &s3);
     check(!s3.linear_mapping.enable && !s3.svga.fb_only, "unselected PC-98 framebuffer is disabled");
 
-    s3_pc98_set_window_prefix(&s3, 0xf0000000);
+    s3_pc98_set_window(&s3, true, 0xf0000000);
     check(s3.linear_mapping.enable && s3.svga.fb_only, "PC-98 framebuffer is enabled");
     check(s3.linear_mapping.base == 0xf0400000 && s3.linear_mapping.size == 0x200000,
           "PC-98 framebuffer uses F0400000h and a two-megabyte aperture");
     check(!s3.svga.mapping.enable && !s3.mmio_mapping.enable, "PC-98 avoids the generic low VGA windows");
 
-    s3_pc98_set_window_prefix(&s3, 0xfc000000);
+    s3_pc98_set_window(&s3, true, 0xfc000000);
     check(s3.linear_mapping.enable && s3.linear_mapping.base == 0xfc400000,
           "PC-98 framebuffer follows the controller's high byte");
     pc98_s3_writew(0xfcf801d4, 0x0258, &s3);
@@ -529,7 +555,7 @@ test_pc98_linear_window(void)
     pc98_s3_writew(0xfcf801d4, 0x1158, &s3);
     check(s3.linear_mapping.enable && s3.linear_mapping.size == 0x100000,
           "CR58 sets the PC-98 framebuffer aperture size");
-    s3_pc98_set_window_prefix(&s3, 0);
+    s3_pc98_set_window(&s3, false, 0);
     check(!s3.linear_mapping.enable && !s3.svga.fb_only, "controller reset disables the PC-98 framebuffer");
 }
 

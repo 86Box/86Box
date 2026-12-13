@@ -300,6 +300,7 @@ typedef struct s3_t {
 
     uint32_t linear_base, linear_size;
     uint32_t pc98_window_prefix;
+    bool     pc98_window_enabled;
     struct {
         mem_mapping_t mapping;
         uint8_t       index;
@@ -5734,42 +5735,35 @@ s3_updatemapping(s3_t *s3)
     svga_t *svga = &s3->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
 
-    if (s3->card_type == S3_PC9801_85) {
-        const bool enabled = s3->pc98_wab.regs[3] & 1;
+    if (s3_is_pc98(s3)) {
+        const bool wab = s3->card_type == S3_PC9801_85;
+        const bool enabled = wab ? (s3->pc98_wab.regs[3] & 1) : s3->pc98_window_enabled;
         const bool linear = enabled && ((svga->crtc[0x58] & 0x10) ||
                                        (s3->accel.advfunc_cntl & 0x10));
-        const uint32_t linear_size = s3_linear_window_size(s3);
-        /* A 64 KiB window still uses CR35/CR51 banking. */
-        if (linear && linear_size != 0x10000) {
-            s3->linear_size = linear_size;
-            s3->linear_base = ((uint32_t) svga->crtc[0x5a] << 16) & ~(s3->linear_size - 1);
-            mem_mapping_set_addr(&s3->linear_mapping, s3->linear_base, s3->linear_size);
+        const uint32_t size = s3_linear_window_size(s3);
+        const uint32_t base = s3->pc98_window_prefix | ((uint32_t) svga->crtc[0x5a] << 16);
+
+        /* The 64 KiB aperture still uses CR35/CR51 banking, even in the
+         * Ap2 local-bus window (Windows 3.1 uploads cursors at F040FC00h). */
+        if (linear && size != 0x10000 && (wab || s3->pc98_window_prefix)) {
             mem_mapping_disable(&svga->mapping);
+            s3->linear_size = size;
+            s3->linear_base = base & ~(size - 1);
+            mem_mapping_set_addr(&s3->linear_mapping, s3->linear_base, size);
+            svga->fb_only = true;
         } else {
+            /* Without a high prefix, G8PHH decodes the F0/F2/F4/F6 windows. */
+            const bool valid_base = s3->pc98_window_prefix || (svga->crtc[0x5a] & 0xf9) == 0xf0;
+            const bool banked = wab ? enabled : linear && size == 0x10000 && valid_base;
+
             mem_mapping_disable(&s3->linear_mapping);
-            if (enabled) {
+            if (banked) {
                 svga->banked_mask = 0xffff;
-                mem_mapping_set_addr(&svga->mapping, 0xf00000, 0x10000);
+                mem_mapping_set_addr(&svga->mapping, wab ? 0xf00000 : base, 0x10000);
             } else
                 mem_mapping_disable(&svga->mapping);
+            svga->fb_only = banked && linear;
         }
-        svga->fb_only = linear;
-        return;
-    }
-
-    if (s3->card_type == S3_PC9821AP2) {
-        /* The NEC controller supplies the upper byte on this 86C928 board.
-         * ACCMXX sets CR59 to zero and programs CR5A and CR58 normally. */
-        const bool enabled = s3->pc98_window_prefix &&
-                             ((svga->crtc[0x58] & 0x10) || (s3->accel.advfunc_cntl & 0x10));
-        if (enabled) {
-            s3->linear_size = s3_linear_window_size(s3);
-            s3->linear_base = s3->pc98_window_prefix | ((uint32_t) svga->crtc[0x5a] << 16);
-            s3->linear_base &= ~(s3->linear_size - 1);
-            mem_mapping_set_addr(&s3->linear_mapping, s3->linear_base, s3->linear_size);
-        } else if (s3->linear_mapping.enable)
-            mem_mapping_disable(&s3->linear_mapping);
-        svga->fb_only = enabled;
         return;
     }
 
@@ -11168,9 +11162,7 @@ pc98_s3_writeb(uint32_t addr, uint8_t val, void *priv)
     } else if (off >= 0x1b0 && off <= 0x1df) {
         s3_out(off + 0x200, val, s3);
         /* Generic VGA GC6 writes can re-enable the ISA banked aperture. */
-        if (s3->card_type == S3_PC9821AP2 && s3->svga.mapping.enable)
-            mem_mapping_disable(&s3->svga.mapping);
-        else if (s3->card_type == S3_PC9801_85)
+        if (s3->card_type == S3_PC9801_85 || (off == 0x1cf && (s3->svga.gdcaddr & 15) == 6))
             s3_updatemapping(s3);
     } else {
         uint16_t port = pc98_accel_port(off);
@@ -11250,13 +11242,14 @@ s3_pc98_init_window(void *gpu, mem_mapping_t *map)
 }
 
 void
-s3_pc98_set_window_prefix(void *gpu, uint32_t prefix)
+s3_pc98_set_window(void *gpu, bool enabled, uint32_t prefix)
 {
     s3_t *s3 = gpu;
-    if (s3->pc98_window_prefix == prefix)
+    if (s3->pc98_window_enabled == enabled && s3->pc98_window_prefix == prefix)
         return;
 
-    s3->pc98_window_prefix = prefix;
+    s3->pc98_window_enabled = enabled;
+    s3->pc98_window_prefix  = prefix;
     s3_updatemapping(s3);
 }
 
