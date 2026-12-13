@@ -2,7 +2,10 @@
 #include "qt_busdevicelist.hpp"
 #include "qt_util.hpp"
 
+#include <QApplication>
 #include <QFrame>
+#include <QPainter>
+#include <QStyledItemDelegate>
 
 extern "C" {
 #include <86box/86box.h>
@@ -13,6 +16,79 @@ extern "C" {
 #include <86box/eisa.h>
 #include <86box/plat.h>
 }
+
+/* The number of characters of the bus name a line starts with. */
+static constexpr int PrefixRole = Qt::UserRole;
+
+/* Draws the bus name a line starts with in bold and the rest of the line in
+   the normal font; the item text itself stays plain. Right-to-left layouts
+   are drawn plain. */
+class BusPrefixDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        int prefix_len = index.data(PrefixRole).toInt();
+
+        if ((prefix_len <= 0) || (option.direction == Qt::RightToLeft)) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+
+        const QWidget *widget = opt.widget;
+        QStyle        *style  = widget ? widget->style() : QApplication::style();
+        QString        text   = opt.text;
+        QRect          rect   = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
+
+        /* The background, selection and focus frame, without the text. */
+        opt.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+
+        /* The same margins and colours the style draws item text with. */
+        int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, widget) + 1;
+        rect.adjust(margin, 0, -margin, 0);
+
+        QPalette::ColorGroup group = (opt.state & QStyle::State_Enabled) ? QPalette::Normal : QPalette::Disabled;
+        if ((group == QPalette::Normal) && !(opt.state & QStyle::State_Active))
+            group = QPalette::Inactive;
+
+        QFont bold = opt.font;
+        bold.setBold(true);
+
+        QString prefix = text.left(prefix_len);
+        int     flags  = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine;
+
+        painter->save();
+        painter->setPen(opt.palette.color(group, (opt.state & QStyle::State_Selected) ? QPalette::HighlightedText : QPalette::Text));
+        painter->setFont(bold);
+        painter->drawText(rect, flags, prefix);
+        rect.setLeft(rect.left() + QFontMetrics(bold).horizontalAdvance(prefix));
+        painter->setFont(opt.font);
+        painter->drawText(rect, flags, opt.fontMetrics.elidedText(text.mid(prefix_len), opt.textElideMode, rect.width()));
+        painter->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QSize size       = QStyledItemDelegate::sizeHint(option, index);
+        int   prefix_len = index.data(PrefixRole).toInt();
+
+        /* Make room for the bold bus name being wider. */
+        if (prefix_len > 0) {
+            QFont bold = option.font;
+            bold.setBold(true);
+
+            QString prefix = index.data(Qt::DisplayRole).toString().left(prefix_len);
+            size.rwidth() += QFontMetrics(bold).horizontalAdvance(prefix) - QFontMetrics(option.font).horizontalAdvance(prefix);
+        }
+
+        return size;
+    }
+};
 
 static QString
 pci_type_name(uint8_t type)
@@ -226,8 +302,8 @@ BusDeviceList::BusDeviceList(QWidget *parent)
 
     /* One group of lines per expansion bus the machine has, in the order of
        this table; a machine can have more than one (PCI + EISA, PCI + MCA).
-       Every line starts with the bus name in brackets, so the groups need no
-       headings; a horizontal rule separates them. */
+       Every line starts with the bus name, drawn in bold, so the groups need
+       no headings; a horizontal rule separates them. */
     struct {
         uintptr_t   bus_flags;
         const char *name;
@@ -240,6 +316,8 @@ BusDeviceList::BusDeviceList(QWidget *parent)
     QListWidget *list   = ui->listWidget;
     int          groups = 0;
 
+    list->setItemDelegate(new BusPrefixDelegate(list));
+
     startblit();
 
     for (const auto &bus : buses) {
@@ -249,13 +327,18 @@ BusDeviceList::BusDeviceList(QWidget *parent)
         if (groups > 0)
             add_separator(list);
 
-        QString prefix = QStringLiteral("[%1] ").arg(QLatin1String(bus.name));
+        QString prefix = QStringLiteral("%1: ").arg(QLatin1String(bus.name));
+        int     first  = list->count();
 
         if (bus.add(list, prefix) == 0) {
             auto *none = new QListWidgetItem(prefix + tr("No devices."));
             none->setFlags(Qt::NoItemFlags);
             list->addItem(none);
         }
+
+        /* The bus name and its colon are bold. */
+        for (int i = first; i < list->count(); i++)
+            list->item(i)->setData(PrefixRole, prefix.length() - 1);
 
         groups++;
     }
