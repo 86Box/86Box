@@ -115,6 +115,29 @@ oti_ext_reg_present(const oti_t *oti, uint8_t idx)
     return (idx >= 0x0b) && (idx <= 0x16);
 }
 
+/*
+   The display start address, with its bits 16 and 17 from the extended
+   overflow registers. In the packed 256-colour modes (index 0Dh bits 2-3 set,
+   bit 4 clear), the CRT controller counts in units twice as large, so the start
+   address is doubled along with the offset: UniVBE's display pages there are
+   4000h apart for 128 kB.
+ */
+static void
+oti_set_start_address(svga_t *svga, const oti_t *oti)
+{
+    svga->memaddr_latch = ((svga->crtc[0x0c] << 8) | svga->crtc[0x0d]) + ((svga->crtc[0x08] & 0x60) >> 5);
+
+    if (oti->chip_id > 0) {
+        if (oti->regs[0x14] & 0x08)
+            svga->memaddr_latch |= 0x10000;
+        if (oti->regs[0x16] & 0x08)
+            svga->memaddr_latch |= 0x20000;
+    }
+
+    if ((oti->regs[0x0d] & 0x0c) && !(oti->regs[0x0d] & 0x10))
+        svga->memaddr_latch <<= 1;
+}
+
 static void
 oti_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -180,8 +203,7 @@ oti_out(uint16_t addr, uint8_t val, void *priv)
                 if ((idx < 0x0e) || (idx > 0x10)) {
                     if (idx == 0x0c || idx == 0x0d) {
                         svga->fullchange = 3;
-                        svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) +
-                                                ((svga->crtc[8] & 0x60) >> 5);
+                        oti_set_start_address(svga, oti);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -252,6 +274,8 @@ oti_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x0e:
+                case 0x14:
+                case 0x16:
                     svga_recalctimings(svga);
                     break;
 
@@ -473,12 +497,9 @@ oti_recalctimings(svga_t *svga)
 
     svga->clock = (cpuclock * (double) (1ULL << 32)) / oti068_getclock(clk_sel);
 
-    if (oti->chip_id > 0) {
-        if (oti->regs[0x14] & 0x08)
-            svga->memaddr_latch |= 0x10000;
-        if (oti->regs[0x16] & 0x08)
-            svga->memaddr_latch |= 0x20000;
+    oti_set_start_address(svga, oti);
 
+    if (oti->chip_id > 0) {
         if (oti->regs[0x14] & 0x01)
             svga->vtotal += 0x400;
         if (oti->regs[0x14] & 0x02)
