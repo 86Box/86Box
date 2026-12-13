@@ -61,7 +61,8 @@ pci_type_name(uint8_t type)
     }
 }
 
-/* A horizontal rule that cannot be selected, between PCI cards. */
+/* A horizontal rule that cannot be selected, between PCI cards and
+   between buses. */
 static void
 add_separator(QListWidget *list)
 {
@@ -77,7 +78,7 @@ add_separator(QListWidget *list)
 }
 
 static int
-add_pci_devices(QListWidget *list)
+add_pci_devices(QListWidget *list, const QString &prefix)
 {
     int shown = 0;
 
@@ -102,18 +103,20 @@ add_pci_devices(QListWidget *list)
         /* Add-in slots are numbered in the order the machine registers them,
            which is the order they are printed on the board; on-board devices
            carry no number and are marked as such. */
-        QString card = slot_number ?
-                           QString::asprintf("PCI Slot %u: Bus %u, device %u, %04X:%04X  (%s)",
-                                             slot_number, bus, dev, vendor, device,
-                                             kind.toUtf8().constData()) :
-                           QString::asprintf("Onboard: Bus %u, device %u, %04X:%04X  (%s)",
-                                             bus, dev, vendor, device,
-                                             kind.toUtf8().constData());
+        QString card = prefix
+                       + (slot_number ?
+                              QString::asprintf("Slot %u: Bus %u, device %u, %04X:%04X  (%s)",
+                                                slot_number, bus, dev, vendor, device,
+                                                kind.toUtf8().constData()) :
+                              QString::asprintf("Onboard: Bus %u, device %u, %04X:%04X  (%s)",
+                                                bus, dev, vendor, device,
+                                                kind.toUtf8().constData()));
 
         /* One line per wired interrupt pin, each repeating the card it belongs
-           to; a pin the slot does not wire up is left out entirely. A card with
-           no wired pin at all keeps a single line of its own. Cards are
-           separated by a horizontal rule so the groups stay readable. */
+           to, bus prefix included, so every line stands on its own; a pin the
+           slot does not wire up is left out entirely. A card with no wired pin
+           at all keeps a single line of its own. Cards are separated by a
+           horizontal rule so the groups stay readable. */
         QStringList lines;
 
         for (int pin = 0; pin < PCI_INT_PINS_NUM; pin++) {
@@ -158,7 +161,7 @@ add_pci_devices(QListWidget *list)
 }
 
 static int
-add_mca_devices(QListWidget *list)
+add_mca_devices(QListWidget *list, const QString &prefix)
 {
     int shown = 0;
 
@@ -166,7 +169,7 @@ add_mca_devices(QListWidget *list)
         uint32_t deviceId = (mca_read_index(0x00, i) | (mca_read_index(0x01, i) << 8));
         if (deviceId != 0xFFFF) {
             QString hexRepresentation = QString::asprintf("%04X", deviceId);
-            list->addItem(QString("Slot %1: 0x%2 (@%3.ADF)").arg(i + 1).arg(hexRepresentation, hexRepresentation));
+            list->addItem(prefix + QString("Slot %1: 0x%2 (@%3.ADF)").arg(i + 1).arg(hexRepresentation, hexRepresentation));
             shown++;
         }
     }
@@ -175,7 +178,7 @@ add_mca_devices(QListWidget *list)
 }
 
 static int
-add_eisa_devices(QListWidget *list)
+add_eisa_devices(QListWidget *list, const QString &prefix)
 {
     uint8_t nr    = eisa_slots_present();
     int     shown = 0;
@@ -196,13 +199,14 @@ add_eisa_devices(QListWidget *list)
 
         QString id_str = QString::fromLatin1(id_text);
         QString name   = (slot == 0) ? QStringLiteral("System board")
-                                     : QStringLiteral("EISA Slot %1").arg(slot);
+                                     : QStringLiteral("Slot %1").arg(slot);
         QString cfg    = QStringLiteral("!%1.CFG").arg(id_str);
 
-        list->addItem(QString("%1: %2 (%3)")
-                          .arg(name)
-                          .arg(id_str)
-                          .arg(cfg));
+        list->addItem(prefix
+                      + QString("%1: %2 (%3)")
+                            .arg(name)
+                            .arg(id_str)
+                            .arg(cfg));
         shown++;
     }
 
@@ -215,20 +219,21 @@ BusDeviceList::BusDeviceList(QWidget *parent)
 {
     ui->setupUi(this);
 
-    /* One section per expansion bus the machine has, in the order of this
-       table; a machine can have more than one (PCI + EISA, PCI + MCA). */
+    /* One group of lines per expansion bus the machine has, in the order of
+       this table; a machine can have more than one (PCI + EISA, PCI + MCA).
+       Every line starts with the bus name in brackets, so the groups need no
+       headings; a horizontal rule separates them. */
     struct {
-        uintptr_t bus_flags;
-        QString   title;
-        QString   none;
-        int       (*add)(QListWidget *list);
+        uintptr_t   bus_flags;
+        const char *name;
+        int         (*add)(QListWidget *list, const QString &prefix);
     } buses[] = {
-        { MACHINE_BUS_PCI,  tr("PCI devices"),  tr("No PCI devices."),  add_pci_devices  },
-        { MACHINE_BUS_MCA,  tr("MCA devices"),  tr("No MCA devices."),  add_mca_devices  },
-        { MACHINE_BUS_EISA, tr("EISA devices"), tr("No EISA devices."), add_eisa_devices },
+        { MACHINE_BUS_PCI,  "PCI",  add_pci_devices  },
+        { MACHINE_BUS_MCA,  "MCA",  add_mca_devices  },
+        { MACHINE_BUS_EISA, "EISA", add_eisa_devices },
     };
-    QListWidget *list     = ui->listWidget;
-    int          sections = 0;
+    QListWidget *list   = ui->listWidget;
+    int          groups = 0;
 
     startblit();
 
@@ -236,29 +241,18 @@ BusDeviceList::BusDeviceList(QWidget *parent)
         if (!machine_has_bus(machine, bus.bus_flags))
             continue;
 
-        /* A blank row between sections, then the bus name in bold. The name
-           takes no focus, but keeps the colour of an enabled row. */
-        if (sections > 0) {
-            auto *spacer = new QListWidgetItem;
-            spacer->setFlags(Qt::NoItemFlags);
-            list->addItem(spacer);
-        }
+        if (groups > 0)
+            add_separator(list);
 
-        auto *header = new QListWidgetItem(bus.title);
-        QFont font   = header->font();
-        font.setBold(true);
-        header->setFont(font);
-        header->setForeground(list->palette().text());
-        header->setFlags(Qt::NoItemFlags);
-        list->addItem(header);
+        QString prefix = QStringLiteral("[%1] ").arg(QLatin1String(bus.name));
 
-        if (bus.add(list) == 0) {
-            auto *none = new QListWidgetItem(bus.none);
+        if (bus.add(list, prefix) == 0) {
+            auto *none = new QListWidgetItem(prefix + tr("No devices."));
             none->setFlags(Qt::NoItemFlags);
             list->addItem(none);
         }
 
-        sections++;
+        groups++;
     }
 
     util::resizeDialogToList(this, list);
