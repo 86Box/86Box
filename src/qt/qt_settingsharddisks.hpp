@@ -56,7 +56,6 @@ private:
     class QStandardItemModel *model      = nullptr;
     int                       org_rows   = 0;
     bool                      regrouping = false;
-    bool                      loadingRow = false;
     int                       newDisks   = 0;
 
     SettingsCompleter     *scSpeed;

@@ -369,6 +369,9 @@ channelOwnerName(int bus, int channel)
     bus_owner_t owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
     int         owned;
 
+    if (channel == CHANNEL_NONE)
+        return QString();
+
     switch (bus) {
         case HDD_BUS_MFM:
         case HDD_BUS_SASI:
@@ -390,28 +393,29 @@ channelOwnerName(int bus, int channel)
     return Harddrives::ownerName(channelBoard(bus, channel), owners, owned);
 }
 
-QString
-Harddrives::channelName(uint8_t bus, uint8_t channel)
+/** @brief The name of a bus, without a channel. */
+static QString
+busName(int bus)
 {
     switch (bus) {
         case HDD_BUS_DISABLED:
             return QObject::tr("Disabled");
         case HDD_BUS_MFM:
-            return QString("MFM/RLL %1").arg(channelNumber(bus, channel));
+            return QString("MFM/RLL");
         case HDD_BUS_SASI:
-            return QString("SASI %1").arg(channelNumber(bus, channel));
+            return QString("SASI");
         case HDD_BUS_XTA:
-            return QString("XTA %1").arg(channelNumber(bus, channel));
+            return QString("XTA");
         case HDD_BUS_ESDI:
-            return QString("ESDI %1").arg(channelNumber(bus, channel));
+            return QString("ESDI");
         case HDD_BUS_IDE:
-            return QString("IDE %1").arg(channelNumber(bus, channel));
+            return QString("IDE");
         case HDD_BUS_ATAPI:
-            return QString("ATAPI %1").arg(channelNumber(bus, channel));
+            return QString("ATAPI");
         case HDD_BUS_SCSI:
-            return QString("SCSI %1").arg(channelNumber(bus, channel));
+            return QString("SCSI");
         case HDD_BUS_LPT:
-            return QString("LPT%1").arg((channel & 3) + 1);
+            return QString("LPT");
         case CDROM_BUS_PHILIPS:
             return QString("Philips/LMS");
         case CDROM_BUS_SONY:
@@ -421,13 +425,40 @@ Harddrives::channelName(uint8_t bus, uint8_t channel)
         case CDROM_BUS_MITSUMI:
             return QString("Mitsumi");
         case CDROM_BUS_HITACHI:
-            return QString("Hitachi (%1)").arg(channelNumber(bus, channel));
+            return QString("Hitachi");
         case CDROM_BUS_MKE:
-            return QString("Panasonic/MKE (%1)").arg(channelNumber(bus, channel));
+            return QString("Panasonic/MKE");
         case TAPE_BUS_FDC:
-            return QString("FDC (%1)").arg(channelNumber(bus, channel));
+            return QString("FDC");
         default:
             return QString();
+    }
+}
+
+QString
+Harddrives::channelName(uint8_t bus, uint8_t channel)
+{
+    /* A drive that found no free channel on its bus has none yet. */
+    if (channel == CHANNEL_NONE)
+        return busName(bus);
+
+    switch (bus) {
+        case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
+        case HDD_BUS_XTA:
+        case HDD_BUS_ESDI:
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+        case HDD_BUS_SCSI:
+            return QString("%1 %2").arg(busName(bus), channelNumber(bus, channel));
+        case HDD_BUS_LPT:
+            return QString("LPT%1").arg((channel & 3) + 1);
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_MKE:
+        case TAPE_BUS_FDC:
+            return QString("%1 (%2)").arg(busName(bus), channelNumber(bus, channel));
+        default:
+            return busName(bus);
     }
 }
 

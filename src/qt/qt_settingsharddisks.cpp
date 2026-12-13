@@ -249,7 +249,7 @@ SettingsHarddisks::disks() const
 void
 SettingsHarddisks::regroup()
 {
-    if (regrouping || loadingRow)
+    if (regrouping)
         return;
 
     Harddrives::ControllerGroups groups;
@@ -508,6 +508,11 @@ SettingsHarddisks::save(int soft)
         const auto &idx      = list[i];
         hdd[i].bus_type      = idx.data(DataBus).toUInt();
         hdd[i].channel       = idx.data(DataBusChannel).toUInt();
+        /* hdd[] has no "no channel": a drive that found no free channel on
+           its bus takes the first, which another drive holds, as a drive
+           left on its old channel number did before. */
+        if (hdd[i].channel == CHANNEL_NONE)
+            hdd[i].channel = 0;
         if (hdd[i].bus_type == HDD_BUS_LPT) {
             hdd[i].lpt_bridge = hdd[i].channel >> 2;
             hdd[i].channel &= 3;
@@ -598,10 +603,12 @@ SettingsHarddisks::on_comboBoxBus_currentIndexChanged(int index)
     auto idx = currentDisk();
     if (idx.isValid()) {
         auto col = idx.siblingAtColumn(ColumnBus);
-        model->setData(col, ui->comboBoxBus->currentData(Qt::UserRole), DataBus);
-        model->setData(col, busChannelName(col), Qt::DisplayRole);
         /* The drive gives up its channel on the old bus, and has none on the
-           new one until a channel is picked below. */
+           new one until a channel is picked below, or at all if none is
+           free. */
+        model->setData(col, ui->comboBoxBus->currentData(Qt::UserRole), DataBus);
+        model->setData(col, CHANNEL_NONE, DataBusChannel);
+        model->setData(col, busChannelName(col), Qt::DisplayRole);
         const uint8_t prevChannel = model->data(col, DataBusChannelPrevious).toUInt();
         if (prevChannel != CHANNEL_NONE)
             Harddrives::busTrackClass->device_track(0, DEV_HDD, model->data(col, DataBusPrevious).toInt(), prevChannel);
@@ -648,6 +655,8 @@ SettingsHarddisks::on_comboBoxBus_currentIndexChanged(int index)
             break;
     }
 
+    if (chanIdx == CHANNEL_NONE)
+        chanIdx = -1;
     ui->comboBoxChannel->setCurrentIndex(chanIdx);
     if (chanIdx < 0) {
         const int      curBus      = ui->comboBoxBus->currentData().toInt();
@@ -854,11 +863,6 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &currentRow)
     const QModelIndex current = (currentRow.isValid() && !currentRow.siblingAtColumn(ColumnBus).data(DataGroup).toBool())
         ? currentRow : QModelIndex();
 
-    /* Showing the drive's bus and channel in the boxes below passes through
-       others; it goes to its group once that is done. */
-    const bool wasLoading = loadingRow;
-    loadingRow            = true;
-
     bool hidden = !current.isValid();
     ui->labelBus->setHidden(hidden);
     ui->labelChannel->setHidden(hidden);
@@ -885,13 +889,17 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &currentRow)
                                        (bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI && bus != HDD_BUS_SCSI &&
                                         bus != HDD_BUS_LPT));
 
-    const int busIndex = ui->comboBoxBus->findData(bus);
-    if (busIndex >= 0)
-        ui->comboBoxBus->setCurrentIndex(busIndex);
-
-    const int channelIndex = ui->comboBoxChannel->findData(busChannel);
-    if (channelIndex >= 0)
-        ui->comboBoxChannel->setCurrentIndex(channelIndex);
+    {
+        /* Only show the drive's bus and channel: the handlers would move it
+           to another channel. A drive with no channel shows none. */
+        const QSignalBlocker busBlocker(ui->comboBoxBus);
+        const QSignalBlocker channelBlocker(ui->comboBoxChannel);
+        const int            busIndex = ui->comboBoxBus->findData(bus);
+        if (busIndex >= 0)
+            ui->comboBoxBus->setCurrentIndex(busIndex);
+        Harddrives::populateBusChannels(ui->comboBoxChannel->model(), ui->comboBoxBus->currentData().toInt(), Harddrives::busTrackClass, Harddrives::LptBridgesHdd);
+        ui->comboBoxChannel->setCurrentIndex(ui->comboBoxChannel->findData(busChannel));
+    }
 
     if (!hidden)
         repopulateSpeeds(static_cast<int>(bus), static_cast<int>(busChannel), speed, true);
@@ -903,9 +911,6 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &currentRow)
         ui->comboBoxAudio->setCurrentIndex(audioIndex);
 
     reloadBusChannels();
-
-    loadingRow = wasLoading;
-    regroup();
 }
 
 void
