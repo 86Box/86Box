@@ -53,7 +53,13 @@ typedef struct _openal_source_ {
     ALuint      free_buffers[OPENAL_BUFFERS]; /* Not queued at the moment. */
     int         free_count;
     long        queued_frames; /* In the queue, played or not: AL_SAMPLE_OFFSET counts from its start. */
+    int         stalled;       /* Blocks in a row that found no free buffer. */
+    int         stall_resets;  /* Source resets in a row that did not help. */
 } openal_source_t;
+
+/* A source that has had no free buffer for this many blocks in a row has
+   stopped consuming them (OpenAL stalled without reporting an error). */
+#define OPENAL_STALL_BLOCKS 100
 
 /* Replaced sources (their card changed its rate) playing out their last blocks. */
 #define OPENAL_DRAINING 8
@@ -86,6 +92,40 @@ typedef struct _openal_input_ {
 
 static void openal_close_drained(openal_t *dev, int all);
 
+/* Rebuild a source whose queue no longer drains; if that does not help, ask
+   OpenAL to reopen the device (it may have been lost or switched). */
+static void
+openal_recover_source(openal_t *dev, openal_source_t *source)
+{
+    typedef ALCboolean (ALC_APIENTRY *reopen_t)(ALCdevice *, const ALCchar *, const ALCint *);
+
+    ALCint connected = 1;
+
+    pclog("OpenAL: source stalled, resetting (attempt %i)\n", source->stall_resets + 1);
+
+    if (source->stall_resets >= 1) {
+        alcGetIntegerv(dev->Device, ALC_CONNECTED, 1, &connected);
+
+        reopen_t reopen = (reopen_t) alcGetProcAddress(dev->Device, "alcReopenDeviceSOFT");
+
+        if (reopen != NULL) {
+            pclog("OpenAL: reopening the device (connected = %i)\n", (int) connected);
+            reopen(dev->Device, NULL, NULL);
+        }
+    }
+
+    alSourceStop(source->source);
+    alSourcei(source->source, AL_BUFFER, 0);
+
+    for (int i = 0; i < OPENAL_BUFFERS; i++)
+        source->free_buffers[i] = source->buffers[i];
+
+    source->free_count    = OPENAL_BUFFERS;
+    source->queued_frames = 0;
+    source->stalled       = 0;
+    source->stall_resets++;
+}
+
 static void
 openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
 {
@@ -103,6 +143,9 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
         alListenerf(AL_GAIN, (float) master_gain);
 
         alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &processed);
+
+        if (processed > 0)
+            source->stall_resets = 0;
 
         while ((processed-- > 0) && (source->free_count < OPENAL_BUFFERS)) {
             ALint bytes = 0;
@@ -128,6 +171,13 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             alSourceQueueBuffers(source->source, 1, &buffer);
             source->queued_frames += frames;
             free(silence);
+        }
+
+        if (source->free_count > 0) {
+            source->stalled = 0;
+        } else if (++source->stalled >= OPENAL_STALL_BLOCKS) {
+            openal_recover_source(dev, source);
+            state = AL_STOPPED;
         }
 
         if (source->free_count > 0) {
