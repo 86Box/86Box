@@ -252,6 +252,19 @@ ibm8514_log(void *priv, const char *format, ...)
 
 int ibm8514_active = 0;
 
+/* Vertical blanking runs from the end of the active display to the end of
+   the frame, not just the one scanline where it starts: software that waits
+   for it before it draws or flips would otherwise miss it and draw while the
+   frame is on screen. */
+int
+ibm8514_in_vblank(svga_t *svga)
+{
+    const ibm8514_t *dev     = (ibm8514_t *) svga->dev8514;
+    const int        dispend = ATI_MACH32 ? svga->dispend : dev->dispend;
+
+    return dev->vc >= dispend;
+}
+
 int
 ibm8514_cpu_src(svga_t *svga)
 {
@@ -1021,10 +1034,8 @@ ibm8514_accel_in(uint16_t port, svga_t *svga)
 
     switch (port) {
         case 0x2e8:
-            if (dev->vc == dev->dispend) {
-                if (dev->accel.advfunc_cntl & 0x04)
-                    temp |= 0x02;
-            }
+            if (ibm8514_in_vblank(svga))
+                temp |= 0x02;
 
             if (((dev->_8514pal[0].r + dev->_8514pal[0].g + dev->_8514pal[0].b) >= 0x4e) ||
                 (dev->_8514pal[0].r >= 0x26) || (dev->_8514pal[0].g >= 0x26) ||

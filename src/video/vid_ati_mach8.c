@@ -5974,16 +5974,9 @@ mach_accel_in_call(uint16_t port, mach_t *mach, svga_t *svga, ibm8514_t *dev, in
 
     switch (port) {
         case 0x2e8:
-            if (ATI_MACH32) {
-                if (dev->vc == svga->dispend) {
-                    if (dev->accel.advfunc_cntl & 0x04)
-                        temp |= 0x02;
-                }
-            } else {
-                if (dev->vc == dev->dispend) {
-                    if (dev->accel.advfunc_cntl & 0x04)
-                        temp |= 0x02;
-                }
+            if (ibm8514_in_vblank(svga))
+                temp |= 0x02;
+            if (!ATI_MACH32) {
                 /* LINE_SYNC toggles every scanline, and the Graphics Ultra
                    keeps it running with the 8514 side off, so follow
                    whichever CRTC is driving the monitor. */

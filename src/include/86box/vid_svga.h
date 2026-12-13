@@ -381,6 +381,8 @@ extern void     ibm8514_recalctimings(svga_t *svga);
 /* For an 8514/A with its own monitor: start or stop its display after the
    timings changed. The VGA keeps its own display meanwhile. */
 extern void     ibm8514_output_recalctimings(svga_t *svga);
+/* Whether the 8514/A CRTC is in vertical blanking, as DISP_STAT bit 1 shows. */
+extern int      ibm8514_in_vblank(svga_t *svga);
 extern uint8_t  ibm8514_ramdac_in(uint16_t port, void *priv);
 extern void     ibm8514_ramdac_out(uint16_t port, uint8_t val, void *priv);
 extern void     ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len);
