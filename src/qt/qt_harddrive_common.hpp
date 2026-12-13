@@ -86,6 +86,7 @@ public:
      */
     int     groupOf(int bus, int channel);
     QString title(int group) const;
+    bool    unowned(int group) const { return groups[group].type == GroupNone; }
     /**
      * @brief Sort key of a group.
      *
