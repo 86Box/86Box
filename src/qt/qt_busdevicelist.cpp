@@ -3,9 +3,11 @@
 #include "qt_util.hpp"
 
 #include <QApplication>
+#include <QDesktopServices>
 #include <QFrame>
 #include <QPainter>
 #include <QStyledItemDelegate>
+#include <QUrl>
 
 extern "C" {
 #include <86box/86box.h>
@@ -17,8 +19,20 @@ extern "C" {
 #include <86box/plat.h>
 }
 
+#ifdef Q_OS_WINDOWS
+#    define WIN32_LEAN_AND_MEAN
+#    include <windows.h>
+#    include <shellapi.h>
+#else
+#    include <QProcess>
+#endif
+
 /* The number of characters of the bus name a line starts with. */
 static constexpr int PrefixRole = Qt::UserRole;
+
+/* The address of the page a line's configuration file can be downloaded
+   from, on MCA and EISA lines only. */
+static constexpr int FileUrlRole = Qt::UserRole + 1;
 
 /* Draws the bus name a line starts with in bold and the rest of the line in
    the normal font; the item text itself stays plain. Right-to-left layouts
@@ -137,6 +151,26 @@ pci_type_name(uint8_t type)
     }
 }
 
+/* Opens an address in the system browser exactly as written. QUrl, and so
+   QDesktopServices, decodes every percent-encoded unreserved character, which
+   turns the "%2D" of a text fragment into a "-" browsers reject there. */
+static void
+open_url_verbatim(const QString &url)
+{
+#ifdef Q_OS_WINDOWS
+    if ((INT_PTR) ShellExecuteW(nullptr, L"open", (LPCWSTR) url.utf16(), nullptr, nullptr, SW_SHOWNORMAL) > 32)
+        return;
+#elif defined(Q_OS_MACOS)
+    if (QProcess::startDetached(QStringLiteral("open"), { url }))
+        return;
+#else
+    if (QProcess::startDetached(QStringLiteral("xdg-open"), { url }))
+        return;
+#endif
+
+    QDesktopServices::openUrl(QUrl(url));
+}
+
 /* A horizontal rule that cannot be selected, between buses. */
 static void
 add_separator(QListWidget *list)
@@ -250,7 +284,14 @@ add_mca_devices(QListWidget *list, const QString &prefix)
         uint32_t deviceId = (mca_read_index(0x00, i) | (mca_read_index(0x01, i) << 8));
         if (deviceId != 0xFFFF) {
             QString hexRepresentation = QString::asprintf("%04X", deviceId);
-            list->addItem(prefix + QString("Slot %1: 0x%2 (@%3.ADF)").arg(i + 1).arg(hexRepresentation, hexRepresentation));
+            auto   *item              = new QListWidgetItem(prefix + QString("Slot %1: 0x%2 (@%3.ADF)").arg(i + 1).arg(hexRepresentation, hexRepresentation));
+
+            /* The ADF collection lists the file as "@XXXX.ADF - <name>"; the
+               text fragment jumps to that entry. Not built with arg(), which
+               would take the escaped dash for a placeholder. */
+            item->setData(FileUrlRole, QStringLiteral("https://www.ardent-tool.com/adapters/ADF.html#:~:text=@")
+                                           + hexRepresentation + QStringLiteral(".ADF,-%2D"));
+            list->addItem(item);
             shown++;
         }
     }
@@ -283,11 +324,17 @@ add_eisa_devices(QListWidget *list, const QString &prefix)
                                      : QStringLiteral("Slot %1").arg(slot);
         QString cfg    = QStringLiteral("!%1.CFG").arg(id_str);
 
-        list->addItem(prefix
-                      + QString("%1: %2 (%3)")
-                            .arg(name)
-                            .arg(id_str)
-                            .arg(cfg));
+        auto *item = new QListWidgetItem(prefix
+                                         + QString("%1: %2 (%3)")
+                                               .arg(name)
+                                               .arg(id_str)
+                                               .arg(cfg));
+
+        /* The text fragment jumps to the entry of the CFG collection where
+           the ID follows "EISA:". */
+        item->setData(FileUrlRole, QStringLiteral("http://web.archive.org/web/20250402190137/http://66.113.161.23/~mR_Slug/EISA/#:~:text=EISA%3A-,")
+                                       + id_str);
+        list->addItem(item);
         shown++;
     }
 
@@ -342,6 +389,26 @@ BusDeviceList::BusDeviceList(QWidget *parent)
 
         groups++;
     }
+
+    /* The download button is there only while an MCA or EISA line is
+       selected. */
+    QPushButton *download = ui->downloadButton;
+
+    download->setVisible(false);
+    connect(list, &QListWidget::itemSelectionChanged, this, [list, download] {
+        QList<QListWidgetItem *> selected = list->selectedItems();
+
+        download->setVisible(!selected.isEmpty() && !selected.first()->data(FileUrlRole).toString().isEmpty());
+    });
+    connect(download, &QPushButton::clicked, this, [list] {
+        QList<QListWidgetItem *> selected = list->selectedItems();
+
+        if (!selected.isEmpty()) {
+            QString url = selected.first()->data(FileUrlRole).toString();
+            if (!url.isEmpty())
+                open_url_verbatim(url);
+        }
+    });
 
     util::resizeDialogToList(this, list);
 
