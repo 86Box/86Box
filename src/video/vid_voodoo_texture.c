@@ -304,8 +304,9 @@ voodoo_use_texture(voodoo_t *voodoo, voodoo_params_t *params, int tmu)
         if (voodoo->palette_dirty[tmu]) {
             palette_checksum = 0;
 
+            /* Order-dependent: a plain XOR matches palettes with the same entries in a different order. */
             for (c = 0; c < 256; c++)
-                palette_checksum ^= voodoo->palette[tmu][c].u;
+                palette_checksum = (palette_checksum * 0x01000193u) ^ voodoo->palette[tmu][c].u;
 
             voodoo->palette_checksum[tmu] = palette_checksum;
             voodoo->palette_dirty[tmu]    = 0;
