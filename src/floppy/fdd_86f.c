@@ -2864,6 +2864,24 @@ d86f_turbo_poll(void *priv, const int side)
             dev->state = STATE_IDLE;
             break;
 
+        case STATE_06_FIND_DATA:
+        case STATE_0C_FIND_DATA: {
+            const uint8_t flags = d86f_sector_flags(drv, side,
+                                                    dev->req_sector.id.c, dev->req_sector.id.h,
+                                                    dev->req_sector.id.r, dev->req_sector.id.n);
+            if (!!(flags & SECTOR_DELETED_DATA) != (dev->state == STATE_0C_FIND_DATA)) {
+                drv->ctrl->set_wrong_am(drv->ctrl_priv);
+                if (drv->xfer.sk) {
+                    dev->error_condition = 0;
+                    dev->state           = STATE_IDLE;
+                    drv->ctrl->sector_finishread(drv->ctrl_priv);
+                    return;
+                }
+            }
+            dev->state++;
+            break;
+        }
+
         case STATE_05_READ_ID:
         case STATE_09_READ_ID:
             if (!drv->xfer.dma)
@@ -2871,9 +2889,9 @@ d86f_turbo_poll(void *priv, const int side)
             fallthrough;
         case STATE_02_READ_ID: case STATE_02_FIND_DATA:
         case STATE_05_FIND_DATA:
-        case STATE_06_READ_ID: case STATE_06_FIND_DATA:
+        case STATE_06_READ_ID:
         case STATE_09_FIND_DATA:
-        case STATE_0C_READ_ID: case STATE_0C_FIND_DATA:
+        case STATE_0C_READ_ID:
         case STATE_11_READ_ID: case STATE_11_FIND_DATA:
         case STATE_16_READ_ID: case STATE_16_FIND_DATA:
             dev->state++;
