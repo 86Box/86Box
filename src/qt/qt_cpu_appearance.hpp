@@ -1,3 +1,7 @@
+/*
+ * 86Box    Qt expansion settings and physical board preview.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #pragma once
 
 #include <QHash>

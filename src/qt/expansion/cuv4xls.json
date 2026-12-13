@@ -1,0 +1,49 @@
+{
+  "schema_version": 3,
+  "machine_id": "cuv4xls",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#a78758",
+    "outline_xy_mm": [
+      [
+        -0.0,
+        -0.0
+      ],
+      [
+        198.72,
+        0.0
+      ],
+      [
+        198.72,
+        301.479
+      ],
+      [
+        -0.0,
+        301.479
+      ]
+    ]
+  },
+  "expansion_grid": {
+    "axis": "y"
+  },
+  "components": [
+    {"kind": "agp_pro", "id": "agp_pro-1", "slot_grid": {"center_mm": 160.4895}, "slot_key_evidence": {"compatible_voltage_keys": []}, "footprint_xyz_mm": [[43.747, 155.101], [153.818, 155.101], [153.818, 165.878], [43.747, 165.878]]},
+    {"kind": "pci", "id": "pci-1", "slot_grid": {"center_mm": 180.8095}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.766, 175.806], [119.565, 175.806], [119.565, 185.813], [34.766, 185.813]]},
+    {"kind": "pci", "id": "pci-2", "slot_grid": {"center_mm": 201.1295}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.766, 196.1265], [119.565, 196.1265], [119.565, 206.1325], [34.766, 206.1325]]},
+    {"kind": "pci", "id": "pci-3", "slot_grid": {"center_mm": 221.4495}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.766, 216.446], [119.565, 216.446], [119.565, 226.453], [34.766, 226.453]]},
+    {"kind": "pci", "id": "pci-4", "slot_grid": {"center_mm": 241.7695}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.766, 236.7665], [119.565, 236.7665], [119.565, 246.7725], [34.766, 246.7725]]},
+    {"kind": "pci", "id": "pci-5", "slot_grid": {"center_mm": 282.4095}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.766, 277.406], [119.565, 277.406], [119.565, 287.413], [34.766, 287.413]]},
+    {"kind": "asusconnect_ls99", "id": "asusconnect_ls99-1", "footprint_xyz_mm": [[34.638, 256.706], [119.309, 256.706], [119.309, 267.098], [34.638, 267.098]]},
+    {"kind": "amr", "id": "amr-1", "footprint_xyz_mm": [[30.661, 292.114], [68.378, 292.114], [68.378, 301.607], [30.661, 301.607]]}
+  ],
+  "onboard_features": [
+    {"kind": "cpu_socket370", "label": "Socket 370", "footprint_xyz_mm": [[45.8678, 28.2466], [114.8868, 28.2466], [114.8868, 85.7206], [45.8678, 85.7206]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 1", "package": {"colour": "#332d33"}, "footprint_xyz_mm": [[124.055, 5.773], [133.036, 5.773], [133.036, 154.845], [124.055, 154.845]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#342d33"}, "footprint_xyz_mm": [[133.805, 5.773], [142.786, 5.773], [142.786, 154.845], [133.805, 154.845]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#312b32"}, "footprint_xyz_mm": [[143.555, 5.773], [152.536, 5.773], [152.536, 154.845], [143.555, 154.845]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 4", "package": {"colour": "#373138"}, "footprint_xyz_mm": [[153.177, 5.773], [162.157, 5.773], [162.157, 154.845], [153.177, 154.845]]},
+    {"kind": "chipset_heatsink", "label": "Northbridge heatsink", "footprint_xyz_mm": [[66.3895, 95.832], [103.9775, 95.832], [103.9775, 133.42], [66.3895, 133.42]]},
+    {"kind": "chipset_southbridge", "label": "VIA southbridge", "package": {"form": "bga"}, "footprint_xyz_mm": [[134.6177, 192.6674], [160.9167, 192.6674], [160.9167, 218.9664], [134.6177, 218.9664]]},
+    {"kind": "coin_cell_holder", "label": "CMOS battery holder", "footprint_xyz_mm": [[127.1934, 224.2555], [151.8254, 224.2555], [151.8254, 246.3215], [127.1934, 246.3215]]}
+  ]
+}

@@ -1,3 +1,7 @@
+/*
+ * 86Box    Qt expansion settings and physical board preview.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #include "qt_settingsexpansion.hpp"
 #include "qt_settings.hpp"
 
@@ -1425,7 +1429,7 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
 
     const QString relative = "/expansion/" + machine + ".json";
     const QStringList roots = {QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation),
-                               QCoreApplication::applicationDirPath()};
+                               QCoreApplication::applicationDirPath(), QStringLiteral(":")};
     for (const auto &root : roots) {
         const auto path = root + relative;
         QString error;

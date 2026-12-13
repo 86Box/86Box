@@ -1,0 +1,56 @@
+{
+  "schema_version": 3,
+  "machine_id": "p55t2p4",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#895e34",
+    "outline_xy_mm": [
+      [
+        275.0,
+        -0.0
+      ],
+      [
+        275.0,
+        215.0
+      ],
+      [
+        1.0,
+        215.0
+      ],
+      [
+        1.0,
+        108.0
+      ],
+      [
+        -0.0,
+        107.0
+      ],
+      [
+        0.0,
+        -0.0
+      ]
+    ]
+  },
+  "expansion_grid": {
+    "axis": "y"
+  },
+  "components": [
+    {"kind": "pci", "id": "pci-1", "slot_grid": {"center_mm": 96.375}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.75, 91.25], [120.0, 91.25], [120.0, 101.5], [34.75, 101.5]]},
+    {"kind": "pci", "id": "pci-2", "slot_grid": {"center_mm": 116.695}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.75, 111.6325], [120.0, 111.6325], [120.0, 121.7575], [34.75, 121.7575]]},
+    {"kind": "pci", "id": "pci-3", "slot_grid": {"center_mm": 137.015}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.75, 131.89], [120.0, 131.89], [120.0, 142.14], [34.75, 142.14]]},
+    {"kind": "pci", "id": "pci-4", "slot_grid": {"center_mm": 157.335}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.75, 152.1475], [120.0, 152.1475], [120.0, 162.5225], [34.75, 162.5225]]},
+    {"kind": "isa_16", "id": "isa_16-1", "slot_grid": {"center_mm": 168.5225}, "footprint_xyz_mm": [[18.125, 163.46], [156.0, 163.46], [156.0, 173.585], [18.125, 173.585]]},
+    {"kind": "isa_16", "id": "isa_16-2", "slot_grid": {"center_mm": 188.8425}, "footprint_xyz_mm": [[18.125, 183.655], [156.0, 183.655], [156.0, 194.03], [18.125, 194.03]]},
+    {"kind": "isa_16", "id": "isa_16-3", "slot_grid": {"center_mm": 209.1625}, "footprint_xyz_mm": [[18.125, 203.975], [156.0, 203.975], [156.0, 214.35], [18.125, 214.35]]}
+  ],
+  "onboard_features": [
+    {"kind": "cpu_socket7", "label": "Socket 7", "footprint_xyz_mm": [[192.9358, 99.9747], [261.1858, 99.9747], [261.1858, 155.7247], [192.9358, 155.7247]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 1", "package": {"colour": "#b7b4ad"}, "footprint_xyz_mm": [[48.25, 2.125], [163.375, 2.125], [163.375, 11.75], [48.25, 11.75]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 2", "package": {"colour": "#bab7b0"}, "footprint_xyz_mm": [[48.25, 12.0], [163.375, 12.0], [163.375, 21.625], [48.25, 21.625]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 3", "package": {"colour": "#b7b4ac"}, "footprint_xyz_mm": [[48.25, 21.875], [163.375, 21.875], [163.375, 31.5], [48.25, 31.5]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 4", "package": {"colour": "#b2b0a7"}, "footprint_xyz_mm": [[48.25, 31.875], [163.375, 31.875], [163.375, 41.375], [48.25, 41.375]]},
+    {"kind": "chipset_northbridge", "label": "Intel 430HX host bridge", "package": {"form": "bga"}, "footprint_xyz_mm": [[186.6738, 9.7619], [213.5488, 9.7619], [213.5488, 36.6369], [186.6738, 36.6369]]},
+    {"kind": "chipset_southbridge", "label": "Intel 82371SB", "package": {"form": "bga"}, "footprint_xyz_mm": [[139.4888, 101.8058], [171.6138, 101.8058], [171.6138, 133.9308], [139.4888, 133.9308]]},
+    {"kind": "coin_cell_holder", "label": "CR2032 battery and holder (cropped)", "footprint_xyz_mm": [[176.1808, 194.375], [201.4308, 194.375], [201.4308, 215.0], [176.1808, 215.0]]}
+  ]
+}

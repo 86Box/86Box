@@ -777,6 +777,18 @@ configure_file(qt_translations.qrc.in ${CMAKE_CURRENT_BINARY_DIR}/qt_translation
 target_sources(ui PRIVATE ${QM_FILES} ${CMAKE_CURRENT_BINARY_DIR}/qt_translations.qrc)
 
 if(BUILD_TESTING)
+    add_executable(expansion_layout_tests
+        ../../tests/qt/qt_expansion_layout_test.cpp
+        qt_expansion_layout.cpp
+    )
+    target_include_directories(expansion_layout_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_link_libraries(expansion_layout_tests PRIVATE Qt${QT_MAJOR}::Gui)
+    add_test(NAME ExpansionLayout COMMAND expansion_layout_tests ${CMAKE_CURRENT_SOURCE_DIR}/expansion)
+
     add_executable(debugger_commands_tests
         ../../tests/cpu/debugger_commands_test.cpp
         qt_memoryviewer.cpp qt_memoryviewer.hpp

@@ -1,0 +1,48 @@
+{
+  "schema_version": 3,
+  "machine_id": "5ax",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#b18d61",
+    "outline_xy_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        170.0,
+        0.0
+      ],
+      [
+        170.0,
+        305.0
+      ],
+      [
+        0.0,
+        305.0
+      ]
+    ]
+  },
+  "expansion_grid": {
+    "axis": "y"
+  },
+  "components": [
+    {"kind": "agp_3_3v", "id": "agp-1", "confirmed_signal_voltages": [3.3], "slot_grid": {"center_mm": 163.27234}, "slot_key_evidence": {"compatible_voltage_keys": ["agp_3_3v"]}, "footprint_xyz_mm": [[57.1064, 158.6], [131.3447, 158.6], [131.3447, 167.9447], [57.1064, 167.9447]]},
+    {"kind": "pci_5v", "id": "pci-1", "confirmed_signal_voltages": [5.0], "slot_grid": {"center_mm": 183.59234}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[32.0574, 179.1147], [116.9383, 179.1147], [116.9383, 188.07], [32.0574, 188.07]]},
+    {"kind": "pci_5v", "id": "pci-2", "confirmed_signal_voltages": [5.0], "slot_grid": {"center_mm": 203.91234}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[32.0574, 199.4347], [116.9383, 199.4347], [116.9383, 208.39], [32.0574, 208.39]]},
+    {"kind": "pci_5v", "id": "pci-3", "confirmed_signal_voltages": [5.0], "slot_grid": {"center_mm": 224.23234}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[32.0574, 219.7547], [116.9383, 219.7547], [116.9383, 228.71], [32.0574, 228.71]]},
+    {"kind": "pci_5v", "id": "pci-4", "confirmed_signal_voltages": [5.0], "slot_grid": {"center_mm": 244.55234}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[32.0574, 240.0747], [116.9383, 240.0747], [116.9383, 249.03], [32.0574, 249.03]]},
+    {"kind": "isa_16", "id": "isa-1", "slot_grid": {"center_mm": 259.068231}, "footprint_xyz_mm": [[14.6154, 254.1452], [154.6154, 254.1452], [154.6154, 263.9913], [14.6154, 263.9913]]},
+    {"kind": "isa_16", "id": "isa-2", "slot_grid": {"center_mm": 279.388231}, "footprint_xyz_mm": [[14.6154, 274.3882], [154.4615, 274.3882], [154.4615, 284.3882], [14.6154, 284.3882]]},
+    {"kind": "isa_16", "id": "isa-3", "slot_grid": {"center_mm": 299.708231}, "footprint_xyz_mm": [[14.6154, 294.8621], [154.3077, 294.8621], [154.3077, 304.5544], [14.6154, 304.5544]]}
+  ],
+  "onboard_features": [
+    {"kind": "cpu_super_socket7", "label": "Socket 7", "footprint_xyz_mm": [[45.197, 6.7557], [98.197, 6.7557], [98.197, 66.4457], [45.197, 66.4457]]},
+    {"kind": "ram_dimm168", "label": "DIMM 0", "package": {"colour": "#474141"}, "footprint_xyz_mm": [[113.8821, 3.4937], [121.4221, 3.4937], [121.4221, 144.4637], [113.8821, 144.4637]]},
+    {"kind": "ram_dimm168", "label": "DIMM 1", "package": {"colour": "#5a5555"}, "footprint_xyz_mm": [[123.3566, 3.299], [130.8966, 3.299], [130.8966, 144.269], [123.3566, 144.269]]},
+    {"kind": "ram_dimm168", "label": "DIMM 2", "package": {"colour": "#5e5757"}, "footprint_xyz_mm": [[132.6364, 3.6884], [140.1764, 3.6884], [140.1764, 144.6584], [132.6364, 144.6584]]},
+    {"kind": "ic_chip", "label": "ALi M1541", "footprint_xyz_mm": [[60.5383, 82.4374], [94.6723, 82.4374], [94.6723, 116.5714], [60.5383, 116.5714]]},
+    {"kind": "ic_chip", "label": "ALi M1543C", "footprint_xyz_mm": [[124.3868, 221.0447], [150.6038, 221.0447], [150.6038, 247.2617], [124.3868, 247.2617]]},
+    {"kind": "coin_cell_holder", "label": "BAT1", "footprint_xyz_mm": [[33.351, 152.5857], [56.251, 152.5857], [56.251, 175.1857], [33.351, 175.1857]]}
+  ]
+}

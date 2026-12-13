@@ -156,7 +156,6 @@ moved_setting_section(ini_section_t cat, const char *name)
 int expansion_mode = 0;
 
 /* Load global configuration */
-
 static void
 load_global_general(void)
 {

@@ -1,0 +1,54 @@
+{
+  "schema_version": 3,
+  "machine_id": "486sp3c",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#9f6938",
+    "outline_xy_mm": [
+      [
+        251.0,
+        214.0
+      ],
+      [
+        1.0,
+        214.0
+      ],
+      [
+        1.0,
+        108.0
+      ],
+      [
+        -0.0,
+        107.0
+      ],
+      [
+        -0.0,
+        0.0
+      ],
+      [
+        251.0,
+        -0.0
+      ]
+    ]
+  },
+  "expansion_grid": {
+    "axis": "y"
+  },
+  "components": [
+    {"kind": "pci", "id": "pci-1", "slot_grid": {"center_mm": 94.1875}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.625, 89.375], [119.375, 89.375], [119.375, 99.0], [34.625, 99.0]]},
+    {"kind": "pci", "id": "pci-2", "slot_grid": {"center_mm": 114.5075}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.625, 109.695], [119.375, 109.695], [119.375, 119.32], [34.625, 119.32]]},
+    {"kind": "pci", "id": "pci-3", "slot_grid": {"center_mm": 134.8275}, "slot_key_evidence": {"compatible_voltage_keys": ["pci_5v"]}, "footprint_xyz_mm": [[34.625, 130.015], [119.375, 130.015], [119.375, 139.64], [34.625, 139.64]]},
+    {"kind": "isa_vlb", "id": "isa_vlb-1", "slot_grid": {"center_mm": 147.8275}, "footprint_xyz_mm": [[17.5, 143.015], [237.625, 143.015], [237.625, 152.64], [17.5, 152.64]]},
+    {"kind": "isa_16", "id": "isa_16-1", "slot_grid": {"center_mm": 168.1475}, "footprint_xyz_mm": [[17.75, 163.585], [154.875, 163.585], [154.875, 172.71], [17.75, 172.71]]},
+    {"kind": "isa_16", "id": "isa_16-2", "slot_grid": {"center_mm": 188.4675}, "footprint_xyz_mm": [[17.75, 183.905], [154.875, 183.905], [154.875, 193.03], [17.75, 193.03]]},
+    {"kind": "isa_16", "id": "isa_16-3", "slot_grid": {"center_mm": 208.7875}, "footprint_xyz_mm": [[17.75, 204.225], [154.875, 204.225], [154.875, 213.35], [17.75, 213.35]]}
+  ],
+  "onboard_features": [
+    {"kind": "cpu_socket3", "label": "Socket 3", "footprint_xyz_mm": [[135.8084, 3.4777], [197.3084, 3.4777], [197.3084, 55.9777], [135.8084, 55.9777]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 1", "package": {"colour": "#c4b496"}, "footprint_xyz_mm": [[15.0, 16.5], [128.875, 16.5], [128.875, 25.875], [15.0, 25.875]]},
+    {"kind": "ram_simm72", "label": "72-pin SIMM 2", "package": {"colour": "#b7a98d"}, "footprint_xyz_mm": [[15.0, 26.375], [128.875, 26.375], [128.875, 35.75], [15.0, 35.75]]},
+    {"kind": "chipset_northbridge", "label": "SiS 85C496", "package": {"form": "bga"}, "footprint_xyz_mm": [[142.5559, 93.205], [175.3059, 93.205], [175.3059, 125.955], [142.5559, 125.955]]},
+    {"kind": "chipset_southbridge", "label": "SiS 85C497", "package": {"form": "bga"}, "footprint_xyz_mm": [[168.572, 165.536], [201.822, 165.536], [201.822, 198.786], [168.572, 198.786]]},
+    {"kind": "coin_cell_holder", "label": "RTC battery", "footprint_xyz_mm": [[221.2112, 154.5895], [249.2112, 154.5895], [249.2112, 179.0895], [221.2112, 179.0895]]}
+  ]
+}

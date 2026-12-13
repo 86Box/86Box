@@ -71,10 +71,6 @@ extern "C" {
 #include "qt_settingsotherremovable.hpp"
 #include "qt_settingsotherperipherals.hpp"
 #include "qt_settingsexpansion.hpp"
-#include "qt_preferences.hpp"
-#include <QListView>
-#include <QPushButton>
-#include <QHBoxLayout>
 
 #include "qt_preferences.hpp"
 #include <QListView>
