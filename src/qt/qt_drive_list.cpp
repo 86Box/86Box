@@ -131,7 +131,7 @@ public:
         }
     }
 
-    bool grouped() const { return groups.size() > 1 || !missing.rows.isEmpty(); }
+    bool grouped() const { return !groups.isEmpty() || !missing.rows.isEmpty(); }
     QList<DriveGroup> groups;
     DriveGroup missing { DriveGroup::Controller, 0, 0, QCoreApplication::translate("DriveList", "No controller"), controllerIcon(0, true), {} };
 
@@ -151,7 +151,7 @@ private:
 };
 
 // The settings pages, channel tracker and manager links use flat drive IDs.
-// Only create a tree for a mixed list. Persistent indexes keep the same drive
+// Create the tree for any nonempty list. Persistent indexes keep the same drive
 // selected across controller changes without reordering the emulator arrays.
 class ControllerView final : public QObject {
 public:
