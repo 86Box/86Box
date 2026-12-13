@@ -100,6 +100,8 @@ RendererStack::RendererStack(QWidget *parent, monitor_t *monitor)
 {
     m_monitor = monitor ? monitor : video_primary_monitor;
     m_monitor_index = video_monitor_id(m_monitor);
+    if (m_monitor_index != 0)
+        m_settings = video_monitor_settings(m_monitor);
 
     boxLayout = new QBoxLayout(QBoxLayout::TopToBottom, this);
     boxLayout->setContentsMargins(0, 0, 0, 0);
@@ -782,7 +784,7 @@ RendererStack::changeEvent(QEvent *event)
 {
     /* Fullscreen is not a window state to remember. */
     if (m_monitor_index != 0 && isVisible() && !m_hostFullscreen && !isFullScreen()) {
-        config_get_monitor_settings(m_monitor_index)->mon_window_maximized = isMaximized();
+        m_settings->mon_window_maximized = isMaximized();
         config_save();
     }
     /* See MainWindow::changeEvent(). */

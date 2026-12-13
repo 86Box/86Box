@@ -44,6 +44,10 @@ public:
     monitor_t *monitor() const { return m_monitor; }
     bool acceptsGuestInput() const;
 
+    /* The settings the window is remembered under: those of the monitor it
+       was made for, under the monitor's settings name if it has one. */
+    struct monitor_settings_t *windowSettings() const { return m_settings; }
+
     /* "Monitor #n", followed by the name its device gave it. */
     static QString monitorName(const monitor_t *monitor);
     /* The refresh rate or sleep state of a monitor, for its title or the status bar. */
@@ -168,6 +172,7 @@ private:
     int isMouseDown     = 0;
     monitor_t *m_monitor = nullptr;
     int m_monitor_index = 0;
+    struct monitor_settings_t *m_settings = nullptr;
     bool  m_hostFullscreen    = false;
     bool  m_windowedMaximized = false;
     QRect m_windowedGeometry;
