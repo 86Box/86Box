@@ -317,6 +317,32 @@ test_keyboard(void)
     usart_kbd_out(0x43, 0x5e, &board);
     usart_kbd_out(0x43, 0x16, &board);
 
+    /* #9763: leave the make unread while the game masks IRQ1. The release
+     * is still in the keyboard FIFO when the keyboard is reset. */
+    pc98_keyboard_host(0x01, 1, &board); /* Esc is PC-98 code 00h. */
+    advance_keyboard(&board, 1);
+    pc98_keyboard_host(0x01, 0, &board);
+    advance_keyboard(&board, 10);
+    CHECK((pic.irr & 2) && board.kbd_count == 1);
+    usart_kbd_out(0x43, 0x3a, &board); /* VX BIOS keyboard reset sequence. */
+    usart_kbd_out(0x43, 0x32, &board);
+    usart_kbd_out(0x43, 0x16, &board);
+    advance_keyboard(&board, 2);
+    CHECK(!(pic.irr & 2));
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+
+    /* A key still held through reset must be reported exactly once. */
+    pc98_keyboard_host(0x1c, 1, &board);
+    advance_keyboard(&board, 1);
+    pc98_kbd_dev_write(NULL, &board, 0xff);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x1c);
+    pc98_keyboard_host(0x1c, 0, &board);
+    advance_keyboard(&board, 1);
+    check_keyboard_byte(&board, 0x9c);
+    advance_keyboard(&board, 1);
+    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14b, 1, &board); /* Host repeat must not toggle the VX BIOS bitmap. */
     advance_keyboard(&board, 1);
