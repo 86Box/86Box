@@ -4498,6 +4498,14 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
 
                 if (strcmp(ofn, filename) != 0) {
                     tf = index_file_init(img->dev->id, filename, &error, &is_viso);
+                    if (error) {
+                        image_log(img->log, "Unable to open track file \"%s\"\n", filename);
+                        if (tf != NULL)
+                            tf->close(tf);
+                        if (fp != NULL)
+                            fclose(fp);
+                        return 0;
+                    }
                     strcpy(ofn, filename);
                 }
             }
@@ -4550,6 +4558,13 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
 
             ci = &(ct->idx[1]);
             if ((mds_trk_block.point >= 1) && (mds_trk_block.point <= 99)) {
+                if (tf == NULL) {
+                    image_log(img->log, "Track %02X has no track file\n", mds_trk_block.point);
+                    if (fp != NULL)
+                        fclose(fp);
+                    return 0;
+                }
+
                 ci->start = aend + 150;
                 ci->length = mds_trk_ex_block.trk_sectors;
                 ci->type = INDEX_NORMAL;
