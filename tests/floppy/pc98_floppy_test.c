@@ -1310,6 +1310,42 @@ test_pio_write_sector(pc98_mb_t *b, int turbo, int stall)
 }
 
 static void
+test_short_read(pc98_mb_t *b, uint8_t *sector, int turbo)
+{
+    /* Replace the in-memory track with two 128-byte sectors. Both use
+     * the first 128 bytes of the fixture's pattern. */
+    fdd_drive_t *drv  = &drives[0];
+    uint8_t      id[] = { 0, 0, 1, 0 };
+
+    fdd_set_turbo(drv, turbo);
+    uint16_t pos = d86f_prepare_pretrack(drv, 0, 0);
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    id[2] = 2;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, SECTOR_CRC_ERROR);
+
+    for (uint8_t r = 1; r <= 2; r++) {
+        const uint8_t read[] = { 0x46, 0, 0, 0, r, 0, r, 0x1b, 17 };
+        uint8_t       res[7] = { 0 };
+
+        dma_count  = 0;
+        dma_length = 256; /* Leave TC inactive so it cannot mask an overlong read. */
+        memset(dma_bytes, 0, sizeof(dma_bytes));
+        command(b, 1, read, sizeof(read));
+        for (unsigned i = 0; i < 200000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+            if (!tick(b))
+                break;
+        CHECK(result(b, 1, res) == 7);
+        CHECK(dma_count == 17);
+        CHECK(!memcmp(dma_bytes, sector, 17));
+        CHECK(res[0] == 0x40);
+        CHECK(res[1] == (r == 1 ? 0x80 : 0x20));
+        CHECK(res[2] == (r == 1 ? 0 : 0x20));
+    }
+    fdd_set_turbo(drv, 0);
+    fdd_do_seek(drv, 0);
+}
+
+static void
 test_turbo_read_id(pc98_mb_t *b)
 {
     const uint8_t id[] = { 0x4a, 0 };
@@ -1400,6 +1436,7 @@ test_real_media_resets(void)
     fdd_do_seek(&drives[0], 0);
     read_sector(&b); /* Fresh emulator startup. */
     for (int turbo = 0; turbo < 2; turbo++) {
+        test_short_read(&b, sector, turbo);
         test_pio_write_sector(&b, turbo, 0);
         test_pio_write_sector(&b, turbo, 1);
     }

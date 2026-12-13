@@ -2597,14 +2597,13 @@ d86f_turbo_read(void *priv, const int side)
         /* Scan/compare command. */
         const int recv_data = d86f_get_data(drv, 0);
         d86f_compare_byte(drv, recv_data, dat);
-    } else {
-        if (dev->turbo_pos < (128UL << dev->req_sector.id.n)) {
-            if (dev->state != STATE_16_VERIFY_DATA) {
-                const int read_status = drv->ctrl->data(drv->ctrl_priv, dat,
-                                                 dev->turbo_pos == ((128UL << dev->req_sector.id.n) - 1));
-                if (read_status == -1)
-                    dev->dma_over++;
-            }
+    } else if (dev->state != STATE_16_VERIFY_DATA) {
+        /* DTL limits the transfer to the host, not the sector CRC check. */
+        const uint32_t len = d86f_get_data_len(drv);
+        if (dev->turbo_pos < len) {
+            const int read_status = drv->ctrl->data(drv->ctrl_priv, dat, dev->turbo_pos == len - 1);
+            if (read_status == -1)
+                dev->dma_over++;
         }
     }
 
