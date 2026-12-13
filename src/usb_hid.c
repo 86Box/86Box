@@ -568,8 +568,10 @@ static const char *const hid_kbd_strings[] = {
 /* 86Box key codes (scan code set 1 make codes, E0 xx as 1xxh, the E1 1D
    that starts Pause as 100h) to Keyboard/Keypad page usages (HID Usage Tables 1.12 s10, p. 53 /
    PDF 53), taken from Microsoft's USB HID to PS/2 Scan Code Translation
-   Table (2004). 0 = no Keyboard/Keypad page usage. Two host keys can share
-   a usage: SysRq and Print Screen, Pause and Break. */
+   Table (2004). Codes that table leaves out follow the keys the Qt evdev
+   and xkbcommon input modules send them for. 0 = no Keyboard/Keypad page
+   usage. Two host keys can share a usage: SysRq and Print Screen, Pause
+   and Break. */
 static const uint8_t hid_kbd_usage[0x200] = {
     [0x001] = 0x29, /* Escape */
     [0x002] = 0x1e, /* 1 */
@@ -660,6 +662,9 @@ static const uint8_t hid_kbd_usage[0x200] = {
     [0x058] = 0x45, /* F12 */
     [0x059] = 0x67, /* Keypad = */
     [0x05c] = 0x8c, /* International 6 */
+    [0x05d] = 0x68, /* F13 (host F16, after F13-F15 became SysRq, Scroll Lock and Pause) */
+    [0x05e] = 0x69, /* F14 (host F17) */
+    [0x05f] = 0x6a, /* F15 (host F18) */
     [0x064] = 0x68, /* F13 */
     [0x065] = 0x69, /* F14 */
     [0x066] = 0x6a, /* F15 */
@@ -683,6 +688,7 @@ static const uint8_t hid_kbd_usage[0x200] = {
     [0x0f1] = 0x91, /* LANG2 (Hanja) */
     [0x0f2] = 0x90, /* LANG1 (Hangul/English) */
     [0x100] = 0x48, /* Pause (E1 1D 45) */
+    [0x101] = 0x77, /* Select (Logitech Task Select) */
     [0x11c] = 0x58, /* Keypad Enter */
     [0x11d] = 0xe4, /* Right Control */
     [0x135] = 0x54, /* Keypad / */
@@ -693,7 +699,9 @@ static const uint8_t hid_kbd_usage[0x200] = {
     [0x148] = 0x52, /* Up */
     [0x149] = 0x4b, /* Page Up */
     [0x14b] = 0x50, /* Left */
+    [0x14c] = 0xb6, /* Keypad ( */
     [0x14d] = 0x4f, /* Right */
+    [0x14e] = 0xd7, /* Keypad +/- */
     [0x14f] = 0x4d, /* End */
     [0x150] = 0x51, /* Down */
     [0x151] = 0x4e, /* Page Down */
