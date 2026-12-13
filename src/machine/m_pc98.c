@@ -700,6 +700,12 @@ static void
 pc98_kbd_clear(pc98_mb_t *d)
 {
     thread_wait_mutex(d->kbd_lock);
+    /* A make can already be in the 8251 while its break is still queued
+     * behind it (IRQ1 masked). Discard that unread byte with the FIFO so
+     * the rescan below starts with a clean receiver and IRQ line. */
+    if (d->usart_kbd && (i8251_get_status(d->usart_kbd) & I8251_ST_RXRDY))
+        (void) i8251_read_ctl(d->usart_kbd, 0);
+
     d->kbd_rp = d->kbd_count = 0;
     d->kbd_cmd               = 0;
     d->kbd_ext_mode          = 0;
