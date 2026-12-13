@@ -2579,6 +2579,23 @@ tc90x_reg_write(tc90x_t *dev, uint16_t addr, uint32_t val, uint8_t size)
     uint8_t off = (uint8_t) (addr & 0x7f);
     uint8_t bm;
 
+    /* On the 3C90x the IntStatus/Command register also sits at host
+       offset 1Eh, outside the register windows (3C90x and 3C90xB NICs
+       Technical Reference, Table 4, p. 34 / PDF 34), and 3Com's own
+       drivers write their interrupt acknowledge there. The 3C90xB puts
+       the read-only IntStatusAuto at that offset instead (Table 6,
+       p. 36 / PDF 36). Offsets 1Ch-1Dh are reserved on the 3C90x
+       (Table 4), so a dword write at 1Ch carries only the command in
+       its upper word. */
+    if (!dev->is_905b && (off >= 0x1c) && (off < 0x20)) {
+        if (size == 4) {
+            tc90x_command(dev, (uint16_t) (val >> 16));
+            return;
+        }
+        if (off >= 0x1e)
+            off -= 0x10;
+    }
+
     if ((off == REG_COMMAND) && (size == 2)) {
         tc90x_command(dev, (uint16_t) val);
         return;
