@@ -51,6 +51,7 @@ enum {
 extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer);
 extern void          scenic_mx2_close(scenic_mx2_t *dev);
 extern void          scenic_mx2_reset(scenic_mx2_t *dev);
+extern void          scenic_mx2_set_isa_irq(scenic_mx2_t *dev, int isa_irq);
 
 /* The LPB Direct Read/Write address (MMFF14 bits 23:0) with its data:
    bits 23:21 000 write, 001 read; bit 20 register (else memory). */

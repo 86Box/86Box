@@ -139,12 +139,12 @@ void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
 uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
 uint8_t i2c_gpio_get_scl(void *dev_handle) { abort(); }
 uint8_t svga_in(uint16_t addr, void *priv) { abort(); }
-uint8_t svga_read_linear(uint32_t addr, void *priv) { abort(); }
-uint16_t svga_readw_linear(uint32_t addr, void *priv) { abort(); }
-uint32_t svga_readl_linear(uint32_t addr, void *priv) { abort(); }
-void svga_write_linear(uint32_t addr, uint8_t val, void *priv) { abort(); }
-void svga_writew_linear(uint32_t addr, uint16_t val, void *priv) { abort(); }
-void svga_writel_linear(uint32_t addr, uint32_t val, void *priv) { abort(); }
+uint8_t svga_read_linear(uint32_t addr, void *priv) { const svga_t *svga = priv; return svga->vram[addr & svga->vram_mask]; }
+uint16_t svga_readw_linear(uint32_t addr, void *priv) { return svga_read_linear(addr, priv) | (svga_read_linear(addr + 1, priv) << 8); }
+uint32_t svga_readl_linear(uint32_t addr, void *priv) { return svga_readw_linear(addr, priv) | ((uint32_t) svga_readw_linear(addr + 2, priv) << 16); }
+void svga_write_linear(uint32_t addr, uint8_t val, void *priv) { svga_t *svga = priv; svga->vram[addr & svga->vram_mask] = val; }
+void svga_writew_linear(uint32_t addr, uint16_t val, void *priv) { svga_write_linear(addr, val & 0xff, priv); svga_write_linear(addr + 1, val >> 8, priv); }
+void svga_writel_linear(uint32_t addr, uint32_t val, void *priv) { svga_writew_linear(addr, val & 0xffff, priv); svga_writew_linear(addr + 2, val >> 16, priv); }
 uint8_t xga_read_test(uint32_t addr, void *priv) { abort(); }
 void xga_write_test(uint32_t addr, uint8_t val, void *priv) { abort(); }
 
@@ -1027,6 +1027,112 @@ test_pc98_host_data(void)
     for (int unit = 1; unit <= 4; unit *= 2) {
         xfer_through(unit, PIX_TRANS_PC98_MMIO);
         xfer_across(unit, PIX_TRANS_PC98_MMIO, unit / 2);
+    }
+}
+
+static void
+test_pc98_melco_wsn_v(void)
+{
+    asserted = 1;
+
+    /* Test WSN-V2 (2 MB) and WSN-V4 (4 MB) board ID, PCI enable, CRTC IDs,
+       F00000h 64 KB VRAM banking, Old MMIO Streams read/write, and E-Bank. */
+    for (int is_v4 = 0; is_v4 <= 1; is_v4++) {
+        card_setup(&chips[13], 8); /* Trio64V+ */
+        s3.card_type                  = is_v4 ? S3_MELCO_WSN_V4 : S3_MELCO_WSN_V2;
+        s3.id                         = 0xe1;
+        s3.id_ext                     = 0x11;
+        s3.id_ext_pci                 = 0x11;
+        s3.vram                       = is_v4 ? 4 : 2;
+        s3.svga.vram_mask             = VRAM_SIZE - 1;
+        s3.svga.crtc[0x36]            = (uint8_t) (2 | (3 << 2) | (1 << 4) | (vram_sizes[s3.vram] << 5));
+        s3.svga.crtc[0x53]            = 0x00;
+        s3.pci_regs[PCI_REG_COMMAND]  = 0x00;
+        memset(&s3.pc98_wsn, 0, sizeof(s3.pc98_wsn));
+        s3.pc98_wsn.maps_added        = 1;
+        s3.pc98_wsn.pcm_ctrl          = 0xf7;
+
+        /* Board identification at offset +2. */
+        check(pc98_wsn_v_port_in(0x51e1, &s3) == 0xff, "WSN-V: 51E1h should float");
+        check(pc98_wsn_v_port_in(0x51e3, &s3) == 0xc3, "WSN-V: 51E3h ID should be C3h");
+        check(pc98_wsn_v_port_in(0x59e3, &s3) == 0x04, "WSN-V: 59E3h ID should be 04h");
+
+        /* Bit write-enable mask on 54E3h/54E2h. */
+        pc98_wsn_v_port_out(0x54e3, 0x0e, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0xff, &s3);
+        check(pc98_wsn_v_port_in(0x54e2, &s3) == 0x0e, "WSN-V: 54E2h mask 0Eh failed");
+
+        /* Before PCI Command enable, F103D4 reads FFh. */
+        check(pc98_wsn_v_f1_readb(0xf103d4, &s3) == 0xff, "WSN-V: F103D4 should float before PCI IO enable");
+
+        /* Enable PCI IO+MEM via 54E2h bit 6 (PCI config space) -> [F10004] = 0x03. */
+        pc98_wsn_v_port_out(0x54e3, 0xff, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0x4e, &s3);
+        check(pc98_wsn_v_f1_readb(0xf10000, &s3) == 0x33 && pc98_wsn_v_f1_readb(0xf10001, &s3) == 0x53,
+              "WSN-V: PCI vendor ID should be 5333h");
+        pc98_wsn_v_f1_writeb(0xf10004, 0x03, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0x0e, &s3);
+
+        /* Unlock CR38/CR39 via word writes to F103D4, verify CR2D/2E/2F/36. */
+        pc98_wsn_v_f1_writeb(0xf103c2, 0x23, &s3);
+        pc98_wsn_v_f1_writew(0xf103d4, 0x4838, &s3);
+        pc98_wsn_v_f1_writew(0xf103d4, 0xa539, &s3);
+        pc98_wsn_v_f1_writeb(0xf103d4, 0x2d, &s3);
+        uint8_t cr2d = pc98_wsn_v_f1_readb(0xf103d5, &s3);
+        pc98_wsn_v_f1_writeb(0xf103d4, 0x2e, &s3);
+        uint8_t cr2e = pc98_wsn_v_f1_readb(0xf103d5, &s3);
+        pc98_wsn_v_f1_writeb(0xf103d4, 0x2f, &s3);
+        uint8_t cr2f = pc98_wsn_v_f1_readb(0xf103d5, &s3);
+        pc98_wsn_v_f1_writeb(0xf103d4, 0x36, &s3);
+        uint8_t cr36 = pc98_wsn_v_f1_readb(0xf103d5, &s3);
+        check((cr2d == 0x88) && (cr2e == 0x11), "WSN-V: CR2D/CR2E should be 88h/11h");
+        check((cr2f & 0x40) == 0x40, "WSN-V: CR2F should have bit 6 set");
+        check((cr36 & 0xe0) == (is_v4 ? 0x00 : 0x80), "WSN-V: CR36 VRAM size mismatch");
+
+        /* Configure 4 MB LFB at 0x00400000 and Old MMIO (CR53 = 0x10). */
+        pc98_wsn_v_f1_writew(0xf103d4, 0x0140, &s3); /* enable 8514 */
+        pc98_wsn_v_f1_writew(0xf103d4, 0x1053, &s3); /* Old MMIO */
+        pc98_wsn_v_f1_writew(0xf103d4, 0x1358, &s3); /* 4 MB LFB */
+        pc98_wsn_v_f1_writew(0xf103d4, 0x0059, &s3);
+        pc98_wsn_v_f1_writew(0xf103d4, 0x405a, &s3);
+
+        /* Program 53E2h VRAM bank = 0x80 (bank 0) and MMIO bank = 0x15 (0xA8000). */
+        pc98_wsn_v_port_out(0x53e3, 0xff, &s3);
+        pc98_wsn_v_port_out(0x53e2, 0x80, &s3);
+        pc98_wsn_v_port_out(0x54e3, 0x80, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0x80, &s3);
+        pc98_wsn_v_port_out(0x53e3, 0x15, &s3);
+        pc98_wsn_v_port_out(0x53e2, 0x15, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0x00, &s3);
+        check(pc98_wsn_v_port_in(0x53e2, &s3) == 0x80, "WSN-V: bank_vram should remain 80h");
+
+        /* F00000h 64 KB VRAM banking across bank 0 and bank 1 (64 KB offset). */
+        pc98_wsn_v_f0_writeb(0xf00010, 0x5a, &s3);
+        pc98_wsn_v_port_out(0x53e3, 0x7e, &s3);
+        pc98_wsn_v_port_out(0x53e2, 0x02, &s3); /* 64 KB bank 1 -> 0x82 */
+        pc98_wsn_v_f0_writeb(0xf00010, 0xa5, &s3);
+        check(vram[0x00010] == 0x5a && vram[0x10010] == 0xa5, "WSN-V: F00000h 64 KB banking failed");
+
+        /* Streams Processor 32-bit write & read via Old MMIO (54E2h |= 0xA0). */
+        pc98_wsn_v_port_out(0x54e3, 0xa0, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0xa0, &s3);
+        pc98_wsn_v_f0_writel(0xf08180, 0x05000000u, &s3);
+        check(pc98_wsn_v_f0_readl(0xf08180, &s3) == 0x05000000u, "WSN-V: Streams 8180h R/W failed");
+        pc98_wsn_v_port_out(0x54e2, 0x00, &s3);
+
+        /* E-Bank mode: I/O low (00b), 32 KB VRAM (10b), and MMIO (10b + A0h). */
+        pc98_wsn_v_port_out(0x54e3, 0x0c, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0x00, &s3);
+        pc98_wsn_v_ebank_writeb(0xe03d4, 0x2d, &s3);
+        check(pc98_wsn_v_ebank_readb(0xe03d5, &s3) == 0x88, "WSN-V: E-Bank I/O low failed");
+        pc98_wsn_v_port_out(0x54e2, 0x08, &s3);
+        pc98_wsn_v_port_out(0x53e3, 0x7f, &s3);
+        pc98_wsn_v_port_out(0x53e2, 0x03, &s3); /* 32 KB bank 3 -> offset 0x18000 */
+        pc98_wsn_v_ebank_writeb(0xe0020, 0x3c, &s3);
+        check(vram[0x18020] == 0x3c, "WSN-V: E-Bank 32 KB VRAM banking failed");
+        pc98_wsn_v_port_out(0x54e3, 0xa0, &s3);
+        pc98_wsn_v_port_out(0x54e2, 0xa0, &s3);
+        check(pc98_wsn_v_ebank_readl(0xe0180, &s3) == 0x05000000u, "WSN-V: E-Bank Streams read failed");
     }
 }
 
@@ -2863,6 +2969,7 @@ main(int argc, char **argv)
     test_init_io();
     test_pc98_linear_window();
     test_pc98_host_data();
+    test_pc98_melco_wsn_v();
 
     run("dac_lock", test_dac_lock, C_ALL);
     run("cur_xy", test_cur_xy, C_ALL);

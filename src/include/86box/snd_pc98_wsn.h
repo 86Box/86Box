@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 extern const device_t pc98_wsn_sound_device;
+extern const device_t pc98_wsn_pcm_sound_device;
 
 /* The board's control registers that reach the sound part: 51E0h (FM
    interrupt mask), 57E1h (sound ID) and 5BE1h (PCM enable). */
