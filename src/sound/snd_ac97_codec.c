@@ -634,11 +634,18 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
         dev->regs[0x1c >> 1] = AC97_MUTE;     /* record gain */
         if (ac97_codecs[dev->model].reset_flags & AC97_MICPCM)
             dev->regs[0x1e >> 1] = AC97_MUTE; /* mic record gain */
-        if (ac97_codecs[dev->model].misc_flags & AC97_LDAC)
+        /* The center/LFE and surround volumes reset to 8080h, mute on at
+           0 dB (AC '97 Component Specification 2.2, section 5.8.4, p. 61),
+           but only for the DACs the codec has: LDAC, CDAC and SDAC in the
+           Extended Audio ID register 28h (p. 59). A field with no DAC behind
+           it reads 0 (section 4.5.2, p. 39), and a driver detects a 4-channel
+           codec from SDAC plus a surround volume that resets to 8080h
+           (p. 41). */
+        if (ac97_codecs[dev->model].extid_flags & AC97_LDAC)
             dev->regs[0x36 >> 1] = AC97_MUTE_L;
-        if (ac97_codecs[dev->model].misc_flags & AC97_CDAC)
+        if (ac97_codecs[dev->model].extid_flags & AC97_CDAC)
             dev->regs[0x36 >> 1] |= AC97_MUTE_R;
-        if (ac97_codecs[dev->model].misc_flags & AC97_SDAC)
+        if (ac97_codecs[dev->model].extid_flags & AC97_SDAC)
             dev->regs[0x38 >> 1] = AC97_MUTE_L | AC97_MUTE_R;
 
         /* Set flags. */
