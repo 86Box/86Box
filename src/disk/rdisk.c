@@ -3073,37 +3073,67 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
             rdisk_lba_out_of_range(dev);
             ret = 0;
         } else {
-            const uint32_t bps = rdisk_sector_size(dev);
+            const uint32_t bps    = rdisk_sector_size(dev);
+            const uint32_t blocks = dev->requested_blocks;
+            uint32_t       done   = 0;
 
-            *len    = dev->requested_blocks * bps;
+            *len = (int32_t) (blocks * bps);
 
-            for (int i = 0; i < dev->requested_blocks; i++) {
+            /*
+             * Coalesce adjacent blocks into one host I/O request.  The old
+             * loop issued fseeko64() and fread()/fwrite() once per block, so
+             * a 64-block command became 64 synchronous host operations.  A
+             * 640 KB medium still has a hole every ninth block, but the runs
+             * between the holes are transferred together.
+             */
+            while (done < blocks) {
                 uint64_t offs = 0;
+                uint32_t run  = 1;
 
-                if (!rdisk_block_offset(dev, dev->sector_pos, &offs)) {
+                if (!rdisk_block_offset(dev, dev->sector_pos + done, &offs)) {
                     /* A block of the 640 KB medium that does not exist. */
+                    uint64_t next;
+
+                    while ((done + run) < blocks &&
+                           !rdisk_block_offset(dev, dev->sector_pos + done + run, &next))
+                        run++;
+
                     if (!out)
-                        memset(dev->buffer + (i * bps), 0x00, bps);
-                } else if (fseeko64(dev->drv->fp, offs, SEEK_SET) == -1) {
+                        memset(dev->buffer + ((size_t) done * bps), 0x00, (size_t) run * bps);
+
+                    done += run;
+                    continue;
+                }
+
+                while ((done + run) < blocks) {
+                    uint64_t next;
+
+                    if (!rdisk_block_offset(dev, dev->sector_pos + done + run, &next) ||
+                        (next != (offs + ((uint64_t) run * bps))))
+                        break;
+
+                    run++;
+                }
+
+                if (fseeko64(dev->drv->fp, offs, SEEK_SET) == -1) {
                     if (out)
                         rdisk_write_error(dev);
                     else
                         rdisk_read_error(dev);
                     ret = -1;
                 } else {
-                    if (feof(dev->drv->fp))
-                        break;
+                    const size_t bytes = (size_t) run * bps;
 
                     if (out) {
-                        if (fwrite(dev->buffer + (i * bps), 1,
-                                   bps, dev->drv->fp) != bps) {
+                        if (fwrite(dev->buffer + ((size_t) done * bps), 1,
+                                   bytes, dev->drv->fp) != bytes) {
                             rdisk_log(dev->log, "rdisk_blocks(): Error writing data\n");
                             rdisk_write_error(dev);
                             ret = -1;
                         } else
                             fflush(dev->drv->fp);
-                    } else if (fread(dev->buffer + (i * bps), 1,
-                                     bps, dev->drv->fp) != bps) {
+                    } else if (fread(dev->buffer + ((size_t) done * bps), 1,
+                                     bytes, dev->drv->fp) != bytes) {
                         rdisk_log(dev->log, "rdisk_blocks(): Error reading data\n");
                         rdisk_read_error(dev);
                         ret = -1;
@@ -3113,14 +3143,17 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
                 if (ret == -1)
                     break;
 
-                dev->sector_pos++;
+                done += run;
             }
 
             if (ret == 1) {
                 rdisk_log(dev->log, "%s %i bytes of blocks...\n", out ? "Written" :
                         "Read", *len);
 
-                dev->sector_len -= dev->requested_blocks;
+                dev->sector_pos += blocks;
+                dev->sector_len -= blocks;
+            } else {
+                dev->sector_pos += done;
             }
         }
     } else {
