@@ -11,7 +11,9 @@ enum {
     PC98_WAB_MELCO_WSN_A4F,
     PC98_WAB_IODATA_GA98NB1,
     PC98_WAB_IODATA_GA98NB2,
-    PC98_WAB_IODATA_GA98NB4
+    PC98_WAB_IODATA_GA98NB4,
+    PC98_WAB_MELCO_WSN_V2,
+    PC98_WAB_MELCO_WSN_V4
 };
 
 /* 98 graphics modes that use memory a C-bus window accelerator may also
@@ -37,5 +39,7 @@ extern const device_t pc98_melco_wsn_a4f_device;
 extern const device_t pc98_iodata_ga98nb1_device;
 extern const device_t pc98_iodata_ga98nb2_device;
 extern const device_t pc98_iodata_ga98nb4_device;
+extern const device_t pc98_melco_wsn_v2_device;
+extern const device_t pc98_melco_wsn_v4_device;
 
 #endif

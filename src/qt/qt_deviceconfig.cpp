@@ -743,17 +743,31 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             }
             auto *window = dc.findChild<QComboBox *>("vram_addr");
             auto *label = dc.ui->formLayout->labelForField(window);
-            const auto updateWindow = [&dc, model, window, label] {
-                const bool visible = model->currentData().toInt() == PC98_WAB_B3;
-                if (visible && dc.ui->formLayout->indexOf(window) < 0)
-                    dc.ui->formLayout->addRow(label, window);
-                else if (!visible && dc.ui->formLayout->indexOf(window) >= 0) {
-                    const auto row = dc.ui->formLayout->takeRow(window);
+            auto *mbo_d = dc.findChild<QCheckBox *>("wsn_v_mbo_d");
+            auto *mbo_d_label = dc.ui->formLayout->labelForField(mbo_d);
+            auto *sro_f = dc.findChild<QCheckBox *>("wsn_v_sro_f");
+            auto *sro_f_label = dc.ui->formLayout->labelForField(sro_f);
+            const auto setRowVisible = [&dc](QWidget *field, QWidget *field_label, bool visible) {
+                if (!field)
+                    return;
+                if (visible && dc.ui->formLayout->indexOf(field) < 0)
+                    dc.ui->formLayout->addRow(field_label, field);
+                else if (!visible && dc.ui->formLayout->indexOf(field) >= 0) {
+                    const auto row = dc.ui->formLayout->takeRow(field);
                     delete row.labelItem;
                     delete row.fieldItem;
                 }
-                window->setVisible(visible);
-                label->setVisible(visible);
+                field->setVisible(visible);
+                if (field_label)
+                    field_label->setVisible(visible);
+            };
+            const auto updateWindow = [&dc, model, window, label, mbo_d, mbo_d_label, sro_f, sro_f_label, setRowVisible] {
+                const int cur = model->currentData().toInt();
+                const bool is_b3 = cur == PC98_WAB_B3;
+                const bool is_wsn_v = (cur == PC98_WAB_MELCO_WSN_V2) || (cur == PC98_WAB_MELCO_WSN_V4);
+                setRowVisible(window, label, is_b3);
+                setRowVisible(mbo_d, mbo_d_label, is_wsn_v);
+                setRowVisible(sro_f, sro_f_label, is_wsn_v);
                 dc.ui->formLayout->activate();
                 dc.ui->verticalLayout->activate();
                 dc.setFixedSize(dc.width(), dc.minimumSizeHint().height());

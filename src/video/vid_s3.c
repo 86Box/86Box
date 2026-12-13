@@ -43,6 +43,7 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #include <86box/vid_pc98_wab.h>
+#include <86box/snd_pc98_wsn.h>
 #include "vid_s3_pc98.h"
 #ifdef ENABLE_S3_LOG
 #include "cpu.h"
@@ -175,7 +176,9 @@ enum {
     S3_ELSAWIN1K_TRIO64V,
     S3_USE_CONFIG_BIOS,
     S3_PC9821AP2,
-    S3_PC9801_85
+    S3_PC9801_85,
+    S3_MELCO_WSN_V2,
+    S3_MELCO_WSN_V4
 };
 
 enum {
@@ -307,6 +310,34 @@ typedef struct s3_t {
         uint8_t       regs[5];
         uint8_t       io_enable;
     } pc98_wab;
+    struct {
+        mem_mapping_t f0_map;
+        mem_mapping_t f1_map;
+        mem_mapping_t ebank_map;
+        uint8_t       bank_vram;
+        uint8_t       bank_mmio;
+        uint8_t       mask_53e3;
+        uint8_t       reg_54e2;
+        uint8_t       mask_54e3;
+        uint8_t       reg_55e2;
+        uint8_t       reg_55e3;
+        uint8_t       reg_58e3;
+        uint8_t       fm_ctrl;
+        uint8_t       reg_52e2;
+        uint8_t       reg_52e3;
+        uint8_t       reg_56e2;
+        uint8_t       mode;
+        uint8_t       reg_57e2;
+        uint8_t       snd_id;
+        uint8_t       reg_59e2;
+        uint8_t       reg_5ae2;
+        uint8_t       reg_5ae3;
+        uint8_t       reg_5be2;
+        uint8_t       pcm_ctrl;
+        uint8_t       relay;
+        int           maps_added;
+        void         *snd;
+    } pc98_wsn;
 
     uint8_t pci_regs[256];
 
@@ -487,9 +518,15 @@ typedef struct s3_t {
 } s3_t;
 
 static int
+s3_is_pc98_wsn_v(const s3_t *s3)
+{
+    return s3->card_type == S3_MELCO_WSN_V2 || s3->card_type == S3_MELCO_WSN_V4;
+}
+
+static int
 s3_is_pc98(const s3_t *s3)
 {
-    return s3->card_type == S3_PC9821AP2 || s3->card_type == S3_PC9801_85;
+    return s3->card_type == S3_PC9821AP2 || s3->card_type == S3_PC9801_85 || s3_is_pc98_wsn_v(s3);
 }
 
 #define INT_VSY         (1 << 0)
@@ -5736,6 +5773,18 @@ s3_updatemapping(s3_t *s3)
     xga_t  *xga  = (xga_t *) svga->xga;
 
     if (s3_is_pc98(s3)) {
+        if (s3_is_pc98_wsn_v(s3)) {
+            mem_mapping_disable(&svga->mapping);
+            mem_mapping_disable(&s3->linear_mapping);
+            mem_mapping_disable(&s3->mmio_mapping);
+            mem_mapping_disable(&s3->new_mmio_mapping);
+            s3->linear_size = s3_linear_window_size(s3);
+            s3->linear_base = (((uint32_t) svga->crtc[0x59] << 24) |
+                               ((uint32_t) svga->crtc[0x5a] << 16)) &
+                              ~(s3->linear_size - 1);
+            svga->fb_only = !!((svga->crtc[0x58] & 0x10) || (s3->accel.advfunc_cntl & 0x10));
+            return;
+        }
         const bool wab = s3->card_type == S3_PC9801_85;
         const bool enabled = wab ? (s3->pc98_wab.regs[3] & 1) : s3->pc98_window_enabled;
         const bool linear = enabled && ((svga->crtc[0x58] & 0x10) ||
@@ -7640,8 +7689,10 @@ s3_accel_read_l(uint32_t addr, void *priv)
     if (!s3->enable_8514)
         return 0xffffffff;
 
-    if (svga->crtc[0x53] & 0x08) {
-        switch (addr & 0x1fffc) {
+    if ((svga->crtc[0x53] & 0x08) ||
+        ((s3->chip >= S3_TRIO64V) && (svga->crtc[0x53] & 0x10) &&
+         ((addr & 0xfffc) >= 0x8180) && ((addr & 0xfffc) <= 0x81fc))) {
+        switch (addr & addr_mask & ~3u) {
             case 0x8180:
                 temp = s3->streams.pri_ctrl;
                 break;
@@ -10922,17 +10973,19 @@ s3_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             break;
 
         case PCI_REG_COMMAND:
-            if (val & PCI_COMMAND_IO) {
-                s3_io_set(s3);
-                if (s3->chip >= S3_TRIO64V) {
-                    if (!(svga->crtc[0x6f] & 0x04))
-                        io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                }
-            } else {
-                s3_io_remove(s3);
-                if (s3->chip >= S3_TRIO64V) {
-                    io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                    io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+            if (!s3_is_pc98(s3)) {
+                if (val & PCI_COMMAND_IO) {
+                    s3_io_set(s3);
+                    if (s3->chip >= S3_TRIO64V) {
+                        if (!(svga->crtc[0x6f] & 0x04))
+                            io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+                    }
+                } else {
+                    s3_io_remove(s3);
+                    if (s3->chip >= S3_TRIO64V) {
+                        io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+                        io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+                    }
                 }
             }
             if (s3->chip >= S3_TRIO64V)
@@ -11677,12 +11730,23 @@ s3_init(const device_t *info)
             chip    = S3_TRIO64V2;
             video_inform_card(&s3->svga.timing, &timing_s3_trio64_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             break;
+        case S3_MELCO_WSN_V2:
+        case S3_MELCO_WSN_V4:
+            bios_fn = NULL;
+            chip    = S3_TRIO64V;
+            video_inform_card(&s3->svga.timing, &timing_s3_trio64_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
+            break;
         default:
             free(s3);
             return NULL;
     }
 
-    vram = s3_is_pc98(s3) ? 1 : device_get_config_int("memory");
+    if (s3->card_type == S3_MELCO_WSN_V2)
+        vram = 2;
+    else if (s3->card_type == S3_MELCO_WSN_V4)
+        vram = 4;
+    else
+        vram = s3_is_pc98(s3) ? 1 : device_get_config_int("memory");
 
     video_clamp_vram(bios_flags, &vram);
 
@@ -11744,7 +11808,7 @@ s3_init(const device_t *info)
                       s3_in, s3_out,
                       s3_hwcursor_draw,
                       s3_trio64v_overlay_draw);
-            s3->color_key_enabled = !!device_get_config_int("colorkey");
+            s3->color_key_enabled = s3_is_pc98_wsn_v(s3) ? true : !!device_get_config_int("colorkey");
         } else {
             svga_init(info, svga, s3, vram_size,
                       s3_recalctimings,
@@ -11831,7 +11895,7 @@ s3_init(const device_t *info)
         }
     }
 
-    if (s3->pci)
+    if (s3->pci || s3_is_pc98_wsn_v(s3))
         svga->crtc[0x36] = 2 | (3 << 2) | (1 << 4);
     else if (s3->vlb)
         svga->crtc[0x36] = 1 | (3 << 2) | (1 << 4);
@@ -12325,12 +12389,14 @@ s3_init(const device_t *info)
         case S3_DIAMOND_STEALTH64_764:
         case S3_SPEA_MIRAGE_P64:
         case S3_NUMBER9_9FX:
+        case S3_MELCO_WSN_V2:
+        case S3_MELCO_WSN_V4:
             svga->decode_mask = (4 << 20) - 1;
             s3->id            = 0xe1; /*Trio64*/
             s3->id_ext = s3->id_ext_pci = 0x11;
             s3->packed_mmio             = 1;
 
-            if (s3->chip == S3_TRIO64V)
+            if ((s3->chip == S3_TRIO64V) && !s3_is_pc98_wsn_v(s3))
                 svga->crtc[0x53] = 0x08;
 
             /* The miroMEDIA TV BIOS does its DDC through the serial port at I/O
@@ -12598,6 +12664,696 @@ pc98_wab_b_close(void *priv)
 
     io_removehandler(0xfa2, 2, pc98_wab_b_in, NULL, NULL, pc98_wab_b_out, NULL, NULL, s3);
     mem_mapping_disable(&s3->pc98_wab.mapping);
+    s3_close(s3);
+}
+
+/* MELCO WSN-V2 (2 MB) and WSN-V4 (4 MB) C-BUS Window Accelerator Boards:
+   S3 Trio64V+ (86C765) behind a C-BUS-to-PCI gate array at board offset +2
+   (51E3h = C3h, 59E3h = 04h), with a CS4231A-KL PCM codec at 0F40h-0F49h,
+   optional SRO-F YMF288 FM daughterboard, and optional MBO-D S3 Scenic/MX2
+   MPEG daughterboard (IRQ routed via 58E3h). */
+static void
+pc98_wsn_v_snd_update(s3_t *s3)
+{
+    if (s3->pc98_wsn.snd)
+        pc98_wsn_snd_set_ctrl(s3->pc98_wsn.snd, s3->pc98_wsn.fm_ctrl,
+                              s3->pc98_wsn.snd_id, s3->pc98_wsn.pcm_ctrl);
+}
+
+static void
+pc98_wsn_v_select_output(s3_t *s3, int selected)
+{
+    if (selected == (s3->pc98_wsn.relay & 1))
+        return;
+    s3->pc98_wsn.relay = (uint8_t) selected;
+    pc98_wab_b_select_output(s3, selected);
+}
+
+static void
+pc98_wsn_v_update_mappings(s3_t *s3)
+{
+    const int     gfx  = pc98_gfx_mode();
+    const uint8_t ctrl = s3->pc98_wsn.reg_54e2;
+    const int     en   = s3->pc98_wsn.maps_added && (ctrl & 0x02);
+    const uint8_t mode = ctrl & 0x0c;
+
+    if (!s3->pc98_wsn.maps_added)
+        return;
+
+    if (en && (mode == 0x0c) && !(gfx & PC98_GFX_256COLOR)) {
+        mem_mapping_set_addr(&s3->pc98_wsn.f0_map, 0xf00000, 0x10000);
+        mem_mapping_set_addr(&s3->pc98_wsn.f1_map, 0xf10000, 0x10000);
+    } else {
+        mem_mapping_disable(&s3->pc98_wsn.f0_map);
+        mem_mapping_disable(&s3->pc98_wsn.f1_map);
+    }
+
+    if (en && (mode != 0x0c) && !(gfx & (PC98_GFX_16COLOR | PC98_GFX_256COLOR)))
+        mem_mapping_set_addr(&s3->pc98_wsn.ebank_map, 0x0e0000, 0x8000);
+    else
+        mem_mapping_disable(&s3->pc98_wsn.ebank_map);
+}
+
+static void
+pc98_wsn_v_gfx_mode_changed(void *priv)
+{
+    pc98_wsn_v_update_mappings((s3_t *) priv);
+}
+
+static int
+pc98_wsn_v_is_s3_legacy_port(uint16_t port)
+{
+    return ((port >= 0x03a0) && (port <= 0x03df)) ||
+           (port == 0x02e8) || (port == 0x02e9) ||
+           (port == 0x82ec) || (port == 0x82ed) ||
+           (port == 0x00e2) || (port == 0x00e3) ||
+           (port == 0x00e8) || (port == 0x00e9);
+}
+
+static int
+pc98_wsn_v_is_accel_port(uint16_t port)
+{
+    if ((port == 0x42e8) || (port == 0x42e9) ||
+        (port == 0x46e8) || (port == 0x46e9) ||
+        (port == 0x4ae8) || (port == 0x4ae9))
+        return 1;
+    if (port < 0x8000)
+        return 0;
+    const uint16_t base = port & 0xfffc;
+    return (base == 0x82e8) || (base == 0x86e8) || (base == 0x8ae8) || (base == 0x8ee8) ||
+           (base == 0x92e8) || (base == 0x96e8) || (base == 0x9ae8) || (base == 0x9ee8) ||
+           (base == 0xa2e8) || (base == 0xa6e8) || (base == 0xaae8) || (base == 0xaee8) ||
+           (base == 0xb2e8) || (base == 0xb6e8) || (base == 0xbae8) || (base == 0xbee8) ||
+           (base == 0xcae8) || (base == 0xe2e8) || (base == 0xeae8) || (base == 0xfee8);
+}
+
+static uint8_t
+pc98_wsn_v_io_port_readb(s3_t *s3, uint16_t port)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40)
+        return s3_pci_read(0, port & 0xff, 1, s3);
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return 0xff;
+    if (pc98_wsn_v_is_s3_legacy_port(port))
+        return s3_in(port, s3);
+    if (pc98_wsn_v_is_accel_port(port))
+        return s3_accel_in(port, s3);
+    return 0xff;
+}
+
+static uint16_t
+pc98_wsn_v_io_port_readw(s3_t *s3, uint16_t port)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40)
+        return pc98_wsn_v_io_port_readb(s3, port) |
+               ((uint16_t) pc98_wsn_v_io_port_readb(s3, port + 1) << 8);
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return 0xffff;
+    if ((port == 0x9ae8) || (port == 0x9ee8) || (port == 0xe2e8) || (port == 0xe2ea))
+        return s3_accel_in_w(port, s3);
+    return pc98_wsn_v_io_port_readb(s3, port) |
+           ((uint16_t) pc98_wsn_v_io_port_readb(s3, port + 1) << 8);
+}
+
+static uint32_t
+pc98_wsn_v_io_port_readl(s3_t *s3, uint16_t port)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40)
+        return pc98_wsn_v_io_port_readw(s3, port) |
+               ((uint32_t) pc98_wsn_v_io_port_readw(s3, port + 2) << 16);
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return 0xffffffff;
+    if (port == 0xe2e8)
+        return s3_accel_in_l(port, s3);
+    return pc98_wsn_v_io_port_readw(s3, port) |
+           ((uint32_t) pc98_wsn_v_io_port_readw(s3, port + 2) << 16);
+}
+
+static void
+pc98_wsn_v_io_port_writeb(s3_t *s3, uint16_t port, uint8_t val)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40) {
+        s3_pci_write(0, port & 0xff, 1, val, s3);
+        return;
+    }
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return;
+    if (pc98_wsn_v_is_s3_legacy_port(port)) {
+        s3_out(port, val, s3);
+        return;
+    }
+    if (pc98_wsn_v_is_accel_port(port))
+        s3_accel_out(port, val, s3);
+}
+
+static void
+pc98_wsn_v_io_port_writew(s3_t *s3, uint16_t port, uint16_t val)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40) {
+        pc98_wsn_v_io_port_writeb(s3, port, val & 0xff);
+        pc98_wsn_v_io_port_writeb(s3, port + 1, val >> 8);
+        return;
+    }
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return;
+    if ((port >= 0x8000) && pc98_wsn_v_is_accel_port(port)) {
+        s3_accel_out_w(port, val, s3);
+        return;
+    }
+    pc98_wsn_v_io_port_writeb(s3, port, val & 0xff);
+    pc98_wsn_v_io_port_writeb(s3, port + 1, val >> 8);
+}
+
+static void
+pc98_wsn_v_io_port_writel(s3_t *s3, uint16_t port, uint32_t val)
+{
+    if (s3->pc98_wsn.reg_54e2 & 0x40) {
+        pc98_wsn_v_io_port_writew(s3, port, val & 0xffff);
+        pc98_wsn_v_io_port_writew(s3, port + 2, val >> 16);
+        return;
+    }
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return;
+    if ((port >= 0x8000) && pc98_wsn_v_is_accel_port(port)) {
+        s3_accel_out_l(port, val, s3);
+        return;
+    }
+    pc98_wsn_v_io_port_writew(s3, port, val & 0xffff);
+    pc98_wsn_v_io_port_writew(s3, port + 2, val >> 16);
+}
+
+static uint32_t
+pc98_wsn_v_pci_mem_addr(const s3_t *s3, uint32_t addr, int is_32k)
+{
+    const uint8_t bank = (s3->pc98_wsn.reg_54e2 & 0x80) ? s3->pc98_wsn.bank_mmio
+                                                        : s3->pc98_wsn.bank_vram;
+    if (is_32k)
+        return ((uint32_t) bank << 15) | (addr & 0x7fff);
+    return ((uint32_t) (bank & 0xfe) << 15) | (addr & 0xffff);
+}
+
+static int
+pc98_wsn_v_in_mmio(const s3_t *s3, uint32_t pci_addr)
+{
+    const svga_t *svga = &s3->svga;
+
+    if (!((svga->crtc[0x53] & 0x10) || (s3->accel.advfunc_cntl & 0x20)))
+        return 0;
+    if (svga->crtc[0x53] & 0x20)
+        return (pci_addr >= 0xb8000) && (pci_addr < 0xc0000);
+    return (pci_addr >= 0xa0000) && (pci_addr < 0xb0000);
+}
+
+static int
+pc98_wsn_v_in_lfb(const s3_t *s3, uint32_t pci_addr)
+{
+    const svga_t *svga = &s3->svga;
+
+    if (!((svga->crtc[0x58] & 0x10) || (s3->accel.advfunc_cntl & 0x10)))
+        return 0;
+    return (s3->linear_size > 0x10000) &&
+           (pci_addr >= s3->linear_base) &&
+           (pci_addr < (s3->linear_base + s3->linear_size));
+}
+
+static uint8_t
+pc98_wsn_v_mem_readb_common(s3_t *s3, uint32_t addr, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return 0xff;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        return s3_accel_read(pci_addr, s3);
+    if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        return svga_read_linear(pci_addr - s3->linear_base, &s3->svga);
+    if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        return s3_read(pci_addr, s3);
+    return 0xff;
+}
+
+static uint16_t
+pc98_wsn_v_mem_readw_common(s3_t *s3, uint32_t addr, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return 0xffff;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        return s3_accel_read_w(pci_addr, s3);
+    if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        return svga_readw_linear(pci_addr - s3->linear_base, &s3->svga);
+    if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        return s3_readw(pci_addr, s3);
+    return 0xffff;
+}
+
+static uint32_t
+pc98_wsn_v_mem_readl_common(s3_t *s3, uint32_t addr, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return 0xffffffff;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        return s3_accel_read_l(pci_addr, s3);
+    if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        return svga_readl_linear(pci_addr - s3->linear_base, &s3->svga);
+    if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        return s3_readl(pci_addr, s3);
+    return 0xffffffff;
+}
+
+static void
+pc98_wsn_v_mem_writeb_common(s3_t *s3, uint32_t addr, uint8_t val, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        s3_accel_write(pci_addr, val, s3);
+    else if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        svga_write_linear(pci_addr - s3->linear_base, val, &s3->svga);
+    else if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        s3_write(pci_addr, val, s3);
+}
+
+static void
+pc98_wsn_v_mem_writew_common(s3_t *s3, uint32_t addr, uint16_t val, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        s3_accel_write_w(pci_addr, val, s3);
+    else if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        svga_writew_linear(pci_addr - s3->linear_base, val, &s3->svga);
+    else if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        s3_writew(pci_addr, val, s3);
+}
+
+static void
+pc98_wsn_v_mem_writel_common(s3_t *s3, uint32_t addr, uint32_t val, int is_32k)
+{
+    if (!(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
+        return;
+    const uint32_t pci_addr = pc98_wsn_v_pci_mem_addr(s3, addr, is_32k);
+
+    if (pc98_wsn_v_in_mmio(s3, pci_addr))
+        s3_accel_write_l(pci_addr, val, s3);
+    else if (pc98_wsn_v_in_lfb(s3, pci_addr))
+        svga_writel_linear(pci_addr - s3->linear_base, val, &s3->svga);
+    else if ((pci_addr >= 0xa0000) && (pci_addr < 0xc0000))
+        s3_writel(pci_addr, val, s3);
+}
+
+static uint8_t  pc98_wsn_v_f0_readb(uint32_t addr, void *priv) { return pc98_wsn_v_mem_readb_common((s3_t *) priv, addr, 0); }
+static uint16_t pc98_wsn_v_f0_readw(uint32_t addr, void *priv) { return pc98_wsn_v_mem_readw_common((s3_t *) priv, addr, 0); }
+static uint32_t pc98_wsn_v_f0_readl(uint32_t addr, void *priv) { return pc98_wsn_v_mem_readl_common((s3_t *) priv, addr, 0); }
+static void     pc98_wsn_v_f0_writeb(uint32_t addr, uint8_t val, void *priv) { pc98_wsn_v_mem_writeb_common((s3_t *) priv, addr, val, 0); }
+static void     pc98_wsn_v_f0_writew(uint32_t addr, uint16_t val, void *priv) { pc98_wsn_v_mem_writew_common((s3_t *) priv, addr, val, 0); }
+static void     pc98_wsn_v_f0_writel(uint32_t addr, uint32_t val, void *priv) { pc98_wsn_v_mem_writel_common((s3_t *) priv, addr, val, 0); }
+
+static uint8_t  pc98_wsn_v_f1_readb(uint32_t addr, void *priv) { return pc98_wsn_v_io_port_readb((s3_t *) priv, (uint16_t) (addr & 0xffff)); }
+static uint16_t pc98_wsn_v_f1_readw(uint32_t addr, void *priv) { return pc98_wsn_v_io_port_readw((s3_t *) priv, (uint16_t) (addr & 0xffff)); }
+static uint32_t pc98_wsn_v_f1_readl(uint32_t addr, void *priv) { return pc98_wsn_v_io_port_readl((s3_t *) priv, (uint16_t) (addr & 0xffff)); }
+static void     pc98_wsn_v_f1_writeb(uint32_t addr, uint8_t val, void *priv) { pc98_wsn_v_io_port_writeb((s3_t *) priv, (uint16_t) (addr & 0xffff), val); }
+static void     pc98_wsn_v_f1_writew(uint32_t addr, uint16_t val, void *priv) { pc98_wsn_v_io_port_writew((s3_t *) priv, (uint16_t) (addr & 0xffff), val); }
+static void     pc98_wsn_v_f1_writel(uint32_t addr, uint32_t val, void *priv) { pc98_wsn_v_io_port_writel((s3_t *) priv, (uint16_t) (addr & 0xffff), val); }
+
+static uint8_t
+pc98_wsn_v_ebank_readb(uint32_t addr, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            return pc98_wsn_v_io_port_readb(s3, (uint16_t) (addr & 0x7fff));
+        case 0x04:
+            return pc98_wsn_v_io_port_readb(s3, (uint16_t) (0x8000 | (addr & 0x7fff)));
+        case 0x08:
+            return pc98_wsn_v_mem_readb_common(s3, addr, 1);
+        default:
+            return 0xff;
+    }
+}
+
+static uint16_t
+pc98_wsn_v_ebank_readw(uint32_t addr, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            return pc98_wsn_v_io_port_readw(s3, (uint16_t) (addr & 0x7fff));
+        case 0x04:
+            return pc98_wsn_v_io_port_readw(s3, (uint16_t) (0x8000 | (addr & 0x7fff)));
+        case 0x08:
+            return pc98_wsn_v_mem_readw_common(s3, addr, 1);
+        default:
+            return 0xffff;
+    }
+}
+
+static uint32_t
+pc98_wsn_v_ebank_readl(uint32_t addr, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            return pc98_wsn_v_io_port_readl(s3, (uint16_t) (addr & 0x7fff));
+        case 0x04:
+            return pc98_wsn_v_io_port_readl(s3, (uint16_t) (0x8000 | (addr & 0x7fff)));
+        case 0x08:
+            return pc98_wsn_v_mem_readl_common(s3, addr, 1);
+        default:
+            return 0xffffffff;
+    }
+}
+
+static void
+pc98_wsn_v_ebank_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            pc98_wsn_v_io_port_writeb(s3, (uint16_t) (addr & 0x7fff), val);
+            break;
+        case 0x04:
+            pc98_wsn_v_io_port_writeb(s3, (uint16_t) (0x8000 | (addr & 0x7fff)), val);
+            break;
+        case 0x08:
+            pc98_wsn_v_mem_writeb_common(s3, addr, val, 1);
+            break;
+        default:
+            break;
+    }
+}
+
+static void
+pc98_wsn_v_ebank_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            pc98_wsn_v_io_port_writew(s3, (uint16_t) (addr & 0x7fff), val);
+            break;
+        case 0x04:
+            pc98_wsn_v_io_port_writew(s3, (uint16_t) (0x8000 | (addr & 0x7fff)), val);
+            break;
+        case 0x08:
+            pc98_wsn_v_mem_writew_common(s3, addr, val, 1);
+            break;
+        default:
+            break;
+    }
+}
+
+static void
+pc98_wsn_v_ebank_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+    switch (s3->pc98_wsn.reg_54e2 & 0x0c) {
+        case 0x00:
+            pc98_wsn_v_io_port_writel(s3, (uint16_t) (addr & 0x7fff), val);
+            break;
+        case 0x04:
+            pc98_wsn_v_io_port_writel(s3, (uint16_t) (0x8000 | (addr & 0x7fff)), val);
+            break;
+        case 0x08:
+            pc98_wsn_v_mem_writel_common(s3, addr, val, 1);
+            break;
+        default:
+            break;
+    }
+}
+
+static uint8_t
+pc98_wsn_v_port_in(uint16_t port, void *priv)
+{
+    const s3_t *s3 = (const s3_t *) priv;
+
+    switch (port) {
+        case 0x51e1:
+            return 0xff;
+        case 0x51e2:
+            return s3->pc98_wsn.fm_ctrl;
+        case 0x51e3:
+            return 0xc3;
+        case 0x52e2:
+            return s3->pc98_wsn.reg_52e2;
+        case 0x52e3:
+            return s3->pc98_wsn.reg_52e3;
+        case 0x53e2:
+            return (s3->pc98_wsn.reg_54e2 & 0x80) ? s3->pc98_wsn.bank_mmio
+                                                  : s3->pc98_wsn.bank_vram;
+        case 0x53e3:
+            return s3->pc98_wsn.mask_53e3;
+        case 0x54e2:
+            return s3->pc98_wsn.reg_54e2;
+        case 0x54e3:
+            return s3->pc98_wsn.mask_54e3;
+        case 0x55e2:
+            return s3->pc98_wsn.reg_55e2;
+        case 0x55e3:
+            return s3->pc98_wsn.reg_55e3;
+        case 0x56e2:
+            return s3->pc98_wsn.reg_56e2;
+        case 0x56e3:
+            return s3->pc98_wsn.mode;
+        case 0x57e2:
+            return s3->pc98_wsn.reg_57e2;
+        case 0x57e3:
+            return s3->pc98_wsn.snd_id;
+        case 0x58e3:
+            return s3->pc98_wsn.reg_58e3;
+        case 0x59e2:
+            return s3->pc98_wsn.reg_59e2;
+        case 0x59e3:
+            return 0x04;
+        case 0x5ae2:
+            return s3->pc98_wsn.reg_5ae2;
+        case 0x5ae3:
+            return s3->pc98_wsn.reg_5ae3;
+        case 0x5be2:
+            return s3->pc98_wsn.reg_5be2;
+        case 0x5be3:
+            return s3->pc98_wsn.pcm_ctrl;
+        default:
+            return 0xff;
+    }
+}
+
+static void
+pc98_wsn_v_port_out(uint16_t port, uint8_t val, void *priv)
+{
+    static const int mx2_irq_map[6] = { 0, 3, 5, 6, 10, 12 };
+    s3_t            *s3             = (s3_t *) priv;
+
+    switch (port) {
+        case 0x51e2:
+            s3->pc98_wsn.fm_ctrl = val;
+            pc98_wsn_v_snd_update(s3);
+            break;
+        case 0x52e2:
+            s3->pc98_wsn.reg_52e2 = val;
+            break;
+        case 0x52e3:
+            s3->pc98_wsn.reg_52e3 = val;
+            break;
+        case 0x53e2:
+            if (s3->pc98_wsn.reg_54e2 & 0x80)
+                s3->pc98_wsn.bank_mmio = (s3->pc98_wsn.bank_mmio & ~s3->pc98_wsn.mask_53e3) |
+                                         (val & s3->pc98_wsn.mask_53e3);
+            else
+                s3->pc98_wsn.bank_vram = (s3->pc98_wsn.bank_vram & ~s3->pc98_wsn.mask_53e3) |
+                                         (val & s3->pc98_wsn.mask_53e3);
+            break;
+        case 0x53e3:
+            s3->pc98_wsn.mask_53e3 = val;
+            break;
+        case 0x54e2: {
+            const uint8_t prev = s3->pc98_wsn.reg_54e2;
+            s3->pc98_wsn.reg_54e2 = (prev & ~s3->pc98_wsn.mask_54e3) |
+                                    (val & s3->pc98_wsn.mask_54e3);
+            if ((prev ^ s3->pc98_wsn.reg_54e2) & 0x0e)
+                pc98_wsn_v_update_mappings(s3);
+            if ((prev ^ s3->pc98_wsn.reg_54e2) & 0x01)
+                pc98_wsn_v_select_output(s3, s3->pc98_wsn.reg_54e2 & 0x01);
+            break;
+        }
+        case 0x54e3:
+            s3->pc98_wsn.mask_54e3 = val;
+            break;
+        case 0x55e2:
+            s3->pc98_wsn.reg_55e2 = val;
+            break;
+        case 0x55e3:
+            s3->pc98_wsn.reg_55e3 = val;
+            break;
+        case 0x56e2:
+            s3->pc98_wsn.reg_56e2 = val;
+            break;
+        case 0x56e3:
+            s3->pc98_wsn.mode = val;
+            break;
+        case 0x57e2:
+            s3->pc98_wsn.reg_57e2 = val;
+            break;
+        case 0x57e3:
+            s3->pc98_wsn.snd_id = val;
+            pc98_wsn_v_snd_update(s3);
+            break;
+        case 0x58e3:
+            s3->pc98_wsn.reg_58e3 = val;
+            if (s3->mx2)
+                scenic_mx2_set_isa_irq(s3->mx2, (val < 6) ? mx2_irq_map[val] : 0);
+            break;
+        case 0x59e2:
+            s3->pc98_wsn.reg_59e2 = val;
+            break;
+        case 0x5ae2:
+            s3->pc98_wsn.reg_5ae2 = val;
+            break;
+        case 0x5ae3:
+            s3->pc98_wsn.reg_5ae3 = val;
+            break;
+        case 0x5be2:
+            s3->pc98_wsn.reg_5be2 = val;
+            break;
+        case 0x5be3:
+            s3->pc98_wsn.pcm_ctrl = val;
+            pc98_wsn_v_snd_update(s3);
+            break;
+        default:
+            break;
+    }
+}
+
+static void
+pc98_wsn_v_reset(void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+
+    mem_mapping_disable(&s3->pc98_wsn.f0_map);
+    mem_mapping_disable(&s3->pc98_wsn.f1_map);
+    mem_mapping_disable(&s3->pc98_wsn.ebank_map);
+    s3->reset_state->pc98_wsn.f0_map    = s3->pc98_wsn.f0_map;
+    s3->reset_state->pc98_wsn.f1_map    = s3->pc98_wsn.f1_map;
+    s3->reset_state->pc98_wsn.ebank_map = s3->pc98_wsn.ebank_map;
+    s3_reset(s3);
+
+    s3->pci_regs[PCI_REG_COMMAND] = 0x00;
+    s3->svga.crtc[0x53]           = 0x00;
+    s3->pc98_wsn.bank_vram        = 0x00;
+    s3->pc98_wsn.bank_mmio        = 0x00;
+    s3->pc98_wsn.mask_53e3        = 0x00;
+    s3->pc98_wsn.reg_54e2         = 0x00;
+    s3->pc98_wsn.mask_54e3        = 0x00;
+    s3->pc98_wsn.reg_55e2         = 0x00;
+    s3->pc98_wsn.reg_55e3         = 0x00;
+    s3->pc98_wsn.reg_58e3         = 0x00;
+    s3->pc98_wsn.fm_ctrl          = 0x00;
+    s3->pc98_wsn.reg_52e2         = 0x00;
+    s3->pc98_wsn.reg_52e3         = 0x00;
+    s3->pc98_wsn.reg_56e2         = 0x00;
+    s3->pc98_wsn.mode             = 0x00;
+    s3->pc98_wsn.reg_57e2         = 0x00;
+    s3->pc98_wsn.snd_id           = 0x00;
+    s3->pc98_wsn.reg_59e2         = 0x00;
+    s3->pc98_wsn.reg_5ae2         = 0x00;
+    s3->pc98_wsn.reg_5ae3         = 0x00;
+    s3->pc98_wsn.reg_5be2         = 0x00;
+    s3->pc98_wsn.pcm_ctrl         = 0xf7;
+    pc98_wsn_v_snd_update(s3);
+    if (s3->mx2)
+        scenic_mx2_set_isa_irq(s3->mx2, 0);
+    pc98_wsn_v_update_mappings(s3);
+    s3->pc98_wsn.relay = 1;
+    pc98_wsn_v_select_output(s3, 0);
+}
+
+static void *
+pc98_wsn_v_init(const device_t *info)
+{
+    s3_t *s3 = s3_init(info);
+
+    if (!s3)
+        return NULL;
+
+    mem_mapping_add(&s3->pc98_wsn.f0_map, 0, 0,
+                    pc98_wsn_v_f0_readb, pc98_wsn_v_f0_readw, pc98_wsn_v_f0_readl,
+                    pc98_wsn_v_f0_writeb, pc98_wsn_v_f0_writew, pc98_wsn_v_f0_writel,
+                    NULL, MEM_MAPPING_EXTERNAL, s3);
+    mem_mapping_add(&s3->pc98_wsn.f1_map, 0, 0,
+                    pc98_wsn_v_f1_readb, pc98_wsn_v_f1_readw, pc98_wsn_v_f1_readl,
+                    pc98_wsn_v_f1_writeb, pc98_wsn_v_f1_writew, pc98_wsn_v_f1_writel,
+                    NULL, MEM_MAPPING_EXTERNAL, s3);
+    mem_mapping_add(&s3->pc98_wsn.ebank_map, 0, 0,
+                    pc98_wsn_v_ebank_readb, pc98_wsn_v_ebank_readw, pc98_wsn_v_ebank_readl,
+                    pc98_wsn_v_ebank_writeb, pc98_wsn_v_ebank_writew, pc98_wsn_v_ebank_writel,
+                    NULL, MEM_MAPPING_EXTERNAL, s3);
+    mem_mapping_disable(&s3->pc98_wsn.f0_map);
+    mem_mapping_disable(&s3->pc98_wsn.f1_map);
+    mem_mapping_disable(&s3->pc98_wsn.ebank_map);
+    s3->pc98_wsn.maps_added = 1;
+
+    io_sethandler(0x51e1, 3, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x52e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x53e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x54e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x55e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x56e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x57e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x58e3, 1, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x59e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x5ae2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_sethandler(0x5be2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+
+    pc98_gfx_mode_listen(pc98_wsn_v_gfx_mode_changed, s3);
+
+    if (device_get_config_int("wsn_v_sro_f"))
+        s3->pc98_wsn.snd = device_add(&pc98_wsn_sound_device);
+    else
+        s3->pc98_wsn.snd = device_add(&pc98_wsn_pcm_sound_device);
+
+    if (device_get_config_int("wsn_v_mbo_d")) {
+        const scenic_mx2_host_t host = {
+            .priv        = s3,
+            .set_pci_irq = s3_mx2_set_irq,
+            .frame       = s3_mx2_frame,
+            .i2c_bus     = i2c_gpio_get_bus(s3->i2c),
+            .video_in    = s3_mx2_video_in
+        };
+        s3->mx2 = scenic_mx2_init(&host, 0, SCENIC_MX2_DIGITIZER_NONE);
+    }
+
+    s3->pci_regs[PCI_REG_COMMAND] = 0x00;
+    *s3->reset_state = *s3;
+    pc98_wsn_v_reset(s3);
+    return s3;
+}
+
+static void
+pc98_wsn_v_close(void *priv)
+{
+    s3_t *s3 = (s3_t *) priv;
+
+    pc98_gfx_mode_listen(NULL, NULL);
+    io_removehandler(0x51e1, 3, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x52e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x53e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x54e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x55e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x56e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x57e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x58e3, 1, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x59e2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x5ae2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    io_removehandler(0x5be2, 2, pc98_wsn_v_port_in, NULL, NULL, pc98_wsn_v_port_out, NULL, NULL, s3);
+    mem_mapping_disable(&s3->pc98_wsn.f0_map);
+    mem_mapping_disable(&s3->pc98_wsn.f1_map);
+    mem_mapping_disable(&s3->pc98_wsn.ebank_map);
     s3_close(s3);
 }
 
@@ -14270,6 +15026,34 @@ const device_t pc98_wab_b_device = {
     .init          = pc98_wab_b_init,
     .close         = pc98_wab_b_close,
     .reset         = pc98_wab_b_reset,
+    .available     = NULL,
+    .speed_changed = s3_speed_changed,
+    .force_redraw  = s3_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_melco_wsn_v2_device = {
+    .name          = "MELCO WSN-V2 (S3 Trio64V+, 2 MB)",
+    .internal_name = "pc98_melco_wsn_v2",
+    .flags         = DEVICE_CBUS,
+    .local         = S3_MELCO_WSN_V2,
+    .init          = pc98_wsn_v_init,
+    .close         = pc98_wsn_v_close,
+    .reset         = pc98_wsn_v_reset,
+    .available     = NULL,
+    .speed_changed = s3_speed_changed,
+    .force_redraw  = s3_force_redraw,
+    .config        = NULL
+};
+
+const device_t pc98_melco_wsn_v4_device = {
+    .name          = "MELCO WSN-V4 (S3 Trio64V+, 4 MB)",
+    .internal_name = "pc98_melco_wsn_v4",
+    .flags         = DEVICE_CBUS,
+    .local         = S3_MELCO_WSN_V4,
+    .init          = pc98_wsn_v_init,
+    .close         = pc98_wsn_v_close,
+    .reset         = pc98_wsn_v_reset,
     .available     = NULL,
     .speed_changed = s3_speed_changed,
     .force_redraw  = s3_force_redraw,

@@ -92,11 +92,12 @@ static const char *const pc98_wsn_rom_adpcm[] = {
     NULL
 };
 
-/* Codec +0 bits 5-3 and 2-0, as on the MATE-X PCM. */
-static const int pc98_wsn_pcm_irq[8] = { -1, 3, 5, -1, 12, -1, -1, -1 };
+/* Codec +0 bits 5-3 and 2-0, as on the MATE-X PCM and WSN-V (WSNSRN.VXD). */
+static const int pc98_wsn_pcm_irq[8] = { -1, 3, 5, 10, 12, 6, -1, -1 };
 static const int pc98_wsn_pcm_dma[8] = { -1, 0, 1, 3, -1, 0, 1, 3 };
 
 typedef struct pc98_wsn_snd_t {
+    int         has_fm;
     pc98_opn_t *opn;
     void       *src_fm;
     uint8_t    *adpcm_rom;
@@ -107,6 +108,7 @@ typedef struct pc98_wsn_snd_t {
     ad1848_t ad1848;
     void    *src_pcm;
     uint8_t  config; /* 0F40h */
+    uint8_t  ext;    /* 0F48h */
 
     uint8_t fm_ctrl;  /* 51E0h */
     uint8_t sys_ctrl; /* 57E1h */
@@ -122,7 +124,7 @@ pc98_wsn_pcm_enabled(const pc98_wsn_snd_t *dev)
 static void
 pc98_wsn_update_irq(pc98_wsn_snd_t *dev)
 {
-    const int level = dev->fm_irq && !(dev->fm_ctrl & 0x02);
+    const int level = dev->has_fm && dev->fm_irq && !(dev->fm_ctrl & 0x02);
 
     if (level == dev->irq_state)
         return;
@@ -185,10 +187,12 @@ pc98_wsn_id_out(UNUSED(uint16_t port), uint8_t val, void *priv)
 {
     pc98_wsn_snd_t *dev = (pc98_wsn_snd_t *) priv;
 
-    if ((dev->id_mask ^ val) & 1)
-        pc98_opn_set_extended(dev->opn, val & 1);
-    if ((dev->id_mask ^ val) & 2)
-        pc98_opn_set_output_enabled(dev->opn, !(val & 2));
+    if (dev->opn) {
+        if ((dev->id_mask ^ val) & 1)
+            pc98_opn_set_extended(dev->opn, val & 1);
+        if ((dev->id_mask ^ val) & 2)
+            pc98_opn_set_output_enabled(dev->opn, !(val & 2));
+    }
     dev->id_mask = val & 3;
 }
 
@@ -213,8 +217,10 @@ pc98_wsn_pcm_in(uint16_t port, void *priv)
         return 0xff;
     if (off == 0)
         return dev->config;
-    if (off >= 4)
+    if ((off >= 4) && (off <= 7))
         return ad1848_read((uint16_t) (off - 4), &dev->ad1848);
+    if (off == 8)
+        return dev->ext;
     return 0xff;
 }
 
@@ -229,8 +235,10 @@ pc98_wsn_pcm_out(uint16_t port, uint8_t val, void *priv)
     if (off == 0) {
         dev->config = val & 0x3f;
         pc98_wsn_apply_config(dev);
-    } else if (off >= 4)
+    } else if ((off >= 4) && (off <= 7))
         ad1848_write((uint16_t) (off - 4), val, &dev->ad1848);
+    else if (off == 8)
+        dev->ext = val;
 }
 
 void
@@ -272,16 +280,18 @@ pc98_wsn_snd_reset(void *priv)
 {
     pc98_wsn_snd_t *dev = (pc98_wsn_snd_t *) priv;
 
-    pc98_opn_reset(dev->opn);
+    if (dev->opn)
+        pc98_opn_reset(dev->opn);
     dev->id_mask = 0;
     dev->fm_irq  = 0;
     dev->config  = 0;
+    dev->ext     = 0xa2;
     pc98_wsn_apply_config(dev);
     pc98_wsn_update_irq(dev);
 }
 
 static void *
-pc98_wsn_snd_init(UNUSED(const device_t *info))
+pc98_wsn_snd_init(const device_t *info)
 {
     pc98_wsn_snd_t *dev = (pc98_wsn_snd_t *) calloc(1, sizeof(pc98_wsn_snd_t));
     char            path[PC98_ROM_PATH_MAX];
@@ -289,20 +299,24 @@ pc98_wsn_snd_init(UNUSED(const device_t *info))
     if (!dev)
         return NULL;
 
-    dev->opn = pc98_opn_create(PC98_OPN_YMF288, PC98_WSN_FM_CLOCK, pc98_wsn_fm_irq, dev);
-    if (!dev->opn) {
-        free(dev);
-        return NULL;
-    }
-    dev->src_fm = sound_source_add_stream(I_NORMAL, pc98_wsn_get_fm_buffer, dev);
-    sound_source_set_label(dev->src_fm, "WSN FM");
-    pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
+    dev->has_fm = (info->local == 0);
+    if (dev->has_fm) {
+        dev->opn = pc98_opn_create(PC98_OPN_YMF288, PC98_WSN_FM_CLOCK, pc98_wsn_fm_irq, dev);
+        if (!dev->opn) {
+            free(dev);
+            return NULL;
+        }
+        dev->src_fm = sound_source_add_stream(I_NORMAL, pc98_wsn_get_fm_buffer, dev);
+        sound_source_set_label(dev->src_fm, "WSN FM");
+        pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
 
-    /* The YMF288's rhythm samples are the YM2608's, in an internal ROM. */
-    if (pc98_rom_find_quiet(pc98_wsn_rom_adpcm, path, sizeof(path))) {
-        dev->adpcm_rom = (uint8_t *) malloc(PC98_WSN_ADPCM_LEN);
-        if (dev->adpcm_rom && rom_load_linear(path, 0, PC98_WSN_ADPCM_LEN, 0, dev->adpcm_rom))
-            pc98_opn_set_adpcm_rom(dev->opn, dev->adpcm_rom, PC98_WSN_ADPCM_LEN);
+        /* The YMF288's rhythm samples are the YM2608's, in an internal ROM. */
+        if (pc98_rom_find_quiet(pc98_wsn_rom_adpcm, path, sizeof(path))) {
+            dev->adpcm_rom = (uint8_t *) malloc(PC98_WSN_ADPCM_LEN);
+            if (dev->adpcm_rom && rom_load_linear(path, 0, PC98_WSN_ADPCM_LEN, 0, dev->adpcm_rom))
+                pc98_opn_set_adpcm_rom(dev->opn, dev->adpcm_rom, PC98_WSN_ADPCM_LEN);
+        }
+        io_sethandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
     }
 
     ad1848_init(&dev->ad1848, AD1848_TYPE_CS4231);
@@ -311,9 +325,8 @@ pc98_wsn_snd_init(UNUSED(const device_t *info))
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_pcm);
     ad1848_set_source(&dev->ad1848, dev->src_pcm);
 
-    io_sethandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
     io_sethandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
-    io_sethandler(PC98_WSN_PCM_BASE, 8, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+    io_sethandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
 
     pc98_wsn_snd_reset(dev);
     return dev;
@@ -324,14 +337,17 @@ pc98_wsn_snd_close(void *priv)
 {
     pc98_wsn_snd_t *dev = (pc98_wsn_snd_t *) priv;
 
-    io_removehandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
+    if (dev->has_fm)
+        io_removehandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
     io_removehandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
-    io_removehandler(PC98_WSN_PCM_BASE, 8, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+    io_removehandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
     if (dev->irq_state)
         picintc(1 << PC98_WSN_FM_IRQ);
-    sound_source_remove(dev->src_fm);
+    if (dev->src_fm)
+        sound_source_remove(dev->src_fm);
     sound_source_remove(dev->src_pcm);
-    pc98_opn_destroy(dev->opn);
+    if (dev->opn)
+        pc98_opn_destroy(dev->opn);
     free(dev->adpcm_rom);
     free(dev);
 }
@@ -349,6 +365,20 @@ const device_t pc98_wsn_sound_device = {
     .internal_name = "pc98_wsn_sound",
     .flags         = DEVICE_CBUS,
     .local         = 0,
+    .init          = pc98_wsn_snd_init,
+    .close         = pc98_wsn_snd_close,
+    .reset         = pc98_wsn_snd_reset,
+    .available     = NULL,
+    .speed_changed = pc98_wsn_snd_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc98_wsn_pcm_sound_device = {
+    .name          = "MELCO WSN-V sound (CS4231)",
+    .internal_name = "pc98_wsn_pcm_sound",
+    .flags         = DEVICE_CBUS,
+    .local         = 1,
     .init          = pc98_wsn_snd_init,
     .close         = pc98_wsn_snd_close,
     .reset         = pc98_wsn_snd_reset,
