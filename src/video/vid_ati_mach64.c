@@ -1347,9 +1347,10 @@ mach64_gtb_latched(uint32_t reg)
  * GP_IO (VT/RAGE RRG 4-4). ATI's software for the GT-B bit-bangs I2C on
  * its pins, the clock on B or A and the data on 4 or C; a pin's direction
  * bit is its data bit's plus 16, and a pin not driven floats high. The card
- * has one DDC bus, so both pairs drive it, wired-AND. The Rage Pro's BIOS
- * (Turbo 3.091, its VBE 4F15h) has the clock on D and the data on C, as the
- * VT3's; it waits for the clock to read high after letting it go.
+ * has one DDC bus, so every pin drives it, wired-AND. The 3D Rage II and
+ * II+ BIOSes' VBE 4F15h (BK3.8.0 gtsp1j, ARS2D) clock it on D and keep A
+ * and B inputs, as the Rage Pro's BIOS (Turbo 3.091) and the VT3 do; they
+ * wait for the clock to read high after letting it go.
  */
 #define GTB_GP_IO_SDA_4     (1 << 4)
 #define GTB_GP_IO_SCL_A     (1 << 10)
@@ -1404,7 +1405,8 @@ mach64_gtb_gp_io_drive(mach64_t *mach64)
     }
     i2c_gpio_set(mach64->i2c,
                  mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_A, GTB_GP_IO_DIR_SCL_A) &&
-                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_B, GTB_GP_IO_DIR_SCL_B),
+                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_B, GTB_GP_IO_DIR_SCL_B) &&
+                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_D, GTB_GP_IO_DIR_SCL_D),
                  mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SDA_4, GTB_GP_IO_DIR_SDA_4) &&
                      mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SDA_C, GTB_GP_IO_DIR_SDA_C));
 }
@@ -1427,8 +1429,8 @@ mach64_gtb_gp_io_read(mach64_t *mach64, uint32_t addr)
         case 0: /* GP_IO_4 */
             ret = (ret & ~0x10) | (sda ? 0x10 : 0x00);
             break;
-        case 1: /* GP_IO_A and B, GP_IO_C */
-            ret = (ret & ~0x1c) | (scl ? 0x0c : 0x00) | (sda ? 0x10 : 0x00);
+        case 1: /* GP_IO_A and B, GP_IO_C, GP_IO_D */
+            ret = (ret & ~0x3c) | (scl ? 0x2c : 0x00) | (sda ? 0x10 : 0x00);
             break;
         default:
             break;
@@ -4229,7 +4231,11 @@ mach64gtb_init(const device_t *info)
     mach64->pci                           = 1;
     mach64->vlb                           = 0;
     mach64->pci_id                        = (original || rage2) ? 0x4754 : 0x4755;
-    mach64->config_chip_id                = ((original ? 0x40u : 0x9au) << 24) | mach64->pci_id;
+    /* CFG_CHIP_REV (31:24), also the PCI revision: the 3D Rage is 48h,
+       CFG_CHIP_VERSION (26:24) 0, and the GT-B 9Ah, version 2. HWiNFO names
+       a 4754h part the 3D Rage only at revision 48h and the Rage II at any
+       other; its BIOS checks only the chip type. */
+    mach64->config_chip_id                = ((original ? 0x48u : 0x9au) << 24) | mach64->pci_id;
     if (info->local & MACH64_FLAG_RAGE2C) {
         /* The 3D Rage IIC (PCI PQFP), "GV". Midway TouchMaster II's
            kernel only attaches to this ID, and hard-codes the block I/O at D800h. */
