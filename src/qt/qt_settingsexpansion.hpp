@@ -24,6 +24,10 @@ public:
     int changed() const;
     void save();
     void refresh();
+    bool validateSlots();
+    bool selectManagerDevice(const QString &target, const QByteArray &control);
+    bool voodooSli() const { return sli; }
+    void setVoodooSli(bool enabled) { sli = enabled; }
 
 public slots:
     void onCurrentMachineChanged(int id);
@@ -32,6 +36,7 @@ private:
     struct Assignment {
         QByteArray control;
         QString card;
+        bool sliPartner = false;
     };
 
     void loadLayout();
@@ -39,16 +44,23 @@ private:
     void chooseCard(int row);
     void editRow(int row);
     void editSystem(bool memory);
+    bool accepts5161(int row) const;
+    void sync5161();
     void rebuildBoards(int preferred = 0);
     void showBoard(int index);
     void syncDevices();
+    QString sliLink(const QString &slot) const;
     QPushButton *configuration(int row) const;
     const Expansion::Layout &board() const;
     int currentRow() const;
     int hostSlot() const;
+    bool fixedBridgeActive() const;
+    QString boardName() const;
+    QString upstreamDescription() const;
     void applyLayout(const QString &path, const Expansion::Layout &parsed, bool fromConfig);
     void selectRow(int row);
     QString assignedName(const QString &slot) const;
+    int occupiedBay(const Expansion::Slot &slot) const;
     QByteArray section() const;
 
     Settings *settings;
@@ -57,6 +69,8 @@ private:
     QLabel *noteValue;
     QLabel *noteIcon;
     QStringList unplaced;
+    bool sli;
+    bool missingSliSlot = false;
     ExpansionPreview *preview;
     QLabel *status;
     QLabel *summary;
@@ -65,7 +79,7 @@ private:
     QPushButton *configure;
     QPushButton *openBoard;
     QVector<Expansion::Layout> children;
-    QStringList hosts;
+    QStringList hosts; // Empty ID for a machine-supplied board.
     bool schematic = false;
     QString layoutError;
     int active = 0;

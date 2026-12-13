@@ -166,6 +166,24 @@ PagedDialog::setFitCurrentPage(bool enabled)
 }
 
 void
+PagedDialog::setPageOnly(const QSize &initialSize)
+{
+    defaultSize = initialSize;
+    ui->listView->hide();
+    ui->headerLabel->hide();
+    ui->headerIcon->hide();
+    ui->headerLine->hide();
+    ui->horizontalSpacer->changeSize(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum);
+    auto title = [this] {
+        const auto index = ui->listView->currentIndex();
+        setWindowTitle(index.data().toString());
+        setWindowIcon(qvariant_cast<QIcon>(index.data(Qt::DecorationRole)));
+    };
+    connect(ui->stackedWidget, &QStackedWidget::currentChanged, this, title);
+    title();
+}
+
+void
 PagedDialog::showFirstPage()
 {
     showPage(0);

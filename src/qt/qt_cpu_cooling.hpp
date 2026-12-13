@@ -112,7 +112,8 @@ inline void front(QPainter &p,QRectF target,const Model &m,const QString &varian
     p.translate(-w/2,-h/2);
     const bool exposed=variant.startsWith("secc2") || variant.startsWith("sepp");
     p.setPen(QPen(QColor("#101114"),.45));
-    const QColor casing=exposed ? QColor("#32624e") : QColor("#303338");
+    const QColor casing=variant.startsWith("secc2") ? QColor("#3b805e") :
+                        exposed ? QColor("#32624e") : QColor("#303338");
     QLinearGradient shell(0,0,w,h);
     shell.setColorAt(0,casing.lighter(135));
     shell.setColorAt(.55,casing);
@@ -133,7 +134,7 @@ inline void front(QPainter &p,QRectF target,const Model &m,const QString &varian
     });
     p.save();
     p.setClipPath(tongue,Qt::IntersectClip);
-    p.fillPath(tongue,QColor("#193e32"));
+    p.fillPath(tongue,QColor(variant.startsWith("sepp") ? "#193e32" : "#235d43"));
     p.fillRect(QRectF(left,h-1.14,edge.substrate,1.14),QColor("#928462"));
     QLinearGradient gold(0,h-6,0,h-1.14);
     gold.setColorAt(0,QColor("#bc8747"));

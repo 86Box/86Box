@@ -1,4 +1,5 @@
 {
+    "optiplex_riser": { "colour": "#56423b", "channel": 0.21, "banks": [42, 42, 42], "gap": 2 },
     "isa_8":  { "colour": "#35383b", "channel": 0.18, "banks": [31] },
     "isa_16": { "colour": "#35383b", "channel": 0.18, "banks": [31, 18], "gap": 3 },
     "eisa":   { "colour": "#745043", "channel": 0.18, "banks": [31, 18], "gap": 3,

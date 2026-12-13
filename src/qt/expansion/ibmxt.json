@@ -1,0 +1,75 @@
+{
+  "schema_version": 3,
+  "machine_id": "ibmxt",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#327b69",
+    "outline_xy_mm": [
+      [
+        0,
+        0
+      ],
+      [
+        305,
+        0
+      ],
+      [
+        305,
+        216
+      ],
+      [
+        0,
+        216
+      ]
+    ]
+  },
+  "components": [
+    {"kind": "isa_8", "id": "isa_8-1", "footprint_xyz_mm": [[14.54, 61.38], [101.54, 61.38], [101.54, 70.38], [14.54, 70.38]]},
+    {"kind": "isa_8", "id": "isa_8-2", "footprint_xyz_mm": [[14.54, 81.7], [101.54, 81.7], [101.54, 90.7], [14.54, 90.7]]},
+    {"kind": "isa_8", "id": "isa_8-3", "footprint_xyz_mm": [[14.54, 102.02], [101.54, 102.02], [101.54, 111.02], [14.54, 111.02]]},
+    {"kind": "isa_8", "id": "isa_8-4", "footprint_xyz_mm": [[14.54, 122.34], [101.54, 122.34], [101.54, 131.34], [14.54, 131.34]]},
+    {"kind": "isa_8", "id": "isa_8-5", "footprint_xyz_mm": [[14.54, 142.66], [101.54, 142.66], [101.54, 151.66], [14.54, 151.66]]},
+    {"kind": "isa_8", "id": "isa_8-6", "footprint_xyz_mm": [[14.54, 162.98], [101.54, 162.98], [101.54, 171.98], [14.54, 171.98]]},
+    {"kind": "isa_8", "id": "isa_8-7", "footprint_xyz_mm": [[14.54, 183.3], [101.54, 183.3], [101.54, 192.3], [14.54, 192.3]]},
+    {"kind": "isa_8", "id": "isa_8-8", "footprint_xyz_mm": [[14.54, 203.62], [101.54, 203.62], [101.54, 212.62], [14.54, 212.62]]}
+  ],
+  "onboard_features": [
+    {"kind": "cpu_dip40", "label": "Processor socket", "footprint_xyz_mm": [[19.61, 28.79], [70.41, 28.79], [70.41, 46.43], [19.61, 46.43]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · parity", "footprint_xyz_mm": [[187.0, 9.5], [207.0, 9.5], [207.0, 18.5], [187.0, 18.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 1", "footprint_xyz_mm": [[187.0, 22.5], [207.0, 22.5], [207.0, 31.5], [187.0, 31.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 2", "footprint_xyz_mm": [[187.0, 35.5], [207.0, 35.5], [207.0, 44.5], [187.0, 44.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 3", "footprint_xyz_mm": [[187.0, 48.5], [207.0, 48.5], [207.0, 57.5], [187.0, 57.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 4", "footprint_xyz_mm": [[187.0, 95.5], [207.0, 95.5], [207.0, 104.5], [187.0, 104.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 5", "footprint_xyz_mm": [[187.0, 108.5], [207.0, 108.5], [207.0, 117.5], [187.0, 117.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 6", "footprint_xyz_mm": [[187.0, 121.5], [207.0, 121.5], [207.0, 130.5], [187.0, 130.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 7", "footprint_xyz_mm": [[187.0, 134.5], [207.0, 134.5], [207.0, 143.5], [187.0, 143.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 1 · 8", "footprint_xyz_mm": [[187.0, 147.5], [207.0, 147.5], [207.0, 156.5], [187.0, 156.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · parity", "footprint_xyz_mm": [[215.0, 9.5], [235.0, 9.5], [235.0, 18.5], [215.0, 18.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 1", "footprint_xyz_mm": [[215.0, 22.5], [235.0, 22.5], [235.0, 31.5], [215.0, 31.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 2", "footprint_xyz_mm": [[215.0, 35.5], [235.0, 35.5], [235.0, 44.5], [215.0, 44.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 3", "footprint_xyz_mm": [[215.0, 48.5], [235.0, 48.5], [235.0, 57.5], [215.0, 57.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 4", "footprint_xyz_mm": [[215.0, 95.5], [235.0, 95.5], [235.0, 104.5], [215.0, 104.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 5", "footprint_xyz_mm": [[215.0, 108.5], [235.0, 108.5], [235.0, 117.5], [215.0, 117.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 6", "footprint_xyz_mm": [[215.0, 121.5], [235.0, 121.5], [235.0, 130.5], [215.0, 130.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 7", "footprint_xyz_mm": [[215.0, 134.5], [235.0, 134.5], [235.0, 143.5], [215.0, 143.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 2 · 8", "footprint_xyz_mm": [[215.0, 147.5], [235.0, 147.5], [235.0, 156.5], [215.0, 156.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · parity", "footprint_xyz_mm": [[243.0, 9.5], [263.0, 9.5], [263.0, 18.5], [243.0, 18.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 1", "footprint_xyz_mm": [[243.0, 22.5], [263.0, 22.5], [263.0, 31.5], [243.0, 31.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 2", "footprint_xyz_mm": [[243.0, 35.5], [263.0, 35.5], [263.0, 44.5], [243.0, 44.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 3", "footprint_xyz_mm": [[243.0, 48.5], [263.0, 48.5], [263.0, 57.5], [243.0, 57.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 4", "footprint_xyz_mm": [[243.0, 95.5], [263.0, 95.5], [263.0, 104.5], [243.0, 104.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 5", "footprint_xyz_mm": [[243.0, 108.5], [263.0, 108.5], [263.0, 117.5], [243.0, 117.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 6", "footprint_xyz_mm": [[243.0, 121.5], [263.0, 121.5], [263.0, 130.5], [243.0, 130.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 7", "footprint_xyz_mm": [[243.0, 134.5], [263.0, 134.5], [263.0, 143.5], [243.0, 143.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 3 · 8", "footprint_xyz_mm": [[243.0, 147.5], [263.0, 147.5], [263.0, 156.5], [243.0, 156.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · parity", "footprint_xyz_mm": [[271.0, 9.5], [291.0, 9.5], [291.0, 18.5], [271.0, 18.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 1", "footprint_xyz_mm": [[271.0, 22.5], [291.0, 22.5], [291.0, 31.5], [271.0, 31.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 2", "footprint_xyz_mm": [[271.0, 35.5], [291.0, 35.5], [291.0, 44.5], [271.0, 44.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 3", "footprint_xyz_mm": [[271.0, 48.5], [291.0, 48.5], [291.0, 57.5], [271.0, 57.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 4", "footprint_xyz_mm": [[271.0, 95.5], [291.0, 95.5], [291.0, 104.5], [271.0, 104.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 5", "footprint_xyz_mm": [[271.0, 108.5], [291.0, 108.5], [291.0, 117.5], [271.0, 117.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 6", "footprint_xyz_mm": [[271.0, 121.5], [291.0, 121.5], [291.0, 130.5], [271.0, 130.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 7", "footprint_xyz_mm": [[271.0, 134.5], [291.0, 134.5], [291.0, 143.5], [271.0, 143.5]]},
+    {"kind": "ram_dip_socket", "label": "DRAM bank 4 · 8", "footprint_xyz_mm": [[271.0, 147.5], [291.0, 147.5], [291.0, 156.5], [271.0, 156.5]]}
+  ]
+}

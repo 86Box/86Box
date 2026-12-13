@@ -357,6 +357,47 @@ SettingsMachine::updateFpuOptions()
     ui->checkBoxFPUSoftfloat->setEnabled(present && !required);
 }
 
+// Both DeviceConfig and the board preview edit the live machine section.
+// Keep the first snapshot until Settings is saved or cancelled.
+static QHash<QByteArray, QByteArray>
+machineOptions(const device_t *device)
+{
+    QHash<QByteArray, QByteArray> options;
+    for (auto *option = device->config; option->type != CONFIG_END; ++option) {
+        if (option->name && option->name[0])
+            options.insert(option->name, config_get_string(device->name, option->name, nullptr));
+    }
+    return options;
+}
+
+SettingsMachine::ExpansionUnit
+SettingsMachine::expansionUnit() const
+{
+    // machine_get_config_int() reads the running machine, which may differ
+    // from the pending selection. Use the selected device and its default.
+    const auto *device = machine_get_device(currentMachineId());
+    if (device && device->config) {
+        for (auto *option = device->config; option->type != CONFIG_END; ++option) {
+            if (option->type == CONFIG_BINARY && option->name && !std::strcmp(option->name, "enable_5161"))
+                return config_get_int(device->name, option->name, option->default_int) ?
+                       ExpansionUnit::Enabled : ExpansionUnit::Disabled;
+        }
+    }
+    return ExpansionUnit::Unsupported;
+}
+
+void
+SettingsMachine::setExpansionUnitEnabled(bool enabled)
+{
+    const auto unit = expansionUnit();
+    if (unit == ExpansionUnit::Unsupported || enabled == (unit == ExpansionUnit::Enabled))
+        return;
+    const auto *device = machine_get_device(currentMachineId());
+    if (!originalMachineConfig.contains(device))
+        originalMachineConfig.insert(device, machineOptions(device));
+    config_set_int(device->name, "enable_5161", enabled);
+}
+
 void
 SettingsMachine::on_pushButtonConfigure_clicked()
 {
@@ -365,21 +406,19 @@ SettingsMachine::on_pushButtonConfigure_clicked()
     if (!device || !device->config)
         return;
 
-    // DeviceConfig edits the live INI so CPU eligibility can see the pending settings.
     const bool remember = !originalMachineConfig.contains(device);
     QHash<QByteArray, QByteArray> original;
-    if (remember) {
-        for (auto *option = device->config; option->type != CONFIG_END; ++option) {
-            if (option->name && option->name[0])
-                original.insert(option->name, config_get_string(device->name, option->name, nullptr));
-        }
-    }
+    if (remember)
+        original = machineOptions(device);
+    const auto unit = expansionUnit();
     const bool skipTimerChecks = config_get_int(device->name, "skip_timer_checks", 0) != 0;
     if (!DeviceConfig::ConfigureDevice(device))
         return;
 
     if (remember)
         originalMachineConfig.insert(device, original);
+    if (unit != expansionUnit())
+        emit expansionUnitChanged();
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         selector->refreshProcessors();
 }

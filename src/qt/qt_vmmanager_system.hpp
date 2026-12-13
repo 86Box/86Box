@@ -185,6 +185,7 @@ private:
     void updateTimestamp();
 
     display_table_t display_table;
+    QHash<VMManager::Display::Name, QVector<int>> propertyRows;
 
     QFileInfo main_binary;
     QString   platform;

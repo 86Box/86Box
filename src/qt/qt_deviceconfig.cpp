@@ -19,6 +19,7 @@
 #include "qt_deviceconfig.hpp"
 #include "ui_qt_deviceconfig.h"
 #include "qt_settings.hpp"
+#include "qt_settingsexpansion.hpp"
 
 #include <QDebug>
 #include <QCoreApplication>
@@ -59,6 +60,7 @@ extern "C" {
 #include <86box/timer.h>
 #include <86box/thread.h>
 #include <86box/network.h>
+#include <86box/video.h>
 #include <86box/scsi.h>
 }
 
@@ -765,6 +767,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         }
     }
 
+    // Expansion commits SLI with the two slot assignments. Cancelling the
+    // outer Settings dialog must leave the saved PCI routes and SLI in sync.
+    auto *sli = settings && settings->expansion && device == &voodoo_device ? dc.findChild<QCheckBox *>("sli") : nullptr;
+    if (sli)
+        sli->setChecked(settings->expansion->voodooSli());
+
     if (dc.exec() == QDialog::Accepted) {
         if (config == NULL)
             return 0;
@@ -806,6 +814,10 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                 case CONFIG_BINARY:
                     {
                         const auto *cbox = dc.findChild<QCheckBox *>(config->name);
+                        if (sli && cbox == sli) {
+                            settings->expansion->setVoodooSli(sli->isChecked());
+                            break;
+                        }
                         if (value != (cbox->isChecked() ? 1 : 0)) {
                             config_set_int(device_context.name, const_cast<char *>(config->name), cbox->isChecked() ? 1 : 0);
                             has_changed |= 1;

@@ -47,6 +47,7 @@ protected:
 
     QStackedWidget *pageStack() const;
     void setFitCurrentPage(bool enabled);
+    void setPageOnly(const QSize &initialSize);
     /* Selects the first page, once the dialog has added its pages. */
     void showFirstPage();
     /* Selects the page at a list index, as a click on it in the list does. */

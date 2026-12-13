@@ -27,9 +27,13 @@ public:
     void save(int soft);
     /* The machine selected on the page, saved or not. */
     int  currentMachineId() const;
+    enum class ExpansionUnit { Unsupported, Disabled, Enabled };
+    ExpansionUnit expansionUnit() const;
+    void setExpansionUnitEnabled(bool enabled);
 
 signals:
     void currentMachineChanged(int machineId);
+    void expansionUnitChanged();
 
 private slots:
     void on_pushButtonConfigure_clicked();

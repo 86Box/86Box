@@ -78,6 +78,8 @@ extern "C" {
 #include <QListView>
 #include <QPushButton>
 #include <QHBoxLayout>
+#include <QDialogButtonBox>
+#include <QTimer>
 
 #include "qt_harddrive_common.hpp"
 #include "qt_models_common.hpp"
@@ -146,7 +148,9 @@ Settings::Settings(QWidget *parent)
         back->setObjectName("expansionBack");
         back->setAutoDefault(false);
         findChild<QHBoxLayout *>("horizontalLayout_2")->addWidget(back);
-        connect(back, &QPushButton::clicked, this, [this] { showPage(PAGE_EXPANSION); });
+        connect(back, &QPushButton::clicked, this, [this] {
+            showPage(directPage >= 0 ? directPage : PAGE_EXPANSION);
+        });
         showPage(PAGE_EXPANSION);
     } else {
         showFirstPage();
@@ -192,18 +196,78 @@ Settings::showManagerProperty(const QString &target, int row)
     const auto it = routes.constFind(target);
     if (it == routes.cend())
         return;
+    QByteArray controlName = it->control ? it->control : "";
+    const char *tabName = it->tab;
+    if (expansion_mode) {
+        const auto suffix = QByteArray::number(row + 1);
+        if (target == "Video") {
+            static const QList<QByteArray> video = {
+                "comboBoxVideo", "comboBoxVideoSecondary", "comboBoxVideoThird", "comboBoxVideoFourth",
+                "checkBox8514", "checkBoxXga", "checkBoxDa2", "checkBoxPowerVR"
+            };
+            controlName = video.value(row);
+        } else if (target == "Voodoo")
+            controlName = "checkBoxVoodoo";
+        else if (target == "Audio" && row == 4) {
+            controlName = "checkBoxMPU401";
+            tabName = "tabMIDI";
+        } else if (target == "Audio")
+            controlName = "comboBoxSoundCard" + suffix;
+        else if (target == "NIC")
+            controlName = "comboBoxNIC" + suffix;
+        else if (target == "SCSIController")
+            controlName = "comboBoxSCSI" + suffix;
+        else if (target == "StorageController") {
+            if (row == 0)
+                controlName = "comboBoxFD";
+            else if (row == 5)
+                controlName = "comboBoxCDInterface";
+            else if (row > 0 && row <= 4)
+                controlName = "comboBoxHD" + QByteArray::number(row);
+        } else if (target == "IsaRtc")
+            controlName = "comboBoxRTC";
+        else if (target == "IsaMem")
+            controlName = "comboBoxMemExpCard" + suffix;
+        else if (target == "IsaRom")
+            controlName = "comboBoxIsaRomCard" + suffix;
+        else if (target == "Serial")
+            controlName = "comPorts";
+        else if (target == "Parallel")
+            controlName = "lptPorts";
+
+        if (expansion->selectManagerDevice(target, controlName)) {
+            showPage(PAGE_EXPANSION);
+            return;
+        }
+        // A Manager link is handled before exec(). Reuse the normal validation,
+        // save and cancel paths, with only the requested editor on screen.
+        if (!isVisible()) {
+            directPage = it->page;
+            const int em = fontMetrics().horizontalAdvance(QLatin1Char('M'));
+            const QSize initial(em * 50, fontMetrics().height() * (directPage == PAGE_PORTS ? 19 : 23));
+            setPageOnly(initial);
+            if (directPage == PAGE_PORTS) {
+                QTimer::singleShot(0, this, [this, initial] {
+                    resize(minimumSizeHint().expandedTo(initial));
+                });
+            }
+        } else if (it->page == PAGE_PORTS) {
+            openPorts(QString::fromLatin1(tabName));
+            return;
+        }
+    }
     showPage(it->page);
     auto *page = pageStack()->currentWidget();
     if (auto *tabs = page->findChild<QTabWidget *>()) {
-        if (it->tab) {
-            if (auto *tab = tabs->findChild<QWidget *>(it->tab))
+        if (tabName) {
+            if (auto *tab = tabs->findChild<QWidget *>(tabName))
                 tabs->setCurrentWidget(tab);
         } else if (target == "NIC" && row >= 0 && row < tabs->count())
             tabs->setCurrentIndex(row);
     }
-    if (!it->control)
+    if (controlName.isEmpty())
         return;
-    if (auto *control = page->findChild<QWidget *>(it->control)) {
+    if (auto *control = page->findChild<QWidget *>(QString::fromLatin1(controlName))) {
         if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
             const auto idx = tree->model()->index(row, 0);
             if (idx.isValid() && !tree->isRowHidden(row, {}))
@@ -213,13 +277,33 @@ Settings::showManagerProperty(const QString &target, int row)
     }
 }
 
+// One shared editor holds pending changes for both the board and drive pages.
+// Only the outer Settings dialog commits them.
+void
+Settings::openPorts(const QString &tab)
+{
+    ensurePage(PAGE_PORTS);
+    if (!portsDialog)
+        return;
+
+    if (!tab.isEmpty()) {
+        auto *tabs = ports->findChild<QTabWidget *>("tabWidgetPorts");
+        if (auto *page = tabs->findChild<QWidget *>(tab))
+            tabs->setCurrentWidget(page);
+    }
+    portsDialog->open();
+}
+
 void
 Settings::aboutToShowPage(int index)
 {
     const bool refreshBoard = expansion != nullptr;
     ensurePage(index);
     if (expansion_mode) {
-        findChild<QPushButton *>("expansionBack")->setVisible(index != PAGE_EXPANSION);
+        auto *back = findChild<QPushButton *>("expansionBack");
+        if (directPage >= 0)
+            back->setText(directPage == PAGE_PORTS ? tr("Back to ports") : tr("Back"));
+        back->setVisible(index != (directPage >= 0 ? directPage : PAGE_EXPANSION));
         if (refreshBoard && index == PAGE_EXPANSION)
             expansion->refresh();
     }
@@ -290,8 +374,31 @@ Settings::ensurePage(int index)
 
         case PAGE_PORTS:
             if (ports == nullptr) {
-                ports = new SettingsPorts(this);
-                placePage(PAGE_PORTS, ports);
+                if (expansion_mode && directPage != PAGE_PORTS) {
+                    portsDialog = new QDialog(this);
+                    portsDialog->setObjectName("expansionPortsDialog");
+                    portsDialog->setWindowTitle(tr("Ports (COM & LPT)"));
+                    portsDialog->setWindowIcon(QIcon(":/settings/qt/icons/ports.ico"));
+                    auto *layout = new QVBoxLayout(portsDialog);
+                    ports = new SettingsPorts(portsDialog);
+                    layout->addWidget(ports);
+                    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+                    layout->addWidget(buttons);
+                    portsDialog->resize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 50,
+                                        portsDialog->minimumSizeHint().height());
+                    // Let the tab layouts discard hidden Classic controls before measuring.
+                    QTimer::singleShot(0, portsDialog, [this] {
+                        portsDialog->resize(portsDialog->width(), portsDialog->minimumSizeHint().height());
+                    });
+                    connect(buttons, &QDialogButtonBox::rejected, portsDialog, &QDialog::close);
+                    connect(portsDialog, &QDialog::finished, this, [this] {
+                        if (expansion && pageStack()->currentWidget() == expansion)
+                            expansion->refresh();
+                    });
+                } else {
+                    ports = new SettingsPorts(this);
+                    placePage(PAGE_PORTS, ports);
+                }
                 connect(machine, &SettingsMachine::currentMachineChanged, ports,
                         &SettingsPorts::onCurrentMachineChanged);
                 /* A USB card gives the machine a USB bus, so a change of card
@@ -305,6 +412,8 @@ Settings::ensurePage(int index)
                         storageControllers->onCurrentMachineChanged(id);
                 });
                 connect(ports, &SettingsPorts::drivePageRequested, this, [this](SettingsPorts::DrivePage page) {
+                    if (portsDialog)
+                        portsDialog->close();
                     switch (page) {
                         case SettingsPorts::DrivePage::HardDisks:
                             showPage(PAGE_HARDDISKS);
@@ -540,6 +649,8 @@ Settings::accept()
     int changed = 0;
 
     ensureAllPages();
+    if (expansion && !expansion->validateSlots())
+        return;
     /* A controller that cannot have the IDE channels it needs (two cards
        that can only use the legacy ports, say) will not work: ask. */
     ide_owner_t    owners[IDE_BUS_MAX];

@@ -564,6 +564,9 @@ VMManagerSystem::openProperty(VMManager::Display::Name field, int row)
     if (!isValid() || (isProcessRunning() && (settingsOnly || window_obscured)))
         return;
     const auto names = QMetaEnum::fromType<VMManager::Display::Name>();
+    const auto rows = propertyRows.constFind(field);
+    if (rows != propertyRows.cend())
+        row = rows->value(row, row);
     launch(true, QString::fromLatin1(names.valueToKey(int(field))), row);
 }
 
@@ -696,7 +699,10 @@ void
 VMManagerSystem::setupVars()
 {
     unique_name = QCryptographicHash::hash(config_file.path().toUtf8().constData(), QCryptographicHash::Algorithm::Sha256).toHex().right(9);
-    // unique_name = "aaaaaa";
+    // Display rows can skip empty devices and configuration keys are unordered.
+    // Record the actual instance alongside each displayed line.
+    using Field = VMManager::Display::Name;
+    propertyRows.clear();
     // Set up the display vars
     // This will likely get moved out to its own class
     // This will likely get moved out to its own class
@@ -782,6 +788,7 @@ VMManagerSystem::setupVars()
         video_internal_name = video_dev->internal_name;
 
     display_table[VMManager::Display::Name::Video] = DeviceConfig::DeviceName(video_dev, video_internal_name, 1);
+    propertyRows[Field::Video].append(0);
 
     if ((ci != -1) && (QString(video_internal_name) == "internal")) {
         auto internal_device = machine_get_vid_device(ci);
@@ -799,17 +806,26 @@ VMManagerSystem::setupVars()
             device = video_card_getdevice(video_get_video_from_internal_name(name.data()));
         display_table[VMManager::Display::Name::Video].append(
             DeviceConfig::DeviceName(device, device->internal_name, 1).prepend(VMManagerDetailSection::sectionSeparator));
+        propertyRows[Field::Video].append(slot);
     }
 
     // Add-on video that's not Voodoo
-    if (video_config.contains("8514a") && (video_config["8514a"].toInt() != 0))
+    if (video_config.contains("8514a") && (video_config["8514a"].toInt() != 0)) {
         display_table[VMManager::Display::Name::Video].append(tr("IBM 8514/A Graphics").prepend(VMManagerDetailSection::sectionSeparator));
-    if (video_config.contains("xga") && (video_config["xga"].toInt() != 0))
+        propertyRows[Field::Video].append(4);
+    }
+    if (video_config.contains("xga") && (video_config["xga"].toInt() != 0)) {
         display_table[VMManager::Display::Name::Video].append(tr("XGA Graphics").prepend(VMManagerDetailSection::sectionSeparator));
-    if (video_config.contains("da2") && (video_config["da2"].toInt() != 0))
+        propertyRows[Field::Video].append(5);
+    }
+    if (video_config.contains("da2") && (video_config["da2"].toInt() != 0)) {
         display_table[VMManager::Display::Name::Video].append(tr("IBM PS/55 Display Adapter Graphics").prepend(VMManagerDetailSection::sectionSeparator));
-    if (video_config.contains("powervr") && (video_config["powervr"].toInt() != 0))
+        propertyRows[Field::Video].append(6);
+    }
+    if (video_config.contains("powervr") && (video_config["powervr"].toInt() != 0)) {
         display_table[VMManager::Display::Name::Video].append(tr("PowerVR PCX1/PCX2 Graphics").prepend(VMManagerDetailSection::sectionSeparator));
+        propertyRows[Field::Video].append(7);
+    }
 
     // PC-98 WAB
     if (video_config.contains("pc98_wab") && (video_config["pc98_wab"].toInt() != 0)) {
@@ -823,8 +839,10 @@ VMManagerSystem::setupVars()
         for (const device_config_t *cfg = pc98_wab_device.config; cfg->type != CONFIG_END; ++cfg)
             if (!strcmp("model", cfg->name))
                 for (auto *sel = cfg->selection; (sel != nullptr) && (sel->description != nullptr) && (strlen(sel->description) > 0); ++sel)
-                    if (sel->value == wab_model)
+                    if (sel->value == wab_model) {
                         display_table[VMManager::Display::Name::Video].append(tr(sel->description).prepend(VMManagerDetailSection::sectionSeparator));
+                        propertyRows[Field::Video].append(-1);
+                    }
     }
 
     // Voodoo
@@ -913,8 +931,10 @@ VMManagerSystem::setupVars()
     QStringList cdromDevices;
     // Special case: first two 5.25" 360k FDDs which don't get saved to the .cfg
     for (int i = 0; i < 2; i++) {
-        if (!floppy_cdrom_config.contains(QString("fdd_0%1_type").arg(i + 1)))
+        if (!floppy_cdrom_config.contains(QString("fdd_0%1_type").arg(i + 1))) {
             floppyDevices.append(QString(fdd_getname(fdd_get_from_internal_name((char *) "525_2dd"))));
+            propertyRows[Field::Floppy].append(i);
+        }
     }
 
     static auto floppy_match = QRegularExpression("fdd_\\d\\d_type", QRegularExpression::CaseInsensitiveOption);
@@ -928,8 +948,10 @@ VMManagerSystem::setupVars()
                 continue;
 
             auto floppy_type = fdd_get_from_internal_name(floppy_internal_name.toUtf8().data());
-            if (auto fddName = QString(fdd_getname(floppy_type)); !fddName.isEmpty())
+            if (auto fddName = QString(fdd_getname(floppy_type)); !fddName.isEmpty()) {
                 floppyDevices.append(fddName);
+                propertyRows[Field::Floppy].append(key.split("_").at(1).toInt() - 1);
+            }
         }
         if (key.contains(cdrom_match)) {
             auto device_number    = key.split("_").at(1);
@@ -954,6 +976,7 @@ VMManagerSystem::setupVars()
                     cdrom_speed = QString("%1x ").arg(cdrom_speed);
                 cdrom_bus   = QString(" (%1)").arg(cdrom_bus);
                 cdromDevices.append(QString("%1%2 %3 %4%5").arg(cdrom_speed, cdrom_drive_types[cdrom_type].vendor, cdrom_drive_types[cdrom_type].model, cdrom_drive_types[cdrom_type].revision, cdrom_bus));
+                propertyRows[Field::CD].append(device_number.toInt() - 1);
             }
         }
     }
@@ -984,6 +1007,7 @@ VMManagerSystem::setupVars()
                 if (!rdisk_bus.isEmpty())
                     rdisk_bus = QString(" (%1)").arg(rdisk_bus);
                 rdiskDevices.append(QString("%1 %2%3").arg(rdisk_drive_types[rdisk_type].vendor, rdisk_drive_types[rdisk_type].model, rdisk_bus));
+                propertyRows[Field::RDisk].append(device_number.toInt() - 1);
             }
         }
         if (key.contains(mo_match)) {
@@ -996,6 +1020,7 @@ VMManagerSystem::setupVars()
                 if (!mo_bus.isEmpty())
                     mo_bus = QString(" (%1)").arg(mo_bus);
                 moDevices.append(QString("%1 %2%3").arg(mo_drive_types[mo_type].vendor, mo_drive_types[mo_type].model, mo_bus));
+                propertyRows[Field::MO].append(device_number.toInt() - 1);
             }
         }
         if (key.contains(tape_match)) {
@@ -1008,6 +1033,7 @@ VMManagerSystem::setupVars()
                 if (!tape_bus.isEmpty())
                     tape_bus = QString(" (%1)").arg(tape_bus);
                 tapeDevices.append(QString("%1 %2%3").arg(tape_drive_types[tape_type].vendor, tape_drive_types[tape_type].model, tape_bus));
+                propertyRows[Field::Tape].append(device_number.toInt() - 1);
             }
         }
     }
@@ -1033,6 +1059,7 @@ VMManagerSystem::setupVars()
             }
             if (!scsi_name.isEmpty()) {
                 scsiControllers.append(scsi_name);
+                propertyRows[Field::SCSIController].append(device_number.toInt() - 1);
             }
         }
     }
@@ -1054,8 +1081,10 @@ VMManagerSystem::setupVars()
                 auto fdc_id     = fdc_card_get_from_internal_name(fdc_internal_name.toUtf8().data());
                 auto fdc_device = fdc_card_getdevice(fdc_id);
                 auto fdc_name   = DeviceConfig::DeviceName(fdc_device, fdc_card_get_internal_name(fdc_id), 1);
-                if (!fdc_name.isEmpty())
+                if (!fdc_name.isEmpty()) {
                     storageControllers.append(fdc_name);
+                    propertyRows[Field::StorageController].append(0);
+                }
             }
         }
         if (key.contains(hdc_match)) {
@@ -1069,8 +1098,10 @@ VMManagerSystem::setupVars()
                 auto hdc_id     = hdc_get_from_internal_name(hdc_internal_name.toUtf8().data());
                 auto hdc_device = hdc_get_device(hdc_id);
                 auto hdc_name   = DeviceConfig::DeviceName(hdc_device, hdc_get_internal_name(hdc_id), 1);
-                if (!hdc_name.isEmpty())
+                if (!hdc_name.isEmpty()) {
                     storageControllers.append(hdc_name);
+                    propertyRows[Field::StorageController].append(device_number.toInt());
+                }
             }
         }
     }
@@ -1082,16 +1113,21 @@ VMManagerSystem::setupVars()
             auto cdrom_intf_dev      = cdrom_interface_get_from_internal_name(cdrom_intf_internal_name.toUtf8().data());
             auto cdrom_intf_dev_name = DeviceConfig::DeviceName(cdrom_interface_get_device(cdrom_intf_dev), cdrom_interface_get_internal_name(cdrom_intf_dev), 1);
             storageControllers.append(cdrom_intf_dev_name);
+            propertyRows[Field::StorageController].append(5);
         }
     }
 
     // Legacy tertiary/quaternary IDE
     QString ide_ter_internal_name = "ide_ter";
     QString ide_qua_internal_name = "ide_qua";
-    if (storage_config.contains(ide_ter_internal_name) && (storage_config[ide_ter_internal_name].toInt() != 0))
+    if (storage_config.contains(ide_ter_internal_name) && (storage_config[ide_ter_internal_name].toInt() != 0)) {
         storageControllers.append(DeviceConfig::DeviceName(hdc_get_device(hdc_get_from_internal_name(ide_ter_internal_name.toUtf8().data())), ide_ter_internal_name.toUtf8().constData(), 1));
-    if (storage_config.contains(ide_qua_internal_name) && (storage_config[ide_qua_internal_name].toInt() != 0))
+        propertyRows[Field::StorageController].append(-1);
+    }
+    if (storage_config.contains(ide_qua_internal_name) && (storage_config[ide_qua_internal_name].toInt() != 0)) {
         storageControllers.append(DeviceConfig::DeviceName(hdc_get_device(hdc_get_from_internal_name(ide_qua_internal_name.toUtf8().data())), ide_qua_internal_name.toUtf8().constData(), 1));
+        propertyRows[Field::StorageController].append(-1);
+    }
 
     display_table[VMManager::Display::Name::StorageController] = storageControllers.join(VMManagerDetailSection::sectionSeparator);
 
@@ -1112,12 +1148,15 @@ VMManagerSystem::setupVars()
                 if (internal_device)
                     audio_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
             }
-            if (!audio_name.isEmpty())
+            if (!audio_name.isEmpty()) {
                 sndCards.append(audio_name);
+                propertyRows[Field::Audio].append(device_number.toInt() - 1);
+            }
         }
     }
     if (audio_config.contains("mpu401_standalone")) {
         sndCards.append(tr("Standalone MPU-401"));
+        propertyRows[Field::Audio].append(4);
     }
     if (sndCards.isEmpty())
         sndCards.append(tr("None"));
@@ -1154,6 +1193,7 @@ VMManagerSystem::setupVars()
                 if (internal_device)
                     nic_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
             }
+            propertyRows[Field::NIC].append(device_number.toInt() - 1);
             auto net_type_key      = QString("net_%1_net_type").arg(device_number);
             auto net_type          = network_config[net_type_key];
             if (!net_type.isEmpty()) {
@@ -1257,6 +1297,7 @@ VMManagerSystem::setupVars()
                 }
             }
             serialFinal.append(QString("COM%1%2").arg(portIndex + 1).arg(serial_device_name));
+            propertyRows[Field::Serial].append(portIndex);
         }
         ++portIndex;
         if (portIndex == SERIAL_MAX)
@@ -1278,6 +1319,7 @@ VMManagerSystem::setupVars()
                 }
             }
             lptFinal.append(QString("LPT%1%2").arg(portIndex + 1).arg(lpt_device_name));
+            propertyRows[Field::Parallel].append(portIndex);
         }
         ++portIndex;
         if (portIndex == PARALLEL_MAX)
@@ -1305,8 +1347,10 @@ VMManagerSystem::setupVars()
             auto isamem_id            = isamem_get_from_internal_name(isamem_internal_name.toUtf8().data());
             auto isamem_device        = isamem_get_device(isamem_id);
             auto isamem_name          = DeviceConfig::DeviceName(isamem_device, isamem_get_internal_name(isamem_id), 0);
-            if (!isamem_name.isEmpty())
+            if (!isamem_name.isEmpty()) {
                 IsaMemCards.append(isamem_name);
+                propertyRows[Field::IsaMem].append(device_number.toInt() - 1);
+            }
         }
     }
     display_table[VMManager::Display::Name::IsaMem] = IsaMemCards.join(VMManagerDetailSection::sectionSeparator);
@@ -1321,8 +1365,10 @@ VMManagerSystem::setupVars()
             auto isarom_id            = isarom_get_from_internal_name(isarom_internal_name.toUtf8().data());
             auto isarom_device        = isarom_get_device(isarom_id);
             auto isarom_name          = DeviceConfig::DeviceName(isarom_device, isarom_get_internal_name(isarom_id), 0);
-            if (!isarom_name.isEmpty())
+            if (!isarom_name.isEmpty()) {
                 IsaRomCards.append(isarom_name);
+                propertyRows[Field::IsaRom].append(device_number.toInt() - 1);
+            }
         }
     }
     display_table[VMManager::Display::Name::IsaRom] = IsaRomCards.join(VMManagerDetailSection::sectionSeparator);

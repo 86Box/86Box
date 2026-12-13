@@ -1,0 +1,75 @@
+{
+  "schema_version": 3,
+  "machine_id": "optiplexgxa",
+  "rear": "left",
+  "board": {
+    "pcb_colour": "#336055",
+    "outline_xy_mm": [
+      [
+        0,
+        0
+      ],
+      [
+        215,
+        0
+      ],
+      [
+        215,
+        254
+      ],
+      [
+        0,
+        254
+      ]
+    ]
+  },
+  "components": [],
+  "onboard_features": [
+    {"kind": "cpu_slot1", "label": "Slot 1", "footprint_xyz_mm": [[36.62, 96.13], [169.62, 96.13], [169.62, 106.13], [36.62, 106.13]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 1", "package": {"colour": "#232427"}, "footprint_xyz_mm": [[24.8, 3.68], [169.8, 3.68], [169.8, 10.68], [24.8, 10.68]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#232427"}, "footprint_xyz_mm": [[24.8, 13.18], [169.8, 13.18], [169.8, 20.18], [24.8, 20.18]]},
+    {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#232427"}, "footprint_xyz_mm": [[24.8, 22.68], [169.8, 22.68], [169.8, 29.68], [24.8, 29.68]]},
+    {"kind": "battery", "label": "CMOS battery", "footprint_xyz_mm": [[182.95, 10.64], [203.95, 10.64], [203.95, 31.64], [182.95, 31.64]]},
+    {"kind": "chipset_northbridge", "label": "Intel 440LX", "package": {"form": "bga"}, "footprint_xyz_mm": [[100.63, 36.28], [128.63, 36.28], [128.63, 64.28], [100.63, 64.28]]},
+    {"kind": "chipset_southbridge", "label": "Intel PIIX4", "package": {"form": "bga"}, "footprint_xyz_mm": [[160.83, 192.12], [187.83, 192.12], [187.83, 219.12], [160.83, 219.12]]},
+    {"kind": "riser_socket", "label": "PCI / ISA riser", "footprint_xyz_mm": [[23, 238], [189, 238], [189, 248], [23, 248]], "model": "optiplex_riser"}
+  ],
+  "riser": {
+    "rear": "left",
+    "board": {
+      "pcb_colour": "#336055",
+      "outline_xy_mm": [
+        [
+          0,
+          0
+        ],
+        [
+          192,
+          0
+        ],
+        [
+          192,
+          163
+        ],
+        [
+          0,
+          163
+        ]
+      ]
+    },
+    "components": [
+      {"kind": "pci", "id": "pci-1", "footprint_xyz_mm": [[35, 14.0], [121, 14.0], [121, 23.0], [35, 23.0]]},
+      {"kind": "pci", "id": "pci-2", "footprint_xyz_mm": [[35, 34.32], [121, 34.32], [121, 43.32], [35, 43.32]]},
+      {"kind": "pci", "id": "fixed.pci.1", "footprint_xyz_mm": [[35, 54.64], [121, 54.64], [121, 63.64], [35, 63.64]]},
+      {"kind": "pci", "id": "fixed.pci.2", "footprint_xyz_mm": [[35, 74.96], [121, 74.96], [121, 83.96], [35, 83.96]], "shared_bay": "bay-4"},
+      {"kind": "isa_16", "id": "isa_16-1", "footprint_xyz_mm": [[9, 85.12], [147, 85.12], [147, 94.12], [9, 94.12]], "shared_bay": "bay-4"},
+      {"kind": "pci", "id": "fixed.pci.3", "footprint_xyz_mm": [[35, 95.28], [121, 95.28], [121, 104.28], [35, 104.28]], "shared_bay": "bay-5"},
+      {"kind": "isa_16", "id": "isa_16-2", "footprint_xyz_mm": [[9, 105.44], [147, 105.44], [147, 114.44], [9, 114.44]], "shared_bay": "bay-5"},
+      {"kind": "isa_16", "id": "isa_16-3", "footprint_xyz_mm": [[9, 125.76], [147, 125.76], [147, 134.76], [9, 134.76]]},
+      {"kind": "isa_16", "id": "isa_16-4", "footprint_xyz_mm": [[9, 146.08], [147, 146.08], [147, 155.08], [9, 155.08]]}
+    ],
+    "onboard_features": [
+      {"kind": "pci_bridge", "label": "DEC 21152", "footprint_xyz_mm": [[144, 26], [178, 26], [178, 60], [144, 60]], "package": {"form": "pqfp", "pins": 208}}
+    ]
+  }
+}

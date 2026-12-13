@@ -91,11 +91,12 @@ public:
     }
 
     // The preview has already oriented the connector with its rear at left.
-    void draw(QPainter &ink, QRectF shape, const Physical &type, const QColor &assigned) const
+    void draw(QPainter &ink, QRectF shape, const Physical &type, const QColor &assigned,
+              const QString &profileId = {}) const
     {
         if (shape.isEmpty())
             return;
-        const auto profile = profiles.value(profileName(type)).toObject();
+        const auto profile = profiles.value(profileId.isEmpty() ? profileName(type) : profileId).toObject();
         if (type.bus == Bus::Vlb && !profile.isEmpty()) {
             auto isa = shape;
             isa.setWidth(shape.width()*profile.value("isaFraction").toDouble());

@@ -2,6 +2,7 @@
     <qresource prefix="/expansion">
         <file alias="486sp3c.json">expansion/486sp3c.json</file>
         <file alias="5ax.json">expansion/5ax.json</file>
+        <file alias="acerm21a.json">expansion/acerm21a.json</file>
         <file alias="asus386.json">expansion/asus386.json</file>
         <file alias="bp6.json">expansion/bp6.json</file>
         <file alias="cuv4xls.json">expansion/cuv4xls.json</file>
@@ -9,7 +10,16 @@
         <file alias="hot543.json">expansion/hot543.json</file>
         <file alias="ibmat.json">expansion/ibmat.json</file>
         <file alias="ibmpc.json">expansion/ibmpc.json</file>
+        <file alias="ibmpc82.json">expansion/ibmpc82.json</file>
+        <file alias="ibmxt.json">expansion/ibmxt.json</file>
+        <file alias="ibmxt286.json">expansion/ibmxt286.json</file>
+        <file alias="ibmxt86.json">expansion/ibmxt86.json</file>
+        <file alias="ibmxt_inboard386.json">expansion/ibmxt_inboard386.json</file>
         <file alias="m5ata.json">expansion/m5ata.json</file>
+        <file alias="optiplexe1.json">expansion/optiplexe1.json</file>
+        <file alias="optiplexgn.json">expansion/optiplexgn.json</file>
+        <file alias="optiplexgx1.json">expansion/optiplexgx1.json</file>
+        <file alias="optiplexgxa.json">expansion/optiplexgxa.json</file>
         <file alias="p2bls.json">expansion/p2bls.json</file>
         <file alias="p3bf.json">expansion/p3bf.json</file>
         <file alias="p55t2p4.json">expansion/p55t2p4.json</file>
@@ -17,6 +27,7 @@
         <file alias="tx97.json">expansion/tx97.json</file>
         <file alias="zappa.json">expansion/zappa.json</file>
         <file alias="cpu.json">artwork/cpu.json</file>
+        <file alias="scsi.json">artwork/scsi.json</file>
         <file alias="slots.json">artwork/slots.json</file>
     </qresource>
 </RCC>

@@ -61,6 +61,7 @@ private:
     void placePage(int index, QWidget *page);
     void ensurePage(int index);
     void ensureAllPages();
+    void openPorts(const QString &tab = {});
 
     SettingsMachine            *machine;
     SettingsDisplay            *display;
@@ -68,6 +69,8 @@ private:
     SettingsSound              *sound;
     SettingsNetwork            *network;
     SettingsPorts              *ports;
+    QDialog                    *portsDialog = nullptr;
+    int                         directPage = -1;
     SettingsStorageControllers *storageControllers;
     SettingsHarddisks          *harddisks;
     SettingsFloppyCDROM        *floppyCdrom;

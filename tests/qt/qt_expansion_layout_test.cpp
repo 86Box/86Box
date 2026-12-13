@@ -16,6 +16,7 @@ extern "C" {
 }
 #include "qt_cpu_art.hpp"
 #include "qt_slot_art.hpp"
+#include "qt_board_art.hpp"
 #include <QDebug>
 #include <algorithm>
 
@@ -75,6 +76,58 @@ checkArt()
 }
 
 static bool
+checkBoardArt()
+{
+    BoardArt art;
+    const struct { const char *label, *form; int pins; } cases[] = {
+        { "AIC-6360L", "plcc", 68 }, { "AIC-6360Q", "qfp", 80 },
+        { "AIC-6360F", "tqfp", 100 }, { "NCR 53c810 On-Board", "pqfp", 100 },
+        { "53C875", "pqfp", 160 }, { "53C875N", "pqfp", 208 },
+        { "53C875JB", "bga", 169 }, { "AIC-7880", "pqfp", 160 },
+        { "AIC-7890", "bga", 272 }, { "AIC-7896", "bga", 352 }
+    };
+    for (const auto &expected : cases) {
+        Component part{Part::Chip, "onboard_scsi", expected.label};
+        const auto package = art.package(part);
+        if (package.form != expected.form || package.pins != expected.pins) return false;
+        QImage chip(144,144,QImage::Format_ARGB32_Premultiplied);
+        chip.fill(Qt::transparent);
+        QPainter p(&chip);
+        p.setRenderHint(QPainter::Antialiasing);
+        art.drawLogic(p, part, {8,8,128,128});
+        p.end();
+        if (!qAlpha(chip.pixel(72,72))) return false;
+        for (int y=0;y<144;++y)
+            for (int x=0;x<144;++x)
+                if ((x<8 || x>=136 || y<8 || y>=136) && qAlpha(chip.pixel(x,y))) return false;
+    }
+    Component overridePart{Part::Chip, "onboard_scsi", "53C875"};
+    overridePart.package = {{"form","bga"},{"pins",169}};
+    if (art.package(overridePart).pins != 169 || art.package(overridePart).form != "bga") return false;
+
+    return true;
+}
+
+static bool
+checkTraces()
+{
+    const QRectF origin(0,0,35,25);
+    for (int dx=-130;dx<=130;dx+=7) {
+        for (int dy=-130;dy<=130;dy+=9) {
+            const QRectF other(dx+.25,dy+.75,40,9);
+            const auto path=trace(origin,other);
+            if (path.isEmpty()!=origin.intersects(other)) return false;
+            for (int i=1;i<path.size();++i) {
+                const auto d=path[i]-path[i-1];
+                if (qAbs(d.x())>1e-6 && qAbs(d.y())>1e-6 &&
+                    qAbs(qAbs(d.x())-qAbs(d.y()))>1e-6) return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool
 checkPciDefaults()
 {
     QTemporaryFile file;
@@ -106,6 +159,84 @@ checkPciDefaults()
 }
 
 static bool
+checkExpansionBoards()
+{
+    // Test the packaged physical layout, including both sides of shared bays.
+    const struct {
+        const char *name;
+        int pci, agp, isa8, isa16, processors, memory;
+        QSet<QString> shared;
+    } cases[] = {
+        { "optiplexgn",  5, 0, 0, 4, 1, 2, { "bay-4", "bay-5" } },
+        { "optiplexgxa", 5, 0, 0, 4, 1, 3, { "bay-4", "bay-5" } },
+        { "optiplexe1",  5, 0, 0, 4, 1, 2, { "bay-4", "bay-5" } },
+        { "optiplexgx1", 5, 0, 0, 4, 1, 3, { "bay-4", "bay-5" } },
+        { "acerm21a",    6, 1, 0, 1, 2, 4, { "last-pci" } },
+        { "ibmpc82",     0, 0, 5, 0, 1, 36, {} },
+        { "ibmxt",       0, 0, 8, 0, 1, 36, {} },
+        { "ibmxt86",     0, 0, 8, 0, 1, 36, {} },
+        { "ibmxt_inboard386", 0, 0, 8, 0, 1, 36, {} },
+        { "ibmxt286",    0, 0, 3, 5, 1, 2, {} }
+    };
+    for (const auto &expected : cases) {
+        const QString name = QString::fromLatin1(expected.name);
+        Layout board;
+        QString error;
+        if (!readLayout(":/expansion/" + name + ".json", name, board, error)) {
+            qWarning() << name << error;
+            return false;
+        }
+        int pci = 0, agp = 0, isa8 = 0, isa16 = 0, processors = 0, memory = 0;
+        QSet<QString> shared;
+        QVector<QRectF> boxes;
+        if (bool(board.riser) != name.startsWith("optiplex")) return false;
+        int routes = 0;
+        for (const auto &slot : board.host().connectors) {
+            if (slot.id.startsWith("fixed.pci.") && slot.id != "fixed.pci." + QString::number(++routes))
+                return false;
+            boxes.append(slot.footprint.boundingRect());
+            if (!slot.bay.isEmpty()) shared.insert(slot.bay);
+            if (slot.physical.bus == Bus::Pci) ++pci;
+            else if (slot.physical.bus == Bus::Agp) ++agp;
+            else if (slot.physical.bus == Bus::Isa && slot.physical.width == 8) ++isa8;
+            else if (slot.physical.bus == Bus::Isa && slot.physical.width == 16) ++isa16;
+            else return false;
+        }
+        if (routes != (pci ? 3 : 0)) return false;
+        if (board.riser) {
+            if (!board.connectors.isEmpty() || board.riser->components.size() != 1) return false;
+            boxes.append(board.riser->components.first().footprint.boundingRect());
+            for (int i = 0; i < boxes.size(); ++i) {
+                if (!board.riser->outline.boundingRect().contains(boxes[i])) return false;
+                for (int j = 0; j < i; ++j)
+                    if (boxes[i].intersects(boxes[j])) return false;
+            }
+            boxes.clear();
+        }
+        for (const auto &part : board.components) {
+            boxes.append(part.footprint.boundingRect());
+            if (part.type == Part::Cpu) ++processors;
+            if (part.type == Part::Memory) ++memory;
+        }
+        if (pci != expected.pci || agp != expected.agp || isa8 != expected.isa8 ||
+            isa16 != expected.isa16 || processors != expected.processors ||
+            memory != expected.memory || shared != expected.shared) {
+            qWarning() << "Unexpected expansion layout" << name;
+            return false;
+        }
+        for (int i = 0; i < boxes.size(); ++i) {
+            if (!board.outline.boundingRect().contains(boxes[i])) return false;
+            for (int j = 0; j < i; ++j)
+                if (boxes[i].intersects(boxes[j])) {
+                    qWarning() << "Overlapping components" << name << i << j;
+                    return false;
+                }
+        }
+    }
+    return true;
+}
+
+static bool
 checkBoard(const QDir &directory, const QString &name)
 {
     Layout board;
@@ -114,9 +245,39 @@ checkBoard(const QDir &directory, const QString &name)
         qWarning() << error;
         return false;
     }
-    if (board.connectors.isEmpty() || board.outline.isEmpty())
+    if (board.host().connectors.isEmpty() || board.outline.isEmpty())
         return false;
 
+    if (name == "p2bls" || name == "acerm21a") {
+        BoardArt art;
+        int controllers=0;
+        for (const auto &part : board.components) {
+            if (part.kind!="onboard_scsi") continue;
+            const auto profile=art.package(part);
+            if (profile.form!="bga" || profile.pins!=(name=="p2bls" ? 272 : 352)) return false;
+            ++controllers;
+        }
+        if (controllers!=1) return false;
+        const int first=board.connectors.size();
+        for (int i=0;i<board.components.size();++i) {
+            const auto &part=board.components[i];
+            const auto peers=connections(board,first+i);
+            if (part.type==Part::Battery && !peers.isEmpty()) return false;
+            if (part.kind=="chipset_northbridge") {
+                for (int k=0;k<board.components.size();++k) {
+                    const auto type=board.components[k].type;
+                    if (peers.contains(first+k)!=(type==Part::Memory || type==Part::Cpu)) return false;
+                }
+            }
+            if (part.type!=Part::Memory && part.kind!="onboard_scsi" &&
+                part.kind!="chipset_southbridge" && part.type!=Part::Cpu) continue;
+            if (peers.size()!=1) return false;
+            const auto peer=peers.first();
+            const auto target=part.kind=="onboard_scsi" && name=="acerm21a" ?
+                "pci_bridge" : "chipset_northbridge";
+            if (peer<first || board.components.value(peer-first).kind!=target) return false;
+        }
+    }
     QVector<QRectF> bank;
     for (const auto &part : board.components) {
         if (part.type != Part::Memory || part.kind == "ram_dip_socket")
@@ -168,8 +329,7 @@ main(int argc, char **argv)
         return 1;
     }
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() ||
-        !QResource::unregisterResource(pack) || QFile::exists(":/expansion/cpu.json")) {
+    if (!QResource::registerResource(pack) || !checkArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards()) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }
@@ -181,5 +341,6 @@ main(int argc, char **argv)
             return 1;
         }
     }
+    if (!QResource::unregisterResource(pack) || QFile::exists(":/expansion/cpu.json")) return 1;
     return files.contains("5ax.json") && files.contains("m5ata.json") && files.contains("asus386.json") ? 0 : 1;
 }

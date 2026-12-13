@@ -10,6 +10,7 @@
 #include <QPolygonF>
 #include <QStringList>
 #include <QVector>
+#include <memory>
 
 namespace Expansion {
 enum class Bus { Unknown, Isa, Eisa, Vlb, Mca, Pci, Agp, Pcie, Amr, Cnr, Acr };
@@ -30,6 +31,8 @@ struct Slot {
     QPolygonF footprint;
     Physical physical;
     qreal transverse = 0;
+    QString fixedCard; // Hardware supplied by the machine or expansion unit.
+    int number = 0; // Machine slot number, or zero to follow the layout order.
 };
 
 enum class Part { Cpu, Memory, Chip, Header, Port, Battery, Hole };
@@ -53,6 +56,11 @@ struct Layout {
     QString pcbColour;
     bool metric = false;
     double pixelsPerMm = 0;
+    std::shared_ptr<const Layout> riser;
+    const Layout &host() const { return riser ? *riser : *this; }
+    int slotNumber(int index) const {
+        return connectors[index].number ? connectors[index].number : index+1;
+    }
     double modelScale() const {
         if (metric) return 1.;
         const auto bounds=outline.boundingRect();

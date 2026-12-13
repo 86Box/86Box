@@ -61,6 +61,7 @@ extern "C" {
 #include <86box/mem.h>
 #include <86box/timer.h>
 #include <86box/network.h>
+#include <86box/pci.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
 #include <86box/usb.h>
@@ -81,6 +82,7 @@ const char *machine_chipset_description(int m);
 
 #include "qt_cpu_appearance.hpp"
 #include "qt_slot_art.hpp"
+#include "qt_board_art.hpp"
 #include <QResource>
 namespace {
 using Expansion::Bus;
@@ -92,6 +94,12 @@ using DeviceLookup = const device_t *(*)(int);
 constexpr int CpuRow = 0;
 constexpr int MemoryRow = 1;
 constexpr int FirstSlot = 2;
+constexpr char voodooControl[] = "checkBoxVoodoo";
+
+static bool savedVoodooSli()
+{
+    return config_get_int(voodoo_device.name,"sli",0)!=0;
+}
 
 static QString tr(const char *text)
 {
@@ -126,7 +134,7 @@ static QVector<Control> cardControls(int machine)
         {"comboBoxVideoSecondary", tr("Graphics"), "display", video_card_getdevice, nullptr, gfxcard[1], Editor::DISPLAY},
         {"comboBoxVideoThird", tr("Graphics"), "display", video_card_getdevice, nullptr, gfxcard[2], Editor::DISPLAY},
         {"comboBoxVideoFourth", tr("Graphics"), "display", video_card_getdevice, nullptr, gfxcard[3], Editor::DISPLAY},
-        {"checkBoxVoodoo", tr("Graphics"), "display", nullptr, &voodoo_device, voodoo_enabled, Editor::DISPLAY},
+        {voodooControl, tr("Graphics"), "display", nullptr, &voodoo_device, voodoo_enabled, Editor::DISPLAY},
         {"checkBoxPowerVR", tr("Graphics"), "display", nullptr, &powervr_pcx_device, powervr_enabled, Editor::DISPLAY},
         {"checkBox8514", tr("Graphics"), "display", nullptr, mca ? &ibm8514_mca_device : &gen8514_isa_device, ibm8514_standalone_enabled, Editor::DISPLAY},
         {"checkBoxXga", tr("Graphics"), "display", nullptr, &xga_device, xga_standalone_enabled, Editor::DISPLAY},
@@ -247,82 +255,6 @@ static QRectF containedSlot(const QRectF &shape, const QPainterPath &board, cons
     return {};
 }
 
-// Normalized top views. Keep leads, substrate and moulding inside the measured
-// footprint so changing the package never changes the selection rectangle.
-static void drawLogic(QPainter &p, const Expansion::Component &part, const QRectF &box)
-{
-    const auto form = part.package.value("form").toString(part.model);
-    const bool quad = form.contains("qfp", Qt::CaseInsensitive);
-    p.translate(box.topLeft());
-    p.scale(box.width()/100., box.height()/100.);
-    p.setPen(Qt::NoPen);
-    const QColor shadow("#11151a");
-    if (quad) {
-        // The DEC 21150 uses a 208-lead PQFP. Keep the four combs as
-        // batched primitives, with a bright toe and a shaded gull-wing bend.
-        const int count = std::clamp(part.package.value("pins").toInt(128)/4, 4, 80);
-        const qreal pitch = 78./count;
-        QRectF leads[80];
-        for (int i = 0; i < count; ++i)
-            leads[i] = {11+(i+.19)*pitch, .4, .62*pitch, 7.7};
-        QLinearGradient tin(0,0,0,8);
-        tin.setColorAt(0, QColor("#9da3a0"));
-        tin.setColorAt(.19, QColor("#faf7e9"));
-        tin.setColorAt(.44, QColor("#757b80"));
-        tin.setColorAt(.72, QColor("#e3e5e3"));
-        tin.setColorAt(1, QColor("#62666d"));
-        p.setBrush(tin);
-        for (int side = 0; side < 4; ++side) {
-            p.fillRect(QRectF(11,2,78,6), QColor("#1a2024"));
-            p.drawRects(leads, count);
-            p.translate(100,0);
-            p.rotate(90);
-        }
-    } else {
-        // Ball-grid interconnects sit under the substrate, with no side pins.
-        p.fillRect(QRectF(0,0,100,100), shadow);
-        QLinearGradient laminate(0,0,100,100);
-        laminate.setColorAt(0, QColor("#426358"));
-        laminate.setColorAt(.45, QColor("#182e29"));
-        laminate.setColorAt(1, QColor("#304941"));
-        p.fillRect(QRectF(1.3,1.3,97.4,97.4), laminate);
-        p.setBrush(QColor("#e7bd60"));
-        p.drawPolygon(QPolygonF{{2,2},{16,2},{2,16}});
-    }
-
-    auto mould = [&](qreal inset, const QBrush &brush) {
-        const qreal a = inset, b = 100-inset, cut = quad ? 2. : 10.;
-        p.setBrush(brush);
-        p.drawPolygon(QPolygonF{{a+cut,a},{b-cut,a},{b,a+cut},{b,b-cut},
-                                {b-cut,b},{a+cut,b},{a,b-cut},{a,a+cut}});
-    };
-    mould(6.7,shadow);
-    QLinearGradient rim(12,10,87,90);
-    rim.setColorAt(0,QColor("#848589"));
-    rim.setColorAt(.48,QColor("#54565b"));
-    rim.setColorAt(.52,QColor("#17191c"));
-    rim.setColorAt(1,QColor("#0c0d10"));
-    mould(7.7,rim);
-    QLinearGradient resin(20,8,66,92);
-    resin.setColorAt(0,QColor("#424347"));
-    resin.setColorAt(.55,QColor("#303136"));
-    resin.setColorAt(1,QColor("#222328"));
-    mould(10,resin);
-    auto recess = [&](qreal x, qreal y, qreal r) {
-        p.setBrush(QColor("#606166"));
-        p.drawEllipse(QPointF(x,y+.65),r,r);
-        p.setBrush(shadow);
-        p.drawEllipse(QPointF(x,y),r,r);
-        p.setBrush(QColor("#292a2e"));
-        p.drawEllipse(QPointF(x,y+.45),r*.79,r*.78);
-    };
-    recess(19,19,3.8);
-    if (quad) {
-        for (auto point : {QPointF(82,18), QPointF(82,82), QPointF(18,82)})
-            recess(point.x(),point.y(),2.3);
-    }
-}
-
 static void drawMemory(QPainter &p, const Expansion::Component &part, const QRectF &box)
 {
     const bool simm = part.kind.startsWith("ram_simm");
@@ -363,7 +295,7 @@ static void drawMemory(QPainter &p, const Expansion::Component &part, const QRec
 }
 
 static void drawComponent(QPainter &ink, const Expansion::Component &part, const QPolygonF &polygon,
-                          const QPalette &palette)
+                          const QPalette &palette, const Expansion::BoardArt &art)
 {
     using Expansion::Part;
     const auto box = polygon.boundingRect();
@@ -401,7 +333,7 @@ static void drawComponent(QPainter &ink, const Expansion::Component &part, const
         ink.translate(1,1);
         ProcessorArt::Cooling::fins(ink,36,36,false);
     } else if (part.type==Part::Chip) {
-        drawLogic(ink,part,box);
+        art.drawLogic(ink,part,box);
     } else if (part.type==Part::Memory && part.kind!="ram_dip_socket") {
         drawMemory(ink,part,box);
     } else {
@@ -454,6 +386,31 @@ public:
     QPushButton *toggleSocket=nullptr;
     int primary=-1;
     bool socketOnly=false;
+#ifndef EXPANSION_BLOCK_DIAGRAM
+    const Expansion::BoardArt boardArt;
+    QHash<int,QRectF> chipAreas;
+    QLabel *connectionText=nullptr;
+    QVector<int> peers;
+
+    QString endpoint(int row) const
+    {
+        if (row<blockStart()) {
+            const int i=row-FirstSlot;
+            return tr("Slot %1").arg(layout->slotNumber(i));
+        }
+        const auto &part=layout->components[row-blockStart()];
+        if (part.kind=="chipset_northbridge") return tr("Northbridge");
+        if (part.kind=="chipset_southbridge") return tr("Southbridge");
+        if (part.type==Expansion::Part::Cpu) return tr("Processor");
+        return part.label;
+    }
+
+    void clearConnection()
+    {
+        peers.clear();
+        connectionText->clear();
+    }
+#endif
     const ProcessorArt::Catalog catalog;
     const ProcessorArt::Model &modelFor(const Expansion::Component &part) const
     {
@@ -472,6 +429,7 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         hitAreas.clear();
+        chipAreas.clear();
         labels.clear();
         if (!layout || layout->outline.size()<3) return;
         hitAreas.resize(tips.size());
@@ -501,6 +459,7 @@ protected:
         ink.setBrush(pcbColor.isValid()?pcbColor:QColor("#476b5d"));
         ink.drawPath(edge);
         ink.setClipPath(edge);
+        QRectF cooler;
         for (int i=0;i<layout->components.size();++i) {
             const auto &part=layout->components[i];
             auto poly=placement.map(part.footprint);
@@ -562,13 +521,16 @@ protected:
                         if ((vertical ? sink.width() : sink.height())<depth*.30 ||
                             !edge.contains(sink.adjusted(-1,-1,1,1))) continue;
                         ProcessorArt::Cooling::top(ink,sink,model,finish,reverse);
-                        body=body.united(sink);
+                        cooler=sink;
                         break;
                     }
                 }
-            } else drawComponent(ink,part,poly,palette());
-            if (part.kind!="chipset_northbridge" && part.kind!="chipset_southbridge")
-                hitAreas[row]=body;
+            } else if (part.kind=="riser_socket") {
+                slotArt.draw(ink,body,{},QColor(),part.model);
+            } else drawComponent(ink,part,poly,palette(),boardArt);
+            if (part.kind=="chipset_northbridge" || part.kind=="chipset_southbridge")
+                chipAreas.insert(row,body);
+            else hitAreas[row]=body;
         }
         const auto interior=edge.boundingRect().adjusted(3,3,-3,-3);
         for (int i=0;i<layout->connectors.size();++i) {
@@ -613,9 +575,44 @@ protected:
         ink.setClipping(false);
 #ifdef EXPANSION_CALLOUTS
         if (expansion_labels)
-            drawLabels(ink,edge,dark,pcbColor);
+            drawLabels(ink,edge,dark,pcbColor,cooler);
 #endif
-        for (int row : {hovered,selected}) {
+        if (!peers.isEmpty() && hovered>=0) {
+            const auto from=chipAreas.value(hovered,hitAreas.value(hovered));
+            ink.save();
+            ink.setClipPath(edge);
+            const QColor copper("#ffe08c"), border("#26332d");
+            ink.setBrush(Qt::NoBrush);
+            ink.setPen(QPen(copper,1.4));
+            ink.drawRect(from.adjusted(-1,-1,1,1));
+            QPainterPath routes;
+            QVector<QPointF> pads;
+            for (int peer : peers) {
+                const auto to=chipAreas.value(peer,hitAreas.value(peer));
+                if (to.isEmpty()) continue;
+                ink.drawRect(to.adjusted(-1,-1,1,1));
+                const auto path=Expansion::trace(from,to);
+                if (path.isEmpty()) continue;
+                routes.addPolygon(path);
+                pads << path.first() << path.last();
+            }
+            // Stroke all taps together so coincident DIMM runs share one trace.
+            for (int width : {4,2}) {
+                ink.setPen(QPen(width==4 ? border : copper,width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+                ink.drawPath(routes);
+            }
+            ink.setPen(QPen(border,1));
+            ink.setBrush(copper);
+            for (auto pt : pads) ink.drawEllipse(pt,2.4,2.4);
+            ink.restore();
+        }
+        // Anchor the callout on the connector, then include the installed
+        // cooler for selection, independent of which side faces memory.
+        if (!cooler.isEmpty()) {
+            auto &cpu=hitAreas[blockStart()+primary];
+            cpu=cpu.united(cooler);
+        }
+        for (int row : {peers.isEmpty() ? hovered : -1,selected}) {
             if (row<0 || row>=hitAreas.size() || hitAreas[row].isEmpty()) continue;
             QRectF body=hitAreas[row].adjusted(-1.7,-1.7,1.7,1.7);
             QColor accent=dark ? QColor("#ffcf6a") : QColor("#146cc7");
@@ -626,7 +623,8 @@ protected:
     }
 
 #ifdef EXPANSION_CALLOUTS
-    void drawLabels(QPainter &ink,const QPainterPath &edge,bool dark,const QColor &pcbColor)
+    void drawLabels(QPainter &ink,const QPainterPath &edge,bool dark,const QColor &pcbColor,
+                    const QRectF &cooler)
     {
         struct Leader { int row; QString text; qreal y; bool slot; };
         QVector<Leader> sides[2];
@@ -665,7 +663,10 @@ protected:
             } else if (part.type==Expansion::Part::Battery) mark(row,side,tr("CMOS battery"));
             else if (k=="rtc_cmos") mark(row,side,tr("RTC / CMOS"));
             else if (k=="chipset_generic") mark(row,side,tr("Chipset"));
-            else if (!mainBoard && part.type==Expansion::Part::Chip) mark(row,side,name);
+            else if (k=="riser_socket") mark(row,side,tr("PCI / ISA riser"));
+            else if (k=="pci_bridge" && mainBoard) mark(row,1,name);
+            else if (k=="onboard_scsi" || (!mainBoard && part.type==Expansion::Part::Chip))
+                mark(row,side,name);
         }
         for (int i=0;i<layout->connectors.size();++i) {
             const auto &slot=layout->connectors[i];
@@ -687,7 +688,7 @@ protected:
                 return false;
             };
             if (blocked(side) && !blocked(1-side)) side=1-side;
-            mark(i+FirstSlot,side,QString("%1   %2").arg(i+1,2,10,QChar('0')).arg(type),true);
+            mark(i+FirstSlot,side,QString("%1   %2").arg(layout->slotNumber(i),2,10,QChar('0')).arg(type),true);
         }
         for (int side : {0,1}) {
             auto &rows=sides[side];
@@ -738,6 +739,11 @@ protected:
                     if (other.isEmpty() || other==body || y<other.top()-1 || y>other.bottom()+1) continue;
                     QPainterPath exclude;
                     exclude.addRect(other.adjusted(-1,-1,1,1));
+                    boardSpace=boardSpace.subtracted(exclude);
+                }
+                if (!cooler.isEmpty() && y>=cooler.top() && y<=cooler.bottom()) {
+                    QPainterPath exclude;
+                    exclude.addRect(cooler);
                     boardSpace=boardSpace.subtracted(exclude);
                 }
                 ink.setClipPath(boardSpace);
@@ -896,7 +902,7 @@ protected:
             qreal h=std::clamp(pitch*.45,6.,19.);
             QRectF socket(strip.left()+26,cy-h/2,maxWidth*k,h);
             slotArt.draw(ink,socket,type,color);
-            label({left+3,strip.top(),21,strip.height()},QString::number(i+1),small,true,white);
+            label({left+3,strip.top(),21,strip.height()},QString::number(layout->slotNumber(i)),small,true,white);
             auto text=Expansion::slotName(slot).section(" (",0,0);
             if (type.bus==Bus::Isa) text=type.width==16 ? "ISA16" : "ISA8";
             if (type.bus==Bus::Pci) text=type.width==64 ? "PCI64" : "PCI";
@@ -970,16 +976,47 @@ protected:
 
     void mouseMoveEvent(QMouseEvent *e) override
     {
-        const int row=hit(e->pos());
-        if (hovered!=row) {
-            hovered=row;
-            if (row>=0) setAccessibleDescription(tips.value(row));
-            setCursor(row>=0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
-            update();
-        }
+        const int target=hit(e->pos());
+        int row=target;
+#ifndef EXPANSION_BLOCK_DIAGRAM
+        if (!layout) return;
+        // Fixed chips are hover targets only. They never enter click or Tab order.
+        if (row<0)
+            for (auto it=chipAreas.cbegin();it!=chipAreas.cend();++it)
+                if (it.value().contains(e->pos())) { row=it.key(); break; }
+#endif
+        if (hovered==row) return;
+        hovered=row;
+        QString hint=tips.value(row);
+#ifndef EXPANSION_BLOCK_DIAGRAM
+        peers=Expansion::connections(*layout,row-FirstSlot);
+        if (!peers.isEmpty()) {
+            QStringList names;
+            for (int &peer : peers) {
+                peer+=FirstSlot;
+                const auto &part=layout->components[peer-blockStart()];
+                const auto name=part.type==Expansion::Part::Memory ? tr("Memory") : endpoint(peer);
+                if (!names.contains(name)) names.append(name);
+            }
+            hint=tr("%1 ↔ %2").arg(endpoint(row),names.join(tr(" and ")));
+            connectionText->setText(hint);
+        } else clearConnection();
+#endif
+        setAccessibleDescription(hint);
+        setCursor(target>=0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        update();
     }
 
-    void leaveEvent(QEvent *) override { hovered=-1; unsetCursor(); update(); }
+    void leaveEvent(QEvent *) override
+    {
+        hovered=-1;
+#ifndef EXPANSION_BLOCK_DIAGRAM
+        clearConnection();
+#endif
+        setAccessibleDescription({});
+        unsetCursor();
+        update();
+    }
 
     void mousePressEvent(QMouseEvent *e) override
     {
@@ -1006,10 +1043,12 @@ private:
 namespace {
 const QByteArray pciBridge = "dec21150";
 const QByteArray isaRiser = "isa_riser";
-static bool extender(const QByteArray &id) { return id==pciBridge || id==isaRiser; }
+const QByteArray ibm5161 = "ibm_5161";
+static bool extender(const QByteArray &id) { return id==pciBridge || id==isaRiser || id==ibm5161; }
 
 static QString adapterName(const QByteArray &id)
 {
+    if (id==ibm5161) return tr("IBM 5161 Expansion Unit");
     return id==pciBridge ? tr("DEC 21150 PCI bridge") : tr("ISA expansion riser");
 }
 
@@ -1020,12 +1059,13 @@ static Expansion::Component component(Expansion::Part type, QString kind, QStrin
 
 // Secondary boards use their own coordinate plane. Stored IDs cannot
 // collide with another secondary board when its tab index changes.
-static Expansion::Layout backplane(bool pci, const Physical &host)
+static Expansion::Layout backplane(const QByteArray &adapter, const Physical &host)
 {
     Expansion::Layout result;
     result.metric=true;
+    const bool pci=adapter==pciBridge;
     int count=pci ? 9 : 8;
-    const bool wide=host.width>=16;
+    const bool wide=adapter!=ibm5161 && host.width>=16;
     const qreal height=count*20.32+12;
     const qreal length=pci ? 86. : wide ? 132. : 84.;
     qreal width=length+16;
@@ -1040,10 +1080,60 @@ static Expansion::Layout backplane(bool pci, const Physical &host)
     result.outline=QPolygonF(QRectF(0,0,width,height));
     for (int i=0;i<count;i++) {
         const double y=11+20.32*i;
-        const QString id=(pci ? "secondary.pci." : "secondary.isa.")+QString::number(i+1);
+        const QString id=(pci ? "secondary.pci." : adapter==ibm5161 ? "secondary.5161." : "secondary.isa.")+QString::number(i+1);
         result.connectors.append({id,pci ? "pci" : wide ? "isa_16" : "isa_8",{},
             QPolygonF(QRectF(8,y,length,9)),
             pci ? Physical{Bus::Pci,32,host.voltages} : Physical{Bus::Isa,wide ? 16 : 8},y});
+    }
+    if (adapter==ibm5161)
+        result.connectors.last().fixedCard=tr("IBM 5161 receiver card");
+    return result;
+}
+
+static int onboardPciDevice(int id, bool secondary, int type)
+{
+    const auto *layout=machines[id].pci_layout;
+    if (!layout) return -1;
+    const auto &bus=secondary ? layout->secondary : layout->primary;
+    for (unsigned i=0;i<bus.count;++i)
+        if (bus.entries[i].type==type) return bus.entries[i].device;
+    return -1;
+}
+
+static Expansion::Component scsiController(const device_t *device, QRectF footprint)
+{
+    auto chip=component(Expansion::Part::Chip,"onboard_scsi",
+                        QString::fromUtf8(device->short_name ? device->short_name : device->name),footprint);
+    chip.model=QString::fromUtf8(device->internal_name);
+    return chip;
+}
+
+// A 21152 is wired to its own PCI_CARD_BRIDGE position. Its downstream
+// connectors are normal machine slots, independent of any added 21150.
+static Expansion::Layout fixedPciBoard(int machine, const Expansion::Layout &base)
+{
+    if (base.riser) return *base.riser;
+    // Some machines (M21A) have both PCI buses on the same PCB.
+    for (const auto &slot : base.connectors)
+        if (slot.id=="fixed.pci.1") return {};
+    Expansion::Layout result;
+    const int count=machine_get_pci_slot_count(machine,1);
+    if (count<=0) return result;
+    result.metric=true;
+    const int primary=machine_get_pci_slot_count(machine,0);
+    const qreal height=count*20.32+12;
+    result.outline=QPolygonF(QRectF(0,0,136,height));
+    const auto *scsi=onboardPciDevice(machine,true,PCI_CARD_SCSI)>=0 ? machine_get_scsi_device(machine) : nullptr;
+    auto bridge=component(Expansion::Part::Chip,"pci_bridge",scsi ? "Intel 21152" : "DEC 21152",
+                          {102,scsi ? 7. : (height-26)/2,26,26});
+    bridge.package={{"form","pqfp"}};
+    result.components.append(bridge);
+    if (scsi)
+        result.components.append(scsiController(scsi,{102,height-33,26,26}));
+    for (int i=0;i<count;++i) {
+        const qreal y=11+20.32*i;
+        result.connectors.append({"fixed.pci."+QString::number(i+1),"pci",{},
+            QPolygonF(QRectF(8,y,86,9)),{Bus::Pci,32,Expansion::V50},y,{},primary+i+1});
     }
     return result;
 }
@@ -1055,22 +1145,73 @@ static Expansion::Layout schematicLayout(int machine)
     result.outline=QPolygonF(QRectF(0,0,256,216));
     result.components.append(component(Expansion::Part::Cpu,"cpu_socket",tr("Processor"),{31,21,65,65}));
     result.components.append(component(Expansion::Part::Memory,"ram_dimm",tr("System memory"),{164,19,9,142}));
+    // Only the estimated layout may supply a position absent from the photo.
+    // Controllers downstream of a fixed bridge belong to its own board.
+    if (onboardPciDevice(machine,true,PCI_CARD_SCSI)<0) {
+        if (const auto *scsi=machine_get_scsi_device(machine))
+            result.components.append(scsiController(scsi,{195,109,28,28}));
+    }
     auto add=[&](QString kind, Physical bus, int length) {
         const auto y=105+20.32*result.connectors.size();
         result.connectors.append({"bus."+kind,kind,{},QPolygonF(QRectF(18,y,length,10)),bus,y});
     };
-    if (machine_has_bus(machine,MACHINE_BUS_AGP)) add("agp",{Bus::Agp,32},72);
-    if (machine_has_bus(machine,MACHINE_BUS_PCI)) add("pci",{Bus::Pci,32,Expansion::V50},86);
+    if (machine_has_bus(machine,MACHINE_BUS_AGP) && !machine_has_flags(machine,MACHINE_AGP_INTERNAL))
+        add("agp",{Bus::Agp,32},72);
+    if (machine_has_bus(machine,MACHINE_BUS_PCI)) {
+        const int count=machine_get_pci_slot_count(machine,0);
+        for (int i=0;i<(count<0 ? 1 : count);++i) {
+            add("pci",{Bus::Pci,32,Expansion::V50},86);
+            if (i) result.connectors.last().id+="."+QString::number(i+1);
+        }
+    }
     if (machine_has_bus(machine,MACHINE_BUS_MCA)) add("mca",{Bus::Mca,machine_has_bus(machine,MACHINE_BUS_MCA32)?32:16},110);
     if (machine_has_bus(machine,MACHINE_BUS_EISA)) add("eisa",{Bus::Eisa,32},132);
     if (machine_has_bus(machine,MACHINE_BUS_VLB)) add("isa_vlb",{Bus::Vlb,32},141);
     if (machine_has_bus(machine,MACHINE_BUS_ISA16)) add("isa_16",{Bus::Isa,16},132);
     else if (machine_has_bus(machine,MACHINE_BUS_ISA)) add("isa_8",{Bus::Isa,8},84);
+    if (!result.connectors.isEmpty())
+        result.outline=QPolygonF(QRectF(0,0,256,std::max(216.,result.connectors.last().transverse+21.)));
     return result;
 }
 
+static bool readBoardLayout(const QString &path, int id, Expansion::Layout &parsed, QString &error)
+{
+    if (!Expansion::readLayout(path,QString::fromUtf8(machine_get_internal_name_ex(id)),parsed,error))
+        return false;
+    const int primary=machine_get_pci_slot_count(id,0);
+    if (primary<0 && !parsed.riser) return true;
+    if (parsed.riser && (primary<0 || parsed.riser->components.isEmpty() ||
+                         parsed.riser->components.first().kind!="pci_bridge")) {
+        error=tr("This riser does not match the machine's PCI bridge.");
+        return false;
+    }
+    const int secondary=machine_get_pci_slot_count(id,1);
+    int count=0;
+    for (const auto &slot : parsed.host().connectors) {
+        const bool pci=slot.physical.bus==Bus::Pci;
+        if (pci) ++count;
+        // A complete riser or a board with both buses must preserve the
+        // machine's physical PCI order. Keep primary-only layouts valid.
+        const bool fixed=pci && count>primary;
+        if ((fixed && slot.id!="fixed.pci."+QString::number(count-primary)) ||
+            (!fixed && slot.id.startsWith("fixed.pci."))) {
+            error=tr("Invalid secondary PCI slot identifier.");
+            return false;
+        }
+        if (slot.physical.bus==Bus::Agp && machine_has_flags(id,MACHINE_AGP_INTERNAL)) {
+            error=tr("This machine uses AGP for onboard graphics and has no AGP slot.");
+            return false;
+        }
+    }
+    if (primary<0 || (count!=primary+secondary && (parsed.riser || count!=primary))) {
+        error=tr("This machine has %1 primary and %2 secondary PCI slots.").arg(primary).arg(secondary);
+        return false;
+    }
+    return true;
+}
+
 // Keep hard contradictions out, including profile-specific width, Pro
-// and voltage restrictions. Missing PCI data is clearly flagged separately.
+// and voltage restrictions. Prefer verified matches during slot assignment.
 enum class Match { No, BusOnly, Verified };
 static Match compatible(const Physical &card, const Physical &socket)
 {
@@ -1097,8 +1238,9 @@ static QString cleanName(QString name)
 }
 }
 
-SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settings(parent)
+SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settings(parent), sli(savedVoodooSli())
 {
+    connect(settings->machine,&SettingsMachine::expansionUnitChanged,this,[this] { rebuildBoards(); });
     setObjectName("settingsExpansion");
     // Only mount the installed pack, never a resource supplied by a VM.
     QString path=QCoreApplication::applicationDirPath();
@@ -1132,7 +1274,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     };
     link(tr("Machine"),"machine",Settings::PAGE_MACHINE);
     link(tr("Input devices"),"input_devices",Settings::PAGE_INPUT);
-    link(tr("Ports (COM && LPT)"),"ports",Settings::PAGE_PORTS);
+    menu->addAction(settingsIcon("ports"),tr("Ports (COM && LPT)…"),this,[this] { settings->openPorts(); });
     menu->addSeparator();
     link(tr("Hard disks"),"hard_disk",Settings::PAGE_HARDDISKS);
     link(tr("Floppy && CD-ROM drives"),"floppy_and_cdrom_drives",Settings::PAGE_FLOPPYCDROM);
@@ -1211,6 +1353,14 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
 #endif
     side->addSpacing(6);
     side->addLayout(actions);
+#ifndef EXPANSION_BLOCK_DIAGRAM
+    preview->connectionText=new QLabel;
+    preview->connectionText->setObjectName("expansionConnection");
+    preview->connectionText->setTextFormat(Qt::PlainText);
+    preview->connectionText->setWordWrap(true);
+    preview->connectionText->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    side->addWidget(preview->connectionText);
+#endif
     side->addStretch();
     status=new QLabel;
     status->setTextFormat(Qt::PlainText);
@@ -1224,8 +1374,8 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     connect(assign,&QPushButton::clicked,this,[this] { editRow(currentRow()); });
     connect(openBoard,&QPushButton::clicked,this,[this] {
         int i=currentRow()-FirstSlot;
-        if (!active && i>=0 && i<layout.connectors.size())
-            tabs->setCurrentIndex(1+hosts.indexOf(layout.connectors[i].id));
+        if (i>=0 && i<board().connectors.size())
+            tabs->setCurrentIndex(1+hosts.indexOf(board().connectors[i].id));
     });
     connect(configure,&QPushButton::clicked,this,[this] {
         if (auto *button=configuration(currentRow())) button->click();
@@ -1281,7 +1431,7 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
     if (!savedPath.isEmpty()) {
         QString error;
         Expansion::Layout parsed;
-        if (Expansion::readLayout(savedPath, machine, parsed, error)) {
+        if (readBoardLayout(savedPath,id,parsed,error)) {
             applyLayout(savedPath, parsed, true);
             return;
         }
@@ -1300,7 +1450,7 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
         const auto path = root + relative;
         QString error;
         Expansion::Layout parsed;
-        if (!root.isEmpty() && QFileInfo::exists(path) && Expansion::readLayout(path, machine, parsed, error)) {
+        if (!root.isEmpty() && QFileInfo::exists(path) && readBoardLayout(path,id,parsed,error)) {
             applyLayout(path, parsed, true);
             return;
         }
@@ -1317,7 +1467,7 @@ void SettingsExpansion::loadLayout()
         return;
     Expansion::Layout parsed;
     QString error;
-    if (!Expansion::readLayout(path, machine, parsed, error)) {
+    if (!readBoardLayout(path,settings->currentMachine(),parsed,error)) {
         QMessageBox::warning(this, tr("Expansion layout"), error);
         return;
     }
@@ -1349,19 +1499,30 @@ void SettingsExpansion::applyLayout(const QString &path, const Expansion::Layout
         auto load=[&](const QString &id) {
             const QByteArray value(config_get_string(section().constData(), allocationKey(id).constData(), nullptr));
             const auto chunks = value.split('|');
-            if (chunks.size() == 2 && !chunks.first().isEmpty() && !chunks.last().isEmpty())
-                assignments.insert(id, {chunks.first(), QString::fromUtf8(chunks.last())});
+            const bool partner=chunks.size()==3 && chunks.first()==voodooControl && chunks.last()=="2";
+            if ((chunks.size()==2 || partner) && !chunks.first().isEmpty() && !chunks[1].isEmpty())
+                assignments.insert(id, {chunks.first(), QString::fromUtf8(chunks[1]), partner});
         };
         for (const auto &slot : layout.connectors) load(slot.id);
-        for (const auto &slot : layout.connectors) {
+        const auto fixed=fixedPciBoard(settings->currentMachine(),layout);
+        for (const auto &slot : fixed.connectors) load(slot.id);
+        for (const auto &slot : layout.host().connectors) {
             const auto code=assignments.value(slot.id).control;
-            if (extender(code))
-                {
-                    const auto downstream=backplane(code==pciBridge,slot.physical);
-                    for (const auto &child : downstream.connectors) load(child.id);
-                }
+            if (!extender(code)) continue;
+            const auto downstream=backplane(code,slot.physical);
+            for (const auto &child : downstream.connectors)
+                if (child.fixedCard.isEmpty()) load(child.id);
         }
         savedAssignments = assignments;
+    }
+    // Intel's XT installation instructions allow slots 5 and 6. Preserve
+    // a saved card in slot 5 by using 6 when it is free.
+    if (machine=="ibmxt_inboard386" && layout.connectors.size()>=6) {
+        const int index=assignments.contains(layout.connectors[4].id) &&
+                        !assignments.contains(layout.connectors[5].id) ? 5 : 4;
+        auto &slot=layout.connectors[index];
+        slot.fixedCard=tr("Intel Inboard 386/PC");
+        assignments.remove(slot.id);
     }
     rebuildBoards();
 }
@@ -1377,8 +1538,11 @@ QString SettingsExpansion::assignedName(const QString &slot) const
         const auto key=QString::fromLatin1(a.control);
         if (control.single) {
             auto *check=settings->findChild<QCheckBox *>(key);
-            if ((check ? check->isChecked() : control.configured!=0) && a.card==QString::fromUtf8(control.single->internal_name))
-                return check ? check->text().remove('&') : cleanName(QString::fromUtf8(control.single->name));
+            if ((check ? check->isChecked() : control.configured!=0) && a.card==QString::fromUtf8(control.single->internal_name)) {
+                const auto name=check ? check->text().remove('&') : cleanName(QString::fromUtf8(control.single->name));
+                if (control.single==&voodoo_device && sli) return tr("%1 (SLI)").arg(name);
+                return a.sliPartner ? QString() : name;
+            }
             return {};
         }
         auto *combo=settings->findChild<QComboBox *>(key);
@@ -1389,23 +1553,81 @@ QString SettingsExpansion::assignedName(const QString &slot) const
     return {};
 }
 
+bool SettingsExpansion::accepts5161(int row) const
+{
+    const auto &slot=layout.connectors[row];
+    // The 5160's eighth slot requires a card-select response. The
+    // extender does not supply it. The XT Model 286 is a 5162.
+    const bool xt=machine=="ibmxt" || machine=="ibmxt86" || machine=="ibmxt_inboard386";
+    return !(xt && row==7) && slot.fixedCard.isEmpty() &&
+           Expansion::fits({Bus::Isa,8},slot.physical);
+}
+
+void SettingsExpansion::sync5161()
+{
+    // The machine option controls presence. The layout only stores where
+    // the extender and its downstream cards were last installed.
+    const auto unit=settings->machine->expansionUnit();
+    const bool enabled=unit==SettingsMachine::ExpansionUnit::Enabled;
+    bool installed=false;
+    QString host;
+    int best=0;
+    for (int i=0;i<layout.connectors.size();++i) {
+        const auto &slot=layout.connectors[i];
+        const auto code=assignments.value(slot.id).control;
+        if (code==ibm5161) {
+            assignments.remove(slot.id);
+            installed=true;
+        }
+        if (!enabled || !accepts5161(i) || (extender(code) && code!=ibm5161)) continue;
+        // Prefer a saved location, then a free 8-bit slot. If full, the
+        // displaced card stays configured and syncDevices rehomes it.
+        const int rank=code==ibm5161 ? 5 : (code.isEmpty() ? 3 : 1)+(slot.physical.width==8);
+        if (rank>best) {
+            host=slot.id;
+            best=rank;
+        }
+    }
+    if (!host.isEmpty()) {
+        assignments.insert(host,{ibm5161,QString::fromLatin1(ibm5161)});
+    } else if (installed || unit!=SettingsMachine::ExpansionUnit::Unsupported) {
+        for (int i=1;i<=7;++i) assignments.remove("secondary.5161."+QString::number(i));
+    }
+}
+
 void SettingsExpansion::rebuildBoards(int preferred)
 {
+    sync5161();
     QSignalBlocker block(tabs);
     preview->layout=nullptr;
     while (tabs->count()) tabs->removeTab(0);
-    tabs->addTab(settingsIcon("machine"),tr("Motherboard"));
     children.clear();
     hosts.clear();
-    int n=0;
-    for (const auto &slot : layout.connectors) {
-        ++n;
+    const int machineId=settings->currentMachine();
+    auto fixed=fixedPciBoard(machineId,layout);
+    tabs->addTab(settingsIcon("machine"),tr("Motherboard"));
+    const int primary=machine_get_pci_slot_count(machineId,0);
+    const int secondary=machine_get_pci_slot_count(machineId,1);
+    auto &host=layout.riser ? fixed : layout;
+    if (secondary>0) {
+        int pci=0, other=primary+secondary;
+        for (auto &slot : host.connectors)
+            slot.number=slot.physical.bus==Bus::Pci ? ++pci : ++other;
+    }
+    if (!fixed.connectors.isEmpty()) {
+        children.append(fixed);
+        hosts.append(QString());
+        tabs->addTab(settingsIcon("isa_memory"),layout.riser ? tr("PCI / ISA riser") : tr("Secondary PCI"));
+    }
+    for (int i=0;i<host.connectors.size();++i) {
+        const auto &slot=host.connectors[i];
         auto code=assignments.value(slot.id).control;
         if (!extender(code)) continue;
-        bool pci=code==pciBridge;
-        children.append(backplane(pci,slot.physical));
+        children.append(backplane(code,slot.physical));
         hosts.append(slot.id);
-        tabs->addTab(settingsIcon("isa_memory"),pci ? tr("PCI bridge · Slot %1").arg(n) : tr("ISA riser · Slot %1").arg(n));
+        const auto label=code==pciBridge ? tr("PCI bridge · Slot %1") :
+                         code==ibm5161 ? tr("IBM 5161 · Slot %1") : tr("ISA riser · Slot %1");
+        tabs->addTab(settingsIcon("isa_memory"),label.arg(host.slotNumber(i)));
     }
     preferred=std::clamp(preferred,0,int(children.size()));
     tabs->setCurrentIndex(preferred);
@@ -1418,6 +1640,10 @@ void SettingsExpansion::showBoard(int index)
     active=index;
     preview->layout=nullptr;
     preview->hovered=-1;
+#ifndef EXPANSION_BLOCK_DIAGRAM
+    preview->clearConnection();
+    preview->chipAreas.clear();
+#endif
     preview->selected=-1;
     tabs->setVisible(tabs->count()>1);
     boardGroup->setTitle(tabs->count()>1 ? tr("Boards") : tr("Motherboard"));
@@ -1428,25 +1654,56 @@ void SettingsExpansion::showBoard(int index)
 // their device controls. Explicit allocations always precede automatic ones.
 void SettingsExpansion::syncDevices()
 {
-    QVector<Slot> all=layout.connectors;
-    for (const auto &child : children) all+=child.connectors;
-    QSet<QByteArray> used;
+    QVector<Slot> all;
+    for (const auto &slot : layout.connectors)
+        if (slot.fixedCard.isEmpty()) all.append(slot);
+    for (const auto &child : children)
+        for (const auto &slot : child.connectors)
+            if (slot.fixedCard.isEmpty()) all.append(slot);
+    // Both PCI cards belong to one device and share a single Display control.
+    // Keep the partner distinct even if it precedes the original slot.
+    QSet<QPair<QByteArray,bool>> used;
     QSet<QString> shared;
+    const auto voodoo=QString::fromUtf8(voodoo_device.internal_name);
+    const auto voodooCard=Expansion::cardPhysical(voodoo,voodoo_device.flags,layout.cardProfiles.value(voodoo));
     for (const auto &slot : all) {
         auto a=assignments.value(slot.id);
         if (a.control.isEmpty()) continue;
-        if (used.contains(a.control) || assignedName(slot.id).isEmpty() ||
+        if (used.contains({a.control,a.sliPartner}) || assignedName(slot.id).isEmpty() ||
+            (a.control==voodooControl && compatible(voodooCard,slot.physical)==Match::No) ||
             (!slot.bay.isEmpty() && shared.contains(slot.bay))) {
             assignments.remove(slot.id);
             continue;
         }
-        used.insert(a.control);
+        used.insert({a.control,a.sliPartner});
         if (!slot.bay.isEmpty()) shared.insert(slot.bay);
     }
-    int machineId=settings->currentMachine();
+    auto place=[&](const Physical &card,const Assignment &a) {
+        if (used.contains({a.control,a.sliPartner})) return true;
+        const Slot *best=nullptr;
+        int rank=0;
+        for (const auto &slot : all) {
+            if (assignments.contains(slot.id) || shared.contains(slot.bay)) continue;
+            auto match=compatible(card,slot.physical);
+            if (match==Match::No) continue;
+            int value=(match==Match::Verified ? 4 : 1)+(card.bus==slot.physical.bus ? 2 : 0)+(card.width==slot.physical.width ? 1 : 0);
+            if (value>rank) { rank=value; best=&slot; }
+        }
+        if (!best) return false;
+        assignments.insert(best->id,a);
+        if (!best->bay.isEmpty()) shared.insert(best->bay);
+        return true;
+    };
     unplaced.clear();
-    for (const auto &control : cardControls(machineId)) {
-        if (used.contains(control.name)) continue;
+    missingSliSlot=false;
+    for (const auto &control : cardControls(settings->currentMachine())) {
+        if (sli && control.single==&voodoo_device) {
+            auto *check=settings->findChild<QCheckBox *>(voodooControl);
+            if (check ? check->isChecked() : control.configured!=0)
+                missingSliSlot=!place(voodooCard,{control.name,voodoo}) || !place(voodooCard,{control.name,voodoo,true});
+            continue;
+        }
+        if (used.contains({control.name,false})) continue;
         auto name=QString::fromLatin1(control.name);
         auto *combo=settings->findChild<QComboBox *>(name);
         auto *check=settings->findChild<QCheckBox *>(name);
@@ -1455,24 +1712,36 @@ void SettingsExpansion::syncDevices()
         if (!dev || !dev->internal_name || (dev->flags & DEVICE_ONBOARD)) continue;
         QString id=QString::fromUtf8(dev->internal_name);
         const auto card=Expansion::cardPhysical(id,dev->flags,layout.cardProfiles.value(id));
-        if (card.bus==Bus::Unknown) continue;
-        QString best;
-        int rank=0;
-        for (const auto &slot : all) {
-            if (assignments.contains(slot.id) || shared.contains(slot.bay)) continue;
-            auto match=compatible(card,slot.physical);
-            if (match==Match::No) continue;
-            int value=(match==Match::Verified ? 4 : 1)+(card.bus==slot.physical.bus ? 2 : 0)+(card.width==slot.physical.width ? 1 : 0);
-            if (value>rank) { rank=value; best=slot.id; }
-        }
-        if (best.isEmpty()) {
+        if (card.bus!=Bus::Unknown && !place(card,{control.name,id}))
             unplaced.append(combo ? cleanName(combo->currentText()) : check ? check->text() : cleanName(QString::fromUtf8(dev->name)));
-            continue;
-        }
-        assignments.insert(best,{control.name,id});
-        for (const auto &slot : all)
-            if (slot.id==best && !slot.bay.isEmpty()) shared.insert(slot.bay);
     }
+}
+
+QString SettingsExpansion::sliLink(const QString &slot) const
+{
+    for (int i=0;i<=children.size();++i) {
+        const auto &other=i ? children.at(i-1) : layout;
+        for (int j=0;j<other.connectors.size();++j) {
+            const auto &id=other.connectors.at(j).id;
+            if (id!=slot && assignments.value(id).control==voodooControl)
+                return tr("SLI partner on %1, slot %2. Both cards share the same settings.").arg(tabs->tabText(i)).arg(other.slotNumber(j));
+        }
+    }
+    return tr("SLI partner missing");
+}
+
+bool SettingsExpansion::validateSlots()
+{
+    if (!sli) return true;
+    syncDevices();
+    if (!missingSliSlot || (!layoutError.isEmpty() && sli==savedVoodooSli())) return true;
+    QMessageBox warning(QMessageBox::Warning,tr("Voodoo SLI"),
+        tr("Voodoo SLI requires two compatible PCI slots. Free a slot or turn off SLI in the Voodoo settings."),
+        QMessageBox::Cancel,settings);
+    auto *display=warning.addButton(tr("Display settings…"),QMessageBox::ActionRole);
+    warning.exec();
+    if (warning.clickedButton()==display) settings->showPage(Settings::PAGE_DISPLAY);
+    return false;
 }
 
 QPushButton *SettingsExpansion::configuration(int row) const
@@ -1495,6 +1764,53 @@ QPushButton *SettingsExpansion::configuration(int row) const
     }
     return nullptr;
 }
+bool SettingsExpansion::selectManagerDevice(const QString &target, const QByteArray &control)
+{
+    auto select = [this](int boardIndex, int row) {
+        tabs->setCurrentIndex(boardIndex);
+        selectRow(row);
+        preview->setFocus(Qt::OtherFocusReason);
+        return true;
+    };
+    if (target == "Machine")
+        return select(0, -1);
+
+    if (target == "CPU" || target == "Memory") {
+        const bool memory = target == "Memory";
+#ifdef EXPANSION_BLOCK_DIAGRAM
+        return select(0, memory ? MemoryRow : CpuRow);
+#else
+        for (int i = 0; i < layout.components.size(); ++i) {
+            if (memory ? layout.components[i].type == Expansion::Part::Memory : i == preview->primary)
+                return select(0, FirstSlot + layout.connectors.size() + i);
+        }
+        return false;
+#endif
+    }
+
+    if (control.isEmpty())
+        return false;
+    // The configuration control identifies the instance even for two identical cards.
+    for (int b = 0; b <= children.size(); ++b) {
+        const auto &board = b ? children.at(b - 1) : layout;
+        for (int i = 0; i < board.connectors.size(); ++i) {
+            const auto card = assignments.value(board.connectors[i].id);
+            if (card.control == control && !card.sliPartner)
+                return select(b, FirstSlot + i);
+        }
+#ifndef EXPANSION_BLOCK_DIAGRAM
+        if (control.startsWith("comboBoxSCSI")) {
+            const int index = control.mid(sizeof("comboBoxSCSI") - 1).toInt() - 1;
+            if (index >= 0 && index < 4 && settings->currentScsiCard(index) == SCSI_CARD_INTERNAL)
+                for (int i = 0; i < board.components.size(); ++i)
+                    if (board.components[i].kind == "onboard_scsi")
+                        return select(b, FirstSlot + board.connectors.size() + i);
+        }
+#endif
+    }
+    return false;
+}
+
 void SettingsExpansion::selectRow(int row)
 {
     if (row<0 || row>=preview->tips.size())
@@ -1504,8 +1820,8 @@ void SettingsExpansion::selectRow(int row)
     if (row<0) {
         noteIcon->setPixmap(settingsIcon(active ? "isa_memory" : "machine").pixmap(24,24));
         noteTitle->setText(active ? tabs->tabText(active) : tr("System"));
-        noteValue->setText(active ? adapterName(assignments.value(hosts[active-1]).control) : preview->captions.value(CpuRow));
-        description->setText(active ? tr("Motherboard slot %1").arg(hostSlot())
+        noteValue->setText(active ? boardName() : preview->captions.value(CpuRow));
+        description->setText(active ? upstreamDescription()
                                     : tr("Memory: %1").arg(preview->captions.value(MemoryRow)));
         for (auto *button : {assign,configure,openBoard,preview->toggleSocket})
             if (button) button->hide();
@@ -1518,15 +1834,15 @@ void SettingsExpansion::selectRow(int row)
     configure->setVisible(slot && !a.control.isEmpty() && !extender(a.control));
     configure->setEnabled(false);
     openBoard->setVisible(extender(a.control));
-    assign->setVisible(true);
-    assign->setEnabled(!slot || layoutError.isEmpty());
+    assign->setVisible(!slot || board().connectors[i].fixedCard.isEmpty());
+    assign->setEnabled(!slot || (layoutError.isEmpty() && !occupiedBay(board().connectors[i])));
     assign->setText(!slot ? tr("Change…") : a.control.isEmpty() ? tr("Add card…") : tr("Change card…"));
     QString icon="machine";
     if (row<FirstSlot) {
         noteTitle->setText(row==CpuRow ? tr("Processor") : tr("System memory"));
         if (row==MemoryRow) icon="memory_module";
     } else if (slot) {
-        noteTitle->setText(tr("Slot %1 · %2").arg(i+1).arg(Expansion::slotName(board().connectors[i])));
+        noteTitle->setText(tr("Slot %1 · %2").arg(board().slotNumber(i)).arg(Expansion::slotName(board().connectors[i])));
         icon="isa_memory";
         if (!a.control.isEmpty() && !extender(a.control)) {
             for (const auto &c : cardControls(settings->currentMachine())) {
@@ -1553,6 +1869,8 @@ void SettingsExpansion::selectRow(int row)
         bool cpu=part.type==Expansion::Part::Cpu;
         bool ram=part.type==Expansion::Part::Memory;
         noteTitle->setText(cpu ? tr("Processor") : ram ? tr("System memory") :
+            part.kind=="pci_bridge" ? tr("PCI bridge") : part.kind=="onboard_scsi" ? tr("SCSI controller") :
+            part.kind=="riser_socket" ? tr("Riser connector") :
             part.type==Expansion::Part::Chip ? tr("Integrated circuit") :
             part.type==Expansion::Part::Port ? tr("Rear I/O") : tr("Board component"));
         icon=b.icon;
@@ -1566,6 +1884,8 @@ void SettingsExpansion::selectRow(int row)
         assign->setText(cpu || ram ? tr("Change…") : tr("Settings…"));
 #endif
     }
+    if (row>=preview->blockStart() && preview->blocks[row-preview->blockStart()].page==Settings::PAGE_EXPANSION)
+        assign->setText(!active || (layout.riser && !fixedBridgeActive()) ? tr("View riser") : tr("View motherboard"));
     noteIcon->setPixmap(settingsIcon(icon).pixmap(24,24));
     noteValue->setText(preview->captions.value(row));
     description->setText(preview->tips.value(row));
@@ -1609,12 +1929,18 @@ void SettingsExpansion::refresh()
             break;
         }
     }
+    auto memoryType = [](const QString &kind) {
+        if (kind == "ram_simm72") return tr("72-pin SIMM");
+        if (kind == "ram_simm30") return tr("30-pin SIMM");
+        if (kind == "ram_dip_socket") return tr("DIP");
+        return kind.mid(4).toUpper().replace('_', ' ');
+    };
     QStringList memoryTypes;
     QString socket;
     for (const auto &part : layout.components) {
         if (part.type==Expansion::Part::Memory) {
             ++preview->memoryCount;
-            QString name=part.kind.mid(4).toUpper();
+            const auto name = memoryType(part.kind);
             if (!memoryTypes.contains(name)) memoryTypes.append(name);
         }
         if (part.type==Expansion::Part::Cpu && socket.isEmpty()) socket=part.label;
@@ -1624,22 +1950,55 @@ void SettingsExpansion::refresh()
     preview->captions << cpu << ram;
     preview->tips << socket
                   << (preview->memoryCount ? tr("%1 sockets · %2").arg(preview->memoryCount).arg(memoryTypes.join(" / ")) : QString());
-    int filled=0;
+    int filled=0, positions=0;
+    QSet<QString> sharedBays;
     for (const auto &slot : board().connectors) {
         auto a=assignments.value(slot.id);
-        auto name=assignedName(slot.id);
+        auto name=slot.fixedCard.isEmpty() ? assignedName(slot.id) : slot.fixedCard;
         if (!name.isEmpty()) ++filled;
-        auto color=name.isEmpty()?QColor():extender(a.control)?QColor(20,128,134):assignmentColor(a.control);
+        if (slot.bay.isEmpty() || !sharedBays.contains(slot.bay)) ++positions;
+        if (!slot.bay.isEmpty()) sharedBays.insert(slot.bay);
+        const bool adapter=extender(a.control) || !slot.fixedCard.isEmpty();
+        auto color=name.isEmpty() ? QColor() : adapter ? QColor(20,128,134) : assignmentColor(a.control);
         preview->occupied.append(color);
-        preview->captions.append(name.isEmpty() ? tr("Empty slot") : name);
+        const int blocked=occupiedBay(slot);
+        preview->captions.append(blocked ? tr("Position in use by slot %1").arg(blocked)
+                                       : name.isEmpty() ? tr("Empty slot") : name);
         QStringList details;
+        if (sli && a.control==voodooControl) details << sliLink(slot.id);
         if (a.control==isaRiser) details << tr("8 ISA slots");
+        if (a.control==ibm5161) details << tr("Extender card · 7 usable 8-bit ISA slots on the expansion unit");
+        if (!slot.fixedCard.isEmpty())
+            details << (active ? tr("Slot 8 is reserved for the receiver card.") : tr("This processor board is part of the selected machine."));
         if (a.control==pciBridge) details << tr("9 PCI slots");
-        if (active) details << tr("Motherboard slot %1").arg(hostSlot());
-        if (!slot.bay.isEmpty()) details << tr("Shared chassis position");
+        if (active && !fixedBridgeActive()) details << upstreamDescription();
+        if (slot.physical.bus==Bus::Pci && (!active || fixedBridgeActive())) {
+            const int primary=machine_get_pci_slot_count(id,0);
+            const bool secondary=slot.number>primary && primary>=0;
+            const int index=slot.number-1-(secondary ? primary : 0);
+            const int device=machine_get_pci_slot_device(id,secondary,index);
+            if (device>=0) {
+                details << (secondary ? tr("Secondary PCI · 21152 bridge") : tr("Primary PCI"));
+                details << tr("PCI device 0x%1").arg(device,2,16,QChar('0'));
+            }
+        }
+        if (!slot.bay.isEmpty() && !blocked) {
+            for (int j=0;j<board().connectors.size();++j) {
+                const auto &other=board().connectors[j];
+                if (other.bay==slot.bay && other.id!=slot.id)
+                    details << tr("Shares a position with slot %1.").arg(board().slotNumber(j));
+            }
+        }
         const auto tip=details.join('\n');
         preview->tips.append(tip);
     }
+    auto scsiDescription=[&] {
+        const auto state=settings->currentScsiCard(0)==SCSI_CARD_INTERNAL ? tr("Enabled") : tr("Disabled");
+        const int address=onboardPciDevice(id,true,PCI_CARD_SCSI);
+        if (address>=0)
+            return tr("Onboard SCSI · Secondary PCI device 0x%1 · %2").arg(address,2,16,QChar('0')).arg(state);
+        return tr("Onboard SCSI · %1").arg(state);
+    };
 #ifndef EXPANSION_BLOCK_DIAGRAM
     QString chipset=tr("System logic");
     if (const char *name=machine_chipset_description(id))
@@ -1663,9 +2022,25 @@ void SettingsExpansion::refresh()
         } else if (part.type==Part::Memory) {
             icon="memory_module";
             help=preview->tips[MemoryRow];
-            label=part.label+" · "+ram+" "+tr("total");
+            const auto name = part.label == QString(k).replace('_', ' ') ? memoryType(k) : part.label;
+            label = tr("%1 · %2 total").arg(name, ram);
+        } else if (k=="riser_socket" && layout.riser) {
+            label=tr("PCI / ISA riser");
+            help=tr("DEC 21152 PCI bridge");
+            icon="isa_memory";
+            page=Settings::PAGE_EXPANSION;
+        } else if (k=="pci_bridge") {
+            help=tr("Primary PCI device 0x%1").arg(onboardPciDevice(id,false,PCI_CARD_BRIDGE),2,16,QChar('0'));
+            if (active) page=Settings::PAGE_EXPANSION;
+        } else if (k=="onboard_scsi") {
+            icon="scsi_controllers";
+            help=scsiDescription();
+            const auto package=preview->boardArt.package(part);
+            if (package.pins>0)
+                help+=QStringLiteral("\n%1-%2").arg(package.form.toUpper()).arg(package.pins);
+            page=Settings::PAGE_STORAGE;
         } else if (active && part.type==Part::Chip) {
-            help=tr("Motherboard slot %1").arg(hostSlot());
+            help=upstreamDescription();
             page=Settings::PAGE_EXPANSION;
         } else if (part.type==Part::Battery) {
             label=tr("CMOS battery");
@@ -1678,7 +2053,11 @@ void SettingsExpansion::refresh()
         blocks.append({label,help,icon,page});
     }
 #else
-    if (active) {
+    if (fixedBridgeActive()) {
+        blocks.append({board().components.first().label,upstreamDescription(),tr("Upstream"),Settings::PAGE_EXPANSION});
+        if (!layout.riser && board().components.size()>1)
+            blocks.append({board().components.last().label,scsiDescription(),"scsi_controllers",Settings::PAGE_STORAGE});
+    } else if (active) {
         if (assignments.value(hosts[active-1]).control==pciBridge)
             blocks.append({"DEC 21150",tr("The bridge links this secondary PCI bus to the motherboard. Interrupts rotate across the downstream slots."),tr("Upstream")});
         blocks.append({tr("Host slot %1").arg(hostSlot()),tr("Return to the motherboard to inspect the upstream connector and its other devices."),"machine",Settings::PAGE_EXPANSION});
@@ -1694,7 +2073,11 @@ void SettingsExpansion::refresh()
         blocks.append({tr("System BIOS"),tr("Firmware performs the power-on self-test, initializes hardware and starts the boot loader. Machine options control available firmware revisions."),"machine",Settings::PAGE_MACHINE});
         if (machine_has_flags(id,MACHINE_IDE_PRI))
             blocks.append({tr("IDE / ATAPI"),tr("The IDE controller connects drives and ATAPI devices. Each channel accepts a master and a slave.")+"\n\n"+tr("Channels: %1").arg(machine_has_flags(id,MACHINE_IDE_SEC)?2:1),"hard_disk",Settings::PAGE_HARDDISKS});
-        if (machine_has_flags(id,MACHINE_SCSI))
+        if (layout.riser)
+            blocks.append({tr("PCI / ISA riser"),tr("DEC 21152 PCI bridge"),"isa_memory",Settings::PAGE_EXPANSION});
+        if (machine_has_flags(id,MACHINE_SCSI) && children.isEmpty() && machine_get_pci_slot_count(id,1)>0)
+            blocks.append({tr("SCSI"),scsiDescription(),"scsi_controllers",Settings::PAGE_STORAGE});
+        else if (machine_has_flags(id,MACHINE_SCSI) && machine_get_pci_slot_count(id,1)<=0)
             blocks.append({tr("SCSI"),dev(machine_get_scsi_device(id),tr("Onboard SCSI"))+"\n\n"+tr("SCSI attaches multiple drives using distinct target IDs."),"scsi_controllers",Settings::PAGE_HARDDISKS});
         if (machine_has_flags(id,MACHINE_FDC))
             blocks.append({tr("Floppy"),tr("The floppy controller handles drive selection, head positioning and sector transfers."),"floppy_and_cdrom_drives",Settings::PAGE_FLOPPYCDROM});
@@ -1716,21 +2099,56 @@ void SettingsExpansion::refresh()
         preview->captions.append(b.label);
         preview->tips.append(b.detail);
     }
-    auto title=active ? adapterName(assignments.value(hosts[active-1]).control) : text("comboBoxMachine");
-    summary->setText(tr("%1   ·   %2 of %3 slots occupied").arg(title).arg(filled).arg(board().connectors.size()));
+    auto title=active ? boardName() : text("comboBoxMachine");
+    const auto count=positions==board().connectors.size() ? tr("%1   ·   %2 of %3 slots occupied")
+                                                         : tr("%1   ·   %2 of %3 positions occupied");
+    summary->setText(positions ? count.arg(title).arg(filled).arg(positions) : title);
     QStringList warnings;
     if (!active && schematic) warnings << tr("Estimated layout");
     if (!layoutError.isEmpty()) warnings << layoutError;
+    if (settings->machine->expansionUnit()==SettingsMachine::ExpansionUnit::Enabled) {
+        if (std::none_of(hosts.cbegin(),hosts.cend(),[this](const QString &id) { return assignments.value(id).control==ibm5161; }))
+            warnings << tr("No compatible slot for the IBM 5161 extender.");
+        if (machine=="ibmxt_inboard386")
+            warnings << tr("With the Inboard 386/PC installed, the XT BIOS may report error 1801. Press F1 to continue.");
+        if (machine=="ibmpc" || machine=="ibmpc82") {
+            const auto *dev=machine_get_device(id);
+            const QByteArray bios=config_get_string(dev->name,"bios",nullptr);
+            if ((bios.isEmpty() && machine=="ibmpc") || (bios.startsWith("ibm5150_") && bios!="ibm5150_1501476"))
+                warnings << tr("The IBM 5161 requires the 27 October 1982 IBM 5150 BIOS. Select the 1982 IBM PC and BIOS revision 1501476.");
+        }
+    }
+    if (missingSliSlot) warnings << tr("Voodoo SLI requires two compatible PCI slots.");
     if (!unplaced.isEmpty()) warnings << tr("No compatible slot: %1").arg(unplaced.join(", "));
     status->setText(warnings.join("\n"));
     status->setVisible(!warnings.isEmpty());
     selectRow(currentRow());
 }
 
+bool SettingsExpansion::fixedBridgeActive() const
+{
+    return active && hosts[active-1].isEmpty();
+}
+
+QString SettingsExpansion::boardName() const
+{
+    if (fixedBridgeActive() && layout.riser) return tr("PCI / ISA riser · DEC 21152");
+    return fixedBridgeActive() ? tr("%1 PCI bridge").arg(board().components.first().label)
+                               : adapterName(assignments.value(hosts[active-1]).control);
+}
+
+QString SettingsExpansion::upstreamDescription() const
+{
+    return fixedBridgeActive() ? tr("Built-in bridge · Primary PCI device 0x%1")
+                                    .arg(onboardPciDevice(settings->currentMachine(),false,PCI_CARD_BRIDGE),2,16,QChar('0'))
+                               : tr("Motherboard slot %1").arg(hostSlot());
+}
+
 int SettingsExpansion::hostSlot() const
 {
-    for (int i=0;i<layout.connectors.size();++i)
-        if (layout.connectors[i].id==hosts.value(active-1)) return i+1;
+    const auto &host=layout.riser ? children.first() : layout;
+    for (int i=0;i<host.connectors.size();++i)
+        if (host.connectors[i].id==hosts.value(active-1)) return host.slotNumber(i);
     return 0;
 }
 
@@ -1749,7 +2167,9 @@ void SettingsExpansion::editRow(int row)
         }
 #endif
         auto page=preview->blocks[row-preview->blockStart()].page;
-        if (page==Settings::PAGE_EXPANSION) tabs->setCurrentIndex(0);
+        if (page==Settings::PAGE_EXPANSION) tabs->setCurrentIndex(layout.riser && !fixedBridgeActive() ? 1 : 0);
+        else if (page==Settings::PAGE_PORTS)
+            settings->openPorts(preview->blocks[row-preview->blockStart()].icon=="usb_port" ? "tabUsb" : "tabParallel");
         else if (page>=0) settings->showPage(page);
     } else if (row>=FirstSlot && layoutError.isEmpty()) chooseCard(row-FirstSlot);
 }
@@ -1866,7 +2286,6 @@ struct Choice {
     QString category,icon,id,title,bus;
     QVariant value;
     bool installed=false;
-    bool partial=false;
     QString replacesPrimary;
 };
 
@@ -1918,17 +2337,14 @@ public:
         list->setSortingEnabled(true);
         list->sortItems(0,Qt::AscendingOrder);
         items->addWidget(list,1);
-        auto *help=new QLabel;
-        help->setMinimumHeight(fontMetrics().height()*3);
-        help->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        help->setWordWrap(true);
-        items->addWidget(help);
+        auto *empty=new QLabel(choices.isEmpty() ? tr("No cards available for this slot.") : tr("No matching cards."));
+        empty->setWordWrap(true);
+        items->addWidget(empty);
         line->addLayout(items,1);
         page->addLayout(line,1);
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Cancel);
         auto *apply=buttons->addButton(replacing?tr("Change card"):tr("Add card"),QDialogButtonBox::AcceptRole);
         apply->setObjectName("expansionApply");
-        apply->setDefault(true);
         if (replacing) {
             auto *remove=buttons->addButton(tr("Remove card"),QDialogButtonBox::DestructiveRole);
             remove->setObjectName("expansionRemove");
@@ -1941,8 +2357,8 @@ public:
         for (const auto &c : choices) {
             if (!c.replacesPrimary.isEmpty() && graphics.isEmpty()) {
                 graphics=c.category;
-                role->addItem(tr("Additional graphics adapter"));
-                role->addItem(tr("Replace primary · %1").arg(c.replacesPrimary));
+                role->addItem(tr("Additional graphics adapter"),false);
+                role->addItem(tr("Replace primary · %1").arg(c.replacesPrimary),true);
             }
             if (!groups.contains(c.category)) {
                 groups.append(c.category);
@@ -1951,33 +2367,27 @@ public:
             }
             if (c.installed && replacing) initial=groups.indexOf(c.category);
         }
+        if (!graphics.isEmpty() && std::none_of(choices.cbegin(),choices.cend(),[&](const Choice &c) {
+            return c.category==graphics && c.replacesPrimary.isEmpty();
+        })) {
+            role->removeItem(0);
+            role->setEnabled(false);
+        }
         // Search in the selected family. No flat cross-category list.
         auto update=[=,&choices] {
             auto *item=list->currentItem();
             choice=item ? item->data(0,Qt::UserRole).toInt() : -1;
             apply->setEnabled(choice>=0 && !(replacing && choices[choice].installed));
-            apply->setText(replacing ? tr("Change card") : tr("Add card"));
-            if (choice<0) {
-                help->setText(choices.isEmpty()?tr("No available device fits this slot on the selected machine."):tr("No matching cards in this category."));
-                return;
-            }
-            const auto &c=choices[choice];
-            QString info=c.installed?tr("Currently installed."):tr("Compatible with this slot.");
-            if (c.partial) info=tr("86Box supports this bus. The physical width or voltage key is unverified.");
-            if (c.binding==pciBridge) info=tr("Uses this PCI slot and adds a separate board with nine PCI slots.");
-            if (c.binding==isaRiser) info=tr("Uses this ISA slot and adds a passive eight-slot riser sharing the host bus.");
-            if (!c.replacesPrimary.isEmpty()) {
-                info=tr("Replaces %1 as the primary display adapter.").arg(c.replacesPrimary);
-                apply->setText(tr("Replace primary"));
-            }
-            help->setText(c.title+"\n"+info);
+            apply->setDefault(true);
+            const bool replacePrimary=choice>=0 && !choices[choice].replacesPrimary.isEmpty();
+            apply->setText(replacePrimary ? tr("Replace primary") : replacing ? tr("Change card") : tr("Add card"));
         };
         auto refill=[=,&choices] {
             QSignalBlocker block(list);
             list->clear();
             const bool showRole=!graphics.isEmpty() && categories->currentItem() && categories->currentItem()->text()==graphics;
             role->setVisible(showRole);
-            const bool primary=showRole && role->currentIndex()==1;
+            const bool primary=showRole && role->currentData().toBool();
             QTreeWidgetItem *selected=nullptr;
             list->setSortingEnabled(false);
             for (int i=0;i<choices.size();++i) {
@@ -1996,6 +2406,7 @@ public:
             }
             list->setSortingEnabled(true);
             list->setCurrentItem(selected?selected:list->topLevelItem(0));
+            empty->setVisible(list->topLevelItemCount()==0);
             update();
         };
         connect(list,&QTreeWidget::currentItemChanged,this,update);
@@ -2022,20 +2433,33 @@ void SettingsExpansion::ensureCardPages()
         settings->ensurePage(page);
 }
 
+int SettingsExpansion::occupiedBay(const Expansion::Slot &slot) const
+{
+    if (slot.bay.isEmpty()) return 0;
+    auto find=[&](const Expansion::Layout &candidate) {
+        for (int i=0;i<candidate.connectors.size();++i) {
+            const auto &other=candidate.connectors[i];
+            if (other.bay==slot.bay && slot.id!=other.id && assignments.contains(other.id))
+                return candidate.slotNumber(i);
+        }
+        return 0;
+    };
+    if (int number=find(layout)) return number;
+    for (const auto &child : children)
+        if (int number=find(child)) return number;
+    return 0;
+}
+
 void SettingsExpansion::chooseCard(int row)
 {
     if (row<0 || row>=board().connectors.size()) return;
+    if (!board().connectors[row].fixedCard.isEmpty()) return;
     ensureCardPages();
     syncDevices();
     Slot slot=board().connectors[row];
     auto old=assignments.value(slot.id);
 
-    if (!slot.bay.isEmpty())
-        for (const auto &other : board().connectors)
-            if (other.bay==slot.bay && slot.id!=other.id && assignments.contains(other.id)) {
-                QMessageBox::information(this,tr("Shared position"),tr("Remove the card from the other connector in this position first."));
-                return;
-            }
+    if (occupiedBay(slot)) return;
     if (extender(old.control)) {
         const auto &child=children.at(hosts.indexOf(slot.id));
         for (const auto &s : child.connectors)
@@ -2066,20 +2490,25 @@ void SettingsExpansion::chooseCard(int row)
             if (!dev || !dev->internal_name) continue;
             const QString id=QString::fromUtf8(dev->internal_name);
             auto physical=Expansion::cardPhysical(id,dev->flags,layout.cardProfiles.value(id));
-            auto match=compatible(physical,slot.physical);
-            if (match==Match::No) continue;
+            if (compatible(physical,slot.physical)==Match::No) continue;
             if (replacePrimary && i==combo->currentIndex()) continue;
             const auto signature=(replacePrimary ? QStringLiteral("primary/") : control.category+"/")+id;
             if (seen.contains(signature)) continue;
             seen.insert(signature);
+            auto title=control.single ? check->text().remove('&') : cleanName(combo->itemText(i));
+            if (sli && control.single==&voodoo_device) title=tr("%1 (SLI, two PCI slots)").arg(title);
             choices.append({control.name,control.category,control.icon,id,
-                control.single ? check->text().remove('&') : cleanName(combo->itemText(i)),
+                title,
                 physicalName(physical),control.single ? QVariant(true) : combo->itemData(i),
-                current && old.card==id,match==Match::BusOnly,
+                current && old.card==id,
                 replacePrimary ? cleanName(combo->currentText()) : QString()});
         }
     }
-    if (!active) {
+    if (!active || (fixedBridgeActive() && layout.riser)) {
+        const auto unit=settings->machine->expansionUnit();
+        if (!active && accepts5161(row) && (unit==SettingsMachine::ExpansionUnit::Disabled || old.control==ibm5161))
+            choices.append({ibm5161,tr("Expansion boards"),"isa_memory",QString::fromLatin1(ibm5161),
+                            adapterName(ibm5161),tr("8-bit ISA"),{},old.control==ibm5161});
         const bool pci=slot.physical.bus==Bus::Pci;
         const bool isa=slot.physical.bus==Bus::Isa || slot.physical.bus==Bus::Eisa || slot.physical.bus==Bus::Vlb;
         const auto key=pci?pciBridge:isaRiser;
@@ -2095,7 +2524,7 @@ void SettingsExpansion::chooseCard(int row)
     std::stable_sort(choices.begin(),choices.end(),[](const Choice &a,const Choice &b) {
         return a.category.localeAwareCompare(b.category)<0;
     });
-    CardPicker dialog(this,choices,tr("Slot %1 · %2").arg(row+1).arg(Expansion::slotName(slot)),assignedName(slot.id));
+    CardPicker dialog(this,choices,tr("Slot %1 · %2").arg(board().slotNumber(row)).arg(Expansion::slotName(slot)),assignedName(slot.id));
     if (dialog.exec()!=QDialog::Accepted || dialog.choice==-1) return;
     const auto chosen=dialog.choice>=0 ? choices.at(dialog.choice) : Choice{};
     auto setDevice=[&](const QByteArray &binding,const QVariant &value) {
@@ -2116,6 +2545,10 @@ void SettingsExpansion::chooseCard(int row)
     auto *prior=settings->findChild<QComboBox *>(QString::fromLatin1(old.control));
     QVariant restore=prior ? prior->currentData() : QVariant(true);
     bool different=chosen.binding!=old.control;
+    if (different && old.control==voodooControl && sli && !missingSliSlot &&
+        QMessageBox::question(this,tr("Voodoo SLI"),tr("Remove both Voodoo cards? To keep one, turn off SLI in the Voodoo settings."),
+                              QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+        return;
     if ((different && !setDevice(old.control,0)) || !setDevice(chosen.binding,chosen.value)) {
         setDevice(old.control,restore);
         QMessageBox::information(this,tr("Expansion card"),tr("This device is required or its configuration changed. The previous selection was kept."));
@@ -2130,19 +2563,22 @@ void SettingsExpansion::chooseCard(int row)
     }
     assignments.remove(slot.id);
     if (!chosen.binding.isEmpty()) assignments.insert(slot.id,{chosen.binding,chosen.id});
+    if (old.control==ibm5161 || chosen.binding==ibm5161)
+        settings->machine->setExpansionUnitEnabled(chosen.binding==ibm5161);
     if (extender(chosen.binding) || extender(old.control)) {
-        rebuildBoards();
+        rebuildBoards(active);
         if (extender(chosen.binding)) tabs->setCurrentIndex(hosts.indexOf(slot.id)+1);
         else preview->navigate(row+FirstSlot);
     } else refresh();
 }
 int SettingsExpansion::changed() const
 {
+    if (sli!=savedVoodooSli()) return 1;
     if (preview->appearances != preview->savedAppearances || layoutPath != savedPath || assignments.size() != savedAssignments.size())
         return 1;
     for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
         const auto saved = savedAssignments.value(it.key());
-        if (saved.control != it->control || saved.card != it->card || assignedName(it.key()).isEmpty())
+        if (saved.control != it->control || saved.card != it->card || saved.sliPartner != it->sliPartner || assignedName(it.key()).isEmpty())
             return 1;
     }
     return 0;
@@ -2151,6 +2587,7 @@ int SettingsExpansion::changed() const
 void SettingsExpansion::save()
 {
     syncDevices();
+    if (sli!=savedVoodooSli()) config_set_int(voodoo_device.name,"sli",sli);
     const auto target = section();
     for (const auto &key:preview->savedAppearances.keys())
         if (!preview->appearances.contains(key)) config_delete_var(target.constData(),key.toUtf8().constData());
@@ -2169,7 +2606,7 @@ void SettingsExpansion::save()
     };
     int number=0;
     int downstream=0;
-    for (const auto &slot : layout.connectors) {
+    for (const auto &slot : layout.host().connectors) {
         if (slot.physical.bus!=Bus::Pci) continue;
         ++number;
         auto a=assignments.value(slot.id);
@@ -2180,6 +2617,12 @@ void SettingsExpansion::save()
                 route("pci_child_",++downstream,assignments.value(s.id).card);
         } else route("pci_slot_",number,a.card);
     }
+    // pci_register_bus_slot numbers all machine-provided normal slots
+    // consecutively. Only the optional DEC 21150 uses pci_child_*.
+    const int fixed=hosts.indexOf(QString());
+    if (fixed>=0 && !layout.riser)
+        for (const auto &slot : children.at(fixed).connectors)
+            route("pci_slot_",++number,assignments.value(slot.id).card);
     while (number<32) route("pci_slot_",++number);
     while (downstream<9) route("pci_child_",++downstream);
     config_set_string(target.constData(), "layout", layoutPath.toUtf8().constData());
@@ -2189,7 +2632,7 @@ void SettingsExpansion::save()
     }
     for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
         if (!assignedName(it.key()).isEmpty()) {
-            const auto value = it->control + "|" + it->card.toUtf8();
+            const auto value = it->control + "|" + it->card.toUtf8() + (it->sliPartner ? "|2" : "");
             config_set_string(target.constData(), allocationKey(it.key()).constData(), value.constData());
         }
     }

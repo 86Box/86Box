@@ -161,6 +161,8 @@ static void alignMemory(Layout &layout)
     }
 }
 
+static bool readBoard(const QJsonObject &json, Layout &result, QString &error);
+
 bool readLayout(const QString &path, const QString &machine, Layout &result, QString &error)
 {
     QFile file(path);
@@ -184,6 +186,26 @@ bool readLayout(const QString &path, const QString &machine, Layout &result, QSt
         return false;
     }
 
+    Layout parsed;
+    if (!readBoard(json, parsed, error))
+        return false;
+    if (json.contains("riser")) {
+        auto riser = std::make_shared<Layout>();
+        if (!parsed.connectors.isEmpty() || !readBoard(json.value("riser").toObject(), *riser, error) ||
+            riser->outline.size() < 3 || riser->connectors.isEmpty() ||
+            std::none_of(parsed.components.cbegin(), parsed.components.cend(),
+                         [](const Component &part) { return part.kind == "riser_socket"; })) {
+            error = translate("Invalid expansion riser layout.");
+            return false;
+        }
+        parsed.riser = riser;
+    }
+    result = parsed;
+    return true;
+}
+
+static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
+{
     Layout parsed;
     const auto board = json.value("board").toObject();
     parsed.outline = polygon(board.value("outline_xyz_mm"));
@@ -226,7 +248,10 @@ bool readLayout(const QString &path, const QString &machine, Layout &result, QSt
                 else if (caption.contains(" RTC",Qt::CaseInsensitive)) kind="rtc_cmos";
             }
             Part part;
-            if (kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
+            if (kind=="riser_socket")
+                part=Part::Header;
+            else if (kind=="pci_bridge" || kind=="onboard_scsi" ||
+                kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
                 kind=="chipset_generic" || kind=="rtc_cmos")
                 part=Part::Chip;
             else if (kind.startsWith("cpu_") && kind!="cpu_fan" && kind!="cpu_cooler" && !kind.contains("heatsink"))

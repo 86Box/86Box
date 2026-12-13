@@ -49,9 +49,9 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         const QRectF shell(3,1,h-6,w-2);
         box(shell,finish(shell,QColor("#393b41"),135),black,.8);
         p.fillRect(QRectF(5,1.3,h-10,.32),QColor("#888a8d"));
-        p.fillRect(QRectF(5,7.3,h-10,1.1),bare?QColor("#468166"):black);
+        p.fillRect(QRectF(5,7.3,h-10,1.1),bare ? QColor("#468166") : QColor("#287356"));
         if (variant.startsWith("secc2")) {
-            p.fillRect(QRectF(11,6.65,h-22,1.9),QColor("#1a634f"));
+            p.fillRect(QRectF(11,6.65,h-22,1.9),QColor("#278263"));
             for (double x:{18.,h/2-9.,h-34.})
                 box(QRectF(x,7.15,16,1.6),QColor("#25232b"),black,.18);
             for (int i=0;i<6;++i) {
