@@ -101,22 +101,20 @@ VMManagerMainWindow::
         return button;
     };
     auto *create = addCommand(2, ui->actionNew_Machine->icon(), "welcomeNew");
-    auto *browse = addCommand(3, QIcon(":/settings/qt/icons/machine.ico"), "welcomeMachines");
-    auto *prefs = addCommand(4, ui->actionSettings->icon(), "welcomePreferences");
+    auto *prefs = addCommand(3, ui->actionSettings->icon(), "welcomePreferences");
     auto *rule = new QFrame;
     rule->setFrameShape(QFrame::HLine);
     rule->setFrameShadow(QFrame::Sunken);
-    content->addWidget(rule, 5, 1);
-    auto *docs = addCommand(6, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
-    auto *about = addCommand(7, QIcon(EMU_ICON_PATH), "welcomeAbout");
-    content->setRowStretch(8, 1);
+    content->addWidget(rule, 4, 1);
+    auto *docs = addCommand(5, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
+    auto *about = addCommand(6, QIcon(EMU_ICON_PATH), "welcomeAbout");
+    content->setRowStretch(7, 1);
     auto *startup = new QCheckBox;
     startup->setObjectName("welcomeStartup");
-    content->addWidget(startup, 9, 0, 1, 2);
+    content->addWidget(startup, 8, 0, 1, 2);
     const auto translateWelcome = [=] {
         heading->setText(tr("Welcome to %1").arg(EMU_NAME));
         create->setText(ui->actionNew_Machine->text());
-        browse->setText(tr("Show machine details"));
         prefs->setText(ui->actionPreferences->text());
         docs->setText(ui->actionDocumentation->text());
         about->setText(ui->actionAbout_86Box->text());
@@ -131,7 +129,6 @@ VMManagerMainWindow::
     });
     connect(vmm, &VMManagerMain::machineChosen, this, [this] { ui->actionWelcome->setChecked(false); });
     connect(create, &QToolButton::clicked, ui->actionNew_Machine, &QAction::trigger);
-    connect(browse, &QToolButton::clicked, this, [this] { ui->actionWelcome->setChecked(false); });
     connect(prefs, &QToolButton::clicked, ui->actionPreferences, &QAction::trigger);
     connect(docs, &QToolButton::clicked, ui->actionDocumentation, &QAction::trigger);
     connect(about, &QToolButton::clicked, ui->actionAbout_86Box, &QAction::trigger);
