@@ -284,12 +284,12 @@ viso_fill_fn_short(char *data, const viso_entry_t *entry, viso_entry_t **entries
         basename++;
 
     /* Collapse each UTF-8 sequence to one byte, which becomes one replacement character. */
-    char   collapsed[strlen(basename) + 1];
-    size_t collapsed_len = 0;
-    for (const char *p = basename; *p;) {
-        uint32_t c                   = fs_utf8_next(&p);
-        collapsed[collapsed_len++] = (c < 0x80) ? c : 0x80;
-    }
+    size_t   size = strlen(basename) + 1;
+    uint32_t chars[size];
+    char     collapsed[size];
+    size_t   collapsed_len = fs_utf8_decode(chars, size, basename);
+    for (size_t i = 0; i < collapsed_len; i++)
+        collapsed[i] = (chars[i] < 0x80) ? chars[i] : 0x80;
     collapsed[collapsed_len] = '\0';
     int dots_trimmed         = basename != entry->basename;
     basename                 = collapsed;
