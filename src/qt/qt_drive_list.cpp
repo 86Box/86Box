@@ -587,14 +587,14 @@ Harddrives::DriveList::add()
     if (buses) {
         for (int i = 0; i < buses->count(); ++i)
             bus->addItem(buses->itemText(i), buses->itemData(i));
-        form->addRow(QCoreApplication::translate("DriveList", "&Bus:"), bus);
+        form->addRow(QCoreApplication::translate("DriveList", "Bus:"), bus);
     } else {
         bus->hide();
         bus->addItem("FDC", TAPE_BUS_FDC);
     }
-    form->addRow(buses ? QCoreApplication::translate("DriveList", "&Channel:")
-                       : QCoreApplication::translate("DriveList", "&Drive:"), channel);
-    form->addRow(QCoreApplication::translate("DriveList", "&Type:"), type);
+    form->addRow(buses ? QCoreApplication::translate("DriveList", "Channel:")
+                       : QCoreApplication::translate("DriveList", "Floppy:"), channel);
+    form->addRow(QCoreApplication::translate("DriveList", "Type:"), type);
     for (auto *box : {channel, type}) {
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         box->setMinimumContentsLength(32);
