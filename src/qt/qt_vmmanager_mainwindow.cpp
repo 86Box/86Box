@@ -13,6 +13,7 @@
  *          Copyright 2024 cold-brewed
  */
 #include "qt_vmmanager_mainwindow.hpp"
+#include <QToolButton>
 #include "qt_vmmanager_main.hpp"
 #include "ui_qt_vmmanager_mainwindow.h"
 #ifdef UPDATE_CHECK
@@ -60,6 +61,7 @@ VMManagerMainWindow::
 
     setWindowTitle(tr("%1 VM Manager").arg(EMU_NAME));
     setCentralWidget(vmm);
+    vmm->setupLibrary(ui->menuView);
 
     // Keep the search box and machine list in their usual places.
     auto *welcome = new QScrollArea;
@@ -242,7 +244,11 @@ VMManagerMainWindow::
 }
 
 VMManagerMainWindow::~VMManagerMainWindow()
-    = default;
+{
+    if (vmm_main_window == this)
+        vmm_main_window = nullptr;
+    delete ui;
+}
 
 void
 VMManagerMainWindow::vmmStateChanged(const VMManagerSystem *sysconfig) const
@@ -329,20 +335,20 @@ void
 VMManagerMainWindow::saveSettings() const
 {
     const auto currentSelection = vmm->getCurrentSelection();
-    const auto config           = new VMManagerConfig(VMManagerConfig::ConfigType::General);
-    config->setStringValue("last_selection", currentSelection);
-    config->setStringValue("hide_tool_bar", (ui->toolBar->isVisible() ? "0" : "1"));
+    const VMManagerConfig config(VMManagerConfig::ConfigType::General);
+    config.setStringValue("last_selection", currentSelection);
+    config.setStringValue("hide_tool_bar", (ui->toolBar->isVisible() ? "0" : "1"));
     if (vmm_window_remember) {
-        config->setStringValue("window_coordinates", QString::asprintf("%i, %i, %i, %i", this->geometry().x(), this->geometry().y(), this->geometry().width(), this->geometry().height()));
-        config->setStringValue("window_maximized", this->isMaximized() ? "1" : "");
-        config->setStringValue("window_splitter", QString::asprintf("%i, %i", vmm->getPaneSizes()[0], vmm->getPaneSizes()[1]));
+        config.setStringValue("window_coordinates", QString::asprintf("%i, %i, %i, %i", this->geometry().x(), this->geometry().y(), this->geometry().width(), this->geometry().height()));
+        config.setStringValue("window_maximized", this->isMaximized() ? "1" : "");
+        config.setStringValue("window_splitter", QString::asprintf("%i, %i", vmm->getPaneSizes()[0], vmm->getPaneSizes()[1]));
     } else {
-        config->setStringValue("window_coordinates", "");
-        config->setStringValue("window_maximized", "");
-        config->setStringValue("window_splitter", "");
+        config.setStringValue("window_coordinates", "");
+        config.setStringValue("window_maximized", "");
+        config.setStringValue("window_splitter", "");
     }
     // Sometimes required to ensure the settings save before the app exits
-    config->sync();
+    config.sync();
 }
 
 void
@@ -405,10 +411,10 @@ VMManagerMainWindow::setStatusRight(const QString &text) const
 void
 VMManagerMainWindow::on_actionHide_tool_bar_triggered()
 {
-    const auto config = new VMManagerConfig(VMManagerConfig::ConfigType::General);
-    int isHidden = config->getStringValue("hide_tool_bar").toInt();
+    const VMManagerConfig config(VMManagerConfig::ConfigType::General);
+    int isHidden = config.getStringValue("hide_tool_bar").toInt();
     ui->toolBar->setVisible(!!isHidden);
-    config->setStringValue("hide_tool_bar", (isHidden ? "0" : "1"));
+    config.setStringValue("hide_tool_bar", (isHidden ? "0" : "1"));
 }
 
 #ifdef UPDATE_CHECK
@@ -439,8 +445,8 @@ VMManagerMainWindow::on_actionAbout_Qt_triggered()
 void
 VMManagerMainWindow::on_actionAbout_86Box_triggered()
 {
-    const auto msgBox = new About(this);
-    msgBox->exec();
+    About msgBox(this);
+    msgBox.exec();
 }
 
 void

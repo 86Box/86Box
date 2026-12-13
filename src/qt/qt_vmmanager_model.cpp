@@ -14,6 +14,9 @@
  */
 #include <QDebug>
 #include "qt_vmmanager_model.hpp"
+#include "qt_models_common.hpp"
+#include <QMimeData>
+#include <QLocale>
 #include <86box/86box.h>
 #include <QDir>
 #include <QFileInfo>
@@ -22,8 +25,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QSet>
-#include <QTimer>
-#include <QSet>
+#include <memory>
 
 VMManagerModel::VMManagerModel()
 {
@@ -40,7 +42,7 @@ VMManagerModel::~VMManagerModel()
 int
 VMManagerModel::rowCount(const QModelIndex &parent) const
 {
-    return machines.size();
+    return parent.isValid() ? 0 : machines.size();
 }
 
 QVariant
@@ -52,9 +54,33 @@ VMManagerModel::data(const QModelIndex &index, int role) const
     if (index.row() >= machines.size())
         return {};
 
+    auto *vm = machines.at(index.row());
+    using Field = VMManager::Display::Name;
     switch (role) {
         case Qt::DisplayRole:
-            return machines.at(index.row())->displayName;
+            switch (index.column()) {
+                case Name: return vm->displayName;
+                case State: return vm->getProcessStatusString();
+                case Board: return vm->getDisplayValue(Field::Machine);
+                case Processor: return vm->getDisplayValue(Field::CPU);
+                case RAM: return vm->getDisplayValue(Field::Memory);
+                case Used: return vm->timestamp().isValid()
+                    ? QLocale().toString(vm->timestamp().toLocalTime(), QLocale::ShortFormat) : tr("Never");
+                case Folder: return vm->group;
+            }
+            return {};
+        case Group: return vm->group;
+        case Favourite: return vm->favourite;
+        case Pinned: return vm->pinned;
+        case MemoryKiB: return vm->config_hash.value("Machine").value("mem_size").toInt();
+        case DisplayName: return vm->displayName;
+        case Qt::FontRole:
+            if (index.column() == Name && vm->pinned) {
+                QFont font = QApplication::font();
+                font.setBold(true);
+                return font;
+            }
+            return {};
         case ConfigName:
             return machines.at(index.row())->config_name;
         case ConfigDir:
@@ -91,8 +117,18 @@ VMManagerModel::headerData(int section, Qt::Orientation orientation, int role) c
     if (role != Qt::DisplayRole)
         return {};
 
-    if (orientation == Qt::Horizontal)
-        return QStringLiteral("Column %1").arg(section);
+    if (orientation == Qt::Horizontal) {
+        switch (section) {
+            case Name: return tr("Name");
+            case State: return tr("Status");
+            case Board: return tr("Motherboard");
+            case Processor: return tr("CPU");
+            case RAM: return tr("Memory");
+            case Used: return tr("Last used");
+            case Folder: return tr("Group");
+        }
+        return {};
+    }
     else
         return QStringLiteral("Row %1").arg(section);
 }
@@ -123,7 +159,7 @@ VMManagerModel::getIndexForConfigFile(const QFileInfo &config_file)
     int object_index = 0;
     for (const auto &config_object : machines) {
         if (config_object->config_file == config_file) {
-            return this->index(object_index);
+            return this->index(object_index, 0);
         }
         object_index++;
     }
@@ -167,8 +203,7 @@ VMManagerModel::removeConfigFromModel(VMManagerSystem *system_config)
         beginRemoveRows(QModelIndex(), i, i);
         machines.remove(i);
         endRemoveRows();
-        if (sys != system_config)
-            delete sys;
+        sys->deleteLater();
     }
     emit systemDataChanged();
 }
@@ -177,7 +212,12 @@ void
 VMManagerModel::modelDataChanged()
 {
     // Inform the model
-    emit dataChanged(this->index(0), this->index(machines.size() - 1));
+    if (auto *vm = qobject_cast<VMManagerSystem *>(sender())) {
+        const int row = machines.indexOf(vm);
+        if (row >= 0)
+            emit dataChanged(index(row, 0), index(row, ColumnCount - 1));
+    } else if (!machines.isEmpty())
+        emit dataChanged(index(0, 0), index(machines.size() - 1, ColumnCount - 1));
     // Inform any interested observers
     emit systemDataChanged();
 }
@@ -241,7 +281,7 @@ VMManagerModel::loadFromCache(const QString &selectName)
             addConfigToModel(sys);
             // If this is the previously selected VM, select it immediately
             if (!selectName.isEmpty() && sys->config_name == selectName) {
-                const QModelIndex idx = index(machines.size() - 1);
+                const QModelIndex idx = index(machines.size() - 1, 0);
                 emit selectionRestored(idx);
             }
             // Let the view update so the list fills in as each VM is loaded
@@ -258,10 +298,9 @@ VMManagerModel::startBackgroundDiscovery()
 {
     // Run only the filesystem scan on a background thread.
     // Creating VMManagerSystem (QWidget) objects must stay on the main thread.
-    auto *thread = QThread::create([this]() {
-        // Silent scan that only collects paths (no VMManagerSystem construction)
-        QStringList foundPaths;
-        const QString search_directory = QString::fromUtf8(vmm_path);
+    const auto paths = std::make_shared<QStringList>();
+    const QString search_directory = QString::fromUtf8(vmm_path);
+    auto *thread = QThread::create([search_directory, paths] {
         if (QDir(search_directory).exists()) {
             const QStringList filters = { QString(CONFIG_FILE) };
             QDirIterator it(search_directory, filters, QDir::Files, QDirIterator::Subdirectories);
@@ -274,55 +313,120 @@ VMManagerModel::startBackgroundDiscovery()
                 else
                     root_cfg = search_directory + "/" + QString(CONFIG_FILE);
                 if (filename.compare(root_cfg, Qt::CaseInsensitive) != 0)
-                    foundPaths.append(filename);
+                    paths->append(filename);
             }
         }
 
-        // Post the paths back to the main thread for object creation
-        QMetaObject::invokeMethod(this, [this, foundPaths]() {
-            QSet<QString> existingPaths;
-            for (const auto *sys : machines) {
-                QString key = sys->config_file.canonicalFilePath();
-                if (key.isEmpty())
-                    key = sys->config_file.absoluteFilePath();
-#ifdef Q_OS_WIN
-                key = key.toLower();
-#endif
-                existingPaths.insert(key);
-            }
-
-            for (const auto &path : foundPaths) {
-                const QFileInfo fi(path);
-                QString canonical = fi.canonicalFilePath();
-                if (canonical.isEmpty())
-                    canonical = fi.absoluteFilePath();
-#ifdef Q_OS_WIN
-                canonical = canonical.toLower();
-#endif
-                if (canonical.isEmpty() || existingPaths.contains(canonical))
-                    continue;
-                auto *sys = new VMManagerSystem(path);
-                if (sys->isValid()) {
-                    addConfigToModel(sys);
-                    existingPaths.insert(canonical);
-                    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-                } else {
-                    delete sys;
-                }
-            }
-
-            // Remove cached entries whose config files no longer exist
-            QVector<VMManagerSystem *> toRemove;
-            for (auto *sys : machines) {
-                if (!sys->config_file.exists())
-                    toRemove.append(sys);
-            }
-            for (auto *sys : toRemove)
-                removeConfigFromModel(sys);
-
-            qDebug() << "Background discovery complete. Total VMs:" << machines.size();
-        }, Qt::QueuedConnection);
     });
-    thread->start();
+    // The model can be replaced while scanning. Qt drops the queued callback
+    // when its receiver is gone, and the worker only holds its own data.
+    connect(thread, &QThread::finished, this, [this, paths] {
+        QSet<QString> existingPaths;
+        for (const auto *sys : machines) {
+            QString key = sys->config_file.canonicalFilePath();
+            if (key.isEmpty())
+                key = sys->config_file.absoluteFilePath();
+#ifdef Q_OS_WIN
+            key = key.toLower();
+#endif
+            existingPaths.insert(key);
+        }
+
+        for (const auto &path : *paths) {
+            const QFileInfo fi(path);
+            QString canonical = fi.canonicalFilePath();
+            if (canonical.isEmpty())
+                canonical = fi.absoluteFilePath();
+#ifdef Q_OS_WIN
+            canonical = canonical.toLower();
+#endif
+            if (canonical.isEmpty() || existingPaths.contains(canonical))
+                continue;
+            auto *sys = new VMManagerSystem(path);
+            if (sys->isValid()) {
+                addConfigToModel(sys);
+                existingPaths.insert(canonical);
+            } else {
+                delete sys;
+            }
+        }
+
+        // Remove cached entries whose config files no longer exist
+        QVector<VMManagerSystem *> toRemove;
+        for (auto *sys : machines) {
+            if (!sys->config_file.exists())
+                toRemove.append(sys);
+        }
+        for (auto *sys : toRemove)
+            removeConfigFromModel(sys);
+
+        qDebug() << "Background discovery complete. Total VMs:" << machines.size();
+    }, Qt::QueuedConnection);
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
+Qt::ItemFlags
+VMManagerModel::flags(const QModelIndex &index) const
+{
+    return index.isValid() ? QAbstractTableModel::flags(index) | Qt::ItemIsDragEnabled : Qt::NoItemFlags;
+}
+
+QStringList
+VMManagerModel::mimeTypes() const
+{
+    return {QStringLiteral("application/x-86box-machine")};
+}
+
+QMimeData *
+VMManagerModel::mimeData(const QModelIndexList &indexes) const
+{
+    auto *data = new QMimeData;
+    if (!indexes.isEmpty())
+        data->setData(mimeTypes().first(), indexes.first().data(UUID).toString().toUtf8());
+    return data;
+}
+
+void
+StringListProxyModel::setScope(Scope scope, const QString &path)
+{
+    currentScope = scope;
+    currentPath = path;
+    invalidate();
+}
+
+bool
+StringListProxyModel::filterAcceptsRow(int row, const QModelIndex &parent) const
+{
+    const auto index = sourceModel()->index(row, 0, parent);
+    const auto path = index.data(VMManagerModel::Group).toString();
+    if (currentScope == Starred && !index.data(VMManagerModel::Favourite).toBool())
+        return false;
+    if (currentScope == Recent) {
+        const auto used = index.data(VMManagerModel::LastUsed).toDateTime();
+        if (!used.isValid() || used < QDateTime::currentDateTimeUtc().addDays(-30))
+            return false;
+    }
+    if (currentScope == Ungrouped && !path.isEmpty())
+        return false;
+    if (currentScope == InGroup && path != currentPath && !path.startsWith(currentPath + '/'))
+        return false;
+    const auto regex = filterRegularExpression();
+    if (regex.pattern().isEmpty() || regex.match(path).hasMatch())
+        return true;
+    const auto terms = index.data(VMManagerModel::SearchList).toStringList();
+    return std::any_of(terms.cbegin(), terms.cend(), [&regex](const QString &term) { return regex.match(term).hasMatch(); });
+}
+
+bool
+StringListProxyModel::lessThan(const QModelIndex &a, const QModelIndex &b) const
+{
+    const bool pinned = a.data(VMManagerModel::Pinned).toBool();
+    if (pinned != b.data(VMManagerModel::Pinned).toBool())
+        return pinned == (sortOrder() == Qt::AscendingOrder);
+    if (a.column() == VMManagerModel::Used)
+        return a.data(VMManagerModel::LastUsed).toDateTime() < b.data(VMManagerModel::LastUsed).toDateTime();
+    if (a.column() == VMManagerModel::RAM)
+        return a.data(VMManagerModel::MemoryKiB).toInt() < b.data(VMManagerModel::MemoryKiB).toInt();
+    return Models::NameLess(a.data().toString(), b.data().toString());
 }

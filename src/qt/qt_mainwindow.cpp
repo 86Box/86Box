@@ -1751,6 +1751,7 @@ MainWindow::on_actionSettings_triggered()
 {
     runctl_sync_pause();
     Settings settings(this);
+    settings.showManagerProperty(managerTarget, managerRow);
     settings.setModal(true);
     settings.setWindowModality(Qt::WindowModal);
     settings.setWindowFlag(Qt::CustomizeWindowHint, true);
@@ -3224,6 +3225,17 @@ MainWindow::applyGlobalPreferences()
 
     updateShortcuts();
     updateMouseStrings();
+}
+
+void
+MainWindow::showManagerSettings(const QString &target, int row)
+{
+    if (findChild<Settings *>() || QApplication::activeModalWidget())
+        return;
+    managerTarget = target;
+    managerRow = row;
+    showSettings();
+    managerTarget.clear();
 }
 
 void

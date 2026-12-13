@@ -349,6 +349,7 @@ add_library(ui STATIC
     qt_vmmanager_listviewdelegate.cpp
     qt_vmmanager_main.hpp
     qt_vmmanager_main.cpp
+    qt_vmmanager_library.cpp
     qt_vmmanager_main.ui
     qt_vmmanager_model.cpp
     qt_vmmanager_model.hpp

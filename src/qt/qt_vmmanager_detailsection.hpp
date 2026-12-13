@@ -16,10 +16,7 @@
 #define QT_VMMANAGER_DETAILSECTION_H
 
 #include <QLabel>
-#include <QToolButton>
 #include <QGridLayout>
-#include <QPropertyAnimation>
-#include <QParallelAnimationGroup>
 #include <QApplication>
 #include "qt_vmmanager_system.hpp"
 
@@ -29,49 +26,21 @@ class DetailSection;
 }
 QT_END_NAMESPACE
 
-class CollapseButton final : public QToolButton {
-    Q_OBJECT
-
-public:
-    explicit CollapseButton(QWidget *parent = nullptr);
-
-    void setButtonText(const QString &text);
-
-    void setContent(QWidget *content);
-
-    void hideContent();
-
-    void showContent();
-
-private:
-    QWidget                *content_;
-    QString                 text_;
-    QParallelAnimationGroup animator_;
-};
-
 class VMManagerDetailSection final : public QWidget {
     Q_OBJECT
 
 public:
     explicit VMManagerDetailSection(const QString &sectionName);
-    explicit VMManagerDetailSection(const QVariant &varSectionName);
-    // explicit VMManagerDetailSection();
-
     ~VMManagerDetailSection() override;
 
     void addSection(const QString &name, const QString &value, VMManager::Display::Name displayField = VMManager::Display::Name::Unknown);
     void setSections();
     void clear();
 
-    QLabel         *tableLabel;
-    CollapseButton *collapseButton;
-    //    QGridLayout *buttonGridLayout;
-    QGridLayout *frameGridLayout;
-    QVBoxLayout *mainLayout;
-    QHBoxLayout *buttonLayout;
-    QFrame      *frame;
-
     static const QString sectionSeparator;
+
+signals:
+    void propertyActivated(VMManager::Display::Name field, int row);
 
 #ifdef Q_OS_WINDOWS
 public slots:
@@ -79,22 +48,12 @@ public slots:
 #endif
 
 private:
-    enum class MarginSection {
-        ToolButton,
-        DisplayGrid,
-    };
-
-    void setSectionName(const QString &name);
-    void setupMainLayout();
-    void clearContentsSetupGrid();
-
-    static QMargins getMargins(MarginSection section);
-
-    QString sectionName;
+    QGridLayout *frameGridLayout;
 
     struct DetailSection {
         QString name;
         QString value;
+        VMManager::Display::Name field;
     };
 
     QVector<DetailSection> sections;

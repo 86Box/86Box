@@ -588,8 +588,9 @@ main(int argc, char *argv[])
         // vmm.show();
         // vmm.exec();
         VMManagerConfig::migratePreferences();
-        QTimer::singleShot(0, [] {
-            const auto vmm_main_window = new VMManagerMainWindow();
+        VMManagerMainWindow manager;
+        auto *vmm_main_window = &manager;
+        QTimer::singleShot(0, vmm_main_window, [vmm_main_window] {
             vmm_main_window->show();
             QApplication::processEvents(); // let the window paint before loading the list
             // Load cached list and start background discovery after the window is visible
@@ -661,6 +662,7 @@ main(int argc, char *argv[])
             manager_socket.clientRunningStateChanged(VMManagerProtocol::RunningState::PausedWaiting);
         }
         Settings settings;
+        settings.showManagerProperty(qEnvironmentVariable("VMM_86BOX_PROPERTY"), qEnvironmentVariableIntValue("VMM_86BOX_ROW"));
         if (settings.exec() == QDialog::Accepted) {
             settings.save(0);
             config_save();
@@ -790,7 +792,17 @@ main(int argc, char *argv[])
         QObject::connect(&manager_socket, &VMManagerClientSocket::globalConfigurationReloaded, main_window, &MainWindow::applyGlobalPreferences);
         QObject::connect(&manager_socket, &VMManagerClientSocket::pause, main_window, &MainWindow::togglePause);
         QObject::connect(&manager_socket, &VMManagerClientSocket::resetVM, main_window, &MainWindow::hardReset);
-        QObject::connect(&manager_socket, &VMManagerClientSocket::showsettings, main_window, &MainWindow::showSettings);
+        QObject::connect(&manager_socket, &VMManagerClientSocket::showsettings, main_window, &MainWindow::showManagerSettings);
+        QObject::connect(&manager_socket, &VMManagerClientSocket::activateWindow, main_window, [] {
+            if (main_window->isMinimized())
+                main_window->showNormal();
+            main_window->raise();
+            main_window->activateWindow();
+        });
+        QObject::connect(&manager_socket, &VMManagerClientSocket::requestPreview, main_window, [] {
+            main_window->previewRequested.store(true, std::memory_order_relaxed);
+        });
+        QObject::connect(main_window, &MainWindow::vmmPreview, &manager_socket, &VMManagerClientSocket::sendPreview, Qt::QueuedConnection);
         QObject::connect(&manager_socket, &VMManagerClientSocket::ctrlaltdel, []() { pc_send_cad(); });
         QObject::connect(&manager_socket, &VMManagerClientSocket::request_shutdown, main_window, &MainWindow::close);
         QObject::connect(&manager_socket, &VMManagerClientSocket::force_shutdown, []() {

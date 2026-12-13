@@ -35,6 +35,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
+    std::atomic_bool previewRequested{false};
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
@@ -81,12 +82,14 @@ signals:
 
     void vmmRunningStateChanged(VMManagerProtocol::RunningState state);
     void vmmConfigurationChanged();
+    void vmmPreview(const QImage &frame);
     void vmmGlobalConfigurationChanged();
 public slots:
     void emitVmmSignal();
     void setVmmSupervised(bool supervised);
     void applyGlobalPreferences();
     void showSettings();
+    void showManagerSettings(const QString &target, int row);
     void hardReset();
     void togglePause();
     void initRendererMonitorSlot(monitor_t *monitor);
@@ -195,6 +198,8 @@ private slots:
     void on_actionCGA_composite_settings_triggered();
 
 private:
+    QString managerTarget;
+    int managerRow = 0;
     Ui::MainWindow                *ui;
     std::unique_ptr<MachineStatus> status;
     std::shared_ptr<MediaMenu>     mm;

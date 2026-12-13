@@ -16,11 +16,15 @@
 #define QT_VMMANAGER_DETAILS_H
 
 #include <QWidget>
+#include <QTimer>
+#include <QImage>
+#include <QPointer>
 #include "qt_vmmanager_system.hpp"
 // #include "qt_vmmanager_details_section.hpp"
 #include "qt_vmmanager_detailsection.hpp"
 
 QT_BEGIN_NAMESPACE
+class QTableView;
 // namespace Ui { class VMManagerDetails; class CollapseButton;}
 namespace Ui {
 class VMManagerDetails;
@@ -36,6 +40,8 @@ public:
     ~VMManagerDetails() override;
 
     void reset();
+    void setTableView(QTableView *table);
+    void setPreviewInterval(int ms);
 
     void updateData(VMManagerSystem *passed_sysconfig);
 
@@ -56,7 +62,16 @@ signals:
 
 private:
     Ui::VMManagerDetails *ui;
-    VMManagerSystem      *sysconfig;
+    QPointer<VMManagerSystem> sysconfig;
+    QPointer<QTableView> machineTable;
+    void updateSystemSection();
+    QTimer previewTimer;
+    QImage previewImage;
+    int previewInterval = 1000;
+    bool browsingScreenshots = false;
+    void detachMachine();
+    void refreshPreview();
+    void showPreview();
 
     VMManagerDetailSection *systemSection;
     VMManagerDetailSection *videoSection;

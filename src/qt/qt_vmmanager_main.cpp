@@ -14,8 +14,11 @@
  */
 #include <QDirIterator>
 #include <QLabel>
+#include <QTableView>
+#include <QTreeWidget>
 #include <QAbstractListModel>
 #include <QCompleter>
+#include <QClipboard>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QMenu>
@@ -78,12 +81,13 @@ copyPath(QString sourceDir, QString destinationDir, bool overWriteDirectory)
 VMManagerMain::VMManagerMain(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::VMManagerMain)
-    , selected_sysconfig(new VMManagerSystem)
+    , selected_sysconfig(nullptr)
 {
     ui->setupUi(this);
 
     // Set up the main listView
-    ui->listView->setItemDelegate(new VMManagerListViewDelegate);
+    delegate = new VMManagerListViewDelegate(ui->listView);
+    ui->listView->setItemDelegate(delegate);
     vm_model    = new VMManagerModel;
     proxy_model = new StringListProxyModel(this);
     proxy_model->setSourceModel(vm_model);
@@ -108,299 +112,8 @@ VMManagerMain::VMManagerMain(QWidget *parent)
 
     // Set up the context menu for the list view
     ui->listView->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->listView, &QListView::customContextMenuRequested, [this, parent](const QPoint &pos) {
-        const auto indexAt = ui->listView->indexAt(pos);
-        if (indexAt.isValid()) {
-            QMenu contextMenu("", ui->listView);
-
-            QAction startAction(tr("&Start"));
-            contextMenu.addAction(&startAction);
-            connect(&startAction, &QAction::triggered, [this] {
-                selected_sysconfig->startButtonPressed();
-            });
-            startAction.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
-            startAction.setVisible(selected_sysconfig->process->state() == QProcess::NotRunning);
-
-            QAction pauseAction(tr("&Pause"));
-            contextMenu.addAction(&pauseAction);
-            connect(&pauseAction, &QAction::triggered, [this] {
-                selected_sysconfig->pauseButtonPressed();
-            });
-            pauseAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
-            pauseAction.setVisible(selected_sysconfig->process->state() == QProcess::Running);
-            if (selected_sysconfig->getProcessStatus() != VMManagerSystem::ProcessStatus::Running)
-                pauseAction.setText(tr("Re&sume"));
-
-            QAction resetAction(tr("&Hard reset"));
-            contextMenu.addAction(&resetAction);
-            connect(&resetAction, &QAction::triggered, [this] {
-                selected_sysconfig->restartButtonPressed();
-            });
-            resetAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
-
-            QAction forceShutdownAction(tr("&Force shutdown"));
-            contextMenu.addAction(&forceShutdownAction);
-            connect(&forceShutdownAction, &QAction::triggered, [this] {
-                selected_sysconfig->shutdownForceButtonPressed();
-            });
-            forceShutdownAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
-
-            QAction cadAction(tr("&Ctrl+Alt+Del"));
-            contextMenu.addAction(&cadAction);
-            connect(&cadAction, &QAction::triggered, [this] {
-                selected_sysconfig->cadButtonPressed();
-            });
-            cadAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
-
-            contextMenu.addSeparator();
-
-            QAction settingsAction(tr("&Settings…"));
-            contextMenu.addAction(&settingsAction);
-            connect(&settingsAction, &QAction::triggered, [this] {
-                selected_sysconfig->launchSettings();
-            });
-
-            QAction nameChangeAction(tr("Change &display name…"));
-            contextMenu.addAction(&nameChangeAction);
-            // Use a lambda to call a function so indexAt can be passed
-            connect(&nameChangeAction, &QAction::triggered, ui->listView, [this, indexAt] {
-                updateDisplayName(indexAt);
-            });
-            nameChangeAction.setEnabled(!selected_sysconfig->window_obscured);
-
-            QAction setSystemIcon(tr("Set &icon…"));
-            contextMenu.addAction(&setSystemIcon);
-            connect(&setSystemIcon, &QAction::triggered, [this] {
-                IconSelectionDialog dialog(":/systemicons/");
-                if (dialog.exec() == QDialog::Accepted) {
-                    const QString iconName = dialog.getSelectedIconName();
-                    // A Blank iconName will cause setIcon to reset to the default
-                    selected_sysconfig->setIcon(iconName);
-                }
-            });
-            setSystemIcon.setEnabled(!selected_sysconfig->window_obscured);
-
-            contextMenu.addSeparator();
-
-            QAction cloneMachine(tr("C&lone…"));
-            contextMenu.addAction(&cloneMachine);
-            connect(&cloneMachine, &QAction::triggered, [this] {
-                QDialog dialog = QDialog(this);
-                auto    layout = new QVBoxLayout(&dialog);
-                layout->setSizeConstraint(QLayout::SetFixedSize);
-                layout->addWidget(new QLabel(tr("Virtual machine \"%1\" (%2) will be cloned into:").arg(selected_sysconfig->displayName, selected_sysconfig->config_dir)));
-                QLineEdit *edit = new QLineEdit(&dialog);
-                layout->addWidget(edit);
-                QLabel *errLabel = new QLabel(&dialog);
-                layout->addWidget(errLabel);
-                errLabel->setVisible(false);
-                QDialogButtonBox *buttonBox = new QDialogButtonBox(&dialog);
-                buttonBox->setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-                buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
-                connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-                connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                layout->addWidget(buttonBox);
-                connect(edit, &QLineEdit::textChanged, this, [errLabel, buttonBox](const QString &text) {
-                    bool isSpaceOnly = true;
-#ifdef Q_OS_WINDOWS
-                    const char illegalChars[] = "<>:\"|?*\\/";
-#else
-                    const char illegalChars[] = "\\/";
-#endif
-                    for (const auto &curChar : text) {
-                        for (size_t i = 0; i < sizeof(illegalChars) - 1; i++) {
-                            if (illegalChars[i] == curChar) {
-                                goto illegal_chars;
-                            }
-                            if (!curChar.isSpace()) {
-                                isSpaceOnly = false;
-                            }
-                        }
-                    }
-                    errLabel->setVisible(false);
-                    buttonBox->button(QDialogButtonBox::Ok)->setDisabled(isSpaceOnly || text.isEmpty());
-                    if (QDir((QString(vmm_path) + "/") + text).exists() && buttonBox->button(QDialogButtonBox::Ok)->isEnabled()) {
-                        goto dir_already_exists;
-                    }
-                    return;
-dir_already_exists:
-                    errLabel->setText(tr("Directory %1 already exists").arg(QDir((QString(vmm_path) + "/") + text).canonicalPath()));
-                    errLabel->setVisible(true);
-                    buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
-                    return;
-illegal_chars:
-                    QString illegalCharsDisplay;
-                    for (size_t i = 0; i < sizeof(illegalChars) - 1; i++) {
-                        illegalCharsDisplay.push_back(illegalChars[i]);
-                        illegalCharsDisplay.push_back(' ');
-                    }
-                    illegalCharsDisplay.chop(1);
-                    errLabel->setText(tr("You cannot use the following characters in the name: %1").arg(illegalCharsDisplay));
-                    errLabel->setVisible(true);
-                    buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
-                    return;
-                });
-
-                if (dialog.exec() > 0) {
-                    std::atomic_bool finished { false };
-                    std::atomic_bool errCode;
-                    auto             vmDir = QDir(vmm_path).canonicalPath();
-                    vmDir.append("/");
-                    vmDir.append(edit->text());
-                    vmDir.append("/");
-
-                    if (!QDir(vmDir).mkpath(".")) {
-                        QMessageBox::critical(this, tr("Clone"), tr("Failed to create directory for cloned VM"), QMessageBox::Ok);
-                        return;
-                    }
-
-                    QProgressDialog *progDialog = new QProgressDialog(this);
-                    progDialog->setMaximum(0);
-                    progDialog->setMinimum(0);
-                    progDialog->setWindowFlags(progDialog->windowFlags() & ~Qt::WindowCloseButtonHint);
-                    progDialog->setMinimumSize(progDialog->sizeHint());
-                    progDialog->setMaximumSize(progDialog->sizeHint());
-                    progDialog->setMinimumDuration(0);
-                    progDialog->setCancelButton(nullptr);
-                    progDialog->setAutoClose(false);
-                    progDialog->setAutoReset(false);
-                    progDialog->setAttribute(Qt::WA_DeleteOnClose, true);
-                    progDialog->setValue(0);
-                    progDialog->setWindowTitle(tr("Clone"));
-                    progDialog->show();
-                    QString srcPath = selected_sysconfig->config_dir;
-                    QString dstPath = vmDir;
-
-                    std::thread copyThread([&finished, srcPath, dstPath, &errCode] {
-                        errCode  = copyPath(srcPath, dstPath, true);
-                        finished = true;
-                    });
-                    while (!finished) {
-                        QApplication::processEvents();
-                    }
-                    copyThread.join();
-                    progDialog->close();
-                    if (!errCode) {
-                        QDir(dstPath).removeRecursively();
-                        QMessageBox::critical(this, tr("Clone"), tr("Failed to clone VM."), QMessageBox::Ok);
-                        return;
-                    }
-
-                    QFileInfo configFileInfo(vmDir + CONFIG_FILE);
-                    if (configFileInfo.exists()) {
-                        auto *added = new VMManagerSystem(configFileInfo.absoluteFilePath());
-                        if (added->isValid()) {
-                            added->setDisplayName(edit->text());
-                            vm_model->addConfigToModel(added);
-                            const QModelIndex srcIndex = vm_model->getIndexForConfigFile(added->config_file);
-                            if (srcIndex.isValid()) {
-                                const QModelIndex mapped = proxy_model->mapFromSource(srcIndex);
-                                ui->listView->setCurrentIndex(mapped);
-                                ui->listView->scrollTo(mapped, QAbstractItemView::PositionAtCenter);
-                            }
-                        } else {
-                            delete added;
-                        }
-                        // Background verification for any other filesystem changes
-                        startBackgroundDiscovery();
-                    } else {
-                        QDir(dstPath).removeRecursively();
-                        QMessageBox::critical(this, tr("Clone"), tr("Failed to clone VM."), QMessageBox::Ok);
-                        return;
-                    }
-                }
-            });
-
-            QAction killIcon(tr("&Kill"));
-            contextMenu.addAction(&killIcon);
-            connect(&killIcon, &QAction::triggered, [this, parent] {
-                QMessageBox msgbox(QMessageBox::Warning, tr("Warning"), tr("Killing a virtual machine can cause data loss. Only do this if the 86Box process gets stuck.\n\nDo you really wish to kill the virtual machine \"%1\"?").arg(selected_sysconfig->displayName), QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, parent);
-                msgbox.exec();
-                if (msgbox.result() == QMessageBox::Yes) {
-                    disconnect(selected_sysconfig->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), nullptr, nullptr);
-                    selected_sysconfig->process->kill();
-                }
-            });
-            killIcon.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
-
-            QAction clrNvram(tr("&Wipe NVRAM"));
-            contextMenu.addAction(&clrNvram);
-            connect(&clrNvram, &QAction::triggered, [this, parent] {
-                QMessageBox msgbox(QMessageBox::Warning, tr("Warning"), tr("This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?").arg(selected_sysconfig->displayName), QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, parent);
-                msgbox.exec();
-                if (msgbox.result() == QMessageBox::Yes) {
-                    if (QDir(selected_sysconfig->config_dir + "/nvr/").removeRecursively())
-                        QMessageBox::information(this, tr("Success"), tr("Successfully wiped the NVRAM contents of the virtual machine \"%1\"").arg(selected_sysconfig->displayName));
-                    else {
-                        QMessageBox::critical(this, tr("Error"), tr("An error occurred trying to wipe the NVRAM contents of the virtual machine \"%1\"").arg(selected_sysconfig->displayName));
-                    }
-                }
-            });
-            clrNvram.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
-
-            QAction deleteAction(tr("&Delete"));
-            contextMenu.addAction(&deleteAction);
-            connect(&deleteAction, &QAction::triggered, [this] {
-                deleteSystem(selected_sysconfig);
-            });
-            deleteAction.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
-
-            contextMenu.addSeparator();
-
-            QAction openSystemFolderAction(tr("&Open folder…"));
-            contextMenu.addAction(&openSystemFolderAction);
-            connect(&openSystemFolderAction, &QAction::triggered, [indexAt] {
-                if (const auto configDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString(); !configDir.isEmpty()) {
-                    QDir dir(configDir);
-                    if (!dir.exists())
-                        dir.mkpath(".");
-
-                    QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
-                }
-            });
-
-            QAction openPrinterFolderAction(tr("Open p&rinter tray…"));
-            contextMenu.addAction(&openPrinterFolderAction);
-            connect(&openPrinterFolderAction, &QAction::triggered, [indexAt] {
-                if (const auto printerDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString() + QString("/printer/"); !printerDir.isEmpty()) {
-                    QDir dir(printerDir);
-                    if (!dir.exists())
-                        dir.mkpath(".");
-
-                    QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
-                }
-            });
-
-            QAction openScreenshotsFolderAction(tr("Open screenshots &folder…"));
-            contextMenu.addAction(&openScreenshotsFolderAction);
-            connect(&openScreenshotsFolderAction, &QAction::triggered, [indexAt] {
-                if (const auto screenshotsDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString() + QString("/screenshots/"); !screenshotsDir.isEmpty()) {
-                    QDir dir(screenshotsDir);
-                    if (!dir.exists())
-                        dir.mkpath(".");
-
-                    QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
-                }
-            });
-
-            QAction showRawConfigFile(tr("Show &config file"));
-            contextMenu.addAction(&showRawConfigFile);
-            connect(&showRawConfigFile, &QAction::triggered, [this, indexAt] {
-                if (const auto configFile = indexAt.data(VMManagerModel::Roles::ConfigFile).toString(); !configFile.isEmpty()) {
-                    showTextFileContents(indexAt.data(Qt::DisplayRole).toString(), configFile);
-                }
-            });
-
-            contextMenu.exec(ui->listView->viewport()->mapToGlobal(pos));
-        } else {
-            QMenu contextMenu("", ui->listView);
-
-            QAction newMachineAction(tr("&New machine…"));
-            contextMenu.addAction(&newMachineAction);
-            connect(&newMachineAction, &QAction::triggered, this, &VMManagerMain::newMachineWizard);
-
-            contextMenu.exec(ui->listView->viewport()->mapToGlobal(pos));
-        }
+    connect(ui->listView, &QListView::customContextMenuRequested, this, [this](const QPoint &pos) {
+        showMachineMenu(ui->listView, pos);
     });
 
     connect(vm_model, &VMManagerModel::globalConfigurationChanged, this, &VMManagerMain::onGlobalConfigurationChanged);
@@ -424,6 +137,7 @@ illegal_chars:
 
     // Connect Enter key to start VM
     auto enterShortcut = new QShortcut(QKeySequence(Qt::Key_Return), ui->listView);
+    enterShortcut->setContext(Qt::WidgetShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &VMManagerMain::startButtonPressed);
 
     // Load and apply settings
@@ -463,6 +177,8 @@ illegal_chars:
 
 VMManagerMain::~VMManagerMain()
 {
+    vm_details->reset();
+    disconnect(ui->listView->selectionModel(), nullptr, this, nullptr);
     delete ui;
     delete vm_model;
 }
@@ -470,42 +186,34 @@ VMManagerMain::~VMManagerMain()
 void
 VMManagerMain::reload()
 {
-    // Disconnect and save the old selection mdoel to be deleted later
-    QItemSelectionModel *old_selection_model = ui->listView->selectionModel();
-    disconnect(old_selection_model, &QItemSelectionModel::currentChanged, this, &VMManagerMain::currentSelectionChanged);
-    // Disconnect and delete the model and proxy model 
-    disconnect(vm_model, &VMManagerModel::systemDataChanged, this, &VMManagerMain::modelDataChange);
-    disconnect(vm_model, &VMManagerModel::globalConfigurationChanged, this, nullptr);
-    delete proxy_model;
-    delete vm_model;
-
-    // Reset the details view and toolbar to initial state
-    selected_sysconfig = new VMManagerSystem();
+    // Keep both views, their shared selection, search filter and column state.
+    // Replacing a view's model also creates a new selection model on each reload.
+    ui->listView->selectionModel()->clear();
     vm_details->reset();
+    selected_sysconfig = nullptr;
     emit selectionOrStateChanged(nullptr);
 
-    // Create the new model and proxy model
+    auto *old = vm_model;
     vm_model = new VMManagerModel;
-    proxy_model = new StringListProxyModel(this);
     proxy_model->setSourceModel(vm_model);
-    ui->listView->setModel(proxy_model);
-    // Delete the old selection model
-    delete old_selection_model;
+    delete old;
 
-    // Set up the new models
-    proxy_model->setSortCaseSensitivity(Qt::CaseInsensitive);
-    ui->listView->model()->sort(0, Qt::AscendingOrder);
     connect(vm_model, &VMManagerModel::systemDataChanged, this, &VMManagerMain::modelDataChange);
     connect(vm_model, &VMManagerModel::globalConfigurationChanged, this, &VMManagerMain::onGlobalConfigurationChanged);
 #ifdef DISCORD
     discord->setModel(vm_model);
 #endif
-    const QItemSelectionModel *selection_model = ui->listView->selectionModel();
-    connect(selection_model, &QItemSelectionModel::currentChanged, this, &VMManagerMain::currentSelectionChanged);
 
+    bindTable();
+    if (folders)
+        filterGroup(folders->currentItem());
+    connect(vm_model, &VMManagerModel::selectionRestored, this, [this](const QModelIndex &index) {
+        if (proxy_model->mapFromSource(index).isValid())
+            machineView()->setCurrentIndex(proxy_model->mapFromSource(index));
+    });
     // Update the search completer
-    auto *completerModel = new QStringListModel(getSearchCompletionList(), ui->searchBar->completer());
-    ui->searchBar->completer()->setModel(completerModel);
+    if (auto *items = qobject_cast<QStringListModel *>(ui->searchBar->completer()->model()))
+        items->setStringList(getSearchCompletionList());
 
     // Load the cache for the (possibly new) path and start background discovery
     const auto config = new VMManagerConfig(VMManagerConfig::ConfigType::General);
@@ -528,10 +236,11 @@ void
 VMManagerMain::showWelcome(bool visible)
 {
     ui->pages->setCurrentIndex(visible ? 1 : 0);
+    updateDetailsPane();
     if (!visible) {
         if (!ui->listView->currentIndex().isValid() && proxy_model->rowCount() > 0)
             ui->listView->setCurrentIndex(proxy_model->index(0, 0));
-        ui->listView->setFocus();
+        machineView()->setFocus();
     }
     emit selectionOrStateChanged(currentSelectionIsValid() ? selected_sysconfig : nullptr);
 }
@@ -546,17 +255,26 @@ void
 VMManagerMain::currentSelectionChanged(const QModelIndex &current,
                                        const QModelIndex &previous)
 {
-    if (!current.isValid())
+    if (current.isValid() && previous.isValid() && current.row() == previous.row()
+        && selected_sysconfig == vm_model->getConfigObjectForIndex(proxy_model->mapToSource(current)))
         return;
-
-    disconnect(selected_sysconfig->process, &QProcess::stateChanged, this, &VMManagerMain::vmStateChange);
-    disconnect(selected_sysconfig, &VMManagerSystem::windowStatusChanged, this, &VMManagerMain::vmStateChange);
-    disconnect(selected_sysconfig, &VMManagerSystem::clientProcessStatusChanged, this, &VMManagerMain::vmStateChange);
+    if (selected_sysconfig) {
+        disconnect(selected_sysconfig->process, &QProcess::stateChanged, this, &VMManagerMain::vmStateChange);
+        disconnect(selected_sysconfig, &VMManagerSystem::windowStatusChanged, this, &VMManagerMain::vmStateChange);
+        disconnect(selected_sysconfig, &VMManagerSystem::clientProcessStatusChanged, this, &VMManagerMain::vmStateChange);
+    }
+    if (!current.isValid()) {
+        selected_sysconfig = nullptr;
+        vm_details->reset();
+        emit selectionOrStateChanged(nullptr);
+        return;
+    }
 
     const auto mapped_index = proxy_model->mapToSource(current);
     selected_sysconfig      = vm_model->getConfigObjectForIndex(mapped_index);
-    vm_details->updateData(selected_sysconfig);
-    if (ui->listView->hasFocus())
+    if (!ui->pages->isHidden())
+        vm_details->updateData(selected_sysconfig);
+    if (machineView()->hasFocus())
         emit machineChosen();
 
     // Emit that the selection changed, include with the process state
@@ -656,8 +374,9 @@ VMManagerMain::updateDisplayName(const QModelIndex &index)
         const auto mapped_index = proxy_model->mapToSource(index);
         vm_model->updateDisplayName(mapped_index, lineEdit->text());
         selected_sysconfig = vm_model->getConfigObjectForIndex(mapped_index);
-        vm_details->updateData(selected_sysconfig);
-        ui->listView->scrollTo(ui->listView->currentIndex(), QAbstractItemView::PositionAtCenter);
+        if (!ui->pages->isHidden())
+            vm_details->updateData(selected_sysconfig);
+        machineView()->scrollTo(machineView()->currentIndex(), QAbstractItemView::PositionAtCenter);
     }
 }
 
@@ -668,7 +387,8 @@ VMManagerMain::loadSettings()
     const auto lastSelection = config->getStringValue("last_selection");
     regexSearch = vmm_regex_search;
 
-    const auto matches = ui->listView->model()->match(vm_model->index(0, 0), VMManagerModel::Roles::ConfigName, QVariant::fromValue(lastSelection));
+    delete config;
+    const auto matches = ui->listView->model()->match(proxy_model->index(0, 0), VMManagerModel::Roles::ConfigName, QVariant::fromValue(lastSelection));
     if (!matches.empty()) {
         ui->listView->setCurrentIndex(matches.first());
         ui->listView->scrollTo(ui->listView->currentIndex(), QAbstractItemView::PositionAtCenter);
@@ -677,7 +397,7 @@ VMManagerMain::loadSettings()
 bool
 VMManagerMain::currentSelectionIsValid() const
 {
-    return ui->listView->currentIndex().isValid() && selected_sysconfig->isValid();
+    return ui->listView->currentIndex().isValid() && selected_sysconfig && selected_sysconfig->isValid();
 }
 
 // Used from MainWindow during app exit to obtain and persist the current selection
@@ -749,22 +469,23 @@ VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QStri
     // If specified, write the contents of the configuration file before starting
     if (!configFile.isEmpty()) {
         const auto configPath = newSystemConfigFile.absoluteFilePath();
-        const auto file       = new QFile(configPath);
-        if (!file->open(QIODevice::WriteOnly)) {
+        QFile file(configPath);
+        if (!file.open(QIODevice::WriteOnly)) {
             qWarning() << "Unable to open file " << configPath;
             QMessageBox::critical(this, tr("Configuration write failed"), tr("Unable to open the configuration file at %1 for writing").arg(configPath));
             return;
         }
-        file->write(configFile.toUtf8());
-        file->flush();
-        file->close();
+        file.write(configFile.toUtf8());
+        file.flush();
+        file.close();
     }
 
     const auto new_system = new VMManagerSystem(newSystemConfigFile.absoluteFilePath());
+    new_system->setParent(this);
     new_system->launchSettings();
     // Handle this in a closure so we can capture the temporary new_system object
     disconnect(new_system->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), nullptr, nullptr);
-    connect(new_system->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+    connect(new_system->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), new_system,
             [=](const int exitCode, const QProcess::ExitStatus exitStatus) {
                 bool fail = false;
                 if (exitCode != 0 || exitStatus != QProcess::NormalExit) {
@@ -787,13 +508,13 @@ VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QStri
                 }
                 if (fail) {
                     // Cancel (or failure): leave the previous selection unchanged
-                    delete new_system;
+                    new_system->deleteLater();
                     return;
                 }
 
                 // Success: add the new VM immediately so it appears without waiting for a scan
                 const auto newPath = new_system->config_file.absoluteFilePath();
-                delete new_system;
+                new_system->deleteLater();
 
                 registerNewMachine(newPath, displayName, false);
             });
@@ -812,8 +533,7 @@ VMManagerMain::registerNewMachine(const QString &path, const QString &displayNam
         added->setDisplayName(displayName);
     vm_model->addConfigToModel(added);
     const QModelIndex source = vm_model->getIndexForConfigFile(added->config_file);
-    if (!proxy_model->mapFromSource(source).isValid())
-        ui->searchBar->clear();
+    revealMachine(source);
     const QModelIndex mapped = proxy_model->mapFromSource(source);
     if (mapped.isValid()) {
         ui->listView->setCurrentIndex(mapped);
@@ -843,13 +563,11 @@ VMManagerMain::deleteSystem(VMManagerSystem *sysconfig)
         bool rmdirResult;
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         if (trash) {
-            auto qrmdir = new QFile(sysconfig->config_dir);
-            rmdirResult = qrmdir->moveToTrash();
+            rmdirResult = QFile(sysconfig->config_dir).moveToTrash();
         } else
 #endif
         {
-            auto qrmdir = new QDir(sysconfig->config_dir);
-            rmdirResult = qrmdir->removeRecursively();
+            rmdirResult = QDir(sysconfig->config_dir).removeRecursively();
         }
 
         if (!rmdirResult) {
@@ -883,11 +601,10 @@ VMManagerMain::deleteSystem(VMManagerSystem *sysconfig)
                 config.settings->remove(uuid);
         }
         vm_model->removeConfigFromModel(sysconfig);
-        delete sysconfig;
 
         if (vm_model->rowCount(QModelIndex()) <= 0) {
             /* no machines left - get rid of the last machine's leftovers */
-            selected_sysconfig = new VMManagerSystem();
+            selected_sysconfig = nullptr;
             vm_details->reset();
             /* tell the mainwindow to disable the toolbar buttons */
             emit selectionOrStateChanged(nullptr);
@@ -924,13 +641,16 @@ VMManagerMain::machineCountString(QString states) const
 QList<int>
 VMManagerMain::getPaneSizes() const
 {
-    return ui->splitter->sizes();
+    return detailsMode ? listSizes : ui->splitter->sizes();
 }
 
 void
 VMManagerMain::setPaneSizes(const QList<int> &sizes)
 {
-    ui->splitter->setSizes(sizes);
+    if (detailsMode)
+        listSizes = sizes;
+    else
+        ui->splitter->setSizes(sizes);
 }
 
 void
@@ -1016,9 +736,10 @@ VMManagerMain::onLanguageUpdated()
        without going through layers of abstraction */
     ui->detailsArea->layout()->removeWidget(vm_details);
     delete vm_details;
-    vm_details = new VMManagerDetails();
+    vm_details = new VMManagerDetails(ui->detailsArea);
     ui->detailsArea->layout()->addWidget(vm_details);
-    if (vm_model->rowCount(QModelIndex()) > 0)
+    vm_details->setTableView(detailsMode ? table : nullptr);
+    if (currentSelectionIsValid() && !ui->pages->isHidden())
         vm_details->updateData(selected_sysconfig);
     /* Retranslating the main window brought back the default texts of the toolbar */
     vmStateChange();
@@ -1049,6 +770,8 @@ VMManagerMain::backgroundUpdateCheckStart() const
     const auto updateCheck = new UpdateCheck(updateChannel);
     connect(updateCheck, &UpdateCheck::updateCheckComplete, this, &VMManagerMain::backgroundUpdateCheckComplete);
     connect(updateCheck, &UpdateCheck::updateCheckError, this, &VMManagerMain::backgroundUpdateCheckError);
+    connect(updateCheck, &UpdateCheck::updateCheckComplete, updateCheck, &QObject::deleteLater);
+    connect(updateCheck, &UpdateCheck::updateCheckError, updateCheck, &QObject::deleteLater);
     updateCheck->checkForUpdates();
 }
 
@@ -1089,31 +812,31 @@ VMManagerMain::showTextFileContents(const QString &title, const QString &path)
     const QString configFileContents = displayFile.readAll();
     displayFile.close();
 
-    const auto textDisplayDialog = new QDialog(this);
-    textDisplayDialog->setMinimumSize(QSize(540, 360));
-    textDisplayDialog->setWindowTitle(QString("%1 - %2").arg(title, fi.fileName()));
+    QDialog textDisplayDialog(this);
+    textDisplayDialog.setMinimumSize(QSize(540, 360));
+    textDisplayDialog.setWindowTitle(QString("%1 - %2").arg(title, fi.fileName()));
 
     const auto textEdit      = new QPlainTextEdit();
-    const auto monospaceFont = new QFont();
+    QFont monospaceFont;
 #ifdef Q_OS_WINDOWS
-    monospaceFont->setFamily("Consolas");
+    monospaceFont.setFamily("Consolas");
 #elif defined(Q_OS_MACOS)
-    monospaceFont->setFamily("Menlo");
+    monospaceFont.setFamily("Menlo");
 #else
-    monospaceFont->setFamily("Monospace");
+    monospaceFont.setFamily("Monospace");
 #endif
-    monospaceFont->setStyleHint(QFont::Monospace);
-    monospaceFont->setFixedPitch(true);
-    textEdit->setFont(*monospaceFont);
+    monospaceFont.setStyleHint(QFont::Monospace);
+    monospaceFont.setFixedPitch(true);
+    textEdit->setFont(monospaceFont);
     textEdit->setReadOnly(true);
     textEdit->setPlainText(configFileContents);
     const auto buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok);
-    connect(buttonBox, &QDialogButtonBox::accepted, textDisplayDialog, &QDialog::accept);
+    connect(buttonBox, &QDialogButtonBox::accepted, &textDisplayDialog, &QDialog::accept);
     const auto layout = new QVBoxLayout();
-    textDisplayDialog->setLayout(layout);
-    textDisplayDialog->layout()->addWidget(textEdit);
-    textDisplayDialog->layout()->addWidget(buttonBox);
-    textDisplayDialog->exec();
+    textDisplayDialog.setLayout(layout);
+    textDisplayDialog.layout()->addWidget(textEdit);
+    textDisplayDialog.layout()->addWidget(buttonBox);
+    textDisplayDialog.exec();
 }
 
 
@@ -1129,4 +852,331 @@ VMManagerMain::startBackgroundDiscovery()
 {
     if (vm_model)
         vm_model->startBackgroundDiscovery();
+}
+
+void
+VMManagerMain::showMachineMenu(QAbstractItemView *view, const QPoint &pos)
+{
+    const auto clicked = view->indexAt(pos);
+    const QPersistentModelIndex indexAt = clicked.sibling(clicked.row(), 0);
+    auto *parent = this;
+    if (indexAt.isValid()) {
+        QMenu contextMenu("", view);
+
+        view->setCurrentIndex(indexAt);
+        if (!currentSelectionIsValid())
+            return;
+        // The table replaces these links in the summary. Keep their actions
+        // available on the corresponding cells, even with the pane closed.
+        if (view == table) {
+            using Field = VMManager::Display::Name;
+            Field field = Field::Unknown;
+            switch (clicked.column()) {
+                case VMManagerModel::Board:     field = Field::Machine; break;
+                case VMManagerModel::Processor: field = Field::CPU;     break;
+                case VMManagerModel::RAM:       field = Field::Memory;  break;
+                default: break;
+            }
+            if (field != Field::Unknown) {
+                auto *vm = selected_sysconfig.data();
+                const auto column = table->model()->headerData(clicked.column(), Qt::Horizontal).toString();
+                auto *edit = contextMenu.addAction(tr("Configure %1…").arg(column), vm, [vm, field] {
+                    vm->openProperty(field, 0);
+                });
+                edit->setEnabled(!vm->isSettingsOnly() && !vm->window_obscured);
+                contextMenu.addAction(tr("Copy value"), this, [value = clicked.data().toString()] {
+                    QApplication::clipboard()->setText(value);
+                });
+                contextMenu.addSeparator();
+            }
+        }
+        QAction startAction(tr("&Start"));
+        contextMenu.addAction(&startAction);
+        connect(&startAction, &QAction::triggered, [this] {
+            selected_sysconfig->startButtonPressed();
+        });
+        startAction.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
+        startAction.setVisible(selected_sysconfig->process->state() == QProcess::NotRunning);
+
+        QAction pauseAction(tr("&Pause"));
+        contextMenu.addAction(&pauseAction);
+        connect(&pauseAction, &QAction::triggered, [this] {
+            selected_sysconfig->pauseButtonPressed();
+        });
+        pauseAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
+        pauseAction.setVisible(selected_sysconfig->process->state() == QProcess::Running);
+        if (selected_sysconfig->getProcessStatus() != VMManagerSystem::ProcessStatus::Running)
+            pauseAction.setText(tr("Re&sume"));
+
+        QAction resetAction(tr("&Hard reset"));
+        contextMenu.addAction(&resetAction);
+        connect(&resetAction, &QAction::triggered, [this] {
+            selected_sysconfig->restartButtonPressed();
+        });
+        resetAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
+
+        QAction forceShutdownAction(tr("&Force shutdown"));
+        contextMenu.addAction(&forceShutdownAction);
+        connect(&forceShutdownAction, &QAction::triggered, [this] {
+            selected_sysconfig->shutdownForceButtonPressed();
+        });
+        forceShutdownAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
+
+        QAction cadAction(tr("&Ctrl+Alt+Del"));
+        contextMenu.addAction(&cadAction);
+        connect(&cadAction, &QAction::triggered, [this] {
+            selected_sysconfig->cadButtonPressed();
+        });
+        cadAction.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
+
+        contextMenu.addSeparator();
+
+        QAction settingsAction(tr("&Settings…"));
+        contextMenu.addAction(&settingsAction);
+        connect(&settingsAction, &QAction::triggered, [this] {
+            selected_sysconfig->launchSettings();
+        });
+
+        addOrganisationActions(contextMenu, selected_sysconfig);
+        QAction nameChangeAction(tr("Change &display name…"));
+        contextMenu.addAction(&nameChangeAction);
+        // Use a lambda to call a function so indexAt can be passed
+        connect(&nameChangeAction, &QAction::triggered, ui->listView, [this, indexAt] {
+            updateDisplayName(indexAt);
+        });
+        nameChangeAction.setEnabled(!selected_sysconfig->window_obscured);
+
+        QAction setSystemIcon(tr("Set &icon…"));
+        contextMenu.addAction(&setSystemIcon);
+        connect(&setSystemIcon, &QAction::triggered, [this] {
+            IconSelectionDialog dialog(":/systemicons/");
+            if (dialog.exec() == QDialog::Accepted) {
+                const QString iconName = dialog.getSelectedIconName();
+                // A Blank iconName will cause setIcon to reset to the default
+                selected_sysconfig->setIcon(iconName);
+            }
+        });
+        setSystemIcon.setEnabled(!selected_sysconfig->window_obscured);
+
+        contextMenu.addSeparator();
+
+        QAction cloneMachine(tr("C&lone…"));
+        contextMenu.addAction(&cloneMachine);
+        connect(&cloneMachine, &QAction::triggered, [this] {
+            QDialog dialog = QDialog(this);
+            auto    layout = new QVBoxLayout(&dialog);
+            layout->setSizeConstraint(QLayout::SetFixedSize);
+            layout->addWidget(new QLabel(tr("Virtual machine \"%1\" (%2) will be cloned into:").arg(selected_sysconfig->displayName, selected_sysconfig->config_dir)));
+            QLineEdit *edit = new QLineEdit(&dialog);
+            layout->addWidget(edit);
+            QLabel *errLabel = new QLabel(&dialog);
+            layout->addWidget(errLabel);
+            errLabel->setVisible(false);
+            QDialogButtonBox *buttonBox = new QDialogButtonBox(&dialog);
+            buttonBox->setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+            buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
+            connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout->addWidget(buttonBox);
+            connect(edit, &QLineEdit::textChanged, this, [errLabel, buttonBox](const QString &text) {
+                bool isSpaceOnly = true;
+#ifdef Q_OS_WINDOWS
+                const char illegalChars[] = "<>:\"|?*\\/";
+#else
+                const char illegalChars[] = "\\/";
+#endif
+                for (const auto &curChar : text) {
+                    for (size_t i = 0; i < sizeof(illegalChars) - 1; i++) {
+                        if (illegalChars[i] == curChar) {
+                            goto illegal_chars;
+                        }
+                        if (!curChar.isSpace()) {
+                            isSpaceOnly = false;
+                        }
+                    }
+                }
+                errLabel->setVisible(false);
+                buttonBox->button(QDialogButtonBox::Ok)->setDisabled(isSpaceOnly || text.isEmpty());
+                if (QDir((QString(vmm_path) + "/") + text).exists() && buttonBox->button(QDialogButtonBox::Ok)->isEnabled()) {
+                    goto dir_already_exists;
+                }
+                return;
+dir_already_exists:
+                errLabel->setText(tr("Directory %1 already exists").arg(QDir((QString(vmm_path) + "/") + text).canonicalPath()));
+                errLabel->setVisible(true);
+                buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
+                return;
+illegal_chars:
+                QString illegalCharsDisplay;
+                for (size_t i = 0; i < sizeof(illegalChars) - 1; i++) {
+                    illegalCharsDisplay.push_back(illegalChars[i]);
+                    illegalCharsDisplay.push_back(' ');
+                }
+                illegalCharsDisplay.chop(1);
+                errLabel->setText(tr("You cannot use the following characters in the name: %1").arg(illegalCharsDisplay));
+                errLabel->setVisible(true);
+                buttonBox->button(QDialogButtonBox::Ok)->setDisabled(true);
+                return;
+            });
+
+            if (dialog.exec() > 0) {
+                std::atomic_bool finished { false };
+                std::atomic_bool errCode;
+                auto             vmDir = QDir(vmm_path).canonicalPath();
+                vmDir.append("/");
+                vmDir.append(edit->text());
+                vmDir.append("/");
+
+                if (!QDir(vmDir).mkpath(".")) {
+                    QMessageBox::critical(this, tr("Clone"), tr("Failed to create directory for cloned VM"), QMessageBox::Ok);
+                    return;
+                }
+
+                QProgressDialog *progDialog = new QProgressDialog(this);
+                progDialog->setMaximum(0);
+                progDialog->setMinimum(0);
+                progDialog->setWindowFlags(progDialog->windowFlags() & ~Qt::WindowCloseButtonHint);
+                progDialog->setMinimumSize(progDialog->sizeHint());
+                progDialog->setMaximumSize(progDialog->sizeHint());
+                progDialog->setMinimumDuration(0);
+                progDialog->setCancelButton(nullptr);
+                progDialog->setAutoClose(false);
+                progDialog->setAutoReset(false);
+                progDialog->setAttribute(Qt::WA_DeleteOnClose, true);
+                progDialog->setValue(0);
+                progDialog->setWindowTitle(tr("Clone"));
+                progDialog->show();
+                QString srcPath = selected_sysconfig->config_dir;
+                QString dstPath = vmDir;
+
+                std::thread copyThread([&finished, srcPath, dstPath, &errCode] {
+                    errCode  = copyPath(srcPath, dstPath, true);
+                    finished = true;
+                });
+                while (!finished) {
+                    QApplication::processEvents();
+                }
+                copyThread.join();
+                progDialog->close();
+                if (!errCode) {
+                    QDir(dstPath).removeRecursively();
+                    QMessageBox::critical(this, tr("Clone"), tr("Failed to clone VM."), QMessageBox::Ok);
+                    return;
+                }
+
+                QFileInfo configFileInfo(vmDir + CONFIG_FILE);
+                if (configFileInfo.exists()) {
+                    auto *added = new VMManagerSystem(configFileInfo.absoluteFilePath());
+                    if (added->isValid()) {
+                        added->setDisplayName(edit->text());
+                        vm_model->addConfigToModel(added);
+                        const QModelIndex srcIndex = vm_model->getIndexForConfigFile(added->config_file);
+                        if (srcIndex.isValid()) {
+                            const QModelIndex mapped = proxy_model->mapFromSource(srcIndex);
+                            ui->listView->setCurrentIndex(mapped);
+                            ui->listView->scrollTo(mapped, QAbstractItemView::PositionAtCenter);
+                        }
+                    } else {
+                        delete added;
+                    }
+                    // Background verification for any other filesystem changes
+                    startBackgroundDiscovery();
+                } else {
+                    QDir(dstPath).removeRecursively();
+                    QMessageBox::critical(this, tr("Clone"), tr("Failed to clone VM."), QMessageBox::Ok);
+                    return;
+                }
+            }
+        });
+
+        QAction killIcon(tr("&Kill"));
+        contextMenu.addAction(&killIcon);
+        connect(&killIcon, &QAction::triggered, [this, parent] {
+            QMessageBox msgbox(QMessageBox::Warning, tr("Warning"), tr("Killing a virtual machine can cause data loss. Only do this if the 86Box process gets stuck.\n\nDo you really wish to kill the virtual machine \"%1\"?").arg(selected_sysconfig->displayName), QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, parent);
+            msgbox.exec();
+            if (msgbox.result() == QMessageBox::Yes) {
+                disconnect(selected_sysconfig->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), nullptr, nullptr);
+                selected_sysconfig->process->kill();
+            }
+        });
+        killIcon.setEnabled(selected_sysconfig->process->state() == QProcess::Running);
+
+        QAction clrNvram(tr("&Wipe NVRAM"));
+        contextMenu.addAction(&clrNvram);
+        connect(&clrNvram, &QAction::triggered, [this, parent] {
+            QMessageBox msgbox(QMessageBox::Warning, tr("Warning"), tr("This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?").arg(selected_sysconfig->displayName), QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, parent);
+            msgbox.exec();
+            if (msgbox.result() == QMessageBox::Yes) {
+                if (QDir(selected_sysconfig->config_dir + "/nvr/").removeRecursively())
+                    QMessageBox::information(this, tr("Success"), tr("Successfully wiped the NVRAM contents of the virtual machine \"%1\"").arg(selected_sysconfig->displayName));
+                else {
+                    QMessageBox::critical(this, tr("Error"), tr("An error occurred trying to wipe the NVRAM contents of the virtual machine \"%1\"").arg(selected_sysconfig->displayName));
+                }
+            }
+        });
+        clrNvram.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
+
+        QAction deleteAction(tr("&Delete"));
+        contextMenu.addAction(&deleteAction);
+        connect(&deleteAction, &QAction::triggered, [this] {
+            deleteSystem(selected_sysconfig);
+        });
+        deleteAction.setEnabled(selected_sysconfig->process->state() == QProcess::NotRunning);
+
+        contextMenu.addSeparator();
+
+        QAction openSystemFolderAction(tr("&Open folder…"));
+        contextMenu.addAction(&openSystemFolderAction);
+        connect(&openSystemFolderAction, &QAction::triggered, [indexAt] {
+            if (const auto configDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString(); !configDir.isEmpty()) {
+                QDir dir(configDir);
+                if (!dir.exists())
+                    dir.mkpath(".");
+
+                QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
+            }
+        });
+
+        QAction openPrinterFolderAction(tr("Open p&rinter tray…"));
+        contextMenu.addAction(&openPrinterFolderAction);
+        connect(&openPrinterFolderAction, &QAction::triggered, [indexAt] {
+            if (const auto printerDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString() + QString("/printer/"); !printerDir.isEmpty()) {
+                QDir dir(printerDir);
+                if (!dir.exists())
+                    dir.mkpath(".");
+
+                QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
+            }
+        });
+
+        QAction openScreenshotsFolderAction(tr("Open screenshots &folder…"));
+        contextMenu.addAction(&openScreenshotsFolderAction);
+        connect(&openScreenshotsFolderAction, &QAction::triggered, [indexAt] {
+            if (const auto screenshotsDir = indexAt.data(VMManagerModel::Roles::ConfigDir).toString() + QString("/screenshots/"); !screenshotsDir.isEmpty()) {
+                QDir dir(screenshotsDir);
+                if (!dir.exists())
+                    dir.mkpath(".");
+
+                QDesktopServices::openUrl(QUrl(QString("file:///") + dir.canonicalPath()));
+            }
+        });
+
+        QAction showRawConfigFile(tr("Show &config file"));
+        contextMenu.addAction(&showRawConfigFile);
+        connect(&showRawConfigFile, &QAction::triggered, [this, indexAt] {
+            if (const auto configFile = indexAt.data(VMManagerModel::Roles::ConfigFile).toString(); !configFile.isEmpty()) {
+                showTextFileContents(indexAt.data(Qt::DisplayRole).toString(), configFile);
+            }
+        });
+
+        contextMenu.exec(view->viewport()->mapToGlobal(pos));
+    } else {
+        QMenu contextMenu("", view);
+
+        QAction newMachineAction(tr("&New machine…"));
+        contextMenu.addAction(&newMachineAction);
+        connect(&newMachineAction, &QAction::triggered, this, &VMManagerMain::newMachineWizard);
+
+        contextMenu.exec(view->viewport()->mapToGlobal(pos));
+    }
 }

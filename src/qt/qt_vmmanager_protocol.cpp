@@ -92,6 +92,8 @@ VMManagerProtocol::getClientMessageType(const QJsonObject &json_document)
     // required values.
     QString message_type = json_document.value("message").toString();
     // Can't use switch with strings, manual compare
+    if (message_type == "Preview")
+        return ClientMessage::Preview;
     if (message_type == "Status")
         return VMManagerProtocol::ClientMessage::Status;
     else if (message_type == "WindowBlocked")
@@ -119,6 +121,10 @@ VMManagerProtocol::getManagerMessageType(const QJsonObject &json_document)
     // required values.
     QString message_type = json_document.value("message").toString();
     // Can't use switch with strings, manual compare
+    if (message_type == "RequestPreview")
+        return ManagerMessage::RequestPreview;
+    if (message_type == "ActivateWindow")
+        return ManagerMessage::ActivateWindow;
     if (message_type == "RequestStatus")
         return VMManagerProtocol::ManagerMessage::RequestStatus;
     else if (message_type == "Pause")

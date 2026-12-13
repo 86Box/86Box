@@ -111,6 +111,15 @@ public:
     QString     notes;
     QString     icon;
     QStringList searchTerms;
+    QString     group;
+    bool        favourite = false;
+    bool        pinned = false;
+    QByteArray  lastPreview;
+
+    void setOrganisation(const QString &folder, bool favourite, bool pinned);
+    void openProperty(VMManager::Display::Name field, int row);
+    void requestPreview();
+    void activateMachine();
 
     config_hash_t config_hash;
 
@@ -142,7 +151,7 @@ public:
     QDateTime timestamp();
     void      setIcon(const QString &newIcon);
 
-    QProcess *process = new QProcess();
+    QProcess *process;
 
     bool window_obscured;
 
@@ -167,6 +176,7 @@ signals:
     void configurationChanged(VMManagerSystem *sysconfig);
     void globalConfigurationChanged();
     void windowActivated();
+    void previewChanged();
 
 private:
     void loadSettings();
@@ -204,6 +214,7 @@ private:
     void setupPaths();
     void setupVars();
     void setProcessEnvVars();
+    void launch(bool settings, const QString &target, int row);
 
     void dataReceived();
     void windowStatusChangeReceived(int status);

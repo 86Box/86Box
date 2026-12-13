@@ -14,6 +14,12 @@
  */
 #include <QApplication>
 #include <QDebug>
+#include <QBuffer>
+#include <QImageReader>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QToolButton>
+#include <QTableView>
 #include <QStyle>
 
 extern "C" {
@@ -23,6 +29,7 @@ extern "C" {
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 #include "qt_vmmanager_details.hpp"
+#include "qt_vmmanager_model.hpp"
 #include "ui_qt_vmmanager_details.h"
 
 #define TOOLBUTTON_STYLESHEET "QToolButton {background: transparent; border: none; padding: 5px} QToolButton:hover {background: palette(midlight)} QToolButton:pressed {background: palette(mid)}"
@@ -148,7 +155,23 @@ VMManagerDetails::VMManagerDetails(QWidget *parent)
     QApplication::setFont(Preferences::getUIFont());
 #endif
 
-    sysconfig = new VMManagerSystem();
+    for (auto *section : {systemSection, videoSection, storageSection, audioSection, networkSection,
+                          inputSection, portsSection, otherSection}) {
+        connect(section, &VMManagerDetailSection::propertyActivated, this, [this](Display::Name field, int row) {
+            if (sysconfig)
+                sysconfig->openProperty(field, row);
+        });
+    }
+    previewInterval = VMManagerConfig(VMManagerConfig::ConfigType::General).settings->value("preview_ms", 1000).toInt();
+    ui->screenshot->installEventFilter(this);
+    window()->installEventFilter(this);
+    connect(&previewTimer, &QTimer::timeout, this, [this] {
+        if (sysconfig && isVisible() && !window()->isMinimized() && ui->screenshot->isVisible())
+            sysconfig->requestPreview();
+        else
+            previewTimer.stop();
+    });
+    reset();
 }
 
 VMManagerDetails::~VMManagerDetails()
@@ -159,6 +182,7 @@ VMManagerDetails::~VMManagerDetails()
 void
 VMManagerDetails::reset()
 {
+    detachMachine();
     systemSection->clear();
     videoSection->clear();
     storageSection->clear();
@@ -199,7 +223,7 @@ VMManagerDetails::reset()
     ui->notesTextEdit->setPlainText("");
     ui->notesTextEdit->setEnabled(false);
 
-    sysconfig = new VMManagerSystem();
+    screenshots.clear();
 }
 
 void
@@ -211,17 +235,9 @@ VMManagerDetails::updateData(VMManagerSystem *passed_sysconfig)
     ui->scrollArea->setStyleSheet("");
     ui->systemLabel->setStyleSheet("");
 
-    // disconnect old signals before assigning the passed systemconfig object
-    disconnect(startPauseButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::startButtonPressed);
-    disconnect(startPauseButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::pauseButtonPressed);
-    disconnect(resetButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::restartButtonPressed);
-    disconnect(stopButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::shutdownForceButtonPressed);
-    disconnect(configureButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::launchSettings);
-    disconnect(cadButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::cadButtonPressed);
-
-    disconnect(sysconfig, &VMManagerSystem::configurationChanged, this, &VMManagerDetails::onConfigUpdated);
-
+    detachMachine();
     sysconfig = passed_sysconfig;
+    connect(sysconfig, &VMManagerSystem::previewChanged, this, &VMManagerDetails::showPreview);
     connect(resetButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::restartButtonPressed);
     connect(stopButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::shutdownForceButtonPressed);
     connect(configureButton, &QToolButton::clicked, sysconfig, &VMManagerSystem::launchSettings);
@@ -243,7 +259,6 @@ VMManagerDetails::updateData(VMManagerSystem *passed_sysconfig)
     updateScreenshots(passed_sysconfig);
 
     ui->systemLabel->setText(passed_sysconfig->displayName);
-    ui->statusLabel->setText(sysconfig->process->processId() == 0 ? tr("Not running") : QString(Preferences::languageIdToCode(lang_id).startsWith("fr-") ? "%1 : PID %2" : "%1: PID %2").arg(tr("Running"), QString::number(sysconfig->process->processId())));
     ui->notesTextEdit->setPlainText(passed_sysconfig->notes);
     ui->notesTextEdit->setEnabled(true);
 
@@ -266,6 +281,34 @@ VMManagerDetails::onConfigUpdated(VMManagerSystem *passed_sysconfig)
 {
     updateConfig(passed_sysconfig);
     updateScreenshots(passed_sysconfig);
+    refreshPreview();
+}
+
+void
+VMManagerDetails::setTableView(QTableView *table)
+{
+    machineTable = table;
+    ui->systemLabel->setVisible(!table);
+    if (sysconfig) {
+        updateSystemSection();
+        updateProcessStatus();
+    }
+}
+
+void
+VMManagerDetails::updateSystemSection()
+{
+    // Keep a Settings link here for each specification hidden in the table.
+    using Field = VMManager::Display::Name;
+    systemSection->clear();
+    const auto add = [this](int column, const QString &label, Field field) {
+        if (!machineTable || machineTable->isColumnHidden(column))
+            systemSection->addSection(label, sysconfig->getDisplayValue(field), field);
+    };
+    add(VMManagerModel::Board, "Machine", Field::Machine);
+    add(VMManagerModel::Processor, "CPU", Field::CPU);
+    add(VMManagerModel::RAM, "Memory", Field::Memory);
+    systemSection->setSections();
 }
 
 void
@@ -276,58 +319,53 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     // * First you clear it with VMManagerDetailSection::clear()
     // * Then you add each line with VMManagerDetailSection::addSection()
 
-    // System
-    systemSection->clear();
-    systemSection->addSection("Machine", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Machine));
-    systemSection->addSection("CPU", passed_sysconfig->getDisplayValue(VMManager::Display::Name::CPU));
-    systemSection->addSection("Memory", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Memory));
+    updateSystemSection();
 
     // Video
     videoSection->clear();
-    videoSection->addSection("Video", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Video));
+    videoSection->addSection("Video", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Video), VMManager::Display::Name::Video);
     if (!passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo).isEmpty()) {
-        videoSection->addSection("Voodoo", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo));
+        videoSection->addSection("Voodoo", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo), VMManager::Display::Name::Voodoo);
     }
 
     // Disks
     storageSection->clear();
-    storageSection->addSection("Disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Disks));
-    storageSection->addSection("Floppy", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Floppy));
-    storageSection->addSection("CD-ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::CD));
-    storageSection->addSection("Removable disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::RDisk));
-    storageSection->addSection("MO", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MO));
-    storageSection->addSection("Tape drives", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tape));
-    storageSection->addSection("SCSI", passed_sysconfig->getDisplayValue(VMManager::Display::Name::SCSIController));
-    storageSection->addSection("Controllers", passed_sysconfig->getDisplayValue(VMManager::Display::Name::StorageController));
+    storageSection->addSection("Disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Disks), VMManager::Display::Name::Disks);
+    storageSection->addSection("Floppy", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Floppy), VMManager::Display::Name::Floppy);
+    storageSection->addSection("CD-ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::CD), VMManager::Display::Name::CD);
+    storageSection->addSection("Removable disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::RDisk), VMManager::Display::Name::RDisk);
+    storageSection->addSection("MO", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MO), VMManager::Display::Name::MO);
+    storageSection->addSection("Tape drives", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tape), VMManager::Display::Name::Tape);
+    storageSection->addSection("SCSI", passed_sysconfig->getDisplayValue(VMManager::Display::Name::SCSIController), VMManager::Display::Name::SCSIController);
+    storageSection->addSection("Controllers", passed_sysconfig->getDisplayValue(VMManager::Display::Name::StorageController), VMManager::Display::Name::StorageController);
 
     // Audio
     audioSection->clear();
-    audioSection->addSection("Audio", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Audio));
-    audioSection->addSection("MIDI Out", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MidiOut));
+    audioSection->addSection("Audio", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Audio), VMManager::Display::Name::Audio);
+    audioSection->addSection("MIDI Out", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MidiOut), VMManager::Display::Name::MidiOut);
 
     // Network
     networkSection->clear();
-    networkSection->addSection("NIC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::NIC));
+    networkSection->addSection("NIC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::NIC), VMManager::Display::Name::NIC);
 
     // Input
     inputSection->clear();
-    inputSection->addSection("Keyboard", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Keyboard));
-    inputSection->addSection("Mouse", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Mouse));
-    inputSection->addSection("Tablet", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tablet));
-    inputSection->addSection("Joystick", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Joystick));
+    inputSection->addSection("Keyboard", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Keyboard), VMManager::Display::Name::Keyboard);
+    inputSection->addSection("Mouse", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Mouse), VMManager::Display::Name::Mouse);
+    inputSection->addSection("Tablet", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tablet), VMManager::Display::Name::Tablet);
+    inputSection->addSection("Joystick", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Joystick), VMManager::Display::Name::Joystick);
 
     // Ports
     portsSection->clear();
-    portsSection->addSection("Serial ports", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Serial));
-    portsSection->addSection("Parallel ports", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Parallel));
+    portsSection->addSection("Serial ports", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Serial), VMManager::Display::Name::Serial);
+    portsSection->addSection("Parallel ports", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Parallel), VMManager::Display::Name::Parallel);
 
     // Other devices
     otherSection->clear();
-    otherSection->addSection("ISA RTC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRtc));
-    otherSection->addSection("ISA RAM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaMem));
-    otherSection->addSection("ISA ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRom));
+    otherSection->addSection("ISA RTC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRtc), VMManager::Display::Name::IsaRtc);
+    otherSection->addSection("ISA RAM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaMem), VMManager::Display::Name::IsaMem);
+    otherSection->addSection("ISA ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRom), VMManager::Display::Name::IsaRom);
 
-    systemSection->setSections();
     videoSection->setSections();
     storageSection->setSections();
     audioSection->setSections();
@@ -340,6 +378,8 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
 void
 VMManagerDetails::updateScreenshots(VMManagerSystem *passed_sysconfig)
 {
+    previewImage = {};
+    browsingScreenshots = false;
     // Disable screenshot navigation buttons by default
     ui->screenshotNext->setEnabled(false);
     ui->screenshotPrevious->setEnabled(false);
@@ -376,10 +416,15 @@ VMManagerDetails::updateScreenshots(VMManagerSystem *passed_sysconfig)
 void
 VMManagerDetails::updateProcessStatus()
 {
+    if (!sysconfig)
+        return;
+    refreshPreview();
     const bool running     = sysconfig->process->state() == QProcess::ProcessState::Running;
     QString    status_text = running ? QString(Preferences::languageIdToCode(lang_id).startsWith("fr-") ? "%1 : PID %2" : "%1: PID %2").arg(tr("Running"), QString::number(sysconfig->process->processId())) : tr("Not running");
     status_text.append(sysconfig->window_obscured ? QString(" (%1)").arg(tr("Waiting")) : "");
-    ui->statusLabel->setText(status_text);
+    const bool statusInTable = machineTable && !machineTable->isColumnHidden(VMManagerModel::State);
+    ui->statusLabel->setVisible(!statusInTable || running);
+    ui->statusLabel->setText(statusInTable ? tr("PID %1").arg(sysconfig->process->processId()) : status_text);
     resetButton->setEnabled(running);
     stopButton->setEnabled(running);
     cadButton->setEnabled(running);
@@ -458,12 +503,18 @@ VMManagerDetails::createHorizontalLine(const int leftSpacing, const int rightSpa
 void
 VMManagerDetails::saveNotes() const
 {
-    sysconfig->setNotes(ui->notesTextEdit->toPlainText());
+    if (sysconfig)
+        sysconfig->setNotes(ui->notesTextEdit->toPlainText());
 }
 
 void
 VMManagerDetails::nextScreenshot()
 {
+    if (screenshots.isEmpty())
+        return;
+    previewImage = {};
+    browsingScreenshots = true;
+    previewTimer.stop();
     screenshotIndex = (screenshotIndex + 1) % screenshots.size();
     const QPixmap pic(screenshots.at(screenshotIndex).filePath());
     ui->screenshot->setPixmap(pic.scaled(240, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -472,6 +523,11 @@ VMManagerDetails::nextScreenshot()
 void
 VMManagerDetails::previousScreenshot()
 {
+    if (screenshots.isEmpty())
+        return;
+    previewImage = {};
+    browsingScreenshots = true;
+    previewTimer.stop();
     screenshotIndex = screenshotIndex == 0 ? screenshots.size() - 1 : screenshotIndex - 1;
     const QPixmap pic(screenshots.at(screenshotIndex).filePath());
     ui->screenshot->setPixmap(pic.scaled(240, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -480,6 +536,26 @@ VMManagerDetails::previousScreenshot()
 bool
 VMManagerDetails::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == ui->screenshot && event->type() == QEvent::Paint && !previewImage.isNull()) {
+        // Keep only the current frame. QLabel stores pixmaps as icons and
+        // repeated updates can fill the application-wide pixmap cache.
+        QPainter painter(ui->screenshot);
+        const auto size = ui->screenshot->size() - previewImage.size();
+        painter.drawImage(size.width() / 2, size.height() / 2, previewImage);
+        return true;
+    }
+    if (watched == ui->screenshot || watched == window()) {
+        if (event->type() == QEvent::Hide)
+            previewTimer.stop();
+        else if (event->type() == QEvent::Show || event->type() == QEvent::WindowStateChange)
+            refreshPreview();
+        else if (watched == ui->screenshot && event->type() == QEvent::MouseButtonRelease &&
+                 static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton && sysconfig) {
+            browsingScreenshots = false;
+            refreshPreview();
+            sysconfig->activateMachine();
+        }
+    }
     if (watched->isWidgetType() && event->type() == QEvent::FocusOut) {
         // Make sure it's the textedit
         if (const auto *textEdit = qobject_cast<QPlainTextEdit *>(watched); textEdit) {
@@ -487,4 +563,70 @@ VMManagerDetails::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void
+VMManagerDetails::detachMachine()
+{
+    previewTimer.stop();
+    previewImage = {};
+    if (!sysconfig)
+        return;
+    disconnect(sysconfig, nullptr, this, nullptr);
+    disconnect(sysconfig->process, nullptr, this, nullptr);
+    for (auto *button : {startPauseButton, resetButton, stopButton, configureButton, cadButton})
+        disconnect(button, nullptr, sysconfig, nullptr);
+    sysconfig.clear();
+}
+
+void
+VMManagerDetails::setPreviewInterval(int ms)
+{
+    previewInterval = ms;
+    previewTimer.stop();
+    if (sysconfig) {
+        updateScreenshots(sysconfig);
+        refreshPreview();
+    }
+}
+
+void
+VMManagerDetails::refreshPreview()
+{
+    if (!sysconfig)
+        return;
+    const bool running = sysconfig->isProcessRunning() && !sysconfig->isSettingsOnly();
+    const bool live = running && !browsingScreenshots && previewInterval > 0 && isVisible()
+                   && ui->screenshot->isVisible() && !window()->isMinimized();
+    if (live && !previewTimer.isActive()) {
+        previewTimer.start(qBound(250, previewInterval, 5000));
+        sysconfig->requestPreview();
+    } else if (!live)
+        previewTimer.stop();
+    ui->screenshot->setCursor(running ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    ui->screenshot->setToolTip(running ? tr("Show the virtual machine window") : QString());
+    showPreview();
+}
+
+void
+VMManagerDetails::showPreview()
+{
+    if (!sysconfig || !previewInterval || browsingScreenshots || sysconfig->lastPreview.isEmpty()
+        || !isVisible() || window()->isMinimized())
+        return;
+    QBuffer data(&sysconfig->lastPreview);
+    data.open(QIODevice::ReadOnly);
+    QImageReader reader(&data, "PNG");
+    const auto size = reader.size();
+    if (size.isEmpty() || size.width() > 240 || size.height() > 160)
+        return;
+    const auto image = reader.read();
+    if (image.isNull())
+        return;
+    ui->screenshot->setEnabled(true);
+    ui->screenshot->setFrameStyle(QFrame::NoFrame);
+    previewImage = image;
+    ui->screenshot->update();
+    ui->screenshotNext->setEnabled(!screenshots.isEmpty());
+    ui->screenshotPrevious->setEnabled(!screenshots.isEmpty());
 }

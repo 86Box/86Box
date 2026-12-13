@@ -14,6 +14,8 @@
  */
 #include "qt_vmmanager_clientsocket.hpp"
 #include "qt_vmmanager_protocol.hpp"
+#include <QBuffer>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -133,8 +135,8 @@ VMManagerClientSocket::sendMessageFull(const VMManagerProtocol::ClientMessage pr
 {
     QDataStream clientStream(socket);
     clientStream.setVersion(QDataStream::Qt_5_7);
-    auto packet      = new VMManagerProtocol(VMManagerProtocol::Sender::Client);
-    auto jsonMessage = packet->protocolClientMessage(protocol_message);
+    VMManagerProtocol packet(VMManagerProtocol::Sender::Client);
+    auto jsonMessage = packet.protocolClientMessage(protocol_message);
     if (!list.isEmpty()) {
         jsonMessage["list"] = QJsonArray::fromStringList(list);
     }
@@ -174,7 +176,15 @@ VMManagerClientSocket::jsonReceived(const QJsonObject &json)
             break;
         case VMManagerProtocol::ManagerMessage::ShowSettings:
             qDebug("Show settings command received from manager");
-            emit showsettings();
+            emit showsettings(VMManagerProtocol::getParams(json).value("target").toString(),
+                              VMManagerProtocol::getParams(json).value("row").toInt());
+            break;
+        case VMManagerProtocol::ManagerMessage::ActivateWindow:
+            emit activateWindow();
+            break;
+        case VMManagerProtocol::ManagerMessage::RequestPreview:
+            if (vmm_supervised && !socket->bytesToWrite())
+                emit requestPreview();
             break;
         case VMManagerProtocol::ManagerMessage::CtrlAltDel:
             qDebug("CtrlAltDel command received from manager");
@@ -283,4 +293,16 @@ void
 VMManagerClientSocket::windowActivated() const
 {
     sendMessage(VMManagerProtocol::ClientMessage::WindowActivated);
+}
+
+void
+VMManagerClientSocket::sendPreview(const QImage &frame) const
+{
+    if (!vmm_supervised || socket->state() != QLocalSocket::ConnectedState || socket->bytesToWrite())
+        return;
+    QBuffer data;
+    data.open(QIODevice::WriteOnly);
+    if (frame.save(&data, "PNG", 85))
+        sendMessageWithObject(VMManagerProtocol::ClientMessage::Preview,
+                              {{"png", QString::fromLatin1(data.data().toBase64())}});
 }

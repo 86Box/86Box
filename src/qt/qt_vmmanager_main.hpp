@@ -40,6 +40,12 @@ class VMManagerMain;
 }
 QT_END_NAMESPACE
 
+class QTreeWidget;
+class QTableView;
+class QToolButton;
+class QMenu;
+class QTreeWidgetItem;
+
 class VMManagerMain final : public QWidget {
     Q_OBJECT
 
@@ -49,6 +55,7 @@ public:
     // Used to save the current selection
     [[nodiscard]] QString getCurrentSelection() const;
     void setWelcomePage(QWidget *page);
+    void setupLibrary(QMenu *view);
     void showWelcome(bool visible);
 
     enum class ToolbarButton {
@@ -106,10 +113,31 @@ private:
 
     VMManagerModel   *vm_model;
     VMManagerDetails *vm_details;
-    VMManagerSystem  *selected_sysconfig;
+    QPointer<VMManagerSystem> selected_sysconfig;
     void registerNewMachine(const QString &path, const QString &displayName, bool openSettings);
     // VMManagerConfig       *config;
-    QSortFilterProxyModel *proxy_model;
+    StringListProxyModel *proxy_model;
+    QTableView *table = nullptr;
+    QTreeWidget *folders = nullptr;
+    QBoxLayout *browser = nullptr;
+    VMManagerListViewDelegate *delegate = nullptr;
+    QStringList groupNames;
+    QList<int> listSizes;
+    QList<int> tableSizes{280, 320};
+    QAction *showDetails = nullptr;
+    QToolButton *detailsToggle = nullptr;
+    bool detailsMode = false;
+    void updateDetailsPane();
+    void bindTable();
+    void showMachineMenu(QAbstractItemView *view, const QPoint &pos);
+    void addOrganisationActions(QMenu &menu, VMManagerSystem *vm);
+    void setViewMode(int mode);
+    void rebuildGroups();
+    void filterGroup(QTreeWidgetItem *item);
+    void editGroup(const QString &path, bool rename);
+    void replaceGroup(const QString &oldName, const QString &newName);
+    void revealMachine(const QModelIndex &source);
+    QAbstractItemView *machineView() const;
 #ifdef DISCORD
     VMManagerDiscord *discord;
 #endif

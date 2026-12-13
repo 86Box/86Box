@@ -15,6 +15,7 @@
 #include <QString>
 #include <QDirIterator>
 #include <QDebug>
+#include <QMetaEnum>
 #include <QTimer>
 #include <QSettings>
 #include <QApplication>
@@ -103,7 +104,7 @@ VMManagerSystem::VMManagerSystem(const QString &sysconfig_file)
 
     find86BoxBinary();
     platform = QApplication::platformName();
-    process  = new QProcess();
+    process  = new QProcess(this);
     process->setInputChannelMode(QProcess::ForwardedInputChannel);
     process->setProcessChannelMode(QProcess::ForwardedChannels);
     connect(process, &QProcess::stateChanged, this, &VMManagerSystem::processStatusChanged);
@@ -120,6 +121,12 @@ VMManagerSystem::VMManagerSystem(const QString &sysconfig_file)
 
 VMManagerSystem::~VMManagerSystem()
 {
+    // A guest may outlive the manager. Destroying a live QProcess kills it.
+    if (process->state() != QProcess::NotRunning) {
+        process->setParent(nullptr);
+        connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), process, &QObject::deleteLater);
+    }
+    delete config_settings;
     delete socket_server;
 }
 
@@ -358,6 +365,10 @@ VMManagerSystem::loadSettings()
     else
         displayName = config_name;
 
+    group = config_settings->getStringValue("group");
+    pinned = config_settings->getStringValue("pinned") == "1";
+    favourite = config_settings->getStringValue("favourite") == "1";
+
     // Notes
     auto loadedNotes = config_settings->getStringValue("notes");
     if (!loadedNotes.isEmpty())
@@ -440,6 +451,7 @@ VMManagerSystem::updateTimestamp()
 {
     lastUsedTimestamp = QDateTime::currentDateTimeUtc();
     saveSettings();
+    emit itemDataChanged();
 }
 
 QString
@@ -516,7 +528,53 @@ VMManagerSystem::has86BoxBinary()
 }
 
 void
+VMManagerSystem::setOrganisation(const QString &folder, bool star, bool pin)
+{
+    group = folder;
+    favourite = star;
+    pinned = pin;
+    config_settings->setStringValue("group", group);
+    config_settings->setStringValue("pinned", pinned ? "1" : "");
+    config_settings->setStringValue("favourite", favourite ? "1" : "");
+    config_settings->sync();
+    emit itemDataChanged();
+}
+
+void
+VMManagerSystem::requestPreview()
+{
+    if (isProcessRunning() && !settingsOnly && socket_server->socket &&
+        socket_server->socket->state() == QLocalSocket::ConnectedState &&
+        !socket_server->socket->bytesToWrite())
+        socket_server->serverSendMessage(VMManagerProtocol::ManagerMessage::RequestPreview);
+}
+
+void
+VMManagerSystem::activateMachine()
+{
+    if (isProcessRunning() && !settingsOnly) {
+        launch86Box(false);
+        socket_server->serverSendMessage(VMManagerProtocol::ManagerMessage::ActivateWindow);
+    }
+}
+
+void
+VMManagerSystem::openProperty(VMManager::Display::Name field, int row)
+{
+    if (!isValid() || (isProcessRunning() && (settingsOnly || window_obscured)))
+        return;
+    const auto names = QMetaEnum::fromType<VMManager::Display::Name>();
+    launch(true, QString::fromLatin1(names.valueToKey(int(field))), row);
+}
+
+void
 VMManagerSystem::launch86Box(bool settings)
+{
+    launch(settings, {}, 0);
+}
+
+void
+VMManagerSystem::launch(bool settings, const QString &target, int row)
 {
     if (!has86BoxBinary()) {
         qWarning("No binary found! returning");
@@ -539,12 +597,19 @@ VMManagerSystem::launch86Box(bool settings)
         }
 #endif
         if (settings)
-            socket_server->serverSendMessage(VMManagerProtocol::ManagerMessage::ShowSettings);
+            socket_server->serverSendMessage(VMManagerProtocol::ManagerMessage::ShowSettings,
+                                             {{"target", target}, {"row", row}});
         return;
     }
 
     // Otherwise, launch the system
     setProcessEnvVars();
+    if (settings && !target.isEmpty()) {
+        auto env = process->processEnvironment();
+        env.insert("VMM_86BOX_PROPERTY", target);
+        env.insert("VMM_86BOX_ROW", QString::number(row));
+        process->setProcessEnvironment(env);
+    }
     window_obscured     = settings;
     settingsOnly        = settings;
     QString     program = main_binary.filePath();
@@ -577,10 +642,11 @@ VMManagerSystem::launch86Box(bool settings)
     process->setArguments(args);
     qDebug() << Q_FUNC_INFO << " Full Command:" << process->program() << " " << process->arguments();
     process->start();
-    updateTimestamp();
+    if (!settings)
+        updateTimestamp();
 
     disconnect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), nullptr, nullptr);
-    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [=](const int exitCode, const QProcess::ExitStatus exitStatus) {
                 if (exitCode != 0 || exitStatus != QProcess::NormalExit) {
                     qInfo().nospace().noquote() << "Abnormal program termination while launching system: exit code " << exitCode << ", exit status " << exitStatus;
@@ -787,6 +853,8 @@ VMManagerSystem::setupVars()
     QMap<QString, int> disks;
     for (const auto &key : disk_config.keys()) {
         // Assuming the format hdd_NN_*
+        if (!key.startsWith("hdd_") || !key.endsWith("_parameters") || disk_config.value(key).isEmpty())
+            continue;
         QStringList pieces = key.split('_');
         QString     disk   = QString("%1_%2").arg(pieces.at(0), pieces.at(1));
         if (!disk.isEmpty()) {
@@ -827,7 +895,7 @@ VMManagerSystem::setupVars()
         QString unit = tr("MiB");
         if (diskSizeRaw > 1000) {
             unit          = tr("GiB");
-            diskSizeFinal = QString::number(diskSizeRaw * 1.0 / 1000, 'f', 1);
+            diskSizeFinal = QString::number(diskSizeRaw * 1.0 / 1024, 'f', 1);
         } else {
             diskSizeFinal = QString::number(diskSizeRaw);
         }
@@ -1271,6 +1339,12 @@ VMManagerSystem::startServer()
         connect(socket_server, &VMManagerServerSocket::configurationChanged, this, &VMManagerSystem::configurationChangeReceived);
         connect(socket_server, &VMManagerServerSocket::globalConfigurationChanged, this, &VMManagerSystem::globalConfigurationChanged);
         connect(socket_server, &VMManagerServerSocket::winIdReceived, this, [this](WId id) { this->id = id; });
+        connect(socket_server, &VMManagerServerSocket::previewReceived, this, [this](const QByteArray &frame) {
+            if (frame != lastPreview) {
+                lastPreview = frame;
+                emit previewChanged();
+            }
+        });
         connect(socket_server, &VMManagerServerSocket::windowActivated, this, &VMManagerSystem::windowActivated);
         return true;
     } else

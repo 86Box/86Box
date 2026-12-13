@@ -23,6 +23,8 @@
 
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
+#include <QTabWidget>
+#include <QTreeView>
 #include "qt_mainwindow.hpp"
 #include "ui_qt_mainwindow.h"
 
@@ -148,6 +150,66 @@ Settings::Settings(QWidget *parent)
         showPage(PAGE_EXPANSION);
     } else {
         showFirstPage();
+    }
+}
+
+// Keep manager requests independent of the order of the pages and tabs.
+void
+Settings::showManagerProperty(const QString &target, int row)
+{
+    struct Destination {
+        int page;
+        const char *tab = nullptr;
+        const char *control = nullptr;
+    };
+    static const QHash<QString, Destination> routes = {
+        { "Machine", { PAGE_MACHINE, "tabMachine", "comboBoxMachine" } },
+        { "CPU", { PAGE_MACHINE, "tabProcessor", "comboBoxCPU" } },
+        { "Memory", { PAGE_MACHINE, "tabMachine", "spinBoxRAM" } },
+        { "Video", { PAGE_DISPLAY, "tabGeneral", "comboBoxVideo" } },
+        { "Voodoo", { PAGE_DISPLAY, "tabGeneral" } },
+        { "Audio", { PAGE_SOUND, "tabGeneral", "comboBoxSoundCard1" } },
+        { "MidiOut", { PAGE_SOUND, "tabMIDI", "comboBoxMidiOut" } },
+        { "Keyboard", { PAGE_INPUT, nullptr, "comboBoxKeyboard" } },
+        { "Mouse", { PAGE_INPUT, nullptr, "comboBoxMouse" } },
+        { "Tablet", { PAGE_INPUT, nullptr, "comboBoxTablet" } },
+        { "Joystick", { PAGE_INPUT, nullptr, "comboBoxJoystick0" } },
+        { "NIC", { PAGE_NETWORK } },
+        { "Disks", { PAGE_HARDDISKS, nullptr, "treeView" } },
+        { "Floppy", { PAGE_FLOPPYCDROM, "tabFloppy", "treeViewFloppy" } },
+        { "CD", { PAGE_FLOPPYCDROM, "tabCDROM", "treeViewCDROM" } },
+        { "SCSIController", { PAGE_STORAGE, "tabSCSIControllers" } },
+        { "StorageController", { PAGE_STORAGE, "tabGeneral" } },
+        { "RDisk", { PAGE_REMOVABLE, "tabRDisk" } },
+        { "MO", { PAGE_REMOVABLE, "tabMO" } },
+        { "Tape", { PAGE_REMOVABLE, "tabTape" } },
+        { "Serial", { PAGE_PORTS, "tabSerial" } },
+        { "Parallel", { PAGE_PORTS, "tabParallel" } },
+        { "IsaRtc", { PAGE_OTHER, "tabGeneral" } },
+        { "IsaMem", { PAGE_OTHER, "tabMemExp" } },
+        { "IsaRom", { PAGE_OTHER, "tabIsaRom" } }
+    };
+    const auto it = routes.constFind(target);
+    if (it == routes.cend())
+        return;
+    showPage(it->page);
+    auto *page = pageStack()->currentWidget();
+    if (auto *tabs = page->findChild<QTabWidget *>()) {
+        if (it->tab) {
+            if (auto *tab = tabs->findChild<QWidget *>(it->tab))
+                tabs->setCurrentWidget(tab);
+        } else if (target == "NIC" && row >= 0 && row < tabs->count())
+            tabs->setCurrentIndex(row);
+    }
+    if (!it->control)
+        return;
+    if (auto *control = page->findChild<QWidget *>(it->control)) {
+        if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
+            const auto idx = tree->model()->index(row, 0);
+            if (idx.isValid())
+                tree->setCurrentIndex(idx);
+        }
+        control->setFocus(Qt::OtherFocusReason);
     }
 }
 

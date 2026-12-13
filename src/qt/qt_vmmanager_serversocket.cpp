@@ -42,9 +42,9 @@ VMManagerServerSocket::startServer()
     // Remove socket file (if it exists) in order to start a new one
     qInfo("Socket path is %s", qPrintable(socket_path.filePath()));
     if (socket_path.exists() and !socket_path.isDir()) {
-        auto socket_file = new QFile(socket_path.filePath());
-        if (!socket_file->remove()) {
-            qInfo("Failed to remove the old socket file (Error %i): %s", socket_file->error(), qPrintable(socket_file->errorString()));
+        QFile socket_file(socket_path.filePath());
+        if (!socket_file.remove()) {
+            qInfo("Failed to remove the old socket file (Error %i): %s", socket_file.error(), qPrintable(socket_file.errorString()));
             return false;
         }
     }
@@ -69,8 +69,15 @@ VMManagerServerSocket::serverConnectionReceived()
         qInfo("Invalid socket when trying to receive the connection");
         return;
     }
-    connect(socket, &QLocalSocket::readyRead, this, &VMManagerServerSocket::serverReceivedMessage);
-    connect(socket, &QLocalSocket::disconnected, this, &VMManagerServerSocket::serverDisconnected);
+    connect(socket, &QLocalSocket::readyRead, this, [this, peer = socket] {
+        if (socket == peer)
+            serverReceivedMessage();
+    });
+    connect(socket, &QLocalSocket::disconnected, this, [this, peer = socket] {
+        if (socket == peer)
+            socket = nullptr;
+        peer->deleteLater();
+    });
 
     if (server_type == VMManagerServerSocket::ServerType::Standard)
         serverSendMessage(VMManagerProtocol::ManagerMessage::ManagerIdentity, VMManagerProtocol::managerIdentity());
@@ -131,18 +138,13 @@ VMManagerServerSocket::serverSendMessage(VMManagerProtocol::ManagerMessage proto
     // Regular connection
     QDataStream stream(socket);
     stream.setVersion(QDataStream::Qt_5_7);
-    auto packet      = new VMManagerProtocol(VMManagerProtocol::Sender::Manager);
-    auto jsonMessage = packet->protocolManagerMessage(protocol_message);
+    VMManagerProtocol packet(VMManagerProtocol::Sender::Manager);
+    auto jsonMessage = packet.protocolManagerMessage(protocol_message);
     if (!params.isEmpty())
         jsonMessage["params"] = params;
     stream << QJsonDocument(jsonMessage).toJson(QJsonDocument::Compact);
 }
 
-void
-VMManagerServerSocket::serverDisconnected()
-{
-    qInfo("Connection disconnected");
-}
 void
 VMManagerServerSocket::jsonReceived(const QJsonObject &json)
 {
@@ -199,6 +201,12 @@ VMManagerServerSocket::jsonReceived(const QJsonObject &json)
             qDebug("Global configuration change received from client");
             emit globalConfigurationChanged();
             break;
+        case VMManagerProtocol::ClientMessage::Preview: {
+            const auto payload = VMManagerProtocol::getParams(json).value("png").toString();
+            if (!payload.isEmpty() && payload.size() <= 256 * 1024)
+                emit previewReceived(QByteArray::fromBase64(payload.toLatin1()));
+            break;
+        }
         case VMManagerProtocol::ClientMessage::WindowActivated:
             emit windowActivated();
             break;

@@ -34,7 +34,9 @@ VMManagerListViewDelegate::VMManagerListViewDelegate(QObject *parent)
 }
 
 VMManagerListViewDelegate::~VMManagerListViewDelegate()
-    = default;
+{
+    delete m_ptr;
+}
 
 void
 VMManagerListViewDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -42,6 +44,8 @@ VMManagerListViewDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
 {
     QStyleOptionViewItem opt(option);
     initStyleOption(&opt, index);
+    if (index.data(VMManagerModel::Favourite).toBool())
+        opt.text.prepend(QStringLiteral("★ "));
     const QPalette &palette(opt.palette);
     // opt.rect = opt.rect.adjusted(0, 0, 0, 20);
     const QRect &rect(opt.rect);
@@ -80,6 +84,15 @@ VMManagerListViewDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
             status_icon = unknown_icon;
     }
 
+    if (compact) {
+        opt.icon = status_icon;
+        opt.decorationSize = QSize(16, 16);
+        opt.features |= QStyleOptionViewItem::HasDecoration;
+        opt.text += QStringLiteral("  ·  ") + index.data(VMManagerModel::ProcessStatusString).toString();
+        const auto *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        return;
+    }
     const bool hasIcon = !opt.icon.isNull();
     QFont      f(opt.font);
 
@@ -202,6 +215,8 @@ VMManagerListViewDelegate::sizeHint(const QStyleOptionViewItem &option,
     QStyleOptionViewItem opt(option);
     initStyleOption(&opt, index);
 
+    if (compact)
+        return QSize(100, qMax(22, opt.fontMetrics.height() + 6));
     const int textHeight = m_ptr->systemNameBox(opt, index).height()
         + m_ptr->spacingVertical + m_ptr->statusBox(opt, index).height();
     const int iconHeight = m_ptr->iconSize.height();

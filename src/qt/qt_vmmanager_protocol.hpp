@@ -42,6 +42,8 @@ public:
         ForceShutdown,
         GlobalConfigurationChanged,
         ManagerIdentity,
+        RequestPreview,
+        ActivateWindow,
         UnknownMessage,
     };
 
@@ -57,6 +59,7 @@ public:
         WinIdMessage,
         GlobalConfigurationChanged,
         WindowActivated,
+        Preview,
         UnknownMessage,
     };
     Q_ENUM(ClientMessage);

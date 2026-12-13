@@ -19,7 +19,7 @@
 
 #include <QSortFilterProxyModel>
 
-class VMManagerModel final : public QAbstractListModel {
+class VMManagerModel final : public QAbstractTableModel {
 
     Q_OBJECT
 
@@ -39,9 +39,19 @@ public:
         UUID,
         Notes,
         SearchList,
-        Icon
+        Icon,
+        Group,
+        Favourite,
+        Pinned,
+        MemoryKiB
     };
 
+    QModelIndex index(int row, int column = 0, const QModelIndex &parent = {}) const override { return QAbstractTableModel::index(row, column, parent); }
+    enum Column { Name, State, Board, Processor, RAM, Used, Folder, ColumnCount };
+    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : ColumnCount; }
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
+    QMimeData *mimeData(const QModelIndexList &indexes) const override;
+    QStringList mimeTypes() const override;
     [[nodiscard]] int      rowCount(const QModelIndex &parent) const override;
     [[nodiscard]] QVariant data(const QModelIndex &index, int role) const override;
     [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation,
@@ -81,20 +91,18 @@ public:
     {
     }
 
+    enum Scope { All, Starred, Recent, Ungrouped, InGroup };
+    void setScope(Scope scope, const QString &path = {});
+    Scope scope() const { return currentScope; }
+    QString folder() const { return currentPath; }
+
 protected:
-    [[nodiscard]] bool filterAcceptsRow(const int sourceRow, const QModelIndex &sourceParent) const override
-    {
-        const QModelIndex index = sourceModel()->index(sourceRow, filterKeyColumn(), sourceParent);
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
+    bool lessThan(const QModelIndex &a, const QModelIndex &b) const override;
 
-        QStringList stringList = sourceModel()->data(index, VMManagerModel::Roles::SearchList).toStringList();
-
-        const QRegularExpression regex = filterRegularExpression();
-
-        const auto result = std::any_of(stringList.begin(), stringList.end(), [&regex](const QString &string) {
-            return regex.match(string).hasMatch();
-        });
-        return result;
-    }
+private:
+    Scope currentScope = All;
+    QString currentPath;
 };
 
 #endif // QT_VMMANAGER_MODEL_H

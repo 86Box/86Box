@@ -765,6 +765,18 @@ RendererStack::blit(int x, int y, int w, int h)
         video_copy(scanline, &(m_monitor->target_buffer->line[y1][cx0]), (cx1 - cx0) * 4);
     }
 
+    // Sample only requested primary frames while the staging buffer is ours.
+    // The queued receiver compresses the small copy on the Qt thread.
+    if (!m_monitor_index && main_window && main_window->previewRequested.load(std::memory_order_relaxed)
+        && main_window->previewRequested.exchange(false, std::memory_order_relaxed)) {
+        const int stride = rendererWindow->getBytesPerRow();
+        const QImage frame(imagebits + y * stride + x * 4, w, h, stride, QImage::Format_RGB32);
+        QImage thumb = frame.scaled(240, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (thumb.constBits() == frame.constBits())
+            thumb = frame.copy();
+        emit main_window->vmmPreview(thumb);
+    }
+
     if (m_monitor->mon_screenshots_raw) {
         video_screenshot_monitor((uint32_t *) imagebits, x, y, rendererWindow->getBytesPerRow() / 4, m_monitor);
     }

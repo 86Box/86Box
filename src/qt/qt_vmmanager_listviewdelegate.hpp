@@ -42,6 +42,7 @@ class VMManagerListViewDelegate final : public QStyledItemDelegate {
 public:
     explicit VMManagerListViewDelegate(QObject *parent = nullptr);
     ~VMManagerListViewDelegate() override;
+    bool compact = false;
     using QStyledItemDelegate::QStyledItemDelegate;
 
     [[nodiscard]] QMargins contentsMargins() const;

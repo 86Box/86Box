@@ -23,6 +23,7 @@ public:
     explicit Settings(QWidget *parent = nullptr);
     ~Settings();
     void save(int soft);
+    void showManagerProperty(const QString &target, int row);
 
     /* What the dialog holds now, or what is saved for a page not built. */
     int currentMachine() const;

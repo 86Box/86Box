@@ -33,7 +33,9 @@ public:
 signals:
     void pause();
     void ctrlaltdel();
-    void showsettings();
+    void showsettings(const QString &target, int row);
+    void activateWindow();
+    void requestPreview();
     void resetVM();
     void request_shutdown();
     void force_shutdown();
@@ -48,6 +50,7 @@ public slots:
     void configurationChanged() const;
     void globalConfigurationChanged() const;
     void windowActivated() const;
+    void sendPreview(const QImage &frame) const;
 
 private:
     QString       server_name;
