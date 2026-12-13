@@ -605,7 +605,9 @@ keyboard_input_common(int down, uint16_t scan, int force)
     /* kbc_at_log("Received scan code: %03X (%s)\n", scan & 0x1ff, down ? "down" : "up"); */
     recv_key_ui[scan & 0x1ff] = down;
 
-    if (force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible)) {
+    /* A release must reach the guest for a key it received as pressed, even if
+       capture was lost in between, or the key stays down in the guest. */
+    if (force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible) || (!down && recv_key[scan & 0x1ff])) {
         recv_key[scan & 0x1ff] = down;
         key_process(scan & 0x1ff, down);
     }
