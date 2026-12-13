@@ -2584,9 +2584,6 @@ d86f_turbo_read(void *priv, const int side)
     fdd_drive_t * drv   = (fdd_drive_t *) priv;
     d86f_t *      dev   = (d86f_t *) drv->d86f_priv;
     uint8_t       dat   = 0;
-    const uint8_t flags = d86f_sector_flags(drv, side,
-                                            dev->req_sector.id.c, dev->req_sector.id.h,
-                                            dev->req_sector.id.r, dev->req_sector.id.n);
 
     if (drv->d86f_handler.read_data != NULL)
         dat = drv->d86f_handler.read_data(drv, side, dev->turbo_pos);
@@ -2610,6 +2607,10 @@ d86f_turbo_read(void *priv, const int side)
     dev->turbo_pos++;
 
     if (dev->turbo_pos >= (128UL << dev->req_sector.id.n)) {
+        const uint8_t flags = d86f_sector_flags(drv, side,
+                                                dev->req_sector.id.c, dev->req_sector.id.h,
+                                                dev->req_sector.id.r, dev->req_sector.id.n);
+
         dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                     dev->data_find.bytes_obtained = 0;
         if ((flags & SECTOR_CRC_ERROR) && (dev->state != STATE_02_READ_DATA)) {
