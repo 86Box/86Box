@@ -1,26 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <class>MCADeviceList</class>
- <widget class="QDialog" name="MCADeviceList">
+ <class>BusDeviceList</class>
+ <widget class="QDialog" name="BusDeviceList">
   <property name="geometry">
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>400</width>
-    <height>300</height>
+    <width>520</width>
+    <height>320</height>
    </rect>
   </property>
   <property name="windowTitle">
-   <string>MCA devices</string>
+   <string>Expansion bus devices</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
-   <item>
-    <widget class="QLabel" name="label">
-     <property name="text">
-      <string>List of MCA devices:</string>
-     </property>
-    </widget>
-   </item>
    <item>
     <widget class="QListWidget" name="listWidget"/>
    </item>
@@ -41,34 +34,14 @@
   <connection>
    <sender>buttonBox</sender>
    <signal>accepted()</signal>
-   <receiver>MCADeviceList</receiver>
+   <receiver>BusDeviceList</receiver>
    <slot>accept()</slot>
-   <hints>
-    <hint type="sourcelabel">
-     <x>248</x>
-     <y>254</y>
-    </hint>
-    <hint type="destinationlabel">
-     <x>157</x>
-     <y>274</y>
-    </hint>
-   </hints>
   </connection>
   <connection>
    <sender>buttonBox</sender>
    <signal>rejected()</signal>
-   <receiver>MCADeviceList</receiver>
+   <receiver>BusDeviceList</receiver>
    <slot>reject()</slot>
-   <hints>
-    <hint type="sourcelabel">
-     <x>316</x>
-     <y>260</y>
-    </hint>
-    <hint type="destinationlabel">
-     <x>286</x>
-     <y>274</y>
-    </hint>
-   </hints>
   </connection>
  </connections>
 </ui>
