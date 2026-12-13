@@ -15,6 +15,7 @@
  *          Copyright 2016-2019 Miran Grca.
  */
 #include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -43,6 +44,12 @@
    other one runs out. */
 #if defined(AL_SOFT_source_latency) && defined(AL_SOFT_source_start_delay)
 #    define OPENAL_TIMED_HANDOFF
+#endif
+
+/* A device opened as the system default can move to the new default when
+   that changes. */
+#if defined(ALC_SOFT_system_events) && defined(ALC_SOFT_reopen_device)
+#    define OPENAL_FOLLOW_DEFAULT
 #endif
 
 typedef struct _openal_source_ {
@@ -76,7 +83,55 @@ typedef struct _openal_ {
     mutex_t         *draining_mutex;
     openal_source_t *draining[OPENAL_DRAINING];
     int              draining_count;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+    /* Set if the device was opened as the system default, and this OpenAL
+       can tell when that changes. */
+    LPALCREOPENDEVICESOFT reopen;
+#endif
 } openal_t;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+/* Set on OpenAL's own thread when the system's default output changes. */
+static atomic_int openal_default_changed;
+
+static void ALC_APIENTRY
+openal_system_event(ALCenum event_type, ALCenum device_type, UNUSED(ALCdevice *device),
+                    UNUSED(ALCsizei length), UNUSED(const ALCchar *message), UNUSED(void *priv))
+{
+    if ((event_type == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT) && (device_type == ALC_PLAYBACK_DEVICE_SOFT))
+        atomic_store(&openal_default_changed, 1);
+}
+
+/* Starts or stops listening for changes of the default output. Returns 1 if
+   OpenAL reports them. */
+static int
+openal_watch_default(const int enable)
+{
+    const ALCenum          event = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+    LPALCEVENTCONTROLSOFT  control;
+    LPALCEVENTCALLBACKSOFT callback;
+
+    if (!alcIsExtensionPresent(NULL, "ALC_SOFT_system_events"))
+        return 0;
+
+    control  = (LPALCEVENTCONTROLSOFT) alcGetProcAddress(NULL, "alcEventControlSOFT");
+    callback = (LPALCEVENTCALLBACKSOFT) alcGetProcAddress(NULL, "alcEventCallbackSOFT");
+    if ((control == NULL) || (callback == NULL))
+        return 0;
+
+    if (!enable) {
+        control(1, &event, ALC_FALSE);
+        callback(NULL, NULL);
+        return 0;
+    }
+
+    atomic_store(&openal_default_changed, 0);
+    callback(openal_system_event, NULL);
+
+    return (control(1, &event, ALC_TRUE) == ALC_TRUE);
+}
+#endif
 
 typedef struct _openal_input_ {
     ALCdevice  *device;
@@ -96,6 +151,16 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
         int    processed;
         int    state;
         ALuint buffer = 0;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+        /* The system's default output changed: move the device to the new one,
+           as OpenAL keeps playing on the old one. The sources and their queues
+           stay as they are. This is done here rather than in the event
+           callback, as reopening a device may wait for the thread that runs
+           the callback. */
+        if ((dev->reopen != NULL) && atomic_exchange(&openal_default_changed, 0))
+            dev->reopen(dev->Device, NULL, NULL);
+#endif
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
@@ -392,6 +457,11 @@ openal_close(void *priv)
     openal_t *dev = (openal_t *) priv;
 
     if (dev != NULL) {
+#ifdef OPENAL_FOLLOW_DEFAULT
+        if (dev->reopen != NULL)
+            openal_watch_default(0);
+#endif
+
         openal_close_drained(dev, 1);
 
         if (dev->Context != NULL) {
@@ -421,14 +491,17 @@ openal_init(void)
     dev->resampler      = -1;
 
     /* Open device: use the user-selected device, or NULL for system default */
-    const ALCchar *dev_name = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
+    const ALCchar *dev_name   = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
+    int            is_default = (dev_name == NULL);
 
     dev->Device = alcOpenDevice(dev_name);
 
     /* The configured device may no longer exist, or be one of a sound
        backend that 86Box no longer has: then the system default. */
-    if ((dev->Device == NULL) && (dev_name != NULL))
+    if ((dev->Device == NULL) && (dev_name != NULL)) {
         dev->Device = alcOpenDevice(NULL);
+        is_default  = 1;
+    }
 
     if (dev->Device != NULL) {
         /* Create context(s) */
@@ -458,6 +531,15 @@ openal_init(void)
                 dev->get_source_i64 = (LPALGETSOURCEI64VSOFT) alGetProcAddress("alGetSourcei64vSOFT");
                 dev->play_at_time   = (LPALSOURCEPLAYATTIMESOFT) alGetProcAddress("alSourcePlayAtTimeSOFT");
             }
+#endif
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+            /* Like other programs, play on whatever the system's default
+               output is at the time, unless the user chose a device. */
+            if (is_default && alcIsExtensionPresent(NULL, "ALC_SOFT_reopen_device") && openal_watch_default(1))
+                dev->reopen = (LPALCREOPENDEVICESOFT) alcGetProcAddress(NULL, "alcReopenDeviceSOFT");
+#else
+            (void) is_default;
 #endif
         }
     }
