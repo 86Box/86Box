@@ -1238,6 +1238,10 @@ fdd_set_motor_enable(void *priv, int motor_enable)
         timer_disable(&drv->poll_time);
         drv->motoron = 0;
         fdd_ready_cancel(drv);
+        /* An empty drive produces no index pulses. The BIOS can time out
+           and stop the motor without a command completion to clear activity. */
+        ui_sb_update_icon(SB_FLOPPY | drv->id, 0);
+        ui_sb_update_icon_write(SB_FLOPPY | drv->id, 0);
     } else
         drv->motoron = motor_enable;
 }
