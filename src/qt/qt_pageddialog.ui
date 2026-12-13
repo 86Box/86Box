@@ -32,6 +32,9 @@
           <height>16777215</height>
          </size>
         </property>
+        <property name="textElideMode">
+         <enum>Qt::ElideNone</enum>
+        </property>
         <property name="viewMode">
          <enum>QListView::ListMode</enum>
         </property>
