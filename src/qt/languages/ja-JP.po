@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 13:11+0000\n"
+"PO-Revision-Date: 2026-12-13 06:59+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -191,13 +191,13 @@ msgid "Video input"
 msgstr "ビデオ入力"
 
 msgid "Source:"
-msgstr ""
+msgstr "ソース："
 
 msgid "Field standard:"
-msgstr ""
+msgstr "フィールド方式："
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RFチャンネル："
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
@@ -392,7 +392,7 @@ msgid "Always on &top"
 msgstr ""
 
 msgid "&Close"
-msgstr ""
+msgstr "閉じる(&C)"
 
 msgid "Begin trace"
 msgstr "トレース開始"
@@ -593,7 +593,7 @@ msgid "Time zone:"
 msgstr "タイムゾーン："
 
 msgid "Local"
-msgstr ""
+msgstr "ローカル"
 
 msgid "UTC"
 msgstr "UTC"
@@ -602,13 +602,13 @@ msgid "Date:"
 msgstr "日付："
 
 msgid "Match the host"
-msgstr ""
+msgstr "ホストに合わせる"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "年をオフセット："
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(現在 %1)"
 
 msgid "Always use the year:"
 msgstr ""
@@ -623,10 +623,10 @@ msgid "Dynamic recompiler"
 msgstr "動的再コンパイル"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "動的再コンパイルは有効です"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "動的再コンパイルは無効です"
 
 msgid "Debug registers on 486 and later processors"
 msgstr ""
@@ -4507,7 +4507,7 @@ msgid "Address, register or seg:off"
 msgstr ""
 
 msgid "Go"
-msgstr ""
+msgstr "移動"
 
 msgid "Live update"
 msgstr ""
@@ -4603,10 +4603,10 @@ msgid "Follow CS:IP"
 msgstr ""
 
 msgid "Bytes"
-msgstr ""
+msgstr "バイト"
 
 msgid "Instruction"
-msgstr ""
+msgstr "命令"
 
 msgid "Note"
 msgstr ""
@@ -6038,10 +6038,10 @@ msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr ""
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (日本語)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (欧州)"
 
 msgid "FM radio"
 msgstr ""
@@ -6071,10 +6071,10 @@ msgid "Any bit rate"
 msgstr ""
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800シリーズ)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, PC/AT互換機)"
 
 msgid "PC-9861K serial board"
 msgstr "PC-9861/K RS-232C拡張インターフェースボード"
