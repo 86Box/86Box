@@ -383,7 +383,8 @@ imd_seek(void *priv, int track)
                 id[3] = ((n_map != NULL) && (n == 0xff)) ? n_map[actual_sector] : n;
                 data  = dev->track_buffer[side] + track_buf_pos[side];
                 type  = dev->buffer[dev->tracks[track][side].sector_data_offs[actual_sector]];
-                type  = (type >> 1) & 7;
+                /* IMD types 1/2, 3/4, 5/6 and 7/8 pair raw and compressed sectors. */
+                type  = (type + 1) >> 1;
                 flags = 0x00;
                 if ((type == 2) || (type == 4))
                     flags |= SECTOR_DELETED_DATA;
