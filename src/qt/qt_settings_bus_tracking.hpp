@@ -77,7 +77,7 @@ private:
        8 bits per device (future-proofing) = 2048 bits. */
     uint64_t scsi_tracking[32] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    /* 4 FDC drive lines, 8 bits per line. */
+    /* 8 FDC drive lines, 8 bits per line. */
     uint64_t fdc_tracking { 0 };
     /* 4 LPT ports, 8 bits per port. */
     uint64_t lpt_tracking { 0 };

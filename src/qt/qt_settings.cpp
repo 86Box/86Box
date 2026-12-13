@@ -180,9 +180,9 @@ Settings::showManagerProperty(const QString &target, int row)
         { "CD", { PAGE_FLOPPYCDROM, "tabCDROM", "treeViewCDROM" } },
         { "SCSIController", { PAGE_STORAGE, "tabSCSIControllers" } },
         { "StorageController", { PAGE_STORAGE, "tabGeneral" } },
-        { "RDisk", { PAGE_REMOVABLE, "tabRDisk" } },
-        { "MO", { PAGE_REMOVABLE, "tabMO" } },
-        { "Tape", { PAGE_REMOVABLE, "tabTape" } },
+        { "RDisk", { PAGE_REMOVABLE, "tabRDisk", "treeViewRDisk" } },
+        { "MO", { PAGE_REMOVABLE, "tabMO", "treeViewMO" } },
+        { "Tape", { PAGE_REMOVABLE, "tabTape", "treeViewTape" } },
         { "Serial", { PAGE_PORTS, "tabSerial" } },
         { "Parallel", { PAGE_PORTS, "tabParallel" } },
         { "IsaRtc", { PAGE_OTHER, "tabGeneral" } },
@@ -206,7 +206,7 @@ Settings::showManagerProperty(const QString &target, int row)
     if (auto *control = page->findChild<QWidget *>(it->control)) {
         if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
             const auto idx = tree->model()->index(row, 0);
-            if (idx.isValid())
+            if (idx.isValid() && !tree->isRowHidden(row, {}))
                 tree->setCurrentIndex(idx);
         }
         control->setFocus(Qt::OtherFocusReason);
@@ -355,6 +355,8 @@ Settings::ensurePage(int index)
 
                 connect(machine, &SettingsMachine::currentMachineChanged, floppyCdrom,
                         &SettingsFloppyCDROM::onCurrentMachineChanged);
+                connect(floppyCdrom, &SettingsFloppyCDROM::floppyChannelChanged, otherRemovable,
+                        &SettingsOtherRemovable::reloadBusChannels_Tape);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, harddisks,
                         &SettingsHarddisks::reloadBusChannels);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, otherRemovable,
