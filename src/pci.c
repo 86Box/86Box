@@ -22,6 +22,10 @@
 #include <86box/86box.h>
 #include <86box/automation.h>
 #include <86box/machine.h>
+#include <86box/ini.h>
+#include <86box/config.h>
+
+extern int expansion_mode;
 #include "cpu.h"
 #include "x86.h"
 #include <86box/ui.h>
@@ -53,7 +57,12 @@ typedef struct pci_card_t {
     uint8_t     (*read)(int func, int addr, int len, void *priv);
 } pci_card_t;
 
+static uint8_t requested_bridge = PCI_CARD_INVALID;
+static uint8_t reserved_slots[PCI_CARDS_NUM];
+
 typedef struct pci_card_desc_t {
+    const char *device_id;
+    uint8_t     preferred;
     uint8_t     type;
     void *      priv;
     void        (*write)(int func, int addr, int len, uint8_t val, void *priv);
@@ -1314,7 +1323,7 @@ pci_find_slot(uint8_t add_type, uint8_t ignore_slot)
         /* Is the slot we are looking at a normal slot (ie. not an on-board chip)? */
         normal = (dev->type == PCI_CARD_NORMAL);
         /* Is the slot we are looking at empty? */
-        empty = !dev->read && !dev->write;
+        empty = !dev->read && !dev->write && !reserved_slots[i];
         /* Should we process this slot, ie. were we told to ignore it, if any at all? */
         process = (ignore_slot == PCI_IGNORE_NO_SLOT) || (i != ignore_slot);
 
@@ -1338,6 +1347,9 @@ pci_add_card(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, void
     if (next_pci_card < PCI_CARDS_NUM) {
         dev = &pci_card_descs[next_pci_card];
 
+        const device_t *owner = device_context_get_device();
+        dev->device_id = owner ? owner->internal_name : NULL;
+        dev->preferred = PCI_CARD_INVALID;
         dev->type  = add_type | PCI_ADD_STRICT;
         dev->read  = read;
         dev->write = write;
@@ -1377,7 +1389,11 @@ pci_register_card(int pci_card)
 
         if (last_pci_card) {
             /* First, find the next available slot. */
-            i = pci_find_slot(dev->type, 0xff);
+            i = dev->preferred;
+            if (i == PCI_CARD_INVALID)
+                i = pci_find_slot(dev->type, 0xff);
+            else
+                reserved_slots[i] = 0;
 
             if (i != PCI_CARD_INVALID) {
                 card = &pci_cards[i];
@@ -1481,6 +1497,8 @@ pci_add_bridge(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, vo
     uint8_t bridge_slot = (add_type == PCI_ADD_NORMAL) ? last_normal_pci_card_id :
                                                          pci_find_slot(add_type | PCI_ADD_STRICT, 0xff);
 
+    if (add_type == PCI_ADD_NORMAL && requested_bridge != PCI_CARD_INVALID)
+        bridge_slot = requested_bridge;
     if (bridge_slot != PCI_CARD_INVALID) {
         card = &pci_cards[bridge_slot];
         card->read  = read;
@@ -1489,6 +1507,59 @@ pci_add_bridge(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, vo
     }
 
     *slot = bridge_slot;
+}
+
+/* A configured DEC 21150 occupies a real upstream position, including
+   when no cards have yet been installed on its secondary bus.  Keep the
+   original overflow policy for the classic settings layout. */
+static void
+pci_place_expansion_cards(void)
+{
+    char section[256], key[48];
+    int  first_child = -1;
+    const int root_end = last_pci_card;
+
+    snprintf(section, sizeof(section), "Expansion %s", machine_get_internal_name());
+    int host = config_get_int(section, "pci_bridge", 0);
+    if (host > 0 && !(pci_flags & FLAG_NO_BRIDGES) && root_end + 9 <= PCI_CARDS_NUM &&
+        last_pci_bus < PCI_BUS_INVALID) {
+        for (int i = 0; i < root_end; i++) {
+            const pci_card_t *card = &pci_cards[i];
+            if (card->type != PCI_CARD_NORMAL || card->slot_number != host ||
+                card->read || card->write)
+                continue;
+            requested_bridge = i;
+            device_add_inst(&dec21150_device, last_pci_bus);
+            requested_bridge = PCI_CARD_INVALID;
+            if (last_pci_card == root_end + 9)
+                first_child = root_end;
+            break;
+        }
+    }
+
+    /* Reserve the configured positions before first-fit registration.
+       Unrecognized subdevices still follow the emulator's normal lookup. */
+    for (int i = 0; i < last_pci_card; i++) {
+        const pci_card_t *card = &pci_cards[i];
+        if (card->type != PCI_CARD_NORMAL || card->read || card->write)
+            continue;
+        if (first_child >= 0 && i >= first_child)
+            snprintf(key, sizeof(key), "pci_child_%d", i - first_child + 1);
+        else
+            snprintf(key, sizeof(key), "pci_slot_%u", (unsigned) card->slot_number);
+        const char *want = config_get_string(section, key, NULL);
+        if (!want || !*want)
+            continue;
+        for (int j = 0; j < next_pci_card; j++) {
+            pci_card_desc_t *dev = &pci_card_descs[j];
+            if ((dev->type & PCI_ADD_MASK) != PCI_CARD_NORMAL ||
+                dev->preferred != PCI_CARD_INVALID || !dev->device_id || strcmp(dev->device_id, want))
+                continue;
+            dev->preferred = i;
+            reserved_slots[i] = 1;
+            break;
+        }
+    }
 }
 
 /* Register the cards that have been added into slots. */
@@ -1504,6 +1575,10 @@ pci_register_cards(void)
     pci_dropped_num      = 0;
     next_normal_pci_card = 0;
 
+    memset(reserved_slots, 0, sizeof(reserved_slots));
+    if (expansion_mode && last_pci_card)
+        pci_place_expansion_cards();
+
     if (next_pci_card > 0) {
         for (uint8_t i = 0; i < next_pci_card; i++) {
 #ifdef ENABLE_PCI_LOG
@@ -1518,13 +1593,16 @@ pci_register_cards(void)
 
             /* If this is a normal card and the next one is going to be beyond the last slot,
                add the bridge. */
-            if (normal && (next_normal_pci_card >= last_normal_pci_card) &&
+            if (!expansion_mode && normal && (next_normal_pci_card >= last_normal_pci_card) &&
                 (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES))
                 device_add_inst(&dec21150_device, last_pci_bus);
 
             pci_register_card(i);
-            pci_log("pci_register_cards(): PCI card #%02i: type = %02X, pci device = %02X:%02X\n",
-                    i, type, pci_cards[*slot].bus, pci_cards[*slot].id);
+#ifdef ENABLE_PCI_LOG
+            if (*slot < PCI_CARDS_NUM)
+                pci_log("pci_register_cards(): PCI card #%02i: type = %02X, pci device = %02X:%02X\n",
+                        i, type, pci_cards[*slot].bus, pci_cards[*slot].id);
+#endif
         }
     }
 

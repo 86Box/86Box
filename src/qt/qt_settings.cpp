@@ -70,8 +70,16 @@ extern "C" {
 #include "qt_settingsfloppycdrom.hpp"
 #include "qt_settingsotherremovable.hpp"
 #include "qt_settingsotherperipherals.hpp"
+#include "qt_settingsexpansion.hpp"
+#include "qt_preferences.hpp"
+#include <QListView>
+#include <QPushButton>
+#include <QHBoxLayout>
 
 #include "qt_preferences.hpp"
+#include <QListView>
+#include <QPushButton>
+#include <QHBoxLayout>
 
 #include "qt_harddrive_common.hpp"
 #include "qt_models_common.hpp"
@@ -101,12 +109,13 @@ static const QVector<PagedDialog::Page> settingsPages = {
     { "Floppy & CD-ROM drives",  "floppy_and_cdrom_drives" },
     { "Other removable devices", "other_removable_devices" },
     { "Other peripherals",       "other_peripherals"       },
+    { "Expansion",               "isa_memory"              },
 };
 
 Settings *Settings::settings = nullptr;
 
 Settings::Settings(QWidget *parent)
-    : PagedDialog(tr("Settings"), QSize(720, 472), settingsPages, parent)
+    : PagedDialog(tr("Settings"), expansion_mode ? QSize(1000, 764) : QSize(720, 472), expansion_mode ? settingsPages : settingsPages.mid(0, PAGE_EXPANSION), parent)
 {
     Settings::settings = this;
     setFitCurrentPage(true);
@@ -127,18 +136,35 @@ Settings::Settings(QWidget *parent)
     floppyCdrom        = nullptr;
     otherRemovable     = nullptr;
     otherPeripherals   = nullptr;
+    expansion          = nullptr;
 
     pageStack()->addWidget(machine);
-    for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
+    for (int i = PAGE_DISPLAY; i < (expansion_mode ? PAGE_COUNT : PAGE_EXPANSION); i++)
         pageStack()->addWidget(new QWidget(this));
 
-    showFirstPage();
+    if (expansion_mode) {
+        findChild<QListView *>("listView")->hide();
+        auto *back = new QPushButton(tr("Back to motherboard"), this);
+        back->setObjectName("expansionBack");
+        back->setAutoDefault(false);
+        findChild<QHBoxLayout *>("horizontalLayout_2")->addWidget(back);
+        connect(back, &QPushButton::clicked, this, [this] { showPage(PAGE_EXPANSION); });
+        showPage(PAGE_EXPANSION);
+    } else {
+        showFirstPage();
+    }
 }
 
 void
 Settings::aboutToShowPage(int index)
 {
+    const bool refreshBoard = expansion != nullptr;
     ensurePage(index);
+    if (expansion_mode) {
+        findChild<QPushButton *>("expansionBack")->setVisible(index != PAGE_EXPANSION);
+        if (refreshBoard && index == PAGE_EXPANSION)
+            expansion->refresh();
+    }
 }
 
 /* A page takes the place of its placeholder in the stack. */
@@ -346,6 +372,16 @@ Settings::ensurePage(int index)
             }
             break;
 
+        case PAGE_EXPANSION:
+            if (expansion == nullptr) {
+                expansion = new SettingsExpansion(this);
+                placePage(PAGE_EXPANSION, expansion);
+                connect(machine, &SettingsMachine::currentMachineChanged, expansion,
+                        &SettingsExpansion::onCurrentMachineChanged);
+                expansion->onCurrentMachineChanged(machineId);
+            }
+            break;
+
         default:
             break;
     }
@@ -358,7 +394,7 @@ Settings::ensurePage(int index)
 void
 Settings::ensureAllPages()
 {
-    for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
+    for (int i = PAGE_DISPLAY; i < (expansion_mode ? PAGE_COUNT : PAGE_EXPANSION); i++)
         ensurePage(i);
 }
 
@@ -434,6 +470,8 @@ Settings::save(int soft)
     floppyCdrom->save(soft);
     otherRemovable->save(soft);
     otherPeripherals->save(soft);
+    if (expansion)
+        expansion->save();
 }
 
 void
@@ -475,6 +513,8 @@ Settings::accept()
     changed |= floppyCdrom->changed();
     changed |= otherRemovable->changed();
     changed |= otherPeripherals->changed();
+    if (expansion)
+        changed |= expansion->changed();
 
     if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && !settings_only) {
         QMessageBox questionbox(QMessageBox::Icon::Question, "86Box",

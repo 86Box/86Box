@@ -5,6 +5,8 @@
 
 #include "qt_pageddialog.hpp"
 
+extern "C" int expansion_mode; // 0 classic, 1 board-based settings
+
 class PreferencesGeneral;
 class PreferencesEmulator;
 class PreferencesSound;

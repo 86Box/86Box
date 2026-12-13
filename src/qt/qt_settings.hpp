@@ -14,6 +14,7 @@ class SettingsHarddisks;
 class SettingsFloppyCDROM;
 class SettingsOtherRemovable;
 class SettingsOtherPeripherals;
+class SettingsExpansion;
 
 class Settings : public PagedDialog {
     Q_OBJECT
@@ -51,6 +52,7 @@ private:
         PAGE_FLOPPYCDROM,
         PAGE_REMOVABLE,
         PAGE_OTHER,
+        PAGE_EXPANSION,
         PAGE_COUNT
     };
 
@@ -70,7 +72,9 @@ private:
     SettingsFloppyCDROM        *floppyCdrom;
     SettingsOtherRemovable     *otherRemovable;
     SettingsOtherPeripherals   *otherPeripherals;
+    SettingsExpansion          *expansion;
 
+    friend class SettingsExpansion;
     friend class SettingsMachine;
     friend class SettingsDisplay;
     friend class SettingsInput;

@@ -14,6 +14,14 @@
 #          Copyright 2020-2021 David Hrdlička.
 #          Copyright 2024      Jasmine Iwanek.
 
+option(EXPANSION_BLOCK_DIAGRAM "Use a functional diagram instead of physical footprints in Expansion settings" OFF)
+option(EXPANSION_CALLOUTS "Label the physical expansion board with component callouts" ON)
+if(EXPANSION_BLOCK_DIAGRAM)
+    set_property(SOURCE qt_settingsexpansion.cpp APPEND PROPERTY COMPILE_DEFINITIONS EXPANSION_BLOCK_DIAGRAM)
+elseif(EXPANSION_CALLOUTS)
+    set_property(SOURCE qt_settingsexpansion.cpp APPEND PROPERTY COMPILE_DEFINITIONS EXPANSION_CALLOUTS)
+endif()
+
 # Find includes in corresponding build directories
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)
@@ -183,6 +191,10 @@ add_library(ui STATIC
 
     qt_settings.cpp
     qt_settings.hpp
+    qt_settingsexpansion.cpp
+    qt_settingsexpansion.hpp
+    qt_expansion_layout.cpp
+    qt_expansion_layout.hpp
 
     qt_settingsmachine.cpp
     qt_settingsmachine.hpp

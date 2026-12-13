@@ -29192,6 +29192,15 @@ machine_get_type(int m)
     return (machines[m].type);
 }
 
+const char *
+machine_chipset_description(int m)
+{
+    for (size_t i = 0; i < sizeof(machine_chipsets) / sizeof(machine_chipsets[0]); ++i)
+        if (machine_chipsets[i].id == machines[m].chipset)
+            return machine_chipsets[i].name;
+    return NULL;
+}
+
 int
 machine_get_chipset(int m)
 {

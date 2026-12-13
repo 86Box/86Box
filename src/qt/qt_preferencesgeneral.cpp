@@ -35,6 +35,7 @@ PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     , ui(new Ui::PreferencesGeneral)
 {
     ui->setupUi(this);
+    ui->comboBoxExpansionMode->setCurrentIndex(expansion_mode);
 
     scLanguage = new SettingsCompleter(ui->comboBoxLanguage, nullptr);
 
@@ -80,6 +81,7 @@ PreferencesGeneral::~PreferencesGeneral()
 void
 PreferencesGeneral::save()
 {
+    expansion_mode = ui->comboBoxExpansionMode->currentIndex();
     lang_id      = ui->comboBoxLanguage->currentData().toInt();
     color_scheme = (ui->radioButtonSystem->isChecked()) ? 0 : (ui->radioButtonLight->isChecked() ? 1 : 2);
     qstrncpy(ui_style, ui->comboBoxStyle->currentData().toString().toUtf8().constData(), sizeof(ui_style));
