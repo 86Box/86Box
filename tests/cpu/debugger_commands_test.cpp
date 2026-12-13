@@ -8,6 +8,13 @@
 #include <QPlainTextEdit>
 #include <gtest/gtest.h>
 #include "qt_memoryviewer.hpp"
+#include "qt_util.hpp"
+
+// The memory dump dialog is outside the command parser tests.
+namespace util {
+QString DlgFilter(std::initializer_list<QString>, bool) { return {}; }
+void setupFormLayout(QFormLayout *) {}
+}
 
 extern "C" {
 #include <86box/debugger.h>

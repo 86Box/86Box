@@ -92,7 +92,7 @@ hdd_image_log(const char *fmt, ...)
     }
 }
 #else
-#    define hdd_image_log(fmt, ...)
+#    define hdd_image_log(fmt, ...) ((void) 0)
 #endif
 
 static uint16_t

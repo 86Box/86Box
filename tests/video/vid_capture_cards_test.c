@@ -189,6 +189,19 @@ void svga_close(svga_t *svga) { free(svga->vram); free(svga->changedvram); }
 void svga_recalctimings(svga_t *svga) { if (svga->recalctimings_ex) svga->recalctimings_ex(svga); }
 void svga_out(uint16_t a, uint8_t v, void *p) { (void) a; (void) v; (void) p; }
 uint8_t svga_in(uint16_t a, void *p) { (void) a; (void) p; return 0; }
+/* No PC-98 display relay or companion sound board on the capture test rig. */
+const device_t pc98_wsn_sound_device = { 0 };
+void *device_add(const device_t *dev) { (void) dev; return NULL; }
+int pc98_gfx_mode(void) { return 0; }
+void pc98_gfx_mode_listen(void (*changed)(void *), void *priv) { (void) changed; (void) priv; }
+void pc98_wsn_snd_set_ctrl(void *p, uint8_t fm, uint8_t sys, uint8_t pcm)
+{
+    (void) p; (void) fm; (void) sys; (void) pcm;
+}
+int video_set_override(int val) { (void) val; return 0; }
+void video_force_resize_set_monitor(uint8_t res, monitor_t *mon) { (void) res; (void) mon; }
+void svga_set_override(svga_t *s, int val) { (void) s; (void) val; }
+
 void svga_set_ramdac_type(svga_t *s, int t) { (void) s; (void) t; }
 uint8_t  svga_read(uint32_t a, void *p) { (void) a; (void) p; return 0xff; }
 uint16_t svga_readw(uint32_t a, void *p) { (void) a; (void) p; return 0xffff; }
@@ -944,6 +957,7 @@ test_voodoo3_tuner(bool pal)
 {
     strcpy(g_cfg_bios, pal ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
     video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_rf_channel = pal ? 2 : 3;
     video_input_set_emu_time_override(true, 1000);
     banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
     video_input_apply();
@@ -1039,6 +1053,7 @@ test_voodoo3_tuner(bool pal)
 
     banshee_close(b);
     video_input_set_emu_time_override(false, 0);
+    video_input_rf_channel = 0;
     video_input_standard = VIDEO_INPUT_NTSC;
 }
 
@@ -1089,9 +1104,9 @@ test_voodoo3_fm_radio(const char *bios)
     sw_tuner_write(&pins, (const uint8_t[]) { 0xce, 0xac, 0x06, 0xfc }, 4);
     video_input_set_emu_time_override(true, 5000);
     assert(sw_tuner_status(&pins) == 0x64);
-    /* P0 set: the ADC reads the AFC, one 62.5 kHz step low of centre. */
+    /* P0 selects AFC. Tuning 50 kHz low raises the centre code from 2 to 3. */
     sw_tuner_write(&pins, (const uint8_t[]) { 0x8e, 0xa5 }, 2);
-    assert(sw_tuner_status(&pins) == 0x69);
+    assert(sw_tuner_status(&pins) == 0x6b);
 
     /* Autodetection does not find FM radio; STATUS shows the pilot. */
     sw_msp_write(&pins, 0x10, 0x20, 1);
@@ -1265,6 +1280,7 @@ test_voodoo3_tuner_system(bool pal_board, int standard, uint32_t station_khz, ui
 {
     strcpy(g_cfg_bios, pal_board ? "voodoo3_3500_agp_pal" : "voodoo3_3500_agp_ntsc");
     video_input_standard = standard;
+    video_input_rf_channel = video_input_rf_default_channel(standard);
     video_input_set_emu_time_override(true, 1000);
     banshee_t *b = v3_3500_agp_bios_init(&voodoo_3_3500_agp_device);
     video_input_apply();
@@ -1296,6 +1312,7 @@ test_voodoo3_tuner_system(bool pal_board, int standard, uint32_t station_khz, ui
 
     banshee_close(b);
     video_input_set_emu_time_override(false, 0);
+    video_input_rf_channel = 0;
     video_input_standard = VIDEO_INPUT_NTSC;
 }
 
@@ -1305,7 +1322,7 @@ test_voodoo3_tuner_systems(void)
     /* NTSC board: Argentina's PAL-N and Japan's J1 (at the US IF); not B. */
     test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_N, 61250, 45750, true, 2);
     test_voodoo3_tuner_system(false, VIDEO_INPUT_NTSC_M_JP, 91250, 45750, true, 2);
-    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_B, 48250, 45750, false, 0);
+    test_voodoo3_tuner_system(false, VIDEO_INPUT_PAL_B, 55250, 45750, false, 0);
     /* PAL board: UHF 36 in G and SECAM G; not I, K or L. */
     test_voodoo3_tuner_system(true, VIDEO_INPUT_PAL_G, 591250, 38900, true, 3);
     test_voodoo3_tuner_system(true, VIDEO_INPUT_SECAM_G, 591250, 38900, true, 3);
@@ -1357,6 +1374,7 @@ test_cirrus_gd5446(void)
 
     i2c_pins_t pins = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
     program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
 
     /* Configure GD5446 V-Port capture:
      * Buf1 = 0x100000 (dword 0x40000), Buf2 = 0x200000 (dword 0x80000)
@@ -1442,6 +1460,7 @@ test_cirrus_gd5480(void)
     video_input_sync_active();
     i2c_pins_t pins = { cl_i2c_set, cl_i2c_get_scl, cl_i2c_get_sda, g };
     program_vpx_640x240_ntsc(&pins);
+    sw_vpx_write_fp(&pins, 0x21, 0x225); /* Composite on VIN2. */
 
     /* Independent addressing (CR66[6]=1), CB1=0x100000, CB2=0x200000, CB3=0x300000
      * Dword pitch = 1280/4 = 320 (0x140 -> CR67=0x40, CR66[4]=1; CR6B=0x40, CR6A[4]=1) */

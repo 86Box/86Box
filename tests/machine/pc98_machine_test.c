@@ -260,7 +260,7 @@ test_bx4_cpus(void)
     cpu_override = 0;
 }
 
-/* The Xe10 runs the BX4 firmware with its own Am486DX4 at 100 MHz. */
+/* The Xe10 shares the BX4 firmware but has different CPU options. */
 static void
 test_xe10_profile(void)
 {
@@ -274,7 +274,10 @@ test_xe10_profile(void)
         int family_allowed = 0;
         for (unsigned c = 0; f->cpus[c].cpu_type; c++) {
             const CPU *p  = &f->cpus[c];
-            const int  ok = !strcmp(f->internal_name, "am486dx4") && p->rspeed == 100000000 && p->multi == 3.0;
+            const int  dx4 = (!strcmp(f->internal_name, "am486dx4") || !strcmp(f->internal_name, "idx4")) &&
+                             p->rspeed == 100000000 && p->multi == 3.0;
+            const int  overdrive = !strcmp(f->internal_name, "pentium_p24t") && p->rspeed == 83333333 && p->multi == 2.5;
+            const int  ok = dx4 || overdrive;
             CHECK(cpu_is_eligible(f, c, 2) == ok);
             family_allowed |= ok;
         }

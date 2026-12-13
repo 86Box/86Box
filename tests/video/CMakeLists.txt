@@ -239,8 +239,8 @@ if(BUILD_TESTING)
             Qt${_vid_qt_major}::Gui
             Qt${_vid_qt_major}::Widgets
         )
-        if(STATIC_BUILD)
-            target_compile_definitions(qt_video_input_image_tests PRIVATE QT_STATIC)
+        get_target_property(_vid_qt_type Qt${_vid_qt_major}::Gui TYPE)
+        if(_vid_qt_type STREQUAL "STATIC_LIBRARY")
             if(TARGET Qt${_vid_qt_major}::QGifPlugin)
                 target_link_libraries(qt_video_input_image_tests PRIVATE Qt${_vid_qt_major}::QGifPlugin)
                 target_compile_definitions(qt_video_input_image_tests PRIVATE HAVE_QT_GIF_PLUGIN)

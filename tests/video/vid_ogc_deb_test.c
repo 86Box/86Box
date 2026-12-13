@@ -31,6 +31,7 @@
 
 static monitor_t monitor;
 monitor_t *video_monitor_pending = &monitor;
+bool xtce_active(void) { return false; }
 cpu_state_t cpu_state;
 uint64_t    tsc;
 uint64_t    CGACONST;

@@ -18,6 +18,7 @@ double                cpuclock;
 CPU                  *cpu_s;
 int                   mouse_type = MOUSE_TYPE_INTERNAL, mouse_input_mode, mouse_capture = 1;
 int                   video_fullscreen, fullscreen_ui_visible, mouse_automation;
+void keyboard_update_states(UNUSED(uint8_t cl), UNUSED(uint8_t nl), UNUSED(uint8_t sl), UNUSED(uint8_t kl)) {}
 int                   keyboard_repeat_mode = KEYBOARD_REPEAT_EMULATED;
 static int            host_x, host_y, host_buttons, coord_polls;
 static unsigned       irqs, irq_withdrawals;

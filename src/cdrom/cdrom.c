@@ -28,10 +28,9 @@
 #include <wchar.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/timer.h>
 #ifndef IS_TEST
 #include <86box/config.h>
-/* lpt.h declares lpt_t only if timer.h has been seen first. */
-#include <86box/timer.h>
 #include <86box/lpt.h>
 #endif
 #include <86box/hdd.h>

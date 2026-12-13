@@ -57,6 +57,8 @@ const device_t voodoo_3_3500_agp_device          = { .name = "Voodoo3 3500", .in
 uint64_t       tsc = 0;
 FILE          *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 ini_t          config_get_ini(void) { return NULL; }
+int64_t        sound_in_line_lead_us(void) { return 0; }
+int            device_get_config_int(const char *name) { (void) name; return 0; }
 int            device_available(const device_t *d) { return d != NULL; }
 
 void mem_mapping_add(mem_mapping_t *m, uint32_t b, uint32_t s, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t fl, void *priv)
@@ -104,7 +106,6 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 
 /* ---- A host source whose audio is either constant or a ramp ---- */
 static int     g_ramp;
-static int16_t g_ramp_next;
 
 /* TV station programmes "station-a" and "station-b" have their own sound. */
 static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
@@ -120,16 +121,15 @@ static void  src_close(void *c) { (void) c; }
 static bool  src_signal(void *c) { return c != NULL; }
 static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref) { (void) c; (void) t; (void) out; (void) ref; return false; }
 static size_t
-src_audio(void *c, int16_t *buf, size_t frames)
+src_audio(void *c, int16_t *buf, size_t frames, uint64_t first)
 {
     for (size_t i = 0; i < frames; ++i) {
         if (c != (void *) 0x1) {
             buf[2u * i]      = (c == (void *) 0x11) ? 1000 : 3000;
             buf[2u * i + 1u] = (c == (void *) 0x11) ? 2000 : -3000;
         } else if (g_ramp) {
-            buf[2u * i]      = g_ramp_next;
-            buf[2u * i + 1u] = (int16_t) -g_ramp_next;
-            g_ramp_next++;
+            buf[2u * i]      = (int16_t) (first + i);
+            buf[2u * i + 1u] = -buf[2u * i];
         } else {
             buf[2u * i]      = 8000;
             buf[2u * i + 1u] = -4000;
@@ -153,22 +153,25 @@ test_shared_audio(void)
     video_input_audio_reader_t a = { 0 }, b = { 0 };
     int16_t                    ba[16 * 2], bb[16 * 2];
 
-    g_ramp      = 1;
-    g_ramp_next = 1;
-    /* at the source's rate a reader gets the source a frame late */
-    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    g_ramp = 1;
+    /* Both readers start at the same programme frame. Advance the emulated
+     * clock by 16 frames per block at 48 kHz. */
+    video_input_set_emu_time_override(true, 0);
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
     assert(ba[0] == 0 && ba[2] == 1 && ba[30] == 15 && ba[31] == -15);
-    /* b joined where the stream was, after a's 16 frames */
-    assert(bb[2] == 17 && bb[30] == 31);
-    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(ba[0] == 16 && ba[2] == 17 && ba[30] == 31); /* kept for a */
-    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(bb[0] == 32 && bb[30] == 47);
-    /* half the rate: every other frame */
-    assert(video_input_audio_read(&a, ba, 4, VIDEO_INPUT_AUDIO_RATE / 2) == 4);
+    assert(!memcmp(ba, bb, sizeof(ba)));
+    video_input_set_emu_time_override(true, 334);
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(ba[0] == 16 && ba[2] == 17 && ba[30] == 31);
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(!memcmp(ba, bb, sizeof(ba)));
+    video_input_set_emu_time_override(true, 667);
+    assert(video_input_audio_read(&a, ba, 4, VIDEO_INPUT_AUDIO_RATE / 2, 0) == 4);
     assert(ba[0] == 33 && ba[2] == 35 && ba[6] == 39);
+    video_input_set_emu_time_override(false, 0);
     g_ramp = 0;
+    video_input_apply(); /* Discard cached ramp samples. */
 }
 
 static void
@@ -202,6 +205,7 @@ static void
 test_tuner(const device_t *info, bool pal)
 {
     video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_rf_channel = pal ? 2 : 3;
     video_input_apply();
     video_input_set_emu_time_override(true, 1000);
     bt848_t *dev = bt_init(info);
@@ -255,10 +259,10 @@ test_tuner_standards(const device_t *info)
         { VIDEO_INPUT_NTSC_M, 61250, 45750 },    { VIDEO_INPUT_NTSC_M_JP, 91250, 58750 },
         { VIDEO_INPUT_NTSC_KR, 61250, 45750 },   { VIDEO_INPUT_PAL_M, 61250, 45750 },
         { VIDEO_INPUT_PAL_N, 61250, 45750 },     { VIDEO_INPUT_PAL_NC, 61250, 45750 },
-        { VIDEO_INPUT_PAL_B, 48250, 38900 },     { VIDEO_INPUT_PAL_G, 591250, 38900 },
+        { VIDEO_INPUT_PAL_B, 55250, 38900 },     { VIDEO_INPUT_PAL_G, 591250, 38900 },
         { VIDEO_INPUT_PAL_H, 591250, 38900 },    { VIDEO_INPUT_PAL_I, 591250, 38900 },
         { VIDEO_INPUT_PAL_D, 49750, 38900 },     { VIDEO_INPUT_PAL_60, 591250, 38900 },
-        { VIDEO_INPUT_SECAM_B, 48250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
+        { VIDEO_INPUT_SECAM_B, 55250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
         { VIDEO_INPUT_SECAM_H, 591250, 38900 },  { VIDEO_INPUT_SECAM_D, 49750, 38900 },
         { VIDEO_INPUT_SECAM_K, 591250, 38900 },  { VIDEO_INPUT_SECAM_L, 591250, 38900 },
         { VIDEO_INPUT_SECAM_LC, 55750, 33950 }
@@ -273,6 +277,7 @@ test_tuner_standards(const device_t *info)
 
     for (size_t i = 0; i < sizeof(stations) / sizeof(stations[0]); i++) {
         video_input_standard = stations[i].standard;
+        video_input_rf_channel = video_input_rf_default_channel(video_input_standard);
         video_input_apply();
 
         /* 62.5 kHz steps, to the nearest. */
@@ -346,7 +351,7 @@ test_tuner_channels(const device_t *info)
         /* The plan's default channel now has nothing on it. */
         if (video_input_rf_channel_for(channels[i].standard, channels[i].channel) != channels[i].channel)
             continue;
-        video_input_rf_channel = video_input_rf_plan(channels[i].standard)->def;
+        video_input_rf_channel = video_input_rf_default_channel(channels[i].standard);
         assert(bt_tuner_status(dev) == 0x40);
         assert(!(bt_video_read(dev, 0x000) & 0xc0));
     }
