@@ -30,6 +30,7 @@ class MainWindow;
 
 class MachineStatus;
 class MidiLcdWindow;
+class SoftKeyboardWindow;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -44,6 +45,7 @@ public:
     QSize        getRenderWidgetSize();
     void         setSendKeyboardInput(bool enabled);
     void         reloadAllRenderers();
+    bool         isMainWindowOrRendererActive() const;
     QShortcut   *windowedShortcut;
     QKeySequence FindAcceleratorSeq(const char *name);
     bool         keyMatchesAccelerator(const QKeyEvent *ke, const char *name);
@@ -206,6 +208,7 @@ private:
     // Blit workers read monitor-to-window bindings while the GUI can swap them.
     std::shared_mutex             monitorRoutingMutex;
     MidiLcdWindow                 *midiLcd      = nullptr;
+    SoftKeyboardWindow            *softKeyboard = nullptr;
     class PcCardMenu              *pcCardMenu   = nullptr;
 
     bool hasKanaLock();
@@ -213,6 +216,7 @@ private:
     void refreshMidiOutMenu();
     void switchMidiOut(int device, int port = -1);
     void showMidiLcd(bool show);
+    void showSoftKeyboard(bool show);
     void updateShortcuts();
     void updateMenuKeyboardState();
     void updatePowerOffAction();
@@ -224,7 +228,6 @@ private:
     QScreen *hostScreenForMonitor(int id) const;
     void     updateSecondaryFullscreen();
     void repaintPausedMonitor(RendererStack *renderer);
-    bool isMainWindowOrRendererActive() const;
     void processKeyboardInput(bool down, uint32_t keycode);
 #ifdef Q_OS_MACOS
     uint32_t last_modifiers = 0;

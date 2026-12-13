@@ -28,10 +28,33 @@ enum {
     PC98_HOST_KEYS_US_PLAMO
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct pc98_kbd_state_t {
+    uint8_t  active;         /* 1 when a PC-98 motherboard is active */
+    uint8_t  is_486;         /* 1 on 486+ boards (Ap2/BX4/Xe10: 95h/9Dh capable) */
+    uint8_t  is_119;         /* 1 on Win95-era boards with PC-9801-119 (かな) keyboard */
+    uint8_t  leds;           /* keyboard LED byte (bit 0 NUM, bit 2 CAPS, bit 3 KANA) */
+    uint8_t  ext_mode;       /* 95h mode byte (3 = Win95 keys + separate RShift) */
+    uint32_t generation;     /* increments on each pc98_mb_init() */
+    uint8_t  down[128];      /* non-zero if scancode is currently held (host or soft) */
+    uint8_t  host_down[128]; /* non-zero if scancode is held by host / non-soft source */
+} pc98_kbd_state_t;
+
 void   *pc98_mb_init(const device_t *info);
 void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);
 void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
+
+void pc98_kbd_soft_key(uint8_t code, int down);
+void pc98_kbd_soft_release_all(void);
+int  pc98_kbd_get_state(pc98_kbd_state_t *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /*EMU_M_PC98_H*/

@@ -1394,6 +1394,27 @@ hid_kbd_init(const device_t *info)
        is 0. */
     keyboard_scan = 1;
     keyboard_set_input_handler(hid_kbd_key, dev);
+    switch (dev->type) {
+        case KBD_84_KEY:
+            keyboard_set_soft_layout(KBD_SOFT_AT_84);
+            break;
+        case KBD_102_KEY:
+            keyboard_set_soft_layout(KBD_SOFT_ISO_105);
+            break;
+        case KBD_JIS:
+            keyboard_set_soft_layout(KBD_SOFT_JIS_109);
+            break;
+        case KBD_KSC:
+            keyboard_set_soft_layout(KBD_SOFT_KSC_106);
+            break;
+        case KBD_ABNT2:
+            keyboard_set_soft_layout(KBD_SOFT_ABNT2_107);
+            break;
+        case KBD_101_KEY:
+        default:
+            keyboard_set_soft_layout(KBD_SOFT_ANSI_104);
+            break;
+    }
 
     return dev;
 }

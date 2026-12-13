@@ -28,6 +28,7 @@
 #include "qt_specifydimensions.h"
 #include "qt_soundgain.hpp"
 #include "qt_midilcd.hpp"
+#include "qt_softkeyboard.hpp"
 #include "qt_preferences.hpp"
 #include "qt_models_common.hpp"
 #include "qt_pcidevicelist.hpp"
@@ -368,6 +369,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->actionMIDI_LCD, &QAction::triggered, this, &MainWindow::showMidiLcd);
     if (config_get_int("MIDI LCD", "visible", 0))
         QTimer::singleShot(0, this, [this] { showMidiLcd(true); });
+    connect(ui->actionSoftware_keyboard, &QAction::triggered, this, &MainWindow::showSoftKeyboard);
+    if (config_get_int("Software Keyboard", "visible", 0))
+        QTimer::singleShot(0, this, [this] { showSoftKeyboard(true); });
     const std::pair<QAction *, int> midiCommands[] = {
         { ui->actionMIDI_reset_GM,      MIDI_CMD_GM_ON         },
         { ui->actionMIDI_reset_GS,      MIDI_CMD_GS_RESET      },
@@ -513,6 +517,8 @@ MainWindow::MainWindow(QWidget *parent)
         ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
         ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
         ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
+        if (softKeyboard)
+            softKeyboard->syncMachine();
         ui_update_force_interpreter();
         updateMouseStrings();
         num_label->setVisible(hasLockLeds());
@@ -1239,6 +1245,12 @@ MainWindow::closeEvent(QCloseEvent *event)
     if (midiLcd) {
         disconnect(midiLcd, nullptr, this, nullptr);
         midiLcd->saveSettings();
+        config_save();
+    }
+    if (softKeyboard) {
+        disconnect(softKeyboard, nullptr, this, nullptr);
+        softKeyboard->saveSettings();
+        softKeyboard->releaseAllKeys();
         config_save();
     }
 
@@ -2241,6 +2253,8 @@ MainWindow::refreshMediaMenu()
     ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
     ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
     ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
+    if (softKeyboard)
+        softKeyboard->syncMachine();
     /* The PC-98 has no underscore without the RO key, which most host
        keyboards lack. */
     ui->actionSend_underscore->setVisible(machine_has_bus(machine, MACHINE_PC98) > 0);
@@ -2391,6 +2405,9 @@ bool
 MainWindow::isMainWindowOrRendererActive() const
 {
     if (QMainWindow::isActiveWindow())
+        return true;
+
+    if (softKeyboard && softKeyboard->isActiveWindow())
         return true;
 
     for (const auto &renderer : renderers) {
@@ -2994,6 +3011,24 @@ MainWindow::showMidiLcd(bool show)
         });
     }
     midiLcd->setVisible(show);
+}
+
+void
+MainWindow::showSoftKeyboard(bool show)
+{
+    if (!softKeyboard) {
+        if (!show)
+            return;
+        softKeyboard = new SoftKeyboardWindow(this);
+        connect(softKeyboard, &SoftKeyboardWindow::visibilityChanged, this, [this](bool visible) {
+            ui->actionSoftware_keyboard->setChecked(visible);
+            softKeyboard->saveSettings();
+            config_save();
+        });
+    }
+    softKeyboard->setVisible(show);
+    if (show)
+        softKeyboard->raise();
 }
 
 /* The list is built each time the menu opens, as the settings may have

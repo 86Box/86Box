@@ -6077,6 +6077,36 @@ keyboard_at_init(const device_t *info)
     dev->ps55  = !!(info->local & FLAG_PS55_KBD);
     dev->lk250 = !!(info->local & FLAG_LK250_KBD);
 
+    if (dev->lk250) {
+        keyboard_set_soft_layout(KBD_SOFT_LK250);
+    } else if (dev->ps55) {
+        keyboard_set_soft_layout(KBD_SOFT_PS55);
+    } else if (dev->type & FLAG_AX) {
+        keyboard_set_soft_layout(KBD_SOFT_AX);
+    } else {
+        switch (dev->type & FLAG_TYPE_MASK) {
+            case KBD_84_KEY:
+                keyboard_set_soft_layout(KBD_SOFT_AT_84);
+                break;
+            case KBD_102_KEY:
+                keyboard_set_soft_layout(KBD_SOFT_ISO_105);
+                break;
+            case KBD_JIS:
+                keyboard_set_soft_layout(KBD_SOFT_JIS_109);
+                break;
+            case KBD_KSC:
+                keyboard_set_soft_layout(KBD_SOFT_KSC_106);
+                break;
+            case KBD_ABNT2:
+                keyboard_set_soft_layout(KBD_SOFT_ABNT2_107);
+                break;
+            case KBD_101_KEY:
+            default:
+                keyboard_set_soft_layout(KBD_SOFT_ANSI_104);
+                break;
+        }
+    }
+
     /*
         We assume that the IBM PS/55 machine uses the 5576-002 keyboard (JP/CN layout) here.
         This is not smart but suitable for supporting a keyboard ID that is rarely used in standard PCs.

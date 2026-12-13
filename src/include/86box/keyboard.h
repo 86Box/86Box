@@ -64,6 +64,40 @@ enum {
     KEYBOARD_TYPE_USB
 };
 
+typedef enum {
+    KBD_SOFT_AUTO = 0,
+    KBD_SOFT_XT_83,
+    KBD_SOFT_AT_84,
+    KBD_SOFT_ANSI_101,
+    KBD_SOFT_ISO_102,
+    KBD_SOFT_ANSI_104,
+    KBD_SOFT_ISO_105,
+    KBD_SOFT_JIS_109,
+    KBD_SOFT_KSC_106,
+    KBD_SOFT_ABNT2_107,
+    KBD_SOFT_AX,
+    KBD_SOFT_PS55,
+    KBD_SOFT_LK250,
+    KBD_SOFT_PCJR,
+    KBD_SOFT_TANDY,
+    KBD_SOFT_AMSTRAD,
+    KBD_SOFT_OLIVETTI,
+    KBD_SOFT_PC98_CLASSIC,
+    KBD_SOFT_PC98_EXTENDED,
+    KBD_SOFT_LAYOUT_COUNT
+} keyboard_soft_layout_t;
+
+typedef struct {
+    uint8_t  layout;         /* auto-detected keyboard_soft_layout_t */
+    uint8_t  caps_lock;
+    uint8_t  num_lock;
+    uint8_t  scroll_lock;
+    uint8_t  kana_lock;
+    uint32_t generation;     /* increments on keyboard_init() */
+    uint8_t  down[512];      /* non-zero if scan index is held (host or soft) */
+    uint8_t  host_down[512]; /* non-zero if scan index is held by host */
+} keyboard_soft_state_t;
+
 /* Open-collector keyboard clock/data lines shared by the firmware KBC and the
    keyboard device. A line is high only when neither side pulls it low. */
 typedef struct {
@@ -283,6 +317,10 @@ extern uint16_t keyboard_convert(int ch);
 extern void     keyboard_input(int down, uint16_t scan);
 extern void     keyboard_input_automation(int down, uint16_t scan);
 extern void     keyboard_all_up(void);
+extern void     keyboard_set_soft_layout(int layout);
+extern void     keyboard_soft_key(uint16_t scan, int down);
+extern void     keyboard_soft_release_all(void);
+extern void     keyboard_soft_get_state(keyboard_soft_state_t *out);
 extern void     keyboard_update_states(uint8_t cl, uint8_t nl, uint8_t sl, uint8_t kl);
 extern uint8_t  keyboard_get_shift(void);
 extern void     keyboard_set_in_reset(uint8_t in_reset);

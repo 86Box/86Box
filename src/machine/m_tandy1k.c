@@ -950,6 +950,7 @@ machine_tandy1k_init(const machine_t *model, int type)
         case TYPE_TANDY:
         case TYPE_TANDY1000SX:
             keyboard_set_table(scancode_tandy);
+            keyboard_set_soft_layout(KBD_SOFT_TANDY);
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000_video_device);
@@ -962,6 +963,7 @@ machine_tandy1k_init(const machine_t *model, int type)
         case TYPE_TANDY1000HX:
             dev->is_hx = 1;
             keyboard_set_table(scancode_tandy);
+            keyboard_set_soft_layout(KBD_SOFT_TANDY);
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000hx_video_device);

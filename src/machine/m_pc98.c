@@ -8,6 +8,7 @@
  * and the PIT lives on odd ports while the display/GRCG registers occupy the
  * even ports in the same 70h-7fh window.
  */
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,6 +144,7 @@ extern void softresetx86(void);
 #define PC98_KBD_TICKS(ms)    (((ms) * PC98_KBD_BAUD + PC98_KBD_FRAME_BITS * 1000u - 1) / (PC98_KBD_FRAME_BITS * 1000u))
 #define PC98_KBD_FIRST_REPEAT PC98_KBD_TICKS(500u)
 #define PC98_KBD_REPEAT       PC98_KBD_TICKS(60u)
+#define PC98_KBD_REPEAT_SOFT  0x8000u
 
 /* NEC uPD4990A-compatible serial RTC as wired in PC-9801VM/VX-class
  * systems.  Port 20h supplies C0/C1/C2, STB, CLK and DATA IN; DATA OUT
@@ -441,8 +443,11 @@ typedef struct pc98_mb_t {
     size_t   kbd_capacity;
     uint8_t  host_down[512];
     uint8_t  host_code[512];
+    uint8_t  soft_down[128];
+    uint8_t  soft_code[128];
     uint8_t  kbd_code_users[128];
-    uint16_t kbd_repeat_scan; /* 0xffff: no key repeats */
+    uint32_t kbd_generation;
+    uint16_t kbd_repeat_scan; /* 0xffff: no key repeats; 0x8000|code: soft key */
     uint16_t kbd_repeat_ticks;
     uint32_t kbd_repeat_wait_us; /* host-time wait while fast forwarding */
     uint32_t kbd_repeat_host_ms;
@@ -712,7 +717,8 @@ pc98_kbd_clear(pc98_mb_t *d)
         if ((code < 0x75) && d->kbd_code_users[code])
             pc98_kbd_queue(d, code);
     }
-    if ((d->kbd_repeat_scan != 0xffff) && (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED)) {
+    if ((d->kbd_repeat_scan != 0xffff)
+        && ((keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED) || (d->kbd_repeat_scan & PC98_KBD_REPEAT_SOFT))) {
         d->kbd_repeat_ticks   = PC98_KBD_TICKS(d->kbd_repeat_delay_ms);
         d->kbd_repeat_wait_us = (uint32_t) d->kbd_repeat_delay_ms * 1000u;
         keyboard_repeat_host_start(&d->kbd_repeat_host_ms);
@@ -729,15 +735,21 @@ pc98_kbd_clear(pc98_mb_t *d)
  * The host US-layout adaptation tracks Shift as 70h alone, so right Shift
  * stays 70h there. Returns the code to send, or FFh for none. */
 static uint8_t
-pc98_kbd_model_code(const pc98_mb_t *d, uint8_t code)
+pc98_kbd_model_code_ex(const pc98_mb_t *d, uint8_t code, int allow_rshift)
 {
     const int ext = PC98_MODEL_IS_486(d->model) && (d->kbd_ext_mode == 3);
 
     if (code == 0x7d)
-        return (ext && (d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE)) ? 0x7d : 0x70;
+        return (ext && allow_rshift) ? 0x7d : 0x70;
     if ((code >= 0x75) && (code != 0xff) && !ext)
         return 0xff;
     return code;
+}
+
+static uint8_t
+pc98_kbd_model_code(const pc98_mb_t *d, uint8_t code)
+{
+    return pc98_kbd_model_code_ex(d, code, d->host_keyboard_layout == PC98_HOST_KEYS_NATIVE);
 }
 
 static int
@@ -752,9 +764,22 @@ static void
 pc98_kbd_repeat(pc98_mb_t *d)
 {
     uint16_t scan = d->kbd_repeat_scan;
-    uint8_t  code = d->host_code[scan];
-    uint8_t  next = code;
-    int      shift = -1;
+
+    if (scan & PC98_KBD_REPEAT_SOFT) {
+        uint8_t code = d->soft_code[scan & 0x7fu];
+
+        if ((code != 0xff) && pc98_kbd_can_repeat(code)) {
+            pc98_kbd_queue(d, (uint8_t) (code | 0x80u));
+            pc98_kbd_queue(d, code);
+        } else {
+            d->kbd_repeat_ticks = 0;
+        }
+        return;
+    }
+
+    uint8_t code  = d->host_code[scan];
+    uint8_t next  = code;
+    int     shift = -1;
 
     if (d->host_keyboard_layout != PC98_HOST_KEYS_NATIVE)
         next = pc98_translate_us_scan(scan, !!d->kbd_code_users[0x70],
@@ -789,7 +814,7 @@ pc98_kbd_tick(void *priv)
     thread_wait_mutex(d->kbd_lock);
     can_receive = serial_endpoint_can_receive(ep);
     if (d->kbd_repeat_ticks && --d->kbd_repeat_ticks == 0) {
-        if (keyboard_repeat_mode != KEYBOARD_REPEAT_EMULATED) {
+        if ((keyboard_repeat_mode != KEYBOARD_REPEAT_EMULATED) && !(d->kbd_repeat_scan & PC98_KBD_REPEAT_SOFT)) {
             /* The user switched to the host's repeat while a key was held. */
         } else if (!keyboard_repeat_host_due(&d->kbd_repeat_host_ms, d->kbd_repeat_wait_us)) {
             /* Fast forward: wait for host time too, a byte time at a time. */
@@ -809,6 +834,36 @@ pc98_kbd_tick(void *priv)
             d->kbd_rp = 0;
     }
     thread_release_mutex(d->kbd_lock);
+}
+
+/* Mirror the LED byte (bit 0 NUM, bit 2 CAPS, bit 3 KANA, as MAME's
+ * pc98_kbd.cpp documents it) on the status bar's indicators. */
+static void
+pc98_kbd_update_leds(const pc98_mb_t *d)
+{
+    keyboard_update_states(!!(d->kbd_leds & 0x04u), d->kbd_leds & 0x01u, 0, !!(d->kbd_leds & 0x08u));
+}
+
+/* On real PC-98 keyboards, CAPS (0x71) and カナ/かな (0x72) are mechanical
+ * locking switches whose LEDs follow the switch state directly in hardware
+ * (in addition to 9Dh host overrides on 486+ boards). */
+static void
+pc98_kbd_sync_lock_led(pc98_mb_t *d, uint8_t code, int on)
+{
+    uint8_t bit = 0;
+
+    if (code == 0x71u)
+        bit = 0x04u;
+    else if (code == 0x72u)
+        bit = 0x08u;
+    else
+        return;
+
+    const uint8_t next = on ? (uint8_t) (d->kbd_leds | bit) : (uint8_t) (d->kbd_leds & ~bit);
+    if (next != d->kbd_leds) {
+        d->kbd_leds = next;
+        pc98_kbd_update_leds(d);
+    }
 }
 
 static void
@@ -834,8 +889,10 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     d->host_down[scan] = down;
     code = d->host_code[scan];
     if (!down) {
-        if (code != 0xff && --d->kbd_code_users[code] == 0)
+        if (code != 0xff && --d->kbd_code_users[code] == 0) {
             pc98_kbd_queue(d, (uint8_t) (code | 0x80));
+            pc98_kbd_sync_lock_led(d, code, 0);
+        }
         d->host_code[scan] = 0xff;
         if (d->kbd_repeat_scan == scan) {
             d->kbd_repeat_scan  = 0xffff;
@@ -848,6 +905,7 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
         d->host_code[scan] = code;
         if (code != 0xff && d->kbd_code_users[code]++ == 0) {
             pc98_kbd_make(d, code, shift);
+            pc98_kbd_sync_lock_led(d, code, 1);
             if (pc98_kbd_can_repeat(code)) {
                 d->kbd_repeat_scan    = scan;
                 d->kbd_repeat_ticks   = (keyboard_repeat_mode == KEYBOARD_REPEAT_EMULATED) ? PC98_KBD_TICKS(d->kbd_repeat_delay_ms) : 0;
@@ -859,12 +917,143 @@ pc98_keyboard_host(uint16_t scan, int down, void *priv)
     thread_release_mutex(d->kbd_lock);
 }
 
-/* Mirror the LED byte (bit 0 NUM, bit 2 CAPS, bit 3 KANA, as MAME's
- * pc98_kbd.cpp documents it) on the status bar's indicators. */
+static atomic_flag pc98_soft_lock      = ATOMIC_FLAG_INIT;
+static pc98_mb_t  *pc98_active_mb      = NULL;
+static uint32_t    pc98_kbd_generation = 0;
+
 static void
-pc98_kbd_update_leds(const pc98_mb_t *d)
+pc98_soft_acquire(void)
 {
-    keyboard_update_states(!!(d->kbd_leds & 0x04u), d->kbd_leds & 0x01u, 0, !!(d->kbd_leds & 0x08u));
+    while (atomic_flag_test_and_set_explicit(&pc98_soft_lock, memory_order_acquire))
+        ;
+}
+
+static void
+pc98_soft_release(void)
+{
+    atomic_flag_clear_explicit(&pc98_soft_lock, memory_order_release);
+}
+
+static void
+pc98_kbd_soft_key_board(pc98_mb_t *d, uint8_t code, int down)
+{
+    if (code >= 128u)
+        return;
+    down = !!down;
+    thread_wait_mutex(d->kbd_lock);
+    if (down == d->soft_down[code]) {
+        thread_release_mutex(d->kbd_lock);
+        return;
+    }
+    d->soft_down[code] = (uint8_t) down;
+    if (!down) {
+        uint8_t mapped = d->soft_code[code];
+
+        d->soft_code[code] = 0xff;
+        if ((mapped != 0xff) && (--d->kbd_code_users[mapped] == 0)) {
+            pc98_kbd_queue(d, (uint8_t) (mapped | 0x80u));
+            pc98_kbd_sync_lock_led(d, mapped, 0);
+        }
+        if (d->kbd_repeat_scan == (uint16_t) (PC98_KBD_REPEAT_SOFT | code)) {
+            d->kbd_repeat_scan  = 0xffff;
+            d->kbd_repeat_ticks = 0;
+        }
+    } else {
+        uint8_t mapped = pc98_kbd_model_code_ex(d, code, 1);
+
+        d->soft_code[code] = mapped;
+        if ((mapped != 0xff) && (d->kbd_code_users[mapped]++ == 0)) {
+            pc98_kbd_queue(d, mapped);
+            pc98_kbd_sync_lock_led(d, mapped, 1);
+            if (pc98_kbd_can_repeat(mapped)) {
+                d->kbd_repeat_scan    = (uint16_t) (PC98_KBD_REPEAT_SOFT | code);
+                d->kbd_repeat_ticks   = PC98_KBD_TICKS(d->kbd_repeat_delay_ms);
+                d->kbd_repeat_wait_us = (uint32_t) d->kbd_repeat_delay_ms * 1000u;
+                keyboard_repeat_host_start(&d->kbd_repeat_host_ms);
+            }
+        }
+    }
+    thread_release_mutex(d->kbd_lock);
+}
+
+static void
+pc98_kbd_soft_release_all_board(pc98_mb_t *d)
+{
+    thread_wait_mutex(d->kbd_lock);
+    for (uint8_t code = 0; code < 128u; code++) {
+        if (!d->soft_down[code])
+            continue;
+        uint8_t mapped     = d->soft_code[code];
+        d->soft_down[code] = 0;
+        d->soft_code[code] = 0xff;
+        if ((mapped != 0xff) && (--d->kbd_code_users[mapped] == 0)) {
+            pc98_kbd_queue(d, (uint8_t) (mapped | 0x80u));
+            pc98_kbd_sync_lock_led(d, mapped, 0);
+        }
+        if (d->kbd_repeat_scan == (uint16_t) (PC98_KBD_REPEAT_SOFT | code)) {
+            d->kbd_repeat_scan  = 0xffff;
+            d->kbd_repeat_ticks = 0;
+        }
+    }
+    thread_release_mutex(d->kbd_lock);
+}
+
+static void
+pc98_kbd_get_state_board(pc98_mb_t *d, pc98_kbd_state_t *out)
+{
+    uint8_t soft_users[128] = { 0 };
+
+    memset(out, 0, sizeof(*out));
+    thread_wait_mutex(d->kbd_lock);
+    out->active     = 1;
+    out->is_486     = PC98_MODEL_IS_486(d->model) ? 1u : 0u;
+    out->is_119     = (d->model == PC98_MODEL_BX4) ? 1u : 0u;
+    out->leds       = d->kbd_leds;
+    out->ext_mode   = d->kbd_ext_mode;
+    out->generation = d->kbd_generation;
+    for (unsigned i = 0; i < 128u; i++) {
+        if (d->soft_down[i] && (d->soft_code[i] < 128u))
+            soft_users[d->soft_code[i]]++;
+    }
+    for (unsigned i = 0; i < 128u; i++) {
+        out->down[i]      = d->kbd_code_users[i] ? 1u : 0u;
+        out->host_down[i] = (d->kbd_code_users[i] > soft_users[i]) ? 1u : 0u;
+    }
+    thread_release_mutex(d->kbd_lock);
+}
+
+void
+pc98_kbd_soft_key(uint8_t code, int down)
+{
+    pc98_soft_acquire();
+    if (pc98_active_mb != NULL)
+        pc98_kbd_soft_key_board(pc98_active_mb, code, down);
+    pc98_soft_release();
+}
+
+void
+pc98_kbd_soft_release_all(void)
+{
+    pc98_soft_acquire();
+    if (pc98_active_mb != NULL)
+        pc98_kbd_soft_release_all_board(pc98_active_mb);
+    pc98_soft_release();
+}
+
+int
+pc98_kbd_get_state(pc98_kbd_state_t *out)
+{
+    if (out == NULL)
+        return 0;
+    pc98_soft_acquire();
+    if (pc98_active_mb != NULL) {
+        pc98_kbd_get_state_board(pc98_active_mb, out);
+        pc98_soft_release();
+        return 1;
+    }
+    pc98_soft_release();
+    memset(out, 0, sizeof(*out));
+    return 0;
 }
 
 /* The keyboards of the 486 boards take host commands, each answered with
@@ -4856,6 +5045,10 @@ pc98_mb_close(void *priv)
     timer_disable(&d->kbd_timer);
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         mouse_set_poll(NULL, NULL);
+    pc98_soft_acquire();
+    if (pc98_active_mb == d)
+        pc98_active_mb = NULL;
+    pc98_soft_release();
     free(d->kbd_fifo);
     thread_close_mutex(d->kbd_lock);
     pc98_baud_mb = NULL;
@@ -4871,6 +5064,7 @@ pc98_mb_init(const device_t *info)
     d->kbd_lock = thread_create_mutex();
     /* No host key is down at power-on; resets keep this state. */
     memset(d->host_code, 0xff, sizeof(d->host_code));
+    memset(d->soft_code, 0xff, sizeof(d->soft_code));
     d->kbd_repeat_scan     = 0xffff;
     d->kbd_repeat_delay_ms = 500;
     d->kbd_repeat_rate_ms  = 60;
@@ -4921,6 +5115,10 @@ pc98_mb_init(const device_t *info)
     d->video_dev = (void *) info->local;
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
+    pc98_soft_acquire();
+    d->kbd_generation = ++pc98_kbd_generation;
+    pc98_active_mb    = d;
+    pc98_soft_release();
     pc98_configure_ram_map(d->model);
     if (d->model == PC98_MODEL_BX4) {
         pc98_simm_layout(d);

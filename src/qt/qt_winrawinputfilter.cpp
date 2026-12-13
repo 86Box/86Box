@@ -307,16 +307,8 @@ WindowsRawInputFilter::nativeEventFilter(const QByteArray &eventType, void *mess
         if (msg != nullptr)
             switch (msg->message) {
                 case WM_INPUT:
-                    if (window->isActiveWindow() && (menus_open == 0))
+                    if (window->isMainWindowOrRendererActive() && (menus_open == 0))
                         handle_input((HRAWINPUT) msg->lParam);
-                    else {
-                        for (auto &w : window->renderers) {
-                            if (w && w->acceptsGuestInput() && w->isActiveWindow()) {
-                                handle_input((HRAWINPUT) msg->lParam);
-                                break;
-                            }
-                        }
-                    }
                     return true;
                 case WM_SYSKEYDOWN:
                     /* Stop processing of Alt-F4 */
