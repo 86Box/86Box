@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-12 11:48+0000\n"
+"PO-Revision-Date: 2026-12-13 05:16+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1867,7 +1867,7 @@ msgid "Monitor in sleep mode"
 msgstr "显示器处于睡眠状态"
 
 msgid "No signal"
-msgstr ""
+msgstr "信号无输入"
 
 msgid "GLSL shaders"
 msgstr "GLSL 着色器"
