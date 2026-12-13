@@ -49,6 +49,70 @@
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/machine.h>
+#include <86box/pci.h>
+
+static const machine_pci_slot_t optiplex_secondary[] = {
+    { 0x09, PCI_CARD_NORMAL, 1, 2, 3, 4 },
+    { 0x0a, PCI_CARD_NORMAL, 4, 2, 1, 3 },
+    { 0x0b, PCI_CARD_NORMAL, 1, 3, 4, 2 },
+};
+
+static const machine_pci_slot_t optiplex_gn_primary[] = {
+    { 0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4 },
+    { 0x0E, PCI_CARD_NORMAL,      3, 4, 2, 1 },
+    { 0x0D, PCI_CARD_NORMAL,      2, 1, 3, 4 },
+    { 0x10, PCI_CARD_VIDEO,       4, 0, 0, 0 }, /* Trio64V2/GX, temporarily Trio64V2/DX is given */
+    { 0x11, PCI_CARD_NETWORK,     4, 0, 0, 0 }, /* 3C905 */
+    { 0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4 },
+    { 0x0F, PCI_CARD_BRIDGE,      0, 0, 0, 0 },
+};
+
+static const machine_pci_slot_t optiplex_slot1_primary[] = {
+    { 0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4 },
+    { 0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4 },
+    { 0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4 },
+    { 0x11, PCI_CARD_NETWORK,     4, 0, 0, 0 },
+    { 0x0E, PCI_CARD_NORMAL,      3, 4, 2, 1 },
+    { 0x0D, PCI_CARD_NORMAL,      2, 1, 3, 4 },
+    { 0x0F, PCI_CARD_BRIDGE,      0, 0, 0, 0 },
+};
+
+static const machine_pci_slot_t acerm21a_primary[] = {
+    { 0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0 },
+    { 0x01, PCI_CARD_AGPBRIDGE,   3, 2, 0, 0 },
+    { 0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4 },
+    { 0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4 }, /* PCI Slot 1 */
+    { 0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1 }, /* PCI Slot 2 */
+    { 0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2 }, /* PCI Slot 3 */
+    { 0x0F, PCI_CARD_BRIDGE,      1, 2, 3, 4 }, /* Intel 21152 PCI-to-PCI Bridge */
+    { 0x10, PCI_CARD_NETWORK,     4, 0, 0, 0 }, /* Intel SB82558B Onboard LAN */
+};
+
+static const machine_pci_slot_t acerm21a_secondary[] = {
+    { 0x04, PCI_CARD_NORMAL, 5, 6, 7, 8 }, /* PCI Slot 4 */
+    { 0x05, PCI_CARD_NORMAL, 6, 7, 8, 5 }, /* PCI Slot 5 */
+    { 0x06, PCI_CARD_NORMAL, 7, 8, 5, 6 }, /* PCI Slot 6 */
+    { 0x09, PCI_CARD_SCSI,   8, 8, 0, 0 }, /* Adaptec AIC-7896 */
+};
+
+#define PCI_BUS_ENTRIES(array) { array, sizeof(array) / sizeof((array)[0]) }
+
+static const machine_pci_layout_t optiplex_gn_layout = {
+    .primary   = PCI_BUS_ENTRIES(optiplex_gn_primary),
+    .secondary = PCI_BUS_ENTRIES(optiplex_secondary)
+};
+
+static const machine_pci_layout_t optiplex_slot1_layout = {
+    .primary   = PCI_BUS_ENTRIES(optiplex_slot1_primary),
+    .secondary = PCI_BUS_ENTRIES(optiplex_secondary)
+};
+
+static const machine_pci_layout_t acerm21a_layout = {
+    .primary   = PCI_BUS_ENTRIES(acerm21a_primary),
+    .secondary = PCI_BUS_ENTRIES(acerm21a_secondary)
+};
+
+#undef PCI_BUS_ENTRIES
 
 const machine_filter_t machine_types[] = {
     { "None",                             MACHINE_TYPE_NONE        },
@@ -21701,6 +21765,7 @@ const machine_t machines[] = {
         .type              = MACHINE_TYPE_SOCKET7,
         .chipset           = MACHINE_CHIPSET_INTEL_430TX,
         .init              = machine_at_optiplexgn_init,
+        .pci_layout        = &optiplex_gn_layout,
         .p1_handler        = machine_generic_p1_handler,
         .gpio_handler      = machine_ap440fx_vs440fx_gpio_handler,
         .available_flag    = MACHINE_AVAILABLE,
@@ -21716,7 +21781,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB | MACHINE_NIC,
+        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB | MACHINE_NIC,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21729,14 +21794,14 @@ const machine_t machines[] = {
         .kbc_params               = 0x00000000,
         .nvr_device               = NULL,
         .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
+        .sio_device               = &pc87307_device,
+        .sio_params               = PCX730X_PHOENIX_42 | PCX7307_PC87307,
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = NULL,
         .kbd_device               = NULL,
-        .fdc_device               = NULL,
+        .fdc_device               = &fdc_at_nsc_device,
         /* Stop-gap measure until the Trio64V2/GX is emulated, as both use the same VBIOS. */
         .vid_device               = &s3_trio64v2dx_onboard_pci_device,
         .snd_device               = &sb_vibra16xv_onboard_device,
@@ -24957,6 +25022,7 @@ const machine_t machines[] = {
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440LX,
         .init              = machine_at_optiplexgxa_init,
+        .pci_layout        = &optiplex_slot1_layout,
         .p1_handler        = machine_generic_p1_handler,
         .gpio_handler      = machine_ap440fx_vs440fx_gpio_handler,
         .available_flag    = MACHINE_AVAILABLE,
@@ -24972,7 +25038,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
+        .flags     = MACHINE_SUPER_IO | MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -24985,14 +25051,14 @@ const machine_t machines[] = {
         .kbc_params               = 0x00000000,
         .nvr_device               = NULL,
         .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
+        .sio_device               = &pc87307_device,
+        .sio_params               = PCX730X_PHOENIX_42 | PCX7307_PC87307,
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = NULL,
         .kbd_device               = NULL,
-        .fdc_device               = NULL,
+        .fdc_device               = &fdc_at_nsc_device,
         .vid_device               = &mach64ragepro_onboard_device,
         .snd_device               = &cs4236b_onboard_device,
         .net_device               = &threec905_onboard_device,
@@ -25349,6 +25415,7 @@ const machine_t machines[] = {
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440EX,
         .init              = machine_at_optiplexe1_init,
+        .pci_layout        = &optiplex_slot1_layout,
         .p1_handler        = machine_generic_p1_handler,
         .gpio_handler      = machine_ap440fx_vs440fx_gpio_handler,
         .available_flag    = MACHINE_AVAILABLE,
@@ -25364,7 +25431,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_VIDEO,
+        .flags     = MACHINE_SUPER_IO | MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_VIDEO,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25377,14 +25444,14 @@ const machine_t machines[] = {
         .kbc_params               = 0x00000000,
         .nvr_device               = NULL,
         .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
+        .sio_device               = &pc87309_device,
+        .sio_params               = PCX730X_PHOENIX_42 | PC87309_PC87309,
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &optiplexe1_device,
         .kbd_device               = NULL,
-        .fdc_device               = NULL,
+        .fdc_device               = &fdc_at_nsc_device,
         .vid_device               = &mach64gtc_agp_onboard_device,
         .snd_device               = &cs4236b_onboard_device,
         .net_device               = &threec905b_onboard_device,
@@ -25945,6 +26012,7 @@ const machine_t machines[] = {
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440BX,
         .init              = machine_at_optiplexgx1_init,
+        .pci_layout        = &optiplex_slot1_layout,
         .p1_handler        = machine_generic_p1_handler,
         .gpio_handler      = machine_ap440fx_vs440fx_gpio_handler,
         .available_flag    = MACHINE_AVAILABLE,
@@ -25960,7 +26028,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
+        .flags     = MACHINE_SUPER_IO | MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25973,14 +26041,14 @@ const machine_t machines[] = {
         .kbc_params               = 0x00000000,
         .nvr_device               = NULL,
         .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
+        .sio_device               = &pc87309_device,
+        .sio_params               = PCX730X_PHOENIX_42 | PC87309_PC87309,
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &optiplexgx1_device,
         .kbd_device               = NULL,
-        .fdc_device               = NULL,
+        .fdc_device               = &fdc_at_nsc_device,
         .vid_device               = &mach64ragepro_onboard_device,
         .snd_device               = &cs4236b_onboard_device,
         .net_device               = &threec905b_onboard_device,
@@ -27340,6 +27408,7 @@ const machine_t machines[] = {
         .type              = MACHINE_TYPE_SLOT2,
         .chipset           = MACHINE_CHIPSET_INTEL_440GX,
         .init              = machine_at_acerm21a_init,
+        .pci_layout        = &acerm21a_layout,
         .p1_handler        = machine_generic_p1_handler,
         .gpio_handler      = NULL,
         .available_flag    = MACHINE_AVAILABLE,
@@ -27355,7 +27424,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27368,14 +27437,14 @@ const machine_t machines[] = {
         .kbc_params               = 0x00000000,
         .nvr_device               = NULL,
         .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
+        .sio_device               = &w83977_device,
+        .sio_params               = W83977TF | W83977_3F0 | W83977_AMI | W83977_NO_NVR,
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &acerm21a_device,
         .kbd_device               = NULL,
-        .fdc_device               = NULL,
+        .fdc_device               = &fdc_at_smc_device,
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = &i82558b_onboard_device,
@@ -28919,6 +28988,65 @@ int
 machine_count(void)
 {
     return ((sizeof(machines) / sizeof(machine_t)) - 1);
+}
+
+static const machine_pci_bus_t *
+machine_pci_bus(const machine_t *model, int secondary)
+{
+    if (!model->pci_layout)
+        return NULL;
+
+    return secondary ? &model->pci_layout->secondary : &model->pci_layout->primary;
+}
+
+void
+machine_register_pci_slots(const machine_t *model, int bus_index)
+{
+    const machine_pci_bus_t *bus = machine_pci_bus(model, bus_index != 0);
+
+    if (!bus)
+        return;
+
+    for (unsigned i = 0; i < bus->count; i++) {
+        const machine_pci_slot_t *slot = &bus->entries[i];
+
+        pci_register_bus_slot(bus_index, slot->device, slot->type, slot->inta, slot->intb, slot->intc, slot->intd);
+    }
+}
+
+/* pci_register_bus_slot numbers only PCI_CARD_NORMAL entries, in registration order. */
+static int
+machine_pci_user_slot(int m, int secondary, int index)
+{
+    if ((m < 0) || (m >= machine_count()))
+        return -1;
+
+    const machine_pci_bus_t *bus = machine_pci_bus(&machines[m], secondary);
+    int                      count = 0;
+
+    if (!bus)
+        return -1;
+
+    for (unsigned i = 0; i < bus->count; i++) {
+        if (bus->entries[i].type != PCI_CARD_NORMAL)
+            continue;
+        if (count++ == index)
+            return bus->entries[i].device;
+    }
+
+    return (index < 0) ? count : -1;
+}
+
+int
+machine_get_pci_slot_count(int m, int secondary)
+{
+    return machine_pci_user_slot(m, secondary, -1);
+}
+
+int
+machine_get_pci_slot_device(int m, int secondary, int index)
+{
+    return (index < 0) ? -1 : machine_pci_user_slot(m, secondary, index);
 }
 
 const char *

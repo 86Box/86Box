@@ -767,27 +767,17 @@ machine_at_acerm21a_init(const machine_t *model)
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 2, 0, 0);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
-    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* PCI Slot 1 */
-    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1); /* PCI Slot 2 */
-    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* PCI Slot 3 */
-    pci_register_slot(0x0F, PCI_CARD_BRIDGE,      1, 2, 3, 4); /* Intel 21152 PCI-to-PCI Bridge */
-    pci_register_slot(0x10, PCI_CARD_NETWORK,     4, 0, 0, 0); /* Intel SB82558B Onboard LAN */
+    machine_register_pci_slots(model, 0);
 
     device_add(&i440gx_device);
     device_add(&piix4e_device);
 
     /* Secondary PCI bus behind Intel 21152 (Bus 2): Slots 4-6 and Adaptec AIC-7896. */
     bus_index = pci_bridge_get_bus_index(device_add(&dec21152_device));
-    pci_register_bus_slot(bus_index, 0x04, PCI_CARD_NORMAL, 5, 6, 7, 8); /* PCI Slot 4 */
-    pci_register_bus_slot(bus_index, 0x05, PCI_CARD_NORMAL, 6, 7, 8, 5); /* PCI Slot 5 */
-    pci_register_bus_slot(bus_index, 0x06, PCI_CARD_NORMAL, 7, 8, 5, 6); /* PCI Slot 6 */
-    pci_register_bus_slot(bus_index, 0x09, PCI_CARD_SCSI,   8, 8, 0, 0); /* Adaptec AIC-7896 */
+    machine_register_pci_slots(model, bus_index);
 
     device_add(&m21a_cpld_device);
-    device_add_params(&w83977_device, (void *) (W83977TF | W83977_3F0 | W83977_AMI | W83977_NO_NVR));
+    device_add_params(model->sio_device, (void *) model->sio_params);
     device_add_params(&winbond_flash_w29c040_device, (void *) SST_FORCE_128);
     spd_register(SPD_TYPE_SDRAM, 0xF, 512);
 

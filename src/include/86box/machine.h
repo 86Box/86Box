@@ -331,6 +331,21 @@ typedef struct _machine_filter_ {
     const char  id;
 } machine_filter_t;
 
+typedef struct machine_pci_slot_t {
+    uint8_t device, type;
+    uint8_t inta, intb, intc, intd;
+} machine_pci_slot_t;
+
+typedef struct machine_pci_bus_t {
+    const machine_pci_slot_t *entries;
+    unsigned                  count;
+} machine_pci_bus_t;
+
+typedef struct machine_pci_layout_t {
+    machine_pci_bus_t primary;
+    machine_pci_bus_t secondary;
+} machine_pci_layout_t;
+
 typedef struct _machine_cpu_ {
     uint32_t       package;
     const uint8_t *block;
@@ -419,6 +434,7 @@ typedef struct _machine_ {
     void                  *scsi_device;
 #endif
     const char            *aliases[16];
+    const machine_pci_layout_t *pci_layout;
 } machine_t;
 
 /* Global variables. */
@@ -437,6 +453,10 @@ enum {
 
 /* Core functions. */
 extern int             machine_count(void);
+extern void            machine_register_pci_slots(const machine_t *model, int bus_index);
+/* Zero-based index among user slots on the requested bus. -1 means unknown. */
+extern int             machine_get_pci_slot_count(int m, int secondary);
+extern int             machine_get_pci_slot_device(int m, int secondary, int index);
 extern int             machine_available(int m);
 extern const char *    machine_getname(int m);
 extern const char *    machine_get_internal_name(void);
@@ -1349,7 +1369,6 @@ extern int             machine_at_txp4x_init(const machine_t *);
 extern const device_t  awardeval_device;
 #endif
 extern int             machine_at_awardeval_init(const machine_t *);
-extern void            machine_at_optiplex_21152_init(void);
 extern int             machine_at_optiplexgn_init(const machine_t *);
 extern int             machine_at_tomahawk_init(const machine_t *);
 #ifdef EMU_DEVICE_H
