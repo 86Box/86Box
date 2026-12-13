@@ -596,7 +596,8 @@ voodoo_use_texture(voodoo_t *voodoo, voodoo_params_t *params, int tmu)
         addr_end = voodoo->texture_cache[tmu][c].addr_end[d];
 
         if (addr_end != 0) {
-            for (; addr <= addr_end; addr += (1 << TEX_DIRTY_SHIFT))
+            /* Start on a page boundary, or the page holding addr_end is never marked. */
+            for (addr &= ~((1 << TEX_DIRTY_SHIFT) - 1); addr <= addr_end; addr += (1 << TEX_DIRTY_SHIFT))
                 voodoo->texture_present[tmu][(addr & texture_mask) >> TEX_DIRTY_SHIFT] = 1;
         }
     }
@@ -637,7 +638,7 @@ flush_texture_cache(voodoo_t *voodoo, uint32_t dirty_addr, int tmu)
 
                         voodoo->texture_cache[tmu][c].base = -1;
                     } else {
-                        for (; addr_start <= addr_end; addr_start += (1 << TEX_DIRTY_SHIFT))
+                        for (addr_start &= ~((1 << TEX_DIRTY_SHIFT) - 1); addr_start <= addr_end; addr_start += (1 << TEX_DIRTY_SHIFT))
                             voodoo->texture_present[tmu][(addr_start & texture_mask) >> TEX_DIRTY_SHIFT] = 1;
                     }
                 }
