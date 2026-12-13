@@ -3309,8 +3309,8 @@ MainWindow::on_actionRenderer_options_triggered()
 void
 MainWindow::on_actionBus_devices_triggered()
 {
-    if (const auto dlg = new BusDeviceList(this))
-        dlg->exec();
+    BusDeviceList dialog(this);
+    dialog.exec();
 }
 
 void
