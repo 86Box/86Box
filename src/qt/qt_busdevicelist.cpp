@@ -61,8 +61,7 @@ pci_type_name(uint8_t type)
     }
 }
 
-/* A horizontal rule that cannot be selected, between PCI cards and
-   between buses. */
+/* A horizontal rule that cannot be selected, between buses. */
 static void
 add_separator(QListWidget *list)
 {
@@ -77,24 +76,48 @@ add_separator(QListWidget *list)
     list->setItemWidget(separator, line);
 }
 
+/* Where an interrupt pin of the card in a slot goes, or an empty string when
+   the slot does not say: a pin the slot does not wire up, or an on-board
+   function the chipset routes internally. */
+static QString
+pci_pin_target(int slot, uint8_t pin, uint8_t routing)
+{
+    if (routing == 0x00)
+        return QString();
+
+    if (routing >= PCI_DIRQ_BASE)
+        return QString::asprintf("IRQ %u (direct)", routing & 0x0f);
+
+    if (routing >= PCI_IIRQ_BASE)
+        return QStringLiteral("chipset internal PIRQ");
+
+    if (routing <= PCI_IRQS_NUM) {
+        QChar   pirq('A' + (routing - 1));
+        uint8_t irq = pci_get_irq_line(slot, PCI_INTA + pin);
+
+        if (irq == 0xff)
+            return QStringLiteral("PIRQ %1 (not routed)").arg(pirq);
+
+        return QStringLiteral("PIRQ %1 → IRQ %2").arg(pirq).arg(irq);
+    }
+
+    return QString();
+}
+
 static int
 add_pci_devices(QListWidget *list, const QString &prefix)
 {
     int shown = 0;
 
     for (int i = 0; i < pci_get_nr_slots(); i++) {
-        uint8_t  bus;
-        uint8_t  dev;
-        uint8_t  type;
-        uint8_t  irq_routing[PCI_INT_PINS_NUM];
-        uint16_t vendor;
-        uint16_t device;
+        uint8_t bus;
+        uint8_t dev;
+        uint8_t type;
+        uint8_t irq_routing[PCI_INT_PINS_NUM];
 
-        if (!pci_get_slot_info(i, &bus, &dev, &type, irq_routing, &vendor, &device))
+        if (!pci_get_slot_info(i, &bus, &dev, &type, irq_routing, nullptr, nullptr))
             continue;
 
-        /* The device number is what the guest sees at 0xCF8; bus + dev identify
-           the card unambiguously even when two slots share a device number. */
         /* The device may know its own name; fall back to the slot type. */
         const char *device_name = pci_get_slot_device_name(i);
         QString     kind        = device_name ? QString::fromUtf8(device_name) : pci_type_name(type);
@@ -103,58 +126,40 @@ add_pci_devices(QListWidget *list, const QString &prefix)
         /* Add-in slots are numbered in the order the machine registers them,
            which is the order they are printed on the board; on-board devices
            carry no number and are marked as such. */
-        QString card = prefix
-                       + (slot_number ?
-                              QString::asprintf("Slot %u: Bus %u, device %u, %04X:%04X  (%s)",
-                                                slot_number, bus, dev, vendor, device,
-                                                kind.toUtf8().constData()) :
-                              QString::asprintf("Onboard: Bus %u, device %u, %04X:%04X  (%s)",
-                                                bus, dev, vendor, device,
-                                                kind.toUtf8().constData()));
+        QString location = slot_number ? QString::asprintf("Slot %u", slot_number) : QStringLiteral("Onboard");
 
-        /* One line per wired interrupt pin, each repeating the card it belongs
-           to, bus prefix included, so every line stands on its own; a pin the
-           slot does not wire up is left out entirely. A card with no wired pin
-           at all keeps a single line of its own. Cards are separated by a
-           horizontal rule so the groups stay readable. */
-        QStringList lines;
+        /* One line per function the card implements, the way the guest finds
+           them: function 0 always, functions 1 to 7 only on a multi-function
+           card, and only those that answer with a vendor ID. */
+        int nr_funcs = (pci_get_slot_config(i, 0, 0x0e) & 0x80) ? 8 : 1;
 
-        for (int pin = 0; pin < PCI_INT_PINS_NUM; pin++) {
-            uint8_t routing = irq_routing[pin];
-            QString target;
+        for (int func = 0; func < nr_funcs; func++) {
+            uint16_t vendor = pci_get_slot_config(i, func, 0x00) | (pci_get_slot_config(i, func, 0x01) << 8);
+            uint16_t device = pci_get_slot_config(i, func, 0x02) | (pci_get_slot_config(i, func, 0x03) << 8);
 
-            if (routing == 0x00)
+            if ((func > 0) && (vendor == 0xffff))
                 continue;
 
-            if (routing >= PCI_DIRQ_BASE) {
-                target = QString::asprintf("IRQ %u (direct)", routing & 0x0f);
-            } else if (routing >= PCI_IIRQ_BASE) {
-                target = QStringLiteral("chipset internal PIRQ");
-            } else if (routing <= PCI_IRQS_NUM) {
-                QChar   pirq('A' + (routing - 1));
-                uint8_t irq = pci_get_irq_line(i, PCI_INTA + pin);
-                if (irq == 0xff)
-                    target = QStringLiteral("PIRQ %1 (not routed)").arg(pirq);
-                else
-                    target = QStringLiteral("PIRQ %1 → IRQ %2").arg(pirq).arg(irq);
-            } else {
-                continue;
+            QString line = prefix
+                           + QString::asprintf("%s (%02X:%02X.%d): %04X:%04X (%s)",
+                                               location.toUtf8().constData(), bus, dev, func,
+                                               vendor, device, kind.toUtf8().constData());
+
+            /* The interrupt pin is the one the function reports in its
+               Interrupt Pin register; a function that uses none reports 0. */
+            uint8_t pin = pci_get_slot_config(i, func, 0x3d);
+
+            if ((pin >= 1) && (pin <= PCI_INT_PINS_NUM)) {
+                QString target = pci_pin_target(i, pin - 1, irq_routing[pin - 1]);
+
+                line += QStringLiteral("    INT%1").arg(QChar('A' + pin - 1));
+                if (!target.isEmpty())
+                    line += QStringLiteral(" → %1").arg(target);
             }
 
-            lines.append(
-                QStringLiteral("%1    INT%2 → %3").arg(card).arg(QChar('A' + pin)).arg(target));
-        }
-
-        if (lines.isEmpty())
-            lines.append(card);
-
-        if (shown > 0)
-            add_separator(list);
-
-        for (const QString &line : lines)
             list->addItem(line);
-
-        shown++;
+            shown++;
+        }
     }
 
     return shown;
