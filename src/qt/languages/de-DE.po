@@ -2532,41 +2532,17 @@ msgstr "%1 (X-Achse)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y-Achse)"
 
-msgid "PCI devices"
-msgstr "PCI-Geräte"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "PCI-Geräte…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Keine PCI-Geräte."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Liste die PCI-Geräte:"
-
-msgid "MCA devices"
-msgstr "MCA-Geräte"
-
-msgid "&MCA devices…"
-msgstr "MCA-Geräte…"
-
-msgid "No MCA devices."
-msgstr "Keine MCA-Geräte."
-
-msgid "List of MCA devices:"
-msgstr "Liste die MCA-Geräte:"
-
-msgid "EISA devices"
-msgstr "EISA-Geräte"
-
-msgid "&EISA devices…"
-msgstr "EISA-Geräte…"
-
-msgid "No EISA devices."
-msgstr "Keine EISA-Geräte."
-
-msgid "List of EISA devices:"
-msgstr "Liste die EISA-Geräte:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Nicht-primäre Monitore anzeigen"

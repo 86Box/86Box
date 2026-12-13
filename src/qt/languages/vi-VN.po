@@ -2528,41 +2528,17 @@ msgstr "%1 (trục x)"
 msgid "%1 (Y axis)"
 msgstr "%1 (trục y)"
 
-msgid "PCI devices"
-msgstr "Thiết bị PCI"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "Thiết bị PCI…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Không có thiết bị PCI."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Danh sách các thiết bị PCI:"
-
-msgid "MCA devices"
-msgstr "Thiết bị MCA"
-
-msgid "&MCA devices…"
-msgstr "Thiết bị MCA…"
-
-msgid "No MCA devices."
-msgstr "Không có thiết bị MCA."
-
-msgid "List of MCA devices:"
-msgstr "Danh sách các thiết bị MCA:"
-
-msgid "EISA devices"
-msgstr "Thiết bị EISA"
-
-msgid "&EISA devices…"
-msgstr "Thiết bị EISA…"
-
-msgid "No EISA devices."
-msgstr "Không có thiết bị EISA."
-
-msgid "List of EISA devices:"
-msgstr "Danh sách các thiết bị EISA:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Hiển thị các màn hình phụ"

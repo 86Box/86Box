@@ -2512,40 +2512,16 @@ msgstr ""
 msgid "%1 (Y axis)"
 msgstr ""
 
-msgid "PCI devices"
+msgid "No devices."
 msgstr ""
 
-msgid "&PCI devices…"
+msgid "Expansion bus devices"
 msgstr ""
 
-msgid "No PCI devices."
+msgid "&Expansion bus devices…"
 msgstr ""
 
-msgid "List of PCI devices:"
-msgstr ""
-
-msgid "MCA devices"
-msgstr ""
-
-msgid "&MCA devices…"
-msgstr ""
-
-msgid "No MCA devices."
-msgstr ""
-
-msgid "List of MCA devices:"
-msgstr ""
-
-msgid "EISA devices"
-msgstr ""
-
-msgid "&EISA devices…"
-msgstr ""
-
-msgid "No EISA devices."
-msgstr ""
-
-msgid "List of EISA devices:"
+msgid "Download file"
 msgstr ""
 
 msgid "Show non-&primary monitors"

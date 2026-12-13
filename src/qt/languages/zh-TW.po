@@ -2567,41 +2567,17 @@ msgstr "%1 (X 軸)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y 軸)"
 
-msgid "PCI devices"
-msgstr "PCI 裝置"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "PCI 裝置(&P)…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "沒有 PCI 裝置。"
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "PCI 裝置清單:"
-
-msgid "MCA devices"
-msgstr "MCA 裝置"
-
-msgid "&MCA devices…"
-msgstr "MCA 裝置(&M)…"
-
-msgid "No MCA devices."
-msgstr "沒有 MCA 裝置。"
-
-msgid "List of MCA devices:"
-msgstr "MCA 裝置清單:"
-
-msgid "EISA devices"
-msgstr "EISA 裝置"
-
-msgid "&EISA devices…"
-msgstr "EISA 裝置(&E)…"
-
-msgid "No EISA devices."
-msgstr "沒有 EISA 裝置。"
-
-msgid "List of EISA devices:"
-msgstr "EISA 裝置清單:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"

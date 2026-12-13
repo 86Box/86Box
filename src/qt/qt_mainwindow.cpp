@@ -31,9 +31,7 @@
 #include "qt_softkeyboard.hpp"
 #include "qt_preferences.hpp"
 #include "qt_models_common.hpp"
-#include "qt_pcidevicelist.hpp"
-#include "qt_mcadevicelist.hpp"
-#include "qt_eisadevicelist.hpp"
+#include "qt_busdevicelist.hpp"
 #include "qt_memoryviewer.hpp"
 
 #include <QPointer>
@@ -514,9 +512,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(this, &MainWindow::hardResetCompleted, this, [this]() {
         refreshDisplayRatioActions();
-        ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
-        ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
-        ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
+        ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
         if (softKeyboard)
             softKeyboard->syncMachine();
         ui_update_force_interpreter();
@@ -2250,9 +2246,7 @@ MainWindow::refreshMediaMenu()
     status->setDynarecMenu(dynarecMenu);
     status->setPcCardMenu(pcCardMenu);
     status->refresh(ui->statusbar);
-    ui->actionPCI_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI));
-    ui->actionMCA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_MCA));
-    ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
+    ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
     if (softKeyboard)
         softKeyboard->syncMachine();
     /* The PC-98 has no underscore without the RO key, which most host
@@ -3357,24 +3351,10 @@ MainWindow::on_actionRenderer_options_triggered()
 }
 
 void
-MainWindow::on_actionPCI_devices_triggered()
+MainWindow::on_actionBus_devices_triggered()
 {
-    if (const auto dlg = new PCIDeviceList(this))
-        dlg->exec();
-}
-
-void
-MainWindow::on_actionMCA_devices_triggered()
-{
-    if (const auto dlg = new MCADeviceList(this))
-        dlg->exec();
-}
-
-void
-MainWindow::on_actionEISA_devices_triggered()
-{
-    if (const auto dlg = new EISADeviceList(this))
-        dlg->exec();
+    BusDeviceList dialog(this);
+    dialog.exec();
 }
 
 void

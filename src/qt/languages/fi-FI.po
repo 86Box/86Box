@@ -2532,41 +2532,17 @@ msgstr "%1 (X-akseli)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y-akseli)"
 
-msgid "PCI devices"
-msgstr "PCI-laitteet"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "PCI-laitteet…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Ei PCI-laitteita."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Luettelo PCI-laitteista:"
-
-msgid "MCA devices"
-msgstr "MCA-laitteet"
-
-msgid "&MCA devices…"
-msgstr "MCA-laitteet…"
-
-msgid "No MCA devices."
-msgstr "Ei MCA-laitteita."
-
-msgid "List of MCA devices:"
-msgstr "Luettelo MCA-laitteista:"
-
-msgid "EISA devices"
-msgstr "EISA-laitteet"
-
-msgid "&EISA devices…"
-msgstr "EISA-laitteet…"
-
-msgid "No EISA devices."
-msgstr "Ei EISA-laitteita."
-
-msgid "List of EISA devices:"
-msgstr "Luettelo EISA-laitteista:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Näytä muut kuin ensisijaiset näytöt"

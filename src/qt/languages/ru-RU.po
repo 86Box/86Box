@@ -2571,41 +2571,17 @@ msgstr "%1 (ось X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (ось Y)"
 
-msgid "PCI devices"
-msgstr "Устройства PCI"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "Устройства &PCI…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Нет устройств PCI."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Список устройств PCI:"
-
-msgid "MCA devices"
-msgstr "Устройства MCA"
-
-msgid "&MCA devices…"
-msgstr "Устройства &MCA…"
-
-msgid "No MCA devices."
-msgstr "Нет устройств MCA."
-
-msgid "List of MCA devices:"
-msgstr "Список устройств MCA:"
-
-msgid "EISA devices"
-msgstr "Устройства EISA"
-
-msgid "&EISA devices…"
-msgstr "Устройства &EISA…"
-
-msgid "No EISA devices."
-msgstr "Нет устройств EISA."
-
-msgid "List of EISA devices:"
-msgstr "Список устройств EISA:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "&Показывать неосновные мониторы"

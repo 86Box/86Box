@@ -298,17 +298,9 @@ add_library(ui STATIC
     qt_vulkanwindowrenderer.hpp
     qt_vulkanwindowrenderer.cpp
 
-    qt_pcidevicelist.hpp
-    qt_pcidevicelist.cpp
-    qt_pcidevicelist.ui
-
-    qt_mcadevicelist.hpp
-    qt_mcadevicelist.cpp
-    qt_mcadevicelist.ui
-
-    qt_eisadevicelist.hpp
-    qt_eisadevicelist.cpp
-    qt_eisadevicelist.ui
+    qt_busdevicelist.hpp
+    qt_busdevicelist.cpp
+    qt_busdevicelist.ui
 
     qt_memoryviewer.hpp
     qt_memoryviewer.cpp
