@@ -707,10 +707,19 @@ ac97_codec_getattn(void *priv, uint8_t reg, int *l, int *r)
     const ac97_codec_t *dev = (ac97_codec_t *) priv;
     uint16_t            val = dev->regs[reg >> 1];
 
-    /* Apply full mute and powerdowns. */
-    int full_mute = (reg < 0x36);
+    /* Apply full mute and powerdowns. Each powerdown bit silences only the
+       block it names (AC '97 Component Specification 2.2, Table 27, p. 57,
+       and section 8, p. 84): PR2 and PR3 (26h bits 10 and 11) power down the
+       analog mixer, which every output path crosses, while PR1 (26h bit 9)
+       powers down only the front PCM out DACs, behind PCM Out Volume 18h.
+       Line In, CD and the other analog inputs keep playing through the mixer
+       with PR1 set. The surround, center and LFE DACs have their own
+       powerdowns, PRJ, PRI and PRK in 2Ah (p. 60). */
+    int      full_mute = (reg < 0x36);
+    uint16_t pwrdn     = dev->regs[0x26 >> 1];
     if ((full_mute && (val & AC97_MUTE)) ||                     /* full mute */
-        (dev->regs[0x26 >> 1] & 0x0e00) ||                      /* DAC powerdown */
+        (pwrdn & 0x0c00) ||                                     /* analog mixer powerdown */
+        ((reg == 0x18) && (pwrdn & 0x0200)) ||                  /* front PCM DAC powerdown */
         ((reg == 0x38) && (dev->regs[0x2a >> 1] & AC97_PRJ))) { /* surround DAC powerdown */
         *l = 0;
         *r = 0;
