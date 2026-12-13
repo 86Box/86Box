@@ -950,6 +950,18 @@ msgstr "(无)"
 msgid "Onboard"
 msgstr "板载"
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "大小"
+
 msgid "%1: no free channels"
 msgstr "%1: 无空置通道"
 
