@@ -29731,7 +29731,7 @@ vectors_hostrow_1055(rage128_t *dev)
    own GMC (RRG: DP_MIX, p. 3-171 / PDF 189): 3 packs w bits per row
    with no padding, 4 starts each row on a byte. The source-3 rows are
    the large-font example of the SDK (SDK: 6.5.2 Drawing Text in Large
-   Font, pp. 6-27-6-28), sent one character per packet: its 4 x 8 'b'
+   Font, pp. 6-27-6-29), sent one character per packet: its 4 x 8 'b'
    (32 bits, 1 dword), 4 x 5 'O' (20 bits, 1 dword) and 6 x 9 'y'
    (54 bits, 2 dwords). Each row lists the expected bitmap MSB first.
    srcdt 0 paints clear bits with the background, srcdt 1 leaves them
@@ -29829,7 +29829,7 @@ vectors_hostdata_1056(rage128_t *dev)
    F-24-F-25 / PDF 314-315). The first row sends the SDK's large-font
    example blocks (the same rasters, sizes and dword counts), all three
    characters in one packet
-   (SDK: 6.5.2 Drawing Text in Large Font, pp. 6-27-6-28): 'b' 4 x 8,
+   (SDK: 6.5.2 Drawing Text in Large Font, pp. 6-27-6-29): 'b' 4 x 8,
    'O' 4 x 5 and 'y' 6 x 9 under source 3, at the SDK's positions moved
    by (-97, -140). The second row sends two byte-row 'O' blocks under
    source 4, the layout the Windows 98 display driver's stamps use.

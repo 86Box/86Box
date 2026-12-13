@@ -6572,7 +6572,7 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
        position, size, dword count and rows (SDK: Table F-13, pp.
        F-24-F-25 / PDF 314-315); the SDK's large-font example sends
        three characters in one packet (SDK: 6.5.2 Drawing Text in Large
-       Font, pp. 6-27-6-28). Mono blocks are walked until fewer than
+       Font, pp. 6-27-6-29). Mono blocks are walked until fewer than
        the three header dwords of another block remain, as in the
        large-glyph form above. A color block ends the packet: its count
        slot is not a length (see below), so the next block cannot be
@@ -6628,7 +6628,7 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
                packs w bits per row with no row padding; the SDK's
                large-font example sends srcdt 0 with source 3 and packed
                rows, its 6 x 9 glyph in 2 dwords (SDK: 6.5.2 Drawing Text
-               in Large Font, pp. 6-27-6-28). Source 4 adds "byte-aligned":
+               in Large Font, pp. 6-27-6-29). Source 4 adds "byte-aligned":
                each row starts on a byte, as every mono stamp from the
                Windows 98 display driver is sent (GMC 0x742202fa, srcdt 0;
                GMC_SRC_DATATYPE value 2 is not defined, RRG:
