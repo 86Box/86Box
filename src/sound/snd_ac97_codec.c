@@ -727,7 +727,14 @@ ac97_codec_getattn(void *priv, uint8_t reg, int *l, int *r)
         /* Determine attenuation value. */
         uint8_t l_val = ((reg == 0x06) || (reg == 0x0c) || (reg == 0x0e)) ? val : (val >> 8); /* mono controls only have the right bits */
         uint8_t r_val = val;
-        if (reg <= 0x06) { /* 6-bit level */
+        /* Master, Aux Out and Mono Out (02h to 06h) and the surround,
+           center and LFE volumes (36h and 38h) are attenuation-only levels
+           where 0 is 0 dB (AC '97 Component Specification 2.2, sections
+           5.7.2 and 5.8.4, pp. 51 and 61). The mixer gains between them
+           (0Ch to 18h) are 5-bit gains where 08h is 0 dB. A codec without
+           the sixth level bit stores 1xxxxx as 011111 on write, so the same
+           6-bit lookup serves both widths. */
+        if ((reg <= 0x06) || (reg >= 0x36)) { /* 6-bit level */
             *l = codec_attn[0x3f - (l_val & 0x3f)];
             *r = codec_attn[0x3f - (r_val & 0x3f)];
         } else { /* 5-bit gain */
