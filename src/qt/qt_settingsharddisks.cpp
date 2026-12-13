@@ -29,6 +29,8 @@ extern "C" {
 #include <QSignalBlocker>
 #include <QFont>
 #include <QHash>
+#include <QHeaderView>
+#include <QStyledItemDelegate>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
@@ -53,7 +55,8 @@ extern "C" {
 const int ColumnBus       = 0;
 const int ColumnFilename  = 1;
 const int ColumnGeometry  = 2;
-const int ColumnSpeed     = 3;
+const int ColumnSize      = 3;
+const int ColumnSpeed     = 4;
 
 const int DataBus                = Qt::UserRole;
 const int DataBusChannel         = Qt::UserRole + 1;
@@ -192,8 +195,10 @@ SettingsHarddisks::addRow(void *priv, int slot)
     const uint64_t shownMiB = (hd->bus_type == HDD_BUS_SASI && sector_size == 256u)
         ? ((bytes + 0xfffffu) >> 20)
         : (bytes >> 20);
-    QString strGeometry = QString("%1, %2, %3 (%4 %5)").arg(hd->tracks).arg(hd->hpc).arg(hd->spt).arg(shownMiB).arg(tr("MiB"));
+    QString strGeometry = QString("%1/%2/%3").arg(hd->tracks).arg(hd->hpc).arg(hd->spt);
     model->setData(model->index(row, ColumnGeometry), strGeometry);
+    model->setData(model->index(row, ColumnSize), QString("%1 %2").arg(shownMiB).arg(tr("MiB")));
+    model->setData(model->index(row, ColumnSize), QVariant(Qt::AlignRight | Qt::AlignVCenter), Qt::TextAlignmentRole);
     auto speedIndex = model->index(row, ColumnSpeed);
     model->setData(speedIndex, QObject::tr(hdd_preset_getname(hd->speed_preset)));
     model->setData(speedIndex, hd->speed_preset, Qt::UserRole);
@@ -353,6 +358,29 @@ SettingsHarddisks::updateAddButtons()
     ui->pushButtonExisting->setEnabled(room);
 }
 
+namespace {
+/** @brief Keeps the right-aligned size off the list's edge. */
+class SizeDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        opt.rect.adjust(0, 0, -padding(), 0);
+        QStyledItemDelegate::paint(painter, opt, index);
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return QStyledItemDelegate::sizeHint(option, index) + QSize(padding(), 0);
+    }
+
+private:
+    static int padding() { return 4; }
+};
+}
+
 SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::SettingsHarddisks)
@@ -364,12 +392,19 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
 
     hard_disk_icon = QIcon(":/settings/qt/icons/hard_disk.ico");
 
-    model = new QStandardItemModel(0, 4, this);
+    model = new QStandardItemModel(0, 5, this);
     model->setHeaderData(ColumnBus, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(ColumnFilename, Qt::Horizontal, tr("File"));
     model->setHeaderData(ColumnGeometry, Qt::Horizontal, tr("Geometry"));
+    model->setHeaderData(ColumnSize, Qt::Horizontal, tr("Size"));
     model->setHeaderData(ColumnSpeed, Qt::Horizontal, tr("Model"));
     ui->treeView->setModel(model);
+    /* The model shows in the box below; the column only keeps it with the
+       disk. */
+    ui->treeView->setColumnHidden(ColumnSpeed, true);
+    ui->treeView->setItemDelegateForColumn(ColumnSize, new SizeDelegate(ui->treeView));
+    ui->treeView->header()->setStretchLastSection(false);
+    ui->treeView->header()->setSectionResizeMode(ColumnFilename, QHeaderView::Stretch);
 
     org_rows = 0;
     for (int i = 0; i < HDD_NUM; i++) {
