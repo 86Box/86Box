@@ -3123,20 +3123,29 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
                     ret = -1;
                 } else {
                     const size_t bytes = (size_t) run * bps;
+                    size_t       got;
 
                     if (out) {
-                        if (fwrite(dev->buffer + ((size_t) done * bps), 1,
-                                   bytes, dev->drv->fp) != bytes) {
+                        got = fwrite(dev->buffer + ((size_t) done * bps), 1,
+                                     bytes, dev->drv->fp);
+                        if (got != bytes) {
                             rdisk_log(dev->log, "rdisk_blocks(): Error writing data\n");
+                            /* The error helpers copy sector_pos into the SCSI sense
+                             * information field; point it at the first failed block. */
+                            dev->sector_pos += done + (uint32_t) (got / bps);
                             rdisk_write_error(dev);
                             ret = -1;
                         } else
                             fflush(dev->drv->fp);
-                    } else if (fread(dev->buffer + ((size_t) done * bps), 1,
-                                     bytes, dev->drv->fp) != bytes) {
-                        rdisk_log(dev->log, "rdisk_blocks(): Error reading data\n");
-                        rdisk_read_error(dev);
-                        ret = -1;
+                    } else {
+                        got = fread(dev->buffer + ((size_t) done * bps), 1,
+                                    bytes, dev->drv->fp);
+                        if (got != bytes) {
+                            rdisk_log(dev->log, "rdisk_blocks(): Error reading data\n");
+                            dev->sector_pos += done + (uint32_t) (got / bps);
+                            rdisk_read_error(dev);
+                            ret = -1;
+                        }
                     }
                 }
 
@@ -3152,8 +3161,6 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
 
                 dev->sector_pos += blocks;
                 dev->sector_len -= blocks;
-            } else {
-                dev->sector_pos += done;
             }
         }
     } else {

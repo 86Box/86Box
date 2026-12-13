@@ -1139,16 +1139,29 @@ mo_blocks(mo_t *dev, int32_t *len, const int out)
                     mo_read_error(dev);
                 ret = -1;
             } else if (out) {
-                if ((fwrite(dev->buffer, 1, bytes, dev->drv->fp) != bytes) ||
-                    (fflush(dev->drv->fp) != 0)) {
+                const size_t got = fwrite(dev->buffer, 1, bytes, dev->drv->fp);
+
+                if (got != bytes) {
                     mo_log(dev->log, "mo_blocks(): Error writing data\n");
+                    /* The sense information field is built from sector_pos. */
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_write_error(dev);
+                    ret = -1;
+                } else if (fflush(dev->drv->fp) != 0) {
+                    mo_log(dev->log, "mo_blocks(): Error flushing data\n");
+                    dev->sector_pos += blocks;
                     mo_write_error(dev);
                     ret = -1;
                 }
-            } else if (fread(dev->buffer, 1, bytes, dev->drv->fp) != bytes) {
-                mo_log(dev->log, "mo_blocks(): Error reading data\n");
-                mo_read_error(dev);
-                ret = -1;
+            } else {
+                const size_t got = fread(dev->buffer, 1, bytes, dev->drv->fp);
+
+                if (got != bytes) {
+                    mo_log(dev->log, "mo_blocks(): Error reading data\n");
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_read_error(dev);
+                    ret = -1;
+                }
             }
 
             if (ret == 1) {
