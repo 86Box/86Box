@@ -22,6 +22,12 @@ fatal(const char *fmt, ...)
     abort();
 }
 
+/* MinGW retains references to other boards in the device tables. */
+const device_t pc9821a_e11_device = { 0 };
+const device_t pc98_wab_b_device  = { 0 };
+int machine_get_machine_from_internal_name(const char *name) { (void) name; return -1; }
+int rom_present(const char *name) { (void) name; return 0; }
+
 const device_t pc98_wsn_sound_device = { 0 };
 void       *device_add(const device_t *dev) { (void) dev; return NULL; }
 void        pc98_wsn_snd_set_ctrl(void *priv, uint8_t fm, uint8_t id, uint8_t pcm) { (void) priv, (void) fm, (void) id, (void) pcm; }

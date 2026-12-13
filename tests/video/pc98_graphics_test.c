@@ -54,6 +54,13 @@ init_gdc(void)
     f.g.ra[8] = f.g.ra[9] = 0xff;
     f.g.pattern           = 0xffff;
 }
+
+static uint8_t
+gdc_status(void)
+{
+    return upd7220_read(&f.g, 0);
+}
+
 static void
 settle(upd7220_t *g)
 {
@@ -257,32 +264,38 @@ clocked_drawing_and_fifo(void)
     uint8_t p = 40;
     upd7220_write(&f.g, 1, 0x47);
     upd7220_write(&f.g, 0, p);
-    CHECK(f.g.fifo_count == 1 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRAW)));
     CHECK(upd7220_read(&f.g, 1) == 0xff); /* Does not erase input. */
     upd7220_advance(&f.g, 11);
-    CHECK(f.g.pitch == 40 && f.g.fifo_count == 0);
+    CHECK(f.g.pitch == 40 && (gdc_status() & UPD7220_SR_EMPTY));
     upd7220_advance(&f.g, 1);
     f.g.mask = 1;
     figs(&f.g, 0, 2, 7, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     CHECK(f.writes == 0);
     upd7220_advance(&f.g, 18);
-    CHECK((upd7220_read(&f.g, 0) & UPD7220_SR_DRAW) && f.writes == 0);
+    CHECK((gdc_status() & UPD7220_SR_DRAW) && f.writes == 0);
     upd7220_advance(&f.g, 4);
     CHECK(f.writes == 1 && f.ram[0] == 1 && f.g.mask == 2);
-    for (unsigned i = 0; i < 16; i++)
+    /* Overflow discards the oldest command (START) and keeps PITCH last. */
+    upd7220_write(&f.g, 1, 0x6b);
+    for (unsigned i = 1; i < 15; i++)
         upd7220_write(&f.g, 1, 0x46);
-    CHECK(f.g.fifo_count == 16 && (upd7220_read(&f.g, 0) & UPD7220_SR_FULL));
-    upd7220_write(&f.g, 1, 0x47); /* Overflow cannot bypass the engine. */
-    CHECK(f.g.fifo_count == 16);
-    CHECK(f.g.fifo[(f.g.fifo_tail + 15) & 15] == 0x47);
+    CHECK(!(gdc_status() & UPD7220_SR_FULL));
+    upd7220_write(&f.g, 1, 0x46);
+    CHECK(gdc_status() & UPD7220_SR_FULL);
+    upd7220_write(&f.g, 1, 0x47);
+    CHECK(gdc_status() & UPD7220_SR_FULL);
     upd7220_advance(&f.g, 27);
-    CHECK(f.writes == 7 && (upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(f.writes == 7 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 8 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
-    CHECK(f.g.fifo_count == 15 && !(upd7220_read(&f.g, 0) & UPD7220_SR_FULL));
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & (UPD7220_SR_FULL | UPD7220_SR_EMPTY)));
     settle(&f.g);
-    CHECK(f.g.fifo_count == 0 && f.g.pitch == 40);
+    CHECK((gdc_status() & UPD7220_SR_EMPTY) && !f.g.de && f.g.pitch == 40);
+    upd7220_write(&f.g, 0, 42);
+    settle(&f.g);
+    CHECK(f.g.pitch == 42);
 }
 static void
 work_scaling_and_wdat(void)
@@ -298,9 +311,9 @@ work_scaling_and_wdat(void)
     upd7220_write(&f.g, 0, word[0]);
     upd7220_write(&f.g, 0, word[1]);
     upd7220_advance(&f.g, 18 + 4 * 63);
-    CHECK(f.writes == 63 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 63 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 4);
-    CHECK(f.writes == 64 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 64 && !(gdc_status() & UPD7220_SR_DRAW));
     CHECK(f.ram[0] == 0xa55a && f.ram[63] == 0xa55a && f.g.ead == 64);
     CHECK(f.g.figs.dc == 0);
     upd7220_write(&f.g, 0, 0xaa);
@@ -318,7 +331,7 @@ reset_recovers_full_fifo(void)
     for (unsigned i = 0; i < 16; i++)
         upd7220_write(&f.g, 1, 0x46);
     upd7220_write(&f.g, 1, 0);
-    CHECK(f.g.fifo_count == 0 && !(f.g.sr & (UPD7220_SR_DRAW | UPD7220_SR_DMA)));
+    CHECK((gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRAW | UPD7220_SR_DMA)) == UPD7220_SR_EMPTY);
     settle(&f.g);
     CHECK(f.writes == 1 && f.g.ead == 0 && f.g.mask == 0);
 }
@@ -331,27 +344,27 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        CHECK(f.g.fifo_count == (type ? 16 : 15) && (f.g.sr & UPD7220_SR_DRDY));
+        CHECK(f.g.fifo_count == (type ? 16 : 15) && (gdc_status() & UPD7220_SR_DRDY));
         if (type == 0) {
             CHECK(upd7220_read(&f.g, 1) == 0);
-            CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
+            CHECK(!(gdc_status() & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
             CHECK(f.g.fifo_count == 15 && upd7220_read(&f.g, 1) == 0xff);
             upd7220_advance(&f.g, 1);
-            CHECK(f.g.fifo_count == 14 && (f.g.sr & UPD7220_SR_DRDY));
+            CHECK(f.g.fifo_count == 14 && (gdc_status() & UPD7220_SR_DRDY));
             CHECK(upd7220_read(&f.g, 1) == 0xb0);
             upd7220_advance(&f.g, 4);
-            CHECK(f.g.fifo_count == 15 && (f.g.sr & UPD7220_SR_DRDY));
+            CHECK(f.g.fifo_count == 15 && (gdc_status() & UPD7220_SR_DRDY));
         }
         /* CURD replaces unread output; it must not inherit RDAT's count. */
         cmd(&f.g, 0xe0, NULL, 0);
         CHECK(f.g.transfer_words_left == 0 && f.g.fifo_count == 4);
         for (unsigned i = 0; i < 5; i++) {
-            CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY);
+            CHECK(gdc_status() & UPD7220_SR_DRDY);
             (void) upd7220_read(&f.g, 1);
             upd7220_advance(&f.g, 4);
         }
-        CHECK(f.g.fifo_count == 0 && !(f.g.sr & UPD7220_SR_DRDY));
+        CHECK((gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRDY)) == UPD7220_SR_EMPTY);
     }
 }
 static void
@@ -374,7 +387,7 @@ dma_word_addresses_and_reset(void)
     cmd(&f.g, 0x24, NULL, 0);
     CHECK(f.drq == 1);
     upd7220_reset(&f.g);
-    CHECK(f.drq == 0 && f.g.sr == UPD7220_SR_EMPTY && f.g.mask == 0xffff);
+    CHECK(f.drq == 0 && gdc_status() == UPD7220_SR_EMPTY && f.g.mask == 0xffff);
 }
 
 static void
@@ -397,7 +410,7 @@ nec_dma_rectangles(void)
             upd7220_dack_write(&f.g, (uint8_t) byte);
             upd7220_advance(&f.g, 4);
         }
-        CHECK(!f.drq && f.writes == 12 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DMA));
+        CHECK(!f.drq && f.writes == 12 && !(gdc_status() & UPD7220_SR_DMA));
         for (int row = 0; row < 6; row++) {
             const int addr = (int) start + row * between[dir];
             const unsigned lo = 4 * (unsigned) row + 1;
@@ -412,7 +425,7 @@ nec_dma_rectangles(void)
             CHECK(f.drq && upd7220_dack_read(&f.g) == byte);
             upd7220_advance(&f.g, 4);
         }
-        CHECK(!f.drq && !(upd7220_read(&f.g, 0) & UPD7220_SR_DMA));
+        CHECK(!f.drq && !(gdc_status() & UPD7220_SR_DMA));
     }
     for (unsigned lane = 0; lane < 2; lane++) {
         init_gdc();
@@ -438,30 +451,30 @@ nec_light_pen_and_cursor_readback(void)
     init_gdc();
     upd7220_set_bus_position(&f.g, 12, 4);
     upd7220_lpen(&f.g, 1, 0x23456);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
     upd7220_lpen(&f.g, 0, 0);
     upd7220_lpen(&f.g, 1, 0x23456);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Same field. */
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Same field. */
     upd7220_lpen(&f.g, 0, 0);
     upd7220_set_retrace(&f.g, 0, 1, 1);
     upd7220_set_retrace(&f.g, 0, 0, 0);
     upd7220_set_bus_position(&f.g, 14, 4);
     upd7220_lpen(&f.g, 1, 0x23456);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Different raster position. */
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Different raster position. */
     upd7220_lpen(&f.g, 0, 0);
     for (unsigned field = 0; field < 2; field++) {
         upd7220_set_retrace(&f.g, 0, 1, 1);
         upd7220_set_retrace(&f.g, 0, 0, 0);
     }
     upd7220_lpen(&f.g, 1, 0x23456);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN)); /* Skipped field. */
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Skipped field. */
     upd7220_lpen(&f.g, 0, 0);
     upd7220_set_retrace(&f.g, 0, 1, 1);
     upd7220_set_retrace(&f.g, 0, 0, 0);
     upd7220_lpen(&f.g, 1, 0x23456);
-    CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN);
+    CHECK(gdc_status() & UPD7220_SR_LPEN);
     cmd(&f.g, 0xc0, NULL, 0);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
     CHECK(upd7220_read(&f.g, 1) == 0x56);
     upd7220_advance(&f.g, 4);
     CHECK(upd7220_read(&f.g, 1) == 0x34);
@@ -472,18 +485,18 @@ nec_light_pen_and_cursor_readback(void)
     cmd(&f.g, 0x49, cursor, sizeof(cursor));
     upd7220_write(&f.g, 1, 0xe0);
     upd7220_advance(&f.g, 17);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
+    CHECK(!(gdc_status() & UPD7220_SR_DRDY));
     upd7220_advance(&f.g, 1);
-    CHECK(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY);
+    CHECK(gdc_status() & UPD7220_SR_DRDY);
     CHECK(upd7220_read(&f.g, 1) == 0x21);
     upd7220_advance(&f.g, 3);
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_DRDY));
+    CHECK(!(gdc_status() & UPD7220_SR_DRDY));
     CHECK(upd7220_read(&f.g, 1) == 0xff);
     upd7220_advance(&f.g, 1);
     CHECK(upd7220_read(&f.g, 1) == 0x43);
     upd7220_write(&f.g, 1, 0x00); /* Reset while the next byte is in flight. */
     settle(&f.g);
-    CHECK(upd7220_read(&f.g, 0) == UPD7220_SR_EMPTY && upd7220_read(&f.g, 1) == 0xff);
+    CHECK(gdc_status() == UPD7220_SR_EMPTY && upd7220_read(&f.g, 1) == 0xff);
 }
 
 static void
@@ -497,7 +510,7 @@ nec_draw_wait(void)
     upd7220_advance(&f.g, 5);
     cmd(&f.g, 0x6c, NULL, 0);
     CHECK(!f.writes && !upd7220_next_event(&f.g));
-    CHECK(!(upd7220_read(&f.g, 0) & UPD7220_SR_LPEN));
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
     upd7220_lpen(&f.g, 0, 0);
     upd7220_advance(&f.g, 4);
     CHECK(f.writes == 1);
@@ -508,7 +521,7 @@ nec_draw_wait(void)
     CHECK(f.writes == 3 && !upd7220_next_event(&f.g));
     upd7220_lpen(&f.g, 0, 0);
     settle(&f.g);
-    CHECK(f.writes == 5 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(f.writes == 5 && !(gdc_status() & UPD7220_SR_DRAW));
 }
 
 static void
@@ -582,21 +595,21 @@ rectangle_character_and_empty_work(void)
     figs(&f.g, 8, 2, 0, 11, 9, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 18 + 4 * 40 - 1);
-    CHECK(f.writes == 39 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 39 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 40 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
     figs(&f.g, 8, 2, 0, 0, 0, 0x3fff, 0x3fff);
     cmd(&f.g, 0x6c, NULL, 0);
-    CHECK(f.writes == 40 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
 
     uint8_t zoom = 2;
     cmd(&f.g, 0x46, &zoom, 1);
     figs(&f.g, 2, 2, 5, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x68);
     upd7220_advance(&f.g, 16 + 4 * 432 + 6 * 17 - 1);
-    CHECK(f.writes == 471 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 471 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 472 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 472 && !(gdc_status() & UPD7220_SR_DRAW));
 
     /* Display zoom lengthens memory cycles separately from character zoom. */
     zoom = 0x20;
@@ -604,9 +617,9 @@ rectangle_character_and_empty_work(void)
     figs(&f.g, 0, 2, 0, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 23);
-    CHECK(f.writes == 472 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 472 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 473 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 473 && !(gdc_status() & UPD7220_SR_DRAW));
 }
 
 static void
@@ -640,7 +653,7 @@ nec_mode_only_sync(void)
     upd7220_set_bus_position(&f.g, 0, 25);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 83);
-    CHECK(f.writes == 0 && (upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(f.writes == 0 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
     CHECK(f.writes == 1);
 }
@@ -685,9 +698,9 @@ display_bus_arbitration(void)
                         }
                         upd7220_write(&f.g, 1, 0x6c);
                         upd7220_advance(&f.g, grant - initial + cost - 1);
-                        CHECK(f.writes == 0 && (f.g.sr & UPD7220_SR_DRAW));
+                        CHECK(f.writes == 0 && (gdc_status() & UPD7220_SR_DRAW));
                         upd7220_advance(&f.g, 1);
-                        CHECK(f.writes == 1 && !(f.g.sr & UPD7220_SR_DRAW));
+                        CHECK(f.writes == 1 && !(gdc_status() & UPD7220_SR_DRAW));
                         CHECK(f.g.bus_hclock == (grant + cost) % 106);
                         CHECK(f.g.bus_line == ((grant + cost) / 106) % 440);
                     }
@@ -705,9 +718,13 @@ bus_chunk_invariance_and_reset(void)
     upd7220_advance(&f.g, 9000);
     for (unsigned i = 0; i < 9000; i++)
         upd7220_advance(&other.g, 1);
-    other.g.opaque = &f;
-    CHECK(!memcmp(&f, &other, sizeof(f)));
-    CHECK(f.writes == 1000);
+    /* Compare the output and timing, excluding callbacks and struct padding. */
+    CHECK(f.writes == 1000 && other.writes == f.writes);
+    CHECK(!memcmp(f.ram, other.ram, sizeof(f.ram)));
+    CHECK(f.drq == other.drq && gdc_status() == upd7220_read(&other.g, 0));
+    CHECK(upd7220_next_event(&f.g) == upd7220_next_event(&other.g));
+    CHECK(f.g.bus_hclock == other.g.bus_hclock && f.g.bus_line == other.g.bus_line);
+    CHECK(f.g.ead == other.g.ead && f.g.mask == other.g.mask);
     upd7220_advance(&f.g, 440u * 106u + 13u);
     CHECK(f.g.bus_hclock == (other.g.bus_hclock + 13u) % 106u);
     bus_fixture(22, 25, 0, 0);
@@ -730,14 +747,14 @@ character_row_preparation(void)
     upd7220_write(&f.g, 1, 0x47); /* Parser waits through the row gap. */
     upd7220_write(&f.g, 0, 77);
     upd7220_advance(&f.g, 16 + 8 * 4);
-    CHECK(f.writes == 8 && !(f.g.sr & UPD7220_SR_DRAW));
-    CHECK(f.g.row_waiting && f.g.fifo_count == 2);
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & UPD7220_SR_EMPTY) && f.g.pitch == 40);
     upd7220_advance(&f.g, 5);
-    CHECK(f.writes == 8 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK((f.g.sr & UPD7220_SR_DRAW) && f.writes == 8);
+    CHECK((gdc_status() & UPD7220_SR_DRAW) && f.writes == 8);
     upd7220_advance(&f.g, 8 * 4);
-    CHECK(f.writes == 16 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 16 && !(gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 12);
     CHECK(f.g.pitch == 77);
 }
@@ -760,7 +777,7 @@ dma_blanking_windows(void)
     CHECK(f.drq);
     upd7220_dack_read(&f.g);
     upd7220_dack_read(&f.g);
-    CHECK(!f.drq && !(f.g.sr & UPD7220_SR_DMA));
+    CHECK(!f.drq && !(gdc_status() & UPD7220_SR_DMA));
     bus_fixture(6, 25, 0, 0);
     f.g.figs.d = 1;
     upd7220_write(&f.g, 1, 0x24);
@@ -1021,10 +1038,16 @@ digital_palette_lookup(void)
 }
 
 static void
-pegc_palette_isolation(void)
+init_pegc(void)
 {
     pc98_video_init(&v);
     v.has_pegc = true;
+}
+
+static void
+pegc_palette_isolation(void)
+{
+    init_pegc();
     pc98_video_out8(&v, 0xae, 0x04);
     pc98_video_out8(&v, 0x6a, 0x01);
     pc98_video_out8(&v, 0xa8, 0x0f);
@@ -1035,9 +1058,9 @@ pegc_palette_isolation(void)
     pc98_video_out8(&v, 0xaa, 0x12);
     pc98_video_out8(&v, 0xac, 0x34);
     pc98_video_out8(&v, 0xae, 0x56);
-    CHECK(v.pegc_palette[0xff][0] == 0x34);
-    CHECK(v.pegc_palette[0xff][1] == 0x12);
-    CHECK(v.pegc_palette[0xff][2] == 0x56);
+    CHECK(pc98_video_in8(&v, 0xaa) == 0x12);
+    CHECK(pc98_video_in8(&v, 0xac) == 0x34);
+    CHECK(pc98_video_in8(&v, 0xae) == 0x56);
 
     pc98_video_out8(&v, 0x6a, 0x20);
     CHECK(pc98_video_in8(&v, 0xa8) == 0x0f);
@@ -1048,11 +1071,13 @@ pegc_palette_isolation(void)
 
     pc98_video_out8(&v, 0x6a, 0x21);
     pc98_video_reset(&v);
-    CHECK(!v.pegc_palette_active);
-    CHECK(v.pegc_palette_index == 0);
-    CHECK(v.pegc_palette[0xff][2] == 0);
+    pc98_video_ext2_ff_out(&v, 0x0a);
+    CHECK(!(pc98_video_ext2_ff_in(&v) & 1));
     pc98_video_out8(&v, 0x6a, 0x21);
-    CHECK(v.pegc_palette_active);
+    CHECK(pc98_video_ext2_ff_in(&v) & 1);
+    CHECK(pc98_video_in8(&v, 0xa8) == 0);
+    pc98_video_out8(&v, 0xa8, 0xff);
+    CHECK(pc98_video_in8(&v, 0xae) == 0);
     pc98_video_destroy(&v);
 }
 
@@ -1074,9 +1099,7 @@ odd_raster_flip_flop(void)
 static void
 pegc_planar_shifts(void)
 {
-    pc98_video_t v;
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    init_pegc();
 
     /* A word transfer ignores the fifth bit in both shift registers. */
     pc98_pegc_mmio_write8(&v, 0x0100u, 1u);
@@ -1119,15 +1142,12 @@ pegc_planar_shifts(void)
 static void
 pegc_mmio_and_vram(void)
 {
-    pc98_video_t v;
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    init_pegc();
 
     pc98_video_out8(&v, 0x6a, 0x21);
     pc98_video_out8(&v, 0x6a, 0x69);
     pc98_video_out8(&v, 0x6a, 0x83);
     pc98_video_out8(&v, 0x6a, 0x85);
-    CHECK(v.pegc_palette_active && v.ex_video_ff[0x34] && v.graph_clock_fast);
 
     pc98_video_ext2_ff_out(&v, 0x0a);
     CHECK((pc98_video_ext2_ff_in(&v) & 0x03u) == 0x03u);
@@ -1158,8 +1178,6 @@ pegc_mmio_and_vram(void)
 static void
 undocumented_display_ports(void)
 {
-    pc98_video_t v;
-
     /* Non-PEGC (VX/DA): readback is FFh, 006Eh latches bit 0, 006Ah uses CLOCK-1 & CLOCK-2 AND. */
     pc98_video_init(&v);
     v.has_pegc = false;
@@ -1185,8 +1203,7 @@ undocumented_display_ports(void)
     pc98_video_destroy(&v);
 
     /* PEGC (Ap2/BX4/Xe10): 0068h/006Ah/006Ch/006Eh/00A7h/09A2h read-back & CLOCK-1/2 AND. */
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    init_pegc();
     pc98_video_out8(&v, 0x006a, 0x85u);
     CHECK(!v.graph_clock_fast);
     pc98_video_out8(&v, 0x006a, 0x83u);
