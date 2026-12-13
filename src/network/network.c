@@ -136,6 +136,7 @@ static const NETWORK_CARD net_cards[] = {
     /* VLB */
     { &pcnet_am79c960_vlb_device  },
     /* PCI */
+    { &threec900b_device          },
     { &threec905_device           },
     { &threec905b_device          },
     { &pcnet_am79c971_device      },
