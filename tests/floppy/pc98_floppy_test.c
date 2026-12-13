@@ -1775,18 +1775,13 @@ test_bx4_sdip(void)
     fifo_close(f.fifo_p);
 }
 
-/* Poll READY once; return the attention ST0 read back through SIS on the
- * selected identity, or 0. */
+/* Read one queued READY change through SENSE INTERRUPT STATUS. */
 static uint8_t
-ready_attention(pc98_mb_t *b)
+read_ready_attention(pc98_mb_t *b, unsigned bank)
 {
-    const unsigned bank = pc98_fdc_selected_bank(b);
-    asserted_irqs       = 0;
-    pc98_fdc_ready_poll(b);
-    CHECK(!b->sis_q_n[!bank]);
     if (!b->sis_q_n[bank])
         return 0;
-    CHECK(b->sis_q_n[bank] == 1);
+    asserted_irqs = 0;
     fire(&b->seek_irq_timer[bank]);
     CHECK(asserted_irqs & (1u << (bank ? 11 : 10)));
     /* A READY change is no seek: DnB stays clear, or HSFLOP.PDR drops it. */
@@ -1796,6 +1791,17 @@ ready_attention(pc98_mb_t *b)
     command(b, bank, sis, sizeof(sis));
     CHECK(result(b, bank, res) == 2);
     return res[0];
+}
+
+/* An ordinary insertion or removal queues at most one attention. */
+static uint8_t
+ready_attention(pc98_mb_t *b)
+{
+    const unsigned bank = pc98_fdc_selected_bank(b);
+    pc98_fdc_ready_poll(b);
+    CHECK(!b->sis_q_n[!bank]);
+    CHECK(b->sis_q_n[bank] <= 1);
+    return read_ready_attention(b, bank);
 }
 
 /* fdd_load() without its loader table. */
@@ -1849,9 +1855,9 @@ test_ready_change_attention(void)
     CHECK(ready_attention(&b) == 0xc0); /* Insertion: READY rises. */
     CHECK(ready_attention(&b) == 0);
     fdd_close(&drives[0]);
-    CHECK(ready_attention(&b) == 0xc0); /* Removal: READY falls. */
+    CHECK(ready_attention(&b) == 0xc8); /* Removal: READY falls, NR set. */
 
-    /* A swap while paused leaves READY looking unchanged. */
+    /* A swap between polls reports removal followed by insertion. */
     insert_image(filename);
     fire(&drives[0].ready_timer);
     CHECK(ready_attention(&b) == 0xc0);
@@ -1859,7 +1865,10 @@ test_ready_change_attention(void)
     insert_image(filename);
     fire(&drives[0].ready_timer);
     CHECK(fdd_is_ready(&drives[0]));
-    CHECK(ready_attention(&b) == 0xc0);
+    pc98_fdc_ready_poll(&b);
+    CHECK(!b.sis_q_n[0] && b.sis_q_n[1] == 2);
+    CHECK(read_ready_attention(&b, 1) == 0xc8);
+    CHECK(read_ready_attention(&b, 1) == 0xc0);
     CHECK(ready_attention(&b) == 0);
 
     /* Deferred while a command owns the controller. */
@@ -1867,7 +1876,7 @@ test_ready_change_attention(void)
     fdd_close(&drives[0]);
     CHECK(ready_attention(&b) == 0);
     b.fdc_route_lock = 0;
-    CHECK(ready_attention(&b) == 0xc0);
+    CHECK(ready_attention(&b) == 0xc8);
 
     /* On the 640KB identity FRY is latched and starts set. */
     select_bank(&b, 0);
@@ -1891,7 +1900,7 @@ test_ready_change_attention(void)
     fdc_out(0xcc, 0x48, &b);
     fdc_out(0xcc, 0x18, &b);
     fdd_close(&drives[0]);
-    CHECK(ready_attention(&b) == 0xc0);
+    CHECK(ready_attention(&b) == 0xc8);
 
     /* AIE with FRY set forces READY again. */
     fdc_out(0xcc, 0x68, &b);
