@@ -396,6 +396,10 @@ MediaMenu::refresh(QMenu *parentMenu)
             img_icon          = QIcon(":/settings/qt/icons/hd_dvdrom_image.ico");
             folder_icon       = QIcon(":/settings/qt/icons/hd_dvdrom_folder.ico");
             host_icon         = QIcon(":/settings/qt/icons/hd_dvdrom_host.ico");
+        } else if (cdrom_is_dvdram(t)) {
+            img_icon          = QIcon(":/settings/qt/icons/dvdram_image.ico");
+            folder_icon       = QIcon(":/settings/qt/icons/dvdram_folder.ico");
+            host_icon         = QIcon(":/settings/qt/icons/dvdram_host.ico");
         } else if (cdrom_is_dvd(t)) {
             img_icon          = QIcon(":/settings/qt/icons/dvdrom_image.ico");
             folder_icon       = QIcon(":/settings/qt/icons/dvdrom_folder.ico");
@@ -1127,6 +1131,10 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 img_icon          = QIcon(":/settings/qt/icons/hd_dvdrom_image.ico");
                 folder_icon       = QIcon(":/settings/qt/icons/hd_dvdrom_folder.ico");
                 host_icon         = QIcon(":/settings/qt/icons/hd_dvdrom_host.ico");
+            } else if (cdrom_is_dvdram(t)) {
+                img_icon          = QIcon(":/settings/qt/icons/dvdram_image.ico");
+                folder_icon       = QIcon(":/settings/qt/icons/dvdram_folder.ico");
+                host_icon         = QIcon(":/settings/qt/icons/dvdram_host.ico");
             } else if (cdrom_is_dvd(t)) {
                 img_icon          = QIcon(":/settings/qt/icons/dvdrom_image.ico");
                 folder_icon       = QIcon(":/settings/qt/icons/dvdrom_folder.ico");
@@ -1292,6 +1300,12 @@ MediaMenu::cdromUpdateMenu(int i)
         host_icon         = QIcon(":/settings/qt/icons/hd_dvdrom_host.ico");
         unmute_icon       = QIcon(":/settings/qt/icons/hd_dvdrom_unmute.ico");
         drv_icon          = QIcon(":/settings/qt/icons/hd_dvdrom.ico");
+    } else if (cdrom_is_dvdram(t)) {
+        img_icon          = QIcon(":/settings/qt/icons/dvdram_image.ico");
+        folder_icon       = QIcon(":/settings/qt/icons/dvdram_folder.ico");
+        host_icon         = QIcon(":/settings/qt/icons/dvdram_host.ico");
+        unmute_icon       = QIcon(":/settings/qt/icons/dvdram_unmute.ico");
+        drv_icon          = QIcon(":/settings/qt/icons/dvdram.ico");
     } else if (cdrom_is_dvd(t)) {
         img_icon          = QIcon(":/settings/qt/icons/dvdrom_image.ico");
         folder_icon       = QIcon(":/settings/qt/icons/dvdrom_folder.ico");

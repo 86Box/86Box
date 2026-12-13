@@ -32,6 +32,11 @@
         <file>qt/icons/dvdrom_image.ico</file>
         <file>qt/icons/dvdrom_folder.ico</file>
         <file>qt/icons/dvdrom_host.ico</file>
+        <file>qt/icons/dvdram.ico</file>
+        <file>qt/icons/dvdram_unmute.ico</file>
+        <file>qt/icons/dvdram_image.ico</file>
+        <file>qt/icons/dvdram_folder.ico</file>
+        <file>qt/icons/dvdram_host.ico</file>
         <file>qt/icons/fast_forward.ico</file>
         <file>qt/icons/floppy_35.ico</file>
         <file>qt/icons/floppy_35_image.ico</file>
