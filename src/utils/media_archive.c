@@ -219,23 +219,27 @@ media_codepage(void)
 static char *
 oem_name(const char *name, const char *cp_name)
 {
-    const char *p     = name;
-    uint8_t    *bytes = (uint8_t *) malloc(strlen(name) + 1);
-    size_t      len   = 0;
+    size_t    size  = strlen(name) + 1;
+    uint32_t *chars = (uint32_t *) malloc(size * sizeof(uint32_t));
+    uint8_t  *bytes = (uint8_t *) malloc(size);
 
-    if (!bytes)
+    if (!chars || !bytes) {
+        free(chars);
+        free(bytes);
         return NULL;
-    while (*p) {
-        uint32_t c = fs_utf8_next(&p);
-        uint8_t  b = fs_codepage_encode1(437, c);
-        if (!b) {
+    }
+    size_t count = fs_utf8_decode(chars, size, name);
+    for (size_t i = 0; i < count; i++) {
+        bytes[i] = fs_codepage_encode1(437, chars[i]);
+        if (!bytes[i]) {
             /* Not from code page 437, so it was flagged as UTF-8. */
+            free(chars);
             free(bytes);
             return NULL;
         }
-        bytes[len++] = b;
     }
-    bytes[len] = '\0';
+    bytes[count] = '\0';
+    free(chars);
     if (fs_utf8_check((const char *) bytes) > 0)
         return (char *) bytes;
     free(bytes);

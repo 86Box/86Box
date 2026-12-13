@@ -2,6 +2,7 @@ if(BUILD_TESTING)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(MCN_SNDFILE REQUIRED IMPORTED_TARGET sndfile)
     find_package(ZLIB REQUIRED)
+    find_package(Iconv REQUIRED)
     add_executable(cdrom_mcn_tests
         cdrom_mcn_test.cpp
         cdrom_image_toc_test.cpp
@@ -10,6 +11,7 @@ if(BUILD_TESTING)
         ../../src/cdrom/cdrom_image.c
         ../../src/utils/crc.c
         ../../src/utils/crc32.c
+        ../../src/utils/fs_name.c
         ../../src/utils/mdsx_dll.c
     )
     target_compile_definitions(cdrom_mcn_tests PRIVATE IS_TEST)
@@ -26,7 +28,10 @@ if(BUILD_TESTING)
         $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
         $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
     target_link_libraries(cdrom_mcn_tests PRIVATE
-        GTest::gtest_main PkgConfig::MCN_SNDFILE ZLIB::ZLIB)
+        GTest::gtest_main PkgConfig::MCN_SNDFILE ZLIB::ZLIB Iconv::Iconv ${CMAKE_DL_LIBS})
+    if(APPLE)
+        target_link_libraries(cdrom_mcn_tests PRIVATE "-framework CoreFoundation")
+    endif()
     include(GoogleTest)
     gtest_discover_tests(cdrom_mcn_tests)
 

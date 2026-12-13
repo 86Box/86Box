@@ -47,6 +47,7 @@
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
 #include <86box/cdrom_image_viso.h>
+#include <86box/fs_name.h>
 #include <86box/media_archive.h>
 
 #include <sndfile.h>
@@ -3267,99 +3268,6 @@ image_load_cue(cd_image_t *img, const char *cuefile)
 }
 
 /*
-   Converts UTF-16 string into UTF-8 string.
-
-   If destination string is NULL returns total number of symbols that would've
-   been written (without null terminator). However, when actually writing into
-   destination string, it does include it. So, be sure to allocate extra byte
-   for destination string.
-
-   Params:
-   - u16_str      - source UTF-16 string;
-   - u16_str_len  - length of source UTF-16 string;
-   - u8_str       - destination UTF-8 string;
-   - u8_str_size  - size of destination UTF-8 string in bytes.
-
-   Return value:
-   0 on success, -1 if encountered invalid surrogate pair, -2 if
-   encountered buffer overflow or length of destination UTF-8 string in bytes
-   (without including the null terminator).
- */
-static long int
-utf16_to_utf8(const uint16_t *u16_str, size_t u16_str_len,
-              uint8_t *u8_str, size_t u8_str_size)
-{
-    size_t i = 0, j = 0;
-
-    if (!u8_str) {
-        u8_str_size = u16_str_len * 4;
-    }
-
-    while (i < u16_str_len) {
-        uint32_t codepoint = u16_str[i++];
-
-        // check for surrogate pair
-        if (codepoint >= 0xD800 && codepoint <= 0xDBFF) {
-            if (i == u16_str_len)
-                return -1;
-            uint16_t high_surr = codepoint;
-            uint16_t low_surr  = u16_str[i++];
-
-            if (low_surr < 0xDC00 || low_surr > 0xDFFF)
-                return -1;
-
-            codepoint = ((high_surr - 0xD800) << 10) +
-                        (low_surr - 0xDC00) + 0x10000;
-        }
-
-        if (codepoint < 0x80) {
-            if (j + 1 > u8_str_size) return -2;
-
-            if (u8_str) u8_str[j] = (char)codepoint;
-
-            j++;
-        } else if (codepoint < 0x800) {
-            if (j + 2 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xC0 | (codepoint >> 6);
-                u8_str[j + 1] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 2;
-        } else if (codepoint < 0x10000) {
-            if (j + 3 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xE0 | (codepoint >> 12);
-                u8_str[j + 1] = 0x80 | ((codepoint >> 6) & 0x3F);
-                u8_str[j + 2] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 3;
-        } else {
-            if (j + 4 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xF0 | (codepoint >> 18);
-                u8_str[j + 1] = 0x80 | ((codepoint >> 12) & 0x3F);
-                u8_str[j + 2] = 0x80 | ((codepoint >> 6) & 0x3F);
-                u8_str[j + 3] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 4;
-        }
-    }
-
-    if (u8_str) {
-        if (j >= u8_str_size) return -2;
-        u8_str[j] = '\0';
-    }
-
-    return (long int)j;
-}
-
-/*
    BlindWrite 5/6 descriptor layout ported from rust-dos (src/cdrom/b6t.rs
    and src/cdrom/image.rs), based on Rok Mandeljc's libMirage B6T parser.
  */
@@ -3546,7 +3454,7 @@ blindwrite_load_blocks(cd_image_t *img, blindwrite_cursor_t *cursor, const char 
         for (size_t j = 0; j < length; j++)
             if (units[j] == 0)
                 return 0;
-        if (!length || utf16_to_utf8(units, length, (uint8_t *) filename, sizeof(filename)) < 0)
+        if (!length || (fs_utf16_to_utf8(filename, sizeof(filename), units, length) < 0))
             return 0;
 
         block->file = blindwrite_open_data(img, path, filename);
@@ -4469,7 +4377,10 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
                             if (wfn[i] == 0x0000)
                                 break;
                         }
-                        (void) utf16_to_utf8(wfn, 2048, (uint8_t *) fn, 2048);
+                        size_t wlen = 0;
+                        while (wfn[wlen])
+                            wlen++;
+                        (void) fs_utf16_to_utf8(fn, sizeof(fn), wfn, wlen);
                     } else  for (int i = 0; i < 512; i++) {
                         if (LOG_VAR(fnret2) fread(&fn[i], 1, 1, fp) != 1) {
                             image_log(img->log, "fnret2 = %i (expected: %i)\n", (int) fnret2, (int) 1);

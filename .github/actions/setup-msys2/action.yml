@@ -67,3 +67,4 @@ runs:
           llvm-openmp:p
           zstd:p
           libarchive:p
+          libiconv:p
