@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-12 16:31+0000\n"
+"PO-Revision-Date: 2026-12-13 16:56+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1807,79 +1807,79 @@ msgid "I/O base"
 msgstr "Βάση I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Συμβατότητα εκκίνησης FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Διακόπτες τύπου μονάδας δίσκου 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Αυτόματα από την εικόνα"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Αποσυνδεδεμένο"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Διακόπτες τύπου μονάδας δίσκου 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Διακόπτες διεύθυνσης BIOS ROM"
 
 msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
+msgstr "ROM πλακέτας (8 KiB, απαιτούνται δύο τσιπ)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (ρολόι ποντικιού PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "SCSI ID κεντρικού συστήματος"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Κανάλι DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Κανάλι 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Κανάλι 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Κανάλι 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Βάση θύρας (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Επίπεδο διακοπής (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Διεύθυνση BIOS ήχου (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Βάση θύρας (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Επίπεδο διακοπής (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Μνήμη ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "BIOS ήχου στο CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Βάση θύρας"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Επίπεδο διακοπής"
 
 msgid "Sound BIOS address"
-msgstr ""
+msgstr "Διεύθυνση BIOS ήχου"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 κεφαλών)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 κεφαλών)"
 
 msgid "Graphics GDC clock (SW2-8)"
 msgstr "Συχνότητα ρολογιού ελεγκτή οθόνης γραφικών GDC (SW2-8)"
@@ -1894,7 +1894,7 @@ msgid "Monitor in sleep mode"
 msgstr "Οθόνη σε λειτουργία αναμονής"
 
 msgid "No signal"
-msgstr ""
+msgstr "Χωρίς σήμα"
 
 msgid "GLSL shaders"
 msgstr "GLSL shaders"
@@ -3168,25 +3168,25 @@ msgid "SB Address"
 msgstr "Διεύθυνση SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Διεύθυνση SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "Αρχικό DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Ενεργοποίηση OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Διεύθυνση OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Ενεργοποίηση ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Διεύθυνση Adlib"
@@ -4255,13 +4255,13 @@ msgid "System Default"
 msgstr "Προεπιλογή Συστήματος"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Επαναδειγματολήπτης:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "ταχύτερο, χαμηλότερη ποιότητα"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "πιο αργό, βέλτιστη ποιότητα"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Αδυναμία ανοίγματος εικόνας ή φακέλου \"%s\"."
@@ -5343,9 +5343,12 @@ msgstr "Παρακολούθηση δεικτών εντολών και δεδο
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
+"Εκτελεί τους 8088, 8086, V20 και V30 στους παλαιότερους πυρήνες του 86Box "
+"αντί για τους ακριβείς ανά κύκλο πυρήνες XTCE. Ταχύτερο αλλά λιγότερο "
+"ακριβές."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Χρήση των παλαιού τύπου πυρήνων 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
@@ -5395,40 +5398,40 @@ msgstr ""
 "βασίζεται σε αυτά."
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "Μη έγκυρη κεφαλίδα εικόνας ή μη υποστηριζόμενο μέγεθος τομέα."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "&Χρήση μονάδας δισκέτας κεντρικού συστήματος"
 
 msgid "Drive not empty"
 msgstr "Ο οδηγός δεν είναι κενός"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Η μονάδα πρέπει να είναι άδεια για να προσθέσετε έναν κενό δίσκο."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Μήκος (δεκαεξαδικά bytes, έως 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Το μήκος πρέπει να είναι δεκαεξαδικός αριθμός από 1 έως 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Τύπος ταινίας:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Εκτελέσιμο αρχείο FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "Αφήστε το κενό για εύρεση του FFmpeg στο PATH του συστήματος."
 
 msgid "Executables"
-msgstr ""
+msgstr "Εκτελέσιμα"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Γέφυρα κεντρικού συστήματος"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Δεύτερη γέφυρα κεντρικού συστήματος"
 
 msgid "AGP bridge"
 msgstr "Γέφυρα AGP"
@@ -5446,316 +5449,326 @@ msgid "AGP card"
 msgstr "Κάρτα AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Πρόσθετη κάρτα"
 
 msgid "Video card"
-msgstr ""
+msgstr "Κάρτα γραφικών"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Κάρτα Hangul"
 
 msgid "IDE card"
-msgstr ""
+msgstr "Κάρτα IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Κάρτα SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Κάρτα ήχου"
 
 msgid "Modem"
-msgstr ""
+msgstr "Μόντεμ"
 
 msgid "Network card"
-msgstr ""
+msgstr "Κάρτα δικτύου"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Κάρτα σειριακής θύρας"
 
 msgid "USB card"
-msgstr ""
+msgstr "Κάρτα USB"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "Γέφυρα PCI"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Άγνωστο"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Επιλέξτε ένα αρχείο εικόνας."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Το αρχείο εικόνας δεν βρέθηκε."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Αδυναμία αποκωδικοποίησης εικόνας: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
 msgstr ""
+"Το εκτελέσιμο αρχείο FFmpeg δεν βρέθηκε. Ορίστε τη διαδρομή του στις "
+"Προτιμήσεις, στην ενότητα Εξομοιωτής."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Εισαγάγετε έγκυρο URL ροής."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Το αρχείο βίντεο δεν βρέθηκε."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Μη υποστηριζόμενη λειτουργία εισόδου βίντεο."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Προώθηση Θύρας…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Προώθηση Θύρας SLiRP (Προσαρμογέας %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Πρωτόκολλο"
 
 msgid "External port"
-msgstr ""
+msgstr "Εξωτερική θύρα"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Εσωτερική θύρα"
 
 msgid "Master"
-msgstr ""
+msgstr "Master"
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Συνέχεια"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Σκιαστές Slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Σφάλμα Slang"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Αποσφαλμάτωση Vérité"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Ρυθμίσεις Dynarec…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Ρυθμίσεις Dynarec Vérité"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Επιβολή διερμηνέα"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Άμεση διασύνδεση μπλοκ"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Μεταγλώττιση αυτοβρόχων"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Βελτιστοποίηση ενδιάμεσου κώδικα"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Μέγιστος αριθμός εντολών ανά μπλοκ"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Να επιτρέπεται ένα βήμα βάθους στη μείξη πολλαπλών περασμάτων"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Παρακάμψεις συχνότητας ρολογιού…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Παρακάμψεις συχνότητας ρολογιού Vérité"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "PLL εικονικού συστήματος"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "Χρονισμός RISC (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Χρονισμός μνήμης (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Εγγενής χρονισμός εικονοστοιχείων (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Καταγραφή στατιστικών Dynarec"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Απενεργοποίηση APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Βασική μνήμη"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Χρονισμός 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Χρονισμός 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Διεύθυνση αλυσίδας"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Μονάδα 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Μονάδα 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Μονάδα 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Μονάδα 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Καθυστέρηση απενεργοποίησης (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "Αποστολή NMI αναστολής συστήματος όταν ενεργοποιηθεί"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Άμεση τοποθέτηση και λειτουργία"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Διεύθυνση καταχωρητή chipset (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "Κανάλι IDE (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "Πρωτεύον"
 
 msgid "Secondary"
-msgstr ""
+msgstr "Δευτερεύον"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "Κανάλι IRQ (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "Ενεργοποίηση δευτερεύοντος ελεγκτή"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "IRQ δευτερεύοντος ελεγκτή"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "DMA δευτερεύοντος ελεγκτή"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Ενεργοποιημένος ελεγκτής δισκέτας (jumper)"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Μηδενική κατάσταση αναμονής"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Άμεση εγγραφή στο αρχείο"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Ήχοι συγχρονισμού σύνδεσης"
 
 msgid "Simple"
-msgstr ""
+msgstr "Απλό"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Πλήρης (τόνος απάντησης, διαπραγμάτευση και εκπαίδευση)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Υποστήριξη κλάσεων AT φαξ και φωνής"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Κλάση 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Κλάση 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Κλάση 0 + Κλάση 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Κλάση 8 (φωνή)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Κλάση 0 + Κλάση 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Κλάση 0 + Κλάση 1 + Κλάση 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "Αυθεντικοποίηση PPP"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Πολιτική ισχύος κλειδιού MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Απαιτείται (η ισχυρότερη προσφερόμενη)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56-Bit (απαιτείται 40-Bit)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128-Bit (απαιτείται 40-Bit)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128-Bit (απαιτείται 56-Bit)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128-Bit (απαιτείται 40-Bit)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Συμπίεση δεδομένων PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Προτίμηση του Stac LZS Extended έναντι του MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Προτίμηση του MPPC έναντι του Stac LZS Extended"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Προτίμηση του Predictor Type 1 έναντι των Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Λειτουργία διαπραγμάτευσης CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Απενεργοποιημένη (παράλειψη της φάσης CCP εξ ολοκλήρου)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Παθητική (απόκριση μόνο σε αιτήματα ομότιμου κόμβου)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Συμπίεση κεφαλίδων IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
 msgstr ""
+"Να επιτρέπεται η συμπίεση κεφαλίδων VJ TCP/IP (επιτρέπεται η συμπίεση "
+"αναγνωριστικών υποδοχής)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
 msgstr ""
+"Απαίτηση συμπίεσης κεφαλίδων VJ TCP/IP (απενεργοποιημένη συμπίεση "
+"αναγνωριστικών υποδοχής)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Λειτουργία κατάστασης κλειδιού MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Προσφορά χωρίς κατάσταση"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Προσφορά με διατήρηση κατάστασης"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Απαίτηση χωρίς κατάσταση"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Απαίτηση με διατήρηση κατάστασης"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
 msgstr ""
+"Αυτόματη διαπραγμάτευση (προτίμηση χωρίς κατάσταση, εναλλακτική με διατήρηση "
+"κατάστασης)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
 msgstr ""
+"Αυτόματη διαπραγμάτευση (προτίμηση με διατήρηση κατάστασης, εναλλακτική "
+"χωρίς κατάσταση)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Μορφή προδιαγραφών MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "Τυπικό MS-MPPE (RFC 3078 / Τύπος 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Παλαιό προσχέδιο MPPE (μόνο 40/128-bit, ανοχή στο παρωχημένο bit D)"
 
 msgid "LCP address/control field compression (ACFC)"
 msgstr ""
