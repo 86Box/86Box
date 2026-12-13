@@ -7,7 +7,7 @@
  *          This file is part of the 86Box distribution.
  *
  *          UTF-8 and UTF-16 file name helpers shared by the FAT volume
- *          generator and the virtual ISO.
+ *          generator, the virtual ISO and the CD image formats.
  *
  * Authors: RichardG, <richardg867@gmail.com>
  *
@@ -196,6 +196,18 @@ fs_utf8_to_utf16(uint16_t *dest, size_t size, const char *src)
     if (len < size)
         dest[len] = 0;
     return len;
+}
+
+int
+fs_utf16_to_utf8(char *dest, size_t size, const uint16_t *src, size_t len)
+{
+    int ret = convert("UTF-8", UTF16_HOST, src, len * sizeof(uint16_t), dest, size);
+    if (ret < 0)
+        return ret;
+    if ((size_t) ret >= size)
+        return -2;
+    dest[ret] = '\0';
+    return ret;
 }
 
 uint32_t

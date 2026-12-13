@@ -37,6 +37,9 @@ extern char *fs_utf8_compose(const char *s);
 /* Converts to UTF-16, never splitting a surrogate pair, with U+FFFD for invalid sequences as above, and
    terminates the result if there is room. Returns the number of units written, not counting the terminator. */
 extern size_t fs_utf8_to_utf16(uint16_t *dest, size_t size, const char *src);
+/* Converts len UTF-16 units to UTF-8 and terminates the result. Returns its length, not counting the
+   terminator, -1 if the units have an unpaired surrogate, or -2 if the result and terminator don't fit. */
+extern int fs_utf16_to_utf8(char *dest, size_t size, const uint16_t *src, size_t len);
 
 /* Sets up the code page conversions; called before anything else. */
 extern void fs_codepage_init(void);
