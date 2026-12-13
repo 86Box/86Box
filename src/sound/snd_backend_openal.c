@@ -53,6 +53,7 @@ typedef struct _openal_source_ {
     ALuint      free_buffers[OPENAL_BUFFERS]; /* Not queued at the moment. */
     int         free_count;
     long        queued_frames; /* In the queue, played or not: AL_SAMPLE_OFFSET counts from its start. */
+    int         polls;
     int         stalled;       /* Blocks in a row that found no free buffer. */
     int         stall_resets;  /* Source resets in a row that did not help. */
 } openal_source_t;
@@ -101,11 +102,10 @@ openal_recover_source(openal_t *dev, openal_source_t *source)
 
     ALCint connected = 1;
 
+    alcGetIntegerv(dev->Device, ALC_CONNECTED, 1, &connected);
     pclog("OpenAL: source stalled, resetting (attempt %i)\n", source->stall_resets + 1);
 
-    if (source->stall_resets >= 1) {
-        alcGetIntegerv(dev->Device, ALC_CONNECTED, 1, &connected);
-
+    if ((source->stall_resets >= 1) || !connected) {
         reopen_t reopen = (reopen_t) alcGetProcAddress(dev->Device, "alcReopenDeviceSOFT");
 
         if (reopen != NULL) {
@@ -138,6 +138,15 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
         ALuint buffer = 0;
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
+
+        /* A lost device stops the sources without any error; poll for it. */
+        if ((++source->polls % 50) == 0) {
+            ALCint connected = 1;
+
+            alcGetIntegerv(dev->Device, ALC_CONNECTED, 1, &connected);
+            if (!connected)
+                openal_recover_source(dev, source);
+        }
 
         const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
         alListenerf(AL_GAIN, (float) master_gain);
