@@ -3468,7 +3468,15 @@ pc98_sdip_translate(pc98_mb_t *d)
         pc98_da_ram_hole_update(d);
     } else {
         d->dsw1 = d->sdip[0] | 1u;
-        d->dsw2 = (d->sdip[1] & 0xefu) | ((d->sdip[3] & 0x20u) >> 1);
+        d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
+        /* 871Eh bit 5 is the AP2 board's sound-presence strap.  Do not
+         * derive PPI 31h bit 4 from it: the AP2 firmware treats that
+         * input as "onboard sound present" and re-enables the sound
+         * function in A3FEAh on every cold boot, so Setup's
+         * "use no sound" choice cannot survive a reboot.  Keep 871Eh
+         * itself untouched; only the derived strap is held low. */
+        if (d->model != PC98_MODEL_AP2)
+            d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     }
     if (pc98_fdc_selected_bank(d) != old_bank) {
@@ -4276,6 +4284,7 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     (void) val;
 
+    pc9801_video_memsw_commit(d->video_dev);
     d->bx4_cpu_mode_reset = 0;
 
     pc98_log("[PC98] CPU reset via F0h (SHUT0=%u SHUT1=%u)\n",
@@ -4663,6 +4672,7 @@ void
 pc98_mb_reset(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc9801_video_memsw_commit(d->video_dev);
     d->sdip_bank = d->display_frequency = 0;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     d->bx4_cpu_mode       = 0;
