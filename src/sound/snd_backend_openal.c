@@ -139,6 +139,22 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
+        /* Periodic state dump, to find out why the output went silent. */
+        if ((source->polls % 500) == 499) {
+            ALint  queued = 0;
+            ALint  proc   = 0;
+            ALCint conn   = 1;
+            ALfloat gain  = 0.0f;
+
+            alGetSourcei(source->source, AL_BUFFERS_QUEUED, &queued);
+            alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &proc);
+            alGetListenerf(AL_GAIN, &gain);
+            alcGetIntegerv(dev->Device, ALC_CONNECTED, 1, &conn);
+            pclog("OpenAL: src=%u rate=%i state=0x%04X queued=%i processed=%i free=%i gain=%.3f muted=%i connected=%i alerr=0x%04X alcerr=0x%04X\n",
+                  source->source, source->sample_rate, state, queued, proc, source->free_count,
+                  gain, sound_muted, (int) conn, alGetError(), alcGetError(dev->Device));
+        }
+
         /* A lost device stops the sources without any error; poll for it. */
         if ((++source->polls % 50) == 0) {
             ALCint connected = 1;
