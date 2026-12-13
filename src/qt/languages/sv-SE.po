@@ -942,6 +942,18 @@ msgstr "(ingen)"
 msgid "Onboard"
 msgstr "Integrerad"
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Storlek"
+
 msgid "%1: no free channels"
 msgstr "%1: inga fria kanaler"
 

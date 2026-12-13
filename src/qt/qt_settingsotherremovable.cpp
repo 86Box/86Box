@@ -142,8 +142,8 @@ rdiskChannelName(uint8_t bus, uint32_t type, uint8_t channel)
 {
     if ((bus == RDISK_BUS_LPT) && (channel != CHANNEL_NONE)) {
         if (rdiskOwnChip(type))
-            return QString("LPT%1").arg((channel & 3) + 1);
-        return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(Harddrives::lptBridgeName(channel >> 2));
+            return Harddrives::channelName(bus, channel);
+        return Harddrives::lptChannelName(channel);
     }
 
     return Harddrives::BusChannelName(bus, channel);

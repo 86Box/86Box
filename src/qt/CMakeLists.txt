@@ -261,6 +261,8 @@ add_library(ui STATIC
 
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp
+    qt_selectableonlytreeview.cpp
+    qt_selectableonlytreeview.hpp
     qt_models_common.cpp
     qt_models_common.hpp
 

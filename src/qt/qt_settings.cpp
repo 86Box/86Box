@@ -409,6 +409,12 @@ Settings::currentUsbMsd() const
     return (ports != nullptr) ? ports->usbMsd() : usb_msd_type;
 }
 
+bool
+Settings::currentLptEnabled(int port) const
+{
+    return (ports != nullptr) ? ports->lptEnabled(port) : (lpt_ports[port].enabled > 0);
+}
+
 /* The PC Card in socket s, 0 with no PCMCIA controller. */
 int
 Settings::currentPcmciaCard(int s) const

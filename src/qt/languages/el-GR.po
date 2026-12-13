@@ -975,6 +975,18 @@ msgstr "(κανένα)"
 msgid "Onboard"
 msgstr "Ενσωματωμένο"
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Μέγεθος"
+
 msgid "%1: no free channels"
 msgstr "%1: δεν υπάρχουν ελεύθερα κανάλια"
 
