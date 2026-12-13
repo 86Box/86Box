@@ -73,7 +73,7 @@ static QString
 cdromChannelName(uint8_t bus, uint8_t channel)
 {
     if (bus == CDROM_BUS_LPT)
-        return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(Harddrives::lptBridgeName(channel >> 2));
+        return Harddrives::lptChannelName(channel);
 
     return Harddrives::BusChannelName(bus, channel);
 }
@@ -113,6 +113,8 @@ SettingsFloppyCDROM::setCDROMBus(QAbstractItemModel *model, const QModelIndex &i
                 icon = bdrom_icon;
             else if (cdrom_is_hd_dvd(type))
                 icon = hd_dvdrom_icon;
+            else if (cdrom_is_dvdram(type))
+                icon = dvdram_icon;
             else if (cdrom_is_dvd(type))
                 icon = dvdrom_icon;
             else if (cdrom_is_cdrw(type))
@@ -285,6 +287,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     cdr_icon            = QIcon(":/settings/qt/icons/cdr.ico");
     cdrw_icon           = QIcon(":/settings/qt/icons/cdrw.ico");
     dvdrom_icon         = QIcon(":/settings/qt/icons/dvdrom.ico");
+    dvdram_icon         = QIcon(":/settings/qt/icons/dvdram.ico");
     hd_dvdrom_icon      = QIcon(":/settings/qt/icons/hd_dvdrom.ico");
     bdrom_icon          = QIcon(":/settings/qt/icons/bdrom.ico");
 

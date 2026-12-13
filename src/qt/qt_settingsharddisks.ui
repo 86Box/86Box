@@ -28,7 +28,7 @@
    </property>
 
    <item>
-    <widget class="QTreeView" name="treeView">
+    <widget class="SelectableOnlyTreeView" name="treeView">
      <property name="editTriggers">
       <set>QAbstractItemView::NoEditTriggers</set>
      </property>
@@ -42,6 +42,12 @@
       <bool>false</bool>
      </property>
      <property name="rootIsDecorated">
+      <bool>false</bool>
+     </property>
+     <property name="itemsExpandable">
+      <bool>false</bool>
+     </property>
+     <property name="expandsOnDoubleClick">
       <bool>false</bool>
      </property>
      <property name="allColumnsShowFocus">
@@ -179,6 +185,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>SelectableOnlyTreeView</class>
+   <extends>QTreeView</extends>
+   <header>qt_selectableonlytreeview.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

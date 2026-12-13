@@ -489,6 +489,7 @@ typedef struct s3_t {
     event_t  *fifo_not_full_event;
 
     ATOMIC_INT blitter_busy;
+    ATOMIC_INT ge_reset;
     uint64_t blitter_time;
 
     uint8_t subsys_cntl, subsys_stat;
@@ -5955,6 +5956,22 @@ s3_trio64_getclock(int clock, void *priv)
 }
 
 static void
+s3_ge_reset(s3_t *s3)
+{
+    /* 42E8h bits 15-14 = 10b: graphics engine software reset.  The FIFO thread
+       owns the queue and the engine, so it aborts the running command, drops
+       what is queued and clears the engine state (s3_ge_reset_fifo()).  Wait
+       for it here, so that nothing the guest writes after the reset is
+       dropped with it. */
+    s3->ge_reset = 1;
+    while (s3->ge_reset) {
+        wake_fifo_thread(s3);
+        thread_wait_event(s3->fifo_not_full_event, 1);
+    }
+    s3_update_irqs(s3);
+}
+
+static void
 s3_accel_out(uint16_t port, uint8_t val, void *priv)
 {
     s3_t   *s3   = (s3_t *) priv;
@@ -5981,6 +5998,8 @@ s3_accel_out(uint16_t port, uint8_t val, void *priv)
             case 0x4149:
             case 0x42e9:
                 s3->accel.subsys_cntl = (s3->accel.subsys_cntl & 0xff) | (val << 8);
+                if ((val & 0xc0) == 0x80) /* bits 15-14 = 10b: graphics engine reset */
+                    s3_ge_reset(s3);
                 s3_update_irqs(s3);
                 break;
             case 0x45e8:
@@ -7275,6 +7294,8 @@ s3_accel_write(uint32_t addr, uint8_t val, void *priv)
                     break;
                 case 0x8505:
                     s3->subsys_cntl = val;
+                    if ((val & 0xc0) == 0x80) /* bits 15-14 = 10b: graphics engine reset */
+                        s3_ge_reset(s3);
                     s3_update_irqs(s3);
                     break;
                 case 0x850c:
@@ -7323,6 +7344,7 @@ s3_accel_write_w(uint32_t addr, uint16_t val, void *priv)
                 case 0x83c8:
                 case 0x83ca:
                 case 0x83d4:
+                case 0x8504:
                     s3_accel_write(addr, val, s3);
                     s3_accel_write(addr + 1, val >> 8, s3);
                     break;
@@ -7500,6 +7522,8 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
                 case 0x8504:
                     s3->subsys_stat &= ~(val & 0xff);
                     s3->subsys_cntl = (val >> 8);
+                    if ((val & 0xc000) == 0x8000) /* bits 15-14 = 10b: graphics engine reset */
+                        s3_ge_reset(s3);
                     s3_update_irqs(s3);
                     break;
 
@@ -9434,7 +9458,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 break;
 
             if (s3->accel.cmd & 0x08) { /*Radial*/
-                while (count-- && (s3->accel.ssv_len >= 0)) {
+                while (count-- && (s3->accel.ssv_len >= 0) && !s3->ge_reset) {
                     if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.cx & 0xfff), s3->accel.cy & 0xfff, clip_l, clip_r, clip_t, clip_b)) {
                         switch ((mix_dat & mix_mask) ? frgd_mix : bkgd_mix) {
                             case 0:
@@ -9548,7 +9572,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             }
 
             if (s3->accel.cmd & 0x08) { /*Radial*/
-                while (count-- && (s3->accel.sy >= 0)) {
+                while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                     if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.cx & 0xfff), s3->accel.cy & 0xfff, clip_l, clip_r, clip_t, clip_b)) {
                         switch ((mix_dat & mix_mask) ? frgd_mix : bkgd_mix) {
                             case 0:
@@ -9652,7 +9676,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                     s3->accel.temp_cnt = 16;
                 }
 
-                while (count-- && (s3->accel.sy >= 0)) {
+                while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                     if (s3->accel.b2e8_pix && s3_cpu_src(s3) && !s3->accel.temp_cnt) {
                         mix_dat >>= 16;
                         s3->accel.temp_cnt = 16;
@@ -9788,7 +9812,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 s3->accel.temp_cnt = 16;
             }
 
-            while (count-- && (s3->accel.sy >= 0)) {
+            while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                 if (s3->accel.b2e8_pix && s3_cpu_src(s3) && !s3->accel.temp_cnt) {
                     mix_dat >>= 16;
                     s3->accel.temp_cnt = 16;
@@ -9930,12 +9954,12 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
 
-                while (polygon_row(s3, &x_count)) {
+                while (!s3->ge_reset && polygon_row(s3, &x_count)) {
                     int y = s3->accel.poly_cy;
 
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
 
-                    while (x_count-- && count--) {
+                    while (!s3->ge_reset && x_count-- && count--) {
                         if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.poly_x & 0xfff), s3->accel.poly_cy & 0xfff, clip_l, clip_r, clip_t, clip_b)) {
                             switch (frgd_mix) {
                                 case 0:
@@ -10058,7 +10082,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 }
             } else {
                 s3_log("Normal blit, srcbase=%08x, dstbase=%08x, full=%04x, wrt_mask=%08x, extmultifunc0e=%03x, frgdmixval=%02x.\n", srcbase, dstbase, s3->accel.cmd, wrt_mask, s3->accel.multifunc[0x0e] & 0x180, s3->accel.frgd_mix);
-                while (count-- && (s3->accel.sy >= 0)) {
+                while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                     if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.dx), s3->accel.dy, clip_l, clip_r, clip_t, clip_b)) {
                         if (vram_mask && (s3->accel.cmd & 0x10)) {
                             READ(s3->accel.src + (s3->accel.cx * x_mul), mix_dat);
@@ -10191,7 +10215,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
             if ((s3->accel.cmd & 0x100) && !cpu_input)
                 return; /*Wait for data from CPU*/
 
-            while (count-- && (s3->accel.sy >= 0)) {
+            while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                 if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.dx), s3->accel.dy, clip_l, clip_r, clip_t, clip_b)) {
                     if (vram_mask) {
                         READ(s3->accel.src + (s3->accel.cx * x_mul), mix_dat);
@@ -10328,7 +10352,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
 
-                while (count-- && (s3->accel.sy >= 0)) {
+                while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                     if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.cx & 0xfff), s3->accel.cy & 0xfff, clip_l, clip_r, clip_t, clip_b)) {
                         src_dat = s3->accel.frgd_color;
 
@@ -10408,14 +10432,14 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 if ((s3->accel.cmd & 0x100) && !cpu_input)
                     return; /*Wait for data from CPU*/
 
-                while (polygon_row(s3, &x_count)) {
+                while (!s3->ge_reset && polygon_row(s3, &x_count)) {
                     int y = s3->accel.poly_cy;
 
                     /* The 8x8 pattern sits at PAT_X/PAT_Y, tiled on 8-pixel screen boundaries. */
                     s3->accel.src  = srcbase + (((s3->accel.pat_y + (y & 7)) * s3->width) + s3->accel.pat_x) * x_mul;
                     s3->accel.dest = dstbase + (y * s3->width * x_mul);
 
-                    while (x_count-- && count--) {
+                    while (!s3->ge_reset && x_count-- && count--) {
                         int pat_x = s3->accel.poly_x & 7;
 
                         if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.poly_x & 0xfff), s3->accel.poly_cy & 0xfff, clip_l, clip_r, clip_t, clip_b)) {
@@ -10654,7 +10678,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 }
 
                 count = 4;
-                while (count-- && (s3->accel.sy >= 0)) {
+                while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                     if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.dx), s3->accel.dy, clip_l * x_mul, clip_r * x_mul, clip_t, clip_b)) {
                         src_dat = cpu_dat & 0xff;
 
@@ -10740,7 +10764,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
                 break;
             }
 
-            while (count-- && (s3->accel.sy >= 0)) {
+            while (count-- && (s3->accel.sy >= 0) && !s3->ge_reset) {
                 if (s3_accel_clip(s3, s3_accel_clip_x(s3, s3->accel.dx), s3->accel.dy, clip_l, clip_r, clip_t, clip_b)) {
                     switch ((mix_dat & mix_mask) ? frgd_mix : bkgd_mix) {
                         case 0:
@@ -11045,6 +11069,19 @@ s3_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
     }
 }
 
+/* Graphics engine reset, on the FIFO thread: drop everything queued and clear
+   the engine state.  s3_ge_reset() waits on the CPU thread until this is done. */
+static void
+s3_ge_reset_fifo(s3_t *s3)
+{
+    s3->fifo_read_idx  = s3->fifo_write_idx;
+    s3->accel.cmd      = 0;
+    s3->force_busy     = 0;
+    s3->data_available = 0;
+    s3->subsys_stat &= ~INT_GE_BSY;
+    s3->ge_reset = 0;
+}
+
 static void
 mach64_fifo_thread(void *param)
 {
@@ -11056,8 +11093,14 @@ mach64_fifo_thread(void *param)
         thread_set_event(s3->fifo_not_full_event);
         thread_wait_event(s3->wake_fifo_thread, -1);
         thread_reset_event(s3->wake_fifo_thread);
+        if (s3->ge_reset)
+            s3_ge_reset_fifo(s3);
         s3->blitter_busy = 1;
         while (!FIFO_EMPTY) {
+            if (s3->ge_reset) {
+                s3_ge_reset_fifo(s3);
+                break;
+            }
             start_time         = plat_timer_read();
             fifo_entry_t *fifo = &s3->fifo[s3->fifo_read_idx & FIFO_MASK];
 
@@ -11156,6 +11199,7 @@ s3_reset(void *priv)
         s3_log("S3 reset done.\n");
         s3->force_busy = 0;
         s3->blitter_busy = 0;
+        s3->ge_reset       = 0;
         s3->fifo_read_idx = 0;
         s3->fifo_write_idx = 0;
         if (s3->pci)

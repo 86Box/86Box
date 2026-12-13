@@ -31,6 +31,7 @@ public:
     int currentNetCard(int i) const;
     int currentUsbMsd() const;
     int currentPcmciaCard(int s) const;
+    bool currentLptEnabled(int port) const;
 
     static Settings *settings;
 protected slots:

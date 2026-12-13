@@ -182,9 +182,7 @@ ps2_write(void *priv)
     if (dev->flags & FLAG_CTRLDAT) {
         dev->flags &= ~FLAG_CTRLDAT;
 
-        if (val == 0xff)
-            kbc_at_dev_reset(dev, 1);
-        else  switch (dev->command) {
+        switch (dev->command) {
             case 0xe8: /* set mouse resolution */
                 mouse_ps2_log("%s: Set mouse resolution [%02X]\n", dev->name, val);
                 if (val > 3) {

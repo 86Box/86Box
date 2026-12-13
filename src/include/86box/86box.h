@@ -328,6 +328,7 @@ extern void pc_full_speed(void);
 extern void pc_speed_changed(void);
 extern void pc_send_cad(void);
 extern void pc_send_cae(void);
+extern void pc_send_underscore(void);
 extern void pc_send_cab(void);
 extern void pc_run(void);
 extern void pc_start(void);

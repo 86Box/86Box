@@ -85,6 +85,10 @@ typedef struct scsi_cdrom_t {
 
     mode_sense_pages_t ms_pages_default;
     mode_sense_pages_t ms_pages_changeable;
+
+    /* Not in the common block: a disc swapped for another, see scsi_cdrom_swap_in_progress(). */
+    uint64_t           transition_start;
+    int                swap_hold;
 } scsi_cdrom_t;
 #endif
 

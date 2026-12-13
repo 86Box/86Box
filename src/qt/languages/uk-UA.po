@@ -972,6 +972,18 @@ msgstr "(немає)"
 msgid "Onboard"
 msgstr "На платі"
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Розмір"
+
 msgid "%1: no free channels"
 msgstr "%1: нема вільних каналів"
 
@@ -6287,4 +6299,10 @@ msgid "VGA passthrough"
 msgstr ""
 
 msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
 msgstr ""

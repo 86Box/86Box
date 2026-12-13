@@ -261,6 +261,8 @@ add_library(ui STATIC
 
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp
+    qt_selectableonlytreeview.cpp
+    qt_selectableonlytreeview.hpp
     qt_models_common.cpp
     qt_models_common.hpp
 
@@ -279,6 +281,9 @@ add_library(ui STATIC
 
     qt_midilcd.hpp
     qt_midilcd.cpp
+    qt_softkeyboard.hpp
+    qt_softkeyboard_layouts.cpp
+    qt_softkeyboard.cpp
 
     qt_styleoverride.cpp
     qt_styleoverride.hpp

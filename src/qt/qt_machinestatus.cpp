@@ -122,6 +122,7 @@ struct Pixmaps {
     PixmapSetEmptyActive cdr;
     PixmapSetEmptyActive cdrw;
     PixmapSetEmptyActive dvdrom;
+    PixmapSetEmptyActive dvdram;
     PixmapSetEmptyActive hd_dvdrom;
     PixmapSetEmptyActive bdrom;
     PixmapSetEmptyActive rdisk_disabled;
@@ -383,6 +384,7 @@ struct MachineStatus::States {
         pixmaps.cdr.load(QIcon(":/settings/qt/icons/cdr.ico"));
         pixmaps.cdrw.load(QIcon(":/settings/qt/icons/cdrw.ico"));
         pixmaps.dvdrom.load(QIcon(":/settings/qt/icons/dvdrom.ico"));
+        pixmaps.dvdram.load(QIcon(":/settings/qt/icons/dvdram.ico"));
         pixmaps.hd_dvdrom.load(QIcon(":/settings/qt/icons/hd_dvdrom.ico"));
         pixmaps.bdrom.load(QIcon(":/settings/qt/icons/bdrom.ico"));
         pixmaps.rdisk_disabled.normal                  = QIcon(":/settings/qt/icons/rdisk_disabled.ico").pixmap(pixmap_size);
@@ -1101,6 +1103,8 @@ MachineStatus::refresh(QStatusBar *sbar)
             d->cdrom[i].pixmaps = &d->pixmaps.bdrom;
         else if (cdrom_is_hd_dvd(t))
             d->cdrom[i].pixmaps = &d->pixmaps.hd_dvdrom;
+        else if (cdrom_is_dvdram(t))
+            d->cdrom[i].pixmaps = &d->pixmaps.dvdram;
         else if (cdrom_is_dvd(t))
             d->cdrom[i].pixmaps = &d->pixmaps.dvdrom;
         else if (cdrom_is_cdrw(t))

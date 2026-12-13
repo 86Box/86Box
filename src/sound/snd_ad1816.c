@@ -158,6 +158,11 @@ typedef struct ad1816_t {
 
 static double ad1816_input_gain_vols_4bits[16];
 
+/* Master Volume Attenuation (indirect register 14) holds a 5-bit field per
+   channel whose LSB is -1.5 dB, so all 32 codes are distinct levels from
+   0 dB down to -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34,
+   and the master volume step size in the specifications, p. 4). The full
+   field indexes the gain table. */
 static void
 ad1816_update_mastervol(void *priv)
 {
@@ -166,12 +171,12 @@ ad1816_update_mastervol(void *priv)
     if (ad1816->iregs[14] & 0x8000)
         ad1816->master_l = 0;
     else
-        ad1816->master_l = ad1816_vols_5bits[((ad1816->iregs[14] >> 8) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_l = ad1816_vols_5bits[(ad1816->iregs[14] >> 8) & 0x1f] / 65536.0;
 
     if (ad1816->iregs[14] & 0x0080)
         ad1816->master_r = 0;
     else
-        ad1816->master_r = ad1816_vols_5bits[((ad1816->iregs[14]) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_r = ad1816_vols_5bits[ad1816->iregs[14] & 0x1f] / 65536.0;
 }
 
 void
@@ -212,8 +217,9 @@ ad1816_filter_opl(void *priv, double *out_l, double *out_r)
     ad1816_t *ad1816 = (ad1816_t *) priv;
 
     ad1816_update_mastervol(ad1816);
-    *out_l *= ad1816->fm_vol_l;
-    *out_r *= ad1816->fm_vol_r;
+    /* The FM attenuation is a 16.16 fixed-point factor, 65536 = 0 dB. */
+    *out_l *= ad1816->fm_vol_l / 65536.0;
+    *out_r *= ad1816->fm_vol_r / 65536.0;
     *out_l *= ad1816->master_l;
     *out_r *= ad1816->master_r;
 
@@ -613,15 +619,18 @@ ad1816_poll(void *priv)
             default:
                 break;
         }
+        /* Voice Attenuation (indirect register 4): the full 6-bit field
+           indexes the 1.5 dB-per-code table (AD1816A SoundPort Controller
+           data sheet, p. 32). */
         if (ad1816->iregs[4] & 0x8000)
             ad1816->out_l = 0;
         else
-            ad1816->out_l = (int16_t) ((ad1816->out_l * ad1816_vols_6bits[((ad1816->iregs[4] >> 8) & 0x3f) >> 1]) >> 16);
+            ad1816->out_l = (int16_t) ((ad1816->out_l * ad1816_vols_6bits[(ad1816->iregs[4] >> 8) & 0x3f]) >> 16);
 
         if (ad1816->iregs[4] & 0x0080)
             ad1816->out_r = 0;
         else
-            ad1816->out_r = (int16_t) ((ad1816->out_r * ad1816_vols_6bits[(ad1816->iregs[4] & 0x3f) >> 1]) >> 16);
+            ad1816->out_r = (int16_t) ((ad1816->out_r * ad1816_vols_6bits[ad1816->iregs[4] & 0x3f]) >> 16);
 
         if (ad1816->count < 0) {
             ad1816->count     = ad1816->iregs[8];
@@ -914,24 +923,17 @@ ad1816_reg_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 5: /* FM Attenuation */
                     ad1816->iregs[5] = ((val << 8) | ad1816->regs[2]);
-                    /* FM has distortion problems at the highest volume setting and the Win95 driver only uses the upper
-                       16 values, currently needs a small hack to use lower volumes if the FM mixer is set too high */
+                    /* The full 6-bit field indexes the 1.5 dB-per-code
+                       table, 0 dB to -94.5 dB (AD1816A SoundPort Controller
+                       data sheet, p. 32). */
                     if (ad1816->iregs[5] & 0x8000)
                         ad1816->fm_vol_l = 0;
-                    else {
-                        if (((ad1816->iregs[5] >> 8) & 0x3F) <= 0x0F)
-                            ad1816->fm_vol_l = ad1816_vols_6bits[((ad1816->iregs[5] >> 8) & 0x3f) + 0x10];
-                        else
-                            ad1816->fm_vol_l = ad1816_vols_6bits[((ad1816->iregs[5] >> 8) & 0x3f)];
-                    }
+                    else
+                        ad1816->fm_vol_l = ad1816_vols_6bits[(ad1816->iregs[5] >> 8) & 0x3f];
                     if (ad1816->iregs[5] & 0x0080)
                         ad1816->fm_vol_r = 0;
-                    else {
-                        if ((ad1816->iregs[5] & 0x3F) <= 0x0F)
-                            ad1816->fm_vol_r = ad1816_vols_6bits[(ad1816->iregs[5] & 0x3f) + 0x10];
-                        else
-                            ad1816->fm_vol_r = ad1816_vols_6bits[(ad1816->iregs[5] & 0x3f)];
-                    }
+                    else
+                        ad1816->fm_vol_r = ad1816_vols_6bits[ad1816->iregs[5] & 0x3f];
                     break;
                 case 6: /* I2S(1) Attenuation */
                     ad1816->iregs[6] = ((val << 8) | ad1816->regs[2]);
@@ -1365,76 +1367,50 @@ ad1816_init(UNUSED(const device_t *info))
     timer_add(&ad1816->ad1816_irq_timer, ad1816_irq_poll, ad1816, 0);
 
     /* Calculate attenuation values for both the 6-bit and 5-bit volume controls */
+    /* Voice and FM attenuation: code c attenuates by 1.5 dB per step, so
+       the linear amplitude factor is 10^(-1.5 * c / 20); code 63 is
+       -94.5 dB (AD1816A SoundPort Controller data sheet, p. 32). */
     for (c = 0; c < 64; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
-        if (c & 0x20)
-            attenuation -= 48.0;
+        attenuation = -1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_6bits[c] = (int) (attenuation * 65536);
     }
 
+    /* Master volume: code c attenuates the output by 1.5 dB per step, so
+       the linear amplitude factor is 10^(-1.5 * c / 20); code 31 is
+       -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34). */
     for (c = 0; c < 32; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
+        attenuation = -1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_5bits[c] = (attenuation * 65536);
     }
 
+    /* CD and Line gain/attenuation: code 0 is +12 dB and each step is
+       -1.5 dB, so code 8 is 0 dB and code 31 is -34.5 dB; the factor is
+       the amplitude 10^(dB / 20) (AD1816A SoundPort Controller data sheet,
+       p. 34). */
     for (c = 0; c < 32; c++) {
-        attenuation = 12.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
+        attenuation = 12.0 - 1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_5bits_aux_gain[c] = (attenuation * 65536);
     }
 
+    /* ADC PGA gain: each step is +1.5 dB from 0 dB at code 0 to +22.5 dB
+       at code 15 (AD1816A SoundPort Controller data sheet, p. 35). The
+       factor is the amplitude 10^(dB / 20) and stays a fraction: rounded to
+       an integer, codes 0 to 3 would all give a factor of 1. */
     for (c = 0; c < 16; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation += 1.5;
-        if (c & 0x02)
-            attenuation += 3.0;
-        if (c & 0x04)
-            attenuation += 6.0;
-        if (c & 0x08)
-            attenuation += 12.0;
+        attenuation = 1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
-        ad1816_input_gain_vols_4bits[c] = (int) (attenuation);
+        ad1816_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ad1816;

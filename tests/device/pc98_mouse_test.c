@@ -473,6 +473,125 @@ test_keyboard(void)
     free(board.kbd_fifo);
 }
 
+static void
+test_soft_keyboard(void)
+{
+    pc98_mb_t board;
+    memset(&board, 0, sizeof(board));
+    memset(board.host_code, 0xff, sizeof(board.host_code));
+    memset(board.soft_code, 0xff, sizeof(board.soft_code));
+    board.kbd_repeat_scan     = 0xffff;
+    board.kbd_repeat_delay_ms = 500;
+    board.kbd_repeat_rate_ms  = 60;
+    board.kbd_generation      = 42;
+    board.model               = PC98_MODEL_VX;
+    board.host_keyboard_layout = PC98_HOST_KEYS_US_PC98;
+
+    device_t uart = i8251_device;
+    uart.local    = 0xff;
+    board.usart_kbd = uart.init(&uart);
+    i8251_set_status_callbacks(board.usart_kbd, &board, pc98_kbd_rxrdy, NULL, NULL);
+    const serial_device_t kbd_sd = {
+        .control_callback = pc98_kbd_control,
+        .dev_write        = pc98_kbd_dev_write,
+        .priv             = &board
+    };
+    serial_endpoint_attach_device(i8251_endpoint(board.usart_kbd), &kbd_sd);
+    /* Enable 8251 receiver */
+    usart_kbd_out(0x43, 0x00, &board);
+    usart_kbd_out(0x43, 0x00, &board);
+    usart_kbd_out(0x43, 0x00, &board);
+    usart_kbd_out(0x43, 0x40, &board);
+    usart_kbd_out(0x43, 0x5e, &board);
+    usart_kbd_out(0x43, 0x15, &board);
+
+    /* Direct PC-98 scancodes bypass host US ANSI translation. */
+    pc98_kbd_soft_key_board(&board, 0x1a, 1); /* @ */
+    pc98_kbd_soft_key_board(&board, 0x1a, 0);
+    pc98_kbd_soft_key_board(&board, 0x0c, 1); /* ^ */
+    pc98_kbd_soft_key_board(&board, 0x0c, 0);
+    CHECK(board.kbd_count == 4);
+    CHECK(board.kbd_fifo[0] == 0x1a && board.kbd_fifo[1] == 0x9a);
+    CHECK(board.kbd_fifo[2] == 0x0c && board.kbd_fifo[3] == 0x8c);
+    board.kbd_rp = board.kbd_count = 0;
+
+    /* Refcount coexistence with host keyboard: 1 make, 1 break. */
+    pc98_keyboard_host(0x1e, 1, &board); /* host A -> 0x1d */
+    pc98_kbd_soft_key_board(&board, 0x1d, 1);
+    CHECK(board.kbd_count == 1 && board.kbd_fifo[0] == 0x1d);
+    pc98_keyboard_host(0x1e, 0, &board);
+    CHECK(board.kbd_count == 1); /* still held by soft key */
+    pc98_kbd_state_t st;
+    pc98_kbd_get_state_board(&board, &st);
+    CHECK(st.active == 1 && st.is_486 == 0 && st.generation == 42);
+    CHECK(st.down[0x1d] == 1 && st.host_down[0x1d] == 0);
+    pc98_kbd_soft_key_board(&board, 0x1d, 0);
+    CHECK(board.kbd_count == 2 && board.kbd_fifo[1] == 0x9d);
+    board.kbd_rp = board.kbd_count = 0;
+
+    /* Classic VX: Right Shift maps to 0x70; Win95 keys (0x77..0x79) are ignored. */
+    pc98_kbd_soft_key_board(&board, 0x7d, 1);
+    pc98_kbd_soft_key_board(&board, 0x77, 1);
+    pc98_kbd_soft_key_board(&board, 0x78, 1);
+    pc98_kbd_soft_key_board(&board, 0x79, 1);
+    CHECK(board.kbd_count == 1 && board.kbd_fifo[0] == 0x70);
+    pc98_kbd_soft_release_all_board(&board);
+    CHECK(board.kbd_count == 2 && board.kbd_fifo[1] == 0xf0);
+    board.kbd_rp = board.kbd_count = 0;
+
+    /* 486 BX4 in mode 3 (95h 03h): separate RShift (0x7d) & Win/App even with US layout. */
+    board.model    = PC98_MODEL_BX4;
+    board.kbd_leds = 0x0c; /* CAPS + KANA */
+    pc98_kbd_command(&board, 0x95);
+    pc98_kbd_command(&board, 0x03);
+    board.kbd_rp = board.kbd_count = 0;
+    pc98_kbd_soft_key_board(&board, 0x7d, 1);
+    pc98_kbd_soft_key_board(&board, 0x77, 1);
+    pc98_kbd_soft_key_board(&board, 0x79, 1);
+    CHECK(board.kbd_count == 3);
+    CHECK(board.kbd_fifo[0] == 0x7d && board.kbd_fifo[1] == 0x77 && board.kbd_fifo[2] == 0x79);
+    pc98_kbd_get_state_board(&board, &st);
+    CHECK(st.is_486 == 1 && st.leds == 0x0c && st.ext_mode == 3);
+    CHECK(st.down[0x7d] == 1 && st.down[0x77] == 1 && st.down[0x79] == 1);
+
+    /* Keyboard reset returns to mode 0; releasing 0x7d still breaks 0x7d cleanly. */
+    pc98_kbd_clear(&board);
+    board.kbd_rp = board.kbd_count = 0;
+    pc98_kbd_soft_key_board(&board, 0x7d, 0);
+    CHECK(board.kbd_code_users[0x7d] == 0);
+    CHECK(board.kbd_count == 1 && board.kbd_fifo[0] == 0xfd);
+    pc98_kbd_soft_release_all_board(&board);
+    board.kbd_rp = board.kbd_count = 0;
+
+    /* Soft-key repeat works even when keyboard_repeat_mode == KEYBOARD_REPEAT_HOST. */
+    int saved_repeat_mode = keyboard_repeat_mode;
+    keyboard_repeat_mode  = KEYBOARD_REPEAT_HOST;
+    pc98_kbd_soft_key_board(&board, 0x10, 1); /* Q */
+    CHECK(board.kbd_repeat_scan == (PC98_KBD_REPEAT_SOFT | 0x10u));
+    CHECK(board.kbd_repeat_ticks > 0);
+    board.kbd_rp = board.kbd_count = 0;
+    board.kbd_repeat_ticks         = 1;
+    board.kbd_repeat_wait_us       = 0;
+    pc98_kbd_tick(&board);
+    /* First byte (break 0x90) is immediately drained into the 8251; make 0x10 remains queued. */
+    CHECK(usart_kbd_in(0x41, &board) == 0x90);
+    CHECK(board.kbd_count == 1 && board.kbd_fifo[board.kbd_rp] == 0x10);
+    pc98_kbd_soft_key_board(&board, 0x10, 0);
+    keyboard_repeat_mode = saved_repeat_mode;
+
+    /* Release-all does not disturb host-held keys. */
+    board.kbd_rp = board.kbd_count = 0;
+    pc98_keyboard_host(0x1f, 1, &board); /* host S -> 0x1e */
+    pc98_kbd_soft_key_board(&board, 0x20, 1); /* soft F */
+    pc98_kbd_soft_release_all_board(&board);
+    pc98_kbd_get_state_board(&board, &st);
+    CHECK(st.host_down[0x1e] == 1 && st.down[0x1e] == 1 && st.down[0x20] == 0);
+    pc98_keyboard_host(0x1f, 0, &board);
+
+    uart.close(board.usart_kbd);
+    free(board.kbd_fifo);
+}
+
 int
 main(void)
 {
@@ -498,6 +617,7 @@ main(void)
     pc98_pit_irq(0, 1, NULL);
 
     test_keyboard();
+    test_soft_keyboard();
 
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));

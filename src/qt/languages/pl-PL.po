@@ -965,6 +965,18 @@ msgstr "(żaden)"
 msgid "Onboard"
 msgstr "Wbudowany"
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Rozmiar"
+
 msgid "%1: no free channels"
 msgstr "%1: brak wolnych gniazd"
 
@@ -6311,4 +6323,10 @@ msgid "VGA passthrough"
 msgstr ""
 
 msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
 msgstr ""

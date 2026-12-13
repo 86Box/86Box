@@ -1787,6 +1787,12 @@ hdd_image_get_sector_size(uint8_t id)
 }
 
 int
+hdd_image_is_loaded(uint8_t id)
+{
+    return hdd_images[id].loaded;
+}
+
+int
 hdd_image_is_read_only(uint8_t id)
 {
     return hdd_images[id].read_only ? 1 : 0;
