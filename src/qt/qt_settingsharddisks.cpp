@@ -47,6 +47,7 @@ extern "C" {
 #include "ui_qt_settingsharddisks.h"
 
 #include "qt_harddrive_common.hpp"
+#include "qt_drive_list.hpp"
 #include "qt_settings_bus_tracking.hpp"
 #include "qt_preferences.hpp"
 #include "qt_defs.hpp"
@@ -173,6 +174,7 @@ SettingsHarddisks::addRow(void *priv, int slot)
         model->setData(filenameIndex, fileName);
 
     model->setData(filenameIndex, fileName, Qt::UserRole);
+    model->setData(filenameIndex, fileName, Qt::ToolTipRole);
     model->setData(filenameIndex, QString::fromUtf8(hd->qcow2_data_file), DataQcow2DataFile);
     model->setData(filenameIndex, QString::fromUtf8(hd->vhd_parent), DataParent);
     model->setData(busIndex, hd->safe_writes ? 1 : 0, DataSafeWrites);
@@ -337,6 +339,7 @@ SettingsHarddisks::regroup()
             }
             header = headerRow.first();
             header->setText(groups.title(disk.group));
+            header->setIcon(Harddrives::controllerIcon(disk.item->data(DataBus).toInt(), groups.unowned(disk.group)));
             QFont font = header->font();
             font.setBold(true);
             header->setFont(font);
@@ -401,16 +404,24 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     model = new QStandardItemModel(0, 5, this);
     model->setHeaderData(ColumnBus, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(ColumnFilename, Qt::Horizontal, tr("File"));
-    model->setHeaderData(ColumnGeometry, Qt::Horizontal, tr("Geometry"));
+    model->setHeaderData(ColumnGeometry, Qt::Horizontal, tr("C/H/S"));
     model->setHeaderData(ColumnSize, Qt::Horizontal, tr("Size"));
     model->setHeaderData(ColumnSpeed, Qt::Horizontal, tr("Model"));
     ui->treeView->setModel(model);
-    /* The model shows in the box below; the column only keeps it with the
-       disk. */
-    ui->treeView->setColumnHidden(ColumnSpeed, true);
     ui->treeView->setItemDelegateForColumn(ColumnSize, new SizeDelegate(ui->treeView));
     ui->treeView->header()->setStretchLastSection(false);
     ui->treeView->header()->setSectionResizeMode(ColumnFilename, QHeaderView::Stretch);
+
+    ui->pushButtonConfigure->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
+    ui->horizontalLayout_2->insertStretch(2);
+    Harddrives::setupDriveView(ui->treeView, ui->hdControls, ui->horizontalLayout_2, ui->pushButtonRemove,
+                               [this](int) {
+                                   return [this] {
+                                       regroup();
+                                       onTableRowChanged(currentDisk());
+                                       emit driveChannelChanged();
+                                   };
+                               }, DEV_HDD, ui->pushButtonNew, ui->pushButtonExisting);
 
     org_rows = 0;
     for (int i = 0; i < HDD_NUM; i++) {

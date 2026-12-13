@@ -271,6 +271,8 @@ Settings::ensurePage(int index)
 
                 connect(machine, &SettingsMachine::currentMachineChanged, floppyCdrom,
                         &SettingsFloppyCDROM::onCurrentMachineChanged);
+                connect(floppyCdrom, &SettingsFloppyCDROM::floppyChannelChanged, otherRemovable,
+                        &SettingsOtherRemovable::reloadBusChannels_Tape);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, harddisks,
                         &SettingsHarddisks::reloadBusChannels);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, otherRemovable,
