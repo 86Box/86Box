@@ -164,7 +164,14 @@ Harddrives::lptBridgeName(int bridge)
 bool
 Harddrives::lptPortEnabled(int port)
 {
-    return (port >= 0) && (port < PARALLEL_MAX) && lpt_ports[port].enabled;
+    if ((port < 0) || (port >= PARALLEL_MAX))
+        return false;
+
+    /* As the Ports page has it now, before it is saved. */
+    if (Settings::settings != nullptr)
+        return Settings::settings->currentLptEnabled(port);
+
+    return lpt_ports[port].enabled > 0;
 }
 
 /**
@@ -309,7 +316,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             model->setData(idx, port | (bridge << 2), Qt::UserRole);
             auto *channelItem = qobject_cast<QStandardItemModel *>(model)->item(i);
             if (channelItem)
-                channelItem->setEnabled(!channelsInUse.contains(port) && lpt_ports[port].enabled &&
+                channelItem->setEnabled(!channelsInUse.contains(port) && lptPortEnabled(port) &&
                                         ((lptBridges != LptBridgesCdrom) || cdrom_lpt_bridge_valid(bridge)));
         }
         return;
@@ -333,7 +340,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
         auto       *channelItem  = channelModel->item(i);
         if (channelItem) {
             bool enabled = !channelsInUse.contains(i);
-            if ((bus == TAPE_BUS_LPT) && (i < PARALLEL_MAX) && !lpt_ports[i].enabled)
+            if ((bus == TAPE_BUS_LPT) && !lptPortEnabled(i))
                 enabled = false;
             if (is_ide && !owners[i >> 1].onboard && (owners[i >> 1].device == nullptr))
                 enabled = false;
