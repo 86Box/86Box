@@ -2604,23 +2604,8 @@ msgstr "%1 (άξονας X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (άξονας Y)"
 
-msgid "PCI devices"
-msgstr "Συσκευές PCI"
-
-msgid "No PCI devices."
-msgstr "Καμία συσκευή PCI."
-
-msgid "MCA devices"
-msgstr "Συσκευές MCA"
-
-msgid "No MCA devices."
-msgstr "Καμία συσκευή MCA."
-
-msgid "EISA devices"
-msgstr "Συσκευές EISA"
-
-msgid "No EISA devices."
-msgstr "Καμία συσκευή EISA."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

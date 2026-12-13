@@ -2516,23 +2516,8 @@ msgstr "%1 (eix X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (eix Y)"
 
-msgid "PCI devices"
-msgstr "Dispositius PCI"
-
-msgid "No PCI devices."
-msgstr "Cap dispositiu PCI."
-
-msgid "MCA devices"
-msgstr "Dispositius MCA"
-
-msgid "No MCA devices."
-msgstr "Cap dispositiu MCA."
-
-msgid "EISA devices"
-msgstr "Dispositius EISA"
-
-msgid "No EISA devices."
-msgstr "Cap dispositiu EISA."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

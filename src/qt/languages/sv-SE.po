@@ -2549,23 +2549,8 @@ msgstr "%1 (X-axeln)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y-axeln)"
 
-msgid "PCI devices"
-msgstr "PCI-enheter"
-
-msgid "No PCI devices."
-msgstr "Inga PCI-enheter."
-
-msgid "MCA devices"
-msgstr "MCA-enheter"
-
-msgid "No MCA devices."
-msgstr "Inga MCA-enheter."
-
-msgid "EISA devices"
-msgstr "EISA-enheter"
-
-msgid "No EISA devices."
-msgstr "Inga EISA-enheter."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

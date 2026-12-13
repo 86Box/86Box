@@ -2513,23 +2513,8 @@ msgstr "1（X軸）"
 msgid "%1 (Y axis)"
 msgstr "1（Y軸）"
 
-msgid "PCI devices"
-msgstr "PCIデバイス"
-
-msgid "No PCI devices."
-msgstr "PCIデバイスはありません。"
-
-msgid "MCA devices"
-msgstr "MCAデバイス"
-
-msgid "No MCA devices."
-msgstr "MCAデバイスはありません。"
-
-msgid "EISA devices"
-msgstr "EISAデバイス"
-
-msgid "No EISA devices."
-msgstr "EISAデバイスはありません。"
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

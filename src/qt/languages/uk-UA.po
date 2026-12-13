@@ -2608,23 +2608,8 @@ msgstr "%1 (вісь X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (вісь Y)"
 
-msgid "PCI devices"
-msgstr "Пристрої PCI"
-
-msgid "No PCI devices."
-msgstr "Ніяких пристроїв PCI."
-
-msgid "MCA devices"
-msgstr "Пристрої MCA"
-
-msgid "No MCA devices."
-msgstr "Ніяких пристроїв MCA."
-
-msgid "EISA devices"
-msgstr "Пристрої EISA"
-
-msgid "No EISA devices."
-msgstr "Ніяких пристроїв EISA."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

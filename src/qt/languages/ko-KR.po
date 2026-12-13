@@ -2574,23 +2574,8 @@ msgstr "1(X 축)"
 msgid "%1 (Y axis)"
 msgstr "1(Y 축)"
 
-msgid "PCI devices"
-msgstr "PCI 장치"
-
-msgid "No PCI devices."
-msgstr "PCI 장치가 없습니다."
-
-msgid "MCA devices"
-msgstr "MCA 장치"
-
-msgid "No MCA devices."
-msgstr "MCA 장치가 없습니다."
-
-msgid "EISA devices"
-msgstr "EISA 장치"
-
-msgid "No EISA devices."
-msgstr "EISA 장치가 없습니다."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

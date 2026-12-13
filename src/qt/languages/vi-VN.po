@@ -2516,23 +2516,8 @@ msgstr "%1 (trục x)"
 msgid "%1 (Y axis)"
 msgstr "%1 (trục y)"
 
-msgid "PCI devices"
-msgstr "Thiết bị PCI"
-
-msgid "No PCI devices."
-msgstr "Không có thiết bị PCI."
-
-msgid "MCA devices"
-msgstr "Thiết bị MCA"
-
-msgid "No MCA devices."
-msgstr "Không có thiết bị MCA."
-
-msgid "EISA devices"
-msgstr "Thiết bị EISA"
-
-msgid "No EISA devices."
-msgstr "Không có thiết bị EISA."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""

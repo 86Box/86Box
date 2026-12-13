@@ -2619,23 +2619,8 @@ msgstr "%1 (osa X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (osa Y)"
 
-msgid "PCI devices"
-msgstr "Zařízení PCI"
-
-msgid "No PCI devices."
-msgstr "Žádná zařízení PCI."
-
-msgid "MCA devices"
-msgstr "Zařízení MCA"
-
-msgid "No MCA devices."
-msgstr "Žádná zařízení MCA."
-
-msgid "EISA devices"
-msgstr "Zařízení EISA"
-
-msgid "No EISA devices."
-msgstr "Žádná zařízení EISA."
+msgid "No devices."
+msgstr ""
 
 msgid "Expansion bus devices"
 msgstr ""
