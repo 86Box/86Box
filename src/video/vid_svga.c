@@ -208,6 +208,8 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
 
     switch (addr) {
         case 0x2ea:
+            if (dev->dac_mask != val)
+                ibm8514_redraw(svga);
             dev->dac_mask = val;
             break;
         case 0x2eb:
@@ -222,7 +224,7 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
         case 0x2ed:
-            svga->fullchange = svga->monitor->mon_changeframecount;
+            ibm8514_redraw(svga);
             switch (dev->dac_pos) {
                 case 0:
                     dev->dac_r = val;
