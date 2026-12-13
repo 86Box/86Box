@@ -167,6 +167,34 @@ Harddrives::lptPortEnabled(int port)
     return (port >= 0) && (port < PARALLEL_MAX) && lpt_ports[port].enabled;
 }
 
+/**
+ * @brief Formats a channel's number on its bus.
+ *
+ * @return "0:1" on IDE, MFM/RLL, SASI, XTA and ESDI, "0:01" on SCSI, and
+ *         "0:3" on the Hitachi, Panasonic/MKE and FDC buses.
+ */
+static QString
+channelNumber(int bus, int channel)
+{
+    switch (bus) {
+        case HDD_BUS_SCSI:
+            return QString("%1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_MKE:
+        case TAPE_BUS_FDC:
+            return QString("%1:%2").arg(channel >> 2).arg(channel & 3);
+        default:
+            return QString("%1:%2").arg(channel >> 1).arg(channel & 1);
+    }
+}
+
+/** @brief The IDE board or SCSI bus a channel is on, as ownerName() takes it. */
+static int
+channelBoard(int bus, int channel)
+{
+    return (bus == HDD_BUS_SCSI) ? (channel >> 4) : (channel >> 1);
+}
+
 void
 Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusTracking *sbt, int lptBridges)
 {
@@ -175,7 +203,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     int        busRows         = 0;
     int        shifter         = 1;
     int        orer            = 1;
-    int        subChannelWidth = 1;
     QList<int> busesToCheck;
     QList<int> channelsInUse;
     bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
@@ -221,7 +248,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             /* The buses something has, at least the first. */
             owned           = scsiPlan(owners);
             busRows         = ((owned > 0) ? owned : 1) * SCSI_ID_MAX;
-            subChannelWidth = 2;
             busesToCheck.append(HDD_BUS_SCSI);
             break;
         case CDROM_BUS_HITACHI:
@@ -279,7 +305,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             const int bridge = i % HDD_LPT_BRIDGES;
             auto      idx    = model->index(i, 0);
 
-            model->setData(idx, QString("LPT%1 (%2)").arg(port + 1).arg(lptBridgeName(bridge)));
+            model->setData(idx, lptChannelName(port | (bridge << 2)));
             model->setData(idx, port | (bridge << 2), Qt::UserRole);
             auto *channelItem = qobject_cast<QStandardItemModel *>(model)->item(i);
             if (channelItem)
@@ -293,17 +319,15 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     for (int i = 0; i < busRows; ++i) {
         auto idx = model->index(i, 0);
         if (bus == TAPE_BUS_LPT)
-            model->setData(idx, QString("LPT%1").arg(i + 1));
+            model->setData(idx, channelName(bus, i));
         else if (bus == HDD_BUS_SASI)
             model->setData(idx, QString("Unit %1").arg(i));
-        else if (is_ide)
-            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
-        else if (is_scsi)
-            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
-        else if (is_hdc)
-            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
+        else if (is_ide || is_scsi || is_hdc)
+            model->setData(idx, QString("%1 (%2)").arg(channelNumber(bus, i),
+                                                       ownerName(channelBoard(bus, i), owners, owned,
+                                                                 is_ide ? conflicts : nullptr, is_ide ? conflictCount : 0)));
         else
-            model->setData(idx, QString("%1:%2").arg(i >> shifter).arg(i & orer, subChannelWidth, 10, QChar('0')));
+            model->setData(idx, channelNumber(bus, i));
         model->setData(idx, ((i >> shifter) << shifter) | (i & orer), Qt::UserRole);
         const auto *channelModel = qobject_cast<QStandardItemModel *>(model);
         auto       *channelItem  = channelModel->item(i);
@@ -333,110 +357,93 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     }
 }
 
-QString
-Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
+/**
+ * @brief Names the owner of a channel's board or bus, without brackets.
+ *
+ * @return The owner's name, or an empty string on a bus without owners or
+ *         for CHANNEL_NONE.
+ */
+static QString
+channelOwnerName(int bus, int channel)
 {
-    QString busName;
+    bus_owner_t owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    int         owned;
+
     switch (bus) {
-        case HDD_BUS_DISABLED:
-            busName = QString(QObject::tr("Disabled"));
-            break;
-        case HDD_BUS_MFM: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
-
-            busName = QString("MFM/RLL %1:%2 (%3)").arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
-            break;
-        }
-        case HDD_BUS_SASI: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
-
-            busName = QString("SASI %1:%2 (%3)").arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
-            break;
-        }
+        case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
         case HDD_BUS_XTA:
-        case HDD_BUS_ESDI: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
-
-            busName = QString("%1 %2:%3 (%4)").arg((bus == HDD_BUS_XTA) ? "XTA" : "ESDI")
-                          .arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
+        case HDD_BUS_ESDI:
+            owned = Harddrives::hdcPlan(owners, bus);
             break;
-        }
         case HDD_BUS_IDE:
-        case HDD_BUS_ATAPI: {
-            bus_owner_t owners[IDE_BUS_MAX];
-            const int   owned = idePlan(owners);
-
-            busName = QString("%1 %2:%3 (%4)").arg((bus == HDD_BUS_IDE) ? "IDE" : "ATAPI")
-                          .arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, owners, owned));
+        case HDD_BUS_ATAPI:
+            owned = Harddrives::idePlan(owners);
             break;
-        }
-        case HDD_BUS_SCSI: {
-            bus_owner_t owners[SCSI_BUS_MAX];
-            const int   owned = scsiPlan(owners);
-
-            busName = QString("SCSI %1:%2 (%3)").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'))
-                          .arg(ownerName(channel >> 4, owners, owned));
+        case HDD_BUS_SCSI:
+            owned = Harddrives::scsiPlan(owners);
             break;
-        }
-        case CDROM_BUS_PHILIPS:
-            busName = QString("Philips/LMS");
-            break;
-        case CDROM_BUS_SONY:
-            busName = "Sony";
-            break;
-        case CDROM_BUS_CM100:
-            busName = QString("Philips CM-100/CM-153");
-            break;
-        case CDROM_BUS_MITSUMI:
-            busName = QString("Mitsumi");
-            break;
-        case CDROM_BUS_HITACHI:
-            busName = QString("Hitachi (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case CDROM_BUS_MKE:
-            busName = QString("Panasonic/MKE (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case TAPE_BUS_FDC:
-            busName = QString("FDC (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case TAPE_BUS_LPT:
-            busName = QString("LPT%1").arg(channel + 1);
-            break;
+        default:
+            return QString();
     }
 
-    return busName;
+    return Harddrives::ownerName(channelBoard(bus, channel), owners, owned);
 }
 
 QString
 Harddrives::channelName(uint8_t bus, uint8_t channel)
 {
     switch (bus) {
+        case HDD_BUS_DISABLED:
+            return QObject::tr("Disabled");
         case HDD_BUS_MFM:
-            return QString("MFM/RLL %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("MFM/RLL %1").arg(channelNumber(bus, channel));
         case HDD_BUS_SASI:
-            return QString("SASI %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("SASI %1").arg(channelNumber(bus, channel));
         case HDD_BUS_XTA:
-            return QString("XTA %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("XTA %1").arg(channelNumber(bus, channel));
         case HDD_BUS_ESDI:
-            return QString("ESDI %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("ESDI %1").arg(channelNumber(bus, channel));
         case HDD_BUS_IDE:
-            return QString("IDE %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("IDE %1").arg(channelNumber(bus, channel));
         case HDD_BUS_ATAPI:
-            return QString("ATAPI %1:%2").arg(channel >> 1).arg(channel & 1);
+            return QString("ATAPI %1").arg(channelNumber(bus, channel));
         case HDD_BUS_SCSI:
-            return QString("SCSI %1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+            return QString("SCSI %1").arg(channelNumber(bus, channel));
         case HDD_BUS_LPT:
             return QString("LPT%1").arg((channel & 3) + 1);
+        case CDROM_BUS_PHILIPS:
+            return QString("Philips/LMS");
+        case CDROM_BUS_SONY:
+            return QString("Sony");
+        case CDROM_BUS_CM100:
+            return QString("Philips CM-100/CM-153");
+        case CDROM_BUS_MITSUMI:
+            return QString("Mitsumi");
+        case CDROM_BUS_HITACHI:
+            return QString("Hitachi (%1)").arg(channelNumber(bus, channel));
+        case CDROM_BUS_MKE:
+            return QString("Panasonic/MKE (%1)").arg(channelNumber(bus, channel));
+        case TAPE_BUS_FDC:
+            return QString("FDC (%1)").arg(channelNumber(bus, channel));
         default:
-            return BusChannelName(bus, channel);
+            return QString();
     }
+}
+
+QString
+Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
+{
+    const QString name  = channelName(bus, channel);
+    const QString owner = channelOwnerName(bus, channel);
+
+    return owner.isEmpty() ? name : QString("%1 (%2)").arg(name, owner);
+}
+
+QString
+Harddrives::lptChannelName(uint8_t channel)
+{
+    return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(lptBridgeName(channel >> 2));
 }
 
 /* The owner of each IDE board for what the settings hold now: the machine,

@@ -29,8 +29,23 @@ bool                        lptPortEnabled(int port);
 void                        populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel = -1);
 const char                 *scsiBusOwnerInternalName(int channel);
 QString                     BusChannelName(uint8_t bus, uint8_t channel);
-/* A hard disk bus and channel without the owner's name, as in "IDE 0:1". */
+/**
+ * @brief Names a bus and channel without the channel's owner.
+ *
+ * BusChannelName() adds the owner in brackets, as in "IDE 0:1 (Onboard)".
+ *
+ * @param bus     Bus type: HDD_BUS_*, CDROM_BUS_* or TAPE_BUS_*.
+ * @param channel Channel on that bus, or CHANNEL_NONE.
+ * @return The name, as in "IDE 0:1", or the bus alone for CHANNEL_NONE.
+ */
 QString                     channelName(uint8_t bus, uint8_t channel);
+/**
+ * @brief Names a parallel port channel together with its bridge.
+ *
+ * @param channel The port in bits 0-1, the bridge above them.
+ * @return The name, as in "LPT1 (OnSpec 90c26)".
+ */
+QString                     lptChannelName(uint8_t channel);
 int                         idePlan(bus_owner_t *owners, ide_conflict_t *conflicts = nullptr, int *conflictCount = nullptr);
 int                         scsiPlan(bus_owner_t *owners);
 /* The controller of an MFM/RLL, XTA or ESDI bus; the return is 1 with one, else 0. */

@@ -73,7 +73,7 @@ static QString
 cdromChannelName(uint8_t bus, uint8_t channel)
 {
     if (bus == CDROM_BUS_LPT)
-        return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(Harddrives::lptBridgeName(channel >> 2));
+        return Harddrives::lptChannelName(channel);
 
     return Harddrives::BusChannelName(bus, channel);
 }

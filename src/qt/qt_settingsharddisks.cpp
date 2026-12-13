@@ -111,18 +111,16 @@ normalize_hd_list()
 }
 #endif
 
-static QString
-busChannelName(uint8_t bus, uint8_t channel)
-{
-    /* The controller, or the bridge on a parallel port, is named on the
-       group row. */
-    return Harddrives::channelName(bus, channel);
-}
-
+/**
+ * @brief Names a drive's channel without its owner.
+ *
+ * The controller, or the bridge on a parallel port, is named on the group
+ * row instead.
+ */
 static QString
 busChannelName(const QModelIndex &idx)
 {
-    return busChannelName(idx.data(DataBus).toUInt(), idx.data(DataBusChannel).toUInt());
+    return Harddrives::channelName(idx.data(DataBus).toUInt(), idx.data(DataBusChannel).toUInt());
 }
 
 /* The channel of the list: on bus LPT the port and, above it, the bridge. */
@@ -151,7 +149,7 @@ SettingsHarddisks::addRow(void *priv, int slot)
     model->insertRow(row);
 
     auto    busIndex = model->index(row, ColumnBus);
-    QString busName  = busChannelName(hd->bus_type, listChannel(hd));
+    QString busName  = Harddrives::channelName(hd->bus_type, listChannel(hd));
     model->setData(busIndex, busName);
     model->setData(busIndex, hard_disk_icon, Qt::DecorationRole);
     model->setData(busIndex, hd->bus_type, DataBus);
