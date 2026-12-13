@@ -756,12 +756,22 @@ SettingsHarddisks::on_pushButtonRemove_clicked()
     const uint8_t channel = model->data(col, DataBusChannelPrevious).toUInt();
     if (channel != CHANNEL_NONE)
         Harddrives::busTrackClass->device_track(0, DEV_HDD, model->data(col, DataBus).toInt(), channel);
-    ic[idx.row()] = 0;
-    ih[idx.row()] = 0;
-    is[idx.row()] = 0;
-    ia[idx.row()] = 0;
-    ib[idx.row()] = 0;
-    model->removeRow(idx.row());
+    /* Shift the per-row values of the following disks up by one, so that
+       they stay in step with the model rows. */
+    const int row = idx.row();
+    for (int i = row; i < (HDD_NUM - 1); i++) {
+        ic[i] = ic[i + 1];
+        ih[i] = ih[i + 1];
+        is[i] = is[i + 1];
+        ia[i] = ia[i + 1];
+        ib[i] = ib[i + 1];
+    }
+    ic[HDD_NUM - 1] = 0;
+    ih[HDD_NUM - 1] = 0;
+    is[HDD_NUM - 1] = 0;
+    ia[HDD_NUM - 1] = 0;
+    ib[HDD_NUM - 1] = 0;
+    model->removeRow(row);
     ui->pushButtonNew->setEnabled(true);
     ui->pushButtonExisting->setEnabled(true);
     for (int i = 0; i < ui->treeView->model()->columnCount(); i++)
