@@ -45,6 +45,8 @@
     <property name="title">
      <string>&amp;View</string>
     </property>
+    <addaction name="actionWelcome"/>
+    <addaction name="separator"/>
     <addaction name="actionHide_tool_bar"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
@@ -204,6 +206,10 @@
    <property name="iconText">
     <string>New machine</string>
    </property>
+  </action>
+  <action name="actionWelcome">
+   <property name="checkable"><bool>true</bool></property>
+   <property name="text"><string>&amp;Welcome screen</string></property>
   </action>
   <action name="actionHide_tool_bar">
    <property name="checkable">

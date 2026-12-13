@@ -419,6 +419,7 @@ illegal_chars:
     }
 
     // Connect double-click to start VM
+    connect(ui->listView, &QListView::clicked, this, &VMManagerMain::machineChosen);
     connect(ui->listView, &QListView::doubleClicked, this, &VMManagerMain::startButtonPressed);
 
     // Connect Enter key to start VM
@@ -427,7 +428,9 @@ illegal_chars:
 
     // Load and apply settings
     loadSettings();
-    ui->splitter->setSizes({ ui->detailsArea->width(), (ui->listView->minimumWidth() * 2) });
+    const int listWidth = ui->listView->minimumWidth() * 2;
+    ui->splitter->setSizes({ listWidth, qMax(listWidth, width() - listWidth) });
+    ui->splitter->setStretchFactor(1, 1);
 
     // Set up search bar
     connect(ui->searchBar, &QLineEdit::textChanged, this, &VMManagerMain::searchSystems);
@@ -516,6 +519,24 @@ VMManagerMain::reload()
 }
 
 void
+VMManagerMain::setWelcomePage(QWidget *page)
+{
+    ui->pages->addWidget(page);
+}
+
+void
+VMManagerMain::showWelcome(bool visible)
+{
+    ui->pages->setCurrentIndex(visible ? 1 : 0);
+    if (!visible) {
+        if (!ui->listView->currentIndex().isValid() && proxy_model->rowCount() > 0)
+            ui->listView->setCurrentIndex(proxy_model->index(0, 0));
+        ui->listView->setFocus();
+    }
+    emit selectionOrStateChanged(currentSelectionIsValid() ? selected_sysconfig : nullptr);
+}
+
+void
 VMManagerMain::updateGlobalSettings()
 {
     vmm_main_window->updateSettings();
@@ -535,6 +556,8 @@ VMManagerMain::currentSelectionChanged(const QModelIndex &current,
     const auto mapped_index = proxy_model->mapToSource(current);
     selected_sysconfig      = vm_model->getConfigObjectForIndex(mapped_index);
     vm_details->updateData(selected_sysconfig);
+    if (ui->listView->hasFocus())
+        emit machineChosen();
 
     // Emit that the selection changed, include with the process state
     emit selectionOrStateChanged(selected_sysconfig);

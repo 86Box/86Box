@@ -21,10 +21,18 @@
 #include "qt_about.hpp"
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
+#include "qt_defs.hpp"
 
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QFrame>
+#include <QGridLayout>
+#include <QLabel>
+#include <QScrollArea>
+#include <QStyle>
 #include <QStyleHints>
+#include <QToolButton>
 
 extern "C" {
 extern void config_load_global();
@@ -53,8 +61,95 @@ VMManagerMainWindow::
     setWindowTitle(tr("%1 VM Manager").arg(EMU_NAME));
     setCentralWidget(vmm);
 
+    // Keep the search box and machine list in their usual places.
+    auto *welcome = new QScrollArea;
+    welcome->setObjectName("welcomePage");
+    welcome->setWidgetResizable(true);
+    welcome->setFrameShape(QFrame::NoFrame);
+    auto *body = new QWidget;
+    welcome->setWidget(body);
+    vmm->setWelcomePage(welcome);
+
+    auto *content = new QGridLayout(body);
+    content->setContentsMargins(28, 28, 28, 18);
+    content->setHorizontalSpacing(12);
+    content->setVerticalSpacing(8);
+    content->setColumnStretch(1, 1);
+    auto *logo = new QLabel;
+    logo->setPixmap(QIcon(EMU_ICON_PATH).pixmap(32, 32));
+    content->addWidget(logo, 0, 0);
+    auto *heading = new QLabel;
+    QFont titleFont = font();
+    if (titleFont.pointSizeF() > 0)
+        titleFont.setPointSizeF(1.8 * titleFont.pointSizeF());
+    else
+        titleFont.setPixelSize(qRound(1.8 * titleFont.pixelSize()));
+    titleFont.setBold(true);
+    heading->setFont(titleFont);
+    content->addWidget(heading, 0, 1);
+    auto *intro = new QLabel;
+    intro->setWordWrap(true);
+    content->addWidget(intro, 1, 1);
+    content->setRowMinimumHeight(2, 8);
+
+    auto addCommand = [content](int row, const QIcon &icon, const char *name) {
+        auto *button = new QToolButton;
+        button->setObjectName(name);
+        button->setAutoRaise(true);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setIconSize(QSize(24, 24));
+        button->setIcon(icon);
+        content->addWidget(button, row, 1, Qt::AlignLeft);
+        return button;
+    };
+    auto *create = addCommand(3, ui->actionNew_Machine->icon(), "welcomeNew");
+    auto *browse = addCommand(4, QIcon(":/settings/qt/icons/machine.ico"), "welcomeMachines");
+    auto *prefs = addCommand(5, ui->actionSettings->icon(), "welcomePreferences");
+    auto *rule = new QFrame;
+    rule->setFrameShape(QFrame::HLine);
+    rule->setFrameShadow(QFrame::Sunken);
+    content->addWidget(rule, 6, 1);
+    auto *docs = addCommand(7, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
+    auto *about = addCommand(8, QIcon(EMU_ICON_PATH), "welcomeAbout");
+    content->setRowStretch(9, 1);
+    auto *startup = new QCheckBox;
+    startup->setObjectName("welcomeStartup");
+    content->addWidget(startup, 10, 0, 1, 2);
+    const auto translateWelcome = [=] {
+        heading->setText(tr("Welcome to %1").arg(EMU_NAME));
+        intro->setText(tr("Create a new machine or select one from the list. Double-click a machine to start it."));
+        create->setText(ui->actionNew_Machine->text());
+        browse->setText(tr("Show machine details"));
+        prefs->setText(ui->actionPreferences->text());
+        docs->setText(ui->actionDocumentation->text());
+        about->setText(ui->actionAbout_86Box->text());
+        startup->setText(tr("Show this screen on startup"));
+    };
+    translateWelcome();
+    connect(this, &VMManagerMainWindow::languageUpdated, this, translateWelcome);
+    connect(ui->actionWelcome, &QAction::toggled, this, [=](bool visible) {
+        vmm->showWelcome(visible);
+        if (visible)
+            create->setFocus();
+    });
+    connect(vmm, &VMManagerMain::machineChosen, this, [this] { ui->actionWelcome->setChecked(false); });
+    connect(create, &QToolButton::clicked, ui->actionNew_Machine, &QAction::trigger);
+    connect(browse, &QToolButton::clicked, this, [this] { ui->actionWelcome->setChecked(false); });
+    connect(prefs, &QToolButton::clicked, ui->actionPreferences, &QAction::trigger);
+    connect(docs, &QToolButton::clicked, ui->actionDocumentation, &QAction::trigger);
+    connect(about, &QToolButton::clicked, ui->actionAbout_86Box, &QAction::trigger);
+    VMManagerConfig startConfig(VMManagerConfig::ConfigType::General);
+    startup->setChecked(startConfig.getStringValue("show_welcome") != "0");
+    connect(startup, &QCheckBox::toggled, this, [](bool enabled) {
+        VMManagerConfig(VMManagerConfig::ConfigType::General).setStringValue("show_welcome", enabled ? "1" : "0");
+    });
+
     // Set up the buttons
-    connect(ui->actionNew_Machine, &QAction::triggered, vmm, &VMManagerMain::newMachineWizard);
+    connect(ui->actionNew_Machine, &QAction::triggered, this, [this] {
+        ui->actionWelcome->setChecked(false);
+        vmm->newMachineWizard();
+    });
     connect(ui->actionStartPause, &QAction::triggered, vmm, &VMManagerMain::startButtonPressed);
     connect(ui->actionSettings, &QAction::triggered, vmm, &VMManagerMain::settingsButtonPressed);
     connect(ui->actionHard_Reset, &QAction::triggered, vmm, &VMManagerMain::restartButtonPressed);
@@ -150,6 +245,7 @@ VMManagerMainWindow::
         }
         delete config;
     }
+    ui->actionWelcome->setChecked(startup->isChecked());
 }
 
 VMManagerMainWindow::~VMManagerMainWindow()
@@ -158,7 +254,7 @@ VMManagerMainWindow::~VMManagerMainWindow()
 void
 VMManagerMainWindow::vmmStateChanged(const VMManagerSystem *sysconfig) const
 {
-    if (sysconfig == nullptr) {
+    if (sysconfig == nullptr || ui->actionWelcome->isChecked()) {
         // This doubles both as a safety check and a way to disable
         // all machine-related buttons when no machines are present
         ui->actionStartPause->setEnabled(false);

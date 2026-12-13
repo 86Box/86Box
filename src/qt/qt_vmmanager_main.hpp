@@ -48,6 +48,8 @@ public:
     ~VMManagerMain() override;
     // Used to save the current selection
     [[nodiscard]] QString getCurrentSelection() const;
+    void setWelcomePage(QWidget *page);
+    void showWelcome(bool visible);
 
     enum class ToolbarButton {
         Start,
@@ -59,6 +61,7 @@ public:
         Settings,
     };
 signals:
+    void machineChosen();
     void selectionOrStateChanged(VMManagerSystem *sysconfig);
     void updateStatusLeft(const QString &text);
     void updateStatusRight(const QString &text);
