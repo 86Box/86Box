@@ -279,7 +279,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             const int bridge = i % HDD_LPT_BRIDGES;
             auto      idx    = model->index(i, 0);
 
-            model->setData(idx, QString("LPT%1 %2").arg(port + 1).arg(lptBridgeName(bridge)));
+            model->setData(idx, QString("LPT%1 (%2)").arg(port + 1).arg(lptBridgeName(bridge)));
             model->setData(idx, port | (bridge << 2), Qt::UserRole);
             auto *channelItem = qobject_cast<QStandardItemModel *>(model)->item(i);
             if (channelItem)
@@ -297,11 +297,11 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
         else if (bus == HDD_BUS_SASI)
             model->setData(idx, QString("Unit %1").arg(i));
         else if (is_ide)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
+            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
         else if (is_scsi)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
+            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
         else if (is_hdc)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
+            model->setData(idx, QString("%1:%2 (%3)").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
         else
             model->setData(idx, QString("%1:%2").arg(i >> shifter).arg(i & orer, subChannelWidth, 10, QChar('0')));
         model->setData(idx, ((i >> shifter) << shifter) | (i & orer), Qt::UserRole);
@@ -345,7 +345,7 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             bus_owner_t owner;
             const int   owned = hdcPlan(&owner, bus);
 
-            busName = QString("MFM/RLL %1:%2 %3").arg(channel >> 1).arg(channel & 1)
+            busName = QString("MFM/RLL %1:%2 (%3)").arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, &owner, owned));
             break;
         }
@@ -353,7 +353,7 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             bus_owner_t owner;
             const int   owned = hdcPlan(&owner, bus);
 
-            busName = QString("SASI %1:%2 %3").arg(channel >> 1).arg(channel & 1)
+            busName = QString("SASI %1:%2 (%3)").arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, &owner, owned));
             break;
         }
@@ -362,7 +362,7 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             bus_owner_t owner;
             const int   owned = hdcPlan(&owner, bus);
 
-            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_XTA) ? "XTA" : "ESDI")
+            busName = QString("%1 %2:%3 (%4)").arg((bus == HDD_BUS_XTA) ? "XTA" : "ESDI")
                           .arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, &owner, owned));
             break;
@@ -372,7 +372,7 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             bus_owner_t owners[IDE_BUS_MAX];
             const int   owned = idePlan(owners);
 
-            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_IDE) ? "IDE" : "ATAPI")
+            busName = QString("%1 %2:%3 (%4)").arg((bus == HDD_BUS_IDE) ? "IDE" : "ATAPI")
                           .arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, owners, owned));
             break;
@@ -381,7 +381,7 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             bus_owner_t owners[SCSI_BUS_MAX];
             const int   owned = scsiPlan(owners);
 
-            busName = QString("SCSI %1:%2 %3").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'))
+            busName = QString("SCSI %1:%2 (%3)").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'))
                           .arg(ownerName(channel >> 4, owners, owned));
             break;
         }
@@ -552,20 +552,33 @@ deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *o
     return name;
 }
 
-/* The label for an IDE board or SCSI bus, of the count given: the owner's
-   label, or "Onboard" for the chipset's own IDE. */
+/**
+ * @brief Names the owner of an IDE board, a SCSI bus or the MFM/RLL, SASI,
+ *        XTA or ESDI bus, without brackets.
+ *
+ * @param bus           Board or bus number.
+ * @param owners        Owners from idePlan(), scsiPlan() or hdcPlan().
+ * @param count         Number of entries in owners.
+ * @param conflicts     IDE controllers left without their boards, or nullptr.
+ * @param conflictCount Number of entries in conflicts.
+ * @return The owner's label, "Onboard CMD-640" for a chip on the machine's
+ *         board, "Onboard" for the machine's own controller, or "None".
+ */
 QString
 Harddrives::ownerName(int bus, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
     if ((bus < 0) || (bus >= count))
-        return QObject::tr("(none)");
+        return QObject::tr("None");
 
     const bus_owner_t &owner = owners[bus];
 
     if (owner.device == nullptr)
-        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("(none)");
+        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("None");
 
-    return deviceLabel(owner.device, owner.instance, owner.onboard, owners, count, conflicts, conflictCount);
+    if (owner.onboard)
+        return QObject::tr("Onboard %1").arg(QString::fromUtf8((owner.device->short_name != nullptr) ? owner.device->short_name : owner.device->name));
+
+    return deviceLabel(owner.device, owner.instance, 0, owners, count, conflicts, conflictCount);
 }
 
 /* What a controller left without its IDE channels says: the boards
