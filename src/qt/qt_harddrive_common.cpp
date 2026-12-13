@@ -414,6 +414,31 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
     return busName;
 }
 
+QString
+Harddrives::channelName(uint8_t bus, uint8_t channel)
+{
+    switch (bus) {
+        case HDD_BUS_MFM:
+            return QString("MFM/RLL %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_SASI:
+            return QString("SASI %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_XTA:
+            return QString("XTA %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_ESDI:
+            return QString("ESDI %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_IDE:
+            return QString("IDE %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_ATAPI:
+            return QString("ATAPI %1:%2").arg(channel >> 1).arg(channel & 1);
+        case HDD_BUS_SCSI:
+            return QString("SCSI %1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+        case HDD_BUS_LPT:
+            return QString("LPT%1").arg((channel & 3) + 1);
+        default:
+            return BusChannelName(bus, channel);
+    }
+}
+
 /* The owner of each IDE board for what the settings hold now: the machine,
    disk controllers and sound cards selected, or those saved for a page not
    opened yet. Returns the number of boards to show. */
@@ -561,6 +586,291 @@ Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const 
     }
 
     return QObject::tr("%1: channels %2 in use").arg(label, boards.join(", "));
+}
+
+/**
+ * @brief Kinds of bus a group can hold, in the order of the bus list.
+ *
+ * ATAPI drives are on the IDE boards.
+ */
+enum { KindMfm, KindSasi, KindXta, KindEsdi, KindIde, KindScsi, KindLpt, KindNone };
+
+static int
+busKind(int bus)
+{
+    switch (bus) {
+        case HDD_BUS_MFM:
+            return KindMfm;
+        case HDD_BUS_SASI:
+            return KindSasi;
+        case HDD_BUS_XTA:
+            return KindXta;
+        case HDD_BUS_ESDI:
+            return KindEsdi;
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+            return KindIde;
+        case HDD_BUS_SCSI:
+            return KindScsi;
+        case HDD_BUS_LPT:
+            return KindLpt;
+        default:
+            return KindNone;
+    }
+}
+
+/**
+ * @brief Unit of a group: the bus kind in bits 8 and up, the board, bus or
+ *        port below.
+ */
+static int
+busUnit(int bus, int channel)
+{
+    const int kind = busKind(bus);
+
+    switch (kind) {
+        case KindIde:
+        case KindMfm:
+        case KindSasi:
+        case KindXta:
+        case KindEsdi:
+            return (kind << 8) | (channel >> 1);
+        case KindScsi:
+            return (kind << 8) | (channel >> 4);
+        case KindLpt:
+            return (kind << 8) | (channel & 3);
+        default:
+            return -1;
+    }
+}
+
+/**
+ * @brief Formats the units of a group, as in "IDE 0/1, SCSI 2".
+ *
+ * Two consecutive numbers are joined with a slash, longer runs as a range.
+ */
+static QString
+unitsText(const QList<int> &units)
+{
+    static const char *kindNames[] = { "MFM/RLL", "SASI", "XTA", "ESDI", "IDE", "SCSI", "LPT" };
+    QStringList        parts;
+
+    for (int i = 0; i < units.size();) {
+        const int  kind = units[i] >> 8;
+        QList<int> numbers;
+
+        for (; (i < units.size()) && ((units[i] >> 8) == kind); i++)
+            numbers.append(units[i] & 0xff);
+
+        if (kind <= KindEsdi) {
+            /* Only one such bus: no number. */
+            parts.append(kindNames[kind]);
+        } else if (kind == KindLpt) {
+            for (const int port : numbers)
+                parts.append(QString("LPT%1").arg(port + 1));
+        } else {
+            QStringList runs;
+
+            for (int j = 0; j < numbers.size();) {
+                int k = j;
+                while (((k + 1) < numbers.size()) && (numbers[k + 1] == (numbers[k] + 1)))
+                    k++;
+                if (k == j)
+                    runs.append(QString::number(numbers[j]));
+                else if (k == (j + 1))
+                    runs.append(QString("%1/%2").arg(numbers[j]).arg(numbers[k]));
+                else
+                    runs.append(QString("%1%2%3").arg(numbers[j]).arg(QChar(0x2013)).arg(numbers[k]));
+                j = k + 1;
+            }
+            parts.append(QString("%1 %2").arg(kindNames[kind], runs.join(", ")));
+        }
+    }
+
+    return parts.join(", ");
+}
+
+Harddrives::ControllerGroups::ControllerGroups()
+{
+    bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    ide_conflict_t conflicts[IDE_CONFLICTS_MAX];
+    int            conflictCount = 0;
+    int            owned;
+    static const int hdcBuses[] = { HDD_BUS_MFM, HDD_BUS_SASI, HDD_BUS_XTA, HDD_BUS_ESDI };
+
+    for (const int bus : hdcBuses) {
+        bus_owner_t owner = {};
+
+        if (hdcPlan(&owner, bus))
+            addOwner(owner, busUnit(bus, 0));
+    }
+
+    owned = idePlan(owners, conflicts, &conflictCount);
+    for (int board = 0; board < owned; board++)
+        addOwner(owners[board], busUnit(HDD_BUS_IDE, board << 1));
+    /* Those left without boards count for the numbering of a card. */
+    for (int i = 0; i < conflictCount; i++) {
+        if (conflicts[i].device != nullptr)
+            addInstance(conflicts[i].device, conflicts[i].instance);
+    }
+
+    owned = scsiPlan(owners);
+    for (int scsiBus = 0; scsiBus < owned; scsiBus++)
+        addOwner(owners[scsiBus], busUnit(HDD_BUS_SCSI, scsiBus << 4));
+}
+
+/**
+ * @brief Adds a unit to the group of its owner, adding the group if needed.
+ *
+ * Units without an owner are skipped.
+ */
+void
+Harddrives::ControllerGroups::addOwner(const bus_owner_t &owner, int unit)
+{
+    if ((owner.device == nullptr) && !owner.onboard)
+        return;
+
+    if (owner.device != nullptr)
+        addInstance(owner.device, owner.instance);
+
+    for (auto &group : groups) {
+        if ((group.type == GroupOwner) && (group.device == owner.device) &&
+            (group.instance == owner.instance) && (group.onboard == owner.onboard)) {
+            if (!group.units.contains(unit)) {
+                group.units.append(unit);
+                std::sort(group.units.begin(), group.units.end());
+            }
+            return;
+        }
+    }
+
+    Group group;
+    group.device   = owner.device;
+    group.instance = owner.instance;
+    group.onboard  = owner.onboard;
+    group.units.append(unit);
+    groups.append(group);
+}
+
+void
+Harddrives::ControllerGroups::addInstance(const device_t *device, int instance)
+{
+    for (const auto &known : instances) {
+        if ((known.device == device) && (known.instance == instance))
+            return;
+    }
+    instances.append({ device, instance });
+}
+
+int
+Harddrives::ControllerGroups::groupOf(int bus, int channel)
+{
+    const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
+
+    /* On an enabled parallel port, the bridge is the controller. */
+    if ((busKind(bus) == KindLpt) && (unit >= 0) && lptPortEnabled(channel & 3)) {
+        const int bridge = channel >> 2;
+
+        for (int i = 0; i < groups.size(); i++) {
+            if ((groups[i].type == GroupBridge) && (groups[i].bridge == bridge) && groups[i].units.contains(unit))
+                return i;
+        }
+
+        Group group;
+        group.type   = GroupBridge;
+        group.bridge = bridge;
+        group.units.append(unit);
+        groups.append(group);
+        return groups.size() - 1;
+    }
+
+    if (unit >= 0) {
+        for (int i = 0; i < groups.size(); i++) {
+            if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                return i;
+        }
+    }
+
+    int none = -1;
+    for (int i = 0; i < groups.size(); i++) {
+        if (groups[i].type == GroupNone)
+            none = i;
+    }
+    if (none < 0) {
+        Group group;
+        group.type = GroupNone;
+        groups.append(group);
+        none = groups.size() - 1;
+    }
+
+    return none;
+}
+
+/**
+ * @brief The full name of a group's device.
+ *
+ * With two or more of a card, each is numbered in slot order, #1 first, as
+ * in deviceLabel().
+ */
+QString
+Harddrives::ControllerGroups::deviceName(const Group &group) const
+{
+    if (group.device == nullptr)
+        return QObject::tr("Onboard controller");
+
+    const QString name = QString::fromUtf8(group.device->name);
+
+    QList<int> numbers;
+    for (const auto &known : instances) {
+        if (known.device == group.device)
+            numbers.append(known.instance);
+    }
+    if (!group.onboard && (numbers.size() > 1)) {
+        std::sort(numbers.begin(), numbers.end());
+        return QString("%1 #%2").arg(name).arg(numbers.indexOf(group.instance) + 1);
+    }
+
+    return name;
+}
+
+QString
+Harddrives::ControllerGroups::title(int group) const
+{
+    const Group &g = groups[group];
+
+    switch (g.type) {
+        case GroupBridge:
+            return QString("%1 (%2)").arg(lptBridgeName(g.bridge), unitsText(g.units));
+        case GroupNone:
+            return QObject::tr("No controller");
+        default:
+            if (g.onboard && (g.device != nullptr))
+                return QString("%1 (%2)").arg(deviceName(g), QObject::tr("Onboard %1").arg(unitsText(g.units)));
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
+    }
+}
+
+int
+Harddrives::ControllerGroups::order(int group) const
+{
+    const Group &g = groups[group];
+
+    if ((g.type == GroupNone) || g.units.isEmpty())
+        return (KindNone + 1) << 8;
+
+    return g.units.first();
+}
+
+int
+Harddrives::ControllerGroups::channelOrder(int bus, int channel)
+{
+    int number = channel;
+
+    /* On bus LPT, sort by port before bridge. */
+    if (bus == HDD_BUS_LPT)
+        number = ((channel & 3) << 4) | (channel >> 2);
+
+    return (busKind(bus) << 16) | (number << 1) | (bus == HDD_BUS_ATAPI);
 }
 
 /* Name each drive's bus and channel again, from the bus and channel kept
