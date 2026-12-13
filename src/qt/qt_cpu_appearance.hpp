@@ -34,6 +34,10 @@ inline QVector<Finish> finishes(const QString &id,const QString &speed)
     const Finish ceramic{"ceramic",tr("Plain ceramic")};
     const Finish gold{"gold",tr("Ceramic with gold cap")};
     const Finish ppga{"ppga",tr("Black plastic with metal slug")};
+    if (K5::matches(id)) {
+        if (K5::defaultGold(id)) return {gold,ceramic};
+        return {ceramic,gold};
+    }
     if (id=="286")
         return {{"auto",tr("Board default")}, {"clcc68",tr("CLCC-68 with retaining clip")},
                 {"clcc68_lid",tr("CLCC-68 with full lid")}, {"pga68",tr("PGA-68 with gold cap")},

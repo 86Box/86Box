@@ -8,6 +8,76 @@
 
 // Included after qt_expansion_cpu.hpp's model definitions. All lengths in mm.
 namespace ProcessorArt {
+namespace K5 {
+inline bool matches(const QString &id)
+{
+    return id=="k5_ssa5" || id=="k5_5k86";
+}
+
+inline bool defaultGold(const QString &id)
+{
+    return id=="k5_5k86";
+}
+
+inline void paint(QPainter &p, const QRectF &body, bool capped)
+{
+    // AMD 18522F, Fig. 43. The index corner is clipped on both 296-pin packages.
+    constexpr double cut=1.905; // 0.075 inch at 45 degrees
+    const auto index=body.bottomLeft();
+    QPainterPath outline;
+    outline.moveTo(index+QPointF(0,-cut));
+    outline.lineTo(body.topLeft());
+    outline.lineTo(body.topRight());
+    outline.lineTo(body.bottomRight());
+    outline.lineTo(index+QPointF(cut,0));
+    outline.closeSubpath();
+    p.fillPath(outline.translated(.32,.54),QColor(25,18,26,155));
+    QRadialGradient clay(body.topLeft()+QPointF(9,3),body.width()*1.25);
+    clay.setColorAt(0,QColor("#80798b"));
+    clay.setColorAt(.64,QColor("#665f74"));
+    clay.setColorAt(1,QColor("#50495f"));
+    p.fillPath(outline,clay);
+    p.strokePath(outline,QPen(QColor("#302c39"),.24));
+    p.setPen(QPen(QColor(246,236,255,90),.17));
+    p.drawPolyline(QPolygonF{index+QPointF(.24,-cut),body.topLeft()+QPointF(.24,.24),
+                             body.topRight()+QPointF(-.24,.24)});
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor("#423c50"));
+    p.drawEllipse(index+QPointF(1.8,-2.6),.42,.42);
+    if (!capped) return;
+
+    constexpr double slug=31.75; // nominal 1.250 inch square
+    const QRectF face(-slug/2,-slug/2,slug,slug);
+    const auto rim=face.adjusted(-1,-1,1,1);
+    p.fillRect(rim.translated(.32,.54),QColor(36,21,17,135));
+    QLinearGradient bevel(rim.topLeft(),rim.bottomLeft());
+    bevel.setColorAt(0,QColor("#fff9d8"));
+    bevel.setColorAt(.21,QColor("#e4a344"));
+    bevel.setColorAt(.62,QColor("#fff2ac"));
+    bevel.setColorAt(1,QColor("#bd7525"));
+    p.fillRect(rim,bevel);
+    p.setBrush(QColor("#fff0b0"));
+    p.drawPolygon(QPolygonF{rim.topLeft(),rim.topRight(),face.topRight(),face.topLeft()});
+    p.setBrush(QColor("#895321"));
+    p.drawPolygon(QPolygonF{rim.bottomLeft(),rim.bottomRight(),face.bottomRight(),face.bottomLeft()});
+    QLinearGradient satin(face.topLeft(),face.bottomRight());
+    satin.setColorAt(0,QColor("#e2af49"));
+    satin.setColorAt(.29,QColor("#ffeb9c"));
+    satin.setColorAt(.57,QColor("#f4d276"));
+    satin.setColorAt(.88,QColor("#dfad4b"));
+    satin.setColorAt(1,QColor("#f4d27c"));
+    p.setPen(QPen(QColor("#fff0aa"),.19));
+    p.setBrush(satin);
+    p.drawRoundedRect(face,.74,.74);
+    // Fine brushing is only visible in the enlarged package preview.
+    if (p.deviceTransform().mapRect(face).width()>100) {
+        for (int i=1;i<100;++i)
+            p.fillRect(QRectF(face.left()+.42,face.top()+i*slug/100,slug-.84,.08),
+                       QColor(255,255,231,(i*17)%43));
+    }
+}
+} // namespace K5
+
 inline void paintLate(QPainter &p, const Model &m, const QString &id,
                       const QString &vendor, const QString &speed = {}, const QString &variant = {})
 {
@@ -98,6 +168,11 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         p.translate(w/2,top+t/2);
     }
     const QRectF body(-s/2,-t/2,s,t);
+    if (K5::matches(id)) {
+        K5::paint(p,body,variant.isEmpty() ? K5::defaultGold(id) : variant=="gold");
+        p.restore();
+        return;
+    }
     const bool plastic=(id=="pentium_p54c" && clockText=="200") || (mmx && variant!="ceramic") || celeron || variant=="ppga";
     const QColor ceramic = variant=="black"?QColor("#2e292e"):plastic ? QColor("#262427") :
         (variant=="ceramic" && p5) ? QColor("#594e61") :

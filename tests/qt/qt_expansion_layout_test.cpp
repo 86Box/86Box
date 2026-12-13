@@ -31,6 +31,27 @@ checkArt()
         Early::pgaContacts(68).size() != 68 || Early::pgaContacts(132).size() != 132)
         return false;
 
+    // The board uses an empty finish key for the picker's first option.
+    for (QString id : {"k5_ssa5", "k5_5k86"}) {
+        const auto &model = catalog.resolve("socket7", CPU_PKG_SOCKET5_7, id);
+        auto render = [&](const QString &finish) {
+            QImage image(212, 239, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            draw(p, image.rect(), model, id, "AMD", false, Qt::darkGreen, {}, finish);
+            p.end();
+            return image;
+        };
+        const auto ceramic = render("ceramic");
+        const auto gold = render("gold");
+        if (render({}) != (id == "k5_ssa5" ? ceramic : gold))
+            return false;
+        // At 4 px/mm the gold face reaches 15 mm from centre but not 18 mm.
+        if (gold.pixel(166, 133) == ceramic.pixel(166, 133) ||
+            gold.pixel(178, 133) != ceramic.pixel(178, 133))
+            return false;
+    }
+
     const auto &pro = catalog.resolve("socket8", CPU_PKG_SOCKET8, "pentiumpro");
     const auto pins = contactField(pro);
     QSet<int> occupied;
