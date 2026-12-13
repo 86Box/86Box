@@ -320,7 +320,7 @@ mach_log(void *priv, const char *format, ...)
             svga->changedvram[((addr) & svga->vram_mask) >> 12] = svga->monitor->mon_changeframecount;      \
         } else {                                                                                            \
             dev->vram[((addr)) & (dev->vram_mask)]                = dat;                                    \
-            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = svga->monitor->mon_changeframecount;    \
+            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = ibm8514_changeframecount(svga);        \
         }                                                                                                   \
     }
 
