@@ -84,9 +84,10 @@ public slots:
     void cadButtonPressed() const;
     void searchSystems(const QString &text) const;
     void newMachineWizard();
+    void importMachineWizard();
     void updateGlobalSettings();
     void deleteSystem(VMManagerSystem *sysconfig);
-    void addNewSystem(const QString &name, const QString &dir, const QString &displayName = QString(), const QString &configFile = {});
+    void addNewSystem(const QString &name, const QString &dir, const QString &displayName = QString());
 #if __GNUC__ >= 11
     [[nodiscard]] QStringList getSearchCompletionList() const;
 #else

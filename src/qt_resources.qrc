@@ -134,6 +134,14 @@
         <file>qt/icons/interpreter.ico</file>
         <file>qt/icons/recompiler.ico</file>
         <file>qt/icons/new_vm.ico</file>
+        <file>qt/icons/import_vm.ico</file>
+        <file>qt/icons/vm_group.ico</file>
+        <file>qt/icons/vm_groups.ico</file>
+        <file>qt/icons/vm_ungrouped.ico</file>
+        <file>qt/icons/new_group.ico</file>
+        <file>qt/icons/vm_favourite.ico</file>
+        <file>qt/icons/vm_recent.ico</file>
+        <file>qt/icons/documentation.ico</file>
         <file>qt/icons/take_screenshot.ico</file>
         <file>qt/icons/take_raw_screenshot.ico</file>
         <file>qt/icons/copy_screenshot.ico</file>

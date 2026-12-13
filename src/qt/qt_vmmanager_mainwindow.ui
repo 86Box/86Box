@@ -38,6 +38,7 @@
      <string>&amp;File</string>
     </property>
     <addaction name="actionNew_Machine"/>
+    <addaction name="actionImportMachine"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
@@ -95,6 +96,7 @@
     <bool>false</bool>
    </attribute>
    <addaction name="actionNew_Machine"/>
+   <addaction name="actionImportMachine"/>
    <addaction name="separator"/>
    <addaction name="actionStartPause"/>
    <addaction name="actionHard_Reset"/>
@@ -207,6 +209,15 @@
     <string>New machine</string>
    </property>
   </action>
+  <action name="actionImportMachine">
+   <property name="icon">
+    <iconset resource="../qt_resources.qrc">
+     <normaloff>:/menuicons/qt/icons/import_vm.ico</normaloff>:/menuicons/qt/icons/import_vm.ico</iconset>
+   </property>
+   <property name="text"><string>&amp;Import machine…</string></property>
+   <property name="toolTip"><string>Import machine…</string></property>
+   <property name="iconText"><string>Import machine</string></property>
+  </action>
   <action name="actionWelcome">
    <property name="checkable"><bool>true</bool></property>
    <property name="text"><string>&amp;Welcome screen</string></property>
@@ -241,6 +252,10 @@
    </property>
   </action>
   <action name="actionDocumentation">
+   <property name="icon">
+    <iconset resource="../qt_resources.qrc">
+     <normaloff>:/menuicons/qt/icons/documentation.ico</normaloff>:/menuicons/qt/icons/documentation.ico</iconset>
+   </property>
    <property name="text">
     <string>&amp;Documentation…</string>
    </property>

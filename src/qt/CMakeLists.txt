@@ -368,6 +368,7 @@ add_library(ui STATIC
     qt_vmmanager_details.cpp
     qt_vmmanager_details.ui
     qt_vmmanager_addmachine.cpp
+    qt_vmmanager_import.cpp
     qt_vmmanager_hardware.cpp
     qt_vmmanager_addmachine.hpp
     qt_vmmanager_detailsection.cpp

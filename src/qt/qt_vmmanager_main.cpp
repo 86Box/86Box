@@ -37,6 +37,7 @@
 #include "ui_qt_vmmanager_main.h"
 #include "qt_vmmanager_model.hpp"
 #include "qt_vmmanager_addmachine.hpp"
+#include <QPlainTextEdit>
 
 extern VMManagerMainWindow *vmm_main_window;
 
@@ -443,14 +444,20 @@ VMManagerMain::newMachineWizard()
             registerNewMachine(folder.absoluteFilePath(CONFIG_FILE), displayName, wizard.field("openSettings").toBool());
             return;
         }
-        const auto existingConfiguration = wizard.hasVisitedPage(VMManagerAddMachine::Page_WithExistingConfig)
-            ? wizard.field("existingConfiguration").toString() : QString();
-        addNewSystem(newName, systemDir, displayName, existingConfiguration);
+        addNewSystem(newName, systemDir, displayName);
     }
 }
 
 void
-VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QString &displayName, const QString &configFile)
+VMManagerMain::importMachineWizard()
+{
+    VMManagerImportMachine wizard(this);
+    if (wizard.exec() == QDialog::Accepted)
+        registerNewMachine(wizard.configPath(), wizard.field("displayName").toString(), wizard.field("openSettings").toBool());
+}
+
+void
+VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QString &displayName)
 {
     const auto newSystemDirectory = QDir(QDir::cleanPath(dir + "/" + name));
 
@@ -466,20 +473,6 @@ VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QStri
         QMessageBox::critical(this, tr("Create directory failed"), tr("Unable to create the directory for the new system"));
         return;
     }
-    // If specified, write the contents of the configuration file before starting
-    if (!configFile.isEmpty()) {
-        const auto configPath = newSystemConfigFile.absoluteFilePath();
-        QFile file(configPath);
-        if (!file.open(QIODevice::WriteOnly)) {
-            qWarning() << "Unable to open file " << configPath;
-            QMessageBox::critical(this, tr("Configuration write failed"), tr("Unable to open the configuration file at %1 for writing").arg(configPath));
-            return;
-        }
-        file.write(configFile.toUtf8());
-        file.flush();
-        file.close();
-    }
-
     const auto new_system = new VMManagerSystem(newSystemConfigFile.absoluteFilePath());
     new_system->setParent(this);
     new_system->launchSettings();
@@ -1175,6 +1168,9 @@ illegal_chars:
 
         QAction newMachineAction(tr("&New machine…"));
         contextMenu.addAction(&newMachineAction);
+        QAction importMachineAction(QIcon(":/menuicons/qt/icons/import_vm.ico"), tr("&Import machine…"));
+        contextMenu.addAction(&importMachineAction);
+        connect(&importMachineAction, &QAction::triggered, this, &VMManagerMain::importMachineWizard);
         connect(&newMachineAction, &QAction::triggered, this, &VMManagerMain::newMachineWizard);
 
         contextMenu.exec(view->viewport()->mapToGlobal(pos));

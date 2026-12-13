@@ -31,7 +31,6 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QScrollArea>
-#include <QStyle>
 #include <QStyleHints>
 #include <QToolButton>
 
@@ -103,20 +102,22 @@ VMManagerMainWindow::
         return button;
     };
     auto *create = addCommand(2, ui->actionNew_Machine->icon(), "welcomeNew");
-    auto *prefs = addCommand(3, ui->actionSettings->icon(), "welcomePreferences");
+    auto *importButton = addCommand(3, ui->actionImportMachine->icon(), "welcomeImport");
     auto *rule = new QFrame;
     rule->setFrameShape(QFrame::HLine);
     rule->setFrameShadow(QFrame::Sunken);
     content->addWidget(rule, 4, 1);
-    auto *docs = addCommand(5, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
-    auto *about = addCommand(6, QIcon(EMU_ICON_PATH), "welcomeAbout");
-    content->setRowStretch(7, 1);
+    auto *prefs = addCommand(5, ui->actionSettings->icon(), "welcomePreferences");
+    auto *docs = addCommand(6, ui->actionDocumentation->icon(), "welcomeDocs");
+    auto *about = addCommand(7, QIcon(EMU_ICON_PATH), "welcomeAbout");
+    content->setRowStretch(8, 1);
     auto *startup = new QCheckBox;
     startup->setObjectName("welcomeStartup");
-    content->addWidget(startup, 8, 0, 1, 2);
+    content->addWidget(startup, 9, 0, 1, 2);
     const auto translateWelcome = [=] {
         heading->setText(tr("Welcome to %1").arg(EMU_NAME));
         create->setText(ui->actionNew_Machine->text());
+        importButton->setText(ui->actionImportMachine->text());
         prefs->setText(ui->actionPreferences->text());
         docs->setText(ui->actionDocumentation->text());
         about->setText(ui->actionAbout_86Box->text());
@@ -131,6 +132,8 @@ VMManagerMainWindow::
     });
     connect(vmm, &VMManagerMain::machineChosen, this, [this] { ui->actionWelcome->setChecked(false); });
     connect(create, &QToolButton::clicked, ui->actionNew_Machine, &QAction::trigger);
+    connect(importButton, &QToolButton::clicked, ui->actionImportMachine, &QAction::trigger);
+    connect(ui->actionImportMachine, &QAction::triggered, vmm, &VMManagerMain::importMachineWizard);
     connect(prefs, &QToolButton::clicked, ui->actionPreferences, &QAction::trigger);
     connect(docs, &QToolButton::clicked, ui->actionDocumentation, &QAction::trigger);
     connect(about, &QToolButton::clicked, ui->actionAbout_86Box, &QAction::trigger);

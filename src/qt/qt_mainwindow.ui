@@ -695,6 +695,10 @@
    </property>
   </action>
   <action name="actionDocumentation">
+   <property name="icon">
+    <iconset resource="../qt_resources.qrc">
+     <normaloff>:/menuicons/qt/icons/documentation.ico</normaloff>:/menuicons/qt/icons/documentation.ico</iconset>
+   </property>
    <property name="text">
     <string>&amp;Documentation…</string>
    </property>

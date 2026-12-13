@@ -1,5 +1,6 @@
 /* 86Box VM Manager machine views and virtual folders. */
 #include "qt_vmmanager_main.hpp"
+#include "qt_defs.hpp"
 #include "ui_qt_vmmanager_main.h"
 
 #include <QActionGroup>
@@ -161,6 +162,7 @@ VMManagerMain::setupLibrary(QMenu *view)
     folders->setContextMenuPolicy(Qt::CustomContextMenu);
     folders->setUniformRowHeights(true);
     folders->setAccessibleName(tr("Machine groups"));
+    const QIcon newGroupIcon(":/menuicons/qt/icons/new_group.ico");
     tree->assign = [this](const QString &uuid, QTreeWidgetItem *item) {
         for (int i = 0; i < vm_model->rowCount({}); ++i) {
             auto *vm = vm_model->getConfigObjectForIndex(vm_model->index(i));
@@ -175,11 +177,11 @@ VMManagerMain::setupLibrary(QMenu *view)
     };
     rebuildGroups();
     connect(folders, &QTreeWidget::currentItemChanged, this, &VMManagerMain::filterGroup);
-    connect(folders, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+    connect(folders, &QWidget::customContextMenuRequested, this, [this, newGroupIcon](const QPoint &pos) {
         const auto *item = folders->itemAt(pos);
         const auto path = item ? item->data(0, Qt::UserRole + 1).toString() : QString();
         QMenu menu(this);
-        menu.addAction(path.isEmpty() ? tr("New group…") : tr("New subgroup…"), this, [this, path] { editGroup(path, false); });
+        menu.addAction(newGroupIcon, path.isEmpty() ? tr("New group…") : tr("New subgroup…"), this, [this, path] { editGroup(path, false); });
         if (!path.isEmpty()) {
             menu.addAction(tr("Rename group…"), this, [this, path] { editGroup(path, true); });
             menu.addAction(tr("Remove group…"), this, [this, path] {
@@ -197,12 +199,12 @@ VMManagerMain::setupLibrary(QMenu *view)
     ui->verticalLayout->removeWidget(ui->listView);
     auto *toggle = new QToolButton;
     toggle->setObjectName("groupToggle");
-    toggle->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+    toggle->setIcon(QIcon(":/menuicons/qt/icons/vm_groups.ico"));
     toggle->setCheckable(true);
     toggle->setToolTip(tr("Show machine groups"));
     toggle->setAccessibleName(toggle->toolTip());
     auto *add = new QToolButton;
-    add->setIcon(style()->standardIcon(QStyle::SP_FileDialogNewFolder));
+    add->setIcon(newGroupIcon);
     add->setToolTip(tr("New group"));
     add->setAccessibleName(add->toolTip());
     connect(add, &QToolButton::clicked, this, [this] { editGroup({}, false); });
@@ -428,9 +430,9 @@ VMManagerMain::rebuildGroups()
     }
     folders->clear();
     QTreeWidgetItem *selected = nullptr;
-    auto add = [&](QTreeWidgetItem *parent, const QString &name, Filter::Scope scope, const QString &path, QStyle::StandardPixmap icon) {
+    auto add = [&](QTreeWidgetItem *parent, const QString &name, Filter::Scope scope, const QString &path, const QIcon &icon) {
         auto *item = new QTreeWidgetItem(parent, {name});
-        item->setIcon(0, style()->standardIcon(icon));
+        item->setIcon(0, icon);
         item->setData(0, Qt::UserRole, int(scope));
         item->setData(0, Qt::UserRole + 1, path);
         if (scope == proxy_model->scope() && path == proxy_model->folder())
@@ -439,11 +441,12 @@ VMManagerMain::rebuildGroups()
         return item;
     };
     auto *root = folders->invisibleRootItem();
-    auto *all = add(root, tr("All machines"), Filter::All, {}, QStyle::SP_ComputerIcon);
-    add(root, tr("Favourites"), Filter::Starred, {}, QStyle::SP_DialogYesButton);
-    auto *recent = add(root, tr("Recently used"), Filter::Recent, {}, QStyle::SP_BrowserReload);
+    auto *all = add(root, tr("All machines"), Filter::All, {}, QIcon(EMU_ICON_PATH));
+    add(root, tr("Favourites"), Filter::Starred, {}, QIcon(":/menuicons/qt/icons/vm_favourite.ico"));
+    auto *recent = add(root, tr("Recently used"), Filter::Recent, {}, QIcon(":/menuicons/qt/icons/vm_recent.ico"));
     recent->setToolTip(0, tr("Machines started in the last 30 days"));
-    add(root, tr("Ungrouped"), Filter::Ungrouped, {}, QStyle::SP_DirOpenIcon);
+    add(root, tr("Ungrouped"), Filter::Ungrouped, {}, QIcon(":/menuicons/qt/icons/vm_ungrouped.ico"));
+    const QIcon groupIcon(":/menuicons/qt/icons/vm_group.ico");
     QHash<QString, QTreeWidgetItem *> groups;
     groupNames.sort(Qt::CaseInsensitive);
     for (const auto &name : groupNames) {
@@ -454,7 +457,7 @@ VMManagerMain::rebuildGroups()
                 continue;
             path = path.isEmpty() ? part : path + '/' + part;
             if (!groups.contains(path))
-                groups[path] = add(parent, part, Filter::InGroup, path, QStyle::SP_DirIcon);
+                groups[path] = add(parent, part, Filter::InGroup, path, groupIcon);
             parent = groups.value(path);
         }
     }
@@ -531,7 +534,7 @@ VMManagerMain::addOrganisationActions(QMenu &menu, VMManagerSystem *vm)
     connect(pin, &QAction::triggered, vm, [vm](bool checked) {
         vm->setOrganisation(vm->group, vm->favourite, checked);
     });
-    auto *move = menu.addMenu(tr("Move to group"));
+    auto *move = menu.addMenu(QIcon(":/menuicons/qt/icons/vm_groups.ico"), tr("Move to group"));
     auto targets = groupNames;
     targets.prepend(QString());
     for (const auto &path : targets) {
@@ -543,7 +546,7 @@ VMManagerMain::addOrganisationActions(QMenu &menu, VMManagerSystem *vm)
         });
     }
     move->addSeparator();
-    move->addAction(tr("New group…"), vm, [this, vm] {
+    move->addAction(QIcon(":/menuicons/qt/icons/new_group.ico"), tr("New group…"), vm, [this, vm] {
         const auto before = groupNames;
         editGroup({}, false);
         for (const auto &path : groupNames) {

@@ -17,8 +17,6 @@
 
 #include <QLabel>
 #include <QLineEdit>
-#include <QPlainTextEdit>
-#include <QRadioButton>
 #include <QRegularExpression>
 #include <QWizard>
 
@@ -30,8 +28,7 @@ class VMManagerAddMachine final : public QWizard {
 
 public:
     enum {
-        Page_Intro,
-        Page_WithExistingConfig,
+        Page_Source,
         Page_NameAndLocation,
         Page_Conclusion,
         Page_Hardware,
@@ -45,40 +42,15 @@ private:
     void addClassicPages();
 };
 
-class IntroPage : public QWizardPage {
+class VMManagerImportMachine final : public QWizard {
     Q_OBJECT
 
 public:
-    explicit IntroPage(QWidget *parent = nullptr);
-    [[nodiscard]] int nextId() const override;
-
-private:
-    QLabel       *topLabel;
-    QRadioButton *newConfigRadioButton;
-    QRadioButton *existingConfigRadioButton;
+    explicit VMManagerImportMachine(QWidget *parent = nullptr);
+    QString configPath() const;
 };
 
-class WithExistingConfigPage final : public QWizardPage {
-    Q_OBJECT
-    Q_PROPERTY(QString configuration READ configuration WRITE setConfiguration NOTIFY configurationChanged)
-
-public:
-    explicit WithExistingConfigPage(QWidget *parent = nullptr);
-    // These extra functions are required to register QPlainTextEdit fields
-    [[nodiscard]] QString configuration() const;
-    void                  setConfiguration(const QString &configuration);
-signals:
-    void configurationChanged(const QString &configuration);
-
-private:
-    QPlainTextEdit *existingConfiguration;
-private slots:
-    void chooseExistingConfigFile();
-
-protected:
-    [[nodiscard]] int  nextId() const override;
-    [[nodiscard]] bool isComplete() const override;
-};
+void configureMachineWizard(QWizard &wizard);
 
 class NameAndLocationPage final : public QWizardPage {
     Q_OBJECT

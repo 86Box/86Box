@@ -13,10 +13,8 @@
  *          Copyright 2024 cold-brewed
  */
 #include <QApplication>
-#include <QCheckBox>
-#include <QDebug>
+#include <QKeyEvent>
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -35,159 +33,28 @@ VMManagerAddMachine::
     VMManagerAddMachine(QWidget *parent)
     : QWizard(parent)
 {
-    if (expansion_mode)
-        setPage(Page_Intro, new IntroPage);
-    setPage(Page_WithExistingConfig, new WithExistingConfigPage);
     setPage(Page_NameAndLocation, new NameAndLocationPage);
-    setPage(Page_Conclusion, new ConclusionPage);
-    if (!expansion_mode) {
+    if (expansion_mode)
+        setPage(Page_Conclusion, new ConclusionPage);
+    else
         addClassicPages();
-        setStartId(Page_NameAndLocation);
-    }
+    setStartId(Page_NameAndLocation);
+    configureMachineWizard(*this);
+    setWindowTitle(tr("New machine"));
+}
 
+void
+configureMachineWizard(QWizard &wizard)
+{
 #ifndef Q_OS_MACOS
-    setWizardStyle(ModernStyle);
-    setPixmap(LogoPixmap, QPixmap(":assets/addvm-logo.png"));
+    wizard.setWizardStyle(QWizard::ModernStyle);
+    wizard.setPixmap(QWizard::LogoPixmap, QPixmap(":assets/addvm-logo.png"));
 #else
-    setWizardStyle(MacStyle);
-    setPixmap(BackgroundPixmap, QPixmap(":/assets/86box-wizard.png"));
+    wizard.setWizardStyle(QWizard::MacStyle);
+    wizard.setPixmap(QWizard::BackgroundPixmap, QPixmap(":/assets/86box-wizard.png"));
 #endif
-
-    // Wizard wants to resize based on image. This keeps the size
-#ifdef Q_OS_WINDOWS
-    if (expansion_mode) {
-        setFixedSize(550, size().height());
-        setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
-    } else {
-        setMinimumSize(600, 450);
-    }
-#else
-    setMinimumSize(size());
-#endif
-    setOption(HaveHelpButton, false);
-
-    setWindowTitle(tr("Add new system wizard"));
-}
-
-IntroPage::
-    IntroPage(QWidget *parent)
-{
-    setTitle(tr("Introduction"));
-
-    setPixmap(QWizard::WatermarkPixmap, QPixmap(":assets/addvm-watermark.png"));
-
-    topLabel = new QLabel(tr("This will help you add a new system to 86Box."));
-    // topLabel = new QLabel(tr("This will help you add a new system to 86Box.\n\n Choose \"New configuration\" if you'd like to create a new machine.\n\nChoose \"Use existing configuration\" if you'd like to paste in an existing configuration from elsewhere."));
-    topLabel->setWordWrap(true);
-
-    newConfigRadioButton = new QRadioButton(tr("New configuration"));
-    // auto newDescription = new QLabel(tr("Choose this option to start with a fresh configuration."));
-    existingConfigRadioButton = new QRadioButton(tr("Use existing configuration"));
-    // auto existingDescription = new QLabel(tr("Use this option if you'd like to paste in the configuration file from an existing system."));
-    newConfigRadioButton->setChecked(true);
-
-    const auto layout = new QVBoxLayout();
-    layout->addWidget(topLabel);
-    layout->addWidget(newConfigRadioButton);
-    // layout->addWidget(newDescription);
-    layout->addWidget(existingConfigRadioButton);
-    // layout->addWidget(existingDescription);
-
-    setLayout(layout);
-}
-
-int
-IntroPage::nextId() const
-{
-    if (newConfigRadioButton->isChecked()) {
-        return VMManagerAddMachine::Page_NameAndLocation;
-    } else {
-        return VMManagerAddMachine::Page_WithExistingConfig;
-    }
-}
-
-WithExistingConfigPage::
-    WithExistingConfigPage(QWidget *parent)
-{
-    setTitle(tr("Use existing configuration"));
-    setSubTitle(tr("Paste the contents of the existing configuration file into the box below."));
-
-    existingConfiguration    = new QPlainTextEdit();
-    const auto monospaceFont = new QFont();
-#ifdef Q_OS_WINDOWS
-    monospaceFont->setFamily("Consolas");
-#elif defined(Q_OS_MACOS)
-    monospaceFont->setFamily("Menlo");
-#else
-    monospaceFont->setFamily("Monospace");
-#endif
-    monospaceFont->setStyleHint(QFont::Monospace);
-    monospaceFont->setFixedPitch(true);
-    existingConfiguration->setFont(*monospaceFont);
-    connect(existingConfiguration, &QPlainTextEdit::textChanged, this, &WithExistingConfigPage::completeChanged);
-    registerField("existingConfiguration*", this, "configuration");
-
-    const auto layout = new QVBoxLayout();
-    layout->addWidget(existingConfiguration);
-    const auto loadFileButton = new QPushButton();
-    const auto loadFileLabel  = new QLabel(tr("Load configuration from file"));
-    const auto hLayout        = new QHBoxLayout();
-    loadFileButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_FileIcon));
-    loadFileButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-    connect(loadFileButton, &QPushButton::clicked, this, &WithExistingConfigPage::chooseExistingConfigFile);
-    hLayout->addWidget(loadFileButton);
-    hLayout->addWidget(loadFileLabel);
-    layout->addLayout(hLayout);
-    setLayout(layout);
-}
-
-void
-WithExistingConfigPage::chooseExistingConfigFile()
-{
-    const auto startDirectory     = QString(vmm_path);
-    const auto selectedConfigFile = QFileDialog::getOpenFileName(this, tr("Choose configuration file"),
-                                                                 startDirectory,
-                                                                 tr("86Box configuration files (86box.cfg)"));
-    // Empty value means the dialog was canceled
-    if (!selectedConfigFile.isEmpty()) {
-        QFile configFile(selectedConfigFile);
-        if (!configFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            QMessageBox::critical(this, tr("Configuration read failed"), tr("Unable to open the selected configuration file for reading: %1").arg(configFile.errorString()));
-            return;
-        }
-        const QString configFileContents = configFile.readAll();
-        existingConfiguration->setPlainText(configFileContents);
-        configFile.close();
-        emit completeChanged();
-    }
-}
-
-QString
-WithExistingConfigPage::configuration() const
-{
-    return existingConfiguration->toPlainText();
-}
-void
-WithExistingConfigPage::setConfiguration(const QString &configuration)
-{
-    if (configuration != existingConfiguration->toPlainText()) {
-        existingConfiguration->setPlainText(configuration);
-        emit configurationChanged(configuration);
-    }
-}
-
-int
-WithExistingConfigPage::nextId() const
-{
-    if (wizard()->page(VMManagerAddMachine::Page_Hardware))
-        return VMManagerAddMachine::Page_Conclusion;
-    return VMManagerAddMachine::Page_NameAndLocation;
-}
-
-bool
-WithExistingConfigPage::isComplete() const
-{
-    return !existingConfiguration->toPlainText().isEmpty();
+    wizard.setMinimumSize(600, 450);
+    wizard.setOption(QWizard::HaveHelpButton, false);
 }
 
 NameAndLocationPage::
@@ -201,13 +68,8 @@ NameAndLocationPage::
     dirValidate = QRegularExpression(R"(^[^/]+$)");
 #endif
 
-#ifdef CUSTOM_SYSTEM_LOCATION
-    setTitle(tr("System name and location"));
-    setSubTitle(tr("Enter the name of the system and choose the location"));
-#else
-    setTitle(tr("System name"));
-    setSubTitle(tr("Enter the name of the system"));
-#endif
+    setTitle(tr("New machine"));
+    setSubTitle(tr("Enter a name for the new machine."));
 
 #ifdef CUSTOM_SYSTEM_LOCATION
     const auto chooseDirectoryButton = new QPushButton();
@@ -234,7 +96,7 @@ NameAndLocationPage::
     displayName                 = new QLineEdit();
     // Special event filter to override enter key
     displayName->installEventFilter(this);
-    registerField("displayName*", displayName);
+    registerField("displayName", displayName);
 
     const auto layout = new QGridLayout();
     // Spacer row
@@ -261,15 +123,7 @@ NameAndLocationPage::
     layout->setRowMinimumHeight(7, 20);
     layout->addWidget(displayNameLabel, 8, 0);
     layout->addWidget(displayName, 8, 1);
-    if (!expansion_mode) {
-        setTitle(tr("New machine"));
-        setSubTitle(tr("Name the machine and choose whether to start from an existing configuration."));
-        auto *useExisting = new QCheckBox(tr("&Use an existing configuration"));
-        registerField("importConfiguration", useExisting);
-        layout->addWidget(useExisting, 9, 1);
-        layout->setRowStretch(10, 1);
-    }
-
+    layout->setRowStretch(9, 1);
     setLayout(layout);
 
 #ifdef CUSTOM_SYSTEM_LOCATION
@@ -281,8 +135,7 @@ int
 NameAndLocationPage::nextId() const
 {
     if (wizard()->page(VMManagerAddMachine::Page_Hardware))
-        return field("importConfiguration").toBool() ? VMManagerAddMachine::Page_WithExistingConfig
-                                                    : VMManagerAddMachine::Page_Hardware;
+        return VMManagerAddMachine::Page_Hardware;
     return VMManagerAddMachine::Page_Conclusion;
 }
 
@@ -309,7 +162,7 @@ NameAndLocationPage::isComplete() const
     bool locationValid = false;
 #endif
     // return true if complete
-    if (systemName->text().isEmpty()) {
+    if (systemName->text().trimmed().isEmpty()) {
         systemNameValidation->setText(tr("Please enter a system name"));
     } else if (!systemName->text().contains(dirValidate)) {
         systemNameValidation->setText(tr("System name cannot contain certain characters"));
