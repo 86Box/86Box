@@ -158,6 +158,11 @@ typedef struct ad1816_t {
 
 static double ad1816_input_gain_vols_4bits[16];
 
+/* Master Volume Attenuation (indirect register 14) holds a 5-bit field per
+   channel whose LSB is -1.5 dB, so all 32 codes are distinct levels from
+   0 dB down to -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34,
+   and the master volume step size in the specifications, p. 4). The full
+   field indexes the gain table. */
 static void
 ad1816_update_mastervol(void *priv)
 {
@@ -166,12 +171,12 @@ ad1816_update_mastervol(void *priv)
     if (ad1816->iregs[14] & 0x8000)
         ad1816->master_l = 0;
     else
-        ad1816->master_l = ad1816_vols_5bits[((ad1816->iregs[14] >> 8) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_l = ad1816_vols_5bits[(ad1816->iregs[14] >> 8) & 0x1f] / 65536.0;
 
     if (ad1816->iregs[14] & 0x0080)
         ad1816->master_r = 0;
     else
-        ad1816->master_r = ad1816_vols_5bits[((ad1816->iregs[14]) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_r = ad1816_vols_5bits[ad1816->iregs[14] & 0x1f] / 65536.0;
 }
 
 void
@@ -1385,20 +1390,13 @@ ad1816_init(UNUSED(const device_t *info))
         ad1816_vols_6bits[c] = (int) (attenuation * 65536);
     }
 
+    /* Master volume: code c attenuates the output by 1.5 dB per step, so
+       the linear amplitude factor is 10^(-1.5 * c / 20); code 31 is
+       -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34). */
     for (c = 0; c < 32; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
+        attenuation = -1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_5bits[c] = (attenuation * 65536);
     }
