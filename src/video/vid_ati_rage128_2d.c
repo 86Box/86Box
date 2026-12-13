@@ -6568,73 +6568,86 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
        bits to DP_SRC_FRGD_CLR, so the first slot is the foreground. */
     dev->dp_src_frgd_clr = pl[p++];
     dev->dp_src_bkgd_clr = pl[p++];
-    x                    = rage128_sx14(pl[p]);
-    y                    = rage128_sx14(pl[p] >> 16);
-    /* The size dword is height << 16 | width (SDK: Table F-13, p. F-24
-       / PDF 314). The Windows 98 display driver builds it by rotating
-       (w << 16) | h by 16 bits (RE: ati2draa.drv @59a1, a file
-       offset), and the one non-square case in captured traffic
-       confirms the order (GMC 0x742202fa, size 0x00140398, scissor
-       (0,0)-(919,19), 575 dwords = 920 x 20 bits). */
-    h  = (pl[p + 1] >> 16) & 0x3fff;
-    w  = pl[p + 1] & 0x3fff;
-    nd = pl[p + 2];
-    p += 3;
-    if (w <= 0 || h <= 0)
-        return 0;
-    if (srcdt == 3) {
-        /* Color rows in the destination format. The data is sized
-           by the geometry, not by the dword-count slot: the Windows
-           display drivers and the Linux DRM write the count in
-           dwords (linux r128 DRM r128_state.c r128_cce_dispatch_blit),
-           the Windows 98 Direct3D driver writes it in pixels, and
-           both are shipping drivers, so the count is not used as a
-           length in either unit. Only pixels inside the
-           scissor are read, so the bound is ((rows - 1) * w + px) *
-           bpp over the clipped extent. */
-        int sc_r   = rage128_sx14(dev->sc_bottom_right);
-        int sc_b   = rage128_sx14(dev->sc_bottom_right >> 16);
-        int last_x = x + w - 1;
-        int last_y = y + h - 1;
-
-        if (last_x > sc_r)
-            last_x = sc_r;
-        if (last_y > sc_b)
-            last_y = sc_b;
-        if (last_x < x || last_y < y)
-            return 1; /* fully scissored out */
-        /* A payload shorter than the clipped geometry is the Windows
-           98 Direct3D driver's small-mipmap upload (the size gives
-           the 8-pixel tile, the data only the level's real pixels);
-           rage128_2d_host_color_rect limits the write to the dwords
-           present. */
-        rage128_2d_host_color_rect(dev, x, y, w, h,
-                                   (const uint8_t *) &pl[p],
-                                   (count - p) * 4, bpat, bcol, bmono_la);
-    } else {
-        /* Mono rows laid out by the packet's DP_SRC_SOURCE (RRG:
-           DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory",
-           packs w bits per row with no row padding; the SDK's
-           large-font example sends srcdt 0 with source 3 and packed
-           rows, its 6 x 9 glyph in 2 dwords (SDK: 6.5.2 Drawing Text
-           in Large Font, pp. 6-27-6-28). Source 4 adds "byte-aligned":
-           each row starts on a byte, as every mono stamp from the
-           Windows 98 display driver is sent (GMC 0x742202fa, srcdt 0;
-           GMC_SRC_DATATYPE value 2 is not defined, RRG:
-           DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Sources 5 to 7 are
-           not documented and read byte rows (modeled). Here the count
-           slot is the number of packed dwords, as the 920 x 20 case
-           above shows (575 dwords). */
-        uint32_t rowbits = (rage128_dp_src_source(dev) == 3)
-            ? (uint32_t) w
-            : rage128_2d_mono_byte_row_bits(w);
-
-        if (count - p < nd
-            || (uint64_t) nd * 32 < (uint64_t) rowbits * (uint32_t) h)
+    /* One block per character follows the pair, each with its own
+       position, size, dword count and rows (SDK: Table F-13, pp.
+       F-24-F-25 / PDF 314-315); the SDK's large-font example sends
+       three characters in one packet (SDK: 6.5.2 Drawing Text in Large
+       Font, pp. 6-27-6-29). Mono blocks are walked until fewer than
+       the three header dwords of another block remain, as in the
+       large-glyph form above. A color block ends the packet: its count
+       slot is not a length (see below), so the next block cannot be
+       found, and only the first color block is drawn (modeled). */
+    do {
+        x  = rage128_sx14(pl[p]);
+        y  = rage128_sx14(pl[p] >> 16);
+        /* The size dword is height << 16 | width (SDK: Table F-13, p. F-24
+           / PDF 314). The Windows 98 display driver builds it by rotating
+           (w << 16) | h by 16 bits (RE: ati2draa.drv @59a1, a file
+           offset), and the one non-square case in captured traffic
+           confirms the order (GMC 0x742202fa, size 0x00140398, scissor
+           (0,0)-(919,19), 575 dwords = 920 x 20 bits). */
+        h  = (pl[p + 1] >> 16) & 0x3fff;
+        w  = pl[p + 1] & 0x3fff;
+        nd = pl[p + 2];
+        p += 3;
+        if (w <= 0 || h <= 0)
             return 0;
-        rage128_2d_mono_rect(dev, x, y, w, h, (const uint8_t *) &pl[p],
-                             rowbits, bpat, bcol, bmono_la);
-    }
+        if (srcdt == 3) {
+            /* Color rows in the destination format. The data is sized
+               by the geometry, not by the dword-count slot: the Windows
+               display drivers and the Linux DRM write the count in
+               dwords (linux r128 DRM r128_state.c r128_cce_dispatch_blit),
+               the Windows 98 Direct3D driver writes it in pixels, and
+               both are shipping drivers, so the count is not used as a
+               length in either unit. Only pixels inside the
+               scissor are read, so the bound is ((rows - 1) * w + px) *
+               bpp over the clipped extent. */
+            int sc_r   = rage128_sx14(dev->sc_bottom_right);
+            int sc_b   = rage128_sx14(dev->sc_bottom_right >> 16);
+            int last_x = x + w - 1;
+            int last_y = y + h - 1;
+
+            if (last_x > sc_r)
+                last_x = sc_r;
+            if (last_y > sc_b)
+                last_y = sc_b;
+            if (last_x < x || last_y < y)
+                return 1; /* fully scissored out */
+            /* A payload shorter than the clipped geometry is the Windows
+               98 Direct3D driver's small-mipmap upload (the size gives
+               the 8-pixel tile, the data only the level's real pixels);
+               rage128_2d_host_color_rect limits the write to the dwords
+               present. */
+            rage128_2d_host_color_rect(dev, x, y, w, h,
+                                       (const uint8_t *) &pl[p],
+                                       (count - p) * 4, bpat, bcol, bmono_la);
+            return 1;
+        } else {
+            /* Mono rows laid out by the packet's DP_SRC_SOURCE (RRG:
+               DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory",
+               packs w bits per row with no row padding; the SDK's
+               large-font example sends srcdt 0 with source 3 and packed
+               rows, its 6 x 9 glyph in 2 dwords (SDK: 6.5.2 Drawing Text
+               in Large Font, pp. 6-27-6-29). Source 4 adds "byte-aligned":
+               each row starts on a byte, as every mono stamp from the
+               Windows 98 display driver is sent (GMC 0x742202fa, srcdt 0;
+               GMC_SRC_DATATYPE value 2 is not defined, RRG:
+               DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Sources 5 to 7 are
+               not documented and read byte rows (modeled). Here the count
+               slot is the number of packed dwords, as the 920 x 20 case
+               above shows (575 dwords). */
+            uint32_t rowbits = (rage128_dp_src_source(dev) == 3)
+                ? (uint32_t) w
+                : rage128_2d_mono_byte_row_bits(w);
+
+            if (count - p < nd
+                || (uint64_t) nd * 32 < (uint64_t) rowbits * (uint32_t) h)
+                return 0;
+            rage128_2d_mono_rect(dev, x, y, w, h, (const uint8_t *) &pl[p],
+                                 rowbits, bpat, bcol, bmono_la);
+            p += nd;
+        }
+    } while (p + 2 < count);
     return 1;
 }
 
