@@ -23,18 +23,16 @@
 #ifdef __APPLE__
 #    include <CoreFoundation/CoreFoundation.h>
 #endif
+#include <errno.h>
+#include <iconv.h>
 #ifdef _WIN32
 #    define WIN32_LEAN_AND_MEAN
 #    include <windows.h>
-#elif defined(USE_ICONV)
-#    include <errno.h>
-#    include <iconv.h>
-#    ifdef __GLIBC__
-#        include <dlfcn.h>
-#        include <limits.h>
-#        include <sys/stat.h>
-#        include <gnu/libc-version.h>
-#    endif
+#elif defined(__GLIBC__)
+#    include <dlfcn.h>
+#    include <limits.h>
+#    include <sys/stat.h>
+#    include <gnu/libc-version.h>
 #endif
 #include <86box/fs_name.h>
 
@@ -393,7 +391,7 @@ fs_codepage_encode(int cp, uint32_t c, uint8_t *out)
         return 0;
     memcpy(out, buf, n);
     return n;
-#elif defined(USE_ICONV)
+#else
     if (cp != 932)
         return 0;
     /* The character as UTF-8. */
@@ -430,15 +428,13 @@ fs_codepage_encode(int cp, uint32_t c, uint8_t *out)
         return 0;
     memcpy(out, buf, n);
     return (int) n;
-#else
-    return 0;
 #endif
 }
 
 void
 fs_codepage_init(void)
 {
-#if defined(USE_ICONV) && defined(__GLIBC__)
+#ifdef __GLIBC__
     /* In an AppImage on a system older than it, the C library is the bundled one, which would load the
        system's converters, built for another version of it. Put the ones bundled next to it first in
        GCONV_PATH, ahead of any the user set, for as long as it reads its list of converters, which it
