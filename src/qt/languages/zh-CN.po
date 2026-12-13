@@ -6244,3 +6244,12 @@ msgstr "选择 TFTP 文件夹"
 
 msgid "Select boot file"
 msgstr "选择引导文件"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""
