@@ -135,7 +135,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
 
     if (existing) {
-        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        ui->fileField->setFilter(Harddrives::imageFilter());
 
         setWindowTitle(tr("Add Existing Hard Disk"));
         ui->lineEditCylinders->setEnabled(false);
@@ -708,9 +708,9 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             break;
         case HDD_BUS_IDE:
         case HDD_BUS_LPT:
-            max_sectors   = 255;
-            max_heads     = 255;
-            max_cylinders = 266305;
+            max_sectors   = Harddrives::IdeMaxSectors;
+            max_heads     = Harddrives::IdeMaxHeads;
+            max_cylinders = Harddrives::IdeMaxCylinders;
             break;
         case HDD_BUS_ATAPI:
         case HDD_BUS_SCSI:

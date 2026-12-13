@@ -16,6 +16,7 @@ public:
 
     QString fileName() const { return fileName_; }
     void    setFileName(const QString &fileName);
+    void    setPlaceholderText(const QString &text);
 
     void    setFilter(const QString &filter) { filter_ = filter; }
     QString selectedFilter() const { return selectedFilter_; }

@@ -44,6 +44,13 @@ FileField::~FileField()
 }
 
 void
+FileField::setPlaceholderText(const QString &text)
+{
+    ui->label->setPlaceholderText(text);
+    ui->label->setClearButtonEnabled(true);
+}
+
+void
 FileField::setFileName(const QString &fileName)
 {
     fileName_ = fileName;

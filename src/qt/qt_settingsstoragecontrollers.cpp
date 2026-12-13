@@ -36,6 +36,7 @@ extern "C" {
 #include "qt_deviceconfig.hpp"
 #include "qt_filefield.hpp"
 #include "qt_models_common.hpp"
+#include "qt_machine_selector.hpp"
 
 #include "qt_defs.hpp"
 
@@ -255,19 +256,15 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
     }
 
     std::vector<Models::Batch> hd_rows(hd_models, hd_models + HDC_MAX);
-    for (const auto &hdc : Models::Devices(hdc_get_device, hdc_get_internal_name, hdc_available, 1)) {
-        if (hdc.available && device_is_valid(hdc.dev, machineId)) {
-            for (uint8_t i = 0; i < HDC_MAX; ++i) {
-                /* Skip "internal" if machine doesn't have it. */
-                if ((hdc.id == 1) && ((i > 0) || (machine_has_flags(machineId, MACHINE_HDC) == 0)))
-                    continue;
+    for (const auto &hdc : HardwareChoices::diskControllers(machineId)) {
+        for (uint8_t i = 0; i < HDC_MAX; ++i) {
+            if (hdc.id == 1 && i > 0)
+                continue; // Only the first controller can be internal.
 
-                int row = hd_rows[i].add(hdc.name, hdc.id);
-                scHD[i]->addDevice(nullptr, hdc.name);
-
-                if (hdc.id == hdcCurrent[i])
-                    hd_selectedRows[i] = row - hd_removeRows_[i];
-            }
+            int row = hd_rows[i].add(hdc.name, hdc.id);
+            scHD[i]->addDevice(nullptr, hdc.name);
+            if (hdc.id == hdcCurrent[i])
+                hd_selectedRows[i] = row - hd_removeRows_[i];
         }
     }
 

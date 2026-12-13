@@ -42,6 +42,7 @@ extern "C" {
 
 #include "qt_deviceconfig.hpp"
 #include "qt_models_common.hpp"
+#include "qt_machine_selector.hpp"
 
 #include "qt_settings_completer.hpp"
 #include "qt_settingsdisplay.hpp"
@@ -398,34 +399,7 @@ SettingsDisplay::updateVideoSelectors()
     std::copy_n(retained, GFXCARD_MAX, videoCard);
 
     for (int slot = 0; slot < GFXCARD_MAX; slot++) {
-        auto *combo = videoSelectors[slot];
-        const QSignalBlocker blockSignals(combo);
-        auto *completer = videoCompleters[slot];
-        completer->removeRows();
-        combo->clear();
-
-        Models::Batch rows(combo->model());
-        int selectedRow = 0;
-        for (const auto &entry : choices) {
-            if (!entry.available || !video_card_can_select(machineId, videoCard, slot, entry.id))
-                continue;
-
-            QString name = entry.name;
-            if (entry.id == VID_INTERNAL) {
-                const auto *device = machine_get_vid_device(machineId);
-                if (device && device_available(device))
-                    name += QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(device, device->internal_name, 0));
-            }
-
-            const int row = rows.add(name, entry.id);
-            completer->addDevice(entry.dev, name);
-            if (entry.id == videoCard[slot])
-                selectedRow = row;
-        }
-        rows.commit();
-        combo->setCurrentIndex(selectedRow);
-        combo->setEnabled(slot == 0 ? !fixedVideo : combo->count() > 1);
-        combo->setToolTip(combo->currentText());
+        HardwareChoices::populateVideo(videoSelectors[slot], videoCompleters[slot], machineId, videoCard, slot);
 
         const auto *device = videoCard[slot] == VID_INTERNAL
                                  ? machine_get_vid_device(machineId)

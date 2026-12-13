@@ -31,13 +31,18 @@ class VMManagerAddMachine final : public QWizard {
 public:
     enum {
         Page_Intro,
-        Page_Fresh,
         Page_WithExistingConfig,
         Page_NameAndLocation,
-        Page_Conclusion
+        Page_Conclusion,
+        Page_Hardware,
+        Page_Storage,
+        Page_Review
     };
 
     explicit VMManagerAddMachine(QWidget *parent = nullptr);
+
+private:
+    void addClassicPages();
 };
 
 class IntroPage : public QWizardPage {
@@ -104,6 +109,7 @@ class ConclusionPage final : public QWizardPage {
     Q_OBJECT
 public:
     explicit ConclusionPage(QWidget *parent = nullptr);
+    int nextId() const override { return -1; }
 
 private:
     QLabel *topLabel;

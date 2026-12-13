@@ -107,6 +107,7 @@ private:
     VMManagerModel   *vm_model;
     VMManagerDetails *vm_details;
     VMManagerSystem  *selected_sysconfig;
+    void registerNewMachine(const QString &path, const QString &displayName, bool openSettings);
     // VMManagerConfig       *config;
     QSortFilterProxyModel *proxy_model;
 #ifdef DISCORD

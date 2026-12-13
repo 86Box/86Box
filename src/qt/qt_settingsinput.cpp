@@ -34,6 +34,7 @@ extern "C" {
 #include "qt_preferences.hpp"
 
 #include "qt_models_common.hpp"
+#include "qt_machine_selector.hpp"
 #include "qt_deviceconfig.hpp"
 #include "qt_joystickconfiguration.hpp"
 #include "qt_defs.hpp"
@@ -171,7 +172,6 @@ SettingsInput::onCurrentMachineChanged(int machineId)
     auto curJoystickType = joystickType;
 
     scKeyboard->removeRows();
-    scMouse->removeRows();
     scTablet->removeRows();
 
     scJoystick0->removeRows();
@@ -216,33 +216,8 @@ SettingsInput::onCurrentMachineChanged(int machineId)
     else
         ui->comboBoxKeyboard->setEnabled(true);
 
-    // Mouse.
-    auto *mouseModel = ui->comboBoxMouse->model();
-    removeRows       = mouseModel->rowCount();
-
-    selectedRow = 0;
-    Models::Batch mouseRows(mouseModel);
-    for (const auto &mouse : Models::Devices(mouse_get_device, mouse_get_internal_name, nullptr, 0)) {
-        const int   i   = mouse.id;
-        const auto *dev = mouse.dev;
-        if ((i == MOUSE_TYPE_INTERNAL) && (machine_has_flags(machineId, MACHINE_MOUSE) == 0))
-            continue;
-
-        if (device_is_valid(dev, machineId) == 0)
-            continue;
-
-        QString name = DeviceConfig::MouseName(i, machineId);
-        int     row  = mouseRows.add(name, i);
-
-        scMouse->addDevice(nullptr, name);
-
-        if (i == curMouseType)
-            selectedRow = row - removeRows;
-    }
-    mouseRows.commit();
-    mouseModel->removeRows(0, removeRows);
-    ui->comboBoxMouse->setCurrentIndex(-1);
-    ui->comboBoxMouse->setCurrentIndex(selectedRow);
+    HardwareChoices::populateMouse(ui->comboBoxMouse, scMouse, machineId, curMouseType);
+    on_comboBoxMouse_currentIndexChanged(ui->comboBoxMouse->currentIndex());
 
     // Tablet.
     auto *tabletModel = ui->comboBoxTablet->model();

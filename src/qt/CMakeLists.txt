@@ -196,6 +196,8 @@ add_library(ui STATIC
     qt_expansion_layout.cpp
     qt_expansion_layout.hpp
 
+    qt_machine_selector.cpp
+    qt_machine_selector.hpp
     qt_settingsmachine.cpp
     qt_settingsmachine.hpp
     qt_settingsmachine.ui
@@ -338,6 +340,7 @@ add_library(ui STATIC
     qt_vmmanager_details.cpp
     qt_vmmanager_details.ui
     qt_vmmanager_addmachine.cpp
+    qt_vmmanager_hardware.cpp
     qt_vmmanager_addmachine.hpp
     qt_vmmanager_detailsection.cpp
     qt_vmmanager_detailsection.hpp

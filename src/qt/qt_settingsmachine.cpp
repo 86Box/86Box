@@ -12,24 +12,15 @@
  *
  *          Copyright 2021 Joakim L. Gilje
  */
-#include "qt_settings_completer.hpp"
+#include "qt_machine_selector.hpp"
 
 #include "qt_settingsmachine.hpp"
 #include "ui_qt_settingsmachine.h"
 
-#include <QDebug>
-#include <QDialog>
-#include <QFrame>
-#include <QVBoxLayout>
-#include <QDialogButtonBox>
-#include <QStandardItem>
-#include <QStandardItemModel>
-#include <QCompleter>
-#include <QSignalBlocker>
-#include <QTimer>
 #include <QDate>
+#include <QSignalBlocker>
 
-#include <algorithm>
+#include <cstring>
 
 extern "C" {
 #include "cpu_table.h"
@@ -44,7 +35,6 @@ extern "C" {
 }
 
 #include "qt_deviceconfig.hpp"
-#include "qt_models_common.hpp"
 
 #include "qt_defs.hpp"
 
@@ -54,39 +44,15 @@ SettingsMachine::SettingsMachine(QWidget *parent)
 {
     ui->setupUi(this);
 
-    sc                              = new SettingsCompleter(ui->comboBoxMachine, ui->comboBoxMachineType);
-
-    int         selectedMachineType = 0;
-    auto       *machineTypesModel   = ui->comboBoxMachineType->model();
-    int         i                   = -1;
-    int         j                   = 0;
-    int         cur_j               = 0;
-    const void *miname;
-    QSignalBlocker machineTypeSignals(ui->comboBoxMachineType);
-    Models::Batch machineTypeRows(machineTypesModel);
-    do {
-        miname = machine_get_internal_name_ex(j);
-
-        if ((miname == nullptr) || (machine_get_type(j) != i)) {
-            if ((i != -1) && (cur_j != 0)) {
-                int row = machineTypeRows.add(tr(machine_types[i].name), machine_types[i].id);
-                if (machine_types[i].id == machine_get_type(machine))
-                    selectedMachineType = row;
-            }
-
-            i     = machine_get_type(j);
-            cur_j = 0;
-        }
-
-        if (machine_available(j)) {
-            sc->addMachine(i, j);
-
-            cur_j++;
-        }
-
-        j++;
-    } while (miname != nullptr);
-    machineTypeRows.commit();
+    selector = new MachineSelector(this, ui->comboBoxMachineType, ui->comboBoxMachine,
+                                   ui->comboBoxCPU, ui->comboBoxSpeed, ui->comboBoxFPU, ui->spinBoxRAM);
+    connect(selector, &MachineSelector::processorChanged, this, &SettingsMachine::updateProcessorOptions);
+    connect(selector, &MachineSelector::fpuChanged, this, &SettingsMachine::updateFpuOptions);
+    connect(selector, &MachineSelector::machineChanged, this, [this](int id) {
+        const auto *device = machine_get_device(id);
+        ui->pushButtonConfigure->setEnabled(device && device->config);
+        emit currentMachineChanged(id);
+    });
 
     auto warning_icon = QIcon(":/misc/qt/icons/warning.ico");
     ui->accuracyWarningIcon->setPixmap(warning_icon.pixmap(warning_icon.actualSize(QSize(16, 16))));
@@ -173,9 +139,8 @@ SettingsMachine::SettingsMachine(QWidget *parent)
 #endif
     ui->checkBoxAccurateFPUEnvironment->setChecked(cpu_dyn_accurate_fpu_env);
 
-    ui->comboBoxMachineType->setCurrentIndex(-1);
-    machineTypeSignals.unblock();
-    ui->comboBoxMachineType->setCurrentIndex(selectedMachineType);
+    const int family = cpu_f ? int(cpu_f - cpu_families) : -1;
+    selector->initialize({machine, family, cpu, fpu_type, int(mem_size)}, machine_get_type(machine));
 
     ui->checkBoxOverrideInterpreter->setChecked(cpu_override_interpreter ? true : false);
     ui->checkBoxLegacy808x->setChecked(cpu_legacy_808x ? true : false);
@@ -192,8 +157,6 @@ SettingsMachine::SettingsMachine(QWidget *parent)
 
 SettingsMachine::~SettingsMachine()
 {
-    delete sc;
-
     delete ui;
 }
 
@@ -203,11 +166,14 @@ SettingsMachine::changed()
     int has_changed = 0;
     int temp;
 
-    has_changed |= (machine                    != ui->comboBoxMachine->currentData().toInt());
+    if (!selector->isComplete())
+        return 0;
+    const auto selected = selector->selection();
+    has_changed |= (machine                    != selected.board);
     has_changed |= !originalMachineConfig.isEmpty();
-    has_changed |= (cpu_f                      != const_cast<cpu_family_t *>(&cpu_families[ui->comboBoxCPU->currentData().toInt()]));
-    has_changed |= (cpu                        != ui->comboBoxSpeed->currentData().toInt());
-    has_changed |= (fpu_type                   != ui->comboBoxFPU->currentData().toInt());
+    has_changed |= (cpu_f                      != &cpu_families[selected.family]);
+    has_changed |= (cpu                        != selected.speed);
+    has_changed |= (fpu_type                   != selected.fpu);
     has_changed |= (cpu_override_interpreter   != (ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0));
     has_changed |= (cpu_legacy_808x            != (ui->checkBoxLegacy808x->isChecked() ? 1 : 0));
     has_changed |= (cpu_debug_regs_486         != (ui->checkBoxDebugRegs486->isChecked() ? 1 : 0));
@@ -218,7 +184,7 @@ SettingsMachine::changed()
 #endif
     has_changed |= (fpu_softfloat              != (ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0));
 
-    has_changed |= (mem_size                   != selectedRamKiB());
+    has_changed |= (mem_size                   != uint32_t(selected.ramKiB));
 
     if (ui->comboBoxWaitStates->isEnabled())
         temp = ui->comboBoxWaitStates->currentData().toInt();
@@ -264,30 +230,18 @@ SettingsMachine::currentMachineId() const
     return ui->comboBoxMachine->currentData().toInt();
 }
 
-uint32_t
-SettingsMachine::selectedRamKiB() const
-{
-    const int machineId = currentMachineId();
-    const int granularity = machine_get_ram_granularity(machineId);
-    const int minimum = machine_get_min_ram(machineId);
-    const int maximum = machine_get_max_ram(machineId);
-    const int ram = qBound(minimum, ui->spinBoxRAM->value() * ramUnitKiB, maximum);
-    if (granularity == 0)
-        return ram;
-    return minimum + ((ram - minimum) / granularity) * granularity;
-}
-
 void
 SettingsMachine::save(int soft)
 {
-    if (soft)
+    if (soft || !selector->isComplete())
         return;
 
     originalMachineConfig.clear();
-    machine                  = ui->comboBoxMachine->currentData().toInt();
-    cpu_f                    = const_cast<cpu_family_t *>(&cpu_families[ui->comboBoxCPU->currentData().toInt()]);
-    cpu                      = ui->comboBoxSpeed->currentData().toInt();
-    fpu_type                 = ui->comboBoxFPU->currentData().toInt();
+    const auto selected = selector->selection();
+    machine                  = selected.board;
+    cpu_f                    = const_cast<cpu_family_t *>(&cpu_families[selected.family]);
+    cpu                      = selected.speed;
+    fpu_type                 = selected.fpu;
     cpu_override_interpreter = ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0;
     cpu_legacy_808x          = ui->checkBoxLegacy808x->isChecked() ? 1 : 0;
     cpu_debug_regs_486       = ui->checkBoxDebugRegs486->isChecked() ? 1 : 0;
@@ -298,7 +252,7 @@ SettingsMachine::save(int soft)
 #endif
     fpu_softfloat            = ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0;
 
-    mem_size = selectedRamKiB();
+    mem_size = selected.ramKiB;
 
     if (ui->comboBoxWaitStates->isEnabled())
         cpu_waitstates = ui->comboBoxWaitStates->currentData().toInt();
@@ -345,241 +299,62 @@ SettingsMachine::timeSyncSettings(int &sync, int &offset_years, int &fixed_year,
 }
 
 void
-SettingsMachine::on_comboBoxMachineType_currentIndexChanged(int index)
+SettingsMachine::updateProcessorOptions()
 {
-    if (index >= 0) {
-        auto *model      = ui->comboBoxMachine->model();
-        int   removeRows = model->rowCount();
+    if (ui->comboBoxSpeed->currentIndex() < 0)
+        return;
 
-        int selectedMachineRow = 0;
-        {
-            /* Swapping the list over moves the selection through machines
-               nobody chose; only the one it lands on is announced, so the
-               other pages are not rebuilt for the others, nor drop devices
-               those machines cannot take. */
-            const QSignalBlocker blocker(ui->comboBoxMachine);
-
-            QVector<int> ids;
-            for (int i = 0; i < machine_count(); ++i) {
-                if ((machine_get_type(i) == ui->comboBoxMachineType->currentData().toInt()) && machine_available(i))
-                    ids.append(i);
-            }
-            std::stable_sort(ids.begin(), ids.end(), [](int a, int b) {
-                return Models::NameLess(machines[a].name, machines[b].name);
-            });
-
-            Models::Batch rows(model);
-            for (const int i : ids) {
-                int row = rows.add(machines[i].name, i);
-                if (i == machine)
-                    selectedMachineRow = row - removeRows;
-            }
-            rows.commit();
-            model->removeRows(0, removeRows);
-
-            ui->comboBoxMachine->setCurrentIndex(-1);
-        }
-        ui->comboBoxMachine->setCurrentIndex(selectedMachineRow);
+    const auto selected = selector->selection();
+    const auto *cpuFamily = &cpu_families[selected.family];
+    const int cpuId = selected.speed;
+    const uint cpuType = cpuFamily->cpus[cpuId].cpu_type;
+    const int machineId = selected.board;
+    /* The Tandy VIS has no wait states. */
+    if ((cpuType >= CPU_286) && (cpuType < CPU_386DX) && machines[machineId].init != machine_at_tandy_vis_init) {
+        ui->comboBoxWaitStates->setEnabled(true);
+        ui->comboBoxWaitStates->setCurrentIndex(preferredWaitStates);
+    } else {
+        ui->comboBoxWaitStates->setCurrentIndex(0);
+        ui->comboBoxWaitStates->setEnabled(false);
     }
-}
-
-void
-SettingsMachine::on_comboBoxMachine_currentIndexChanged(int index)
-{
-    // win_settings_machine_recalc_machine
-    if (index >= 0) {
-        int         machineId = ui->comboBoxMachine->currentData().toInt();
-        const auto *device    = machine_get_device(machineId);
-        ui->pushButtonConfigure->setEnabled((device != nullptr) && (device->config != nullptr));
-
-        updateCpuChoices(machineId);
-
-        const int pendingRam = ramUnitKiB ? ui->spinBoxRAM->value() * ramUnitKiB : mem_size;
-        int divisor;
-        if (machine_get_ram_granularity(machineId) < 1024) {
-            divisor = 1;
-            ui->spinBoxRAM->setSuffix(QCoreApplication::translate("", "KB").prepend(' '));
-        } else {
-            divisor = 1024;
-            ui->spinBoxRAM->setSuffix(QCoreApplication::translate("", "MB").prepend(' '));
-        }
-        ui->spinBoxRAM->setMinimum(machine_get_min_ram(machineId) / divisor);
-        ui->spinBoxRAM->setMaximum(machine_get_max_ram(machineId) / divisor);
-        ui->spinBoxRAM->setSingleStep(machine_get_ram_granularity(machineId) / divisor);
-        ui->spinBoxRAM->setValue(pendingRam / divisor);
-        ramUnitKiB = divisor;
-        ui->spinBoxRAM->setEnabled(machine_get_min_ram(machineId) != machine_get_max_ram(machineId));
-
-        emit currentMachineChanged(machineId);
-    }
-}
-
-void
-SettingsMachine::updateCpuChoices(int machineId)
-{
-    const QVariant currentFamily = ui->comboBoxCPU->currentData();
-    const auto *preferredFamily = currentFamily.isValid() ? &cpu_families[currentFamily.toInt()] : cpu_f;
-    const QVariant currentSpeed = ui->comboBoxSpeed->currentData();
-    const int preferredSpeed = currentSpeed.isValid() ? currentSpeed.toInt() : cpu;
-
-    auto *modelCpu   = ui->comboBoxCPU->model();
-    int   removeRows = modelCpu->rowCount();
-    QSignalBlocker cpuSignals(ui->comboBoxCPU);
-
-    int i                    = 0;
-    int eligibleRows         = 0;
-    int selectedCpuFamilyRow = 0;
-    Models::Batch cpuRows(modelCpu);
-    while (cpu_families[i].package != 0) {
-        if (cpu_family_is_eligible(&cpu_families[i], machineId)) {
-            cpuRows.add(QString("%1 %2").arg(cpu_families[i].manufacturer, cpu_families[i].name), i);
-            if (&cpu_families[i] == preferredFamily)
-                selectedCpuFamilyRow = eligibleRows;
-            ++eligibleRows;
-        }
-        ++i;
-    }
-    cpuRows.commit();
-    modelCpu->removeRows(0, removeRows);
-    ui->comboBoxCPU->setEnabled(eligibleRows > 1);
-    ui->comboBoxCPU->setCurrentIndex(selectedCpuFamilyRow);
-    cpuSignals.unblock();
-    const auto *selectedFamily = &cpu_families[ui->comboBoxCPU->currentData().toInt()];
-    updateCpuSpeeds(selectedFamily == preferredFamily ? preferredSpeed : 0);
-}
-
-void
-SettingsMachine::on_comboBoxCPU_currentIndexChanged(int index)
-{
-    if (index >= 0) {
-        const auto *family = &cpu_families[ui->comboBoxCPU->currentData().toInt()];
-        updateCpuSpeeds(family == cpu_f ? cpu : 0);
-    }
-}
-
-void
-SettingsMachine::updateCpuSpeeds(int preferredSpeed)
-{
-    const int machineId = currentMachineId();
-    const auto *cpuFamily = &cpu_families[ui->comboBoxCPU->currentData().toInt()];
-    auto *model = ui->comboBoxSpeed->model();
-    const int removeRows = model->rowCount();
-    QSignalBlocker speedSignals(ui->comboBoxSpeed);
-
-    int eligibleRows = 0;
-    int selectedRow = 0;
-    Models::Batch rows(model);
-    for (int i = 0; cpuFamily->cpus[i].cpu_type != 0; ++i) {
-        if (cpu_is_eligible(cpuFamily, i, machineId)) {
-            rows.add(QString::fromUtf8(cpuFamily->cpus[i].name), i);
-            if (i == preferredSpeed)
-                selectedRow = eligibleRows;
-            ++eligibleRows;
-        }
-    }
-    rows.commit();
-    model->removeRows(0, removeRows);
-    ui->comboBoxSpeed->setEnabled(eligibleRows > 1);
-    ui->comboBoxSpeed->setCurrentIndex(selectedRow);
-    speedSignals.unblock();
-    on_comboBoxSpeed_currentIndexChanged(ui->comboBoxSpeed->currentIndex());
-}
-
-void
-SettingsMachine::on_comboBoxSpeed_currentIndexChanged(int index)
-{
-    if (index >= 0) {
-        // win_settings_machine_recalc_cpu
-        int         cpuFamilyId = ui->comboBoxCPU->currentData().toInt();
-        const auto *cpuFamily   = &cpu_families[cpuFamilyId];
-        int         cpuId       = ui->comboBoxSpeed->currentData().toInt();
-        uint        cpuType     = cpuFamily->cpus[cpuId].cpu_type;
-        int         machineId   = ui->comboBoxMachine->currentData().toInt();
-        /* The Tandy VIS has no wait states. */
-        if ((cpuType >= CPU_286) && (cpuType < CPU_386DX) && machines[machineId].init != machine_at_tandy_vis_init) {
-            ui->comboBoxWaitStates->setEnabled(true);
-            ui->comboBoxWaitStates->setCurrentIndex(preferredWaitStates);
-        } else {
-            ui->comboBoxWaitStates->setCurrentIndex(0);
-            ui->comboBoxWaitStates->setEnabled(false);
-        }
 
 #ifdef USE_DYNAREC
-        uint8_t flags = cpuFamily->cpus[cpuId].cpu_flags;
-        if (!(flags & CPU_SUPPORTS_DYNAREC)) {
-            ui->checkBoxDynamicRecompiler->setChecked(false);
-            ui->checkBoxDynamicRecompiler->setEnabled(false);
-            ui->checkBoxAccurateFPUEnvironment->setEnabled(false);
-        } else if ((flags & CPU_REQUIRES_DYNAREC) && !cpu_override) {
-            ui->checkBoxDynamicRecompiler->setChecked(true);
-            ui->checkBoxDynamicRecompiler->setEnabled(false);
-            ui->checkBoxAccurateFPUEnvironment->setEnabled(true);
-        } else {
-            ui->checkBoxDynamicRecompiler->setChecked(preferDynarec);
-            ui->checkBoxDynamicRecompiler->setEnabled(true);
-            ui->checkBoxAccurateFPUEnvironment->setEnabled(cpu_use_dynarec);
-        }
+    uint8_t flags = cpuFamily->cpus[cpuId].cpu_flags;
+    if (!(flags & CPU_SUPPORTS_DYNAREC)) {
+        ui->checkBoxDynamicRecompiler->setChecked(false);
+        ui->checkBoxDynamicRecompiler->setEnabled(false);
+        ui->checkBoxAccurateFPUEnvironment->setEnabled(false);
+    } else if ((flags & CPU_REQUIRES_DYNAREC) && !cpu_override) {
+        ui->checkBoxDynamicRecompiler->setChecked(true);
+        ui->checkBoxDynamicRecompiler->setEnabled(false);
+        ui->checkBoxAccurateFPUEnvironment->setEnabled(true);
+    } else {
+        ui->checkBoxDynamicRecompiler->setChecked(preferDynarec);
+        ui->checkBoxDynamicRecompiler->setEnabled(true);
+        ui->checkBoxAccurateFPUEnvironment->setEnabled(cpu_use_dynarec);
+    }
 #endif
 
-        ui->checkBoxAccurateFPUEnvironment->setChecked(cpu_dyn_accurate_fpu_env);
+    ui->checkBoxAccurateFPUEnvironment->setChecked(cpu_dyn_accurate_fpu_env);
 
-        if ((cpuType < CPU_286) || (cpuType == CPU_IBM486SLC) || (cpuType == CPU_IBM486BL) ||
-            !strcmp(cpuFamily->manufacturer, "Cyrix") || !strcmp(cpuFamily->manufacturer, "ST") ||
-            (cpuType > CPU_486DLC))
-            ui->checkBoxOverrideInterpreter->setEnabled(false);
-        else
-            ui->checkBoxOverrideInterpreter->setEnabled(true);
+    if ((cpuType < CPU_286) || (cpuType == CPU_IBM486SLC) || (cpuType == CPU_IBM486BL) ||
+        !strcmp(cpuFamily->manufacturer, "Cyrix") || !strcmp(cpuFamily->manufacturer, "ST") ||
+        (cpuType > CPU_486DLC))
+        ui->checkBoxOverrideInterpreter->setEnabled(false);
+    else
+        ui->checkBoxOverrideInterpreter->setEnabled(true);
 
-        // win_settings_machine_recalc_fpu
-        // A board without an FPU socket only offers the CPU's own FPU.
-        bool  noFpuSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
-        ui->checkBoxWeitek->setEnabled((!noFpuSocket && weitek_cpu_family_ok(cpuFamily)) || weitek_4167_supported(cpuFamily, machineId));
-        auto *modelFpu    = ui->comboBoxFPU->model();
-        int   removeRows  = modelFpu->rowCount();
-        const QVariant currentFpu = ui->comboBoxFPU->currentData();
-        const int preferredFpu = currentFpu.isValid() ? currentFpu.toInt() : fpu_type;
-        QSignalBlocker fpuSignals(ui->comboBoxFPU);
-
-        int i              = 0;
-        int row            = 0;
-        int selectedFpuRow = 0;
-        Models::Batch fpuRows(modelFpu);
-        for (const char *fpuName         = fpu_get_name_from_index(cpuFamily, cpuId, i);
-             fpuName != nullptr; fpuName = fpu_get_name_from_index(cpuFamily, cpuId, ++i)) {
-            auto fpuType = fpu_get_type_from_index(cpuFamily, cpuId, i);
-            if (noFpuSocket && (fpuType != FPU_NONE) && (fpuType != FPU_INTERNAL))
-                continue;
-            fpuRows.add(tr(fpuName), fpuType);
-            if (preferredFpu == fpuType)
-                selectedFpuRow = row;
-            row++;
-        }
-
-        fpuRows.commit();
-        modelFpu->removeRows(0, removeRows);
-        ui->comboBoxFPU->setEnabled(modelFpu->rowCount() > 1);
-        ui->comboBoxFPU->setCurrentIndex(selectedFpuRow);
-        fpuSignals.unblock();
-        on_comboBoxFPU_currentIndexChanged(ui->comboBoxFPU->currentIndex());
-    }
+    bool  noFpuSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
+    ui->checkBoxWeitek->setEnabled((!noFpuSocket && weitek_cpu_family_ok(cpuFamily)) || weitek_4167_supported(cpuFamily, machineId));
 }
 
 void
-SettingsMachine::on_comboBoxFPU_currentIndexChanged(int index)
+SettingsMachine::updateFpuOptions()
 {
-    if (index >= 0) {
-        int machineId = ui->comboBoxMachine->currentData().toInt();
-
-        /* The FPU list can be filtered (a board without an FPU socket), so the
-           type comes from the item data rather than from the raw CPU index. */
-        if (ui->comboBoxFPU->currentData().toInt() == FPU_NONE) {
-            ui->checkBoxFPUSoftfloat->setChecked(false);
-            ui->checkBoxFPUSoftfloat->setEnabled(false);
-        } else {
-            ui->checkBoxFPUSoftfloat->setChecked(machine_has_flags(machineId, MACHINE_SOFTFLOAT_ONLY) || preferSoftFloat);
-            ui->checkBoxFPUSoftfloat->setEnabled(machine_has_flags(machineId, MACHINE_SOFTFLOAT_ONLY) ? false : true);
-        }
-    }
+    const bool present = ui->comboBoxFPU->currentIndex() >= 0 && ui->comboBoxFPU->currentData().toInt() != FPU_NONE;
+    const bool required = machine_has_flags(currentMachineId(), MACHINE_SOFTFLOAT_ONLY);
+    ui->checkBoxFPUSoftfloat->setChecked(present && (required || preferSoftFloat));
+    ui->checkBoxFPUSoftfloat->setEnabled(present && !required);
 }
 
 void
@@ -606,7 +381,7 @@ SettingsMachine::on_pushButtonConfigure_clicked()
     if (remember)
         originalMachineConfig.insert(device, original);
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
-        updateCpuChoices(machineId);
+        selector->refreshProcessors();
 }
 
 void

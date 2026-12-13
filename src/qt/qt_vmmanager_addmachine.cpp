@@ -13,6 +13,7 @@
  *          Copyright 2024 cold-brewed
  */
 #include <QApplication>
+#include <QCheckBox>
 #include <QDebug>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -21,6 +22,7 @@
 #include <QVBoxLayout>
 
 #include "qt_vmmanager_addmachine.hpp"
+#include "qt_preferences.hpp"
 
 extern "C" {
 #include <86box/86box.h>
@@ -33,10 +35,15 @@ VMManagerAddMachine::
     VMManagerAddMachine(QWidget *parent)
     : QWizard(parent)
 {
-    setPage(Page_Intro, new IntroPage);
+    if (expansion_mode)
+        setPage(Page_Intro, new IntroPage);
     setPage(Page_WithExistingConfig, new WithExistingConfigPage);
     setPage(Page_NameAndLocation, new NameAndLocationPage);
     setPage(Page_Conclusion, new ConclusionPage);
+    if (!expansion_mode) {
+        addClassicPages();
+        setStartId(Page_NameAndLocation);
+    }
 
 #ifndef Q_OS_MACOS
     setWizardStyle(ModernStyle);
@@ -48,9 +55,12 @@ VMManagerAddMachine::
 
     // Wizard wants to resize based on image. This keeps the size
 #ifdef Q_OS_WINDOWS
-    setMinimumSize(QSize(550, size().height()));
-    setMaximumSize(QSize(550, size().height()));
-    setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
+    if (expansion_mode) {
+        setFixedSize(550, size().height());
+        setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
+    } else {
+        setMinimumSize(600, 450);
+    }
 #else
     setMinimumSize(size());
 #endif
@@ -169,6 +179,8 @@ WithExistingConfigPage::setConfiguration(const QString &configuration)
 int
 WithExistingConfigPage::nextId() const
 {
+    if (wizard()->page(VMManagerAddMachine::Page_Hardware))
+        return VMManagerAddMachine::Page_Conclusion;
     return VMManagerAddMachine::Page_NameAndLocation;
 }
 
@@ -197,8 +209,10 @@ NameAndLocationPage::
     setSubTitle(tr("Enter the name of the system"));
 #endif
 
+#ifdef CUSTOM_SYSTEM_LOCATION
     const auto chooseDirectoryButton = new QPushButton();
     chooseDirectoryButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirIcon));
+#endif
 
     const auto systemNameLabel = new QLabel(tr("System name:"));
     systemName                 = new QLineEdit();
@@ -247,6 +261,14 @@ NameAndLocationPage::
     layout->setRowMinimumHeight(7, 20);
     layout->addWidget(displayNameLabel, 8, 0);
     layout->addWidget(displayName, 8, 1);
+    if (!expansion_mode) {
+        setTitle(tr("New machine"));
+        setSubTitle(tr("Name the machine and choose whether to start from an existing configuration."));
+        auto *useExisting = new QCheckBox(tr("&Use an existing configuration"));
+        registerField("importConfiguration", useExisting);
+        layout->addWidget(useExisting, 9, 1);
+        layout->setRowStretch(10, 1);
+    }
 
     setLayout(layout);
 
@@ -258,6 +280,9 @@ NameAndLocationPage::
 int
 NameAndLocationPage::nextId() const
 {
+    if (wizard()->page(VMManagerAddMachine::Page_Hardware))
+        return field("importConfiguration").toBool() ? VMManagerAddMachine::Page_WithExistingConfig
+                                                    : VMManagerAddMachine::Page_Hardware;
     return VMManagerAddMachine::Page_Conclusion;
 }
 

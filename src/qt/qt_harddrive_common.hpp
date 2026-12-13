@@ -12,6 +12,11 @@ struct bus_owner_t;
 struct ide_conflict_t;
 
 namespace Harddrives {
+constexpr int IdeMaxCylinders = 266305;
+constexpr int IdeMaxHeads = 255;
+constexpr int IdeMaxSectors = 255;
+QString                     imageFilter();
+QString                     capacityText(uint32_t cylinders, uint32_t heads, uint32_t sectors, uint32_t sectorBytes);
 void                        populateBuses(QAbstractItemModel *model);
 void                        populateCDROMBuses(QAbstractItemModel *model);
 void                        populateRemovableBuses(QAbstractItemModel *model);

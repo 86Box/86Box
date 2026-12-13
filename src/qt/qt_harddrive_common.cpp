@@ -20,6 +20,9 @@
 #include "qt_settings_completer.hpp"
 #include "qt_models_common.hpp"
 #include "qt_harddrive_common.hpp"
+#include "qt_util.hpp"
+#include <QCoreApplication>
+#include <QStringBuilder>
 
 extern "C" {
 #include <86box/86box.h>
@@ -50,6 +53,23 @@ extern "C" {
 #include <QScrollBar>
 #include <QTimer>
 #include <QStandardItemModel>
+
+QString
+Harddrives::capacityText(uint32_t cylinders, uint32_t heads, uint32_t sectors, uint32_t sectorBytes)
+{
+    const uint64_t bytes = uint64_t(cylinders) * heads * sectors * sectorBytes;
+    // Settings rounds up for SASI images with 256-byte sectors.
+    const uint64_t shownMiB = (bytes + (sectorBytes == 256 ? 0xfffffu : 0)) >> 20;
+    return QString::number(shownMiB) + " " + QCoreApplication::translate("SettingsHarddisks", "MiB");
+}
+
+QString
+Harddrives::imageFilter()
+{
+    return QCoreApplication::translate("HarddiskDialog", "Hard disk images")
+        % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow", "raw" })
+        % QCoreApplication::translate("HarddiskDialog", "All files") % util::DlgFilter({ "*" }, true);
+}
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)

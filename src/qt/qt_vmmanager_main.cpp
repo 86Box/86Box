@@ -709,16 +709,22 @@ VMManagerMain::searchSystems(const QString &text) const
 void
 VMManagerMain::newMachineWizard()
 {
-    const auto wizard = new VMManagerAddMachine(this);
-    if (wizard->exec() == QDialog::Accepted) {
-        const auto newName = wizard->field("systemName").toString();
+    VMManagerAddMachine wizard(this);
+    if (wizard.exec() == QDialog::Accepted) {
+        const auto newName = wizard.field("systemName").toString();
 #ifdef CUSTOM_SYSTEM_LOCATION
-        const auto systemDir = wizard->field("systemLocation").toString();
+        const auto systemDir = wizard.field("systemLocation").toString();
 #else
         const auto systemDir = QDir(vmm_path).path();
 #endif
-        const auto existingConfiguration = wizard->field("existingConfiguration").toString();
-        const auto displayName           = wizard->field("displayName").toString();
+        const auto displayName = wizard.field("displayName").toString();
+        if (wizard.currentId() == VMManagerAddMachine::Page_Review) {
+            const QDir folder(QDir(systemDir).filePath(newName));
+            registerNewMachine(folder.absoluteFilePath(CONFIG_FILE), displayName, wizard.field("openSettings").toBool());
+            return;
+        }
+        const auto existingConfiguration = wizard.hasVisitedPage(VMManagerAddMachine::Page_WithExistingConfig)
+            ? wizard.field("existingConfiguration").toString() : QString();
         addNewSystem(newName, systemDir, displayName, existingConfiguration);
     }
 }
@@ -789,25 +795,34 @@ VMManagerMain::addNewSystem(const QString &name, const QString &dir, const QStri
                 const auto newPath = new_system->config_file.absoluteFilePath();
                 delete new_system;
 
-                auto *added = new VMManagerSystem(newPath);
-                if (added->isValid()) {
-                    if (!displayName.isEmpty())
-                        added->setDisplayName(displayName);
-                    vm_model->addConfigToModel(added);
-
-                    const QModelIndex srcIndex = vm_model->getIndexForConfigFile(added->config_file);
-                    if (srcIndex.isValid()) {
-                        const QModelIndex mapped = proxy_model->mapFromSource(srcIndex);
-                        ui->listView->setCurrentIndex(mapped);
-                        ui->listView->scrollTo(mapped, QAbstractItemView::PositionAtCenter);
-                    }
-                } else {
-                    delete added;
-                }
-
-                // Verify the rest of the filesystem in the background (no blocking dialog)
-                startBackgroundDiscovery();
+                registerNewMachine(newPath, displayName, false);
             });
+}
+
+void
+VMManagerMain::registerNewMachine(const QString &path, const QString &displayName, bool openSettings)
+{
+    auto *added = new VMManagerSystem(path);
+    if (!added->isValid()) {
+        delete added;
+        QMessageBox::critical(this, tr("Error adding system"), tr("Could not read the configuration at %1.").arg(path));
+        return;
+    }
+    if (!displayName.isEmpty())
+        added->setDisplayName(displayName);
+    vm_model->addConfigToModel(added);
+    const QModelIndex source = vm_model->getIndexForConfigFile(added->config_file);
+    if (!proxy_model->mapFromSource(source).isValid())
+        ui->searchBar->clear();
+    const QModelIndex mapped = proxy_model->mapFromSource(source);
+    if (mapped.isValid()) {
+        ui->listView->setCurrentIndex(mapped);
+        ui->listView->scrollTo(mapped, QAbstractItemView::PositionAtCenter);
+        emit machineChosen();
+    }
+    if (openSettings)
+        added->launchSettings();
+    startBackgroundDiscovery();
 }
 
 void

@@ -11,7 +11,7 @@ namespace Ui {
 class SettingsMachine;
 }
 
-class SettingsCompleter;
+class MachineSelector;
 struct _device_;
 
 class SettingsMachine : public QWidget {
@@ -33,11 +33,6 @@ signals:
 
 private slots:
     void on_pushButtonConfigure_clicked();
-    void on_comboBoxFPU_currentIndexChanged(int index);
-    void on_comboBoxSpeed_currentIndexChanged(int index);
-    void on_comboBoxCPU_currentIndexChanged(int index);
-    void on_comboBoxMachine_currentIndexChanged(int index);
-    void on_comboBoxMachineType_currentIndexChanged(int index);
     void on_checkBoxDynamicRecompiler_stateChanged(int state);
 
     void on_groupBoxTimeSync_toggled(bool checked);
@@ -47,9 +42,8 @@ private slots:
     void on_radioButtonFixedYear_toggled(bool checked);
 
 private:
-    void updateCpuChoices(int machineId);
-    void updateCpuSpeeds(int preferredSpeed);
-    uint32_t selectedRamKiB() const;
+    void updateProcessorOptions();
+    void updateFpuOptions();
     void updateGuestYearLabel();
     void updateTimeControlsEnabled();
     int  pitMode() const;
@@ -57,7 +51,7 @@ private:
     Ui::SettingsMachine *ui;
 
     QHash<const _device_ *, QHash<QByteArray, QByteArray>> originalMachineConfig;
-    int                  ramUnitKiB = 0;
+    MachineSelector     *selector;
     int                  preferredWaitStates = 0;
     bool                 preferSoftFloat = false;
 #ifdef USE_DYNAREC
@@ -67,8 +61,6 @@ private:
     int                  original_fixed_year = 0;
     bool                 years_offset_manipulated = false;
     bool                 fixed_year_manipulated = false;
-
-    SettingsCompleter *  sc;
 };
 
 #endif // QT_SETTINGSMACHINE_HPP
