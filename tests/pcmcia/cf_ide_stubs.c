@@ -68,6 +68,7 @@ timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, UNUSED(int st
 void timer_on_auto(pc_timer_t *timer, UNUSED(double period)) { pending_timer = timer; }
 void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer = NULL; }
 
+int hdd_image_flush(uint8_t id) { return id == 0; }
 int hdd_image_load(int id) { return id == 0; }
 void hdd_image_close(uint8_t id) { if (id != 0) abort(); }
 uint32_t hdd_image_get_last_sector(uint8_t id) { if (id != 0) abort(); return 15; }

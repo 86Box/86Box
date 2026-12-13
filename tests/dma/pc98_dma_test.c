@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include "../../src/dma.c"
 
+#ifdef DMA_FORCE_REWRITE
+enum { precise = 1 };
+#else
+enum { precise = 0 };
+#endif
+
 int         machine, is_nec, is386, is286 = 1;
 cpu_state_t cpu_state;
 double      cpu_busspeed;
@@ -205,7 +211,7 @@ reset_defaults(void)
         CHECK(!dma[2].ac && !dma[3].ac);
         CHECK(!dma[2].page_l && !dma[3].page_l);
         CHECK(!dma_command[0] && !dma_sw_req);
-        CHECK(dma_xt8237_active() && dma_e == 0xff && (dma_m & 15) == 15);
+        CHECK(dma_xt8237_active() == precise && dma_e == 0xff && (dma_m & 15) == 15);
     }
     machine = 1;
     dma_reset();
@@ -275,19 +281,21 @@ transfer_occupancy(void)
     CHECK(bus_cycles == 18 && dma[2].cc == 5); /* No double charge. */
     dma[2].mode = 0x44;
     CHECK(dma_channel_write(2, 0xa5) == 0);
-    CHECK(host_ram[0x102] == 0xa5 && bus_cycles == 26);
+    /* Only the precise controller drops the address latch on a split read. */
+    const unsigned after_write = precise ? 26 : 24;
+    CHECK(host_ram[0x102] == 0xa5 && bus_cycles == after_write);
     dma[2].mode = 0x40; /* Verify ignores READY and does not write memory. */
     CHECK(dma_channel_write(2, 0xff) == 0);
-    CHECK(!host_ram[0x103] && bus_cycles == 32);
+    CHECK(!host_ram[0x103] && bus_cycles == after_write + 6);
     dma[2].mode = 8;
-    CHECK(dma_channel_write(2, 0xff) == DMA_NODATA && bus_cycles == 32);
+    CHECK(dma_channel_write(2, 0xff) == DMA_NODATA && bus_cycles == after_write + 6);
     machine = 1;
     dma_channel_read(2);
-    CHECK(bus_cycles == 32); /* Other machines keep their existing timing. */
+    CHECK(bus_cycles == after_write + 6); /* Other machines keep their existing timing. */
     machine = 0;
     is386   = 1;
     dma_channel_read(2);
-    CHECK(bus_cycles == 32); /* No stock-286 timing applied to upgrades. */
+    CHECK(bus_cycles == after_write + 6); /* No stock-286 timing applied to upgrades. */
 }
 
 static void
@@ -323,7 +331,8 @@ address_latch_timing(void)
                         dma_set_drq(2, 1);
                         unsigned before = bus_cycles;
                         CHECK(dma_channel_write(2, 0xa5) == 0);
-                        CHECK(bus_cycles - before == 2 * (base + 1));
+                        /* Only the precise controller releases ownership on DRQ falling. */
+                        CHECK(bus_cycles - before == 2 * (base + precise));
                     }
                 }
 }
@@ -450,7 +459,8 @@ sasi_channel_zero(void)
         dma_pc98_write(0x15, 0x01, NULL);
         dma_set_drq(1, 1);
         CHECK(dma_channel_read(1) != DMA_NODATA);
-        CHECK(dma_xt8237.block_active & 2);
+        if (precise)
+            CHECK(dma_xt8237.block_active & 2);
         dma_set_drq(0, 1); /* Effective synchronous DACK cannot lose a byte. */
         bus_cycles = 0;
         for (unsigned i = 0; i < 256; i++) {
@@ -575,7 +585,8 @@ main(void)
     ext_page_32bit_wrap();
     transfer_occupancy();
     address_latch_timing();
-    precise_controller();
+    if (precise)
+        precise_controller();
     sasi_channel_zero();
     ct2720_word_dma();
     printf("%u checks, %u failures\n", checks, failures);

@@ -61,8 +61,8 @@ void fdd_set_host_device(void *p, const char *path) { (void) p; (void) path; }
 int floppy_ioctl_open(void *p, int *t, int *h, int *s, int *r) { (void) p; (void) t; (void) h; (void) s; (void) r; return 0; }
 FILE *plat_fopen(const char *p, const char *m) { return fopen(p, m); }
 char *path_get_extension(char *p) { char *d = strrchr(p, '.'); return d ? d + 1 : p + strlen(p); }
-void pclog(const char *fmt, ...) { (void) fmt; }
-void pclog_ex(const char *fmt, va_list ap) { (void) fmt; (void) ap; }
+void (pclog)(const char *fmt, ...) { (void) fmt; }
+void (pclog_ex)(const char *fmt, va_list ap) { (void) fmt; (void) ap; }
 void fatal(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); abort(); }
 char *nvr_path(char *p) { return p; }
 uint8_t random_generate(void) { pce_prng_state = pce_prng_state * 1664525u + 1013904223u; return (uint8_t) (pce_prng_state >> 24); }
@@ -1359,26 +1359,9 @@ test_review_regressions(void)
     CHECK(write_ciff_chunk(fp, PCE_CHUNK_WEAK, wk, 8) == 0);
     CHECK(write_ciff_chunk(fp, PCE_CHUNK_END, NULL, 0) == 0);
     fclose(fp);
-    free(tbuf);
-
     uint8_t orig_weak_bytes[4];
-    memcpy(orig_weak_bytes, ((uint8_t *) (void *) &bits0), 0); /* silence unused */
-    fp = fopen(ss_pri, "rb");
-    CHECK(fp != NULL);
-    pce_ciff_t rc;
-    pce_ciff_init(&rc, fp);
-    while (pce_ciff_read_id(&rc) == 0) {
-        if (rc.ckid == PCE_CHUNK_DATA) {
-            uint8_t *tmp = (uint8_t *) malloc(rc.cksize);
-            CHECK(pce_ciff_read(&rc, tmp, rc.cksize) == 0);
-            memcpy(orig_weak_bytes, tmp + (15000u / 8u), 4);
-            free(tmp);
-        }
-        pce_ciff_read_crc(&rc);
-        if (rc.ckid == PCE_CHUNK_END)
-            break;
-    }
-    fclose(fp);
+    memcpy(orig_weak_bytes, tbuf + (15000u / 8u), sizeof(orig_weak_bytes));
+    free(tbuf);
 
     /* Write sector 1 (not sector 2) and format side 1 */
     setup(&b, &f);
@@ -1400,6 +1383,7 @@ test_review_regressions(void)
     /* Verify original DATA bytes under weak mask on track 0/0 were NOT overwritten with 1s */
     fp = fopen(ss_pri, "rb");
     CHECK(fp != NULL);
+    pce_ciff_t rc;
     pce_ciff_init(&rc, fp);
     int checked_orig = 0;
     while (pce_ciff_read_id(&rc) == 0) {

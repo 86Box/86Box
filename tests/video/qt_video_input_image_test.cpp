@@ -41,6 +41,7 @@ extern "C" {
 uint64_t tsc            = 0;
 uint64_t TIMER_USEC     = 1000;
 int      machines_count = 0;
+int64_t sound_in_line_lead_us(void) { return 0; }
 
 extern "C" {
 FILE *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }

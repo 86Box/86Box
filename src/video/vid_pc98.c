@@ -2122,7 +2122,8 @@ pc98_wab_update_windows(pc98_86box_t *d)
     else
         mem_mapping_disable(&d->wab_map);
 
-    s3_pc98_set_window_prefix(d->wab_gpu, enabled ? prefix : 0);
+    /* A zero segment selects the 15 MB window. Keep it distinct from disabled. */
+    s3_pc98_set_window(d->wab_gpu, enabled && (high || (base && !d->wab_regs[2])), prefix);
 }
 
 static uint8_t

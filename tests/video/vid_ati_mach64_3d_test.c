@@ -2070,22 +2070,20 @@ ragepro_dither_tests(void)
 
 
 /*
- * Outside what was measured, SCALE_DITHER keeps the earlier 4x4 Bayer stand-in:
- * a chip that is not a Rage Pro, and a Rage Pro writing a surface other than
- * 555 or 565 (both have been measured). The cases here are the chip that is
- * not a Rage Pro. The expectation is that stand-in's formula, written out
+ * The original Rage uses the Bayer stand-in. Rage II uses the table
+ * measured on Rage Pro for RGB555 and RGB565. Compute the Bayer formula
  * independently of the engine: add (bayer * (2^drop - 1) + 7) / 15, drop the
  * low bits.
  */
 static void
-dither_bayer_tests_one(const char *what, int ragepro, unsigned pix_width)
+dither_bayer_tests_one(const char *what, int type, unsigned pix_width)
 {
     static const uint8_t bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     mach64_t             *m        = card_create();
     int                   bad      = 0;
     int                   same_as_rage_pro = 0;
 
-    m->ragepro = ragepro;
+    m->type = type;
     dither_surface(m, 1);
     m->dp_pix_width = pix_width;
     for (int i = 0; i < 256; i++) {
@@ -2110,8 +2108,11 @@ dither_bayer_tests_one(const char *what, int ragepro, unsigned pix_width)
                 if (g > (pix_width == 4 ? 63 : 31))
                     g = pix_width == 4 ? 63 : 31;
                 want = (pix_width == 4) ? (unsigned) ((r << 11) | (g << 5) | r) : (unsigned) ((r << 10) | (g << 5) | r);
-                bad += (dither_pixel_fmt(m, x, y) != want);
-                same_as_rage_pro += (dither_expected(i, x, y) == want);
+                const unsigned measured = dither_expected(i, x, y);
+                /* Rage II also stores the opaque vertex alpha in bit 15. */
+                const unsigned expected = type == MACH64_GTB ? (0x8000u | measured) : want;
+                bad += (dither_pixel_fmt(m, x, y) != expected);
+                same_as_rage_pro += (measured == want);
             }
         }
     }
@@ -2124,7 +2125,8 @@ dither_bayer_tests_one(const char *what, int ragepro, unsigned pix_width)
 static void
 dither_bayer_tests(void)
 {
-    dither_bayer_tests_one("flat patches on a chip that is not a Rage Pro, differing from the Bayer stand-in", 0, 3);
+    dither_bayer_tests_one("Rage flat patches differing from Bayer", MACH64_GT, 3);
+    dither_bayer_tests_one("Rage II flat patches differing from Rage Pro", MACH64_GTB, 3);
 }
 
 /*
@@ -4229,11 +4231,14 @@ pixie_profile_case(mach64_t *m, int textured, int dx, int dy, int slope, int cli
                 case_expect("opaque RGB555 alpha", pixel >> 15, 1);
                 for (int channel = 0; channel < 3; channel++) {
                     int quantized = (pixel >> (10 - 5 * channel)) & 31;
-                    /* Not a Rage Pro 555 surface: the Bayer stand-in table,
-                     * whose codes lie within one of the 5-bit truncation. */
-                    int lower     = channels[channel] >> 3;
-                    case_expect("lit component within quantization bounds",
-                                quantized >= lower && quantized <= lower + 1, 1);
+                    if (m->type == MACH64_GTB) {
+                        unsigned rgb = dither_expected(channels[channel], x, y);
+                        case_expect("Rage II dithered component", quantized, (rgb >> (10 - 5 * channel)) & 31);
+                    } else {
+                        int lower = channels[channel] >> 3;
+                        case_expect("lit component within quantization bounds",
+                                    quantized >= lower && quantized <= lower + 1, 1);
+                    }
                 }
                 depth = 1000 - 3 * n + 5 * r;
             } else {

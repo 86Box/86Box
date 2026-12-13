@@ -5282,6 +5282,9 @@ vectors_rptr_noupdate(rage128_t *dev)
     pci_wr8(0x04, 0x03);
 }
 
+static void reset_settle_arm(void);
+static int  reset_settled(rage128_t *dev);
+
 /* ------------------------------------------------------------------ */
 /* The queued-MMIO-write header. A type-0 header's BASE_INDEX is 11     */
 /* bits (SDK: Type-0 CCE Packet, p. F-3 / PDF 293) and the parser       */
@@ -5362,13 +5365,14 @@ vectors_enqueue_base_index(rage128_t *dev)
             atomic_load(&dev->cce_fifo_wr), wr0 + 4);
     check32("pm4: nothing popped while parked", atomic_load(&dev->cce_fifo_rd), rd0);
 
-    /* The reset pulse drops the probe entries and releases the executor. */
+    /* An empty FIFO can still have a wake pending. Wait for the executor's
+       first idle pass after the reset releases it. */
+    reset_settle_arm();
     wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
     wr(dev, RAGE128_GEN_RESET_CNTL, 0);
     check_true("pm4: pulse drops the probe entries",
                atomic_load(&dev->cce_fifo_rd) == atomic_load(&dev->cce_fifo_wr));
-    rr_quiesce(dev);
-    check_true("pm4: executor idle after the pulse", !rage128_pm4_active(dev));
+    check_true("pm4: executor idle after the pulse", reset_settled(dev) && !rage128_pm4_busy(dev));
 }
 
 /* ------------------------------------------------------------------ */

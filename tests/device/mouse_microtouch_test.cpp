@@ -32,9 +32,6 @@ void  mtouch_close(void *priv);
 
 namespace {
 
-serial_t port;
-void (*dev_write)(serial_t *, void *, uint8_t);
-void *dev_priv;
 int (*poll_fn)(void *);
 void *poll_priv;
 std::vector<uint8_t> out;
@@ -74,12 +71,6 @@ nvr_fopen(char *str, char *mode)
 {
     return fopen((nvr_dir / str).string().c_str(), mode);
 }
-
-void serial_set_cts(serial_t *, uint8_t) { }
-void serial_set_dsr(serial_t *, uint8_t) { }
-void serial_set_dcd(serial_t *, uint8_t) { }
-void serial_write_fifo(serial_t *, uint8_t dat) { out.push_back(dat); }
-int  fifo_get_full(void *) { return 0; }
 
 int tablet_get_buttons_ex(void) { return g_but; }
 
@@ -140,13 +131,22 @@ namespace {
 
 class MicroTouch : public ::testing::Test {
 protected:
+    serial_endpoint_t port{};
     void *dev   = nullptr;
     int  slot   = 0;
     int  reset_left = -1;
 
     void SetUp() override
     {
-        nvr_dir = std::filesystem::temp_directory_path() / "86box_mtouch_test";
+        static const serial_port_ops_t ops = {
+            [](void *) { return 1; },
+            [](void *, uint8_t byte) { out.push_back(byte); },
+            nullptr, nullptr
+        };
+        serial_endpoint_init(&port, nullptr, &ops);
+        com_ports[0].ep = &port;
+        nvr_dir = std::filesystem::temp_directory_path() /
+                  (std::string("86box_mtouch_") + ::testing::UnitTest::GetInstance()->current_test_info()->name());
         std::filesystem::remove_all(nvr_dir);
         std::filesystem::create_directories(nvr_dir);
         open(3);
@@ -155,6 +155,7 @@ protected:
     void TearDown() override
     {
         close();
+        com_ports[0] = {};
         std::filesystem::remove_all(nvr_dir);
     }
 
@@ -164,7 +165,11 @@ protected:
         g_but = g_pressed = 0;
         timers.clear();
         timer_on.clear();
+        out.clear();
+        com_ports[0].hotunplug = CHAR_PORT_DETACHED;
         dev = mtouch_init(nullptr);
+        ASSERT_NE(port.be, nullptr);
+        ASSERT_NE(port.be->write_byte, nullptr);
     }
 
     void close()
@@ -200,15 +205,15 @@ protected:
     std::string cmd(const char *c, int slots = 20)
     {
         out.clear();
-        dev_write(&port, dev_priv, 0x01);
+        port.be->write_byte(port.be->priv, 0x01);
         for (const char *p = c; *p; p++)
-            dev_write(&port, dev_priv, static_cast<uint8_t>(*p));
-        dev_write(&port, dev_priv, 0x0d);
+            port.be->write_byte(port.be->priv, static_cast<uint8_t>(*p));
+        port.be->write_byte(port.be->priv, 0x0d);
         step(slots);
         return got();
     }
 
-    void xon() { dev_write(&port, dev_priv, 0x11); }
+    void xon() { port.be->write_byte(port.be->priv, 0x11); }
 
     void touch(double x, double y, int ms)
     {
