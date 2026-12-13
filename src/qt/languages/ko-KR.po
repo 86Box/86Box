@@ -2583,6 +2583,9 @@ msgstr ""
 msgid "&Expansion bus devices…"
 msgstr ""
 
+msgid "Download file"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "기본 모니터가 아닌 모니터 표시(&P)"
 

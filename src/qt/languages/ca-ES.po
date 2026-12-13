@@ -2525,6 +2525,9 @@ msgstr ""
 msgid "&Expansion bus devices…"
 msgstr ""
 
+msgid "Download file"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitors no prim&aris"
 
