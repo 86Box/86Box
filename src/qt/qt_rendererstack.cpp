@@ -189,7 +189,10 @@ void
 RendererStack::stopRenderer()
 {
     ++rendererGeneration;
-    switchInProgress = true;
+    {
+        std::lock_guard<std::mutex> lock(blitMutex);
+        switchInProgress = true;
+    }
     if (current) {
         disconnect(this, &RendererStack::blitToRenderer, nullptr, nullptr);
         rendererWindow->finalize();
@@ -595,9 +598,15 @@ void
 RendererStack::switchRenderer(Renderer renderer)
 {
     const unsigned generation = ++rendererGeneration;
-    switchInProgress = true;
+    {
+        // Drain the current CPU copy before retiring its staging buffers.
+        // Never hold this lock across a graphics driver call.
+        std::lock_guard<std::mutex> lock(blitMutex);
+        switchInProgress = true;
+    }
     if (current) {
         rendererWindow->finalize();
+        rendererWindow = nullptr;
         boxLayout->removeWidget(current.get());
         disconnect(this, &RendererStack::blitToRenderer, nullptr, nullptr);
 
@@ -623,7 +632,10 @@ RendererStack::createRenderer(Renderer renderer)
     const auto fallBackToSoftware = [this, generation] {
         if (generation != rendererGeneration)
             return;
-        imagebufs.clear();
+        {
+            std::lock_guard<std::mutex> lock(blitMutex);
+            switchInProgress = true;
+        }
         QTimer::singleShot(0, this, [this, generation] {
             if (generation == rendererGeneration)
                 switchRenderer(Renderer::Software);
@@ -658,7 +670,9 @@ RendererStack::createRenderer(Renderer renderer)
                     emit rendererChanged();
                 });
                 connect(hw, &OpenGLRenderer::errorInitializing, this, fallBackToSoftware);
-                current.reset(this->createWindowContainer(hw));
+                current.reset(QWidget::createWindowContainer(hw, this));
+                // Allow a problematic shader to be removed during compilation.
+                emit rendererOptionsChanged();
                 break;
             }
 #if QT_CONFIG(vulkan)
@@ -694,7 +708,7 @@ RendererStack::createRenderer(Renderer renderer)
                     });
                 });
                 connect(hw, &VulkanWindowRenderer::errorInitializing, this, fallBackToSoftware);
-                current.reset(this->createWindowContainer(hw));
+                current.reset(QWidget::createWindowContainer(hw, this));
                 break;
             }
 #endif
@@ -727,6 +741,7 @@ RendererStack::createRenderer(Renderer renderer)
 void
 RendererStack::blit(int x, int y, int w, int h)
 {
+    std::lock_guard<std::mutex> lock(blitMutex);
     if ((x < 0) || (y < 0) || (w <= 0) || (h <= 0) || (x > 2048 - w) || (y > 2048 - h) || (switchInProgress) || (m_monitor->target_buffer == NULL) || imagebufs.empty() || std::get<std::atomic_flag *>(imagebufs[currentBuf])->test_and_set()) {
         video_blit_complete_monitor(m_monitor);
         return;

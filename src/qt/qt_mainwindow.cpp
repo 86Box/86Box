@@ -820,6 +820,9 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
+    connect(ui->stackedWidget, &RendererStack::rendererOptionsChanged, this, [this]() {
+        ui->actionRenderer_options->setEnabled(ui->stackedWidget->hasOptions());
+    });
     connect(ui->stackedWidget, &RendererStack::rendererChanged, [this]() {
         ui->actionRenderer_options->setEnabled(ui->stackedWidget->hasOptions());
         repaintPausedMonitor(ui->stackedWidget);
@@ -3287,7 +3290,7 @@ MainWindow::on_actionRenderer_options_triggered()
                 if (show_second_monitors) {
                     for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
                         if (renderers[i] && renderers[i]->reloadRendererOption() && renderers[i]->hasOptions()) {
-                            ui->stackedWidget->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
+                            renderers[i]->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
                         }
                     }
                 }

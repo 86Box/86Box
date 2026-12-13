@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <tuple>
 #include <vector>
 
@@ -144,6 +145,7 @@ public:
 signals:
     void blitToRenderer(int buf_idx, int x, int y, int w, int h);
     void rendererChanged();
+    void rendererOptionsChanged();
 
 public slots:
     void blit(int x, int y, int w, int h);
@@ -179,6 +181,7 @@ private:
 
     std::atomic_bool rendererTakesScreenshots;
     std::atomic_bool switchInProgress { false };
+    std::mutex blitMutex;
     unsigned rendererGeneration = 0;
 
     char auto_mouse_type[16];

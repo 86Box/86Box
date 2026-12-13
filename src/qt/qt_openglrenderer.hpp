@@ -21,6 +21,7 @@
 #    define NO_BUFFER_STORAGE
 #endif
 
+#include <QBackingStore>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QResizeEvent>
@@ -53,12 +54,13 @@ struct render_data {
     int                 frame_count;
 };
 
+class QOpenGLFramebufferObject;
+class OpenGLPipeline;
+
 class OpenGLRenderer : public QWindow, public RendererCommon {
     Q_OBJECT
 
 public:
-    QOpenGLContext *context;
-
     OpenGLRenderer(QWidget *parent, monitor_t *monitor);
     ~OpenGLRenderer();
 
@@ -82,42 +84,98 @@ protected:
     bool event(QEvent *event) override;
 
 private:
-    std::array<std::unique_ptr<uint8_t>, 2> imagebufs;
+    OpenGLPipeline *pipeline = nullptr;
+    QThread        *worker = nullptr;
+    QSurfaceFormat glFormat;
+    std::unique_ptr<QBackingStore> store;
+    QImage front;
+    bool   busy = false;
+    bool   repaintPending = false;
+    int    pendingBuffer = -1;
+    bool   isFinalized = false;
+
+    void initialize();
+    void render();
+    void submit(int buffer);
+    void present();
+    void screenshot(const QImage &image);
+    QRect sceneRenderRect() const;
 
     QTimer *renderTimer;
     QTimer *osdRenderTimer;
     bool was_osd_visible = false;
 
-    QString glslVersion = "";
+};
 
-    bool isInitialized = false;
-    bool isFinalized   = false;
+// The pipeline owns every GL resource. A custom shader may stall inside the
+// driver, so in that mode the pipeline never holds a pointer to a UI object.
+class OpenGLPipeline final : public QObject {
+    Q_OBJECT
 
+public:
+    OpenGLPipeline(QSurface *surface, const QSurfaceFormat &format, bool offscreen);
+    ~OpenGLPipeline() override;
+    void initialize();
+
+    struct Frame {
+        QRect source;
+        QRect destination;
+        QSize size;
+        QRect scene;
+        int   filter;
+        int   buffer;
+        bool  draw;
+        bool  capture;
+    };
+    void process(const Frame &frame);
+    void swap(int width, int height, double dpr, float scale);
+
+    std::array<std::unique_ptr<uint8_t[]>, 2> imagebufs;
+    std::array<std::atomic_flag, 2> buf_usage;
+
+signals:
+    void initialized();
+    void failed(const QString &message);
+    void completed(const QImage &image, const QRect &visible);
+
+private:
+    struct Preset {
+        QByteArray path;
+        std::shared_ptr<glslp_t> data;
+    };
+    std::vector<Preset> presets;
+
+    QSurface            *surface;
+    QSurfaceFormat       format;
+    const bool           offscreen;
+    QOpenGLContext      *context = nullptr;
+    std::unique_ptr<QOpenGLFramebufferObject> target;
+    QSize  output_size;
+    QRect  destination;
+    QSize  textureSize;
+    int    filter;
+    QString glslVersion;
+    QString shaderError;
+    bool ready = false;
     int max_texture_size = 65536;
     int frameCounter     = 0;
 
     QOpenGLExtraFunctions glw;
-    struct shader_texture scene_texture;
-    glsl_t               *active_shader;
-
-    void *unpackBuffer = nullptr;
+    struct shader_texture scene_texture {};
+    glsl_t               *active_shader = nullptr;
 
     int gl_version[2] = { 0, 0 };
 
-    void initialize();
-    void initializeExtensions();
-    void initializeBuffers();
-    void applyOptions();
-
+    void upload(const Frame &frame);
+    void render(const QRect &scene);
     void create_scene_shader();
     void create_texture(struct shader_texture *tex);
     void create_fbo(struct shader_fbo *fbo);
     void recreate_fbo(struct shader_fbo *fbo, int width, int height);
     void setup_fbo(struct shader *shader, struct shader_fbo *fbo);
 
-    bool    notReady() const { return !isInitialized || isFinalized; }
-    glsl_t *load_glslp(glsl_t *glsl, int num_shader, const char *f);
-    glsl_t *load_shaders(int num, char shaders[MAX_USER_SHADERS][512]);
+    glsl_t *load_glslp(glsl_t *glsl, int num_shader, const Preset &preset);
+    glsl_t *load_shaders();
     int     compile_shader(GLenum shader_type, const char *prepend, const char *program, int *dst);
     int     create_default_shader_tex(struct shader_pass *pass);
     int     create_default_shader_color(struct shader_pass *pass);
@@ -135,14 +193,9 @@ private:
     void delete_prev(struct shader_prev *prev);
     void delete_shader(struct glsl_shader *glsl);
     void delete_glsl(glsl_t *glsl);
-    void read_shader_config();
-    QRect sceneRenderRect() const;
     int   destinationGLY() const;
 
     void render_pass(struct render_data *data);
-
-private slots:
-    void render();
 };
 
 class opengl_init_error : public std::runtime_error {
