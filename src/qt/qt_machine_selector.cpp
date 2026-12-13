@@ -20,6 +20,7 @@ extern "C" {
 #include <86box/mouse.h>
 #include <86box/video.h>
 #include <86box/hdc.h>
+#include <86box/scsi.h>
 #include <cpu_table.h>
 }
 
@@ -211,6 +212,24 @@ HardwareChoices::diskControllers(int machineId)
             continue;
         if (entry.available && device_is_valid(entry.dev, machineId))
             choices.append(entry);
+    }
+    return choices;
+}
+
+QVector<Models::Device>
+HardwareChoices::scsiControllers(int machineId)
+{
+    QVector<Models::Device> choices;
+    const auto *onboard = machine_get_scsi_device(machineId);
+    for (auto entry : Models::Devices(scsi_card_getdevice, scsi_card_get_internal_name, scsi_card_available, 1)) {
+        if (!entry.available || !device_is_valid(entry.dev, machineId))
+            continue;
+        if (entry.id == SCSI_CARD_INTERNAL) {
+            if (!machine_has_flags(machineId, MACHINE_SCSI) || !onboard)
+                continue;
+            entry.name += QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(onboard, onboard->internal_name, 0));
+        }
+        choices.append(entry);
     }
     return choices;
 }

@@ -51,6 +51,7 @@ private:
 
 namespace HardwareChoices {
 QVector<Models::Device> diskControllers(int machineId);
+QVector<Models::Device> scsiControllers(int machineId);
 void populateVideo(QComboBox *combo, SettingsCompleter *search, int machineId, const int *cards, int slot);
 void populateMouse(QComboBox *combo, SettingsCompleter *search, int machineId, int preferred, int fallback = -1);
 }

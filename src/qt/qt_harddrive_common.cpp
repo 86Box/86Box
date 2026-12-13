@@ -63,6 +63,51 @@ Harddrives::capacityText(uint32_t cylinders, uint32_t heads, uint32_t sectors, u
     return QString::number(shownMiB) + " " + QCoreApplication::translate("SettingsHarddisks", "MiB");
 }
 
+namespace {
+constexpr struct {
+    int id;
+    const char *name;
+    const char *suffix;
+} diskFormats[] = {
+    { IMG_FMT_RAW, QT_TRANSLATE_NOOP("HarddiskDialog", "Raw image (.img)"), "img" },
+    { IMG_FMT_HDI, QT_TRANSLATE_NOOP("HarddiskDialog", "HDI image (.hdi)"), "hdi" },
+    { IMG_FMT_HDX, QT_TRANSLATE_NOOP("HarddiskDialog", "HDX image (.hdx)"), "hdx" },
+    { IMG_FMT_VHD_FIXED, QT_TRANSLATE_NOOP("HarddiskDialog", "Fixed-size VHD (.vhd)"), "vhd" },
+    { IMG_FMT_VHD_DYNAMIC, QT_TRANSLATE_NOOP("HarddiskDialog", "Dynamic-size VHD (.vhd)"), "vhd" },
+    { IMG_FMT_VHD_DIFF, QT_TRANSLATE_NOOP("HarddiskDialog", "Differencing VHD (.vhd)"), "vhd" },
+    { IMG_FMT_QCOW2, QT_TRANSLATE_NOOP("HarddiskDialog", "QCOW2 image (.qcow2)"), "qcow2" },
+    { IMG_FMT_QCOW2_DIFF, QT_TRANSLATE_NOOP("HarddiskDialog", "Differencing QCOW2 image (.qcow2)"), "qcow2" },
+    { IMG_FMT_NHD, QT_TRANSLATE_NOOP("HarddiskDialog", "NHD image (.nhd)"), "nhd" },
+};
+}
+
+void
+Harddrives::populateImageFormats(QComboBox *combo)
+{
+    Models::Batch rows(combo->model());
+    for (const auto &format : diskFormats)
+        rows.add(QCoreApplication::translate("HarddiskDialog", format.name), format.id);
+    rows.commit();
+}
+
+QString
+Harddrives::imageSuffix(int id)
+{
+    for (const auto &format : diskFormats)
+        if (id == format.id)
+            return QString::fromLatin1(format.suffix);
+    return {};
+}
+
+void
+Harddrives::sasiGeometry(uint32_t sizeMiB, uint32_t &cylinders, uint32_t &heads, uint32_t &sectors)
+{
+    // PC-9801-27 BIOS drive types, in 256-byte sectors.
+    cylinders = sizeMiB <= 5 ? 153 : sizeMiB <= 20 ? 310 : 615;
+    heads = sizeMiB <= 10 ? 4 : sizeMiB <= 15 ? 6 : sizeMiB <= 20 ? 8 : sizeMiB <= 30 ? 6 : 8;
+    sectors = 33;
+}
+
 QString
 Harddrives::imageFilter()
 {

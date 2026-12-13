@@ -12,6 +12,9 @@ struct bus_owner_t;
 struct ide_conflict_t;
 
 namespace Harddrives {
+void                        populateImageFormats(QComboBox *combo);
+QString                     imageSuffix(int format);
+void                        sasiGeometry(uint32_t sizeMiB, uint32_t &cylinders, uint32_t &heads, uint32_t &sectors);
 constexpr int IdeMaxCylinders = 266305;
 constexpr int IdeMaxHeads = 255;
 constexpr int IdeMaxSectors = 255;

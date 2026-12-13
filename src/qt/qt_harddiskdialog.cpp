@@ -81,25 +81,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         layout->addWidget(checkQcow2Version2);
         ui->gridLayout->addWidget(row, 6, 1, 1, 5);
     }
-    auto *model = ui->comboBoxFormat->model();
-    model->insertRows(0, 8);
-    model->setData(model->index(0, 0), tr("Raw image (.img)"));
-    model->setData(model->index(0, 0), IMG_FMT_RAW, Qt::UserRole);
-    model->setData(model->index(1, 0), tr("HDI image (.hdi)"));
-    model->setData(model->index(1, 0), IMG_FMT_HDI, Qt::UserRole);
-    model->setData(model->index(2, 0), tr("HDX image (.hdx)"));
-    model->setData(model->index(2, 0), IMG_FMT_HDX, Qt::UserRole);
-    model->setData(model->index(3, 0), tr("Fixed-size VHD (.vhd)"));
-    model->setData(model->index(3, 0), IMG_FMT_VHD_FIXED, Qt::UserRole);
-    model->setData(model->index(4, 0), tr("Dynamic-size VHD (.vhd)"));
-    model->setData(model->index(4, 0), IMG_FMT_VHD_DYNAMIC, Qt::UserRole);
-    model->setData(model->index(5, 0), tr("Differencing VHD (.vhd)"));
-    model->setData(model->index(5, 0), IMG_FMT_VHD_DIFF, Qt::UserRole);
-    model->setData(model->index(6, 0), tr("QCOW2 image (.qcow2)"));
-    model->setData(model->index(6, 0), IMG_FMT_QCOW2, Qt::UserRole);
-    model->setData(model->index(7, 0), tr("Differencing QCOW2 image (.qcow2)"));
-    model->setData(model->index(7, 0), IMG_FMT_QCOW2_DIFF, Qt::UserRole);
-
+    Harddrives::populateImageFormats(ui->comboBoxFormat);
     populateBlockSizes(false);
 
     ui->comboBoxBlockSize->hide();
@@ -112,7 +94,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     if (ideIndex >= 0)
         ui->comboBoxBus->setCurrentIndex(ideIndex);
 
-    model = ui->comboBoxType->model();
+    auto *model = ui->comboBoxType->model();
     for (int i = 0; i < HDD_TABLE_COUNT; i++) {
         uint64_t size    = ((uint64_t) hdd_table[i][0]) * hdd_table[i][1] * hdd_table[i][2];
         uint32_t size_mb = size >> 11LL;
@@ -132,7 +114,8 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("Dynamic-size VHD") % util::DlgFilter({ "vhd" }, true),
                             tr("Differencing VHD") % util::DlgFilter({ "vhd" }, true),
                             tr("QCOW2 image") % util::DlgFilter({ "qcow2" }, true),
-                            tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
+                            tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true),
+                            tr("NHD image") % util::DlgFilter({ "nhd" }, true) });
 
     if (existing) {
         ui->fileField->setFilter(Harddrives::imageFilter());
@@ -382,24 +365,7 @@ HarddiskDialog::onCreateNewFile()
         return;
     }
 
-    QString expectedSuffix;
-    switch (img_format) {
-        case IMG_FMT_HDI:
-            expectedSuffix = "hdi";
-            break;
-        case IMG_FMT_HDX:
-            expectedSuffix = "hdx";
-            break;
-        case IMG_FMT_VHD_FIXED:
-        case IMG_FMT_VHD_DYNAMIC:
-        case IMG_FMT_VHD_DIFF:
-            expectedSuffix = "vhd";
-            break;
-        case IMG_FMT_QCOW2:
-        case IMG_FMT_QCOW2_DIFF:
-            expectedSuffix = "qcow2";
-            break;
-    }
+    const QString expectedSuffix = img_format == IMG_FMT_RAW ? QString() : Harddrives::imageSuffix(img_format);
     if (!expectedSuffix.isEmpty()) {
         QFileInfo fileInfo(fileName);
         if (fileInfo.suffix().compare(expectedSuffix, Qt::CaseInsensitive) != 0) {
@@ -436,7 +402,7 @@ HarddiskDialog::onCreateNewFile()
         vhdParentUtf8 = vhdParent.toUtf8();
     }
 
-    const bool hasProgress = (img_format == IMG_FMT_RAW) || (img_format == IMG_FMT_HDI) || (img_format == IMG_FMT_HDX) || (img_format == IMG_FMT_VHD_FIXED);
+    const bool hasProgress = (img_format == IMG_FMT_NHD) || (img_format == IMG_FMT_RAW) || (img_format == IMG_FMT_HDI) || (img_format == IMG_FMT_HDX) || (img_format == IMG_FMT_VHD_FIXED);
     if (hasProgress) {
         connect(this, &HarddiskDialog::fileProgress, this, [this](int value) {
             ui->progressBar->setValue(value);
@@ -813,29 +779,7 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
     if (!existingImageDialog && bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) {
-        /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
-         * Keep a newly made SASI HDI on one of them instead of calculating
-         * a PC/AT CHS. */
-        if (size <= 5) {
-            cylinders_ = 153u;
-            heads_     = 4u;
-        } else if (size <= 10) {
-            cylinders_ = 310u;
-            heads_     = 4u;
-        } else if (size <= 15) {
-            cylinders_ = 310u;
-            heads_     = 6u;
-        } else if (size <= 20) {
-            cylinders_ = 310u;
-            heads_     = 8u;
-        } else if (size <= 30) {
-            cylinders_ = 615u;
-            heads_     = 6u;
-        } else {
-            cylinders_ = 615u;
-            heads_     = 8u;
-        }
-        sectors_ = 33u;
+        Harddrives::sasiGeometry(size, cylinders_, heads_, sectors_);
     } else {
         /* This is needed to ensure VHD standard compliance. */
         hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);

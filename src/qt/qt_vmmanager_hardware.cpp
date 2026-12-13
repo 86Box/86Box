@@ -6,7 +6,11 @@
 #include "qt_models_common.hpp"
 #include "qt_settings_completer.hpp"
 
+#include <algorithm>
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QRadioButton>
+#include <QProgressDialog>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -26,6 +30,9 @@ extern "C" {
 #include <86box/video.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#include <86box/sound.h>
+#include <86box/hdc_ide.h>
+#include <86box/scsi.h>
 #include <cpu_table.h>
 }
 
@@ -202,27 +209,91 @@ private:
     }
 };
 
+// Plan against a new guest's controllers, without installing them in Settings.
+struct StorageAdapter {
+    int bus;
+    int id;
+    QString name;
+    int primary = -1;
+    int secondary = -1;
+};
+
+QVector<StorageAdapter>
+storageAdapters(int machineId)
+{
+    QVector<StorageAdapter> result;
+    for (const auto &card : HardwareChoices::diskControllers(machineId)) {
+        if (!card.id)
+            continue;
+        const int hdc[HDC_MAX] = { card.id };
+        for (int bus : { HDD_BUS_MFM, HDD_BUS_XTA, HDD_BUS_ESDI, HDD_BUS_SASI }) {
+            bus_owner_t owner{};
+            if (hdc_plan(&owner, bus, machineId, hdc))
+                result.append({bus, card.id, card.name});
+        }
+
+        // A non-removable chipset may already own 0 and 1. Only offer
+        // channels actually claimed by this adapter in the default plan.
+        const int sound[SOUND_CARD_MAX] = {};
+        ide_owner_t owners[IDE_BUS_MAX];
+        const int count = ide_plan(owners, machineId, hdc, sound, nullptr, nullptr);
+        StorageAdapter ide{HDD_BUS_IDE, card.id, card.name};
+        for (int i = 0; i < count; ++i) {
+            if (card.id == HDC_INTERNAL ? !owners[i].onboard
+                                        : owners[i].onboard || owners[i].device != card.dev)
+                continue;
+            if (ide.primary < 0)
+                ide.primary = i;
+            else {
+                ide.secondary = i;
+                break;
+            }
+        }
+        if (ide.primary >= 0)
+            result.append(ide);
+    }
+    for (const auto &card : HardwareChoices::scsiControllers(machineId))
+        if (card.id)
+            result.append({HDD_BUS_SCSI, card.id, card.name});
+    if (machine_has_flags(machineId, MACHINE_LPT_PRI))
+        for (int i = 0; i < HDD_LPT_BRIDGES; ++i)
+            result.append({HDD_BUS_LPT, i, Harddrives::lptBridgeName(i)});
+    return result;
+}
+
 class StoragePage final : public QWizardPage {
     Q_DECLARE_TR_FUNCTIONS(StoragePage)
 public:
     explicit StoragePage(HardwarePage *hardware) : hardware(hardware)
     {
         setTitle(tr("Storage"));
-        setSubTitle(tr("Choose a hard disk and optional installation media. Files are created when you finish."));
+        setSubTitle(tr("Choose a controller, hard disk and optional installation media."));
         auto *layout = new QVBoxLayout(this);
+        auto *row = new QHBoxLayout;
+        auto *label = new QLabel(tr("&Controller:"));
+        label->setBuddy(controller);
+        row->addWidget(label);
+        row->addWidget(bus);
+        row->addWidget(controller, 1);
+        bus->setAccessibleName(tr("Storage bus"));
+        controller->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        controller->setMinimumContentsLength(12);
+        Harddrives::widenPopup(controller);
+        layout->addLayout(row);
+
         auto *box = new QGroupBox(tr("Hard disk"));
         auto *grid = new QGridLayout(box);
-        grid->addWidget(create, 0, 0, 1, 2);
-        grid->addWidget(size, 0, 2);
-        size->setRange(1, 32767);
-        size->setSuffix(tr(" MiB"));
-        size->setAccessibleName(tr("Virtual disk capacity"));
-        grid->addWidget(existing, 1, 0, 1, 3);
+        grid->addWidget(create, 0, 0, 1, 3);
         grid->setColumnMinimumWidth(0, 16);
         grid->setColumnStretch(1, 1);
-        grid->addWidget(image, 2, 1, 1, 2);
-        grid->addWidget(none, 3, 0, 1, 3);
+        grid->addWidget(format, 1, 1);
+        grid->addWidget(size, 1, 2);
+        grid->addWidget(parentImage, 2, 1, 1, 2);
+        grid->addWidget(existing, 3, 0, 1, 3);
+        grid->addWidget(image, 4, 1, 1, 2);
+        grid->addWidget(none, 5, 0, 1, 3);
         layout->addWidget(box);
+
         auto *media = new QGroupBox(tr("CD-ROM drive"));
         auto *mediaLayout = new QVBoxLayout(media);
         mediaLayout->addWidget(cd);
@@ -231,14 +302,22 @@ public:
         layout->addWidget(note);
         layout->addStretch();
         note->setWordWrap(true);
+        format->setAccessibleName(tr("Disk image format"));
+        size->setSuffix(tr(" MiB"));
+        size->setAccessibleName(tr("Virtual disk capacity"));
         image->setFilter(Harddrives::imageFilter());
         iso->setFilter(tr("CD images (*.iso)"));
         image->setPlaceholderText(tr("Select an existing disk image…"));
+        parentImage->setPlaceholderText(tr("Select a parent disk image…"));
         iso->setPlaceholderText(tr("Optional ISO image"));
-        for (auto *field : {image, iso}) {
+        for (auto *field : {image, parentImage, iso}) {
             field->setMaximumWidth(QWIDGETSIZE_MAX);
             connect(field, &FileField::fileTextEntered, this, &QWizardPage::completeChanged);
+            connect(field, &FileField::fileSelected, this, &QWizardPage::completeChanged);
         }
+        connect(bus, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateAdapters(); });
+        connect(controller, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateControls(); });
+        connect(format, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateControls(); });
         for (auto *choice : {create, existing, none})
             connect(choice, &QRadioButton::toggled, this, [this] { updateControls(); });
         connect(cd, &QCheckBox::toggled, this, [this] { updateControls(); });
@@ -253,43 +332,69 @@ public:
         if (previous == id)
             return;
         previous = id;
-        controller.clear();
-        const char *card = IS_AT(id) ? "ide_isa" : "xtide";
-        const int preferred = machine_has_flags(id, MACHINE_IDE_PRI) ? 1
-                            : machine_has_flags(id, MACHINE_HDC) ? -1 : hdc_get_from_internal_name(card);
-        for (const auto &entry : HardwareChoices::diskControllers(id)) {
-            if (preferred > 0 && entry.id == preferred) {
-                controller = hdc_get_internal_name(entry.id);
-                break;
-            }
+        adapters = storageAdapters(id);
+        const QSignalBlocker block(bus);
+        Harddrives::populateBuses(bus->model());
+        for (int i = bus->count() - 1; i >= 0; --i) {
+            const int type = bus->itemData(i).toInt();
+            if (std::none_of(adapters.cbegin(), adapters.cend(), [type](const StorageAdapter &a) { return a.bus == type; }))
+                bus->removeItem(i);
         }
-        const bool available = !controller.isEmpty();
+        const bool available = !adapters.isEmpty();
+        bus->setEnabled(available);
+        controller->setEnabled(available);
         create->setEnabled(available);
         existing->setEnabled(available);
-        (available ? create : none)->setChecked(true);
-        cd->setEnabled(available && IS_AT(id));
-        cd->setChecked(cd->isEnabled() && machine_has_flags(id, MACHINE_IDE_SEC));
-        size->setValue(!IS_AT(id) ? 20 : machine_get_type(id) < MACHINE_TYPE_SOCKET4 ? 128 : 2048);
+        // Prefer onboard storage, then the familiar ISA IDE / XT-IDE defaults.
+        int preferred = bus->findData(HDD_BUS_IDE);
+        for (const auto &a : adapters) {
+            if (a.bus != HDD_BUS_LPT && a.id == 1) {
+                preferred = bus->findData(a.bus);
+                if (a.bus == HDD_BUS_IDE)
+                    break;
+            }
+        }
+        bus->setCurrentIndex(available ? qMax(0, preferred) : -1);
+        updateAdapters();
+        (available && type() != HDD_BUS_LPT ? create : none)->setChecked(true);
+        size->setValue(!IS_AT(id) || type() == HDD_BUS_MFM || type() == HDD_BUS_XTA ? 20
+                         : machine_get_type(id) < MACHINE_TYPE_SOCKET4 ? 128 : 2048);
+        cd->setChecked(cd->isEnabled() && (type() == HDD_BUS_SCSI || adapter().secondary >= 0));
         updateControls();
     }
 
     bool isComplete() const override
     {
-        return (!existing->isChecked() || !image->fileName().isEmpty())
-            && (create->isChecked() || existing->isChecked() || none->isChecked());
+        if (none->isChecked())
+            return true;
+        if (controller->currentIndex() < 0)
+            return false;
+        if (existing->isChecked())
+            return !image->fileName().isEmpty();
+        return create->isChecked() && (!differencing() || !parentImage->fileName().isEmpty());
     }
 
     bool validatePage() override
     {
-        if (existing->isChecked()) {
+        if (!isComplete())
+            return false;
+        if (existing->isChecked() || differencing()) {
             const QString path = diskPath();
-            const auto bytes = path.toUtf8();
-            if (!validFile(path) || hdd_image_probe(bytes.constData(), &disk) != HDD_IMAGE_OK
-                || disk.is_block_device || (disk.sector_size && disk.sector_size != 512)
-                || !disk.cylinders || !disk.heads || !disk.spt || disk.cylinders > Harddrives::IdeMaxCylinders
-                || disk.heads > Harddrives::IdeMaxHeads || disk.spt > Harddrives::IdeMaxSectors) {
-                QMessageBox::warning(this, tr("Hard disk"), tr("Select a readable IDE disk image with 512-byte sectors."));
+            if (!validFile(path) || hdd_image_probe(path.toUtf8().constData(), &disk) != HDD_IMAGE_OK
+                || disk.is_block_device || !fits(disk)
+                || (disk.type == HDD_IMAGE_RAW && (disk.size_bytes % 512 != 0
+                    || QStringList{"vhd", "qcow", "qcow2", "hdx", "nhd"}.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive)))) {
+                QMessageBox::warning(this, tr("Hard disk"), tr("Select a readable disk image with a sector size and geometry supported by %1.").arg(bus->currentText()));
                 return false;
+            }
+            if (differencing()) {
+                const bool vhd = formatId() == IMG_FMT_VHD_DIFF;
+                if (disk.type != HDD_IMAGE_VHD && (vhd || (disk.type != HDD_IMAGE_QCOW2 && disk.type != HDD_IMAGE_RAW))) {
+                    QMessageBox::warning(this, tr("Parent image"), vhd ? tr("Choose a VHD parent image.") : tr("Choose a QCOW2, VHD or raw parent image."));
+                    return false;
+                }
+            } else if (!QFileInfo(path).isWritable()) {
+                disk.read_only = 1;
             }
         }
         if (!isoPath().isEmpty() && !validFile(isoPath())) {
@@ -305,7 +410,9 @@ public:
             return tr("None");
         if (existing->isChecked())
             return QDir::toNativeSeparators(diskPath());
-        return tr("New dynamic VHD, %1").arg(capacity());
+        if (differencing())
+            return tr("%1, parent %2").arg(format->currentText(), QDir::toNativeSeparators(diskPath()));
+        return tr("%1, %2").arg(format->currentText(), capacity());
     }
 
     QString cdDescription() const
@@ -319,46 +426,48 @@ public:
     {
         if (none->isChecked() && !cd->isChecked())
             return tr("No disk attached");
-        if (controller == "internal")
-            return tr("Onboard IDE");
-        return controller == "xtide" ? tr("XT-IDE") : tr("ISA IDE");
+        return tr("%1 — %2").arg(bus->currentText(), controller->currentText());
     }
 
     bool write(const QDir &folder, QString &config)
     {
         if (!validatePage())
             return false;
-        if (create->isChecked()) {
-            const auto path = folder.absoluteFilePath("disk.vhd").toUtf8();
-            hdd_image_create_params_t params{};
-            params.path = path.constData();
-            params.format = IMG_FMT_VHD_DYNAMIC;
-            params.sector_size = 512;
-            params.vhd_blocksize = HDD_VHD_BLOCK_LARGE;
-            hdd_image_calc_chs(&params.cylinders, &params.heads, &params.spt, size->value());
-            if (hdd_image_create(&params) != HDD_IMAGE_OK) {
-                QMessageBox::critical(this, tr("Hard disk"), tr("Could not create the virtual hard disk."));
-                return false;
-            }
-            disk = {};
-            disk.cylinders = params.cylinders;
-            disk.heads = params.heads;
-            disk.spt = params.spt;
+        const QString fileName = QStringLiteral("disk.") + Harddrives::imageSuffix(formatId());
+        if (create->isChecked() && !createImage(folder.absoluteFilePath(fileName)))
+            return false;
+
+        const auto a = adapter();
+        if ((!none->isChecked() || cd->isChecked()) && type() != HDD_BUS_LPT) {
+            config += QStringLiteral("\n[Storage controllers]\n");
+            if (type() == HDD_BUS_SCSI)
+                config += QStringLiteral("scsicard_1 = %1\n").arg(scsi_card_get_internal_name(a.id));
+            else
+                config += QStringLiteral("hdc_1 = %1\n").arg(hdc_get_internal_name(a.id));
         }
-        if (!none->isChecked() || cd->isChecked())
-            config += QStringLiteral("\n[Storage controllers]\nhdc_1 = %1\n").arg(controller);
         if (!none->isChecked()) {
-            config += QStringLiteral("\n[Hard disks]\nhdd_01_parameters = %1, %2, %3, %4, ide\n"
-                                     "hdd_01_ide_channel = 0:0\nhdd_01_fn = %5\n")
-                          .arg(disk.spt).arg(disk.heads).arg(disk.cylinders).arg(int(disk.read_only))
-                          .arg(create->isChecked() ? QStringLiteral("disk.vhd") : diskPath());
+            const QString key = QString::fromLatin1(hdd_bus_to_string(type(), 0));
+            config += QStringLiteral("\n[Hard disks]\nhdd_01_parameters = %1, %2, %3, %4, %5\n")
+                          .arg(disk.spt).arg(disk.heads).arg(disk.cylinders).arg(int(disk.read_only)).arg(key);
+            if (type() == HDD_BUS_IDE)
+                config += QStringLiteral("hdd_01_ide_channel = %1:0\n").arg(a.primary);
+            else if (type() == HDD_BUS_SCSI)
+                config += QStringLiteral("hdd_01_scsi_location = 0:00\n");
+            else if (type() == HDD_BUS_LPT)
+                config += QStringLiteral("hdd_01_lpt_port = 0\nhdd_01_lpt_bridge = %1\n").arg(hdd_lpt_bridge_get_internal_name(a.id));
+            else
+                config += QStringLiteral("hdd_01_%1_channel = 0\n").arg(key);
+            config += QStringLiteral("hdd_01_fn = %1\n").arg(create->isChecked() ? fileName : diskPath());
         }
         config += QStringLiteral("\n[Floppy and CD-ROM drives]\n");
         if (IS_AT(hardware->machineId()) && machine_get_type(hardware->machineId()) >= MACHINE_TYPE_386SX)
             config += QStringLiteral("fdd_01_type = 35_2hd\nfdd_02_type = none\n");
         if (cd->isChecked()) {
-            config += QStringLiteral("cdrom_01_parameters = 1, atapi\ncdrom_01_ide_channel = %1\n")
-                          .arg(machine_has_flags(hardware->machineId(), MACHINE_IDE_SEC) ? "1:0" : "0:1");
+            if (type() == HDD_BUS_SCSI)
+                config += QStringLiteral("cdrom_01_parameters = 1, scsi\ncdrom_01_scsi_location = 0:02\n");
+            else
+                config += QStringLiteral("cdrom_01_parameters = 1, atapi\ncdrom_01_ide_channel = %1:%2\n")
+                              .arg(a.secondary >= 0 ? a.secondary : a.primary).arg(a.secondary >= 0 ? 0 : 1);
             if (!isoPath().isEmpty())
                 config += QStringLiteral("cdrom_01_image_path = %1\n").arg(isoPath());
         }
@@ -368,17 +477,22 @@ public:
 private:
     HardwarePage *hardware;
     int previous = -1;
-    QString controller;
+    QVector<StorageAdapter> adapters;
     hdd_image_info_t disk{};
-    QRadioButton *create = new QRadioButton(tr("Create a &dynamically expanding VHD"));
+    QComboBox *bus = new QComboBox, *controller = new QComboBox, *format = new QComboBox;
+    QRadioButton *create = new QRadioButton(tr("Create a new &hard disk"));
     QRadioButton *existing = new QRadioButton(tr("Use an &existing disk image"));
     QRadioButton *none = new QRadioButton(tr("Do &not add a hard disk"));
     QSpinBox *size = new QSpinBox;
-    QCheckBox *cd = new QCheckBox(tr("Add an &ATAPI CD-ROM drive"));
-    FileField *image = new FileField, *iso = new FileField;
+    QCheckBox *cd = new QCheckBox;
+    FileField *image = new FileField, *parentImage = new FileField, *iso = new FileField;
     QLabel *note = new QLabel;
 
-    QString diskPath() const { return QFileInfo(image->fileName()).absoluteFilePath(); }
+    int type() const { return bus->currentData().toInt(); }
+    int formatId() const { return format->currentData().toInt(); }
+    StorageAdapter adapter() const { return adapters.value(controller->currentData().toInt()); }
+    bool differencing() const { return create->isChecked() && (formatId() == IMG_FMT_VHD_DIFF || formatId() == IMG_FMT_QCOW2_DIFF); }
+    QString diskPath() const { return QFileInfo((differencing() ? parentImage : image)->fileName()).absoluteFilePath(); }
     QString isoPath() const { return cd->isChecked() && !iso->fileName().isEmpty() ? QFileInfo(iso->fileName()).absoluteFilePath() : QString(); }
 
     static bool validFile(const QString &path)
@@ -387,24 +501,154 @@ private:
         return file.isFile() && file.isReadable() && path.toUtf8().size() < 512 && !path.contains('\n') && !path.contains('\r');
     }
 
+    bool fits(const hdd_image_info_t &d) const
+    {
+        if (!d.cylinders || !d.heads || !d.spt || d.size_bytes > 0x1FFFFFFE00ULL)
+            return false;
+        if (d.sector_size != 512 && !(type() == HDD_BUS_SASI && d.sector_size == 256))
+            return false;
+        switch (type()) {
+            case HDD_BUS_MFM: return d.cylinders <= 2047 && d.heads <= 15 && d.spt <= 26;
+            case HDD_BUS_XTA: return d.cylinders <= 1023 && d.heads <= 16 && d.spt <= 63;
+            case HDD_BUS_ESDI: return d.cylinders <= 266305 && d.heads <= 16 && d.spt <= 99;
+            default: return d.cylinders <= Harddrives::IdeMaxCylinders && d.heads <= Harddrives::IdeMaxHeads && d.spt <= Harddrives::IdeMaxSectors;
+        }
+    }
+
+    hdd_image_info_t geometry() const
+    {
+        hdd_image_info_t d{};
+        d.sector_size = type() == HDD_BUS_SASI ? 256 : 512;
+        if (type() == HDD_BUS_SASI)
+            Harddrives::sasiGeometry(size->value(), d.cylinders, d.heads, d.spt);
+        else
+            hdd_image_calc_chs(&d.cylinders, &d.heads, &d.spt, size->value());
+        return d;
+    }
+
     QString capacity() const
     {
-        uint32_t cylinders, heads, sectors;
-        hdd_image_calc_chs(&cylinders, &heads, &sectors, size->value());
-        return Harddrives::capacityText(cylinders, heads, sectors, 512);
+        const auto d = geometry();
+        const auto bytes = quint64(d.cylinders) * d.heads * d.spt * d.sector_size;
+        if (bytes < 1024 * 1024)
+            return tr("%1 KiB").arg(bytes / 1024);
+        return Harddrives::capacityText(d.cylinders, d.heads, d.spt, d.sector_size);
+    }
+
+    bool createImage(const QString &fileName)
+    {
+        const auto path = fileName.toUtf8();
+        const auto parent = differencing() ? diskPath().toUtf8() : QByteArray();
+        if (!differencing())
+            disk = geometry();
+        hdd_image_create_params_t params{};
+        params.path = path.constData();
+        params.format = formatId();
+        params.sector_size = disk.sector_size;
+        params.vhd_blocksize = HDD_VHD_BLOCK_LARGE;
+        params.vhd_parent = parent.isEmpty() ? nullptr : parent.constData();
+        params.exclusive = 1;
+        params.cylinders = disk.cylinders;
+        params.heads = disk.heads;
+        params.spt = disk.spt;
+
+        QProgressDialog progress(tr("Creating hard disk…"), QString(), 0, 100, wizard());
+        progress.setWindowModality(Qt::WindowModal);
+        progress.setMinimumDuration(500);
+        progress.setValue(0);
+        params.progress_priv = &progress;
+        params.progress_cb = [](int percent, void *priv) {
+            auto *dialog = static_cast<QProgressDialog *>(priv);
+            if (dialog->value() != percent)
+                dialog->setValue(percent);
+        };
+        const int result = hdd_image_create(&params);
+        progress.reset();
+        disk.cylinders = params.cylinders;
+        disk.heads = params.heads;
+        disk.spt = params.spt;
+        disk.read_only = 0;
+        if (result != HDD_IMAGE_OK || !fits(disk)) {
+            QMessageBox::critical(this, tr("Hard disk"), differencing()
+                ? tr("Could not create the differencing image. Check the parent image and available disk space.")
+                : tr("Could not create the hard disk. Check the disk size and available space."));
+            return false;
+        }
+        return true;
+    }
+
+    void updateAdapters()
+    {
+        const QSignalBlocker block(controller);
+        const QSignalBlocker blockFormat(format);
+        controller->clear();
+        const int preferred = hdc_get_from_internal_name(IS_AT(previous) ? "ide_isa" : "xtide");
+        int selected = -1;
+        for (int i = 0; i < adapters.size(); ++i) {
+            const auto &a = adapters[i];
+            if (a.bus != type())
+                continue;
+            if (a.bus == HDD_BUS_IDE && (a.id == HDC_INTERNAL || (selected < 0 && a.id == preferred)))
+                selected = controller->count();
+            controller->addItem(a.name, i);
+        }
+        controller->setCurrentIndex(qMax(0, selected));
+
+        const int oldFormat = format->count() ? formatId() : IMG_FMT_VHD_DYNAMIC;
+        format->clear();
+        Harddrives::populateImageFormats(format);
+        if (type() == HDD_BUS_SASI) {
+            for (int i = format->count() - 1; i >= 0; --i) {
+                const int id = format->itemData(i).toInt();
+                if (id != IMG_FMT_HDI && id != IMG_FMT_NHD)
+                    format->removeItem(i);
+            }
+        }
+        const int index = format->findData(oldFormat);
+        format->setCurrentIndex(index >= 0 ? index : format->findData(type() == HDD_BUS_SASI ? IMG_FMT_HDI : IMG_FMT_VHD_DYNAMIC));
+        updateControls();
     }
 
     void updateControls()
     {
-        size->setEnabled(create->isChecked());
-        image->setEnabled(existing->isChecked());
+        const QSignalBlocker block(size);
+        const QSignalBlocker blockCD(cd);
+        const bool optical = type() == HDD_BUS_SCSI || (type() == HDD_BUS_IDE && IS_AT(previous));
+        cd->setEnabled(optical);
+        cd->setText(type() == HDD_BUS_SCSI ? tr("Add a &SCSI CD-ROM drive") : tr("Add an &ATAPI CD-ROM drive"));
+        if (!optical)
+            cd->setChecked(false);
         iso->setEnabled(cd->isChecked());
-        if (controller.isEmpty())
+        format->setEnabled(create->isChecked());
+        size->setEnabled(create->isChecked() && !differencing());
+        size->setVisible(!differencing());
+        parentImage->setVisible(differencing());
+        parentImage->setFilter(formatId() == IMG_FMT_VHD_DIFF ? tr("VHD images (*.vhd)") : Harddrives::imageFilter());
+        image->setEnabled(existing->isChecked());
+        controller->setToolTip(controller->currentText());
+
+        // Limit the automatic CHS algorithm before it changes to a geometry
+        // the selected controller cannot address.
+        int limit = formatId() == IMG_FMT_HDI ? 4095 : 130558;
+        if (type() == HDD_BUS_SASI)
+            limit = 40;
+        else if (type() == HDD_BUS_MFM)
+            limit = 127;
+        else if (type() == HDD_BUS_XTA)
+            limit = 503;
+        else if (type() == HDD_BUS_ESDI)
+            limit = qMin(limit, 32255);
+        size->setRange(type() == HDD_BUS_SASI ? 5 : 1, limit);
+        if (adapters.isEmpty())
             note->setText(tr("Configure this machine’s storage controller in Settings after creation."));
+        else if (differencing())
+            note->setText(tr("Capacity is inherited from the parent image. Keep the parent in its original location."));
         else if (create->isChecked())
-            note->setText(tr("Controller: %1    Capacity after geometry adjustment: %2").arg(controllerName(), capacity()));
+            note->setText(tr("Capacity after geometry adjustment: %1").arg(capacity()));
+        else if (!optical)
+            note->setText(tr("You can add a separate CD-ROM controller in Settings."));
         else
-            note->setText(tr("Controller: %1").arg(controllerName()));
+            note->clear();
         emit completeChanged();
     }
 };
