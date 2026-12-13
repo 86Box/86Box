@@ -1904,6 +1904,78 @@ s3_virge_wait_fifo_idle(virge_t *virge)
     }
 }
 
+/*
+ * The S3d FIFO has 16 slots, fewer than the registers of a triangle, so on
+ * the chip a program is never more than about a triangle ahead of the
+ * engine when it next touches video memory. 86Box queues up to 256
+ * triangles, so let the CPU's own frame buffer accesses wait for them.
+ */
+static void
+s3_virge_cpu_vram_sync(virge_t *virge)
+{
+    if (FIFO_EMPTY && !virge->virge_busy && !s3d_engine_busy(virge))
+        return;
+
+    s3_virge_wait_fifo_idle(virge);
+    /* The FIFO thread resets and waits on this event; only wait on it here. */
+    while (virge->virge_busy || s3d_engine_busy(virge))
+        thread_wait_event(virge->not_full_event, 1);
+}
+
+static uint8_t
+s3_virge_read_linear(uint32_t addr, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    return svga_read_linear(addr, priv);
+}
+
+static uint16_t
+s3_virge_readw_linear(uint32_t addr, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    return svga_readw_linear(addr, priv);
+}
+
+static uint32_t
+s3_virge_readl_linear(uint32_t addr, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    return svga_readl_linear(addr, priv);
+}
+
+static void
+s3_virge_write_linear(uint32_t addr, uint8_t val, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    svga_write_linear(addr, val, priv);
+}
+
+static void
+s3_virge_writew_linear(uint32_t addr, uint16_t val, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    svga_writew_linear(addr, val, priv);
+}
+
+static void
+s3_virge_writel_linear(uint32_t addr, uint32_t val, void *priv)
+{
+    svga_t *svga = (svga_t *) priv;
+
+    s3_virge_cpu_vram_sync((virge_t *) svga->priv);
+    svga_writel_linear(addr, val, priv);
+}
+
 static uint8_t
 s3_virge_mmio_read(uint32_t addr, void *priv)
 {
@@ -6329,6 +6401,9 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
     } else
         x_size = virge->streams.sec_w + 1;
 
+    /* Each line starts the horizontal DDA from its initial value. */
+    svga->overlay_latch.h_acc = virge->streams.dda_horiz_accumulator;
+
     OVERLAY_SAMPLE();
 
     for (x = 0; x < x_size; x++) {
@@ -6790,12 +6865,12 @@ s3_virge_init(const device_t *info)
     }
 
     mem_mapping_add(&virge->linear_mapping, 0, 0,
-                    svga_read_linear,
-                    svga_readw_linear,
-                    svga_readl_linear,
-                    svga_write_linear,
-                    svga_writew_linear,
-                    svga_writel_linear,
+                    s3_virge_read_linear,
+                    s3_virge_readw_linear,
+                    s3_virge_readl_linear,
+                    s3_virge_write_linear,
+                    s3_virge_writew_linear,
+                    s3_virge_writel_linear,
                     NULL,
                     MEM_MAPPING_EXTERNAL,
                     &virge->svga);
