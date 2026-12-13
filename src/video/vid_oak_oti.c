@@ -71,6 +71,50 @@ typedef struct {
 
 static video_timings_t timing_oti = { .type = VIDEO_ISA, .write_b = 6, .write_w = 8, .write_l = 16, .read_b = 6, .read_w = 8, .read_l = 16 };
 
+/* Chip version in bits 5-7 of 3DEh: 0 = OTI-037C, 2 = OTI-067, 5 = OTI-077. */
+static uint8_t
+oti_chip_version(const oti_t *oti)
+{
+    switch (oti->chip_id) {
+        case OTI_067:
+        case OTI_067_AMA932J:
+        case OTI_067_M300:
+            return 2;
+
+        case OTI_077:
+        case OTI_077_ACER100T:
+        case OTI_077_PCS44C:
+        case OTI_077_PB400:
+            return 5;
+
+        default:
+            return 0;
+    }
+}
+
+/*
+   The extended index register of the OTI-037C, 067 and 077 is only 5 bits
+   wide, and of its 32 indices, 00h-08h and 17h-1Fh only exist from the
+   OTI-083/087 on, which also widen the index to 8 bits: on these chips,
+   index 23h (the 087's Extended Read Segment) is index 03h, and it must not
+   hold a value, or software that tests it (SciTech Display Doctor, VGADOC's
+   WHATVGA) takes the chip for an OTI-087. The exceptions are index 00h on
+   the OTI-037C, which its BIOS checks for 08h during POST, and the scratch
+   registers 09h and 0Ah on the OTI-067 and 077, which Oak's own VESA BIOS
+   extensions for them save and restore.
+ */
+static int
+oti_ext_reg_present(const oti_t *oti, uint8_t idx)
+{
+    if (idx == 0x00)
+        return !oti->chip_id;
+
+    if ((idx == 0x09) || (idx == 0x0a))
+        return !!oti->chip_id;
+
+    return (idx >= 0x0b) && (idx <= 0x16);
+}
+
 static void
 oti_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -157,6 +201,8 @@ oti_out(uint16_t addr, uint8_t val, void *priv)
             idx = oti->index;
             if (!oti->chip_id)
                 idx &= 0x1f;
+            if (!oti_ext_reg_present(oti, idx))
+                return;
             oti->regs[idx] = val;
             switch (idx) {
                 case 0xD:
@@ -332,18 +378,16 @@ oti_in(uint16_t addr, void *priv)
             break;
 
         case 0x3de:
-            temp = oti->index;
-            if (oti->chip_id > 5)
-                temp |= (5 << 5);
-            else if (oti->chip_id)
-                temp |= (oti->chip_id << 5);
+            temp = (oti->index & 0x1f) | (oti_chip_version(oti) << 5);
             break;
 
         case 0x3df:
             idx = oti->index;
             if (!oti->chip_id)
                 idx &= 0x1f;
-            if (idx == 0x10)
+            if (!oti_ext_reg_present(oti, idx))
+                temp = 0xff;
+            else if (idx == 0x10)
                 temp = oti->dipswitch_val;
             else
                 temp = oti->regs[idx];
