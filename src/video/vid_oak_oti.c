@@ -510,6 +510,14 @@ oti_recalctimings(svga_t *svga)
         svga->render = svga_render_15bpp_highres;
         svga->hdisp >>= 1;
         svga->dots_per_clock /= 2;
+    } else if ((svga->render == svga_render_8bpp_highres) && (svga->seqregs[1] & 0x08)) {
+        /*
+           The half dot clock also applies to the packed 256-colour modes,
+           which then show each byte as two pixels: UniVBE's 320 pixel wide
+           256-colour modes on the OTI-077 are its 640 pixel wide ones with
+           it set.
+         */
+        svga->render = svga_render_8bpp_lowres;
     }
 }
 
