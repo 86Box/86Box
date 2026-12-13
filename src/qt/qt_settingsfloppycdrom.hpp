@@ -77,6 +77,7 @@ private:
     QIcon cdr_icon;
     QIcon cdrw_icon;
     QIcon dvdrom_icon;
+    QIcon dvdram_icon;
     QIcon hd_dvdrom_icon;
     QIcon bdrom_icon;
 
