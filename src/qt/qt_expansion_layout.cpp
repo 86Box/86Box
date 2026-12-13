@@ -55,7 +55,8 @@ static Physical slotPhysical(const QString &kind)
         return {Bus::Mca, kind.startsWith("mca_32") ? 32 : 16};
     if (kind == "pci" || kind.startsWith("pci_")) {
         const bool wide = kind.startsWith("pci_64") || kind == "pci_x";
-        const int voltage = kind.endsWith("_5v") ? V50 : kind.endsWith("_3_3v") ? V33 : 0;
+        const int voltage = kind.endsWith("_universal") ? V33 | V50 :
+                            kind.endsWith("_5v") ? V50 : kind.endsWith("_3_3v") ? V33 : 0;
         return {Bus::Pci, wide ? 64 : 32, voltage};
     }
     if (kind == "agp" || kind.startsWith("agp_")) {
@@ -268,8 +269,14 @@ bool readLayout(const QString &path, const QString &machine, Layout &result, QSt
                 physical.voltages = observed.voltages;
         }
         if (item.value("confirmed_signal_voltages").isArray() &&
-            (physical.bus == Bus::Pci || physical.bus == Bus::Agp))
-            physical.voltages = signalMask(item.value("confirmed_signal_voltages").toArray());
+            (physical.bus == Bus::Pci || physical.bus == Bus::Agp)) {
+            const int confirmed = signalMask(item.value("confirmed_signal_voltages").toArray());
+            if (confirmed || physical.bus == Bus::Agp)
+                physical.voltages = confirmed;
+        }
+        // Apply the conventional PCI default only after reading any key evidence.
+        if (physical.bus == Bus::Pci && !physical.voltages && kind != "pci_x")
+            physical.voltages = V50;
         if (metric) {
             const auto normalized = polygon(item.value("slot_grid").toObject().value("normalized_polygon_mm"));
             if (normalized.size() == 4 && !normalized.boundingRect().isEmpty())

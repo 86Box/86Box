@@ -1,0 +1,22 @@
+<RCC>
+    <qresource prefix="/expansion">
+        <file alias="486sp3c.json">expansion/486sp3c.json</file>
+        <file alias="5ax.json">expansion/5ax.json</file>
+        <file alias="asus386.json">expansion/asus386.json</file>
+        <file alias="bp6.json">expansion/bp6.json</file>
+        <file alias="cuv4xls.json">expansion/cuv4xls.json</file>
+        <file alias="hot433a.json">expansion/hot433a.json</file>
+        <file alias="hot543.json">expansion/hot543.json</file>
+        <file alias="ibmat.json">expansion/ibmat.json</file>
+        <file alias="ibmpc.json">expansion/ibmpc.json</file>
+        <file alias="m5ata.json">expansion/m5ata.json</file>
+        <file alias="p2bls.json">expansion/p2bls.json</file>
+        <file alias="p3bf.json">expansion/p3bf.json</file>
+        <file alias="p55t2p4.json">expansion/p55t2p4.json</file>
+        <file alias="p5a.json">expansion/p5a.json</file>
+        <file alias="tx97.json">expansion/tx97.json</file>
+        <file alias="zappa.json">expansion/zappa.json</file>
+        <file alias="cpu.json">artwork/cpu.json</file>
+        <file alias="slots.json">artwork/slots.json</file>
+    </qresource>
+</RCC>

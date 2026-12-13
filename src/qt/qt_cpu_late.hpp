@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <QPainterPath>
+#include "qt_cpu_socket8.hpp"
 
 // Included after qt_expansion_cpu.hpp's model definitions. All lengths in mm.
 namespace ProcessorArt {
@@ -49,7 +50,7 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         box(shell,finish(shell,QColor("#393b41"),135),black,.8);
         p.fillRect(QRectF(5,1.3,h-10,.32),QColor("#888a8d"));
         p.fillRect(QRectF(5,7.3,h-10,1.1),bare?QColor("#468166"):black);
-        if (variant=="secc2") {
+        if (variant.startsWith("secc2")) {
             p.fillRect(QRectF(11,6.65,h-22,1.9),QColor("#1a634f"));
             for (double x:{18.,h/2-9.,h-34.})
                 box(QRectF(x,7.15,16,1.6),QColor("#25232b"),black,.18);
@@ -77,20 +78,25 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         cyrix=vendor=="Cyrix" || id.startsWith("cx6") || id=="mii" || id=="mediagxm",
         mmx=id=="pentium_p55c" || id=="pentium_tillamook",
         via=id=="c3_samuel", celeron=id=="celeron_mendocino";
-    const double s=m.body,t=pro?67.5:s, margin=(w-s)*.5, top=h-t-margin;
-    box(ext,finish(ext,ivory,109),seam,1);
-    const QRectF hinge(1,.85,w-2,top-1.6);
-    box(hinge,finish(hinge,ivory,113),seam,.85);
-    for (double x : {2.3,w-10.3}) {
-        box(QRectF(x,1.2,8,top-2.4),ivory,seam);
-        p.fillRect(QRectF(x+1.3,2.18,5.4,.75),seam);
-        p.fillRect(QRectF(x+1.3,2.93,5.4,.4),light);
-    }
-    const QRectF lever(.18,top-2,1.32,t-1.3);
-    box(lever,finish(lever,silver,130),seam,.55);
-    box(QRectF(.15,h-9,2,4.25),ivory,seam);
+    const double s=m.body,t=pro?Socket8::packageLength:s, margin=(w-s)*.5, top=h-t-margin;
+    if (pro) {
+        Socket8::housing(p,m.artwork);
+        p.translate(Socket8::center);
+    } else {
+        box(ext,finish(ext,ivory,109),seam,1);
+        const QRectF hinge(1,.85,w-2,top-1.6);
+        box(hinge,finish(hinge,ivory,113),seam,.85);
+        for (double x : {2.3,w-10.3}) {
+            box(QRectF(x,1.2,8,top-2.4),ivory,seam);
+            p.fillRect(QRectF(x+1.3,2.18,5.4,.75),seam);
+            p.fillRect(QRectF(x+1.3,2.93,5.4,.4),light);
+        }
+        const QRectF lever(.18,top-2,1.32,t-1.3);
+        box(lever,finish(lever,silver,130),seam,.55);
+        box(QRectF(.15,h-9,2,4.25),ivory,seam);
 
-    p.translate(w/2,top+t/2);
+        p.translate(w/2,top+t/2);
+    }
     const QRectF body(-s/2,-t/2,s,t);
     const bool plastic=(id=="pentium_p54c" && clockText=="200") || (mmx && variant!="ceramic") || celeron || variant=="ppga";
     const QColor ceramic = variant=="black"?QColor("#2e292e"):plastic ? QColor("#262427") :
@@ -99,7 +105,12 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
     box(body.translated(.38,.47),QColor(31,20,15,160),black,.9);
     box(body,finish(body,ceramic,108),black,.75);
     p.fillRect(QRectF(-s/2+.65,-t/2+.24,s-1.3,.28),ceramic.lighter(160));
-    dot(-s/2+1.65,t/2-1.65,.72,light);
+    if (pro) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(light);
+        p.drawPolygon(QPolygonF{{-s/2+.6,-t/2+.6},{-s/2+2.9,-t/2+.6},{-s/2+.6,-t/2+2.9}});
+    } else
+        dot(-s/2+1.65,t/2-1.65,.72,light);
 
     auto lid = [&](double width,double height,QColor c,double radius=.65) {
         const QRectF face(-width/2,-height/2,width,height);
@@ -159,12 +170,11 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
                 dot(x,y,.41,silver);
             }
         } else if (pro) {
-            // Socket 8, SL22T. Two rows of five pad pairs at the left.
-            p.rotate(-90);
+            p.rotate(90);
             for (double y : {-21.,-19.2,19.2,21.})
                 for (int i=0;i<5;++i)
                     box(QRectF(-26.45+i*5.15,y-.54,3.55,1.08),gold,ink,.075);
-            lid(57.5,33.7,QColor("#cba665"));
+            lid(2.225*25.4,1.30*25.4,QColor("#cba665"));
         } else {
             // A80501 and A80502 have different ceramic margins.
             const double side=p5?38.4:36.4;

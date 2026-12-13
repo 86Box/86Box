@@ -26,6 +26,8 @@
         <file>qt/icons/cdrw_image.ico</file>
         <file>qt/icons/cdrw_folder.ico</file>
         <file>qt/icons/cdrw_host.ico</file>
+        <file>qt/icons/clock_card.ico</file>
+        <file>qt/icons/diagnostics.ico</file>
         <file>qt/icons/display.ico</file>
         <file>qt/icons/dvdrom.ico</file>
         <file>qt/icons/dvdrom_unmute.ico</file>
@@ -58,6 +60,7 @@
         <file>qt/icons/settings.ico</file>
         <file>qt/icons/machine.ico</file>
         <file>qt/icons/machine_tab.ico</file>
+        <file>qt/icons/memory_module.ico</file>
         <file>qt/icons/midi.ico</file>
         <file>qt/icons/mo.ico</file>
         <file>qt/icons/mo_image.ico</file>
@@ -229,23 +232,5 @@
         <file alias="toshiba_t1000.png">qt/assets/systemicons/toshiba_t1000.png</file>
         <file alias="toshiba_t1200.png">qt/assets/systemicons/toshiba_t1200.png</file>
         <file alias="toshiba_t1200_hdd.png">qt/assets/systemicons/toshiba_t1200_hdd.png</file>
-    </qresource>
-    <qresource prefix="/expansion">
-        <file alias="486sp3c.json">qt/expansion/486sp3c.json</file>
-        <file alias="5ax.json">qt/expansion/5ax.json</file>
-        <file alias="asus386.json">qt/expansion/asus386.json</file>
-        <file alias="bp6.json">qt/expansion/bp6.json</file>
-        <file alias="cuv4xls.json">qt/expansion/cuv4xls.json</file>
-        <file alias="hot433a.json">qt/expansion/hot433a.json</file>
-        <file alias="hot543.json">qt/expansion/hot543.json</file>
-        <file alias="ibmat.json">qt/expansion/ibmat.json</file>
-        <file alias="ibmpc.json">qt/expansion/ibmpc.json</file>
-        <file alias="m5ata.json">qt/expansion/m5ata.json</file>
-        <file alias="p2bls.json">qt/expansion/p2bls.json</file>
-        <file alias="p3bf.json">qt/expansion/p3bf.json</file>
-        <file alias="p55t2p4.json">qt/expansion/p55t2p4.json</file>
-        <file alias="p5a.json">qt/expansion/p5a.json</file>
-        <file alias="tx97.json">qt/expansion/tx97.json</file>
-        <file alias="zappa.json">qt/expansion/zappa.json</file>
     </qresource>
 </RCC>

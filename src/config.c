@@ -154,6 +154,7 @@ moved_setting_section(ini_section_t cat, const char *name)
 }
 
 int expansion_mode = 0;
+int expansion_labels = 1;
 
 /* Load global configuration */
 static void
@@ -172,6 +173,7 @@ load_global_general(void)
 
     color_scheme = ini_section_get_int(moved_setting_section(cat, "color_scheme"), "color_scheme", 0);
 
+    expansion_labels = !!ini_section_get_int(cat, "expansion_labels", 1);
     expansion_mode = ini_section_get_int(cat, "expansion_mode", 0);
     if (expansion_mode != 1)
         expansion_mode = 0;
@@ -3621,6 +3623,10 @@ save_global_general(void)
         ini_section_set_int(cat, "expansion_mode", 1);
     else
         ini_section_delete_var(cat, "expansion_mode");
+    if (expansion_labels)
+        ini_section_delete_var(cat, "expansion_labels");
+    else
+        ini_section_set_int(cat, "expansion_labels", 0);
 
     if (ui_style[0] != '\0')
         ini_section_set_string(cat, "ui_style", ui_style);

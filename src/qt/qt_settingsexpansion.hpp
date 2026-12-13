@@ -11,9 +11,8 @@
 
 class QLabel;
 class QPushButton;
-class BoardStage;
+class QGroupBox;
 class QTabBar;
-class QToolButton;
 class Settings;
 class ExpansionPreview;
 
@@ -53,7 +52,7 @@ private:
     QByteArray section() const;
 
     Settings *settings;
-    BoardStage *stage;
+    QGroupBox *boardGroup;
     QLabel *noteTitle;
     QLabel *noteValue;
     QLabel *noteIcon;

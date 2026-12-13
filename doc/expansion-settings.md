@@ -4,10 +4,11 @@ Choose **Preferences → General → Settings layout → Expansion**, then reope
 
 ![Biostar M5ATA with a PCI bridge in slot 2 and a passive ISA riser in slot 6](expansion-m5ata.png)
 
-Select a part to see its description. Click the description or its close button to dismiss it. The arrow keys move the selection. Enter or a double-click opens the corresponding editor.
+Select a part to see its details in **Information**. The arrow keys move the selection. Enter or a double-click opens the corresponding editor. Press Escape or click an empty area to return to the board summary. Clear **Show board labels** in General preferences to hide the callouts.
 
 - Select an empty slot to add a card. Search by name or browse by category. Occupied slots offer replacement and removal. Some devices have their own configuration dialog.
-- Open the CPU editor to change the processor or its appearance. **Show socket** temporarily reveals the socket without removing the processor from the VM.
+- In **Graphics**, choose **Additional graphics adapter** to keep the current primary card. **Replace primary** shows cards that can take its place. The Display page and the emulator apply the same compatibility rules. A passive riser adds connectors but cannot resolve video resource conflicts.
+- Open the CPU editor to change the processor or its appearance. **Show socket** or **Show slot** temporarily reveals the connector without removing the processor from the VM.
 - Open a memory socket to change total system RAM. The drawing groups the sockets by position and leaves extra clearance between SIMMs and DIMMs. It does not configure individual modules.
 
 ## Secondary boards
@@ -18,6 +19,15 @@ Choose **Expansion boards** in a compatible slot. A DEC 21150 occupies one PCI p
 
 ## Board layouts
 
-The Qt resources contain simplified physical layouts. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
+Expansion loads the installed **86Box-expansion.rcc** pack while Settings is open. Keep it beside the executable or in the app bundle’s Resources folder on macOS. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
 
 Machines without a physical layout use a schematic showing supported buses. Its connector count does not establish how many slots a real board has. Package artwork and clearances are illustrative. The emulator does not run an image detector.
+
+## Artwork
+
+[expansion.qrc](../src/qt/expansion.qrc) lists the layouts and drawing profiles. Rebuild the CMake target `expansion_art` after editing an existing profile. The pack preserves `:/expansion/<machine>.json` paths in saved configurations. Load only board JSON through **Load layout**.
+
+- [CPU profiles](../src/qt/artwork/cpu.json) give the package style, socket width and length, package width in mm and contact count. The cartridge and empty slot use the same contact banks. The gap measures the distance between pad centres across a key. The three cooler dimensions describe width, depth and height.
+- [Slot profiles](../src/qt/artwork/slots.json) count contacts on one face, starting at the rear bracket. The gap is in pitch units. Conventional PCI slots default to 5 V unless the layout specifies a key or signal voltage. Secondary PCI slots inherit the host slot’s voltage. This default does not apply to PCI-X or to cards. A visual profile does not determine electrical compatibility.
+
+The SC242 key and stagger follow Intel’s [Pentium II figures 35–36](https://datasheets.chipdb.org/Intel/x86/Pentium%20II/24365702.pdf#page=57). The SC330 uses the [Xeon cartridge envelope and contact count](https://datasheets.chipdb.org/Intel/x86/Pentium%20II%20Xeon/24377003.PDF#page=61) with approximate key spacing based on [figure 3.32](https://ptgmedia.pearsoncmg.com/images/9780789734044/samplechapter/0789734044_CH03.pdf#page=66). The [Pentium Pro pin map](https://stffrdhrn.github.io/content/2019/Intel_PentiumPro.pdf#page=67) defines Socket 8. The 286 ceramic socket follows the [3M Textool LCC drawing](https://multimedia.3m.com/mws/media/96420O/3m-tm-textool-tm-oem-lcc-production-socket.pdf#page=3).

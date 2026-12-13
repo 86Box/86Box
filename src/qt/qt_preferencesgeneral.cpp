@@ -36,6 +36,14 @@ PreferencesGeneral::PreferencesGeneral(QWidget *parent)
 {
     ui->setupUi(this);
     ui->comboBoxExpansionMode->setCurrentIndex(expansion_mode);
+#ifdef EXPANSION_CALLOUTS
+    ui->checkBoxExpansionLabels->setChecked(expansion_labels);
+    ui->checkBoxExpansionLabels->setEnabled(expansion_mode);
+    connect(ui->comboBoxExpansionMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            ui->checkBoxExpansionLabels, &QWidget::setEnabled);
+#else
+    ui->checkBoxExpansionLabels->hide();
+#endif
 
     scLanguage = new SettingsCompleter(ui->comboBoxLanguage, nullptr);
 
@@ -82,6 +90,9 @@ void
 PreferencesGeneral::save()
 {
     expansion_mode = ui->comboBoxExpansionMode->currentIndex();
+#ifdef EXPANSION_CALLOUTS
+    expansion_labels = ui->checkBoxExpansionLabels->isChecked();
+#endif
     lang_id      = ui->comboBoxLanguage->currentData().toInt();
     color_scheme = (ui->radioButtonSystem->isChecked()) ? 0 : (ui->radioButtonLight->isChecked() ? 1 : 2);
     qstrncpy(ui_style, ui->comboBoxStyle->currentData().toString().toUtf8().constData(), sizeof(ui_style));

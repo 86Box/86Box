@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include "qt_cpu_art.hpp"
+#include "qt_cpu_cooling.hpp"
 
 namespace ProcessorArt {
 // The first option is the default. Stable keys are independent of translations.
@@ -33,6 +34,10 @@ inline QVector<Finish> finishes(const QString &id,const QString &speed)
     const Finish ceramic{"ceramic",tr("Plain ceramic")};
     const Finish gold{"gold",tr("Ceramic with gold cap")};
     const Finish ppga{"ppga",tr("Black plastic with metal slug")};
+    if (id=="286")
+        return {{"auto",tr("Board default")}, {"clcc68",tr("CLCC-68 with retaining clip")},
+                {"clcc68_lid",tr("CLCC-68 with full lid")}, {"pga68",tr("PGA-68 with gold cap")},
+                {"pga68_plain",tr("PGA-68, plain ceramic")}, {"plcc68",tr("PLCC-68, plastic")}};
     if (id=="pentium_p5" && (mhz==60 || mhz==66)) return {gold,ceramic};
     if (id=="pentium_p54c") {
         if (mhz==75 || mhz==90 || mhz==100) return {ceramic,gold};
@@ -42,8 +47,18 @@ inline QVector<Finish> finishes(const QString &id,const QString &speed)
     if (id=="pentium_p55c" && (mhz==166 || mhz==200)) return {ppga,ceramic};
     if (id=="pentiumpro" && mhz==200)
         return {gold,{"black",tr("Black heat spreader")}};
-    if (id=="pentium2_deschutes" && (mhz==350 || mhz==400 || mhz==450))
-        return {{"secc",tr("S.E.C.C. cartridge")},{"secc2",tr("S.E.C.C.2 with exposed board")}};
+    if (id=="pentium2_klamath" || id=="pentium2_deschutes") {
+        QVector<Finish> options{{"secc",tr("S.E.C.C. with fan heatsink")}, {"secc_passive",tr("S.E.C.C. with passive heatsink")}};
+        if (id=="pentium2_deschutes" && (mhz==350 || mhz==400 || mhz==450)) {
+            options.append({"secc2",tr("S.E.C.C.2 with fan heatsink")});
+            options.append({"secc2_passive",tr("S.E.C.C.2 with passive heatsink")});
+        }
+        return options;
+    }
+    if (id=="celeron_covington")
+        return {{"sepp",tr("S.E.P.P. with fan heatsink")}, {"sepp_passive",tr("S.E.P.P. with passive heatsink")}};
+    if (id=="pentium2_xeon")
+        return {{"xeon",tr("S.E.C.C. with passive heatsink")}};
     if (id.startsWith("i486dx2") && mhz==66)
         return {ceramic,{"fins",tr("Blue heatsink with parallel fins")},
                 {"pins",tr("Blue pin bed with recessed centre")}};
@@ -56,17 +71,22 @@ inline QVector<Finish> finishes(const QString &id,const QString &speed)
 
 class PackagePreview final : public QWidget {
 public:
-    using QWidget::QWidget;
+    const Catalog &catalog;
+    PackagePreview(const Catalog &art,QWidget *parent) : QWidget(parent),catalog(art) {}
     QString kind,id,vendor,speed,finish;
     unsigned package=0;
     void paintEvent(QPaintEvent *) override
     {
         if (id.isEmpty()) return;
-        const auto &m=resolve(kind,package,id);
+        const auto &m=catalog.resolve(kind,package,id,finish);
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         QRectF target=rect().adjusted(6,6,-6,-6);
-        if (m.style!=Dip && m.style!=Cartridge) {
+        if (m.style==Cartridge) {
+            Cooling::front(p,target,m,finish);
+            return;
+        }
+        if (m.style!=Dip) {
             const double side=std::min(target.width(),target.height());
             target=QRectF((width()-side)/2,(height()-side)/2,side,side);
         }

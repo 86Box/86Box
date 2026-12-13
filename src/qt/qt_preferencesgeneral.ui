@@ -103,6 +103,11 @@
        <item><property name="text"><string>Expansion</string></property></item>
       </widget>
      </item>
+     <item row="2" column="2">
+      <widget class="QCheckBox" name="checkBoxExpansionLabels">
+       <property name="text"><string>Show board labels</string></property>
+      </widget>
+     </item>
      <item row="3" column="0" colspan="3">
       <layout class="QHBoxLayout" name="horizontalLayout">
        <item>

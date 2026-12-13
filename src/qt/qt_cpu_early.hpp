@@ -38,7 +38,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
     if (m.style==Dip) {
         const bool krim=id=="8086_mazovia", ceramic=intel && (variant=="ceramic" || (variant.isEmpty() && id.startsWith("8086")));
         panel({.13,.14,w-.26,h-.28},graphite,black);
-        p.save();p.translate(w/2,h/2);p.rotate(-90);
+        p.save();p.translate(w/2,h/2);p.rotate(90);
         for (int j=0;j<2;++j) {
             for (int i=0;i<20;++i) {
                 const double x=2.54*(i-9.5);
@@ -86,6 +86,10 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
             }
             p.restore();
         }
+    } else if (plcc) {
+        p.save();
+        Early::plcc(p,m);
+        p.restore();
     } else if (!flat) {
         panel({.18,.18,w-.36,h-.36},QColor("#403f43"),black,.82);
         panel({.7,.7,w-1.4,h-1.4},graphite,black,.66);
@@ -96,11 +100,9 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         for (int j=0;j<4;++j) {
             for (int i=0;i<m.pins/4;++i) {
                 double x=(i+.5-m.pins/8.)*pitch;
-                if (plcc) p.fillRect(QRectF(x-.46,-w/2+1.15,.92,1.48),black);
-                const double outer=w/2-(plcc?1.28:.2);
+                const double outer=plcc ? b/2+.92 : w/2-.2;
                 lead({x-.27*pitch,-outer,.54*pitch,outer-b/2+.35},silver);
             }
-            if (plcc) panel({-w/2+.65,-w/2+.65,2.65,2.65},black,graphite,.78);
             p.rotate(90);
         }
     }
@@ -116,7 +118,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         dot(plcc?0:-41,-41,3.7,black,QColor("#747375"));
         for (double x:{-41.,41.}) dot(x,41,3.1,graphite.darker(118),graphite.lighter(147));
     } else {
-        dot(-46.1,46.1,1.35,intel?cream:face.darker(135),face.darker(121));
+        dot(m.pins==132?46.1:-46.1,m.pins==132?-46.1:46.1,1.35,intel?cream:face.darker(135),face.darker(121));
     }
     if (variant=="fins" || variant=="pins") {
         const QColor base("#134777"),shadow("#071d37"),high("#87bade");
@@ -158,7 +160,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         }
         dot(0,0,17.8,graphite,black);
         dot(0,0,15.3,QColor("#294f85"),silver);
-    } else if (m.pins==68 && !plcc) {
+    } else if (m.pins==68 && !plcc && variant!="pga68_plain") {
         panel({-29,-30,58,60},bronze,gold,4);
         panel({-27,-28,54,56},gold,gold.lighter(128),3);
     }

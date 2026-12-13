@@ -1,0 +1,20 @@
+{
+    "isa_8":  { "colour": "#35383b", "channel": 0.18, "banks": [31] },
+    "isa_16": { "colour": "#35383b", "channel": 0.18, "banks": [31, 18], "gap": 3 },
+    "eisa":   { "colour": "#745043", "channel": 0.18, "banks": [31, 18], "gap": 3,
+                "lowerTier": [{"positions": 31, "keys": [6, 16, 25]},
+                              {"positions": 19, "keys": [6, 15]}] },
+    "vlb":    { "colour": "#89604b", "banks": [45, 11], "gap": 2,
+                "isaFraction": 0.615, "extensionStart": 0.655 },
+    "mca_16": { "colour": "#39393d", "banks": [45, 11], "gap": 2 },
+    "mca_32": { "colour": "#39393d", "banks": [45, 42], "gap": 2 },
+    "pci":    { "colour": "#efeada", "channel": 0.202, "endWall": 0.39, "banks": [62], "gap": 2,
+                "3.3V": [11, 49], "5V": [49, 11], "extension64": 32 },
+    "agp":    { "colour": "#aa6033", "banks": [66], "gap": 4, "staggered": true,
+                "3.3V": [21, 41], "1.5V": [41, 21], "pro": [10, 14] },
+    "pcie":   { "colour": "#e1ddc8", "gap": 2, "x1": [11, 7], "x4": [11, 21],
+                "x8": [11, 38], "x16": [11, 71] },
+    "amr":    { "colour": "#72503e", "banks": [11, 12], "gap": 2 },
+    "cnr":    { "colour": "#785343", "banks": [19, 11], "gap": 2 },
+    "acr":    { "colour": "#e5e0cb", "banks": [11, 49], "gap": 2 }
+}

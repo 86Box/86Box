@@ -6,30 +6,51 @@
 #include <QPainter>
 #include <QLinearGradient>
 #include <QFontMetricsF>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPainterPath>
 
 // Local drawing coordinates are millimetres. Envelope dimensions are
 // nominal. The installed package is separate from the connector body.
 namespace ProcessorArt {
-enum Style { Dip, Plcc, Flat, Pga, Zif, Cartridge };
+enum Style { Dip, Plcc, Flat, Pga, Zif, Cartridge, Clcc };
+struct Edge {
+    QVector<int> banks;
+    double substrate=0, pitch=0, gap=0, notch=0, pad=0;
+
+    // The slot and the card share one pin-1 datum. The gap is measured
+    // between the centres of consecutive pads on either side of the key.
+    template<class Bank, class Key>
+    void visit(double length, Bank bank, Key key) const
+    {
+        double span=(banks.size()-1)*gap;
+        for (int n : banks) span+=(n-1)*pitch;
+        double x=(length-span)*.5;
+        for (int i=0;i<banks.size();++i) {
+            if (i) {
+                key(x+gap*.5);
+                x+=gap;
+            }
+            bank(x,banks[i]);
+            x+=(banks[i]-1)*pitch;
+        }
+    }
+};
+struct Sink {
+    double width=0,depth=0,height=0;
+    bool fan=false;
+};
 struct Model {
-    const char *key;
+    QString key;
     Style style;
     double w,h,body;
     int pins;
-};
-// See CPU-PACKAGES.md for the mechanical references and approximations.
-inline constexpr Model models[] = {
-    {"dip40",Dip,17.78,50.8,14,40}, {"plcc44",Plcc,21,21,16.6,44},
-    {"plcc68",Plcc,29,29,24.2,68}, {"pga68",Pga,27,27,24,68},
-    {"pga132",Pga,39,39,36.8,132}, {"pga168",Pga,45,45,44.45,168},
-    {"socket1",Zif,46,55,44.45,169}, {"socket3",Zif,52.5,61.5,44.45,237},
-    {"socket4",Zif,56,65,54.86,273}, {"socket5",Zif,53,59.69,49.53,320},
-    {"socket7",Zif,53,59.69,49.53,321}, {"super_socket7",Zif,53,59.69,49.53,321},
-    {"socket8",Zif,64,76,62.5,387}, {"gxm",Zif,53,59.69,49.53,320},
-    {"socket370",Zif,53,59.69,49.53,370}, {"slot1",Cartridge,10,132.87,8,242},
-    {"slot2",Cartridge,10,178,8,330}, {"soldered",Flat,25,25,20,100},
-    {"qfp132",Flat,29,29,24,132}, {"qfp144",Flat,32,32,28,144},
-    {"bga",Flat,32,32,30,0}
+    Edge edge;
+    Sink cooler;
+    QPainterPath blade;
+    QJsonObject artwork;
 };
 
 inline QString familyKey(unsigned pkg, const QString &id)
@@ -54,15 +75,76 @@ inline QString familyKey(unsigned pkg, const QString &id)
     return "soldered";
 }
 
-inline const Model &resolve(QString kind,unsigned pkg,const QString &id)
-{
-    if (kind.startsWith("cpu_")) kind.remove(0,4);
-    kind.remove(' ');
-    kind=kind.toLower();
-    for (const auto &m:models) if (kind==m.key) return m;
-    const auto key=familyKey(pkg,id);
-    for (const auto &m:models) if (key==m.key) return m;
-    return models[17];
-}
+// Owned by the preview. Neither VM execution nor Classic settings load this.
+class Catalog {
+    QHash<QString,Model> models;
+    const Model fallback{"soldered",Flat,25,25,20,100,{},{},{},{}};
 
+public:
+    Catalog()
+    {
+        QFile file(":/expansion/cpu.json");
+        if (!file.open(QIODevice::ReadOnly) || file.size()>65536) return;
+        const auto root=QJsonDocument::fromJson(file.readAll()).object();
+        const auto packages=root.value("packages").toObject();
+        const QStringList styles{"dip","plcc","flat","pga","zif","cartridge","clcc"};
+        for (auto it=packages.begin();it!=packages.end();++it) {
+            const auto v=it.value().toArray();
+            if (v.size()!=5) continue;
+            const int style=styles.indexOf(v[0].toString());
+            if (style<0) continue;
+            Model m{it.key(),Style(style),v[1].toDouble(),v[2].toDouble(),v[3].toDouble(),v[4].toInt(),{},{},{},{}};
+            if (m.w<5 || m.w>250 || m.h<5 || m.h>250 || m.body<=0 || m.body>m.w || m.pins<0 || m.pins>1024)
+                continue;
+            m.artwork=root.value(it.key()).toObject();
+            if (m.style==Cartridge) {
+                const auto c=root.value("cartridges").toObject().value(it.key()).toObject();
+                auto &e=m.edge;
+                e.substrate=c.value("substrate").toDouble();
+                e.pitch=c.value("pitch").toDouble();
+                e.notch=c.value("notch").toDouble();
+                e.gap=c.value("gap").toDouble();
+                e.pad=c.value("pad").toDouble();
+                int total=0;
+                for (auto bank : c.value("banks").toArray()) {
+                    int n=bank.toInt();
+                    if (n<1 || n>512) continue;
+                    e.banks.append(n);
+                    total+=n;
+                }
+                const auto s=c.value("sink").toArray();
+                if (total*2!=m.pins || !total || e.pitch<=0 || e.pad<=0 || e.substrate<=0 ||
+                    e.substrate>m.h || s.size()!=3 || s[0].toDouble()<10 || s[1].toDouble()<16 || s[2].toDouble()<10 ||
+                    s[0].toDouble()>250 || s[1].toDouble()>250 || s[2].toDouble()>250)
+                    continue;
+                m.cooler={s[0].toDouble(),s[1].toDouble(),s[2].toDouble(),c.value("fan").toBool()};
+                for (auto cmd : root.value("fanBlade").toArray()) {
+                    const auto a=cmd.toArray();
+                    auto pt=[&](int i) {return QPointF(a[i].toDouble(),a[i+1].toDouble());};
+                    if (a.size()==2) m.blade.moveTo(pt(0));
+                    if (a.size()==4) m.blade.quadTo(pt(0),pt(2));
+                    if (a.size()==6) m.blade.cubicTo(pt(0),pt(2),pt(4));
+                }
+                m.blade.closeSubpath();
+            }
+            models.insert(m.key,m);
+        }
+    }
+
+    const Model &resolve(QString kind,unsigned pkg,const QString &id,const QString &finish={}) const
+    {
+        if (id=="286") {
+            if (finish=="clcc68" || finish=="clcc68_lid") kind="clcc68";
+            else if (finish=="pga68" || finish=="pga68_plain") kind="pga68";
+            else if (finish=="plcc68") kind="plcc68";
+        }
+        if (kind.startsWith("cpu_")) kind.remove(0,4);
+        kind.remove(' ');
+        kind=kind.toLower();
+        if (kind=="lcc68") kind="clcc68";
+        auto match=models.constFind(kind);
+        if (match==models.cend()) match=models.constFind(familyKey(pkg,id));
+        return match==models.cend() ? fallback : match.value();
+    }
+};
 }
