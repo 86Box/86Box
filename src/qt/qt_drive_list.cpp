@@ -55,7 +55,6 @@ extern "C" {
 #include <QEvent>
 
 #include "qt_drive_list.hpp"
-#include "qt_iconindicators.hpp"
 
 QIcon
 Harddrives::controllerIcon(int bus, bool unowned)
@@ -346,7 +345,7 @@ driveIcon(int device)
 
 QLabel *
 Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                            Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
+                            Snapshot snapshot, int device)
 {
     view->setAlternatingRowColors(true);
     view->setUniformRowHeights(true);
@@ -360,11 +359,6 @@ Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *acti
     auto *page = view->parentWidget();
     auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties…"), page);
     properties->setObjectName("driveProperties");
-    properties->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
-    const auto icon = driveIcon(device);
-    create->setIcon(getIconWithIndicator(icon, create->iconSize(), QIcon::Normal, New));
-    if (existing)
-        existing->setIcon(getIconWithIndicator(icon, existing->iconSize(), QIcon::Normal, Browse));
     actions->insertWidget(actions->indexOf(remove), properties);
     controls->hide();
     auto activeDrive = [view, device] {
@@ -423,12 +417,10 @@ Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *acti
     };
     QObject::connect(properties, &QPushButton::clicked, view, edit);
     QObject::connect(view, &QTreeView::doubleClicked, view, edit);
-    auto update = [view, remove, properties, icon, activeDrive] {
-        const auto idx = view->currentIndex();
-        remove->setEnabled(activeDrive());
-        properties->setEnabled(remove->isEnabled());
-        const auto drive = idx.siblingAtColumn(0).data(Qt::DecorationRole).value<QIcon>();
-        remove->setIcon(getIconWithIndicator(drive.isNull() ? icon : drive, remove->iconSize(), QIcon::Normal, Eject));
+    auto update = [remove, properties, activeDrive] {
+        const bool enabled = activeDrive();
+        remove->setEnabled(enabled);
+        properties->setEnabled(enabled);
     };
     QObject::connect(view->selectionModel(), &QItemSelectionModel::currentRowChanged, remove, update);
     QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, remove, update);
@@ -475,7 +467,7 @@ Harddrives::DriveList::DriveList(QTreeView *view, QWidget *controls, const QStri
             if (changed)
                 changed();
         };
-    }, device, create);
+    }, device);
 
     auto *model = view->model();
     const int column = model->columnCount();

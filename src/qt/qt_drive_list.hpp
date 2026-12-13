@@ -51,6 +51,6 @@ private:
 
 QIcon controllerIcon(int bus, bool unowned);
 QLabel *setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                       Snapshot snapshot, int device, QPushButton *create, QPushButton *existing = nullptr);
+                       Snapshot snapshot, int device);
 bool selectFreeChannel(QComboBox *channels, int bus);
 }
