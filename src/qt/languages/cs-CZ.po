@@ -2622,38 +2622,26 @@ msgstr "%1 (osa Y)"
 msgid "PCI devices"
 msgstr "Zařízení PCI"
 
-msgid "&PCI devices…"
-msgstr "Zařízení &PCI…"
-
 msgid "No PCI devices."
 msgstr "Žádná zařízení PCI."
-
-msgid "List of PCI devices:"
-msgstr "Seznam zařízení PCI:"
 
 msgid "MCA devices"
 msgstr "Zařízení MCA"
 
-msgid "&MCA devices…"
-msgstr "Zařízení &MCA…"
-
 msgid "No MCA devices."
 msgstr "Žádná zařízení MCA."
-
-msgid "List of MCA devices:"
-msgstr "Seznam zařízení MCA:"
 
 msgid "EISA devices"
 msgstr "Zařízení EISA"
 
-msgid "&EISA devices…"
-msgstr "Zařízení &EISA…"
-
 msgid "No EISA devices."
 msgstr "Žádná zařízení EISA."
 
-msgid "List of EISA devices:"
-msgstr "Seznam zařízení EISA:"
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Zobrazit neprimární moni&tory"

@@ -2516,38 +2516,26 @@ msgstr "1（Y軸）"
 msgid "PCI devices"
 msgstr "PCIデバイス"
 
-msgid "&PCI devices…"
-msgstr "PCIデバイス(&P)…"
-
 msgid "No PCI devices."
 msgstr "PCIデバイスはありません。"
-
-msgid "List of PCI devices:"
-msgstr "PCIデバイスのリスト："
 
 msgid "MCA devices"
 msgstr "MCAデバイス"
 
-msgid "&MCA devices…"
-msgstr "MCAデバイス(&M)…"
-
 msgid "No MCA devices."
 msgstr "MCAデバイスはありません。"
-
-msgid "List of MCA devices:"
-msgstr "MCAデバイスのリスト："
 
 msgid "EISA devices"
 msgstr "EISAデバイス"
 
-msgid "&EISA devices…"
-msgstr "EISAデバイス(&E)…"
-
 msgid "No EISA devices."
 msgstr "EISAデバイスはありません。"
 
-msgid "List of EISA devices:"
-msgstr "EISAデバイスのリスト："
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "プライマリーモニター以外のモニターを表示する(&P)"

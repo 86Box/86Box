@@ -2565,38 +2565,26 @@ msgstr "%1 (Y 轴)"
 msgid "PCI devices"
 msgstr "PCI 设备"
 
-msgid "&PCI devices…"
-msgstr "PCI 设备(&P)…"
-
 msgid "No PCI devices."
 msgstr "无 PCI 设备。"
-
-msgid "List of PCI devices:"
-msgstr "PCI 设备清单:"
 
 msgid "MCA devices"
 msgstr "MCA 设备"
 
-msgid "&MCA devices…"
-msgstr "MCA 设备(&M)…"
-
 msgid "No MCA devices."
 msgstr "无 MCA 设备。"
-
-msgid "List of MCA devices:"
-msgstr "MCA 设备清单:"
 
 msgid "EISA devices"
 msgstr "EISA 设备"
 
-msgid "&EISA devices…"
-msgstr "EISA 设备(&E)…"
-
 msgid "No EISA devices."
 msgstr "无 EISA 设备。"
 
-msgid "List of EISA devices:"
-msgstr "EISA 设备清单："
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "显示非主显示器(&P)"

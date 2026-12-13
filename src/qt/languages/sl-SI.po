@@ -2531,38 +2531,26 @@ msgstr "%1 (os Y)"
 msgid "PCI devices"
 msgstr "Naprave PCI"
 
-msgid "&PCI devices…"
-msgstr "Naprave PCI…"
-
 msgid "No PCI devices."
 msgstr "Ni naprav PCI."
-
-msgid "List of PCI devices:"
-msgstr "Seznam naprav PCI:"
 
 msgid "MCA devices"
 msgstr "Naprave MCA"
 
-msgid "&MCA devices…"
-msgstr "Naprave MCA…"
-
 msgid "No MCA devices."
 msgstr "Ni naprav MCA."
-
-msgid "List of MCA devices:"
-msgstr "Seznam naprav MCA:"
 
 msgid "EISA devices"
 msgstr "Naprave EISA"
 
-msgid "&EISA devices…"
-msgstr "Naprave EISA…"
-
 msgid "No EISA devices."
 msgstr "Ni naprav EISA."
 
-msgid "List of EISA devices:"
-msgstr "Seznam naprav EISA:"
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Prikaži neprimarne monitorje"

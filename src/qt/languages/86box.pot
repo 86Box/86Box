@@ -2503,37 +2503,25 @@ msgstr ""
 msgid "PCI devices"
 msgstr ""
 
-msgid "&PCI devices…"
-msgstr ""
-
 msgid "No PCI devices."
-msgstr ""
-
-msgid "List of PCI devices:"
 msgstr ""
 
 msgid "MCA devices"
 msgstr ""
 
-msgid "&MCA devices…"
-msgstr ""
-
 msgid "No MCA devices."
-msgstr ""
-
-msgid "List of MCA devices:"
 msgstr ""
 
 msgid "EISA devices"
 msgstr ""
 
-msgid "&EISA devices…"
-msgstr ""
-
 msgid "No EISA devices."
 msgstr ""
 
-msgid "List of EISA devices:"
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
 msgstr ""
 
 msgid "Show non-&primary monitors"

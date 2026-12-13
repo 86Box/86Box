@@ -2621,38 +2621,26 @@ msgstr "1 (Y ekseni)"
 msgid "PCI devices"
 msgstr "PCI aygıtları"
 
-msgid "&PCI devices…"
-msgstr "&PCI aygıtları…"
-
 msgid "No PCI devices."
 msgstr "Herhangi bir PCI aygıtı yok."
-
-msgid "List of PCI devices:"
-msgstr "PCI aygıtlarının listesi:"
 
 msgid "MCA devices"
 msgstr "MCA aygıtları"
 
-msgid "&MCA devices…"
-msgstr "&MCA aygıtları…"
-
 msgid "No MCA devices."
 msgstr "Herhangi bir MCA aygıtı yok."
-
-msgid "List of MCA devices:"
-msgstr "MCA aygıtlarının listesi:"
 
 msgid "EISA devices"
 msgstr "EISA aygıtları"
 
-msgid "&EISA devices…"
-msgstr "&EISA aygıtları…"
-
 msgid "No EISA devices."
 msgstr "Herhangi bir EISA aygıtı yok."
 
-msgid "List of EISA devices:"
-msgstr "EISA aygıtlarının listesi:"
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"

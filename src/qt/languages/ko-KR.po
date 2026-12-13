@@ -2577,38 +2577,26 @@ msgstr "1(Y 축)"
 msgid "PCI devices"
 msgstr "PCI 장치"
 
-msgid "&PCI devices…"
-msgstr "PCI 장치(&P)…"
-
 msgid "No PCI devices."
 msgstr "PCI 장치가 없습니다."
-
-msgid "List of PCI devices:"
-msgstr "PCI 장치 목록:"
 
 msgid "MCA devices"
 msgstr "MCA 장치"
 
-msgid "&MCA devices…"
-msgstr "MCA 장치(&M)…"
-
 msgid "No MCA devices."
 msgstr "MCA 장치가 없습니다."
-
-msgid "List of MCA devices:"
-msgstr "MCA 장치 목록:"
 
 msgid "EISA devices"
 msgstr "EISA 장치"
 
-msgid "&EISA devices…"
-msgstr "EISA 장치(&E)…"
-
 msgid "No EISA devices."
 msgstr "EISA 장치가 없습니다."
 
-msgid "List of EISA devices:"
-msgstr "EISA 장치 목록:"
+msgid "Expansion bus devices"
+msgstr ""
+
+msgid "&Expansion bus devices…"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "기본 모니터가 아닌 모니터 표시(&P)"
