@@ -484,9 +484,14 @@ Harddrives::lptChannelName(uint8_t channel)
     return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(lptBridgeName(channel >> 2));
 }
 
-/* The owner of each IDE board for what the settings hold now: the machine,
-   disk controllers and sound cards selected, or those saved for a page not
-   opened yet. Returns the number of boards to show. */
+/**
+ * @brief Finds the owner of each IDE board for what the settings hold now.
+ *
+ * Uses the machine, disk controllers and sound cards selected, or those
+ * saved for a page not opened yet.
+ *
+ * @return The number of boards to show.
+ */
 int
 Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflictCount)
 {
@@ -510,8 +515,12 @@ Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflic
     return ide_plan(owners, mach, hdc, snd, conflicts, conflictCount);
 }
 
-/* The controller of an MFM/RLL, XTA or ESDI bus for what the settings hold
-   now, as for IDE. Returns 1 with one, else 0. */
+/**
+ * @brief Finds the controller of an MFM/RLL, SASI, XTA or ESDI bus, as
+ *        idePlan() does for IDE.
+ *
+ * @return 1 with a controller, else 0.
+ */
 int
 Harddrives::hdcPlan(bus_owner_t *owner, int bus)
 {
@@ -530,8 +539,11 @@ Harddrives::hdcPlan(bus_owner_t *owner, int bus)
     return hdc_plan(owner, bus, mach, hdc);
 }
 
-/* The owner of each SCSI bus for what the settings hold now, as for IDE.
-   Returns the number of buses taken. */
+/**
+ * @brief Finds the owner of each SCSI bus, as idePlan() does for IDE.
+ *
+ * @return The number of buses taken.
+ */
 int
 Harddrives::scsiPlan(bus_owner_t *owners)
 {
@@ -567,10 +579,13 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
 }
 
-/* A device's label: its short name, with "(Onboard)" for a chip on the
-   machine's board; where there are two or more of a card, among the
-   owners and those left without boards, each is numbered by its slot
-   order, #1 first. */
+/**
+ * @brief A device's label: its short name, with "(Onboard)" for a chip on
+ *        the machine's board.
+ *
+ * With two or more of a card, among the owners and those left without
+ * boards, each is numbered in slot order, #1 first.
+ */
 static QString
 deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *owners, int count,
             const ide_conflict_t *conflicts, int conflictCount)
@@ -626,8 +641,10 @@ Harddrives::ownerName(int bus, const bus_owner_t *owners, int count, const ide_c
     return deviceLabel(owner.device, owner.instance, 0, owners, count, conflicts, conflictCount);
 }
 
-/* What a controller left without its IDE channels says: the boards
-   another device has, or that no pair was free. */
+/**
+ * @brief What a controller left without its IDE channels says: the boards
+ *        another device has, or that no pair was free.
+ */
 QString
 Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
@@ -931,8 +948,12 @@ Harddrives::ControllerGroups::channelOrder(int bus, int channel)
     return (busKind(bus) << 16) | (number << 1) | (bus == HDD_BUS_ATAPI);
 }
 
-/* Name each drive's bus and channel again, from the bus and channel kept
-   with it in column 0: who has an IDE channel may have changed. */
+/**
+ * @brief Names each drive's bus and channel again, from the bus and channel
+ *        kept with it in column 0.
+ *
+ * Who has an IDE channel may have changed.
+ */
 void
 Harddrives::refreshBusNames(QAbstractItemModel *model)
 {
@@ -943,8 +964,12 @@ Harddrives::refreshBusNames(QAbstractItemModel *model)
     }
 }
 
-/* A channel box keeps its width on the page, and its list opens as wide as
-   its longest entry: the owners' names are not cut short. */
+/**
+ * @brief Opens a channel box's list as wide as its longest entry.
+ *
+ * The box keeps its width on the page; the owners' names in the list are
+ * not cut short.
+ */
 void
 Harddrives::widenPopup(QComboBox *cbox)
 {

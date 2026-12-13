@@ -68,12 +68,17 @@ const int DataCustomVersion       = Qt::UserRole + 6;
 const int DataSafeWrites          = Qt::UserRole + 7; /* ColumnBus */
 const int DataQcow2DataFile       = Qt::UserRole + 8; /* ColumnFilename */
 const int DataParent              = Qt::UserRole + 9; /* ColumnFilename */
-/* The image geometry and the rest kept with the drive, on ColumnBus. */
+/**
+ * @name Drive data on ColumnBus
+ * The image geometry and the rest kept with the drive.
+ * @{
+ */
 const int DataTracks              = Qt::UserRole + 10;
 const int DataHeads               = Qt::UserRole + 11;
 const int DataSectors             = Qt::UserRole + 12;
 const int DataAudio               = Qt::UserRole + 13;
 const int DataBlockSize           = Qt::UserRole + 14;
+/** @} */
 /**
  * @brief The drive's index in hdd[] when the page opened; new drives get
  *        HDD_NUM and up, in the order added.
@@ -123,7 +128,10 @@ busChannelName(const QModelIndex &idx)
     return Harddrives::channelName(idx.data(DataBus).toUInt(), idx.data(DataBusChannel).toUInt());
 }
 
-/* The channel of the list: on bus LPT the port and, above it, the bridge. */
+/**
+ * @brief The channel as the list has it: on bus LPT, the port and, above
+ *        it, the bridge.
+ */
 static uint8_t
 listChannel(const hard_disk_t *hd)
 {
@@ -541,12 +549,15 @@ SettingsHarddisks::save(int soft)
     }
 }
 
-/* The machine, disk controllers and sound cards chosen on other pages
-   decide who has each IDE channel: bring the names up to date. */
+/**
+ * @brief Brings the groups and channel names up to date.
+ *
+ * The machine, disk controllers and sound cards chosen on other pages
+ * decide who owns each channel.
+ */
 void
 SettingsHarddisks::showEvent(QShowEvent *event)
 {
-    /* Controllers may have changed on other pages. */
     regroup();
     for (const auto &idx : disks()) {
         if (idx.data(DataBus).toUInt() == HDD_BUS_SCSI) {
