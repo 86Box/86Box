@@ -75,6 +75,12 @@ private:
     Ui::SettingsPorts *ui;
     int                machineId = 0;
 
+    class PortList;
+    PortList *lptList = nullptr;
+    PortList *comList = nullptr;
+    PortList *usbList = nullptr;
+    void setupPortLists();
+
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);

@@ -25,6 +25,7 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/lpt.h>
+#include <86box/prt_devs.h>
 #include <86box/mouse.h>
 #include <86box/network.h>
 #include <86box/scsi_device.h>
@@ -36,9 +37,11 @@ extern "C" {
 }
 
 #include "qt_deviceconfig.hpp"
+#include "qt_iconindicators.hpp"
 #include "qt_models_common.hpp"
 
 #include "qt_defs.hpp"
+#include "qt_preferences.hpp"
 
 #include "qt_settings_completer.hpp"
 #include "qt_settings_bus_tracking.hpp"
@@ -47,8 +50,18 @@ extern "C" {
 #include "qt_settingsports.hpp"
 #include "ui_qt_settingsports.h"
 
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMap>
 #include <QSignalBlocker>
 #include <QStandardItem>
+#include <QStyle>
+#include <QTreeWidget>
 
 static int
 configured_port(const device_t *device, int instance)
@@ -91,6 +104,382 @@ port_used_by_network_or_mouse(bool parallel, int port)
     return false;
 }
 
+static QIcon
+portIcon(const QString &name)
+{
+    if (name.startsWith(":/"))
+        return QIcon(name);
+    return QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(name));
+}
+
+/* The existing controls own the pending selections, including the USB card
+   shared with the board. The list and picker only edit those controls. */
+class SettingsPorts::PortList : public QWidget {
+    Q_DECLARE_TR_FUNCTIONS(SettingsPorts)
+public:
+    struct Port {
+        QString          name;
+        QComboBox       *devices;
+        QCheckBox       *enabled;
+        QPushButton     *configure;
+        Models::DeviceFn lookup;
+        QString          icon;
+    };
+
+    PortList(QVBoxLayout *layout, const QString &prefix, const QVector<Port> &ports, int *configChanged = nullptr)
+        : QWidget(layout->parentWidget()), prefix(prefix), ports(ports), usb(!configChanged)
+    {
+        layout->insertWidget(0, this);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto *page = new QVBoxLayout(this);
+        page->setContentsMargins(0, 0, 0, 0);
+        table = new QTreeWidget;
+        table->setObjectName(prefix + "Ports");
+        table->setRootIsDecorated(false);
+        table->setAlternatingRowColors(true);
+        table->setUniformRowHeights(true);
+        table->setIconSize(QSize(16, 16));
+        table->setHeaderLabels({ usb ? tr("Type") : tr("Port"), tr("Device"), tr("Status") });
+        table->header()->setStretchLastSection(false);
+        table->header()->setMinimumSectionSize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 10);
+        table->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        table->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+        table->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        const int height = qMax(16, fontMetrics().height()) + 8;
+        for (const auto &port : ports) {
+            port.devices->hide();
+            if (port.enabled)
+                port.enabled->hide();
+            if (port.configure)
+                port.configure->hide();
+            auto *item = new QTreeWidgetItem(table, { port.name });
+            item->setIcon(0, portIcon(port.icon));
+            item->setSizeHint(1, QSize(0, height));
+            if (usb)
+                connect(port.devices, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { refresh(); });
+        }
+        table->setFixedHeight(table->header()->sizeHint().height() + height * ports.size() + 2 * table->frameWidth());
+        page->addWidget(table);
+        auto *actions = new QHBoxLayout;
+        choose = new QPushButton;
+        choose->setObjectName(prefix + "Choose");
+        actions->addWidget(choose);
+        if (!usb) {
+            configure = new QPushButton(portIcon("settings"), tr("Configure…"));
+            configure->setObjectName(prefix + "Configure");
+            actions->addWidget(configure);
+            connect(configure, &QPushButton::clicked, this, [this, configChanged] {
+                const int i = current();
+                if (i < 0)
+                    return;
+                // char_init assigns one-based instances for both COM and LPT.
+                const auto *dev = char_get_device(this->ports[i].devices->currentData().toInt());
+                configChanged[i] |= DeviceConfig::ConfigureDevice(dev, i + 1);
+            });
+        }
+        actions->addStretch();
+        remove = new QPushButton(tr("Disconnect"));
+        remove->setObjectName(prefix + "Disconnect");
+        actions->addWidget(remove);
+        page->addLayout(actions);
+        connect(choose, &QPushButton::clicked, this, &PortList::pick);
+        connect(remove, &QPushButton::clicked, this, [this] {
+            if (current() < 0)
+                return;
+            auto *box = this->ports[current()].devices;
+            box->setCurrentIndex(box->findData(0));
+        });
+        connect(table, &QTreeWidget::itemActivated, this, [this] { choose->click(); });
+        connect(table, &QTreeWidget::currentItemChanged, this, [this] { refresh(); });
+        connect(table, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int column) {
+            auto *check = this->ports[table->indexOfTopLevelItem(item)].enabled;
+            if (check && column == 0 && check->isEnabled()) {
+                check->setChecked(item->checkState(0) == Qt::Checked);
+                table->setCurrentItem(item);
+            }
+        });
+        int first = 0;
+        while (first < ports.size() && !ports[first].devices->isEnabled())
+            ++first;
+        table->setCurrentItem(table->topLevelItem(first < ports.size() ? first : 0));
+    }
+
+    void refresh()
+    {
+        const QSignalBlocker block(table);
+        for (int i = 0; i < ports.size(); ++i) {
+            const auto &p = ports[i];
+            auto *item = table->topLevelItem(i);
+            const bool available = usb ? p.devices->isEnabled() : p.enabled->isEnabled();
+            const bool enabled = usb || p.enabled->isChecked();
+            const bool assigned = p.devices->currentData().toInt() > 0;
+            const bool busy = !usb && enabled && !p.devices->isEnabled() && p.devices->count() > 1;
+            item->setDisabled(!available);
+            if (p.enabled)
+                item->setCheckState(0, enabled ? Qt::Checked : Qt::Unchecked);
+            item->setText(1, assigned ? p.devices->currentText() : tr("None"));
+            item->setToolTip(1, item->text(1));
+            item->setText(2, !available ? tr("Unavailable") : !enabled ? tr("Disabled") :
+                             busy ? tr("In use") : assigned ? tr("Connected") : tr("Free"));
+            if (i == current()) {
+                choose->setText(assigned ? tr("Change device…") : tr("Add device…"));
+                const auto icon = item->icon(0);
+                choose->setIcon(getIconWithIndicator(icon, choose->iconSize(), QIcon::Normal, assigned ? Browse : New));
+                remove->setIcon(getIconWithIndicator(icon, remove->iconSize(), QIcon::Normal, Eject));
+                choose->setEnabled(p.devices->isEnabled());
+                remove->setEnabled(assigned && p.devices->isEnabled());
+                if (configure)
+                    configure->setEnabled(p.devices->isEnabled() && p.configure->isEnabled());
+            }
+        }
+    }
+
+private:
+    struct Family {
+        QString name;
+        QString icon;
+    };
+
+    static Family family(const Port &p, const device_t *dev)
+    {
+        if (!p.enabled)
+            return { p.name, p.icon };
+        if (dev == &lpt_prt_text_device || dev == &lpt_prt_escp_device ||
+            dev == &lpt_prt_ps_device || dev == &lpt_prt_pcl_device)
+            return { tr("Printers"), ":/menuicons/qt/icons/documentation.ico" };
+        if (dev == &lpt_bpfdd_device || dev == &lpt_bpmcd_device || dev == &lpt_ditto_device)
+            return { tr("Storage"), "floppy_and_cdrom_drives" };
+        if (dev == &char_modem_device || dev == &char_fujinet_com_device)
+            return { tr("Networking"), "network" };
+        if (dev == &char_loopback_com_device || dev == &char_loopback_lpt_device)
+            return { tr("Diagnostics"), "diagnostics" };
+        if (dev == &char_serial_passthrough_com_device || dev == &char_stdio_com_device ||
+            dev == &char_pipe_lpt_device || dev == &char_pipe_com_device ||
+            dev == &char_file_lpt_device || dev == &char_file_com_device)
+            return { tr("Host connections"), "ports" };
+        if (dev == &char_midi_com_device || dev == &dss_device || dev == &lpt_dac_device ||
+            dev == &lpt_dac_stereo_device || dev == &lpt_dac_ftl_device || dev == &lpt_dac_soundjr_device ||
+            dev == &lpt_msound_device || dev == &lpt_adlipt_device || dev == &lpt_opl3_device ||
+            dev == &lpt_cms_device || dev == &lpt_tnd_device)
+            return { tr("Audio"), "sound" };
+        return { tr("Other devices"), "other_peripherals" };
+    }
+
+    int current() const { return table->indexOfTopLevelItem(table->currentItem()); }
+    void pick();
+
+    QString       prefix;
+    QVector<Port> ports;
+    bool          usb;
+    QTreeWidget  *table;
+    QPushButton  *choose;
+    QPushButton  *configure = nullptr;
+    QPushButton  *remove;
+};
+
+void
+SettingsPorts::PortList::pick()
+{
+    const int initial = current();
+    if (initial < 0 || !ports[initial].devices->isEnabled())
+        return;
+
+    QDialog dialog(this);
+    dialog.setObjectName(prefix + "Picker");
+    auto *page = new QVBoxLayout(&dialog);
+    auto *title = new QLabel;
+    auto bold = title->font();
+    bold.setBold(true);
+    title->setFont(bold);
+    page->addWidget(title);
+    auto *body = new QHBoxLayout;
+    auto *categories = new QListWidget;
+    categories->setObjectName(prefix + "Categories");
+    categories->setIconSize(QSize(16, 16));
+    categories->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    body->addWidget(categories);
+    auto *right = new QVBoxLayout;
+    auto *search = new QLineEdit;
+    search->setObjectName(prefix + "Search");
+    search->setPlaceholderText(tr("Search compatible devices…"));
+    search->setClearButtonEnabled(true);
+    right->addWidget(search);
+    auto *devices = new QTreeWidget;
+    devices->setObjectName(prefix + "Devices");
+    devices->setRootIsDecorated(false);
+    devices->setAlternatingRowColors(true);
+    devices->setUniformRowHeights(true);
+    devices->setHeaderLabels({ tr("Device"), usb ? tr("Interface") : tr("Category") });
+    devices->header()->setStretchLastSection(false);
+    devices->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    devices->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    devices->setSortingEnabled(true);
+    devices->sortItems(0, Qt::AscendingOrder);
+    right->addWidget(devices, 1);
+    auto *info = new QLabel;
+    info->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    info->setWordWrap(true);
+    right->addWidget(info);
+    body->addLayout(right, 1);
+    page->addLayout(body, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto *apply = buttons->addButton(tr("Add device"), QDialogButtonBox::AcceptRole);
+    apply->setObjectName(prefix + "Apply");
+    auto *detach = buttons->addButton(tr("Disconnect"), QDialogButtonBox::DestructiveRole);
+    detach->setObjectName(prefix + "Remove");
+    page->addWidget(buttons);
+
+    // A USB family edits its own control. Serial and parallel families
+    // filter a single port's compatible devices.
+    int target = initial;
+    auto addFamily = [&](const Family &group, int port) {
+        auto *item = new QListWidgetItem(portIcon(group.icon), group.name, categories);
+        item->setSizeHint(QSize(0, qMax(16, fontMetrics().height()) + 8));
+        item->setData(Qt::UserRole, port);
+        return item;
+    };
+    if (usb) {
+        for (int i = 0; i < ports.size(); ++i) {
+            if (ports[i].devices->isEnabled()) {
+                auto *item = addFamily({ ports[i].name, ports[i].icon }, i);
+                if (i == initial)
+                    categories->setCurrentItem(item);
+            }
+        }
+    } else {
+        const auto &p = ports[initial];
+        addFamily({ tr("All devices"), p.icon }, initial);
+        QMap<QString, QString> groups;
+        for (int i = 0; i < p.devices->count(); ++i) {
+            const int id = p.devices->itemData(i).toInt();
+            if (id > 0) {
+                const auto group = family(p, p.lookup(id));
+                groups.insert(group.name, group.icon);
+            }
+        }
+        for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+            addFamily({ it.key(), it.value() }, initial);
+        categories->setCurrentRow(0);
+    }
+
+    const int em = fontMetrics().horizontalAdvance(QLatin1Char('M'));
+    int width = 0;
+    for (int i = 0; i < categories->count(); ++i)
+        width = qMax(width, fontMetrics().horizontalAdvance(categories->item(i)->text()));
+    categories->setFixedWidth(width + 44);
+    const int rows = qBound(4, ports[initial].devices->count() - 1, 10);
+    dialog.resize(width + 44 + (usb ? 34 : 43) * em,
+                  94 + qMax(rows, categories->count()) * (qMax(16, fontMetrics().height()) + 8));
+
+    auto selectionChanged = [&] {
+        auto *item = devices->currentItem();
+        const bool same = item && item->data(0, Qt::UserRole) == ports[target].devices->currentData();
+        apply->setEnabled(item && !same);
+        apply->setDefault(true);
+        info->setVisible(!item);
+        if (!item)
+            info->setText(tr("No matching devices in this category."));
+    };
+    auto refill = [&] {
+        const QSignalBlocker block(devices);
+        auto *category = categories->currentItem();
+        target = category->data(Qt::UserRole).toInt();
+        const auto &p = ports[target];
+        const bool replacing = p.devices->currentData().toInt() > 0;
+        apply->setText(replacing ? tr("Change device") : tr("Add device"));
+        dialog.setWindowTitle(apply->text());
+        dialog.setWindowIcon(usb ? category->icon() : categories->item(0)->icon());
+        title->setText(replacing ? tr("%1 · %2").arg(p.name, p.devices->currentText()) : p.name);
+        detach->setVisible(replacing);
+        devices->clear();
+        devices->setSortingEnabled(false);
+        QTreeWidgetItem *selected = nullptr;
+        for (int i = 0; i < p.devices->count(); ++i) {
+            const int id = p.devices->itemData(i).toInt();
+            if (id <= 0)
+                continue;
+            const auto *dev = p.lookup(id);
+            const auto group = family(p, dev);
+            if (!usb && categories->currentRow() > 0 && category->text() != group.name)
+                continue;
+            const auto name = p.devices->itemText(i);
+            const auto detail = usb ? QString::fromUtf8(device_get_bus_name(dev)) : group.name;
+            const auto keywords = name + " " + detail + " " + QString::fromUtf8(dev->internal_name);
+            if (!keywords.contains(search->text().trimmed(), Qt::CaseInsensitive))
+                continue;
+            auto *item = new QTreeWidgetItem(devices, { name, detail });
+            item->setData(0, Qt::UserRole, id);
+            item->setToolTip(0, name);
+            item->setSizeHint(0, QSize(0, fontMetrics().height() + 9));
+            if (p.devices->currentData().toInt() == id) {
+                item->setIcon(0, style()->standardIcon(QStyle::SP_DialogApplyButton));
+                selected = item;
+            }
+        }
+        devices->setSortingEnabled(true);
+        devices->setCurrentItem(selected ? selected : devices->topLevelItem(0));
+        selectionChanged();
+    };
+    connect(devices, &QTreeWidget::currentItemChanged, &dialog, selectionChanged);
+    connect(devices, &QTreeWidget::itemActivated, apply, &QPushButton::click);
+    connect(search, &QLineEdit::textChanged, &dialog, refill);
+    connect(categories, &QListWidget::currentRowChanged, &dialog, refill);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    constexpr int Disconnect = 2;
+    connect(detach, &QPushButton::clicked, &dialog, [&] { dialog.done(Disconnect); });
+    refill();
+    search->setFocus();
+    const int result = dialog.exec();
+    if (result == QDialog::Rejected || (result == QDialog::Accepted && !apply->isEnabled()))
+        return;
+    const int id = result == QDialog::Accepted ? devices->currentItem()->data(0, Qt::UserRole).toInt() : 0;
+    auto *box = ports[target].devices;
+    const int index = box->findData(id);
+    if (index >= 0 && box->isEnabled()) {
+        table->setCurrentItem(table->topLevelItem(target));
+        box->setCurrentIndex(index);
+    }
+}
+
+void
+SettingsPorts::setupPortLists()
+{
+    auto characterPorts = [this](const QString &type, const QString &check, const QString &icon, int count) {
+        QVector<PortList::Port> rows;
+        for (int i = 1; i <= count; ++i) {
+            const QString suffix = type + QString::number(i);
+            rows.append({ suffix.toUpper(), findChild<QComboBox *>("comboBox" + suffix),
+                          findChild<QCheckBox *>("checkBox" + check + QString::number(i)),
+                          findChild<QPushButton *>("pushButtonConfigure" + suffix), char_get_device, icon });
+        }
+        return rows;
+    };
+    lptList = new PortList(ui->verticalLayoutParallel, "lpt", characterPorts("Lpt", "Parallel", "parallel_ports", PARALLEL_MAX), lpt_device_cfg_changed);
+    comList = new PortList(ui->verticalLayoutSerial, "com", characterPorts("Com", "Serial", "serial_ports", SERIAL_MAX_UI), com_device_cfg_changed);
+    ui->comboBoxLptECPDMA->setMinimumContentsLength(8);
+    ui->comboBoxLptECPDMA->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    ui->horizontalLayoutLptECPDMA->addStretch(1);
+    ui->labelUsbCard->hide();
+    ui->labelUsbHub->hide();
+    ui->labelUsbMsd->hide();
+    usbList = new PortList(ui->verticalLayoutUsb, "usb", {
+        { tr("Controller card"), ui->comboBoxUsbCard, nullptr, nullptr, usb_card_get_device, "usb_port" },
+        { tr("Hub"), ui->comboBoxUsbHub, nullptr, nullptr, usb_hub_get_device, "usb_hub_4port" },
+        { tr("Mass storage"), ui->comboBoxUsbMsd, nullptr, nullptr, usb_msd_get_device, "usb_msd" }
+    });
+    auto *drives = new QGroupBox(tr("USB mass storage drives"));
+    auto *layout = new QVBoxLayout(drives);
+    ui->gridLayoutUsb->removeItem(ui->horizontalLayoutUsbMsdDrives);
+    ui->labelUsbMsdDrives->setText(tr("Select a USB Mass Storage channel on the SCSI bus for each drive."));
+    layout->addWidget(ui->labelUsbMsdDrives);
+    layout->addLayout(ui->horizontalLayoutUsbMsdDrives);
+    ui->pushButtonUsbMsdHardDisks->setIcon(portIcon("hard_disk"));
+    ui->pushButtonUsbMsdCdrom->setIcon(portIcon("cdrom"));
+    ui->pushButtonUsbMsdRemovable->setIcon(portIcon("other_removable_devices"));
+    ui->verticalLayoutUsb->insertWidget(1, drives);
+}
+
 SettingsPorts::SettingsPorts(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::SettingsPorts)
@@ -112,6 +501,8 @@ SettingsPorts::SettingsPorts(QWidget *parent)
     }
 
     onCurrentMachineChanged(machine);
+    if (expansion_mode)
+        setupPortLists();
 }
 
 SettingsPorts::~SettingsPorts()
@@ -154,12 +545,16 @@ SettingsPorts::updateLptPortControls(int i)
 
     const bool enabled = checkBox->isChecked();
     const bool available = !machine_has_bus(machineId, MACHINE_PC98) || i == 0;
+    if (expansion_mode)
+        checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(true, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(enabled && device_has_config(char_get_device(device)));
     }
+    if (lptList)
+        lptList->refresh();
 }
 
 void
@@ -185,6 +580,8 @@ SettingsPorts::updateComPortControls(int i)
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(available && enabled && device_has_config(char_get_device(device)));
     }
+    if (comList)
+        comList->refresh();
 }
 
 int
