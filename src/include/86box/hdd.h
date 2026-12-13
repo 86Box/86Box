@@ -49,8 +49,15 @@
    are never configured, saved or listed as hard disks.
  */
 #define HDD_RDISK_SLOTS     4
-#define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS)
-#define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < HDD_SLOTS))
+/*
+   Slots after those, one per CD-ROM drive (CDROM_NUM): a DVD-RAM disc in
+   the drive is kept in a hard disk image and loaded into its drive's slot.
+   They are never configured, saved or listed as hard disks either.
+ */
+#define HDD_DVDRAM_SLOTS    8
+#define HDD_DVDRAM_SLOT(n)  (HDD_NUM + HDD_RDISK_SLOTS + (n))
+#define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS + HDD_DVDRAM_SLOTS)
+#define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < (HDD_NUM + HDD_RDISK_SLOTS)))
 
 /* Hard Disk bus types. */
 #if 0
@@ -339,6 +346,7 @@ extern uint32_t hdd_image_get_pos(uint8_t id);
 extern uint8_t  hdd_image_get_type(uint8_t id);
 extern uint32_t hdd_image_get_sector_size(uint8_t id);
 extern int      hdd_image_is_read_only(uint8_t id);
+extern int      hdd_image_is_loaded(uint8_t id);
 extern uint32_t hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt);
 extern int      hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
 extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);

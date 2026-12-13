@@ -37,6 +37,7 @@
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
 #include <86box/cdrom_image_writable.h>
+#include <86box/cdrom_image_dvdram.h>
 #include <86box/cdrom_interface.h>
 #include <86box/cdrom_mitsumi.h>
 #include <86box/cdrom_hitachi.h>
@@ -1220,6 +1221,8 @@ cdrom_unload(cdrom_t *dev)
 
     dev->ops         = NULL;
     dev->blank_media = CD_BLANK_NOT;
+    dev->dvd_ram     = 0;
+    dev->dvd_ram_wp  = 0;
 }
 
 #ifdef ENABLE_CDROM_LOG
@@ -1427,10 +1430,17 @@ cdrom_is_cdrw(const int type)
     return !!(cdrom_drive_types[type].supported_writable_media & CDROM_WM_CDRW);
 }
 
+/* CD-R(W) recorders; DVD-RAM is a separate case, see cdrom_is_dvdram(). */
 int
 cdrom_is_writable(const int type)
 {
-    return !!(cdrom_drive_types[type].supported_writable_media);
+    return !!(cdrom_drive_types[type].supported_writable_media & (CDROM_WM_CDR | CDROM_WM_CDRW));
+}
+
+int
+cdrom_is_dvdram(const int type)
+{
+    return !!(cdrom_drive_types[type].supported_writable_media & CDROM_WM_DVDRAM);
 }
 
 int
@@ -3280,6 +3290,14 @@ cdrom_read_dvd_structure(const cdrom_t *dev, const uint8_t layer, const uint8_t 
     int      ret             = 0;
     uint64_t total_sectors;
 
+    /* DVD-RAM has structures of its own, the write protection one among them. */
+    if (dev->dvd_ram && (dev->cd_status == CD_STATUS_DVD) &&
+        (dev->ops != NULL) && (dev->ops->read_dvd_structure != NULL)) {
+        ret = dev->ops->read_dvd_structure(dev->local, layer, format, buffer, info);
+        if (ret != 0)
+            return ret;
+    }
+
     if (format < 0xc0) {
         if (dev->cd_status != CD_STATUS_DVD) {
             *info = format;
@@ -3522,6 +3540,9 @@ cdrom_read_disc_information(const cdrom_t *dev, uint8_t *buffer)
         buffer[ 2] |= 0x10;   /* Erasable */
     if (wi.fixed_packet != 0)
         buffer[ 2] = (buffer[ 2] & 0x10) | 0x05;
+    if (dev->dvd_ram)
+        /* Erasable, complete session, random-access writable media ("others"). */
+        buffer[ 2] = 0x1f;
     buffer[ 3] = first;       /* Number of First Track on Disc */
     buffer[ 4] = sessions;    /* Number of Sessions (LSB) */
     buffer[ 5] = ls_first;    /* First Track Number in Last Session (LSB) */
@@ -3976,11 +3997,16 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
     if (fn != dev->image_path)
         strcpy(dev->image_path, fn);
 
+    dev->dvd_ram    = 0;
+    dev->dvd_ram_wp = 0;
+
     /* Open the target. */
 #ifndef IS_TEST
     if ((strlen(dev->image_path) != 0) &&
         (strstr(dev->image_path, "ioctl://") == dev->image_path))
         dev->local = ioctl_open(dev, dev->image_path);
+    else if (cdrom_image_is_dvdram(dev->image_path))
+        dev->local = dvdram_image_open(dev, dev->image_path);
     else if (wimage_can_resume(dev->image_path)) {
         /* A disc that can still be recorded on goes back in the recorder. */
         int type = CD_BLANK_CDR;
@@ -4378,6 +4404,8 @@ cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 
     cdrom_load(dev, dev->image_path, 1);
 
+    dev->swapped = !was_empty;
+
     /* Signal media change to the emulated machine. */
     if (dev->insert) {
         dev->insert(dev->priv);
@@ -4707,6 +4735,10 @@ cdrom_get_data_block_start_sao(int data_block_type)
 int
 cdrom_get_write_block_size(const cdrom_t *dev, int sector, int write_type, int data_block_type)
 {
+    /* DVD-RAM takes plain user blocks, whatever the write parameters say. */
+    if (dev->dvd_ram)
+        return COOKED_SECTOR_SIZE;
+
     if (write_type == 2) {
         if ((dev->ops == NULL) || (dev->ops->get_sao_block_type == NULL) ||
             dev->ops->get_sao_block_type(dev->local, sector, &data_block_type))
@@ -4729,6 +4761,20 @@ cdrom_writesector(cdrom_t *dev, const uint8_t *buffer, int sector, int write_typ
     int     form                = 0;
 
     cdrom_log(dev->log, "CD-ROM write sector:\n");
+
+    if (dev->dvd_ram) {
+        if ((dev->ops == NULL) || (dev->ops->write_block == NULL) || dev->dvd_ram_wp ||
+            (sector < 0) || (dev->ops->write_block(dev->local, buffer, sector) <= 0)) {
+            cdrom_log(dev->log, "    Error: DVD-RAM block %i not written\n", sector);
+            return -1;
+        }
+
+        /* The drive may have the block in its read cache. */
+        if (dev->cached_sector == sector)
+            dev->cached_sector = -1;
+
+        return 1;
+    }
 
     if ((dev->ops == NULL) || (dev->ops->write_sector == NULL)) {
         cdrom_log(dev->log, "    Error: Image not writable\n");
@@ -4924,6 +4970,29 @@ cdrom_get_format_capacities(const cdrom_t *dev, uint8_t *b)
     cdrom_write_info_t wi     = { 0 };
     uint32_t           cur    = blocks;
     int                len    = 12;
+
+    if (dev->dvd_ram) {
+        /* Formatted media, and a full format (type 00h) of the same size. */
+        cur = dev->cdrom_capacity + 1;
+
+        memset(b, 0x00, 20);
+
+        b[ 3] = 16;
+        b[ 4] = (cur >> 24) & 0xff;
+        b[ 5] = (cur >> 16) & 0xff;
+        b[ 6] = (cur >> 8) & 0xff;
+        b[ 7] = cur & 0xff;
+        b[ 8] = 0x02;    /* Formatted media. */
+        b[10] = 0x08;    /* 2048-byte blocks. */
+        b[12] = (cur >> 24) & 0xff;
+        b[13] = (cur >> 16) & 0xff;
+        b[14] = (cur >> 8) & 0xff;
+        b[15] = cur & 0xff;
+        b[16] = 0x00 << 2;    /* Full format. */
+        b[18] = 0x08;         /* Block length. */
+
+        return 20;
+    }
 
     if ((dev->ops != NULL) && (dev->ops->get_write_info != NULL))
         dev->ops->get_write_info(dev->local, &wi);

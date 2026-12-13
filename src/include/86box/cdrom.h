@@ -144,6 +144,7 @@ enum {
 #define CDROM_WM_NONE               0
 #define CDROM_WM_CDR                1
 #define CDROM_WM_CDRW               2
+#define CDROM_WM_DVDRAM             4
 
 static const struct cdrom_drive_types_s {
     const char   *vendor;
@@ -179,9 +180,10 @@ static const struct cdrom_drive_types_s {
     { EMU_NAME,   "86B_CDRW",         "7.00", "",          "86cdrw",          BUS_TYPE_BOTH,    3, -1, 36, 0, 0, {  4,  2,  2,  6 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 48 },
     { EMU_NAME,   "86B_DVD",          "5.00", "",          "86dvd",           BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_NONE,                -1 },
     { EMU_NAME,   "86B_COMBO",        "7.00", "",          "86combo",         BUS_TYPE_BOTH,    2, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 48 },
+    { EMU_NAME,   "86B_DVDRAM",       "7.00", "",          "86dvdram",        BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 48 }, /* CD-R/RW and DVD-RAM recorder */
     { EMU_NAME,   "86B_HDDVD",        "7.00", "",          "86hddvd",         BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 1, CDROM_WM_NONE,                -1 }, /* CD/DVD/HD DVD only; user-selectable hd_speed */
     { EMU_NAME,   "86B_BD",           "7.00", "",          "86bd",            BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 0, CDROM_WM_NONE,                -1 }, /* CD/DVD/Blu-ray only; user-selectable hd_speed */
-    { EMU_NAME,   "86B_ULTRA",        "1.00", "",          "86ultra",         BUS_TYPE_BOTH,    0, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 48 }, /* all four media types; size > DL-DVD => Blu-ray */
+    { EMU_NAME,   "86B_ULTRA",        "1.00", "",          "86ultra",         BUS_TYPE_BOTH,    0, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 48 }, /* all four media types; size > DL-DVD => Blu-ray */
     { "ACER",     "656A",             "8.4D", "656A 043",  "acer_656a",       BUS_TYPE_IDE,     0,  8, 36, 0, 0, {  3,  2,  2,  3 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "ACER",     "8432IA",           "5.AX", "",          "acer_8432ia",     BUS_TYPE_IDE,     0, 32, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW,  8 }, /* TODO: to find the real dump of this CD-ROM model. */
     { "AOpen",    "CD-924E",          "A205", "",          "aopen_924e",      BUS_TYPE_IDE,     0, 24, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
@@ -234,8 +236,8 @@ static const struct cdrom_drive_types_s {
     { "HITACHI",  "DVD-ROM GD-2500",  "0101", "",          "hitachi_2500",    BUS_TYPE_IDE,     0, 24, 36, 0, 1, {  4,  2,  2,  2 }, NULL,        NULL,               NULL,  4,  0, 0, CDROM_WM_NONE,                -1 }, /* verified: 4x DVD / 24x CD */
     { "HITACHI",  "GD-7500",          "A1  ", "",          "hitachi_7500",    BUS_TYPE_IDE,     0, 40, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 12,  0, 0, CDROM_WM_NONE,                -1 }, /* verified: 12x DVD / 40x CD */
     { "HL-DT-ST", "CD-ROM GCR-8526B", "1.01", "",          "hldtst_8526b",    BUS_TYPE_IDE,     0, 52, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
-    { "HL-DT-ST", "DVDRAM GSA-4160B", "A302", "",          "hldtst_4160",     BUS_TYPE_IDE,     0, 40, 36, 0, 1, {  4,  2,  2,  5 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 40 }, /* verified: 16x DVD-ROM / 40x CD (Super Multi) */
-    { "HL-DT-ST", "DVDRAM GSA-H42L",  "SL01", "",          "hldtst_h42l",     BUS_TYPE_IDE,     0, 48, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 48 }, /* verified: 16x DVD-ROM (Super Multi series) */
+    { "HL-DT-ST", "DVDRAM GSA-4160B", "A302", "",          "hldtst_4160",     BUS_TYPE_IDE,     0, 40, 36, 0, 1, {  4,  2,  2,  5 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 40 }, /* verified: 16x DVD-ROM / 40x CD (Super Multi) */
+    { "HL-DT-ST", "DVDRAM GSA-H42L",  "SL01", "",          "hldtst_h42l",     BUS_TYPE_IDE,     0, 48, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 48 }, /* verified: 16x DVD-ROM (Super Multi series) */
     { "HL-DT-ST", "DVDROM GDR-8082N", "0002", "",          "hldtst_8082",     BUS_TYPE_IDE,     0, 24, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  8,  0, 0, CDROM_WM_NONE,                -1 }, /* heuristic: 8x DVD (early HL-DT-ST; model number suggests ~8x) */
     { "HL-DT-ST", "DVDROM GDR-8163B", "0L23", "",          "hldtst_8163",     BUS_TYPE_IDE,     0, 52, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_NONE,                -1 }, /* verified: 16x DVD / 48x+ CD (HL Data Storage) */
     { "HL-DT-ST", "BD-RE  GBW-H10N",  "GL02", "",          "hldtst_h10n",     BUS_TYPE_IDE,     0, 40, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 16,  4, 0, CDROM_WM_NONE,                -1 },
@@ -560,6 +562,8 @@ typedef struct cdrom_ops_t {
     /* DPM angle in turns and density in turns per sector; -1 without DPM, 0 outside the table. */
     int      (*get_dpm)(const void *local, const uint32_t sector,
                         double *angle, double *density);
+    /* Random-writable (DVD-RAM) media only: writes one 2048-byte user block. */
+    int      (*write_block)(const void *local, const uint8_t *buffer, const uint32_t sector);
 } cdrom_ops_t;
 
 typedef struct cdrom {
@@ -665,6 +669,10 @@ typedef struct cdrom {
     /* The cached sector is a Mode 1 sector built by us, EDC/ECC not filled in yet. */
     int               edc_missing;
 
+    uint8_t           dvd_ram;       /* The disc is a DVD-RAM (random-writable, ops->write_block). */
+    uint8_t           dvd_ram_wp;    /* Its write-protect tab is set, or the image is read-only. */
+    uint8_t           swapped;       /* The disc went in for another, the drive never empty in between. */
+
     double            dpm_angle;     /* DPM angle in turns under the head at dpm_time, < 0 = unknown. */
     double            dpm_time;      /* Emulated time in us of the last DPM seek. */
 } cdrom_t;
@@ -698,6 +706,7 @@ extern int             cdrom_is_hd_dvd(const int type);
 extern int             cdrom_is_cdr(const int type);
 extern int             cdrom_is_cdrw(const int type);
 extern int             cdrom_is_writable(const int type);
+extern int             cdrom_is_dvdram(const int type);
 extern int             cdrom_is_generic(const int type);
 extern int             cdrom_is_caddy(const int type);
 extern int             cdrom_get_speed(const int type);
@@ -839,6 +848,19 @@ extern int             cdrom_format(cdrom_t *dev, const uint32_t blocks, const u
 extern int             cdrom_reserve_track(cdrom_t *dev, const uint32_t size);
 extern int             cdrom_get_format_capacities(const cdrom_t *dev, uint8_t *b);
 extern int             cdrom_is_blank(const cdrom_t *dev);
+/**
+ * @brief Creates an empty DVD-RAM disc image.
+ *
+ * The format follows the extension: .vhd makes a dynamic VHD, .qcow2 a
+ * QCOW2 image, and anything else a raw image of 2048-byte sectors.
+ *
+ * @param fn     The image to create; an existing file is overwritten.
+ * @param blocks Number of 2048-byte user blocks, 0 for a 4.7 GB disc.
+ * @return 0, or non-zero if the image could not be created.
+ */
+extern int             cdrom_create_dvdram(const char *fn, const uint32_t blocks);
+/* Non-zero if the image is a DVD-RAM disc kept in a hard disk image format. */
+extern int             cdrom_image_is_dvdram(const char *fn);
 
 extern void            cdrom_compute_ecc_block(cdrom_t *dev, uint8_t *parity, const uint8_t *data,
                                                uint32_t major_count, uint32_t minor_count,
