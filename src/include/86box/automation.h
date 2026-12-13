@@ -64,13 +64,14 @@ extern void automation_log_text(const char *text, int newline);
 extern void automation_fatal(const char *msg);
 /* Interrupt trace (inttrace command): the CPU core calls
    automation_int_enter() for an INT n instruction of a vector traced, before
-   it runs, and automation_int_check() after each instruction while
-   automation_int_pending is nonzero. */
+   it runs, automation_int_fault() if it faulted, and automation_int_check()
+   after each instruction while automation_int_pending is nonzero. */
 extern int     automation_int_on;
 extern int     automation_int_pending;
 extern uint8_t automation_int_traced[32];
 #    define automation_int_traced_vector(v) (automation_int_on && (automation_int_traced[(v) >> 3] & (1 << ((v) &7))))
 extern void    automation_int_enter(uint8_t vector);
+extern void    automation_int_fault(void);
 extern void    automation_int_check(void);
 #else
 #    define automation_init()
@@ -85,6 +86,7 @@ extern void    automation_int_check(void);
 #    define automation_int_pending 0
 #    define automation_int_traced_vector(v) 0
 #    define automation_int_enter(vector)
+#    define automation_int_fault()
 #    define automation_int_check()
 #endif
 
