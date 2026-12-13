@@ -184,6 +184,10 @@ typedef struct svga_t {
 
     uint64_t dispontime;
     uint64_t dispofftime;
+    /* The blank split at the horizontal sync: 3DAh bit 0 is high for the
+       sync pulse only, not for the whole blank. */
+    uint64_t hretrace_pre_time;
+    uint64_t hretrace_sync_time;
     latch_t  latch;
 
     pc_timer_t timer;

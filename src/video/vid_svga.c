@@ -823,6 +823,8 @@ svga_recalctimings(svga_t *svga)
     double           _dispontime;
     double           _dispofftime;
     double           disptime;
+    int              hretrace_pre_chars  = 0;
+    int              hretrace_sync_chars = 0;
     double           crtcconst8514 = 0.0;
     double           _dispontime8514 = 0.0;
     double           _dispofftime8514 = 0.0;
@@ -1285,6 +1287,35 @@ svga_recalctimings(svga_t *svga)
 #else
     _dispofftime = disptime - _dispontime;
 #endif
+    /* Split the blank at the horizontal sync, so that 3DAh bit 0 follows the
+       sync pulse instead of the whole blank. The poll below runs the blank
+       first in each line, so sync positions are relative to the end of the
+       active display. */
+    {
+        int hsync_start = svga->crtc[4] + ((svga->crtc[5] >> 5) & 3) + 1;
+        int hsync_end   = (hsync_start & 0xffffffe0) | (svga->crtc[5] & 0x1f);
+        int pre, end;
+        if (hsync_end <= hsync_start)
+            hsync_end += 0x20;
+        if (svga->seqregs[1] & 8) {
+            /* The dot clock doubling above doubles the character times too. */
+            hsync_start <<= 1;
+            hsync_end   <<= 1;
+        }
+        pre = (int) (hsync_start - _dispontime);
+        end = (int) (hsync_end - _dispontime);
+        if (pre < 0)
+            pre = 0;
+        if (pre > (int) (disptime - _dispontime))
+            pre = (int) (disptime - _dispontime);
+        if (end < pre)
+            end = pre;
+        if (end > (int) (disptime - _dispontime))
+            end = (int) (disptime - _dispontime);
+        hretrace_pre_chars  = pre;
+        hretrace_sync_chars = end - pre;
+    }
+
     _dispontime *= crtcconst;
     _dispofftime *= crtcconst;
 
@@ -1294,6 +1325,13 @@ svga_recalctimings(svga_t *svga)
         svga->dispontime = TIMER_USEC;
     if (svga->dispofftime < TIMER_USEC)
         svga->dispofftime = TIMER_USEC;
+
+    svga->hretrace_pre_time  = (uint64_t) (int64_t) round(hretrace_pre_chars * crtcconst);
+    svga->hretrace_sync_time = (uint64_t) (int64_t) round(hretrace_sync_chars * crtcconst);
+    if (svga->hretrace_pre_time > svga->dispofftime)
+        svga->hretrace_pre_time = svga->dispofftime;
+    if (svga->hretrace_pre_time + svga->hretrace_sync_time > svga->dispofftime)
+        svga->hretrace_sync_time = svga->dispofftime - svga->hretrace_pre_time;
 
     if (ibm8514_active && (svga->dev8514 != NULL)) {
         /* An 8514/A on its own monitor keeps its own timer, and the VGA
@@ -1709,8 +1747,7 @@ svga_poll(void *priv)
             svga->overlay_oddeven = 1;
         }
 
-        timer_advance_u64(&svga->timer, svga->dispofftime);
-        svga->cgastat |= 1;
+        timer_advance_u64(&svga->timer, svga->hretrace_pre_time);
         svga->linepos = 1;
 
         if (svga->dispon) {
@@ -1769,8 +1806,13 @@ svga_poll(void *priv)
         svga->vslines++;
         if (svga->displine > 2000)
             svga->displine = 0;
+    } else if (svga->linepos == 1) {
+        /* Horizontal sync asserted: 3DAh bit 0 high for the sync pulse. */
+        timer_advance_u64(&svga->timer, svga->hretrace_sync_time);
+        svga->cgastat |= 1;
+        svga->linepos = 2;
     } else {
-        timer_advance_u64(&svga->timer, svga->dispontime);
+        timer_advance_u64(&svga->timer, svga->dispofftime - svga->hretrace_pre_time - svga->hretrace_sync_time + svga->dispontime);
         video_lightpen_hsync(svga->monitor);
 
         if (svga->adv_flags & FLAG_PANNING_ATI) {
