@@ -671,6 +671,53 @@ test_packed_mmio(void)
     check((pix(11, 22) == 0) && (pix(12, 21) == 0), "scissors not applied");
 }
 
+/* SUBSYS_CNTL (42E8h) bits 15-14 = 10b resets the graphics engine, 01b enables it again
+   (Vision864 p. 18-3, Vision964 p. 18-3, Trio32/64 p. 18-3, Trio64V+ p. 20-3). A rectangle
+   still in the command FIFO at the reset is dropped; one started after it is drawn. Only the
+   chips whose FIFO is always on are asserted: the others draw at the command write. */
+static void
+test_ge_reset_port(void)
+{
+    rect_start(10, 20, 8);
+    port_w(0xbee8, 0x0000 | 7);
+    port_w(0x9ae8, 0x40b1);
+    port_w(0x42e8, 0x8000); /* GE-RST = 10b: reset */
+    check(pix(10, 20) == 0, "the queued rectangle was drawn after the reset");
+
+    port_w(0x42e8, 0x4000); /* GE-RST = 01b: enable */
+    rect_start(10, 20, 8);
+    port_w(0xbee8, 0x0000 | 7);
+    port_w(0x9ae8, 0x40b1);
+    check_rows(8);
+}
+
+/* The same reset through the new MMIO, where SUBSYS_CNTL is at 8504h (Vision868 and Vision968
+   table 5-2; Trio64V+ table 15-2), by word and by doubleword store. */
+static void
+test_ge_reset_mmio(void)
+{
+    static const int sizes[] = { 2, 4 };
+
+    crtc_w(0x53, 0x18); /* New and standard MMIO */
+    for (int i = 0; i < 2; i++) {
+        memset(vram, 0, sizeof(vram));
+        rect_start(10, 20, 8);
+        port_w(0xbee8, 0x0000 | 7);
+        port_w(0x9ae8, 0x40b1);
+        if (sizes[i] == 2)
+            s3_accel_write_w(0x1008504, 0x8000, &s3);
+        else
+            s3_accel_write_l(0x1008504, 0x8000, &s3);
+        check(pix(10, 20) == 0, "the queued rectangle was drawn after a %d-byte reset", sizes[i]);
+
+        port_w(0x42e8, 0x4000);
+        rect_start(10, 20, 8);
+        port_w(0xbee8, 0x0000 | 7);
+        port_w(0x9ae8, 0x40b1);
+        check_rows(8);
+    }
+}
+
 /* The pixels from (x0, y0) to (x1, y1) have the colour and the ring around them is untouched. */
 static void
 check_area(int x0, int y0, int x1, int y1)
@@ -2977,6 +3024,8 @@ main(int argc, char **argv)
     run("bee8_mmio32", test_bee8_mmio32,
         C_928 | C_928PCI | C_864 | C_868 | C_964 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("packed_mmio", test_packed_mmio, C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("ge_reset_port", test_ge_reset_port, C_864 | C_964 | C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("ge_reset_mmio", test_ge_reset_mmio, C_868 | C_968 | C_TRIO64V | C_TRIO64V2);
     run("rect_scissors", test_rect_scissors, C_ALL);
     run("mixes", test_mixes, C_ALL);
     run("wrt_mask", test_wrt_mask, C_ALL);
