@@ -6329,6 +6329,9 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
     } else
         x_size = virge->streams.sec_w + 1;
 
+    /* Each line starts the horizontal DDA from its initial value. */
+    svga->overlay_latch.h_acc = virge->streams.dda_horiz_accumulator;
+
     OVERLAY_SAMPLE();
 
     for (x = 0; x < x_size; x++) {
