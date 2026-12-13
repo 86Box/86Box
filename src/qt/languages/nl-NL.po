@@ -6367,3 +6367,12 @@ msgstr "Selecteer TFTP-map"
 
 msgid "Select boot file"
 msgstr "Selecteer opstartbestand"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""

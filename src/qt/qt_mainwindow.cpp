@@ -1212,7 +1212,7 @@ MainWindow::closeEvent(QCloseEvent *event)
         }
         for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
             if (renderers[i]) {
-                auto &settings = *config_get_monitor_settings(i);
+                auto &settings = *renderers[i]->windowSettings();
                 settings.mon_window_w = renderers[i]->windowedGeometry().width();
                 settings.mon_window_h = renderers[i]->windowedGeometry().height();
                 if (QApplication::platformName().contains("wayland"))
@@ -1517,8 +1517,8 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
         renderers.resize(monitor_index + 1);
 
     auto &secondaryRenderer = renderers[monitor_index];
-    auto &settings = *config_get_monitor_settings(monitor_index);
     secondaryRenderer = std::make_unique<RendererStack>(nullptr, monitor);
+    auto &settings = *secondaryRenderer->windowSettings();
     monitor->ui_data = secondaryRenderer.get();
     if (secondaryRenderer) {
         auto *renderer = secondaryRenderer.get();
@@ -1544,7 +1544,8 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
 #endif
         if (show_second_monitors) {
             secondaryRenderer->show();
-            if (window_remember) {
+            /* A display seen for the first time under its name has no size yet. */
+            if (window_remember && (settings.mon_window_w > 0) && (settings.mon_window_h > 0)) {
                 secondaryRenderer->setGeometry(settings.mon_window_x < 120 ? 120 : settings.mon_window_x,
                                                settings.mon_window_y < 120 ? 120 : settings.mon_window_y,
                                                settings.mon_window_w > 2048 ? 2048 : settings.mon_window_w,
@@ -1584,7 +1585,7 @@ MainWindow::destroyRendererMonitorSlot(int monitor_index)
         setMainWindowMonitor(0, monitor_index);
 
     if (monitor_index < static_cast<int>(renderers.size()) && renderers[monitor_index]) {
-        auto &settings = *config_get_monitor_settings(monitor_index);
+        auto &settings = *renderers[monitor_index]->windowSettings();
         if (window_remember) {
             settings.mon_window_w = renderers[monitor_index]->windowedGeometry().width();
             settings.mon_window_h = renderers[monitor_index]->windowedGeometry().height();
@@ -2776,7 +2777,7 @@ MainWindow::on_actionRemember_size_and_position_triggered()
         }
         for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
             if (window_remember && renderers[i]) {
-                auto &settings = *config_get_monitor_settings(i);
+                auto &settings = *renderers[i]->windowSettings();
                 settings.mon_window_w = renderers[i]->windowedGeometry().width();
                 settings.mon_window_h = renderers[i]->windowedGeometry().height();
                 settings.mon_window_x = renderers[i]->windowedGeometry().x();
@@ -3404,8 +3405,8 @@ MainWindow::on_actionShow_non_primary_monitors_triggered()
             if (!renderers[monitor_index])
                 continue;
             secondaryRenderer->show();
-            if (window_remember) {
-                const auto &settings = *config_get_monitor_settings(monitor_index);
+            const auto &settings = *secondaryRenderer->windowSettings();
+            if (window_remember && (settings.mon_window_w > 0) && (settings.mon_window_h > 0)) {
                 secondaryRenderer->setGeometry(settings.mon_window_x < 120 ? 120 : settings.mon_window_x,
                                                settings.mon_window_y < 120 ? 120 : settings.mon_window_y,
                                                settings.mon_window_w > 2048 ? 2048 : settings.mon_window_w,
@@ -3421,7 +3422,7 @@ MainWindow::on_actionShow_non_primary_monitors_triggered()
                 continue;
             secondaryRenderer->hide();
             if (window_remember && renderers[monitor_index]) {
-                auto &settings = *config_get_monitor_settings(monitor_index);
+                auto &settings = *secondaryRenderer->windowSettings();
                 settings.mon_window_w = renderers[monitor_index]->windowedGeometry().width();
                 settings.mon_window_h = renderers[monitor_index]->windowedGeometry().height();
                 settings.mon_window_x = renderers[monitor_index]->windowedGeometry().x();

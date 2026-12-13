@@ -6310,3 +6310,12 @@ msgstr ""
 
 msgid "Select boot file"
 msgstr ""
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""

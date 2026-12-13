@@ -504,7 +504,18 @@ typedef struct monitor_config_t {
     struct monitor_config_t *next;
 } monitor_config_t;
 
-static monitor_config_t *monitor_configs;
+/* Settings of a display that has a name of its own for them: they follow
+   the display whatever number it gets. */
+typedef struct monitor_named_config_t {
+    monitor_settings_t settings;
+    char *name;
+    struct monitor_named_config_t *next;
+} monitor_named_config_t;
+
+static monitor_config_t       *monitor_configs;
+static monitor_named_config_t *monitor_named_configs;
+
+#define MONITOR_SECTION_PREFIX "Monitor "
 
 static void
 load_monitor(ini_section_t section, monitor_settings_t *settings)
@@ -549,12 +560,57 @@ config_get_monitor_settings(int id)
     return &entry->settings;
 }
 
+static monitor_named_config_t *
+find_monitor_named(const char *name)
+{
+    for (monitor_named_config_t *entry = monitor_named_configs; entry; entry = entry->next) {
+        if (!strcmp(entry->name, name))
+            return entry;
+    }
+
+    return NULL;
+}
+
+monitor_settings_t *
+config_get_monitor_settings_by_name(const char *name)
+{
+    if (!name || !name[0] || (name[0] == '#') || strchr(name, ']'))
+        fatal("Invalid monitor settings name\n");
+
+    if (config_mutex)
+        thread_wait_mutex(config_mutex);
+
+    monitor_named_config_t *entry = find_monitor_named(name);
+    if (!entry) {
+        entry = calloc(1, sizeof(*entry));
+        if (!entry || !(entry->name = strdup(name)))
+            fatal("Unable to allocate monitor settings\n");
+        load_monitor(NULL, &entry->settings);
+        /* Let a display seen for the first time start at its own size. */
+        entry->settings.mon_window_w = 0;
+        entry->settings.mon_window_h = 0;
+        entry->next           = monitor_named_configs;
+        monitor_named_configs = entry;
+    }
+
+    if (config_mutex)
+        thread_release_mutex(config_mutex);
+    return &entry->settings;
+}
+
 static void
 load_monitor_section(const char *name, ini_section_t section)
 {
     static const char prefix[] = "Monitor #";
     const char *number = name + sizeof(prefix) - 1;
     char *end;
+
+    /* [Monitor <name>] for a display that names its settings. */
+    if (!strncmp(name, MONITOR_SECTION_PREFIX, sizeof(MONITOR_SECTION_PREFIX) - 1)
+        && (name[sizeof(MONITOR_SECTION_PREFIX) - 1] != '#') && name[sizeof(MONITOR_SECTION_PREFIX) - 1]) {
+        load_monitor(section, config_get_monitor_settings_by_name(name + sizeof(MONITOR_SECTION_PREFIX) - 1));
+        return;
+    }
 
     if (strncmp(name, prefix, sizeof(prefix) - 1))
         return;
@@ -4007,13 +4063,11 @@ save_general(void)
 
 /* Save monitor section. */
 static void
-save_monitor(int monitor_index, const monitor_settings_t *ms)
+save_monitor_section(const char *name, const monitor_settings_t *ms)
 {
     ini_section_t       cat;
-    char                name[sizeof("Monitor #") + 12] = { [0] = 0 };
     char                temp[512];
 
-    snprintf(name, sizeof(name), "Monitor #%i", monitor_index + 1);
     cat = ini_find_or_create_section(config, name);
 
     if (window_remember) {
@@ -4030,8 +4084,28 @@ save_monitor(int monitor_index, const monitor_settings_t *ms)
         ini_section_delete_var(cat, "window_maximized");
     }
 
-
     ini_delete_section_if_empty(config, cat);
+}
+
+static void
+save_monitor(int monitor_index, const monitor_settings_t *ms)
+{
+    char name[sizeof("Monitor #") + 12];
+
+    snprintf(name, sizeof(name), "Monitor #%i", monitor_index + 1);
+    save_monitor_section(name, ms);
+}
+
+static void
+save_monitor_named(const monitor_named_config_t *entry)
+{
+    char *name = malloc(sizeof(MONITOR_SECTION_PREFIX) + strlen(entry->name));
+
+    if (!name)
+        fatal("Unable to allocate a monitor section name\n");
+    sprintf(name, MONITOR_SECTION_PREFIX "%s", entry->name);
+    save_monitor_section(name, &entry->settings);
+    free(name);
 }
 
 /* Save "Machine" section. */
@@ -5771,6 +5845,8 @@ config_save(void)
     save_monitor(0, &monitor_primary_settings);
     for (monitor_config_t *entry = monitor_configs; entry; entry = entry->next)
         save_monitor(entry->id, &entry->settings);
+    for (monitor_named_config_t *entry = monitor_named_configs; entry; entry = entry->next)
+        save_monitor_named(entry);
     save_scan_code_mappings();      /* Scan code mappings */
     save_machine();                 /* Machine */
     save_video();                   /* Video */

@@ -6206,3 +6206,12 @@ msgstr "Selecione a pasta TFTP"
 
 msgid "Select boot file"
 msgstr "Selecione o arquivo de boot"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""

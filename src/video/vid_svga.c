@@ -123,7 +123,8 @@ svga_set_override(svga_t *svga, int val)
     svga->override = val;
 
     svga_log("Override=%x.\n", val);
-    if (ibm8514_active && (svga->dev8514 != NULL))
+    /* An 8514/A on its own monitor leaves the VGA's display alone. */
+    if (ibm8514_active && (svga->dev8514 != NULL) && !dev->output)
         ret_poll |= 1;
 
     if (xga_active && (svga->xga != NULL))
@@ -1294,8 +1295,26 @@ svga_recalctimings(svga_t *svga)
     if (svga->dispofftime < TIMER_USEC)
         svga->dispofftime = TIMER_USEC;
 
-    if (ibm8514_active && (svga->dev8514 != NULL))
-        set_timer |= 1;
+    if (ibm8514_active && (svga->dev8514 != NULL)) {
+        /* An 8514/A on its own monitor keeps its own timer, and the VGA
+           keeps drawing on the VGA's. */
+        if (dev->output) {
+            if (dev->on) {
+                _dispofftime8514 = disptime8514 - _dispontime8514;
+                _dispontime8514 *= crtcconst8514;
+                _dispofftime8514 *= crtcconst8514;
+
+                dev->dispontime  = (uint64_t) (int64_t) round(_dispontime8514);
+                dev->dispofftime = (uint64_t) (int64_t) round(_dispofftime8514);
+                if (dev->dispontime < TIMER_USEC)
+                    dev->dispontime = TIMER_USEC;
+                if (dev->dispofftime < TIMER_USEC)
+                    dev->dispofftime = TIMER_USEC;
+            }
+            ibm8514_output_recalctimings(svga);
+        } else
+            set_timer |= 1;
+    }
 
     if (xga_active && (svga->xga != NULL))
         set_timer |= 2;

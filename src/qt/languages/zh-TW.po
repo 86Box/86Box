@@ -6229,3 +6229,12 @@ msgstr "選取 TFTP 資料夾"
 
 msgid "Select boot file"
 msgstr "選取開機檔案"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""

@@ -204,3 +204,12 @@ msgstr "IBM 5272 colour"
 
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Initialise memory switch on boot (SW3)"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""

@@ -378,6 +378,9 @@ typedef struct svga_t {
 extern void     ibm8514_set_poll(svga_t *svga);
 extern void     ibm8514_poll(void *priv);
 extern void     ibm8514_recalctimings(svga_t *svga);
+/* For an 8514/A with its own monitor: start or stop its display after the
+   timings changed. The VGA keeps its own display meanwhile. */
+extern void     ibm8514_output_recalctimings(svga_t *svga);
 extern uint8_t  ibm8514_ramdac_in(uint16_t port, void *priv);
 extern void     ibm8514_ramdac_out(uint16_t port, uint8_t val, void *priv);
 extern void     ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len);
