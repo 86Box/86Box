@@ -87,10 +87,7 @@ VMManagerMainWindow::
     titleFont.setBold(true);
     heading->setFont(titleFont);
     content->addWidget(heading, 0, 1);
-    auto *intro = new QLabel;
-    intro->setWordWrap(true);
-    content->addWidget(intro, 1, 1);
-    content->setRowMinimumHeight(2, 8);
+    content->setRowMinimumHeight(1, 8);
 
     auto addCommand = [content](int row, const QIcon &icon, const char *name) {
         auto *button = new QToolButton;
@@ -103,22 +100,21 @@ VMManagerMainWindow::
         content->addWidget(button, row, 1, Qt::AlignLeft);
         return button;
     };
-    auto *create = addCommand(3, ui->actionNew_Machine->icon(), "welcomeNew");
-    auto *browse = addCommand(4, QIcon(":/settings/qt/icons/machine.ico"), "welcomeMachines");
-    auto *prefs = addCommand(5, ui->actionSettings->icon(), "welcomePreferences");
+    auto *create = addCommand(2, ui->actionNew_Machine->icon(), "welcomeNew");
+    auto *browse = addCommand(3, QIcon(":/settings/qt/icons/machine.ico"), "welcomeMachines");
+    auto *prefs = addCommand(4, ui->actionSettings->icon(), "welcomePreferences");
     auto *rule = new QFrame;
     rule->setFrameShape(QFrame::HLine);
     rule->setFrameShadow(QFrame::Sunken);
-    content->addWidget(rule, 6, 1);
-    auto *docs = addCommand(7, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
-    auto *about = addCommand(8, QIcon(EMU_ICON_PATH), "welcomeAbout");
-    content->setRowStretch(9, 1);
+    content->addWidget(rule, 5, 1);
+    auto *docs = addCommand(6, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "welcomeDocs");
+    auto *about = addCommand(7, QIcon(EMU_ICON_PATH), "welcomeAbout");
+    content->setRowStretch(8, 1);
     auto *startup = new QCheckBox;
     startup->setObjectName("welcomeStartup");
-    content->addWidget(startup, 10, 0, 1, 2);
+    content->addWidget(startup, 9, 0, 1, 2);
     const auto translateWelcome = [=] {
         heading->setText(tr("Welcome to %1").arg(EMU_NAME));
-        intro->setText(tr("Create a new machine or select one from the list. Double-click a machine to start it."));
         create->setText(ui->actionNew_Machine->text());
         browse->setText(tr("Show machine details"));
         prefs->setText(ui->actionPreferences->text());
