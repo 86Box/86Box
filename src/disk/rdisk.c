@@ -3116,6 +3116,8 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
                 }
 
                 if (fseeko64(dev->drv->fp, offs, SEEK_SET) == -1) {
+                    /* Earlier runs in this command may already have been transferred. */
+                    dev->sector_pos += done;
                     if (out)
                         rdisk_write_error(dev);
                     else
