@@ -1012,6 +1012,9 @@ uint8_t
 ibm8514_accel_in(uint16_t port, svga_t *svga)
 {
     ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
+    if (dev == NULL)
+        return 0xff;
+
     uint8_t   temp = 0;
     int16_t clip_t = dev->accel.clip_top;
     int16_t clip_l = dev->accel.clip_left;
