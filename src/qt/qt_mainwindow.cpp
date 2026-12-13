@@ -1720,6 +1720,12 @@ MainWindow::on_actionCtrl_Alt_Esc_triggered()
 }
 
 void
+MainWindow::on_actionSend_underscore_triggered()
+{
+    pc_send_underscore();
+}
+
+void
 MainWindow::on_actionNon_maskable_interrupt_triggered()
 {
     nmi_raise();
@@ -2249,6 +2255,9 @@ MainWindow::refreshMediaMenu()
     ui->actionEISA_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_EISA));
     if (softKeyboard)
         softKeyboard->syncMachine();
+    /* The PC-98 has no underscore without the RO key, which most host
+       keyboards lack. */
+    ui->actionSend_underscore->setVisible(machine_has_bus(machine, MACHINE_PC98) > 0);
     updatePowerOffAction();
     ui_update_force_interpreter();
 

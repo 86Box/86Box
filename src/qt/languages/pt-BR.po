@@ -6215,3 +6215,9 @@ msgstr ""
 
 msgid "Separate monitor"
 msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
+msgstr ""

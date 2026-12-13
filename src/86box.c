@@ -1859,6 +1859,41 @@ pc_send_cae(void)
     pc_send_ca(1);
 }
 
+/* Type an underscore on a PC-98: Shift with the RO key, as NP2kai's "Send
+   underscore" does, for host keyboards that have no JIS Ro key. Host scan
+   73h is the JIS Ro key, which the PC-98 keyboard translator maps to RO (33h)
+   under every host layout setting. A Shift the user already holds is left
+   alone. */
+void
+pc_send_underscore(void)
+{
+    const int shift_held = keyboard_recv(0x2a) || keyboard_recv(0x36);
+
+    if (!machine_has_bus(machine, MACHINE_PC98))
+        return;
+
+    keyboard_toggle_override();
+
+    if (!shift_held) {
+        keyboard_input(1, 0x2a); /* Left Shift pressed */
+        if (keyboard_get_in_reset())
+            goto cleanup;
+    }
+    keyboard_input(1, 0x73); /* Ro pressed */
+    if (keyboard_get_in_reset())
+        goto cleanup;
+    keyboard_input(0, 0x73); /* Ro released */
+    if (keyboard_get_in_reset())
+        goto cleanup;
+    if (!shift_held)
+        keyboard_input(0, 0x2a); /* Left Shift released */
+
+cleanup:
+    if (keyboard_get_in_reset())
+        keyboard_all_up();
+    keyboard_toggle_override();
+}
+
 /*
    Currently available API:
 

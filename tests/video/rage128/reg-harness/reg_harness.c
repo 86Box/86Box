@@ -29731,7 +29731,7 @@ vectors_hostrow_1055(rage128_t *dev)
    own GMC (RRG: DP_MIX, p. 3-171 / PDF 189): 3 packs w bits per row
    with no padding, 4 starts each row on a byte. The source-3 rows are
    the large-font example of the SDK (SDK: 6.5.2 Drawing Text in Large
-   Font, pp. 6-27-6-28), sent one character per packet: its 4 x 8 'b'
+   Font, pp. 6-27-6-29), sent one character per packet: its 4 x 8 'b'
    (32 bits, 1 dword), 4 x 5 'O' (20 bits, 1 dword) and 6 x 9 'y'
    (54 bits, 2 dwords). Each row lists the expected bitmap MSB first.
    srcdt 0 paints clear bits with the background, srcdt 1 leaves them
@@ -29821,6 +29821,119 @@ vectors_hostdata_1056(rage128_t *dev)
     check_true(what, hostdata1056_run(dev, what, 3, 1, 4, 5, sdk_o, 1, rows_o));
     what = "2d 1056: control: 0x94 srcdt 1 source 4, 4 x 5 'O', byte rows";
     check_true(what, hostdata1056_run(dev, what, 4, 1, 4, 5, byte_o, 2, rows_o));
+}
+
+/* A 0x94 mono stamp carries one data block per character after the
+   color pair (SDK: Table F-12, p. F-24 / PDF 314), each block its own
+   position, size, dword count and rows (SDK: Table F-13, pp.
+   F-24-F-25 / PDF 314-315). The first row sends the SDK's large-font
+   example blocks (the same rasters, sizes and dword counts), all three
+   characters in one packet
+   (SDK: 6.5.2 Drawing Text in Large Font, pp. 6-27-6-29): 'b' 4 x 8,
+   'O' 4 x 5 and 'y' 6 x 9 under source 3, at the SDK's positions moved
+   by (-97, -140). The second row sends two byte-row 'O' blocks under
+   source 4, the layout the Windows 98 display driver's stamps use.
+   Every pixel of a 24 x 16 window is checked: inside a block a set bit
+   is the foreground and a clear bit the background (srcdt 0), outside
+   every block the prefill stays. On a mismatch the drawn grid is
+   printed. */
+typedef struct {
+    int                x, y, w, h;
+    uint32_t           nd;
+    const uint32_t    *data;
+    const char *const *rows;
+} hd_multi_char_t;
+
+static int
+hostdata_multi_run(rage128_t *dev, const char *what, uint32_t src,
+                   const hd_multi_char_t *ch, int nch)
+{
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (0xccu << 16) | (src << 24);
+    const uint32_t fg = 0x00123456u, bg = 0x00654321u, pre = 0x0badf00du;
+    uint32_t pl[32];
+    uint32_t n  = 0;
+    int      ok = 1;
+#define HDM_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = pre;
+    pl[n++] = g;
+    pl[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pl[n++] = 0x00000000u; /* scissor top-left */
+    pl[n++] = 0x1fff1fffu; /* scissor bottom-right */
+    pl[n++] = fg;
+    pl[n++] = bg;
+    for (int c = 0; c < nch; c++) {
+        pl[n++] = ((uint32_t) ch[c].y << 16) | (uint32_t) ch[c].x;
+        pl[n++] = ((uint32_t) ch[c].h << 16) | (uint32_t) ch[c].w;
+        pl[n++] = ch[c].nd;
+        for (uint32_t i = 0; i < ch[c].nd; i++)
+            pl[n++] = ch[c].data[i];
+    }
+    rage128_2d_packet3(dev, 0x94u << 8, pl, n);
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 24; x++) {
+            uint32_t want = pre;
+
+            for (int c = 0; c < nch; c++)
+                if (x >= ch[c].x && x < ch[c].x + ch[c].w
+                    && y >= ch[c].y && y < ch[c].y + ch[c].h)
+                    want = ch[c].rows[y - ch[c].y][x - ch[c].x] == '1' ? fg : bg;
+            ok = ok && HDM_D32(x, y) == want;
+        }
+    if (!ok) {
+        fprintf(stderr, "  %s: drawn (1 fg, 0 bg, . untouched, ? other)\n", what);
+        for (int y = 0; y < 16; y++) {
+            fprintf(stderr, "    ");
+            for (int x = 0; x < 24; x++) {
+                uint32_t v = HDM_D32(x, y);
+
+                fputc(v == fg ? '1' : v == bg ? '0' : v == pre ? '.' : '?', stderr);
+            }
+            fputc('\n', stderr);
+        }
+    }
+#undef HDM_D32
+    return ok;
+}
+
+static void
+vectors_hostdata_multi_char(rage128_t *dev)
+{
+    static const uint32_t    sdk_b[1]  = { 0x9e998e88u };
+    static const uint32_t    sdk_o[1]  = { 0x00609969u };
+    static const uint32_t    sdk_y[2]  = { 0x38ca1645u, 0x00c01843u };
+    static const uint32_t    byte_o[2] = { 0x90909060u, 0x00000060u };
+    static const char *const rows_b[8] = { "1000", "1000", "1000", "1110",
+                                           "1001", "1001", "1001", "1110" };
+    static const char *const rows_o[5] = { "0110", "1001", "1001", "1001", "0110" };
+    static const char *const rows_y[9] = { "010001", "010001", "011011",
+                                           "001010", "001110", "000100",
+                                           "001100", "011000", "110000" };
+    const hd_multi_char_t    sdk_text[3] = {
+        { 3, 2, 4, 8, 1, sdk_b, rows_b },
+        { 9, 5, 4, 5, 1, sdk_o, rows_o },
+        { 14, 5, 6, 9, 2, sdk_y, rows_y },
+    };
+    const hd_multi_char_t byte_text[2] = {
+        { 3, 2, 4, 5, 2, byte_o, rows_o },
+        { 10, 6, 4, 5, 2, byte_o, rows_o },
+    };
+    const char *what;
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+
+    what = "2d: 0x94 srcdt 0 source 3, SDK large-font 'b' 'O' 'y' in one packet, three blocks";
+    check_true(what, hostdata_multi_run(dev, what, 3, sdk_text, 3));
+    what = "2d: 0x94 srcdt 0 source 4, two byte-row 'O' blocks in one packet";
+    check_true(what, hostdata_multi_run(dev, what, 4, byte_text, 2));
 }
 
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
@@ -35478,6 +35591,7 @@ run_lanegap(void)
     vectors_hostrow_1047(dev);
     vectors_hostrow_1055(dev);
     vectors_hostdata_1056(dev);
+    vectors_hostdata_multi_char(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);

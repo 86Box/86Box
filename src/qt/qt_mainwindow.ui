@@ -95,6 +95,7 @@
     <addaction name="actionCtrl_Alt_Del"/>
     <addaction name="separator"/>
     <addaction name="actionCtrl_Alt_Esc"/>
+    <addaction name="actionSend_underscore"/>
     <addaction name="actionNon_maskable_interrupt"/>
     <addaction name="separator"/>
     <addaction name="actionACPI_Shutdown"/>
@@ -385,6 +386,14 @@
    </property>
    <property name="toolTip">
     <string>Press Ctrl+Alt+Del</string>
+   </property>
+  </action>
+  <action name="actionSend_underscore">
+   <property name="text">
+    <string>Send &amp;underscore</string>
+   </property>
+   <property name="toolTip">
+    <string>Type an underscore (Shift+RO)</string>
    </property>
   </action>
   <action name="actionCtrl_Alt_Esc">
