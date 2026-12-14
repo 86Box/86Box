@@ -749,11 +749,12 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
         sel_r_mic   = (((cs423x->ad1848.xregs[2] & 0x80) == 0x80) ? 0 : 1);
         sel_r_liner = (((cs423x->ad1848.regs[3] & 0x40) == 0x40) ? 0 : 1);
     } else {
+        /* The line in jack is on AUX1 (select 01), LINE (00) carries the FM. */
         sel_l_mic   = (((cs423x->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
-        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x00) ? 1 : 0);
+        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
 
         sel_r_mic   = (((cs423x->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
-        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
+        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
     }
 
     for (c = 0; c < len * 2; c += 2) {
@@ -839,9 +840,9 @@ cs423x_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 }
 
 /* Line In into the output mix, following the mixer CD audio follows: the
-   codec's line input (I18/I19; CD audio has AUX2, the synth AUX1) in the
-   WSS context, the SB Pro mixer's line volume (2Eh) and master in the SB
-   context. */
+   codec's AUX1 input (I2/I3), where the line in jack is wired (data sheet
+   figure 3; the FM comes in on LINE, CD audio on AUX2), in the WSS context,
+   the SB Pro mixer's line volume (2Eh) and master in the SB context. */
 static void
 cs423x_line_gain(void *priv, double *l, double *r)
 {
@@ -1362,7 +1363,7 @@ cs423x_init(const device_t *info)
     sound_in_start_input();
 
     /* One monitor for both contexts, in place of the SB Pro's own. */
-    dev->ad1848.line_reg = AD1848_LINE_IN;
+    dev->ad1848.line_reg = AD1848_AUX1;
     sound_line_monitor_remove(dev->sb->line_mon);
     dev->sb->line_mon = NULL;
     dev->line_mon     = sound_line_monitor_add(cs423x_line_gain, dev);
