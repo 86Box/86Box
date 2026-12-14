@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:19+0000\n"
+"PO-Revision-Date: 2026-12-14 15:35+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -2578,7 +2578,7 @@ msgid "&Expansion bus devices…"
 msgstr "扩展(&E)…"
 
 msgid "Download file"
-msgstr ""
+msgstr "下载"
 
 msgid "Show non-&primary monitors"
 msgstr "显示非主显示器(&P)"
@@ -6228,22 +6228,23 @@ msgid "Select boot file"
 msgstr "选择引导文件"
 
 msgid "Display output"
-msgstr ""
+msgstr "显示输出"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA 直通"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "独立显示器"
 
+#, fuzzy
 msgid "Send &underscore"
-msgstr ""
+msgstr "下划线(&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "输入下划线 (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
 msgstr ""
