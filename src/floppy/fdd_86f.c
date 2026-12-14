@@ -1966,6 +1966,12 @@ d86f_read_sector_data(void *priv, const int side)
 
             if (dev->data_find.bytes_obtained == (crc_pos + drv->ctrl->get_gap(drv->ctrl_priv))) {
                 /* We've got the data. */
+                if (drv->d86f_handler.data_crc_ok != NULL) {
+                    const int crc_ok = drv->d86f_handler.data_crc_ok(drv, side);
+
+                    if (crc_ok >= 0)
+                        dev->calc_crc.word = crc_ok ? dev->track_crc.word : (dev->track_crc.word ^ 1);
+                }
                 if ((dev->calc_crc.word != dev->track_crc.word) &&
                     (dev->state != STATE_02_READ_DATA)) {
                     d86f_log("86F: Data CRC error: %04X != %04X (%08X)\n", dev->track_crc.word,

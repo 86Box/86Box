@@ -549,6 +549,23 @@ d88_read_data(void *priv, int side, uint16_t pos)
     return sec->data[pos];
 }
 
+/* A sector cut short on the raw track (see d88_raw_lengths) has no matching
+ * CRC there, so the image's own status decides. */
+static int
+d88_data_crc_ok(void *priv, int side)
+{
+    fdd_drive_t        *drv = (fdd_drive_t *) priv;
+    const d88_t        *dev = drv->local;
+    const d88_sector_t *sec;
+
+    if ((dev == NULL) || (side < 0) || (side > 1))
+        return -1;
+    sec = dev->current_sector[side];
+    if (sec == NULL)
+        return -1;
+    return (sector_flags(sec) & SECTOR_CRC_ERROR) ? 0 : 1;
+}
+
 static void
 d88_write_data(void *priv, int side, uint16_t pos, uint8_t data)
 {
@@ -676,6 +693,7 @@ d88_load(void *priv, char *fn)
     drv->d86f_handler.format_track      = d88_format_track;
     drv->d86f_handler.read_data         = d88_read_data;
     drv->d86f_handler.write_data        = d88_write_data;
+    drv->d86f_handler.data_crc_ok       = d88_data_crc_ok;
     drv->d86f_handler.format_conditions = d88_format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;
     drv->d86f_handler.encoded_data      = common_encoded_data;
