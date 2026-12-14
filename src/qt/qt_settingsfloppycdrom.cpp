@@ -310,6 +310,10 @@ cdromToolTip(const QModelIndex &idx)
         lines << QStringLiteral("HD DVD: ") % mediumSpeeds(hd(drive.media[CDROM_MEDIA_HDDVD_ROM].read), false);
     if (cdrom_is_bd(type))
         lines << QStringLiteral("BD: ") % mediumSpeeds(hd(drive.media[CDROM_MEDIA_BD_ROM].read), false);
+    if (cdrom_is_pd(type)) {
+        const auto &pd = drive.media[CDROM_MEDIA_PD];
+        lines << QStringLiteral("PD: ") % mediumSpeeds(wr(pd.read), true, wr(pd.write));
+    }
     return lines.join(QLatin1Char('\n'));
 }
 

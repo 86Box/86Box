@@ -17,6 +17,7 @@ extern "C" {
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
 #include <86box/scsi_cdrom.h>
+#include <86box/scsi_pd.h>
 }
 
 namespace {
@@ -169,6 +170,9 @@ TEST(DriveTableTest, PdDrives)
     for (const int t : allTypes())
         EXPECT_EQ(!!cdrom_is_pd(t), pd.count(cdrom_get_internal_name(t)) != 0) << cdrom_get_internal_name(t);
     EXPECT_FALSE(cdrom_is_writable(typeOf("86pd")));
+    EXPECT_TRUE(cdrom_writes_media(typeOf("86pd"), CDROM_MEDIA_PD));
+    EXPECT_EQ(speedOf(typeOf("teac_pd518e"), CDROM_MEDIA_PD).read, 4);
+    EXPECT_EQ(speedOf(typeOf("teac_pd518e"), CDROM_MEDIA_PD).write, 2);
     EXPECT_FALSE(cdrom_is_dvd(typeOf("86pd")));
 }
 
@@ -259,6 +263,8 @@ protected:
         if (drv->priv != nullptr) {
             scsi_cdrom_t *d = static_cast<scsi_cdrom_t *>(drv->priv);
 
+            if (d->pd != nullptr)
+                scsi_pd_close(d->pd);
             free(d->buffer);
             free(d);
         }
@@ -307,10 +313,14 @@ protected:
                (drv->cd_status == CD_STATUS_BLURAY_REJECTED);
     }
 
-    /* GET CONFIGURATION, all features, as a guest sends it; the second try is past UNIT ATTENTION. */
+    /*
+     * GET CONFIGURATION, all features, as a guest sends it; the second try is past UNIT ATTENTION.
+     * A SCSI PD drive has the CD-ROM device on LUN 1, behind the PD one.
+     */
     std::vector<uint8_t> configuration()
     {
-        const uint8_t cdb[12] = { 0x46, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0 };
+        const uint8_t lun     = cdrom_is_pd(drv->type) ? 1 : 0;
+        const uint8_t cdb[12] = { 0x46, static_cast<uint8_t>(lun << 5), 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0 };
 
         for (int i = 0; i < 2; i++) {
             scsi_devices[0][0].buffer_length = -1;
@@ -368,6 +378,8 @@ TEST_F(MediaTest, ProfilesFollowTheTable)
         { "86hddvd", { 0x08, 0x10, 0x50 } },
         { "86bd", { 0x08, 0x10, 0x40 } },
         { "86ultra", { 0x08, 0x09, 0x0a, 0x10, 0x12, 0x50, 0x40 } },
+        { "86pd", { 0x08 } },
+        { "matshita_lf1000", { 0x08 } },
         { "hldtst_h10n", { 0x08, 0x10, 0x12, 0x40 } },
     };
 

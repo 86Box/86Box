@@ -1095,7 +1095,8 @@ static const uint16_t scsi_cdrom_media_profiles[CDROM_MEDIA_COUNT] = {
     [CDROM_MEDIA_DVD_ROM]   = MMC_PROFILE_DVD_ROM,
     [CDROM_MEDIA_DVD_RAM]   = MMC_PROFILE_DVD_RAM,
     [CDROM_MEDIA_HDDVD_ROM] = MMC_PROFILE_HDDVD_ROM,
-    [CDROM_MEDIA_BD_ROM]    = MMC_PROFILE_BD_ROM
+    [CDROM_MEDIA_BD_ROM]    = MMC_PROFILE_BD_ROM,
+    [CDROM_MEDIA_PD]        = 0                     /* On a LUN of its own. */
 };
 
 /** @brief The pressed disc type of the family of each disc type. */
@@ -1106,7 +1107,8 @@ static const uint8_t scsi_cdrom_media_pressed[CDROM_MEDIA_COUNT] = {
     [CDROM_MEDIA_DVD_ROM]   = CDROM_MEDIA_DVD_ROM,
     [CDROM_MEDIA_DVD_RAM]   = CDROM_MEDIA_DVD_ROM,
     [CDROM_MEDIA_HDDVD_ROM] = CDROM_MEDIA_HDDVD_ROM,
-    [CDROM_MEDIA_BD_ROM]    = CDROM_MEDIA_BD_ROM
+    [CDROM_MEDIA_BD_ROM]    = CDROM_MEDIA_BD_ROM,
+    [CDROM_MEDIA_PD]        = CDROM_MEDIA_PD
 };
 
 /**
@@ -1114,12 +1116,15 @@ static const uint8_t scsi_cdrom_media_pressed[CDROM_MEDIA_COUNT] = {
  *
  * A pressed type is listed if the drive reads it, a recordable one only if
  * the drive writes it, as MMC has the write features go with those profiles.
+ * PD has no profile.
  *
  * @param media The disc type, CDROM_MEDIA_*.
  */
 static int
 scsi_cdrom_has_profile(const scsi_cdrom_t *dev, const int media)
 {
+    if (scsi_cdrom_media_profiles[media] == 0)
+        return 0;
     if (scsi_cdrom_media_pressed[media] == media)
         return cdrom_reads_media(dev->drv->type, media);
 

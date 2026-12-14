@@ -1481,7 +1481,7 @@ cdrom_is_dvdram(const int type)
 int
 cdrom_is_pd(const int type)
 {
-    return cdrom_drive_types[type].pd;
+    return cdrom_reads_media(type, CDROM_MEDIA_PD);
 }
 
 int

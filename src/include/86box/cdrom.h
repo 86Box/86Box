@@ -142,7 +142,7 @@ enum {
 #define CDV                         EMU_VERSION_EX
 
 /**
- * @brief Disc types, one per MMC profile.
+ * @brief Disc types: one per MMC profile, and PD.
  *
  * Recordable discs are told apart from pressed ones because drives read and
  * write them at different speeds, or not at all.
@@ -155,6 +155,7 @@ enum {
     CDROM_MEDIA_DVD_RAM,
     CDROM_MEDIA_HDDVD_ROM,
     CDROM_MEDIA_BD_ROM,
+    CDROM_MEDIA_PD,        /**< PD (Phase-change Dual) cartridge: no MMC profile, as PD drives serve it on a LUN of its own. */
     CDROM_MEDIA_COUNT
 };
 
@@ -189,7 +190,6 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_vendor;
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
-    const int     pd;    /**< A PD (Phase-change Dual) drive: PD cartridges on a second LUN. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
