@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:03+0000\n"
+"PO-Revision-Date: 2026-12-14 14:05+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5773,16 +5773,16 @@ msgid "Require ACFC"
 msgstr "Απαίτηση ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Συμπίεση πεδίου πρωτοκόλλου LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Απενεργοποιημένη (πάντα αποστολή αναγνωριστικού πρωτοκόλλου 2 byte)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Προσφορά PFC (συμπίεση του 0x0021 σε 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Απαίτηση PFC"
 
 msgid "IPCP DNS/WINS information delivery"
 msgstr ""
