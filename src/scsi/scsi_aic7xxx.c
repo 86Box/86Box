@@ -2105,15 +2105,6 @@ aic_tgt_next(aic7xxx_t *dev)
     aic_cmd_t *c = dev->cur;
     uint8_t    msg;
 
-    /* The command phase is over. Its CDB may have been fed from the
-       twelve byte SCB store, of which only SCB_CDB_LEN bytes are command:
-       the rest are still in the FIFO when the target moves on. They are
-       not data and must not head the data phase, where they shifted the
-       first transfer by six bytes and left the tail behind a host count
-       that had already run out. */
-    if (dev->tgt_phase == P_COMMAND)
-        aic_fifo_reset(dev);
-
     if (c == NULL) {
         aic_bus_free(dev);
         return;
@@ -2322,6 +2313,11 @@ aic_tgt_take(aic7xxx_t *dev, uint8_t val)
                     static const uint8_t group_len[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
                     c->cdb_len                        = group_len[(val >> 5) & 7];
                 }
+                /* Discard padding from the SCB's 12-byte CDB store as soon
+                   as the target accepts the last command byte. By the next
+                   target tick the FIFO may hold a scatter/gather entry. */
+                if (c->cdb_pos == c->cdb_len)
+                    aic_fifo_reset(dev);
             }
             break;
 
@@ -5227,20 +5223,15 @@ aic_loop_wake(aic7xxx_t *dev)
     dev->seq_idle   = 0;
     dev->seq_credit = 0.0;
     dev->seq_last   = aic_now_us();
-    /* From inside its own tick (a REQ edge seen there kicks it), the tick
-       runs it and sets the next one: stopping the timer here would clear
-       timer_process()'s in_callback and cost both that reschedule and this
-       one their place on the old period. From anywhere else: soon, not a
-       period from now, stopped first so the start is a start. */
+    /* A running tick will schedule its own successor. */
     if (dev->seq_timer.in_callback)
         return;
-    /* Sooner than a host polling the chip every couple of microseconds
-       (the option ROM) can push it out again, or the tick never fires and
-       a disconnected target is never reselected. Leaving a tick running
-       where it was instead (7a43f760d) broke the AHA-274x under
-       NT 3.51 and OS/2 2.11. */
+    /* Keep an earlier tick. Rearming on every option ROM poll can
+       postpone reselection indefinitely. */
+    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_u64(&dev->seq_timer) <= 10 * TIMER_USEC))
+        return;
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's
