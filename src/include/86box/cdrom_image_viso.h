@@ -22,6 +22,7 @@
 #define VISO_FORMAT_ISO    1 /* ISO 9660 (High Sierra if not set) */
 #define VISO_FORMAT_JOLIET 2 /* Joliet extensions (Microsoft) */
 #define VISO_FORMAT_RR     4 /* Rock Ridge extensions (*nix) */
+#define VISO_FORMAT_UDF    8 /* UDF 1.02 (ECMA-167 / OSTA) */
 
 /* Virtual ISO functions. */
 extern int           viso_read(void *priv, uint8_t *buffer, uint64_t seek, size_t count);

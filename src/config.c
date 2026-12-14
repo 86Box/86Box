@@ -1678,6 +1678,9 @@ load_image_file(char *dest, char *p, uint8_t *ui_wp)
     } else if (strstr(p, "hsf://") == p) {
         p += 6;
         prefix = "hsf://";
+    } else if (strstr(p, "udf://") == p) {
+        p += 6;
+        prefix = "udf://";
     } else if ((ui_wp != NULL) && *ui_wp)
         prefix = "wp://";
 
@@ -4773,6 +4776,9 @@ save_image_file(char *cat, char *var, char *src)
     } else if (strstr(src, "hsf://") == src) {
         src    += 6;
         prefix  = "hsf://";
+    } else if (strstr(src, "udf://") == src) {
+        src    += 6;
+        prefix  = "udf://";
     }
 
     if (strstr(src, "ioctl://") == src)
