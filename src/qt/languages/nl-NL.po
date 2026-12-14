@@ -467,6 +467,12 @@ msgstr "Herlaad vorige schijfkopie"
 msgid "Mount &folder…"
 msgstr "&Map aankoppelen…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Voorkeuren"
 
@@ -1739,11 +1745,35 @@ msgstr "Dit bericht niet meer tonen"
 msgid "CD-ROM images"
 msgstr "Cd-romschijfkopie"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "&Nieuwe CD-R-schijfkopie…"
 
 msgid "New CD-R&W image…"
 msgstr "Nieuwe CD-R&W-schijfkopie…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "CD-RW-schijfkopie"
@@ -1756,6 +1786,9 @@ msgstr "Aaru-schijfkopie"
 
 msgid "Unable to create image"
 msgstr "Kan de schijfkopie niet aanmaken"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
@@ -2399,6 +2432,9 @@ msgstr "HDI-schijfkopie"
 msgid "HDX image"
 msgstr "HDX-schijfkopie"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD met vaste grootte"
 
@@ -2407,6 +2443,9 @@ msgstr "VHD met dynamische grootte"
 
 msgid "Differencing VHD"
 msgstr "Verschil-VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(N/B)"

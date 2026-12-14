@@ -452,6 +452,12 @@ msgstr "Ponovo učitaj prethodnu sliku"
 msgid "Mount &folder…"
 msgstr "Montiraj &mapu…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Postavke"
 
@@ -1684,10 +1690,34 @@ msgstr "Ne pokazi više ovu poruku"
 msgid "CD-ROM images"
 msgstr "CD-ROM slike"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1700,6 +1730,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2347,6 +2380,9 @@ msgstr "HDI slika"
 msgid "HDX image"
 msgstr "HDX slika"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD fiksne veličine"
 
@@ -2355,6 +2391,9 @@ msgstr "VHD dinamičke veličine"
 
 msgid "Differencing VHD"
 msgstr "Različiti VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Bez)"

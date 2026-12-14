@@ -450,6 +450,12 @@ msgstr "Recharger image précedente"
 msgid "Mount &folder…"
 msgstr "Monter un &dossier…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Préférences"
 
@@ -1701,10 +1707,34 @@ msgstr "Ne pas montrer ce message à nouveau"
 msgid "CD-ROM images"
 msgstr "Images CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1717,6 +1747,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2360,6 +2393,9 @@ msgstr "Image HDI"
 msgid "HDX image"
 msgstr "Image HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD de taille fixe"
 
@@ -2368,6 +2404,9 @@ msgstr "VHD de taille dynamique"
 
 msgid "Differencing VHD"
 msgstr "VHD différentiel"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(N.D.)"

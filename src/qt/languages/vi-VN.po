@@ -451,6 +451,12 @@ msgstr "Load đĩa trước đó"
 msgid "Mount &folder…"
 msgstr "Gắn thư mụ&c…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Tùy biến"
 
@@ -1683,10 +1689,34 @@ msgstr "Không hiện thông báo này nữa"
 msgid "CD-ROM images"
 msgstr "Ảnh đĩa CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1699,6 +1729,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2338,6 +2371,9 @@ msgstr "Ảnh đĩa HDI"
 msgid "HDX image"
 msgstr "Ảnh đĩa HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "Ảnh VHD kích thước cố định"
 
@@ -2346,6 +2382,9 @@ msgstr "Ảnh VHD kích thước tăng dần"
 
 msgid "Differencing VHD"
 msgstr "Ảnh VHD đa chủng (differencing)"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Không có)"

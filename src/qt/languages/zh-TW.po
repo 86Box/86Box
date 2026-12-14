@@ -456,6 +456,12 @@ msgstr "載入上一個映像"
 msgid "Mount &folder…"
 msgstr "掛載資料夾(&F)…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "偏好設定"
 
@@ -1712,11 +1718,35 @@ msgstr "不要再顯示此訊息"
 msgid "CD-ROM images"
 msgstr "光碟映像"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "新建 CD-R 映像(&N)…"
 
 msgid "New CD-R&W image…"
 msgstr "新建 CD-RW 映像(&W)…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "CD-RW 映像"
@@ -1729,6 +1759,9 @@ msgstr "Aaru 映像"
 
 msgid "Unable to create image"
 msgstr "無法創建映像"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "%1 裝置組態"
@@ -2372,6 +2405,9 @@ msgstr "HDI 映像"
 msgid "HDX image"
 msgstr "HDX 映像"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "固定大小 VHD"
 
@@ -2380,6 +2416,9 @@ msgstr "動態大小 VHD"
 
 msgid "Differencing VHD"
 msgstr "差異影像 VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(不適用)"

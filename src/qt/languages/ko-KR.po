@@ -450,6 +450,12 @@ msgstr "이전 이미지 다시 불러오기"
 msgid "Mount &folder…"
 msgstr "폴더 마운트(&F)…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "환경설정"
 
@@ -1714,10 +1720,34 @@ msgstr "이 메시지를 다시 표시하지 않음"
 msgid "CD-ROM images"
 msgstr "CD-ROM 이미지"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1730,6 +1760,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2375,6 +2408,9 @@ msgstr "HDI 이미지"
 msgid "HDX image"
 msgstr "HDX 이미지"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "고정 사이즈 VHD"
 
@@ -2383,6 +2419,9 @@ msgstr "동적 사이즈 VHD"
 
 msgid "Differencing VHD"
 msgstr "디퍼런싱 VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(해당 없음)"
