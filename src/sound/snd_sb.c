@@ -2533,6 +2533,7 @@ ess_mixer_write(uint16_t addr, uint8_t val, void *priv)
             /* Reset */
             mixer->regs[0x0a] = mixer->regs[0x0c] = 0x00;
             mixer->regs[0x0e]                     = 0x00;
+            mixer->input_selector                 = INPUT_MIC; /* 0Ch = 00h: record the microphone */
             mixer->regs[0x04] = mixer->regs[0x22] = 0x88;
             mixer->regs[0x26]                     = 0x88;
             mixer->regs[0x28] = mixer->regs[0x2e] = 0x00;
