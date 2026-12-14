@@ -82,9 +82,10 @@ plat_mmap(size_t size, uint8_t executable, uint8_t *large)
     return calloc(1, size);
 }
 void plat_munmap(void *ptr, size_t size) { (void) size; free(ptr); }
-mutex_t *plat_thread_create_mutex(void) { return NULL; }
-int plat_thread_wait_mutex(mutex_t *mutex) { (void) mutex; return 1; }
-int plat_thread_release_mutex(mutex_t *mutex) { (void) mutex; return 1; }
+int cpu_pc98_prefetch_cycles(uint32_t addr) { (void) addr; return 0; }
+mutex_t *thread_create_mutex(void) { return NULL; }
+int thread_wait_mutex(mutex_t *mutex) { (void) mutex; return 1; }
+int thread_release_mutex(mutex_t *mutex) { (void) mutex; return 1; }
 
 #define CHECK(condition) do { \
     if (!(condition)) { \

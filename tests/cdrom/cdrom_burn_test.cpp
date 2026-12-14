@@ -21,6 +21,7 @@ extern "C" {
 #include <86box/cdrom_image_writable.h>
 #include <86box/plat.h>
 #include <86box/plat_dynld.h>
+#include <86box/media.h>
 extern uint8_t cdrom_scramble_table[2352];
 }
 
@@ -971,7 +972,7 @@ void dynld_close(void *h) { dlclose(h); }
 
 void config_save(void) {}
 void ui_sb_update_tip(int) {}
-void plat_cdrom_ui_update(uint8_t, uint8_t) {}
+void media_changed(media_kind_t, int) {}
 void *ioctl_open(cdrom_t *, const char *) { return nullptr; }
 void *image_open(cdrom_t *, const char *) { return nullptr; }
 void *chd_image_open(cdrom_t *, const char *) { return nullptr; }

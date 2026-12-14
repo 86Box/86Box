@@ -612,7 +612,7 @@ BuslogicSCSIBIOSRequestSetup(x54x_t *dev, uint8_t *CmdBuf, uint8_t *DataInBuf, u
 
     sd->status = SCSI_STATUS_OK;
 
-    if (!scsi_device_present(sd) || (ESCSICmd->LogicalUnit > 0)) {
+    if (!scsi_device_lun_present(sd, ESCSICmd->LogicalUnit)) {
         buslogic_log("SCSI Target ID %i has no device attached\n", ESCSICmd->TargetId);
         DataInBuf[2] = CCB_SELECTION_TIMEOUT;
         DataInBuf[3] = SCSI_STATUS_OK;
@@ -703,7 +703,7 @@ buslogic_cmds(void *priv)
             for (i = 8; i < 15; i++) {
                 dev->DataBuf[i - 8] = 0;
                 if (scsi_device_present(&scsi_devices[dev->bus][i]) && (i != buslogic_get_host_id(dev)))
-                    dev->DataBuf[i - 8] |= 1;
+                    dev->DataBuf[i - 8] |= scsi_device_lun_mask(&scsi_devices[dev->bus][i]);
             }
             dev->DataReplyLeft = 8;
             break;

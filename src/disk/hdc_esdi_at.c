@@ -1000,5 +1000,6 @@ const device_t esdi_at_wd1007vse1_device = {
     .available     = wd1007vse1_available,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "WD1007V-SE1"
 };

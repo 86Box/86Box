@@ -35,17 +35,17 @@
 #define NET_NE2000_H
 
 enum {
-    NE2K_NONE               = 0,
-    NE2K_NE1000             = 1, /* 8-bit ISA NE1000 */
-    NE2K_NE1000_COMPAT      = 2, /* 8-bit ISA NE1000-Compatible */
-    NE2K_NE2000             = 3, /* 16-bit ISA NE2000 */
-    NE2K_NE2000_COMPAT      = 4, /* 16-bit ISA NE2000-Compatible */
-    NE2K_NE2000_COMPAT_8BIT = 5, /* 8-bit ISA NE2000-Compatible, like: https://github.com/skiselev/isa8_eth */
-    NE2K_ETHERNEXT_MC       = 6, /* 16-bit MCA EtherNext/MC */
-    NE2K_RTL8019AS_PNP      = 7, /* 16-bit ISA PnP Realtek 8019AS */
-    NE2K_DE220P             = 8, /* 16-bit ISA PnP D-Link DE-220P */
-    NE2K_RTL8029AS          = 9, /* 32-bit PCI Realtek 8029AS */
-    /* Check nic_init() if adding items after this point. */
+    NE2K_NONE                   = 0,
+    NE2K_NE1000                 = 1,    /*  8-bit ISA       NE1000 */
+    NE2K_NE1000_COMPAT          = 2,    /*  8-bit ISA       NE1000-Compatible */
+    NE2K_NE2000                 = 3,    /* 16-bit ISA       NE2000 */
+    NE2K_NE2000_COMPAT          = 4,    /* 16-bit ISA       NE2000-Compatible */
+    NE2K_NE2000_COMPAT_8BIT     = 5,    /*  8-bit ISA       NE2000-Compatible, like: https://github.com/skiselev/isa8_eth */
+    NE2K_ETHERNEXT_MC           = 6,    /* 16-bit MCA       EtherNext/MC */
+    NE2K_RTL8019AS_PNP          = 7,    /* 16-bit ISA PnP   Realtek 8019AS */
+    NE2K_DE220P                 = 8,    /* 16-bit ISA PnP   D-Link DE-220P */
+    NE2K_RTL8029AS              = 9,    /* 32-bit PCI       Realtek 8029AS */
+    NE2K_LGY98                  = 10,   /* 16-bit C-bus     Melco LGY-98 */
 };
 
 #endif /*NET_NE2000_H*/

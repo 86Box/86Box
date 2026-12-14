@@ -71,10 +71,15 @@
 
 #define CONFIG_MAC          (0 | CONFIG_TYPE_MAC)        /* N/A */
 
+#define CONFIG_GROUP        (5 << CONFIG_SHIFT)         /* UI heading for subsequent options. Use an empty name. */
+#define CONFIG_ADVANCED     (1 | CONFIG_GROUP)          /* Starts the Advanced page. Use an empty name. */
+#define CONFIG_DRIVER_COMPAT (2 | CONFIG_GROUP)         /* Starts the guarded driver compatibility page. Use an empty name. */
+
 #define CONFIG_SUBTYPE_MASK (CONFIG_IS_STRING - 1)
 
 #define CONFIG_DEP          (16 << CONFIG_SHIFT)
 #define CONFIG_TYPE_MASK    (CONFIG_DEP - 1)
+#define CONFIG_WARN_PERFORMANCE (32 << CONFIG_SHIFT)    /* UI warning on a performance-sensitive checkbox. */
 
 // #define CONFIG_ONBOARD    256      /* only avaialble on the on-board variant */
 // #define CONFIG_STANDALONE 257      /* not available on the on-board variant */
@@ -115,6 +120,7 @@ enum {
     DEVICE_BIOS_ALIAS = 0x8000000,  /* use only BIOS names for aliases */
 
     DEVICE_AUDIO_IN   = 0x10000000,
+    DEVICE_VIDEO_IN   = 0x20000000, /* always supports video input */
     DEVICE_ONBOARD    = 0x40000000, /* is on-board */
     DEVICE_PIT        = 0x80000000, /* device is a PIT */
 
@@ -230,6 +236,7 @@ extern void *device_add_inst_params(const device_t *dev, int inst, void *params)
 extern void  device_add_inst_ex(const device_t *dev, void *priv, int inst);
 extern void  device_add_inst_ex_params(const device_t *dev, void *priv, int inst, void *params);
 extern void *device_get_common_priv(void);
+extern const char *device_get_name_from_priv(void *priv);
 extern void  device_close_inst_params(const device_t *device, int inst, void *params);
 extern void  device_close(const device_t *device);
 extern void  device_close_all(void);
@@ -238,6 +245,7 @@ extern void  device_close_by_flags_inst(uint32_t match_flags, int inst);
 extern void  device_reset_all(uint32_t match_flags);
 extern void *device_find_first_priv(uint32_t match_flags);
 extern void *device_get_priv(const device_t *dev);
+extern void *device_get_priv_inst(const device_t *dev, int inst);
 extern int   device_available(const device_t *dev);
 extern void  device_speed_changed(void);
 extern void  device_force_redraw(void);
@@ -271,6 +279,7 @@ extern void        device_migrate_config_bios(const void *priv, const char *name
 extern const char *device_get_config_string(const char *name);
 extern void        device_set_config_string(const char *str, const char *val);
 extern int         device_get_instance(void);
+extern const device_t *device_get_current(void);
 
 extern const char *device_get_internal_name(const device_t *dev);
 

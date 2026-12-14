@@ -83,10 +83,12 @@ extern const device_t ide_cmd646_legacy_only_device;            /* CMD PCI-646 (
 extern const device_t ide_cmd646_single_channel_device;         /* CMD PCI-646 (Only primary channel) */
 extern const device_t ide_cmd646_ter_qua_device;                /* CMD PCI-646 (Tertiary and quaternary channels) */
 extern const device_t pdc20269_device;                          /* Promise Ultra133 TX2 */
+extern const device_t pdc20262_device;                          /* Promise Ultra66 */
 extern const device_t ide_cmd648_ter_qua_device;                /* CMD PCI-648 (Tertiary and quaternary channels) */
 extern const device_t ide_cmd648_ter_qua_onboard_device;        /* CMD PCI-648 (Tertiary and quaternary channels, on-board) */
 extern const device_t ide_cmd649_ter_qua_device;                /* CMD PCI-649 (Tertiary and quaternary channels) */
 extern const device_t ide_hpt366_ter_qua_onboard_device;        /* HighPoint HPT366 (Tertiary and quaternary channels, on-board) */
+extern const device_t ide_hpt370_ter_qua_onboard_device;        /* HighPoint HPT370 (Tertiary and quaternary channels, on-board) */
 
 extern const device_t ide_pc87410_device;                       /* National Semiconductor PC87410 PCI */
 
@@ -113,6 +115,10 @@ extern const device_t ide_qua_device;
 extern const device_t ide_qua_pnp_device;
 
 extern const device_t mcide_device;
+
+extern const device_t ide_pc9821ap_device; /* NEC PC-9821Ap/Ap2 onboard IDE */
+extern const device_t ide_pc9801bx4_device; /* NEC PC-9801BX4/PC-9821Xe10 onboard IDE */
+extern void           pc9821ap_ide_restart(void); /* F0h restart: reset the drives */
 
 extern const device_t xta_wdxt150_device;         /* xta_wdxt150 */
 extern const device_t xta_wdxt150_pc3086_device;  /* xta_wdxt150 (PC3086) */

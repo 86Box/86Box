@@ -42,6 +42,7 @@
 #include <86box/plat_unused.h>
 #include <86box/plat_netsocket.h>
 #ifndef _WIN32
+#    include <sys/socket.h>
 #    include <arpa/inet.h>
 #endif
 #include <86box/modem/modem_ppp.h>
@@ -330,6 +331,7 @@ modem_connection_type_name(int type)
 
 typedef struct modem_t {
     void       *log;
+    void       *sound_source;
     modem_profile_t profile;
     uint8_t     mac[6];
     ser_port_t *serial;
@@ -794,7 +796,7 @@ modem_voice_capture_set(modem_t *modem, bool enabled)
     modem->voice_capture_started = enabled;
     if (enabled) {
         sound_in_start_input();
-        int rate = al_capture_get_rate();
+        int rate = sound_backend_input_get_rate();
         if (rate <= 0)
             rate = SOUND_FREQ;
         voice_resampler_init(&modem->voice_capture_resample,
@@ -4753,7 +4755,7 @@ modem_init(UNUSED(const device_t *info))
     modem_sound_set_region(modem->sound, device_get_config_int("sound_region"));
     modem_load_sound_config(modem->sound);
     sound_in_add_handler(modem_voice_capture, modem);
-    sound_add_handler(modem_voice_playback, modem);
+    modem->sound_source = sound_source_add_stream(I_NORMAL, modem_voice_playback, modem);
     modem->listen_port = device_get_config_int("listen_port");
     modem->telnet_mode = device_get_config_int("telnet_mode");
 
@@ -4875,7 +4877,8 @@ modem_close(void *priv)
     modem->listen_port = 0;
     modem_reset(modem);
     sound_in_remove_handler(modem_voice_capture, modem);
-    sound_remove_handler(modem_voice_playback, modem);
+    sound_source_remove(modem->sound_source);
+    modem->sound_source = NULL;
 
 #ifdef ENABLE_VSERVER
     vserver_close(modem->vserver);
@@ -4951,7 +4954,7 @@ static const device_config_t modem_config[] = {
 #ifdef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "sound_handshake",
-        .description    = "Connection Handshake Sounds",
+        .description    = "Connection handshake sounds",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = MODEM_SOUND_HANDSHAKE_FULL,
@@ -5116,7 +5119,7 @@ static const device_config_t modem_config[] = {
 #ifdef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "fax_voice_support",
-        .description    = "Fax and Voice AT Class Support",
+        .description    = "Fax and voice AT class support",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = MODEM_FAX_SUPPORT_DEFAULT,
@@ -5127,7 +5130,7 @@ static const device_config_t modem_config[] = {
             { .description = "Class 0",             .value = MODEM_FAX_SUPPORT_CLASS_0 },
             { .description = "Class 1",             .value = MODEM_FAX_SUPPORT_CLASS_1 },
             { .description = "Class 0 + Class 1",   .value = MODEM_FAX_SUPPORT_DEFAULT },
-            { .description = "Class 8 (Voice)",     .value = MODEM_FAX_SUPPORT_CLASS_8 },
+            { .description = "Class 8 (voice)",     .value = MODEM_FAX_SUPPORT_CLASS_8 },
             { .description = "Class 0 + Class 8",   .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_8 },
             { .description = "Class 0 + Class 1 + Class 8", .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_1 | MODEM_FAX_SUPPORT_CLASS_8 },
             { .description = "" }
@@ -5156,7 +5159,7 @@ static const device_config_t modem_config[] = {
 #ifdef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "ppp_auth_type",
-        .description    = "PPP Authentication",
+        .description    = "PPP authentication",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_AUTH_CONFIG_AUTOMATIC,
@@ -5180,7 +5183,7 @@ static const device_config_t modem_config[] = {
     },
     {
         .name           = "mppe_bitmask",
-        .description    = "MPPE Key Strength Policy",
+        .description    = "MPPE key strength policy",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = CCP_MPPE_AUTOMATIC,
@@ -5262,7 +5265,7 @@ static const device_config_t modem_config[] = {
 #ifdef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "ppp_compression",
-        .description    = "PPP Payload Compression",
+        .description    = "PPP payload compression",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_COMPRESSION_PREFER_MPPC,
@@ -5279,7 +5282,7 @@ static const device_config_t modem_config[] = {
     },
     {
         .name           = "ccp_mode",
-        .description    = "CCP Negotiation Mode",
+        .description    = "CCP negotiation mode",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_CCP_MODE_ENABLED,
@@ -5287,8 +5290,8 @@ static const device_config_t modem_config[] = {
         .spinner        = { 0 },
         .selection      = {
             { .description = "Enabled",                                 .value = PPP_CCP_MODE_ENABLED },
-            { .description = "Disabled (Skip CCP phase entirely)",      .value = PPP_CCP_MODE_DISABLED },
-            { .description = "Passive (Respond to peer requests only)", .value = PPP_CCP_MODE_PASSIVE },
+            { .description = "Disabled (skip CCP phase entirely)",      .value = PPP_CCP_MODE_DISABLED },
+            { .description = "Passive (respond to peer requests only)", .value = PPP_CCP_MODE_PASSIVE },
             { .description = ""                                                    }
         },
         .bios           = { { 0 } }
@@ -5314,7 +5317,7 @@ static const device_config_t modem_config[] = {
 #ifdef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "ipcp_vj_header_compression",
-        .description    = "IPCP Header Compression",
+        .description    = "IPCP header compression",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_VJ_COMPRESSION_ALLOWED,
@@ -5322,34 +5325,34 @@ static const device_config_t modem_config[] = {
         .spinner        = { 0 },
         .selection      = {
             { .description = "Disabled",                                                          .value = PPP_VJ_COMPRESSION_DISABLED },
-            { .description = "Allow VJ TCP/IP Header Compression (Slot IDs Compression Allowed)", .value = PPP_VJ_COMPRESSION_ALLOWED },
-            { .description = "Require VJ TCP/IP Header Compression (Compress Slot IDs Disabled)", .value = PPP_VJ_COMPRESSION_REQUIRED },
+            { .description = "Allow VJ TCP/IP header compression (slot IDs compression allowed)", .value = PPP_VJ_COMPRESSION_ALLOWED },
+            { .description = "Require VJ TCP/IP header compression (compress slot IDs disabled)", .value = PPP_VJ_COMPRESSION_REQUIRED },
             { .description = ""                                                                              }
         },
         .bios           = { { 0 } }
     },
     {
         .name           = "mppe_key_state_mode",
-        .description    = "MPPE Key State Mode",
+        .description    = "MPPE key state mode",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_MPPE_STATE_OFFER_STATELESS,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Offer Stateless",                                         .value = PPP_MPPE_STATE_OFFER_STATELESS },
-            { .description = "Offer Stateful",                                          .value = PPP_MPPE_STATE_OFFER_STATEFUL },
-            { .description = "Require Stateless",                                       .value = PPP_MPPE_STATE_REQUIRE_STATELESS },
-            { .description = "Require Stateful",                                        .value = PPP_MPPE_STATE_REQUIRE_STATEFUL },
-            { .description = "Auto-Negotiate (Stateless preferred, Stateful fallback)", .value = PPP_MPPE_STATE_AUTO_STATELESS_PREFERRED },
-            { .description = "Auto-Negotiate (Stateful preferred, Stateless fallback)", .value = PPP_MPPE_STATE_AUTO_STATEFUL_PREFERRED },
+            { .description = "Offer stateless",                                         .value = PPP_MPPE_STATE_OFFER_STATELESS },
+            { .description = "Offer stateful",                                          .value = PPP_MPPE_STATE_OFFER_STATEFUL },
+            { .description = "Require stateless",                                       .value = PPP_MPPE_STATE_REQUIRE_STATELESS },
+            { .description = "Require stateful",                                        .value = PPP_MPPE_STATE_REQUIRE_STATEFUL },
+            { .description = "Auto-negotiate (stateless preferred, stateful fallback)", .value = PPP_MPPE_STATE_AUTO_STATELESS_PREFERRED },
+            { .description = "Auto-negotiate (stateful preferred, stateless fallback)", .value = PPP_MPPE_STATE_AUTO_STATEFUL_PREFERRED },
             { .description = ""                                                                    }
         },
         .bios           = { { 0 } }
     },
     {
         .name           = "mppe_format",
-        .description    = "MPPE Specification Format",
+        .description    = "MPPE specification format",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_MPPE_FORMAT_AUTOMATIC,
@@ -5358,21 +5361,21 @@ static const device_config_t modem_config[] = {
         .selection      = {
             { .description = "Automatic",                             .value = PPP_MPPE_FORMAT_AUTOMATIC },
             { .description = "Standard MS-MPPE (RFC 3078 / Type 18)", .value = PPP_MPPE_FORMAT_STANDARD },
-            { .description = "Legacy Draft MPPE (40/128-bit only, tolerate obsolete D bit)",    .value = PPP_MPPE_FORMAT_LEGACY_DRAFT },
+            { .description = "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)",    .value = PPP_MPPE_FORMAT_LEGACY_DRAFT },
             { .description = ""                                                  }
         },
         .bios           = { { 0 } }
     },
     {
         .name           = "ppp_acfc",
-        .description    = "LCP Address/Control Field Compression (ACFC)",
+        .description    = "LCP address/control field compression (ACFC)",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_LCP_COMPRESSION_OFFER,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Disabled (Always send 2-byte header 0xFF03)", .value = PPP_LCP_COMPRESSION_DISABLED },
+            { .description = "Disabled (always send 2-byte header 0xFF03)", .value = PPP_LCP_COMPRESSION_DISABLED },
             { .description = "Offer ACFC",                                  .value = PPP_LCP_COMPRESSION_OFFER },
             { .description = "Require ACFC",                                .value = PPP_LCP_COMPRESSION_REQUIRE },
             { .description = ""                                                        }
@@ -5381,15 +5384,15 @@ static const device_config_t modem_config[] = {
     },
     {
         .name           = "ppp_pfc",
-        .description    = "LCP Protocol Field Compression (PFC)",
+        .description    = "LCP protocol field compression (PFC)",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_LCP_COMPRESSION_OFFER,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Disabled (Always send 2-byte protocol ID)", .value = PPP_LCP_COMPRESSION_DISABLED },
-            { .description = "Offer PFC (Compress 0x0021 to 0x21)",       .value = PPP_LCP_COMPRESSION_OFFER },
+            { .description = "Disabled (always send 2-byte protocol ID)", .value = PPP_LCP_COMPRESSION_DISABLED },
+            { .description = "Offer PFC (compress 0x0021 to 0x21)",       .value = PPP_LCP_COMPRESSION_OFFER },
             { .description = "Require PFC",                               .value = PPP_LCP_COMPRESSION_REQUIRE },
             { .description = ""                                                      }
         },
@@ -5397,16 +5400,16 @@ static const device_config_t modem_config[] = {
     },
     {
         .name           = "ipcp_dns_wins_mode",
-        .description    = "IPCP DNS/WINS Information Delivery",
+        .description    = "IPCP DNS/WINS information delivery",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = PPP_IPCP_DNS_WINS_OFFER,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Don't supply Name Servers",                             .value = PPP_IPCP_DNS_WINS_DISABLED },
-            { .description = "Offer Primary/Secondary DNS & WINS",                    .value = PPP_IPCP_DNS_WINS_OFFER },
-            { .description = "Require Client to accept Primary/Secondary DNS & WINS", .value = PPP_IPCP_DNS_WINS_REQUIRE },
+            { .description = "Don't supply name servers",                             .value = PPP_IPCP_DNS_WINS_DISABLED },
+            { .description = "Offer primary/secondary DNS & WINS",                    .value = PPP_IPCP_DNS_WINS_OFFER },
+            { .description = "Require client to accept primary/secondary DNS & WINS", .value = PPP_IPCP_DNS_WINS_REQUIRE },
             { .description = ""                                                                  }
         },
         .bios           = { { 0 } }

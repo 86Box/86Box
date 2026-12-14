@@ -23,10 +23,12 @@ list(APPEND net_sources
     net_switch.c
     net_dp8390.c
     net_lance.c
+    net_de202.c
     net_3c501.c
     net_3c503.c
     net_3c509b.c
     net_3c59x_eisa.c
+    net_3c90x.c
     net_ne2000.c
     net_ne2100.c
     net_pcnet.c
@@ -40,6 +42,8 @@ list(APPEND net_sources
     net_smc_epic100.c
     net_rtl8139.c
     net_dp83815.c
+    net_dp8393x.c
+    net_ibmlana.c
     net_via_rhine.c
     net_i8255x.c
     net_l80225.c

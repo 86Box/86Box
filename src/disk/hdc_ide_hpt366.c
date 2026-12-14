@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Implementation of the HighPoint HPT366 IDE controller.
+ *          Implementation of the HighPoint HPT366 and HPT370 IDE controllers.
  *
  * Authors: James Weidner, <jamesr@theweidners.us>
  *
@@ -262,6 +262,7 @@ hpt366_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 dev->regs[0][addr] = val & 0x01;
                 hpt366_bios_handler(dev);
             }
+            break;
         case 0x32:
             if (!func) {
                 dev->regs[0][addr] = val & 0xfe;
@@ -406,8 +407,305 @@ hpt366_init(UNUSED(const device_t *info))
     return dev;
 }
 
+/* HPT370: single PCI function with two channels sharing one bus-master BAR. */
+#define HPT370_MIRROR_BASE 0x20
+#define HPT370_MIRROR_SIZE 0x80
+
+static void
+hpt370_ide_handler(hpt366_t *dev, int ch)
+{
+    const int      channel = ch + 2;
+    const uint8_t *regs    = dev->regs[0];
+    const int      channel_enabled = regs[0x50 + (ch << 2)] & 0x04;
+    uint16_t       main;
+    uint16_t       side;
+
+    ide_handlers(channel, 0);
+
+    main = (regs[0x11 + (ch << 3)] << 8) | (regs[0x10 + (ch << 3)] & 0xf8);
+    side = ((regs[0x15 + (ch << 3)] << 8) | (regs[0x14 + (ch << 3)] & 0xfc)) + 2;
+
+    ide_set_base(channel, main);
+    ide_set_side(channel, side);
+
+    if (hdc_onboard_enabled && channel_enabled && (regs[0x04] & 0x01) && main && side)
+        ide_handlers(channel, 1);
+
+    hpt366_log("HPT370: IDE %i at %04X/%04X\n", channel, main, side);
+}
+
+static uint8_t hpt370_pci_read(int func, int addr, int len, void *priv);
+static void    hpt370_pci_write(int func, int addr, int len, uint8_t val, void *priv);
+
+static uint8_t
+hpt370_io_read(uint16_t port, void *priv)
+{
+    hpt366_func_t *ctx = (hpt366_func_t *) priv;
+
+    return hpt370_pci_read(0, port - ctx->dev->bm_base[0] - HPT370_MIRROR_BASE, 1, ctx->dev);
+}
+
+static void
+hpt370_io_write(uint16_t port, uint8_t val, void *priv)
+{
+    hpt366_func_t *ctx = (hpt366_func_t *) priv;
+
+    hpt370_pci_write(0, port - ctx->dev->bm_base[0] - HPT370_MIRROR_BASE, 1, val, ctx->dev);
+}
+
+static void
+hpt370_bm_handler(hpt366_t *dev)
+{
+    const uint16_t base    = dev->regs[0][0x21] << 8;
+    const int      enabled = hdc_onboard_enabled && ((dev->regs[0][0x04] & 0x05) == 0x05);
+
+    if (dev->bm_base[0])
+        io_removehandler(dev->bm_base[0] + HPT370_MIRROR_BASE, HPT370_MIRROR_SIZE,
+                         hpt370_io_read, NULL, NULL,
+                         hpt370_io_write, NULL, NULL, &dev->func[0]);
+
+    sff_bus_master_handler(dev->bm[0], enabled, base);
+    sff_bus_master_handler(dev->bm[1], enabled, base ? (base + 8) : 0);
+
+    dev->bm_base[0] = base;
+    if (hdc_onboard_enabled && (dev->regs[0][0x04] & 0x01) && base)
+        io_sethandler(base + HPT370_MIRROR_BASE, HPT370_MIRROR_SIZE,
+                      hpt370_io_read, NULL, NULL,
+                      hpt370_io_write, NULL, NULL, &dev->func[0]);
+}
+
+static void
+hpt370_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
+{
+    hpt366_t *dev  = (hpt366_t *) priv;
+    uint8_t  *regs = dev->regs[0];
+
+    if (func > 0)
+        return;
+
+    hpt366_log("HPT370 PCI write %02X = %02X\n", addr, val);
+
+    switch (addr) {
+        case 0x04:
+            regs[addr] = val & 0x07;
+            hpt370_ide_handler(dev, 0);
+            hpt370_ide_handler(dev, 1);
+            hpt370_bm_handler(dev);
+            hpt366_bios_handler(dev);
+            break;
+        case 0x05:
+            regs[addr] = val & 0x01;
+            break;
+        case 0x07:
+            regs[addr] &= ~(val & 0xb8);
+            break;
+        case 0x0c:
+        case 0x0d:
+        case 0x3c:
+        case 0x28 ... 0x2b:
+        case 0x2e:
+            regs[addr] = val;
+            break;
+        case 0x10:
+        case 0x18:
+            regs[addr] = (val & 0xf8) | 0x01;
+            hpt370_ide_handler(dev, (addr >> 3) & 1);
+            break;
+        case 0x11 ... 0x13:
+        case 0x19 ... 0x1b:
+            regs[addr] = val;
+            hpt370_ide_handler(dev, (addr >> 3) & 1);
+            break;
+        case 0x14:
+        case 0x1c:
+            regs[addr] = (val & 0xfc) | 0x01;
+            hpt370_ide_handler(dev, (addr >> 3) & 1);
+            break;
+        case 0x15 ... 0x17:
+        case 0x1d ... 0x1f:
+            regs[addr] = val;
+            hpt370_ide_handler(dev, (addr >> 3) & 1);
+            break;
+        case 0x20:
+            regs[addr] = 0x01;
+            hpt370_bm_handler(dev);
+            break;
+        case 0x21 ... 0x23:
+            regs[addr] = val;
+            hpt370_bm_handler(dev);
+            break;
+        case 0x30:
+            regs[addr] = val & 0x01;
+            hpt366_bios_handler(dev);
+            break;
+        case 0x32:
+            regs[addr] = val & 0xfe;
+            hpt366_bios_handler(dev);
+            break;
+        case 0x33:
+            regs[addr] = val;
+            hpt366_bios_handler(dev);
+            break;
+        case 0x40 ... 0x4f:
+            regs[addr] = val;
+            break;
+        case 0x50:
+        case 0x54:
+            /* Clear/flush bits are pulses; channel enable (bit 2) and read flush persist. */
+            regs[addr] = val & 0x44;
+            hpt370_ide_handler(dev, (addr >> 2) & 1);
+            break;
+        case 0x51:
+        case 0x55:
+            regs[addr] = val & 0x03;
+            break;
+        case 0x53:
+        case 0x57:
+            regs[addr] = (regs[addr] & 0x3f) | (val & 0xc0);
+            break;
+        case 0x59:
+            regs[addr] = val;
+            break;
+        case 0x5a:
+            regs[addr] = (regs[addr] & 0x03) | (val & 0xfc);
+            break;
+        case 0x5b:
+            regs[addr] = (val & 0x3f) | 0x80;
+            break;
+        case 0x5c ... 0x5f:
+            regs[addr] = val;
+            break;
+        default:
+            break;
+    }
+}
+
+static uint8_t
+hpt370_pci_read(int func, int addr, UNUSED(int len), void *priv)
+{
+    hpt366_t *dev = (hpt366_t *) priv;
+
+    if (func > 0)
+        return 0xff;
+
+    hpt366_log("HPT370 PCI read  %02X = %02X\n", addr, dev->regs[0][addr & 0xff]);
+
+    return dev->regs[0][addr & 0xff];
+}
+
+static void
+hpt370_reset(void *priv)
+{
+    hpt366_t *dev  = (hpt366_t *) priv;
+    uint8_t  *regs = dev->regs[0];
+
+    for (int ch = 0; ch < 2; ch++)
+        sff_bus_master_reset(dev->bm[ch]);
+
+    memset(dev->regs, 0x00, sizeof(dev->regs));
+
+    regs[0x00] = 0x03; /* HighPoint Technologies */
+    regs[0x01] = 0x11;
+    regs[0x02] = 0x04; /* HPT370 */
+    regs[0x03] = 0x00;
+    regs[0x06] = 0x10; /* Capabilities list present. */
+    regs[0x07] = 0x02;
+    regs[0x08] = 0x03;
+    regs[0x09] = 0x00;
+    regs[0x0a] = 0x80; /* Other mass-storage controller. */
+    regs[0x0b] = 0x01;
+    regs[0x0e] = 0x00;
+    regs[0x10] = regs[0x14] = regs[0x18] = regs[0x1c] = 0x01;
+    regs[0x20] = 0x01;
+    regs[0x2c] = 0x03;
+    regs[0x2d] = 0x11;
+    regs[0x2e] = 0x01;
+    regs[0x34] = 0x60;
+    regs[0x3d] = PCI_INTA;
+
+    /* PIO 0 timings for all four drives. */
+    for (int i = 0x40; i < 0x50; i += 4) {
+        regs[i]     = 0x8a;
+        regs[i + 1] = 0x4e;
+        regs[i + 2] = 0x91;
+        regs[i + 3] = 0x06;
+    }
+
+    regs[0x50] = regs[0x54] = 0x04;
+    regs[0x5b] = 0xa2;
+    regs[0x78] = 0x16; /* DPLL input frequency count, 33 MHz PCI clock. */
+
+    regs[0x60] = 0x01; /* Power management capability. */
+    regs[0x62] = 0x22;
+    regs[0x63] = 0x02;
+
+    for (int ch = 0; ch < 2; ch++) {
+        sff_set_slot(dev->bm[ch], dev->pci_slot);
+        sff_set_irq_pin(dev->bm[ch], PCI_INTA);
+        sff_set_irq_mode(dev->bm[ch], IRQ_MODE_PCI_IRQ_PIN);
+        hpt370_ide_handler(dev, ch);
+    }
+    hpt370_bm_handler(dev);
+}
+
+static void
+hpt370_close(void *priv)
+{
+    hpt366_t *dev = (hpt366_t *) priv;
+
+    if (dev->bm_base[0])
+        io_removehandler(dev->bm_base[0] + HPT370_MIRROR_BASE, HPT370_MIRROR_SIZE,
+                         hpt370_io_read, NULL, NULL,
+                         hpt370_io_write, NULL, NULL, &dev->func[0]);
+
+    free(dev);
+}
+
+static void *
+hpt370_init(UNUSED(const device_t *info))
+{
+    hpt366_t *dev = (hpt366_t *) calloc(1, sizeof(hpt366_t));
+
+    dev->func[0].dev = dev;
+    dev->func[0].id  = 0;
+    dev->func[1].dev = dev;
+    dev->func[1].id  = 1;
+
+    device_add(&ide_pci_ter_qua_2ch_device);
+    pci_add_card(PCI_ADD_IDE, hpt370_pci_read, hpt370_pci_write, dev, &dev->pci_slot);
+
+    dev->bm[0] = device_add_inst(&sff8038i_device, 3);
+    dev->bm[1] = device_add_inst(&sff8038i_device, 4);
+
+    sff_set_ven_handlers(dev->bm[0], NULL, hpt366_bm_read, &dev->func[0]);
+    sff_set_ven_handlers(dev->bm[1], NULL, hpt366_bm_read, &dev->func[1]);
+
+    ide_set_bus_master(2, hpt366_bus_master_dma_0, hpt366_set_irq_0, dev);
+    ide_set_bus_master(3, hpt366_bus_master_dma_1, hpt366_set_irq_1, dev);
+
+    hpt370_reset(dev);
+
+    return dev;
+}
+
+const device_t ide_hpt370_ter_qua_onboard_device = {
+    .name          = "HighPoint HPT370 (tertiary and quaternary) On-Board",
+    .internal_name = "ide_hpt370_ter_qua_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = 0,
+    .init          = hpt370_init,
+    .close         = hpt370_close,
+    .reset         = hpt370_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "HighPoint HPT370",
+    .ide_boards    = ide_boards_ter_qua
+};
+
 const device_t ide_hpt366_ter_qua_onboard_device = {
-    .name          = "HighPoint HPT366 (Tertiary and Quaternary) On-Board",
+    .name          = "HighPoint HPT366 (tertiary and quaternary) On-Board",
     .internal_name = "ide_hpt366_ter_qua_onboard",
     .flags         = DEVICE_PCI,
     .local         = 0,

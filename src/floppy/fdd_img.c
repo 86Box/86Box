@@ -161,6 +161,18 @@ static const uint8_t maximum_sectors[8][6] = {
     {  0,  0,  0,  0,  0,   1 }  /* 16384 */
 };
 
+/* The most sectors of 128 << sector_size bytes that fit on one track of the
+   given rate class (the index into the table above: 0 = 250 kbps at 360 rpm,
+   1 = 250, 2 = 300, 3 = 500 kbps at 360 rpm, 4 = 500, 5 = 1000).  Other loaders
+   use it to tell which spindle speed a track must have been recorded at. */
+int
+img_max_sectors_per_track(int sector_size, int rate_class)
+{
+    if ((sector_size < 0) || (sector_size > 7) || (rate_class < 0) || (rate_class > 5))
+        return 0;
+    return maximum_sectors[sector_size][rate_class];
+}
+
 static const uint8_t xdf_sectors[8][6] = {
     {  0,  0,  0,  0,  0,   0 }, /*   128 */
     {  0,  0,  0,  0,  0,   0 }, /*   256 */

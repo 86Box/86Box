@@ -3,6 +3,12 @@
 
 #include <QWidget>
 
+#include <vector>
+
+extern "C" {
+#include <86box/fm_radio.h>
+}
+
 namespace Ui {
 class SettingsSound;
 }
@@ -37,9 +43,11 @@ private slots:
     void on_pushButtonConfigureSoundCard4_clicked();
 
     void on_checkBoxSoundInput_stateChanged(int state);
+    void on_pushButtonFMRadio_clicked();
 
 private:
     void updateSoundInputEnabled();
+    void populateAudioDevices();
 
 private slots:
 
@@ -48,8 +56,6 @@ private slots:
 
     void on_comboBoxMidiIn_currentIndexChanged(int index);
     void on_pushButtonConfigureMidiIn_clicked();
-
-    void on_comboBoxAudioOutputDevice_currentIndexChanged(int index);
 
     void on_checkBoxMPU401_stateChanged(int arg1);
     void on_pushButtonConfigureMPU401_clicked();
@@ -74,6 +80,9 @@ private:
     int midiInCurrent;
 
     bool inMachineChange;
+
+    std::vector<fm_radio_station_t> fmRadioStations;
+    bool                            fmRadioStationsChanged() const;
 };
 
 #endif // QT_SETTINGSSOUND_HPP

@@ -32,14 +32,22 @@
 #include <86box/machine.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/fdd.h>
+#include <86box/media.h>
 
 #include <86box/fdd_86f.h>
 #include <86box/fdd_fdi.h>
+#include <86box/fdd_d88.h>
 #include <86box/fdd_imd.h>
 #include <86box/fdd_img.h>
+#include <86box/fdd_kryoflux.h>
 #include <86box/fdd_pcjs.h>
+#include <86box/fdd_pfi.h>
+#include <86box/fdd_pri.h>
+#include <86box/fdd_psi.h>
+#include <86box/fdd_scp.h>
 #include <86box/fdd_mfm.h>
 #include <86box/fdd_td0.h>
 #include <86box/fdd_tape.h>
@@ -87,6 +95,42 @@ static bios_boot_status_t bios_boot_status = BIOS_BOOT_POST;
 
 fdd_drive_t drives[FDD_NUM];
 
+static void
+fdd_ready_spinup_complete(void *priv)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    drv->ready_spinup = 0;
+}
+
+static void
+fdd_ready_cancel(fdd_drive_t *drv)
+{
+    timer_disable(&drv->ready_timer);
+    drv->ready_spinup = 0;
+}
+
+static void
+fdd_ready_start_spinup(fdd_drive_t *drv)
+{
+    if (!drv->motoron || drv->empty || !fdd_get_flags(drv)) {
+        fdd_ready_cancel(drv);
+        return;
+    }
+    const int      rpm       = fdd_getrpm(drv);
+    const uint64_t spinup_us = rpm > 0 ? 120000000ULL / (uint64_t) rpm : 400000ULL;
+    if (!drv->ready_timer.callback)
+        timer_add(&drv->ready_timer, fdd_ready_spinup_complete, drv, 0);
+    drv->ready_spinup        = 1;
+    timer_set_delay_u64(&drv->ready_timer, spinup_us * TIMER_USEC);
+}
+
+int
+fdd_is_ready(void *priv)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    return drv && fdd_get_flags(drv) && drv->motoron && !drv->empty && !drv->ready_spinup;
+}
+
 static const struct
 {
     const char *ext;
@@ -112,6 +156,7 @@ static const struct
     { "BIN",  img_load,  img_close,  -1 },
     { "CQ",   img_load,  img_close,  -1 },
     { "CQM",  img_load,  img_close,  -1 },
+    { "D88",  d88_load,  d88_close,  -1 },
     { "DDI",  img_load,  img_close,  -1 },
     { "DSK",  img_load,  img_close,  -1 },
     { "FDI",  fdi_load,  fdi_close,  -1 },
@@ -123,6 +168,11 @@ static const struct
     { "IMG",  img_load,  img_close,  -1 },
     { "JSON", pcjs_load, pcjs_close, -1 },
     { "MFM",  mfm_load,  mfm_close,  -1 },
+    { "PFI",  pfi_load,  pfi_close,  -1 },
+    { "PRI",  pri_load,  pri_close,  -1 },
+    { "PSI",  psi_load,  psi_close,  -1 },
+    { "RAW",  kryoflux_load, kryoflux_close, -1 },
+    { "SCP",  scp_load,  scp_close,  -1 },
     { "TD0",  td0_load,  td0_close,  -1 },
     { "VFD",  img_load,  img_close,  -1 },
     { "XDF",  img_load,  img_close,  -1 },
@@ -664,6 +714,15 @@ fdd_get_flags(void *priv)
 }
 
 int
+fdd_type_is_525(int type)
+{
+    if (type <= 0 || type >= ((int) (sizeof(drive_types) / sizeof(drive_types[0])) - 1))
+        return 0;
+
+    return !!(drive_types[type].flags & FLAG_525);
+}
+
+int
 fdd_is_525(void *priv)
 {
     fdd_drive_t *drv = (fdd_drive_t *) priv;
@@ -781,6 +840,7 @@ static void
 fdd_media_inserted(fdd_drive_t *drv)
 {
     drv->empty = 0;
+    fdd_ready_start_spinup(drv);
     fdd_forced_seek(drv, 0);
     drv->changed = 1;
     /* A drive with its motor already running may have no poll timer. */
@@ -898,12 +958,14 @@ fdd_load(void *priv, char *fn)
 
         if (drv->image_path[0] == '\0') {
             drv->empty = 1;
+            fdd_ready_cancel(drv);
             fdd_set_head(drv, 0);
             ui_sb_update_icon_state(SB_FLOPPY | drv->id, 1);
             return;
         }
 
         drv->empty = 0;
+        fdd_ready_start_spinup(drv);
 
         fdd_forced_seek(drv, 0);
         drv->changed = 1;
@@ -929,7 +991,7 @@ fdd_load(void *priv, char *fn)
         int c = 0;
         while (loaders[c].ext) {
             if (!strcasecmp(p, (char *) loaders[c].ext) && (size == loaders[c].size || loaders[c].size == -1)) {
-                drv->driveloader = c;
+                drv->image_close = loaders[c].close;
                 if (drv->image_path != (fn - offs)) {
                     strncpy(drv->image_path, fn - offs,
                            sizeof(drv->image_path) - 1);
@@ -937,6 +999,8 @@ fdd_load(void *priv, char *fn)
                 }
                 d86f_setup(drv);
                 loaders[c].load(drv, drv->image_path + offs);
+                if (!drv->image_path[0])
+                    goto load_failed;
                 fdd_media_inserted(drv);
                 return;
             }
@@ -945,6 +1009,7 @@ fdd_load(void *priv, char *fn)
     }
 load_failed:
     drv->empty = 1;
+    fdd_ready_cancel(drv);
     fdd_set_head(drv, 0);
     memset(drv->image_path, 0, sizeof(drv->image_path));
     ui_sb_update_icon_state(SB_FLOPPY | drv->id, 1);
@@ -996,10 +1061,22 @@ fdd_close(void *priv)
         return;
     }
 
-    d86f_stop(drv); /* Call this first of all to make sure the 86F poll is back to idle state. */
+    const int pc98 = drv->ctrl && drv->ctrl->is_pc98 && drv->ctrl->is_pc98(drv->ctrl_priv);
+    /* A standalone mechanical seek can finish without a disk. A deferred
+     * media command must stop before its image is closed. */
+    const int keep_seek = pc98 && drv->seek_in_progress && !drv->pending.pending;
+    if (pc98 && !keep_seek) {
+        timer_disable(&drv->seek_timer);
+        memset(&drv->pending, 0, sizeof(drv->pending));
+    }
+    if (!keep_seek)
+        drv->seek_in_progress = 0;
+
+    d86f_stop(drv);
+    if (pc98 && !drv->empty && drv->ctrl->media_removed)
+        drv->ctrl->media_removed(drv->ctrl_priv, drv->id & 3);
 
     fdd_format_clear(drv);
-    drv->seek_in_progress = 0;
 
     if (drv->folder_image) {
         img_close(drv);
@@ -1007,10 +1084,12 @@ fdd_close(void *priv)
     } else if (strstr(drv->image_path, "ioctl://") != NULL) {
         floppy_ioctl_close(drv);
         img_close(drv);
-    } else if (loaders[drv->driveloader].close)
-        loaders[drv->driveloader].close(drv);
+    } else if (drv->image_close)
+        drv->image_close(drv);
 
+    drv->image_close = NULL;
     drv->empty = 1;
+    fdd_ready_cancel(drv);
     drv->read_only = 0;
     fdd_set_head(drv, 0);
     drv->image_path[0] = 0;
@@ -1018,6 +1097,93 @@ fdd_close(void *priv)
     ui_sb_update_icon_wp(SB_FLOPPY | drv->id, 0);
     ui_sb_update_icon_state(SB_FLOPPY | drv->id, 1);
 }
+
+int
+fdd_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    fdd_drive_t *drv = &drives[id];
+    int          ret = FAT_IMAGE_OK;
+    char         bare[MAX_IMAGE_PATH_LEN];
+    char         fn[MAX_IMAGE_PATH_LEN + 8];
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        fdd_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    /* Copy the path first: it may be the drive's own image_path. */
+    snprintf(bare, sizeof(bare), "%s", path);
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", bare);
+
+    /* The CPU thread can poll any disk image while it is mounted. */
+    runctl_sync_pause();
+    if (fat_image_is_source(bare)) {
+        /* If the folder can't be built, the disk in the drive stays. */
+        ret = fdd_mount_folder(drv, bare, wp, left_out);
+    } else {
+        fdd_close(drv);
+        drv->read_only = !!wp;
+        fdd_load(drv, fn);
+    }
+    runctl_sync_resume();
+
+    media_changed(MEDIA_FLOPPY, id);
+
+    return ret;
+}
+
+void
+fdd_eject(const uint8_t id)
+{
+    runctl_sync_pause();
+    fdd_close(&drives[id]);
+    runctl_sync_resume();
+
+    media_changed(MEDIA_FLOPPY, id);
+}
+
+static int
+fdd_media_is_present(const uint8_t id)
+{
+    return drives[id].type != 0;
+}
+
+static int
+fdd_media_is_empty(const uint8_t id)
+{
+    return drives[id].image_path[0] == 0x00;
+}
+
+static int
+fdd_media_is_write_protected(const uint8_t id)
+{
+    return drives[id].writeprot;
+}
+
+static const char *
+fdd_media_get_path(const uint8_t id)
+{
+    return drives[id].image_path;
+}
+
+const media_ops_t fdd_media_ops = {
+    .count              = FDD_NUM,
+    .is_present         = fdd_media_is_present,
+    .is_empty           = fdd_media_is_empty,
+    .is_write_protected = fdd_media_is_write_protected,
+    .get_path           = fdd_media_get_path,
+    .mount              = fdd_mount,
+    .eject              = fdd_eject,
+    .reload             = NULL,
+};
 
 int
 fdd_hole(void *priv)
@@ -1064,12 +1230,16 @@ fdd_set_motor_enable(void *priv, int motor_enable)
     fdd_log("fdd_set_motor_enable(%d, %d)\n", drv->id, motor_enable);
     fdd_audio_set_motor_enable(drv, motor_enable);
 
-    if (motor_enable && !drv->motoron)
+    if (motor_enable && !drv->motoron) {
         timer_set_delay_u64(&drv->poll_time, fdd_byteperiod(drv));
-    else if (!motor_enable && drv->motoron)
+        drv->motoron = 1;
+        fdd_ready_start_spinup(drv);
+    } else if (!motor_enable && drv->motoron) {
         timer_disable(&drv->poll_time);
-
-    drv->motoron = motor_enable;
+        drv->motoron = 0;
+        fdd_ready_cancel(drv);
+    } else
+        drv->motoron = motor_enable;
 }
 
 static void
@@ -1309,7 +1479,8 @@ fdd_stop(void *priv)
     if (drv == NULL)
         return;
 
-    if ((drv->ctrl != NULL) && drv->ctrl->is_pcjx(drv->ctrl_priv)) {
+    if ((drv->ctrl != NULL) && (drv->ctrl->is_pc98(drv->ctrl_priv) ||
+                                drv->ctrl->is_pcjx(drv->ctrl_priv))) {
         /* Abort the pending operation, not the physical head position. */
         const int was_seeking = drv->seek_in_progress;
         timer_disable(&drv->seek_timer);

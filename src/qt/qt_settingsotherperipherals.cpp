@@ -405,7 +405,7 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
         mem_removeRows_[i] = mem_models[i]->rowCount();
     }
 
-    static const QVector<Models::Device> none;
+    const QVector<Models::Device> none = { { 0, tr("None"), nullptr, true } };
     const auto &mem_cards = mca_bus ? Models::Devices(mcamem_get_device, mcamem_get_internal_name,
                                                       [](int c) -> int { return device_available(mcamem_get_device(c)); }, 0)
                           : isa_bus ? Models::Devices(isamem_get_device, isamem_get_internal_name,

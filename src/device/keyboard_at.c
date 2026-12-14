@@ -5682,7 +5682,9 @@ keyboard_at_set_scancode_set_persistent(uint8_t persistent)
 static void
 keyboard_at_set_defaults(atkbc_dev_t *dev)
 {
-    dev->rate = 1;
+    /* 500 ms, then 10.9 characters per second. */
+    dev->rate = 0x2b;
+    keyboard_set_typematic(dev->rate);
 
     keyboard_set3_all_break  = 0;
     keyboard_set3_all_repeat = 0;
@@ -5809,6 +5811,7 @@ keyboard_at_write(void *priv)
                     dev->state = DEV_STATE_MAIN_WANT_IN;
                 } else {
                     dev->rate = val;
+                    keyboard_set_typematic(val);
                     kbc_at_dev_queue_add(dev, 0xfa, 0); /* Command response */
                     keyboard_at_log("%s: Set typematic rate/delay [%02X]\n", dev->name, val);
                 }
@@ -5930,6 +5933,9 @@ keyboard_at_write(void *priv)
                 keyboard_set3_all_repeat = 0;
                 memset(keyboard_set3_flags, 0, 512);
 
+                dev->rate = 0x2b;
+                keyboard_set_typematic(dev->rate);
+
                 if (!(dev->flags & FLAG_PRESERVE_SET)) {
                     keyboard_mode = 0x02;
                     keyboard_at_set_scancode_set(dev);
@@ -5940,7 +5946,8 @@ keyboard_at_write(void *priv)
                 if (keyboard_at_has_ps2_commands(dev)) {
                     keyboard_at_log("%s: set all keys to repeat\n", dev->name);
                     kbc_at_dev_queue_add(dev, 0xfa, 0);
-                    keyboard_set3_all_break = 1;
+                    keyboard_set3_all_repeat = 1;
+                    keyboard_set3_all_break  = 0;
                 } else
                     keyboard_at_invalid_cmd(dev);
                 break;
@@ -5949,7 +5956,8 @@ keyboard_at_write(void *priv)
                 if (keyboard_at_has_ps2_commands(dev)) {
                     keyboard_at_log("%s: set all keys to give make/break codes\n", dev->name);
                     kbc_at_dev_queue_add(dev, 0xfa, 0);
-                    keyboard_set3_all_break = 1;
+                    keyboard_set3_all_repeat = 0;
+                    keyboard_set3_all_break  = 1;
                 } else
                     keyboard_at_invalid_cmd(dev);
                 break;
@@ -5958,7 +5966,8 @@ keyboard_at_write(void *priv)
                 if (keyboard_at_has_ps2_commands(dev)) {
                     keyboard_at_log("%s: set all keys to give make codes only\n", dev->name);
                     kbc_at_dev_queue_add(dev, 0xfa, 0);
-                    keyboard_set3_all_break = 0;
+                    keyboard_set3_all_repeat = 0;
+                    keyboard_set3_all_break  = 0;
                 } else
                     keyboard_at_invalid_cmd(dev);
                 break;
@@ -6067,6 +6076,36 @@ keyboard_at_init(const device_t *info)
     dev->type  = (info->local & ~(FLAG_PS55_KBD | FLAG_LK250_KBD)) | device_get_config_int("keys");
     dev->ps55  = !!(info->local & FLAG_PS55_KBD);
     dev->lk250 = !!(info->local & FLAG_LK250_KBD);
+
+    if (dev->lk250) {
+        keyboard_set_soft_layout(KBD_SOFT_LK250);
+    } else if (dev->ps55) {
+        keyboard_set_soft_layout(KBD_SOFT_PS55);
+    } else if (dev->type & FLAG_AX) {
+        keyboard_set_soft_layout(KBD_SOFT_AX);
+    } else {
+        switch (dev->type & FLAG_TYPE_MASK) {
+            case KBD_84_KEY:
+                keyboard_set_soft_layout(KBD_SOFT_AT_84);
+                break;
+            case KBD_102_KEY:
+                keyboard_set_soft_layout(KBD_SOFT_ISO_105);
+                break;
+            case KBD_JIS:
+                keyboard_set_soft_layout(KBD_SOFT_JIS_109);
+                break;
+            case KBD_KSC:
+                keyboard_set_soft_layout(KBD_SOFT_KSC_106);
+                break;
+            case KBD_ABNT2:
+                keyboard_set_soft_layout(KBD_SOFT_ABNT2_107);
+                break;
+            case KBD_101_KEY:
+            default:
+                keyboard_set_soft_layout(KBD_SOFT_ANSI_104);
+                break;
+        }
+    }
 
     /*
         We assume that the IBM PS/55 machine uses the 5576-002 keyboard (JP/CN layout) here.
@@ -6250,7 +6289,7 @@ keyboard_at_close(void *priv)
 
     SavedKbd = NULL;
 
-    free(dev);
+    kbc_at_dev_close(dev);
 }
 
 static const device_config_t keyboard_at_config[] = {

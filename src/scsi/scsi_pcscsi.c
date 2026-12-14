@@ -186,7 +186,7 @@ typedef struct esp_t {
     uint8_t  wregs[ESP_REGS];
     int      irq;
     int      tchi_written;
-    uint32_t ti_size;
+    int32_t ti_size;
     uint32_t status;
     uint32_t dma;
     Fifo8    fifo;
@@ -613,8 +613,9 @@ esp_do_message_phase(esp_t *dev)
         dev->cmdfifo_cdb_offset--;
 
         esp_log("Scanning LUN=%d.\n", dev->lun);
-        if (scsi_device_present(&scsi_devices[dev->bus][dev->id]) && (dev->lun > 0)) {
-            /* We only support LUN 0 */
+        if (scsi_device_present(&scsi_devices[dev->bus][dev->id]) &&
+            !scsi_device_lun_present(&scsi_devices[dev->bus][dev->id], dev->lun)) {
+            /* No device on this LUN. */
             esp_log("LUN = %i\n", dev->lun);
             dev->rregs[ESP_RSTAT] = 0;
             dev->asc_mode = ESP_ASC_MODE_DIS;

@@ -3984,6 +3984,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
         /* LSR w4, w4, #8 */
         addlong(ARM64_LSR_IMM(4, 4, 8));
+        if (dest_aafunc == 4 && src_aafunc == 4) {
+            /* AONE + AONE can pass 255; the alpha plane saturates. */
+            addlong(ARM64_MOVZ_W(6, 0xff));
+            addlong(ARM64_CMP_IMM(4, 0xff));
+            addlong(ARM64_CSEL(4, 6, 4, COND_HI)); /* w4 = (w4 > 255) ? 255 : w4 */
+        }
         /* w12 = final blended alpha */
         addlong(ARM64_MOV_REG(12, 4));
     }

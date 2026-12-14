@@ -22,7 +22,12 @@
 #define CMS_MASTER_CLOCK 7159090
 
 typedef struct cms_s {
-    uint8_t  ports[2];
+    uint8_t ports[2];
+    uint8_t latched_data;
+
+    void *saa[2]; /* SAASound instances, one per SAA1099 (NULL with the legacy core) */
+
+    /* State of the legacy SAA1099 core. */
     uint8_t  regs[2][32];
     uint16_t latch[2][6];
     uint32_t freq[2][6];
@@ -34,13 +39,16 @@ typedef struct cms_s {
     uint16_t noisecount[2][2];
     uint8_t  noisetype[2][2];
 
-    uint8_t latched_data;
-
     int16_t buffer[SOUNDBUFLEN * 2];
 
     uint16_t pos;
+
+    const int *clock; /* NULL: the shared stream clock */
+    void      *source;
 } cms_t;
 
+extern void    cms_chips_init(cms_t *cms);
+extern void    cms_chips_close(cms_t *cms);
 extern void    cms_update(cms_t *cms);
 extern void    cms_get_buffer(int32_t *buffer, uint16_t len, void *priv);
 extern void    cms_write(uint16_t port, uint8_t val, void *priv);

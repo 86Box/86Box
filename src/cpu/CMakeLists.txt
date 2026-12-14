@@ -22,10 +22,16 @@ add_library(cpu OBJECT
     fpu.c x86.c
     808x.c
     808x_common.c
-    808x_marty_86box.c
     vx0.c
     vx0_biu.c
+    i8080.c
+    xtce_86box.c
+    xtce_core.cpp
+    xtce/intel/microcode_tables.cpp
+    xtce/nec/microcode_tables.cpp
+    xtce/nec/GeneratedCpu.cpp
     386.c
+    pc98_wait.c
     386_common.c
     386_dynarec.c
     cache_as_ram.c
@@ -37,18 +43,11 @@ add_library(cpu OBJECT
     x87_ferr.c
     weitek3167.c
     x87_timings.c
-    i8080.c
 )
 
-if(AMD_K5)
-    target_compile_definitions(cpu PRIVATE USE_AMD_K5)
-
-if(DYNAREC)
-    add_library(ctk5 OBJECT codegen_timing_k5.c)
-    target_link_libraries(86Box ctk5)
-endif()
-
-endif()
+# The XTCE-Blue cores (src/cpu/xtce) are C++20.
+target_compile_features(cpu PRIVATE cxx_std_20)
+target_include_directories(cpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xtce)
 
 if(DYNAREC)
     target_sources(cpu PRIVATE 386_dynarec_ops.c)
@@ -57,12 +56,18 @@ if(DYNAREC)
         codegen_timing_486.c
         codegen_timing_686.c
         codegen_timing_common.c
+        codegen_timing_k5.c
         codegen_timing_k6.c
         codegen_timing_pentium.c
         codegen_timing_p6.c
         codegen_timing_winchip.c
         codegen_timing_winchip2.c
+        codegen_timing_xdeps.c
     )
+endif()
+
+if(TIMING_TESTS)
+    add_subdirectory(tests)
 endif()
 
 add_subdirectory(softfloat3e)

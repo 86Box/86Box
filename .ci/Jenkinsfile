@@ -66,7 +66,10 @@ def presetSlugs = [
 ]
 
 def presetFlags = [
-	'Regular': '-t --preset=regular -D CMAKE_BUILD_TYPE=Release',
+	'Regular': '-t --preset=regular -D CMAKE_BUILD_TYPE=Release -D CMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF' +
+	           ' -D RDV2X_FOUNDATION=ON -D RDV2X_REGISTER_RESEARCH_CARDS=ON' +
+	           ' -D RDV2X_THREADED_PIXELS=ON' +
+	           ' -D RDV2X_DEBUG_MENU=OFF -D RDV2X_TRACE_LEGACY_VGA=OFF',
 	'Debug': '--preset=debug -D CMAKE_BUILD_TYPE=Debug -D STATIC_BUILD=OFF',
 	'Dev': '--preset=experimental -D CMAKE_BUILD_TYPE=Debug -D VNC=OFF -D STATIC_BUILD=OFF'
 ]

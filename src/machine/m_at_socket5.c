@@ -40,6 +40,7 @@
 #include <86box/machine.h>
 #include <86box/ioapic_routes.h>
 #include <86box/sound.h>
+#include <86box/network.h>
 
 /* i430NX */
 int
@@ -463,6 +464,9 @@ machine_at_optiplexgxl_init(const machine_t *model)
         machine_snd = device_add(machine_get_snd_device(machine));
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
     device_add(&i430fx_device);
     device_add(&piix_device);
     device_add_params(&pc873xx_device, (void *) (PC87332 | PCX730X_02E));

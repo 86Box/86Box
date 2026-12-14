@@ -59,6 +59,7 @@ typedef int sock_t;
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "x86.h"
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops_conv.h"
@@ -84,12 +85,15 @@ typedef int sock_t;
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_svga.h>
+#include <86box/vid_pc98.h>
 #include <86box/version.h>
 #include <86box/nvr.h>
 #include <86box/char.h>
 #include <86box/serial.h>
 #include <86box/automation.h>
 #include <86box/runctl.h>
+#include <86box/media.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -365,7 +369,7 @@ typedef struct {
 
 /* Read guest memory for a client without charging the emulated CPU for it.
    Device handlers bill the CPU for each access: VGA charges its wait states
-   (svga_read_common subtracts mon_video_timing_read_b from cycles). wait text
+   (svga_read_common subtracts the card's read_b timing from cycles). wait text
    reads the whole text screen after every quantum, 2000 reads per emulated
    millisecond, which on a 33 MHz 386 used up the cycles of the next quantum,
    so the guest never ran while the wait went on. */
@@ -468,24 +472,71 @@ mem_access(int view, uint32_t addr, int width, int write, uint32_t *val)
     return 1;
 }
 
-static int
-text_info(text_info_t *ti)
-{
-    int page;
+#define SCREEN_COLS 132
+#define SCREEN_ROWS 60
 
+/* The text screen, read by text_screen(). On PC-98 machines mode is -1, and
+   the characters are Shift JIS (see pc98_video_text_screen()). */
+static uint8_t screen_chars[SCREEN_ROWS][SCREEN_COLS];
+static uint8_t screen_attrs[SCREEN_ROWS][SCREEN_COLS];
+
+static int
+is_pc98(void)
+{
+    return IS_ARCH(machine, MACHINE_PC98);
+}
+
+/* Read the text screen into screen_chars and screen_attrs. Returns 0 if
+   the display is not in a text mode. */
+static int
+text_screen(text_info_t *ti)
+{
+    uint32_t base;
+    int      page;
+
+    if (is_pc98()) {
+        ti->mode = -1;
+        ti->base = 0xa0000;
+        return pc98_video_text_screen(&screen_chars[0][0], &screen_attrs[0][0], SCREEN_COLS, SCREEN_ROWS,
+                                      &ti->cols, &ti->rows, &ti->cur_row, &ti->cur_col);
+    }
+
+    /* The BIOS's mode number says text only for modes 0-3 and 7: a VESA
+       text mode (132x25, 80x60, ...) has a number of the video BIOS's own.
+       An SVGA tells from its registers instead. Mode 7 stays at B0000h,
+       as it may be an MDA next to the SVGA. */
     ti->mode = peek_phys(0x449) & 0x7f;
-    if ((ti->mode > 3) && (ti->mode != 7))
-        return 0;
+    if (ti->mode == 7)
+        base = 0xb0000;
+    else {
+        switch (svga_text_mode(&base)) {
+            case 0:
+                return 0;
+            case 1:
+                break;
+            default:
+                if (ti->mode > 3)
+                    return 0;
+                base = 0xb8000;
+                break;
+        }
+    }
     ti->cols = peek_phys(0x44a) | (peek_phys(0x44b) << 8);
     ti->rows = peek_phys(0x484) + 1;
-    if ((ti->cols < 40) || (ti->cols > 132))
+    if ((ti->cols < 40) || (ti->cols > SCREEN_COLS))
         ti->cols = 80;
-    if ((ti->rows < 25) || (ti->rows > 60))
+    if ((ti->rows < 25) || (ti->rows > SCREEN_ROWS))
         ti->rows = 25;
     page        = peek_phys(0x462) & 7;
     ti->cur_col = peek_phys(0x450 + (page * 2));
     ti->cur_row = peek_phys(0x451 + (page * 2));
-    ti->base    = ((ti->mode == 7) ? 0xb0000 : 0xb8000) + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    ti->base    = base + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    for (int r = 0; r < ti->rows; r++) {
+        for (int c = 0; c < ti->cols; c++) {
+            screen_chars[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2));
+            screen_attrs[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2) + 1);
+        }
+    }
     return 1;
 }
 
@@ -493,18 +544,14 @@ static int
 text_contains(const char *needle)
 {
     text_info_t ti;
-    char        line[133];
     size_t      nlen = strlen(needle);
 
-    if (!text_info(&ti))
+    if (!text_screen(&ti))
         return 0;
     /* Matches within a single row only. */
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            line[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
-        line[ti.cols] = '\0';
         for (size_t c = 0; (c + nlen) <= (size_t) ti.cols; c++) {
-            if (!memcmp(line + c, needle, nlen))
+            if (!memcmp(&screen_chars[r][c], needle, nlen))
                 return 1;
         }
     }
@@ -515,30 +562,27 @@ static void
 cmd_text(void)
 {
     text_info_t ti;
-    uint8_t     chars[132] = { 0 };
-    uint8_t     attrs[132] = { 0 };
 
-    if (!text_info(&ti)) {
+    if (!text_screen(&ti)) {
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":false,\"error\":\"not a text mode\",\"mode\":%d}", ti.mode);
         return;
     }
     resp.len = 0;
-    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],\"chars\":[",
+    sb_printf(&resp, "{\"ok\":true,\"mode\":%d,\"cols\":%d,\"rows\":%d,\"cursor\":[%d,%d],",
               ti.mode, ti.cols, ti.rows, ti.cur_row, ti.cur_col);
+    if (is_pc98())
+        sb_printf(&resp, "\"charset\":\"shift_jis\",");
+    sb_printf(&resp, "\"chars\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            chars[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2));
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, chars, ti.cols);
+        sb_hex(&resp, screen_chars[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "],\"attrs\":[");
     for (int r = 0; r < ti.rows; r++) {
-        for (int c = 0; c < ti.cols; c++)
-            attrs[c] = peek_phys(ti.base + (((r * ti.cols) + c) * 2) + 1);
         sb_printf(&resp, r ? ",\"" : "\"");
-        sb_hex(&resp, attrs, ti.cols);
+        sb_hex(&resp, screen_attrs[r], ti.cols);
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "]}");
@@ -857,9 +901,272 @@ cmd_info(void)
               dopause ? "true" : "false", frame_w, frame_h);
 }
 
+/* ---- Interrupt trace ---- */
+
+/* Every INT n instruction the guest runs for the vectors asked for (inttrace
+   on): its registers in, optionally some bytes behind a pointer, and, once the
+   processor is back at the caller's return address with the caller's stack,
+   the registers out. Calls a handler passes on with PUSHF, CALL FAR instead of
+   an INT instruction are not seen, nor hardware interrupts, INT3 or INTO. */
+#define ITR_RING        32768 /* records kept; a power of two */
+#define ITR_PENDING     16    /* calls waiting for their return */
+#define ITR_READ_MAX    1024  /* records an inttrace read returns by default */
+#define ITR_CAPTURE_MAX 128   /* bytes captured behind a pointer */
+#define ITR_CAPTURES    4     /* pointers captured */
+#define ITR_HEAD        124   /* bytes of a record before what was captured */
+
+#define ITR_WAITING  0
+#define ITR_RETURNED 1
+#define ITR_GAVE_UP  2 /* not back within the timeout, or crowded out */
+
+typedef struct {
+    uint32_t seq;        /* call number, from 0 at inttrace on or clear */
+    uint8_t  vector;
+    uint8_t  mode;       /* 0 real, 1 V86, 2 protected */
+    uint8_t  depth;      /* calls already waiting for their return */
+    uint8_t  state;      /* ITR_* */
+    uint64_t call_tsc;   /* CPU cycles since inttrace on or clear, at the call */
+    uint64_t ret_tsc;    /* and at the return */
+    uint32_t ms;         /* emulated ms at the call (low 32 bits) */
+    uint32_t ret_ms;
+    uint32_t eflags;
+    uint32_t ret_eflags;
+    uint32_t in[8];      /* EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP */
+    uint16_t sin[6];     /* CS, DS, ES, FS, GS, SS */
+    uint32_t ret_eip;    /* the caller's return address */
+    uint32_t out[7];     /* EAX, EBX, ECX, EDX, ESI, EDI, EBP returned */
+    uint16_t sout[2];    /* DS, ES returned */
+    uint8_t  captured[ITR_CAPTURES]; /* bytes captured behind each pointer */
+} itr_rec_t;
+
+typedef struct {
+    uint32_t seq;
+    uint32_t ms;
+    uint16_t ret_cs;
+    uint32_t ret_ip;
+    uint32_t int_ip; /* the INT instruction, where a fault in it resumes */
+    uint16_t ret_ss;
+    uint32_t ret_sp;
+    int      ret_sp32;
+    int      faulted; /* the INT faulted before its handler was reached */
+} itr_wait_t;
+
+extern void cpu_386_flags_rebuild(void);
+
+/* cpu_state.regs index of EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP. */
+static const int itr_regs[8] = { 0, 3, 1, 2, 6, 7, 5, 4 };
+
+int                 automation_int_on;
+int                 automation_int_pending;
+uint8_t             automation_int_traced[32]; /* bitmap of the vectors traced */
+static itr_rec_t   *itr_ring;
+static uint8_t     *itr_cap;          /* ITR_RING x itr_cap_total bytes captured */
+static uint32_t     itr_next;         /* seq of the next call */
+static uint32_t     itr_gave_up;      /* calls given up since on or clear */
+static uint32_t    *itr_count[256];   /* per traced vector: calls per AH */
+static itr_wait_t   itr_wait[ITR_PENDING];
+static uint64_t     itr_tsc0;
+static uint32_t     itr_timeout = 1000; /* emulated ms a call may take; 0: no limit */
+static int          itr_ncap;         /* pointers captured: segment, register, length */
+static x86seg      *itr_cap_seg[ITR_CAPTURES];
+static int          itr_cap_reg[ITR_CAPTURES]; /* 0 DX, 1 SI, 2 DI, 3 BP, 4 BX */
+static int          itr_cap_len[ITR_CAPTURES];
+static int          itr_cap_total;
+static char         itr_cap_name[ITR_CAPTURES][8]; /* "ds:dx" */
+
+static void
+itr_clear(void)
+{
+    itr_next               = 0;
+    itr_gave_up            = 0;
+    automation_int_pending = 0;
+    itr_tsc0               = (uint64_t) tsc;
+    for (int v = 0; v < 256; v++) {
+        if (itr_count[v])
+            memset(itr_count[v], 0, 256 * sizeof(uint32_t));
+    }
+}
+
+static itr_rec_t *
+itr_rec(uint32_t seq)
+{
+    return ((itr_next - seq) <= ITR_RING) ? &itr_ring[seq & (ITR_RING - 1)] : NULL;
+}
+
+/* Waiting call i (and those above it) won't be followed any further. */
+static void
+itr_give_up(int i)
+{
+    for (int k = i; k < automation_int_pending; k++) {
+        itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+        if (r && (r->state == ITR_WAITING)) {
+            r->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+    }
+    automation_int_pending = i;
+}
+
+static uint32_t
+itr_reg(int reg, int full)
+{
+    static const int regs[] = { 2, 6, 7, 5, 3 }; /* EDX, ESI, EDI, EBP, EBX */
+    uint32_t         v      = cpu_state.regs[regs[reg]].l;
+
+    return full ? v : (v & 0xffff);
+}
+
+void
+automation_int_enter(uint8_t vector)
+{
+    itr_rec_t *r;
+    uint32_t   sp;
+    int        sp32;
+    int        mode = !(msw & 1) ? 0 : ((cpu_state.eflags & VM_FLAG) ? 1 : 2);
+
+    if (!itr_ring)
+        return;
+
+    sp32 = (mode == 2) && stack32;
+    sp   = sp32 ? ESP : SP;
+
+    /* The same INT again, from the same stack, as a call still waiting. After
+       a fault in it whose handler resumed it (a gate not present, a stack page
+       not present), it is the same call. Otherwise the caller has left that
+       call (a longjmp) and makes a new one. */
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
+
+        if ((w->int_ip != cpu_state.oldpc) || (w->ret_cs != CS) || (w->ret_ss != SS) || (w->ret_sp != sp))
+            continue;
+        if (w->faulted) {
+            /* Those above it never came back. */
+            itr_give_up(i + 1);
+            w->faulted = 0;
+            return;
+        }
+        itr_give_up(i);
+        break;
+    }
+
+    r = &itr_ring[itr_next & (ITR_RING - 1)];
+    memset(r, 0, sizeof(*r));
+    cpu_386_flags_rebuild();
+    r->seq     = itr_next;
+    r->vector  = vector;
+    r->mode    = mode;
+    r->depth   = automation_int_pending;
+    r->call_tsc = (uint64_t) tsc - itr_tsc0;
+    r->ms      = (uint32_t) emu_ms;
+    r->eflags  = (cpu_state.eflags << 16) | cpu_state.flags;
+    for (int k = 0; k < 8; k++)
+        r->in[k] = cpu_state.regs[itr_regs[k]].l;
+    r->sin[0]  = CS;
+    r->sin[1]  = DS;
+    r->sin[2]  = ES;
+    r->sin[3]  = FS;
+    r->sin[4]  = GS;
+    r->sin[5]  = SS;
+    r->ret_eip = cpu_state.pc;
+    if (itr_count[vector])
+        itr_count[vector][(cpu_state.regs[0].l >> 8) & 0xff]++;
+
+    if (itr_cap_total) {
+        uint8_t *cap = &itr_cap[(itr_next & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            uint32_t addr = itr_cap_seg[c]->base + itr_reg(itr_cap_reg[c], mode == 2);
+
+            for (r->captured[c] = 0; r->captured[c] < itr_cap_len[c]; r->captured[c]++) {
+                uint32_t b;
+
+                if (!mem_access(VIEW_LINEAR, addr + r->captured[c], 1, 0, &b))
+                    break;
+                cap[r->captured[c]] = b;
+            }
+            cap += itr_cap_len[c];
+        }
+    }
+
+    if (automation_int_pending == ITR_PENDING) {
+        /* The oldest never came back (the program left by another way). */
+        itr_rec_t *old = itr_rec(itr_wait[0].seq);
+
+        if (old && (old->state == ITR_WAITING)) {
+            old->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+        memmove(&itr_wait[0], &itr_wait[1], (ITR_PENDING - 1) * sizeof(itr_wait[0]));
+        automation_int_pending--;
+    }
+    itr_wait[automation_int_pending] = (itr_wait_t) { itr_next, (uint32_t) emu_ms, CS, cpu_state.pc, cpu_state.oldpc, SS, sp, sp32, 0 };
+    automation_int_pending++;
+    itr_next++;
+}
+
+/* The INT just entered faulted before its handler was reached. The fault's
+   handler may do the call itself and return past the INT (V86 mode with IOPL
+   below 3, a gate's DPL below CPL), or resume the INT, which then runs
+   again. */
+void
+automation_int_fault(void)
+{
+    if (automation_int_pending)
+        itr_wait[automation_int_pending - 1].faulted = 1;
+}
+
+void
+automation_int_check(void)
+{
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
+        itr_rec_t  *r;
+
+        if ((cpu_state.pc != w->ret_ip) || (CS != w->ret_cs) || (SS != w->ret_ss) || ((w->ret_sp32 ? ESP : SP) != w->ret_sp))
+            continue;
+        if ((r = itr_rec(w->seq))) {
+            cpu_386_flags_rebuild();
+            r->state      = ITR_RETURNED;
+            r->ret_tsc    = (uint64_t) tsc - itr_tsc0;
+            r->ret_ms     = (uint32_t) emu_ms;
+            r->ret_eflags = (cpu_state.eflags << 16) | cpu_state.flags;
+            for (int k = 0; k < 7; k++)
+                r->out[k] = cpu_state.regs[itr_regs[k]].l;
+            r->sout[0] = DS;
+            r->sout[1] = ES;
+        }
+        /* Those above it never came back. */
+        itr_give_up(i + 1);
+        automation_int_pending = i;
+        return;
+    }
+
+    /* Calls that have taken too long: the recompiler stays off while any is
+       waiting, so they are not followed for ever. */
+    if (itr_timeout && ((uint32_t) emu_ms - itr_wait[0].ms) > itr_timeout) {
+        int keep = 0;
+
+        while ((keep < automation_int_pending) && (((uint32_t) emu_ms - itr_wait[keep].ms) > itr_timeout))
+            keep++;
+        /* Waits are oldest first: give up the old ones, keep the rest. */
+        for (int k = 0; k < keep; k++) {
+            itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+            if (r && (r->state == ITR_WAITING)) {
+                r->state = ITR_GAVE_UP;
+                itr_gave_up++;
+            }
+        }
+        memmove(&itr_wait[0], &itr_wait[keep], (automation_int_pending - keep) * sizeof(itr_wait[0]));
+        automation_int_pending -= keep;
+    }
+}
+
 void
 automation_reset(int hard)
 {
+    itr_give_up(0);
     if (hard)
         hard_resets++;
     else
@@ -991,7 +1298,7 @@ aud_close_seg(aud_t *a)
 }
 
 void
-automation_audio(int src, const void *buf, int size, int is_float)
+automation_audio(int src, const void *buf, int size)
 {
     aud_t *a;
     int    n = size / 2;
@@ -1011,14 +1318,7 @@ automation_audio(int src, const void *buf, int size, int is_float)
         aud_scratch     = realloc(aud_scratch, size * sizeof(int16_t));
         aud_scratch_len = size;
     }
-    if (is_float) {
-        const float *f = (const float *) buf;
-        for (int i = 0; i < size; i++) {
-            float v = f[i] * 32768.0f;
-            aud_scratch[i] = (v >= 32767.0f) ? 32767 : ((v <= -32768.0f) ? -32768 : (int16_t) v);
-        }
-    } else
-        memcpy(aud_scratch, buf, size * sizeof(int16_t));
+    memcpy(aud_scratch, buf, size * sizeof(int16_t));
 
     if (!a->ring || (a->rate != rate)) {
         if (a->open) {
@@ -1629,14 +1929,14 @@ sb_base64(strbuf_t *sb, const uint8_t *data, size_t len)
 }
 
 void
-automation_frame(int x, int y, int w, int h, int monitor_index)
+automation_frame(int x, int y, int w, int h, monitor_t *monitor)
 {
     bitmap_t *target;
 
-    if (!enabled || (monitor_index != 0) || (w <= 0) || (h <= 0))
+    if (!enabled || (monitor != video_primary_monitor) || (w <= 0) || (h <= 0))
         return;
 
-    target = monitors[0].target_buffer;
+    target = monitor->target_buffer;
     if (!target)
         return;
 
@@ -2132,6 +2432,243 @@ media_put(const char *args, const char *buf, size_t have, size_t *used)
     return ret;
 }
 
+/* ---- Key injection ---- */
+
+/* Start delivering key_queue[0 .. key_count - 1], KEY_GAP_MS apart; the
+   reply comes from automation_quantum() once the last one has had its gap. */
+static void
+keys_begin(void)
+{
+    begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
+    keyboard_input_automation(key_queue[0].down, key_queue[0].scan);
+    key_head    = 1;
+    key_next_ms = emu_ms + KEY_GAP_MS;
+}
+
+static void
+sb_le(strbuf_t *sb, uint64_t v, int bytes)
+{
+    uint8_t b[8];
+
+    for (int i = 0; i < bytes; i++)
+        b[i] = (uint8_t) (v >> (i * 8));
+    sb_hex(sb, b, bytes);
+}
+
+/* One record, little-endian, as the doc lays it out. */
+static void
+sb_itr_rec(strbuf_t *sb, const itr_rec_t *r)
+{
+    sb_le(sb, r->seq, 4);
+    sb_le(sb, r->vector, 1);
+    sb_le(sb, r->mode, 1);
+    sb_le(sb, r->depth, 1);
+    sb_le(sb, r->state, 1);
+    sb_le(sb, r->call_tsc, 8);
+    sb_le(sb, r->ret_tsc, 8);
+    sb_le(sb, r->ms, 4);
+    sb_le(sb, r->ret_ms, 4);
+    sb_le(sb, r->eflags, 4);
+    sb_le(sb, r->ret_eflags, 4);
+    for (int k = 0; k < 8; k++)
+        sb_le(sb, r->in[k], 4);
+    for (int k = 0; k < 6; k++)
+        sb_le(sb, r->sin[k], 2);
+    sb_le(sb, r->ret_eip, 4);
+    for (int k = 0; k < 7; k++)
+        sb_le(sb, r->out[k], 4);
+    for (int k = 0; k < 2; k++)
+        sb_le(sb, r->sout[k], 2);
+    for (int c = 0; c < ITR_CAPTURES; c++)
+        sb_le(sb, r->captured[c], 1);
+    if (itr_cap_total) {
+        const uint8_t *cap = &itr_cap[(r->seq & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            sb_hex(sb, cap, r->captured[c]);
+            for (int k = r->captured[c]; k < itr_cap_len[c]; k++)
+                sb_le(sb, 0, 1);
+            cap += itr_cap_len[c];
+        }
+    }
+}
+
+static void
+sb_itr_vectors(strbuf_t *sb)
+{
+    int first = 1;
+
+    sb_printf(sb, "[");
+    for (int v = 0; v < 256; v++) {
+        if (automation_int_traced[v >> 3] & (1 << (v & 7))) {
+            sb_printf(sb, "%s%d", first ? "" : ",", v);
+            first = 0;
+        }
+    }
+    sb_printf(sb, "]");
+}
+
+static void
+sb_itr_captures(strbuf_t *sb)
+{
+    sb_printf(sb, ",\"captures\":[");
+    for (int c = 0; c < itr_ncap; c++)
+        sb_printf(sb, "%s{\"ptr\":\"%s\",\"len\":%d}", c ? "," : "", itr_cap_name[c], itr_cap_len[c]);
+    sb_printf(sb, "]");
+}
+
+/* inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]
+   | off | clear | read [<from> [<max>]] | counts */
+static void
+cmd_inttrace(int argc, char **argv)
+{
+    if (!strcmp(argv[1], "on")) {
+        static const char *segs[] = { "cs", "ds", "es", "fs", "gs", "ss" };
+        static const char *regs[] = { "dx", "si", "di", "bp", "bx" };
+        x86seg            *seg_ptr[] = { &cpu_state.seg_cs, &cpu_state.seg_ds, &cpu_state.seg_es,
+                                         &cpu_state.seg_fs, &cpu_state.seg_gs, &cpu_state.seg_ss };
+        uint8_t            traced[32] = { 0 };
+        x86seg            *cap_seg[ITR_CAPTURES] = { 0 };
+        int                cap_reg[ITR_CAPTURES] = { 0 };
+        int                cap_len[ITR_CAPTURES] = { 0 };
+        char               cap_name[ITR_CAPTURES][8] = { { 0 } };
+        int                ncap       = 0;
+        int                total      = 0;
+        uint32_t           timeout    = 1000;
+        int                any        = 0;
+
+        /* Only the 286 and later cores (exec386*) are hooked. */
+        if (cpu_s->cpu_type < CPU_286) {
+            respond_error("inttrace needs a 286 or later CPU");
+            return;
+        }
+        for (int a = 2; a < argc; a++) {
+            char *end;
+
+            if (!strcmp(argv[a], "capture") && ((a + 2) < argc) && (ncap < ITR_CAPTURES)) {
+                char  spec[8];
+                char *colon;
+
+                snprintf(spec, sizeof(spec), "%s", argv[a + 1]);
+                colon         = strchr(spec, ':');
+                cap_len[ncap] = atoi(argv[a + 2]);
+                cap_seg[ncap] = NULL;
+                cap_reg[ncap] = -1;
+                if (colon) {
+                    *colon = '\0';
+                    for (int k = 0; k < 6; k++)
+                        cap_seg[ncap] = !strcasecmp(spec, segs[k]) ? seg_ptr[k] : cap_seg[ncap];
+                    for (int k = 0; k < 5; k++)
+                        cap_reg[ncap] = !strcasecmp(colon + 1, regs[k]) ? k : cap_reg[ncap];
+                }
+                if (!cap_seg[ncap] || (cap_reg[ncap] < 0) || (cap_len[ncap] < 1) || (cap_len[ncap] > ITR_CAPTURE_MAX)) {
+                    respond_error("capture <seg>:<reg> <len>: seg cs, ds, es, fs, gs or ss; reg dx, si, di, bp or bx; "
+                                  "len 1 to 128; up to 4 of them");
+                    return;
+                }
+                for (int k = 0; k < 6; k++) {
+                    if (cap_seg[ncap] == seg_ptr[k])
+                        snprintf(cap_name[ncap], sizeof(cap_name[0]), "%s:%s", segs[k], regs[cap_reg[ncap]]);
+                }
+                total += cap_len[ncap++];
+                a += 2;
+            } else if (!strcmp(argv[a], "timeout") && ((a + 1) < argc)) {
+                timeout = strtoul(argv[++a], NULL, 0);
+            } else {
+                unsigned long v = strtoul(argv[a], &end, 16);
+
+                if (*end || (end == argv[a]) || (v > 0xff)) {
+                    respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]; "
+                                  "vectors in hex (10 21)");
+                    return;
+                }
+                traced[v >> 3] |= 1 << (v & 7);
+                any = 1;
+            }
+        }
+        if (!any) {
+            respond_error("inttrace on: which vectors? (in hex, e.g. inttrace on 10 21)");
+            return;
+        }
+        if (!itr_ring)
+            itr_ring = calloc(ITR_RING, sizeof(itr_rec_t));
+        free(itr_cap);
+        itr_cap = total ? calloc(ITR_RING, total) : NULL;
+        for (int v = 0; v < 256; v++) {
+            if ((traced[v >> 3] & (1 << (v & 7))) && !itr_count[v])
+                itr_count[v] = calloc(256, sizeof(uint32_t));
+        }
+        if (!itr_ring || (total && !itr_cap)) {
+            respond_error("out of memory");
+            return;
+        }
+        memcpy(automation_int_traced, traced, sizeof(traced));
+        itr_ncap          = ncap;
+        itr_cap_total     = total;
+        memcpy(itr_cap_seg, cap_seg, sizeof(cap_seg));
+        memcpy(itr_cap_reg, cap_reg, sizeof(cap_reg));
+        memcpy(itr_cap_len, cap_len, sizeof(cap_len));
+        memcpy(itr_cap_name, cap_name, sizeof(cap_name));
+        itr_timeout       = timeout;
+        itr_clear();
+        automation_int_on = 1;
+        resp.len          = 0;
+        sb_printf(&resp, "{\"ok\":true,\"vectors\":");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"recsize\":%d,\"timeout_ms\":%u,\"ms\":%llu,\"held\":%s}", ITR_HEAD + itr_cap_total,
+                  itr_timeout, (unsigned long long) emu_ms, is_held() ? "true" : "false");
+    } else if (!strcmp(argv[1], "off")) {
+        automation_int_on = 0;
+        itr_give_up(0);
+        respond_ok_time();
+    } else if (!strcmp(argv[1], "clear")) {
+        itr_clear();
+        respond_ok_time();
+    } else if (!itr_ring) {
+        respond_error("inttrace: the trace was never turned on");
+    } else if (!strcmp(argv[1], "read")) {
+        /* Records from call number from (or the oldest still kept) on, at most
+           max, oldest first. */
+        uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+        uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : ITR_READ_MAX;
+        uint32_t first = (itr_next > ITR_RING) ? (itr_next - ITR_RING) : 0;
+        uint32_t start = (from < first) ? first : from;
+        uint32_t n     = (start < itr_next) ? (itr_next - start) : 0;
+
+        if (n > max)
+            n = max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"vectors\":", automation_int_on ? "true" : "false");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,\"lost\":%u,\"pending\":%d,"
+                         "\"interpreting\":%s,\"gave_up\":%u,\"recsize\":%d,\"data\":\"",
+                  itr_next, first, start, n, (start > from) ? (start - from) : 0, automation_int_pending,
+                  automation_int_pending ? "true" : "false", itr_gave_up, ITR_HEAD + itr_cap_total);
+        for (uint32_t k = 0; k < n; k++)
+            sb_itr_rec(&resp, &itr_ring[(start + k) & (ITR_RING - 1)]);
+        sb_printf(&resp, "\"}");
+    } else if (!strcmp(argv[1], "counts")) {
+        int first = 1;
+
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"next\":%u,\"counts\":{", itr_next);
+        for (int v = 0; v < 256; v++) {
+            if (!itr_count[v] || !(automation_int_traced[v >> 3] & (1 << (v & 7))))
+                continue;
+            sb_printf(&resp, "%s\"%02x\":[", first ? "" : ",", v);
+            for (int k = 0; k < 256; k++)
+                sb_printf(&resp, "%s%u", k ? "," : "", itr_count[v][k]);
+            sb_printf(&resp, "]");
+            first = 0;
+        }
+        sb_printf(&resp, "}}");
+    } else
+        respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>] | off | clear | "
+                      "read [<from> [<max>]] | counts");
+}
+
 static void
 handle_request(char *line)
 {
@@ -2173,7 +2710,7 @@ handle_request(char *line)
     }
 
     if (!strcmp(argv[0], "status")) {
-        int mode = peek_phys(0x449);
+        int mode = is_pc98() ? -1 : peek_phys(0x449);
         resp.len = 0;
         sb_printf(&resp, "{\"ok\":true,\"protocol\":%d,\"version\":", AUTOMATION_PROTOCOL);
         sb_json_string(&resp, EMU_VERSION_FULL);
@@ -2285,10 +2822,7 @@ handle_request(char *line)
                 key_queue[key_count].scan   = (uint16_t) strtoul(argv[i], NULL, 0);
                 key_queue[key_count++].down = down;
             }
-            begin_timed(CMD_KEYS, UINT64_MAX - emu_ms);
-            keyboard_input(key_queue[0].down, key_queue[0].scan);
-            key_head    = 1;
-            key_next_ms = emu_ms + KEY_GAP_MS;
+            keys_begin();
             return; /* completed by automation_quantum() */
         }
     } else if (!strcmp(argv[0], "mouse") && (argc == 4)) {
@@ -2313,7 +2847,7 @@ handle_request(char *line)
             respond_error("no tablet configured");
         else if (argc == 2) {
             mouse_set_buttons_ex(0);
-            mouse_tablet_in_proximity = 0;
+            mouse_set_input_monitor(NULL);
             respond_ok_time();
         } else if (!frame_w || !frame_h)
             respond_error("no frame rendered yet");
@@ -2326,7 +2860,7 @@ handle_request(char *line)
                 mouse_input_mode = 1;
             mouse_x_abs               = (x < 0.0) ? 0.0 : ((x > 1.0) ? 1.0 : x);
             mouse_y_abs               = (y < 0.0) ? 0.0 : ((y > 1.0) ? 1.0 : y);
-            mouse_tablet_in_proximity = 1; /* over monitor 0 */
+            mouse_set_input_monitor(video_primary_monitor);
             mouse_set_buttons_ex(atoi(argv[3]));
             respond_ok_time();
         }
@@ -2474,6 +3008,8 @@ handle_request(char *line)
                 respond_ok_time();
         }
         free(buf);
+    } else if (!strcmp(argv[0], "inttrace") && (argc >= 2)) {
+        cmd_inttrace(argc, argv);
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);
@@ -2637,25 +3173,21 @@ handle_request(char *line)
         if ((id < 0) || (id >= FDD_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            fdd_close(&drives[id]);
-            ui_sb_update_icon_state(SB_FLOPPY | id, 1);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path = rest[3];
-            const int wp = !strncmp(path, "wp://", 5);
-            if (fat_image_is_source(path + wp * 5)) {
-                int left_out = 0;
-                if (fdd_mount_folder(&drives[id], path + wp * 5, wp, &left_out) == FAT_IMAGE_OK)
-                    respond_ok_left_out(left_out);
-                else
-                    respond_error("could not build a floppy from the folder or archive");
-            } else {
-                fdd_close(&drives[id]);
-                drives[id].read_only = 0;
-                fdd_load(&drives[id], path);
-                ui_sb_update_icon_state(SB_FLOPPY | id, drives[id].image_path[0] ? 0 : 1);
+            if (media_eject(MEDIA_FLOPPY, id) != MEDIA_OK)
+                respond_error("no drive");
+            else
                 respond_ok_time();
-            }
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_FLOPPY, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
+                respond_error("could not build a floppy from the folder or archive");
+            else if (ret == MEDIA_ERR_LOAD)
+                respond_error("cannot load the image; the log says why");
+            else if (ret != MEDIA_OK)
+                respond_error("no drive");
+            else
+                respond_ok_left_out(st.left_out);
         } else
             respond_error("usage: fdd load <drive> <path> | fdd eject <drive>");
     } else if (!strcmp(argv[0], "cd") && (argc >= 3)) {
@@ -2664,24 +3196,18 @@ handle_request(char *line)
         if ((id < 0) || (id >= CDROM_NUM)) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            cdrom_eject(id);
-            respond_ok_time();
-        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            int was_empty = cdrom_is_empty(id);
-            cdrom_exit(id);
-            memset(cdrom[id].image_path, 0, sizeof(cdrom[id].image_path));
-            cdrom_load(&cdrom[id], rest[3], 1);
-            /* Signal media change to the emulated machine. */
-            if (cdrom[id].insert) {
-                cdrom[id].insert(cdrom[id].priv);
-                if (was_empty)
-                    cdrom[id].insert(cdrom[id].priv);
-            }
-            ui_sb_update_icon_state(SB_CDROM | id, cdrom[id].image_path[0] ? 0 : 1);
-            if (cdrom[id].image_path[0])
-                respond_ok_time();
+            if (media_eject(MEDIA_CDROM, id) != MEDIA_OK)
+                respond_error("no drive");
             else
+                respond_ok_time();
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            const media_result_t ret = media_mount(MEDIA_CDROM, id, rest[3], 0, NULL);
+            if (ret == MEDIA_OK)
+                respond_ok_time();
+            else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
+            else
+                respond_error("no drive");
         } else
             respond_error("usage: cd load <drive> <path> | cd eject <drive>");
     } else if (!strcmp(argv[0], "rdisk") && (argc >= 3)) {
@@ -2691,31 +3217,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            rdisk_disk_close(dev);
-            rdisk_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_RDISK | id, 1);
+            media_eject(MEDIA_RDISK, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char     *path      = rest[3];
-            int       wp        = !strncmp(path, "wp://", 5);
-            int       was_empty = rdisk_is_empty(id);
-            int       result    = FAT_IMAGE_OK;
-            int       left_out  = 0;
-            rdisk_disk_close(dev);
-            rdisk_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = rdisk_mount_folder(dev, path, 1, &left_out);
-            else
-                rdisk_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            rdisk_insert(dev);
-            if (was_empty)
-                rdisk_insert(dev);
-            ui_sb_update_icon_state(SB_RDISK | id, rdisk_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_RDISK, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a removable disk from the folder or archive");
-            else if (rdisk_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else
@@ -2727,31 +3237,15 @@ handle_request(char *line)
         if (!dev) {
             respond_error("bad drive");
         } else if (!strcmp(argv[1], "eject")) {
-            mo_disk_close(dev);
-            mo_drives[id].image_path[0] = 0;
-            ui_sb_update_icon_state(SB_MO | id, 1);
+            media_eject(MEDIA_MO, id);
             respond_ok_time();
         } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
-            char *path      = rest[3];
-            int   wp        = !strncmp(path, "wp://", 5);
-            int   was_empty = mo_is_empty(id);
-            int   result    = FAT_IMAGE_OK;
-            int   left_out  = 0;
-            mo_disk_close(dev);
-            mo_drives[id].read_only = wp;
-            if (fat_image_is_source(path + wp * 5))
-                result = mo_mount_folder(dev, path, 1, &left_out);
-            else
-                mo_load(dev, path, 1);
-            /* Signal media change to the emulated machine. */
-            mo_insert(dev);
-            if (was_empty)
-                mo_insert(dev);
-            ui_sb_update_icon_state(SB_MO | id, mo_drives[id].fp == NULL);
-            if (result != FAT_IMAGE_OK)
+            media_status_t       st;
+            const media_result_t ret = media_mount(MEDIA_MO, id, rest[3], 0, &st);
+            if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build an M.O. disk from the folder or archive");
-            else if (mo_drives[id].fp)
-                respond_ok_left_out(left_out);
+            else if (ret == MEDIA_OK)
+                respond_ok_left_out(st.left_out);
             else
                 respond_error("cannot load the image; the log says why");
         } else
@@ -2878,7 +3372,7 @@ automation_quantum(void)
             end_timed(-1);
             return;
         }
-        keyboard_input(key_queue[key_head].down, key_queue[key_head].scan);
+        keyboard_input_automation(key_queue[key_head].down, key_queue[key_head].scan);
         key_head++;
         key_next_ms = emu_ms + KEY_GAP_MS;
     } else if ((cmd == CMD_WAIT_TEXT) || (cmd == CMD_WAIT_MEM) || (cmd == CMD_WAIT_SERIAL)) {

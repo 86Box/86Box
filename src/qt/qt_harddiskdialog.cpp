@@ -18,18 +18,17 @@
 #include "ui_qt_harddiskdialog.h"
 
 extern "C" {
-#ifdef __unix__
-#    include <unistd.h>
-#endif
 #include <86box/86box.h>
 #include <86box/hdd.h>
+#include <86box/qcow2.h>
 #include <86box/plat.h>
-#include "../disk/minivhd/minivhd.h"
 }
 
 #include <thread>
 
 #include <QMessageBox>
+#include <QHBoxLayout>
+#include <QCheckBox>
 #include <QDebug>
 
 #include <QDir>
@@ -38,6 +37,7 @@ extern "C" {
 #include <QFileDialog>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStringBuilder>
 #include <QStringList>
 
@@ -46,44 +46,81 @@ extern "C" {
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 
+/* comboBoxFormat entries carry their IMG_FMT_* value; the `filters` list
+   follows the same order. */
+static constexpr int DEFAULT_DISK_FORMAT = IMG_FMT_VHD_DYNAMIC;
+
+static bool
+isDifferencingFormat(int format)
+{
+    return (format == IMG_FMT_VHD_DIFF) || (format == IMG_FMT_QCOW2_DIFF);
+}
+
 HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::HarddiskDialog)
+    , existingImageDialog(existing)
 {
     ui->setupUi(this);
     Harddrives::widenPopup(ui->comboBoxChannel);
 
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
 
+    /* Before the format list: filling it already selects a format. */
+    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
+    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
+    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
+    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
+    {
+        auto *row    = new QWidget(this);
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
+        layout->addWidget(ui->comboBoxBlockSize, 1);
+        layout->addWidget(checkQcow2Preallocate);
+        layout->addWidget(checkQcow2Version2);
+        ui->gridLayout->addWidget(row, 6, 1, 1, 5);
+    }
     auto *model = ui->comboBoxFormat->model();
-    model->insertRows(0, 6);
+    model->insertRows(0, 8);
     model->setData(model->index(0, 0), tr("Raw image (.img)"));
+    model->setData(model->index(0, 0), IMG_FMT_RAW, Qt::UserRole);
     model->setData(model->index(1, 0), tr("HDI image (.hdi)"));
+    model->setData(model->index(1, 0), IMG_FMT_HDI, Qt::UserRole);
     model->setData(model->index(2, 0), tr("HDX image (.hdx)"));
+    model->setData(model->index(2, 0), IMG_FMT_HDX, Qt::UserRole);
     model->setData(model->index(3, 0), tr("Fixed-size VHD (.vhd)"));
+    model->setData(model->index(3, 0), IMG_FMT_VHD_FIXED, Qt::UserRole);
     model->setData(model->index(4, 0), tr("Dynamic-size VHD (.vhd)"));
+    model->setData(model->index(4, 0), IMG_FMT_VHD_DYNAMIC, Qt::UserRole);
     model->setData(model->index(5, 0), tr("Differencing VHD (.vhd)"));
+    model->setData(model->index(5, 0), IMG_FMT_VHD_DIFF, Qt::UserRole);
+    model->setData(model->index(6, 0), tr("QCOW2 image (.qcow2)"));
+    model->setData(model->index(6, 0), IMG_FMT_QCOW2, Qt::UserRole);
+    model->setData(model->index(7, 0), tr("Differencing QCOW2 image (.qcow2)"));
+    model->setData(model->index(7, 0), IMG_FMT_QCOW2_DIFF, Qt::UserRole);
 
-    model = ui->comboBoxBlockSize->model();
-    model->insertRows(0, 2);
-    model->setData(model->index(0, 0), tr("Large blocks (2 MB)"));
-    model->setData(model->index(1, 0), tr("Small blocks (512 KB)"));
+    populateBlockSizes(false);
 
     ui->comboBoxBlockSize->hide();
     ui->labelBlockSize->hide();
+    checkQcow2Preallocate->hide();
+    checkQcow2Version2->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
-    ui->comboBoxBus->setCurrentIndex(3);
+    const int ideIndex = ui->comboBoxBus->findData(HDD_BUS_IDE);
+    if (ideIndex >= 0)
+        ui->comboBoxBus->setCurrentIndex(ideIndex);
 
     model = ui->comboBoxType->model();
-    for (int i = 0; i < 127; i++) {
+    for (int i = 0; i < HDD_TABLE_COUNT; i++) {
         uint64_t size    = ((uint64_t) hdd_table[i][0]) * hdd_table[i][1] * hdd_table[i][2];
         uint32_t size_mb = size >> 11LL;
         QString  text    = tr("%1 MB (CHS: %2, %3, %4)").arg(size_mb).arg(hdd_table[i][0]).arg(hdd_table[i][1]).arg(hdd_table[i][2]);
         Models::AddEntry(model, text, i);
     }
-    Models::AddEntry(model, tr("Custom…"), 127);
-    Models::AddEntry(model, tr("Custom (large)…"), 128);
+    Models::AddEntry(model, tr("Custom…"), HDD_TABLE_COUNT);
+    Models::AddEntry(model, tr("Custom (large)…"), HDD_TABLE_COUNT + 1);
 
     ui->lineEditSize->setValidator(new QIntValidator());
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
@@ -93,10 +130,12 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("HDX image") % util::DlgFilter({ "hdx" }, true),
                             tr("Fixed-size VHD") % util::DlgFilter({ "vhd" }, true),
                             tr("Dynamic-size VHD") % util::DlgFilter({ "vhd" }, true),
-                            tr("Differencing VHD") % util::DlgFilter({ "vhd" }, true) });
+                            tr("Differencing VHD") % util::DlgFilter({ "vhd" }, true),
+                            tr("QCOW2 image") % util::DlgFilter({ "qcow2" }, true),
+                            tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
 
     if (existing) {
-        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "im?", "vhd" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
         setWindowTitle(tr("Add Existing Hard Disk"));
         ui->lineEditCylinders->setEnabled(false);
@@ -128,8 +167,8 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         });
         // Set the default format to Dynamic-size VHD. Do it last after everything is set up
         // so the currentIndexChanged signal can do what is needed
-        ui->comboBoxFormat->setCurrentIndex(DEFAULT_DISK_FORMAT);
-        ui->fileField->setselectedFilter(filters.value(DEFAULT_DISK_FORMAT));
+        setImageFormat(DEFAULT_DISK_FORMAT);
+        ui->fileField->setselectedFilter(filters.value(ui->comboBoxFormat->currentIndex()));
     }
 }
 
@@ -158,6 +197,20 @@ HarddiskDialog::fileName() const
     return ui->fileField->fileName();
 }
 
+int
+HarddiskDialog::imageFormat() const
+{
+    return ui->comboBoxFormat->currentData(Qt::UserRole).toInt();
+}
+
+void
+HarddiskDialog::setImageFormat(int format)
+{
+    const int index = ui->comboBoxFormat->findData(format, Qt::UserRole);
+    if (index >= 0)
+        ui->comboBoxFormat->setCurrentIndex(index);
+}
+
 uint32_t
 HarddiskDialog::speed() const
 {
@@ -167,8 +220,10 @@ HarddiskDialog::speed() const
 void
 HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
 {
-    bool enabled;
-    if (index == 5) { /* They switched to a diff VHD; disable the geometry fields. */
+    restoreDefaultFormatAfterSasi = false;
+    const int format = ui->comboBoxFormat->itemData(index, Qt::UserRole).toInt();
+    bool      enabled;
+    if (isDifferencingFormat(format)) { /* The parent decides the geometry; disable the fields. */
         enabled = false;
         ui->lineEditCylinders->setText(tr("(N/A)"));
         ui->lineEditHeads->setText(tr("(N/A)"));
@@ -187,190 +242,114 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     ui->lineEditSize->setEnabled(enabled);
     ui->comboBoxType->setEnabled(enabled);
 
-    if (index < 4) {
+    const bool qcow2 = (format == IMG_FMT_QCOW2) || (format == IMG_FMT_QCOW2_DIFF);
+    if ((format != IMG_FMT_VHD_DYNAMIC) && (format != IMG_FMT_VHD_DIFF) && !qcow2) {
         ui->comboBoxBlockSize->hide();
         ui->labelBlockSize->hide();
     } else {
+        populateBlockSizes(qcow2);
         ui->comboBoxBlockSize->show();
         ui->labelBlockSize->show();
     }
+    checkQcow2Preallocate->setVisible(qcow2);
+    checkQcow2Version2->setVisible(qcow2);
     ui->fileField->setselectedFilter(filters.value(index));
 }
 
-/* If the disk geometry requested in the 86Box GUI is not compatible with the internal VHD geometry,
- * we adjust it to the next-largest size that is compatible. On average, this will be a difference
- * of about 21 MB, and should only be necessary for VHDs larger than 31.5 GB, so should never be more
- * than a tenth of a percent change in size.
- */
-static void
-adjust_86box_geometry_for_vhd(_86BoxGeom *_86box_geometry, MVHDGeom *vhd_geometry)
+void
+HarddiskDialog::populateBlockSizes(bool qcow2)
 {
-    if (_86box_geometry->cyl <= 65535) {
-        vhd_geometry->cyl   = _86box_geometry->cyl;
-        vhd_geometry->heads = _86box_geometry->heads;
-        vhd_geometry->spt   = _86box_geometry->spt;
+    if (blockSizeKind == (qcow2 ? 1 : 0))
         return;
-    }
+    blockSizeKind = qcow2 ? 1 : 0;
 
-    int desired_sectors = _86box_geometry->cyl * _86box_geometry->heads * _86box_geometry->spt;
-    if (desired_sectors > 267321600)
-        desired_sectors = 267321600;
-
-    int remainder = desired_sectors % 85680; /* 8560 is the LCM of 1008 (63*16) and 4080 (255*16) */
-    if (remainder > 0)
-        desired_sectors += (85680 - remainder);
-
-    _86box_geometry->cyl   = desired_sectors / (16 * 63);
-    _86box_geometry->heads = 16;
-    _86box_geometry->spt   = 63;
-
-    vhd_geometry->cyl   = desired_sectors / (16 * 255);
-    vhd_geometry->heads = 16;
-    vhd_geometry->spt   = 255;
-}
-
-static HarddiskDialog *callbackPtr = nullptr;
-static _86BoxGeom
-create_drive_vhd_fixed(const QString &fileName, HarddiskDialog *p, uint32_t cyl, uint32_t heads, uint32_t spt)
-{
-    _86BoxGeom _86box_geometry = {
-        .cyl   = cyl,
-        .heads = heads,
-        .spt   = spt
-    };
-    MVHDGeom vhd_geometry;
-    adjust_86box_geometry_for_vhd(&_86box_geometry, &vhd_geometry);
-
-    int        vhd_error     = 0;
-    QByteArray filenameBytes = fileName.toUtf8();
-    callbackPtr              = p;
-    MVHDMeta *vhd            = mvhd_create_fixed(filenameBytes.data(), vhd_geometry, &vhd_error, [](uint32_t current_sector, uint32_t total_sectors) {
-        callbackPtr->fileProgress((current_sector * 100) / total_sectors);
-    });
-    callbackPtr              = nullptr;
-
-    if (vhd == NULL) {
-        _86box_geometry.cyl   = 0;
-        _86box_geometry.heads = 0;
-        _86box_geometry.spt   = 0;
-    } else {
-        mvhd_close(vhd);
-    }
-
-    return _86box_geometry;
-}
-
-static _86BoxGeom
-create_drive_vhd_dynamic(const QString &fileName, uint32_t cyl, uint32_t heads, uint32_t spt, int blocksize)
-{
-    _86BoxGeom _86box_geometry = {
-        .cyl   = cyl,
-        .heads = heads,
-        .spt   = spt
-    };
-    MVHDGeom vhd_geometry;
-    adjust_86box_geometry_for_vhd(&_86box_geometry, &vhd_geometry);
-    int                 vhd_error     = 0;
-    QByteArray          filenameBytes = fileName.toUtf8();
-    MVHDCreationOptions options;
-    options.block_size_in_sectors = blocksize;
-    options.path                  = filenameBytes.data();
-    options.size_in_bytes         = 0;
-    options.geometry              = vhd_geometry;
-    options.type                  = MVHD_TYPE_DYNAMIC;
-
-    MVHDMeta *vhd = mvhd_create_ex(options, &vhd_error);
-    if (vhd == NULL) {
-        _86box_geometry.cyl   = 0;
-        _86box_geometry.heads = 0;
-        _86box_geometry.spt   = 0;
-    } else {
-        mvhd_close(vhd);
-    }
-
-    return _86box_geometry;
-}
-
-static _86BoxGeom
-create_drive_vhd_diff(const QString &fileName, const QString &parentFileName, int blocksize)
-{
-    int                 vhd_error           = 0;
-    QByteArray          filenameBytes       = fileName.toUtf8();
-    QByteArray          parentFilenameBytes = parentFileName.toUtf8();
-    MVHDCreationOptions options;
-    options.block_size_in_sectors = blocksize;
-    options.path                  = filenameBytes.data();
-    options.parent_path           = parentFilenameBytes.data();
-    options.type                  = MVHD_TYPE_DIFF;
-
-    MVHDMeta  *vhd = mvhd_create_ex(options, &vhd_error);
-    MVHDGeom   vhd_geometry;
-    _86BoxGeom _86box_geometry;
-    if (vhd == NULL) {
-        _86box_geometry.cyl   = 0;
-        _86box_geometry.heads = 0;
-        _86box_geometry.spt   = 0;
-    } else {
-        vhd_geometry = mvhd_get_geometry(vhd);
-
-        if (vhd_geometry.spt > 63) {
-            _86box_geometry.cyl   = mvhd_calc_size_sectors(&vhd_geometry) / (16 * 63);
-            _86box_geometry.heads = 16;
-            _86box_geometry.spt   = 63;
-        } else {
-            _86box_geometry.cyl   = vhd_geometry.cyl;
-            _86box_geometry.heads = vhd_geometry.heads;
-            _86box_geometry.spt   = vhd_geometry.spt;
+    ui->comboBoxBlockSize->clear();
+    if (qcow2) {
+        ui->labelBlockSize->setText(tr("Cluster size:"));
+        for (uint32_t size = 4096; size <= QCOW2_MAX_CLUSTER_SIZE; size <<= 1) {
+            const QString text = (size >= (1u << 20)) ? tr("%1 MiB").arg(size >> 20) : tr("%1 KiB").arg(size >> 10);
+            ui->comboBoxBlockSize->addItem(text, size);
         }
-
-        mvhd_close(vhd);
+        ui->comboBoxBlockSize->setCurrentIndex(ui->comboBoxBlockSize->findData(QCOW2_DEFAULT_CLUSTER_SIZE));
+    } else {
+        ui->labelBlockSize->setText(tr("Block Size:"));
+        ui->comboBoxBlockSize->addItem(tr("Large blocks (2 MB)"), HDD_VHD_BLOCK_LARGE);
+        ui->comboBoxBlockSize->addItem(tr("Small blocks (512 KB)"), HDD_VHD_BLOCK_SMALL);
     }
+}
 
-    return _86box_geometry;
+/* An existing QCOW2 image whose parent is not where the image says: offer
+   to point it at the parent's new place. */
+bool
+HarddiskDialog::relinkQcow2Parent(const QByteArray &fileName)
+{
+    char stored[1280] = "";
+    hdd_image_qcow2_backing_name(fileName.constData(), stored, sizeof(stored));
+
+    if (QMessageBox::question(this, tr("Parent image not found"),
+                              tr("The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?")
+                                  .arg(QString::fromUtf8(stored)))
+        != QMessageBox::Yes)
+        return false;
+
+    const QString parent = QFileDialog::getOpenFileName(
+        this, tr("Select the parent image"), QFileInfo(QString::fromUtf8(fileName)).absolutePath(),
+        tr("Hard disk images") % util::DlgFilter({ "qcow2", "qcow", "img", "vhd" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+    if (parent.isEmpty())
+        return false;
+
+    const int res = hdd_image_qcow2_relink(fileName.constData(), parent.toUtf8().constData());
+    if (res != HDD_IMAGE_OK) {
+        QMessageBox::critical(this, tr("Unable to write file"),
+                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A QCOW2 image needs a QCOW2, VHD or raw parent image.")
+                                                                 : tr("Could not change the parent image."));
+        return false;
+    }
+    return true;
+}
+
+static void
+qt_hdd_progress_cb(int percent, void *priv)
+{
+    auto *dlg = static_cast<HarddiskDialog *>(priv);
+    emit dlg->fileProgress(percent);
 }
 
 void
 HarddiskDialog::onCreateNewFile()
 {
-    auto fileName = ui->fileField->fileName();
+    auto       fileName     = ui->fileField->fileName();
     QByteArray fileNameUtf8 = fileName.toUtf8();
 
     /* Check if this is a block device - if so, handle it as "existing" disk */
     if (plat_is_block_device(fileNameUtf8.data())) {
-        int64_t dev_size = plat_get_block_device_size(fileNameUtf8.data());
-        if (dev_size <= 0) {
+        hdd_image_info_t info = {};
+        if (hdd_image_probe(fileNameUtf8.data(), &info) != HDD_IMAGE_OK) {
             QMessageBox::critical(this, tr("Unable to read device"), tr("Could not determine block device size. Make sure you have permission to access this device."));
             return;
         }
 
-        uint64_t size = static_cast<uint64_t>(dev_size);
-
-        /* Calculate geometry from size */
-        uint32_t sectors = 63;
-        uint32_t heads   = 16;
-        uint32_t cylinders = ((size >> 9) / heads) / sectors;
-
-        if (cylinders > max_cylinders) {
+        if (info.cylinders > max_cylinders) {
             QMessageBox::critical(this, tr("Device too large"), tr("Block device is too large to be used as a hard disk."));
             return;
         }
 
-        cylinders_ = cylinders;
-        heads_     = heads;
-        sectors_   = sectors;
+        cylinders_ = info.cylinders;
+        heads_     = info.heads;
+        sectors_   = info.spt;
 
-        ui->lineEditCylinders->setText(QString::number(cylinders));
-        ui->lineEditHeads->setText(QString::number(heads));
-        ui->lineEditSectors->setText(QString::number(sectors));
-        ui->lineEditSize->setText(QString::number(size >> 20));
+        ui->lineEditCylinders->setText(QString::number(cylinders_));
+        ui->lineEditHeads->setText(QString::number(heads_));
+        ui->lineEditSectors->setText(QString::number(sectors_));
+        ui->lineEditSize->setText(QString::number(info.size_bytes >> 20));
 
         QMessageBox::information(this, tr("Block device detected"),
-            tr("Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors")
-            .arg(fileName)
-            .arg(size >> 20)
-            .arg(cylinders)
-            .arg(heads)
-            .arg(sectors));
+                                 tr("Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors")
+                                     .arg(fileName)
+                                     .arg(info.size_bytes >> 20)
+                                     .arg(cylinders_)
+                                     .arg(heads_)
+                                     .arg(sectors_));
 
         setResult(QDialog::Accepted);
         return;
@@ -391,16 +370,17 @@ HarddiskDialog::onCreateNewFile()
 
     ui->progressBar->setEnabled(true);
     setResult(QDialog::Rejected);
-    uint32_t sector_size = 512;
-    quint64  size        = (static_cast<uint64_t>(cylinders_) * static_cast<uint64_t>(heads_) * static_cast<uint64_t>(sectors_) * static_cast<uint64_t>(sector_size));
-    if (size > 0x1FFFFFFE00LL) {
+    const int      img_format  = imageFormat();
+    const uint32_t sector_size = sectorSize();
+    const quint64  size        = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sector_size;
+    if (!isDifferencingFormat(img_format) && size > 0x1FFFFFFE00LL) {
         QMessageBox::critical(this, tr("Disk image too large"), tr("Disk images cannot be larger than 127 GB."));
         return;
     }
-
-    int      img_format = ui->comboBoxFormat->currentIndex();
-    uint32_t zero       = 0;
-    uint32_t base       = 0x1000;
+    if (img_format == IMG_FMT_HDI && size >= 0x100000000LL) {
+        QMessageBox::critical(this, tr("Disk image too large"), tr("HDI disk images cannot be larger than 4 GB."));
+        return;
+    }
 
     QString expectedSuffix;
     switch (img_format) {
@@ -415,6 +395,10 @@ HarddiskDialog::onCreateNewFile()
         case IMG_FMT_VHD_DIFF:
             expectedSuffix = "vhd";
             break;
+        case IMG_FMT_QCOW2:
+        case IMG_FMT_QCOW2_DIFF:
+            expectedSuffix = "qcow2";
+            break;
     }
     if (!expectedSuffix.isEmpty()) {
         QFileInfo fileInfo(fileName);
@@ -426,164 +410,98 @@ HarddiskDialog::onCreateNewFile()
     QFileInfo fi(fileName);
     fileName = (fi.isRelative() && !fi.filePath().isEmpty()) ? usr_path + fi.filePath() : fi.filePath();
     ui->fileField->setFileName(fileName);
+    fileNameUtf8 = fileName.toUtf8();
 
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Unable to write file"), tr("Failed to write the disk image.") % QChar(' ') % tr("Make sure the file is being saved to a writable directory."));
+    QByteArray vhdParentUtf8;
+    if (img_format == IMG_FMT_VHD_DIFF) {
+        QString vhdParent = QFileDialog::getOpenFileName(
+            this,
+            tr("Select the parent VHD"),
+            QString(),
+            tr("VHD files") % util::DlgFilter({ "vhd" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+
+        if (vhdParent.isEmpty())
+            return;
+        vhdParentUtf8 = vhdParent.toUtf8();
+    } else if (img_format == IMG_FMT_QCOW2_DIFF) {
+        /* A QCOW2 image can sit on top of a QCOW2, VHD or raw image. */
+        QString vhdParent = QFileDialog::getOpenFileName(
+            this,
+            tr("Select the parent image"),
+            QString(),
+            tr("QCOW2, VHD and raw images") % util::DlgFilter({ "qcow2", "qcow", "vhd", "img" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+
+        if (vhdParent.isEmpty())
+            return;
+        vhdParentUtf8 = vhdParent.toUtf8();
+    }
+
+    const bool hasProgress = (img_format == IMG_FMT_RAW) || (img_format == IMG_FMT_HDI) || (img_format == IMG_FMT_HDX) || (img_format == IMG_FMT_VHD_FIXED);
+    if (hasProgress) {
+        connect(this, &HarddiskDialog::fileProgress, this, [this](int value) {
+            ui->progressBar->setValue(value);
+            QApplication::processEvents();
+        });
+        ui->progressBar->setVisible(true);
+    }
+
+    hdd_image_create_params_t params = {};
+    params.path          = fileNameUtf8.constData();
+    params.format        = img_format;
+    params.cylinders     = cylinders_;
+    params.heads         = heads_;
+    params.spt           = sectors_;
+    params.sector_size   = sector_size;
+    if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
+        params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
+        params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
+        params.qcow2_preallocate  = checkQcow2Preallocate->isChecked() ? 1 : 0;
+        params.qcow2_version      = checkQcow2Version2->isChecked() ? 2 : 0;
+    } else
+        params.vhd_blocksize = (ui->comboBoxBlockSize->currentIndex() == 0) ? HDD_VHD_BLOCK_LARGE : HDD_VHD_BLOCK_SMALL;
+    params.vhd_parent    = vhdParentUtf8.isEmpty() ? nullptr : vhdParentUtf8.constData();
+    params.progress_cb   = hasProgress ? qt_hdd_progress_cb : nullptr;
+    params.progress_priv = hasProgress ? this : nullptr;
+
+    const int res = hdd_image_create(&params);
+    if (res != HDD_IMAGE_OK) {
+        if (res == HDD_IMAGE_ERR_TOO_LARGE)
+            QMessageBox::critical(this, tr("Disk image too large"),
+                                  img_format == IMG_FMT_HDI ? tr("HDI disk images cannot be larger than 4 GB.") : tr("Disk images cannot be larger than 127 GB."));
+        else if ((img_format == IMG_FMT_QCOW2_DIFF) && (res == HDD_IMAGE_ERR_UNSUPPORTED))
+            QMessageBox::critical(this, tr("Unsupported parent image"), tr("A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."));
+        else if ((img_format == IMG_FMT_QCOW2_DIFF) && (res == HDD_IMAGE_ERR_OPEN))
+            QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the parent image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
+        else
+            QMessageBox::critical(this, tr("Unable to write file"),
+                                  tr("Failed to write the disk image.") % QChar(' ') % tr("Make sure the file is being saved to a writable directory."));
         return;
     }
 
-    if (img_format == IMG_FMT_HDI) { /* HDI file */
-        QDataStream stream(&file);
-        stream.setByteOrder(QDataStream::LittleEndian);
-        if (size >= 0x100000000LL) {
-            QMessageBox::critical(this, tr("Disk image too large"), tr("HDI disk images cannot be larger than 4 GB."));
-            return;
-        }
-        uint32_t s = static_cast<uint32_t>(size);
-        stream << zero;        /* 00000000: Zero/unknown */
-        stream << zero;        /* 00000004: Zero/unknown */
-        stream << base;        /* 00000008: Offset at which data starts */
-        stream << s;           /* 0000000C: Full size of the data (32-bit) */
-        stream << sector_size; /* 00000010: Sector size in bytes */
-        stream << sectors_;    /* 00000014: Sectors per cylinder */
-        stream << heads_;      /* 00000018: Heads per cylinder */
-        stream << cylinders_;  /* 0000001C: Cylinders */
-
-        for (int i = 0; i < 0x3f8; i++) {
-            stream << zero;
-        }
-    } else if (img_format == IMG_FMT_HDX) { /* HDX file */
-        QDataStream stream(&file);
-        stream.setByteOrder(QDataStream::LittleEndian);
-        quint64 signature = 0xD778A82044445459;
-        stream << signature;                      /* 00000000: Signature */
-        stream << size;                           /* 00000008: Full size of the data (64-bit) */
-        stream << sector_size;                    /* 00000010: Sector size in bytes */
-        stream << sectors_;                       /* 00000014: Sectors per cylinder */
-        stream << heads_;                         /* 00000018: Heads per cylinder */
-        stream << cylinders_;                     /* 0000001C: Cylinders */
-        stream << zero;                           /* 00000020: [Translation] Sectors per cylinder */
-        stream << zero;                           /* 00000004: [Translation] Heads per cylinder */
-    } else if (img_format >= IMG_FMT_VHD_FIXED) { /* VHD file */
-        file.close();
-
-        _86BoxGeom _86box_geometry {};
-        int        block_size = ui->comboBoxBlockSize->currentIndex() == 0 ? MVHD_BLOCK_LARGE : MVHD_BLOCK_SMALL;
-        switch (img_format) {
-            case IMG_FMT_VHD_FIXED:
-                {
-                    connect(this, &HarddiskDialog::fileProgress, this, [this](int value) { ui->progressBar->setValue(value); QApplication::processEvents(); });
-                    ui->progressBar->setVisible(true);
-                    [&_86box_geometry, fileName, this] {
-                        _86box_geometry = create_drive_vhd_fixed(fileName, this, cylinders_, heads_, sectors_);
-                    }();
-                }
-                break;
-            case IMG_FMT_VHD_DYNAMIC:
-                _86box_geometry = create_drive_vhd_dynamic(fileName, cylinders_, heads_, sectors_, block_size);
-                break;
-            case IMG_FMT_VHD_DIFF:
-                QString vhdParent = QFileDialog::getOpenFileName(
-                    this,
-                    tr("Select the parent VHD"),
-                    QString(),
-                    tr("VHD files") % util::DlgFilter({ "vhd" }) % tr("All files") % util::DlgFilter({ "*" }, true));
-
-                if (vhdParent.isEmpty()) {
-                    return;
-                }
-                _86box_geometry = create_drive_vhd_diff(fileName, vhdParent, block_size);
-                break;
-        }
-
-        if (_86box_geometry.cyl == 0 && _86box_geometry.heads == 0 && _86box_geometry.spt == 0) {
-            QMessageBox::critical(this, tr("Unable to write file"), tr("Failed to write the disk image.") % QChar(' ') % tr("Make sure the file is being saved to a writable directory."));
-            return;
-        } else if (img_format != IMG_FMT_VHD_DIFF) {
-            QMessageBox::information(this, tr("Disk image created"), tr("The disk image has been successfully created.") % QStringLiteral("\n\n") % tr("Remember to partition and format the newly-created drive."));
-        }
-
-        ui->lineEditCylinders->setText(QString::number(_86box_geometry.cyl));
-        ui->lineEditHeads->setText(QString::number(_86box_geometry.heads));
-        ui->lineEditSectors->setText(QString::number(_86box_geometry.spt));
-        cylinders_ = _86box_geometry.cyl;
-        heads_     = _86box_geometry.heads;
-        sectors_   = _86box_geometry.spt;
-        setResult(QDialog::Accepted);
-
-        return;
+    if ((img_format == IMG_FMT_VHD_FIXED) || (img_format == IMG_FMT_VHD_DYNAMIC) || isDifferencingFormat(img_format)) {
+        ui->lineEditCylinders->setText(QString::number(params.cylinders));
+        ui->lineEditHeads->setText(QString::number(params.heads));
+        ui->lineEditSectors->setText(QString::number(params.spt));
+        cylinders_ = params.cylinders;
+        heads_     = params.heads;
+        sectors_   = params.spt;
     }
 
-    // formats 0, 1 and 2
-#ifndef __unix__
-    connect(this, &HarddiskDialog::fileProgress, this, [this](int value) { ui->progressBar->setValue(value); QApplication::processEvents(); });
-    ui->progressBar->setVisible(true);
-    [size, &file, this] {
-        QDataStream stream(&file);
-        stream.setByteOrder(QDataStream::LittleEndian);
-
-        QByteArray buf(1048576, 0);
-        uint64_t   mibBlocks = size >> 20;
-        uint64_t   restBlock = size & 0xfffff;
-
-        if (restBlock) {
-            stream.writeRawData(buf.data(), restBlock);
-        }
-
-        if (mibBlocks) {
-            for (uint64_t i = 0; i < mibBlocks; ++i) {
-                stream.writeRawData(buf.data(), buf.size());
-                emit fileProgress(static_cast<int>((i * 100) / mibBlocks));
-            }
-        }
-        emit fileProgress(100);
-    }();
-#else
-    int ret = ftruncate(file.handle(), (size_t) size);
-
-    if (ret) {
-        QMessageBox::critical(this, tr("Unable to write file"), tr("Failed to write the disk image.") % QChar(' ') % tr("Make sure the file is being saved to a writable directory."));
-    }
-#endif
-
-    QMessageBox::information(this, tr("Disk image created"), tr("The disk image has been successfully created.") % QStringLiteral("\n\n") % tr("Remember to partition and format the newly-created drive."));
+    if (!isDifferencingFormat(img_format))
+        QMessageBox::information(this, tr("Disk image created"), tr("The disk image has been successfully created.") % QStringLiteral("\n\n") % tr("Remember to partition and format the newly-created drive."));
     setResult(QDialog::Accepted);
-}
-
-static void
-adjust_vhd_geometry_for_86box(MVHDGeom *vhd_geometry, _86BoxGeom *_86box_geometry)
-{
-    if (vhd_geometry->spt <= 63) {
-        _86box_geometry->cyl   = vhd_geometry->cyl;
-        _86box_geometry->heads = vhd_geometry->heads;
-        _86box_geometry->spt   = vhd_geometry->spt;
-        return;
-    }
-
-    int desired_sectors = vhd_geometry->cyl * vhd_geometry->heads * vhd_geometry->spt;
-    if (desired_sectors > 267321600)
-        desired_sectors = 267321600;
-
-    int remainder = desired_sectors % 85680; /* 8560 is the LCM of 1008 (63*16) and 4080 (255*16) */
-    if (remainder > 0)
-        desired_sectors -= remainder;
-
-    _86box_geometry->cyl   = desired_sectors / (16 * 63);
-    _86box_geometry->heads = 16;
-    _86box_geometry->spt   = 63;
 }
 
 void
 HarddiskDialog::recalcSelection()
 {
-    int selection = 127;
-    for (int i = 0; i < 127; i++) {
+    int selection = HDD_TABLE_COUNT;
+    for (int i = 0; i < HDD_TABLE_COUNT; i++) {
         if ((cylinders_ == hdd_table[i][0]) && (heads_ == hdd_table[i][1]) && (sectors_ == hdd_table[i][2]))
             selection = i;
     }
-    if ((selection == 127) && (heads_ == 16) && (sectors_ == 63)) {
-        selection = 128;
+    if ((selection == HDD_TABLE_COUNT) && (heads_ == 16) && (sectors_ == 63)) {
+        selection = HDD_TABLE_COUNT + 1;
     }
     ui->comboBoxType->setCurrentIndex(selection);
 }
@@ -591,144 +509,69 @@ HarddiskDialog::recalcSelection()
 void
 HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
 {
-    QByteArray fileNameUtf8 = fileName.toUtf8();
-
-    uint64_t size        = 0;
-    uint32_t sector_size = 0;
-    uint32_t sectors     = 0;
-    uint32_t heads       = 0;
-    uint32_t cylinders   = 0;
-    int      vhd_error   = 0;
+    QByteArray       fileNameUtf8 = fileName.toUtf8();
+    hdd_image_info_t info         = {};
 
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
 
-    /* Check if this is a block device FIRST - QFile may not handle them properly */
-    if (plat_is_block_device(fileNameUtf8.data())) {
-        int64_t dev_size = plat_get_block_device_size(fileNameUtf8.data());
-        if (dev_size <= 0) {
-            if (!precheck) {
-                QMessageBox::critical(this, tr("Unable to read device"),
-                    tr("Could not determine block device size. Make sure you have permission to access this device."));
-            }
-            return;
-        }
-        size = static_cast<uint64_t>(dev_size);
-
-        /* Use standard geometry for large drives */
-        sectors = 63;
-        heads   = 16;
-        cylinders = ((size >> 9) / heads) / sectors;
-
-        if ((sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders)) {
-            QMessageBox::critical(this, tr("Device too large"), tr("Block device is too large to be used as a hard disk."));
-            return;
-        }
-
-        heads_     = heads;
-        sectors_   = sectors;
-        cylinders_ = cylinders;
-        ui->lineEditCylinders->setText(QString::number(cylinders));
-        ui->lineEditHeads->setText(QString::number(heads));
-        ui->lineEditSectors->setText(QString::number(sectors));
-        ui->lineEditSize->setText(QString::number(size >> 20));
-        recalcSelection();
-
-        ui->lineEditCylinders->setEnabled(true);
-        ui->lineEditHeads->setEnabled(true);
-        ui->lineEditSectors->setEnabled(true);
-        ui->lineEditSize->setEnabled(true);
-        ui->comboBoxType->setEnabled(true);
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
-        return;
-    }
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::ReadOnly)) {
-        // No message box during precheck (performed when the file input loses focus and this function is called)
-        // If precheck is false, the file has been chosen from a file dialog and the alert should display.
-        if (!precheck) {
-            QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
-        }
-        return;
-    }
-
-    QFileInfo fi(file);
-    if (image_is_hdi(fileNameUtf8.data()) || image_is_hdx(fileNameUtf8.data(), 1)) {
-        file.seek(0x10);
-        QDataStream stream(&file);
-        stream.setByteOrder(QDataStream::LittleEndian);
-        stream >> sector_size;
-        if (sector_size != 512) {
-            QMessageBox::critical(this, tr("Unsupported disk image"), tr("HDI or HDX images with a sector size other than 512 are not supported."));
-            return;
-        }
-
-        sectors = heads = cylinders = 0;
-        stream >> sectors;
-        stream >> heads;
-        stream >> cylinders;
-    } else if (image_is_vhd(fileNameUtf8.data(), 1)) {
-        MVHDMeta *vhd = mvhd_open(fileNameUtf8.data(), 0, &vhd_error);
-        if (vhd == nullptr) {
-            QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
-            return;
-        } else if (vhd_error == MVHD_ERR_TIMESTAMP) {
-            QMessageBox::StandardButton btn = QMessageBox::warning(this, tr("Parent and child disk timestamps do not match"), tr("Parent and child disk timestamps do not match. This could mean that the parent image was modified after the differencing image was created.\n\nIt can also happen if the image files were moved or copied, or by a bug in the program that created this disk.\n\nDo you want to fix the timestamps?"), QMessageBox::Yes | QMessageBox::No);
-            if (btn == QMessageBox::Yes) {
-                int ts_res = mvhd_diff_update_par_timestamp(vhd, &vhd_error);
-                if (ts_res != 0) {
-                    QMessageBox::critical(this, tr("Error"), tr("Could not fix VHD timestamp"));
-                    mvhd_close(vhd);
-                    return;
-                }
-            } else {
-                mvhd_close(vhd);
+    int res = hdd_image_probe(fileNameUtf8.constData(), &info);
+    if (res == HDD_IMAGE_ERR_VHD_TIMESTAMP) {
+        QMessageBox::StandardButton btn = QMessageBox::warning(this, tr("Parent and child disk timestamps do not match"), tr("Parent and child disk timestamps do not match. This could mean that the parent image was modified after the differencing image was created.\n\nIt can also happen if the image files were moved or copied, or by a bug in the program that created this disk.\n\nDo you want to fix the timestamps?"), QMessageBox::Yes | QMessageBox::No);
+        if (btn == QMessageBox::Yes) {
+            if (hdd_image_fix_vhd_timestamp(fileNameUtf8.constData()) != HDD_IMAGE_OK) {
+                QMessageBox::critical(this, tr("Error"), tr("Could not fix VHD timestamp."));
                 return;
             }
-        }
-
-        MVHDGeom   vhd_geom = mvhd_get_geometry(vhd);
-        _86BoxGeom _86box_geom;
-        adjust_vhd_geometry_for_86box(&vhd_geom, &_86box_geom);
-        cylinders = _86box_geom.cyl;
-        heads     = _86box_geom.heads;
-        sectors   = _86box_geom.spt;
-        size      = static_cast<uint64_t>(cylinders * heads * sectors * 512);
-        mvhd_close(vhd);
-    } else {
-        size = file.size();
-        if (((size % 17) == 0) && (size <= 142606336)) {
-            sectors = 17;
-            if (size <= 26738688)
-                heads = 4;
-            else if (((size % 3072) == 0) && (size <= 53477376))
-                heads = 6;
-            else {
-                uint32_t i;
-                for (i = 5; i < 16; i++) {
-                    if (((size % (i << 9)) == 0) && (size <= ((i * 17) << 19)))
-                        break;
-                    if (i == 5)
-                        i++;
-                }
-                heads = i;
-            }
+            res = hdd_image_probe(fileNameUtf8.constData(), &info);
         } else {
-            sectors = 63;
-            heads   = 16;
+            return;
         }
-
-        cylinders = ((size >> 9) / heads) / sectors;
     }
 
-    if ((sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders)) {
+    if ((res == HDD_IMAGE_ERR_BACKING) && !precheck && relinkQcow2Parent(fileNameUtf8))
+        res = hdd_image_probe(fileNameUtf8.constData(), &info);
+
+    if (res != HDD_IMAGE_OK) {
+        if (res == HDD_IMAGE_ERR_BACKING) {
+            if (!precheck)
+                QMessageBox::critical(this, tr("Unable to read file"), tr("The parent image of this disk image cannot be read."));
+        } else if (plat_is_block_device(fileNameUtf8.constData())) {
+            if (!precheck) {
+                QMessageBox::critical(this, tr("Unable to read device"),
+                                      tr("Could not determine block device size. Make sure you have permission to access this device."));
+            }
+        } else if (res == HDD_IMAGE_ERR_UNSUPPORTED || res == HDD_IMAGE_ERR_TRUNCATED) {
+            QMessageBox::critical(this, tr("Unsupported disk image"), tr("Invalid disk image header or unsupported sector size."));
+        } else if (!precheck) {
+            QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
+        }
+        return;
+    }
+
+    const uint32_t sector_size = info.sector_size;
+    const uint32_t sectors     = info.spt;
+    const uint32_t heads       = info.heads;
+    const uint32_t cylinders   = info.cylinders;
+
+    if (info.is_block_device && ((sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders))) {
+        QMessageBox::critical(this, tr("Device too large"), tr("Block device is too large to be used as a hard disk."));
+        return;
+    }
+
+    if (sector_size == 256 && (info.type == HDD_IMAGE_HDI || info.type == HDD_IMAGE_NHD)) {
+        const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
+        if (sasiIndex >= 0)
+            ui->comboBoxBus->setCurrentIndex(sasiIndex);
+    }
+    if (!sectors || !heads || !cylinders || (sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders)) {
         QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
         return;
     }
 
-    heads_     = heads;
-    sectors_   = sectors;
-    cylinders_ = cylinders;
+    heads_              = heads;
+    sectors_            = sectors;
+    cylinders_          = cylinders;
+    existingSectorSize_ = sector_size ? sector_size : 512u;
     ui->lineEditCylinders->setText(QString::number(cylinders));
     ui->lineEditHeads->setText(QString::number(heads));
     ui->lineEditSectors->setText(QString::number(sectors));
@@ -743,13 +586,28 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
 }
 
+uint32_t
+HarddiskDialog::sectorSize() const
+{
+    if (existingImageDialog)
+        return existingSectorSize_;
+
+    return (bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) ? 256u : 512u;
+}
+
 void
 HarddiskDialog::recalcSize()
 {
-    if (disallowSizeModifications)
+    if (disallowSizeModifications || (!existingImageDialog && isDifferencingFormat(imageFormat())))
         return;
-    uint64_t size = (static_cast<uint64_t>(cylinders_) * static_cast<uint64_t>(heads_) * static_cast<uint64_t>(sectors_)) << 9;
-    ui->lineEditSize->setText(QString::number(size >> 20));
+    const uint32_t sector_size = sectorSize();
+    const uint64_t size = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sector_size;
+    /* SASI drive geometries are just below their nominal size in MiB;
+     * truncating 5 MB to "4 MB" makes the selected class misleading. */
+    const uint64_t shownMiB = (!existingImageDialog && sector_size == 256u)
+        ? (size + 0xfffffu) >> 20
+        : size >> 20;
+    ui->lineEditSize->setText(QString::number(shownMiB));
 }
 
 bool
@@ -809,6 +667,35 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             max_heads     = 15;
             max_cylinders = 2047;
             break;
+        case HDD_BUS_SASI:
+            if (existingImageDialog) {
+                /* Existing SASI attachments may be 256-byte images with
+                 * alternate cylinders (up to 665) or 512-byte HDI/NHD images
+                 * destined for automatic SASI import. */
+                max_sectors   = 255;
+                max_heads     = 255;
+                max_cylinders = 266305;
+            } else {
+                max_sectors   = 33;
+                max_heads     = 8;
+                max_cylinders = 665;
+                /* Start new PC-9801-27 media with its 5 MB user geometry.
+                 * A SASI HDI stores 256-byte sectors and travels between
+                 * emulators without a private 512-byte translation. */
+                ui->comboBoxType->setCurrentIndex(HDD_TABLE_COUNT);
+                cylinders_ = 153;
+                heads_     = 4;
+                sectors_   = 33;
+                ui->lineEditCylinders->setText(QString::number(cylinders_));
+                ui->lineEditHeads->setText(QString::number(heads_));
+                ui->lineEditSectors->setText(QString::number(sectors_));
+                if (imageFormat() == DEFAULT_DISK_FORMAT) {
+                    setImageFormat(IMG_FMT_HDI);
+                    /* Remember this after the format change clears it. */
+                    restoreDefaultFormatAfterSasi = true;
+                }
+            }
+            break;
         case HDD_BUS_XTA:
             max_sectors   = 63;
             max_heads     = 16;
@@ -837,6 +724,13 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
     checkAndAdjustHeads();
     checkAndAdjustSectors();
 
+    if (!existingImageDialog) {
+        if (bus() != HDD_BUS_SASI && restoreDefaultFormatAfterSasi)
+            setImageFormat(DEFAULT_DISK_FORMAT);
+        else
+            recalcSize();
+    }
+
     if (ui->lineEditCylinders->validator() != nullptr) {
         delete ui->lineEditCylinders->validator();
     }
@@ -851,37 +745,67 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
     ui->lineEditHeads->setValidator(new QIntValidator(1, max_heads, this));
     ui->lineEditSectors->setValidator(new QIntValidator(1, max_sectors, this));
 
-    Harddrives::populateBusChannels(ui->comboBoxChannel->model(), ui->comboBoxBus->currentData().toInt(), Harddrives::busTrackClass, Harddrives::LptBridgesHdd);
-    Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, ui->comboBoxBus->currentData().toInt());
+    {
+        const QSignalBlocker blocker(ui->comboBoxChannel);
+        Harddrives::populateBusChannels(ui->comboBoxChannel->model(), ui->comboBoxBus->currentData().toInt(), Harddrives::busTrackClass, Harddrives::LptBridgesHdd);
 
-    switch (ui->comboBoxBus->currentData().toInt()) {
-        case HDD_BUS_MFM:
-            chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
-            break;
-        case HDD_BUS_XTA:
-            chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());
-            break;
-        case HDD_BUS_ESDI:
-            chanIdx = (Harddrives::busTrackClass->next_free_esdi_channel());
-            break;
-        case HDD_BUS_ATAPI:
-        case HDD_BUS_IDE:
-            chanIdx = (Harddrives::busTrackClass->next_free_ide_channel());
-            break;
-        case HDD_BUS_SCSI:
-            chanIdx = (Harddrives::busTrackClass->next_free_scsi_id());
-            break;
-        case HDD_BUS_LPT:
-            /* The port's first entry: the OnSpec 90c26. */
-            chanIdx = (Harddrives::busTrackClass->next_free_lpt_port());
-            if (chanIdx != 0xFF)
-                chanIdx *= HDD_LPT_BRIDGES;
-            break;
+        switch (ui->comboBoxBus->currentData().toInt()) {
+            case HDD_BUS_MFM:
+                chanIdx = (Harddrives::busTrackClass->next_free_mfm_channel());
+                break;
+            case HDD_BUS_SASI:
+                chanIdx = (Harddrives::busTrackClass->next_free_sasi_channel());
+                break;
+            case HDD_BUS_XTA:
+                chanIdx = (Harddrives::busTrackClass->next_free_xta_channel());
+                break;
+            case HDD_BUS_ESDI:
+                chanIdx = (Harddrives::busTrackClass->next_free_esdi_channel());
+                break;
+            case HDD_BUS_ATAPI:
+            case HDD_BUS_IDE:
+                chanIdx = (Harddrives::busTrackClass->next_free_ide_channel());
+                break;
+            case HDD_BUS_SCSI:
+                chanIdx = (Harddrives::busTrackClass->next_free_scsi_id());
+                break;
+            case HDD_BUS_LPT:
+                /* The port's first entry: the OnSpec 90c26. */
+                chanIdx = (Harddrives::busTrackClass->next_free_lpt_port());
+                if (chanIdx != 0xFF)
+                    chanIdx *= HDD_LPT_BRIDGES;
+                break;
+        }
+
+        if (chanIdx == 0xFF)
+            chanIdx = 0;
+        ui->comboBoxChannel->setCurrentIndex(chanIdx);
     }
 
-    if (chanIdx == 0xFF)
-        chanIdx = 0;
-    ui->comboBoxChannel->setCurrentIndex(chanIdx);
+    refreshSpeeds();
+}
+
+void
+HarddiskDialog::refreshSpeeds()
+{
+    const QSignalBlocker blocker(ui->comboBoxSpeed);
+    const uint32_t       prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
+    const int            curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
+
+    Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, bus(), curChan);
+
+    auto *model = ui->comboBoxSpeed->model();
+    auto  match = model->match(model->index(0, 0), Qt::UserRole, prevSpeed);
+    ui->comboBoxSpeed->setCurrentIndex(match.isEmpty() ? 0 : match.first().row());
+}
+
+void
+HarddiskDialog::on_comboBoxChannel_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    refreshSpeeds();
 }
 
 void
@@ -889,8 +813,34 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
 {
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
-    /* This is needed to ensure VHD standard compliance. */
-    hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);
+    if (!existingImageDialog && bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) {
+        /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
+         * Keep a newly made SASI HDI on one of them instead of calculating
+         * a PC/AT CHS. */
+        if (size <= 5) {
+            cylinders_ = 153u;
+            heads_     = 4u;
+        } else if (size <= 10) {
+            cylinders_ = 310u;
+            heads_     = 4u;
+        } else if (size <= 15) {
+            cylinders_ = 310u;
+            heads_     = 6u;
+        } else if (size <= 20) {
+            cylinders_ = 310u;
+            heads_     = 8u;
+        } else if (size <= 30) {
+            cylinders_ = 615u;
+            heads_     = 6u;
+        } else {
+            cylinders_ = 615u;
+            heads_     = 8u;
+        }
+        sectors_ = 33u;
+    } else {
+        /* This is needed to ensure VHD standard compliance. */
+        hdd_image_calc_chs(&cylinders_, &heads_, &sectors_, size);
+    }
     ui->lineEditCylinders->setText(QString::number(cylinders_));
     ui->lineEditHeads->setText(QString::number(heads_));
     ui->lineEditSectors->setText(QString::number(sectors_));
@@ -940,7 +890,7 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
         return;
     }
 
-    if ((index != 127) && (index != 128)) {
+    if ((index != HDD_TABLE_COUNT) && (index != HDD_TABLE_COUNT + 1)) {
         cylinders_ = hdd_table[index][0];
         heads_     = hdd_table[index][1];
         sectors_   = hdd_table[index][2];
@@ -948,7 +898,7 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
         ui->lineEditHeads->setText(QString::number(heads_));
         ui->lineEditSectors->setText(QString::number(sectors_));
         recalcSize();
-    } else if (index == 128) {
+    } else if (index == HDD_TABLE_COUNT + 1) {
         heads_   = 16;
         sectors_ = 63;
         ui->lineEditHeads->setText(QString::number(heads_));
@@ -959,6 +909,33 @@ HarddiskDialog::on_comboBoxType_currentIndexChanged(int index)
     checkAndAdjustCylinders();
     checkAndAdjustHeads();
     checkAndAdjustSectors();
+}
+
+void
+HarddiskDialog::on_comboBoxSpeed_currentIndexChanged(int index)
+{
+    if (existingImageDialog || (index < 0)) {
+        return;
+    }
+
+    const int      preset = ui->comboBoxSpeed->itemData(index).toInt();
+    const uint32_t tracks = hdd_preset_get_tracks(preset);
+    if (!tracks)
+        return;
+
+    cylinders_ = tracks;
+    heads_     = hdd_preset_get_hpc(preset);
+    sectors_   = hdd_preset_get_spt(preset);
+
+    ui->lineEditCylinders->setText(QString::number(cylinders_));
+    ui->lineEditHeads->setText(QString::number(heads_));
+    ui->lineEditSectors->setText(QString::number(sectors_));
+    recalcSize();
+
+    checkAndAdjustCylinders();
+    checkAndAdjustHeads();
+    checkAndAdjustSectors();
+    recalcSelection();
 }
 
 void

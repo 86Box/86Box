@@ -23,10 +23,13 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/mem.h>
 #include <86box/machine.h>
 #include <86box/cartridge.h>
+#include <86box/media.h>
+#include <86box/runctl.h>
 
 typedef struct cart_t {
     uint8_t *buf;
@@ -34,13 +37,13 @@ typedef struct cart_t {
     uint32_t size;
 } cart_t;
 
-char  cart_fns[2][MAX_IMAGE_PATH_LEN];
-char *cart_image_history[2][CART_IMAGE_HISTORY];
+char  cart_fns[CART_NUM][MAX_IMAGE_PATH_LEN];
+char *cart_image_history[CART_NUM][CART_IMAGE_HISTORY];
 
-static cart_t carts[2];
+static cart_t carts[CART_NUM];
 
-static mem_mapping_t cart_mappings[2];
-static uint8_t       cart_mapping_registered[2];
+static mem_mapping_t cart_mappings[CART_NUM];
+static uint8_t       cart_mapping_registered[CART_NUM];
 
 #ifdef ENABLE_CARTRIDGE_LOG
 int cartridge_do_log = ENABLE_CARTRIDGE_LOG;
@@ -71,7 +74,7 @@ cart_read(uint32_t addr, void *priv)
 int
 cart_read_resource(uint32_t address, uint8_t *value)
 {
-    for (unsigned int i = 0; i < 2; i++) {
+    for (unsigned int i = 0; i < CART_NUM; i++) {
         const cart_t *dev = &carts[i];
 
         if (dev->buf && address >= dev->base && address - dev->base < dev->size) {
@@ -172,7 +175,7 @@ fail:
 static void
 cart_load_common(int drive, char *fn, uint8_t hard_reset)
 {
-    if (drive < 0 || drive >= 2 || !fn || !fn[0])
+    if (drive < 0 || drive >= CART_NUM || !fn || !fn[0])
         return;
 
     cartridge_log("Cartridge: loading drive %d with '%s'\n", drive, fn);
@@ -197,7 +200,7 @@ cart_load(int drive, char *fn)
 void
 cart_close(int drive)
 {
-    if (drive < 0 || drive >= 2)
+    if (drive < 0 || drive >= CART_NUM)
         return;
 
     cartridge_log("Cartridge: closing drive %d\n", drive);
@@ -208,19 +211,85 @@ cart_close(int drive)
     resetx86();
 }
 
+int
+cartridge_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
+{
+    char fn[MAX_IMAGE_PATH_LEN];
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        cartridge_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    /* path may be cart_fns[id], which cart_close() clears. */
+    snprintf(fn, sizeof(fn), "%s", path);
+
+    /* Changing a cartridge frees the ROM and resets the CPU. */
+    runctl_sync_pause();
+    cart_close(id);
+    cart_load(id, fn);
+    runctl_sync_resume();
+
+    media_changed(MEDIA_CARTRIDGE, id);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cartridge_eject(const uint8_t id)
+{
+    runctl_sync_pause();
+    cart_close(id);
+    runctl_sync_resume();
+
+    media_changed(MEDIA_CARTRIDGE, id);
+}
+
+static int
+cartridge_media_is_present(UNUSED(const uint8_t id))
+{
+    return machine_has_cartridge(machine) != 0;
+}
+
+static int
+cartridge_media_is_empty(const uint8_t id)
+{
+    return cart_fns[id][0] == 0x00;
+}
+
+static const char *
+cartridge_media_get_path(const uint8_t id)
+{
+    return cart_fns[id];
+}
+
+const media_ops_t cartridge_media_ops = {
+    .count              = CART_NUM,
+    .is_present         = cartridge_media_is_present,
+    .is_empty           = cartridge_media_is_empty,
+    .is_write_protected = NULL,
+    .get_path           = cartridge_media_get_path,
+    .mount              = cartridge_mount,
+    .eject              = cartridge_eject,
+    .reload             = NULL,
+};
+
 void
 cart_reset(void)
 {
     /* mem_reset has already discarded the previous machine's mappings. */
     memset(cart_mapping_registered, 0, sizeof(cart_mapping_registered));
-    cart_image_close(1);
-    cart_image_close(0);
+    for (int i = 0; i < CART_NUM; i++)
+        cart_image_close(i);
 
     if (!machine_has_cartridge(machine))
         return;
 
     if (!machine_is_pcjx(machine)) {
-        for (unsigned int i = 0; i < 2; i++) {
+        for (unsigned int i = 0; i < CART_NUM; i++) {
             mem_mapping_add(&cart_mappings[i], 0xd0000, 0x2000, cart_read, NULL, NULL,
                             NULL, NULL, NULL, NULL, MEM_MAPPING_EXTERNAL, &carts[i]);
             mem_mapping_disable(&cart_mappings[i]);
@@ -228,6 +297,6 @@ cart_reset(void)
         }
     }
 
-    cart_load_common(0, cart_fns[0], 1);
-    cart_load_common(1, cart_fns[1], 1);
+    for (int i = 0; i < CART_NUM; i++)
+        cart_load_common(i, cart_fns[i], 1);
 }

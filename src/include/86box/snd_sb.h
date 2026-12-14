@@ -264,10 +264,31 @@ typedef struct sb_t {
        not on ISA IRQ's (ess_solo1_legacy_irq_attach). */
     void  (*solo1_irq_update)(void *priv, int set);
     void   *solo1_irq_priv;
+
+    /* This card's own backend sources, one per stream class. */
+    void   *src_snd;
+    void   *src_cms;
+    void   *src_music;
+    void   *src_wt;
+    void   *src_dac2;
+
+    /* The mixer playing the line in (sound_line_monitor_add). */
+    void   *line_mon;
+
+    /* The ES188x/ES186x secondary DAC's own source clock and period. */
+    const int *dac2_clock;
+    double     dac2_rate_latch;
+
+    /* SB Pro interface of a Crystal CS4232 or later: it plays through the
+       codec's DAC and its filter, there is no SB Pro output filter. */
+    uint8_t crystal_dac;
+    double  crystal_dac_z[2][2];
 } sb_t;
 
 typedef struct goldfinch_t {
     emu8k_t emu8k;
+
+    void   *src_wt;
 
     uint8_t pnp_rom[512];
 } goldfinch_t;
@@ -285,10 +306,11 @@ extern uint8_t sb_ess_mixer_read(uint16_t addr, void *priv);
 extern void    sb_ess_mixer_reset(sb_t *sb);
 
 extern void sb_get_buffer_sbpro(int32_t *buffer, uint16_t len, void *priv);
-extern void sb_put_buffer_sbpro(int16_t *buffer, int len, void *priv);
+extern void sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv);
 extern void sb_get_music_buffer_sbpro(int32_t *buffer, uint16_t len, void *priv);
 extern void sbpro_filter_cd_audio(int channel, double *buffer, void *priv);
 extern void sb16_awe32_filter_cd_audio(int channel, double *buffer, void *priv);
+extern void sb_line_gain_sbpro(void *priv, double *l, double *r);
 extern void sb_close(void *priv);
 extern void sb_speed_changed(void *priv);
 
@@ -301,7 +323,7 @@ extern void sb_get_music_buffer_ess(int32_t *buffer, uint16_t len, void *priv);
 extern void ess_filter_cd_audio(int channel, double *buffer, void *priv);
 extern void ess_filter_pc_speaker(int channel, double *buffer, void *priv);
 extern void ess_filter_midi(int channel, double *buffer, void *priv);
-extern void ess_put_buffer(int16_t *buffer, int len, void *priv);
+extern void ess_put_buffer(int16_t *host, int16_t *line, int len, void *priv);
 extern void ess_calc_input_gains(void);
 
 extern void   *ess_solo1_legacy_init(void);
@@ -319,6 +341,8 @@ extern uint8_t ess_solo1_legacy_mpu_read(void *priv, uint16_t addr);
 extern void    ess_solo1_legacy_mpu_write(void *priv, uint16_t addr, uint8_t val);
 extern void    ess_solo1_legacy_native_gameport(void *priv, uint16_t addr);
 extern void    ess_solo1_legacy_close(void *priv);
+
+extern void    sb_emu8008_legacy_config(void *priv, uint16_t sb_addr, uint16_t fm_addr, int irq, int dma);
 
 #ifdef EMU_DEVICE_H
 extern const device_t sb_emu8008_legacy_device;

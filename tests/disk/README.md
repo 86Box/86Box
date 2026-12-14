@@ -41,3 +41,87 @@ and loading an existing image whose geometry already matches.
 The Unix branch now passes the absolute length, `full_size + base`, to
 `ftruncate()`, and all three tests pass. Note that the regression only
 exercises the fixed code on Unix builds; on Windows it runs the append path.
+
+`HddImage.GuestFlushSyncsOnlyWithSafeWrites` checks that a guest cache flush
+is a sync point only on a disk with safe writes, and otherwise still hands
+the write to the operating system.
+
+## QCOW2 images
+
+`tests/disk/qcow2_test.cpp` and `tests/disk/qcow2_features_test.cpp` are
+part of the same `hdd_image_tests` binary and share the fixture in
+`tests/disk/qcow2_fixture.hpp`:
+
+```sh
+cmake --build build --target hdd_image_tests
+ctest --test-dir build --output-on-failure -R '^Qcow2'
+```
+
+They compile the production backend (`src/disk/qcow2.c`, `qcow2_open.c`,
+`qcow2_meta.c`, `qcow2_bitmap.c`) and `src/disk/hdd_image.c` and work on
+temporary image files.
+
+`qcow2_test.cpp` (suite `Qcow2`) covers:
+
+- random reads, writes and zeroing against an in-memory model with 512-byte,
+  4 KiB and 64 KiB clusters, before and after reopening;
+- growing the refcount table and moving the L1 table when the image grows;
+- QCOW2 and raw backing files: reads, partial copy-on-write, zeroing over
+  backing data, growing past the backing file, backing loops and remote
+  backing names;
+- header feature handling: encryption, a data file without a name, unknown incompatible bits and invalid subcluster sizes are refused;
+  corrupt images open read-only; dirty images are repaired by writable
+  opens only; autoclear bits are cleared only by writable opens;
+- corrupt mappings: reported instead of followed, and marking the image
+  corrupt and read-only (QEMU's `check -r all` clears the bit once the
+  pointer is fixed); hand-built deflate clusters that decode to a whole
+  cluster or, wrongly, to half of one;
+- the image layer: creating, probing and loading `.qcow2` disks, sector
+  I/O, zeroing, growing for a larger configured geometry, write
+  protection, recreating a missing image on top of its remembered parent,
+  relative parent names, recognizing QCOW2 by extension only,
+  and detaching a disk whose image cannot be opened.
+
+`qcow2_features_test.cpp` (suite `Qcow2Features`) covers:
+
+- internal snapshots made by `qemu-img`: kept intact while the image is
+  written, zeroed, grown and shrunk here (`qemu-img snapshot -a` must
+  still return the snapshot's contents), and counted by reference count
+  rebuilds;
+- rebuilding stale reference counts, also with every write of the rebuild
+  failing in turn, and staying read-only when a count would overflow;
+- subclusters over a backing file and in images made here, with random
+  writes, zeroing and discards against a model;
+- external data files, raw and not, the consent needed for a data file
+  outside the image's directory (and none for probing or describing the
+  image), and a discard over a raw data file's zero cluster;
+- discard (holes in the file once synced, reuse of the freed space,
+  version 2 and 3 behaviour over a backing file), rewriting a compressed
+  image without growing it, and shrinking;
+- freed clusters punched only after a sync point, with and without safe writes,
+  through growth, compressed rewrites, discard and bitmap changes;
+- compressed writes with deflate and zstd;
+- sync points: none for plain writes, at least two for an allocating
+  write in safe-write mode;
+- persistent dirty bitmaps kept up to date, read back independently;
+  added, enabled, disabled, cleared, merged across granularities, resized
+  with the image and removed, also on bitmaps made by `qemu-img`, with
+  every write of a change failing in turn, and checked against QEMU's
+  own copy (`qemu-img convert --bitmaps`); bitmaps left in use can only
+  be removed, and bitmaps whose autoclear bit was cleared by another
+  program are ignored and never freed, even once their clusters are
+  reused;
+- VHD parents made by MiniVHD and by `qemu-img`, commit into QCOW2, raw
+  and VHD parents, and relinking to a moved parent;
+- LUKS and legacy AES images made by `qemu-img` are refused;
+- creation options: version 2, metadata preallocation, reference count
+  widths, subclusters and cluster sizes up to 2 MiB.
+
+When `qemu-img` is found at configure time, every image written by 86Box
+must also pass `qemu-img check` without errors or leaks and read back
+identically through `qemu-img convert`, and QEMU-made images (compressed,
+every refcount width, snapshots, version 2, backing chains, subclusters,
+data files, with bitmaps) must read back identically. Tests that need
+`qemu-io` (dirty images) also need it found. Without
+these tools those tests are skipped.
+

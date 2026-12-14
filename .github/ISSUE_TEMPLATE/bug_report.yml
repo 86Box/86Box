@@ -49,6 +49,7 @@ body:
       description: 86Box for what architecture are you using?
       options: 
         - Windows - x64 (64-bit) 
+        - Windows - ARM (64-bit) 
         - macOS - Universal (Intel and Apple Silicon) 
         - Linux - x64 (64-bit) 
         - Linux - ARM (64-bit) 

@@ -914,6 +914,19 @@ dp8390_set_defaults(dp8390_t *dev, uint8_t flags)
 }
 
 void
+dp8390_set_prom(dp8390_t *dev, const uint8_t *prom, uint8_t size)
+{
+    if ((prom == NULL) || (size == 0) || (size > sizeof(dev->prom))) {
+        dev->prom_size = 0;
+        return;
+    }
+
+    memcpy(dev->prom, prom, size);
+    dev->prom_size    = size;
+    dev->macaddr_size = size;
+}
+
+void
 dp8390_mem_alloc(dp8390_t *dev, uint32_t start, uint32_t size)
 {
     dev->mem = (uint8_t *) calloc(size, sizeof(uint8_t));
@@ -937,17 +950,24 @@ dp8390_reset(dp8390_t *dev)
     int max;
     int shift = 0;
 
-    if (dev->flags & DP8390_FLAG_EVEN_MAC)
-        shift = 1;
+    if (dev->prom_size) {
+        /* The board supplied an exact PROM image. Keep it byte-for-byte;
+           the 8390's PROM window is read-only and does not follow PAR. */
+        memcpy(dev->macaddr, dev->prom, dev->prom_size);
+        dev->macaddr_size = dev->prom_size;
+    } else {
+        if (dev->flags & DP8390_FLAG_EVEN_MAC)
+            shift = 1;
 
-    max = 16 << shift;
+        max = 16 << shift;
 
-    /* Initialize the MAC address area by doubling the physical address */
-    for (int i = 0; i < max; i++) {
-        if (i < (6 << shift))
-            dev->macaddr[i] = dev->physaddr[i >> shift];
-        else /* Signature */
-            dev->macaddr[i] = 0x57;
+        /* Initialize the MAC address area by doubling the physical address */
+        for (int i = 0; i < max; i++) {
+            if (i < (6 << shift))
+                dev->macaddr[i] = dev->physaddr[i >> shift];
+            else /* Signature */
+                dev->macaddr[i] = 0x57;
+        }
     }
 
     /* Zero out registers and memory */

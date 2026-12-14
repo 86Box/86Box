@@ -8,6 +8,8 @@
 
 #include "codegen_timing_common.h"
 
+uint8_t codegen_timing_priced;
+
 uint64_t opcode_deps[256] = {
     // clang-format off
 /*      ADD                                     ADD                                     ADD                              ADD*/

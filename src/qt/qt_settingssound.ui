@@ -186,89 +186,18 @@
             </property>
            </widget>
           </item>
-          <item row="5" column="0" colspan="2">
-           <widget class="QCheckBox" name="checkBoxFloat32">
+          <item row="5" column="0">
+           <widget class="QLabel" name="labelCMS">
             <property name="text">
-             <string>Use FLOAT32 sound</string>
+             <string>C/MS synth driver:</string>
             </property>
            </widget>
           </item>
-          <item row="6" column="0">
-           <widget class="QLabel" name="labelAudioOutputDevice">
-            <property name="text">
-             <string>Audio output device:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="6" column="1" colspan="2">
-           <widget class="QComboBox" name="comboBoxAudioOutputDevice">
+          <item row="5" column="1" colspan="2">
+           <widget class="QComboBox" name="comboBoxCMS">
             <property name="maxVisibleItems">
              <number>30</number>
             </property>
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-           </widget>
-          </item>
-          <item row="7" column="0">
-           <widget class="QLabel" name="labelSampleRate">
-            <property name="text">
-             <string>Sample rate:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="7" column="1" colspan="2">
-           <widget class="QComboBox" name="comboBoxSampleRate">
-            <property name="maxVisibleItems">
-             <number>10</number>
-            </property>
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-           </widget>
-          </item>
-          <item row="8" column="0" colspan="2">
-           <widget class="QCheckBox" name="checkBoxSoundInput">
-            <property name="text">
-             <string>Enable audio input (mic/line-in)</string>
-            </property>
-           </widget>
-          </item>
-          <item row="9" column="0">
-           <widget class="QLabel" name="labelAudioInputDevice">
-            <property name="text">
-             <string>Audio input device:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="9" column="1" colspan="2">
-           <widget class="QComboBox" name="comboBoxAudioInputDevice">
-            <property name="maxVisibleItems">
-             <number>30</number>
-            </property>
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-           </widget>
-          </item>
-          <item row="10" column="0">
-           <widget class="QLabel" name="labelAudioInputRate">
-            <property name="text">
-             <string>Audio input sample rate:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="10" column="1" colspan="2">
-           <widget class="QComboBox" name="comboBoxAudioInputRate">
             <property name="sizePolicy">
              <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -282,7 +211,92 @@
         </widget>
        </item>
 
-       <item row="2" column="1">
+       <item>
+        <widget class="QCheckBox" name="checkBoxSoundInput">
+         <property name="text">
+          <string>Enable audio input (mic/line-in)</string>
+         </property>
+        </widget>
+       </item>
+
+       <item>
+        <widget class="QWidget" name="widget_3" native="true">
+         <layout class="QGridLayout" name="gridLayoutInput">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelAudioInputDevice">
+            <property name="text">
+             <string>Audio input device:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="ElidingComboBox" name="comboBoxAudioInputDevice">
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
+            </property>
+            <property name="maxVisibleItems">
+             <number>30</number>
+            </property>
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelAudioInputRate">
+            <property name="text">
+             <string>Audio input sample rate:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QComboBox" name="comboBoxAudioInputRate">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="labelFMRadio">
+            <property name="text">
+             <string>FM radio stations:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QPushButton" name="pushButtonFMRadio">
+            <property name="text">
+             <string>FM Radio…</string>
+            </property>
+           </widget>
+          </item>
+
+         </layout>
+        </widget>
+       </item>
+
+       <item>
         <spacer name="verticalSpacerGeneral">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
@@ -428,9 +442,7 @@
   <tabstop>comboBoxSoundCard4</tabstop>
   <tabstop>pushButtonConfigureSoundCard4</tabstop>
   <tabstop>comboBoxFM</tabstop>
-  <tabstop>checkBoxFloat32</tabstop>
-  <tabstop>comboBoxAudioOutputDevice</tabstop>
-  <tabstop>comboBoxSampleRate</tabstop>
+  <tabstop>comboBoxCMS</tabstop>
   <tabstop>checkBoxSoundInput</tabstop>
   <tabstop>comboBoxAudioInputDevice</tabstop>
   <tabstop>comboBoxAudioInputRate</tabstop>
@@ -441,6 +453,13 @@
   <tabstop>checkBoxMPU401</tabstop>
   <tabstop>pushButtonConfigureMPU401</tabstop>
  </tabstops>
+ <customwidgets>
+  <customwidget>
+   <class>ElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

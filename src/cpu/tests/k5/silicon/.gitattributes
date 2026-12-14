@@ -1,0 +1,2 @@
+# Raw result files as the measurement disks wrote them, line endings included.
+*.TXT -text

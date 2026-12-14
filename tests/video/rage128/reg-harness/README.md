@@ -19,7 +19,7 @@ such place using isolated devices, register witnesses, pixels, and counters.
 `host_stubs.c` supplies host memory, I/O, PCI, timer, ROM, and video services.
 The SVGA core is a shell, so generic VGA rendering and timing belong in
 other tests; timers do not fire. Threads use the production pthread-backed
-primitives in `src/unix/unix_thread.c`. The real I2C, GPIO, EEPROM, and DDC
+primitives in `src/plat/thread_posix.c`. The real I2C, GPIO, EEPROM, and DDC
 units serve the default EDID, making pad drive visible on the bus.
 
 `gpu_probe.c` builds the GPU backend when Vulkan headers are available,

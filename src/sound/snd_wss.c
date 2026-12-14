@@ -32,6 +32,7 @@
 #include <86box/snd_ad1848.h>
 #include <86box/snd_opl.h>
 #include <86box/plat_unused.h>
+#include <86box/filters.h>
 
 /* 530, 11, 3 - 530=23
  * 530, 11, 1 - 530=22
@@ -54,6 +55,8 @@ typedef struct wss_t {
 
     ad1848_t ad1848;
     fm_drv_t opl;
+    void    *src_snd;
+    void    *src_music;
 
     int     opl_enabled;
     uint8_t pos_regs[8];
@@ -115,12 +118,12 @@ wss_record_aa_step(ad1848_t *ad1848, int ch, double x)
 }
 
 static void
-wss_put_buffer(int16_t *buffer, int len, void *priv)
+wss_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     wss_t                *wss = (wss_t *) priv;
 
     /* divisor is rate capture device opened at*/
-    const int cap_rate = al_capture_get_rate();
+    const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     const int rate     = wss->ad1848.freq;
 
@@ -166,17 +169,17 @@ wss_put_buffer(int16_t *buffer, int len, void *priv)
     gain_r = wss->ad1848.regs[1] & 0x0f;
 
     sel_l_mic   = (((wss->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
-    sel_l_linel = (((wss->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
+    sel_l_linel = (((wss->ad1848.regs[0] & 0xc0) == 0x00) ? 1 : 0);
 
     sel_r_mic   = (((wss->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
-    sel_r_liner = (((wss->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
+    sel_r_liner = (((wss->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -237,8 +240,10 @@ wss_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     wss_t *wss = (wss_t *) priv;
 
     ad1848_update(&wss->ad1848);
-    for (uint16_t c = 0; c < len * 2; c++)
-        buffer[c] += wss->ad1848.buffer[c] / 2;
+    for (int c = 0; c < len * 2; c += 2) {
+        buffer[c] += (int32_t) (low_fir_ad1848(0, (double) wss->ad1848.buffer[c]));
+        buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) wss->ad1848.buffer[c + 1]));
+    }
 
     wss->ad1848.pos = 0;
 }
@@ -290,12 +295,18 @@ wss_init(UNUSED(const device_t *info))
                   ad1848_write, NULL, NULL,
                   &wss->ad1848);
 
-    sound_add_handler(wss_get_buffer, wss);
-    sound_in_add_handler(wss_put_buffer, wss);
+    wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
+    sound_source_set_label(wss->src_snd, "WSS");
+    wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
+    ad1848_set_source(&wss->ad1848, wss->src_snd);
+    sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 
-    if (wss->opl_enabled)
-        music_add_handler(wss_get_music_buffer, wss);
+    if (wss->opl_enabled) {
+        wss->src_music = sound_source_add_stream(I_MUSIC, wss_get_music_buffer, wss);
+        if (wss->opl.set_clock != NULL)
+            wss->opl.set_clock(wss->opl.priv, sound_source_get_pos_ptr(wss->src_music));
+    }
 
     int c = 0;
     double  attenuation;
@@ -395,12 +406,18 @@ ncr_audio_init(UNUSED(const device_t *info))
     wss->pos_regs[0] = 0x16;
     wss->pos_regs[1] = 0x51;
 
-    sound_add_handler(wss_get_buffer, wss);
-    sound_in_add_handler(wss_put_buffer, wss);
+    wss->src_snd      = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
+    sound_source_set_label(wss->src_snd, "WSS");
+    wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
+    ad1848_set_source(&wss->ad1848, wss->src_snd);
+    sound_in_add_split_handler(wss_put_buffer, wss);
     sound_in_start_input();
 
-    if (wss->opl_enabled)
-        music_add_handler(wss_get_music_buffer, wss);
+    if (wss->opl_enabled) {
+        wss->src_music = sound_source_add_stream(I_MUSIC, wss_get_music_buffer, wss);
+        if (wss->opl.set_clock != NULL)
+            wss->opl.set_clock(wss->opl.priv, sound_source_get_pos_ptr(wss->src_music));
+    }
 
     int c = 0;
     double  attenuation;
@@ -427,6 +444,9 @@ void
 wss_close(void *priv)
 {
     wss_t *wss = (wss_t *) priv;
+
+    sound_source_remove(wss->src_snd);
+    sound_source_remove(wss->src_music);
     free(wss);
 }
 

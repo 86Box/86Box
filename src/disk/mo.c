@@ -35,11 +35,13 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/mo.h>
 #include <86box/version.h>
 #include <86box/fat_image.h>
+#include <86box/media.h>
 
 #ifdef _WIN32
 #    include <windows.h>
@@ -425,6 +427,133 @@ mo_disk_close(const mo_t *dev)
         mo_insert((mo_t *) dev);
     }
 }
+
+int
+mo_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    mo_t *dev = (mo_t *) mo_drives[id].priv;
+    int ret = FAT_IMAGE_OK;
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        mo_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int is_folder = fat_image_is_source(path);
+    const int was_empty = mo_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN + 8];
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
+    const int pause = is_folder || mo_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    mo_disk_close(dev);
+    mo_drives[id].read_only = !!wp;
+    if (is_folder)
+        ret = mo_mount_folder(dev, fn, 1, left_out);
+    else
+        mo_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    mo_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        mo_insert(dev);
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_MO, id);
+
+    return ret;
+}
+
+void
+mo_eject(const uint8_t id)
+{
+    mo_t *dev = (mo_t *) mo_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    const int pause = mo_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    mo_disk_close(dev);
+    mo_drives[id].image_path[0] = 0;
+    if (mo_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        mo_insert(dev);
+    }
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_MO, id);
+}
+
+void
+mo_reload(const uint8_t id)
+{
+    const mo_t *dev = (const mo_t *) mo_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    mo_disk_reload(dev);
+    media_changed(MEDIA_MO, id);
+}
+
+static int
+mo_media_is_present(const uint8_t id)
+{
+    return mo_drives[id].priv != NULL;
+}
+
+static int
+mo_media_is_empty(const uint8_t id)
+{
+    return mo_drives[id].fp == NULL;
+}
+
+static int
+mo_media_is_write_protected(const uint8_t id)
+{
+    return mo_drives[id].read_only;
+}
+
+static const char *
+mo_media_get_path(const uint8_t id)
+{
+    return mo_drives[id].image_path;
+}
+
+const media_ops_t mo_media_ops = {
+    .count              = MO_NUM,
+    .is_present         = mo_media_is_present,
+    .is_empty           = mo_media_is_empty,
+    .is_write_protected = mo_media_is_write_protected,
+    .get_path           = mo_media_get_path,
+    .mount              = mo_mount,
+    .eject              = mo_eject,
+    .reload             = mo_reload,
+};
 
 static void
 mo_set_callback(const mo_t *dev)
@@ -989,48 +1118,58 @@ mo_blocks(mo_t *dev, int32_t *len, const int out)
             mo_lba_out_of_range(dev);
             ret = 0;
         } else {
-            *len    = dev->requested_blocks * dev->drv->sector_size;
+            const uint32_t blocks = dev->requested_blocks;
+            const uint64_t offset = (uint64_t) dev->drv->base +
+                                    (uint64_t) dev->sector_pos * dev->drv->sector_size;
+            const size_t   bytes  = (size_t) blocks * dev->drv->sector_size;
 
-            for (int i = 0; i < dev->requested_blocks; i++) {
-                if (fseeko64(dev->drv->fp, (uint64_t) dev->drv->base +
-                             (uint64_t) (dev->sector_pos * dev->drv->sector_size),
-                    SEEK_SET) == -1) {
-                    if (out)
-                        mo_write_error(dev);
-                    else
-                        mo_read_error(dev);
+            *len = (int32_t) bytes;
+
+            /*
+             * Transfer the whole command in one host I/O request.  The old
+             * per-sector loop issued fseeko64() and fread()/fwrite() once for
+             * every 512-byte block; on a network-backed image that turned one
+             * 32 KiB guest read into 64 SMB round trips and stalled the
+             * emulation thread long enough for the 86PCM FIFO to drain.
+             */
+            if (fseeko64(dev->drv->fp, offset, SEEK_SET) == -1) {
+                if (out)
+                    mo_write_error(dev);
+                else
+                    mo_read_error(dev);
+                ret = -1;
+            } else if (out) {
+                const size_t got = fwrite(dev->buffer, 1, bytes, dev->drv->fp);
+
+                if (got != bytes) {
+                    mo_log(dev->log, "mo_blocks(): Error writing data\n");
+                    /* The sense information field is built from sector_pos. */
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_write_error(dev);
                     ret = -1;
-                } else {
-                    if (feof(dev->drv->fp))
-                        break;
-
-                    if (out) {
-                        if (fwrite(dev->buffer + (i * dev->drv->sector_size), 1,
-                                   dev->drv->sector_size, dev->drv->fp) != dev->drv->sector_size) {
-                            mo_log(dev->log, "mo_blocks(): Error writing data\n");
-                            mo_write_error(dev);
-                            ret = -1;
-                        } else
-                            fflush(dev->drv->fp);
-                    } else if (fread(dev->buffer + (i * dev->drv->sector_size), 1,
-                                     dev->drv->sector_size, dev->drv->fp) != dev->drv->sector_size) {
-                        mo_log(dev->log, "mo_blocks(): Error reading data\n");
-                        mo_read_error(dev);
-                        ret = -1;
-                    }
+                } else if (fflush(dev->drv->fp) != 0) {
+                    mo_log(dev->log, "mo_blocks(): Error flushing data\n");
+                    dev->sector_pos += blocks;
+                    mo_write_error(dev);
+                    ret = -1;
                 }
+            } else {
+                const size_t got = fread(dev->buffer, 1, bytes, dev->drv->fp);
 
-                if (ret == -1)
-                    break;
-
-                dev->sector_pos++;
+                if (got != bytes) {
+                    mo_log(dev->log, "mo_blocks(): Error reading data\n");
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_read_error(dev);
+                    ret = -1;
+                }
             }
 
             if (ret == 1) {
                 mo_log(dev->log, "%s %i bytes of blocks...\n", out ? "Written" :
                        "Read", *len);
 
-                dev->sector_len -= dev->requested_blocks;
+                dev->sector_pos += blocks;
+                dev->sector_len -= blocks;
             }
         }
     } else {

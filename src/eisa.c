@@ -86,6 +86,23 @@ eisa_make_id(uint8_t *id, const char *mfg, uint16_t product, uint8_t revision)
         id[3] = (uint8_t) ((product & 0xf0) | (revision & 0x0f));
 }
 
+/* The inverse, for anything that has to show an identifier: the four bytes
+   as the three letters and four hex digits they are written as. */
+void
+eisa_id_string(const uint8_t *id, char *buf)
+{
+    const uint16_t packed = (uint16_t) ((id[0] << 8) | id[1]);
+    const uint8_t  c1     = (uint8_t) ((packed >> 10) & 0x1f);
+    const uint8_t  c2     = (uint8_t) ((packed >> 5) & 0x1f);
+    const uint8_t  c3     = (uint8_t) (packed & 0x1f);
+
+    buf[0] = ((c1 >= 1) && (c1 <= 26)) ? (char) ('A' + c1 - 1) : '?';
+    buf[1] = ((c2 >= 1) && (c2 <= 26)) ? (char) ('A' + c2 - 1) : '?';
+    buf[2] = ((c3 >= 1) && (c3 <= 26)) ? (char) ('A' + c3 - 1) : '?';
+
+    snprintf(&buf[3], 5, "%02X%02X", (unsigned) id[2], (unsigned) id[3]);
+}
+
 /* THE BUS TAKES TIME. A cycle a card answers is an EISA standard cycle: two
    BCLKs, the same clock the ISA side runs on, with nothing added -- a card
    that stretches its cycles with EXRDY can charge the rest itself. A card
@@ -357,7 +374,7 @@ eisa_slots_present(void)
 uint8_t
 eisa_slot_occupied(uint8_t slot)
 {
-    if ((slot < 1) || (slot > eisa_nr_slots))
+    if (slot > eisa_nr_slots)
         return 0;
     return eisa_slots[slot].present;
 }

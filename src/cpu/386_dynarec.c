@@ -33,6 +33,7 @@
 #include <86box/plat_unused.h>
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
+#include <86box/automation.h>
 #ifdef USE_DYNAREC
 #    include "codegen.h"
 #    include "codegen_backend.h"
@@ -1371,7 +1372,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cycles_old       = cycles;
             oldtsc           = tsc;
             tsc_old          = tsc;
-            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
+            /* While a traced interrupt call waits for its return (automation
+               inttrace), interpret, so that the return is seen between blocks. */
+            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
             {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
@@ -1480,6 +1483,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                         nmi = 0;
 #    endif
                     } else if ((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending()) {
+                        cpu_pc98_interrupt_wait();
                         vector = x86_external_interrupt_vector();
                         if (vector != -1) {
                             /* An interrupt that came after the HLT looked: past the
@@ -1521,6 +1525,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             if (gdbstub_instruction())
                 return;
 #    endif
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION()) {
                 cycles_main -= (cycles_start - cycles);
                 return;
@@ -1934,6 +1940,7 @@ block_ended:
                 nmi = 0;
 #endif
             } else if ((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending() && !cpu_end_block_after_ins) {
+                cpu_pc98_interrupt_wait();
                 vector = x86_external_interrupt_vector();
                 if (vector != -1) {
                     flags_rebuild();
@@ -1983,6 +1990,8 @@ block_ended:
             if (gdbstub_instruction())
                 return;
 #endif
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }

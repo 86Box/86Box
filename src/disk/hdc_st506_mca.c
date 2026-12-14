@@ -1697,5 +1697,6 @@ const device_t st506_ps2_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "IBM ST506"
 };

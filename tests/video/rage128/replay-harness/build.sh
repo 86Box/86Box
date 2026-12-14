@@ -19,7 +19,7 @@
 #
 # Compiles the device sources at ../../../../src and shares host_stubs.c
 # and include/ with ../reg-harness, so both use the same host services.
-# Real pthread-backed 86Box thread primitives come from src/unix/unix_thread.c.
+# Real pthread-backed 86Box thread primitives come from src/plat/thread_posix.c.
 #
 # -ffp-contract=off matches the production build flags for these files.
 #
@@ -60,6 +60,13 @@ done
     "$SRC/video/vid_ati_rage128_mpeg.c" \
     "$SRC/video/vid_ati_rage128_i2c.c" \
     "$SRC/video/vid_ati_rage128_bm.c" \
+    "$SRC/video/vid_ati_rage128_cap.c" \
+    "$SRC/video/vid_ati_rage128_aiw.c" \
+    "$SRC/video/vid_ati_rage128_mpp.c" \
+    "$SRC/video/vid_ati_impactv2.c" \
+    "$SRC/video/vid_bt829.c" \
+    "$SRC/video/vid_philips_tuner.c" \
+    "$SRC/video/vid_tda9850.c" \
     "$SRC/video/vid_ati_rage128_raster.c" \
     "$SRC/video/vid_ati_rage128_mem.c" \
     "$SRC/video/vid_ati_rage128_jit.c" \
@@ -70,6 +77,6 @@ done
     "$SRC/device/i2c_gpio.c" \
     "$SRC/mem/i2c_eeprom.c" \
     "$SRC/video/vid_ddc.c" \
-    "$SRC/unix/unix_thread.c" \
+    "$SRC/plat/thread_posix.c" \
     -lpthread -lm
 echo "built $(pwd)/replay"

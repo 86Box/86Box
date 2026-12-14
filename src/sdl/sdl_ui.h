@@ -1,0 +1,58 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          ImGui UI layer of the SDL frontend: its own ImGui context, the
+ *          bars around the emulator image and redrawing them when no guest
+ *          frame is coming. Built with the SDL_UI option (USE_SDL_IMGUI_UI).
+ *          What the status bar shows is set through sdl_ui_sbar.h.
+ *
+ * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
+ *
+ *          Copyright 2026 David Hrdlička.
+ */
+#ifndef SDL_UI_H
+#define SDL_UI_H
+
+#include "sdl_compat.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Set up and tear down the context; follows the renderer's lifetime, like
+ * osd_init() and osd_deinit(). */
+extern void sdl_ui_init(void);
+extern void sdl_ui_deinit(void);
+
+/* The bars are only shown in windowed mode. */
+extern void sdl_ui_set_fullscreen(int fullscreen);
+
+/* Height in window coordinates reserved below the emulator image for the
+ * status bar; 0 when it is hidden. */
+extern int sdl_ui_status_bar_height(void);
+
+/* Look at an event before the emulator does. Returns 1 when the UI consumed
+ * it. With the OSD open the UI takes no input. Event thread only. */
+extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
+
+/* Draw the UI over the whole window, after the emulator image and before
+ * the OSD. Event thread only. */
+extern void sdl_ui_present(void);
+
+/* Ask for the UI to be drawn again even if no guest frame comes. Any thread. */
+extern void sdl_ui_request_redraw(void);
+
+/* True when the event loop should present the last frame again so the UI
+ * is up to date. Rate limited; takes the request. Event thread only. */
+extern int sdl_ui_redraw_due(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SDL_UI_H */

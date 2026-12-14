@@ -44,6 +44,6 @@
 int LZWEncodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len);
 
 /* decode inFile*/
-int LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len);
+int LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len, uint64_t dst_max);
 
 #endif  /* ndef _LZW_H_ */

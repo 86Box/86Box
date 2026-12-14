@@ -15,6 +15,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
@@ -42,6 +43,7 @@
 #include <86box/port_92.h>
 #include <86box/video.h>
 #include <86box/flash.h>
+#include <86box/scsi.h>
 #include <86box/scsi_ncr53c8xx.h>
 #include <86box/hwm.h>
 #include <86box/machine.h>
@@ -344,6 +346,8 @@ machine_at_acerv10_init(const machine_t *model)
 
     machine_at_common_init(model);
 
+    device_add(&acerv10_device);
+
     device_add(&sis_85c461_device);
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -352,6 +356,9 @@ machine_at_acerv10_init(const machine_t *model)
 
     if (fdc_current[0] == FDC_INTERNAL)
         device_add(&fdc_at_device);
+
+    if ((scsi_card_current[0] == SCSI_CARD_INTERNAL) && machine_get_scsi_device(machine))
+        device_add(machine_get_scsi_device(machine));
 
     return ret;
 }

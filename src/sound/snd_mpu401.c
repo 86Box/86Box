@@ -249,14 +249,9 @@ MPU401_Reset(mpu_t *mpu)
 {
     uint8_t i;
 
-    midi_reset();
-    /* Clear MIDI buffers, terminate notes. */
-    midi_clear_buffer();
-    for (i = 0xb0; i <= 0xbf; i++) {
-        midi_raw_out_byte(i);
-        midi_raw_out_byte(0x7b);
-        midi_raw_out_byte(0);
-    }
+    midi_tx_reset(&mpu->tx);
+    if (!mpu->tx_cb)
+        midi_reset();
 
     mpu->state.irq_pending = 0;
     MPU401_UpdateIRQ(mpu, 0);
@@ -278,6 +273,8 @@ MPU401_Reset(mpu_t *mpu)
     mpu->state.amask = mpu->state.tmask             = 0;
     mpu->state.midi_mask                            = 0xffff;
     mpu->state.command_byte                         = 0;
+    mpu->state.data_len                             = 0;
+    mpu->state.data_pos                             = 0;
     mpu->state.block_ack                            = 0;
     mpu->state.sysex_in_finished                    = 1; // Initialize in finished state
     mpu->clock.tempo = mpu->clock.old_tempo         = 100;
@@ -334,42 +331,39 @@ MPU401_Reset(mpu_t *mpu)
         mpu->playbuf[i].counter                     = 0;
     }
 
-    /* Clear MIDI buffers, terminate notes. */
-    midi_clear_buffer();
-
-    for (i = 0xb0; i <= 0xbf; i++) {
-        midi_raw_out_byte(i);
-        midi_raw_out_byte(0x7b);
-        midi_raw_out_byte(0);
+    /* Reset cleanup should neither fill the guest FIFO nor leave a
+       running status byte for the next guest message. */
+    if (mpu->tx_cb == NULL) {
+        for (i = 0xb0; i <= 0xbf; i++) {
+            midi_stream_write(&mpu->tx.stream, i);
+            midi_stream_write(&mpu->tx.stream, 0x7b);
+            midi_stream_write(&mpu->tx.stream, 0);
+        }
+        mpu->tx.stream.midi_cmd_len = 0;
+        mpu->tx.stream.midi_status  = 0;
     }
 }
 
 static uint8_t
 MPU401_ReadStatus(mpu_t *mpu)
 {
-    uint8_t ret = 0x00;
+    uint8_t ret = 0x3f & ~mpu->status_clear;
 
-    if (mpu->state.cmd_pending)
-        ret = STATUS_OUTPUT_NOT_READY;
     if (!mpu->queue_used)
-        ret = STATUS_INPUT_NOT_READY;
-
-    ret |= 0x3f;
+        ret |= STATUS_INPUT_NOT_READY;
+    if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
+        ret |= STATUS_OUTPUT_NOT_READY;
+    if (!mpu->tx_cb && (mpu->tx.count >= mpu->tx_limit))
+        ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
 }
 
 static void
-MPU401_ResetDone(void *priv)
+MPU401_RealTime(mpu_t *mpu, uint8_t val)
 {
-    mpu_t *mpu = (mpu_t *) priv;
-
-    mpu->state.reset = 0;
-
-    if (mpu->state.cmd_pending) {
-        MPU401_WriteCommand(mpu, mpu->state.cmd_pending - 1);
-        mpu->state.cmd_pending = 0;
-    }
+    if (midi_in && midi_in->midi_realtime && (midi_in->midi_clockout || (val != 0xf8)))
+        midi_tx_write(&mpu->tx, val);
 }
 
 static void
@@ -380,9 +374,6 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
     uint8_t was_uart;
     uint8_t recmsg[3];
 
-    if (mpu->state.reset)
-        mpu->state.cmd_pending = val + 1;
-
     /* The only command recognized in UART mode is 0xFF: Reset and return to Intelligent mode. */
     if ((val != 0xff) && (mpu->mode == M_UART))
         return;
@@ -390,6 +381,21 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
     /* In Intelligent mode, UART-only variants of the MPU-401 only support commands 0x3F and 0xFF. */
     if (!mpu->intelligent && (val != 0x3f) && (val != 0xff))
         return;
+
+    /* Every command runs once, immediately; there is no reset busy time.
+       This matches Roland's MPU-401 firmware (v1.5A, 6801 mask ROM,
+       verified by disassembly): it takes each host byte from its single
+       input latch once, posts the ACK before running the command, and
+       returns no ACK for a reset out of UART mode (also Technical Reference
+       Manual 1.5, p. 22). No firmware path runs a command twice.
+
+       The old DOSBox-derived busy window ran a command written during it
+       immediately and then again when the window ended. The Windows 2000
+       MPU-401 miniport's stop sends FFh in UART mode shortly after its
+       previous reset; the repeat ran in Intelligent mode and queued an ACK
+       nobody read, and with the device's I/O turned off next, its IRQ
+       (shared with ACPI and USB on the ASUS CUBX) stayed asserted for
+       good. */
 
     /* Hack: Enable midi through after the first mpu401 command is written. */
     mpu->midi_thru = 1;
@@ -401,21 +407,21 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
                 case 1:
                     mpu->state.last_rtcmd = 0xfc;
                     if (mpu->filter.rt_out)
-                        midi_raw_out_rt_byte(0xfc);
+                        MPU401_RealTime(mpu, 0xfc);
                     mpu->clock.meas_old = mpu->clock.measure_counter;
                     mpu->clock.cth_old  = mpu->clock.cth_counter;
                     break;
                 case 2:
                     mpu->state.last_rtcmd = 0xfa;
                     if (mpu->filter.rt_out)
-                        midi_raw_out_rt_byte(0xfb);
+                        MPU401_RealTime(mpu, 0xfb);
                     mpu->clock.measure_counter = mpu->clock.meas_old = 0;
                     mpu->clock.cth_counter = mpu->clock.cth_old = 0;
                     break;
                 case 3:
                     mpu->state.last_rtcmd = 0xfc;
                     if (mpu->filter.rt_out)
-                        midi_raw_out_rt_byte(0xfa);
+                        MPU401_RealTime(mpu, 0xfa);
                     mpu->clock.measure_counter = mpu->clock.meas_old;
                     mpu->clock.cth_counter     = mpu->clock.cth_old;
                     break;
@@ -702,9 +708,7 @@ MPU401_WriteCommand(mpu_t *mpu, uint8_t val)
                 break;
             case 0xff: /* Reset MPU-401 */
                 mpu401_log("MPU-401: Reset %X\n", val);
-                timer_set_delay_u64(&mpu->mpu401_reset_callback, MPU401_RESETBUSY * 33LL * TIMER_USEC);
-                mpu->state.reset = 1;
-                was_uart         = (mpu->mode == M_UART);
+                was_uart = (mpu->mode == M_UART);
                 MPU401_Reset(mpu);
                 if (was_uart)
                     return;
@@ -800,14 +804,14 @@ MPU401_ReadData(mpu_t *mpu)
 static void
 MPU401_WriteData(mpu_t *mpu, uint8_t val)
 {
-    static unsigned int length;
-    static unsigned int cnt;
-    static unsigned int posd;
+    unsigned int posd;
 
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
-        midi_raw_out_byte(val);
-        if (val == 0xff)
-            midi_reset();
+        if (mpu->tx_cb != NULL) {
+            mpu->tx_cb(mpu->tx_priv, val);
+        } else if (mpu->tx.count < mpu->tx_limit) {
+            midi_tx_write(&mpu->tx, val);
+        }
         return;
     }
 
@@ -882,11 +886,11 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
         /* Directly send MIDI message */
         if (mpu->state.wsd_start) {
             mpu->state.wsd_start = 0;
-            cnt                  = 0;
+            mpu->state.data_pos  = 0;
             switch (val & 0xf0) {
                 case 0xc0:
                 case 0xd0:
-                    length = mpu->playbuf[mpu->state.track].length = 2;
+                    mpu->state.data_len = mpu->playbuf[mpu->state.track].length = 2;
                     mpu->playbuf[mpu->state.track].type            = T_MIDI_NORM;
                     break;
                 case 0x80:
@@ -894,7 +898,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                 case 0xa0:
                 case 0xb0:
                 case 0xe0:
-                    length = mpu->playbuf[mpu->state.track].length = 3;
+                    mpu->state.data_len = mpu->playbuf[mpu->state.track].length = 3;
                     mpu->playbuf[mpu->state.track].type            = T_MIDI_NORM;
                     break;
 
@@ -907,19 +911,19 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                     return;
 
                 default: /* MIDI with running status */
-                    cnt++;
-                    length                              = mpu->playbuf[mpu->state.track].length;
+                    mpu->state.data_pos++;
+                    mpu->state.data_len                 = mpu->playbuf[mpu->state.track].length;
                     mpu->playbuf[mpu->state.track].type = T_MIDI_NORM;
             }
         }
 
-        if (cnt < length) {
-            mpu->playbuf[mpu->state.track].value[cnt] = val;
-            cnt++;
+        if (mpu->state.data_pos < mpu->state.data_len) {
+            mpu->playbuf[mpu->state.track].value[mpu->state.data_pos] = val;
+            mpu->state.data_pos++;
         }
 
-        if (cnt == length) {
-            mpu->playbuf[mpu->state.track].vlength = cnt;
+        if (mpu->state.data_pos == mpu->state.data_len) {
+            mpu->playbuf[mpu->state.track].vlength = mpu->state.data_pos;
             MPU401_IntelligentOut(mpu, mpu->state.track);
             mpu->state.wsd   = 0;
             mpu->state.track = mpu->state.old_track;
@@ -931,41 +935,41 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     if (mpu->state.wsm && !mpu->state.track_req && !mpu->state.cond_req) { /* Send system message */
         if (mpu->state.wsd_start) {
             mpu->state.wsd_start = 0;
-            cnt                  = 0;
+            mpu->state.data_pos  = 0;
             switch (val) {
                 case 0xf2:
-                    length = 3;
+                    mpu->state.data_len = 3;
                     break;
 
                 case 0xf3:
-                    length = 2;
+                    mpu->state.data_len = 2;
                     break;
 
                 case 0xf6:
-                    length = 1;
+                    mpu->state.data_len = 1;
                     break;
 
                 case 0xf0:
-                    length = 0;
+                    mpu->state.data_len = 0;
                     break;
 
                 default:
-                    length = 0;
+                    mpu->state.data_len = 0;
                     mpu->state.wsm = 0;
                     break;
             }
         } else if (val & 0x80) {
-            midi_raw_out_byte(MSG_EOX);
+            midi_tx_write(&mpu->tx, MSG_EOX);
             mpu->state.wsm = 0;
             return;
         }
 
-        if (!length || (cnt < length)) {
-            midi_raw_out_byte(val);
-            cnt++;
+        if (!mpu->state.data_len || (mpu->state.data_pos < mpu->state.data_len)) {
+            midi_tx_write(&mpu->tx, val);
+            mpu->state.data_pos++;
         }
 
-        if (cnt == length)
+        if (mpu->state.data_pos == mpu->state.data_len)
             mpu->state.wsm = 0;
 
         return;
@@ -1039,7 +1043,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                     case 0xc0:
                     case 0xd0: /* MIDI Message */
                         mpu->playbuf[mpu->state.track].type            = T_MIDI_NORM;
-                        length = mpu->playbuf[mpu->state.track].length = 2;
+                        mpu->state.data_len = mpu->playbuf[mpu->state.track].length = 2;
                         break;
                     case 0x80:
                     case 0x90:
@@ -1047,7 +1051,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                     case 0xb0:
                     case 0xe0:
                         mpu->playbuf[mpu->state.track].type            = T_MIDI_NORM;
-                        length = mpu->playbuf[mpu->state.track].length = 3;
+                        mpu->state.data_len = mpu->playbuf[mpu->state.track].length = 3;
                         break;
                     case 0xf0: /* System message or mark */
                         mpu->playbuf[mpu->state.track].sys_val = val;
@@ -1058,12 +1062,12 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
                         } else
                             mpu->playbuf[mpu->state.track].type = T_OVERFLOW;
 
-                        length = 1;
+                        mpu->state.data_len = 1;
                         break;
 
                     default: /* MIDI with running status */
                         posd++;
-                        length                              = mpu->playbuf[mpu->state.track].length;
+                        mpu->state.data_len                 = mpu->playbuf[mpu->state.track].length;
                         mpu->playbuf[mpu->state.track].vlength++;
                         mpu->playbuf[mpu->state.track].type = T_MIDI_NORM;
                         break;
@@ -1073,7 +1077,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
             if (!((posd == 1) && (val >= 0xf0)))
                 mpu->playbuf[mpu->state.track].value[posd - 1] = val;
 
-            if (posd == length) {
+            if (posd == mpu->state.data_len) {
                 MPU401_EOIHandlerDispatch(mpu);
                 mpu->state.track_req = 0;
             }
@@ -1098,7 +1102,7 @@ MPU401_IntelligentOut(mpu_t *mpu, uint8_t track)
         case T_MARK:
             val = mpu->playbuf[track].sys_val;
             if (val == 0xfc) {
-                midi_raw_out_rt_byte(val);
+                MPU401_RealTime(mpu, val);
                 mpu->state.amask &= ~(1 << track);
                 mpu->state.req_mask &= ~(1 << track);
             }
@@ -1136,13 +1140,13 @@ MPU401_IntelligentOut(mpu_t *mpu, uint8_t track)
                     break;
             }
             if (retrigger) {
-                midi_raw_out_byte(0x80 | chan);
-                midi_raw_out_byte(key);
-                midi_raw_out_byte(0);
+                midi_tx_write(&mpu->tx, 0x80 | chan);
+                midi_tx_write(&mpu->tx, key);
+                midi_tx_write(&mpu->tx, 0);
             }
             if (send) {
                 for (uint8_t i = 0; i < mpu->playbuf[track].vlength; ++i)
-                    midi_raw_out_byte(mpu->playbuf[track].value[i]);
+                    midi_tx_write(&mpu->tx, mpu->playbuf[track].value[i]);
             }
             break;
 
@@ -1222,7 +1226,7 @@ MPU401_Event(void *priv)
         if (max_meascnt != 0) { /* Measure end */
             if (++mpu->clock.measure_counter >= max_meascnt) {
                 if (mpu->filter.rt_out)
-                    midi_raw_out_rt_byte(0xf8);
+                    MPU401_RealTime(mpu, 0xf8);
 
                 mpu->clock.measure_counter=0;
                 if (mpu->filter.rec_measure_end && (mpu->state.rec == M_RECON))
@@ -1298,16 +1302,16 @@ MPU401_NotesOff(mpu_t *mpu, unsigned int i)
         for (uint8_t j = 0;j < 4; j++)
             mpu->chanref[mpu->ch_toref[i]].key[j] = 0;
 
-        midi_raw_out_byte(0xb0 | i);
-        midi_raw_out_byte(123);
-        midi_raw_out_byte(0);
+        midi_tx_write(&mpu->tx, 0xb0 | i);
+        midi_tx_write(&mpu->tx, 123);
+        midi_tx_write(&mpu->tx, 0);
     } else if (mpu->chanref[mpu->ch_toref[i]].on) {
         for (uint8_t key = 0; key < 128; key++) {
             if ((mpu->chanref[mpu->ch_toref[i]].M_GETKEY) &&
                 !(mpu->inputref[i].on && (mpu->inputref[i].M_GETKEY))) {
-                midi_raw_out_byte(0x80 | i);
-                midi_raw_out_byte(key);
-                midi_raw_out_byte(0);
+                midi_tx_write(&mpu->tx, 0x80 | i);
+                midi_tx_write(&mpu->tx, key);
+                midi_tx_write(&mpu->tx, 0);
             }
             mpu->chanref[mpu->ch_toref[i]].M_DELKEY;
         }
@@ -1419,8 +1423,9 @@ MPU401_InputSysex(void *priv, uint8_t *buffer, uint32_t len, int abort)
         }
     } else if (mpu->filter.sysex_thru && mpu->midi_thru) {
         /* The buffer has the F0 already. */
-        for (i = 0; i < len; i++)
-            midi_raw_out_byte(*(buffer + i));
+        for (i = 0; (i < len) && midi_tx_ready(&mpu->tx); i++)
+            midi_tx_write(&mpu->tx, buffer[i]);
+        return len - i;
     }
     return 0;
 }
@@ -1509,9 +1514,9 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
                             for (key = 0; key < 128; key++) {
                                 if (!(mpu->chanref[chrefnum].on && (mpu->chanref[chrefnum].M_GETKEY))) {
                                     if (mpu->inputref[chan].on && mpu->inputref[chan].M_GETKEY) {
-                                        midi_raw_out_byte(0x80 | chan);
-                                        midi_raw_out_byte(key);
-                                        midi_raw_out_byte(0);
+                                        midi_tx_write(&mpu->tx, 0x80 | chan);
+                                        midi_tx_write(&mpu->tx, key);
+                                        midi_tx_write(&mpu->tx, 0);
                                     }
                                     mpu->inputref[chan].M_DELKEY;
                                 }
@@ -1583,7 +1588,7 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
                                 send = 1;
                             if (mpu->filter.commonmsgs_thru)
                                 for (i = 0; i < len; i++)
-                                    midi_raw_out_byte(msg[i]);
+                                    midi_tx_write(&mpu->tx, msg[i]);
                         }
                     }
                     if (send) {
@@ -1604,19 +1609,19 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
                                 mpu->state.block_ack = 1;
                                 MPU401_WriteCommand(mpu, 0xa); /* Start, play. */
                                 if (mpu->filter.rt_out)
-                                    midi_raw_out_rt_byte(msg[0]);
+                                    MPU401_RealTime(mpu, msg[0]);
                                 break;
                             case 0xfb:
                                 mpu->state.block_ack = 1;
                                 MPU401_WriteCommand(mpu, 0xb); /* Continue, play. */
                                 if (mpu->filter.rt_out)
-                                    midi_raw_out_rt_byte(msg[0]);
+                                    MPU401_RealTime(mpu, msg[0]);
                                 break;
                             case 0xfc:
                                 mpu->state.block_ack = 1;
                                 MPU401_WriteCommand(mpu, 0xd); /* Stop: Play, rec, midi */
                                 if (mpu->filter.rt_out)
-                                    midi_raw_out_rt_byte(msg[0]);
+                                    MPU401_RealTime(mpu, msg[0]);
                                 break;
 
                             default:
@@ -1632,12 +1637,12 @@ MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len)
         }
         if (send_thru && mpu->midi_thru) {
             if (retrigger_thru) {
-                midi_raw_out_byte(0x80 | (msg[0] & 0xf));
-                midi_raw_out_byte(msg[1]);
-                midi_raw_out_byte(msg[2]);
+                midi_tx_write(&mpu->tx, 0x80 | (msg[0] & 0xf));
+                midi_tx_write(&mpu->tx, msg[1]);
+                midi_tx_write(&mpu->tx, msg[2]);
             }
             for (i = 0; i < len; i++)
-                midi_raw_out_byte(msg[i]);
+                midi_tx_write(&mpu->tx, msg[i]);
         }
         if (send) {
             if (mpu->state.rec == M_RECON) {
@@ -1680,6 +1685,22 @@ mpu401_setirq(mpu_t *mpu, int irq)
 }
 
 void
+mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv)
+{
+    mpu->tx_cb       = tx_cb;
+    mpu->tx_ready_cb = tx_ready_cb;
+    mpu->tx_priv     = priv;
+}
+
+/* Clones differ in what the unused status bits (0-5) read as; the
+   default is all ones. */
+void
+mpu401_set_status_clear(mpu_t *mpu, uint8_t mask)
+{
+    mpu->status_clear = mask & 0x3f;
+}
+
+void
 mpu401_change_addr(mpu_t *mpu, uint16_t addr)
 {
     if (mpu == NULL)
@@ -1707,17 +1728,23 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
     MPU-401 starting in intelligent mode = Full MPU-401 intelligent mode capability;
     MPU-401 starting in UART mode = Reduced MPU-401 intelligent mode capability seen on the Sound Blaster 16/AWE32,
                     only supporting commands 3F (set UART mode) and FF (reset). */
-    mpu->intelligent = (mode == M_INTELLIGENT) ? 1 : 0;
+    mpu->intelligent = ((mode & ~M_PC98) == M_INTELLIGENT) ? 1 : 0;
     mpu401_log("Starting as %s (mode is %s)\n", mpu->intelligent ? "INTELLIGENT" : "UART", (mode == M_INTELLIGENT) ? "INTELLIGENT" : "UART");
 
     if (mpu->addr)
         io_sethandler(mpu->addr, 2,
                       mpu401_read, NULL, NULL, mpu401_write, NULL, NULL, mpu);
-    io_sethandler(0x2A20, 16,
-                  NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+    if (!(mode & M_PC98))
+        io_sethandler(0x2A20, 16,
+                      NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+
+    /* Model a shift register and a holding register for guest writes.
+       Intelligent mode can generate whole tracks or a SysEx thru burst
+       internally without polling the host status register. */
+    mpu->tx_limit = 2;
+    midi_tx_init(&mpu->tx, mpu->tx_fifo, sizeof(mpu->tx_fifo), NULL, NULL);
     timer_add(&mpu->mpu401_event_callback, MPU401_Event, mpu, 0);
     timer_add(&mpu->mpu401_eoi_callback, MPU401_EOIHandler, mpu, 0);
-    timer_add(&mpu->mpu401_reset_callback, MPU401_ResetDone, mpu, 0);
 
     MPU401_Reset(mpu);
 
@@ -1731,7 +1758,9 @@ mpu401_device_add(void)
     if (!mpu401_standalone_enable)
         return;
 
-    if (machine_has_bus(machine, MACHINE_BUS_MCA))
+    if (machine_has_bus(machine, MACHINE_PC98))
+        device_add(&mpu401_pc98_device);
+    else if (machine_has_bus(machine, MACHINE_BUS_MCA))
         device_add(&mpu401_mca_device);
     else
         device_add(&mpu401_device);
@@ -1822,6 +1851,78 @@ mpu401_standalone_close(void *priv)
 
     free(mpu);
 }
+
+/* C-BUS uses the even byte lane: data at E0D0h, command/status at E0D2h.
+ * Port/IRQ jumper wiring: https://github.com/AZO234/NP2kai/blob/master/cbus/mpu98ii.c
+ * Decode the physical port into the shared MPU-401's register selector. */
+static uint8_t
+mpu401_pc98_read(uint16_t port, void *priv)
+{
+    return mpu401_read((port >> 1) & 1, priv);
+}
+
+static void
+mpu401_pc98_write(uint16_t port, uint8_t value, void *priv)
+{
+    mpu401_write((port >> 1) & 1, value, priv);
+}
+
+void
+mpu401_reset(mpu_t *mpu)
+{
+    timer_disable(&mpu->mpu401_eoi_callback);
+    MPU401_ClrQueue(mpu);
+    MPU401_Reset(mpu);
+}
+
+static void
+mpu401_pc98_reset(void *priv)
+{
+    mpu401_reset((mpu_t *) priv);
+}
+
+static void *
+mpu401_pc98_init(UNUSED(const device_t *info))
+{
+    mpu_t *mpu = calloc(1, sizeof(*mpu));
+    if (!mpu)
+        return NULL;
+    const uint16_t base = device_get_config_hex16("base");
+    /* Initialize the protocol engine without its PC/AT I/O decode. */
+    mpu401_init(mpu, 0, device_get_config_int("irq"), M_INTELLIGENT,
+                device_get_config_int("receive_input"));
+    io_removehandler(0x2a20, 16, NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
+    mpu->addr = base;
+    for (unsigned reg = 0; reg < 2; reg++)
+        io_sethandler(base + reg * 2, 1, mpu401_pc98_read, NULL, NULL,
+                      mpu401_pc98_write, NULL, NULL, mpu);
+    return mpu;
+}
+
+static void
+mpu401_pc98_close(void *priv)
+{
+    mpu_t *mpu = priv;
+    timer_disable(&mpu->mpu401_event_callback);
+    timer_disable(&mpu->mpu401_eoi_callback);
+    MPU401_UpdateIRQ(mpu, 0);
+    midi_in_handler(0, MPU401_InputMsg, MPU401_InputSysex, MPU401_InputQueueRemain, mpu);
+    for (unsigned reg = 0; reg < 2; reg++)
+        io_removehandler(mpu->addr + reg * 2, 1, mpu401_pc98_read, NULL, NULL,
+                         mpu401_pc98_write, NULL, NULL, mpu);
+    free(mpu);
+}
+
+static const device_config_t mpu401_pc98_config[] = {
+    { .name = "base", .description = "MPU-401 Address", .type = CONFIG_HEX16, .default_int = 0xe0d0, .selection = { { .description = "0xC0D0", .value = 0xc0d0 }, { .description = "0xC4D0", .value = 0xc4d0 }, { .description = "0xC8D0", .value = 0xc8d0 }, { .description = "0xCCD0", .value = 0xccd0 }, { .description = "0xD0D0", .value = 0xd0d0 }, { .description = "0xD4D0", .value = 0xd4d0 }, { .description = "0xD8D0", .value = 0xd8d0 }, { .description = "0xDCD0", .value = 0xdcd0 }, { .description = "0xE0D0", .value = 0xe0d0 }, { .description = "0xE4D0", .value = 0xe4d0 }, { .description = "0xE8D0", .value = 0xe8d0 }, { .description = "0xECD0", .value = 0xecd0 }, { .description = "0xF0D0", .value = 0xf0d0 }, { .description = "0xF4D0", .value = 0xf4d0 }, { .description = "0xF8D0", .value = 0xf8d0 }, { .description = "0xFCD0", .value = 0xfcd0 }, { .description = "" } } },
+    { .name = "irq", .description = "MPU-401 IRQ", .type = CONFIG_SELECTION, .default_int = 6, .selection = { { .description = "INT0 (IRQ 3)", .value = 3 }, { .description = "INT1 (IRQ 5)", .value = 5 }, { .description = "INT2 (IRQ 6)", .value = 6 }, { .description = "INT5 (IRQ 12)", .value = 12 }, { .description = "" } } },
+    { .name = "receive_input", .description = "Receive MIDI input", .type = CONFIG_BINARY, .default_int = 1 },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+const device_t mpu401_pc98_device = {
+    .name = "Roland MPU-PC98", .internal_name = "mpu401_pc98", .flags = DEVICE_CBUS, .init = mpu401_pc98_init, .close = mpu401_pc98_close, .reset = mpu401_pc98_reset, .config = mpu401_pc98_config
+};
 
 static const device_config_t mpu401_standalone_config[] = {
   // clang-format off

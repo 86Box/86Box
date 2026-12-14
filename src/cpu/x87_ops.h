@@ -217,6 +217,35 @@ x87_ldmmx(MMX_REG *r, uint16_t *w4)
     *w4     = readmemw(easeg, cpu_state.eaaddr + 8);
 }
 
+/* The misaligned-access charge for the memory FNSAVE, FRSTOR, FNSTENV and
+   FLDENV move, held for the length of the move and given back after it.
+   Every processor but the AMD-K5 pays timing_misaligned there as anywhere.
+   The K5 Technical Reference (18524C p.1-2) states a single-cycle
+   misalignment penalty and nothing about what the save/restore microcode
+   pays; the accesses made here are this emulator's, not the microcode's. The
+   recompiler's K5 timing model prices the four instructions from the PR133's
+   measured FNSAVE + FRSTOR and FNSTENV + FLDENV pairs, which already hold
+   whatever its own transfers cost, so the K5 charges 0 here: a modeled
+   choice from that measurement, no book states it. The interpreter prices
+   the K5's x87 with x87_timings_486; the charge is dropped there too, so the
+   K5 charges 0 inside the move whichever of the two runs it. A fault part
+   way through the move sets cpu_state.abrt and returns like any other
+   access, so the caller always reaches x87_state_xfer_end(). */
+static __inline int
+x87_state_xfer_begin(void)
+{
+    const int misaligned = timing_misaligned;
+
+    timing_misaligned = timing_misaligned_x87_state;
+    return misaligned;
+}
+
+static __inline void
+x87_state_xfer_end(int misaligned)
+{
+    timing_misaligned = misaligned;
+}
+
 static __inline void
 x87_stmmx(MMX_REG r)
 {

@@ -15,6 +15,7 @@
  *          Copyright 2016-2019 Miran Grca.
  */
 #include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -31,67 +32,223 @@
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 #include <86box/runctl.h>
+#include <86box/thread.h>
+
+/* Four are queued at the start; the rest absorb a guest running slightly
+   ahead of the host, so that a block is not dropped (which would pop). */
+#define OPENAL_BUFFERS 8
+
+#define SNDIN_CAPTURE_BUFLEN (SOUNDBUFLEN * 16)
+
+/* A source that replaces another one can start at the exact device time the
+   other one runs out. */
+#if defined(AL_SOFT_source_latency) && defined(AL_SOFT_source_start_delay)
+#    define OPENAL_TIMED_HANDOFF
+#endif
+
+/* A device opened as the system default can move to the new default when
+   that changes. */
+#if defined(ALC_SOFT_system_events) && defined(ALC_SOFT_reopen_device)
+#    define OPENAL_FOLLOW_DEFAULT
+#endif
 
 typedef struct _openal_source_ {
     ALuint      source;
     int         sample_rate;
 
-    ALuint      buffers[4];    /* Front and back buffers. */
+    ALuint      buffers[OPENAL_BUFFERS];
+    ALuint      free_buffers[OPENAL_BUFFERS]; /* Not queued at the moment. */
+    int         free_count;
+    long        queued_frames; /* In the queue, played or not: AL_SAMPLE_OFFSET counts from its start. */
 } openal_source_t;
+
+/* Replaced sources (their card changed its rate) playing out their last blocks. */
+#define OPENAL_DRAINING 8
 
 typedef struct _openal_ {
     ALCcontext *Context;
     ALCdevice  *Device;
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    ALint       direct_channels; /* AL_DIRECT_CHANNELS_SOFT value, 0 if unsupported. */
+#endif
+    ALint       resampler; /* Index of the selected resampler, -1 for OpenAL's default. */
+#ifdef OPENAL_TIMED_HANDOFF
+    LPALGETSOURCEI64VSOFT    get_source_i64; /* NULL if this OpenAL lacks either. */
+    LPALSOURCEPLAYATTIMESOFT play_at_time;
+#endif
+
+    /* Sources are fed from several threads (the emulation thread, the disk
+       sound threads, the MIDI synths), and each of them takes the played-out
+       sources off this list, so the list has a lock. */
+    mutex_t         *draining_mutex;
+    openal_source_t *draining[OPENAL_DRAINING];
+    int              draining_count;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+    /* Set if the device was opened as the system default, and this OpenAL
+       can tell when that changes. */
+    LPALCREOPENDEVICESOFT reopen;
+#endif
 } openal_t;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+/* Set on OpenAL's own thread when the system's default output changes. */
+static atomic_int openal_default_changed;
+
+static void ALC_APIENTRY
+openal_system_event(ALCenum event_type, ALCenum device_type, UNUSED(ALCdevice *device),
+                    UNUSED(ALCsizei length), UNUSED(const ALCchar *message), UNUSED(void *priv))
+{
+    if ((event_type == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT) && (device_type == ALC_PLAYBACK_DEVICE_SOFT))
+        atomic_store(&openal_default_changed, 1);
+}
+
+/* Starts or stops listening for changes of the default output. Returns 1 if
+   OpenAL reports them. */
+static int
+openal_watch_default(const int enable)
+{
+    const ALCenum          event = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+    LPALCEVENTCONTROLSOFT  control;
+    LPALCEVENTCALLBACKSOFT callback;
+
+    if (!alcIsExtensionPresent(NULL, "ALC_SOFT_system_events"))
+        return 0;
+
+    control  = (LPALCEVENTCONTROLSOFT) alcGetProcAddress(NULL, "alcEventControlSOFT");
+    callback = (LPALCEVENTCALLBACKSOFT) alcGetProcAddress(NULL, "alcEventCallbackSOFT");
+    if ((control == NULL) || (callback == NULL))
+        return 0;
+
+    if (!enable) {
+        control(1, &event, ALC_FALSE);
+        callback(NULL, NULL);
+        return 0;
+    }
+
+    atomic_store(&openal_default_changed, 0);
+    callback(openal_system_event, NULL);
+
+    return (control(1, &event, ALC_TRUE) == ALC_TRUE);
+}
+#endif
+
+typedef struct _openal_input_ {
+    ALCdevice  *device;
+    int         channels;
+    int         rate;
+} openal_input_t;
+
+static void openal_close_drained(openal_t *dev, int all);
 
 static void
 openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSED(int gain))
 {
-    const openal_t *       dev    = (openal_t *) priv;
-    const openal_source_t *source = (openal_source_t *) src;
+    openal_t *             dev    = (openal_t *) priv;
+    openal_source_t *      source = (openal_source_t *) src;
 
     if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL)) {
         int    processed;
         int    state;
-        ALuint buffer;
+        ALuint buffer = 0;
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+        /* The system's default output changed: move the device to the new one,
+           as OpenAL keeps playing on the old one. The sources and their queues
+           stay as they are. This is done here rather than in the event
+           callback, as reopening a device may wait for the thread that runs
+           the callback. */
+        if ((dev->reopen != NULL) && atomic_exchange(&openal_default_changed, 0))
+            dev->reopen(dev->Device, NULL, NULL);
+#endif
 
         alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
-        if (state == 0x1014)
-            alSourcePlay(source->source);
+        const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
+        alListenerf(AL_GAIN, (float) master_gain);
 
         alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &processed);
 
-        if (processed >= 1) {
-            const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
-            alListenerf(AL_GAIN, (float) master_gain);
+        while ((processed-- > 0) && (source->free_count < OPENAL_BUFFERS)) {
+            ALint bytes = 0;
 
             alSourceUnqueueBuffers(source->source, 1, &buffer);
+            alGetBufferi(buffer, AL_SIZE, &bytes);
+            source->queued_frames -= bytes / (2 * (int) sizeof(int16_t));
+            source->free_buffers[source->free_count++] = buffer;
+        }
 
-            if (sound_is_float)
-                alBufferData(buffer, AL_FORMAT_STEREO_FLOAT32, buf, size * (int) sizeof(float), source->sample_rate);
-            else
-                alBufferData(buffer, AL_FORMAT_STEREO16, buf, size * (int) sizeof(int16_t), source->sample_rate);
+        /* A source that ran dry or was left idle, e.g. because the emulation
+           thread was held up, has stopped. Playing it again starts over at
+           the head of its queue, so it is restarted only once the played
+           buffers are off the queue, and with the silence a new source starts
+           with, so that the next block coming a little late doesn't stop it
+           again. */
+        if ((state != AL_PLAYING) && (source->free_count > 1)) {
+            const int frames  = 3 * (size / 2);
+            int16_t  *silence = (int16_t *) calloc(2 * frames, sizeof(int16_t));
+
+            buffer = source->free_buffers[--source->free_count];
+            alBufferData(buffer, AL_FORMAT_STEREO16, silence, frames * 2 * (int) sizeof(int16_t), source->sample_rate);
+            alSourceQueueBuffers(source->source, 1, &buffer);
+            source->queued_frames += frames;
+            free(silence);
+        }
+
+        if (source->free_count > 0) {
+            buffer = source->free_buffers[--source->free_count];
+
+            alBufferData(buffer, AL_FORMAT_STEREO16, buf, size * (int) sizeof(int16_t), source->sample_rate);
 
             alSourceQueueBuffers(source->source, 1, &buffer);
+            source->queued_frames += size / 2;
         }
+
+        if (state != AL_PLAYING)
+            alSourcePlay(source->source);
+
+        openal_close_drained(dev, 0);
     }
 }
 
-static void *
-openal_init_source(void *priv, int sample_rate, int buffer_size)
+/* alGetStringiSOFT of AL_SOFT_source_resampler, or NULL without it. Needs a
+   current context. */
+static LPALGETSTRINGISOFT
+openal_resampler_names(void)
 {
-    float   *        buf    = { 0 };
-    int16_t *        buf16  = { 0 };
+    if (!alIsExtensionPresent("AL_SOFT_source_resampler"))
+        return NULL;
 
+    return (LPALGETSTRINGISOFT) alGetProcAddress("alGetStringiSOFT");
+}
+
+/* The index of the named resampler in the current context, or -1 for none
+   (empty name, unknown name or no way to choose). */
+static ALint
+openal_find_resampler(const char *name)
+{
+    const LPALGETSTRINGISOFT get_name = openal_resampler_names();
+
+    if ((name[0] == '\0') || (get_name == NULL))
+        return -1;
+
+    const ALint num = alGetInteger(AL_NUM_RESAMPLERS_SOFT);
+
+    for (ALint i = 0; i < num; i++) {
+        if (!strcmp(get_name(AL_RESAMPLER_NAME_SOFT, i), name))
+            return i;
+    }
+
+    return -1;
+}
+
+/* A source with its buffers, nothing queued yet. */
+static openal_source_t *
+openal_new_source(const openal_t *dev, int sample_rate)
+{
     openal_source_t *source = (openal_source_t *) calloc(1, sizeof(openal_source_t));
 
-    if (sound_is_float)
-        buf   = (float *) calloc(buffer_size, sizeof(float));
-    else
-        buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
-
-    alGenBuffers(4, source->buffers);
+    alGenBuffers(OPENAL_BUFFERS, source->buffers);
 
     /* Create source. */
     alGenSources(1, &source->source);
@@ -101,32 +258,47 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
     alSource3f(source->source, AL_DIRECTION, 0.0f, 0.0f, 0.0f);
     alSourcef(source->source, AL_ROLLOFF_FACTOR, 0.0f);
     alSourcei(source->source, AL_SOURCE_RELATIVE, AL_TRUE);
+    if ((dev != NULL) && (dev->resampler >= 0))
+        alSourcei(source->source, AL_SOURCE_RESAMPLER_SOFT, dev->resampler);
+
+#ifdef AL_DIRECT_CHANNELS_SOFT
+    /* Feed the left and right channels straight to the matching output
+       channels, instead of playing them through two virtual speakers which
+       HRTF or surround output would then filter and spread. */
+    if ((dev != NULL) && (dev->direct_channels != 0))
+        alSourcei(source->source, AL_DIRECT_CHANNELS_SOFT, dev->direct_channels);
+#endif
 
     source->sample_rate = sample_rate;
 
-    if (sound_is_float)
-        memset(buf, 0x00, buffer_size * sizeof(float));
-    else
-        memset(buf16, 0x00, buffer_size * sizeof(int16_t));
+    return source;
+}
+
+static void *
+openal_init_source(void *priv, int sample_rate, int buffer_size)
+{
+    int16_t *        buf16  = { 0 };
+
+    openal_source_t *source = openal_new_source((openal_t *) priv, sample_rate);
+
+    buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
+
+    memset(buf16, 0x00, buffer_size * sizeof(int16_t));
 
     for (uint8_t c = 0; c < 4; c++) {
-        if (sound_is_float)
-            alBufferData(source->buffers[c], AL_FORMAT_STEREO_FLOAT32,
-                         buf, (int) buffer_size * (int) sizeof(float),
-                         (int) sample_rate);
-        else
-            alBufferData(source->buffers[c], AL_FORMAT_STEREO16,
-                         buf16, (int) buffer_size * (int) sizeof(int16_t),
-                         (int) sample_rate);
+        alBufferData(source->buffers[c], AL_FORMAT_STEREO16,
+                     buf16, (int) buffer_size * (int) sizeof(int16_t),
+                     (int) sample_rate);
     }
 
     alSourceQueueBuffers(source->source, 4, source->buffers);
+    source->queued_frames = 4 * (buffer_size / 2);
+
+    for (int c = 4; c < OPENAL_BUFFERS; c++)
+        source->free_buffers[source->free_count++] = source->buffers[c];
     alSourcePlay(source->source);
 
-    if (sound_is_float)
-        free(buf);
-    else
-        free(buf16);
+    free(buf16);
 
     return source;
 }
@@ -140,9 +312,130 @@ openal_close_source(UNUSED(void *priv), void *src)
 
     alDeleteSources(1, &source->source);
 
-    alDeleteBuffers(4, source->buffers);
+    alDeleteBuffers(OPENAL_BUFFERS, source->buffers);
 
     free(source);
+}
+
+/* Deletes the replaced sources that have played out, or all of them. */
+static void
+openal_close_drained(openal_t *dev, const int all)
+{
+    openal_source_t *done[OPENAL_DRAINING];
+    int              done_count = 0;
+    int              kept       = 0;
+
+    thread_wait_mutex(dev->draining_mutex);
+
+    for (int i = 0; i < dev->draining_count; i++) {
+        ALint state = AL_STOPPED;
+
+        alGetSourcei(dev->draining[i]->source, AL_SOURCE_STATE, &state);
+        if (all || (state != AL_PLAYING))
+            done[done_count++] = dev->draining[i];
+        else
+            dev->draining[kept++] = dev->draining[i];
+    }
+
+    dev->draining_count = kept;
+
+    thread_release_mutex(dev->draining_mutex);
+
+    /* Off the list, these belong to this thread alone: close them without
+       holding up the other threads. */
+    for (int i = 0; i < done_count; i++)
+        openal_close_source(dev, done[i]);
+}
+
+/* A card changed its rate. The old source is no longer fed, but plays what it
+   still has queued; the new one starts where the old one ends, so that the
+   card's sound goes on without a gap or an overlap. */
+static void *
+openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
+{
+    openal_t        *dev = (openal_t *) priv;
+    openal_source_t *old = (openal_source_t *) src;
+    openal_source_t *source;
+    int16_t         *silence;
+    ALint            state  = AL_STOPPED;
+    ALint            offset = 0;
+    long             left   = 0;
+    int              frames;
+    int              queued = 0;
+    double           end    = 0.0; /* Device time (ns) the old source runs out, 0 if unknown. */
+
+    alGetSourcei(old->source, AL_SOURCE_STATE, &state);
+    if (state == AL_PLAYING) {
+#ifdef OPENAL_TIMED_HANDOFF
+        if ((dev->get_source_i64 != NULL) && (dev->play_at_time != NULL)) {
+            /* Where the old source is, and the device time it was there, read
+               together: OpenAL may mix in between two separate reads. */
+            ALint64SOFT pos[2] = { 0, 0 };
+            double      played;
+
+            dev->get_source_i64(old->source, AL_SAMPLE_OFFSET_CLOCK_SOFT, pos);
+            played = (double) pos[0] / 4294967296.0;
+            left   = old->queued_frames - (long) played;
+            end    = (double) pos[1] + ((((double) old->queued_frames - played) * 1000000000.0) / (double) old->sample_rate);
+        } else
+#endif
+        {
+            alGetSourcei(old->source, AL_SAMPLE_OFFSET, &offset);
+            left = old->queued_frames - offset;
+        }
+    }
+
+    if (left > 0) {
+        thread_wait_mutex(dev->draining_mutex);
+        queued = (dev->draining_count < OPENAL_DRAINING);
+        if (queued)
+            dev->draining[dev->draining_count++] = old;
+        thread_release_mutex(dev->draining_mutex);
+    }
+
+    if (!queued) {
+        openal_close_source(priv, old);
+        return openal_init_source(priv, sample_rate, buffer_size);
+    }
+
+    source = openal_new_source(dev, sample_rate);
+    frames = (int) (((double) left * sample_rate / old->sample_rate) + 0.5);
+
+    /* A source that had run nearly dry gets the margin a new source starts
+       with back, instead of starving, and the sound a gap. What is queued at
+       a given moment goes up and down by a block as blocks come in, so one
+       with its normal margin may well have a little less than that. */
+    if (frames < (2 * (buffer_size / 2))) {
+        frames = 4 * (buffer_size / 2);
+        end    = 0.0;
+    }
+
+    /* Knowing when the old source runs out, the new one needs only a block of
+       silence ahead of the card's sound, started so that the sound follows
+       the old source's last sample exactly. Otherwise it starts now with as
+       much silence as the old source has left, which is right to within a
+       frame as long as OpenAL mixes nothing in between. */
+    if (end > 0.0)
+        frames = buffer_size / 2;
+
+    silence = (int16_t *) calloc(2 * frames, sizeof(int16_t));
+
+    alBufferData(source->buffers[0], AL_FORMAT_STEREO16, silence, frames * 2 * (int) sizeof(int16_t), sample_rate);
+    alSourceQueueBuffers(source->source, 1, &source->buffers[0]);
+    source->queued_frames = frames;
+    free(silence);
+
+    for (int c = 1; c < OPENAL_BUFFERS; c++)
+        source->free_buffers[source->free_count++] = source->buffers[c];
+
+#ifdef OPENAL_TIMED_HANDOFF
+    if (end > 0.0)
+        dev->play_at_time(source->source, (ALint64SOFT) (end - (((double) frames * 1000000000.0) / (double) sample_rate) + 0.5));
+    else
+#endif
+        alSourcePlay(source->source);
+
+    return source;
 }
 
 static const char *
@@ -161,9 +454,16 @@ openal_get_output_devices(void)
 static void
 openal_close(void *priv)
 {
-    const openal_t *dev = (openal_t *) priv;
+    openal_t *dev = (openal_t *) priv;
 
     if (dev != NULL) {
+#ifdef OPENAL_FOLLOW_DEFAULT
+        if (dev->reopen != NULL)
+            openal_watch_default(0);
+#endif
+
+        openal_close_drained(dev, 1);
+
         if (dev->Context != NULL) {
             /* Disable context */
             alcMakeContextCurrent(NULL);
@@ -176,6 +476,9 @@ openal_close(void *priv)
                 alcCloseDevice(dev->Device);
             }
         }
+
+        thread_close_mutex(dev->draining_mutex);
+        free(dev);
     }
 }
 
@@ -184,10 +487,22 @@ openal_init(void)
 {
     openal_t *dev = (openal_t *) calloc(1, sizeof(openal_t));
 
+    dev->draining_mutex = thread_create_mutex();
+    dev->resampler      = -1;
+
     /* Open device: use the user-selected device, or NULL for system default */
-    const ALCchar *dev_name = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
+    const ALCchar *dev_name   = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
+    int            is_default = (dev_name == NULL);
 
     dev->Device = alcOpenDevice(dev_name);
+
+    /* The configured device may no longer exist, or be one of a sound
+       backend that 86Box no longer has: then the system default. */
+    if ((dev->Device == NULL) && (dev_name != NULL)) {
+        dev->Device = alcOpenDevice(NULL);
+        is_default  = 1;
+    }
+
     if (dev->Device != NULL) {
         /* Create context(s) */
         dev->Context = alcCreateContext(dev->Device, NULL);
@@ -195,10 +510,269 @@ openal_init(void)
         if (dev->Context != NULL) {
             /* Set active context */
             alcMakeContextCurrent(dev->Context);
+
+#ifdef AL_DIRECT_CHANNELS_SOFT
+#    ifdef AL_REMIX_UNMATCHED_SOFT
+            /* Remix a channel the output lacks instead of dropping it. */
+            if (alIsExtensionPresent("AL_SOFT_direct_channels_remix"))
+                dev->direct_channels = AL_REMIX_UNMATCHED_SOFT;
+            else
+#    endif
+            if (alIsExtensionPresent("AL_SOFT_direct_channels"))
+                dev->direct_channels = AL_TRUE;
+#endif
+
+            /* A name this OpenAL does not know (e.g. one saved with another
+               version) leaves the default in place. */
+            dev->resampler = openal_find_resampler(sound_resampler);
+
+#ifdef OPENAL_TIMED_HANDOFF
+            if (alIsExtensionPresent("AL_SOFT_source_latency") && alIsExtensionPresent("AL_SOFT_source_start_delay")) {
+                dev->get_source_i64 = (LPALGETSOURCEI64VSOFT) alGetProcAddress("alGetSourcei64vSOFT");
+                dev->play_at_time   = (LPALSOURCEPLAYATTIMESOFT) alGetProcAddress("alSourcePlayAtTimeSOFT");
+            }
+#endif
+
+#ifdef OPENAL_FOLLOW_DEFAULT
+            /* Like other programs, play on whatever the system's default
+               output is at the time, unless the user chose a device. */
+            if (is_default && alcIsExtensionPresent(NULL, "ALC_SOFT_reopen_device") && openal_watch_default(1))
+                dev->reopen = (LPALCREOPENDEVICESOFT) alcGetProcAddress(NULL, "alcReopenDeviceSOFT");
+#else
+            (void) is_default;
+#endif
         }
     }
 
     return dev;
+}
+
+static const char *
+openal_get_input_devices(void)
+{
+    if (alcIsExtensionPresent(NULL, "ALC_EXT_CAPTURE"))
+        return alcGetString(NULL, ALC_CAPTURE_DEVICE_SPECIFIER);
+
+    return NULL;
+}
+
+static ALCdevice *
+openal_capture_try(const ALCchar *name, const int rate, int *channels)
+{
+    ALCdevice *device = alcCaptureOpenDevice(name, rate, AL_FORMAT_STEREO16, SNDIN_CAPTURE_BUFLEN);
+
+    *channels = 2;
+
+    if (device == NULL) {
+        device = alcCaptureOpenDevice(name, rate, AL_FORMAT_MONO16, SNDIN_CAPTURE_BUFLEN);
+        if (device != NULL)
+            *channels = 1;
+    }
+
+    return device;
+}
+
+static void *
+openal_init_input(UNUSED(void *priv), const int sample_rate)
+{
+    const ALCchar  *cap_name = (sound_input_dev_name[0] != '\0') ? sound_input_dev_name : NULL;
+    openal_input_t *in       = (openal_input_t *) calloc(1, sizeof(openal_input_t));
+
+    in->rate   = sample_rate;
+    in->device = openal_capture_try(cap_name, in->rate, &in->channels);
+
+    if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
+        in->rate   = SOUND_FREQ;
+        in->device = openal_capture_try(cap_name, in->rate, &in->channels);
+    }
+
+    /* The configured device may no longer exist, or be one of a sound
+       backend that 86Box no longer has: then the system default. */
+    if ((in->device == NULL) && (cap_name != NULL)) {
+        in->rate   = sample_rate;
+        in->device = openal_capture_try(NULL, in->rate, &in->channels);
+
+        if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
+            in->rate   = SOUND_FREQ;
+            in->device = openal_capture_try(NULL, in->rate, &in->channels);
+        }
+    }
+
+    if (in->device == NULL) {
+        free(in);
+        in = NULL;
+    }
+
+    return in;
+}
+
+static void
+openal_close_input(UNUSED(void *priv), void *input)
+{
+    openal_input_t *in = (openal_input_t *) input;
+
+    if (in != NULL) {
+        alcCaptureCloseDevice(in->device);
+        free(in);
+    }
+}
+
+static void
+openal_start_input(UNUSED(void *priv), void *input)
+{
+    const openal_input_t *in = (openal_input_t *) input;
+
+    if (in != NULL)
+        alcCaptureStart(in->device);
+}
+
+static void
+openal_stop_input(UNUSED(void *priv), void *input)
+{
+    const openal_input_t *in = (openal_input_t *) input;
+
+    if (in != NULL)
+        alcCaptureStop(in->device);
+}
+
+static int
+openal_get_input_rate(UNUSED(void *priv), void *input)
+{
+    const openal_input_t *in = (openal_input_t *) input;
+
+    return (in != NULL) ? in->rate : 0;
+}
+
+static void
+openal_get_input_data(UNUSED(void *priv), void *input, int16_t *buf, size_t *len)
+{
+    const openal_input_t *in        = (openal_input_t *) input;
+    ALCint                available = 0;
+
+    if (in == NULL) {
+        *len = 0;
+        return;
+    }
+
+    alcGetIntegerv(in->device, ALC_CAPTURE_SAMPLES, 1, &available);
+    if (available <= 0) {
+        *len = 0;
+        return;
+    }
+
+    if ((size_t) available > *len)
+        available = (ALCint) *len;
+
+    alcCaptureSamples(in->device, buf, available);
+
+    if (in->channels == 1) {
+        for (int i = available - 1; i >= 0; i--) {
+            buf[i * 2]     = buf[i];
+            buf[i * 2 + 1] = buf[i];
+        }
+    }
+
+    *len = (size_t) available;
+}
+
+static int
+openal_get_supported_rates(const char *device_name, int *rates_out, const int max_rates)
+{
+    static const int candidates[] = { FREQ_44100, FREQ_48000 };
+    const int        num_cands    = (int) (sizeof(candidates) / sizeof(candidates[0]));
+
+    const ALCchar   *dev_name     = (device_name && device_name[0]) ? device_name : NULL;
+    ALCdevice       *dev          = alcOpenDevice(dev_name);
+    int              count        = 0;
+
+    if (dev != NULL) {
+        ALCcontext *prev_ctx = alcGetCurrentContext();
+
+        for (int i = 0; (i < num_cands) && (count < max_rates); i++) {
+            ALCint      attrs[] = { ALC_FREQUENCY, candidates[i], 0 };
+            ALCcontext *ctx     = alcCreateContext(dev, attrs);
+            ALCint      got     = 0;
+
+            if (ctx != NULL) {
+                alcMakeContextCurrent(ctx);
+                alcGetIntegerv(dev, ALC_FREQUENCY, 1, &got);
+                alcMakeContextCurrent(prev_ctx);
+                alcDestroyContext(ctx);
+            }
+
+            if (got == candidates[i])
+                rates_out[count++] = candidates[i];
+        }
+
+        alcCloseDevice(dev);
+    }
+
+    /* Fallback: if detection failed entirely, return all candidates. */
+    if (count == 0) {
+        for (int i = 0; (i < num_cands) && (i < max_rates); i++)
+            rates_out[i] = candidates[i];
+        count = (num_cands < max_rates) ? num_cands : max_rates;
+    }
+
+    return count;
+}
+
+/* The names in index order, which AL_SOFT_source_resampler asks to go from
+   lower to higher quality; OpenAL Soft's also go from cheaper to costlier. */
+static void
+openal_list_resamplers(char *list, const size_t size, int *default_index)
+{
+    const LPALGETSTRINGISOFT get_name = openal_resampler_names();
+    size_t                   pos      = 0;
+
+    if (get_name != NULL) {
+        const ALint num = alGetInteger(AL_NUM_RESAMPLERS_SOFT);
+
+        *default_index = alGetInteger(AL_DEFAULT_RESAMPLER_SOFT);
+
+        for (ALint i = 0; i < num; i++) {
+            const char  *name = get_name(AL_RESAMPLER_NAME_SOFT, i);
+            const size_t len  = strlen(name);
+
+            if ((len == 0) || ((pos + len + 2) > size))
+                break;
+            memcpy(list + pos, name, len + 1);
+            pos += len + 1;
+        }
+    }
+
+    list[pos] = '\0';
+}
+
+static const char *
+openal_get_resamplers(int *default_index)
+{
+    static char list[2048];
+
+    list[0]        = '\0';
+    *default_index = -1;
+
+    /* The names need a context: the running one, or (in the manager, or with
+       another backend selected) a short-lived one on the default device. */
+    if (alcGetCurrentContext() != NULL)
+        openal_list_resamplers(list, sizeof(list), default_index);
+    else {
+        ALCdevice *dev = alcOpenDevice(NULL);
+
+        if (dev != NULL) {
+            ALCcontext *ctx = alcCreateContext(dev, NULL);
+
+            if (ctx != NULL) {
+                alcMakeContextCurrent(ctx);
+                openal_list_resamplers(list, sizeof(list), default_index);
+                alcMakeContextCurrent(NULL);
+                alcDestroyContext(ctx);
+            }
+            alcCloseDevice(dev);
+        }
+    }
+
+    return (list[0] != '\0') ? list : NULL;
 }
 
 const sound_backend_t sound_backend_openal = {
@@ -207,7 +781,17 @@ const sound_backend_t sound_backend_openal = {
     .give_buffer        = openal_give_buffer,
     .init_source        = openal_init_source,
     .close_source       = openal_close_source,
+    .replace_source     = openal_replace_source,
     .get_output_devices = openal_get_output_devices,
     .init               = openal_init,
-    .close              = openal_close
+    .close              = openal_close,
+    .get_input_devices  = openal_get_input_devices,
+    .init_input         = openal_init_input,
+    .close_input        = openal_close_input,
+    .start_input        = openal_start_input,
+    .stop_input         = openal_stop_input,
+    .get_input_rate     = openal_get_input_rate,
+    .get_input_data     = openal_get_input_data,
+    .get_device_supported_rates = openal_get_supported_rates,
+    .get_resamplers             = openal_get_resamplers
 };

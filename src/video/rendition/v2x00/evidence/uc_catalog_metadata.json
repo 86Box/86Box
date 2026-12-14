@@ -1,0 +1,1261 @@
+{
+  "images": 66,
+  "unique_sha256": 66,
+  "machine_3d32": 66,
+  "images_metadata": [
+    {
+      "file": "all/3DB2D.UC",
+      "sha256": "481cee13c14dc4e955b6420ef3ca99c49cadbc56fb0b6a107eeed1f3e7fec627",
+      "bytes": 22213,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001080",
+      "flags": "0x00000000",
+      "segments": [
+        {
+          "offset": 0,
+          "phys_address": "0x00001000",
+          "file_bytes": 13336,
+          "memory_bytes": 13336,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/3DB3D.UC",
+      "sha256": "cead0b9cd5073782684a74d61a3e14b2ef6c88fae651f5988a82cdcaf1311723",
+      "bytes": 74380,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 50080,
+          "memory_bytes": 50080,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/3DBPCI2D.UC",
+      "sha256": "94923e1d5dc09837c41b58535233acae5469dc362a3789d04d08421bb01eb64e",
+      "bytes": 26253,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 15400,
+          "memory_bytes": 15452,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/3DBPCIGL.UC",
+      "sha256": "216ad8e95b1c4ce7ec016d6e732ff8e09343d18afab4c6202c248d16873a0e78",
+      "bytes": 93132,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 88664,
+          "memory_bytes": 88664,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D (2).UC",
+      "sha256": "d4055d2208910ec717a0ec81b4da21f085bd5764d0147af2014561d4bdb0d726",
+      "bytes": 56680,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000000",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 52768,
+          "memory_bytes": 52768,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D (3).UC",
+      "sha256": "bf7dbd617f5fffbc2436ddc478f32f8368b969e0ad11771d96fd8097a01d318c",
+      "bytes": 56680,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000000",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 52768,
+          "memory_bytes": 52768,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D (4).UC",
+      "sha256": "e50a13579db9e81a8830d44768462fa46e160499cbc43fd1e1756d5a42acf6a2",
+      "bytes": 67280,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 63224,
+          "memory_bytes": 63224,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D (5).UC",
+      "sha256": "a7151eefd57403890b4bf314d43378d11aae66dfc26c57433ba5aae0f28c4435",
+      "bytes": 65176,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 61120,
+          "memory_bytes": 61120,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D (6).UC",
+      "sha256": "c52e32e352ac725fb3ba526ef32c6a4991506501bb870d955ea51b406b941f57",
+      "bytes": 72280,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 50632,
+          "memory_bytes": 50632,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/SPD3D.UC",
+      "sha256": "0ebf8dd4452c08422e419be9cf374500dbc694aa78eccd6cd0b1fd33dc5e3479",
+      "bytes": 56680,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000000",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 52768,
+          "memory_bytes": 52768,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/TOTL3D2D.UC",
+      "sha256": "cda91c3eb4579a31318574861745b51e86834f9f610a9b0f93a42e78d7c85f0d",
+      "bytes": 19916,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001880",
+      "flags": "0x00000000",
+      "segments": [
+        {
+          "offset": 0,
+          "phys_address": "0x00001000",
+          "file_bytes": 18432,
+          "memory_bytes": 18516,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/TOTL3D3D.UC",
+      "sha256": "e278fb8812c5a4a41218e7c08335379ce1ebaad75d7808e8790b10cbb8a82ede",
+      "bytes": 90968,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 86536,
+          "memory_bytes": 86536,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V10002D (2).UC",
+      "sha256": "0768ffc017197dc935e332e55dec1553a47d38221951704d3ff9902b0cb05bae",
+      "bytes": 26253,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 15400,
+          "memory_bytes": 15452,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V10002D (3).UC",
+      "sha256": "a1cf3996ebeedb6c59916a921f5d2220bc9151d4ad7da835e002cc3784a17e05",
+      "bytes": 26253,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 15400,
+          "memory_bytes": 15452,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V10002D.UC",
+      "sha256": "833ffe9d95c54f953c586058eb3f20685a0dd4d72b82c81df66843f7f5ddae18",
+      "bytes": 26403,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 15400,
+          "memory_bytes": 15452,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V10003D (2).UC",
+      "sha256": "7f031521373e86a3f94574ec2311480023eb650d443cc58401cb4ab19a13998b",
+      "bytes": 93132,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 88664,
+          "memory_bytes": 88664,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V10003D.UC",
+      "sha256": "602cdb202ebffb3dff0ca050079e3ad93808d3a465ba9ffa7b0fdc1ed506f727",
+      "bytes": 93132,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 88664,
+          "memory_bytes": 88664,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V1000GL (2).UC",
+      "sha256": "48a60dc6d23ad55442ace9f1f977a14d484825a5ca51810b146b8f4bdcad7a04",
+      "bytes": 93132,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 88664,
+          "memory_bytes": 88664,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V1000GL.UC",
+      "sha256": "1ecff4afb97fb3e82236fda357e0b17f15d07eadead7da2157df68d3b28b179e",
+      "bytes": 93132,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x00000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 88664,
+          "memory_bytes": 88664,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (2).UC",
+      "sha256": "1ece36846acb63cda1db79f7a2aa8b74bb286b31f307a6668bdf88679ea9f9ea",
+      "bytes": 39465,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 24636,
+          "memory_bytes": 25352,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (3).UC",
+      "sha256": "4da17abcabd3609a91a8b858c01e21f28cdef6d898355ed174c2d37514cadb51",
+      "bytes": 43038,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 26924,
+          "memory_bytes": 27632,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (4).UC",
+      "sha256": "86a5dd8baddff9692d26a3a8ead2aae66e8fa7e3ccf594d0281fc794f200d4d5",
+      "bytes": 34978,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (5).UC",
+      "sha256": "13af3c336ee0747df4f8506638047b47a1a816d69036f9b7b0c85b2725bebc02",
+      "bytes": 34978,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (6).UC",
+      "sha256": "00ded90de57169663b421335c5f85ac98f0aa40d036c6f19b13202cf589403f2",
+      "bytes": 34978,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (7).UC",
+      "sha256": "91d6fc8cc82c13e8dcf1813ad9c850bd97790da129c4b05641156ce34669e113",
+      "bytes": 35007,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (8).UC",
+      "sha256": "72b0eccf4b50576b49c868f6c365eabfff17f03387639a2adaf637b12f367fa6",
+      "bytes": 35007,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D (9).UC",
+      "sha256": "613c4ef45f602ed2b7abf6de2c6a96fcfa33c1c631922c22e973d01db3055f98",
+      "bytes": 35007,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20002D.UC",
+      "sha256": "29c095f702af07bdb38f259bdd3cfbb13653f1445ead7f917a6649c7fd8615a1",
+      "bytes": 39465,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 24636,
+          "memory_bytes": 25352,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (2).UC",
+      "sha256": "53c8185492e649a8e16cf27eb16b0bcc0fce1da31df2f2ae27304b4444160071",
+      "bytes": 67804,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (3).UC",
+      "sha256": "72ea888c05b29a011c4be34cfd3fdb957b1e07ba567e7228dc48bae6530a0134",
+      "bytes": 67804,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (4).UC",
+      "sha256": "5c34acd4596a205c43b6344f5ac5378af88ea14944aa5a25f6a4aad7977bd5a5",
+      "bytes": 67804,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (5).UC",
+      "sha256": "b095f9b2c4053e2d364219b6f3866e83a647afb1d934c74a60067eac6f46ff9a",
+      "bytes": 67776,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (6).UC",
+      "sha256": "a4a33415e9b674502f8ca81c2a3449751bbe941205ef668f201f0d57972f1868",
+      "bytes": 67776,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (7).UC",
+      "sha256": "7774029d66542e03262047b63085121f9d515e27c0c8299374c35eaba5480aaf",
+      "bytes": 67879,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D (8).UC",
+      "sha256": "609f33bc8e000dbe835517f4164cc14e8998c80637c359afc290c8754861ed92",
+      "bytes": 67895,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003D.UC",
+      "sha256": "159bb2d66e51923c9a06a9a3a2f0d8cc7f528fa24a2b57e5a67dcdbcaaafd04b",
+      "bytes": 67748,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 48200,
+          "memory_bytes": 48200,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (2).UC",
+      "sha256": "d283b48ad26bc627f266d6213dad937ae9f77adde49d78ba9e1fc51e87cc970b",
+      "bytes": 50990,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 34976,
+          "memory_bytes": 34976,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (3).UC",
+      "sha256": "75c3f6760e1726903ac7bdcc327f72e4e279fee51cba206bfb7a06ccc09f1038",
+      "bytes": 53224,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 37056,
+          "memory_bytes": 37056,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (4).UC",
+      "sha256": "c67ceb001a1f3654cbc8b30f3f86684ad305e9ef674de679a8dbad70993c6cfd",
+      "bytes": 53393,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 37056,
+          "memory_bytes": 37056,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (5).UC",
+      "sha256": "80e081509b319392fad4f5805a105713961472cc85cb2aec87d5e8f9e2314e74",
+      "bytes": 57542,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 41168,
+          "memory_bytes": 41168,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (6).UC",
+      "sha256": "b6ee4772682a20199ba359ce907eb1f5e51da2b7f8effa97117afee251a7f406",
+      "bytes": 55494,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 39120,
+          "memory_bytes": 39120,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (7).UC",
+      "sha256": "ae2e157c8eb4c0bf5a3ca0633248e2cbcb432ed0702de5f13f4d6877ea85ce8a",
+      "bytes": 66100,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 45936,
+          "memory_bytes": 45936,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (8).UC",
+      "sha256": "9b72c3c5b4d9d16db8b198eb5830bf11e1e5dc93795011136c80ce006f4b76ce",
+      "bytes": 66141,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 45936,
+          "memory_bytes": 45936,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF (9).UC",
+      "sha256": "ab1b6a8f18afe3cf10695c00edb62fc15ead079bbd0e1e047a35f2896cdc06b8",
+      "bytes": 66237,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 45936,
+          "memory_bytes": 45936,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V20003DF.UC",
+      "sha256": "48f433cc676d458d4d3438018dde034439b6d30b91b6a66c049cd1a880c0b14c",
+      "bytes": 50934,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 34976,
+          "memory_bytes": 34976,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (10).UC",
+      "sha256": "2866d397f3b33a39d6f520639275dec4bf67c2ea397a1f81fa3314c0d435c53b",
+      "bytes": 71085,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (11).UC",
+      "sha256": "85ae2559d74e937c8986edcbbb62178359ccffb72e3b6f6082ae83a90f07e542",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (12).UC",
+      "sha256": "23357718949a6aa819fa79f0800933909a7ebdacd09138a2cc3e3d8d91b65c03",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (13).UC",
+      "sha256": "dcbe2ec3764a1b92b59f27ac80efd21d5aface6d437f086969f95621fa27bb84",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (14).UC",
+      "sha256": "2b41a826afb93bb4357fc091a0f07fa6bc08b683c81b31fd567da014bae56cf5",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (15).UC",
+      "sha256": "e3e3398c886e33223bb38a15386bf4f3bf3b3bd489b34b4085a518363e1e2dd8",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (16).UC",
+      "sha256": "7891a36012001d7b21b8429a76a3df2461bd73545e20d238202b5d6d0363d67d",
+      "bytes": 71296,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 44928,
+          "memory_bytes": 44928,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (2).UC",
+      "sha256": "b65653f95fb31e8020cd74d4952881758bf97437419a6df34f6a51efe847e4ec",
+      "bytes": 68639,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 42880,
+          "memory_bytes": 42880,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (3).UC",
+      "sha256": "1a47aae2f12dcb041f76827669e956031ea8af8f4fb40abe0f1ad52c50a3d41a",
+      "bytes": 68639,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 42880,
+          "memory_bytes": 42880,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (4).UC",
+      "sha256": "bf53c7b4ea0036eaf59c6c2d9b37a756fc4eb76b32bd6573d853a4f296a3ede0",
+      "bytes": 68639,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 42880,
+          "memory_bytes": 42880,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (5).UC",
+      "sha256": "42df2df4a5c52ca9c8612621d961d1aec3dc4b30f6cc09f33c5335593ee24a3b",
+      "bytes": 68639,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 42880,
+          "memory_bytes": 42880,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (6).UC",
+      "sha256": "f3b147a689cb100f0bea789603973dc6ad4024cd3c9e3a186faf935a82ecc7cd",
+      "bytes": 66560,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 40832,
+          "memory_bytes": 40832,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (7).UC",
+      "sha256": "9f6cabd97b70eb53d9f4af2e53b267d42d0725ab9f0b454482825d4387fe96a1",
+      "bytes": 66635,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 40848,
+          "memory_bytes": 40848,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (8).UC",
+      "sha256": "92b6585c7edf038d27027887b0d3a5c485d07f317b1d882f2d3f32f814e59031",
+      "bytes": 66755,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 40832,
+          "memory_bytes": 40832,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL (9).UC",
+      "sha256": "76d22a345cca8820771293f0e0b9133d37b70aea5b7034ccbfabdde687ff0f86",
+      "bytes": 66960,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 40832,
+          "memory_bytes": 40832,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2000GL.UC",
+      "sha256": "59a1d32de99efac236b8e2ed8e72b5fcf954541ec47f5ad33c83f6792f12c44c",
+      "bytes": 68639,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 42880,
+          "memory_bytes": 42880,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V21002D.UC",
+      "sha256": "f81deb8a3661f39b93bead889b301c174b38fe727a82bf410d0e3318b41a8648",
+      "bytes": 39697,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 24628,
+          "memory_bytes": 25168,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2100GL.UC",
+      "sha256": "a6d7245789366bfe44d3451dc9ab8a53c3ee792c7c757d8d9f7a8c0c91f6390b",
+      "bytes": 151748,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00008000",
+      "flags": "0x20000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00008000",
+          "file_bytes": 96096,
+          "memory_bytes": 96096,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2K2DLE (2).UC",
+      "sha256": "a2f0b92ca651cdc759e27d4d49ee83d8e2bbb3076fd9e6988a97163f8825b8fb",
+      "bytes": 34978,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 18732,
+          "memory_bytes": 19440,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2K2DLE.UC",
+      "sha256": "7584544c3acf602f37a59ca392ccc2a58e2f180b737c142c8c550dd0ec10ab26",
+      "bytes": 39465,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 24636,
+          "memory_bytes": 25352,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    },
+    {
+      "file": "all/V2K2DXL.UC",
+      "sha256": "deb9f07de3a0336367ba41f8798e085369578663d35ef0e5c17e550e72231ac9",
+      "bytes": 39723,
+      "elf_type": 2,
+      "machine": "0x3d32",
+      "entry": "0x00001800",
+      "flags": "0x10000001",
+      "segments": [
+        {
+          "offset": 2048,
+          "phys_address": "0x00001000",
+          "file_bytes": 24628,
+          "memory_bytes": 25160,
+          "flags": "0x00000007",
+          "valid": true
+        }
+      ]
+    }
+  ]
+}

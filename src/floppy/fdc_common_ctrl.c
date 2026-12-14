@@ -51,6 +51,12 @@ fdc_ctrl_is_pcjx(void *priv)
 }
 
 static int
+fdc_ctrl_is_pc98(void *priv)
+{
+    return (((fdc_t *) priv)->flags & FDC_FLAG_PC98) ? 1 : 0;
+}
+
+static int
 fdc_ctrl_is_ibm5140(void *priv)
 {
     return (((fdc_t *) priv)->flags & FDC_FLAG_IBM5140) ? 1 : 0;
@@ -72,6 +78,12 @@ static void
 fdc_ctrl_diskchange_interrupt(void *priv, int drive)
 {
     fdc_diskchange_interrupt((fdc_t *) priv, drive);
+}
+
+static void
+fdc_ctrl_media_removed(void *priv, int drive)
+{
+    fdc_media_removed((fdc_t *) priv, drive);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -112,6 +124,12 @@ static int
 fdc_ctrl_get_gap2(void *priv, int drive)
 {
     return fdc_get_gap2((fdc_t *) priv, drive);
+}
+
+static void
+fdc_ctrl_write_sector_ready(void *priv)
+{
+    fdc_write_sector_ready((fdc_t *) priv);
 }
 
 static int
@@ -258,10 +276,12 @@ const fdd_ctrl_t fdc_ctrl = {
     .get_swwp                = fdc_ctrl_get_swwp,
     .get_pcn                 = fdc_ctrl_get_pcn,
     .is_pcjx                 = fdc_ctrl_is_pcjx,
+    .is_pc98                 = fdc_ctrl_is_pc98,
     .is_ibm5140              = fdc_ctrl_is_ibm5140,
     .is_interface_gated      = fdc_ctrl_is_interface_gated,
     .seek_complete_interrupt = fdc_ctrl_seek_complete_interrupt,
     .diskchange_interrupt    = fdc_ctrl_diskchange_interrupt,
+    .media_removed           = fdc_ctrl_media_removed,
 
     /* Flux side. */
     .is_mfm                  = fdc_ctrl_is_mfm,
@@ -271,6 +291,7 @@ const fdd_ctrl_t fdc_ctrl = {
     .get_gap                 = fdc_ctrl_get_gap,
     .get_gap2                = fdc_ctrl_get_gap2,
 
+    .write_sector_ready      = fdc_ctrl_write_sector_ready,
     .data                    = fdc_ctrl_data,
     .getdata                 = fdc_ctrl_getdata,
     .data_available          = fdc_ctrl_data_available,

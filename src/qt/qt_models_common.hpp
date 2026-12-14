@@ -51,7 +51,15 @@ using NameFn      = const char *(*) (int);
 using AvailableFn = int (*)(int);
 
 /* The table read through device(), up to its first entry without a name;
-   available may be nullptr for a table whose entries are all offered. */
+   available may be nullptr for a table whose entries are all offered.
+   The entries come in display order, not table order: None, Internal and
+   External first, as the table has them, then the rest by name. With bus 1
+   the names carry their bus, and the buses keep the order in which the
+   table first has each one, so the cards are sorted within their bus. */
 const QVector<Device> &Devices(DeviceFn device, NameFn internalName, AvailableFn available, int bus);
 void                   ClearDevices();
+
+/* Whether a comes before b in a sorted list: by name as people read it,
+   ignoring case and taking runs of digits as numbers. */
+bool NameLess(const QString &a, const QString &b);
 };

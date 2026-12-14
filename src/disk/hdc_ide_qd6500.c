@@ -280,7 +280,7 @@ qd6500_init(const device_t *info)
 static const device_config_t qd6500_config[] = {
     {
         .name           = "config_base",
-        .description    = "Chipset Register Address (JP3)",
+        .description    = "Chipset register address (JP3)",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0xb0,
@@ -295,7 +295,7 @@ static const device_config_t qd6500_config[] = {
     },
     {
         .name           = "ide_channel",
-        .description    = "IDE Channel (JP4)",
+        .description    = "IDE channel (JP4)",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,

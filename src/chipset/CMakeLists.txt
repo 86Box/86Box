@@ -55,6 +55,8 @@ add_library(chipset OBJECT
     intel_sio.c
     intel_piix.c
     isa486c.c
+    nec_bx4_pci.c
+    pc9821_cache.c
     # Board/chipset targets reference APIC devices, but the source lives one level up.
     ../apic_bus.c
     ../apic_cpu_policy.c

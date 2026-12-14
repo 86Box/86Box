@@ -34,9 +34,17 @@
 #include <86box/timer.h>
 #include <86box/video.h>
 #include <86box/snd_opl.h>
+#include <86box/snd_worker.h>
 #include <86box/plat_unused.h>
 
 #define RSM_FRAC 10
+
+/* How often the emulation thread lets the worker render up to now. */
+#define ESFM_ADVANCE_US 1000.0
+
+/* Worker accesses: a port write (the port), or a buffered register write
+   (the address with this bit). */
+#define ESFM_APPLY_REG 0x10000
 
 typedef struct {
     esfm_chip opl;
@@ -54,8 +62,16 @@ typedef struct {
 
     int16_t samples[2];
 
-    int     pos;
+    const int *clock;
     int32_t buffer[MUSICBUFLEN * 2];
+
+    /* The core belongs to the worker. The emulation thread keeps its own
+       copy of the address latch and the mode to decode the accesses. */
+    snd_worker_t *worker;
+    pc_timer_t   advance_timer;
+    uint16_t     addr_latch;
+    uint8_t      native_mode;
+    uint8_t      native_pending; /* A switch to native mode may be due. */
 } esfm_drv_t;
 
 enum {
@@ -118,6 +134,9 @@ esfm_drv_generate_stream(esfm_drv_t *dev, int32_t *sndptr, uint32_t num)
 #define ESFM_PRESCALE         8.0
 
 static void    esfm_timer_tick(esfm_drv_t *dev, int tmr);
+static void    esfm_drv_render(void *priv, int from, int to);
+static void    esfm_drv_apply(void *priv, uint32_t addr, uint8_t val);
+static void    esfm_drv_advance(void *priv);
 
 static void
 esfm_timer_advance(esfm_drv_t *dev, int tmr, int start)
@@ -204,6 +223,14 @@ esfm_timer_2(void *priv)
 }
 
 static void
+esfm_drv_set_clock(void *priv, const int *clock)
+{
+    esfm_drv_t *dev = (esfm_drv_t *) priv;
+
+    dev->clock = clock;
+}
+
+static void
 esfm_drv_set_do_cycles(void *priv, int8_t do_cycles)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
@@ -228,6 +255,10 @@ esfm_drv_init(UNUSED(const device_t *info))
     timer_add(&dev->timers[0], esfm_timer_1, dev, 0);
     timer_add(&dev->timers[1], esfm_timer_2, dev, 0);
 
+    dev->worker = snd_worker_create(dev, esfm_drv_render, esfm_drv_apply);
+    timer_add(&dev->advance_timer, esfm_drv_advance, dev, 0);
+    timer_on_auto(&dev->advance_timer, ESFM_ADVANCE_US);
+
     return dev;
 }
 
@@ -235,7 +266,41 @@ static void
 esfm_drv_close(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
+
+    snd_worker_close(dev->worker);
     free(dev);
+}
+
+static int
+esfm_drv_clock(const esfm_drv_t *dev)
+{
+    return (dev->clock != NULL) ? *dev->clock : music_pos_global;
+}
+
+/* Renders samples [from, to) of the block. */
+static void
+esfm_drv_render(void *priv, const int from, const int to)
+{
+    esfm_drv_t *dev = (esfm_drv_t *) priv;
+
+    esfm_drv_generate_stream(dev, &dev->buffer[from * 2], to - from);
+
+    for (int c = from; c < to; c++) {
+        dev->buffer[c * 2] /= 2;
+        dev->buffer[(c * 2) + 1] /= 2;
+    }
+}
+
+/* An access to the core. Runs on the worker. */
+static void
+esfm_drv_apply(void *priv, const uint32_t addr, const uint8_t val)
+{
+    esfm_drv_t *dev = (esfm_drv_t *) priv;
+
+    if (addr & ESFM_APPLY_REG)
+        ESFM_write_reg_buffered_fast(&dev->opl, (uint16_t) addr, val);
+    else
+        ESFM_write_port(&dev->opl, addr & 3, val);
 }
 
 static int32_t *
@@ -243,17 +308,7 @@ esfm_drv_update(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    if (dev->pos >= music_pos_global)
-        return dev->buffer;
-
-    esfm_drv_generate_stream(dev,
-                             &dev->buffer[dev->pos * 2],
-                             music_pos_global - dev->pos);
-
-    for (; dev->pos < music_pos_global; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
+    snd_worker_sync(dev->worker, esfm_drv_clock(dev));
 
     return dev->buffer;
 }
@@ -263,7 +318,71 @@ esfm_drv_reset_buffer(void *priv)
 {
     esfm_drv_t *dev = (esfm_drv_t *) priv;
 
-    dev->pos = 0;
+    snd_worker_reset(dev->worker);
+}
+
+/* Lets the worker render up to now while the guest doesn't touch the chip. */
+static void
+esfm_drv_advance(void *priv)
+{
+    esfm_drv_t *dev = (esfm_drv_t *) priv;
+
+    snd_worker_advance(dev->worker, esfm_drv_clock(dev));
+    timer_on_auto(&dev->advance_timer, ESFM_ADVANCE_US);
+}
+
+/* The emulation thread's view of the mode. A switch to native mode is a
+   buffered register write that takes effect once the core has rendered the
+   next sample, so until the core shows it, ask the core. */
+static int
+esfm_drv_native(esfm_drv_t *dev)
+{
+    if (dev->native_pending) {
+        snd_worker_sync(dev->worker, esfm_drv_clock(dev));
+        if (dev->opl.native_mode) {
+            dev->native_mode    = 1;
+            dev->native_pending = 0;
+        }
+    }
+
+    return dev->native_mode;
+}
+
+/* A port write that isn't a register write: the address latch, or in
+   native mode, the switch back to emulation mode. */
+static void
+esfm_drv_write_port(esfm_drv_t *dev, const uint8_t port, const uint8_t val)
+{
+    /* The same as ESFM_write_port() does to the latch and the mode. */
+    if (dev->native_mode) {
+        switch (port) {
+            case 0:
+                dev->native_mode = 0;
+                dev->addr_latch  = val;
+                break;
+            case 2:
+                dev->addr_latch = (dev->addr_latch & 0xff00) | val;
+                break;
+            case 3:
+                dev->addr_latch = (dev->addr_latch & 0x00ff) | ((uint16_t) val << 8);
+                break;
+            default:
+                break;
+        }
+    } else {
+        switch (port) {
+            case 0:
+                dev->addr_latch = val;
+                break;
+            case 2:
+                dev->addr_latch = val | 0x100;
+                break;
+            default:
+                break;
+        }
+    }
+
+    snd_worker_write(dev->worker, esfm_drv_clock(dev), port, val);
 }
 
 static uint8_t
@@ -273,8 +392,6 @@ esfm_drv_read(uint16_t port, void *priv)
 
     if (dev->flags & FLAG_CYCLES)
         cycles -= ((int) (isa_timing * 8));
-
-    esfm_drv_update(dev);
 
     uint8_t ret = 0xff;
 
@@ -286,8 +403,13 @@ esfm_drv_read(uint16_t port, void *priv)
             break;
 
         case 0x0001:
-            ret = ESFM_read_port(&dev->opl, port & 3);
-            switch (dev->opl.addr_latch & 0x5ff) {
+            if (esfm_drv_native(dev)) {
+                /* Native mode reads the registers back from the core. */
+                snd_worker_sync(dev->worker, esfm_drv_clock(dev));
+                ret = ESFM_read_port(&dev->opl, port & 3);
+            } else
+                ret = 0; /* What ESFM_read_port() gives in emulation mode. */
+            switch (dev->addr_latch & 0x5ff) {
                 case 0x402:
                     ret = dev->timer_count[0];
                     break;
@@ -312,9 +434,11 @@ esfm_drv_read(uint16_t port, void *priv)
 static void
 esfm_drv_write_buffered(esfm_drv_t *dev, uint8_t val)
 {
-    uint16_t p = dev->opl.addr_latch & 0x07ff;
+    const uint16_t addr   = dev->addr_latch;
+    const int      native = esfm_drv_native(dev);
+    uint16_t       p      = addr & 0x07ff;
 
-    if (dev->opl.native_mode) {
+    if (native) {
         p -= 0x400;
     }
     p &= 0x1ff;
@@ -346,7 +470,11 @@ esfm_drv_write_buffered(esfm_drv_t *dev, uint8_t val)
             break;
     }
 
-    ESFM_write_reg_buffered_fast(&dev->opl, dev->opl.addr_latch, val);
+    /* Register 105h bit 7 in emulation mode switches to native mode. */
+    if (!native && ((addr & 0x1ff) == 0x105) && (val & 0x80))
+        dev->native_pending = 1;
+
+    snd_worker_write(dev->worker, esfm_drv_clock(dev), ESFM_APPLY_REG | addr, val);
 }
 
 static void
@@ -357,19 +485,17 @@ esfm_drv_write(uint16_t port, uint8_t val, void *priv)
     if (dev->flags & FLAG_CYCLES)
         cycles -= ((int) (isa_timing * 8));
 
-    esfm_drv_update(dev);
-
-    if (dev->opl.native_mode) {
+    if (esfm_drv_native(dev)) {
         if ((port & 0x0003) == 0x0001)
             esfm_drv_write_buffered(dev, val);
         else {
-            ESFM_write_port(&dev->opl, port & 3, val);
+            esfm_drv_write_port(dev, port & 3, val);
         }
     } else {
         if ((port & 0x0001) == 0x0001)
             esfm_drv_write_buffered(dev, val);
         else {
-            ESFM_write_port(&dev->opl, port & 3, val);
+            esfm_drv_write_port(dev, port & 3, val);
         }
     }
 }
@@ -394,6 +520,7 @@ const fm_drv_t esfmu_opl_drv = {
     .update        = &esfm_drv_update,
     .reset_buffer  = &esfm_drv_reset_buffer,
     .set_do_cycles = &esfm_drv_set_do_cycles,
+    .set_clock     = &esfm_drv_set_clock,
     .priv          = NULL,
     .generate      = NULL,
 };

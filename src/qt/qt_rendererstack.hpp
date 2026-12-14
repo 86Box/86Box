@@ -36,8 +36,31 @@ class RendererStack : public QWidget {
     Q_OBJECT
 
 public:
-    explicit RendererStack(QWidget *parent = nullptr, int monitor_index = 0);
+    explicit RendererStack(QWidget *parent = nullptr, monitor_t *monitor = nullptr);
     ~RendererStack();
+    void stopRenderer();
+    void bindMonitor(monitor_t *monitor);
+
+    monitor_t *monitor() const { return m_monitor; }
+    bool acceptsGuestInput() const;
+
+    /* The settings the window is remembered under: those of the monitor it
+       was made for, under the monitor's settings name if it has one. */
+    struct monitor_settings_t *windowSettings() const { return m_settings; }
+
+    /* "Monitor #n", followed by the name its device gave it. */
+    static QString monitorName(const monitor_t *monitor);
+    /* The refresh rate or sleep state of a monitor, for its title or the status bar. */
+    static QString monitorStatus(const monitor_t *monitor);
+    /* Refresh the title of a monitor window from the monitor and its settings. */
+    void updateWindowTitle();
+
+    /* Show a monitor window fullscreen on a host screen, or put it back as it was. */
+    void enterHostFullscreen(QScreen *screen);
+    void leaveHostFullscreen();
+    bool isHostFullscreen() const { return m_hostFullscreen; }
+    /* The geometry to remember for the window: its windowed one while fullscreen. */
+    QRect windowedGeometry() const { return m_hostFullscreen ? m_windowedGeometry : geometry(); }
 
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -147,7 +170,12 @@ private:
 
     int currentBuf      = 0;
     int isMouseDown     = 0;
+    monitor_t *m_monitor = nullptr;
     int m_monitor_index = 0;
+    struct monitor_settings_t *m_settings = nullptr;
+    bool  m_hostFullscreen    = false;
+    bool  m_windowedMaximized = false;
+    QRect m_windowedGeometry;
 
     std::vector<std::tuple<uint8_t *, std::atomic_flag *>> imagebufs;
 
@@ -156,6 +184,7 @@ private:
 
     std::atomic_bool rendererTakesScreenshots;
     std::atomic_bool switchInProgress { false };
+    unsigned rendererGeneration = 0;
 
     char auto_mouse_type[16];
 };

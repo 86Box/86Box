@@ -231,6 +231,41 @@ extern void mo_load(const mo_t *dev, const char *fn, const int skip_insert);
 extern int  mo_mount_folder(mo_t *dev, const char *fn, const int skip_insert, int *left_out);
 extern void mo_close(void);
 
+/**
+ * @brief Mounts an image, a folder or an archive in a magneto-optical drive
+ *        and signals it to the machine. The CPU is paused around folder work.
+ *
+ * Reports the change through media_changed().
+ *
+ * @param id       Drive number.
+ * @param path     Image path, optionally prefixed with "wp://"; NULL or an
+ *                 empty string ejects.
+ * @param wp       Non-zero to mount write-protected; a "wp://" prefix has the
+ *                 same effect.
+ * @param left_out If not NULL, receives the FAT_IMAGE_LEFT_OUT_* flags of the
+ *                 files that did not fit into a folder image.
+ * @return FAT_IMAGE_OK, or the fat_image_result_t of a folder or archive that
+ *         could not be built. A failed mount of either kind leaves the drive
+ *         empty. Does nothing if the drive has no device.
+ */
+extern int  mo_mount(const uint8_t id, const char *path, int wp, int *left_out);
+/**
+ * @brief Ejects the medium from a magneto-optical drive and signals it to the machine.
+ *
+ * Reports the change through media_changed().
+ *
+ * @param id Drive number.
+ */
+extern void mo_eject(const uint8_t id);
+/**
+ * @brief Re-mounts the previously ejected image in a magneto-optical drive.
+ *
+ * Reports the change through media_changed().
+ *
+ * @param id Drive number.
+ */
+extern void mo_reload(const uint8_t id);
+
 #ifdef __cplusplus
 }
 #endif

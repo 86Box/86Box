@@ -33,11 +33,9 @@ opINT1(UNUSED(uint32_t fetchdat))
 }
 
 static int
-opINT(uint32_t fetchdat)
+opINT_n(uint8_t temp, int cycles_old)
 {
-    int cycles_old = cycles;
     UN_USED(cycles_old);
-    uint8_t temp = getbytef();
 
     if ((cr0 & 1) && (cpu_state.eflags & VM_FLAG) && (IOPL != 3)) {
         if (cr4 & CR4_VME) {
@@ -72,6 +70,23 @@ opINT(uint32_t fetchdat)
     x86_int_sw(temp);
     PREFETCH_RUN(cycles_old - cycles, 2, -1, 0, 0, 0, 0, 0);
     return 1;
+}
+
+static int
+opINT(uint32_t fetchdat)
+{
+    int     cycles_old = cycles;
+    uint8_t temp       = getbytef();
+
+    if (automation_int_traced_vector(temp)) {
+        automation_int_enter(temp);
+        opINT_n(temp, cycles_old);
+        if (cpu_state.abrt)
+            automation_int_fault();
+        return 1;
+    }
+
+    return opINT_n(temp, cycles_old);
 }
 
 static int

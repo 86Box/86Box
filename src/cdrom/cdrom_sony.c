@@ -449,6 +449,7 @@ sony_command_done(void *priv)
                         sony_error(d, 0x46);
                         break;
                     }
+                    const double seek = d->remaining ? cdrom_seek_time_to(d->cd, start) : 0.0;
                     cdrom_stop(d->cd);
                     d->audio_active = 0;
                     d->spinning     = 1;
@@ -459,7 +460,7 @@ sony_command_done(void *priv)
                     }
                     d->reading = 1;
                     ui_sb_update_icon(SB_CDROM | d->cd->id, 1);
-                    timer_set_delay_u64(&d->sector_timer, (1000000 / (75 * d->cd->cur_speed)) * TIMER_USEC);
+                    timer_set_delay_u64(&d->sector_timer, (uint64_t) ((seek + 1000000.0 / (75.0 * d->cd->cur_speed)) * TIMER_USEC));
                     break;
                 case 0x40:
                     if (d->param_count != 7 || d->params[0] != 3 || !sony_lba(d->params + 1, &start) || !sony_lba(d->params + 4, &end) || end < start || end >= sony_capacity(d))

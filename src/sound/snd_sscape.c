@@ -52,6 +52,7 @@
 #include <86box/snd_es5506.h>
 #include <86box/plat_unused.h>
 #include "musashi/m68k.h"
+#include <86box/filters.h>
 
 /* from cpu.h, which defines macros that clash with Musashi */
 extern void nmi_raise(void);
@@ -184,7 +185,7 @@ typedef struct sscape_t {
     /* MIDI UART */
     uint8_t uart_ctrl;
     uint8_t uart_reset;
-    double  uart_tx_busy;
+    midi_tx_t midi_tx;
     uint8_t uart_fifo[256];
     uint8_t uart_fifo_r;
     uint8_t uart_fifo_w;
@@ -222,11 +223,13 @@ typedef struct sscape_t {
     double  ring_pos;
 
     ad1848_t ad1848;
+    void    *src_snd;  /* the codec's source, at its sample rate */
+    void    *src_otto; /* the wavetable's source, at the OTTO rate */
     void    *gameport;
     int      capture_rate;
     int      capture_freq;
     int      capture_phase;
-    int16_t  capture_prev[2];
+    int16_t  capture_prev[4]; /* host (mic) L/R, line L/R */
 } sscape_t;
 
 static sscape_t *sscape_cur = NULL;
@@ -328,6 +331,7 @@ sscape_otto_rate(void *priv, int rate)
     dev->otto_rate   = rate;
     dev->tick_us     = 1000000.0 / (double) rate;
     dev->tick_period = (uint64_t) (dev->tick_us * (double) TIMER_USEC);
+    sound_source_set_rate(dev->src_otto, (double) rate);
 }
 
 /* ------------------------------------------------------------------ */
@@ -542,7 +546,7 @@ sscape_obp_sources(sscape_t *dev, obp_source_t *out)
 {
     int n = 0;
 
-    if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && (dev->uart_tx_busy <= 0.0)))
+    if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && midi_tx_ready(&dev->midi_tx)))
         out[n++] = (obp_source_t) { 6, 0x47 };
     if ((dev->int_ctrl & 0x08) && dev->otto_irq)
         out[n++] = (obp_source_t) { 5, 0x46 };
@@ -883,7 +887,7 @@ sscape_uart_ctrl_read(const sscape_t *dev)
         ret |= 0x20;
         if (dev->uart_fifo_n)
             ret |= 0x01;
-        if (dev->uart_tx_busy <= 0.0)
+        if (midi_tx_ready(&dev->midi_tx))
             ret |= 0x02;
     }
     return ret;
@@ -919,7 +923,7 @@ sscape_odie_read(sscape_t *dev, uint8_t reg)
             break;
         case 0x07:
             ret = 0;
-            if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && (dev->uart_tx_busy <= 0.0)))
+            if (((dev->uart_ctrl & 0x80) && dev->uart_fifo_n) || ((dev->uart_ctrl & 0x40) && midi_tx_ready(&dev->midi_tx)))
                 ret |= 0x01;
             if (dev->otto_irq)
                 ret |= 0x02;
@@ -1035,6 +1039,7 @@ sscape_odie_write(sscape_t *dev, uint8_t reg, uint8_t val)
             dev->uart_ctrl  = val & 0xc0;
             dev->uart_reset = ((val & 0x18) == 0x18);
             if (dev->uart_reset) {
+                midi_tx_reset(&dev->midi_tx);
                 dev->uart_fifo_n = 0;
                 dev->uart_fifo_r = dev->uart_fifo_w = 0;
             }
@@ -1042,8 +1047,7 @@ sscape_odie_write(sscape_t *dev, uint8_t reg, uint8_t val)
             break;
         case 0x05:
             if (!dev->uart_reset) {
-                midi_raw_out_byte(val);
-                dev->uart_tx_busy = 320.0; /* 10 bits at 31250 baud */
+                midi_tx_write(&dev->midi_tx, val);
                 sscape_update_obp_irq(dev);
             }
             break;
@@ -1301,6 +1305,7 @@ sscape_subsystem_reset(sscape_t *dev)
     dev->adctl         = 0;
     dev->misc          = 0;
     dev->test          = 0;
+    midi_tx_reset(&dev->midi_tx);
     dev->uart_ctrl     = 0;
     dev->uart_reset    = 0;
     dev->uart_fifo_n   = 0;
@@ -1744,9 +1749,6 @@ sscape_tick(void *priv)
     } else
         dev->midiclk_us = 0.0;
 
-    if (dev->uart_tx_busy > 0.0)
-        dev->uart_tx_busy -= dev->tick_us;
-
     sscape_update_obp_irq(dev);
 
     timer_advance_u64(&dev->tick_timer, dev->tick_period);
@@ -1757,11 +1759,11 @@ sscape_tick(void *priv)
 /* ------------------------------------------------------------------ */
 
 static void
-sscape_capture(int16_t *buffer, int len, void *priv)
+sscape_capture(int16_t *host, int16_t *line, int len, void *priv)
 {
     sscape_t *dev       = (sscape_t *) priv;
     ad1848_t *codec     = &dev->ad1848;
-    const int host_rate = al_capture_get_rate();
+    const int host_rate = sound_backend_input_get_rate();
     const int rate      = host_rate > 0 ? host_rate : SOUND_FREQ;
     const int freq      = codec->freq;
     double    gain[2];
@@ -1780,20 +1782,23 @@ sscape_capture(int16_t *buffer, int len, void *priv)
         dev->capture_rate = rate;
         dev->capture_freq = freq;
         dev->capture_phase = 0;
-        memcpy(dev->capture_prev, buffer, sizeof(dev->capture_prev));
+        if (len > 0) {
+            memcpy(&dev->capture_prev[0], host, 2 * sizeof(int16_t));
+            memcpy(&dev->capture_prev[2], line, 2 * sizeof(int16_t));
+        }
     }
 
     for (int i = 0; i < len; i++) {
-        const int16_t *sample = &buffer[2 * i];
+        const int16_t sample[4] = { host[2 * i], host[2 * i + 1], line[2 * i], line[2 * i + 1] };
 
         dev->capture_phase += freq;
         while (dev->capture_phase >= rate) {
             dev->capture_phase -= rate;
             const double fraction = 1.0 - (double) dev->capture_phase / freq;
             const int pos = codec->record_pos_write_mic;
-            double input[2];
+            double input[4]; /* mic L/R (the host's input), line L/R */
 
-            for (int ch = 0; ch < 2; ch++)
+            for (int ch = 0; ch < 4; ch++)
                 input[ch] = dev->capture_prev[ch] + (sample[ch] - dev->capture_prev[ch]) * fraction;
 
             for (int ch = 0; ch < 2; ch++) {
@@ -1801,7 +1806,7 @@ sscape_capture(int16_t *buffer, int len, void *priv)
 
                 switch (codec->regs[ch] >> 6) {
                     case 0: /* Line in */
-                        value = input[ch];
+                        value = input[2 + ch];
                         break;
                     case 2: /* Microphone */
                         value = (input[0] + input[1]) / 2.0;
@@ -1825,13 +1830,22 @@ sscape_capture(int16_t *buffer, int len, void *priv)
 static void
 sscape_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    sscape_t    *dev  = (sscape_t *) priv;
-    const double step = (double) dev->otto_rate / (double) SOUND_FREQ;
+    sscape_t *dev = (sscape_t *) priv;
 
     ad1848_update(&dev->ad1848);
-    for (int c = 0; c < len * 2; c++)
-        buffer[c] += dev->ad1848.buffer[c] / 2;
+    for (int c = 0; c < len * 2; c += 2) {
+        buffer[c] += (int32_t) (low_fir_ad1848(0, (double) dev->ad1848.buffer[c]));
+        buffer[c + 1] += (int32_t) (low_fir_ad1848(1, (double) dev->ad1848.buffer[c + 1]));
+    }
     dev->ad1848.pos = 0;
+}
+
+static void
+sscape_get_buffer_otto(int32_t *buffer, uint16_t len, void *priv)
+{
+    sscape_t     *dev       = (sscape_t *) priv;
+    const int     host_rate = sound_source_get_rate(dev->src_otto);
+    const double  step      = (double) dev->otto_rate / (double) ((host_rate > 0) ? host_rate : SOUND_FREQ);
 
     /* keep the backlog bounded */
     while (dev->ring_n > (int) (len * step) + 512) {
@@ -1907,8 +1921,6 @@ sscape_init(UNUSED(const device_t *info))
     es5506_init(&dev->otto, OTTO_CLOCK, 1);
 
     ad1848_init(&dev->ad1848, AD1848_TYPE_DEFAULT);
-    ad1848_setirq(&dev->ad1848, 7);
-    ad1848_setdma(&dev->ad1848, 1);
     ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX1);
     sound_set_cd_audio_filter(ad1848_filter_cd_audio, &dev->ad1848);
 
@@ -1918,13 +1930,20 @@ sscape_init(UNUSED(const device_t *info))
     io_sethandler(dev->base, 6, sscape_read, NULL, NULL, sscape_write, NULL, NULL, dev);
     io_sethandler(dev->wave_base, 4, sscape_codec_read, NULL, NULL, sscape_codec_write, NULL, NULL, dev);
 
+    midi_tx_init(&dev->midi_tx, NULL, 1, NULL, NULL);
     sscape_subsystem_reset(dev);
 
     timer_add(&dev->tick_timer, sscape_tick, dev, 0);
     timer_set_delay_u64(&dev->tick_timer, dev->tick_period);
 
-    sound_add_handler(sscape_get_buffer, dev);
-    sound_in_add_handler(sscape_capture, dev);
+    dev->src_snd      = sound_source_add_stream(I_NORMAL, sscape_get_buffer, dev);
+    dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
+    ad1848_set_source(&dev->ad1848, dev->src_snd);
+    sound_source_set_label(dev->src_snd, "Codec");
+    dev->src_otto = sound_source_add_stream(I_NORMAL, sscape_get_buffer_otto, dev);
+    sound_source_set_label(dev->src_otto, "Wavetable");
+    sound_source_set_rate(dev->src_otto, (double) dev->otto_rate);
+    sound_in_add_split_handler(sscape_capture, dev);
 
     if (dev->midi_in)
         midi_in_handler(1, sscape_input_msg, sscape_input_sysex, sscape_input_remain, dev);
@@ -1940,7 +1959,9 @@ sscape_close(void *priv)
     if (sscape_cur == dev)
         sscape_cur = NULL;
 
-    sound_in_remove_handler(sscape_capture, dev);
+    sound_source_remove(dev->src_snd);
+    sound_source_remove(dev->src_otto);
+    sound_in_remove_split_handler(sscape_capture, dev);
     if (dev->ad1848.rec_enable)
         sound_in_stop_input();
     free(dev->dram);

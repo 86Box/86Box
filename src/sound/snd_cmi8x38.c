@@ -82,6 +82,8 @@ typedef struct cmi8x38_dma_t {
     int      vol_r;
     int      pos;
     int32_t  buffer[SOUNDBUFLEN * 2];
+    void      *src;   /* each channel has a source at its own rate */
+    const int *clock; /* its position */
     uint64_t timer_latch;
     double   dma_latch;
 
@@ -111,6 +113,7 @@ typedef struct _cmi8x38_ {
     uint8_t  irq_state;
 
     sb_t *sb;
+    void *src_snd;
     void *gameport;
     void *io_traps[TRAP_MAX];
 
@@ -129,7 +132,7 @@ typedef struct _cmi8x38_ {
     int cd_vol_r;
 
     /* the host's input frames (at in_rate) waiting for the ADC. */
-    int16_t  in_ring[CMI8X38_IN_RING * 2];
+    int16_t  in_ring[CMI8X38_IN_RING * 3]; /* line L/R, then the microphone (the host's input, mono) */
     uint32_t in_wr;
     int      in_rate;
     int      in_started;
@@ -1141,7 +1144,9 @@ cmi8x38_update(cmi8x38_t *dev, cmi8x38_dma_t *dma)
     int32_t            l     = (dma->out_fl * mixer->voice_l) * mixer->master_l;
     int32_t            r     = (dma->out_fr * mixer->voice_r) * mixer->master_r;
 
-    for (; dma->pos < sound_pos_global; dma->pos++) {
+    const int clk = SOUND_CLOCK(dma->clock, sound_pos_global);
+
+    for (; dma->pos < clk; dma->pos++) {
         dma->buffer[dma->pos * 2]     = l;
         dma->buffer[dma->pos * 2 + 1] = r;
     }
@@ -1280,7 +1285,7 @@ cmi8x38_dma_process(void *priv)
 
 /* Byte at a time, as the FIFO pointers aren't aligned after a partial longword. */
 static void
-cmi8x38_record_input_frame(cmi8x38_dma_t *dma, int *l, int *r)
+cmi8x38_record_input_frame(cmi8x38_dma_t *dma, int *l, int *r, int *mic)
 {
     const cmi8x38_t *dev = dma->dev;
     const uint32_t i0 = dma->in_rd % CMI8X38_IN_RING;
@@ -1291,12 +1296,13 @@ cmi8x38_record_input_frame(cmi8x38_dma_t *dma, int *l, int *r)
         dma->in_primed = 1;
     if (!dma->in_primed || avail < 2) {
         dma->in_primed = 0;
-        *l = *r = 0;
+        *l = *r = *mic = 0;
         return;
     }
 
-    *l = (int) (dev->in_ring[i0 * 2] + (dev->in_ring[i1 * 2] - dev->in_ring[i0 * 2]) * dma->in_frac);
-    *r = (int) (dev->in_ring[i0 * 2 + 1] + (dev->in_ring[i1 * 2 + 1] - dev->in_ring[i0 * 2 + 1]) * dma->in_frac);
+    *l   = (int) (dev->in_ring[i0 * 3] + (dev->in_ring[i1 * 3] - dev->in_ring[i0 * 3]) * dma->in_frac);
+    *r   = (int) (dev->in_ring[i0 * 3 + 1] + (dev->in_ring[i1 * 3 + 1] - dev->in_ring[i0 * 3 + 1]) * dma->in_frac);
+    *mic = (int) (dev->in_ring[i0 * 3 + 2] + (dev->in_ring[i1 * 3 + 2] - dev->in_ring[i0 * 3 + 2]) * dma->in_frac);
     dma->in_frac += (double) dev->in_rate / dma->rate;
     while (dma->in_frac >= 1.0 && (dev->in_wr - dma->in_rd) > 1) {
         dma->in_frac -= 1.0;
@@ -1314,21 +1320,18 @@ cmi8x38_record_source(cmi8x38_dma_t *dma, int *l, int *r)
     const cmi8x38_dma_t *other = &dev->dma[!dma->id];
     int in_l, in_r, mic;
 
-    cmi8x38_record_input_frame(dma, &in_l, &in_r);
-    mic = (in_l + in_r) / 2;
+    /* Line In and the microphone are separate inputs, summed as the
+       SB16 mixer's input switches select them. */
+    cmi8x38_record_input_frame(dma, &in_l, &in_r, &mic);
     if (mixer->regs[0xf0] & 1)
         mic *= 10;
 
-    if (mixer->input_selector_left & (INPUT_LINE_L | INPUT_LINE_R))
-        *l = ((mixer->input_selector_left & INPUT_LINE_L) ? in_l : 0)
-           + ((mixer->input_selector_left & INPUT_LINE_R) ? in_r : 0);
-    else
-        *l = (mixer->input_selector_left & INPUT_MIC) ? mic : 0;
-    if (mixer->input_selector_right & (INPUT_LINE_L | INPUT_LINE_R))
-        *r = ((mixer->input_selector_right & INPUT_LINE_L) ? in_l : 0)
-           + ((mixer->input_selector_right & INPUT_LINE_R) ? in_r : 0);
-    else
-        *r = (mixer->input_selector_right & INPUT_MIC) ? mic : 0;
+    *l = ((mixer->input_selector_left & INPUT_LINE_L) ? in_l : 0)
+       + ((mixer->input_selector_left & INPUT_LINE_R) ? in_r : 0)
+       + ((mixer->input_selector_left & INPUT_MIC) ? mic : 0);
+    *r = ((mixer->input_selector_right & INPUT_LINE_L) ? in_l : 0)
+       + ((mixer->input_selector_right & INPUT_LINE_R) ? in_r : 0)
+       + ((mixer->input_selector_right & INPUT_MIC) ? mic : 0);
     if (other->playback_enabled) {
         if (dev->io_regs[0x24] & 0x08)
             *l += other->out_fl;
@@ -1420,10 +1423,10 @@ cmi8x38_record_poll(cmi8x38_dma_t *dma)
 }
 
 static void
-cmi8x38_put_buffer(int16_t *buffer, int len, void *priv)
+cmi8x38_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     cmi8x38_t *dev = (cmi8x38_t *) priv;
-    const int cap_rate = al_capture_get_rate();
+    const int cap_rate = sound_backend_input_get_rate();
     const uint32_t keep = ((cap_rate > 0) ? cap_rate : SOUND_FREQ) / 4;
 
     if (!dev->in_started)
@@ -1431,8 +1434,9 @@ cmi8x38_put_buffer(int16_t *buffer, int len, void *priv)
     dev->in_rate = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     for (int c = 0; c < len; c++) {
         const uint32_t i = dev->in_wr % CMI8X38_IN_RING;
-        dev->in_ring[i * 2] = buffer[c * 2];
-        dev->in_ring[i * 2 + 1] = buffer[c * 2 + 1];
+        dev->in_ring[i * 3]     = line[c * 2];
+        dev->in_ring[i * 3 + 1] = line[c * 2 + 1];
+        dev->in_ring[i * 3 + 2] = (int16_t) (((int32_t) host[c * 2] + host[c * 2 + 1]) / 2);
         dev->in_wr++;
     }
     for (int i = 0; i < 2; i++) {
@@ -1593,22 +1597,20 @@ n4spk3d:
 static void
 cmi8x38_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
-    cmi8x38_t *dev = (cmi8x38_t *) priv;
+    cmi8x38_dma_t *dma = (cmi8x38_dma_t *) priv;
+    cmi8x38_t     *dev = dma->dev;
 
-    /* Update wave playback channels. */
-    cmi8x38_update(dev, &dev->dma[0]);
-    cmi8x38_update(dev, &dev->dma[1]);
+    /* Update wave playback channel. */
+    cmi8x38_update(dev, dma);
 
     /* Apply wave mute. */
     if (!(dev->io_regs[0x24] & 0x40)) {
         /* Fill buffer. */
-        for (uint16_t c = 0; c < len * 2; c++) {
-            buffer[c] += dev->dma[0].buffer[c];
-            buffer[c] += dev->dma[1].buffer[c];
-        }
+        for (int c = 0; c < len * 2; c++)
+            buffer[c] += dma->buffer[c];
     }
 
-    dev->dma[0].pos = dev->dma[1].pos = 0;
+    dma->pos = 0;
 }
 
 static void
@@ -1654,6 +1656,8 @@ cmi8x38_speed_changed(void *priv)
         dev->dma[i].rate        = freq; /* for the recording resampler */
         freq                    = 1000000.0 / freq;
         dev->dma[i].timer_latch = (uint64_t) ((double) TIMER_USEC * freq);
+        /* The channel's source runs at its rate, set when the guest writes it. */
+        sound_source_set_rate(dev->dma[i].src, dev->dma[i].rate);
 
         /* Calculate channel count and set DMA timer period. */
         if ((dev->type == CMEDIA_CMI8338) || (i == 0)) { /* multi-channel requires channel 1 */
@@ -1782,8 +1786,16 @@ cmi8x38_init(const device_t *info)
     cmi8x38_speed_changed(dev);
 
     /* Initialize playback handler and CD audio filter. */
-    sound_in_add_handler(cmi8x38_put_buffer, dev); /* recording */
-    sound_add_handler(cmi8x38_get_buffer, dev);
+    sound_in_add_split_handler(cmi8x38_put_buffer, dev); /* recording */
+    dev->src_snd = sound_source_add_stream(I_NORMAL, cmi8x38_get_buffer, &dev->dma[0]);
+    sound_source_set_label(dev->src_snd, "Channel 0");
+    dev->dma[0].src   = dev->src_snd;
+    dev->dma[0].clock = sound_source_get_pos_ptr(dev->src_snd);
+    /* After the other sources, so that their saved gains keep their meaning. */
+    dev->dma[1].src = sound_source_add_stream(I_NORMAL, cmi8x38_get_buffer, &dev->dma[1]);
+    sound_source_set_label(dev->dma[1].src, "Channel 1");
+    dev->dma[1].clock = sound_source_get_pos_ptr(dev->dma[1].src);
+    cmi8x38_speed_changed(dev);
     sound_set_cd_audio_filter(sb16_awe32_filter_cd_audio, dev->sb);
 
     /* Initialize game port. */
@@ -1820,6 +1832,8 @@ cmi8x38_close(void *priv)
     dev->dma[0].record_enabled = dev->dma[1].record_enabled = 0;
     cmi8x38_adc_input(dev);
 
+    sound_source_remove(dev->src_snd);
+    sound_source_remove(dev->dma[1].src);
     free(dev);
 }
 

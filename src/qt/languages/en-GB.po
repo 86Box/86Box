@@ -1,12 +1,15 @@
 msgid ""
 msgstr ""
+"PO-Revision-Date: 2026-12-07 11:17+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: English (United Kingdom) <https://weblate.86box.net/projects/"
 "86box/86box/en_GB/>\n"
 "Language: en-GB\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 5.12.2\n"
 "X-Language: en_GB\n"
 "X-Source-Language: en_US\n"
 
@@ -168,3 +171,168 @@ msgstr[1] "%n breakpoints, linear addresses:"
 
 msgid "Caller ID sent when dialing (number,name)"
 msgstr "Caller ID sent when dialling (number,name)"
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
+msgstr "Clear a switch to use the corresponding datasheet behaviour."
+
+msgid "Optimize intermediate code"
+msgstr "Optimise intermediate code"
+
+msgid "Millimeters"
+msgstr "Millimetres"
+
+msgid "Initialize EISA configuration store"
+msgstr "Initialise EISA configuration store"
+
+msgid "IBM 5145 color CRT"
+msgstr "IBM 5145 colour CRT"
+
+msgid "Color Graphics Option"
+msgstr "Colour Graphics Option"
+
+msgid "Program"
+msgstr "Programme"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Colour bars, or #RRGGBB for a plain colour"
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour bars."
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272 colour"
+
+msgid "Initialize memory switch on boot (SW3)"
+msgstr "Initialise memory switch on boot (SW3)"
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
+msgstr ""
+
+msgid "%1x"
+msgstr ""
+
+msgid "&Add new…"
+msgstr ""
+
+msgid "Add &existing…"
+msgstr ""
+
+msgid "&Add…"
+msgstr ""
+
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
+msgstr ""
+
+msgid "CD-ROM drive properties"
+msgstr ""
+
+msgid "Floppy drive properties"
+msgstr ""
+
+msgid "Hard disk properties"
+msgstr ""
+
+msgid "MD DATA drive properties"
+msgstr ""
+
+msgid "Magneto-optical drive properties"
+msgstr ""
+
+msgid "Removable disk drive properties"
+msgstr ""
+
+msgid "Tape drive properties"
+msgstr ""
+
+msgid "FDC %1"
+msgstr ""
+
+msgid "Add a new CD-ROM drive"
+msgstr ""
+
+msgid "Add a new MD DATA drive"
+msgstr ""
+
+msgid "Add a new floppy drive"
+msgstr ""
+
+msgid "Add a new magneto-optical drive"
+msgstr ""
+
+msgid "Add a new removable disk drive"
+msgstr ""
+
+msgid "Add a new tape drive"
+msgstr ""
+
+msgid "No drives"
+msgstr ""
+
+msgid "No free channels"
+msgstr ""
+
+msgid "Parallel port"
+msgstr ""

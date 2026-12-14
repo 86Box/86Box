@@ -1142,6 +1142,30 @@ rom_init(rom_t *rom, const char *fn, uint32_t addr, int sz, int mask, int off, u
 }
 
 int
+rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, uint32_t flags)
+{
+	if (data == NULL)
+		return (-1);
+
+	/* Copy the caller's image instead of loading a file. */
+	rom->rom = calloc(1, sz);
+	if (rom->rom == NULL)
+		return (-1);
+	memcpy(rom->rom, data, sz);
+
+	rom->sz   = sz;
+	rom->mask = mask;
+
+	mem_mapping_add(&rom->mapping,
+	                addr, sz,
+	                rom_read, rom_readw, rom_readl,
+	                NULL, NULL, NULL,
+	                rom->rom, flags | MEM_MAPPING_ROM_WS, rom);
+
+	return 0;
+}
+
+int
 rom_init_oddeven(rom_t *rom, const char *fn, uint32_t addr, int sz, int mask, int off, uint32_t flags)
 {
     rom_log("rom_init(%08X, %08X, %08X, %08X, %08X, %08X, %08X)\n", rom, fn, addr, sz, mask, off, flags);

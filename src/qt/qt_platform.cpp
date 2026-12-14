@@ -23,6 +23,7 @@
 #endif
 
 #include <cstdio>
+#include <cstring>
 
 #include <atomic>
 #include <mutex>
@@ -56,6 +57,7 @@
 
 #include "qt_rendererstack.hpp"
 #include "qt_mainwindow.hpp"
+#include "qt_mediamenu.hpp"
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 
@@ -71,7 +73,7 @@
 #    include <sys/ioctl.h>
 #    ifdef Q_OS_LINUX
 #        include <linux/fs.h>
-#        include "../unix/gamemode/gamemode_client.h"
+#        include <gamemode_client.h>
 #    endif
 #    ifdef Q_OS_MACOS
 #        include <sys/disk.h>
@@ -80,9 +82,14 @@
 #        include <sys/disk.h>
 #        include <sys/disklabel.h>
 #    endif
+#    ifdef Q_OS_OPENBSD
+#        include <sys/dkio.h>
+#    endif
 #endif
 
 #ifdef Q_OS_WINDOWS
+#    include <io.h>
+#    include <fcntl.h>
 #    ifndef NOMINMAX
 #        define NOMINMAX
 #    endif
@@ -260,6 +267,28 @@ plat_fopen(const char *path, const char *mode)
     QString   filename = (fi.isRelative() && !fi.filePath().isEmpty()) ? usr_path + fi.filePath() : fi.filePath();
     return fopen(filename.toUtf8().constData(), mode);
 #else
+#    ifdef Q_OS_WINDOWS
+    /* The legacy Windows CRT used by some MinGW builds rejects fopen's
+     * C11 "x" mode. Preserve exclusive creation with the descriptor API. */
+    if (std::strchr(mode, 'x')) {
+        const QString filename = QString::fromUtf8(path);
+        const int     access   = std::strchr(mode, '+') ? _O_RDWR : _O_WRONLY;
+        const int     fd       = _wopen(reinterpret_cast<const wchar_t *>(filename.utf16()),
+                                        _O_CREAT | _O_EXCL | _O_BINARY | access,
+                                        _S_IREAD | _S_IWRITE);
+        if (fd < 0)
+            return nullptr;
+        char   stream_mode[16] = { 0 };
+        size_t n               = 0;
+        for (const char *p = mode; *p && n + 1 < sizeof(stream_mode); ++p)
+            if (*p != 'x')
+                stream_mode[n++] = *p;
+        FILE *stream = _fdopen(fd, stream_mode);
+        if (!stream)
+            _close(fd);
+        return stream;
+    }
+#    endif
     return fopen(QString::fromUtf8(path).toLocal8Bit(), mode);
 #endif
 }
@@ -456,7 +485,20 @@ plat_get_block_device_size(const char *path)
     close(fd);
     return (int64_t)(block_count * block_size);
 
-#elif defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD) || defined(Q_OS_NETBSD)
+#elif defined(Q_OS_OPENBSD)
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return -1;
+
+    struct disklabel dl;
+    if (ioctl(fd, DIOCGPDINFO, &dl) < 0) {
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return (int64_t) DL_GETDSIZE(&dl) * dl.d_secsize;
+
+#elif defined(Q_OS_FREEBSD) || defined(Q_OS_NETBSD)
     int fd = open(path, O_RDONLY);
     if (fd < 0)
         return -1;
@@ -799,6 +841,12 @@ gamemode_session_bus_available(void)
    changes (automation steps) collapses into one update with the latest state. */
 static std::atomic_flag run_state_queued = ATOMIC_FLAG_INIT;
 
+/* The same for indicator changes (indicator.h). */
+static std::atomic_flag indicators_queued = ATOMIC_FLAG_INIT;
+
+/* The same for media changes (media.h). */
+static std::atomic_flag media_queued = ATOMIC_FLAG_INIT;
+
 /* Host-side reactions to a run state change (runctl.h), on the GUI thread. */
 static void
 run_state_changed(void)
@@ -860,6 +908,29 @@ ui_notify(int what)
                 break;
             QMetaObject::invokeMethod(main_window, [] { run_state_changed(); }, Qt::QueuedConnection);
             break;
+        case UI_NOTIFY_INDICATORS:
+            if (indicators_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    indicators_queued.clear();
+                    main_window->updateStatusEmptyIcons();
+                },
+                Qt::QueuedConnection);
+            break;
+        case UI_NOTIFY_MEDIA:
+            if (media_queued.test_and_set())
+                break;
+            QMetaObject::invokeMethod(
+                main_window, [] {
+                    /* Clear first: a change after this point queues another refresh. */
+                    media_queued.clear();
+                    if (MediaMenu::ptr)
+                        MediaMenu::ptr->mediaChanged();
+                },
+                Qt::QueuedConnection);
+            break;
         case UI_NOTIFY_SPEED:
             QMetaObject::invokeMethod(main_window, [] { ui_emu_status(runctl_speed()); }, Qt::QueuedConnection);
             break;
@@ -910,7 +981,6 @@ plat_ui_language(char *outbuf, int len)
     qstrncpy(outbuf, code.toUtf8().constData(), len);
 }
 
-#ifndef Q_OS_WINDOWS
 void *
 dynld_module(const char *name, dllimp_t *table)
 {
@@ -926,6 +996,7 @@ dynld_module(const char *name, dllimp_t *table)
         for (auto imp = table; imp->name != nullptr; imp++) {
             auto ptr = lib->resolve(imp->name);
             if (ptr == nullptr) {
+                lib->unload();
                 return nullptr;
             }
             auto imp_ptr = reinterpret_cast<void **>(imp->func);
@@ -941,9 +1012,13 @@ dynld_module(const char *name, dllimp_t *table)
 void
 dynld_close(void *handle)
 {
-    delete reinterpret_cast<QLibrary *>(handle);
+    auto lib = reinterpret_cast<QLibrary *>(handle);
+    if (lib == nullptr)
+        return;
+
+    lib->unload();
+    delete lib;
 }
-#endif
 
 void
 startblit()

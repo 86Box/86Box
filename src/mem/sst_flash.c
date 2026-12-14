@@ -758,21 +758,31 @@ sst_decode_hook(void *priv)
 }
 
 void
-sst_set_xor(int enable)
+sst_set_xor_mask(uint32_t mask)
 {
     if (sst != NULL) {
-        sst->xor = (!!enable) << 17;
+        sst->xor = mask;
 
         for (uint8_t i = 0; i < 16; i++) {
-            if (sst->enabled[i])
-                mem_mapping_set_exec(&(sst->mapping[i]), sst->chip->array + ((sst->mapping[i].base ^ sst->xor) & sst->chip->mask));
+            if (sst->enabled[i]) {
+                sst->exec[i] = sst->chip->array + ((sst->mapping[i].base ^ sst->xor) & sst->chip->mask);
+                flash_bios_mapping_update(&(sst->mapping[i]), sst->exec[i]);
+            }
 
-            if (sst->enabled_h[i])
-                mem_mapping_set_exec(&(sst->mapping_h[i]), sst->chip->array + ((sst->mapping_h[i].base ^ sst->xor) & sst->chip->mask));
+            if (sst->enabled_h[i]) {
+                sst->exec_h[i] = sst->chip->array + ((sst->mapping_h[i].base ^ sst->xor) & sst->chip->mask);
+                flash_bios_mapping_update(&(sst->mapping_h[i]), sst->exec_h[i]);
+            }
         }
 
         flushmmucache();
     }
+}
+
+void
+sst_set_xor(int enable)
+{
+    sst_set_xor_mask((!!enable) << 17);
 }
 
 static void

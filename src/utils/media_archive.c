@@ -219,23 +219,27 @@ media_codepage(void)
 static char *
 oem_name(const char *name, const char *cp_name)
 {
-    const char *p     = name;
-    uint8_t    *bytes = (uint8_t *) malloc(strlen(name) + 1);
-    size_t      len   = 0;
+    size_t    size  = strlen(name) + 1;
+    uint32_t *chars = (uint32_t *) malloc(size * sizeof(uint32_t));
+    uint8_t  *bytes = (uint8_t *) malloc(size);
 
-    if (!bytes)
+    if (!chars || !bytes) {
+        free(chars);
+        free(bytes);
         return NULL;
-    while (*p) {
-        uint32_t c = fs_utf8_next(&p);
-        uint8_t  b = fs_codepage_encode1(437, c);
-        if (!b) {
+    }
+    size_t count = fs_utf8_decode(chars, size, name);
+    for (size_t i = 0; i < count; i++) {
+        bytes[i] = fs_codepage_encode1(437, chars[i]);
+        if (!bytes[i]) {
             /* Not from code page 437, so it was flagged as UTF-8. */
+            free(chars);
             free(bytes);
             return NULL;
         }
-        bytes[len++] = b;
     }
-    bytes[len] = '\0';
+    bytes[count] = '\0';
+    free(chars);
     if (fs_utf8_check((const char *) bytes) > 0)
         return (char *) bytes;
     free(bytes);
@@ -389,8 +393,9 @@ entry_from_path(media_archive_t *archive, const char *path, int is_dir, int *err
 
 /* libarchive converts names through the current locale, and GUI processes (such as
    on macOS) may run in the C locale, which can't represent non-ASCII names. Switch
-   this thread to a UTF-8 locale while listing. */
-#ifndef _WIN32
+   this thread to a UTF-8 locale while listing. NetBSD has no per-thread locales
+   (no uselocale()). */
+#if !defined(_WIN32) && !defined(__NetBSD__)
 static locale_t
 utf8_locale_enter(locale_t *old)
 {
@@ -422,7 +427,7 @@ static media_archive_t *media_archive_list(const char *path);
 media_archive_t *
 media_archive_open(const char *path)
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__NetBSD__)
     locale_t         old;
     locale_t         utf8    = utf8_locale_enter(&old);
     media_archive_t *archive = media_archive_list(path);

@@ -50,6 +50,7 @@ cmslpt_log(void *priv, const char *fmt, ...)
 typedef struct cmslpt_s {
     void  *lpt;
     cms_t *cms;
+    void  *source;
 
     uint8_t control;
     uint8_t data_latch;
@@ -150,8 +151,10 @@ cmslpt_init(UNUSED(const device_t *info))
     cmslpt_log(cmslpt->log, "Init\n");
 
     cmslpt->cms = calloc(1, sizeof(cms_t));
+    cms_chips_init(cmslpt->cms);
     
-    sound_add_handler(cms_get_buffer, cmslpt->cms);
+    cmslpt->source    = sound_source_add_stream(I_NORMAL, cms_get_buffer, cmslpt->cms);
+    cmslpt->cms->clock = sound_source_get_pos_ptr(cmslpt->source);
 
     cmslpt->status = 0x40;
     memset(&cmslpt->ready_timer, 0x00, sizeof(pc_timer_t));
@@ -169,8 +172,12 @@ cmslpt_close(void *priv)
     if (cms_lpt->log)
         log_close(cms_lpt->log);
 
-    if (cms_lpt->cms)
+    sound_source_remove(cms_lpt->source);
+
+    if (cms_lpt->cms) {
+        cms_chips_close(cms_lpt->cms);
         free(cms_lpt->cms);
+    }
 
     timer_disable(&cms_lpt->ready_timer);
     free(cms_lpt);

@@ -98,6 +98,17 @@ serial_reset_port(serial_t *dev)
         dev->ep.be->control(dev->ep.be->priv, (dev->mctrl & 0x03) | (dev->lcr & 0x40));
 }
 
+/* Tell the backend the character format the guest programmed. */
+static void
+serial_push_format(serial_t *dev)
+{
+    double ddlab = (dev->dlab != 0x0000) ? (double) dev->dlab : 65536.0;
+
+    if ((dev->ep.be != NULL) && (dev->ep.be->set_format != NULL) && (dev->clock_src > 0.0))
+        dev->ep.be->set_format(dev->ep.be->priv, (int) (dev->clock_src / (16.0 * ddlab)),
+                            (dev->lcr & 0x03) + 5, (dev->lcr >> 3) & 0x7, !!(dev->lcr & 0x04) + 1);
+}
+
 void
 serial_transmit_period(serial_t *dev)
 {
@@ -113,9 +124,7 @@ serial_transmit_period(serial_t *dev)
     if ((dev->ep.be != NULL) && (dev->ep.be->transmit_period != NULL))
         dev->ep.be->transmit_period(dev->ep.be->priv, dev->transmit_period);
 
-    if ((dev->ep.be != NULL) && (dev->ep.be->set_format != NULL))
-        dev->ep.be->set_format(dev->ep.be->priv, (int) (dev->clock_src / (16.0 * ddlab)),
-                            (dev->lcr & 0x03) + 5, (dev->lcr >> 3) & 0x7, !!(dev->lcr & 0x04) + 1);
+    serial_push_format(dev);
 }
 
 void
@@ -1123,6 +1132,10 @@ serial_backend_changed(void *priv)
 
     if ((dev->ep.be != NULL) && (dev->ep.be->control != NULL))
         dev->ep.be->control(dev->ep.be->priv, (dev->mctrl & 0x03) | (dev->lcr & 0x40));
+
+    /* A backend attached after the guest set the port up (a hot-plugged
+       device, or one whose chip came first) still needs the format. */
+    serial_push_format(dev);
 }
 
 /* A device backend is attached when any of its callbacks is present. */

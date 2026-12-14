@@ -73,6 +73,8 @@ typedef struct pitf_t {
     void *dev_priv;
 } pitf_t;
 
+extern void pitf_device_reset(pitf_t *dev);
+
 extern void pitf_set_pit_const(void *data, uint64_t pit_const);
 
 extern void pitf_handler(int set, uint16_t base, int size, void *priv);

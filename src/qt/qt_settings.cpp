@@ -43,6 +43,7 @@ extern "C" {
 #include <86box/pcmcia.h>
 #include <86box/scsi_device.h>
 #include <86box/hdc_ide.h>
+#include <86box/fdc_ext.h>
 #include <86box/lpt.h>
 #include <86box/serial.h>
 #include <86box/midi.h>
@@ -271,6 +272,8 @@ Settings::ensurePage(int index)
 
                 connect(machine, &SettingsMachine::currentMachineChanged, floppyCdrom,
                         &SettingsFloppyCDROM::onCurrentMachineChanged);
+                connect(floppyCdrom, &SettingsFloppyCDROM::floppyChannelChanged, otherRemovable,
+                        &SettingsOtherRemovable::reloadBusChannels_Tape);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, harddisks,
                         &SettingsHarddisks::reloadBusChannels);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, otherRemovable,
@@ -385,6 +388,12 @@ Settings::currentHdc(int i) const
 }
 
 int
+Settings::currentFdc() const
+{
+    return (storageControllers != nullptr) ? storageControllers->fdcCard() : fdc_current[0];
+}
+
+int
 Settings::currentSoundCard(int i) const
 {
     return (sound != nullptr) ? sound->soundCard(i) : sound_card_current[i];
@@ -407,6 +416,12 @@ int
 Settings::currentUsbMsd() const
 {
     return (ports != nullptr) ? ports->usbMsd() : usb_msd_type;
+}
+
+bool
+Settings::currentLptEnabled(int port) const
+{
+    return (ports != nullptr) ? ports->lptEnabled(port) : (lpt_ports[port].enabled > 0);
 }
 
 /* The PC Card in socket s, 0 with no PCMCIA controller. */
@@ -496,17 +511,18 @@ Settings::accept()
         save(1);
         config_changed = 2;
         main_window->emitVmmSignal();
-        lpt_devices_reset();
-        serial_devices_reset();
-        midi_config_changed();
-
-        video_copy = (video_grayscale || invert_display) ? video_transform_copy : memcpy;
+        const bool videoInputOnly = changed == SETTINGS_VIDEO_INPUT_CHANGED;
+        if (!videoInputOnly) {
+            lpt_devices_reset();
+            serial_devices_reset();
+            midi_config_changed();
+            video_copy = (video_grayscale || invert_display) ? video_transform_copy : memcpy;
+        }
         config_save();
-        reset_screen_size();
-        device_force_redraw();
-        for (int i = 0; i < MONITORS_NUM; i++) {
-            if (monitors[i].target_buffer)
-                video_force_resize_set_monitor(1, i);
+        if (!videoInputOnly) {
+            reset_screen_size();
+            device_force_redraw();
+            video_monitor_for_each([](monitor_t *monitor, void *) { video_force_resize_set_monitor(1, monitor); }, nullptr);
         }
 
         /* Reject so the main window does nothing. */
@@ -544,6 +560,7 @@ plat_path_is_empty(char *path)
 void
 Settings::reject()
 {
+    machine->restore();
     if (plat_path_is_empty(usr_path))
         rmdir(usr_path);
 

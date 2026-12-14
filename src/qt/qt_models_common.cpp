@@ -16,9 +16,17 @@
 #include "qt_deviceconfig.hpp"
 
 #include <QAbstractItemModel>
+#include <QCollator>
 #include <QHash>
 #include <QStandardItem>
 #include <QStandardItemModel>
+
+#include <algorithm>
+#include <cstring>
+
+extern "C" {
+#include <86box/device.h>
+}
 
 int
 Models::AddEntry(QAbstractItemModel *model, const QString &displayRole, int userRole)
@@ -116,18 +124,75 @@ Models::Devices(DeviceFn device, NameFn internalName, AvailableFn available, int
     if (found != device_lists.constEnd())
         return found.value();
 
-    QVector<Device> list;
+    struct Entry {
+        Device  device;
+        bool    pinned;
+        int     group;
+        QString sortName;
+    };
+
+    QVector<Entry>  entries;
+    QVector<QString> buses;
     for (int c = 0;; ++c) {
-        const _device_ *dev  = device(c);
-        const QString   name = DeviceConfig::DeviceName(dev, internalName(c), bus);
+        const _device_ *dev      = device(c);
+        const char     *internal = internalName(c);
+        const QString   name     = DeviceConfig::DeviceName(dev, internal, bus);
 
         if (name.isEmpty())
             break;
 
-        list.append({ c, name, dev, (available == nullptr) || (available(c) != 0) });
+        const bool pinned = (internal != nullptr) &&
+                            (!strcmp(internal, "none") || !strcmp(internal, "internal") || !strcmp(internal, "external"));
+
+        /* The "[bus] " in front of the name groups the entry rather than
+           taking part in the comparison. */
+        int     group    = 0;
+        QString sortName = name;
+        if ((bus == 1) && !pinned && (dev != nullptr)) {
+            const char *busName = device_get_bus_name(dev);
+            if (busName != nullptr) {
+                group = buses.indexOf(busName);
+                if (group < 0) {
+                    group = buses.size();
+                    buses.append(busName);
+                }
+                if (sortName.startsWith('['))
+                    sortName = sortName.mid(sortName.indexOf("] ") + 2);
+            }
+        }
+
+        entries.append({ { c, name, dev, (available == nullptr) || (available(c) != 0) }, pinned, group, sortName });
     }
 
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+        if (a.pinned || b.pinned)
+            return a.pinned && !b.pinned;
+        if (a.group != b.group)
+            return a.group < b.group;
+        return NameLess(a.sortName, b.sortName);
+    });
+
+    QVector<Device> list;
+    list.reserve(entries.size());
+    for (const auto &entry : entries)
+        list.append(entry.device);
+
     return device_lists.insert(key, list).value();
+}
+
+bool
+Models::NameLess(const QString &a, const QString &b)
+{
+    /* English rather than the system locale, as the serial port list does:
+       numeric mode does nothing under the C locale on some systems. */
+    static const QCollator collator = [] {
+        QCollator c(QLocale::English);
+        c.setNumericMode(true);
+        c.setCaseSensitivity(Qt::CaseInsensitive);
+        return c;
+    }();
+
+    return collator.compare(a, b) < 0;
 }
 
 void

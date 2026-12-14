@@ -244,6 +244,7 @@ vl82c480_write(uint16_t addr, uint8_t val, void *priv)
                     case 0x02: case 0x03:
                         dev->regs[dev->idx] = val;
                         if ((machines[machine].init == machine_at_martin_init) ||
+                            (machines[machine].init == machine_at_martin_scsi_init) ||
                             (machines[machine].init == machine_at_monsoon_init))
                             vl82c480_recalc_banks(dev);
                         break;

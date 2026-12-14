@@ -805,6 +805,17 @@ geteaw(void)
 }
 
 static __inline uint32_t
+geteal16(void)
+{
+    if (cpu_mod == 3)
+        return cpu_state.regs[cpu_rm].l;
+    if (ea_outside_limit(4))
+        return 0;
+    return readmemw(easeg, cpu_state.eaaddr) |
+           (readmemw(easeg, cpu_state.eaaddr + 2) << 16);
+}
+
+static __inline uint32_t
 geteal(void)
 {
     if (cpu_mod == 3)
@@ -880,6 +891,13 @@ seteaq(uint64_t v)
             writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
+#    define seteal16(v)                                                                   \
+        if (cpu_mod != 3) {                                                               \
+            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+            writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
+            writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                       \
+        } else                                                                            \
+            cpu_state.regs[cpu_rm].l = v
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
@@ -941,6 +959,19 @@ geteaw(void)
     if (eal_r)
         return *(uint16_t *) eal_r;
     return readmemw_ea(easeg, cpu_state.eaaddr);
+}
+
+static __inline uint32_t
+geteal16(void)
+{
+    if (cpu_mod == 3)
+        return cpu_state.regs[cpu_rm].l;
+    if (ea_outside_limit(4))
+        return 0;
+    if (eal_r)
+        return *eal_r;
+    return readmemw_ea(easeg, cpu_state.eaaddr) |
+           (readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t
@@ -1027,6 +1058,17 @@ seteaq(uint64_t v)
                 writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
+#    define seteal16(v)                                                                   \
+        if (cpu_mod != 3) {                                                               \
+            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+            if (eal_w)                                                                    \
+                *eal_w = v;                                                               \
+            else {                                                                        \
+                writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
+                writememw_ea(easeg, cpu_state.eaaddr + 2, v >> 16);                       \
+            }                                                                             \
+        } else                                                                            \
+            cpu_state.regs[cpu_rm].l = v
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \

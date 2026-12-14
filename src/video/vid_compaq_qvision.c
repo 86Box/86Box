@@ -1,6 +1,17 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Compaq QVision 1024/E (CPQ3011) and 1024/I (CPQ3021), 1 MiB, single controller.
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Compaq QVision 1024/E (CPQ3011) and 1024/I (CPQ3021) emulation.
+ *          1 MiB, single controller.
+ *
+ * Authors: BlueRain-debug.
+ *
+ *          Copyright 2026 BlueRain-debug.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -66,7 +77,7 @@ static void
 qvision_dirty(qvision_t *s, uint32_t start, uint32_t size)
 {
     for (uint32_t p = start >> 12; p <= ((start + size - 1) >> 12); p++)
-        s->svga.changedvram[p & 255] = changeframecount;
+        s->svga.changedvram[p & 255] = s->svga.monitor->mon_changeframecount;
 }
 
 static void
@@ -112,7 +123,17 @@ qvision_render_4bpp(svga_t *svga)
 static void
 qvision_recalctimings(svga_t *svga)
 {
-    qvision_t *s = svga->priv;
+    qvision_t *s         = svga->priv;
+    unsigned   clock     = (svga->miscout >> 2) & 3;
+    float      frequency;
+
+    /* The packed pixel port uses the extended clock bank and MISC.4. */
+    if (qvision_packed(s))
+        clock |= 8 | ((svga->miscout >> 2) & 4);
+    frequency = svga->getclock ? svga->getclock(clock, svga->clock_gen) : 0.0;
+    if (frequency > 0.0)
+        svga->clock = (uint64_t) (cpuclock * (double) (1ULL << 32) / frequency);
+
     if (qvision_packed(s)) {
         svga->memaddr_latch |= (svga->gdcreg[0x42] & 0x0c) << 14;
         svga->rowoffset |= (svga->gdcreg[0x42] & 3) << 8;
@@ -682,7 +703,7 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
             qvision_host_stop(s);
         if (index == 0x40 || index == 0x48 || index == 0x49)
             qvision_update_map(s);
-        svga->fullchange = changeframecount;
+        svga->fullchange = svga->monitor->mon_changeframecount;
         svga_recalctimings(svga);
         return;
     }
@@ -708,7 +729,7 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
             if (svga->crtcreg == 7 && (svga->crtc[0x11] & 0x80))
                 value = (svga->crtc[7] & ~0x10) | (value & 0x10);
             svga->crtc[svga->crtcreg] = value;
-            svga->fullchange          = changeframecount;
+            svga->fullchange          = svga->monitor->mon_changeframecount;
             svga_recalctimings(svga);
         }
         svga_out(port, value, svga);
@@ -907,9 +928,11 @@ qvision_init(const device_t *info)
     }
     memcpy(s->bios_vga, s->bios_data, sizeof(s->bios_vga));
     memset(s->bios_vga + 0x6000, 0xff, 0x800);
-    video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing);
+    video_inform_card(&s->svga.timing, &timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     svga_init(info, &s->svga, s, 1U << 20, qvision_recalctimings, qvision_in, qvision_out, NULL, NULL);
     s->svga.ramdac            = device_add(&bt484_ramdac_device);
+    s->svga.clock_gen         = device_add(&icd2042_6_device);
+    s->svga.getclock          = icd2042_getclock;
     s->svga.dac_hwcursor_draw = bt48x_hwcursor_draw;
     s->svga.packed_chain4     = 1;
     mem_mapping_set_handler(&s->svga.mapping, qvision_mem_read, qvision_mem_readw, qvision_mem_readl,
@@ -956,7 +979,7 @@ static void
 qvision_force_redraw(void *p)
 {
     qvision_t *s       = p;
-    s->svga.fullchange = changeframecount;
+    s->svga.fullchange = s->svga.monitor->mon_changeframecount;
 }
 static int
 qvision_available(void)

@@ -166,10 +166,12 @@ typedef struct {
 
     pc_timer_t timers[2];
 
-    int     pos;
+    const int *clock;
     int32_t buffer[MUSICBUFLEN * 2];
 
-    int32_t *(*update)(void *priv);
+    /* The core belongs to the worker. */
+    struct snd_worker_t *worker;
+    pc_timer_t          advance_timer;
 } nuked_opl2_drv_t;
 
 enum {

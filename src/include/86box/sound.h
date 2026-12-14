@@ -19,48 +19,109 @@
 #ifndef EMU_SOUND_H
 #define EMU_SOUND_H
 
+#include <86box/timer.h>
+
 #define SOUND_CARD_MAX 4 /* currently we support up to 4 sound cards and a standalone MPU401 */
 
 typedef struct _sound_backend_ {
     const char *name;
     const char *internal_name;
 
+    /* Output. Sizes are in values (2 per stereo frame). */
     void        (*give_buffer)(void *priv, void *src, const void *buf, int size, int gain);
     void *      (*init_source)(void *priv, int sample_rate, int buffer_size);
     void        (*close_source)(void *priv, void *src);
+    /* Optional: a source at another rate that continues where old ends; old is
+       no longer fed, plays what it has queued and is then closed. */
+    void *      (*replace_source)(void *priv, void *old, int sample_rate, int buffer_size);
     const char *(*get_output_devices)(void);
     void       *(*init)(void);
     void        (*close)(void *priv);
+
+    /* Input. Captured data is always interleaved 16-bit stereo. */
+    const char *(*get_input_devices)(void);
+    void *      (*init_input)(void *priv, int sample_rate);
+    void        (*close_input)(void *priv, void *in);
+    void        (*start_input)(void *priv, void *in);
+    void        (*stop_input)(void *priv, void *in);
+    int         (*get_input_rate)(void *priv, void *in);
+    void        (*get_input_data)(void *priv, void *in, int16_t *buf, size_t *len);
+
+    /* Probes which of the candidate rates a device supports; returns count. */
+    int         (*get_device_supported_rates)(const char *device_name, int *rates_out, int max);
+
+    /* The resamplers the backend offers, as a list of NUL-terminated names
+       ended by an empty one, from lowest to highest quality; NULL if it can
+       not choose. Sets *default_index to the one it uses unless told
+       otherwise, -1 if unknown. */
+    const char *(*get_resamplers)(int *default_index);
 } sound_backend_t;
 
-extern sound_backend_t       sound_cur_backend;
-
-#ifdef AUDIO4
-extern const sound_backend_t sound_backend_audio4;
-#endif
-#if !defined(AUDIO4) && !defined(SNDIO)
 extern const sound_backend_t sound_backend_openal;
-#endif
-#if !defined(AUDIO4) && !defined(SNDIO)
-extern const sound_backend_t sound_backend_xaudio2;
-#endif
-#ifdef SNDIO
-extern const sound_backend_t sound_backend_sndio;
-#endif
+
+extern const char *          sound_backend_get_output_devices(void);
+extern const char *          sound_backend_get_input_devices(void);
+extern int                   sound_backend_get_supported_rates(const char *device_name,
+                                                               int *rates_out, int max_rates);
+extern const char *          sound_backend_get_resamplers(int *default_index);
 
 extern void                  sound_backend_give_buffer(void *src, const void *buf,
                                                        int size, int gain);
 extern void                  sound_backend_close_source(void *src);
 extern void *                sound_backend_init_source(int sample_rate, int buffer_size);
-extern const char *          sound_backend_get_output_devices(void);
+extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size);
 extern void                  sound_backend_close(void);
 extern void                  sound_backend_init(void);
+
+extern void                  sound_backend_input_open(void);
+extern void                  sound_backend_input_close(void);
+extern int                   sound_backend_input_available(void);
+extern void                  sound_backend_input_start(void);
+extern void                  sound_backend_input_stop(void);
+extern int                   sound_backend_input_get_rate(void);
+extern void                  sound_backend_input_get_data(int16_t *buf, size_t *len);
+
+/* Sources owned by sound cards: each has its own clock and timer. get_buffer
+   is called once per block, when the clock reaches the block's length. */
+extern void *          sound_source_add(int sample_rate, int frames,
+                                        void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
+                                        void *priv);
+extern void *          sound_source_add_stream(uint8_t stream,
+                                               void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
+                                               void *priv);
+extern const int *     sound_source_get_pos_ptr(void *src);
+extern double          sound_source_get_phase(void *src);
+extern void            sound_source_set_rate(void *src, double rate);
+extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
+extern int             sound_source_get_rate(void *src);
+extern int             sound_source_class_pending(uint8_t stream);
+extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
+extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
+
+/* The position of a card-owned source's clock, or fallback (a shared clock)
+   for a card that has none. */
+#define SOUND_CLOCK(clk, fallback) (((clk) != NULL) ? *(clk) : (fallback))
+extern void            sound_source_remove(void *src);
+extern int             sound_source_get_count(void);
+extern void            sound_source_set_label(void *src, const char *what);
+extern const char *    sound_source_get_label(int n);
+extern int             sound_source_get_gain(int n);
+extern void            sound_source_set_gain(int n, int gain);
+extern void            sound_source_save_gains(void);
+extern int             sound_stream_extra_count(void);
+extern const char *    sound_stream_extra_label(int n);
+extern int             sound_stream_extra_get_gain(int n);
+extern void            sound_stream_extra_set_gain(int n, int gain);
+extern void            sound_stream_extra_save_gains(void);
+extern void            sound_source_remove_all(void);
 
 extern void            sound_source_close_all(void);
 extern void            sound_source_reopen_all(void);
 
 extern int  sound_gain;
+extern int  cms_legacy; /* (C) use the legacy C/MS (SAA1099) core instead of SAASound */
 extern char sound_output_device[512]; /* selected audio output device name, empty = system default */
+extern char sound_resampler[128];     /* selected backend resampler name, empty = backend default */
 
 enum {
     I_NORMAL = 0,
@@ -83,6 +144,7 @@ enum {
 
 #define SOUND_FREQ   FREQ_48000
 #define SOUNDBUFLEN  (SOUND_FREQ / 50)
+#define SOUND_MIN_RATE 4000
 
 #define MUSIC_FREQ   FREQ_49716
 #define MUSICBUFLEN  (MUSIC_FREQ / 36)
@@ -102,7 +164,6 @@ enum {
 };
 
 extern int ppispeakon;
-extern int speakon;
 
 extern int midi_freq;
 extern int midi_buf_size;
@@ -114,12 +175,6 @@ extern int wavetable_pos_global;
 
 extern int sound_card_current[SOUND_CARD_MAX];
 
-extern void sound_add_handler(void (*get_buffer)(int32_t *buffer,
-                                                 uint16_t len, void *priv),
-                              void *priv);
-extern void sound_remove_handler(void (*get_buffer)(int32_t *buffer,
-                                                     uint16_t len, void *priv),
-                                 void *priv);
 
 extern void sound_in_add_handler(void (*put_buffer)(int16_t *buffer,
                                                      int len, void *priv),
@@ -128,24 +183,47 @@ extern void sound_in_remove_handler(void (*put_buffer)(int16_t *buffer,
                                                         int len, void *priv),
                                     void *priv);
 
+/* For cards that tell their inputs apart: host is the host's input (the
+   microphone), line the devices cabled to the line in (sound_in_add_source),
+   both interleaved stereo at the capture rate. Plain handlers get the two
+   mixed. */
+extern void sound_in_add_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                         int len, void *priv),
+                                       void *priv);
+extern void sound_in_remove_split_handler(void (*put_split)(int16_t *host, int16_t *line,
+                                                            int len, void *priv),
+                                          void *priv);
+
 struct pc_timer_t;
 extern uint64_t sound_poll_offset_delay(struct pc_timer_t *timer, uint64_t latch);
+
+/* A device cabled to the sound cards' line in (a TV card's audio out, say).
+   mix() adds `frames` stereo frames at `rate` Hz into buffer, saturating;
+   it is called whenever a card is taking input. Cards with an input
+   selector hear these on Line In only; see sound_in_add_split_handler. */
+extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
+                                void *priv);
+extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
+                                   void *priv);
+/* While a mix() runs: when its first frame is heard, in emulated microseconds
+   from now. The line in is taken in emulated time, one block of the poll
+   period at a time, and played by the monitors at the time it is meant for,
+   so this is only the place of the block within the poll. */
+extern int64_t sound_in_line_lead_us(void);
+
+/* A card's output mixer playing its line in (the devices above): an output
+   stream of the card's, labelled Line In. gain() gives the line's left and
+   right gains into the output (1.0 is full scale) once per block; mutes and
+   output switches make it 0. Record paths are separate and unaffected. */
+extern void *sound_line_monitor_add(void (*gain)(void *priv, double *l, double *r), void *priv);
+extern void  sound_line_monitor_remove(void *mon);
 
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);
 extern void sound_in_set_test_tone(double hz, double dbfs); /* automation "audio tone" */
 
-extern void music_add_handler(void (*get_buffer)(int32_t *buffer,
-                                                 uint16_t len, void *priv),
-                              void *priv);
 
-extern void ym2151_add_handler(void (*get_buffer)(int32_t *buffer,
-                                                  uint16_t len, void *priv),
-                               void *priv);
 
-extern void wavetable_add_handler(void (*get_buffer)(int32_t *buffer,
-                                                     uint16_t len, void *priv),
-                                  void *priv);
 
 extern void sound_set_cd_audio_filter(void (*filter)(int     channel,
                                                      double *buffer, void *priv),
@@ -192,26 +270,15 @@ extern void sound_fdd_thread_end(void);
 extern void sound_hdd_thread_init(void);
 extern void sound_hdd_thread_end(void);
 
-extern const char *sound_get_output_devices(void); /* returns double-null-terminated list, or NULL */
-extern const char *sound_get_input_devices(void);  /* returns double-null-terminated list, or NULL */
-extern void        al_capture_open(void);
-extern void        al_capture_close(void);
-extern int         al_capture_get_rate(void);
-extern int         sound_get_device_sample_rate(const char *device_name);   /* probe native rate, 0 = unknown */
-extern int         sound_get_device_supported_rates(const char *device_name, /* probe supported rates into rates_out; returns count */
-                                                    int *rates_out, int max_rates);
-extern void        closeal(void);
-extern void        inital(void);
+extern void        sound_output_init(void);
+extern int         sound_output_is_open(void);
+extern void        sound_output_close(void);
+extern void        al_set_midi(int freq, int buf_size);
 extern void        sound_reopen_input(void);
 extern void        sound_reopen_output(void);
-extern int         al_capture_available(void);
-extern void        al_capture_start(void);
-extern void        al_capture_stop(void);
-extern void        al_capture_get_data(int16_t *buf, size_t *len);
 
 extern unsigned long long src_freqs[I_MAX];
 
-extern void        givealbuffer_common(const void *buf, const uint8_t src, const int size);
 /* Hands a block to the host backend, and first to the automation socket's
    audio capture when it is built in. size counts values (2 per frame). */
 extern void        sound_give(const void *buf, const uint8_t src, const int size);
@@ -395,6 +462,7 @@ extern const device_t mmb_device;
 /* Media Vision */
 extern const device_t thunderboard_device;
 extern const device_t jazz16_device;
+extern const device_t soundman_wave_device;
 
 /* Oak Technology OTI-601 */
 extern const device_t mozart_device;
@@ -407,6 +475,28 @@ extern const device_t opti_82c931_device;
 
 /* PC Speaker */
 extern const device_t speaker_device;
+extern const device_t speaker_pc98_device;
+
+/* PC-98 C-BUS sound boards. */
+extern const device_t sb_16_ct2720_device;
+extern const device_t pc98_14_device;
+extern const device_t pc98_26k_device;
+extern const device_t pc98_26k_internal_device;
+extern void pc98_26k_set_internal_irq(int level);
+extern void pc98_26k_set_internal_bios(int enable);
+extern const device_t pc98_86_device;
+extern const device_t pc98_86_internal_device;
+extern void pc98_86_set_internal_enabled(int enable);
+extern const device_t pc98_pcm_internal_device; /* PC-9801BX4/PC-9821Xe10 built-in CS4231 */
+extern int            pc98_pcm_internal_claims_port(uint16_t port);
+extern const device_t pc98_speakboard_device;
+extern const device_t pc98_sparkboard_device;
+
+/* PC-98 C-BUS sound boards. */
+extern const device_t pc98_26k_device;
+extern const device_t pc98_86_device;
+extern const device_t pc98_speakboard_device;
+extern const device_t pc98_sparkboard_device;
 
 /* Pro Audio Spectrum, Plus, 16, and 16D */
 extern const device_t pas_device;
@@ -421,6 +511,7 @@ extern const device_t soundman_device;
 extern const device_t pssj_device;
 extern const device_t pssj_isa_device;
 extern const device_t pssj_1e0_device;
+extern void           pssj_connect_speaker(void *priv);
 
 /* Tandy PSG */
 extern const device_t tndy_device;

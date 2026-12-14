@@ -47,6 +47,7 @@ extern "C" {
 #include "86box/86box.h"
 #include <86box/plat.h>
 #include <86box/ui.h>
+#include <86box/video.h>
 #include <86box/mouse.h>
 #include <86box/timer.h>
 #include <86box/86box.h>
@@ -65,7 +66,6 @@ extern "C" {
 #include <86box/hdd.h>
 #include <86box/thread.h>
 #include <86box/network.h>
-#include <86box/machine_status.h>
 #include <86box/runctl.h>
 
 #ifdef Q_OS_WINDOWS
@@ -86,12 +86,12 @@ void
 ui_emu_status(int speed_percent)
 {
     QString str = QString::number(speed_percent);
-    if ((mouse_type == MOUSE_TYPE_NONE) || (mouse_input_mode >= 1))
+    if (((mouse_type == MOUSE_TYPE_NONE) && !kbd_req_capture) || (mouse_input_mode >= 1))
         str += QStringLiteral("%");
     else if (mouse_capture == 1)
-        str += QStringLiteral("% - ") % main_window->mouseStringCaptured;
+        str += QStringLiteral("% - ") % ((mouse_type == MOUSE_TYPE_NONE) ? main_window->inputStringCaptured : main_window->mouseStringCaptured);
     else
-        str += QStringLiteral("% - ") % main_window->mouseStringUncaptured;
+        str += QStringLiteral("% - ") % ((mouse_type == MOUSE_TYPE_NONE) ? main_window->inputStringUncaptured : main_window->mouseStringUncaptured);
     /* A sample taken just before a pause may arrive after it. */
     if (runctl_state() == RUN_PAUSED)
         str += QObject::tr(" - PAUSED");
@@ -106,31 +106,28 @@ ui_hard_reset_completed()
 }
 
 extern "C" void
-qt_blit(int x, int y, int w, int h, int monitor_index)
+qt_blit(int x, int y, int w, int h, monitor_t *monitor)
 {
-    main_window->blitToWidget(x, y, w, h, monitor_index);
+    main_window->blitToWidget(x, y, w, h, monitor);
 }
 
 extern "C" int vid_resize;
 void
-plat_resize_request(int w, int h, int monitor_index)
+plat_resize_request(int w, int h, monitor_t *monitor)
 {
     if (video_fullscreen || is_quit)
         return;
     if (vid_resize & 2) {
-        plat_resize(fixed_size_x, fixed_size_y, monitor_index);
+        plat_resize(fixed_size_x, fixed_size_y, monitor);
     } else {
-        plat_resize(w, h, monitor_index);
+        plat_resize(w, h, monitor);
     }
 }
 
 void
-plat_resize(int w, int h, int monitor_index)
+plat_resize(int w, int h, monitor_t *monitor)
 {
-    if (monitor_index >= 1)
-        main_window->resizeContentsMonitor(w, h, monitor_index);
-    else
-        main_window->resizeContents(w, h);
+    main_window->resizeContentsMonitor(w, h, video_monitor_id(monitor));
 }
 
 #if defined _WIN32
@@ -245,21 +242,27 @@ ui_confirm_unsupported_hardware(const ui_unsupported_hardware_t *items, int coun
 }
 
 void
-ui_init_monitor(int monitor_index)
+ui_init_monitor(monitor_t *monitor)
 {
+    if (!main_window)
+        return;
+
     if (QThread::currentThread() == main_window->thread()) {
-        emit main_window->initRendererMonitor(monitor_index);
+        emit main_window->initRendererMonitor(monitor);
     } else
-        emit main_window->initRendererMonitorForNonQtThread(monitor_index);
+        emit main_window->initRendererMonitorForNonQtThread(monitor);
 }
 
 void
-ui_deinit_monitor(int monitor_index)
+ui_deinit_monitor(monitor_t *monitor)
 {
+    if (!main_window)
+        return;
+
     if (QThread::currentThread() == main_window->thread()) {
-        emit main_window->destroyRendererMonitor(monitor_index);
+        emit main_window->destroyRendererMonitor(video_monitor_id(monitor));
     } else
-        emit main_window->destroyRendererMonitorForNonQtThread(monitor_index);
+        emit main_window->destroyRendererMonitorForNonQtThread(video_monitor_id(monitor));
 }
 
 int
@@ -455,169 +458,4 @@ ui_sb_set_ready(int ready)
     }
 }
 
-void
-ui_sb_update_icon_wp(int tag, int state)
-{
-    const auto temp     = static_cast<unsigned int>(tag);
-    const int  category = static_cast<int>(temp & 0xfffffff0);
-    const int  item     = tag & 0xf;
-
-    switch (category) {
-        default:
-            break;
-        case SB_CASSETTE:
-            machine_status.cassette.write_prot = state > 0 ? true : false;
-            break;
-        case SB_FLOPPY:
-            machine_status.fdd[item].write_prot = state > 0 ? true : false;
-            break;
-        case SB_RDISK:
-            machine_status.rdisk[item].write_prot = state > 0 ? true : false;
-            break;
-        case SB_MO:
-            machine_status.mo[item].write_prot = state > 0 ? true : false;
-            break;
-        case SB_TAPE:
-            machine_status.tape[item].write_prot = state > 0 ? true : false;
-            break;
-        case SB_MD:
-            machine_status.md[item].write_prot = state > 0 ? true : false;
-            break;
-    }
-
-    if (main_window != nullptr)
-        main_window->updateStatusEmptyIcons();
-}
-
-void
-ui_sb_update_icon_state(int tag, int state)
-{
-    const auto temp     = static_cast<unsigned int>(tag);
-    const int  category = static_cast<int>(temp & 0xfffffff0);
-    const int  item     = tag & 0xf;
-
-    switch (category) {
-        default:
-            break;
-        case SB_CASSETTE:
-            machine_status.cassette.empty = state > 0 ? true : false;
-            break;
-        case SB_CARTRIDGE:
-            machine_status.cartridge[item].empty = state > 0 ? true : false;
-            break;
-        case SB_FLOPPY:
-            machine_status.fdd[item].empty = state > 0 ? true : false;
-            break;
-        case SB_CDROM:
-            machine_status.cdrom[item].empty = state > 0 ? true : false;
-            break;
-        case SB_RDISK:
-            machine_status.rdisk[item].empty = state > 0 ? true : false;
-            break;
-        case SB_MO:
-            machine_status.mo[item].empty = state > 0 ? true : false;
-            break;
-        case SB_TAPE:
-            machine_status.tape[item].empty = state > 0 ? true : false;
-            break;
-        case SB_MD:
-            machine_status.md[item].empty = state > 0 ? true : false;
-            break;
-        case SB_HDD:
-            break;
-        case SB_NETWORK:
-            machine_status.net[item].empty = state > 0 ? true : false;
-            break;
-        case SB_SOUND:
-        case SB_TEXT:
-            break;
-    }
-
-    if (main_window != nullptr)
-        main_window->updateStatusEmptyIcons();
-}
-
-void
-ui_sb_update_icon(int tag, int active)
-{
-    const auto temp     = static_cast<unsigned int>(tag);
-    const int  category = static_cast<int>(temp & 0xfffffff0);
-    const int  item     = tag & 0xf;
-
-    switch (category) {
-        default:
-        case SB_CASSETTE:
-        case SB_CARTRIDGE:
-            break;
-        case SB_FLOPPY:
-            machine_status.fdd[item].active = active > 0 ? true : false;
-            break;
-        case SB_CDROM:
-            machine_status.cdrom[item].active = active > 0 ? true : false;
-            break;
-        case SB_RDISK:
-            machine_status.rdisk[item].active = active > 0 ? true : false;
-            break;
-        case SB_MO:
-            machine_status.mo[item].active = active > 0 ? true : false;
-            break;
-        case SB_TAPE:
-            machine_status.tape[item].active = active > 0 ? true : false;
-            break;
-        case SB_MD:
-            machine_status.md[item].active = active > 0 ? true : false;
-            break;
-        case SB_HDD:
-            machine_status.hdd[item].active = active > 0 ? true : false;
-            break;
-        case SB_NETWORK:
-            machine_status.net[item].active = active > 0 ? true : false;
-            break;
-        case SB_SOUND:
-        case SB_TEXT:
-            break;
-    }
-}
-
-void
-ui_sb_update_icon_write(int tag, int write)
-{
-    const auto temp     = static_cast<unsigned int>(tag);
-    const int  category = static_cast<int>(temp & 0xfffffff0);
-    const int  item     = tag & 0xf;
-
-    switch (category) {
-        default:
-        case SB_CASSETTE:
-        case SB_CARTRIDGE:
-            break;
-        case SB_FLOPPY:
-            machine_status.fdd[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_CDROM:
-            machine_status.cdrom[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_RDISK:
-            machine_status.rdisk[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_MO:
-            machine_status.mo[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_TAPE:
-            machine_status.tape[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_MD:
-            machine_status.md[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_HDD:
-            machine_status.hdd[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_NETWORK:
-            machine_status.net[item].write_active = write > 0 ? true : false;
-            break;
-        case SB_SOUND:
-        case SB_TEXT:
-            break;
-    }
-}
 }

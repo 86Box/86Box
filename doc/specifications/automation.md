@@ -75,7 +75,7 @@ startup), `frames` (frames rendered) and `held`.
 
 | Request | Effect |
 |---|---|
-| `status` | Protocol and emulator version, `ms`, `frames`, `held`, `paused` (UI pause), `ff` (fast forward), last frame size `w`/`h`, `bios_mode` (BIOS data area 0x449), `quantum_ms`, `reasons_back` (as for `release`, the last time the hold ended). |
+| `status` | Protocol and emulator version, `ms`, `frames`, `held`, `paused` (UI pause), `ff` (fast forward), last frame size `w`/`h`, `bios_mode` (BIOS data area 0x449; -1 on PC-98 machines), `quantum_ms`, `reasons_back` (as for `release`, the last time the hold ended). |
 | `hold` | Stop running the CPU between requests. While held, automation has the controls: the UI's Pause and Fast forward are locked, and pauses by the user, an inactive window, a dialog, a warning or a VNC renderer without a client are ignored until `release`. A guest that enters ACPI sleep, a fatal error or a debugger stop still pause it. |
 | `release` | Stop holding and hand the controls back. Reply has `reasons_back`: the pauses that were ignored while held and are in effect now (`user`, `focus`, `dialog`, `message`, `remote`). Disconnecting doesn't release: a held machine stays held, and the UI's controls stay locked, until a client sends `release`. A command still running when the client disconnects is aborted. |
 | `wake` | Wake a guest that is paused in an ACPI sleeping state, as the UI's Resume does. |
@@ -86,7 +86,7 @@ startup), `frames` (frames rendered) and `held`.
 | `wait sound <timeout_ms> <dBFS>` | Run until any sound stream reaches the level (peak, dBFS), or until the timeout. Adds `stream` and `onset_ms`, the emulated time of the first sample at the level (sound arrives in blocks of about 20 ms, so the run stops up to a block later). |
 | `wait silence <timeout_ms> <dBFS> <for_ms> [quiet_since_ms]` | Run until every stream has stayed below the level for `for_ms`, counting from `quiet_since_ms` (default now), or until the timeout. Adds `quiet_since_ms`, the time of the last sample at the level, also on a timeout, so a client can go on waiting from there. |
 | `wait serial <timeout_ms> <port> <from> <text>` | Run until `<text>` (rest of line, raw bytes) is in what the guest has sent on COM`<port>` from position `<from>` on, or until the timeout. Adds `next`, and with a match `at`, the position where it starts. See [Serial ports](#serial-ports). |
-| `key down\|up <scancode>...` | Press or release keys. Scancodes are set-1 make codes; add `0x100` for E0-prefixed keys (e.g. `0x148` = Up). Events are delivered 2 ms of emulated time apart (a burst would overflow the keyboard FIFO); the reply comes after the last event plus its 2 ms, so a request consumes 2 ms per key. |
+| `key down\|up <scancode>...` | Press or release keys. Scancodes are set-1 make codes; add `0x100` for E0-prefixed keys (e.g. `0x148` = Up). Events are delivered 2 ms of emulated time apart (a burst would overflow the keyboard FIFO); the reply comes after the last event plus its 2 ms, so a request consumes 2 ms per key. Delivered whether or not the window has captured the keyboard. On PC-98 machines the scancodes are the positions of a Japanese 106-key keyboard, which the PC-98 keyboard translates key for key: `0x28` is `:`, `0x1A` is `@`, `0x7D` is `¥`, `0x73` is RO (`_`), `0x79`/`0x7B` are XFER/NFER and `0x70` is KANA. |
 | `mouse <dx> <dy> <buttons>` | Relative motion; buttons bitmask 1=left, 2=right, 4=middle. |
 | `tablet <x> <y> <buttons>` / `tablet out` | For the configured tablet, touch screen or light pen: the pen at pixel `x`,`y` of the last frame (the coordinates of `screenshot`), with the buttons pressed (1 = tip or touch); `out` lifts it out of range. With a mouse configured too, `mouse` and `tablet` each switch input to their own device, so both can be used. Fails if no tablet is configured. |
 | `screenshot <path>` | Write the most recent frame of monitor 0 as a PNG file. Reply has `w`, `h`. |
@@ -101,9 +101,13 @@ startup), `frames` (frames rendered) and `held`.
 | `serial write <port> <hex>` | Queue bytes for the guest to receive on COM`<port>` (up to 65536 waiting). Reply has `queued` and `pending`; fails with `input queue full`, queueing nothing, if they don't fit. |
 | `serial lines <port> <cts> <dsr> <dcd> <ri>` | Set the modem status lines the guest sees, each 0 or 1 (CTS, DSR and DCD start on). Reply has the lines, as for `serial read`. |
 | `info` | Version, machine, CPU and clock, RAM, video and sound cards, mounted hard disk/floppy/CD images, `hard_resets`/`soft_resets` (every CPU reset, including a guest triple fault) and `last_reset_ms`, `speed_percent` (100 = real time), and `serial`: each enabled COM port's `port` and `device` (the backend's internal name, or `none`), the line settings the guest has programmed when a backend is attached (`baud`, `data_bits`, `parity`, `stop_bits`), and for an `automation` port `pos`, `oldest` (the first position still kept), `last_ms`, `pending` and the lines. In a build with the GDB stub, `gdbstub_port`. |
-| `text` | Text-mode screen via the BIOS data area: `mode`, `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes. |
+| `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so VESA and other SVGA text modes such as 132x25 or 80x60 are read whatever their mode number, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With other cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
 | `memr <addr> <len> [<view>] [<width>]` | Read up to 65536 bytes of memory, anywhere in the 4 GB address space; `data` is hex. See [Memory views](#memory-views) for `view` and `width`. |
 | `memw <addr> <hex> [<view>] [<width>]` | Write bytes to memory. |
+| `inttrace on <vector>... [capture <seg>:<reg> <len>]... [timeout <ms>]` | Trace the guest's `INT` instructions for the vectors given, in hex (`inttrace on 10 21 33`), replacing any trace before: the registers at each call, up to 4 captures of `<len>` bytes (1-128) at a pointer (`ds:dx`, `ds:si`, `es:di`, `es:bp`, `ds:bx`, ...) as the call starts, and the registers returned. A call not back within `timeout` ms of emulated time (default 1000; 0 for no limit) is given up. Needs a 286 or later CPU. Reply has `vectors`, `captures`, `recsize` and `timeout_ms`. See [Interrupt trace](#interrupt-trace). |
+| `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
+| `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
+| `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
 | `pcir <bus> <dev> <func> <reg> [<len> [<width>]]` | Read `len` bytes (default 4) of a PCI function's configuration space from `reg`, in configuration cycles of `width` bytes (default 1), straight from the function: the configuration mechanism and the guest's 0CF8h aren't touched. `data` is hex (FF where nothing answers); `present` says whether a card is at `bus`:`dev`. |
@@ -166,6 +170,62 @@ Over TCP, send the token first:
 $ 86Box --automation tcp:7086 --automation-token-file /tmp/86box.token &
 $ (echo "auth $(cat /tmp/86box.token)"; echo status) | socat - TCP:127.0.0.1:7086
 ```
+
+## Interrupt trace
+
+`inttrace on` records the `INT n` instructions the guest runs for the vectors
+given: INT 10h for the video BIOS, 13h for disks, 21h for DOS, 33h for the
+mouse, and so on, in real, V86 or protected mode. When the processor is back
+at the call's return address with the caller's stack pointer, the call has
+returned (by `IRET` or `RETF 2`), and the registers returned are added. Not
+seen: hardware interrupts, `INT3` and `INTO`, and the calls a handler passes on
+with `PUSHF` and `CALL FAR` instead of `INT` (a TSR chaining to the BIOS). An
+`INT` that faults before its handler is reached (a gate or a stack page not
+present) and that the fault's handler resumes runs again from the same stack:
+that is one call. A fault whose handler does the call itself and returns past
+the `INT` (V86 mode with IOPL below 3, a gate's DPL below CPL) is a call that
+returned. The same `INT` from the same stack while a call from it is still
+waiting, without a fault, is a new call, and the waiting one is given up.
+
+While a call waits for its return, the dynamic recompiler interprets the
+guest's code instead, so that the return is seen; the guest runs slower until
+then (`interpreting` in `inttrace read`). A call that hasn't returned within
+the timeout (it left by another way: a longjmp, a DOS extender switching
+modes) is given up on, as are calls that a later call's return shows never
+came back, so the recompiler doesn't stay off. Interpreted code doesn't count
+CPU cycles exactly as recompiled code does, so a run with the trace on can take
+a different course from one without it. The trace needs a 286 or later CPU:
+with an 8088, 8086, 80186 or NEC V20/V30, `inttrace on` fails.
+
+The last 32768 calls are kept. Read them with `inttrace read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` bytes, little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | call number, from 0 at `inttrace on` or `clear` |
+| 4 | 1 | vector |
+| 5 | 1 | mode: 0 real, 1 V86, 2 protected |
+| 6 | 1 | calls already waiting for their return (the nesting depth) |
+| 7 | 1 | state: 0 waiting for its return, 1 returned, 2 given up |
+| 8 | 8 | CPU cycles since `inttrace on` or `clear`, at the call |
+| 16 | 8 | the same at the return |
+| 24 | 4 | emulated ms at the call (low 32 bits) |
+| 28 | 4 | emulated ms at the return |
+| 32 | 4 | EFLAGS at the call |
+| 36 | 4 | EFLAGS returned (bit 0, CF) |
+| 40 | 32 | EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP at the call |
+| 72 | 12 | CS, DS, ES, FS, GS, SS at the call |
+| 84 | 4 | the caller's return EIP |
+| 88 | 28 | EAX, EBX, ECX, EDX, ESI, EDI, EBP returned |
+| 116 | 4 | DS, ES returned |
+| 120 | 4 | bytes captured at each pointer (one byte each; fewer than asked when a page isn't there) |
+| 124 | | the bytes at each pointer, in the order of `captures`, each taking its `len` (zeros after what was captured) |
+
+The fields returned are valid in state 1. A pointer's offset is the low 16
+bits of the register in real and V86 mode, and all 32 in protected mode.
+Capturing reads the guest's memory as the call starts, through the paging
+tables if paging is on, without touching any page that isn't present.
 
 ## Serial ports
 

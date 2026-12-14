@@ -30,6 +30,7 @@
 #include <86box/io.h>
 #include <86box/sound.h>
 #include <86box/snd_sn76489.h>
+#include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
 
 #ifdef ENABLE_SN76489_LOG
@@ -73,7 +74,7 @@ sn76489_update(sn76489_t *const sn76489)
     const double psgconst = sn76489->psgconst;
     const int    type     = sn76489->type;
 
-    for (; sn76489->pos < sound_pos_global; sn76489->pos++) {
+    for (; sn76489->pos < SOUND_CLOCK(sn76489->clock, sound_pos_global); sn76489->pos++) {
         int16_t result = 0;
 
         /* Tone Channels */
@@ -132,7 +133,20 @@ sn76489_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             buffer[c] += sn76489->buffer[c >> 1];
     }
 
+    /* The chip sums its AUDIO IN pin into its output. */
+    if (sn76489->speaker_in)
+        speaker_render_routed(buffer, len, sn76489_mute);
+
     sn76489->pos = 0;
+}
+
+/* Tandy 1000: the gated output of timer 2 drives the AUDIO IN pin, so the
+   speaker is mixed into the chip's output instead of having its own. */
+void
+sn76489_connect_speaker(sn76489_t *sn76489)
+{
+    sn76489->speaker_in = 1;
+    speaker_set_route(sn76489->source);
 }
 
 void
@@ -247,8 +261,6 @@ sn76489_init(sn76489_t *sn76489, uint16_t base, uint16_t size, int type, int fre
 {
     sn76489_log("sn76489_init: base=%04x, type=%d, freq=%d\n", base, type, freq);
 
-    sound_add_handler(sn76489_get_buffer, sn76489);
-
     if (type == SN76496) {
         sn76489->white_noise_tap_1 = 0;
         sn76489->white_noise_tap_2 = 1;
@@ -275,11 +287,25 @@ sn76489_init(sn76489_t *sn76489, uint16_t base, uint16_t size, int type, int fre
 
     sn76489_mute = 0;
 
+    sn76489->source = sound_source_add_stream(I_NORMAL, sn76489_get_buffer, sn76489);
+    sn76489->clock  = sound_source_get_pos_ptr(sn76489->source);
+
     if (base != 0x0000)
         io_sethandler(base, size,
                       NULL, NULL, NULL,
                       sn76489_write, NULL, NULL,
                       sn76489);
+}
+
+void
+sn76489_close(sn76489_t *sn76489)
+{
+    if (sn76489->speaker_in)
+        speaker_set_route(NULL);
+    sn76489->speaker_in = 0;
+    sound_source_remove(sn76489->source);
+    sn76489->source = NULL;
+    sn76489->clock  = NULL;
 }
 
 void *
@@ -320,6 +346,8 @@ sn76489_device_close(void *priv)
     sn76489_t *const sn76489 = (sn76489_t *) priv;
 
     sn76489_log("sn76489_device_close\n");
+
+    sn76489_close(sn76489);
 
     free(sn76489);
 }

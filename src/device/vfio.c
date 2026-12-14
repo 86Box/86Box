@@ -880,7 +880,7 @@ vfio_quirk_nvidiabar5(vfio_device_t *dev)
 {
     /* Remap config window based on BAR enable status and the master/enable registers. */
     vfio_quirk_configwindow(dev, &dev->bars[5], 0x08, 4, 0x0c, 4, 0x1800, 0x88000,
-                            dev->quirks.nvidiabar5.bar_enable && ((dev->quirks.nvidiabar5.master_enable & 0x0000000100000001) == 0x0000000100000001));
+                            dev->quirks.nvidiabar5.bar_enable && ((dev->quirks.nvidiabar5.master_enable & 0x0000000100000001ULL) == 0x0000000100000001ULL));
 }
 
 static void
@@ -892,8 +892,8 @@ vfio_quirk_nvidiabar5_writeb(uint16_t addr, uint8_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %02X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 7) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000000000ff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000000000ffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);
@@ -911,8 +911,8 @@ vfio_quirk_nvidiabar5_writew(uint16_t addr, uint16_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %04X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 6) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x000000000000ffff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x000000000000ffffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);
@@ -930,8 +930,8 @@ vfio_quirk_nvidiabar5_writel(uint16_t addr, uint32_t val, void *priv)
     vfio_log_op("VFIO %s: NVIDIA BAR 5: Write [%d] %08X\n",
                 dev->name, addr & 7, val);
     uint8_t offset = (addr & 4) << 3;
-    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000ffffffff << offset);
-    dev->quirks.nvidiabar5.master_enable |= val << offset;
+    dev->quirks.nvidiabar5.master_enable &= ~(0x00000000ffffffffULL << offset);
+    dev->quirks.nvidiabar5.master_enable |= ((uint64_t) val) << offset;
 
     /* Update window to account for changes in master/enable registers. */
     vfio_quirk_nvidiabar5(dev);
@@ -1307,15 +1307,17 @@ vfio_quirk_remap(vfio_device_t *dev, vfio_region_t *bar, uint8_t enable)
             if (vfio_bar_gettype(dev, &dev->bars[0]) != 0x00)
                 break;
             if ((dev->bars[0].size == 67108864) && (dev->bar_count == 1)) {
-                /* Trio64V+ and ViRGE chips can remap to BAR 0 + 16M. We can tell those through
-                   BAR 0 being 64M = ((16M linear + 16M MMIO) * both endians) and the only BAR. */
+                /* Vision968, Trio64V+ and ViRGE chips can remap to BAR 0 + 16M. We can tell those
+                   through BAR 0 being 64M = ((16M linear + 16M MMIO) * both endians) and the only BAR. */
                 if (bar->bar_id == 0) {
                     i = 0x1000000; /* 16M MMIO offset */
 
                     /* There's a configuration space mirror in here as well. */
                     vfio_quirk_configmirror(dev, bar, i + 0x8000, 0, enable);
 
-                    /* Subsystem Control/Status, Video Subsystem Enable and Advanced Function Control. */
+                    /* Setup Option Select (a Vision968 sleeps after reset until its BIOS sets bit 0),
+                       Subsystem Control/Status, Video Subsystem Enable and Advanced Function Control. */
+                    vfio_quirk_iomirror(dev, bar, i + 0x8502 - 0x0102, 0x0102, 1, enable);
                     vfio_quirk_iomirror(dev, bar, i + 0x8504 - 0x42e8, 0x42e8, 2, enable);
                     vfio_quirk_iomirror(dev, bar, i + 0x8508 - 0x46e8, 0x46e8, 2, enable);
                     vfio_quirk_iomirror(dev, bar, i + 0x850c - 0x4ae8, 0x4ae8, 2, enable);
@@ -2535,7 +2537,7 @@ vfio_dev_init(vfio_device_t *dev)
                 vfio_region_init(dev, &reg, &dev->vga_mem);   /* memory [A0000:BFFFF] */
 
                 /* Inform that a PCI VGA video card is attached. */
-                video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_default);
+                video_inform_card(NULL, &timing_default, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
                 break;
 
             default:
@@ -3215,7 +3217,7 @@ vfio_setup_run(char **args, int nargs, char *out, size_t out_size)
         argv[argc++] = args[i];
     argv[argc] = NULL;
 
-    status = vfio_setup_spawn(argv, installed ? NULL : vfio_setup_sh, installed ? 0 : (sizeof(vfio_setup_sh) - 1), out, out_size);
+    status = vfio_setup_spawn(argv, installed ? NULL : (const char *) vfio_setup_sh, installed ? 0 : vfio_setup_sh_size, out, out_size);
     if (status >= 0)
         pclog("VFIO: %s exited with %d%s%s\n", installed ? "vfio-setup" : "Embedded vfio-setup", status, out[0] ? ":\n" : "", out);
     return status;
@@ -3245,7 +3247,7 @@ vfio_setup_manual(char **args, int nargs)
         }
         if (fd < 0)
             return;
-        (void) !write(fd, vfio_setup_sh, sizeof(vfio_setup_sh) - 1);
+        (void) !write(fd, vfio_setup_sh, vfio_setup_sh_size);
         close(fd);
         vfio_setup_append(cmd, "sudo sh %s", path);
     }

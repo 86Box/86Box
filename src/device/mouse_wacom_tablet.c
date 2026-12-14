@@ -24,6 +24,7 @@ enum wacom_modes {
 
 /* Operation mode DIP value for remote request; only used by the config. */
 #define WACOM_DIP_MODE_REMOTE 4
+#define WACOM_DIP_DEFAULT     (-1)
 
 /* SD-510C command set DIP selection (DS1-1,2 plus the MM tablet selection). */
 enum sd510_cmd_set {
@@ -304,10 +305,23 @@ wacom_apply_dip(mouse_wacom_t *wacom)
     if (!wacom->has_dip)
         return;
 
-    int remote = (wacom->dip.operation_mode == WACOM_DIP_MODE_REMOTE);
-    int mode   = remote ? WACOM_MODE_STREAM : wacom->dip.operation_mode;
+    int mm             = (wacom->dip.cmd_set == SD510_CMDSET_MM1201) || (wacom->dip.cmd_set == SD510_CMDSET_MM961);
+    int operation_mode = wacom->dip.operation_mode;
+    int data_format    = wacom->dip.data_format;
+    int parity         = wacom->dip.parity;
 
-    wacom->settings_bits.output_format     = wacom->dip.data_format;
+    /* Apply the MM factory settings when the corresponding DIP is left at default. */
+    if (operation_mode == WACOM_DIP_DEFAULT)
+        operation_mode = mm ? WACOM_MODE_SWITCH : WACOM_MODE_POINT;
+    if (data_format == WACOM_DIP_DEFAULT)
+        data_format = mm ? 0 : 1;
+    if (parity == WACOM_DIP_DEFAULT)
+        parity = mm ? 2 : 0;
+
+    int remote = (operation_mode == WACOM_DIP_MODE_REMOTE);
+    int mode   = remote ? WACOM_MODE_STREAM : operation_mode;
+
+    wacom->settings_bits.output_format     = data_format;
     wacom->settings_bits.transfer_mode     = mode;
     wacom->mode                            = mode;
     wacom->settings_bits.remote_mode       = remote;
@@ -315,7 +329,7 @@ wacom_apply_dip(mouse_wacom_t *wacom)
     wacom->settings_bits.coord_sys         = wacom->dip.origin_type;
     wacom->measurement                     = wacom->dip.unit;
     wacom->settings_bits.out_of_range_data = wacom->dip.always_transmit;
-    wacom->settings_bits.parity            = wacom->dip.parity;
+    wacom->settings_bits.parity            = parity;
     wacom->settings_bits.stop_bits_conf    = (wacom->dip.stop_bits == 2);
     wacom->settings_bits.data_bits_conf    = (wacom->dip.data_bits == 8);
     wacom->settings_bits.handshake         = wacom->dip.dsr_monitor ? WACOM_HANDSHAKE_DTS : WACOM_HANDSHAKE_NONE;
@@ -356,13 +370,13 @@ wacom_apply_dip(mouse_wacom_t *wacom)
     wacom->settings_bits.mm_command_set = (wacom->summa.set == SUMMA_MM961);
     wacom->settings_bits.remote_mode    = 0;
 
-    wacom->summa.binary   = !wacom->dip.data_format;
+    wacom->summa.binary   = !data_format;
     wacom->summa.relative = wacom->dip.origin_type;
     wacom->summa.rate     = wacom->dip.transfer_rate;
     wacom->summa.always   = wacom->dip.always_transmit;
     wacom->summa.crlf     = (wacom->dip.terminator == 2);
     wacom->summa.output_b = wacom->dip.cursor_code;
-    switch (wacom->dip.operation_mode) {
+    switch (operation_mode) {
         case WACOM_MODE_POINT:
             wacom->summa.mode = SUMMA_MODE_POINT;
             break;
@@ -386,7 +400,7 @@ wacom_apply_dip(mouse_wacom_t *wacom)
     else
         wacom->summa.res_x = (wacom->summa.set == SUMMA_BITPAD) ? 200 : 500;
     wacom->summa.res_y       = wacom->summa.res_x;
-    wacom->summa.test_result = 0x87; /* all tests passed */
+    wacom->summa.test_result = 0x87 | (mouse_tablet_in_proximity ? 0x08 : 0x00);
 }
 
 static void
@@ -447,14 +461,41 @@ summa_push_str(mouse_wacom_t *wacom, const char *str)
     fifo8_push_all(&wacom->data, (const uint8_t *) str, (uint32_t) strlen(str));
 }
 
+/* Active area of the emulated tablet, in inches. Drivers for the emulated
+   tablet scale its full coordinate range to the screen (the AutoCAD and
+   SummaSketch MM drivers expect 12" x 12"), so the host pointer has to span
+   that range rather than the smaller SD-510C area. The MM 961 is 6" x 9"
+   (vertical) by default and 9" x 6" when set horizontal. */
+static void
+summa_get_area(const mouse_wacom_t *wacom, double *w, double *h)
+{
+    switch (wacom->summa.set) {
+        case SUMMA_BITPAD:
+            *w = 11.0;
+            *h = 11.0;
+            break;
+        case SUMMA_MM961:
+            *w = wacom->summa.horizontal ? 9.0 : 6.0;
+            *h = wacom->summa.horizontal ? 6.0 : 9.0;
+            break;
+        case SUMMA_MM1201:
+            *w = 12.0;
+            *h = 12.0;
+            break;
+        default:
+            *w = SD510_WIDTH_IN;
+            *h = SD510_HEIGHT_IN;
+            break;
+    }
+}
+
 /* Bit Pad Two and MM 1201 origin is the lower left corner. The MM 1201 can
-   move it to the upper left; the MM 961 is 6" x 9" (vertical) by default
-   and 9" x 6" when set horizontal, which scales the area accordingly. */
+   move it to the upper left. */
 static void
 summa_get_position(mouse_wacom_t *wacom, int *x, int *y)
 {
-    double w  = SD510_WIDTH_IN;
-    double h  = SD510_HEIGHT_IN;
+    double w;
+    double h;
     double fx;
     double fy;
 
@@ -464,10 +505,7 @@ summa_get_position(mouse_wacom_t *wacom, int *x, int *y)
     fx = (fx < 0.0) ? 0.0 : ((fx > 1.0) ? 1.0 : fx);
     fy = (fy < 0.0) ? 0.0 : ((fy > 1.0) ? 1.0 : fy);
 
-    if ((wacom->summa.set == SUMMA_MM961) && !wacom->summa.horizontal) {
-        w = SD510_HEIGHT_IN;
-        h = SD510_WIDTH_IN;
-    }
+    summa_get_area(wacom, &w, &h);
     if (!((wacom->summa.set == SUMMA_MM1201) && wacom->summa.origin_upper))
         fy = 1.0 - fy;
 
@@ -623,15 +661,12 @@ static void
 summa_send_config_mm(mouse_wacom_t *wacom)
 {
     uint8_t data[5];
-    double  w = SD510_WIDTH_IN;
-    double  h = SD510_HEIGHT_IN;
+    double  w;
+    double  h;
     int     mx;
     int     my;
 
-    if ((wacom->summa.set == SUMMA_MM961) && !wacom->summa.horizontal) {
-        w = SD510_HEIGHT_IN;
-        h = SD510_WIDTH_IN;
-    }
+    summa_get_area(wacom, &w, &h);
     mx = summa_clamp((int) (w * wacom->summa.res_x), 0, 16383);
     my = summa_clamp((int) (h * wacom->summa.res_y), 0, 16383);
 
@@ -649,6 +684,7 @@ summa_reset(mouse_wacom_t *wacom)
 {
     int stopped = wacom->transmission_stopped;
 
+    fifo8_reset(&wacom->data);
     wacom_reset(wacom);
     wacom->transmission_stopped = stopped;
 }
@@ -1304,6 +1340,7 @@ wacom_report_timer(void *priv)
     int            x               = wacom->abs_x;
     int            y               = wacom->abs_y;
     int            increment       = wacom->suppressed_increment ? wacom->suppressed_increment : wacom->increment;
+    int            mm              = (wacom->summa.set == SUMMA_MM1201) || (wacom->summa.set == SUMMA_MM961);
 
     if (!mouse_tablet_in_proximity)
         wacom->relative_origin_valid = 0;
@@ -1315,7 +1352,8 @@ wacom_report_timer(void *priv)
     }
 
     timer_on_auto(&wacom->report_timer, wacom->transmit_period);
-    if ((((double) (tsc - wacom->reset_tsc)) / cpuclock * 1000.0) <= 10)
+    /* MM drivers may poll for the self-test reply immediately after NUL reset. */
+    if (!mm && ((((double) (tsc - wacom->reset_tsc)) / cpuclock * 1000.0) <= 10))
         return;
     /* DSR monitor: the tablet's DSR input is the host's DTR output. */
     if ((wacom->settings_bits.handshake & WACOM_HANDSHAKE_DTS) && wacom->serial &&
@@ -1532,10 +1570,11 @@ static const device_config_t wacom_sd510_config[] = {
         .description    = "Data format (DS1-3)",
         .type           = CONFIG_SELECTION,
         .default_string = "",
-        .default_int    = 1,
+        .default_int    = WACOM_DIP_DEFAULT,
         .file_filter    = "",
         .spinner        = { 0 },
         .selection      = {
+            { .description = "Command set default", .value = WACOM_DIP_DEFAULT },
             { .description = "ASCII",  .value = 1 },
             { .description = "Binary", .value = 0 },
             { .description = ""                   }
@@ -1547,10 +1586,11 @@ static const device_config_t wacom_sd510_config[] = {
         .description    = "Operation mode (DS1-4,5)",
         .type           = CONFIG_SELECTION,
         .default_string = "",
-        .default_int    = WACOM_MODE_POINT,
+        .default_int    = WACOM_DIP_DEFAULT,
         .file_filter    = "",
         .spinner        = { 0 },
         .selection      = {
+            { .description = "Command set default", .value = WACOM_DIP_DEFAULT },
             { .description = "Point",         .value = WACOM_MODE_POINT      },
             { .description = "Suppressed",    .value = WACOM_MODE_SUPPRESSED },
             { .description = "Switch stream", .value = WACOM_MODE_SWITCH     },
@@ -1627,10 +1667,11 @@ static const device_config_t wacom_sd510_config[] = {
         .description    = "Parity (DS2-4,5)",
         .type           = CONFIG_SELECTION,
         .default_string = "",
-        .default_int    = 0,
+        .default_int    = WACOM_DIP_DEFAULT,
         .file_filter    = "",
         .spinner        = { 0 },
         .selection      = {
+            { .description = "Command set default", .value = WACOM_DIP_DEFAULT },
             { .description = "None", .value = 0 },
             { .description = "Odd",  .value = 2 },
             { .description = "Even", .value = 3 },

@@ -19,13 +19,40 @@
 extern "C" {
 #endif
 
+#define CART_NUM              2
 #define CART_IMAGE_HISTORY    10
 
-extern char cart_fns[2][MAX_IMAGE_PATH_LEN];
-extern char *cart_image_history[2][CART_IMAGE_HISTORY];
+extern char cart_fns[CART_NUM][MAX_IMAGE_PATH_LEN];
+extern char *cart_image_history[CART_NUM][CART_IMAGE_HISTORY];
 
 extern void cart_load(int drive, char *fn);
 extern void cart_close(int drive);
+
+/**
+ * @brief Inserts a cartridge image and resets the machine.
+ *
+ * Reports the change through media_changed().
+ *
+ * Pauses the emulation thread while the slot changes (see runctl_sync_pause()),
+ * so it can be called from any thread.
+ *
+ * @param id       Cartridge slot.
+ * @param path     Image path; NULL or an empty string ejects.
+ * @param wp       Unused.
+ * @param left_out If not NULL, set to 0.
+ * @return FAT_IMAGE_OK. A failed load leaves the slot empty.
+ */
+extern int  cartridge_mount(const uint8_t id, const char *path, int wp, int *left_out);
+/**
+ * @brief Removes the cartridge from a slot and resets the machine.
+ *
+ * Reports the change through media_changed().
+ *
+ * Pauses the emulation thread like cartridge_mount().
+ *
+ * @param id Cartridge slot.
+ */
+extern void cartridge_eject(const uint8_t id);
 
 extern void cart_reset(void);
 /* Return presence separately from the byte, including populated FF bytes. */

@@ -1,0 +1,169 @@
+# AMD-K5 SDG pub 20007D/0 Sep1996, Table 2-1 Integer Instructions
+# mnemonic	opcode_format	fastpath_microcode	nr_rops	rops(unit:dispatch:exec[:result],...)
+ADD reg, reg	0_0x_000000xx_xxx_xxx	F	1	alu:1:1
+ADD reg, mem	0_1x_0000001x_xxx_xxx	F	2	ld:1:1,alu:1:2
+ADD mem, reg	0_1x_0000000x_xxx_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+ADD AL/AX/EAX, imm	0_xx_0000010x_xxx_xxx	F	1	alu:1:1
+ADD reg, imm	0_0x_100000xx_000_xxx	F	1	alu:1:1
+ADD mem, imm	0_1x_100000xx_000_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+AND reg, reg	0_0x_001000xx_xxx_xxx	F	1	alu:1:1
+AND reg, mem	0_1x_0010001x_xxx_xxx	F	2	ld:1:1,alu:1:2
+AND mem, reg	0_1x_0010000x_xxx_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+AND AL/AX/EAX, imm	0_xx_0010010x_xxx_xxx	F	1	alu:1:1
+AND reg, imm	0_0x_100000xx_100_xxx	F	1	alu:1:1
+AND mem, imm	0_1x_100000xx_100_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+BSF reg, reg	1_0x_10111100_xxx_xxx	F	1	alu1:1:1
+BSF reg, mem	1_1x_10111100_xxx_xxx	F	2	ld:1:1,alu1:1:2
+BSR reg, reg	1_0x_10111101_xxx_xxx	F	1	alu1:1:1
+BSR reg, mem	1_1x_10111101_xxx_xxx	F	2	ld:1:1,alu1:1:2
+BSWAP reg	1_xx_11001xxx_xxx_xxx	F	1	alu1:1:1
+BT reg, reg	1_0x_10100011_xxx_xxx	F	1	alu1:1:1
+BT mem, reg	1_1x_10100011_xxx_xxx	M	5	alu1:1:1,alu:1:2,alu:2:3,ld:2:4,alu1:3:5
+BT reg, imm	1_0x_10111010_100_xxx	F	1	alu1:1:1
+BT mem, imm	1_1x_10111010_100_xxx	F	2	ld:1:1,alu1:1:2
+BTC reg, reg	1_0x_10111011_xxx_xxx	F	1	alu1:1:1
+BTC mem, reg	1_1x_10111011_xxx_xxx	M	6	alu1:1:1,alu:1:2,alu:2:3,ld:2:4,alu1:3:5,st:3:5:6
+BTC reg, imm	1_0x_10111010_111_xxx	F	1	alu1:1:1
+BTC mem, imm	1_1x_10111010_111_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+BTR reg, reg	1_0x_10110011_xxx_xxx	F	1	alu1:1:1
+BTR mem, reg	1_1x_10110011_xxx_xxx	M	6	alu1:1:1,alu:1:2,alu:2:3,ld:2:4,alu1:3:5,st:3:5:6
+BTR reg, imm	1_0x_10111010_110_xxx	F	1	alu1:1:1
+BTR mem, imm	1_1x_10111010_110_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+BTS reg, reg	1_0x_10101011_xxx_xxx	F	1	alu1:1:1
+BTS mem, reg	1_1x_10101011_xxx_xxx	M	6	alu1:1:1,alu:1:2,alu:2:3,ld:2:4,alu1:3:5,st:3:5:6
+BTS reg, imm	1_0x_10111010_101_xxx	F	1	alu1:1:1
+BTS mem, imm	1_1x_10111010_101_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+CALL near relative	0_xx_11101000_xxx_xxx	M	4	alu:1:1,st:1:1:2,alu:1:1,brn:1:1
+CALL near reg	0_0x_11111111_010_xxx	M	4	alu:1:1,st:1:1:2,alu:1:1,brn:1:1
+CALL near mem	0_1x_11111111_010_xxx	M	5	alu:1:1,ld:1:1,st:1:1:2,alu:1:1,brn:2:2
+CBW/DE	0_xx_10011000_xxx_xxx	F	1	alu1:1:1
+CMP reg, reg	0_0x_001110xx_xxx_xxx	F	1	alu:1:1
+CMP reg, mem	0_1x_0011101x_xxx_xxx	F	2	ld:1:1,alu:1:2
+CMP mem, reg	0_1x_0011100x_xxx_xxx	F	2	ld:1:1,alu:1:2
+CMP AL/AX/EAX, imm	0_xx_0011110x_xxx_xxx	F	1	alu:1:1
+CMP reg, imm	0_0x_100000xx_111_xxx	F	1	alu:1:1
+CMP mem, imm	0_1x_100000xx_111_xxx	F	2	ld:1:1,alu:1:2
+CWD/DQ	0_xx_10011001_xxx_xxx	F	1	alu1:1:1
+DEC reg	0_xx_01001xxx_xxx_xxx	F	1	alu:1:1
+DEC reg	0_0x_1111111x_001_xxx	F	1	alu:1:1
+DEC mem	0_1x_1111111x_001_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+IMUL AX, AL, reg	0_0x_11110110_101_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+IMUL EDX:EAX, EAX, reg	0_0x_11110111_101_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+IMUL reg, reg	1_0x_10101111_xxx_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+IMUL reg, reg, imm	0_0x_011010x1_xxx_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+IMUL AX, AL, mem	0_1x_11110110_101_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+IMUL EDX:EAX, EAX, mem	0_1x_11110111_101_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+IMUL reg, mem	1_1x_10101111_xxx_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+IMUL reg, reg, mem	0_1x_011010x1_xxx_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+INC reg	0_xx_01000xxx_xxx_xxx	F	1	alu:1:1
+INC reg	0_0x_1111111x_000_xxx	F	1	alu:1:1
+INC mem	0_1x_1111111x_000_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+Jcc short displacement	0_xx_0111xxxx_xxx_xxx	F	1	brn:1:1
+Jcc long displacement	1_xx_1000xxxx_xxx_xxx	F	1	brn:1:1
+JCXZ short displacement	0_xx_11100011_xxx_xxx	F	1	brn:1:1
+JMP long displacement	0_xx_11101001_xxx_xxx	F	1	brn:1:1
+JMP short displacement	0_xx_11101011_xxx_xxx	F	1	brn:1:1
+JMP reg	0_0x_11111111_100_xxx	F	1	brn:1:1
+JMP mem	0_1x_11111111_100_xxx	F	2	ld:1:1,brn:1:2
+LEA	0_1x_10001101_xxx_xxx	F	1	ld:1:1
+LOOP short displacement	0_xx_11100010_xxx_xxx	F	2	alu:1:1,brn:1:2
+LOOPE short displacement	0_xx_11100001_xxx_xxx	M	2	alu:1:1,brn:1:2
+LOOPNE short displacement	0_xx_11100000_xxx_xxx	M	2	alu:1:1,brn:1:2
+MOV reg, reg	0_0x_100010xx_xxx_xxx	F	1	alu:1:1
+MOV reg, mem	0_1x_1000101x_xxx_xxx	F	1	ld:1:1
+MOV mem, reg	0_10_1000100x_xxx_xxx	F	1	st:1:1
+	0_11_1000100x_xxx_xxx	F	2	ld:1:1,st:1:2:3
+MOV AL/AX/EAX, mem	0_xx_1010000x_xxx_xxx	F	1	ld:1:1
+MOV mem, AL/AX/EAX	0_xx_1010001x_xxx_xxx	F	1	st:1:1
+MOV reg, imm	0_0x_1100011x_000_xxx	F	1	alu:1:1
+MOV reg, imm	0_xx_1011xxxx_xxx_xxx	F	1	alu:1:1
+MOV mem, imm	0_10_1100011x_000_xxx	F	2	alu:1:1,st:1:1
+	0_11_1100011x_000_xxx	F	3	alu:1:1,ld:1:1,st:1:2:3
+MOVSX reg, reg	1_0x_1011111x_xxx_xxx	F	1	alu1:1:1
+MOVSX reg, mem	1_1x_1011111x_xxx_xxx	F	2	ld:1:1,alu1:1:2
+MOVZX reg, reg	1_0x_1011011x_xxx_xxx	F	1	alu:1:1
+MOVZX reg, mem	1_1x_1011011x_xxx_xxx	F	2	ld:1:1,alu:1:2
+MUL AX, AL, reg	0_0x_11110110_100_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+MUL EDX:EAX, EAX, reg	0_0x_11110111_100_xxx	F	2	fpfill:1:1:4,fmul:1:1:4
+MUL AX, AL, mem	0_1x_11110110_100_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+MUL EDX:EAX, EAX, mem	0_1x_11110111_100_xxx	F	3	ld:1:1,fpfill:1:2:4,fmul:1:2:4
+NEG reg	0_0x_1111011x_011_xxx	F	1	alu:1:1
+NEG mem	0_1x_1111011x_011_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+NOP (XCHG EAX, EAX)	0_xx_10010000_xxx_xxx	F	1	alu:1:1
+NOT reg	0_0x_1111011x_010_xxx	F	1	alu:1:1
+NOT mem	0_1x_1111011x_010_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+OR reg, reg	0_0x_000010xx_xxx_xxx	F	1	alu:1:1
+OR reg, mem	0_1x_0000101x_xxx_xxx	F	2	ld:1:1,alu:1:2
+OR mem, reg	0_1x_0000100x_xxx_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+OR AL/AX/EAX, imm	0_xx_0000110x_xxx_xxx	F	1	alu:1:1
+OR reg, imm	0_0x_100000xx_001_xxx	F	1	alu:1:1
+OR mem, imm	0_1x_100000xx_001_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+POP reg	0_xx_01011xxx_xxx_xxx	F	2	ld:1:1,alu:1:1
+POP reg	0_0x_10001111_000_xxx	F	2	ld:1:1,alu:1:1
+POP mem	0_1x_10001111_000_xxx	M	4	ld:1:1,ld:1:1,st:2:2:3,alu:2:2
+PUSH reg	0_xx_01010xxx_xxx_xxx	F	2	st:1:1,alu:1:1:2
+PUSH reg	0_0x_11111111_110_xxx	F	2	st:1:1,alu:1:1:2
+PUSH imm	0_xx_011010x0_xxx_xxx	F	3	alu:1:1,st:1:1:2,alu:1:1
+PUSH mem	0_1x_11111111_110_xxx	M	3	ld:1:1,st:1:1:2,alu:1:1
+RET near	0_xx_11000011_xxx_xxx	F	3	ld:1:1,alu:1:1,brn:1:2
+RET near imm	0_xx_11000010_xxx_xxx	M	4	ld:1:1,alu:1:1,alu:1:2,brn:1:2
+ROL reg, 1	0_0x_1101000x_000_xxx	F	1	alu1:1:1
+ROL mem, 1	0_1x_1101000x_000_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+ROL reg, imm	0_0x_1100000x_000_xxx	F	1	alu1:1:1
+ROL mem, imm	0_1x_1100000x_000_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+ROL reg, CL	0_0x_1101001x_000_xxx	F	1	alu1:1:1
+ROL mem, CL	0_1x_1101001x_000_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+ROR reg, 1	0_0x_1101000x_001_xxx	F	1	alu1:1:1
+ROR mem, 1	0_1x_1101000x_001_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+ROR reg, imm	0_0x_1100000x_001_xxx	F	1	alu1:1:1
+ROR mem, imm	0_1x_1100000x_001_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+ROR reg, CL	0_0x_1101001x_001_xxx	F	1	alu1:1:1
+ROR mem, CL	0_1x_1101001x_001_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SAR reg, 1	0_0x_1101000x_111_xxx	F	1	alu1:1:1
+SAR mem, 1	0_1x_1101000x_111_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SAR reg, mem	0_0x_1100000x_111_xxx	F	1	alu1:1:1
+SAR mem, imm	0_1x_1100000x_111_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SAR reg, CL	0_0x_1101001x_111_xxx	F	1	alu1:1:1
+SAR mem, CL	0_1x_1101001x_111_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SETcc reg	1_0x_1001xxxx_xxx_xxx	F	1	brn:1:1
+SETcc mem	1_1x_1001xxxx_xxx_xxx	F	3	brn:1:1,ld:1:1,st:1:2:3
+SHL reg, 1	0_0x_1101000x_1x0_xxx	F	1	alu1:1:1
+SHL mem, 1	0_1x_1101000x_1x0_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHL reg, mem	0_0x_1100000x_1x0_xxx	F	1	alu1:1:1
+SHL mem, imm	0_1x_1100000x_1x0_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHL reg, CL	0_0x_1101001x_1x0_xxx	F	1	alu1:1:1
+SHL mem, CL	0_1x_1101001x_1x0_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHLD reg, reg, imm	1_0x_10100100_xxx_xxx	F	2	alu1:1:1,alu1:2:2
+SHLD mem, reg, imm	1_1x_10100100_xxx_xxx	M	4	alu1:1:1,ld:1:1,alu1:2:2,st:2:2:3
+SHLD reg, reg, CL	1_0x_10100101_xxx_xxx	F	2	alu1:1:1,alu1:2:2
+SHLD mem, reg, CL	1_1x_10100101_xxx_xxx	M	4	alu1:1:1,ld:1:1,alu1:2:2,st:2:2:3
+SHR reg, 1	0_0x_1101000x_101_xxx	F	1	alu1:1:1
+SHR mem, 1	0_1x_1101000x_101_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHR reg, mem	0_0x_1100000x_101_xxx	F	1	alu1:1:1
+SHR mem, imm	0_1x_1100000x_101_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHR reg, CL	0_0x_1101001x_101_xxx	F	1	alu1:1:1
+SHR mem, CL	0_1x_1101001x_101_xxx	F	3	ld:1:1,alu1:1:2,st:1:1:3
+SHRD reg, reg, imm	1_0x_10101100_xxx_xxx	F	2	alu1:1:1,alu1:2:2
+SHRD mem, reg, imm	1_1x_10101100_xxx_xxx	M	4	alu1:1:1,ld:1:1,alu1:2:2,st:2:2:3
+SHRD reg, reg, CL	1_0x_10101101_xxx_xxx	F	2	alu1:1:1,alu1:2:2
+SHRD mem, reg, CL	1_1x_10101101_xxx_xxx	M	4	alu1:1:1,ld:1:1,alu1:2:2,st:2:2:3
+SUB reg, reg	0_0x_001010xx_xxx_xxx	F	1	alu:1:1
+SUB reg, mem	0_1x_0010101x_xxx_xxx	F	2	ld:1:1,alu:1:2
+SUB mem, reg	0_1x_0010100x_xxx_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+SUB AL/AX/EAX, imm	0_xx_0010110x_xxx_xxx	F	1	alu:1:1
+SUB reg, imm	0_0x_100000xx_101_xxx	F	1	alu:1:1
+SUB mem, imm	0_1x_100000xx_101_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+TEST reg, reg	0_0x_1000010x_xxx_xxx	F	1	alu:1:1
+TEST mem, reg	0_1x_1000010x_xxx_xxx	F	2	ld:1:1,alu:1:2
+TEST reg, imm	0_0x_1111011x_00x_xxx	F	1	alu:1:1
+TEST AL/AX/EAX, imm	0_xx_1010100x_xxx_xxx	F	1	alu:1:1
+TEST mem, imm	0_1x_1111011x_00x_xxx	F	2	ld:1:1,alu:1:2
+XCHG EAX, reg (except EAX)	0_xx_10010xxx_xxx_xxx	F	3	alu:1:1,alu:1:1,alu:2:2
+XCHG reg, reg	0_0x_1000011x_xxx_xxx	F	3	alu:1:1,alu:1:1,alu:2:2
+XCHG mem, reg	0_1x_1000011x_xxx_xxx	F	3	ld:1:1,st:1:1:2,alu:1:2
+XOR reg, reg	0_0x_001100xx_xxx_xxx	F	1	alu:1:1
+XOR reg, mem	0_1x_0011001x_xxx_xxx	F	2	ld:1:1,alu:1:2
+XOR mem, reg	0_1x_0011000x_xxx_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3
+XOR AL/AX/EAX, imm	0_xx_0011010x_xxx_xxx	F	1	alu:1:1
+XOR reg, imm	0_0x_100000xx_110_xxx	F	1	alu:1:1
+XOR mem, imm	0_1x_100000xx_110_xxx	F	3	ld:1:1,alu:1:2,st:1:1:3

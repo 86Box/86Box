@@ -113,6 +113,10 @@ enum {
 #define BOARD_PCCARD     0x589
 #define BOARD_PCCARD_MFC 0x562
 
+/* The on-board 3C509B of the Dell OptiPlex GXL/GXM: a Plug and Play ISA
+   adapter fixed to the 10BASE-T and AUI model. */
+#define BOARD_ONBOARD    0x509
+
 /* Everything that differs from one card in the family to the next: the
    identity in EEPROM word 3, the EEPROM's default transceiver, and the
    connector the board has fitted (AUI 0x20, coax 0x10, TP 0x02), which
@@ -2757,6 +2761,9 @@ el3_init(const device_t *info)
         dev->pnp         = 0;
         dev->pos_regs[0] = (uint8_t) id;
         dev->pos_regs[1] = (uint8_t) (id >> 8);
+    } else if (info->local == BOARD_ONBOARD) {
+        dev->board = BOARD_TPAUI;
+        dev->pnp   = 1;
     } else {
         dev->board = (uint8_t) device_get_config_int("board");
         /* Plug and Play is on as the card ships; 3C5X9CFG can turn it off in
@@ -3071,6 +3078,20 @@ const device_t threec509b_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = el3_isa_config
+};
+
+const device_t threec509b_onboard_device = {
+    .name          = "3Com EtherLink III ISA (3C509B) On-Board",
+    .internal_name = "3c509b_onboard",
+    .flags         = DEVICE_ISA,
+    .local         = BOARD_ONBOARD,
+    .init          = el3_init,
+    .close         = el3_close,
+    .reset         = el3_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = el3_mca_config
 };
 
 const device_t threec529_mc_device = {

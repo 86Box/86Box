@@ -52,12 +52,11 @@ sf_fx_save_stor_common(uint32_t fetchdat, int bits)
         fetch_ea_16(fetchdat);
     }
 
-    if (cpu_state.eaaddr & 0xf) {
-        x386_dynarec_log("Effective address %08X not on 16-byte boundary\n", cpu_state.eaaddr);
-        x86gpf(NULL, 0);
-        return cpu_state.abrt;
-    }
-
+    /* The rest of group 15 (LDMXCSR, STMXCSR, LFENCE, MFENCE, SFENCE, CLFLUSH)
+       and the register forms are #UD on a CPU with FXSR and no SSE, before any
+       #NM or alignment check: with mod 3 there is no effective address at all,
+       so the alignment check below would raise #GP on a stale one (ArcaOS's
+       Panorama VBE2GRAD.DLL issues SFENCE and takes #UD on a Pentium II). */
     fxinst = (rmdat >> 3) & 7;
 
     if ((fxinst > 1) || (cpu_mod == 3)) {
@@ -66,6 +65,12 @@ sf_fx_save_stor_common(uint32_t fetchdat, int bits)
     }
 
     FP_ENTER();
+
+    if (cpu_state.eaaddr & 0xf) {
+        x386_dynarec_log("Effective address %08X not on 16-byte boundary\n", cpu_state.eaaddr);
+        x86gpf(NULL, 0);
+        return cpu_state.abrt;
+    }
 
     if (fxinst == 1) {
         /* FXRSTOR */
@@ -295,24 +300,26 @@ fx_save_stor_common(uint32_t fetchdat, int bits)
     if (CPUID < 0x650)
         return ILLEGAL(fetchdat);
 
-    FP_ENTER();
-
     if (bits == 32) {
         fetch_ea_32(fetchdat);
     } else {
         fetch_ea_16(fetchdat);
     }
 
-    if (cpu_state.eaaddr & 0xf) {
-        x386_dynarec_log("Effective address %08X not on 16-byte boundary\n", cpu_state.eaaddr);
-        x86gpf(NULL, 0);
-        return cpu_state.abrt;
-    }
-
+    /* #UD for the rest of group 15 and the register forms first, as in
+       sf_fx_save_stor_common() */
     fxinst = (rmdat >> 3) & 7;
 
     if ((fxinst > 1) || (cpu_mod == 3)) {
         x86illegal();
+        return cpu_state.abrt;
+    }
+
+    FP_ENTER();
+
+    if (cpu_state.eaaddr & 0xf) {
+        x386_dynarec_log("Effective address %08X not on 16-byte boundary\n", cpu_state.eaaddr);
+        x86gpf(NULL, 0);
         return cpu_state.abrt;
     }
 

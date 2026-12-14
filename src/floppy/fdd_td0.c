@@ -611,6 +611,7 @@ td0_initialize(void *priv)
     int            track_spt;
     int            track_spt_adjusted;
     uint32_t       file_size;
+    uint32_t       imagebuf_size = 0;
     uint16_t       len;
     uint16_t       rep;
     td0dsk_t       disk_decode;
@@ -650,14 +651,21 @@ td0_initialize(void *priv)
             disk_decode.fdd_file = dev->fp;
             state_init_Decode(&disk_decode);
             disk_decode.fdd_file_offset = 12;
-            state_Decode(&disk_decode, dev->imagebuf);
+            const int dec = state_Decode(&disk_decode, dev->imagebuf);
+            imagebuf_size = (dec > 0) ? (uint32_t) dec : 0;
         } else {
+            uint64_t lzw_dst_len = 0;
             td0_log("TD0: File is compressed (TeleDisk 1.x, LZW)\n");
             if (fseek(dev->fp, 12, SEEK_SET) == -1)
                 fatal("td0_initialize(): Error seeking to offet 12\n");
             if (fread(dev->lzw_buf, 1, file_size - 12, dev->fp) != (file_size - 12))
                 fatal("td0_initialize(): Error reading LZW-encoded buffer\n");
-            LZWDecodeFile((char *) dev->imagebuf, (char *) dev->lzw_buf, NULL, file_size - 12);
+            if (LZWDecodeFile((char *) dev->imagebuf, (char *) dev->lzw_buf, &lzw_dst_len, file_size - 12,
+                              TD0_MAX_BUFSZ) < 0) {
+                td0_log("TD0: LZW decompression failed\n");
+                return 0;
+            }
+            imagebuf_size = (uint32_t) lzw_dst_len;
         }
     } else {
         td0_log("TD0: File is uncompressed\n");
@@ -665,11 +673,21 @@ td0_initialize(void *priv)
             fatal("td0_initialize(): Error seeking to offet 12\n");
         if (fread(dev->imagebuf, 1, file_size - 12, dev->fp) != (file_size - 12))
             fatal("td0_initialize(): Error reading image buffer\n");
+        imagebuf_size = file_size - 12;
     }
 
-    if (header[7] & 0x80)
+    if (header[7] & 0x80) {
+        if (imagebuf_size < 4) {
+            td0_log("TD0: Truncated comment header\n");
+            return 0;
+        }
         offset = 10 + dev->imagebuf[2] + (dev->imagebuf[3] << 8);
+    }
 
+    if ((uint32_t) offset >= imagebuf_size) {
+        td0_log("TD0: Truncated track header\n");
+        return 0;
+    }
     track_spt = dev->imagebuf[offset];
     if (track_spt == 255) {
         /* Empty file? */
@@ -738,6 +756,10 @@ td0_initialize(void *priv)
     }
 
     while (track_spt != 255) {
+        if (((uint32_t) offset + 4) > imagebuf_size) {
+            td0_log("TD0: Truncated track header\n");
+            return 0;
+        }
         track_spt_adjusted = track_spt;
 
         track                           = dev->imagebuf[offset + 1];
@@ -755,6 +777,10 @@ td0_initialize(void *priv)
         pre_sector = id_field + (fm ? 7 : 16);
 
         for (i = 0; i < track_spt; i++) {
+            if (((uint32_t) offset + 6) > imagebuf_size) {
+                td0_log("TD0: Truncated sector header\n");
+                return 0;
+            }
             hs = &dev->imagebuf[offset];
             offset += 6;
 
@@ -766,7 +792,17 @@ td0_initialize(void *priv)
             dev->sects[track][head][i].fm     = !!fm;
             dev->sects[track][head][i].data   = dbuf;
 
-            size = 128 << hs[3];
+            /* Copy-protected disks use oversized ID size codes. Such a sector
+               is only written as a 3-byte stub (see td0_seek()), so cap its
+               buffered size; a sector with an actual data block must be valid. */
+            if (hs[3] > 7) {
+                if (!(hs[4] & 0x30)) {
+                    td0_log("TD0: Invalid sector size %u with data\n", hs[3]);
+                    return 0;
+                }
+                size = 128 << 7;
+            } else
+                size = 128 << hs[3];
             if ((total_size + size) >= TD0_MAX_BUFSZ) {
                 td0_log("TD0: Processed buffer overflow\n");
                 return 0;
@@ -775,6 +811,10 @@ td0_initialize(void *priv)
             if (hs[4] & 0x30)
                 memset(dbuf, (hs[4] & 0x10) ? 0xf6 : 0x00, size);
             else {
+                if (((uint32_t) offset + 3) > imagebuf_size) {
+                    td0_log("TD0: Truncated sector encoding header\n");
+                    return 0;
+                }
                 offset += 3;
                 switch (hs[8]) {
                     default:
@@ -783,11 +823,19 @@ td0_initialize(void *priv)
                         return 0;
 
                     case 0:
+                        if (((uint32_t) offset + size) > imagebuf_size) {
+                            td0_log("TD0: Truncated raw sector data\n");
+                            return 0;
+                        }
                         memcpy(dbuf, &dev->imagebuf[offset], size);
                         offset += size;
                         break;
 
                     case 1:
+                        if (((uint32_t) offset + 4) > imagebuf_size) {
+                            td0_log("TD0: Truncated repeated sector data\n");
+                            return 0;
+                        }
                         offset += 4;
                         k = (hs[9] + (hs[10] << 8)) * 2;
                         k = (k <= size) ? k : size;
@@ -802,20 +850,40 @@ td0_initialize(void *priv)
                     case 2:
                         k = 0;
                         while (k < size) {
+                            if (((uint32_t) offset + 2) > imagebuf_size) {
+                                td0_log("TD0: Truncated RLE block header\n");
+                                return 0;
+                            }
                             len = dev->imagebuf[offset];
                             rep = dev->imagebuf[offset + 1];
                             offset += 2;
                             if (!len) {
-                                memcpy(&(dbuf[k]), &dev->imagebuf[offset], rep);
+                                if (((uint32_t) offset + rep) > imagebuf_size) {
+                                    td0_log("TD0: Truncated RLE literal run\n");
+                                    return 0;
+                                }
+                                uint32_t copy_len = (rep <= (uint32_t) (size - k)) ? rep : (uint32_t) (size - k);
+                                memcpy(&(dbuf[k]), &dev->imagebuf[offset], copy_len);
                                 offset += rep;
-                                k += rep;
+                                k += copy_len;
                             } else {
+                                if (len > 14) {
+                                    td0_log("TD0: Invalid RLE repeat length %u\n", len);
+                                    return 0;
+                                }
                                 len = (1 << len);
-                                rep = len * rep;
-                                rep = ((rep + k) <= size) ? rep : (size - k);
-                                for (j = 0; j < rep; j += len)
-                                    memcpy(&(dbuf[j + k]), &dev->imagebuf[offset], len);
-                                k += rep;
+                                if (((uint32_t) offset + len) > imagebuf_size) {
+                                    td0_log("TD0: Truncated RLE repeat pattern\n");
+                                    return 0;
+                                }
+                                uint32_t total_rep = (uint32_t) len * rep;
+                                if (total_rep > (uint32_t) (size - k))
+                                    total_rep = (uint32_t) (size - k);
+                                for (j = 0; j < total_rep; j += len) {
+                                    uint32_t chunk = ((total_rep - j) < len) ? (total_rep - j) : len;
+                                    memcpy(&(dbuf[j + k]), &dev->imagebuf[offset], chunk);
+                                }
+                                k += total_rep;
                                 offset += len;
                             }
                         }
@@ -874,6 +942,10 @@ td0_initialize(void *priv)
         }
         dev->calculated_gap3_lengths[track][head] = (size_diff - minimum_gap4) / track_spt_adjusted;
 
+        if ((uint32_t) offset >= imagebuf_size) {
+            td0_log("TD0: Truncated next track header\n");
+            return 0;
+        }
         track_spt = dev->imagebuf[offset];
     }
 
@@ -886,7 +958,11 @@ td0_initialize(void *priv)
     temp_rate = dev->default_track_flags & 7;
     if ((dev->default_track_flags & 0x27) == 0x20)
         temp_rate = 4;
-    dev->gap3_len = gap3_sizes[temp_rate][dev->sects[0][0][0].size][dev->track_spt[0][0]];
+    const uint8_t s0_size = dev->sects[0][0][0].size;
+    const uint8_t s0_spt  = dev->track_spt[0][0];
+    dev->gap3_len = ((temp_rate < 5) && (s0_size < 8) && (s0_spt < 48))
+                        ? gap3_sizes[temp_rate][s0_size][s0_spt]
+                        : 0;
     if (!dev->gap3_len)
         /*
            If we can't determine the GAP3 length, assume the smallest one we possibly
@@ -1127,7 +1203,11 @@ td0_seek(void *priv, int track)
             track_rate = 4;
         if ((dev->current_side_flags[side] & 0x27) == 0x21)
             track_rate = 2;
-        int       track_gap3      = gap3_sizes[track_rate][dev->sects[track][side][0].size][dev->track_spt[track][side]];
+        const uint8_t s_size = dev->sects[track][side][0].size;
+        const uint8_t s_spt  = dev->track_spt[track][side];
+        int           track_gap3 = ((track_rate < 5) && (s_size < 8) && (s_spt < 48))
+                                       ? gap3_sizes[track_rate][s_size][s_spt]
+                                       : 0;
         if (!track_gap3)
             track_gap3 = dev->calculated_gap3_lengths[track][side];
 
@@ -1156,7 +1236,9 @@ td0_seek(void *priv, int track)
                 id[3] = dev->sects[track][side][actual_sector].size;
                 td0_log("track %i, side %i, %i,%i,%i,%i %i\n", track, side, id[0], id[1], id[2], id[3], dev->sects[track][side][actual_sector].flags);
                 fm = dev->sects[track][side][actual_sector].fm;
-                if (((dev->sects[track][side][actual_sector].flags & 0x42) || (id[3] > (dev->max_sector_size - fm))) && !fdd_get_turbo(drv))
+                /* Size codes above 7 have no full data buffer, even in turbo mode. */
+                if ((((dev->sects[track][side][actual_sector].flags & 0x42) || (id[3] > (dev->max_sector_size - fm))) && !fdd_get_turbo(drv)) ||
+                    (id[3] > 7))
                     ssize = 3;
                 else
                     ssize = 128 << ((uint32_t) id[3]);

@@ -26,6 +26,7 @@
 #include <86box/keyboard.h>
 #include <86box/nvr.h>
 #include <86box/acpi.h>
+#include <86box/machine.h>
 #include <86box/plat_unused.h>
 #include <86box/sio.h>
 
@@ -545,15 +546,15 @@ w83977_gpio_handler(w83977_t *dev, const int gpio)
     dev->gpio[gpio].base = 0x0000;
 
     if (local_enable)
-        dev->gpio[gpio].base = make_port(dev, gpio_no) & 0xfff8;
+        dev->gpio[gpio].base = make_port(dev, gpio_no);
 
     if (dev->gpio[gpio].base != old_base) {
-        if ((old_base >= 0x0100) && (old_base <= 0x0ff8))
-            io_removehandler(old_base, 0x0002,
+        if ((old_base >= 0x0100) && (old_base <= 0x0fff))
+            io_removehandler(old_base, 0x0001,
                              w83977_gpio_read, NULL, NULL, w83977_gpio_write, NULL, NULL, &(dev->gpio[gpio]));
 
-        if ((dev->gpio[gpio].base >= 0x0100) && (dev->gpio[gpio].base <= 0x0ff8))
-            io_sethandler(dev->gpio[gpio].base, 0x0002,
+        if ((dev->gpio[gpio].base >= 0x0100) && (dev->gpio[gpio].base <= 0x0fff))
+            io_sethandler(dev->gpio[gpio].base, 0x0001,
                           w83977_gpio_read, NULL, NULL, w83977_gpio_write, NULL, NULL, &(dev->gpio[gpio]));
     }
 }
@@ -823,18 +824,20 @@ w83977_write(uint16_t port, uint8_t val, void *priv)
                         case 0xf0:
                             dev->ld_regs[dev->regs[7]][dev->cur_reg] = val;
 
-                            if ((valxor & 0x01) && (val & 0x01)) {
-                                const uint8_t reg_f2 = dev->ld_regs[dev->regs[7]][0xf2];
+                            if (valxor & 0x01) {
+                                if (val & 0x01) {
+                                    const uint8_t reg_f2 = dev->ld_regs[dev->regs[7]][0xf2];
 
-                                fdc_update_rwc(dev->fdc, 3, (reg_f2 & 0xc0) >> 6);
-                                fdc_update_rwc(dev->fdc, 2, (reg_f2 & 0x30) >> 4);
-                                fdc_update_rwc(dev->fdc, 1, (reg_f2 & 0x0c) >> 2);
-                                fdc_update_rwc(dev->fdc, 0, (reg_f2 & 0x03));
-                            } else {
-                                fdc_update_rwc(dev->fdc, 3, 0x00);
-                                fdc_update_rwc(dev->fdc, 2, 0x00);
-                                fdc_update_rwc(dev->fdc, 1, 0x00);
-                                fdc_update_rwc(dev->fdc, 0, 0x00);
+                                    fdc_update_rwc(dev->fdc, 3, (reg_f2 & 0xc0) >> 6);
+                                    fdc_update_rwc(dev->fdc, 2, (reg_f2 & 0x30) >> 4);
+                                    fdc_update_rwc(dev->fdc, 1, (reg_f2 & 0x0c) >> 2);
+                                    fdc_update_rwc(dev->fdc, 0, (reg_f2 & 0x03));
+                                } else {
+                                    fdc_update_rwc(dev->fdc, 3, 0x00);
+                                    fdc_update_rwc(dev->fdc, 2, 0x00);
+                                    fdc_update_rwc(dev->fdc, 1, 0x00);
+                                    fdc_update_rwc(dev->fdc, 0, 0x00);
+                                }
                             }
                             if (valxor & 0x0c) {
                                 fdc_clear_flags(dev->fdc, FDC_FLAG_PS2 | FDC_FLAG_PS2_MCA);
@@ -1429,6 +1432,16 @@ w83977_reset(void *priv)
         w83977_gpio_handler(dev, i);
     }
 
+    if (machines[machine].init == machine_at_acerm21a_init)
+        /*
+           Acer M21A / AOpen DX2G+ GPIO2 jumpers (0x0702):
+           - Bit 1 (GP21): JP1 Acer/OEM (1 = Acer [default], 0 = OEM);
+           - Bit 4 (GP24): JP4 Password Security (0 = Bypass password [default],
+                           1 = Check password, which halts with "Password Violated"
+                           on fresh CMOS).
+         */
+        dev->gpio[1].pulldn = 0xef;
+
     dev->locked = 0;
 }
 
@@ -1454,7 +1467,8 @@ w83977_init(const device_t *info)
     if (dev->id == 1)
         dev->hefras   ^= W83977_370;
     else
-        dev->fdc       = device_add_params(&fdc_at_smc_device, (void *) FDC_FLAG_PNP);
+        dev->fdc       = device_add_params(&fdc_at_smc_device,
+                                           (void *) (FDC_FLAG_PNP | FDC_FLAG_W83977));
 
     if (info->local & W83977_UART_FORCE_SEC) {
         dev->uart[0]   = device_add_inst(&ns16550_device, 3);

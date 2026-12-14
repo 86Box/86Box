@@ -1,0 +1,21 @@
+# 86Box    The committed score of the two AMD-K5 instruments the model does
+#          not pass outright.
+#
+# k5-throughput and k5-branch either pass or fail, so ctest reads their exit
+# status. These two do not: they score every row of a corpus that is larger
+# than what any model reproduces, and the score is the artifact. A raw exit
+# status would make ctest red on a clean tree and say nothing about whether
+# anything moved.
+#
+# So they are gated on the number instead. ctest fails on ANY difference from
+# the figures below -- a drop is a regression, and a rise is a result that has
+# to be committed with whatever produced it. Refresh this file in the same
+# change as the code that moves it, and say in the commit message why.
+#
+# Neither figure is a target. Every row that does not land is a known open
+# defect rather than a tolerance.
+#
+#   instrument      landed  total
+#   ----------      ------  -----
+k5-silicon             412    541
+k5-table-2-2            13     17

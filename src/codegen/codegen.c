@@ -114,6 +114,9 @@ int (*codegen_timing_jump_cycles)(void);
 void (*codegen_timing_save)(codegen_timing_state_t *state);
 void (*codegen_timing_load)(const codegen_timing_state_t *state);
 
+uint8_t  codegen_op_priced;
+uint32_t codegen_op_priced_pc;
+
 void
 codegen_timing_set(codegen_timing_t *timing)
 {
@@ -1676,9 +1679,12 @@ generate_call:
 
     /*An instruction behind a LOCK it can't take is a hand-over, which no
       unrolled copy repeats, so its event is not replayed*/
-    codegen_timing_peek = lock_illegal;
+    codegen_timing_peek   = lock_illegal;
+    codegen_timing_priced = 0;
     codegen_timing_opcode(opcode, fetchdat, op_32, op_pc);
-    codegen_timing_peek = 0;
+    codegen_timing_peek  = 0;
+    codegen_op_priced    = codegen_timing_priced;
+    codegen_op_priced_pc = cs + fetchdat_pc;
     codegen_accumulate_record(ACC_OPCODE, 0, opcode, fetchdat, op_32, op_pc);
 
     codegen_accumulate_timing(ir);
@@ -2058,6 +2064,13 @@ codegen_skip:
            lies past them itself: neither walks here */
         codegen_fetch_walk_off = 1;
         codegen_mark_code_present(block, cs + fetchdat_pc, fetch_len);
+        /* A byte past them that the timing model priced by its value is
+           code too, so a rewrite of it prices the instruction again. The op
+           reads it itself, if at all */
+        for (int c = fetch_len; c < 8; c++) {
+            if (codegen_op_priced & (1 << c))
+                codegen_mark_code_present(block, cs + fetchdat_pc + c, 1);
+        }
         codegen_fetch_walk_off = 0;
     }
 

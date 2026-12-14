@@ -22,3 +22,4 @@ cargo
 cargo-c
 zstd
 libarchive
+libiconv

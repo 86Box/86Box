@@ -57,41 +57,41 @@
 #define XMA_TT_ENTRIES      4096U
 #define XMA_BLOCK_SHIFT     12
 
-/* EMS page-frame scan window (00000h-E0000h), one mapping per slot.
-   The window starts at zero so a driver can map card RAM over the
-   conventional memory area as well for Large Page Frame support. */
-#define MXO_PF_SCAN_FIRST   (0x00000U >> MXO_BLOCK_SHIFT)   /* 0x00 */
+/* EMS page-frame slots (00000h-E0000h). They start at zero so a driver can
+   map card RAM over the conventional memory area as well for Large Page
+   Frame support. */
 #define MXO_PF_SCAN_LAST    (0xe0000U >> MXO_BLOCK_SHIFT)   /* 0x38 */
-#define MXO_PF_SLOTS        (MXO_PF_SCAN_LAST - MXO_PF_SCAN_FIRST) /* per-16K page-frame slots */
-
-#define PSQ_PF_SCAN_FIRST   (0x00000U >> PSQ_BLOCK_SHIFT)   /* 0x00 */
 #define PSQ_PF_SCAN_LAST    (0xe0000U >> PSQ_BLOCK_SHIFT)   /* 0x38 */
-#define PSQ_PF_SLOTS        (PSQ_PF_SCAN_LAST - PSQ_PF_SCAN_FIRST) /* per-16K page-frame slots */
-
-#define XMA_PF_SCAN_FIRST   (0x00000U >> XMA_BLOCK_SHIFT)   /* 0x000 */
 #define XMA_PF_SCAN_LAST    (0xe0000U >> XMA_BLOCK_SHIFT)   /* 0x0E0 */
-#define XMA_PF_SLOTS        (XMA_PF_SCAN_LAST - XMA_PF_SCAN_FIRST) /* per-4K page-frame slots */
 
-/* The extended-memory window starts out at 1M, disabled, and is then
-   repositioned by the BIOS/driver through the TT. 1M is also the lowest
-   address the window may cover: the space between the page-frame window
-   and 1M is ROM and stays unmapped, but entries from 1M up are mappable
-   so a driver can move card RAM right above the planar memory - and once
-   the planar RAM is disabled (POS 103h bit 0 = 0) the card also maps the
+/* Extended-memory slots, from 1M up, mapped wherever the BIOS/driver puts
+   card memory through the TT. The space between the page-frame slots and
+   1M is ROM and stays unmapped, but entries from 1M up are mappable so a
+   driver can move card RAM right above the planar memory - and once the
+   planar RAM is disabled (POS 103h bit 0 = 0) the card also maps the
    remapped 384K at 1M+0..384K, and PS2EMM.SYS relies on this behavior. */
-#define MXO_EXT_BASE        0x100000U /* initial ext window address: 1M */
-#define MXO_EXT_FIRST_TT    (MXO_EXT_BASE >> MXO_BLOCK_SHIFT) /* 0x40 */
-
-#define PSQ_EXT_BASE        0x100000U /* initial ext window address: 1M */
-#define PSQ_EXT_FIRST_TT    (PSQ_EXT_BASE >> PSQ_BLOCK_SHIFT) /* 0x40 */
-
-#define XMA_EXT_BASE        0x100000U /* initial ext window address: 1M */
-#define XMA_EXT_FIRST_TT    (XMA_EXT_BASE >> XMA_BLOCK_SHIFT) /* 0x100 */
+#define MXO_EXT_FIRST_TT    (0x100000U >> MXO_BLOCK_SHIFT) /* 0x40 */
+#define PSQ_EXT_FIRST_TT    (0x100000U >> PSQ_BLOCK_SHIFT) /* 0x40 */
+#define XMA_EXT_FIRST_TT    (0x100000U >> XMA_BLOCK_SHIFT) /* 0x100 */
 
 typedef struct ram_t {
     uint32_t  size_kb;  /* RAM size in KB */
     uint8_t  *ptr;      /* card RAM buffer */
 } ram_t;
+
+/* The cards' address space, one mapping per translate table slot: each
+   slot's exec points at the card block its entry selects, so that code runs
+   from card memory as it does from RAM, recompiled or interpreted, and the
+   read and write handlers go by the same pointer. A slot whose entry maps
+   nothing has its mapping off, so a card never claims an address it has not
+   mapped - which keeps several cards from taking each other's addresses -
+   and the slots of the ROM area (E0000h-FFFFFh) are never on. */
+typedef struct slots_t {
+    mem_mapping_t *map;   /* one per slot */
+    uint8_t      **ptr;   /* the card memory each slot maps, NULL = none */
+    uint32_t       num;   /* number of slots */
+    uint8_t        shift; /* log2 of the slot (block) size */
+} slots_t;
 
 typedef struct mxo_t {
     ram_t         ram;     /* fitted card memory */
@@ -100,10 +100,10 @@ typedef struct mxo_t {
     uint16_t      tt_ptr;  /* 10-bit translate table pointer */
     uint8_t       tt[MXO_TT_ENTRIES];
 
-    mem_mapping_t pf_map[MXO_PF_SLOTS]; /* per-16K EMS page-frame slots */
-    mem_mapping_t ext_mapping;          /* extended memory window */
+    slots_t       slots;
+    mem_mapping_t slot_map[MXO_TT_ENTRIES];
+    uint8_t      *slot_ptr[MXO_TT_ENTRIES];
 
-    uint8_t       pf_state[MXO_PF_SLOTS]; /* last programmed pf slot state (0 = off, 1 = on) */
     uint8_t       pos_regs[8];
 } mxo_t;
 
@@ -115,10 +115,10 @@ typedef struct psq_t {
     uint8_t       tt_latch; /* last 103h data byte (bits 6-0 data, bit 7 enable) */
     uint16_t      tt[PSQ_TT_ENTRIES];
 
-    mem_mapping_t pf_map[PSQ_PF_SLOTS]; /* per-16K EMS page-frame slots */
-    mem_mapping_t ext_mapping;          /* extended memory window */
+    slots_t       slots;
+    mem_mapping_t slot_map[PSQ_TT_ENTRIES];
+    uint8_t      *slot_ptr[PSQ_TT_ENTRIES];
 
-    uint8_t       pf_state[PSQ_PF_SLOTS]; /* last programmed pf slot state (0 = off, 1 = on) */
     uint8_t       pos_regs[8];
 } psq_t;
 
@@ -133,12 +133,9 @@ typedef struct xma_t {
     uint8_t       idreg;   /* selected bank/task (virtual mode) */
     uint8_t       mode;    /* 31A7 mode register */
 
-    mem_mapping_t pf_map[XMA_PF_SLOTS]; /* per-4K EMS page-frame slots */
-    mem_mapping_t ext_mapping;          /* extended memory window */
-
-    uint8_t       pf_state[XMA_PF_SLOTS]; /* last programmed pf slot state (0 = off, 1 = on) */
-    uint16_t      ext_lo;                 /* last programmed ext window base TT index */
-    uint16_t      ext_hi;                 /* last programmed ext window top TT index */
+    slots_t       slots;
+    mem_mapping_t slot_map[XMA_TT_ENTRIES];
+    uint8_t      *slot_ptr[XMA_TT_ENTRIES];
 
     rom_t         bios_rom;   /* on-board 8KB init ROM */
     uint32_t      bios_base;  /* ROM window base (0 = disabled) */
@@ -213,6 +210,155 @@ xma_log(const char *fmt, ...)
 #    define xma_log(fmt, ...)
 #endif
 
+/* Where in card memory the byte at addr is, NULL if no slot maps it. */
+static uint8_t *
+slots_host(const slots_t *s, uint32_t addr)
+{
+    uint8_t *p;
+
+    if ((addr >> s->shift) >= s->num)
+        return NULL;
+
+    p = s->ptr[addr >> s->shift];
+    return p ? (p + (addr & ((1U << s->shift) - 1))) : NULL;
+}
+
+/* Whether an access of len bytes at addr runs into the next slot. */
+static int
+slots_crosses(const slots_t *s, uint32_t addr, uint32_t len)
+{
+    return ((addr & ((1U << s->shift) - 1)) + len) > (1U << s->shift);
+}
+
+static uint8_t
+slots_readb(uint32_t addr, void *priv)
+{
+    const uint8_t *p = slots_host((const slots_t *) priv, addr);
+
+    return p ? *p : 0xff;
+}
+
+static uint16_t
+slots_readw(uint32_t addr, void *priv)
+{
+    uint8_t *p;
+
+    if (slots_crosses((const slots_t *) priv, addr, 2))
+        return slots_readb(addr, priv) | (slots_readb(addr + 1, priv) << 8);
+
+    p = slots_host((const slots_t *) priv, addr);
+    return p ? AS_U16(*p) : 0xffff;
+}
+
+static uint32_t
+slots_readl(uint32_t addr, void *priv)
+{
+    uint8_t *p;
+
+    if (slots_crosses((const slots_t *) priv, addr, 4))
+        return slots_readw(addr, priv) | ((uint32_t) slots_readw(addr + 2, priv) << 16);
+
+    p = slots_host((const slots_t *) priv, addr);
+    return p ? AS_U32(*p) : 0xffffffff;
+}
+
+/* A write to card memory goes to the code compiled from it as a write to
+   RAM does (mem_phys_written()). */
+static void
+slots_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    uint8_t *p = slots_host((const slots_t *) priv, addr);
+
+    if (p) {
+        *p = val;
+        mem_phys_written(addr, 1);
+    }
+}
+
+static void
+slots_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    uint8_t *p;
+
+    if (slots_crosses((const slots_t *) priv, addr, 2)) {
+        slots_writeb(addr, (uint8_t) val, priv);
+        slots_writeb(addr + 1, (uint8_t) (val >> 8), priv);
+        return;
+    }
+
+    p = slots_host((const slots_t *) priv, addr);
+    if (p) {
+        AS_U16(*p) = val;
+        mem_phys_written(addr, 2);
+    }
+}
+
+static void
+slots_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    uint8_t *p;
+
+    if (slots_crosses((const slots_t *) priv, addr, 4)) {
+        slots_writew(addr, (uint16_t) val, priv);
+        slots_writew(addr + 2, (uint16_t) (val >> 16), priv);
+        return;
+    }
+
+    p = slots_host((const slots_t *) priv, addr);
+    if (p) {
+        AS_U32(*p) = val;
+        mem_phys_written(addr, 4);
+    }
+}
+
+/* Point slot i at card memory ptr, or at nothing (NULL). The memory the
+   processor finds at the slot's address changes, so code compiled from it
+   is dropped as after a write. */
+static void
+slots_set(slots_t *s, uint32_t i, uint8_t *ptr)
+{
+    mem_mapping_t *map  = &s->map[i];
+    uint32_t       base = i << s->shift;
+    uint32_t       size = 1U << s->shift;
+
+    if (s->ptr[i] == ptr)
+        return;
+
+    s->ptr[i] = ptr;
+    if (ptr == NULL)
+        mem_mapping_disable(map);
+    else if (map->enable)
+        mem_mapping_set_exec(map, ptr);
+    else {
+        /* Off, so the pointer alone needs nothing recalculated. */
+        map->exec = ptr;
+        if (map->size)
+            mem_mapping_enable(map);
+        else
+            mem_mapping_set_addr(map, base, size);
+    }
+
+    mem_phys_written(base, size);
+}
+
+/* The slots start out off, added with no size, so that adding them costs
+   no recalculation of the memory map; slots_set() gives each its size the
+   first time it is on. */
+static void
+slots_init(slots_t *s, mem_mapping_t *map, uint8_t **ptr, uint32_t num, uint8_t shift)
+{
+    s->map   = map;
+    s->ptr   = ptr;
+    s->num   = num;
+    s->shift = shift;
+
+    for (uint32_t i = 0; i < num; i++)
+        mem_mapping_add(&map[i], i << shift, 0,
+                        slots_readb, slots_readw, slots_readl,
+                        slots_writeb, slots_writew, slots_writel,
+                        NULL, MEM_MAPPING_EXTERNAL, s);
+}
+
 /*
  * MXO - IBM Memory Expansion Option (a.k.a. "Holster"), 512 KB - 2 MB
  * for the PS/2 Model 50/60.
@@ -250,84 +396,25 @@ mxo_tt_enabled(const mxo_t *dev, uint16_t idx)
     return ((entry & MXO_TT_ENABLE) && ((entry & MXO_TT_BLOCK_MASK) < dev->blocks));
 }
 
-/* TT-gated access: reads/writes only reach card RAM if the TT entry
-   covering the address is enabled and points to a valid block. */
-static uint8_t
-mxo_mem_read(uint32_t addr, void *priv)
+/* Map slot i as its translate table entry says. Slots run from 0 (a driver
+   can map card RAM over conventional memory as well, for Large Page Frame
+   support) up to the ROM area, and from 1M up. */
+static void
+mxo_slot_update(mxo_t *dev, uint16_t i)
 {
-    mxo_t *dev = (mxo_t *) priv;
-    uint16_t idx  = addr >> MXO_BLOCK_SHIFT;
-    uint8_t entry = dev->tt[idx];
+    uint8_t *ptr = NULL;
 
-    if (!(entry & MXO_TT_ENABLE) || ((entry & MXO_TT_BLOCK_MASK) >= dev->blocks))
-        return 0xff;
+    if (((i < MXO_PF_SCAN_LAST) || (i >= MXO_EXT_FIRST_TT)) && mxo_tt_enabled(dev, i))
+        ptr = dev->ram.ptr + ((uint32_t) (dev->tt[i] & MXO_TT_BLOCK_MASK) << MXO_BLOCK_SHIFT);
 
-    return dev->ram.ptr[((uint32_t) (entry & MXO_TT_BLOCK_MASK) << MXO_BLOCK_SHIFT) + (addr & (MXO_BLOCK_SIZE - 1))];
+    slots_set(&dev->slots, i, ptr);
 }
 
 static void
-mxo_mem_write(uint32_t addr, uint8_t val, void *priv)
+mxo_map_update(mxo_t *dev)
 {
-    mxo_t *dev = (mxo_t *) priv;
-    uint16_t idx  = addr >> MXO_BLOCK_SHIFT;
-    uint8_t entry = dev->tt[idx];
-
-    if (!(entry & MXO_TT_ENABLE) || ((entry & MXO_TT_BLOCK_MASK) >= dev->blocks))
-        return;
-
-    dev->ram.ptr[((uint32_t) (entry & MXO_TT_BLOCK_MASK) << MXO_BLOCK_SHIFT) + (addr & (MXO_BLOCK_SIZE - 1))] = val;
-}
-
-/* Enable or disable the individual 16K page-frame mappings based on
-   TT entries. Each 16K slot is mapped separately so that a card never
-   claims an address whose own TT entry is disabled - this is what keeps
-   multiple memory cards from stealing each other's page-frame segments
-   (a single min..max window would span disabled holes and swallow the
-   other card's mappings). */
-static void
-mxo_pf_update(mxo_t *dev)
-{
-    for (uint16_t i = MXO_PF_SCAN_FIRST; i < MXO_PF_SCAN_LAST; i++) {
-        uint8_t k = i - MXO_PF_SCAN_FIRST;
-        uint8_t en = mxo_tt_enabled(dev, i);
-
-        if (en == dev->pf_state[k])
-            continue;
-
-        dev->pf_state[k] = en;
-        if (en)
-            mem_mapping_enable(&dev->pf_map[k]);
-        else
-            mem_mapping_disable(&dev->pf_map[k]);
-    }
-}
-
-/* Position the extended-memory mapping over the enabled TT entries at or
-   above 1M (MXO_EXT_FIRST_TT) - wherever the BIOS/driver has placed the
-   card's memory. */
-static void
-mxo_ext_update(mxo_t *dev)
-{
-    uint16_t first = 0;
-    uint16_t last  = 0;
-    uint8_t  any   = 0;
-
-    for (uint16_t i = MXO_EXT_FIRST_TT; i < MXO_TT_ENTRIES; i++) {
-        if (mxo_tt_enabled(dev, i)) {
-            if (!any)
-                first = i;
-            last = i;
-            any  = 1;
-        }
-    }
-
-    if (any) {
-        mem_mapping_set_addr(&dev->ext_mapping,
-                             (uint32_t) first << MXO_BLOCK_SHIFT,
-                             (uint32_t) (last - first + 1) << MXO_BLOCK_SHIFT);
-        mem_mapping_enable(&dev->ext_mapping);
-    } else
-        mem_mapping_disable(&dev->ext_mapping);
+    for (uint16_t i = 0; i < MXO_TT_ENTRIES; i++)
+        mxo_slot_update(dev, i);
 }
 
 static uint8_t
@@ -375,8 +462,7 @@ mxo_mca_write(const uint16_t port, uint8_t val, void *priv)
             old = dev->tt[idx];
 #endif
             dev->tt[idx] = val;
-            mxo_ext_update(dev);
-            mxo_pf_update(dev); /* Update memory mappings with current TT contents */
+            mxo_slot_update(dev, idx);
             xma_log("mxo_mca_write: TT [%03X] %02X -> %02X\n", idx, old, val);
             break;
 
@@ -407,8 +493,7 @@ mxo_reset(void *priv)
     dev->pos_regs[6] = 0;
     dev->pos_regs[7] = 0;
 
-    mxo_ext_update(dev);
-    mxo_pf_update(dev);
+    mxo_map_update(dev);
 }
 
 static void *
@@ -450,43 +535,9 @@ mxo_init(UNUSED(const device_t *info))
     /* Register the card on the MCA bus. */
     mca_add(mxo_mca_read, mxo_mca_write, mxo_mca_feedb, mxo_reset, dev);
 
-    /* Extended memory home, provided by the card through its TT.
-       The power-on TT is empty, so the mapping starts out disabled
-       and mxo_ext_update() positions it wherever the BIOS programs
-       the translate table. */
-    mem_mapping_add(&dev->ext_mapping,
-                    MXO_EXT_BASE,
-                    (uint32_t) dev->blocks << MXO_BLOCK_SHIFT,
-                    mxo_mem_read,
-                    NULL,
-                    NULL,
-                    mxo_mem_write,
-                    NULL,
-                    NULL,
-                    NULL,
-                    MEM_MAPPING_EXTERNAL,
-                    dev);
-    mem_mapping_disable(&dev->ext_mapping);
-
-    /* EMS page frame slots (00000h-E0000h), one 16K mapping per slot.
-       mxo_pf_update() enables only the slots whose TT entry is active, 
-       so a card never claims a page-frame address it has not mapped. */
-    for (uint8_t k = 0; k < MXO_PF_SLOTS; k++) {
-        mem_mapping_add(&dev->pf_map[k],
-                        (uint32_t) (MXO_PF_SCAN_FIRST + k) << MXO_BLOCK_SHIFT,
-                        MXO_BLOCK_SIZE,
-                        mxo_mem_read,
-                        NULL,
-                        NULL,
-                        mxo_mem_write,
-                        NULL,
-                        NULL,
-                        NULL,
-                        MEM_MAPPING_EXTERNAL,
-                        dev);
-        mem_mapping_disable(&dev->pf_map[k]);
-    }
-    mxo_pf_update(dev);
+    /* The power-on TT is empty, so every slot starts out off until the
+       BIOS programs the translate table. */
+    slots_init(&dev->slots, dev->slot_map, dev->slot_ptr, MXO_TT_ENTRIES, MXO_BLOCK_SHIFT);
 
     return dev;
 }
@@ -545,83 +596,23 @@ psq_tt_enabled(const psq_t *dev, uint16_t idx)
     return (((entry & PSQ_TT_ENABLE) != 0) && ((entry & PSQ_TT_BLOCK_MASK) < dev->blocks));
 }
 
-/* TT-gated access: reads/writes only reach card RAM if the TT entry
-   covering the address is enabled and points to a valid block. */
-static uint8_t
-psq_mem_read(uint32_t addr, void *priv)
+/* Map slot i as its translate table entry says, as the MXO does. */
+static void
+psq_slot_update(psq_t *dev, uint16_t i)
 {
-    const psq_t *dev = (const psq_t *) priv;
-    uint16_t idx   = addr >> PSQ_BLOCK_SHIFT;
-    uint16_t entry = dev->tt[idx];
+    uint8_t *ptr = NULL;
 
-    if (!(entry & PSQ_TT_ENABLE) || ((entry & PSQ_TT_BLOCK_MASK) >= dev->blocks))
-        return 0xff;
+    if (((i < PSQ_PF_SCAN_LAST) || (i >= PSQ_EXT_FIRST_TT)) && psq_tt_enabled(dev, i))
+        ptr = dev->ram.ptr + ((uint32_t) (dev->tt[i] & PSQ_TT_BLOCK_MASK) << PSQ_BLOCK_SHIFT);
 
-    return dev->ram.ptr[((uint32_t) (entry & PSQ_TT_BLOCK_MASK) << PSQ_BLOCK_SHIFT) + (addr & (PSQ_BLOCK_SIZE - 1))];
+    slots_set(&dev->slots, i, ptr);
 }
 
 static void
-psq_mem_write(uint32_t addr, uint8_t val, void *priv)
+psq_map_update(psq_t *dev)
 {
-    psq_t *dev = (psq_t *) priv;
-    uint16_t idx   = addr >> PSQ_BLOCK_SHIFT;
-    uint16_t entry = dev->tt[idx];
-
-    if (!(entry & PSQ_TT_ENABLE) || ((entry & PSQ_TT_BLOCK_MASK) >= dev->blocks))
-        return;
-
-    dev->ram.ptr[((uint32_t) (entry & PSQ_TT_BLOCK_MASK) << PSQ_BLOCK_SHIFT) + (addr & (PSQ_BLOCK_SIZE - 1))] = val;
-}
-
-/* Enable or disable the individual 16K page-frame mappings based on
-   TT entries. Each 16K slot is mapped separately so that a card never
-   claims an address whose own TT entry is disabled - this is what keeps
-   multiple memory cards from stealing each other's page-frame segments
-   (a single min..max window would span disabled holes and swallow the
-   other card's mappings). */
-static void
-psq_pf_update(psq_t *dev)
-{
-    for (uint16_t i = PSQ_PF_SCAN_FIRST; i < PSQ_PF_SCAN_LAST; i++) {
-        uint8_t k = i - PSQ_PF_SCAN_FIRST;
-        uint8_t en = psq_tt_enabled(dev, i);
-
-        if (en == dev->pf_state[k])
-            continue;
-
-        dev->pf_state[k] = en;
-        if (en)
-            mem_mapping_enable(&dev->pf_map[k]);
-        else
-            mem_mapping_disable(&dev->pf_map[k]);
-    }
-}
-
-/* Position the extended-memory mapping over the enabled TT entries at or
-   above 1M (PSQ_EXT_FIRST_TT), in the same way the MXO does. */
-static void
-psq_ext_update(psq_t *dev)
-{
-    uint16_t first = 0;
-    uint16_t last  = 0;
-    uint8_t  any   = 0;
-
-    for (uint16_t i = PSQ_EXT_FIRST_TT; i < PSQ_TT_ENTRIES; i++) {
-        if (psq_tt_enabled(dev, i)) {
-            if (!any)
-                first = i;
-            last = i;
-            any  = 1;
-        }
-    }
-
-    if (any) {
-        mem_mapping_set_addr(&dev->ext_mapping,
-                             (uint32_t) first << PSQ_BLOCK_SHIFT,
-                             (uint32_t) (last - first + 1) << PSQ_BLOCK_SHIFT);
-        mem_mapping_enable(&dev->ext_mapping);
-    } else
-        mem_mapping_disable(&dev->ext_mapping);
+    for (uint16_t i = 0; i < PSQ_TT_ENTRIES; i++)
+        psq_slot_update(dev, i);
 }
 
 /* Commit the translate table entry selected by the TT pointer from the
@@ -640,8 +631,7 @@ psq_tt_commit(psq_t *dev)
                                ((dev->pos_regs[4] & 0x01) << 7) |
                                ((dev->tt_latch & 0x80) << 1));
 
-    psq_ext_update(dev);
-    psq_pf_update(dev); /* Update memory mappings with current TT contents */
+    psq_slot_update(dev, idx);
 
     xma_log("psq_tt_commit: TT [%03X] %03X -> %03X\n", idx, old, dev->tt[idx]);
 }
@@ -694,8 +684,7 @@ psq_mca_write(const uint16_t port, uint8_t val, void *priv)
                 /* Awake: the host is taking the card over - drop the
                    default report along with any mapping it created */
                 memset(dev->tt, 0, sizeof(dev->tt));
-                psq_ext_update(dev);
-                psq_pf_update(dev);
+                psq_map_update(dev);
             } else {
                 /* Asleep: leave a default entry for every fitted 16 KB
                    block, because the init program counts the numbers of 
@@ -749,8 +738,7 @@ psq_reset(void *priv)
     dev->pos_regs[6] = 0;
     dev->pos_regs[7] = 0;
 
-    psq_ext_update(dev);
-    psq_pf_update(dev);
+    psq_map_update(dev);
 }
 
 static void *
@@ -803,41 +791,8 @@ psq_init(const device_t *info)
     /* Register the card on the MCA bus. */
     mca_add(psq_mca_read, psq_mca_write, psq_mca_feedb, psq_reset, dev);
 
-    /* EMS page frame slots (00000h-E0000h), one 16K mapping per slot.
-       psq_pf_update() enables only the slots whose TT entry is active,
-       so a card never claims a page-frame address it has not mapped. */
-    for (uint8_t k = 0; k < PSQ_PF_SLOTS; k++) {
-        mem_mapping_add(&dev->pf_map[k],
-                        (uint32_t) (PSQ_PF_SCAN_FIRST + k) << PSQ_BLOCK_SHIFT,
-                        PSQ_BLOCK_SIZE,
-                        psq_mem_read,
-                        NULL,
-                        NULL,
-                        psq_mem_write,
-                        NULL,
-                        NULL,
-                        NULL,
-                        MEM_MAPPING_EXTERNAL,
-                        dev);
-        mem_mapping_disable(&dev->pf_map[k]);
-    }
-
-    /* Extended-memory window, starting out at 1M (PSQ_EXT_BASE) and
-       repositioned by psq_ext_update() over any TT entries a driver
-       programs at 1M (PSQ_EXT_FIRST_TT) or above. */
-    mem_mapping_add(&dev->ext_mapping,
-                    PSQ_EXT_BASE,
-                    (uint32_t) dev->blocks << PSQ_BLOCK_SHIFT,
-                    psq_mem_read,
-                    NULL,
-                    NULL,
-                    psq_mem_write,
-                    NULL,
-                    NULL,
-                    NULL,
-                    MEM_MAPPING_EXTERNAL,
-                    dev);
-    mem_mapping_disable(&dev->ext_mapping);
+    /* Every slot starts out off, with the translate table empty. */
+    slots_init(&dev->slots, dev->slot_map, dev->slot_ptr, PSQ_TT_ENTRIES, PSQ_BLOCK_SHIFT);
 
     return dev;
 }
@@ -886,7 +841,7 @@ psq_close(void *priv)
    however, so register a new mapping removes the old one, and card RAM
    would shadow the init ROM while running its translate table self-test
    (which writes entries covering the very window the ROM executes from).
-   Every mapped ROM window is registered and skipped by xma_pf_update()
+   Every mapped ROM window is registered and skipped by xma_slot_update()
    to keep the card RAM from ever shadowing it. */
 static struct {
     const xma_t *dev;
@@ -936,142 +891,57 @@ xma_tt_enabled(const xma_t *dev, uint16_t idx)
     return (!(entry & XMA_TT_INHIBIT) && ((entry & XMA_TT_BLOCK_MASK) < dev->blocks));
 }
 
-/* CPU address to TT index.  In real mode the table is addressed
-   linearly over the whole 16 MB; in virtual (banked) mode accesses to
-   the first megabyte go through the selected bank's 256-entry window
-   ((bank << 8) | block), matching how XMA2EMS.SYS writes the table. */
-static uint16_t
-xma_tt_index(const xma_t *dev, uint32_t addr)
-{
-    uint16_t idx = (uint16_t) (addr >> XMA_BLOCK_SHIFT);
+/* Map slot i as its translate table entry says. In real mode the table is
+   addressed linearly over the whole 16 MB; in virtual (banked) mode the
+   first megabyte's slots go by the selected bank's 256 entries
+   ((bank << 8) | block), matching how XMA2EMS.SYS writes the table, and
+   follow the bank as it is switched.
 
-    if ((dev->mode & XMA_VIRT_BIT) && (idx < 256))
-        return (uint16_t) ((dev->idreg << 8) | idx);
-
-    return idx;
-}
-
-/* TT-gated access: reads/writes only reach card RAM if the TT entry
-   covering the address is enabled and points to a valid block. */
-static uint8_t
-xma_mem_read(uint32_t addr, void *priv)
-{
-    xma_t *dev = (xma_t *) priv;
-    uint16_t idx  = xma_tt_index(dev, addr);
-    uint16_t entry;
-
-    if (idx >= XMA_TT_ENTRIES)
-        return 0xff;
-
-    entry = dev->tt[idx];
-    if ((entry & XMA_TT_INHIBIT) || ((entry & XMA_TT_BLOCK_MASK) >= dev->blocks))
-        return 0xff;
-
-    return dev->ram.ptr[((uint32_t) (entry & XMA_TT_BLOCK_MASK) << XMA_BLOCK_SHIFT) + (addr & (XMA_BLOCK_SIZE - 1))];
-}
-
+   Real hardware lets the init ROM and the TT RAM coexist; 86Box cannot, so
+   a slot inside any card's init ROM window stays off and the ROM keeps
+   executing while its own self-test writes TT entries covering the window. */
 static void
-xma_mem_write(uint32_t addr, uint8_t val, void *priv)
+xma_slot_update(xma_t *dev, uint16_t i)
 {
-    xma_t *dev = (xma_t *) priv;
-    uint16_t idx  = xma_tt_index(dev, addr);
-    uint16_t entry;
+    uint16_t idx = i;
+    uint8_t *ptr = NULL;
 
-    if (idx >= XMA_TT_ENTRIES)
-        return;
+    if ((dev->mode & XMA_VIRT_BIT) && (i < 256))
+        idx = (uint16_t) ((dev->idreg << 8) | i);
 
-    entry = dev->tt[idx];
-    if ((entry & XMA_TT_INHIBIT) || ((entry & XMA_TT_BLOCK_MASK) >= dev->blocks))
-        return;
+    if (((i < XMA_PF_SCAN_LAST) || (i >= XMA_EXT_FIRST_TT)) && xma_tt_enabled(dev, idx) &&
+        !xma_addr_in_rom((uint32_t) i << XMA_BLOCK_SHIFT))
+        ptr = dev->ram.ptr + ((uint32_t) (dev->tt[idx] & XMA_TT_BLOCK_MASK) << XMA_BLOCK_SHIFT);
 
-    dev->ram.ptr[((uint32_t) (entry & XMA_TT_BLOCK_MASK) << XMA_BLOCK_SHIFT) + (addr & (XMA_BLOCK_SIZE - 1))] = val;
+    slots_set(&dev->slots, i, ptr);
 }
 
-/* Enable the per-4K page-frame slots whose TT entry is active. In
-   virtual mode a slot is claimed if any of the 16 banks maps it; the
-   actual access is still gated by the currently selected bank.
-
-   The init ROM and the drivers program the translate table in bulk
-   loops (thousands of entries per run), and each of those writes
-   lands here. mem_mapping_enable/disable() each recalculate the whole
-   memory map and flush the TLB, so a slot is only touched when its
-   state actually changed - that keeps a table-fill pass from costing
-   one full recalculation per entry. */
+/* The first megabyte's slots, after a bank, mode or ROM window change. */
 static void
-xma_pf_update(xma_t *dev)
+xma_low_update(xma_t *dev)
 {
-    for (uint16_t i = XMA_PF_SCAN_FIRST; i < XMA_PF_SCAN_LAST; i++) {
-        uint8_t k  = i - XMA_PF_SCAN_FIRST;
-        uint8_t en;
-
-        if (dev->mode & XMA_VIRT_BIT) {
-            en = 0;
-            for (uint16_t t = 0; t < XMA_TASKS && !en; t++)
-                en = xma_tt_enabled(dev, (uint16_t) ((t << 8) | i));
-        } else
-            en = xma_tt_enabled(dev, i);
-
-        /* Real hardware lets the ROM and the TT RAM coexist; 86Box cannot,
-           so a page-frame slot falling inside any card's init ROM window
-           stays unmapped and the ROM keeps executing while its own
-           self-test writes TT entries covering the window. */
-        if (en && xma_addr_in_rom((uint32_t) i << XMA_BLOCK_SHIFT))
-            en = 0;
-
-        if (en == dev->pf_state[k])
-            continue;
-
-        dev->pf_state[k] = en;
-        if (en)
-            mem_mapping_enable(&dev->pf_map[k]);
-        else
-            mem_mapping_disable(&dev->pf_map[k]);
-    }
+    for (uint16_t i = 0; i < XMA_PF_SCAN_LAST; i++)
+        xma_slot_update(dev, i);
 }
 
-/* Re-map the linear extended-memory window so it covers exactly the
-   enabled (non-inhibited) TT entries at or above 1M (XMA_EXT_FIRST_TT).
-   The init ROM repositions the card's memory by rewriting the translate
-   table, so the window must follow the table instead of being fixed.
-
-   During the ROM's bulk table fill the window changes only once per
-   reposition, so the last computed (lo, hi) pair is kept and the
-   mapping is only rewritten when the window actually moved -
-   mem_mapping_set_addr() recalculates the whole memory map and would
-   otherwise repeat that cost for every one of the thousands of writes
-   that make up a single window. */
 static void
 xma_map_update(xma_t *dev)
 {
-    uint16_t lo = XMA_TT_ENTRIES;
-    uint16_t hi = 0;
+    for (uint16_t i = 0; i < XMA_TT_ENTRIES; i++)
+        xma_slot_update(dev, i);
+}
 
-    for (uint16_t i = XMA_EXT_FIRST_TT; i < XMA_TT_ENTRIES; i++) {
-        if (xma_tt_enabled(dev, i)) {
-            if (lo == XMA_TT_ENTRIES)
-                lo = i;
-            hi = i;
-        }
-    }
-
-    if ((lo == dev->ext_lo) && (hi == dev->ext_hi))
-        return; /* window unchanged - mapping is already correct */
-
-    dev->ext_lo = lo;
-    dev->ext_hi = hi;
-
-    if (lo <= hi) {
-        mem_mapping_set_addr(&dev->ext_mapping,
-                             (uint32_t) lo << XMA_BLOCK_SHIFT,
-                             ((uint32_t) (hi - lo + 1)) << XMA_BLOCK_SHIFT);
-        mem_mapping_enable(&dev->ext_mapping);
-        xma_log("xma_map_update: ext window %05X-%05X\n",
-                (uint32_t) lo << XMA_BLOCK_SHIFT,
-                ((uint32_t) (hi + 1)) << XMA_BLOCK_SHIFT);
-    } else {
-        mem_mapping_disable(&dev->ext_mapping);
-        xma_log("xma_map_update: ext window disabled\n");
-    }
+/* Entry idx changed: the slot it maps linearly and, in virtual mode, the
+   first-megabyte slot it maps while its bank is selected. The init ROM and
+   the drivers program the table in bulk loops, thousands of entries a run,
+   so only the slots an entry can reach are looked at, and a slot's mapping
+   is only touched when what it maps changed. */
+static void
+xma_entry_changed(xma_t *dev, uint16_t idx)
+{
+    xma_slot_update(dev, idx);
+    if (idx >= 256)
+        xma_slot_update(dev, idx & 0xff);
 }
 
 /* Commit a full 12-bit TT entry at the pointer and advance it. */
@@ -1082,8 +952,7 @@ xma_tt_commit(xma_t *dev, uint16_t entry)
 
     dev->tt[idx] = entry & XMA_TT_MASK;
     dev->tt_ptr  = (uint16_t) ((dev->tt_ptr + 1) & (XMA_TT_ENTRIES - 1));
-    xma_pf_update(dev);
-    xma_map_update(dev);
+    xma_entry_changed(dev, idx);
 }
 
 static void xma_bios_update(xma_t *dev);
@@ -1257,6 +1126,7 @@ xma_io_writeb(const uint16_t port, uint8_t val, void *priv)
 {
     xma_t    *dev = (xma_t *) priv;
     uint16_t off = port & 0x000f;
+    uint16_t idx = dev->tt_ptr & (XMA_TT_ENTRIES - 1);
 
     if (mca_get_index() != dev->slot)
         return;
@@ -1269,37 +1139,29 @@ xma_io_writeb(const uint16_t port, uint8_t val, void *priv)
             dev->tt_ptr = (uint16_t) ((dev->tt_ptr & 0x00ff) | ((val & 0x0f) << 8));
             break;
         case 0x02: /* TT data low byte */
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] =
-                (uint16_t) ((dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] & 0xf00) | val);
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            dev->tt[idx] = (uint16_t) ((dev->tt[idx] & 0xf00) | val);
+            xma_entry_changed(dev, idx);
             break;
         case 0x03: /* TT data high byte */
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] =
-                (uint16_t) (((uint16_t) (val & 0x0f) << 8) | (dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] & 0x0ff));
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            dev->tt[idx] = (uint16_t) (((uint16_t) (val & 0x0f) << 8) | (dev->tt[idx] & 0x0ff));
+            xma_entry_changed(dev, idx);
             break;
         case 0x04: /* auto-increment data low byte */
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] =
-                (uint16_t) ((dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] & 0xf00) | val);
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            dev->tt[idx] = (uint16_t) ((dev->tt[idx] & 0xf00) | val);
+            xma_entry_changed(dev, idx);
             break;
         case 0x05: /* auto-increment data high byte: write advances */
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] =
-                (uint16_t) (((uint16_t) (val & 0x0f) << 8) | (dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] & 0x0ff));
+            dev->tt[idx] = (uint16_t) (((uint16_t) (val & 0x0f) << 8) | (dev->tt[idx] & 0x0ff));
             dev->tt_ptr = (uint16_t) ((dev->tt_ptr + 1) & (XMA_TT_ENTRIES - 1));
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            xma_entry_changed(dev, idx);
             break;
         case 0x06: /* bank/task ID */
             dev->idreg = val & 0x0f;
-            xma_pf_update(dev);
+            xma_low_update(dev);
             break;
         case 0x07: /* mode register */
             dev->mode = val & 0x03;
-            xma_pf_update(dev);
+            xma_low_update(dev);
             break;
         case 0x08: /* DMA capture: no effect */
             break;
@@ -1309,7 +1171,8 @@ xma_io_writeb(const uint16_t port, uint8_t val, void *priv)
 static void
 xma_io_writew(const uint16_t port, uint16_t val, void *priv)
 {
-    xma_t *dev = (xma_t *) priv;
+    xma_t   *dev = (xma_t *) priv;
+    uint16_t idx = dev->tt_ptr & (XMA_TT_ENTRIES - 1);
 
     if (mca_get_index() != dev->slot)
         return;
@@ -1319,23 +1182,21 @@ xma_io_writew(const uint16_t port, uint16_t val, void *priv)
             dev->tt_ptr = val & (XMA_TT_ENTRIES - 1);
             break;
         case XMA_TT_DATA:
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] = val & XMA_TT_MASK;
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            dev->tt[idx] = val & XMA_TT_MASK;
+            xma_entry_changed(dev, idx);
             break;
         case XMA_TT_AIDATA:
-            dev->tt[dev->tt_ptr & (XMA_TT_ENTRIES - 1)] = val & XMA_TT_MASK;
+            dev->tt[idx] = val & XMA_TT_MASK;
             dev->tt_ptr = (uint16_t) ((dev->tt_ptr + 1) & (XMA_TT_ENTRIES - 1));
-            xma_pf_update(dev);
-            xma_map_update(dev);
+            xma_entry_changed(dev, idx);
             break;
         case XMA_ID_REG:
             dev->idreg = val & 0x0f;
-            xma_pf_update(dev);
+            xma_low_update(dev);
             break;
         case XMA_MODE_REG:
             dev->mode = val & 0x03;
-            xma_pf_update(dev);
+            xma_low_update(dev);
             break;
     }
 }
@@ -1382,9 +1243,9 @@ xma_bios_update(xma_t *dev)
         xma_rom_register(dev, 0);
     }
 
-    /* Re-evaluate the page-frame slots: slots leaving the ROM window may
-       become available, slots entering it must be masked off. */
-    xma_pf_update(dev);
+    /* Re-evaluate the first megabyte's slots: slots leaving the ROM window
+       may become available, slots entering it must be masked off. */
+    xma_low_update(dev);
 }
 
 static void
@@ -1403,7 +1264,6 @@ xma_reset(void *priv)
     dev->tt_hi  = 0xff;
     dev->mode  &= ~XMA_VIRT_BIT;
 
-    xma_pf_update(dev);
     xma_map_update(dev);
 }
 
@@ -1477,46 +1337,9 @@ xma_init(const device_t *info)
     /* Register the card on the MCA bus. */
     dev->slot = mca_add(xma_mca_read, xma_mca_write, xma_mca_feedb, xma_reset, dev);
 
-    /* Extended-memory window, starting out at 1M (XMA_EXT_BASE);
-       xma_mem_read/write() gate access through the TT so inhibited
-       entries simply read empty. The mapping starts out disabled - the
-       default all-inhibited table leaves no window - and xma_map_update()
-       sizes and enables it over the TT entries the init ROM (or a driver)
-       programs at 1M (XMA_EXT_FIRST_TT) or above. */
-    mem_mapping_add(&dev->ext_mapping,
-                    XMA_EXT_BASE,
-                    (uint32_t) dev->blocks << XMA_BLOCK_SHIFT,
-                    xma_mem_read,
-                    NULL,
-                    NULL,
-                    xma_mem_write,
-                    NULL,
-                    NULL,
-                    NULL,
-                    MEM_MAPPING_EXTERNAL,
-                    dev);
-    mem_mapping_disable(&dev->ext_mapping);
-
-    /* EMS page frame slots (00000h-E0000h), one 4K mapping per slot.
-       Only slots whose TT entry is active get enabled, so the card
-       never claims an address it has not mapped. */
-    for (uint8_t k = 0; k < XMA_PF_SLOTS; k++) {
-        mem_mapping_add(&dev->pf_map[k],
-                        (uint32_t) (XMA_PF_SCAN_FIRST + k) << XMA_BLOCK_SHIFT,
-                        XMA_BLOCK_SIZE,
-                        xma_mem_read,
-                        NULL,
-                        NULL,
-                        xma_mem_write,
-                        NULL,
-                        NULL,
-                        NULL,
-                        MEM_MAPPING_EXTERNAL,
-                        dev);
-        mem_mapping_disable(&dev->pf_map[k]);
-    }
-    xma_pf_update(dev);
-    xma_map_update(dev); /* size the linear window to the TT contents */
+    /* Every slot starts out off: the default all-inhibited table maps
+       nothing until the init ROM (or a driver) programs it. */
+    slots_init(&dev->slots, dev->slot_map, dev->slot_ptr, XMA_TT_ENTRIES, XMA_BLOCK_SHIFT);
 
     /* Load the 8KB init ROM but keep it disabled until the reference disk
        selects a window through POS 104h bits 7-4 (xma_bios_update). The ROM 

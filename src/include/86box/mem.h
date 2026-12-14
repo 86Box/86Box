@@ -391,6 +391,11 @@ extern int memspeed[11];
 extern uint8_t high_page; /* if a high (> 4 gb) page was detected */
 
 extern uint8_t *_mem_exec[MEM_MAPPINGS_NO];
+/* readlookup_flags[] bits (mem.c). */
+#define READLOOKUP_FETCH 0x01
+#define READLOOKUP_MOVED 0x02
+
+extern uint8_t  readlookup_flags[1048576];
 
 extern uint32_t pages_sz; /* #pages in table */
 extern int      read_type;
@@ -454,9 +459,10 @@ extern int      cpu_fetch_device;
 extern uint64_t mmutranslatereal(uint32_t addr, int rw);
 extern uint32_t mmutranslatereal32(uint32_t addr, int rw);
 extern void     addreadlookup(uint32_t virt, uint32_t phys);
+extern void     addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr);
 extern uint64_t mem_fetch_lookup(uint32_t addr);
 extern void     mem_fetch_walked(uint32_t addr, uint64_t phys);
-extern void     addreadlookup_quiet(uint32_t virt, uint32_t phys);
+extern void     addreadlookup_quiet(uint32_t virt, uint32_t phys, uint32_t ram_addr);
 extern void     mmu_walk_forget(void);
 extern void     addwritelookup(uint32_t virt, uint32_t phys);
 extern void     addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr);
@@ -605,12 +611,27 @@ extern void mem_reset(void);
 extern void mem_remap_top_ex(int kb, uint32_t start);
 extern void mem_remap_top_ex_nomid(int kb, uint32_t start);
 extern void mem_remap_top(int kb);
+/* Permit remapping above 16 MiB on CPUs with a 32-bit address bus. */
+extern void mem_remap_top_extended(int kb);
 extern void mem_remap_top_nomid(int kb);
 
 extern void pcjr_waitstates(void *);
 
 extern mem_mapping_t *read_mapping[MEM_MAPPINGS_NO];
 extern mem_mapping_t *write_mapping[MEM_MAPPINGS_NO];
+
+/* Where ram[] holds the RAM at bus address addr, for one mem_addr_is_ram()
+   accepts: the remapped top of memory is stored elsewhere. */
+static __inline uint32_t
+mem_ram_addr(uint32_t addr)
+{
+    const uint8_t *exec = _mem_exec[addr >> MEM_GRANULARITY_BITS];
+
+    if (exec == NULL)
+        return addr;
+
+    return (uint32_t) ((uintptr_t) exec - (uintptr_t) ram) | (addr & (MEM_GRANULARITY_SIZE - 1));
+}
 
 #ifdef EMU_CPU_H
 static __inline uint32_t
@@ -630,9 +651,9 @@ get_phys(uint32_t addr)
         return addr & rammask;
     }
 
-    if (((int) (readlookup2[addr >> 12])) != -1)
+    if ((((int) (readlookup2[addr >> 12])) != -1) && !(readlookup_flags[addr >> 12] & READLOOKUP_MOVED))
         get_phys_phys = ((uintptr_t) readlookup2[addr >> 12] + (addr & ~0xfff)) - (uintptr_t) ram;
-    else if (mem_held_num && ((held = mem_held_read(addr)) != (uintptr_t) -1))
+    else if (mem_held_num && !(readlookup_flags[addr >> 12] & READLOOKUP_MOVED) && ((held = mem_held_read(addr)) != (uintptr_t) -1))
         get_phys_phys = (held + (addr & ~0xfff)) - (uintptr_t) ram;
     else {
         pa64 = mmutranslatereal(addr, 0);
@@ -642,7 +663,7 @@ get_phys(uint32_t addr)
             get_phys_phys = (uint32_t) pa64;
         get_phys_phys = (get_phys_phys & rammask) & ~0xfff;
         if (!cpu_state.abrt && mem_addr_is_ram(get_phys_phys))
-            addreadlookup(get_phys_virt, get_phys_phys);
+            addreadlookup_remapped(get_phys_virt, get_phys_phys, mem_ram_addr(get_phys_phys));
     }
 
     return get_phys_phys | (addr & 0xfff);
@@ -658,15 +679,15 @@ get_phys_noabrt(uint32_t addr)
     if (!(cr0 >> 31))
         return addr & rammask;
 
-    if (((int) (readlookup2[addr >> 12])) != -1)
+    if ((((int) (readlookup2[addr >> 12])) != -1) && !(readlookup_flags[addr >> 12] & READLOOKUP_MOVED))
         return ((uintptr_t) readlookup2[addr >> 12] + addr) - (uintptr_t) ram;
-    if (mem_held_num && ((held = mem_held_read(addr)) != (uintptr_t) -1))
+    if (mem_held_num && !(readlookup_flags[addr >> 12] & READLOOKUP_MOVED) && ((held = mem_held_read(addr)) != (uintptr_t) -1))
         return (held + addr) - (uintptr_t) ram;
 
     phys_addr   = mmutranslate_noabrt(addr, 0);
     phys_addr32 = (uint32_t) phys_addr;
     if ((phys_addr != 0xffffffffffffffffULL) && (phys_addr <= 0xffffffffULL) && mem_addr_is_ram(phys_addr32 & rammask))
-        addreadlookup_quiet(addr, phys_addr32 & rammask);
+        addreadlookup_quiet(addr, phys_addr32 & rammask, mem_ram_addr(phys_addr32 & rammask));
 
     if (phys_addr > 0xffffffffULL)
         phys_addr32 = 0xffffffff;

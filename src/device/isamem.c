@@ -1554,7 +1554,7 @@ static const device_config_t ibmat_config[] = {
     },
     {
         .name           = "basemem",
-        .description    = "Base Memory",
+        .description    = "Base memory",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 640,

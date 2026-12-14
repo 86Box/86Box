@@ -1026,6 +1026,7 @@ machine_at_pc5286_init(const machine_t *model)
 
     ret = bios_load_linear("roms/machines/pc5286/PC5286",
                            0x000f0000, 65536, 0);
+    ret &= rom_present("roms/machines/pc5286/c000.bin");
 
     if (bios_only || !ret)
         return ret;
@@ -1039,6 +1040,9 @@ machine_at_pc5286_init(const machine_t *model)
     device_add(&f82c710_device);
 
     device_add(&ide_isa_device);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(&chips_82c452_pc5286_device);
 
     return ret;
 }

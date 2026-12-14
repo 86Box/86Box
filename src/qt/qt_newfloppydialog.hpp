@@ -28,6 +28,8 @@ public:
         Sdi,
         Zdi,
         Mdi,
+        Psi,
+        Pri,
     };
     explicit NewFloppyDialog(MediaType type, QWidget *parent = nullptr, int drive_type = -1);
     ~NewFloppyDialog();

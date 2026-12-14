@@ -1,0 +1,235 @@
+k5fin -- AMD-K5 seventh disk: everything still open, one boot
+results -> K5FIN.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+load segment CS 15AE   (line offset of the 32-aligned buffers = CS*16 mod 32)
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+FINIT control word  037F   (must read 037F: 64-bit precision, all masked)
+=== 0. anchors: the rows every disk repeats ===
+Disks 1, 4, 5 and 6 agree on all of these to 0.01. This one must too.
+measurement            param ins        c1        c2   cycles
+NOP                        0   4         60       188     0.50
+ADD r32,r32 chain          0   4         74       330     1.00
+ADD r32,r32 indep          0   4         60       188     0.50
+IMUL r32,r32 chain         0   4        139       907     3.00
+FADD st0,st1 chain         0   4        174       942     3.00
+FADD st(i),st0 ind         0   4        112       368     1.00
+FMUL st0,st1 chain         0   4        174       942     3.00
+FMUL st(i),st0 ind         0   4        112       368     1.00
+FXCH st1                   0   4        110       366     1.00
+=== A. the stores: param 0 = plain preamble, 1 = target line read first ===
+ld/st only (64) must read ~22.50 at 0 and ~6.00 at 1, else the read missed.
+measurement            param ins        c1        c2   cycles
+  ld/st only (64)          0   1        249      1689    22.50
+  ld/st only (64)          1   1        124       508     6.00
+FLD st0 + FSTP m64         0   1        106       362     4.00
+FLD st0 + FSTP m64         1   1        108       364     4.00
+FST real_64                0   4        200      1224     4.00
+FST real_64                1   4        203      1227     4.00
+FLD + FISTP int_32         0   1        114       434     5.00
+FLD + FISTP int_32         1   1        117       437     5.00
+FLD + FISTP int_64         0   1        123       507     6.00
+FLD + FISTP int_64         1   1        125       509     6.00
+FLD + FSTP real_80         0   1        139       651     8.00
+FLD + FSTP real_80         1   1        141       653     8.00
+FLD m64 + FSTP m80         0   1        154       794    10.00
+FLD m64 + FSTP m80         1   1        156       796    10.00
+FIDIV int_32 +ld/st       64   1        748      6060    83.00
+FIDIV int_32, rd          64   1        750      6062    83.00
+=== A2. load-operate-store groups, both line states (disk 4 s5, disk 5 s5,s6) ===
+Each latency = (row) minus (ld/st only) IN THE SAME STATE.
+measurement            param ins        c1        c2   cycles
+F2XM1 +ld/st               0   1       2736     24048   333.00
+F2XM1 +ld/st               1   1       2739     24051   333.00
+FYL2X +ld/st               0   1       2937     25849   358.00
+FYL2X +ld/st               1   1       2939     25851   358.00
+FYL2XP1 +ld/st             0   1       3305     29161   404.00
+FYL2XP1 +ld/st             1   1       3307     29163   404.00
+FPATAN +ld/st              0   1       2985     26281   364.00
+FPATAN +ld/st              1   1       2987     26283   364.00
+FPTAN +ld/st               0   1       3392     29952   415.00
+FPTAN +ld/st               1   1       3395     29955   415.00
+FSIN +ld/st                0   1       2600     22824   316.00
+FSIN +ld/st                1   1       2603     22827   316.00
+FCOS +ld/st                0   1       2640     23184   321.00
+FCOS +ld/st                1   1       2643     23187   321.00
+FSINCOS +ld/st             0   1       3048     26856   372.00
+FSINCOS +ld/st             1   1       3051     26859   372.00
+FPREM +ld/st               0   1        885      7349   101.00
+FPREM +ld/st               1   1        887      7351   101.00
+FPREM1 +ld/st              0   1        885      7349   101.00
+FPREM1 +ld/st              1   1        887      7351   101.00
+FRNDINT +ld/st             0   1        153       761     9.50
+FRNDINT +ld/st             1   1        156       764     9.50
+FSCALE +ld/st              0   1        152       728     9.00
+FSCALE +ld/st              1   1        155       731     9.00
+FXTRACT +ld/st             0   1        242      1586    21.00
+FXTRACT +ld/st             1   1        245      1589    21.00
+FSQRT +ld/st              64   1        721      5841    80.00
+FSQRT +ld/st, rd          64   1        724      5844    80.00
+FSQRT +ld/st (2.0)         0   1        928      7776   107.00
+FSQRT +ld/st (2.0)         1   1        931      7779   107.00
+FSQRT +ld/st (pi)          0   1        976      8208   113.00
+FSQRT +ld/st (pi)          1   1        979      8211   113.00
+FSQRT +ld/st (1e8)         0   1        936      7848   108.00
+FSQRT +ld/st (1e8)         1   1        939      7851   108.00
+FLD m64 + FBSTP m80        0   1       1361     11665   161.00
+FLD m64 + FBSTP m80        1   1       1364     11668   161.00
+FLD big + FBSTP m80        0   1       1537     13249   183.00
+FLD big + FBSTP m80        1   1       1540     13252   183.00
+FLD st0 + FBSTP m80        0   1       1339     11451   158.00
+FLD st0 + FBSTP m80        1   1       1341     11453   158.00
+=== A3. disk 5 section 11 operands, target line read first ===
+Their plain-preamble twins are on disk 5; join on the label.
+measurement            param ins        c1        c2   cycles
+F2XM1 +ld/st (0.01)        1   1       2451     21459   297.00
+F2XM1 +ld/st (.999)        1   1       2723     23907   331.00
+FYL2X +ld/st (0.01)        1   1       3011     26499   367.00
+FYL2X +ld/st (1e5)         1   1       2939     25851   358.00
+FPATAN +ld/st (0.01)       1   1       3075     27075   375.00
+FPATAN +ld/st (1e5)        1   1       2739     24051   333.00
+FPTAN +ld/st (0.01)        1   1       3395     29955   415.00
+FPTAN +ld/st (1e5)         1   1       4483     39747   551.00
+FSIN +ld/st (0.01)         1   1       2603     22827   316.00
+FSIN +ld/st (1e5)          1   1       3691     32619   452.00
+FCOS +ld/st (0.01)         1   1       2643     23187   321.00
+FCOS +ld/st (1e5)          1   1       3731     32979   457.00
+=== B. a fastpath instruction behind a microcoded one ===
+FNSTSW AX + SAHF read 5.00 on disk 5. Independent partners and MROM pairs.
+measurement            param ins        c1        c2   cycles
+FNSTSW AX + SAHF           0   1        116       436     5.00
+FNSTSW AX                  0   4        236      1516     5.00
+FNSTCW m16                 0   4        205      1229     4.00
+FNSTSW AX + NOP            0   1        116       436     5.00
+FNSTSW AX + MOV r,r        0   1        116       436     5.00
+FNSTSW AX + ADD r,r        0   1        116       436     5.00
+FNSTSW AX + MOV r,EAX      0   1        116       436     5.00
+FNSTSW AX + 2 MOV r,r      0   1        124       508     6.00
+FNSTSW AX + FNSTCW m       0   1        149       725     9.00
+FNSTCW m + FNSTSW AX       0   1        148       724     9.00
+FNSTCW m + SAHF            0   1        108       364     4.00
+FNSTCW m + MOV r,r         0   1        108       364     4.00
+=== C. a load reading what was just stored ===
+SL is 32-aligned scratch; other = SL+64, two lines away; +use = the load consumed.
+measurement            param ins        c1        c2   cycles
+FCOM + FNSTSW m16          0   1        139       651     8.00
+FCOM+FNSTSWm+MOV+SAHF      0   1        153       793    10.00
+ST m32 + LD m32 same       0   1         60       252     3.00
+ST/LD m32 same +use        0   1         59       251     3.00
+ST m32 + LD m32 other      0   1         62       254     3.00
+ST/LD m32 other +use       0   1         62       254     3.00
+ST/LD m32 line+4 +use      0   1         54       182     2.00
+ST +1ALU+ LD same+use      0   1         59       251     3.00
+ST +2ALU+ LD same+use      0   1         59       249     2.96
+ST/LD m16 same +use        0   1         60       252     3.00
+ST/LD m16 other +use       0   1         62       254     3.00
+ST m32/LD m16 same+u       0   1         60       252     3.00
+ST m16/LD m32 same+u       0   1         60       252     3.00
+ST/LD m8 same +use         0   1         60       252     3.00
+ftol: FLD/FISTP/MOV        0   1        137       649     8.00
+ftol: FLD/FISTP/MOV        1   1        140       652     8.00
+FLD/FISTP/MOV other        0   1        110       398     4.50
+FLD/FISTP/MOV other        1   1        113       401     4.50
+=== D. the divide behind a zeroing reload ===
+XOR / MOV / SUB zeroing, then the same three on IMUL with no divider.
+measurement            param ins        c1        c2   cycles
+DIV r32 +reload            0   1        338      2706    37.00
+  reload only (32)         0   1         53       137     1.31
+IDIV r32 +reload           0   1        386      3138    43.00
+DIV r32 chain              0   4       1225     10697    37.00
+DIV r32 +reload MOV        0   1        338      2706    37.00
+DIV r32 +reload SUB        0   1        338      2706    37.00
+IDIV r32 +reload MOV       0   1        386      3138    43.00
+DIV r16 +reload            0   1        210      1554    21.00
+DIV r16 +reload MOV        0   1        210      1554    21.00
+DIV r8 +reload             0   1        146       978    13.00
+DIV r8 +reload MOV         0   1        146       978    13.00
+DIV r8 +MOV AX only        0   1        145       977    13.00
+IMUL r32 + XOR r,r         0   2         82       402     2.50
+IMUL r32 + MOV r,0         0   2         54       131     0.60
+IMUL r32 + SUB r,r         0   2         82       402     2.50
+=== E. taken branches by target, and an alternating branch ===
+Templates 32 bytes, preambles 32 or none; min of 16 trials is already warmed.
+measurement            param ins        c1        c2   cycles
+JMP short                  0   4        174      1198     4.00
+JCXZ taken                 0   4        173      1197     4.00
+LOOP (taken)               0   4        205      1485     5.00
+JMP short, aligned         0   4        168      1192     4.00
+JMP over 6, same half      0   4        168      1192     4.00
+JMP over 14 next half      0   2         57       185     1.00
+JMP over 30 next line      0   1         49       113     1.00
+JCXZ over14 next half      0   2         71       199     1.00
+JCXZ over30 next line      0   1         63       127     1.00
+LOOP over30 next line      0   1         64       128     1.00
+OR + JZ taken              0   8        375      2935     5.00
+OR + JNZ not taken         0   8        119       631     1.00
+INC/TEST/JZ alt T,NT       0   4        135       775     2.50
+INC/TEST/JZ always T       0   4        247      1783     6.00
+INC/TEST/JNZ never T       0   4        103       487     1.50
+=== F. PUSH mem and POP mem at every 4-byte offset of a line ===
+param = offset from the 32-aligned LINE; add CS*16 mod 32 for the true offset.
+measurement            param ins        c1        c2   cycles
+PUSH mem@off + ADD SP      0   1         75       363     4.50
+PUSH mem@off + ADD SP      4   1         75       363     4.50
+PUSH mem@off + ADD SP      8   1         75       363     4.50
+PUSH mem@off + ADD SP     12   1         75       363     4.50
+PUSH mem@off + ADD SP     16   1         75       363     4.50
+PUSH mem@off + ADD SP     20   1         75       363     4.50
+PUSH mem@off + ADD SP     24   1         75       363     4.50
+PUSH mem@off + ADD SP     28   1         75       363     4.50
+SUB SP + POP mem @off      0   1         67       259     3.00
+SUB SP + POP mem @off      4   1         67       259     3.00
+SUB SP + POP mem @off      8   1         67       259     3.00
+SUB SP + POP mem @off     12   1         67       259     3.00
+SUB SP + POP mem @off     16   1         67       259     3.00
+SUB SP + POP mem @off     20   1         67       259     3.00
+SUB SP + POP mem @off     24   1         67       259     3.00
+SUB SP + POP mem @off     28   1         67       259     3.00
+=== G. table 2-2 empty cycle 4: the body minus one element ===
+dot body read 5.00 on disk 5 against the model 3.00.
+measurement            param ins        c1        c2   cycles
+dot body, no CMP/Jcc       0   1         85       405     5.00
+dot body + CMP             0   1         92       476     6.00
+dot body, one IMUL         0   1         77       333     4.00
+dot body, no IMUL          0   1         60       188     2.00
+dot body, no loads         0   1         77       333     4.00
+dot body, no ADD ECX       0   1         80       348     4.18
+dot body, no acc ADDs      0   1         77       333     4.00
+=== H. the x87 rows left ===
+FRNDINT with an FPU consumer against a store consumer; FSCALE, FINCSTP, r80 pops.
+measurement            param ins        c1        c2   cycles
+FRNDINT x4                 0   4        302      2094     7.00
+FLD r64+FRNDINT+pop        0   1        148       724     9.00
+FLD+FRNDINT+FADD+pop       0   1        172       940    12.00
+FLD+FRNDINT+FADD+st        1   1        190      1086    14.00
+FLD+FRNDINT+FST m+pop      1   1        175       943    12.00
+FSCALE x4                  0   4        302      2094     7.00
+FSCALE + FXCH              0   4        169       681     2.00
+FINCSTP + FCOM st1         0   1        201      1185    15.37
+FINCSTP + FXCH st1         0   1        209      1041    13.00
+FINCSTP + FLD1 + pop       0   1        222      1374    18.00
+FLD r80 + FSTP st1         0   1        122       506     6.00
+2 FLD r80 + 2 FSTP         0   2        162       866     5.50
+2 FLD r80,FXCH,2 pop       0   2        163       867     5.50
+FLD r64 + FADDP            0   1        107       363     4.00
+=== J. INS and OUTS through port 80h: bus-bound, the intercept is the entry ===
+measurement            param ins        c1        c2   cycles
+MOV SI,CX only             0   1         54       118     1.00
+MOV SI + OUTSB             0   1       1100     10100   140.62
+MOV DI + INSB              0   1        408      3449    47.51
+MOV SI,CX + REP OUTSB      1   1       1127     10302   143.35
+MOV SI,CX + REP OUTSB      2   1       2218     20042   278.50
+MOV SI,CX + REP OUTSB      4   1       4443     40266   559.73
+MOV SI,CX + REP OUTSB      8   1       8997     80768  1121.42
+MOV DI,CX + REP INSB       1   1        454      3862    53.25
+MOV DI,CX + REP INSB       2   1        863      7756   107.70
+MOV DI,CX + REP INSB       4   1       1748     15464   214.31
+MOV DI,CX + REP INSB       8   1       3452     30903   428.92
+=== I. MSR 82h, the Array Access Register ===
+RDMSR 82h plain           : FAULT vector 0D
+RDMSR 82h, CR0.CD+NW set  : FAULT vector 0D
+WRMSR 82h <- 0            : FAULT vector 0D
+RDMSR 82h after the write : FAULT vector 0D
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+Section A pairs are the finding; the anchors in section 0 must agree with disks 1, 4, 5 and 6.
+done.

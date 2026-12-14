@@ -33,7 +33,7 @@
 #endif
 
 /* Configuration values. */
-#define GFXCARD_MAX  2
+#define GFXCARD_MAX  4
 #define SERIAL_MAX   8
 #define PARALLEL_MAX 4
 #define SCREEN_RES_X 640
@@ -147,6 +147,8 @@ extern "C" {
 #endif
 
 /* Global variables. */
+struct monitor_t;
+
 extern int dump_on_exit;          /* (O) dump regs on exit */
 extern int start_in_fullscreen;   /* (O) start in fullscreen */
 extern int start_fast_forward;    /* (O) start in fast forward mode */
@@ -169,14 +171,15 @@ extern uint8_t  instru_enabled;
 extern uint64_t instru_run_ms;
 #endif
 
-#define window_x monitor_settings[0].mon_window_x
-#define window_y monitor_settings[0].mon_window_y
-#define window_w monitor_settings[0].mon_window_w
-#define window_h monitor_settings[0].mon_window_h
+#define window_x monitor_primary_settings.mon_window_x
+#define window_y monitor_primary_settings.mon_window_y
+#define window_w monitor_primary_settings.mon_window_w
+#define window_h monitor_primary_settings.mon_window_h
 extern int      inhibit_multimedia_keys;    /* (G) Inhibit multimedia keys on Windows. */
 extern int      window_remember;
 extern int      vid_resize;                 /* (C) allow resizing */
 extern int      invert_display;             /* (C) invert the display */
+extern int      disable_doubling;           /* (C) disable pixel and line doubling */
 extern int      suppress_overscan;          /* (C) suppress overscans */
 extern int      lang_id;                    /* (G) language id */
 extern int      scale;                      /* (C) screen scale factor */
@@ -210,7 +213,6 @@ extern int      mcamem_type[];              /* (C) enable MCA mem cards */
 extern int      isamem_type[];              /* (C) enable ISA mem cards */
 extern int      isarom_type[];              /* (C) enable ISA ROM cards */
 extern int      isartc_type;                /* (C) enable ISA RTC card */
-extern int      sound_is_float;             /* (C) sound uses FP values */
 extern char     sound_input_dev_name[512];  /* (C) name of sound input device */
 extern int      sound_input_enabled;        /* (C) enable sound input */
 extern int      sound_sample_rate;          /* (C) sound output sample rate */
@@ -220,6 +222,7 @@ extern int      powervr_enabled;            /* (C) video option */
 extern int      ibm8514_standalone_enabled; /* (C) video option */
 extern int      xga_standalone_enabled;     /* (C) video option */
 extern int      da2_standalone_enabled;     /* (C) video option */
+extern int      pc98_wab_enabled;           /* (C) video option */
 extern uint32_t mem_size;                   /* (C) memory size (Installed on system board) */
 extern uint32_t isa_mem_size;               /* (C) memory size (ISA Memory Cards) */
 extern int      cpu;                        /* (C) cpu type */
@@ -304,10 +307,15 @@ extern void (*pclog_hook)(const char *line);
 extern void always_log(const char *fmt, ...) __attribute__ ((format (printf, 1, 2)));
 extern void fatal(const char *fmt, ...) __attribute__ ((noreturn, format (printf, 1, 2)));
 extern void warning(const char *fmt, ...) __attribute__ ((format (printf, 1, 2)));
-extern void set_screen_size(int x, int y);
-extern void set_screen_size_monitor(int x, int y, int monitor_index);
+
+/* Keep the callable logging ABI, but omit diagnostic argument evaluation in
+   release callers. The logger implementation still supplies the no-op symbols. */
+#if defined(RELEASE_BUILD) && !defined(PCLOG_IMPLEMENTATION) && !defined(pclog) && !defined(pclog_ex)
+#    define pclog(...)    ((void) 0)
+#    define pclog_ex(...) ((void) 0)
+#endif
+extern void set_screen_size_monitor(int x, int y, struct monitor_t *monitor);
 extern void reset_screen_size(void);
-extern void reset_screen_size_monitor(int monitor_index);
 extern void set_screen_size_natural(void);
 extern int  pc_init_roms(void);
 extern int  pc_init_modules(void);
@@ -320,10 +328,11 @@ extern void pc_full_speed(void);
 extern void pc_speed_changed(void);
 extern void pc_send_cad(void);
 extern void pc_send_cae(void);
+extern void pc_send_underscore(void);
 extern void pc_send_cab(void);
 extern void pc_run(void);
 extern void pc_start(void);
-extern void pc_onesec(void);
+extern void pc_speed_tick(void);
 #ifdef _WIN32
 extern void pc_debug_console(void);
 #endif

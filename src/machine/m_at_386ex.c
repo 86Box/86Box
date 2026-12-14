@@ -384,31 +384,31 @@ static const device_config_t ts3x00_config[] = {
     // clang-format off
     {
         .name        = "jp1",
-        .description = "JP1: Manufacturing Mode",
+        .description = "JP1: Manufacturing mode",
         .type        = CONFIG_BINARY,
         .default_int = 0
     },
     {
         .name        = "jp2",
-        .description = "JP2: Redirect Console to COM2",
+        .description = "JP2: Redirect console to COM2",
         .type        = CONFIG_BINARY,
         .default_int = 1
     },
     {
         .name        = "jp3",
-        .description = "JP3: Enable Flash Write",
+        .description = "JP3: Enable flash write",
         .type        = CONFIG_BINARY,
         .default_int = 1
     },
     {
         .name        = "jp4",
-        .description = "JP4: Reduced Clock Rate",
+        .description = "JP4: Reduced clock rate",
         .type        = CONFIG_BINARY,
         .default_int = 0
     },
     {
         .name        = "jp5",
-        .description = "JP5: User Jumper",
+        .description = "JP5: User jumper",
         .type        = CONFIG_BINARY,
         .default_int = 0
     },

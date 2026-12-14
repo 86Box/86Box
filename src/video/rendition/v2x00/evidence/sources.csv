@@ -1,0 +1,8 @@
+source_id,kind,name,chip,provenance,handling
+SPEC,chip_spec,V2200 Technical Specifications RevB January 1998,V2200,Technical specification,Primary V2200 hardware document
+REND-CSIM,historical_software,1997 WINSPD3D CSIM,software and V2x00 analog,Archival simulator source,Proprietary reference for external analysis
+UC-CORPUS,microcode,66 observed ELF32 big-endian UC files,V1000/V2x00,Archived driver microcode,Read-only header metadata
+86BOX,project,86Box upstream master,86Box,https://github.com/86Box/86Box,Upstream integration API and coding style
+PATENTS,patents,Rendition patent cross-reference,Rendition family,"Google Patents, Justia",Design disclosure not proof of shipped silicon
+VERITE-3D32,reference_site,Vérité historical research reference site,V1000/V2x00,https://verite.3d32.org/,Unverified archival reference
+XORG-ID,public_driver_inventory,X.Org Rendition V2000/V2100/V2200 device list,V2000/V2100/V2200,https://www.calel.net/pci-devices/xorg-device-list.html,"Supports reported PCI 1163:2000 identity only, not accurate board revision or capabilities"

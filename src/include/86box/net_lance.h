@@ -38,6 +38,7 @@ typedef struct lance_t {
     uint16_t   tx_md[4];
     uint16_t   rx_md[4];
     uint32_t   dma_limit; /* highest address the board can master to */
+    uint8_t   *local_ram; /* optional 64 KiB of dual-ported board RAM */
     pc_timer_t tx_timer;
     netcard_t *card;
 } lance_t;
@@ -45,6 +46,7 @@ typedef struct lance_t {
 /* Generic Am7990. The board that instantiates it wires the ports itself. */
 extern const device_t lance_device;
 
+extern void     lance_init_state(lance_t *dev, int irq);
 extern void     lance_reset(void *priv);
 extern uint16_t lance_rdp_read(uint16_t addr, void *priv);
 extern void     lance_rdp_write(uint16_t addr, uint16_t val, void *priv);
@@ -58,5 +60,6 @@ extern int  lance_get_irq_gate(void *priv);
 
 /* VAXmate onboard controller: Am7990 at 0C60, IRQ10, NICSR at 0C68. */
 extern const device_t lance_vaxmate_device;
+extern const device_t de202_device;
 
 #endif /*NET_LANCE_H*/

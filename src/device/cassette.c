@@ -32,10 +32,12 @@
 #include "cpu.h"
 #include <86box/machine.h>
 #include <86box/plat.h>
+#include <86box/fat_image.h>
 #include <86box/ui.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
 #include <86box/cassette.h>
+#include <86box/media.h>
 
 // #include <lib/console.h>
 
@@ -228,6 +230,81 @@ pc_cas_set_fname(pc_cassette_t *cas, char *fname)
 
     return 0;
 }
+
+int
+cassette_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    char fn[MAX_IMAGE_PATH_LEN] = { 0 };
+
+    if (left_out)
+        *left_out = 0;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        cassette_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    /* Build the new name first: path may be cassette_fname itself. */
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    pc_cas_set_fname(cassette, NULL);
+    memcpy(cassette_fname, fn, sizeof(cassette_fname));
+    cassette_ui_writeprot = !!wp;
+    pc_cas_set_fname(cassette, cassette_fname);
+
+    media_changed(MEDIA_CASSETTE, id);
+
+    return FAT_IMAGE_OK;
+}
+
+void
+cassette_eject(const uint8_t id)
+{
+    pc_cas_set_fname(cassette, NULL);
+    memset(cassette_fname, 0, sizeof(cassette_fname));
+
+    media_changed(MEDIA_CASSETTE, id);
+}
+
+static int
+cassette_media_is_present(UNUSED(const uint8_t id))
+{
+    return cassette != NULL;
+}
+
+static int
+cassette_media_is_empty(UNUSED(const uint8_t id))
+{
+    return (cassette == NULL) || (cassette->fname == NULL);
+}
+
+static int
+cassette_media_is_write_protected(UNUSED(const uint8_t id))
+{
+    return cassette_ui_writeprot;
+}
+
+static const char *
+cassette_media_get_path(UNUSED(const uint8_t id))
+{
+    return cassette_fname;
+}
+
+const media_ops_t cassette_media_ops = {
+    .count              = 1,
+    .is_present         = cassette_media_is_present,
+    .is_empty           = cassette_media_is_empty,
+    .is_write_protected = cassette_media_is_write_protected,
+    .get_path           = cassette_media_get_path,
+    .mount              = cassette_mount,
+    .eject              = cassette_eject,
+    .reload             = NULL,
+};
 
 static void
 pc_cas_reset(pc_cassette_t *cas)

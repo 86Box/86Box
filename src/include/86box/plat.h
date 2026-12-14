@@ -162,6 +162,8 @@ extern "C" {
 #endif
 
 /* Global variables residing in the platform module. */
+struct monitor_t;
+
 extern int          dopause;       /* system is paused */
 extern int          mouse_capture; /* mouse is captured in app */
 extern volatile int is_quit;       /* system exit requested */
@@ -208,8 +210,8 @@ extern void     plat_delay_ms(uint32_t count);
 extern void     plat_mouse_capture(int on);
 extern int      plat_vidapi(const char *name);
 extern char    *plat_vidapi_name(int api);
-extern void     plat_resize(int x, int y, int monitor_index);
-extern void     plat_resize_request(int x, int y, int monitor_index);
+extern void     plat_resize(int x, int y, struct monitor_t *monitor);
+extern void     plat_resize_request(int x, int y, struct monitor_t *monitor);
 extern int      plat_language_code(char *langcode);
 extern void     plat_language_code_r(int id, char *outbuf, int len);
 /* The language code of the UI as it is shown: the one chosen, or the host's for the system language. */
@@ -237,27 +239,6 @@ extern void do_stop(void);
 /* Power off. */
 extern void plat_power_off(void);
 
-/* Platform-specific device support. */
-extern void cassette_mount(char *fn, uint8_t wp);
-extern void cassette_eject(void);
-extern void cartridge_mount(uint8_t id, char *fn, uint8_t wp);
-extern void cartridge_eject(uint8_t id);
-extern void floppy_mount(uint8_t id, char *fn, uint8_t wp);
-extern void floppy_eject(uint8_t id);
-extern void cdrom_mount(uint8_t id, char *fn);
-extern void plat_cdrom_ui_update(uint8_t id, uint8_t reload);
-extern void rdisk_eject(uint8_t id);
-extern void rdisk_mount(uint8_t id, char *fn, uint8_t wp);
-extern void rdisk_reload(uint8_t id);
-extern void mo_eject(uint8_t id);
-extern void mo_mount(uint8_t id, char *fn, uint8_t wp);
-extern void mo_reload(uint8_t id);
-extern void tape_eject(uint8_t id);
-extern void tape_mount(uint8_t id, char *fn, uint8_t wp);
-extern void tape_reload(uint8_t id);
-extern void md_eject(uint8_t id);
-extern void md_mount(uint8_t id, char *fn, uint8_t wp);
-extern void md_reload(uint8_t id);
 extern int     plat_is_block_device(const char *path);
 extern int64_t plat_get_block_device_size(const char *path);
 

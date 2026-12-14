@@ -404,6 +404,12 @@ rep_string(ir_data_t *ir, int is_stos, int shift, uint32_t op_32, uint32_t op_pc
     uint32_t cycle_limit = (is386 && cpu_use_dynarec) ? 1000 : 100;
     uint32_t elem_cycles = is_stos ? (is486 ? 4 : 5) : (is486 ? 3 : 4);
 
+    /*The AMD-K5 pays 4 or 5 cycles an element by the count's low bit
+      (x86_ops_rep_timing.h), which one figure for every element cannot
+      give, so its REP op runs in the interpreter*/
+    if (is_k5)
+        return 0;
+
     if (!is_stos) {
         seg_offset = (uint32_t) ((uintptr_t) op_ea_seg - (uintptr_t) &cpu_state);
         if (seg_offset > 0xfff)

@@ -91,6 +91,7 @@ rage128_ppll_commit(rage128_t *dev)
 
 static double rage128_xpll_hz(const rage128_t *dev);
 static double rage128_mpll_hz(const rage128_t *dev);
+static double rage128_pciclk_hz(const rage128_t *dev);
 
 /* PPLL reference input, chosen by PPLL_REF_DIV_SRC: 0 = XTALIN,
    1 = MPllClk/2, 2 = XPllClk/2 (RRG: PPLL_REF_DIV, p. 3-89 / PDF 107).
@@ -112,9 +113,11 @@ rage128_ppll_ref_hz(const rage128_t *dev)
 
 /* PPLL VCO: PPllClk = N * PPLL_REF / M, with M = PPLL_REF_DIV [9:0] and
    N = PPLL_FBx_DIV [10:0] of the selected divider set. The guide says a
-   divider stops below M = 2 or N = 4 (RRG: PPLL_REF_DIV, p. 3-89 /
-   PDF 107; RRG: PPLL_DIV_0, p. 3-90 / PDF 108); the code clamps to those
-   minimums instead. The caller picks the set: CLOCK_CNTL_INDEX
+   divider stops operating below M = 2 or N = 4 (RRG: PPLL_REF_DIV,
+   p. 3-89 / PDF 107; RRG: PPLL_DIV_0, p. 3-90 / PDF 108) and gives no
+   output rate for the PLL then, so a stopped divider reads as a stopped
+   clock, rate 0. The same holds when the selected reference is itself a
+   stopped XPLL or MPLL. The caller picks the set: CLOCK_CNTL_INDEX
    PPLL_DIV_SEL in extended modes, GENMO_WT VGA_CKSEL in VGA modes
    (RRG: PPLL_DIV_0, p. 3-91 / PDF 109). */
 static double
@@ -124,10 +127,8 @@ rage128_ppll_vco_hz(const rage128_t *dev, int sel)
     uint32_t m   = dev->ppll_work[0] & RAGE128_PPLL_REF_DIV_MASK;
     uint32_t n   = div & RAGE128_PPLL_FB_DIV_MASK;
 
-    if (m < 2)
-        m = 2;
-    if (n < 4)
-        n = 4;
+    if (m < 2 || n < 4)
+        return 0.0;
     return rage128_ppll_ref_hz(dev) * (double) n / (double) m;
 }
 
@@ -136,13 +137,16 @@ rage128_dot_clock_hz(const rage128_t *dev)
 {
     int      sel;
     uint32_t div;
+    uint32_t src = dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & RAGE128_VCLK_SRC_SEL_MASK;
+    double   src_hz;
 
     /* VCLK_SRC_SEL picks the pixel clock source: 0 = PCICLK (its reset
        value), 1 = the PCLK pin, 2 = BYTE_CLK, 3 = PPllClk (RRG:
-       VCLK_ECP_CNTL, p. 3-95 / PDF 113). Only the PPLL is modeled; for
-       the other sources the reference oscillator rate is returned so the
-       timings stay usable until a mode set selects the PPLL. */
-    if ((dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & RAGE128_VCLK_SRC_SEL_MASK) != RAGE128_VCLK_SRC_PPLL)
+       VCLK_ECP_CNTL, p. 3-95 / PDF 113). The PCLK pin and BYTE_CLK carry
+       board clocks that no document gives a rate for; for them the
+       reference oscillator rate is returned so the timings stay usable
+       (modeled). */
+    if (src != RAGE128_VCLK_SRC_PCICLK && src != RAGE128_VCLK_SRC_PPLL)
         return dev->ref_freq_hz;
 
     if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
@@ -150,8 +154,13 @@ rage128_dot_clock_hz(const rage128_t *dev)
     else
         sel = (dev->svga.miscout >> 2) & 3; /* GENMO_WT VGA_CKSEL [3:2] */
 
-    div = dev->ppll_work[1 + sel];
-    return rage128_ppll_vco_hz(dev, sel) / rage128_ppll_post_div[(div >> RAGE128_PPLL_POST_DIV_SHIFT) & 7];
+    /* The selected set's post divider divides the mux output, not the
+       PPLL alone: "VCLK = VCLK_SRC/2" and so on (RRG: PPLL_DIV_0,
+       p. 3-90 / PDF 108), so it applies to PCICLK as well. PCICLK is the
+       same bus clock the XCLK and MCLK muxes take. */
+    src_hz = (src == RAGE128_VCLK_SRC_PCICLK) ? rage128_pciclk_hz(dev) : rage128_ppll_vco_hz(dev, sel);
+    div    = dev->ppll_work[1 + sel];
+    return src_hz / rage128_ppll_post_div[(div >> RAGE128_PPLL_POST_DIV_SHIFT) & 7];
 }
 
 /* DAC_MASK acts only in VGA modes and has no effect in VESA or extended
@@ -170,8 +179,10 @@ rage128_dac_mask_apply(rage128_t *dev)
 
 /* XPLL and MPLL: PllClk = 2 * N * Xtalin / M. The two share M,
    X_MPLL_REF_DIV [7:0]; N is XPLL_FB_DIV [15:8] or MPLL_FB_DIV [23:16].
-   The guide gives a minimum of 2 for each divider (RRG:
-   X_MPLL_REF_FB_DIV, p. 3-98 / PDF 116), and the code clamps to it. */
+   Each divider must be at least 2, "otherwise divider stops operating"
+   (RRG: X_MPLL_REF_FB_DIV, p. 3-98 / PDF 116). The guide gives no output
+   rate for the PLL then, so a stopped divider reads as a stopped clock,
+   rate 0, and so does every clock taken from that PLL. */
 static double
 rage128_xpll_hz(const rage128_t *dev)
 {
@@ -179,10 +190,8 @@ rage128_xpll_hz(const rage128_t *dev)
     uint32_t m = r & 0xff;
     uint32_t n = (r >> 8) & 0xff;
 
-    if (m < 2)
-        m = 2;
-    if (n < 2)
-        n = 2;
+    if (m < 2 || n < 2)
+        return 0.0;
     return 2.0 * dev->ref_freq_hz * (double) n / (double) m;
 }
 
@@ -193,10 +202,8 @@ rage128_mpll_hz(const rage128_t *dev)
     uint32_t m = r & 0xff;
     uint32_t n = (r >> 16) & 0xff;
 
-    if (m < 2)
-        m = 2;
-    if (n < 2)
-        n = 2;
+    if (m < 2 || n < 2)
+        return 0.0;
     return 2.0 * dev->ref_freq_hz * (double) n / (double) m;
 }
 
@@ -292,16 +299,59 @@ rage128_htotal_multiplier(const rage128_t *dev, int line_dots, int vga_mode, int
     return 1.0 + xtra / (double) line_dots;
 }
 
+/* YCLK, the memory controller's 2x clock, chosen by
+   XCLK_CNTL.YCLK_SRC_SEL [7:4]: 0 = inverted PCICLK (the same rate),
+   1 to 4 = XPllClk divided by 1, 2, 4 or 8 (RRG: XCLK_CNTL, p. 3-101 /
+   PDF 119). The other codes select the HCLK0 or HCLK1 pins, the XDLL0
+   clock, or a stopped clock, as for XCLK; all of them read as stopped. */
+static double
+rage128_yclk_hz(const rage128_t *dev)
+{
+    switch ((dev->pll_regs[RAGE128_PLL_XCLK_CNTL] >> 4) & 0xf) {
+        case 0:
+            return rage128_pciclk_hz(dev);
+        case 1:
+            return rage128_xpll_hz(dev);
+        case 2:
+            return rage128_xpll_hz(dev) / 2.0;
+        case 3:
+            return rage128_xpll_hz(dev) / 4.0;
+        case 4:
+            return rage128_xpll_hz(dev) / 8.0;
+        default:
+            return 0.0;
+    }
+}
+
 /* Rate of the clock TEST_DEBUG_MUX.TEST_DEBUG_CLK [12:8] puts on the
-   test mux (RRG: TEST_DEBUG_MUX, p. 3-133 / PDF 151). The modeled codes
-   are 0x01 Xtalin, 0x02 PPllClk/2, 0x03 the PPLL reference divider
-   output, 0x05 and 0x06 PPllClk, 0x0b XPllClk, 0x0c XPllClk/2, 0x0f
-   XCLK, 0x13 MPllClk, 0x14 MPllClk/2 and 0x16 MCLK. Any other code
-   returns 0, the same as the guide's code 0, "no clock, output 0". */
+   test mux (RRG: TEST_DEBUG_MUX, p. 3-133 / PDF 151). Each code the
+   guide lists gets the rate of the clock it names, worked out from the
+   modeled PLL dividers and clock selects.
+
+   The three feedback divider taps (0x04 PPLL, 0x0e XPLL, 0x15 MPLL)
+   read the rate of the matching reference divider output. The guide
+   does not state this; it is modeled on a locked PLL, whose phase
+   detector holds the feedback divider output at the frequency of the
+   reference divider output. A divider set below its minimum stops
+   (RRG: PPLL_REF_DIV, p. 3-89 / PDF 107; RRG: PPLL_DIV_0, p. 3-90 /
+   PDF 108; RRG: X_MPLL_REF_FB_DIV, p. 3-98 / PDF 116), so these taps,
+   and the reference divider tap 0x0d, read no clock when their own
+   reference or feedback divider is stopped.
+
+   Codes with no documented rate read as no clock, the same as the
+   guide's code 0, "no clock, output 0": 0x09 PCLK, the display word
+   clock (no document gives pixels per word), 0x11 and 0x12, the DLL
+   test clocks, 0x1a X1CLK and 0x1b X2CLK, the AGP interface clocks,
+   0x1c BCLK, the host interface clock, 0x1d to 0x1f, the capture and
+   panel clocks, and the unlisted codes 0x07 and 0x08. */
 static double
 rage128_test_clock_hz(const rage128_t *dev)
 {
     uint32_t m;
+    uint32_t n;
+    uint32_t src;
+    int      ecp_div;
+    int      vclk_set;
     int      sel      = (dev->test_debug_mux >> RAGE128_TEST_DEBUG_CLK_SHIFT) & 0x1f;
     int      ppll_sel = (dev->clock_cntl_index >> RAGE128_PPLL_DIV_SEL_SHIFT) & 3;
 
@@ -314,23 +364,73 @@ rage128_test_clock_hz(const rage128_t *dev)
             return dev->ref_freq_hz;
         case 0x02:
             return rage128_ppll_vco_hz(dev, ppll_sel) / 2.0;
-        case 0x03:
+        case 0x03: /* PPLL reference divider output: the divider stops
+                      below 2 */
             m = dev->ppll_work[0] & RAGE128_PPLL_REF_DIV_MASK;
-            return rage128_ppll_ref_hz(dev) / (double) ((m < 2) ? 2 : m);
+            if (m < 2)
+                return 0.0;
+            return rage128_ppll_ref_hz(dev) / (double) m;
+        case 0x04: /* PPLL feedback divider output: reference divider
+                      at least 2, feedback divider of the selected set
+                      at least 4 */
+            m = dev->ppll_work[0] & RAGE128_PPLL_REF_DIV_MASK;
+            n = dev->ppll_work[1 + ppll_sel] & RAGE128_PPLL_FB_DIV_MASK;
+            if (m < 2 || n < 4)
+                return 0.0;
+            return rage128_ppll_ref_hz(dev) / (double) m;
         case 0x05:
         case 0x06:
             return rage128_ppll_vco_hz(dev, ppll_sel);
+        case 0x0a: /* ECP, the overlay and scaler clock: VCLK divided by
+                      1, 2 or 4 for ECP_DIV 0 to 2 (RRG: VCLK_ECP_CNTL,
+                      p. 3-95 / PDF 113). The guide gives no rate for
+                      ECP_DIV 3, for VCLK from the PCLK pin or BYTE_CLK,
+                      or for the reserved post divider code 5 (RRG:
+                      PPLL_DIV_0, p. 3-90 / PDF 108); those read as no
+                      clock. */
+            ecp_div = (dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] >> RAGE128_ECP_DIV_SHIFT) & 3;
+            src     = dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & RAGE128_VCLK_SRC_SEL_MASK;
+            /* the divider set VCLK runs through, picked as for the
+               pixel clock */
+            vclk_set = (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+                ? (dev->clock_cntl_index >> RAGE128_PPLL_DIV_SEL_SHIFT) & 3
+                : (dev->svga.miscout >> 2) & 3;
+            if (ecp_div == 3
+                || (src != RAGE128_VCLK_SRC_PCICLK && src != RAGE128_VCLK_SRC_PPLL)
+                || ((dev->ppll_work[1 + vclk_set] >> RAGE128_PPLL_POST_DIV_SHIFT) & 7) == 5)
+                return 0.0;
+            return rage128_dot_clock_hz(dev) / (double) (1 << ecp_div);
         case 0x0b:
             return rage128_xpll_hz(dev);
         case 0x0c:
             return rage128_xpll_hz(dev) / 2.0;
+        case 0x0d: /* XPLL and MPLL reference divider output: Xtalin over
+                      the shared divider X_MPLL_REF_DIV */
+        case 0x0e: /* XPLL feedback divider output, XPLL_FB_DIV [15:8] */
+        case 0x15: /* MPLL feedback divider output, MPLL_FB_DIV [23:16] */
+            m = dev->pll_regs[RAGE128_PLL_X_MPLL_REF_FB_DIV] & 0xff;
+            n = (dev->pll_regs[RAGE128_PLL_X_MPLL_REF_FB_DIV] >> ((sel == 0x0e) ? 8 : 16)) & 0xff;
+            if (m < 2 || (sel != 0x0d && n < 2))
+                return 0.0;
+            return dev->ref_freq_hz / (double) m;
         case 0x0f: /* XCLK: source/divider selected by XCLK_CNTL. */
             return rage128_xclk_hz(dev);
+        case 0x10: /* YCLK: source/divider selected by XCLK_CNTL. */
+            return rage128_yclk_hz(dev);
         case 0x13:
             return rage128_mpll_hz(dev);
         case 0x14:
             return rage128_mpll_hz(dev) / 2.0;
         case 0x16: /* MCLK: source/divider selected by MCLK_CNTL. */
+            return rage128_mclk_hz(dev);
+        case 0x17: /* GCP, the 2D engine clock */
+        case 0x18: /* RCP, the register read/write clock */
+        case 0x19: /* PIPE3D_CP, the 3D engine clock */
+            /* Each is MCLK, gated off when its block is idle unless the
+               matching FORCE_GCP, FORCE_RCP or FORCE_PIPE3D_CP bit of
+               MCLK_CNTL holds it on (RRG: MCLK_CNTL, p. 3-103 / PDF 121;
+               RRG: MCLK_CNTL, p. 3-104 / PDF 122). The gating is not
+               modeled; the tap runs at MCLK. */
             return rage128_mclk_hz(dev);
         default:
             return 0.0;
@@ -518,6 +618,17 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
                from MPllClk or XPllClk. */
             if ((dev->ppll_work[0] >> RAGE128_PPLL_REF_DIV_SRC_SHIFT) & RAGE128_PPLL_REF_DIV_SRC_MASK)
                 rage128_recalctimings_apply(dev);
+            return;
+        case RAGE128_PLL_PPLL_CNTL:
+        case RAGE128_PLL_XPLL_CNTL:
+        case RAGE128_PLL_MPLL_CNTL:
+            /* Bits 7:2 of the three PLL macro controls are reserved (RRG:
+               PPLL_CNTL, p. 3-88 / PDF 106; RRG: XPLL_CNTL, pp. 3-98-3-99 /
+               PDF 116-117; RRG: MPLL_CNTL, p. 3-102 / PDF 120). A Rage 128
+               GL card reads bits 5:3 back as 0 after ones are written, so
+               those bits are not stored. Bits 2, 6 and 7 have no measured
+               readback and keep what is written. */
+            dev->pll_regs[idx] = merged & ~0x00000038u;
             return;
         default:
             dev->pll_regs[idx] = merged;
@@ -1259,6 +1370,7 @@ rage128_render_16bpp_fast(svga_t *svga)
                 else if (pw)
                     dev->conv_transient++;
                 else if (dev->conv_mismatch++ < 8) {
+#ifndef RELEASE_BUILD
                     uint32_t nd = 0, x0 = count, x1 = 0;
 
                     for (uint32_t x = 0; x < count; x++)
@@ -1270,6 +1382,7 @@ rage128_render_16bpp_fast(svga_t *svga)
                         }
                     pclog("RAGE128 conv16: MISMATCH row=%d base=%08x diff=%u x=%u..%u\n",
                           svga->displine, base, nd, x0, x1);
+#endif
                 }
             } else
                 dev->conv_rows_win++;
@@ -1351,7 +1464,7 @@ rage128_overscan_apply(rage128_t *dev, svga_t *svga)
 
     if ((svga->monitor->mon_overscan_x != (int) (left + right))
         || (svga->monitor->mon_overscan_y != (int) (top + bottom)))
-        video_force_resize_set_monitor(1, svga->monitor_index);
+        video_force_resize_set_monitor(1, svga->monitor);
 
     svga->monitor->mon_overscan_x = (int) (left + right);
     svga->monitor->mon_overscan_y = (int) (top + bottom);
@@ -2261,9 +2374,9 @@ rage128_recalctimings(svga_t *svga)
            with GENMO_WT VGA_CKSEL picking the divider set (RRG:
            PPLL_DIV_0, p. 3-91 / PDF 109; RRG: VCLK_ECP_CNTL, p. 3-95 /
            PDF 113); rage128_dot_clock_hz decodes that in VGA mode. With
-           any other source (PCICLK after reset) the core's standard VGA
-           clocks stay. Only the pixel clock is replaced; the geometry
-           stays the core's. */
+           any other source (PCICLK after reset), or a PPLL with a stopped
+           divider (modeled), the core's standard VGA clocks stay. Only
+           the pixel clock is replaced; the geometry stays the core's. */
         if ((dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & RAGE128_VCLK_SRC_SEL_MASK)
             == RAGE128_VCLK_SRC_PPLL) {
             dot_hz = rage128_dot_clock_hz(dev);
@@ -2390,7 +2503,10 @@ rage128_recalctimings(svga_t *svga)
     dev->scanout_hazard      = 1; /* conservative until the next vsync check */
     dev->scanout_idle_frames = 0;
 
-    /* Pixel clock. */
+    /* Pixel clock. A PPLL with a stopped divider gives no pixel clock;
+       the guide does not say what the CRTC does then. The timings fall
+       back to the reference oscillator rate so the line timer keeps a
+       usable period (modeled). */
     dot_hz = rage128_dot_clock_hz(dev);
     if (dot_hz < 1000000.0)
         dot_hz = dev->ref_freq_hz;
@@ -2486,7 +2602,7 @@ rage128_recalctimings(svga_t *svga)
        above). Setting hdisp to 640 also keeps the svga core's own
        320-to-640 handling from switching to its lowres renderers. */
     dev->render_hdbl_base = NULL;
-    if ((svga->hdisp == 320) && (svga->dispend >= 400)
+    if (!disable_doubling && (svga->hdisp == 320) && (svga->dispend >= 400)
         && (svga->render != svga_render_blank)) {
         dev->render_hdbl_base = svga->render;
         svga->render          = rage128_render_hdbl;
@@ -2600,7 +2716,7 @@ rage128_hwcursor_draw(svga_t *svga, int displine)
     uint32_t   col1   = makecol32((dev->cur_clr1 >> 16) & 0xff,
                                   (dev->cur_clr1 >> 8) & 0xff,
                                   dev->cur_clr1 & 0xff);
-    uint32_t  *line   = buffer32->line[displine] + svga->x_add;
+    uint32_t  *line   = svga->monitor->target_buffer->line[displine] + svga->x_add;
     int        offset = svga->hwcursor_latch.x - svga->hwcursor_latch.xoff;
     int        sh     = rage128_hdbl_shift(dev);
 
@@ -3191,7 +3307,17 @@ rage128_display_reset(rage128_t *dev)
     dev->pll_regs[RAGE128_PLL_XPLL_CNTL]    = 0x0000cc03;
     dev->pll_regs[RAGE128_PLL_XDLL_CNTL]    = 0x000b000b;
     dev->pll_regs[RAGE128_PLL_MPLL_CNTL]    = 0x0000cc03;
-    dev->pll_regs[RAGE128_PLL_AGP_PLL_CNTL] = 0x7a770000;
+    /* AGP_PLL_CNTL differs by chip. The Pro's per-field defaults compose
+       to 0x7a770000 (RRG: AGP_PLL_CNTL, p. 3-104 / PDF 122). The GL has
+       no X4 clock skew field, bits 31:28 being reserved, and lists
+       APLL_PUMP_GAIN as 1 (VR/GL RRM: AGP_PLL_CNTL, p. 3-28 / PDF 48);
+       the RAGE 128 VR/GL Rev A22 Errata, item 3, says that power-on gain
+       is not optimal and is corrected in the A23 revision. A Rage 128 GL
+       card reads 0x0c770000 after power-on, gain 2, and the GL boards
+       take that value. */
+    dev->pll_regs[RAGE128_PLL_AGP_PLL_CNTL] = (dev->pci_device_id == RAGE128_PCI_DEVICE_RE)
+        ? 0x0c770000
+        : 0x7a770000;
     dev->pll_regs[RAGE128_PLL_FCP_CNTL]     = 0x00000404;
     dev->pll_regs[RAGE128_PLL_TEST_CNTL]    = 0x00000200 & 0x00ffffff;
     dev->pll_test_count_base                = 0;

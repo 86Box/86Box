@@ -909,5 +909,6 @@ const device_t st506_at_wd1003_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = NULL,
+    .short_name    = "WD1003-WAH"
 };

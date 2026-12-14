@@ -4,8 +4,7 @@
  *          PC systems and compatibles from 1981 through fairly recent
  *          system designs based on the PCI bus.
  *
- *          Emulation of the AMD Am7990 LANCE Ethernet controller in
- *          the 16-bit byte-swapped bus mode used by the DEC VAXmate.
+ *          Emulation of the AMD Am7990 LANCE Ethernet controller.
  *
  *          Register map (VAXmate TRM Vol.1, Table 13-1):
  *            0x0C60 (alias 0x0C64)  16-bit  RDP - register data port
@@ -69,9 +68,7 @@
 #define CSR0_BABL 0x4000
 #define CSR0_ERR  0x8000
 
-/* CSR3 bits (VAXmate: BSWP = 1). ACON/BCON describe the address and byte
-   control modes; this model always drives the 16-bit bus in the VAXmate
-   wiring, so they are decoded but have no effect. */
+/* ACON/BCON select electrical bus signals handled by the board wiring. */
 #define CSR3_BSWP 0x0004
 #define CSR3_ACON 0x0002
 #define CSR3_BCON 0x0001
@@ -80,7 +77,9 @@
 #define MODE_DRX  0x0001
 #define MODE_DTX  0x0002
 #define MODE_LOOP 0x0004
-#define MODE_DTCR 0x0008 /* CRC comes from the host; this model always appends the FCS itself. */
+#define MODE_DTCR 0x0008
+#define MODE_COLL 0x0010
+#define MODE_INTL 0x0040
 #define MODE_PROM 0x8000
 
 /* Transmit message descriptor word 1 */
@@ -92,12 +91,13 @@
 /* Transmit message descriptor word 3 */
 #define TMD3_BUFF 0x8000
 #define TMD3_UFLO 0x4000
+#define TMD3_RTRY 0x0400
 
 /* Receive message descriptor word 1 */
 #define RMD1_ENP  0x0100
 #define RMD1_STP  0x0200
 #define RMD1_BUFF 0x0400
-#define RMD1_CRC  0x0800 /* Decoded but never set: the model computes the FCS itself. */
+#define RMD1_CRC  0x0800
 #define RMD1_OFLO 0x1000
 #define RMD1_FRAM 0x2000 /* Same: frames always contain a whole number of bytes. */
 #define RMD1_ERR  0x4000
@@ -157,7 +157,8 @@ lance_update_irq(lance_t *dev)
     lance_irq_line(dev);
 }
 
-/* The byte lanes of the 16-bit bus are swapped on the VAXmate (CSR3 BSWP). */
+/* The VAXmate's DMA bus swaps byte lanes for descriptors as well as data.
+   The DE202 uses the normal LANCE BSWP behavior on packet data only. */
 static void
 lance_bswap(uint8_t *buf, int len)
 {
@@ -190,25 +191,30 @@ lance_dma_check(lance_t *dev, uint32_t addr, int len)
 }
 
 static void
-lance_dma_read(lance_t *dev, uint32_t addr, uint8_t *buf, int len)
+lance_dma_read(lance_t *dev, uint32_t addr, uint8_t *buf, int len, int packet)
 {
-    if (!lance_dma_check(dev, addr, len)) {
+    if (dev->local_ram) {
+        /* The board only wires the low 16 LANCE address lines to RAM. */
+        uint32_t offset = addr & 0xffff;
+        size_t first = MIN((size_t) len, 0x10000 - offset);
+        memcpy(buf, dev->local_ram + offset, first);
+        memcpy(buf + first, dev->local_ram, len - first);
+    } else if (!lance_dma_check(dev, addr, len)) {
         memset(buf, 0x00, len);
         return;
-    }
+    } else
+        dma_bm_read(addr, buf, len, 2);
 
-    dma_bm_read(addr, buf, len, 2);
-
-    if (dev->csr[3] & CSR3_BSWP)
+    if ((dev->csr[3] & CSR3_BSWP) && (packet || !dev->local_ram))
         lance_bswap(buf, len);
 }
 
 static void
-lance_dma_write(lance_t *dev, uint32_t addr, const uint8_t *buf, int len)
+lance_dma_write(lance_t *dev, uint32_t addr, const uint8_t *buf, int len, int packet)
 {
     uint8_t tmp[LANCE_BUF_MAX];
 
-    if (!lance_dma_check(dev, addr, len))
+    if (!dev->local_ram && !lance_dma_check(dev, addr, len))
         return;
 
     if (len > (int) sizeof(tmp))
@@ -216,10 +222,16 @@ lance_dma_write(lance_t *dev, uint32_t addr, const uint8_t *buf, int len)
 
     memcpy(tmp, buf, len);
 
-    if (dev->csr[3] & CSR3_BSWP)
+    if ((dev->csr[3] & CSR3_BSWP) && (packet || !dev->local_ram))
         lance_bswap(tmp, len);
 
-    dma_bm_write(addr, tmp, len, 2);
+    if (dev->local_ram) {
+        uint32_t offset = addr & 0xffff;
+        size_t first = MIN((size_t) len, 0x10000 - offset);
+        memcpy(dev->local_ram + offset, tmp, first);
+        memcpy(dev->local_ram, tmp + first, len - first);
+    } else
+        dma_bm_write(addr, tmp, len, 2);
 }
 
 /* Single entry point for ring descriptors: the slot must be inside
@@ -238,7 +250,7 @@ lance_ring_entry(lance_t *dev, const char *tag, uint32_t base, uint8_t mask,
     }
 
     a = base + ((uint32_t) pos << 3);
-    if ((a >= dev->dma_limit) || ((a + 8u) > dev->dma_limit)) {
+    if (!dev->local_ram && ((a >= dev->dma_limit) || ((a + 8u) > dev->dma_limit))) {
         lance_log("[LANCE] %s: entry %u at %06X outside the %06X window\n",
                   tag, pos, a, dev->dma_limit);
         dev->csr[0] |= CSR0_MERR | CSR0_ERR;
@@ -256,7 +268,7 @@ lance_md_read(lance_t *dev, uint32_t addr)
 {
     uint8_t b[2];
 
-    lance_dma_read(dev, addr, b, 2);
+    lance_dma_read(dev, addr, b, 2, 0);
 
     return (uint16_t) (b[0] | (b[1] << 8));
 }
@@ -269,7 +281,7 @@ lance_md_write(lance_t *dev, uint32_t addr, uint16_t val)
     b[0] = (uint8_t) (val & 0xff);
     b[1] = (uint8_t) (val >> 8);
 
-    lance_dma_write(dev, addr, b, 2);
+    lance_dma_write(dev, addr, b, 2, 0);
 }
 
 static uint32_t
@@ -318,7 +330,7 @@ lance_init_block(lance_t *dev)
     dev->init_addr = ((uint32_t) dev->csr[1] | ((uint32_t) dev->csr[2] << 16)) & INIT_ADDR_MASK;
 
     memset(ib, 0x00, sizeof(ib));
-    lance_dma_read(dev, dev->init_addr, ib, sizeof(ib));
+    lance_dma_read(dev, dev->init_addr, ib, sizeof(ib), 0);
 
     dev->mode = (uint16_t) (ib[0] | (ib[1] << 8));
 
@@ -359,7 +371,7 @@ lance_init_block(lance_t *dev)
     dev->csr[0] |= CSR0_IDON;
 }
 
-static int  lance_receive(lance_t *dev, uint8_t *buf, int length);
+static int  lance_receive(lance_t *dev, const uint8_t *buf, int length, int loopback);
 static void lance_rx_complete(lance_t *dev, int result);
 static void lance_tx_poll(void *priv);
 
@@ -427,7 +439,7 @@ lance_transmit(lance_t *dev)
                       dev->tx_md[0], dev->tx_md[1],
                       lance_md_addr(dev->tx_md[0], dev->tx_md[1]), copy);
             lance_dma_read(dev, lance_md_addr(dev->tx_md[0], dev->tx_md[1]),
-                           &buf[length], copy);
+                           &buf[length], copy, 1);
         }
         length += copy;
 
@@ -498,8 +510,17 @@ lance_transmit(lance_t *dev)
 
     sent = (length > 1518) ? 1518 : length;
 
-    if (sent >= 14) {
-        if (!(dev->mode & MODE_LOOP) && (dev->card != NULL)) {
+    if (dev->mode & MODE_LOOP) {
+        if ((dev->mode & (MODE_INTL | MODE_COLL)) == (MODE_INTL | MODE_COLL)) {
+            dev->tx_md[3] |= TMD3_RTRY;
+            dev->csr[0] &= (uint16_t) ~CSR0_TXON;
+            lance_tx_complete(dev, -1);
+        } else {
+            lance_rx_complete(dev, lance_receive(dev, buf, sent, 1));
+            lance_tx_complete(dev, sent);
+        }
+    } else if (sent >= 14) {
+        if (dev->card != NULL) {
             network_tx(dev->card, buf, sent);
             lance_log("[LANCE] tx %d bytes\n", sent);
         }
@@ -526,8 +547,11 @@ lance_tx_poll(void *priv)
 
     dev->tx_md[1] = lance_md_read(dev, ring_address | 2);
 
-    if (!(dev->tx_md[1] & TMD1_OWN))
+    if (!(dev->tx_md[1] & TMD1_OWN)) {
+        /* A transmit demand expedites polling. It is optional. */
+        timer_set_delay_u64(&dev->tx_timer, 1600 * TIMER_USEC);
         return;
+    }
 
     if (!(dev->tx_md[1] & TMD1_STP)) {
         /* Descriptor does not start a packet: release it. */
@@ -557,12 +581,13 @@ lance_crc32(const uint8_t *p, int length)
 }
 
 static int
-lance_receive(lance_t *dev, uint8_t *buf, int length)
+lance_receive(lance_t *dev, const uint8_t *buf, int length, int loopback)
 {
     uint8_t  frame[LANCE_BUF_MAX + 4];
     uint32_t ring_address;
     uint32_t fcs;
     int      offset = 0;
+    int      bad_crc = 0;
 
     if (!(dev->csr[0] & CSR0_RXON) || (dev->mode & MODE_DRX))
         return -1;
@@ -571,32 +596,34 @@ lance_receive(lance_t *dev, uint8_t *buf, int length)
     if (length > 1518)
         return -1;
 
-    /* Too short to be a real frame even once padded. */
-    if (length < 40)
+    if (length < (loopback ? 14 : 40))
         return -1;
 
     /* The backend hands over the frame without the Ethernet pad. On the wire
        the transmitter pads it to 60 bytes, so outside loopback the LANCE
        never sees anything shorter than 64 bytes including the FCS. */
     memcpy(frame, buf, length);
-    if (length < 60) {
+    if (!loopback && length < 60) {
         memset(&frame[length], 0x00, 60 - length);
         length = 60;
     }
-    buf = frame;
-
-    if (!lance_address_filter(dev, buf, length))
+    if (!lance_address_filter(dev, frame, length))
         return -1;
 
     /* The real chip writes the FCS into the buffer too and counts it in MCNT. */
-    fcs = lance_crc32(buf, length);
-    lance_log("[LANCE] rx %d bytes fcs=%08x\n", length, fcs);
-    frame[length + 0] = (uint8_t) (fcs >> 0);
-    frame[length + 1] = (uint8_t) (fcs >> 8);
-    frame[length + 2] = (uint8_t) (fcs >> 16);
-    frame[length + 3] = (uint8_t) (fcs >> 24);
-    buf               = frame;
-    length += 4;
+    if (loopback && (dev->mode & MODE_DTCR)) {
+        if (length < 18)
+            return -1;
+        /* A valid frame including its own FCS has a fixed CRC residue. */
+        bad_crc = lance_crc32(frame, length) != 0x2144df1c;
+    } else {
+        fcs = lance_crc32(frame, length);
+        lance_log("[LANCE] rx %d bytes fcs=%08x\n", length, fcs);
+        frame[length++] = (uint8_t) (fcs >> 0);
+        frame[length++] = (uint8_t) (fcs >> 8);
+        frame[length++] = (uint8_t) (fcs >> 16);
+        frame[length++] = (uint8_t) (fcs >> 24);
+    }
 
     if (!lance_ring_entry(dev, "rx", dev->rx_ring_base, dev->rx_ring_mask,
                           dev->rx_ring_pos, &ring_address))
@@ -626,7 +653,7 @@ lance_receive(lance_t *dev, uint8_t *buf, int length)
 
         if (count > 0)
             lance_dma_write(dev, lance_md_addr(dev->rx_md[0], dev->rx_md[1]),
-                            &buf[offset], count);
+                            &frame[offset], count, 1);
         offset += count;
 
         dev->rx_md[1] &= (uint16_t) ~RMD1_OWN;
@@ -657,8 +684,11 @@ lance_receive(lance_t *dev, uint8_t *buf, int length)
         }
     }
 
-    if (offset == length)
+    if (offset == length) {
         dev->rx_md[1] |= RMD1_ENP;
+        if (bad_crc)
+            dev->rx_md[1] |= RMD1_ERR | RMD1_CRC;
+    }
 
     return offset;
 }
@@ -701,7 +731,10 @@ lance_rx(void *card_drv, uint8_t *buf, int length)
     lance_t *dev = (lance_t *) card_drv;
     int      result;
 
-    result = lance_receive(dev, buf, length);
+    if (dev->mode & MODE_LOOP)
+        return 1;
+
+    result = lance_receive(dev, buf, length, 0);
     lance_rx_complete(dev, result);
 
     /* Network layer contract: zero means "could not take this frame", the
@@ -729,6 +762,11 @@ lance_csr_read(lance_t *dev, int reg)
                 ret = 0x0000;
             else
                 ret = dev->csr[3];
+            break;
+
+        case 1:
+        case 2:
+            ret = (dev->csr[0] & CSR0_STOP) ? dev->csr[reg] : 0x0000;
             break;
 
         case 0x58:
@@ -776,7 +814,14 @@ lance_csr_write(lance_t *dev, int reg, uint16_t val)
             /* Status bits are cleared by writing 1 (TRM: IDON/TINT/RINT/MERR/MISS/CERR/BABL/ERR). */
             dev->csr[0] &= (uint16_t) ~(val & (CSR0_IDON | CSR0_TINT | CSR0_RINT | CSR0_MERR | CSR0_MISS | CSR0_CERR | CSR0_BABL | CSR0_ERR));
 
-            if (val & CSR0_STRT) {
+            if ((val & CSR0_INIT) && !(dev->csr[0] & CSR0_INIT)) {
+                /* Drivers may issue INIT and STRT in the same write. Read
+                   MODE from the initialization block before starting. */
+                dev->csr[0] &= (uint16_t) ~CSR0_STOP;
+                dev->csr[0] |= CSR0_INIT;
+                lance_init_block(dev);
+            }
+            if ((val & CSR0_STRT) && !(dev->csr[0] & CSR0_STRT)) {
                 /* STRT must read back as 1 (VAXmate polls bit 1 at F6BA9).
                    INIT is only cleared by STOP or reset, so a started chip
                    reads 0x33 (INIT|STRT|TXON|RXON); the NetWare driver
@@ -793,15 +838,6 @@ lance_csr_write(lance_t *dev, int reg, uint16_t val)
                     dev->csr[0] |= CSR0_TXON;
                 timer_set_delay_u64(&dev->tx_timer, 20 * TIMER_USEC);
             }
-            if ((val & CSR0_INIT) && !(dev->csr[0] & CSR0_INIT)) {
-                /* Setting INIT (or STRT) also clears STOP, TRM 1.9.2. Only the
-                   0 -> 1 transition starts the procedure: the driver writes
-                   CSR0 back with INIT still set to acknowledge IDON. */
-                dev->csr[0] &= (uint16_t) ~CSR0_STOP;
-                dev->csr[0] |= CSR0_INIT;
-                dev->init_addr = ((uint32_t) dev->csr[1] | ((uint32_t) dev->csr[2] << 16)) & INIT_ADDR_MASK;
-                lance_init_block(dev);
-            }
             if (!(dev->csr[0] & CSR0_STOP))
                 dev->csr[0] |= (uint16_t) (val & CSR0_INEA);
 
@@ -811,7 +847,8 @@ lance_csr_write(lance_t *dev, int reg, uint16_t val)
 
         case 1:
         case 2:
-            dev->csr[reg] = val;
+            if (dev->csr[0] & CSR0_STOP)
+                dev->csr[reg] = val & ((reg == 1) ? 0xfffe : 0x00ff);
             break;
 
         case 3:
@@ -898,6 +935,15 @@ lance_reset(void *priv)
     picintc(1 << dev->irq_num);
 }
 
+void
+lance_init_state(lance_t *dev, int irq)
+{
+    dev->irq_num = irq;
+    dev->dma_limit = 0x01000000;
+    timer_add(&dev->tx_timer, lance_tx_poll, dev, 0);
+    lance_reset(dev);
+}
+
 static void *
 lance_init(const device_t *info)
 {
@@ -912,10 +958,6 @@ lance_init(const device_t *info)
 
     /* Defaults; the board that instantiates the chip overrides these. */
     dev->base      = LANCE_BASE;
-    dev->irq_num   = LANCE_IRQ;
-    /* The LANCE drives 24 address lines, so an ISA board can master the
-       whole 16 MB space; the VAXmate narrows this to 1 MB. */
-    dev->dma_limit = 0x01000000;
     dev->mac[0]  = 0x08;
     dev->mac[1]  = 0x00;
     dev->mac[2]  = 0x2b;
@@ -923,8 +965,7 @@ lance_init(const device_t *info)
     dev->mac[4]  = 0x34;
     dev->mac[5]  = 0x56;
 
-    timer_add(&dev->tx_timer, lance_tx_poll, dev, 0);
-    lance_reset(dev);
+    lance_init_state(dev, LANCE_IRQ);
 
     return dev;
 }

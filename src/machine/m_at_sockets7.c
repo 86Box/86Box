@@ -651,12 +651,16 @@ machine_at_delhi3_init(const machine_t *model)
     pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
     pci_register_slot(0x13, PCI_CARD_NORMAL,      1, 2, 3, 4);
     pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
 
     device_add(&via_mvp3_device);
     device_add(&via_vt82c596a_device);
     device_add_params(&w83877_device, (void *) (W83877TF | W83877_250));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
 
     if ((sound_card_current[0] == SOUND_INTERNAL) && machine_get_snd_device(machine))
         device_add(machine_get_snd_device(machine));
@@ -872,7 +876,7 @@ static const device_config_t in530_config[] = {
 	*/
     {
         .name           = "boot_logo",
-        .description    = "Boot Logo",
+        .description    = "Boot logo",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 1,
@@ -964,7 +968,7 @@ machine_at_in530_init(const machine_t *model)
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
     pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
-    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       1, 2, 3, 4);
     /* Physical FR520 / IN530 PCI topology verified with PCITool:
          device 09h - PCI slot 1
          device 0Ah - PCI slot 2
@@ -1011,12 +1015,12 @@ machine_at_compaqms_init(const machine_t *model)
 
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE,     1, 2, 3, 4);
+    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       1, 0, 0, 0);
+    pci_register_slot(0x0A, PCI_CARD_SOUND,           4, 0, 0, 0);
     pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
-    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       0, 0, 0, 0);
-    pci_register_slot(0x09, PCI_CARD_NORMAL,          1, 2, 3, 4);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,          2, 3, 4, 1);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,          3, 4, 1, 2);
-    pci_register_slot(0x0C, PCI_CARD_SOUND,           4, 1, 2, 3); /* guess */
+    pci_register_slot(0x03, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,          2, 3, 4, 1);
 
     device_add(&sis_530_device);
     device_add(&it8661f_device); /* Compatible with the real SiS 6801 */
@@ -1157,12 +1161,12 @@ machine_at_aptiva2187_init(const machine_t *model)
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE,     1, 2, 3, 5);
     pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
-    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,       1, 2, 3, 4);
     pci_register_slot(0x09, PCI_CARD_NORMAL,          1, 2, 3, 4);
     pci_register_slot(0x0A, PCI_CARD_NORMAL,          2, 3, 4, 1);
-    pci_register_slot(0x0F, PCI_CARD_NORMAL,          1, 2, 3, 4);
-    pci_register_slot(0x0C, PCI_CARD_NORMAL,          4, 1, 2, 3);
     pci_register_slot(0x0B, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    pci_register_slot(0x0F, PCI_CARD_SOUND,           1, 2, 3, 4);
 
     device_add(&sis_530_device);
     device_add(&it8661f_device); /* guess */
@@ -1199,7 +1203,7 @@ machine_at_5sg100_init(const machine_t *model)
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
-    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,   0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
 
     device_add(&sis_5591_1997_device);
     device_add_params(&w83877_device, (void *) (W83877TF | W83877_3F0));

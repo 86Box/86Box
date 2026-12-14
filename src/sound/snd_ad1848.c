@@ -30,6 +30,7 @@
 #include <86box/sound.h>
 #include <86box/snd_ad1848.h>
 #include <86box/plat_fallthrough.h>
+#include <86box/filters.h>
 
 #define CS4231 0x80
 #define CS4232 0x02
@@ -107,6 +108,60 @@ ad1848_updatevolmask(ad1848_t *ad1848)
     ad1848_log("AD1848: updatevolmask(%02X)\n", ad1848->wave_vol_mask);
 }
 
+double low_fir_ad1848_coef[SB16_NCoef];
+
+static __inline double
+sinc(double x)
+{
+    return sin(M_PI * x) / (M_PI * x);
+}
+
+static void
+recalc_ad1848_filter(const int playback_freq, void *priv)
+{
+    ad1848_t *ad1848 = (ad1848_t *) priv;
+
+    /* The DAC's interpolation filter, as far as it reaches below half the playback rate (the host rate follows
+       the playback rate). Fitted to the datasheet plots: the AD1848K is flat up to 0.46 Fs and 5 dB down at
+       0.49 Fs; the CS4231A starts to fall at 0.40 Fs and is 2.5 dB down at 0.45 Fs and 8.6 dB at 0.49 Fs, a
+       gentler slope that takes a shorter window. */
+    const int    is_ad1848 = (ad1848->type == AD1848_TYPE_DEFAULT);
+    const double fC        = is_ad1848 ? 0.485 : 0.4725;
+    const int    taps      = is_ad1848 ? SB16_NCoef : 35;
+    const int    first     = (SB16_NCoef - taps) / 2;
+    int          n;
+
+    (void) playback_freq;
+
+    for (n = 0; n < SB16_NCoef; n++) {
+        const int k = n - first;
+
+        if ((k < 0) || (k >= taps)) {
+            low_fir_ad1848_coef[n] = 0.0;
+            continue;
+        }
+
+        /* Blackman window */
+        const double w = 0.42 - (0.5 * cos((2.0 * k * M_PI) / (double) (taps - 1))) +
+                     (0.08 * cos((4.0 * k * M_PI) / (double) (taps - 1)));
+        /* Sinc filter */
+        const double h = sinc(2.0 * fC * ((double) n - ((double) (SB16_NCoef - 1) / 2.0)));
+
+        /* Create windowed-sinc filter */
+        low_fir_ad1848_coef[n] = w * h;
+    }
+
+    low_fir_ad1848_coef[(SB16_NCoef - 1) / 2] = 1.0;
+
+    double gain = 0.0;
+    for (n = 0; n < SB16_NCoef; n++)
+        gain += low_fir_ad1848_coef[n];
+
+    /* Normalise filter, to produce unity gain */
+    for (n = 0; n < SB16_NCoef; n++)
+        low_fir_ad1848_coef[n] /= gain;
+}
+
 static double
 ad1848_get_default_freq(ad1848_t *ad1848)
 {
@@ -142,6 +197,7 @@ ad1848_get_default_freq(ad1848_t *ad1848)
             break;
     }
 
+    recalc_ad1848_filter(freq, ad1848);
     ad1848_log("AD1848: Frequency %f through default path\n", freq);
 
     return freq;
@@ -223,6 +279,7 @@ ad1848_updatefreq(ad1848_t *ad1848)
                     break;
             }
 
+            recalc_ad1848_filter(freq, ad1848);
             ad1848_log("AD1848: Frequency %f through CS4236B+ path\n", freq);
         } else if (ad1848->regs[22] & 0x80) {
             const uint8_t set = (ad1848->regs[22] >> 1) & 0x3f;
@@ -242,6 +299,7 @@ ad1848_updatefreq(ad1848_t *ad1848)
                     break;
             }
 
+            recalc_ad1848_filter(freq, ad1848);
             ad1848_log("AD1848: Frequency %f through CS4232+ path\n", freq);
         } else
             freq = ad1848_get_default_freq(ad1848);
@@ -251,6 +309,7 @@ ad1848_updatefreq(ad1848_t *ad1848)
         else {
             uint32_t pcs = (ad1848->regs[8] & 1) ? 16934400.0 : 24576000.0;
             freq = pcs / (16 * (48+ad1848->regs[29]));
+            recalc_ad1848_filter(freq, ad1848);
         }
         rec_freq = ad1848_get_default_rec_freq(ad1848);
     } else
@@ -262,6 +321,17 @@ ad1848_updatefreq(ad1848_t *ad1848)
         ad1848->rec_freq        = (int) trunc(rec_freq);
         ad1848->rec_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq));
     }
+
+    /* Drivers set the rate before they start playback, so that the source
+       runs at it from the first sample on. */
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
+}
+
+void
+ad1848_set_source(ad1848_t *ad1848, void *src)
+{
+    ad1848->src = src;
+    sound_source_set_rate(ad1848->src, (double) ad1848->freq);
 }
 
 uint8_t
@@ -723,7 +793,9 @@ ad1848_speed_changed(ad1848_t *ad1848)
 void
 ad1848_update(ad1848_t *ad1848)
 {
-    for (; ad1848->pos < sound_pos_global; ad1848->pos++) {
+    const int clk = SOUND_CLOCK(ad1848->clock, sound_pos_global);
+
+    for (; ad1848->pos < clk; ad1848->pos++) {
         ad1848->buffer[ad1848->pos * 2]     = ad1848->out_l;
         ad1848->buffer[ad1848->pos * 2 + 1] = ad1848->out_r;
     }
@@ -1396,6 +1468,35 @@ ad1848_filter_cd_audio(int channel, double *buffer, void *priv)
 
     c       = ((*buffer) * volume) / 65536.0;
     *buffer = c;
+}
+
+/* An analog input's gain into the output mix (I2/I3, I4/I5, or the CS4231's
+   and OPTi 930's line I18/I19), at CD audio's scale: 1.0 is 0 dB, 0 when
+   muted or when the chip lacks that input. */
+void
+ad1848_get_input_gain(const ad1848_t *ad1848, int channel, double *l, double *r)
+{
+    *l = *r = 0.0;
+
+    if ((channel != AD1848_AUX1) && (channel != AD1848_AUX2) && (channel != AD1848_LINE_IN))
+        return;
+    if ((channel == AD1848_LINE_IN) && (ad1848->type < AD1848_TYPE_CS4231) && (ad1848->type != AD1848_TYPE_OPTI930))
+        return;
+
+    if (!(ad1848->regs[channel] & 0x80))
+        *l = ad1848_vols_5bits_aux_gain[ad1848->regs[channel] & 0x1f] / 65536.0;
+    if (!(ad1848->regs[channel + 1] & 0x80))
+        *r = ad1848_vols_5bits_aux_gain[ad1848->regs[channel + 1] & 0x1f] / 65536.0;
+}
+
+/* The line in through the input the board wires it to (line_reg), for the
+   boards' line monitor callbacks. */
+void
+ad1848_line_gain(void *priv, double *l, double *r)
+{
+    const ad1848_t *ad1848 = (const ad1848_t *) priv;
+
+    ad1848_get_input_gain(ad1848, ad1848->line_reg, l, r);
 }
 
 void

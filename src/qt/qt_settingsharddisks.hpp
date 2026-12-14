@@ -1,6 +1,7 @@
 #ifndef QT_SETTINGSHARDDISKS_HPP
 #define QT_SETTINGSHARDDISKS_HPP
 
+#include <QModelIndex>
 #include <QWidget>
 
 namespace Ui {
@@ -43,10 +44,16 @@ private:
     Ui::SettingsHarddisks *ui;
     void                   enableCurrentlySelectedChannel();
     void                   populateAudioProfiles();
-    void                   addRow(QAbstractItemModel *model, void *priv);
+    void                   repopulateSpeeds(int bus, int channel, uint32_t preferredSpeed, bool updateSelectedRow);
+    class QCheckBox       *checkBoxSafeWrites = nullptr;
+    void                   addRow(void *priv, int slot);
     void                   addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskDialog &dlg);
+    QModelIndex            currentDisk() const;
+    QList<QModelIndex>     disks() const;
+    void                   updateAddButtons();
 
-    int                    org_rows = 0;
+    class QStandardItemModel *model    = nullptr;
+    int                       org_rows = 0;
 
     SettingsCompleter     *scSpeed;
 };

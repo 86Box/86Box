@@ -29,6 +29,7 @@ extern "C" {
 #include <86box/86box.h>
 }
 
+
 PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::PreferencesGeneral)
@@ -64,7 +65,7 @@ PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     ui->radioButtonDark->setChecked(color_scheme == 2);
 
 #ifndef HAS_COLOR_SCHEME_HINT
-    /* Qt can only switch color schemes on its own from 6.8 on */
+    /* Qt can't switch color schemes on its own on this platform and version */
     ui->groupBoxColorScheme->setHidden(true);
 #endif
 }
@@ -89,7 +90,7 @@ QString
 PreferencesGeneral::styleDisplayName(const QString &style)
 {
     if (!style.compare("windows11", Qt::CaseInsensitive))
-        return tr("Windows 11");
+        return QStringLiteral("Windows 11");
     if (!style.compare("windowsvista", Qt::CaseInsensitive))
         return tr("Windows Native");
     if (!style.compare("windows", Qt::CaseInsensitive))

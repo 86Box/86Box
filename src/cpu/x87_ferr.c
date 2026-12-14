@@ -102,7 +102,7 @@ x87_ferr_assert(void)
     if ((cr0 & 0x20) || fpu_ignne || fpu_ferr || (fpu_type == FPU_8087) || (fpu_type == FPU_80187))
         return;
     fpu_ferr = 1;
-    picint(1 << 13);
+    picint(1 << fpu_irq);
 }
 
 /* ES cleared (FNCLEX, FNINIT, FNSAVE, or an environment or control word

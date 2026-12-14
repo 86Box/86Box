@@ -53,6 +53,10 @@
 #include <86box/video.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_opl3_nuked.h>
+#include <86box/snd_worker.h>
+
+/* How often the emulation thread lets the worker render up to now. */
+#define OPL3_ADVANCE_US 1000.0
 
 #if OPL3_WF_TABLE_RUNTIME
 
@@ -1847,6 +1851,14 @@ nuked_opl3_timer_2(void *priv)
 }
 
 static void
+nuked_opl3_drv_set_clock(void *priv, const int *clock)
+{
+    nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
+
+    dev->clock = clock;
+}
+
+static void
 nuked_opl3_drv_set_do_cycles(void *priv, int8_t do_cycles)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
@@ -1857,44 +1869,86 @@ nuked_opl3_drv_set_do_cycles(void *priv, int8_t do_cycles)
         dev->flags &= ~FLAG_CYCLES;
 }
 
+static int
+nuked_opl3_drv_clock(const nuked_opl3_drv_t *dev)
+{
+    if (dev->clock != NULL)
+        return *dev->clock;
+
+    return dev->is_48k ? sound_pos_global : music_pos_global;
+}
+
+/* Renders samples [from, to) of the block. */
+static void
+nuked_opl3_drv_render(void *priv, const int from, const int to)
+{
+    nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
+
+    if (dev->is_48k)
+        OPL3_GenerateResampledStream(&dev->opl, &dev->buffer[from * 2], to - from);
+    else
+        OPL3_GenerateStream(&dev->opl, &dev->buffer[from * 2], to - from);
+
+    for (int c = from; c < to; c++) {
+        dev->buffer[c * 2] /= 2;
+        dev->buffer[(c * 2) + 1] /= 2;
+    }
+}
+
+/* The register address an address port write selects, as
+   nuked_opl3_write_addr() and the write handler decode it, with a given NEW
+   bit. */
+static uint16_t
+nuked_opl3_drv_decode(const nuked_opl3_drv_t *dev, const uint16_t port, const uint8_t val, const uint8_t newm)
+{
+    uint16_t addr = val;
+
+    if ((port & 0x0002) && ((addr == 0x0005) || newm))
+        addr |= 0x0100;
+
+    return (dev->flags & FLAG_OPL3) ? (addr & 0x01ff) : (addr & 0x00ff);
+}
+
+/* Worker accesses: an address port write (the port), or a data write (the
+   value only, with this bit). */
+#define OPL3_APPLY_DATA 0x10000
+
+/* An access to the core, on the worker. */
+static void
+nuked_opl3_drv_apply(void *priv, const uint32_t addr, const uint8_t val)
+{
+    nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
+
+    if (addr & OPL3_APPLY_DATA) {
+        OPL3_WriteRegBuffered(&dev->opl, dev->worker_port, val);
+        if (dev->worker_port == 0x105)
+            dev->opl.newm = val & 0x01;
+    } else {
+        dev->worker_port = nuked_opl3_write_addr(&dev->opl, (uint16_t) addr, val) & 0x01ff;
+
+        if (!(dev->flags & FLAG_OPL3))
+            dev->worker_port &= 0x00ff;
+    }
+}
+
 static int32_t *
 nuked_opl3_drv_update(void *priv)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
 
-    if (dev->pos >= music_pos_global)
-        return dev->buffer;
-
-    OPL3_GenerateStream(&dev->opl,
-                        &dev->buffer[dev->pos * 2],
-                        music_pos_global - dev->pos);
-
-    for (; dev->pos < music_pos_global; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
+    snd_worker_sync(dev->worker, nuked_opl3_drv_clock(dev));
 
     return dev->buffer;
 }
 
-static int32_t *
-nuked_opl3_drv_update_48k(void *priv)
+/* Lets the worker render up to now while the guest doesn't touch the chip. */
+static void
+nuked_opl3_drv_advance(void *priv)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
 
-    if (dev->pos >= sound_pos_global)
-        return dev->buffer;
-
-    OPL3_GenerateResampledStream(&dev->opl,
-                                 &dev->buffer[dev->pos * 2],
-                                 sound_pos_global - dev->pos);
-
-    for (; dev->pos < sound_pos_global; dev->pos++) {
-        dev->buffer[dev->pos * 2] /= 2;
-        dev->buffer[(dev->pos * 2) + 1] /= 2;
-    }
-
-    return dev->buffer;
+    snd_worker_advance(dev->worker, nuked_opl3_drv_clock(dev));
+    timer_on_auto(&dev->advance_timer, OPL3_ADVANCE_US);
 }
 
 static uint8_t
@@ -1904,8 +1958,6 @@ nuked_opl3_drv_read(uint16_t port, void *priv)
 
     if (dev->flags & FLAG_CYCLES)
         cycles -= ((int) (isa_timing * 8));
-
-    dev->update(dev);
 
     uint8_t ret = 0xff;
 
@@ -1925,10 +1977,8 @@ nuked_opl3_drv_write(uint16_t port, uint8_t val, void *priv)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
 
-    dev->update(dev);
-
     if ((port & 0x0001) == 0x0001) {
-        OPL3_WriteRegBuffered(&dev->opl, dev->port, val);
+        snd_worker_write(dev->worker, nuked_opl3_drv_clock(dev), OPL3_APPLY_DATA, val);
 
         switch (dev->port) {
             case 0x002: // Timer 1
@@ -1954,17 +2004,17 @@ nuked_opl3_drv_write(uint16_t port, uint8_t val, void *priv)
                 break;
 
             case 0x105:
-                dev->opl.newm = val & 0x01;
+                dev->newm = val & 0x01;
                 break;
 
             default:
                 break;
         }
     } else {
-        dev->port = nuked_opl3_write_addr(&dev->opl, port, val) & 0x01ff;
-
-        if (!(dev->flags & FLAG_OPL3))
-            dev->port &= 0x00ff;
+        /* The emulation thread's decoding is for the timers; the worker
+           decodes for the core, with the core's NEW bit at that sample. */
+        dev->port = nuked_opl3_drv_decode(dev, port, val, dev->newm);
+        snd_worker_write(dev->worker, nuked_opl3_drv_clock(dev), port, val);
     }
 }
 
@@ -1973,7 +2023,7 @@ nuked_opl3_drv_reset_buffer(void *priv)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
 
-    dev->pos = 0;
+    snd_worker_reset(dev->worker);
 }
 
 static void
@@ -1981,6 +2031,7 @@ nuked_opl3_drv_close(void *priv)
 {
     nuked_opl3_drv_t *dev = (nuked_opl3_drv_t *) priv;
 
+    snd_worker_close(dev->worker);
     free(dev);
 }
 
@@ -1998,16 +2049,17 @@ nuked_opl3_drv_init(const device_t *info)
     dev->is_cs       = !!(info->local & FM_CRYSTAL);
 
     // Initialize the NukedOPL3 object.
-    if (dev->is_48k) {
-        dev->update      = nuked_opl3_drv_update_48k;
+    if (dev->is_48k)
         OPL3_Reset(&dev->opl, FREQ_48000);
-    } else {
-        dev->update      = nuked_opl3_drv_update;
+    else
         OPL3_Reset(&dev->opl, FREQ_49716);
-    }
 
     timer_add(&dev->timers[0], nuked_opl3_timer_1, dev, 0);
     timer_add(&dev->timers[1], nuked_opl3_timer_2, dev, 0);
+
+    dev->worker = snd_worker_create(dev, nuked_opl3_drv_render, nuked_opl3_drv_apply);
+    timer_add(&dev->advance_timer, nuked_opl3_drv_advance, dev, 0);
+    timer_on_auto(&dev->advance_timer, OPL3_ADVANCE_US);
 
     return dev;
 }
@@ -2060,6 +2112,7 @@ const fm_drv_t nuked_opl3_drv = {
     .update        = &nuked_opl3_drv_update,
     .reset_buffer  = &nuked_opl3_drv_reset_buffer,
     .set_do_cycles = &nuked_opl3_drv_set_do_cycles,
+    .set_clock     = &nuked_opl3_drv_set_clock,
     .priv          = NULL,
     .generate      = NULL,
 };
@@ -2067,9 +2120,10 @@ const fm_drv_t nuked_opl3_drv = {
 const fm_drv_t nuked_opl3_drv_48k = {
     .read          = &nuked_opl3_drv_read,
     .write         = &nuked_opl3_drv_write,
-    .update        = &nuked_opl3_drv_update_48k,
+    .update        = &nuked_opl3_drv_update,
     .reset_buffer  = &nuked_opl3_drv_reset_buffer,
     .set_do_cycles = &nuked_opl3_drv_set_do_cycles,
+    .set_clock     = &nuked_opl3_drv_set_clock,
     .priv          = NULL,
     .generate      = NULL,
 };

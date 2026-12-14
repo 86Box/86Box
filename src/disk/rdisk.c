@@ -31,6 +31,7 @@
 #include <86box/nvr.h>
 #include <86box/path.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/hdc_ide.h>
 #include <86box/hdd.h>
@@ -40,6 +41,7 @@
 #include <86box/fat_image.h>
 #include <86box/media_archive.h>
 #include <86box/version.h>
+#include <86box/media.h>
 
 #define IDE_ATAPI_IS_EARLY             id->sc->pad0
 
@@ -1896,6 +1898,134 @@ rdisk_disk_close(const rdisk_t *dev)
     }
 }
 
+int
+rdisk_mount(const uint8_t id, const char *path, int wp, int *left_out)
+{
+    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
+    int ret = FAT_IMAGE_OK;
+
+    if (left_out)
+        *left_out = 0;
+
+    if (dev == NULL)
+        return FAT_IMAGE_OK;
+
+    if ((path == NULL) || (path[0] == 0x00)) {
+        rdisk_eject(id);
+        return FAT_IMAGE_OK;
+    }
+
+    if (strstr(path, "wp://") == path) {
+        path += 5;
+        wp = 1;
+    }
+
+    const int is_folder = fat_image_is_source(path);
+    const int was_empty = rdisk_is_empty(id);
+    char      fn[MAX_IMAGE_PATH_LEN + 8];
+
+    snprintf(fn, sizeof(fn), "%s%s", wp ? "wp://" : "", path);
+
+    /* Building or freeing a folder's image takes a while; keep the drive from being used meanwhile. */
+    const int pause = is_folder || rdisk_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    rdisk_disk_close(dev);
+    rdisk_drives[id].read_only = !!wp;
+    if (is_folder)
+        ret = rdisk_mount_folder(dev, fn, 1, left_out);
+    else
+        rdisk_load(dev, fn, 1);
+
+    /* Signal media change to the emulated machine. */
+    rdisk_insert(dev);
+
+    /* The drive was previously empty, transition directly to UNIT ATTENTION. */
+    if (was_empty)
+        rdisk_insert(dev);
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_RDISK, id);
+
+    return ret;
+}
+
+void
+rdisk_eject(const uint8_t id)
+{
+    rdisk_t *dev = (rdisk_t *) rdisk_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    const int pause = rdisk_drives[id].folder_image;
+    if (pause)
+        runctl_sync_pause();
+
+    rdisk_disk_close(dev);
+    rdisk_drives[id].image_path[0] = 0;
+    if (rdisk_drives[id].bus_type) {
+        /* Signal disk change to the emulated machine. */
+        rdisk_insert(dev);
+    }
+
+    if (pause)
+        runctl_sync_resume();
+
+    media_changed(MEDIA_RDISK, id);
+}
+
+void
+rdisk_reload(const uint8_t id)
+{
+    const rdisk_t *dev = (const rdisk_t *) rdisk_drives[id].priv;
+
+    if (dev == NULL)
+        return;
+
+    rdisk_disk_reload(dev);
+    media_changed(MEDIA_RDISK, id);
+}
+
+static int
+rdisk_media_is_present(const uint8_t id)
+{
+    return rdisk_drives[id].priv != NULL;
+}
+
+static int
+rdisk_media_is_empty(const uint8_t id)
+{
+    return rdisk_drives[id].fp == NULL;
+}
+
+/* The driver may make an image read-only on its own (e.g. a ZIP 100 disk in a ZIP 750). */
+static int
+rdisk_media_is_write_protected(const uint8_t id)
+{
+    return rdisk_drives[id].read_only;
+}
+
+static const char *
+rdisk_media_get_path(const uint8_t id)
+{
+    return rdisk_drives[id].image_path;
+}
+
+const media_ops_t rdisk_media_ops = {
+    .count              = RDISK_NUM,
+    .is_present         = rdisk_media_is_present,
+    .is_empty           = rdisk_media_is_empty,
+    .is_write_protected = rdisk_media_is_write_protected,
+    .get_path           = rdisk_media_get_path,
+    .mount              = rdisk_mount,
+    .eject              = rdisk_eject,
+    .reload             = rdisk_reload,
+};
+
 static void
 rdisk_set_callback(const rdisk_t *dev)
 {
@@ -2943,54 +3073,96 @@ rdisk_blocks(rdisk_t *dev, int32_t *len, const int out)
             rdisk_lba_out_of_range(dev);
             ret = 0;
         } else {
-            const uint32_t bps = rdisk_sector_size(dev);
+            const uint32_t bps    = rdisk_sector_size(dev);
+            const uint32_t blocks = dev->requested_blocks;
+            uint32_t       done   = 0;
 
-            *len    = dev->requested_blocks * bps;
+            *len = (int32_t) (blocks * bps);
 
-            for (int i = 0; i < dev->requested_blocks; i++) {
+            /*
+             * Coalesce adjacent blocks into one host I/O request.  The old
+             * loop issued fseeko64() and fread()/fwrite() once per block, so
+             * a 64-block command became 64 synchronous host operations.  A
+             * 640 KB medium still has a hole every ninth block, but the runs
+             * between the holes are transferred together.
+             */
+            while (done < blocks) {
                 uint64_t offs = 0;
+                uint32_t run  = 1;
 
-                if (!rdisk_block_offset(dev, dev->sector_pos, &offs)) {
+                if (!rdisk_block_offset(dev, dev->sector_pos + done, &offs)) {
                     /* A block of the 640 KB medium that does not exist. */
+                    uint64_t next;
+
+                    while ((done + run) < blocks &&
+                           !rdisk_block_offset(dev, dev->sector_pos + done + run, &next))
+                        run++;
+
                     if (!out)
-                        memset(dev->buffer + (i * bps), 0x00, bps);
-                } else if (fseeko64(dev->drv->fp, offs, SEEK_SET) == -1) {
+                        memset(dev->buffer + ((size_t) done * bps), 0x00, (size_t) run * bps);
+
+                    done += run;
+                    continue;
+                }
+
+                while ((done + run) < blocks) {
+                    uint64_t next;
+
+                    if (!rdisk_block_offset(dev, dev->sector_pos + done + run, &next) ||
+                        (next != (offs + ((uint64_t) run * bps))))
+                        break;
+
+                    run++;
+                }
+
+                if (fseeko64(dev->drv->fp, offs, SEEK_SET) == -1) {
+                    /* Earlier runs in this command may already have been transferred. */
+                    dev->sector_pos += done;
                     if (out)
                         rdisk_write_error(dev);
                     else
                         rdisk_read_error(dev);
                     ret = -1;
                 } else {
-                    if (feof(dev->drv->fp))
-                        break;
+                    const size_t bytes = (size_t) run * bps;
+                    size_t       got;
 
                     if (out) {
-                        if (fwrite(dev->buffer + (i * bps), 1,
-                                   bps, dev->drv->fp) != bps) {
+                        got = fwrite(dev->buffer + ((size_t) done * bps), 1,
+                                     bytes, dev->drv->fp);
+                        if (got != bytes) {
                             rdisk_log(dev->log, "rdisk_blocks(): Error writing data\n");
+                            /* The error helpers copy sector_pos into the SCSI sense
+                             * information field; point it at the first failed block. */
+                            dev->sector_pos += done + (uint32_t) (got / bps);
                             rdisk_write_error(dev);
                             ret = -1;
                         } else
                             fflush(dev->drv->fp);
-                    } else if (fread(dev->buffer + (i * bps), 1,
-                                     bps, dev->drv->fp) != bps) {
-                        rdisk_log(dev->log, "rdisk_blocks(): Error reading data\n");
-                        rdisk_read_error(dev);
-                        ret = -1;
+                    } else {
+                        got = fread(dev->buffer + ((size_t) done * bps), 1,
+                                    bytes, dev->drv->fp);
+                        if (got != bytes) {
+                            rdisk_log(dev->log, "rdisk_blocks(): Error reading data\n");
+                            dev->sector_pos += done + (uint32_t) (got / bps);
+                            rdisk_read_error(dev);
+                            ret = -1;
+                        }
                     }
                 }
 
                 if (ret == -1)
                     break;
 
-                dev->sector_pos++;
+                done += run;
             }
 
             if (ret == 1) {
                 rdisk_log(dev->log, "%s %i bytes of blocks...\n", out ? "Written" :
                         "Read", *len);
 
-                dev->sector_len -= dev->requested_blocks;
+                dev->sector_pos += blocks;
+                dev->sector_len -= blocks;
             }
         }
     } else {

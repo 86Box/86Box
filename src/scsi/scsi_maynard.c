@@ -405,4 +405,5 @@ const device_t maynard_wd33c93_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = maynard_config,
+    .short_name    = "Maynard WD33C93"
 };

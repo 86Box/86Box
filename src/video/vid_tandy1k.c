@@ -74,6 +74,14 @@ enum {
 
 static video_timings_t timing_dram = { VIDEO_BUS, 0, 0, 0, 0, 0, 0 }; /*No additional waitstates*/
 
+/*
+ * Video II (SL/2) 640x200x16 with its 64K window at A0000h: needs array
+ * register 5 bit 0 and mode register bit 4 together. The BIOS mode set never
+ * touches register 5, so a BIOS mode set after the 640x200x16 mode keeps
+ * bit 0 set and only clears mode bit 4 (Sword of the Samurai melee).
+ */
+#define SL_EXT(vid) (((vid)->array[5] & 1) && ((vid)->mode & 0x10))
+
 static void
 recalc_mapping(tandy_t *dev)
 {
@@ -85,7 +93,7 @@ recalc_mapping(tandy_t *dev)
 
     if (vid->planar_ctrl & 4) {
         mem_mapping_enable(&vid->mapping);
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             mem_mapping_set_addr(&vid->mapping, 0xa0000, 0x10000);
         else
             mem_mapping_set_addr(&vid->mapping, 0xb8000, 0x8000);
@@ -140,7 +148,7 @@ tandy_recalc_address_sl(tandy_t *dev)
 
     vid->b8000_limit = 0x8000;
 
-    if (vid->array[5] & 1) {
+    if (SL_EXT(vid)) {
         vid->vram  = &ram[((vid->memctrl & 0x04) << 14) + dev->base];
         vid->b8000 = &ram[((vid->memctrl & 0x20) << 11) + dev->base];
     } else if ((vid->memctrl & 0xc0) == 0xc0) {
@@ -243,7 +251,7 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
                 vid->crtc[vid->crtcreg] = val & crtcmask[vid->crtcreg];
             if (old != val) {
                 if (vid->crtcreg < 0xe || vid->crtcreg > 0x10) {
-                    vid->fullchange = changeframecount;
+                    vid->fullchange = vid->monitor->mon_changeframecount;
                     recalc_timings(dev);
                 }
                 if (vid->crtcreg == 0x02 || vid->crtcreg == 0x07)
@@ -260,6 +268,15 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
                 recalc_timings(dev);
             if (!dev->is_sl2)
                 tandy_update_color(vid);
+            else if (((old ^ val) & 0x10) && (vid->array[5] & 1)) {
+                if (vid->planar_ctrl & 4) {
+                    if (SL_EXT(vid))
+                        mem_mapping_set_addr(&vid->mapping, 0xa0000, 0x10000);
+                    else
+                        mem_mapping_set_addr(&vid->mapping, 0xb8000, 0x8000);
+                }
+                tandy_recalc_address_sl(dev);
+            }
             break;
 
         case 0x03d9:
@@ -374,7 +391,7 @@ vid_write(uint32_t addr, uint8_t val, void *priv)
         return;
 
     if (dev->is_sl2) {
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             vid->b8000[addr & 0xffff] = val;
         else {
             if ((addr & 0x7fff) < vid->b8000_limit)
@@ -395,7 +412,7 @@ vid_read(uint32_t addr, void *priv)
         return 0xff;
 
     if (dev->is_sl2) {
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             return (vid->b8000[addr & 0xffff]);
         if ((addr & 0x7fff) < vid->b8000_limit)
             return (vid->b8000[addr & 0x7fff]);
@@ -426,7 +443,7 @@ vid_render(tandy_t *dev, int line, int hos_offs)
     cols[0]       = (vid->array[2] & 0xf) + 16;
 
     if (line < 0) {
-        if (dev->is_sl2 && (vid->array[5] & 1)) {
+        if (dev->is_sl2 && SL_EXT(vid)) {
             vid->memaddr += vid->crtc[1] * 2;
         } else {
             vid->memaddr += vid->crtc[1];
@@ -444,15 +461,15 @@ vid_render(tandy_t *dev, int line, int hos_offs)
 
     if (vid->array[3] & 4) {
         for (c = 0; c < hos_offs; c++) {
-            buffer32->line[line][c] = border_val;
+            vid->monitor->target_buffer->line[line][c] = border_val;
         }
     } else if ((vid->mode & 0x12) == 0x12) {
         for (c = 0; c < hos_offs; c++) {
-            buffer32->line[line][c] = border_val;
+            vid->monitor->target_buffer->line[line][c] = border_val;
         }
     } else {
         for (c = 0; c < hos_offs; c++) {
-            buffer32->line[line][c] = buffer32->line[(line) + 1][c] = border_val;
+            vid->monitor->target_buffer->line[line][c] = vid->monitor->target_buffer->line[(line) + 1][c] = border_val;
         }
     }
 
@@ -463,22 +480,22 @@ vid_render(tandy_t *dev, int line, int hos_offs)
     }
     c_start = out_x < 0 ? -out_x : 0;
     for (c = c_start; c < 8 - vid->hsync_offset; c++) {
-        buffer32->line[line][out_x + c] = border_val;
+        vid->monitor->target_buffer->line[line][out_x + c] = border_val;
     }
 
-    if (dev->is_sl2 && (vid->array[5] & 1)) { /*640x200x16*/
+    if (dev->is_sl2 && SL_EXT(vid)) { /*640x200x16*/
         for (x = 0; x < vid->crtc[1] * 2; x++) {
             dat = (vid->vram[(vid->memaddr << 1) & 0xffff] << 8) | vid->vram[((vid->memaddr << 1) + 1) & 0xffff];
             vid->memaddr++;
             out_x = (x << 2) + hos_offs;
             if (out_x >= 0) {
-                buffer32->line[line][out_x]     = vid->array[((dat >> 12) & 0xf) + 16] + 16;
-                buffer32->line[line][out_x + 1] = vid->array[((dat >> 8) & 0xf) + 16] + 16;
-                buffer32->line[line][out_x + 2] = vid->array[((dat >> 4) & 0xf) + 16] + 16;
-                buffer32->line[line][out_x + 3] = vid->array[(dat & 0xf) + 16] + 16;
+                vid->monitor->target_buffer->line[line][out_x]     = vid->array[((dat >> 12) & 0xf) + 16] + 16;
+                vid->monitor->target_buffer->line[line][out_x + 1] = vid->array[((dat >> 8) & 0xf) + 16] + 16;
+                vid->monitor->target_buffer->line[line][out_x + 2] = vid->array[((dat >> 4) & 0xf) + 16] + 16;
+                vid->monitor->target_buffer->line[line][out_x + 3] = vid->array[(dat & 0xf) + 16] + 16;
             } else if (out_x > -4) {
                 for (c = -out_x; c < 4; c++) {
-                    buffer32->line[line][out_x + c] =
+                    vid->monitor->target_buffer->line[line][out_x + c] =
                         vid->array[((dat >> (12 - c * 4)) & 0xf) + 16] + 16;
                 }
             }
@@ -490,17 +507,17 @@ vid_render(tandy_t *dev, int line, int hos_offs)
             vid->memaddr++;
             out_x = (x << 3) + hos_offs;
             if (out_x >= 0) {
-                buffer32->line[line][out_x]     = buffer32->line[line][out_x + 1] =
+                vid->monitor->target_buffer->line[line][out_x]     = vid->monitor->target_buffer->line[line][out_x + 1] =
                     vid->array[((dat >> 12) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 2] = buffer32->line[line][out_x + 3] =
+                vid->monitor->target_buffer->line[line][out_x + 2] = vid->monitor->target_buffer->line[line][out_x + 3] =
                     vid->array[((dat >> 8) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 4] = buffer32->line[line][out_x + 5] =
+                vid->monitor->target_buffer->line[line][out_x + 4] = vid->monitor->target_buffer->line[line][out_x + 5] =
                     vid->array[((dat >> 4) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 6] = buffer32->line[line][out_x + 7] =
+                vid->monitor->target_buffer->line[line][out_x + 6] = vid->monitor->target_buffer->line[line][out_x + 7] =
                     vid->array[(dat & vid->array[1] & 0x0f) + 16] + 16;
             } else if (out_x > -8) {
                 for (c = -out_x; c < 8; c++) {
-                    buffer32->line[line][out_x + c] =
+                    vid->monitor->target_buffer->line[line][out_x + c] =
                         vid->array[((dat >> (12 - (c >> 1) * 4)) & vid->array[1] & 0x0f) + 16] + 16;
                 }
             }
@@ -516,21 +533,21 @@ vid_render(tandy_t *dev, int line, int hos_offs)
             vid->memaddr++;
             out_x = (x << 4) + hos_offs;
             if (out_x >= 0) {
-                buffer32->line[line][out_x]      = buffer32->line[line][out_x + 1]  =
-                buffer32->line[line][out_x + 2]  = buffer32->line[line][out_x + 3]  =
+                vid->monitor->target_buffer->line[line][out_x]      = vid->monitor->target_buffer->line[line][out_x + 1]  =
+                vid->monitor->target_buffer->line[line][out_x + 2]  = vid->monitor->target_buffer->line[line][out_x + 3]  =
                     vid->array[((dat >> 12) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 4]  = buffer32->line[line][out_x + 5]  =
-                buffer32->line[line][out_x + 6]  = buffer32->line[line][out_x + 7]  =
+                vid->monitor->target_buffer->line[line][out_x + 4]  = vid->monitor->target_buffer->line[line][out_x + 5]  =
+                vid->monitor->target_buffer->line[line][out_x + 6]  = vid->monitor->target_buffer->line[line][out_x + 7]  =
                     vid->array[((dat >> 8) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 8]  = buffer32->line[line][out_x + 9]  =
-                buffer32->line[line][out_x + 10] = buffer32->line[line][out_x + 11] =
+                vid->monitor->target_buffer->line[line][out_x + 8]  = vid->monitor->target_buffer->line[line][out_x + 9]  =
+                vid->monitor->target_buffer->line[line][out_x + 10] = vid->monitor->target_buffer->line[line][out_x + 11] =
                     vid->array[((dat >> 4) & vid->array[1] & 0x0f) + 16] + 16;
-                buffer32->line[line][out_x + 12] = buffer32->line[line][out_x + 13] =
-                buffer32->line[line][out_x + 14] = buffer32->line[line][out_x + 15] =
+                vid->monitor->target_buffer->line[line][out_x + 12] = vid->monitor->target_buffer->line[line][out_x + 13] =
+                vid->monitor->target_buffer->line[line][out_x + 14] = vid->monitor->target_buffer->line[line][out_x + 15] =
                     vid->array[(dat & vid->array[1] & 0x0f) + 16] + 16;
             } else if (out_x > -16) {
                 for (c = -out_x; c < 16; c++) {
-                    buffer32->line[line][out_x + c] =
+                    vid->monitor->target_buffer->line[line][out_x + c] =
                         vid->array[((dat >> (12 - (c >> 2) * 4)) & vid->array[1] & 0x0f) + 16] + 16;
                 }
             }
@@ -547,7 +564,7 @@ vid_render(tandy_t *dev, int line, int hos_offs)
                 for (c = c_start; c < 8; c++) {
                     chr = (dat >> 6) & 2;
                     chr |= ((dat >> 15) & 1);
-                    buffer32->line[line][out_x + c] =
+                    vid->monitor->target_buffer->line[line][out_x + c] =
                         vid->array[(chr & vid->array[1]) + 16] + 16;
                     dat <<= 1;
                 }
@@ -571,16 +588,16 @@ vid_render(tandy_t *dev, int line, int hos_offs)
             if (out_x > -8) {
                 c_start = out_x < 0 ? -out_x : 0;
                 if (vid->scanline & 8)  for (c = c_start; c < 8; c++) {
-                    buffer32->line[line][out_x + c] =
+                    vid->monitor->target_buffer->line[line][out_x + c] =
                         ((chr >= 0xb3) && (chr <= 0xdf)) ? cols[(fontdat[chr][7] & (1 << (c ^ 7))) ? 1 : 0] : cols[0];
                 } else  for (c = c_start; c < 8; c++) {
                     if (vid->scanline == 8)
-                        buffer32->line[line][out_x + c] = cols[(fontdat[chr][7] & (1 << (c ^ 7))) ? 1 : 0];
+                        vid->monitor->target_buffer->line[line][out_x + c] = cols[(fontdat[chr][7] & (1 << (c ^ 7))) ? 1 : 0];
                     else
-                        buffer32->line[line][out_x + c] = cols[(fontdat[chr][vid->scanline & 7] & (1 << (c ^ 7))) ? 1 : 0];
+                        vid->monitor->target_buffer->line[line][out_x + c] = cols[(fontdat[chr][vid->scanline & 7] & (1 << (c ^ 7))) ? 1 : 0];
                 }
                 if (drawcursor)  for (c = c_start; c < 8; c++) {
-                    buffer32->line[line][out_x + c] ^= 15;
+                    vid->monitor->target_buffer->line[line][out_x + c] ^= 15;
                 }
             }
             vid->memaddr++;
@@ -604,24 +621,24 @@ vid_render(tandy_t *dev, int line, int hos_offs)
             if (out_x > -16) {
                 c_start = out_x < 0 ? -out_x >> 1 : 0;
                 if (vid->scanline & 8)  for (c = c_start; c < 8; c++) {
-                    buffer32->line[line][out_x + (c << 1)] =
-                    buffer32->line[line][out_x + 1 + (c << 1)] =
+                    vid->monitor->target_buffer->line[line][out_x + (c << 1)] =
+                    vid->monitor->target_buffer->line[line][out_x + 1 + (c << 1)] =
                         ((chr >= 0xb3) && (chr <= 0xdf)) ? cols[(fontdat[chr][7] & (1 << (c ^ 7))) ? 1 : 0] : cols[0];
                 } else  for (c = c_start; c < 8; c++) {
                     if (vid->scanline == 8) {
-                        buffer32->line[line][out_x + (c << 1)] =
-                        buffer32->line[line][out_x + 1 + (c << 1)] =
+                        vid->monitor->target_buffer->line[line][out_x + (c << 1)] =
+                        vid->monitor->target_buffer->line[line][out_x + 1 + (c << 1)] =
                             cols[(fontdat[chr][7] & (1 << (c ^ 7))) ? 1 : 0];
                     } else {
-                        buffer32->line[line][out_x + (c << 1)] =
-                        buffer32->line[line][out_x + 1 + (c << 1)] =
+                        vid->monitor->target_buffer->line[line][out_x + (c << 1)] =
+                        vid->monitor->target_buffer->line[line][out_x + 1 + (c << 1)] =
                             cols[(fontdat[chr][vid->scanline & 7] & (1 << (c ^ 7))) ? 1 : 0];
                     }
                 }
                 if (drawcursor) {
                     c_start = out_x < 0 ? -out_x : 0;
                     for (c = c_start; c < 16; c++) {
-                        buffer32->line[line][out_x + c] ^= 15;
+                        vid->monitor->target_buffer->line[line][out_x + c] ^= 15;
                     }
                 }
             }
@@ -655,8 +672,8 @@ vid_render(tandy_t *dev, int line, int hos_offs)
                 c_start = out_x < 0 ? -out_x >> 1 : 0;
                 dat <<= (c_start > 0 ? c_start << 1 : 0);
                 for (c = c_start; c < 8; c++) {
-                    buffer32->line[line][out_x + (c << 1)] =
-                    buffer32->line[line][out_x + 1 + (c << 1)] = cols[dat >> 14];
+                    vid->monitor->target_buffer->line[line][out_x + (c << 1)] =
+                    vid->monitor->target_buffer->line[line][out_x + 1 + (c << 1)] = cols[dat >> 14];
                     dat <<= 2;
                 }
             }
@@ -673,7 +690,7 @@ vid_render(tandy_t *dev, int line, int hos_offs)
                 c_start = out_x < 0 ? -out_x : 0;
                 dat <<= (c_start > 0 ? c_start : 0);
                 for (c = c_start; c < 16; c++) {
-                    buffer32->line[line][out_x + c] = buffer32->line[(line) + 1][out_x + c] = cols[dat >> 15];
+                    vid->monitor->target_buffer->line[line][out_x + c] = vid->monitor->target_buffer->line[(line) + 1][out_x + c] = cols[dat >> 15];
                     dat <<= 1;
                 }
             }
@@ -691,16 +708,16 @@ vid_render_blank(tandy_t *dev, int line)
 
     if (vid->array[3] & 4) {
         if (vid->mode & 1)
-            hline(buffer32, 0, line, (vid->crtc[1] << 3) + 16, (vid->array[2] & 0xf) + 16);
+            hline(vid->monitor->target_buffer, 0, line, (vid->crtc[1] << 3) + 16, (vid->array[2] & 0xf) + 16);
         else
-            hline(buffer32, 0, line, (vid->crtc[1] << 4) + 16, (vid->array[2] & 0xf) + 16);
+            hline(vid->monitor->target_buffer, 0, line, (vid->crtc[1] << 4) + 16, (vid->array[2] & 0xf) + 16);
     } else {
         int cols = ((vid->mode & 0x12) == 0x12) ? 0 : (vid->col & 0xf) + 16;
 
         if (vid->mode & 1)
-            hline(buffer32, 0, line, (vid->crtc[1] << 3) + 16, cols);
+            hline(vid->monitor->target_buffer, 0, line, (vid->crtc[1] << 3) + 16, cols);
         else
-            hline(buffer32, 0, line, (vid->crtc[1] << 4) + 16, cols);
+            hline(vid->monitor->target_buffer, 0, line, (vid->crtc[1] << 4) + 16, cols);
     }
 }
 
@@ -719,9 +736,9 @@ vid_render_process(tandy_t *dev, int line)
         x = (vid->crtc[1] << 4) + 16;
 
     if (!dev->is_sl2 && vid->composite)
-        Composite_Process(vid->mode, 0, x >> 2, buffer32->line[line]);
+        Composite_Process(vid->mode, 0, x >> 2, vid->monitor->target_buffer->line[line]);
     else
-        video_process_8(x, line);
+        video_process_8_monitor(x, line, vid->monitor);
 }
 
 static void
@@ -749,7 +766,7 @@ vid_poll(void *priv)
         if (vid->dispon) {
             if (vid->displine < vid->firstline) {
                 vid->firstline = vid->displine;
-                video_wait_for_buffer();
+                video_wait_for_buffer_monitor(vid->monitor);
             }
             vid->lastline = vid->displine;
             switch (vid->double_type) {
@@ -790,7 +807,7 @@ vid_poll(void *priv)
                 break;
         }
 
-        video_lightpen_check_trigger_strobe(8, vid->displine * (vid->double_type ? 2 : 1), 0, vid->firstline + 8, 8. * (1. / (CGACONST / (cpuclock * (double) (1ULL << 32)))), 0);
+        video_lightpen_check_trigger_strobe(8, vid->displine * (vid->double_type ? 2 : 1), 0, vid->firstline + 8, 8. * (1. / (CGACONST / (cpuclock * (double) (1ULL << 32)))), vid->monitor);
 
         vid->scanline = scanline_old;
         if (vid->vc == vid->crtc[7] && !vid->scanline)
@@ -800,7 +817,7 @@ vid_poll(void *priv)
             vid->displine = 0;
     } else {
         timer_advance_u64(&vid->timer, vid->dispontime);
-        video_lightpen_hsync();
+        video_lightpen_hsync(vid->monitor);
         if (vid->dispon)
             vid->status &= ~1;
         vid->linepos = 0;
@@ -819,7 +836,7 @@ vid_poll(void *priv)
             vid->vadj--;
             if (!vid->vadj) {
                 vid->dispon = 1;
-                if (dev->is_sl2 && (vid->array[5] & 1))
+                if (dev->is_sl2 && SL_EXT(vid))
                     vid->memaddr = vid->memaddr_backup = vid->crtc[13] | (vid->crtc[12] << 8);
                 else
                     vid->memaddr = vid->memaddr_backup = (vid->crtc[13] | (vid->crtc[12] << 8)) & 0x3fff;
@@ -842,7 +859,7 @@ vid_poll(void *priv)
                 if (!vid->vadj)
                     vid->dispon = 1;
                 if (!vid->vadj) {
-                    if (dev->is_sl2 && (vid->array[5] & 1))
+                    if (dev->is_sl2 && SL_EXT(vid))
                         vid->memaddr = vid->memaddr_backup = vid->crtc[13] | (vid->crtc[12] << 8);
                     else
                         vid->memaddr = vid->memaddr_backup = (vid->crtc[13] | (vid->crtc[12] << 8)) & 0x3fff;
@@ -853,7 +870,7 @@ vid_poll(void *priv)
                     vid->cursoron = vid->blink & 16;
             }
             if (vid->vc == vid->crtc[7]) {
-                video_lightpen_vsync();
+                video_lightpen_vsync(vid->monitor);
                 vid->vsync_offset = vid->vsync_offset_pending;
                 vid->dispon    = 0;
                 vid->displine  = 0;
@@ -877,43 +894,43 @@ vid_poll(void *priv)
                         if (!enable_overscan)
                             xs_temp -= 16;
 
-                        if ((xs_temp != xsize) || (ys_temp != ysize) || video_force_resize_get()) {
-                            xsize = xs_temp;
-                            ysize = ys_temp;
-                            set_screen_size(xsize, ysize + (enable_overscan ? 16 : 0));
+                        if ((xs_temp != vid->monitor->mon_xsize) || (ys_temp != vid->monitor->mon_ysize) || video_force_resize_get_monitor(vid->monitor)) {
+                            vid->monitor->mon_xsize = xs_temp;
+                            vid->monitor->mon_ysize = ys_temp;
+                            set_screen_size_monitor(vid->monitor->mon_xsize, vid->monitor->mon_ysize + (enable_overscan ? 16 : 0), vid->monitor);
 
-                            if (video_force_resize_get())
-                                video_force_resize_set(0);
+                            if (video_force_resize_get_monitor(vid->monitor))
+                                video_force_resize_set_monitor(0, vid->monitor);
                         }
 
-                        cga_do_blit(xsize, vid->firstline, vid->lastline, vid->double_type);
+                        cga_do_blit(vid->monitor->mon_xsize, vid->firstline, vid->lastline, vid->double_type, vid->monitor);
                     }
 
                     frames++;
 
-                    video_res_x = xsize;
-                    video_res_y = ysize;
+                    vid->monitor->mon_res_x = vid->monitor->mon_xsize;
+                    vid->monitor->mon_res_y = vid->monitor->mon_ysize;
                     if ((vid->array[3] & 0x10) && (vid->mode & 1)) { /*320x200x16*/
-                        video_res_x /= 2;
-                        video_bpp = 4;
+                        vid->monitor->mon_res_x /= 2;
+                        vid->monitor->mon_bpp = 4;
                     } else if (vid->array[3] & 0x10) { /*160x200x16*/
-                        video_res_x /= 4;
-                        video_bpp = 4;
+                        vid->monitor->mon_res_x /= 4;
+                        vid->monitor->mon_bpp = 4;
                     } else if (vid->array[3] & 0x08) { /*640x200x4 - this implementation is a complete guess!*/
-                        video_bpp = 2;
+                        vid->monitor->mon_bpp = 2;
                     } else if (vid->mode & 1) {
-                        video_res_x /= 8;
-                        video_res_y /= vid->crtc[9] + 1;
-                        video_bpp = 0;
+                        vid->monitor->mon_res_x /= 8;
+                        vid->monitor->mon_res_y /= vid->crtc[9] + 1;
+                        vid->monitor->mon_bpp = 0;
                     } else if (!(vid->mode & 2)) {
-                        video_res_x /= 16;
-                        video_res_y /= vid->crtc[9] + 1;
-                        video_bpp = 0;
+                        vid->monitor->mon_res_x /= 16;
+                        vid->monitor->mon_res_y /= vid->crtc[9] + 1;
+                        vid->monitor->mon_bpp = 0;
                     } else if (!(vid->mode & 16)) {
-                        video_res_x /= 2;
-                        video_bpp = 2;
+                        vid->monitor->mon_res_x /= 2;
+                        vid->monitor->mon_bpp = 2;
                     } else {
-                        video_bpp = 1;
+                        vid->monitor->mon_bpp = 1;
                     }
                 }
                 vid->firstline = 1000;
@@ -956,6 +973,7 @@ tandy_vid_init(tandy_t *dev)
     t1kvid_t *vid;
 
     vid = calloc(1, sizeof(t1kvid_t));
+    vid->monitor = video_monitor_pending;
     vid->baseline_hsyncpos = 0;
     vid->baseline_vsyncpos = 0;
     vid->baseline_ready = false;
@@ -964,7 +982,7 @@ tandy_vid_init(tandy_t *dev)
     vid->vsync_offset_pending = 0;
     vid->memctrl = -1;
 
-    video_inform(VIDEO_FLAG_TYPE_CGA, &timing_dram);
+    video_inform_card(NULL, &timing_dram, VIDEO_FLAG_TYPE_CGA, vid->monitor);
 
     display_type   = device_get_config_int("display_type");
     vid->composite = (display_type != TANDY_RGB);
@@ -974,7 +992,7 @@ tandy_vid_init(tandy_t *dev)
     if (dev->is_sl2) {
         vid->b8000_limit = 0x8000;
         vid->planar_ctrl = 4;
-        overscan_x = overscan_y = 16;
+        vid->monitor->mon_overscan_x = vid->monitor->mon_overscan_y = 16;
 
         io_sethandler(0x0065, 1, tandy_vid_in, NULL, NULL, tandy_vid_out, NULL, NULL, dev);
     } else
@@ -992,7 +1010,7 @@ tandy_vid_init(tandy_t *dev)
     vid->double_type = device_get_config_int("double_type");
     cga_interpolate_init();
 
-    monitors[monitor_index_global].mon_composite = !!vid->composite;
+    vid->monitor->mon_composite = !!vid->composite;
 }
 
 const device_config_t vid_config[] = {

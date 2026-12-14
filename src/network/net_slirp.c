@@ -45,6 +45,7 @@
 #    include <windows.h>
 #    include <ws2tcpip.h>
 #else
+#    include <sys/socket.h>
 #    include <poll.h>
 #    include <signal.h>
 #endif
@@ -1016,6 +1017,14 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     host6.s6_addr[15] = 0x02;
     dns6.s6_addr[15]  = 0x03;
 
+    /* The built-in TFTP server is only offered to Ethernet cards, and only
+       when a host folder has been configured. */
+    const netcard_conf_t *conf = &net_cards_conf[card->card_num];
+    const int   tftp_on    = !card->internal_modem && nic_name && strcmp(nic_name, "modem")
+                          && strcmp(nic_name, "plip") && conf->slirp_tftp_path[0] != '\0';
+    const char *tftp_path  = tftp_on ? conf->slirp_tftp_path : NULL;
+    const char *bootfile   = (tftp_on && conf->slirp_bootfile[0] != '\0') ? conf->slirp_bootfile : NULL;
+
     const SlirpConfig slirp_config = {
 #if SLIRP_CHECK_VERSION(4, 9, 0)
         .version = 6,
@@ -1033,8 +1042,8 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
         .vhost6                = host6,
         .vhostname             = VSERVER_SLIRP_HOSTNAME,
         .tftp_server_name      = NULL,
-        .tftp_path             = NULL,
-        .bootfile              = NULL,
+        .tftp_path             = tftp_path,
+        .bootfile              = bootfile,
         .vdhcp_start           = dhcp,
         .vnameserver           = dns,
         .vnameserver6          = dns6,
@@ -1116,7 +1125,8 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     slirp->sock_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 #endif
 
-    if (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")) {
+    if (card->internal_modem
+        || (nic_name && (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")))) {
         /* Send a gratuitous ARP here to make SLiRP work properly with SLIP/PLIP connections. */
         struct arphdr_local arphdr;
         /* ARP part. */

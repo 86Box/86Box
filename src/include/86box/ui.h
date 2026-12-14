@@ -17,6 +17,8 @@
 #ifndef EMU_UI_H
 #define EMU_UI_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -30,6 +32,8 @@ extern "C" {
 #define MBX_QMARK       0x10
 #define MBX_WARNING     0x20
 #define MBX_FATAL       0x40
+
+struct monitor_t;
 
 extern int ui_msgbox(int flags, char *message);
 extern int ui_msgbox_header(int flags, char *header, char *message);
@@ -67,12 +71,14 @@ extern void ui_progress_wait(const char *message, int total,
 extern void  ui_emu_status(int speed_percent);
 
 /* ui_notify() events; posted from any thread, handled on the UI thread. */
-#define UI_NOTIFY_RUN_STATE 1 /* see runctl.h */
-#define UI_NOTIFY_SPEED     2 /* runctl_speed() has a new value */
+#define UI_NOTIFY_RUN_STATE  1 /* see runctl.h */
+#define UI_NOTIFY_SPEED      2 /* runctl_speed() has a new value */
+#define UI_NOTIFY_INDICATORS 3 /* an indicator's empty or write protect state changed; see indicator.h */
+#define UI_NOTIFY_MEDIA      4 /* a removable drive changed; see media.h */
 extern void  ui_notify(int what);
 extern void  ui_hard_reset_completed(void);
-extern void  ui_init_monitor(int monitor_index);
-extern void  ui_deinit_monitor(int monitor_index);
+extern void  ui_init_monitor(struct monitor_t *monitor);
+extern void  ui_deinit_monitor(struct monitor_t *monitor);
 extern void  ui_sb_set_ready(int ready);
 extern void  ui_sb_update_panes(void);
 extern void  ui_sb_update_text(void);

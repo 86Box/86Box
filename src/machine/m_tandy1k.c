@@ -950,25 +950,27 @@ machine_tandy1k_init(const machine_t *model, int type)
         case TYPE_TANDY:
         case TYPE_TANDY1000SX:
             keyboard_set_table(scancode_tandy);
+            keyboard_set_soft_layout(KBD_SOFT_TANDY);
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000_video_device);
             tandy_vid_init(dev);
             device_context_restore();
             device_add_ex(&tandy_1000_video_device, dev);
-            device_add((type == TYPE_TANDY1000SX) ? &ncr8496_device : &sn76489_device);
+            sn76489_connect_speaker(device_add((type == TYPE_TANDY1000SX) ? &ncr8496_device : &sn76489_device));
             break;
 
         case TYPE_TANDY1000HX:
             dev->is_hx = 1;
             keyboard_set_table(scancode_tandy);
+            keyboard_set_soft_layout(KBD_SOFT_TANDY);
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000hx_video_device);
             tandy_vid_init(dev);
             device_context_restore();
             device_add_ex(&tandy_1000hx_video_device, dev);
-            device_add(&ncr8496_device);
+            sn76489_connect_speaker(device_add(&ncr8496_device));
             device_add(&eep_1000hx_device);
             break;
 
@@ -981,8 +983,10 @@ machine_tandy1k_init(const machine_t *model, int type)
             tandy_vid_init(dev);
             device_context_restore();
             device_add_ex(&tandy_1000sl_video_device, dev);
-            if (sound_card_current[0] == SOUND_INTERNAL)
+            if (sound_card_current[0] == SOUND_INTERNAL) {
                 machine_snd = device_add(machine_get_snd_device(machine));
+                pssj_connect_speaker(machine_snd);
+            }
             device_add(&eep_1000sl2_device);
             break;
 

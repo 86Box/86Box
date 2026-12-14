@@ -25,6 +25,8 @@ extern "C" {
 #endif
 
 #ifdef USE_AUTOMATION
+struct monitor_t;
+
 extern char automation_path[1024];       /* unix:<path>, tcp:[host:]port, or bare (see doc) */
 extern char automation_token_file[1024]; /* TCP: where the per-run token is written */
 extern int  automation_start_held;
@@ -40,11 +42,11 @@ extern void automation_poll(void);
 /* Called by the main loop on the CPU thread after each pc_run(). */
 extern void automation_quantum(void);
 /* Called by the video core whenever a frame is handed to the renderer. */
-extern void automation_frame(int x, int y, int w, int h, int monitor_index);
+extern void automation_frame(int x, int y, int w, int h, struct monitor_t *monitor);
 /* Called by the CPU core on every reset (hard = 1 for power-on/hard reset). */
 extern void automation_reset(int hard);
 /* Called by the sound core with every block of a stream (any thread). */
-extern void automation_audio(int src, const void *buf, int size, int is_float);
+extern void automation_audio(int src, const void *buf, int size);
 /* For COM ports with the "automation" backend (char_automation.c), on the
    CPU thread; port is 1 for COM1. The buffers outlive the backend, which a
    hard reset closes and opens again. */
@@ -60,16 +62,32 @@ extern void automation_log_text(const char *text, int newline);
 /* Called on a fatal error, instead of automation_close(): the client gets
    the message before the connection closes. */
 extern void automation_fatal(const char *msg);
+/* Interrupt trace (inttrace command): the CPU core calls
+   automation_int_enter() for an INT n instruction of a vector traced, before
+   it runs, automation_int_fault() if it faulted, and automation_int_check()
+   after each instruction while automation_int_pending is nonzero. */
+extern int     automation_int_on;
+extern int     automation_int_pending;
+extern uint8_t automation_int_traced[32];
+#    define automation_int_traced_vector(v) (automation_int_on && (automation_int_traced[(v) >> 3] & (1 << ((v) &7))))
+extern void    automation_int_enter(uint8_t vector);
+extern void    automation_int_fault(void);
+extern void    automation_int_check(void);
 #else
 #    define automation_init()
 #    define automation_close()
 #    define automation_poll()
 #    define automation_quantum()
-#    define automation_frame(x, y, w, h, monitor_index)
+#    define automation_frame(x, y, w, h, monitor)
 #    define automation_reset(hard)
-#    define automation_audio(src, buf, size, is_float)
+#    define automation_audio(src, buf, size)
 #    define automation_log_text(text, newline)
 #    define automation_fatal(msg)
+#    define automation_int_pending 0
+#    define automation_int_traced_vector(v) 0
+#    define automation_int_enter(vector)
+#    define automation_int_fault()
+#    define automation_int_check()
 #endif
 
 #ifdef __cplusplus

@@ -17,6 +17,8 @@ extern "C" {
 #include <86box/mem.h>
 #include <86box/plat.h>
 #include <86box/ui.h>
+#include <86box/media.h>
+#include <86box/runctl.h>
 }
 
 namespace {
@@ -306,13 +308,12 @@ void
 resetx86(void)
 {
 }
-void
-ui_sb_update_icon_state(int, int)
-{
-}
+void ui_sb_update_icon_state(int, int) {}
+void runctl_sync_pause(void) {}
+void runctl_sync_resume(void) {}
+void media_changed(media_kind_t kind, int) { EXPECT_EQ(kind, MEDIA_CARTRIDGE); }
 
-void
-pclog_ex(const char *format, va_list args)
+void(pclog_ex)(const char *format, va_list args)
 {
     std::vfprintf(stderr, format, args);
 }

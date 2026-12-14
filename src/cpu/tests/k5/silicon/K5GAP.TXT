@@ -1,0 +1,244 @@
+k5gap -- AMD-K5 fifth disk: the rows the first four could not answer
+results -> K5GAP.TXT
+CPUID.1 EAX 00000514  EDX 000021BF
+handler self-test  UD 1/06 1/0D   (must read 1/06 1/0D)
+FINIT control word  037F   (must read 037F: 64-bit precision, all masked)
+=== 0. anchors: the rows every disk repeats ===
+Disks 1 and 4 agree on all of these to 0.01. This one must too.
+measurement            param ins        c1        c2   cycles
+NOP                        0   4         60       188     0.50
+ADD r32,r32 chain          0   4         74       330     1.00
+ADD r32,r32 indep          0   4         60       188     0.50
+IMUL r32,r32 chain         0   4        139       907     3.00
+FADD st0,st1 chain         0   4        174       942     3.00
+FADD st(i),st0 ind         0   4        112       368     1.00
+FMUL st0,st1 chain         0   4        174       942     3.00
+FMUL st(i),st0 ind         0   4        112       368     1.00
+FXCH st1                   0   4        110       366     1.00
+=== 1. FNOP, FDECSTP, FINCSTP and the two ALUs ===
+p: rows = each partner alone. Pair = SUM: shares a unit with the x87 op. Pair = LARGER: does not.
+measurement            param ins        c1        c2   cycles
+FNOP                       0   4        139       651     2.00
+FDECSTP                    0   4        139       651     2.00
+FINCSTP                    0   4        494      3822    13.00
+p: SHL r32,1 x4            0   4        111       367     1.00
+p: BT r32,r32 x4           0   4        111       367     1.00
+p: AAA x4                  0   4        147       659     2.00
+p: DAA x4                  0   4        211      1235     4.00
+p: ADD r32,r32 x4          0   4         96       224     0.50
+p: FCOM st1 x4             0   4        115       371     1.00
+p: 2 NOP                   0   1         88       152     1.00
+FNOP + SHL r32,1           0   1         95       223     2.00
+FNOP + BT                  0   1         95       223     2.00
+FNOP + AAA                 0   1        106       298     3.00
+FNOP + DAA                 0   1        123       443     5.00
+FNOP + ADD                 0   1         95       223     2.00
+FNOP + FCOM st1            0   1         98       226     2.00
+FNOP + 2 NOP               0   1         97       225     2.00
+FDECSTP + SHL r32,1        0   1         95       223     2.00
+FDECSTP + BT               0   1         95       223     2.00
+FDECSTP + AAA              0   1        106       298     3.00
+FDECSTP + DAA              0   1        123       443     5.00
+FDECSTP + ADD              0   1         95       223     2.00
+FDECSTP + FCOM st1         0   1         98       226     2.00
+FDECSTP + 2 NOP            0   1         97       225     2.00
+FINCSTP + SHL r32,1        0   1        186      1018    13.00
+FINCSTP + BT               0   1        186      1018    13.00
+FINCSTP + AAA              0   1        194      1090    14.00
+FINCSTP + DAA              0   1        211      1235    16.00
+FINCSTP + ADD              0   1        186      1018    13.00
+FINCSTP + FCOM st1         0   1        202      1162    15.00
+FINCSTP + 2 NOP            0   1        188      1020    13.00
+=== 2. FLD real_N + FSTP, the shape of the chain ===
+x2 and x4 rows are per load-and-pop pair. real_32 is the control that already lands.
+measurement            param ins        c1        c2   cycles
+FLD real_32 + FSTP         0   1         98       290     3.00
+FLD real_64 + FSTP         0   1        106       362     4.00
+FLD real_80 + FSTP         0   1        122       506     6.00
+FLD r32 + FSTP st1         0   1         98       290     3.00
+FLD r32 + FADDP            0   1         99       291     3.00
+FLD r32 +ADD+ FSTP         0   1         98       290     3.00
+2 FLD r32 + 2 FSTP         0   2        115       435     2.50
+4 FLD r32 + 4 FSTP         0   4        155       795     2.50
+FLD r32 + FXCH + FSTP      0   1        100       292     3.00
+FLD r64 + FSTP st1         0   1        106       362     4.00
+FLD r64 + FADDP            0   1        107       363     4.00
+FLD r64 +ADD+ FSTP         0   1        106       362     4.00
+2 FLD r64 + 2 FSTP         0   2        131       579     3.50
+4 FLD r64 + 4 FSTP         0   4        187      1083     3.50
+FLD r64 + FXCH + FSTP      0   1        107       363     4.00
+FLD r80 + FSTP st1         0   1        122       506     6.00
+FLD r80 + FADDP            0   1        123       507     6.00
+FLD r80 +ADD+ FSTP         0   1        122       506     6.00
+2 FLD r80 + 2 FSTP         0   2        162       866     5.50
+4 FLD r80 + 4 FSTP         0   4        242      1586     5.25
+FLD r80 + FXCH + FSTP      0   1        123       507     6.00
+=== 3. FRNDINT and FSCALE, the group split ===
+ld/st only and FLD st0 + FSTP m64 are the controls. FRNDINT x4 rounds an integer after its first copy.
+measurement            param ins        c1        c2   cycles
+  ld/st only (64)          0   1        122       506     6.00
+FLD st0 + FSTP m64         0   1        106       362     4.00
+FRNDINT +ld/st             0   1        153       761     9.50
+FLD r64+FRNDINT+pop        0   1        148       724     9.00
+FLD st0+FRNDINT+FSTPm      0   1        149       725     9.00
+FRNDINT x4                 0   4        298      2090     7.00
+FSCALE +ld/st              0   1        283      1947    26.00
+FLD r64+FSCALE+pop         0   1        148       724     9.00
+FLD st0+FSCALE+FSTPm       0   1        254      1694    22.50
+FSCALE x4                  0   4        298      2090     7.00
+=== 4. the status word: what a read after a writer costs ===
+Group rows are the whole group. Read beside FNSTSW AX alone and FCOM st1 alone.
+measurement            param ins        c1        c2   cycles
+FNSTSW AX                  0   4        236      1516     5.00
+FCOM st1                   0   4        111       367     1.00
+FCOM+FNSTSW+SAHF           0   1        142       654     8.00
+FLD st1 + FSTP             0   1         94       222     2.00
+FCOM + FNSTSW AX           0   1        142       654     8.00
+FNSTSW AX + SAHF           0   1        119       439     5.00
+FCOM + FADD + FNSTSW       0   1        158       798    10.00
+FCOM + ADD + FNSTSW        0   1        142       654     8.00
+FCOM + FNSTSW m16          0   1        143       655     8.00
+FCOM+FNSTSWm+MOV+SAHF      0   1        157       797    10.00
+2 FCOM + FNSTSW            0   1        150       726     9.00
+FUCOM st1                  0   4        111       367     1.00
+FUCOM + FNSTSW AX          0   1        142       654     8.00
+FUCOM+FNSTSW+SAHF          0   1        142       654     8.00
+FTST + FNSTSW AX           0   1        142       654     8.00
+FXAM + FNSTSW AX           0   1        142       654     8.00
+FLD st1+FCOMP+FNSTSW       0   1        149       725     9.00
+FLD st1+FCOMP+SW+SAHF      0   1        149       725     9.00
+FADD + FNSTSW AX           0   1        150       726     9.00
+FADD st2 + FNSTSW AX       0   1        150       726     9.00
+=== 5. never measured anywhere: FBLD, FBSTP, 16-bit FIDIV ===
+Controls: FLD real_80 + FSTP (sec 2), FLD + FSTP real_80, ld/st only, FIDIV int_32.
+measurement            param ins        c1        c2   cycles
+FLD + FSTP real_80         0   1        401      3089    42.00
+FBLD m80 + FSTP            0   1        564      4468    61.00
+FBLD m80 + FADDP           0   1        567      4472    61.01
+FLD m64 + FSTP m80         0   1        371      2867    39.00
+FLD m64 + FBSTP m80        0   1       1361     11665   161.00
+FLD big + FBSTP m80        0   1       1654     14326   198.00
+FLD st0 + FBSTP m80        0   1       1483     12812   177.01
+  ld/st only (64)         64   1        258      1698    22.50
+FIDIV int_32 +ld/st       64   1        748      6060    83.00
+FIDIV int_16 +ld/st       64   1        748      6060    83.00
+FIDIVR int_16 +ld/st      64   1        756      6132    84.00
+FIDIVR int_32 +ld/st      64   1        756      6132    84.00
+=== 6. our own instrument defects, redone ===
+FSQRT on operands that are not squares; FDIV 1/1 over a stack that really is all ones, param = PC bits.
+measurement            param ins        c1        c2   cycles
+FSQRT +ld/st              64   1        817      6705    92.00
+FSQRT +ld/st (2.0)         0   1       1024      8640   119.00
+FSQRT +ld/st (pi)          0   1       1072      9072   125.00
+FSQRT +ld/st (1e8)         0   1       1032      8712   120.00
+FDIV st0,st1 chain         0   4       2126     18510    64.00
+FDIV/FDIVR periodic       64   4       2515     21971    76.00
+FDIV 1/1 all-ones         24   4       2131     18515    64.00
+FDIV 1/1 all-ones         53   4       2131     18515    64.00
+FDIV 1/1 all-ones         64   4       2131     18515    64.00
+=== 7. the twelve rows where disk 1 and the InstLatx64 dump disagree ===
+chain = disk 1 shape, indep = separate registers. param = CL or AL/AX.
+measurement            param ins        c1        c2   cycles
+SHL r32,imm                0   4         75       331     1.00
+SHL r32,CL                 0   4         75       331     1.00
+SHL r32,CL chain           0   4        267      2059     7.00
+SHL r32,CL chain           1   4         75       331     1.00
+SHL r32,CL chain           3   4         75       331     1.00
+SHL r32,CL chain           7   4         75       331     1.00
+SHL r32,CL chain          31   4         75       331     1.00
+SHL r32,CL indep           0   4        267      2059     7.00
+SHL r32,CL indep           1   4         75       331     1.00
+SHL r32,CL indep           3   4         75       331     1.00
+SHL r32,CL indep           7   4         75       331     1.00
+SHL r32,CL indep          31   4         75       331     1.00
+RCL r8,1                   0   4        137       905     3.00
+RCL r8,CL                  0   4        330      2634     9.00
+RCL r8,CL indep            1   3        258      1986     9.00
+RCL r8,CL chain            3   4        394      3210    11.00
+RCL r8,CL chain            7   4        522      4362    15.00
+AAM                        0   4        488      4072    14.00
+MOV EAX,i + AAM            0   1        155      1051    14.00
+MOV EAX,i + AAM            9   1        155      1051    14.00
+MOV EAX,i + AAM           99   1        155      1051    14.00
+MOV EAX,i + AAM          255   1        155      1051    14.00
+MOV r32,imm                0   4         60       188     0.50
+AAD                        0   4        117       714     2.33
+MOV EAX,i + AAD            0   1         72       296     3.50
+MOV EAX,i + AAD            9   1         72       296     3.50
+MOV EAX,i + AAD         2313   1         72       296     3.50
+MOV EAX,i + AAD        65535   1         72       296     3.50
+LAHF                       0   4         75       331     1.00
+SAHF                       0   4         75       331     1.00
+LAHF + ADD r32             0   1         56       152     1.50
+LAHF + SAHF                0   1         65       257     3.00
+SAHF + ADD r32             0   1         52       116     1.00
+SAHF + SETC r8             0   1         51       115     1.00
+MOV EAX,i + SAHF           0   1         51       115     1.00
+MOV EAX,i + LAHF           0   1         55       151     1.50
+DIV r32 +reload            0   1        338      2706    37.00
+  reload only (32)         0   1         53       137     1.31
+IDIV r32 +reload           0   1        386      3138    43.00
+DIV r32 chain              0   4       1225     10697    37.00
+MOVSB (no REP)             0   4        188      1340     4.50
+STOSB (no REP)             0   4        188      1340     4.50
+MOV DI + STOSB             0   1         80       368     4.50
+MOV SI,DI + MOVSB          0   1         81       369     4.50
+MOV SI,DI only             0   1         56       120     1.00
+LOOP (taken)               0   4        205      1485     5.00
+JCXZ taken                 0   4        173      1197     4.00
+JMP short                  0   4        174      1198     4.00
+LOOP + 3 NOP               0   4        234      1770     6.00
+JCXZ taken + 3 NOP         0   4        202      1482     5.00
+JMP short + 3 NOP          0   4        206      1486     5.00
+LOOP counted 16            0  16        244      1844     1.56
+=== 8. SDG table 2-2 loop: does the empty cycle follow the mix? ===
+cycles column IS the loop period. The chart draws six; disk 1 measured 6.08.
+measurement            param ins        c1        c2   cycles
+dot loop /iteration      200 100       4917     43829     6.08
+dot loop ADDs moved      200 100       6500     58084     8.06
+dot loop LOOP            200 100       6491     58011     8.05
+dot body, no CMP/Jcc       0   1         85       405     5.00
+dot body + CMP             0   1         92       476     6.00
+=== 9. emulator-side rechecks (on silicon, three more anchors) ===
+measurement            param ins        c1        c2   cycles
+MOV ES,r16                 0   4        138       906     3.00
+MOV SS,r16                 0   4        138       906     3.00
+FXTRACT +ld/st             0   1        491      3851    52.50
+=== 10. POP mem against an address nothing just stored to ===
+Disk 1: PUSH 2.00, POP 6.00, but two of each through one address read 10.00, not 12.
+measurement            param ins        c1        c2   cycles
+PUSH mem + ADD SP          0   1         62       254     3.00
+SUB SP + POP mem           0   1         67       259     3.00
+4 microcoded PUSH/POP      0   1        134       902    12.00
+PUSH m + POP m same        0   1         86       470     6.00
+PUSH m + POP m other       0   1        104       680     9.00
+PUSH r16 + POP mem         0   1        103       679     9.00
+PUSH mem + POP r16         0   1         70       326     4.00
+POP mem + PUSH mem         0   1         82       402     5.00
+4 PUSH/POP two addrs       0   1        122       762    10.00
+4 PUSH/POP disjoint        0   1        138      1002    13.50
+=== 11. the transcendentals at two more operands ===
+Disk 4 measured one operand each. Control is ld/st only (64) in section 3.
+measurement            param ins        c1        c2   cycles
+F2XM1 +ld/st               0   1       2832     24912   345.00
+F2XM1 +ld/st (0.01)        0   1       2544     22320   309.00
+F2XM1 +ld/st (.999)        0   1       2816     24768   343.00
+FYL2X +ld/st               0   1       3033     26713   370.00
+FYL2X +ld/st (0.01)        0   1       3105     27361   379.00
+FYL2X +ld/st (1e5)         0   1       3033     26713   370.00
+FPATAN +ld/st              0   1       3081     27145   376.00
+FPATAN +ld/st (0.01)       0   1       3169     27937   387.00
+FPATAN +ld/st (1e5)        0   1       2833     24913   345.00
+FPTAN +ld/st               0   1       3635     32147   445.50
+FPTAN +ld/st (0.01)        0   1       3635     32147   445.50
+FPTAN +ld/st (1e5)         0   1       4726     41974   582.00
+FSIN +ld/st                0   1       2696     23688   328.00
+FSIN +ld/st (0.01)         0   1       2696     23688   328.00
+FSIN +ld/st (1e5)          0   1       3784     33480   464.00
+FCOS +ld/st                0   1       2736     24048   333.00
+FCOS +ld/st (0.01)         0   1       2736     24048   333.00
+FCOS +ld/st (1e5)          0   1       3824     33840   469.00
+=== SUMMARY ===
+CPUID.1 EAX 00000514  EDX 000021BF
+Read each section beside the disk 1 / disk 4 row it repeats; the anchors in section 0 must agree with both.
+done.

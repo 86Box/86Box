@@ -47,6 +47,7 @@
 #include <86box/scsi_pcscsi.h>
 #include <86box/scsi_qlogic.h>
 #include <86box/scsi_spock.h>
+#include <86box/scsi_pc98.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/timer.h>
@@ -88,6 +89,9 @@ static SCSI_CARD scsi_cards[] = {
     { &buslogic_545c_device,     },
     { &maynard_wd33c93_device,   },
     { &sb16_scsi_device,         },
+    { &zipzoom_scsi_device,      },
+    /* NEC PC-98 C-BUS */
+    { &scsi_pc9801_55_device,    },
     /* EISA */
     { &aha1740_device,           },
     { &aha1740a_device,          },
@@ -110,6 +114,7 @@ static SCSI_CARD scsi_cards[] = {
     { &aha2940u_pci_device,      },
     { &aha2944uw_pci_device,     },
     { &aha2940u2w_pci_device,    },
+    { &aha3950u2_pci_device,     },
     { &am53c974_pci_device,      },
     { &am53c974a_pci_device,     },
     { &buslogic_958d_pci_device, },
@@ -119,6 +124,7 @@ static SCSI_CARD scsi_cards[] = {
     { &ncr53c825a_pci_device,    },
     { &ncr53c860_pci_device,     },
     { &ncr53c875_pci_device,     },
+    { &ncr53c895_pci_device,     },
     { &isp1020a_device,          },
     { &qla1040b_device,          },
     { &qla1080_device,           },
@@ -325,4 +331,24 @@ scsi_plan_check(void)
 
     if (planned != next_scsi_bus)
         warning("SCSI: the machine has %i buses, but the settings show %i\n", next_scsi_bus, planned);
+}
+
+const char *
+scsi_bus_get_controller_internal_name(uint8_t bus)
+{
+    bus_owner_t owners[SCSI_BUS_MAX];
+    int         net[NET_CARD_MAX];
+    int         pccard[PCMCIA_SOCKETS];
+
+    for (int i = 0; i < NET_CARD_MAX; i++)
+        net[i] = net_cards_conf[i].device_num;
+
+    for (int s = 0; s < PCMCIA_SOCKETS; s++)
+        pccard[s] = pcmcia_enabled ? pcmcia_card_type[s] : 0;
+
+    const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
+    if ((bus < planned) && (owners[bus].device != NULL))
+        return owners[bus].device->internal_name;
+
+    return NULL;
 }

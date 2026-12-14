@@ -32,6 +32,8 @@
 #include "x86.h"
 #include "x87_sf.h"
 #include <86box/device.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/machine.h>
 #include <86box/io.h>
 #include "x86_ops.h"
@@ -231,6 +233,7 @@ int cpu_cyrix_alignment;
 int cpu_cpurst_on_sr;
 int cpu_use_exec = 0;
 int cpu_override_interpreter;
+int cpu_legacy_808x;
 int CPUID;
 
 /* Board-supplied control of a stoppable CPU clock. Consulted only for the
@@ -278,6 +281,8 @@ int is_gxm;
 gxm_t gxm;
 int hasfpu;
 
+int fpu_irq = 13;
+
 int timing_rr;
 int timing_mr;
 int timing_mrl;
@@ -307,6 +312,7 @@ int timing_jmp_rm;
 int timing_jmp_pm;
 int timing_jmp_pm_gate;
 int timing_misaligned;
+int timing_misaligned_x87_state;
 
 uint32_t cpu_features;
 uint32_t cpu_fast_off_flags;
@@ -525,6 +531,25 @@ cpu_get_family(const char *internal_name)
     return NULL;
 }
 
+static int
+cpu_is_486_upgrade(const cpu_family_t *cpu_family, const CPU *cpu_s)
+{
+    const char *family   = cpu_family->internal_name;
+    const int   intel_sx = !strcmp(family, "i486sx") && cpu_s->cpu_type == CPU_i486SX;
+    const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_s->cpu_type == CPU_i486DX;
+    /* Intel DX4 uses the SL-enhanced core in the catalogue. Admit
+       that requested family, but not the other enhanced families. */
+    const int      intel_dx4        = !strcmp(family, "idx4") && cpu_s->cpu_type == CPU_i486DX_SLENH;
+    const int      amd_sx           = !strcmp(family, "am486sx") && cpu_s->cpu_type == CPU_Am486SX;
+    const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_s->cpu_type == CPU_Am486DX;
+    const double   expected_multi   = (intel_dx4 || !strcmp(family, "am486dx4")) ? 3.0
+                                    : (!strcmp(family, "i486dx2") || !strcmp(family, "am486dx2")) ? 2.0
+                                                                                                  : 1.0;
+    const uint32_t expected_package = !strcmp(family, "am486dx4") ? CPU_PKG_SOCKET3 : CPU_PKG_SOCKET1;
+
+    return (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_s->multi == expected_multi && cpu_s->rspeed >= 16000000 && cpu_s->rspeed <= 100000000;
+}
+
 uint8_t
 cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 {
@@ -535,8 +560,47 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     uint8_t          i;
     double           multi;
 
+    /* Native PC-98 choices stay bounded even under full override. */
+    const int allow_override = !(machine_s->bus_flags & MACHINE_PC98);
+
+    /* The VX has only 8 and 10 MHz clocks. The usual bus tolerance would
+       also admit the 9.54 MHz V30. */
+    if (machine_s->init == machine_pc9801vx_init && ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0))
+        return 0;
+
+    if (machine_s->init == machine_pc9801da_init) {
+        const device_t *cfg_device = machine_get_device(machine);
+        const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
+
+        /* Keep the DA's 486 upgrade path gated by the same option as before;
+           386SX and SX-package upgrades are excluded by the machine table. */
+        if (upgraded && cpu_is_486_upgrade(cpu_family, cpu_s))
+            return 1;
+    }
+
+    if (machine_s->init == machine_pc9801bx4_init) {
+        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP.
+         * Do not expose other Socket 3 CPUs merely because their package fits. */
+        const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
+        const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 62500000 && cpu_s->multi == 2.5;
+        if (!(dx2 || dx4 || pentium_p24t))
+            return 0;
+    }
+
+    if (machine_s->init == machine_pc9821xe10_init) {
+        /* The measured PC-9821Xe10's CPU is an Am486DX4 (reset signature
+         * 0432h, no CPUID), which the firmware's 063Dh strap turns into a
+         * DX4 at 100 MHz. */
+        const int idx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int am486dx4 = !strcmp(cpu_family->internal_name, "am486dx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 83333333 && cpu_s->multi == 2.5;
+        if (!(idx4 || am486dx4 || pentium_p24t))
+            return 0;
+    }
+
     /* Full override. */
-    if (cpu_override > 1)
+    if (allow_override && cpu_override > 1)
         return 1;
 
     /* Add implicit CPU package compatibility. */
@@ -551,7 +615,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 0;
 
     /* Partial override. */
-    if (cpu_override)
+    if (allow_override && cpu_override)
         return 1;
 
     /* Cyrix 6x86MX on the NuPRO 592. */
@@ -687,6 +751,8 @@ cpu_set(void)
 {
     if (cpu_f == NULL)
         return;
+
+    fpu_irq = machine_has_bus(machine, MACHINE_BUS_CBUS) ? 8 : 13;
 
     cpu_inited = 1;
     cpu_lapic_reset_all();
@@ -2190,7 +2256,6 @@ cpu_set(void)
                 CPUID = 0; /* Disabled on powerup by default */
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
             /* No MMX on any K5 (AMD Processor Recognition, table 30): the
@@ -2208,6 +2273,13 @@ cpu_set(void)
             timing_rml = 2; /* register dest - memory src long */
             timing_mrl = 3; /* memory dest   - register src long */
             timing_mml = 3;
+            /* SDG p.42: "correctly predicted branches have no cost", and TRM
+               2.2.3 has the branch unit execute them "with zero delay", so a
+               taken branch adds nothing over the not-taken cost. The 1 is SDG
+               table 2-1's brn 1/1, which every Jcc form carries. The
+               three-clock misprediction penalty both documents state is not
+               here: the prediction it is conditional on is a fetch structure
+               this layer does not model. */
             timing_bt  = 0; /* branch taken */
             timing_bnt = 1; /* branch not taken */
 
@@ -2231,18 +2303,27 @@ cpu_set(void)
             timing_jmp_pm             = 3;
             timing_jmp_pm_gate        = 18;
 
-            timing_misaligned = 3;
+            /* K5 Technical Reference 18524C p.1-2: "Single-cycle
+               misalignment penalty". A PR133 measures it so: one clock
+               per misaligned access, the same for one crossing a cache
+               line */
+            timing_misaligned = 1;
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_VME;
             /* The K5 Technical Reference, table 3-1 */
             cpu_CR4_mask = CR4_VME | CR4_PVI | CR4_TSD | CR4_DE | CR4_PSE | CR4_MCE | CR4_PGE;
 
 #ifdef USE_DYNAREC
+            /* The two generations are not one part. The InstLatx64 dumps split
+               36 latency and 41 throughput figures cleanly along the CPUID
+               model line, FMUL by a factor of two, and chapter 2's tables are
+               the model 0 side of that split. Model 3 has no measured timings
+               anywhere and is assumed to follow models 1 and 2. */
+            k5_model_1_2 = (cpu_s->cpu_type == CPU_5K86);
             codegen_timing_set(&codegen_timing_k5);
 #endif /* USE_DYNAREC */
             break;
 
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -2465,6 +2546,11 @@ cpu_set(void)
             fatal("cpu_set : unknown CPU type %" PRIu64 "\n", cpu_s->cpu_type);
     }
 
+    /* The charge inside the x87 whole-state helpers, see x87_state_xfer_begin() */
+    timing_misaligned_x87_state = timing_misaligned;
+    if ((cpu_s->cpu_type == CPU_K5) || (cpu_s->cpu_type == CPU_5K86))
+        timing_misaligned_x87_state = 0;
+
     switch (fpu_type) {
         case FPU_NONE:
             break;
@@ -2506,8 +2592,10 @@ cpu_set(void)
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
         cpu_exec = exec386_2386;
-    else if (is_nec)
+    else if (is_nec && cpu_legacy_808x)
         cpu_exec = execvx0;
+    else if (!is186 || is_nec)
+        cpu_exec = cpu_legacy_808x ? execx86 : execxtce;
     else
         cpu_exec = execx86;
     mmx_init();
@@ -2829,7 +2917,6 @@ cpu_CPUID(void)
                 EAX = EBX = ECX = EDX = 0;
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
             if (!EAX) {
                 EAX = 0x00000001;
@@ -2887,7 +2974,6 @@ cpu_CPUID(void)
                     break;
             }
             break;
-#endif /* USE_AMD_K5 */
 
         case CPU_K6:
             switch (EAX) {
@@ -3407,10 +3493,8 @@ cpu_ven_reset(void)
             msr.amd_psor = ((cpu_s->cpu_type >= CPU_K6_3) ? 0x000ULL : 0x100ULL) | ((CPUID & 0xf) << 4) | amd_k6_bf();
             fallthrough;
         case CPU_K6_2:
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
             msr.amd_efer = (cpu_s->cpu_type >= CPU_K6_2C) ? 2ULL : 0ULL;
             break;
@@ -3685,10 +3769,8 @@ cpu_RDMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -4604,10 +4686,8 @@ cpu_WRMSR(void)
             }
             break;
 
-#ifdef USE_AMD_K5
         case CPU_K5:
         case CPU_5K86:
-#endif /* USE_AMD_K5 */
         case CPU_K6:
         case CPU_K6_2:
         case CPU_K6_2C:
@@ -5403,7 +5483,7 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
     if (addr == 0xf0) {
         /* Writes to F0 clear FPU error and deassert the interrupt. */
         if (is286) {
-            picintc(1 << 13);
+            picintc(1 << fpu_irq);
             /* The board's IGNNE# latch: set only while FERR# is up, which
                clears it as it goes down (x87_ferr_clear) */
             if (fpu_ferr)

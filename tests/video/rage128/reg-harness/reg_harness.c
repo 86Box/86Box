@@ -54,8 +54,10 @@ cpu_state_t cpu_state;
 
 /* host_stubs.c knobs */
 extern int      harness_cfg_memory_mb;
+extern const char *harness_rom_fn;
 extern int      harness_cfg_render_threads;
 extern int      harness_cfg_recompiler;
+extern int      harness_cfg_instance;
 extern int      harness_log_quiet;
 extern int      harness_ticks_override;
 extern uint32_t harness_ticks_ms;
@@ -166,6 +168,47 @@ pci_rd32(int addr)
     for (int i = 0; i < 4; i++)
         v |= (uint32_t) pci_rd8(addr + i) << (8 * i);
     return v;
+}
+
+/* A Rage 128 is a single-function device: HEADER reads with DEVICE_TYPE
+   [7] clear (RRG: HEADER, p. 3-6 / PDF 24), so a configuration cycle
+   to functions 1-7 finds no function and the bus returns all ones. Each function is read whole, and a write to it must
+   not land in function 0. The card's own priv is passed, so both MAXX
+   chips are checked through their own function. */
+static void
+vectors_pci_func_absent(rage128_t *dev, const char *board)
+{
+    char    label[128];
+    uint8_t lat0 = harness_pci_read(0, 0x0d, 1, dev);
+    uint8_t irq0 = harness_pci_read(0, 0x3c, 1, dev);
+
+    snprintf(label, sizeof(label), "pci-func %s: function 0 HEADER single-function", board);
+    check32(label, harness_pci_read(0, 0x0e, 1, dev), 0x00);
+    for (int f = 1; f < 8; f++) {
+        uint32_t id     = 0;
+        int      not_ff = 0;
+
+        for (int i = 0; i < 4; i++)
+            id |= (uint32_t) harness_pci_read(f, i, 1, dev) << (8 * i);
+        for (int i = 0; i < 0x100; i++)
+            if (harness_pci_read(f, i, 1, dev) != 0xff)
+                not_ff++;
+        snprintf(label, sizeof(label), "pci-func %s: function %d vendor/device reads FFFFFFFF", board, f);
+        check32(label, id, 0xffffffffu);
+        snprintf(label, sizeof(label), "pci-func %s: function %d HEADER reads FF", board, f);
+        check32(label, harness_pci_read(f, 0x0e, 1, dev), 0xff);
+        snprintf(label, sizeof(label), "pci-func %s: function %d bytes not FF", board, f);
+        check32(label, (uint32_t) not_ff, 0);
+
+        harness_pci_write(f, 0x0d, 1, (uint8_t) (lat0 ^ 0x5a), dev);
+        harness_pci_write(f, 0x3c, 1, (uint8_t) (irq0 ^ 0x0b), dev);
+        snprintf(label, sizeof(label), "pci-func %s: function %d writes miss function 0", board, f);
+        check32(label,
+                (uint32_t) harness_pci_read(0, 0x0d, 1, dev) << 8 | harness_pci_read(0, 0x3c, 1, dev),
+                (uint32_t) lat0 << 8 | irq0);
+        harness_pci_write(0, 0x0d, 1, lat0, dev);
+        harness_pci_write(0, 0x3c, 1, irq0, dev);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -286,6 +329,18 @@ vectors_reset_state(rage128_t *dev)
     check32("MM_DATA reads indexed register", rd(dev, RAGE128_MM_DATA), 0x11223344);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_DATA);
     check32("MM_DATA self-reference reads 0", rd(dev, RAGE128_MM_DATA), 0);
+    /* The indexed register address wraps at the 8 KB register aperture,
+       as a direct BAR2 access does: 0x2010 and 0x4010 reach 0x0010, and
+       0x2004 is MM_DATA itself. */
+    wr(dev, RAGE128_BIOS_0_SCRATCH, 0x11223344);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x2010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0x11223344);
+    wr(dev, RAGE128_MM_DATA, 0xa5a5a5a5);
+    check32("MM_INDEX 0x2010 writes BIOS_0_SCRATCH", rd(dev, RAGE128_BIOS_0_SCRATCH), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x4000 | RAGE128_BIOS_0_SCRATCH);
+    check32("MM_INDEX 0x4010 reads BIOS_0_SCRATCH", rd(dev, RAGE128_MM_DATA), 0xa5a5a5a5);
+    wr(dev, RAGE128_MM_INDEX, 0x2000 | RAGE128_MM_DATA);
+    check32("MM_INDEX 0x2004 is a self-reference, reads 0", rd(dev, RAGE128_MM_DATA), 0);
     wr(dev, RAGE128_MM_INDEX, RAGE128_MM_INDEX_MM_APER | 0x00300400);
     wr(dev, RAGE128_MM_DATA, 0xa5a5c3c3);
     check32("MM_APER=1 write lands in VRAM",
@@ -304,7 +359,7 @@ static void
 vectors_subsys_straps(rage128_t *dev)
 {
     static uint8_t fake_rom[0x10000];
-    /* bytes 0x70-0x73 of the three images under roms/video/ati_rage128 */
+    /* bytes 0x70-0x73 of the images under roms/video/ati_rage128 */
     static const struct {
         const char *name;
         uint8_t     straps[4];
@@ -312,6 +367,7 @@ vectors_subsys_straps(rage128_t *dev)
     } image[] = {
         { "Rage128progl (AGP)",   { 0x02, 0x10, 0x18, 0x00 }, 0x00181002 },
         { "Rage128gl_xpert128pci (PCI)", { 0x02, 0x10, 0x08, 0x00 }, 0x00081002 },
+        { "Rage128gl_aiw128pci (PCI)", { 0x02, 0x10, 0x68, 0x00 }, 0x00681002 },
         { "FuryMAXX",             { 0x02, 0x10, 0x00, 0x20 }, 0x20001002 },
     };
     char label[96];
@@ -367,6 +423,7 @@ vectors_pci_config(rage128_t *dev, int is_agp)
     check32("pci: cold decode dead (mem)",
             (uint32_t) dev->lfb_mapping.enable | dev->mmio_mapping.enable, 0);
     check32("pci: cold decode dead (io)", dev->io_mapped, 0);
+    vectors_pci_func_absent(dev, is_agp ? "AGP" : "XPERT 128 PCI");
 
     check32("pci: vendor id", pci_rd8(0x00) | (pci_rd8(0x01) << 8), 0x1002);
     check32("pci: device id", pci_rd8(0x02) | (pci_rd8(0x03) << 8),
@@ -2166,6 +2223,39 @@ vectors_ppll_ref_src(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* PPLL_CNTL, XPLL_CNTL and MPLL_CNTL: reserved bits 5:3 read back 0   */
+/* after ones are written (measured on a Rage 128 GL); the reset value */
+/* 0x0000cc03 is unchanged and the other bits keep what is written.    */
+/* ------------------------------------------------------------------ */
+static void
+vectors_pll_cntl_reserved(rage128_t *dev)
+{
+    static const struct {
+        int         idx;
+        const char *name;
+    } regs[] = {
+        { RAGE128_PLL_PPLL_CNTL, "PPLL_CNTL" },
+        { RAGE128_PLL_XPLL_CNTL, "XPLL_CNTL" },
+        { RAGE128_PLL_MPLL_CNTL, "MPLL_CNTL" },
+    };
+    char label[96];
+
+    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
+        uint32_t save = pll_rd(dev, regs[i].idx);
+
+        snprintf(label, sizeof(label), "pll: %s reset 0x0000cc03", regs[i].name);
+        check32(label, save, 0x0000cc03);
+        pll_wr(dev, regs[i].idx, 0xffffffff);
+        snprintf(label, sizeof(label), "pll: %s ones write keeps bits 5:3 clear", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0xffffffc7);
+        pll_wr(dev, regs[i].idx, save);
+        snprintf(label, sizeof(label), "pll: %s restores 0x0000cc03", regs[i].name);
+        check32(label, pll_rd(dev, regs[i].idx), 0x0000cc03);
+    }
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+}
+
+/* ------------------------------------------------------------------ */
 /* With the VCLK mux on the PPLL, VGA scanout takes the   */
 /* dot clock from the divider set VGA_CKSEL@GENMO selects; any other   */
 /* source leaves the core's standard VGA clocks untouched.             */
@@ -2217,6 +2307,46 @@ vectors_vga_ppll_clock(rage128_t *dev)
 
     dev->svga.miscout = misc_save;
     wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* ------------------------------------------------------------------ */
+/* VCLK_SRC_SEL 0, the reset value, clocks the extended CRTC from the  */
+/* PCICLK pin: the board's bus clock (the harness stubs model a 66 MHz */
+/* host bus, so 66.67 MHz AGP and 33.33 MHz PCI), not the reference   */
+/* oscillator (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113). The selected    */
+/* set's post divider then divides the mux output whatever the source */
+/* (RRG: PPLL_DIV_0, p. 3-90 / PDF 108). Write-through mode loads set  */
+/* 0 at once.                                                          */
+/* ------------------------------------------------------------------ */
+static void
+vectors_vclk_pciclk(rage128_t *dev, const char *board, double bus_hz)
+{
+    uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+    uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+    uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+    uint32_t idx_save  = dev->clock_cntl_index;
+    double   period    = (cpuclock * (double) (1ULL << 32)) / bus_hz;
+    char     name[96];
+
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0); /* post divider /1 */
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save & ~RAGE128_VCLK_SRC_SEL_MASK);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    snprintf(name, sizeof(name), "pll: %s extended CRTC on PCICLK runs at the bus clock", board);
+    check_true(name, clock_is(dev->svga.clock, period));
+
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 1u << RAGE128_PPLL_POST_DIV_SHIFT); /* /2 */
+    snprintf(name, sizeof(name), "pll: %s PCICLK goes through the post divider", board);
+    check_true(name, clock_is(dev->svga.clock, 2.0 * period));
+
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+    dev->clock_cntl_index = idx_save;
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
 }
 
@@ -2455,6 +2585,140 @@ vectors_test_clock_pciclk(rage128_t *dev, const char *board, double bus_hz)
     snprintf(name, sizeof(name), "pll: %s MCLK from PCICLK counts the bus clock", board);
     check32(name, tc_run(dev, 5), tc_expect(bus_hz, 5));
 
+    pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
+}
+
+/* The remaining test mux codes with a documented rate (RRG:
+   TEST_DEBUG_MUX, p. 3-133 / PDF 151). The feedback divider taps read
+   the reference divider output of a locked PLL; YCLK follows
+   XCLK_CNTL.YCLK_SRC_SEL; GCP, RCP and PIPE3D_CP run at MCLK; ECP is
+   VCLK over 2^ECP_DIV. Codes with no documented rate stay at no clock. */
+static void
+vectors_test_clock_more(rage128_t *dev, double bus_hz)
+{
+    /* M = 4, XPLL N = 2, MPLL N = 4: reference divider output ref/4,
+       XPllClk = ref, MPllClk = 2 ref (same formulas as the device). */
+    double xpll = 2.0 * dev->ref_freq_hz * (double) 2 / (double) 4;
+    double mpll = 2.0 * dev->ref_freq_hz * (double) 4 / (double) 4;
+    double refm = dev->ref_freq_hz / (double) 4;
+    static const int fb_taps[] = { 0x0d, 0x0e, 0x15 };
+    static const int mclk_taps[] = { 0x17, 0x18, 0x19 };
+    static const int dead_taps[] = { 0x09, 0x1a, 0x1b, 0x1c };
+    char name[96];
+
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2 << 8) | (4 << 16));
+
+    for (unsigned i = 0; i < sizeof(fb_taps) / sizeof(fb_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, fb_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x at Xtalin / X_MPLL_REF_DIV", fb_taps[i]);
+        check32(name, tc_run(dev, 10), tc_expect(refm, 10));
+    }
+
+    /* A divider below its minimum stops (RRG: X_MPLL_REF_FB_DIV,
+       p. 3-98 / PDF 116): M = 1 stops the reference divider tap, XPLL
+       N = 1 stops the XPLL feedback tap but not the MPLL one. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 1 | (2 << 8) | (4 << 16));
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0d << 8);
+    check32("pll: reference divider M = 1 stops tap 0x0d", tc_run(dev, 10), 0);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1 << 8) | (4 << 16));
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0e << 8);
+    check32("pll: XPLL feedback divider N = 1 stops tap 0x0e", tc_run(dev, 10), 0);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x15 << 8);
+    check32("pll: XPLL N = 1 leaves the MPLL feedback tap", tc_run(dev, 10), tc_expect(refm, 10));
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2 << 8) | (4 << 16));
+
+    /* YCLK_SRC_SEL [7:4]: XPllClk/4, PCICLK, and an HCLK pin (stopped). */
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0x10 << 8);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 3 << 4);
+    check32("pll: YCLK tap at XPll/4", tc_run(dev, 10), tc_expect(xpll / 4.0, 10));
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+    check32("pll: YCLK tap at PCICLK counts the bus clock", tc_run(dev, 5), tc_expect(bus_hz, 5));
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 5 << 4);
+    check32("pll: YCLK on an HCLK pin stops the counter", tc_run(dev, 10), 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+
+    /* MPllClk/8 with FORCE_GCP, FORCE_PIPE3D_CP and FORCE_RCP set, the
+       documented always-running case (RRG: MCLK_CNTL, p. 3-103 / PDF 121;
+       RRG: MCLK_CNTL, p. 3-104 / PDF 122). */
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 4 | (7u << 16));
+    for (unsigned i = 0; i < sizeof(mclk_taps) / sizeof(mclk_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, mclk_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x at MCLK", mclk_taps[i]);
+        check32(name, tc_run(dev, 10), tc_expect(mpll / 8.0, 10));
+    }
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+
+    /* PPLL feedback divider tap equals the reference divider tap. */
+    {
+        uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+        uint32_t ref_save  = pll_rd(dev, RAGE128_PLL_PPLL_REF_DIV);
+
+        uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+        uint32_t idx_save  = dev->clock_cntl_index;
+
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 2);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100); /* N = 100 */
+        wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+        wr(dev, RAGE128_TEST_DEBUG_MUX, 0x04 << 8);
+        check32("pll: PPLL feedback divider tap at XTALIN / M",
+                tc_run(dev, 10), tc_expect(dev->ref_freq_hz / 2.0, 10));
+        /* the PPLL dividers stop below M = 2 and N = 4 (RRG: PPLL_REF_DIV,
+           p. 3-89 / PDF 107; RRG: PPLL_DIV_0, p. 3-90 / PDF 108) */
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 3);
+        check32("pll: PPLL feedback divider N = 3 stops tap 0x04", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100);
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+        check32("pll: PPLL reference divider M = 1 stops tap 0x04", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        dev->clock_cntl_index = idx_save;
+        pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, ref_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    }
+
+    /* ECP: extended CRTC on PCICLK through post divider /1, ECP_DIV 1
+       halves it; ECP_DIV 3 has no documented rate. */
+    {
+        uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+        uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+        uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+        uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0);
+        uint32_t idx_save  = dev->clock_cntl_index;
+
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0);
+        wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+        wr(dev, RAGE128_TEST_DEBUG_MUX, 0x0a << 8);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP tap at VCLK / 2", tc_run(dev, 5), tc_expect(bus_hz / 2.0, 5));
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (3u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP_DIV 3 reads as no clock", tc_run(dev, 10), 0);
+        /* VCLK from the PCLK pin or BYTE_CLK has no documented rate */
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 1u | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP on the PCLK pin reads as no clock", tc_run(dev, 10), 0);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 2u | (1u << RAGE128_ECP_DIV_SHIFT));
+        check32("pll: ECP on BYTE_CLK reads as no clock", tc_run(dev, 10), 0);
+        /* reserved post divider code 5 (RRG: PPLL_DIV_0, p. 3-90 / PDF 108) */
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PCICLK | (1u << RAGE128_ECP_DIV_SHIFT));
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 5u << RAGE128_PPLL_POST_DIV_SHIFT);
+        check32("pll: ECP through reserved post divider 5 reads as no clock", tc_run(dev, 10), 0);
+
+        pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save & ~RAGE128_PPLL_ATOMIC_UPDATE);
+        pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+        pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+        dev->clock_cntl_index = idx_save;
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    }
+
+    for (unsigned i = 0; i < sizeof(dead_taps) / sizeof(dead_taps[0]); i++) {
+        wr(dev, RAGE128_TEST_DEBUG_MUX, dead_taps[i] << 8);
+        snprintf(name, sizeof(name), "pll: tap 0x%02x has no documented rate, no clock", dead_taps[i]);
+        check32(name, tc_run(dev, 10), 0);
+    }
+
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 0);
     pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
     wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
 }
@@ -5018,6 +5282,9 @@ vectors_rptr_noupdate(rage128_t *dev)
     pci_wr8(0x04, 0x03);
 }
 
+static void reset_settle_arm(void);
+static int  reset_settled(rage128_t *dev);
+
 /* ------------------------------------------------------------------ */
 /* The queued-MMIO-write header. A type-0 header's BASE_INDEX is 11     */
 /* bits (SDK: Type-0 CCE Packet, p. F-3 / PDF 293) and the parser       */
@@ -5098,13 +5365,14 @@ vectors_enqueue_base_index(rage128_t *dev)
             atomic_load(&dev->cce_fifo_wr), wr0 + 4);
     check32("pm4: nothing popped while parked", atomic_load(&dev->cce_fifo_rd), rd0);
 
-    /* The reset pulse drops the probe entries and releases the executor. */
+    /* An empty FIFO can still have a wake pending. Wait for the executor's
+       first idle pass after the reset releases it. */
+    reset_settle_arm();
     wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
     wr(dev, RAGE128_GEN_RESET_CNTL, 0);
     check_true("pm4: pulse drops the probe entries",
                atomic_load(&dev->cce_fifo_rd) == atomic_load(&dev->cce_fifo_wr));
-    rr_quiesce(dev);
-    check_true("pm4: executor idle after the pulse", !rage128_pm4_active(dev));
+    check_true("pm4: executor idle after the pulse", reset_settled(dev) && !rage128_pm4_busy(dev));
 }
 
 /* ------------------------------------------------------------------ */
@@ -13314,8 +13582,8 @@ vectors_overscan(rage128_t *dev)
     check32("vga: OVR_CLR is a true color, palette bypassed",
             svga->overscan_color, 0xff123456);
     check32("vga: a geometry change asks for a resize",
-            video_force_resize_get_monitor(svga->monitor_index), 1);
-    video_force_resize_set_monitor(0, svga->monitor_index);
+            video_force_resize_get_monitor(svga->monitor), 1);
+    video_force_resize_set_monitor(0, svga->monitor);
 
     /* A mode set leaves the core's even split; vsync installs the real
        edges (the border is 16 left / 8 right, not 12 / 12). */
@@ -13373,7 +13641,7 @@ vectors_overscan(rage128_t *dev)
     wr(dev, RAGE128_CRTC_V_TOTAL_DISP, vtd_save);
     wr(dev, RAGE128_CRTC_H_TOTAL_DISP, htd_save);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    video_force_resize_set_monitor(0, svga->monitor_index);
+    video_force_resize_set_monitor(0, svga->monitor);
 }
 
 /* ------------------------------------------------------------------ */
@@ -13599,7 +13867,7 @@ vectors_dac_output(rage128_t *dev)
     wr(dev, RAGE128_CRTC_PITCH, 0);
     wr(dev, RAGE128_CRTC_H_TOTAL_DISP, htd_save);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    video_force_resize_set_monitor(0, svga->monitor_index);
+    video_force_resize_set_monitor(0, svga->monitor);
 }
 
 /* The DAC macro is powered down automatically while PMI_POWER_STATE, PCI
@@ -13732,7 +14000,7 @@ vectors_dac_pmi(rage128_t *dev)
     wr(dev, RAGE128_CRTC_PITCH, 0);
     wr(dev, RAGE128_CRTC_H_TOTAL_DISP, htd_save);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    video_force_resize_set_monitor(0, svga->monitor_index);
+    video_force_resize_set_monitor(0, svga->monitor);
 }
 
 /* ------------------------------------------------------------------ */
@@ -13993,7 +14261,7 @@ vectors_dac_crc(rage128_t *dev)
     wr(dev, RAGE128_CRTC_V_TOTAL_DISP, vtd_save);
     wr(dev, RAGE128_CRTC_H_TOTAL_DISP, htd_save);
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    video_force_resize_set_monitor(0, svga->monitor_index);
+    video_force_resize_set_monitor(0, svga->monitor);
 }
 
 /* ------------------------------------------------------------------ */
@@ -15236,6 +15504,9 @@ run_agp_32mb(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
+    /* AGP_PLL_CNTL resets per chip: 0x7a770000 on the Pro. */
+    check32("agp: AGP_PLL_CNTL reset 0x7a770000 (Pro)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x7a770000);
     vectors_reset_state(dev);
     vectors_pci_config(dev, 1);
     vectors_subsys_straps(dev);
@@ -15246,13 +15517,16 @@ run_agp_32mb(void)
     vectors_zfx_helpers();
     vectors_dac_mask(dev);
     vectors_dpms(dev);
+    vectors_pll_cntl_reserved(dev);
     vectors_ppll_atomic(dev);
     vectors_ppll_ref_src(dev);
     vectors_vga_ppll_clock(dev);
+    vectors_vclk_pciclk(dev, "AGP board", (double) cpu_agp_speed);
     vectors_htotal_slip(dev);
     vectors_vga_fast_write(dev);
     vectors_test_clock_mux(dev);
     vectors_test_clock_pciclk(dev, "AGP", (double) cpu_agp_speed);
+    vectors_test_clock_more(dev, (double) cpu_agp_speed);
     vectors_test_clock_elapsed(dev);
     vectors_cursor_lock(dev);
     vectors_4bpp_ext(dev);
@@ -15376,8 +15650,8 @@ static void bt_agp_only(rage128_t *dev, const char *board, uint32_t ap, int wb, 
 static void
 vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scale)
 {
-    monitor_t             *mon = dev->svga.monitor;
-    const video_timings_t *t   = mon->mon_vid_timings;
+    video_timing_t        *tm  = &dev->svga.timing;
+    const video_timings_t *t   = tm->desc;
     uint32_t               ap  = dev->lfb_base + 0x00300000u;
     int                    wb, ww, wl, rb, rw, rl, before;
     char                   name[160];
@@ -15386,12 +15660,12 @@ vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scal
     check_true(name, t == (is_agp ? &timing_rage128_agp : &timing_rage128));
     if (!t)
         return;
-    mon->mon_video_timing_write_b = wb = (int) (scale * t->write_b);
-    mon->mon_video_timing_write_w = ww = (int) (scale * t->write_w);
-    mon->mon_video_timing_write_l = wl = (int) (scale * t->write_l);
-    mon->mon_video_timing_read_b  = rb = (int) (scale * t->read_b);
-    mon->mon_video_timing_read_w  = rw = (int) (scale * t->read_w);
-    mon->mon_video_timing_read_l  = rl = (int) (scale * t->read_l);
+    tm->write_b = wb = (int) (scale * t->write_b);
+    tm->write_w = ww = (int) (scale * t->write_w);
+    tm->write_l = wl = (int) (scale * t->write_l);
+    tm->read_b  = rb = (int) (scale * t->read_b);
+    tm->read_w  = rw = (int) (scale * t->read_w);
+    tm->read_l  = rl = (int) (scale * t->read_l);
     wr(dev, 0x0b0c, 0); /* SURFACE0_INFO: no window */
 
     snprintf(name, sizeof(name), "bus time: %s byte write charges write_b", board);
@@ -15418,10 +15692,10 @@ vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scal
     if (is_agp) {
         bt_agp_only(dev, board, ap, wb, ww, wl, rl);
     }
-    mon->mon_video_timing_write_b = mon->mon_video_timing_write_w = 0;
-    mon->mon_video_timing_write_l = 0;
-    mon->mon_video_timing_read_b = mon->mon_video_timing_read_w = 0;
-    mon->mon_video_timing_read_l = 0;
+    tm->write_b = tm->write_w = 0;
+    tm->write_l = 0;
+    tm->read_b = tm->read_w = 0;
+    tm->read_l = 0;
 }
 
 /* The AGP board's extra legs: split, swapped views, AGP image half. */
@@ -15466,9 +15740,14 @@ run_pci_xpert128(void)
 
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_xpert128_pci_device);
+    /* AGP_PLL_CNTL resets per chip: 0x0c770000 on the GL. */
+    check32("pci: XPERT 128 AGP_PLL_CNTL reset 0x0c770000 (GL)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
     vectors_gart_force_pci(dev);
     vectors_test_clock_pciclk(dev, "PCI", (double) cpu_pci_speed);
+    vectors_vclk_pciclk(dev, "PCI board", (double) cpu_pci_speed);
     vectors_bar0_bus_time(dev, "PCI board", 0, 16.0);
+    vectors_pll_cntl_reserved(dev);
     close_dev(dev);
 }
 
@@ -18478,6 +18757,43 @@ run_maxx(void)
     harness_cfg_memory_mb = 32;
     maxx = maxx_init(&ati_rage128_maxx_device);
     vectors_maxx(maxx);
+    vectors_pci_func_absent(maxx->chip[MAXX_A], "MAXX chip A");
+    vectors_pci_func_absent(maxx->chip[MAXX_B], "MAXX chip B");
+    maxx_close(maxx);
+}
+
+/* The MAXX installed as the second video card (86Box adds it as
+   instance 2). Chip A takes the same vga_disable strap a single board
+   takes there, so both chips carry the strap that turns off legacy VGA
+   decode (the decode itself follows the strap in shared code); chip B's
+   strap and subsystem are the board's and do not change. */
+static void
+run_maxx_secondary(void)
+{
+    r128_maxx_t *maxx;
+    rage128_t   *a;
+    rage128_t   *b;
+
+    harness_cfg_memory_mb = 32;
+    harness_cfg_instance  = 2;
+    maxx                  = maxx_init(&ati_rage128_maxx_device);
+    harness_cfg_instance  = 1;
+    a                     = maxx->chip[MAXX_A];
+    b                     = maxx->chip[MAXX_B];
+
+    check32("maxx-secondary: chip A strapped VGA_DISABLE", (uint32_t) a->vga_disabled, 1);
+    check32("maxx-secondary: chip A CONFIG_XSTRAP = ADDIN_CARD | VGA_DISABLE",
+            rd(a, RAGE128_CONFIG_XSTRAP), 0x00002001);
+    check32("maxx-secondary: chip A class 0380 (other display)",
+            rd(a, RAGE128_CONFIG_MIRROR_BASE + 0x08) >> 16, 0x0380);
+    check32("maxx-secondary: chip A CONFIG_CNTL VGA_IO_DIS",
+            rd(a, RAGE128_CONFIG_CNTL) & RAGE128_CFG_VGA_IO_DIS, RAGE128_CFG_VGA_IO_DIS);
+    check32("maxx-secondary: chip B strapped VGA_DISABLE", (uint32_t) b->vga_disabled, 1);
+    check32("maxx-secondary: chip B CONFIG_XSTRAP = VGA_DISABLE",
+            rd(b, RAGE128_CONFIG_XSTRAP), 0x00000001);
+    check32("maxx-secondary: chip B subsystem 0x2001", (uint32_t) b->pci_subsys_id, 0x2001);
+    check32("maxx-secondary: chip B class 0380 (other display)",
+            rd(b, RAGE128_CONFIG_MIRROR_BASE + 0x08) >> 16, 0x0380);
     maxx_close(maxx);
 }
 
@@ -18854,21 +19170,23 @@ vectors_i2c909(rage128_t *dev)
     check32("i2c 909: CNTL_0 latches control fields", i2c909_rl(dev, I2C909_CNTL_0), 0x141407c0);
 
     /* 4: a write to an empty bus: the address is not acknowledged. GO
-       is low at once, byte 0 is I2C_NACK | I2C_DRIVE_EN */
+       is low at once, byte 0 is I2C_DONE | I2C_NACK | I2C_DRIVE_EN: the
+       transfer has ended, and ended not acknowledged */
     i2c909_set1(dev, 0x70, 0x00);
     r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
     r0 = i2c909_rb(dev, I2C909_CNTL_0);
     a  = i2c909_rl(dev, I2C909_CNTL_0);
     printf("i2c 909: set 0x70: byte1 %02x byte0 %02x cntl_0 %08x\n", r1, r0, a);
     check_true("i2c 909: one-byte write transfer to 0x70, empty bus: NACK",
-               (r1 & 0x10) == 0 && r0 == 0x42 && a == 0x32320342);
+               (r1 & 0x10) == 0 && r0 == 0x43 && a == 0x32320343);
 
     /* 5: a read from an empty bus */
     i2c909_get1(dev, 0x71);
     check32("i2c 909: one-byte read transfer from 0x71, empty bus: NACK", i2c909_rl(dev, I2C909_CNTL_0),
-            0x32320742);
+            0x32320743);
 
-    /* 6: the status bits clear on a written 1 and ignore a written 0 */
+    /* 6: the status bits clear on a written 1 and ignore a written 0;
+       I2C_DONE and I2C_NACK clear separately */
     i2c909_set1(dev, 0x70, 0x00);
     i2c909_wb(dev, I2C909_CNTL_0, 0x40);
     a = i2c909_rl(dev, I2C909_CNTL_0);
@@ -18878,14 +19196,15 @@ vectors_i2c909(rage128_t *dev)
     c = i2c909_rl(dev, I2C909_CNTL_0);
     printf("i2c 909: w1c %08x %08x %08x\n", a, b, c);
     check_true("i2c 909: status is write-1-to-clear",
-               a == 0x32320342 && b == 0x32320340 && c == 0x00000000);
+               a == 0x32320343 && b == 0x32320341 && c == 0x00000000);
 
     /* 7: an abort: byte 1 rewritten with ABORT | GO. GO drops,
-       ABORT stays as written, no transfer runs, the old NACK stays */
+       ABORT stays as written, no transfer runs, the old DONE and NACK
+       stay */
     i2c909_set1(dev, 0x70, 0x00);
     r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
     i2c909_wb(dev, I2C909_CNTL_0 + 1, (uint8_t) ((r1 & 0xe7) | 0x18));
-    check32("i2c 909: abort drops GO, starts nothing", i2c909_rl(dev, I2C909_CNTL_0), 0x32320b42);
+    check32("i2c 909: abort drops GO, starts nothing", i2c909_rl(dev, I2C909_CNTL_0), 0x32320b43);
 
     /* 8: the buffer returns bytes in the order written; I2C_SOFT_RST resets
        both pointers */
@@ -18925,7 +19244,7 @@ vectors_i2c909(rage128_t *dev)
     /* 10: the engine's bus is not the monitor DDC bus: the EDID EEPROM
        answers 0xA0 on the GPIO_MONID lines only */
     i2c909_set1(dev, 0xa0, 0x00);
-    check32("i2c 909: engine bus is not the DDC bus", i2c909_rl(dev, I2C909_CNTL_0), 0x32320342);
+    check32("i2c 909: engine bus is not the DDC bus", i2c909_rl(dev, I2C909_CNTL_0), 0x32320343);
 
     /* 13: GO with I2C_EN clear runs no transfer: GO drops and the
        cleared status stays clear */
@@ -18960,9 +19279,9 @@ vectors_i2c909(rage128_t *dev)
        without I2C_STOP (GO write 0x32321140), so the slave stays
        addressed; the receive that follows starts again with no stop in
        between, and its own I2C_STOP is the only stop the slave sees.
-       The receive is set up without I2C_SOFT_RST, which would release
-       the bus, so its address byte and the byte received follow the
-       transmit's two entries in the buffer */
+       The receive is set up without I2C_SOFT_RST, so its address byte
+       and the byte received follow the transmit's two entries in the
+       buffer */
     memset(&i2c909_slave, 0, sizeof(i2c909_slave));
     i2c_sethandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
                    i2c909_slave_write, i2c909_slave_stop, NULL);
@@ -19005,6 +19324,72 @@ vectors_i2c909(rage128_t *dev)
     check_true("i2c 909: abort sends the stop", a == 0x32320941 && c == 0
                                                     && i2c909_slave.stops == 1);
 
+    /* 15: the one-byte transfer of ATI's Windows 98 and Windows 2000
+       drivers, as the All-In-Wonder 128 install CD's driver sends it to
+       probe I/O expander address byte 0x71, where no part is fitted:
+       status cleared, I2C_SOFT_RST, prescale 0x32/0x32, a time limit,
+       the byte to I2C_DATA, one data byte and no address byte in
+       I2C_CNTL_1, I2C_HALT cleared, then byte 1 = I2C_START | I2C_GO.
+       The driver then reads byte 0 until I2C_DONE or I2C_HALT is 1, with
+       no time limit, and tests I2C_NACK only when I2C_DONE is set. The
+       end must set I2C_DONE so that wait ends, and I2C_NACK so the probe
+       fails; the full register reads 0x32320103 */
+    i2c909_wl(dev, I2C909_CNTL_1, 0x00020000);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_CNTL_0 + 2, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_0 + 3, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_1 + 3, 0x61);
+    i2c909_wb(dev, I2C909_DATA, 0x71);
+    i2c909_wb(dev, I2C909_CNTL_1, (uint8_t) ((i2c909_rb(dev, I2C909_CNTL_1) & 0xf0) | 1));
+    i2c909_wb(dev, I2C909_CNTL_1 + 1, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_1 + 1) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x11);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    b  = i2c909_rl(dev, I2C909_CNTL_1);
+    printf("i2c 909: driver probe 0x71: byte0 %02x cntl_0 %08x cntl_1 %08x\n", r0, a, b);
+    check_true("i2c 909: driver probe of an empty address ends its DONE-or-HALT wait",
+               (r0 & 0x05) != 0);
+    check_true("i2c 909: driver probe of an empty address reads DONE and NACK",
+               (r0 & 0x07) == 0x03 && a == 0x32320103 && b == 0x61020001);
+
+    /* 16: the drivers' bus reset after it: byte 0 rewritten with its
+       status bits as 0, which keeps them, then byte 1 = I2C_ABORT |
+       I2C_GO, then a wait for I2C_GO to read 0. Nothing is sent, the
+       status stays DONE | NACK; the next transfer's status clear and
+       I2C_SOFT_RST leave byte 0 at 0 */
+    i2c909_wb(dev, I2C909_CNTL_0, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_0) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x18);
+    r1 = i2c909_rb(dev, I2C909_CNTL_0 + 1);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    printf("i2c 909: driver reset: byte1 %02x cntl_0 %08x, then byte0 %02x\n", r1, a, r0);
+    check_true("i2c 909: driver reset after a NACK keeps the status, clear empties it",
+               (r1 & 0x10) == 0 && a == 0x32320803 && r0 == 0x00);
+
+    /* 17: the same driver transfer to a fitted part, address byte 0x70,
+       ends with I2C_DONE alone */
+    memset(&i2c909_slave, 0, sizeof(i2c909_slave));
+    i2c_sethandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
+                   i2c909_slave_write, i2c909_slave_stop, NULL);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_DATA, 0x70);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, 0x13);
+    r0 = i2c909_rb(dev, I2C909_CNTL_0);
+    a  = i2c909_rl(dev, I2C909_CNTL_0);
+    i2c_removehandler(dev->mm_i2c, 0x38, 1, i2c909_slave_start, i2c909_slave_read,
+                      i2c909_slave_write, i2c909_slave_stop, NULL);
+    printf("i2c 909: driver write to a fitted part: byte0 %02x cntl_0 %08x starts %d stops %d\n",
+           r0, a, i2c909_slave.starts, i2c909_slave.stops);
+    check_true("i2c 909: driver transfer to a fitted part reads DONE only",
+               (r0 & 0x07) == 0x01 && a == 0x32320301 && i2c909_slave.starts == 1
+                   && i2c909_slave.stops == 1);
+
     /* 12: a chip reset clears all three registers and the buffer */
     i2c909_wl(dev, I2C909_CNTL_1, 0xffffffff);
     i2c909_wb(dev, I2C909_DATA, 0x5a);
@@ -19027,7 +19412,7 @@ vectors_i2c909_maxx(void)
 
     i2c909_set1(maxx->chip[MAXX_B], 0x70, 0x40);
     check32("i2c 909: MAXX chip B transfer ends NACK",
-            i2c909_rl(maxx->chip[MAXX_B], I2C909_CNTL_0), 0x32320342);
+            i2c909_rl(maxx->chip[MAXX_B], I2C909_CNTL_0), 0x32320343);
     check32("i2c 909: MAXX chip A untouched by a chip B transfer",
             i2c909_rl(maxx->chip[MAXX_A], I2C909_CNTL_0), 0);
     maxx_close(maxx);
@@ -19047,8 +19432,8 @@ vectors_i2c909_maxx(void)
    engine's rules, not typed: a write keeps I2C_DRIVE_EN to I2C_ABORT and
    I2C_PRESCALE, so the first write leaves the prescale alone; the second
    adds the control bits it sets; I2C_GO reads 0 once the transfer has
-   ended; and the transfer adds I2C_DONE when every byte is acknowledged
-   or I2C_NACK when one is not. */
+   ended; and the transfer adds I2C_DONE when it ends, with I2C_NACK as
+   well when a byte is not acknowledged. */
 #define I2C920_CLEAR 0x14140027u
 #define I2C920_CNTL1 0x28030100u
 
@@ -19117,7 +19502,7 @@ vectors_i2c920_maxx(void)
     const uint32_t       tx         = RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START;
     const uint32_t       rx         = tx | RAGE128_I2C_RECEIVE;
     const uint32_t       tx_done    = i2c920_want(tx, RAGE128_I2C_DONE);
-    const uint32_t       tx_nack    = i2c920_want(tx, RAGE128_I2C_NACK);
+    const uint32_t       tx_nack    = i2c920_want(tx, RAGE128_I2C_DONE | RAGE128_I2C_NACK);
     const uint32_t       rx_done    = i2c920_want(rx, RAGE128_I2C_DONE);
     r128_maxx_t         *maxx       = maxx_init(&ati_rage128_maxx_device);
     rage128_t           *a          = maxx->chip[MAXX_A];
@@ -19302,7 +19687,8 @@ vectors_i2c920_single(rage128_t *dev)
     static const uint8_t dac_7f[] = { 0x98, 0x40, 0x7f };
 
     check32("i2c: a single card has nothing at 0x98", i2c920_send(dev, dac_7f, sizeof(dac_7f)),
-            i2c920_want(RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START, RAGE128_I2C_NACK));
+            i2c920_want(RAGE128_I2C_GO | RAGE128_I2C_STOP | RAGE128_I2C_START,
+                        RAGE128_I2C_DONE | RAGE128_I2C_NACK));
 }
 
 static void
@@ -19386,6 +19772,12 @@ vectors_bm910(rage128_t *dev)
     uint8_t  vb[64];
     uint32_t pkt[2];
 
+    /* 0: BM_QUEUE_STATUS at its reset value before any list: every VIP
+       queue's EMPTY count 2, BM_VIDCAP_EMPTY 8, every ACTIVE bit 0 (Bus
+       Master supplement: BM_QUEUE_STATUS, pages BM-1 to BM-2) */
+    check32("bm 910: BM_QUEUE_STATUS idle after init", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
+
     harness_ram_alloc();
     pci_wr8(0x04, pci_rd8(0x04) | 0x04);
     wr(dev, RAGE128_BUS_CNTL, rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
@@ -19410,6 +19802,9 @@ vectors_bm910(rage128_t *dev)
             0x5a5a5a5a);
     check32("bm 910: end of list sets BUSMASTER_EOL",
             rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT, BM910_EOL_INT);
+    /* the list has ended, so its queue is empty and idle again */
+    check32("bm 910: BM_QUEUE_STATUS idle after a list", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
 
     /* 4, 6, 7: three entries, one 320-byte row each at a 640-byte pitch,
        with the interrupt enabled: INTA rises at the end, and writing 1
@@ -19514,6 +19909,39 @@ vectors_bm910(rage128_t *dev)
     check_true("bm 910: frame->system copies VRAM to memory",
                memcmp(ram + BM910_SYS_OUT, vb, 64) == 0);
 
+    /* 13b: the capture buffer and GUI channel registers take the same
+       triggers (Bus Master supplement: BM_VIDCAP_BUF0, p. BM-6; BM_GUI,
+       p. BM-7): trigger 1 on VIDCAP0 copies VRAM to memory and
+       sets BUSMASTER_EOL, trigger 0 on VIDCAP2 and on GUI copies memory
+       to VRAM; a write to BM_VIDCAP_ACTIVE starts nothing */
+    memset(ram + BM910_SYS_OUT, 0, 64);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    bm910_desc(BM910_TABLE, 0, 0x00300000, BM910_SYS_OUT, 64u | BM910_EOL);
+    wr(dev, 0x0a60, BM910_TABLE | 1u);
+    a = (memcmp(ram + BM910_SYS_OUT, vb, 64) == 0);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    memset(dev->svga.vram + BM910_FB, 0x5a, 0x100);
+    bm910_desc(BM910_TABLE, 0, BM910_FB, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, 0x0a68, BM910_TABLE);
+    c = (bm910_vram32(dev, BM910_FB + 28) == bm910_pat32(28));
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x40, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, 0x0a80, BM910_TABLE);
+    d = (bm910_vram32(dev, BM910_FB + 0x40) == bm910_pat32(0));
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x80, BM910_SRC, 32u | BM910_EOL);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    wr(dev, 0x0a6c, BM910_TABLE);
+    printf("bm 910: VIDCAP0 fb->sys %u eol %08x, VIDCAP2 %u, GUI %u, ACTIVE %08x %08x\n", a, b, c,
+           d, bm910_vram32(dev, BM910_FB + 0x80), rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT);
+    check_true("bm 910: VIDCAP0 trigger 1 copies VRAM to memory and ends the list",
+               a && b == BM910_EOL_INT);
+    check_true("bm 910: VIDCAP2 and GUI trigger 0 copy memory to VRAM", c && d);
+    check_true("bm 910: BM_VIDCAP_ACTIVE starts nothing",
+               bm910_vram32(dev, BM910_FB + 0x80) == 0x5a5a5a5a
+                   && (rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT) == 0
+                   && rd(dev, 0x0a6c) == BM910_TABLE);
+    wr(dev, 0x0a6c, 0);
+
     /* 14: the same start written by a type-0 packet, which runs on the
        CCE thread: the list runs on the CPU thread at its next register
        read, and the interrupt line is never driven off the CPU thread */
@@ -19536,6 +19964,20 @@ vectors_bm910(rage128_t *dev)
     check_true("bm 910: ring-packet kick runs at the next read",
                a == BM910_EOL_INT && b == bm910_pat32(0) && c == 1
                    && harness_irq_offthread == off0);
+    /* 14b: a packet start on the GUI channel, the last channel, waits
+       for the CPU thread the same way */
+    bm910_desc(BM910_TABLE, 0, BM910_FB + 0x1100, BM910_SRC, 64u | BM910_EOL);
+    wr(dev, RAGE128_GEN_INT_STATUS, BM910_EOL_INT);
+    pkt[0] = 0x0a80 >> 2;
+    pkt[1] = BM910_TABLE;
+    pio_submit(dev, pkt, 2);
+    rr_quiesce(dev);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
+    b = bm910_vram32(dev, BM910_FB + 0x1100);
+    printf("bm 910: GUI ring kick %08x %08x offthread %llu\n", a, b,
+           (unsigned long long) (harness_irq_offthread - off0));
+    check_true("bm 910: GUI ring-packet kick runs at the next read",
+               a == BM910_EOL_INT && b == bm910_pat32(0) && harness_irq_offthread == off0);
     rr_reset(dev);
     wr(dev, RAGE128_GEN_INT_CNTL, 0);
 
@@ -19546,6 +19988,8 @@ vectors_bm910(rage128_t *dev)
     b = rd(dev, RAGE128_GEN_INT_STATUS) & BM910_EOL_INT;
     printf("bm 910: chip reset %08x %08x\n", a, b);
     check_true("bm 910: reset clears BUF and EOL", a == 0 && b == 0);
+    check32("bm 910: BM_QUEUE_STATUS idle after reset", rd(dev, RAGE128_BM_QUEUE_STATUS),
+            0x00802222);
 }
 
 static void
@@ -19559,6 +20003,1995 @@ run_bm910(void)
     close_dev(dev);
 }
 
+/* ------------------------------------------------------------------ */
+/* The video capture engine (vid_ati_rage128_cap.c): the CAP0/CAP1
+   register sets, CAP_INT_CNTL/CAP_INT_STATUS and VID_BUFFER_CONTROL
+   (Multimedia Registers supplement; RRG: VID_BUFFER_CONTROL, p. 3-222 /
+   PDF 240), driven by a test decoder on the low byte lane. The harness
+   runs no timer loop, so each vcap_tick is one field boundary: it
+   stores the field that ended and starts the next. The test decoder
+   sends odd and even fields in turn, starting with an odd one, each 8
+   rows of 64 bytes from capture line 22; byte i of row r of a field
+   with parity p is vcap_pat(p, r, i), sent in port order Cb Y Cr Y. */
+/* ------------------------------------------------------------------ */
+#include <86box/vid_ati_rage128_cap.h>
+
+#define VCAP_ROWS   8
+#define VCAP_BYTES  64
+#define VCAP_LINE0  22
+#define VCAP_FB     0x00400000u /* BUF0; the other buffers follow at 0x1000 steps */
+#define VCAP_MARK   0xa5
+#define VCAP_VBI_ROWS  3
+#define VCAP_VBI_BYTES 98 /* not a whole number of Cb Y Cr Y groups */
+
+typedef struct vcap_src_t {
+    int     calls;
+    int     want_calls;  /* calls with want_data set */
+    int     odd;         /* parity of the next field */
+    int     format;
+    int     first_line;
+    int     signal;
+    double  period_us; /* field period; 0 = 525-line */
+    uint8_t rows[2][VCAP_ROWS][VCAP_BYTES];
+    int     vbi_lines; /* VBI rows above the picture, 0 by default */
+    int     vbi_first_line;
+    uint8_t vbi[VCAP_VBI_ROWS][VCAP_VBI_BYTES];
+} vcap_src_t;
+
+static vcap_src_t vcap_src;
+
+static uint8_t
+vcap_pat(int odd, int r, int i)
+{
+    return (uint8_t) ((odd ? 0x80 : 0x00) | ((r * 13 + i) & 0x7f));
+}
+
+static int
+vcap_source(void *priv, int want_data, rage128_vcap_field_t *f)
+{
+    vcap_src_t *s = (vcap_src_t *) priv;
+    int         odd = s->odd;
+
+    s->calls++;
+    s->want_calls += !!want_data;
+    s->odd       = !odd;
+    f->period_us = (s->period_us > 0.0) ? s->period_us : 1001000.0 / 60.0;
+    if (!s->signal)
+        return 0;
+    f->odd        = odd;
+    f->format     = s->format;
+    f->first_line = s->first_line;
+    f->lines      = VCAP_ROWS;
+    f->line_bytes = VCAP_BYTES;
+    f->stride     = VCAP_BYTES;
+    f->data       = &s->rows[odd][0][0];
+    if (s->vbi_lines) {
+        f->vbi_first_line = s->vbi_first_line;
+        f->vbi_lines      = s->vbi_lines;
+        f->vbi_line_bytes = VCAP_VBI_BYTES;
+        f->vbi_stride     = VCAP_VBI_BYTES;
+        f->vbi_data       = &s->vbi[0][0];
+    }
+    return 1;
+}
+
+static void
+vcap_src_init(void)
+{
+    memset(&vcap_src, 0, sizeof(vcap_src));
+    vcap_src.odd        = 1;
+    vcap_src.first_line = VCAP_LINE0;
+    vcap_src.signal     = 1;
+    for (int p = 0; p < 2; p++)
+        for (int r = 0; r < VCAP_ROWS; r++)
+            for (int i = 0; i < VCAP_BYTES; i++)
+                vcap_src.rows[p][r][i] = vcap_pat(p, r, i);
+    for (int r = 0; r < VCAP_VBI_ROWS; r++)
+        for (int i = 0; i < VCAP_VBI_BYTES; i++)
+            vcap_src.vbi[r][i] = (uint8_t) (0x20 + r * 5 + i % 7);
+}
+
+static void
+vcap_tick(rage128_t *dev, int n)
+{
+    while (n--)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+}
+
+/* The byte memory holds at window byte j of a row: the stream group
+   Cb Y0 Cr Y1 stored as Y0 Cb Y1 Cr with VYUY422, as sent with YVYU422,
+   chroma top bit flipped with CAPx_VIDEO_SIGNED_UV. */
+static uint8_t
+vcap_want(int odd, int r, int j, int yuy2, int sgn)
+{
+    static const int yuy2_src[4] = { 1, 0, 3, 2 };
+    int              g = j & ~3, k = j & 3;
+    int              s = yuy2 ? yuy2_src[k] : k;
+    uint8_t          b = vcap_pat(odd, r, g + s);
+
+    if (sgn && !(s & 1))
+        b ^= 0x80;
+    return b;
+}
+
+/* 1 when rows [0, nrows) of a buffer at base, pitch apart, hold field
+   rows r0.. of the given parity over width bytes from stream byte h0 */
+static int
+vcap_rows_ok(rage128_t *dev, uint32_t base, uint32_t pitch, int nrows, int odd, int r0,
+             int h0, int width, int yuy2, int sgn)
+{
+    for (int r = 0; r < nrows; r++)
+        for (int j = 0; j < width; j++)
+            if (dev->svga.vram[base + (uint32_t) r * pitch + (uint32_t) j]
+                != vcap_want(odd, r0 + r, h0 + j, yuy2, sgn))
+                return 0;
+    return 1;
+}
+
+static int
+vcap_untouched(rage128_t *dev, uint32_t a, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++)
+        if (dev->svga.vram[a + i] != VCAP_MARK)
+            return 0;
+    return 1;
+}
+
+/* Program unit u for a capture: four buffers at VCAP_FB + 0x1000 * n,
+   pitch 64, the window lines 22-25 and bytes 0-31, VYUY422, Brooktree,
+   the downscaler at its 1:1 reset ratio, the given buffer type and mode
+   bits, clocked from PCLK, disabled with its field count cleared. */
+static void
+vcap_setup(rage128_t *dev, int u, uint32_t config)
+{
+    uint32_t b = (uint32_t) u * RAGE128_CAP_UNIT_STRIDE;
+
+    memset(dev->svga.vram + VCAP_FB, VCAP_MARK, 0x6000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + b, RAGE128_CAP_VSYNC_CLR);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + b, 0);
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET + b, VCAP_FB);
+    wr(dev, RAGE128_CAP0_BUF0_EVEN_OFFSET + b, VCAP_FB + 0x1000);
+    wr(dev, RAGE128_CAP0_BUF1_OFFSET + b, VCAP_FB + 0x2000);
+    wr(dev, RAGE128_CAP0_BUF1_EVEN_OFFSET + b, VCAP_FB + 0x3000);
+    wr(dev, RAGE128_CAP0_ONESHOT_BUF_OFFSET + b, VCAP_FB + 0x4000);
+    wr(dev, RAGE128_CAP0_BUF_PITCH + b, 64);
+    wr(dev, RAGE128_CAP0_V_WINDOW + b, (25u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW + b, (32u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + b, 0);
+    wr(dev, RAGE128_CAP0_CONFIG + b, RAGE128_CAP_VIDEO_IN_VYUY422 | config);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+}
+
+/* Which buffer, by pointer number (0 BUF0, 1 BUF0_EVEN, 2 BUF1,
+   3 BUF1_EVEN, 4 one-shot), holds which field: 1 odd, 0 even, -1 none.
+   A buffer holds a field when its first row matches that field's row 0. */
+static int
+vcap_holds(rage128_t *dev, int ptr)
+{
+    static const uint32_t at[5] = { 0x0000, 0x1000, 0x2000, 0x3000, 0x4000 };
+
+    for (int p = 0; p < 2; p++)
+        if (vcap_rows_ok(dev, VCAP_FB + at[ptr], 64, 4, p, 0, 0, 32, 1, 0))
+            return p;
+    return -1;
+}
+
+/* 1 when rows [0, nrows) of a buffer hold field rows r0.. of the given
+   parity mirrored (Video Capture: Hardware mirroring) over a window
+   width bytes wide from stream byte h0: buffer group g holds stream
+   group width / 4 - 1 - g with its two luma bytes swapped. */
+static int
+vcap_mirror_ok(rage128_t *dev, uint32_t base, uint32_t pitch, int nrows, int odd, int r0,
+               int h0, int width, int yuy2, int sgn)
+{
+    for (int r = 0; r < nrows; r++)
+        for (int j = 0; j < width; j++) {
+            int k  = j & 3;
+            int kl = yuy2 ? !(k & 1) : (k & 1); /* luma byte in memory */
+            int sj = 4 * (width / 4 - 1 - j / 4) + (kl ? k ^ 2 : k);
+
+            if (dev->svga.vram[base + (uint32_t) r * pitch + (uint32_t) j]
+                != vcap_want(odd, r0 + r, h0 + sj, yuy2, sgn))
+                return 0;
+        }
+    return 1;
+}
+
+/* Run n fields of a continuous capture on unit 0 and report which
+   field each buffer got last, as a string "b0 b1 b2 b3": o, e or -. */
+static void
+vcap_run(rage128_t *dev, uint32_t config, int n, char out[16])
+{
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | config);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, n);
+    for (int k = 0; k < 4; k++) {
+        int h = vcap_holds(dev, k);
+
+        out[k * 2]     = h < 0 ? '-' : h ? 'o' : 'e';
+        out[k * 2 + 1] = k < 3 ? ' ' : '\0';
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+}
+
+static void
+vectors_vcap(rage128_t *dev)
+{
+    uint32_t a, b, c, d;
+    char     s[16];
+    int      calls0;
+
+    /* 1: reset values: CONFIG FAKE_FIELD_EN, HDWNS_DEC and VDWNS_DEC,
+       CAPx_DWNSC_XRATIO 1.0 both ways, VID_BUFFER_CONTROL water marks 1,
+       every other register 0, in both units */
+    check32("vcap: CAP0_CONFIG reset", rd(dev, RAGE128_CAP0_CONFIG), 0x0c010000);
+    check32("vcap: CAP1_CONFIG reset", rd(dev, RAGE128_CAP0_CONFIG + RAGE128_CAP_UNIT_STRIDE),
+            0x0c010000);
+    check32("vcap: CAP0_DWNSC_XRATIO reset", rd(dev, RAGE128_CAP0_DWNSC_XRATIO), 0x10001000);
+    check32("vcap: VID_BUFFER_CONTROL reset", rd(dev, RAGE128_VID_BUFFER_CONTROL), 0x00000101);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) | rd(dev, RAGE128_CAP0_BUF_STATUS)
+        | rd(dev, RAGE128_CAP_INT_CNTL) | rd(dev, RAGE128_CAP_INT_STATUS)
+        | rd(dev, RAGE128_CAP0_BUF0_OFFSET) | rd(dev, RAGE128_CAP0_V_WINDOW);
+    check32("vcap: other registers reset to 0", a, 0);
+
+    /* 2: write masks: the documented fields, bits 1:0 of offsets, pitch
+       and widths hardwired 0, read-only fields not written, the hole at
+       0x0974 unclaimed */
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, 0xffffffff);
+    check32("vcap: BUF0_OFFSET mask", rd(dev, RAGE128_CAP0_BUF0_OFFSET), 0x03fffffc);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 0xffffffff);
+    check32("vcap: BUF_PITCH mask", rd(dev, RAGE128_CAP0_BUF_PITCH), 0x00000ffc);
+    wr(dev, RAGE128_CAP0_V_WINDOW, 0xffffffff);
+    check32("vcap: V_WINDOW mask", rd(dev, RAGE128_CAP0_V_WINDOW), 0x0fff0fff);
+    wr(dev, RAGE128_CAP0_H_WINDOW + RAGE128_CAP_UNIT_STRIDE, 0xffffffff);
+    check32("vcap: CAP1_H_WINDOW mask", rd(dev, RAGE128_CAP0_H_WINDOW + RAGE128_CAP_UNIT_STRIDE),
+            0x0ffc0fff);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL, 0xffffffff);
+    check32("vcap: PORT_MODE_CNTL mask", rd(dev, RAGE128_CAP0_PORT_MODE_CNTL), 0x00000006);
+    wr(dev, RAGE128_CAP0_CONFIG, 0xffffffff);
+    check32("vcap: CONFIG mask, START_BUF_R read-only", rd(dev, RAGE128_CAP0_CONFIG), 0x2dfffffb);
+    wr(dev, RAGE128_CAP0_DEBUG, 0xffffffff);
+    wr(dev, RAGE128_CAP0_BUF_STATUS, 0xffffffff);
+    check32("vcap: DEBUG and BUF_STATUS read-only", rd(dev, RAGE128_CAP0_DEBUG)
+            | rd(dev, RAGE128_CAP0_BUF_STATUS), 0);
+    wr(dev, RAGE128_CAP0_XSHARPNESS, 0xffffffff);
+    check32("vcap: XSHARPNESS mask", rd(dev, RAGE128_CAP0_XSHARPNESS), 0x0000001f);
+    wr(dev, RAGE128_CAP0_VIDEO_SYNC_TEST, 0xffffffff);
+    check32("vcap: VIDEO_SYNC_TEST mask", rd(dev, RAGE128_CAP0_VIDEO_SYNC_TEST), 0x0000002f);
+    wr(dev, RAGE128_VID_BUFFER_CONTROL, 0xffffffff);
+    check32("vcap: VID_BUFFER_CONTROL mask, buffers read empty",
+            rd(dev, RAGE128_VID_BUFFER_CONTROL), 0x00111f1f);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0xffffffff);
+    check32("vcap: CAP_INT_CNTL mask", rd(dev, RAGE128_CAP_INT_CNTL), 0x01ff01ff);
+    wr(dev, 0x0974, 0xffffffff);
+    check32("vcap: 0x0974 is no register", rd(dev, 0x0974), 0);
+    /* TRIG_CNTL keeps CAPx_EN and CAPx_VSYNC_CLR; TRIGGER_W with the
+       unit disabled leaves TRIGGER_R pending */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0xffffffff);
+    check32("vcap: TRIG_CNTL stored bits and pending trigger", rd(dev, RAGE128_CAP0_TRIG_CNTL),
+            0x00010011);
+    /* a byte write merges into its lane */
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, 0x00123450);
+    rage128_mmio_writeb(dev->mmio_base + RAGE128_CAP0_BUF0_OFFSET + 1, 0x99, dev);
+    check32("vcap: byte write merges", rd(dev, RAGE128_CAP0_BUF0_OFFSET), 0x00129950);
+    rage128_reset(dev);
+    check32("vcap: chip reset restores CONFIG", rd(dev, RAGE128_CAP0_CONFIG), 0x0c010000);
+    check32("vcap: chip reset clears TRIG_CNTL and CAP_INT_CNTL",
+            rd(dev, RAGE128_CAP0_TRIG_CNTL) | rd(dev, RAGE128_CAP_INT_CNTL), 0);
+
+    /* 3: inert with no decoder: a tick on an empty lane does nothing,
+       even with the unit enabled and clocked */
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 4);
+    check_true("vcap: inert without a decoder",
+               vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && rd(dev, RAGE128_CAP0_BUF_STATUS) == 0
+                   && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 0xff00u) == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 4: inert with a decoder but CAPx_EN clear: the decoder is asked
+       for fields without data, nothing is stored or counted */
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    vcap_tick(dev, 4);
+    printf("vcap: disabled: calls %d want %d status %08x buf %08x trig %08x\n", vcap_src.calls,
+           vcap_src.want_calls, rd(dev, RAGE128_CAP_INT_STATUS), rd(dev, RAGE128_CAP0_BUF_STATUS),
+           rd(dev, RAGE128_CAP0_TRIG_CNTL));
+    check_true("vcap: inert while CAP0_EN is clear",
+               vcap_src.calls == 4 && vcap_src.want_calls == 0
+                   && vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && rd(dev, RAGE128_CAP0_BUF_STATUS) == 0 && rd(dev, RAGE128_CAP0_TRIG_CNTL) == 0
+                   && (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE) == 0);
+
+    /* 5: enabled but the clock grounded (FCP_CNTL reset value 0x404), or
+       the port not routed (VIDEOMUX_CNTL.VIDEO_EN_LOW clear), or the
+       wrong stream format: nothing */
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000404);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 4);
+    a = vcap_untouched(dev, VCAP_FB, 0x5000);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    c = rd(dev, RAGE128_VIDEOMUX_CNTL);
+    wr(dev, RAGE128_VIDEOMUX_CNTL, c & ~1u);
+    vcap_tick(dev, 4);
+    b = vcap_untouched(dev, VCAP_FB, 0x5000);
+    wr(dev, RAGE128_VIDEOMUX_CNTL, c);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 23));
+    vcap_tick(dev, 4);
+    d = vcap_untouched(dev, VCAP_FB, 0x5000);
+    printf("vcap: gates: clock %u port %u format %u\n", a, b, d);
+    check_true("vcap: grounded clock captures nothing", a);
+    check_true("vcap: VIDEO_EN_LOW clear captures nothing", b);
+    check_true("vcap: CCIR 656 unit ignores a ByteStream decoder", d);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 6: field, single, continuous: odd fields into BUF0 only; the window
+       takes lines 22-25 and bytes 0-31 in VYUY422 (YUY2) order; the
+       byte past the width and the row past V_END keep the marker; BUF0
+       status bit 0 is set; BUF_STATUS shows previous buffer 0, field odd
+       and, with the next odd field in progress, busy */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    vcap_tick(dev, 2);
+    b = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    printf("vcap: field single: busy %08x then %08x status %08x\n", a, b,
+           rd(dev, RAGE128_CAP_INT_STATUS));
+    check32("vcap: field in progress reads busy, BUF0, odd", a, 0x40000040);
+    check_true("vcap: field single stores the odd field, YUY2 order",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+    check_true("vcap: window width and V_END respected",
+               vcap_untouched(dev, VCAP_FB + 32, 32) && vcap_untouched(dev, VCAP_FB + 4 * 64, 64));
+    check_true("vcap: field single leaves the other buffers",
+               vcap_untouched(dev, VCAP_FB + 0x1000, 0x4000));
+    check32("vcap: BUF0 interrupt status", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000001);
+    check32("vcap: BUF_STATUS after a stored field", b, 0x40000050);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 7: the buffer table, run for 8 fields from an odd field: which
+       field each of BUF0, BUF0_EVEN, BUF1, BUF1_EVEN holds last */
+    {
+        static const struct {
+            uint32_t    cfg;
+            const char *want;
+            const char *what;
+        } tab[] = {
+            { 0u << 4 | 1u << 7, "o - o -", "vcap: field double: BUF0, BUF1" },
+            { 2u << 4 | 0u << 7, "o e - -", "vcap: frame single: BUF0, BUF0_EVEN" },
+            { 2u << 4 | 1u << 7, "o e o e", "vcap: frame double: all four" },
+            { 1u << 4 | 0u << 7, "o e - -", "vcap: alternating single" },
+            { 1u << 4 | 1u << 7, "o e o e", "vcap: alternating double" },
+            { 1u << 4 | 2u << 7, "o e e -", "vcap: alternating triple: 0, 1, 2 cycle" },
+            { 0u << 4 | 2u << 7, "- - - -", "vcap: field triple is not in the table" },
+        };
+
+        for (size_t i = 0; i < sizeof(tab) / sizeof(tab[0]); i++) {
+            vcap_src_init();
+            vcap_run(dev, tab[i].cfg, 9, s);
+            printf("%s: %s\n", tab[i].what, s);
+            check_true(tab[i].what, !strcmp(s, tab[i].want));
+        }
+    }
+    /* alternating triple sets the pointer interrupts 0, 1 and 2 */
+    check32("vcap: field triple sets no interrupt", rd(dev, RAGE128_CAP_INT_STATUS), 0);
+    vcap_src_init();
+    vcap_run(dev, 1u << 4 | 2u << 7, 4, s);
+    check32("vcap: alternating triple interrupt bits", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000007);
+
+    /* 8: START_FIELD even: the field type captures even fields only */
+    vcap_src_init();
+    vcap_run(dev, RAGE128_CAP_START_FIELD_EVEN, 5, s);
+    printf("vcap: start even: %s\n", s);
+    check_true("vcap: START_FIELD even takes even fields", !strcmp(s, "e - - -"));
+
+    /* 9: START_BUF_W: field double starts at BUF1, and START_BUF_R
+       reads the BUF1 pair while that field is in progress */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 7 | RAGE128_CAP_START_BUF_W);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_CONFIG) & RAGE128_CAP_START_BUF_R;
+    vcap_tick(dev, 1);
+    b = (uint32_t) vcap_holds(dev, 2);
+    c = (uint32_t) vcap_holds(dev, 0);
+    printf("vcap: start buf 1: r %08x BUF1 %d BUF0 %d\n", a, (int) b, (int) c);
+    check_true("vcap: START_BUF_W starts at BUF1",
+               a == RAGE128_CAP_START_BUF_R && b == 1 && (int) c == -1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 10: windows: the decoder's row 0 at line 20, V window 22-24, H
+       window from byte 8, 12 bytes wide; a window wider than the line
+       stops at the line's end */
+    vcap_src_init();
+    vcap_src.first_line = 20;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (24u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (12u << 16) | 8u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: V and H windows pick rows 2-4, bytes 8-19",
+               vcap_rows_ok(dev, VCAP_FB, 64, 3, 1, 2, 8, 12, 1, 0)
+                   && vcap_untouched(dev, VCAP_FB + 12, 52)
+                   && vcap_untouched(dev, VCAP_FB + 3 * 64, 64));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (0xffcu << 16) | 48u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: a window past the line end stops there",
+               vcap_rows_ok(dev, VCAP_FB, 64, 1, 1, 0, 48, 16, 1, 0)
+                   && vcap_untouched(dev, VCAP_FB + 16, 48));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 11: YVYU422 keeps the stream order; CAPx_VIDEO_SIGNED_UV flips the
+       chroma top bits */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_SIGNED_UV);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    check_true("vcap: YVYU422 with signed chroma",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 0, 1));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 12: one-shot only, START_FIELD odd: TRIGGER_W written once the
+       odd field on the port has reached the window (line 22 here, 2 ms
+       after its vertical sync) reads pending; the even field after it
+       leaves the trigger pending, the next odd field reads in progress,
+       then complete; that field lands in the one-shot buffer with
+       ONESHOT_INT (bit 6); later fields store nothing */
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    check32("vcap: one-shot mode without a trigger stores nothing",
+            rd(dev, RAGE128_CAP0_BUF_STATUS) >> 30, 0);
+    tsc += 2000 * (TIMER_USEC >> 32);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 1);
+    b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 1);
+    b |= (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u) << 4;
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    d = (uint32_t) vcap_holds(dev, 4);
+    printf("vcap: one-shot: trigger %u -> %02x -> %u, field %d, status %08x\n", a, b, c, (int) d,
+           rd(dev, RAGE128_CAP_INT_STATUS));
+    check_true("vcap: TRIGGER_R pending, pending over the even field, in progress, complete",
+               a == 1 && b == 0x21 && c == 0);
+    check_true("vcap: one-shot takes the next field of the START_FIELD parity", d == 1);
+    check32("vcap: ONESHOT_INT", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000040);
+    memset(dev->svga.vram + VCAP_FB + 0x4000, VCAP_MARK, 0x1000);
+    vcap_tick(dev, 3);
+    check_true("vcap: one-shot does not repeat", vcap_untouched(dev, VCAP_FB, 0x5000));
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 12b: one-shot only, re-armed right after each completion, as a
+       driver does from its ONESHOT_INT handler: the field on the port
+       has not reached its window yet, so a trigger takes it at once (in
+       progress) when it has the START_FIELD parity and otherwise waits
+       for the next field. Over 12 fields the re-armed one-shot completes
+       6 times, every second field, all of the START_FIELD parity, and
+       CAP0_BUF_STATUS CAP0_CUR_FIELD (bit 6) and CAP0_PRE_FIELD (bit 4)
+       name that field: odd with START_FIELD odd, even with START_FIELD
+       even. Then, on a fresh unit, a trigger 1 ms into the odd field on
+       the port (line 15) still takes it; once that field is done and its
+       interrupt acknowledged, the same trigger 1 ms into the next odd
+       field waits with the window moved up to line 10. */
+    for (int sf = 0; sf < 2; sf++) {
+        uint32_t cfg = sf ? RAGE128_CAP_START_FIELD_EVEN : 0;
+        int      done = 0, wrong = 0, st_bad = 0;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, cfg);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 1);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        for (int k = 0; k < 12; k++) {
+            vcap_tick(dev, 1);
+            if (!(rd(dev, RAGE128_CAP_INT_STATUS) & 0x40))
+                continue;
+            done++;
+            wrong += vcap_holds(dev, 4) != !sf;
+            st_bad += (rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x50u) != (sf ? 0u : 0x50u);
+            memset(dev->svga.vram + VCAP_FB + 0x4000, VCAP_MARK, 0x1000);
+            wr(dev, RAGE128_CAP_INT_STATUS, 0x40);
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        }
+        printf("vcap: re-armed one-shot, START_FIELD %s: %d done, %d wrong field, "
+               "%d wrong BUF_STATUS\n", sf ? "even" : "odd", done, wrong, st_bad);
+        check_true(sf ? "vcap: re-armed one-shot, START_FIELD even: one even field per frame"
+                      : "vcap: re-armed one-shot, START_FIELD odd: one odd field per frame",
+                   done == 6 && wrong == 0 && st_bad == 0);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    tsc += 1000 * (TIMER_USEC >> 32);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    vcap_tick(dev, 2);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x40);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (13u << 16) | 10u);
+    tsc += 1000 * (TIMER_USEC >> 32);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    b = rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u;
+    printf("vcap: one-shot trigger at line 15: %u, past the window: %u\n", a, b);
+    check_true("vcap: the window start decides", a == 2 && b == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 13: TRIGGER_W with CAPx_EN in continuous mode: the first odd field
+       goes to the one-shot buffer, the next odd one to BUF0 */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    vcap_tick(dev, 2);
+    a = (uint32_t) vcap_holds(dev, 4);
+    b = vcap_untouched(dev, VCAP_FB, 0x1000);
+    vcap_tick(dev, 2);
+    c = (uint32_t) vcap_holds(dev, 0);
+    printf("vcap: intercept: one-shot %d BUF0 first %u then %d, status %08x\n", (int) a, b,
+           (int) c, rd(dev, RAGE128_CAP_INT_STATUS));
+    check_true("vcap: the trigger intercepts a continuous field", a == 1 && b && c == 1);
+    check32("vcap: ONESHOT and BUF0 interrupts", rd(dev, RAGE128_CAP_INT_STATUS), 0x00000041);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 14: CAP_INT_STATUS: a 1 clears only its bit, a 0 nothing */
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000000);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000001);
+    b = rd(dev, RAGE128_CAP_INT_STATUS);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000040);
+    c = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: W1C %08x %08x %08x\n", a, b, c);
+    check_true("vcap: CAP_INT_STATUS write 1 to clear", a == 0x41 && b == 0x40 && c == 0);
+
+    /* 15: interrupts: a status bit without its enable leaves
+       GEN_INT_STATUS bit 8 and INTA low; enabling it raises both with
+       GEN_INT_CNTL all clear; a GEN_INT_STATUS write cannot clear bit
+       8; the CAP_INT_STATUS acknowledge drops both */
+    wr(dev, RAGE128_GEN_INT_CNTL, 0);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    c = dev->irq_state;
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x00000001);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    d = dev->irq_state;
+    printf("vcap: irq: disabled %08x/%u enabled %08x/%u\n", a, c, b, d);
+    check_true("vcap: disabled source leaves CAP0_INT_ACTIVE and INTA low", a == 0 && c == 0);
+    check_true("vcap: enabled source sets CAP0_INT_ACTIVE and INTA", b == 0x100 && d == 1);
+    wr(dev, RAGE128_GEN_INT_STATUS, 0xffffffff);
+    check32("vcap: GEN_INT_STATUS write leaves CAP0_INT_ACTIVE",
+            rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE, 0x100);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0x00000001);
+    a = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    check_true("vcap: acknowledge drops CAP0_INT_ACTIVE and INTA", a == 0 && dev->irq_state == 0);
+    /* a field stored with the enable already on raises INTA at the tick */
+    vcap_tick(dev, 2);
+    check_true("vcap: a stored field raises INTA",
+               (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE) == 0x100
+                   && dev->irq_state == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
+
+    /* 16: unit 1 on the same low byte, clocked by F1CP = PCLK: its
+       status lands in bit 16 and drives GEN_INT_STATUS bit 9 */
+    vcap_src_init();
+    vcap_setup(dev, 1, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x00010000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    b = rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE;
+    printf("vcap: unit 1: status %08x active %08x irq %u\n", a, b, dev->irq_state);
+    check_true("vcap: unit 1 stores its field",
+               vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+    check_true("vcap: unit 1 interrupt is bit 16 and CAP1_INT_ACTIVE",
+               a == 0x00010000 && b == 0x200 && dev->irq_state == 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
+    check32("vcap: INTA low after unit 1 acknowledge", (uint32_t) dev->irq_state, 0);
+
+    /* 17: clearing CAPx_EN drops the field in progress */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    vcap_tick(dev, 1);
+    check_true("vcap: CAP0_EN clear drops the field in progress",
+               vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+                   && (rd(dev, RAGE128_CAP0_BUF_STATUS) >> 30) == 0);
+
+    /* 18: CAPx_VSYNC_CNT counts the fields an enabled unit sees;
+       CAPx_VSYNC_CLR holds it at 0 */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 5);
+    a = (rd(dev, RAGE128_CAP0_TRIG_CNTL) >> 8) & 0xffu;
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_VSYNC_CLR);
+    vcap_tick(dev, 2);
+    b = (rd(dev, RAGE128_CAP0_TRIG_CNTL) >> 8) & 0xffu;
+    printf("vcap: vsync count %u, held %u\n", a, b);
+    check_true("vcap: VSYNC_CNT counts, VSYNC_CLR holds 0", a == 5 && b == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 19: paths the model does not cover capture nothing: horizontal
+       decimation by 2, the downscaler at 2:1 */
+    {
+        static const uint32_t cfgs[2] = { 1u << 19 | RAGE128_CAP_HDWNS_DEC, 0 };
+        int                   ok      = 1;
+
+        for (int i = 0; i < 2; i++) {
+            vcap_src_init();
+            vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+            wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | cfgs[i]);
+            if (i == 1) {
+                wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) & ~RAGE128_CAP_HDWNS_DEC);
+                wr(dev, RAGE128_CAP0_DWNSC_XRATIO, 0x10002000);
+            }
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+            vcap_tick(dev, 3);
+            ok &= vcap_untouched(dev, VCAP_FB, 0x5000);
+            wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+            wr(dev, RAGE128_CAP0_DWNSC_XRATIO, RAGE128_CAP_XRATIO_DEFAULT);
+        }
+        check_true("vcap: scaling captures nothing", ok);
+        /* the downscaler at 1:1, as the supplement's sample sets it,
+           captures */
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+        wr(dev, RAGE128_CAP0_DWNSC_XRATIO, 0x10001000);
+        wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_VIDEO_IN_VYUY422 | RAGE128_CAP_INPUT_CONTINUOUS);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        check_true("vcap: downscaler at 1:1 captures",
+                   vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19b: mirroring (Video Capture: Hardware mirroring). CAPx_MIRROR_EN
+       stores the continuous buffers right to left: in BUF0 row 0, the
+       VYUY422 groups of stream groups 7 down to 0 with the luma bytes
+       swapped, 9f 9c 9d 9e first and 83 80 81 82 last; YVYU422 with
+       signed chroma keeps that order, Cb Y1 Cr Y0, 1c 9f 1e 9d first. */
+    {
+        const uint8_t *m = dev->svga.vram + VCAP_FB;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror VYUY422 row 0: %02x %02x %02x %02x .. %02x %02x %02x %02x\n", m[0],
+               m[1], m[2], m[3], m[28], m[29], m[30], m[31]);
+        check_true("vcap: MIRROR_EN stores the continuous field right to left",
+                   vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0)
+                       && vcap_untouched(dev, VCAP_FB + 32, 32));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, 0);
+        wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN
+                                         | RAGE128_CAP_SIGNED_UV);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror YVYU422 signed row 0: %02x %02x %02x %02x\n", m[0], m[1], m[2], m[3]);
+        check_true("vcap: mirroring with YVYU422 and signed chroma",
+                   vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 0, 1));
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19c: each mirror bit acts on its own target. A trigger written with
+       CAPx_EN in continuous mode sends the first odd field to the
+       one-shot buffer and the next to BUF0 (as in 13): with MIRROR_EN
+       only, BUF0 is mirrored and the one-shot buffer is not; with
+       ONESHOT_MIRROR_EN only, the other way round. */
+    for (int i = 0; i < 2; i++) {
+        uint32_t bit = i ? RAGE128_CAP_ONESHOT_MIRROR_EN : RAGE128_CAP_MIRROR_EN;
+        int      os, b0;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | bit);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        vcap_tick(dev, 4);
+        os = i ? vcap_mirror_ok(dev, VCAP_FB + 0x4000, 64, 4, 1, 0, 0, 32, 1, 0)
+               : vcap_rows_ok(dev, VCAP_FB + 0x4000, 64, 4, 1, 0, 0, 32, 1, 0);
+        b0 = i ? vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0)
+               : vcap_mirror_ok(dev, VCAP_FB, 64, 4, 1, 0, 0, 32, 1, 0);
+        printf("vcap: %s: one-shot %s %d, BUF0 %s %d, status %08x\n",
+               i ? "ONESHOT_MIRROR_EN" : "MIRROR_EN", i ? "mirrored" : "plain", os,
+               i ? "plain" : "mirrored", b0, rd(dev, RAGE128_CAP_INT_STATUS));
+        check_true(i ? "vcap: ONESHOT_MIRROR_EN mirrors the one-shot buffer only"
+                     : "vcap: MIRROR_EN mirrors the continuous buffers only",
+                   os && b0 && rd(dev, RAGE128_CAP_INT_STATUS) == 0x41u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 19d: a window past the end of the decoder's 64-byte line, bytes
+       48-79: the 16 bytes the line has, stream groups 48-63 mirrored,
+       land at buffer bytes 16-31 (bf bc bd be first), bytes 0-15 stay
+       unwritten. A window that starts inside a pixel pair, H_START 2,
+       captures nothing into a target whose mirror bit is set: MIRROR_EN
+       in continuous mode stores nothing and raises nothing, and a
+       trigger with ONESHOT_MIRROR_EN stays pending; with
+       ONESHOT_MIRROR_EN only, the continuous BUF0 still takes the field
+       unmirrored from stream byte 2. */
+    {
+        const uint8_t *m = dev->svga.vram + VCAP_FB;
+        int            short_ok, odd_ok;
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 48u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        printf("vcap: mirror short line row 0: %02x .. %02x | %02x %02x %02x %02x\n", m[0], m[15],
+               m[16], m[17], m[18], m[19]);
+        short_ok = vcap_mirror_ok(dev, VCAP_FB + 16, 64, 4, 1, 0, 48, 16, 1, 0);
+        for (int r = 0; r < 4; r++)
+            short_ok &= vcap_untouched(dev, VCAP_FB + 64u * (uint32_t) r, 16);
+        check_true("vcap: mirrored window past the line end fills its right end", short_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 3);
+        odd_ok = vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0;
+        check_true("vcap: MIRROR_EN with a window inside a pixel pair: continuous captures nothing",
+                   odd_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_ONESHOT_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+        vcap_tick(dev, 3);
+        odd_ok = vcap_untouched(dev, VCAP_FB, 0x5000) && rd(dev, RAGE128_CAP_INT_STATUS) == 0
+            && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 3u) == 1;
+        check_true("vcap: ONESHOT_MIRROR_EN with a window inside a pixel pair: trigger stays pending",
+                   odd_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+        vcap_src_init();
+        vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | RAGE128_CAP_ONESHOT_MIRROR_EN);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (32u << 16) | 2u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        vcap_tick(dev, 2);
+        odd_ok = vcap_rows_ok(dev, VCAP_FB, 64, 4, 1, 0, 2, 32, 1, 0)
+            && rd(dev, RAGE128_CAP_INT_STATUS) == 0x01u;
+        check_true("vcap: ONESHOT_MIRROR_EN only: continuous BUF0 inside a pixel pair stores plain",
+                   odd_ok);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    }
+
+    /* 20: no picture from the decoder: nothing starts, the timer keeps
+       asking */
+    vcap_src_init();
+    vcap_src.signal = 0;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    check_true("vcap: no signal stores nothing",
+               vcap_src.calls == 3 && vcap_untouched(dev, VCAP_FB, 0x5000)
+                   && (rd(dev, RAGE128_CAP0_TRIG_CNTL) & 0xff00u) == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 21: a chip reset in mid-capture: registers to reset values, the
+       field dropped, CAP0_INT_ACTIVE clear; the decoder stays attached */
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP_INT_CNTL, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    rage128_reset(dev);
+    calls0 = vcap_src.calls;
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS) | rd(dev, RAGE128_CAP_INT_STATUS)
+        | rd(dev, RAGE128_CAP0_TRIG_CNTL) | (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP_ACTIVE);
+    vcap_tick(dev, 1);
+    printf("vcap: reset: state %08x irq %u calls %d -> %d\n", a, dev->irq_state, calls0,
+           vcap_src.calls);
+    check_true("vcap: chip reset clears the engine, decoder stays",
+               a == 0 && dev->irq_state == 0 && vcap_src.calls == calls0 + 1);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+    vcap_tick(dev, 1);
+    check_true("vcap: detached lane is not asked", vcap_src.calls == calls0 + 1);
+
+    /* 22: the decoder's VBI rows, lines 19-21, 98 bytes, above the
+       picture from line 22: a video window over lines 19-23 with pitch
+       128 and 100 bytes stores all 98 by line number, the whole groups
+       VYUY422-converted like picture bytes and the last 2 as sent, then
+       picture rows 0-1 of 64 bytes */
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_src_init();
+    vcap_src.vbi_lines      = VCAP_VBI_ROWS;
+    vcap_src.vbi_first_line = VCAP_LINE0 - VCAP_VBI_ROWS;
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 128);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (23u << 16) | 19u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (100u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    {
+        static const int yuy2_src[4] = { 1, 0, 3, 2 };
+        int              ok = 1;
+
+        for (int r = 0; r < VCAP_VBI_ROWS; r++)
+            for (int j = 0; j < 100; j++) {
+                uint8_t m = dev->svga.vram[VCAP_FB + (uint32_t) r * 128u + (uint32_t) j];
+
+                if (j < 96)
+                    ok &= m == vcap_src.vbi[r][(j & ~3) + yuy2_src[j & 3]];
+                else
+                    ok &= m == (j < VCAP_VBI_BYTES ? vcap_src.vbi[r][j] : VCAP_MARK);
+            }
+        printf("vcap: VBI rows in the video window: %d\n", ok);
+        check_true("vcap: video window stores the decoder's VBI rows by line", ok);
+        check_true("vcap: then the picture rows, each its own width",
+                   vcap_rows_ok(dev, VCAP_FB + 3u * 128u, 128, 2, 1, 0, 0, VCAP_BYTES, 1, 0)
+                       && vcap_untouched(dev, VCAP_FB + 3u * 128u + VCAP_BYTES,
+                                         VCAP_VBI_BYTES - VCAP_BYTES)
+                       && vcap_untouched(dev, VCAP_FB + 5u * 128u, 128));
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* 23: VBI capture (Video Capture: VBI data capture), one-shot input
+       mode as ATI's Win98 capture driver runs it, no trigger: VBI window
+       lines 20-22, bytes 8-71; the odd field's VBI part goes to
+       CAPx_VBI_ODD_OFFSET with VBI0, the even's to CAPx_VBI_EVEN_OFFSET
+       with VBI1, raw (no VYUY422 reorder), 64 bytes apart: VBI lines 20
+       and 21, then the first picture line, 22, which has 56 bytes from
+       byte 8.
+       Nothing goes to the video buffers. The harness runs no timers,
+       so a field's VBI capture ends at the next field boundary. */
+    vcap_src_init();
+    vcap_src.vbi_lines      = VCAP_VBI_ROWS;
+    vcap_src.vbi_first_line = VCAP_LINE0 - VCAP_VBI_ROWS;
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 13));
+    wr(dev, RAGE128_CAP0_VBI_ODD_OFFSET, VCAP_FB + 0x5000);
+    wr(dev, RAGE128_CAP0_VBI_EVEN_OFFSET, VCAP_FB + 0x5800);
+    wr(dev, RAGE128_CAP0_VBI_V_WINDOW, (22u << 16) | 20u);
+    wr(dev, RAGE128_CAP0_VBI_H_WINDOW, (64u << 16) | 8u);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0x10);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    b = rd(dev, RAGE128_CAP_INT_STATUS);
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_BUF_STATUS);
+    d = rd(dev, RAGE128_CAP_INT_STATUS);
+    calls0 = (rd(dev, RAGE128_GEN_INT_STATUS) & RAGE128_GIS_CAP0_ACTIVE) != 0;
+    vcap_tick(dev, 1);
+    {
+        uint32_t e  = rd(dev, RAGE128_CAP0_BUF_STATUS);
+        uint32_t st = rd(dev, RAGE128_CAP_INT_STATUS);
+        int      ok = 1;
+
+        for (int p = 0; p < 2; p++) {
+            const uint8_t *v = dev->svga.vram + VCAP_FB + (p ? 0x5000u : 0x5800u);
+
+            for (int r = 0; r < 2; r++)
+                for (int j = 0; j < 64; j++)
+                    ok &= v[r * 64 + j] == vcap_src.vbi[r + 1][8 + j];
+            for (int j = 0; j < 64; j++)
+                ok &= v[128 + j] == (j < 56 ? vcap_pat(p, 0, 8 + j) : VCAP_MARK);
+        }
+        printf("vcap: VBI: status %08x/%08x %08x/%08x %08x/%08x active %d rows %d\n", a, b, c, d,
+               e, st, calls0, ok);
+        check_true("vcap: VBI capture in progress reads busy, odd buffer, no status",
+                   (a & 0x700u) == 0x400u && b == 0);
+        check_true("vcap: odd field's VBI ends: VBI0, CAP0_INT_ACTIVE with VBI0 enabled",
+                   (c & 0x700u) == 0x600u && d == 0x10u && calls0);
+        check_true("vcap: even field's VBI ends: VBI1; previous even, current odd",
+                   (e & 0x700u) == 0x500u && st == 0x30u);
+        check_true("vcap: VBI rows stored raw, packed, odd and even buffers", ok);
+        check_true("vcap: VBI capture leaves the video buffers alone",
+                   vcap_untouched(dev, VCAP_FB, 0x5000) && vcap_untouched(dev, VCAP_FB + 0x50c0, 0x740)
+                       && vcap_untouched(dev, VCAP_FB + 0x58c0, 0x740));
+    }
+
+    /* 24: a VBI window above every line the decoder sends still ends
+       and sets its status; CAPx_VBI_EN clear sets none; clearing CAPx_EN
+       drops the VBI capture in progress */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    memset(dev->svga.vram + VCAP_FB + 0x5000, VCAP_MARK, 0x1000);
+    wr(dev, RAGE128_CAP0_VBI_V_WINDOW, (10u << 16) | 0u);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    b = vcap_untouched(dev, VCAP_FB + 0x5000, 0x1000);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) & ~(1u << 13));
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    vcap_tick(dev, 3);
+    c = rd(dev, RAGE128_CAP_INT_STATUS) | (rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x400u);
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | (1u << 13));
+    vcap_tick(dev, 1);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    d = rd(dev, RAGE128_CAP0_BUF_STATUS) & 0x400u;
+    vcap_tick(dev, 1);
+    d |= rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: VBI: empty window %08x untouched %u, VBI_EN clear %08x, stopped %08x\n", a, b, c,
+           d);
+    check_true("vcap: an empty VBI window still raises VBI0 and VBI1", a == 0x30u && b);
+    check_true("vcap: CAPx_VBI_EN clear: no VBI capture", c == 0);
+    check_true("vcap: clearing CAPx_EN drops the VBI capture", d == 0);
+    /* 24b: mirroring leaves VBI capture running */
+    wr(dev, RAGE128_CAP0_CONFIG, rd(dev, RAGE128_CAP0_CONFIG) | RAGE128_CAP_MIRROR_EN);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap: VBI with mirroring: status %08x\n", a);
+    check_true("vcap: mirroring leaves VBI capture running", a == 0x30u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    wr(dev, RAGE128_CAP_INT_CNTL, 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+}
+
+/* CAPx_DEBUG: CAPx_H_STATUS in 11:0 is the line of the field on the
+   unit's port, counted from the field's vertical sync on the lane's
+   field timer (262.5 lines per 16.68 ms field, 312.5 per 20 ms);
+   CAPx_V_STATUS in 27:16 counts the fields the unit has seen, 12 bits
+   wide; bit 28 and up read 0. Both count only while the unit is enabled
+   and takes the lane's fields; stopped, the line reads 0 and the field
+   count holds. The harness runs no timers, so tsc moves the position
+   inside a field and each vcap_tick starts the next one. */
+static void
+vectors_vcap_debug(rage128_t *dev)
+{
+    const uint32_t us = (uint32_t) (TIMER_USEC >> 32);
+    uint32_t       a, b, c, d;
+    int            moved = 0;
+
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS);
+    vcap_setup(dev, 1, RAGE128_CAP_INPUT_CONTINUOUS);
+    check32("vcap debug: CAP0_DEBUG before any field", rd(dev, RAGE128_CAP0_DEBUG), 0);
+
+    /* 1: running, NTSC: line 0 at the field's vertical sync, line 31 at
+       2 ms (2000 / 63.56 us), line 47 1 ms later, so two reads 1 ms
+       apart differ, as ATI's signal check needs; one field seen */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 2000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 1000 * us;
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: NTSC at 0, 2, 3 ms: %08x %08x %08x\n", a, b, c);
+    check32("vcap debug: line 0 at the vertical sync, field count 1", a, 0x00010000);
+    check32("vcap debug: line 31 at 2 ms", b, 0x0001001f);
+    check32("vcap debug: line 47 at 3 ms", c, 0x0001002f);
+    check32("vcap debug: CAP1_DEBUG at 0x09c4 stays 0 while unit 1 is disabled",
+            rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE), 0);
+
+    /* 2: a field timer that runs late leaves the line at the last one,
+       262; three more fields count 4 and restart the line */
+    tsc += 20000 * us;
+    check32("vcap debug: line holds at 262 past the field period", rd(dev, RAGE128_CAP0_DEBUG),
+            0x00010106);
+    vcap_tick(dev, 3);
+    check32("vcap debug: field count 4, line 0", rd(dev, RAGE128_CAP0_DEBUG), 0x00040000);
+
+    /* 3: CAPx_VSYNC_CLR clears CAPx_VSYNC_CNT but not CAPx_V_STATUS */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_VSYNC_CLR);
+    vcap_tick(dev, 1);
+    a = rd(dev, RAGE128_CAP0_TRIG_CNTL);
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: VSYNC_CLR: trig %08x debug %08x\n", a, b);
+    check_true("vcap debug: VSYNC_CLR leaves the field count", (a & 0xff00u) == 0 && b == 0x00050000);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+
+    /* 4: a field with no stream the unit can lock to stops both counts:
+       the line reads 0 and the field count holds; the stream back, they
+       run again */
+    vcap_src.signal = 0;
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    tsc += 1000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    vcap_src.signal = 1;
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: no stream %08x %08x, stream back %08x\n", a, b, c);
+    check_true("vcap debug: no stream: line 0, field count held", a == 0x00050000 && b == a);
+    check32("vcap debug: stream back: field 6, line 15 at 1 ms", c, 0x0006000f);
+
+    /* 5: CAPx_EN clear stops both counts the same way; set again, the
+       unit counts on from the held field count at the next field */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    a = rd(dev, RAGE128_CAP0_DEBUG);
+    vcap_tick(dev, 2);
+    tsc += 1000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: disabled %08x %08x, enabled again %08x\n", a, b, c);
+    check_true("vcap debug: disabled: line 0, field count held", a == 0x00060000 && b == a);
+    check32("vcap debug: enabled again: field 7", c, 0x00070000);
+
+    /* 6: the unit's own port only: unit 1 clocked from the same pad but
+       listening to the high byte lane, where no decoder is, stays 0
+       while enabled; moved to the low lane it counts its own fields */
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_PORT_BYTE_UPPER);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    tsc += 1000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+    vcap_tick(dev, 1);
+    tsc += 2000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG + RAGE128_CAP_UNIT_STRIDE);
+    c = rd(dev, RAGE128_CAP0_DEBUG);
+    printf("vcap debug: CAP1 high lane %08x, low lane %08x, CAP0 %08x\n", a, b, c);
+    check_true("vcap debug: CAP1 counts only its own port's fields",
+               a == 0 && b == 0x0001001f && c == 0x0009001f);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL + RAGE128_CAP_UNIT_STRIDE, 0);
+
+    /* 7: the field count is 12 bits wide: 4096 more fields bring it back */
+    vcap_tick(dev, 4096);
+    check32("vcap debug: field count wraps at 4096", rd(dev, RAGE128_CAP0_DEBUG), 0x00090000);
+
+    /* 8: a 625-line source: 312.5 lines per 20 ms field, line 46 at 3 ms
+       (46.9; NTSC gives 47), the last line 312 */
+    vcap_src.period_us = 20000.0;
+    vcap_tick(dev, 1);
+    tsc += 3000 * us;
+    a = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+    tsc += 30000 * us;
+    b = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+    printf("vcap debug: PAL line at 3 ms %u, past the period %u\n", a, b);
+    check_true("vcap debug: PAL lines", a == 46 && b == 312);
+
+    /* 9: a signal check as ATI's driver runs it, 1 ms apart, over every
+       start point in the field in 100 us steps: the two reads always
+       differ */
+    vcap_src.period_us = 0.0;
+    vcap_tick(dev, 1);
+    for (uint32_t t = 0; t < 16600; t += 100) {
+        tsc += 100 * us;
+        d = rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu;
+        tsc += 1000 * us;
+        if ((rd(dev, RAGE128_CAP0_DEBUG) & 0xfffu) != d)
+            moved++;
+        tsc -= 1000 * us;
+    }
+    printf("vcap debug: 1 ms signal checks that differ: %d of 166\n", moved);
+    check_true("vcap debug: every 1 ms signal check differs", moved == 166);
+
+    /* 10: chip reset clears both counts */
+    rage128_reset(dev);
+    check32("vcap debug: chip reset", rd(dev, RAGE128_CAP0_DEBUG), 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+}
+
+/* Capture-driven overlay flips (Video Capture: Synchronization between
+   video capture and video overlay; SDK: Autoflipping and Advanced
+   Deinterlacing, pp. 7-25-7-26 / PDF 195-196). Each step ends one field
+   and runs one vertical blank; the string lists the scaler's newest
+   field (flip_sel: buffer number, 1 in bit 4 for odd) after each step. */
+static void
+vcap_flip_steps(rage128_t *dev, uint32_t config, uint32_t flip, int n, char *out)
+{
+    rage128_reset(dev);
+    vcap_src_init();
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, flip);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | config);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    out[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+        sprintf(out + strlen(out), i ? " %02x" : "%02x", dev->ov0.flip_sel);
+    }
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+}
+
+static void
+vectors_vcap_autoflip(rage128_t *dev)
+{
+    char     s[64];
+    uint32_t a, b, c;
+
+    vcap_src_init();
+    rage128_vcap_attach(dev, RAGE128_VCAP_LANE_LOW, RAGE128_VCAP_CLK_PCLK, vcap_source, &vcap_src);
+
+    /* port 0, alternating double: every field, pointers 0 1 2 3 0 with
+       the field parity, from the field after the first */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 alternating double: %s\n", s);
+    check_true("vcap flip: port 0 alternating double follows every field",
+               !strcmp(s, "00 10 01 12 03 10"));
+    check32("vcap flip: the field before is Curr", dev->ov0.cur_sel, 0x03);
+
+    /* the field waits for the vertical blank */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 2);
+    rage128_ov0_vblank(dev);
+    vcap_tick(dev, 1);
+    a = dev->ov0.flip_sel;
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: before the blank %02x, after %02x\n", a, dev->ov0.flip_sel);
+    check_true("vcap flip: a finished field shows from the next blank",
+               a == 0x10 && dev->ov0.flip_sel == 0x01);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* port 1 and software select: unit 0 flips nothing */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0x100, 5, s);
+    check_true("vcap flip: port 1 ignores unit 0", !strcmp(s, "00 00 00 00 00"));
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0x200, 5, s);
+    check_true("vcap flip: software port ignores unit 0", !strcmp(s, "00 00 00 00 00"));
+
+    /* port 0, field double: odd fields into BUF0 and BUF1 */
+    vcap_flip_steps(dev, 0u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 field double: %s\n", s);
+    check_true("vcap flip: field double flips per stored field", !strcmp(s, "00 10 10 12 12 10"));
+
+    /* port 0, frame double: once per frame, the pair's first pointer and
+       its first field's parity */
+    vcap_flip_steps(dev, 2u << 4 | 1u << 7, 0, 6, s);
+    printf("vcap flip: port 0 frame double: %s\n", s);
+    check_true("vcap flip: frame double flips per frame", !strcmp(s, "00 00 10 10 12 12"));
+
+    /* OV0_LOCK holds the fields; the unlock blank takes them in order,
+       the queue keeping the newest three, and the pattern pointer steps
+       once per field, the dropped one included */
+    rage128_reset(dev);
+    vcap_src_init();
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 9u << 28);
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, RAGE128_OV0_REG_LD_CTL_LOCK);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 1);
+    for (int i = 0; i < 4; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+    }
+    a = dev->ov0.flip_sel;
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: locked %02x, unlocked next %02x curr %02x pointer %u\n", a,
+           dev->ov0.flip_sel, dev->ov0.cur_sel, dev->ov0.pat_ptr);
+    check_true("vcap flip: lock holds the fields, the unlock blank takes the newest three",
+               a == 0x00 && dev->ov0.flip_sel == 0x03 && dev->ov0.cur_sel == 0x12
+                   && dev->ov0.pat_ptr == 4);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* fields queued for port 0, then the port moved to software with a
+       toggle before the blank: the software field stays, the queued
+       capture fields are not taken */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, RAGE128_CAP_INPUT_CONTINUOUS | 1u << 4 | 1u << 7);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    vcap_tick(dev, 3);
+    a = (uint32_t) dev->ov0.cap_n;
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, RAGE128_OV0_VID_PORT_SOFTWARE | RAGE128_OV0_SOFT_EOF_TOGGLE | 5);
+    rage128_ov0_vblank(dev);
+    printf("vcap flip: port moved: queued %u, then flip_sel %02x cur %02x queue %d\n", a,
+           dev->ov0.flip_sel, dev->ov0.cur_sel, dev->ov0.cap_n);
+    check_true("vcap flip: fields queued before a port change are not taken",
+               a == 2 && dev->ov0.flip_sel == 0x05 && dev->ov0.cur_sel == 0x00 && dev->ov0.cap_n == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+
+    /* a software toggle with port 0 selected still submits */
+    vcap_flip_steps(dev, 1u << 4 | 1u << 7, 0, 2, s);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, RAGE128_OV0_SOFT_EOF_TOGGLE | 5);
+    check32("vcap flip: software toggle on port 0 submits", dev->ov0.flip_sel, 0x05);
+
+    /* a one-shot field flips nothing */
+    rage128_reset(dev);
+    vcap_src_init();
+    vcap_setup(dev, 0, 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN | RAGE128_CAP_TRIGGER);
+    for (int i = 0; i < 3; i++) {
+        vcap_tick(dev, 1);
+        rage128_ov0_vblank(dev);
+    }
+    b = (uint32_t) vcap_holds(dev, 4);
+    c = rd(dev, RAGE128_CAP_INT_STATUS);
+    printf("vcap flip: one-shot holds %d status %08x flip_sel %02x\n", (int) b, c, dev->ov0.flip_sel);
+    check_true("vcap flip: one-shot field stored, no flip",
+               (int) b == 1 && dev->ov0.flip_sel == 0 && dev->ov0.cap_n == 0);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    rage128_vcap_detach(dev, RAGE128_VCAP_LANE_LOW);
+}
+
+static void
+run_vcap(void)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap(dev);
+    close_dev(dev);
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap_debug(dev);
+    close_dev(dev);
+    dev = rage128_init(&ati_rage128_pro_device);
+    vectors_vcap_autoflip(dev);
+    close_dev(dev);
+}
+
+/* ------------------------------------------------------------------ */
+/* The All-In-Wonder 128's TV parts (vid_ati_rage128_aiw.c), reached the
+   way a driver reaches them: through the hardware I2C master and the
+   capture registers. The host stubs give the board no TV station, and
+   the VM's video input is harness_vin_frame, which feeds the composite
+   input. The decoder is set up as a common NTSC 640x480 setup writes
+   it, on the composite input (IFORM 38h, MUX2): subaddresses 00h-0Dh in
+   one transfer, then output format 0Ah (8-bit, SPI mode 2 codes on) and
+   VPOLE bit 7, which with the board's OEPOLE pin high puts the decoder
+   on the port (Bt829A datasheet, pp. 99 and 104). A second, free-standing decoder model programmed
+   with the same bytes and fed the same frame is the reference for what
+   the capture engine must store. */
+/* ------------------------------------------------------------------ */
+#include <86box/vid_bt829.h>
+
+extern const video_input_frame_t *harness_vin_frame;
+extern int                        harness_vin_consumers;
+extern int                        harness_sound_in_sources;
+
+#define AIW_W     640u
+#define AIW_H     480u
+#define AIW_PITCH 1280u
+#define AIW_FB    0x00400000u
+
+static const uint8_t aiw_ntsc640[14] = {
+    0x00, 0x38, 0x00, 0x12, 0x16, 0xe0, 0x78, 0x80,
+    0x02, 0xac, 0x00, 0x20, 0xd8, 0xfe
+};
+
+static uint8_t aiw_frame_px[AIW_W * AIW_H * 2];
+static uint8_t aiw_ref_rows[2][BT829_MAX_PIXELS * 2u * 256u];
+static unsigned aiw_ref_lines[2], aiw_ref_bytes[2];
+static int      aiw_ref_par;
+
+static void
+aiw_ref_line(void *priv, unsigned line, const uint8_t *data, unsigned bytes)
+{
+    (void) priv;
+    if (line < 256u && bytes <= BT829_MAX_PIXELS * 2u) {
+        memcpy(&aiw_ref_rows[aiw_ref_par][line * BT829_MAX_PIXELS * 2u], data, bytes);
+        if (line + 1u > aiw_ref_lines[aiw_ref_par])
+            aiw_ref_lines[aiw_ref_par] = line + 1u;
+        aiw_ref_bytes[aiw_ref_par] = bytes;
+    }
+}
+
+static const bt829_output_t aiw_ref_out = { NULL, aiw_ref_line, NULL };
+
+/* An n-byte write (n <= 15) to an 8-bit slave address. */
+static void
+aiw_i2c_setn(rage128_t *dev, uint8_t addr, const uint8_t *b, int n)
+{
+    i2c909_wl(dev, I2C909_CNTL_0, 0x00000027);
+    i2c909_wl(dev, I2C909_DATA, addr);
+    for (int i = 0; i < n; i++)
+        i2c909_wb(dev, I2C909_DATA, b[i]);
+    i2c909_wl(dev, I2C909_CNTL_1, 0x64020100u | (uint32_t) n);
+    i2c909_wl(dev, I2C909_CNTL_0, 0x32321340);
+}
+
+static void
+aiw_bt_write(rage128_t *dev, uint8_t sub, uint8_t val)
+{
+    const uint8_t b[2] = { sub, val };
+
+    aiw_i2c_setn(dev, 0x8a, b, 2);
+}
+
+/* A register read: the subaddress written, then a one-byte read. */
+static uint8_t
+aiw_bt_read(rage128_t *dev, uint8_t sub)
+{
+    i2c909_set1(dev, 0x8a, sub);
+    i2c909_get1(dev, 0x8b);
+    return i2c909_rb(dev, I2C909_DATA);
+}
+
+/* One transfer of ATI's Windows 98 driver, which sends one byte per
+   transfer: status cleared, I2C_SOFT_RST, prescale 0x32/0x32, time limit
+   0x30, the byte to I2C_DATA unless it is a receive, one data byte and
+   no address byte in I2C_CNTL_1, I2C_HALT cleared, then byte 1 = the
+   I2C_START, I2C_STOP and I2C_RECEIVE flags | I2C_GO. After it the
+   driver rewrites I2C_CNTL_1 byte 2 as 3 then 2 and byte 0 of
+   I2C_CNTL_0 as A7h (status cleared, I2C_SOFT_RST again). Returns the
+   status byte 0 read before that clean-up; a receive leaves the byte
+   read in *rx. */
+static uint8_t
+aiw_drv_byte(rage128_t *dev, uint8_t flags, uint8_t b, uint8_t *rx)
+{
+    uint8_t st;
+
+    i2c909_wb(dev, I2C909_CNTL_0, 0x07);
+    i2c909_wb(dev, I2C909_CNTL_0, 0x20);
+    i2c909_wb(dev, I2C909_CNTL_0 + 2, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_0 + 3, 0x32);
+    i2c909_wb(dev, I2C909_CNTL_1 + 3, 0x30);
+    if (!(flags & 0x04))
+        i2c909_wb(dev, I2C909_DATA, b);
+    i2c909_wb(dev, I2C909_CNTL_1, (uint8_t) ((i2c909_rb(dev, I2C909_CNTL_1) & 0xf0) | 1));
+    i2c909_wb(dev, I2C909_CNTL_1 + 1, (uint8_t) (i2c909_rb(dev, I2C909_CNTL_1 + 1) & 0xf8));
+    i2c909_wb(dev, I2C909_CNTL_0, 0x04);
+    i2c909_wb(dev, I2C909_CNTL_0 + 1, (uint8_t) (flags | 0x10));
+    st = i2c909_rb(dev, I2C909_CNTL_0) & RAGE128_I2C_STATUS;
+    if (rx)
+        *rx = i2c909_rb(dev, I2C909_DATA);
+    i2c909_wb(dev, I2C909_CNTL_1 + 2, 0x03);
+    i2c909_wb(dev, I2C909_CNTL_1 + 2, 0x02);
+    i2c909_wb(dev, I2C909_CNTL_0, 0xa7);
+    return st;
+}
+
+/* The status byte 0 of I2C_CNTL_0 after a one-byte read from addr. */
+static uint8_t
+aiw_probe(rage128_t *dev, uint8_t addr)
+{
+    i2c909_get1(dev, (uint8_t) (addr | 1u));
+    return i2c909_rb(dev, I2C909_CNTL_0) & RAGE128_I2C_STATUS;
+}
+
+/* The reference decoder: the same bytes through its own I2C slave
+   interface. */
+static void
+aiw_ref_write(bt829_t *bt, uint8_t sub, const uint8_t *b, int n)
+{
+    bt829_start(bt, false);
+    bt829_write(bt, sub);
+    for (int i = 0; i < n; i++)
+        bt829_write(bt, b[i]);
+    bt829_stop(bt);
+}
+
+/* 1 when BUF0 holds rows of the reference field of parity p. */
+static int
+aiw_buf0_is(rage128_t *dev, int p, unsigned lines, unsigned bytes)
+{
+    if (aiw_ref_lines[p] < lines || aiw_ref_bytes[p] != bytes)
+        return 0;
+    for (unsigned r = 0; r < lines; r++)
+        if (memcmp(dev->svga.vram + AIW_FB + r * AIW_PITCH,
+                   &aiw_ref_rows[p][r * BT829_MAX_PIXELS * 2u], bytes))
+            return 0;
+    return 1;
+}
+
+static int
+aiw_buf0_untouched(rage128_t *dev)
+{
+    for (uint32_t i = 0; i < AIW_PITCH * 240u; i++)
+        if (dev->svga.vram[AIW_FB + i] != VCAP_MARK)
+            return 0;
+    return 1;
+}
+
+static void
+vectors_aiw(rage128_t *dev)
+{
+    static const uint8_t oform8[1] = { 0x0a };
+    static const uint8_t vpole[1]  = { 0x80 };
+    video_input_frame_t  frame;
+    bt829_t              ref;
+    uint8_t              st, id;
+    int                  ticks = 0;
+
+    /* 1: the three parts answer at 8Ah, C6h and B4h; the expander
+       addresses a driver probes for an ATI-TV add-on stay unanswered */
+    check32("aiw: Bt829 at 8Ah acknowledges", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE);
+    check32("aiw: FI1236 MK2 at C6h acknowledges", aiw_probe(dev, 0xc6), RAGE128_I2C_DONE);
+    check32("aiw: TDA9850 at B4h acknowledges", aiw_probe(dev, 0xb4), RAGE128_I2C_DONE);
+    check32("aiw: expander 70h not answered", aiw_probe(dev, 0x70), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+    check32("aiw: expander 78h not answered", aiw_probe(dev, 0x78), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+    check32("aiw: no Bt829 at the other select address 88h", aiw_probe(dev, 0x88), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+
+    /* 2: through the master, the decoder reads IDCODE E0h, the Bt829A
+       part code, and STATUS 01h before any field (no video, chroma ADC
+       asleep) */
+    id = aiw_bt_read(dev, 0x17);
+    check32("aiw: Bt829 IDCODE through the I2C master", id, 0xe0);
+    check32("aiw: Bt829 STATUS before any field", aiw_bt_read(dev, 0x00), 0x01);
+
+    /* 2b: the same IDCODE read as ATI's Windows 98 driver makes it, one
+       byte per transfer with I2C_SOFT_RST before each: 8Ah with a start,
+       17h with a stop, 8Bh with a start, then a receive with a stop. The
+       reset keeps the decoder addressed, so every transfer ends with
+       I2C_DONE alone and the byte read is E0h, the part code its capture
+       driver requires before the device starts */
+    {
+        uint8_t s1, s2, s3, s4, rx = 0;
+
+        s1 = aiw_drv_byte(dev, 0x01, 0x8a, NULL);
+        s2 = aiw_drv_byte(dev, 0x02, 0x17, NULL);
+        s3 = aiw_drv_byte(dev, 0x01, 0x8b, NULL);
+        s4 = aiw_drv_byte(dev, 0x06, 0x00, &rx);
+        printf("aiw: driver IDCODE read: %02x %02x %02x %02x data %02x\n", s1, s2, s3, s4, rx);
+        check_true("aiw: driver byte transfers keep the decoder addressed across I2C_SOFT_RST",
+                   s1 == RAGE128_I2C_DONE && s2 == RAGE128_I2C_DONE && s3 == RAGE128_I2C_DONE
+                       && s4 == RAGE128_I2C_DONE);
+        check32("aiw: Bt829 IDCODE through the driver's byte transfers", rx, 0xe0);
+    }
+
+    /* 3: the audio switch on output port bits 1:0, which the decoder
+       drives only in 8-bit mode: back in the 16-bit output format the
+       pins read 0, the audio-in connector, again */
+    check32("aiw: audio, reset: audio-in connector", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x3f, 0x01);
+    check32("aiw: audio, OUT 1: tuner", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_TUNER);
+    aiw_bt_write(dev, 0x12, 0x06);
+    check32("aiw: audio, 16-bit port: OUT not driven, audio-in", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x3f, 0x02);
+    check32("aiw: audio, OUT 2: muted", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    aiw_bt_write(dev, 0x3f, 0x03);
+    check32("aiw: audio, OUT 3: muted", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    aiw_bt_write(dev, 0x3f, 0x00);
+    check32("aiw: audio, OUT 0: audio-in connector", rage128_aiw_audio_input(dev),
+            RAGE128_AIW_AUDIO_LINE);
+    check32("aiw: P_IO OUT reads back in 8-bit mode", aiw_bt_read(dev, 0x3f) & 0x0f, 0x00);
+
+    /* 4: a source frame: luma by row, chroma by column, UYVY */
+    for (unsigned y = 0; y < AIW_H; y++)
+        for (unsigned x = 0; x < AIW_W; x += 2) {
+            uint8_t *p = &aiw_frame_px[(y * AIW_W + x) * 2u];
+
+            p[0] = (uint8_t) (64 + (x / 8u) % 128u);
+            p[1] = (uint8_t) (16 + y % 200u);
+            p[2] = (uint8_t) (192 - (x / 8u) % 128u);
+            p[3] = (uint8_t) (20 + y % 200u);
+        }
+    memset(&frame, 0, sizeof(frame));
+    frame.data       = aiw_frame_px;
+    frame.width      = AIW_W;
+    frame.height     = AIW_H;
+    frame.stride     = AIW_W * 2u;
+    frame.standard   = VIDEO_INPUT_NTSC_M;
+    frame.has_signal = true;
+    harness_vin_frame = &frame;
+
+    /* The capture unit as a common single-field capture programs it:
+       BUF0, pitch 1280, lines 22-262, 1280 bytes, 8-bit low byte,
+       stream byte order, Brooktree, field single, continuous, PCLK */
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 240u);
+    wr(dev, RAGE128_CAP0_BUF0_OFFSET, AIW_FB);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, AIW_PITCH);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (262u << 16) | 22u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (AIW_PITCH << 16) | 0u);
+    wr(dev, RAGE128_CAP0_PORT_MODE_CNTL, 0);
+    wr(dev, RAGE128_CAP0_CONFIG, RAGE128_CAP_INPUT_CONTINUOUS);
+    pll_wr(dev, RAGE128_PLL_FCP_CNTL, 0x00000101);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+
+    /* 5: the decoder after a software reset, with the NTSC window: its
+       reset output format is the 16-bit port with no codes, which the
+       8-bit unit cannot lock to, so nothing is stored */
+    aiw_bt_write(dev, 0x1f, 0x00);
+    aiw_i2c_setn(dev, 0x8a, (const uint8_t[]) { 0x00, 0x00, 0x38, 0x00, 0x12, 0x16, 0xe0, 0x78,
+                                                0x80, 0x02, 0xac, 0x00, 0x20, 0xd8, 0xfe }, 15);
+    check32("aiw: NTSC window written in one transfer", i2c909_rb(dev, I2C909_CNTL_0)
+            & RAGE128_I2C_STATUS, RAGE128_I2C_DONE);
+    aiw_bt_write(dev, 0x16, 0x80);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: 16-bit output format stores no field", aiw_buf0_untouched(dev));
+
+    /* 5b: 8-bit with the SPI mode 2 codes off: no syncs in the stream,
+       nothing stored */
+    aiw_bt_write(dev, 0x12, 0x02);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: 8-bit stream without codes stores no field", aiw_buf0_untouched(dev));
+
+    /* 6: 8-bit with codes but the output three-stated: VPOLE bit 7 clear
+       with OEPOLE high, nothing stored */
+    aiw_bt_write(dev, 0x12, 0x0a);
+    aiw_bt_write(dev, 0x16, 0x00);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check_true("aiw: three-stated decoder stores no field", aiw_buf0_untouched(dev));
+    st = aiw_bt_read(dev, 0x00);
+    check32("aiw: STATUS sees the video while three-stated (PRES, HLOC, COF)", st & 0xc1, 0xc1);
+
+    /* 7: on the port: BUF0 holds, byte for byte, the field a
+       free-standing decoder programmed with the same bytes makes from the
+       same frame. Field single mode takes the odd fields only (the reset
+       START_FIELD), so after three more fields an odd one is stored, and
+       the BUF0 interrupt status is set. */
+    aiw_bt_write(dev, 0x16, 0x80);
+    bt829_init(&ref);
+    ref.oe_pin_high = true;
+    aiw_ref_write(&ref, 0x00, aiw_ntsc640, 14);
+    aiw_ref_write(&ref, 0x12, oform8, 1);
+    aiw_ref_write(&ref, 0x16, vpole, 1);
+    bt829_set_output(&ref, &aiw_ref_out, NULL);
+    for (aiw_ref_par = 0; aiw_ref_par < 2; aiw_ref_par++) {
+        aiw_ref_lines[aiw_ref_par] = 0;
+        bt829_field(&ref, &frame, aiw_ref_par == 1, NULL);
+    }
+    check32("aiw: reference field lines", aiw_ref_lines[1], 240);
+    check32("aiw: reference field bytes", aiw_ref_bytes[1], AIW_PITCH);
+    check_true("aiw: reference odd and even fields differ",
+               memcmp(aiw_ref_rows[0], aiw_ref_rows[1], AIW_PITCH * 4u) != 0);
+    wr(dev, RAGE128_CAP_INT_STATUS, 0xffffffff);
+    for (int i = 0; i < 3; i++, ticks++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    printf("aiw: %d ticks, BUF0 odd %s, even %s\n", ticks,
+           aiw_buf0_is(dev, 1, 240, AIW_PITCH) ? "match" : "no", aiw_buf0_is(dev, 0, 240, AIW_PITCH) ? "match" : "no");
+    check_true("aiw: BUF0 = the decoder's odd field", aiw_buf0_is(dev, 1, 240, AIW_PITCH));
+    check32("aiw: BUF0 interrupt status set", rd(dev, RAGE128_CAP_INT_STATUS) & 1u, 1);
+    check32("aiw: STATUS with video on the port (PRES, HLOC, COF)", aiw_bt_read(dev, 0x00) & 0xc1, 0xc1);
+
+    /* 8: tuner input, MUX0: no station, so no video; the decoder
+       free-runs and sends a black field */
+    aiw_bt_write(dev, 0x01, 0x58);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    check32("aiw: STATUS on the tuner with no station: no video", aiw_bt_read(dev, 0x00) & 0x80, 0);
+
+    /* 9: VBI line output, as ATI's Win98 WDM driver sets it (VTC 19h,
+       VDELAY 1Ah) on the composite input: the decoder sends lines 11-23
+       as raw samples at blanking level, 38h, 1690 bytes, and the picture
+       from line 24. A video window over lines 0-19 with a 1600-byte pitch
+       stores lines 11-19 and nothing above; a window from line 20 gets
+       four VBI lines, then the picture. */
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    aiw_bt_write(dev, 0x01, 0x38);
+    aiw_bt_write(dev, 0x04, 0x1a);
+    aiw_bt_write(dev, 0x1b, 0x19);
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, 1600u * 24u);
+    wr(dev, RAGE128_CAP0_BUF_PITCH, 1600);
+    wr(dev, RAGE128_CAP0_V_WINDOW, (19u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_H_WINDOW, (1600u << 16) | 0u);
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+    for (int i = 0; i < 3; i++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    {
+        int above = 1, vbi = 1, below = 1, pic = 0;
+
+        for (uint32_t i = 0; i < 1600u * 11u; i++)
+            above &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        for (uint32_t i = 1600u * 11u; i < 1600u * 20u; i++)
+            vbi &= dev->svga.vram[AIW_FB + i] == 0x38;
+        for (uint32_t i = 1600u * 20u; i < 1600u * 24u; i++)
+            below &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        printf("aiw: VBI through the video window: above %d lines 11-19 %d below %d\n", above, vbi,
+               below);
+        check_true("aiw: VBI lines 11-19 at blanking level, nothing else",
+                   above && vbi && below);
+
+        memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 8u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+        wr(dev, RAGE128_CAP0_BUF_PITCH, AIW_PITCH);
+        wr(dev, RAGE128_CAP0_V_WINDOW, (27u << 16) | 20u);
+        wr(dev, RAGE128_CAP0_H_WINDOW, (AIW_PITCH << 16) | 0u);
+        wr(dev, RAGE128_CAP0_TRIG_CNTL, RAGE128_CAP_EN);
+        for (int i = 0; i < 3; i++)
+            rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+        vbi = 1;
+        for (uint32_t i = 0; i < AIW_PITCH * 4u; i++)
+            vbi &= dev->svga.vram[AIW_FB + i] == 0x38;
+        for (uint32_t i = AIW_PITCH * 4u; i < AIW_PITCH * 5u; i++)
+            pic |= dev->svga.vram[AIW_FB + i] != 0x38 && dev->svga.vram[AIW_FB + i] != VCAP_MARK;
+        printf("aiw: window from line 20: VBI rows 0-3 %d, picture at row 4 %d\n", vbi, pic);
+        check_true("aiw: window from line 20 takes four VBI lines, then the picture", vbi && pic);
+    }
+    /* 10: VBI line output off again: from the next field on, the lines
+       above the picture carry nothing */
+    aiw_bt_write(dev, 0x1b, 0x01);
+    rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    memset(dev->svga.vram + AIW_FB, VCAP_MARK, AIW_PITCH * 8u);
+    for (int i = 0; i < 3; i++)
+        rage128_vcap_field_tick(dev, RAGE128_VCAP_LANE_LOW);
+    {
+        int none = 1;
+
+        for (uint32_t i = 0; i < AIW_PITCH * 4u; i++)
+            none &= dev->svga.vram[AIW_FB + i] == VCAP_MARK;
+        check_true("aiw: VBIEN clear stores nothing above the picture", none);
+    }
+
+    wr(dev, RAGE128_CAP0_TRIG_CNTL, 0);
+    harness_vin_frame = NULL;
+}
+
+/* The MPP general-purpose port (vid_ati_rage128_mpp.c) and, on the
+   All-In-Wonder 128, the ImpacTV2 TV encoder on it (vid_ati_impactv2.c).
+   Each access form copies a client: ATI's Windows 98 display driver
+   (byte writes of the address, a byte read-modify-write of
+   MPP_GP_CONFIG byte 3 to enter and leave read prefetch), the board's
+   video BIOS (16-bit writes of MPP_GP_CONFIG, auto-increment) and ATI's
+   miniVDD (dword writes). GEN_STATUS MPP_GP_RDY must read idle at every
+   wait, as the clients poll it.
+
+   With mpp_vbios_route set, the accesses take the video BIOS's own
+   routes: MPP_GP_ADDR, MPP_GP_DATA and GEN_STATUS through the I/O BAR,
+   and the 16-bit halves of MPP_GP_CONFIG and MPP_GP_STROBE_SEQ through a
+   dword write of MM_INDEX, then a word write at MM_DATA plus the low
+   address bits (c000:5126) or a dword read of MM_DATA shifted down by
+   them (c000:5162, c000:5177). Otherwise every access is direct
+   memory-mapped. */
+static int mpp_busy_seen;
+static int mpp_vbios_route;
+
+static uint16_t
+mpp_io_port(rage128_t *dev, uint32_t off)
+{
+    return (uint16_t) (dev->io_base + off);
+}
+
+static void
+mpp_wb(rage128_t *dev, uint32_t off, uint8_t val)
+{
+    if (mpp_vbios_route)
+        rage128_io_outb(mpp_io_port(dev, off), val, dev);
+    else
+        rage128_mmio_writeb(dev->mmio_base + off, val, dev);
+}
+
+static void
+mpp_ww(rage128_t *dev, uint32_t off, uint16_t val)
+{
+    if (mpp_vbios_route) {
+        rage128_io_outl(mpp_io_port(dev, RAGE128_MM_INDEX), off, dev);
+        rage128_io_outw(mpp_io_port(dev, RAGE128_MM_DATA + (off & 3)), val, dev);
+    } else
+        rage128_mmio_writew(dev->mmio_base + off, val, dev);
+}
+
+static uint8_t
+mpp_rb(rage128_t *dev, uint32_t off)
+{
+    if (mpp_vbios_route)
+        return rage128_io_inb(mpp_io_port(dev, off), dev);
+    return rage128_mmio_readb(dev->mmio_base + off, dev);
+}
+
+static uint16_t
+mpp_rw(rage128_t *dev, uint32_t off)
+{
+    if (mpp_vbios_route) {
+        rage128_io_outl(mpp_io_port(dev, RAGE128_MM_INDEX), off, dev);
+        return (uint16_t) (rage128_io_inl(mpp_io_port(dev, RAGE128_MM_DATA), dev) >> ((off & 3) * 8));
+    }
+    return rage128_mmio_readw(dev->mmio_base + off, dev);
+}
+
+static void
+mpp_wait(rage128_t *dev)
+{
+    uint32_t st = mpp_vbios_route ? rage128_io_inw(mpp_io_port(dev, RAGE128_GEN_STATUS), dev)
+                                  : rd(dev, RAGE128_GEN_STATUS);
+
+    if (st & 2)
+        mpp_busy_seen++;
+}
+
+/* Driver: setup, port read, port write (ATI2I9AA.DLL 1088:0000, 06a6, 059e). */
+static void
+mpp_drv_setup(rage128_t *dev)
+{
+    wr(dev, RAGE128_MPP_GP_CONFIG, (rd(dev, RAGE128_MPP_GP_CONFIG) & 0x300c4008u) | 0x8003f4b0u);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x00008387u);
+}
+
+static uint8_t
+mpp_drv_read(rage128_t *dev, uint8_t port)
+{
+    mpp_drv_setup(dev);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, (mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3) | 0x04);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3);
+    return (uint8_t) rd(dev, RAGE128_MPP_GP_DATA);
+}
+
+static void
+mpp_drv_write(rage128_t *dev, uint8_t port, uint8_t val)
+{
+    mpp_drv_setup(dev);
+    mpp_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_CONFIG + 3, mpp_rb(dev, RAGE128_MPP_GP_CONFIG + 3) & 0xf3);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    wr(dev, RAGE128_MPP_GP_DATA, val);
+}
+
+static void
+mpp_drv_reg_write(rage128_t *dev, uint8_t index, uint32_t v)
+{
+    mpp_drv_write(dev, 0x08, index);
+    for (int b = 0; b < 4; b++)
+        mpp_drv_write(dev, 0x18 + b, (uint8_t) (v >> (b * 8)));
+}
+
+static uint32_t
+mpp_drv_reg_read(rage128_t *dev, uint8_t index)
+{
+    uint32_t v;
+
+    mpp_drv_write(dev, 0x08, index);
+    v = (uint32_t) mpp_drv_read(dev, 0x19) << 8;
+    v |= (uint32_t) mpp_drv_read(dev, 0x1b) << 24;
+    v |= (uint32_t) mpp_drv_read(dev, 0x1a) << 16;
+    v |= mpp_drv_read(dev, 0x18);
+    return v;
+}
+
+/* Video BIOS: config, wait, register write and read with auto-increment
+   (c000:8fdf, 8fbb, 901f, 906d), and the chip probe (9f9d). The wait
+   rewrites the config high word, with MPP_GP_EN set, then restores it. */
+static void
+mpp_bios_wait(rage128_t *dev)
+{
+    uint16_t hi = mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2);
+
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, hi | 0x8000);
+    mpp_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, hi);
+}
+
+static void
+mpp_bios_cfg(rage128_t *dev)
+{
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, 0x8023);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG, 0x8cb0);
+    mpp_ww(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x8387);
+}
+
+static void
+mpp_bios_index(rage128_t *dev, uint16_t index)
+{
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x08);
+    mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) index);
+    mpp_bios_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) (index >> 8));
+}
+
+static void
+mpp_bios_reg_write(rage128_t *dev, uint16_t index, uint32_t v)
+{
+    mpp_bios_index(dev, index);
+    mpp_bios_wait(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x18);
+    for (int b = 0; b < 4; b++) {
+        if (b)
+            mpp_bios_wait(dev);
+        mpp_wb(dev, RAGE128_MPP_GP_DATA, (uint8_t) (v >> (b * 8)));
+    }
+}
+
+static uint32_t
+mpp_bios_reg_read(rage128_t *dev, uint16_t index)
+{
+    uint32_t v = 0;
+
+    mpp_bios_index(dev, index);
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, 0x18);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0x0400);
+    for (int b = 0; b < 3; b++) {
+        mpp_bios_wait(dev);
+        v |= (uint32_t) mpp_rb(dev, RAGE128_MPP_GP_DATA) << (b * 8);
+    }
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) & 0xfbff);
+    v |= (uint32_t) mpp_rb(dev, RAGE128_MPP_GP_DATA) << 24;
+    return v;
+}
+
+/* The probe leaves read prefetch with an OR of FBFFh, not an AND
+   (c000:9fc8): the high word becomes FFFFh, bus master read mode, which
+   starts no cycle, so MPP_GP_DATA still holds the byte fetched on entry. */
+static uint8_t
+mpp_bios_probe(rage128_t *dev, uint8_t port)
+{
+    mpp_bios_cfg(dev);
+    mpp_wb(dev, RAGE128_MPP_GP_ADDR, port);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0x0400);
+    mpp_bios_wait(dev);
+    mpp_ww(dev, RAGE128_MPP_GP_CONFIG + 2, mpp_rw(dev, RAGE128_MPP_GP_CONFIG + 2) | 0xfbff);
+    mpp_bios_wait(dev);
+    return mpp_rb(dev, RAGE128_MPP_GP_DATA);
+}
+
+/* miniVDD READ8 (ATI2VXAA.VXD 0x10014e50): dword writes only. */
+static uint8_t
+mpp_vxd_read(rage128_t *dev, uint8_t port)
+{
+    uint32_t keep = rd(dev, RAGE128_MPP_GP_CONFIG) & 0x4000u;
+    uint8_t  b;
+
+    mpp_wait(dev);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x800faeb0u);
+    wr(dev, RAGE128_MPP_GP_ADDR, port);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0x8387u);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x840faeb0u);
+    mpp_wait(dev);
+    wr(dev, RAGE128_MPP_GP_CONFIG, keep | 0x800faeb0u);
+    b = (uint8_t) rd(dev, RAGE128_MPP_GP_DATA);
+    wr(dev, RAGE128_MPP_GP_CONFIG, rd(dev, RAGE128_MPP_GP_CONFIG) & 0x7fffffffu);
+    return b;
+}
+
+static void
+vectors_mpp_aiw(rage128_t *dev)
+{
+    static const uint8_t quiet[] = { 0x0f, 0x23, 0x27, 0x0a, 0x40, 0x41 };
+    char                 name[80];
+
+    mpp_busy_seen = 0;
+    check32("aiw mpp: driver probe reads chip ID 1Bh at port 0Bh", mpp_drv_read(dev, 0x0b), 0x1b);
+    check32("aiw mpp: MPP_GP_ADDR reads back the port", rd(dev, RAGE128_MPP_GP_ADDR), 0x0b);
+    check32("aiw mpp: video BIOS probe reads 1Bh", mpp_bios_probe(dev, 0x0b), 0x1b);
+    check32("aiw mpp: probe leaves MPP_GP_CONFIG high word FFFFh less bit 30",
+            rd(dev, RAGE128_MPP_GP_CONFIG) >> 16, 0xbfff);
+    mpp_vbios_route = 1;
+    check32("aiw mpp: video BIOS probe via I/O BAR and MM_INDEX reads 1Bh", mpp_bios_probe(dev, 0x0b), 0x1b);
+    check32("aiw mpp: same route, port 0Fh reads 0", mpp_bios_probe(dev, 0x0f), 0x00);
+    mpp_vbios_route = 0;
+    /* mach64 driver form: read prefetch selected first, then each new
+       address starts the read (atimach64i2c.c ATIMach64ImpacTVProbe). */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | 0x04000000u);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x23);
+    check32("aiw mpp: mach64 form, address write in prefetch reads 23h = 0", rd(dev, RAGE128_MPP_GP_DATA) & 0xff, 0x00);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x0b);
+    check32("aiw mpp: mach64 form, address write in prefetch reads 1Bh", rd(dev, RAGE128_MPP_GP_DATA) & 0xff, 0x1b);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u);
+    /* Auto-increment mode 3 counts only address bits 1:0. */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | (3u << 20));
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x1b);
+    wr(dev, RAGE128_MPP_GP_DATA, 0x08);
+    check32("aiw mpp: auto-increment mode 3 wraps 1Bh to 18h", rd(dev, RAGE128_MPP_GP_ADDR), 0x18);
+    /* A data write outside the normal buffer mode sends nothing. */
+    mpp_drv_write(dev, 0x08, 0x12);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u | (2u << 26));
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x08);
+    wr(dev, RAGE128_MPP_GP_DATA, 0x34);
+    check32("aiw mpp: data write in a bus master mode keeps the register", rd(dev, RAGE128_MPP_GP_DATA), 0x34);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x8003f4b0u);
+    check32("aiw mpp: ... and sends no cycle (index still 12h)", mpp_drv_read(dev, 0x08), 0x12);
+    check32("aiw mpp: miniVDD read reads 1Bh", mpp_vxd_read(dev, 0x0b), 0x1b);
+    for (unsigned i = 0; i < sizeof(quiet); i++) {
+        snprintf(name, sizeof(name), "aiw mpp: port %02Xh reads 0 (not 54h)", quiet[i]);
+        check32(name, mpp_drv_read(dev, quiet[i]), 0x00);
+    }
+    mpp_drv_write(dev, 0x0b, 0x55);
+    check32("aiw mpp: chip ID port ignores a write", mpp_drv_read(dev, 0x0b), 0x1b);
+
+    /* Indexed registers, each client's way. */
+    mpp_drv_reg_write(dev, 0x12, 0x12345678u);
+    check32("aiw mpp: driver indexed write, driver read", mpp_drv_reg_read(dev, 0x12), 0x12345678u);
+    check32("aiw mpp: driver indexed write, video BIOS read", mpp_bios_reg_read(dev, 0x12), 0x12345678u);
+    check32("aiw mpp: BIOS read leaves the address 4 ports on", rd(dev, RAGE128_MPP_GP_ADDR), 0x1c);
+    mpp_bios_reg_write(dev, 0x31, 0xcafef00du);
+    check32("aiw mpp: BIOS write auto-increments to port 1Ch", rd(dev, RAGE128_MPP_GP_ADDR), 0x1c);
+    check32("aiw mpp: video BIOS write, video BIOS read", mpp_bios_reg_read(dev, 0x31), 0xcafef00du);
+    check32("aiw mpp: video BIOS write, driver read", mpp_drv_reg_read(dev, 0x31), 0xcafef00du);
+    mpp_bios_reg_write(dev, 0x200, 0xffffffffu);
+    check32("aiw mpp: index 200h holds no register", mpp_bios_reg_read(dev, 0x200), 0);
+    /* The driver sends only the index's low byte: put the high byte back
+       to 0, as the video BIOS leaves it. */
+    mpp_bios_index(dev, 0x0000);
+
+    /* Timing FIFO through the host read/write control (62h), host write
+       data (61h) and host read data (60h) registers. */
+    mpp_drv_reg_write(dev, 0x61, 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0x105);
+    mpp_drv_reg_write(dev, 0x62, 0x4105);
+    check32("aiw mpp: FIFO WT sets WT_ACK", mpp_drv_reg_read(dev, 0x62), 0xc105);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: writing 0 clears WT_ACK", mpp_drv_reg_read(dev, 0x62), 0);
+    mpp_drv_reg_write(dev, 0x62, 0x1105);
+    check32("aiw mpp: FIFO RD sets RD_ACK", mpp_drv_reg_read(dev, 0x62), 0x3105);
+    check32("aiw mpp: FIFO RD returns the word written", mpp_drv_reg_read(dev, 0x60), 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: writing 0 clears RD_ACK", mpp_drv_reg_read(dev, 0x62), 0);
+    mpp_drv_reg_write(dev, 0x60, 0);
+    check32("aiw mpp: HOST_READ_DATA ignores a write", mpp_drv_reg_read(dev, 0x60), 0xa5a51234u);
+    mpp_drv_reg_write(dev, 0x62, 0x11ff);
+    mpp_drv_reg_write(dev, 0x62, 0);
+    check32("aiw mpp: FIFO RD of an unwritten word reads 0", mpp_drv_reg_read(dev, 0x60), 0);
+
+    /* TV_DAC_CNTL CMPOUT: no TV set; SYNC_LOCK_CNTL bit 20 finished. */
+    mpp_drv_reg_write(dev, 0xa0, 0x133);
+    check32("aiw mpp: TV_DAC_CNTL CMPOUT reads 0", mpp_drv_reg_read(dev, 0xa0), 0x113);
+    mpp_drv_reg_write(dev, 0xa0, 0x111);
+    check32("aiw mpp: TV_DAC_CNTL keeps the other bits", mpp_drv_reg_read(dev, 0xa0), 0x111);
+    mpp_drv_reg_write(dev, 0x41, 0x00300000u);
+    check32("aiw mpp: SYNC_LOCK_CNTL bit 20 reads 0", mpp_drv_reg_read(dev, 0x41), 0x00200000u);
+    check32("aiw mpp: GEN_STATUS MPP_GP_RDY never busy", (uint32_t) mpp_busy_seen, 0);
+
+    /* No cycle with MPP_GP_EN clear. */
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+    wr(dev, RAGE128_MPP_GP_DATA, 0);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0x0b);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0x04000000u);
+    check32("aiw mpp: no read cycle with MPP_GP_EN clear", rd(dev, RAGE128_MPP_GP_DATA), 0);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+}
+
+/* Every board: the port registers keep their fields; only the AIW has a
+   part on the bus. */
+static void
+vectors_mpp_regs(rage128_t *dev, const char *board, int has_itv)
+{
+    char name[96];
+
+    snprintf(name, sizeof(name), "%s mpp: port 0Bh reads %s", board, has_itv ? "1Bh" : "0, empty bus");
+    check32(name, mpp_drv_read(dev, 0x0b), has_itv ? 0x1b : 0x00);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_CONFIG keeps all but bit 30", board);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_CONFIG), 0xbfffffffu);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_STROBE_SEQ keeps 15:0", board);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_STROBE_SEQ), 0x0000ffffu);
+    snprintf(name, sizeof(name), "%s mpp: MPP_GP_ADDR keeps 15:0", board);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0xffffffffu);
+    check32(name, rd(dev, RAGE128_MPP_GP_ADDR), 0x0000ffffu);
+    wr(dev, RAGE128_MPP_GP_CONFIG, 0);
+    wr(dev, RAGE128_MPP_GP_STROBE_SEQ, 0);
+    wr(dev, RAGE128_MPP_GP_ADDR, 0);
+}
+
+static void
+run_aiw(void)
+{
+    rage128_t *dev;
+    int        consumers0 = harness_vin_consumers;
+    int        sources0   = harness_sound_in_sources;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_aiw128_pci_device);
+    check32("aiw: two video input consumers attached", harness_vin_consumers - consumers0, 2);
+    check32("aiw: two sound-in sources (TDA9850, audio-in)", harness_sound_in_sources - sources0, 2);
+    vectors_aiw(dev);
+    vectors_mpp_aiw(dev);
+    vectors_mpp_regs(dev, "aiw", 1);
+    close_dev(dev);
+    check32("aiw: close detaches every consumer", harness_vin_consumers, consumers0);
+    check32("aiw: close removes every sound-in source", harness_sound_in_sources, sources0);
+
+    /* Every other board: nothing on the I2C bus, no consumer, no source */
+    dev = rage128_init(&ati_xpert128_pci_device);
+    check32("aiw: XPERT 128 has no Bt829 at 8Ah", aiw_probe(dev, 0x8a), RAGE128_I2C_DONE | RAGE128_I2C_NACK);
+    check32("aiw: XPERT 128 attaches no consumer", harness_vin_consumers, consumers0);
+    check32("aiw: XPERT 128 audio switch absent", rage128_aiw_audio_input(dev), RAGE128_AIW_AUDIO_NONE);
+    vectors_mpp_regs(dev, "xpert128", 0);
+    close_dev(dev);
+}
+
 static void
 run_amcgpio(void)
 {
@@ -19567,6 +22000,7 @@ run_amcgpio(void)
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_amcgpio(dev);
+    vectors_mpp_regs(dev, "pro", 0);
     close_dev(dev);
 }
 
@@ -20346,6 +22780,22 @@ hdbl_span(const uint32_t *p, int n, uint32_t col, int *first, int *last)
     return cnt;
 }
 
+/* A 1:1 overlay setup with phase-0 starts: OV0_FILTER_CNTL 0xf, the
+   hard-coded coefficients on every filter (the DDX's R128ResetVideo),
+   and accumulator starts that put output pixel 0 and line 0 on source
+   pixel 0 and line 0 at filter phase 0: 3.0 for the four-tap horizontal
+   filters and 2.0 for the two-tap vertical blend of STEP_BY 1. The
+   overlay filters then pass a 1:1 source through unchanged. */
+static void
+ov0_driver_starts(rage128_t *dev)
+{
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x00200000);
+    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x30000000);
+}
+
 /* One scan line through the device's own renderer (the hdbl wrapper
    when engaged), the way svga_do_render starts a frame. */
 static void
@@ -20422,10 +22872,7 @@ vectors_hdbl_compose(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0xfffu | (7u << 16));
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0xfffu | (7u << 16));
     wr(dev, RAGE128_OV0_P1_X_START_END, 159);
@@ -20789,10 +23236,7 @@ vectors_ov0_end_inclusive(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0x00ef0fff);  /* capture: src_h-1 = 239 */
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0x00ef07ff);
     wr(dev, RAGE128_OV0_P1_X_START_END, 0x9f);               /* capture */
@@ -22040,10 +24484,7 @@ vectors_lanegap_ov0_key(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22164,10 +24605,7 @@ vectors_ov0_key_fn(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22282,10 +24720,7 @@ vectors_ov0_video_key(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22419,10 +24854,7 @@ vectors_ov0_step_clamp(rage128_t *dev)
     wr(dev, RAGE128_OV0_Y_X_START, 0);
     wr(dev, RAGE128_OV0_Y_X_END, 63);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22568,10 +25000,7 @@ vectors_ov0_p3_start(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22785,10 +25214,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -22942,7 +25368,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
    Autonomous Update, p. 7-24 / PDF 194). The buffer addresses and
    pitches are not double buffered and take effect at the write (SDK:
    Overlay Autonomous Updating, p. 7-12 / PDF 182). A 32 bpp source with
-   one marker color per row and OV0_P1_V_ACCUM_INIT 0x180000 makes the
+   one marker color per row and the drivers' 1:1 starts make the
    pixel at output row 1 name the source row the working V_INC selects:
    row 1 for 0x100000, row 2 for 0x200000. Harness timers never fire, so
    each vertical blank is an explicit rage128_vblank_start call. */
@@ -22999,10 +25425,7 @@ vectors_ov0_vblank_commit(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23183,10 +25606,7 @@ vectors_ov0_flip_at_vblank(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23247,10 +25667,748 @@ vectors_ov0_flip_at_vblank(rage128_t *dev)
     target_free(svga, bm);
 }
 
+/* Field submissions and the deinterlace pattern (Multimedia supplement:
+   OV0_AUTO_FLIP_CNTRL, OV0_DEINTERLACE_PATTERN; SDK: Autoflipping and
+   Advanced Deinterlacing, p. 7-25 / PDF 195; SDK: Autoflipping and
+   Advanced Deinterlacing, p. 7-26 / PDF 196; SDK: Autoflipping and
+   Advanced Deinterlacing, p. 7-27 / PDF 197). The
+   scaler keeps the last three submitted fields (Next, Curr, Prev); the
+   pattern pointer steps once per submitted field and picks a two-bit
+   directive: 0 weave Next with Curr, 1 weave Curr with Prev, 2 bob
+   Next, 3 bob Curr. A bobbed field labeled even moves down half a
+   source line with OV0_SHIFT_EVEN_DOWN, one labeled odd with
+   OV0_SHIFT_ODD_DOWN. Buffer 0 and buffer 3 hold eight 32 bpp lines
+   whose green (buffer 0) or red (buffer 3) channel steps by 0x20 per
+   line, so a pixel names the buffer and the line it came from, and a
+   half-line shift shows as the two-tap blend of a line with the one
+   above it at phase 4: (16 * a + 16 * b + 16) >> 5 per channel. */
+/* Submit one field: write its description with OV0_SOFT_EOF_TOGGLE
+   changed from the scaler's copy, then run the vertical blank that
+   takes it. */
+static void
+ov0d_submit(rage128_t *dev, uint32_t flip)
+{
+    uint32_t toggle = dev->ov0.eof_toggle ^ RAGE128_OV0_SOFT_EOF_TOGGLE;
+
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, flip | toggle);
+    rage128_vblank_start(&dev->svga);
+}
+
+/* The pattern entry in use, from OV0_DEINT_PAT_PNTR. */
+static uint32_t
+ov0d_pntr(rage128_t *dev)
+{
+    return (rd(dev, RAGE128_OV0_DEINTERLACE_PATTERN) & RAGE128_OV0_DEINT_PAT_PNTR_MASK)
+        >> RAGE128_OV0_DEINT_PAT_PNTR_SHIFT;
+}
+
+static void
+vectors_ov0_deinterlace(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    const uint32_t scale_db = RAGE128_OV0_SCALER_ENABLE
+        | (RAGE128_OV0_SCALER_SOURCE_32BPP << RAGE128_OV0_SCALER_FORMAT_SHIFT)
+        | RAGE128_OV0_SCALER_DOUBLE_BUFFER;
+    const uint32_t port   = RAGE128_OV0_VID_PORT_SOFTWARE;
+    const uint32_t sw     = port | RAGE128_OV0_IGNORE_REPEAT_FIELD;
+    const uint32_t odd    = RAGE128_OV0_SOFT_BUF_ODD;
+    const uint32_t sh_even = RAGE128_OV0_SHIFT_EVEN_DOWN, sh_odd = RAGE128_OV0_SHIFT_ODD_DOWN;
+    const uint32_t b0row1 = 0x002010, b3row1 = 0x200020;
+    bitmap_t      *bm;
+    char           name[128];
+
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+
+    for (int r = 0; r < 8; r++) {
+        for (int x = 0; x < 64; x++) {
+            *(uint32_t *) &svga->vram[0x500000 + r * 256 + x * 4] = ((0x20u * r) << 8) | 0x10;
+            *(uint32_t *) &svga->vram[0x540000 + r * 256 + x * 4] = ((0x20u * r) << 16) | 0x20;
+        }
+    }
+    ov0_src_stored(dev, 0x500000, 8 * 256);
+    ov0_src_stored(dev, 0x540000, 8 * 256);
+
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, dev->ov0.eof_toggle);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+    wr(dev, RAGE128_OV0_VID_BUF3_BASE_ADRS, 0x00540000);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 256);
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (7u << 16) | 63);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    ov0_driver_starts(dev);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 7u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 3u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 63);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 31);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 31);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    wr(dev, RAGE128_OV0_SCALE_CNTL, scale_db);
+    rage128_vblank_start(svga);
+
+    bm = target_alloc(svga, 2048, 8);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch.y = 0;
+    svga->memaddr = svga->memaddr_backup = 0;
+
+    /* Bob Curr shows the previous submission, bob Next the
+       newest. */
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x900fffffu);
+    ov0d_submit(dev, sw | 0);
+    ov0d_submit(dev, sw | 3);
+    check32("ov0 deint: bob Curr (0xFFFFF) shows the previous field, buffer 0",
+            ov_vblank_pixel(dev, bm->line[1], 1), b0row1);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x900aaaaau);
+    check32("ov0 deint: bob Next (0xAAAAA) shows the newest field, buffer 3",
+            ov_vblank_pixel(dev, bm->line[1], 1), b3row1);
+
+    /* The half-line shift of a bobbed field, by its label. */
+    ov0d_submit(dev, sw | sh_even | 0);
+    check32("ov0 deint: SHIFT_EVEN_DOWN, even field: row 0 clamps to line 0",
+            ov_vblank_pixel(dev, bm->line[0], 0), 0x000010);
+    check32("ov0 deint: SHIFT_EVEN_DOWN, even field: row 1 blends lines 0 and 1",
+            ov_vblank_pixel(dev, bm->line[1], 1), 0x001010);
+    check32("ov0 deint: SHIFT_EVEN_DOWN, even field: row 2 blends lines 1 and 2",
+            ov_vblank_pixel(dev, bm->line[2], 2), 0x003010);
+    ov0d_submit(dev, sw | sh_even | odd | 0);
+    check32("ov0 deint: SHIFT_EVEN_DOWN does not move an odd field",
+            ov_vblank_pixel(dev, bm->line[1], 1), b0row1);
+    ov0d_submit(dev, sw | sh_odd | odd | 0);
+    check32("ov0 deint: SHIFT_ODD_DOWN moves an odd field half a line",
+            ov_vblank_pixel(dev, bm->line[1], 1), 0x001010);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x90000000u);
+    ov0d_submit(dev, sw | sh_even | 0);
+    check32("ov0 deint: weave (pattern 0) ignores SHIFT_EVEN_DOWN",
+            ov_vblank_pixel(dev, bm->line[1], 1), b0row1);
+
+    /* The pointer steps once per field and reads back in
+       OV0_DEINT_PAT_PNTR; with 0xEEEEE (3232...) and buffers alternating
+       the display holds one field: entry 0 bobs the newest (buffer 3),
+       entry 1 bobs the one before it (buffer 3 again), and so on. A
+       repeat field (software port, OV0_IGNORE_REPEAT_FIELD clear) first
+       sends the pointer back to entry 0. */
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x900eeeeeu);
+    ov0d_submit(dev, port | 0);
+    for (int n = 0; n < 4; n++) {
+        ov0d_submit(dev, sw | ((n & 1) ? 0 : 3));
+        snprintf(name, sizeof(name), "ov0 deint: 0xEEEEE field %d: OV0_DEINT_PAT_PNTR", n);
+        check32(name, ov0d_pntr(dev), (uint32_t) n);
+        snprintf(name, sizeof(name), "ov0 deint: 0xEEEEE field %d holds buffer 3", n);
+        check32(name, ov_vblank_pixel(dev, bm->line[1], 1), b3row1);
+    }
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x9f0eeeeeu);
+    check32("ov0 deint: OV0_DEINT_PAT_PNTR is read-only",
+            rd(dev, RAGE128_OV0_DEINTERLACE_PATTERN), 0x930eeeeeu);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x100eeeeeu);
+    rage128_vblank_start(svga); /* the length field is double buffered */
+    ov0d_submit(dev, port | 0);
+    for (int n = 0; n < 3; n++) {
+        ov0d_submit(dev, sw | 0);
+        snprintf(name, sizeof(name), "ov0 deint: LEN_M1 1 field %d: pointer wraps", n);
+        check32(name, ov0d_pntr(dev), (uint32_t) (n & 1));
+    }
+    /* OV0_DEINT_PAT holds ten entries: a length field of 15 is modeled
+       as 9, so eleven fields run the pointer 0 to 9 and back to 0. */
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0xf00eeeeeu);
+    rage128_vblank_start(svga);
+    ov0d_submit(dev, port | 0);
+    for (int n = 0; n < 11; n++) {
+        ov0d_submit(dev, sw | 0);
+        snprintf(name, sizeof(name), "ov0 deint: LEN_M1 15 field %d: pointer %d", n, n % 10);
+        check32(name, ov0d_pntr(dev), (uint32_t) (n % 10));
+    }
+
+    /* On the software port every field is a repeat field unless
+       OV0_IGNORE_REPEAT_FIELD is set, so the pointer stays on entry 0. */
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x900eeeeeu);
+    for (int n = 0; n < 3; n++)
+        ov0d_submit(dev, port | 0);
+    check32("ov0 deint: software port repeat fields keep the pointer on entry 0",
+            ov0d_pntr(dev), 0);
+    ov0d_submit(dev, port | 3);
+    check32("ov0 deint: entry 0 (bob Next) shows each new field",
+            ov_vblank_pixel(dev, bm->line[1], 1), b3row1);
+
+    /* Pattern 0, the reset value the DDX keeps: every field is shown
+       as a frame from the newest buffer, as before any deinterlacing.
+       0x11111 starts on directive 1, the Curr field as a frame. */
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0);
+    rage128_vblank_start(svga);
+    ov0d_submit(dev, sw | 0);
+    ov0d_submit(dev, sw | 3);
+    check32("ov0 deint: pattern 0 shows the newest field", ov_vblank_pixel(dev, bm->line[1], 1), b3row1);
+    check32("ov0 deint: pattern 0 row 2", ov_vblank_pixel(dev, bm->line[2], 2), 0x400020);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0x90011111u);
+    ov0d_submit(dev, port | 0); /* repeat: next field takes entry 0 */
+    ov0d_submit(dev, sw | 3);
+    check32("ov0 deint: 0x11111 entry 0 weaves Curr and Prev: the Curr buffer",
+            ov_vblank_pixel(dev, bm->line[1], 1), b0row1);
+
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0);
+    ov0d_submit(dev, 0);
+    wr(dev, RAGE128_OV0_VID_BUF3_BASE_ADRS, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    target_free(svga, bm);
+}
+
+/* The overlay scaler's four-tap and two-tap filters (SDK: Calculating
+   the Filter Coefficients, p. 7-22 / PDF 192; Multimedia supplement:
+   OV0_FILTER_CNTL, OV0_FOUR_TAP_COEF_0, OV0_STEP_BY). Eight phases
+   between the second and third tap, phases 5 to 7 mirroring the
+   registers of phases 3 to 1, each kernel summing to 32. A filter
+   window centered on the source pixel the accumulator names, less the
+   pixels and lines cycled in ahead of the first output: 3 for a
+   four-tap window, 2 for the two-tap vertical blend. The test kernel
+   is ATI's upscaling set: phase 0 (0, 32, 0, 0), 1 (-2, 29, 5, 0),
+   2 (-3, 27, 9, -1), 3 (-4, 24, 14, -2), 4 (-3, 19, 19, -3). Expected
+   values are computed here from that table with the modeled rounding
+   (sum + 16) >> 5, so a nearest-sample compositor that shows only the
+   two source levels fails every row. */
+static const int ov0f_k[8][4] = {
+    { 0, 32, 0, 0 },    { -2, 29, 5, 0 },   { -3, 27, 9, -1 },  { -4, 24, 14, -2 },
+    { -3, 19, 19, -3 }, { -2, 14, 24, -4 }, { -1, 9, 27, -3 },  { 0, 5, 29, -2 },
+};
+
+static int
+ov0f_clamp(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* Gray RGB channel for luma y with neutral chroma: r128_yuv_to_rgb's
+   red term with Cr at 128. */
+static uint32_t
+ov0f_grey(int y)
+{
+    int v = ov0f_clamp((298 * (y - 16) + 128) >> 8, 0, 255);
+
+    return 0xff000000u | ((uint32_t) v << 16) | ((uint32_t) v << 8) | (uint32_t) v;
+}
+
+/* Expected four-tap output at .20 position pos over src[0..n-1], taps
+   clamped to the line's ends, as the model takes them. */
+static int
+ov0f_tap4(const int *src, int n, int64_t pos, const int (*k)[4])
+{
+    int j = (int) (pos >> 20);
+    int f = (int) ((pos >> 17) & 7);
+    int s = 0;
+
+    for (int t = 0; t < 4; t++)
+        s += k[f][t] * src[ov0f_clamp(j - 1 + t, 0, n - 1)];
+    return ov0f_clamp((s + 16) >> 5, 0, 255);
+}
+
+static void
+vectors_ov0_filter(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ecp_save = dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL];
+    int       col[16], line[16];
+    int       ident[8][4];
+    bitmap_t *bm;
+    char      name[128];
+    int       ok, levels;
+
+    /* identity registers: phases 0 to 4 take the second tap, and their
+       mirror images 5 to 7 the third */
+    for (int f = 0; f < 8; f++) {
+        ident[f][0] = ident[f][3] = 0;
+        ident[f][1]               = (f < 5) ? 32 : 0;
+        ident[f][2]               = (f < 5) ? 0 : 32;
+    }
+    dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] &= ~(3u << RAGE128_ECP_DIV_SHIFT);
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+
+    /* 16 x 16 YUY2 at 0x500000, pitch 32: buffer 0 has columns that
+       alternate Y 16 / 235; buffer 1 (0x501000) has lines that do. */
+    for (int i = 0; i < 16; i++) {
+        col[i]  = (i & 1) ? 235 : 16;
+        line[i] = col[i];
+    }
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            svga->vram[0x500000 + y * 32 + x * 2]     = (uint8_t) col[x];
+            svga->vram[0x500000 + y * 32 + x * 2 + 1] = 0x80;
+            svga->vram[0x501000 + y * 32 + x * 2]     = (uint8_t) line[y];
+            svga->vram[0x501000 + y * 32 + x * 2 + 1] = 0x80;
+        }
+    ov0_src_stored(dev, 0x500000, 0x1200);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 32);
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (7u << 16) | 31u);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 15u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 15u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 15);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 7);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 7);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    /* ATI's upscaling set, programmable on every filter */
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0, 0x00002000);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_1, 0x00051d0e);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_2, 0x0f091b0d);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_3, 0x0e0e180c);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_4, 0x0d13130d);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL,
+       RAGE128_OV0_SCALER_ENABLE
+           | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+    bm = target_alloc(svga, 2048, 8);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+
+    /* Leg 1: 2x horizontal. OV0_P1_H_INC 0x800, OV0_P23_H_INC 0x400, the
+       drivers' start 2.5 + half a step: 2.75 luma (0x200c0000), 2.625
+       chroma. Vertical 1:1 two-tap at 2.0. Output i sits at source
+       position 0.5 i - 0.25. */
+    wr(dev, RAGE128_OV0_H_INC, (0x0400u << 16) | 0x0800u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
+    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x200c0000);
+    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200a0000);
+    svga->displine = 0;
+    memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+    rage128_overlay_draw(svga, 0);
+    ok     = 1;
+    levels = 0;
+    for (int i = 1; i < 24; i++) {
+        int64_t pos = (int64_t) 0x80000 * i - 0x40000; /* 0.5 i - 0.25 */
+        int     y   = ov0f_tap4(col, 16, pos, ov0f_k);
+
+        if (y != 16 && y != 235)
+            levels++;
+        if (bm->line[0][i] != ov0f_grey(y)) {
+            if (ok)
+                printf("  ov0 filter: 2x horz i=%d got %08x want Y %d (%08x)\n", i,
+                       bm->line[0][i], y, ov0f_grey(y));
+            ok = 0;
+        }
+    }
+    snprintf(name, sizeof(name),
+             "ov0 filter: 2x horizontal YUY2, programmable kernel, %d filtered levels match",
+             levels);
+    check_true(name, ok && levels >= 16);
+
+    /* Leg 2: the same with OV0_FILTER_CNTL 0xf (hard-coded on every
+       filter, as the DDX sets it) and the programmable registers
+       cleared: the hard-coded set is modeled as the same upscaling set. */
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf);
+    memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+    rage128_overlay_draw(svga, 0);
+    ok = 1;
+    for (int i = 1; i < 24; i++)
+        ok = ok
+            && bm->line[0][i] == ov0f_grey(ov0f_tap4(col, 16, (int64_t) 0x80000 * i - 0x40000, ov0f_k));
+    check_true("ov0 filter: 2x horizontal, hard-coded kernel (FILTER_CNTL 0xf) = upscaling set", ok);
+
+    /* Leg 3: an identity kernel in every programmable phase shows
+       source pixel floor(position): proves the registers are read. */
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0x00002000);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
+    memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+    rage128_overlay_draw(svga, 0);
+    ok = 1;
+    for (int i = 1; i < 24; i++)
+        ok = ok
+            && bm->line[0][i] == ov0f_grey(ov0f_tap4(col, 16, (int64_t) 0x80000 * i - 0x40000, ident));
+    check_true("ov0 filter: 2x horizontal, identity registers -> second tap, mirrored phases third", ok);
+
+    /* Leg 4: 1:1 with the drivers' starts (3.0 horizontal, 2.0
+       two-tap vertical) and hard-coded kernels: phase 0 everywhere, so
+       the output is the source, bit for bit. */
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200c0000); /* 2.5 + 0.25 */
+    memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+    rage128_overlay_draw(svga, 0);
+    ok = 1;
+    for (int i = 0; i < 16; i++)
+        ok = ok && bm->line[0][i] == ov0f_grey(col[i]);
+    check_true("ov0 filter: 1:1 with the drivers' starts -> source exactly", ok);
+
+    /* Leg 5: 2x vertical, two-tap (STEP_BY 1), lines alternating Y 16 /
+       235 (buffer 1). V_INC 0.5, start 1.5 + 0.25 = 1.75: output row r
+       blends lines floor(0.5 r - 0.25) and the next by the phase. */
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00501000);
+    wr(dev, RAGE128_OV0_V_INC, 0x080000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x001c0000);
+    ok     = 1;
+    levels = 0;
+    for (int r = 1; r < 8; r++) {
+        int64_t pos = (int64_t) 0x80000 * r - 0x40000;
+        int     j   = (int) (pos >> 20);
+        int     f   = (int) ((pos >> 17) & 7);
+        int     y   = ((8 - f) * 4 * line[ov0f_clamp(j, 0, 15)]
+                     + f * 4 * line[ov0f_clamp(j + 1, 0, 15)] + 16)
+            >> 5;
+
+        if (y != 16 && y != 235)
+            levels++;
+        svga->displine = r;
+        memset(bm->line[r], 0, 64 * sizeof(uint32_t));
+        rage128_overlay_draw(svga, r);
+        for (int i = 0; i < 16; i++)
+            if (bm->line[r][i] != ov0f_grey(y)) {
+                if (ok)
+                    printf("  ov0 filter: 2x vert 2-tap r=%d i=%d got %08x want Y %d\n", r, i,
+                           bm->line[r][i], y);
+                ok = 0;
+            }
+    }
+    check_true("ov0 filter: 2x vertical two-tap blend (STEP_BY 1)", ok && levels >= 6);
+
+    /* Leg 6: 2x vertical, four-tap (STEP_BY 0, horizontal 1:1 with the
+       four-tap start 3.0), programmable upscaling set, start 2.5 + 0.25. */
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0, 0x00002000);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_1, 0x00051d0e);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_2, 0x0f091b0d);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_3, 0x0e0e180c);
+    wr(dev, RAGE128_OV0_FOUR_TAP_COEF_4, 0x0d13130d);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x002c0000);
+    ok     = 1;
+    levels = 0;
+    for (int r = 1; r < 8; r++) {
+        int y = ov0f_tap4(line, 16, (int64_t) 0x80000 * r - 0x40000, ov0f_k);
+
+        if (y != 16 && y != 235)
+            levels++;
+        svga->displine = r;
+        memset(bm->line[r], 0, 64 * sizeof(uint32_t));
+        rage128_overlay_draw(svga, r);
+        for (int i = 0; i < 16; i++)
+            if (bm->line[r][i] != ov0f_grey(y)) {
+                if (ok)
+                    printf("  ov0 filter: 2x vert 4-tap r=%d i=%d got %08x want Y %d\n", r, i,
+                           bm->line[r][i], y);
+                ok = 0;
+            }
+    }
+    check_true("ov0 filter: 2x vertical four-tap kernel (STEP_BY 0)", ok && levels >= 6);
+
+    /* Legs 7 to 11: OV0_HORZ_PICK_NEAREST (bit 2) and OV0_VERT_PICK_NEAREST
+       (bit 3) of OV0_SCALE_CNTL fix the horizontal and vertical filter
+       phase at 0 (Multimedia supplement: OV0_SCALE_CNTL). The accumulator
+       still steps, so each output takes the kernel's phase-0 taps at the
+       position's integer part; ATI's phase 0 is (0, 32, 0, 0), so the
+       output is source pixel or line floor(position), each one twice at
+       2x. Each bit leaves the other direction filtering. */
+    {
+        const uint32_t pk = RAGE128_OV0_SCALER_ENABLE
+            | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT);
+
+        for (int leg = 0; leg < 2; leg++) {
+            /* leg 7: the leg 1 setup with bit 2 (fixed); leg 8 with bit 3
+               (filters as leg 1) */
+            wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+            wr(dev, RAGE128_OV0_H_INC, (0x0400u << 16) | 0x0800u);
+            wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+            wr(dev, RAGE128_OV0_V_INC, 0x100000);
+            wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+            wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x200c0000);
+            wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200a0000);
+            wr(dev, RAGE128_OV0_SCALE_CNTL,
+               pk | (leg ? RAGE128_OV0_SCALER_VERT_PICK_NEAREST : RAGE128_OV0_SCALER_HORZ_PICK_NEAREST));
+            svga->displine = 0;
+            memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+            rage128_overlay_draw(svga, 0);
+            ok     = 1;
+            levels = 0;
+            for (int i = 1; i < 24; i++) {
+                int64_t pos = (int64_t) 0x80000 * i - 0x40000; /* 0.5 i - 0.25 */
+                int     y   = leg ? ov0f_tap4(col, 16, pos, ov0f_k)
+                                  : col[ov0f_clamp((int) (pos >> 20), 0, 15)];
+
+                if (y != 16 && y != 235)
+                    levels++;
+                if (bm->line[0][i] != ov0f_grey(y)) {
+                    if (ok)
+                        printf("  ov0 filter: pick nearest leg %d i=%d got %08x want Y %d\n", 7 + leg,
+                               i, bm->line[0][i], y);
+                    ok = 0;
+                }
+            }
+            check_true(leg ? "ov0 filter: VERT_PICK_NEAREST leaves the 2x horizontal filter"
+                           : "ov0 filter: HORZ_PICK_NEAREST, 2x horizontal -> phase 0, source pixel floor(pos)",
+                       ok && (leg ? levels >= 16 : levels == 0));
+        }
+
+        /* legs 9 to 11: 2x vertical as legs 5 and 6, horizontal 1:1 */
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00501000);
+        wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x200c0000);
+        wr(dev, RAGE128_OV0_V_INC, 0x080000);
+        for (int leg = 0; leg < 3; leg++) {
+            int four = leg == 1;
+            int vert = leg < 2;
+
+            wr(dev, RAGE128_OV0_STEP_BY, four ? 0x0000 : 0x0101);
+            wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, four ? 0x002c0000 : 0x001c0000);
+            wr(dev, RAGE128_OV0_SCALE_CNTL,
+               pk | (vert ? RAGE128_OV0_SCALER_VERT_PICK_NEAREST : RAGE128_OV0_SCALER_HORZ_PICK_NEAREST));
+            ok     = 1;
+            levels = 0;
+            for (int r = 1; r < 8; r++) {
+                int64_t pos = (int64_t) 0x80000 * r - 0x40000;
+                int     j   = (int) (pos >> 20);
+                int     f   = (int) ((pos >> 17) & 7);
+                int     y   = vert ? line[ov0f_clamp(j, 0, 15)]
+                                   : ((8 - f) * 4 * line[ov0f_clamp(j, 0, 15)]
+                                    + f * 4 * line[ov0f_clamp(j + 1, 0, 15)] + 16)
+                        >> 5;
+
+                if (y != 16 && y != 235)
+                    levels++;
+                svga->displine = r;
+                memset(bm->line[r], 0, 64 * sizeof(uint32_t));
+                rage128_overlay_draw(svga, r);
+                for (int i = 0; i < 16; i++)
+                    if (bm->line[r][i] != ov0f_grey(y)) {
+                        if (ok)
+                            printf("  ov0 filter: pick nearest leg %d r=%d i=%d got %08x want Y %d\n",
+                                   9 + leg, r, i, bm->line[r][i], y);
+                        ok = 0;
+                    }
+            }
+            check_true(leg == 0   ? "ov0 filter: VERT_PICK_NEAREST, 2x two-tap -> phase 0, source line floor(pos)"
+                       : leg == 1 ? "ov0 filter: VERT_PICK_NEAREST, 2x four-tap -> phase 0, source line floor(pos)"
+                                  : "ov0 filter: HORZ_PICK_NEAREST leaves the 2x vertical blend",
+                       ok && (vert ? levels == 0 : levels >= 6));
+        }
+    }
+
+    /* Legs 12 and 13: the scaler makes one output pixel per ECP clock
+       and repeats it across the 2^ECP_DIV screen pixels of that clock
+       (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113), so the drivers scale
+       H_INC by 2^ECP_DIV. A 1:1 window at ECP_DIV 1 has P1 H_INC 0x2000
+       (2.0 per ECP clock): screen pixels 2k and 2k + 1 both show source
+       pixel 2k. Leg 12 is the ECP_DIV 0 control at H_INC 0x1000. The
+       source at 0x502000 is a luma ramp, Y = 16 + 8 x, under neutral
+       chroma; the starts put every output at phase 0. */
+    {
+        uint32_t buf_save  = rd(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS);
+        uint32_t hinc_save = rd(dev, RAGE128_OV0_H_INC);
+        uint32_t step_save = rd(dev, RAGE128_OV0_STEP_BY);
+        uint32_t vinc_save = rd(dev, RAGE128_OV0_V_INC);
+        uint32_t v1_save   = rd(dev, RAGE128_OV0_P1_V_ACCUM_INIT);
+        uint32_t h1_save   = rd(dev, RAGE128_OV0_P1_H_ACCUM_INIT);
+        uint32_t h23_save  = rd(dev, RAGE128_OV0_P23_H_ACCUM_INIT);
+
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                svga->vram[0x502000 + y * 32 + x * 2]     = (uint8_t) (16 + 8 * x);
+                svga->vram[0x502000 + y * 32 + x * 2 + 1] = 0x80;
+            }
+        ov0_src_stored(dev, 0x502000, 0x200);
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00502000);
+        wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+        wr(dev, RAGE128_OV0_V_INC, 0x100000);
+        wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00200000);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x30000000);
+        wr(dev, RAGE128_OV0_SCALE_CNTL,
+           RAGE128_OV0_SCALER_ENABLE
+               | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+        for (int ecp = 0; ecp < 2; ecp++) {
+            dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] =
+                (ecp_save & ~(3u << RAGE128_ECP_DIV_SHIFT)) | ((uint32_t) ecp << RAGE128_ECP_DIV_SHIFT);
+            wr(dev, RAGE128_OV0_H_INC, ((0x0800u << ecp) << 16) | (0x1000u << ecp));
+            svga->displine = 0;
+            memset(bm->line[0], 0, 64 * sizeof(uint32_t));
+            rage128_overlay_draw(svga, 0);
+            ok = 1;
+            for (int x = 0; x < 16; x++) {
+                int s = (x >> ecp) << ecp; /* source pixel of this ECP clock */
+
+                if (bm->line[0][x] != ov0f_grey(16 + 8 * s)) {
+                    if (ok)
+                        printf("  ov0 filter: ECP_DIV %d x=%d got %08x want source %d (%08x)\n", ecp, x,
+                               bm->line[0][x], s, ov0f_grey(16 + 8 * s));
+                    ok = 0;
+                }
+            }
+            check_true(ecp ? "ov0 filter: ECP_DIV 1, H_INC 0x2000 -> one output per ECP clock, repeated"
+                           : "ov0 filter: ECP_DIV 0, H_INC 0x1000 -> source pixel per screen pixel",
+                       ok);
+        }
+        dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] = ecp_save;
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, buf_save);
+        wr(dev, RAGE128_OV0_H_INC, hinc_save);
+        wr(dev, RAGE128_OV0_STEP_BY, step_save);
+        wr(dev, RAGE128_OV0_V_INC, vinc_save);
+        wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, v1_save);
+        wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, h1_save);
+        wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, h23_save);
+    }
+
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] = ecp_save;
+    svga->displine          = 0;
+    svga->overlay_latch.ena = 0;
+    target_free(svga, bm);
+}
+
+/* The subpicture steps once per ECP clock and holds each sample across
+   the 2^ECP_DIV screen pixels of that clock, as the overlay scaler's
+   output does (RRG: VCLK_ECP_CNTL, p. 3-95 / PDF 113). The drivers
+   scale RAGE128_SUBPIC_H_STEP by 2^ECP_DIV for that reason, so at ECP_DIV 1 a
+   1:1 subpicture has H_STEP 0x20000 and screen pixels 2k and 2k + 1
+   both show subpicture column 2k. Each subpicture column s carries
+   class s & 3, every class opaque with its own gray, so a pixel names
+   the column it shows. Leg 0 is the ECP_DIV 0 control at H_STEP
+   0x10000: column x at screen pixel x. */
+static void
+vectors_ov0_subpic_ecp(rage128_t *dev)
+{
+    static const int grey[4] = { 0x40, 0x70, 0xa0, 0xd0 };
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ecp_save = dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL];
+    hwcursor_t latch_save = svga->overlay_latch;
+    bitmap_t *bm;
+
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    for (int x = 0; x < 64; x++) {
+        svga->vram[0x500000 + x * 2]     = 0x80;
+        svga->vram[0x500000 + x * 2 + 1] = 0x80;
+    }
+    ov0_src_stored(dev, 0x500000, 128);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 256);
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, 63);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    ov0_driver_starts(dev);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 63);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 31);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 31);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    wr(dev, RAGE128_OV0_SCALE_CNTL,
+       RAGE128_OV0_SCALER_ENABLE
+           | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+    /* 2 bpp, least significant pair first: 0xe4 holds classes 0 to 3 */
+    memset(&svga->vram[0x600000], 0xe4, 16);
+    for (int c = 0; c < 4; c++) {
+        wr(dev, RAGE128_SUBPIC_PALETTE_INDEX, (uint32_t) c);
+        wr(dev, RAGE128_SUBPIC_PALETTE_DATA, ((uint32_t) grey[c] << 16) | 0x8080);
+    }
+    wr(dev, RAGE128_SUBPIC_COLOR_CONTRAST, 0x3210ffff);
+    wr(dev, RAGE128_SUBPIC_DAREA_START, 0);
+    wr(dev, RAGE128_SUBPIC_DAREA_END, 63);
+    wr(dev, RAGE128_SUBPIC_V_STEP, 0x10000);
+    wr(dev, RAGE128_SUBPIC_H_ACC, 0);
+    wr(dev, RAGE128_SUBPIC_V_ACC, 0);
+    wr(dev, RAGE128_SUBPIC_PXD_A, 0x00600000);
+    wr(dev, RAGE128_SUBPIC_PITCH_LENGTH, 16);
+    wr(dev, RAGE128_SUBPIC_HL_TOP, 0);
+    wr(dev, RAGE128_SUBPIC_HL_BOTTOM, 0);
+    wr(dev, RAGE128_SUBPIC_CNTL, 3);
+
+    bm = target_alloc(svga, 2048, 8);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    for (int ecp = 0; ecp < 2; ecp++) {
+        uint32_t *p  = bm->line[0];
+        int       ok = 1;
+        char      name[128];
+
+        dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] =
+            (ecp_save & ~(3u << RAGE128_ECP_DIV_SHIFT)) | ((uint32_t) ecp << RAGE128_ECP_DIV_SHIFT);
+        wr(dev, RAGE128_SUBPIC_H_STEP, 0x10000u << ecp);
+        dev->frame_count = (dev->frame_count + 1) & 0x1fffff;
+        svga->displine   = 0;
+        memset(p, 0, 64 * sizeof(uint32_t));
+        rage128_overlay_draw(svga, 0);
+        for (int x = 0; x < 64; x++) {
+            int      s    = (x >> ecp) << ecp; /* column of this ECP clock */
+            uint32_t want = ov0f_grey(grey[s & 3]);
+
+            if (p[x] != want) {
+                if (ok)
+                    printf("  ov0 subpicture ECP_DIV %d: x=%d got %08x want column %d (%08x)\n",
+                           ecp, x, p[x], s, want);
+                ok = 0;
+            }
+        }
+        snprintf(name, sizeof(name),
+                 "ov0 subpicture: ECP_DIV %d, H_STEP 0x%x -> one column per ECP clock", ecp,
+                 0x10000u << ecp);
+        check_true(name, ok);
+    }
+
+    wr(dev, RAGE128_SUBPIC_CNTL, 0);
+    dev->frame_count = (dev->frame_count + 1) & 0x1fffff;
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] = ecp_save;
+    svga->displine = 0;
+    /* later vectors draw through the latch they inherit */
+    svga->overlay_latch = latch_save;
+    target_free(svga, bm);
+}
+
 /* OV0_VID_BUF_PITCH0_VALUE and OV0_VID_BUF_PITCH1_VALUE hold the buffer
    pitch in bits 25:4, in bytes, with bits 3:0 reserved (Multimedia
    supplement: OV0_VID_BUF_PITCH0_VALUE). A 32 bpp source with
-   OV0_P1_V_ACCUM_INIT 0x180000 and V_INC 0x100000 draws output row 1
+   the drivers' 1:1 starts and V_INC 0x100000 draw output row 1
    from source row 1, so the pixel at row 1 names the row address the
    decoded pitch produces. Each pitch is selected by bit 0 of the buffer
    address; the other one is left at a value whose row would show a
@@ -23317,10 +26475,7 @@ vectors_ov0_pitch_field(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x200000);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 1u << 16);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 1u << 16);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23423,16 +26578,308 @@ vectors_ov0_pitch_field(rage128_t *dev)
     target_free(svga, bm);
 }
 
+/* Tiled overlay sources (Multimedia supplement: OV0_VID_BUF0_BASE_ADRS,
+   OV0_VID_BUF_PITCH0_VALUE). With OV0_VID_BUF0_TILED_ADRS set, the base
+   names the octword of the shown region's top-left pixel inside the
+   tiled layout, OV0_BUF0_1ST_LINE_LSBS gives that pixel's line, and the
+   scaler steps from line to line by 64 bytes times the lines
+   OV0_PITCH0_SKIP_LINES skips while it stays inside a row of tiles, and
+   by OV0_PITCH0_VALUE when it crosses into the next row. A 32 bpp image
+   of 32 by 48 pixels is stored in the 64-byte by 16-line tiles of a
+   128-byte pitch (RRG: CRTC_OFFSET, p. 3-70 / PDF 88), each pixel coded
+   0x010000 | y << 8 | x, so a shown pixel names the surface pixel it
+   came from. The pitch values are the documented step from the last
+   line read in one tile row to the first line read in the next. The
+   planar and 16 bpp legs compare with a control drawn from the same
+   bytes laid out linearly, and a linear leg with every tiled-only field
+   set checks that a linear surface ignores them. */
+static uint32_t
+ov0t_px(int x, int y)
+{
+    return 0x010000u | ((uint32_t) y << 8) | (uint32_t) x;
+}
+
+static void
+ov0t_draw(rage128_t *dev, bitmap_t *bm, int row)
+{
+    svga_t *svga = &dev->svga;
+
+    memset(bm->line[row], 0, 128 * sizeof(uint32_t));
+    svga->displine = row;
+    rage128_overlay_draw(svga, row);
+}
+
+static void
+vectors_ov0_tiled(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t       htd_save = rd(dev, RAGE128_CRTC_H_TOTAL_DISP);
+    uint32_t       pit_save = rd(dev, RAGE128_CRTC_PITCH);
+    const uint32_t scale_32 = RAGE128_OV0_SCALER_ENABLE
+        | (RAGE128_OV0_SCALER_SOURCE_32BPP << RAGE128_OV0_SCALER_FORMAT_SHIFT);
+    const uint32_t scale_pl = RAGE128_OV0_SCALER_ENABLE
+        | (RAGE128_OV0_SCALER_SOURCE_YUV12 << RAGE128_OV0_SCALER_FORMAT_SHIFT);
+    const uint32_t scale_16 = RAGE128_OV0_SCALER_ENABLE
+        | (RAGE128_OV0_SCALER_SOURCE_16BPP << RAGE128_OV0_SCALER_FORMAT_SHIFT);
+    const uint32_t surf = 0x500000;
+    hwcursor_t     latch_save = svga->overlay_latch;
+    uint32_t       ctl[2][128];
+    bitmap_t      *bm;
+    void          *fab;
+    char           name[128];
+
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (15u << 16) | 40u);
+    wr(dev, RAGE128_CRTC_PITCH, 16);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+
+    memset(&svga->vram[surf], 0, 0x50000);
+    for (int y = 0; y < 48; y++)
+        for (int x = 0; x < 32; x++)
+            *(uint32_t *) &svga->vram[surf + r128_tile_off(4u * x, y, 128)] = ov0t_px(x, y);
+    ov0_src_stored(dev, surf, 0x50000);
+
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, dev->ov0.eof_toggle);
+    wr(dev, RAGE128_OV0_DEINTERLACE_PATTERN, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, surf | 2);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x440 | (1u << 26) | (2u << 28));
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (39u << 16) | 31u);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    ov0_driver_starts(dev);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 39u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 19u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 31);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 15);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 15);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    wr(dev, RAGE128_OV0_SCALE_CNTL, scale_32);
+
+    bm = target_alloc(svga, 2048, 48);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    svga->memaddr = svga->memaddr_backup = 0;
+
+    /* Whole surface, every line: 64 bytes per line inside a tile row,
+       OV0_PITCH0_VALUE 0x440 from line 15 (byte 960) to line 16 (byte
+       2048). */
+    {
+        static const int pts[6][2] = { { 0, 0 }, { 17, 0 }, { 0, 1 }, { 5, 15 }, { 0, 16 }, { 20, 33 } };
+
+        for (int k = 0; k < 6; k++) {
+            int x = pts[k][0], n = pts[k][1];
+
+            ov0t_draw(dev, bm, n);
+            snprintf(name, sizeof(name), "ov0 tiled: every line, shown (%d,%d) is surface (%d,%d)", x, n, x, n);
+            check32(name, bm->line[n][x] & 0xffffff, ov0t_px(x, n));
+        }
+    }
+
+    /* A region from surface pixel (4, 5): the base is that pixel's
+       octword in the tiled layout and OV0_BUF0_1ST_LINE_LSBS is 5, so the
+       tile-row crossing comes after shown line 10, not 15. */
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, (surf + r128_tile_off(16, 5, 128)) | 2 | (5u << 27));
+    {
+        static const int pts[3][2] = { { 0, 10 }, { 0, 11 }, { 13, 11 } };
+
+        for (int k = 0; k < 3; k++) {
+            int x = pts[k][0], n = pts[k][1];
+
+            ov0t_draw(dev, bm, n);
+            snprintf(name, sizeof(name), "ov0 tiled: region at (4,5), shown (%d,%d) is surface (%d,%d)",
+                     x, n, x + 4, n + 5);
+            check32(name, bm->line[n][x] & 0xffffff, ov0t_px(x + 4, n + 5));
+        }
+    }
+
+    /* OV0_PITCH0_SKIP_LINES 2 uses every 2nd line (pitch value 0x440 + 64
+       from line 14), and code 0 every 8th (from line 8, 0x600). */
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, surf | 2);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x480 | (2u << 26) | (2u << 28));
+    {
+        static const int pts[3][2] = { { 0, 7 }, { 0, 8 }, { 3, 9 } };
+
+        for (int k = 0; k < 3; k++) {
+            int x = pts[k][0], n = pts[k][1];
+
+            ov0t_draw(dev, bm, n);
+            snprintf(name, sizeof(name), "ov0 tiled: every 2nd line, shown (%d,%d) is surface (%d,%d)",
+                     x, n, x, 2 * n);
+            check32(name, bm->line[n][x] & 0xffffff, ov0t_px(x, 2 * n));
+        }
+    }
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x600 | (0u << 26) | (2u << 28));
+    for (int n = 1; n <= 4; n *= 2) {
+        ov0t_draw(dev, bm, n);
+        snprintf(name, sizeof(name), "ov0 tiled: SKIP_LINES 0 is every 8th line, shown row %d is line %d",
+                 n, 8 * n);
+        check32(name, bm->line[n][0] & 0xffffff, ov0t_px(0, 8 * n));
+    }
+
+    /* A tiled plane that selects OV0_VID_BUF_PITCH1_VALUE through bit 0
+       of its base takes both the pitch value and OV0_PITCH1_SKIP_LINES
+       from it: pitch 0 is left at the every-8th-line setting, which
+       would show line 8 on row 1. */
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH1_VALUE, 0x440 | (1u << 26) | (2u << 28));
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, surf | 3);
+    for (int n = 1; n <= 16; n += 15) {
+        ov0t_draw(dev, bm, n);
+        snprintf(name, sizeof(name), "ov0 tiled: pitch 1 selected, every line, shown row %d is line %d",
+                 n, n);
+        check32(name, bm->line[n][0] & 0xffffff, ov0t_px(0, n));
+    }
+
+    /* A linear surface ignores the tiled-only fields
+       OV0_BUF0_1ST_LINE_LSBS, OV0_PITCH0_SKIP_LINES and
+       OV0_PITCH0_IN_TILES_LSBS, and the reserved base bits. Row n reads
+       byte n * 128 of the tiled image, which is line 2n of tile 0. */
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, surf | 0xfc00000cu);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0xfc000080u);
+    for (int n = 1; n <= 5; n += 4) {
+        ov0t_draw(dev, bm, n);
+        snprintf(name, sizeof(name), "ov0 tiled: linear surface ignores the tiled fields, row %d", n);
+        check32(name, bm->line[n][0] & 0xffffff, ov0t_px(0, 2 * n));
+    }
+
+    /* The compose frame carries the base address field alone. */
+    if (harness_gpu_available() && (fab = harness_gpu_fab_alloc()) != NULL) {
+        fab_in(dev, fab);
+        dev->ov0.gpu_frame = 0;
+        ov0t_draw(dev, bm, 1);
+        check32("ov0 tiled: compose frame base drops bits 31:26 and 3:0",
+                dev->ov0.gpu_f.base0, surf);
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, (surf + 0x150) | 2 | (5u << 27));
+        wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x440 | (1u << 26) | (2u << 28));
+        dev->ov0.gpu_frame = 0;
+        ov0t_draw(dev, bm, 1);
+        check32("ov0 tiled: compose frame base of a tiled buffer drops 1ST_LINE_LSBS",
+                dev->ov0.gpu_f.base0, surf + 0x150);
+        fab_out(dev);
+        harness_gpu_fab_free(fab);
+        dev->ov0.gpu_frame = 0;
+    } else
+        printf("SKIP ov0 tiled: compose-frame half (built without Vulkan headers)\n");
+
+    /* Planar YUV12 with all three planes tiled at a 128-byte pitch: luma
+       128 pixels wide, so it crosses into the second tile column, and
+       chroma 64 pixels wide. Each plane is also laid out linearly as the
+       control. */
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 128; x++) {
+            uint8_t v = (uint8_t) (16 + 5 * y + (x >> 2));
+
+            svga->vram[0x520000 + r128_tile_off(x, y, 128)] = v;
+            svga->vram[0x530000 + y * 128 + x]              = v;
+        }
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) {
+            uint8_t u = (uint8_t) (64 + 8 * y + (x >> 3));
+            uint8_t v = (uint8_t) (192 - 8 * y + (x >> 3));
+
+            svga->vram[0x524000 + r128_tile_off(x, y, 128)] = u;
+            svga->vram[0x534000 + y * 128 + x]              = u;
+            svga->vram[0x526000 + r128_tile_off(x, y, 128)] = v;
+            svga->vram[0x536000 + y * 128 + x]              = v;
+        }
+    ov0_src_stored(dev, 0x520000, 0x20000);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (31u << 16) | 127u);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 31u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 15u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 127);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 63);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 63);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000); /* unity saturation */
+    wr(dev, RAGE128_OV0_SCALE_CNTL, scale_pl);
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    {
+        static const int rows[5] = { 0, 1, 15, 16, 31 };
+
+        for (int k = 0; k < 5; k++) {
+            int n = rows[k];
+
+            wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x530000);
+            wr(dev, RAGE128_OV0_VID_BUF1_BASE_ADRS, 0x534000);
+            wr(dev, RAGE128_OV0_VID_BUF2_BASE_ADRS, 0x536000);
+            wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 128);
+            ov0t_draw(dev, bm, n);
+            memcpy(ctl[0], bm->line[n], sizeof(ctl[0]));
+            wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x520000 | 2);
+            wr(dev, RAGE128_OV0_VID_BUF1_BASE_ADRS, 0x524000 | 2);
+            wr(dev, RAGE128_OV0_VID_BUF2_BASE_ADRS, 0x526000 | 2);
+            wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x440 | (1u << 26) | (2u << 28));
+            ov0t_draw(dev, bm, n);
+            snprintf(name, sizeof(name), "ov0 tiled: YUV12 three tiled planes, row %d matches linear", n);
+            check_true(name, !memcmp(ctl[0], bm->line[n], sizeof(ctl[0])));
+        }
+    }
+
+    /* 16 bpp, 64 pixels (128 bytes) wide, so every line crosses into the
+       second tile column. */
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint16_t v = (uint16_t) (((y & 31) << 11) | ((x & 63) << 5) | ((x + y) & 31));
+
+            *(uint16_t *) &svga->vram[0x540000 + r128_tile_off(2u * x, y, 128)] = v;
+            *(uint16_t *) &svga->vram[0x548000 + y * 128 + 2 * x]              = v;
+        }
+    ov0_src_stored(dev, 0x540000, 0x10000);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_VID_BUF1_BASE_ADRS, 0);
+    wr(dev, RAGE128_OV0_VID_BUF2_BASE_ADRS, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (31u << 16) | 63u);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 63);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, scale_16);
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    for (int n = 1; n <= 17; n += 16) {
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x548000);
+        wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 128);
+        ov0t_draw(dev, bm, n);
+        memcpy(ctl[1], bm->line[n], 64 * sizeof(uint32_t));
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x540000 | 2);
+        wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0x440 | (1u << 26) | (2u << 28));
+        ov0t_draw(dev, bm, n);
+        snprintf(name, sizeof(name), "ov0 tiled: 16 bpp tiled, row %d matches linear", n);
+        check_true(name, !memcmp(ctl[1], bm->line[n], 64 * sizeof(uint32_t)));
+    }
+
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 0);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH1_VALUE, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, htd_save);
+    wr(dev, RAGE128_CRTC_PITCH, pit_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->overlay_latch = latch_save;
+    dev->ov0.gpu_frame  = 0;
+    target_free(svga, bm);
+}
+
 /* OV0_P1_V_ACCUM_INIT and OV0_P23_V_ACCUM_INIT hold the vertical DDA
-   starts, which the DDX loads with the source-top fraction plus 1.5
-   lines (xf86-video-r128 r128_video.c R128DisplayVideo422 and
-   R128DisplayVideo420). The compositors take that bias back off before
-   choosing the source line, and a start below the bias floors at the
-   first source line instead of wrapping to the last one. A 32 bpp source
-   with one marker color per row makes the pixel at an output row name
-   the source row chosen; the packed and planar YUV legs compare against
-   controls rendered from the biased starts. Chroma has its own start,
-   so the planar leg varies the two starts independently. */
+   starts. With the two-tap vertical filter of STEP_BY 1, two lines are
+   cycled in ahead of the first output line, so a start of 2.0 puts
+   output row 0 on source row 0 at phase 0, and each whole line of start
+   moves the image one source row. A start below 2.0 reaches lines above
+   the first, which clamp to the first source line instead of wrapping
+   to the last one. A 32 bpp source with one marker color per row makes
+   the pixel at an output row name the source row chosen; the packed and
+   planar YUV legs compare against controls rendered from whole-line
+   starts. Chroma has its own start, so the planar leg varies the two
+   starts independently. */
 static const uint32_t ov_v_accum_row[4] = { 0x00112233, 0x00445566, 0x00778899, 0x00aabbcc };
 
 static uint32_t
@@ -23457,7 +26904,7 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
         | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT);
     const uint32_t scale_pl = RAGE128_OV0_SCALER_ENABLE
         | (RAGE128_OV0_SCALER_SOURCE_YUV12 << RAGE128_OV0_SCALER_FORMAT_SHIFT);
-    static const uint32_t below[3] = { 0, 0x100000, 0x178000 };
+    static const uint32_t below[3] = { 0, 0x100000, 0x1f8000 };
     bitmap_t *bm;
     uint32_t  ctl00, ctl01, ctl10;
     char      name[96];
@@ -23487,10 +26934,11 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x200000);
+    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000);
+    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0x30000000);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 1u << 16);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23505,11 +26953,11 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
     svga->overlay_latch.y = 0;
     svga->memaddr = svga->memaddr_backup = 0;
 
-    check32("ov0: control: start 0x180000 draws row 0 from source row 0",
+    check32("ov0: control: start 0x200000 draws row 0 from source row 0",
             ov_v_accum_pixel(dev, bm, 0), ov_v_accum_row[0]);
-    check32("ov0: control: start 0x180000 draws row 3 from source row 3",
+    check32("ov0: control: start 0x200000 draws row 3 from source row 3",
             ov_v_accum_pixel(dev, bm, 3), ov_v_accum_row[3]);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x580000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x600000);
     check32("ov0: control: a start past the last row clamps to source row 3",
             ov_v_accum_pixel(dev, bm, 0), ov_v_accum_row[3]);
     for (int i = 0; i < 3; i++) {
@@ -23525,20 +26973,21 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
     svga->interlace = 1;
     check32("ov0: interlace: start 0 draws field line 1 from source row 0",
             ov_v_accum_pixel(dev, bm, 2), ov_v_accum_row[0]);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    check32("ov0: interlace control: start 0x180000 draws field line 1 from source row 1",
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
+    check32("ov0: interlace control: start 0x200000 draws field line 1 from source row 1",
             ov_v_accum_pixel(dev, bm, 2), ov_v_accum_row[1]);
     svga->interlace = 0;
 
-    /* double scan: the DDX halves V_INC, so the bias covers three rows */
+    /* double scan: the DDX halves V_INC, so the 2.0 offset covers the
+       first four rows and row 6 is the first at source row 1 */
     wr(dev, RAGE128_OV0_V_INC, 0x080000);
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
     check32("ov0: half step: start 0 draws row 1 from source row 0",
             ov_v_accum_pixel(dev, bm, 1), ov_v_accum_row[0]);
     check32("ov0: half step: start 0 draws row 3 from source row 0",
             ov_v_accum_pixel(dev, bm, 3), ov_v_accum_row[0]);
-    check32("ov0: half step: start 0 draws row 5 from source row 1",
-            ov_v_accum_pixel(dev, bm, 5), ov_v_accum_row[1]);
+    check32("ov0: half step: start 0 draws row 6 from source row 1",
+            ov_v_accum_pixel(dev, bm, 6), ov_v_accum_row[1]);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
 
     /* packed YUY2: two rows of distinct luma under neutral chroma */
@@ -23550,15 +26999,15 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 1u << 16);
     wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000); /* unity saturation */
     wr(dev, RAGE128_OV0_SCALE_CNTL, scale_pk);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
     ctl00 = ov_v_accum_pixel(dev, bm, 0);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x280000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x300000);
     ctl10 = ov_v_accum_pixel(dev, bm, 0);
     check_true("ov0: packed control: the two source rows render apart", ctl00 != ctl10);
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
     check32("ov0: packed: start 0 draws row 0 from source row 0", ov_v_accum_pixel(dev, bm, 0), ctl00);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x178000);
-    check32("ov0: packed: start 0x178000 draws row 0 from source row 0",
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x1f8000);
+    check32("ov0: packed: start 0x1f8000 draws row 0 from source row 0",
             ov_v_accum_pixel(dev, bm, 0), ctl00);
 
     /* planar: Y rows at pitch 256, Cb rows at pitch 64 through pitch 1,
@@ -23574,35 +27023,35 @@ vectors_ov0_v_accum_floor(rage128_t *dev)
     wr(dev, RAGE128_OV0_VID_BUF1_BASE_ADRS, 0x00510001);
     wr(dev, RAGE128_OV0_VID_BUF2_BASE_ADRS, 0x00520001);
     wr(dev, RAGE128_OV0_SCALE_CNTL, scale_pl);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x200000);
     ctl00 = ov_v_accum_pixel(dev, bm, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x280000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x300000);
     ctl01 = ov_v_accum_pixel(dev, bm, 0);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x280000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x300000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x200000);
     ctl10 = ov_v_accum_pixel(dev, bm, 0);
     check_true("ov0: planar control: luma and chroma rows render apart",
                ctl00 != ctl01 && ctl00 != ctl10 && ctl01 != ctl10);
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x200000);
     check32("ov0: planar: luma start 0 draws row 0 from source row 0",
             ov_v_accum_pixel(dev, bm, 0), ctl00);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
     wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
     check32("ov0: planar: chroma start 0 draws row 0 from chroma row 0",
             ov_v_accum_pixel(dev, bm, 0), ctl00);
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x100000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x178000);
-    check32("ov0: planar: starts 0x100000 and 0x178000 draw row 0 from row 0",
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x1f8000);
+    check32("ov0: planar: starts 0x100000 and 0x1f8000 draw row 0 from row 0",
             ov_v_accum_pixel(dev, bm, 0), ctl00);
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
     wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
     check32("ov0: planar: both starts 0 draw row 0 from row 0",
             ov_v_accum_pixel(dev, bm, 0), ctl00);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x280000);
-    check32("ov0: planar control: chroma start 0x280000 still draws chroma row 1",
+    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x200000);
+    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x300000);
+    check32("ov0: planar control: chroma start 0x300000 still draws chroma row 1",
             ov_v_accum_pixel(dev, bm, 0), ctl01);
 
     wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
@@ -23661,10 +27110,7 @@ vectors_ov0_src_span_wrap(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0xffu << 16); /* 256 lines */
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23747,10 +27193,7 @@ vectors_ov0_read_wrap(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 3u << 16);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23853,10 +27296,7 @@ vectors_ov0_src_wrap_bounds(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0x180000);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16); /* 4 lines */
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -23923,6 +27363,112 @@ vectors_ov0_src_wrap_bounds(rage128_t *dev)
     target_free(svga, bm);
 }
 
+/* A packed 4:2:2 source with an even P1 X end reads one chroma pair
+   past the last whole luma pixel: P1 X end 14 shows pixels 0 to 14, and
+   pixel 14's pair holds bytes 28 to 31, so that pair's Cr byte (byte 31
+   of a YUY2 line, byte 30 of a UYVY line) is read although pixel 15's
+   luma is not. A store to the last line's bytes 30 and 31 after a
+   compose must make the GPU lane compose again: under R128_GPU=verify
+   the frame count rises by two, and the CPU compositor diffs the GPU
+   row, so a mismatched pixel is a store the source bounds missed. YUY2
+   runs at the smallest nonzero pitch, 16, and at pitch 0, where every
+   line reads the same row; UYVY runs at pitch 0. The check needs the
+   verifying GPU backend, so other runs print SKIP. */
+static void
+vectors_ov0_packed_last_pair(rage128_t *dev)
+{
+    static const struct {
+        uint32_t    pitch;
+        uint32_t    fmt;
+        const char *what;
+    } legs[] = {
+        { 16, RAGE128_OV0_SCALER_SOURCE_VYUY422, "YUY2, pitch 16" },
+        { 0, RAGE128_OV0_SCALER_SOURCE_VYUY422, "YUY2, pitch 0" },
+        { 0, RAGE128_OV0_SCALER_SOURCE_YVYU422, "UYVY, pitch 0" },
+    };
+    svga_t   *svga = &dev->svga;
+    uint32_t  gen_save;
+    uint64_t  fr, bad;
+    bitmap_t *bm;
+
+    if (!harness_gpu_ov0_stats(dev, &fr, &bad)) {
+        printf("SKIP ov0: packed last chroma pair vectors (need R128_GPU=verify)\n");
+        return;
+    }
+
+    gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+                     | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+
+    bm = target_alloc(svga, 2048, 8);
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch.y = 0;
+    svga->memaddr = svga->memaddr_backup = 0;
+
+    for (size_t l = 0; l < sizeof(legs) / sizeof(legs[0]); l++) {
+        uint32_t pitch = legs[l].pitch;
+        uint32_t last  = 0x500000 + 3 * pitch; /* line 3 of 4 */
+        uint64_t fr0 = 0, bad0 = 0, fr1 = 0, bad1 = 0;
+        char     name[128];
+
+        /* even bytes 0x20 + byte / 2, odd bytes a ramp: luma and chroma
+           both vary in either packed order; 128 bytes cover every line
+           at either pitch */
+        for (int b = 0; b < 128; b++)
+            svga->vram[0x500000 + b] = (b & 1) ? (uint8_t) (0x40 + 2 * (b & 63))
+                                               : (uint8_t) (0x20 + (b >> 1));
+        ov0_src_stored(dev, 0x500000, 128);
+
+        wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+        wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+        wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+        wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+        wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, pitch);
+        wr(dev, RAGE128_OV0_Y_X_START, 0);
+        wr(dev, RAGE128_OV0_Y_X_END, (3u << 16) | 14u);
+        wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+        wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+        wr(dev, RAGE128_OV0_V_INC, 0x100000);
+        ov0_driver_starts(dev);
+        wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 3u << 16); /* 4 lines */
+        wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
+        wr(dev, RAGE128_OV0_P1_X_START_END, 14);
+        wr(dev, RAGE128_OV0_P2_X_START_END, 7);
+        wr(dev, RAGE128_OV0_P3_X_START_END, 7);
+        wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+        wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+        wr(dev, RAGE128_OV0_SCALE_CNTL,
+           RAGE128_OV0_SCALER_ENABLE | (legs[l].fmt << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+        (void) harness_gpu_ov0_stats(dev, &fr0, &bad0);
+        dev->ov0.gpu_frame = 0;
+        (void) ov_v_accum_pixel(dev, bm, 3);
+        svga->vram[last + 30] = 0xe0;
+        svga->vram[last + 31] = 0x10;
+        ov0_src_stored(dev, last + 30, 2);
+        (void) ov_v_accum_pixel(dev, bm, 3);
+        (void) harness_gpu_ov0_stats(dev, &fr1, &bad1);
+        printf("ov0 packed last pair: %s frames=%llu mismatched=%llu\n", legs[l].what,
+               (unsigned long long) (fr1 - fr0), (unsigned long long) (bad1 - bad0));
+        snprintf(name, sizeof(name),
+                 "ov0: a store to the last chroma pair of a packed line recomposes, %s",
+                 legs[l].what);
+        check_true(name, fr1 - fr0 == 2 && bad1 == bad0);
+    }
+
+    dev->ov0.gpu_frame = 0; /* leave no compose armed with this frame */
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    target_free(svga, bm);
+}
+
 /* The horizontal window and step registers are decoded at their
    documented widths: OV0_P1_X_START_END start 19:16 and end 10:0,
    OV0_P2_X_START_END and OV0_P3_X_START_END start 19:16 and end 9:0,
@@ -23983,10 +27529,7 @@ vectors_ov0_window_fields(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 127);
@@ -24020,7 +27563,7 @@ vectors_ov0_window_fields(rage128_t *dev)
     check32("ov0: P1 reserved start and end bits, pixel 0 shows source 5", p[0], 0x445566);
     check_true("ov0: P1 reserved bits image equals the valid-field control",
                !memcmp(p, ctl, sizeof(ctl)));
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
+    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0x30000000); /* back to the 1:1 start */
     wr(dev, RAGE128_OV0_P1_X_START_END, 0x0070001f); /* start-only reserved bits */
     ov_window_line(dev, p);
     check_true("ov0: P1 start-only reserved bits leave start 0",
@@ -24166,6 +27709,7 @@ vectors_ov0_crop_start(rage128_t *dev)
     wr(dev, RAGE128_OV0_P2_X_START_END, 31);
     wr(dev, RAGE128_OV0_P3_X_START_END, 31);
     wr(dev, RAGE128_OV0_COLOUR_CNTL, 0);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf); /* the DDX's hard-coded filters */
     wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
     wr(dev, RAGE128_OV0_SCALE_CNTL,
        RAGE128_OV0_SCALER_ENABLE
@@ -24202,7 +27746,14 @@ vectors_ov0_crop_start(rage128_t *dev)
         check32(name, (uint32_t) k, (uint32_t) l);
     }
 
-    /* luma, four-tap at 2x (group 2) */
+    /* luma, four-tap at 2x (group 2). The drivers' start centers output
+       pixel 0 a quarter pixel left of source L, phase 6, where a real
+       kernel blends; identity registers in phases 0 to 4 make the
+       mirrored phase 6 take the third tap, source L itself, so the
+       pixel names the crop start exactly. */
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0x00002000);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0);
     wr(dev, RAGE128_OV0_H_INC, (0x0400u << 16) | 0x0800u);
     wr(dev, RAGE128_OV0_STEP_BY, 0);
     wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, ov_crop_h_accum(0, 0x0400));
@@ -24216,6 +27767,10 @@ vectors_ov0_crop_start(rage128_t *dev)
         snprintf(name, sizeof(name), "ov0 911: four-tap 2x L=%d first source pixel", l);
         check32(name, (uint32_t) ov_crop_index(ref, 40, p[0]), (uint32_t) l);
     }
+
+    for (int r = 0; r < 5; r++)
+        wr(dev, RAGE128_OV0_FOUR_TAP_COEF_0 + 4 * r, 0);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf);
 
     /* 16 bpp RGB 565 at 1:1 (group 2): pixel x is green x */
     for (int x = 0; x < 64; x++)
@@ -24364,10 +27919,7 @@ vectors_subpic(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -24614,10 +28166,7 @@ vectors_lanegap_ov0_content(rage128_t *dev)
     wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
     wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
     wr(dev, RAGE128_OV0_V_INC, 0x100000);
-    wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
-    wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    ov0_driver_starts(dev);
     wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 0);
     wr(dev, RAGE128_OV0_P1_X_START_END, 63);
@@ -24744,10 +28293,17 @@ ov_interlace_program(rage128_t *dev, uint32_t v_inc)
     wr(dev, RAGE128_OV0_P2_X_START_END, OV_INTERLACE_SRC_W / 2 - 1);
     wr(dev, RAGE128_OV0_P3_X_START_END, OV_INTERLACE_SRC_W / 2 - 1);
     wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, OV_INTERLACE_OFF);
+    /* The DDX's start, 1.5 lines, leaves each output line half a line
+       above the two-tap blend's phase-0 point, so the line is a blend of
+       source rows floor(n * V_INC - 0.5) and the next. The marker's low
+       bits are the row number, and the rounded blend of two adjacent
+       row numbers is the row (n * V_INC) >> 20 that the model function
+       names, for every line of these V_INC values. */
     wr(dev, RAGE128_OV0_P1_V_ACCUM_INIT, 0x00180001); /* top=0: (0x18000<<4)|1 */
     wr(dev, RAGE128_OV0_P23_V_ACCUM_INIT, 0);
     wr(dev, RAGE128_OV0_P1_H_ACCUM_INIT, 0);
     wr(dev, RAGE128_OV0_P23_H_ACCUM_INIT, 0);
+    wr(dev, RAGE128_OV0_FILTER_CNTL, 0xf); /* the DDX's hard-coded filters */
     wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* both FN TRUE: video everywhere */
     wr(dev, RAGE128_OV0_SCALE_CNTL,
        RAGE128_OV0_SCALER_ENABLE
@@ -25959,6 +29515,427 @@ vectors_mono_stamp_leave_alone(rage128_t *dev)
 #undef MONO_STAMP_D32
 }
 
+/* a 0x94 data block of the color pair alone (no character blocks,
+   SDK Table F-12 allows zero) with DP_SRC_SOURCE 4, as the Windows 2000
+   display driver sends it before its 0x19 glyph rows: the packet
+   latches both colors and the following 0x19 row expands set bits with
+   the new foreground, clear bits leave the destination alone (mono
+   leave-alone). DP_SRC_FRGD_CLR starts stale so a dropped latch shows. */
+static void
+vectors_hostdata_colors_only(rage128_t *dev)
+{
+    /* dst pitch/offset + dst clip from the packet, no brush, 8888 dst,
+       mono leave-alone src, ROP CC, host data byte-aligned */
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (1u << 12) | (0xccu << 16) | (4u << 24);
+    uint32_t setup[6], row[3];
+    int      ok_set = 1, ok_clr = 1;
+#define HDCO_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x00ffffff); /* stale, must not land */
+    wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x00445566); /* stale */
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = 0x0badf00du;
+
+    setup[0] = g;
+    setup[1] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    setup[2] = 0x00000000u; /* scissor top-left */
+    setup[3] = 0x1fff1fffu; /* scissor bottom-right */
+    setup[4] = 0x00dcd5c7u; /* src frgd */
+    setup[5] = 0x00000000u; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, setup, 6);
+    check32("2d hostdata colors only: DP_SRC_FRGD_CLR latched", dev->dp_src_frgd_clr, 0x00dcd5c7u);
+    check32("2d hostdata colors only: DP_SRC_BKGD_CLR latched", dev->dp_src_bkgd_clr, 0x00000000u);
+
+    row[0] = (2u << 16) | 2u; /* y_x */
+    row[1] = (2u << 16) | 8u; /* h_w */
+    row[2] = 0x000081ffu;     /* row 0 0xff, row 1 0x81 (MSB first) */
+    rage128_2d_packet3(dev, 0x19u << 8, row, 3);
+    flush_sync(dev);
+
+    for (int x = 2; x < 10; x++) {
+        ok_set = ok_set && HDCO_D32(x, 2) == 0x00dcd5c7u;
+        if (x == 2 || x == 9)
+            ok_set = ok_set && HDCO_D32(x, 3) == 0x00dcd5c7u;
+        else
+            ok_clr = ok_clr && HDCO_D32(x, 3) == 0x0badf00du;
+    }
+    check_true("2d hostdata colors only: 0x19 set bits take the packet's foreground", ok_set);
+    check_true("2d hostdata colors only: control: clear bits leave the destination alone", ok_clr);
+    check32("2d hostdata colors only: nothing lands outside the row", HDCO_D32(10, 2), 0x0badf00du);
+#undef HDCO_D32
+}
+
+/* 1047: a 0x19 mono glyph whose width is not a multiple of 8 reads its
+   rows by the DP_SRC_SOURCE the 0x94 setup latched (RRG: DP_MIX,
+   p. 3-171 / PDF 189). The glyph is 5 x 3, rows 11111 / 10001 / 11111.
+   Source 4 (byte-aligned) sends each row in its own byte, MSB first:
+   0xf8 0x88 0xf8. Source 3 (linear) sends the 15 bits as one stream:
+   0xfc 0x7e. Both draw the same glyph; set bits take the latched
+   foreground, clear bits leave the destination alone. */
+static int
+hostrow1047_run(rage128_t *dev, uint32_t src, uint32_t data)
+{
+    /* the setup of vectors_hostdata_colors_only with the source field
+       taken from src */
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (1u << 12) | (0xccu << 16) | (src << 24);
+    uint32_t setup[6], row[3];
+    int      ok = 1;
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = 0x0badf00du;
+    setup[0] = g;
+    setup[1] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    setup[2] = 0x00000000u;
+    setup[3] = 0x1fff1fffu;
+    setup[4] = 0x00123456u; /* src frgd */
+    setup[5] = 0x00000000u; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, setup, 6);
+    row[0] = (4u << 16) | 3u; /* y 4, x 3 */
+    row[1] = (3u << 16) | 5u; /* h 3, w 5 */
+    row[2] = data;
+    rage128_2d_packet3(dev, 0x19u << 8, row, 3);
+    flush_sync(dev);
+    for (int y = 3; y < 8; y++)
+        for (int x = 2; x < 9; x++) {
+            int set = (y >= 4 && y < 7 && x >= 3 && x < 8)
+                   && (y != 5 || x == 3 || x == 7);
+
+            ok = ok && *(uint32_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 4]
+                == (set ? 0x00123456u : 0x0badf00du);
+        }
+    return ok;
+}
+
+static void
+vectors_hostrow_1047(rage128_t *dev)
+{
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    check_true("2d 1047: 0x19 after a source-4 setup, 5 x 3 glyph, byte-aligned rows",
+               hostrow1047_run(dev, 4, 0x00f888f8u));
+    check_true("2d 1047: 0x19 after a source-3 setup, 5 x 3 glyph, packed rows",
+               hostrow1047_run(dev, 3, 0x00007efcu));
+}
+
+/* 1055: a 0x19 row draws with the brush the 0x94 setup before it
+   latched. DP_ROP3 is the Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171
+   / PDF 189), so the host data is the source and the brush the pattern;
+   ROP 0xC0 (P and S) needs both. The setup is the colors-only 0x94 of
+   vectors_hostdata_colors_only (DP_SRC_SOURCE 4) with a brush block in
+   front of the color pair: type 0 or 1, an 8x8 mono pattern whose even
+   rows are set and odd rows clear (dwords 0x00ff00ff), foreground 0xf0,
+   background 0x0f (type 0 only); or type 13, solid 0x33. Then one 0x19
+   row, 8 x 4 at (3, 2), 8 bpp, 64-px pitch at 0x300000, 0x99 prefill.
+   Color rows (mono 0) are all 0xff, so each pixel is the pattern
+   itself; mono rows (mono 1) are the byte-aligned rows 0xa5 0x5a 0xff
+   0x00 expanded to 0xff (set) and 0x3c (clear). Returns the number of
+   wrong pixels over the 64 x 16 window. */
+static int
+hostrow1055_run(rage128_t *dev, uint32_t bt, int mono)
+{
+    const uint32_t base = 0x00300000u;
+    const int      x0 = 3, y0 = 2, w = 8, h = 4;
+    /* dst pitch-offset + scissor pair in the packet, brush type in
+       [7:4], 8 bpp, mono 0 or color 3 source, ROP C0, source 4 */
+    const uint32_t g = 0x04c0020au | (bt << 4) | (mono ? 0u : 0x3000u);
+    const uint8_t  mrow[4] = { 0xa5, 0x5a, 0xff, 0x00 };
+    uint32_t       pkt[16], row[2 + 8], n = 0;
+    int            bad = 0;
+
+    flush_sync(dev);
+    memset(&dev->svga.vram[base], 0x99, 64u * 16u);
+    /* the brush registers hold other values before the setup */
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x77);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0x55);
+    wr(dev, RAGE128_BRUSH_DATA0, 0);
+    wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0);
+    pkt[n++] = g;
+    pkt[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pkt[n++] = 0x00000000u; /* scissor top left */
+    pkt[n++] = 0x1fff1fffu; /* scissor bottom right */
+    if (bt == 13)
+        pkt[n++] = 0x00000033u; /* solid brush */
+    else {
+        if (bt == 0)
+            pkt[n++] = 0x0000000fu; /* brush bkgd */
+        pkt[n++] = 0x000000f0u;     /* brush frgd */
+        pkt[n++] = 0x00ff00ffu;     /* pattern rows 0-3 */
+        pkt[n++] = 0x00ff00ffu;     /* pattern rows 4-7 */
+    }
+    pkt[n++] = 0x000000ffu; /* src frgd */
+    pkt[n++] = 0x0000003cu; /* src bkgd */
+    rage128_2d_packet3(dev, 0x94u << 8, pkt, n);
+    row[0] = ((uint32_t) y0 << 16) | (uint32_t) x0;
+    row[1] = ((uint32_t) h << 16) | (uint32_t) w;
+    if (mono)
+        row[2] = 0x00ff5aa5u;
+    else
+        for (int i = 0; i < 8; i++)
+            row[2 + i] = 0xffffffffu;
+    rage128_2d_packet3(dev, 0x19u << 8, row, mono ? 3u : 10u);
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                uint8_t s = mono
+                    ? (((mrow[r] >> (7 - c)) & 1) ? 0xff : 0x3c)
+                    : 0xff;
+
+                if (bt == 13)
+                    want = s & 0x33;
+                else if (!(y & 1))
+                    want = s & 0xf0;
+                else if (bt == 0)
+                    want = s & 0x0f;
+            }
+            if (dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] != want)
+                bad++;
+        }
+    return bad;
+}
+
+static void
+vectors_hostrow_1055(rage128_t *dev)
+{
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check32("2d 1055: 0x19 color row takes the 0x94 setup's type-0 brush as P (ROP C0), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 0, 0), 0);
+    check32("2d 1055: 0x19 mono row takes the 0x94 setup's type-0 brush as P (ROP C0), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 0, 1), 0);
+    check32("2d 1055: 0x19 color row, type-1 brush: clear pattern cells keep the destination, wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 1, 0), 0);
+    check32("2d 1055: 0x19 color row, type-13 solid brush (control), wrong pixels",
+            (uint32_t) hostrow1055_run(dev, 13, 0), 0);
+}
+
+/* 1056: a 0x94 mono block reads its rows by the DP_SRC_SOURCE of its
+   own GMC (RRG: DP_MIX, p. 3-171 / PDF 189): 3 packs w bits per row
+   with no padding, 4 starts each row on a byte. The source-3 rows are
+   the large-font example of the SDK (SDK: 6.5.2 Drawing Text in Large
+   Font, pp. 6-27-6-29), sent one character per packet: its 4 x 8 'b'
+   (32 bits, 1 dword), 4 x 5 'O' (20 bits, 1 dword) and 6 x 9 'y'
+   (54 bits, 2 dwords). Each row lists the expected bitmap MSB first.
+   srcdt 0 paints clear bits with the background, srcdt 1 leaves them
+   alone. On a mismatch the drawn grid is printed. */
+static int
+hostdata1056_run(rage128_t *dev, const char *what, uint32_t src, uint32_t srcdt,
+                 int w, int h, const uint32_t *data, uint32_t nd, const char *const *rows)
+{
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (srcdt << 12) | (0xccu << 16) | (src << 24);
+    const uint32_t fg = 0x00123456u, bg = 0x00654321u, pre = 0x0badf00du;
+    uint32_t pl[16];
+    uint32_t n  = 0;
+    int      ok = 1;
+#define HD1056_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = pre;
+    pl[n++] = g;
+    pl[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pl[n++] = 0x00000000u; /* scissor top-left */
+    pl[n++] = 0x1fff1fffu; /* scissor bottom-right */
+    pl[n++] = fg;
+    pl[n++] = bg;
+    pl[n++] = (2u << 16) | 3u; /* y 2, x 3 */
+    pl[n++] = ((uint32_t) h << 16) | (uint32_t) w;
+    pl[n++] = nd;
+    for (uint32_t i = 0; i < nd; i++)
+        pl[n++] = data[i];
+    rage128_2d_packet3(dev, 0x94u << 8, pl, n);
+    flush_sync(dev);
+    for (int y = 1; y < h + 3; y++)
+        for (int x = 2; x < w + 4; x++) {
+            int      in   = y >= 2 && y < 2 + h && x >= 3 && x < 3 + w;
+            int      set  = in && rows[y - 2][x - 3] == '1';
+            uint32_t want = set ? fg : (in && srcdt == 0) ? bg : pre;
+
+            ok = ok && HD1056_D32(x, y) == want;
+        }
+    if (!ok) {
+        fprintf(stderr, "  %s: drawn (1 fg, 0 bg, . untouched, ? other)\n", what);
+        for (int y = 1; y < h + 3; y++) {
+            fprintf(stderr, "    ");
+            for (int x = 2; x < w + 4; x++) {
+                uint32_t v = HD1056_D32(x, y);
+
+                fputc(v == fg ? '1' : v == bg ? '0' : v == pre ? '.' : '?', stderr);
+            }
+            fputc('\n', stderr);
+        }
+    }
+#undef HD1056_D32
+    return ok;
+}
+
+static void
+vectors_hostdata_1056(rage128_t *dev)
+{
+    static const uint32_t    sdk_b[1]   = { 0x9e998e88u };
+    static const uint32_t    sdk_o[1]   = { 0x00609969u };
+    static const uint32_t    sdk_y[2]   = { 0x38ca1645u, 0x00c01843u };
+    static const uint32_t    byte_o[2]  = { 0x90909060u, 0x00000060u };
+    static const char *const rows_b[8]  = { "1000", "1000", "1000", "1110",
+                                            "1001", "1001", "1001", "1110" };
+    static const char *const rows_o[5]  = { "0110", "1001", "1001", "1001", "0110" };
+    static const char *const rows_y[9]  = { "010001", "010001", "011011",
+                                            "001010", "001110", "000100",
+                                            "001100", "011000", "110000" };
+    const char *what;
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 4 x 8 'b', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 4, 8, sdk_b, 1, rows_b));
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 4 x 5 'O', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 4, 5, sdk_o, 1, rows_o));
+    what = "2d 1056: 0x94 srcdt 0 source 3, SDK 6 x 9 'y', packed rows in 2 dwords";
+    check_true(what, hostdata1056_run(dev, what, 3, 0, 6, 9, sdk_y, 2, rows_y));
+    what = "2d 1056: control: 0x94 srcdt 0 source 4, 4 x 5 'O', byte rows";
+    check_true(what, hostdata1056_run(dev, what, 4, 0, 4, 5, byte_o, 2, rows_o));
+    what = "2d 1056: control: 0x94 srcdt 1 source 3, 4 x 5 'O', packed rows";
+    check_true(what, hostdata1056_run(dev, what, 3, 1, 4, 5, sdk_o, 1, rows_o));
+    what = "2d 1056: control: 0x94 srcdt 1 source 4, 4 x 5 'O', byte rows";
+    check_true(what, hostdata1056_run(dev, what, 4, 1, 4, 5, byte_o, 2, rows_o));
+}
+
+/* A 0x94 mono stamp carries one data block per character after the
+   color pair (SDK: Table F-12, p. F-24 / PDF 314), each block its own
+   position, size, dword count and rows (SDK: Table F-13, pp.
+   F-24-F-25 / PDF 314-315). The first row sends the SDK's large-font
+   example blocks (the same rasters, sizes and dword counts), all three
+   characters in one packet
+   (SDK: 6.5.2 Drawing Text in Large Font, pp. 6-27-6-29): 'b' 4 x 8,
+   'O' 4 x 5 and 'y' 6 x 9 under source 3, at the SDK's positions moved
+   by (-97, -140). The second row sends two byte-row 'O' blocks under
+   source 4, the layout the Windows 98 display driver's stamps use.
+   Every pixel of a 24 x 16 window is checked: inside a block a set bit
+   is the foreground and a clear bit the background (srcdt 0), outside
+   every block the prefill stays. On a mismatch the drawn grid is
+   printed. */
+typedef struct {
+    int                x, y, w, h;
+    uint32_t           nd;
+    const uint32_t    *data;
+    const char *const *rows;
+} hd_multi_char_t;
+
+static int
+hostdata_multi_run(rage128_t *dev, const char *what, uint32_t src,
+                   const hd_multi_char_t *ch, int nch)
+{
+    const uint32_t g = 0x00000002u | 0x00000008u | (15u << 4) | (6u << 8)
+                     | (0xccu << 16) | (src << 24);
+    const uint32_t fg = 0x00123456u, bg = 0x00654321u, pre = 0x0badf00du;
+    uint32_t pl[32];
+    uint32_t n  = 0;
+    int      ok = 1;
+#define HDM_D32(x, y) (*(uint32_t *) &dev->svga.vram[0x00300000 + ((y) * 64 + (x)) * 4])
+
+    flush_sync(dev);
+    for (int i = 0; i < 64 * 16; i++)
+        *(uint32_t *) &dev->svga.vram[0x00300000 + i * 4] = pre;
+    pl[n++] = g;
+    pl[n++] = 0x01018000u; /* dst pitch 8 units, offset 0x300000 */
+    pl[n++] = 0x00000000u; /* scissor top-left */
+    pl[n++] = 0x1fff1fffu; /* scissor bottom-right */
+    pl[n++] = fg;
+    pl[n++] = bg;
+    for (int c = 0; c < nch; c++) {
+        pl[n++] = ((uint32_t) ch[c].y << 16) | (uint32_t) ch[c].x;
+        pl[n++] = ((uint32_t) ch[c].h << 16) | (uint32_t) ch[c].w;
+        pl[n++] = ch[c].nd;
+        for (uint32_t i = 0; i < ch[c].nd; i++)
+            pl[n++] = ch[c].data[i];
+    }
+    rage128_2d_packet3(dev, 0x94u << 8, pl, n);
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 24; x++) {
+            uint32_t want = pre;
+
+            for (int c = 0; c < nch; c++)
+                if (x >= ch[c].x && x < ch[c].x + ch[c].w
+                    && y >= ch[c].y && y < ch[c].y + ch[c].h)
+                    want = ch[c].rows[y - ch[c].y][x - ch[c].x] == '1' ? fg : bg;
+            ok = ok && HDM_D32(x, y) == want;
+        }
+    if (!ok) {
+        fprintf(stderr, "  %s: drawn (1 fg, 0 bg, . untouched, ? other)\n", what);
+        for (int y = 0; y < 16; y++) {
+            fprintf(stderr, "    ");
+            for (int x = 0; x < 24; x++) {
+                uint32_t v = HDM_D32(x, y);
+
+                fputc(v == fg ? '1' : v == bg ? '0' : v == pre ? '.' : '?', stderr);
+            }
+            fputc('\n', stderr);
+        }
+    }
+#undef HDM_D32
+    return ok;
+}
+
+static void
+vectors_hostdata_multi_char(rage128_t *dev)
+{
+    static const uint32_t    sdk_b[1]  = { 0x9e998e88u };
+    static const uint32_t    sdk_o[1]  = { 0x00609969u };
+    static const uint32_t    sdk_y[2]  = { 0x38ca1645u, 0x00c01843u };
+    static const uint32_t    byte_o[2] = { 0x90909060u, 0x00000060u };
+    static const char *const rows_b[8] = { "1000", "1000", "1000", "1110",
+                                           "1001", "1001", "1001", "1110" };
+    static const char *const rows_o[5] = { "0110", "1001", "1001", "1001", "0110" };
+    static const char *const rows_y[9] = { "010001", "010001", "011011",
+                                           "001010", "001110", "000100",
+                                           "001100", "011000", "110000" };
+    const hd_multi_char_t    sdk_text[3] = {
+        { 3, 2, 4, 8, 1, sdk_b, rows_b },
+        { 9, 5, 4, 5, 1, sdk_o, rows_o },
+        { 14, 5, 6, 9, 2, sdk_y, rows_y },
+    };
+    const hd_multi_char_t byte_text[2] = {
+        { 3, 2, 4, 5, 2, byte_o, rows_o },
+        { 10, 6, 4, 5, 2, byte_o, rows_o },
+    };
+    const char *what;
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+
+    what = "2d: 0x94 srcdt 0 source 3, SDK large-font 'b' 'O' 'y' in one packet, three blocks";
+    check_true(what, hostdata_multi_run(dev, what, 3, sdk_text, 3));
+    what = "2d: 0x94 srcdt 0 source 4, two byte-row 'O' blocks in one packet";
+    check_true(what, hostdata_multi_run(dev, what, 4, byte_text, 2));
+}
+
 /* a 0x94 color stamp feeds the ROP's P from the brush pattern.
    ROP C0 (P and S) with source 0x00ffffff and pattern rows 0xaa: even
    columns take the brush foreground, odd columns the background
@@ -26476,6 +30453,272 @@ vectors_brush_reg32(rage128_t *dev)
 #undef BRUSH_REG32
 }
 
+/* 977: a register-started fill and blit (ROP F0, PATCOPY) with the
+   8-pixel brushes, read from BRUSH_DATA0 on in the layout the packet
+   brush block uses (SDK: Table F-2, pp. F-16-F-17 / PDF 306-307):
+   types 2 and 3, the 8x1 mono row in the low byte of BRUSH_DATA0,
+   repeated on every row; 4 and 5, the 1x8 mono column in that byte,
+   bit 7 - r (bit r with DP_BYTE_PIX_ORDER set) for pattern row r; 10,
+   the 8x8 color pattern, 64 destination-format pixels packed from
+   BRUSH_DATA0 (all 64 dwords at 32 bpp); 11 and 12, the 8x1 and 1x8
+   color patterns, 8 packed pixels. 2 and 4 expand clear bits to the
+   background color, 3 and 5 leave the destination alone there. The
+   pattern lines up with the screen offset by BRUSH_Y_X: column (x +
+   BRUSH_X) mod 8, row (y + BRUSH_Y) mod 8. 32 bpp (8888) and 16 bpp
+   (565), 64-px pitch at 0x300000, a 19 x 11 rect at (3,2), prefill
+   0x99. */
+static void
+vectors_brush_reg8(rage128_t *dev)
+{
+    static const uint32_t types[7] = { 2, 3, 4, 5, 10, 11, 12 };
+    const uint32_t        fg = 0x00c08040u, bg = 0x00203060u;
+    const int             X0 = 3, Y0 = 2, W = 19, H = 11;
+    uint32_t              bd[64];
+    const uint8_t        *bb = (const uint8_t *) bd;
+    char                  name[128];
+
+    for (int i = 0; i < 64; i++)
+        bd[i] = brush_reg32_row(i + 5);
+    flush_sync(dev);
+    harness_log_tail_reset();
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, fg);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, bg);
+    for (int i = 0; i < 64; i++)
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u * (uint32_t) i, bd[i]);
+    check_true("2d 977: BRUSH_DATA32 and BRUSH_DATA63 read back",
+               rd(dev, RAGE128_BRUSH_DATA0 + 32u * 4u) == bd[32]
+                   && rd(dev, RAGE128_BRUSH_DATA0 + 63u * 4u) == bd[63]);
+    for (int i = 0; i < 64 * 16 * 4; i++)
+        dev->svga.vram[0x00310000 + i] = (uint8_t) (0x35 + i * 7);
+
+    for (int di = 0; di < 2; di++) {
+        uint32_t dt   = di ? 4u : 6u;
+        int      bpp  = di ? 2 : 4;
+        uint32_t pmsk = di ? 0xffffu : 0xffffffffu;
+
+        wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+        wr(dev, RAGE128_SRC_PITCH_OFFSET, (8u << 21) | (0x310000u >> 5));
+        for (int ti = 0; ti < 7; ti++)
+            for (int form = 0; form < 2; form++)
+                for (int lsb = 0; lsb < 2; lsb++) {
+                    uint32_t bt  = types[ti];
+                    int      col = bt >= 10;
+                    int      la  = !col && (bt & 1);
+                    int      bx  = (form ^ lsb) ? 5 : 0, by = (form ^ lsb) ? 3 : 0;
+                    int      ok  = 1;
+
+                    flush_sync(dev);
+                    memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
+                    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+                       0x00000003u | (bt << 4) | (dt << 8) | (3u << 12) | (0xf0u << 16)
+                           | ((form ? 2u : 0u) << 24) | (1u << 28) | (1u << 29) | (1u << 30));
+                    wr(dev, RAGE128_DP_DATATYPE,
+                       dt | (bt << 8) | (dt << 16) | ((uint32_t) lsb << 30));
+                    wr(dev, RAGE128_DP_MIX, (0xf0u << 16) | ((form ? 2u : 0u) << 8));
+                    wr(dev, RAGE128_BRUSH_Y_X, ((uint32_t) by << 8) | (uint32_t) bx);
+                    wr(dev, RAGE128_SRC_Y_X, (1u << 16) | 1u);
+                    wr(dev, RAGE128_DST_Y_X, ((uint32_t) Y0 << 16) | (uint32_t) X0);
+                    wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) H << 16) | (uint32_t) W);
+                    flush_sync(dev);
+                    for (int y = 0; y < Y0 + H + 2; y++)
+                        for (int x = 0; x < X0 + W + 2; x++) {
+                            uint32_t want = 0x99999999u & pmsk, got = 0;
+
+                            if (x >= X0 && x < X0 + W && y >= Y0 && y < Y0 + H) {
+                                int     px = (x + bx) & 7, py = (y + by) & 7;
+                                uint8_t m  = (uint8_t) bd[0];
+
+                                if (col) {
+                                    int k = bt == 10 ? py * 8 + px : (bt == 11 ? px : py);
+
+                                    want = 0;
+                                    memcpy(&want, &bb[k * bpp], (size_t) bpp);
+                                } else {
+                                    int sh  = bt <= 3 ? px : py;
+                                    int bit = lsb ? (m >> sh) & 1 : (m >> (7 - sh)) & 1;
+
+                                    if (bit)
+                                        want = fg & pmsk;
+                                    else if (!la)
+                                        want = bg & pmsk;
+                                }
+                            }
+                            memcpy(&got, &dev->svga.vram[0x00300000 + (y * 64 + x) * bpp],
+                                   (size_t) bpp);
+                            ok = ok && got == want;
+                        }
+                    snprintf(name, sizeof(name),
+                             "2d 977: reg %s brush %u, %d bpp, %s first",
+                             form ? "blit PATCOPY" : "fill", bt, bpp * 8,
+                             lsb ? "LSB" : "MSB");
+                    check_true(name, ok);
+                }
+    }
+
+    /* known answer: 16 bpp, brush 2, BRUSH_DATA0 = 0xAA, fill 16 x 2 at
+       (0,0): even columns foreground, odd columns background */
+    {
+        int ok = 1;
+
+        flush_sync(dev);
+        memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
+        wr(dev, RAGE128_BRUSH_DATA0, 0x000000aau);
+        wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+           0x00000003u | (2u << 4) | (4u << 8) | (3u << 12) | (0xf0u << 16)
+               | (1u << 28) | (1u << 29) | (1u << 30));
+        wr(dev, RAGE128_DP_DATATYPE, 4u | (2u << 8) | (4u << 16));
+        wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+        wr(dev, RAGE128_BRUSH_Y_X, 0);
+        wr(dev, RAGE128_DST_Y_X, 0);
+        wr(dev, RAGE128_DST_HEIGHT_WIDTH, (2u << 16) | 16u);
+        flush_sync(dev);
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 16; x++)
+                ok = ok && *(uint16_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 2]
+                        == (uint16_t) ((x & 1) ? bg : fg);
+        check_true("2d 977: known answer, 16 bpp brush 2 = 0xAA alternates frgd and bkgd", ok);
+    }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check_log("2d 977: the 2D oracle saw no queued 8-pixel brush mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* 1008: packet 0x1d (PLY_NEXTSCAN) carries no brush data and paints
+   with the current settings, the latched brush, so for every documented
+   brush type (SDK: Table F-2, pp. F-16-F-17 / PDF 306-307) it must store
+   exactly what a register-started fill with the same latched state
+   stores; that fill is pinned by the 902 and 977 vectors. Types 0-13
+   at 32 bpp (8888) and 16 bpp (565), both pixel orders, a BRUSH_Y_X
+   offset in half the legs; BRUSH_DATA0-63 hold distinct rows, the
+   destination a 64-px pitch at 0x300000 prefilled with 0x99. A known
+   answer does not lean on the register path: the 8x8 color brush
+   (type 10) at 32 bpp, ROP 0xF0. */
+static void
+vectors_brush_1008(rage128_t *dev)
+{
+    const uint32_t fg = 0x00c08040u, bg = 0x00203060u;
+    const int      X0 = 3, Y0 = 2, W = 37, H = 35;
+    const uint32_t vb = 64 * 40 * 4;
+    uint32_t       bd[64];
+    uint8_t        ref[64 * 40 * 4];
+    uint32_t       pl[2];
+    char           name[128];
+
+    for (int i = 0; i < 64; i++)
+        bd[i] = brush_reg32_row(i + 9);
+    flush_sync(dev);
+    harness_log_tail_reset();
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, fg);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, bg);
+    wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+    for (int i = 0; i < 64; i++)
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u * (uint32_t) i, bd[i]);
+
+    for (int di = 0; di < 2; di++) {
+        uint32_t dt  = di ? 4u : 6u;
+        int      bpp = di ? 2 : 4;
+        uint32_t f   = fg & (di ? 0xffffu : 0xffffffffu);
+
+        for (uint32_t bt = 0; bt <= 13; bt++) {
+            int ok        = 1;
+            int patterned = 1;
+
+            for (int lsb = 0; lsb < 2; lsb++) {
+                int bx = lsb ? 5 : 0, by = lsb ? 3 : 0;
+                int any = 0;
+
+                wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+                   0x00000003u | (bt << 4) | (dt << 8) | (3u << 12) | (0xf0u << 16)
+                       | (1u << 28) | (1u << 29) | (1u << 30));
+                wr(dev, RAGE128_DP_DATATYPE,
+                   dt | (bt << 8) | (dt << 16) | ((uint32_t) lsb << 30));
+                wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+                wr(dev, RAGE128_BRUSH_Y_X, ((uint32_t) by << 8) | (uint32_t) bx);
+
+                /* the reference: a register-started fill */
+                flush_sync(dev);
+                memset(&dev->svga.vram[0x00300000], 0x99, vb);
+                wr(dev, RAGE128_DST_Y_X, ((uint32_t) Y0 << 16) | (uint32_t) X0);
+                wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) H << 16) | (uint32_t) W);
+                flush_sync(dev);
+                memcpy(ref, &dev->svga.vram[0x00300000], vb);
+                /* a pattern brush leaves some pixel of the rect that is
+                   not the foreground color */
+                for (int y = Y0; y < Y0 + H; y++)
+                    for (int x = X0; x < X0 + W; x++) {
+                        uint32_t got = 0;
+
+                        memcpy(&got, &ref[(y * 64 + x) * bpp], (size_t) bpp);
+                        any = any || got != f;
+                    }
+                patterned = patterned && any;
+
+                /* 0x1d: HEIGHT | TOP, END (excluded) | START */
+                flush_sync(dev);
+                memset(&dev->svga.vram[0x00300000], 0x99, vb);
+                pl[0] = ((uint32_t) H << 16) | (uint32_t) Y0;
+                pl[1] = ((uint32_t) (X0 + W) << 16) | (uint32_t) X0;
+                rage128_2d_packet3(dev, 0x1du << 8, pl, 2);
+                flush_sync(dev);
+                ok = ok && !memcmp(ref, &dev->svga.vram[0x00300000], vb);
+            }
+            if (bt != 13) {
+                snprintf(name, sizeof(name),
+                         "2d 1008: register fill brush %u, %d bpp is patterned", bt, bpp * 8);
+                check_true(name, patterned);
+            }
+            snprintf(name, sizeof(name),
+                     "2d 1008: PLY_NEXTSCAN brush %u, %d bpp == register fill", bt, bpp * 8);
+            check_true(name, ok);
+        }
+    }
+
+    /* known answer at 32 bpp, MSB first, BRUSH_Y_X 0: brush 10 */
+    {
+        int ok = 1;
+
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+           0x00000003u | (10u << 4) | (6u << 8) | (3u << 12) | (0xf0u << 16)
+               | (1u << 28) | (1u << 29) | (1u << 30));
+        wr(dev, RAGE128_DP_DATATYPE, 6u | (10u << 8) | (6u << 16));
+        wr(dev, RAGE128_DP_MIX, 0xf0u << 16);
+        wr(dev, RAGE128_BRUSH_Y_X, 0);
+        flush_sync(dev);
+        memset(&dev->svga.vram[0x00300000], 0x99, vb);
+        pl[0] = ((uint32_t) H << 16) | (uint32_t) Y0;
+        pl[1] = ((uint32_t) (X0 + W) << 16) | (uint32_t) X0;
+        rage128_2d_packet3(dev, 0x1du << 8, pl, 2);
+        flush_sync(dev);
+        for (int y = 0; y < Y0 + H + 2; y++)
+            for (int x = 0; x < X0 + W + 2; x++) {
+                uint32_t want = 0x99999999u;
+
+                if (x >= X0 && x < X0 + W && y >= Y0 && y < Y0 + H)
+                    want = bd[(y & 7) * 8 + (x & 7)];
+                ok = ok && *(uint32_t *) &dev->svga.vram[0x00300000 + (y * 64 + x) * 4] == want;
+            }
+        check_true("2d 1008: known answer, PLY_NEXTSCAN brush 10 (8x8 color), 32 bpp", ok);
+    }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    check_log("2d 1008: the 2D oracle saw no PLY_NEXTSCAN brush mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 903: the bit order inside a 32-pixel mono pattern row, on the users
    the earlier vectors do not cover at both settings of
    DP_BYTE_PIX_ORDER: a packet 32x32 brush (0x9a, type 8), a packet
@@ -26611,7 +30854,8 @@ vectors_brush_903(rage128_t *dev)
    in memory order (dword n holds bytes 4n to 4n + 3, low byte first),
    bits within a byte MSB first, or LSB first with DP_BYTE_PIX_ORDER
    set. Expected pixels are worked out here from the data dwords:
-   pixel (c, r) is stream bit r * w + c. Two ways to start the op:
+   pixel (c, r) is stream bit r * w + c for source 3, and bit
+   r * ((w + 7) & ~7) + c for source 4. Two ways to start the op:
    DST_X_Y + DST_WIDTH_HEIGHT with the default offset and pitch (as the
    SDK's mono expansion example does, SDK: Monochrome Expansion, p. 4-17
    / PDF 91) and DST_Y_X + DST_HEIGHT_WIDTH
@@ -26729,10 +30973,32 @@ vectors_hostdata_904(rage128_t *dev)
        back by the scissor */
     check_true("2d 904: control: X driver width padded to 32 and clipped to 20",
                hostdata904_run(dev, 1, 3, 1, 1, 32, 4, dw, 4, 22, 32, 4));
-    /* source 4 (byte-aligned host data) keeps dword-padded rows: 17
-       wide reads 32 bits per row, 4 rows from 4 dwords (modeled) */
-    check_true("2d 904: control: source 4 keeps dword-padded rows",
-               hostdata904_run(dev, 1, 4, 0, 1, 17, 4, dw, 4, 0, 32, 4));
+    /* source 4 ("linear trajectory & byte-aligned"): each row starts on
+       a byte, rows back to back, a dword pad only at the end of the
+       data. 17 wide reads 24 bits per row: 4 dwords hold 5 whole
+       rows */
+    check_true("2d 904: source 4, 17 wide, rows byte-aligned, 4 rows from 4 dwords",
+               hostdata904_run(dev, 1, 4, 0, 1, 17, 4, dw, 4, 0, 24, 4));
+    check_true("2d 904: source 4, 17 wide, 6 rows asked, 4 dwords paint the 5 whole rows",
+               hostdata904_run(dev, 0, 4, 1, 0, 17, 6, dw, 4, 0, 24, 5));
+    check_true("2d 904: control: source 4, 32 wide, byte and dword rows agree",
+               hostdata904_run(dev, 1, 4, 0, 0, 32, 4, dw, 4, 0, 32, 4));
+    /* known answer: 12 x 4, MSB first, rows F0 10 / 0F 00 / F0 10 /
+       0F 00 in 2 dwords; rows 0 and 2 set at columns 0-3 and 11, rows
+       1 and 3 at columns 4-7 */
+    {
+        static const uint32_t ka[2] = { 0x000f10f0u, 0x000f10f0u };
+        int                   ok    = hostdata904_run(dev, 1, 4, 0, 0, 12, 4, ka, 2, 0, 16, 4);
+
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 12; c++) {
+                int      set = (r & 1) ? (c >= 4 && c <= 7) : (c <= 3 || c == 11);
+                uint32_t px  = *(uint32_t *) &dev->svga.vram[0x00300000 + ((1 + r) * 128 + 2 + c) * 4];
+
+                ok = ok && px == (set ? 0x00c08040u : 0x00203040u);
+            }
+        check_true("2d 904: source 4, 12 x 4 known answer, byte-aligned rows", ok);
+    }
 
     wr(dev, RAGE128_SC_TOP_LEFT, 0);
     wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
@@ -26740,6 +31006,345 @@ vectors_hostdata_904(rage128_t *dev)
        0x00000003u | (13u << 4) | (6u << 8) | (0xf0u << 16)
            | (1u << 28) | (1u << 29) | (1u << 30));
     check_log("2d 904: the 2D oracle saw no queued host-data mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* 1039: a PAINT_MULTI (0x9a) rect whose DP_GUI_MASTER_CNTL source is
+   host data draws the dwords that follow it through HOST_DATA0 and
+   HOST_DATA_LAST, not the brush. The GMC is the Windows 98 All-In-Wonder
+   128 display driver's 0x74cc32f8: 8 bpp destination, color source,
+   DP_SRC_SOURCE 4, no brush, ROP 0xCC, the destination scissor pair in
+   the packet. The pixels come as the driver sends them, in type-0
+   packets of 42 dwords to HOST_DATA0 and the last dword alone to
+   HOST_DATA_LAST. The large legs carry more dwords than the device
+   buffers at once, so the op paints in row groups as its data arrives;
+   61 is an odd width, whose rows end on a dword only every 4 rows.
+   Packets go in through PIO mode 15. 64-px pitch at 0x300000, 0x99
+   prefill; pixel (c, r) of the rect is (c * 7 + r * 13 + 1) & 0xff.
+   how selects the start and the source:
+   0 = 0x9a PAINT_MULTI, color source 4 (the driver's form);
+   1 = 0x91 PAINT, its corner pair (top-left, bottom-right excluded);
+   2 = register writes, DST_X_Y then DST_WIDTH_HEIGHT, the data through
+       MMIO HOST_DATA0-7 and HOST_DATA_LAST, the register order of the
+       SDK's mono expansion example (SDK: Monochrome Expansion,
+       pp. 4-17-4-18 / PDF 91-92);
+   3 = 0x9a PAINT_MULTI, mono source 3 (GMC 0x73cc02f8: one bit stream,
+       w bits per row, MSB first, frgd 0x5a / bkgd 0x3c); the stream
+       dwords are hostdata904_dw and pixel (c, r) is stream bit
+       r * w + c. A width of 63 ends a row on a dword only every 32
+       rows. */
+static int
+hostpaint1039_run(rage128_t *dev, int how, int x0, int y0, int w, int h)
+{
+    const uint32_t base   = 0x00300000u;
+    const int      mono   = (how == 3);
+    const int      vrows  = (y0 + h + 3 > 320) ? y0 + h + 3 : 320;
+    uint32_t       npix   = (uint32_t) w * (uint32_t) h; /* bytes for color, bits for mono */
+    uint32_t       ndw    = mono ? (npix + 31u) / 32u : (npix + 3u) / 4u;
+    uint32_t      *dw     = (uint32_t *) calloc(ndw, 4);
+    uint32_t       pkt[48];
+    uint32_t       i;
+    int            ok = 1;
+
+    if (!dw)
+        return 0;
+    if (mono) {
+        for (i = 0; i < ndw; i++)
+            dw[i] = hostdata904_dw((int) i);
+    } else {
+        for (uint32_t b = 0; b < npix; b++) {
+            int c = (int) (b % (uint32_t) w), r = (int) (b / (uint32_t) w);
+
+            ((uint8_t *) dw)[b] = (uint8_t) (c * 7 + r * 13 + 1);
+        }
+    }
+    memset(&dev->svga.vram[base], 0x99, 64u * (uint32_t) vrows);
+    if (how == 2) {
+        wr(dev, RAGE128_SC_TOP_LEFT, 0);
+        wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x74cc32f8u);
+        wr(dev, RAGE128_DP_CNTL, 0x00000003);
+        wr(dev, RAGE128_DST_X_Y, ((uint32_t) x0 << 16) | (uint32_t) y0);
+        wr(dev, RAGE128_DST_WIDTH_HEIGHT, ((uint32_t) w << 16) | (uint32_t) h);
+        for (i = 0; i + 1 < ndw; i++)
+            wr(dev, RAGE128_HOST_DATA0 + 4u * (i & 7), dw[i]);
+        wr(dev, RAGE128_HOST_DATA_LAST, dw[ndw - 1]);
+    } else {
+        if (mono) {
+            wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x5a);
+            wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x3c);
+        }
+        pkt[0] = (how == 1) ? 0xc0049100u : 0xc0049a00u; /* PAINT / PAINT_MULTI, 5 dwords */
+        pkt[1] = mono ? 0x73cc02f8u : 0x74cc32f8u;
+        pkt[2] = 0x00000000u; /* scissor top left */
+        pkt[3] = 0x1fff1fffu; /* scissor bottom right */
+        if (how == 1) {
+            pkt[4] = ((uint32_t) y0 << 16) | (uint32_t) x0;             /* top-left y << 16 | x */
+            pkt[5] = ((uint32_t) (y0 + h) << 16) | (uint32_t) (x0 + w); /* bottom-right, excluded */
+        } else {
+            pkt[4] = ((uint32_t) x0 << 16) | (uint32_t) y0; /* x << 16 | y */
+            pkt[5] = ((uint32_t) w << 16) | (uint32_t) h;   /* w << 16 | h */
+        }
+        pio_submit(dev, pkt, 6);
+        for (i = 0; i + 1 < ndw;) {
+            uint32_t n = ndw - 1 - i;
+
+            if (n > 42)
+                n = 42;
+            pkt[0] = ((n - 1) << 16) | 0x8000u | (RAGE128_HOST_DATA0 >> 2);
+            memcpy(&pkt[1], &dw[i], n * 4);
+            pio_submit(dev, pkt, n + 1);
+            i += n;
+        }
+        pkt[0] = 0x8000u | (RAGE128_HOST_DATA_LAST >> 2);
+        pkt[1] = dw[ndw - 1];
+        pio_submit(dev, pkt, 2);
+        rr_quiesce(dev);
+    }
+    flush_sync(dev);
+    for (int y = 0; y < vrows; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                if (mono)
+                    want = hostdata904_bit(dw, (uint32_t) r * (uint32_t) w + (uint32_t) c, 0) ? 0x5a : 0x3c;
+                else
+                    want = (uint8_t) (c * 7 + r * 13 + 1);
+            }
+            ok = ok && dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] == want;
+        }
+    free(dw);
+    return ok;
+}
+
+/* An empty rect starts no host-data op, as an empty DST_WIDTH_HEIGHT
+   write starts none: a 0-wide 0x9a rect, a 0x91 corner pair whose
+   bottom-right lies left of its top-left (negative width), and a 0-high
+   0x9a rect each leave no op waiting. A HOST_DATA_LAST write then
+   closes any op the packet left open, so the next leg starts clean. */
+static int
+hostpaint1039_empty(rage128_t *dev, uint32_t op, uint32_t pos, uint32_t size)
+{
+    uint32_t pkt[6];
+    int      idle;
+
+    pkt[0] = 0xc0040000u | (op << 8);
+    pkt[1] = 0x74cc32f8u;
+    pkt[2] = 0x00000000u;
+    pkt[3] = 0x1fff1fffu;
+    pkt[4] = pos;
+    pkt[5] = size;
+    pio_submit(dev, pkt, 6);
+    rr_quiesce(dev);
+    flush_sync(dev);
+    idle = !dev->hostdata_active;
+    wr(dev, RAGE128_HOST_DATA_LAST, 0);
+    flush_sync(dev);
+    return idle;
+}
+
+static void
+vectors_hostdata_paint_1039(rage128_t *dev)
+{
+    flush_sync(dev);
+    harness_log_tail_reset();
+    pio_spun_out = 0;
+    rr_reset(dev);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_OFFSET, 0x00300000);
+    wr(dev, RAGE128_DEFAULT_PITCH, 8);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0xf0000000);
+    wr(dev, RAGE128_PM4_MICRO_CNTL, 0x40000000);
+
+    check_true("2d 1039: PAINT_MULTI with a host-data source, 8 x 3, draws the data",
+               hostpaint1039_run(dev, 0, 5, 2, 8, 3));
+    check_true("2d 1039: PAINT_MULTI host data 60 x 300, more dwords than one buffer",
+               hostpaint1039_run(dev, 0, 2, 7, 60, 300));
+    check_true("2d 1039: PAINT_MULTI host data 61 x 300, odd width, rows drained in 4s",
+               hostpaint1039_run(dev, 0, 3, 1, 61, 300));
+    check_true("2d 1039: PAINT corner form, host data 61 x 300, rows drained in 4s",
+               hostpaint1039_run(dev, 1, 3, 1, 61, 300));
+    check_true("2d 1039: PAINT_MULTI mono source 3, 63 x 2200, rows drained in 32s",
+               hostpaint1039_run(dev, 3, 1, 2, 63, 2200));
+    check_true("2d 1039: PAINT_MULTI 0 wide starts no host-data op",
+               hostpaint1039_empty(dev, 0x9a, (4u << 16) | 4u, (0u << 16) | 5u));
+    check_true("2d 1039: PAINT corner pair with negative width starts no host-data op",
+               hostpaint1039_empty(dev, 0x91, (4u << 16) | 9u, (8u << 16) | 3u));
+    check_true("2d 1039: PAINT_MULTI 0 high starts no host-data op",
+               hostpaint1039_empty(dev, 0x9a, (4u << 16) | 4u, (5u << 16) | 0u));
+    check32("2d 1039: PIO submit never spun out", (uint32_t) pio_spun_out, 0);
+    check_true("2d 1039: register-started host data 61 x 300 through HOST_DATA0-7",
+               hostpaint1039_run(dev, 2, 3, 1, 61, 300));
+
+    rr_reset(dev);
+    check_log("2d 1039: the 2D oracle saw no queued host-data mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* 1052: a host-data op keeps the brush it started with. DP_ROP3 is the
+   Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171 / PDF 189), so the host
+   data is its source and the brush its pattern; ROP 0xC0 (P and S)
+   needs both, and pixel (c, r) of the rect is its source value ANDed
+   with the pattern at its screen position.
+   how 0 = 0x9a PAINT_MULTI, color source 4, the brush in the packet;
+   how 1 = register writes, the brush in DP_BRUSH_BKGD_CLR,
+   DP_BRUSH_FRGD_CLR and BRUSH_DATA0-1, the data through HOST_DATA0-7
+   and HOST_DATA_LAST; how 2 = 0x9a PAINT_MULTI, mono source 3 (set bits
+   0x5a, clear bits 0x3c, the bit stream of hostdata904_dw). These use
+   brush type 0, an 8x8 mono pattern whose even rows are set and odd
+   rows clear (dwords 0x00ff00ff), foreground 0xf0, background 0x0f.
+   how 3 = 0x9a PAINT_MULTI, color source 4, brush type 10: the 8x8
+   color tile of 64 destination pixels, pixel i = (i * 37 + 11) & 0xff
+   (SDK: Table F-2, p. F-17 / PDF 307). how 4 = the same with brush type
+   8, the 32x32 mono pattern, a dword per row, row k set when k % 3 is 0
+   (foreground 0xf0, background 0x0f), and BRUSH_Y_X y = 10, so screen
+   rows 2-5 read pattern rows 12-15, which lie past the first 8 bytes
+   of the pattern. 8 bpp, 64-px pitch at 0x300000, 0x99 prefill; color
+   pixel (c, r) is (c * 7 + r * 13 + 1) & 0xff. The rect is 8 x 4 at
+   (3, 2). */
+static int
+hostbrush1052_run(rage128_t *dev, int how)
+{
+    const uint32_t base = 0x00300000u;
+    const int      x0 = 3, y0 = 2, w = 8, h = 4;
+    const int      mono = (how == 2);
+    const uint32_t bt   = (how == 3) ? 10u : (how == 4) ? 8u : 0u;
+    /* 8 bpp, ROP C0, scissor pair in the packet; color source 4 or
+       mono source 3 with frgd and bkgd; brush type in [7:4] */
+    const uint32_t g = (mono ? 0x73c00208u : 0x74c03208u) | (bt << 4);
+    const uint32_t yx = (how == 4) ? (10u << 8) : 0u;
+    uint32_t       dw[8], pkt[48], ndw, n = 0;
+    int            ok = 1;
+
+    ndw = mono ? 1u : 8u;
+    for (uint32_t i = 0; i < ndw; i++)
+        dw[i] = hostdata904_dw((int) i);
+    if (!mono)
+        for (int b = 0; b < w * h; b++)
+            ((uint8_t *) dw)[b] = (uint8_t) ((b % w) * 7 + (b / w) * 13 + 1);
+    memset(&dev->svga.vram[base], 0x99, 64u * 16u);
+    wr(dev, RAGE128_BRUSH_Y_X, yx);
+    if (mono) {
+        wr(dev, RAGE128_DP_SRC_FRGD_CLR, 0x5a);
+        wr(dev, RAGE128_DP_SRC_BKGD_CLR, 0x3c);
+    }
+    if (how == 1) {
+        wr(dev, RAGE128_SC_TOP_LEFT, 0);
+        wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+        wr(dev, RAGE128_DP_GUI_MASTER_CNTL, g);
+        wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x0f);
+        wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0xf0);
+        wr(dev, RAGE128_BRUSH_DATA0, 0x00ff00ffu);
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0x00ff00ffu);
+        wr(dev, RAGE128_DP_CNTL, 0x00000003);
+        wr(dev, RAGE128_DST_X_Y, ((uint32_t) x0 << 16) | (uint32_t) y0);
+        wr(dev, RAGE128_DST_WIDTH_HEIGHT, ((uint32_t) w << 16) | (uint32_t) h);
+        for (uint32_t i = 0; i + 1 < ndw; i++)
+            wr(dev, RAGE128_HOST_DATA0 + 4u * (i & 7), dw[i]);
+        wr(dev, RAGE128_HOST_DATA_LAST, dw[ndw - 1]);
+    } else {
+        /* the brush registers hold other values, so a pattern taken
+           from them instead of the packet shows; a solid brush in
+           place of the type-10 tile is 0xff, which leaves S as it is */
+        wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, 0x77);
+        wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0xff);
+        wr(dev, RAGE128_BRUSH_DATA0, 0);
+        wr(dev, RAGE128_BRUSH_DATA0 + 4u, 0);
+        pkt[++n] = g;
+        pkt[++n] = 0x00000000u; /* scissor top left */
+        pkt[++n] = 0x1fff1fffu; /* scissor bottom right */
+        if (bt == 10) {
+            for (uint32_t i = 0; i < 16; i++) /* 64 pixels, 4 per dword */
+                pkt[++n] = (((i * 4 + 0) * 37 + 11) & 0xffu)
+                    | (((i * 4 + 1) * 37 + 11) & 0xffu) << 8
+                    | (((i * 4 + 2) * 37 + 11) & 0xffu) << 16
+                    | (((i * 4 + 3) * 37 + 11) & 0xffu) << 24;
+        } else {
+            pkt[++n] = 0x0000000fu; /* brush bkgd */
+            pkt[++n] = 0x000000f0u; /* brush frgd */
+            if (bt == 8) {
+                for (uint32_t k = 0; k < 32; k++)
+                    pkt[++n] = (k % 3 == 0) ? 0xffffffffu : 0u;
+            } else {
+                pkt[++n] = 0x00ff00ffu; /* pattern rows 0-3 */
+                pkt[++n] = 0x00ff00ffu; /* pattern rows 4-7 */
+            }
+        }
+        pkt[++n] = ((uint32_t) x0 << 16) | (uint32_t) y0;
+        pkt[++n] = ((uint32_t) w << 16) | (uint32_t) h;
+        pkt[0]   = 0xc0009a00u | ((n - 1) << 16); /* PAINT_MULTI */
+        pio_submit(dev, pkt, n + 1);
+        pkt[0] = ((ndw - 2) << 16) | 0x8000u | (RAGE128_HOST_DATA0 >> 2);
+        memcpy(&pkt[1], dw, (ndw - 1) * 4);
+        if (ndw > 1)
+            pio_submit(dev, pkt, ndw);
+        pkt[0] = 0x8000u | (RAGE128_HOST_DATA_LAST >> 2);
+        pkt[1] = dw[ndw - 1];
+        pio_submit(dev, pkt, 2);
+        rr_quiesce(dev);
+    }
+    flush_sync(dev);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) {
+            int     c = x - x0, r = y - y0;
+            uint8_t want = 0x99;
+
+            if (c >= 0 && c < w && r >= 0 && r < h) {
+                uint8_t s = mono
+                    ? (hostdata904_bit(dw, (uint32_t) (r * w + c), 0) ? 0x5a : 0x3c)
+                    : (uint8_t) (c * 7 + r * 13 + 1);
+                uint8_t pat;
+
+                if (bt == 10)
+                    pat = (uint8_t) (((y & 7) * 8 + (x & 7)) * 37 + 11);
+                else if (bt == 8)
+                    pat = (((y + 10) & 31) % 3 == 0) ? 0xf0 : 0x0f;
+                else
+                    pat = (y & 1) ? 0x0f : 0xf0;
+                want = s & pat;
+            }
+            ok = ok && dev->svga.vram[base + (uint32_t) y * 64u + (uint32_t) x] == want;
+        }
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+    return ok;
+}
+
+static void
+vectors_hostbrush_1052(rage128_t *dev)
+{
+    flush_sync(dev);
+    harness_log_tail_reset();
+    pio_spun_out = 0;
+    rr_reset(dev);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_OFFSET, 0x00300000);
+    wr(dev, RAGE128_DEFAULT_PITCH, 8);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0xf0000000);
+    wr(dev, RAGE128_PM4_MICRO_CNTL, 0x40000000);
+
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's 8x8 brush as P (ROP C0)",
+               hostbrush1052_run(dev, 0));
+    check_true("2d 1052: register-started color host data takes the brush registers as P (ROP C0)",
+               hostbrush1052_run(dev, 1));
+    check_true("2d 1052: PAINT_MULTI mono host data takes the packet's 8x8 brush as P (ROP C0)",
+               hostbrush1052_run(dev, 2));
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's type-10 color tile as P",
+               hostbrush1052_run(dev, 3));
+    check_true("2d 1052: PAINT_MULTI color host data takes the packet's 32x32 brush as P, BRUSH_Y_X y 10",
+               hostbrush1052_run(dev, 4));
+    check32("2d 1052: PIO submit never spun out", (uint32_t) pio_spun_out, 0);
+
+    rr_reset(dev);
+    check_log("2d 1052: the 2D oracle saw no queued host-data mismatch",
               "VERIFY MISMATCH", 0);
 }
 
@@ -28851,6 +33456,235 @@ vectors_eng_time_918(rage128_t *dev)
 #undef MC906_DPX
 
 /* ------------------------------------------------------------------ */
+/* A PLL divider below its documented minimum stops operating: PPLL    */
+/* reference divider under 2, PPLL feedback divider under 4            */
+/* (RRG: PPLL_REF_DIV, p. 3-89 / PDF 107;                              */
+/* RRG: PPLL_DIV_0, p. 3-90 / PDF 108), and the shared XPLL and MPLL   */
+/* reference divider or either feedback divider under 2                */
+/* (RRG: X_MPLL_REF_FB_DIV, p. 3-98 / PDF 116). Every test mux tap fed */
+/* by a stopped PLL reads no clock. The consumers keep their modeled   */
+/* answers to a stopped clock: the extended CRTC runs at the reference */
+/* oscillator rate, VGA scanout keeps the core's clock, and a 2D op on */
+/* a stopped engine clock takes no time. In the reset state every      */
+/* divider is 0, so the PLLs are stopped, but every clock the device   */
+/* runs on selects PCICLK and none comes from them.                    */
+/* ------------------------------------------------------------------ */
+static void
+pll_stop_tap(rage128_t *dev, int tap, const char *what, int nreads, double want_hz)
+{
+    char name[128];
+
+    wr(dev, RAGE128_TEST_DEBUG_MUX, (uint32_t) tap << 8);
+    snprintf(name, sizeof(name), "pll stop: tap 0x%02x %s", tap, what);
+    check32(name, tc_run(dev, nreads), (want_hz > 0.0) ? tc_expect(want_hz, nreads) : 0);
+}
+
+/* Starts the 64 x 48 fill of the engine timing rows and returns
+   GUI_STAT right after the start. */
+static uint32_t
+pll_stop_fill(rage128_t *dev)
+{
+    e918_gmc(dev, 0xf0, 0);
+    wr(dev, RAGE128_DST_Y_X, 0);
+    wr(dev, RAGE128_DST_HEIGHT_WIDTH, (48u << 16) | 64u);
+    return e918_stat(dev);
+}
+
+static void
+vectors_pll_div_stop(rage128_t *dev)
+{
+    double   ref       = dev->ref_freq_hz;
+    double   bus_hz    = dev->is_agp ? (double) cpu_agp_speed : (double) cpu_pci_speed;
+    uint32_t gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t cntl_save = pll_rd(dev, RAGE128_PLL_PPLL_CNTL);
+    uint32_t ref_save  = pll_rd(dev, RAGE128_PLL_PPLL_REF_DIV) & ~RAGE128_PPLL_ATOMIC_UPDATE;
+    uint32_t div_save  = pll_rd(dev, RAGE128_PLL_PPLL_DIV_0) & ~RAGE128_PPLL_ATOMIC_UPDATE;
+    uint32_t vclk_save = pll_rd(dev, RAGE128_PLL_VCLK_ECP_CNTL);
+    uint32_t xm_save   = pll_rd(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV);
+    uint32_t xc_save   = pll_rd(dev, RAGE128_PLL_XCLK_CNTL);
+    uint32_t mc_save   = pll_rd(dev, RAGE128_PLL_MCLK_CNTL);
+    uint32_t idx_save  = dev->clock_cntl_index;
+    uint8_t  misc_save = dev->svga.miscout;
+    uint64_t tsc_save  = tsc;
+    uint32_t po        = ((E918_PX / 8) << 21) | (E918_DST >> 5);
+    uint32_t *d        = (uint32_t *) &dev->svga.vram[E918_DST];
+    double   period    = (cpuclock * (double) (1ULL << 32)) / ref;
+    char     what[64];
+
+    /* Reset state: dividers 0, VCLK, XCLK, YCLK and MCLK on PCICLK. The
+       PLL taps read no clock; the clocks the device runs on count the
+       bus clock. */
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, 0x0000cc03);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 0);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    wr(dev, RAGE128_CLOCK_CNTL_INDEX, 0);
+    pll_stop_tap(dev, 0x02, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x0b, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "reads no clock at reset", 10, 0.0);
+    pll_stop_tap(dev, 0x0f, "counts PCICLK at reset", 5, bus_hz);
+    pll_stop_tap(dev, 0x10, "counts PCICLK at reset", 5, bus_hz);
+    pll_stop_tap(dev, 0x16, "counts PCICLK at reset", 5, bus_hz);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    check_true("pll stop: extended CRTC at reset runs at the bus clock",
+               clock_is(dev->svga.clock, (cpuclock * (double) (1ULL << 32)) / bus_hz));
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+
+    /* PPLL, XTALIN reference: M = 4, N = 4 runs the VCO at Xtalin. */
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 4);
+    pll_stop_tap(dev, 0x02, "at VCO / 2, M = 4, N = 4", 10, ref / 2.0);
+    pll_stop_tap(dev, 0x03, "at XTALIN / 4, M = 4", 10, ref / 4.0);
+    pll_stop_tap(dev, 0x05, "at the VCO, M = 4, N = 4", 10, ref);
+    pll_stop_tap(dev, 0x06, "at the VCO, M = 4, N = 4", 10, ref);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    pll_stop_tap(dev, 0x02, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops with PPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x06, "stops with PPLL M = 1", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 3);
+    pll_stop_tap(dev, 0x02, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x06, "stops with PPLL N = 3", 10, 0.0);
+    pll_stop_tap(dev, 0x03, "keeps running with PPLL N = 3", 10, ref / 4.0);
+    /* a stopped XPLL as the PPLL reference stops the PPLL taps too */
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 4);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1u << 8) | (4u << 16));
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV,
+           4 | (RAGE128_PPLL_REF_SRC_XPLL << RAGE128_PPLL_REF_DIV_SRC_SHIFT));
+    pll_stop_tap(dev, 0x03, "stops on a stopped XPLL reference", 10, 0.0);
+    pll_stop_tap(dev, 0x05, "stops on a stopped XPLL reference", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+
+    /* ECP and the extended CRTC on the PPLL. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PPLL | (1u << RAGE128_ECP_DIV_SHIFT));
+    pll_stop_tap(dev, 0x0a, "at the PPLL VCLK / 2", 10, ref / 2.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    pll_stop_tap(dev, 0x0a, "stops on a stopped PPLL VCLK", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, RAGE128_VCLK_SRC_PPLL);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, 100);
+    check_true("pll stop: extended CRTC on a stopped PPLL runs at the reference oscillator rate",
+               clock_is(dev->svga.clock, period));
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    check_true("pll stop: extended CRTC on a running PPLL runs at the VCO",
+               clock_is(dev->svga.clock, period / 25.0));
+
+    /* VGA scanout on a stopped PPLL keeps the core's clock. The sentinel
+       goes in after the divider write, which recalculates on its own. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    dev->svga.miscout = (uint8_t) (misc_save & ~0x0c);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 1);
+    dev->svga.clock = 12345.0;
+    svga_recalctimings(&dev->svga);
+    check_true("pll stop: VGA scanout on a stopped PPLL keeps the core clock",
+               dev->svga.clock == 12345.0);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, 4);
+    dev->svga.clock = 12345.0;
+    svga_recalctimings(&dev->svga);
+    check_true("pll stop: VGA scanout on a running PPLL takes the PPLL clock",
+               clock_is(dev->svga.clock, period / 25.0));
+    dev->svga.miscout = misc_save;
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+
+    /* XPLL and MPLL: M = 4, XPLL N = 2, MPLL N = 4 give XPllClk = Xtalin
+       and MPllClk = 2 Xtalin (PllClk = 2 N Xtalin / M). */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "at XPllClk", 10, ref);
+    pll_stop_tap(dev, 0x0c, "at XPllClk / 2", 10, ref / 2.0);
+    pll_stop_tap(dev, 0x13, "at MPllClk", 5, 2.0 * ref);
+    pll_stop_tap(dev, 0x14, "at MPllClk / 2", 10, ref);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 1 | (2u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0c, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "stops with X_MPLL M = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x14, "stops with X_MPLL M = 1", 10, 0.0);
+
+    /* XPLL N = 1: XPLL and every clock taken from it stop; MPLL runs. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (1u << 8) | (4u << 16));
+    pll_stop_tap(dev, 0x0b, "stops with XPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0c, "stops with XPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x13, "keeps running with XPLL N = 1", 5, 2.0 * ref);
+    for (uint32_t k = 1; k <= 4; k++) {
+        pll_wr(dev, RAGE128_PLL_XCLK_CNTL, k);
+        snprintf(what, sizeof(what), "XCLK_SRC_SEL %u stops with XPLL N = 1", k);
+        pll_stop_tap(dev, 0x0f, what, 10, 0.0);
+        pll_wr(dev, RAGE128_PLL_XCLK_CNTL, k << 4);
+        snprintf(what, sizeof(what), "YCLK_SRC_SEL %u stops with XPLL N = 1", k);
+        pll_stop_tap(dev, 0x10, what, 10, 0.0);
+    }
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 1);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 5);
+    pll_stop_tap(dev, 0x16, "MCLK on XCLK stops with XPLL N = 1", 10, 0.0);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, 0);
+
+    /* MPLL N = 1: MPLL, MCLK on it, and the MCLK taps stop; XPLL runs. */
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, 4 | (2u << 8) | (1u << 16));
+    pll_stop_tap(dev, 0x13, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x14, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x0b, "keeps running with MPLL N = 1", 10, ref);
+    for (uint32_t k = 1; k <= 4; k++) {
+        pll_wr(dev, RAGE128_PLL_MCLK_CNTL, k);
+        snprintf(what, sizeof(what), "MCLK_SRC_SEL %u stops with MPLL N = 1", k);
+        pll_stop_tap(dev, 0x16, what, 10, 0.0);
+    }
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 4 | (7u << 16)); /* FORCE_* on */
+    pll_stop_tap(dev, 0x17, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x18, "stops with MPLL N = 1", 10, 0.0);
+    pll_stop_tap(dev, 0x19, "stops with MPLL N = 1", 10, 0.0);
+
+    /* The 2D engine: on the reset MCLK (PCICLK) a 64 x 48 fill is busy
+       for 768 engine clocks, 115.2 harness cycles at 66.67 MHz; on MCLK
+       from a stopped MPLL it takes no time and still draws. */
+    flush_sync(dev);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 0);
+    wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
+    wr(dev, RAGE128_GEN_RESET_CNTL, 0);
+    tsc = 1000000;
+    wr(dev, RAGE128_DST_PITCH_OFFSET, po);
+    wr(dev, RAGE128_SRC_PITCH_OFFSET, po);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_DP_CNTL, 3);
+    check32("pll stop: fill on the reset MCLK reads busy at the start",
+            pll_stop_fill(dev), E918_BUSY | 0x40);
+    tsc += 200;
+    check32("pll stop: fill on the reset MCLK is done after its time",
+            e918_stat(dev), 0x40);
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, 1);
+    memset(d, 0, E918_PX * 64 * 4);
+    check32("pll stop: fill on a stopped MPLL MCLK reads idle at once",
+            pll_stop_fill(dev), 0x40);
+    flush_sync(dev);
+    check_true("pll stop: fill on a stopped MPLL MCLK still draws",
+               d[0] == 0x00918918u && d[47 * E918_PX + 63] == 0x00918918u);
+
+    pll_wr(dev, RAGE128_PLL_MCLK_CNTL, mc_save);
+    pll_wr(dev, RAGE128_PLL_XCLK_CNTL, xc_save);
+    pll_wr(dev, RAGE128_PLL_X_MPLL_REF_FB_DIV, xm_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_DIV_0, div_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_REF_DIV, ref_save);
+    pll_wr(dev, RAGE128_PLL_PPLL_CNTL, cntl_save);
+    pll_wr(dev, RAGE128_PLL_VCLK_ECP_CNTL, vclk_save);
+    dev->clock_cntl_index = idx_save;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    pll_wr(dev, RAGE128_PLL_TEST_CNTL, 1 << 9);
+    wr(dev, RAGE128_TEST_DEBUG_MUX, 0);
+    tsc = tsc_save;
+    (void) rd(dev, RAGE128_GUI_STAT);
+}
+
+/* ------------------------------------------------------------------ */
 /* The status registers follow the work the CCE holds, not its thread. */
 /* PM4_BUSY is the "State of PROMO_4 engine" and GUI_ACTIVE the OR of  */
 /* the busy bits (RRG: GUI_STAT, p. 3-244 / PDF 262). The executor     */
@@ -29876,8 +34710,12 @@ run_gpu2d_verify(void)
     /* on this device the GPU lane runs the brush-type paints through the 2D queues */
     vectors_brush_types(dev);
     vectors_brush_reg32(dev);
+    vectors_brush_reg8(dev);
+    vectors_brush_1008(dev);
     vectors_brush_903(dev);
     vectors_hostdata_904(dev);
+    vectors_hostdata_paint_1039(dev);
+    vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
     vectors_brush10_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
@@ -29893,6 +34731,7 @@ run_gpu2d_verify(void)
     vectors_scale_alpha_939(dev);
     vectors_fill_rows_929(dev);
     vectors_eng_time_918(dev);
+    vectors_pll_div_stop(dev);
     vectors_cce_status_follows_work(dev);
     if (gpu_lane)
         check_true("2d line: backend attached with the 2D oracle armed",
@@ -30748,6 +35587,11 @@ run_lanegap(void)
     vectors_scale_src_start_half_px(dev);
     vectors_ply_nextscan_height_dashes(dev);
     vectors_mono_stamp_leave_alone(dev);
+    vectors_hostdata_colors_only(dev);
+    vectors_hostrow_1047(dev);
+    vectors_hostrow_1055(dev);
+    vectors_hostdata_1056(dev);
+    vectors_hostdata_multi_char(dev);
     vectors_color_stamp_pattern(dev);
     vectors_scissor_signed(dev);
     vectors_negative_x_window(dev);
@@ -30772,12 +35616,17 @@ run_lanegap(void)
     vectors_ov0_gfx_key_32bpp(dev);
     vectors_ov0_vblank_commit(dev);
     vectors_ov0_flip_at_vblank(dev);
+    vectors_ov0_deinterlace(dev);
     vectors_ov0_pitch_field(dev);
+    vectors_ov0_tiled(dev);
+    vectors_ov0_filter(dev);
+    vectors_ov0_subpic_ecp(dev);
     vectors_ov0_window_fields(dev);
     vectors_ov0_crop_start(dev);
     vectors_ov0_v_accum_floor(dev);
     vectors_ov0_src_span_wrap(dev);
     vectors_ov0_src_wrap_bounds(dev);
+    vectors_ov0_packed_last_pair(dev);
     vectors_ov0_read_wrap(dev);
     vectors_lanegap_ov0_content(dev);
     vectors_ov0_interlace_vdda(dev);
@@ -32054,6 +36903,136 @@ run_dst_1555_4444(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* PLANE_3D_MASK_C and DP_WRITE_MASK. The guide describes the 3D mask as
+   the value that "would be written into DP_WRITE_MASK" (RRG:
+   PLANE_3D_MASK_C, p. 3-260 / PDF 278). The model follows that sentence
+   in one direction only: a 3D-mask write also loads the 2D write mask,
+   and a DP_WRITE_MASK write leaves the 3D mask alone. Legs:
+   1. 3D mask 0x00ffffff, then a 32 bpp solid fill of 0x12345678 over
+      0xaabbccdd with DP_GUI_MASTER_CNTL GMC_WR_MSK_DIS (bit 30) clear: the
+      fill keeps the top byte, 0xaa345678, the depth-only clear an OpenGL
+      driver runs on a 32-bit depth buffer with stencil in the top byte.
+      DP_WRITE_MASK reads back the 3D-mask value.
+   2. 3D mask 0xffffffff, then DP_WRITE_MASK 0x0000ffff, then a 32 bpp
+      flat triangle: every byte of the pixel is written.
+   3. DP_WRITE_MASK 0xff000000, then an ARGB1555 flat triangle: the
+      16-bit cell is written in full.
+   Under R128_JIT=verify and R128_GPU=verify the triangle legs must reach
+   the compiled rows and the GPU segments and match the interpreter. */
+#define PMA_PIX32(x, y) (*(uint32_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 4])
+
+static void
+pma_draw32(rage128_t *dev, uint32_t argb)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * 4; i++)
+        PMA_PIX32(i, 0) = 0xaabbccddu;
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = argb;
+    }
+    v[0].x = 0.0f;  v[0].y = 0.0f;
+    v[1].x = 64.0f; v[1].y = 0.0f;
+    v[2].x = 0.0f;  v[2].y = 4.0f;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+static void
+vectors_plane_mask_alias(rage128_t *dev)
+{
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int      jv = rage128_jit_verify_mode(dev);
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    x64l_context(dev);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+
+    /* 1: the 3D-mask write reaches the 2D engine */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x00ffffff);
+    check32("plane-mask-alias: PLANE_3D_MASK_C write loads DP_WRITE_MASK",
+            rd(dev, RAGE128_DP_WRITE_MASK), 0x00ffffff);
+    check32("plane-mask-alias: PLANE_3D_MASK_C reads back",
+            rd(dev, RAGE128_PLANE_3D_MASK_C), 0x00ffffff);
+    PMA_PIX32(0, 8) = 0xaabbccddu;
+    PMA_PIX32(1, 8) = 0xaabbccddu;
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+       0x00000003u | (13u << 4) | (6u << 8) | (0xf0u << 16) | (1u << 28) | (1u << 29));
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, 0x12345678);
+    wr(dev, RAGE128_DST_OFFSET, X64L_A);
+    wr(dev, RAGE128_DST_PITCH, 8);
+    wr(dev, RAGE128_DST_X, 0);
+    wr(dev, RAGE128_DST_Y, 8);
+    wr(dev, RAGE128_DST_WIDTH_HEIGHT, (1u << 16) | 1u);
+    flush_sync(dev);
+    printf("plane-mask-alias: fill under 3D mask 00ffffff = %08x\n", PMA_PIX32(0, 8));
+    check32("plane-mask-alias: 32 bpp fill keeps the masked top byte", PMA_PIX32(0, 8), 0xaa345678);
+    check32("plane-mask-alias: fill width", PMA_PIX32(1, 8), 0xaabbccdd);
+
+    /* 2: a DP_WRITE_MASK write does not reach the 3D mask */
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0x0000ffff);
+    check32("plane-mask-alias: DP_WRITE_MASK write leaves PLANE_3D_MASK_C",
+            rd(dev, RAGE128_PLANE_3D_MASK_C), 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    pma_draw32(dev, 0x80402010u);
+    printf("plane-mask-alias: 32 bpp 3D pixel under DP_WRITE_MASK 0000ffff = %08x\n",
+           PMA_PIX32(0, 0));
+    check32("plane-mask-alias: 32 bpp 3D pixel ignores DP_WRITE_MASK", PMA_PIX32(0, 0), 0x80402010u);
+    check32("plane-mask-alias: 32 bpp 3D pixel ignores DP_WRITE_MASK (x 40)", PMA_PIX32(40, 0), 0x80402010u);
+
+    /* 3: a 16 bpp 3D draw under a DP_WRITE_MASK that covers no 16-bit plane */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xff000000);
+    wr(dev, 0x16c4, 0x00000003);
+    dfmt_draw(dev, 0, 0x87878787u);
+    printf("plane-mask-alias: 1555 3D pixel under DP_WRITE_MASK ff000000 = %04x want %04x\n",
+           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, 0));
+    check32("plane-mask-alias: 16 bpp 3D pixel ignores DP_WRITE_MASK", DI_PIX(0, 0),
+            dfmt_cell(3, 0x87878787u, 0));
+    check32("plane-mask-alias: DP_WRITE_MASK keeps its own value",
+            rd(dev, RAGE128_DP_WRITE_MASK), 0xff000000);
+
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("plane-mask-alias JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("plane-mask-alias legs reach compiled rows", jr1 > jr0);
+        check_true("plane-mask-alias JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("plane-mask-alias GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("plane-mask-alias legs reach GPU segments", gs1 > gs0);
+        check_true("plane-mask-alias GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP plane-mask-alias GPU: verify backend unavailable\n");
+}
+#undef PMA_PIX32
+
+static void
+run_plane_mask_alias(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_plane_mask_alias(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
 /* Table fog with the depth test off. MISC_3D_STATE_CNTL_REG FOG_TABLE_EN
    (bit 14) under TEX_CNTL_C FOG_EN (bit 7) takes the fog factor from the
    256-entry table indexed by the pixel's interpolated z (SDK: Setting
@@ -32353,6 +37332,48 @@ run_stipple_fast(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* Board identity of the All-In-Wonder 128 PCI against the two standard
+   boards: device id, BIOS image, reference oscillator and the video
+   input flag. */
+static void
+run_pci_aiw128(void)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = 32;
+    dev = rage128_init(&ati_aiw128_pci_device);
+    /* AGP_PLL_CNTL resets per chip: 0x0c770000 on the GL (no X4 clock
+       skew field, APLL_PUMP_GAIN 2), 0x7a770000 on the Pro. */
+    check32("pci-aiw128: AGP_PLL_CNTL reset 0x0c770000 (GL)",
+            pll_rd(dev, RAGE128_PLL_AGP_PLL_CNTL), 0x0c770000);
+    check32("pci-aiw128: vendor/device 1002:5245", pci_rd32(0x00), 0x52451002);
+    vectors_pci_func_absent(dev, "AIW 128 PCI");
+    check_true("pci-aiw128: loads the AIW BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_AIW));
+    check32("pci-aiw128: XTALIN 28.64 MHz", (uint32_t) dev->ref_freq_hz, 28640000);
+    check32("pci-aiw128: no AGP capability, CAP_PTR = PMI", pci_rd8(0x34), RAGE128_AGP_NEXT_PTR);
+    check32("pci-aiw128: CONFIG_CNTL rev (RE=3)",
+            rd(dev, RAGE128_CONFIG_CNTL) & 0x000f0000, 0x00030000);
+    check_true("pci-aiw128: PCI board flagged as video input",
+               (ati_aiw128_pci_device.flags & (DEVICE_PCI | DEVICE_VIDEO_IN | DEVICE_AGP))
+                   == (DEVICE_PCI | DEVICE_VIDEO_IN));
+    close_dev(dev);
+
+    dev = rage128_init(&ati_xpert128_pci_device);
+    check_true("pci-aiw128: XPERT 128 keeps its BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_PCI));
+    check32("pci-aiw128: XPERT 128 keeps XTALIN 29.50 MHz", (uint32_t) dev->ref_freq_hz, 29500000);
+    check_true("pci-aiw128: XPERT 128 not a video input card",
+               !(ati_xpert128_pci_device.flags & DEVICE_VIDEO_IN));
+    close_dev(dev);
+
+    dev = rage128_init(&ati_rage128_pro_device);
+    check_true("pci-aiw128: AGP board keeps its BIOS image",
+               harness_rom_fn && !strcmp(harness_rom_fn, RAGE128_ROM_PATH_AGP));
+    check32("pci-aiw128: AGP board keeps XTALIN 27.00 MHz", (uint32_t) dev->ref_freq_hz, 27000000);
+    close_dev(dev);
+}
+
 static void
 run_pci_variant(void)
 {
@@ -32360,8 +37381,8 @@ run_pci_variant(void)
 
     dev = rage128_init(&ati_xpert128_pci_device);
     vectors_pci_config(dev, 0);
-    check32("pci-variant: MEM_ADDR_CONFIG 64-bit strap",
-            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x0002002c);
+    check32("pci-variant: MEM_ADDR_CONFIG 128-bit 32MB sizer row",
+            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x0003012c);
     check32("pci-variant: CONFIG_CNTL rev (RE=3)",
             rd(dev, RAGE128_CONFIG_CNTL) & 0x000f0000, 0x00030000);
     /* GCS Table 4-8 mode 1 (refclk, BUS_CLK_SEL 1, BUSTYPE 00) + ADDIN_CARD. */
@@ -32393,6 +37414,15 @@ run_pci_variant(void)
     vectors_gpu_tiled_fill(dev);
     vectors_stage_arena(dev);
     close_dev(dev);
+
+    /* With 16 MB fitted, the modeled PCI video BIOS memory sizer
+       settles on its first 16 MB row, still 128-bit. */
+    harness_cfg_memory_mb = 16;
+    dev                   = rage128_init(&ati_xpert128_pci_device);
+    check32("pci-variant: MEM_ADDR_CONFIG 128-bit 16MB sizer row",
+            rd(dev, RAGE128_MEM_ADDR_CONFIG), 0x00020102);
+    close_dev(dev);
+    harness_cfg_memory_mb = 32;
 }
 
 /* Inline CPU draws and the emulation speed window. The controlled host
@@ -33082,6 +38112,73 @@ run_tex_keep(void)
     vectors_tex_keep(dev);
     close_dev(dev);
 }
+
+/* Unit tex-keep-wrap: a draw whose color target runs past the end of
+   local memory wraps onto its bottom, through vram_mask, and a level
+   kept there for the batch must end at the next capture. The target is
+   64x64 ARGB8888 at 0x01fff000 on a 32 MB card: rows 0-15 fill the last
+   4 KB and rows 16-63 land on [0, 0x3000), over a tiled level kept at
+   card offset 0. Serial CPU lane, the one that keeps levels. */
+#define TKW_TGT 0x01fff000u
+
+static void
+vectors_tex_keep_wrap(rage128_t *dev)
+{
+    static rage128_raster_state_t rs, rs2;
+    uint32_t                      t59 = tl_off(5 * 4, 9, 256);
+
+    check32("tex keep wrap: setup: 32 MB of local memory", dev->vram_mask + 1u, 0x02000000u);
+    atomic_store(&rage128_harness_idle_hook, tk_idle_hook);
+    for (uint32_t i = 0; i < 16384; i += 4)
+        *(uint32_t *) &dev->svga.vram[TK_WRAP + i] = 0xff445566u;
+    tk_begin(dev);
+    tk_seed(dev, 0, 0);
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | (2u << 30));
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    check_true("tex keep wrap: control: the level at offset 0 is staged",
+               rs.prim_stage_off[0] != R128_TEX_STAGE_NONE);
+    check32("tex keep wrap: control: the draw samples it", TK_PIX(5, 9), TK_TEXEL(5, 9));
+    /* the wrapping draw samples a solid texture */
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), TK_WRAP | (2u << 30));
+    tk_wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (TKW_TGT >> 5));
+    tk_draw(dev, &rs2, 0xffffffff, 1);
+    tk_wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (HZ_A >> 5));
+    tk_wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | (2u << 30));
+    check32("tex keep wrap: control: row 0 of the target is at the top of memory",
+            *(uint32_t *) &dev->svga.vram[TKW_TGT], 0xff445566u);
+    check32("tex keep wrap: control: the wrapped rows rendered over the level",
+            *(uint32_t *) &dev->svga.vram[t59], 0xff445566u);
+    tk_target(dev);
+    tk_draw(dev, &rs, 0xffffffff, 0);
+    check32("tex keep wrap: the next draw samples the rendered texels", TK_PIX(5, 9),
+            0xff445566u);
+    tk_end();
+    atomic_store(&rage128_harness_idle_hook, NULL);
+}
+
+static void
+run_tex_keep_wrap(void)
+{
+    rage128_t  *dev;
+    const char *genv = getenv("R128_GPU");
+    char        gprev[32] = "";
+
+    if (genv)
+        snprintf(gprev, sizeof(gprev), "%s", genv);
+    setenv("R128_GPU", "0", 1);
+    harness_cfg_memory_mb      = 32;
+    harness_cfg_render_threads = 1;
+    dev = rage128_init(&ati_rage128_pro_device);
+    if (genv)
+        setenv("R128_GPU", gprev, 1);
+    else
+        unsetenv("R128_GPU");
+    vectors_tex_keep_wrap(dev);
+    close_dev(dev);
+}
+
+#undef TKW_TGT
 
 /* ------------------------------------------------------------------ */
 /* Unit tex-batch: a draw issued after new texels reach its texture's  */
@@ -33890,15 +38987,144 @@ run_tex_cache_store(void)
     close_dev(dev);
 }
 
+/* Unit tex-cache-wrap: with a GPU backend, a draw whose color target
+   runs past the end of local memory wraps onto its bottom through the
+   VRAM mask, and a level cached from the bytes it renders there must
+   end. Two cards: on a 32 MB card the target is 64x64 ARGB8888 at
+   0x01fff000, where the extent is clamped at the end of memory; on a
+   16 MB card it is at 0x00fff000, where the extent runs past the end
+   unclamped. Either way rows 16-63 land on [0, 0x3000), over the
+   watched texel at source byte 0x1234 of a 64x64 ARGB8888 level at card
+   offset 0, which is tiled: PRIM_TEX_0_OFFSET_C bits [31:30] (TEX_0_TILE)
+   hold 2. Draw 1 caches the level, draw 2 renders the new color through
+   the wrapping target, draw 3 samples the watched texel. With a real
+   backend the draws are submitted; with the fabricated one they are
+   captured only, and the rendered bytes are written straight into
+   memory, with no store marks, in their place. Under R128_GPU=verify
+   the interpreter's check of the GPU segment reports every byte the
+   wrapping draw stores, and that report ends every cached level by
+   itself, so there the real rows pass with or without the dirty marking
+   under test; they decide it in the plain GPU lane (R128_GPU=1), and
+   the fabricated rows in the CPU lanes. */
+#define CW_SOLID 0x00500000u /* a level of the new color, for draw 2 */
+#define CW_TILE  (2u << 30)  /* TEX_0_TILE = 2: the level is tiled */
+
+static void
+cw_leg(rage128_t *dev, int real, int mb, uint32_t tgt)
+{
+    const char *ln = real ? "real" : "fab";
+    uint32_t    off1, off3;
+    char        nm[200];
+
+    cs_len = CS_LEN;
+    cs_pb  = 256u;
+    cs_w   = 64u;
+    if (real)
+        flush_sync(dev);
+    for (uint32_t i = 0; i < CS_LEN; i += 4) {
+        *(uint32_t *) &dev->svga.vram[HZ_A + i] = HZ_MARK;
+        rage128_lfb_writel(dev->lfb_base + i, CS_OLD, dev);
+        rage128_lfb_writel(dev->lfb_base + CW_SOLID + i, CS_NEW, dev);
+    }
+    cs_regs(dev, 0u | CW_TILE, 0x10u);
+    if (real) {
+        drain_sync(dev);
+        flush_sync(dev);
+    }
+    cs_locate(dev, 0, CS_A);
+    memset(&cs_hk, 0, sizeof(cs_hk));
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: memory size", mb, ln);
+    check32(nm, dev->vram_mask + 1u, (uint32_t) mb << 20);
+    off1 = cs_draw(dev, 0.0f, 4.0f, real);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: draw 1 stages the level", mb, ln);
+    check_true(nm, off1 != R128_TEX_STAGE_NONE);
+
+    wr_nomark(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CW_SOLID | CW_TILE);
+    wr_nomark(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (tgt >> 5));
+    cs_draw(dev, 0.0f, 64.0f, real);
+    if (!real)
+        for (uint32_t i = 0; i < 0x3000u; i += 4)
+            *(uint32_t *) &dev->svga.vram[i] = CS_NEW;
+    wr_nomark(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000u | (HZ_A >> 5));
+    wr_nomark(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0u | CW_TILE);
+
+    /* no flush between draws 2 and 3: they are one batch */
+    off3 = cs_draw(dev, 8.0f, 14.0f, real);
+    if (real)
+        flush_sync_nomark(dev);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): control: the wrapped rows reach the texel",
+             mb, ln);
+    check32(nm, *(uint32_t *) &dev->svga.vram[CS_A], CS_NEW);
+    snprintf(nm, sizeof(nm), "tex cache wrap %d MB (%s): the level draw 3 samples equals memory",
+             mb, ln);
+    check32(nm, cs_diff(dev, 0, off3), 0);
+    if (real) {
+        snprintf(nm, sizeof(nm), "tex cache wrap %d MB (real): draw 3 shows the rendered texel", mb);
+        check32(nm, *(uint32_t *) &dev->svga.vram[HZ_A + (9 * 64 + 2) * 4], CS_NEW);
+        flush_sync(dev);
+        wr(dev, RAGE128_TEX_CNTL_C, 0x00000000);
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0);
+        wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00000000);
+        flush_sync(dev);
+    } else
+        rage128_gpu_cpu_barrier(dev, 0, CS_LEN, 1); /* end the cached level */
+}
+
+static void
+cw_card(int mb, uint32_t tgt)
+{
+    rage128_t *dev;
+
+    harness_cfg_memory_mb = mb;
+    dev                   = rage128_init(&ati_rage128_pro_device);
+    harness_ram_alloc();
+    cs_regs(dev, 0u | CW_TILE, 0x10u); /* a GUI register write starts a deferred backend */
+    if (dev->gpu)
+        cw_leg(dev, 1, mb, tgt);
+    else if (!harness_gpu_available())
+        printf("SKIP tex cache wrap: built without Vulkan headers\n");
+    else {
+        void *fab, *old_raster = dev->raster;
+
+        flush_sync(dev);
+        cs_regs(dev, 0u | CW_TILE, 0x10u);
+        dev->raster = NULL;
+        rage128_raster_state_capture(dev, &cs_rs); /* pre-size the arena */
+        fab = harness_gpu_fab_alloc();
+        fab_in(dev, fab);
+        cw_leg(dev, 0, mb, tgt);
+        fab_out(dev);
+        harness_gpu_fab_free(fab);
+        dev->raster = old_raster;
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), 0);
+        flush_sync(dev);
+    }
+    close_dev(dev);
+}
+
+static void
+run_tex_cache_wrap(void)
+{
+    int mb_saved = harness_cfg_memory_mb;
+
+    cw_card(32, 0x01fff000u);
+    cw_card(16, 0x00fff000u);
+    harness_cfg_memory_mb = mb_saved;
+}
+
+#undef CW_SOLID
+#undef CW_TILE
+
 /* ------------------------------------------------------------------ */
 /* Unit lfb-marks: the store marks of a word or dword aperture store.  */
-/* After its bytes, every store into local memory sets changedvram of  */
-/* the page it starts in, and for every page it touches the 64 KB      */
-/* piece mark and then the any-mark of the levels the CPU lanes keep,  */
-/* the 4 KB page mark of the levels cached with a GPU backend, and the */
-/* host-newer page mark of the GPU mirror. The submit thread clears    */
-/* those marks as it copies, so a store that lands after a clear has   */
-/* to set them again even where an earlier store had set them already. */
+/* After its bytes, every store into local memory sets, for every page */
+/* it touches, changedvram, the 64 KB piece mark and then the any-mark */
+/* of the levels the CPU lanes keep, the 4 KB page mark of the levels  */
+/* cached with a GPU backend, and the host-newer page mark of the GPU  */
+/* mirror. The submit thread clears those marks as it copies, so a     */
+/* store that lands after a clear has to set them again even where an  */
+/* earlier store had set them already.                                 */
 /* Each leg stores once to mark the page, clears the marks on one      */
 /* thread, then stores into the same bytes on the other thread, both   */
 /* ways round. The thread join orders each clear before the next      */
@@ -34013,10 +39239,8 @@ lm_check(rage128_t *dev, const char *leg, const lm_job_t *j, int cst)
     snprintf(name, sizeof(name), "lfb marks: %s: kept-level any-mark set", leg);
     check32(name, atomic_load(&ts->keep_any), 1);
     for (uint32_t p = j->off >> 12; p <= (j->off + j->len - 1u) >> 12; p++) {
-        if (p == j->off >> 12) {
-            snprintf(name, sizeof(name), "lfb marks: %s: page %05x changedvram set", leg, p);
-            check32(name, dev->svga.changedvram[p], LM_CFC);
-        }
+        snprintf(name, sizeof(name), "lfb marks: %s: page %05x changedvram set", leg, p);
+        check32(name, dev->svga.changedvram[p], LM_CFC);
         snprintf(name, sizeof(name), "lfb marks: %s: page %05x kept-level piece mark set", leg, p);
         check32(name, atomic_load(&ts->keep_pg[p >> (R128_TEX_KEEP_SHIFT - 12)]), 1);
         snprintf(name, sizeof(name), "lfb marks: %s: page %05x host-newer mark set", leg, p);
@@ -34200,13 +39424,15 @@ run_lfb_marks(void)
 
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
-    "agp-16mb", "pci-xpert128", "pci-variant", "monid-mask", "amcgpio",
-    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vga-decode", "lanegap", "lanegap-16mb",
+    "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
+    "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "aiw-board", "vga-decode", "lanegap",
+    "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
-    "sec-persp", "sec-only", "dst-1555-4444", "zoff-tfog",
+    "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
-    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks"
+    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
+    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
 };
 static char *selected_units;
 
@@ -34893,6 +40119,8 @@ main(int argc, char **argv)
         run_cpu_walk_hold();
     if (unit_selected("agp-oracle"))
         run_agp_32mb_threaded();
+    if (unit_selected("pci-aiw128"))
+        run_pci_aiw128();
     if (unit_selected("pci-variant"))
         run_pci_variant();
     if (unit_selected("monid-mask"))
@@ -34901,12 +40129,18 @@ main(int argc, char **argv)
         run_amcgpio();
     if (unit_selected("maxx"))
         run_maxx();
+    if (unit_selected("maxx-secondary"))
+        run_maxx_secondary();
     if (unit_selected("ddc-edid"))
         run_ddc_edid();
     if (unit_selected("i2c-hw"))
         run_i2c909();
     if (unit_selected("bm-vip"))
         run_bm910();
+    if (unit_selected("vcap"))
+        run_vcap();
+    if (unit_selected("aiw-board"))
+        run_aiw();
     if (unit_selected("vga-decode"))
         run_vga_decode();
     if (unit_selected("lanegap"))
@@ -34937,16 +40171,22 @@ main(int argc, char **argv)
         run_sec_only(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("dst-1555-4444"))
         run_dst_1555_4444(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("plane-mask-alias"))
+        run_plane_mask_alias(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("zoff-tfog"))
         run_zoff_tfog(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("stipple-fast"))
         run_stipple_fast(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("tex-keep"))
         run_tex_keep();
+    if (unit_selected("tex-keep-wrap"))
+        run_tex_keep_wrap();
     if (unit_selected("tex-batch"))
         run_tex_batch();
     if (unit_selected("tex-cache-store"))
         run_tex_cache_store();
+    if (unit_selected("tex-cache-wrap"))
+        run_tex_cache_wrap();
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
     if (getenv("R128_LANEGAP"))

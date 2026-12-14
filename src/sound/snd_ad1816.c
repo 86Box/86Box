@@ -109,6 +109,10 @@ typedef struct ad1816_t {
     uint32_t rec_dma_data;
     int16_t buffer[SOUNDBUFLEN * 2];
     int pos;
+
+    const int *clock;
+    void      *src_snd;
+    void      *line_mon; /* the mixers playing the line in */
     uint8_t playback_pos : 2;
     uint8_t rec_pos : 2;
     uint8_t enable;
@@ -154,6 +158,11 @@ typedef struct ad1816_t {
 
 static double ad1816_input_gain_vols_4bits[16];
 
+/* Master Volume Attenuation (indirect register 14) holds a 5-bit field per
+   channel whose LSB is -1.5 dB, so all 32 codes are distinct levels from
+   0 dB down to -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34,
+   and the master volume step size in the specifications, p. 4). The full
+   field indexes the gain table. */
 static void
 ad1816_update_mastervol(void *priv)
 {
@@ -162,12 +171,12 @@ ad1816_update_mastervol(void *priv)
     if (ad1816->iregs[14] & 0x8000)
         ad1816->master_l = 0;
     else
-        ad1816->master_l = ad1816_vols_5bits[((ad1816->iregs[14] >> 8) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_l = ad1816_vols_5bits[(ad1816->iregs[14] >> 8) & 0x1f] / 65536.0;
 
     if (ad1816->iregs[14] & 0x0080)
         ad1816->master_r = 0;
     else
-        ad1816->master_r = ad1816_vols_5bits[((ad1816->iregs[14]) & 0x1f) >> 1] / 65536.0;
+        ad1816->master_r = ad1816_vols_5bits[ad1816->iregs[14] & 0x1f] / 65536.0;
 }
 
 void
@@ -184,14 +193,33 @@ ad1816_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* Line In into the output mix, following the mixer CD audio follows: with
+   the codec enabled its Line gain (18) and master (14), else the SB Pro
+   mixer's line volume (2Eh) and master. */
+static void
+ad1816_line_gain(void *priv, double *l, double *r)
+{
+    ad1816_t *ad1816 = (ad1816_t *) priv;
+
+    if (!ad1816->codec_enable) {
+        sb_line_gain_sbpro(ad1816->sb, l, r);
+        return;
+    }
+
+    ad1816_update_mastervol(ad1816);
+    *l = (ad1816->iregs[18] & 0x8000) ? 0.0 : ((ad1816_vols_5bits_aux_gain[(ad1816->iregs[18] >> 8) & 0x1f] / 65536.0) * ad1816->master_l);
+    *r = (ad1816->iregs[18] & 0x0080) ? 0.0 : ((ad1816_vols_5bits_aux_gain[ad1816->iregs[18] & 0x1f] / 65536.0) * ad1816->master_r);
+}
+
 static void
 ad1816_filter_opl(void *priv, double *out_l, double *out_r)
 {
     ad1816_t *ad1816 = (ad1816_t *) priv;
 
     ad1816_update_mastervol(ad1816);
-    *out_l *= ad1816->fm_vol_l;
-    *out_r *= ad1816->fm_vol_r;
+    /* The FM attenuation is a 16.16 fixed-point factor, 65536 = 0 dB. */
+    *out_l *= ad1816->fm_vol_l / 65536.0;
+    *out_r *= ad1816->fm_vol_r / 65536.0;
     *out_l *= ad1816->master_l;
     *out_r *= ad1816->master_r;
 
@@ -200,7 +228,9 @@ ad1816_filter_opl(void *priv, double *out_l, double *out_r)
 void
 ad1816_update(ad1816_t *ad1816)
 {
-    for (; ad1816->pos < sound_pos_global; ad1816->pos++) {
+    const int clk = SOUND_CLOCK(ad1816->clock, sound_pos_global);
+
+    for (; ad1816->pos < clk; ad1816->pos++) {
         ad1816->buffer[ad1816->pos * 2]     = ad1816->out_l;
         ad1816->buffer[ad1816->pos * 2 + 1] = ad1816->out_r;
     }
@@ -589,15 +619,18 @@ ad1816_poll(void *priv)
             default:
                 break;
         }
+        /* Voice Attenuation (indirect register 4): the full 6-bit field
+           indexes the 1.5 dB-per-code table (AD1816A SoundPort Controller
+           data sheet, p. 32). */
         if (ad1816->iregs[4] & 0x8000)
             ad1816->out_l = 0;
         else
-            ad1816->out_l = (int16_t) ((ad1816->out_l * ad1816_vols_6bits[((ad1816->iregs[4] >> 8) & 0x3f) >> 1]) >> 16);
+            ad1816->out_l = (int16_t) ((ad1816->out_l * ad1816_vols_6bits[(ad1816->iregs[4] >> 8) & 0x3f]) >> 16);
 
         if (ad1816->iregs[4] & 0x0080)
             ad1816->out_r = 0;
         else
-            ad1816->out_r = (int16_t) ((ad1816->out_r * ad1816_vols_6bits[(ad1816->iregs[4] & 0x3f) >> 1]) >> 16);
+            ad1816->out_r = (int16_t) ((ad1816->out_r * ad1816_vols_6bits[ad1816->iregs[4] & 0x3f]) >> 16);
 
         if (ad1816->count < 0) {
             ad1816->count     = ad1816->iregs[8];
@@ -658,12 +691,12 @@ ad1816_record_aa_step(ad1816_t *ad1816, int ch, double x)
 }
 
 static void
-ad1816_put_buffer(int16_t *buffer, int len, void *priv)
+ad1816_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
 {
     ad1816_t                *ad1816 = (ad1816_t *) priv;
 
     /* divisor is rate capture device opened at*/
-    const int cap_rate = al_capture_get_rate();
+    const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     const int rate     = ad1816->rec_freq;
 
@@ -715,11 +748,11 @@ ad1816_put_buffer(int16_t *buffer, int len, void *priv)
     sel_r_liner = (((ad1816->iregs[20] & 0x70) == 0x00) ? 1 : 0);
 
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) buffer[c];
-        const int32_t cap_r = (int32_t) buffer[c + 1];
+        const int32_t cap_l = (int32_t) line[c];
+        const int32_t cap_r = (int32_t) line[c + 1];
 
-        /* mic is the mono sum of line-in. truncating division for dc symmetry */
-        const int32_t mic = (cap_l + cap_r) / 2;
+        /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
+        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel);
         int32_t mix_r = (mic * sel_r_mic) + (cap_r * sel_r_liner);
@@ -785,7 +818,7 @@ ad1816_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
     ad1816_update_mastervol(ad1816);
     ad1816_update(ad1816);
-    for (uint16_t c = 0; c < len * 2; c++) {
+    for (uint16_t c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -834,6 +867,10 @@ ad1816_updatefreq(ad1816_t *ad1816)
 
     ad1816->freq        = (int) trunc(freq);
     ad1816->timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1816->freq));
+
+    /* Drivers set the rate before they start playback, so that the source
+       runs at it from the first sample on. */
+    sound_source_set_rate(ad1816->src_snd, (double) ad1816->freq);
 
     ad1816_log(ad1816->log, "AD1816: Frequency set to %f\n", freq);
 }
@@ -886,24 +923,17 @@ ad1816_reg_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 5: /* FM Attenuation */
                     ad1816->iregs[5] = ((val << 8) | ad1816->regs[2]);
-                    /* FM has distortion problems at the highest volume setting and the Win95 driver only uses the upper
-                       16 values, currently needs a small hack to use lower volumes if the FM mixer is set too high */
+                    /* The full 6-bit field indexes the 1.5 dB-per-code
+                       table, 0 dB to -94.5 dB (AD1816A SoundPort Controller
+                       data sheet, p. 32). */
                     if (ad1816->iregs[5] & 0x8000)
                         ad1816->fm_vol_l = 0;
-                    else {
-                        if (((ad1816->iregs[5] >> 8) & 0x3F) <= 0x0F)
-                            ad1816->fm_vol_l = ad1816_vols_6bits[((ad1816->iregs[5] >> 8) & 0x3f) + 0x10];
-                        else
-                            ad1816->fm_vol_l = ad1816_vols_6bits[((ad1816->iregs[5] >> 8) & 0x3f)];
-                    }
+                    else
+                        ad1816->fm_vol_l = ad1816_vols_6bits[(ad1816->iregs[5] >> 8) & 0x3f];
                     if (ad1816->iregs[5] & 0x0080)
                         ad1816->fm_vol_r = 0;
-                    else {
-                        if ((ad1816->iregs[5] & 0x3F) <= 0x0F)
-                            ad1816->fm_vol_r = ad1816_vols_6bits[(ad1816->iregs[5] & 0x3f) + 0x10];
-                        else
-                            ad1816->fm_vol_r = ad1816_vols_6bits[(ad1816->iregs[5] & 0x3f)];
-                    }
+                    else
+                        ad1816->fm_vol_r = ad1816_vols_6bits[ad1816->iregs[5] & 0x3f];
                     break;
                 case 6: /* I2S(1) Attenuation */
                     ad1816->iregs[6] = ((val << 8) | ad1816->regs[2]);
@@ -1292,14 +1322,22 @@ ad1816_init(UNUSED(const device_t *info))
 
     io_sethandler(ad1816->cur_sb_addr + 4, 0x0002, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, ad1816->sb);
 
-    sound_add_handler(ad1816_get_buffer, ad1816);
-    sound_add_handler(ad1816_get_sbpro_buffer, ad1816);
-    sound_in_add_handler(ad1816_put_buffer, ad1816);
+    ad1816->src_snd         = sound_source_add_stream(I_NORMAL, ad1816_get_buffer, ad1816);
+    sound_source_set_label(ad1816->src_snd, "WSS");
+    ad1816->clock           = sound_source_get_pos_ptr(ad1816->src_snd);
+    sound_source_set_rate(ad1816->src_snd, (double) ad1816->freq);
+    ad1816->sb->src_snd     = sound_source_add_stream(I_NORMAL, ad1816_get_sbpro_buffer, ad1816);
+    sound_source_set_label(ad1816->sb->src_snd, "Sound Blaster");
+    ad1816->sb->dsp.clock   = sound_source_get_pos_ptr(ad1816->sb->src_snd);
+    sound_in_add_split_handler(ad1816_put_buffer, ad1816);
     sound_in_start_input();
-    music_add_handler(sb_get_music_buffer_sbpro, ad1816->sb);
+    ad1816->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, ad1816->sb);
+    if (ad1816->sb->opl.set_clock != NULL)
+        ad1816->sb->opl.set_clock(ad1816->sb->opl.priv, sound_source_get_pos_ptr(ad1816->sb->src_music));
 
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, ad1816->sb); /* Default SBPro mode CD audio filter */
+    ad1816->line_mon = sound_line_monitor_add(ad1816_line_gain, ad1816);
 
     ad1816->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(ad1816->mpu, ad1816->cur_mpu_addr, ad1816->cur_mpu_irq, M_UART, device_get_config_int("receive_input401"));
@@ -1329,76 +1367,50 @@ ad1816_init(UNUSED(const device_t *info))
     timer_add(&ad1816->ad1816_irq_timer, ad1816_irq_poll, ad1816, 0);
 
     /* Calculate attenuation values for both the 6-bit and 5-bit volume controls */
+    /* Voice and FM attenuation: code c attenuates by 1.5 dB per step, so
+       the linear amplitude factor is 10^(-1.5 * c / 20); code 63 is
+       -94.5 dB (AD1816A SoundPort Controller data sheet, p. 32). */
     for (c = 0; c < 64; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
-        if (c & 0x20)
-            attenuation -= 48.0;
+        attenuation = -1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_6bits[c] = (int) (attenuation * 65536);
     }
 
+    /* Master volume: code c attenuates the output by 1.5 dB per step, so
+       the linear amplitude factor is 10^(-1.5 * c / 20); code 31 is
+       -46.5 dB (AD1816A SoundPort Controller data sheet, p. 34). */
     for (c = 0; c < 32; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
+        attenuation = -1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_5bits[c] = (attenuation * 65536);
     }
 
+    /* CD and Line gain/attenuation: code 0 is +12 dB and each step is
+       -1.5 dB, so code 8 is 0 dB and code 31 is -34.5 dB; the factor is
+       the amplitude 10^(dB / 20) (AD1816A SoundPort Controller data sheet,
+       p. 34). */
     for (c = 0; c < 32; c++) {
-        attenuation = 12.0;
-        if (c & 0x01)
-            attenuation -= 1.5;
-        if (c & 0x02)
-            attenuation -= 3.0;
-        if (c & 0x04)
-            attenuation -= 6.0;
-        if (c & 0x08)
-            attenuation -= 12.0;
-        if (c & 0x10)
-            attenuation -= 24.0;
+        attenuation = 12.0 - 1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
         ad1816_vols_5bits_aux_gain[c] = (attenuation * 65536);
     }
 
+    /* ADC PGA gain: each step is +1.5 dB from 0 dB at code 0 to +22.5 dB
+       at code 15 (AD1816A SoundPort Controller data sheet, p. 35). The
+       factor is the amplitude 10^(dB / 20) and stays a fraction: rounded to
+       an integer, codes 0 to 3 would all give a factor of 1. */
     for (c = 0; c < 16; c++) {
-        attenuation = 0.0;
-        if (c & 0x01)
-            attenuation += 1.5;
-        if (c & 0x02)
-            attenuation += 3.0;
-        if (c & 0x04)
-            attenuation += 6.0;
-        if (c & 0x08)
-            attenuation += 12.0;
+        attenuation = 1.5 * c;
 
-        attenuation = pow(10, attenuation / 10);
+        attenuation = pow(10, attenuation / 20);
 
-        ad1816_input_gain_vols_4bits[c] = (int) (attenuation);
+        ad1816_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ad1816;
@@ -1414,6 +1426,8 @@ ad1816_close(void *priv)
         ad1816->log = NULL;
     }
 
+    sound_source_remove(ad1816->src_snd);
+    sound_line_monitor_remove(ad1816->line_mon);
     sb_close(ad1816->sb);
     free(ad1816->mpu);
     free(priv);

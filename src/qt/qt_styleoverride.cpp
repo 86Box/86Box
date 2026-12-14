@@ -16,6 +16,7 @@
 #include "qt_util.hpp"
 
 #include <QComboBox>
+#include <QLineEdit>
 #include <QAbstractItemView>
 #include <QPixmap>
 #include <QIcon>
@@ -233,6 +234,21 @@ StyleOverride::sizeFromContents(ContentsType type, const QStyleOption *option, c
 {
     QSize ret = QProxyStyle::sizeFromContents(type, option, size, widget);
 
+    /* QComboBox does not include its line edit's clear button in its size hint. */
+    if (type == CT_ComboBox) {
+        const auto *combo = qobject_cast<const QComboBox *>(widget);
+        const auto *edit  = combo ? combo->lineEdit() : nullptr;
+        if (edit && edit->isClearButtonEnabled()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+            ret.rwidth() += edit->style()->pixelMetric(PM_LineEditIconSize, nullptr, edit) +
+                            edit->style()->pixelMetric(PM_LineEditIconMargin, nullptr, edit) + 6;
+#else
+            const int iconSize = edit->style()->pixelMetric(PM_SmallIconSize, nullptr, edit);
+            ret.rwidth() += iconSize + (iconSize / 4) + 6;
+#endif
+        }
+    }
+
     /* The windows11 style pads menu bar items by 17px on each side and makes
        them 32px tall, tighten that up */
     if ((type == CT_MenuBarItem) && option && !ret.isEmpty() && isWindows11Style()) {
@@ -268,12 +284,15 @@ StyleOverride::generatedIconPixmap(QIcon::Mode iconMode, const QPixmap &pixmap, 
         return QProxyStyle::generatedIconPixmap(iconMode, pixmap, option);
     }
 
-    auto image = pixmap.toImage();
+    auto        image = pixmap.toImage();
+    const qreal dpr   = pixmap.devicePixelRatio();
 
+    // Use logical pixels so downscaling to a 1x screen cannot sample only transparent cells.
     for (int y = 0; y < image.height(); y++) {
+        const int row = int((y + 0.5) / dpr);
         for (int x = 0; x < image.width(); x++) {
-            // checkerboard transparency
-            if (((x ^ y) & 1) == 0) {
+            const int column = int((x + 0.5) / dpr);
+            if (((column ^ row) & 1) == 0) {
                 image.setPixelColor(x, y, Qt::transparent);
                 continue;
             }

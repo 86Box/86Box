@@ -116,6 +116,8 @@ typedef struct netcard_conf_t {
     uint8_t  promisc_mode;
     char     slirp_net[16];
     uint8_t  slirp_8023_rx;
+    char     slirp_tftp_path[260];
+    char     slirp_bootfile[128];
     char     nrs_hostname[128];
 } netcard_conf_t;
 
@@ -249,10 +251,16 @@ extern int network_rx_on_tx_put_pkt(netcard_t *card, netpkt_t *pkt);
 extern const device_t threec501_device;
 extern const device_t threec503_device;
 extern const device_t threec509b_device;
+extern const device_t threec509b_onboard_device;
 extern const device_t threec529_mc_device;
 extern const device_t threec529_tp_device;
 extern const device_t threec592_device;
 extern const device_t threec597_device;
+extern const device_t threec900b_device;
+extern const device_t threec905_device;
+extern const device_t threec905_onboard_device;
+extern const device_t threec905b_device;
+extern const device_t threec905b_onboard_device;
 
 /* Novell NE2000 and compatibles */
 extern const device_t ne1000_device;
@@ -264,6 +272,7 @@ extern const device_t ethernext_mc_device;
 extern const device_t rtl8019as_pnp_device;
 extern const device_t de220p_device;
 extern const device_t rtl8029as_device;
+extern const device_t lgy98_device;
 
 /* AMD LANCE */
 extern const device_t ne2100_novell_device;
@@ -322,6 +331,7 @@ extern const device_t wd8013epa_device;
 extern const device_t ibm_ethernet_efd4_device;
 extern const device_t ibm_ethernet_efd5_device;
 extern const device_t ibm_ethernet_efe5_device;
+extern const device_t ibm_lana_device;
 
 /* National Semiconductor */
 extern const device_t dp83815_device;

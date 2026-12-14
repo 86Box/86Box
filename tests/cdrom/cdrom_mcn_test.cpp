@@ -155,6 +155,12 @@ void log_close(void *) {}
 void log_fatal(void *, const char *, ...) { std::abort(); }
 void warning(const char *, ...) {}
 void fatal(const char *, ...) { std::abort(); }
+// The image reader tests do not load MDS timing data or writable media.
+int mds_dpm_get(const mds_dpm_t *, uint32_t, double *, double *) { return 0; }
+void mds_dpm_free(mds_dpm_t *) {}
+void *wimage_open(cdrom_t *, const char *, int) { return nullptr; }
+uint64_t tsc;
+uint64_t TIMER_USEC = 1ULL << 32;
 void pclog(const char *, ...) {}
 char *plat_get_string(int) { static char text[] = "image error"; return text; }
 char *nvr_path(char *path) { return path; }

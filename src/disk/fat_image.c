@@ -605,10 +605,13 @@ make_label(fat_image_t *image, const char *path)
     }
 
     memset(image->label, ' ', 11);
-    int n = 0;
-    for (const char *p = name; *p && (n < 11);) {
+    size_t   size = strlen(name) + 1;
+    uint32_t chars[size];
+    size_t   count = fs_utf8_decode(chars, size, name);
+    int      n     = 0;
+    for (size_t i = 0; (i < count) && (n < 11); i++) {
         uint8_t c[2];
-        int     len = to_oem(image->cp, fs_upcase(fs_utf8_next(&p)), c);
+        int     len = to_oem(image->cp, fs_upcase(chars[i]), c);
         if ((len == 1) && (c[0] != ' ') && !valid_short_char(c[0]))
             len = 0;
         if ((n + len) > 11)

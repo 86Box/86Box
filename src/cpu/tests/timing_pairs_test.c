@@ -1,0 +1,292 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Register dependencies between two instructions, per timing
+ *          model.
+ *
+ *          timing_regression.c shows what a table change does to whole
+ *          blocks and has no right answer. This holds the shared dependency
+ *          tables to answers that do exist: which register an instruction
+ *          writes, and whether the next instruction waits on it. Each case
+ *          is a pair run through a model's codegen_timing_t vtable, the
+ *          same calls the recompiler makes, and compared against a second
+ *          pair whose figure is known to be right.
+ *
+ *          SETcc r/m8 (0F 90-9F) writes one byte register. Every model
+ *          derives byte width from the opcode's parity, which says nothing
+ *          in the 0F map, so an odd SETcc has to be marked to decode
+ *          AH..BH rather than ESP..EDI. The mask is checked directly for
+ *          every SETcc register form in the extended tables, and each model
+ *          is checked to time an odd SETcc exactly as the even one next to
+ *          it.
+ *
+ *          Runs headless. No VM, no hardware.
+ *
+ * Authors: skiretic.
+ *
+ *          Copyright 2026 skiretic.
+ */
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#include <86box/86box.h>
+#include "cpu.h"
+#include <86box/mem.h>
+#include <86box/plat_unused.h>
+#include "codegen.h"
+#include "codegen_ops.h"
+#include "codegen_timing_common.h"
+
+int codegen_block_cycles = 0;
+
+/* Read by the K5 model; cpu.c is not linked here. Real mode. */
+uint16_t cpu_cur_status = 0;
+
+void
+fatal(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    exit(2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Machine state the models read                                       */
+/* ------------------------------------------------------------------ */
+
+/* The 486DX2 bus figures timing_regression.c fixes, for the same reason:
+   every case compares two pairs on one model, so they cancel out. */
+int timing_rr  = 1;
+int timing_rm  = 2;
+int timing_mr  = 3;
+int timing_mm  = 3;
+int timing_int = 4;
+int timing_bnt = 1;
+
+cpu_state_t cpu_state;
+uint32_t    pccache;
+uint8_t    *pccache2;
+
+static CPU  harness_cpu;
+CPU        *cpu_s = &harness_cpu;
+
+int
+cpu_has_feature(UNUSED(int feature))
+{
+    return 0;
+}
+
+static uint8_t pccache_backing[4096];
+
+uint8_t *
+getpccache(UNUSED(uint32_t a))
+{
+    return pccache_backing;
+}
+
+int codegen_timing_peek      = 0;
+int mem_a20_reset_line       = 0;
+int mem_a20_reset_line_fetch = 0;
+
+uint8_t
+readmembl_nh(UNUSED(uint32_t addr))
+{
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* The models                                                          */
+/* ------------------------------------------------------------------ */
+
+static const struct {
+    const char       *name;
+    codegen_timing_t *timing;
+    int               cpu_type;
+} models[] = {
+    {  "486",       &codegen_timing_486,      CPU_i486DX      },
+    {  "pentium",   &codegen_timing_pentium,  CPU_PENTIUM     },
+    {  "686",       &codegen_timing_686,      CPU_Cx6x86      },
+    {  "p6",        &codegen_timing_p6,       CPU_PENTIUMPRO  },
+    {  "k6",        &codegen_timing_k6,       CPU_K6          },
+    {  "winchip",   &codegen_timing_winchip,  CPU_WINCHIP     },
+    {  "winchip2",  &codegen_timing_winchip2, CPU_WINCHIP2    },
+    {  "k5",        &codegen_timing_k5,       CPU_K5          },
+};
+
+#define NR_MODELS ((int) (sizeof(models) / sizeof(models[0])))
+
+/* ------------------------------------------------------------------ */
+/* Running a pair                                                      */
+/* ------------------------------------------------------------------ */
+
+#define BLOCK_BASE 0x1000
+#define OP_32      0x300
+
+static uint8_t image[BLOCK_BASE + 64];
+
+static uint32_t
+read32(uint32_t addr)
+{
+    return image[addr] | ((uint32_t) image[addr + 1] << 8) | ((uint32_t) image[addr + 2] << 16)
+        | ((uint32_t) image[addr + 3] << 24);
+}
+
+/* The K5 model reads an operand byte past fetchdat's bytes from the code, as
+   it does in the emulator: here from the image (cs is 0). */
+uint8_t
+codegen_peekb(uint32_t addr)
+{
+    return (addr < sizeof(image)) ? image[addr] : 0;
+}
+
+typedef struct {
+    int     len;
+    uint8_t bytes[8];
+} insn_t;
+
+/* Feed one instruction at addr to the model, the way the recompiler does: a
+   0F goes through the prefix hook and the byte after it is the opcode. */
+static uint32_t
+feed(const codegen_timing_t *timing, uint32_t addr, const insn_t *ins)
+{
+    timing->start();
+    if (image[addr] == 0x0f) {
+        timing->prefix(0x0f, read32(addr + 1));
+        timing->opcode(image[addr + 1], read32(addr + 2), OP_32, addr + 2);
+    } else
+        timing->opcode(image[addr], read32(addr + 1), OP_32, addr + 1);
+    return addr + ins->len;
+}
+
+/* The cycles one model charges for two instructions as one block. */
+static int
+run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second)
+{
+    const codegen_timing_t *timing = models[m].timing;
+    uint32_t                addr   = BLOCK_BASE;
+
+    memset(image, 0x90, sizeof(image));
+    memcpy(&image[BLOCK_BASE], first->bytes, first->len);
+    memcpy(&image[BLOCK_BASE + first->len], second->bytes, second->len);
+
+    harness_cpu.cpu_type = cpu_type;
+    k5_model_1_2 = 0;
+
+    codegen_block_cycles = 0;
+    timing->block_start();
+    addr = feed(timing, addr, first);
+    (void) feed(timing, addr, second);
+    timing->block_end();
+
+    return codegen_block_cycles;
+}
+
+static const char *reg8_names[8]  = { "AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH" };
+static const char *reg32_names[8] = { "EAX", "ECX", "EDX", "EBX", "ESP", "EBP", "ESI", "EDI" };
+
+/* MOV EAX,[reg], in the shortest form that addresses through reg alone. */
+static insn_t
+load_through(int reg)
+{
+    insn_t ins = { 0 };
+
+    ins.bytes[0] = 0x8b;
+    if (reg == 4) { /* [ESP] needs a SIB byte */
+        ins.bytes[1] = 0x04;
+        ins.bytes[2] = 0x24;
+        ins.len      = 3;
+    } else if (reg == 5) { /* [EBP] needs a displacement */
+        ins.bytes[1] = 0x45;
+        ins.bytes[2] = 0x00;
+        ins.len      = 3;
+    } else {
+        ins.bytes[1] = (uint8_t) reg;
+        ins.len      = 2;
+    }
+    return ins;
+}
+
+static int failures;
+
+static void
+fail(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    failures++;
+}
+
+/* ------------------------------------------------------------------ */
+/* SETcc r8                                                            */
+/* ------------------------------------------------------------------ */
+
+static void
+check_setcc(void)
+{
+    int cases = 0;
+
+    /* The register written, straight from the shared mask. */
+    for (int op = 0x90; op <= 0x9f; op++) {
+        for (int reg = 0; reg < 8; reg++) {
+            uint32_t mask = get_dstdep_mask(opcode_xdeps_0f_mod3[op], 0xc0 | reg, !(op & 1));
+
+            cases++;
+            if (mask != (1u << (reg & 3)))
+                fail("FAIL mask: 0F %02X with r/m %s marks %03x written, expected %s (%03x)\n",
+                     op, reg8_names[reg], mask, reg32_names[reg & 3], 1u << (reg & 3));
+        }
+    }
+
+    /* Every model: SETNO (odd) times as SETO (even) for each high byte
+       register, addressed through the register it belongs to and through
+       the one the same field names at full width. */
+    for (int m = 0; m < NR_MODELS; m++) {
+        for (int reg = 4; reg < 8; reg++) {
+            const insn_t seto  = { 3, { 0x0f, 0x90, (uint8_t) (0xc0 | reg) } };
+            const insn_t setno = { 3, { 0x0f, 0x91, (uint8_t) (0xc0 | reg) } };
+
+            for (int i = 0; i < 2; i++) {
+                int    base = i ? reg : (reg & 3);
+                insn_t load = load_through(base);
+                int    even = run_pair(m, models[m].cpu_type, &seto, &load);
+                int    odd  = run_pair(m, models[m].cpu_type, &setno, &load);
+
+                cases++;
+                if (odd != even)
+                    fail("FAIL %s: SETNO %s ; MOV EAX,[%s] = %i cycles, SETO %s ; MOV EAX,[%s] = %i\n",
+                         models[m].name, reg8_names[reg], reg32_names[base], odd,
+                         reg8_names[reg], reg32_names[base], even);
+            }
+        }
+    }
+
+    printf("SETcc r8: %i cases\n", cases);
+}
+
+int
+main(void)
+{
+    check_setcc();
+
+    if (failures) {
+        printf("%i failure(s)\n", failures);
+        return 1;
+    }
+    printf("all pass\n");
+    return 0;
+}

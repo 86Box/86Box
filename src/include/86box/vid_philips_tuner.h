@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef EMU_VID_PHILIPS_TUNER_H
+#define EMU_VID_PHILIPS_TUNER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct video_input_consumer_t;
+struct fm_radio_receiver_t;
+
+typedef enum philips_tuner_model_t {
+    PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
+    PHILIPS_TUNER_FI1216,
+    PHILIPS_TUNER_FM1236,
+    PHILIPS_TUNER_FI1236 /* FI1236 MK2: M/N TV only, no FM */
+} philips_tuner_model_t;
+
+typedef struct philips_tuner_t philips_tuner_t;
+
+/* fm_radio fits the FM receiver to a tuner of a model that has none of its
+   own (the FM1236 always has it). */
+philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
+                                   struct video_input_consumer_t *source, bool fm_radio);
+void philips_tuner_close(philips_tuner_t *tuner);
+void philips_tuner_reset(philips_tuner_t *tuner);
+
+/* Whether the PLL and RF input are set to receive one of the VM's virtual TV
+   stations (tv_station.h). */
+bool philips_tuner_is_tuned(const philips_tuner_t *tuner);
+
+/* The card's video input routing: with rf set (the decoder is on the
+   tuner's output) the tuner's consumer receives the tuned station, nothing
+   when it is not tuned; otherwise the VM's video input. Returns whether the
+   input has a station or the video input (true without a tuner). */
+bool philips_tuner_select(const philips_tuner_t *tuner, bool rf);
+
+/* The FM receiver, while the tuner is in FM mode (port P2); NULL otherwise
+   and on tuners without FM. */
+struct fm_radio_receiver_t *philips_tuner_radio_receiver(const philips_tuner_t *tuner);
+
+/* Monotonically incremented whenever the tuner's divider, band/port, or
+   charge-pump control changes. */
+uint32_t philips_tuner_tune_generation(const philips_tuner_t *tuner);
+
+#endif /* EMU_VID_PHILIPS_TUNER_H */

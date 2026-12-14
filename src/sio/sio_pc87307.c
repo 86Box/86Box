@@ -1363,12 +1363,13 @@ pc87307_write(uint16_t port, uint8_t val, void *priv)
     uint8_t    ld    = dev->regs[0x07];
     uint8_t    reg   = dev->cur_reg - 0x30;
     uint8_t    index = (port & 1) ? 0 : 1;
-    uint8_t    old   = dev->regs[dev->cur_reg];
+    uint8_t    old   = 0;
 
     if (index) {
         dev->cur_reg = val;
         return;
     } else {
+        old = ((uint32_t) dev->cur_reg < sizeof(dev->regs)) ? dev->regs[dev->cur_reg] : 0;
 #ifdef ENABLE_PC87307_LOG
         if (dev->cur_reg >= 0x30)
             pc87307_log("[%04X:%08X] [W] (%04X) %02X:%02X = %02X\n",

@@ -231,11 +231,7 @@ ps2_m25_write(uint16_t port, uint8_t val, void *priv)
             dev->port_61 = val & 0x33;
             ppi.pb = dev->port_61;
 
-            speaker_update();
-            speaker_gated  = val & 0x01;
-            speaker_enable = val & 0x02;
-            if (speaker_enable)
-                was_speaker_enable = 1;
+            speaker_set_input(val & 0x01, val & 0x02);
             pit_devs[0].set_gate(pit_devs[0].data, 2, val & 0x01);
             break;
 

@@ -64,6 +64,40 @@ enum {
     KEYBOARD_TYPE_USB
 };
 
+typedef enum {
+    KBD_SOFT_AUTO = 0,
+    KBD_SOFT_XT_83,
+    KBD_SOFT_AT_84,
+    KBD_SOFT_ANSI_101,
+    KBD_SOFT_ISO_102,
+    KBD_SOFT_ANSI_104,
+    KBD_SOFT_ISO_105,
+    KBD_SOFT_JIS_109,
+    KBD_SOFT_KSC_106,
+    KBD_SOFT_ABNT2_107,
+    KBD_SOFT_AX,
+    KBD_SOFT_PS55,
+    KBD_SOFT_LK250,
+    KBD_SOFT_PCJR,
+    KBD_SOFT_TANDY,
+    KBD_SOFT_AMSTRAD,
+    KBD_SOFT_OLIVETTI,
+    KBD_SOFT_PC98_CLASSIC,
+    KBD_SOFT_PC98_EXTENDED,
+    KBD_SOFT_LAYOUT_COUNT
+} keyboard_soft_layout_t;
+
+typedef struct {
+    uint8_t  layout;         /* auto-detected keyboard_soft_layout_t */
+    uint8_t  caps_lock;
+    uint8_t  num_lock;
+    uint8_t  scroll_lock;
+    uint8_t  kana_lock;
+    uint32_t generation;     /* increments on keyboard_init() */
+    uint8_t  down[512];      /* non-zero if scan index is held (host or soft) */
+    uint8_t  host_down[512]; /* non-zero if scan index is held by host */
+} keyboard_soft_state_t;
+
 /* Open-collector keyboard clock/data lines shared by the firmware KBC and the
    keyboard device. A line is high only when neither side pulls it low. */
 typedef struct {
@@ -101,6 +135,7 @@ typedef struct atkbc_dev_t {
     uint8_t     cmd_queue_end;
     uint8_t     queue_start;
     uint8_t     queue_end;
+    uint8_t     stream_while_waiting;
 
     uint16_t flags;
 
@@ -109,6 +144,10 @@ typedef struct atkbc_dev_t {
     uint8_t cmd_queue[16];
 
     uint8_t queue[64];
+
+    /* Guards queue/queue_start/queue_end: host keys are added from the UI
+       thread while the emulation thread drains and resets the queue. */
+    void   *queue_lock;
 
     int     fifo_mask;
     int     mode;
@@ -179,6 +218,12 @@ extern "C" {
 
 extern int     keyboard_type;
 
+/* Where held keys repeat from: the emulated keyboard's own typematic, on
+   emulated time (the default), or the host's key repeat, as it arrives. */
+#define KEYBOARD_REPEAT_EMULATED 0
+#define KEYBOARD_REPEAT_HOST     1
+extern int     keyboard_repeat_mode;
+
 extern uint8_t keyboard_mode;
 extern int     keyboard_scan;
 
@@ -186,6 +231,24 @@ extern uint16_t scancode_map[768];
 extern uint16_t scancode_config_map[768];
 
 extern void (*keyboard_send)(uint16_t val);
+
+/* Typematic of keyboards fed through keyboard_send: the last key pressed
+   repeats its make codes after delay_us, then every period_us, on emulated
+   time. keyboard_init() sets 500 ms / 100 ms; a delay of 0 means the
+   keyboard doesn't repeat. */
+extern void     keyboard_set_repeat(uint32_t delay_us, uint32_t period_us);
+/* The AT/PS/2 Set Typematic Rate/Delay (F3h) parameter byte. */
+extern void     keyboard_set_typematic(uint8_t rate);
+/* Called by the CPU thread after each block: starts or stops the repeat for
+   keys the UI thread pressed or released. */
+extern void     keyboard_repeat_poll(void);
+/* Host-time pacing for repeat, for keyboards with timers of their own. While
+   fast forward is on, a repeat is due only once interval_us of host time has
+   also passed since *last_ms (plat_get_ticks()); keyboard_repeat_host_start()
+   marks the start of the wait. Due updates *last_ms. */
+extern void     keyboard_repeat_host_start(uint32_t *last_ms);
+extern int      keyboard_repeat_host_due(uint32_t *last_ms, uint32_t interval_us);
+
 extern void kbd_adddata_xt_common(uint16_t val);
 extern void kbd_adddata_process(uint16_t val, void (*adddata)(uint16_t val));
 extern void kbd_adddata_process_10x(uint16_t val, void (*adddata)(uint16_t val));
@@ -252,7 +315,12 @@ extern void     keyboard_process(void);
 extern void     keyboard_process_10x(void);
 extern uint16_t keyboard_convert(int ch);
 extern void     keyboard_input(int down, uint16_t scan);
+extern void     keyboard_input_automation(int down, uint16_t scan);
 extern void     keyboard_all_up(void);
+extern void     keyboard_set_soft_layout(int layout);
+extern void     keyboard_soft_key(uint16_t scan, int down);
+extern void     keyboard_soft_release_all(void);
+extern void     keyboard_soft_get_state(keyboard_soft_state_t *out);
 extern void     keyboard_update_states(uint8_t cl, uint8_t nl, uint8_t sl, uint8_t kl);
 extern uint8_t  keyboard_get_shift(void);
 extern void     keyboard_set_in_reset(uint8_t in_reset);
@@ -291,6 +359,7 @@ extern void         kbc_at_dev_queue_add(atkbc_dev_t *dev, uint8_t val, uint8_t 
 extern void         kbc_at_dev_reset(atkbc_dev_t *dev, int do_fa);
 extern void         kbc_at_dev_discard(atkbc_dev_t *dev);
 extern atkbc_dev_t *kbc_at_dev_init(uint8_t inst);
+extern void         kbc_at_dev_close(atkbc_dev_t *dev);
 /* This is so we can disambiguate scan codes that would otherwise conflict and get
    passed on incorrectly. */
 extern uint16_t     convert_scan_code(uint16_t scan_code);

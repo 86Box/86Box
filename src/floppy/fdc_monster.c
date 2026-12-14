@@ -109,7 +109,7 @@ static const device_config_t monster_fdc_config[] = {
   // clang-format off
     {
         .name           = "sec_enabled",
-        .description    = "Enable Secondary Controller",
+        .description    = "Enable secondary controller",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -120,7 +120,7 @@ static const device_config_t monster_fdc_config[] = {
     },
     {
         .name           = "sec_irq",
-        .description    = "Secondary Controller IRQ",
+        .description    = "Secondary controller IRQ",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 6,
@@ -139,7 +139,7 @@ static const device_config_t monster_fdc_config[] = {
     },
     {
         .name           = "sec_dma",
-        .description    = "Secondary Controller DMA",
+        .description    = "Secondary controller DMA",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 2,

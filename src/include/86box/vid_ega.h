@@ -20,6 +20,8 @@
 
 #if defined(EMU_MEM_H) && defined(EMU_ROM_H)
 typedef struct ega_t {
+    struct monitor_t *monitor;
+    video_timing_t    timing;
     mem_mapping_t mapping;
 
     rom_t bios_rom;
@@ -69,6 +71,7 @@ typedef struct ega_t {
     int oddeven_page;
     int oddeven_chain;
     int vc;
+    int doubling_disabled; /* disable_doubling as last applied by recalctimings */
     int real_vc;
     int scanline;
     int dispon;

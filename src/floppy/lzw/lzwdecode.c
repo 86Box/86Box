@@ -78,6 +78,9 @@ static uint16_t bufPos = 0x0000;
 static uint16_t bufLen = 0x0000;
 
 static uint32_t bufOutPos = 0x00000000;
+/* Bytes the current block may still write, and whether it tried to write more. */
+static uint64_t bufOutMax = 0x0000000000000000ULL;
+static int      bufOutOverflow = 0;
 
 /***************************************************************************
 *                                FUNCTIONS
@@ -118,6 +121,10 @@ LZWDecodeFile_Internal(char *dest, char *src)
     /* first code from file must be a character.  use it for initial values */
     lastCode = GetCodeWord(src);
     c = lastCode;
+    if (bufOutPos >= bufOutMax) {
+        bufOutOverflow = 1;
+        return -1;
+    }
     *(dest++) = lastCode;
     bufOutPos++;
 
@@ -137,9 +144,16 @@ LZWDecodeFile_Internal(char *dest, char *src)
 
             tmp = c;
             c = DecodeRecursive(lastCode, &dest);
-            *(dest++) = tmp;
-            bufOutPos++;
+            if (bufOutPos >= bufOutMax)
+                bufOutOverflow = 1;
+            else {
+                *(dest++) = tmp;
+                bufOutPos++;
+            }
         }
+
+        if (bufOutOverflow)
+            return -1;
 
         /* if room, add new code to the dictionary */
         if (nextCode < MAX_CODES) {
@@ -156,10 +170,11 @@ LZWDecodeFile_Internal(char *dest, char *src)
 }
 
 int
-LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len)
+LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len, uint64_t dst_max)
 {
-    uint16_t size = 0x0000;
-    uint64_t pos  = 0x0000000000000000ULL;
+    uint16_t size  = 0x0000;
+    uint64_t pos   = 0x0000000000000000ULL;
+    uint64_t total = 0x0000000000000000ULL;
 
     /* validate arguments */
     if ((dest == NULL) || (src == NULL)) {
@@ -171,6 +186,9 @@ LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len)
         *dst_len = 0x0000000000000000ULL;
 
     while (1) {
+        /* Ignore a trailing byte too short to hold a block header. */
+        if ((pos + 2) > src_len)
+            break;
         size = *(uint16_t *) src;
         src += 2;
         bufLen = size;
@@ -179,11 +197,20 @@ LZWDecodeFile(char *dest, char *src, uint64_t *dst_len, uint64_t src_len)
             size++;
         if (size > 0x1800)
             return -1;
-        LZWDecodeFile_Internal(dest, src);
+        /* Do not decode code words past the end of the input. */
+        if (size > (src_len - pos - 2)) {
+            size   = (uint16_t) (src_len - pos - 2);
+            bufLen = size << 1;
+        }
+        bufOutMax      = dst_max - total;
+        bufOutOverflow = 0;
+        if (LZWDecodeFile_Internal(dest, src) < 0)
+            return -1;
         src += size;
         dest += bufOutPos;
+        total += bufOutPos;
         if (dst_len != NULL)
-            *dst_len += bufOutPos;
+            *dst_len = total;
         pos += (size + 2);
         if ((size < 0x1800) || (pos >= src_len))
             /* We have just decoded a block smaller than 0x3000 bytes,
@@ -224,8 +251,12 @@ DecodeRecursive(unsigned int code, char **dest)
         firstChar = code;
     }
 
-    *((*dest)++) = c;
-    bufOutPos++;
+    if (bufOutPos >= bufOutMax)
+        bufOutOverflow = 1;
+    else {
+        *((*dest)++) = c;
+        bufOutPos++;
+    }
     return firstChar;
 }
 

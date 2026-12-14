@@ -213,12 +213,13 @@ hitachi_execute(hitachi_drive_t *d)
                         d->error = 0x02;
                         break;
                     }
+                    const double seek = (p[1] == 0x22) ? cdrom_seek_time_to(d->cd, lba) : 0.0;
                     d->lba = lba;
                     cdrom_stop(d->cd);
                     cdrom_seek(d->cd, lba, 0);
                     if (p[1] == 0x22) {
                         d->reading = 1;
-                        timer_on_auto(&d->timer, 1000000.0 / 75.0);
+                        timer_on_auto(&d->timer, seek + 1000000.0 / 75.0);
                     }
                     break;
                 case 0x90: /* Power-save interval, accepted by CDRD8A during init. */

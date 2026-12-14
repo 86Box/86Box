@@ -84,15 +84,26 @@ opXCHG_l_a16(uint32_t fetchdat)
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-    temp = geteal();
+    if (cpu_16bitbus && (cpu_mod != 3))
+        temp = geteal16();
+    else
+        temp = geteal();
     if (cpu_state.abrt)
         return 1;
-    seteal(cpu_state.regs[cpu_reg].l);
+    if (cpu_16bitbus && (cpu_mod != 3))
+        seteal16(cpu_state.regs[cpu_reg].l);
+    else
+        seteal(cpu_state.regs[cpu_reg].l);
     if (cpu_state.abrt)
         return 1;
     cpu_state.regs[cpu_reg].l = temp;
-    CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+    if (cpu_16bitbus) {
+        CLOCK_CYCLES((cpu_mod == 3) ? 3 : 9);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, rmdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 0);
+    } else {
+        CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+    }
     return 0;
 }
 static int
@@ -103,15 +114,26 @@ opXCHG_l_a32(uint32_t fetchdat)
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-    temp = geteal();
+    if (cpu_16bitbus && (cpu_mod != 3))
+        temp = geteal16();
+    else
+        temp = geteal();
     if (cpu_state.abrt)
         return 1;
-    seteal(cpu_state.regs[cpu_reg].l);
+    if (cpu_16bitbus && (cpu_mod != 3))
+        seteal16(cpu_state.regs[cpu_reg].l);
+    else
+        seteal(cpu_state.regs[cpu_reg].l);
     if (cpu_state.abrt)
         return 1;
     cpu_state.regs[cpu_reg].l = temp;
-    CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+    if (cpu_16bitbus) {
+        CLOCK_CYCLES((cpu_mod == 3) ? 3 : 9);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, rmdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 1);
+    } else {
+        CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+    }
     return 0;
 }
 
