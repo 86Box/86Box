@@ -6104,7 +6104,7 @@ msgid "Chip revision"
 msgstr "Έκδοση τσιπ"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Προώθηση MIDI στην εξωτερική έξοδο"
 
 msgid "Enable SCSI"
 msgstr ""
