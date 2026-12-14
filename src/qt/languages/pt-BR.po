@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 12:04+0000\n"
+"PO-Revision-Date: 2026-12-14 18:14+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -6319,37 +6319,37 @@ msgid "Parallel port"
 msgstr "Porta paralela"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Interface Mitsumi (hospedada)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Interface Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Interface SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Interface SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (8 bits)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (16 bits)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "RAM de pacotes"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Quando \"Nenhum\" está selecionado, a placa de rede não será usada."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Taxa de erros corrigíveis:"
 
 msgid " per hour"
-msgstr ""
+msgstr " por hora"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Reportado pelo chipset; o conteúdo da memória não é alterado."
