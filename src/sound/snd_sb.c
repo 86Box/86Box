@@ -2983,8 +2983,9 @@ ess_mixer_write(uint16_t addr, uint8_t val, void *priv)
         mixer->line_r   = sb_att_2dbstep_4bits[mixer->regs[0x3e] & 0x0F] / 32767.0;
         mixer->speaker  = sb_att_3dbstep_3bits[mixer->regs[0x3c] & 0x07] / 32767.0;
         if (ess->dsp.sb_subtype >= SB_SUBTYPE_ESS_ES1788) {
-            mixer->master_l = mixer->regs[0x60] & 0x40 ? 0 : (ess_att_6bits[mixer->regs[0x60] & 0x3F] / 32767.0);
-            mixer->master_r = mixer->regs[0x62] & 0x40 ? 0 : (ess_att_6bits[mixer->regs[0x62] & 0x3F] / 32767.0);
+            /* ess_att_6bits is 16.16 fixed point, 65536 = 0 dB */
+            mixer->master_l = mixer->regs[0x60] & 0x40 ? 0 : (ess_att_6bits[mixer->regs[0x60] & 0x3F] / 65536.0);
+            mixer->master_r = mixer->regs[0x62] & 0x40 ? 0 : (ess_att_6bits[mixer->regs[0x62] & 0x3F] / 65536.0);
         }
         if (ess->dsp.sb_subtype >= SB_SUBTYPE_ESS_ES1888) {
             if (ess->dsp.sb_subtype != SB_SUBTYPE_ESS_ES1868) {
