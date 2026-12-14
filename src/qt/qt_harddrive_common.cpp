@@ -459,12 +459,12 @@ Harddrives::channelName(uint8_t bus, uint8_t channel)
         case HDD_BUS_IDE:
         case HDD_BUS_ATAPI:
         case HDD_BUS_SCSI:
+        case TAPE_BUS_FDC:
             return QString("%1 %2").arg(busName(bus), channelNumber(bus, channel));
         case HDD_BUS_LPT:
             return QString("LPT%1").arg((channel & 3) + 1);
         case CDROM_BUS_HITACHI:
         case CDROM_BUS_MKE:
-        case TAPE_BUS_FDC:
             return QString("%1 (%2)").arg(busName(bus), channelNumber(bus, channel));
         default:
             return busName(bus);
