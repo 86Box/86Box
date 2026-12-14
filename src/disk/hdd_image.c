@@ -30,6 +30,8 @@
 #endif
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
+#include <winioctl.h>
 #define fsync(fd) _commit(fd)
 #endif
 #define HAVE_STDARG_H
@@ -852,6 +854,50 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     return HDD_IMAGE_OK;
 }
 
+/* Sets the size of a new image without writing its data area. On Windows the
+   file is marked sparse first, as NTFS would otherwise allocate all of it. */
+static int
+hdd_image_set_sparse_size(FILE *fp, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#ifdef _WIN32
+    HANDLE handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    DWORD  bytes;
+
+    if (handle != INVALID_HANDLE_VALUE)
+        (void) DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL);
+    return _chsize_s(_fileno(fp), (__int64) length) == 0;
+#else
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#endif
+}
+
+static int
+hdd_image_write_zeros(FILE *fp, uint64_t size, hdd_image_progress_cb_t progress_cb, void *progress_priv)
+{
+    uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
+    int      io_ok    = 1;
+
+    if (!zero_buf)
+        return 0;
+
+    const uint64_t mib_blocks = size >> 20;
+    const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
+
+    if (rest_bytes)
+        io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
+
+    for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
+        if (fwrite(zero_buf, 1, 1048576, fp) != 1048576)
+            io_ok = 0;
+        else if (progress_cb)
+            progress_cb((int) ((i * 100ULL) / mib_blocks), progress_priv);
+    }
+    free(zero_buf);
+    return io_ok;
+}
+
 int
 hdd_image_create(hdd_image_create_params_t *params)
 {
@@ -980,35 +1026,17 @@ hdd_image_create(hdd_image_create_params_t *params)
     }
 
     if (io_ok) {
-#ifndef __unix__
-        uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
-        if (!zero_buf) {
-            io_ok = 0;
-        } else {
-            const uint64_t mib_blocks = size >> 20;
-            const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
-
-            if (rest_bytes)
-                io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
-
-            for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
-                if (fwrite(zero_buf, 1, 1048576, fp) != 1048576) {
-                    io_ok = 0;
-                    break;
-                }
-                if (params->progress_cb)
-                    params->progress_cb((int) ((i * 100ULL) / mib_blocks), params->progress_priv);
-            }
-            free(zero_buf);
-            if (io_ok && params->progress_cb)
-                params->progress_cb(100, params->progress_priv);
-        }
+#ifdef __unix__
+        const int sparse = (params->raw_alloc != HDD_IMAGE_ALLOC_FULL);
 #else
-        if (ftruncate(fileno(fp), (off_t) (base + size)) != 0)
-            io_ok = 0;
-        else if (params->progress_cb)
-            params->progress_cb(100, params->progress_priv);
+        const int sparse = (params->raw_alloc == HDD_IMAGE_ALLOC_SPARSE);
 #endif
+        if (sparse)
+            io_ok = hdd_image_set_sparse_size(fp, base + size);
+        else
+            io_ok = hdd_image_write_zeros(fp, size, params->progress_cb, params->progress_priv);
+        if (io_ok && params->progress_cb)
+            params->progress_cb(100, params->progress_priv);
     }
 
     if (fflush(fp) != 0)

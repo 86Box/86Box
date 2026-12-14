@@ -67,6 +67,7 @@ private:
        size, with the QCOW2 options beside it. */
     QCheckBox *checkQcow2Preallocate = nullptr;
     QCheckBox *checkQcow2Version2    = nullptr;
+    QCheckBox *checkSparse           = nullptr;
     int        blockSizeKind         = -1;
     void       populateBlockSizes(bool qcow2);
     bool       relinkQcow2Parent(const QByteArray &fileName);

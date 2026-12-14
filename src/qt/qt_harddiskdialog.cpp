@@ -56,6 +56,13 @@ isDifferencingFormat(int format)
     return (format == IMG_FMT_VHD_DIFF) || (format == IMG_FMT_QCOW2_DIFF);
 }
 
+/* Formats whose data area is written out in full unless the file is sparse. */
+static bool
+isRawDataFormat(int format)
+{
+    return (format == IMG_FMT_RAW) || (format == IMG_FMT_HDI) || (format == IMG_FMT_HDX);
+}
+
 HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::HarddiskDialog)
@@ -71,6 +78,9 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
     checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
     checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
+    checkSparse = new QCheckBox(tr("Sparse file"), this);
+    checkSparse->setToolTip(tr("Create the image instantly and take disk space only as data is written. Needs a file system that supports sparse files."));
+    checkSparse->setChecked(true);
     {
         auto *row    = new QWidget(this);
         auto *layout = new QHBoxLayout(row);
@@ -79,6 +89,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         layout->addWidget(ui->comboBoxBlockSize, 1);
         layout->addWidget(checkQcow2Preallocate);
         layout->addWidget(checkQcow2Version2);
+        layout->addWidget(checkSparse);
         ui->gridLayout->addWidget(row, 6, 1, 1, 5);
     }
     auto *model = ui->comboBoxFormat->model();
@@ -106,6 +117,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     ui->labelBlockSize->hide();
     checkQcow2Preallocate->hide();
     checkQcow2Version2->hide();
+    checkSparse->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
     const int ideIndex = ui->comboBoxBus->findData(HDD_BUS_IDE);
@@ -253,6 +265,7 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     }
     checkQcow2Preallocate->setVisible(qcow2);
     checkQcow2Version2->setVisible(qcow2);
+    checkSparse->setVisible(isRawDataFormat(format));
     ui->fileField->setselectedFilter(filters.value(index));
 }
 
@@ -436,7 +449,8 @@ HarddiskDialog::onCreateNewFile()
         vhdParentUtf8 = vhdParent.toUtf8();
     }
 
-    const bool hasProgress = (img_format == IMG_FMT_RAW) || (img_format == IMG_FMT_HDI) || (img_format == IMG_FMT_HDX) || (img_format == IMG_FMT_VHD_FIXED);
+    const bool sparse      = isRawDataFormat(img_format) && checkSparse->isChecked();
+    const bool hasProgress = (isRawDataFormat(img_format) && !sparse) || (img_format == IMG_FMT_VHD_FIXED);
     if (hasProgress) {
         connect(this, &HarddiskDialog::fileProgress, this, [this](int value) {
             ui->progressBar->setValue(value);
@@ -452,6 +466,8 @@ HarddiskDialog::onCreateNewFile()
     params.heads         = heads_;
     params.spt           = sectors_;
     params.sector_size   = sector_size;
+    if (isRawDataFormat(img_format))
+        params.raw_alloc = sparse ? HDD_IMAGE_ALLOC_SPARSE : HDD_IMAGE_ALLOC_FULL;
     if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
         params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
         params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
