@@ -920,6 +920,29 @@ cs423x_sb_fm_shadow(cs423x_t *dev)
     }
 }
 
+/* The SBPro mixer's reset values on the Crystal chips (CS4232, CS4236B and
+   CS4235 data sheets, Sound Blaster mixer registers), in place of the ones
+   86Box's SBPro mixer resets to. */
+static void
+cs423x_sb_mixer_defaults(cs423x_t *dev)
+{
+    static const uint8_t defaults[][2] = {
+        { 0x04, 0x99 }, /* voice */
+        { 0x0a, 0x01 }, /* microphone */
+        { 0x22, 0x99 }, /* master */
+        { 0x26, 0x99 }, /* FM */
+        { 0x28, 0x01 }, /* CD */
+        { 0x2e, 0x01 }  /* line in */
+    };
+    const uint8_t index = dev->sb->mixer_sbpro.index;
+
+    for (uint8_t i = 0; i < (sizeof(defaults) / sizeof(defaults[0])); i++) {
+        sb_ct1345_mixer_write(4, defaults[i][0], dev->sb);
+        sb_ct1345_mixer_write(5, defaults[i][1], dev->sb);
+    }
+    sb_ct1345_mixer_write(4, index, dev->sb);
+}
+
 static uint8_t
 cs423x_sb_mixer_read(uint16_t addr, void *priv)
 {
@@ -938,6 +961,8 @@ cs423x_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
     /* Data writes to the reset, master and FM volume registers reach the codec. */
     if (addr & 1) {
         const uint8_t index = dev->sb->mixer_sbpro.index;
+        if (index == 0x00)
+            cs423x_sb_mixer_defaults(dev);
         if ((index == 0x00) || (index == 0x22) || (index == 0x26))
             cs423x_sb_fm_shadow(dev);
     }
@@ -1187,6 +1212,11 @@ cs423x_reset(void *priv)
 
     /* Reset WSS codec. */
     cs423x_codec_reset(dev);
+
+    /* Reset the SBPro mixer to the Crystal chips' values. The codec keeps its
+       own reset values: the mixer reaches it only on writes. */
+    if (dev->sb)
+        cs423x_sb_mixer_defaults(dev);
 
     /* Reset PnP resource data, state and logical devices. */
     dev->pnp_enable = 1;
