@@ -30,7 +30,6 @@ extern "C" {
 #include <QFont>
 #include <QHash>
 #include <QHeaderView>
-#include <QStyledItemDelegate>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
@@ -233,29 +232,6 @@ SettingsHarddisks::updateAddButtons()
     ui->pushButtonExisting->setEnabled(room);
 }
 
-namespace {
-/** @brief Keeps the right-aligned size off the list's edge. */
-class SizeDelegate : public QStyledItemDelegate {
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
-    {
-        QStyleOptionViewItem opt = option;
-        opt.rect.adjust(0, 0, -padding(), 0);
-        QStyledItemDelegate::paint(painter, opt, index);
-    }
-
-    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
-    {
-        return QStyledItemDelegate::sizeHint(option, index) + QSize(padding(), 0);
-    }
-
-private:
-    static int padding() { return 4; }
-};
-}
-
 SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::SettingsHarddisks)
@@ -274,7 +250,6 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     model->setHeaderData(ColumnSize, Qt::Horizontal, tr("Size"));
     model->setHeaderData(ColumnSpeed, Qt::Horizontal, tr("Model"));
     ui->treeView->setModel(model);
-    ui->treeView->setItemDelegateForColumn(ColumnSize, new SizeDelegate(ui->treeView));
     ui->treeView->header()->setStretchLastSection(false);
     ui->treeView->header()->setSectionResizeMode(ColumnFilename, QHeaderView::Stretch);
 

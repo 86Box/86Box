@@ -22,13 +22,56 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QStandardItemModel>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include "qt_harddrive_common.hpp"
 
+namespace {
+/**
+ * @brief Gives right-aligned cells a margin on the right.
+ *
+ * The style leaves its text margin on each side of a cell, but right-aligned
+ * text (such as a size) would still run into the next column or the list's
+ * edge. Such cells get the margin once more.
+ */
+class DriveItemDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+
+        opt.rect.adjust(0, 0, -margin(option, index), 0);
+        QStyledItemDelegate::paint(painter, opt, index);
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return QStyledItemDelegate::sizeHint(option, index) + QSize(margin(option, index), 0);
+    }
+
+private:
+    static int margin(const QStyleOptionViewItem &option, const QModelIndex &index)
+    {
+        const auto alignment = Qt::Alignment(QFlag(index.data(Qt::TextAlignmentRole).toInt()));
+
+        if (!(alignment & (Qt::AlignRight | Qt::AlignTrailing)))
+            return 0;
+
+        const QStyle *style = option.widget ? option.widget->style() : nullptr;
+
+        return style ? (style->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, option.widget) + 1) : 0;
+    }
+};
+}
+
 DriveTreeView::DriveTreeView(QWidget *parent)
     : QTreeView(parent)
 {
+    setItemDelegate(new DriveItemDelegate(this));
     setAlternatingRowColors(true);
     setUniformRowHeights(true);
     setTextElideMode(Qt::ElideMiddle);
