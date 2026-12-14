@@ -21,16 +21,21 @@
  *            processed; at the end of the frame the bank toggles, the
  *            current position is written back to the banks and the frame
  *            interrupt (Status bit 31) fires.
- *          - Capture slots (REC = bank 0, ADC = bank 1) enabled in
- *            MapOfRec are filled from the host audio input.
+ *          - Capture slots enabled in MapOfRec: REC (bank 0) records the
+ *            digital loop mix (voices and codec input through their loop
+ *            volumes), ADC (bank 1) the codec input, i.e. the host's
+ *            audio input.
  *          - The 96 kHz timer raises IntFlag bit 0.
  *          - AC'97 codec access goes through AC97CmdData/AC97CmdAdr.
  *          - The S/PDIF output (YMF724/724F/744/754) can be listened to
  *            in place of the analog output; the S/PDIF input never sees
  *            a signal.
+ *          - Each voice has its low-pass filter and its effect sends; the
+ *            effect slots enabled in MapOfEffect write the effect buses
+ *            to host memory, where the driver runs reverb/chorus itself.
  *
- *          Not emulated yet: the effect (reverb/chorus/AC-3) slots, the
- *          per-voice low-pass filter, S/PDIF input, ZV port and GPIO.
+ *          Not emulated yet: S/PDIF input, ZV port and GPIO. AC-3 sent
+ *          to the S/PDIF output is not decoded when listening to it.
  *
  * Authors: dob205
  *
@@ -161,6 +166,7 @@ static const ymf_board_t ymf_boards[] = {
 #define YDSXGR_INTFLAG         0x0004
 #define YDSXGR_ACTIVITY        0x0006
 #define YDSXGR_GLOBALCTRL      0x0008
+#define GLOBALCTRL_DRECSRC     0x0100 /* YMF754: ADC slot records S/PDIF in or ZV */
 #define YDSXGR_ZVCTRL          0x000a
 #define YDSXGR_TIMERCTRL       0x0010
 #define YDSXGR_TIMERCOUNT      0x0012
@@ -178,6 +184,8 @@ static const ymf_board_t ymf_boards[] = {
 #define YDSXGR_SECCONFIG       0x0070
 #define YDSXGR_LEGACYOUTVOL    0x0080
 #define YDSXGR_NATIVEDACOUTVOL 0x0084
+#define YDSXGR_NATIVEDACLOOPVOL 0x0098
+#define YDSXGR_PRIADCLOOPVOL   0x00a4
 #define YDSXGR_ADCSLOTSR       0x00c0
 #define YDSXGR_RECSLOTSR       0x00c4
 #define YDSXGR_ADCFORMAT       0x00c8
@@ -330,8 +338,7 @@ typedef struct ymf_voice_t {
 } ymf_voice_t;
 
 typedef struct ymf_capture_t {
-    double frac; /* resampler position within the host input */
-    double out_frac;
+    double pos; /* resampler position within the current 48 kHz frame */
 } ymf_capture_t;
 
 typedef struct ymf7xx_t {
@@ -1021,19 +1028,76 @@ ymf_process_playback(ymf7xx_t *dev, double *mix, double *eff_bus)
 /* Capture engine                                                     */
 /* ------------------------------------------------------------------ */
 
+/* The AC'97 ADC input (the host's audio input here) as one 48 kHz frame,
+   the rate at which the codec delivers it over the AC-link. */
 static void
-ymf_process_capture(ymf7xx_t *dev)
+ymf_fill_adc(ymf7xx_t *dev, double *adc)
+{
+    const int    cap_rate = sound_backend_input_get_rate();
+    const double step     = (double) ((cap_rate > 0) ? cap_rate : SOUND_FREQ) / (double) DSXG_RATE;
+    double       in       = dev->in_rd;
+
+    if (!dev->in_started) {
+        memset(adc, 0, FRAME_SAMPLES * 2 * sizeof(double));
+        return;
+    }
+
+    for (int i = 0; i < FRAME_SAMPLES; i++) {
+        const uint32_t ri = ((uint32_t) in) % IN_RING;
+
+        adc[i * 2]     = dev->in_ring[ri * 2];
+        adc[i * 2 + 1] = dev->in_ring[ri * 2 + 1];
+        in += step;
+    }
+
+    /* Never read past what the host has delivered. */
+    if (in > (double) dev->in_wr)
+        in = (double) dev->in_wr;
+    dev->in_rd = in;
+}
+
+/* 14-bit digital mixer volume, 0x3fff = unity; left in the low word. */
+static double
+ymf_mixvol(ymf7xx_t *dev, uint32_t reg, int right)
+{
+    return (double) ((ymf_reg32(dev, reg) >> (right ? 16 : 0)) & 0x3fff) / 16383.0;
+}
+
+/* Capture slots, as in Linux snd-ymfpci:
+   - REC (bank 0) records the digital loop mix: every source of the
+     digital mixer, each through its loop volume (xxxLOOPVOL). Only the
+     native DAC (the voice mix) and the primary ADC reach it here; the
+     secondary ADC, ZV and S/PDIF inputs carry no signal, and the legacy
+     SB/FM audio is mixed by 86Box outside the chip. Linux leaves only
+     PRIADCLOOPVOL up, which records the codec input.
+   - ADC (bank 1) records the AC'97 ADC directly. On the YMF754 Global
+     Control bit 8 switches it to "direct recording" of the S/PDIF input
+     (bit 9 clear) or the ZV port (bit 9 set), neither of which has a
+     signal. */
+static void
+ymf_process_capture(ymf7xx_t *dev, const double *mix, const double *adc)
 {
     const uint32_t map       = ymf_reg32(dev, YDSXGR_MAPOFREC);
     const uint32_t ctrl_base = ymf_reg32(dev, YDSXGR_RECCTRLBASE);
     const uint32_t bank_size = REC_BANK_DWORDS * 4;
-    const int      cap_rate  = sound_backend_input_get_rate();
-    const double   in_rate   = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
-    const double   in_start  = dev->in_rd;
-    double         in_end    = in_start;
+    double         loop[FRAME_SAMPLES * 2];
 
     if (!ctrl_base || !(map & 0x03))
         return;
+
+    if (map & 0x01) {
+        const double dac_l = ymf_mixvol(dev, YDSXGR_NATIVEDACLOOPVOL, 0);
+        const double dac_r = ymf_mixvol(dev, YDSXGR_NATIVEDACLOOPVOL, 1);
+        const double adc_l = ymf_mixvol(dev, YDSXGR_PRIADCLOOPVOL, 0);
+        const double adc_r = ymf_mixvol(dev, YDSXGR_PRIADCLOOPVOL, 1);
+
+        for (int i = 0; i < FRAME_SAMPLES; i++) {
+            loop[i * 2]     = (mix[i * 2] * dac_l) + (adc[i * 2] * adc_l);
+            loop[i * 2 + 1] = (mix[i * 2 + 1] * dac_r) + (adc[i * 2 + 1] * adc_r);
+        }
+    }
+
+    const int adc_silent = (dev->type == YMF754) && (ymf_reg16(dev, YDSXGR_GLOBALCTRL) & GLOBALCTRL_DRECSRC);
 
     for (int s = 0; s < REC_VOICES; s++) {
         if (!(map & (1 << s)))
@@ -1050,28 +1114,28 @@ ymf_process_capture(ymf7xx_t *dev)
         uint32_t       nl   = mem_rd32(addr + (CB_NUM_OF_LOOPS * 4));
         const int      b8   = !!(fmt & CAP_FMT_8BIT);
         const int      st   = !!(fmt & CAP_FMT_STEREO);
+        const double  *src  = s ? adc : loop;
         ymf_capture_t *cap  = &dev->capture[s];
-        double         in   = in_start;
-        const double   step = in_rate / rate;
-        int            n;
+        const double   step = (double) DSXG_RATE / rate;
 
         if (!base || !end)
             continue;
 
-        /* Number of output samples this frame at the slot rate. */
-        cap->out_frac += (double) FRAME_SAMPLES * rate / DSXG_RATE;
-        n = (int) cap->out_frac;
-        cap->out_frac -= n;
-
-        for (int i = 0; i < n; i++) {
-            uint8_t        buf[4];
-            uint32_t       len = 0;
-            const uint32_t ri  = ((uint32_t) in) % IN_RING;
-            int16_t        l   = dev->in_started ? dev->in_ring[ri * 2] : 0;
-            int16_t        r   = dev->in_started ? dev->in_ring[ri * 2 + 1] : 0;
+        /* Resample the 48 kHz frame to the slot rate. */
+        for (; cap->pos < (double) FRAME_SAMPLES; cap->pos += step) {
+            const int i = (int) cap->pos;
+            double    fl = (s && adc_silent) ? 0.0 : src[i * 2];
+            double    fr = (s && adc_silent) ? 0.0 : src[i * 2 + 1];
+            uint8_t   buf[4];
+            uint32_t  len = 0;
 
             if (!st)
-                l = r = (int16_t) (((int32_t) l + r) / 2);
+                fl = fr = (fl + fr) / 2.0;
+            fl = (fl > 32767.0) ? 32767.0 : ((fl < -32768.0) ? -32768.0 : fl);
+            fr = (fr > 32767.0) ? 32767.0 : ((fr < -32768.0) ? -32768.0 : fr);
+
+            const int16_t l = (int16_t) fl;
+            const int16_t r = (int16_t) fr;
 
             if (b8) {
                 buf[len++] = (uint8_t) ((l >> 8) ^ 0x80);
@@ -1094,12 +1158,8 @@ ymf_process_capture(ymf7xx_t *dev)
                 pos = 0;
                 nl++;
             }
-
-            in += step;
         }
-
-        if (in > in_end)
-            in_end = in;
+        cap->pos -= (double) FRAME_SAMPLES;
 
         for (int b = 0; b < 2; b++) {
             const uint32_t baddr = ctrl_base + (((s * 2) + b) * bank_size);
@@ -1108,11 +1168,6 @@ ymf_process_capture(ymf7xx_t *dev)
             mem_wr32(baddr + (CB_NUM_OF_LOOPS * 4), nl);
         }
     }
-
-    /* Never read past what the host has delivered. */
-    if (in_end > (double) dev->in_wr)
-        in_end = (double) dev->in_wr;
-    dev->in_rd = in_end;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1198,6 +1253,7 @@ ymf_frame(void *priv)
     ymf7xx_t *dev = (ymf7xx_t *) priv;
     double    mix[FRAME_SAMPLES * 2];
     double    eff_bus[3 * FRAME_SAMPLES];
+    double    adc[FRAME_SAMPLES * 2];
     int       ml = 32768, mr = 32768, pl = 32768, pr = 32768, sl = 32768, sr = 32768;
     int       rear = 0;
 
@@ -1209,7 +1265,8 @@ ymf_frame(void *priv)
     if (ymf_dsp_running(dev)) {
         ymf_process_playback(dev, mix, eff_bus);
         ymf_process_effects(dev, eff_bus);
-        ymf_process_capture(dev);
+        ymf_fill_adc(dev, adc);
+        ymf_process_capture(dev, mix, adc);
 
         /* 4-channel mode: eff2/eff3 are the rear pair going to the codec's
            surround DAC. There are no rear speakers, so fold them into the
@@ -2140,7 +2197,7 @@ static const device_config_t ymf7xx_board_spdif_config[] = {
     const device_t var = {                                \
         .name          = dev_name,                        \
         .internal_name = int_name,                        \
-        .flags         = DEVICE_PCI,                      \
+        .flags         = DEVICE_PCI | DEVICE_AUDIO_IN,    \
         .local         = board,                           \
         .init          = ymf7xx_init,                     \
         .close         = ymf7xx_close,                    \
