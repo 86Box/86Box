@@ -2935,6 +2935,10 @@ fdd_02_type = none
                     fill_area(size, height)
                     blt(0x60f60008 | depth, area + size, extent, pitch=(800 * size) << 16, fg=0x0ff0)
                     check(size, height, lambda row, col, old: old ^ 0x0ff0)
+                    # NT 3.51 leaves the width field zero in linear forms (ROP 0 here).
+                    fill_area(size, height)
+                    blt(0x70000000 | (depth & 0x300), area + size, extent, pitch=(800 * size) << 16)
+                    check(size, height, lambda row, col, old: 0)
                     # A linear pattern's row is bits 20-22 (bit 23 is ignored) and its
                     # column follows the address, whatever the pitch. Physical 380D
                     # for 8bpp monochrome; 16bpp is inferred.
@@ -3050,6 +3054,13 @@ fdd_02_type = none
                          (0,), fg=0x1234, bg=0xabcd)
                     check(size, 1,
                           lambda row, col, old: colour(0x1234 if lit(row, col) else 0xabcd, col))
+                    # A single linear row skips its first bits too (NT 3.51 text,
+                    # which also leaves the width field zero).
+                    fill_area(size, 1)
+                    host(0x600c00c0 | (depth & 0x300), area + size, (1 << 16) | width,
+                         skipped[:(width + 5 + 7) // 8], (0,), fg=0x1234, bg=0xabcd, bitoff=5)
+                    check(size, 1, lambda row, col, old: colour(
+                        0x1234 if skipped[(col + 5) // 8] & (0x80 >> ((col + 5) & 7)) else 0xabcd, col))
                     # More linear rows: each starts on the next byte of the stream.
                     fill_area(size, height)
                     host(0x600c00c0 | depth, area + size, extent, glyph, (0, 0), fg=0x1234,
