@@ -6335,3 +6335,9 @@ msgstr ""
 
 msgid "TEAC CD-55A interface (16-bit)"
 msgstr ""
+
+msgid "Packet RAM"
+msgstr ""
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
