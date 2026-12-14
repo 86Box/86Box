@@ -190,8 +190,9 @@ cs423x_codec_reset(cs423x_t *dev)
 
     /* The FM comes in muted: the external OPL3 on the LINE input (I18/I19
        reset to 88h), the CS4236B-38B's internal FM through X6/X7 (reset to
-       80h). */
-    dev->ad1848.fm_vol_l = dev->ad1848.fm_vol_r = 0;
+       80h). The CS4235's FM follows the hardware configuration instead. */
+    if (dev->type < CRYSTAL_CS4235)
+        dev->ad1848.fm_vol_l = dev->ad1848.fm_vol_r = 0;
 }
 
 static uint8_t
@@ -890,14 +891,16 @@ cs423x_sb_level_db(const uint8_t level)
    the codec's FM volume. The codec has no master volume, so the SBPro master
    (22h) adds to it. SIMPLIFICATION: the data sheets don't give the
    conversion from the SBPro's eight levels to the codec's 1.5 dB steps; this
-   takes the codec step nearest to their dB. On the CS4236B and later, whose
-   FM is internal, it sets the internal FM volume (X6/X7) directly, also an
-   assumption. */
+   takes the codec step nearest to their dB. On the CS4236B to CS4238B, whose
+   FM is internal, it sets the internal FM volume (X6/X7) directly, and on the
+   CS4235, whose internal FM goes into DAC2, the DAC2 volume (I18/I19); both
+   are assumptions too. */
 static void
 cs423x_sb_fm_shadow(cs423x_t *dev)
 {
     const uint8_t *sbregs   = dev->sb->mixer_sbpro.regs;
-    const int      internal = (dev->type >= CRYSTAL_CS4236B);
+    const int      internal = (dev->type >= CRYSTAL_CS4236B) && (dev->type < CRYSTAL_CS4235);
+    const long     max      = internal ? 63 : ((dev->type >= CRYSTAL_CS4235) ? 30 : 31); /* 31 mutes DAC2 */
 
     for (int channel = 0; channel < 2; channel++) {
         const int    shift = channel ? 1 : 5;
@@ -910,8 +913,8 @@ cs423x_sb_fm_shadow(cs423x_t *dev)
             code = lrint((12.0 - db) / 1.5);
         if (code < 0)
             code = 0;
-        if (code > (internal ? 63 : 31))
-            code = internal ? 63 : 31;
+        if (code > max)
+            code = max;
 
         ad1848_set_fm_volume(&dev->ad1848, channel, (uint8_t) code, internal);
     }
@@ -978,6 +981,10 @@ cs423x_pnp_enable(cs423x_t *dev, uint8_t update_rom, uint8_t update_hwconfig)
             dev->ad1848.xregs[4] |= 0x10;
         else
             dev->ad1848.xregs[4] &= ~0x10;
+
+        /* The CS4235's FM mutes (X6/X7) default to the inverse of IFM. */
+        if (dev->type >= CRYSTAL_CS4235)
+            dev->ad1848.xregs[6] = dev->ad1848.xregs[7] = (dev->ad1848.xregs[4] & 0x10) ? 0x00 : 0x80;
 
         if (dev->type == CRYSTAL_CS4236) {
             /* Update VCEN. */
