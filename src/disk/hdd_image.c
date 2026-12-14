@@ -26,6 +26,7 @@
 #include <wchar.h>
 #include <errno.h>
 #if defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #ifdef _WIN32
@@ -854,22 +855,64 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     return HDD_IMAGE_OK;
 }
 
-/* Sets the size of a new image without writing its data area. On Windows the
-   file is marked sparse first, as NTFS would otherwise allocate all of it. */
+/* Sets the size of a new image without writing its data area. A sparse
+   Windows file is marked as such first, as NTFS would otherwise allocate
+   all of it. The CRT's _chsize_s() is avoided: it grows a file by writing
+   zeros. */
 static int
-hdd_image_set_sparse_size(FILE *fp, uint64_t length)
+hdd_image_set_size(FILE *fp, uint64_t length, int sparse)
 {
     if (fflush(fp) != 0)
         return 0;
 #ifdef _WIN32
-    HANDLE handle = (HANDLE) _get_osfhandle(_fileno(fp));
-    DWORD  bytes;
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    LARGE_INTEGER pos;
+    DWORD         bytes;
 
-    if (handle != INVALID_HANDLE_VALUE)
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    if (sparse)
         (void) DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL);
-    return _chsize_s(_fileno(fp), (__int64) length) == 0;
+    pos.QuadPart = (LONGLONG) length;
+    return SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
 #else
+    (void) sparse;
     return ftruncate(fileno(fp), (off_t) length) == 0;
+#endif
+}
+
+/* Reserves the space of a new image on the host without writing it, as
+   fallocate() does: reads return zeros, and later writes cannot run out of
+   space. Returns 0 where the host or file system cannot do that. */
+static int
+hdd_image_preallocate(FILE *fp, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#if defined(_WIN32)
+    HANDLE               handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    FILE_ALLOCATION_INFO info;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    info.AllocationSize.QuadPart = (LONGLONG) length;
+    if (!SetFileInformationByHandle(handle, FileAllocationInfo, &info, sizeof(info)))
+        return 0;
+    return hdd_image_set_size(fp, length, 0);
+#elif defined(__APPLE__)
+    fstore_t store = { F_ALLOCATECONTIG | F_ALLOCATEALL, F_PEOFPOSMODE, 0, (off_t) length, 0 };
+
+    if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0) {
+        store.fst_flags = F_ALLOCATEALL;
+        if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0)
+            return 0;
+    }
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#elif defined(__unix__)
+    return posix_fallocate(fileno(fp), 0, (off_t) length) == 0;
+#else
+    (void) length;
+    return 0;
 #endif
 }
 
@@ -1026,14 +1069,17 @@ hdd_image_create(hdd_image_create_params_t *params)
     }
 
     if (io_ok) {
+        int alloc = params->raw_alloc;
+        if (alloc == HDD_IMAGE_ALLOC_DEFAULT)
 #ifdef __unix__
-        const int sparse = (params->raw_alloc != HDD_IMAGE_ALLOC_FULL);
+            alloc = HDD_IMAGE_ALLOC_SPARSE;
 #else
-        const int sparse = (params->raw_alloc == HDD_IMAGE_ALLOC_SPARSE);
+            alloc = HDD_IMAGE_ALLOC_ZERO;
 #endif
-        if (sparse)
-            io_ok = hdd_image_set_sparse_size(fp, base + size);
-        else
+        if (alloc == HDD_IMAGE_ALLOC_SPARSE)
+            io_ok = hdd_image_set_size(fp, base + size, 1);
+        else if ((alloc != HDD_IMAGE_ALLOC_PREALLOC) || !hdd_image_preallocate(fp, base + size))
+            /* Also where the host cannot reserve space without writing it. */
             io_ok = hdd_image_write_zeros(fp, size, params->progress_cb, params->progress_priv);
         if (io_ok && params->progress_cb)
             params->progress_cb(100, params->progress_priv);

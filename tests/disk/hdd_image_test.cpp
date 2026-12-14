@@ -115,7 +115,7 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
 
-// Both allocation modes give the full size with a zero-filled data area
+// Every allocation mode gives the full size with a zero-filled data area
 // after the header; a sparse image on Windows carries the sparse attribute.
 static void
 check_raw_alloc(const std::filesystem::path &path, int format, int alloc, uint64_t header)
@@ -143,13 +143,24 @@ check_raw_alloc(const std::filesystem::path &path, int format, int alloc, uint64
     const DWORD attrs = GetFileAttributesA(path_str.c_str());
     ASSERT_NE(attrs, INVALID_FILE_ATTRIBUTES);
     EXPECT_EQ((attrs & FILE_ATTRIBUTE_SPARSE_FILE) != 0, alloc == HDD_IMAGE_ALLOC_SPARSE);
+
+    /* What the file takes on disk: nothing when sparse, all of it otherwise. */
+    DWORD          high      = 0;
+    const DWORD    low       = GetCompressedFileSizeA(path_str.c_str(), &high);
+    const uint64_t allocated = (static_cast<uint64_t>(high) << 32) | low;
+    if (alloc == HDD_IMAGE_ALLOC_SPARSE)
+        EXPECT_LT(allocated, 1048576u);
+    else
+        EXPECT_GE(allocated, header + data_size);
 #endif
 }
 
-TEST_F(HddImage, CreateRawSparseAndFull)
+TEST_F(HddImage, CreateRawSparsePreallocatedAndZeroed)
 {
     check_raw_alloc(directory / "sparse.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_SPARSE, 0);
-    check_raw_alloc(directory / "full.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_FULL, 0);
+    check_raw_alloc(directory / "zero.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_ZERO, 0);
+    check_raw_alloc(directory / "prealloc.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_PREALLOC, 0);
+    check_raw_alloc(directory / "prealloc.hdi", IMG_FMT_HDI, HDD_IMAGE_ALLOC_PREALLOC, 0x1000);
     check_raw_alloc(directory / "sparse.hdi", IMG_FMT_HDI, HDD_IMAGE_ALLOC_SPARSE, 0x1000);
     check_raw_alloc(directory / "sparse.hdx", IMG_FMT_HDX, HDD_IMAGE_ALLOC_SPARSE, 0x28);
 }
