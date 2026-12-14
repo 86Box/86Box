@@ -165,6 +165,30 @@ TEST_F(HddImage, CreateRawSparsePreallocatedAndZeroed)
     check_raw_alloc(directory / "sparse.hdx", IMG_FMT_HDX, HDD_IMAGE_ALLOC_SPARSE, 0x28);
 }
 
+#ifdef _WIN32
+// Small images happened to stay sparse even when zeros were written: check
+// a large one, which would take most of its size.
+TEST_F(HddImage, LargeSparseRawTakesNoSpace)
+{
+    const auto                path     = directory / "large.img";
+    const auto                path_str = path.string();
+    hdd_image_create_params_t params   = {};
+    params.path                        = path_str.c_str();
+    params.format                      = IMG_FMT_RAW;
+    params.cylinders                   = 2080;
+    params.heads                       = 16;
+    params.spt                         = 63;
+    params.sector_size                 = 512;
+    params.raw_alloc                   = HDD_IMAGE_ALLOC_SPARSE;
+    ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+    ASSERT_EQ(std::filesystem::file_size(path), 2080ULL * 16 * 63 * 512);
+
+    DWORD       high = 0;
+    const DWORD low  = GetCompressedFileSizeA(path_str.c_str(), &high);
+    EXPECT_LT((static_cast<uint64_t>(high) << 32) | low, 1048576u);
+}
+#endif
+
 // A guest's cache flush is a sync point only with safe writes; otherwise
 // it just hands the writes to the operating system.
 TEST_F(HddImage, GuestFlushSyncsOnlyWithSafeWrites)
