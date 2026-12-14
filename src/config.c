@@ -863,6 +863,8 @@ load_machine(void)
     if (IS_ARCH(machine, MACHINE_PC98) && mem_size < machine_get_min_ram(machine))
         mem_size = machine_get_min_ram(machine);
 
+    mem_ecc = machine_has_flags_64(machine, MACHINE_ECC) && ini_section_get_int(cat, "mem_ecc", 0);
+
     cpu_use_dynarec = !!ini_section_get_int(cat, "cpu_use_dynarec", 0);
     fpu_softfloat = !!ini_section_get_int(cat, "fpu_softfloat", 0);
     if ((fpu_type != FPU_NONE) && machine_has_flags(machine, MACHINE_SOFTFLOAT_ONLY))
@@ -3554,6 +3556,7 @@ config_load(void)
         /* Unmute the CD audio on the first CD-ROM drive. */
         cdrom[0].sound_on = 1;
         mem_size          = 64;
+        mem_ecc           = 0;
         isartc_type       = 0;
         for (i = 0; i < ISAROM_MAX; i++)
             isarom_type[i] = 0;
@@ -4176,6 +4179,11 @@ save_machine(void)
     /* Write the mem_size explicitly to the setttings in order to help managers
        to display it without having the actual machine table. */
     ini_section_set_int(cat, "mem_size", mem_size);
+
+    if (mem_ecc == 0)
+        ini_section_delete_var(cat, "mem_ecc");
+    else
+        ini_section_set_int(cat, "mem_ecc", mem_ecc);
 
     ini_section_set_int(cat, "cpu_use_dynarec", cpu_use_dynarec);
 

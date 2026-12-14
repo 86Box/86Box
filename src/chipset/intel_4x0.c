@@ -310,6 +310,61 @@ i4x0_drb_row0_update(i4x0_t *dev)
     }
 }
 
+/* 440BX/GX ECC error logging. The DRAM data integrity mode is NBXCFG bits 8:7
+   (DDIM), and NBXCFG bits 31:24 mark the rows without ECC components, which
+   the chipset does not check. The row of the first error of each kind
+   (ERRSTS bits 3:1 and 7:5) and the 4 KB block of the first error (EAP) stay
+   until software clears the error flags. SERR# (ERRCMD bits 1:0) is not
+   emulated. */
+static uint8_t
+i4x0_ecc_mode(const i4x0_t *dev)
+{
+    return ((dev->regs[0x51] & 0x01) << 1) | (dev->regs[0x50] >> 7);
+}
+
+static void
+i4x0_ecc_log(i4x0_t *dev, uint32_t addr, uint8_t row, int multi)
+{
+    uint8_t *regs = (uint8_t *) dev->regs;
+
+    if (multi) {
+        if (!(regs[0x91] & 0x10))
+            regs[0x91] = (regs[0x91] & 0x0f) | (row << 5) | 0x10;
+    } else if (!(regs[0x91] & 0x01))
+        regs[0x91] = (regs[0x91] & 0xf0) | (row << 1) | 0x01;
+
+    if (!(regs[0x80] & 0x03)) {
+        regs[0x80] |= multi ? 0x02 : 0x01;
+        regs[0x81] = (addr >> 8) & 0xf0;
+        regs[0x82] = (addr >> 16) & 0xff;
+        regs[0x83] = (addr >> 24) & 0xff;
+    }
+}
+
+/* Without ECC modules, the check bits read from a row the chipset checks are
+   not a code for the data, so in an ECC mode every read from such a row finds
+   an error. BIOSes rely on this to tell 64-bit from 72-bit DIMMs: they set an
+   ECC mode, read each row and look at ERRSTS. Reads are not tracked, so the
+   first populated row that is checked shows an uncorrectable error whenever
+   the error registers are read. */
+static void
+i4x0_ecc_no_modules(i4x0_t *dev)
+{
+    const uint8_t *regs = (uint8_t *) dev->regs;
+
+    if (mem_ecc || (i4x0_ecc_mode(dev) == 0x00))
+        return;
+
+    for (uint8_t row = 0; row <= dev->max_drb; row++) {
+        uint8_t base = row ? regs[0x5f + row] : 0x00;
+
+        if ((regs[0x60 + row] > base) && !(regs[0x53] & (1 << row))) {
+            i4x0_ecc_log(dev, ((uint32_t) base * dev->drb_unit) << 20, row, 1);
+            break;
+        }
+    }
+}
+
 static void
 i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
@@ -1656,6 +1711,9 @@ i4x0_read(int func, int addr, UNUSED(int len), void *priv)
     const uint8_t *regs = (uint8_t *) dev->regs;
 
     if (func == 0) {
+        if (((dev->type == INTEL_440BX) || (dev->type == INTEL_440GX)) && (((addr >= 0x80) && (addr <= 0x83)) || (addr == 0x91) || (addr == 0x92)))
+            i4x0_ecc_no_modules(dev);
+
         ret = regs[addr];
         /* Special behavior for 440FX register 0x93 which is basically TRC in PCI space
            with the addition of bits 3 and 0. */
