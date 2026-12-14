@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:43+0000\n"
+"PO-Revision-Date: 2026-12-14 15:45+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6362,13 +6362,13 @@ msgid "Mitsumi interface (Tandy VIS)"
 msgstr "Mitsumi 接口 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A 接口"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/Creative 接口"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 接口 (8 位)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 接口 (16 位)"
