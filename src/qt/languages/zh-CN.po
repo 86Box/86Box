@@ -6355,9 +6355,8 @@ msgstr "无空闲通道"
 msgid "Parallel port"
 msgstr "并口"
 
-#, fuzzy
 msgid "Mitsumi interface (hosted)"
-msgstr "Mitsumi 接口 (托管)"
+msgstr "三美 (Mitsumi) 接口 (转接式)"
 
 msgid "Mitsumi interface (Tandy VIS)"
 msgstr "Mitsumi 接口 (Tandy VIS)"
