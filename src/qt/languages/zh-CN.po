@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:19+0000\n"
+"PO-Revision-Date: 2026-12-14 15:52+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -2574,11 +2574,13 @@ msgstr "无设备。"
 msgid "Expansion bus devices"
 msgstr "扩展总线设备"
 
+#, fuzzy
 msgid "&Expansion bus devices…"
 msgstr "扩展(&E)…"
 
+#, fuzzy
 msgid "Download file"
-msgstr ""
+msgstr "下载"
 
 msgid "Show non-&primary monitors"
 msgstr "显示非主显示器(&P)"
@@ -6228,144 +6230,149 @@ msgid "Select boot file"
 msgstr "选择引导文件"
 
 msgid "Display output"
-msgstr ""
+msgstr "显示输出"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA 直通"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "独立显示器"
 
+#, fuzzy
 msgid "Send &underscore"
-msgstr ""
+msgstr "下划线(&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "输入下划线 (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "属性(&P)"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "数据文件: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "父映像: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "主机磁盘"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "路径: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "型号: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "转速: %1"
 
+#, fuzzy
 msgid "Image format: %1"
-msgstr ""
+msgstr "格式: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "介质"
 
+#, fuzzy
 msgid "unlimited read"
-msgstr ""
+msgstr "不限速读取"
 
 msgid "read"
-msgstr ""
+msgstr "读取"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x 读取"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x 写入"
 
 msgid "write"
-msgstr ""
+msgstr "写入"
 
 msgid "read/write"
-msgstr ""
+msgstr "读取/写入"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "不限速读取/写入"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x 读取/写入"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "CD-ROM 驱动器属性"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "软盘驱动器属性"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "硬盘属性"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "MD DATA 驱动器属性"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "MO 盘驱动器属性"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "可移动磁盘驱动器属性"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "磁带驱动器属性"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "添加新 CD-ROM 驱动器"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "添加新 MD DATA 驱动器"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "添加新软盘驱动器"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "添加新 MO 盘驱动器"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "添加新可移动磁盘驱动器"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "添加新磁带驱动器"
 
 msgid "No drives"
-msgstr ""
+msgstr "无驱动器"
 
 msgid "No free channels"
-msgstr ""
+msgstr "无空闲通道"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "并口"
 
+#, fuzzy
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumi 接口 (托管)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumi 接口 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A 接口"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/Creative 接口"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 接口 (8 位)"
 
 msgid "TEAC CD-55A interface (16-bit)"
+msgstr "TEAC CD-55A 接口 (16 位)"
 msgstr ""
 
 msgid "Packet RAM"
