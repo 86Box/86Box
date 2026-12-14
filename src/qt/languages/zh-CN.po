@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-13 05:16+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-14 14:47+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -846,13 +846,13 @@ msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
 
 msgid "Mitsumi interface"
-msgstr "三美 (米苏米，Mitsumi) 接口"
+msgstr "Mitsumi 接口"
 
 msgid "MKE/Panasonic interface"
-msgstr "松下接口"
+msgstr "MKE/Panasonic 接口"
 
 msgid "MKE/Panasonic interface (Creative)"
-msgstr "松下接口 (创新科技)"
+msgstr "MKE/Panasonic 接口 (Creative)"
 
 msgid "IDE controller"
 msgstr "IDE 控制器"

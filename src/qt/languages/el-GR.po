@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:24+0000\n"
+"PO-Revision-Date: 2026-12-14 14:49+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -951,13 +951,11 @@ msgstr "Έκδοση Firmware"
 msgid "DSP Version"
 msgstr "Έκδοση DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Δημιουργία…"
+msgstr "&Προσθήκη νέου…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Υπάρχων…"
+msgstr "Προσθήκη &υπάρχοντος…"
 
 msgid "&Add…"
 msgstr "&Προσθήκη…"
@@ -5923,166 +5921,166 @@ msgid "Parity (DS2-4,5)"
 msgstr "Ισοτιμία (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Περιττό"
 
 msgid "Even"
-msgstr ""
+msgstr "Άρτιο"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Bits διακοπής (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Παρακολούθηση DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Μήκος δεδομένων (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bits"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bits"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Ρυθμός μεταφοράς (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Μέγιστο"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Θέση σημείου αρχής (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Πάνω αριστερά"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Κάτω αριστερά"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Τερματιστής δεδομένων (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Ανάλυση (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Κωδικός εξόδου δρομέα (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Έξοδος A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Έξοδος Β"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Λειτουργία κατασκευής"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Ανακατεύθυνση κονσόλας σε COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Ενεργοποίηση εγγραφής flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Μειωμένη συχνότητα ρολογιού"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Βραχυκυκλωτήρας χρήστη"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Αρχικοποίηση χώρου αποθήκευσης διαμόρφωσης EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Εξωτερική κρυφή μνήμη"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Λογότυπο εκκίνησης"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Λογότυπο 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Λογότυπο 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Η κάρτα μνήμης έχει εισαχθεί"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "LCD με οπίσθιο φωτισμό"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD βελτιωμένης αντίθεσης"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Μονόχρωμη CRT IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Έγχρωμη CRT IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "Υποδοχή τηλεόρασης 8285989 (σύνθετο σήμα)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Μοντέλο σύνθετου σήματος"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Παλαιό CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Νέο CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Προσαρμογέας σειριακής/παράλληλης θύρας"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Επιλογή ρολογιού"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Ιαπωνικά (Εξομοίωση 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Απλοποιημένα Κινεζικά (Γραμματοσειρά 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (Γραμματοσειρά 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "Β (Γραμματοσειρά 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "υποδοχή EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Υποδοχή 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Υποδοχή 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Υποδοχή 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Υποδοχή 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Εκκίνηση ROM"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Αμφίδρομη λειτουργία (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Ημιαμφίδρομο"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T και AUI)"
 
 msgid "Enable SCSI BIOS"
 msgstr ""
