@@ -124,7 +124,7 @@ def main():
                                                    "ddraw-transfer-bounds", "ddraw-transfer-source",
                                                    "ddraw-transfer-zero-width", "ddraw-transfer-zero-height",
                                                    "ddraw-transfer-byte", "ddraw-transfer-width",
-                                                   "ddraw-transfer-address", "ddraw-transfer-interrupt", "ddraw-transfer-depth",
+                                                   "ddraw-transfer-interrupt", "ddraw-transfer-depth",
                                                    "ddraw-transfer16-pitch-short", "ddraw-transfer16-bounds",
                                                    "ddraw-transfer16-stream-large", "ddraw-transfer16-odd-rows",
                                                    "ddraw-transfer8-odd-rows",
@@ -135,11 +135,10 @@ def main():
                                                    "win-multi-underflow",
                                                    "win-forward-source-bounds", "win-forward-bounds",
                                                    "transfer-bounds", "transfer-zero", "transfer-source",
-                                                   "transfer-byte", "transfer-width", "transfer-address", "transfer-interrupt",
-                                                   "transfer8-address",
+                                                   "transfer-byte", "transfer-width", "transfer-interrupt",
                                                    "mono-bounds", "mono-size", "mono-zero-width", "mono-zero-height",
                                                    "mono-bit-offset",
-                                                   "mono-width", "mono-address", "mono-interrupt",
+                                                   "mono-width", "mono-interrupt",
                                                    "vram8-source-bounds", "vram8-dest-bounds", "vram8-overlap",
                                                    "vramtrans-source-bounds",
                                                    "vramtrans-offset7-source-bounds",
@@ -984,7 +983,8 @@ fdd_02_type = none
                         padded = data + b"\xee" * (-width % 4)
                         for offset in range(0, len(padded), 4):
                             final = row == height - 1 and offset + 4 == len(padded)
-                            port_offset = 0 if alternate and final and width % 4 else offset
+                            # The window is a data port, so any offset feeds the stream.
+                            port_offset = (row * 0x45c + offset + 0x11c) % 0x1000 if alternate else offset
                             mmio_write(0x100000 + port_offset,
                                        int.from_bytes(padded[offset:offset + 4], "little"), 4)
                             assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (not final)
@@ -1031,9 +1031,8 @@ fdd_02_type = none
                                    "5a" + expected.hex() + "a5"
 
                 # Linear host transfers consume each row as whole dwords and discard the padding.
-                # The data offset may continue through the padded stream or restart at the
-                # window base for each row (driver traces); the final dword may also be written
-                # at the base. Physical support is indirect: see the device comment.
+                # The data offset does not matter. Physical support for the padding is indirect:
+                # see the device comment.
                 transfer_dest = 0x10d100
                 for control, pixel_bytes, width, height, pitch, addressing in (
                         (0x700c0980, 1, 5, 3, 8, "stream"), (0x700c0d80, 1, 5, 3, 8, "stream"),
@@ -1041,7 +1040,8 @@ fdd_02_type = none
                         (0x700c0980, 1, 8, 2, 12, "row"),
                         (0x700c0a80, 2, 4, 3, 14, "stream"), (0x700c0a80, 2, 5, 1, 14, "stream"),
                         (0x700c0a80, 2, 5, 2, 14, "stream"), (0x700c0a80, 2, 5, 2, 14, "row"),
-                        (0x700c0a80, 2, 5, 2, 14, "final-base"), (0x600c0a80, 2, 5, 2, 14, "row")):
+                        (0x700c0a80, 2, 5, 2, 14, "final-base"), (0x600c0a80, 2, 5, 2, 14, "row"),
+                        (0x700c0a80, 2, 5, 2, 14, "scattered")):
                     row_bytes = width * pixel_bytes
                     stream_pitch = (row_bytes + 3) & ~3
                     rows = [bytes((row * 53 + i * 37 + 11) & 0xff for i in range(row_bytes))
@@ -1061,7 +1061,8 @@ fdd_02_type = none
                     assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                     for position in range(0, len(padded_data), 4):
                         last = position + 4 >= len(padded_data)
-                        offset = (0 if addressing == "final-base" and last else
+                        offset = (0xffffc - position if addressing == "scattered" else
+                                  0 if addressing == "final-base" and last else
                                   position if addressing == "stream" else position % stream_pitch)
                         mmio_write(0x100000 + offset, int.from_bytes(padded_data[position:position + 4], "little"), 4)
                         assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (not last)
@@ -3029,8 +3030,6 @@ fdd_02_type = none
                         mmio_write(0x100000, 0x12, 1)
                     elif args.invalid_blit == "ddraw-transfer-width":
                         mmio_write(0x100000, 0x1234, 2)
-                    elif args.invalid_blit == "ddraw-transfer-address":
-                        mmio_write(0x100004, 0x12345678, 4)
                     elif args.invalid_blit == "ddraw-transfer-interrupt":
                         mmio_write(0x2c, destination, 4)
                     mmio_write(0x100000, 0xffffffff, 4)
@@ -3280,24 +3279,20 @@ fdd_02_type = none
                     mmio_write(0x30, (height << 16) | width, 4)
                     if args.invalid_blit == "mono-width":
                         mmio_write(0x100000, 0xffff, 2)
-                    elif args.invalid_blit == "mono-address":
-                        mmio_write(0x100004, 0xffffffff, 4)
                     elif args.invalid_blit == "mono-interrupt":
                         mmio_write(0x30, (11 << 16) | 5, 4)
                     mmio_write(0x100000, 0xffffffff, 4)
                     assert request("memr 0xd0400000 4")["data"] == "00000000"
                 else:
-                    mmio_write(4, 0x620c0d80 if args.invalid_blit == "transfer8-address" else 0x620c0e80, 4)
+                    mmio_write(4, 0x620c0e80, 4)
                     mmio_write(0x24, int(args.invalid_blit == "transfer-source"), 4)
                     mmio_write(0x2c, ((737 << 16) | 223) if args.invalid_blit == "transfer-bounds" else 0, 4)
-                    width = 0 if args.invalid_blit == "transfer-zero" else 8 if args.invalid_blit == "transfer8-address" else 2
+                    width = 0 if args.invalid_blit == "transfer-zero" else 2
                     mmio_write(0x30, (1 << 16) | width, 4)
                     if args.invalid_blit == "transfer-byte":
                         mmio_write(0x100000, 0x12, 1)
                     elif args.invalid_blit == "transfer-width":
                         mmio_write(0x100000, 0x1234, 2)
-                    elif args.invalid_blit in ("transfer-address", "transfer8-address"):
-                        mmio_write(0x100004, 0x12345678, 4)
                     elif args.invalid_blit == "transfer-interrupt":
                         mmio_write(0x30, (1 << 16) | 2, 4)
                     mmio_write(0x100000, 0xffffffff, 4)

@@ -769,27 +769,29 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
         neomagic_log("NM2093: transfer data without active command offset=%06x size=%u\n", offset, size);
         return;
     }
+    /*
+     * The data window is a port: the offset within it does not place the data.
+     * Physical 380D: it takes dwords written at the window base or at rising
+     * offsets. Drivers also restart it each row or wrap it at 4 KiB.
+     */
+    if (size != 4) {
+        dev->blt_unsupported = 1;
+        pclog("NM2093: unsupported transfer data offset=%06x size=%u\n", offset, size);
+        return;
+    }
     if (dev->transfer_linear) {
         /*
          * Each row is consumed as whole dwords and its padding bytes are discarded.
          * Physical 380D: coordinate transfers matched row padding, an odd-width
          * 16-bit linear transfer stayed busy after a tightly packed stream, and a
-         * driver-mediated 347x20 upload matched the padded model. Driver-derived: the data offset either continues through the
-         * padded stream, restarts at the window base for each row, or stays at
-         * the base. No register trace of the physical linear path exists, and
-         * the extent trigger is unmeasured.
+         * driver-mediated 347x20 upload matched the padded model. No register
+         * trace of the physical linear path exists, and the extent trigger is
+         * unmeasured.
          */
         uint32_t position     = dev->transfer_byte_offset;
         uint32_t row_bytes    = dev->transfer_width * dev->transfer_bytes;
         uint32_t stream_pitch = (row_bytes + 3) & ~3u;
-        uint32_t row_position = position % stream_pitch;
         uint32_t total        = stream_pitch * dev->transfer_height;
-        if (size != 4 || (offset != NM_BLT_DATA && offset != NM_BLT_DATA + position && offset != NM_BLT_DATA + row_position)) {
-            dev->blt_unsupported = 1;
-            pclog("NM2093: unsupported linear transfer data offset=%06x size=%u expected=%06x or row-relative=%06x\n",
-                  offset, size, NM_BLT_DATA + position, NM_BLT_DATA + row_position);
-            return;
-        }
         for (unsigned i = 0; i < 4 && position + i < total; i++) {
             uint32_t byte_position = position + i;
             if (byte_position % stream_pitch >= row_bytes)
@@ -807,20 +809,6 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
         dev->transfer_byte_offset += 4;
         if (dev->transfer_byte_offset >= total)
             dev->transfer_active = 0;
-        return;
-    }
-    uint32_t expected_offset = dev->transfer_mono ? dev->transfer_mono_offset : dev->transfer_col * dev->transfer_bytes;
-    /*
-     * Driver-derived: the OS/2 driver writes every dword at the window base, and
-     * its WIN-OS/2 driver advances the offset across dword-padded rows.
-     */
-    uint32_t stream_offset = dev->transfer_mono ? dev->transfer_mono_offset
-                                                : dev->transfer_row * ((dev->transfer_width * dev->transfer_bytes + 3) & ~3u) + expected_offset;
-    if (size != 4 || (offset != NM_BLT_DATA && offset != NM_BLT_DATA + expected_offset && offset != NM_BLT_DATA + stream_offset)) {
-        dev->blt_unsupported = 1;
-        pclog("NM2093: unsupported transfer data offset=%06x size=%u expected=%06x row=%u col=%u extent=%ux%u\n",
-              offset, size, NM_BLT_DATA + expected_offset, dev->transfer_row,
-              dev->transfer_col, dev->transfer_width, dev->transfer_height);
         return;
     }
     if (dev->transfer_mono) {
