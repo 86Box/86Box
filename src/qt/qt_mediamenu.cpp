@@ -421,7 +421,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         QIcon cdrw_img_icon   = QIcon(":/settings/qt/icons/cdrw_image.ico");
         cdromMutePos[i] = menu->children().count();
         menu->addAction(QIcon(":/settings/qt/icons/cdrom_mute.ico"), tr("&Mute"), [this, i]() { cdromMute(i); })->setCheckable(true);
-        if (cdrom_is_writable(t) || cdrom_is_dvdram(t))
+        if (cdrom_is_writable(t) || cdrom_is_dvdram(t) || cdrom_is_pd(t))
             menu->addSeparator();
         if (cdrom_is_cdr(t))
             menu->addAction(getIconWithIndicator(cdr_img_icon, pixmap_size, QIcon::Normal, New), tr("&New CD-R image…"), [this, i]() { cdromInsertBlank(i, CD_BLANK_CDR); })->setCheckable(false);
@@ -429,6 +429,8 @@ MediaMenu::refresh(QMenu *parentMenu)
             menu->addAction(getIconWithIndicator(cdrw_img_icon, pixmap_size, QIcon::Normal, New), tr("New CD-R&W image…"), [this, i]() { cdromInsertBlank(i, CD_BLANK_CDRW); })->setCheckable(false);
         if (cdrom_is_dvd(t) && cdrom_is_dvdram(t))
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, New), tr("New &DVD-RAM image…"), [this, i]() { cdromNewDvdRam(i); })->setCheckable(false);
+        if (cdrom_is_pd(t))
+            menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, New), tr("New &PD cartridge image…"), [this, i]() { cdromNewPd(i); })->setCheckable(false);
         menu->addSeparator();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cdromMount(i, 0, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount &folder…"), [this, i]() { cdromMount(i, 1, nullptr); })->setCheckable(false);
@@ -958,6 +960,8 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
         QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
         if (cdrom_is_dvd(cdrom[i].type))
             filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "vhd", "qcow2" });
+        if (cdrom_is_pd(cdrom[i].type))
+            filter += tr("PD cartridge images") % util::DlgFilter({ "pd", "pdi", "img" });
         filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("All files") % util::DlgFilter({ "*" }, true);
 
         filename = QFileDialog::getOpenFileName(parentWidget, QString(),
@@ -1034,6 +1038,38 @@ MediaMenu::cdromNewDvdRam(int i)
     if (ret) {
         QMessageBox::critical(parentWidget, tr("Unable to create image"),
                               tr("The DVD-RAM image could not be created:\n%1").arg(fileName));
+        return;
+    }
+
+    cdromMount(i, fileName);
+}
+
+void
+MediaMenu::cdromNewPd(int i)
+{
+    QFileDialog::Options options;
+#ifdef Q_OS_LINUX
+    options |= QFileDialog::DontUseNativeDialog;
+#endif
+    const QString pdFilter = tr("PD cartridge images") % util::DlgFilter({ "pd" }, true);
+    QString       fileName = QFileDialog::getSaveFileName(parentWidget, tr("PD cartridge image"),
+                                                          getMediaOpenDirectory(),
+                                                          pdFilter,
+                                                          nullptr, options);
+    if (fileName.isEmpty())
+        return;
+
+    if (!fileName.endsWith(".pd", Qt::CaseInsensitive) &&
+        !fileName.endsWith(".pdi", Qt::CaseInsensitive))
+        fileName += ".pd";
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const int ret = cdrom_create_pd(fileName.toUtf8().constData(), 0);
+    QApplication::restoreOverrideCursor();
+
+    if (ret) {
+        QMessageBox::critical(parentWidget, tr("Unable to create image"),
+                              tr("The PD cartridge image could not be created:\n%1").arg(fileName));
         return;
     }
 

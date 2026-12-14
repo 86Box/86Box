@@ -206,6 +206,8 @@ cdromMedia(int type, bool mitsumi)
         media << QStringLiteral("CD-R");
     else if (!dvd && !hdDvd && !bd)
         media << QStringLiteral("CD-ROM");
+    if (cdrom_is_pd(type))
+        media << QStringLiteral("PD");
     if (cdrom_is_dvdram(type))
         media << QStringLiteral("DVD-RAM");
     else if (dvd && !hdDvd && !bd)

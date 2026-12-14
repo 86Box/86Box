@@ -1072,7 +1072,7 @@ x54x_req_setup(x54x_t *dev, uint32_t CCBPointer, UNUSED(Mailbox32_t *Mailbox32))
 
     sd->status = SCSI_STATUS_OK;
 
-    if (!scsi_device_present(sd) || (lun > 0)) {
+    if (!scsi_device_lun_present(sd, lun)) {
         x54x_log("SCSI Target ID %i and LUN %i have no device attached\n", id, lun);
         x54x_mbi_setup(dev, CCBPointer, &req->CmdBlock,
                        CCB_SELECTION_TIMEOUT, SCSI_STATUS_OK, MBI_ERROR);
@@ -1674,9 +1674,8 @@ x54x_out(uint16_t port, uint8_t val, void *priv)
                             if (i == host_id)
                                 continue;
 
-                            /* TODO: Query device for LUN's. */
                             if (scsi_device_present(&scsi_devices[dev->bus][i]))
-                                dev->DataBuf[i] |= 1;
+                                dev->DataBuf[i] |= scsi_device_lun_mask(&scsi_devices[dev->bus][i]);
                         }
                         dev->DataReplyLeft = i;
                         break;
