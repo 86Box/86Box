@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 15:24+0000\n"
+"PO-Revision-Date: 2026-12-14 14:03+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -948,16 +948,14 @@ msgstr "Версія прошивки"
 msgid "DSP Version"
 msgstr "Версія DSP"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "&Створити…"
 
-#, fuzzy
 msgid "Add &existing…"
 msgstr "&Вибрати…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Додати…"
 
 msgid "&Remove"
 msgstr "&Прибрати"
@@ -978,13 +976,13 @@ msgid "Onboard"
 msgstr "На платі"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Вбудований %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Вбудований контролер"
 
 msgid "No controller"
-msgstr ""
+msgstr "Без контролера"
 
 msgid "Size"
 msgstr "Розмір"
@@ -1930,7 +1928,7 @@ msgid "Monitor in sleep mode"
 msgstr "Монітор у сплячому режимі"
 
 msgid "No signal"
-msgstr ""
+msgstr "Немає сигналу"
 
 msgid "GLSL shaders"
 msgstr "Шейдери GLSL"
@@ -2623,16 +2621,16 @@ msgid "%1 (Y axis)"
 msgstr "%1 (вісь Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Пристроїв немає."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Пристрої на шинах розширення"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Пристрої на шинах розширення…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Скачати файл"
 
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
@@ -6280,133 +6278,133 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Сумісність з флагом OPN-таймеру"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Папка TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Файл завантаження:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Оберіть папку TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Оберіть файл завантаження"
 
 msgid "Display output"
-msgstr ""
+msgstr "Виведення на дисплей"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Прокидання VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Окремий монітор"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Надіслати символ &підкреслення"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Написати символ підкреслення (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Властивості"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Файл даних: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Батьківськ.: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Диск основної системи"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 об./хв"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Шлях до файлу: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Модель: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Швидкість: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Формат образу: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Носії"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "необмежене читання"
 
 msgid "read"
-msgstr ""
+msgstr "читання"
 
 msgid "%1x read"
-msgstr ""
+msgstr "читання на шв. %1x"
 
 msgid "%1x write"
-msgstr ""
+msgstr "запис на шв. %1x"
 
 msgid "write"
-msgstr ""
+msgstr "запис"
 
 msgid "read/write"
-msgstr ""
+msgstr "читання/запис"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "необмежені читання/запис"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "читання/запис на шв. %1x"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Властивості дисководу CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Властивості дисководу гнучких дисків"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Властивості жорсткого диску"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Властивості дисководу MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Властивості дисководу магнітооптичних дисків"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Властивості дисководу з'ємних дисків"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Властивості стрічкового приводу"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "Контролер гн. дисків %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Додати новий дисковод CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Додати новий дисковод MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Додати новий дисковод гнучких дисків"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Додати новий дисковод магнітооптичних дисків"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Додати новий дисковод з'ємних дисків"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Додати новий привод для стрічкових накопичувачів"
 
 msgid "No drives"
 msgstr ""
