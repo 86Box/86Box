@@ -1831,9 +1831,6 @@ msgstr "Викликати IRQ 2 під час кожного зворотног
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Пропускати перевірки таймера BIOS (для оновлення ЦП)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Перевизначити тип ЦП в BDA (0480h)"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Інтерфейс SASI NEC PC-9801-27"
 

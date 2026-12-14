@@ -6180,8 +6180,7 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "Tandy Memorex Video Information System", "" }
     },
-    /* NEC PC-9801VX: 80286, C-BUS, fixed dual-uPD7220 video.
-       CPU upgrade choices and their opt-in firmware patch are filtered in cpu.c. */
+    /* NEC PC-9801VX: V30 and 80286, C-BUS, fixed dual-uPD7220 video. */
     {
         .name              = "[C-BUS] NEC PC-9801VX",
         .internal_name     = "pc9801vx",
@@ -6193,11 +6192,10 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            /* TODO: to make a specific machine type for 286/386 combo motherboards. */
-            .package     = CPU_PKG_8086 | CPU_PKG_286 | CPU_PKG_386SX | CPU_PKG_386DX,
+            .package     = CPU_PKG_8086 | CPU_PKG_286,
             .block       = CPU_BLOCK(CPU_8086),
             .min_bus     = 8000000,
-            .max_bus     = 33333333,
+            .max_bus     = 10000000,
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,

@@ -1818,9 +1818,6 @@ msgstr "Her dikey tarama sırasında IRQ 2 sinyalini tetikle"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS zamanlayıcı denetimlerini atla (CPU yükseltmeleri)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "BDA'daki (0480h) CPU türünü değiştir"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI arayüzü"
 

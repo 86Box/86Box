@@ -1768,9 +1768,6 @@ msgstr "Öka IRQ 2 vid varje vertikal återgång"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Hoppa över timerkontroller för BIOS (processoruppgraderingar)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr ""
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr ""
 
