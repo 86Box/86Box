@@ -216,6 +216,8 @@ uint32_t mem_size                               = 0;              /* (C) memory 
                                                                          system board)*/
 uint32_t isa_mem_size                           = 0;              /* (C) memory size (ISA Memory Cards) */
 int      mem_ecc                                = 0;              /* (C) ECC memory modules installed */
+uint32_t mem_ecc_rate                           = 0;              /* (C) simulated correctable memory
+                                                                         errors per hour */
 int      cpu_use_dynarec                        = 0;              /* (C) cpu uses/needs Dyna */
 int      cpu                                    = 0;              /* (C) cpu type */
 int      fpu_type                               = 0;              /* (C) fpu type */

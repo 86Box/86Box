@@ -29,6 +29,7 @@
 #include <86box/plat_unused.h>
 #include <86box/chipset.h>
 #include <86box/spd.h>
+#include <86box/ecc.h>
 #include <86box/machine.h>
 #include <86box/agpgart.h>
 
@@ -339,6 +340,29 @@ i4x0_ecc_log(i4x0_t *dev, uint32_t addr, uint8_t row, int multi)
         regs[0x82] = (addr >> 16) & 0xff;
         regs[0x83] = (addr >> 24) & 0xff;
     }
+}
+
+/* A simulated correctable error (see ecc.c), logged like a single-bit error
+   found on a read of the 64-bit word at addr. */
+static void
+i4x0_ecc_error(uint32_t addr, void *priv)
+{
+    i4x0_t        *dev  = (i4x0_t *) priv;
+    const uint8_t *regs = (uint8_t *) dev->regs;
+    uint8_t        row;
+
+    if (i4x0_ecc_mode(dev) == 0x00)
+        return;
+
+    for (row = 0; row <= dev->max_drb; row++) {
+        if (addr < (((uint32_t) regs[0x60 + row] * dev->drb_unit) << 20))
+            break;
+    }
+    if ((row > dev->max_drb) || (regs[0x53] & (1 << row)))
+        return;
+
+    i4x0_log("Intel 4x0: Correctable ECC error at %08X, row %i\n", addr, row);
+    i4x0_ecc_log(dev, addr, row, 0);
 }
 
 /* Without ECC modules, the check bits read from a row the chipset checks are
@@ -1701,6 +1725,9 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             default:
                 break;
         }
+
+    if (((addr == 0x50) || (addr == 0x51)) && ((dev->type == INTEL_440BX) || (dev->type == INTEL_440GX)))
+        ecc_set_active(i4x0_ecc_mode(dev) != 0x00);
 }
 
 static uint8_t
@@ -2137,6 +2164,9 @@ i4x0_init(const device_t *info)
     }
 
     pci_add_card(PCI_ADD_NORTHBRIDGE, i4x0_read, i4x0_write, dev, &dev->pci_slot);
+
+    if ((dev->type == INTEL_440BX) || (dev->type == INTEL_440GX))
+        ecc_register(i4x0_ecc_error, dev);
 
     if ((dev->type >= INTEL_440BX) && !(regs[0x7a] & 0x02)) {
         device_add((dev->type == INTEL_440GX) ? &i440gx_agp_device : &i440bx_agp_device);
