@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:12+0000\n"
+"PO-Revision-Date: 2026-12-14 15:19+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -2572,10 +2572,10 @@ msgid "No devices."
 msgstr "无设备。"
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "扩展总线设备"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "扩展(&E)…"
 
 msgid "Download file"
 msgstr ""
