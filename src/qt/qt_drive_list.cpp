@@ -55,279 +55,8 @@ extern "C" {
 #include <QEvent>
 
 #include "qt_drive_list.hpp"
+#include "qt_drivetreeview.hpp"
 #include "qt_iconindicators.hpp"
-
-QIcon
-Harddrives::controllerIcon(int bus, bool unowned)
-{
-    if (unowned)
-        return QIcon(":/misc/qt/icons/warning.ico");
-    switch (bus) {
-        case HDD_BUS_SCSI:
-            return QIcon(":/settings/qt/icons/scsi_controllers.ico");
-        case TAPE_BUS_FDC:
-            return QIcon(":/settings/qt/icons/floppy_tab.ico");
-        case HDD_BUS_LPT:
-            return QIcon(":/settings/qt/icons/parallel_ports.ico");
-        default:
-            return QIcon(":/settings/qt/icons/storage_controllers.ico");
-    }
-}
-
-namespace {
-using namespace Harddrives;
-
-struct DriveGroup {
-    enum Source { Controller, Floppy, Parallel, Optical };
-    Source source;
-    int id;
-    int order;
-    QString title;
-    QIcon icon;
-    QList<QModelIndex> rows;
-};
-
-/** @brief Use the hard disk controller plan, plus removable-only interfaces. */
-class DriveGroups {
-public:
-    void add(const QModelIndex &index, int device)
-    {
-        const int bus = device == DEV_FDD ? TAPE_BUS_FDC : index.data(Qt::UserRole).toInt();
-        const int channel = device == DEV_FDD ? index.row() : index.data(Qt::UserRole + 1).toInt();
-        if (channel == CHANNEL_NONE) {
-            missing.rows.append(index);
-            return;
-        }
-
-        if (bus == TAPE_BUS_FDC) {
-            auto *settings = Settings::settings;
-            auto *box = settings->findChild<QComboBox *>("comboBoxFD");
-            const int card = IS_ARCH(settings->currentMachine(), MACHINE_PC98) ? FDC_INTERNAL
-                             : (box && box->currentIndex() >= 0 ? box->currentData().toInt() : fdc_current[0]);
-            if (card == FDC_NONE) {
-                missing.rows.append(index);
-                return;
-            }
-            const auto *dev = card > FDC_INTERNAL ? fdc_card_getdevice(card) : nullptr;
-            const auto name = dev ? QString::fromUtf8(dev->short_name ? dev->short_name : dev->name)
-                                  : QCoreApplication::translate("DriveList", "Floppy disk controller");
-            const int unit = channel >> 2;
-            append(index, DriveGroup::Floppy, unit, unit, QString("%1 (FDC %2)").arg(name).arg(unit), controllerIcon(bus, false));
-        } else if (bus == HDD_BUS_LPT && device == DEV_TAPE) {
-            if (lptPortEnabled(channel))
-                append(index, DriveGroup::Parallel, channel, channel,
-                       QCoreApplication::translate("DriveList", "Parallel port %1").arg(channel + 1), controllerIcon(bus, false));
-            else
-                missing.rows.append(index);
-        } else if (bus == HDD_BUS_IDE || bus == HDD_BUS_ATAPI || bus == HDD_BUS_SCSI || bus == HDD_BUS_LPT) {
-            const int group = controllers.groupOf(bus, channel);
-            if (controllers.unowned(group))
-                missing.rows.append(index);
-            else
-                append(index, DriveGroup::Controller, group, controllers.order(group), controllers.title(group), controllerIcon(bus, false));
-        } else {
-            // Proprietary CD interfaces do not belong to an IDE or SCSI controller.
-            append(index, DriveGroup::Optical, bus, bus, channelName(bus, CHANNEL_NONE), QIcon(":/settings/qt/icons/cdrom.ico"));
-        }
-    }
-
-    bool grouped() const { return groups.size() > 1 || !missing.rows.isEmpty(); }
-    QList<DriveGroup> groups;
-    DriveGroup missing { DriveGroup::Controller, 0, 0, QCoreApplication::translate("DriveList", "No controller"), controllerIcon(0, true), {} };
-
-private:
-    ControllerGroups controllers;
-
-    void append(const QModelIndex &index, DriveGroup::Source source, int id, int order, const QString &title, const QIcon &icon)
-    {
-        for (auto &group : groups) {
-            if (group.source == source && group.id == id) {
-                group.rows.append(index);
-                return;
-            }
-        }
-        groups.append(DriveGroup { source, id, order, title, icon, { index } });
-    }
-};
-
-// The settings pages, channel tracker and manager links use flat drive IDs.
-// Only create a tree for a mixed list. Persistent indexes keep the same drive
-// selected across controller changes without reordering the emulator arrays.
-class ControllerView final : public QObject {
-public:
-    ControllerView(QTreeView *source, QPushButton *properties, int device)
-        : QObject(source), source(source), properties(properties), device(device)
-    {
-        refresh.setSingleShot(true);
-        connect(&refresh, &QTimer::timeout, this, &ControllerView::rebuild);
-        auto schedule = [this] { refresh.start(0); };
-        auto *model = source->model();
-        connect(model, &QAbstractItemModel::dataChanged, this, schedule);
-        connect(model, &QAbstractItemModel::rowsInserted, this, schedule);
-        connect(model, &QAbstractItemModel::rowsRemoved, this, schedule);
-        connect(model, &QAbstractItemModel::modelReset, this, schedule);
-        connect(source->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] {
-            if (tree && !tree->isHidden())
-                selectCurrent();
-        });
-        source->parentWidget()->installEventFilter(this);
-        schedule();
-    }
-
-private:
-    QTreeView *source;
-    QPushButton *properties;
-    int device;
-    QTimer refresh;
-    QTreeView *tree = nullptr;
-    QStandardItemModel *items = nullptr;
-
-    bool eventFilter(QObject *, QEvent *event) override
-    {
-        if (event->type() == QEvent::Show)
-            refresh.start(0);
-        return false;
-    }
-
-    void selectCurrent()
-    {
-        const QSignalBlocker blocker(tree->selectionModel());
-        const auto index = source->currentIndex().siblingAtColumn(0);
-        const auto matches = items->match(items->index(0, 0), Qt::UserRole,
-                                          QVariant::fromValue(QPersistentModelIndex(index)), 1,
-                                          Qt::MatchExactly | Qt::MatchRecursive);
-        tree->setCurrentIndex(matches.value(0));
-    }
-
-    void createTree()
-    {
-        tree = new QTreeView(source->parentWidget());
-        items = new QStandardItemModel(tree);
-        tree->setModel(items);
-        tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        tree->setObjectName(source->objectName() + "ByController");
-        tree->hide();
-        tree->setRootIsDecorated(false);
-        tree->setItemsExpandable(false);
-        tree->setExpandsOnDoubleClick(false);
-        tree->setUniformRowHeights(true);
-        tree->setIndentation(source->fontMetrics().height());
-        tree->setTextElideMode(Qt::ElideMiddle);
-        tree->header()->setStretchLastSection(source->header()->stretchLastSection());
-        tree->setAlternatingRowColors(true);
-        tree->setSelectionBehavior(QAbstractItemView::SelectRows);
-        tree->setIconSize(QSize(16, 16));
-        QStringList labels;
-        for (int i = 0; i < source->model()->columnCount(); ++i)
-            labels.append(source->model()->headerData(source->header()->logicalIndex(i), Qt::Horizontal).toString());
-        items->setHorizontalHeaderLabels(labels);
-        connect(tree->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &item) {
-            const auto idx = item.siblingAtColumn(0).data(Qt::UserRole).value<QPersistentModelIndex>();
-            if (idx.isValid() && idx.row() != source->currentIndex().row())
-                source->setCurrentIndex(idx);
-        });
-        connect(tree, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
-            if (index.parent().isValid())
-                properties->click();
-        });
-    }
-
-    void addGroup(const DriveGroup &group)
-    {
-        if (group.rows.isEmpty())
-            return;
-        auto *heading = new QStandardItem(group.title);
-        items->appendRow(heading);
-        tree->setFirstColumnSpanned(heading->row(), {}, true);
-        heading->setFlags(Qt::NoItemFlags);
-        auto font = tree->font();
-        font.setBold(true);
-        heading->setFont(font);
-        heading->setForeground(tree->palette().text());
-        QIcon icon(group.icon);
-        icon.addPixmap(icon.pixmap(16), QIcon::Disabled);
-        heading->setIcon(icon);
-
-        for (const auto &index : group.rows) {
-            const int bus = index.data(Qt::UserRole).toInt();
-            const int channel = index.data(Qt::UserRole + 1).toInt();
-            QList<QStandardItem *> row;
-            for (int i = 0; i < items->columnCount(); ++i) {
-                const int column = source->header()->logicalIndex(i);
-                const auto cell = index.siblingAtColumn(column);
-                auto *item = new QStandardItem(column == 0 && device != DEV_FDD ? channelName(bus, channel) : cell.data().toString());
-                item->setData(cell.data(Qt::TextAlignmentRole), Qt::TextAlignmentRole);
-                const auto tip = cell.data(Qt::ToolTipRole).toString();
-                item->setToolTip(tip.isEmpty() ? cell.data().toString() : tip);
-                row.append(item);
-            }
-            row.first()->setData(QVariant::fromValue(QPersistentModelIndex(index)), Qt::UserRole);
-            row.first()->setIcon(index.data(Qt::DecorationRole).value<QIcon>());
-            heading->appendRow(row);
-        }
-        tree->expand(heading->index());
-    }
-
-    void rebuild()
-    {
-        auto *page = source->parentWidget();
-        if (!page->isVisible())
-            return;
-        DriveGroups plan;
-        auto *model = source->model();
-        for (int row = 0; row < model->rowCount(); ++row) {
-            const auto idx = model->index(row, 0);
-            if (!source->isRowHidden(row, {}) && idx.data(Qt::UserRole).toInt())
-                plan.add(idx, device);
-        }
-
-        if (plan.grouped() && !tree)
-            createTree();
-        if (!tree)
-            return;
-        if (plan.grouped() == tree->isHidden()) {
-            QWidget *from = plan.grouped() ? source : tree;
-            QWidget *to = plan.grouped() ? tree : source;
-            const bool focus = from->hasFocus();
-            delete page->layout()->replaceWidget(from, to);
-            from->hide();
-            source->setFocusProxy(plan.grouped() ? tree : nullptr);
-            to->show();
-            if (focus)
-                to->setFocus();
-        }
-        const QSignalBlocker selectionBlocker(tree->selectionModel());
-        items->removeRows(0, items->rowCount());
-        if (!plan.grouped())
-            return;
-        std::stable_sort(plan.groups.begin(), plan.groups.end(), [](const DriveGroup &a, const DriveGroup &b) {
-            return a.source == b.source ? a.order < b.order : a.source < b.source;
-        });
-        for (auto &group : plan.groups) {
-            if (device != DEV_FDD) {
-                auto order = [](const QModelIndex &i) {
-                    return ControllerGroups::channelOrder(i.data(Qt::UserRole).toInt(), i.data(Qt::UserRole + 1).toInt());
-                };
-                std::stable_sort(group.rows.begin(), group.rows.end(), [order](const QModelIndex &a, const QModelIndex &b) {
-                    return order(a) < order(b);
-                });
-            }
-            addGroup(group);
-        }
-        addGroup(plan.missing);
-        for (int i = 0; i < items->columnCount(); ++i) {
-            const int column = source->header()->logicalIndex(i);
-            if (source->header()->sectionResizeMode(column) == QHeaderView::Stretch) {
-                tree->header()->setSectionResizeMode(i, QHeaderView::Stretch);
-            } else if (i + 1 < items->columnCount() || !tree->header()->stretchLastSection()) {
-                tree->resizeColumnToContents(i);
-                tree->setColumnWidth(i, tree->columnWidth(i) + tree->fontMetrics().horizontalAdvance("M"));
-            }
-        }
-        selectCurrent();
-    }
-};
-} // namespace
 
 static QIcon
 driveIcon(int device)
@@ -344,20 +73,27 @@ driveIcon(int device)
     }
 }
 
-QLabel *
-Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                            Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
+static QString
+propertiesTitle(int device)
 {
-    view->setAlternatingRowColors(true);
-    view->setUniformRowHeights(true);
-    view->setTextElideMode(Qt::ElideMiddle);
-    auto *empty = new QLabel(QCoreApplication::translate("DriveList", "No drives"), view->viewport());
-    empty->setAlignment(Qt::AlignCenter);
-    empty->setEnabled(false);
-    empty->setAttribute(Qt::WA_TransparentForMouseEvents);
-    auto *layout = new QVBoxLayout(view->viewport());
-    layout->addWidget(empty);
-    auto *page = view->parentWidget();
+    switch (device) {
+        case DEV_HDD:   return QCoreApplication::translate("DriveList", "Hard disk properties");
+        case DEV_FDD:   return QCoreApplication::translate("DriveList", "Floppy drive properties");
+        case DEV_CDROM: return QCoreApplication::translate("DriveList", "CD-ROM drive properties");
+        case DEV_RDISK: return QCoreApplication::translate("DriveList", "Removable disk drive properties");
+        case DEV_TAPE:  return QCoreApplication::translate("DriveList", "Tape drive properties");
+        case DEV_MO:    return QCoreApplication::translate("DriveList", "Magneto-optical drive properties");
+        case DEV_MD:    return QCoreApplication::translate("DriveList", "MD DATA drive properties");
+        default:        return {};
+    }
+}
+
+void
+Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
+                           Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
+{
+    view->setDevice(device);
+    auto *page       = view->parentWidget();
     auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties…"), page);
     properties->setObjectName("driveProperties");
     properties->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
@@ -367,33 +103,27 @@ Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *acti
         existing->setIcon(getIconWithIndicator(icon, existing->iconSize(), QIcon::Normal, Browse));
     actions->insertWidget(actions->indexOf(remove), properties);
     controls->hide();
-    auto activeDrive = [view, device] {
-        const auto idx = view->currentIndex();
-        if (!idx.isValid() || view->isRowHidden(idx.row(), idx.parent()))
-            return false;
-        // A hard disk is always a child. Its top-level rows are controller headings.
-        return device != DEV_HDD || idx.parent().isValid();
-    };
-    auto edit = [view, page, controls, snapshot, activeDrive, device] {
-        const auto idx = view->currentIndex();
-        if (!activeDrive())
+
+    auto edit = [view, page, controls, snapshot, device] {
+        const auto idx = view->currentDrive();
+        if (!idx.isValid())
             return;
 
         // Editors normally update the pending configuration as each field changes.
         // Keep a transaction for Cancel, including channel reservations and audio.
-        auto *model = view->model();
-        // Regrouping can invalidate an index but keeps the same standard items.
-        auto *anchor = static_cast<QStandardItemModel *>(model)->itemFromIndex(idx.siblingAtColumn(0));
+        auto *model = view->driveModel();
+        // Regrouping moves the row but keeps the same standard items.
+        auto      *anchor   = model->itemFromIndex(idx);
+        const int  slot     = idx.data(DriveTreeView::DataSlot).toInt();
         const auto tracking = *busTrackClass;
-        const auto restore = snapshot(idx.row());
+        const auto restore  = snapshot ? snapshot(slot) : Rollback();
         QVector<QMap<int, QVariant>> values;
         for (int i = 0; i < model->columnCount(); ++i)
             values.append(model->itemData(idx.siblingAtColumn(i)));
 
         QDialog dialog(page);
-        dialog.setWindowTitle(device == DEV_HDD ? QCoreApplication::translate("DriveList", "Hard disk properties")
-                                               : QCoreApplication::translate("DriveList", "Drive %1 properties").arg(idx.row() + 1));
-        dialog.setWindowIcon(idx.siblingAtColumn(0).data(Qt::DecorationRole).value<QIcon>());
+        dialog.setWindowTitle(propertiesTitle(device));
+        dialog.setWindowIcon(idx.data(Qt::DecorationRole).value<QIcon>());
         auto *form = new QVBoxLayout(&dialog);
         form->addWidget(controls);
         controls->show();
@@ -409,53 +139,47 @@ Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *acti
         if (result != QDialog::Accepted) {
             for (int i = 0; i < values.size(); ++i) {
                 const auto cell = anchor->index().siblingAtColumn(i);
-                const auto now = model->itemData(cell);
+                const auto now  = model->itemData(cell);
                 for (auto it = now.cbegin(); it != now.cend(); ++it)
                     if (!values[i].contains(it.key()))
                         model->setData(cell, QVariant(), it.key());
                 model->setItemData(cell, values[i]);
             }
             *busTrackClass = tracking;
+            view->regroup();
             if (restore)
                 restore();
         }
         view->setFocus();
     };
     QObject::connect(properties, &QPushButton::clicked, view, edit);
-    QObject::connect(view, &QTreeView::doubleClicked, view, edit);
-    auto update = [view, remove, properties, icon, activeDrive] {
-        const auto idx = view->currentIndex();
-        remove->setEnabled(activeDrive());
-        properties->setEnabled(remove->isEnabled());
-        const auto drive = idx.siblingAtColumn(0).data(Qt::DecorationRole).value<QIcon>();
+    QObject::connect(view, &DriveTreeView::driveActivated, view, edit);
+    auto update = [view, remove, properties, icon] {
+        const auto idx = view->currentDrive();
+        remove->setEnabled(idx.isValid());
+        properties->setEnabled(idx.isValid());
+        const auto drive = idx.data(Qt::DecorationRole).value<QIcon>();
         remove->setIcon(getIconWithIndicator(drive.isNull() ? icon : drive, remove->iconSize(), QIcon::Normal, Eject));
     };
-    QObject::connect(view->selectionModel(), &QItemSelectionModel::currentRowChanged, remove, update);
-    QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, remove, update);
-    auto updateEmpty = [view, empty] { empty->setVisible(!view->model()->rowCount()); };
-    QObject::connect(view->model(), &QAbstractItemModel::rowsInserted, empty, updateEmpty);
-    QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, empty, updateEmpty);
-    if (device != DEV_HDD)
-        new ControllerView(view, properties, device);
-    updateEmpty();
+    QObject::connect(view, &DriveTreeView::currentDriveChanged, remove, update);
     update();
-    return empty;
 }
 
-Harddrives::DriveList::DriveList(QTreeView *view, QWidget *controls, const QString &title, int device,
-                                QComboBox *buses, Types types, Apply apply)
+Harddrives::DriveList::DriveList(DriveTreeView *view, QWidget *controls, const QString &title, int device, int count,
+                                 QComboBox *buses, Types types, Apply apply)
     : QObject(view)
     , view(view)
     , title(title)
     , device(device)
+    , count(count)
     , buses(buses)
     , types(types)
     , apply(apply)
 {
-    auto *page = view->parentWidget();
+    auto *page    = view->parentWidget();
     auto *actions = new QHBoxLayout;
-    create = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&New…"), page);
-    erase = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&Remove"), page);
+    create        = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&New…"), page);
+    erase         = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&Remove"), page);
     create->setObjectName("new" + view->objectName().mid(8));
     erase->setObjectName("remove" + view->objectName().mid(8));
     actions->addWidget(create);
@@ -464,57 +188,42 @@ Harddrives::DriveList::DriveList(QTreeView *view, QWidget *controls, const QStri
     static_cast<QVBoxLayout *>(page->layout())->addLayout(actions);
     connect(create, &QPushButton::clicked, this, &DriveList::add);
     connect(erase, &QPushButton::clicked, this, &DriveList::remove);
-    empty = setupDriveView(view, controls, actions, erase, [this](int row) -> Rollback {
-        const auto undo = snapshot ? snapshot(row) : Rollback();
+    setupDriveView(view, controls, actions, erase, [this](int slot) -> Rollback {
+        const auto undo = snapshot ? snapshot(slot) : Rollback();
         return [this, undo] {
             if (undo)
                 undo();
-            const auto idx = this->view->currentIndex();
-            this->view->setCurrentIndex({});
-            this->view->setCurrentIndex(idx);
+            this->view->refreshCurrent();
             if (changed)
                 changed();
         };
     }, device, create);
 
-    auto *model = view->model();
-    const int column = model->columnCount();
-    model->insertColumn(column);
-    model->setHeaderData(column, Qt::Horizontal, QCoreApplication::translate("DriveList", "Drive"));
-    for (int i = 0; i < model->rowCount(); ++i)
-        model->setData(model->index(i, column), i + 1);
-    view->header()->moveSection(column, 0);
-    view->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
     if (buses)
         buses->removeItem(buses->findData(0));
+    view->regroup();
+    const auto all = view->drives();
+    if (!all.isEmpty())
+        view->setCurrentDrive(all.first());
     refresh();
 }
 
 void
 Harddrives::DriveList::refresh(bool editable)
 {
-    auto *model = view->model();
-    int count = 0;
-    QModelIndex first;
-    for (int i = 0; i < model->rowCount(); ++i) {
-        const auto idx = model->index(i, 0);
-        const bool active = idx.data(Qt::UserRole).toInt() != 0;
-        view->setRowHidden(i, {}, !active);
-        if (active) {
-            if (!first.isValid())
-                first = idx;
-            ++count;
-        }
-    }
-    const auto current = view->currentIndex();
-    if (!current.isValid() || view->isRowHidden(current.row(), {}))
-        view->setCurrentIndex(first);
-    empty->setVisible(!count);
+    const int drives = view->drives().size();
+
     create->setVisible(editable);
     erase->setVisible(editable);
-    create->setEnabled(count < model->rowCount());
-    erase->setEnabled(count > 0);
-    for (int i = 0; i < model->columnCount() - 2; ++i) {
+    create->setEnabled(drives < count);
+    erase->setEnabled(view->currentDrive().isValid());
+    auto *model = view->model();
+    auto      *header = view->header();
+    const int  last   = header->logicalIndex(header->count() - 1);
+    for (int i = 0; i < model->columnCount(); ++i) {
+        /* The last column fills the rest; widening it would scroll the list. */
+        if ((header->sectionResizeMode(i) != QHeaderView::Interactive) || (header->stretchLastSection() && (i == last)))
+            continue;
         view->resizeColumnToContents(i);
         view->setColumnWidth(i, view->columnWidth(i) + view->fontMetrics().horizontalAdvance("MM"));
     }
@@ -523,8 +232,8 @@ Harddrives::DriveList::refresh(bool editable)
 void
 Harddrives::DriveList::track(const QModelIndex &idx, bool active)
 {
-    const int bus = buses ? idx.data(Qt::UserRole).toInt() : TAPE_BUS_FDC;
-    int channel = buses ? idx.data(Qt::UserRole + 1).toInt() : idx.row();
+    const int bus     = idx.data(DriveTreeView::DataBus).toInt();
+    int       channel = idx.data(DriveTreeView::DataChannel).toInt();
     if (bus == HDD_BUS_LPT && channel != CHANNEL_NONE)
         channel &= 3;
     if (channel != CHANNEL_NONE)
@@ -534,11 +243,11 @@ Harddrives::DriveList::track(const QModelIndex &idx, bool active)
 void
 Harddrives::DriveList::remove()
 {
-    auto idx = view->currentIndex().siblingAtColumn(0);
-    if (!idx.isValid() || !idx.data(Qt::UserRole).toInt())
+    const auto idx = view->currentDrive();
+    if (!idx.isValid())
         return;
     track(idx, false);
-    apply(idx, 0, 0, 0);
+    view->removeDrive(idx);
     if (changed)
         changed();
     refresh();
@@ -570,11 +279,7 @@ Harddrives::selectFreeChannel(QComboBox *channels, int bus)
 void
 Harddrives::DriveList::add()
 {
-    auto *model = view->model();
-    int row = 0;
-    while (row < model->rowCount() && model->index(row, 0).data(Qt::UserRole).toInt())
-        ++row;
-    if (row == model->rowCount())
+    if (view->freeSlot(count) < 0)
         return;
 
     QDialog dialog(view);
@@ -587,14 +292,14 @@ Harddrives::DriveList::add()
     if (buses) {
         for (int i = 0; i < buses->count(); ++i)
             bus->addItem(buses->itemText(i), buses->itemData(i));
-        form->addRow(QCoreApplication::translate("DriveList", "&Bus:"), bus);
     } else {
-        bus->hide();
-        bus->addItem("FDC", TAPE_BUS_FDC);
+        /* Floppy drives are only ever on the FDC. */
+        bus->addItem(QStringLiteral("FDC"), TAPE_BUS_FDC);
+        bus->setEnabled(false);
     }
-    form->addRow(buses ? QCoreApplication::translate("DriveList", "&Channel:")
-                       : QCoreApplication::translate("DriveList", "&Drive:"), channel);
-    form->addRow(QCoreApplication::translate("DriveList", "&Type:"), type);
+    form->addRow(QCoreApplication::translate("DriveList", "Bus:"), bus);
+    form->addRow(QCoreApplication::translate("DriveList", "Channel:"), channel);
+    form->addRow(QCoreApplication::translate("DriveList", "Type:"), type);
     for (auto *box : {channel, type}) {
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         box->setMinimumContentsLength(32);
@@ -642,9 +347,9 @@ Harddrives::DriveList::add()
         type->clear();
         types(*type, id);
         populateBusChannels(channel->model(), id, busTrackClass, bridges);
+        /* On the floppy page the channel is the drive line, which is the slot. */
         if (!buses)
-            for (int i = 0; i < channel->count(); ++i)
-                channel->setItemText(i, QString::number(i + 1));
+            channel->model()->removeRows(count, qMax(0, channel->count() - count));
         const bool available = selectFreeChannel(channel, id);
         if (available)
             refreshChannels();
@@ -669,20 +374,20 @@ Harddrives::DriveList::add()
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    if (!buses)
-        row = channel->currentData().toInt();
-    const auto idx = model->index(row, 0);
-    if (!idx.isValid() || idx.data(Qt::UserRole).toInt())
-        return;
     const int match = selectedType();
     if (match < 0 || !channel->currentData().isValid())
         return;
-    apply(idx, bus->currentData().toInt(), channel->currentData().toInt(), type->itemData(match).toInt());
-    track(idx, true);
+    const int slot = buses ? view->freeSlot(count) : channel->currentData().toInt();
+    if ((slot < 0) || view->driveInSlot(slot).isValid())
+        return;
+    auto *item = view->driveModel()->itemFromIndex(view->addDrive(slot));
+    apply(item->index(), bus->currentData().toInt(), channel->currentData().toInt(), type->itemData(match).toInt());
+    track(item->index(), true);
+    view->regroup();
+    view->setCurrentDrive(item->index());
     if (changed)
         changed();
     refresh();
-    view->setCurrentIndex(idx);
-    view->scrollTo(idx);
+    view->scrollTo(item->index());
     view->setFocus();
 }

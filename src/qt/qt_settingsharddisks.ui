@@ -28,7 +28,7 @@
    </property>
 
    <item>
-    <widget class="SelectableOnlyTreeView" name="treeView">
+    <widget class="DriveTreeView" name="treeView">
      <property name="editTriggers">
       <set>QAbstractItemView::NoEditTriggers</set>
      </property>
@@ -187,9 +187,9 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>SelectableOnlyTreeView</class>
+   <class>DriveTreeView</class>
    <extends>QTreeView</extends>
-   <header>qt_selectableonlytreeview.hpp</header>
+   <header>qt_drivetreeview.hpp</header>
   </customwidget>
  </customwidgets>
  <resources/>

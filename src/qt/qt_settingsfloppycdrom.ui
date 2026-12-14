@@ -43,7 +43,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutFloppy">
 
        <item>
-        <widget class="QTreeView" name="treeViewFloppy">
+        <widget class="DriveTreeView" name="treeViewFloppy">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -138,7 +138,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutCDROM">
 
        <item>
-        <widget class="QTreeView" name="treeViewCDROM">
+        <widget class="DriveTreeView" name="treeViewCDROM">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -280,6 +280,11 @@
   <tabstop>comboBoxCDROMType</tabstop>
  </tabstops>
  <customwidgets>
+  <customwidget>
+   <class>DriveTreeView</class>
+   <extends>QTreeView</extends>
+   <header>qt_drivetreeview.hpp</header>
+  </customwidget>
   <customwidget>
    <class>EditableElidingComboBox</class>
    <extends>QComboBox</extends>

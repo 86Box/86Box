@@ -9,6 +9,7 @@ extern "C" {
 }
 
 class QString;
+class QIcon;
 class QAbstractItemModel;
 class QComboBox;
 class SettingsBusTracking;
@@ -66,11 +67,20 @@ void                        widenPopup(QComboBox *cbox);
 inline SettingsBusTracking *busTrackClass = nullptr;
 
 /**
- * @brief The controllers that own the hard disk buses, to group drives by.
+ * @brief The icon of a group of drives.
+ *
+ * @param bus     Bus of the group's drives.
+ * @param unowned Whether the group holds the drives without a controller.
+ */
+QIcon                       controllerIcon(int bus, bool unowned);
+
+/**
+ * @brief The controllers that own the drive buses, to group drives by.
  *
  * Reflects the settings dialog as it is now. There is one group per owning
- * device, for the machine's own controller, and for each bridge on an
- * enabled parallel port, plus one for the channels nothing owns.
+ * device, for the machine's own controller, for the floppy disk controller,
+ * for each bridge or tape drive on an enabled parallel port and for each
+ * proprietary CD-ROM interface, plus one for the channels nothing owns.
  */
 class ControllerGroups {
 public:
@@ -79,12 +89,15 @@ public:
     /**
      * @brief Finds the group of a drive, adding the group if it is new.
      *
-     * @param bus     Hard disk bus, HDD_BUS_*.
+     * @param bus     Bus: HDD_BUS_*, CDROM_BUS_* or TAPE_BUS_*.
      * @param channel Channel on that bus, or CHANNEL_NONE. On bus LPT, the
-     *                port in bits 0-1 and the bridge above them.
+     *                port in bits 0-1 and the bridge above them; on bus FDC,
+     *                the drive line.
+     * @param device  The kind of drive, DEV_*: a tape drive on bus LPT
+     *                needs no bridge.
      * @return Index of the group.
      */
-    int     groupOf(int bus, int channel);
+    int     groupOf(int bus, int channel, int device = 0);
     QString title(int group) const;
     bool    unowned(int group) const { return groups[group].type == GroupNone; }
     /**
@@ -98,13 +111,14 @@ public:
     static int channelOrder(int bus, int channel);
 
 private:
-    enum { GroupOwner, GroupNone, GroupBridge };
+    enum { GroupOwner, GroupNone, GroupBridge, GroupFdc, GroupPort, GroupInterface };
     struct Group {
         int             type     = GroupOwner;
         const device_t *device   = nullptr;
         int             instance = 0;
         int             onboard  = 0;
         int             bridge   = 0;
+        int             bus      = 0;
         QList<int>      units;
     };
     struct Instance {
@@ -114,6 +128,8 @@ private:
 
     void            addOwner(const bus_owner_t &owner, int unit);
     void            addInstance(const device_t *device, int instance);
+    int             addGroup(int type, int unit, int bus = 0);
+    int             noneGroup();
     QString         deviceName(const Group &group) const;
 
     QList<Group>    groups;
