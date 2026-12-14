@@ -667,6 +667,30 @@ aic_board_chip(int board)
     return &aic_chip_788x;
 }
 
+/* Bytes per second the board's SCSI bus moves, for a command whose device
+   reports no timing of its own: it runs at bus speed. */
+static double
+aic_board_bus_rate(int board)
+{
+    switch (board) {
+        case BOARD_2940U2W:
+        case BOARD_7890:
+        case BOARD_3950U2B:
+        case BOARD_3950U2D:
+        case BOARD_7896:
+            return 80000000.0;
+        case BOARD_2940UW:
+        case BOARD_2944UW:
+            return 40000000.0;
+        case BOARD_7880:
+        case BOARD_2940U:
+        case BOARD_2940W:
+            return 20000000.0;
+        default: /* The 274x family and the 2940 */
+            return 10000000.0;
+    }
+}
+
 /* A part with SELBUSB has channel B, a bus of its own whether or not the
    board brings it out (see aic_init()). */
 static uint32_t
@@ -1849,7 +1873,6 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
     scsi_device_t *sd = &scsi_devices[c->bus][c->id];
     double         p;
 
-    (void) dev; /* for the log only */
 
     c->executed = 1;
 
@@ -1861,7 +1884,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_board_bus_rate(dev->board));
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1870,7 +1893,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_board_bus_rate(dev->board));
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
