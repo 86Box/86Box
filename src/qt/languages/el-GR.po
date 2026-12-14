@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:47+0000\n"
+"PO-Revision-Date: 2026-12-14 14:48+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6077,7 +6077,7 @@ msgid "Half duplex"
 msgstr "Ημιαμφίδρομο"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
 msgstr ""
