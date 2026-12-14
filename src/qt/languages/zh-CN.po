@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 17:27+0000\n"
+"PO-Revision-Date: 2026-12-14 17:31+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6359,7 +6359,7 @@ msgid "Mitsumi interface (hosted)"
 msgstr "三美 (Mitsumi) 接口 (转接式)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr "Mitsumi 接口 (Tandy VIS)"
+msgstr "三美 (Mitsumi) 接口 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
 msgstr "SONY CDU31A 接口"
