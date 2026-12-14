@@ -684,6 +684,13 @@ kbd_ppi_tri_pb(UNUSED(void *priv))
 static int
 kbd_has_ppi(int type)
 {
+    /* Do not use the 8255 PPI on the Packard Bell PB8810
+       and Schneider EURO PC */
+    if (machines[machine].init == machine_xt_pb8810_init ||
+        machines[machine].init == machine_europc_init) {
+        return 0;
+    }
+    
     switch (type) {
         case KBD_TYPE_PC81:
         case KBD_TYPE_PC82:
@@ -695,7 +702,7 @@ kbd_has_ppi(int type)
         case KBD_TYPE_ZENITH:
         case KBD_TYPE_HYUNDAI:
         case KBD_TYPE_JUKOST:
-            return (machines[machine].init == machine_xt_pb8810_init) ? 0 : 1;
+            return 1;
 
         default:
             /* Tandy 1000, Toshiba T1x00, VTech, Olivetti M19 and FE2010
