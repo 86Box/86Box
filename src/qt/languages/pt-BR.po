@@ -1706,6 +1706,9 @@ msgid "Raw DVD-RAM images"
 msgstr "Imagens brutas de DVD-RAM"
 
 msgid "PD cartridge image"
+msgstr "Imagem de cartucho PD"
+
+msgid "PD cartridge images"
 msgstr "Imagens de cartucho PD"
 
 msgid "&New CD-R image…"

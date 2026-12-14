@@ -1705,6 +1705,9 @@ msgstr ""
 msgid "PD cartridge image"
 msgstr ""
 
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
