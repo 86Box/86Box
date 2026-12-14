@@ -76,6 +76,21 @@ extern "C" {
 #    include <devguid.h>
 #endif
 
+/* The names live in the C device tables, so lupdate cannot find them there. Keep
+   the CD-ROM interface controller names here for translation extraction;
+   DeviceName() resolves the runtime strings by their source text. */
+[[maybe_unused]] static const char *const cdrom_interface_names[] = {
+    QT_TRANSLATE_NOOP("DeviceConfig", "MKE/Panasonic interface"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "MKE/Panasonic interface (Creative)"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "Mitsumi interface"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "Mitsumi interface (hosted)"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "Mitsumi interface (Tandy VIS)"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "SONY CDU31A interface"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "SONY/Creative interface"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "TEAC CD-55A interface (8-bit)"),
+    QT_TRANSLATE_NOOP("DeviceConfig", "TEAC CD-55A interface (16-bit)"),
+};
+
 device_t *cfg_dev = NULL;
 
 DeviceConfig::DeviceConfig(QWidget *parent)
