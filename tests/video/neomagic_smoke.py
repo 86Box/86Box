@@ -2823,6 +2823,86 @@ fdd_02_type = none
                     check(size, height, lambda row, col, old:
                           0xffff if stripes[row * 3 + (col + 3) // 8] & (0x80 >> ((col + 3) & 7)) else 0)
 
+                    # Forms first seen with the OS/2 drivers. A fill ignores source addressing.
+                    fill_area(size, height)
+                    blt(0x63060008 | depth, xy, extent, fg=0x3c3c)
+                    check(size, height, lambda row, col, old: old ^ 0x3c3c)
+                    # Coordinate source and destination, each axis in either direction.
+                    sy, sx = divmod(source_at // size, 800)
+                    for row in range(height):
+                        start = 0xd0000000 + source_at + row * 800 * size
+                        request(f"memw {start:#x} {pixels(texels[row * width:(row + 1) * width], size).hex()}")
+                    for base, directions, rop in ((0x63000000, 0x00, 0x0c), (0x63000000, 0x13, 0x0c),
+                                                  (0x63000000, 0x02, 0x06), (0x63000000, 0x11, 0x05),
+                                                  (0x8b000000, 0x13, 0x0e)):
+                        across = width - 1 if directions & 0x02 else 0
+                        down = height - 1 if directions & 0x11 else 0
+                        fill_area(size, height)
+                        blt(base | (rop << 16) | directions | depth, ((y + down) << 16) | (x + 1 + across),
+                            extent, src=((sy + down) << 16) | (sx + across))
+                        check(size, height,
+                              lambda row, col, old: rop2(rop, texels[row * width + col], old))
+                    # A keyed colour pattern; the phase field may repeat the column's phase.
+                    # The missing-key cases need a key register that was never written.
+                    if args.invalid_blit not in ("ddraw-key-missing", "ddraw-key-missing16",
+                                                 "ddraw-transfer-key-missing"):
+                        request(f"memw {0xd0000000 + source_at:#x} {pixels(texels, size).hex()}")
+                        key = texels[(y & 7) * 8 + 3] & (0xffff if size == 2 else 0xff)
+                        mmio_write(8, ((key >> 8) | (key << 8)) & 0xffff if size == 2 else key | (key << 8), 2)
+                        fill_area(size, 10)
+                        blt(0x620c0024 | (((x + 1) & 7) << 20) | depth, xy, (10 << 16) | width,
+                            src=0xff400000 | source_at)
+
+                        def keyed(row, col, old):
+                            value = texels[((y + row) & 7) * 8 + ((x + 1 + col) & 7)]
+                            return old if value & (0xffff if size == 2 else 0xff) == key else value
+
+                        check(size, 10, keyed)
+
+                    def host(control, dst, extent, data, offsets, fg=0, bg=0):
+                        mmio_write(4, control, 4)
+                        mmio_write(0x14, 0x06400040, 4)
+                        mmio_write(0x0c, fg, 4)
+                        mmio_write(0x10, bg, 4)
+                        mmio_write(0x20, 0, 4)
+                        mmio_write(0x24, 0, 4)
+                        mmio_write(0x2c, dst, 4)
+                        mmio_write(0x30, extent, 4)
+                        data += bytes(-len(data) % 4)
+                        for index, offset in zip(range(0, len(data), 4), offsets):
+                            assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                            mmio_write(0x100000 + offset,
+                                       struct.unpack_from("<I", data, index)[0], 4)
+                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+
+                    # Host monochrome without a clip: transparent, then opaque with a ROP.
+                    glyph = bytes((0xb4, 0xd8, 0x2d, 0x70, 0x93, 0xa8))
+
+                    def lit(row, col):
+                        return glyph[row * 2 + col // 8] & (0x80 >> (col & 7))
+
+                    fill_area(size, height)
+                    host(0x620c00c4 | depth, xy, extent, glyph, (0, 0), fg=0x1234, bg=0xabcd)
+                    check(size, height, lambda row, col, old: 0x1234 if lit(row, col) else old)
+                    fill_area(size, height)
+                    host(0x620600c0 | depth, xy, extent, glyph, (0, 4), fg=0x1234, bg=0xabcd)
+                    check(size, height,
+                          lambda row, col, old: old ^ (0x1234 if lit(row, col) else 0xabcd))
+                    # A single linear row, with undecoded address bits set.
+                    fill_area(size, 1)
+                    host(0x600c00c0 | depth, 0xff400000 | (area + size), (1 << 16) | width, glyph[:2],
+                         (0,), fg=0x1234, bg=0xabcd)
+                    check(size, 1, lambda row, col, old: 0x1234 if lit(row, col) else 0xabcd)
+                    # Host colour rows: data advancing across padded rows, or held at the base.
+                    row_bytes = (width * size + 3) & ~3
+                    image = b"".join(
+                        pixels(texels[row * width:(row + 1) * width], size).ljust(row_bytes, b"\0")
+                        for row in range(height))
+                    for offsets in (range(0, len(image), 4), (0,) * (len(image) // 4)):
+                        fill_area(size, height)
+                        host(0x620c0080 | depth, xy, extent, image, offsets)
+                        check(size, height, lambda row, col, old: texels[row * width + col])
+
                 request(f"pciw {pci} 0x10 000040d0")
                 assert request(f"memr {mmio:#x} 1")["data"] == "ff"
                 mmio += 0x400000

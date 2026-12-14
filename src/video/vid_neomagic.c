@@ -40,6 +40,7 @@
 #define NM2093_CFM31_ROM                "roms/video/neomagic/cfm31.rom"
 #define NM2093_VRAM_SIZE                0x120000
 #define NM2093_APERTURE_SIZE            0x400000
+#define NM2093_ADDRESS_MASK             0x1fffffu
 
 #define NM_BLT_CONTROL                  0x04
 #define NM_BLT_KEY                      0x08
@@ -60,13 +61,16 @@
 #define NM_BLT_WINDOWS_DDRAW_KEY_COPY_8 0x700c0904u
 #define NM_BLT_LINEAR_HOST_COLOR        0x60000080u
 #define NM_BLT_WINDOWS_TRANSFER         0x620c0e80u
-#define NM_BLT_WINDOWS_MONO             0x660c0ec4u
 #define NM_BLT_WINDOWS_VRAM_MONO        0x62000e40u
 #define NM_BLT_LINEAR_VRAM_MONO         0x60000040u
+#define NM_BLT_LINEAR_HOST_MONO         0x600000c0u
 #define NM_BLT_ROP_MASK                 0x000f0000u
 #define NM_BLT_PATTERN_Y_MASK           0x00700000u
 #define NM_BLT_UNUSED_NIBBLE            0x00f00000u
 #define NM_BLT_TRIGGER_DST              0x10000000u
+#define NM_BLT_SRC_XY                   0x01000000u
+#define NM_BLT_DST_XY                   0x02000000u
+#define NM_BLT_CLIP                     0x04000000u
 #define NM_BLT_SOURCE_TRANS             0x00000004u
 #define NM_BLT_FILL_PAT                 0x00000020u
 #define NM_BLT_SRC_MONO                 0x00000040u
@@ -76,9 +80,14 @@
 #define NM_BLT_XY_COPY         0x62000000u
 #define NM_BLT_XY_REVERSE_COPY 0x62000013u
 #define NM_BLT_XY_PATTERN      0x62000020u
+#define NM_BLT_XY_HOST_MONO    0x620000c0u
 #define NM_VRAM_MONO_STRIDE    8u
-#define NM_BLT_SCREEN_COPY     0x8b0c0000u
-#define NM_BLT_COPY_REVERSE    0x00000013u
+/* Coordinate source and destination; each axis can run backwards. */
+#define NM_BLT_XY_SCREEN_COPY  0x63000000u
+#define NM_BLT_XY_X_DEC        0x00000002u
+#define NM_BLT_XY_Y_DEC        0x00000011u
+/* The other coordinate copy encoding seen: FIFO and skip-mapping bits set. */
+#define NM_BLT_SCREEN_COPY     0x8b000000u
 #define NM_BLT_DATA            0x100000u
 
 #define NM_CURSOR_CONTROL      0x100u
@@ -144,6 +153,8 @@ typedef struct neomagic_t {
     uint32_t transfer_col;
     uint32_t transfer_mono_offset;
     uint32_t transfer_fg;
+    uint32_t transfer_bg;
+    uint32_t transfer_base;
     uint32_t transfer_clip_lt;
     uint32_t transfer_clip_rb;
     uint32_t transfer_byte_offset;
@@ -152,6 +163,7 @@ typedef struct neomagic_t {
     uint8_t  transfer_keyed;
     uint8_t  transfer_key;
     uint8_t  transfer_mono;
+    uint8_t  transfer_opaque;
     uint8_t  transfer_rop;
     uint8_t  transfer_active;
     uint8_t  blt_unsupported;
@@ -352,14 +364,14 @@ neomagic_overlay_draw(svga_t *svga, int displine)
 
 static int
 neomagic_blt_rect_valid(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
-                        uint32_t pitch, uint32_t bytes, int reverse)
+                        uint32_t pitch, uint32_t bytes, int reverse_x, int reverse_y)
 {
     if (!width || !height)
         return 1;
-    if (reverse && (x < width - 1 || y < height - 1))
+    if ((reverse_x && x < width - 1) || (reverse_y && y < height - 1))
         return 0;
-    uint64_t right  = reverse ? (uint64_t) x + 1 : (uint64_t) x + width;
-    uint64_t bottom = reverse ? y : (uint64_t) y + height - 1;
+    uint64_t right  = reverse_x ? (uint64_t) x + 1 : (uint64_t) x + width;
+    uint64_t bottom = reverse_y ? y : (uint64_t) y + height - 1;
     return right <= pitch && (bottom * pitch + right) * bytes <= NM2093_VRAM_SIZE;
 }
 
@@ -422,7 +434,7 @@ neomagic_linear_pattern(uint32_t control)
 static int
 neomagic_blt_trigger_on_dst(uint32_t control)
 {
-    return ((neomagic_linear_operation(control, NM_BLT_LINEAR_FILL) || neomagic_linear_operation(control, NM_BLT_LINEAR_COPY) || neomagic_linear_operation(control, NM_BLT_LINEAR_REVERSE) || neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_VRAM_MONO) || neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_HOST_COLOR) || neomagic_linear_pattern(control)) && (control & NM_BLT_TRIGGER_DST)) || neomagic_ddraw_operation(control, NM_BLT_WINDOWS_DDRAW_KEY_COPY_8);
+    return ((neomagic_linear_operation(control, NM_BLT_LINEAR_FILL) || neomagic_linear_operation(control, NM_BLT_LINEAR_COPY) || neomagic_linear_operation(control, NM_BLT_LINEAR_REVERSE) || neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_VRAM_MONO) || neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_HOST_COLOR) || neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_HOST_MONO) || neomagic_linear_pattern(control & ~NM_BLT_SOURCE_TRANS)) && (control & NM_BLT_TRIGGER_DST)) || neomagic_ddraw_operation(control, NM_BLT_WINDOWS_DDRAW_KEY_COPY_8);
 }
 
 /*
@@ -430,14 +442,19 @@ neomagic_blt_trigger_on_dst(uint32_t control)
  * monochrome, otherwise eight pixels per row. Driver-derived from Win98 GDI
  * traces and pattern memory; not physically measured. The row phase is the
  * destination row in coordinate mode and control bits 20-22 in linear mode.
+ * The OS/2 driver sets those bits to the destination column's phase in
+ * coordinate mode, which the pixel address already gives; any other nonzero
+ * value there is ambiguous and rejected. Colour patterns can be keyed like
+ * copies (driver-derived).
  */
 static int
 neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
 {
     svga_t  *svga    = &dev->svga;
     uint32_t control = dev->blt_control;
-    int      linear  = neomagic_linear_pattern(control);
+    int      linear  = neomagic_linear_pattern(control & ~NM_BLT_SOURCE_TRANS);
     int      mono    = !!(control & NM_BLT_SRC_MONO);
+    int      keyed   = !!(control & NM_BLT_SOURCE_TRANS);
     uint32_t rop     = (control & NM_BLT_ROP_MASK) >> 16;
     uint32_t width = dev->blt_extent & 0xffff, height = dev->blt_extent >> 16;
     uint32_t x = dev->blt_dst & 0xffff, y = dev->blt_dst >> 16;
@@ -449,9 +466,13 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
 
     if (!pitch || !bytes || !width || !height || (uint64_t) dev->blt_src + length > NM2093_VRAM_SIZE || end > NM2093_VRAM_SIZE || (dev->blt_src < end && dev->blt_src + length > first))
         return 0;
+    /* Transparent monochrome patterns have not been seen. */
+    if (keyed && (mono || dev->blt_key_written != 0x03 || (bytes == 1 && (dev->blt_key_writes & 0xff) != (dev->blt_key_writes >> 8))))
+        return 0;
+    uint32_t key = bytes == 2 ? (uint16_t) ((dev->blt_key_writes >> 8) | (dev->blt_key_writes << 8)) : (dev->blt_key_writes & 0xff);
     /* The column phase of an unaligned linear pitch is unknown. */
     if (linear ? ((dev->blt_pitch_written & 0x0c) != 0x0c || !dst_pitch || first % bytes || dst_pitch % (8 * bytes))
-               : (uint64_t) x + width > pitch)
+               : (uint64_t) x + width > pitch || ((control & NM_BLT_PATTERN_Y_MASK) && (control & NM_BLT_PATTERN_Y_MASK) >> 20 != (x & 7)))
         return 0;
 
     for (uint32_t row = 0; row < height; row++) {
@@ -469,6 +490,8 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
                 if (bytes == 2)
                     source |= (uint32_t) svga->vram[texel + 1] << 8;
             }
+            if (keyed && source == key)
+                continue;
             uint32_t destination = svga->vram[pixel];
             if (bytes == 2)
                 destination |= (uint32_t) svga->vram[pixel + 1] << 8;
@@ -489,6 +512,14 @@ neomagic_blt(neomagic_t *dev)
     static const uint16_t widths[] = { 0, 320, 640, 800, 1024, 1152, 1280, 1600 };
     svga_t               *svga     = &dev->svga;
     uint32_t              control  = dev->blt_control;
+    /*
+     * Driver-derived: the OS/2 driver sets bits above bit 20 in linear
+     * addresses of data at the top of VRAM, so they are not decoded.
+     */
+    if (!(control & NM_BLT_SRC_XY))
+        dev->blt_src &= NM2093_ADDRESS_MASK;
+    if (!(control & NM_BLT_DST_XY))
+        dev->blt_dst &= NM2093_ADDRESS_MASK;
     uint32_t              pitch    = widths[(control >> 10) & 7];
     uint32_t              depth    = (control >> 8) & 3;
     uint32_t              x = dev->blt_dst & 0xffff, y = dev->blt_dst >> 16;
@@ -511,16 +542,27 @@ neomagic_blt(neomagic_t *dev)
     int      windows_ddraw_transfer     = neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS,
                                                                     NM_BLT_LINEAR_HOST_COLOR);
     int      windows_ddraw_key_transfer = windows_ddraw_transfer && (control & NM_BLT_SOURCE_TRANS);
-    int      coordinate_fill            = neomagic_xy_operation(control, NM_BLT_XY_FILL);
+    /* A solid fill reads no source, so its addressing mode does not matter. */
+    int      coordinate_fill            = neomagic_xy_operation(control & ~NM_BLT_SRC_XY, NM_BLT_XY_FILL);
     int      fill                       = operation == NM_BLT_SOLID_COPY || coordinate_fill || linear_fill;
     int      windows_copy               = neomagic_xy_operation(control, NM_BLT_XY_REVERSE_COPY);
     int      windows_forward            = neomagic_xy_operation(control, NM_BLT_XY_COPY);
     int      windows_uses_source        = (windows_copy || windows_forward) && ((rop ^ (rop >> 2)) & 3);
-    int      pattern                    = neomagic_linear_pattern(control) || neomagic_xy_operation(control & ~NM_BLT_SRC_MONO, NM_BLT_XY_PATTERN);
-    int      copy                       = windows_ddraw_copy || windows_copy || windows_forward || operation == NM_BLT_SCREEN_COPY || operation == (NM_BLT_SCREEN_COPY | NM_BLT_COPY_REVERSE);
-    int      reverse                    = windows_ddraw_reverse || windows_copy || operation == (NM_BLT_SCREEN_COPY | NM_BLT_COPY_REVERSE);
+    int      pattern                    = neomagic_linear_pattern(control & ~NM_BLT_SOURCE_TRANS)
+        || neomagic_xy_operation(control & ~(NM_BLT_SRC_MONO | NM_BLT_PATTERN_Y_MASK | NM_BLT_SOURCE_TRANS), NM_BLT_XY_PATTERN);
+    uint32_t directions                 = control & (NM_BLT_XY_X_DEC | NM_BLT_XY_Y_DEC);
+    /* The source and destination Y directions have only been seen together. */
+    int      screen_copy                = (neomagic_xy_operation(control & ~directions, NM_BLT_XY_SCREEN_COPY)
+                                           || neomagic_xy_operation(control & ~directions, NM_BLT_SCREEN_COPY))
+        && ((directions & NM_BLT_XY_Y_DEC) == 0 || (directions & NM_BLT_XY_Y_DEC) == NM_BLT_XY_Y_DEC);
+    int      copy                       = windows_ddraw_copy || windows_copy || windows_forward || screen_copy;
+    int      reverse_x                  = windows_ddraw_reverse || windows_copy || (screen_copy && (directions & NM_BLT_XY_X_DEC));
+    int      reverse_y                  = windows_ddraw_reverse || windows_copy || (screen_copy && (directions & NM_BLT_XY_Y_DEC));
     int      transfer                   = windows_ddraw_transfer || (operation & ~NM_BLT_ROP_MASK) == (NM_BLT_WINDOWS_TRANSFER & ~(NM_BLT_DEPTH_WIDTH_MASK | NM_BLT_ROP_MASK));
-    int      mono                       = operation == (NM_BLT_WINDOWS_MONO & ~NM_BLT_DEPTH_WIDTH_MASK);
+    int      mono                       = neomagic_xy_operation(control & ~(NM_BLT_SOURCE_TRANS | NM_BLT_CLIP | NM_BLT_SRC_XY),
+                                                                NM_BLT_XY_HOST_MONO);
+    /* Only single rows: how a linear monochrome stream pads rows is unknown. */
+    int      linear_host_mono           = neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_HOST_MONO);
     int      vram_mono                  = linear_mono || (operation & ~(NM_BLT_ROP_MASK | NM_BLT_SOURCE_TRANS)) == (NM_BLT_WINDOWS_VRAM_MONO & ~NM_BLT_DEPTH_WIDTH_MASK);
     int      vram_mono_trans            = vram_mono && (control & NM_BLT_SOURCE_TRANS);
     uint32_t mono_stride                = (dev->blt_pitch_written & 3) ? dev->blt_pitch_writes & 0xffff : NM_VRAM_MONO_STRIDE;
@@ -549,7 +591,7 @@ neomagic_blt(neomagic_t *dev)
     /* Host-monochrome bits arrive through the data window, not blt_src. */
     if (pattern && !dev->transfer_active && neomagic_blt_pattern(dev, pitch, bytes))
         return;
-    if (dev->transfer_active || (!fill && !copy && !transfer && !mono && !vram_mono) || !pitch || !bytes || (linear_fill && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || dev->blt_dst % bytes || linear_pitch % bytes || !width || !height || linear_end > NM2093_VRAM_SIZE)) || (windows_ddraw_copy && (((dev->blt_pitch_written & 0x0c) != 0x0c) || !linear_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || (uint64_t) width * bytes > linear_pitch || ((linear_copy_uses_source || windows_ddraw_key_copy) && (dev->blt_pitch_written != 0x0f || !linear_src_pitch || dev->blt_src % bytes || linear_src_pitch % bytes || (uint64_t) width * bytes > linear_src_pitch)) || (windows_ddraw_reverse ? (dev->blt_dst < linear_dst_reverse_span || (uint64_t) dev->blt_dst + bytes > NM2093_VRAM_SIZE || (linear_copy_uses_source && (dev->blt_src < linear_src_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE))) : (linear_end > NM2093_VRAM_SIZE || ((linear_copy_uses_source || windows_ddraw_key_copy) && (linear_src_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && dev->blt_dst < linear_src_end && (windows_ddraw_key_copy || linear_pitch != linear_src_pitch || (dev->blt_dst > dev->blt_src && neomagic_linear_rows_overlap(dev->blt_dst - dev->blt_src, linear_pitch, width * bytes, height)))))))))) || ((windows_ddraw_key_copy || windows_ddraw_key_transfer) && (dev->blt_key_written != 0x03 || dev->blt_bitoff || (bytes == 1 ? (dev->blt_key_writes & 0xff) != (dev->blt_key_writes >> 8) : bytes != 2 || !windows_ddraw_key_copy))) || (windows_ddraw_transfer && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || (uint64_t) width * bytes > linear_pitch || !width || !height || dev->blt_src || linear_end > NM2093_VRAM_SIZE || (((uint64_t) width * bytes + 3) & ~3ull) * height > NM_BLT_DATA)) || (transfer && !windows_ddraw_transfer && (dev->blt_src || !width || !height)) || (mono && (dev->blt_bitoff || !width || !height)) || (windows_copy && windows_uses_source && width && height && (dev->blt_src < windows_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE)) || (windows_forward && windows_uses_source && width && height && windows_forward_end > NM2093_VRAM_SIZE) || (linear_mono && (dev->blt_pitch_written != 0x0f || !linear_pitch || !linear_src_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || linear_end > NM2093_VRAM_SIZE || source_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && source_end > dev->blt_dst))) || (vram_mono && !linear_mono && width && height && (source_end > NM2093_VRAM_SIZE || (dev->blt_src < dst_end && source_end > dst_start))) || (!linear_fill && !linear_mono && !windows_ddraw_copy && !windows_ddraw_transfer && !neomagic_blt_rect_valid(x, y, width, height, pitch, bytes, reverse)) || (copy && !windows_ddraw_copy && !windows_copy && !windows_forward && !neomagic_blt_rect_valid(src_x, src_y, width, height, pitch, bytes, reverse))) {
+    if (dev->transfer_active || (!fill && !copy && !transfer && !mono && !vram_mono && !linear_host_mono) || !pitch || !bytes || (linear_fill && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || dev->blt_dst % bytes || linear_pitch % bytes || !width || !height || linear_end > NM2093_VRAM_SIZE)) || (windows_ddraw_copy && (((dev->blt_pitch_written & 0x0c) != 0x0c) || !linear_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || (uint64_t) width * bytes > linear_pitch || ((linear_copy_uses_source || windows_ddraw_key_copy) && (dev->blt_pitch_written != 0x0f || !linear_src_pitch || dev->blt_src % bytes || linear_src_pitch % bytes || (uint64_t) width * bytes > linear_src_pitch)) || (windows_ddraw_reverse ? (dev->blt_dst < linear_dst_reverse_span || (uint64_t) dev->blt_dst + bytes > NM2093_VRAM_SIZE || (linear_copy_uses_source && (dev->blt_src < linear_src_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE))) : (linear_end > NM2093_VRAM_SIZE || ((linear_copy_uses_source || windows_ddraw_key_copy) && (linear_src_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && dev->blt_dst < linear_src_end && (windows_ddraw_key_copy || linear_pitch != linear_src_pitch || (dev->blt_dst > dev->blt_src && neomagic_linear_rows_overlap(dev->blt_dst - dev->blt_src, linear_pitch, width * bytes, height)))))))))) || ((windows_ddraw_key_copy || windows_ddraw_key_transfer) && (dev->blt_key_written != 0x03 || dev->blt_bitoff || (bytes == 1 ? (dev->blt_key_writes & 0xff) != (dev->blt_key_writes >> 8) : bytes != 2 || !windows_ddraw_key_copy))) || (windows_ddraw_transfer && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || (uint64_t) width * bytes > linear_pitch || !width || !height || dev->blt_src || linear_end > NM2093_VRAM_SIZE || (((uint64_t) width * bytes + 3) & ~3ull) * height > NM_BLT_DATA)) || (transfer && !windows_ddraw_transfer && (dev->blt_src || !width || !height)) || ((mono || linear_host_mono) && (dev->blt_bitoff || !width || !height)) || (linear_host_mono && (height != 1 || dev->blt_dst % bytes || (uint64_t) dev->blt_dst + (uint64_t) width * bytes > NM2093_VRAM_SIZE)) || (windows_copy && windows_uses_source && width && height && (dev->blt_src < windows_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE)) || (windows_forward && windows_uses_source && width && height && windows_forward_end > NM2093_VRAM_SIZE) || (linear_mono && (dev->blt_pitch_written != 0x0f || !linear_pitch || !linear_src_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || linear_end > NM2093_VRAM_SIZE || source_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && source_end > dev->blt_dst))) || (vram_mono && !linear_mono && width && height && (source_end > NM2093_VRAM_SIZE || (dev->blt_src < dst_end && source_end > dst_start))) || (!linear_fill && !linear_mono && !linear_host_mono && !windows_ddraw_copy && !windows_ddraw_transfer && !neomagic_blt_rect_valid(x, y, width, height, pitch, bytes, reverse_x, reverse_y)) || (copy && !windows_ddraw_copy && !windows_copy && !windows_forward && !neomagic_blt_rect_valid(src_x, src_y, width, height, pitch, bytes, reverse_x, reverse_y))) {
         /* Fail closed rather than report that an unimplemented operation completed. */
         dev->blt_unsupported = 1;
         pclog("NM2093: unsupported blit control=%08x dst=%08x extent=%08x src=%08x bitoff=%08x fg=%08x bg=%08x clip=%08x/%08x transfer_active=%u pitch=%08x/%02x key=%04x/%02x\n",
@@ -584,12 +626,18 @@ neomagic_blt(neomagic_t *dev)
         svga->fullchange = svga->monitor->mon_changeframecount;
         return;
     }
-    if (transfer || mono) {
+    if (transfer || mono || linear_host_mono) {
         dev->transfer_x           = windows_ddraw_transfer ? dev->blt_dst : x;
         dev->transfer_y           = y;
         dev->transfer_width       = width;
         dev->transfer_height      = height;
         dev->transfer_pitch       = windows_ddraw_transfer ? linear_pitch : pitch;
+        dev->transfer_base        = 0;
+        if (linear_host_mono) {
+            dev->transfer_base = dev->blt_dst;
+            dev->transfer_x    = 0;
+            dev->transfer_y    = 0;
+        }
         dev->transfer_row         = 0;
         dev->transfer_col         = 0;
         dev->transfer_mono_offset = 0;
@@ -598,11 +646,13 @@ neomagic_blt(neomagic_t *dev)
         dev->transfer_bytes       = bytes;
         dev->transfer_keyed       = windows_ddraw_key_transfer;
         dev->transfer_key         = dev->blt_key_writes;
-        dev->transfer_mono        = mono;
+        dev->transfer_mono        = mono || linear_host_mono;
         dev->transfer_rop         = (control & NM_BLT_ROP_MASK) >> 16;
         dev->transfer_fg          = dev->blt_fg;
-        dev->transfer_clip_lt     = dev->blt_clip_lt;
-        dev->transfer_clip_rb     = dev->blt_clip_rb;
+        dev->transfer_bg          = dev->blt_bg;
+        dev->transfer_opaque      = !(control & NM_BLT_SOURCE_TRANS);
+        dev->transfer_clip_lt     = (control & NM_BLT_CLIP) ? dev->blt_clip_lt : 0;
+        dev->transfer_clip_rb     = (control & NM_BLT_CLIP) ? dev->blt_clip_rb : 0xffffffffu;
         dev->transfer_active      = 1;
         return;
     }
@@ -659,11 +709,11 @@ neomagic_blt(neomagic_t *dev)
         return;
     }
     for (uint32_t row = 0; row < height; row++) {
-        uint32_t dst_row = reverse ? y - row : y + row;
-        uint32_t src_row = reverse ? src_y - row : src_y + row;
+        uint32_t dst_row = reverse_y ? y - row : y + row;
+        uint32_t src_row = reverse_y ? src_y - row : src_y + row;
         for (uint32_t col = 0; col < width; col++) {
-            uint32_t dst_col = reverse ? x - col : x + col;
-            uint32_t src_col = reverse ? src_x - col : src_x + col;
+            uint32_t dst_col = reverse_x ? x - col : x + col;
+            uint32_t src_col = reverse_x ? src_x - col : src_x + col;
             uint32_t offset  = windows_ddraw_reverse ? dev->blt_dst - row * linear_pitch - col * bytes : (linear_fill || windows_ddraw_copy) ? dev->blt_dst + row * linear_pitch + col * bytes
                                                                                                                                              : (dst_row * pitch + dst_col) * bytes;
             uint32_t value   = dev->blt_fg;
@@ -682,7 +732,7 @@ neomagic_blt(neomagic_t *dev)
                 }
                 if (windows_ddraw_key_copy && value == (bytes == 2 ? (uint16_t) ((dev->blt_key_writes >> 8) | (dev->blt_key_writes << 8)) : (dev->blt_key_writes & 0xff)))
                     continue;
-                if ((linear_copy || windows_copy || windows_forward) && rop != 0x0c) {
+                if (rop != 0x0c && !windows_ddraw_key_copy) {
                     uint32_t destination = svga->vram[offset] | (bytes == 2 ? (uint32_t) svga->vram[offset + 1] << 8 : 0);
                     value                = neomagic_rop(rop, value, destination);
                 }
@@ -694,7 +744,7 @@ neomagic_blt(neomagic_t *dev)
             if (bytes == 2)
                 svga->vram[offset + 1] = value >> 8;
         }
-        uint32_t dst_col    = reverse ? x - (width - 1) : x;
+        uint32_t dst_col    = reverse_x ? x - (width - 1) : x;
         uint32_t row_offset = windows_ddraw_reverse ? dev->blt_dst - row * linear_pitch - (width - 1) * bytes : (linear_fill || windows_ddraw_copy) ? dev->blt_dst + row * linear_pitch
                                                                                                                                                     : (dst_row * pitch + dst_col) * bytes;
         neomagic_mark_vram_changed(svga, row_offset, width * bytes);
@@ -717,16 +767,16 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
          * Physical 380D: coordinate transfers matched row padding, an odd-width
          * 16-bit linear transfer stayed busy after a tightly packed stream, and a
          * driver-mediated 347x20 upload matched the padded model. Driver-derived: the data offset either continues through the
-         * padded stream or restarts at the window base for each row, and the
-         * final dword may be written at the base. No register trace of the
-         * physical linear path exists, and the extent trigger is unmeasured.
+         * padded stream, restarts at the window base for each row, or stays at
+         * the base. No register trace of the physical linear path exists, and
+         * the extent trigger is unmeasured.
          */
         uint32_t position     = dev->transfer_byte_offset;
         uint32_t row_bytes    = dev->transfer_width * dev->transfer_bytes;
         uint32_t stream_pitch = (row_bytes + 3) & ~3u;
         uint32_t row_position = position % stream_pitch;
         uint32_t total        = stream_pitch * dev->transfer_height;
-        if (size != 4 || (offset != NM_BLT_DATA + position && offset != NM_BLT_DATA + row_position && !(offset == NM_BLT_DATA && position + 4 >= total))) {
+        if (size != 4 || (offset != NM_BLT_DATA && offset != NM_BLT_DATA + position && offset != NM_BLT_DATA + row_position)) {
             dev->blt_unsupported = 1;
             pclog("NM2093: unsupported linear transfer data offset=%06x size=%u expected=%06x or row-relative=%06x\n",
                   offset, size, NM_BLT_DATA + position, NM_BLT_DATA + row_position);
@@ -751,9 +801,14 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
             dev->transfer_active = 0;
         return;
     }
-    uint32_t expected_offset    = dev->transfer_mono ? dev->transfer_mono_offset : dev->transfer_col * dev->transfer_bytes;
-    int      final_partial_word = !dev->transfer_mono && ((dev->transfer_width * dev->transfer_bytes) & 3) && dev->transfer_row + 1 == dev->transfer_height && dev->transfer_col + 4 / dev->transfer_bytes >= dev->transfer_width;
-    if (size != 4 || (offset != NM_BLT_DATA + expected_offset && !(final_partial_word && offset == NM_BLT_DATA))) {
+    uint32_t expected_offset = dev->transfer_mono ? dev->transfer_mono_offset : dev->transfer_col * dev->transfer_bytes;
+    /*
+     * Driver-derived: the OS/2 driver writes every dword at the window base, and
+     * its WIN-OS/2 driver advances the offset across dword-padded rows.
+     */
+    uint32_t stream_offset = dev->transfer_mono ? dev->transfer_mono_offset
+                                                : dev->transfer_row * ((dev->transfer_width * dev->transfer_bytes + 3) & ~3u) + expected_offset;
+    if (size != 4 || (offset != NM_BLT_DATA && offset != NM_BLT_DATA + expected_offset && offset != NM_BLT_DATA + stream_offset)) {
         dev->blt_unsupported = 1;
         pclog("NM2093: unsupported transfer data offset=%06x size=%u expected=%06x row=%u col=%u extent=%ux%u\n",
               offset, size, NM_BLT_DATA + expected_offset, dev->transfer_row,
@@ -777,11 +832,16 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
                 if (col >= dev->transfer_width)
                     break;
                 uint32_t x = dev->transfer_x + col;
-                if (y >= top && y < bottom && x >= left && x < right && (bits & (0x80 >> bit))) {
-                    uint32_t dst        = (y * dev->transfer_pitch + x) * dev->transfer_bytes;
-                    dev->svga.vram[dst] = dev->transfer_fg;
+                int      set = !!(bits & (0x80 >> bit));
+                if (y >= top && y < bottom && x >= left && x < right && (set || dev->transfer_opaque)) {
+                    uint32_t dst         = dev->transfer_base + (y * dev->transfer_pitch + x) * dev->transfer_bytes;
+                    uint32_t destination = dev->svga.vram[dst];
                     if (dev->transfer_bytes == 2)
-                        dev->svga.vram[dst + 1] = dev->transfer_fg >> 8;
+                        destination |= (uint32_t) dev->svga.vram[dst + 1] << 8;
+                    uint32_t value      = neomagic_rop(dev->transfer_rop, set ? dev->transfer_fg : dev->transfer_bg, destination);
+                    dev->svga.vram[dst] = value;
+                    if (dev->transfer_bytes == 2)
+                        dev->svga.vram[dst + 1] = value >> 8;
                     neomagic_mark_vram_changed(&dev->svga, dst, dev->transfer_bytes);
                 }
             }
