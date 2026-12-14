@@ -260,11 +260,11 @@ add_library(ui STATIC
     qt_harddiskdialog.ui
 
     qt_drive_list.cpp
+    qt_drivetreeview.cpp
+    qt_drivetreeview.hpp
     qt_drive_list.hpp
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp
-    qt_selectableonlytreeview.cpp
-    qt_selectableonlytreeview.hpp
     qt_models_common.cpp
     qt_models_common.hpp
 
