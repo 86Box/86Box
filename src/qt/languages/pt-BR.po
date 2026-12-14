@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-12 16:31+0000\n"
+"PO-Revision-Date: 2026-12-14 12:04+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -923,16 +923,14 @@ msgstr "Versão do Firmware"
 msgid "DSP Version"
 msgstr "Versão do DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Novo…"
+msgstr "&Adicionar novo…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existente…"
+msgstr "&Adicionar existente…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Adicionar…"
 
 msgid "&Remove"
 msgstr "&Remover"
@@ -953,13 +951,13 @@ msgid "Onboard"
 msgstr "Integrado"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Integrado %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Controlador integrado"
 
 msgid "No controller"
-msgstr ""
+msgstr "Sem controlador"
 
 msgid "Size"
 msgstr "Tamanho"
@@ -1070,7 +1068,7 @@ msgid "Removable disks:"
 msgstr "Discos removíveis:"
 
 msgid "Tape drives"
-msgstr "Drives de Fita"
+msgstr "Drives de fita"
 
 msgid "Tape drives:"
 msgstr "Drives de fita:"
@@ -2542,16 +2540,16 @@ msgid "%1 (Y axis)"
 msgstr "%1 (eixo Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Sem dispositivos."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Dispositivos no barramento de expansão"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Dispositivos no barramento de expansão…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Baixar arquivo"
 
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
@@ -6198,124 +6196,124 @@ msgid "Select boot file"
 msgstr "Selecione o arquivo de boot"
 
 msgid "Display output"
-msgstr ""
+msgstr "Saída da exibição"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Passagem pela VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Monitor separado"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Enviar s&ublinhado"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Digite um sublinhado (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Propriedades"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Arquivo de dados: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Pai: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Disco do hospedeiro"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Caminho do arquivo: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Modelo: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Velocidade: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Formato da imagem: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Mídia"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "Leitura ilimitada"
 
 msgid "read"
-msgstr ""
+msgstr "leitura"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x leitura"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x escrita"
 
 msgid "write"
-msgstr ""
+msgstr "escrita"
 
 msgid "read/write"
-msgstr ""
+msgstr "leitura/escrita"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "leitura/escrita ilimitada"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x leitura/escrita"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Propriedades do drive de CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Propriedades do drive de disquete"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Propriedades do disco rígido"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Propriedades do drive MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Propriedades do drive magneto-óptico"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Propriedades do drive de disco removível"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Propriedades do drive de fita"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Adicionar um novo drive de CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Adicionar um novo drive MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Adicionar um novo drive de disquete"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Adicionar um novo drive magneto-óptico"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Adicionar um novo drive removível"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Adicionar um novo drive de fita"
 
 msgid "No drives"
-msgstr ""
+msgstr "Sem drives"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Sem canais livres"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Porta paralela"
