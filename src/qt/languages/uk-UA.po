@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 17:08+0000\n"
+"PO-Revision-Date: 2026-12-14 22:52+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -6443,13 +6443,13 @@ msgid "When \"None\" is selected, the network card will not be used."
 msgstr "Коли вибрано \"Немає\", мережева карта використана не буде."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Частка виправних помилок:"
 
 msgid " per hour"
-msgstr ""
+msgstr " за годину"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Повідомлено чипсетом; зміст пам’яті не змінено."
