@@ -1,0 +1,518 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Mindset Personal Computer emulation.
+ *
+ *          Mindset Computer is an MS-DOS-compatible machine built around
+ *          an 80186: a 32 KB BIOS made of two 16 KB EPROMs on a 16-bit bus,
+ *          64 to 256 KB of RAM in 32 KB banks and 32 KB of display RAM driven
+ *          by a graphics coprocessor. Two 8042s (system and sound controllers)
+ *          and an 8749 keyboard scanner share the board with the CPU, and the
+ *          CPU reaches them through mailbox ports rather than chip registers.
+ *
+ * Authors: WNT50, <wnt2195@gmail.com>
+ *
+ *          Copyright 2026 WNT50.
+ */
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#define HAVE_STDARG_H
+#include <86box/86box.h>
+#include <86box/timer.h>
+#include <86box/device.h>
+#include <86box/i8018x.h>
+#include <86box/dma.h>
+#include <86box/fdc.h>
+#include <86box/io.h>
+#include <86box/mem.h>
+#include <86box/rom.h>
+#include <86box/machine.h>
+#include <86box/m_mindset.h>
+#include <86box/plat_unused.h>
+
+/* Two 16 KB EPROMs on the 16-bit bus: U60 drives the even (low) byte lane
+   and U59 the odd (high) lane, and the CPU sees them interleaved at F8000h. */
+#define MIND_BIOS_EVEN       "roms/machines/mindset/U60_1.7_LO.bin"
+#define MIND_BIOS_ODD        "roms/machines/mindset/U59_1.7_HI.bin"
+#define MIND_SND_ROM         "roms/sound/mindset/U16_253006-001.bin"
+#define MIND_KBC_ROM         "roms/kbc/mindset/U17_253002-001.bin"
+#define MIND_KBD_ROM         "roms/kbd/mindset/kbd_v3.0.bin"
+#define MIND_BIOS_ADDR       0x000f8000
+#define MIND_BIOS_SIZE       0x8000
+
+/* Channel 1 of the 80186's own DMA unit moves the floppy's sector bytes from
+   the controller's data port into memory. */
+#define MIND_FDC_DMA_CH   1
+
+/* The keyboard's 8749 scans the matrix and shifts its scan codes to the
+   system controller over a single wire: U5 P2.6 to U17 T0. */
+static struct i8018x_pcb_t *mind_pcb;
+
+/* Releases the board's floppy-completion latch; the system controller reports
+   it as register 2 bit 0 through its T1 pin. */
+static void mind_fdc_complete_ack(void);
+
+/* The 8272's interrupt lands on two latches at once.  The board's latch
+   holds the ICU's INT0 level and is cleared by the ack port read (805Ch);
+   the controller keeps its own, reported as register 2 bit 0 over the T1 pin
+   and cleared when the BIOS reads that register. The BIOS's reset flow reads
+   the ack port before it looks at register 2, so merging the two loses the
+   completion before it is seen. */
+static int mind_fdc_done;      /* controller latch: register 2 bit 0, on T1 */
+static int mind_fdc_latched;   /* board latch: the ICU's INT0 level */
+static int mind_fdc_data_cmd;  /* a media command is on the 8272 */
+
+#ifdef ENABLE_MINDSET_LOG
+int mindset_do_log = ENABLE_MINDSET_LOG;
+
+static void
+mindset_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (mindset_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define mindset_log(fmt, ...)
+#endif
+
+/* Machine-side connections of the U17 system controller. */
+static int
+mind_sys_kbd_t0(void)
+{
+    return kbd_mindset_t0();
+}
+
+static void
+mind_sys_kbd_advance(uint32_t count)
+{
+    kbd_mindset_advance(count);
+}
+
+static void
+mind_sys_kbd_poll(void)
+{
+    kbd_mindset_keyboard_poll();
+}
+
+static int
+mind_sys_fdc_done(void)
+{
+    return mind_fdc_done;
+}
+
+static void
+mind_sys_fdc_ack(void)
+{
+    mind_fdc_done = 0;
+    mind_fdc_complete_ack();
+}
+
+static void
+mind_sys_irq_out(int level)
+{
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 3, level);
+}
+
+static void
+mind_sys_module_window(int on)
+{
+    mindset_sound_window_id_mode(on);
+}
+
+static void
+mind_sys_display_device(int tv)
+{
+    mindset_video_set_display_device(tv);
+}
+
+static const kbc_mindset_hooks_t mind_sys_hooks = {
+    .kbd_t0           = mind_sys_kbd_t0,
+    .kbd_advance      = mind_sys_kbd_advance,
+    .kbd_poll         = mind_sys_kbd_poll,
+    .fdc_done         = mind_sys_fdc_done,
+    .fdc_ack          = mind_sys_fdc_ack,
+    .irq_out          = mind_sys_irq_out,
+    .display_device   = mind_sys_display_device,
+    .module_window_id = mind_sys_module_window
+};
+
+/* The display leaves two separate lines: INT1 is vertical blank, held as a
+   level, and INT2 the scan-line compare, a short pulse. Merging them makes
+   the BIOS read back the control word at the wrong moment and its display
+   self-test fails. */
+static void
+mind_display_irq(UNUSED(void *priv), int line, int level)
+{
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, line, level);
+}
+
+/* The 8272A hangs off the board's own ports: the CPU moves every byte through
+   8054h and channel 1 of the 80186's DMA unit does the memory side. The host
+   side keeps a queue between the two and the terminal count the BIOS arms. */
+#define MIND_FIFO_SIZE 0x8000
+
+typedef struct {
+    uint8_t  buf[MIND_FIFO_SIZE];
+    int      head;
+    int      tail;
+    int      count;
+    uint32_t left; /* bytes the terminal count still covers */
+} mind_fifo_t;
+
+static fdc_t      *mind_fdc;
+static mind_fifo_t mind_datafifo;
+static pc_timer_t  mind_fdc_timer;
+static int         mind_fdc_sched;   /* interrupt pending, waiting out its delay */
+
+static void
+mind_fifo_reset(mind_fifo_t *q)
+{
+    q->head = 0;
+    q->tail = 0;
+    q->count = 0;
+    q->left = 0;
+}
+
+static void
+mind_fifo_push(mind_fifo_t *q, uint8_t val)
+{
+    if (q->count >= MIND_FIFO_SIZE)
+        return;
+
+    q->buf[q->tail] = val;
+    q->tail = (q->tail + 1) % MIND_FIFO_SIZE;
+    q->count++;
+}
+
+static int
+mind_fifo_pop(mind_fifo_t *q)
+{
+    int val;
+
+    if (q->count == 0)
+        return -1;
+
+    val = q->buf[q->head];
+    q->head = (q->head + 1) % MIND_FIFO_SIZE;
+    q->count--;
+
+    return val;
+}
+
+/* One byte of the channel's traffic. The controller's DMA descriptor names
+   the memory side, so the board hands the byte to the 80186 unit, which
+   deposits or fetches it and reports the terminal count back. */
+static int
+mind_fdc_dma_read(UNUSED(void *priv))
+{
+    return dma_channel_read(MIND_FDC_DMA_CH);
+}
+
+static int
+mind_fdc_dma_write(UNUSED(void *priv), uint8_t val)
+{
+    return dma_channel_write(MIND_FDC_DMA_CH, val);
+}
+
+static void
+mind_fdc_drq(UNUSED(void *priv), UNUSED(int set))
+{
+}
+
+/* The BIOS's floppy interrupt handler asks the system MCU about register 2 and
+   reads bit 0 as "the controller finished". Only a media command ends with
+   one: the interrupts that end a reset, seek or recalibrate read back as
+   zero, and the handler flags those in the BDA for the command's wait loop.
+   A media command also takes the diskette-interrupt flag in the BDA (0x3E
+   bit 7, the PC convention) - on the board the handler's success path gets
+   there through the event pump, which this build does not model - and the
+   INT13 flow waits on that bit before it reads the result, so the board
+   sets it as the interrupt is raised. The ICU latch waits out the 200 us,
+   which keeps the reset-time interrupt from mixing with a command
+   completion on the line. */
+static void
+mind_fdc_irq(UNUSED(void *priv), int set)
+{
+    extern uint8_t *ram;
+
+    if (set) {
+        mind_fdc_sched = 1;
+
+        if (mind_fdc_data_cmd) {
+            mind_fdc_data_cmd = 0;
+            mind_fdc_done     = 1;
+            ram[0x43e] |= 0x80;
+        }
+
+        timer_set_delay_u64(&mind_fdc_timer, 200 * TIMER_USEC);
+    }
+}
+
+static const fdc_host_t mind_fdc_host = {
+    .dma_read  = mind_fdc_dma_read,
+    .dma_write = mind_fdc_dma_write,
+    .drq       = mind_fdc_drq,
+    .irq       = mind_fdc_irq
+};
+
+static void
+mind_fdc_raise(UNUSED(void *priv))
+{
+    if (!mind_fdc_sched)
+        return;
+
+    mind_fdc_sched   = 0;
+    mind_fdc_latched = 1;
+
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 0, 1);
+}
+
+/* 8050h: drive select, motor and the reset pulse, in the board's own layout.
+   The 8272A has no DOR: the command byte names the drive, and 8050h only
+   picks which unit the select line reaches (bit 0), turns the motor on
+   (bit 1) and pulses the reset (bit 2). Map them onto the PC-side DOR the
+   hosted controller listens to, keeping the select and the motor on the same
+   unit; the fdc takes its drive number from this DOR, so it has to agree with
+   the unit the command byte names. */
+static void
+mind_fdc_ctrl_write(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
+{
+    uint8_t dor = 0x0c; /* enabled, out of reset */
+
+    if (val & 0x01) {   /* the select line reaches drive 1 */
+        dor |= 0x01;    /* DOR: drive 1 selected */
+        dor |= 0x20;    /* its motor */
+    } else
+        dor |= 0x10;    /* drive 0's motor */
+
+    /* The board's bit 2 is a reset pulse, the opposite sense of the PC's DOR
+       bit. A reset starts the controller over, and its own interrupt is what
+       the BIOS waits for: the 8272 raises INT as it comes out of reset, and
+       the BIOS polls the MCU's completion bit within a few instructions of
+       the pulse - sooner than the controller model's reset timer delivers
+       the interrupt callback - so the completion latch sets here. */
+    if (val & 0x04) {
+        mind_fdc_sched   = 0;
+        mind_fdc_latched = 0;
+        mind_fdc_done    = 0;
+        mind_fdc_data_cmd  = 0;
+
+        if (mind_pcb != NULL)
+            i8018x_pcb_icu_int(mind_pcb, 0, 0);
+
+        fdc_write(0x03f2, (uint8_t) (dor & ~0x04), mind_fdc);
+    }
+
+    fdc_write(0x03f2, dor, mind_fdc);
+}
+
+static uint8_t
+mind_fdc_msr_read(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    return fdc_read(0x03f4, mind_fdc);
+}
+
+static uint8_t
+mind_fdc_data_read(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    return fdc_read(0x03f5, mind_fdc);
+}
+
+static void
+mind_fdc_data_write(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
+{
+    /* The first byte written while the command phase is idle names the
+       command. Only the media commands end with a data result, so only they
+       set the controller's completion bit: the interrupt that ends a reset,
+       seek or recalibrate reads back as zero, which is how the BIOS's
+       interrupt handler tells those apart. */
+    if (!(fdc_read(0x03f4, mind_fdc) & 0x10)) {
+        switch (val & 0x1f) {
+            case 0x02: case 0x05: case 0x06: case 0x09: case 0x0a:
+            case 0x0c: case 0x0d: case 0x11: case 0x16: case 0x19:
+            case 0x1d:
+                mind_fdc_data_cmd = 1;
+                break;
+
+            default:
+                mind_fdc_data_cmd = 0;
+                break;
+        }
+    }
+
+    fdc_write(0x03f5, val, mind_fdc);
+}
+
+static uint8_t
+mind_fdc_dma_read_port(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    int val = mind_fifo_pop(&mind_datafifo);
+
+    if ((val < 0) && (mind_datafifo.left != 0))
+        val = 0xff;
+
+    return (uint8_t) ((val < 0) ? 0xff : val);
+}
+
+static void
+mind_fdc_dma_write_port(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
+{
+    mind_fifo_push(&mind_datafifo, val);
+}
+
+static void
+mind_fdc_count_write(UNUSED(uint16_t port), uint16_t val, UNUSED(void *priv))
+{
+    mind_datafifo.left = val;
+}
+
+/* The BIOS has taken the completion: drop the latch and with it the ICU line.
+   Reading the ack port (805Ch) and reading register 2 both end the operation,
+   and the latch only reports once so the next interrupt is a real one. */
+static void
+mind_fdc_complete_ack(void)
+{
+    if (!mind_fdc_latched)
+        return;
+
+    mind_fdc_latched = 0;
+
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 0, 0);
+}
+
+static uint8_t
+mind_fdc_ack_read(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    mind_fdc_complete_ack();
+
+    return 0x00;
+}
+
+static int
+mind_roms_present(void)
+{
+    static const char *const files[] = {
+        MIND_BIOS_EVEN, MIND_BIOS_ODD, MIND_KBC_ROM, MIND_KBD_ROM, MIND_SND_ROM
+    };
+    int ok = 1;
+
+    for (size_t i = 0; i < (sizeof(files) / sizeof(files[0])); i++) {
+        if (!rom_present(files[i])) {
+            mindset_log("[MIND] missing ROM: %s\n", files[i]);
+            ok = 0;
+        }
+    }
+
+    return ok;
+}
+
+int
+machine_mindset_init(const machine_t *model)
+{
+    kbc_mindset_t *mind_sys;
+    int            ret;
+
+    if (!mind_roms_present())
+        return 0;
+
+    ret = bios_load_interleaved(MIND_BIOS_EVEN, MIND_BIOS_ODD,
+                                MIND_BIOS_ADDR, MIND_BIOS_SIZE, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    /* Sets up the DMA core the 80186 unit registers itself with below; the
+       board itself has no separate 8237 or 8259. */
+    machine_common_init(model);
+
+    /* The display owns the 32 KB of display RAM and the GCP's ports. */
+    device_add(&mindset_video_device);
+
+    /* 80186 on-chip peripherals: the ICU answers the board's interrupt lines
+       and the DMA unit owns channel 1 for the floppy. */
+    mind_pcb = device_add(&i8018x_pcb_device);
+    if (mind_pcb != NULL) {
+        i8018x_pcb_set_dma_channels(mind_pcb, -1, MIND_FDC_DMA_CH);
+        mindset_video_set_irq(mind_display_irq, NULL);
+    }
+
+    /* The keyboard's own 8749 scans the matrix and shifts its scan codes to
+       the system controller's T0 pin. */
+    if (device_add(&keyboard_mindset_device) == NULL)
+        return 0;
+
+    /* The system controller runs its firmware as a device of its own, with
+       the board's wiring handed over once the instance exists. */
+    mind_sys = device_add(&kbc_mindset_device);
+    if (mind_sys == NULL)
+        return 0;
+
+    kbc_mindset_sys_set_hooks(mind_sys, &mind_sys_hooks);
+
+    kbd_mindset_keyboard_init();
+
+    /* The sound processor is a device of its own: its firmware owns the
+       mailbox at 82A0h/82A2h and the D/A converter behind it. */
+    if (device_add(&mindset_sound_device) == NULL)
+        return 0;
+
+    /* The 8272A runs as a hosted controller: its PC-side port model is where
+       the commands and results live, while the board's own ports below carry
+       the bytes and the reset pulse. */
+    mind_fifo_reset(&mind_datafifo);
+    mind_fdc_sched    = 0;
+    mind_fdc_done     = 0;
+    mind_fdc_latched  = 0;
+    mind_fdc_data_cmd = 0;
+    timer_add(&mind_fdc_timer, mind_fdc_raise, NULL, 0);
+
+    mind_fdc = (fdc_t *) device_add(&fdc_hosted_nec_device);
+    if (mind_fdc != NULL) {
+        /* The board's drives run at 250 kbit/s, double density; the hosted
+           controller's default is high density and then cannot find a sector. */
+        mind_fdc->rate = 2;
+        fdc_set_host(mind_fdc, &mind_fdc_host, NULL);
+    }
+
+    io_sethandler(0x8050, 0x0001,
+                  NULL, NULL, NULL,
+                  mind_fdc_ctrl_write, NULL, NULL, NULL);
+    io_sethandler(0x8054, 0x0001,
+                  mind_fdc_dma_read_port, NULL, NULL,
+                  mind_fdc_dma_write_port, NULL, NULL, NULL);
+    io_sethandler(0x8058, 0x0001,
+                  NULL, NULL, NULL,
+                  NULL, mind_fdc_count_write, NULL, NULL);
+    io_sethandler(0x805c, 0x0001,
+                  mind_fdc_ack_read, NULL, NULL,
+                  NULL, NULL, NULL, NULL);
+    io_sethandler(0x8060, 0x0001,
+                  mind_fdc_msr_read, NULL, NULL,
+                  NULL, NULL, NULL, NULL);
+    io_sethandler(0x8062, 0x0001,
+                  mind_fdc_data_read, NULL, NULL,
+                  mind_fdc_data_write, NULL, NULL, NULL);
+
+
+    mindset_log("[MIND] init: %d KB RAM, BIOS 32 KB at %05X, 80186 PCB %s\n",
+          mem_size, MIND_BIOS_ADDR, (mind_pcb != NULL) ? "up" : "missing");
+
+    return ret;
+}
