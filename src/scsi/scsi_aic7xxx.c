@@ -5234,13 +5234,11 @@ aic_loop_wake(aic7xxx_t *dev)
        period from now, stopped first so the start is a start. */
     if (dev->seq_timer.in_callback)
         return;
-    /* Sooner than a host polling the chip every couple of microseconds
-       (the option ROM) can push it out again, or the tick never fires and
-       a disconnected target is never reselected. Leaving a tick running
-       where it was instead (7a43f760d) broke the AHA-274x under
-       NT 3.51 and OS/2 2.11. */
+    /* One sequencer period from now, as before 7a43f760d. Leaving a tick
+       running where it was (7a43f760d) broke the AHA-274x under NT 3.51
+       and OS/2 2.11, and so did waking it after 1 us. */
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's
