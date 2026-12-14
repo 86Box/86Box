@@ -3265,6 +3265,23 @@ mach64_block_io(const mach64_t *mach64)
     return mach64->block_decoded_io;
 }
 
+/* Whether the block I/O base (PCI 14h) is there. The original 3D Rage has it
+   only while block decoding (PCI 40h bit 2) is on, and powers up with sparse
+   I/O: with it off, the BAR reads 0 and takes no writes. Its BIOSes (2.199,
+   2.221) test that: they write F000h and, reading 0 back, set 40h to 08h and
+   keep the sparse 2ECh. With a block base they look for a VT in all 255 other
+   blocks on every INT 10h A0xx call; Windows 95 traps each of those unowned
+   ports and queues an event for it, and with ATI's miniVDD making that call
+   during its init the events run out and Windows stops with a protection
+   error. */
+static int
+mach64_block_io_bar(const mach64_t *mach64)
+{
+    if (mach64->type < MACH64_CT)
+        return 0;
+    return (mach64->type != MACH64_GT) || mach64->use_block_decoded_io;
+}
+
 static void
 mach64_io_unmap(mach64_t *mach64)
 {
@@ -3695,19 +3712,19 @@ mach64_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case PCI_REG_BAR0_BYTE3:
             return mach64->linear_base >> 24;
         case PCI_REG_BAR1_BYTE0:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return 0x01; /*Block decoded IO address*/
             return 0x00;
         case PCI_REG_BAR1_BYTE1:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 8;
             return 0x00;
         case PCI_REG_BAR1_BYTE2:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 16;
             return 0x00;
         case PCI_REG_BAR1_BYTE3:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 24;
             return 0x00;
         case PCI_REG_BAR2_BYTE0 ... PCI_REG_BAR2_BYTE3:
@@ -3802,15 +3819,15 @@ mach64_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
             mach64_updatemapping(mach64);
             break;
         case PCI_REG_BAR1_BYTE1:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0xffff00ff) | (val << 8);
             break;
         case PCI_REG_BAR1_BYTE2:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0xff00ffff) | (val << 16);
             break;
         case PCI_REG_BAR1_BYTE3:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0x00ffffff) | (val << 24);
             break;
         case PCI_REG_BAR2_BYTE0 ... PCI_REG_BAR2_BYTE3:
@@ -4330,8 +4347,9 @@ mach64gtb_init(const device_t *info)
         }
         mach64_ragepro_reset(mach64);
     }
-    mach64->use_block_decoded_io          = 4;
-    mach64->pci_regs[MACH64_PCI_IOCONFIG] = 4;
+    /* The original 3D Rage powers up with sparse I/O (mach64_block_io_bar). */
+    mach64->use_block_decoded_io          = original ? 0 : 4;
+    mach64->pci_regs[MACH64_PCI_IOCONFIG] = original ? 0 : 4;
     mach64->genena                        = 0x08;
     mach64->genvs                         = 0x01;
 
