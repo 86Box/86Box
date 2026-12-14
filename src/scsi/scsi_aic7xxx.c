@@ -1170,6 +1170,47 @@ aic_bus_of_ch(const aic7xxx_t *dev, uint8_t ch)
     return ch ? dev->bus_b : dev->bus;
 }
 
+/* The bytes per second a command can move over the bus: the board's own
+   limit, or the slower rate the driver set in SCSIRATE for the target it
+   has selected (the sequencer loads it at selection). Asynchronous
+   (offset 0) is left at the board's rate. */
+static double
+aic_cmd_bus_rate(const aic7xxx_t *dev, const aic_cmd_t *c)
+{
+    const double   board  = aic_board_bus_rate(dev->board);
+    const uint8_t  ch     = aic_ch_of_bus(dev, c->bus);
+    const uint8_t  rate   = (ch == dev->cell_live) ? dev->scsirate : dev->cell_save[ch].scsirate;
+    const uint8_t  sxfrc0 = (ch == dev->cell_live) ? dev->sxfrctl0 : dev->cell_save[ch].sxfrctl0;
+    double         period;
+
+    if (dev->chip->ultra2) {
+        /* SXFR_ULTRA2, in the units of the data book's period factors. */
+        static const double u2_ns[16] = { 0.0, 0.0, 12.5, 25.0, 30.0, 50.0, 60.0, 75.0,
+                                          100.0, 125.0, 150.0, 175.0, 200.0, 0.0, 0.0, 0.0 };
+
+        if ((dev->scsiid & 0x7f) == 0)
+            return board;
+        period = u2_ns[rate & 0x0f];
+    } else {
+        if ((rate & 0x0f) == 0)
+            return board;
+        if (sxfrc0 & FAST20)
+            period = 50.0 + 12.5 * ((rate >> 4) & 7);
+        else
+            period = 100.0 + 25.0 * ((rate >> 4) & 7);
+    }
+
+    if (period <= 0.0)
+        return board;
+
+    double sync = 1000000000.0 / period;
+
+    if ((rate & 0x80) && (dev->sblkctl & SELWIDE))
+        sync *= 2.0;
+
+    return (sync < board) ? sync : board;
+}
+
 static void    aic_update_irq(aic7xxx_t *dev);
 static void    aic_scsi_int(aic7xxx_t *dev);
 static uint8_t aic_tgt_byte(const aic7xxx_t *dev);
@@ -1887,7 +1928,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_board_bus_rate(dev->board));
+        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_cmd_bus_rate(dev, c));
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1896,7 +1937,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_board_bus_rate(dev->board));
+        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_cmd_bus_rate(dev, c));
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
