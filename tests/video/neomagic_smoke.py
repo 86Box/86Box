@@ -762,6 +762,20 @@ fdd_02_type = none
                 request(f"screenshot {path}")
                 assert png_pixel(path, 799, 599) != (1, 2, 3)
 
+                # GR70-79 position and colour the cursor like MMIO 104h-112h.
+                request(f"memw {0xd0000000 + cursor_addr:#x} {cursor.hex()}")
+                mmio_write(0x10c, 0, 4)
+                mmio_write(0x110, 0, 4)
+                for index, value in enumerate((0x28, 0x01, 0x03, 0x01, 10, 11, 12, 1, 2, 3), 0x70):
+                    out("0x3ce", f"{(value << 8) | index:#06x}")
+                out("0x3ce", "0x0182")
+                request("step 100")
+                path = root / "cursor-vga.png"
+                request(f"screenshot {path}")
+                assert png_pixel(path, 297, 259) == (1, 2, 3)
+                assert png_pixel(path, 298, 259) == (10, 11, 12)
+                out("0x3ce", "0x0082")
+
                 for mode in (0x101, 0x112):
                     assert bios_video(0x4f02, bx=mode)[0] == 0x004f
                     request(f"pciw {pci} 0x10 000000d0")

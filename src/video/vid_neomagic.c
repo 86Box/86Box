@@ -1124,6 +1124,19 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
                 dev->cursor_regs[0] = val;
                 neomagic_cursor_update(dev);
             }
+            /*
+             * Position and colours through the graphics controller, for when
+             * the MMIO window is off (driver-derived: the Win3.1 24bpp driver).
+             */
+            if (index >= 0x70 && index <= 0x79) {
+                static const uint16_t cursor_alias[10] = {
+                    NM_CURSOR_X, NM_CURSOR_X + 1, NM_CURSOR_Y, NM_CURSOR_Y + 1,
+                    NM_CURSOR_BG, NM_CURSOR_BG + 1, NM_CURSOR_BG + 2,
+                    NM_CURSOR_FG, NM_CURSOR_FG + 1, NM_CURSOR_FG + 2
+                };
+                dev->cursor_regs[cursor_alias[index - 0x70] - NM_CURSOR_CONTROL] = val;
+                neomagic_cursor_update(dev);
+            }
             if (index == 0x11)
                 neomagic_mapping(dev);
             if (index == 0x15)
