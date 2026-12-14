@@ -573,7 +573,7 @@ index_file_init(const uint8_t id, const char *filename, int *error, int *is_viso
     *is_viso = 0;
 
 #ifndef IS_TEST
-    if (media_archive_is_archive(filename)) {
+    if ((strstr(filename, "hsf://") == filename) || media_archive_is_archive(filename)) {
         tf = viso_init(id, filename, error);
         *is_viso = !*error;
         return tf;
@@ -5077,7 +5077,9 @@ image_open(cdrom_t *dev, const char *path)
         img->dev          = dev;
         img->has_data     = 0;
 
-        if (is_blindwrite || blindwrite_has_signature(path)) {
+        if (strstr(path, "hsf://") == path) {
+            ret = image_load_iso(img, path);
+        } else if (is_blindwrite || blindwrite_has_signature(path)) {
             ret = image_load_blindwrite(img, path);
 #ifndef IS_TEST
         } else if (is_ccd) {

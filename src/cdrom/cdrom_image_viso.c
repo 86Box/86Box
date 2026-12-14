@@ -86,11 +86,7 @@ enum {
     VISO_DIR_JOLIET
 };
 
-enum {
-    VISO_FORMAT_ISO    = 1, /* ISO 9660 (High Sierra if not set) */
-    VISO_FORMAT_JOLIET = 2, /* Joliet extensions (Microsoft) */
-    VISO_FORMAT_RR     = 4  /* Rock Ridge extensions (*nix) */
-};
+/* Format flags are defined in cdrom_image_viso.h (VISO_FORMAT_*). */
 
 typedef struct _viso_entry_ {
     union { /* save some memory */
@@ -783,6 +779,22 @@ viso_close(void *priv)
     free(viso);
 }
 
+const char *
+viso_strip_prefix(const char *path, int *format_out)
+{
+    int fmt = VISO_FORMAT_ISO | VISO_FORMAT_JOLIET | VISO_FORMAT_RR;
+
+    if ((path != NULL) && (strstr(path, "hsf://") == path)) {
+        fmt  = VISO_FORMAT_HSF;
+        path += 6;
+    }
+
+    if (format_out != NULL)
+        *format_out = fmt;
+
+    return path;
+}
+
 track_file_t *
 viso_init(const uint8_t id, const char *dirname, int *error)
 {
@@ -793,9 +805,14 @@ viso_init(const uint8_t id, const char *dirname, int *error)
     plat_dir_t context = PLAT_DIR_INIT;
     viso_entry_t **dir_entries = NULL;
     size_t pending_entries = 0;
+    int    req_format = 0;
     *error        = 1;
 
     if (viso == NULL)
+        goto end;
+
+    dirname = viso_strip_prefix(dirname, &req_format);
+    if ((dirname == NULL) || (dirname[0] == '\0'))
         goto end;
 
     if (!plat_dir_check((char *) dirname) && media_archive_is_archive(dirname) &&
@@ -807,11 +824,11 @@ viso_init(const uint8_t id, const char *dirname, int *error)
     snprintf(n, sizeof(n), "CD-ROM %i VISO ", id + 1);
     viso->tf.log        = log_open(n);
 
-    image_viso_log(viso->tf.log, "init()\n");
+    image_viso_log(viso->tf.log, "init() format=0x%x\n", req_format);
 
     viso->sector_size        = VISO_SECTOR_SIZE;
-    viso->format             = VISO_FORMAT_ISO | VISO_FORMAT_JOLIET | VISO_FORMAT_RR;
-    viso->use_version_suffix = (viso->format & VISO_FORMAT_ISO); /* cleared later if required */
+    viso->format             = req_format;
+    viso->use_version_suffix = (viso->format & VISO_FORMAT_ISO) ? 1 : 0;
 
     /* Prepare temporary data buffers. */
     data = calloc(2, viso->sector_size);
@@ -1005,7 +1022,7 @@ have_eltorito_entry:
                             !stricmp(entry->basename, "SETUPLDR.BIN")) /* SETUPLDR.BIN present? */
                             viso->use_version_suffix = 0;
                     }
-                } else if ((dir == viso->root_dir) && !stricmp(entry->basename, "[BOOT]")) {
+                } else if ((viso->format & VISO_FORMAT_ISO) && (dir == viso->root_dir) && !stricmp(entry->basename, "[BOOT]")) {
                     /* Set this as the directory containing El Torito boot code. */
                     eltorito_dir            = entry;
                     eltorito_others_present = 0;
@@ -1041,7 +1058,7 @@ have_eltorito_entry:
         pending_entries = 0;
 
         /* Joliet names, once the entries are linked and freed with the rest on failure. */
-        if (!viso_name_joliet(&dir_entries[2], children_count - 2))
+        if ((viso->format & VISO_FORMAT_JOLIET) && !viso_name_joliet(&dir_entries[2], children_count - 2))
             goto end;
 
         /* Move on to the next directory. */
@@ -1063,6 +1080,9 @@ have_eltorito_entry:
     if (viso->format & VISO_FORMAT_ISO) { /* timezones are ISO only */
         tz_offset_sec = civil_time_local_offset(now, 0);
         tz_offset_iso = tz_offset_sec / 900; /* 15-minute interval */
+    } else {
+        tz_offset_sec = 0;
+        tz_offset_iso = 0;
     }
 
     /* Get root directory basename for the volume ID. */
@@ -1319,7 +1339,7 @@ have_eltorito_entry:
         /* Write this table's sector offset to the corresponding volume descriptor. */
         uint32_t pt_temp = pt_start / viso->sector_size;
         AS_U32(data[0])  = (i & 1) ? cpu_to_be32(pt_temp) : cpu_to_le32(pt_temp);
-        viso_pwrite(data, viso->pt_meta_offsets[i >> 1] + 8 + (8 * (i & 1)), 4, 1, viso->tf.fp);
+        viso_pwrite(data, viso->pt_meta_offsets[i >> 1] + 8 + (((viso->format & VISO_FORMAT_ISO) ? 8 : 16) * (i & 1)), 4, 1, viso->tf.fp);
 
         /* Go through directories. */
         dir             = viso->root_dir;
@@ -1618,9 +1638,11 @@ next_entry:
 
     /* Write final volume size to all volume descriptors. */
     p = data;
-    VISO_LBE_32(p, viso->all_sectors);
-    for (int i = 0; i < (sizeof(viso->vol_size_offsets) / sizeof(viso->vol_size_offsets[0])); i++)
-        viso_pwrite(data, viso->vol_size_offsets[i], 8, 1, viso->tf.fp);
+    VISO_LBE_32(p, viso->all_sectors * base_factor);
+    for (int i = 0; i <= max_vd; i++) {
+        if (viso->vol_size_offsets[i])
+            viso_pwrite(data, viso->vol_size_offsets[i], 8, 1, viso->tf.fp);
+    }
 
     /* Metadata processing is finished, read it back to memory. */
     image_viso_log(viso->tf.log, "Reading back %zu %zu-byte sectors of metadata\n",
