@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:30+0000\n"
+"PO-Revision-Date: 2026-12-14 14:31+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5954,13 +5954,13 @@ msgid "Upper left"
 msgstr "Πάνω αριστερά"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Κάτω αριστερά"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Τερματιστής δεδομένων (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Ανάλυση (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
 msgstr ""
