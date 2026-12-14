@@ -5920,7 +5920,7 @@ msgid "Baud rate (DS2-1..3)"
 msgstr "Ρυθμός Baud (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Ισοτιμία (DS2-4,5)"
 
 msgid "Odd"
 msgstr ""
