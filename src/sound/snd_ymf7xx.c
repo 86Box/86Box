@@ -33,6 +33,9 @@
  *            status; the host's audio input can be connected to it, and
  *            it then reaches the output, the REC loop mix, the YMF754's
  *            direct recording and the S/PDIF output loop.
+ *          - The Sound Blaster DMA only gets through on the path SMOD
+ *            selects: PC/PCI on boards with an SB-Link header (cable
+ *            plugged in), or distributed DMA through the chipset.
  *          - Each voice has its low-pass filter and its effect sends; the
  *            effect slots enabled in MapOfEffect write the effect buses
  *            to host memory, where the driver runs reverb/chorus itself.
@@ -54,6 +57,8 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/dma.h>
+#include <86box/ddma.h>
+#include <86box/machine.h>
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/pci.h>
@@ -138,6 +143,7 @@ static const ymf_board_t ymf_boards[] = {
 /* PCI configuration registers. */
 #define PCIR_DSXG_LEGACY     0x40
 #define PCIR_DSXG_ELEGACY    0x42
+#define PCIR_DSXG_DDMA       0x4c /* D-DMA Slave Configuration */
 #define PCIR_DSXG_CTRL       0x48
 #define PCIR_DSXG_PWRCTRL1   0x4a
 #define PCIR_DSXG_PWRCTRL2   0x4e
@@ -166,6 +172,11 @@ static const ymf_board_t ymf_boards[] = {
 #define ELEGACY_JSIO  0x00c0
 #define ELEGACY_MAIM  0x0100
 #define ELEGACY_SMOD  0x1800
+/* SB DMA mode (SMOD): how the legacy 8237 DMA reaches the PCI bus. */
+#define SMOD_PCPCI 0 /* PC/PCI: PCREQ#/PCGNT#, the SB-Link header */
+#define SMOD_DDMA  2 /* distributed DMA, slave at PCI 4Ch */
+#define DDMA_CE    0x0001 /* 4Ch bit 0: slave channel enable */
+#define DDMA_BASE  0xfff0 /* 4Ch bits 15-4: slave base address */
 #define ELEGACY_SBVER 0x6000
 #define ELEGACY_IMOD  0x8000
 
@@ -413,9 +424,19 @@ typedef struct ymf7xx_t {
 
     /* Legacy block. */
     sb_t    *sb;
+    int      sblink; /* the SB-Link cable is plugged into the board */
+    int (*sb_dma_readb)(void *priv);
+    int (*sb_dma_writeb)(void *priv, uint8_t val);
+    int (*sb_dma_readw)(void *priv);
+    int (*sb_dma_writew)(void *priv, uint16_t val);
+    void    *sb_dma_priv;
+    int      sb_dma_state;   /* last gate result logged, -1 = none yet */
+    uint32_t sb_dma_refused; /* bytes the gate held back since then */
     void    *gameport;
     uint16_t sb_base;
     uint16_t fm_base;
+    uint8_t  fm_index[2];      /* OPL3 register selected per array */
+    uint8_t  fm_regs[2][0x100]; /* OPL3 registers as written, for reads */
     int      legacy_inta;
     int      legacy_sb_irq;
     int      legacy_mpu_irq;
@@ -562,6 +583,211 @@ ymf_mpu_irq_pending(void *priv)
 /* Legacy audio block                                                 */
 /* ------------------------------------------------------------------ */
 
+/* Whether the Sound Blaster block's DMA requests reach the 8237. The
+   chip has no DMA controller of its own and no ISA DRQ lines; SMOD picks
+   how the request crosses the PCI bus (YMF744B manual, PCI 42h):
+   - PC/PCI: over PCREQ#/PCGNT#, which only reach a chipset that speaks
+     PC/PCI through the SB-Link cable, so the board needs the header and
+     the cable must be plugged in.
+   - Distributed DMA: the card is a DDMA slave at the base in 4Ch, and the
+     chipset's DDMA master must send the SB channel there.
+   Anything else (the reserved values, or a path that is missing) leaves
+   the DSP waiting for data that never comes, as on the real card. */
+static int
+ymf_sb_dma_connected(ymf7xx_t *dev)
+{
+    const uint16_t legacy  = ymf_pci_readw(dev, PCIR_DSXG_LEGACY);
+    const uint16_t elegacy = ymf_pci_readw(dev, PCIR_DSXG_ELEGACY);
+    const uint16_t ddma    = ymf_pci_readw(dev, PCIR_DSXG_DDMA);
+
+    switch ((elegacy & ELEGACY_SMOD) >> 11) {
+        case SMOD_PCPCI:
+            return dev->sblink && machine_has_flags_64(machine, MACHINE_SBLINK);
+        case SMOD_DDMA:
+            return (ddma & DDMA_CE) &&
+                   ddma_channel_is_mapped(dmas[(legacy & LEGACY_SDMA) >> 6], ddma & DDMA_BASE);
+        default:
+            return 0;
+    }
+}
+
+/* Gate a DSP DMA access, logging each change between connected and not,
+   and how many bytes were held back while not connected. */
+static int
+ymf_sb_dma_gate(ymf7xx_t *dev, const char *what)
+{
+    const int connected = ymf_sb_dma_connected(dev);
+
+    if (connected != dev->sb_dma_state) {
+#ifdef ENABLE_YMF7XX_LOG
+        const uint16_t legacy  = ymf_pci_readw(dev, PCIR_DSXG_LEGACY);
+        const uint16_t elegacy = ymf_pci_readw(dev, PCIR_DSXG_ELEGACY);
+        const uint16_t ddma    = ymf_pci_readw(dev, PCIR_DSXG_DDMA);
+
+        if (dev->sb_dma_refused)
+            ymf7xx_log("YMF7xx: SB DMA held back %u bytes while not connected\n", dev->sb_dma_refused);
+        ymf7xx_log("YMF7xx: SB DMA %s on channel %d at the first %s: SMOD %d, "
+                   "4Ch %04X, cable %d, board SB-Link %d, chipset DDMA mapped %d\n",
+                   connected ? "connected" : "NOT connected", dmas[(legacy & LEGACY_SDMA) >> 6], what,
+                   (elegacy & ELEGACY_SMOD) >> 11, ddma, dev->sblink,
+                   !!machine_has_flags_64(machine, MACHINE_SBLINK),
+                   ddma_channel_is_mapped(dmas[(legacy & LEGACY_SDMA) >> 6], ddma & DDMA_BASE));
+#endif
+        dev->sb_dma_state   = connected;
+        dev->sb_dma_refused = 0;
+    }
+
+    if (!connected)
+        dev->sb_dma_refused++;
+
+    return connected;
+}
+
+static int
+ymf_sb_dma_readb(void *priv)
+{
+    ymf7xx_t *dev = (ymf7xx_t *) priv;
+
+    if (!ymf_sb_dma_gate(dev, "read"))
+        return DMA_NODATA;
+
+    return dev->sb_dma_readb(dev->sb_dma_priv);
+}
+
+static int
+ymf_sb_dma_writeb(void *priv, uint8_t val)
+{
+    ymf7xx_t *dev = (ymf7xx_t *) priv;
+
+    if (!ymf_sb_dma_gate(dev, "write"))
+        return 1; /* no data taken */
+
+    return dev->sb_dma_writeb(dev->sb_dma_priv, val);
+}
+
+/* The SB Pro DSP never uses 16-bit DMA; pass it through the same gate. */
+static int
+ymf_sb_dma_readw(void *priv)
+{
+    ymf7xx_t *dev = (ymf7xx_t *) priv;
+
+    if (!ymf_sb_dma_gate(dev, "word read") || (dev->sb_dma_readw == NULL))
+        return DMA_NODATA;
+
+    return dev->sb_dma_readw(dev->sb_dma_priv);
+}
+
+static int
+ymf_sb_dma_writew(void *priv, uint16_t val)
+{
+    ymf7xx_t *dev = (ymf7xx_t *) priv;
+
+    if (!ymf_sb_dma_gate(dev, "word write") || (dev->sb_dma_writew == NULL))
+        return 1;
+
+    return dev->sb_dma_writew(dev->sb_dma_priv, val);
+}
+
+/* Bits each OPL3 register keeps, per the YMF724F datasheet's "OPL3 Data
+   Register Array 0/1 (R/W)" tables; registers marked "exist, but do not
+   function" still read back. 0 = no register at that address. */
+static uint8_t
+ymf_fm_reg_mask(uint8_t bank, uint8_t reg)
+{
+    if (reg <= 0x01)
+        return 0xff; /* LSI TEST */
+    if (((reg >= 0x20) && (reg <= 0x35)) || ((reg >= 0x40) && (reg <= 0x55)) ||
+        ((reg >= 0x60) && (reg <= 0x75)) || ((reg >= 0x80) && (reg <= 0x95)) ||
+        ((reg >= 0xa0) && (reg <= 0xa8)) || ((reg >= 0xc0) && (reg <= 0xc8)))
+        return 0xff;
+    if ((reg >= 0xb0) && (reg <= 0xb8))
+        return 0x3f; /* KON, BLOCK, F-NUM (H) */
+    if ((reg >= 0xe0) && (reg <= 0xf5))
+        return 0x07; /* WS */
+
+    if (bank) {
+        switch (reg) {
+            case 0x04:
+                return 0x3f; /* CONNECTION SEL */
+            case 0x05:
+                return 0x07; /* NEW, plus two bits that do nothing */
+            default:
+                return 0x00;
+        }
+    }
+
+    switch (reg) {
+        case 0x02: /* TIMER 1 */
+        case 0x03: /* TIMER 2 */
+        case 0xbd: /* DAM, DVB, RHY, BD, SD, TOM, TC, HH */
+            return 0xff;
+        case 0x04:
+            return 0x63; /* MT1, MT2, ST2, ST1; RST only clears the flags */
+        case 0x08:
+            return 0x40; /* NTS */
+        default:
+            return 0x00;
+    }
+}
+
+/* The OPL3 behind the FM and SB ports. Unlike a YMF262, the DS-XG's data
+   ports are readable (YMF724F datasheet, FMBase+1/+3 "R/W"); Yamaha's
+   SETUPDS finds the FM block by writing 00h and FFh to 105h and reading
+   back 00h and 07h. With logging on, what FM detection uses is recorded:
+   status reads, the timer registers 02h-04h and 105h. */
+#ifdef ENABLE_YMF7XX_LOG
+static int
+ymf_fm_reg_logged(uint8_t bank, uint8_t reg)
+{
+    return bank ? (reg == 0x05) : ((reg >= 0x02) && (reg <= 0x04));
+}
+#endif
+
+static uint8_t
+ymf_fm_read(uint16_t addr, void *priv)
+{
+    ymf7xx_t     *dev  = (ymf7xx_t *) priv;
+    sb_t         *sb   = dev->sb;
+    const uint8_t bank = !!(addr & 2);
+    uint8_t       ret;
+
+    if (addr & 1) {
+        const uint8_t reg = dev->fm_index[bank];
+
+        ret = dev->fm_regs[bank][reg] & ymf_fm_reg_mask(bank, reg);
+#ifdef ENABLE_YMF7XX_LOG
+        if (ymf_fm_reg_logged(bank, reg))
+            ymf7xx_log("YMF7xx: FM [R] %03X reg %X%02X = %02X\n", addr, bank, reg, ret);
+#endif
+    } else {
+        ret = sb->opl.read(addr, sb->opl.priv);
+        ymf7xx_log("YMF7xx: FM [R] %03X status = %02X\n", addr, ret);
+    }
+
+    return ret;
+}
+
+static void
+ymf_fm_write(uint16_t addr, uint8_t val, void *priv)
+{
+    ymf7xx_t     *dev  = (ymf7xx_t *) priv;
+    sb_t         *sb   = dev->sb;
+    /* Address/data pairs: +0/+1 are bank 0, +2/+3 bank 1. */
+    const uint8_t bank = !!(addr & 2);
+
+    if (!(addr & 1))
+        dev->fm_index[bank] = val;
+    else {
+        dev->fm_regs[bank][dev->fm_index[bank]] = val;
+#ifdef ENABLE_YMF7XX_LOG
+        if (ymf_fm_reg_logged(bank, dev->fm_index[bank]))
+            ymf7xx_log("YMF7xx: FM [W] %03X reg %X%02X = %02X\n", addr, bank, dev->fm_index[bank], val);
+#endif
+    }
+
+    sb->opl.write(addr, val, sb->opl.priv);
+}
+
 static void
 ymf_remap_legacy(ymf7xx_t *dev)
 {
@@ -573,13 +799,13 @@ ymf_remap_legacy(ymf7xx_t *dev)
 
     if (dev->sb_base) {
         sb_dsp_setaddr(&sb->dsp, 0);
-        io_removehandler(dev->sb_base, 4, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
-        io_removehandler(dev->sb_base + 8, 2, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_removehandler(dev->sb_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
+        io_removehandler(dev->sb_base + 8, 2, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
         io_removehandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, sb);
         dev->sb_base = 0;
     }
     if (dev->fm_base) {
-        io_removehandler(dev->fm_base, 4, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+        io_removehandler(dev->fm_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
         dev->fm_base = 0;
     }
     mpu401_change_addr(sb->mpu, 0);
@@ -607,7 +833,7 @@ ymf_remap_legacy(ymf7xx_t *dev)
         else
             dev->fm_base = fm_ports[elegacy & ELEGACY_FMIO];
         if (dev->fm_base)
-            io_sethandler(dev->fm_base, 4, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+            io_sethandler(dev->fm_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
     }
 
     if (legacy & LEGACY_SBEN) {
@@ -620,8 +846,8 @@ ymf_remap_legacy(ymf7xx_t *dev)
             sb_dsp_setirq(&sb->dsp, irqs[(legacy & LEGACY_SBIRQ) >> 8]);
             sb_dsp_setdma8(&sb->dsp, dmas[(legacy & LEGACY_SDMA) >> 6]);
             if (sb->opl_enabled) {
-                io_sethandler(dev->sb_base, 4, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
-                io_sethandler(dev->sb_base + 8, 2, sb->opl.read, NULL, NULL, sb->opl.write, NULL, NULL, sb->opl.priv);
+                io_sethandler(dev->sb_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
+                io_sethandler(dev->sb_base + 8, 2, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
             }
             io_sethandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, sb);
         }
@@ -645,7 +871,8 @@ ymf_remap_legacy(ymf7xx_t *dev)
         gameport_remap(dev->gameport, joy_base);
     }
 
-    ymf7xx_log("YMF7xx: legacy %04X/%04X: SB %03X FM %03X INTA %d\n", legacy, elegacy, dev->sb_base, dev->fm_base, dev->legacy_inta);
+    ymf7xx_log("YMF7xx: legacy %04X/%04X: SB %03X FM %03X INTA %d, SB DMA mode %d %s\n", legacy, elegacy, dev->sb_base, dev->fm_base, dev->legacy_inta,
+               (elegacy & ELEGACY_SMOD) >> 11, ymf_sb_dma_connected(dev) ? "connected" : "not connected");
 }
 
 /* ------------------------------------------------------------------ */
@@ -1986,6 +2213,15 @@ bar0:
             dev->pci_regs[addr] = val;
             break;
 
+        case PCIR_DSXG_DDMA:
+        case PCIR_DSXG_DDMA + 1:
+            /* Transfer size and extended address are hardwired to 0. */
+            dev->pci_regs[addr] = (addr == PCIR_DSXG_DDMA) ? (val & 0xf1) : val;
+            ymf7xx_log("YMF7xx: D-DMA slave config 4Ch = %04X (base %04X, %sabled)\n",
+                       ymf_pci_readw(dev, PCIR_DSXG_DDMA), ymf_pci_readw(dev, PCIR_DSXG_DDMA) & DDMA_BASE,
+                       (dev->pci_regs[PCIR_DSXG_DDMA] & DDMA_CE) ? "en" : "dis");
+            break;
+
         case 0x60 ... 0x67:
             dev->pci_regs[addr] = val;
             if (YMF_HAS_LEGACY_BASES(dev))
@@ -2085,6 +2321,11 @@ ymf7xx_init(const device_t *info)
     dev->legacy_preset = device_get_config_int("legacy_preset");
     dev->spdif_listen  = dev->board->spdif && device_get_config_int("spdif_listen");
     dev->spdif_in_host = dev->board->spdif_in && device_get_config_int("spdif_in_host");
+    /* Read before adding any sub-device: device_add() keeps only one saved
+       context, so after nested adds the options would be read from the
+       Sound Blaster device instead. */
+    dev->sblink        = device_get_config_int("sblink");
+    const uint32_t codec = dev->board->codec ? dev->board->codec : (uint32_t) device_get_config_int("codec");
 
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
        wave output handler but not the FM one, so add that here. */
@@ -2096,6 +2337,15 @@ ymf7xx_init(const device_t *info)
         dev->sb->opl.set_clock(dev->sb->opl.priv, sound_source_get_pos_ptr(dev->sb->src_music));
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb);
     sb_dsp_irq_attach(&dev->sb->dsp, ymf_sb_irq, dev);
+    /* The DSP's 8-bit DMA only gets through on the path SMOD selects. */
+    dev->sb_dma_state  = -1;
+    dev->sb_dma_readb  = dev->sb->dsp.dma_readb;
+    dev->sb_dma_writeb = dev->sb->dsp.dma_writeb;
+    dev->sb_dma_readw  = dev->sb->dsp.dma_readw;
+    dev->sb_dma_writew = dev->sb->dsp.dma_writew;
+    dev->sb_dma_priv   = dev->sb->dsp.dma_priv;
+    sb_dsp_dma_attach(&dev->sb->dsp, ymf_sb_dma_readb, ymf_sb_dma_readw,
+                      ymf_sb_dma_writeb, ymf_sb_dma_writew, dev);
     mpu401_irq_attach(dev->sb->mpu, ymf_mpu_irq, ymf_mpu_irq_pending, dev);
 
     dev->gameport = gameport_add(&gameport_pnp_1io_device);
@@ -2104,7 +2354,7 @@ ymf7xx_init(const device_t *info)
     ac97_codec       = &dev->codec;
     ac97_codec_count = 1;
     ac97_codec_id    = 0;
-    device_add(ac97_codec_get(dev->board->codec ? dev->board->codec : (uint32_t) device_get_config_int("codec")));
+    device_add(ac97_codec_get(codec));
 
     mem_mapping_add(&dev->mmio, 0, 0,
                     ymf_mmio_readb, ymf_mmio_readw, ymf_mmio_readl,
@@ -2173,6 +2423,17 @@ static const device_config_t ymf7xx_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "sblink",
+        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
   // clang-format on
 };
@@ -2205,6 +2466,17 @@ static const device_config_t ymf7xx_spdif_config[] = {
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "sblink",
+        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = { { 0 } },
@@ -2259,6 +2531,17 @@ static const device_config_t ymf7xx_spdif_in_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "sblink",
+        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "spdif_listen",
         .description    = "Listen to the S/PDIF output instead of the analog output",
         .type           = CONFIG_BINARY,
@@ -2298,6 +2581,17 @@ static const device_config_t ymf7xx_board_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "sblink",
+        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
   // clang-format on
 };
@@ -2311,6 +2605,17 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "sblink",
+        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = { { 0 } },
