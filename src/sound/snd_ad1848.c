@@ -1617,7 +1617,8 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
                 attenuation -= 48.0;
         }
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 1.5 dB per code (AD1848K, CS4231A and CS4236B data sheets) */
+        attenuation = pow(10, attenuation / 20);
 
         ad1848_vols_7bits[c] = (int) (attenuation * 65536);
     }
@@ -1635,7 +1636,8 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
         if (c & 0x10)
             attenuation -= 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: +12 to -34.5 dB in 1.5 dB steps */
+        attenuation = pow(10, attenuation / 20);
 
         ad1848_vols_5bits_aux_gain[c] = (attenuation * 65536);
     }

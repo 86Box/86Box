@@ -1023,9 +1023,10 @@ ymf71x_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, 0 to 3 dB would all give 1 */
+        attenuation = pow(10, attenuation / 20);
 
-        ymf71x_input_gain_vols_4bits[c] = (int) (attenuation);
+        ymf71x_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ymf71x;
