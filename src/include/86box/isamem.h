@@ -58,6 +58,8 @@ extern int             isamem_get_from_internal_name(const char *str);
 extern const device_t *isamem_get_device(int t);
 extern int             isamem_has_config(int board);
 
+extern const device_t ibm_xma_isa_2mb_device;
+
 #ifdef __cplusplus
 }
 #endif
