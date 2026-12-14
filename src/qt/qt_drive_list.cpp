@@ -107,7 +107,7 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
             values.append(model->itemData(idx.siblingAtColumn(i)));
 
         QDialog dialog(page);
-        dialog.setWindowTitle(QCoreApplication::translate("DriveList", "Drive %1 properties").arg(slot + 1));
+        dialog.setWindowTitle(QCoreApplication::translate("DriveList", "Drive properties"));
         dialog.setWindowIcon(idx.data(Qt::DecorationRole).value<QIcon>());
         auto *form = new QVBoxLayout(&dialog);
         form->addWidget(controls);
@@ -184,7 +184,6 @@ Harddrives::DriveList::DriveList(DriveTreeView *view, QWidget *controls, const Q
         };
     }, device, create);
 
-    view->addDriveColumn();
     if (buses)
         buses->removeItem(buses->findData(0));
     view->regroup();
@@ -283,8 +282,7 @@ Harddrives::DriveList::add()
         bus->hide();
         bus->addItem("FDC", TAPE_BUS_FDC);
     }
-    form->addRow(buses ? QCoreApplication::translate("DriveList", "Channel:")
-                       : QCoreApplication::translate("DriveList", "Drive:"), channel);
+    form->addRow(QCoreApplication::translate("DriveList", "Channel:"), channel);
     form->addRow(QCoreApplication::translate("DriveList", "Type:"), type);
     for (auto *box : {channel, type}) {
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -333,12 +331,9 @@ Harddrives::DriveList::add()
         type->clear();
         types(*type, id);
         populateBusChannels(channel->model(), id, busTrackClass, bridges);
-        if (!buses) {
-            /* On the floppy page the channel is the drive line, which is the slot. */
+        /* On the floppy page the channel is the drive line, which is the slot. */
+        if (!buses)
             channel->model()->removeRows(count, qMax(0, channel->count() - count));
-            for (int i = 0; i < channel->count(); ++i)
-                channel->setItemText(i, QString::number(i + 1));
-        }
         const bool available = selectFreeChannel(channel, id);
         if (available)
             refreshChannels();

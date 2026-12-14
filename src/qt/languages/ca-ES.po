@@ -6137,13 +6137,7 @@ msgstr ""
 msgid "&Properties…"
 msgstr ""
 
-msgid "Drive"
-msgstr ""
-
-msgid "Drive %1 properties"
-msgstr ""
-
-msgid "Drive:"
+msgid "Drive properties"
 msgstr ""
 
 msgid "FDC %1"

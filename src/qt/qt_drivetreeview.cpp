@@ -56,7 +56,6 @@ void
 DriveTreeView::setModel(QAbstractItemModel *model)
 {
     QTreeView::setModel(model);
-    driveColumn = -1;
 
     if (model != nullptr) {
         connect(model, &QAbstractItemModel::rowsInserted, this, &DriveTreeView::updatePlaceholder);
@@ -72,20 +71,6 @@ QStandardItemModel *
 DriveTreeView::driveModel() const
 {
     return qobject_cast<QStandardItemModel *>(model());
-}
-
-void
-DriveTreeView::addDriveColumn()
-{
-    auto *items = driveModel();
-
-    driveColumn = items->columnCount();
-    items->insertColumn(driveColumn);
-    items->setHeaderData(driveColumn, Qt::Horizontal, tr("Drive"));
-    for (const auto &drive : drives())
-        items->setData(drive.siblingAtColumn(driveColumn), drive.data(DataSlot).toInt() + 1);
-    header()->moveSection(header()->visualIndex(driveColumn), 0);
-    header()->setSectionResizeMode(driveColumn, QHeaderView::ResizeToContents);
 }
 
 void
@@ -184,8 +169,6 @@ DriveTreeView::addDrive(int slot)
     for (int column = 0; column < items->columnCount(); column++)
         row.append(new QStandardItem());
     row.first()->setData(slot, DataSlot);
-    if (driveColumn >= 0)
-        row[driveColumn]->setData(slot + 1, Qt::DisplayRole);
     items->appendRow(row);
 
     return row.first()->index();

@@ -70,9 +70,9 @@ SettingsFloppyCDROM::setFloppyType(QAbstractItemModel *model, const QModelIndex 
     else
         icon = floppy_35_icon;
 
-    model->setData(idx, QObject::tr(fdd_getname(type)));
-    model->setData(idx, type, DataFloppyType);
-    model->setData(idx, icon, Qt::DecorationRole);
+    model->setData(idx.siblingAtColumn(1), QObject::tr(fdd_getname(type)));
+    model->setData(idx.siblingAtColumn(0), type, DataFloppyType);
+    model->setData(idx.siblingAtColumn(0), icon, Qt::DecorationRole);
 }
 
 /**
@@ -86,11 +86,12 @@ SettingsFloppyCDROM::addFloppy(int slot, int type, bool turbo, bool checkBpb)
     auto      *model = ui->treeViewFloppy->model();
     const auto idx   = ui->treeViewFloppy->addDrive(slot);
 
+    model->setData(idx, Harddrives::channelName(TAPE_BUS_FDC, slot));
     model->setData(idx, TAPE_BUS_FDC, DriveTreeView::DataBus);
     model->setData(idx, slot, DriveTreeView::DataChannel);
     setFloppyType(model, idx, type);
-    model->setData(idx.siblingAtColumn(1), turbo ? tr("On") : tr("Off"));
-    model->setData(idx.siblingAtColumn(2), checkBpb ? tr("On") : tr("Off"));
+    model->setData(idx.siblingAtColumn(2), turbo ? tr("On") : tr("Off"));
+    model->setData(idx.siblingAtColumn(3), checkBpb ? tr("On") : tr("Off"));
 
     return idx;
 }
@@ -263,11 +264,12 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
         }
     }
 
-    model = new QStandardItemModel(0, 3, this);
+    model = new QStandardItemModel(0, 4, this);
     ui->treeViewFloppy->setModel(model);
-    model->setHeaderData(0, Qt::Horizontal, tr("Type"));
-    model->setHeaderData(1, Qt::Horizontal, tr("Turbo"));
-    model->setHeaderData(2, Qt::Horizontal, tr("Check BPB"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Channel"));
+    model->setHeaderData(1, Qt::Horizontal, tr("Type"));
+    model->setHeaderData(2, Qt::Horizontal, tr("Turbo"));
+    model->setHeaderData(3, Qt::Horizontal, tr("Check BPB"));
 
     /* Floppy drives category: a row for each drive, by its slot in drives[]. */
     for (int i = 0; i < FDD_NUM; i++) {
@@ -318,11 +320,12 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     }, [this](const QModelIndex &idx, int, int channel, int type) {
         /* A new drive starts with the default options. */
         auto *model = ui->treeViewFloppy->model();
+        model->setData(idx, Harddrives::channelName(TAPE_BUS_FDC, channel));
         model->setData(idx, TAPE_BUS_FDC, DriveTreeView::DataBus);
         model->setData(idx, channel, DriveTreeView::DataChannel);
         setFloppyType(model, idx, type);
-        model->setData(idx.siblingAtColumn(1), tr("Off"));
-        model->setData(idx.siblingAtColumn(2), tr("On"));
+        model->setData(idx.siblingAtColumn(2), tr("Off"));
+        model->setData(idx.siblingAtColumn(3), tr("On"));
         ifa[channel] = 0;
     });
     floppyList->snapshot = [](int slot) { return [slot, value = ifa[slot]] { ifa[slot] = value; }; };
@@ -443,8 +446,8 @@ SettingsFloppyCDROM::onCurrentMachineChanged(int machineId)
             pendingFloppies.clear();
             for (const auto &idx : view->drives()) {
                 const int slot = idx.data(DriveTreeView::DataSlot).toInt();
-                pendingFloppies.append({ slot, idx.data(DataFloppyType).toInt(), idx.siblingAtColumn(1).data() == tr("On"),
-                                         idx.siblingAtColumn(2).data() == tr("On"), ifa[slot] });
+                pendingFloppies.append({ slot, idx.data(DataFloppyType).toInt(), idx.siblingAtColumn(2).data() == tr("On"),
+                                         idx.siblingAtColumn(3).data() == tr("On"), ifa[slot] });
             }
         }
 
@@ -520,8 +523,8 @@ SettingsFloppyCDROM::changed()
         has_changed |= (fdd_get_type(&drives[i]) != (idx.isValid() ? idx.data(DataFloppyType).toInt() : 0));
         if (!idx.isValid())
             continue;
-        has_changed  |= (fdd_get_turbo(&drives[i])         != (idx.siblingAtColumn(1).data() == tr("On") ? 1 : 0));
-        has_changed  |= (fdd_get_check_bpb(&drives[i])     != (idx.siblingAtColumn(2).data() == tr("On") ? 1 : 0));
+        has_changed  |= (fdd_get_turbo(&drives[i])         != (idx.siblingAtColumn(2).data() == tr("On") ? 1 : 0));
+        has_changed  |= (fdd_get_check_bpb(&drives[i])     != (idx.siblingAtColumn(3).data() == tr("On") ? 1 : 0));
 #ifndef DISABLE_FDD_AUDIO
         has_changed  |= (fdd_get_audio_profile(&drives[i]) != (int) (uint32_t) ifa[i]);
 #endif
@@ -570,8 +573,8 @@ SettingsFloppyCDROM::save(int soft)
             continue;
         }
         fdd_set_type(&drives[i], idx.data(DataFloppyType).toInt());
-        fdd_set_turbo(&drives[i], idx.siblingAtColumn(1).data() == tr("On") ? 1 : 0);
-        fdd_set_check_bpb(&drives[i], idx.siblingAtColumn(2).data() == tr("On") ? 1 : 0);
+        fdd_set_turbo(&drives[i], idx.siblingAtColumn(2).data() == tr("On") ? 1 : 0);
+        fdd_set_check_bpb(&drives[i], idx.siblingAtColumn(3).data() == tr("On") ? 1 : 0);
 #ifndef DISABLE_FDD_AUDIO
         fdd_set_audio_profile(&drives[i], ifa[i]);
 #endif
@@ -628,8 +631,8 @@ SettingsFloppyCDROM::onFloppyRowChanged(const QModelIndex &current)
     const int slot = current.siblingAtColumn(0).data(DriveTreeView::DataSlot).toInt();
     int       type = current.siblingAtColumn(0).data(DataFloppyType).toInt();
     ui->comboBoxFloppyType->setCurrentIndex(ui->comboBoxFloppyType->findData(type));
-    ui->checkBoxTurboTimings->setChecked(current.siblingAtColumn(1).data() == tr("On"));
-    ui->checkBoxCheckBPB->setChecked(current.siblingAtColumn(2).data() == tr("On"));
+    ui->checkBoxTurboTimings->setChecked(current.siblingAtColumn(2).data() == tr("On"));
+    ui->checkBoxCheckBPB->setChecked(current.siblingAtColumn(3).data() == tr("On"));
 
     int prof = ifa[slot];
 
@@ -746,7 +749,7 @@ SettingsFloppyCDROM::on_checkBoxTurboTimings_stateChanged(int arg1)
 {
     auto idx = ui->treeViewFloppy->currentDrive();
     if (idx.isValid())
-        ui->treeViewFloppy->model()->setData(idx.siblingAtColumn(1), arg1 == Qt::Checked ? tr("On") : tr("Off"));
+        ui->treeViewFloppy->model()->setData(idx.siblingAtColumn(2), arg1 == Qt::Checked ? tr("On") : tr("Off"));
 }
 
 void
@@ -754,7 +757,7 @@ SettingsFloppyCDROM::on_checkBoxCheckBPB_stateChanged(int arg1)
 {
     auto idx = ui->treeViewFloppy->currentDrive();
     if (idx.isValid())
-        ui->treeViewFloppy->model()->setData(idx.siblingAtColumn(2), arg1 == Qt::Checked ? tr("On") : tr("Off"));
+        ui->treeViewFloppy->model()->setData(idx.siblingAtColumn(3), arg1 == Qt::Checked ? tr("On") : tr("Off"));
 }
 
 void
@@ -766,7 +769,7 @@ SettingsFloppyCDROM::on_comboBoxFloppyType_activated(int index)
         return;
     /* The drive keeps its drive line. */
     setFloppyType(ui->treeViewFloppy->model(), currentIndex, index);
-    ui->treeViewFloppy->resizeColumnToContents(0);
+    ui->treeViewFloppy->resizeColumnToContents(1);
 
     // Trigger row changed to rebuild audio profile list
     onFloppyRowChanged(currentIndex);

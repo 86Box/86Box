@@ -280,7 +280,6 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
 
     ui->pushButtonConfigure->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
     ui->horizontalLayout_2->insertStretch(2);
-    ui->treeView->addDriveColumn();
     Harddrives::setupDriveView(ui->treeView, ui->hdControls, ui->horizontalLayout_2, ui->pushButtonRemove,
                                [this](int) {
                                    return [this] {

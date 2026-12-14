@@ -55,8 +55,6 @@ public:
     void                setModel(QAbstractItemModel *model) override;
     QStandardItemModel *driveModel() const;
 
-    /** @brief Adds a "Drive" column, shown first, numbering each drive by its slot. */
-    void addDriveColumn();
 
     /** @brief The current drive at column 0, or an invalid index on a group row or none. */
     QModelIndex currentDrive() const;
@@ -107,6 +105,5 @@ private:
 
     QLabel        *placeholder;
     int            deviceType  = 0;
-    int            driveColumn = -1;
     bool           regrouping  = false;
 };
