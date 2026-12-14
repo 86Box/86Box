@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:05+0000\n"
+"PO-Revision-Date: 2026-12-14 14:09+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5785,22 +5785,22 @@ msgid "Require PFC"
 msgstr "Απαίτηση PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "Παράδοση πληροφοριών DNS/WINS μέσω IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Χωρίς παροχή διακομιστών ονομάτων"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Προσφορά πρωτεύοντος/δευτερεύοντος DNS & WINS"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Απαίτηση αποδοχής πρωτεύοντος/δευτερεύοντος DNS & WINS από τον πελάτη"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "Αριθμημένη λειτουργία PPP (αξιόπιστη ζεύξη RFC 1663)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Αυτόματη (όταν το ζητήσει ο ομότιμος κόμβος)"
 
 msgid "Enabled (request and accept)"
 msgstr ""
