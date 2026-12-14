@@ -401,7 +401,7 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
         ui->treeViewMO->resizeColumnToContents(i);
 
     connect(ui->treeViewMO, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onMORowChanged);
-    auto *moList = new Harddrives::DriveList(ui->treeViewMO, ui->moControls, tr("New magneto-optical drive"),
+    auto *moList = new Harddrives::DriveList(ui->treeViewMO, ui->moControls, tr("Add a new magneto-optical drive"),
         DEV_MO, MO_NUM, ui->comboBoxMOBus, [](QComboBox &types, int) {
         for (uint32_t i = 0; i < KNOWN_MO_DRIVE_TYPES; ++i)
             types.addItem(moDriveTypeName(i), i);
@@ -457,7 +457,7 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
         ui->treeViewRDisk->resizeColumnToContents(i);
 
     connect(ui->treeViewRDisk, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onRDiskRowChanged);
-    auto *rdiskList = new Harddrives::DriveList(ui->treeViewRDisk, ui->rdiskControls, tr("New removable disk drive"),
+    auto *rdiskList = new Harddrives::DriveList(ui->treeViewRDisk, ui->rdiskControls, tr("Add a new removable disk drive"),
         DEV_RDISK, RDISK_NUM, ui->comboBoxRDiskBus, [](QComboBox &types, int bus) {
         for (uint32_t i = 0; i < KNOWN_RDISK_DRIVE_TYPES; ++i)
             if (rdiskTypeBusCompatible(bus, i))
@@ -510,7 +510,7 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
         ui->treeViewTape->resizeColumnToContents(i);
 
     connect(ui->treeViewTape, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onTapeRowChanged);
-    auto *tapeList = new Harddrives::DriveList(ui->treeViewTape, ui->tapeControls, tr("New tape drive"),
+    auto *tapeList = new Harddrives::DriveList(ui->treeViewTape, ui->tapeControls, tr("Add a new tape drive"),
         DEV_TAPE, TAPE_NUM, ui->comboBoxTapeBus, [](QComboBox &types, int bus) {
         for (uint32_t i = 0; i < KNOWN_TAPE_DRIVE_TYPES; ++i)
             if (tapeTypeBusCompatible(bus, i))
@@ -562,7 +562,7 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
         ui->treeViewMD->resizeColumnToContents(i);
 
     connect(ui->treeViewMD, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onMDRowChanged);
-    auto *mdList = new Harddrives::DriveList(ui->treeViewMD, ui->mdControls, tr("New MD DATA drive"),
+    auto *mdList = new Harddrives::DriveList(ui->treeViewMD, ui->mdControls, tr("Add a new MD DATA drive"),
         DEV_MD, MD_NUM, ui->comboBoxMDBus, [](QComboBox &types, int) {
         for (uint32_t i = 0; i < KNOWN_MD_DRIVE_TYPES; ++i)
             types.addItem(mdDriveTypeName(i), i);

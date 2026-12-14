@@ -309,7 +309,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     ui->comboBoxFloppyAudio->setVisible(false);
 #endif
 
-    floppyList = new Harddrives::DriveList(ui->treeViewFloppy, ui->floppyControls, tr("New floppy drive"),
+    floppyList = new Harddrives::DriveList(ui->treeViewFloppy, ui->floppyControls, tr("Add a new floppy drive"),
         DEV_FDD, FDD_NUM, nullptr, [this](QComboBox &types, int) {
         auto *source = ui->comboBoxFloppyType;
         for (int i = 0; i < source->count(); ++i)
@@ -392,7 +392,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
         if (idx.isValid())
             inc[idx.data(DriveTreeView::DataSlot).toInt()] = !checked;
     });
-    auto *optical = new Harddrives::DriveList(ui->treeViewCDROM, ui->cdControls, tr("New CD-ROM drive"),
+    auto *optical = new Harddrives::DriveList(ui->treeViewCDROM, ui->cdControls, tr("Add a new CD-ROM drive"),
         DEV_CDROM, CDROM_NUM, ui->comboBoxBus, [](QComboBox &types, int bus) {
         if (bus == CDROM_BUS_MITSUMI)
             types.addItem("Mitsumi", 0);

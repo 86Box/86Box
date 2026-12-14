@@ -6312,28 +6312,46 @@ msgstr ""
 msgid "&Properties…"
 msgstr ""
 
-msgid "Drive properties"
+msgid "CD-ROM drive properties"
+msgstr ""
+
+msgid "Floppy drive properties"
+msgstr ""
+
+msgid "Hard disk properties"
+msgstr ""
+
+msgid "MD DATA drive properties"
+msgstr ""
+
+msgid "Magneto-optical drive properties"
+msgstr ""
+
+msgid "Removable disk drive properties"
+msgstr ""
+
+msgid "Tape drive properties"
 msgstr ""
 
 msgid "FDC %1"
 msgstr ""
 
-msgid "New CD-ROM drive"
+msgid "Add a new CD-ROM drive"
 msgstr ""
 
-msgid "New MD DATA drive"
+msgid "Add a new MD DATA drive"
 msgstr ""
 
-msgid "New floppy drive"
+msgid "Add a new floppy drive"
 msgstr ""
 
-msgid "New magneto-optical drive"
+msgid "Add a new magneto-optical drive"
 msgstr ""
 
-msgid "New removable disk drive"
+msgid "Add a new removable disk drive"
 msgstr ""
 
-msgid "New tape drive"
+msgid "Add a new tape drive"
 msgstr ""
 
 msgid "No drives"

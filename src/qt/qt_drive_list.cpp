@@ -73,6 +73,21 @@ driveIcon(int device)
     }
 }
 
+static QString
+propertiesTitle(int device)
+{
+    switch (device) {
+        case DEV_HDD:   return QCoreApplication::translate("DriveList", "Hard disk properties");
+        case DEV_FDD:   return QCoreApplication::translate("DriveList", "Floppy drive properties");
+        case DEV_CDROM: return QCoreApplication::translate("DriveList", "CD-ROM drive properties");
+        case DEV_RDISK: return QCoreApplication::translate("DriveList", "Removable disk drive properties");
+        case DEV_TAPE:  return QCoreApplication::translate("DriveList", "Tape drive properties");
+        case DEV_MO:    return QCoreApplication::translate("DriveList", "Magneto-optical drive properties");
+        case DEV_MD:    return QCoreApplication::translate("DriveList", "MD DATA drive properties");
+        default:        return {};
+    }
+}
+
 void
 Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
                            Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
@@ -89,7 +104,7 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
     actions->insertWidget(actions->indexOf(remove), properties);
     controls->hide();
 
-    auto edit = [view, page, controls, snapshot] {
+    auto edit = [view, page, controls, snapshot, device] {
         const auto idx = view->currentDrive();
         if (!idx.isValid())
             return;
@@ -107,7 +122,7 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
             values.append(model->itemData(idx.siblingAtColumn(i)));
 
         QDialog dialog(page);
-        dialog.setWindowTitle(QCoreApplication::translate("DriveList", "Drive properties"));
+        dialog.setWindowTitle(propertiesTitle(device));
         dialog.setWindowIcon(idx.data(Qt::DecorationRole).value<QIcon>());
         auto *form = new QVBoxLayout(&dialog);
         form->addWidget(controls);
