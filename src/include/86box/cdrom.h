@@ -877,6 +877,7 @@ extern int             cdrom_is_blank(const cdrom_t *dev);
 extern int             cdrom_create_dvdram(const char *fn, const uint32_t blocks);
 /* Non-zero if the image is a DVD-RAM disc kept in a hard disk image format. */
 extern int             cdrom_image_is_dvdram(const char *fn);
+extern int             cdrom_image_is_dvdram_iso(const char *fn);
 extern int             cdrom_image_is_pd(const char *fn);
 extern int             cdrom_create_pd(const char *fn, const uint32_t sectors);
 
