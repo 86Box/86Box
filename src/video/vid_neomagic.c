@@ -90,6 +90,11 @@
 #define NM_BLT_SCREEN_COPY  0x8b000000u
 #define NM_BLT_DATA         0x100000u
 
+/* GRb0: overlay control. */
+#define NM_OVERLAY_ENABLE 0x01
+#define NM_OVERLAY_KEYED  0x02
+#define NM_OVERLAY_RGB    0x20 /* RGB565 source instead of YUY2 */
+
 #define NM_CURSOR_CONTROL   0x100u
 #define NM_CURSOR_X         0x104u
 #define NM_CURSOR_Y         0x108u
@@ -262,6 +267,16 @@ neomagic_cursor_draw(svga_t *svga, int displine)
     svga->hwcursor_latch.addr += NM_CURSOR_ROW_BYTES * (svga->interlace ? 2 : 1);
 }
 
+/*
+ * The RGB source is read as RGB565 at every display depth, the 15 bit mode
+ * included (physical 380D).
+ */
+static int
+neomagic_overlay_supported(const uint8_t *gr)
+{
+    return (gr[0xb0] & NM_OVERLAY_ENABLE) && !(gr[0xb0] & ~(NM_OVERLAY_ENABLE | NM_OVERLAY_KEYED | NM_OVERLAY_RGB));
+}
+
 static void
 neomagic_overlay_update(neomagic_t *dev)
 {
@@ -272,7 +287,7 @@ neomagic_overlay_update(neomagic_t *dev)
     int            y1   = gr[0xb5] | ((gr[0xb4] & 0x0f) << 8);
     int            y2   = gr[0xb6] | ((gr[0xb4] & 0xf0) << 4);
 
-    svga->overlay.ena       = (gr[0xb0] & 1) && !(gr[0xb0] & ~3) && x2 >= x1 && y2 >= y1 && (gr[0xc0] || gr[0xc1]) && (gr[0xc2] || gr[0xc3]);
+    svga->overlay.ena       = neomagic_overlay_supported(gr) && x2 >= x1 && y2 >= y1 && (gr[0xc0] || gr[0xc1]) && (gr[0xc2] || gr[0xc3]);
     svga->overlay.x         = x1;
     svga->overlay.y         = y1;
     svga->overlay.cur_xsize = x2 - x1 + 1;
@@ -353,13 +368,21 @@ neomagic_overlay_draw(svga_t *svga, int displine)
     if (end > 2048 - svga->x_add)
         end = 2048 - svga->x_add;
     for (int x = start; x < end; x++) {
-        uint32_t sx   = ((uint64_t) (x - overlay->x) * hstep) >> 12;
-        uint64_t byte = (uint64_t) (sx & ~1u) * 2;
-        if (byte + 4 > overlay->pitch || row + byte + 4 > NM2093_VRAM_SIZE)
+        uint32_t sx = ((uint64_t) (x - overlay->x) * hstep) >> 12;
+        /* RGB is fetched by pixel, YUY2 by the pair that shares its chroma. */
+        uint32_t size = (gr[0xb0] & NM_OVERLAY_RGB) ? 2 : 4;
+        uint64_t byte = (uint64_t) ((gr[0xb0] & NM_OVERLAY_RGB) ? sx : (sx & ~1u)) * 2;
+        uint32_t colour;
+
+        if (byte + size > overlay->pitch || row + byte + size > NM2093_VRAM_SIZE)
             break;
-        if ((gr[0xb0] & 2) && !neomagic_overlay_key_match(dev, x))
+        if ((gr[0xb0] & NM_OVERLAY_KEYED) && !neomagic_overlay_key_match(dev, x))
             continue;
-        svga->monitor->target_buffer->line[displine][svga->x_add + x] = neomagic_overlay_yuy2(&svga->vram[row + byte], sx & 1);
+        if (gr[0xb0] & NM_OVERLAY_RGB)
+            colour = video_16to32[svga->vram[row + byte] | (svga->vram[row + byte + 1] << 8)];
+        else
+            colour = neomagic_overlay_yuy2(&svga->vram[row + byte], sx & 1);
+        svga->monitor->target_buffer->line[displine][svga->x_add + x] = colour;
     }
 }
 
@@ -1142,7 +1165,7 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
             if (index == 0x15)
                 svga->read_bank = svga->write_bank = (uint32_t) val << 14;
             if (index >= 0xb0 && index <= 0xc7) {
-                if (index == 0xb0 && (val & 1) && (val & ~3))
+                if (index == 0xb0 && (val & NM_OVERLAY_ENABLE) && !neomagic_overlay_supported(dev->gr))
                     neomagic_log("NM2093: unsupported overlay control %02x\n", val);
                 if (index == 0xc4 && val)
                     neomagic_log("NM2093: unsupported overlay brightness %02x\n", val);

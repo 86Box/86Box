@@ -913,9 +913,27 @@ fdd_02_type = none
                     path = overlay_shot(f"{mode:x}-zero-pitch")
                     assert png_pixel(path, 41, 40) == before[(41, 40)]
                     overlay_reg(0xbb, 4)
-                    overlay_reg(0xb0, 0x21)
+                    overlay_reg(0xb0, 0x11)
                     path = overlay_shot(f"{mode:x}-unsupported")
                     assert png_pixel(path, 41, 40) == before[(41, 40)]
+
+                    # RGB565 source, whatever the display depth (physical 380D).
+                    rgb = b"".join(pixel.to_bytes(2, "little") for pixel in (0xf800, 0x07e0, 0x001f, 0xffff))
+                    request(f"memw {0xd0000000 + source + 0x100:#x} {rgb.hex()}")
+                    overlay_source(source + 0x100)
+                    overlay_reg(0xb0, 0x21)
+                    path = overlay_shot(f"{mode:x}-rgb")
+                    for x, expected in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)), 40):
+                        assert png_pixel(path, x, 40) == expected
+                    # The swatch checks above leave a different key programmed.
+                    for index, value in ((0xc5, 0 if mode == 0x111 else key_red), (0xc6, 0),
+                                         (0xc7, key_red if mode == 0x111 else 0)):
+                        overlay_reg(index, value)
+                    overlay_reg(0xb0, 0x23)
+                    path = overlay_shot(f"{mode:x}-rgb-keyed")
+                    assert png_pixel(path, 40, 40) == before[(40, 40)]
+                    assert png_pixel(path, 41, 40) == (0, 255, 0)
+                    overlay_source(source)
                     overlay_reg(0xb0, 1)
                     overlay_reg(0xc0, 0)
                     path = overlay_shot(f"{mode:x}-zero-scale")
