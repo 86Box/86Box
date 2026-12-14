@@ -403,7 +403,10 @@ sb_get_buffer_sbpro(int32_t *buffer, const uint16_t len, void *priv)
         double out_r = 0.0;
 
         /* TODO: Implement the stereo switch on the mixer instead of on the dsp? */
-        if (mixer->output_filter) {
+        if (sb->crystal_dac) {
+            out_l += (crystal_dac_iir(sb->crystal_dac_z[0], (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
+            out_r += (crystal_dac_iir(sb->crystal_dac_z[1], (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
+        } else if (mixer->output_filter) {
             out_l += (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.9;
             out_r += (sb_iir(0, 1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.9;
         } else {
