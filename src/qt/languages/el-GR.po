@@ -6050,7 +6050,7 @@ msgid "A (Font 16)"
 msgstr "A (Γραμματοσειρά 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "Β (Γραμματοσειρά 24)"
 
 msgid "EISA slot"
 msgstr ""
