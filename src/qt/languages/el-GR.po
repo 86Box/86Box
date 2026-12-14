@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:03+0000\n"
+"PO-Revision-Date: 2026-12-14 15:05+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6161,13 +6161,13 @@ msgid "Off (CPU renderer)"
 msgstr "Απενεργοποιημένο (απόδοση μέσω CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Καταγραφή βίντεο"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Απευθείας είσοδος V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Επιλογή μνήμης"
 
 msgid "None (GB1024)"
 msgstr ""
