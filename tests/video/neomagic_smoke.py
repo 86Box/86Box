@@ -2793,20 +2793,27 @@ fdd_02_type = none
                     for is_mono in (0, 1):
                         request(f"memw {0xd0000000 + source_at:#x} " +
                                 (mono.hex() if is_mono else pixels(texels, size).hex()))
-                        for linear, rop, phase in ((0, 0x0c, y & 7), (0, 0x06, y & 7),
-                                                   (1, 0x0c, 5), (1, 0x05, 2)):
+                        # Bit 2 keys colour patterns on a colour, and makes clear
+                        # bits of monochrome ones transparent.
+                        for linear, rop, phase, trans in ((0, 0x0c, y & 7, 0), (0, 0x06, y & 7, 0),
+                                                          (1, 0x0c, 5, 0), (1, 0x05, 2, 0),
+                                                          (0, 0x0c, y & 7, 4), (1, 0x06, 3, 4)):
+                            if trans and not is_mono:
+                                continue
                             fill_area(size, 10)
 
                             def pattern(row, col, old):
                                 column = (area // size + 1 + col) & 7
                                 line = (phase + row) & 7
                                 if is_mono:
+                                    if trans and not mono[line] & (0x80 >> column):
+                                        return old
                                     value = 0x1234 if mono[line] & (0x80 >> column) else 0xabcd
                                 else:
                                     value = texels[line * 8 + column]
                                 return rop2(rop, value, old)
 
-                            control = 0x20 | (is_mono << 6) | (rop << 16) | depth
+                            control = 0x20 | (is_mono << 6) | (rop << 16) | depth | trans
                             control |= (0x60000000 | (phase << 20)) if linear else 0x62000000
                             blt(control, area + size if linear else xy, (10 << 16) | width, src=source_at,
                                 pitch=((800 * size) << 16) | 8, fg=0x1234, bg=0xabcd)
@@ -2861,12 +2868,12 @@ fdd_02_type = none
                                 src=0xff400000 | source_at)
                             check(size, 10, keyed)
 
-                    def host(control, dst, extent, data, offsets, fg=0, bg=0, pitch=0x06400040):
+                    def host(control, dst, extent, data, offsets, fg=0, bg=0, pitch=0x06400040, bitoff=0):
                         mmio_write(4, control, 4)
                         mmio_write(0x14, pitch, 4)
                         mmio_write(0x0c, fg, 4)
                         mmio_write(0x10, bg, 4)
-                        mmio_write(0x20, 0, 4)
+                        mmio_write(0x20, bitoff, 4)
                         mmio_write(0x24, 0, 4)
                         mmio_write(0x2c, dst, 4)
                         mmio_write(0x30, extent, 4)
@@ -2895,6 +2902,19 @@ fdd_02_type = none
                     host(0x620600c0 | depth, xy, extent, glyph, (0, 4), fg=0x1234, bg=0xabcd)
                     check(size, height,
                           lambda row, col, old: old ^ colour(0x1234 if lit(row, col) else 0xabcd, col))
+                    # A clipped row skips its first bits. The second extent needs a
+                    # second dword only because of the skip.
+                    skipped = bytes((0xb4, 0xd8, 0x2d, 0x70, 0x93))
+                    for wide, offsets in ((width, (0,)), (30, (0, 4))):
+                        fill_area(size, 1)
+                        host(0x620c00c4 | depth, xy, (1 << 16) | wide, skipped[:(wide + 5 + 7) // 8],
+                             offsets, fg=0x1234, bitoff=5)
+                        wanted = list(seed)
+                        for col in range(-1, len(seed) - 1):
+                            if 0 <= col < wide and skipped[(col + 5) // 8] & (0x80 >> ((col + 5) & 7)):
+                                wanted[col + 1] = colour(0x1234, col)
+                        assert request(f"memr {0xd0000000 + area:#x} {len(seed) * size}")["data"] == \
+                            pixels(wanted, size).hex()
                     # A single linear row, with undecoded address bits set.
                     fill_area(size, 1)
                     host(0x600c00c0 | depth, 0xff400000 | (area + size), (1 << 16) | width, glyph[:2],
