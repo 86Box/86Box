@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:35+0000\n"
+"PO-Revision-Date: 2026-12-14 14:36+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5996,13 +5996,13 @@ msgid "Boot logo"
 msgstr "Λογότυπο εκκίνησης"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Λογότυπο 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Λογότυπο 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Η κάρτα μνήμης έχει εισαχθεί"
 
 msgid "Backlit LCD"
 msgstr ""
