@@ -769,6 +769,10 @@ ess_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     sel_mic     = (mixer->input_selector == INPUT_MIC) != 0;
     sel_line    = ((mixer->input_selector & INPUT_LINE_L) != 0) || ((mixer->input_selector & INPUT_MIXER_L) != 0);
 
+    /* The microphone records 6 dB above the other sources at every
+       record level (ES1879 data sheet, register B4h). */
+    const double boost = sel_mic ? pow(10.0, 6.0 / 20.0) : 1.0;
+
     for (c = 0; c < len * 2; c += 2) {
         const int32_t cap_l = (int32_t) line[c];
         const int32_t cap_r = (int32_t) line[c + 1];
@@ -787,8 +791,8 @@ ess_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
             mix_r = (int32_t) lrint(sb_record_aa_step(&ess->dsp, 1, (double) mix_r));
         }
 
-        in_l = SB_RECORD_CLAMP(mix_l * ess_input_gain_vols_4bits[gain_l]);
-        in_r = SB_RECORD_CLAMP(mix_r * ess_input_gain_vols_4bits[gain_r]);
+        in_l = SB_RECORD_CLAMP(mix_l * ess_input_gain_vols_4bits[gain_l] * boost);
+        in_r = SB_RECORD_CLAMP(mix_r * ess_input_gain_vols_4bits[gain_r] * boost);
 
         /* start new device change with first frame in interpolartor queue */
         if (!ess->dsp.record_prev_valid_mic) {
