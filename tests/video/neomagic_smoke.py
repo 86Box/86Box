@@ -102,7 +102,7 @@ def main():
     parser.add_argument("--work-dir", type=Path, help="Parent for small temporary test files")
     parser.add_argument("--transfer-stream", type=Path, help="Optional observed 48x18 RGB565 transfer data")
     parser.add_argument("--invalid-blit", choices=("control", "bounds", "windows-bounds", "source-bounds", "reverse-underflow",
-        "pattern-bounds", "pattern-overlap", "pattern-pitch", "pattern-xy-phase",
+        "pattern-bounds", "pattern-overlap", "pattern-pitch",
                                                    "extent-linear-bounds", "extent-linear-variant",
                                                    "linear-mono-source-bounds", "linear-mono-dest-bounds",
                                                    "linear-mono-overlap", "linear-mono-pitch",
@@ -2842,26 +2842,28 @@ fdd_02_type = none
                             extent, src=((sy + down) << 16) | (sx + across))
                         check(size, height,
                               lambda row, col, old: rop2(rop, texels[row * width + col], old))
-                    # A keyed colour pattern; the phase field may repeat the column's phase.
+                    # A keyed colour pattern. Coordinate mode ignores the phase field.
                     # The missing-key cases need a key register that was never written.
                     if args.invalid_blit not in ("ddraw-key-missing", "ddraw-key-missing16",
                                                  "ddraw-transfer-key-missing"):
                         request(f"memw {0xd0000000 + source_at:#x} {pixels(texels, size).hex()}")
                         key = texels[(y & 7) * 8 + 3] & (0xffff if size == 2 else 0xff)
                         mmio_write(8, ((key >> 8) | (key << 8)) & 0xffff if size == 2 else key | (key << 8), 2)
-                        fill_area(size, 10)
-                        blt(0x620c0024 | (((x + 1) & 7) << 20) | depth, xy, (10 << 16) | width,
-                            src=0xff400000 | source_at)
 
                         def keyed(row, col, old):
                             value = texels[((y + row) & 7) * 8 + ((x + 1 + col) & 7)]
                             return old if value & (0xffff if size == 2 else 0xff) == key else value
 
-                        check(size, 10, keyed)
+                        # Physical 380D: zero, x & 7 and another value draw the same.
+                        for phase in (0, (x + 1) & 7, (x + 4) & 7):
+                            fill_area(size, 10)
+                            blt(0x620c0024 | (phase << 20) | depth, xy, (10 << 16) | width,
+                                src=0xff400000 | source_at)
+                            check(size, 10, keyed)
 
-                    def host(control, dst, extent, data, offsets, fg=0, bg=0):
+                    def host(control, dst, extent, data, offsets, fg=0, bg=0, pitch=0x06400040):
                         mmio_write(4, control, 4)
-                        mmio_write(0x14, 0x06400040, 4)
+                        mmio_write(0x14, pitch, 4)
                         mmio_write(0x0c, fg, 4)
                         mmio_write(0x10, bg, 4)
                         mmio_write(0x20, 0, 4)
@@ -2881,18 +2883,30 @@ fdd_02_type = none
                     def lit(row, col):
                         return glyph[row * 2 + col // 8] & (0x80 >> (col & 7))
 
+                    def colour(value, col):
+                        # Physical 380D: at 8bpp the two low colour bytes alternate
+                        # by address. Column 0 of the rectangle is at an odd one.
+                        return value >> (8 * ((col + 1) & 1)) if size == 1 else value
+
                     fill_area(size, height)
                     host(0x620c00c4 | depth, xy, extent, glyph, (0, 0), fg=0x1234, bg=0xabcd)
-                    check(size, height, lambda row, col, old: 0x1234 if lit(row, col) else old)
+                    check(size, height, lambda row, col, old: colour(0x1234, col) if lit(row, col) else old)
                     fill_area(size, height)
                     host(0x620600c0 | depth, xy, extent, glyph, (0, 4), fg=0x1234, bg=0xabcd)
                     check(size, height,
-                          lambda row, col, old: old ^ (0x1234 if lit(row, col) else 0xabcd))
+                          lambda row, col, old: old ^ colour(0x1234 if lit(row, col) else 0xabcd, col))
                     # A single linear row, with undecoded address bits set.
                     fill_area(size, 1)
                     host(0x600c00c0 | depth, 0xff400000 | (area + size), (1 << 16) | width, glyph[:2],
                          (0,), fg=0x1234, bg=0xabcd)
-                    check(size, 1, lambda row, col, old: 0x1234 if lit(row, col) else 0xabcd)
+                    check(size, 1,
+                          lambda row, col, old: colour(0x1234 if lit(row, col) else 0xabcd, col))
+                    # More linear rows: each starts on the next byte of the stream.
+                    fill_area(size, height)
+                    host(0x600c00c0 | depth, area + size, extent, glyph, (0, 0), fg=0x1234,
+                         bg=0xabcd, pitch=((800 * size) << 16) | 0x40)
+                    check(size, height,
+                          lambda row, col, old: colour(0x1234 if lit(row, col) else 0xabcd, col))
                     # Host colour rows: data advancing across padded rows, or held at the base.
                     row_bytes = (width * size + 3) & ~3
                     image = b"".join(
@@ -3229,8 +3243,6 @@ fdd_02_type = none
                     destination_before = request("memr 0xd0400000 32")["data"]
                     linear = args.invalid_blit == "pattern-pitch"
                     control = 0x600c0e20 if linear else 0x620c0e20
-                    if args.invalid_blit == "pattern-xy-phase":
-                        control |= 0x00100000
                     mmio_write(4, control, 4)
                     mmio_write(0x14, 0x06420008, 4)
                     mmio_write(0x24, 0x11ff81 if args.invalid_blit == "pattern-bounds" else
