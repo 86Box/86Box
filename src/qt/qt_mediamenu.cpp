@@ -434,6 +434,8 @@ MediaMenu::refresh(QMenu *parentMenu)
         menu->addSeparator();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cdromMount(i, 0, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount &folder…"), [this, i]() { cdromMount(i, 1, nullptr); })->setCheckable(false);
+        menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount folder (&High Sierra)…"), [this, i]() { cdromMount(i, 3, nullptr); })->setCheckable(false);
+        menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount folder (&UDF only)…"), [this, i]() { cdromMount(i, 4, nullptr); })->setCheckable(false);
         menu->addSeparator();
         for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
             cdromImageHistoryPos[i][slot] = menu->children().count();
@@ -947,19 +949,25 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
     QString   filename;
     QFileInfo fi(cdrom[i].image_path);
 
-    if (dir > 1)
+    if (dir == 2)
         filename = QString::asprintf(R"(ioctl://%s)", arg.toUtf8().data());
-    else if (dir == 1) {
+    else if ((dir == 1) || (dir == 3) || (dir == 4)) {
         QFileDialog::Options options = QFileDialog::ShowDirsOnly;
 #ifdef Q_OS_LINUX
         options |= QFileDialog::DontUseNativeDialog;
 #endif
         filename = QFileDialog::getExistingDirectory(parentWidget, QString(), getMediaOpenDirectory(), options);
+        if (!filename.isEmpty()) {
+            if (dir == 3)
+                filename = QStringLiteral("hsf://") + filename;
+            else if (dir == 4)
+                filename = QStringLiteral("udf://") + filename;
+        }
     }
     else {
         QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
         if (cdrom_is_dvd(cdrom[i].type))
-            filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "vhd", "qcow2" });
+            filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "iso", "vhd", "qcow2" });
         if (cdrom_is_pd(cdrom[i].type))
             filter += tr("PD cartridge images") % util::DlgFilter({ "pd", "pdi", "img" });
         filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("All files") % util::DlgFilter({ "*" }, true);
@@ -1011,20 +1019,24 @@ MediaMenu::cdromNewDvdRam(int i)
 #endif
     const QString vhdFilter   = tr("Dynamic VHD images") % util::DlgFilter({ "vhd" });
     const QString qcow2Filter = tr("QCOW2 images") % util::DlgFilter({ "qcow2" });
+    const QString isoFilter   = tr("ISO DVD-RAM images") % util::DlgFilter({ "iso" });
     const QString rawFilter   = tr("Raw DVD-RAM images") % util::DlgFilter({ "dvdram" }, true);
     QString       selected    = vhdFilter.left(vhdFilter.length() - 2);
 
     // A blank 4.7 GB disc, in a hard disk image format
     QString fileName = QFileDialog::getSaveFileName(parentWidget, tr("DVD-RAM image"),
                                                     getMediaOpenDirectory(),
-                                                    vhdFilter % qcow2Filter % rawFilter,
+                                                    vhdFilter % qcow2Filter % isoFilter % rawFilter,
                                                     &selected, options);
     if (fileName.isEmpty())
         return;
 
-    if (!cdrom_image_is_dvdram(fileName.toUtf8().constData())) {
+    if (!cdrom_image_is_dvdram(fileName.toUtf8().constData()) &&
+        !fileName.endsWith(".iso", Qt::CaseInsensitive)) {
         if (selected.startsWith(qcow2Filter.left(qcow2Filter.length() - 2)))
             fileName += ".qcow2";
+        else if (selected.startsWith(isoFilter.left(isoFilter.length() - 2)))
+            fileName += ".iso";
         else if (selected.startsWith(rawFilter))
             fileName += ".dvdram";
         else
@@ -1199,9 +1211,21 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 menu_item_name = tr("Host CD/DVD Drive (%1)").arg(fn.right(fn.length() - 8));
 #endif
             } else {
-                fi.setFile(fn);
+                QString real_fn = fn;
+                QString tag;
+                if (real_fn.left(6) == "hsf://") {
+                    real_fn = real_fn.mid(6);
+                    tag     = tr("[High Sierra] ");
+                } else if (real_fn.left(6) == "udf://") {
+                    real_fn = real_fn.mid(6);
+                    tag     = tr("[UDF] ");
+                } else if (real_fn.left(5) == "wp://") {
+                    real_fn = real_fn.mid(5);
+                    tag     = QStringLiteral("🔒 ");
+                }
+                fi.setFile(real_fn);
                 menu_icon      = fi.isDir() ? folder_icon : img_icon;
-                menu_item_name = fn.isEmpty() ? tr("Reload previous image") : fn;
+                menu_item_name = fn.isEmpty() ? tr("Reload previous image") : (tag + real_fn);
             }
             imageHistoryUpdatePos->setIcon(menu_icon);
             break;
@@ -1385,10 +1409,22 @@ MediaMenu::cdromUpdateMenu(int i)
         name2     = menu_item_name;
         menu_icon = host_icon;
     } else {
-        QFileInfo fi(cdrom[i].image_path);
+        QString real_name = name;
+        QString tag;
+        if (real_name.left(6) == "hsf://") {
+            real_name = real_name.mid(6);
+            tag       = tr("[High Sierra] ");
+        } else if (real_name.left(6) == "udf://") {
+            real_name = real_name.mid(6);
+            tag       = tr("[UDF] ");
+        } else if (real_name.left(5) == "wp://") {
+            real_name = real_name.mid(5);
+            tag       = QStringLiteral("🔒 ");
+        }
+        QFileInfo fi(real_name);
 
-        menu_item_name = name.isEmpty() ? QString() : fi.fileName();
-        name2          = name;
+        menu_item_name = name.isEmpty() ? QString() : (tag + fi.fileName());
+        name2          = name.isEmpty() ? QString() : (tag + real_name);
         if (name.isEmpty())
             menu_icon = drv_icon;
         else
