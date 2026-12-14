@@ -4041,7 +4041,11 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         dev->local = image_open(dev, dev->image_path);
     else if (cdrom_image_is_dvdram(dev->image_path))
         dev->local = dvdram_image_open(dev, dev->image_path);
-    else if (wimage_can_resume(dev->image_path)) {
+    else if (cdrom_is_dvdram(dev->type) && cdrom_image_is_dvdram_iso(dev->image_path)) {
+        dev->local = dvdram_image_open(dev, dev->image_path);
+        if (dev->local == NULL)
+            dev->local = image_open(dev, dev->image_path);
+    } else if (wimage_can_resume(dev->image_path)) {
         /* A disc that can still be recorded on goes back in the recorder. */
         int type = CD_BLANK_CDR;
 
@@ -4090,6 +4094,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         /* All good, reset state. */
         dev->seek_pos       = 0;
         dev->cd_buflen      = 0;
+        if (dev->dvd_ram)
+            dev->sector_size = COOKED_SECTOR_SIZE;
         if (cdrom_is_pd(dev->type))
             dev->pd_slot = CDROM_PD_SLOT_CD;
 

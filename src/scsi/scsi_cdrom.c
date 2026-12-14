@@ -88,7 +88,7 @@ uint8_t scsi_cdrom_command_flags[0x100] = {
     [0x2a]          = IMPLEMENTED | CHECK_READY,
     [0x2b]          = IMPLEMENTED | CHECK_READY,
     [0x2e]          = IMPLEMENTED | CHECK_READY,
-    [0x2f]          = IMPLEMENTED | CHECK_READY | SCSI_ONLY,
+    [0x2f]          = IMPLEMENTED | CHECK_READY,
     [0x35]          = IMPLEMENTED | CHECK_READY,
     [0x42]          = IMPLEMENTED | CHECK_READY,
     /*
@@ -118,7 +118,7 @@ uint8_t scsi_cdrom_command_flags[0x100] = {
     [0xaa]          = IMPLEMENTED | CHECK_READY,
     [0xad]          = IMPLEMENTED,
     [0xae]          = IMPLEMENTED | CHECK_READY,
-    [0xaf]          = IMPLEMENTED | CHECK_READY | SCSI_ONLY,
+    [0xaf]          = IMPLEMENTED | CHECK_READY,
     [0xb4]          = IMPLEMENTED | CHECK_READY | ATAPI_ONLY,
     [0xb8]          = IMPLEMENTED | CHECK_READY | ATAPI_ONLY,
     [0xb9 ... 0xba] = IMPLEMENTED | CHECK_READY,
@@ -914,6 +914,8 @@ scsi_cdrom_set_period(scsi_cdrom_t *dev)
                 case GPCMD_WRITE_6:
                 case GPCMD_WRITE_10:
                 case GPCMD_WRITE_12:
+                case GPCMD_WRITE_AND_VERIFY_10:
+                case GPCMD_WRITE_AND_VERIFY_12:
                     /* DVD-RAM recorders write at up to 5x. */
                     if (dev->drv->dvd_ram)
                         active = MIN(cdrom_get_active_speed(dev->drv), 5);
@@ -4716,6 +4718,13 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 scsi_cdrom_illegal_opcode(dev, dev->current_cdb[0]);
                 break;
             }
+            if (dev->drv->dvd_ram && !scsi_cdrom_dvdram_writable(dev)) {
+                scsi_cdrom_sense_key = SENSE_DATA_PROTECT;
+                scsi_cdrom_asc       = ASC_WRITE_PROTECTED;
+                scsi_cdrom_ascq      = 0x00;
+                scsi_cdrom_cmd_error(dev);
+                break;
+            }
 
             if (cdb[1] & 0x10) {
                 /* A header and a single format descriptor. */
@@ -5699,6 +5708,30 @@ atapi_out:
             scsi_cdrom_command_complete(dev);
             break;
 
+        case GPCMD_VERIFY_10:
+        case GPCMD_VERIFY_12: {
+            uint32_t vpos = ((uint32_t) cdb[2] << 24) | ((uint32_t) cdb[3] << 16) |
+                            ((uint32_t) cdb[4] << 8) | cdb[5];
+            uint32_t vlen = (cdb[0] == GPCMD_VERIFY_10) ?
+                            (((uint32_t) cdb[7] << 8) | cdb[8]) :
+                            (((uint32_t) cdb[6] << 24) | ((uint32_t) cdb[7] << 16) |
+                             ((uint32_t) cdb[8] << 8) | cdb[9]);
+
+            /* No byte-by-byte compare (BYTCHK): MMC lets a drive refuse it. */
+            if (cdb[1] & 0x02) {
+                scsi_cdrom_invalid_field(dev, cdb[1]);
+                break;
+            }
+
+            scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
+            if ((vlen > 0) && ((uint64_t) vpos + vlen > (uint64_t) dev->drv->cdrom_capacity + 1)) {
+                scsi_cdrom_lba_out_of_range(dev);
+                break;
+            }
+            scsi_cdrom_command_complete(dev);
+            break;
+        }
+
         case GPCMD_PREVENT_REMOVAL:
             dev->cd_prevent = cdb[4] & 0x01;
             scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
@@ -6175,17 +6208,20 @@ scsi_cdrom_phase_data_out(scsi_common_t *sc)
 
             if (block_desc_len >= 8) {
                 pos = hdr_len + 5;
+                uint32_t new_ss = ((uint32_t) dev->buffer[pos] << 16) |
+                                  ((uint32_t) dev->buffer[pos + 1] << 8) |
+                                  dev->buffer[pos + 2];
 
-                dev->drv->sector_size = (dev->drv->sector_size & 0x0000ffff) |
-                                        (dev->buffer[pos++] << 16);
-                dev->drv->sector_size = (dev->drv->sector_size & 0x00ff00ff) |
-                                        (dev->buffer[pos++] << 8);
-                dev->drv->sector_size = (dev->drv->sector_size & 0x00ffff00) |
-                                        (dev->buffer[pos]);
-                scsi_cdrom_log(dev->log, "Sector size now %i bytes\n",
-                               dev->drv->sector_size);
+                if (dev->drv->dvd_ram && (new_ss != COOKED_SECTOR_SIZE)) {
+                    scsi_cdrom_invalid_field_pl(dev, new_ss);
+                    error = 1;
+                } else {
+                    dev->drv->sector_size = new_ss;
+                    scsi_cdrom_log(dev->log, "Sector size now %i bytes\n",
+                                   dev->drv->sector_size);
 
-                error |= scsi_cdrom_update_sector_flags(dev);
+                    error |= scsi_cdrom_update_sector_flags(dev);
+                }
             }
 
             pos = hdr_len + block_desc_len;
