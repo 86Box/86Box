@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:36+0000\n"
+"PO-Revision-Date: 2026-12-14 14:42+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6005,49 +6005,49 @@ msgid "Memory card inserted"
 msgstr "Η κάρτα μνήμης έχει εισαχθεί"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "LCD με οπίσθιο φωτισμό"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD βελτιωμένης αντίθεσης"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Μονόχρωμη CRT IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Έγχρωμη CRT IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "Υποδοχή τηλεόρασης 8285989 (σύνθετο σήμα)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Μοντέλο σύνθετου σήματος"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Παλαιό CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Νέο CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Προσαρμογέας σειριακής/παράλληλης θύρας"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Επιλογή ρολογιού"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Ιαπωνικά (Εξομοίωση 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Απλοποιημένα Κινεζικά (Γραμματοσειρά 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (Γραμματοσειρά 16)"
 
 msgid "B (Font 24)"
 msgstr ""
