@@ -6373,7 +6373,6 @@ msgstr "TEAC CD-55A 接口 (8 位)"
 
 msgid "TEAC CD-55A interface (16-bit)"
 msgstr "TEAC CD-55A 接口 (16 位)"
-msgstr ""
 
 msgid "Packet RAM"
 msgstr ""
