@@ -377,6 +377,8 @@ MediaHistoryManager::removeMissingImages(device_index_list_t &device_history)
                 path_only = checked_path.right(checked_path.length() - 5);
             else if (checked_path.left(6) == "hsf://")
                 path_only = checked_path.right(checked_path.length() - 6);
+            else if (checked_path.left(6) == "udf://")
+                path_only = checked_path.right(checked_path.length() - 6);
             else
                 path_only = checked_path;
 

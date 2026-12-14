@@ -433,6 +433,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cdromMount(i, 0, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount &folder…"), [this, i]() { cdromMount(i, 1, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount folder (&High Sierra)…"), [this, i]() { cdromMount(i, 3, nullptr); })->setCheckable(false);
+        menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount folder (&UDF only)…"), [this, i]() { cdromMount(i, 4, nullptr); })->setCheckable(false);
         menu->addSeparator();
         for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
             cdromImageHistoryPos[i][slot] = menu->children().count();
@@ -948,14 +949,18 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
 
     if (dir == 2)
         filename = QString::asprintf(R"(ioctl://%s)", arg.toUtf8().data());
-    else if ((dir == 1) || (dir == 3)) {
+    else if ((dir == 1) || (dir == 3) || (dir == 4)) {
         QFileDialog::Options options = QFileDialog::ShowDirsOnly;
 #ifdef Q_OS_LINUX
         options |= QFileDialog::DontUseNativeDialog;
 #endif
         filename = QFileDialog::getExistingDirectory(parentWidget, QString(), getMediaOpenDirectory(), options);
-        if (!filename.isEmpty() && (dir == 3))
-            filename = QStringLiteral("hsf://") + filename;
+        if (!filename.isEmpty()) {
+            if (dir == 3)
+                filename = QStringLiteral("hsf://") + filename;
+            else if (dir == 4)
+                filename = QStringLiteral("udf://") + filename;
+        }
     }
     else {
         QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
@@ -1171,6 +1176,9 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 if (real_fn.left(6) == "hsf://") {
                     real_fn = real_fn.mid(6);
                     tag     = tr("[High Sierra] ");
+                } else if (real_fn.left(6) == "udf://") {
+                    real_fn = real_fn.mid(6);
+                    tag     = tr("[UDF] ");
                 } else if (real_fn.left(5) == "wp://") {
                     real_fn = real_fn.mid(5);
                     tag     = QStringLiteral("🔒 ");
@@ -1366,6 +1374,9 @@ MediaMenu::cdromUpdateMenu(int i)
         if (real_name.left(6) == "hsf://") {
             real_name = real_name.mid(6);
             tag       = tr("[High Sierra] ");
+        } else if (real_name.left(6) == "udf://") {
+            real_name = real_name.mid(6);
+            tag       = tr("[UDF] ");
         } else if (real_name.left(5) == "wp://") {
             real_name = real_name.mid(5);
             tag       = QStringLiteral("🔒 ");
