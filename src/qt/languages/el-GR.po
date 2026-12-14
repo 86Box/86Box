@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:44+0000\n"
+"PO-Revision-Date: 2026-12-14 14:47+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6056,25 +6056,25 @@ msgid "EISA slot"
 msgstr "υποδοχή EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Υποδοχή 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Υποδοχή 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Υποδοχή 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Υποδοχή 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Εκκίνηση ROM"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Αμφίδρομη λειτουργία (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Ημιαμφίδρομο"
 
 msgid "Full duplex (10BASE-T)"
 msgstr ""
