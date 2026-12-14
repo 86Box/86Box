@@ -6,6 +6,13 @@
 #include "../pc98_pic_stubs.h"
 
 #include "../pc98_video_bus.h"
+#include "pc98_config.inc"
+
+void *
+config_get_ini(void)
+{
+    return NULL;
+}
 
 uint64_t        tsc, TIMER_USEC = 1ULL << 32, timer_target;
 uint64_t        xt_cpu_multi = 1;
@@ -27,6 +34,12 @@ static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 int                   pc98_wab_enabled;
+
+void
+pc98_86_set_internal_enabled(int enable)
+{
+    (void) enable;
+}
 
 void
 video_set_override_handler(void *priv, void (*set_override)(void *, int))
