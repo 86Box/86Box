@@ -54,8 +54,9 @@ add_library(dev OBJECT
     kbc_tvis.c
     kbc_xt.c
     keyboard.c
-    keyboard_at.c
-    keyboard_xt.c
+    keyboard_dev_at.c
+    keyboard_dev_xt.c
+    keyboard_mindset.c
     lpt.c
     lpt_bpck.c
     lpt_bpck_link.c
