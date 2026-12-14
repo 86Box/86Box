@@ -2929,6 +2929,9 @@ msgstr "Izhod ure MIDI"
 msgid "Output Gain"
 msgstr "Ojačanje izhoda"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Zbor"
 

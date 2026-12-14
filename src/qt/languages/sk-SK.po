@@ -2923,6 +2923,9 @@ msgstr "Výstup hodín MIDI"
 msgid "Output Gain"
 msgstr "Zosilnenie výstupu"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Zbor"
 

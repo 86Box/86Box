@@ -536,6 +536,19 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     formLayout->addRow(tr(config->description).append(colon), fileField);
                     break;
                 }
+            case CONFIG_DIRNAME:
+                {
+                    auto *fileField = new FileField(this);
+                    fileField->setObjectName(config->name);
+                    fileField->setFileName(selected);
+                    fileField->setDirectory(true);
+                    if (formLayout != ui->formLayout) {
+                        fileField->setMinimumWidth(fileField->minimumSizeHint().width());
+                        fileField->setMaximumWidth(QWIDGETSIZE_MAX);
+                    }
+                    formLayout->addRow(tr(config->description).append(colon), fileField);
+                    break;
+                }
             case CONFIG_STRING:
                 {
                     const auto lineEdit = new QLineEdit;
@@ -908,6 +921,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                         break;
                     }
                 case CONFIG_FNAME:
+                case CONFIG_DIRNAME:
                     {
                         auto *fbox     = dc.findChild<FileField *>(config->name);
                         auto  fileName = fbox->fileName().toUtf8();

@@ -2950,6 +2950,9 @@ msgstr "MIDI utklockning"
 msgid "Output Gain"
 msgstr "Förstärkning av utmatning"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 

@@ -2926,6 +2926,9 @@ msgstr "Saída do relógio MIDI"
 msgid "Output Gain"
 msgstr "Ganho de saída"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Coro"
 

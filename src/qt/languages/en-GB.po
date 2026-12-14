@@ -348,3 +348,6 @@ msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""
+
+msgid "ROM folder"
+msgstr ""

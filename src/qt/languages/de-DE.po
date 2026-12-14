@@ -2921,6 +2921,9 @@ msgstr "MIDI-Taktausgabe"
 msgid "Output Gain"
 msgstr "Ausgangsverstärkung"
 
+msgid "ROM folder"
+msgstr "ROM-Ordner"
+
 msgid "Chorus"
 msgstr "Chor"
 

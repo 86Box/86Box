@@ -2917,6 +2917,9 @@ msgstr "MIDI Clockout"
 msgid "Output Gain"
 msgstr "Tăng đầu ra"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Điệp khúc"
 

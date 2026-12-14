@@ -2958,6 +2958,9 @@ msgstr "MIDI 时钟输出"
 msgid "Output Gain"
 msgstr "输出增益"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "合唱"
 

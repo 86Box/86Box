@@ -3029,6 +3029,9 @@ msgstr "Odesílat hodinový signál (MIDI Clock)"
 msgid "Output Gain"
 msgstr "Výstupní zesílení"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 

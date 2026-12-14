@@ -3014,6 +3014,9 @@ msgstr "Sincronizzazione MIDI"
 msgid "Output Gain"
 msgstr "Guadagno uscita"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Coro"
 

@@ -2962,6 +2962,9 @@ msgstr "MIDI 時脈輸出"
 msgid "Output Gain"
 msgstr "輸出增益"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "合唱"
 

@@ -2939,6 +2939,9 @@ msgstr "Horloge MIDI"
 msgid "Output Gain"
 msgstr "Gain sortie"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chœur"
 

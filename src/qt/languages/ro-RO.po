@@ -3033,6 +3033,9 @@ msgstr "Ieșire de ceas MIDI"
 msgid "Output Gain"
 msgstr "Amplificare ieșire"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 

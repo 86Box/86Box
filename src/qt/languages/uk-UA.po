@@ -3007,6 +3007,9 @@ msgstr "Вихід MIDI-годинника"
 msgid "Output Gain"
 msgstr "Вихідний коефіцієнт підсилення"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Приспів"
 
