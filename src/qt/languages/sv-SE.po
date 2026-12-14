@@ -450,6 +450,12 @@ msgstr "Ladda om föregående avbildning"
 msgid "Mount &folder…"
 msgstr "Montera &mapp…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Preferenser"
 
@@ -1701,11 +1707,32 @@ msgstr "Visa inte detta meddelande igen"
 msgid "CD-ROM images"
 msgstr "CD-ROM-avbildningar"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "&Ny CD-R-avbildning…"
 
 msgid "New CD-R&W image…"
 msgstr "Ny CD-R&W-avbildning…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "CD-RW-avbildning"
@@ -1718,6 +1745,9 @@ msgstr "Aaru-avbildningar"
 
 msgid "Unable to create image"
 msgstr "Avbildning kunde inte skapas"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "%1 Enhetskonfiguration"
@@ -2371,6 +2401,9 @@ msgstr "HDI-avbildning"
 msgid "HDX image"
 msgstr "HDX-avbildning"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD med fastställd storlek"
 
@@ -2379,6 +2412,9 @@ msgstr "VHD med dynamisk storlek"
 
 msgid "Differencing VHD"
 msgstr "Differencing-avbildning av VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(ej)"

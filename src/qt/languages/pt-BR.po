@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 18:14+0000\n"
+"PO-Revision-Date: 2026-12-14 20:27+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -452,6 +452,12 @@ msgstr "Recarregar imagem anterior"
 
 msgid "Mount &folder…"
 msgstr "Montar &pasta…"
+
+msgid "Mount folder (&High Sierra)…"
+msgstr "Montar pasta (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Montar pasta (apenas &UDF)…"
 
 msgid "Preferences"
 msgstr "Preferências"
@@ -1687,11 +1693,32 @@ msgstr "Não exibir esta mensagem novamente"
 msgid "CD-ROM images"
 msgstr "Imagens de CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr "Imagens de DVD-RAM"
+
+msgid "DVD-RAM image"
+msgstr "Imagem de DVD-RAM"
+
+msgid "ISO DVD-RAM images"
+msgstr "Imagens de DVD-RAM ISO"
+
+msgid "Raw DVD-RAM images"
+msgstr "Imagens brutas de DVD-RAM"
+
+msgid "PD cartridge image"
+msgstr "Imagens de cartucho PD"
+
 msgid "&New CD-R image…"
 msgstr "&Nova imagem CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Nova imagem CD-R&W…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Nova imagem de &DVD-RAM…"
+
+msgid "New &PD cartridge image…"
+msgstr "Nova imagem de cartucho &PD…"
 
 msgid "CD-RW image"
 msgstr "Imagem CD-RW"
@@ -1704,6 +1731,9 @@ msgstr "Imagens Aaru"
 
 msgid "Unable to create image"
 msgstr "Não foi possível criar a imagem"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr "A imagem de DVD-RAM não pôde ser criada:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
@@ -2347,6 +2377,9 @@ msgstr "Imagem HDI"
 msgid "HDX image"
 msgstr "Imagem HDX"
 
+msgid "Dynamic VHD images"
+msgstr "Imagens VHD dinâmicas"
+
 msgid "Fixed-size VHD"
 msgstr "VHD de tamanho fixo"
 
@@ -2355,6 +2388,9 @@ msgstr "VHD de tamanho dinâmico"
 
 msgid "Differencing VHD"
 msgstr "VHD diferencial"
+
+msgid "QCOW2 images"
+msgstr "Imagens QCOW2"
 
 msgid "(N/A)"
 msgstr "(N/D)"
@@ -2927,7 +2963,7 @@ msgid "Output Gain"
 msgstr "Ganho de saída"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Pasta de ROM"
 
 msgid "Chorus"
 msgstr "Coro"

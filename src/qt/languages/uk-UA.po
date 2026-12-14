@@ -469,6 +469,12 @@ msgstr "Знову завантажити попередній образ"
 msgid "Mount &folder…"
 msgstr "Змонтувати &теку…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Параметри"
 
@@ -1762,11 +1768,32 @@ msgstr "Більше не показувати це повідомлення"
 msgid "CD-ROM images"
 msgstr "Образи CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "Новий образ &CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Новий образ CD-&RW…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "Образ CD-RW"
@@ -1779,6 +1806,9 @@ msgstr "Образи формату Aaru"
 
 msgid "Unable to create image"
 msgstr "Не вдалося створити образ"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
@@ -2428,6 +2458,9 @@ msgstr "Образ HDI"
 msgid "HDX image"
 msgstr "Образ HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD фіксованого розміру"
 
@@ -2436,6 +2469,9 @@ msgstr "VHD динамічного розміру"
 
 msgid "Differencing VHD"
 msgstr "Диференційований образ VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Ні)"
