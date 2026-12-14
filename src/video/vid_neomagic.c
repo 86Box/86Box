@@ -29,7 +29,9 @@
 #include <86box/plat.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
+#include <86box/i2c.h>
 #include <86box/video.h>
+#include <86box/vid_ddc.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #ifdef ENABLE_NEOMAGIC_LOG
@@ -42,6 +44,14 @@
 #define NM2093_APERTURE_SIZE            0x400000
 #define NM2093_ADDRESS_MASK             0x1fffffu
 #define NM2093_SENSE_LEVEL              0x2a
+
+/* GRa1 DDC bits, from the VBE 4F15h code in both VBIOSes. */
+#define NM_DDC_SCL_OUT                  0x01
+#define NM_DDC_SCL_IN                   0x02
+#define NM_DDC_SDA_OUT                  0x04
+#define NM_DDC_SDA_IN                   0x08
+#define NM_DDC_SDA_ENABLE               0x10
+#define NM_DDC_SCL_ENABLE               0x20
 
 #define NM_BLT_CONTROL                  0x04
 #define NM_BLT_KEY                      0x08
@@ -129,7 +139,10 @@ typedef struct neomagic_t {
     mem_mapping_t linear_mapping;
     mem_mapping_t mmio_mapping;
     pc_timer_t    gr_a1_timer;
+    void         *i2c;
+    void         *ddc;
     uint8_t       gr_a1_clock;
+    uint8_t       panel_id;
     uint8_t       gr[256];
     uint8_t       pci_slot;
     uint8_t       pci_command;
@@ -188,6 +201,22 @@ neomagic_gr_a1_tick(void *priv)
     /* Provisional half-cycle from the 380D mode 03h measurements. */
     dev->gr_a1_clock ^= 0x80;
     timer_advance_u64(&dev->gr_a1_timer, (TIMER_USEC * 15625) / 1024);
+}
+
+/*
+ * DDC through GRa1. Both VBIOSes drive SCL with bit 0 and SDA with bit 2,
+ * and read them back on bits 1 and 3. They set bit 4 to drive SDA and
+ * clear it to let the monitor answer, and always keep bit 5 set; treating
+ * bit 5 as the matching SCL enable is inferred. A line that is not driven
+ * low floats high.
+ */
+static void
+neomagic_ddc_update(neomagic_t *dev)
+{
+    const uint8_t val = dev->gr[0xa1];
+
+    i2c_gpio_set(dev->i2c, !(val & NM_DDC_SCL_ENABLE) || (val & NM_DDC_SCL_OUT),
+                 !(val & NM_DDC_SDA_ENABLE) || (val & NM_DDC_SDA_OUT));
 }
 
 static void
@@ -1124,9 +1153,13 @@ neomagic_in(uint16_t addr, void *priv)
             value = dev->gr[9];
         else if (dev->gr[9] != 0x26)
             value = 0xff;
-        else if (index == 0xa1)
-            value = (dev->gr[0xa1] & 0x7f) | dev->gr_a1_clock;
-        else
+        else if (index == 0xa1) {
+            value = (dev->gr[0xa1] & ~(0x80 | NM_DDC_SCL_IN | NM_DDC_SDA_IN)) | dev->gr_a1_clock;
+            if (i2c_gpio_get_scl(dev->i2c))
+                value |= NM_DDC_SCL_IN;
+            if (i2c_gpio_get_sda(dev->i2c))
+                value |= NM_DDC_SDA_IN;
+        } else
             value = dev->gr[index];
         if (index != 0xa1) {
             neomagic_log("NM2093 %04x:%08x GR%02x -> %02x (lock %02x)\n",
@@ -1139,6 +1172,19 @@ neomagic_in(uint16_t addr, void *priv)
     if (addr == 0x3d5) {
         if (svga->crtcreg == 0x1a && dev->gr[9] == 0x26)
             return 0x43;
+        /*
+         * Panel ID straps on bits 2-0 while GR17 bit 3 is set: the IBM VBIOS
+         * reads them when the system BIOS does not answer INT 15h 5F40h.
+         */
+        if (svga->crtcreg == 0x2e && dev->gr[9] == 0x26 && (dev->gr[0x17] & 0x08))
+            return (svga->crtc[0x2e] & ~0x07) | dev->panel_id;
+        /*
+         * Bit 1: the panel power-down sequence has finished. The IBM VBIOS
+         * requests it with GR1C bit 3 and waits for this bit before powering
+         * the panel up or down again. Inferred; the sequence takes no time.
+         */
+        if (svga->crtcreg == 0x25 && dev->gr[9] == 0x26)
+            return (svga->crtc[0x25] & ~0x02) | ((dev->gr[0x1c] & 0x08) ? 0x02 : 0x00);
         return svga->crtc[svga->crtcreg];
     }
     return svga_in(addr, svga);
@@ -1178,6 +1224,15 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
             }
             if (index == 0x11)
                 neomagic_mapping(dev);
+            if (index == 0xa1)
+                neomagic_ddc_update(dev);
+            /*
+             * Power states from the IBM VBIOS VBE 4F10h code: standby writes
+             * bit 4, suspend bit 5, off both, which matches the usual DPMS
+             * horizontal and vertical sync disables (inferred).
+             */
+            if (index == 0x1a)
+                svga->dpms = !!(val & 0x30);
             if (index == 0x15)
                 svga->read_bank = svga->write_bank = (uint32_t) val << 14;
             if (index >= 0xb0 && index <= 0xc7) {
@@ -1329,6 +1384,8 @@ neomagic_reset(void *priv)
 
     svga->read_bank = svga->write_bank = 0;
     svga->overlay.ena                  = 0;
+    svga->dpms                         = 0;
+    neomagic_ddc_update(dev);
     neomagic_cursor_update(dev);
     neomagic_io(dev);
     neomagic_mapping(dev);
@@ -1372,6 +1429,9 @@ neomagic_init(const device_t *info)
                     neomagic_mmio_write, neomagic_mmio_writew, neomagic_mmio_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
     timer_add(&dev->gr_a1_timer, neomagic_gr_a1_tick, dev, 0);
     timer_set_delay_u64(&dev->gr_a1_timer, (TIMER_USEC * 15625) / 1024);
+    dev->i2c      = i2c_gpio_init("ddc_neomagic");
+    dev->ddc      = ddc_init(i2c_gpio_get_bus(dev->i2c));
+    dev->panel_id = device_get_config_int("panel") & 0x07;
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
     neomagic_reset(dev);
     return dev;
@@ -1382,6 +1442,8 @@ neomagic_close(void *priv)
 {
     neomagic_t *dev = priv;
     timer_disable(&dev->gr_a1_timer);
+    ddc_close(dev->ddc);
+    i2c_gpio_close(dev->i2c);
     svga_close(&dev->svga);
     free(dev->rom.rom);
     free(dev);
@@ -1420,6 +1482,28 @@ static const device_config_t neomagic_config[] = {
                       .size          = 0xa000,
                       .files         = { NM2093_CFM31_ROM } },
           { .files_no = 0 } } },
+    /* Panel ID straps; the names are those in the IBM VBIOS panel table. */
+    {
+        .name           = "panel",
+        .description    = "Panel ID",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "0: 36-bit XGA TFT",         .value = 0 },
+            { .description = "1: XGA DSTN",               .value = 1 },
+            { .description = "2: Color 18-bit SVGA TFT",  .value = 2 },
+            { .description = "3: SVGA DSTN 120/170Hz",    .value = 3 },
+            { .description = "4: Color 16-bit VGA DSTN",  .value = 4 },
+            { .description = "5: Color 18-bit VGA TFT",   .value = 5 },
+            { .description = "6: Color 18-bit SVGA TFT",  .value = 6 },
+            { .description = "7: Color 16-bit SVGA DSTN", .value = 7 },
+            { .description = "" }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 

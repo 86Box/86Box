@@ -100,6 +100,8 @@ def main():
     parser.add_argument("--default-video-bios", action="store_true",
                         help="Leave VBIOS unconfigured to test automatic selection")
     parser.add_argument("--work-dir", type=Path, help="Parent for small temporary test files")
+    parser.add_argument("--panel", type=int, choices=range(8),
+                        help="Panel ID strap to configure (default: leave unconfigured, ID 0)")
     parser.add_argument("--transfer-stream", type=Path, help="Optional observed 48x18 RGB565 transfer data")
     parser.add_argument("--invalid-blit", choices=("control", "bounds", "windows-bounds", "source-bounds", "reverse-underflow",
         "pattern-bounds", "pattern-overlap", "pattern-pitch",
@@ -194,9 +196,13 @@ fdd_01_type = 35_2hd
 fdd_01_fn = vga.img
 fdd_02_type = none
 """)
-        if not args.default_video_bios:
+        if not args.default_video_bios or args.panel is not None:
             with (root / "86box.cfg").open("a") as config:
-                config.write(f"\n[NeoMagic MagicGraph 128ZV #1]\nbios = {args.video_bios}\n")
+                config.write("\n[NeoMagic MagicGraph 128ZV #1]\n")
+                if not args.default_video_bios:
+                    config.write(f"bios = {args.video_bios}\n")
+                if args.panel is not None:
+                    config.write(f"panel = {args.panel}\n")
         endpoint = root / "control.sock"
         command = [str(args.emulator.resolve()), "-N", "-P", str(root),
                    "-O", str(root / "global.cfg"), "-R", str(root / "roms"),
@@ -616,7 +622,74 @@ fdd_02_type = none
                     request(f"iow 0x3ce 1 {index}")
                     return request("ior 0x3cf 1")["values"][0]
 
+                def read_cr(index):
+                    request(f"iow 0x3d4 1 {index}")
+                    return request("ior 0x3d5 1")["values"][0]
+
                 out("0x3ce", "0x2609")
+                # Panel width in GR20 bits 4:3, as the VBIOS chose it from the
+                # panel ID (IBM: CR2E straps; Panasonic: always ID 6).
+                panel = args.panel or 0
+                panel_id = panel if args.video_bios == "380d" else 6
+                expected_width = {0: 2, 1: 2, 4: 0, 5: 0}.get(panel_id, 1)
+                assert (read_gr(0x20) >> 3) & 3 == expected_width, hex(read_gr(0x20))
+                # The straps read on CR2E bits 2:0 only while GR17 bit 3 is set.
+                gr17 = read_gr(0x17)
+                out("0x3ce", f"0x{gr17 | 0x08:02x}17")
+                assert read_cr(0x2e) & 7 == panel
+                out("0x3ce", f"0x{gr17 & ~0x08 & 0xff:02x}17")
+                # Panel power-down status (CR25 bit 1) follows GR1C bit 3.
+                gr1c = read_gr(0x1c)
+                out("0x3ce", f"0x{gr1c | 0x08:02x}1c")
+                assert read_cr(0x25) & 2
+                out("0x3ce", f"0x{gr1c & ~0x08 & 0xff:02x}1c")
+                assert not read_cr(0x25) & 2
+                out("0x3ce", f"0x{gr1c:02x}1c")
+
+                # DDC: read the start of the EDID through GRa1 (bit 0 SCL,
+                # bit 2 SDA, bit 4 SDA drive, bit 5 SCL drive; inputs 1 and 3).
+                def ddc(scl, sda):
+                    out("0x3ce", f"0x{0x20 | 0x10 | scl | (sda << 2):02x}a1")
+
+                def ddc_sda_in():
+                    return (read_gr(0xa1) >> 3) & 1
+
+                def ddc_byte(value):
+                    for bit in range(7, -1, -1):
+                        ddc(0, (value >> bit) & 1)
+                        ddc(1, (value >> bit) & 1)
+                    out("0x3ce", "0x20a1")
+                    out("0x3ce", "0x21a1")
+                    ack = not ddc_sda_in()
+                    out("0x3ce", "0x20a1")
+                    return ack
+
+                def ddc_read(last):
+                    value = 0
+                    for _ in range(8):
+                        out("0x3ce", "0x20a1")
+                        out("0x3ce", "0x21a1")
+                        value = (value << 1) | ddc_sda_in()
+                    out("0x3ce", "0x20a1")
+                    ddc(0, 1 if last else 0)
+                    ddc(1, 1 if last else 0)
+                    ddc(0, 1 if last else 0)
+                    return value
+
+                ddc(1, 1)
+                ddc(1, 0)
+                assert ddc_byte(0xa0)
+                assert ddc_byte(0x00)
+                ddc(0, 1)
+                ddc(1, 1)
+                ddc(1, 0)
+                assert ddc_byte(0xa1)
+                header = bytes(ddc_read(i == 7) for i in range(8))
+                ddc(0, 0)
+                ddc(1, 0)
+                ddc(1, 1)
+                assert header == bytes.fromhex("00ffffffffffff00"), header.hex()
+
                 out("0x3ce", "0x5a20")
                 assert read_gr(0x20) == 0x5a
                 out("0x3ce", "0x0009")
@@ -626,7 +699,8 @@ fdd_02_type = none
                 assert read_gr(0x20) == 0x5a
                 out("0x3ce", "0x35a1")
                 clock = read_gr(0xa1)
-                assert clock & 0x7f == 0x35
+                # Idle DDC lines read high on bits 1 and 3, as on the 380D (3fh).
+                assert clock & 0x7f == 0x3f
                 assert read_gr(0xa1) == clock
                 out("0x3ce", "0xb5a1")
                 assert read_gr(0xa1) == clock
@@ -640,7 +714,7 @@ fdd_02_type = none
                 cycles = int.from_bytes(bytes.fromhex(request("memr 0x534 4")["data"]), "little")
                 expected = cycles * 65536 / 133333333
                 assert abs(transitions - expected) <= 4, (transitions, cycles, expected)
-                assert read_gr(0xa1) & 0x7f == 0x35
+                assert read_gr(0xa1) & 0x7f == 0x3f
                 out("0x3ce", "0x0500")
                 out("0x3ce", "0x6090")
                 assert read_gr(0x00) == 0x05
