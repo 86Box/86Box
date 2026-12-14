@@ -627,6 +627,29 @@ index_file_close(track_index_t *idx)
 
 /* Internal functions. */
 
+/*
+   Sector sizes a track may be stored with. Reads go into buffers of 2448
+   bytes (and a cooked data sector gets up to 24 header bytes in front), so
+   a size taken from an image file must be one of these.
+ */
+static int
+image_sector_size_valid(const uint32_t sector_size)
+{
+    switch (sector_size) {
+        case COOKED_SECTOR_SIZE:
+        case 2324:
+        case 2328:
+        case 2332:
+        case 2336:
+        case RAW_SECTOR_SIZE:
+        case 2368:
+        case 2448:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Absolute frame just past the last index of a track that has any sectors. */
 static uint64_t
 image_track_end(const track_t *ct)
@@ -1797,6 +1820,9 @@ nrg_parse_dao(nrg_t *nrg, const uint8_t *data, const uint32_t size, const int v2
 
         if (trk.sector_size == 0)
             trk.sector_size = nrg_mode_sector_size(trk.mode);
+
+        if (!image_sector_size_valid(trk.sector_size))
+            return 0;
 
         if ((index1 < index0) || (end < index1))
             return 0;
@@ -4224,8 +4250,8 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
             }
             img->has_dstruct = 1;
 
-            if (((img->dstruct.layers[0].f0[2] & 0x60) >> 4) == 0x01) {
-                fseek(fp, mds_hdr.disc_struct_offs, SEEK_SET);
+            /* PFI byte 2, bits 6-5: number of layers minus one. The second layer follows the first. */
+            if (((img->dstruct.layers[0].f0[2] & 0x60) >> 5) == 0x01) {
                 if (fread(&(img->dstruct.layers[1]), 1, sizeof(layer_t), fp) != sizeof(layer_t)) {
                     if (fp != NULL)
                         fclose(fp);
@@ -4482,6 +4508,14 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
             if ((mds_trk_block.point >= 1) && (mds_trk_block.point <= 99)) {
                 if (tf == NULL) {
                     image_log(img->log, "Track %02X has no track file\n", mds_trk_block.point);
+                    if (fp != NULL)
+                        fclose(fp);
+                    return 0;
+                }
+
+                if (!image_sector_size_valid(ct->sector_size)) {
+                    image_log(img->log, "Track %02X has an invalid sector size of %i bytes\n",
+                              mds_trk_block.point, ct->sector_size);
                     if (fp != NULL)
                         fclose(fp);
                     return 0;
@@ -4922,7 +4956,7 @@ image_read_dvd_structure(const void *local, const uint8_t layer, const uint8_t f
     const cd_image_t *img = (const cd_image_t *) local;
     int               ret = 0;
 
-    if ((img->has_dstruct > 0) && ((layer + 1) > img->has_dstruct)) {
+    if (layer < img->has_dstruct) {
         switch (format) {
             case 0x00: /* Physical Format Information (PFI). */
                 memcpy(buffer + 4, img->dstruct.layers[layer].f0, 2048);

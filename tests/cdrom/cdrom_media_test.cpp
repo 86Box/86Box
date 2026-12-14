@@ -538,6 +538,28 @@ TEST_F(MediaTest, WriteSpeedFollowsTheDisc)
     insert(kCdRw);
     EXPECT_EQ(cdrom_get_active_write_speed(drv), 52);
 }
+
+/* A guest may ask for the 4-byte header alone; the whole structure is still built. */
+TEST_F(MediaTest, ReadDvdStructureWithShortAllocation)
+{
+    attach("86dvd");
+    insert(kDvd);
+
+    const uint8_t cdb[12] = { 0xad, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x04, 0, 0 };
+
+    /* The second try is past the UNIT ATTENTION of the new disc. */
+    for (int i = 0; i < 2; i++) {
+        scsi_devices[0][0].buffer_length = -1;
+        scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+        if (dev->packet_status != PHASE_ERROR)
+            break;
+    }
+    ASSERT_NE(dev->packet_status, PHASE_ERROR);
+    ASSERT_NE(dev->buffer, nullptr);
+    EXPECT_GE(dev->buffer_sz, 2048u + 4u);
+    EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], 2048 + 2);
+    EXPECT_EQ(dev->buffer[4], 0x01); /* DVD-ROM, part version 1. */
+}
 } // namespace
 
 /* What the CD-ROM and SCSI code needs from the rest of the emulator. */
