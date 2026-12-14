@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:31+0000\n"
+"PO-Revision-Date: 2026-12-14 14:34+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5963,31 +5963,31 @@ msgid "Resolution (Bit Pad Two / MM)"
 msgstr "Ανάλυση (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Κωδικός εξόδου δρομέα (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Έξοδος A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Έξοδος Β"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Λειτουργία κατασκευής"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Ανακατεύθυνση κονσόλας σε COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Ενεργοποίηση εγγραφής flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Μειωμένη συχνότητα ρολογιού"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Βραχυκυκλωτήρας χρήστη"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Αρχικοποίηση χώρου αποθήκευσης διαμόρφωσης EISA"
 
 msgid "External cache"
 msgstr ""
