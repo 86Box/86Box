@@ -2939,6 +2939,13 @@ fdd_02_type = none
                     fill_area(size, height)
                     blt(0x70000000 | (depth & 0x300), area + size, extent, pitch=(800 * size) << 16)
                     check(size, height, lambda row, col, old: 0)
+                    # NT 4 (IBM 3.34, 24 bpp) copies one linear row with a zero
+                    # source pitch, which a single row never uses.
+                    request(f"memw {0xd0000000 + source_at:#x} {pixels(texels, size).hex()}")
+                    fill_area(size, 1)
+                    blt(0x700c0000 | (depth & 0x300), area + size, (1 << 16) | width, src=source_at,
+                        pitch=(800 * size) << 16)
+                    check(size, 1, lambda row, col, old: texels[col])
                     # A linear pattern's row is bits 20-22 (bit 23 is ignored) and its
                     # column follows the address, whatever the pitch. Physical 380D
                     # for 8bpp monochrome; 16bpp is inferred.
