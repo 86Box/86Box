@@ -2899,6 +2899,9 @@ msgstr ""
 msgid "Output Gain"
 msgstr ""
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr ""
 

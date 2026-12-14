@@ -2917,6 +2917,9 @@ msgstr "Sortida del rellotge MIDI"
 msgid "Output Gain"
 msgstr "Guany de la sortida"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Cor"
 

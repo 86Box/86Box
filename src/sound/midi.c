@@ -116,6 +116,7 @@ static const MIDI_OUT_DEVICE midi_out_devices[] = {
     { &opl4_midi_device     },
 #ifdef USE_SOUNDCANVAS
     { &soundcanvas_device   },
+    { &emu88_device         },
 #endif /* USE_SOUNDCANVAS */
 #ifdef USE_RTMIDI
     { &rtmidi_output_device },

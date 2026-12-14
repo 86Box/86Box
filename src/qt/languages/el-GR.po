@@ -3011,6 +3011,9 @@ msgstr "MIDI Clockout"
 msgid "Output Gain"
 msgstr "Ενίσχυση Έντασης"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 

@@ -2926,6 +2926,9 @@ msgstr "Taktovit MIDI"
 msgid "Output Gain"
 msgstr "Pojačavanje izlaza"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Zbor"
 

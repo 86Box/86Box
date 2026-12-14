@@ -2982,6 +2982,9 @@ msgstr "미디 클럭 출력"
 msgid "Output Gain"
 msgstr "출력 게인"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "코러스"
 

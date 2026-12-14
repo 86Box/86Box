@@ -2914,6 +2914,9 @@ msgstr "MIDIクロックの出力"
 msgid "Output Gain"
 msgstr "出力ゲイン"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "コーラス"
 

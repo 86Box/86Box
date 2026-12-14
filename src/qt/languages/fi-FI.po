@@ -2921,6 +2921,9 @@ msgstr "MIDI-kellon ulostulo"
 msgid "Output Gain"
 msgstr "Lähtötaso"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 

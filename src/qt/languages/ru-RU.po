@@ -2960,6 +2960,9 @@ msgstr "MIDI Clockout"
 msgid "Output Gain"
 msgstr "Усиление выхода"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Хорус"
 

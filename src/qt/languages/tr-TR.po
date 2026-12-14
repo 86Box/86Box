@@ -3028,6 +3028,9 @@ msgstr "MIDI Saat Çıkışı"
 msgid "Output Gain"
 msgstr "Çıkış Sesi Artışı"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Koro"
 

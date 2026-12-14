@@ -2918,6 +2918,9 @@ msgstr "MIDI-klokkeutgang"
 msgid "Output Gain"
 msgstr "Utgangsforsterkning"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Chorus"
 
