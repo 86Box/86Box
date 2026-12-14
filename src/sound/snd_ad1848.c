@@ -1510,6 +1510,28 @@ ad1848_line_gain(void *priv, double *l, double *r)
     ad1848_get_input_gain(ad1848, ad1848->line_reg, l, r);
 }
 
+/* Sets the FM volume of a Crystal chip from its other register set (the
+   SBPro mixer): as a write to I18/I19, the LINE input the external FM comes
+   in on, or with internal FM to X6/X7. channel: 0 = left, 1 = right. */
+void
+ad1848_set_fm_volume(ad1848_t *ad1848, int channel, uint8_t val, int internal)
+{
+    int vol;
+
+    if (internal) {
+        ad1848->xregs[6 | channel] = val;
+        vol                        = (val & 0x80) ? 0 : ad1848_vols_7bits[val & 0x3f];
+    } else {
+        ad1848->regs[18 | channel] = val;
+        vol                        = (val & 0x80) ? 0 : (int) ad1848_vols_5bits_aux_gain[val & 0x1f];
+    }
+
+    if (channel)
+        ad1848->fm_vol_r = vol;
+    else
+        ad1848->fm_vol_l = vol;
+}
+
 void
 ad1848_filter_channel(void *priv, int channel, double *out_l, double *out_r)
 {
@@ -1659,7 +1681,7 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
         ad1848->regs[29]                    = 0x80;
     } else if (type >= AD1848_TYPE_CS4232) {
         ad1848->regs[16] = ad1848->regs[17] = 0;
-        ad1848->regs[18] = ad1848->regs[19] = 0;
+        ad1848->regs[18] = ad1848->regs[19] = 0x88; /* LINE volume: 0 dB, muted (CS4232 and CS4235 data sheets) */
         ad1848->regs[20] = ad1848->regs[21] = 0;
         ad1848->regs[22] = ad1848->regs[23] = 0;
         ad1848->regs[24]                    = 0;
