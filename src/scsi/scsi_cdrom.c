@@ -5672,7 +5672,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 if (max_len == 96)
                     idx = 96;
                 else
-                    idx =  cdrom_get_inquiry_len(dev->drv->bus_type);
+                    idx = cdrom_get_inquiry_len(dev->drv->type);
 
                 dev->buffer[4] = idx - 5;
             }
