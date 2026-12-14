@@ -41,6 +41,7 @@ if(BUILD_TESTING)
         ../../src/cdrom/cdrom.c
         ../../src/cdrom/cdrom_table.c
         ../../src/scsi/scsi_cdrom.c
+        ../../src/scsi/scsi_pd.c
         ../../src/utils/crc.c
         ../../src/utils/crc32.c
     )

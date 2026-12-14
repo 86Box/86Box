@@ -89,6 +89,11 @@ typedef struct scsi_cdrom_t {
     /* Not in the common block: a disc swapped for another, see scsi_cdrom_swap_in_progress(). */
     uint64_t           transition_start;
     int                swap_hold;
+
+    /* Phase-change Dual (PD) LUN state (kept after scsi_common_t prefix). */
+    void *             pd;
+    uint8_t            active_lun;
+    uint8_t            cd_prevent;
 } scsi_cdrom_t;
 #endif
 

@@ -162,6 +162,16 @@ TEST(DriveTableTest, WriteSpeedIsTheFasterCdOne)
     EXPECT_EQ(cdrom_get_write_speed(typeOf("philips_2000")), 2);
 }
 
+TEST(DriveTableTest, PdDrives)
+{
+    const std::set<std::string> pd = { "86pd", "compaq_pd1", "matshita_lf1000", "matshita_lf1195c", "teac_pd518e" };
+
+    for (const int t : allTypes())
+        EXPECT_EQ(!!cdrom_is_pd(t), pd.count(cdrom_get_internal_name(t)) != 0) << cdrom_get_internal_name(t);
+    EXPECT_FALSE(cdrom_is_writable(typeOf("86pd")));
+    EXPECT_FALSE(cdrom_is_dvd(typeOf("86pd")));
+}
+
 TEST(DriveTableTest, WriterKinds)
 {
     EXPECT_TRUE(cdrom_is_cdr(typeOf("86cdr")));
@@ -548,6 +558,8 @@ void log_close(void *) {}
 void log_fatal(void *, const char *, ...) { std::abort(); }
 void *log_open(const char *) { return nullptr; }
 FILE *plat_fopen(const char *path, const char *mode) { return std::fopen(path, mode); }
+FILE *plat_fopen64(const char *path, const char *mode) { return std::fopen(path, mode); }
+char *path_get_extension(char *s) { char *dot = std::strrchr(s, '.'); return (dot != nullptr) ? (dot + 1) : (s + std::strlen(s)); }
 void ui_sb_update_icon(int, int) {}
 void ui_sb_update_icon_write(int, int) {}
 }

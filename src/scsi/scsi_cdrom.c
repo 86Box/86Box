@@ -37,6 +37,7 @@
 #include <86box/hdc_ide.h>
 #include <86box/hdd.h>
 #include <86box/scsi_cdrom.h>
+#include <86box/scsi_pd.h>
 #include <86box/ui.h>
 
 #define IDE_ATAPI_IS_EARLY             id->sc->pad0
@@ -1157,6 +1158,11 @@ scsi_cdrom_bus_master_error(scsi_common_t *sc)
 {
     scsi_cdrom_t *dev = (scsi_cdrom_t *) sc;
 
+    if ((dev->pd != NULL) && (dev->active_lun != PD_ROLE_CD)) {
+        scsi_pd_bus_master_error(dev);
+        return;
+    }
+
     scsi_cdrom_log(dev->log, "Bus master error\n");
     scsi_cdrom_buf_free(dev);
     scsi_cdrom_sense_key = scsi_cdrom_asc = scsi_cdrom_ascq = 0;
@@ -1789,8 +1795,8 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
 {
     int       ready;
 
-    if ((cdb[0] != GPCMD_REQUEST_SENSE) && (dev->cur_lun == SCSI_LUN_USE_CDB) &&
-        (cdb[1] & 0xe0)) {
+    if ((dev->pd == NULL) && (cdb[0] != GPCMD_REQUEST_SENSE) &&
+        (dev->cur_lun == SCSI_LUN_USE_CDB) && (cdb[1] & 0xe0)) {
         scsi_cdrom_log(dev->log, "Attempting to execute a unknown command targeted "
                        "at SCSI LUN %i\n", ((dev->tf->request_length >> 5) & 7));
         scsi_cdrom_invalid_lun(dev, cdb[1] >> 5);
@@ -2012,6 +2018,10 @@ scsi_cdrom_reset(scsi_common_t *sc)
         dev->drv->cached_sector = -1;
         dev->drv->subc_sector   = -1;
         dev->toc_cached         = 0;
+        dev->active_lun         = PD_ROLE_CD;
+        dev->cd_prevent         = 0;
+        if (dev->pd != NULL)
+            scsi_pd_reset(dev->pd);
     }
 }
 
@@ -2062,6 +2072,11 @@ void
 scsi_cdrom_request_sense_for_scsi(scsi_common_t *sc, uint8_t *buffer, uint8_t alloc_length)
 {
     scsi_cdrom_t *dev                = (scsi_cdrom_t *) sc;
+
+    if ((dev->pd != NULL) && (dev->active_lun != PD_ROLE_CD)) {
+        scsi_pd_request_sense_for_scsi(dev, buffer, alloc_length);
+        return;
+    }
 
     if (((dev->drv->cd_status == CD_STATUS_EMPTY) ||
          (dev->drv->cd_status == CD_STATUS_DVD_REJECTED)) && dev->unit_attention) {
@@ -4113,6 +4128,20 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
 
     memcpy(dev->current_cdb, cdb, 12);
 
+    if (dev->pd != NULL) {
+        int role = scsi_pd_resolve_role(dev, cdb);
+        /* Remember the LUN so the data phases and autosense go to it. */
+        dev->active_lun = (uint8_t) role;
+        if (role == PD_ROLE_PD) {
+            scsi_pd_command(dev, cdb, BufLen);
+            return;
+        }
+        if (role == PD_ROLE_INVALID) {
+            scsi_pd_handle_invalid_lun(dev, cdb, BufLen);
+            return;
+        }
+    }
+
 #if ENABLE_SCSI_CDROM_LOG == 2
         scsi_cdrom_log(dev->log, "Command 0x%02X, Sense Key %02X, Asc %02X, Ascq %02X, "
                        "Unit attention: %i\n", cdb[0], scsi_cdrom_sense_key, scsi_cdrom_asc,
@@ -5515,6 +5544,13 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     scsi_cdrom_cache_toc(dev);
                     break;
                 case 2: /* Eject the disc if possible. */
+                    if ((dev->pd != NULL) && (dev->cd_prevent || scsi_pd_is_prevented(dev->pd))) {
+                        scsi_cdrom_sense_key = SENSE_ILLEGAL_REQUEST;
+                        scsi_cdrom_asc       = 0x53;
+                        scsi_cdrom_ascq      = 0x02;
+                        scsi_cdrom_cmd_error(dev);
+                        return;
+                    }
                     scsi_cdrom_stop(sc);
                     cdrom_eject(dev->id);
                     dev->toc_cached = 0;
@@ -5543,7 +5579,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 preamble_len = 4;
                 size_idx     = 3;
 
-                if ((cdb[1] & 0xe0) || ((dev->cur_lun > 0x00) && (dev->cur_lun < 0xff)))
+                if ((dev->pd == NULL) && ((cdb[1] & 0xe0) || ((dev->cur_lun > 0x00) && (dev->cur_lun < 0xff))))
                     dev->buffer[idx++] = 0x7f;    /* No physical device on this LUN */
                 else
                     dev->buffer[idx++] = 0x05;    /* CD-ROM */
@@ -5603,7 +5639,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 size_idx     = 4;
 
                 memset(dev->buffer, 0, 8);
-                if ((cdb[1] & 0xe0) || ((dev->cur_lun > 0x00) && (dev->cur_lun < 0xff)))
+                if ((dev->pd == NULL) && ((cdb[1] & 0xe0) || ((dev->cur_lun > 0x00) && (dev->cur_lun < 0xff))))
                     dev->buffer[0] = 0x7f;    /* No physical device on this LUN */
                 else
                     dev->buffer[0] = 0x05;    /* CD-ROM */
@@ -5665,8 +5701,12 @@ atapi_out:
                 scsi_cdrom_illegal_opcode(dev, dev->current_cdb[0]);
                 break;
             }
-            fallthrough;
+            scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_cdrom_command_complete(dev);
+            break;
+
         case GPCMD_PREVENT_REMOVAL:
+            dev->cd_prevent = cdb[4] & 0x01;
             scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
             scsi_cdrom_command_complete(dev);
             break;
@@ -5917,6 +5957,11 @@ scsi_cdrom_command_stop(scsi_common_t *sc)
 {
     scsi_cdrom_t *dev = (scsi_cdrom_t *) sc;
 
+    if ((dev->pd != NULL) && (dev->active_lun != PD_ROLE_CD)) {
+        scsi_pd_command_stop(dev);
+        return;
+    }
+
     scsi_cdrom_command_complete(dev);
     scsi_cdrom_buf_free(dev);
 }
@@ -6102,6 +6147,9 @@ scsi_cdrom_phase_data_out(scsi_common_t *sc)
     uint8_t       old_val;
     uint8_t       ch;
     int           ret;
+
+    if ((dev->pd != NULL) && (dev->active_lun != PD_ROLE_CD))
+        return scsi_pd_phase_data_out(dev);
 
     switch (dev->current_cdb[0]) {
         case GPCMD_MODE_SELECT_6:
@@ -6321,6 +6369,11 @@ scsi_cdrom_close(void *priv)
     scsi_cdrom_t *dev = (scsi_cdrom_t *) priv;
 
     if (dev != NULL) {
+        if (dev->pd != NULL) {
+            scsi_pd_close(dev->pd);
+            dev->pd = NULL;
+        }
+
         if (dev->tf != NULL)
             free(dev->tf);
 
@@ -6574,7 +6627,7 @@ scsi_cdrom_drive_reset(const int c)
             dev->ms_page_flags         = scsi_cdrom_ms_page_flags_sony_scsi;
             dev->ms_pages_default      = scsi_cdrom_ms_pages_default_sony_scsi;
             dev->ms_pages_changeable   = scsi_cdrom_ms_pages_changeable_sony_scsi;
-        } else if (!strcmp(vendor, "MATSHITA"))
+        } else if (!strcmp(vendor, "MATSHITA") && !cdrom_is_pd(dev->drv->type))
             dev->ven_cmd               = scsi_cdrom_command_matsushita;
         else if (!strcmp(vendor, "NEC")) {
             dev->ven_cmd               = scsi_cdrom_command_nec;
@@ -6677,6 +6730,12 @@ scsi_cdrom_drive_reset(const int c)
                        c, cdrom[c].ide_channel);
     }
 
-    if (valid)
+    if (valid) {
+        if (cdrom_is_pd(drv->type)) {
+            dev->pd = scsi_pd_init(dev);
+            if (drv->bus_type == CDROM_BUS_SCSI)
+                scsi_devices[scsi_bus][scsi_id].lun_mask = drv->pd_one_lun ? 0x01 : 0x03;
+        }
         scsi_cdrom_init(dev);
+    }
 }

@@ -158,6 +158,13 @@ enum {
     CDROM_MEDIA_COUNT
 };
 
+/** @name PD drive slot contents
+ * @{ */
+#define CDROM_PD_SLOT_EMPTY         0
+#define CDROM_PD_SLOT_CD            1
+#define CDROM_PD_SLOT_PD            2
+/** @} */
+
 /** @brief A drive's speeds for one disc type: 0 if not supported, -1 if the user picks it. */
 typedef struct cdrom_media_speed_t {
     int8_t read;
@@ -182,6 +189,7 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_vendor;
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
+    const int     pd;    /**< A PD (Phase-change Dual) drive: PD cartridges on a second LUN. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
@@ -408,6 +416,11 @@ typedef struct cdrom {
 
     double            dpm_angle;     /* DPM angle in turns under the head at dpm_time, < 0 = unknown. */
     double            dpm_time;      /* Emulated time in us of the last DPM seek. */
+
+    uint8_t           pd_slot;         /* CDROM_PD_SLOT_EMPTY / CD / PD */
+    uint8_t           pd_one_lun;      /* 0 = TWO-LUN (default), 1 = ONE-LUN ("DOS mode") */
+    uint8_t           pd_lun_1f_quirk; /* 0 = clean 0x7F on LUNs 2-7, 1 = LF-1195C 0x1F quirk */
+    uint8_t           pd_wp;           /* 1 = PD cartridge write-protected */
 } cdrom_t;
 
 extern cdrom_t cdrom[CDROM_NUM];
@@ -442,6 +455,7 @@ extern int             cdrom_is_cdr(const int type);
 extern int             cdrom_is_cdrw(const int type);
 extern int             cdrom_is_writable(const int type);
 extern int             cdrom_is_dvdram(const int type);
+extern int             cdrom_is_pd(const int type);
 extern int             cdrom_is_generic(const int type);
 extern int             cdrom_is_caddy(const int type);
 extern int             cdrom_get_speed(const int type);
@@ -597,6 +611,8 @@ extern int             cdrom_is_blank(const cdrom_t *dev);
 extern int             cdrom_create_dvdram(const char *fn, const uint32_t blocks);
 /* Non-zero if the image is a DVD-RAM disc kept in a hard disk image format. */
 extern int             cdrom_image_is_dvdram(const char *fn);
+extern int             cdrom_image_is_pd(const char *fn);
+extern int             cdrom_create_pd(const char *fn, const uint32_t sectors);
 
 extern void            cdrom_compute_ecc_block(cdrom_t *dev, uint8_t *parity, const uint8_t *data,
                                                uint32_t major_count, uint32_t minor_count,

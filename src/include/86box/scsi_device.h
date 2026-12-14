@@ -480,6 +480,7 @@ typedef struct scsi_device_t {
 
     uint8_t            status;
     uint8_t            phase;
+    uint8_t            lun_mask;
 
     uint16_t           type;
 
@@ -550,6 +551,8 @@ extern void     scsi_device_request_sense(scsi_device_t *dev, uint8_t *buffer,
                                           uint8_t alloc_length);
 extern void     scsi_device_reset(scsi_device_t *dev);
 extern int      scsi_device_present(scsi_device_t *dev);
+extern uint8_t  scsi_device_lun_mask(scsi_device_t *dev);
+extern int      scsi_device_lun_present(scsi_device_t *dev, uint8_t lun);
 extern int      scsi_device_valid(scsi_device_t *dev);
 extern int      scsi_device_cdb_length(scsi_device_t *dev);
 extern void     scsi_device_command_phase0(scsi_device_t *dev, uint8_t *cdb);

@@ -58,6 +58,7 @@
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
 #include <86box/scsi_cdrom.h>
+#include <86box/scsi_pd.h>
 #include <86box/sound.h>
 #endif
 #include <86box/ui.h>
@@ -1475,6 +1476,12 @@ int
 cdrom_is_dvdram(const int type)
 {
     return cdrom_writes_media(type, CDROM_MEDIA_DVD_RAM);
+}
+
+int
+cdrom_is_pd(const int type)
+{
+    return cdrom_drive_types[type].pd;
 }
 
 int
@@ -4168,6 +4175,30 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
     dev->dvd_ram    = 0;
     dev->dvd_ram_wp = 0;
 
+#ifndef IS_TEST
+    if (cdrom_is_pd(dev->type)) {
+        scsi_pd_unload_drive(dev);
+        dev->pd_slot = CDROM_PD_SLOT_EMPTY;
+        dev->pd_wp   = 0;
+
+        if ((strlen(dev->image_path) != 0) && cdrom_image_is_pd(dev->image_path)) {
+            dev->ops           = NULL;
+            dev->local         = NULL;
+            dev->cd_status     = CD_STATUS_EMPTY;
+            dev->cached_sector = -1;
+            dev->subc_sector   = -1;
+            dev->dpm_angle     = -1.0;
+
+            if (scsi_pd_load_drive(dev, dev->image_path))
+                return 0;
+
+            dev->image_path[0] = 0;
+            cdrom_media_changed(dev->id);
+            return 1;
+        }
+    }
+#endif
+
     /* Open the target. */
 #ifndef IS_TEST
     if ((strlen(dev->image_path) != 0) &&
@@ -4224,6 +4255,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         /* All good, reset state. */
         dev->seek_pos       = 0;
         dev->cd_buflen      = 0;
+        if (cdrom_is_pd(dev->type))
+            dev->pd_slot = CDROM_PD_SLOT_CD;
 
         if ((dev->ops->is_empty != NULL) && dev->ops->is_empty(dev->local))
             dev->cd_status = CD_STATUS_EMPTY;
@@ -4504,6 +4537,14 @@ cdrom_exit(const uint8_t id)
         dev->ops = NULL;
     }
 
+#ifndef IS_TEST
+    if (cdrom_is_pd(dev->type)) {
+        scsi_pd_unload_drive(dev);
+        dev->pd_slot = CDROM_PD_SLOT_EMPTY;
+        dev->pd_wp   = 0;
+    }
+#endif
+
     memset(dev->image_path, 0, sizeof(dev->image_path));
 
     cdrom_log(dev->log, "cdrom_exit(): cdrom_insert()\n");
@@ -4517,7 +4558,8 @@ cdrom_is_empty(const uint8_t id)
     int            ret = 0;
 
     /* This entire block should be in cdrom.c/cdrom_eject(dev*) ... */
-    if ((strlen(dev->image_path) == 0) || (dev->cd_status == CD_STATUS_EMPTY))
+    if ((strlen(dev->image_path) == 0) ||
+        ((dev->cd_status == CD_STATUS_EMPTY) && (dev->pd_slot != CDROM_PD_SLOT_PD)))
         /* Switch from empty to empty. Do nothing. */
         ret = 1;
 
