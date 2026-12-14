@@ -7400,7 +7400,8 @@ ess_1x88_onboard_init(const device_t *info)
         if (c & 0x20)
             attenuation += 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 0.75 dB per code (ES1879 data sheet, master volume) */
+        attenuation = pow(10, attenuation / 20);
 
         ess_att_6bits[c] = (attenuation * 65536);
     }
@@ -7547,7 +7548,8 @@ ess_186x_init(const device_t *info)
         if (c & 0x20)
             attenuation += 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 0.75 dB per code (ES1879 data sheet, master volume) */
+        attenuation = pow(10, attenuation / 20);
 
         ess_att_6bits[c] = (attenuation * 65536);
     }

@@ -4157,7 +4157,8 @@ gus_pnp_init(const device_t *info)
         if (c & 0x10)
             attenuation -= 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 0 to -46.5 dB in 1.5 dB steps (InterWave programmer's guide, CLOAI/CROAI) */
+        attenuation = pow(10, attenuation / 20);
 
         iw_vols_5bits_master_gain[c] = (attenuation * 65536);
     }
