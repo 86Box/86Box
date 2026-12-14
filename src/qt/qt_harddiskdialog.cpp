@@ -788,8 +788,9 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
 void
 HarddiskDialog::refreshSpeeds()
 {
-    const uint32_t prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
-    const int      curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
+    const QSignalBlocker blocker(ui->comboBoxSpeed);
+    const uint32_t       prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
+    const int            curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
 
     Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, bus(), curChan);
 
@@ -917,12 +918,14 @@ HarddiskDialog::on_comboBoxSpeed_currentIndexChanged(int index)
         return;
     }
 
-    cylinders_ = hdd_preset_get_tracks(index);
-    if (cylinders_ == 0) {
+    const int      preset = ui->comboBoxSpeed->itemData(index).toInt();
+    const uint32_t tracks = hdd_preset_get_tracks(preset);
+    if (!tracks)
         return;
-    }
-    heads_     = hdd_preset_get_hpc(index);
-    sectors_   = hdd_preset_get_spt(index);
+
+    cylinders_ = tracks;
+    heads_     = hdd_preset_get_hpc(preset);
+    sectors_   = hdd_preset_get_spt(preset);
 
     ui->lineEditCylinders->setText(QString::number(cylinders_));
     ui->lineEditHeads->setText(QString::number(heads_));
