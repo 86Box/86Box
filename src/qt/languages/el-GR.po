@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:49+0000\n"
+"PO-Revision-Date: 2026-12-14 15:12+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6083,103 +6083,103 @@ msgid "Full duplex (10BASE-T and AUI)"
 msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T και AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Ενεργοποίηση του SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Διεύθυνση θυγατρικής κάρτας"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ θυγατρικής κάρτας"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA θυγατρικής κάρτας"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Ενεργοποίηση IDE (δευτερεύον κανάλι)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Ενεργοποίηση MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Έκδοση τσιπ"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Προώθηση MIDI στην εξωτερική έξοδο"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Ενεργοποίηση SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Θύρα Wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Μίξη πίσω καναλιών στη στερεοφωνική έξοδο"
 
 msgid "Game port"
-msgstr ""
+msgstr "Θύρα παιχνιδιών"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Εγγραφή διαγνωστικού αρχείου καταγραφής"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Εγγραφή ανίχνευσης καταχωρητών (Προειδοποίηση: Πολύ μεγάλο αρχείο!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Θυγατρική κάρτα εγγραφής 16-bit"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "Έγχρωμη IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Μονόχρωμη IBM 5151"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Τύπος μονόχρωμης οθόνης"
 
 msgid "White"
-msgstr ""
+msgstr "Λευκό"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Πλακέτα All Points Addressable"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Πλάτος διαύλου"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Ανατίθεται από το BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Πλάτος διαύλου I/O συνεπεξεργαστή (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8-bit (πάνω ακίδες κλειστές - απαιτείται για υποδοχές 8-bit κλάσης XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Μηχανή ραστεροποίησης GPU (χρησιμοποιεί 1 νήμα απόδοσης)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Απενεργοποιημένο (απόδοση μέσω CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Καταγραφή βίντεο"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Απευθείας είσοδος V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Επιλογή μνήμης"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Κανένα (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Ενσωματωμένος δίαυλος LCD"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Καλωδίωση"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4-bit"
 
 msgid "Columns"
 msgstr ""
