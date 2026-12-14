@@ -685,8 +685,11 @@ aic_board_bus_rate(int board)
         case BOARD_7880:
         case BOARD_2940U:
         case BOARD_2940W:
+        case BOARD_2740W:
+        case BOARD_2742W:
+        case BOARD_2744W:
             return 20000000.0;
-        default: /* The 274x family and the 2940 */
+        default: /* The narrow 274x boards and the 2940 */
             return 10000000.0;
     }
 }
