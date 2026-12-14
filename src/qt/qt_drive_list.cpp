@@ -292,13 +292,15 @@ Harddrives::DriveList::add()
     if (buses) {
         for (int i = 0; i < buses->count(); ++i)
             bus->addItem(buses->itemText(i), buses->itemData(i));
+        form->addRow(QCoreApplication::translate("DriveList", "Bus:"), bus);
     } else {
         /* Floppy drives are only ever on the FDC. */
         bus->addItem(QStringLiteral("FDC"), TAPE_BUS_FDC);
         bus->setEnabled(false);
     }
     form->addRow(QCoreApplication::translate("DriveList", "Bus:"), bus);
-    form->addRow(QCoreApplication::translate("DriveList", "Channel:"), channel);
+    form->addRow(buses ? QCoreApplication::translate("DriveList", "Channel:")
+                       : QCoreApplication::translate("DriveList", "Floppy:"), channel);
     form->addRow(QCoreApplication::translate("DriveList", "Type:"), type);
     for (auto *box : {channel, type}) {
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
