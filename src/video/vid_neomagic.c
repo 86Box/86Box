@@ -401,11 +401,11 @@ static int
 neomagic_linear_operation(uint32_t control, uint32_t operation)
 {
     /*
-     * Bits 20-22 are the pattern row. Without a pattern source they are
-     * inferred to be ignored, as is bit 23: Win98 GDI sets all four on some
-     * fills and copies within its three-operand ROP sequences.
+     * Bits 20-22 are the pattern row, inferred to be ignored without a pattern
+     * source. Bit 23 is ignored: Win98 and Win3.1 GDI set it on some steps of
+     * their three-operand ROP sequences (physical 380D for pattern fills).
      */
-    const uint32_t variable = NM_BLT_DEPTH_WIDTH_MASK | NM_BLT_ROP_MASK | NM_BLT_TRIGGER_DST | ((operation & NM_BLT_FILL_PAT) ? NM_BLT_PATTERN_Y_MASK : NM_BLT_UNUSED_NIBBLE);
+    const uint32_t variable = NM_BLT_DEPTH_WIDTH_MASK | NM_BLT_ROP_MASK | NM_BLT_TRIGGER_DST | NM_BLT_UNUSED_NIBBLE;
 
     return (control & ~variable) == (operation & ~variable);
 }
@@ -441,9 +441,10 @@ neomagic_blt_trigger_on_dst(uint32_t control)
 /*
  * Fill with an 8x8 pattern held in video memory: one byte per row when
  * monochrome, otherwise eight pixels per row. Driver-derived from Win98 GDI
- * traces and pattern memory; not physically measured. The row phase is the
- * destination row in coordinate mode and control bits 20-22 in linear mode.
- * Coordinate mode ignores those bits: a physical 380D drew the same 8bpp
+ * traces and pattern memory. The row phase is the destination row in
+ * coordinate mode and control bits 20-22 in linear mode, where the column
+ * follows each pixel's address, even if the pitch then shears the pattern
+ * (physical 380D, 8bpp monochrome). Coordinate mode ignores those bits: a physical 380D drew the same 8bpp
  * pattern with them zero, equal to the destination column's phase (as the
  * OS/2 driver sets them) and different from it. Colour patterns can be keyed
  * like copies, and a transparent monochrome pattern leaves the pixels of its
@@ -471,8 +472,7 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
     if (keyed && !mono && (dev->blt_key_written != 0x03 || (bytes == 1 && (dev->blt_key_writes & 0xff) != (dev->blt_key_writes >> 8))))
         return 0;
     uint32_t key = bytes == 2 ? (uint16_t) ((dev->blt_key_writes >> 8) | (dev->blt_key_writes << 8)) : (dev->blt_key_writes & 0xff);
-    /* The column phase of an unaligned linear pitch is unknown. */
-    if (linear ? ((dev->blt_pitch_written & 0x0c) != 0x0c || !dst_pitch || first % bytes || dst_pitch % (8 * bytes))
+    if (linear ? ((dev->blt_pitch_written & 0x0c) != 0x0c || !dst_pitch || first % bytes || dst_pitch % bytes)
                : (uint64_t) x + width > pitch)
         return 0;
 

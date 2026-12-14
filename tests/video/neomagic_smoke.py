@@ -2823,6 +2823,22 @@ fdd_02_type = none
                     fill_area(size, height)
                     blt(0x60f60008 | depth, area + size, extent, pitch=(800 * size) << 16, fg=0x0ff0)
                     check(size, height, lambda row, col, old: old ^ 0x0ff0)
+                    # A linear pattern's row is bits 20-22 (bit 23 is ignored) and its
+                    # column follows the address, whatever the pitch. Physical 380D
+                    # for 8bpp monochrome; 16bpp is inferred.
+                    request(f"memw {0xd0000000 + source_at:#x} {mono.hex()}")
+                    sheared = 0x10a000 + 3 * size
+                    for row_pitch, nibble in ((99 * size, 15), (101 * size, 5)):
+                        for row in range(10):
+                            request(f"memw {0xd0000000 + sheared + row * row_pitch:#x} {'a5' * width * size}")
+                        blt(0x600c0060 | (nibble << 20) | depth, sheared, (10 << 16) | width,
+                            src=source_at, pitch=(row_pitch << 16) | 1, fg=0x1234, bg=0xabcd)
+                        for row in range(10):
+                            start = sheared + row * row_pitch
+                            wanted = [0x1234 if mono[(nibble + row) & 7] & (0x80 >> ((start // size + col) & 7))
+                                      else 0xabcd for col in range(width)]
+                            assert request(f"memr {0xd0000000 + start:#x} {width * size}")["data"] == \
+                                   pixels(wanted, size).hex()
                     # Monochrome VRAM sources start at bit offset & 7.
                     stripes = bytes((0xb4, 0x2d, 0x93)) * height
                     request(f"memw {0xd0000000 + source_at:#x} {stripes.hex()}")
@@ -3263,7 +3279,8 @@ fdd_02_type = none
                     linear = args.invalid_blit == "pattern-pitch"
                     control = 0x600c0e20 if linear else 0x620c0e20
                     mmio_write(4, control, 4)
-                    mmio_write(0x14, 0x06420008, 4)
+                    # The linear case splits 16bpp pixels with an odd pitch.
+                    mmio_write(0x14, 0x06430008, 4)
                     mmio_write(0x24, 0x11ff81 if args.invalid_blit == "pattern-bounds" else
                                      0 if args.invalid_blit == "pattern-overlap" else 0x10e000, 4)
                     mmio_write(0x2c, 0, 4)
