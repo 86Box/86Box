@@ -41,6 +41,7 @@
 #define NM2093_VRAM_SIZE                0x120000
 #define NM2093_APERTURE_SIZE            0x400000
 #define NM2093_ADDRESS_MASK             0x1fffffu
+#define NM2093_SENSE_LEVEL              0x2a
 
 #define NM_BLT_CONTROL                  0x04
 #define NM_BLT_KEY                      0x08
@@ -1101,6 +1102,21 @@ neomagic_in(uint16_t addr, void *priv)
     if (((addr & 0xfff0) == 0x3b0 || (addr & 0xfff0) == 0x3d0) && !(svga->miscout & 1))
         addr ^= 0x60;
 
+    if (addr == 0x3c2) {
+        /*
+         * Monitor sense for an attached colour monitor. The IBM VBIOS needs
+         * bit 4 set for greys up to 20h, and the Panasonic VBIOS calibrates
+         * at POST, expecting the trip level above 26h; otherwise they assume
+         * a monochrome monitor or none. The 380D reads it set at 21h. The
+         * exact trip level is not measured.
+         */
+        const uint8_t value = svga_in(addr, svga) & ~0x10;
+        const rgb_t  *rgb   = &svga->vgapal[0];
+
+        if (rgb->r < NM2093_SENSE_LEVEL && rgb->g < NM2093_SENSE_LEVEL && rgb->b < NM2093_SENSE_LEVEL)
+            return value | 0x10;
+        return value;
+    }
     if (addr == 0x3cf && svga->gdcaddr >= 9) {
         uint8_t index = svga->gdcaddr;
         uint8_t value;

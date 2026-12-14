@@ -255,6 +255,7 @@ fdd_02_type = none
                 text = request("text")
                 assert bytes.fromhex(text["chars"][0])[0] == ord("A")
                 video_control = int(request("memr 0x489 1")["data"], 16)
+                assert not video_control & 2, f"POST chose a monochrome monitor: {video_control:02x}"
                 request(f"memw 0x489 {video_control | 2:02x}")
                 request("memw 0x501 01")
                 wait_stage(5)
@@ -685,8 +686,13 @@ fdd_02_type = none
                 assert request("memr 0xd0000000 1")["data"] == "ff"
                 request(f"pciw {pci} 4 03")
                 assert request("memr 0xd0000000 1")["data"] == "12"
-                for rgb, expected in (((0x21, 0x21, 0x21), 0),
-                                      ((0x10, 0x21, 0x10), 0x10)):
+                # Colour monitor sense: the VBIOS greys need bit 4 set.
+                for rgb, expected in (((0x21, 0x21, 0x21), 0x10),
+                                      ((0x10, 0x21, 0x10), 0x10),
+                                      ((0x29, 0x29, 0x29), 0x10),
+                                      ((0x2a, 0x00, 0x00), 0),
+                                      ((0x00, 0x2a, 0x00), 0),
+                                      ((0x00, 0x00, 0x2a), 0)):
                     request("iow 0x3c8 1 0")
                     for component in rgb:
                         request(f"iow 0x3c9 1 {component}")
