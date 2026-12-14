@@ -407,9 +407,10 @@ d88_gap3_for_track(void *priv, int side, const d88_track_t *trk, uint16_t sflags
  * can: a long sector whose data field carries the following sectors, which
  * the dump then lists a second time.  Written end to end they wrap around the
  * index and wipe the first sectors from the track, so READ ID never sees them.
- * In turbo mode sector reads are served from the sector list, so only the
- * IDs need to stay on the raw track: the largest data fields are cut short
- * until all of them fit, as the TD0 loader does for oversized sectors. */
+ * The largest data fields are cut short until all of them fit, as the TD0
+ * loader does for oversized sectors.  In turbo mode sector reads are served
+ * from the sector list and still return the full data; without it, a cut
+ * sector reads back as its stub and whatever follows it on the track. */
 static void
 d88_raw_lengths(void *priv, int side, const d88_track_t *trk, uint16_t sflags,
                 uint16_t *raw_len)
@@ -421,9 +422,6 @@ d88_raw_lengths(void *priv, int side, const d88_track_t *trk, uint16_t sflags,
 
     for (uint16_t i = 0; i < trk->count; i++)
         raw_len[i] = trk->sectors[i].data_size;
-
-    if (!fdd_get_turbo(drv))
-        return;
 
     raw_bytes = common_get_raw_size(drv, side) >> 4;
 
