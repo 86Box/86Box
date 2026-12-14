@@ -33,6 +33,53 @@ static const device_config_t pc9801vx_config[] = {
             { .description = ""                                                                 }
         }
     },
+    /* Keep the keyboard setting first so machine_available() also checks
+       the shared font ROMs and the exact sizes of the VX firmware files. */
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "yll",
+        /* Low pair (even, odd), then high pair (even, odd) including ITF. */
+        .bios           = {
+            {
+                .name          = "YLL (1986)",
+                .internal_name = "yll",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll01.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin"
+                }
+            },
+            {
+                .name          = "APC (1987, APC01/03/05/07)",
+                .internal_name = "apc_1357",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/apc03.bin", "roms/machines/pc9801vx/apc07.bin",
+                    "roms/machines/pc9801vx/apc01.bin", "roms/machines/pc9801vx/apc05.bin"
+                }
+            },
+            {
+                .name          = "APC (1987, APC02/04/06/08, EGC)",
+                .internal_name = "apc_2468",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/apc04.bin", "roms/machines/pc9801vx/apc08.bin",
+                    "roms/machines/pc9801vx/apc02.bin", "roms/machines/pc9801vx/apc06.bin"
+                }
+            },
+            { .files_no = 0 }
+        }
+    },
     {
         .name        = "floppy_fixed_ports",
         .description = "Floppy port switching (SW3-1)",

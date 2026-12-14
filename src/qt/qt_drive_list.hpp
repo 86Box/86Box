@@ -7,50 +7,79 @@
 #pragma once
 
 #include <QComboBox>
-#include <QIcon>
-#include <QTreeView>
+#include <QModelIndex>
 #include <functional>
 
 class QPushButton;
-class QLabel;
 class QHBoxLayout;
+class DriveTreeView;
 
 namespace Harddrives {
 
-// The emulator uses the original row as a drive ID, including gaps in old configurations.
+/** @brief Undoes what a Properties dialog changed outside the drive's row. */
 using Rollback = std::function<void()>;
-using Snapshot = std::function<Rollback(int)>;
+/** @brief Saves what a drive's Properties dialog may change outside its row, by slot. */
+using Snapshot = std::function<Rollback(int slot)>;
 
+/**
+ * @brief The New, Remove and Properties buttons of a removable drive list.
+ *
+ * A drive takes the lowest free slot; a floppy drive takes the drive line
+ * picked, which is its slot.
+ */
 class DriveList final : public QObject {
 public:
+    /** @brief Lists the drive types for a bus in a box. */
     using Types = std::function<void(QComboBox &, int)>;
+    /** @brief Fills a new drive's row: bus, channel and type. */
     using Apply = std::function<void(const QModelIndex &, int, int, int)>;
 
-    DriveList(QTreeView *view, QWidget *controls, const QString &title, int device,
+    /**
+     * @param view     The list.
+     * @param controls The page's controls for one drive, shown in the
+     *                 Properties dialog.
+     * @param title    Title of the New dialog.
+     * @param device   The kind of drive, DEV_*.
+     * @param count    The number of slots.
+     * @param buses    The page's bus box, or nullptr on the floppy page.
+     */
+    DriveList(DriveTreeView *view, QWidget *controls, const QString &title, int device, int count,
               QComboBox *buses, Types types, Apply apply);
-    std::function<void()> changed;
-    Snapshot snapshot;
+    /** @brief After a drive was added, removed or put back by Cancel. */
+    std::function<void()>                      changed;
+    Snapshot                                   snapshot;
     std::function<void(QComboBox *, int, int)> restrictChannels;
-    void refresh(bool editable = true);
+    void                                       refresh(bool editable = true);
 
 private:
     void add();
     void remove();
     void track(const QModelIndex &index, bool active);
 
-    QTreeView   *view;
-    QString      title;
-    int          device;
-    QComboBox   *buses;
-    Types        types;
-    Apply        apply;
-    QPushButton *create;
-    QPushButton *erase;
-    QLabel      *empty;
+    DriveTreeView *view;
+    QString        title;
+    int            device;
+    int            count;
+    QComboBox     *buses;
+    Types          types;
+    Apply          apply;
+    QPushButton   *create;
+    QPushButton   *erase;
 };
 
-QIcon controllerIcon(int bus, bool unowned);
-QLabel *setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                       Snapshot snapshot, int device, QPushButton *create, QPushButton *existing = nullptr);
+/**
+ * @brief Moves a page's controls for one drive into a Properties dialog.
+ *
+ * Adds a Properties button before remove; double-clicking a drive opens it
+ * too. Cancel puts back the drive's row, the channels in use and, through
+ * snapshot, anything else the dialog changed.
+ */
+void setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
+                    Snapshot snapshot, int device, QPushButton *create, QPushButton *existing = nullptr);
+/**
+ * @brief Selects the first channel in the box that can be picked.
+ *
+ * @return Whether there was one; on a bus with a single drive, whether it is free.
+ */
 bool selectFreeChannel(QComboBox *channels, int bus);
 }

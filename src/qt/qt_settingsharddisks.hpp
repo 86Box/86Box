@@ -50,13 +50,10 @@ private:
     void                   addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskDialog &dlg);
     QModelIndex            currentDisk() const;
     QList<QModelIndex>     disks() const;
-    void                   regroup();
     void                   updateAddButtons();
 
-    class QStandardItemModel *model      = nullptr;
-    int                       org_rows   = 0;
-    bool                      regrouping = false;
-    int                       newDisks   = 0;
+    class QStandardItemModel *model    = nullptr;
+    int                       org_rows = 0;
 
     SettingsCompleter     *scSpeed;
 };
