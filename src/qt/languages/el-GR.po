@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-13 16:56+0000\n"
+"PO-Revision-Date: 2026-12-14 14:03+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -960,7 +960,7 @@ msgid "Add &existing…"
 msgstr "&Υπάρχων…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Προσθήκη…"
 
 msgid "&Remove"
 msgstr "&Κατάργηση"
@@ -981,13 +981,13 @@ msgid "Onboard"
 msgstr "Ενσωματωμένο"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Ενσωματωμένο %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Ενσωματωμένος ελεγκτής"
 
 msgid "No controller"
-msgstr ""
+msgstr "Κανένας ελεγκτής"
 
 msgid "Size"
 msgstr "Μέγεθος"
@@ -2619,16 +2619,16 @@ msgid "%1 (Y axis)"
 msgstr "%1 (άξονας Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Δεν υπάρχουν συσκευές."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Συσκευές διαύλου επέκτασης"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Συσκευές διαύλου επέκτασης…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Λήψη αρχείου"
 
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
@@ -5761,16 +5761,16 @@ msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
 msgstr "Παλαιό προσχέδιο MPPE (μόνο 40/128-bit, ανοχή στο παρωχημένο bit D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Συμπίεση πεδίων διεύθυνσης/ελέγχου LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Απενεργοποιημένη (πάντα αποστολή κεφαλίδας 2 byte 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Προσφορά ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Απαίτηση ACFC"
 
 msgid "LCP protocol field compression (PFC)"
 msgstr ""
