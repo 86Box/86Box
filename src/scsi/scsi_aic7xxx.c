@@ -1911,6 +1911,16 @@ aic_msgin(aic7xxx_t *dev, const uint8_t *msg, int len, uint8_t after)
 }
 
 /* Run the target's command through 86Box's SCSI layer. */
+/* How long a data command takes: the device's own time, or the time the
+   transfer needs on the bus if that is longer (media and bus overlap). */
+static double
+aic_cmd_delay(const aic7xxx_t *dev, const aic_cmd_t *c, const double device_us, const int len)
+{
+    const double bus_us = (double) len * 1000000.0 / aic_cmd_bus_rate(dev, c);
+
+    return (device_us > bus_us) ? device_us : bus_us;
+}
+
 static void
 aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 {
@@ -1928,7 +1938,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_cmd_bus_rate(dev, c));
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1937,7 +1947,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : ((double) sd->buffer_length * 1000000.0 / aic_cmd_bus_rate(dev, c));
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
