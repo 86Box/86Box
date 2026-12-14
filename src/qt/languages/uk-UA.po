@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:09+0000\n"
+"PO-Revision-Date: 2026-12-14 17:08+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -6416,28 +6416,28 @@ msgid "Parallel port"
 msgstr "Паралельний порт"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Інтерфейс Mitsumi (хостований)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Інтерфейс Mitsumi (від Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Інтерфейс SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Інтерфейс SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Інтерфейс TEAC CD-55A (8-бітний)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Інтерфейс TEAC CD-55A (16-бітний)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "Пакетний ОЗП"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Коли вибрано \"Немає\", мережева карта використана не буде."
 
 msgid "ECC"
 msgstr ""

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 16:15+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-14 17:31+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -846,7 +846,7 @@ msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
 
 msgid "Mitsumi interface"
-msgstr "Mitsumi 接口"
+msgstr "三美 (Mitsumi) 接口"
 
 msgid "MKE/Panasonic interface"
 msgstr "MKE/Panasonic 接口"
@@ -6243,7 +6243,7 @@ msgid "Send &underscore"
 msgstr "下划线(&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr "输入下划线 (Shift+RO)"
+msgstr "输入下划线 (Shift+ろ)"
 
 msgid "%1x"
 msgstr "%1x"
@@ -6355,12 +6355,11 @@ msgstr "无空闲通道"
 msgid "Parallel port"
 msgstr "并口"
 
-#, fuzzy
 msgid "Mitsumi interface (hosted)"
-msgstr "Mitsumi 接口 (托管)"
+msgstr "三美 (Mitsumi) 接口 (转接式)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr "Mitsumi 接口 (Tandy VIS)"
+msgstr "三美 (Mitsumi) 接口 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
 msgstr "SONY CDU31A 接口"
