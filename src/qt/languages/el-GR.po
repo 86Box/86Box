@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:11+0000\n"
+"PO-Revision-Date: 2026-12-14 14:13+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5821,22 +5821,22 @@ msgid "PPP Self-Describing-Pad (RFC 1570)"
 msgstr "Αυτοπεριγραφόμενο γέμισμα PPP (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Γέμισμα όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Αίτημα και γέμισμα όταν ζητηθεί"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "Καθυστέρηση επανάκλησης PPP"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 δευτερόλεπτα"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 δευτερόλεπτα"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "Παρακολούθηση ποιότητας ζεύξης PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
 msgstr ""
