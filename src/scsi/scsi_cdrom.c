@@ -916,11 +916,7 @@ scsi_cdrom_set_period(scsi_cdrom_t *dev)
                 case GPCMD_WRITE_12:
                 case GPCMD_WRITE_AND_VERIFY_10:
                 case GPCMD_WRITE_AND_VERIFY_12:
-                    /* DVD-RAM recorders write at up to 5x. */
-                    if (dev->drv->dvd_ram)
-                        active = MIN(cdrom_get_active_speed(dev->drv), 5);
-                    else
-                        active = dev->drv->cur_write_speed;
+                    active = cdrom_get_active_write_speed(dev->drv);
                     break;
                 default:
                     active = cdrom_get_active_speed(dev->drv);
@@ -1092,6 +1088,49 @@ scsi_cdrom_unit_attention(scsi_cdrom_t *dev)
     ui_sb_update_icon(SB_CDROM | dev->id, 0);
     ui_sb_update_icon_write(SB_CDROM | dev->id, 0);
     scsi_cdrom_log(dev->log, "UNIT ATTENTION\n");
+}
+
+static const uint16_t scsi_cdrom_media_profiles[CDROM_MEDIA_COUNT] = {
+    [CDROM_MEDIA_CD_ROM]    = MMC_PROFILE_CD_ROM,
+    [CDROM_MEDIA_CD_R]      = MMC_PROFILE_CD_R,
+    [CDROM_MEDIA_CD_RW]     = MMC_PROFILE_CD_RW,
+    [CDROM_MEDIA_DVD_ROM]   = MMC_PROFILE_DVD_ROM,
+    [CDROM_MEDIA_DVD_RAM]   = MMC_PROFILE_DVD_RAM,
+    [CDROM_MEDIA_HDDVD_ROM] = MMC_PROFILE_HDDVD_ROM,
+    [CDROM_MEDIA_BD_ROM]    = MMC_PROFILE_BD_ROM,
+    [CDROM_MEDIA_PD]        = 0                     /* On a LUN of its own. */
+};
+
+/** @brief The pressed disc type of the family of each disc type. */
+static const uint8_t scsi_cdrom_media_pressed[CDROM_MEDIA_COUNT] = {
+    [CDROM_MEDIA_CD_ROM]    = CDROM_MEDIA_CD_ROM,
+    [CDROM_MEDIA_CD_R]      = CDROM_MEDIA_CD_ROM,
+    [CDROM_MEDIA_CD_RW]     = CDROM_MEDIA_CD_ROM,
+    [CDROM_MEDIA_DVD_ROM]   = CDROM_MEDIA_DVD_ROM,
+    [CDROM_MEDIA_DVD_RAM]   = CDROM_MEDIA_DVD_ROM,
+    [CDROM_MEDIA_HDDVD_ROM] = CDROM_MEDIA_HDDVD_ROM,
+    [CDROM_MEDIA_BD_ROM]    = CDROM_MEDIA_BD_ROM,
+    [CDROM_MEDIA_PD]        = CDROM_MEDIA_PD
+};
+
+/**
+ * @brief Whether GET CONFIGURATION lists the profile of a disc type.
+ *
+ * A pressed type is listed if the drive reads it, a recordable one only if
+ * the drive writes it, as MMC has the write features go with those profiles.
+ * PD has no profile.
+ *
+ * @param media The disc type, CDROM_MEDIA_*.
+ */
+static int
+scsi_cdrom_has_profile(const scsi_cdrom_t *dev, const int media)
+{
+    if (scsi_cdrom_media_profiles[media] == 0)
+        return 0;
+    if (scsi_cdrom_media_pressed[media] == media)
+        return cdrom_reads_media(dev->drv->type, media);
+
+    return cdrom_writes_media(dev->drv->type, media);
 }
 
 static void
@@ -4877,55 +4916,27 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 alloc_length    = 0;
 
                 /* Build supported profile list from drive capabilities. */
-                uint32_t local_profiles[8];
+                uint32_t local_profiles[CDROM_MEDIA_COUNT];
                 int max_profiles = 0;
                 int current_profile = MMC_PROFILE_CD_ROM;
 
-                local_profiles[max_profiles++] = MMC_PROFILE_CD_ROM;
+                for (int m = 0; m < CDROM_MEDIA_COUNT; m++)
+                    if (scsi_cdrom_has_profile(dev, m))
+                        local_profiles[max_profiles++] = scsi_cdrom_media_profiles[m];
 
-                if (cdrom_is_writable(dev->drv->type))
-                    local_profiles[max_profiles++] = MMC_PROFILE_CD_R;
-
-                if (cdrom_is_cdrw(dev->drv->type))
-                    local_profiles[max_profiles++] = MMC_PROFILE_CD_RW;
-
-                if (cdrom_is_dvd(dev->drv->type))
-                    local_profiles[max_profiles++] = MMC_PROFILE_DVD_ROM;
-
-                if (cdrom_is_dvd(dev->drv->type) && cdrom_is_dvdram(dev->drv->type))
-                    local_profiles[max_profiles++] = MMC_PROFILE_DVD_RAM;
-
-                /* HD DVD / Blu-ray capability. */
-                int hd_capable = (cdrom_drive_types[dev->drv->type].hd_speed != 0);
-                int is_ultra   = (strcmp(cdrom_get_internal_name(dev->drv->type), "86ultra") == 0);
-
-                if (hd_capable) {
-                    if (is_ultra || cdrom_drive_types[dev->drv->type].hd_type == 1)
-                        local_profiles[max_profiles++] = MMC_PROFILE_HDDVD_ROM;
-                    if (is_ultra || cdrom_drive_types[dev->drv->type].hd_type == 0)
-                        local_profiles[max_profiles++] = MMC_PROFILE_BD_ROM;
-                }
-
-                /* Current profile based on inserted media. */
+                /*
+                   Current profile based on inserted media: the disc's own, or, if the
+                   drive has not got that, the pressed one of its family.
+                 */
                 if ((dev->drv->cd_status != CD_STATUS_EMPTY) &&
                     (dev->drv->cd_status != CD_STATUS_DVD_REJECTED) &&
                     (dev->drv->cd_status != CD_STATUS_HDDVD_REJECTED) &&
                     (dev->drv->cd_status != CD_STATUS_BLURAY_REJECTED)) {
-                    if (dev->drv->cd_status == CD_STATUS_HDDVD)
-                        current_profile = MMC_PROFILE_HDDVD_ROM;
-                    else if (dev->drv->cd_status == CD_STATUS_BLURAY)
-                        current_profile = MMC_PROFILE_BD_ROM;
-                    else if ((dev->drv->cd_status == CD_STATUS_DVD) && dev->drv->dvd_ram &&
-                             cdrom_is_dvdram(dev->drv->type))
-                        current_profile = MMC_PROFILE_DVD_RAM;
-                    else if (dev->drv->cd_status == CD_STATUS_DVD)
-                        current_profile = MMC_PROFILE_DVD_ROM;
-                    else if (cdrom_is_cdrw(dev->drv->type) && (dev->drv->blank_media == CD_BLANK_CDRW))
-                        current_profile = MMC_PROFILE_CD_RW;
-                    else if (cdrom_is_writable(dev->drv->type) && dev->drv->blank_media)
-                        current_profile = MMC_PROFILE_CD_R;
-                    else
-                        current_profile = MMC_PROFILE_CD_ROM;
+                    int media = dev->drv->media_type;
+
+                    if (!scsi_cdrom_has_profile(dev, media))
+                        media = scsi_cdrom_media_pressed[media];
+                    current_profile = scsi_cdrom_media_profiles[media];
                 }
                 scsi_cdrom_log(dev->log, "current_profile = %04X\n", current_profile);
 
@@ -5151,9 +5162,9 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     }
                 }
                 /* BD Read (0x40) and HD DVD Read (0x50) features. */
-                if (hd_capable) {
-                    int want_bd   = (is_ultra || cdrom_drive_types[dev->drv->type].hd_type == 0);
-                    int want_hddvd = (is_ultra || cdrom_drive_types[dev->drv->type].hd_type == 1);
+                {
+                    int want_bd    = cdrom_is_bd(dev->drv->type);
+                    int want_hddvd = cdrom_is_hd_dvd(dev->drv->type);
 
                     if (want_bd &&
                         (min_feature <= 0x40) && (max_feature >= 0x40)) {

@@ -151,6 +151,7 @@ typedef struct cd_image_writable_t {
     cdrom_t      *dev;
     void         *log;
     int           is_dvd;
+    int           cd_media_type; /**< CDROM_MEDIA_CD_R or _CD_RW for images of recordable CDs. */
     int           has_audio;
     int           has_data;
     int           has_dstruct;
@@ -4208,6 +4209,11 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
     } else
         img->is_dvd = (mds_hdr.medium_type >= 0x10);
 
+    if (!img->is_dvd && (mds_hdr.medium_type == CD_R))
+        img->cd_media_type = CDROM_MEDIA_CD_R;
+    else if (!img->is_dvd && (mds_hdr.medium_type == CD_RW))
+        img->cd_media_type = CDROM_MEDIA_CD_RW;
+
     if (img->is_dvd) {
         if (mds_hdr.disc_struct_offs != 0x00) {
             fseek(fp, mds_hdr.disc_struct_offs, SEEK_SET);
@@ -5024,6 +5030,14 @@ image_get_mcn(const void *local, uint8_t *mcn)
     return 1;
 }
 
+static int
+image_get_cd_media_type(const void *local)
+{
+    const cd_image_t *img = (const cd_image_t *) local;
+
+    return img->cd_media_type;
+}
+
 static const cdrom_ops_t image_ops = {
     image_get_track_info,
     image_get_raw_track_info,
@@ -5048,7 +5062,9 @@ static const cdrom_ops_t image_ops = {
     NULL,
     NULL,
     NULL,
-    image_get_dpm
+    image_get_dpm,
+    NULL,
+    image_get_cd_media_type
 };
 
 /* Public functions. */
@@ -5147,7 +5163,8 @@ image_open(cdrom_t *dev, const char *path)
                 if (lb < CD_MAX_SECTORS) img->is_dvd = 0;
                 else if (lb < DVD_MAX_SECTORS) img->is_dvd = 1;
                 else {
-                    if (cdrom_drive_types[dev->type].hd_type == 1)
+                    /* Blu-ray unless the drive reads HD DVD alone. */
+                    if (cdrom_is_hd_dvd(dev->type) && !cdrom_is_bd(dev->type))
                         img->is_dvd = 2;
                     else
                         img->is_dvd = 3;   /* Blu-ray */
