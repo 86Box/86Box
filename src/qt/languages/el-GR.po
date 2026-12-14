@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:13+0000\n"
+"PO-Revision-Date: 2026-12-14 14:20+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5839,52 +5839,52 @@ msgid "PPP Link Quality Monitoring (RFC 1989)"
 msgstr "Παρακολούθηση ποιότητας ζεύξης PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Αναφορά όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Αίτημα και αναφορά"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "Εναλλακτικές FCS του PPP (FCS 32-bit)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Απενεργοποιημένo (FCS 16-bit)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Αποδοχή όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Προσφορά FCS 32-bit"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "Σύνθετα πλαίσια PPP (RFC 1570, λήψη)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Αποδοχή (ενεργοποιεί επίσης το αυτοπεριγραφόμενο γέμισμα)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Ακατέργαστο SPP με χειραψία"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Σύνολο εντολών (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Μορφή δεδομένων (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Προεπιλογή συνόλου εντολών"
 
 msgid "Binary"
-msgstr ""
+msgstr "Δυαδικό"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Τύπος λειτουργίας (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Σημείο"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Σε καταστολή"
 
 msgid "Switch stream"
 msgstr ""
