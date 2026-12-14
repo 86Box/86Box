@@ -87,6 +87,8 @@ public:
     bool isRegrouping() const { return regrouping; }
     /** @brief Emits currentDriveChanged() for the current drive, to show its data again. */
     void refreshCurrent() { emit currentDriveChanged(currentDrive()); }
+    /** @brief The room left between the rows and the list's right edge. */
+    int rightMargin() const;
 
 signals:
     /** @brief Another drive, or none, became current; column 0, or an invalid index. */
@@ -95,6 +97,7 @@ signals:
     void driveActivated(const QModelIndex &drive);
 
 protected:
+    void        drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QModelIndex moveCursor(CursorAction cursorAction, Qt::KeyboardModifiers modifiers) override;
     void        mousePressEvent(QMouseEvent *event) override;
     void        mouseDoubleClickEvent(QMouseEvent *event) override;

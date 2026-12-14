@@ -21,6 +21,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyledItemDelegate>
@@ -30,41 +31,49 @@
 
 namespace {
 /**
- * @brief Gives right-aligned cells a margin on the right.
+ * @brief Keeps the cells that reach the right edge of the list off it.
  *
- * The style leaves its text margin on each side of a cell, but right-aligned
- * text (such as a size) would still run into the next column or the list's
- * edge. Such cells get the margin once more.
+ * Their text and highlight end the list's right margin short of the edge,
+ * so the text elides there rather than being cut off.
  */
 class DriveItemDelegate : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit DriveItemDelegate(DriveTreeView *view)
+        : QStyledItemDelegate(view)
+        , view(view)
+    {
+    }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         QStyleOptionViewItem opt = option;
 
-        opt.rect.adjust(0, 0, -margin(option, index), 0);
+        if (opt.rect.right() >= view->viewport()->rect().right())
+            opt.rect.setRight(view->viewport()->rect().right() - view->rightMargin());
         QStyledItemDelegate::paint(painter, opt, index);
     }
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        return QStyledItemDelegate::sizeHint(option, index) + QSize(margin(option, index), 0);
+        QSize size = QStyledItemDelegate::sizeHint(option, index);
+
+        /* The last column needs the margin besides its contents. */
+        const auto *header = view->header();
+        for (int visual = header->count() - 1; visual >= 0; visual--) {
+            const int logical = header->logicalIndex(visual);
+
+            if (header->isSectionHidden(logical))
+                continue;
+            if (logical == index.column())
+                size.rwidth() += view->rightMargin();
+            break;
+        }
+
+        return size;
     }
 
 private:
-    static int margin(const QStyleOptionViewItem &option, const QModelIndex &index)
-    {
-        const auto alignment = Qt::Alignment(QFlag(index.data(Qt::TextAlignmentRole).toInt()));
-
-        if (!(alignment & (Qt::AlignRight | Qt::AlignTrailing)))
-            return 0;
-
-        const QStyle *style = option.widget ? option.widget->style() : nullptr;
-
-        return style ? (style->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, option.widget) + 1) : 0;
-    }
+    DriveTreeView *view;
 };
 }
 
@@ -114,6 +123,22 @@ QStandardItemModel *
 DriveTreeView::driveModel() const
 {
     return qobject_cast<QStandardItemModel *>(model());
+}
+
+int
+DriveTreeView::rightMargin() const
+{
+    return style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this) + 1;
+}
+
+void
+DriveTreeView::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    /* The row's background and highlight end where its cells do. */
+    painter->save();
+    painter->setClipRect(viewport()->rect().adjusted(0, 0, -rightMargin(), 0), Qt::IntersectClip);
+    QTreeView::drawRow(painter, option, index);
+    painter->restore();
 }
 
 void
