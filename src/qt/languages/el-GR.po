@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:53+0000\n"
+"PO-Revision-Date: 2026-12-14 14:55+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6122,22 +6122,22 @@ msgid "Write diagnostic log"
 msgstr "Εγγραφή διαγνωστικού αρχείου καταγραφής"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Εγγραφή ανίχνευσης καταχωρητών (Προειδοποίηση: Πολύ μεγάλο αρχείο!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Θυγατρική κάρτα εγγραφής 16-bit"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "Έγχρωμη IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Μονόχρωμη IBM 5151"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Τύπος μονόχρωμης οθόνης"
 
 msgid "White"
-msgstr ""
+msgstr "Λευκό"
 
 msgid "All Points Addressable board"
 msgstr ""
