@@ -6144,3 +6144,48 @@ msgstr ""
 
 msgid "Type an underscore (Shift+RO)"
 msgstr ""
+
+msgid "%1x"
+msgstr ""
+
+msgid "&Properties…"
+msgstr ""
+
+msgid "Drive"
+msgstr ""
+
+msgid "Drive %1 properties"
+msgstr ""
+
+msgid "Drive:"
+msgstr ""
+
+msgid "FDC %1"
+msgstr ""
+
+msgid "New CD-ROM drive"
+msgstr ""
+
+msgid "New MD DATA drive"
+msgstr ""
+
+msgid "New floppy drive"
+msgstr ""
+
+msgid "New magneto-optical drive"
+msgstr ""
+
+msgid "New removable disk drive"
+msgstr ""
+
+msgid "New tape drive"
+msgstr ""
+
+msgid "No drives"
+msgstr ""
+
+msgid "No free channels"
+msgstr ""
+
+msgid "Parallel port"
+msgstr ""
