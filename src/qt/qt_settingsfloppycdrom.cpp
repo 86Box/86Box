@@ -507,8 +507,9 @@ SettingsFloppyCDROM::onCurrentMachineChanged(int machineId)
         floppyLayout = layout;
         emit floppyChannelChanged();
     }
-    if (layout != FloppyLayout::NoDrives)
-        onFloppyRowChanged(ui->treeViewFloppy->currentDrive());
+    /* The rows were rebuilt without signals: bring the form and the
+       Properties and Remove buttons up to date. */
+    ui->treeViewFloppy->refreshCurrent();
 }
 
 int

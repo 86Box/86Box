@@ -35,6 +35,8 @@ extern "C" {
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
 #include <86box/fdc_ext.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/sound.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
@@ -928,6 +930,11 @@ Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
                 return noneGroup();
 
             const device_t *dev = (card > FDC_INTERNAL) ? fdc_card_getdevice(card) : nullptr;
+            /* Each controller takes four drive lines in the order it is
+               created; only the Monster FDC can add a second one. */
+            if (((channel >> 2) > 0) &&
+                ((dev != &fdc_monster_device) || !config_get_int(dev->name, "sec_enabled", 0)))
+                return noneGroup();
             for (int i = 0; i < groups.size(); i++) {
                 if ((groups[i].type == GroupFdc) && groups[i].units.contains(unit))
                     return i;
