@@ -128,7 +128,6 @@ struct pc98_86box_t {
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
     uint16_t         odd_line_level; /* 0..256 scale for hidden 200-line rasters */
-    uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
     uint8_t          output_override;
@@ -1009,13 +1008,6 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     if (((val & 0xf0u) == 0x00u || (val & 0xf0u) == 0x10u) && ((val & 0xedu) == 0x00u)) {
         uint8_t bank = (val >> 1) & 1u;
-        /* The VX ITF reports a 286 even with a CPU upgrade. Update only the
-         * BDA CPU bits after ITF initialization, before the main BIOS boots.
-         * An 8086-class CPU keeps the value the ITF itself leaves. */
-        if (d->override_cpu_type && bank && !d->ipl_bank) {
-            uint8_t cpu_type = is386 ? 0x03u : ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x00u : 0x01u);
-            mem_writeb_phys(0x480u, (mem_readb_phys(0x480u) & ~0x03u) | cpu_type);
-        }
 #if PC98_LOG_ENABLED
         if (bank != d->ipl_bank)
             pc98_log("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
@@ -2534,9 +2526,8 @@ pc98_init(const device_t *info)
     d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
 
     d->continuous_vrtc = ((d->core.model == PC98_MODEL_VX) || (d->core.model == PC98_MODEL_DA)) && machine_get_config_int("continuous_vrtc");
-    d->override_cpu_type = (d->core.model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
-    d->odd_line_level    = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
-    d->ipl   = pc98_ipl_load_for_model(d->core.model);
+    d->odd_line_level  = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
+    d->ipl             = pc98_ipl_load_for_model(d->core.model);
     if (d->ipl && d->core.model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();
         if (!d->firmware_banks) {
@@ -2548,15 +2539,6 @@ pc98_init(const device_t *info)
         d->firmware_banks = pc9821ap2_banks_load();
     }
     if (!d->ipl) {
-        pc98_video_destroy(&d->core);
-        free(d);
-        return NULL;
-    }
-    if (d->core.model == PC98_MODEL_VX && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_vx_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
-        ui_msgbox_header(MBX_ERROR, "PC-9801VX BIOS timer patch",
-                         "The loaded VX BIOS revision is not supported by the timer patch. "
-                         "Disable Skip BIOS timer checks to start with the original firmware.");
-        free(d->ipl);
         pc98_video_destroy(&d->core);
         free(d);
         return NULL;

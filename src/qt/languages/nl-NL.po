@@ -1811,9 +1811,6 @@ msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "CPU-type in BDA overschrijven (0480h)"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-interface"
 

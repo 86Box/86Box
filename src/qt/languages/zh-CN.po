@@ -1787,9 +1787,6 @@ msgstr "每次垂直回扫时触发 IRQ 2"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "跳过 BIOS 定时器检查 (处理器升级)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "覆写 BDA (0480h) 中的 CPU 类型信息"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 卡"
 

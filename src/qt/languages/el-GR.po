@@ -1814,9 +1814,6 @@ msgstr "Ενεργοποίηση IRQ 2 σε κάθε κατακόρυφη επα
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Παράλειψη ελέγχων χρονομέτρου BIOS (για αναβαθμίσεις επεξεργαστή)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Παράκαμψη τύπου επεξεργαστή στην περιοχή δεδομένων BDA (0480h)"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Διεπαφή SASI NEC PC-9801-27"
 

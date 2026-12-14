@@ -1820,9 +1820,6 @@ msgstr "Zgłaszaj IRQ 2 przy każdym odświeżaniu pionowym"
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
 
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Wymuś typ procesora w BDA (0480h)"
-
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfejs SASI NEC PC-9801-27"
 

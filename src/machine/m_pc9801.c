@@ -129,18 +129,6 @@ static const device_config_t pc9801vx_config[] = {
         .default_int = 1
     },
     {
-        .name        = "skip_timer_checks",
-        .description = "Skip BIOS timer checks (CPU upgrades)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
-        .name        = "override_cpu_type",
-        .description = "Override CPU type in BDA (0480h)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
         .name = "",
         .type = CONFIG_ADVANCED
     },
