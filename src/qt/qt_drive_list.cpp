@@ -57,23 +57,6 @@ extern "C" {
 #include "qt_drive_list.hpp"
 #include "qt_iconindicators.hpp"
 
-QIcon
-Harddrives::controllerIcon(int bus, bool unowned)
-{
-    if (unowned)
-        return QIcon(":/misc/qt/icons/warning.ico");
-    switch (bus) {
-        case HDD_BUS_SCSI:
-            return QIcon(":/settings/qt/icons/scsi_controllers.ico");
-        case TAPE_BUS_FDC:
-            return QIcon(":/settings/qt/icons/floppy_tab.ico");
-        case HDD_BUS_LPT:
-            return QIcon(":/settings/qt/icons/parallel_ports.ico");
-        default:
-            return QIcon(":/settings/qt/icons/storage_controllers.ico");
-    }
-}
-
 namespace {
 using namespace Harddrives;
 

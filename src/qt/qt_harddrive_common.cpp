@@ -34,6 +34,7 @@ extern "C" {
 #include <86box/lpt.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
+#include <86box/fdc_ext.h>
 #include <86box/sound.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
@@ -50,6 +51,7 @@ extern "C" {
 #include <QScrollBar>
 #include <QTimer>
 #include <QStandardItemModel>
+#include <QIcon>
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)
@@ -666,9 +668,10 @@ Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const 
 /**
  * @brief Kinds of bus a group can hold, in the order of the bus list.
  *
- * ATAPI drives are on the IDE boards.
+ * ATAPI drives are on the IDE boards. The proprietary CD-ROM interfaces
+ * come after the floppy disk controller.
  */
-enum { KindMfm, KindSasi, KindXta, KindEsdi, KindIde, KindScsi, KindLpt, KindNone };
+enum { KindMfm, KindSasi, KindXta, KindEsdi, KindIde, KindScsi, KindLpt, KindFdc, KindInterface, KindNone };
 
 static int
 busKind(int bus)
@@ -689,6 +692,15 @@ busKind(int bus)
             return KindScsi;
         case HDD_BUS_LPT:
             return KindLpt;
+        case TAPE_BUS_FDC:
+            return KindFdc;
+        case CDROM_BUS_MKE:
+        case CDROM_BUS_MITSUMI:
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_PHILIPS:
+        case CDROM_BUS_CM100:
+        case CDROM_BUS_SONY:
+            return KindInterface;
         default:
             return KindNone;
     }
@@ -714,6 +726,10 @@ busUnit(int bus, int channel)
             return (kind << 8) | (channel >> 4);
         case KindLpt:
             return (kind << 8) | (channel & 3);
+        case KindFdc:
+            return (kind << 8) | (channel >> 2);
+        case KindInterface:
+            return (kind << 8) | bus;
         default:
             return -1;
     }
@@ -743,6 +759,11 @@ unitsText(const QList<int> &units)
         } else if (kind == KindLpt) {
             for (const int port : numbers)
                 parts.append(QString("LPT%1").arg(port + 1));
+        } else if (kind == KindFdc) {
+            for (const int fdc : numbers)
+                parts.append(QObject::tr("FDC %1").arg(fdc));
+        } else if (kind == KindInterface) {
+            continue;
         } else {
             QStringList runs;
 
@@ -837,48 +858,100 @@ Harddrives::ControllerGroups::addInstance(const device_t *device, int instance)
     instances.append({ device, instance });
 }
 
+/**
+ * @brief Adds a group of a type other than GroupOwner with one unit.
+ *
+ * @return Index of the group.
+ */
 int
-Harddrives::ControllerGroups::groupOf(int bus, int channel)
+Harddrives::ControllerGroups::addGroup(int type, int unit, int bus)
 {
-    const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
-
-    /* On an enabled parallel port, the bridge is the controller. */
-    if ((busKind(bus) == KindLpt) && (unit >= 0) && lptPortEnabled(channel & 3)) {
-        const int bridge = channel >> 2;
-
-        for (int i = 0; i < groups.size(); i++) {
-            if ((groups[i].type == GroupBridge) && (groups[i].bridge == bridge) && groups[i].units.contains(unit))
-                return i;
-        }
-
-        Group group;
-        group.type   = GroupBridge;
-        group.bridge = bridge;
+    Group group;
+    group.type = type;
+    group.bus  = bus;
+    if (unit >= 0)
         group.units.append(unit);
-        groups.append(group);
-        return groups.size() - 1;
-    }
+    groups.append(group);
 
-    if (unit >= 0) {
-        for (int i = 0; i < groups.size(); i++) {
-            if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
-                return i;
-        }
-    }
+    return groups.size() - 1;
+}
 
-    int none = -1;
+/** @brief The group of the drives that nothing owns, added if needed. */
+int
+Harddrives::ControllerGroups::noneGroup()
+{
     for (int i = 0; i < groups.size(); i++) {
         if (groups[i].type == GroupNone)
-            none = i;
-    }
-    if (none < 0) {
-        Group group;
-        group.type = GroupNone;
-        groups.append(group);
-        none = groups.size() - 1;
+            return i;
     }
 
-    return none;
+    return addGroup(GroupNone, -1);
+}
+
+int
+Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
+{
+    const int kind = busKind(bus);
+    const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
+
+    if (unit < 0)
+        return noneGroup();
+
+    switch (kind) {
+        case KindLpt:
+            /* On an enabled parallel port, the bridge is the controller; a
+               tape drive needs none. */
+            if (!lptPortEnabled(channel & 3))
+                return noneGroup();
+            for (int i = 0; i < groups.size(); i++) {
+                if ((device == DEV_TAPE) ? ((groups[i].type == GroupPort) && groups[i].units.contains(unit))
+                                         : ((groups[i].type == GroupBridge) && (groups[i].bridge == (channel >> 2)) &&
+                                            groups[i].units.contains(unit)))
+                    return i;
+            }
+            if (device == DEV_TAPE)
+                return addGroup(GroupPort, unit);
+            groups[addGroup(GroupBridge, unit)].bridge = channel >> 2;
+            return groups.size() - 1;
+
+        case KindFdc: {
+            /* The floppy disk controller chosen, or the machine's own. */
+            int card = fdc_current[0];
+            int mach = machine;
+            if (Settings::settings != nullptr) {
+                card = Settings::settings->currentFdc();
+                mach = Settings::settings->currentMachine();
+            }
+            if (IS_ARCH(mach, MACHINE_PC98))
+                card = FDC_INTERNAL;
+            if (card == FDC_NONE)
+                return noneGroup();
+
+            const device_t *dev = (card > FDC_INTERNAL) ? fdc_card_getdevice(card) : nullptr;
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupFdc) && groups[i].units.contains(unit))
+                    return i;
+            }
+            const int group        = addGroup(GroupFdc, unit);
+            groups[group].device   = dev;
+            groups[group].onboard  = (dev == nullptr);
+            return group;
+        }
+
+        case KindInterface:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupInterface) && (groups[i].bus == bus))
+                    return i;
+            }
+            return addGroup(GroupInterface, unit, bus);
+
+        default:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                    return i;
+            }
+            return noneGroup();
+    }
 }
 
 /**
@@ -916,8 +989,14 @@ Harddrives::ControllerGroups::title(int group) const
     switch (g.type) {
         case GroupBridge:
             return QString("%1 (%2)").arg(lptBridgeName(g.bridge), unitsText(g.units));
+        case GroupPort:
+            return QString("%1 (%2)").arg(QObject::tr("Parallel port"), unitsText(g.units));
+        case GroupInterface:
+            return busName(g.bus);
         case GroupNone:
             return QObject::tr("No controller");
+        case GroupFdc:
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
         default:
             if (g.onboard && (g.device != nullptr))
                 return QString("%1 (%2)").arg(deviceName(g), QObject::tr("Onboard %1").arg(unitsText(g.units)));
@@ -946,6 +1025,26 @@ Harddrives::ControllerGroups::channelOrder(int bus, int channel)
         number = ((channel & 3) << 4) | (channel >> 2);
 
     return (busKind(bus) << 16) | (number << 1) | (bus == HDD_BUS_ATAPI);
+}
+
+QIcon
+Harddrives::controllerIcon(int bus, bool unowned)
+{
+    if (unowned)
+        return QIcon(":/misc/qt/icons/warning.ico");
+
+    switch (busKind(bus)) {
+        case KindScsi:
+            return QIcon(":/settings/qt/icons/scsi_controllers.ico");
+        case KindFdc:
+            return QIcon(":/settings/qt/icons/floppy_tab.ico");
+        case KindLpt:
+            return QIcon(":/settings/qt/icons/parallel_ports.ico");
+        case KindInterface:
+            return QIcon(":/settings/qt/icons/cdrom.ico");
+        default:
+            return QIcon(":/settings/qt/icons/storage_controllers.ico");
+    }
 }
 
 /**
