@@ -50,6 +50,7 @@ public:
     void cdromMount(int i, const QString &filename);
     void cdromInsertBlank(int i, int type);
     void cdromNewDvdRam(int i);
+    void cdromNewPd(int i);
     void cdromEject(int i);
     void cdromReload(int index, int slot);
     void updateImageHistory(int index, int slot, ui::MediaType type);

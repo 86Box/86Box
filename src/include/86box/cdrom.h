@@ -145,6 +145,11 @@ enum {
 #define CDROM_WM_CDR                1
 #define CDROM_WM_CDRW               2
 #define CDROM_WM_DVDRAM             4
+#define CDROM_WM_PD                 8
+
+#define CDROM_PD_SLOT_EMPTY         0
+#define CDROM_PD_SLOT_CD            1
+#define CDROM_PD_SLOT_PD            2
 
 static const struct cdrom_drive_types_s {
     const char   *vendor;
@@ -181,6 +186,7 @@ static const struct cdrom_drive_types_s {
     { EMU_NAME,   "86B_DVD",          "5.00", "",          "86dvd",           BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_NONE,                -1 },
     { EMU_NAME,   "86B_COMBO",        "7.00", "",          "86combo",         BUS_TYPE_BOTH,    2, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 48 },
     { EMU_NAME,   "86B_DVDRAM",       "7.00", "",          "86dvdram",        BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1 , 0, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 48 }, /* CD-R/RW and DVD-RAM recorder */
+    { EMU_NAME,   "86B_PD",           "1.00", "",          "86pd",            BUS_TYPE_BOTH,    2, -1, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_PD,                  -1 }, /* Phase-change Dual (PD) drive */
     { EMU_NAME,   "86B_HDDVD",        "7.00", "",          "86hddvd",         BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 1, CDROM_WM_NONE,                -1 }, /* CD/DVD/HD DVD only; user-selectable hd_speed */
     { EMU_NAME,   "86B_BD",           "7.00", "",          "86bd",            BUS_TYPE_BOTH,    3, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 0, CDROM_WM_NONE,                -1 }, /* CD/DVD/Blu-ray only; user-selectable hd_speed */
     { EMU_NAME,   "86B_ULTRA",        "1.00", "",          "86ultra",         BUS_TYPE_BOTH,    0, -1, 36, 0, 1, {  4,  2,  2,  6 }, NULL,        NULL,               NULL, -1, -1, 0, CDROM_WM_CDR | CDROM_WM_CDRW | CDROM_WM_DVDRAM, 48 }, /* all four media types; size > DL-DVD => Blu-ray */
@@ -203,6 +209,7 @@ static const struct cdrom_drive_types_s {
     { "BTC",      "CD-ROM BCD36XH",   "U1.0", "",          "btc_36xh",        BUS_TYPE_IDE,     0, 36, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "CHINON",   "CD-ROM CDS-431",   "H42 ", "",          "chinon_431",      BUS_TYPE_SCSI,    1,  1, 36, 1, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "CHINON",   "CD-ROM CDX-435",   "M62 ", "",          "chinon_435",      BUS_TYPE_SCSI,    1,  2, 36, 1, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
+    { "COMPAQ",   "PD-1 LF-1195C",    "A104", "",          "compaq_pd1",      BUS_TYPE_IDE,     0,  4, 36, 0, 0, {  3,  2,  2, -1 }, "COMPAQ PD-1 LF-1195C", "COMPAQ", "PD-1 LF-1195C", 0, 0, 0, CDROM_WM_PD, -1 },
     { "CREATIVE", "CD-200",           "1.01", "",          "creative_cd200",  BUS_TYPE_MKE,     0,  2,  0, 0, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "CREATIVE", "CD2422E",          "MC10", "",          "creative_2422",   BUS_TYPE_IDE,     0, 24, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "CREATIVE", "CD3621E",          "ZC10", "",          "creative_3621",   BUS_TYPE_IDE,     0, 36, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
@@ -294,6 +301,8 @@ static const struct cdrom_drive_types_s {
     { "MATSHITA", "CR-574",           "P.11", "",          "matshita_574",    BUS_TYPE_IDE,     0,  4, 36, 0, 0, {  2, -1, -1,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "MATSHITA", "DVD-ROM SR-8584",  "e15C", "",          "matshita_8584",   BUS_TYPE_IDE,     0, 52, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_NONE,                -1 }, /* heuristic: 16x DVD (Panasonic OEM) */
     { "MATSHITA", "DVD-ROM SR-8587",  "CA5B", "",          "matshita_8587",   BUS_TYPE_IDE,     0, 48, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_NONE,                -1 }, /* heuristic: 16x DVD (Panasonic OEM) */
+    { "MATSHITA", "PD-1 LF-1000",     "A109", "",          "matshita_lf1000", BUS_TYPE_SCSI,    2,  4, 36, 0, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_PD,                  -1 },
+    { "MATSHITA", "PD-1 LF-1195C",    "A109", "",          "matshita_lf1195c", BUS_TYPE_IDE,    0,  4, 36, 0, 0, {  3,  2,  2, -1 }, "MATSHITA PD-1 LF-1195C", "MATSHITA", "PD-1 LF-1195C", 0, 0, 0, CDROM_WM_PD, -1 },
     { "MATSHITA", "UJ-225B",          "1.00", "",          "panasonic_uj225", BUS_TYPE_IDE,     0, 24, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  8,  2, 0, CDROM_WM_NONE,                -1 }, /* 24x CD / 8x DVD / 2x BD */
     { "MITSUMI",  "CR-480ATE",        "1.0E", "",          "mitsumi_480ate",  BUS_TYPE_IDE,     0, 40, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_CDR | CDROM_WM_CDRW, 32 },
     { "MITSUMI",  "CRMC-FX120T",      "w02 ", "FX120T",    "mitsumi_120t",    BUS_TYPE_IDE,     0, 12, 36, 0, 0, {  4,  2,  2,  4 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
@@ -405,6 +414,7 @@ static const struct cdrom_drive_types_s {
     { "TEAC",     "CD-ROM R56S",      "1.0R", "",          "teac_56s",        BUS_TYPE_SCSI,    2, 24, 36, 0, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "TEAC",     "CD-SN250",         "N.0A", "",          "teac_520",        BUS_TYPE_IDE,     0, 10, 36, 0, 0, {  3,  2,  1,  0 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 },
     { "TEAC",     "DV-516D",          "1.0A", "",          "teac_516d",       BUS_TYPE_IDE,     0, 48, 36, 0, 1, {  4,  2,  2,  4 }, NULL,        NULL,               NULL, 16,  0, 0, CDROM_WM_NONE,                -1 }, /* heuristic: 16x DVD (TEAC) */
+    { "TEAC",     "PD-518E",          "1.0A", "",          "teac_pd518e",     BUS_TYPE_IDE,     0,  8, 36, 0, 0, {  4,  2,  2, -1 }, "TEAC    PD-1 PD-518E", "TEAC", "PD-1 PD-518E",    0,  0, 0, CDROM_WM_PD,                  -1 },
     { "TEXEL",    "CD-ROM DM-3024",   "1.00", "",          "texel_3024",      BUS_TYPE_SCSI,    2,  2, 36, 1, 0, { -1, -1, -1, -1 }, NULL,        NULL,               NULL,  0,  0, 0, CDROM_WM_NONE,                -1 }, /* Texel is Plextor according to Plextor's own EU website. */
     /*
        Unusual 2.23x according to Google, I'm rounding it upwards to 3x.
@@ -675,6 +685,11 @@ typedef struct cdrom {
 
     double            dpm_angle;     /* DPM angle in turns under the head at dpm_time, < 0 = unknown. */
     double            dpm_time;      /* Emulated time in us of the last DPM seek. */
+
+    uint8_t           pd_slot;         /* CDROM_PD_SLOT_EMPTY / CD / PD */
+    uint8_t           pd_one_lun;      /* 0 = TWO-LUN (default), 1 = ONE-LUN ("DOS mode") */
+    uint8_t           pd_lun_1f_quirk; /* 0 = clean 0x7F on LUNs 2-7, 1 = LF-1195C 0x1F quirk */
+    uint8_t           pd_wp;           /* 1 = PD cartridge write-protected */
 } cdrom_t;
 
 extern cdrom_t cdrom[CDROM_NUM];
@@ -707,6 +722,7 @@ extern int             cdrom_is_cdr(const int type);
 extern int             cdrom_is_cdrw(const int type);
 extern int             cdrom_is_writable(const int type);
 extern int             cdrom_is_dvdram(const int type);
+extern int             cdrom_is_pd(const int type);
 extern int             cdrom_is_generic(const int type);
 extern int             cdrom_is_caddy(const int type);
 extern int             cdrom_get_speed(const int type);
@@ -861,6 +877,8 @@ extern int             cdrom_is_blank(const cdrom_t *dev);
 extern int             cdrom_create_dvdram(const char *fn, const uint32_t blocks);
 /* Non-zero if the image is a DVD-RAM disc kept in a hard disk image format. */
 extern int             cdrom_image_is_dvdram(const char *fn);
+extern int             cdrom_image_is_pd(const char *fn);
+extern int             cdrom_create_pd(const char *fn, const uint32_t sectors);
 
 extern void            cdrom_compute_ecc_block(cdrom_t *dev, uint8_t *parity, const uint8_t *data,
                                                uint32_t major_count, uint32_t minor_count,
