@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 14:09+0000\n"
+"PO-Revision-Date: 2026-12-14 14:11+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5803,22 +5803,22 @@ msgid "Automatic (when the peer asks)"
 msgstr "Αυτόματη (όταν το ζητήσει ο ομότιμος κόμβος)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Ενεργοποιημένο (αίτημα και αποδοχή)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Παράθυρο αριθμημένης λειτουργίας PPP"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 πλαίσιο (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 πλαίσια (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 πλαίσια (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "Αυτοπεριγραφόμενο γέμισμα PPP (RFC 1570)"
 
 msgid "Pad when the peer asks"
 msgstr ""
