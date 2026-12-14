@@ -37,6 +37,7 @@ private:
     bool                eventFilter(QObject *watched, QEvent *event);
     void                addRow(QString name, QString alias, int special, int id);
     void                flush();
+    void                select(int sort_id, const QString &name);
     void                updateSizePolicy();
 };
 
