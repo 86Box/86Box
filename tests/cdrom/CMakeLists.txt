@@ -8,6 +8,7 @@ if(BUILD_TESTING)
         cdrom_image_toc_test.cpp
         cdrom_image_nrg_test.cpp
         ../../src/cdrom/cdrom.c
+        ../../src/cdrom/cdrom_table.c
         ../../src/cdrom/cdrom_image.c
         ../../src/utils/crc.c
         ../../src/utils/crc32.c
@@ -41,6 +42,7 @@ if(BUILD_TESTING)
             cdrom_burn_test.cpp
             cdrom_burn_drive_test.cpp
             ../../src/cdrom/cdrom.c
+            ../../src/cdrom/cdrom_table.c
             ../../src/scsi/scsi_cdrom.c
             ../../src/cdrom/cdrom_aaru.c
             ../../src/cdrom/cdrom_image_writable.c
@@ -110,6 +112,7 @@ if(BUILD_TESTING)
     add_executable(mke_cdrom_tests
         cdrom_mke_test.cpp
         ../../src/cdrom/cdrom_mke.c
+        ../../src/cdrom/cdrom_table.c
         ../../src/utils/fifo8.c
     )
     target_include_directories(mke_cdrom_tests PRIVATE
