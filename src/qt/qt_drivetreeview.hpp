@@ -17,6 +17,8 @@
 #include <QList>
 #include <QTreeView>
 
+#include <functional>
+
 class QLabel;
 class QStandardItem;
 class QStandardItemModel;
@@ -89,6 +91,13 @@ public:
     void refreshCurrent() { emit currentDriveChanged(currentDrive()); }
     /** @brief The room left between the rows and the list's right edge. */
     int rightMargin() const;
+    /**
+     * @brief Gives every cell of a drive's row the same tooltip.
+     *
+     * The text is asked for when the tooltip is shown, from the row's first
+     * column, so it follows any change to the row; an empty text shows none.
+     */
+    void setRowToolTip(std::function<QString(const QModelIndex &)> text) { rowToolTip = std::move(text); }
 
 signals:
     /** @brief Another drive, or none, became current; column 0, or an invalid index. */
@@ -101,12 +110,14 @@ protected:
     QModelIndex moveCursor(CursorAction cursorAction, Qt::KeyboardModifiers modifiers) override;
     void        mousePressEvent(QMouseEvent *event) override;
     void        mouseDoubleClickEvent(QMouseEvent *event) override;
+    bool        viewportEvent(QEvent *event) override;
 
 private:
     void updatePlaceholder();
     void onCurrentRowChanged(const QModelIndex &current);
 
     QLabel        *placeholder;
+    std::function<QString(const QModelIndex &)> rowToolTip;
     int            deviceType  = 0;
     bool           regrouping  = false;
 };

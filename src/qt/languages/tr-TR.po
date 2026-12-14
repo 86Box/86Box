@@ -937,11 +937,16 @@ msgstr "Bellenim Sürümü"
 msgid "DSP Version"
 msgstr "DSP Sürümü"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "&Yeni…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "&Görüntü dosyası seç…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "&Kaldır"
@@ -6259,7 +6264,58 @@ msgstr ""
 msgid "%1x"
 msgstr ""
 
-msgid "&Properties…"
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
 msgstr ""
 
 msgid "CD-ROM drive properties"

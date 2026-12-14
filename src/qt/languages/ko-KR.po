@@ -915,11 +915,16 @@ msgstr "펌웨어 버전"
 msgid "DSP Version"
 msgstr "DSP 버전"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "새로 만들기(&N)…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "불러오기(&E)…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "목록에서 제거(&R)"
@@ -6207,7 +6212,58 @@ msgstr ""
 msgid "%1x"
 msgstr ""
 
-msgid "&Properties…"
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
 msgstr ""
 
 msgid "CD-ROM drive properties"

@@ -56,7 +56,6 @@ extern "C" {
 
 #include "qt_drive_list.hpp"
 #include "qt_drivetreeview.hpp"
-#include "qt_iconindicators.hpp"
 
 static QIcon
 driveIcon(int device)
@@ -90,18 +89,13 @@ propertiesTitle(int device)
 
 void
 Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                           Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
+                           Snapshot snapshot, int device)
 {
     view->setDevice(device);
     auto *page       = view->parentWidget();
-    auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties…"), page);
+    auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties"), page);
     properties->setObjectName("driveProperties");
-    properties->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
-    const auto icon = driveIcon(device);
-    create->setIcon(getIconWithIndicator(icon, create->iconSize(), QIcon::Normal, New));
-    if (existing)
-        existing->setIcon(getIconWithIndicator(icon, existing->iconSize(), QIcon::Normal, Browse));
-    actions->insertWidget(actions->indexOf(remove), properties);
+    actions->addWidget(properties);
     controls->hide();
 
     auto edit = [view, page, controls, snapshot, device] {
@@ -154,12 +148,10 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
     };
     QObject::connect(properties, &QPushButton::clicked, view, edit);
     QObject::connect(view, &DriveTreeView::driveActivated, view, edit);
-    auto update = [view, remove, properties, icon] {
+    auto update = [view, remove, properties] {
         const auto idx = view->currentDrive();
         remove->setEnabled(idx.isValid());
         properties->setEnabled(idx.isValid());
-        const auto drive = idx.data(Qt::DecorationRole).value<QIcon>();
-        remove->setIcon(getIconWithIndicator(drive.isNull() ? icon : drive, remove->iconSize(), QIcon::Normal, Eject));
     };
     QObject::connect(view, &DriveTreeView::currentDriveChanged, remove, update);
     update();
@@ -178,13 +170,13 @@ Harddrives::DriveList::DriveList(DriveTreeView *view, QWidget *controls, const Q
 {
     auto *page    = view->parentWidget();
     auto *actions = new QHBoxLayout;
-    create        = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&New…"), page);
-    erase         = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&Remove"), page);
+    create        = new QPushButton(QCoreApplication::translate("DriveList", "&Add…"), page);
+    erase         = new QPushButton(QCoreApplication::translate("DriveList", "&Remove"), page);
     create->setObjectName("new" + view->objectName().mid(8));
     erase->setObjectName("remove" + view->objectName().mid(8));
     actions->addWidget(create);
-    actions->addStretch();
     actions->addWidget(erase);
+    actions->addStretch();
     static_cast<QVBoxLayout *>(page->layout())->addLayout(actions);
     connect(create, &QPushButton::clicked, this, &DriveList::add);
     connect(erase, &QPushButton::clicked, this, &DriveList::remove);
@@ -197,7 +189,7 @@ Harddrives::DriveList::DriveList(DriveTreeView *view, QWidget *controls, const Q
             if (changed)
                 changed();
         };
-    }, device, create);
+    }, device);
 
     if (buses)
         buses->removeItem(buses->findData(0));
