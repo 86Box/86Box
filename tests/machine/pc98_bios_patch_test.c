@@ -116,6 +116,27 @@ main(int argc, char **argv)
     CHECK(pc98_bios_patch_vx_timer(image, sizeof(image)) == PC98_BIOS_PATCH_APPLIED);
     check_lanes(image, sizeof(image));
 
+    /* The G8APC reset bank moves the checks and the timeout handler. */
+    memset(image, 0xa5, sizeof(image));
+    image[0x916] = 0x75;
+    image[0x982] = image[0x996] = image[0x9c2] = 0x74;
+    image[0x917] = image[0x983] = image[0x997] = image[0x9c3] = 0x0a;
+    image[0x7fec] = image[0x7fed] = 0;
+    static const uint8_t apc_timeout[] = {
+        0xbe, 0x4d, 0x18, 0xbc, 0xf3, 0x09, 0xe9, 0xf1, 0x0e, 0xf4
+    };
+    memcpy(image + 0x9ea, apc_timeout, sizeof(apc_timeout));
+    image[0x9c3] ^= 1;
+    memcpy(snapshot, image, sizeof(image));
+    CHECK(pc98_bios_patch_vx_timer(image, sizeof(image)) == PC98_BIOS_PATCH_UNSUPPORTED);
+    CHECK(!memcmp(image, snapshot, sizeof(image)));
+    image[0x9c3] ^= 1;
+    CHECK(pc98_bios_patch_vx_timer(image, sizeof(image)) == PC98_BIOS_PATCH_APPLIED);
+    CHECK(image[0x916] == 0xeb && image[0x982] == 0xeb && image[0x996] == 0xeb && image[0x9c2] == 0xeb);
+    CHECK(image[0x9ea] == 0xb0 && image[0x9ee] == 0xeb && image[0x9f4] == 0xa5);
+    check_lanes(image, sizeof(image));
+    CHECK(pc98_bios_patch_vx_timer(image, sizeof(image)) == PC98_BIOS_PATCH_ALREADY_APPLIED);
+
     if (argc < 2) {
         printf("%u synthetic checks, %u failures\n", checks, failures);
         return failures ? 1 : 0;

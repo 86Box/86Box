@@ -137,6 +137,12 @@ SettingsStorageControllers::hdcCard(int i) const
 }
 
 int
+SettingsStorageControllers::fdcCard() const
+{
+    return (ui->comboBoxFD->currentIndex() >= 0) ? ui->comboBoxFD->currentData().toInt() : fdc_current[0];
+}
+
+int
 SettingsStorageControllers::scsiCard(int i) const
 {
     const QComboBox *cbox = findChild<QComboBox *>(QString("comboBoxSCSI%1").arg(i + 1));

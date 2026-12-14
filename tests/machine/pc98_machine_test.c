@@ -18,6 +18,15 @@
 #include <86box/sound.h>
 #include <86box/vid_pc98.h>
 
+#ifdef _WIN32
+#    include <windows.h>
+size_t
+mbstoc16s(uint16_t dst[], const char src[], int len)
+{
+    return MultiByteToWideChar(CP_UTF8, 0, src, -1, (LPWSTR) dst, len);
+}
+#endif
+
 const device_t fdc_pc98_device        = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
@@ -130,7 +139,15 @@ static fixture_t files[] = {
     { "roms/machines/pc9801bx4/PC98BANK7.BIN",                       0x8000,  18, 0 },
     { "roms/machines/pc9821ap2/phd0104.rom",                          0x80000, 19, 0 },
     { "roms/machines/pc9821ap2/itf.rom",                              0x8000,  20, 0 },
-    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 }
+    { "roms/machines/pc9821ap2/bios.rom",                             0x18000, 21, 0 },
+    { "roms/machines/pc9801vx/apc01.bin",                             0x8000,  22, 0 },
+    { "roms/machines/pc9801vx/apc02.bin",                             0x8000,  23, 0 },
+    { "roms/machines/pc9801vx/apc03.bin",                             0x8000,  24, 0 },
+    { "roms/machines/pc9801vx/apc04.bin",                             0x8000,  25, 0 },
+    { "roms/machines/pc9801vx/apc05.bin",                             0x8000,  26, 0 },
+    { "roms/machines/pc9801vx/apc06.bin",                             0x8000,  27, 0 },
+    { "roms/machines/pc9801vx/apc07.bin",                             0x8000,  28, 0 },
+    { "roms/machines/pc9801vx/apc08.bin",                             0x8000,  29, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -555,6 +572,40 @@ test_roms(void)
     files[4].size--;
     CHECK(!pc98_ipl_available());
     CHECK(pc98_ipl_load() == NULL);
+    /* All three sets installed. The selected low and high pairs must
+       supply both byte lanes, even if a legacy IPL is present. */
+    files[4].size++;
+    files[0].present = 1;
+    for (unsigned n = 18; n < 26; n++)
+        files[n].present = 1;
+    for (unsigned n = 0; n < 2; n++) {
+        config_set_string(pc9801vx_device.name, "bios", n ? "apc_2468" : "apc_1357");
+        ipl = pc98_ipl_load_for_model(PC98_MODEL_VX);
+        CHECK(ipl != NULL);
+        if (ipl) {
+            for (unsigned lane = 0; lane < 2; lane++) {
+                unsigned high = 22 + n + 4 * lane;
+                CHECK(ipl[0x10000 + lane] == pattern(high, 0x4000));
+                CHECK(ipl[0x18000 + lane] == pattern(high + 2, 0x4000));
+                CHECK(ipl[0x20000 + lane] == pattern(high + 2, 0));
+                CHECK(ipl[0x28000 + lane] == pattern(high, 0));
+            }
+            free(ipl);
+        }
+    }
+    config_set_string(pc9801vx_device.name, "bios", "yll");
+    ipl = pc98_ipl_load();
+    CHECK(ipl && ipl[0x10000] == pattern(8, 0x4000));
+    free(ipl);
+    files[0].present = files[4].present = files[18].present = 0;
+    CHECK(pc98_ipl_available());
+    ipl = pc98_ipl_load();
+    CHECK(ipl && ipl[0x10000] == pattern(23, 0x4000)); /* Only 2468 is complete. */
+    free(ipl);
+    files[25].size--;
+    CHECK(!pc98_ipl_available());
+    CHECK(pc98_ipl_load() == NULL);
+
     const uint32_t bases[] = { 0xe8000u, 0xfe8000u, 0xfffe8000u };
     for (unsigned n = 0; n < sizeof(bases) / sizeof(bases[0]); n++) {
         CHECK(pc98_ipl_window_offset(bases[n]) == 0);
