@@ -5505,12 +5505,13 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
 
             alloc_length = (((uint32_t) cdb[8]) << 8) | ((uint32_t) cdb[9]);
-            scsi_cdrom_buf_alloc(dev, alloc_length);
+            /* The structures are built whole, whatever the allocation length. */
+            scsi_cdrom_buf_alloc(dev, 65536);
 
             if ((cdb[7] < 0xc0) && (dev->drv->cd_status != CD_STATUS_DVD))
                 scsi_cdrom_incompatible_format(dev, cdb[7]);
             else {
-                memset(dev->buffer, 0, alloc_length);
+                memset(dev->buffer, 0, 65536);
 
                 if ((cdb[7] <= 0x7f) || (cdb[7] == 0xff) ||
                     ((cdb[7] == 0xc0) && dev->drv->dvd_ram)) {
