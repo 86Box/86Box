@@ -115,9 +115,11 @@ static const ymf_board_t ymf_boards[] = {
     [BOARD_AOPEN_AW744L_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 0 },
     /* AOpen AW744 Pro II (also sold as Acer 90.18610.631/632 and Weitronic
        AW744 Pro 2): YMF744B with a TOSLink S/PDIF output and an S/PDIF input
-       header, four-channel analog out.
-       TODO: confirm the codec (assumed STAC9708T like the AW744L II), the
-       revision and the subsystem from a real card. */
+       header, four-channel analog out, SigmaTel STAC9708T codec.
+       AOpen's own AW744 drivers (5.12.01.5244, 09/2001) only match Yamaha's
+       generic subsystems for the YMF744 (1073:0010, and 1073:0006 in the
+       Win9x INF), so the card keeps Yamaha's.
+       TODO: confirm the revision from a real card. */
     [BOARD_AOPEN_AW744_PRO_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 1 }
 };
 
@@ -390,6 +392,8 @@ typedef struct ymf7xx_t {
 
     int legacy_preset;
     int spdif_listen; /* host hears the S/PDIF output instead of the analog one */
+
+    void *src_out; /* host sound source for the controller's output */
 } ymf7xx_t;
 
 static const uint16_t fm_ports[4]  = { 0x388, 0x398, 0x3a0, 0x3a8 };
@@ -1023,7 +1027,7 @@ ymf_process_capture(ymf7xx_t *dev)
     const uint32_t map       = ymf_reg32(dev, YDSXGR_MAPOFREC);
     const uint32_t ctrl_base = ymf_reg32(dev, YDSXGR_RECCTRLBASE);
     const uint32_t bank_size = REC_BANK_DWORDS * 4;
-    const int      cap_rate  = al_capture_get_rate();
+    const int      cap_rate  = sound_backend_input_get_rate();
     const double   in_rate   = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     const double   in_start  = dev->in_rd;
     double         in_end    = in_start;
@@ -1333,9 +1337,11 @@ static void
 ymf_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     ymf7xx_t    *dev  = (ymf7xx_t *) priv;
-    /* The controller always runs at 48 kHz; the host output may not (the
-       per-machine sound_sample_rate can be 44.1 kHz), so resample. */
-    const double step = (double) DSXG_RATE / (double) sound_sample_rate;
+    /* The output source is opened at the controller's 48 kHz, so this
+       normally steps one sample at a time; it still resamples if the
+       source ends up at another rate. */
+    const int    rate = sound_source_get_rate(dev->src_out);
+    const double step = (double) DSXG_RATE / (double) ((rate > 0) ? rate : DSXG_RATE);
 
     for (uint16_t c = 0; c < len; c++) {
         if ((dev->out_wr - dev->out_rd) < 2)
@@ -1947,7 +1953,11 @@ ymf7xx_init(const device_t *info)
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
        wave output handler but not the FM one, so add that here. */
     dev->sb = device_add_inst(&sb_pro_compat_device, 1);
-    music_add_handler(sb_get_music_buffer_sbpro, dev->sb);
+    /* sb_pro_compat_init only adds the FM source when OPL is enabled at
+       init, which it never is here, so add it as the CS423x does. */
+    dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);
+    if (dev->sb->opl.set_clock != NULL)
+        dev->sb->opl.set_clock(dev->sb->opl.priv, sound_source_get_pos_ptr(dev->sb->src_music));
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb);
     sb_dsp_irq_attach(&dev->sb->dsp, ymf_sb_irq, dev);
     mpu401_irq_attach(dev->sb->mpu, ymf_mpu_irq, ymf_mpu_irq_pending, dev);
@@ -1971,7 +1981,8 @@ ymf7xx_init(const device_t *info)
     ymf7xx_speed_changed(dev);
     timer_set_delay_u64(&dev->frame_timer, dev->frame_latch);
 
-    sound_add_handler(ymf_get_buffer, dev);
+    dev->src_out = sound_source_add(DSXG_RATE, DSXG_RATE / 50, ymf_get_buffer, dev);
+    sound_source_set_label(dev->src_out, "DS-XG");
     sound_in_add_handler(ymf_put_buffer, dev);
 
     pci_add_card(PCI_ADD_NORMAL, ymf_pci_read, ymf_pci_write, dev, &dev->pci_slot);
@@ -1988,6 +1999,8 @@ ymf7xx_close(void *priv)
 
     if (dev->in_started)
         sound_in_stop_input();
+
+    sound_source_remove(dev->src_out);
 
     free(dev);
 }
