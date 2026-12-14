@@ -253,15 +253,14 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     ui->treeView->header()->setStretchLastSection(false);
     ui->treeView->header()->setSectionResizeMode(ColumnFilename, QHeaderView::Stretch);
 
-    ui->pushButtonConfigure->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
-    ui->horizontalLayout_2->insertStretch(2);
+    ui->horizontalLayout_2->addStretch();
     Harddrives::setupDriveView(ui->treeView, ui->hdControls, ui->horizontalLayout_2, ui->pushButtonRemove,
                                [this](int) {
                                    return [this] {
                                        onTableRowChanged(currentDisk());
                                        emit driveChannelChanged();
                                    };
-                               }, DEV_HDD, ui->pushButtonNew, ui->pushButtonExisting);
+                               }, DEV_HDD);
 
     org_rows = 0;
     for (int i = 0; i < HDD_NUM; i++) {
