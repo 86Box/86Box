@@ -5212,9 +5212,10 @@ ess_calc_input_gains(void)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 }
 
@@ -6915,9 +6916,10 @@ ess_x488_init(UNUSED(const device_t *info))
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
@@ -7048,9 +7050,10 @@ ess_x688_init(UNUSED(const device_t *info))
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
@@ -7183,9 +7186,10 @@ ess_x688_pnp_init(UNUSED(const device_t *info))
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
@@ -7261,9 +7265,10 @@ ess_x688_mca_init(UNUSED(const device_t *info))
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
@@ -7417,9 +7422,10 @@ ess_1x88_onboard_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
@@ -7565,9 +7571,10 @@ ess_186x_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, every level below 0 dB would be 0 */
+        attenuation = pow(10, attenuation / 20);
 
-        ess_input_gain_vols_4bits[c] = (int) (attenuation);
+        ess_input_gain_vols_4bits[c] = attenuation;
     }
 
     return ess;
