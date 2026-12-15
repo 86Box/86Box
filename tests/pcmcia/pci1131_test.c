@@ -436,6 +436,28 @@ test_cardbus(void)
     setcfg(0, 0x3e, 0x00);
     setcfg(0, 0x91, 0x00);
 
+    /* Bridge control bit 7: CINT# goes to the ISA IRQ in ExCA 03h instead of INTA#. */
+    memset(pin_up, 0, sizeof(pin_up));
+    memset(irq_up, 0, sizeof(irq_up));
+    setcfg(0, 0x91, 0x30);
+    setreg(0, 0x03, 0x0b);
+    setcfg(0, 0x3e, 0x80);   /* CRST# released, functional interrupts by ExCA */
+    CHECK(cbcfg(0, 0) == 0x4c, "live with bit 7 set");
+    cardbus_card_irq(0, 1);
+    CHECK(irq_up[11] && !pin_up[0], "CINT# on ISA IRQ 11, not INTA#");
+    setreg(0, 0x03, 0x06);
+    CHECK(!irq_up[11] && !irq_up[6], "an IRQ the chip cannot drive: no line");
+    setreg(0, 0x03, 0x0a);
+    CHECK(irq_up[10] && !irq_up[11], "re-routed to IRQ 10");
+    cardbus_card_irq(0, 0);
+    CHECK(!irq_up[10], "card drops CINT#: IRQ off");
+    cardbus_card_irq(0, 1);
+    setcfg(0, 0x3e, 0x00);   /* bit 7 clear again: back to INTA# */
+    CHECK(!irq_up[10] && pin_up[0], "bit 7 clear: INTA# again, ISA line off");
+    cardbus_card_irq(0, 0);
+    setreg(0, 0x03, 0x00);
+    setcfg(0, 0x91, 0x00);
+
     /* A Vcc the card cannot run on. */
     cardbus_insert(0, NULL);
     CHECK((memrl(BAR0 + 0x08) & 0x30000026) == 0x30000006, "removed: empty again (%08X)", memrl(BAR0 + 0x08));

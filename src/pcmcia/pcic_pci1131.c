@@ -400,11 +400,18 @@ pci1131_irq_update(exca_t *exca)
         }
         if ((f->event & f->mask) && pci_on && (f->card_ctl & CARD_CSC_PCI))
             out[s] = 1;
-        /* A CardBus card's CINT#: PCI INTx# when bridge control bit 7 is 0
-           (functional interrupts to PCI), else ExCA's IRQ [I: that one
-           is not modelled]. */
-        if (f->cb_live && f->cint && pci_on && (f->card_ctl & CARD_FUNC_PCI) && !(f->bridge_ctl & BRIDGE_IREQ_ISA))
-            out[s] = 1;
+        /* A CardBus card's CINT# (Present State bit 6, always enabled): with bridge
+           control bit 7 clear it goes to the socket's PCI INTx# if functional
+           interrupts are enabled there; with it set, to the ISA IRQ in the low
+           nibble of ExCA 03h, as a 16-bit card's IREQ# does (no IRQ: no line)
+           [PCI1130 data manual, bridge control register, bit 7]. */
+        if (f->cb_live && f->cint) {
+            if (f->bridge_ctl & BRIDGE_IREQ_ISA) {
+                if (irq.card_level)
+                    isa |= 1 << irq.card_level;
+            } else if (pci_on && (f->card_ctl & CARD_FUNC_PCI))
+                out[s] = 1;
+        }
     }
 
     for (int irq = 0; irq < 16; irq++) {
@@ -416,6 +423,8 @@ pci1131_irq_update(exca_t *exca)
                 picintc(bit);
         }
     }
+    if (isa != dev->isa_lines)
+        pci1131_log("PCI1131: ISA IRQ lines %04X -> %04X\n", dev->isa_lines, isa);
     dev->isa_lines = isa;
 
     for (int s = 0; s < EXCA_SOCKETS; s++) {
