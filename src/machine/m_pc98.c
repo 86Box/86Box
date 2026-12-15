@@ -156,7 +156,8 @@ typedef struct pc98_rtc_t {
     uint8_t clk;
     uint8_t data_in;
     uint8_t data_out;
-    uint8_t shift[7];
+    uint8_t  shift[7];
+    uint64_t tp_period_ns; /* timing pulse period, 0 = none */
 } pc98_rtc_t;
 
 /* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
@@ -404,6 +405,8 @@ typedef struct pc98_mb_t {
     uint8_t    rtc_ext_mode; /* 0022h: uPD4993 extended-mode switch (bit 4) */
     uint8_t    cal_irq_ctrl; /* 0128h: calendar timer interrupt control */
     pc98_rtc_t rtc;
+    pc_timer_t rtc_tp_timer;
+    uint64_t   rtc_tp_cur_ns;
     nvr_t      nvr;
     uint8_t    rs_irq_mask;
     uint8_t    rs_irq_pending;
@@ -1474,6 +1477,30 @@ pc98_rtc_strobe(pc98_rtc_t *r, nvr_t *nvr)
             break;
         case PC98_RTC_TIME_READ:
             pc98_rtc_capture_time(r);
+            break;
+        case 4: /* TP = 64 Hz */
+            r->tp_period_ns = 15625000u;
+            break;
+        case 5: /* 256 Hz */
+            r->tp_period_ns = 3906250u;
+            break;
+        case 6: /* 2048 Hz */
+            r->tp_period_ns = 488281u;
+            break;
+        case 7: /* 4096 Hz */
+            r->tp_period_ns = 244141u;
+            break;
+        case 8: /* 1 s */
+            r->tp_period_ns = 1000000000u;
+            break;
+        case 9: /* 10 s */
+            r->tp_period_ns = 10000000000ULL;
+            break;
+        case 10: /* 30 s */
+            r->tp_period_ns = 30000000000ULL;
+            break;
+        case 11: /* 60 s */
+            r->tp_period_ns = 60000000000ULL;
             break;
         default:
             break;
@@ -3502,14 +3529,38 @@ pc98_protect_mem_out(uint16_t port, uint8_t val, void *priv)
 }
 
 static void
+pc98_rtc_tp_tick(void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (d->rtc_tp_cur_ns == 0)
+        return;
+    timer_advance_u64(&d->rtc_tp_timer, (uint64_t) ((double) d->rtc_tp_cur_ns * (double) TIMER_USEC / 1000.0));
+    if (d->cal_irq_ctrl & 1u)
+        picint(1u << 15);
+}
+
+/* Reprogram the timing pulse generator after a command strobe. */
+static void
+pc98_rtc_tp_update(pc98_mb_t *d)
+{
+    if (d->rtc.tp_period_ns == d->rtc_tp_cur_ns)
+        return;
+    d->rtc_tp_cur_ns = d->rtc.tp_period_ns;
+    if (d->rtc_tp_cur_ns == 0)
+        timer_disable(&d->rtc_tp_timer);
+    else
+        timer_on_auto(&d->rtc_tp_timer, (double) d->rtc_tp_cur_ns / 1000.0);
+}
+
+static void
 rtc_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    if (d->rtc_ext_mode & 0x10u)
-        return;
     d->rtc_ctrl = val;
     pc98_rtc_write(&d->rtc, &d->nvr, val);
+    pc98_rtc_tp_update(d);
 }
 
 static uint8_t
@@ -4984,6 +5035,8 @@ pc98_mb_reset(void *priv)
     d->cal_irq_ctrl = 0;
     picintc(1u << 15);
     pc98_rtc_reset(&d->rtc);
+    d->rtc_tp_cur_ns = 0;
+    timer_disable(&d->rtc_tp_timer);
     d->rs_irq_mask = d->rs_irq_pending = 0;
     d->rs_ext_irq_ctrl = d->rs_ext_ctrl = d->rs_fcr = d->rs_vfast = 0;
     d->rs_iir_toggle = d->rs_msr_delta = d->rs_sig_irq_latched = 0;
@@ -5095,6 +5148,7 @@ pc98_mb_close(void *priv)
     timer_disable(&d->mouse_timer);
     timer_disable(&d->kbd_timer);
     timer_disable(&d->help_hold_timer);
+    timer_disable(&d->rtc_tp_timer);
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         mouse_set_poll(NULL, NULL);
     pc98_soft_acquire();
@@ -5151,6 +5205,7 @@ pc98_mb_init(const device_t *info)
     timer_add(&d->mouse_timer, pc98_mouse_tick, d, 0);
     timer_add(&d->kbd_timer, pc98_kbd_tick, d, 0);
     timer_add(&d->help_hold_timer, pc98_help_hold_tick, d, 0);
+    timer_add(&d->rtc_tp_timer, pc98_rtc_tp_tick, d, 0);
     timer_set_delay_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         mouse_set_buttons(2);
