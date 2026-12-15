@@ -1010,7 +1010,9 @@ mystique_recalctimings(svga_t *svga)
         svga->lowres        = 0;
         svga->char_width    = 8;
         svga->hdisp         = (int) (((uint32_t) (svga->crtc[1] + 1)) << 3);
-        svga->hdisp_time    = svga->hdisp;
+        /* In character clocks, like htotal. In pixels, it exceeds htotal and horizontal
+           blanking takes no time, so the guest never sees display enable toggle on a line. */
+        svga->hdisp_time    = svga->crtc[1] + 1;
         svga->rowoffset     = svga->crtc[0x13] | ((mystique->crtcext_regs[0] & CRTCX_R0_OFFSET_MASK) << 4);
 
         svga->dots_per_clock  = 8;
