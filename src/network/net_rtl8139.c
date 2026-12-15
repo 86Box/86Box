@@ -430,6 +430,7 @@ struct RTL8139State {
 
     uint8_t TxThresh;
     uint8_t pci_latency;
+    int     io_mapped; /* I/O base the register handlers are installed at, or -1 */
 
     netcard_t *nic;
 
@@ -3415,6 +3416,33 @@ rtl8139_mem_update(RTL8139State *s)
 #endif
 }
 
+/*
+ * (Re)install the 256-byte I/O register window.  IOAR bits 31:8 are read/write
+ * (RTL8139C(L) datasheet Rev 1.4, IOAR); the chip decodes all 32 address bits,
+ * and x86 port cycles drive A31:16 low, so the window only answers while bits
+ * 31:16 are 0 and I/O space is enabled.
+ */
+static void
+rtl8139_io_update(RTL8139State *s)
+{
+    void    *priv = s;
+    uint32_t base = (s->pci_conf[0x11] << 8) | (s->pci_conf[0x12] << 16) | ((uint32_t) s->pci_conf[0x13] << 24);
+
+    if (s->io_mapped >= 0)
+        io_removehandler(s->io_mapped, 256,
+                         rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
+                         rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
+                         priv);
+    s->io_mapped = -1;
+    if ((s->pci_conf[0x04] & PCI_COMMAND_IO) && !(base & 0xffff0000)) {
+        io_sethandler(base, 256,
+                      rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
+                      rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
+                      priv);
+        s->io_mapped = base;
+    }
+}
+
 static void
 rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *priv)
 {
@@ -3422,16 +3450,8 @@ rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void
 
     switch (addr) {
         case 0x04:
-            io_removehandler((s->pci_conf[0x11] << 8), 256,
-                             rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                             rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                             priv);
             s->pci_conf[addr & 0xFF] = val;
-            if (val & PCI_COMMAND_IO)
-                io_sethandler((s->pci_conf[0x11] << 8), 256,
-                              rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                              rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                              priv);
+            rtl8139_io_update(s);
             rtl8139_mem_update(s);
             break;
         case 0x05:
@@ -3444,18 +3464,13 @@ rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void
             s->pci_latency = val;
             break;
         case 0x10:
+            break; /* IOIN and bits 7:1: read only */
         case 0x11:
-            io_removehandler((s->pci_conf[0x11] << 8), 256,
-                             rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                             rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                             priv);
+        case 0x12:
+        case 0x13:
             s->pci_conf[addr & 0xFF] = val;
-            rtl8139_log("New I/O base: %04X\n", s->pci_conf[0x11] << 8);
-            if (s->pci_conf[0x4] & PCI_COMMAND_IO)
-                io_sethandler((s->pci_conf[0x11] << 8), 256,
-                              rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                              rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                              priv);
+            rtl8139_log("New I/O base: %02X%02X%02X00\n", s->pci_conf[0x13], s->pci_conf[0x12], s->pci_conf[0x11]);
+            rtl8139_io_update(s);
             break;
 #ifndef USE_256_BYTE_BAR
         case 0x14:
@@ -3606,6 +3621,7 @@ nic_init(const device_t *info)
     uint32_t      mac;
 
     s->bar_mem = calloc(1, sizeof(mem_mapping_t));
+    s->io_mapped = -1;
     mem_mapping_add(s->bar_mem, 0, 0,
                     rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
                     rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
@@ -3699,11 +3715,8 @@ nic_close(void *priv)
         cardbus_insert(s->socket, NULL);
 
     timer_disable(&s->timer);
-    if (s->pci_conf[0x04] & PCI_COMMAND_IO)
-        io_removehandler((s->pci_conf[0x11] << 8), 256,
-                         rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                         rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                         priv);
+    s->pci_conf[0x04] &= ~PCI_COMMAND_IO;
+    rtl8139_io_update(s);
     mem_mapping_disable(s->bar_mem);
     /* A memory mapping cannot be taken out of the mapping list (only a machine reset
        empties it), so a card taken out while the machine runs leaves its mapping, disabled. */
