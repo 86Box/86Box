@@ -465,7 +465,7 @@ struct RTL8139State {
     /* PCI interrupt timer */
     pc_timer_t timer;
 
-    mem_mapping_t bar_mem;
+    mem_mapping_t *bar_mem;
 
     /* Support migration to/from old versions */
     int rtl8139_mmio_io_addr_dummy;
@@ -3395,7 +3395,7 @@ rtl8139_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 static void
 rtl8139_mem_update(RTL8139State *s)
 {
-    mem_mapping_disable(&s->bar_mem);
+    mem_mapping_disable(s->bar_mem);
 
 #ifdef USE_256_BYTE_BAR
     s->mem_base = (s->pci_conf[0x15] << 8) | (s->pci_conf[0x16] << 16) |
@@ -3409,9 +3409,9 @@ rtl8139_mem_update(RTL8139State *s)
 
     if ((s->pci_conf[0x04] & PCI_COMMAND_MEM) && (s->mem_base != 0x00000000))
 #ifdef USE_256_BYTE_BAR
-        mem_mapping_set_addr(&s->bar_mem, s->mem_base, 256);
+        mem_mapping_set_addr(s->bar_mem, s->mem_base, 256);
 #else
-        mem_mapping_set_addr(&s->bar_mem, s->mem_base, 4096);
+        mem_mapping_set_addr(s->bar_mem, s->mem_base, 4096);
 #endif
 }
 
@@ -3605,7 +3605,8 @@ nic_init(const device_t *info)
     uint16_t     *eep_data;
     uint32_t      mac;
 
-    mem_mapping_add(&s->bar_mem, 0, 0,
+    s->bar_mem = calloc(1, sizeof(mem_mapping_t));
+    mem_mapping_add(s->bar_mem, 0, 0,
                     rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
                     rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
                     NULL, MEM_MAPPING_EXTERNAL, s);
@@ -3696,6 +3697,18 @@ nic_close(void *priv)
 
     if (s->cardbus)
         cardbus_insert(s->socket, NULL);
+
+    timer_disable(&s->timer);
+    if (s->pci_conf[0x04] & PCI_COMMAND_IO)
+        io_removehandler((s->pci_conf[0x11] << 8), 256,
+                         rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
+                         rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
+                         priv);
+    mem_mapping_disable(s->bar_mem);
+    /* A memory mapping cannot be taken out of the mapping list (only a machine reset
+       empties it), so a card taken out while the machine runs leaves its mapping, disabled. */
+    if (!s->cardbus)
+        free(s->bar_mem);
 
     netcard_close(s->nic);
     free(s->cplus_txbuffer);
