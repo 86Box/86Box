@@ -355,6 +355,15 @@ WindowsRawInputFilter::keyboard_handle(PRAWINPUT raw)
 {
     RAWKEYBOARD rawKB = raw->data.keyboard;
 
+    /* The Hanja and Han/Eng keys send the make codes F1 and F2 and no break
+       code. Raw input takes bit 7 as the break flag, and so reports each
+       press as a lone release of 71 or 72. */
+    if (((rawKB.MakeCode == 0x71) || (rawKB.MakeCode == 0x72)) &&
+        ((rawKB.Flags & (RI_KEY_BREAK | RI_KEY_E0 | RI_KEY_E1)) == RI_KEY_BREAK)) {
+        rawKB.MakeCode |= 0x80;
+        rawKB.Flags &= ~RI_KEY_BREAK;
+    }
+
     if (!qt_osd_is_visible())
         win_keyboard_handle(rawKB.MakeCode, (rawKB.Flags & RI_KEY_BREAK),
                             (rawKB.Flags & RI_KEY_E0), (rawKB.Flags & RI_KEY_E1));

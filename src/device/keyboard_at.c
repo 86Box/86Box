@@ -840,8 +840,9 @@ const scancode scancode_set2_at[512] = {
     { .mk = {            0 }, .brk = {                   0 } }, /* 0ee */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0ef */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f0 */
-    { .mk = {      0xf1, 0 }, .brk = {       0xf0, 0xf1, 0 } }, /* 0f1 */
-    { .mk = {      0xf2, 0 }, .brk = {       0xf0, 0xf2, 0 } }, /* 0f2 */
+    /* Hanja and Han/Eng have no break code: translated, it would be a second make code. */
+    { .mk = {      0xf1, 0 }, .brk = {                   0 } }, /* 0f1 */
+    { .mk = {      0xf2, 0 }, .brk = {                   0 } }, /* 0f2 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f3 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f4 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f5 */
@@ -1874,8 +1875,9 @@ const scancode scancode_set2_ax[512] = {
     { .mk = {            0 }, .brk = {                   0 } }, /* 0ee */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0ef */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f0 */
-    { .mk = {      0xf1, 0 }, .brk = {       0xf0, 0xf1, 0 } }, /* 0f1 */
-    { .mk = {      0xf2, 0 }, .brk = {       0xf0, 0xf2, 0 } }, /* 0f2 */
+    /* Hanja and Han/Eng have no break code: translated, it would be a second make code. */
+    { .mk = {      0xf1, 0 }, .brk = {                   0 } }, /* 0f1 */
+    { .mk = {      0xf2, 0 }, .brk = {                   0 } }, /* 0f2 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f3 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f4 */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f5 */
@@ -2908,8 +2910,9 @@ static const scancode scancode_set2[512] = {
     { .mk = {      0xee, 0 }, .brk = {       0xf0, 0xee, 0 } }, /* 0ee */
     { .mk = {      0xef, 0 }, .brk = {       0xf0, 0xef, 0 } }, /* 0ef */
     { .mk = {            0 }, .brk = {                   0 } }, /* 0f0 */
-    { .mk = {      0xf1, 0 }, .brk = {       0xf0, 0xf1, 0 } }, /* 0f1 */
-    { .mk = {      0xf2, 0 }, .brk = {       0xf0, 0xf2, 0 } }, /* 0f2 */
+    /* Hanja and Han/Eng have no break code: translated, it would be a second make code. */
+    { .mk = {      0xf1, 0 }, .brk = {                   0 } }, /* 0f1 */
+    { .mk = {      0xf2, 0 }, .brk = {                   0 } }, /* 0f2 */
     { .mk = {      0xf3, 0 }, .brk = {       0xf0, 0xf3, 0 } }, /* 0f3 */
     { .mk = {      0xf4, 0 }, .brk = {       0xf0, 0xf4, 0 } }, /* 0f4 */
     { .mk = {      0xf5, 0 }, .brk = {       0xf0, 0xf5, 0 } }, /* 0f5 */
