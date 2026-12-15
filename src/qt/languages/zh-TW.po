@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 04:11+0000\n"
+"PO-Revision-Date: 2026-12-15 04:47+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6347,76 +6347,76 @@ msgid "MD DATA drive properties"
 msgstr "MD-DATA 磁光碟機屬性"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "MO 磁光碟機屬性"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "抽取式磁機屬性"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "磁帶機屬性"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "新增 CD-ROM 光碟機"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "新增 MD-DATA 磁光碟機"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "新增軟碟機"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "新增 MO 磁光碟機"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "新增抽取式磁碟機"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "新增磁帶機"
 
 msgid "No drives"
-msgstr ""
+msgstr "無磁碟機"
 
 msgid "No free channels"
-msgstr ""
+msgstr "無空通道"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "並列埠"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumi 介面 (介面卡)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumi 介面 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A 介面"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/創巨介面"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 介面 (8 位元)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 介面 (16 位元)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "封包記憶體"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "當 \"無\" 被選取時，不使用讓網路卡。"
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "可修正錯誤率:"
 
 msgid " per hour"
-msgstr ""
+msgstr " 次/小時"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""
