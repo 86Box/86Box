@@ -1281,6 +1281,9 @@ extern const device_t  m5pe_device;
 #endif
 extern int             machine_at_m5pe_init(const machine_t *);
 
+/* m_at_thinkpad380d.c */
+extern int             machine_at_tp380d_init(const machine_t *);
+
 /* m_at_socket7.c */
 /* i430HX */
 extern int             machine_at_acerm3a_init(const machine_t *);
