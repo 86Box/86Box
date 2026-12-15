@@ -536,7 +536,7 @@ const device_t pcic_pd6729_device = {
 
 /* On a board, its interrupt pins wired to ISA IRQs (the ThinkPad 380D). */
 const device_t pcic_pd6729_onboard_device = {
-    .name          = "Cirrus Logic CL-PD6729 PC Card controller (on board)",
+    .name          = "Cirrus Logic CL-PD6729 PC Card controller",
     .internal_name = "pcic_pd6729_onboard",
     .flags         = DEVICE_PCI,
     .local         = 1,

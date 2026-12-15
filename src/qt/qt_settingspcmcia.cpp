@@ -34,6 +34,7 @@ extern "C" {
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
@@ -44,10 +45,12 @@ extern "C" {
 #include "qt_defs.hpp"
 
 /* The controller's bus: ISA (or a sidecar) for the CL-PD6722, PCI for the
-   CL-PD6729. */
+   CL-PD6729; the internal one only on a machine that has its own. */
 static bool
 controllerAvailable(int machineId, int c)
 {
+    if (pcmcia_controller_is_internal(c))
+        return machine_get_pcmcia_device(machineId) != nullptr;
     if (pcmcia_controller_is_pci(c))
         return machine_has_bus(machineId, MACHINE_BUS_PCI) > 0;
     return machine_has_bus(machineId, MACHINE_BUS_ISA | MACHINE_BUS_SIDECAR) > 0;
@@ -58,8 +61,8 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
 {
     auto *layout = new QVBoxLayout(this);
 
-    /* The PC Card bridge: none, or one of pcmcia.c's controllers, each
-       offered on a machine with its bus. */
+    /* The PC Card bridge: none, one of pcmcia.c's controllers, each
+       offered on a machine with its bus, or the machine's own. */
     auto *ctlRow = new QHBoxLayout;
     auto *ctlLabel = new QLabel(tr("PC Card bridge:"));
     controller          = new QComboBox;
@@ -69,10 +72,14 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
                               "as found in laptops and on PC Card adapter cards.\n"
                               "DOS card and socket services, Windows 95/98 and Linux find it."));
     controller->addItem(tr("None"), -1);
-    for (int c = 0; c < pcmcia_controller_count(); c++)
+    for (int c = 0; c < pcmcia_controller_count(); c++) {
+        if (pcmcia_controller_is_internal(c))
+            continue; /* listed by updateInternalItem(), only on a machine that has one */
         controller->addItem(DeviceConfig::DeviceName(pcmcia_controller_get_device(c),
                                                      pcmcia_controller_get_internal_name(c), 1),
                             c);
+    }
+    updateInternalItem(::machine);
     controller->setCurrentIndex(controller->findData(pcmcia_enabled ? pcmcia_controller_type : -1));
     ctlRow->addWidget(ctlLabel);
     ctlRow->addWidget(controller);
@@ -85,7 +92,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     });
     connect(controllerConfigure, &QPushButton::clicked, this, [this]() {
         if (controllerOn())
-            controllerCfgChanged |= DeviceConfig::ConfigureDevice(pcmcia_controller_get_device(controller->currentData().toInt()));
+            controllerCfgChanged |= DeviceConfig::ConfigureDevice(controllerDevice());
     });
 
     /* One label width for both sockets, so their boxes line up whichever
@@ -171,8 +178,67 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
 void
 SettingsPcmcia::onCurrentMachineChanged(int machineId)
 {
+    /* Another machine with its own controller: that one, as internal video
+       is chosen for a machine that has it. The first call (the dialog
+       opening) keeps the setting as it is. */
+    const bool changedMachine = (this->machineId >= 0) && (this->machineId != machineId);
+
     this->machineId = machineId;
+    if (changedMachine && (machine_get_pcmcia_device(machineId) != nullptr)) {
+        for (int i = 0; i < controller->count(); i++) {
+            const int c = controller->itemData(i).toInt();
+            if ((c >= 0) && pcmcia_controller_is_internal(c)) {
+                controller->setCurrentIndex(i);
+                break;
+            }
+        }
+    }
     updateState();
+}
+
+/* "Internal device (the controller's own name)" right after None, as for
+   internal video, and only on a machine with its own controller. */
+void
+SettingsPcmcia::updateInternalItem(int m)
+{
+    int internal = -1;
+    for (int c = 0; c < pcmcia_controller_count(); c++)
+        if (pcmcia_controller_is_internal(c))
+            internal = c;
+
+    const QSignalBlocker block(controller);
+    const int            row = controller->findData(internal);
+    const auto          *dev = (m >= 0) ? machine_get_pcmcia_device(m) : nullptr;
+
+    if (dev == nullptr) {
+        if (row >= 0) {
+            const bool wasCurrent = (controller->currentIndex() == row);
+            controller->removeItem(row);
+            if (wasCurrent)
+                controller->setCurrentIndex(controller->findData(-1));
+        }
+        return;
+    }
+
+    const QString name = tr("Internal device") +
+                         QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(dev, dev->internal_name, 0));
+    if (row >= 0)
+        controller->setItemText(row, name);
+    else
+        controller->insertItem(1, name, internal);
+}
+
+/* The device the chosen controller is: for the internal one, the machine's. */
+const struct _device_ *
+SettingsPcmcia::controllerDevice() const
+{
+    const int c = controller->currentData().toInt();
+
+    if (c < 0)
+        return nullptr;
+    if (pcmcia_controller_is_internal(c))
+        return machine_get_pcmcia_device(machineId);
+    return pcmcia_controller_get_device(c);
 }
 
 bool
@@ -188,6 +254,7 @@ SettingsPcmcia::updateState()
 {
     /* Offer only the bridges whose bus the machine has; none if the
        chosen one is not. */
+    updateInternalItem(machineId);
     auto *model = qobject_cast<QStandardItemModel *>(controller->model());
     for (int i = 0; i < controller->count(); i++) {
         const int  c  = controller->itemData(i).toInt();
@@ -198,7 +265,7 @@ SettingsPcmcia::updateState()
     if ((controller->currentData().toInt() >= 0) && !controllerOn())
         controller->setCurrentIndex(controller->findData(-1));
 
-    controllerConfigure->setEnabled(controllerOn() && pcmcia_controller_has_config(controller->currentData().toInt()));
+    controllerConfigure->setEnabled(controllerOn() && (controllerDevice() != nullptr) && device_has_config(controllerDevice()));
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         sock[s].group->setEnabled(controllerOn());

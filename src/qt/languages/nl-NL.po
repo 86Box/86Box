@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-11 01:00+0000\n"
+"PO-Revision-Date: 2026-12-15 18:27+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -468,10 +468,10 @@ msgid "Mount &folder…"
 msgstr "&Map aankoppelen…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Map aankoppelen (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Map aankoppelen (alleen &UDF)…"
 
 msgid "Preferences"
 msgstr "Voorkeuren"
@@ -952,16 +952,14 @@ msgstr "Firmware versie"
 msgid "DSP Version"
 msgstr "DSP versie"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nieuw…"
+msgstr "&Nieuwe toevoegen…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Bestaande…"
+msgstr "&Bestaande toevoegen…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Toevoegen…"
 
 msgid "&Remove"
 msgstr "&Verwijderen"
@@ -982,13 +980,13 @@ msgid "Onboard"
 msgstr "Geïntegreerd"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Geïntegreerde %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Geïntegreerde controller"
 
 msgid "No controller"
-msgstr ""
+msgstr "Geen controller"
 
 msgid "Size"
 msgstr "Grootte"
@@ -1746,22 +1744,22 @@ msgid "CD-ROM images"
 msgstr "Cd-romschijfkopie"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM-schijfkopieën"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAM-schijfkopie"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "ISO DVD-RAM-schijfkopieën"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Onbewerkte DVD-RAM-schijfkopieën"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PD-cartridge-schijfkopie"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PD-cartridge-schijfkopieën"
 
 msgid "&New CD-R image…"
 msgstr "&Nieuwe CD-R-schijfkopie…"
@@ -1770,10 +1768,10 @@ msgid "New CD-R&W image…"
 msgstr "Nieuwe CD-R&W-schijfkopie…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Nieuwe &DVD-RAM-schijfkopie…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Nieuwe &PD-cartridge-schijfkopie…"
 
 msgid "CD-RW image"
 msgstr "CD-RW-schijfkopie"
@@ -1789,6 +1787,8 @@ msgstr "Kan de schijfkopie niet aanmaken"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"De DVD-schijfkopie kan niet aangemaakt worden:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
@@ -1938,7 +1938,7 @@ msgid "Monitor in sleep mode"
 msgstr "Monitor in slaapstand"
 
 msgid "No signal"
-msgstr ""
+msgstr "Geen signaal"
 
 msgid "GLSL shaders"
 msgstr "GLSL Shaders"
@@ -2433,7 +2433,7 @@ msgid "HDX image"
 msgstr "HDX-schijfkopie"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dynamische VHD-schijfkopieën"
 
 msgid "Fixed-size VHD"
 msgstr "VHD met vaste grootte"
@@ -2445,7 +2445,7 @@ msgid "Differencing VHD"
 msgstr "Verschil-VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2-schijfkopieën"
 
 msgid "(N/A)"
 msgstr "(N/B)"
@@ -2645,16 +2645,16 @@ msgid "%1 (Y axis)"
 msgstr "%1 (Y-as)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Geen apparaten."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Expansiebusapparaten"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Expansiebusapparaten…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Bestand downloaden"
 
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-&primaire beeldschermen"
@@ -3036,7 +3036,7 @@ msgid "Output Gain"
 msgstr "Output Gain"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM-map"
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -6401,160 +6401,175 @@ msgid "Select boot file"
 msgstr "Selecteer opstartbestand"
 
 msgid "Display output"
-msgstr ""
+msgstr "Schermuitvoer"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA-doorvoer"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Afzonderlijke monitor"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Verzenden &laag streepje"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Typ een laag streepje (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Eigenschappen"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Databestand: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Bovenliggend item: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Hostsysteemschijf"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Bestandspad: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Model: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Snelheid: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Schijfkopieformaat: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Media"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "onbeperkt lezen"
 
 msgid "read"
-msgstr ""
+msgstr "lezen"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x lezen"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x schrijven"
 
 msgid "write"
-msgstr ""
+msgstr "schrijven"
 
 msgid "read/write"
-msgstr ""
+msgstr "lezen/schrijven"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "onbeperkt lezen/schrijven"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x lezen/schrijven"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Eigenschappen van het cd-romstation"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Eigenschappen van het diskettestation"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Eigenschappen van de harde schijf"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Eigenschappen van het MD-DATA-station"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Eigenschappen van het magneto-optische-station"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Eigenschappen van de verwisselbare schijf"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Eigenschappen van het tapestation"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Voeg een nieuwe cd-romstation toe"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Voeg een nieuwe MD-DATA-station toe"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Voeg een nieuwe diskettestation toe"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Voeg een nieuwe magento-optische station toe"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Voeg een nieuwe verwisselbare schijfstation toe"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Voeg een nieuwe tapestation toe"
 
 msgid "No drives"
-msgstr ""
+msgstr "Geen stations"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Geen vrije kanalen"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Parellelle poort"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumi-interface (via hostsysteem)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumi-interface (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A-interface"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/Creative-interface"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A-interface (8-bit)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55A-interface (16-bit)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "Packet-RAM"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Als 'Geen' is geselecteerd, wordt de netwerkkaart niet gebruikt."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Percentage corrigeerbare fouten:"
 
 msgid " per hour"
-msgstr ""
+msgstr " per uur"
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Gemeld door de chipset; de geheugeninhoud wordt niet gewijzigd."
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
 msgstr ""

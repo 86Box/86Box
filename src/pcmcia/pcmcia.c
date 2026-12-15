@@ -10,7 +10,10 @@
  *
  *               [PCMCIA]
  *               controller = pcic_pd6729      the PC Card bridge, or none
- *                                             ("1": pcic_pd6722, as before)
+ *                                             ("1": pcic_pd6722, as before;
+ *                                             "internal": the machine's own,
+ *                                             the default on a machine that
+ *                                             has one)
  *               socket_a = te100pc16          card internal names
  *               socket_a_net_type = slirp     none, slirp or pcap
  *               socket_a_net_host = ...       the pcap host interface
@@ -87,6 +90,7 @@ static const struct {
     // clang-format off
     { &pcic_pd6722_device, 0 },
     { &pcic_pd6729_device, 1 },
+    { &device_internal,    0 }, /* the machine's own: machine_t.pcmcia_device */
     { NULL,                0 }
     // clang-format on
 };
@@ -326,7 +330,16 @@ pcmcia_controller_get_from_internal_name(const char *s)
 int
 pcmcia_controller_has_config(int c)
 {
+    /* The internal one: the settings ask the machine's device itself. */
+    if (pcmcia_controller_is_internal(c))
+        return 0;
     return pcmcia_controller_get_device(c)->config != NULL;
+}
+
+int
+pcmcia_controller_is_internal(int c)
+{
+    return pcmcia_controller_get_device(c) == &device_internal;
 }
 
 int
@@ -341,7 +354,9 @@ pcmcia_controller_is_pci(int c)
 void
 pcmcia_controller_add(void)
 {
-    if (!pcmcia_controller_present())
+    /* The internal one is the machine's to add, in its init, as internal
+       video is: there it also gets the PCI slot the board gives it. */
+    if (!pcmcia_controller_present() && !pcmcia_controller_is_internal(pcmcia_controller_type))
         device_add(pcmcia_controller_get_device(pcmcia_controller_type));
 }
 

@@ -436,12 +436,16 @@ ps2_write(void *priv)
             case 0xec: /* clear echo */
                 mouse_ps2_log("%s: Clear echo\n", dev->name);
                 dev->mode &= ~MODE_ECHO;
+                /* The Microsoft IntelliMouse 1.1A disables data reporting
+                   even when this command is issued outside echo mode. */
+                mouse_scan = 0;
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* ACK for command byte */
                 break;
 
             case 0xee: /* set echo */
                 mouse_ps2_log("%s: Set echo\n", dev->name);
                 dev->mode |= MODE_ECHO;
+                mouse_scan = 0;
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* ACK for command byte */
                 break;
 

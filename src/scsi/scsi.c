@@ -92,6 +92,7 @@ static SCSI_CARD scsi_cards[] = {
     { &zipzoom_scsi_device,      },
     /* NEC PC-98 C-BUS */
     { &scsi_pc9801_55_device,    },
+    { &scsi_iodata_sc98_device,  },
     /* EISA */
     { &aha1740_device,           },
     { &aha1740a_device,          },

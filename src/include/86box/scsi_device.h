@@ -500,7 +500,7 @@ typedef struct scsi_bus_t {
     uint8_t            data_wait;
     uint8_t            target_id;
     uint8_t            bus_device;
-    uint8_t            pad;
+    uint8_t            msgout_expected; /* optional requested message-out length; 0 = auto */
     uint8_t            pad0;
     uint8_t            pad1;
 

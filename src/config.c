@@ -21,7 +21,7 @@
  *          Copyright 2017-2019 Fred N. van Kempen.
  *          Copyright 2018-2019 David Hrdlička.
  *          Copyright 2021      Andreas J. Reichel.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  *          Copyright 2026      Marcos Alves.
  *
  * NOTE:    Forcing config files to be in Unicode encoding breaks
@@ -529,6 +529,8 @@ load_monitor(ini_section_t section, monitor_settings_t *settings)
                &settings->mon_window_w, &settings->mon_window_h);
         settings->mon_window_maximized = !!ini_section_get_int(section, "window_maximized", 0);
     }
+    /* Whether a window is shown is not part of its remembered geometry. */
+    settings->mon_window_hidden = !!ini_section_get_int(section, "window_hidden", 0);
 }
 
 monitor_settings_t *
@@ -1138,6 +1140,16 @@ load_input_devices(void)
         config_known(joystick_type[joy_insn], STRING_UNSUPPORTED_JOYSTICK, p);
 
     uint8_t gp = 0;
+
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        p = ini_section_get_string(cat, temp, NULL);
+        joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_COBRA;
+        if (p && !strcmp(p, "gamepad_i"))
+            joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_GAMEPAD_I;
+        else if (p && strcmp(p, "cobra"))
+            pclog("Unknown Creative gamepad model '%s' for joystick %i; using Cobra\n", p, js);
+    }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[joy_insn]); js++) {
         sprintf(temp, "joystick_%i_nr", js);
@@ -3249,9 +3261,13 @@ load_other_peripherals(void)
         /* The PC Card bridge's internal name, or none; "1", from before
            there was a choice, is the CL-PD6722. */
         {
-            const char *ctl = ini_section_get_string(pc, "controller", "none");
+            const int   has_int = machine_get_pcmcia_device(machine) != NULL;
+            const char *ctl     = ini_section_get_string(pc, "controller", has_int ? "internal" : "none");
             pcmcia_enabled         = strcmp(ctl, "none") && strcmp(ctl, "0");
             pcmcia_controller_type = pcmcia_enabled ? pcmcia_controller_get_from_internal_name(ctl) : 0;
+            /* "internal" on a machine without its own controller: none. */
+            if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type) && !has_int)
+                pcmcia_enabled = 0;
         }
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
             char key[32];
@@ -4107,6 +4123,11 @@ save_monitor_section(const char *name, const monitor_settings_t *ms)
         ini_section_delete_var(cat, "window_maximized");
     }
 
+    if (ms->mon_window_hidden)
+        ini_section_set_int(cat, "window_hidden", 1);
+    else
+        ini_section_delete_var(cat, "window_hidden");
+
     ini_delete_section_if_empty(config, cat);
 }
 
@@ -4363,6 +4384,15 @@ save_input_devices(void)
     ini_section_set_string(cat, "tablet_type", tablet_get_internal_name(tablet_type));
 
     uint8_t joy_insn = 0;
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        if ((joystick_type[joy_insn] == joystick_get_from_internal_name("creative_cobra")) &&
+            (joystick_state[0][js].creative_pad_model == CREATIVE_PAD_GAMEPAD_I))
+            ini_section_set_string(cat, temp, "gamepad_i");
+        else
+            ini_section_delete_var(cat, temp);
+    }
+
     if (!joystick_type[joy_insn]) {
         ini_section_delete_var(cat, "joystick_type");
 
@@ -5103,6 +5133,8 @@ save_other_peripherals(void)
         ini_section_t pc = ini_find_or_create_section(config, "PCMCIA");
         if (pcmcia_enabled)
             ini_section_set_string(pc, "controller", (char *) pcmcia_controller_get_internal_name(pcmcia_controller_type));
+        else if (machine_get_pcmcia_device(machine) != NULL)
+            ini_section_set_string(pc, "controller", "none"); /* not the default here */
         else
             ini_section_delete_var(pc, "controller");
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {

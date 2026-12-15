@@ -88,6 +88,8 @@ extern const char *pcmcia_controller_get_internal_name(int c);
 extern int         pcmcia_controller_get_from_internal_name(const char *s);
 extern int         pcmcia_controller_has_config(int c);
 extern int         pcmcia_controller_is_pci(int c);
+/* The "internal" entry: the machine's own controller (machine_t.pcmcia_device). */
+extern int         pcmcia_controller_is_internal(int c);
 
 extern void        pcmcia_reset(void);
 extern int         pcmcia_card_count(void);
@@ -116,6 +118,7 @@ extern uint8_t     pcmcia_scsi_bus(int socket);
 #ifdef EMU_DEVICE_H
 extern const device_t *pcmcia_card_get_device(int card);
 extern const device_t *pcmcia_controller_get_device(int c);
+extern const device_t pcic_pd6729_onboard_device;
 #endif
 
 /* For a network card: attach to the network the way network_attach() does,

@@ -17,6 +17,16 @@ Try to match your code's filename and append the type of test it is.
 
 ## Summary of current tests
 
+# Creative GamePad protocol
+
+Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^joystick_cobra$' --output-on-failure`.
+It checks button-to-wire mappings, mixed Cobra/GamePad-I frames, chain topology,
+and gameport isolation.
+In the Cobra input configuration, each controller slot has a GamePad model
+selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
+cannot host a chained controller.
+
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
@@ -357,3 +367,20 @@ They cover `DATAFILE` lengths given as MSF or bytes, `#byte-offset` arguments
 that split one file into tracks, `FILE` starts given in 4-byte samples, CR/LF
 line ends, and rejection of offsets that are not whole sectors. They do not
 cover WAVE audio files, CD-TEXT or multi-session TOC files.
+
+# WD33C93B controller and SC-98II adapter
+
+`tests/scsi/wd33c93b_test.c` exercises the independent B controller against
+physical-bus fixtures: fast-sync eligibility and programmed timing, latched
+RAF/revision and explicit protocol-fault termination, FFE direction status
+and 12-byte FIFO draining, Set IDI, Identify/tag/tag-ID wire order, and the
+Select-without-ATN service-required status for the command phase (`8Ah`).
+`tests/scsi/sc98_test.c` exercises the SC-98II board with that core.
+
+Configure either standalone directory with CMake (Debug or Release) and run
+its CTest target. The suites report `WD33C93B: 3524 checks, 0 failures` and
+`SC-98II: 1081 checks, 0 failures`. The board checks also cover the BIOS
+variant selectors, the None ROM address, and board operation without a mapping.
+These check the documented functional subset; they are not a conformance claim
+for every WD33C93B target-mode command, queued concurrent I/O, or nanosecond
+bus timing.

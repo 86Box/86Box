@@ -66,8 +66,10 @@ private:
     bool cardSettingsChanged(int s) const;
 
     bool controllerOn() const;   /* a bridge chosen, and the machine has its bus */
+    const struct _device_ *controllerDevice() const; /* the internal one: the machine's */
+    void updateInternalItem(int m); /* list "Internal device" only where machine m has one */
 
-    int          machineId { 0 };
+    int          machineId { -1 }; /* -1 until the first onCurrentMachineChanged() */
     QComboBox   *controller;
     QPushButton *controllerConfigure;
     int          controllerCfgChanged = 0;

@@ -109,6 +109,7 @@ fake_close(void *priv)
 
 /* In pcmcia.c's list order: 1 3C589D, 2 TE100, 3 APA-1460. */
 const device_t device_none = { .name = "None", .internal_name = "none" };
+const device_t device_internal = { .name = "Internal", .internal_name = "internal" };
 FAKE(threec589d_device, 1);
 FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);

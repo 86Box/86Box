@@ -47,6 +47,9 @@ public:
     /* The settings the window is remembered under: those of the monitor it
        was made for, under the monitor's settings name if it has one. */
     struct monitor_settings_t *windowSettings() const { return m_settings; }
+    /* Whether this secondary monitor window is to be shown: non-primary
+       monitors are shown, and this one has not been hidden on its own. */
+    bool wantsWindowShown() const;
 
     /* "Monitor #n", followed by the name its device gave it. */
     static QString monitorName(const monitor_t *monitor);
