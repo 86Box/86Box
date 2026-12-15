@@ -53,7 +53,7 @@ static QWidget            *grab_widget = nullptr;
 /* The widget holding the pointer grab: the main window's renderer, or a
    secondary monitor window that accepts input. */
 static QPointer<QWidget>   capture_widget;
-/* The native top-level window the pointer is kept in while captured. Written
+/* The native window the pointer is kept in while captured. Written
    by the GUI thread, read by the input thread, which never touches Qt. */
 static std::atomic<Window> capture_xwindow { None };
 /* Wakes the input thread out of its wait for X events, for exit. */
@@ -399,7 +399,10 @@ xinput2_mouse_capture(QWindow *window)
         return;
 
     capture_widget->grabMouse(QCursor(Qt::BlankCursor));
-    capture_xwindow = (Window) capture_widget->window()->winId();
+    /* Centre on the grabbing widget itself (the main window's renderer is a
+       native child window), the same point RendererStack re-centres Qt's
+       cursor on, so the two do not pull the pointer back and forth. */
+    capture_xwindow = (Window) capture_widget->winId();
 }
 
 void

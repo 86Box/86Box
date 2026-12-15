@@ -770,13 +770,13 @@ RendererStack::blit(int x, int y, int w, int h)
 void
 RendererStack::closeEvent(QCloseEvent *event)
 {
-    if (cpu_thread_run == 1 || is_quit == 0) {
-        event->accept();
+    /* Shutting down: QApplication::quit() asks every top-level window to
+       close first and gives up if one refuses, which would leave the
+       application running with this window open. Let it close, and do not
+       record it as the user hiding the secondary monitors. */
+    event->accept();
+    if (!is_quit)
         main_window->ui->actionShow_non_primary_monitors->setChecked(false);
-        return;
-    }
-    event->ignore();
-    main_window->close();
 }
 
 void
