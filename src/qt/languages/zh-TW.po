@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 08:13+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-15 11:00+0000\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -1103,7 +1103,7 @@ msgid "Card 4:"
 msgstr "擴充卡 4:"
 
 msgid "Generic ISA ROM Board"
-msgstr "通用 ISA 單 ROM 板"
+msgstr "通用 ISA ROM 板"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr "未找到裝置。請確認您的系統已啟用 VT-d 或 IOMMU。"
@@ -1741,10 +1741,10 @@ msgid "New CD-R&W image…"
 msgstr "新建 CD-RW 映像(&W)…"
 
 msgid "New &DVD-RAM image…"
-msgstr "新增 DVD-RAM 映像 (&D)…"
+msgstr "新增 DVD-RAM 映像(&D)…"
 
 msgid "New &PD cartridge image…"
-msgstr "新增 PD 卡匣映像 (&P)…"
+msgstr "新增 PD 卡匣映像(&P)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 映像"
@@ -4267,7 +4267,7 @@ msgid "Auto-detect"
 msgstr "自動偵測"
 
 msgid "Channel"
-msgstr "聲道"
+msgstr "通道"
 
 msgid "Both Channels"
 msgstr "雙聲道"
@@ -5426,7 +5426,7 @@ msgid "Memory clock (MClk)"
 msgstr "記憶體時脈 (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr "原始像素時脈 (PClk)"
+msgstr "原生像素時脈 (PClk)"
 
 msgid "Log Dynarec Statistics"
 msgstr "記錄動態編譯統計資料"
@@ -5867,7 +5867,7 @@ msgid "IBM 5144 monochrome CRT"
 msgstr "IBM 5144 單色 CRT"
 
 msgid "IBM 5145 color CRT"
-msgstr "IBM 5144 彩色 CRT"
+msgstr "IBM 5145 彩色 CRT"
 
 msgid "TV connector 8285989 (composite)"
 msgstr "8285989 電視連接器 (複合視訊)"
@@ -6272,10 +6272,10 @@ msgid "Separate monitor"
 msgstr "獨立顯示器"
 
 msgid "Send &underscore"
-msgstr "發送底線 (&U)"
+msgstr "發送底線(&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr "輸入底線 (Shift+ろ)"
+msgstr "輸入底線(Shift+ろ)"
 
 msgid "%1x"
 msgstr "%1x"
@@ -6344,7 +6344,7 @@ msgid "Hard disk properties"
 msgstr "硬碟機屬性"
 
 msgid "MD DATA drive properties"
-msgstr "MD-DATA 磁光碟機屬性"
+msgstr "MD DATA 磁光碟機屬性"
 
 msgid "Magneto-optical drive properties"
 msgstr "MO 磁光碟機屬性"
@@ -6362,7 +6362,7 @@ msgid "Add a new CD-ROM drive"
 msgstr "新增 CD-ROM 光碟機"
 
 msgid "Add a new MD DATA drive"
-msgstr "新增 MD-DATA 磁光碟機"
+msgstr "新增 MD DATA 磁光碟機"
 
 msgid "Add a new floppy drive"
 msgstr "新增軟碟機"
@@ -6380,7 +6380,7 @@ msgid "No drives"
 msgstr "無磁碟機"
 
 msgid "No free channels"
-msgstr "無空通道"
+msgstr "無閒置通道"
 
 msgid "Parallel port"
 msgstr "並列埠"
@@ -6419,7 +6419,7 @@ msgid " per hour"
 msgstr " 次/小時"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr "由晶片組報告，誋憶體內容未改變。"
+msgstr "由晶片組報告，記憶體內容未改變。"
 
 msgid "Software &keyboard"
 msgstr ""

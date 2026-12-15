@@ -105,7 +105,10 @@ typedef struct vortex2_t {
     volatile uint32_t cd_wr, cd_rd;
     int16_t           cd_pend;
     double            cd_phase;
-    float             cd_prev[2], cd_cur[2];
+#define CD_TAPS 64
+    float             cd_hist[2][2 * CD_TAPS]; /* the last CD_TAPS input frames per side, each written twice */
+    int               cd_hpos;
+    int               cd_zeros;  /* consecutive silent input frames */
     int               cd_primed; /* enough buffered to play without gaps */
 #ifdef ENABLE_VORTEX2_LOG
     uint32_t          cd_log_n, cd_log_wr; /* diagnostic log: samples since the last line, cd_wr then */
@@ -826,6 +829,55 @@ host_codec_write(void *priv, uint8_t reg, uint16_t val)
    about 7 dB below the game sound there, against about 6 dB above in
    86Box at 0 dB with the CD mixer inputs at 0x00. A YouTube recording of
    the CD release gave 18 dB and a rough listening test 8 dB. */
+
+/* On the card the CD arrives as an analog signal, which the codec samples at
+   48 kHz. Here it arrives as 44.1 kHz frames, so they are converted with a
+   windowed sinc (CD_TAPS taps, Kaiser window, cut-off 20.5 kHz, CD_PHASES
+   phases with the coefficients interpolated between neighbouring phases):
+   linear interpolation left images of the treble only 11-21 dB down (a 15 kHz
+   tone at 18.9 kHz, a 10 kHz tone at 13.9 kHz) and lost 3.4 dB at 15 kHz. The
+   output lies CD_TAPS / 2 input frames (0.73 ms) behind the newest frame. */
+#define CD_PHASES 256
+static float cd_fir[CD_PHASES + 1][CD_TAPS];
+
+static double
+bessel_i0(double x)
+{
+    double s = 1.0, t = 1.0;
+
+    for (int k = 1; k < 50; k++) {
+        t *= (x / (2.0 * k)) * (x / (2.0 * k));
+        s += t;
+        if (t < 1e-12 * s)
+            break;
+    }
+    return s;
+}
+
+static void
+cd_fir_init(void)
+{
+    const double fc   = 20500.0 / 44100.0; /* cut-off, cycles per input frame */
+    const double beta = 8.0;
+
+    if (cd_fir[0][CD_TAPS / 2 - 1] != 0.0f)
+        return;
+    for (int p = 0; p <= CD_PHASES; p++) {
+        /* phase p: the output point lies p / CD_PHASES of the way from input
+           frame CD_TAPS / 2 - 1 to frame CD_TAPS / 2 of the history */
+        double c[CD_TAPS], sum = 0.0;
+        for (int t = 0; t < CD_TAPS; t++) {
+            double d = (double) t - (CD_TAPS / 2 - 1) - (double) p / CD_PHASES;
+            double w = d / (CD_TAPS / 2);
+            double s = (d == 0.0) ? 1.0 : sin(2.0 * M_PI * fc * d) / (2.0 * M_PI * fc * d);
+            c[t]     = (fabs(w) < 1.0) ? s * bessel_i0(beta * sqrt(1.0 - w * w)) / bessel_i0(beta) : 0.0;
+            sum += c[t];
+        }
+        for (int t = 0; t < CD_TAPS; t++)
+            cd_fir[p][t] = (float) (c[t] / sum);
+    }
+}
+
 static void
 host_codec_adc(void *priv, float *l, float *r, int n)
 {
@@ -856,21 +908,39 @@ host_codec_adc(void *priv, float *l, float *r, int n)
     for (int i = 0; i < n; i++) {
         dev->cd_phase += 44100.0 / 48000.0;
         while (dev->cd_phase >= 1.0) {
+            float in[2] = { 0.0f, 0.0f };
             dev->cd_phase -= 1.0;
-            dev->cd_prev[0] = dev->cd_cur[0];
-            dev->cd_prev[1] = dev->cd_cur[1];
             if (dev->cd_primed && dev->cd_wr != dev->cd_rd) {
-                dev->cd_cur[0] = dev->cd_ring[dev->cd_rd % CD_RING][0];
-                dev->cd_cur[1] = dev->cd_ring[dev->cd_rd % CD_RING][1];
+                in[0] = dev->cd_ring[dev->cd_rd % CD_RING][0];
+                in[1] = dev->cd_ring[dev->cd_rd % CD_RING][1];
                 dev->cd_rd++;
-            } else {
+            } else
                 dev->cd_primed = 0; /* ran dry (or nothing playing): refill first */
-                dev->cd_cur[0] = dev->cd_cur[1] = 0.0f;
-            }
+            dev->cd_zeros = (in[0] == 0.0f && in[1] == 0.0f) ? dev->cd_zeros + 1 : 0;
+            for (int c = 0; c < 2; c++)
+                dev->cd_hist[c][dev->cd_hpos] = dev->cd_hist[c][dev->cd_hpos + CD_TAPS] = in[c];
+            dev->cd_hpos = (dev->cd_hpos + 1) % CD_TAPS;
         }
-        float f = (float) dev->cd_phase;
-        l[i] = (dev->cd_prev[0] + (dev->cd_cur[0] - dev->cd_prev[0]) * f) * gl;
-        r[i] = (dev->cd_prev[1] + (dev->cd_cur[1] - dev->cd_prev[1]) * f) * gr;
+        if (dev->cd_zeros >= CD_TAPS) {
+            /* a history of silence converts to exact silence */
+            l[i] = r[i] = 0.0f;
+        } else {
+            /* in double: a phase just below 1 rounds to 1.0 as a float */
+            double       pf = dev->cd_phase * CD_PHASES;
+            int          p  = (pf < CD_PHASES - 1) ? (int) pf : CD_PHASES - 1;
+            float        m  = (float) (pf - p);
+            const float *c0 = cd_fir[p], *c1 = cd_fir[p + 1];
+            const float *hl = &dev->cd_hist[0][dev->cd_hpos], *hr = &dev->cd_hist[1][dev->cd_hpos];
+            float        l0 = 0.0f, l1 = 0.0f, r0 = 0.0f, r1 = 0.0f;
+            for (int t = 0; t < CD_TAPS; t++) {
+                l0 += hl[t] * c0[t];
+                l1 += hl[t] * c1[t];
+                r0 += hr[t] * c0[t];
+                r1 += hr[t] * c1[t];
+            }
+            l[i] = (l0 + (l1 - l0) * m) * gl;
+            r[i] = (r0 + (r1 - r0) * m) * gr;
+        }
         if (host_in) {
             float hl, hr, mic;
             vortex2_in_frame(dev, &hl, &hr, &mic);
@@ -1360,6 +1430,8 @@ vortex2_init(UNUSED(const device_t *info))
 
     dev->rear_mix   = device_get_config_int("rear_mix");
     dev->cd_level   = powf(10.0f, device_get_config_int("cd_level") / 20.0f);
+    dev->cd_zeros   = CD_TAPS;
+    cd_fir_init();
 #ifdef ENABLE_VORTEX2_LOG
     dev->log_routes = device_get_config_int("log");
     if (dev->log_routes) {
@@ -1426,17 +1498,13 @@ vortex2_init(UNUSED(const device_t *info))
     dev->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(dev->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
     mpu401_irq_attach(dev->mpu, legacy_mpu_irq, legacy_mpu_irq_pending, dev);
-    /* The game port can be left off: Windows' legacy detection finds any
-       port answering at 0x201 and adds its own "Gameport Joystick" entry,
-       which then holds the address the Vortex's Gameport Interface asks
-       for. Off, nothing answers there and the card's legacy byte reads as
-       an empty port. */
+    /* The game port is part of the card: it answers only where the legacy
+       decode puts it (legacy_remap()). It can be left off; then nothing
+       answers there and the card's legacy byte reads as an empty port. */
     timer_add(&dev->fm_timer[0], fm_timer1, dev, 0);
     timer_add(&dev->fm_timer[1], fm_timer2, dev, 0);
-    if (device_get_config_int("gameport")) {
-        dev->gameport = gameport_add(&gameport_device);
-        gameport_remap(dev->gameport, 0);
-    }
+    if (device_get_config_int("gameport"))
+        dev->gameport = gameport_add(&gameport_pnp_device);
 
     vortex2_speed_changed(dev);
     timer_add(&dev->block_timer, vortex2_block, dev, 1);
