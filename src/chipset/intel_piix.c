@@ -2088,6 +2088,8 @@ typedef struct mpiix_t {
     void    *port_92;
     void   (*pcs_cb)(uint16_t base, uint16_t size, int enable, void *priv);
     void    *pcs_priv;
+    void   (*smout_cb)(uint8_t val, void *priv);
+    void    *smout_priv;
     pc_timer_t swsmi_timer;
 } mpiix_t;
 
@@ -2269,6 +2271,10 @@ mpiix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 timer_on_auto(&dev->swsmi_timer, 1000.0 * (dev->regs[0xbc] ? dev->regs[0xbc] : 1));
             }
             break;
+        case 0xce:
+            if (dev->smout_cb)
+                dev->smout_cb(dev->regs[0xce], dev->smout_priv);
+            break;
         case 0x4e:
             piix_log("MPIIX: BIOSE = %02X (not gating the flash)\n", val);
             break;
@@ -2326,6 +2332,8 @@ mpiix_reset(void *priv)
 
     timer_disable(&dev->swsmi_timer);
     mpiix_reset_regs(dev);
+    if (dev->smout_cb)
+        dev->smout_cb(dev->regs[0xce], dev->smout_priv);
 
     pci_set_irq_routing(PCI_INTA, PCI_IRQ_DISABLED);
     pci_set_irq_routing(PCI_INTB, PCI_IRQ_DISABLED);
@@ -2343,6 +2351,18 @@ mpiix_set_pcs_handler(void *priv, void (*cb)(uint16_t base, uint16_t size, int e
 
     dev->pcs_cb   = cb;
     dev->pcs_priv = cb_priv;
+}
+
+/* Called with the new SMOUT value (0CEh) after every software write and at reset. */
+void
+mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void *cb_priv)
+{
+    mpiix_t *dev = (mpiix_t *) priv;
+
+    dev->smout_cb   = cb;
+    dev->smout_priv = cb_priv;
+    if (cb)
+        cb(dev->regs[0xce], cb_priv);
 }
 
 static void

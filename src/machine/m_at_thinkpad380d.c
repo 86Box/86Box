@@ -46,6 +46,8 @@
 #include <86box/chipset.h>
 #include <86box/keyboard.h>
 #include <86box/flash.h>
+#include <86box/timer.h>
+#include <86box/nvr.h>
 #include <86box/sio.h>
 #include <86box/video.h>
 #include "cpu.h"
@@ -82,7 +84,22 @@ typedef struct tp380d_asic_t {
     void   *flash;
     uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
     uint16_t size;
+    /* Second 128-byte CMOS bank behind ports 70h/71h while MPIIX SMOUT (0CEh)
+       bit 3 is set. [M] 380D probe (private/380d-caps/cmos-smout-result.txt):
+       static, no RTC bytes, 00h-6Fh sum to 00h (BIOS check, E000:4D33), content
+       unknown to us. Default here is all zero [I]; it is kept in a file. */
+    uint8_t alt[128];
+    nvr_t  *nvr;
 } tp380d_asic_t;
+
+static void
+tp380d_smout(uint8_t val, void *priv)
+{
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+
+    if (dev->nvr != NULL)
+        nvr_at_set_alt_bank(dev->nvr, (val & 0x08) ? dev->alt : NULL);
+}
 
 /*
    15EAh bits 1:0 page the flash: the 128 KiB window shows flash page
@@ -172,12 +189,34 @@ tp380d_asic_init(UNUSED(const device_t *info))
     dev->flash = device_add(&intel_flash_bxt_paged_device);
     tp380d_asic_reset(dev);
 
+    dev->nvr = device_get_priv(&nvr_at_device);
+    {
+        char  fn[] = "tp380d_cmos2.nvr";
+        char  md[] = "rb";
+        FILE *fp   = nvr_fopen(fn, md);
+
+        if (fp != NULL) {
+            if (fread(dev->alt, 1, sizeof(dev->alt), fp) != sizeof(dev->alt))
+                memset(dev->alt, 0x00, sizeof(dev->alt));
+            fclose(fp);
+        }
+    }
+
     return dev;
 }
 
 static void
 tp380d_asic_close(void *priv)
 {
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+    char           fn[] = "tp380d_cmos2.nvr";
+    char           md[] = "wb";
+    FILE          *fp   = nvr_fopen(fn, md);
+
+    if (fp != NULL) {
+        fwrite(dev->alt, 1, sizeof(dev->alt), fp);
+        fclose(fp);
+    }
     free(priv);
 }
 
@@ -232,6 +271,7 @@ machine_at_tp380d_init(const machine_t *model)
     device_add_params(&pc873xx_device, (void *) (PC87338 | PCX730X_02E));
     asic = device_add(&tp380d_asic_device);
     mpiix_set_pcs_handler(mpiix, tp380d_asic_pcs, asic);
+    mpiix_set_smout_handler(mpiix, tp380d_smout, asic);
 
     return ret;
 }
