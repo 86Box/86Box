@@ -47,6 +47,9 @@
 
 #define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
 
+#define CREATIVE_PAD_COBRA     0
+#define CREATIVE_PAD_GAMEPAD_I 1
+
 #define GAMEPORT_1ADDR      0x010000
 #define GAMEPORT_6ADDR      0x060000
 #define GAMEPORT_8ADDR      0x080000
@@ -107,6 +110,7 @@ typedef struct joystick_state_t {
     int pov[MAX_JOY_POVS];
 
     int plat_joystick_nr;
+    int creative_pad_model;
     int axis_mapping[MAX_JOY_AXES];
     int button_mapping[MAX_JOY_BUTTONS];
     int pov_mapping[MAX_JOY_POVS][2];

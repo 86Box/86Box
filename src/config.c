@@ -1136,6 +1136,16 @@ load_input_devices(void)
 
     uint8_t gp = 0;
 
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        p = ini_section_get_string(cat, temp, NULL);
+        joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_COBRA;
+        if (p && !strcmp(p, "gamepad_i"))
+            joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_GAMEPAD_I;
+        else if (p && strcmp(p, "cobra"))
+            pclog("Unknown Creative gamepad model '%s' for joystick %i; using Cobra\n", p, js);
+    }
+
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[joy_insn]); js++) {
         sprintf(temp, "joystick_%i_nr", js);
         joystick_state[gp][js].plat_joystick_nr = ini_section_get_int(cat, temp, 0);
@@ -4330,6 +4340,15 @@ save_input_devices(void)
     ini_section_set_string(cat, "tablet_type", tablet_get_internal_name(tablet_type));
 
     uint8_t joy_insn = 0;
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        if ((joystick_type[joy_insn] == joystick_get_from_internal_name("creative_cobra")) &&
+            (joystick_state[0][js].creative_pad_model == CREATIVE_PAD_GAMEPAD_I))
+            ini_section_set_string(cat, temp, "gamepad_i");
+        else
+            ini_section_delete_var(cat, temp);
+    }
+
     if (!joystick_type[joy_insn]) {
         ini_section_delete_var(cat, "joystick_type");
 

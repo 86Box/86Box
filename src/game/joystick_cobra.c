@@ -29,6 +29,7 @@
  *          - Only a GamePad-II can host a chain, as the flag lives in its
  *            fifth group. Slots 0/1 are the two pads of a Y cable and slots
  *            2/3 are chained behind them, matching the driver's device IDs.
+ *            In Cobra mode each slot can independently be a GamePad-I or II.
  *          - The bit rate is not documented anywhere. Linux gives up after
  *            45us without a bit and the Creative drivers tolerate far more,
  *            so COBRA_BIT_USEC is an estimate within that limit.
@@ -61,6 +62,22 @@
 #define COBRA_DATA_BUTTON 5
 #define COBRA_DATA_CHAIN  (1U << 20)
 
+/* Button indices as presented in the UI, in .button_names order. */
+typedef enum cobra_button {
+    COBRA_BUTTON_A,
+    COBRA_BUTTON_B,
+    COBRA_BUTTON_C,
+    COBRA_BUTTON_X,
+    COBRA_BUTTON_Y,
+    COBRA_BUTTON_Z,
+    COBRA_BUTTON_START,
+    COBRA_BUTTON_SELECT,
+    COBRA_BUTTON_TL,
+    COBRA_BUTTON_TR,
+    COBRA_BUTTON_TL2,
+    COBRA_BUTTON_TR2
+} cobra_button_t;
+
 typedef struct cobra_pair_t {
     uint8_t bits[COBRA_MAX_BITS];
     uint8_t length;
@@ -82,6 +99,13 @@ cobra_pad_data(const cobra_data *cobra, int slot)
 {
     const joystick_state_t *state = &joystick_state[cobra->gp][slot];
     uint32_t                data  = 0;
+    int                     buttons = (cobra->groups == COBRA_GROUPS_II &&
+                                       state->creative_pad_model == CREATIVE_PAD_GAMEPAD_I) ? 10 : cobra->buttons;
+    static const cobra_button_t wire_buttons[] = {
+        COBRA_BUTTON_START, COBRA_BUTTON_SELECT, COBRA_BUTTON_TL, COBRA_BUTTON_TR,
+        COBRA_BUTTON_X, COBRA_BUTTON_Y, COBRA_BUTTON_Z, COBRA_BUTTON_A,
+        COBRA_BUTTON_B, COBRA_BUTTON_C, COBRA_BUTTON_TL2, COBRA_BUTTON_TR2
+    };
 
     if (state->axis[0] < -16384)
         data |= COBRA_DATA_LEFT;
@@ -93,8 +117,8 @@ cobra_pad_data(const cobra_data *cobra, int slot)
     else if (state->axis[1] > 16384)
         data |= COBRA_DATA_DOWN;
 
-    for (int button = 0; button < cobra->buttons; button++)
-        if (state->button[button])
+    for (int button = 0; button < buttons; button++)
+        if (state->button[wire_buttons[button]])
             data |= 1U << (button + COBRA_DATA_BUTTON);
 
     return data;
@@ -114,6 +138,7 @@ static void
 cobra_build_frame(cobra_data *cobra, int index)
 {
     cobra_pair_t *pair = &cobra->pair[index];
+    int groups = cobra->groups;
 
     pair->pos = 0;
 
@@ -126,11 +151,17 @@ cobra_build_frame(cobra_data *cobra, int index)
     memset(pair->bits, 0, COBRA_SYNC_BITS);
     pair->length = COBRA_SYNC_BITS;
 
-    if ((cobra->groups == COBRA_GROUPS_II) && JOYSTICK_PRESENT(0, index + COBRA_PAIRS)) {
-        cobra_append_pad(pair, cobra_pad_data(cobra, index) | COBRA_DATA_CHAIN, cobra->groups);
-        cobra_append_pad(pair, cobra_pad_data(cobra, index + COBRA_PAIRS), cobra->groups);
+    if ((groups == COBRA_GROUPS_II) &&
+        (joystick_state[cobra->gp][index].creative_pad_model == CREATIVE_PAD_GAMEPAD_I))
+        groups = COBRA_GROUPS_I;
+
+    if ((groups == COBRA_GROUPS_II) && JOYSTICK_PRESENT(cobra->gp, index + COBRA_PAIRS)) {
+        int chained_groups = (joystick_state[cobra->gp][index + COBRA_PAIRS].creative_pad_model == CREATIVE_PAD_GAMEPAD_I)
+                                 ? COBRA_GROUPS_I : COBRA_GROUPS_II;
+        cobra_append_pad(pair, cobra_pad_data(cobra, index) | COBRA_DATA_CHAIN, groups);
+        cobra_append_pad(pair, cobra_pad_data(cobra, index + COBRA_PAIRS), chained_groups);
     } else
-        cobra_append_pad(pair, cobra_pad_data(cobra, index), cobra->groups);
+        cobra_append_pad(pair, cobra_pad_data(cobra, index), groups);
 }
 
 /* Bring the free-running transmitters up to the current time. Working this out
@@ -264,7 +295,7 @@ const joystick_t joystick_creative_gamepad = {
     .pov_count     = 0,
     .max_joysticks = 2,
     .axis_names    = { "D-pad X", "D-pad Y" },
-    .button_names  = { "Start", "Select", "TL", "TR", "X", "Y", "Z", "A", "B", "C" },
+    .button_names  = { "A", "B", "C", "X", "Y", "Z", "Start", "Select", "TL", "TR" },
     .pov_names     = { NULL }
 };
 
@@ -283,6 +314,6 @@ const joystick_t joystick_creative_cobra = {
     .pov_count     = 0,
     .max_joysticks = 4,
     .axis_names    = { "D-pad X", "D-pad Y" },
-    .button_names  = { "Start", "Select", "TL", "TR", "X", "Y", "Z", "A", "B", "C", "TL2", "TR2" },
+    .button_names  = { "A", "B", "C", "X", "Y", "Z", "Start", "Select", "TL", "TR", "TL2", "TR2" },
     .pov_names     = { NULL }
 };
