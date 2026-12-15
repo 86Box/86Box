@@ -4492,6 +4492,37 @@ ide_cf_image_valid(const char *fn)
     return 1;
 }
 
+/*
+ * Pick the default CHS geometry of a CompactFlash image: the one whose
+ * whole cylinders cover the most of the image, so that a guest going by
+ * cylinders, heads and sectors can reach every sector it can. An image
+ * whose size divides into cylinders gets a geometry that covers all of it;
+ * on a tie the geometry with the most heads, then sectors, wins, which
+ * keeps 16 heads and 63 sectors for an image that is a multiple of them.
+ */
+static void
+ide_cf_geometry(uint32_t sectors, uint32_t *tracks, uint32_t *hpc, uint32_t *spt)
+{
+    uint64_t best = 0;
+
+    *tracks = 0;
+    *hpc = *spt = 1;
+    for (uint32_t h = 16; h >= 1; h--) {
+        for (uint32_t s = 63; s >= 1; s--) {
+            uint32_t c = sectors / (h * s);
+
+            if (c > 16383)
+                c = 16383;
+            if (((uint64_t) c * h * s) > best) {
+                best    = (uint64_t) c * h * s;
+                *tracks = c;
+                *hpc    = h;
+                *spt    = s;
+            }
+        }
+    }
+}
+
 ide_cf_t *
 ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
 {
@@ -4523,11 +4554,7 @@ ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
 
     ide_t *ide = &cf->drive[0];
     ide->type = IDE_HDD;
-    ide->spt = cf->sectors < 63 ? cf->sectors : 63;
-    const uint32_t heads = cf->sectors / ide->spt;
-    ide->hpc = heads < 16 ? heads : 16;
-    const uint32_t cylinders = cf->sectors / (ide->spt * ide->hpc);
-    ide->tracks = cylinders > 16383 ? 16383 : cylinders;
+    ide_cf_geometry(cf->sectors, &ide->tracks, &ide->hpc, &ide->spt);
     ide_allocate_buffer(ide);
     ide->sector_buffer = calloc(256, 512);
     if (!ide->buffer || !ide->sector_buffer) {
