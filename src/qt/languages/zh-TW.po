@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-11 05:26+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -418,10 +418,10 @@ msgid "&New image…"
 msgstr "新增映像(&N)…"
 
 msgid "&Existing image…"
-msgstr "開啟已存在的映像(&E)…"
+msgstr "開啟既有的映像(&E)…"
 
 msgid "Existing image (&Write-protected)…"
-msgstr "以防寫保護開啟已存在的映像(&W)…"
+msgstr "以防寫保護開啟既有的映像(&W)…"
 
 msgid "&Record"
 msgstr "錄製(&R)"
@@ -457,10 +457,10 @@ msgid "Mount &folder…"
 msgstr "掛載資料夾(&F)…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "載掛資料夾成 High Sierra (&H)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "載掛資料夾成 UDF (&U)…"
 
 msgid "Preferences"
 msgstr "偏好設定"
@@ -931,16 +931,14 @@ msgstr "韌體版本"
 msgid "DSP Version"
 msgstr "DSP 版本"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "新增(&N)…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "既有(&E)…"
+msgstr "加入既有(&E)…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "新增(&A)…"
 
 msgid "&Remove"
 msgstr "移除(&R)"
@@ -961,13 +959,13 @@ msgid "Onboard"
 msgstr "內建"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "內建 %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "內建控制器"
 
 msgid "No controller"
-msgstr ""
+msgstr "無控制器"
 
 msgid "Size"
 msgstr "大小"
@@ -1719,22 +1717,22 @@ msgid "CD-ROM images"
 msgstr "光碟映像"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM 映像"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAM 映像"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "ISO DVD-RAM 映像"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "原始 DVD-RAM 映像"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PD 卡匣映像"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PD 卡匣映像"
 
 msgid "&New CD-R image…"
 msgstr "新建 CD-R 映像(&N)…"
@@ -1743,10 +1741,10 @@ msgid "New CD-R&W image…"
 msgstr "新建 CD-RW 映像(&W)…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "新增 DVD-RAM 映像 (&D)…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "新增 PD 卡匣映像 (&P)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 映像"
@@ -1762,6 +1760,8 @@ msgstr "無法創建映像"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"DVD-RAM 映像無法被建立:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 裝置組態"
@@ -1911,7 +1911,7 @@ msgid "Monitor in sleep mode"
 msgstr "監視器處於睡眠模式"
 
 msgid "No signal"
-msgstr ""
+msgstr "無信號"
 
 msgid "GLSL shaders"
 msgstr "GLSL 著色器"
@@ -2088,13 +2088,13 @@ msgid "The wizard will now launch the configuration for the new system."
 msgstr "精靈現在將啟動新系統的組態。"
 
 msgid "Use existing configuration"
-msgstr "使用現有組態"
+msgstr "使用既有組態"
 
 msgid "Type some notes here"
 msgstr "在此輸入備註"
 
 msgid "Paste the contents of the existing configuration file into the box below."
-msgstr "將現有組態檔的內容貼到下面的輸入欄中。"
+msgstr "將既有組態檔的內容貼到下面的輸入欄中。"
 
 msgid "Load configuration from file"
 msgstr "從檔案載入組態"
@@ -2319,7 +2319,7 @@ msgid "Add New Hard Disk"
 msgstr "增加新硬碟"
 
 msgid "Add Existing Hard Disk"
-msgstr "增加已存在的硬碟"
+msgstr "增加既有的硬碟"
 
 msgid "HDI disk images cannot be larger than 4 GB."
 msgstr "HDI 磁碟映像不能超過 4 GB。"
@@ -2406,7 +2406,7 @@ msgid "HDX image"
 msgstr "HDX 映像"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "動態 VHD 映像"
 
 msgid "Fixed-size VHD"
 msgstr "固定大小 VHD"
@@ -2418,7 +2418,7 @@ msgid "Differencing VHD"
 msgstr "差異影像 VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2 映像"
 
 msgid "(N/A)"
 msgstr "(不適用)"
@@ -2609,16 +2609,16 @@ msgid "%1 (Y axis)"
 msgstr "%1 (Y 軸)"
 
 msgid "No devices."
-msgstr ""
+msgstr "無裝置。"
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "擴展匯流排裝置"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "擴展匯流排裝置 (&E)…"
 
 msgid "Download file"
-msgstr ""
+msgstr "下載檔案"
 
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
@@ -3002,7 +3002,7 @@ msgid "Output Gain"
 msgstr "輸出增益"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM 資料夾"
 
 msgid "Chorus"
 msgstr "合唱"
@@ -3692,7 +3692,7 @@ msgid "Output file"
 msgstr "輸出檔案"
 
 msgid "Append to file if it exists"
-msgstr "附加到已存在檔案"
+msgstr "若檔案已存在，附加到其末端"
 
 msgid "Input file"
 msgstr "輸入檔案"
@@ -5426,7 +5426,7 @@ msgid "Memory clock (MClk)"
 msgstr "記憶體時脈 (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr "原生像素時脈 (PClk)"
+msgstr "原始像素時脈 (PClk)"
 
 msgid "Log Dynarec Statistics"
 msgstr "記錄動態編譯統計資料"
@@ -5714,7 +5714,7 @@ msgid "Accept (also enables Self-Describing-Pad)"
 msgstr "接受 (並且啟用自我描述填充)"
 
 msgid "Raw SPP with handshaking"
-msgstr "原生 SPP 帶交握"
+msgstr "原始 SPP 帶交握"
 
 msgid "Command set (DS1-1,2)"
 msgstr "命令集 (DS-1,2)"
@@ -6263,160 +6263,160 @@ msgid "Select boot file"
 msgstr "選取開機檔案"
 
 msgid "Display output"
-msgstr ""
+msgstr "顯示輸出"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA 透通"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "獨立顯示器"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "發送底線 (&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "輸入底線 (Shift+ろ)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "屬性(&P)"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "資料檔案: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "父映像: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "主機磁碟"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "檔案路徑: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "型號: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "轉速: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "映像格式: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "媒介"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "不限制讀取速度"
 
 msgid "read"
-msgstr ""
+msgstr "讀取"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x 讀取"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x 寫入"
 
 msgid "write"
-msgstr ""
+msgstr "寫入"
 
 msgid "read/write"
-msgstr ""
+msgstr "讀寫"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "不限制讀寫速度"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x 讀寫"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "CD-ROM 光碟機屬性"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "軟碟機屬性"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "硬碟機屬性"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "MD-DATA 磁光碟機屬性"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "MO 磁光碟機屬性"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "抽取式磁機屬性"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "磁帶機屬性"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "新增 CD-ROM 光碟機"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "新增 MD-DATA 磁光碟機"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "新增軟碟機"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "新增 MO 磁光碟機"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "新增抽取式磁碟機"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "新增磁帶機"
 
 msgid "No drives"
-msgstr ""
+msgstr "無磁碟機"
 
 msgid "No free channels"
-msgstr ""
+msgstr "無空通道"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "並列埠"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumi 介面 (介面卡)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumi 介面 (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A 介面"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/創巨介面"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 介面 (8 位元)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55A 介面 (16 位元)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "封包記憶體"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "當 \"無\" 被選取時，不使用讓網路卡。"
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "可修正錯誤率:"
 
 msgid " per hour"
-msgstr ""
+msgstr " 次/小時"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "由晶片組報告，誋憶體內容未改變。"

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 17:45+0000\n"
+"PO-Revision-Date: 2026-12-15 08:51+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -458,10 +458,10 @@ msgid "Mount &folder…"
 msgstr "挂载文件夹(&F)…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "挂载文件夹 (作为 High Sierra)(&H)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "挂载文件夹 (仅作为 UDF)(&U)…"
 
 msgid "Preferences"
 msgstr "首选项"
@@ -1714,22 +1714,22 @@ msgid "CD-ROM images"
 msgstr "光盘镜像"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM 镜像"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAM 镜像"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "ISO DVD-RAM 镜像"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "原始 DVD-RAM 镜像"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PD 光盘镜像"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PD 光盘镜像"
 
 msgid "&New CD-R image…"
 msgstr "新建 CD-R 镜像(&N)…"
@@ -1738,10 +1738,10 @@ msgid "New CD-R&W image…"
 msgstr "新建 CD-RW 镜像(&W)…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "新建 DVD-RAM 镜像(&D)…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "新建 PD 光盘镜像(&D)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 镜像"
@@ -1757,6 +1757,8 @@ msgstr "无法创建镜像"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"无法创建 DVD-RAM 光盘镜像:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 设备配置"
@@ -2396,7 +2398,7 @@ msgid "HDX image"
 msgstr "HDX 镜像"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "动态 VHD 镜像"
 
 msgid "Fixed-size VHD"
 msgstr "固定大小 VHD"
@@ -2408,7 +2410,7 @@ msgid "Differencing VHD"
 msgstr "差分 VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2 镜像"
 
 msgid "(N/A)"
 msgstr "(不适用)"
@@ -2998,7 +3000,7 @@ msgid "Output Gain"
 msgstr "输出增益"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM 文件夹"
 
 msgid "Chorus"
 msgstr "合唱"
