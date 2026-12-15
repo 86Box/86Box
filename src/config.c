@@ -3261,9 +3261,13 @@ load_other_peripherals(void)
         /* The PC Card bridge's internal name, or none; "1", from before
            there was a choice, is the CL-PD6722. */
         {
-            const char *ctl = ini_section_get_string(pc, "controller", "none");
+            const int   has_int = machine_get_pcmcia_device(machine) != NULL;
+            const char *ctl     = ini_section_get_string(pc, "controller", has_int ? "internal" : "none");
             pcmcia_enabled         = strcmp(ctl, "none") && strcmp(ctl, "0");
             pcmcia_controller_type = pcmcia_enabled ? pcmcia_controller_get_from_internal_name(ctl) : 0;
+            /* "internal" on a machine without its own controller: none. */
+            if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type) && !has_int)
+                pcmcia_enabled = 0;
         }
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
             char key[32];
@@ -5129,6 +5133,8 @@ save_other_peripherals(void)
         ini_section_t pc = ini_find_or_create_section(config, "PCMCIA");
         if (pcmcia_enabled)
             ini_section_set_string(pc, "controller", (char *) pcmcia_controller_get_internal_name(pcmcia_controller_type));
+        else if (machine_get_pcmcia_device(machine) != NULL)
+            ini_section_set_string(pc, "controller", "none"); /* not the default here */
         else
             ini_section_delete_var(pc, "controller");
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {

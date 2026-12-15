@@ -29016,6 +29016,12 @@ machine_get_net_device(int m)
 }
 
 const device_t *
+machine_get_pcmcia_device(int m)
+{
+    return (machines[m].pcmcia_device);
+}
+
+const device_t *
 machine_get_ide_device(int m)
 {
     return (machines[m].ide_device);
