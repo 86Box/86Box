@@ -3137,6 +3137,14 @@ fdd_02_type = none
                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
                 assert request("memr 0xd0400000 1")["data"] == "00"
 
+                def vram():
+                    return [request(f"memr {0xd0400000 + base:#x} 65536")["data"]
+                            for base in range(0, 0x120000, 65536)]
+
+                def busy():
+                    return int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+
+                vram_before = vram()
                 if args.invalid_blit == "control":
                     mmio_write(4, 0x620c0c08, 4)
                     mmio_write(0x30, (1 << 16) | 1, 4)
@@ -3173,8 +3181,7 @@ fdd_02_type = none
                     mmio_write(0x30, (2 << 16) | 4, 4)
                     assert request(f"memr {guard:#x} 32")["data"] == before
                 elif args.invalid_blit in ("ddraw-transfer16-odd-rows", "ddraw-transfer8-odd-rows"):
-                    # After a complete padded row, an offset that is neither the padded stream
-                    # position, the row restart nor the final dword at the base is rejected.
+                    # Stop one dword into the second row, leaving the transfer unfinished.
                     pixel_bytes = 2 if args.invalid_blit == "ddraw-transfer16-odd-rows" else 1
                     stream_pitch = (5 * pixel_bytes + 3) & ~3
                     destination = 0x10d100
@@ -3186,11 +3193,16 @@ fdd_02_type = none
                     mmio_write(0x2c, destination, 4)
                     for offset in range(0, stream_pitch, 4):
                         mmio_write(0x100000 + offset, 0x5a5a5a5a, 4)
-                    mmio_write(0x100004, 0x12345678, 4)
-                    mmio_write(0x100000, 0xffffffff, 4)
+                    mmio_write(0x100000, 0x12345678, 4)
                     expected = bytearray([0xa5] * 32)
                     expected[0:5 * pixel_bytes] = b"\x5a" * (5 * pixel_bytes)
+                    expected[16:20] = bytes.fromhex("78563412")
                     assert request(f"memr {0xd0400000 + destination:#x} 32")["data"] == expected.hex()
+                    assert busy()
+                    # A command during a transfer is rejected and ends the transfer.
+                    vram_before = vram()
+                    mmio_write(0x2c, destination, 4)
+                    mmio_write(0x100000, 0xffffffff, 4)
                 elif args.invalid_blit.startswith(("ddraw-transfer-", "ddraw-transfer16-")):
                     case = args.invalid_blit
                     destination = (0x11fffe if case in ("ddraw-transfer-bounds", "ddraw-transfer16-bounds")
@@ -3491,9 +3503,24 @@ fdd_02_type = none
                         mmio_write(0x30, (1 << 16) | 2, 4)
                     mmio_write(0x100000, 0xffffffff, 4)
                     assert request("memr 0xd0400000 4")["data"] == "00000000"
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                # A rejected command draws nothing, leaves the engine idle and does not
+                # stop the next one.
+                assert not busy()
+                assert vram() == vram_before
                 assert request("memr 0xd051fffe 3")["data"] == "3412ff"
-                # A PCI bus reset (port CF9) releases the busy engine and clears the BARs.
+                mmio_write(4, 0x8b0c0e08, 4)
+                mmio_write(0x0c, 0x5aa5, 4)
+                mmio_write(0x2c, 0, 4)
+                mmio_write(0x30, (1 << 16) | 2, 4)
+                assert not busy()
+                assert request("memr 0xd0400000 4")["data"] == "a55aa55a"
+                # A host transfer waits for its data. A PCI bus reset (port CF9)
+                # releases the busy engine and clears the BARs.
+                mmio_write(4, 0x620c0e80, 4)
+                mmio_write(0x24, 0, 4)
+                mmio_write(0x2c, 0, 4)
+                mmio_write(0x30, (1 << 16) | 2, 4)
+                assert busy()
                 request("iow 0xcf9 1 6")
                 assert request(f"pcir {pci} 0x10 4")["data"] == "08000000"
                 request(f"pciw {pci} 0x04 03")

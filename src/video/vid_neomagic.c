@@ -44,6 +44,7 @@
 #define NM2093_APERTURE_SIZE            0x400000
 #define NM2093_ADDRESS_MASK             0x1fffffu
 #define NM2093_SENSE_LEVEL              0x2a
+#define NM_REJECT_LOG_MAX               256
 
 /* GRa1 DDC bits, from the VBE 4F15h code in both VBIOSes. */
 #define NM_DDC_SCL_OUT                  0x01
@@ -188,7 +189,7 @@ typedef struct neomagic_t {
     uint8_t  transfer_opaque;
     uint8_t  transfer_rop;
     uint8_t  transfer_active;
-    uint8_t  blt_unsupported;
+    uint32_t blt_rejects;
     uint8_t  cursor_regs[0x18];
 } neomagic_t;
 
@@ -565,6 +566,22 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
     return 1;
 }
 
+/*
+ * An unsupported command draws nothing, ends any host transfer and leaves the
+ * engine idle, so that the guest does not hang; no layout is guessed. A guest
+ * can repeat one without limit, so only the first ones are logged.
+ */
+static int
+neomagic_blt_log_reject(neomagic_t *dev)
+{
+    if (dev->blt_rejects > NM_REJECT_LOG_MAX)
+        return 0;
+    if (dev->blt_rejects++ < NM_REJECT_LOG_MAX)
+        return 1;
+    pclog("NM2093: further unsupported commands are not logged\n");
+    return 0;
+}
+
 static void
 neomagic_blt(neomagic_t *dev)
 {
@@ -660,8 +677,6 @@ neomagic_blt(neomagic_t *dev)
         && (dev->blt_pitch_written != 0x0f || !linear_src_pitch || linear_src_pitch % bytes
             || (uint64_t) width * bytes > linear_src_pitch);
 
-    if (dev->blt_unsupported)
-        return;
     neomagic_log("NM2093: blit control=%08x dst=%08x extent=%08x src=%08x bitoff=%08x fg=%08x bg=%08x pitch=%08x\n",
                  control, dev->blt_dst, dev->blt_extent, dev->blt_src, dev->blt_bitoff,
                  dev->blt_fg, dev->blt_bg, dev->blt_pitch_writes);
@@ -669,13 +684,13 @@ neomagic_blt(neomagic_t *dev)
     if (pattern && !dev->transfer_active && neomagic_blt_pattern(dev, pitch, bytes))
         return;
     if (dev->transfer_active || (!fill && !copy && !transfer && !mono && !vram_mono && !linear_host_mono) || (!pitch && !linear_addressing) || !bytes || (linear_fill && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || dev->blt_dst % bytes || linear_pitch % bytes || !width || !height || linear_end > NM2093_VRAM_SIZE)) || (windows_ddraw_copy && (((dev->blt_pitch_written & 0x0c) != 0x0c) || !linear_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || (uint64_t) width * bytes > linear_pitch || ((linear_copy_uses_source || windows_ddraw_key_copy) && (dev->blt_src % bytes || linear_src_pitch_invalid)) || (windows_ddraw_reverse ? (dev->blt_dst < linear_dst_reverse_span || (uint64_t) dev->blt_dst + bytes > NM2093_VRAM_SIZE || (linear_copy_uses_source && (dev->blt_src < linear_src_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE))) : (linear_end > NM2093_VRAM_SIZE || ((linear_copy_uses_source || windows_ddraw_key_copy) && (linear_src_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && dev->blt_dst < linear_src_end && (windows_ddraw_key_copy || linear_pitch != linear_src_pitch || (dev->blt_dst > dev->blt_src && neomagic_linear_rows_overlap(dev->blt_dst - dev->blt_src, linear_pitch, width * bytes, height)))))))))) || ((windows_ddraw_key_copy || windows_ddraw_key_transfer) && (dev->blt_key_written != 0x03 || dev->blt_bitoff || (bytes == 1 ? (dev->blt_key_writes & 0xff) != (dev->blt_key_writes >> 8) : bytes != 2 || !windows_ddraw_key_copy))) || (windows_ddraw_transfer && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || (uint64_t) width * bytes > linear_pitch || !width || !height || dev->blt_src || linear_end > NM2093_VRAM_SIZE || (((uint64_t) width * bytes + 3) & ~3ull) * height > NM_BLT_DATA)) || (transfer && !windows_ddraw_transfer && (dev->blt_src || !width || !height)) || ((mono || linear_host_mono) && (!width || !height)) || ((mono || linear_host_mono) && (dev->blt_bitoff > 7 || (dev->blt_bitoff && height > 1))) || (linear_host_mono && (dev->blt_dst % bytes || linear_end > NM2093_VRAM_SIZE || (height > 1 && ((dev->blt_pitch_written & 0x0c) != 0x0c || !linear_pitch || linear_pitch % bytes)))) || (windows_copy && windows_uses_source && width && height && (dev->blt_src < windows_reverse_span || (uint64_t) dev->blt_src + bytes > NM2093_VRAM_SIZE)) || (windows_forward && windows_uses_source && width && height && windows_forward_end > NM2093_VRAM_SIZE) || (linear_mono && (dev->blt_pitch_written != 0x0f || !linear_pitch || !linear_src_pitch || !width || !height || dev->blt_dst % bytes || linear_pitch % bytes || linear_end > NM2093_VRAM_SIZE || source_end > NM2093_VRAM_SIZE || (dev->blt_src < linear_end && source_end > dev->blt_dst))) || (vram_mono && !linear_mono && width && height && (source_end > NM2093_VRAM_SIZE || (dev->blt_src < dst_end && source_end > dst_start))) || (!linear_fill && !linear_mono && !linear_host_mono && !windows_ddraw_copy && !windows_ddraw_transfer && !neomagic_blt_rect_valid(x, y, width, height, pitch, bytes, reverse_x, reverse_y)) || (copy && !windows_ddraw_copy && !windows_copy && !windows_forward && !neomagic_blt_rect_valid(src_x, src_y, width, height, pitch, bytes, reverse_x, reverse_y))) {
-        /* Fail closed rather than report that an unimplemented operation completed. */
-        dev->blt_unsupported = 1;
-        pclog("NM2093: unsupported blit control=%08x dst=%08x extent=%08x src=%08x bitoff=%08x fg=%08x bg=%08x clip=%08x/%08x transfer_active=%u pitch=%08x/%02x key=%04x/%02x\n",
-              control, dev->blt_dst, dev->blt_extent, dev->blt_src, dev->blt_bitoff, dev->blt_fg, dev->blt_bg,
-              dev->blt_clip_lt, dev->blt_clip_rb, dev->transfer_active, dev->blt_pitch_writes,
-              dev->blt_pitch_written, dev->blt_key_writes, dev->blt_key_written);
+        if (neomagic_blt_log_reject(dev))
+            pclog("NM2093: unsupported blit control=%08x dst=%08x extent=%08x src=%08x bitoff=%08x fg=%08x bg=%08x clip=%08x/%08x transfer_active=%u pitch=%08x/%02x key=%04x/%02x\n",
+                  control, dev->blt_dst, dev->blt_extent, dev->blt_src, dev->blt_bitoff, dev->blt_fg, dev->blt_bg,
+                  dev->blt_clip_lt, dev->blt_clip_rb, dev->transfer_active, dev->blt_pitch_writes,
+                  dev->blt_pitch_written, dev->blt_key_writes, dev->blt_key_written);
         neomagic_log("NM2093: clip lt=%08x rb=%08x\n", dev->blt_clip_lt, dev->blt_clip_rb);
+        dev->transfer_active = 0;
         return;
     }
     if (vram_mono) {
@@ -836,8 +851,6 @@ neomagic_blt(neomagic_t *dev)
 static void
 neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned size)
 {
-    if (dev->blt_unsupported)
-        return;
     if (!dev->transfer_active) {
         neomagic_log("NM2093: transfer data without active command offset=%06x size=%u\n", offset, size);
         return;
@@ -848,8 +861,9 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
      * offsets. Drivers also restart it each row or wrap it at 4 KiB.
      */
     if (size != 4) {
-        dev->blt_unsupported = 1;
-        pclog("NM2093: unsupported transfer data offset=%06x size=%u\n", offset, size);
+        if (neomagic_blt_log_reject(dev))
+            pclog("NM2093: unsupported transfer data offset=%06x size=%u\n", offset, size);
+        dev->transfer_active = 0;
         return;
     }
     if (dev->transfer_linear) {
@@ -1003,8 +1017,8 @@ neomagic_mmio_read(uint32_t addr, void *priv)
      * stay at the idle value of eight.
      */
     if (offset < 4)
-        return offset == 0 ? (dev->blt_unsupported || dev->transfer_active) : offset == 1 ? 0x08
-                                                                                          : 0x00;
+        return offset == 0 ? dev->transfer_active : offset == 1 ? 0x08
+                                                                : 0x00;
     /* DOS text and active 16-bit cursor probes read zero; writes remain latched. */
     if (offset >= NM_CURSOR_CONTROL && offset < NM_CURSOR_CONTROL + sizeof(dev->cursor_regs))
         return 0;
