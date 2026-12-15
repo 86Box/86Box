@@ -134,6 +134,8 @@ mem_mapping_set_addr(mem_mapping_t *m, uint32_t base, uint32_t size)
 
 void mem_mapping_disable(mem_mapping_t *m) { m->enable = 0; }
 void mem_mapping_enable(mem_mapping_t *m) { m->enable = 1; }
+void mem_mapping_set_exec(mem_mapping_t *m, uint8_t *exec) { m->exec = exec; }
+void mem_mapping_set_p(mem_mapping_t *m, void *priv) { m->priv = priv; }
 
 static mem_mapping_t *
 mapping_at(uint32_t addr)

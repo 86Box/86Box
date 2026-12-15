@@ -485,6 +485,23 @@ nvr_path(char *p)
 {
     return p;
 }
+
+/* The BX4 calendar ports share the motherboard's NVR clock. */
+int              nvr_dosave;
+static struct tm rtc_time = { .tm_year = 100, .tm_mday = 1, .tm_wday = 6 };
+
+void
+nvr_time_get(void *priv)
+{
+    *(struct tm *) priv = rtc_time;
+}
+
+void
+nvr_time_set(void *priv)
+{
+    rtc_time = *(const struct tm *) priv;
+}
+
 static char rtc_nvr_request[64];
 static char sdip_test_file[64];
 FILE *

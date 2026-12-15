@@ -84,6 +84,8 @@ void fdi_load(void *p, char *f) { (void) p; (void) f; }
 void fdi_close(void *p) { (void) p; }
 void imd_load(void *p, char *f) { (void) p; (void) f; }
 void imd_close(void *p) { (void) p; }
+void nfd_load(void *p, char *f) { (void) p; (void) f; }
+void nfd_close(void *p) { (void) p; }
 void pcjs_load(void *p, char *f) { (void) p; (void) f; }
 void pcjs_close(void *p) { (void) p; }
 void mfm_load(void *p, char *f) { (void) p; (void) f; }
