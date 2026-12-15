@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 15:12+0000\n"
+"PO-Revision-Date: 2026-12-15 14:43+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -472,10 +472,10 @@ msgid "Mount &folder…"
 msgstr "Προσάρτηση &φακέλου…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Προσάρτηση φακέλου (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Προσάρτηση φακέλου (μόνο &UDF)…"
 
 msgid "Preferences"
 msgstr "Προτιμήσεις"
@@ -1747,22 +1747,22 @@ msgid "CD-ROM images"
 msgstr "Εικόνες CD-ROM"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "Εικόνες DVD-RAM"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "Εικόνα DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "Εικόνες ISO DVD-RAM"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Ανεπεξέργαστες εικόνες DVD-RAM"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "Εικόνα κασέτας PD"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "Εικόνες κασετών PD"
 
 msgid "&New CD-R image…"
 msgstr "&Δημιουργία εικόνας CD-R…"
@@ -1771,10 +1771,10 @@ msgid "New CD-R&W image…"
 msgstr "Δημιουργία εικόνας CD-R&W…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Νέα εικόνα &DVD-RAM…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Νέα εικόνα κασέτας &PD…"
 
 msgid "CD-RW image"
 msgstr "Εικόνα CD-RW"
@@ -1790,6 +1790,8 @@ msgstr "Αδυναμία δημιουργίας εικόνας"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"Δεν ήταν δυνατή η δημιουργία της εικόνας DVD-RAM:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Προσαρμογή Συσκευής"
@@ -2445,7 +2447,7 @@ msgid "HDX image"
 msgstr "Εικόνα HDX"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Εικόνες δυναμικού μεγέθους VHD"
 
 msgid "Fixed-size VHD"
 msgstr "Σταθερό-μέγεθος VHD"
@@ -2457,7 +2459,7 @@ msgid "Differencing VHD"
 msgstr "Διαφοροποίηση VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "Εικόνες QCOW2"
 
 msgid "(N/A)"
 msgstr "(Μ/Δ)"
