@@ -6415,3 +6415,18 @@ msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
