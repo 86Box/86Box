@@ -62,6 +62,7 @@
 
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/pic.h>
@@ -105,6 +106,7 @@ typedef struct pc98_wsn_snd_t {
     int         irq_state;
     uint8_t     id_mask; /* A460h bits 1-0 */
 
+    int      has_pcm;
     ad1848_t ad1848;
     void    *src_pcm;
     uint8_t  config; /* 0F40h */
@@ -201,6 +203,9 @@ pc98_wsn_apply_config(pc98_wsn_snd_t *dev)
 {
     const int irq = pc98_wsn_pcm_irq[(dev->config >> 3) & 7];
     const int dma = pc98_wsn_pcm_dma[dev->config & 7];
+
+    if (!dev->has_pcm)
+        return;
 
     /* Unconnected: IRQ 15 stays masked on the PC-98, DMA 4 is the cascade. */
     ad1848_setirq(&dev->ad1848, (irq < 0) ? 15 : irq);
@@ -319,14 +324,19 @@ pc98_wsn_snd_init(const device_t *info)
         io_sethandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
     }
 
-    ad1848_init(&dev->ad1848, AD1848_TYPE_CS4231);
-    dev->src_pcm = sound_source_add_stream(I_NORMAL, pc98_wsn_get_pcm_buffer, dev);
-    sound_source_set_label(dev->src_pcm, "WSN PCM");
-    dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_pcm);
-    ad1848_set_source(&dev->ad1848, dev->src_pcm);
+    /* The machine's built-in CS4231 answers on the same ports and DMA channel;
+       two codecs would split the DMA data, so the board's one stays out. */
+    dev->has_pcm = !((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) == &pc98_pcm_internal_device));
+    if (dev->has_pcm) {
+        ad1848_init(&dev->ad1848, AD1848_TYPE_CS4231);
+        dev->src_pcm = sound_source_add_stream(I_NORMAL, pc98_wsn_get_pcm_buffer, dev);
+        sound_source_set_label(dev->src_pcm, "WSN PCM");
+        dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_pcm);
+        ad1848_set_source(&dev->ad1848, dev->src_pcm);
 
-    io_sethandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
-    io_sethandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+        io_sethandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
+        io_sethandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+    }
 
     pc98_wsn_snd_reset(dev);
     return dev;
@@ -339,13 +349,16 @@ pc98_wsn_snd_close(void *priv)
 
     if (dev->has_fm)
         io_removehandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
-    io_removehandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
-    io_removehandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+    if (dev->has_pcm) {
+        io_removehandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
+        io_removehandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
+    }
     if (dev->irq_state)
         picintc(1 << PC98_WSN_FM_IRQ);
     if (dev->src_fm)
         sound_source_remove(dev->src_fm);
-    sound_source_remove(dev->src_pcm);
+    if (dev->src_pcm)
+        sound_source_remove(dev->src_pcm);
     if (dev->opn)
         pc98_opn_destroy(dev->opn);
     free(dev->adpcm_rom);
@@ -357,7 +370,8 @@ pc98_wsn_snd_speed_changed(void *priv)
 {
     pc98_wsn_snd_t *dev = (pc98_wsn_snd_t *) priv;
 
-    ad1848_speed_changed(&dev->ad1848);
+    if (dev->has_pcm)
+        ad1848_speed_changed(&dev->ad1848);
 }
 
 const device_t pc98_wsn_sound_device = {
