@@ -33,12 +33,13 @@ static int            timer_patch_option;
 static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
+static int            internal_sound_enabled;
 int                   pc98_wab_enabled;
 
 void
 pc98_86_set_internal_enabled(int enable)
 {
-    (void) enable;
+    internal_sound_enabled = enable;
 }
 
 void
@@ -160,6 +161,27 @@ rom_present(const char *p)
     if (f)
         fclose(f);
     return f != NULL;
+}
+
+uint8_t
+rom_read(uint32_t addr, void *priv)
+{
+    const rom_t *rom = priv;
+    return rom->rom[(addr - rom->mapping.base) & rom->mask];
+}
+
+int
+rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, uint32_t flags)
+{
+    rom->rom = malloc(sz);
+    if (!rom->rom)
+        return -1;
+    memcpy(rom->rom, data, sz);
+    rom->sz   = sz;
+    rom->mask = mask;
+    mem_mapping_add(&rom->mapping, addr, sz, rom_read, NULL, NULL, NULL, NULL, NULL,
+                    rom->rom, flags | MEM_MAPPING_ROM_WS, rom);
+    return 0;
 }
 
 void(pclog)(const char *fmt, ...) { (void) fmt; }
@@ -904,6 +926,18 @@ test_continuous_vrtc(void)
 }
 
 static void
+close_ap2_video(pc98_86box_t *d)
+{
+    /* The live memory bus retains the ROM mapping node until reset. */
+    rom_t *bios = d->sound_bios;
+    pc9821ap2_video_device.close(d);
+    if (bios) {
+        CHECK(!bios->mapping.enable && !bios->mapping.exec && !bios->mapping.priv);
+        free(bios);
+    }
+}
+
+static void
 test_ap2_backup_ram(void)
 {
     pc98_86box_t *d = open_video(&pc9821ap2_video_device);
@@ -963,7 +997,32 @@ test_ap2_backup_ram(void)
     io_out(0xa3, 0x57);
     io_out(0xa5, 0x23);
     CHECK(io_in(0xa9) == 0x97);
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
+}
+
+static void
+test_ap2_sound_bios(void)
+{
+    pc98_86box_t *d = open_video(&pc9821ap2_video_device);
+    if (!d)
+        return;
+
+    /* SETUP writes the inverted sound setting at CG 5620h, line 4. */
+    CHECK(!internal_sound_enabled && !mapping_at(0xcc000));
+    pc9801_video_set_cg_backup(d, 1);
+    io_out(0xa1, 0x20);
+    io_out(0xa3, 0x56);
+    io_out(0xa5, 0x04);
+    io_out(0xa9, 0xfc);
+    pc9801_video_set_cg_backup(d, 0);
+    CHECK(internal_sound_enabled && mapped(0xcc000, 0x4000));
+    CHECK(bus_readb(0xcc000) == 0xc0); /* Synthetic flash at offset C000h. */
+
+    pc9801_video_set_cg_backup(d, 1);
+    io_out(0xa9, 0xfd);
+    pc9801_video_set_cg_backup(d, 0);
+    CHECK(internal_sound_enabled && !mapping_at(0xcc000));
+    close_ap2_video(d);
 }
 
 static void
@@ -1034,7 +1093,7 @@ test_ap2_pegc_mapping(void)
     CHECK(!(io_in(0x09a0) & 1));
     CHECK(gfx_mode == 0);
     io_out(0x6a, 0x21);
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
     CHECK(gfx_mode == 0);
 }
 
@@ -1113,7 +1172,7 @@ test_ap2_wab(void)
     CHECK(!wab_selected && !mapping_at(0xf8f88000) && !wab_window_enabled && !wab_prefix);
     CHECK(io_in(0xfab) == 0x12);
     detach_screen();
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
     CHECK(!io_slots[0xfaa].in && !io_slots[0xfaa].out && !io_slots[0xfab].in && !io_slots[0xfab].out);
 }
 
@@ -1209,6 +1268,7 @@ main(void)
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
     test_ap2_backup_ram();
+    test_ap2_sound_bios();
     test_ap2_pegc_mapping();
     test_ap2_wab();
     test_undocumented_video_ports();

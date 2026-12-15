@@ -323,6 +323,11 @@ pc98_26k_set_internal_bios(int enable)
     (void) enable;
 }
 void
+pc9801_video_memsw_commit(void *priv)
+{
+    (void) priv;
+}
+void
 pc9801_video_set_display_freq(void *priv, uint8_t freq)
 {
     (void) priv;
@@ -480,6 +485,23 @@ nvr_path(char *p)
 {
     return p;
 }
+
+/* The BX4 calendar ports share the motherboard's NVR clock. */
+int              nvr_dosave;
+static struct tm rtc_time = { .tm_year = 100, .tm_mday = 1, .tm_wday = 6 };
+
+void
+nvr_time_get(void *priv)
+{
+    *(struct tm *) priv = rtc_time;
+}
+
+void
+nvr_time_set(void *priv)
+{
+    rtc_time = *(const struct tm *) priv;
+}
+
 static char rtc_nvr_request[64];
 static char sdip_test_file[64];
 FILE *
@@ -1931,9 +1953,30 @@ test_ready_change_attention(void)
 }
 
 static void
-test_model_a20_ports(void)
+test_model_cpu_ports(void)
 {
     pc98_mb_t b = { 0 };
+
+    /* Write bit 0 selects the CPU, bit 2 selects refresh. Bit 1 is ignored. */
+    static const uint8_t vx_status[] = { 0x09, 0x0b, 0x09, 0x0b, 0x0d, 0x0f, 0x0d, 0x0f };
+
+    b.model = PC98_MODEL_VX;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x09);
+    for (unsigned value = 0; value < 256; value++) {
+        const unsigned before = cpu_resets;
+
+        rammask = 0xffffffffu;
+        pc98_cpu_reset_out(0xf0, value, &b);
+        CHECK(cpu_resets == before + 1);
+        CHECK(a20_in(0xf2, &b) == 0xff);
+        CHECK(pc98_cpu_itf_in(0xf0, &b) == vx_status[value & 7]);
+    }
+
+    b.model = PC98_MODEL_DA;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9); /* No internal SASI or SCSI. */
+    b.model = PC98_MODEL_AP2;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x40);
+
     for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
@@ -2138,7 +2181,7 @@ main(void)
     test_ready_change_attention();
     test_rtc_reset();
     test_dma_address_gate();
-    test_model_a20_ports();
+    test_model_cpu_ports();
     test_kbd_commands();
     test_bx4_reset_latches();
     test_bx4_sdip();
