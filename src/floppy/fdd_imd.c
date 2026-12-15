@@ -601,6 +601,20 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
         return (dev->current_data[side][1]);
 }
 
+/* A sector cut short on the raw track has no matching CRC there, so the
+   image's own type (5 to 8: data CRC error) decides. */
+static int
+poll_data_crc_ok(void *priv, const int side)
+{
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const imd_t *dev  = (imd_t *) drv->local;
+    const int    type = (int) dev->current_data[side][0];
+
+    if ((type == 0) || (type > 8))
+        return -1;
+    return (type >= 5) ? 0 : 1;
+}
+
 static void
 poll_write_data(void *priv, const int side, const uint16_t pos, const uint8_t data)
 {
@@ -1006,6 +1020,7 @@ imd_load(void *priv, char *fn)
     drv->d86f_handler.writeback         = imd_writeback;
     drv->d86f_handler.set_sector        = set_sector;
     drv->d86f_handler.read_data         = poll_read_data;
+    drv->d86f_handler.data_crc_ok       = poll_data_crc_ok;
     drv->d86f_handler.write_data        = poll_write_data;
     drv->d86f_handler.format_conditions = format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;
