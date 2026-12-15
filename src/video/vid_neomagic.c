@@ -1139,6 +1139,17 @@ neomagic_recalctimings(svga_t *svga)
             default:
                 break;
         }
+
+        /*
+         * SR01 bit 3 halves the dot clock (physical 380D, 16 bpp; other
+         * depths inferred). The SVGA core already doubles the character time
+         * for it, but also doubles the line width for VGA low resolution modes,
+         * which would make the packed pixel renderers draw twice as many pixels.
+         */
+        if ((svga->seqregs[1] & 8) && (dev->gr[0x90] & 7) >= 1 && (dev->gr[0x90] & 7) <= 4) {
+            svga->hdisp >>= 1;
+            svga->dots_per_clock >>= 1;
+        }
     }
 }
 
