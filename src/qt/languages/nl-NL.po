@@ -6558,3 +6558,18 @@ msgstr " per uur"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Gemeld door de chipset; de geheugeninhoud wordt niet gewijzigd."
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
