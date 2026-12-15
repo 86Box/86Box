@@ -229,6 +229,9 @@ add_library(vid OBJECT
     vid_mga.c
     vid_mga_athena.c
 
+    # NeoMagic
+    vid_neomagic.c
+
     # NVidia (pending)
     nv/nv_rivatimer.c
 
