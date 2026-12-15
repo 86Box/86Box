@@ -4061,14 +4061,16 @@ pas_init(UNUSED(const device_t *info))
         midi_in_handler(1, pas_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
 
     for (uint8_t i = 0; i < 16; i++) {
+        /* 2 dB per code around flat at 6, as amplitudes: a cut keeps the
+           shelf's gain, a boost adds gain - 1 of the band (as the SB16's) */
         if (i < 6)
-            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 10.0));
+            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 20.0));
         else if (i == 6)
             lmc1982_bass_treble_4bits[i] = 0.0;
         else if ((i > 6) && (i <= 12))
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, ((double) ((i - 6) << 1) / 10.0));
+            lmc1982_bass_treble_4bits[i] = pow(10.0, ((double) ((i - 6) << 1) / 20.0)) - 1.0;
         else
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, 1.2);
+            lmc1982_bass_treble_4bits[i] = pow(10.0, 12.0 / 20.0) - 1.0;
     }
 
     pas16->audio_mixer = 0x10;
@@ -4194,14 +4196,16 @@ pas16_init(const device_t *info)
         midi_in_handler(1, pas16_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
 
     for (uint8_t i = 0; i < 16; i++) {
+        /* 2 dB per code around flat at 6, as amplitudes: a cut keeps the
+           shelf's gain, a boost adds gain - 1 of the band (as the SB16's) */
         if (i < 6)
-            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 10.0));
+            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 20.0));
         else if (i == 6)
             lmc1982_bass_treble_4bits[i] = 0.0;
         else if ((i > 6) && (i <= 12))
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, ((double) ((i - 6) << 1) / 10.0));
+            lmc1982_bass_treble_4bits[i] = pow(10.0, ((double) ((i - 6) << 1) / 20.0)) - 1.0;
         else
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, 1.2);
+            lmc1982_bass_treble_4bits[i] = pow(10.0, 12.0 / 20.0) - 1.0;
     }
 
     pas16_next++;

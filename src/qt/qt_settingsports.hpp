@@ -26,6 +26,12 @@ public:
 
     /* The USB mass storage choice in the dialog. */
     int usbMsd() const;
+    /**
+     * @brief Whether a parallel port is enabled in the dialog, saved or not.
+     *
+     * @param port Port number, 0 for LPT1.
+     */
+    bool lptEnabled(int port) const;
 
 public slots:
     void onCurrentMachineChanged(int machineId);

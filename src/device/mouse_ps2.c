@@ -174,10 +174,13 @@ ps2_write(void *priv)
     dev->port->out_new = -1;
     kbc_at_dev_queue_reset(dev, 1);
 
-    if (dev->mode & MODE_ECHO)
-        kbc_at_dev_queue_add(dev, val, 0);
-
     dev->state = DEV_STATE_MAIN_OUT;
+
+    if ((dev->mode & MODE_ECHO) && (val != 0xec) && (val != 0xff)) {
+        kbc_at_dev_queue_add(dev, val, 0);
+        mouse_clear_coords();
+        return;
+    }
 
     if (dev->flags & FLAG_CTRLDAT) {
         dev->flags &= ~FLAG_CTRLDAT;

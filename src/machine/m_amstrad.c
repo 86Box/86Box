@@ -3095,6 +3095,7 @@ machine_amstrad_init(const machine_t *model, int type)
         keyboard_set_table(scancode_xt);
     else
         keyboard_set_table(scancode_pc200);
+    keyboard_set_soft_layout(KBD_SOFT_AMSTRAD);
     keyboard_send = kbd_adddata_ex;
     keyboard_scan = 1;
     keyboard_set_is_amstrad(((type == AMS_PC1512) || (type == AMS_PC1640)) ? 0 : 1);

@@ -247,10 +247,23 @@ ibm8514_log(void *priv, const char *format, ...)
         }                                                                                                       \
     } else {                                                                                                    \
             dev->vram[((addr)) & (dev->vram_mask)]                = dat;                                        \
-            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = svga->monitor->mon_changeframecount;        \
+            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = ibm8514_changeframecount(svga);            \
     }
 
 int ibm8514_active = 0;
+
+/* Vertical blanking runs from the end of the active display to the end of
+   the frame, not just the one scanline where it starts: software that waits
+   for it before it draws or flips would otherwise miss it and draw while the
+   frame is on screen. */
+int
+ibm8514_in_vblank(svga_t *svga)
+{
+    const ibm8514_t *dev     = (ibm8514_t *) svga->dev8514;
+    const int        dispend = ATI_MACH32 ? svga->dispend : dev->dispend;
+
+    return dev->vc >= dispend;
+}
 
 int
 ibm8514_cpu_src(svga_t *svga)
@@ -1021,10 +1034,8 @@ ibm8514_accel_in(uint16_t port, svga_t *svga)
 
     switch (port) {
         case 0x2e8:
-            if (dev->vc == dev->dispend) {
-                if (dev->accel.advfunc_cntl & 0x04)
-                    temp |= 0x02;
-            }
+            if (ibm8514_in_vblank(svga))
+                temp |= 0x02;
 
             if (((dev->_8514pal[0].r + dev->_8514pal[0].g + dev->_8514pal[0].b) >= 0x4e) ||
                 (dev->_8514pal[0].r >= 0x26) || (dev->_8514pal[0].g >= 0x26) ||
@@ -4296,6 +4307,22 @@ typedef struct ibm8514_output_t {
     int        running;
 } ibm8514_output_t;
 
+/* How many frames a write to the 8514/A's memory must be redrawn for. Each
+   frame of an interlaced mode draws every other line, so it takes three
+   there, and two otherwise. This comes from the 8514/A's own mode: the count
+   of the monitor it draws on only catches up at its next vertical sync, and
+   with a monitor of its own the VGA's count is for the VGA's mode. */
+int
+ibm8514_changeframecount(const svga_t *svga)
+{
+    const ibm8514_t *dev = (const ibm8514_t *) svga->dev8514;
+
+    if (ATI_MACH32)
+        return svga->interlace ? 3 : 2;
+
+    return dev->interlace ? 3 : 2;
+}
+
 static void
 ibm8514_output_blit(ibm8514_t *dev, int wx, int wy)
 {
@@ -4391,7 +4418,7 @@ ibm8514_output_recalctimings(svga_t *svga)
     if (dev->on) {
         if (!output->running) {
             output->running    = 1;
-            output->fullchange = output->monitor->mon_changeframecount;
+            output->fullchange = ibm8514_changeframecount(svga);
             timer_set_delay_u64(&output->timer, dev->dispofftime);
         }
     } else if (output->running) {
@@ -5060,16 +5087,24 @@ ibm8514_speed_changed(void *priv)
     svga_recalctimings(svga);
 }
 
+void
+ibm8514_redraw(svga_t *svga)
+{
+    const ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
+
+    if (dev && dev->on && !dev->output)
+        svga->fullchange = ibm8514_changeframecount(svga);
+    else
+        svga->fullchange = svga->monitor->mon_changeframecount;
+
+    if (dev && dev->output)
+        dev->output->fullchange = ibm8514_changeframecount(svga);
+}
+
 static void
 ibm8514_force_redraw(void *priv)
 {
-    svga_t *svga = (svga_t *) priv;
-
-    const ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
-
-    svga->fullchange = svga->monitor->mon_changeframecount;
-    if (dev && dev->output)
-        dev->output->fullchange = dev->output->monitor->mon_changeframecount;
+    ibm8514_redraw((svga_t *) priv);
 }
 
 // clang-format off

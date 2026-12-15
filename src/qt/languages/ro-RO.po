@@ -452,6 +452,12 @@ msgstr "Reîncarcă imaginea anterioară"
 msgid "Mount &folder…"
 msgstr "Montează &dosar…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Preferințe"
 
@@ -917,11 +923,16 @@ msgstr "Versiune de firmware"
 msgid "DSP Version"
 msgstr "Versiunea DSP"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "&Nou…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "&Existent…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "&Elimină"
@@ -940,6 +951,18 @@ msgstr ""
 
 msgid "Onboard"
 msgstr ""
+
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Dimensiune"
 
 msgid "%1: no free channels"
 msgstr ""
@@ -1708,10 +1731,34 @@ msgstr "Nu mai afișa din nou acest mesaj"
 msgid "CD-ROM images"
 msgstr "Imagini CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1724,6 +1771,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -1778,9 +1828,6 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
-
-msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2407,6 +2454,9 @@ msgstr "Imagine HDI"
 msgid "HDX image"
 msgstr "Imagine HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD de dimensiune fixă"
 
@@ -2415,6 +2465,9 @@ msgstr "VHD de dimensiune dinamică"
 
 msgid "Differencing VHD"
 msgstr "VHD diferențial"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(N/A)"
@@ -2622,41 +2675,17 @@ msgstr "%1 (X axe)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y axe)"
 
-msgid "PCI devices"
-msgstr "Dispozitive PCI"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "Dispozitive &PCI…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Fără niciun dispozitiv PCI."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Lista de dispozitive PCI:"
-
-msgid "MCA devices"
-msgstr "Dispozitive MCA"
-
-msgid "&MCA devices…"
-msgstr "Dispozitive &MCA…"
-
-msgid "No MCA devices."
-msgstr "Fără niciun dispozitiv MCA."
-
-msgid "List of MCA devices:"
-msgstr "Lista de dispozitive MCA:"
-
-msgid "EISA devices"
-msgstr "Dispozitive EISA"
-
-msgid "&EISA devices…"
-msgstr "Dispozitive &EISA…"
-
-msgid "No EISA devices."
-msgstr "Fără niciun dispozitiv EISA."
-
-msgid "List of EISA devices:"
-msgstr "Lista de dispozitive EISA:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Afișați monitoarele ne&primare"
@@ -3042,6 +3071,9 @@ msgstr "Ieșire de ceas MIDI"
 
 msgid "Output Gain"
 msgstr "Amplificare ieșire"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -6247,4 +6279,154 @@ msgid "VGA passthrough"
 msgstr ""
 
 msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
+msgstr ""
+
+msgid "%1x"
+msgstr ""
+
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
+msgstr ""
+
+msgid "CD-ROM drive properties"
+msgstr ""
+
+msgid "Floppy drive properties"
+msgstr ""
+
+msgid "Hard disk properties"
+msgstr ""
+
+msgid "MD DATA drive properties"
+msgstr ""
+
+msgid "Magneto-optical drive properties"
+msgstr ""
+
+msgid "Removable disk drive properties"
+msgstr ""
+
+msgid "Tape drive properties"
+msgstr ""
+
+msgid "FDC %1"
+msgstr ""
+
+msgid "Add a new CD-ROM drive"
+msgstr ""
+
+msgid "Add a new MD DATA drive"
+msgstr ""
+
+msgid "Add a new floppy drive"
+msgstr ""
+
+msgid "Add a new magneto-optical drive"
+msgstr ""
+
+msgid "Add a new removable disk drive"
+msgstr ""
+
+msgid "Add a new tape drive"
+msgstr ""
+
+msgid "No drives"
+msgstr ""
+
+msgid "No free channels"
+msgstr ""
+
+msgid "Parallel port"
+msgstr ""
+
+msgid "Mitsumi interface (hosted)"
+msgstr ""
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr ""
+
+msgid "SONY CDU31A interface"
+msgstr ""
+
+msgid "SONY/Creative interface"
+msgstr ""
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr ""
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr ""
+
+msgid "Packet RAM"
+msgstr ""
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
+
+msgid "ECC"
+msgstr ""
+
+msgid "Correctable error rate:"
+msgstr ""
+
+msgid " per hour"
+msgstr ""
+
+msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""

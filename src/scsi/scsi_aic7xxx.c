@@ -667,6 +667,33 @@ aic_board_chip(int board)
     return &aic_chip_788x;
 }
 
+/* Bytes per second the board's SCSI bus moves, for a command whose device
+   reports no timing of its own: it runs at bus speed. */
+static double
+aic_board_bus_rate(int board)
+{
+    switch (board) {
+        case BOARD_2940U2W:
+        case BOARD_7890:
+        case BOARD_3950U2B:
+        case BOARD_3950U2D:
+        case BOARD_7896:
+            return 80000000.0;
+        case BOARD_2940UW:
+        case BOARD_2944UW:
+            return 40000000.0;
+        case BOARD_7880:
+        case BOARD_2940U:
+        case BOARD_2940W:
+        case BOARD_2740W:
+        case BOARD_2742W:
+        case BOARD_2744W:
+            return 20000000.0;
+        default: /* The narrow 274x boards and the 2940 */
+            return 10000000.0;
+    }
+}
+
 /* A part with SELBUSB has channel B, a bus of its own whether or not the
    board brings it out (see aic_init()). */
 static uint32_t
@@ -1141,6 +1168,47 @@ static uint8_t
 aic_bus_of_ch(const aic7xxx_t *dev, uint8_t ch)
 {
     return ch ? dev->bus_b : dev->bus;
+}
+
+/* The bytes per second a command can move over the bus: the board's own
+   limit, or the slower rate the driver set in SCSIRATE for the target it
+   has selected (the sequencer loads it at selection). Asynchronous
+   (offset 0) is left at the board's rate. */
+static double
+aic_cmd_bus_rate(const aic7xxx_t *dev, const aic_cmd_t *c)
+{
+    const double   board  = aic_board_bus_rate(dev->board);
+    const uint8_t  ch     = aic_ch_of_bus(dev, c->bus);
+    const uint8_t  rate   = (ch == dev->cell_live) ? dev->scsirate : dev->cell_save[ch].scsirate;
+    const uint8_t  sxfrc0 = (ch == dev->cell_live) ? dev->sxfrctl0 : dev->cell_save[ch].sxfrctl0;
+    double         period;
+
+    if (dev->chip->ultra2) {
+        /* SXFR_ULTRA2, in the units of the data book's period factors. */
+        static const double u2_ns[16] = { 0.0, 0.0, 12.5, 25.0, 30.0, 50.0, 60.0, 75.0,
+                                          100.0, 125.0, 150.0, 175.0, 200.0, 0.0, 0.0, 0.0 };
+
+        if ((dev->scsiid & 0x7f) == 0)
+            return board;
+        period = u2_ns[rate & 0x0f];
+    } else {
+        if ((rate & 0x0f) == 0)
+            return board;
+        if (sxfrc0 & FAST20)
+            period = 50.0 + 12.5 * ((rate >> 4) & 7);
+        else
+            period = 100.0 + 25.0 * ((rate >> 4) & 7);
+    }
+
+    if (period <= 0.0)
+        return board;
+
+    double sync = 1000000000.0 / period;
+
+    if ((rate & 0x80) && (dev->sblkctl & SELWIDE))
+        sync *= 2.0;
+
+    return (sync < board) ? sync : board;
 }
 
 static void    aic_update_irq(aic7xxx_t *dev);
@@ -1843,13 +1911,22 @@ aic_msgin(aic7xxx_t *dev, const uint8_t *msg, int len, uint8_t after)
 }
 
 /* Run the target's command through 86Box's SCSI layer. */
+/* How long a data command takes: the device's own time, or the time the
+   transfer needs on the bus if that is longer (media and bus overlap). */
+static double
+aic_cmd_delay(const aic7xxx_t *dev, const aic_cmd_t *c, const double device_us, const int len)
+{
+    const double bus_us = (double) len * 1000000.0 / aic_cmd_bus_rate(dev, c);
+
+    return (device_us > bus_us) ? device_us : bus_us;
+}
+
 static void
 aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 {
     scsi_device_t *sd = &scsi_devices[c->bus][c->id];
     double         p;
 
-    (void) dev; /* for the log only */
 
     c->executed = 1;
 
@@ -1861,7 +1938,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1870,7 +1947,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
@@ -2027,15 +2104,6 @@ aic_tgt_next(aic7xxx_t *dev)
 {
     aic_cmd_t *c = dev->cur;
     uint8_t    msg;
-
-    /* The command phase is over. Its CDB may have been fed from the
-       twelve byte SCB store, of which only SCB_CDB_LEN bytes are command:
-       the rest are still in the FIFO when the target moves on. They are
-       not data and must not head the data phase, where they shifted the
-       first transfer by six bytes and left the tail behind a host count
-       that had already run out. */
-    if (dev->tgt_phase == P_COMMAND)
-        aic_fifo_reset(dev);
 
     if (c == NULL) {
         aic_bus_free(dev);
@@ -2245,6 +2313,11 @@ aic_tgt_take(aic7xxx_t *dev, uint8_t val)
                     static const uint8_t group_len[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
                     c->cdb_len                        = group_len[(val >> 5) & 7];
                 }
+                /* Discard padding from the SCB's 12-byte CDB store as soon
+                   as the target accepts the last command byte. By the next
+                   target tick the FIFO may hold a scatter/gather entry. */
+                if (c->cdb_pos == c->cdb_len)
+                    aic_fifo_reset(dev);
             }
             break;
 
@@ -5150,20 +5223,15 @@ aic_loop_wake(aic7xxx_t *dev)
     dev->seq_idle   = 0;
     dev->seq_credit = 0.0;
     dev->seq_last   = aic_now_us();
-    /* From inside its own tick (a REQ edge seen there kicks it), the tick
-       runs it and sets the next one: stopping the timer here would clear
-       timer_process()'s in_callback and cost both that reschedule and this
-       one their place on the old period. From anywhere else: soon, not a
-       period from now, stopped first so the start is a start. */
+    /* A running tick will schedule its own successor. */
     if (dev->seq_timer.in_callback)
         return;
-    /* Sooner than a host polling the chip every couple of microseconds
-       (the option ROM) can push it out again, or the tick never fires and
-       a disconnected target is never reselected. Leaving a tick running
-       where it was instead (7a43f760d) broke the AHA-274x under
-       NT 3.51 and OS/2 2.11. */
+    /* Keep an earlier tick. Rearming on every option ROM poll can
+       postpone reselection indefinitely. */
+    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_u64(&dev->seq_timer) <= 10 * TIMER_USEC))
+        return;
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's

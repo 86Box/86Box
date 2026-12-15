@@ -281,6 +281,14 @@ SettingsPorts::usbMsd() const
     return (ui->comboBoxUsbMsd->count() > 0) ? ui->comboBoxUsbMsd->currentData().toInt() : usb_msd_type;
 }
 
+bool
+SettingsPorts::lptEnabled(int port) const
+{
+    const auto *checkBox = findChild<QCheckBox *>(QString("checkBoxParallel%1").arg(port + 1));
+
+    return checkBox ? checkBox->isChecked() : (lpt_ports[port].enabled > 0);
+}
+
 /* The character devices, for the parallel and serial port lists alike. */
 static const QVector<Models::Device> &
 charDevices()

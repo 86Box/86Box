@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-12 16:31+0000\n"
+"PO-Revision-Date: 2026-12-14 20:27+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -452,6 +452,12 @@ msgstr "Recarregar imagem anterior"
 
 msgid "Mount &folder…"
 msgstr "Montar &pasta…"
+
+msgid "Mount folder (&High Sierra)…"
+msgstr "Montar pasta (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Montar pasta (apenas &UDF)…"
 
 msgid "Preferences"
 msgstr "Preferências"
@@ -923,11 +929,14 @@ msgstr "Versão do Firmware"
 msgid "DSP Version"
 msgstr "Versão do DSP"
 
-msgid "&New…"
-msgstr "&Novo…"
+msgid "&Add new…"
+msgstr "&Adicionar novo…"
 
-msgid "&Existing…"
-msgstr "&Existente…"
+msgid "Add &existing…"
+msgstr "&Adicionar existente…"
+
+msgid "&Add…"
+msgstr "&Adicionar…"
 
 msgid "&Remove"
 msgstr "&Remover"
@@ -946,6 +955,18 @@ msgstr "(nenhum)"
 
 msgid "Onboard"
 msgstr "Integrado"
+
+msgid "Onboard %1"
+msgstr "Integrado %1"
+
+msgid "Onboard controller"
+msgstr "Controlador integrado"
+
+msgid "No controller"
+msgstr "Sem controlador"
+
+msgid "Size"
+msgstr "Tamanho"
 
 msgid "%1: no free channels"
 msgstr "%1: sem canais livres"
@@ -1053,7 +1074,7 @@ msgid "Removable disks:"
 msgstr "Discos removíveis:"
 
 msgid "Tape drives"
-msgstr "Drives de Fita"
+msgstr "Drives de fita"
 
 msgid "Tape drives:"
 msgstr "Drives de fita:"
@@ -1672,11 +1693,35 @@ msgstr "Não exibir esta mensagem novamente"
 msgid "CD-ROM images"
 msgstr "Imagens de CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr "Imagens de DVD-RAM"
+
+msgid "DVD-RAM image"
+msgstr "Imagem de DVD-RAM"
+
+msgid "ISO DVD-RAM images"
+msgstr "Imagens de DVD-RAM ISO"
+
+msgid "Raw DVD-RAM images"
+msgstr "Imagens brutas de DVD-RAM"
+
+msgid "PD cartridge image"
+msgstr "Imagem de cartucho PD"
+
+msgid "PD cartridge images"
+msgstr "Imagens de cartucho PD"
+
 msgid "&New CD-R image…"
 msgstr "&Nova imagem CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Nova imagem CD-R&W…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Nova imagem de &DVD-RAM…"
+
+msgid "New &PD cartridge image…"
+msgstr "Nova imagem de cartucho &PD…"
 
 msgid "CD-RW image"
 msgstr "Imagem CD-RW"
@@ -1689,6 +1734,9 @@ msgstr "Imagens Aaru"
 
 msgid "Unable to create image"
 msgstr "Não foi possível criar a imagem"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr "A imagem de DVD-RAM não pôde ser criada:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
@@ -1743,9 +1791,6 @@ msgstr "Acione a IRQ 2 a cada retraço vertical"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Substituir tipo de CPU no BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interface SASI NEC PC-9801-27"
@@ -2335,6 +2380,9 @@ msgstr "Imagem HDI"
 msgid "HDX image"
 msgstr "Imagem HDX"
 
+msgid "Dynamic VHD images"
+msgstr "Imagens VHD dinâmicas"
+
 msgid "Fixed-size VHD"
 msgstr "VHD de tamanho fixo"
 
@@ -2343,6 +2391,9 @@ msgstr "VHD de tamanho dinâmico"
 
 msgid "Differencing VHD"
 msgstr "VHD diferencial"
+
+msgid "QCOW2 images"
+msgstr "Imagens QCOW2"
 
 msgid "(N/A)"
 msgstr "(N/D)"
@@ -2527,41 +2578,17 @@ msgstr "%1 (eixo X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (eixo Y)"
 
-msgid "PCI devices"
-msgstr "Dispositivos PCI"
+msgid "No devices."
+msgstr "Sem dispositivos."
 
-msgid "&PCI devices…"
-msgstr "Dispositivos &PCI…"
+msgid "Expansion bus devices"
+msgstr "Dispositivos no barramento de expansão"
 
-msgid "No PCI devices."
-msgstr "Nenhum dispositivo PCI."
+msgid "&Expansion bus devices…"
+msgstr "&Dispositivos no barramento de expansão…"
 
-msgid "List of PCI devices:"
-msgstr "Lista de dispositivos PCI:"
-
-msgid "MCA devices"
-msgstr "Dispositivos MCA"
-
-msgid "&MCA devices…"
-msgstr "Dispositivos &MCA…"
-
-msgid "No MCA devices."
-msgstr "Nenhum dispositivo MCA."
-
-msgid "List of MCA devices:"
-msgstr "Lista de dispositivos MCA:"
-
-msgid "EISA devices"
-msgstr "Dispositivos EISA"
-
-msgid "&EISA devices…"
-msgstr "Dispositivos &EISA…"
-
-msgid "No EISA devices."
-msgstr "Nenhum dispositivo EISA."
-
-msgid "List of EISA devices:"
-msgstr "Lista de dispositivos EISA:"
+msgid "Download file"
+msgstr "Baixar arquivo"
 
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
@@ -2937,6 +2964,9 @@ msgstr "Saída do relógio MIDI"
 
 msgid "Output Gain"
 msgstr "Ganho de saída"
+
+msgid "ROM folder"
+msgstr "Pasta de ROM"
 
 msgid "Chorus"
 msgstr "Coro"
@@ -6208,10 +6238,160 @@ msgid "Select boot file"
 msgstr "Selecione o arquivo de boot"
 
 msgid "Display output"
-msgstr ""
+msgstr "Saída da exibição"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Passagem pela VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Monitor separado"
+
+msgid "Send &underscore"
+msgstr "Enviar s&ublinhado"
+
+msgid "Type an underscore (Shift+RO)"
+msgstr "Digite um sublinhado (Shift+RO)"
+
+msgid "%1x"
+msgstr "%1x"
+
+msgid "&Properties"
+msgstr "&Propriedades"
+
+msgid "Data file: %1"
+msgstr "Arquivo de dados: %1"
+
+msgid "Parent: %1"
+msgstr "Pai: %1"
+
+msgid "Host disk"
+msgstr "Disco do hospedeiro"
+
+msgid "%1 RPM"
+msgstr "%1 RPM"
+
+msgid "File path: %1"
+msgstr "Caminho do arquivo: %1"
+
+msgid "Model: %1"
+msgstr "Modelo: %1"
+
+msgid "Speed: %1"
+msgstr "Velocidade: %1"
+
+msgid "Image format: %1"
+msgstr "Formato da imagem: %1"
+
+msgid "Media"
+msgstr "Mídia"
+
+msgid "unlimited read"
+msgstr "Leitura ilimitada"
+
+msgid "read"
+msgstr "leitura"
+
+msgid "%1x read"
+msgstr "%1x leitura"
+
+msgid "%1x write"
+msgstr "%1x escrita"
+
+msgid "write"
+msgstr "escrita"
+
+msgid "read/write"
+msgstr "leitura/escrita"
+
+msgid "unlimited read/write"
+msgstr "leitura/escrita ilimitada"
+
+msgid "%1x read/write"
+msgstr "%1x leitura/escrita"
+
+msgid "CD-ROM drive properties"
+msgstr "Propriedades do drive de CD-ROM"
+
+msgid "Floppy drive properties"
+msgstr "Propriedades do drive de disquete"
+
+msgid "Hard disk properties"
+msgstr "Propriedades do disco rígido"
+
+msgid "MD DATA drive properties"
+msgstr "Propriedades do drive MD DATA"
+
+msgid "Magneto-optical drive properties"
+msgstr "Propriedades do drive magneto-óptico"
+
+msgid "Removable disk drive properties"
+msgstr "Propriedades do drive de disco removível"
+
+msgid "Tape drive properties"
+msgstr "Propriedades do drive de fita"
+
+msgid "FDC %1"
+msgstr "FDC %1"
+
+msgid "Add a new CD-ROM drive"
+msgstr "Adicionar um novo drive de CD-ROM"
+
+msgid "Add a new MD DATA drive"
+msgstr "Adicionar um novo drive MD DATA"
+
+msgid "Add a new floppy drive"
+msgstr "Adicionar um novo drive de disquete"
+
+msgid "Add a new magneto-optical drive"
+msgstr "Adicionar um novo drive magneto-óptico"
+
+msgid "Add a new removable disk drive"
+msgstr "Adicionar um novo drive removível"
+
+msgid "Add a new tape drive"
+msgstr "Adicionar um novo drive de fita"
+
+msgid "No drives"
+msgstr "Sem drives"
+
+msgid "No free channels"
+msgstr "Sem canais livres"
+
+msgid "Parallel port"
+msgstr "Porta paralela"
+
+msgid "Mitsumi interface (hosted)"
+msgstr "Interface Mitsumi (hospedada)"
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr "Interface Mitsumi (Tandy VIS)"
+
+msgid "SONY CDU31A interface"
+msgstr "Interface SONY CDU31A"
+
+msgid "SONY/Creative interface"
+msgstr "Interface SONY/Creative"
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr "Interface TEAC CD-55A (8 bits)"
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr "Interface TEAC CD-55A (16 bits)"
+
+msgid "Packet RAM"
+msgstr "RAM de pacotes"
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr "Quando \"Nenhum\" está selecionado, a placa de rede não será usada."
+
+msgid "ECC"
+msgstr "ECC"
+
+msgid "Correctable error rate:"
+msgstr "Taxa de erros corrigíveis:"
+
+msgid " per hour"
+msgstr " por hora"
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Reportado pelo chipset; o conteúdo da memória não é alterado."

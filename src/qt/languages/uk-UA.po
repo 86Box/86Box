@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 15:24+0000\n"
+"PO-Revision-Date: 2026-12-14 22:52+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -468,6 +468,12 @@ msgstr "Знову завантажити попередній образ"
 
 msgid "Mount &folder…"
 msgstr "Змонтувати &теку…"
+
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
 
 msgid "Preferences"
 msgstr "Параметри"
@@ -948,11 +954,14 @@ msgstr "Версія прошивки"
 msgid "DSP Version"
 msgstr "Версія DSP"
 
-msgid "&New…"
+msgid "&Add new…"
 msgstr "&Створити…"
 
-msgid "&Existing…"
+msgid "Add &existing…"
 msgstr "&Вибрати…"
+
+msgid "&Add…"
+msgstr "&Додати…"
 
 msgid "&Remove"
 msgstr "&Прибрати"
@@ -971,6 +980,18 @@ msgstr "(немає)"
 
 msgid "Onboard"
 msgstr "На платі"
+
+msgid "Onboard %1"
+msgstr "Вбудований %1"
+
+msgid "Onboard controller"
+msgstr "Вбудований контролер"
+
+msgid "No controller"
+msgstr "Без контролера"
+
+msgid "Size"
+msgstr "Розмір"
 
 msgid "%1: no free channels"
 msgstr "%1: нема вільних каналів"
@@ -1747,11 +1768,35 @@ msgstr "Більше не показувати це повідомлення"
 msgid "CD-ROM images"
 msgstr "Образи CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "Новий образ &CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Новий образ CD-&RW…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "Образ CD-RW"
@@ -1764,6 +1809,9 @@ msgstr "Образи формату Aaru"
 
 msgid "Unable to create image"
 msgstr "Не вдалося створити образ"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
@@ -1818,9 +1866,6 @@ msgstr "Викликати IRQ 2 під час кожного зворотног
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Пропускати перевірки таймера BIOS (для оновлення ЦП)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Перевизначити тип ЦП в BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Інтерфейс SASI NEC PC-9801-27"
@@ -1916,7 +1961,7 @@ msgid "Monitor in sleep mode"
 msgstr "Монітор у сплячому режимі"
 
 msgid "No signal"
-msgstr ""
+msgstr "Немає сигналу"
 
 msgid "GLSL shaders"
 msgstr "Шейдери GLSL"
@@ -2416,6 +2461,9 @@ msgstr "Образ HDI"
 msgid "HDX image"
 msgstr "Образ HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD фіксованого розміру"
 
@@ -2424,6 +2472,9 @@ msgstr "VHD динамічного розміру"
 
 msgid "Differencing VHD"
 msgstr "Диференційований образ VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Ні)"
@@ -2608,41 +2659,17 @@ msgstr "%1 (вісь X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (вісь Y)"
 
-msgid "PCI devices"
-msgstr "Пристрої PCI"
+msgid "No devices."
+msgstr "Пристроїв немає."
 
-msgid "&PCI devices…"
-msgstr "Пристрої &PCI…"
+msgid "Expansion bus devices"
+msgstr "Пристрої на шинах розширення"
 
-msgid "No PCI devices."
-msgstr "Ніяких пристроїв PCI."
+msgid "&Expansion bus devices…"
+msgstr "&Пристрої на шинах розширення…"
 
-msgid "List of PCI devices:"
-msgstr "Список пристроїв PCI:"
-
-msgid "MCA devices"
-msgstr "Пристрої MCA"
-
-msgid "&MCA devices…"
-msgstr "Пристрої &MCA…"
-
-msgid "No MCA devices."
-msgstr "Ніяких пристроїв MCA."
-
-msgid "List of MCA devices:"
-msgstr "Список пристроїв MCA:"
-
-msgid "EISA devices"
-msgstr "Пристрої EISA"
-
-msgid "&EISA devices…"
-msgstr "Пристрої &EISA…"
-
-msgid "No EISA devices."
-msgstr "Ніяких пристроїв EISA."
-
-msgid "List of EISA devices:"
-msgstr "Список пристроїв EISA:"
+msgid "Download file"
+msgstr "Скачати файл"
 
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
@@ -3018,6 +3045,9 @@ msgstr "Вихід MIDI-годинника"
 
 msgid "Output Gain"
 msgstr "Вихідний коефіцієнт підсилення"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Приспів"
@@ -6290,25 +6320,175 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Адреса вікна відеопам'яті дляB3 (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Сумісність з флагом OPN-таймеру"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Папка TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Файл завантаження:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Оберіть папку TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Оберіть файл завантаження"
 
 msgid "Display output"
-msgstr ""
+msgstr "Виведення на дисплей"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Прокидання VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Окремий монітор"
+
+msgid "Send &underscore"
+msgstr "Надіслати символ &підкреслення"
+
+msgid "Type an underscore (Shift+RO)"
+msgstr "Написати символ підкреслення (Shift+RO)"
+
+msgid "%1x"
+msgstr "%1x"
+
+msgid "&Properties"
+msgstr "&Властивості"
+
+msgid "Data file: %1"
+msgstr "Файл даних: %1"
+
+msgid "Parent: %1"
+msgstr "Батьківськ.: %1"
+
+msgid "Host disk"
+msgstr "Диск основної системи"
+
+msgid "%1 RPM"
+msgstr "%1 об./хв"
+
+msgid "File path: %1"
+msgstr "Шлях до файлу: %1"
+
+msgid "Model: %1"
+msgstr "Модель: %1"
+
+msgid "Speed: %1"
+msgstr "Швидкість: %1"
+
+msgid "Image format: %1"
+msgstr "Формат образу: %1"
+
+msgid "Media"
+msgstr "Носії"
+
+msgid "unlimited read"
+msgstr "необмежене читання"
+
+msgid "read"
+msgstr "читання"
+
+msgid "%1x read"
+msgstr "читання на шв. %1x"
+
+msgid "%1x write"
+msgstr "запис на шв. %1x"
+
+msgid "write"
+msgstr "запис"
+
+msgid "read/write"
+msgstr "читання/запис"
+
+msgid "unlimited read/write"
+msgstr "необмежені читання/запис"
+
+msgid "%1x read/write"
+msgstr "читання/запис на шв. %1x"
+
+msgid "CD-ROM drive properties"
+msgstr "Властивості дисководу CD-ROM"
+
+msgid "Floppy drive properties"
+msgstr "Властивості дисководу гнучких дисків"
+
+msgid "Hard disk properties"
+msgstr "Властивості жорсткого диску"
+
+msgid "MD DATA drive properties"
+msgstr "Властивості дисководу MD DATA"
+
+msgid "Magneto-optical drive properties"
+msgstr "Властивості дисководу магнітооптичних дисків"
+
+msgid "Removable disk drive properties"
+msgstr "Властивості дисководу з'ємних дисків"
+
+msgid "Tape drive properties"
+msgstr "Властивості стрічкового приводу"
+
+msgid "FDC %1"
+msgstr "Контролер гн. дисків %1"
+
+msgid "Add a new CD-ROM drive"
+msgstr "Додати новий дисковод CD-ROM"
+
+msgid "Add a new MD DATA drive"
+msgstr "Додати новий дисковод MD DATA"
+
+msgid "Add a new floppy drive"
+msgstr "Додати новий дисковод гнучких дисків"
+
+msgid "Add a new magneto-optical drive"
+msgstr "Додати новий дисковод магнітооптичних дисків"
+
+msgid "Add a new removable disk drive"
+msgstr "Додати новий дисковод з'ємних дисків"
+
+msgid "Add a new tape drive"
+msgstr "Додати новий привод для стрічкових накопичувачів"
+
+msgid "No drives"
+msgstr "Дисків немає"
+
+msgid "No free channels"
+msgstr "Немає вільних каналів"
+
+msgid "Parallel port"
+msgstr "Паралельний порт"
+
+msgid "Mitsumi interface (hosted)"
+msgstr "Інтерфейс Mitsumi (хостований)"
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr "Інтерфейс Mitsumi (від Tandy VIS)"
+
+msgid "SONY CDU31A interface"
+msgstr "Інтерфейс SONY CDU31A"
+
+msgid "SONY/Creative interface"
+msgstr "Інтерфейс SONY/Creative"
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr "Інтерфейс TEAC CD-55A (8-бітний)"
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr "Інтерфейс TEAC CD-55A (16-бітний)"
+
+msgid "Packet RAM"
+msgstr "Пакетний ОЗП"
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr "Коли вибрано \"Немає\", мережева карта використана не буде."
+
+msgid "ECC"
+msgstr "ECC"
+
+msgid "Correctable error rate:"
+msgstr "Частка виправних помилок:"
+
+msgid " per hour"
+msgstr " за годину"
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Повідомлено чипсетом; зміст пам’яті не змінено."

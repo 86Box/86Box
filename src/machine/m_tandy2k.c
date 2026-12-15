@@ -1057,6 +1057,7 @@ machine_tandy2000_init(const machine_t *model)
     /* The keyboard has its own 8048 whose ROM is undumped, so send it
        the scan codes the encoder would have produced. */
     keyboard_set_table(scancode_tandy2k);
+    keyboard_set_soft_layout(KBD_SOFT_TANDY);
     keyboard_send = tandy2k_kbd_send;
 
     /* Both 8259As are slaves of the 80186's internal controller:

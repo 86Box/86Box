@@ -43,6 +43,7 @@ extern "C" {
 #include <86box/pcmcia.h>
 #include <86box/scsi_device.h>
 #include <86box/hdc_ide.h>
+#include <86box/fdc_ext.h>
 #include <86box/lpt.h>
 #include <86box/serial.h>
 #include <86box/midi.h>
@@ -271,6 +272,8 @@ Settings::ensurePage(int index)
 
                 connect(machine, &SettingsMachine::currentMachineChanged, floppyCdrom,
                         &SettingsFloppyCDROM::onCurrentMachineChanged);
+                connect(floppyCdrom, &SettingsFloppyCDROM::floppyChannelChanged, otherRemovable,
+                        &SettingsOtherRemovable::reloadBusChannels_Tape);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, harddisks,
                         &SettingsHarddisks::reloadBusChannels);
                 connect(floppyCdrom, &SettingsFloppyCDROM::cdromChannelChanged, otherRemovable,
@@ -385,6 +388,12 @@ Settings::currentHdc(int i) const
 }
 
 int
+Settings::currentFdc() const
+{
+    return (storageControllers != nullptr) ? storageControllers->fdcCard() : fdc_current[0];
+}
+
+int
 Settings::currentSoundCard(int i) const
 {
     return (sound != nullptr) ? sound->soundCard(i) : sound_card_current[i];
@@ -407,6 +416,12 @@ int
 Settings::currentUsbMsd() const
 {
     return (ports != nullptr) ? ports->usbMsd() : usb_msd_type;
+}
+
+bool
+Settings::currentLptEnabled(int port) const
+{
+    return (ports != nullptr) ? ports->lptEnabled(port) : (lpt_ports[port].enabled > 0);
 }
 
 /* The PC Card in socket s, 0 with no PCMCIA controller. */

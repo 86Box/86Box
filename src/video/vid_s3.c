@@ -2953,6 +2953,12 @@ s3_hwcursor_draw(svga_t *svga, int displine)
             x = ((x) < 0) ? 0 : 0xff; \
     } while (0)
 
+/* The secondary stream is read through the VRAM mask: the guest sets its
+   address and stride, and a line that runs past the end of video memory
+   wraps within it instead of reading host memory. */
+#define OVL(n)   svga->vram[(src + (n)) & svga->vram_mask]
+#define OVL16(n) (OVL(n) | (OVL((n) + 1) << 8))
+
 #define DECODE_YCbCr()                      \
     do {                                    \
         int c;                              \
@@ -2962,10 +2968,10 @@ s3_hwcursor_draw(svga_t *svga, int displine)
             int8_t  Cr, Cb;                 \
             int     dR, dG, dB;             \
                                             \
-            y1 = src[0];                    \
-            Cr = src[1] - 0x80;             \
-            y2 = src[2];                    \
-            Cb = src[3] - 0x80;             \
+            y1 = OVL(0);                    \
+            Cr = OVL(1) - 0x80;             \
+            y2 = OVL(2);                    \
+            Cb = OVL(3) - 0x80;             \
             src += 4;                       \
                                             \
             dR = (359 * Cr) >> 8;           \
@@ -2997,12 +3003,12 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         int8_t  U, V;                    \
         int     dR, dG, dB;              \
                                          \
-        U  = src[0] - 0x80;              \
-        y1 = (298 * (src[1] - 16)) >> 8; \
-        y2 = (298 * (src[2] - 16)) >> 8; \
-        V  = src[3] - 0x80;              \
-        y3 = (298 * (src[4] - 16)) >> 8; \
-        y4 = (298 * (src[5] - 16)) >> 8; \
+        U  = OVL(0) - 0x80;              \
+        y1 = (298 * (OVL(1) - 16)) >> 8; \
+        y2 = (298 * (OVL(2) - 16)) >> 8; \
+        V  = OVL(3) - 0x80;              \
+        y3 = (298 * (OVL(4) - 16)) >> 8; \
+        y4 = (298 * (OVL(5) - 16)) >> 8; \
         src += 6;                        \
                                          \
         dR = (309 * V) >> 8;             \
@@ -3049,10 +3055,10 @@ s3_hwcursor_draw(svga_t *svga, int displine)
             int8_t  U, V;                    \
             int     dR, dG, dB;              \
                                              \
-            U  = src[0] - 0x80;              \
-            y1 = (298 * (src[1] - 16)) >> 8; \
-            V  = src[2] - 0x80;              \
-            y2 = (298 * (src[3] - 16)) >> 8; \
+            U  = OVL(0) - 0x80;              \
+            y1 = (298 * (OVL(1) - 16)) >> 8; \
+            V  = OVL(2) - 0x80;              \
+            y2 = (298 * (OVL(3) - 16)) >> 8; \
             src += 4;                        \
                                              \
             dR = (309 * V) >> 8;             \
@@ -3084,7 +3090,7 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         for (c = 0; c < 4; c++) {                                            \
             uint16_t dat;                                                    \
                                                                              \
-            dat = *(uint16_t *) src;                                         \
+            dat = OVL16(0);                                                  \
             src += 2;                                                        \
                                                                              \
             r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
@@ -3101,7 +3107,7 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         for (c = 0; c < 4; c++) {                                            \
             uint16_t dat;                                                    \
                                                                              \
-            dat = *(uint16_t *) src;                                         \
+            dat = OVL16(0);                                                  \
             src += 2;                                                        \
                                                                              \
             r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
@@ -3116,9 +3122,9 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         int c;                       \
                                      \
         for (c = 0; c < 4; c++) {    \
-            r[x_write + c] = src[0]; \
-            g[x_write + c] = src[1]; \
-            b[x_write + c] = src[2]; \
+            r[x_write + c] = OVL(0); \
+            g[x_write + c] = OVL(1); \
+            b[x_write + c] = OVL(2); \
             src += 3;                \
         }                            \
         x_write = (x_write + 4) & 7; \
@@ -3129,9 +3135,9 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         int c;                       \
                                      \
         for (c = 0; c < 4; c++) {    \
-            r[x_write + c] = src[0]; \
-            g[x_write + c] = src[1]; \
-            b[x_write + c] = src[2]; \
+            r[x_write + c] = OVL(0); \
+            g[x_write + c] = OVL(1); \
+            b[x_write + c] = OVL(2); \
             src += 4;                \
         }                            \
         x_write = (x_write + 4) & 7; \
@@ -3277,13 +3283,23 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     int         x_size;
     int         x_read = 4;
     int         x_write = 4;
-    uint32_t   *p;
-    uint8_t    *src = &svga->vram[svga->overlay_latch.addr];
+    uint32_t    src     = svga->overlay_latch.addr;
+    bitmap_t   *target  = svga->monitor->target_buffer;
+    uint32_t   *line    = NULL;
+    int         left;
+    int         right;
 
     if (vga_bg)
         offset--; /* the VGA display starts at the window's own origin */
 
-    p = &((uint32_t *)svga->monitor->target_buffer->line[displine])[offset + svga->x_add];
+    /* Draw only within the picture and the target buffer. The window
+       registers can change while the overlay is on, and a window that
+       starts left of the primary one or ends past the line must not
+       reach outside them. */
+    if ((target != NULL) && (displine >= 0) && (displine < target->h))
+        line = target->line[displine];
+    left  = MAX(svga->x_add, 0);
+    right = (target != NULL) ? MIN(svga->x_add + svga->hdisp + svga->scrollcache, target->w) : 0;
 
     if ((offset + s3->streams.sec_w) > pri_w)
         x_size = (pri_w - (vga_bg ? offset : s3->streams.sec_x)) + 1;
@@ -3296,10 +3312,10 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     OVERLAY_SAMPLE();
 
     for (int x = 0; x < x_size; x++) {
-        if (vga_bg ? s3_trio64v_colorkey_vga(s3, *p) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
-            *p++ = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
-        else
-            p++;
+        const int pos = svga->x_add + offset + x;
+
+        if ((line != NULL) && (pos >= left) && (pos < right) && (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add)))
+            line[pos] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
 
         svga->overlay_latch.h_acc += s3->streams.k1_horiz_scale;
         if (svga->overlay_latch.h_acc >= 0) {

@@ -231,6 +231,7 @@ if(SOUNDCANVAS)
     target_compile_definitions(snd PRIVATE USE_SOUNDCANVAS)
     target_sources(snd PRIVATE
         midi_soundcanvas.c
+        midi_88emu.c
         clap/clap_event_list.c
         clap/clap_host.c
     )

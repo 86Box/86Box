@@ -225,6 +225,8 @@ extern int      da2_standalone_enabled;     /* (C) video option */
 extern int      pc98_wab_enabled;           /* (C) video option */
 extern uint32_t mem_size;                   /* (C) memory size (Installed on system board) */
 extern uint32_t isa_mem_size;               /* (C) memory size (ISA Memory Cards) */
+extern int      mem_ecc;                    /* (C) ECC memory modules installed */
+extern uint32_t mem_ecc_rate;               /* (C) simulated correctable memory errors per hour */
 extern int      cpu;                        /* (C) cpu type */
 extern int      cpu_use_dynarec;            /* (C) cpu uses/needs Dyna */
 extern int      fpu_type;                   /* (C) fpu type */
@@ -328,6 +330,7 @@ extern void pc_full_speed(void);
 extern void pc_speed_changed(void);
 extern void pc_send_cad(void);
 extern void pc_send_cae(void);
+extern void pc_send_underscore(void);
 extern void pc_send_cab(void);
 extern void pc_run(void);
 extern void pc_start(void);

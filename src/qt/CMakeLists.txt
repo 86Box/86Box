@@ -259,6 +259,10 @@ add_library(ui STATIC
     qt_harddiskdialog.hpp
     qt_harddiskdialog.ui
 
+    qt_drive_list.cpp
+    qt_drivetreeview.cpp
+    qt_drivetreeview.hpp
+    qt_drive_list.hpp
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp
     qt_models_common.cpp
@@ -279,6 +283,9 @@ add_library(ui STATIC
 
     qt_midilcd.hpp
     qt_midilcd.cpp
+    qt_softkeyboard.hpp
+    qt_softkeyboard_layouts.cpp
+    qt_softkeyboard.cpp
 
     qt_styleoverride.cpp
     qt_styleoverride.hpp
@@ -293,17 +300,9 @@ add_library(ui STATIC
     qt_vulkanwindowrenderer.hpp
     qt_vulkanwindowrenderer.cpp
 
-    qt_pcidevicelist.hpp
-    qt_pcidevicelist.cpp
-    qt_pcidevicelist.ui
-
-    qt_mcadevicelist.hpp
-    qt_mcadevicelist.cpp
-    qt_mcadevicelist.ui
-
-    qt_eisadevicelist.hpp
-    qt_eisadevicelist.cpp
-    qt_eisadevicelist.ui
+    qt_busdevicelist.hpp
+    qt_busdevicelist.cpp
+    qt_busdevicelist.ui
 
     qt_memoryviewer.hpp
     qt_memoryviewer.cpp

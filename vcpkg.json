@@ -20,7 +20,8 @@
         "libslirp",
         "fluidsynth",
         "libsndfile",
-        "libarchive"
+        "libarchive",
+        "libiconv"
     ],
     "features": {
         "qt-ui": {

@@ -166,6 +166,14 @@ SettingsMachine::SettingsMachine(QWidget *parent)
             [this](int index) { preferredWaitStates = index; });
     connect(ui->checkBoxFPUSoftfloat, &QCheckBox::clicked, this,
             [this](bool checked) { preferSoftFloat = checked; });
+
+    preferEcc = mem_ecc != 0;
+    ui->spinBoxECCRate->setSuffix(tr(" per hour"));
+    ui->spinBoxECCRate->setValue(mem_ecc_rate);
+    connect(ui->checkBoxECC, &QCheckBox::clicked, this, [this](bool checked) {
+        preferEcc = checked;
+        updateEccControls(currentMachineId());
+    });
 #ifdef USE_DYNAREC
     preferDynarec = cpu_use_dynarec != 0;
     connect(ui->checkBoxDynamicRecompiler, &QCheckBox::clicked, this,
@@ -219,6 +227,8 @@ SettingsMachine::changed()
     has_changed |= (fpu_softfloat              != (ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0));
 
     has_changed |= (mem_size                   != selectedRamKiB());
+    has_changed |= (mem_ecc                    != (ui->checkBoxECC->isChecked() ? 1 : 0));
+    has_changed |= (mem_ecc_rate               != static_cast<uint32_t>(ui->spinBoxECCRate->value()));
 
     if (ui->comboBoxWaitStates->isEnabled())
         temp = ui->comboBoxWaitStates->currentData().toInt();
@@ -277,6 +287,19 @@ SettingsMachine::selectedRamKiB() const
     return minimum + ((ram - minimum) / granularity) * granularity;
 }
 
+/* ECC modules only for machines whose chipset emulates ECC; the error rate
+   only with them. */
+void
+SettingsMachine::updateEccControls(int machineId)
+{
+    const bool hasEcc = machine_has_flags_64(machineId, MACHINE_ECC);
+
+    ui->checkBoxECC->setEnabled(hasEcc);
+    ui->checkBoxECC->setChecked(hasEcc && preferEcc);
+    ui->labelECCRate->setEnabled(ui->checkBoxECC->isChecked());
+    ui->spinBoxECCRate->setEnabled(ui->checkBoxECC->isChecked());
+}
+
 void
 SettingsMachine::save(int soft)
 {
@@ -298,7 +321,9 @@ SettingsMachine::save(int soft)
 #endif
     fpu_softfloat            = ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0;
 
-    mem_size = selectedRamKiB();
+    mem_size     = selectedRamKiB();
+    mem_ecc      = ui->checkBoxECC->isChecked() ? 1 : 0;
+    mem_ecc_rate = ui->spinBoxECCRate->value();
 
     if (ui->comboBoxWaitStates->isEnabled())
         cpu_waitstates = ui->comboBoxWaitStates->currentData().toInt();
@@ -409,6 +434,8 @@ SettingsMachine::on_comboBoxMachine_currentIndexChanged(int index)
         ui->spinBoxRAM->setValue(pendingRam / divisor);
         ramUnitKiB = divisor;
         ui->spinBoxRAM->setEnabled(machine_get_min_ram(machineId) != machine_get_max_ram(machineId));
+
+        updateEccControls(machineId);
 
         emit currentMachineChanged(machineId);
     }

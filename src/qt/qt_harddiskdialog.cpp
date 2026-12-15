@@ -29,6 +29,7 @@ extern "C" {
 #include <QMessageBox>
 #include <QHBoxLayout>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDebug>
 
 #include <QDir>
@@ -56,6 +57,13 @@ isDifferencingFormat(int format)
     return (format == IMG_FMT_VHD_DIFF) || (format == IMG_FMT_QCOW2_DIFF);
 }
 
+/* Formats whose data area is written out in full unless the file is sparse. */
+static bool
+isRawDataFormat(int format)
+{
+    return (format == IMG_FMT_RAW) || (format == IMG_FMT_HDI) || (format == IMG_FMT_HDX);
+}
+
 HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::HarddiskDialog)
@@ -71,6 +79,13 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
     checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
     checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
+    comboBoxAllocation = new QComboBox(this);
+    comboBoxAllocation->addItem(tr("Sparse"), HDD_IMAGE_ALLOC_SPARSE);
+    comboBoxAllocation->setItemData(0, tr("Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."), Qt::ToolTipRole);
+    comboBoxAllocation->addItem(tr("Preallocated"), HDD_IMAGE_ALLOC_PREALLOC);
+    comboBoxAllocation->setItemData(1, tr("Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."), Qt::ToolTipRole);
+    comboBoxAllocation->addItem(tr("None"), HDD_IMAGE_ALLOC_ZERO);
+    comboBoxAllocation->setItemData(2, tr("Write the whole image with zeros."), Qt::ToolTipRole);
     {
         auto *row    = new QWidget(this);
         auto *layout = new QHBoxLayout(row);
@@ -79,6 +94,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         layout->addWidget(ui->comboBoxBlockSize, 1);
         layout->addWidget(checkQcow2Preallocate);
         layout->addWidget(checkQcow2Version2);
+        layout->addWidget(comboBoxAllocation, 1);
         ui->gridLayout->addWidget(row, 6, 1, 1, 5);
     }
     auto *model = ui->comboBoxFormat->model();
@@ -106,6 +122,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     ui->labelBlockSize->hide();
     checkQcow2Preallocate->hide();
     checkQcow2Version2->hide();
+    comboBoxAllocation->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
     const int ideIndex = ui->comboBoxBus->findData(HDD_BUS_IDE);
@@ -243,16 +260,22 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     ui->comboBoxType->setEnabled(enabled);
 
     const bool qcow2 = (format == IMG_FMT_QCOW2) || (format == IMG_FMT_QCOW2_DIFF);
-    if ((format != IMG_FMT_VHD_DYNAMIC) && (format != IMG_FMT_VHD_DIFF) && !qcow2) {
-        ui->comboBoxBlockSize->hide();
-        ui->labelBlockSize->hide();
-    } else {
+    const bool rawData   = isRawDataFormat(format);
+    const bool blockSize = (format == IMG_FMT_VHD_DYNAMIC) || (format == IMG_FMT_VHD_DIFF) || qcow2;
+    if (blockSize)
         populateBlockSizes(qcow2);
-        ui->comboBoxBlockSize->show();
-        ui->labelBlockSize->show();
-    }
+    ui->comboBoxBlockSize->setVisible(blockSize);
+    /* The row's label names whichever of its settings applies. */
+    if (rawData)
+        ui->labelBlockSize->setText(tr("Allocation:"));
+    else if (qcow2)
+        ui->labelBlockSize->setText(tr("Cluster size:"));
+    else
+        ui->labelBlockSize->setText(tr("Block Size:"));
+    ui->labelBlockSize->setVisible(rawData || blockSize);
     checkQcow2Preallocate->setVisible(qcow2);
     checkQcow2Version2->setVisible(qcow2);
+    comboBoxAllocation->setVisible(rawData);
     ui->fileField->setselectedFilter(filters.value(index));
 }
 
@@ -265,14 +288,12 @@ HarddiskDialog::populateBlockSizes(bool qcow2)
 
     ui->comboBoxBlockSize->clear();
     if (qcow2) {
-        ui->labelBlockSize->setText(tr("Cluster size:"));
         for (uint32_t size = 4096; size <= QCOW2_MAX_CLUSTER_SIZE; size <<= 1) {
             const QString text = (size >= (1u << 20)) ? tr("%1 MiB").arg(size >> 20) : tr("%1 KiB").arg(size >> 10);
             ui->comboBoxBlockSize->addItem(text, size);
         }
         ui->comboBoxBlockSize->setCurrentIndex(ui->comboBoxBlockSize->findData(QCOW2_DEFAULT_CLUSTER_SIZE));
     } else {
-        ui->labelBlockSize->setText(tr("Block Size:"));
         ui->comboBoxBlockSize->addItem(tr("Large blocks (2 MB)"), HDD_VHD_BLOCK_LARGE);
         ui->comboBoxBlockSize->addItem(tr("Small blocks (512 KB)"), HDD_VHD_BLOCK_SMALL);
     }
@@ -436,7 +457,9 @@ HarddiskDialog::onCreateNewFile()
         vhdParentUtf8 = vhdParent.toUtf8();
     }
 
-    const bool hasProgress = (img_format == IMG_FMT_RAW) || (img_format == IMG_FMT_HDI) || (img_format == IMG_FMT_HDX) || (img_format == IMG_FMT_VHD_FIXED);
+    const int  rawAlloc    = isRawDataFormat(img_format) ? comboBoxAllocation->currentData().toInt() : HDD_IMAGE_ALLOC_DEFAULT;
+    /* Preallocation falls back to writing zeros where the host cannot do it. */
+    const bool hasProgress = (isRawDataFormat(img_format) && (rawAlloc != HDD_IMAGE_ALLOC_SPARSE)) || (img_format == IMG_FMT_VHD_FIXED);
     if (hasProgress) {
         connect(this, &HarddiskDialog::fileProgress, this, [this](int value) {
             ui->progressBar->setValue(value);
@@ -452,6 +475,7 @@ HarddiskDialog::onCreateNewFile()
     params.heads         = heads_;
     params.spt           = sectors_;
     params.sector_size   = sector_size;
+    params.raw_alloc     = rawAlloc;
     if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
         params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
         params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
@@ -788,8 +812,9 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
 void
 HarddiskDialog::refreshSpeeds()
 {
-    const uint32_t prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
-    const int      curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
+    const QSignalBlocker blocker(ui->comboBoxSpeed);
+    const uint32_t       prevSpeed = ui->comboBoxSpeed->currentData(Qt::UserRole).toUInt();
+    const int            curChan   = (ui->comboBoxChannel->currentIndex() >= 0) ? static_cast<int>(channel()) : -1;
 
     Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, bus(), curChan);
 
@@ -917,12 +942,14 @@ HarddiskDialog::on_comboBoxSpeed_currentIndexChanged(int index)
         return;
     }
 
-    cylinders_ = hdd_preset_get_tracks(index);
-    if (cylinders_ == 0) {
+    const int      preset = ui->comboBoxSpeed->itemData(index).toInt();
+    const uint32_t tracks = hdd_preset_get_tracks(preset);
+    if (!tracks)
         return;
-    }
-    heads_     = hdd_preset_get_hpc(index);
-    sectors_   = hdd_preset_get_spt(index);
+
+    cylinders_ = tracks;
+    heads_     = hdd_preset_get_hpc(preset);
+    sectors_   = hdd_preset_get_spt(preset);
 
     ui->lineEditCylinders->setText(QString::number(cylinders_));
     ui->lineEditHeads->setText(QString::number(heads_));

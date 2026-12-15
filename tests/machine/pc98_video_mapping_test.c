@@ -6,6 +6,13 @@
 #include "../pc98_pic_stubs.h"
 
 #include "../pc98_video_bus.h"
+#include "pc98_config.inc"
+
+void *
+config_get_ini(void)
+{
+    return NULL;
+}
 
 uint64_t        tsc, TIMER_USEC = 1ULL << 32, timer_target;
 uint64_t        xt_cpu_multi = 1;
@@ -20,13 +27,19 @@ cpu_bus_stall(int clocks)
 static monitor_t     test_monitor;
 monitor_t           *video_monitor_pending = &test_monitor;
 int                   frames;
-static int            vx_roms, bx4_roms, ap2_roms, font_roms = 1;
+static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
 static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 int                   pc98_wab_enabled;
+
+void
+pc98_86_set_internal_enabled(int enable)
+{
+    (void) enable;
+}
 
 void
 video_set_override_handler(void *priv, void (*set_override)(void *, int))
@@ -111,7 +124,8 @@ rom_fopen(const char *path, char *mode)
     (void) mode;
     size_t   size = 0;
     unsigned seed = 0;
-    if (strstr(path, "pc9801vx/ipl.rom") && vx_roms) {
+    if ((strstr(path, "pc9801vx/ipl.rom") && vx_roms) ||
+        (strstr(path, "pc9801da/ipl.rom") && da_roms)) {
         size = 0x30000;
         seed = 3;
     } else if (strstr(path, "pc9801bx4/PC98BANK") && bx4_roms) {
@@ -259,6 +273,7 @@ open_video(const device_t *dev)
 {
     video_bus_reset();
     vx_roms  = dev == &pc9801_video_device;
+    da_roms  = dev == &pc9801da_video_device;
     bx4_roms = dev == &pc9801bx4_video_device;
     ap2_roms = dev == &pc9821ap2_video_device;
     pc98_86box_t *d = dev->init(dev);
@@ -1165,22 +1180,25 @@ main(void)
     CHECK(!pc9801_video_device.available());
     CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
     font_roms = 1;
+    timer_patch_option = 1; /* A stale VX setting must leave the ITF alone. */
     test_model(&pc9801_video_device, 2, 3);
+    CHECK(timer_patch_errors == 0);
+    timer_patch_option = 0;
     is386        = 1;
     cpu_16bitbus = 0;
-    test_model(&pc9801_video_device, 3, 3);
-    cpu_16bitbus = 1;
-    is386        = 0;
+    test_model(&pc9801da_video_device, 3, 3);
     timer_patch_option = 1;
     video_bus_reset();
-    CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
+    CHECK(pc9801da_video_device.init(&pc9801da_video_device) == NULL);
     CHECK(timer_patch_errors == 1); /* Unknown fixture ROM is not patched. */
     CHECK(map_count == 0);          /* Reject before installing partial firmware maps. */
+    cpu_16bitbus = 1;
+    is386        = 0;
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
     continuous_vrtc_option = 1;
     test_model(&pc9801bx4_video_device, 3, 14);
-    CHECK(timer_patch_errors == 1); /* VX overrides do not affect the BX4. */
+    CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
     test_continuous_vrtc();
     continuous_vrtc_option = 0;

@@ -311,7 +311,21 @@ qcow2_file_truncate(FILE *fp, uint64_t length)
     if (fflush(fp) != 0)
         return QCOW2_ERR_IO;
 #ifdef _WIN32
-    return (_chsize_s(_fileno(fp), (__int64) length) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
+    /* Not _chsize_s(): it grows a file by writing zeros, which takes the
+       space a sparse file was meant to leave free. Like it, this keeps the
+       file position. */
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    LARGE_INTEGER zero   = { 0 };
+    LARGE_INTEGER cur;
+    LARGE_INTEGER pos;
+    BOOL          ok;
+
+    if ((handle == INVALID_HANDLE_VALUE) || !SetFilePointerEx(handle, zero, &cur, FILE_CURRENT))
+        return QCOW2_ERR_IO;
+    pos.QuadPart = (LONGLONG) length;
+    ok           = SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
+    ok           = SetFilePointerEx(handle, cur, NULL, FILE_BEGIN) && ok;
+    return ok ? QCOW2_OK : QCOW2_ERR_IO;
 #else
     return (ftruncate(fileno(fp), (off_t) length) == 0) ? QCOW2_OK : QCOW2_ERR_IO;
 #endif

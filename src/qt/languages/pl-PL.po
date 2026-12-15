@@ -464,6 +464,12 @@ msgstr "Przeładuj poprzedni obraz"
 msgid "Mount &folder…"
 msgstr "Zamontuj &folder…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Preferencje"
 
@@ -941,11 +947,16 @@ msgstr "Wersja firmware'u"
 msgid "DSP Version"
 msgstr "Wersja DSP"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "&Nowy…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "&Istniejący…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "&Usuń"
@@ -964,6 +975,18 @@ msgstr "(żaden)"
 
 msgid "Onboard"
 msgstr "Wbudowany"
+
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Rozmiar"
 
 msgid "%1: no free channels"
 msgstr "%1: brak wolnych gniazd"
@@ -1731,11 +1754,35 @@ msgstr "Nie pokazuj więcej tego komunikatu"
 msgid "CD-ROM images"
 msgstr "Obrazy CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr "&Nowy obraz płyty CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Nowy obraz płyty CD-R&W…"
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
+msgstr ""
 
 msgid "CD-RW image"
 msgstr "Obraz CD-RW"
@@ -1748,6 +1795,9 @@ msgstr "Obrazy Aaru"
 
 msgid "Unable to create image"
 msgstr "Nie można utworzyć obrazu płyty"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
 
 msgid "%1 Device Configuration"
 msgstr "Konfiguracja urządzenia %1"
@@ -1802,9 +1852,6 @@ msgstr "Zgłaszaj IRQ 2 przy każdym odświeżaniu pionowym"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Wymuś typ procesora w BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfejs SASI NEC PC-9801-27"
@@ -2401,6 +2448,9 @@ msgstr "Obraz HDI"
 msgid "HDX image"
 msgstr "Obraz HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD o stałym rozmiarze"
 
@@ -2409,6 +2459,9 @@ msgstr "VHD o dynamicznym rozmiarze"
 
 msgid "Differencing VHD"
 msgstr "VHD różnicujący"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(nd.)"
@@ -2593,41 +2646,17 @@ msgstr "%1 (oś X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (oś Y)"
 
-msgid "PCI devices"
-msgstr "Urządzenia PCI"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "Urządzenia PCI…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Brak urządzeń PCI."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Lista urządzeń PCI:"
-
-msgid "MCA devices"
-msgstr "Urządzenia MCA"
-
-msgid "&MCA devices…"
-msgstr "Urządzenia MCA…"
-
-msgid "No MCA devices."
-msgstr "Brak urządzeń MCA."
-
-msgid "List of MCA devices:"
-msgstr "Lista urządzeń MCA:"
-
-msgid "EISA devices"
-msgstr "Urządzenia EISA"
-
-msgid "&EISA devices…"
-msgstr "Urządzenia EISA…"
-
-msgid "No EISA devices."
-msgstr "Brak urządzeń EISA."
-
-msgid "List of EISA devices:"
-msgstr "Lista urządzeń EISA:"
+msgid "Download file"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Pokaż monitory &inne niż podstawowe"
@@ -3003,6 +3032,9 @@ msgstr "Wyjście zegara MIDI"
 
 msgid "Output Gain"
 msgstr "Wzmocnienie wyjściowe"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Chór"
@@ -6335,4 +6367,154 @@ msgid "VGA passthrough"
 msgstr ""
 
 msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
+msgstr ""
+
+msgid "%1x"
+msgstr ""
+
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
+msgstr ""
+
+msgid "CD-ROM drive properties"
+msgstr ""
+
+msgid "Floppy drive properties"
+msgstr ""
+
+msgid "Hard disk properties"
+msgstr ""
+
+msgid "MD DATA drive properties"
+msgstr ""
+
+msgid "Magneto-optical drive properties"
+msgstr ""
+
+msgid "Removable disk drive properties"
+msgstr ""
+
+msgid "Tape drive properties"
+msgstr ""
+
+msgid "FDC %1"
+msgstr ""
+
+msgid "Add a new CD-ROM drive"
+msgstr ""
+
+msgid "Add a new MD DATA drive"
+msgstr ""
+
+msgid "Add a new floppy drive"
+msgstr ""
+
+msgid "Add a new magneto-optical drive"
+msgstr ""
+
+msgid "Add a new removable disk drive"
+msgstr ""
+
+msgid "Add a new tape drive"
+msgstr ""
+
+msgid "No drives"
+msgstr ""
+
+msgid "No free channels"
+msgstr ""
+
+msgid "Parallel port"
+msgstr ""
+
+msgid "Mitsumi interface (hosted)"
+msgstr ""
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr ""
+
+msgid "SONY CDU31A interface"
+msgstr ""
+
+msgid "SONY/Creative interface"
+msgstr ""
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr ""
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr ""
+
+msgid "Packet RAM"
+msgstr ""
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
+
+msgid "ECC"
+msgstr ""
+
+msgid "Correctable error rate:"
+msgstr ""
+
+msgid " per hour"
+msgstr ""
+
+msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""

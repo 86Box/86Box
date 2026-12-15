@@ -28,6 +28,9 @@
 
 #define SPD_SIGNAL_LVTTL        0x01
 
+#define SPD_CONFIG_NONE         0x00
+#define SPD_CONFIG_ECC          0x02
+
 #define SPD_REFRESH_NORMAL      0x00
 #define SPD_SDR_REFRESH_SELF    0x80
 

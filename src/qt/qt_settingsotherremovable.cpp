@@ -35,6 +35,8 @@ extern "C" {
 
 #include "qt_models_common.hpp"
 #include "qt_harddrive_common.hpp"
+#include "qt_drive_list.hpp"
+#include "qt_drivetreeview.hpp"
 #include "qt_settings_bus_tracking.hpp"
 #include "qt_preferences.hpp"
 #include "qt_defs.hpp"
@@ -137,17 +139,6 @@ rdiskOwnChip(uint32_t type)
     return (type == RDISK_TYPE_ZIP_100) || (type == RDISK_TYPE_ZIP_100_PLUS) || (type == RDISK_TYPE_ZIP_250);
 }
 
-static QString
-rdiskChannelName(uint8_t bus, uint32_t type, uint8_t channel)
-{
-    if ((bus == RDISK_BUS_LPT) && (channel != CHANNEL_NONE)) {
-        if (rdiskOwnChip(type))
-            return QString("LPT%1").arg((channel & 3) + 1);
-        return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(Harddrives::lptBridgeName(channel >> 2));
-    }
-
-    return Harddrives::BusChannelName(bus, channel);
-}
 
 /* A Zip drive on bus LPT has its own bridge chip: of each port only the
    Shuttle EPAT entry can be chosen, and a selected other bridge of that
@@ -190,22 +181,6 @@ rdiskListChannel(const rdisk_drive_t *drv)
     return (drv->bus_type == RDISK_BUS_LPT) ? (uint8_t) (drv->res | (drv->lpt_bridge << 2)) : drv->res;
 }
 
-static uint8_t
-nextFreeRDiskChannel(SettingsBusTracking *sbt, int bus)
-{
-    switch (bus) {
-        case RDISK_BUS_IDE:
-        case RDISK_BUS_ATAPI:
-            return sbt->next_free_ide_channel();
-        case RDISK_BUS_LPT: {
-            /* The port's EPAT entry. */
-            const uint8_t port = sbt->next_free_lpt_port();
-            return (port == CHANNEL_NONE) ? port : (uint8_t) ((port * HDD_LPT_BRIDGES) + HDD_LPT_EPAT);
-        }
-        default:
-            return sbt->next_free_scsi_id();
-    }
-}
 
 QIcon
 SettingsOtherRemovable::rdiskIconForType(uint32_t type) const
@@ -257,7 +232,8 @@ SettingsOtherRemovable::setMOBus(QAbstractItemModel *model, const QModelIndex &i
     }
 
     auto i = idx.siblingAtColumn(0);
-    model->setData(i, Harddrives::BusChannelName(bus, channel));
+    /* The controller is named on the group row. */
+    model->setData(i, Harddrives::channelName(bus, channel));
     model->setData(i, bus, Qt::UserRole);
     model->setData(i, channel, Qt::UserRole + 1);
     model->setData(i, icon, Qt::DecorationRole);
@@ -267,7 +243,8 @@ void
 SettingsOtherRemovable::setMDBus(QAbstractItemModel *model, const QModelIndex &idx, uint8_t bus, uint8_t channel)
 {
     auto i = idx.siblingAtColumn(0);
-    model->setData(i, Harddrives::BusChannelName(bus, channel));
+    /* The controller is named on the group row. */
+    model->setData(i, Harddrives::channelName(bus, channel));
     model->setData(i, bus, Qt::UserRole);
     model->setData(i, channel, Qt::UserRole + 1);
     model->setData(i, (bus == MD_BUS_DISABLED) ? md_disabled_icon : md_icon, Qt::DecorationRole);
@@ -293,7 +270,7 @@ SettingsOtherRemovable::setRDiskBus(QAbstractItemModel *model, const QModelIndex
     }
 
     auto i = idx.siblingAtColumn(0);
-    model->setData(i, rdiskChannelName(bus, type, channel));
+    model->setData(i, Harddrives::channelName(bus, channel));
     model->setData(i, bus, Qt::UserRole);
     model->setData(i, channel, Qt::UserRole + 1);
     model->setData(i, icon, Qt::DecorationRole);
@@ -319,7 +296,8 @@ SettingsOtherRemovable::setTapeBus(QAbstractItemModel *model, const QModelIndex 
     }
 
     auto i = idx.siblingAtColumn(0);
-    model->setData(i, Harddrives::BusChannelName(bus, channel));
+    /* The controller is named on the group row. */
+    model->setData(i, Harddrives::channelName(bus, channel));
     model->setData(i, bus, Qt::UserRole);
     model->setData(i, channel, Qt::UserRole + 1);
     model->setData(i, icon, Qt::DecorationRole);
@@ -407,11 +385,13 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
 
     model = new QStandardItemModel(0, 2, this);
     ui->treeViewMO->setModel(model);
-    model->setHeaderData(0, Qt::Horizontal, tr("Bus"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(1, Qt::Horizontal, tr("Type"));
-    model->insertRows(0, MO_NUM);
+    /* A row for each drive, by its slot in mo_drives[]. */
     for (int i = 0; i < MO_NUM; i++) {
-        auto idx = model->index(i, 0);
+        if (mo_drives[i].bus_type == MO_BUS_DISABLED)
+            continue;
+        auto idx = ui->treeViewMO->addDrive(i);
         setMOBus(model, idx, mo_drives[i].bus_type, mo_drives[i].res);
         setMOType(model, idx.siblingAtColumn(1), mo_drives[i].type);
         Harddrives::busTrackClass->device_track(1, DEV_MO, mo_drives[i].bus_type, mo_drives[i].bus_type == MO_BUS_ATAPI ? mo_drives[i].ide_channel : mo_drives[i].scsi_device_id);
@@ -420,8 +400,17 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     for (int i = 0; i < model->columnCount(); i++)
         ui->treeViewMO->resizeColumnToContents(i);
 
-    connect(ui->treeViewMO->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &SettingsOtherRemovable::onMORowChanged);
-    ui->treeViewMO->setCurrentIndex(model->index(0, 0));
+    connect(ui->treeViewMO, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onMORowChanged);
+    auto *moList = new Harddrives::DriveList(ui->treeViewMO, ui->moControls, tr("Add a new magneto-optical drive"),
+        DEV_MO, MO_NUM, ui->comboBoxMOBus, [](QComboBox &types, int) {
+        for (uint32_t i = 0; i < KNOWN_MO_DRIVE_TYPES; ++i)
+            types.addItem(moDriveTypeName(i), i);
+    }, [this](const QModelIndex &idx, int bus, int channel, int type) {
+        auto *model = ui->treeViewMO->model();
+        setMOBus(model, idx, bus, channel);
+        setMOType(model, idx, type);
+    });
+    moList->changed = [this] { emit moChannelChanged(); };
 
     rdisk_disabled_icon = QIcon(":/settings/qt/icons/rdisk_disabled.ico");
     rdisk_icon          = QIcon(":/settings/qt/icons/rdisk.ico");
@@ -449,11 +438,13 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
 
     model = new QStandardItemModel(0, 2, this);
     ui->treeViewRDisk->setModel(model);
-    model->setHeaderData(0, Qt::Horizontal, tr("Bus"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(1, Qt::Horizontal, tr("Type"));
-    model->insertRows(0, RDISK_NUM);
+    /* A row for each drive, by its slot in rdisk_drives[]. */
     for (int i = 0; i < RDISK_NUM; i++) {
-        auto idx = model->index(i, 0);
+        if (rdisk_drives[i].bus_type == RDISK_BUS_DISABLED)
+            continue;
+        auto idx = ui->treeViewRDisk->addDrive(i);
         setRDiskBus(model, idx, rdisk_drives[i].bus_type, rdisk_drives[i].type, rdiskListChannel(&rdisk_drives[i]));
         setRDiskType(model, idx.siblingAtColumn(1), rdisk_drives[i].bus_type, rdisk_drives[i].type);
         Harddrives::busTrackClass->device_track(1, DEV_RDISK, rdisk_drives[i].bus_type,
@@ -465,8 +456,21 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     for (int i = 0; i < model->columnCount(); i++)
         ui->treeViewRDisk->resizeColumnToContents(i);
 
-    connect(ui->treeViewRDisk->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &SettingsOtherRemovable::onRDiskRowChanged);
-    ui->treeViewRDisk->setCurrentIndex(model->index(0, 0));
+    connect(ui->treeViewRDisk, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onRDiskRowChanged);
+    auto *rdiskList = new Harddrives::DriveList(ui->treeViewRDisk, ui->rdiskControls, tr("Add a new removable disk drive"),
+        DEV_RDISK, RDISK_NUM, ui->comboBoxRDiskBus, [](QComboBox &types, int bus) {
+        for (uint32_t i = 0; i < KNOWN_RDISK_DRIVE_TYPES; ++i)
+            if (rdiskTypeBusCompatible(bus, i))
+                types.addItem(rdiskDriveTypeName(i), i);
+    }, [this](const QModelIndex &idx, int bus, int channel, int type) {
+        auto *model = ui->treeViewRDisk->model();
+        if (bus == RDISK_BUS_LPT && rdiskOwnChip(type))
+            channel = (channel & 3) | (HDD_LPT_EPAT << 2);
+        setRDiskBus(model, idx, bus, type, channel);
+        setRDiskType(model, idx, bus, type);
+    });
+    rdiskList->restrictChannels = restrictRDiskBridges;
+    rdiskList->changed = [this] { emit rdiskChannelChanged(); };
 
     tape_disabled_icon = QIcon(":/settings/qt/icons/tape_disabled.ico");
     tape_icon          = QIcon(":/settings/qt/icons/tape.ico");
@@ -490,11 +494,13 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
 
     model = new QStandardItemModel(0, 2, this);
     ui->treeViewTape->setModel(model);
-    model->setHeaderData(0, Qt::Horizontal, tr("Bus"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(1, Qt::Horizontal, tr("Type"));
-    model->insertRows(0, TAPE_NUM);
+    /* A row for each drive, by its slot in tape_drives[]. */
     for (int i = 0; i < TAPE_NUM; i++) {
-        auto idx = model->index(i, 0);
+        if (tape_drives[i].bus_type == TAPE_BUS_DISABLED)
+            continue;
+        auto idx = ui->treeViewTape->addDrive(i);
         setTapeBus(model, idx, tape_drives[i].bus_type, tape_drives[i].res);
         setTapeType(model, idx.siblingAtColumn(1), tape_drives[i].type);
         Harddrives::busTrackClass->device_track(1, DEV_TAPE, tape_drives[i].bus_type, tape_drives[i].res);
@@ -503,8 +509,18 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     for (int i = 0; i < model->columnCount(); i++)
         ui->treeViewTape->resizeColumnToContents(i);
 
-    connect(ui->treeViewTape->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &SettingsOtherRemovable::onTapeRowChanged);
-    ui->treeViewTape->setCurrentIndex(model->index(0, 0));
+    connect(ui->treeViewTape, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onTapeRowChanged);
+    auto *tapeList = new Harddrives::DriveList(ui->treeViewTape, ui->tapeControls, tr("Add a new tape drive"),
+        DEV_TAPE, TAPE_NUM, ui->comboBoxTapeBus, [](QComboBox &types, int bus) {
+        for (uint32_t i = 0; i < KNOWN_TAPE_DRIVE_TYPES; ++i)
+            if (tapeTypeBusCompatible(bus, i))
+                types.addItem(tapeDriveTypeName(i), i);
+    }, [this](const QModelIndex &idx, int bus, int channel, int type) {
+        auto *model = ui->treeViewTape->model();
+        setTapeBus(model, idx, bus, channel);
+        setTapeType(model, idx, type);
+    });
+    tapeList->changed = [this] { emit tapeChannelChanged(); };
 
     /* MD DATA drives are SCSI only. */
     Harddrives::widenPopup(ui->comboBoxMDChannel);
@@ -530,11 +546,13 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
 
     model = new QStandardItemModel(0, 2, this);
     ui->treeViewMD->setModel(model);
-    model->setHeaderData(0, Qt::Horizontal, tr("Bus"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Channel"));
     model->setHeaderData(1, Qt::Horizontal, tr("Type"));
-    model->insertRows(0, MD_NUM);
+    /* A row for each drive, by its slot in md_drives[]. */
     for (int i = 0; i < MD_NUM; i++) {
-        auto idx = model->index(i, 0);
+        if (md_drives[i].bus_type == MD_BUS_DISABLED)
+            continue;
+        auto idx = ui->treeViewMD->addDrive(i);
         setMDBus(model, idx, md_drives[i].bus_type, md_drives[i].scsi_device_id);
         setMDType(model, idx.siblingAtColumn(1), md_drives[i].type);
         Harddrives::busTrackClass->device_track(1, DEV_MD, md_drives[i].bus_type, md_drives[i].scsi_device_id);
@@ -543,8 +561,17 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     for (int i = 0; i < model->columnCount(); i++)
         ui->treeViewMD->resizeColumnToContents(i);
 
-    connect(ui->treeViewMD->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &SettingsOtherRemovable::onMDRowChanged);
-    ui->treeViewMD->setCurrentIndex(model->index(0, 0));
+    connect(ui->treeViewMD, &DriveTreeView::currentDriveChanged, this, &SettingsOtherRemovable::onMDRowChanged);
+    auto *mdList = new Harddrives::DriveList(ui->treeViewMD, ui->mdControls, tr("Add a new MD DATA drive"),
+        DEV_MD, MD_NUM, ui->comboBoxMDBus, [](QComboBox &types, int) {
+        for (uint32_t i = 0; i < KNOWN_MD_DRIVE_TYPES; ++i)
+            types.addItem(mdDriveTypeName(i), i);
+    }, [this](const QModelIndex &idx, int bus, int channel, int type) {
+        auto *model = ui->treeViewMD->model();
+        setMDBus(model, idx, bus, channel);
+        setMDType(model, idx, type);
+    });
+    mdList->changed = [this] { emit mdChannelChanged(); };
 }
 
 SettingsOtherRemovable::~SettingsOtherRemovable()
@@ -562,32 +589,50 @@ SettingsOtherRemovable::changed()
 {
     int has_changed = 0;
 
-    const auto *model = ui->treeViewMO->model();
+    /* Each slot against its drive, wherever the drive is shown; an empty
+       slot against a disabled drive. */
     for (uint8_t i = 0; i < MO_NUM; i++) {
-        has_changed |= (mo_drives[i].bus_type != model->index(i, 0).data(Qt::UserRole).toUInt());
-        has_changed |= (mo_drives[i].res      != model->index(i, 0).data(Qt::UserRole + 1).toUInt());
-        has_changed |= (mo_drives[i].type     != model->index(i, 1).data(Qt::UserRole).toUInt());
+        const auto idx = ui->treeViewMO->driveInSlot(i);
+        if (!idx.isValid()) {
+            has_changed |= (mo_drives[i].bus_type != MO_BUS_DISABLED);
+            continue;
+        }
+        has_changed |= (mo_drives[i].bus_type != idx.data(Qt::UserRole).toUInt());
+        has_changed |= (mo_drives[i].res      != idx.data(Qt::UserRole + 1).toUInt());
+        has_changed |= (mo_drives[i].type     != idx.siblingAtColumn(1).data(Qt::UserRole).toUInt());
     }
 
-    model = ui->treeViewRDisk->model();
     for (uint8_t i = 0; i < RDISK_NUM; i++) {
-        has_changed |= (rdisk_drives[i].bus_type != model->index(i, 0).data(Qt::UserRole).toUInt());
-        has_changed |= (rdiskListChannel(&rdisk_drives[i]) != model->index(i, 0).data(Qt::UserRole + 1).toUInt());
-        has_changed |= (rdisk_drives[i].type     != model->index(i, 1).data(Qt::UserRole).toUInt());
+        const auto idx = ui->treeViewRDisk->driveInSlot(i);
+        if (!idx.isValid()) {
+            has_changed |= (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED);
+            continue;
+        }
+        has_changed |= (rdisk_drives[i].bus_type != idx.data(Qt::UserRole).toUInt());
+        has_changed |= (rdiskListChannel(&rdisk_drives[i]) != idx.data(Qt::UserRole + 1).toUInt());
+        has_changed |= (rdisk_drives[i].type     != idx.siblingAtColumn(1).data(Qt::UserRole).toUInt());
     }
 
-    model = ui->treeViewTape->model();
     for (uint8_t i = 0; i < TAPE_NUM; i++) {
-        has_changed |= (tape_drives[i].bus_type != model->index(i, 0).data(Qt::UserRole).toUInt());
-        has_changed |= (tape_drives[i].res      != model->index(i, 0).data(Qt::UserRole + 1).toUInt());
-        has_changed |= (tape_drives[i].type     != model->index(i, 1).data(Qt::UserRole).toUInt());
+        const auto idx = ui->treeViewTape->driveInSlot(i);
+        if (!idx.isValid()) {
+            has_changed |= (tape_drives[i].bus_type != TAPE_BUS_DISABLED);
+            continue;
+        }
+        has_changed |= (tape_drives[i].bus_type != idx.data(Qt::UserRole).toUInt());
+        has_changed |= (tape_drives[i].res      != idx.data(Qt::UserRole + 1).toUInt());
+        has_changed |= (tape_drives[i].type     != idx.siblingAtColumn(1).data(Qt::UserRole).toUInt());
     }
 
-    model = ui->treeViewMD->model();
     for (uint8_t i = 0; i < MD_NUM; i++) {
-        has_changed |= (md_drives[i].bus_type       != model->index(i, 0).data(Qt::UserRole).toUInt());
-        has_changed |= (md_drives[i].scsi_device_id != model->index(i, 0).data(Qt::UserRole + 1).toUInt());
-        has_changed |= (md_drives[i].type           != model->index(i, 1).data(Qt::UserRole).toUInt());
+        const auto idx = ui->treeViewMD->driveInSlot(i);
+        if (!idx.isValid()) {
+            has_changed |= (md_drives[i].bus_type != MD_BUS_DISABLED);
+            continue;
+        }
+        has_changed |= (md_drives[i].bus_type       != idx.data(Qt::UserRole).toUInt());
+        has_changed |= (md_drives[i].scsi_device_id != idx.data(Qt::UserRole + 1).toUInt());
+        has_changed |= (md_drives[i].type           != idx.siblingAtColumn(1).data(Qt::UserRole).toUInt());
     }
 
     return has_changed ? (SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET) : 0;
@@ -604,22 +649,41 @@ SettingsOtherRemovable::save(int soft)
     if (soft)
         return;
 
-    const auto *model = ui->treeViewMO->model();
+    /* By slot, so that the grouping does not renumber the drives. A drive
+       removed leaves its slot disabled. */
     for (uint8_t i = 0; i < MO_NUM; i++) {
-        mo_drives[i].fp       = NULL;
-        mo_drives[i].priv     = NULL;
-        mo_drives[i].bus_type = model->index(i, 0).data(Qt::UserRole).toUInt();
-        mo_drives[i].res      = model->index(i, 0).data(Qt::UserRole + 1).toUInt();
-        mo_drives[i].type     = model->index(i, 1).data(Qt::UserRole).toUInt();
+        const auto idx    = ui->treeViewMO->driveInSlot(i);
+        mo_drives[i].fp   = NULL;
+        mo_drives[i].priv = NULL;
+        if (!idx.isValid()) {
+            if (mo_drives[i].bus_type != MO_BUS_DISABLED) {
+                mo_drives[i].bus_type = MO_BUS_DISABLED;
+                mo_drives[i].res      = 0;
+                mo_drives[i].type     = 0;
+            }
+            continue;
+        }
+        mo_drives[i].bus_type = idx.data(Qt::UserRole).toUInt();
+        mo_drives[i].res      = idx.data(Qt::UserRole + 1).toUInt();
+        mo_drives[i].type     = idx.siblingAtColumn(1).data(Qt::UserRole).toUInt();
     }
 
-    model = ui->treeViewRDisk->model();
     for (uint8_t i = 0; i < RDISK_NUM; i++) {
-        rdisk_drives[i].fp       = NULL;
-        rdisk_drives[i].priv     = NULL;
-        rdisk_drives[i].bus_type = model->index(i, 0).data(Qt::UserRole).toUInt();
-        rdisk_drives[i].res      = model->index(i, 0).data(Qt::UserRole + 1).toUInt();
-        rdisk_drives[i].type     = model->index(i, 1).data(Qt::UserRole).toUInt();
+        const auto idx       = ui->treeViewRDisk->driveInSlot(i);
+        rdisk_drives[i].fp   = NULL;
+        rdisk_drives[i].priv = NULL;
+        if (!idx.isValid()) {
+            if (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED) {
+                rdisk_drives[i].bus_type   = RDISK_BUS_DISABLED;
+                rdisk_drives[i].res        = 0;
+                rdisk_drives[i].type       = 0;
+                rdisk_drives[i].lpt_bridge = HDD_LPT_EPAT;
+            }
+            continue;
+        }
+        rdisk_drives[i].bus_type = idx.data(Qt::UserRole).toUInt();
+        rdisk_drives[i].res      = idx.data(Qt::UserRole + 1).toUInt();
+        rdisk_drives[i].type     = idx.siblingAtColumn(1).data(Qt::UserRole).toUInt();
         rdisk_drives[i].lpt_bridge = HDD_LPT_EPAT;
         if (rdisk_drives[i].bus_type == RDISK_BUS_LPT) {
             if (!rdiskOwnChip(rdisk_drives[i].type))
@@ -628,28 +692,46 @@ SettingsOtherRemovable::save(int soft)
         }
     }
 
-    model = ui->treeViewTape->model();
     for (uint8_t i = 0; i < TAPE_NUM; i++) {
-        tape_drives[i].fp       = NULL;
-        tape_drives[i].priv     = NULL;
-        tape_drives[i].bus_type = model->index(i, 0).data(Qt::UserRole).toUInt();
-        tape_drives[i].res      = model->index(i, 0).data(Qt::UserRole + 1).toUInt();
-        tape_drives[i].type     = model->index(i, 1).data(Qt::UserRole).toUInt();
+        const auto idx      = ui->treeViewTape->driveInSlot(i);
+        tape_drives[i].fp   = NULL;
+        tape_drives[i].priv = NULL;
+        if (!idx.isValid()) {
+            if (tape_drives[i].bus_type != TAPE_BUS_DISABLED) {
+                tape_drives[i].bus_type = TAPE_BUS_DISABLED;
+                tape_drives[i].res      = 0;
+                tape_drives[i].type     = 0;
+            }
+            continue;
+        }
+        tape_drives[i].bus_type = idx.data(Qt::UserRole).toUInt();
+        tape_drives[i].res      = idx.data(Qt::UserRole + 1).toUInt();
+        tape_drives[i].type     = idx.siblingAtColumn(1).data(Qt::UserRole).toUInt();
     }
 
-    model = ui->treeViewMD->model();
     for (uint8_t i = 0; i < MD_NUM; i++) {
-        md_drives[i].fp             = NULL;
-        md_drives[i].priv           = NULL;
-        md_drives[i].bus_type       = model->index(i, 0).data(Qt::UserRole).toUInt();
-        md_drives[i].scsi_device_id = model->index(i, 0).data(Qt::UserRole + 1).toUInt();
-        md_drives[i].type           = model->index(i, 1).data(Qt::UserRole).toUInt();
+        const auto idx    = ui->treeViewMD->driveInSlot(i);
+        md_drives[i].fp   = NULL;
+        md_drives[i].priv = NULL;
+        if (!idx.isValid()) {
+            if (md_drives[i].bus_type != MD_BUS_DISABLED) {
+                md_drives[i].bus_type       = MD_BUS_DISABLED;
+                md_drives[i].scsi_device_id = 0;
+                md_drives[i].type           = 0;
+            }
+            continue;
+        }
+        md_drives[i].bus_type       = idx.data(Qt::UserRole).toUInt();
+        md_drives[i].scsi_device_id = idx.data(Qt::UserRole + 1).toUInt();
+        md_drives[i].type           = idx.siblingAtColumn(1).data(Qt::UserRole).toUInt();
     }
 }
 
 void
 SettingsOtherRemovable::onMORowChanged(const QModelIndex &current)
 {
+    if (!current.isValid())
+        return;
     uint8_t bus     = current.siblingAtColumn(0).data(Qt::UserRole).toUInt();
     uint8_t channel = current.siblingAtColumn(0).data(Qt::UserRole + 1).toUInt();
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
@@ -659,9 +741,11 @@ SettingsOtherRemovable::onMORowChanged(const QModelIndex &current)
     if (busIndex >= 0)
         ui->comboBoxMOBus->setCurrentIndex(busIndex);
 
-    const int channelIndex = ui->comboBoxMOChannel->findData(channel);
-    if (channelIndex >= 0)
-        ui->comboBoxMOChannel->setCurrentIndex(channelIndex);
+    {
+        /* A drive whose channel is not listed shows none. */
+        const QSignalBlocker channelBlocker(ui->comboBoxMOChannel);
+        ui->comboBoxMOChannel->setCurrentIndex(ui->comboBoxMOChannel->findData(channel));
+    }
     ui->comboBoxMOType->setCurrentIndex(type);
     enableCurrentlySelectedChannel_MO();
 }
@@ -669,6 +753,8 @@ SettingsOtherRemovable::onMORowChanged(const QModelIndex &current)
 void
 SettingsOtherRemovable::onRDiskRowChanged(const QModelIndex &current)
 {
+    if (!current.isValid())
+        return;
     uint8_t bus     = current.siblingAtColumn(0).data(Qt::UserRole).toUInt();
     uint8_t channel = current.siblingAtColumn(0).data(Qt::UserRole + 1).toUInt();
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
@@ -678,33 +764,28 @@ SettingsOtherRemovable::onRDiskRowChanged(const QModelIndex &current)
     if (busIndex >= 0)
         ui->comboBoxRDiskBus->setCurrentIndex(busIndex);
 
-    const int channelIndex = ui->comboBoxRDiskChannel->findData(channel);
-    if (channelIndex >= 0)
-        ui->comboBoxRDiskChannel->setCurrentIndex(channelIndex);
+    {
+        /* A drive whose channel is not listed shows none. */
+        const QSignalBlocker channelBlocker(ui->comboBoxRDiskChannel);
+        ui->comboBoxRDiskChannel->setCurrentIndex(ui->comboBoxRDiskChannel->findData(channel));
+    }
     ui->comboBoxRDiskType->setCurrentIndex(type);
     updateRDiskTypeCombo();
     enableCurrentlySelectedChannel_RDisk();
     restrictRDiskBridges(ui->comboBoxRDiskChannel, bus, type);
 }
 
-/* The machine, disk controllers and sound cards chosen on other pages
-   decide who has each IDE channel: bring the names up to date. */
+/* The machine, controllers, sound cards and ports chosen on other pages
+   decide who owns each channel: bring the groups up to date. */
 void
 SettingsOtherRemovable::showEvent(QShowEvent *event)
 {
-    Harddrives::refreshBusNames(ui->treeViewMO->model());
-    /* As Harddrives::refreshBusNames(), with the bridge of a drive on LPT. */
-    auto *model = ui->treeViewRDisk->model();
-    for (int row = 0; row < model->rowCount(); row++) {
-        const auto idx = model->index(row, 0);
-
-        model->setData(idx, rdiskChannelName(idx.data(Qt::UserRole).toUInt(), idx.siblingAtColumn(1).data(Qt::UserRole).toUInt(),
-                                             idx.data(Qt::UserRole + 1).toUInt()));
-    }
-    Harddrives::refreshBusNames(ui->treeViewTape->model());
+    ui->treeViewMO->regroup();
+    ui->treeViewRDisk->regroup();
+    ui->treeViewTape->regroup();
+    ui->treeViewMD->regroup();
     reloadBusChannels_MO();
     reloadBusChannels_RDisk();
-    Harddrives::refreshBusNames(ui->treeViewMD->model());
     reloadBusChannels_Tape();
     reloadBusChannels_MD();
     QWidget::showEvent(event);
@@ -776,31 +857,41 @@ SettingsOtherRemovable::updateRDiskTypeCombo()
 void
 SettingsOtherRemovable::on_comboBoxMOBus_activated(int)
 {
-    auto i = ui->treeViewMO->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewMO->currentDrive();
+    if (!i.isValid())
+        return;
+    const int bus = ui->comboBoxMOBus->currentData().toInt();
+    if (bus == i.data(Qt::UserRole).toInt() || !Harddrives::selectFreeChannel(ui->comboBoxMOChannel, bus)) {
+        onMORowChanged(i);
+        return;
+    }
     Harddrives::busTrackClass->device_track(0, DEV_MO, ui->treeViewMO->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMO->model()->data(i, Qt::UserRole + 1).toInt());
-    ui->comboBoxMOChannel->setCurrentIndex(ui->comboBoxMOBus->currentData().toUInt() == MO_BUS_ATAPI ? Harddrives::busTrackClass->next_free_ide_channel() : Harddrives::busTrackClass->next_free_scsi_id());
-    ui->treeViewMO->model()->data(i, Qt::UserRole + 1);
     setMOBus(ui->treeViewMO->model(),
-             ui->treeViewMO->selectionModel()->currentIndex(),
+             ui->treeViewMO->currentDrive(),
              ui->comboBoxMOBus->currentData().toUInt(),
              ui->comboBoxMOChannel->currentData().toUInt());
     setMOType(ui->treeViewMO->model(),
-              ui->treeViewMO->selectionModel()->currentIndex(),
+              ui->treeViewMO->currentDrive(),
               ui->comboBoxMOType->currentData().toUInt());
     ui->treeViewMO->resizeColumnToContents(0);
     Harddrives::busTrackClass->device_track(1, DEV_MO, ui->treeViewMO->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMO->model()->data(i, Qt::UserRole + 1).toInt());
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewMO->regroup();
     emit moChannelChanged();
 }
 
 void
 SettingsOtherRemovable::on_comboBoxRDiskBus_activated(int)
 {
-    auto i = ui->treeViewRDisk->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewRDisk->currentDrive();
+    if (!i.isValid())
+        return;
+    const int bus = ui->comboBoxRDiskBus->currentData().toInt();
+    if (bus == i.data(Qt::UserRole).toInt() || !Harddrives::selectFreeChannel(ui->comboBoxRDiskChannel, bus)) {
+        onRDiskRowChanged(i);
+        return;
+    }
     Harddrives::busTrackClass->device_track(0, DEV_RDISK, ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), rdiskTrackChannel(ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), ui->treeViewRDisk->model()->data(i, Qt::UserRole + 1).toInt()));
-    uint8_t next_free = nextFreeRDiskChannel(Harddrives::busTrackClass, ui->comboBoxRDiskBus->currentData().toInt());
-    ui->comboBoxRDiskChannel->setCurrentIndex(next_free == CHANNEL_NONE ? -1 : next_free);
-    ui->treeViewRDisk->model()->data(i, Qt::UserRole + 1);
-
     /* A drive type that does not belong on the new bus (its drive_type in rdisk.h) is replaced by
        the first one that does.  The type is left alone when the bus is disabled. */
     int      new_bus = ui->comboBoxRDiskBus->currentData().toInt();
@@ -810,16 +901,18 @@ SettingsOtherRemovable::on_comboBoxRDiskBus_activated(int)
     ui->comboBoxRDiskType->setCurrentIndex(type);
     restrictRDiskBridges(ui->comboBoxRDiskChannel, new_bus, type);
     setRDiskBus(ui->treeViewRDisk->model(),
-                ui->treeViewRDisk->selectionModel()->currentIndex(),
+                ui->treeViewRDisk->currentDrive(),
                 ui->comboBoxRDiskBus->currentData().toUInt(),
                 ui->comboBoxRDiskType->currentData().toUInt(),
                 ui->comboBoxRDiskChannel->currentData().toUInt());
     setRDiskType(ui->treeViewRDisk->model(),
-                 ui->treeViewRDisk->selectionModel()->currentIndex(),
+                 ui->treeViewRDisk->currentDrive(),
                  ui->comboBoxRDiskBus->currentData().toUInt(),
                  ui->comboBoxRDiskType->currentData().toUInt());
     ui->treeViewRDisk->resizeColumnToContents(0);
     Harddrives::busTrackClass->device_track(1, DEV_RDISK, ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), rdiskTrackChannel(ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), ui->treeViewRDisk->model()->data(i, Qt::UserRole + 1).toInt()));
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewRDisk->regroup();
     emit rdiskChannelChanged();
 }
 
@@ -856,24 +949,30 @@ SettingsOtherRemovable::enableCurrentlySelectedChannel_RDisk()
 void
 SettingsOtherRemovable::on_comboBoxMOChannel_activated(int)
 {
-    auto i = ui->treeViewMO->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewMO->currentDrive();
+    if (!i.isValid() || (ui->comboBoxMOChannel->currentIndex() < 0))
+        return;
     Harddrives::busTrackClass->device_track(0, DEV_MO, ui->treeViewMO->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMO->model()->data(i, Qt::UserRole + 1).toInt());
     setMOBus(ui->treeViewMO->model(),
-             ui->treeViewMO->selectionModel()->currentIndex(),
+             ui->treeViewMO->currentDrive(),
              ui->comboBoxMOBus->currentData().toUInt(),
              ui->comboBoxMOChannel->currentData().toUInt());
     Harddrives::busTrackClass->device_track(1, DEV_MO, ui->treeViewMO->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMO->model()->data(i, Qt::UserRole + 1).toInt());
     ui->treeViewMO->resizeColumnToContents(0);
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewMO->regroup();
     emit moChannelChanged();
 }
 
 void
 SettingsOtherRemovable::on_comboBoxRDiskChannel_activated(int)
 {
-    auto i = ui->treeViewRDisk->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewRDisk->currentDrive();
+    if (!i.isValid() || (ui->comboBoxRDiskChannel->currentIndex() < 0))
+        return;
     Harddrives::busTrackClass->device_track(0, DEV_RDISK, ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), rdiskTrackChannel(ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(), ui->treeViewRDisk->model()->data(i, Qt::UserRole + 1).toInt()));
     setRDiskBus(ui->treeViewRDisk->model(),
-                ui->treeViewRDisk->selectionModel()->currentIndex(),
+                ui->treeViewRDisk->currentDrive(),
                 ui->comboBoxRDiskBus->currentData().toUInt(),
                 ui->comboBoxRDiskType->currentData().toUInt(),
                 ui->comboBoxRDiskChannel->currentData().toUInt());
@@ -881,6 +980,8 @@ SettingsOtherRemovable::on_comboBoxRDiskChannel_activated(int)
                                             rdiskTrackChannel(ui->treeViewRDisk->model()->data(i, Qt::UserRole).toInt(),
                                                               ui->treeViewRDisk->model()->data(i, Qt::UserRole + 1).toInt()));
     ui->treeViewRDisk->resizeColumnToContents(0);
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewRDisk->regroup();
     emit rdiskChannelChanged();
 }
 
@@ -888,7 +989,7 @@ void
 SettingsOtherRemovable::on_comboBoxMOType_activated(int)
 {
     setMOType(ui->treeViewMO->model(),
-              ui->treeViewMO->selectionModel()->currentIndex(),
+              ui->treeViewMO->currentDrive(),
               ui->comboBoxMOType->currentData().toUInt());
     ui->treeViewMO->resizeColumnToContents(0);
 }
@@ -897,7 +998,7 @@ void
 SettingsOtherRemovable::on_comboBoxRDiskType_activated(int)
 {
     setRDiskType(ui->treeViewRDisk->model(),
-                 ui->treeViewRDisk->selectionModel()->currentIndex(),
+                 ui->treeViewRDisk->currentDrive(),
                  ui->comboBoxRDiskBus->currentData().toUInt(),
                  ui->comboBoxRDiskType->currentData().toUInt());
     ui->treeViewRDisk->resizeColumnToContents(1);
@@ -913,6 +1014,8 @@ SettingsOtherRemovable::on_comboBoxRDiskType_activated(int)
 void
 SettingsOtherRemovable::onTapeRowChanged(const QModelIndex &current)
 {
+    if (!current.isValid())
+        return;
     uint8_t bus     = current.siblingAtColumn(0).data(Qt::UserRole).toUInt();
     uint8_t channel = current.siblingAtColumn(0).data(Qt::UserRole + 1).toUInt();
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
@@ -922,9 +1025,11 @@ SettingsOtherRemovable::onTapeRowChanged(const QModelIndex &current)
     if (busIndex >= 0)
         ui->comboBoxTapeBus->setCurrentIndex(busIndex);
 
-    const int channelIndex = ui->comboBoxTapeChannel->findData(channel);
-    if (channelIndex >= 0)
-        ui->comboBoxTapeChannel->setCurrentIndex(channelIndex);
+    {
+        /* A drive whose channel is not listed shows none. */
+        const QSignalBlocker channelBlocker(ui->comboBoxTapeChannel);
+        ui->comboBoxTapeChannel->setCurrentIndex(ui->comboBoxTapeChannel->findData(channel));
+    }
     ui->comboBoxTapeType->setCurrentIndex(type);
     updateTapeTypeCombo();
     enableCurrentlySelectedChannel_Tape();
@@ -966,46 +1071,35 @@ SettingsOtherRemovable::updateTapeTypeCombo()
     }
 }
 
-static uint8_t
-nextFreeTapeChannel(SettingsBusTracking *sbt, int bus)
-{
-    switch (bus) {
-        case TAPE_BUS_ATAPI:
-            return sbt->next_free_ide_channel();
-        case TAPE_BUS_SCSI:
-            return sbt->next_free_scsi_id();
-        case TAPE_BUS_FDC:
-            return sbt->next_free_fdc_unit();
-        case TAPE_BUS_LPT:
-            return sbt->next_free_lpt_port();
-        default:
-            return 0;
-    }
-}
 
 void
 SettingsOtherRemovable::on_comboBoxTapeBus_activated(int)
 {
-    auto i = ui->treeViewTape->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewTape->currentDrive();
+    if (!i.isValid())
+        return;
+    const int bus = ui->comboBoxTapeBus->currentData().toInt();
+    if (bus == i.data(Qt::UserRole).toInt() || !Harddrives::selectFreeChannel(ui->comboBoxTapeChannel, bus)) {
+        onTapeRowChanged(i);
+        return;
+    }
     Harddrives::busTrackClass->device_track(0, DEV_TAPE, ui->treeViewTape->model()->data(i, Qt::UserRole).toInt(), ui->treeViewTape->model()->data(i, Qt::UserRole + 1).toInt());
-    uint8_t next_free = nextFreeTapeChannel(Harddrives::busTrackClass, ui->comboBoxTapeBus->currentData().toInt());
-    ui->comboBoxTapeChannel->setCurrentIndex(next_free == CHANNEL_NONE ? -1 : next_free);
-    ui->treeViewTape->model()->data(i, Qt::UserRole + 1);
-
     uint32_t type = ui->comboBoxTapeType->currentData().toUInt();
     if (!tapeTypeBusCompatible(ui->comboBoxTapeBus->currentData().toInt(), type))
         type = firstCompatibleTapeType(ui->comboBoxTapeBus->currentData().toInt());
     ui->comboBoxTapeType->setCurrentIndex(type);
 
     setTapeBus(ui->treeViewTape->model(),
-               ui->treeViewTape->selectionModel()->currentIndex(),
+               ui->treeViewTape->currentDrive(),
                ui->comboBoxTapeBus->currentData().toUInt(),
                ui->comboBoxTapeChannel->currentData().toUInt());
     setTapeType(ui->treeViewTape->model(),
-                ui->treeViewTape->selectionModel()->currentIndex(),
+                ui->treeViewTape->currentDrive(),
                 ui->comboBoxTapeType->currentData().toUInt());
     ui->treeViewTape->resizeColumnToContents(0);
     Harddrives::busTrackClass->device_track(1, DEV_TAPE, ui->treeViewTape->model()->data(i, Qt::UserRole).toInt(), ui->treeViewTape->model()->data(i, Qt::UserRole + 1).toInt());
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewTape->regroup();
     emit tapeChannelChanged();
 }
 
@@ -1022,14 +1116,18 @@ SettingsOtherRemovable::enableCurrentlySelectedChannel_Tape()
 void
 SettingsOtherRemovable::on_comboBoxTapeChannel_activated(int)
 {
-    auto i = ui->treeViewTape->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewTape->currentDrive();
+    if (!i.isValid() || (ui->comboBoxTapeChannel->currentIndex() < 0))
+        return;
     Harddrives::busTrackClass->device_track(0, DEV_TAPE, ui->treeViewTape->model()->data(i, Qt::UserRole).toInt(), ui->treeViewTape->model()->data(i, Qt::UserRole + 1).toInt());
     setTapeBus(ui->treeViewTape->model(),
-               ui->treeViewTape->selectionModel()->currentIndex(),
+               ui->treeViewTape->currentDrive(),
                ui->comboBoxTapeBus->currentData().toUInt(),
                ui->comboBoxTapeChannel->currentData().toUInt());
     Harddrives::busTrackClass->device_track(1, DEV_TAPE, ui->treeViewTape->model()->data(i, Qt::UserRole).toInt(), ui->treeViewTape->model()->data(i, Qt::UserRole + 1).toInt());
     ui->treeViewTape->resizeColumnToContents(0);
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewTape->regroup();
     emit tapeChannelChanged();
 }
 
@@ -1037,7 +1135,7 @@ void
 SettingsOtherRemovable::on_comboBoxTapeType_activated(int)
 {
     setTapeType(ui->treeViewTape->model(),
-                ui->treeViewTape->selectionModel()->currentIndex(),
+                ui->treeViewTape->currentDrive(),
                 ui->comboBoxTapeType->currentData().toUInt());
     ui->treeViewTape->resizeColumnToContents(1);
 }
@@ -1045,6 +1143,8 @@ SettingsOtherRemovable::on_comboBoxTapeType_activated(int)
 void
 SettingsOtherRemovable::onMDRowChanged(const QModelIndex &current)
 {
+    if (!current.isValid())
+        return;
     uint8_t bus     = current.siblingAtColumn(0).data(Qt::UserRole).toUInt();
     uint8_t channel = current.siblingAtColumn(0).data(Qt::UserRole + 1).toUInt();
     uint8_t type    = current.siblingAtColumn(1).data(Qt::UserRole).toUInt();
@@ -1054,9 +1154,11 @@ SettingsOtherRemovable::onMDRowChanged(const QModelIndex &current)
     if (busIndex >= 0)
         ui->comboBoxMDBus->setCurrentIndex(busIndex);
 
-    const int channelIndex = ui->comboBoxMDChannel->findData(channel);
-    if (channelIndex >= 0)
-        ui->comboBoxMDChannel->setCurrentIndex(channelIndex);
+    {
+        /* A drive whose channel is not listed shows none. */
+        const QSignalBlocker channelBlocker(ui->comboBoxMDChannel);
+        ui->comboBoxMDChannel->setCurrentIndex(ui->comboBoxMDChannel->findData(channel));
+    }
     ui->comboBoxMDType->setCurrentIndex(type);
     enableCurrentlySelectedChannel_MD();
 }
@@ -1086,32 +1188,44 @@ SettingsOtherRemovable::on_comboBoxMDBus_currentIndexChanged(int index)
 void
 SettingsOtherRemovable::on_comboBoxMDBus_activated(int)
 {
-    auto i = ui->treeViewMD->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewMD->currentDrive();
+    if (!i.isValid())
+        return;
+    const int bus = ui->comboBoxMDBus->currentData().toInt();
+    if (bus == i.data(Qt::UserRole).toInt() || !Harddrives::selectFreeChannel(ui->comboBoxMDChannel, bus)) {
+        onMDRowChanged(i);
+        return;
+    }
     Harddrives::busTrackClass->device_track(0, DEV_MD, ui->treeViewMD->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMD->model()->data(i, Qt::UserRole + 1).toInt());
-    ui->comboBoxMDChannel->setCurrentIndex(Harddrives::busTrackClass->next_free_scsi_id());
     setMDBus(ui->treeViewMD->model(),
-             ui->treeViewMD->selectionModel()->currentIndex(),
+             ui->treeViewMD->currentDrive(),
              ui->comboBoxMDBus->currentData().toUInt(),
              ui->comboBoxMDChannel->currentData().toUInt());
     setMDType(ui->treeViewMD->model(),
-              ui->treeViewMD->selectionModel()->currentIndex(),
+              ui->treeViewMD->currentDrive(),
               ui->comboBoxMDType->currentData().toUInt());
     ui->treeViewMD->resizeColumnToContents(0);
     Harddrives::busTrackClass->device_track(1, DEV_MD, ui->treeViewMD->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMD->model()->data(i, Qt::UserRole + 1).toInt());
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewMD->regroup();
     emit mdChannelChanged();
 }
 
 void
 SettingsOtherRemovable::on_comboBoxMDChannel_activated(int)
 {
-    auto i = ui->treeViewMD->selectionModel()->currentIndex().siblingAtColumn(0);
+    auto i = ui->treeViewMD->currentDrive();
+    if (!i.isValid() || (ui->comboBoxMDChannel->currentIndex() < 0))
+        return;
     Harddrives::busTrackClass->device_track(0, DEV_MD, ui->treeViewMD->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMD->model()->data(i, Qt::UserRole + 1).toInt());
     setMDBus(ui->treeViewMD->model(),
-             ui->treeViewMD->selectionModel()->currentIndex(),
+             ui->treeViewMD->currentDrive(),
              ui->comboBoxMDBus->currentData().toUInt(),
              ui->comboBoxMDChannel->currentData().toUInt());
     Harddrives::busTrackClass->device_track(1, DEV_MD, ui->treeViewMD->model()->data(i, Qt::UserRole).toInt(), ui->treeViewMD->model()->data(i, Qt::UserRole + 1).toInt());
     ui->treeViewMD->resizeColumnToContents(0);
+    /* On another bus or channel, the drive may be another controller's. */
+    ui->treeViewMD->regroup();
     emit mdChannelChanged();
 }
 
@@ -1119,7 +1233,7 @@ void
 SettingsOtherRemovable::on_comboBoxMDType_activated(int)
 {
     setMDType(ui->treeViewMD->model(),
-              ui->treeViewMD->selectionModel()->currentIndex(),
+              ui->treeViewMD->currentDrive(),
               ui->comboBoxMDType->currentData().toUInt());
     ui->treeViewMD->resizeColumnToContents(0);
 }

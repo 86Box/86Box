@@ -26,11 +26,13 @@ public:
     /* What the dialog holds now, or what is saved for a page not built. */
     int currentMachine() const;
     int currentHdc(int i) const;
+    int currentFdc() const;
     int currentSoundCard(int i) const;
     int currentScsiCard(int i) const;
     int currentNetCard(int i) const;
     int currentUsbMsd() const;
     int currentPcmciaCard(int s) const;
+    bool currentLptEnabled(int port) const;
 
     static Settings *settings;
 protected slots:

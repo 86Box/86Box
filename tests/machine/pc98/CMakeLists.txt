@@ -96,12 +96,13 @@ add_test(NAME pc98_machine COMMAND pc98_machine_tests)
 
 add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
+    ../../../src/utils/ini.c
     ../../../src/mem/pc98_rom.c
     ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_cga.c
     ../../../src/video/vid_pc98_core.c ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
-target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)
+target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu "${CMAKE_CURRENT_BINARY_DIR}")
 set_property(TARGET pc98_video_mapping_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 target_compile_options(pc98_video_mapping_tests PRIVATE
     $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>

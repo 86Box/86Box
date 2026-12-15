@@ -2546,6 +2546,7 @@ static const struct {
     { &ev159_device        },
     { &ev165a_device       },
     { &brxt_device         },
+    { &ibm_xma_isa_2mb_device },
 #ifdef USE_ISAMEM_BRAT
     { &brat_device         },
 #endif /* USE_ISAMEM_BRAT */

@@ -54,7 +54,9 @@ void
 FileField::on_pushButton_clicked()
 {
     QString fileName;
-    if (createFile_) {
+    if (directory_) {
+        fileName = QFileDialog::getExistingDirectory(this, QString(), fileName_);
+    } else if (createFile_) {
         fileName = QFileDialog::getSaveFileName(this, QString(), QString(), filter_, &selectedFilter_);
     } else {
         fileName = QFileDialog::getOpenFileName(this, QString(), QString(), filter_, &selectedFilter_);

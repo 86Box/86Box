@@ -19,6 +19,7 @@ add_library(scsi OBJECT
     scsi.c
     scsi_device.c
     scsi_cdrom.c
+    scsi_pd.c
     scsi_disk.c
     scsi_tape.c
     scsi_x54x.c

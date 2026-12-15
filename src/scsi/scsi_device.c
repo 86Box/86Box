@@ -113,6 +113,21 @@ scsi_device_present(scsi_device_t *dev)
         return 1;
 }
 
+uint8_t
+scsi_device_lun_mask(scsi_device_t *dev)
+{
+    if (!scsi_device_present(dev))
+        return 0x00;
+
+    return dev->lun_mask ? dev->lun_mask : 0x01;
+}
+
+int
+scsi_device_lun_present(scsi_device_t *dev, uint8_t lun)
+{
+    return (lun < 8) && ((scsi_device_lun_mask(dev) & (1u << lun)) != 0);
+}
+
 int
 scsi_device_valid(scsi_device_t *dev)
 {
