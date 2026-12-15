@@ -4747,7 +4747,17 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
         return val;
     }
 
-    return 0x40;
+    /* The 286/386 boards decode F0h as well, without the ITF flip-flop the
+     * 486 boards have behind it: a PC-9801DA returns C9h on every read, across
+     * cold boots and after a BIOS reset, so the byte is a strap and not a
+     * floating bus.  It is the only 286/386 board measured so far; the
+     * PC-9801VX, whose firmware uses the write side to leave protected mode,
+     * keeps the value this tree has always reported outside the BX4 family.
+     * An unclaimed port returns FFh instead, and software that probes it
+     * before using the CPU reset, such as Gold Cats' T_ON2.COM during
+     * AUTOEXEC, then takes the "no interface fitted" path and jumps to the
+     * reset vector. */
+    return (d->model == PC98_MODEL_DA) ? 0xc9 : 0x40;
 }
 
 static void
@@ -4809,8 +4819,11 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
         if (d->model == PC98_MODEL_BX4)
             io_sethandler(0xf1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
-    } else
-        io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    } else {
+        /* The 286/386 boards decode F0h as well; see pc98_cpu_itf_in() for
+         * the value they report and why the port must not be left unclaimed. */
+        io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    }
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     if (d->model != PC98_MODEL_VX)
