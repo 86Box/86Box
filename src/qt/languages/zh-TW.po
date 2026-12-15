@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 04:47+0000\n"
+"PO-Revision-Date: 2026-12-15 05:11+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6419,4 +6419,4 @@ msgid " per hour"
 msgstr " 次/小時"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "由晶片組報告，誋憶體內容未改變。"
