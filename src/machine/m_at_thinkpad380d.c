@@ -6,8 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Implementation of the IBM ThinkPad 380D (2635), development
- *          skeleton.
+ *          Implementation of the IBM ThinkPad 380D (2635), in development.
  *
  *          The real machine has an Intel 430MX (82437MX MTSC + 82438MX
  *          MTDP), an 82371MX MPIIX, a NeoMagic NM2093 on PCI device 3, a
@@ -17,13 +16,17 @@
  *
  *          The 82437MX MTSC is the 430FX code with the MX differences; the
  *          82371MX MPIIX is its own device, and the I/O at 15E8h-15EFh is
- *          decoded through its programmable chip select (PCSC).
+ *          decoded through its programmable chip select (PCSC). MPIIX SMOUT
+ *          bit 3 switches ports 70h/71h to a second 128-byte CMOS bank
+ *          (measured on a 380D), kept here in tp380d_cmos2.nvr.
  *
  *          Temporary approximations, to be replaced:
- *          - (the PC87338 at 2Eh is the real chip now);
  *          - a generic PS/2 keyboard controller in place of IBM's;
- *          - the IBM ASIC: only the flash page select (15EAh bits 1:0)
- *            is modelled, the other registers are stored and logged;
+ *          - the IBM ASIC: the flash page select (15EAh bits 1:0) and the
+ *            15EEh/15EFh index 08h bit 0 the boot block tests are modelled,
+ *            the other registers are stored and logged;
+ *          - the second CMOS bank starts out zero, not with the laptop's
+ *            (unknown) contents;
  *          - the NM2093 maps its own VBIOS at C0000, rather than the copy
  *            in the system flash at 60000.
  *
@@ -54,6 +57,7 @@
 #include <86box/machine.h>
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
+#include <86box/pcmcia.h>
 
 #ifdef ENABLE_TP380D_LOG
 int tp380d_do_log = ENABLE_TP380D_LOG;
@@ -75,7 +79,6 @@ tp380d_log(const char *fmt, ...)
 
 #define TP380D_ASIC_BASE 0x15e8
 
-extern const device_t pcic_pd6729_onboard_device;
 
 /* The IBM ASIC behind the MPIIX PCSC decode at 15E8h-15EFh. */
 typedef struct tp380d_asic_t {
@@ -250,7 +253,7 @@ machine_at_tp380d_init(const machine_t *model)
 
     machine_at_common_init(model);
 
-    tp380d_log("TP380D: development skeleton; a generic KBC stands in "
+    tp380d_log("TP380D: in development; a generic KBC stands in "
                "for the IBM keyboard controller\n");
 
     /* The two devices behind the bridge take the normal slots in this order:
@@ -263,7 +266,9 @@ machine_at_tp380d_init(const machine_t *model)
 
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
-    device_add(&pcic_pd6729_onboard_device);
+    /* Here, not in pcmcia_reset(), so that it takes slot 13h whatever else is fitted. */
+    if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+        device_add(machine_get_pcmcia_device(machine));
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add(&i430mx_device);

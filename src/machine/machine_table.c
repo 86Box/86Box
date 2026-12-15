@@ -46,6 +46,7 @@
 #include <86box/vid_pc98.h>
 #include <86box/vid_ps55da2.h>
 #include <86box/plat_unused.h>
+#include <86box/pcmcia.h>
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/machine.h>
@@ -19750,8 +19751,8 @@ const machine_t machines[] = {
 
     /* Socket 7 (Dual Voltage) machines */
     /* Intel 430MX */
-    /* Development skeleton: the 430FX and PIIX stand in for the 430MX and
-       MPIIX, the PC87332 for the PC87338. */
+    /* Development machine: 430MX, MPIIX and PC87338; a generic KBC stands in
+       for IBM's keyboard controller. */
     {
         .name              = "[i430MX] IBM ThinkPad 380D (development)",
         .internal_name     = "tp380d",
@@ -19797,6 +19798,7 @@ const machine_t machines[] = {
         .vid_device               = &neomagic_nm2093_device,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .pcmcia_device            = &pcic_pd6729_onboard_device,
         .aliases                  = { "IBM 2635", "" }
     },
     /* ALi ALADDiN IV+ */
