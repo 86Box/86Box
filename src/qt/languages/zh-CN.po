@@ -6429,3 +6429,18 @@ msgstr " 次/小时"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr "这些错误由芯片组报告，不会更改内存内容。"
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""

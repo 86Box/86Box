@@ -6492,3 +6492,18 @@ msgstr " за годину"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Повідомлено чипсетом; зміст пам’яті не змінено."
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
