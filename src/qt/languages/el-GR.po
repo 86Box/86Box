@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 14:43+0000\n"
+"PO-Revision-Date: 2026-12-15 17:26+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6226,181 +6226,181 @@ msgid "4-bit"
 msgstr "4-bit"
 
 msgid "Columns"
-msgstr ""
+msgstr "Στήλες"
 
 msgid "Rows"
-msgstr ""
+msgstr "Γραμμές"
 
 msgid "Blue"
-msgstr ""
+msgstr "Μπλε"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Απόσταση κουκκίδων"
 
 msgid "Panel"
-msgstr ""
+msgstr "Πάνελ"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Σκούρο φόντο, φωτεινό κείμενο"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Φωτεινό φόντο, σκούρο κείμενο"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Παράθυρο Power Graphic"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Έκδοση PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Βραχυκυκλωτήρας χαμηλών bits αναγνωριστικού προϊόντος"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Αρχείο καταγραφής διαγνωστικών"
 
 msgid "Summary"
-msgstr ""
+msgstr "Σύνοψη"
 
 msgid "Registers"
-msgstr ""
+msgstr "Καταχωρητές"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Τα πάντα (αργό)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "BIOS βίντεο"
 
 msgid "Board"
-msgstr ""
+msgstr "Πλακέτα"
 
 msgid "Chip"
-msgstr ""
+msgstr "Τσιπ"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Καταχωρητής PCX2 REVISION"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "Αναγνωριστικό αναθεώρησης PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "Αναγνωριστικό κατασκευαστή υποσυστήματος"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "Αναγνωριστικό υποσυστήματος"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Επιβεβαίωση διακοπής"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "Η ανάγνωση του INTSTATUS το καθαρίζει (μετρημένο)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Εγγραφή 1 στο INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "Το SOFTRESET το καθαρίζει"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Χρόνος απόδοσης (μικροδευτερόλεπτα)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Αποσφαλμάτωση: σχεδίαση πλακιδίου δείκτη στην αρχή του καρέ"
 
 msgid "Logging"
-msgstr ""
+msgstr "Καταγραφή"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Σύνοψη και ταχύτητα κάθε 100 καρέ"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Κάθε απόδοση και διακοπή"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Κάθε πρόσβαση καταχωρητή"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Εξαγωγή N καρέ στο powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Έναρξη εξαγωγής στο καρέ"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Αποκωδικοποιητής MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Ψηφιοποιητής βίντεο Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Άμεση είσοδος LPB"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Ψηφιοποιητής εισόδου βίντεο"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Κάρτα Γραφικών"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Προσαρμογέας Γραφικών"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Επιλογή Έγχρωμων Γραφικών"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Αποκωδικοποιητής εισόδου βίντεο"
 
 msgid "Model experimental RISC cache timing"
-msgstr ""
+msgstr "Μοντελοποίηση πειραματικού χρονισμού κρυφής μνήμης RISC"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Μοντελοποίηση χρονισμού κοινόχρηστης VRAM"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Μοντελοποίηση εγγενούς χρονισμού cache RISC"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Διατήρηση DMA ενεργού μετά από επαναφορά μέσω λογισμικού της κάρτας"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Να επιτρέπονται οι συσκευασμένες αναγνώσεις παλέτας RGB"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Ενεργοποίηση αποκωδικοποιητή εικονοστοιχείων βίντεο VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16-bit (κάτω ακίδες κλειστές - μόνο υποδοχές 16-bit κατηγορίας AT)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (Ιαπωνικό)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (Ευρωπαϊκό)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "Ραδιόφωνο FM"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Φωτεινότητα περιττών ράστερ (λειτουργία 200 γραμμών)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Γραμμική παρεμβολή (γραφικά 200 γραμμών)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (μαύρο)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Παρακολούθηση Υλικού"
 
 msgid "Generic"
-msgstr ""
+msgstr "Γενικό"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Μονάδα Ήχου RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Διεπαφή υπολογιστή"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Οποιοσδήποτε ρυθμός bit"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
