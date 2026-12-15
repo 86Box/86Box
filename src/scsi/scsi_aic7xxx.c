@@ -5458,11 +5458,19 @@ aic_seq_step(aic7xxx_t *dev)
                                || (dest == CCSGRAM) || (dest == CCSCBRAM)
                               || (dest == SINDIR) || (dest == DINDIR)
                               || ((dest == STACK) && dev->chip->ultra2);
+                const aic_cmd_t *cmd = ((dest == DFDAT) && (dev->bus_state == BUS_BUSY) &&
+                                        (dev->tgt_phase == P_COMMAND) && dev->tgt_req) ? dev->cur : NULL;
+
                 for (uint8_t i = 0; i < n; i++) {
                     if (src == ALLZEROS)
                         res = 0x00;
                     else
                         res = aic_seq_rd(dev, (uint8_t) (s_fixed ? src : src + i));
+                    /* DMA can consume the last CDB byte partway through a
+                       BMOV. Keep reading the source, but skip the remaining
+                       padding without flushing any prefetched DMA data. */
+                    if (cmd && cmd->cdb_len && (cmd->cdb_pos == cmd->cdb_len))
+                        continue;
                     if (dest != ALLZEROS)
                         aic_seq_wr(dev, (uint8_t) (d_fixed ? dest : dest + i), res);
                 }
