@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 15:05+0000\n"
+"PO-Revision-Date: 2026-12-15 17:26+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6370,37 +6370,37 @@ msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr "16-bit (κάτω ακίδες κλειστές - μόνο υποδοχές 16-bit κατηγορίας AT)"
 
 msgid "A00 (Japanese)"
-msgstr "A00 (Ιαπωνικά)"
+msgstr "A00 (Ιαπωνικό)"
 
 msgid "A02 (European)"
-msgstr "A02 (Ευρωπαϊκά)"
+msgstr "A02 (Ευρωπαϊκό)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "Ραδιόφωνο FM"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Φωτεινότητα περιττών ράστερ (λειτουργία 200 γραμμών)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Γραμμική παρεμβολή (γραφικά 200 γραμμών)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (μαύρο)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Παρακολούθηση Υλικού"
 
 msgid "Generic"
-msgstr ""
+msgstr "Γενικό"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Μονάδα Ήχου RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Διεπαφή υπολογιστή"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Οποιοσδήποτε ρυθμός bit"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr ""
