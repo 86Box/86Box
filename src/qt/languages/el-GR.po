@@ -3053,7 +3053,7 @@ msgid "Output Gain"
 msgstr "Ενίσχυση Έντασης"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Φάκελος ROM"
 
 msgid "Chorus"
 msgstr "Chorus"
