@@ -129,11 +129,17 @@ device_get_bios_file(const device_t *d, const char *name, unsigned int n)
     (void) n;
     if (name && !strcmp(name, "sc98bios_103"))
         return SC98_BIOS_103;
-    return SC98_BIOS_107;
+    if (name && !strcmp(name, "sc98bios_div0_107"))
+        return SC98_BIOS_DIV0_107;
+    if (name && !strcmp(name, "sc98bios_107"))
+        return SC98_BIOS_107;
+    return NULL;
 }
 int
 rom_present(const char *path)
 {
+    if (strstr(path, "SC98BIOS_DIV0.107"))
+        return (rom_variants & 4) != 0;
     if (strstr(path, "SC98BIOS.107"))
         return (rom_variants & 1) != 0;
     if (strstr(path, "SC98BIOS.103"))
@@ -145,7 +151,7 @@ rom_init(rom_t *r, const char *fn, uint32_t addr, int size, int mask, int offset
 {
     CHECK(size == SC98_ROM_SIZE && mask == (SC98_ROM_SIZE - 1) && offset == 0);
     CHECK(flags == MEM_MAPPING_EXTERNAL);
-    (void) fn;
+    CHECK(fn != NULL);
     r->rom = calloc(1, (size_t) size);
     if (!r->rom)
         abort();
@@ -640,6 +646,94 @@ test_rom_banking(void *dev)
 }
 
 static void
+test_config_options(void)
+{
+    CHECK(!strcmp(sc98_config[0].name, "bios_ver"));
+    CHECK(sc98_config[0].type == CONFIG_BIOS);
+    CHECK(sc98_config[0].bios[0].files_no == 1 && !strcmp(sc98_config[0].bios[0].internal_name, "sc98bios_107"));
+    CHECK(!strcmp(sc98_config[0].bios[0].files[0], SC98_BIOS_107));
+    CHECK(sc98_config[0].bios[1].files_no == 1 && !strcmp(sc98_config[0].bios[1].internal_name, "sc98bios_103"));
+    CHECK(!strcmp(sc98_config[0].bios[1].files[0], SC98_BIOS_103));
+    CHECK(sc98_config[0].bios[2].files_no == 1 && !strcmp(sc98_config[0].bios[2].internal_name, "sc98bios_div0_107"));
+    CHECK(!strcmp(sc98_config[0].bios[2].files[0], SC98_BIOS_DIV0_107));
+    CHECK(sc98_config[0].bios[3].files_no == 0);
+
+    CHECK(!strcmp(sc98_config[1].name, "bios_addr"));
+    CHECK(sc98_config[1].type == CONFIG_HEX20);
+    CHECK(!strcmp(sc98_config[1].selection[0].description, "None"));
+    CHECK(sc98_config[1].selection[0].value == 0);
+    CHECK(sc98_config[1].selection[1].value == 0xd0000);
+    CHECK(sc98_config[1].default_int == 0xdc000);
+}
+
+static void
+test_rom_variants(void)
+{
+    static const char *const ids[]      = { "sc98bios_107", "sc98bios_103", "sc98bios_div0_107" };
+    static const char *const files[]    = { SC98_BIOS_107, SC98_BIOS_103, SC98_BIOS_DIV0_107 };
+    static const unsigned      present[] = { 1, 2, 4 };
+
+    for (unsigned i = 0; i < 3; i++) {
+        configured_bios = ids[i];
+        rom_variants    = present[i];
+        rom_mapping     = NULL;
+        CHECK(rom_present(files[i]));
+        void *dev = scsi_iodata_sc98_device.init(&scsi_iodata_sc98_device);
+        CHECK(dev != NULL);
+        if (dev) {
+            CHECK(((sc98_t *) dev)->rom_addr == 0xdc000);
+            CHECK(rom_mapping != NULL && rom_mapping->priv == dev);
+            CHECK(rom_mapping != NULL && rom_mapping->base == 0xdc000 && rom_mapping->size == SC98_ROM_WINDOW_SIZE);
+            close_adapter(dev);
+        }
+    }
+
+    /* Selecting an absent dump fails initialization even when another is installed. */
+    configured_bios = "sc98bios_div0_107";
+    rom_variants    = 1;
+    CHECK(scsi_iodata_sc98_device.init(&scsi_iodata_sc98_device) == NULL);
+    configured_bios = "sc98bios_107";
+    rom_variants    = 1;
+    rom_mapping     = NULL;
+}
+
+static void
+test_rom_disabled(void)
+{
+    const int    saved_rom     = configured_rom;
+    const char  *saved_bios    = configured_bios;
+    const unsigned saved_variants = rom_variants;
+
+    configured_rom  = 0;
+    configured_bios = "sc98bios_107";
+    rom_variants    = 1;
+    rom_mapping     = NULL;
+    CHECK(scsi_iodata_sc98_device.available());
+    void *dev       = scsi_iodata_sc98_device.init(&scsi_iodata_sc98_device);
+    CHECK(dev != NULL);
+    if (dev) {
+        sc98_t *d = (sc98_t *) dev;
+        CHECK(d->bios == NULL);
+        CHECK(d->rom_addr == 0);
+        CHECK(board_read(dev, SC98_REG_BOARD_STATUS) == SC98_STATUS_READY);
+        const unsigned invalidates = invalidate_calls;
+        const unsigned flushes     = flush_calls;
+        board_write(dev, SC98_REG_BOARD_CTRL, SC98_CTRL_ROM_BANK);
+        CHECK(d->memory_bank == SC98_CTRL_ROM_BANK);
+        CHECK(d->rom_window_dirty == 0);
+        CHECK(invalidate_calls == invalidates && flush_calls == flushes);
+        scsi_iodata_sc98_device.reset(dev);
+        CHECK(d->memory_bank == 0 && d->bios == NULL);
+        close_adapter(dev);
+    }
+
+    configured_rom  = saved_rom;
+    configured_bios = saved_bios;
+    rom_variants    = saved_variants;
+    rom_mapping     = NULL;
+}
+
+static void
 test_dma_gate(void *dev)
 {
     sc98_t *d = (sc98_t *) dev;
@@ -782,6 +876,9 @@ main(void)
         test_fifo_port_preserves_address(dev);
         test_fifo_completion_irq(dev);
         test_rom_banking(dev);
+        test_config_options();
+        test_rom_variants();
+        test_rom_disabled();
         test_dma_gate(dev);
         test_irq_gating(dev);
         test_roller_reset_bit(dev);
@@ -790,10 +887,13 @@ main(void)
 
     test_invalid_config();
 
-    /* Availability follows the presence of either BIOS dump. */
+    /* The generic device list requires at least one selectable ROM dump. */
     rom_variants = 0;
+    configured_rom = 0xdc000;
+    configured_bios = "sc98bios_107";
     CHECK(!scsi_iodata_sc98_device.available());
     CHECK(scsi_iodata_sc98_device.init(&scsi_iodata_sc98_device) == NULL);
+    configured_rom = 0xdc000;
     rom_variants = 2;
     CHECK(scsi_iodata_sc98_device.available());
     configured_bios = "sc98bios_103";

@@ -55,6 +55,7 @@ sc98_log(const char *fmt, ...)
 
 #define SC98_BIOS_107        "roms/scsi/iodata/sc98/SC98BIOS.107"
 #define SC98_BIOS_103        "roms/scsi/iodata/sc98/SC98BIOS.103"
+#define SC98_BIOS_DIV0_107   "roms/scsi/iodata/sc98/SC98BIOS_DIV0.107"
 #define SC98_ROM_SIZE        0x2000
 #define SC98_ROM_WINDOW_SIZE 0x1000
 
@@ -105,8 +106,6 @@ typedef struct sc98_t {
     uint32_t   fifo_count;
     uint8_t    irq_deferred;
 } sc98_t;
-
-static int sc98_missing_rom_reported;
 
 static void
 sc98_update_irq(sc98_t *dev)
@@ -272,11 +271,13 @@ sc98_reset(void *priv)
     dev->board_regs[SC98_REG_BOARD_STATUS] = SC98_STATUS_READY;
     dev->board_regs[0x30] = dev->memory_bank;
     sc98_reset_wd_idle(dev, 1);
-    mem_mapping_set_exec(&dev->bios->mapping, dev->bios->rom);
-    if (dev->rom_window_dirty) {
-        mem_invalidate_range(dev->rom_addr, dev->rom_addr + SC98_ROM_WINDOW_SIZE - 1);
-        flushmmucache();
-        dev->rom_window_dirty = 0;
+    if (dev->bios) {
+        mem_mapping_set_exec(&dev->bios->mapping, dev->bios->rom);
+        if (dev->rom_window_dirty) {
+            mem_invalidate_range(dev->rom_addr, dev->rom_addr + SC98_ROM_WINDOW_SIZE - 1);
+            flushmmucache();
+            dev->rom_window_dirty = 0;
+        }
     }
 }
 
@@ -368,7 +369,7 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
                 dev->memory_bank       = value;
                 dev->board_regs[dev->board_addr] = value;
                 sc98_update_irq(dev);
-                if ((previous ^ value) & SC98_CTRL_ROM_BANK) {
+                if (dev->bios && ((previous ^ value) & SC98_CTRL_ROM_BANK)) {
                     mem_mapping_set_exec(&dev->bios->mapping,
                                          dev->bios->rom + ((value & SC98_CTRL_ROM_BANK) ? SC98_ROM_WINDOW_SIZE : 0));
                     /* The bank switch can be executed from inside the ROM
@@ -468,18 +469,8 @@ sc98_rom_readl(uint32_t addr, void *priv)
 static int
 sc98_available(void)
 {
-    const int available = rom_present(SC98_BIOS_107) || rom_present(SC98_BIOS_103);
-
-    if (available) {
-        if (sc98_missing_rom_reported)
-            sc98_log("[SC98] BIOS ROM is now available\n");
-        sc98_missing_rom_reported = 0;
-    } else if (!sc98_missing_rom_reported) {
-        pclog("[SC98] SCSI option hidden: install the 8 KiB BIOS dump as %s\n", SC98_BIOS_107);
-        sc98_missing_rom_reported = 1;
-    }
-
-    return available;
+    return rom_present(SC98_BIOS_107) || rom_present(SC98_BIOS_103) ||
+           rom_present(SC98_BIOS_DIV0_107);
 }
 
 static void *
@@ -500,8 +491,8 @@ sc98_init(const device_t *info)
     dev->dma_channel = (uint8_t) device_get_config_int("dma");
     dev->io_base     = base;
     dev->rom_addr    = device_get_config_hex20("bios_addr");
-    if ((base & 0x0007) || (dev->rom_addr < 0xc0000) || (dev->rom_addr > 0xeffff) ||
-        (dev->rom_addr & 0x0fff) || (dev->irq >= 16) || (dev->source_id >= 8) ||
+    if ((base & 0x0007) || (dev->rom_addr && ((dev->rom_addr < 0xc0000) || (dev->rom_addr > 0xeffff) ||
+        (dev->rom_addr & 0x0fff))) || (dev->irq >= 16) || (dev->source_id >= 8) ||
         (dev->dma_channel >= 8)) {
         pclog("[SC98] init rejected invalid config: I/O=%04X ROM=%05X IRQ=%u host_id=%u DMA=%u\n",
               base, dev->rom_addr, dev->irq, dev->source_id, dev->dma_channel);
@@ -509,45 +500,49 @@ sc98_init(const device_t *info)
         return NULL;
     }
 
-    dev->bios = (rom_t *) calloc(1, sizeof(rom_t));
-    if (dev->bios == NULL) {
-        free(dev);
-        return NULL;
-    }
+    if (dev->rom_addr != 0) {
+        dev->bios = (rom_t *) calloc(1, sizeof(rom_t));
+        if (dev->bios == NULL) {
+            free(dev);
+            return NULL;
+        }
 
-    bios_ver  = device_get_config_bios("bios_ver");
-    bios_file = device_get_bios_file(info, bios_ver, 0);
-    if (!bios_file || !rom_present(bios_file)) {
-        pclog("[SC98] init failed: BIOS ROM is missing (%s)\n", bios_file ? bios_file : "(unset)");
-        free(dev->bios);
-        free(dev);
-        return NULL;
-    }
-    if (rom_init(dev->bios, bios_file, dev->rom_addr, SC98_ROM_SIZE, SC98_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL) != 0) {
-        pclog("[SC98] init failed to load BIOS ROM: %s\n", bios_file);
-        free(dev->bios);
-        free(dev);
-        return NULL;
-    }
-    sc98_log("[SC98] ROM loaded: %s map=%05X size=%04X window=%04X\n",
-          bios_file, dev->rom_addr, SC98_ROM_SIZE,
-          SC98_ROM_WINDOW_SIZE);
+        bios_ver  = device_get_config_bios("bios_ver");
+        bios_file = device_get_bios_file(info, bios_ver, 0);
+        if (!bios_file || !rom_present(bios_file)) {
+            pclog("[SC98] init failed: BIOS ROM is missing (%s)\n", bios_file ? bios_file : "(unset)");
+            free(dev->bios);
+            free(dev);
+            return NULL;
+        }
+        if (rom_init(dev->bios, bios_file, dev->rom_addr, SC98_ROM_SIZE, SC98_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL) != 0) {
+            pclog("[SC98] init failed to load BIOS ROM: %s\n", bios_file);
+            free(dev->bios);
+            free(dev);
+            return NULL;
+        }
+        sc98_log("[SC98] ROM loaded: %s map=%05X size=%04X window=%04X\n",
+              bios_file, dev->rom_addr, SC98_ROM_SIZE,
+              SC98_ROM_WINDOW_SIZE);
 
-    mem_mapping_set_addr(&dev->bios->mapping, dev->rom_addr, SC98_ROM_WINDOW_SIZE);
-    mem_mapping_set_handler(&dev->bios->mapping, sc98_rom_readb, sc98_rom_readw,
-                            sc98_rom_readl, NULL, NULL, NULL);
-    mem_mapping_set_p(&dev->bios->mapping, dev);
-    mem_mapping_set_exec(&dev->bios->mapping, dev->bios->rom);
+        mem_mapping_set_addr(&dev->bios->mapping, dev->rom_addr, SC98_ROM_WINDOW_SIZE);
+        mem_mapping_set_handler(&dev->bios->mapping, sc98_rom_readb, sc98_rom_readw,
+                                sc98_rom_readl, NULL, NULL, NULL);
+        mem_mapping_set_p(&dev->bios->mapping, dev);
+        mem_mapping_set_exec(&dev->bios->mapping, dev->bios->rom);
+    }
 
     bus = scsi_get_bus();
     if (bus == 0xff) {
         pclog("[SC98] init failed: no free SCSI bus\n");
-        mem_mapping_disable(&dev->bios->mapping);
-        mem_mapping_set_handler(&dev->bios->mapping, NULL, NULL, NULL, NULL, NULL, NULL);
-        mem_mapping_set_exec(&dev->bios->mapping, NULL);
-        mem_mapping_set_p(&dev->bios->mapping, NULL);
-        free(dev->bios->rom);
-        dev->bios->rom = NULL;
+        if (dev->bios) {
+            mem_mapping_disable(&dev->bios->mapping);
+            mem_mapping_set_handler(&dev->bios->mapping, NULL, NULL, NULL, NULL, NULL, NULL);
+            mem_mapping_set_exec(&dev->bios->mapping, NULL);
+            mem_mapping_set_p(&dev->bios->mapping, NULL);
+            free(dev->bios->rom);
+            dev->bios->rom = NULL;
+        }
         free(dev);
         return NULL;
     }
@@ -589,12 +584,14 @@ sc98_close(void *priv)
         io_removehandler(dev->io_base, 8, sc98_in, NULL, NULL, sc98_out, NULL, NULL, dev);
         dma_set_drq(dev->dma_channel, 0);
         sc98_irq(dev, 0);
-        mem_mapping_disable(&dev->bios->mapping);
-        mem_mapping_set_handler(&dev->bios->mapping, NULL, NULL, NULL, NULL, NULL, NULL);
-        mem_mapping_set_exec(&dev->bios->mapping, NULL);
-        mem_mapping_set_p(&dev->bios->mapping, NULL);
-        free(dev->bios->rom);
-        dev->bios->rom = NULL;
+        if (dev->bios) {
+            mem_mapping_disable(&dev->bios->mapping);
+            mem_mapping_set_handler(&dev->bios->mapping, NULL, NULL, NULL, NULL, NULL, NULL);
+            mem_mapping_set_exec(&dev->bios->mapping, NULL);
+            mem_mapping_set_p(&dev->bios->mapping, NULL);
+            free(dev->bios->rom);
+            dev->bios->rom = NULL;
+        }
         /* The memory layer retains the disabled mapping node. Keep its
            rom_t container alive, as the mainline PC-9801-55 adapter does. */
         free(dev);
@@ -631,6 +628,15 @@ static const device_config_t sc98_config[] = {
                 .size          = SC98_ROM_SIZE,
                 .files         = { SC98_BIOS_103, "" }
             },
+            {
+                .name          = "SC-98II BIOS 1.07 + DIV0 (third-party)",
+                .internal_name = "sc98bios_div0_107",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = SC98_ROM_SIZE,
+                .files         = { SC98_BIOS_DIV0_107, "" }
+            },
             { .files_no = 0 }
         }
     },
@@ -643,6 +649,7 @@ static const device_config_t sc98_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
+            { .description = "None", .value = 0 },
             { .description = "D000H", .value = 0xd0000 },
             { .description = "D200H", .value = 0xd2000 },
             { .description = "D400H", .value = 0xd4000 },

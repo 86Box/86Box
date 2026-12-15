@@ -369,6 +369,8 @@ Select-without-ATN service-required status for the command phase (`8Ah`).
 
 Configure either standalone directory with CMake (Debug or Release) and run
 its CTest target. The suites report `WD33C93B: 3524 checks, 0 failures` and
-`SC-98II: 1018 checks, 0 failures`. These check the documented functional
-subset; they are not a conformance claim for every WD33C93B target-mode
-command, queued concurrent I/O, or nanosecond bus timing.
+`SC-98II: 1081 checks, 0 failures`. The board checks also cover the BIOS
+variant selectors, the None ROM address, and board operation without a mapping.
+These check the documented functional subset; they are not a conformance claim
+for every WD33C93B target-mode command, queued concurrent I/O, or nanosecond
+bus timing.

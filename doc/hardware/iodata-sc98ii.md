@@ -6,25 +6,26 @@ The board layer models indirect register decoding, ROM paging, IRQ routing, the 
 
 ## ROMs and configuration
 
-The card is hidden when neither option ROM is present. Put an 8 KiB dump at one of these paths under an 86Box ROM directory:
+The generic device list hides the card when none of its supported option ROM files are installed, so at least one of these 8 KiB dumps must be present under an 86Box ROM directory:
 
 | Selection | ROM path |
 | --- | --- |
 | SC-98II BIOS 1.07 (default) | `roms/scsi/iodata/sc98/SC98BIOS.107` |
 | SC-98II BIOS 1.03 | `roms/scsi/iodata/sc98/SC98BIOS.103` |
+| SC-98II BIOS 1.07 + DIV0 (third-party) | `roms/scsi/iodata/sc98/SC98BIOS_DIV0.107` |
 
-The BIOS 1.07 image exercised in validation has SHA-256 `65eeea571bcaf9048941eaa833cbf3955e87eeb83b467ba91bf0a253178689d3`. BIOS 1.03 uses the same loading path; that image was not exercised in validation. ROMs and the original vendor driver are not part of the source patch. The ROM path and legacy configuration key names are unchanged.
+The BIOS 1.07 image exercised in end-to-end validation has SHA-256 `65eeea571bcaf9048941eaa833cbf3955e87eeb83b467ba91bf0a253178689d3`. BIOS 1.03 (`72e3359ec5868e6dc65853a21238dbdd8c511955f55b54f956dd33cf8b116553`) and the patched 1.07+DIV0 image (`111558f1e422cd5fe0d3ad23e171a8a5c89acdc1d551100501edf5696d948512`) use the same loading path and are covered by the native selection/mapping tests, not by separate guest end-to-end runs. The DIV0 variant adds an MCtek large-disk patch; it is third-party firmware, not an I-O DATA release. ROMs and the original vendor driver are not part of the source patch. The ROM paths and legacy configuration key names are unchanged.
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| BIOS ROM (8 KiB) | 1.07, 1.03 | 1.07 |
-| BIOS address | D0000h, D2000h, D4000h, D6000h, D8000h, DA000h, DC000h, DE000h, E8000h, EA000h, EC000h, EE000h | DC000h |
+| BIOS ROM (8 KiB) | 1.07, 1.03, 1.07 + DIV0 (third-party) | 1.07 |
+| BIOS address | None, D0000h, D2000h, D4000h, D6000h, D8000h, DA000h, DC000h, DE000h, E8000h, EA000h, EC000h, EE000h | DC000h |
 | I/O base | 0CC0h, 0CD0h, 0CE0h, 0CF0h | 0CC0h |
 | IRQ | 3, 5, 6, 9, 12, 13 | 5 |
 | Host SCSI ID | 0–7 | 7 |
 | DMA channel | 0, 2, 3 | 0 |
 
-Initialization rejects an unaligned base, an invalid ROM range/alignment or an out-of-range IRQ, host ID or DMA channel. The adapter implementation is in [`src/scsi/scsi_iodata_sc98.c`](../../src/scsi/scsi_iodata_sc98.c).
+With BIOS address set to None, the board still initializes its controller registers, IRQ, DMA and FIFO, but allocates no option ROM mapping. It therefore provides no guest firmware services until software loads a suitable driver or ROM itself. This is selectable once any one supported ROM file is installed. Initialization rejects an unaligned base, a nonzero invalid ROM range/alignment or an out-of-range IRQ, host ID or DMA channel. The adapter implementation is in [`src/scsi/scsi_iodata_sc98.c`](../../src/scsi/scsi_iodata_sc98.c).
 
 ## WD33C93B controller model
 
@@ -62,7 +63,7 @@ The independent core is a tested functional subset, not a drop-in replacement fo
 ## Board implementation
 
 - **Register access.** Base+0 selects a controller register; base+2 reads or writes it. Addresses at or above 20h select board registers. Register 33h reports host ID and IRQ code. Register 30h holds board control bits: software reset, interrupt enable and ROM bank. Writing 0Ch to configuration gate 50h opens the BIOS probe and reports board status 37h as ready. Reset sets 37h to 02h.
-- **ROM.** Two 4 KiB banks map into the configured option-ROM window. Bit 6 of board control 30h selects the bank; switching invalidates affected translation and executed-code caches. Reset restores the first bank.
+- **ROM.** When an option ROM is mapped, its two 4 KiB banks occupy the configured window. Bit 6 of board control 30h selects the bank; switching invalidates affected translation and executed-code caches. Reset restores the first bank. With BIOS address None, bank writes update the board register but do not install, switch or invalidate a ROM mapping.
 - **DMA gate.** Reads from base+4 return the selected channel. Writing 01h opens the C-BUS DMA gate and services controller data requests through that channel; writing 02h closes the gate and stops its service timer. The default path reaches the guest buffer through the normal PC-98 DMA controller.
 - **FIFO / protected-mode reads.** Register 37h bit 2 enables the board byte FIFO at base+6 and bit 0 reports a byte available. With that bit set and the DMA gate closed, incoming SCSI DATA IN is accepted by the B transfer engine into a 64 KiB board ring instead of the guest DMA channel. Base+6 pops bytes in order without changing the controller's indirect address. The terminal interrupt remains pending until software has read the last captured byte. A new controller command or reset discards unread data and clears deferred completion. Incoming DATA IN only is captured here; outgoing data, command and message phases retain their normal behavior.
 
@@ -87,7 +88,7 @@ cmake --build build/sc98-tests
 ctest --test-dir build/sc98-tests --output-on-failure
 ```
 
-Both configurations are run in Debug and Release. Controller tests report `WD33C93B: 3524 checks, 0 failures`; board tests report `SC-98II: 1018 checks, 0 failures`. The controller suite includes timing vectors at boundary clocks/divisors, FSS only in its valid mode, revision gating, Set IDI with pending DMA/IRQ, FFE direction transitions and 12-byte PIO drain, genuine shared-bus tag message traces (`Identify`, type, tag), RAF fault abort and non-RAF no-op, hard-reset preservation and invalid commands. It also checks the status after Select without ATN: success (`11h`), followed by service required for the command phase (`8Ah`, the `88h` base with MCI=010b). The base is not `80h`; the `80h`–`87h` range contains distinct reselection and disconnect events. The board suite includes routing a real controller DATA IN transfer into the board ring without altering programmed DMA mode bits.
+Both configurations are run in Debug and Release. Controller tests report `WD33C93B: 3524 checks, 0 failures`; board tests report `SC-98II: 1081 checks, 0 failures`. The controller suite includes timing vectors at boundary clocks/divisors, FSS only in its valid mode, revision gating, Set IDI with pending DMA/IRQ, FFE direction transitions and 12-byte PIO drain, genuine shared-bus tag message traces (`Identify`, type, tag), RAF fault abort and non-RAF no-op, hard-reset preservation and invalid commands. It also checks the status after Select without ATN: success (`11h`), followed by service required for the command phase (`8Ah`, the `88h` base with MCI=010b). The base is not `80h`; the `80h`–`87h` range contains distinct reselection and disconnect events. The board suite includes routing a real controller DATA IN transfer into the board ring without altering programmed DMA mode bits. It also checks the three BIOS selections and their filenames, missing-file behavior, the None choices, and reset/ROM-bank writes with no mapping installed.
 
 ### End-to-end regression
 
