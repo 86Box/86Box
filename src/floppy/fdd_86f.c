@@ -3225,7 +3225,10 @@ d86f_prepare_sector(void *priv, const int side, const int prev_pos, uint8_t *id_
     d86f_t *       dev = (d86f_t *) drv->d86f_priv;
     int            i;
 
-    if (fdd_get_turbo(drv) && (dev->version == 0x0063)) {
+    /* Keep the turbo sector list whatever the drive's current turbo
+       setting: turbo can be turned on while this track is under the
+       head, and turbo reads look sectors up here without reseeking. */
+    if (dev->version == 0x0063) {
         sector_t *s = (sector_t *) calloc(1, sizeof(sector_t));
         s->c     = id_buf[0];
         s->h     = id_buf[1];
