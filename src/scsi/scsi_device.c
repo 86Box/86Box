@@ -508,8 +508,9 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
         case STATE_MESSAGEOUT:
             if ((bus & BUS_ACK) && !(scsi_bus->bus_in & BUS_ACK)) {
                 scsi_bus->msgout[scsi_bus->msgout_pos++] = BUS_GETDATA(bus);
-                msglen                         = scsi_device_get_msg(scsi_bus->msgout, scsi_bus->msgout_pos);
+                msglen                         = scsi_bus->msgout_expected ? scsi_bus->msgout_expected : scsi_device_get_msg(scsi_bus->msgout, scsi_bus->msgout_pos);
                 if (scsi_bus->msgout_pos >= msglen) {
+                    scsi_bus->msgout_expected = 0;
                     if ((scsi_bus->msgout[0] & (0x80 | 0x20)) == 0x80)
                         scsi_bus->msglun = scsi_bus->msgout[0] & 7;
 

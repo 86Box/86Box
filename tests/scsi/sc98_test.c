@@ -1,5 +1,5 @@
-/* Exercises the real I-O DATA SC-98/SC-98II adapter model (board registers,
- * indirect WD33C93 port pair, ROM banking and reset bookkeeping) without
+/* Exercises the real I-O DATA SC-98II adapter model and its WD33C93B core
+ * (board registers, indirect register pair, ROM banking and reset bookkeeping) without
  * redistributing firmware.  The 8 KiB option ROM is replaced by synthetic
  * banks whose first byte identifies the bank, as in the PC-9801-55 test. */
 #include "../../src/scsi/scsi_iodata_sc98.c"
@@ -302,12 +302,12 @@ test_reset_state(void *dev)
     CHECK(d->board_addr == 0);
     CHECK(d->wd.addr == 0);
     CHECK(d->wd.own_id == (uint8_t) configured_id);
-    CHECK(d->wd.regs[WD_SOURCE_ID] == (uint8_t) configured_id);
-    CHECK(d->wd.regs[WD_SCSI_STATUS] == WD_CSR_RESET);
+    CHECK(d->wd.regs[WD33C93B_SOURCE_ID] == (uint8_t) configured_id);
+    CHECK(d->wd.regs[WD33C93B_SCSI_STATUS] == WD33C93B_CSR_RESET);
     CHECK(d->irq_pending == 0);
     CHECK(irq_mask == 0);
     /* The indirect port pair reports the ASR at base+0. */
-    CHECK(io_in(dev, 0) == d->wd.regs[WD_AUX_STATUS]);
+    CHECK(io_in(dev, 0) == d->wd.regs[WD33C93B_AUX_STATUS]);
     /* base+4 exposes the configured DMA channel. */
     CHECK(io_in(dev, 4) == 0);
 }
@@ -355,21 +355,21 @@ test_board_register_indirection(void *dev)
         io_out(dev, 0, (uint8_t) i);
         CHECK(d->board_addr < SC98_BOARD_REGS);
         (void) io_in(dev, 2);
-        CHECK(d->wd.addr < WD_REG_COUNT);
+        CHECK(d->wd.addr < WD33C93B_REG_COUNT);
         CHECK(d->board_addr < SC98_BOARD_REGS);
     }
 
-    /* Board addresses below WD_REG_COUNT go to the WD indirect port and
+    /* Board addresses below WD33C93B_REG_COUNT go to the WD indirect port and
        return the next WD register plus its post-increment address. */
-    io_out(dev, 0, WD_TARGET_LUN);
-    CHECK(d->board_addr == WD_TARGET_LUN);
-    CHECK(d->wd.addr == WD_TARGET_LUN);
+    io_out(dev, 0, WD33C93B_TARGET_LUN);
+    CHECK(d->board_addr == WD33C93B_TARGET_LUN);
+    CHECK(d->wd.addr == WD33C93B_TARGET_LUN);
     io_out(dev, 2, 0x07);
-    CHECK(d->wd.regs[WD_TARGET_LUN] == 0x07);
-    CHECK(d->board_addr == (uint8_t) ((WD_TARGET_LUN + 1) & (WD_REG_COUNT - 1)));
-    io_out(dev, 0, WD_TARGET_LUN);
+    CHECK(d->wd.regs[WD33C93B_TARGET_LUN] == 0x07);
+    CHECK(d->board_addr == (uint8_t) ((WD33C93B_TARGET_LUN + 1) & (WD33C93B_REG_COUNT - 1)));
+    io_out(dev, 0, WD33C93B_TARGET_LUN);
     CHECK(io_in(dev, 2) == 0x07);
-    CHECK(d->board_addr == (uint8_t) (WD_TARGET_LUN + 1));
+    CHECK(d->board_addr == (uint8_t) (WD33C93B_TARGET_LUN + 1));
 }
 
 static void
@@ -398,7 +398,7 @@ test_host_irq_register(void *dev)
 static void
 enter_fifo_read(sc98_t *d)
 {
-    d->wd.state          = WD_STATE_TRANSFER;
+    d->wd.state          = WD33C93B_STATE_TRANSFER;
     d->wd.scsibus.bus_out = SCSI_PHASE_DATA_IN;
 }
 
@@ -415,10 +415,10 @@ test_fifo_routes_incoming_dma(void *dev)
     board_write(dev, SC98_REG_BOARD_STATUS, SC98_BOARD_FIFO_ENABLE);
     /* This flag selects the board FIFO, not polled transfers inside the WD.
        The controller's DMA-select bits must remain intact. */
-    board_write(dev, WD_CONTROL, WD_CONTROL_DM | WD_CONTROL_HA);
-    CHECK((d->wd.regs[WD_CONTROL] & WD_CONTROL_DM) == WD_CONTROL_DM);
-    CHECK((d->wd.regs[WD_CONTROL] & WD_CONTROL_HA) != 0);
-    CHECK(d->wd.tx_mode == WD_TX_DMA_IN);
+    board_write(dev, WD33C93B_CONTROL, WD33C93B_CONTROL_DM_BURST | WD33C93B_CONTROL_HA);
+    CHECK((d->wd.regs[WD33C93B_CONTROL] & WD33C93B_CONTROL_DM) == WD33C93B_CONTROL_DM_BURST);
+    CHECK((d->wd.regs[WD33C93B_CONTROL] & WD33C93B_CONTROL_HA) != 0);
+    CHECK(d->wd.tx_mode == WD33C93B_TX_DMA_IN);
     CHECK(sc98_dma_enabled(dev) == 0);
     CHECK(d->fifo_count == 0);
 
@@ -439,9 +439,9 @@ test_fifo_routes_incoming_dma(void *dev)
 
     /* Draining the byte port returns the captured bytes in order without
        disturbing the controller's temporarily selected register. */
-    io_out(dev, 0, WD_TRANSFER_COUNT_LSB);
+    io_out(dev, 0, WD33C93B_TRANSFER_COUNT_LSB);
     const uint8_t latched = d->wd.addr;
-    d->wd.regs[WD_AUX_STATUS] = 0;
+    d->wd.regs[WD33C93B_AUX_STATUS] = 0;
     CHECK(io_in(dev, 6) == 0xa5);
     CHECK(io_in(dev, 6) == 0x5a);
     CHECK(d->fifo_head == 2 && d->fifo_count == 1);
@@ -502,19 +502,19 @@ test_fifo_status_bit(void *dev)
 
     scsi_iodata_sc98_device.reset(dev);
     d->board_regs[SC98_REG_BOARD_STATUS] = SC98_BOARD_FIFO_ENABLE;
-    d->wd.regs[WD_AUX_STATUS] = 0x00;
+    d->wd.regs[WD33C93B_AUX_STATUS] = 0x00;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) == 0);
     /* The same status bit also covers captured bytes when DBR is clear. */
     d->fifo_count = 1;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) != 0);
     d->fifo_count = 0;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) == 0);
-    d->wd.regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+    d->wd.regs[WD33C93B_AUX_STATUS] |= WD33C93B_ASR_DBR;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) != 0);
     /* Bit 0 is only synthesised while the FIFO enable is set. */
     d->board_regs[SC98_REG_BOARD_STATUS] = 0x00;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) == 0);
-    d->wd.regs[WD_AUX_STATUS] = 0x00;
+    d->wd.regs[WD33C93B_AUX_STATUS] = 0x00;
 }
 
 static void
@@ -523,10 +523,10 @@ test_fifo_port_preserves_address(void *dev)
     sc98_t *d = (sc98_t *) dev;
 
     scsi_iodata_sc98_device.reset(dev);
-    io_out(dev, 0, WD_TRANSFER_COUNT_LSB);
+    io_out(dev, 0, WD33C93B_TRANSFER_COUNT_LSB);
     const uint8_t latched = d->wd.addr;
     /* Reading base+6 must go through the WD data register. */
-    d->wd.regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+    d->wd.regs[WD33C93B_AUX_STATUS] |= WD33C93B_ASR_DBR;
     d->wd.fifo[0]    = 0x5c;
     d->wd.fifo_r     = 0;
     d->wd.fifo_w     = 1;
@@ -537,12 +537,12 @@ test_fifo_port_preserves_address(void *dev)
     CHECK(d->board_addr == latched);
 
     /* Writing base+6 likewise targets only the data register. */
-    d->wd.regs[WD_AUX_STATUS] |= WD_ASR_DBR;
+    d->wd.regs[WD33C93B_AUX_STATUS] |= WD33C93B_ASR_DBR;
     io_out(dev, 6, 0x3a);
     CHECK(d->wd.addr == latched);
     CHECK(d->board_addr == latched);
-    CHECK(d->wd.regs[WD_DATA] == 0x3a);
-    d->wd.regs[WD_AUX_STATUS] = 0x00;
+    CHECK(d->wd.regs[WD33C93B_DATA] == 0x3a);
+    d->wd.regs[WD33C93B_AUX_STATUS] = 0x00;
 }
 
 static void
@@ -587,7 +587,7 @@ test_fifo_completion_irq(void *dev)
     CHECK(sc98_dma_write(dev, 0x56) == 0);
     sc98_irq(dev, 1);
     CHECK(d->irq_deferred == 1);
-    board_write(dev, WD_COMMAND, WD_CMD_RESET);
+    board_write(dev, WD33C93B_COMMAND, WD33C93B_CMD_RESET);
     CHECK(d->fifo_head == 0 && d->fifo_count == 0 && d->irq_deferred == 0);
     scsi_iodata_sc98_device.reset(dev);
     CHECK(d->fifo_head == 0 && d->fifo_count == 0 && d->irq_deferred == 0);
@@ -703,18 +703,19 @@ test_roller_reset_bit(void *dev)
     sc98_t *d = (sc98_t *) dev;
 
     scsi_iodata_sc98_device.reset(dev);
-    board_write(dev, WD_TARGET_LUN, 0x03);
+    board_write(dev, WD33C93B_TARGET_LUN, 0x03);
     board_write(dev, SC98_REG_BOARD_CTRL, SC98_CTRL_RESET);
-    CHECK(d->wd.regs[WD_TARGET_LUN] == 0);
+    /* WD33C93B MR preserves registers 01h..15h, including Target LUN. */
+    CHECK(d->wd.regs[WD33C93B_TARGET_LUN] == 0x03);
     CHECK(d->board_addr == SC98_REG_BOARD_CTRL);
     CHECK(d->board_regs[0x37] == SC98_STATUS_READY);
     /* Holding the bit set does not re-reset; the edge does. */
-    board_write(dev, WD_TARGET_LUN, 0x04);
+    board_write(dev, WD33C93B_TARGET_LUN, 0x04);
     board_write(dev, SC98_REG_BOARD_CTRL, SC98_CTRL_RESET);
-    CHECK(d->wd.regs[WD_TARGET_LUN] == 0x04);
+    CHECK(d->wd.regs[WD33C93B_TARGET_LUN] == 0x04);
     board_write(dev, SC98_REG_BOARD_CTRL, 0x00);
     board_write(dev, SC98_REG_BOARD_CTRL, SC98_CTRL_RESET);
-    CHECK(d->wd.regs[WD_TARGET_LUN] == 0);
+    CHECK(d->wd.regs[WD33C93B_TARGET_LUN] == 0x04);
 }
 
 /* ---- init-time configuration validation ------------------------------- */
@@ -803,6 +804,6 @@ main(void)
     configured_bios = "sc98bios_107";
     rom_variants    = 1;
 
-    printf("SC-98/II: %u checks, %u failures\n", checks, failures);
+    printf("SC-98II: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
