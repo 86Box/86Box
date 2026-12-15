@@ -334,6 +334,26 @@ class Mpiix(MachineCase):
         self.assertEqual(self.r(0xCE), 0x36)
         self.w(0xCE, 0x3F)
 
+    def test_11_idetim_places_the_one_ide_channel(self):
+        # IDETIM bit 15 enables decode, bit 14 picks 170h/376h over 1F0h/3F6h [D].
+        # No drive is fitted, so only "decoded or floating (FFh)" is checked.
+        def floating(port):
+            return self.m.inb(port) == 0xFF
+        try:
+            self.assertTrue(floating(0x1F7) and floating(0x177), "decoded at reset")
+            self.w(0x6C, 0x8000, 2)
+            self.assertFalse(floating(0x1F7), "primary not decoded")
+            self.assertFalse(floating(0x3F6), "primary control block not decoded")
+            self.assertTrue(floating(0x177), "secondary decoded as well")
+            self.w(0x6C, 0xC000, 2)
+            self.assertFalse(floating(0x177), "secondary not decoded")
+            self.assertFalse(floating(0x376), "secondary control block not decoded")
+            self.assertTrue(floating(0x1F7), "primary still decoded")
+            self.w(0x6C, 0x4000, 2)
+            self.assertTrue(floating(0x1F7) and floating(0x177), "decoded with bit 15 clear")
+        finally:
+            self.w(0x6C, 0x0000, 2)
+
 
 @needs_machine
 class Pc87338(MachineCase):

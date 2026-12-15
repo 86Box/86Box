@@ -2139,19 +2139,22 @@ mpiix_w0c_mask(uint8_t addr)
     }
 }
 
+/* The MPIIX has one IDE channel (IDE board 0, so its drives are the ones
+   configured on channel 0), decoded at the primary or the secondary
+   addresses as IDETIM bit 14 selects [D]. */
 static void
 mpiix_ide_update(mpiix_t *dev)
 {
     const uint16_t idetim = dev->regs[0x6c] | (dev->regs[0x6d] << 8);
+    const int      sec    = !!(idetim & 0x4000);
 
     ide_pri_disable();
-    ide_sec_disable();
+    ide_set_base(0, sec ? HDC_SECONDARY_BASE : HDC_PRIMARY_BASE);
+    ide_set_side(0, sec ? HDC_SECONDARY_SIDE : HDC_PRIMARY_SIDE);
+    ide_set_irq(0, sec ? HDC_SECONDARY_IRQ : HDC_PRIMARY_IRQ);
     if (idetim & 0x8000) {
-        piix_log("MPIIX: IDE decode enabled, %s\n", (idetim & 0x4000) ? "secondary" : "primary");
-        if (idetim & 0x4000)
-            ide_sec_enable();
-        else
-            ide_pri_enable();
+        piix_log("MPIIX: IDE decode enabled, %s\n", sec ? "secondary" : "primary");
+        ide_pri_enable();
     }
 }
 
@@ -2378,6 +2381,9 @@ mpiix_init(UNUSED(const device_t *info))
 
     pci_add_card(PCI_ADD_SOUTHBRIDGE, mpiix_read, mpiix_write, dev, &dev->pci_slot);
     piix_log("MPIIX: added to slot %02X\n", dev->pci_slot);
+
+    /* The one PIO-only IDE channel; mpiix_reset() turns its decode off until IDETIM enables it. */
+    device_add(&ide_pci_device);
 
     timer_add(&dev->swsmi_timer, mpiix_swsmi_expire, dev, 0);
 
