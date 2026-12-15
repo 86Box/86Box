@@ -109,6 +109,7 @@ private slots:
     void on_actionSend_underscore_triggered();
     void on_actionNon_maskable_interrupt_triggered();
     void on_actionHard_Reset_triggered();
+    void on_actionHard_reset_into_setup_triggered();
     void on_actionRight_CTRL_is_left_ALT_triggered();
     void on_actionKeyboard_requires_capture_triggered();
     void on_actionResizable_window_triggered(bool checked);
@@ -210,6 +211,7 @@ private:
     class PcCardMenu              *pcCardMenu   = nullptr;
 
     bool hasKanaLock();
+    bool confirmHardReset();
     bool hasLockLeds();
     void refreshMidiOutMenu();
     void switchMidiOut(int device, int port = -1);

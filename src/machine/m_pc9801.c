@@ -665,6 +665,14 @@ machine_pc98_has_kbd_leds(int m)
            (machines[m].init == machine_pc9821ap2_init);
 }
 
+/* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
+ * menu that the firmware enters when HELP is held at power-on (m_pc98.c). */
+int
+machine_pc98_has_setup_menu(int m)
+{
+    return machine_pc98_has_kbd_leds(m) || (machines[m].init == machine_pc9801da_init);
+}
+
 int
 machine_pc9821xe10_init(const machine_t *model)
 {

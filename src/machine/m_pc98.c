@@ -437,6 +437,8 @@ typedef struct pc98_mb_t {
 
     mutex_t   *kbd_lock;
     pc_timer_t kbd_timer;
+    pc_timer_t help_hold_timer; /* releases the HELP held by a setup reset */
+    uint8_t    help_held;
     uint8_t   *kbd_fifo;
     size_t   kbd_rp;
     size_t   kbd_count;
@@ -682,6 +684,24 @@ pc98_kbd_queue(pc98_mb_t *d, uint8_t value)
     d->kbd_count++;
 }
 
+/* Set by the UI for the next hard reset only: the machine powers on with HELP
+ * held down, as on the real boards, whose setup menu (and with it the
+ * software DIP switches) is reached only by holding HELP at power-on.
+ * Holding a host key through a hard reset does not work: the reset
+ * confirmation and the focus changes release every host key, and the ITF
+ * looks for HELP only within a few milliseconds of its keyboard reset. */
+static volatile int pc98_help_at_reset;
+
+#define PC98_HELP_CODE    0x3fu
+#define PC98_HELP_HOLD_MS 3000u
+
+void
+machine_pc98_hard_reset_setup(void)
+{
+    pc98_help_at_reset = 1;
+    pc_reset_hard();
+}
+
 /* Called with kbd_lock held. Always restore the physical host Shift state
  * before the next event, including when another ordinary key is held. */
 static void
@@ -694,6 +714,20 @@ pc98_kbd_make(pc98_mb_t *d, uint8_t code, int shift)
     pc98_kbd_queue(d, code);
     if (change_shift)
         pc98_kbd_queue(d, shift ? 0xf0 : 0x70);
+}
+
+static void
+pc98_help_hold_tick(void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    thread_wait_mutex(d->kbd_lock);
+    if (d->help_held) {
+        d->help_held = 0;
+        if (--d->kbd_code_users[PC98_HELP_CODE] == 0)
+            pc98_kbd_queue(d, PC98_HELP_CODE | 0x80u);
+    }
+    thread_release_mutex(d->kbd_lock);
 }
 
 /* Keyboard reset: the keyboard drops its pending bytes, then rescans its
@@ -4957,6 +4991,17 @@ pc98_mb_reset(void *priv)
     pc98_rs_update_clock(d);
     d->kbd_leds = 0;
     pc98_kbd_update_leds(d);
+    if (pc98_help_at_reset) {
+        /* Down before the keyboard reset below, which reports it as held. */
+        pc98_help_at_reset = 0;
+        thread_wait_mutex(d->kbd_lock);
+        if (!d->help_held) {
+            d->help_held = 1;
+            d->kbd_code_users[PC98_HELP_CODE]++;
+        }
+        thread_release_mutex(d->kbd_lock);
+        timer_set_delay_u64(&d->help_hold_timer, (uint64_t) PC98_HELP_HOLD_MS * 1000ULL * TIMER_USEC);
+    }
     pc98_kbd_clear(d);
     for (uint8_t ch = 0; ch < 4; ch++) {
         dma[ch].page_h = 0;
@@ -5049,6 +5094,7 @@ pc98_mb_close(void *priv)
     timer_disable(&d->ready_poll_timer);
     timer_disable(&d->mouse_timer);
     timer_disable(&d->kbd_timer);
+    timer_disable(&d->help_hold_timer);
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         mouse_set_poll(NULL, NULL);
     pc98_soft_acquire();
@@ -5104,6 +5150,7 @@ pc98_mb_init(const device_t *info)
     timer_set_delay_u64(&d->ready_poll_timer, 1000ULL * TIMER_USEC);
     timer_add(&d->mouse_timer, pc98_mouse_tick, d, 0);
     timer_add(&d->kbd_timer, pc98_kbd_tick, d, 0);
+    timer_add(&d->help_hold_timer, pc98_help_hold_tick, d, 0);
     timer_set_delay_u64(&d->kbd_timer, (uint64_t) (PC98_KBD_BYTE_US * TIMER_USEC));
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         mouse_set_buttons(2);

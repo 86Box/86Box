@@ -92,6 +92,7 @@
     <addaction name="actionForce_interpretation"/>
     <addaction name="separator"/>
     <addaction name="actionHard_Reset"/>
+    <addaction name="actionHard_reset_into_setup"/>
     <addaction name="actionCtrl_Alt_Del"/>
     <addaction name="separator"/>
     <addaction name="actionCtrl_Alt_Esc"/>
@@ -372,6 +373,17 @@
    </property>
    <property name="toolTip">
     <string>Hard reset</string>
+   </property>
+  </action>
+  <action name="actionHard_reset_into_setup">
+   <property name="text">
+    <string>Hard reset into &amp;Setup (hold HELP)</string>
+   </property>
+   <property name="toolTip">
+    <string>Hard reset holding the HELP key, to enter the setup menu</string>
+   </property>
+   <property name="visible">
+    <bool>false</bool>
    </property>
   </action>
   <action name="actionCtrl_Alt_Del">

@@ -513,6 +513,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(this, &MainWindow::hardResetCompleted, this, [this]() {
         refreshDisplayRatioActions();
         ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
+        ui->actionHard_reset_into_setup->setVisible(machine_pc98_has_setup_menu(machine));
         if (softKeyboard)
             softKeyboard->syncMachine();
         ui_update_force_interpreter();
@@ -1679,8 +1680,8 @@ MainWindow::on_actionRight_CTRL_is_left_ALT_triggered()
     rctrl_is_lalt ^= 1;
 }
 
-void
-MainWindow::on_actionHard_Reset_triggered()
+bool
+MainWindow::confirmHardReset()
 {
     if (confirm_reset) {
         QMessageBox questionbox(QMessageBox::Icon::Question, EMU_NAME, tr("Are you sure you want to hard reset the emulated machine?"), QMessageBox::Yes | QMessageBox::No, this);
@@ -1694,13 +1695,29 @@ MainWindow::on_actionHard_Reset_triggered()
         questionbox.exec();
         if (questionbox.result() == QMessageBox::No) {
             confirm_reset = true;
-            return;
+            return false;
         }
         if (!confirm_reset)
             config_save_global_setting("Emulator", "confirm_reset");
     }
     config_changed = 2;
-    pc_reset_hard();
+    return true;
+}
+
+void
+MainWindow::on_actionHard_Reset_triggered()
+{
+    if (confirmHardReset())
+        pc_reset_hard();
+}
+
+/* PC-98 boards with software DIP switches enter their setup menu only when
+   HELP is held at power-on, which a host key cannot do through a hard reset. */
+void
+MainWindow::on_actionHard_reset_into_setup_triggered()
+{
+    if (confirmHardReset())
+        machine_pc98_hard_reset_setup();
 }
 
 void
@@ -2247,6 +2264,7 @@ MainWindow::refreshMediaMenu()
     status->setPcCardMenu(pcCardMenu);
     status->refresh(ui->statusbar);
     ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
+    ui->actionHard_reset_into_setup->setVisible(machine_pc98_has_setup_menu(machine));
     if (softKeyboard)
         softKeyboard->syncMachine();
     /* The PC-98 has no underscore without the RO key, which most host
