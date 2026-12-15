@@ -757,6 +757,11 @@ cpu_set(void)
 
     fpu_irq = machine_has_bus(machine, MACHINE_BUS_CBUS) ? 8 : 13;
 
+    if (machines[machine].init != machine_ibmxt_inboard386_init) {
+        io_waitstates     = 0;
+        reg_op_waitstates = 0;
+    }
+
     cpu_inited = 1;
     cpu_lapic_reset_all();
     /* Register callbacks after CPU-owned reset so LAPIC sees a coherent owner. */
