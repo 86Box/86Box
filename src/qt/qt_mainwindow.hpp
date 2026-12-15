@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QIcon>
+#include <QPointer>
 
 #include <memory>
 #include <vector>
@@ -206,6 +207,10 @@ private:
     QActionGroup                  *mainMonitorActions = nullptr;
     // Blit workers read monitor-to-window bindings while the GUI can swap them.
     std::shared_mutex             monitorRoutingMutex;
+    // The window that holds the mouse capture: the main window's renderer or a
+    // secondary monitor window that accepts guest input.
+    QPointer<RendererStack>       captureRenderer;
+    RendererStack                *inputRendererForCapture() const;
     MidiLcdWindow                 *midiLcd      = nullptr;
     SoftKeyboardWindow            *softKeyboard = nullptr;
     class PcCardMenu              *pcCardMenu   = nullptr;

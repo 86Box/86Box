@@ -593,15 +593,24 @@ MainWindow::MainWindow(QWidget *parent)
 
         qt_mouse_capture(mouse_capture);
         if (mouse_capture) {
+            /* Capture into the window that asked for it: a secondary monitor
+               window that accepts input must hold the pointer itself, or the
+               pointer is locked to (Wayland) or kept warping into (X11) the
+               main window while the user works in the other one. */
+            auto *target    = inputRendererForCapture();
+            captureRenderer = target;
             if (hook_enabled)
                 this->grabKeyboard();
             if (ui->stackedWidget->mouse_capture_func) {
+                QWindow *win = nullptr;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-                auto *win = ui->stackedWidget->captureWindow();
-                ui->stackedWidget->mouse_capture_func(win ? win : this->windowHandle());
-#else
-                ui->stackedWidget->mouse_capture_func(this->windowHandle());
+                win = target->captureWindow();
 #endif
+                if (!win) {
+                    target->window()->createWinId();
+                    win = target->window()->windowHandle();
+                }
+                ui->stackedWidget->mouse_capture_func(win);
             }
         } else {
             this->releaseKeyboard();
@@ -609,6 +618,9 @@ MainWindow::MainWindow(QWidget *parent)
                 ui->stackedWidget->mouse_uncapture_func();
             }
             ui->stackedWidget->unsetCursor();
+            if (captureRenderer)
+                captureRenderer->unsetCursor();
+            captureRenderer = nullptr;
         }
         updateMenuKeyboardState();
     });
@@ -1229,12 +1241,19 @@ MainWindow::closeEvent(QCloseEvent *event)
     if (ui->stackedWidget->mouse_exit_func)
         ui->stackedWidget->mouse_exit_func();
 
+    if (mouse_capture)
+        emit setMouseCapture(false);
+
+    /* Tear down every hardware renderer while the event loop still runs;
+       the windows themselves are destroyed by pc_close() after it ends.
+       Visible secondary windows need this as much as hidden ones. */
     ui->stackedWidget->switchRenderer(RendererStack::Renderer::Software);
     for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
-        if (renderers[i] && renderers[i]->isHidden()) {
+        if (!renderers[i])
+            continue;
+        if (renderers[i]->isHidden())
             renderers[i]->show();
-            renderers[i]->switchRenderer(RendererStack::Renderer::Software);
-        }
+        renderers[i]->switchRenderer(RendererStack::Renderer::Software);
     }
 
     /* Keep "visible" as it is now: the window closing with the main window
@@ -1491,6 +1510,15 @@ MainWindow::setMainWindowMonitor(int id, int closingId)
         bind(mainRenderer, selected);
     }
 
+    /* Shutting down (pc_close() destroying the monitor shown here, after the
+       event loop has ended): the windows are only rebound so that none refers
+       to a freed monitor. Do not bring renderers back up or show windows. */
+    if (is_quit) {
+        for (auto *action : mainMonitorActions->actions())
+            action->setChecked(action->data().toInt() == id);
+        return;
+    }
+
     for (auto *window : { previousWindow, selectedWindow }) {
         if (!window || !window->monitor())
             continue;
@@ -1602,6 +1630,9 @@ MainWindow::destroyRendererMonitorSlot(int monitor_index)
             settings.mon_window_y = renderers[monitor_index]->windowedGeometry().y();
         }
         config_save();
+        /* Do not leave the pointer captured by a window about to go away. */
+        if (mouse_capture && captureRenderer == renderers[monitor_index].get())
+            emit setMouseCapture(false);
         {
             const std::lock_guard lock(monitorRoutingMutex);
             auto renderer = std::move(renderers[monitor_index]);
@@ -2411,6 +2442,17 @@ MainWindow::keyPressEvent(QKeyEvent *event)
     }
 
     event->accept();
+}
+
+RendererStack *
+MainWindow::inputRendererForCapture() const
+{
+    for (size_t i = 1; i < renderers.size(); i++) {
+        const auto &renderer = renderers[i];
+        if (renderer && renderer->isVisible() && renderer->acceptsGuestInput() && renderer->isActiveWindow())
+            return renderer.get();
+    }
+    return ui->stackedWidget;
 }
 
 bool
