@@ -99,6 +99,8 @@
 #define NM_BLT_XY_Y_DEC       0x00000011u
 /* The other coordinate copy encoding seen: FIFO and skip-mapping bits set. */
 #define NM_BLT_SCREEN_COPY  0x8b000000u
+/* Driver-derived: XFree86 3.3 expands host monochrome data in the same form. */
+#define NM_BLT_HOST_MONO    0x8a0000c0u
 #define NM_BLT_DATA         0x100000u
 
 /* GRb0: overlay control. */
@@ -619,8 +621,9 @@ neomagic_blt(neomagic_t *dev)
     int reverse_x = windows_ddraw_reverse || windows_copy || (screen_copy && (directions & NM_BLT_XY_X_DEC));
     int reverse_y = windows_ddraw_reverse || windows_copy || (screen_copy && (directions & NM_BLT_XY_Y_DEC));
     int transfer  = windows_ddraw_transfer || (operation & ~NM_BLT_ROP_MASK) == (NM_BLT_WINDOWS_TRANSFER & ~(NM_BLT_DEPTH_WIDTH_MASK | NM_BLT_ROP_MASK));
-    int mono      = neomagic_xy_operation(control & ~(NM_BLT_SOURCE_TRANS | NM_BLT_CLIP | NM_BLT_SRC_XY),
-                                          NM_BLT_XY_HOST_MONO);
+    uint32_t mono_operation = control & ~(NM_BLT_SOURCE_TRANS | NM_BLT_CLIP | NM_BLT_SRC_XY);
+    int      mono           = neomagic_xy_operation(mono_operation, NM_BLT_XY_HOST_MONO)
+        || neomagic_xy_operation(mono_operation, NM_BLT_HOST_MONO);
     /* Physical 380D, 8bpp: each row of the stream starts on the next byte. */
     int      linear_host_mono = neomagic_linear_operation(control & ~NM_BLT_SOURCE_TRANS, NM_BLT_LINEAR_HOST_MONO);
     int      vram_mono        = linear_mono || (operation & ~(NM_BLT_ROP_MASK | NM_BLT_SOURCE_TRANS)) == (NM_BLT_WINDOWS_VRAM_MONO & ~NM_BLT_DEPTH_WIDTH_MASK);
@@ -1148,6 +1151,8 @@ neomagic_in(uint16_t addr, void *priv)
     if (((addr & 0xfff0) == 0x3b0 || (addr & 0xfff0) == 0x3d0) && !(svga->miscout & 1))
         addr ^= 0x60;
 
+    if (addr == 0x3c5 && svga->seqaddr > 4)
+        return 0x00;
     if (addr == 0x3c2) {
         /*
          * Monitor sense for an attached colour monitor. The IBM VBIOS needs
@@ -1190,10 +1195,11 @@ neomagic_in(uint16_t addr, void *priv)
         if (svga->crtcreg == 0x1a && dev->gr[9] == 0x26)
             return 0x43;
         /*
-         * Panel ID straps on bits 2-0 while GR17 bit 3 is set: the IBM VBIOS
-         * reads them when the system BIOS does not answer INT 15h 5F40h.
+         * Panel ID straps on bits 2-0: the IBM VBIOS reads them when the
+         * system BIOS does not answer INT 15h 5F40h. It sets GR17 bit 3
+         * first, but a physical 380D returns them with the bit clear too.
          */
-        if (svga->crtcreg == 0x2e && dev->gr[9] == 0x26 && (dev->gr[0x17] & 0x08))
+        if (svga->crtcreg == 0x2e && dev->gr[9] == 0x26)
             return (svga->crtc[0x2e] & ~0x07) | dev->panel_id;
         /*
          * Bit 1: the panel power-down sequence has finished. The IBM VBIOS
@@ -1215,6 +1221,15 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
 
     if (((addr & 0xfff0) == 0x3b0 || (addr & 0xfff0) == 0x3d0) && !(svga->miscout & 1))
         addr ^= 0x60;
+
+    /*
+     * Only the VGA sequencer registers exist. A physical 380D reads SR05h-1Fh
+     * as zero and SR06h ignores writes, locked or not; the other writes are
+     * inferred to be ignored too. XFree86 3.3 takes a readable SR06h for a
+     * Cirrus chip.
+     */
+    if (addr == 0x3c5 && svga->seqaddr > 4)
+        return;
 
     if (addr == 0x3cf && svga->gdcaddr >= 9) {
         uint8_t index = svga->gdcaddr;
@@ -1499,13 +1514,16 @@ static const device_config_t neomagic_config[] = {
                       .size          = 0xa000,
                       .files         = { NM2093_CFM31_ROM } },
           { .files_no = 0 } } },
-    /* Panel ID straps; the names are those in the IBM VBIOS panel table. */
+    /*
+     * Panel ID straps; the names are those in the IBM VBIOS panel table. The
+     * default is the ID measured on the ThinkPad 380D.
+     */
     {
         .name           = "panel",
         .description    = "Panel ID",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = 0,
+        .default_int    = 6,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {

@@ -101,7 +101,7 @@ def main():
                         help="Leave VBIOS unconfigured to test automatic selection")
     parser.add_argument("--work-dir", type=Path, help="Parent for small temporary test files")
     parser.add_argument("--panel", type=int, choices=range(8),
-                        help="Panel ID strap to configure (default: leave unconfigured, ID 0)")
+                        help="Panel ID strap to configure (default: leave unconfigured, ID 6)")
     parser.add_argument("--transfer-stream", type=Path, help="Optional observed 48x18 RGB565 transfer data")
     parser.add_argument("--invalid-blit", choices=("control", "bounds", "windows-bounds", "source-bounds", "reverse-underflow",
         "pattern-bounds", "pattern-overlap", "pattern-pitch",
@@ -629,15 +629,16 @@ fdd_02_type = none
                 out("0x3ce", "0x2609")
                 # Panel width in GR20 bits 4:3, as the VBIOS chose it from the
                 # panel ID (IBM: CR2E straps; Panasonic: always ID 6).
-                panel = args.panel or 0
+                panel = 6 if args.panel is None else args.panel
                 panel_id = panel if args.video_bios == "380d" else 6
                 expected_width = {0: 2, 1: 2, 4: 0, 5: 0}.get(panel_id, 1)
                 assert (read_gr(0x20) >> 3) & 3 == expected_width, hex(read_gr(0x20))
-                # The straps read on CR2E bits 2:0 only while GR17 bit 3 is set.
+                # The straps read on CR2E bits 2:0 with GR17 bit 3 set or clear (380D).
                 gr17 = read_gr(0x17)
-                out("0x3ce", f"0x{gr17 | 0x08:02x}17")
-                assert read_cr(0x2e) & 7 == panel
-                out("0x3ce", f"0x{gr17 & ~0x08 & 0xff:02x}17")
+                for value in (gr17 | 0x08, gr17 & ~0x08 & 0xff):
+                    out("0x3ce", f"0x{value:02x}17")
+                    assert read_cr(0x2e) & 7 == panel
+                out("0x3ce", f"0x{gr17:02x}17")
                 # Panel power-down status (CR25 bit 1) follows GR1C bit 3.
                 gr1c = read_gr(0x1c)
                 out("0x3ce", f"0x{gr1c | 0x08:02x}1c")
@@ -1058,6 +1059,14 @@ fdd_02_type = none
                 request(f"pciw {pci} 0x10 000000d0")
                 out("0x3ce", "0x2609")
                 out("0x3ce", "0xc011")
+
+                # Physical 380D: SR06 ignores writes, locked or not (not a Cirrus chip).
+                for lock in ("0x0009", "0x2609"):
+                    out("0x3ce", lock)
+                    for index in (0x06, 0x05, 0x1f):
+                        out("0x3c4", f"{0x1200 | index:#06x}")
+                        request(f"iow 0x3c4 1 {index}")
+                        assert request("ior 0x3c5 1")["values"][0] == 0
 
                 # The physical GR45 capture follows byte 1 of these MMIO control writes.
                 mmio_write(4, 0x620c0d08, 4)
@@ -2673,6 +2682,31 @@ fdd_02_type = none
                     mmio_write(0x2c, (400 << 16) | 41, 4)
                     mmio_write(0x30, (1 << 16) | 2, 4)
                     assert request(f"memr {rop_line:#x} 8")["data"] == struct.pack("<4H", *expected).hex()
+                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+
+                # XFree86 3.3 host monochrome: transparent with XOR, then opaque.
+                mono_rows = [0xd0000000 + ((410 + row) * 800 + 40) * 2 for row in range(2)]
+                mono_bits = bytes((0xa0, 0x40, 0x01, 0x00))
+                for control, rop, transparent in ((0x8a060ec4, 6, True), (0x8a0c0ec0, 12, False)):
+                    for address in mono_rows:
+                        request(f"memw {address:#x} {struct.pack('<11H', *([0x1234] * 11)).hex()}")
+                    mmio_write(4, control, 4)
+                    mmio_write(0x0c, 0x0f0f, 2)
+                    mmio_write(0x10, 0x5555, 2)
+                    mmio_write(0x20, 0, 4)
+                    mmio_write(0x2c, (410 << 16) | 40, 4)
+                    mmio_write(0x30, (2 << 16) | 10, 4)
+                    mmio_write(0x100000, int.from_bytes(mono_bits, "little"), 4)
+                    for row, address in enumerate(mono_rows):
+                        expected = []
+                        for col in range(10):
+                            bit = mono_bits[row * 2 + col // 8] & (0x80 >> (col & 7))
+                            if rop == 6:
+                                expected.append(0x1234 ^ 0x0f0f if bit else 0x1234)
+                            else:
+                                expected.append(0x0f0f if bit else 0x5555)
+                        expected.append(0x1234)
+                        assert request(f"memr {address:#x} 22")["data"] == struct.pack("<11H", *expected).hex()
                     assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
 
                 # X.Org's NM2093 overlapping screen copies in both directions.
