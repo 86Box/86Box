@@ -65,7 +65,7 @@
 #define NM_BLT_DST                      0x2c
 #define NM_BLT_EXTENT                   0x30
 #define NM_BLT_DEPTH_WIDTH_MASK         0x00001f00u
-#define NM_BLT_SOLID_COPY               0x8b0c0008u
+#define NM_BLT_SOLID_FILL               0x8b000008u
 #define NM_BLT_LINEAR_FILL              0x60000008u
 #define NM_BLT_LINEAR_COPY              0x60000000u
 #define NM_BLT_LINEAR_REVERSE           0x60000013u
@@ -602,7 +602,9 @@ neomagic_blt(neomagic_t *dev)
     int windows_ddraw_key_transfer = windows_ddraw_transfer && (control & NM_BLT_SOURCE_TRANS);
     /* A solid fill reads no source, so its addressing mode does not matter. */
     int coordinate_fill     = neomagic_xy_operation(control & ~NM_BLT_SRC_XY, NM_BLT_XY_FILL);
-    int fill                = operation == NM_BLT_SOLID_COPY || coordinate_fill || linear_fill;
+    /* Driver-derived: the X.Org driver fills with this form using any ROP. */
+    int solid_fill          = neomagic_xy_operation(control, NM_BLT_SOLID_FILL);
+    int fill                = solid_fill || coordinate_fill || linear_fill;
     int windows_copy        = neomagic_xy_operation(control, NM_BLT_XY_REVERSE_COPY);
     int windows_forward     = neomagic_xy_operation(control, NM_BLT_XY_COPY);
     int windows_uses_source = (windows_copy || windows_forward) && ((rop ^ (rop >> 2)) & 3);
@@ -812,7 +814,7 @@ neomagic_blt(neomagic_t *dev)
                     uint32_t destination = svga->vram[offset] | (bytes == 2 ? (uint32_t) svga->vram[offset + 1] << 8 : 0);
                     value                = neomagic_rop(rop, value, destination);
                 }
-            } else if (coordinate_fill && rop != 0x0c) {
+            } else if (rop != 0x0c) {
                 uint32_t destination = svga->vram[offset] | (bytes == 2 ? (uint32_t) svga->vram[offset + 1] << 8 : 0);
                 value                = neomagic_rop(rop, value, destination);
             }

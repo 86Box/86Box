@@ -2662,6 +2662,19 @@ fdd_02_type = none
                 mmio_write(0x30, (1 << 16) | 1, 4)
                 assert request("memr 0xd011fffe 3")["data"] == "3412ff"
 
+                # The same fill takes any ROP; X.Org sends GXxor and GXclear.
+                rop_line = 0xd0000000 + (400 * 800 + 40) * 2
+                seed = [0x1234, 0x5678, 0x9abc, 0xdef0]
+                request(f"memw {rop_line:#x} {struct.pack('<4H', *seed).hex()}")
+                for control, expected in ((0x8b060e08, [seed[0], seed[1] ^ 0x0f0f, seed[2] ^ 0x0f0f, seed[3]]),
+                                          (0x8b000e08, [seed[0], 0, 0, seed[3]])):
+                    mmio_write(4, control, 4)
+                    mmio_write(0x0c, 0x0f0f, 2)
+                    mmio_write(0x2c, (400 << 16) | 41, 4)
+                    mmio_write(0x30, (1 << 16) | 2, 4)
+                    assert request(f"memr {rop_line:#x} 8")["data"] == struct.pack("<4H", *expected).hex()
+                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+
                 # X.Org's NM2093 overlapping screen copies in both directions.
                 copy_line = 0xd0000000 + 30 * 800 + 50
                 request(f"memw {copy_line:#x} 0102030405060708")
