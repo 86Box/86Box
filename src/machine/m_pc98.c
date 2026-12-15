@@ -4724,6 +4724,13 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
 
+    /* A DA with the DA-35 interface but no drive reads C9h in DOS.
+     * The DA ITF (F800:185B) tests active-low internal SASI (bit 5)
+     * and SCSI (bit 6) presence. We emulate neither internal interface,
+     * so set bit 5 too. C-Bus cards do not change these signals. */
+    if (d->model == PC98_MODEL_DA)
+        return 0xe9;
+
     /* BX4: bits 5 and 6 are active-low drive presence for the two IDE banks
      * (0432h).  ITF F800:19DF turns them into the IDE BIOS's drive bitmap
      * (bit 5 -> bit 0, bank 0's master; bit 6 -> bit 2, bank 1's master) and
@@ -4805,7 +4812,7 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xcc, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
     io_sethandler(0x04be, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
 
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA)) {
         io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
         if (d->model == PC98_MODEL_BX4)
             io_sethandler(0xf1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);

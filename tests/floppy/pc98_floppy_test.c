@@ -323,6 +323,11 @@ pc98_26k_set_internal_bios(int enable)
     (void) enable;
 }
 void
+pc9801_video_memsw_commit(void *priv)
+{
+    (void) priv;
+}
+void
 pc9801_video_set_display_freq(void *priv, uint8_t freq)
 {
     (void) priv;
@@ -1931,9 +1936,15 @@ test_ready_change_attention(void)
 }
 
 static void
-test_model_a20_ports(void)
+test_model_cpu_ports(void)
 {
     pc98_mb_t b = { 0 };
+
+    b.model = PC98_MODEL_DA;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9); /* No internal SASI or SCSI. */
+    b.model = PC98_MODEL_AP2;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x40);
+
     for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
@@ -2138,7 +2149,7 @@ main(void)
     test_ready_change_attention();
     test_rtc_reset();
     test_dma_address_gate();
-    test_model_a20_ports();
+    test_model_cpu_ports();
     test_kbd_commands();
     test_bx4_reset_latches();
     test_bx4_sdip();
