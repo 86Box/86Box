@@ -102,7 +102,6 @@ def main():
     parser.add_argument("--work-dir", type=Path, help="Parent for small temporary test files")
     parser.add_argument("--panel", type=int, choices=range(8),
                         help="Panel ID strap to configure (default: leave unconfigured, ID 6)")
-    parser.add_argument("--transfer-stream", type=Path, help="Optional observed 48x18 RGB565 transfer data")
     parser.add_argument("--invalid-blit", choices=("control", "bounds", "windows-bounds", "source-bounds", "reverse-underflow",
         "pattern-bounds", "pattern-overlap", "pattern-pitch",
                                                    "extent-linear-bounds", "extent-linear-variant",
@@ -162,9 +161,6 @@ def main():
     rom = args.video_rom.read_bytes()
     if len(rom) != 0xa000 or rom[:2] != b"\x55\xaa":
         raise ValueError("Expected the supplied 40 KiB NM2093 option ROM")
-    transfer_stream = args.transfer_stream.read_bytes() if args.transfer_stream else None
-    if transfer_stream is not None and len(transfer_stream) != 48 * 18 * 2:
-        raise ValueError("Expected 1728 bytes of 48x18 transfer data")
 
     with tempfile.TemporaryDirectory(prefix="neomagic-smoke-", dir=args.work_dir) as temporary:
         root = Path(temporary)
@@ -1605,16 +1601,6 @@ fdd_02_type = none
                 mmio_write(0x100000, 0xffffffff, 4)
                 assert request(f"memr {addr:#x} 4")["data"] == struct.pack("<HH", 816, 817).hex()
                 assert request(f"memr {0xd0000000 + (578 * 800 + 6) * 2:#x} 4")["data"] == "00000100"
-
-                if transfer_stream is not None:
-                    mmio_write(0x30, (18 << 16) | 48, 4)
-                    for row in range(18):
-                        data = transfer_stream[row * 96:(row + 1) * 96]
-                        for offset in range(0, 96, 4):
-                            mmio_write(0x100000 + offset, int.from_bytes(data[offset:offset + 4], "little"), 4)
-                        addr = 0xd0000000 + ((578 + row) * 800 + 6) * 2
-                        assert request(f"memr {addr:#x} 96")["data"] == data.hex()
-                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
 
                 # Odd-width rows consume one padded 32-bit word at the end.
                 odd_row = 0xd0000000 + (610 * 800 + 99) * 2

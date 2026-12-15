@@ -83,7 +83,6 @@
 #define NM_BLT_DST_XY                   0x02000000u
 #define NM_BLT_CLIP                     0x04000000u
 #define NM_BLT_SOURCE_TRANS             0x00000004u
-#define NM_BLT_FILL_PAT                 0x00000020u
 #define NM_BLT_SRC_MONO                 0x00000040u
 #define NM_BLT_LINEAR_PATTERN           0x60000020u
 /* Coordinate operations, without their ROP, depth and width fields. */
