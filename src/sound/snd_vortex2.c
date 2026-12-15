@@ -1426,17 +1426,13 @@ vortex2_init(UNUSED(const device_t *info))
     dev->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(dev->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
     mpu401_irq_attach(dev->mpu, legacy_mpu_irq, legacy_mpu_irq_pending, dev);
-    /* The game port can be left off: Windows' legacy detection finds any
-       port answering at 0x201 and adds its own "Gameport Joystick" entry,
-       which then holds the address the Vortex's Gameport Interface asks
-       for. Off, nothing answers there and the card's legacy byte reads as
-       an empty port. */
+    /* The game port is part of the card: it answers only where the legacy
+       decode puts it (legacy_remap()). It can be left off; then nothing
+       answers there and the card's legacy byte reads as an empty port. */
     timer_add(&dev->fm_timer[0], fm_timer1, dev, 0);
     timer_add(&dev->fm_timer[1], fm_timer2, dev, 0);
-    if (device_get_config_int("gameport")) {
-        dev->gameport = gameport_add(&gameport_device);
-        gameport_remap(dev->gameport, 0);
-    }
+    if (device_get_config_int("gameport"))
+        dev->gameport = gameport_add(&gameport_pnp_device);
 
     vortex2_speed_changed(dev);
     timer_add(&dev->block_timer, vortex2_block, dev, 1);
