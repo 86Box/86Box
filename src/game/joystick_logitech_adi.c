@@ -107,6 +107,8 @@ typedef struct adi_data {
     uint8_t            marker_pending[2];
     uint8_t            digital_mode;
     uint8_t            has_last_write;
+
+    uint8_t gp; /* the game port it is on */
 } adi_data;
 
 static const adi_profile adi_profiles[] = {
@@ -173,10 +175,11 @@ adi_reset_timer_over(void *priv)
 }
 
 static void *
-adi_init_profile(const adi_profile *profile)
+adi_init_profile(uint8_t gp, const adi_profile *profile)
 {
     adi_data *adi = (adi_data *) calloc(1, sizeof(adi_data));
 
+    adi->gp = gp;
     adi->profile = profile;
     timer_add(&adi->interval_timer, adi_interval_timer_over, adi, 0);
     timer_add(&adi->packet_timer, adi_packet_timer_over, adi, 0);
@@ -186,58 +189,58 @@ adi_init_profile(const adi_profile *profile)
 }
 
 static void *
-adi_init_wingman(void)
+adi_init_wingman(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_WINGMAN]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_WINGMAN]);
 }
 
 
 static void *
-adi_init_extreme_3d(void)
+adi_init_extreme_3d(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_EXTREME_3D]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_EXTREME_3D]);
 }
 
 static void *
-adi_init_gamepad(void)
+adi_init_gamepad(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_GAMEPAD]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_GAMEPAD]);
 }
 
 static void *
-adi_init_gamepad_extreme(void)
+adi_init_gamepad_extreme(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_GAMEPAD_EXTREME]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_GAMEPAD_EXTREME]);
 }
 
 static void *
-adi_init_thunderpad(void)
+adi_init_thunderpad(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_THUNDERPAD]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_THUNDERPAD]);
 }
 
 static void *
-adi_init_sidecar(void)
+adi_init_sidecar(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_SIDECAR]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_SIDECAR]);
 }
 
 static void *
-adi_init_cyberman_2(void)
+adi_init_cyberman_2(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_CYBERMAN_2]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_CYBERMAN_2]);
 }
 
 static void *
-adi_init_interceptor(void)
+adi_init_interceptor(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_INTERCEPTOR]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_INTERCEPTOR]);
 }
 
 static void *
-adi_init_formula(void)
+adi_init_formula(uint8_t gp)
 {
-    return adi_init_profile(&adi_profiles[ADI_PROFILE_FORMULA]);
+    return adi_init_profile(gp, &adi_profiles[ADI_PROFILE_FORMULA]);
 }
 
 static void
@@ -251,18 +254,12 @@ adi_close(void *priv)
     free(adi);
 }
 
-static int
-adi_has_input(uint8_t joystick)
-{
-    return JOYSTICK_PRESENT(0, joystick);
-}
-
 static uint8_t
 adi_read(void *priv)
 {
     adi_data *adi = (adi_data *) priv;
 
-    if (!adi_has_input(0) && !adi_has_input(1))
+    if (!JOYSTICK_PRESENT(adi->gp, 0) && !JOYSTICK_PRESENT(adi->gp, 1))
         return 0xff;
 
     if (adi->digital_mode)
@@ -270,11 +267,11 @@ adi_read(void *priv)
 
     uint8_t result = 0xf0;
     for (uint8_t joystick = 0; joystick < 2; joystick++) {
-        if (!adi_has_input(joystick))
+        if (!JOYSTICK_PRESENT(adi->gp, joystick))
             continue;
 
         for (uint8_t button = 0; button < 2; button++) {
-            if (joystick_state[0][joystick].button[button])
+            if (joystick_state[adi->gp][joystick].button[button])
                 result &= (uint8_t) ~(0x10 << (joystick * 2 + button));
         }
     }
@@ -287,7 +284,7 @@ adi_read_axis(void *priv, int axis)
 {
     adi_data *adi = (adi_data *) priv;
 
-    if ((axis < 0) || (axis >= 4) || !adi_has_input(axis / 2))
+    if ((axis < 0) || (axis >= 4) || !JOYSTICK_PRESENT(adi->gp,axis / 2))
         return AXIS_NOT_PRESENT;
 
     /* The bus driver waits for an axis line to rise after the trigger write
@@ -295,7 +292,7 @@ adi_read_axis(void *priv, int axis)
     if (adi->digital_mode)
         return 0;
 
-    return joystick_state[0][axis / 2].axis[axis % 2];
+    return joystick_state[adi->gp][axis / 2].axis[axis % 2];
 }
 
 static void
@@ -364,7 +361,7 @@ static uint8_t
 adi_build_packet(adi_data *adi, uint8_t joystick, int send_id, uint128_t *packet)
 {
     const adi_profile *profile    = adi->profile;
-    const joystick_state_t *state = &joystick_state[0][joystick];
+    const joystick_state_t *state = &joystick_state[adi->gp][joystick];
     uint8_t packet_bits           = 0;
 
     *packet = 0;
@@ -436,8 +433,8 @@ adi_queue_lane(adi_data *adi, uint8_t lane, uint128_t packet, uint8_t first_bit,
 static void
 adi_start_packets(adi_data *adi, int send_id)
 {
-    const int first_present  = adi_has_input(0);
-    const int second_present = adi_has_input(1);
+    const int first_present  = JOYSTICK_PRESENT(adi->gp, 0);
+    const int second_present = JOYSTICK_PRESENT(adi->gp, 1);
 
     memset(adi->packet_bits, 0, sizeof(adi->packet_bits));
     memset(adi->start_ticks, 0, sizeof(adi->start_ticks));

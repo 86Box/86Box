@@ -98,6 +98,8 @@ typedef struct grip_data {
     uint8_t     chunk[MAX_JOYSTICKS];
     uint8_t     delimiter[MAX_JOYSTICKS];
     uint8_t     started[MAX_JOYSTICKS];
+
+    uint8_t gp; /* the game port it is on */
 } grip_data;
 
 static int
@@ -241,7 +243,7 @@ grip_make_xt_chunk(const joystick_state_t *state, grip_mode_t mode, int chunk)
 static void
 grip_prepare_frame(grip_data *grip, int slot)
 {
-    const joystick_state_t *state = &joystick_state[0][slot];
+    const joystick_state_t *state = &joystick_state[grip->gp][slot];
 
     if (grip->mode == GRIP_MODE_GPP) {
         grip->frame[slot][0] = grip_gpp_data(state);
@@ -253,11 +255,12 @@ grip_prepare_frame(grip_data *grip, int slot)
 }
 
 static void *
-grip_init_mode(grip_mode_t mode)
+grip_init_mode(uint8_t gp, grip_mode_t mode)
 {
     grip_data *grip = calloc(1, sizeof(*grip));
 
     if (grip) {
+        grip->gp       = gp;
         grip->mode     = mode;
         grip->last_tsc = tsc;
     }
@@ -266,33 +269,33 @@ grip_init_mode(grip_mode_t mode)
 }
 
 static void *
-grip_init_gpp(void)
+grip_init_gpp(uint8_t gp)
 {
-    return grip_init_mode(GRIP_MODE_GPP);
+    return grip_init_mode(gp,GRIP_MODE_GPP);
 }
 
 static void *
-grip_init_bd(void)
+grip_init_bd(uint8_t gp)
 {
-    return grip_init_mode(GRIP_MODE_BD);
+    return grip_init_mode(gp, GRIP_MODE_BD);
 }
 
 static void *
-grip_init_xt(void)
+grip_init_xt(uint8_t gp)
 {
-    return grip_init_mode(GRIP_MODE_XT);
+    return grip_init_mode(gp, GRIP_MODE_XT);
 }
 
 static void *
-grip_init_dc(void)
+grip_init_dc(uint8_t gp)
 {
-    return grip_init_mode(GRIP_MODE_DC);
+    return grip_init_mode(gp, GRIP_MODE_DC);
 }
 
 static void *
-grip_init_pp(void)
+grip_init_pp(uint8_t gp)
 {
-    return grip_init_mode(GRIP_MODE_PP);
+    return grip_init_mode(gp, GRIP_MODE_PP);
 }
 
 static void
@@ -368,7 +371,7 @@ grip_clock(grip_data *grip)
     for (int slot = 0; slot < joystick_gravis_gamepad_pro.max_joysticks; slot++) {
         uint64_t left = edges;
 
-        if (!JOYSTICK_PRESENT(0, slot)) {
+        if (!JOYSTICK_PRESENT(grip->gp, slot)) {
             grip->started[slot] = 0;
             continue;
         }
@@ -431,10 +434,12 @@ grip_read_axis(UNUSED(void *priv), UNUSED(int axis))
 static int
 grip_read_axis_rudder(UNUSED(void *priv), int axis)
 {
-    if ((axis != 2) || !JOYSTICK_PRESENT(0, 0))
+    grip_data *grip = priv;
+
+    if ((axis != 2) || !JOYSTICK_PRESENT(grip->gp, 0))
         return AXIS_NOT_PRESENT;
 
-    return joystick_state[0][0].axis[2];
+    return joystick_state[grip->gp][0].axis[2];
 }
 
 static void

@@ -21,7 +21,7 @@
  *          Copyright 2017-2019 Fred N. van Kempen.
  *          Copyright 2018-2019 David Hrdlička.
  *          Copyright 2021      Andreas J. Reichel.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  *          Copyright 2026      Marcos Alves.
  *
  * NOTE:    Forcing config files to be in Unicode encoding breaks

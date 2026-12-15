@@ -14,7 +14,7 @@
  *
  *          Copyright 2016-2018 Miran Grca.
  *          Copyright 2008-2018 Sarah Walker.
- *          Copyright 2021-2025 Jasmine IWanek.
+ *          Copyright 2021-2026 Jasmine IWanek.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -47,9 +47,10 @@
 #include <86box/joystick.h>
 
 static int
-tm_fcs_read_axis(UNUSED(void *priv), int axis)
+tm_fcs_read_axis(void *priv, int axis)
 {
-    uint8_t gp= 0;
+    joy_std_data *joy = (joy_std_data *) priv;
+    uint8_t gp  = joy->gp;
 
     if (!JOYSTICK_PRESENT(gp, 0))
         return AXIS_NOT_PRESENT;
@@ -78,9 +79,10 @@ tm_fcs_read_axis(UNUSED(void *priv), int axis)
 }
 
 static int
-tm_fcs_rcs_read_axis(UNUSED(void *priv), int axis)
+tm_fcs_rcs_read_axis(void *priv, int axis)
 {
-    uint8_t gp = 0;
+    joy_std_data *joy = (joy_std_data *) priv;
+    uint8_t gp = joy->gp;
 
     if (!JOYSTICK_PRESENT(gp, 0))
         return AXIS_NOT_PRESENT;

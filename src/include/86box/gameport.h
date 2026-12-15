@@ -57,7 +57,7 @@ typedef struct joystick_t {
     const char *name;
     const char *internal_name;
 
-    void   *(*init)(void);
+    void   *(*init)(uint8_t gp);
     void    (*close)(void *priv);
     uint8_t (*read)(void *priv);
     void    (*write)(void *priv);

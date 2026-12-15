@@ -73,12 +73,14 @@ typedef struct cobra_data {
     uint64_t     last_tsc;
     int          groups;
     int          buttons;
+
+    uint8_t gp; /* the game port it is on */
 } cobra_data;
 
 static uint32_t
 cobra_pad_data(const cobra_data *cobra, int slot)
 {
-    const joystick_state_t *state = &joystick_state[0][slot];
+    const joystick_state_t *state = &joystick_state[cobra->gp][slot];
     uint32_t                data  = 0;
 
     if (state->axis[0] < -16384)
@@ -115,7 +117,7 @@ cobra_build_frame(cobra_data *cobra, int index)
 
     pair->pos = 0;
 
-    if (!JOYSTICK_PRESENT(0, index)) {
+    if (!JOYSTICK_PRESENT(cobra->gp, index)) {
         pair->length = 0;
         pair->lines  = 3;
         return;
@@ -167,11 +169,12 @@ cobra_clock(cobra_data *cobra)
 }
 
 static void *
-cobra_init_model(int groups, int buttons)
+cobra_init_model(uint8_t gp, int groups, int buttons)
 {
     cobra_data *cobra = calloc(1, sizeof(*cobra));
 
     if (cobra) {
+        cobra->gp       = gp;
         cobra->groups   = groups;
         cobra->buttons  = buttons;
         cobra->last_tsc = tsc;
@@ -184,15 +187,15 @@ cobra_init_model(int groups, int buttons)
 }
 
 static void *
-cobra_init_gamepad(void)
+cobra_init_gamepad(uint8_t gp)
 {
-    return cobra_init_model(COBRA_GROUPS_I, 10);
+    return cobra_init_model(gp, COBRA_GROUPS_I, 10);
 }
 
 static void *
-cobra_init_cobra(void)
+cobra_init_cobra(uint8_t gp)
 {
-    return cobra_init_model(COBRA_GROUPS_II, 12);
+    return cobra_init_model(gp,COBRA_GROUPS_II, 12);
 }
 
 static void

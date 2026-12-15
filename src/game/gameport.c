@@ -369,7 +369,7 @@ gameport_update_joystick_type(uint8_t gp)
     if (joystick_instance[gp]) {
         joystick_instance[gp]->intf->close(joystick_instance[gp]->dat);
         joystick_instance[gp]->intf = joysticks[joystick_type[gp]].joystick;
-        joystick_instance[gp]->dat  = joystick_instance[gp]->intf->init();
+        joystick_instance[gp]->dat  = joystick_instance[gp]->intf->init(0); // TODO: gameport instance ID
     }
 }
 
@@ -524,7 +524,7 @@ gameport_init(const device_t *info)
         }
 
         joystick_instance[joy_insn]->intf = joysticks[joystick_type[joy_insn]].joystick;
-        joystick_instance[joy_insn]->dat  = joystick_instance[joy_insn]->intf->init();
+        joystick_instance[joy_insn]->dat  = joystick_instance[joy_insn]->intf->init(0); // TODO: gameport instance ID
     }
 
     dev->joystick = joystick_instance[joy_insn];
@@ -587,6 +587,12 @@ tmacm_init(UNUSED(const device_t *info))
     }
 
     return dev;
+}
+
+static void
+tmacm_close(void *priv)
+{
+    free(priv);
 }
 
 static void
@@ -813,7 +819,7 @@ const device_t gameport_tm_acm_device = {
     .flags         = DEVICE_ISA,
     .local         = 0,
     .init          = tmacm_init,
-    .close         = NULL,
+    .close         = tmacm_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,
