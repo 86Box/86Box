@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 05:11+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -938,7 +938,7 @@ msgid "Add &existing…"
 msgstr "加入既有(&E)…"
 
 msgid "&Add…"
-msgstr "新增 (&A)…"
+msgstr "新增(&A)…"
 
 msgid "&Remove"
 msgstr "移除(&R)"
