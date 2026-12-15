@@ -778,7 +778,7 @@ athena_recalctimings(svga_t *svga)
         svga->char_width     = 8;
         svga->dots_per_clock = 8;
         svga->hdisp          = (svga->crtc[1] + 1) << 3;
-        svga->hdisp_time     = svga->hdisp;
+        svga->hdisp_time     = svga->crtc[1] + 1; /* In character clocks, like htotal. */
         /* The video delay (CRTC_CTRL) shifts blanking relative to the
            display enable: SXCI starts blanking one character before the
            end of the display, which still shows the full width. */
