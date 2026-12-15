@@ -529,6 +529,8 @@ load_monitor(ini_section_t section, monitor_settings_t *settings)
                &settings->mon_window_w, &settings->mon_window_h);
         settings->mon_window_maximized = !!ini_section_get_int(section, "window_maximized", 0);
     }
+    /* Whether a window is shown is not part of its remembered geometry. */
+    settings->mon_window_hidden = !!ini_section_get_int(section, "window_hidden", 0);
 }
 
 monitor_settings_t *
@@ -4100,6 +4102,11 @@ save_monitor_section(const char *name, const monitor_settings_t *ms)
         ini_section_delete_var(cat, "window_coordinates");
         ini_section_delete_var(cat, "window_maximized");
     }
+
+    if (ms->mon_window_hidden)
+        ini_section_set_int(cat, "window_hidden", 1);
+    else
+        ini_section_delete_var(cat, "window_hidden");
 
     ini_delete_section_if_empty(config, cat);
 }

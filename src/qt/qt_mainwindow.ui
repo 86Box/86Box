@@ -242,6 +242,12 @@
     </widget>
     <addaction name="menuMain_monitor"/>
     <addaction name="actionShow_non_primary_monitors"/>
+    <widget class="QMenu" name="menuSecondary_monitors">
+     <property name="title">
+      <string>Non-primary monitors</string>
+     </property>
+    </widget>
+    <addaction name="menuSecondary_monitors"/>
     <addaction name="separator"/>
     <addaction name="actionResizable_window"/>
     <addaction name="actionRemember_size_and_position"/>
