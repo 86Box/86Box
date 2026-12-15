@@ -34,6 +34,8 @@ add_library(fdd OBJECT
     fdd_imd.c
     # Japanese D88/D77 sector image container
     fdd_d88.c
+    # T98-Next NFD sector image container
+    fdd_nfd.c
     fdd_img.c
     fdd_kryoflux.c
     fdd_pcjs.c
