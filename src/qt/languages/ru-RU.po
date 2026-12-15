@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 06:26+0000\n"
-"Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
+"PO-Revision-Date: 2026-12-15 04:47+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -1920,7 +1920,7 @@ msgid "Monitor in sleep mode"
 msgstr "Монитор в спящем режиме"
 
 msgid "No signal"
-msgstr ""
+msgstr "Нет сигнала"
 
 msgid "GLSL shaders"
 msgstr "Шейдеры GLSL"
