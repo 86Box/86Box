@@ -396,7 +396,7 @@ exca_mem_remap(exca_t *dev, int s, int w)
     uint32_t       start = (r[0] | ((r[1] & 0x0f) << 8)) << 12;
     uint32_t       stop  = ((r[2] | ((r[3] & 0x0f) << 8)) << 12) | 0xfff;
 
-    if (dev->chip->flags & EXCA_MEM_UPPER) {
+    if (dev->chip->flags & (EXCA_MEM_UPPER | EXCA_MEM_PAGE_REG)) {
         start |= (uint32_t) sock->mem_upper[w] << 24;
         stop |= (uint32_t) sock->mem_upper[w] << 24;
     }
@@ -430,7 +430,7 @@ exca_set_decode(exca_t *dev, int io_on, int mem_on)
 
 /* --- Registers ------------------------------------------------------------ */
 
-static uint8_t
+uint8_t
 exca_reg_read(exca_t *dev, int s, int r)
 {
     const exca_socket_t *sock = &dev->sock[s];
@@ -438,7 +438,7 @@ exca_reg_read(exca_t *dev, int s, int r)
 
     switch (r) {
         case EXCA_IDENT:
-            return dev->chip->ident;
+            return (dev->chip->flags & EXCA_IDENT_RW) ? dev->reg[s][r] : dev->chip->ident;
 
         case EXCA_STATUS:
             /* No card: both card-detect bits clear, no power, not ready. */
@@ -459,6 +459,8 @@ exca_reg_read(exca_t *dev, int s, int r)
             return ret;
 
         case EXCA_CHIP_INFO:
+            if (dev->chip->flags & EXCA_NO_INFO)
+                return dev->reg[s][r];
             ret = (dev->info_toggle ? 0x00 : 0xc0) | dev->chip->chip_info;
             dev->info_toggle ^= 1;
             return ret;
@@ -473,7 +475,7 @@ exca_reg_read(exca_t *dev, int s, int r)
     }
 }
 
-static void
+void
 exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
 {
     if (dev->chip->reg_write)
@@ -481,8 +483,22 @@ exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
 
     switch (r) {
         case EXCA_IDENT:
+            if (dev->chip->flags & EXCA_IDENT_RW)
+                dev->reg[s][r] = val;
+            break;
+
         case EXCA_STATUS:
         case EXCA_CSC:
+            break;
+
+        case EXCA_MEM_PAGE:
+            /* One page byte, A31-A24, for all of the socket's memory windows. */
+            if (dev->chip->flags & EXCA_MEM_PAGE_REG) {
+                dev->reg[s][r] = val;
+                for (int w = 0; w < EXCA_MEMWIN; w++)
+                    dev->sock[s].mem_upper[w] = val;
+                exca_remap_all(dev, s);
+            }
             break;
 
         case EXCA_CHIP_INFO:
@@ -639,6 +655,10 @@ exca_reset(exca_t *dev)
     memset(dev->ext, 0, sizeof(dev->ext));
     dev->index       = 0;
     dev->info_toggle = 0;
+    if (dev->chip->flags & EXCA_IDENT_RW) {
+        for (int s = 0; s < EXCA_SOCKETS; s++)
+            dev->reg[s][EXCA_IDENT] = dev->chip->ident;
+    }
 
     /* Power off, RESET asserted, every window closed, nothing pending. */
     for (int s = 0; s < EXCA_SOCKETS; s++) {

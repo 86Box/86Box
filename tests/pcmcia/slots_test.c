@@ -61,6 +61,7 @@ int         pcmcia_controller_present(void) { return controllers > 0; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
 const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
+const device_t pcic_pci1131_device = { .name = "PCI1131", .internal_name = "pcic_pci1131", .init = controller_init };
 
 uint8_t scsi_get_bus(void) { return 2; }
 mutex_t *thread_create_mutex(void) { return NULL; }

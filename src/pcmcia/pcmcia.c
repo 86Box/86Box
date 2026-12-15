@@ -77,6 +77,7 @@ extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
+extern const device_t pcic_pci1131_device;
 
 int pcmcia_controller_type;
 
@@ -87,6 +88,7 @@ static const struct {
     // clang-format off
     { &pcic_pd6722_device, 0 },
     { &pcic_pd6729_device, 1 },
+    { &pcic_pci1131_device, 1 },
     { NULL,                0 }
     // clang-format on
 };

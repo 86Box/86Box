@@ -26,6 +26,18 @@ if(BUILD_TESTING)
     )
     add_test(NAME Pcmcia.pd6729 COMMAND pcmcia_pd6729_tests)
 
+    # The TI PCI1131: two PCI functions, socket registers, legacy ports.
+    add_executable(pcmcia_pci1131_tests
+        pci1131_test.c
+        ../../src/pcmcia/pcic_pci1131.c
+        ../../src/pcmcia/pcic_exca.c
+    )
+    target_include_directories(pcmcia_pci1131_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME Pcmcia.pci1131 COMMAND pcmcia_pci1131_tests)
+
     # The cards' CIS: parsed by Linux cistpl.c's rules, Windows 9x IDs.
     add_executable(pcmcia_cis_tests
         cis_test.c
