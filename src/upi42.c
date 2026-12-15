@@ -718,16 +718,14 @@ upi42_op_CPL_F1(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 static int
 upi42_op_EN_I(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->i              = 1;
-    upi42->skip_timer_inc = 1;
+    upi42->i = 1;
     return 1;
 }
 
 static int
 upi42_op_DIS_I(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->i              = 0;
-    upi42->skip_timer_inc = 1;
+    upi42->i = 0;
     return 1;
 }
 
