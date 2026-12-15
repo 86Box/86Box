@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-25 14:05+0000\n"
+"PO-Revision-Date: 2026-12-15 08:13+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/vi/"
 ">\n"
@@ -191,40 +191,44 @@ msgid "Video input"
 msgstr ""
 
 msgid "Source:"
-msgstr ""
+msgstr "Nguồn:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Chuẩn phát hình:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Kênh tần vô tuyến:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kênh mà bộ dò truyền hình nhận hình vào, tương tự đầu ra của bộ điều chế RF "
+"của theo chuẩn vùng đó, khi chưa thiết lập đài nào."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Tỷ lệ khung hình:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Cách hình ảnh từ các tập tin ảnh, video và luồng phát được chỉnh vừa vào "
+"khung 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Viền đen ngang"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Kéo giãn ra 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Kéo giãn ra 16:9 có viền đen"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Tập tin hình ảnh:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Tập tin video:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL luồng phát:"
 
 msgid "TV stations:"
 msgstr ""
