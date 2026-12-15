@@ -3396,7 +3396,8 @@ rtl8139_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 static void
 rtl8139_mem_update(RTL8139State *s)
 {
-    mem_mapping_disable(s->bar_mem);
+    if (!s->cardbus)
+        mem_mapping_disable(s->bar_mem);
 
 #ifdef USE_256_BYTE_BAR
     s->mem_base = (s->pci_conf[0x15] << 8) | (s->pci_conf[0x16] << 16) |
@@ -3408,6 +3409,9 @@ rtl8139_mem_update(RTL8139State *s)
 
     rtl8139_log("Memory BAR: base %08X, command %02X\n", s->mem_base, s->pci_conf[0x04]);
 
+    /* A CardBus card is reached through its bridge's windows (rtl8139_cb_mem_read). */
+    if (s->cardbus)
+        return;
     if ((s->pci_conf[0x04] & PCI_COMMAND_MEM) && (s->mem_base != 0x00000000))
 #ifdef USE_256_BYTE_BAR
         mem_mapping_set_addr(s->bar_mem, s->mem_base, 256);
@@ -3434,13 +3438,103 @@ rtl8139_io_update(RTL8139State *s)
                          rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
                          priv);
     s->io_mapped = -1;
-    if ((s->pci_conf[0x04] & PCI_COMMAND_IO) && !(base & 0xffff0000)) {
+    if (!s->cardbus && (s->pci_conf[0x04] & PCI_COMMAND_IO) && !(base & 0xffff0000)) {
         io_sethandler(base, 256,
                       rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
                       rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
                       priv);
         s->io_mapped = base;
     }
+}
+
+/*
+ * The CardBus card's decoding of the cycles its bridge forwards from its windows
+ * (pcmcia.h): the I/O register window at IOAR (all 32 bits compared) and the
+ * memory BAR, each while its Command bit is set.  Returns 0 for a cycle the card
+ * does not claim.
+ */
+static int
+rtl8139_cb_io_decode(const RTL8139State *s, uint32_t addr)
+{
+    const uint32_t base = (s->pci_conf[0x11] << 8) | (s->pci_conf[0x12] << 16) | ((uint32_t) s->pci_conf[0x13] << 24);
+
+    return (s->pci_conf[0x04] & PCI_COMMAND_IO) && ((addr & ~0xffu) == base);
+}
+
+static int
+rtl8139_cb_mem_decode(const RTL8139State *s, uint32_t addr)
+{
+#ifdef USE_256_BYTE_BAR
+    const uint32_t size = 256;
+#else
+    const uint32_t size = 4096;
+#endif
+
+    return (s->pci_conf[0x04] & PCI_COMMAND_MEM) && (s->mem_base != 0) && ((addr - s->mem_base) < size);
+}
+
+static int
+rtl8139_cb_io_read(uint32_t addr, int len, uint32_t *val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_io_decode(s, addr))
+        return 0;
+    if (len == 4)
+        *val = rtl8139_io_readl_ioport(addr, s);
+    else if (len == 2)
+        *val = rtl8139_io_readw_ioport(addr, s);
+    else
+        *val = rtl8139_io_readb_ioport(addr, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_io_write(uint32_t addr, int len, uint32_t val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_io_decode(s, addr))
+        return 0;
+    if (len == 4)
+        rtl8139_io_writel_ioport(addr, val, s);
+    else if (len == 2)
+        rtl8139_io_writew_ioport(addr, val, s);
+    else
+        rtl8139_io_writeb_ioport(addr, val, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_mem_read(uint32_t addr, int len, uint32_t *val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_mem_decode(s, addr))
+        return 0;
+    if (len == 4)
+        *val = rtl8139_io_readl_mem(addr, s);
+    else if (len == 2)
+        *val = rtl8139_io_readw_mem(addr, s);
+    else
+        *val = rtl8139_io_readb_mem(addr, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_mem_write(uint32_t addr, int len, uint32_t val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_mem_decode(s, addr))
+        return 0;
+    if (len == 4)
+        rtl8139_io_writel_mem(addr, val, s);
+    else if (len == 2)
+        rtl8139_io_writew_mem(addr, val, s);
+    else
+        rtl8139_io_writeb_mem(addr, val, s);
+    return 1;
 }
 
 static void
@@ -3620,18 +3714,20 @@ nic_init(const device_t *info)
     uint16_t     *eep_data;
     uint32_t      mac;
 
-    s->bar_mem = calloc(1, sizeof(mem_mapping_t));
     s->io_mapped = -1;
-    mem_mapping_add(s->bar_mem, 0, 0,
-                    rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
-                    rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
-                    NULL, MEM_MAPPING_EXTERNAL, s);
-    s->cardbus = (info->local == 2);
-    s->inst    = device_get_instance();
+    s->cardbus   = (info->local == 2);
+    s->inst      = device_get_instance();
     if (s->cardbus)
         s->socket = s->inst - 1; /* a PC Card device is made in its socket's context */
-    else
+    else {
+        /* A CardBus card has no mapping of its own: its bridge forwards to it. */
+        s->bar_mem = calloc(1, sizeof(mem_mapping_t));
+        mem_mapping_add(s->bar_mem, 0, 0,
+                        rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
+                        rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
+                        NULL, MEM_MAPPING_EXTERNAL, s);
         pci_add_card(info->local ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, rtl8139_pci_read, rtl8139_pci_write, s, &s->pci_slot);
+    }
 
     eep_data = (uint16_t *) s->eeprom_data;
 
@@ -3698,6 +3794,10 @@ nic_init(const device_t *info)
             .pci_read = rtl8139_pci_read,
             .pci_write = rtl8139_pci_write,
             .reset    = rtl8139_pci_reset,
+            .io_read  = rtl8139_cb_io_read,
+            .io_write = rtl8139_cb_io_write,
+            .mem_read = rtl8139_cb_mem_read,
+            .mem_write = rtl8139_cb_mem_write,
             .priv     = s,
         };
         cardbus_insert(s->socket, &s->card);
@@ -3715,13 +3815,12 @@ nic_close(void *priv)
         cardbus_insert(s->socket, NULL);
 
     timer_disable(&s->timer);
-    s->pci_conf[0x04] &= ~PCI_COMMAND_IO;
-    rtl8139_io_update(s);
-    mem_mapping_disable(s->bar_mem);
-    /* A memory mapping cannot be taken out of the mapping list (only a machine reset
-       empties it), so a card taken out while the machine runs leaves its mapping, disabled. */
-    if (!s->cardbus)
+    if (!s->cardbus) {
+        s->pci_conf[0x04] &= ~PCI_COMMAND_IO;
+        rtl8139_io_update(s);
+        mem_mapping_disable(s->bar_mem);
         free(s->bar_mem);
+    }
 
     netcard_close(s->nic);
     free(s->cplus_txbuffer);
