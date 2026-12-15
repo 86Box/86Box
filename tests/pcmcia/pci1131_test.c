@@ -58,45 +58,92 @@ device_add(const device_t *d)
     return d->init(d);
 }
 
-/* I/O space: one handler set per port. */
-static struct {
+/* I/O space: handler sets stack on a port as in io.c (reads ANDed, writes to
+   all); removal takes out the set with the same priv. */
+#define PORT_SETS 4
+typedef struct {
     uint8_t (*inb)(uint16_t, void *);
+    uint32_t (*inl)(uint16_t, void *);
     void (*outb)(uint16_t, uint8_t, void *);
+    void (*outl)(uint16_t, uint32_t, void *);
     void *priv;
-} port[0x10000];
+} port_set_t;
+static port_set_t port[0x10000][PORT_SETS];
 
 void
 io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t, void *), UNUSED(uint16_t (*inw)(uint16_t, void *)),
-              UNUSED(uint32_t (*inl)(uint16_t, void *)), void (*outb)(uint16_t, uint8_t, void *),
-              UNUSED(void (*outw)(uint16_t, uint16_t, void *)), UNUSED(void (*outl)(uint16_t, uint32_t, void *)), void *priv)
+              uint32_t (*inl)(uint16_t, void *), void (*outb)(uint16_t, uint8_t, void *),
+              UNUSED(void (*outw)(uint16_t, uint16_t, void *)), void (*outl)(uint16_t, uint32_t, void *), void *priv)
 {
     for (int i = 0; i < size; i++) {
-        port[base + i].inb  = inb;
-        port[base + i].outb = outb;
-        port[base + i].priv = priv;
+        for (int k = 0; k < PORT_SETS; k++) {
+            port_set_t *h = &port[(uint16_t) (base + i)][k];
+
+            if (!h->priv) {
+                *h = (port_set_t) { inb, inl, outb, outl, priv };
+                break;
+            }
+        }
     }
 }
 
 void
 io_removehandler(uint16_t base, uint16_t size, UNUSED(uint8_t (*inb)(uint16_t, void *)), UNUSED(uint16_t (*inw)(uint16_t, void *)),
                  UNUSED(uint32_t (*inl)(uint16_t, void *)), UNUSED(void (*outb)(uint16_t, uint8_t, void *)),
-                 UNUSED(void (*outw)(uint16_t, uint16_t, void *)), UNUSED(void (*outl)(uint16_t, uint32_t, void *)), UNUSED(void *priv))
+                 UNUSED(void (*outw)(uint16_t, uint16_t, void *)), UNUSED(void (*outl)(uint16_t, uint32_t, void *)), void *priv)
 {
     for (int i = 0; i < size; i++)
-        memset(&port[base + i], 0, sizeof(port[0]));
+        for (int k = 0; k < PORT_SETS; k++)
+            if (port[(uint16_t) (base + i)][k].priv == priv)
+                memset(&port[(uint16_t) (base + i)][k], 0, sizeof(port_set_t));
 }
 
 uint8_t
 inb(uint16_t p)
 {
-    return port[p].inb ? port[p].inb(p, port[p].priv) : 0xff;
+    uint8_t ret = 0xff;
+
+    for (int k = 0; k < PORT_SETS; k++)
+        if (port[p][k].inb)
+            ret &= port[p][k].inb(p, port[p][k].priv);
+    return ret;
+}
+
+static uint32_t
+port_inl(uint16_t p)
+{
+    uint32_t ret = 0xffffffff;
+
+    for (int k = 0; k < PORT_SETS; k++)
+        if (port[p][k].inl)
+            ret &= port[p][k].inl(p, port[p][k].priv);
+    return ret;
 }
 
 void
 outb(uint16_t p, uint8_t v)
 {
-    if (port[p].outb)
-        port[p].outb(p, v, port[p].priv);
+    for (int k = 0; k < PORT_SETS; k++)
+        if (port[p][k].outb)
+            port[p][k].outb(p, v, port[p][k].priv);
+}
+
+static void
+port_outl(uint16_t p, uint32_t v)
+{
+    for (int k = 0; k < PORT_SETS; k++)
+        if (port[p][k].outl)
+            port[p][k].outl(p, v, port[p][k].priv);
+}
+
+static int
+port_handlers(uint16_t p)
+{
+    int n = 0;
+
+    for (int k = 0; k < PORT_SETS; k++)
+        n += !!port[p][k].priv;
+    return n;
 }
 
 /* The memory map: the mappings the controller made. */
@@ -376,11 +423,71 @@ static uint8_t cb_card_read(UNUSED(int f), int a, UNUSED(int l), UNUSED(void *p)
 static void    cb_card_write(UNUSED(int f), int a, UNUSED(int l), uint8_t v, UNUSED(void *p)) { cb_cfg[a & 0xff] = v; }
 static void    cb_card_reset(UNUSED(void *p)) { cb_resets++; }
 
+/* The card's own decoding: a 256-byte I/O BAR and a 4 KiB memory BAR, each
+   answered while cb_decode is set; every cycle that reaches it is counted. */
+static uint32_t cb_io_bar  = 0x1000;
+static uint32_t cb_mem_bar = 0x08200000;
+static int      cb_decode  = 1;
+static int      cb_cycles;   /* cycles the card claimed */
+static uint32_t cb_addr, cb_val;
+static int      cb_len;
+
+static int
+cb_claim(uint32_t a, int len, uint32_t bar, uint32_t size)
+{
+    if (!cb_decode || ((a - bar) >= size))
+        return 0;
+    cb_cycles++;
+    cb_addr = a;
+    cb_len  = len;
+    return 1;
+}
+
+static int
+cb_io_read(uint32_t a, int len, uint32_t *v, UNUSED(void *p))
+{
+    if (!cb_claim(a, len, cb_io_bar, 0x100))
+        return 0;
+    *v = 0x12345678 ^ a;
+    return 1;
+}
+
+static int
+cb_io_write(uint32_t a, int len, uint32_t v, UNUSED(void *p))
+{
+    if (!cb_claim(a, len, cb_io_bar, 0x100))
+        return 0;
+    cb_val = v;
+    return 1;
+}
+
+static int
+cb_mem_read(uint32_t a, int len, uint32_t *v, UNUSED(void *p))
+{
+    if (!cb_claim(a, len, cb_mem_bar, 0x1000))
+        return 0;
+    *v = 0x9abcdef0 ^ a;
+    return 1;
+}
+
+static int
+cb_mem_write(uint32_t a, int len, uint32_t v, UNUSED(void *p))
+{
+    if (!cb_claim(a, len, cb_mem_bar, 0x1000))
+        return 0;
+    cb_val = v;
+    return 1;
+}
+
 static cardbus_card_t cb_card = {
-    .name     = "test CardBus card",
-    .pci_read = cb_card_read,
+    .name      = "test CardBus card",
+    .pci_read  = cb_card_read,
     .pci_write = cb_card_write,
-    .reset    = cb_card_reset,
+    .reset     = cb_card_reset,
+    .io_read   = cb_io_read,
+    .io_write  = cb_io_write,
+    .mem_read  = cb_mem_read,
+    .mem_write = cb_mem_write,
 };
 
 static uint8_t cbcfg(int s, int a) { return cb_slot[s].read(0, a, 1, cb_slot[s].priv); }
@@ -482,6 +589,256 @@ test_cardbus(void)
     cardbus_insert(0, NULL);
     memwl(BAR0 + 0x00, 0x0f);
     memwl(BAR1 + 0x00, 0x0f);
+}
+
+/* I/O and memory reads through the windows, and whether the card saw them. */
+static int
+io_hits(uint16_t p)
+{
+    const int before = cb_cycles;
+
+    inb(p);
+    return cb_cycles - before;
+}
+
+static int
+mem_hits(uint32_t a)
+{
+    const int before = cb_cycles;
+
+    memrl(a);
+    return cb_cycles - before;
+}
+
+static int
+master_abort(int f)
+{
+    const int ret = !!(cfg(f, 0x17) & 0x20);   /* Secondary Status bit 13 */
+
+    setcfg(f, 0x17, 0x20);                       /* write 1 to clear */
+    return ret;
+}
+
+static void
+test_windows(void *dev)
+{
+    cb_card.voltages = CARDBUS_3V;
+    cardbus_insert(0, &cb_card);
+    memwl(BAR0 + 0x10, 0x30);   /* 3.3 V */
+    setcfg(0, 0x3e, 0x00);      /* CRST# released */
+    setcfg(0, 0x04, 0x03);
+    memwl(BAR0 + 0x00, 0x0f);
+    master_abort(0);
+    master_abort(1);
+
+    /* Register bits. */
+    setcfgl(0, 0x2c, 0xffffffff);
+    setcfgl(0, 0x30, 0xffffffff);
+    setcfgl(0, 0x1c, 0xffffffff);
+    setcfgl(0, 0x20, 0xffffffff);
+    CHECK(cfgl(0, 0x2c) == 0xfffffffc, "I/O base: bits 31:2 (%08X)", cfgl(0, 0x2c));
+    CHECK(cfgl(0, 0x30) == 0x0000fffc, "I/O limit: bits 15:2 (%08X)", cfgl(0, 0x30));
+    CHECK(cfgl(0, 0x1c) == 0xfffff000 && cfgl(0, 0x20) == 0xfffff000, "memory base/limit: bits 31:12");
+    setcfgl(0, 0x2c, 0);
+    setcfgl(0, 0x30, 0);
+    setcfgl(0, 0x1c, 0);
+    setcfgl(0, 0x20, 0);
+    CHECK(port_handlers(0x1000) == 0, "no window: nothing claimed");
+    CHECK(io_hits(0x1000) == 0 && !master_abort(0), "and nothing forwarded");
+
+    /* I/O window 0: 1000h-10FFh, dword granular. */
+    setcfgl(0, 0x2c, 0x1000);
+    setcfgl(0, 0x30, 0x10fc);
+    CHECK(port_handlers(0x1000) == 1 && port_handlers(0x10ff) == 1, "I/O window 0 claims 1000h-10FFh");
+    CHECK(port_handlers(0x0fff) == 0 && port_handlers(0x1100) == 0, "and not 0FFFh or 1100h");
+    CHECK(inb(0x1000) == (uint8_t) (0x12345678 ^ 0x1000) && cb_addr == 0x1000 && cb_len == 1, "byte read reaches the card");
+    CHECK(io_hits(0x10ff) == 1, "last port (limit + 3) forwarded");
+    CHECK(port_inl(0x1004) == (0x12345678 ^ 0x1004) && cb_len == 4, "dword read forwarded whole");
+    port_outl(0x1008, 0xcafef00d);
+    CHECK(cb_addr == 0x1008 && cb_val == 0xcafef00d && cb_len == 4, "dword write forwarded");
+    CHECK(!master_abort(0), "no master abort");
+
+    /* Command bit 0 gates it. */
+    setcfg(0, 0x04, 0x02);
+    CHECK(port_handlers(0x1000) == 0 && io_hits(0x1000) == 0, "Command I/O off: window not claimed");
+    setcfg(0, 0x04, 0x03);
+    CHECK(io_hits(0x1000) == 1, "and back on");
+
+    /* The card decodes its BAR inside the window: the rest is a master abort. */
+    cb_io_bar = 0x1080;
+    setcfgl(0, 0x30, 0x11fc);   /* 1000h-11FFh */
+    CHECK(io_hits(0x1080) == 1 && !master_abort(0), "card at 1080h answers");
+    CHECK(inb(0x1000) == 0xff && master_abort(0), "inside the window, outside the BAR: master abort, all 1s");
+    CHECK(io_hits(0x11ff) == 0 && master_abort(0), "same past the BAR");
+    CHECK(!master_abort(0), "Secondary Status bit 13 is write 1 to clear");
+    CHECK(!(cfg(0, 0x07) & 0x08), "no signalled target abort with bridge control bit 5 clear");
+    setcfg(0, 0x3e, 0x20);
+    CHECK(cfg(1, 0x3e) & 0x20, "bridge control bit 5 is common to both functions");
+    inb(0x1000);
+    CHECK((cfg(0, 0x07) & 0x08) && master_abort(0), "bit 5 set: Status bit 11 too");
+    setcfg(0, 0x07, 0x08);
+    CHECK(!(cfg(0, 0x07) & 0x08), "Status bit 11 write 1 to clear");
+    setcfg(0, 0x3e, 0x00);
+    CHECK(!(cfg(1, 0x3e) & 0x20), "and clear in both");
+    cb_io_bar = 0x1000;
+    setcfgl(0, 0x30, 0x10fc);
+
+    /* Closed windows: base > limit, or a zero base or limit [I]. */
+    setcfgl(0, 0x2c, 0x1100);
+    CHECK(port_handlers(0x1100) == 0 && port_handlers(0x10fc) == 0, "base > limit: closed");
+    setcfgl(0, 0x2c, 0x1000);
+    setcfgl(0, 0x30, 0);
+    CHECK(port_handlers(0x1000) == 0, "limit 0: closed");
+    setcfgl(0, 0x2c, 0);
+    setcfgl(0, 0x30, 0x10fc);
+    CHECK(port_handlers(0x0000) == 0 && port_handlers(0x1000) == 0, "base 0: closed");
+    CHECK(reg(0, 0x00) == 0x84, "legacy ports untouched");
+
+    /* A window equal to one dword. */
+    setcfgl(0, 0x2c, 0x1004);
+    setcfgl(0, 0x30, 0x1004);
+    CHECK(port_handlers(0x1003) == 0 && port_handlers(0x1004) == 1 && port_handlers(0x1007) == 1 && port_handlers(0x1008) == 0,
+          "base = limit: one dword");
+
+    /* A window paged above 64 KiB: no port cycle reaches it. */
+    setcfgl(0, 0x2c, 0x00011000);
+    setcfgl(0, 0x30, 0x10fc);
+    CHECK(cfgl(0, 0x2c) == 0x00011000, "page kept in base bits 31:16");
+    CHECK(port_handlers(0x1000) == 0, "I/O window above 64 KiB: no port claimed");
+
+    /* I/O window 1, and the two overlapping: one claim. */
+    setcfgl(0, 0x2c, 0);
+    setcfgl(0, 0x30, 0);
+    setcfgl(0, 0x34, 0x1000);
+    setcfgl(0, 0x38, 0x10fc);
+    CHECK(port_handlers(0x1000) == 1 && io_hits(0x10ff) == 1 && io_hits(0x1100) == 0, "I/O window 1 claims 1000h-10FFh");
+    setcfgl(0, 0x2c, 0x0f00);
+    setcfgl(0, 0x30, 0x13fc);
+    CHECK(port_handlers(0x1000) == 2, "both windows cover 1000h");
+    CHECK(io_hits(0x1000) == 1, "a read is claimed once");
+    {
+        const int before = cb_cycles;
+
+        outb(0x1001, 0x77);
+        CHECK(cb_cycles - before == 1 && cb_val == 0x77, "a write reaches the card once");
+    }
+    setcfgl(0, 0x34, 0);
+    setcfgl(0, 0x38, 0);
+    CHECK(port_handlers(0x1000) == 1, "window 1 closed: only window 0 left");
+
+    /* ISA enable: the last 768 bytes of each 1 KiB are not forwarded. */
+    cb_io_bar = 0x1100;
+    setcfg(0, 0x3e, 0x04);
+    CHECK(io_hits(0x1100) == 0 && !master_abort(0), "ISA enable: 1100h not claimed (offset 100h in its 1 KiB)");
+    CHECK(io_hits(0x13ff) == 0, "nor 13FFh");
+    cb_io_bar = 0x1000;
+    CHECK(io_hits(0x1000) == 1 && io_hits(0x10ff) == 1, "1000h-10FFh still forwarded");
+    CHECK(!(cfg(1, 0x3e) & 0x04), "bit 2 is per socket");
+    setcfg(0, 0x3e, 0x00);
+    cb_io_bar = 0x1100;
+    CHECK(io_hits(0x1100) == 1, "ISA enable clear: 1100h forwarded");
+    cb_io_bar = 0x1000;
+    setcfgl(0, 0x2c, 0x1000);
+    setcfgl(0, 0x30, 0x10fc);
+
+    /* Memory window 0: 4 KiB granular, limit's low 12 bits taken as 1s. */
+    setcfgl(0, 0x1c, 0x08200000);
+    setcfgl(0, 0x20, 0x08200fff);
+    CHECK(cfgl(0, 0x20) == 0x08200000, "memory limit bits 11:0 read 0");
+    CHECK(memrl(0x08200000) == (0x9abcdef0 ^ 0x08200000) && cb_len == 4, "memory window 0: dword read reaches the card");
+    CHECK(mem_hits(0x08200ffc) == 1, "last dword forwarded");
+    CHECK(mem_hits(0x08201000) == 0 && memrl(0x08201000) == 0xffffffff, "past the limit: not claimed");
+    CHECK(mem_hits(0x081ffffc) == 0, "below the base: not claimed");
+    memwb(0x08200010, 0x42);
+    CHECK(cb_addr == 0x08200010 && cb_val == 0x42 && cb_len == 1, "byte write forwarded");
+    CHECK(!master_abort(0), "no master abort");
+    setcfg(0, 0x04, 0x01);
+    CHECK(mem_hits(0x08200000) == 0, "Command memory off: not claimed");
+    setcfg(0, 0x04, 0x03);
+
+    /* A 1 MiB window 1 with the card's BAR inside it. */
+    cb_mem_bar = 0x08380000;
+    setcfgl(0, 0x24, 0x08300000);
+    setcfgl(0, 0x28, 0x083ff000);
+    CHECK(mem_hits(0x08380ffc) == 1, "memory window 1 reaches the card's BAR");
+    CHECK(mem_hits(0x08300000) == 0 && master_abort(0), "and the rest of it is a master abort");
+    CHECK(mem_hits(0x083ffffc) == 0 && master_abort(0), "up to the limit");
+    CHECK(memrl(0x08400000) == 0xffffffff && !master_abort(0), "past the limit: not claimed at all");
+
+    /* Overlapping memory windows: one claim. */
+    setcfgl(0, 0x1c, 0x08380000);
+    setcfgl(0, 0x20, 0x08380000);
+    CHECK(mem_hits(0x08380000) == 1, "overlap: claimed once");
+    cb_mem_bar = 0x08200000;
+    setcfgl(0, 0x24, 0);
+    setcfgl(0, 0x28, 0);
+
+    /* Closed memory windows. */
+    setcfgl(0, 0x1c, 0x08201000);
+    setcfgl(0, 0x20, 0x08200000);
+    CHECK(mem_hits(0x08200000) == 0 && mem_hits(0x08201000) == 0, "memory base > limit: closed");
+    setcfgl(0, 0x1c, 0);
+    CHECK(mem_hits(0x08200000) == 0 && mem_hits(0x00000000) == 0, "memory base 0: closed");
+    setcfgl(0, 0x1c, 0x08200000);
+    setcfgl(0, 0x20, 0);
+    CHECK(mem_hits(0x08200000) == 0, "memory limit 0: closed");
+    setcfgl(0, 0x20, 0x08200000);
+    CHECK(mem_hits(0x08200000) == 1, "reopened");
+
+    /* The card not taking cycles: in reset, unpowered, decoding off, gone. */
+    setcfg(0, 0x3e, 0x40);
+    CHECK(mem_hits(0x08200000) == 0 && master_abort(0), "CRST# asserted: master abort");
+    setcfg(0, 0x3e, 0x00);
+    cb_decode = 0;
+    CHECK(io_hits(0x1000) == 0 && master_abort(0), "card's own decoding off: master abort");
+    cb_decode = 1;
+    memwl(BAR0 + 0x10, 0x00);
+    CHECK(io_hits(0x1000) == 0 && master_abort(0), "socket unpowered: master abort");
+    memwl(BAR0 + 0x10, 0x30);
+    setcfg(0, 0x3e, 0x00);
+    CHECK(io_hits(0x1000) == 1, "powered and live again");
+
+    /* Function 1's windows forward to socket B only. */
+    setcfg(1, 0x04, 0x03);
+    setcfgl(1, 0x2c, 0x1800);
+    setcfgl(1, 0x30, 0x18fc);
+    cb_io_bar = 0x1800;
+    CHECK(io_hits(0x1800) == 0 && !master_abort(1) && !master_abort(0), "socket B empty: not claimed [I], socket A's card untouched");
+
+    /* A 16-bit card in socket B, the windows set over its ExCA window [I]. */
+    pcmcia_insert(1, &card);
+    setreg(1, 0x08, 0x00);
+    setreg(1, 0x09, 0x18);
+    setreg(1, 0x0a, 0x0f);
+    setreg(1, 0x0b, 0x18);
+    setreg(1, 0x07, 0x00);
+    setreg(1, 0x02, 0x90);
+    setreg(1, 0x03, 0x60);   /* I/O card, out of reset */
+    setreg(1, 0x06, 0x40);   /* I/O window 0: 1800h-180Fh */
+    card_io_port = 0;
+    CHECK(inb(0x1800) == 0x5a && card_io_port == 0x1800, "16-bit card answers through its ExCA window");
+    CHECK(!master_abort(1) && io_hits(0x1800) == 0, "the CardBus window does not claim it");
+    setreg(1, 0x06, 0x00);
+    setreg(1, 0x02, 0x00);
+    setreg(1, 0x03, 0x00);
+    pcmcia_insert(1, NULL);
+    memwl(BAR1 + 0x00, 0x0f);
+    cb_io_bar = 0x1000;
+    setcfgl(1, 0x2c, 0);
+    setcfgl(1, 0x30, 0);
+    setcfg(1, 0x04, 0x02);
+
+    /* Taken out: the windows stay set but claim nothing [I]. */
+    cardbus_insert(0, NULL);
+    CHECK(port_handlers(0x1000) == 1 && io_hits(0x1000) == 0 && !master_abort(0), "card removed: not claimed");
+    memwl(BAR0 + 0x00, 0x0f);
+
+    /* A reset closes every window. */
+    setcfgl(0, 0x1c, 0x08200000);
+    setcfgl(0, 0x20, 0x08200000);
+    pcic_pci1131_device.reset(dev);
+    CHECK(port_handlers(0x1000) == 0 && mem_hits(0x08200000) == 0, "reset: all windows closed");
+    CHECK(cfgl(0, 0x2c) == 0 && cfgl(0, 0x1c) == 0, "and their registers zero");
 }
 
 static void
@@ -623,6 +980,7 @@ main(void)
     test_socket_registers();
     test_interrupts();
     test_cardbus();
+    test_windows(dev);
     pcic_pci1131_device.close(dev);
     CHECK(!pcmcia_controller_present(), "closed");
     CHECK(inb(LEGACY) == 0xff, "and its legacy ports gone");

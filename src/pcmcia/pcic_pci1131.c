@@ -12,10 +12,10 @@
  *             (pci.c, as pci_bridge.c does for PCI-PCI bridges), on which a
  *             CardBus card (pcmcia.h, cardbus_card_t) answers once its
  *             socket is powered through Socket Control and out of CRST#
- *             (bridge control bit 6).  The bridge memory and I/O windows
- *             (1Ch-38h) are kept but not used to route: the card maps itself
- *             into the host's address space.  A socket holds a 16-bit card
- *             or a CardBus card.
+ *             (bridge control bit 6).  The function claims host memory and
+ *             I/O cycles inside its windows (1Ch-38h) and passes them to
+ *             the card, which decodes them by its own BARs.  A socket holds
+ *             a 16-bit card or a CardBus card.
  *
  * ---------------------------------------------------------------------------
  *
@@ -74,8 +74,31 @@
  * with it), bits 4 and 1 read/write.  The data manual has the interrupt
  * only when ExCA 05h enables card detect; the core raises it regardless.
  *
+ * Windows (1Ch-38h), per function.  Memory: base and limit bits 31:12, the
+ * limit's low 12 bits taken as 1s.  I/O: base bits 31:2, of which 31:16 page
+ * the limit too; limit bits 15:2, its low 2 bits taken as 1s; bits 1:0 of
+ * both read 0 (no 16/32-bit indicator on this chip).  A window claims cycles
+ * while the function's Command bit (0 I/O, 1 memory) is set and base <=
+ * limit; [I] it claims nothing while its base or its limit register reads 0
+ * (the data manual: "must not be 0 for the PCI1130 to claim"; the stricter
+ * reading); [I] and only while a CardBus card is in the socket (the data
+ * manual describes these windows for CardBus cards only; Windows 98 sets
+ * them over a 16-bit card's ExCA windows, which decode that card).  An I/O
+ * window paged above 64 KiB is out of reach of x86 port
+ * cycles.  Where windows 0 and 1 overlap, a cycle reaches the card once.  Bridge
+ * control bit 2 (ISA enable, per socket) keeps the last 768 bytes of each
+ * 1 KiB below 64 KiB from being claimed.  A claimed cycle the card does not
+ * take (in reset, unpowered, outside its BARs) is a CardBus master abort:
+ * Secondary Status bit 13, reads all 1s [I: PCI-to-PCI bridge convention],
+ * and with bridge control bit 5 set also Status bit 11 (signalled target
+ * abort; the abort itself and SERR# are not signalled to the CPU).  Bridge
+ * control bits 5, 3, 1 and 0 are common to both functions.
+ *
  * Not modelled: the CardBus bus's own timing and arbitration, suspend and clock stop, distributed DMA
- * (94h, 98h kept), ring indicate, SMI, the retry flags.
+ * (94h, 98h kept), ring indicate, SMI, the retry flags, VGA enable (bridge
+ * control bit 3: kept and logged, no forwarding of VGA addresses), prefetch
+ * (bits 9:8: no effect), the card's own bus-master cycles (it reaches host
+ * memory directly, without the bridge's Command bit 2 or inverse decoding).
  *
  * Authors:    Dizzy O'Malley-Morrison
  *
@@ -113,10 +136,16 @@
 #define CMD_RW           0x0147 /* I/O, memory, master, parity response, SERR */
 #define STATUS_W1C       0xf900 /* bits 15:11 and 8 */
 #define STATUS_RESET     0x0200
+#define STATUS_TABORT    0x0800
+#define SEC_MASTER_ABORT 0x2000
 #define BRIDGE_RW        0x07ef
 #define BRIDGE_RESET     0x0340
 #define BRIDGE_IREQ_ISA  0x0080
 #define BRIDGE_CRST      0x0040
+#define BRIDGE_MABORT    0x0020
+#define BRIDGE_VGA       0x0008
+#define BRIDGE_ISA       0x0004
+#define BRIDGE_SHARED    0x002b /* bits 5, 3, 1, 0: common to both sockets */
 
 #define SYS_RESET        0x00041020
 #define SYS_RW           0x052f003f
@@ -194,19 +223,30 @@ typedef struct pci1131_fn_t {
     int               cint;              /* the card's CINT#             */
 } pci1131_fn_t;
 
+/* One memory or I/O window of a function, as claimed in the host. */
+typedef struct pci1131_win_t {
+    pci1131_fn_t *f;
+    int           n;    /* window 0 or 1 */
+    uint32_t      base; /* the range claimed in the host; size 0: none */
+    uint32_t      size;
+    mem_mapping_t map; /* a memory window's mapping */
+} pci1131_win_t;
+
 typedef struct pci1131_t {
-    exca_t       exca;       /* first: the core's callbacks get it            */
-    pci1131_fn_t fn[2];
-    uint32_t     legacy;     /* 44h                                           */
-    uint32_t     sys_ctl;    /* 80h                                           */
-    uint8_t      retry;      /* 90h                                           */
-    uint8_t      dev_ctl;    /* 92h                                           */
-    uint8_t      buf_ctl;    /* 93h                                           */
-    uint32_t     dma[2];     /* 94h, 98h                                      */
-    uint8_t      pci_slot;
-    uint16_t     isa_lines;  /* ISA IRQs raised                               */
-    uint16_t     io_base;    /* legacy index/data port; 0: not decoded        */
-    int          in_ctl;     /* Socket Control is driving ExCA power          */
+    exca_t        exca; /* first: the core's callbacks get it */
+    pci1131_fn_t  fn[2];
+    pci1131_win_t io_win[2][2]; /* [function][window] */
+    pci1131_win_t mem_win[2][2];
+    uint32_t      legacy;  /* 44h */
+    uint32_t      sys_ctl; /* 80h */
+    uint8_t       retry;   /* 90h */
+    uint8_t       dev_ctl; /* 92h */
+    uint8_t       buf_ctl; /* 93h */
+    uint32_t      dma[2];  /* 94h, 98h */
+    uint8_t       pci_slot;
+    uint16_t      isa_lines; /* ISA IRQs raised */
+    uint16_t      io_base;   /* legacy index/data port; 0: not decoded */
+    int           in_ctl;    /* Socket Control is driving ExCA power */
 } pci1131_t;
 
 #ifdef ENABLE_PCI1131_LOG
@@ -654,6 +694,239 @@ pci1131_io_read(uint16_t port, void *priv)
     return exca_read(&dev->exca, port);
 }
 
+/* --- Windows to the CardBus card ----------------------------------------- */
+
+/* The address range memory window n of function f claims: 0 if none. */
+static int
+pci1131_mem_window(const pci1131_fn_t *f, int n, uint32_t *lo, uint32_t *hi)
+{
+    if (!(f->command & CMD_MEM) || !f->mem_base[n] || !f->mem_limit[n])
+        return 0;
+    *lo = f->mem_base[n];
+    *hi = f->mem_limit[n] | 0xfff;
+    return *lo <= *hi;
+}
+
+/* Likewise I/O window n: the base's bits 31:16 page the limit too. */
+static int
+pci1131_io_window(const pci1131_fn_t *f, int n, uint32_t *lo, uint32_t *hi)
+{
+    if (!(f->command & CMD_IO) || !f->io_base[n] || !f->io_limit[n])
+        return 0;
+    *lo = f->io_base[n];
+    *hi = (f->io_base[n] & 0xffff0000) | f->io_limit[n] | 3;
+    return *lo <= *hi;
+}
+
+/* Whether window w claims the cycle at addr: inside it, and for I/O not cut
+   out by ISA enable nor already claimed by window 0 (io.c runs every handler
+   on a port; mem.c runs one mapping per address, so memory needs no check). */
+static int
+pci1131_claims(const pci1131_win_t *w, int mem, uint32_t addr)
+{
+    const pci1131_fn_t *f = w->f;
+    uint32_t            lo;
+    uint32_t            hi;
+
+    if (!f->cb_card)
+        return 0;   /* no CardBus interface: a 16-bit card has its ExCA windows */
+    if (mem)
+        return pci1131_mem_window(f, w->n, &lo, &hi) && (addr >= lo) && (addr <= hi);
+    if (!pci1131_io_window(f, w->n, &lo, &hi) || (addr < lo) || (addr > hi))
+        return 0;
+    if ((f->bridge_ctl & BRIDGE_ISA) && (addr < 0x10000) && (addr & 0x300))
+        return 0;
+    return !w->n || !pci1131_io_window(f, 0, &lo, &hi) || (addr < lo) || (addr > hi);
+}
+
+/* A claimed cycle no CardBus target took. */
+static void
+pci1131_master_abort(pci1131_fn_t *f, int mem, uint32_t addr)
+{
+    pci1131_log("PCI1131: socket %c %s %08X: master abort on CardBus\n", 'A' + f->fn, mem ? "memory" : "I/O", addr);
+    f->sec_status |= SEC_MASTER_ABORT;
+    if (f->bridge_ctl & BRIDGE_MABORT)
+        f->status |= STATUS_TABORT;
+}
+
+static uint32_t
+pci1131_fwd_read(pci1131_win_t *w, int mem, uint32_t addr, int len)
+{
+    pci1131_fn_t         *f    = w->f;
+    const cardbus_card_t *card = f->cb_card;
+    const uint32_t        ones = (len == 4) ? 0xffffffff : ((1u << (len << 3)) - 1);
+    uint32_t              val  = ones;
+
+    if (!pci1131_claims(w, mem, addr))
+        return ones;
+    if (f->cb_live && card) {
+        int (*rd)(uint32_t, int, uint32_t *, void *) = mem ? card->mem_read : card->io_read;
+
+        if (rd && rd(addr, len, &val, card->priv))
+            return val & ones;
+    }
+    pci1131_master_abort(f, mem, addr);
+    return ones;
+}
+
+static void
+pci1131_fwd_write(pci1131_win_t *w, int mem, uint32_t addr, int len, uint32_t val)
+{
+    pci1131_fn_t         *f    = w->f;
+    const cardbus_card_t *card = f->cb_card;
+
+    if (!pci1131_claims(w, mem, addr))
+        return;
+    if (f->cb_live && card) {
+        int (*wr)(uint32_t, int, uint32_t, void *) = mem ? card->mem_write : card->io_write;
+
+        if (wr && wr(addr, len, val, card->priv))
+            return;
+    }
+    pci1131_master_abort(f, mem, addr);
+}
+
+static uint8_t
+pci1131_win_inb(uint16_t port, void *priv)
+{
+    return pci1131_fwd_read(priv, 0, port, 1);
+}
+
+static uint16_t
+pci1131_win_inw(uint16_t port, void *priv)
+{
+    return pci1131_fwd_read(priv, 0, port, 2);
+}
+
+static uint32_t
+pci1131_win_inl(uint16_t port, void *priv)
+{
+    return pci1131_fwd_read(priv, 0, port, 4);
+}
+
+static void
+pci1131_win_outb(uint16_t port, uint8_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 0, port, 1, val);
+}
+
+static void
+pci1131_win_outw(uint16_t port, uint16_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 0, port, 2, val);
+}
+
+static void
+pci1131_win_outl(uint16_t port, uint32_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 0, port, 4, val);
+}
+
+static uint8_t
+pci1131_win_readb(uint32_t addr, void *priv)
+{
+    return pci1131_fwd_read(priv, 1, addr, 1);
+}
+
+static uint16_t
+pci1131_win_readw(uint32_t addr, void *priv)
+{
+    return pci1131_fwd_read(priv, 1, addr, 2);
+}
+
+static uint32_t
+pci1131_win_readl(uint32_t addr, void *priv)
+{
+    return pci1131_fwd_read(priv, 1, addr, 4);
+}
+
+static void
+pci1131_win_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 1, addr, 1, val);
+}
+
+static void
+pci1131_win_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 1, addr, 2, val);
+}
+
+static void
+pci1131_win_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    pci1131_fwd_write(priv, 1, addr, 4, val);
+}
+
+/* Install (on) or remove an I/O window's port handlers, in pieces io.c can take. */
+static void
+pci1131_io_handlers(pci1131_win_t *w, int on)
+{
+    for (uint32_t off = 0; off < w->size; off += 0x8000) {
+        const uint16_t base = (uint16_t) (w->base + off);
+        const uint16_t size = (uint16_t) (((w->size - off) > 0x8000) ? 0x8000 : (w->size - off));
+
+        if (on)
+            io_sethandler(base, size, pci1131_win_inb, pci1131_win_inw, pci1131_win_inl,
+                          pci1131_win_outb, pci1131_win_outw, pci1131_win_outl, w);
+        else
+            io_removehandler(base, size, pci1131_win_inb, pci1131_win_inw, pci1131_win_inl,
+                             pci1131_win_outb, pci1131_win_outw, pci1131_win_outl, w);
+    }
+}
+
+/* Claim in the host what function s's windows cover.  ISA enable and the
+   overlap of the two windows are decided per cycle (pci1131_claims). */
+static void
+pci1131_windows(pci1131_t *dev, int s)
+{
+    const pci1131_fn_t *f = &dev->fn[s];
+
+    for (int n = 0; n < 2; n++) {
+        pci1131_win_t *w    = &dev->io_win[s][n];
+        pci1131_win_t *m    = &dev->mem_win[s][n];
+        uint32_t       base = 0;
+        uint32_t       size = 0;
+        uint32_t       lo;
+        uint32_t       hi;
+
+        if (pci1131_io_window(f, n, &lo, &hi)) {
+            if (lo & 0xffff0000)
+                pci1131_log("PCI1131: socket %c I/O window %d at %08X: above 64 KiB, no port reaches it\n", 'A' + s, n, lo);
+            else {
+                base = lo;
+                size = hi - lo + 1;
+            }
+        }
+        if ((base != w->base) || (size != w->size)) {
+            if (w->size)
+                pci1131_io_handlers(w, 0);
+            w->base = base;
+            w->size = size;
+            if (size) {
+                pci1131_io_handlers(w, 1);
+                pci1131_log("PCI1131: socket %c I/O window %d %04X-%04X\n", 'A' + s, n, base, base + size - 1);
+            }
+        }
+
+        base = 0;
+        size = 0;
+        if (pci1131_mem_window(f, n, &lo, &hi)) {
+            base = lo;
+            size = hi - lo + 1;
+        }
+        if ((base != m->base) || (size != m->size)) {
+            m->base = base;
+            m->size = size;
+            if (size) {
+                mem_mapping_set_addr(&m->map, base, size);
+                pci1131_log("PCI1131: socket %c memory window %d %08X-%08X\n", 'A' + s, n, base, base + size - 1);
+            } else
+                mem_mapping_disable(&m->map);
+        }
+    }
+}
+
 static void
 pci1131_decode(pci1131_t *dev)
 {
@@ -676,6 +949,7 @@ pci1131_decode(pci1131_t *dev)
             mem_mapping_set_addr(&f->map, f->bar, 0x1000);
         else
             mem_mapping_disable(&f->map);
+        pci1131_windows(dev, s);
     }
     exca_set_decode(&dev->exca, cmd & CMD_IO, cmd & CMD_MEM);
 }
@@ -810,33 +1084,47 @@ pci1131_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             break;
         case 0x1c:
             f->mem_base[0] = MERGE(f->mem_base[0], 0xfffff000);
+            pci1131_windows(dev, func);
             break;
         case 0x20:
             f->mem_limit[0] = MERGE(f->mem_limit[0], 0xfffff000);
+            pci1131_windows(dev, func);
             break;
         case 0x24:
             f->mem_base[1] = MERGE(f->mem_base[1], 0xfffff000);
+            pci1131_windows(dev, func);
             break;
         case 0x28:
             f->mem_limit[1] = MERGE(f->mem_limit[1], 0xfffff000);
+            pci1131_windows(dev, func);
             break;
         case 0x2c:
             f->io_base[0] = MERGE(f->io_base[0], 0xfffffffc);
+            pci1131_windows(dev, func);
             break;
         case 0x30:
             f->io_limit[0] = MERGE(f->io_limit[0], 0x0000fffc);
+            pci1131_windows(dev, func);
             break;
         case 0x34:
             f->io_base[1] = MERGE(f->io_base[1], 0xfffffffc);
+            pci1131_windows(dev, func);
             break;
         case 0x38:
             f->io_limit[1] = MERGE(f->io_limit[1], 0x0000fffc);
+            pci1131_windows(dev, func);
             break;
         case 0x3c:
             if ((addr & 3) == 0)
                 f->int_line = val;
             else if (addr >= 0x3e) {
+                const uint16_t old = f->bridge_ctl;
+
                 f->bridge_ctl = (uint16_t) (MERGE((uint32_t) f->bridge_ctl << 16, (uint32_t) BRIDGE_RW << 16) >> 16);
+                /* Bits 5, 3, 1 and 0 are one register for both sockets. */
+                dev->fn[func ^ 1].bridge_ctl = (dev->fn[func ^ 1].bridge_ctl & ~BRIDGE_SHARED) | (f->bridge_ctl & BRIDGE_SHARED);
+                if ((f->bridge_ctl & ~old) & BRIDGE_VGA)
+                    pci1131_log("PCI1131: VGA enable set: VGA addresses are not forwarded (not modelled)\n");
                 pci1131_cb_update(dev, func);
             }
             break;
@@ -925,6 +1213,16 @@ pci1131_init(UNUSED(const device_t *info))
                         pci1131_mem_writeb, pci1131_mem_writew, pci1131_mem_writel,
                         NULL, MEM_MAPPING_EXTERNAL, &dev->fn[s]);
         mem_mapping_disable(&dev->fn[s].map);
+        for (int n = 0; n < 2; n++) {
+            pci1131_win_t *m = &dev->mem_win[s][n];
+
+            dev->io_win[s][n].f = m->f = &dev->fn[s];
+            dev->io_win[s][n].n = m->n = n;
+            mem_mapping_add(&m->map, 0, 0, pci1131_win_readb, pci1131_win_readw, pci1131_win_readl,
+                            pci1131_win_writeb, pci1131_win_writew, pci1131_win_writel,
+                            NULL, MEM_MAPPING_EXTERNAL, m);
+            mem_mapping_disable(&m->map);
+        }
     }
     for (int s = 0; s < 2; s++) {
         /* Each function's CardBus bus holds one device, number 0. */
@@ -948,8 +1246,14 @@ pci1131_close(void *priv)
 
     if (dev->io_base)
         io_removehandler(dev->io_base, 2, pci1131_io_read, NULL, NULL, pci1131_io_write, NULL, NULL, dev);
-    for (int s = 0; s < 2; s++)
+    for (int s = 0; s < 2; s++) {
         mem_mapping_disable(&dev->fn[s].map);
+        for (int n = 0; n < 2; n++) {
+            if (dev->io_win[s][n].size)
+                pci1131_io_handlers(&dev->io_win[s][n], 0);
+            mem_mapping_disable(&dev->mem_win[s][n].map);
+        }
+    }
     for (int s = 0; s < 2; s++) {
         pci1131_fn_t *f = &dev->fn[s];
 

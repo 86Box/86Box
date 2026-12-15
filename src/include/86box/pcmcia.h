@@ -74,10 +74,14 @@ extern const char *pcmcia_socket_card_name(int socket);   /* NULL: an empty sock
 
 /* A 32-bit CardBus card is a PCI device on the bus behind a CardBus bridge
    (pcic_pci1131.c): device 0, functions 0-7, configuration cycles reaching it
-   through pci_read/pci_write while it is powered and out of CRST#.  It sets
-   up its own memory and I/O mappings, as any PCI device does.  Its CIS is
-   what its CIS pointer (configuration register 28h) points to; the card
-   provides it. */
+   through pci_read/pci_write while it is powered and out of CRST#.  It does
+   not map itself into the host's address space: the bridge claims host
+   cycles inside its memory and I/O windows and passes them on through
+   io_read/io_write/mem_read/mem_write (address as on the host bus, len 1, 2
+   or 4, data in the low bytes).  The card decodes them by its own BARs and
+   Command register and returns 1 if it claims the cycle; 0 is a master
+   abort on the CardBus side.  Its CIS is what its CIS pointer
+   (configuration register 28h) points to; the card provides it. */
 #define CARDBUS_5V 0x01 /* voltages the card can run on: the socket's    */
 #define CARDBUS_3V 0x02 /* Present State bits 10-13                      */
 #define CARDBUS_XV 0x04
@@ -89,6 +93,10 @@ typedef struct cardbus_card_t {
     uint8_t (*pci_read)(int func, int addr, int len, void *priv);
     void (*pci_write)(int func, int addr, int len, uint8_t val, void *priv);
     void (*reset)(void *priv); /* CRST# asserted or power lost */
+    int (*io_read)(uint32_t addr, int len, uint32_t *val, void *priv);
+    int (*io_write)(uint32_t addr, int len, uint32_t val, void *priv);
+    int (*mem_read)(uint32_t addr, int len, uint32_t *val, void *priv);
+    int (*mem_write)(uint32_t addr, int len, uint32_t val, void *priv);
     void *priv;
 } cardbus_card_t;
 
