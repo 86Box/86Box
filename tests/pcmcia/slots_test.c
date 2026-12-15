@@ -114,6 +114,7 @@ FAKE(threec589d_device, 1);
 FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);
 FAKE(pccard_cf_device, 4);
+FAKE(rtl8139c_plus_cardbus_device, 5);
 
 static void
 poll(int n)

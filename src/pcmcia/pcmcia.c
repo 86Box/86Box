@@ -75,6 +75,7 @@ extern const device_t te100pc16_device;
 extern const device_t threec589d_device;
 extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
+extern const device_t rtl8139c_plus_cardbus_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
 extern const device_t pcic_pci1131_device;
@@ -109,6 +110,7 @@ static const struct {
     { &te100pc16_device,        1, 0 },
     { &apa1460_device,          0, 1 },
     { &pccard_cf_device,        0, 0 },
+    { &rtl8139c_plus_cardbus_device, 1, 0 },
     { NULL,                     0, 0 }
     // clang-format on
 };
