@@ -489,7 +489,7 @@ k5_rep_cmps_cost(void)
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            AL = new_AL; cycles -= RDRAM(SRC_REG);                                                                                          \
+            AL = new_AL; CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                          \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG--;                                                                                        \
@@ -519,7 +519,7 @@ k5_rep_cmps_cost(void)
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            AX = new_AX; cycles -= RDRAM(SRC_REG);                                                                                          \
+            AX = new_AX; CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                          \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG -= 2;                                                                                     \
@@ -549,7 +549,7 @@ k5_rep_cmps_cost(void)
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            EAX = new_EAX; cycles -= RDRAM(SRC_REG);                                                                                        \
+            EAX = new_EAX; CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                        \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG -= 4;                                                                                     \
