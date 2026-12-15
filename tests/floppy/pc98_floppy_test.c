@@ -1957,6 +1957,21 @@ test_model_cpu_ports(void)
 {
     pc98_mb_t b = { 0 };
 
+    /* Write bit 0 selects the CPU, bit 2 selects refresh. Bit 1 is ignored. */
+    static const uint8_t vx_status[] = { 0x09, 0x0b, 0x09, 0x0b, 0x0d, 0x0f, 0x0d, 0x0f };
+
+    b.model = PC98_MODEL_VX;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x09);
+    for (unsigned value = 0; value < 256; value++) {
+        const unsigned before = cpu_resets;
+
+        rammask = 0xffffffffu;
+        pc98_cpu_reset_out(0xf0, value, &b);
+        CHECK(cpu_resets == before + 1);
+        CHECK(a20_in(0xf2, &b) == 0xff);
+        CHECK(pc98_cpu_itf_in(0xf0, &b) == vx_status[value & 7]);
+    }
+
     b.model = PC98_MODEL_DA;
     CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9); /* No internal SASI or SCSI. */
     b.model = PC98_MODEL_AP2;

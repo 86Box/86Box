@@ -311,6 +311,7 @@ typedef struct pc98_mb_t {
     uint8_t       sdip[24];
     uint8_t       sdip_bank;
     uint8_t       display_frequency;
+    uint8_t       vx_f0_mode; /* 00F0h readback bits 1 and 2 */
     uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
     uint8_t       bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */
@@ -4511,7 +4512,13 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    (void) val;
+
+    /* VX ITFs write 00h for the 286 and 07h for the V30. Undocumented
+     * 9801/9821 (io_cpu.txt) maps write bit 0 to read bit 1 and suggests
+     * bit 2 selects the refresh mode. Latch the request across CPU reset
+     * without switching the running CPU core or changing DRAM timing. */
+    if (d->model == PC98_MODEL_VX)
+        d->vx_f0_mode = (uint8_t) (((val & 1u) << 1) | (val & 4u));
 
     pc9801_video_memsw_commit(d->video_dev);
     d->bx4_cpu_mode_reset = 0;
@@ -4724,6 +4731,11 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
 
+    /* APC ITF F800:128A tests bit 0 after a RAM write. Assume standard
+     * onboard RAM (bits 3 and 0) and leave the unverified high bits clear. */
+    if (d->model == PC98_MODEL_VX)
+        return 0x09 | d->vx_f0_mode;
+
     /* A DA with the DA-35 interface but no drive reads C9h in DOS.
      * The DA ITF (F800:185B) tests active-low internal SASI (bit 5)
      * and SCSI (bit 6) presence. We emulate neither internal interface,
@@ -4812,12 +4824,9 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xcc, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
     io_sethandler(0x04be, 1, fdc_in, NULL, NULL, fdc_out, NULL, NULL, d);
 
-    if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA)) {
-        io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
-        if (d->model == PC98_MODEL_BX4)
-            io_sethandler(0xf1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
-    } else
-        io_sethandler(0xf0, 1, NULL, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
+    if (d->model == PC98_MODEL_BX4)
+        io_sethandler(0xf1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     if (d->model != PC98_MODEL_VX)
@@ -4910,6 +4919,8 @@ pc98_mb_reset(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc9801_video_memsw_commit(d->video_dev);
     d->sdip_bank = d->display_frequency = 0;
+    if (d->model == PC98_MODEL_VX)
+        d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
     d->bx4_clock_ctrl[0] = d->bx4_clock_ctrl[1] = 0;
     d->bx4_cpu_mode       = 0;
     d->bx4_cpu_mode_reset = 0;
