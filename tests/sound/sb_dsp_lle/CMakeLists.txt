@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(sb_dsp_lle_tests C)
+    enable_testing()
+endif()
+
+get_filename_component(SB_DSP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+add_library(sb_dsp_mcu_test_core STATIC
+    "${SB_DSP_ROOT}/src/sound/mcs51/mcs51.c"
+    "${SB_DSP_ROOT}/src/sound/ct1351.c"
+    "${SB_DSP_ROOT}/src/sound/ct1741.c")
+target_include_directories(sb_dsp_mcu_test_core PUBLIC "${SB_DSP_ROOT}/src/sound")
+target_compile_features(sb_dsp_mcu_test_core PUBLIC c_std_11)
+
+add_executable(mcs51_core_tests "${SB_DSP_ROOT}/tools/test_mcs51.c")
+target_link_libraries(mcs51_core_tests PRIVATE sb_dsp_mcu_test_core)
+add_test(NAME mcs51_core COMMAND mcs51_core_tests)
+
+add_executable(sb_dsp_firmware_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_lle.c")
+target_link_libraries(sb_dsp_firmware_tests PRIVATE sb_dsp_mcu_test_core)
+set(SB_DSP_FIRMWARE_DIR "" CACHE PATH "Directory containing original Creative DSP ROMs (not supplied)")
+function(add_sb_firmware_test name file major minor)
+    if(SB_DSP_FIRMWARE_DIR AND EXISTS "${SB_DSP_FIRMWARE_DIR}/${file}")
+        add_test(NAME "sb_dsp_${name}" COMMAND sb_dsp_firmware_tests
+            "${SB_DSP_FIRMWARE_DIR}/${file}" "${major}" "${minor}")
+        set_tests_properties("sb_dsp_${name}" PROPERTIES TIMEOUT 15)
+    endif()
+endfunction()
+add_sb_firmware_test(202 sbv202.bin 2 2)
+add_sb_firmware_test(302 v302_4k_4701c5fc.bin 3 2)
+add_sb_firmware_test(404 v404-8k_49fc3869.bin 4 4)
+add_sb_firmware_test(405 v405-8k_e51aff23.bin 4 5)
+add_sb_firmware_test(411 v411-8k_4d75e821.bin 4 11)
+add_sb_firmware_test(412 v412-8k_e5d3a248.bin 4 12)
+add_sb_firmware_test(413 v413-8k_e22e9001.bin 4 13)
+add_sb_firmware_test(416 v416-8k_b15514ef.bin 4 16)

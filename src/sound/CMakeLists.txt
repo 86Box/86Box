@@ -62,6 +62,9 @@ add_library(snd OBJECT
     snd_gus.c
     snd_sb.c
     snd_sb_dsp.c
+    snd_sb_dsp_hle.c
+    ct1741.c
+    ct1351.c
     snd_emu8k.c
     snd_emu8008.c
     snd_mmb.c
