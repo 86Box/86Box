@@ -3003,7 +3003,10 @@ epoch_fontcard_writew(uint32_t addr, uint16_t val, void *priv)
 
 /* 0x164 reports whether the card accepted the last command, and which one:
    the IPL reads it right after writing 0x160 and needs 0xFF, while IBMBIO
-   looks for 0xFD after a 0x16A write and 0xFE after a 0x168 write. */
+   looks for 0xFD after a 0x16A write and 0xFE after a 0x168 write.
+   Maybe, IBMBIO writing 0x160 to enable the font card, and 
+   read this value to confirm the valid font card is installed
+   except the 5535-M which is determined by the Model ID (Mem FFFFEh = BEh). */
 static uint8_t
 epoch_fontcard_in(uint16_t port, void *priv)
 {
@@ -3013,10 +3016,12 @@ epoch_fontcard_in(uint16_t port, void *priv)
     if (port == 0x164) {
         switch (epoch->fontcard_data) {
             case 0x168:
-                ret = 0xfe;
+                if (epoch->fontcard_charset == EPOCH_FONTCARD_CHARSET_KJ24)
+                    ret = 0xfe; /* Font 24 card is installed */
                 break;
             case 0x16a:
-                ret = 0xfd;
+                if (epoch->fontcard_charset == EPOCH_FONTCARD_CHARSET_KJ16)
+                    ret = 0xfd; /* Font 16 card is installed */
                 break;
             default:
                 ret = 0xff;
