@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"PO-Revision-Date: 2026-12-15 08:51+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -458,10 +458,10 @@ msgid "Mount &folder…"
 msgstr "挂载文件夹(&F)…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr "挂载文件夹 (作为High Sierra)(&H)…"
+msgstr "挂载文件夹 (作为 High Sierra)(&H)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr "挂载文件夹 (仅作为UDF)(&U)…"
+msgstr "挂载文件夹 (仅作为 UDF)(&U)…"
 
 msgid "Preferences"
 msgstr "首选项"
