@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 03:47+0000\n"
+"PO-Revision-Date: 2026-12-15 03:53+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1728,7 +1728,7 @@ msgid "ISO DVD-RAM images"
 msgstr "ISO DVD-RAM 映像"
 
 msgid "Raw DVD-RAM images"
-msgstr "原生 DVD-RAM 映像"
+msgstr "原始 DVD-RAM 映像"
 
 msgid "PD cartridge image"
 msgstr "PD 卡匣映像"
@@ -5428,7 +5428,7 @@ msgid "Memory clock (MClk)"
 msgstr "記憶體時脈 (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr "原生像素時脈 (PClk)"
+msgstr "原始像素時脈 (PClk)"
 
 msgid "Log Dynarec Statistics"
 msgstr "記錄動態編譯統計資料"
@@ -5716,7 +5716,7 @@ msgid "Accept (also enables Self-Describing-Pad)"
 msgstr "接受 (並且啟用自我描述填充)"
 
 msgid "Raw SPP with handshaking"
-msgstr "原生 SPP 帶交握"
+msgstr "原始 SPP 帶交握"
 
 msgid "Command set (DS1-1,2)"
 msgstr "命令集 (DS-1,2)"
@@ -6289,22 +6289,22 @@ msgid "Data file: %1"
 msgstr "資料檔案: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "父映像: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "主機磁碟"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "檔案路徑: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "型號: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "轉速: %1"
 
 msgid "Image format: %1"
 msgstr ""
