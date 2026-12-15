@@ -118,6 +118,7 @@ def main():
                                                    "ddraw-reverse-source-underflow", "ddraw-reverse-dest-underflow",
                                                    "ddraw-reverse-source-bounds", "ddraw-reverse-dest-bounds",
                                                    "ddraw-reverse-pitch", "ddraw-reverse-unaligned",
+                                                   "ddraw-reverse-half-y", "ddraw-reverse-xdec-underflow",
                                                    "ddraw-key-missing", "ddraw-key-missing16",
                                                    "ddraw-key-mismatch", "ddraw-key-offset",
                                                    "ddraw-key-overlap", "ddraw-key-source-bounds",
@@ -2489,39 +2490,45 @@ fdd_02_type = none
                                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
                 request(f"memw {base:#x} {saved}")
 
-                # Reverse linear copies traverse overlapping source and destination backward.
+                # Linear copies with direction bits traverse overlapping rectangles from the
+                # corner they are given: X_DEC (2), both Y_DEC bits (11h) or all three.
                 base = 0xd00a0ff0
                 saved = request(f"memr {base:#x} 128")["data"]
-                for pixel_bytes in (1, 2):
-                    for trigger_dst in (False, True):
-                        for phase in (0, 5):
-                            for rop in range(16):
-                                initial = bytes((i * 37 + 19) & 0xff for i in range(128))
-                                expected = bytearray(initial)
-                                mask = (1 << (8 * pixel_bytes)) - 1
-                                for row in range(3):
-                                    for col in range(3):
-                                        source_index = 78 - row * 16 - col * pixel_bytes
-                                        dest_index = 80 - row * 16 - col * pixel_bytes
-                                        source = int.from_bytes(expected[source_index:source_index + pixel_bytes], "little")
-                                        destination = int.from_bytes(expected[dest_index:dest_index + pixel_bytes], "little")
-                                        result = expected_rop(rop, source, destination, mask)
-                                        expected[dest_index:dest_index + pixel_bytes] = result.to_bytes(pixel_bytes, "little")
-                                request(f"memw {base:#x} {initial.hex()}")
-                                control = (0x60000013 | (phase << 20) | (rop << 16) |
-                                           (0x0900 if pixel_bytes == 1 else 0x0a00) |
-                                           (0x10000000 if trigger_dst else 0))
-                                mmio_write(4, control, 4)
-                                mmio_write(0x14, (16 << 16) | 16, 4)
-                                mmio_write(0x24, 0xa103e, 4)
-                                first, second = ((0x30, (3 << 16) | 3), (0x2c, 0xa1040)) if trigger_dst else \
-                                                ((0x2c, 0xa1040), (0x30, (3 << 16) | 3))
-                                mmio_write(*first, 4)
-                                assert request(f"memr {base:#x} 128")["data"] == initial.hex()
-                                mmio_write(*second, 4)
-                                assert request(f"memr {base:#x} 128")["data"] == expected.hex(), \
-                                       (pixel_bytes, trigger_dst, phase, rop)
-                                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                for direction in (0x02, 0x11, 0x13):
+                    for pixel_bytes in (1, 2):
+                        x_step = -pixel_bytes if direction & 0x02 else pixel_bytes
+                        row_step = -16 if direction & 0x11 else 16
+                        dest = 80 - (0 if direction & 0x02 else 2 * pixel_bytes) - (0 if direction & 0x11 else 32)
+                        source_anchor = dest - 2 if direction & 0x02 else dest + 2
+                        for trigger_dst in (False, True):
+                            for phase in (0, 5):
+                                for rop in range(16):
+                                    initial = bytes((i * 37 + 19) & 0xff for i in range(128))
+                                    expected = bytearray(initial)
+                                    mask = (1 << (8 * pixel_bytes)) - 1
+                                    for row in range(3):
+                                        for col in range(3):
+                                            source_index = source_anchor + row * row_step + col * x_step
+                                            dest_index = dest + row * row_step + col * x_step
+                                            source = int.from_bytes(expected[source_index:source_index + pixel_bytes], "little")
+                                            destination = int.from_bytes(expected[dest_index:dest_index + pixel_bytes], "little")
+                                            result = expected_rop(rop, source, destination, mask)
+                                            expected[dest_index:dest_index + pixel_bytes] = result.to_bytes(pixel_bytes, "little")
+                                    request(f"memw {base:#x} {initial.hex()}")
+                                    control = (0x60000000 | direction | (phase << 20) | (rop << 16) |
+                                               (0x0900 if pixel_bytes == 1 else 0x0a00) |
+                                               (0x10000000 if trigger_dst else 0))
+                                    mmio_write(4, control, 4)
+                                    mmio_write(0x14, (16 << 16) | 16, 4)
+                                    mmio_write(0x24, 0xa0ff0 + source_anchor, 4)
+                                    first, second = ((0x30, (3 << 16) | 3), (0x2c, 0xa0ff0 + dest)) if trigger_dst else \
+                                                    ((0x2c, 0xa0ff0 + dest), (0x30, (3 << 16) | 3))
+                                    mmio_write(*first, 4)
+                                    assert request(f"memr {base:#x} 128")["data"] == initial.hex()
+                                    mmio_write(*second, 4)
+                                    assert request(f"memr {base:#x} 128")["data"] == expected.hex(), \
+                                           (direction, pixel_bytes, trigger_dst, phase, rop)
+                                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
                 request(f"memw {base:#x} {saved}")
 
                 # Interleaved rows can have overlapping bounding spans without sharing pixels.
@@ -3243,12 +3250,14 @@ fdd_02_type = none
                     case = args.invalid_blit
                     source = (2 if case == "ddraw-reverse-source-underflow" else
                               0x120000 if case == "ddraw-reverse-source-bounds" else 0x100)
-                    destination = (2 if case == "ddraw-reverse-dest-underflow" else
+                    destination = (0 if case == "ddraw-reverse-xdec-underflow" else
+                                   2 if case == "ddraw-reverse-dest-underflow" else
                                    0x120000 if case == "ddraw-reverse-dest-bounds" else
                                    0x201 if case == "ddraw-reverse-unaligned" else 0x200)
                     guard = 0xd0400000 + min(destination, 0x11ffe0)
                     before = request(f"memr {guard:#x} 32")["data"]
-                    mmio_write(4, 0x700c0a13, 4)
+                    mmio_write(4, 0x700c0a01 if case == "ddraw-reverse-half-y" else
+                               0x700c0a02 if case == "ddraw-reverse-xdec-underflow" else 0x700c0a13, 4)
                     mmio_write(0x14, 0x00020004 if case == "ddraw-reverse-pitch" else 0x00040004, 4)
                     mmio_write(0x24, source, 4)
                     mmio_write(0x30, (2 << 16) | 2, 4)
