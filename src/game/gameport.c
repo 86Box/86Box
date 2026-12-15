@@ -135,13 +135,17 @@ static const struct {
     { &joystick_sw_pad                             },
     { &joystick_logitech_wingman                   },
     { &joystick_logitech_wingman_extreme_3d        },
+#if 0
     { &joystick_logitech_wingman_gamepad           },
+#endif
     { &joystick_logitech_wingman_gamepad_extreme   },
+#if 0
     { &joystick_logitech_thunderpad                },
     { &joystick_logitech_sidecar                   },
     { &joystick_logitech_cyberman_2                },
     { &joystick_logitech_wingman_interceptor       },
     { &joystick_logitech_wingman_formula           },
+#endif
     { &joystick_tm_fcs                             },
     { &joystick_tm_fcs_rcs                         },
     { &joystick_tm_formula_t1t2                    },
@@ -151,9 +155,11 @@ static const struct {
     { &joystick_gravis_gamepad_pro                 },
     { &joystick_gravis_gamepad_pro_rudder          },
     { &joystick_gravis_blackhawk_digital           },
+#if 0
     { &joystick_gravis_xterminator_digital         },
     { &joystick_gravis_xterminator_dualcontrol     },
     { &joystick_gravis_eliminator_precision_pro    },
+#endif
     { NULL                                         }
 };
 
