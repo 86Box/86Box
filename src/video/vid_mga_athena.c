@@ -1603,10 +1603,12 @@ athena_draw_bitblt(athena_t *athena)
            destination width alone ends a line. AR0 does not end a pattern
            row: the Windows 3.1 drivers store each row twice over with AR0
            at the end of the 16 pixels, which reads the same either way, but
-           the NT MGA.DLL packs its 8bpp brush cache 8 pixels apart (slots at 0, 8
-           and 16 in each 32 x 8 block, loaded 16 pixels wide so that each
-           load spills into the next slot) with AR0 15 pixels past the row
-           start, so reading on to AR0 picks up the neighbouring brush. */
+           the NT MGA.DLL packs its brush cache 8 pixels apart at every
+           depth (slots at 0, 8 and 16 in each 32 x 8 block; 8/16bpp loads
+           are 16 pixels wide and 24bpp ones 9, spilling into the next slot)
+           and sets AR0 to the row start + 15 (8/16bpp) or AR3 + 3 (24bpp,
+           drawn as four overlapping passes 2 pixels apart), so following
+           AR0 reads the neighbouring brush or the wrong pixels. */
         int32_t blk = dw->ar[5] * 8;
 
         for (int y = 0; y < lines; y++) {
