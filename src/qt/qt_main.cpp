@@ -244,11 +244,10 @@ emu_LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 
     static int last = 0;
 
-    if (show_second_monitors)
-        for (int monitor_index = 1; monitor_index < static_cast<int>(main_window->renderers.size()); monitor_index++) {
-            const auto &secondaryRenderer = main_window->renderers[monitor_index];
-            is_over_window                = is_over_window || ((secondaryRenderer != nullptr) && secondaryRenderer->acceptsGuestInput() && (GetForegroundWindow() == ((HWND) secondaryRenderer->winId())));
-        }
+    for (int monitor_index = 1; monitor_index < static_cast<int>(main_window->renderers.size()); monitor_index++) {
+        const auto &secondaryRenderer = main_window->renderers[monitor_index];
+        is_over_window                = is_over_window || ((secondaryRenderer != nullptr) && secondaryRenderer->wantsWindowShown() && secondaryRenderer->acceptsGuestInput() && (GetForegroundWindow() == ((HWND) secondaryRenderer->winId())));
+    }
 
     bool skip = (main_window_blocked || (nCode < 0) || (nCode != HC_ACTION) || !is_over_window || (kbd_req_capture && !mouse_capture)) || qt_osd_is_visible();
 

@@ -200,6 +200,7 @@ typedef struct monitor_settings_t {
     int mon_window_w;
     int mon_window_h;
     int mon_window_maximized;
+    int mon_window_hidden; /* (C) window not shown, even with show_second_monitors set. */
 } monitor_settings_t;
 
 enum {

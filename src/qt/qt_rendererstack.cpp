@@ -315,6 +315,12 @@ RendererStack::updateWindowTitle()
 }
 
 bool
+RendererStack::wantsWindowShown() const
+{
+    return (m_monitor_index != 0) && show_second_monitors && m_settings && !m_settings->mon_window_hidden;
+}
+
+bool
 RendererStack::acceptsGuestInput() const
 {
     return m_monitor && (m_monitor->flags & VIDEO_MONITOR_INPUT);
@@ -687,11 +693,11 @@ RendererStack::createRenderer(Renderer renderer)
                     imagebufs        = rendererWindow->getBuffers();
                     switchInProgress = false;
                     emit rendererChanged();
-                    if (m_monitor_index != 0 && show_second_monitors)
+                    if (wantsWindowShown())
                         this->show();
 
                     QTimer::singleShot(1000, this, [this, generation] {
-                        if (generation == rendererGeneration && m_monitor_index != 0 && show_second_monitors)
+                        if (generation == rendererGeneration && wantsWindowShown())
                             this->show();
                     });
                 });
@@ -773,10 +779,10 @@ RendererStack::closeEvent(QCloseEvent *event)
     /* Shutting down: QApplication::quit() asks every top-level window to
        close first and gives up if one refuses, which would leave the
        application running with this window open. Let it close, and do not
-       record it as the user hiding the secondary monitors. */
+       record it as the user hiding this monitor. */
     event->accept();
     if (!is_quit)
-        main_window->ui->actionShow_non_primary_monitors->setChecked(false);
+        main_window->setSecondaryWindowHidden(this, true);
 }
 
 void

@@ -254,8 +254,15 @@ MainWindow::MainWindow(QWidget *parent)
         setMainWindowMonitor(action->data().toInt());
     });
     updateMainMonitorMenu();
+    updateSecondaryMonitorsMenu();
     /* Devices name their monitors after the windows exist, so label on opening. */
     connect(ui->menuMain_monitor, &QMenu::aboutToShow, this, &MainWindow::updateMainMonitorMenu);
+    connect(ui->menuSecondary_monitors, &QMenu::aboutToShow, this, &MainWindow::updateSecondaryMonitorsMenu);
+    connect(ui->menuSecondary_monitors, &QMenu::triggered, this, [this](QAction *action) {
+        const int slot = action->data().toInt();
+        if (slot > 0 && slot < static_cast<int>(renderers.size()) && renderers[slot])
+            setSecondaryWindowHidden(renderers[slot].get(), !action->isChecked());
+    });
 #ifdef RDV2X_DEBUG_MENU
     auto *veriteDebugMenu = ui->menuTools->addMenu(tr("Vérité Debug"));
     auto *veriteConfigure = veriteDebugMenu->addAction(tr("Dynarec Settings…"));
@@ -824,13 +831,12 @@ MainWindow::MainWindow(QWidget *parent)
         if (vid_api == RENDERER_VNC)
             setMainWindowMonitor(0);
         updateMainMonitorMenu();
+        updateSecondaryMonitorsMenu();
         ui->stackedWidget->switchRenderer(newVidApi);
         ui->menuOpenGL_input_scale->setEnabled(newVidApi == RendererStack::Renderer::OpenGL3);
         ui->menuOpenGL_input_stretch_mode->setEnabled(newVidApi == RendererStack::Renderer::OpenGL3);
-        if (!show_second_monitors)
-            return;
         for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
-            if (renderers[i])
+            if (renderers[i] && renderers[i]->wantsWindowShown())
                 renderers[i]->switchRenderer(newVidApi);
         }
     });
@@ -1525,7 +1531,7 @@ MainWindow::setMainWindowMonitor(int id, int closingId)
         updateSecondaryInput(window);
         if (!video_fullscreen)
             plat_resize_request(window->monitor()->mon_scrnsz_x, window->monitor()->mon_scrnsz_y, window->monitor());
-        if (show_second_monitors)
+        if (window->wantsWindowShown())
             window->switchRenderer(rendererType);
     }
     for (auto *action : mainMonitorActions->actions())
@@ -1535,11 +1541,9 @@ MainWindow::setMainWindowMonitor(int id, int closingId)
         plat_resize_request(selected->mon_scrnsz_x, selected->mon_scrnsz_y, selected);
     mainRenderer->switchRenderer(rendererType);
 
-    if (show_second_monitors) {
-        for (auto *window : { previousWindow, selectedWindow }) {
-            if (window && window->monitor())
-                window->show();
-        }
+    for (auto *window : { previousWindow, selectedWindow }) {
+        if (window && window->monitor() && window->wantsWindowShown())
+            window->show();
     }
     /* The windows now show other monitors, so other host screens. */
     if (video_fullscreen)
@@ -1560,7 +1564,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
     if (secondaryRenderer) {
         auto *renderer = secondaryRenderer.get();
         connect(renderer, &RendererStack::rendererChanged, this, [this, renderer] {
-            if (show_second_monitors) {
+            if (renderer->wantsWindowShown()) {
                 renderer->show();
                 repaintPausedMonitor(renderer);
             }
@@ -1579,7 +1583,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
 #ifdef Q_OS_WINDOWS
         util::setWin11RoundedCorners(secondaryRenderer->winId(), false);
 #endif
-        if (show_second_monitors) {
+        if (secondaryRenderer->wantsWindowShown()) {
             secondaryRenderer->show();
             /* A display seen for the first time under its name has no size yet. */
             if (window_remember && (settings.mon_window_w > 0) && (settings.mon_window_h > 0)) {
@@ -1603,6 +1607,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
         }
     }
     updateMainMonitorMenu();
+    updateSecondaryMonitorsMenu();
     if (video_fullscreen)
         QTimer::singleShot(0, this, &MainWindow::updateSecondaryFullscreen);
 }
@@ -1643,6 +1648,7 @@ MainWindow::destroyRendererMonitorSlot(int monitor_index)
         while (renderers.size() > 1 && !renderers.back())
             renderers.pop_back();
         updateMainMonitorMenu();
+        updateSecondaryMonitorsMenu();
     }
 }
 
@@ -2555,7 +2561,7 @@ MainWindow::on_actionResizable_window_triggered(bool checked)
     emit resizeContents(ui->stackedWidget->monitor()->mon_scrnsz_x, ui->stackedWidget->monitor()->mon_scrnsz_y);
     ui->stackedWidget->switchRenderer((RendererStack::Renderer) vid_api);
     for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
-        if (renderers[i] && show_second_monitors) {
+        if (renderers[i] && renderers[i]->wantsWindowShown()) {
             renderers[i]->show();
             renderers[i]->switchRenderer((RendererStack::Renderer) vid_api);
         }
@@ -3383,9 +3389,9 @@ MainWindow::on_actionRenderer_options_triggered()
         if (dlg->exec() == QDialog::Accepted) {
             if (ui->stackedWidget->reloadRendererOption()) {
                 ui->stackedWidget->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
-                if (show_second_monitors) {
+                {
                     for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
-                        if (renderers[i] && renderers[i]->reloadRendererOption() && renderers[i]->hasOptions()) {
+                        if (renderers[i] && renderers[i]->wantsWindowShown() && renderers[i]->reloadRendererOption() && renderers[i]->hasOptions()) {
                             ui->stackedWidget->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
                         }
                     }
@@ -3399,9 +3405,9 @@ MainWindow::on_actionRenderer_options_triggered()
         } else if (reload_renderers && ui->stackedWidget->reloadRendererOption()) {
             reload_renderers = false;
             ui->stackedWidget->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
-            if (show_second_monitors) {
+            {
                 for (int i = 1; i < static_cast<int>(renderers.size()); i++) {
-                    if (renderers[i]) {
+                    if (renderers[i] && renderers[i]->wantsWindowShown()) {
                         renderers[i]->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
                     }
                 }
@@ -3463,7 +3469,7 @@ MainWindow::updateSecondaryFullscreen()
         /* Monitor n goes to host screen n, unless that is the main window's
            screen or the host has fewer screens: then it stays a window. */
         QScreen *screen = nullptr;
-        if (fullscreen && show_second_monitors && window->monitor() && !window->isHidden())
+        if (fullscreen && window->wantsWindowShown() && window->monitor() && !window->isHidden())
             screen = hostScreenForMonitor(video_monitor_id(window->monitor()));
         if (screen == mainScreen)
             screen = nullptr;
@@ -3479,41 +3485,83 @@ MainWindow::updateSecondaryFullscreen()
 }
 
 void
+MainWindow::showSecondaryWindow(RendererStack *window, bool shown)
+{
+    if (!window)
+        return;
+
+    if (shown) {
+        if (window->isVisible())
+            return;
+        window->show();
+        const auto &settings = *window->windowSettings();
+        if (window_remember && (settings.mon_window_w > 0) && (settings.mon_window_h > 0)) {
+            window->setGeometry(settings.mon_window_x < 120 ? 120 : settings.mon_window_x,
+                                settings.mon_window_y < 120 ? 120 : settings.mon_window_y,
+                                settings.mon_window_w > 2048 ? 2048 : settings.mon_window_w,
+                                settings.mon_window_h > 2048 ? 2048 : settings.mon_window_h);
+        }
+        window->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
+        window->setMouseTracking(true);
+        window->show();
+        return;
+    }
+
+    /* A window going away cannot keep the pointer. */
+    if (mouse_capture && captureRenderer == window)
+        emit setMouseCapture(false);
+    if (window->isVisible() && window_remember) {
+        auto &settings        = *window->windowSettings();
+        settings.mon_window_w = window->windowedGeometry().width();
+        settings.mon_window_h = window->windowedGeometry().height();
+        settings.mon_window_x = window->windowedGeometry().x();
+        settings.mon_window_y = window->windowedGeometry().y();
+    }
+    window->hide();
+}
+
+void
+MainWindow::setSecondaryWindowHidden(RendererStack *window, bool hidden)
+{
+    if (!window || !window->windowSettings())
+        return;
+
+    window->windowSettings()->mon_window_hidden = hidden ? 1 : 0;
+    showSecondaryWindow(window, window->wantsWindowShown());
+    if (video_fullscreen)
+        updateSecondaryFullscreen();
+    config_save();
+}
+
+void
+MainWindow::updateSecondaryMonitorsMenu()
+{
+    auto *menu = ui->menuSecondary_monitors;
+    menu->clear();
+    for (int slot = 1; slot < static_cast<int>(renderers.size()); slot++) {
+        const auto *window = renderers[slot].get();
+        if (!window || !window->monitor() || !window->windowSettings())
+            continue;
+        /* Named after what the window shows now: with the main window
+           showing this monitor, its window shows the primary one. */
+        auto *action = menu->addAction(RendererStack::monitorName(window->monitor()));
+        action->setData(slot);
+        action->setCheckable(true);
+        action->setChecked(!window->windowSettings()->mon_window_hidden);
+    }
+    menu->setEnabled(show_second_monitors && !menu->isEmpty());
+}
+
+void
 MainWindow::on_actionShow_non_primary_monitors_triggered()
 {
     show_second_monitors = static_cast<int>(ui->actionShow_non_primary_monitors->isChecked());
 
-    if (show_second_monitors) {
-        for (int monitor_index = 1; monitor_index < static_cast<int>(renderers.size()); monitor_index++) {
-            const auto &secondaryRenderer = renderers[monitor_index];
-            if (!renderers[monitor_index])
-                continue;
-            secondaryRenderer->show();
-            const auto &settings = *secondaryRenderer->windowSettings();
-            if (window_remember && (settings.mon_window_w > 0) && (settings.mon_window_h > 0)) {
-                secondaryRenderer->setGeometry(settings.mon_window_x < 120 ? 120 : settings.mon_window_x,
-                                               settings.mon_window_y < 120 ? 120 : settings.mon_window_y,
-                                               settings.mon_window_w > 2048 ? 2048 : settings.mon_window_w,
-                                               settings.mon_window_h > 2048 ? 2048 : settings.mon_window_h);
-            }
-            secondaryRenderer->switchRenderer(static_cast<RendererStack::Renderer>(vid_api));
-            secondaryRenderer->show();
-        }
-    } else {
-        for (int monitor_index = 1; monitor_index < static_cast<int>(renderers.size()); monitor_index++) {
-            auto &secondaryRenderer = renderers[monitor_index];
-            if (!renderers[monitor_index])
-                continue;
-            secondaryRenderer->hide();
-            if (window_remember && renderers[monitor_index]) {
-                auto &settings = *secondaryRenderer->windowSettings();
-                settings.mon_window_w = renderers[monitor_index]->windowedGeometry().width();
-                settings.mon_window_h = renderers[monitor_index]->windowedGeometry().height();
-                settings.mon_window_x = renderers[monitor_index]->windowedGeometry().x();
-                settings.mon_window_y = renderers[monitor_index]->windowedGeometry().y();
-            }
-        }
+    for (int slot = 1; slot < static_cast<int>(renderers.size()); slot++) {
+        if (renderers[slot])
+            showSecondaryWindow(renderers[slot].get(), renderers[slot]->wantsWindowShown());
     }
+    updateSecondaryMonitorsMenu();
     if (video_fullscreen)
         updateSecondaryFullscreen();
     config_save();

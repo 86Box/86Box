@@ -47,6 +47,8 @@ public:
     void         setSendKeyboardInput(bool enabled);
     void         reloadAllRenderers();
     bool         isMainWindowOrRendererActive() const;
+    /* Hide or show one secondary monitor window on its own, and remember it. */
+    void         setSecondaryWindowHidden(RendererStack *window, bool hidden);
     QShortcut   *windowedShortcut;
     QKeySequence FindAcceleratorSeq(const char *name);
     bool         keyMatchesAccelerator(const QKeyEvent *ke, const char *name);
@@ -227,6 +229,9 @@ private:
     void updatePowerOffAction();
     void refreshDisplayRatioActions();
     void updateMainMonitorMenu();
+    void updateSecondaryMonitorsMenu();
+    /* Show a secondary monitor window, restoring its geometry, or hide it. */
+    void showSecondaryWindow(RendererStack *window, bool shown);
     void setMainWindowMonitor(int id, int closingId = -1);
     void updateSecondaryInput(RendererStack *renderer);
     /* Fullscreen puts each monitor window on the host screen of its number. */
