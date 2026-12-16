@@ -4372,6 +4372,40 @@ pc98_simm_check_saved(pc98_mb_t *d)
     }
 }
 
+/*
+ * The setup program's "2nd CCU" item is bit 3 of the battery-backed CG 5620h
+ * line 0Ch.  The ITF reads that cell, not the 063Dh strap, when it lists the
+ * system board's resources in the ESCD for plug and play: with the bit set
+ * it adds IRQ 5 (F800:1E85) and 238h-23Fh (F800:1F5D).  A backup RAM image
+ * saved with COM4 enabled would keep both reserved after COM4 is disabled,
+ * and the menu, which then hides the item, could not release them.  Set the
+ * item to not used.  A cell of FFh was never written.
+ *
+ * The ESCD is kept in the backup RAM as well and reused on every boot: the
+ * ITF builds it again only if its length (CG 5610h lines 20h-21h) is 0 or
+ * the setup program was entered (F800:1D34).  Empty it, so that it is built
+ * without the CCU.
+ */
+#define PC98_CG5610_LINE_20 0x0200u
+#define PC98_CG5610_LINE_21 0x0202u
+#define PC98_CG5620_LINE_0C 0x0419u
+
+static void
+pc98_ccu2_check_saved(pc98_mb_t *d)
+{
+    uint8_t *bram = d->video ? d->video->backup_ram : NULL;
+
+    if ((bram == NULL) || (pc98_board_variant != PC98_VARIANT_XE10) || pc98_has_ccu2())
+        return;
+    if ((bram[PC98_CG5620_LINE_0C] == 0xffu) || !(bram[PC98_CG5620_LINE_0C] & 0x08u))
+        return;
+
+    bram[PC98_CG5620_LINE_0C] &= (uint8_t) ~0x08u;
+    bram[PC98_CG5610_LINE_20] = 0x00u;
+    bram[PC98_CG5610_LINE_21] = 0x00u;
+    d->video->backup_ram_dirty = true;
+}
+
 static uint8_t *pc98_simm_ptr(const pc98_mb_t *d, uint32_t addr);
 
 static void
@@ -5285,6 +5319,7 @@ pc98_mb_init(const device_t *info)
         pc98_simm_layout(d);
         pc98_simm_set_flat(d);
         pc98_simm_check_saved(d);
+        pc98_ccu2_check_saved(d);
         d->simm_decoding = -1;
         mem_mapping_add(&d->simm_map, d->simm_fixed, PC98_SIMM_TOP - d->simm_fixed,
                         pc98_simm_rb, pc98_simm_rw, pc98_simm_rl,
