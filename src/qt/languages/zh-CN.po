@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 12:37+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-16 15:45+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -6466,11 +6466,13 @@ msgstr "自动 (匹配设备)"
 msgid "Release All"
 msgstr "释放全部"
 
+#, fuzzy
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "即插即用 (PnP) (SW1)"
 
+#, fuzzy
 msgid "Host machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "主机环境 (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
 msgstr ""
