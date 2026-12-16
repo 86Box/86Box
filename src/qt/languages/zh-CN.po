@@ -3242,6 +3242,12 @@ msgstr "EMU8000 地址"
 msgid "Codec"
 msgstr "编解码器"
 
+msgid "Enable legacy audio at power-on"
+msgstr ""
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr ""
+
 msgid "GUS type"
 msgstr "GUS 类型"
 

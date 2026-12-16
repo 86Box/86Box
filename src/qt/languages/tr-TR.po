@@ -3313,6 +3313,12 @@ msgstr "EMU8000 adresi"
 msgid "Codec"
 msgstr "Codec"
 
+msgid "Enable legacy audio at power-on"
+msgstr ""
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr ""
+
 msgid "GUS type"
 msgstr "GUS türü"
 

@@ -3203,6 +3203,12 @@ msgstr "EMU8000-osoite"
 msgid "Codec"
 msgstr "Koodekki"
 
+msgid "Enable legacy audio at power-on"
+msgstr ""
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr ""
+
 msgid "GUS type"
 msgstr "GUS-tyyppi"
 
