@@ -289,6 +289,7 @@ pc98_configure_ram_map(pc98_model_t model)
 }
 
 #define PC98_SIMM_ROWS 10u
+#define PC98_SIMM_SIZED_ROWS 6u /* rows the ITF probes for DRAM */
 #define PC98_SIMM_EXEC_MAPS 255u
 
 typedef struct pc98_mb_t {
@@ -4346,7 +4347,11 @@ pc98_escd_empty(pc98_mb_t *d)
  * not describe the current layout.
  *
  * The rows are saved as start/end pairs from 5772h line 28h: two rows in
- * 5772h, then four each in 5773h and 5774h from line 20h (F800:0A8C).
+ * 5772h, then four each in 5773h and 5774h from line 20h (F800:0A8C).  The
+ * saved end is exclusive.  The ITF sizes the first six rows only (F800:0C04),
+ * and a row that finds no DRAM is left empty, starting where the DRAM found
+ * so far ends.  With 2, 4, 8 or 16 MiB every row is empty and that start
+ * address is the only record of the size the rows were made for.
  */
 static void
 pc98_simm_check_saved(pc98_mb_t *d)
@@ -4370,6 +4375,9 @@ pc98_simm_check_saved(pc98_mb_t *d)
             const uint8_t last_mib = (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u);
 
             if ((start != base_mib) || ((end != last_mib) && (end != (uint8_t) (last_mib + 1u))))
+                ok = 0;
+        } else if ((n == d->simm_banks) && (n < PC98_SIMM_SIZED_ROWS)) {
+            if ((start != (uint8_t) (mem_size >> 10)) || (end > start))
                 ok = 0;
         } else if ((start != 0x7eu) && (end > start))
             ok = 0;
