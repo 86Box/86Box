@@ -45,6 +45,17 @@ static const struct {
 } ac97_codecs[] = {
   // clang-format off
     {
+        /* AC'97 1.03 predecessor of the AD1881: no extended audio ID; the
+           sample rates come from the generators at 78h/7Ah, selected by 76h. */
+        .device      = &ad1819_device,
+        .min_rate    = 7000,
+        .max_rate    = 48000,
+        .misc_flags  = AC97_AUDIO | AC97_MONOOUT | AC97_PCBEEP | AC97_PHONE | AC97_VIDEO | AC97_AUXIN | AC97_POP | AC97_MS | AC97_LPBK | AC97_AD_SRG,
+        .reset_flags = (1 << AC97_3D_SHIFT),
+        .pcsr_mask   = 0xbf,
+        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x74, 0x0000, 0xff07}, {0, 0x76, 0x0404, 0xdde5}, {0, 0x78, 48000, 0xffff}, {0, 0x7a, 48000, 0xffff}, {0}}
+    },
+    {
         .device      = &ad1881_device,
         .min_rate    = 7000,
         .max_rate    = 48000,
@@ -887,6 +898,20 @@ ac97_codec_get(uint32_t id)
     }
     return &tr28023_device; /* fallback */
 }
+
+const device_t ad1819_device = {
+    .name          = "Analog Devices AD1819",
+    .internal_name = "ad1819",
+    .flags         = DEVICE_AC97,
+    .local         = AC97_CODEC_AD1819,
+    .init          = ac97_codec_init,
+    .close         = ac97_codec_close,
+    .reset         = ac97_codec_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
 
 const device_t ad1881_device = {
     .name          = "Analog Devices AD1881",

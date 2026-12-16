@@ -363,7 +363,7 @@ opF7_w_a16(uint32_t fetchdat)
             PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x30: /*DIV AX,w*/
-            templ = (DX << 16) | AX;
+            templ = ((uint32_t) DX << 16) | AX;
             if (dst)
                 templ2 = templ / dst;
             if (dst && !(templ2 & 0xffff0000)) {
@@ -477,7 +477,7 @@ opF7_w_a32(uint32_t fetchdat)
             PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x30: /*DIV AX,w*/
-            templ = (DX << 16) | AX;
+            templ = ((uint32_t) DX << 16) | AX;
             if (dst)
                 templ2 = templ / dst;
             if (dst && !(templ2 & 0xffff0000)) {

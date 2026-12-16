@@ -400,6 +400,17 @@ extern const device_t ess_1869_onboard_device;
 extern const device_t ess_solo1_device;
 extern const device_t ess_solo1_onboard_device;
 
+/* Yamaha DS-XG */
+extern const device_t ymf724_device;
+extern const device_t ymf724f_device;
+extern const device_t ymf740_device;
+extern const device_t ymf740c_device;
+extern const device_t ymf744_device;
+extern const device_t ymf754_device;
+extern const device_t ymf_waveforce192xg_device;
+extern const device_t ymf_aw744l2_device;
+extern const device_t ymf_aw744pro2_device;
+
 /* Ensoniq AudioPCI */
 extern const device_t es1370_device;
 /* Aureal Vortex 2 */

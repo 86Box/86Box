@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:06+0000\n"
+"PO-Revision-Date: 2026-12-16 15:54+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3296,6 +3296,12 @@ msgstr "Διεύθυνση EMU8000"
 
 msgid "Codec"
 msgstr "Codec"
+
+msgid "Enable legacy audio at power-on"
+msgstr "Ενεργοποίηση ήχου παλαιού τύπου κατά την ενεργοποίηση"
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr "Σύνδεση καλωδίου SB-Link με υποστηριζόμενες πλακέτες"
 
 msgid "GUS type"
 msgstr "Τύπος GUS"
@@ -6634,76 +6640,76 @@ msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Αναφέρεται από το chipset; τα περιεχόμενα της μνήμης δεν αλλάζουν."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "&Πληκτρολόγιο λογισμικού"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Πληκτρολόγιο λογισμικού"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Διάταξη:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Αυτόματα (ταίριασμα μηχανής)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Αποδέσμευση όλων"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Άμεση τοποθέτηση και λειτουργία (SW1)"
 
 msgid "Host machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Ομάδα κεντρικού μηχανήματος (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Ομάδα 1 (ενσωματωμένο FM και WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Ομάδα 3 (ενσωματωμένο WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Ομάδες 2/4/5 (χρήση όλων των λειτουργιών της πλακέτας)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "Κανάλια PnP DMA (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Ένα κανάλι"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Δύο κανάλια"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "Διακοπή FM (SW5/SW6)"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0 (IRQ 3)"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41 (IRQ 10)"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5 (IRQ 12)"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6 (IRQ 13)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "Διακοπή PCM (SW8/SW9)"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1 (IRQ 5)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Ενεργοποίηση διακοπής MIDI (SW10 ανενεργό)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Θύρα χειριστηρίου στο 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "BIOS ήχου στο CC000H (SW4 ανενεργό)"
 
 msgid "NEC PC-9801-118"
-msgstr ""
+msgstr "NEC PC-9801-118"
 
 msgid "PnP assigned"
 msgstr ""
