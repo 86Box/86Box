@@ -90,6 +90,21 @@ tp380d_log(const char *fmt, ...)
 #define TP380D_EC_SMBUS  0x4f
 #define TP380D_EC_MAXLEN 32 /* Longest SMBus transfer accepted here [I]. */
 
+/*
+   The battery/AC window at 15ECh (index; bit 7 reads as "busy") and 15EDh (data) [B: BIOS
+   F000:7CDC, which reads indexes 00h-07h for the main battery, 08h-0Fh for a second one].
+   Byte 0 is a status (00h = good); bytes 1-7 are what the APM code keeps at [EBDA+C8h..CEh]:
+   - byte 1: bit 7 valid, bit 6 AC adapter online, bit 5 battery present, bit 3 charging,
+     bits 2:0 a coarse level (6 = full, 5 = 80 %, 4 = low) that is used when byte 2 is unknown;
+   - byte 2: bit 7 valid, bits 6:0 charge in percent;
+   - bytes 3-4: minutes of charge left, bit 15 valid.
+   What a real gauge reports in bytes 5-7 and in the second battery's block is unknown, and so
+   is the meaning of the writes the BIOS does at indexes 30h and 34h (F000:7D3B) [I].
+ */
+#define TP380D_BATT_AC      0x40
+#define TP380D_BATT_PRESENT 0x20
+#define TP380D_BATT_CHARGE  0x08
+
 /* The on-board memory: two rows of 8 MiB (BIOS E000:17B8 sizes rows 0 and 1 as 2 x 4 MiB
    each without asking anything) [B]. The SO-DIMM is rows 2 and 3. */
 #define TP380D_ONBOARD_MB 16
@@ -128,6 +143,7 @@ typedef struct tp380d_ec_t {
 typedef struct tp380d_asic_t {
     uint8_t regs[8];
     uint8_t idx[256]; /* Data behind the 15EEh index / 15EFh data pair. */
+    uint8_t batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
     void   *flash;
     uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
     uint16_t size;
@@ -328,6 +344,13 @@ tp380d_asic_read(uint16_t port, void *priv)
             case 1:
                 ret = tp380d_ec_pop(&dev->ec);
                 break;
+            case 4:
+                /* The index; bit 7 would read as "gauge busy", never here [B, I]. */
+                ret = dev->regs[4] & 0x7f;
+                break;
+            case 5:
+                ret = (dev->regs[4] & 0x7f) < sizeof(dev->batt) ? dev->batt[dev->regs[4] & 0x7f] : 0x00;
+                break;
             case 7:
                 ret = dev->idx[dev->regs[6]];
                 break;
@@ -396,6 +419,12 @@ tp380d_asic_reset(void *priv)
      */
     dev->idx[0x08] = 0x01;
     tp380d_asic_set_page(dev);
+
+    /* AC adapter connected, one battery present and full [I: the real laptop is not
+       known to have been read]; the second battery's block stays empty. */
+    memset(dev->batt, 0x00, sizeof(dev->batt));
+    dev->batt[1] = 0x80 | TP380D_BATT_AC | TP380D_BATT_PRESENT | 0x06;
+    dev->batt[2] = 0x80 | 100;
 
     dev->ec.cmd       = 0x00;
     dev->ec.nparam    = 0;
