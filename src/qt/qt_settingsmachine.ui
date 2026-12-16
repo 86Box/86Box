@@ -739,6 +739,26 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
         </widget>
        </item>
 
+       <item>
+        <widget class="QGroupBox" name="groupBoxAdvanced">
+         <property name="title">
+          <string>Advanced</string>
+         </property>
+         <layout class="QVBoxLayout" name="groupBoxAdvancedLayout">
+          <item>
+           <widget class="QCheckBox" name="checkBoxFastForwardOnStart">
+            <property name="toolTip">
+             <string>Begin emulating this machine in fast forward mode on startup. Fast forward stays enabled until you turn it off using Action &gt; Fast forward. This setting is applied on the next start and does not require a hard reset.</string>
+            </property>
+            <property name="text">
+             <string>Start in fast forward mode</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+
       <item row="2" column="1">
         <spacer name="verticalSpacerPerformance">
          <property name="orientation">
