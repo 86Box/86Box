@@ -336,6 +336,18 @@ extern uint8_t   serial_get_shadow(serial_t *dev);
 extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_t *serial, uint8_t lsr, void *priv), void *priv);
 
 /* ------------------------------------------------------------------------ */
+/* Standalone serial boards                                                 */
+/* ------------------------------------------------------------------------ */
+
+extern int             serial_board_get_ndev(void);
+extern const device_t *serial_board_get_uart(int board);
+extern const device_t *serial_board_get_device(int board);
+extern const char     *serial_board_get_internal_name(int board);
+extern int             serial_board_get_from_internal_name(const char *s);
+extern const device_t  ibm_at_serial_16450_device;
+extern const device_t  ibm_pc_serial_8250_device;
+
+/* ------------------------------------------------------------------------ */
 /* Intel 8251A                                                              */
 /* ------------------------------------------------------------------------ */
 

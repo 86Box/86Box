@@ -163,6 +163,17 @@ SettingsPorts::updateLptPortControls(int i)
 }
 
 void
+SettingsPorts::updateSerialBoardControls()
+{
+    const QVariant data  = ui->comboBoxSerialBoard->currentData();
+    const int      board = data.isValid() ? data.toInt() : 0;
+    const bool     valid = (board > 0) && (board < serial_board_get_ndev()) &&
+                       device_has_config(serial_board_get_device(board));
+
+    ui->pushButtonConfigureSerialBoard->setEnabled(valid);
+}
+
+void
 SettingsPorts::updateComPortControls(int i)
 {
     auto *checkBox = findChild<QCheckBox *>(QString("checkBoxSerial%1").arg(i + 1));
@@ -193,6 +204,8 @@ SettingsPorts::changed()
     int has_changed  = 0;
     int soft_changed = 0;
 
+    has_changed |= serial_board_cfg_changed;
+    has_changed |= (serial_board_type != ui->comboBoxSerialBoard->currentData().toInt());
     has_changed |= (jumpered_internal_ecp_dma != ui->comboBoxLptECPDMA->currentData().toInt());
     has_changed |= (usb_card_type != ui->comboBoxUsbCard->currentData().toInt());
     has_changed |= (usb_hub_type != ui->comboBoxUsbHub->currentData().toInt());
@@ -270,6 +283,7 @@ SettingsPorts::save(int soft)
         return;
 
     jumpered_internal_ecp_dma = ui->comboBoxLptECPDMA->currentData().toInt();
+    serial_board_type         = ui->comboBoxSerialBoard->currentData().toInt();
     usb_card_type             = ui->comboBoxUsbCard->currentData().toInt();
     usb_hub_type              = ui->comboBoxUsbHub->currentData().toInt();
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
@@ -338,6 +352,29 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
     lptEcpDmaModel->removeRows(0, removeRowsEcpDma);
     ui->comboBoxLptECPDMA->setCurrentIndex(selectedRow);
     ui->comboBoxLptECPDMA->setEnabled(has_jumpers && lptEcpDmaModel->rowCount() > 1);
+
+    auto *serialBoardModel   = ui->comboBoxSerialBoard->model();
+    auto  removeRowsBoard    = serialBoardModel->rowCount();
+    const QVariant currentBoard = ui->comboBoxSerialBoard->currentData();
+    const int preferredBoard = currentBoard.isValid() ? currentBoard.toInt() : serial_board_type;
+    selectedRow = 0;
+
+    Models::Batch serialBoardRows(serialBoardModel);
+    for (const auto &board : Models::Devices(serial_board_get_device, serial_board_get_internal_name, nullptr, 0)) {
+        if (device_is_valid(board.dev, machineId) == 0)
+            continue;
+
+        int row = serialBoardRows.add(board.name, board.id);
+        if (board.id == preferredBoard)
+            selectedRow = row - removeRowsBoard;
+    }
+    serialBoardRows.commit();
+    serialBoardModel->removeRows(0, removeRowsBoard);
+    {
+        const QSignalBlocker blocker(ui->comboBoxSerialBoard);
+        ui->comboBoxSerialBoard->setCurrentIndex(selectedRow);
+    }
+    updateSerialBoardControls();
 
     // LPT Device
 #define CBOX_MAX MAX(PARALLEL_MAX, SERIAL_MAX_UI)
@@ -468,6 +505,30 @@ SettingsPorts::updateUsbHubList()
     ui->comboBoxUsbHub->setEnabled(usbHubModel->rowCount() > 1);
     ui->comboBoxUsbHub->setCurrentIndex(-1);
     ui->comboBoxUsbHub->setCurrentIndex(selectedRow);
+}
+
+void
+SettingsPorts::on_comboBoxSerialBoard_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    updateSerialBoardControls();
+}
+
+void
+SettingsPorts::on_pushButtonConfigureSerialBoard_clicked()
+{
+    const QVariant data  = ui->comboBoxSerialBoard->currentData();
+    const int      board = data.isValid() ? data.toInt() : 0;
+    if ((board <= 0) || (board >= serial_board_get_ndev()))
+        return;
+
+    const device_t *device = serial_board_get_device(board);
+    if (device == NULL)
+        return;
+
+    serial_board_cfg_changed = DeviceConfig::ConfigureDevice(device);
 }
 
 void

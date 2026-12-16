@@ -1528,6 +1528,9 @@ load_ports(void)
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
 
+    p                 = ini_section_get_string(cat, "serial_board", "none");
+    serial_board_type = serial_board_get_from_internal_name(p);
+
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
         com_ports[c].enabled = !!ini_section_get_int(cat, temp, serial_default_enabled(c));
@@ -3555,6 +3558,7 @@ config_load(void)
             hdc_current[i]         = hdc_get_from_internal_name("none");
 
         jumpered_internal_ecp_dma = -1;
+        serial_board_type         = 0;
 
         com_ports[0].enabled = 1;
         com_ports[1].enabled = 1;
@@ -4694,6 +4698,11 @@ save_ports(void)
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
     } else
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
+
+    if ((serial_board_type <= 0) || (serial_board_type >= serial_board_get_ndev()))
+        ini_section_delete_var(cat, "serial_board");
+    else
+        ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);

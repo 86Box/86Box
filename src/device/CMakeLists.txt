@@ -87,6 +87,8 @@ add_library(dev OBJECT
     phoenix_486_jumper.c
     radisys_config.c
     serial_backend.c
+    serial_board_ibm.c
+    serial_board_table.c
     serial_host.c
     serial_i8251.c
     serial_pc9861k.c
