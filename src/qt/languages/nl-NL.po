@@ -3278,6 +3278,18 @@ msgstr "EMU8000 Adres"
 msgid "Codec"
 msgstr "Codec"
 
+msgid "Enable legacy audio at power-on (no DOS driver needed)"
+msgstr ""
+
+msgid "SB-Link cable connected (needs a board with an SB-Link header)"
+msgstr ""
+
+msgid "Listen to the S/PDIF output instead of the analog output"
+msgstr ""
+
+msgid "Connect the host's audio input to the S/PDIF input"
+msgstr ""
+
 msgid "GUS type"
 msgstr "GUS-type"
 
