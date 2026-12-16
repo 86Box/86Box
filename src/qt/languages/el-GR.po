@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 18:00+0000\n"
+"PO-Revision-Date: 2026-12-16 18:01+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6794,6 +6794,7 @@ msgstr "Μη υποστηριζόμενη γονική εικόνα"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
+"Μια διαφορική εικόνα QCOW2 χρειάζεται μια γονική εικόνα QCOW2, VHD ή raw."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Αποτυχία ανάγνωσης της γονικής εικόνας."
