@@ -292,6 +292,26 @@ fdd_02_type = none
                 assert pixel == (255, 0, 0), pixel
                 assert request("memr 0xa0000 4")["data"] == "01020304"
                 assert request("memr 0xaf9ff 1")["data"] == "01"
+                # NM2093 (380D): in unchained mode, odd/even reads ignore A0
+                # when loading all four latches, independent of read mode.
+                request("iow 0x3c4 2 0x0604")
+                request("iow 0x3ce 2 0x0506")
+                for plane in range(4):
+                    request(f"iow 0x3c4 2 {(0x100 << plane) | 2}")
+                    request(f"memw 0xa0000 1{plane}2{plane}")
+                request("iow 0x3c4 2 0x0f02")
+                for mode in (0x41, 0x49, 0x51, 0x59):
+                    request("memw 0xa0010 ffff")
+                    request(f"iow 0x3ce 2 {(mode << 8) | 5}")
+                    for offset in range(2):
+                        request(f"memr {0xa0000 + offset} 1")
+                        request(f"memw {0xa0010 + offset} 00")
+                    request("iow 0x3ce 2 0x4005")
+                    for plane in range(4):
+                        request(f"iow 0x3ce 2 {(plane << 8) | 4}")
+                        actual = request("memr 0xa0010 2")["data"]
+                        expected = f"1{plane}1{plane}" if mode & 0x10 else f"1{plane}2{plane}"
+                        assert actual == expected, (mode, plane, actual, expected)
                 request("memw 0x501 03")
                 wait_stage(4)
                 assert request("status")["bios_mode"] == 3

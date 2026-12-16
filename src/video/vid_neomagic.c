@@ -1491,6 +1491,7 @@ neomagic_init(const device_t *info)
               neomagic_in, neomagic_out, neomagic_cursor_draw, neomagic_overlay_draw);
     dev->svga.vram_max           = NM2093_VRAM_SIZE;
     dev->svga.decode_mask        = 0x1fffff;
+    dev->svga.adv_flags |= FLAG_CHAIN2_LATCH;
     dev->svga.packed_chain4      = 1;
     dev->svga.hwcursor.cur_xsize = dev->svga.hwcursor.cur_ysize = NM_CURSOR_SIZE;
     mem_mapping_add(&dev->linear_mapping, 0, 0, svga_read_linear, svga_readw_linear, svga_readl_linear,
