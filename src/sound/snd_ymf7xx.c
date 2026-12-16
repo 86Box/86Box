@@ -2395,8 +2395,10 @@ ymf7xx_init(const device_t *info)
     dev->board         = &ymf_boards[info->local];
     dev->type          = dev->board->device_id;
     dev->legacy_preset = device_get_config_int("legacy_preset");
-    dev->spdif_listen  = dev->board->spdif && device_get_config_int("spdif_listen");
-    dev->spdif_in_host = dev->board->spdif_in && device_get_config_int("spdif_in_host");
+    /* Listening to the S/PDIF output and feeding the host's audio input to
+       the S/PDIF input are emulated, but not selectable for now. */
+    dev->spdif_listen  = 0;
+    dev->spdif_in_host = 0;
     /* Read before adding any sub-device: device_add() keeps only one saved
        context, so after nested adds the options would be read from the
        Sound Blaster device instead. */
@@ -2514,135 +2516,6 @@ static const device_config_t ymf7xx_config[] = {
   // clang-format on
 };
 
-/* Chips with an S/PDIF output. */
-static const device_config_t ymf7xx_spdif_config[] = {
-  // clang-format off
-    {
-        .name           = "codec",
-        .description    = "Codec",
-        .type           = CONFIG_SELECTION,
-        .default_string = NULL,
-        .default_int    = AC97_CODEC_AD1881,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Analog Devices AD1819",             .value = AC97_CODEC_AD1819   },
-            { .description = "Analog Devices AD1881",             .value = AC97_CODEC_AD1881   },
-            { .description = "Crystal CS4297A",                   .value = AC97_CODEC_CS4297A  },
-            { .description = "SigmaTel STAC9708T",                .value = AC97_CODEC_STAC9708 },
-            { .description = "SigmaTel STAC9721T",                .value = AC97_CODEC_STAC9721 },
-            { .description = "TriTech TR28023 / Creative CT1297", .value = AC97_CODEC_TR28023  },
-            { .description = ""                                                                }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "sblink",
-        .description    = "Connect SB-Link cable with supported boards",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "spdif_listen",
-        .description    = "Listen to S/PDIF output instead of the analog output",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-  // clang-format on
-};
-
-/* Chips with an S/PDIF output and input. */
-static const device_config_t ymf7xx_spdif_in_config[] = {
-  // clang-format off
-    {
-        .name           = "codec",
-        .description    = "Codec",
-        .type           = CONFIG_SELECTION,
-        .default_string = NULL,
-        .default_int    = AC97_CODEC_AD1881,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Analog Devices AD1819",             .value = AC97_CODEC_AD1819   },
-            { .description = "Analog Devices AD1881",             .value = AC97_CODEC_AD1881   },
-            { .description = "Crystal CS4297A",                   .value = AC97_CODEC_CS4297A  },
-            { .description = "SigmaTel STAC9708T",                .value = AC97_CODEC_STAC9708 },
-            { .description = "SigmaTel STAC9721T",                .value = AC97_CODEC_STAC9721 },
-            { .description = "TriTech TR28023 / Creative CT1297", .value = AC97_CODEC_TR28023  },
-            { .description = ""                                                                }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "sblink",
-        .description    = "Connect SB-Link cable with supported boards",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "spdif_listen",
-        .description    = "Listen to S/PDIF output instead of the analog output",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "spdif_in_host",
-        .description    = "Connect host audio input to S/PDIF input",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-  // clang-format on
-};
-
 /* Specific boards have a fixed codec. */
 static const device_config_t ymf7xx_board_config[] = {
   // clang-format off
@@ -2672,57 +2545,6 @@ static const device_config_t ymf7xx_board_config[] = {
   // clang-format on
 };
 
-/* Specific boards with an S/PDIF output and input. */
-static const device_config_t ymf7xx_board_spdif_in_config[] = {
-  // clang-format off
-    {
-        .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "sblink",
-        .description    = "Connect SB-Link cable with supported boards",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "spdif_listen",
-        .description    = "Listen to S/PDIF output instead of the analog output",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "spdif_in_host",
-        .description    = "Connect host audio input to S/PDIF input",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-  // clang-format on
-};
-
 #define YMF7XX_DEVICE(var, board, dev_name, int_name, cfg) \
     const device_t var = {                                \
         .name          = dev_name,                        \
@@ -2738,12 +2560,12 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
         .config        = cfg                              \
     }
 
-YMF7XX_DEVICE(ymf724_device, BOARD_YMF724, "Yamaha YMF724 (DS-XG)", "ymf724", ymf7xx_spdif_config);
-YMF7XX_DEVICE(ymf724f_device, BOARD_YMF724F, "Yamaha YMF724F (DS-XG)", "ymf724f", ymf7xx_spdif_config);
+YMF7XX_DEVICE(ymf724_device, BOARD_YMF724, "Yamaha YMF724 (DS-XG)", "ymf724", ymf7xx_config);
+YMF7XX_DEVICE(ymf724f_device, BOARD_YMF724F, "Yamaha YMF724F (DS-XG)", "ymf724f", ymf7xx_config);
 YMF7XX_DEVICE(ymf740_device, BOARD_YMF740, "Yamaha YMF740 (DS-XG)", "ymf740", ymf7xx_config);
 YMF7XX_DEVICE(ymf740c_device, BOARD_YMF740C, "Yamaha YMF740C (DS-XG)", "ymf740c", ymf7xx_config);
-YMF7XX_DEVICE(ymf744_device, BOARD_YMF744, "Yamaha YMF744 (DS-XG)", "ymf744", ymf7xx_spdif_in_config);
-YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-XG)", "ymf754", ymf7xx_spdif_in_config);
+YMF7XX_DEVICE(ymf744_device, BOARD_YMF744, "Yamaha YMF744 (DS-XG)", "ymf744", ymf7xx_config);
+YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-XG)", "ymf754", ymf7xx_config);
 YMF7XX_DEVICE(ymf_waveforce192xg_device, BOARD_WAVEFORCE_192XG, "Yamaha WaveForce 192 XG (YMF724)", "waveforce192xg", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744l2_device, BOARD_AOPEN_AW744L_II, "AOpen AW744L II (YMF744)", "aw744l2", ymf7xx_board_config);
-YMF7XX_DEVICE(ymf_aw744pro2_device, BOARD_AOPEN_AW744_PRO_II, "AOpen AW744 Pro II (YMF744)", "aw744pro2", ymf7xx_board_spdif_in_config);
+YMF7XX_DEVICE(ymf_aw744pro2_device, BOARD_AOPEN_AW744_PRO_II, "AOpen AW744 Pro II (YMF744)", "aw744pro2", ymf7xx_board_config);

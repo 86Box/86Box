@@ -3270,12 +3270,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "Listen to S/PDIF output instead of the analog output"
-msgstr ""
-
-msgid "Connect host audio input to S/PDIF input"
-msgstr ""
-
 msgid "GUS type"
 msgstr "GUS 유형"
 
