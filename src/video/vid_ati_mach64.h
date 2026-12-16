@@ -674,6 +674,37 @@ mach64_has_busmaster(const mach64_t *mach64)
     return mach64->rage2c || mach64->ragepro;
 }
 
+/* The 3D Rage II family: the GT-B core without the Rage Pro's setup engine
+   (the Rage II, II+, II+DVD and IIC). How it draws a pixel (blending,
+   dithering, alpha, saturation, texturing) is that of a real RAGE II+DVD
+   (1002:4755 rev 9Ah), measured register by register (86Box issue #9951). */
+static inline int
+mach64_rage2_family(const mach64_t *mach64)
+{
+    return (mach64->type == MACH64_GTB) && !mach64->ragepro;
+}
+
+/* The Rage II and II+, not the IIC: their coordinate and scissor fields are
+   those measured on the II+DVD, the VT's widths (X and the horizontal
+   scissors 13 bits signed, Y and the vertical ones 15) in the 2D engine,
+   the 3D engine and the scaler alike, with nothing else clipping. The IIC
+   keeps 14-bit horizontal scissors: Midway TouchMaster II, which runs only
+   on it, opens them with SC_LEFT_RIGHT 1FFF3FFFh, -1 to -1 at 13 bits. */
+static inline int
+mach64_rage2plus(const mach64_t *mach64)
+{
+    return mach64_rage2_family(mach64) && !mach64->rage2c;
+}
+
+/* On a real II+DVD DST_WIDTH and DST_HEIGHT read back what was last written
+   to DST_BRES_LNTH: the width its bits 14:0, the height its bits 30:16. The
+   DST_HEIGHT_WIDTH value a DST_BRES_LNTH write leaves. */
+static inline uint32_t
+mach64_rage2plus_bres_lnth_size(uint32_t lnth)
+{
+    return ((lnth & 0x7fff) << 16) | ((lnth >> 16) & 0x7fff);
+}
+
 /* The command FIFO's entries. The II+ has 48, the IIC has 128; the Pro's
    GUI_CNTL CMDFIFO_SIZE_MODE (1:0) makes it 192 (0, the default), 128 or 64
    (the DRI driver's mach64_drv.h), and its Direct3D HAL waits for 128 free
