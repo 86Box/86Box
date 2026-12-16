@@ -6296,9 +6296,12 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
         switch (bytes_per_pel) {
             case 1: {
                 uint8_t index = svga->vram[(base_addr + (stride * y) + x * bytes_per_pel) & svga->vram_mask];
-                r = svga->vgapal[index].r << 2;
-                g = svga->vgapal[index].g << 2;
-                b = svga->vgapal[index].b << 2;
+                /* With the 8-bit CLUT (VX CR55 bit 6) the entries already hold 8 bits. */
+                const int sh = (svga->ramdac_type == RAMDAC_8BIT) ? 0 : 2;
+
+                r = svga->vgapal[index].r << sh;
+                g = svga->vgapal[index].g << sh;
+                b = svga->vgapal[index].b << sh;
                 break;
             }
             case 2: {
