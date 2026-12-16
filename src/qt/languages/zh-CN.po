@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:54+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-16 17:45+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -572,10 +572,10 @@ msgid "Frequency:"
 msgstr "频率:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "降频"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "超频"
 
 msgid "Engineering Sample"
 msgstr "工程样品"
