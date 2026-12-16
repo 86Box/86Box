@@ -1528,6 +1528,15 @@ load_ports(void)
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
 
+    int has_serial_board = 0;
+
+    p = ini_section_get_string(cat, "serial_board", NULL);
+    if (p != NULL) {
+        serial_board_type = serial_board_get_from_internal_name(p);
+        has_serial_board   = 1;
+    } else
+        serial_board_type = 0;
+
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
         com_ports[c].enabled = !!ini_section_get_int(cat, temp, serial_default_enabled(c));
@@ -1586,6 +1595,35 @@ load_ports(void)
         else
             p = ini_section_get_string(cat, temp, "none");
         com_ports[c].device = config_known(char_get_from_internal_name(p, DEVICE_COM), STRING_UNSUPPORTED_SERIAL, p);
+    }
+
+    /* PC-98 configurations from before the Serial Board option fitted the
+       PC-9861K whenever COM2 or COM3 was enabled. */
+    if (machine_has_bus(machine, MACHINE_PC98)) {
+        const device_t *machine_dev = machine_get_device(machine);
+
+        if (!has_serial_board && (com_ports[1].enabled || com_ports[2].enabled))
+            serial_board_type = serial_board_get_from_internal_name("pc9861k");
+
+        if (machine_dev != NULL) {
+            static const char *const old_keys[] = {
+                "pc9861k_ch2_irq", "pc9861k_ch2_baud",
+                "pc9861k_ch3_irq", "pc9861k_ch3_baud"
+            };
+            static const char *const new_keys[] = {
+                "ch2_irq", "ch2_baud", "ch3_irq", "ch3_baud"
+            };
+
+            for (int i = 0; i < 4; i++) {
+                const int val = config_get_int((char *) machine_dev->name, (char *) old_keys[i], -1);
+
+                if (val >= 0) {
+                    if (config_get_string((char *) pc9861k_device.name, (char *) new_keys[i], NULL) == NULL)
+                        config_set_int((char *) pc9861k_device.name, (char *) new_keys[i], val);
+                    config_delete_var((char *) machine_dev->name, (char *) old_keys[i]);
+                }
+            }
+        }
     }
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
@@ -3555,6 +3593,7 @@ config_load(void)
             hdc_current[i]         = hdc_get_from_internal_name("none");
 
         jumpered_internal_ecp_dma = -1;
+        serial_board_type         = 0;
 
         com_ports[0].enabled = 1;
         com_ports[1].enabled = 1;
@@ -4694,6 +4733,11 @@ save_ports(void)
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
     } else
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
+
+    if ((serial_board_type <= 0) || (serial_board_type >= serial_board_get_ndev()))
+        ini_section_delete_var(cat, "serial_board");
+    else
+        ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
