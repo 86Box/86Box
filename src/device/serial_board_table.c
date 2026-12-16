@@ -29,6 +29,7 @@ static const struct {
     { &device_none                },
     { &ibm_at_serial_16450_device },
     { &ibm_pc_serial_8250_device  },
+    { &pc9861k_device             },
     { NULL                        }
     // clang-format on
 };
@@ -65,10 +66,16 @@ serial_board_get_from_internal_name(const char *s)
 const device_t *
 serial_board_get_uart(int board)
 {
+    const device_t *dev;
+
     if ((board <= 0) || (board >= serial_board_get_ndev()))
         return NULL;
 
-    switch (serial_board_devices[board].dev->local) {
+    dev = serial_board_devices[board].dev;
+    if (dev == &pc9861k_device)
+        return NULL;
+
+    switch (dev->local) {
         case SERIAL_8250:
             return &ns8250_device;
         case SERIAL_16450:

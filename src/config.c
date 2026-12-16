@@ -1528,8 +1528,14 @@ load_ports(void)
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
 
-    p                 = ini_section_get_string(cat, "serial_board", "none");
-    serial_board_type = serial_board_get_from_internal_name(p);
+    int has_serial_board = 0;
+
+    p = ini_section_get_string(cat, "serial_board", NULL);
+    if (p != NULL) {
+        serial_board_type = serial_board_get_from_internal_name(p);
+        has_serial_board   = 1;
+    } else
+        serial_board_type = 0;
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
@@ -1590,6 +1596,12 @@ load_ports(void)
             p = ini_section_get_string(cat, temp, "none");
         com_ports[c].device = config_known(char_get_from_internal_name(p, DEVICE_COM), STRING_UNSUPPORTED_SERIAL, p);
     }
+
+    /* PC-98 configurations from before the Serial Board option fitted the
+       PC-9861K whenever COM2 or COM3 was enabled. */
+    if (!has_serial_board && machine_has_bus(machine, MACHINE_PC98) &&
+        (com_ports[1].enabled || com_ports[2].enabled))
+        serial_board_type = serial_board_get_from_internal_name("pc9861k");
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
         sprintf(temp, "lpt%d_enabled", c + 1);

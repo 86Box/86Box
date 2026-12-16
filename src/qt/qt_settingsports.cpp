@@ -183,12 +183,18 @@ SettingsPorts::updateComPortControls(int i)
         return;
 
     const bool enabled = checkBox->isChecked();
-    /* On a PC-98, COM1 is the native 8251 at 30h/32h and COM2/COM3 are the
-     * two channels of a PC-9861K expansion board, fitted while either is
-     * enabled.  COM4 is the PC-9821Xe10's 2nd CCU; other boards have no
-     * USART behind it, so its switch is greyed out there. */
-    const bool available = !machine_has_bus(machineId, MACHINE_PC98) ||
-                           machine_pc98_com_available(machineId, i);
+    const bool pc98    = machine_has_bus(machineId, MACHINE_PC98);
+    /* On a PC-98, COM1 is the native 8251 at 30h/32h, COM2/COM3 are the
+     * two channels of the PC-9861K board selected with the Serial Board
+     * option, and COM4 is the PC-9821Xe10's 2nd CCU. */
+    bool available = !pc98 || machine_pc98_com_available(machineId, i);
+    if (pc98 && ((i == 1) || (i == 2))) {
+        const QVariant boardData = ui->comboBoxSerialBoard->currentData();
+        const int      board     = boardData.isValid() ? boardData.toInt() : 0;
+
+        available = (board > 0) && (board < serial_board_get_ndev()) &&
+                    (serial_board_get_device(board) == &pc9861k_device);
+    }
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(false, i));
@@ -514,6 +520,8 @@ SettingsPorts::on_comboBoxSerialBoard_currentIndexChanged(int index)
         return;
 
     updateSerialBoardControls();
+    for (int i = 0; i < SERIAL_MAX_UI; i++)
+        updateComPortControls(i);
 }
 
 void
