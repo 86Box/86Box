@@ -6416,11 +6416,17 @@ msgstr ""
 msgid "Joystick port at 1480h"
 msgstr ""
 
-msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
-msgstr ""
-
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr ""
 
 msgid "NEC PC-9801-118"
+msgstr ""
+
+msgid "PnP assigned"
+msgstr ""
+
+msgid "Not applicable (PnP off)"
+msgstr ""
+
+msgid "Not applicable (host group)"
 msgstr ""
