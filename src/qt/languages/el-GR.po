@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 17:59+0000\n"
+"PO-Revision-Date: 2026-12-16 18:00+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6787,10 +6787,10 @@ msgid "Could not change the parent image."
 msgstr "Δεν ήταν δυνατή η αλλαγή της γονικής εικόνας."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Εικόνες QCOW2, VHD και raw"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Μη υποστηριζόμενη γονική εικόνα"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
