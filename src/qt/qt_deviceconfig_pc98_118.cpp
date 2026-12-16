@@ -15,7 +15,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QObject>
-#include <QOverload>
 #include <QStringList>
 #include <QWidget>
 
