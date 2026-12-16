@@ -148,6 +148,7 @@ typedef struct neomagic_t {
     uint8_t       pci_slot;
     uint8_t       pci_command;
     uint8_t       int_line;
+    uint8_t       onboard;
     uint32_t      fb_bar;
     uint32_t      rom_bar;
     /* Device reset clears everything from here to the end of the structure. */
@@ -1391,7 +1392,7 @@ neomagic_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x31:
         case 0x32:
         case 0x33:
-            value = dev->rom_bar >> ((addr - 0x30) * 8);
+            value = dev->onboard ? 0 : (dev->rom_bar >> ((addr - 0x30) * 8));
             break;
         case 0x3c:
             value = dev->int_line;
@@ -1421,7 +1422,7 @@ neomagic_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
         dev->fb_bar = (dev->fb_bar & ~(0xffu << shift)) | ((uint32_t) val << shift);
         dev->fb_bar &= ~(NM2093_APERTURE_SIZE - 1);
         neomagic_mapping(dev);
-    } else if (addr >= 0x30 && addr <= 0x33) {
+    } else if (addr >= 0x30 && addr <= 0x33 && !dev->onboard) {
         int shift    = (addr - 0x30) * 8;
         dev->rom_bar = (dev->rom_bar & ~(0xffu << shift)) | ((uint32_t) val << shift);
         dev->rom_bar &= 0xffff0001;
@@ -1469,6 +1470,7 @@ neomagic_init(const device_t *info)
     neomagic_t      *dev = calloc(1, sizeof(*dev));
     if (!dev)
         return NULL;
+    dev->onboard = !!info->local;
 
     device_set_context(&context, info, device_get_instance());
     bios = device_get_config_bios("bios");
@@ -1582,6 +1584,26 @@ const device_t neomagic_nm2093_device = {
     .name          = "NeoMagic MagicGraph 128ZV",
     .internal_name = "neomagic_nm2093",
     .flags         = DEVICE_PCI,
+    .init          = neomagic_init,
+    .close         = neomagic_close,
+    .reset         = neomagic_reset,
+    .speed_changed = neomagic_speed_changed,
+    .force_redraw  = neomagic_force_redraw,
+    .config        = neomagic_config
+};
+
+/*
+   The NM2093 as fitted in notebooks, where the VBIOS is part of the system ROM. It has no
+   expansion ROM BAR: 30h-33h read as zero. On a ThinkPad 380D, Windows 98 lists no NeoMagic
+   memory range besides the legacy VGA ones and the 4 MiB BAR 0 [measured], and Windows
+   allocates any ROM BAR that reports a size; that the BAR reads as zero is inferred from
+   this. The add-in card above keeps a ROM BAR, which PCI BIOSes need to run its VBIOS.
+ */
+const device_t neomagic_nm2093_onboard_device = {
+    .name          = "NeoMagic MagicGraph 128ZV (On-Board)",
+    .internal_name = "neomagic_nm2093_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = 1,
     .init          = neomagic_init,
     .close         = neomagic_close,
     .reset         = neomagic_reset,
