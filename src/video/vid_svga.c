@@ -2441,7 +2441,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
     } else if (svga->chain2_read) {
         readplane = (readplane & 2) | (addr & 1);
         addr = svga_chain2_address(svga, addr);
-        if (svga->chain2_page_select)
+        if (svga->chain2_page_select || (svga->adv_flags & FLAG_CHAIN2_LATCH))
             latch_addr = addr;
     } else
         addr <<= 2;
