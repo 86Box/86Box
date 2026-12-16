@@ -411,7 +411,18 @@ typedef struct virge_t {
         int sec_y;
         int sec_w;
         int sec_h;
+        int evf; /* MM81E8 bit 15: vertical filtering */
     } streams;
+
+    /* Secondary stream line being drawn: source pixels (RGB and stored YUV bytes), the source pixels of the next line
+       for vertical filtering, and the source pixel of each output pixel. */
+    uint32_t ovl_pix[2056];
+    uint32_t ovl_pix2[2056];
+    uint32_t ovl_key[2056];
+    int16_t  ovl_map[2056];
+    int      ovl_line; /* last output line of the window drawn */
+    int      ovl_k;    /* output lines since the last source line step */
+    int      ovl_sy;   /* source line */
 
     struct {
         int n;
@@ -594,6 +605,17 @@ typedef struct virge_lpb_t {
 #define LPB_INT_FRAME      (1 << 2)
 
 static uint32_t s3_virge_sec_addr(const virge_t *virge);
+
+/* Up to the ViRGE/DX, CR67 bits 3-2 = 11b selects full Streams Processor operation (DB019/DB025). On the GX2, bit 2 (SM)
+   alone enables it and bit 3 (PSRC) only selects MM81C0/MM81C4/MM81CC for the primary stream start (GX2 book CR67). */
+static int
+s3_virge_streams_on(const virge_t *virge)
+{
+    if (virge->chip >= S3_VIRGEGX2)
+        return !!(virge->svga.crtc[0x67] & 0x04);
+
+    return (virge->svga.crtc[0x67] & 0x0c) == 0x0c;
+}
 
 static video_timings_t timing_diamond_stealth3d_2000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 3, .read_b = 28, .read_w = 28, .read_l = 45 };
 static video_timings_t timing_diamond_stealth3d_3000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 4, .read_b = 26, .read_w = 26, .read_l = 42 };
@@ -961,7 +983,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange = 3;
                         svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) +
                                            ((svga->crtc[8] & 0x60) >> 5);
-                        if ((svga->crtc[0x67] & 0xc) != 0xc)
+                        /* The GX2 keeps the primary start in the CRTC registers (PSRC is not emulated). */
+                        if (!s3_virge_streams_on(virge) || (virge->chip >= S3_VIRGEGX2))
                             svga->memaddr_latch |= (virge->ma_ext << 16);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
@@ -1124,7 +1147,7 @@ s3_virge_recalctimings(svga_t *svga)
             /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
                 svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
 
-        if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
+        if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge))
             /* In this mode, the dots per clock are always 8 or 16, never 9 or 18. */
                 svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
     }
@@ -1208,7 +1231,7 @@ s3_virge_recalctimings(svga_t *svga)
         svga->clock = (cpuclock * (float) (1ULL << 32)) / virge->clock.freq;
     }
 
-    if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0xc) == 0xc)) {
+    if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge)) {
         /* The S3 version of the Cirrus' special blanking mode, with identical behavior. */
         svga->hblankstart = (((svga->crtc[0x5d] & 0x02) >> 1) << 8) + svga->crtc[1]/* +
                             ((svga->crtc[3] >> 5) & 3) + 1*/;
@@ -1246,7 +1269,11 @@ s3_virge_recalctimings(svga_t *svga)
     if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
         svga->hblank_end_val = last_char;
 
-    if ((svga->crtc[0x67] & 0x0c) != 0x0c) { /*VGA mode*/
+    if (!s3_virge_streams_on(virge)) { /*VGA mode*/
+        /* No secondary stream without Streams Processor operation (CR67 in DB019/DB025 and the GX2 book). The
+           secondary stream over a VGA background (CR67 bits 3-2 = 01b up to the DX) is not emulated here. */
+        svga->overlay.ena = 0;
+
         svga->memaddr_latch |= (virge->ma_ext << 16);
         if (svga->crtc[0x51] & 0x30)
             svga->rowoffset |= (svga->crtc[0x51] & 0x30) << 4;
@@ -1343,8 +1370,9 @@ s3_virge_recalctimings(svga_t *svga)
             if (!svga->rowoffset)
                 svga->rowoffset = 256;
 
-            svga->overlay.x = virge->streams.sec_x;
-            svga->overlay.y = virge->streams.sec_y;
+            /* MM81F8 holds the screen pixel and line + 1 (GX2 book). */
+            svga->overlay.x = virge->streams.sec_x - 1;
+            svga->overlay.y = virge->streams.sec_y - 1;
         }
 
         svga->overlay.cur_ysize = virge->streams.sec_h;
@@ -1359,7 +1387,11 @@ s3_virge_recalctimings(svga_t *svga)
             svga->rowoffset = virge->streams.pri_stride >> 3;
 
         if ((virge->chip <= S3_VIRGEDX) && svga->overlay.ena) {
-            svga->overlay.ena = (((virge->streams.blend_ctrl >> 24) & 7) == 0b000) || (((virge->streams.blend_ctrl >> 24) & 7) == 0b101);
+            /* 001b (primary stream on top) shows the secondary stream only outside the primary stream window, which
+               is not displayed here (the picture is the primary stream window); 100b and 111b are reserved. */
+            const int compose = (virge->streams.blend_ctrl >> 24) & 7;
+
+            svga->overlay.ena = (compose != 0b001) && (compose != 0b100) && (compose != 0b111);
         } else if (virge->chip >= S3_VIRGEGX2 && svga->overlay.ena) {
             /* 0x20 = Secondary Stream enabled */
             /* 0x2000 = Primary Stream enabled */
@@ -1671,7 +1703,7 @@ s3_virge_lpb_frame_end(virge_t *virge)
         lpb->r.pending_sel         = 0;
     } else if (virge->streams.buffer_ctrl & 0x40)
         virge->streams.buffer_ctrl ^= 0x10;
-    if ((svga->crtc[0x67] & 0x0c) == 0x0c)
+    if (s3_virge_streams_on(virge))
         svga->overlay.addr = s3_virge_sec_addr(virge);
     svga->fullchange = svga->monitor->mon_changeframecount;
 
@@ -2845,11 +2877,24 @@ s3_virge_mmio_write_w(uint32_t addr, uint16_t val, void *priv)
     }
 }
 
+/* Signed register field of the given width in the low bits of val. */
+static int
+s3_virge_sfield(uint32_t val, int bits)
+{
+    const uint32_t sign = 1u << (bits - 1);
+
+    return (int) ((val & ((sign << 1) - 1)) ^ sign) - (int) sign;
+}
+
 static void
 s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
 {
     virge_t *virge = (virge_t *) priv;
     svga_t  *svga  = &virge->svga;
+    /* The ViRGE/VX scaling fields are one bit wider than the ViRGE's, GX2's and MX's (DB025 vs DB019 and the GX2/MX
+       books), except K2 vertical: DB025 gives it 13 bits, but a real VX ignores bit 12 and S3's Windows 98 driver writes
+       it as a 12-bit value. */
+    const int wide = (virge->chip == S3_VIRGEVX);
 
     if ((addr & 0xfffc) < 0x8000)
         s3_virge_queue(virge, addr, val, FIFO_WRITE_DWORD);
@@ -2867,9 +2912,7 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 break;
             case 0x8190:
                 virge->streams.sec_ctrl              = val;
-                virge->streams.dda_horiz_accumulator = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.dda_horiz_accumulator |= ~0x7ff;
+                virge->streams.dda_horiz_accumulator = s3_virge_sfield(val, wide ? 13 : 12);
 
                 virge->streams.sdif = (val >> 24) & 7;
                 break;
@@ -2878,13 +2921,8 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 break;
             case 0x8198:
                 virge->streams.sec_filter     = val;
-                virge->streams.k1_horiz_scale = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.k1_horiz_scale |= ~0x7ff;
-
-                virge->streams.k2_horiz_scale = (val >> 16) & 0x3ff;
-                if ((val >> 16) & 0x400)
-                    virge->streams.k2_horiz_scale |= ~0x3ff;
+                virge->streams.k1_horiz_scale = s3_virge_sfield(val, wide ? 12 : 11);
+                virge->streams.k2_horiz_scale = s3_virge_sfield(val >> 16, wide ? 12 : 11);
 
                 svga_recalctimings(svga);
                 svga->fullchange = svga->monitor->mon_changeframecount;
@@ -2948,19 +2986,14 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 virge->streams.overlay_ctrl = val;
                 break;
             case 0x81e0:
-                virge->streams.k1_vert_scale = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.k1_vert_scale |= ~0x7ff;
+                virge->streams.k1_vert_scale = s3_virge_sfield(val, wide ? 12 : 11);
                 break;
             case 0x81e4:
-                virge->streams.k2_vert_scale = val & 0x3ff;
-                if (val & 0x400)
-                    virge->streams.k2_vert_scale |= ~0x3ff;
+                virge->streams.k2_vert_scale = s3_virge_sfield(val, wide ? 12 : 11);
                 break;
             case 0x81e8:
-                virge->streams.dda_vert_accumulator = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.dda_vert_accumulator |= ~0x7ff;
+                virge->streams.dda_vert_accumulator = s3_virge_sfield(val, wide ? 13 : 12);
+                virge->streams.evf                  = !!(val & 0x8000);
 
                 svga_recalctimings(svga);
                 svga->fullchange = svga->monitor->mon_changeframecount;
@@ -6024,133 +6057,85 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
         svga->hwcursor_latch.addr += 16;
 }
 
-#define DECODE_YCbCr()                      \
-    do {                                    \
-        for (uint8_t c = 0; c < 2; c++) {   \
-            uint8_t y1, y2;                 \
-            int8_t  Cr;                     \
-            int8_t  Cb;                     \
-            int     dR;                     \
-            int     dG;                     \
-            int     dB;                     \
-                                            \
-            y1 = src[0];                    \
-            Cr = src[1] - 0x80;             \
-            y2 = src[2];                    \
-            Cb = src[3] - 0x80;             \
-            src += 4;                       \
-                                            \
-            dR = (359 * Cr) >> 8;           \
-            dG = (88 * Cb + 183 * Cr) >> 8; \
-            dB = (453 * Cb) >> 8;           \
-                                            \
-            r[x_write] = y1 + dR;           \
-            CLAMP(r[x_write]);              \
-            g[x_write] = y1 - dG;           \
-            CLAMP(g[x_write]);              \
-            b[x_write] = y1 + dB;           \
-            CLAMP(b[x_write]);              \
-                                            \
-            r[x_write + 1] = y2 + dR;       \
-            CLAMP(r[x_write + 1]);          \
-            g[x_write + 1] = y2 - dG;       \
-            CLAMP(g[x_write + 1]);          \
-            b[x_write + 1] = y2 + dB;       \
-            CLAMP(b[x_write + 1]);          \
-                                            \
-            x_write = (x_write + 2) & 7;    \
-        }                                   \
+/* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
+   and b[] the high byte (red), as in the RGB decoders. */
+/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying. */
+#define YUV_RAW(i, y, u, v) kyuv[i] = ((uint32_t) (y) << 16) | ((uint32_t) (u) << 8) | (uint32_t) (v)
+
+#define YUV_PIXEL(i, y, dr, dg, db)     \
+    do {                                \
+        b[i] = ((y) + (dr) + 128) >> 8; \
+        CLAMP(b[i]);                    \
+        g[i] = ((y) - (dg) + 128) >> 8; \
+        CLAMP(g[i]);                    \
+        r[i] = ((y) + (db) + 128) >> 8; \
+        CLAMP(r[i]);                    \
     } while (0)
 
-/*Both YUV formats are untested*/
-#define DECODE_YUV211()                  \
-    do {                                 \
-        uint8_t y1, y2, y3, y4;          \
-        int8_t  U, V;                    \
-        int     dR;                      \
-        int     dG;                      \
-        int     dB;                      \
-                                         \
-        U  = src[0] - 0x80;              \
-        y1 = (298 * (src[1] - 16)) >> 8; \
-        y2 = (298 * (src[2] - 16)) >> 8; \
-        V  = src[3] - 0x80;              \
-        y3 = (298 * (src[4] - 16)) >> 8; \
-        y4 = (298 * (src[5] - 16)) >> 8; \
-        src += 6;                        \
-                                         \
-        dR = (309 * V) >> 8;             \
-        dG = (100 * U + 208 * V) >> 8;   \
-        dB = (516 * U) >> 8;             \
-                                         \
-        r[x_write] = y1 + dR;            \
-        CLAMP(r[x_write]);               \
-        g[x_write] = y1 - dG;            \
-        CLAMP(g[x_write]);               \
-        b[x_write] = y1 + dB;            \
-        CLAMP(b[x_write]);               \
-                                         \
-        r[x_write + 1] = y2 + dR;        \
-        CLAMP(r[x_write + 1]);           \
-        g[x_write + 1] = y2 - dG;        \
-        CLAMP(g[x_write + 1]);           \
-        b[x_write + 1] = y2 + dB;        \
-        CLAMP(b[x_write + 1]);           \
-                                         \
-        r[x_write + 2] = y3 + dR;        \
-        CLAMP(r[x_write + 2]);           \
-        g[x_write + 2] = y3 - dG;        \
-        CLAMP(g[x_write + 2]);           \
-        b[x_write + 2] = y3 + dB;        \
-        CLAMP(b[x_write + 2]);           \
-                                         \
-        r[x_write + 3] = y4 + dR;        \
-        CLAMP(r[x_write + 3]);           \
-        g[x_write + 3] = y4 - dG;        \
-        CLAMP(g[x_write + 3]);           \
-        b[x_write + 3] = y4 + dB;        \
-        CLAMP(b[x_write + 3]);           \
-                                         \
-        x_write = (x_write + 4) & 7;     \
+/* YCbCr-16 (4:2:2), 16-240 input range: Y0 Cb Y1 Cr, ITU-R BT.601 studio range (as measured on a ViRGE/VX).
+   x256: luma 1.164, Cr to red 1.596, Cb and Cr to green 0.392 and 0.813, Cb to blue 2.017. */
+#define DECODE_YCbCr()                                    \
+    do {                                                  \
+        for (uint8_t c = 0; c < 2; c++) {                 \
+            int y0 = 298 * (src[0] - 16);                 \
+            int cb = src[1] - 128;                        \
+            int y1 = 298 * (src[2] - 16);                 \
+            int cr = src[3] - 128;                        \
+            YUV_RAW(x_write, src[0], src[1], src[3]);     \
+            YUV_RAW(x_write + 1, src[2], src[1], src[3]); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 409 * cr,              \
+                      100 * cb + 208 * cr, 516 * cb);     \
+            YUV_PIXEL(x_write + 1, y1, 409 * cr,          \
+                      100 * cb + 208 * cr, 516 * cb);     \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
-#define DECODE_YUV422()                      \
-    do {                                     \
-        for (uint8_t c = 0; c < 2; c++) {    \
-            uint8_t y1;                      \
-            uint8_t y2;                      \
-            int8_t  U;                       \
-            int8_t  V;                       \
-            int     dR;                      \
-            int     dG;                      \
-            int     dB;                      \
-                                             \
-            U  = src[0] - 0x80;              \
-            y1 = (298 * (src[1] - 16)) >> 8; \
-            V  = src[2] - 0x80;              \
-            y2 = (298 * (src[3] - 16)) >> 8; \
-            src += 4;                        \
-                                             \
-            dR = (309 * V) >> 8;             \
-            dG = (100 * U + 208 * V) >> 8;   \
-            dB = (516 * U) >> 8;             \
-                                             \
-            r[x_write] = y1 + dR;            \
-            CLAMP(r[x_write]);               \
-            g[x_write] = y1 - dG;            \
-            CLAMP(g[x_write]);               \
-            b[x_write] = y1 + dB;            \
-            CLAMP(b[x_write]);               \
-                                             \
-            r[x_write + 1] = y2 + dR;        \
-            CLAMP(r[x_write + 1]);           \
-            g[x_write + 1] = y2 - dG;        \
-            CLAMP(g[x_write + 1]);           \
-            b[x_write + 1] = y2 + dB;        \
-            CLAMP(b[x_write + 1]);           \
-                                             \
-            x_write = (x_write + 2) & 7;     \
-        }                                    \
+/* YUV (2:1:1): Y0 U Y2 V for four pixels, each luma sample shown on two pixels, U and V as in YUV-16 (as measured on a
+   ViRGE/VX). */
+#define DECODE_YUV211()                                                 \
+    do {                                                                \
+        int y0 = src[0] << 8;                                           \
+        int u  = (int8_t) src[1];                                       \
+        int y2 = src[2] << 8;                                           \
+        int v  = (int8_t) src[3];                                       \
+        YUV_RAW(x_write, src[0], src[1], src[3]);                       \
+        YUV_RAW(x_write + 1, src[0], src[1], src[3]);                   \
+        YUV_RAW(x_write + 2, src[2], src[1], src[3]);                   \
+        YUV_RAW(x_write + 3, src[2], src[1], src[3]);                   \
+        src += 4;                                                       \
+                                                                        \
+        YUV_PIXEL(x_write, y0, 359 * v, 88 * u + 183 * v, 454 * u);     \
+        YUV_PIXEL(x_write + 1, y0, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 2, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 3, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+                                                                        \
+        x_write = (x_write + 4) & 7;                                    \
+    } while (0)
+
+/* YUV-16 (4:2:2): Y0 U Y1 V, full-range luma and signed U and V ("-128 to 127 input range" in the ViRGE book), BT.601
+   matrix (as measured on a ViRGE/VX). x256: V to red 1.402, U and V to green 0.344 and 0.714, U to blue 1.772. */
+#define DECODE_YUV422()                                   \
+    do {                                                  \
+        for (uint8_t c = 0; c < 2; c++) {                 \
+            int y0 = src[0] << 8;                         \
+            int u  = (int8_t) src[1];                     \
+            int y1 = src[2] << 8;                         \
+            int v  = (int8_t) src[3];                     \
+            YUV_RAW(x_write, src[0], src[1], src[3]);     \
+            YUV_RAW(x_write + 1, src[2], src[1], src[3]); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 359 * v,               \
+                      88 * u + 183 * v, 454 * u);         \
+            YUV_PIXEL(x_write + 1, y1, 359 * v,           \
+                      88 * u + 183 * v, 454 * u);         \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
 #define DECODE_RGB555()                   \
@@ -6311,9 +6296,12 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
         switch (bytes_per_pel) {
             case 1: {
                 uint8_t index = svga->vram[(base_addr + (stride * y) + x * bytes_per_pel) & svga->vram_mask];
-                r = svga->vgapal[index].r << 2;
-                g = svga->vgapal[index].g << 2;
-                b = svga->vgapal[index].b << 2;
+                /* With the 8-bit CLUT (VX CR55 bit 6) the entries already hold 8 bits. */
+                const int sh = (svga->ramdac_type == RAMDAC_8BIT) ? 0 : 2;
+
+                r = svga->vgapal[index].r << sh;
+                g = svga->vgapal[index].g << sh;
+                b = svga->vgapal[index].b << sh;
                 break;
             }
             case 2: {
@@ -6371,63 +6359,285 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
     return true;
 }
 
+/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
+static uint32_t
+s3_virge_blend(uint32_t pri, uint32_t sec, int kp, int ks)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
+
+        out |= (uint32_t) MIN(c, 0xff) << sh;
+    }
+
+    return out;
+}
+
+/* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
+   bytes lie within MM8184 and MM8194 (inclusive, the precision field is not used), an RGB pixel when it equals the
+   colour in MM8184 in the bits the precision field selects. */
+static int
+s3_virge_sec_key(const virge_t *virge, uint32_t sec, uint32_t yuv)
+{
+    const uint32_t lo   = virge->streams.chroma_ctrl;
+    const uint32_t hi   = virge->streams.chroma_upper_bound;
+    const int      sdif = virge->streams.sdif;
+
+    if (!virge->color_key_enabled || !(lo & (1 << 28)))
+        return 0;
+
+    if ((sdif == 1) || (sdif == 2) || (sdif == 4)) {
+        for (int sh = 0; sh < 24; sh += 8) {
+            const uint32_t c = (yuv >> sh) & 0xff;
+
+            if ((c < ((lo >> sh) & 0xff)) || (c > ((hi >> sh) & 0xff)))
+                return 0;
+        }
+        return 1;
+    }
+
+    const int      shift = ((lo >> 24) & 7) ^ 7;
+    const uint32_t mask  = ((0xffu >> shift) << shift) * 0x010101u;
+
+    return (sec & mask) == (lo & mask);
+}
+
+/* Decodes the secondary stream pixels of one line: pix[i] (RGB) and key[i] (stored YUV bytes) for source pixel i, and
+   map[x], the source pixel of output pixel x from the horizontal DDA (Bresenham from the initial value
+   2(W0-1) - (W1-1): test, then add 2 K2 and go to the next source pixel, or add 2 K1). Includes the source pixel after
+   the last one shown. key and map may be NULL. Returns the number of source pixels decoded. */
+static int
+s3_virge_overlay_fetch(virge_t *virge, uint8_t *src, int x_size, uint32_t *pix, uint32_t *key, int16_t *map)
+{
+    int      r[8];
+    int      g[8];
+    int      b[8];
+    uint32_t kyuv[8] = { 0 };
+    int      x_read  = 4;
+    int      x_write = 4;
+    int      acc     = virge->streams.dda_horiz_accumulator;
+    int      n       = 0;
+
+    OVERLAY_SAMPLE();
+    pix[0] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+    if (key)
+        key[0] = kyuv[x_read];
+
+    for (int x = 0; x < x_size; x++) {
+        if (map)
+            map[x] = n;
+        if (acc >= 0) {
+            if ((x_read ^ (x_read + 1)) & ~3)
+                OVERLAY_SAMPLE();
+
+            x_read = (x_read + 1) & 7;
+            n++;
+            pix[n] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+            if (key)
+                key[n] = kyuv[x_read];
+
+            acc += 2 * virge->streams.k2_horiz_scale;
+        } else
+            acc += 2 * virge->streams.k1_horiz_scale;
+    }
+
+    return n + 1;
+}
+
+/* Weight in eighths of the next source pixel (lo = 0) or line (lo = 3) for output position k of a run of n output
+   pixels or lines showing the same source pixel or line: about 8k/n, at most 5, as measured on a ViRGE/VX for runs of
+   1 to 4 (horizontal bi-linear filter: 0, 4; 0, 3, 5; 0, 2, 4, 5; vertical filter: the same with 3, 4, 5 for n = 4). */
+static int
+s3_virge_run_weight(int k, int n, int lo)
+{
+    if (!k)
+        return 0;
+
+    return MIN(MAX((16 * k + n) / (2 * n), lo), 5);
+}
+
+/* Weighted sum (weights in eighths, total 8) of up to five pixels per colour. */
+static uint32_t
+s3_virge_filter(const uint32_t *px, const int *w, int taps)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = 0;
+
+        for (int t = 0; t < taps; t++)
+            c += ((px[t] >> sh) & 0xff) * w[t];
+
+        out |= (uint32_t) MIN(c >> 3, 0xff) << sh;
+    }
+
+    return out;
+}
+
 static void
 s3_virge_overlay_draw(svga_t *svga, int displine)
 {
-    virge_t  *virge = (virge_t *) svga->priv;
-    int       offset;
-    int       r[8];
-    int       g[8];
-    int       b[8];
-    int       x_size;
-    int       x_read  = 4;
-    int       x_write = 4;
-    int       x;
-    uint32_t *p;
-    uint8_t  *src = &svga->vram[svga->overlay_latch.addr & virge->vram_mask];
+    virge_t       *virge = (virge_t *) svga->priv;
+    int            offset;
+    int            x_size;
+    uint32_t      *p;
+    uint32_t      *pix  = virge->ovl_pix;
+    const int16_t *map  = virge->ovl_map;
+    const int      mode = (virge->streams.blend_ctrl >> 24) & 7;
+    const int      kp   = (virge->streams.blend_ctrl >> 10) & 7;
+    const int      ks   = (virge->streams.blend_ctrl >> 2) & 7;
+    /* Horizontal filters (MM8190 30-28) up to the DX; vertical filtering (MM81E8 bit 15) on the VX and DX. */
+    const int sfc  = (virge->chip <= S3_VIRGEDX) ? ((virge->streams.sec_ctrl >> 28) & 7) : 0;
+    const int evf  = (virge->chip == S3_VIRGEVX || virge->chip == S3_VIRGEDX) && virge->streams.evf;
+    const int line = svga->overlay_latch.cur_ysize - svga->overlay_on;
+    int       vw   = 0;
+    int       ns;
 
     if (virge->chip < S3_VIRGEGX2)
-        offset = (virge->streams.sec_x - virge->streams.org_x) + 1;
+        /* Both start registers hold X + 1 (DB019/DB025 MM81F0/MM81F8), so their difference is the screen position. */
+        offset = virge->streams.sec_x - virge->streams.org_x;
     else
-        offset = virge->streams.sec_x + 1;
+        offset = virge->streams.sec_x - 1;
 
     p = &((uint32_t *) svga->monitor->target_buffer->line[displine])[offset + svga->x_add];
 
     if (virge->chip < S3_VIRGEGX2) {
         if ((offset + virge->streams.sec_w) > virge->streams.disp_w)
-            x_size = (virge->streams.disp_w - virge->streams.sec_x) + 1;
+            x_size = (virge->streams.disp_w - offset) + 1;
         else
             x_size = virge->streams.sec_w + 1;
     } else
         x_size = virge->streams.sec_w + 1;
+    x_size = MIN(x_size, 2048);
 
-    /* Each line starts the horizontal DDA from its initial value. */
-    svga->overlay_latch.h_acc = virge->streams.dda_horiz_accumulator;
+    /* Output lines since the last source line step, for the vertical filter. */
+    if ((line == 0) || (line != virge->ovl_line + 1)) {
+        int acc = virge->streams.dda_vert_accumulator;
 
-    OVERLAY_SAMPLE();
+        virge->ovl_k  = 0;
+        virge->ovl_sy = 0;
+        for (int l = 0; l < line; l++) {
+            acc += 2 * virge->streams.k1_vert_scale;
+            if (acc >= 0) {
+                acc += 2 * (virge->streams.k2_vert_scale - virge->streams.k1_vert_scale);
+                virge->ovl_k = 0;
+                virge->ovl_sy++;
+            } else
+                virge->ovl_k++;
+        }
+    }
+    virge->ovl_line = line;
 
-    for (x = 0; x < x_size; x++) {
-        if (s3_virge_colorkey(virge, offset + x, displine - svga->y_add))
-            *p++ = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
-        else
+    if (evf && (virge->ovl_sy < virge->streams.k1_vert_scale)) {
+        /* Run length: lines before this one, this one, and the lines until the next source line step. */
+        int acc = svga->overlay_latch.v_acc;
+        int n   = virge->ovl_k + 1;
+
+        if (virge->streams.k1_vert_scale > 0)
+            while (n < 2048) {
+                acc += 2 * virge->streams.k1_vert_scale;
+                if (acc >= 0)
+                    break;
+                n++;
+            }
+        vw = s3_virge_run_weight(virge->ovl_k, n, 3);
+    }
+
+    if (x_size > 0) {
+        ns = s3_virge_overlay_fetch(virge, &svga->vram[svga->overlay_latch.addr & virge->vram_mask], x_size, pix,
+                                    virge->ovl_key, virge->ovl_map);
+
+        if (vw) {
+            /* Vertical filter: blend in the same source pixels of the next line. */
+            s3_virge_overlay_fetch(virge, &svga->vram[(svga->overlay_latch.addr + virge->streams.sec_stride) & virge->vram_mask],
+                                   x_size, virge->ovl_pix2, NULL, NULL);
+            for (int i = 0; i < ns; i++)
+                pix[i] = s3_virge_blend(pix[i], virge->ovl_pix2[i], 8 - vw, vw);
+        }
+
+        int run_start = 0;
+        int run_len   = 0;
+
+        for (int x = 0; x < x_size; x++) {
+            const int i = map[x];
+            uint32_t  sec;
+            uint32_t  px[5];
+
+            switch (sfc) {
+                case 1: /* linear 0-2-4-2-0 over the replicated pixels */
+                    {
+                        static const int w[3] = { 2, 4, 2 };
+
+                        px[0] = pix[map[MAX(x - 1, 0)]];
+                        px[1] = pix[i];
+                        px[2] = pix[map[MIN(x + 1, x_size - 1)]];
+                        sec   = s3_virge_filter(px, w, 3);
+                    }
+                    break;
+                case 2: /* bi-linear: weight of the next source pixel by the position in the run */
+                    if ((x == 0) || (i != map[x - 1])) {
+                        run_start = x;
+                        run_len   = 1;
+                        while (((x + run_len) < x_size) && (map[x + run_len] == i))
+                            run_len++;
+                    }
+                    {
+                        const int vwx = s3_virge_run_weight(x - run_start, run_len, 0);
+
+                        sec = s3_virge_blend(pix[i], pix[MIN(i + 1, ns - 1)], 8 - vwx, vwx);
+                    }
+                    break;
+                case 3: /* linear 1-2-2-2-1 over the replicated pixels */
+                    {
+                        static const int w[5] = { 1, 2, 2, 2, 1 };
+
+                        for (int t = 0; t < 5; t++)
+                            px[t] = pix[map[MIN(MAX(x + t - 2, 0), x_size - 1)]];
+                        sec = s3_virge_filter(px, w, 5);
+                    }
+                    break;
+                default:
+                    sec = pix[i];
+                    break;
+            }
+
+            if (virge->chip >= S3_VIRGEGX2) {
+                if (s3_virge_colorkey(virge, offset + x, displine - svga->y_add))
+                    *p = sec;
+            } else
+                switch (mode) {
+                    case 0b010: /* Dissolve: the 3-bit weight 8 - Kp is 0 for Kp = 0 (black on a ViRGE/VX) */
+                        *p = s3_virge_blend(*p, sec, kp, (8 - kp) & 7);
+                        break;
+                    case 0b011: /* Fade */
+                        *p = s3_virge_blend(*p, sec, kp, ks);
+                        break;
+                    case 0b110: /* Key on the secondary stream: on a match the primary stream pixel stays */
+                        if (!s3_virge_sec_key(virge, sec, virge->ovl_key[i]))
+                            *p = sec;
+                        break;
+                    case 0b101: /* Colour key on the primary stream */
+                        if (s3_virge_colorkey(virge, offset + x, displine - svga->y_add))
+                            *p = sec;
+                        break;
+                    default: /* 000: opaque, the key is only compared in 101 and 110 (DB019 10.3.3) */
+                        *p = sec;
+                        break;
+                }
             p++;
-
-        svga->overlay_latch.h_acc += virge->streams.k1_horiz_scale;
-        if (svga->overlay_latch.h_acc >= 0) {
-            if ((x_read ^ (x_read + 1)) & ~3)
-                OVERLAY_SAMPLE();
-
-            x_read = (x_read + 1) & 7;
-
-            svga->overlay_latch.h_acc += (virge->streams.k2_horiz_scale - virge->streams.k1_horiz_scale);
         }
     }
 
-    svga->overlay_latch.v_acc += virge->streams.k1_vert_scale;
+    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. */
+    svga->overlay_latch.v_acc += 2 * virge->streams.k1_vert_scale;
     if (svga->overlay_latch.v_acc >= 0) {
-        svga->overlay_latch.v_acc += (virge->streams.k2_vert_scale - virge->streams.k1_vert_scale);
+        svga->overlay_latch.v_acc += 2 * (virge->streams.k2_vert_scale - virge->streams.k1_vert_scale);
         svga->overlay_latch.addr += virge->streams.sec_stride;
-    }
+        virge->ovl_k = 0;
+        virge->ovl_sy++;
+    } else
+        virge->ovl_k++;
 }
 
 static uint8_t
