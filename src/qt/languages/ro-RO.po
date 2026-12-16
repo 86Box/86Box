@@ -1015,6 +1015,12 @@ msgstr "Tip:"
 msgid "Image Format:"
 msgstr "Format de imagine:"
 
+msgid "Allocation:"
+msgstr ""
+
+msgid "Cluster size:"
+msgstr ""
+
 msgid "Block Size:"
 msgstr "Dimensiune blocuri:"
 
@@ -2481,6 +2487,9 @@ msgstr "VHD de dimensiune dinamică"
 msgid "Differencing VHD"
 msgstr "VHD diferențial"
 
+msgid "QCOW2 image"
+msgstr ""
+
 msgid "QCOW2 images"
 msgstr ""
 
@@ -2504,6 +2513,12 @@ msgstr "VHD de dimensiune dinamică (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
 msgstr "VHD diferențial (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr ""
 
 msgid "Large blocks (2 MB)"
 msgstr "Blocuri mari (2 MB)"
@@ -6525,4 +6540,58 @@ msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr ""
 
 msgid "NEC PC-9801-118"
+msgstr ""
+
+msgid "Sparse"
+msgstr ""
+
+msgid "Preallocated"
+msgstr ""
+
+msgid "Preallocate metadata"
+msgstr ""
+
+msgid "Version 2"
+msgstr ""
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr ""
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr ""
+
+msgid "Write the whole image with zeros."
+msgstr ""
+
+msgid "Allocate every mapping table now, so that the image never has to add one later."
+msgstr ""
+
+msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
+msgstr ""
+
+msgid "Parent image not found"
+msgstr ""
+
+msgid "Select the parent image"
+msgstr ""
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
+msgstr ""
+
+msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+
+msgid "Could not change the parent image."
+msgstr ""
+
+msgid "QCOW2, VHD and raw images"
+msgstr ""
+
+msgid "Unsupported parent image"
+msgstr ""
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+
+msgid "Failed to read the parent image."
 msgstr ""
