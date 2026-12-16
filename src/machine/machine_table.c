@@ -5989,7 +5989,7 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
     /* Has a Samsung (SEC) V1.4 KBC firmware. */
-    /* TODO: Do kbc_at.c logging to see if the BIOS sends any proprietary commands. */
+    /* TODO: Do kbc_at_ctrl.c logging to see if the BIOS sends any proprietary commands. */
     {
         .name              = "[SCAT] Samsung SPC-4200P",
         .internal_name     = "spc4200p",
@@ -6269,7 +6269,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801vx_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801_video_device,
         .snd_device               = NULL,
@@ -9054,7 +9054,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801da_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801da_video_device,
         .snd_device               = &pc98_26k_internal_device,
@@ -12899,7 +12899,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9821ap2_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = &pc98_86_internal_device,
@@ -12950,7 +12950,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801bx4_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801bx4_video_device,
         .snd_device               = &pc98_pcm_internal_device,
@@ -13004,7 +13004,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9821xe10_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821xe10_video_device,
         .snd_device               = &pc98_pcm_internal_device,

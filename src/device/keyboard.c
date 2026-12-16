@@ -1038,7 +1038,7 @@ convert_scan_code(uint16_t scan_code)
 const char *
 keyboard_get_name(int keyboard)
 {
-    return (keyboard_devices[keyboard].device->name);
+    return (keyboard_get_device(keyboard)->name);
 }
 
 const char *
@@ -1064,15 +1064,24 @@ keyboard_get_from_internal_name(char *s)
 int
 keyboard_has_config(int keyboard)
 {
-    if (keyboard_devices[keyboard].device == NULL)
+    const device_t *dev = keyboard_get_device(keyboard);
+
+    if (dev == NULL)
         return 0;
 
-    return (keyboard_devices[keyboard].device->config ? 1 : 0);
+    return (dev->config ? 1 : 0);
 }
 
 const device_t *
 keyboard_get_device(int keyboard)
 {
+    if (keyboard == KEYBOARD_TYPE_INTERNAL) {
+        const device_t *kbd = machine_get_kbd_device(machine);
+
+        if (kbd != NULL)
+            return kbd;
+    }
+
     return (keyboard_devices[keyboard].device);
 }
 

@@ -1057,6 +1057,8 @@ load_input_devices(void)
             keyboard_type = KEYBOARD_TYPE_PS55;
         else if (kbd == &keyboard_ax_device)
             keyboard_type = KEYBOARD_TYPE_AX;
+        else if (kbd == &keyboard_pc98_device)
+            keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (kbd == &keyboard_lk250_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (kbd == &keyboard_mindset_device)

@@ -299,6 +299,7 @@ extern const device_t keyboard_at_device;
 extern const device_t keyboard_ax_device;
 extern const device_t keyboard_ps2_device;
 extern const device_t keyboard_ps55_device;
+extern const device_t keyboard_pc98_device;
 extern const device_t keyboard_lk250_device;
 extern const device_t keyboard_at_generic_device;
 

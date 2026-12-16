@@ -50,8 +50,8 @@ add_library(dev OBJECT
     isartc.c
     isapnp.c
     kbc_3270pc.c
-    kbc_at.c
     kbc_at_dev.c
+    kbc_at_ctrl.c
     kbc_at_upi42.c
     kbc_mind_upi42.c
     kbc_ps2_m25.c
@@ -61,6 +61,7 @@ add_library(dev OBJECT
     keyboard_dev_at.c
     keyboard_dev_xt.c
     keyboard_mindset.c
+    keyboard_pc98x1.c
     lpt.c
     lpt_bpck.c
     lpt_bpck_link.c
