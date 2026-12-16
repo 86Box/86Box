@@ -2728,6 +2728,12 @@ msgstr "Oluştur…"
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Ana bilgisayar CD/DVD sürücüsü (%1)"
 
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
+
 msgid "Unknown Bus"
 msgstr "Bilinmeyen veri yolu"
 

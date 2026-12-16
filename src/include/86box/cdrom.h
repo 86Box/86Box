@@ -304,6 +304,8 @@ typedef struct cdrom_ops_t {
     int      (*write_block)(const void *local, const uint8_t *buffer, const uint32_t sector);
     /** CDROM_MEDIA_CD_R or CDROM_MEDIA_CD_RW for images of recordable CDs; NULL if pressed CDs only. */
     int      (*get_cd_media_type)(const void *local);
+    /** Optional: called once when cdrom_load() is complete. The backend may call the core only after this. */
+    void     (*activate)(void *local);
 } cdrom_ops_t;
 
 typedef struct cdrom {
