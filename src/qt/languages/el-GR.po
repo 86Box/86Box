@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 17:52+0000\n"
+"PO-Revision-Date: 2026-12-16 17:56+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6736,31 +6736,39 @@ msgid "Sparse"
 msgstr "Αραιό"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Προεκχωρημένο"
 
 msgid "Preallocate metadata"
-msgstr ""
+msgstr "Προεκχώρηση μεταδεδομένων"
 
 msgid "Version 2"
-msgstr ""
+msgstr "Έκδοση 2"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
+"Άμεση δημιουργία εικόνας; καταλαμβάνει χώρο στον δίσκο μόνο καθώς "
+"εγγράφονται δεδομένα. Απαιτεί σύστημα αρχείων που υποστηρίζει αραιά αρχεία."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
 msgstr ""
+"Δέσμευση όλου του χώρου στον δίσκο τώρα χωρίς εγγραφή σε αυτόν. Όπου το "
+"σύστημα αρχείων δεν μπορεί, η εικόνα εγγράφεται με μηδενικά."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Εγγραφή ολόκληρης της εικόνας με μηδενικά."
 
 msgid "Allocate every mapping table now, so that the image never has to add one later."
 msgstr ""
+"Εκχώρηση κάθε πίνακα αντιστοίχισης τώρα, ώστε η εικόνα να μην χρειαστεί ποτέ "
+"να προσθέσει κάποιον αργότερα."
 
 msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
 msgstr ""
+"Αναγνώσιμο από εκδόσεις του QEMU παλαιότερες της 1.1; οι μηδενισμένες "
+"περιοχές καταλαμβάνουν τότε χώρο."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Η γονική εικόνα δεν βρέθηκε"
 
 msgid "Select the parent image"
 msgstr ""
