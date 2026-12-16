@@ -538,8 +538,7 @@ plat_getcwd(char *bufp, int max)
 char *
 path_get_basename(const char *path)
 {
-    QFileInfo fi(path);
-    return fi.fileName().toUtf8().data();
+    return path_get_filename((char *) path);
 }
 
 void
