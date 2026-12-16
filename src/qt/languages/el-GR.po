@@ -6628,7 +6628,7 @@ msgid "Correctable error rate:"
 msgstr "Ρυθμός διορθώσιμων σφαλμάτων:"
 
 msgid " per hour"
-msgstr ""
+msgstr " ανα ώρα"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""
