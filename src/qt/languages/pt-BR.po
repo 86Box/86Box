@@ -1807,9 +1807,6 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "Acione a IRQ 2 a cada retraço vertical"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
 

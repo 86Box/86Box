@@ -1821,9 +1821,6 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "Öka IRQ 2 vid varje vertikal återgång"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Hoppa över timerkontroller för BIOS (processoruppgraderingar)"
 
