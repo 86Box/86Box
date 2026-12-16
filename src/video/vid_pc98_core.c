@@ -518,6 +518,7 @@ pc98_video_reset(pc98_video_t *v)
     v->pegc_first_r      = true;
     v->pegc_first_w      = true;
     v->pegc_shift_cnt    = 0;
+    v->pegc_latch_width  = 0;
     memset(v->pegc_shift_buf, 0, sizeof(v->pegc_shift_buf));
     v->ext2_ff           = 0;
     v->display_freq      = 0;
@@ -1478,6 +1479,7 @@ pegc_planar_read(pc98_video_t *v, uint32_t addr, unsigned width)
     }
 
     if (!cpu_data) {
+        v->pegc_latch_width = 0;
         if (v->pegc_remain == 0u) {
             v->pegc_remain  = (uint16_t) (((v->pegc_regs[0x10] | ((uint16_t) v->pegc_regs[0x11] << 8)) & 0x0fffu) + 1u);
             v->pegc_first_w = true;
@@ -1525,6 +1527,7 @@ pegc_planar_write(pc98_video_t *v, uint32_t addr, uint32_t data, unsigned width)
 
     if (cpu_data) {
         const unsigned src_shift = v->pegc_first_r ? (v->pegc_regs[0x12] & (width - 1u)) : 0u;
+        v->pegc_latch_width = 0;
         for (unsigned i = src_shift; i < width; i++) {
             const unsigned bit_idx = i ^ 7u; /* Pixels run from MSB to LSB within a byte. */
             if (v->pegc_shift_cnt < sizeof(v->pegc_shift_buf))
@@ -1537,8 +1540,12 @@ pegc_planar_write(pc98_video_t *v, uint32_t addr, uint32_t data, unsigned width)
     if (process_count > v->pegc_remain)
         process_count = v->pegc_remain;
     /* An underfilled shifter must not consume pixels or advance the destination. */
-    if (process_count > v->pegc_shift_cnt)
-        return;
+    if (process_count > v->pegc_shift_cnt) {
+        if (v->pegc_latch_width != width || v->pegc_remain != width ||
+            dst_shift || (v->pegc_regs[0x12] & (width - 1u)))
+            return;
+        v->pegc_shift_cnt = (uint8_t) width;
+    }
 
     for (unsigned i = 0; i < process_count; i++) {
         const unsigned p_idx          = i + dst_shift;
@@ -1579,9 +1586,10 @@ pegc_planar_write(pc98_video_t *v, uint32_t addr, uint32_t data, unsigned width)
     }
 
     if (v->pegc_remain == 0u) {
-        v->pegc_first_w   = true;
-        v->pegc_first_r   = true;
-        v->pegc_shift_cnt = 0;
+        v->pegc_latch_width = (process_count == width && v->pegc_shift_cnt == width) ? (uint8_t) width : 0;
+        v->pegc_first_w     = true;
+        v->pegc_first_r     = true;
+        v->pegc_shift_cnt   = 0;
     } else {
         v->pegc_first_w = false;
         const unsigned rem = v->pegc_shift_cnt - process_count;
