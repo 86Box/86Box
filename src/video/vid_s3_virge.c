@@ -1247,6 +1247,11 @@ s3_virge_recalctimings(svga_t *svga)
         svga->hblank_end_val = last_char;
 
     if ((svga->crtc[0x67] & 0x0c) != 0x0c) { /*VGA mode*/
+        /* No secondary stream without full streams operation: 00b = Streams Processor disabled (DB019/DB025 CR67).
+           The secondary stream over a VGA background (01b) is not emulated here. */
+        if (virge->chip <= S3_VIRGEDX)
+            svga->overlay.ena = 0;
+
         svga->memaddr_latch |= (virge->ma_ext << 16);
         if (svga->crtc[0x51] & 0x30)
             svga->rowoffset |= (svga->crtc[0x51] & 0x30) << 4;
