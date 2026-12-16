@@ -6359,20 +6359,22 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
         else
             p++;
 
-        svga->overlay_latch.h_acc += virge->streams.k1_horiz_scale;
+        /* Bresenham from the initial value 2(W0-1) - (W1-1): test, then add 2 K2 (next source pixel) or 2 K1. */
         if (svga->overlay_latch.h_acc >= 0) {
             if ((x_read ^ (x_read + 1)) & ~3)
                 OVERLAY_SAMPLE();
 
             x_read = (x_read + 1) & 7;
 
-            svga->overlay_latch.h_acc += (virge->streams.k2_horiz_scale - virge->streams.k1_horiz_scale);
-        }
+            svga->overlay_latch.h_acc += 2 * virge->streams.k2_horiz_scale;
+        } else
+            svga->overlay_latch.h_acc += 2 * virge->streams.k1_horiz_scale;
     }
 
-    svga->overlay_latch.v_acc += virge->streams.k1_vert_scale;
+    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. */
+    svga->overlay_latch.v_acc += 2 * virge->streams.k1_vert_scale;
     if (svga->overlay_latch.v_acc >= 0) {
-        svga->overlay_latch.v_acc += (virge->streams.k2_vert_scale - virge->streams.k1_vert_scale);
+        svga->overlay_latch.v_acc += 2 * (virge->streams.k2_vert_scale - virge->streams.k1_vert_scale);
         svga->overlay_latch.addr += virge->streams.sec_stride;
     }
 }
