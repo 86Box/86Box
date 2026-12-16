@@ -418,7 +418,6 @@ aaru_image_read_sector(const void *local, UNUSED(uint8_t *buffer), UNUSED(uint32
 
     /* Use the resolved LBA, not the raw sector argument (which may be ~0u). */
     aaru_image_get_track_mode(ioctl, (int64_t) lba, &mode, &form);
-    pclog("mode = %i, form = %i\n", mode, form);
 
     if ((mode == 0) && !ioctl->is_dvd) {
         length = 2352;
@@ -439,37 +438,28 @@ aaru_image_read_sector(const void *local, UNUSED(uint8_t *buffer), UNUSED(uint32
         goto generate_headers;
     } else {
         length   = 2352;
-        pclog("Reading 2352 bytes of raw sector... ");
         long_res = f_aaruf_read_sector_long(ioctl->aaruf_context, lba,
                                             false, buffer, &length, &sector_status);
         if (long_res) {
             /* No raw frame in the image: cooked 2048 + synthetic header. */
             length = 2048;
-            pclog("no raw frame... ");
             if (f_aaruf_read_sector(ioctl->aaruf_context, lba, false,
                                     buffer + 16, &length, &sector_status)) {
-                pclog("error\n");
                 return -1;
             } else
-                pclog("done\n");
             goto generate_headers;
         } else {
             if ((mode == 2) && (form == 0) && (buffer[0x0012] == buffer[0x0016])) {
-                pclog("adjusting form... ");
                 form = 1 + !!(buffer[0x0012] & (1 << 5));
             }
-            pclog("done\n");
         }
     }
 
     length = 96;
-    pclog("Reading 96 bytes of raw subchannel... ");
     if (f_aaruf_read_sector_tag(ioctl->aaruf_context, lba, false, &buffer[2352],
                                 &length, kSectorTagCdSubchannel)) {
-        pclog("generating\n");
         goto generate_subchannel;
     } else {
-        pclog("done\n");
         goto done;
     }
 
