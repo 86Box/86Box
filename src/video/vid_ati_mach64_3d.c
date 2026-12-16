@@ -490,15 +490,6 @@ mach64_3d_s16_12_encode(int64_t value)
     return (uint32_t) value & 0x1fffffff;
 }
 
-/* Likewise for Z: the depth compared is the field's, not the wide sum's. */
-static uint16_t
-mach64_3d_s16_12_depth(int64_t value)
-{
-    uint32_t integer = ((uint32_t) value >> 12) & 0x1ffff;
-
-    return (integer & 0x10000) ? 0 : (uint16_t) integer;
-}
-
 /* The Rage II family clamps Z as it clamps color: 65536 and up writes FFFFh
    (a rising Z holds FFFFh from 65535 on), below 0 writes 0. The turn between
    the two is taken at the middle, as for color. */
