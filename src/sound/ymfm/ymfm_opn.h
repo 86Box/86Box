@@ -36,6 +36,7 @@
 #include "ymfm.h"
 #include "ymfm_adpcm.h"
 #include "ymfm_fm.h"
+#include "ymfm_opl.h"
 #include "ymfm_ssg.h"
 
 namespace ymfm
@@ -637,6 +638,117 @@ protected:
 	ssg_engine m_ssg;                   // SSG engine
 	ssg_resampler<output_data, 2, true> m_ssg_resampler; // SSG resampler helper
 	adpcm_a_engine m_adpcm_a;           // ADPCM-A engine
+};
+
+
+// ======================> ymf297
+
+// YMF297 is the FM sound generator used by the NEC PC-9801-118
+// ("CanBe Sound 2") C-Bus sound board. It combines an OPN3-L
+// (YMF288-compatible) FM/SSG section with a YMF262-compatible
+// OPL3 section on a second set of ports, driven from one master
+// clock, without an external ADPCM-B RAM interface. The two sections
+// use separate clock dividers and timer
+// interfaces. The OPL3 output is resampled onto the OPN output clock.
+
+class ymf297
+{
+public:
+	using opn_type = ymf288;
+	using opl_type = ymf289b;
+
+	// Frame lengths used by the PC-9801-118 model:
+	// the OPN section produces one sample every 61 BCO of MCLK/5, i.e.
+	// every 305 clocks, and the OPL3 section every 68 BCO, i.e. 340 clocks
+	// (16.9344 MHz / 340 = 49.81 kHz, matching a 14.318 MHz YMF262)
+	static constexpr uint32_t OPN_FRAME_CLOCKS = 305;
+	static constexpr uint32_t OPL_FRAME_CLOCKS = 340;               // 68 BCO x (MCLK/5)
+	static constexpr uint32_t OPN_MODEL_CLOCKS = 144;
+
+	// Three outputs, following the YM2608 convention used by the PC-98
+	// sound-board bridge: data[0]/data[1] are the stereo DAC feed (OPN FM
+	// or OPL3 section), data[2] is the raw mono SSG channel, which
+	// the board mixes at its own level.
+	static constexpr uint32_t OUTPUTS = 3;
+	using output_data = ymfm_output<OUTPUTS>;
+
+	// constructor
+	ymf297(ymfm_interface &intf);
+
+	// configuration
+	void ssg_override(ssg_override &intf) { m_opn.ssg_override(intf); }
+	void set_fidelity(opn_fidelity fidelity);
+	uint32_t sample_rate(uint32_t input_clock) const { return m_opn.sample_rate(opn_core_clock(input_clock)); }
+	uint32_t opn_core_clock(uint32_t input_clock) const { return (uint32_t)(((uint64_t)input_clock * OPN_MODEL_CLOCKS) / m_opn_frame); }
+	uint32_t opl_sample_rate(uint32_t input_clock) const { return input_clock / m_opl_frame; }
+	void set_opn_frame_clocks(uint32_t clocks);
+	void set_opl_frame_clocks(uint32_t clocks);
+	void invalidate_caches() { m_opn.invalidate_caches(); m_opl3.invalidate_caches(); }
+
+	// reset
+	void reset();
+	void save_restore(ymfm_saved_state &state);
+
+	// read access
+	uint8_t read(uint32_t offset);
+
+	// write access
+	void write(uint32_t offset, uint8_t data);
+	void timer_expired(uint32_t tnum);
+
+	// generate one sample of sound
+	void generate(output_data *output, uint32_t numsamples = 1);
+
+protected:
+	// Each engine installs its callbacks into its interface. Sharing one
+	// interface would send OPN mode writes and timer events to the OPL3.
+	class section_interface : public ymfm_interface
+	{
+	public:
+		section_interface(ymf297 &owner, uint32_t section) : m_owner(owner), m_section(section) { }
+		void ymfm_set_timer(uint32_t tnum, int32_t clocks) override;
+		void ymfm_set_busy_end(uint32_t clocks) override;
+		bool ymfm_is_busy() override { return m_owner.m_intf.ymfm_is_busy(); }
+		void ymfm_update_irq(bool asserted) override;
+		uint8_t ymfm_external_read(access_class type, uint32_t address) override { return m_owner.m_intf.ymfm_external_read(type, address); }
+		void ymfm_external_write(access_class type, uint32_t address, uint8_t data) override { m_owner.m_intf.ymfm_external_write(type, address, data); }
+		void timer_expired(uint32_t tnum) { m_engine->engine_timer_expired(tnum); }
+	private:
+		uint32_t master_clocks(uint32_t clocks) const;
+		ymf297 &m_owner;
+		uint32_t m_section;
+	};
+
+	// internal helpers
+	void update_opl_step();
+
+	// The YMF297 OPL register file is readable even before NEW3 is set.
+	class opl_core : public ymf289b
+	{
+	public:
+		using ymf289b::ymf289b;
+		uint8_t register_data() { return m_fm.regs().read(m_address); }
+		uint8_t register_data(uint32_t address) { return m_fm.regs().read(address); }
+	};
+
+	// internal state
+	ymfm_interface &m_intf;
+	bool m_irq[2] = { false, false };
+	section_interface m_opn_intf;
+	section_interface m_opl_intf;
+	uint16_t m_opn_address = 0;
+	uint16_t m_opl_address = 0;
+	bool m_opl_mode = false;
+	bool m_opn_return = false;
+	ymf288 m_opn;                      // OPN3-L compatible section
+	opl_core m_opl3;                   // OPL3 compatible section
+	ymf289b::output_data m_opl_last;     // last OPL3 output
+	uint32_t m_opl_phase;               // fractional OPL3 clock accumulator
+	opn_fidelity m_fidelity;            // configured OPN fidelity
+	uint32_t m_opn_frame;               // clocks per OPN sample
+	uint32_t m_opl_frame;               // clocks per OPL3 sample
+	uint32_t m_opl_step_num;            // OPL3 sample step numerator
+	uint32_t m_opl_step_den;            // OPL3 sample step denominator
 };
 
 

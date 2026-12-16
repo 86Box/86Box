@@ -1059,6 +1059,8 @@ load_input_devices(void)
             keyboard_type = KEYBOARD_TYPE_AX;
         else if (kbd == &keyboard_lk250_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
+        else if (kbd == &keyboard_mindset_device)
+            keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (machine_has_bus(machine, MACHINE_BUS_PS2_PORTS))
             keyboard_type = KEYBOARD_TYPE_PS2;
         else if (machine_has_bus(machine, MACHINE_BUS_ISA16) ||
@@ -1491,9 +1493,9 @@ load_network(void)
 /* Whether a COM port is enabled when the config doesn't say.  COM1 and COM2
  * are, except on a PC-98, where COM2 is a channel of an optional PC-9861K
  * expansion board and stays off until it is enabled.  On the PC-9821Xe10,
- * COM4 is the 2nd CCU on the mainboard, which its firmware reports whatever
- * the setting (the ITF sets bit 3 of F800:0E91h in shadow RAM, and Windows
- * 95's detection reads it), so it is on unless switched off. */
+ * COM4 is the 2nd CCU on the mainboard, so it is on unless switched off;
+ * switching it off also clears the board strap its firmware reports it from
+ * (m_pc98.c). */
 static int
 serial_default_enabled(int c)
 {
@@ -1527,6 +1529,15 @@ load_ports(void)
         jumpered_internal_ecp_dma = def_jumper;
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
+
+    int has_serial_board = 0;
+
+    p = ini_section_get_string(cat, "serial_board", NULL);
+    if (p != NULL) {
+        serial_board_type = serial_board_get_from_internal_name(p);
+        has_serial_board   = 1;
+    } else
+        serial_board_type = 0;
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
@@ -1586,6 +1597,35 @@ load_ports(void)
         else
             p = ini_section_get_string(cat, temp, "none");
         com_ports[c].device = config_known(char_get_from_internal_name(p, DEVICE_COM), STRING_UNSUPPORTED_SERIAL, p);
+    }
+
+    /* PC-98 configurations from before the Serial Board option fitted the
+       PC-9861K whenever COM2 or COM3 was enabled. */
+    if (machine_has_bus(machine, MACHINE_PC98)) {
+        const device_t *machine_dev = machine_get_device(machine);
+
+        if (!has_serial_board && (com_ports[1].enabled || com_ports[2].enabled))
+            serial_board_type = serial_board_get_from_internal_name("pc9861k");
+
+        if (machine_dev != NULL) {
+            static const char *const old_keys[] = {
+                "pc9861k_ch2_irq", "pc9861k_ch2_baud",
+                "pc9861k_ch3_irq", "pc9861k_ch3_baud"
+            };
+            static const char *const new_keys[] = {
+                "ch2_irq", "ch2_baud", "ch3_irq", "ch3_baud"
+            };
+
+            for (int i = 0; i < 4; i++) {
+                const int val = config_get_int((char *) machine_dev->name, (char *) old_keys[i], -1);
+
+                if (val >= 0) {
+                    if (config_get_string((char *) pc9861k_device.name, (char *) new_keys[i], NULL) == NULL)
+                        config_set_int((char *) pc9861k_device.name, (char *) new_keys[i], val);
+                    config_delete_var((char *) machine_dev->name, (char *) old_keys[i]);
+                }
+            }
+        }
     }
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
@@ -3258,7 +3298,17 @@ load_other_peripherals(void)
     /* The PC Card controller and the card in each socket. */
     {
         ini_section_t pc = ini_find_section(config, "PCMCIA");
-        pcmcia_enabled   = !!ini_section_get_int(pc, "controller", 0);
+        /* The PC Card bridge's internal name, or none; "1", from before
+           there was a choice, is the CL-PD6722. */
+        {
+            const int   has_int = machine_get_pcmcia_device(machine) != NULL;
+            const char *ctl     = ini_section_get_string(pc, "controller", has_int ? "internal" : "none");
+            pcmcia_enabled         = strcmp(ctl, "none") && strcmp(ctl, "0");
+            pcmcia_controller_type = pcmcia_enabled ? pcmcia_controller_get_from_internal_name(ctl) : 0;
+            /* "internal" on a machine without its own controller: none. */
+            if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type) && !has_int)
+                pcmcia_enabled = 0;
+        }
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
             char key[32];
             sprintf(key, "socket_%c", 'a' + s);
@@ -3545,6 +3595,7 @@ config_load(void)
             hdc_current[i]         = hdc_get_from_internal_name("none");
 
         jumpered_internal_ecp_dma = -1;
+        serial_board_type         = 0;
 
         com_ports[0].enabled = 1;
         com_ports[1].enabled = 1;
@@ -4685,6 +4736,14 @@ save_ports(void)
     } else
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
 
+    if ((serial_board_type > 0) && (serial_board_type < serial_board_get_ndev()))
+        ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
+    else if (machine_has_bus(machine, MACHINE_PC98) && (com_ports[1].enabled || com_ports[2].enabled))
+        /* A missing key would make load_ports() fit a PC-9861K on the next boot. */
+        ini_section_set_string(cat, "serial_board", "none");
+    else
+        ini_section_delete_var(cat, "serial_board");
+
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
         if (com_ports[c].enabled == serial_default_enabled(c))
@@ -5122,7 +5181,9 @@ save_other_peripherals(void)
     {
         ini_section_t pc = ini_find_or_create_section(config, "PCMCIA");
         if (pcmcia_enabled)
-            ini_section_set_int(pc, "controller", 1);
+            ini_section_set_string(pc, "controller", (char *) pcmcia_controller_get_internal_name(pcmcia_controller_type));
+        else if (machine_get_pcmcia_device(machine) != NULL)
+            ini_section_set_string(pc, "controller", "none"); /* not the default here */
         else
             ini_section_delete_var(pc, "controller");
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {

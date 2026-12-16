@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 20:27+0000\n"
+"PO-Revision-Date: 2026-12-16 12:37+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -24,6 +24,12 @@ msgstr "CTR&L direito é o ALT esquerdo"
 
 msgid "&Hard reset"
 msgstr "&Reinicialização completa"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -560,6 +566,15 @@ msgstr "Velocidade:"
 
 msgid "Frequency:"
 msgstr "Frequência:"
+
+msgid "Underclocked"
+msgstr "Underclock"
+
+msgid "Overclocked"
+msgstr "Overclock"
+
+msgid "Engineering Sample"
+msgstr "Amostra de Engenharia"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1700,7 +1715,7 @@ msgid "DVD-RAM image"
 msgstr "Imagem de DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr "Imagens de DVD-RAM ISO"
+msgstr "Imagens ISO de DVD-RAM"
 
 msgid "Raw DVD-RAM images"
 msgstr "Imagens brutas de DVD-RAM"
@@ -6395,3 +6410,78 @@ msgstr " por hora"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Reportado pelo chipset; o conteúdo da memória não é alterado."
+
+msgid "Software &keyboard"
+msgstr "Teclado por soft&ware"
+
+msgid "Software Keyboard"
+msgstr "Teclado por software"
+
+msgid "Layout:"
+msgstr "Leiaute:"
+
+msgid "Auto (match machine)"
+msgstr "Automático (definido pela máquina)"
+
+msgid "Release All"
+msgstr "Soltar Todas"
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
+msgstr ""

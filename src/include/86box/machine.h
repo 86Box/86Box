@@ -408,6 +408,7 @@ typedef struct _machine_ {
     const device_t        *net_device;
     const device_t        *ide_device;  /* on-board IDE chip, not the chipset's */
     const device_t        *scsi_device; /* on-board SCSI chip */
+    const device_t        *pcmcia_device; /* on-board PC Card controller */
 #else
     void                  *device;
     void                  *kbd_device;
@@ -418,6 +419,7 @@ typedef struct _machine_ {
     void                  *net_device;
     void                  *ide_device;
     void                  *scsi_device;
+    void                  *pcmcia_device;
 #endif
     const char            *aliases[16];
 } machine_t;
@@ -461,6 +463,7 @@ extern const device_t *machine_get_vid_device(int m);
 extern const device_t *machine_get_tablet_device(int m);
 extern const device_t *machine_get_snd_device(int m);
 extern const device_t *machine_get_net_device(int m);
+extern const device_t *machine_get_pcmcia_device(int m);
 extern const device_t *machine_get_ide_device(int m);
 extern const device_t *machine_get_scsi_device(int m);
 #endif
@@ -1872,6 +1875,15 @@ extern int             machine_tandy1000hx_init(const machine_t *);
 extern const device_t  tandy_1000sl_video_device;
 #endif
 extern int             machine_tandy1000sl2_init(const machine_t *);
+
+/* m_mindset.c */
+#ifdef EMU_DEVICE_H
+extern const device_t  kbc_mindset_device;
+extern const device_t  mindset_video_device;
+extern const device_t  mindset_sound_device;
+extern const device_t  keyboard_mindset_device;
+#endif
+extern int             machine_mindset_init(const machine_t *);
 
 /* m_tandy2k.c */
 #ifdef EMU_DEVICE_H

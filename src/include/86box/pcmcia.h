@@ -76,9 +76,20 @@ extern void pcmcia_card_irq(int socket, int level);
 
 /* The PCMCIA settings (86box.cfg, [PCMCIA]). */
 extern int  pcmcia_enabled;                      /* the controller is fitted   */
+extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list) */
 extern int  pcmcia_card_type[PCMCIA_SOCKETS];    /* the card in each socket    */
 extern int  pcmcia_net_type[PCMCIA_SOCKETS];     /* a network card's link      */
 extern char pcmcia_net_host[PCMCIA_SOCKETS][128]; /* and its host interface    */
+
+/* The controllers the PCMCIA settings can fit: the CL-PD6722 on ISA, the
+   CL-PD6729 on PCI. */
+extern int         pcmcia_controller_count(void);
+extern const char *pcmcia_controller_get_internal_name(int c);
+extern int         pcmcia_controller_get_from_internal_name(const char *s);
+extern int         pcmcia_controller_has_config(int c);
+extern int         pcmcia_controller_is_pci(int c);
+/* The "internal" entry: the machine's own controller (machine_t.pcmcia_device). */
+extern int         pcmcia_controller_is_internal(int c);
 
 extern void        pcmcia_reset(void);
 extern int         pcmcia_card_count(void);
@@ -106,6 +117,8 @@ extern void pcmcia_cf_history_clear(void);
 extern uint8_t     pcmcia_scsi_bus(int socket);
 #ifdef EMU_DEVICE_H
 extern const device_t *pcmcia_card_get_device(int card);
+extern const device_t *pcmcia_controller_get_device(int c);
+extern const device_t pcic_pd6729_onboard_device;
 #endif
 
 /* For a network card: attach to the network the way network_attach() does,

@@ -925,6 +925,20 @@ static const device_config_t aha1520a_config[] = {
 };
 // clang-format on
 
+/* The AVA-1505 is the BIOS-less, PIO-only AIC-6360 ISA adapter.
+   Its jumper-selectable I/O addresses and IRQs match the AHA-1520A.
+   Do not require the AHA-1520A boot ROM for this card. */
+const device_t ava1505_device = {
+    .name          = "Adaptec AVA-1505",
+    .internal_name = "ava1505",
+    .flags         = DEVICE_ISA16,
+    .init          = aic6360_init,
+    .close         = aic6360_close,
+    .reset         = aic6360_reset,
+    .config        = &aha1520a_config[1],
+    .short_name    = "AVA-1505"
+};
+
 const device_t aha1520a_device = {
     .name          = "Adaptec AHA-1520A",
     .internal_name = "aha1520a",

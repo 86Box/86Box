@@ -1430,9 +1430,12 @@ check_interrupts(int nec_hlt)
             wait_cycs(3, 0);
             /* The on-chip controller vectors internally, so it hands over the
                type itself and the 8259 runs no acknowledge cycle for it. */
-            if (icu)
-                temp = i8018x_pcb_icu_int_type();
-            else if (!cascade)
+            if (icu) {
+                /* A pulse that ended before the acknowledge leaves nothing to
+                   hand over, and type 0 is not a source. */
+                if (!i8018x_pcb_icu_take(&temp))
+                    return;
+            } else if (!cascade)
                 temp = pic_irq_ack_instance(pic.int_pending ? &pic : &pic2);
             else /* ACK to PIC */
                 temp = pic_irq_ack();

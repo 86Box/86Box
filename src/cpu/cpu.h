@@ -685,6 +685,8 @@ extern int cpu_rom_prefetch_cycles;
 extern int cpu_mca_bus;
 extern int io_waitstates;
 extern int reg_op_waitstates;
+extern int cpu_dram_line_fill;
+extern void cpu_set_dram_burst(int clocks);
 extern int cpu_old_paging;
 extern int cpu_cache_int_enabled;
 extern int cpu_cache_ext_enabled;

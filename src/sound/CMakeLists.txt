@@ -64,6 +64,7 @@ add_library(snd OBJECT
     snd_sb_dsp.c
     snd_emu8k.c
     snd_emu8008.c
+    snd_mindset.c
     snd_mmb.c
     snd_mozart.c
     snd_mpu401.c
@@ -91,6 +92,7 @@ add_library(snd OBJECT
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_118.c
     snd_pc98_pcm.c
     snd_pc98_spb.c
     snd_pc98_14.c
@@ -107,6 +109,7 @@ add_library(snd OBJECT
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_118.c
     snd_pc98_pcm.c
     snd_pc98_spb.c
 )
