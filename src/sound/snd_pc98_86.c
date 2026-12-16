@@ -374,6 +374,12 @@ pc98_86_dac_tick(void *priv)
     if ((dev->pcm_ctrl & PC98_86_CTL_PAUS) || !(dev->pcm_ctrl & PC98_86_CTL_RUN))
         return;
 
+    /* A FIFO held in reset does not drain. Kuro no Danshou stops a sample
+     * by writing 8Bh and leaving it there, playback bit and all; draining
+     * would loop the stale 32 KiB in the RAM until the next sample. */
+    if (dev->pcm_ctrl & PC98_86_CTL_RST)
+        return;
+
     /* The DAC drains an empty FIFO too: the count wraps to FFFFh and the
      * read address carries on through the RAM. Dangel's CD-ROM release
      * (Mink, 1996) relies on it: its driver writes 32 KiB with playback
@@ -609,9 +615,11 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
             if (((val & PC98_86_CTL_RATE) != (dev->pcm_ctrl & PC98_86_CTL_RATE)) || !dev->initialised)
                 pc98_86_set_rate(dev, val);
 
-            /* The FIFO resets as bit 3 goes high. Whether holding it high
-             * keeps the FIFO in reset is not measured; every driver seen
-             * writes it high and straight back low. */
+            /* The FIFO resets as bit 3 goes high, and does not play while
+             * it stays high (see pc98_86_dac_tick). That comes from how
+             * Kuro no Danshou uses it, not from a probe. Nor is it
+             * measured whether A46Ch writes are dropped meanwhile; they
+             * are taken here. */
             if ((val & PC98_86_CTL_RST) && !(dev->pcm_ctrl & PC98_86_CTL_RST)) {
                 dev->head = dev->count = 0u;
                 dev->fifo_ovf          = 0;
