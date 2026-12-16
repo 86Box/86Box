@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:06+0000\n"
+"PO-Revision-Date: 2026-12-16 15:07+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -6634,10 +6634,10 @@ msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Αναφέρεται από το chipset; τα περιεχόμενα της μνήμης δεν αλλάζουν."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "&Πληκτρολόγιο λογισμικού"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Πληκτρολόγιο λογισμικού"
 
 msgid "Layout:"
 msgstr ""
