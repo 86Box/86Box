@@ -35,6 +35,7 @@
 #include <86box/scsi_ncr53c8xx.h>
 #include <86box/scsi_aic6360.h>
 #include <86box/scsi_aic7xxx.h>
+#include <86box/scsi_pc98.h>
 #include <86box/keyboard.h>
 #include <86box/nvr.h>
 #include <86box/sio.h>
@@ -9034,7 +9035,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SCSI,
         .ram       = {
             .min  = 1664,
             .max  = 15360,
@@ -9058,6 +9059,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9801da_video_device,
         .snd_device               = &pc98_26k_internal_device,
         .net_device               = NULL,
+        .scsi_device              = &scsi_pc9801da_37_device,
         .aliases                  = { "PC-9801DA", "PC98DA", "PC-9801DA2", "" }
     },
     /* 386DX machines which utilize the MCA bus */

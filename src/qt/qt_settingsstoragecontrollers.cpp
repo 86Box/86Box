@@ -298,18 +298,16 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
     }
 
     std::vector<Models::Batch> scsi_rows(models, models + SCSI_CARD_MAX);
-    const bool                 m_has_scsi = machine_has_flags(machineId, MACHINE_SCSI) && machine_get_scsi_device(machineId);
+    const device_t            *internal   = machine_get_scsi_device(machineId);
+    const bool                 m_has_scsi = machine_has_flags(machineId, MACHINE_SCSI) && internal && device_available(internal);
     for (const auto &card : Models::Devices(scsi_card_getdevice, scsi_card_get_internal_name, scsi_card_available, 1)) {
         if (card.available && device_is_valid(card.dev, machineId)) {
             if ((card.id == SCSI_CARD_INTERNAL) && !m_has_scsi)
                 continue;
 
             QString entry_name = card.name;
-            if ((card.id == SCSI_CARD_INTERNAL) && m_has_scsi) {
-                const device_t *internal = machine_get_scsi_device(machineId);
-
+            if (card.id == SCSI_CARD_INTERNAL)
                 entry_name += QString(" (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0));
-            }
 
             for (uint8_t i = 0; i < SCSI_CARD_MAX; ++i) {
                 if ((card.id == SCSI_CARD_INTERNAL) && (i > 0))

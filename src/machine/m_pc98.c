@@ -4650,7 +4650,7 @@ a20_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d = priv;
 
     /* F2h opens A20 on all models. On the DA and 486 boards, F6h additionally
-     * accepts 02h (open) / 03h (mask); other values have no effect. */
+     * accepts 02h (open) / 03h (mask). The DA-37 decodes 04h/44h separately. */
     if (port == 0xf2) {
         mem_a20_alt = 2;
         mem_a20_recalc();
@@ -4938,8 +4938,8 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
 
     /* A DA with the DA-35 interface but no drive reads C9h in DOS.
      * The DA ITF (F800:185B) tests active-low internal SASI (bit 5)
-     * and SCSI (bit 6) presence. We emulate neither internal interface,
-     * so set bit 5 too. C-Bus cards do not change these signals. */
+     * and SCSI (bit 6) presence. The optional DA-37 pulls bit 6 low
+     * through its own port handler. C-Bus cards do not change these signals. */
     if (d->model == PC98_MODEL_DA)
         return 0xe9;
 
