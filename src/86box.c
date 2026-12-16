@@ -114,6 +114,7 @@
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
 #include <86box/automation.h>
+#include <86box/video_record.h>
 #include <86box/pc_block.h>
 #ifdef USE_AUTOMATION
 #    define AUTOMATION_ACTIVE (automation_path[0] != '\0')
@@ -2212,6 +2213,9 @@ pc_reset_hard(void)
 void
 pc_close(UNUSED(thread_t *ptr))
 {
+    /* Finish the file while everything it shows is still there. */
+    video_record_stop(1);
+
     /* Wait a while so things can shut down. */
     plat_delay_ms(200);
 
@@ -2309,6 +2313,7 @@ pc_run(void)
     else
         debugger_cpu_exec(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
+    video_record_tick();
     /* Start or stop the emulated keyboard's repeat for keys the UI thread
        pressed or released during the block. */
     keyboard_repeat_poll();

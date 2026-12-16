@@ -214,6 +214,7 @@ extern monitor_t *video_primary_monitor;
 extern monitor_t *video_monitor_pending;
 
 extern int video_monitor_id(const monitor_t *monitor);
+extern int video_get_last_blit_monitor(const monitor_t *monitor, int *x, int *y, int *w, int *h);
 extern monitor_t *video_monitor_by_id(int id);
 extern void video_monitor_for_each(void (*callback)(monitor_t *monitor, void *priv), void *priv);
 extern monitor_settings_t monitor_primary_settings;

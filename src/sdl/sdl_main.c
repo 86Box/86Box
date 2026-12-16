@@ -19,6 +19,7 @@
 #include <86box/nvr.h>
 #include <86box/version.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 #include <86box/ui.h>
 
 #include "sdl_monitor.h"
@@ -216,6 +217,8 @@ do_stop(void)
         blitreq = 0;
         video_blit_complete_monitor(video_primary_monitor);
     }
+
+    video_record_stop(0);
 
     while (!SDLCompat_TryLockMutex(blitmtx)) {
         if (blitreq) {

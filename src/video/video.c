@@ -48,6 +48,7 @@
 #include <86box/mouse.h>
 #include <86box/vid_svga.h>
 #include <86box/automation.h>
+#include <86box/video_record.h>
 
 #include <minitrace/minitrace.h>
 
@@ -467,6 +468,7 @@ video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor)
     video_wait_for_blit_monitor(monitor);
 
     automation_frame(x, y, w, h, monitor);
+    video_record_frame(x, y, w, h, monitor);
 
     monitor->mon_blit_data_ptr->busy          = 1;
     monitor->mon_blit_data_ptr->buffer_in_use = 1;
@@ -478,6 +480,23 @@ video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor)
 
     thread_set_event(monitor->mon_blit_data_ptr->wake_blit_thread);
     MTR_END("video", "video_blit_memtoscreen");
+}
+
+/* The area of the last frame shown. Returns 0 if there was none. */
+int
+video_get_last_blit_monitor(const monitor_t *monitor, int *x, int *y, int *w, int *h)
+{
+    if (!monitor || !monitor->mon_blit_data_ptr)
+        return 0;
+
+    const blit_data_t *data = monitor->mon_blit_data_ptr;
+
+    *x = data->x;
+    *y = data->y;
+    *w = data->w;
+    *h = data->h;
+
+    return (data->w > 0) && (data->h > 0);
 }
 
 /* The caller serializes with emulation while re-presenting a paused display. */

@@ -99,6 +99,7 @@ AppDir:
     - libevdev2 # if QT:BOOL=ON
     - libfreetype6
     - libopenal1
+    - libopus0 # if WEBM:BOOL=ON
     - libgomp1
     - libgs10
     - libpng16-16
@@ -113,6 +114,8 @@ AppDir:
     - libsndio7.0
     - libvdeplug-dev # -dev also pulls in libvdeplug2. -dev is required to get the proper .so symlink to the library
     - libvncserver1 # if VNC:BOOL=ON
+    - libvpx9 # if WEBM:BOOL=ON
+    - libwebm1 # if WEBM:BOOL=ON
     - libx11-6 # if QT:BOOL=ON
     - libx11-xcb1 # if QT:BOOL=ON
     - libxcb1 # if QT:BOOL=ON
