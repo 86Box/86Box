@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:45+0000\n"
+"PO-Revision-Date: 2026-12-16 15:48+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6472,28 +6472,28 @@ msgstr "即插即用 (PnP) (SW1)"
 
 #, fuzzy
 msgid "Host machine group (SW2/SW3/SW11)"
-msgstr "主机环境 (SW2/SW3/SW11)"
+msgstr "主机环境组合 (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "组合 1 (内置 FM 和 WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "组合 3 (内置 WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "组合 2/4/5 (使用全部功能)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "PnP 模式 DMA 通道数 (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "单通道"
 
 msgid "Two channels"
-msgstr ""
+msgstr "双通道"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "FM 中断 (SW5/SW6)"
 
 msgid "INT0 (IRQ 3)"
 msgstr ""
