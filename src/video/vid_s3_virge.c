@@ -6113,43 +6113,24 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
         x_write = (x_write + 4) & 7;     \
     } while (0)
 
-#define DECODE_YUV422()                      \
-    do {                                     \
-        for (uint8_t c = 0; c < 2; c++) {    \
-            uint8_t y1;                      \
-            uint8_t y2;                      \
-            int8_t  U;                       \
-            int8_t  V;                       \
-            int     dR;                      \
-            int     dG;                      \
-            int     dB;                      \
-                                             \
-            U  = src[0] - 0x80;              \
-            y1 = (298 * (src[1] - 16)) >> 8; \
-            V  = src[2] - 0x80;              \
-            y2 = (298 * (src[3] - 16)) >> 8; \
-            src += 4;                        \
-                                             \
-            dR = (309 * V) >> 8;             \
-            dG = (100 * U + 208 * V) >> 8;   \
-            dB = (516 * U) >> 8;             \
-                                             \
-            r[x_write] = y1 + dR;            \
-            CLAMP(r[x_write]);               \
-            g[x_write] = y1 - dG;            \
-            CLAMP(g[x_write]);               \
-            b[x_write] = y1 + dB;            \
-            CLAMP(b[x_write]);               \
-                                             \
-            r[x_write + 1] = y2 + dR;        \
-            CLAMP(r[x_write + 1]);           \
-            g[x_write + 1] = y2 - dG;        \
-            CLAMP(g[x_write + 1]);           \
-            b[x_write + 1] = y2 + dB;        \
-            CLAMP(b[x_write + 1]);           \
-                                             \
-            x_write = (x_write + 2) & 7;     \
-        }                                    \
+/* YUV-16 (4:2:2): Y0 U Y1 V, full-range luma and signed U and V ("-128 to 127 input range" in the ViRGE book), BT.601
+   matrix (as measured on a ViRGE/VX). x256: V to red 1.402, U and V to green 0.344 and 0.714, U to blue 1.772. */
+#define DECODE_YUV422()                           \
+    do {                                          \
+        for (uint8_t c = 0; c < 2; c++) {         \
+            int y0 = src[0] << 8;                 \
+            int u  = (int8_t) src[1];             \
+            int y1 = src[2] << 8;                 \
+            int v  = (int8_t) src[3];             \
+            src += 4;                             \
+                                                  \
+            YUV_PIXEL(x_write, y0, 359 * v,       \
+                      88 * u + 183 * v, 454 * u); \
+            YUV_PIXEL(x_write + 1, y1, 359 * v,   \
+                      88 * u + 183 * v, 454 * u); \
+                                                  \
+            x_write = (x_write + 2) & 7;          \
+        }                                         \
     } while (0)
 
 #define DECODE_RGB555()                   \
