@@ -6516,8 +6516,9 @@ msgstr "INT1 (IRQ 5)"
 msgid "Enable MIDI interrupt (SW10 off)"
 msgstr "启用 MIDI 中断 (关闭 SW10)"
 
+#, fuzzy
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "端口 1480h 上的控制器"
 
 msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
 msgstr ""
