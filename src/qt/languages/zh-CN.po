@@ -6470,8 +6470,9 @@ msgstr "释放全部"
 msgid "Plug and Play (SW1)"
 msgstr "即插即用 (PnP) (SW1)"
 
+#, fuzzy
 msgid "Host machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "主机环境 (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
 msgstr ""
