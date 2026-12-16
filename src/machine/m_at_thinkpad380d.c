@@ -58,6 +58,7 @@
 #include <86box/pci.h>
 #include <86box/plat_unused.h>
 #include <86box/pcmcia.h>
+#include <86box/sound.h>
 
 #ifdef ENABLE_TP380D_LOG
 int tp380d_do_log = ENABLE_TP380D_LOG;
@@ -266,6 +267,9 @@ machine_at_tp380d_init(const machine_t *model)
 
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
+    /* The onboard Crystal CS4236 [PSREF]; the BIOS configures it through SLAM at POST [B]. */
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
     /* Here, not in pcmcia_reset(), so that it takes slot 13h whatever else is fitted. */
     if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
         device_add(machine_get_pcmcia_device(machine));

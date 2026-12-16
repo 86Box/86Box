@@ -19774,7 +19774,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_APM,
         .ram       = {
             .min  = 16384,
             .max  = 81920,
@@ -19796,7 +19796,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &neomagic_nm2093_device,
-        .snd_device               = NULL,
+        .snd_device               = &cs4236_onboard_device, /* CS4236 per PSREF; ThinkWiki says CS4236B */
         .net_device               = NULL,
         .pcmcia_device            = &pcic_pd6729_onboard_device,
         .aliases                  = { "IBM 2635", "" }
