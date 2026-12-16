@@ -6392,7 +6392,8 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
     uint8_t  *src = &svga->vram[svga->overlay_latch.addr & virge->vram_mask];
 
     if (virge->chip < S3_VIRGEGX2)
-        offset = (virge->streams.sec_x - virge->streams.org_x) + 1;
+        /* Both start registers hold X + 1 (DB019/DB025 MM81F0/MM81F8), so their difference is the screen position. */
+        offset = virge->streams.sec_x - virge->streams.org_x;
     else
         offset = virge->streams.sec_x + 1;
 
@@ -6400,7 +6401,7 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
 
     if (virge->chip < S3_VIRGEGX2) {
         if ((offset + virge->streams.sec_w) > virge->streams.disp_w)
-            x_size = (virge->streams.disp_w - virge->streams.sec_x) + 1;
+            x_size = (virge->streams.disp_w - offset) + 1;
         else
             x_size = virge->streams.sec_w + 1;
     } else
