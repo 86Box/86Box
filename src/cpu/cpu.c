@@ -757,6 +757,8 @@ cpu_set(void)
 
     fpu_irq = machine_has_bus(machine, MACHINE_BUS_CBUS) ? 8 : 13;
 
+    cpu_pc98_hooks_update();
+
     if (machines[machine].init != machine_ibmxt_inboard386_init) {
         io_waitstates     = 0;
         reg_op_waitstates = 0;
