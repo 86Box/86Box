@@ -614,6 +614,38 @@ test_86_pcm_irq(void)
 }
 
 static void
+test_86_pcm_reset_hold(void)
+{
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    outb(0xa46a, 0x60); /* 8-bit mono */
+    for (int i = 0; i < 16; i++)
+        outb(0xa46c, 0x7f);
+    outb(0xa468, 0x87);
+    CHECK(!(inb(0xa466) & 0x40));
+
+    /* Reset held high with the playback bit set: the FIFO empties and
+     * stays empty instead of wrapping and replaying the RAM. */
+    outb(0xa468, 0x8f);
+    CHECK(inb(0xa466) & 0x40);
+    advance(2500);
+    CHECK(inb(0xa466) & 0x40);
+
+    /* Released, an empty FIFO drains: the count wraps and the flag drops. */
+    outb(0xa468, 0x87);
+    advance(250);
+    CHECK(!(inb(0xa466) & 0x40));
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
+}
+
+static void
 test_86_internal(void)
 {
     /* The add-in card's DIP settings do not move the onboard hardware. */
@@ -875,6 +907,7 @@ main(void)
     test_26k();
     test_86_pcm_clock();
     test_86_pcm_irq();
+    test_86_pcm_reset_hold();
     test_86_internal();
     test_pcm_internal_86_id();
     test_86_joystick(0, 0x188);
