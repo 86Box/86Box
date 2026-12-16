@@ -1018,6 +1018,12 @@ msgstr "Typ:"
 msgid "Image Format:"
 msgstr "Avbildningsformat:"
 
+msgid "Allocation:"
+msgstr ""
+
+msgid "Cluster size:"
+msgstr ""
+
 msgid "Block Size:"
 msgstr "Blockstorlek:"
 
@@ -2428,6 +2434,9 @@ msgstr "VHD med dynamisk storlek"
 msgid "Differencing VHD"
 msgstr "Differencing-avbildning av VHD"
 
+msgid "QCOW2 image"
+msgstr ""
+
 msgid "QCOW2 images"
 msgstr ""
 
@@ -2451,6 +2460,12 @@ msgstr "VHD med dynamisk storlek (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
 msgstr "Differencing-avbildning av VHD (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr ""
 
 msgid "Large blocks (2 MB)"
 msgstr "Stora block (2 MB)"
@@ -6513,4 +6528,58 @@ msgid "Not applicable (PnP off)"
 msgstr ""
 
 msgid "Not applicable (host group)"
+msgstr ""
+
+msgid "Sparse"
+msgstr ""
+
+msgid "Preallocated"
+msgstr ""
+
+msgid "Preallocate metadata"
+msgstr ""
+
+msgid "Version 2"
+msgstr ""
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr ""
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr ""
+
+msgid "Write the whole image with zeros."
+msgstr ""
+
+msgid "Allocate every mapping table now, so that the image never has to add one later."
+msgstr ""
+
+msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
+msgstr ""
+
+msgid "Parent image not found"
+msgstr ""
+
+msgid "Select the parent image"
+msgstr ""
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
+msgstr ""
+
+msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+
+msgid "Could not change the parent image."
+msgstr ""
+
+msgid "QCOW2, VHD and raw images"
+msgstr ""
+
+msgid "Unsupported parent image"
+msgstr ""
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+
+msgid "Failed to read the parent image."
 msgstr ""
