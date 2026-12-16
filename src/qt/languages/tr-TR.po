@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 12:37+0000\n"
+"PO-Revision-Date: 2026-12-16 13:10+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -472,10 +472,10 @@ msgid "Mount &folder…"
 msgstr "&Klasör bağla…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Klasör bağla (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Klasör bağla (sadece &UDF)…"
 
 msgid "Preferences"
 msgstr "Tercihler"
@@ -580,13 +580,13 @@ msgid "Frequency:"
 msgstr "Saat hızı:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Hız düşürtülmüş"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Hız aşırtılmış"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Mühendislik Örneği"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -708,13 +708,13 @@ msgid "Keyboard:"
 msgstr "Klavye:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Tuş tekrarı:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emüle edilen klavye"
 
 msgid "Keyboard"
 msgstr "Klavye"
@@ -960,7 +960,6 @@ msgstr "Bellenim Sürümü"
 msgid "DSP Version"
 msgstr "DSP Sürümü"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "&Yeni…"
 
@@ -969,7 +968,7 @@ msgid "Add &existing…"
 msgstr "&Görüntü dosyası seç…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Ekle…"
 
 msgid "&Remove"
 msgstr "&Kaldır"
@@ -990,13 +989,13 @@ msgid "Onboard"
 msgstr "Entegre"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Entegre %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Entegre denetleyici"
 
 msgid "No controller"
-msgstr ""
+msgstr "Denetleyici yok"
 
 msgid "Size"
 msgstr "Boyut"
@@ -1831,22 +1830,22 @@ msgid "Compatibility"
 msgstr "Uyumluluk"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Ana sistem klavye eşlemesi"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "PC-98 tuş pozisyonları"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "US ANSI sembolleri (PC-98 tuş haritası)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "US ANSI sembolleri (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Önyükleme sırasında bellek anahtarını başlat (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Entegre FM ses (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Disket port değişimi (SW3-1)"
@@ -1969,7 +1968,7 @@ msgid "Monitor in sleep mode"
 msgstr "Monitör uyku modunda"
 
 msgid "No signal"
-msgstr ""
+msgstr "Sinyal yok"
 
 msgid "GLSL shaders"
 msgstr "GLSL gölgelendiricileri"
@@ -2369,10 +2368,10 @@ msgid "Hard disk (%1)"
 msgstr "Sabit disk (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "Kart LED'si"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "Kart LED %1"
 
 msgid "Custom…"
 msgstr "Diğer…"
@@ -2474,7 +2473,7 @@ msgid "HDX image"
 msgstr "HDX görüntüsü"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dinamik VHD görüntüleri"
 
 msgid "Fixed-size VHD"
 msgstr "Sabit boyutlu VHD"
@@ -2486,7 +2485,7 @@ msgid "Differencing VHD"
 msgstr "Farklandıran VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2 görüntüleri"
 
 msgid "(N/A)"
 msgstr "(yok)"
@@ -2691,16 +2690,16 @@ msgid "%1 (Y axis)"
 msgstr "1 (Y ekseni)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Herhangi bir aygıt yok."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Genişleme aygıtları"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Genişleme aygıtları…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Dosyayı indir"
 
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"
@@ -2871,7 +2870,7 @@ msgid "PS/55 Keyboard"
 msgstr "PS/55 Klavye"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "USB Klavye"
 
 msgid "Keys"
 msgstr "Tuşlar"
@@ -2904,13 +2903,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "PS/2 QuickPort Fare"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "USB Fare"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (seri)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB Tablet"
 
 msgid "Default Baud rate"
 msgstr "Varsayılan Baud hızı"
@@ -2937,7 +2936,7 @@ msgid "System MIDI"
 msgstr "Sistem MIDI'si"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB Hoparlör"
 
 msgid "MIDI Input Device"
 msgstr "MIDI Giriş Aygıtı"
@@ -3087,7 +3086,7 @@ msgid "Output Gain"
 msgstr "Çıkış Sesi Artışı"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM klasörü"
 
 msgid "Chorus"
 msgstr "Koro"
@@ -3234,25 +3233,25 @@ msgid "SB Address"
 msgstr "SB adresi"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "SB Adresi (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "İlk DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "OPN'yi Etkinleştir (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "OPN Adresi (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "ASP'yi Etkinleştir (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "AdLib adresi"
@@ -3399,7 +3398,7 @@ msgid "Start Address"
 msgstr "Başlangıç adresi"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Belleğin sistem ROM'una ulaşmasına izin ver"
 
 msgid "Contiguous Size"
 msgstr "Bitişik boyut"
@@ -5153,19 +5152,19 @@ msgid "USB Mass Storage"
 msgstr "USB Yığın Depolama"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Klasörü geçici bir disket olarak bağla"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Seçili sürücü klasör bağlamayı desteklemiyor."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
 msgstr "İçeriklerin boyutu kurulu disket sürücüsünün kapasitesini aşıyor."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Klasörü geçici bir çıkarılabilir disk olarak bağla"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Klasör veya arşiv bağlanamıyor"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
 msgstr ""
