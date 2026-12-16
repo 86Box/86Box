@@ -4736,10 +4736,13 @@ save_ports(void)
     } else
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
 
-    if ((serial_board_type <= 0) || (serial_board_type >= serial_board_get_ndev()))
-        ini_section_delete_var(cat, "serial_board");
-    else
+    if ((serial_board_type > 0) && (serial_board_type < serial_board_get_ndev()))
         ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
+    else if (machine_has_bus(machine, MACHINE_PC98) && (com_ports[1].enabled || com_ports[2].enabled))
+        /* A missing key would make load_ports() fit a PC-9861K on the next boot. */
+        ini_section_set_string(cat, "serial_board", "none");
+    else
+        ini_section_delete_var(cat, "serial_board");
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
