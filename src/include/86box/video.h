@@ -605,6 +605,7 @@ extern const device_t if386jega_device;
 
 /* NeoMagic */
 extern const device_t neomagic_nm2093_device;
+extern const device_t neomagic_nm2093_onboard_device;
 
 /* Oak OTI-0x7 */
 extern const device_t oti037c_device;
