@@ -31,6 +31,7 @@
 #include <86box/timer.h>
 #include <86box/mem.h>
 #include <86box/nvr.h>
+#include <86box/acpi.h>
 #include <86box/rom.h>
 #include <86box/pic.h>
 #include <86box/sound.h>
@@ -1064,6 +1065,12 @@ static void
 cs423x_reset(void *priv)
 {
     cs423x_t *dev = (cs423x_t *) priv;
+
+    /* The codec keeps its registers through the MPIIX's suspend: the Windows
+       driver sets MODE2 once at start and, after a resume, expects it still
+       set (without it the playback interrupt is never acknowledged). */
+    if (acpi_external_resume)
+        return;
 
     /* Clear RAM. */
     memset(dev->ram_data, 0, sizeof(dev->ram_data));

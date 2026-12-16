@@ -38,6 +38,7 @@
 #include <86box/pci.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
+#include <86box/nmi.h>
 #include <86box/plat.h>
 #include <86box/port_92.h>
 #include <86box/scsi_device.h>
@@ -2078,8 +2079,14 @@ const device_t slc90e66_device = {
  * Not modelled yet (stored and logged only): the forwarding enables decode
  * nothing positively, so the devices behind them stay reachable at their
  * fixed ports; BIOSE does not gate the flash; the local and global standby
- * timers, the suspend and clock-throttle machinery, the local traps, SHDW
- * (E0h) and the peripheral access detect logic.
+ * timers, the hardware suspend request inputs and resume masks, the
+ * clock-throttle machinery, the local traps and the peripheral access detect
+ * logic.
+ *
+ * Suspend (CCh, SUSRSMC1) stops the CPU with memory kept; a resume is a
+ * CPU and PCI reset with CCh/CDh kept, after which the BIOS finds SUS_STAT
+ * set. SHDW (E0h) reads back the write-only AT registers the suspend code
+ * has to save.
  */
 typedef struct mpiix_t {
     uint8_t  pci_slot;
@@ -2091,6 +2098,9 @@ typedef struct mpiix_t {
     void   (*smout_cb)(uint8_t val, void *priv);
     void    *smout_priv;
     pc_timer_t swsmi_timer;
+    uint8_t    shdw_index; /* The next shadow register SHDW reads. */
+    uint8_t    wake_armed; /* Suspended with every key up: the next press resumes. */
+    uint8_t    resuming;   /* In the reset that ends a suspend. */
 } mpiix_t;
 
 /* Write masks: which bits of each configuration register software can change [D]. */
@@ -2199,6 +2209,164 @@ mpiix_swsmi_expire(void *priv)
         smi_raise();
 }
 
+/*
+   The shadowed AT write-only registers, by the index written to SHDW
+   [D: 82371MX 3.2.68, tables 3-5]. The COM port FIFO control shadows
+   (32h-35h) and the RTC address (31h bits 6:0) read as zero here.
+ */
+static uint8_t
+mpiix_shadow_read(uint8_t index)
+{
+    uint8_t  ret = 0x00;
+    uint16_t word;
+    int      ch;
+
+    if (index < 0x10) {
+        /* DMA channels 0-3: base address, then base count, low byte first. */
+        ch   = index >> 2;
+        word = (index & 0x02) ? dma[ch].cb : (uint16_t) dma[ch].ab;
+        ret  = (index & 0x01) ? (word >> 8) : (word & 0xff);
+    } else if ((index >= 0x16) && (index < 0x22)) {
+        /* Channels 5-7: word addresses, so A16:A1. */
+        ch   = 5 + ((index - 0x16) >> 2);
+        word = ((index - 0x16) & 0x02) ? dma[ch].cb : (uint16_t) (dma[ch].ab >> 1);
+        ret  = ((index - 0x16) & 0x01) ? (word >> 8) : (word & 0xff);
+    } else
+        switch (index) {
+            case 0x10:
+                ret = dma_get_command(0);
+                break;
+            case 0x11 ... 0x14:
+                ret = (dma[index - 0x11].mode & 0xfc) | (index - 0x11);
+                break;
+            case 0x15:
+                ret = dma_m & 0x0f;
+                break;
+            case 0x22:
+                ret = dma_get_command(1);
+                break;
+            case 0x23 ... 0x25:
+                ret = (dma[5 + (index - 0x23)].mode & 0xfc) | (index - 0x22);
+                break;
+            case 0x26:
+                ret = dma_m >> 4;
+                break;
+            case 0x27:
+                ret = pic.icw1;
+                break;
+            case 0x28:
+                ret = pic.icw2;
+                break;
+            case 0x29:
+                ret = pic.icw3;
+                break;
+            case 0x2a:
+                ret = pic.icw4;
+                break;
+            case 0x2b:
+                ret = pic.ocw2;
+                break;
+            case 0x2c:
+                ret = pic2.icw1;
+                break;
+            case 0x2d:
+                ret = pic2.icw2;
+                break;
+            case 0x2e:
+                ret = pic2.icw3;
+                break;
+            case 0x2f:
+                ret = pic2.icw4;
+                break;
+            case 0x30:
+                ret = pic2.ocw2;
+                break;
+            case 0x31:
+                ret = nmi_mask ? 0x00 : 0x80;
+                break;
+            case 0x36:
+            case 0x37:
+                if (pit_devs[0].data != NULL) {
+                    const pit_t *pit = (const pit_t *) pit_devs[0].data;
+
+                    ret = pit->counters[0].l >> ((index & 0x01) ? 8 : 0);
+                }
+                break;
+            case 0x38:
+                ret = pic.ocw3;
+                break;
+            case 0x39:
+                ret = pic2.ocw3;
+                break;
+            default:
+                break;
+        }
+
+    return ret;
+}
+
+static int
+mpiix_key_down(void)
+{
+    for (uint16_t key = 1; key < 0x200; key++) {
+        if (keyboard_recv(key))
+            return 1;
+    }
+
+    return 0;
+}
+
+/*
+   Polled while suspended. On the real machine SRBTN#, EXTSMI#, COMRI# or the
+   RTC alarm resume (82371MX 4.8.4), which the laptop's lid, power switch and
+   embedded controller drive; here any new key press stands in for those [I].
+   The resume itself is the reset sequence the resume logic runs, with the
+   resume well (CCh/CDh) keeping its contents [D].
+ */
+static int
+mpiix_resume_poll(void *priv)
+{
+    mpiix_t *dev = (mpiix_t *) priv;
+
+    if (!mpiix_key_down()) {
+        dev->wake_armed = 1;
+        return 0;
+    }
+    if (!dev->wake_armed)
+        return 0;
+
+    piix_log("MPIIX: resume\n");
+    dev->resuming        = 1;
+    acpi_external_resume = 1;
+
+    dma_reset();
+    dma_set_at(1);
+    device_reset_all(DEVICE_ALL);
+
+    cpu_alt_reset = 0;
+
+    pci_reset();
+
+    mem_a20_alt = 0;
+    mem_a20_recalc();
+
+    flushmmucache();
+    resetx86();
+
+    dev->resuming        = 0;
+    acpi_external_resume = 0;
+
+    return 1;
+}
+
+static void
+mpiix_suspend(mpiix_t *dev)
+{
+    piix_log("MPIIX: suspend, mode %d\n", dev->regs[0xcc] & 0x03);
+    dev->wake_armed = 0;
+    acpi_sleep_external(mpiix_resume_poll, dev);
+}
+
 static void
 mpiix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
@@ -2239,6 +2407,12 @@ mpiix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             break;
     }
 
+    if (addr == 0xe0) {
+        /* SHDW: a write sets which shadow register is read next. */
+        dev->shdw_index = val;
+        return;
+    }
+
     if (mpiix_w0c_mask(addr)) {
         const uint8_t m = mpiix_w0c_mask(addr);
 
@@ -2268,6 +2442,14 @@ mpiix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
         case 0xc1:
             mpiix_smi_update(dev);
             break;
+        case 0xcc:
+            /* SUS_REF also sets SUS_STAT, which starts the suspend when a mode
+               (10 = to DRAM, 11 = to disk) is selected [D: 82371MX 3.2.55]. */
+            if (dev->regs[0xcc] & 0x08)
+                dev->regs[0xcc] |= 0x04;
+            if ((dev->regs[0xcc] & 0x04) && !(old & 0x04) && (dev->regs[0xcc] & 0x02))
+                mpiix_suspend(dev);
+            break;
         case 0xc3:
             if ((val & 0x01) && !(old & 0x01)) {
                 /* Software SMI: delayed by SESMIT, in ms (00h is illegal; use 1) [D]. */
@@ -2289,11 +2471,12 @@ mpiix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 static uint8_t
 mpiix_read(int func, int addr, UNUSED(int len), void *priv)
 {
-    const mpiix_t *dev = (mpiix_t *) priv;
-    uint8_t        ret = 0xff;
+    mpiix_t *dev = (mpiix_t *) priv;
+    uint8_t  ret = 0xff;
 
     if (func == 0) {
-        ret = dev->regs[addr];
+        /* SHDW steps to the next shadow register on each read. */
+        ret = (addr == 0xe0) ? mpiix_shadow_read(dev->shdw_index++) : dev->regs[addr];
         piix_log("MPIIX: read  %02X = %02X\n", addr, ret);
     }
 
@@ -2331,10 +2514,17 @@ mpiix_reset_regs(mpiix_t *dev)
 static void
 mpiix_reset(void *priv)
 {
-    mpiix_t *dev = (mpiix_t *) priv;
+    mpiix_t      *dev = (mpiix_t *) priv;
+    const uint8_t cc  = dev->regs[0xcc];
+    const uint8_t cd  = dev->regs[0xcd];
 
     timer_disable(&dev->swsmi_timer);
     mpiix_reset_regs(dev);
+    if (dev->resuming) {
+        dev->regs[0xcc] = cc;
+        dev->regs[0xcd] = cd;
+    } else
+        acpi_sleep_external(NULL, NULL);
     if (dev->smout_cb)
         dev->smout_cb(dev->regs[0xce], dev->smout_priv);
 
@@ -2371,6 +2561,7 @@ mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void
 static void
 mpiix_close(void *priv)
 {
+    acpi_sleep_external(NULL, NULL);
     free(priv);
 }
 

@@ -25,9 +25,11 @@
  *          - the IBM ASIC: the flash page select (15EAh bits 1:0) and the
  *            15EEh/15EFh index 08h bit 0 the boot block tests are modelled,
  *            the other registers are stored and logged;
- *          - the microcontroller mailbox at 15E8h/15E9h: only command 4Fh
- *            (an SMBus transfer, used to read the SO-DIMM's SPD) is
- *            answered; other commands are logged and get no reply;
+ *          - the microcontroller mailbox at 15E8h/15E9h: command 4Fh (an
+ *            SMBus transfer, used to read the SO-DIMM's SPD) is modelled;
+ *            the other commands the BIOS sends are accepted with their
+ *            parameter and result counts, but do nothing and mostly return
+ *            zeros; it sends no events (lid, Fn keys);
  *          - the second CMOS bank starts out zero, not with the laptop's
  *            (unknown) contents;
  *          - the NM2093 maps its own VBIOS at C0000, rather than the copy
@@ -115,7 +117,9 @@ tp380d_log(const char *fmt, ...)
    The microcontroller behind 15E8h (status on read, command on write) and 15E9h (data)
    [B: BIOS E000:189E and its wait loops E000:1A0B-1A87].
 
-   Each command and each parameter byte is answered with FAh. Command 4Fh is an SMBus
+   Each command and each parameter byte is answered with FAh; result bytes follow.
+   How many of each a command has is taken from the SMM's one send routine and its call
+   sites (ec(command, parameters, results)) [B]. Command 4Fh is an SMBus
    transfer, with parameters [control, 7-bit address, length, data...]:
    - control bits 7:6 select a bus, bit 0 set is a write. The BIOS reads the SO-DIMM's
      SPD at address 50h on bus 2 (for row 2) and bus 3 (for row 3), and expects the same
@@ -127,7 +131,45 @@ tp380d_log(const char *fmt, ...)
    The BIOS treats a missing 00h as "no module". What the real controller sends when
    nothing answers on the bus is unknown, so no completion is sent at all [I].
  */
+/*
+   The other commands: how many parameter and result bytes the BIOS exchanges [B].
+   What they do is mostly unknown, so nothing happens, and results are zero except:
+   - 1Dh: a word the SMM compares with 66, 84 and 86, raising a different event
+     above each; taken to be a temperature in degrees C [I], and reported as 40;
+   - 42h: bit 0 of the second byte is what the SMM polls for, after command 52h,
+     on the way out of a suspend [B]; reported set ("ready") [I].
+ */
+typedef struct tp380d_ec_cmd_t {
+    uint8_t cmd;
+    uint8_t nparam;
+    uint8_t nresult;
+    uint8_t result[4];
+} tp380d_ec_cmd_t;
+
+static const tp380d_ec_cmd_t tp380d_ec_cmds[] = {
+    { 0x1d, 0, 2, { 40 } },
+    { 0x21, 2, 0 }, { 0x2b, 2, 0 }, { 0x2d, 1, 0 }, { 0x2f, 2, 0 },
+    { 0x30, 0, 1 }, { 0x34, 0, 3 }, { 0x35, 0, 1 }, { 0x3b, 0, 2 }, { 0x3e, 0, 1 },
+    { 0x3f, 1, 1 },
+    { 0x41, 0, 2 },
+    { 0x42, 0, 2, { 0x00, 0x01 } },
+    { 0x43, 0, 0 }, { 0x44, 0, 0 }, { 0x45, 0, 0 }, { 0x48, 0, 0 }, { 0x49, 0, 0 },
+    { 0x4a, 0, 0 }, { 0x4c, 0, 0 }, { 0x4e, 0, 0 },
+    { 0x50, 0, 0 }, { 0x51, 0, 0 }, { 0x52, 0, 0 }, { 0x53, 0, 0 }, { 0x54, 0, 0 },
+    { 0x55, 0, 0 }, { 0x56, 0, 0 }, { 0x57, 0, 0 },
+    { 0x61, 0, 0 }, { 0x63, 1, 0 }, { 0x64, 2, 0 }, { 0x65, 2, 0 }, { 0x66, 4, 0 },
+    { 0x67, 3, 0 }, { 0x6b, 1, 0 }, { 0x6f, 1, 0 },
+    { 0x71, 0, 2 }, { 0x72, 0, 2 }, { 0x7b, 0, 1 }, { 0x7c, 1, 0 },
+    { 0x82, 0, 0 }, { 0x83, 0, 0 }, { 0x84, 0, 0 }, { 0x85, 0, 0 }, { 0x87, 0, 0 },
+    { 0x88, 0, 0 },
+    { 0x91, 0, 0 },
+    { 0xd0, 0, 1 }, { 0xd1, 1, 1 }, { 0xd3, 1, 1 }, { 0xd4, 1, 1 }, { 0xd5, 1, 2 },
+    { 0xd6, 1, 2 }, { 0xd7, 1, 2 }, { 0xd8, 1, 2 }, { 0xdf, 1, 2 },
+    { 0xe0, 1, 1 }, { 0xe3, 0, 4 }
+};
+
 typedef struct tp380d_ec_t {
+    const tp380d_ec_cmd_t *info; /* The table entry of the command taking parameters. */
     uint8_t cmd;
     uint8_t nparam;
     uint8_t param[3 + TP380D_EC_MAXLEN];
@@ -214,18 +256,43 @@ tp380d_ec_smbus(tp380d_ec_t *ec)
     return 1;
 }
 
+/* All of a table command's parameters are in: send its results. */
+static void
+tp380d_ec_finish(tp380d_ec_t *ec)
+{
+    for (uint8_t i = 0; i < ec->info->nresult; i++)
+        tp380d_ec_push(ec, ec->info->result[i]);
+    ec->cmd  = 0x00;
+    ec->info = NULL;
+}
+
 static void
 tp380d_ec_write_cmd(tp380d_ec_t *ec, uint8_t val)
 {
     ec->cmd       = 0x00;
     ec->nparam    = 0;
     ec->out_count = 0;
+    ec->info      = NULL;
 
     if (val == TP380D_EC_SMBUS) {
         ec->cmd = val;
         tp380d_ec_push(ec, TP380D_EC_ACK);
-    } else
-        tp380d_log("TP380D EC: command %02X not supported, no reply\n", val);
+        return;
+    }
+
+    for (size_t i = 0; i < (sizeof(tp380d_ec_cmds) / sizeof(tp380d_ec_cmds[0])); i++) {
+        if (tp380d_ec_cmds[i].cmd == val) {
+            ec->cmd  = val;
+            ec->info = &tp380d_ec_cmds[i];
+            tp380d_log("TP380D EC: command %02X\n", val);
+            tp380d_ec_push(ec, TP380D_EC_ACK);
+            if (ec->info->nparam == 0)
+                tp380d_ec_finish(ec);
+            return;
+        }
+    }
+
+    tp380d_log("TP380D EC: command %02X not supported, no reply\n", val);
 }
 
 static void
@@ -233,6 +300,13 @@ tp380d_ec_write_data(tp380d_ec_t *ec, uint8_t val)
 {
     uint8_t len;
 
+    if (ec->info != NULL) {
+        tp380d_log("TP380D EC: parameter %02X\n", val);
+        tp380d_ec_push(ec, TP380D_EC_ACK);
+        if (++ec->nparam == ec->info->nparam)
+            tp380d_ec_finish(ec);
+        return;
+    }
     if (ec->cmd != TP380D_EC_SMBUS) {
         tp380d_log("TP380D EC: data %02X with no command, ignored\n", val);
         return;
@@ -453,6 +527,7 @@ tp380d_asic_reset(void *priv)
     dev->batt[6] = 0xff;
     memset(&dev->batt[8], 0xff, 8);
 
+    dev->ec.info      = NULL;
     dev->ec.cmd       = 0x00;
     dev->ec.nparam    = 0;
     dev->ec.out_count = 0;
