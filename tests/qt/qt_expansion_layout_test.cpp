@@ -31,6 +31,32 @@ checkArt()
         Early::pgaContacts(68).size() != 68 || Early::pgaContacts(132).size() != 132)
         return false;
 
+    for (int pins : {68,132,168,169,237}) {
+        const auto points=Early::pgaContacts(pins);
+        const int n=pins==68 ? 11 : pins==132 ? 14 : pins==237 ? 19 : 17;
+        QSet<int> occupied;
+        for (auto pt : points) {
+            const int x=qRound(pt.x()/2.54+(n-1)*.5), y=qRound(pt.y()/2.54+(n-1)*.5);
+            if (x<0 || x>=n || y<0 || y>=n) return false;
+            occupied.insert(y*n+x);
+        }
+        if (occupied.size()!=pins || points.size()!=pins || occupied.contains((n/2)*n+n/2))
+            return false;
+        if (pins==68 && (occupied.contains(0) || occupied.contains(10) ||
+                         occupied.contains(110) || occupied.contains(120))) return false;
+        if (pins==237 && (!occupied.contains(14*19+4) || occupied.contains(17*19) ||
+                          occupied.contains(16*19) || occupied.contains(18*19+1) ||
+                          occupied.contains(18*19+2))) return false;
+    }
+    for (QString kind : {"pga68","pga132","socket3"}) {
+        const auto &m=catalog.resolve(kind,0,{});
+        QImage image(480,480,QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        draw(p,image.rect(),m,{},{},true,Qt::darkGreen,{},{},270);
+        p.end();
+        if (qAlpha(image.pixel(240,240)) || !qAlpha(image.pixel(40,240))) return false;
+    }
     // The board uses an empty finish key for the picker's first option.
     for (QString id : {"k5_ssa5", "k5_5k86"}) {
         const auto &model = catalog.resolve("socket7", CPU_PKG_SOCKET5_7, id);
@@ -146,6 +172,84 @@ checkTraces()
         }
     }
     return true;
+}
+
+static bool
+checkChipLayout()
+{
+    QTemporaryFile file;
+    if (!file.open()) return false;
+    const QByteArray json=R"({"schema_version":3,"machine_id":"test","board":{"outline_px":[[0,0],[100,0],[100,100],[0,100]]},"components":[
+        {"kind":"cpu_socket3","polygon_px":[[0,0],[62,0],[62,52],[0,52]]}
+    ],"onboard_features":[
+        {"kind":"ic_chip","polygon_px":[[5,5],[42,5],[42,10],[5,10]]},
+        {"kind":"ic_chip","model":"DIP-28_W15.24mm","polygon_px":[[5,60],[45,60],[45,75],[5,75]]},
+        {"kind":"ic_chip","package":{"form":"soic","pins":16},"polygon_px":[[55,60],[65,60],[65,80],[55,80]]},
+        {"kind":"ic_chip","package":{"form":"qfp","detected_form":"unknown"},"polygon_px":[[75,60],[95,60],[95,80],[75,80]]}
+    ]})";
+    if (file.write(json)!=json.size()) return false;
+    file.close();
+    Layout board;
+    QString error;
+    if (!readLayout(file.fileName(),"test",board,error) || board.components.size()!=4) return false;
+    BoardArt art;
+    const auto dip=art.package(board.components[1]),soic=art.package(board.components[2]);
+    return board.components[1].type==Part::Chip && dip.form=="dip" && dip.pins==28 &&
+           soic.form=="soic" && soic.pins==16 && art.package(board.components[3]).form=="unknown";
+}
+
+static bool
+checkPackageScale()
+{
+    QTemporaryFile file;
+    if (!file.open()) return false;
+    const QByteArray json=R"({"schema_version":3,"machine_id":"test",
+        "board":{"pixels_per_mm":4,"outline_px":[[0,0],[800,0],[800,600],[0,600]]},
+        "components":[], "onboard_features":[
+        {"kind":"ic_chip","package":{"form":"qfp","pins":208,"body_mm":[28,28],"span_mm":[30.6,30.6],"pitch_mm":0.5},
+         "polygon_px":[[40,195],[360,195],[360,205],[40,205]]},
+        {"kind":"ic_chip","rotation":90,"package":{"form":"dip","pins":40,"body_mm":[52,13.8],"span_mm":[52,15.24],"pitch_mm":2.54},
+         "polygon_px":[[350,100],[650,100],[650,300],[350,300]]}
+    ]})";
+    if (file.write(json)!=json.size()) return false;
+    file.close();
+    Layout board;
+    QString error;
+    if (!readLayout(file.fileName(),"test",board,error) || board.components.size()!=2) return false;
+    const auto qfp=board.components[0].footprint.boundingRect();
+    const auto dip=board.components[1].footprint.boundingRect();
+    return qfp.center()==QPointF(200,200) && dip.center()==QPointF(500,200) &&
+           qFuzzyCompare(qfp.width(),122.4) && qFuzzyCompare(qfp.height(),122.4) &&
+           qFuzzyCompare(dip.width(),60.96) && qFuzzyCompare(dip.height(),208.);
+}
+
+static bool
+checkPgaLayout()
+{
+    QTemporaryFile file;
+    if (!file.open()) return false;
+    const QByteArray json=R"({"schema_version":3,"machine_id":"test","components":[
+        {"kind":"cpu_socket3","rotation":270,"polygon_px":[[0,0],[62,0],[62,52],[0,52]]},
+        {"kind":"cpu_pga132","polygon_px":[[70,0],[109,0],[109,39],[70,39]]},
+        {"kind":"fpu_pga68","polygon_px":[[0,60],[30,60],[30,90],[0,90]]},
+        {"kind":"socket_pga","polygon_px":[[40,60],[65,60],[65,85],[40,85]],
+         "pga":{"grid":9,"depth":2,"contacts":55,"missing":[[0,0]]}}
+    ]})";
+    if (file.write(json)!=json.size()) return false;
+    file.close();
+    Layout board;
+    QString error;
+    if (!readLayout(file.fileName(),"test",board,error) || board.components.size()!=4 ||
+        board.components[0].rotation!=270 || board.components[1].type!=Part::Cpu ||
+        board.components[2].type!=Part::Header || board.components[3].type!=Part::Header)
+        return false;
+    auto grid=board.components[3].package.value("pga").toObject();
+    QImage image(250,250,QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    if (!ProcessorArt::Early::measuredPga(p,image.rect(),grid)) return false;
+    grid.insert("grid",100000);
+    return !ProcessorArt::Early::measuredPga(p,image.rect(),grid);
 }
 
 static bool
@@ -345,6 +449,18 @@ main(int argc, char **argv)
 {
     if (argc != 3)
         return 1;
+    if (!checkChipLayout()) {
+        qWarning() << "Invalid IC package import";
+        return 1;
+    }
+    if (!checkPackageScale()) {
+        qWarning() << "Physical IC dimensions changed";
+        return 1;
+    }
+    if (!checkPgaLayout()) {
+        qWarning() << "Invalid PGA socket import";
+        return 1;
+    }
     if (!checkPciDefaults()) {
         qWarning() << "Incorrect PCI voltage default or override";
         return 1;

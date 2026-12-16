@@ -30,6 +30,7 @@
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/keyboard.h>
 #include <86box/plat.h>
@@ -114,8 +115,31 @@ static const QVector<PagedDialog::Page> settingsPages = {
 
 Settings *Settings::settings = nullptr;
 
+// A running VM may have missed a layout change made in another instance.
+// Read only the UI choice and keep it stable while lazy pages are built.
+static bool
+useExpansionLayout()
+{
+    if (!settings_only) {
+        if (ini_t prefs = ini_read(global_cfg_path)) {
+            const bool enabled = ini_get_int(prefs, "General", "expansion_mode", 0) == 1;
+            ini_close(prefs);
+            return enabled;
+        }
+    }
+    return expansion_mode != 0;
+}
+
 Settings::Settings(QWidget *parent)
-    : PagedDialog(tr("Settings"), expansion_mode ? QSize(1000, 764) : QSize(720, 472), expansion_mode ? settingsPages : settingsPages.mid(0, PAGE_EXPANSION), parent)
+    : Settings(parent, useExpansionLayout())
+{
+}
+
+Settings::Settings(QWidget *parent, bool useExpansion)
+    : PagedDialog(tr("Settings"), useExpansion ? QSize(1000, 764) : QSize(720, 472),
+                  useExpansion ? settingsPages : settingsPages.mid(0, PAGE_EXPANSION), parent)
+    , expansionMode(useExpansion)
+    , editorSize(540, 472)
 {
     Settings::settings = this;
     setFitCurrentPage(true);
@@ -139,10 +163,10 @@ Settings::Settings(QWidget *parent)
     expansion          = nullptr;
 
     pageStack()->addWidget(machine);
-    for (int i = PAGE_DISPLAY; i < (expansion_mode ? PAGE_COUNT : PAGE_EXPANSION); i++)
+    for (int i = PAGE_DISPLAY; i < (expansionMode ? PAGE_COUNT : PAGE_EXPANSION); i++)
         pageStack()->addWidget(new QWidget(this));
 
-    if (expansion_mode) {
+    if (expansionMode) {
         findChild<QListView *>("listView")->hide();
         auto *back = new QPushButton(tr("Back to motherboard"), this);
         back->setObjectName("expansionBack");
@@ -198,7 +222,7 @@ Settings::showManagerProperty(const QString &target, int row)
         return;
     QByteArray controlName = it->control ? it->control : "";
     const char *tabName = it->tab;
-    if (expansion_mode) {
+    if (expansionMode) {
         const auto suffix = QByteArray::number(row + 1);
         if (target == "Video") {
             static const QList<QByteArray> video = {
@@ -294,12 +318,22 @@ Settings::openPorts(const QString &tab)
     portsDialog->open();
 }
 
-void
-Settings::aboutToShowPage(int index)
+QSize
+Settings::aboutToShowPage(int index, int previous)
 {
+    // Keep the board and its compact editors independently resizable.
+    QSize preferred;
+    if (expansionMode && directPage < 0 && previous >= 0 && isVisible() &&
+        (previous == PAGE_EXPANSION) != (index == PAGE_EXPANSION)) {
+        const bool returning = index == PAGE_EXPANSION;
+        if (!isMaximized() && !isFullScreen())
+            (returning ? editorSize : boardSize) = size();
+        preferred = returning ? boardSize : editorSize;
+    }
+
     const bool refreshBoard = expansion != nullptr;
     ensurePage(index);
-    if (expansion_mode) {
+    if (expansionMode) {
         auto *back = findChild<QPushButton *>("expansionBack");
         if (directPage >= 0)
             back->setText(directPage == PAGE_PORTS ? tr("Back to ports") : tr("Back"));
@@ -307,6 +341,7 @@ Settings::aboutToShowPage(int index)
         if (refreshBoard && index == PAGE_EXPANSION)
             expansion->refresh();
     }
+    return preferred;
 }
 
 /* A page takes the place of its placeholder in the stack. */
@@ -374,13 +409,13 @@ Settings::ensurePage(int index)
 
         case PAGE_PORTS:
             if (ports == nullptr) {
-                if (expansion_mode && directPage != PAGE_PORTS) {
+                if (expansionMode && directPage != PAGE_PORTS) {
                     portsDialog = new QDialog(this);
                     portsDialog->setObjectName("expansionPortsDialog");
                     portsDialog->setWindowTitle(tr("Ports (COM & LPT)"));
                     portsDialog->setWindowIcon(QIcon(":/settings/qt/icons/ports.ico"));
                     auto *layout = new QVBoxLayout(portsDialog);
-                    ports = new SettingsPorts(portsDialog);
+                    ports = new SettingsPorts(portsDialog, expansionMode);
                     layout->addWidget(ports);
                     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
                     layout->addWidget(buttons);
@@ -396,7 +431,7 @@ Settings::ensurePage(int index)
                             expansion->refresh();
                     });
                 } else {
-                    ports = new SettingsPorts(this);
+                    ports = new SettingsPorts(this, expansionMode);
                     placePage(PAGE_PORTS, ports);
                 }
                 connect(machine, &SettingsMachine::currentMachineChanged, ports,
@@ -563,7 +598,7 @@ Settings::ensurePage(int index)
 void
 Settings::ensureAllPages()
 {
-    for (int i = PAGE_DISPLAY; i < (expansion_mode ? PAGE_COUNT : PAGE_EXPANSION); i++)
+    for (int i = PAGE_DISPLAY; i < (expansionMode ? PAGE_COUNT : PAGE_EXPANSION); i++)
         ensurePage(i);
 }
 

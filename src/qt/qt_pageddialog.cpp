@@ -140,11 +140,11 @@ PagedDialog::PagedDialog(const QString &title, const QSize &defaultSize, const Q
 
     connect(ui->listView->selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this](const QModelIndex &current, const QModelIndex &previous) {
-                aboutToShowPage(current.row());
+                const QSize preferred = aboutToShowPage(current.row(), previous.row());
                 ui->stackedWidget->setCurrentIndex(current.row());
                 ui->headerIcon->setPixmap(qvariant_cast<QIcon>(ui->listView->model()->data(current, Qt::DecorationRole)).pixmap(QSize(16, 16)));
                 ui->headerLabel->setText(ui->listView->model()->data(current, Qt::DisplayRole).toString());
-                growToFitPages();
+                growToFitPages(preferred);
             });
 }
 
@@ -195,10 +195,10 @@ PagedDialog::showPage(int index)
     ui->listView->setCurrentIndex(ui->listView->model()->index(index, 0));
 }
 
-void
-PagedDialog::aboutToShowPage(int index)
+QSize
+PagedDialog::aboutToShowPage(int, int)
 {
-    (void) index;
+    return {};
 }
 
 /* Take the initial size on the first show, when the pages are in place,
@@ -207,14 +207,14 @@ void
 PagedDialog::showEvent(QShowEvent *event)
 {
     if (!sized) {
-        resize(minimumSizeHint().expandedTo(defaultSize));
         sized = true;
+        growToFitPages(defaultSize);
     }
     QDialog::showEvent(event);
 }
 
 void
-PagedDialog::growToFitPages()
+PagedDialog::growToFitPages(const QSize &preferred)
 {
     if (!sized)
         return;
@@ -230,5 +230,5 @@ PagedDialog::growToFitPages()
     }
     layout()->invalidate();
     layout()->activate();
-    resize(size().expandedTo(minimumSizeHint()));
+    resize((preferred.isValid() ? preferred : size()).expandedTo(minimumSizeHint()));
 }

@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <QPainterPath>
+#include <QSet>
 #include "qt_expansion_cpu.hpp"
 
 namespace ProcessorArt::Early {
@@ -72,48 +73,174 @@ inline void dip(QPainter &p,const Model &m)
     p.drawPolygon(QPolygonF{{2.55,1.27},{3.74,.61},{3.74,1.93}});
 }
 
+// Intel i387 fig. 3.1, Intel386 DX fig. 8.1 and Intel OverDrive
+// Processors (290436-006), fig. 14-8. Component-side pinout drawing.
+// A1 lies at bottom left and E5 projects into the central opening.
+inline QVector<QPointF> gridContacts(int n,int depth,const QSet<int> &missing={})
+{
+    QVector<QPointF> points;
+    const double center=(n-1)*.5;
+    for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
+        if (std::min({x,y,n-1-x,n-1-y})>=depth || missing.contains(y*n+x)) continue;
+        points.append({(x-center)*2.54,(y-center)*2.54});
+    }
+    return points;
+}
+
 inline QVector<QPointF> pgaContacts(int pins)
 {
-    // Intel 80286 figure 3-72, Intel386 DX figure 1-1.
-    const int n=pins==68 ? 11 : 14;
-    const int rows=pins==68 ? 2 : 3;
-    QVector<QPointF> result;
-    result.reserve(pins);
-    for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
-        const int dx=std::min(x,n-1-x),dy=std::min(y,n-1-y);
-        if (std::min(dx,dy)>=rows || (pins==68 && !dx && !dy))
-            continue;
-        result.append({(x-(n-1)*.5)*2.54,(y-(n-1)*.5)*2.54});
+    if (pins==68) return gridContacts(11,2,{0,10,110,120});
+    if (pins==132) return gridContacts(14,3);
+    if (pins!=168 && pins!=169 && pins!=237) return {};
+    const int n=pins==237 ? 19 : 17;
+    QSet<int> plugs;
+    if (pins==237) {
+        const int a1=n*(n-1);
+        plugs={a1+1,a1+2,a1-n,a1-2*n};
     }
-    return result;
+    auto points=gridContacts(n,(n-11)/2,plugs);
+    if (pins!=168) points.append({-5*2.54,5*2.54});
+    return points;
+}
+
+// Machined sockets have a thin black carrier, not a sliding ZIF lid.
+// The single bevel is moulded into the inside of the frame.
+inline void carrier(QPainter &p,double half,double gap,const QVector<QPointF> &points,int pinCorner)
+{
+    QPainterPath frame,opening;
+    frame.addRoundedRect(QRectF(-half+.12,-half+.12,2*half-.24,2*half-.24),.68,.68);
+    const double cut=pinCorner<0 ? 0 : std::min(3.2,gap*.38);
+    opening.moveTo(-gap,-gap);
+    opening.lineTo(gap,-gap);
+    opening.lineTo(gap,gap);
+    opening.lineTo(-gap+cut,gap);
+    opening.lineTo(-gap,gap-cut);
+    opening.lineTo(-gap,-gap);
+    QTransform orientation;
+    if (pinCorner>=0) orientation.rotate(pinCorner);
+    opening=orientation.map(opening);
+    const auto body=frame.subtracted(opening);
+    QLinearGradient mould(-half,-half,half,half);
+    mould.setColorAt(0,QColor("#4b4a4b"));
+    mould.setColorAt(.4,QColor("#272528"));
+    mould.setColorAt(1,QColor("#363437"));
+    p.setBrush(mould);
+    p.setPen(QPen(QColor("#100f12"),.22));
+    p.drawPath(body);
+    p.setClipPath(body,Qt::IntersectClip);
+    p.setPen(QPen(QColor("#666366"),.16));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(-half+.43,-half+.43,2*half-.86,2*half-.86),.48,.48);
+    p.setPen(QPen(QColor("#121114"),.55));
+    p.drawPath(opening);
+    for (const auto &pt : points)
+        receptacle(p,pt,.88);
+    if (pinCorner>=0) {
+        p.rotate(pinCorner);
+        p.setBrush(QColor("#ad985f"));
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(QPolygonF{{-gap+.28,gap-.28},{-gap+.28,gap-cut*.57},{-gap+cut*.57,gap-.28}});
+    }
 }
 
 inline void pga(QPainter &p,const Model &m)
 {
-    const double half=m.w/2;
-    const double gap=m.pins==68 ? 8.36 : 9.56;
-    p.translate(half,half);
-    QPainterPath frame,opening;
-    frame.addRoundedRect(QRectF(-half+.12,-half+.12,m.w-.24,m.h-.24),1,1);
-    opening.addRoundedRect(QRectF(-gap,-gap,2*gap,2*gap),.84,.84);
-    const auto body=frame.subtracted(opening);
-    p.setBrush(QColor("#333438"));
-    p.setPen(QPen(QColor("#101113"),.22));
-    p.drawPath(body);
-    p.setClipPath(body,Qt::IntersectClip);
-    p.setPen(QPen(QColor("#55575b"),.18));
-    p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(QRectF(-half+.5,-half+.5,m.w-1,m.h-1),.76,.76);
-    p.drawRoundedRect(QRectF(-gap-.4,-gap-.4,2*gap+.8,2*gap+.8),.94,.94);
-    const auto points=pgaContacts(m.pins);
-    for (const auto &pt : points)
-        receptacle(p,pt,.77);
-    p.setBrush(QColor("#efd384"));
+    p.translate(m.w/2,m.h/2);
+    const double gap=m.pins==68 ? 8.36 : m.pins==132 ? 9.56 : 13.45;
+    carrier(p,m.w/2,gap,pgaContacts(m.pins),m.pins==132 ? 180 : 0);
+}
+
+// Honor a measured, otherwise unidentified field in photo coordinates.
+// Bound all dimensions before allocating or walking a file-supplied grid.
+inline bool measuredPga(QPainter &p,QRectF target,const QJsonObject &grid)
+{
+    const int n=grid.value("grid").toInt(),depth=grid.value("depth").toInt();
+    const auto holes=grid.value("missing").toArray();
+    if (n<5 || n>40 || depth<1 || depth*2>n-2 || holes.size()>n*n) return false;
+    QSet<int> missing;
+    for (const auto &hole : holes) {
+        const auto xy=hole.toArray();
+        if (xy.size()!=2) return false;
+        int x=xy[0].toInt(-1),y=xy[1].toInt(-1);
+        if (x<0 || x>=n || y<0 || y>=n) return false;
+        missing.insert(y*n+x);
+    }
+    const auto points=gridContacts(n,depth,missing);
+    if (points.isEmpty() || points.size()!=grid.value("contacts").toInt(int(points.size()))) return false;
+    const double half=(n+.26)*1.27;
+    const double k=std::min(target.width(),target.height())/(2*half);
+    p.save();
+    p.translate(target.center());
+    p.scale(k,k);
+    carrier(p,half,(n-2*depth)*1.27-.42,points,-1);
+    p.restore();
+    return true;
+}
+
+// The ZIF's lower plate is visible in the corners of the square window.
+// E5 needs a ledge even when the rest of the window is open to the board.
+inline void zif486(QPainter &p,const Model &m)
+{
+    const double w=m.w,h=m.h,hinge=h-w;
+    const QColor ivory("#eee6d4"),wall("#b5a995"),edge("#756b5d");
+    p.translate(w/2,h-w/2);
+    QPainterPath base,window,face,cut;
+    base.addRoundedRect({-w/2+.12,-w/2-hinge+.12,w-.24,h-.24},1.,1.);
+    QPolygonF corner{{-13.35,-5.7},{-10.95,-5.7},{-10.95,-10.95},
+                     {-5.7,-10.95},{-5.7,-13.35}};
+    QTransform turn;
+    turn.rotate(90);
+    window.moveTo(corner.first());
+    for (int i=0;i<4;++i) {
+        for (const auto &point : corner) window.lineTo(point);
+        corner=turn.map(corner);
+    }
+    window.closeSubpath();
+    p.setPen(QPen(edge,.2));
+    p.setBrush(wall);
+    p.drawPath(base.subtracted(window));
+    face.addRoundedRect({-w/2+.52,-w/2+.42,w-1.04,w-.84},.63,.63);
+    cut.addRoundedRect({-13.82,-13.82,27.64,27.64},.39,.39);
+    QLinearGradient plastic(-w/2,-w/2,w/2,w/2);
+    plastic.setColorAt(0,QColor("#fffaeb"));
+    plastic.setColorAt(.54,ivory);
+    plastic.setColorAt(1,QColor("#cfc2ae"));
+    p.setBrush(plastic);
+    p.drawPath(face.subtracted(cut));
+    p.setPen(QPen(edge,.14));
+    p.setBrush(ivory);
+    p.drawRoundedRect(QRectF(-w/2+.32,-w/2-hinge+.35,w-.64,hinge-.67),.53,.53);
+    for (double sign : {-1.,1.}) {
+        for (double x : {w/2-3.,w/2-10.6}) {
+            const QRectF slot(sign*x-2.15,-w/2-hinge+2.55,4.3,hinge-4.1);
+            p.fillRect(slot,edge);
+            spring(p,slot.adjusted(.12,.15,-.12,-.15),QColor("#888888"));
+        }
+        for (double side : {-1.,1.}) {
+            const double x=sign*12.2,y=side*(w/2-1.);
+            p.fillRect(QRectF(x-4.2,y-.5,8.4,1.),edge);
+            spring(p,{x-4.,y-.35,8.,.7},wall);
+        }
+    }
+    plate(p,{-w/2+.12,-w/2+.16,1.52,w-3.1},QColor("#888784"));
+    plate(p,{-w/2+.05,w/2-8.,1.98,7.76},ivory);
     p.setPen(Qt::NoPen);
-    if (m.pins==68)
-        p.drawPolygon(QPolygonF{{-half+.9,half-.9},{-half+.9,half-3.1},{-half+3.1,half-.9}});
-    else
-        p.drawPolygon(QPolygonF{{half-.72,-half+.72},{half-2.8,-half+.72},{half-.72,-half+2.8}});
+    // The drawing's A1 corner sits at top right on this top-hinged lid.
+    p.rotate(180);
+    p.setBrush(wall);
+    p.drawPolygon(QPolygonF{{-23.9,19.5},{-23.9,21.5},{-21.9,21.5}});
+    for (const auto &point : pgaContacts(m.pins)) {
+        QLinearGradient bevel(point-QPointF(.45,.58),point+QPointF(.45,.58));
+        bevel.setColorAt(0,QColor("#9e8e78"));
+        bevel.setColorAt(.64,QColor("#dad0bc"));
+        bevel.setColorAt(1,QColor("#fffdf4"));
+        p.setBrush(bevel);
+        p.drawEllipse(point,.97,.97);
+        p.setBrush(QColor("#6b5843"));
+        p.drawEllipse(point,.54,.54);
+        p.setBrush(QColor("#282323"));
+        p.drawEllipse(point,.36,.36);
+    }
 }
 
 // Preci-Dip 540-88-044/068-24-008. The contact length is measured

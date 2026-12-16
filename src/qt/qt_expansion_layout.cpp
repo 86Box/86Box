@@ -100,7 +100,8 @@ static void alignMemory(Layout &layout)
     for (bool vertical : {false, true}) {
         QVector<Row> rows;
         for (auto &part : layout.components) {
-            if (part.type != Part::Memory || part.kind == "ram_dip_socket")
+            if (part.type != Part::Memory || part.kind == "ram_dip_socket" ||
+                part.package.value("fixed_size").toBool())
                 continue;
             auto r = part.footprint.boundingRect().intersected(bounds);
             if (r.isEmpty() || (r.height() > r.width()) != vertical)
@@ -238,7 +239,8 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
             shape = polygon(item.value("projection_xy_mm"));
         if (shape.size() < 3 || shape.boundingRect().isEmpty())
             continue;
-        if (extra || kind.startsWith("cpu_") || kind.startsWith("ram_") || kind == "ic_chip") {
+        const bool pgaSocket = kind=="fpu_pga68" || kind=="socket_pga";
+        if (extra || pgaSocket || kind.startsWith("cpu_") || kind.startsWith("ram_") || kind == "ic_chip") {
             const auto caption=item.value("label").toString();
             if (kind=="chipset_heatsink" && caption.contains("Northbridge",Qt::CaseInsensitive))
                 kind="chipset_northbridge";
@@ -248,9 +250,9 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
                 else if (caption.contains(" RTC",Qt::CaseInsensitive)) kind="rtc_cmos";
             }
             Part part;
-            if (kind=="riser_socket")
+            if (kind=="riser_socket" || kind=="board_connector" || pgaSocket)
                 part=Part::Header;
-            else if (kind=="pci_bridge" || kind=="onboard_scsi" ||
+            else if (kind=="ic_chip" || kind=="pci_bridge" || kind=="onboard_scsi" ||
                 kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
                 kind=="chipset_generic" || kind=="rtc_cmos")
                 part=Part::Chip;
@@ -276,9 +278,36 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
                     shape={r.topLeft(),r.topRight(),r.bottomRight(),r.bottomLeft()};
                 }
             }
+            // The photo supplies the centre. Use one board calibration for
+            // the entire package, including its leads and hit rectangle.
+            const auto package = item.value("package").toObject();
+            const auto span = package.value("span_mm").toArray();
+            const auto body = package.value("body_mm").toArray();
+            if (part == Part::Chip && !span.isEmpty()) {
+                const double w = span.at(0).toDouble(), h = span.at(1).toDouble();
+                if (span.size() != 2 || body.size() != 2 || w <= 0 || h <= 0 ||
+                    w > 100 || h > 100 || body.at(0).toDouble() <= 0 || body.at(1).toDouble() <= 0 ||
+                    body.at(0).toDouble() > w || body.at(1).toDouble() > h ||
+                    (!metric && parsed.pixelsPerMm <= 0))
+                    continue;
+                const auto centre = shape.boundingRect().center();
+                const int angle = item.value("rotation").toInt(-1);
+                const bool vertical = angle < 0 ? shape.boundingRect().height() > shape.boundingRect().width()
+                                                : angle % 180 == 90;
+                QSizeF size(w, h);
+                if (vertical)
+                    size.transpose();
+                if (!metric)
+                    size *= parsed.pixelsPerMm;
+                QRectF outline(QPointF(), size);
+                outline.moveCenter(centre);
+                shape = QPolygonF(outline);
+            }
             const auto label = item.value("label").toString(kind).replace('_',' ');
             parsed.components.append({part,kind,label,shape,item.value("model").toString(kind),
                                       item.value("package").toObject(),item.value("rotation").toInt(-1)});
+            if (pgaSocket && item.value("pga").isObject())
+                parsed.components.last().package.insert("pga",item.value("pga"));
             if (part==Part::Cpu && item.contains("occupancy"))
                 parsed.components.last().package.insert("occupancy",item.value("occupancy"));
             continue;
@@ -331,6 +360,25 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
         return a.transverse < b.transverse;
     });
     alignMemory(parsed);
+    // Keep only fully visible ICs. Fitting a chip by clipping or shifting
+    // its body changes the package and can obscure an interactive connector.
+    const auto bounds=parsed.outline.boundingRect();
+    QVector<QRectF> occupied;
+    for (const auto &slot : parsed.connectors) occupied.append(slot.footprint.boundingRect());
+    for (const auto &part : parsed.components)
+        if (part.kind!="ic_chip") occupied.append(part.footprint.boundingRect());
+    auto &parts=parsed.components;
+    parts.erase(std::remove_if(parts.begin(),parts.end(),[&](const Component &part) {
+        if (part.kind!="ic_chip") return false;
+        const QRectF box=part.footprint.boundingRect();
+        if (!bounds.isEmpty() && (!bounds.contains(box) ||
+            !parsed.outline.containsPoint(box.center(),Qt::OddEvenFill)))
+            return true;
+        for (const auto &other : occupied)
+            if (other.intersects(box)) return true;
+        occupied.append(box);
+        return false;
+    }),parts.end());
     result = parsed;
     return true;
 }

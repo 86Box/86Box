@@ -57,12 +57,16 @@ private:
         PAGE_COUNT
     };
 
-    void aboutToShowPage(int index) override;
+    Settings(QWidget *parent, bool useExpansion);
+    QSize aboutToShowPage(int index, int previous) override;
     void placePage(int index, QWidget *page);
     void ensurePage(int index);
     void ensureAllPages();
     void openPorts(const QString &tab = {});
 
+    const bool                  expansionMode;
+    QSize                       boardSize;
+    QSize                       editorSize;
     SettingsMachine            *machine;
     SettingsDisplay            *display;
     SettingsInput              *input;

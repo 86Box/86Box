@@ -35,6 +35,18 @@ public:
     {
         QString form=part.package.value("form").toString().toLower();
         int pins=part.package.value("pins").toInt();
+        if (part.kind=="ic_chip") {
+            // New layouts carry the detected form. Older imports may only
+            // provide a KiCad package name such as DIP-28_W15.24mm.
+            const auto code=part.model.section('_',0,0).toLower();
+            if (form.isEmpty()) form=code.section('-',0,0);
+            if (form=="ic") form="unknown";
+            if (part.package.value("detected_form").toString()=="unknown")
+                form="unknown";
+            if (!pins && !part.package.contains("detected_form"))
+                pins=code.section('-',1,1).toInt();
+            if (pins<6 || pins>400 || pins%2) pins=0;
+        }
         if (part.kind=="onboard_scsi") {
             auto key=id.match((part.model+" "+part.label).toUpper()).captured();
             key.remove('-').remove(' ').remove('_');
@@ -49,11 +61,126 @@ public:
     void drawLogic(QPainter &,const Component &,const QRectF &) const;
 };
 
+// Keep dimensions in board-view pixels. The mould radius, notch and lead
+// width depend on lead pitch instead of growing with the length of the IC.
+inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int pins,int rotation,int longSide,
+                        QSizeF mould = {}, qreal leadPitch = 0)
+{
+    if (bounds.isEmpty()) return;
+    p.save();
+    p.setClipRect(bounds,Qt::IntersectClip);
+    p.setPen(Qt::NoPen);
+    p.translate(bounds.center());
+    const bool dip=form=="dip" || form=="pdip" || form=="cerdip";
+    const bool dual=dip || form=="soic" || form=="sop" || form.endsWith("ssop") || form=="tsop";
+    const bool ceramic=form=="clcc" || form=="cerdip";
+    const bool carrier=form=="plcc" || form=="clcc";
+    const bool quad=carrier || form.contains("qfp");
+    const bool tall=dual && bounds.height()>bounds.width();
+    if (tall) p.rotate(90);
+    if (rotation>=0 && rotation%90==0) {
+        if (dual) {
+            if (rotation%360>=180) p.rotate(180);
+        } else if (rotation%180==0 || qAbs(bounds.width()-bounds.height())<.05*bounds.width())
+            p.rotate(rotation);
+    }
+    const double w=tall ? bounds.height() : bounds.width();
+    const double h=tall ? bounds.width() : bounds.height();
+    const double unit=std::min(w,h);
+    const double lead=!mould.isEmpty() ? (h-mould.height())*.5 : unit*(dip ? .135 : dual ? .19 : carrier ? .055 : quad ? .095 : 0.);
+    const double end=!mould.isEmpty() ? (w-mould.width())*.5 : quad ? lead : unit*.035;
+    const QRectF body(-w/2+end,-h/2+lead,w-2*end,h-2*lead);
+    const double bevel=unit*.038;
+    const bool explicitCount=pins>=6 && pins<=400 && pins%2==0;
+    const int pairCount=explicitCount ? pins/2 : 0;
+    const int longer=longSide>0 && longSide<pairCount ? longSide :
+                     qRound(pairCount*std::max(w,h)/(w+h));
+    const int nx=dual ? pairCount : (w>=h ? longer : pairCount-longer);
+    const int ny=pairCount-nx;
+    auto row=[&](double length,double distance,int count) {
+        const double inset=quad ? lead+bevel : bevel*1.6;
+        const double span=length-inset*2;
+        if (span<=0 || lead<=0) return;
+        const double top=-distance*.5;
+        QLinearGradient metal(0,top,0,top+lead);
+        metal.setColorAt(0,QColor("#746f65"));
+        metal.setColorAt(.27,QColor("#dedbcf"));
+        metal.setColorAt(.65,QColor("#939590"));
+        metal.setColorAt(1,QColor("#505355"));
+        const double pitch=leadPitch>0 ? leadPitch : span/std::max(1,count);
+        const double start=-(count-1)*pitch*.5;
+        // Unresolved leads read as a subdued edge, never a made-up pinout.
+        if (count<=0 || pitch<1.28) {
+            p.fillRect(QRectF(-span/2,top+lead*.32,span,lead*.68),QColor("#787976"));
+            return;
+        }
+        p.setBrush(metal);
+        const double width=std::min(pitch*.60,lead*(dip ? .72 : .95));
+        for (int i=0;i<count;++i)
+            p.drawRect(QRectF(start+i*pitch-width/2,top,width,lead+bevel));
+    };
+    if (dual || quad) {
+        for (int i=0;i<2;++i) {
+            row(w,h,nx);
+            if (quad) { p.rotate(90); row(h,w,ny); p.rotate(-90); }
+            p.rotate(180);
+        }
+    }
+    p.setBrush(QColor("#15171a"));
+    p.drawRoundedRect(body,bevel,bevel);
+    QLinearGradient resin(body.topLeft(),body.bottomLeft());
+    resin.setColorAt(0,QColor("#55575b"));
+    resin.setColorAt(.16,ceramic ? QColor("#514953") : QColor("#36383b"));
+    resin.setColorAt(1,ceramic ? QColor("#362f3a") : QColor("#22242a"));
+    p.setBrush(resin);
+    p.drawRoundedRect(body.adjusted(bevel*.55,bevel*.55,-bevel*.55,-bevel),bevel,bevel);
+    if (ceramic) {
+        const QRectF lid=body.adjusted(unit*.16,unit*.16,-unit*.16,-unit*.16);
+        p.fillRect(lid,QColor("#aa8f58"));
+        p.fillRect(lid.adjusted(bevel,bevel,-bevel,-bevel),QColor("#d2b77f"));
+    }
+    if (unit>=7 && (dual || quad)) {
+        const double r=unit*(dip ? .095 : .039);
+        const QPointF key=dip ? QPointF(body.left(),0) : body.topLeft()+QPointF(3*bevel,3*bevel);
+        p.setClipRect(body,Qt::IntersectClip);
+        p.setBrush(QColor("#777776"));
+        p.drawEllipse(key+QPointF(0,r*.24),r,r);
+        p.setBrush(QColor("#131519"));
+        p.drawEllipse(key,r,r);
+    }
+    p.restore();
+}
+
 // Normalized top views. Keep leads, substrate and moulding inside the measured
 // footprint so changing the package never changes the selection rectangle.
 inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF &box) const
 {
     const auto profile=package(part);
+    const auto span = part.package.value("span_mm").toArray();
+    const auto body = part.package.value("body_mm").toArray();
+    if (span.size() == 2 && body.size() == 2) {
+        const QSizeF size(span.at(0).toDouble(), span.at(1).toDouble());
+        const QSizeF mould(body.at(0).toDouble(), body.at(1).toDouble());
+        if (size.isEmpty() || mould.isEmpty())
+            return;
+        const int angle = part.rotation < 0 ? (box.height() > box.width() ? 90 : 0) : part.rotation;
+        const auto scale = box.width() / (angle % 180 == 90 ? size.height() : size.width());
+        p.save();
+        p.translate(box.center());
+        p.rotate(angle);
+        const QRectF bounds(-size.width()*scale/2, -size.height()*scale/2,
+                            size.width()*scale, size.height()*scale);
+        drawPackage(p, bounds, profile.form, profile.pins, 0,
+                    part.package.value("leads_per_side").toArray().at(0).toInt(),
+                    mould*scale, part.package.value("pitch_mm").toDouble()*scale);
+        p.restore();
+        return;
+    }
+    if (part.kind=="ic_chip") {
+        drawPackage(p,box,profile.form,profile.pins,part.rotation,
+                    part.package.value("long_side").toInt());
+        return;
+    }
     const bool plcc=profile.form=="plcc";
     const bool quad=plcc || profile.form.contains("qfp");
     const bool flat=part.kind=="onboard_scsi" && !quad;

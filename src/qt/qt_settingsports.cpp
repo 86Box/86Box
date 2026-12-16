@@ -41,7 +41,6 @@ extern "C" {
 #include "qt_models_common.hpp"
 
 #include "qt_defs.hpp"
-#include "qt_preferences.hpp"
 
 #include "qt_settings_completer.hpp"
 #include "qt_settings_bus_tracking.hpp"
@@ -480,9 +479,10 @@ SettingsPorts::setupPortLists()
     ui->verticalLayoutUsb->insertWidget(1, drives);
 }
 
-SettingsPorts::SettingsPorts(QWidget *parent)
+SettingsPorts::SettingsPorts(QWidget *parent, bool useExpansion)
     : QWidget(parent)
     , ui(new Ui::SettingsPorts)
+    , expansionMode(useExpansion)
 {
     ui->setupUi(this);
 
@@ -501,7 +501,7 @@ SettingsPorts::SettingsPorts(QWidget *parent)
     }
 
     onCurrentMachineChanged(machine);
-    if (expansion_mode)
+    if (expansionMode)
         setupPortLists();
 }
 
@@ -545,7 +545,7 @@ SettingsPorts::updateLptPortControls(int i)
 
     const bool enabled = checkBox->isChecked();
     const bool available = !machine_has_bus(machineId, MACHINE_PC98) || i == 0;
-    if (expansion_mode)
+    if (expansionMode)
         checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(true, i));

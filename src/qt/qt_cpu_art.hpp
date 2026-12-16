@@ -10,11 +10,11 @@
 #include "qt_cpu_late.hpp"
 
 namespace ProcessorArt {
-// Generic PGA fields use a nominal perimeter pattern.
+// Later generic ZIF fields use a nominal perimeter pattern.
 inline QVector<QPointF> contactField(const Model &m)
 {
     if (m.pins==387) return Socket8::contacts();
-    if (m.style==Pga) return Early::pgaContacts(m.pins);
+    if (m.style==Pga || m.pins==169 || m.pins==237) return Early::pgaContacts(m.pins);
     const bool dense=m.pins>=320;
     const int nx=dense?37:m.pins==273?21:m.pins==237?19:17;
     const int ny=nx;
@@ -43,6 +43,7 @@ inline void bare(QPainter &p,const Model &m,QColor board)
     if (m.style==Dip) return Early::dip(p,m);
     if (m.style==Plcc) return Early::plcc(p,m);
     if (m.style==Pga) return Early::pga(p,m);
+    if (m.pins==237) return Early::zif486(p,m);
     if (m.style==Clcc) return Early::clcc(p,m,false,{});
     auto box=[&](QRectF r,QColor color,QColor stroke,double radius=.4) {
         p.setPen(QPen(stroke,.38));p.setBrush(color);p.drawRoundedRect(r,radius,radius);
@@ -103,14 +104,17 @@ inline void bare(QPainter &p,const Model &m,QColor board)
 }
 
 inline void draw(QPainter &p,QRectF target,const Model &m,const QString &id,
-                 const QString &vendor,bool empty,QColor board,const QString &speed={},const QString &finish={})
+                 const QString &vendor,bool empty,QColor board,const QString &speed={},const QString &finish={},int rotation=-1)
 {
     if (target.isEmpty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.setClipRect(target,Qt::IntersectClip);
     p.translate(target.center());
-    if (target.width()>target.height()*1.08 && m.h>m.w) {p.rotate(90);target=target.transposed();}
+    if (rotation>=0 && rotation%90==0 && (m.style==Pga || m.pins==237 || m.pins==321)) {
+        p.rotate(rotation);
+        if (rotation%180) target=target.transposed();
+    } else if (target.width()>target.height()*1.08 && m.h>m.w) {p.rotate(90);target=target.transposed();}
     const double scale=std::min(target.width()/m.w,target.height()/m.h);
     p.scale(scale,scale);
     p.translate(-m.w/2,-m.h/2);

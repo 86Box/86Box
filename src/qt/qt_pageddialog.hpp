@@ -52,10 +52,10 @@ protected:
     void showFirstPage();
     /* Selects the page at a list index, as a click on it in the list does. */
     void showPage(int index);
-    /* Called before the page at a list index is shown. */
-    virtual void aboutToShowPage(int index);
-    /* Grows the dialog if a page added after it was shown needs more room. */
-    void growToFitPages();
+    /* Return a preferred size for the new page, or an invalid size to keep
+       the current window size. The page minimum is applied after switching. */
+    virtual QSize aboutToShowPage(int index, int previous);
+    void growToFitPages(const QSize &preferred = {});
 
     void showEvent(QShowEvent *event) override;
 

@@ -276,6 +276,13 @@ static void drawMemory(QPainter &p, const Expansion::Component &part, const QRec
     rail.setColorAt(.84,plastic);
     rail.setColorAt(1,dark);
     p.fillRect(QRectF(0,0,w,h),rail);
+    if (simm && part.package.value("populated").toBool()) {
+        p.fillRect(QRectF(end, .15*h, span, .7*h), QColor("#193d35"));
+        p.fillRect(QRectF(end, .4*h, span, .2*h), QColor("#4b9271"));
+        for (int i = 0; i < 8; ++i)
+            p.fillRect(QRectF(end+span*(i+.1)/8, .5*h, span*.10, .36*h), QColor("#242831"));
+        return;
+    }
     const int count = simm ? (part.kind.contains("30") ? 30 : 72) : 84;
     Expansion::drawContactBank(p,QRectF(end,0,span,h),count,plastic,.18);
     auto key = [&](qreal pos) {
@@ -291,6 +298,41 @@ static void drawMemory(QPainter &p, const Expansion::Component &part, const QRec
                    simm ? QColor("#aaa492") : QColor("#eee7d4"));
         p.fillRect(QRectF(x+.14*end,.12*h,.72*end,.12*h),QColor("#fffdf2"));
         p.fillRect(QRectF(x+.21*end,.69*h,.58*end,.09*h),QColor("#938b7c"));
+    }
+}
+
+static void drawBoardConnector(QPainter &p, const QJsonObject &package, const QRectF &box)
+{
+    const int count = package.value("contacts").toInt();
+    if (count < 1 || count > 256)
+        return;
+    const auto style = package.value("style").toString();
+    const bool power = style == "power";
+    const auto w = std::max(box.width(),box.height()), h = std::min(box.width(),box.height());
+    p.translate(box.center());
+    if (box.height() > box.width())
+        p.rotate(90);
+    p.translate(-w/2,-h/2);
+    if (style == "edge") {
+        const QColor shell("#7c4937");
+        p.fillRect(QRectF(0,0,w,h),shell.darker(175));
+        p.fillRect(QRectF(.08*h,.08*h,w-.16*h,h*.84),shell);
+        Expansion::drawContactBank(p,QRectF(.38*h,.1*h,w-.76*h,.8*h),count,shell,.24);
+        return;
+    }
+    const qreal pitch = w/count;
+    p.fillRect(QRectF(0,0,w,h),power ? QColor("#dfdac6") : QColor("#292729"));
+    for (int i = 0; i < count; ++i) {
+        const auto x = (i+.5)*pitch;
+        if (power) {
+            p.fillRect(QRectF(x-.4*pitch,.12*h,.8*pitch,.68*h),QColor("#857b69"));
+            p.fillRect(QRectF(x-.19*pitch,.35*h,.38*pitch,.46*h),QColor("#e6cca2"));
+        } else {
+            for (auto y : {.25*h,.75*h}) {
+                p.fillRect(QRectF(x-.3*pitch,y-.3*pitch,.6*pitch,.6*pitch),QColor("#131419"));
+                p.fillRect(QRectF(x-.15*pitch,y-.15*pitch,.3*pitch,.3*pitch),QColor("#dcbd74"));
+            }
+        }
     }
 }
 
@@ -313,7 +355,9 @@ static void drawComponent(QPainter &ink, const Expansion::Component &part, const
     ink.save();
     ink.setPen(QPen(edge,.8));
     ink.setBrush(fill);
-    if (part.type==Part::Battery) {
+    if (part.kind=="board_connector") {
+        drawBoardConnector(ink,part.package,box);
+    } else if (part.type==Part::Battery) {
         const double radius=.49*std::min(box.width(),box.height());
         auto center=box.center();
         ink.setPen(QPen(QColor("#272a30"),1));
@@ -467,7 +511,8 @@ protected:
             const int row=blockStart()+i;
             QRectF body=poly.boundingRect().intersected(edge.boundingRect());
             if (body.isEmpty()) continue;
-            if (part.type==Expansion::Part::Memory && part.kind!="ram_dip_socket") {
+            if (part.type==Expansion::Part::Memory && part.kind!="ram_dip_socket" &&
+                !part.package.value("fixed_size").toBool()) {
                 const double pad=std::min(3.,.02*std::max(body.width(),body.height()));
                 if (body.width()>body.height()) body.adjust(pad,0,-pad,0);
                 else body.adjust(0,pad,0,-pad);
@@ -481,7 +526,8 @@ protected:
                     body.setSize({factor*model.w,factor*model.h});
                     body.moveCenter(center);
                 }
-                const bool sideways=body.width()>body.height()*1.08 && model.h>model.w;
+                const bool sideways=model.pins==237 && part.rotation>=0 && part.rotation%90==0
+                    ? part.rotation%180!=0 : body.width()>body.height()*1.08 && model.h>model.w;
                 QSizeF package(sideways ? model.h : model.w,sideways ? model.w : model.h);
                 package.scale(body.size(),Qt::KeepAspectRatio);
                 const auto center=body.center();
@@ -489,7 +535,7 @@ protected:
                 body.moveCenter(center);
                 const bool empty=socketOnly || cpuId.isEmpty() || i!=primary;
                 const auto finish=appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed));
-                ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish);
+                ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
                 if (model.style==ProcessorArt::Cartridge && !empty) {
                     // The cartridge faces the RAM bank. Compress only the
                     // illustrated depth when the chipset limits the clearance.
@@ -525,6 +571,12 @@ protected:
                         break;
                     }
                 }
+            } else if (part.kind=="fpu_pga68") {
+                const auto &model=catalog.resolve("pga68",0,{});
+                ProcessorArt::draw(ink,body,model,{},{},true,pcbColor,{},{},part.rotation);
+            } else if (part.kind=="socket_pga") {
+                if (!ProcessorArt::Early::measuredPga(ink,body,part.package.value("pga").toObject()))
+                    continue;
             } else if (part.kind=="riser_socket") {
                 slotArt.draw(ink,body,{},QColor(),part.model);
             } else drawComponent(ink,part,poly,palette(),boardArt);
@@ -644,7 +696,8 @@ protected:
             if (part.type==Expansion::Part::Cpu) {
                 QString caption=name.section(" (",0,0);
                 const auto &m=modelFor(part);
-                if (m.style==ProcessorArt::Dip || m.style==ProcessorArt::Plcc || m.style==ProcessorArt::Clcc || m.style==ProcessorArt::Pga)
+                if (m.style==ProcessorArt::Dip || m.style==ProcessorArt::Plcc || m.style==ProcessorArt::Clcc ||
+                    (m.style==ProcessorArt::Pga && !part.kind.startsWith("cpu_pga")))
                     caption=m.key.toUpper();
                 else if (caption.isEmpty() || caption=="CPU" || caption==tr("Processor"))
                     caption=tr("Processor");
@@ -663,6 +716,7 @@ protected:
             } else if (part.type==Expansion::Part::Battery) mark(row,side,tr("CMOS battery"));
             else if (k=="rtc_cmos") mark(row,side,tr("RTC / CMOS"));
             else if (k=="chipset_generic") mark(row,side,tr("Chipset"));
+            else if (k=="fpu_pga68" || k=="socket_pga") mark(row,side,name.section(" (",0,0));
             else if (k=="riser_socket") mark(row,side,tr("PCI / ISA riser"));
             else if (k=="pci_bridge" && mainBoard) mark(row,1,name);
             else if (k=="onboard_scsi" || (!mainBoard && part.type==Expansion::Part::Chip))
@@ -1871,6 +1925,8 @@ void SettingsExpansion::selectRow(int row)
         noteTitle->setText(cpu ? tr("Processor") : ram ? tr("System memory") :
             part.kind=="pci_bridge" ? tr("PCI bridge") : part.kind=="onboard_scsi" ? tr("SCSI controller") :
             part.kind=="riser_socket" ? tr("Riser connector") :
+            part.kind=="fpu_pga68" ? tr("Math coprocessor") :
+            part.kind=="socket_pga" ? tr("PGA socket") :
             part.type==Expansion::Part::Chip ? tr("Integrated circuit") :
             part.type==Expansion::Part::Port ? tr("Rear I/O") : tr("Board component"));
         icon=b.icon;
@@ -2024,6 +2080,8 @@ void SettingsExpansion::refresh()
             help=preview->tips[MemoryRow];
             const auto name = part.label == QString(k).replace('_', ' ') ? memoryType(k) : part.label;
             label = tr("%1 · %2 total").arg(name, ram);
+        } else if (k=="fpu_pga68" || k=="socket_pga") {
+            help=tr("Empty socket");
         } else if (k=="riser_socket" && layout.riser) {
             label=tr("PCI / ISA riser");
             help=tr("DEC 21152 PCI bridge");
@@ -2047,6 +2105,13 @@ void SettingsExpansion::refresh()
             help=tr("Clock and CMOS backup");
         } else if (k=="rtc_cmos") {
             help=tr("Real-time clock");
+        } else if (k=="ic_chip") {
+            if (label=="ic chip" || label.isEmpty()) label=tr("Integrated circuit");
+            const auto package=preview->boardArt.package(part);
+            if (package.form!="unknown" && package.form!="ic" && package.form!="flat") {
+                help=package.form.toUpper();
+                if (package.pins) help+=QStringLiteral("-%1").arg(package.pins);
+            }
         } else if (k=="chipset_generic") {
             help=chipset;
         }

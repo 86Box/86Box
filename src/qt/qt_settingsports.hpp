@@ -16,7 +16,7 @@ public:
     /* The drive pages that can hold a USB mass storage device's drives. */
     enum class DrivePage { HardDisks, Cdrom, Removable };
 
-    explicit SettingsPorts(QWidget *parent = nullptr);
+    SettingsPorts(QWidget *parent, bool useExpansion);
     ~SettingsPorts();
 
     int  changed();
@@ -73,6 +73,7 @@ private slots:
 
 private:
     Ui::SettingsPorts *ui;
+    const bool         expansionMode;
     int                machineId = 0;
 
     class PortList;
