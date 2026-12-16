@@ -598,6 +598,7 @@ stw_le_pci_dma(UNUSED(eepro100_t *s), uint32_t addr, uint16_t val)
 }
 
 static void update_stats_size(eepro100_t *s);
+static int  eepro100_do_receive(void *priv, uint8_t *buf, int size);
 
 /* Configure command defaults after a software or hardware reset. */
 static const uint8_t eepro100_config_default[22] = {
@@ -830,8 +831,15 @@ tx_command(eepro100_t *s)
             }
         }
     }
-    i8255x_log("sending frame, len=%d\n", size);
-    network_tx(s->nic, buf, size);
+    if ((s->configuration[10] & BITS(7, 6)) || (s->mdimem[0] & BIT(14))) {
+        /* Loopback in the controller (configuration byte 10) or in the PHY
+         * (control register): the frame returns to the RU, not the network. */
+        i8255x_log("looping frame back, len=%d\n", size);
+        eepro100_do_receive(s, buf, size);
+    } else {
+        i8255x_log("sending frame, len=%d\n", size);
+        network_tx(s->nic, buf, size);
+    }
     s->statistics.tx_good_frames++;
 }
 
@@ -962,6 +970,14 @@ static void
 eepro100_cu_command(eepro100_t *s, uint8_t val)
 {
     cu_state_t cu_state;
+
+    /* The CU command field is only 3 bits wide on the 82557. Bit 7 was added
+     * on the 82558 for static resume and high priority queue resume. Intel's
+     * NT 4.0 PRO/100B diagnostics issue dump and reset statistics as 0xf0 and
+     * wait forever for it to complete, so accept that form on every chip. */
+    if (!s->has_extended_tcb_support || (val == (CU_DUMPSTATS | 0x80)))
+        val &= 0x70;
+
     switch (val) {
     case CU_NOP:
         /* No operation. */
