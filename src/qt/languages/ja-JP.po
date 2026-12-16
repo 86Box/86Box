@@ -6361,70 +6361,67 @@ msgid "Release All"
 msgstr ""
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "PnPモード（SW1）"
 
-msgid "Host machine group (SW2/SW3/SW11)"
-msgstr ""
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "パソコン本体の選択（SW2、SW3、SW11）"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "パソコン本体①（FM音源・WSS内蔵）"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "パソコン本体③（WSS内蔵）"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "パソコン本体②④⑤（ボードの全機能を使用）"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "PnPモード時のDMAチャネル数（SW7）"
 
 msgid "One channel"
-msgstr ""
+msgstr "1チャネル"
 
 msgid "Two channels"
-msgstr ""
+msgstr "2チャネル"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "FM音源部の割り込みレベル（SW5、SW6）"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0（IRQ 3）"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41（IRQ 10）"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5（IRQ 12）"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6（IRQ 13）"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "PCM録再の割り込みレベル（SW8、SW9）"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1（IRQ 5）"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "MIDI割り込みを使用する（SW10：OFF）"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "ジョイスティックポート（1480h）"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
-
-msgid "NEC PC-9801-118"
-msgstr ""
+msgstr "サウンドBIOS（CC000H、SW4：OFF）"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "PnPで自動割り当て"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "対象外（非PnPモード）"
 
-msgid "Not applicable (host group)"
-msgstr ""
+msgid "Not applicable (machine group)"
+msgstr "対象外（パソコン本体①・③）"
 
 msgid "Sparse"
 msgstr ""

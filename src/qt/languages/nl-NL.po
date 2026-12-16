@@ -6610,8 +6610,8 @@ msgstr "Geef alles vrij"
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
 
-msgid "Host machine group (SW2/SW3/SW11)"
-msgstr "Hostmachinegroep (SW2/SW3/SW11)"
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "Machinegroep (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
 msgstr "Groep 1 (geïntegreerde FM en WSS)"
@@ -6670,8 +6670,8 @@ msgstr "Toegewezen door PnP"
 msgid "Not applicable (PnP off)"
 msgstr "Niet van toepassing (PnP uitgeschakeld)"
 
-msgid "Not applicable (host group)"
-msgstr "Niet van toepassing (hostmachinegroep)"
+msgid "Not applicable (machine group)"
+msgstr "Niet van toepassing (machinegroep)"
 
 msgid "Sparse"
 msgstr "Sparse"

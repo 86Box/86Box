@@ -6669,7 +6669,7 @@ msgstr "Αποδέσμευση όλων"
 msgid "Plug and Play (SW1)"
 msgstr "Άμεση τοποθέτηση και λειτουργία (SW1)"
 
-msgid "Host machine group (SW2/SW3/SW11)"
+msgid "Machine group (SW2/SW3/SW11)"
 msgstr "Ομάδα κεντρικού μηχανήματος (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
@@ -6720,16 +6720,13 @@ msgstr "Θύρα χειριστηρίου στο 1480h"
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "BIOS ήχου στο CC000H (SW4 ανενεργό)"
 
-msgid "NEC PC-9801-118"
-msgstr "NEC PC-9801-118"
-
 msgid "PnP assigned"
 msgstr "Εκχωρημένο από PnP"
 
 msgid "Not applicable (PnP off)"
 msgstr "Μη διαθέσιμο (PnP ανενεργό)"
 
-msgid "Not applicable (host group)"
+msgid "Not applicable (machine group)"
 msgstr "Μη διαθέσιμο (ομάδα κεντρικού συστήματος)"
 
 msgid "Sparse"
