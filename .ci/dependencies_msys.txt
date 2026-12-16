@@ -10,6 +10,9 @@ libpng
 rtmidi
 libslirp
 fluidsynth
+libvpx
+libwebm
+opus
 libwebp
 zstd
 libarchive

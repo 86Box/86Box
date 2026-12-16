@@ -145,7 +145,7 @@ endif()
 
 include_directories(${OPENAL_INCLUDE_DIR})
 
-target_sources(snd PRIVATE snd_backend_openal.c)
+target_sources(snd PRIVATE snd_backend_openal.c snd_loopback.c)
 
 if(RTMIDI)
     if(VCPKG_TOOLCHAIN)

@@ -140,6 +140,9 @@ private:
     int   destinationGLY() const;
 
     void render_pass(struct render_data *data);
+    void record_picture(const QRect &rect);
+
+    std::vector<uint32_t> record_buffer;
 
 private slots:
     void render();

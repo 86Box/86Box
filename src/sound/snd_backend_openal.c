@@ -224,8 +224,8 @@ openal_resampler_names(void)
 
 /* The index of the named resampler in the current context, or -1 for none
    (empty name, unknown name or no way to choose). */
-static ALint
-openal_find_resampler(const char *name)
+int
+sound_openal_find_resampler(const char *name)
 {
     const LPALGETSTRINGISOFT get_name = openal_resampler_names();
 
@@ -524,7 +524,7 @@ openal_init(void)
 
             /* A name this OpenAL does not know (e.g. one saved with another
                version) leaves the default in place. */
-            dev->resampler = openal_find_resampler(sound_resampler);
+            dev->resampler = sound_openal_find_resampler(sound_resampler);
 
 #ifdef OPENAL_TIMED_HANDOFF
             if (alIsExtensionPresent("AL_SOFT_source_latency") && alIsExtensionPresent("AL_SOFT_source_start_delay")) {

@@ -56,6 +56,9 @@ runs:
           rtmidi:p
           libslirp:p
           fluidsynth:p
+          libvpx:p
+          libwebm:p
+          opus:p
           libserialport:p
           qt6-static:p
           libwebp:p

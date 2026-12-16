@@ -33,6 +33,7 @@
 #include "qt_models_common.hpp"
 #include "qt_busdevicelist.hpp"
 #include "qt_memoryviewer.hpp"
+#include "qt_videorecorddialog.hpp"
 
 #include <QPointer>
 
@@ -2128,10 +2129,10 @@ MainWindow::keyMatchesAccelerator(const QKeyEvent *ke, const char *name)
 bool
 MainWindow::eventFilter(QObject *receiver, QEvent *event)
 {
-    /* Keys typed into the memory viewer are its own, not the guest's. */
+    /* Keys typed into the memory viewer and the recording dialog are their own, not the guest's. */
     if ((event->type() == QEvent::KeyPress) || (event->type() == QEvent::KeyRelease) || (event->type() == QEvent::ShortcutOverride)) {
         auto *widget = qobject_cast<QWidget *>(receiver);
-        if (widget && qobject_cast<MemoryViewer *>(widget->window()))
+        if (widget && (qobject_cast<MemoryViewer *>(widget->window()) || qobject_cast<VideoRecordDialog *>(widget->window())))
             return QMainWindow::eventFilter(receiver, event);
     }
 
@@ -3572,6 +3573,34 @@ MainWindow::on_actionOpen_screenshots_folder_triggered()
 {
     static_cast<void>(QDir(QString(usr_path) + QString("/screenshots/")).mkpath("."));
     QDesktopServices::openUrl(QUrl(QString("file:///") + usr_path + QString("/screenshots/")));
+}
+
+void
+MainWindow::on_actionOpen_recordings_folder_triggered()
+{
+    const QString folder = VideoRecordDialog::folder();
+
+    static_cast<void>(QDir(folder).mkpath("."));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
+void
+MainWindow::on_actionRecord_video_triggered()
+{
+    if (!video_record_dialog) {
+        video_record_dialog = new VideoRecordDialog(this);
+        connect(video_record_dialog, &VideoRecordDialog::recordingChanged, ui->actionStop_video_recording, &QAction::setEnabled);
+    }
+    video_record_dialog->show();
+    video_record_dialog->raise();
+    video_record_dialog->activateWindow();
+}
+
+void
+MainWindow::on_actionStop_video_recording_triggered()
+{
+    if (video_record_dialog)
+        video_record_dialog->stop();
 }
 
 void

@@ -59,6 +59,9 @@ typedef struct _sound_backend_ {
 
 extern const sound_backend_t sound_backend_openal;
 
+/* The index of a resampler in the current OpenAL context, -1 for its default. */
+extern int sound_openal_find_resampler(const char *name);
+
 extern const char *          sound_backend_get_output_devices(void);
 extern const char *          sound_backend_get_input_devices(void);
 extern int                   sound_backend_get_supported_rates(const char *device_name,
