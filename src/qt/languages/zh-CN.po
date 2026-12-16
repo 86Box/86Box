@@ -6466,6 +6466,7 @@ msgstr "自动 (匹配设备)"
 msgid "Release All"
 msgstr "释放全部"
 
+#, fuzzy
 msgid "Plug and Play (SW1)"
 msgstr "即插即用 (PnP) (SW1)"
 
