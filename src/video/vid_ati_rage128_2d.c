@@ -6782,17 +6782,21 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
    comes from the shared slot builder (RE: ati3draa.dll @b00bb3e0): p2
    is the destination surface in every form, and p1, the source surface,
    is written only by the 0x92 and 0x9c paths. The stretch paths leave
-   p1 holding an earlier blit's source, so the source pitch/offset dword
-   is skipped, not latched; the scaler reads its source from p13 and
-   p14, never from SRC_PITCH_OFFSET. Skipping it is modeled: no document
-   says whether the chip latches it. The source scissor dword is
-   latched, as in 0x96: the microcode's shared header parser stores it
-   first, and then this packet's own handler runs; that handler holds
-   only the three color compare writes and the 0x96 scaler writes (RE:
-   ati2draa.dll @f024, a file offset, the image of the Windows NT 4.0
-   driver 4.3.24: entries 0xbc-0xc7 and 0x83-0x92). In the driver's
-   form:
-     p0 GMC                p1  (stale SRC_PITCH_OFFSET)
+   p1 holding an earlier blit's source. The chip still latches it, and
+   the source scissor dword, as in 0x96: the microcode's shared header
+   parser stores every setup dword its GMC bit asks for, and then this
+   packet's own handler runs; that handler holds only the three color
+   compare writes and the 0x96 scaler writes (RE: ati2draa.dll @f024, a
+   file offset, the image of the Windows NT 4.0 driver 4.3.24: entries
+   0xb8-0xc7 and 0x83-0x92). The scaler takes its source base and pitch
+   from p13 and p14, not from SRC_PITCH_OFFSET; the latched source
+   matters only when the scaler's window has the same base and pitch.
+   Then the window follows the latched tile bit
+   (rage128_2d_span_tiled), as in 0x96, so after a tiled blit a stretch
+   from the same surface reads it tiled. A tiled latched source also
+   keeps the stretch off the GPU queue (rage128_2d_tiled_any). In the
+   driver's form:
+     p0 GMC                p1  SRC_PITCH_OFFSET (stale)
      p2 DST_PITCH_OFFSET   p3  SRC_SC_BOTTOM_RIGHT
      p4 SC_TOP_LEFT (0)    p5  SC_BOTTOM_RIGHT (destination rect)
      p6 CLR_CMP_CNTL       p7  CLR_CMP_CLR_SRC (raw source texel)
@@ -6832,7 +6836,7 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
         return 0;
     rage128_2d_apply_gmc(dev, g);
     if (g & RAGE128_GMC_SRC_PITCH_OFFSET_LEAVE)
-        p++; /* stale source surface, not latched */
+        rage128_2d_set_pitch_offset(dev, 0, pl[p++]);
     if (g & RAGE128_GMC_DST_PITCH_OFFSET_LEAVE)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
     if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {

@@ -13178,6 +13178,43 @@ vectors_tiled_pitch(rage128_t *dev)
         wr(dev, RAGE128_DEFAULT_PITCH, def_pit);
     }
 
+    /* Leg G: the same aliasing through 0x97, with the tiled source
+       latched from the packet's own source pitch/offset dword (GMC bit
+       0) instead of DEFAULT_*. A linear source is latched first, so a
+       device that dropped the dword would walk the window linearly at
+       144 B and read other rows. No color compare (CLR_CMP_CNTL 0). */
+    {
+        uint32_t pl[19];
+
+        tt_seed(dev, TT_CTL, TT_SEN);
+        wr(dev, RAGE128_SRC_PITCH_OFFSET, 0);
+        pl[0]  = 0x00000003u | (15u << 4) | (4u << 8) | (3u << 12)
+            | (0xccu << 16) | (2u << 24);
+        pl[1]  = (9u << 21) | (TT_SRC >> 5) | 0x80000000u; /* 72 px, tiled */
+        pl[2]  = (8u << 21) | (TT_CTL >> 5);
+        pl[3]  = 0;                      /* CLR_CMP_CNTL: no compare */
+        pl[4]  = 0;
+        pl[5]  = 0;
+        pl[6]  = 0x00000500u;            /* SCALE_PIX_REP: no blend */
+        pl[7]  = 0x00800000u;
+        pl[8]  = 0x02180840u;
+        pl[9]  = 4u;                     /* src RGB565 */
+        pl[10] = TT_SRC;
+        pl[11] = 9u;                     /* 72 px = the latched pitch */
+        pl[12] = (30u << 16) | 0u;       /* src y 15, x 0 (half-px units) */
+        pl[13] = 0x00010000u;            /* 1:1 */
+        pl[14] = 0x00010000u;
+        pl[15] = 0;                      /* dst (0,0) */
+        pl[16] = (4u << 16) | 8u;        /* 8 wide, 4 high */
+        rage128_2d_packet3(dev, 0x97u << 8, pl, 17);
+        flush_sync(dev);
+        check32("2d tiled: 0x97 source dword latched tiled: aliased row 16",
+                tt_px(dev, TT_CTL, 128), tt_row(16));
+        check32("2d tiled: 0x97 source dword latched tiled: aliased row 18",
+                tt_px(dev, TT_CTL, 384), tt_row(18));
+        wr(dev, RAGE128_SRC_PITCH_OFFSET, 0);
+    }
+
     /* Leg D: pitch field 10 (80 px = 160 B at 16 bpp) truncates to 128 B
        the same way. The field's bit 0 is CLEAR here, so an implementation
        that merely masked that bit would leave 160 B -- not a 64-byte
@@ -29227,6 +29264,24 @@ vectors_trans_scaling_907(rage128_t *dev)
     check_true("2d 907: source and destination pitch/offset bits (17 dwords) equal the 20-dword form",
                n == 17 && !unh && memcmp(&dev->svga.vram[T907_DST], ref, T907_BYTES) == 0
                    && t907_expected(dev, 0, 0, 0x1fff, 0x1fff));
+    /* the stale source dword 0x00a5a5a5 is latched all the same: offset
+       0x05a5a5 x 32, pitch 5 */
+    check32("2d 907: bit 0 latches the stale source dword: SRC_OFFSET",
+            rd(dev, RAGE128_SRC_OFFSET), 0x00b4b4a0u);
+    check32("2d 907: bit 0 latches the stale source dword: SRC_PITCH",
+            rd(dev, RAGE128_SRC_PITCH), 0x00000005u);
+
+    /* bit 0 alone, a tiled source dword: offset 0x1234 x 32, pitch 8,
+       tile bit; the stretch still draws from its own block */
+    n     = t907_build(pl, RAGE128_GMC_SRC_PITCH_OFFSET_LEAVE, 0, 0, 0, t907_tex[1]);
+    pl[1] = 0x81001234u;
+    unh   = t907_run(dev, pl, n);
+    check_true("2d 907: source pitch/offset bit only (16 dwords) equals the 20-dword form",
+               n == 16 && !unh && memcmp(&dev->svga.vram[T907_DST], ref, T907_BYTES) == 0
+                   && t907_expected(dev, 0, 0, 0x1fff, 0x1fff));
+    check32("2d 907: bit 0 alone latches SRC_OFFSET", rd(dev, RAGE128_SRC_OFFSET), 0x00024680u);
+    check32("2d 907: bit 0 alone latches SRC_PITCH with the tile bit",
+            rd(dev, RAGE128_SRC_PITCH), 0x00010008u);
 
     n   = t907_build(pl, RAGE128_GMC_SRC_PITCH_OFFSET_LEAVE | RAGE128_GMC_DST_PITCH_OFFSET_LEAVE
                          | RAGE128_GMC_DST_CLIP_LEAVE,
