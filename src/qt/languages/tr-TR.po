@@ -6498,7 +6498,7 @@ msgstr ""
 msgid "Plug and Play (SW1)"
 msgstr ""
 
-msgid "Host machine group (SW2/SW3/SW11)"
+msgid "Machine group (SW2/SW3/SW11)"
 msgstr ""
 
 msgid "Group 1 (built-in FM and WSS)"
@@ -6549,16 +6549,13 @@ msgstr ""
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr ""
 
-msgid "NEC PC-9801-118"
-msgstr ""
-
 msgid "PnP assigned"
 msgstr ""
 
 msgid "Not applicable (PnP off)"
 msgstr ""
 
-msgid "Not applicable (host group)"
+msgid "Not applicable (machine group)"
 msgstr ""
 
 msgid "Sparse"

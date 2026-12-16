@@ -91,7 +91,7 @@ struct Controls {
 
 const QString assigned = QStringLiteral("PnP assigned");
 const QString pnpOff = QStringLiteral("Not applicable (PnP off)");
-const QString groupOff = QStringLiteral("Not applicable (host group)");
+const QString groupOff = QStringLiteral("Not applicable (machine group)");
 
 void
 testToggleAndRetention()

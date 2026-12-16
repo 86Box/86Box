@@ -6482,9 +6482,8 @@ msgstr "释放全部"
 msgid "Plug and Play (SW1)"
 msgstr "即插即用 (PnP) (SW1)"
 
-#, fuzzy
-msgid "Host machine group (SW2/SW3/SW11)"
-msgstr "主机环境组合 (SW2/SW3/SW11)"
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "机型分组 (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
 msgstr "组合 1 (内置 FM 和 WSS)"
@@ -6535,17 +6534,14 @@ msgstr "端口 1480h 上的控制器"
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "CC000H 地址上的 Sound BIOS (关闭 SW4)"
 
-msgid "NEC PC-9801-118"
-msgstr "NEC PC-9801-118"
-
 msgid "PnP assigned"
 msgstr ""
 
 msgid "Not applicable (PnP off)"
 msgstr ""
 
-msgid "Not applicable (host group)"
-msgstr ""
+msgid "Not applicable (machine group)"
+msgstr "不适用 (机型分组)"
 
 msgid "Sparse"
 msgstr ""
