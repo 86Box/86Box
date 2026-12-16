@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 17:15+0000\n"
+"PO-Revision-Date: 2026-12-16 18:01+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1052,10 +1052,10 @@ msgid "Image Format:"
 msgstr "Τύπος Εικόνας:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Εκχώρηση:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Μέγεθος συμπλέγματος:"
 
 msgid "Block Size:"
 msgstr "Μέγεθος Block:"
@@ -2479,7 +2479,7 @@ msgid "Differencing VHD"
 msgstr "Διαφοροποίηση VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Εικόνα QCOW2"
 
 msgid "QCOW2 images"
 msgstr "Εικόνες QCOW2"
@@ -2506,10 +2506,10 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Διαφοροποίηση VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Εικόνα QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Διαφορική εικόνα QCOW2 (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "Μεγάλα blocks (2 MB)"
@@ -6730,55 +6730,68 @@ msgid "Not applicable (machine group)"
 msgstr "Μη διαθέσιμο (ομάδα κεντρικού συστήματος)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Αραιό"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Προεκχωρημένο"
 
 msgid "Preallocate metadata"
-msgstr ""
+msgstr "Προεκχώρηση μεταδεδομένων"
 
 msgid "Version 2"
-msgstr ""
+msgstr "Έκδοση 2"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
+"Άμεση δημιουργία εικόνας; καταλαμβάνει χώρο στον δίσκο μόνο καθώς "
+"εγγράφονται δεδομένα. Απαιτεί σύστημα αρχείων που υποστηρίζει αραιά αρχεία."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
 msgstr ""
+"Δέσμευση όλου του χώρου στον δίσκο τώρα χωρίς εγγραφή σε αυτόν. Όπου το "
+"σύστημα αρχείων δεν μπορεί, η εικόνα εγγράφεται με μηδενικά."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Εγγραφή ολόκληρης της εικόνας με μηδενικά."
 
 msgid "Allocate every mapping table now, so that the image never has to add one later."
 msgstr ""
+"Εκχώρηση κάθε πίνακα αντιστοίχισης τώρα, ώστε η εικόνα να μην χρειαστεί ποτέ "
+"να προσθέσει κάποιον αργότερα."
 
 msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
 msgstr ""
+"Αναγνώσιμο από εκδόσεις του QEMU παλαιότερες της 1.1; οι μηδενισμένες "
+"περιοχές καταλαμβάνουν τότε χώρο."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Η γονική εικόνα δεν βρέθηκε"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Επιλογή γονικής εικόνας"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"Ηγονική εικόνα αυτής της QCOW2 εικόνας δεν βρέθηκε:\n"
+"%1\n"
+"\n"
+"Θέλετε να την εντοπίσετε;"
 
 msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "Μία εικόνα QCOW2 χρειάζεται μία γονική εικόνα QCOW2, VHD ή raw."
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Δεν ήταν δυνατή η αλλαγή της γονικής εικόνας."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Εικόνες QCOW2, VHD και raw"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Μη υποστηριζόμενη γονική εικόνα"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
+"Μια διαφορική εικόνα QCOW2 χρειάζεται μια γονική εικόνα QCOW2, VHD ή raw."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Αποτυχία ανάγνωσης της γονικής εικόνας."
