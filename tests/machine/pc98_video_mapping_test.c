@@ -30,7 +30,6 @@ int                   frames;
 static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
-static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 static int            internal_sound_enabled;
@@ -106,8 +105,6 @@ device_get_config_int(const char *name)
 int
 machine_get_config_int(char *name)
 {
-    if (!strcmp(name, "continuous_vrtc"))
-        return continuous_vrtc_option;
     return !strcmp(name, "skip_timer_checks") && timer_patch_option;
 }
 int
@@ -906,26 +903,6 @@ test_vram_stock_waits_and_upgrades(void)
 }
 
 static void
-test_continuous_vrtc(void)
-{
-    pc98_86box_t *d = open_video(&pc9801_video_device);
-    if (!d)
-        return;
-
-    pc9801_video_device.reset(d);
-    const unsigned initial_vrtc = vrtc_raises;
-    for (unsigned frame = 1; frame <= 3; frame++) {
-        pc98_begin_vsync(d);
-        CHECK(vrtc_raises == initial_vrtc + frame);
-        CHECK(pic.irr & (1u << 2));
-        pic.interrupt = 2;
-        pic_acknowledge(&pic);
-        pic_write(0, 0x20, &pic); /* No write to 64h. */
-    }
-    pc9801_video_device.close(d);
-}
-
-static void
 close_ap2_video(pc98_86box_t *d)
 {
     /* The live memory bus retains the ROM mapping node until reset. */
@@ -1255,12 +1232,9 @@ main(void)
     is386        = 0;
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
-    continuous_vrtc_option = 1;
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
-    test_continuous_vrtc();
-    continuous_vrtc_option = 0;
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();

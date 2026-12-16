@@ -1823,9 +1823,6 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "每次垂直回扫时触发 IRQ 2"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "跳过 BIOS 定时器检查 (处理器升级)"
 
