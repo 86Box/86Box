@@ -36,6 +36,7 @@
 #include <86box/mem.h>
 #include <86box/plat.h>
 #include <86box/thread.h>
+#include <86box/ui.h>
 #include <86box/usb.h>
 #include <86box/usb_dev.h>
 #include <86box/usb_msd.h>
@@ -502,7 +503,9 @@ usb_flash_new(const char *fn, uint8_t wp)
     /* The capacity is the whole blocks in the file; the file is never
        resized. */
     if ((dev->fp == NULL) || (size < FLASH_BLOCK) || ((size / FLASH_BLOCK) > 0xffffffffLL)) {
-        pclog("USB flash drive: cannot use image \"%s\"\n", fn);
+        char msg[512];
+        snprintf(msg, sizeof(msg), "USB flash drive: cannot use image \"%s\"\n", fn);
+        ui_msgbox_header(MBX_WARNING, NULL, msg);
         if (dev->fp != NULL)
             fclose(dev->fp);
         free(dev);
@@ -860,7 +863,9 @@ usb_flash_reconcile(int at_reset)
                 }
                 thread_release_mutex(usb_flash_mutex);
             } else {
-                pclog("USB flash drive %s: port %s is not free\n", e->fn, e->label);
+                char msg[8192];
+                snprintf(msg, sizeof(msg), "USB flash drive %s: port %s is not free\n", e->fn, e->label);
+                ui_msgbox_header(MBX_WARNING, NULL, msg);
                 usb_dev_remove(&s->bot.usb);
                 fclose(s->fp);
                 free(s);

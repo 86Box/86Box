@@ -1997,7 +1997,6 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         return 0;
 
     snprintf(msg, sizeof(msg), plat_get_string(wired ? STRING_USB_NO_PORT : STRING_USB_NO_CONTROLLER), udev->name);
-    pclog("USB: %s\n", msg);
     ui_msgbox_header(MBX_WARNING, NULL, msg);
 
     return 0;

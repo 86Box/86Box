@@ -6535,14 +6535,20 @@ msgstr "启用 MIDI 中断 (关闭 SW10)"
 msgid "Joystick port at 1480h"
 msgstr "端口 1480h 上的控制器"
 
-msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
-msgstr "与 PC-9801-86 共存 (Sound ID B460h, OPN 288h)"
-
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "CC000H 地址上的 Sound BIOS (关闭 SW4)"
 
 msgid "NEC PC-9801-118"
 msgstr "NEC PC-9801-118"
+
+msgid "PnP assigned"
+msgstr ""
+
+msgid "Not applicable (PnP off)"
+msgstr ""
+
+msgid "Not applicable (host group)"
+msgstr ""
 
 msgid "Sparse"
 msgstr ""

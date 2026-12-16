@@ -6720,14 +6720,20 @@ msgstr "Ενεργοποίηση διακοπής MIDI (SW10 ανενεργό)"
 msgid "Joystick port at 1480h"
 msgstr "Θύρα χειριστηρίου στο 1480h"
 
-msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
-msgstr "Συνύπαρξη με PC-9801-86 (Αναγνωριστικό ήχου B460h, OPN 288h)"
-
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "BIOS ήχου στο CC000H (SW4 ανενεργό)"
 
 msgid "NEC PC-9801-118"
 msgstr "NEC PC-9801-118"
+
+msgid "PnP assigned"
+msgstr ""
+
+msgid "Not applicable (PnP off)"
+msgstr ""
+
+msgid "Not applicable (host group)"
+msgstr ""
 
 msgid "Sparse"
 msgstr ""
