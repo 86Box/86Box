@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:51+0000\n"
+"PO-Revision-Date: 2026-12-16 15:54+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6521,10 +6521,10 @@ msgid "Joystick port at 1480h"
 msgstr "端口 1480h 上的控制器"
 
 msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
-msgstr ""
+msgstr "与 PC-9801-86 共存 (Sound ID B460h, OPN 288h)"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "CC000H 地址上的 Sound BIOS (关闭 SW4)"
 
 msgid "NEC PC-9801-118"
-msgstr ""
+msgstr "NEC PC-9801-118"
