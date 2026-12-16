@@ -429,6 +429,7 @@ typedef struct pc98_mb_t {
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
     uint8_t    mbcfg_id_seq;       /* 0413h[00h]: 4-step probe sequence */
     uint8_t    mbcfg_regs[256];    /* 0413h: motherboard configurator data */
+    serial_t  *ccu2;               /* Xe10: the 2nd CCU (COM4), or NULL */
     uint16_t   b00_index;          /* 0B00h: board config index */
     uint8_t    b00_regs[256];      /* 0B02h: board config data */
     uint8_t    dsw1;
@@ -4101,7 +4102,10 @@ pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
  *     reset signature is 043xh (DX2) as 0480h (DX4) (patch at F800:6A20),
  *     programs the controller at 0411h/0413h and a 16550 at 238h-23Fh
  *     (F800:6A40, 42BB, 6A80), and the setup program offers the 2nd CCU
- *     (bank 3 offset 7BF1h selects its menu table 0370h over 4B52h).  The
+ *     (bank 3 offset 7BF1h selects its menu table 0370h over 4B52h).  It
+ *     also reports that CCU to software: the ITF sets bit 3 of F800:0E91h
+ *     in shadow RAM from this bit alone (F800:2E94), and Windows 95's
+ *     detection registers the port from that flag without probing it.  The
  *     stock BX4 is an i486DX2-66 board, which would then name its own CPU a
  *     DX4 at 100 MHz, so on the BX4 it reads 0; the ITF still recognizes a
  *     DX4 (0480h) or a DX4 OverDrive (1480h, F800:41A9) without it.
@@ -4109,17 +4113,29 @@ pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
  * PC-9821 core measured 063Dh = ECh on one (docs/probes/PORTS.TXT), and its
  * CPU, an Am486DX4, resets with signature 0432h and has no CPUID
  * (docs/z486-local-patch.md), which is why the ITF needs the strap to call
- * it a DX4.  Undecoded, 063Dh read FFh.  On the BX4 the bits the firmware
- * does not read stay 1. */
+ * it a DX4.  With COM4 disabled the board has no 2nd CCU, so the Xe10 clears
+ * the bit and the firmware neither sets up, offers nor reports one; a CPU
+ * with signature 043xh then keeps it, as on the BX4.  Undecoded, 063Dh read
+ * FFh.  On the BX4 the bits the firmware does not read stay 1. */
 #define PC98_BX4_STRAP  0xbdu
 #define PC98_XE10_STRAP 0xecu
+#define PC98_STRAP_CCU2 0x40u
+
+/* The PC-9821Xe10's 2nd CCU is the COM4 slot. */
+static int
+pc98_has_ccu2(void)
+{
+    return (pc98_board_variant == PC98_VARIANT_XE10) && com_ports[3].enabled;
+}
 
 static uint8_t
 pc98_bx4_strap_in(uint16_t port, void *priv)
 {
     (void) port;
     (void) priv;
-    return (pc98_board_variant == PC98_VARIANT_XE10) ? PC98_XE10_STRAP : PC98_BX4_STRAP;
+    if (pc98_board_variant != PC98_VARIANT_XE10)
+        return PC98_BX4_STRAP;
+    return pc98_has_ccu2() ? PC98_XE10_STRAP : (PC98_XE10_STRAP & (uint8_t) ~PC98_STRAP_CCU2);
 }
 
 /* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
@@ -4692,6 +4708,22 @@ pc98_onboard_ide_present(unsigned bank)
     return 0;
 }
 
+/* Register 91h bit 0 enables the PC-9821Xe10's 2nd CCU, as bit 0 of 81h does
+ * the RS-232C.  The ITF clears it (F800:4A00) when the setup program's "2nd
+ * CCU" item is set to not use it (CG 5620h line 0Ch bit 3); the UART then
+ * answers no port and drives no interrupt.  F800:0E91h still reports the CCU
+ * as fitted: the ITF takes that from the 063Dh strap alone. */
+static void
+pc98_ccu2_update(pc98_mb_t *d)
+{
+    if (d->ccu2 == NULL)
+        return;
+    if (d->mbcfg_regs[0x91] & 1u)
+        serial_setup(d->ccu2, 0x0238, 5);
+    else
+        serial_setup(d->ccu2, 0x0000, 0xff);
+}
+
 static uint8_t
 pc98_mbcfg_in(uint16_t port, void *priv)
 {
@@ -4720,6 +4752,8 @@ pc98_mbcfg_out(uint16_t port, uint8_t val, void *priv)
     d->mbcfg_regs[d->mbcfg_index] = val;
     if (d->mbcfg_index == 0x81u)
         pc98_rs_recalc_irq(d);
+    else if (d->mbcfg_index == 0x91u)
+        pc98_ccu2_update(d);
 }
 
 static uint8_t
@@ -5000,6 +5034,7 @@ pc98_mb_reset(void *priv)
     d->mbcfg_regs[0xa2] = 0x01;
     d->mbcfg_regs[0xb1] = 0x01;
     d->mbcfg_regs[0xb2] = 0x01;
+    pc98_ccu2_update(d);
     d->b00_index        = 0;
     memset(d->b00_regs, 0, sizeof(d->b00_regs));
     d->b00_regs[0x69] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x30u : 0x38u;
@@ -5365,11 +5400,11 @@ pc98_mb_init(const device_t *info)
      * INT1 (IRQ 5).  Its ITF programs that UART (F800:42BB: LCR 80h, divisor
      * 0060h, LCR, MCR, IER), and SETUP refuses the 2nd CCU while the built-in
      * sound uses INT1 (MiSTer PC-9821 core, docs/bios-setup.md, BANK3@206Fh).
-     * The BX4's strap hides it, so the BX4 has none. */
-    if ((d->model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_XE10) && com_ports[3].enabled) {
+     * The BX4's strap hides it, so the BX4 has none, and so does the Xe10's
+     * when COM4 is disabled (pc98_bx4_strap_in()). */
+    if ((d->model == PC98_MODEL_BX4) && pc98_has_ccu2()) {
         serial_set_next_inst(3); /* the COM4 slot, not the 8251's COM1 */
-        serial_t *ccu2 = device_add_inst(&ns16550_device, 4);
-        serial_setup(ccu2, 0x0238, 5);
+        d->ccu2 = device_add_inst(&ns16550_device, 4); /* pc98_mb_reset() maps it */
     }
 
     /* Genuine PC-98 interrupt/DMA decoders.  These functions are supplied by
