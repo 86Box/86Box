@@ -283,6 +283,28 @@ vectors_reset_state(rage128_t *dev)
     wr(dev, RAGE128_PM4_BUFFER_DL_WPTR_DELAY, 0x12345678);
     wr(dev, RAGE128_PM4_MICRO_CNTL, 0x401f0000);
     wr(dev, RAGE128_PM4_MICROCODE_ADDR, 0x000000a5);
+    {
+        /* SET_MODE_24BPP 1 makes SET_SCISSORS x 4 / 7 bytes 12 / 23;
+           after the chip reset the flag is clear and x is kept. */
+        uint32_t one = 1, sc[2] = { 4u, 7u };
+        int      set_ok;
+
+        rage128_2d_packet3(dev, 0x1fu << 8, &one, 1);
+        rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+        set_ok = rd(dev, RAGE128_SC_TOP_LEFT) == 12u
+            && rd(dev, RAGE128_SC_BOTTOM_RIGHT) == 23u;
+        rage128_chip_reset(dev);
+        rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+        check_true("pm4 reset: reset clears the CCE 24 bpp flag",
+                   set_ok && rd(dev, RAGE128_SC_TOP_LEFT) == 4u
+                       && rd(dev, RAGE128_SC_BOTTOM_RIGHT) == 7u);
+        wr(dev, RAGE128_SC_TOP_LEFT, 0);
+        wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    }
+    wr(dev, RAGE128_PM4_BUFFER_WM_CNTL, 0x40070707);
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR_DELAY, 0x12345678);
+    wr(dev, RAGE128_PM4_MICRO_CNTL, 0x401f0000);
+    wr(dev, RAGE128_PM4_MICROCODE_ADDR, 0x000000a5);
     rage128_chip_reset(dev);
     check32("pm4 reset: reset clears PM4_BUFFER_WM_CNTL", rd(dev, RAGE128_PM4_BUFFER_WM_CNTL), 0);
     check32("pm4 reset: reset clears PM4_BUFFER_DL_WPTR_DELAY", rd(dev, RAGE128_PM4_BUFFER_DL_WPTR_DELAY), 0);
@@ -33864,6 +33886,220 @@ vectors_brush10_24bpp(rage128_t *dev)
 #undef BRUSH24
 }
 
+/* SET_MODE_24BPP (type-3 0x1f) and the scissors. The microcode stores
+   the payload; while it is nonzero, SET_SCISSORS and the GMC clip
+   fields turn a pixel x into byte columns, 3x on the left and 3x + 2
+   on the right, y unchanged. At DST_TYPE 5 the engine reads the
+   scissor x bounds as bytes. A microcode load and a payload of 0 clear
+   the flag. 64-px rows (pitch field 24 = 192 bytes) at 0x300000. */
+static void
+vectors_set_mode_24bpp(rage128_t *dev)
+{
+    uint32_t pl[12], n;
+    uint32_t sc[2] = { (20u << 16) | 10u, (199u << 16) | 99u };
+    uint32_t mode1 = 1, mode0 = 0;
+#define M24_PX(x, y, b) dev->svga.vram[0x00300000 + (y) * 192 + (x) * 3 + (b)]
+#define M24_PAINT(TL, BR)                                                      \
+    do {                                                                    \
+        memset(&dev->svga.vram[0x00300000], 0x99, 192 * 8);                 \
+        n = 0;                                                              \
+        pl[n++] = (1u << 1) | (1u << 3) | (13u << 4) | (5u << 8)            \
+            | (0xf0u << 16) | (1u << 28) | (1u << 29) | (1u << 30);         \
+        pl[n++] = 0x03018000u;                                              \
+        pl[n++] = (TL);                                                     \
+        pl[n++] = (BR);                                                     \
+        pl[n++] = 0x00445566u;                                              \
+        pl[n++] = 0;                                                        \
+        pl[n++] = (8u << 16) | 4u;                                          \
+        rage128_2d_packet3(dev, 0x9au << 8, pl, n);                         \
+        flush_sync(dev);                                                    \
+    } while (0)
+    /* drawn exactly at pixels x0..x1, rows 0..3, nothing else in 9x5 */
+#define M24_SPAN_CHECK(name, X0, X1)                                           \
+    do {                                                                    \
+        int ok_ = 1;                                                        \
+        for (int y = 0; y < 5; y++)                                         \
+            for (int x = 0; x < 9; x++)                                     \
+                for (int b = 0; b < 3; b++) {                               \
+                    int     in_   = y < 4 && x >= (X0) && x <= (X1);        \
+                    uint8_t want_ = in_ ? (uint8_t) (0x00445566u >> (b * 8))\
+                                        : 0x99;                             \
+                    ok_ = ok_ && M24_PX(x, y, b) == want_;                  \
+                }                                                           \
+        check_true(name, ok_);                                              \
+    } while (0)
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_PM4_MICROCODE_DATAL, 0); /* a microcode load: flag clear */
+
+    rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+    check32("24bpp flag: clear, SET_SCISSORS stores SC_TOP_LEFT as sent",
+            rd(dev, RAGE128_SC_TOP_LEFT), 0x0014000a);
+    check32("24bpp flag: clear, SET_SCISSORS stores SC_BOTTOM_RIGHT as sent",
+            rd(dev, RAGE128_SC_BOTTOM_RIGHT), 0x00c70063);
+
+    rage128_2d_packet3(dev, 0x1fu << 8, &mode1, 1);
+    check_log("24bpp flag: SET_MODE_24BPP is not an UNHANDLED packet",
+              "UNHANDLED] op=1f", 0);
+    rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+    check32("24bpp flag: set, SET_SCISSORS left x 10 -> byte 30, top kept",
+            rd(dev, RAGE128_SC_TOP_LEFT), 0x0014001e);
+    check32("24bpp flag: set, SET_SCISSORS right x 99 -> byte 299, bottom kept",
+            rd(dev, RAGE128_SC_BOTTOM_RIGHT), 0x00c7012b);
+    sc[0] = (3u << 16) | 0xfffbu; /* x = -5 */
+    rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+    check32("24bpp flag: set, a negative left x -5 -> -15 keeps its sign",
+            rd(dev, RAGE128_SC_LEFT), 0x3ff1);
+    sc[0] = (20u << 16) | 10u;
+
+    /* GMC clip pair under the flag: pixel scissor (2,0)-(5,3) */
+    M24_PAINT((0u << 16) | 2u, (3u << 16) | 5u);
+    check32("24bpp flag: set, GMC clip left 2 -> byte 6",
+            rd(dev, RAGE128_SC_TOP_LEFT), 0x00000006);
+    check32("24bpp flag: set, GMC clip right 5 -> byte 17",
+            rd(dev, RAGE128_SC_BOTTOM_RIGHT), 0x00030011);
+    M24_SPAN_CHECK("24bpp flag: set, a 24 bpp paint clips to pixels 2..5", 2, 5);
+
+    /* GMC source clip under the flag: SRC_SC_BOTTOM_RIGHT right 7 -> 23 */
+    n = 0;
+    pl[n++] = (1u << 2) | (15u << 4) | (5u << 8) | (3u << 12) | (0xccu << 16)
+        | (2u << 24) | (1u << 28) | (1u << 29) | (1u << 30);
+    pl[n++] = (9u << 16) | 7u;
+    pl[n++] = 0;
+    pl[n++] = (6u << 16) | 0u;
+    pl[n++] = (1u << 16) | 1u;
+    rage128_2d_packet3(dev, 0x92u << 8, pl, n);
+    flush_sync(dev);
+    check32("24bpp flag: set, GMC source clip right 7 -> byte 23",
+            rd(dev, RAGE128_SRC_SC_RIGHT), 23);
+    check32("24bpp flag: set, GMC source clip bottom kept",
+            rd(dev, RAGE128_SRC_SC_BOTTOM), 9);
+
+    /* Every other packet that latches a clip field: a clip-only GMC
+       (bit 2 source, bit 3 destination, no pitch-offsets), the fields,
+       then zero padding; the latch comes before the body is parsed.
+       Pixel x 4 / 7 / 5 must land as bytes 12 / 23 / 17. */
+    {
+        static const struct {
+            uint32_t    op;
+            int         src;
+            const char *name;
+        } site[] = {
+            { 0x9b, 1, "24bpp flag: 0x9b BITBLT_MULTI clip fields are bytes" },
+            { 0x9c, 1, "24bpp flag: 0x9c TRANS_BITBLT clip fields are bytes" },
+            { 0x93, 0, "24bpp flag: 0x93 SMALLTEXT clip pair is bytes" },
+            { 0x94, 1, "24bpp flag: 0x94 HOSTDATA_BLT clip fields are bytes" },
+            { 0x96, 0, "24bpp flag: 0x96 SCALING clip pair is bytes" },
+            { 0x97, 0, "24bpp flag: 0x97 TRANS_SCALING clip pair is bytes" },
+        };
+        uint32_t pk[40];
+
+        for (size_t i = 0; i < sizeof(site) / sizeof(site[0]); i++) {
+            int ok;
+
+            memset(pk, 0, sizeof(pk));
+            n       = 0;
+            pk[n++] = (site[i].src ? (1u << 2) : 0) | (1u << 3) | (15u << 4)
+                | (5u << 8) | (0xccu << 16) | (1u << 28) | (1u << 29)
+                | (1u << 30);
+            if (site[i].src)
+                pk[n++] = (6u << 16) | 5u;
+            pk[n++] = (1u << 16) | 4u;
+            pk[n++] = (2u << 16) | 7u;
+            wr(dev, RAGE128_SC_TOP_LEFT, 0);
+            wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0);
+            wr(dev, RAGE128_SRC_SC_RIGHT, 0);
+            rage128_2d_packet3(dev, site[i].op << 8, pk, 40);
+            flush_sync(dev);
+            ok = rd(dev, RAGE128_SC_TOP_LEFT) == 0x0001000cu
+                && rd(dev, RAGE128_SC_BOTTOM_RIGHT) == 0x00020017u
+                && (!site[i].src || rd(dev, RAGE128_SRC_SC_RIGHT) == 17u);
+            check_true(site[i].name, ok);
+        }
+    }
+
+    /* The engine reads byte bounds at DST_TYPE 5 with the flag clear
+       too: byte 6..17 is pixels 2..5; byte 7..16 cuts pixels 2 and 5,
+       and a pixel is drawn only when all three of its bytes are inside. */
+    rage128_2d_packet3(dev, 0x1fu << 8, &mode0, 1);
+    M24_PAINT((0u << 16) | 6u, (3u << 16) | 17u);
+    check32("24bpp flag: payload 0 clears it, GMC clip stored as sent",
+            rd(dev, RAGE128_SC_BOTTOM_RIGHT), 0x00030011);
+    M24_SPAN_CHECK("24bpp engine: byte scissor 6..17 is pixels 2..5", 2, 5);
+    M24_PAINT((0u << 16) | 7u, (3u << 16) | 16u);
+    M24_SPAN_CHECK("24bpp engine: byte scissor 7..16 draws whole pixels 3..4", 3, 4);
+    /* left byte -4 is pixel -1 (its bytes -3..-1 are inside), so pixel
+       0 is drawn; right byte 4 cuts pixel 1, so only pixel 0 is */
+    M24_PAINT((0u << 16) | 0x3ffcu, (3u << 16) | 4u);
+    M24_SPAN_CHECK("24bpp engine: negative left byte -4, right byte 4 is pixel 0", 0, 0);
+
+    /* A 24 bpp HOSTDATA_BLT color stamp at x 2, 4 wide, flag clear,
+       under byte scissors 0..11 (pixels 0..3): only pixels 2 and 3 are
+       written. */
+    {
+        int ok = 1;
+
+        memset(&dev->svga.vram[0x00300000], 0x99, 192 * 8);
+        n       = 0;
+        pl[n++] = (1u << 3) | (15u << 4) | (5u << 8) | (3u << 12)
+            | (0xccu << 16) | (3u << 24) | (1u << 28) | (1u << 29)
+            | (1u << 30);
+        pl[n++] = 0;
+        pl[n++] = (7u << 16) | 11u;
+        pl[n++] = 0;
+        pl[n++] = 0;
+        pl[n++] = (0u << 16) | 2u;
+        pl[n++] = (1u << 16) | 4u;
+        pl[n++] = 3;
+        pl[n++] = 0x11111111u;
+        pl[n++] = 0x11111111u;
+        pl[n++] = 0x11111111u;
+        rage128_2d_packet3(dev, 0x94u << 8, pl, n);
+        flush_sync(dev);
+        for (int x = 0; x < 7; x++)
+            for (int b = 0; b < 3; b++)
+                ok = ok && M24_PX(x, 0, b) == ((x == 2 || x == 3) ? 0x11 : 0x99);
+        check_true("24bpp engine: HOSTDATA color stamp clips to byte scissor 0..11", ok);
+    }
+
+    /* A microcode load clears a set flag. */
+    rage128_2d_packet3(dev, 0x1fu << 8, &mode1, 1);
+    wr(dev, RAGE128_PM4_MICROCODE_DATAL, 0);
+    rage128_2d_packet3(dev, 0x1eu << 8, sc, 2);
+    check32("24bpp flag: a microcode load clears it",
+            rd(dev, RAGE128_SC_BOTTOM_RIGHT), 0x00c70063);
+
+    /* Control: at 32 bpp the scissor x bounds stay pixels. */
+    {
+        uint32_t g32 = 0x00000002u | (1u << 3) | (13u << 4) | (6u << 8)
+            | (0xf0u << 16) | (1u << 28) | (1u << 29) | (1u << 30);
+        uint32_t pp[7] = { g32, 0x01018000u, 2u, (3u << 16) | 5u,
+                           0x00445566u, 0, (8u << 16) | 4u };
+        int      ok    = 1;
+
+        memset(&dev->svga.vram[0x00300000], 0, 64 * 8 * 4);
+        rage128_2d_packet3(dev, 0x9au << 8, pp, 7);
+        flush_sync(dev);
+        for (int x = 0; x < 9; x++) {
+            uint32_t v = *(uint32_t *) &dev->svga.vram[0x00300000 + x * 4];
+            ok = ok && (v == ((x >= 2 && x <= 5) ? 0x00445566u : 0u));
+        }
+        check_true("24bpp engine: control, 32 bpp scissor 2..5 is pixels 2..5", ok);
+    }
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    check_log("24bpp flag: the 2D oracle saw no mismatch",
+              "VERIFY MISMATCH", 0);
+#undef M24_SPAN_CHECK
+#undef M24_PAINT
+#undef M24_PX
+}
+
 /* a 24 bpp screen-to-screen blit under a ROP that uses the
    destination (0x66, source XOR destination) takes the read-modify-write
    queue when a backend is attached. The queue forms each source row
@@ -34718,6 +34954,7 @@ run_gpu2d_verify(void)
     vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
     vectors_brush10_24bpp(dev);
+    vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
     /* and the phased stretches through the stretch queue under the oracle */
     vectors_scale_half_px_phase(dev);

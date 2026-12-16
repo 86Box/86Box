@@ -753,6 +753,13 @@ typedef struct rage128_t {
     uint32_t pm4_wptr_delay;
     uint32_t pm4_vc_debug_config;
     uint32_t pm4_microcode_addr;
+    /* The 24 bpp flag of the CCE microcode: the payload of the last
+       SET_MODE_24BPP packet, kept in a word of the microcode RAM, so a
+       microcode load clears it. While it is nonzero, the packet scissor
+       fields are converted to byte columns (rage128_2d_pkt_sc in
+       vid_ati_rage128_2d.c). Written by the CCE thread; the load that
+       clears it runs with the engine idle. */
+    uint32_t cce_mode24;
     uint32_t pm4_micro_cntl;
     uint32_t pm4_iw_indoff;    /* indirect buffer bus address */
     uint32_t pm4_iw_indsize;   /* indirect buffer dwords; write fires the fetch */
