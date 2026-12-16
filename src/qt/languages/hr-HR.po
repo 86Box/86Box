@@ -560,6 +560,15 @@ msgstr "Brzina:"
 msgid "Frequency:"
 msgstr "Frekvencija:"
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr "%1 MHz"
 

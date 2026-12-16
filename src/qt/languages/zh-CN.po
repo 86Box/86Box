@@ -565,6 +565,15 @@ msgstr "速度:"
 msgid "Frequency:"
 msgstr "频率:"
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr "%1 MHz"
 
