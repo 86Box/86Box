@@ -16,11 +16,8 @@
  *          the MPU-401 MIDI UART, the joystick port, the board control
  *          registers and the Sound ID port.
  *
- *          The PnP path is an evidence-based ISA PnP model, not a dump of
- *          the card's option ROM. Its ID byte, single logical device and
- *          programmable resources follow the real-hardware PNP118 tool by
- *          drachen6jp; unpublished descriptor bytes are explicitly modeled.
- *          Non-PnP hosts use the DIP-selected fixed resources. The CS4232 is
+ *          Host groups 1, 3 and 2/4/5 use the board ROM's C-Bus PnP
+ *          resource records or fixed non-PnP resources. The CS4232 is
  *          modeled at the register/protocol level, like snd_cs423x.c;
  *          downloaded patch bytes are retained, not executed by an MCU.
  *
@@ -162,7 +159,8 @@ typedef struct pc98_118_t {
     int active;
     uint16_t id_observer;
     void *pnp_card;
-    uint8_t pnp_rom[128]; /* persistent mutable copy for isapnp */
+    uint8_t pnp_rom[256];
+    uint16_t pnp_size;
     uint16_t resource[8];
     uint16_t initial_resource[8];
     uint16_t resource_mapped[8];
@@ -814,25 +812,44 @@ static void
 pc98_118_pnp_config(uint8_t ld, isapnp_device_config_t *config, void *priv)
 {
     pc98_118_t *dev = priv;
-    if (ld)
+    if (ld != 0)
         return;
-    int was_active = dev->active;
+    const int was_active = dev->active;
     pc98_118_map(dev, 0);
     for (unsigned slot = 0; slot < 8; slot++)
         dev->resource[slot] = config->io[slot].base;
-    /* PNP118 on a real board: IRQ0 belongs to MIDI on ID68. IRQ1 changes
-     * the CS4232 PnP interrupt, while YMF297 keeps its FM jumper and reports
-     * it in OPN register 0Eh. Keep dev->irq (FM) independent of config. */
-    dev->midi_irq = config->irq[0].irq;
-    for (unsigned sel = 0; sel < 4; sel++)
-        if (pc98_118_midi_irq[sel] == dev->midi_irq)
-            dev->midi_irq_sel = sel;
-    ad1848_setirq(&dev->ad1848, config->irq[1].irq);
-    ad1848_setdma(&dev->ad1848, config->dma[0].dma);
-    /* The modeled ID (8168h) has one PnP DMA; do not promise a recording
-     * channel through ID 8165/8166 until its descriptor has evidence. */
-    ad1848_setdma2(&dev->ad1848, config->dma[0].dma);
-    dev->adrs = pc98_118_adrs_value(config->irq[1].irq, config->dma[0].dma);
+
+    /* The real ROM's MIDI-enabled pages (8162/8164/8166/8168) put the
+     * MIDI interrupt in IRQ0 and the FM/CS4232-side interrupt in IRQ1.
+     * The no-MIDI pages (8161/8163/8165/8167) have one IRQ at most;
+     * PNP118 uses it for the CS4232 on group 5.  YMF297's own interrupt
+     * stays on the physical FM jumper, so leave dev->irq alone except
+     * for group 1, where the board's FM/OPN outputs are masked. */
+    dev->irq = dev->group == 1 ? 0 : dev->initial_irq;
+    int codec_irq;
+    if (dev->midi_irq_enabled) {
+        dev->midi_irq = config->irq[0].irq;
+        for (unsigned sel = 0; sel < 4; sel++) {
+            if (pc98_118_midi_irq[sel] == dev->midi_irq) {
+                dev->midi_irq_sel = (int) sel;
+                break;
+            }
+        }
+        codec_irq = config->irq[1].irq;
+    } else {
+        dev->midi_irq = 0;
+        codec_irq = config->irq[0].irq;
+    }
+
+    /* ad1848 is mapped only in group 5.  On the dual-DMA pages it is
+     * the recording channel from IRQ/DMA slot 1; on the single-DMA
+     * pages both directions share DMA slot 0. */
+    ad1848_setirq(&dev->ad1848, codec_irq);
+    if (dev->group == 5) {
+        ad1848_setdma(&dev->ad1848, config->dma[0].dma);
+        ad1848_setdma2(&dev->ad1848, dev->dma_channels == 2 ? config->dma[1].dma : config->dma[0].dma);
+        dev->adrs = pc98_118_adrs_value(codec_irq, config->dma[0].dma);
+    }
     dev->legacy_slot[0] = dev->resource[7];
     dev->legacy_slot[1] = dev->resource[3];
     dev->legacy_slot[2] = dev->resource[7] ? dev->resource[7] + 8 : 0;
@@ -855,38 +872,44 @@ pc98_118_pnp_config(uint8_t ld, isapnp_device_config_t *config, void *priv)
     }
 }
 
-/* A synthesized ISA PnP resource record, not the contents of a hardware
- * ROM. PNP118 identifies the full-function card as ...8168h and uses one
- * logical device. The I/O tags below encode the resources it programs;
- * their limits are a compatibility envelope, not a byte-for-byte dump.
- * Slots 5 and 6 are undocumented, so they are zero-length placeholders
- * which keep the numbering of slot 7 without inventing port addresses. */
-static const uint8_t pc98_118_pnp_resource[] = {
-    0xb8, 0xa3, 0x81, 0x68, 0x00, 0x01, 0x02, 0x03, 0x00, /* ID, serial, checksum */
-    0x0a, 0x10, 0x00,             /* PnP 1.0 */
-    0x15, 0xb8, 0xa3, 0x81, 0x68, 0x01, /* one logical device, ID 8168 */
-    0x23, 0x00, 0x04, 0x01,       /* IRQ0: MIDI IRQ10 only */
-    0x23, 0x08, 0x14, 0x01,       /* IRQ1: PCM IRQ3, IRQ10, IRQ12 */
-    0x2a, 0x0b, 0x0c,             /* DMA: channels 0, 1 and 3 */
-    0x47, 0x01, 0x80, 0x04, 0x80, 0x05, 0x10, 0x08, /* 0480/0580, 8 ports */
-    0x47, 0x01, 0x80, 0x14, 0x80, 0x15, 0x10, 0x10, /* 1480/1580, 16 ports */
-    0x47, 0x01, 0x88, 0x01, 0x88, 0x09, 0x10, 0x08, /* 0188..0988, 8 ports */
-    0x47, 0x01, 0x84, 0x01, 0x84, 0x01, 0x01, 0x01, /* Sound ID 0184 */
-    0x47, 0x01, 0x86, 0x01, 0x86, 0x01, 0x01, 0x01, /* 0186 checker */
-    0x47, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* slot 5: undocumented */
-    0x47, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* slot 6: undocumented */
-    0x47, 0x01, 0x40, 0x0f, 0x50, 0x0f, 0x10, 0x10, /* 0F40/0F50, 16 ports */
-    0x79, 0x00                    /* END; isapnp fills the checksum */
-};
-
 static int
 pc98_118_pnp_init(pc98_118_t *dev)
 {
-    /* Keep the record alive with the card; isapnp fills its checksums in
-     * place and later serves it from this buffer. */
-    _Static_assert(sizeof(pc98_118_pnp_resource) <= sizeof(dev->pnp_rom), "PnP record buffer too small");
-    memcpy(dev->pnp_rom, pc98_118_pnp_resource, sizeof(pc98_118_pnp_resource));
-    dev->pnp_card = isapnp_add_card(dev->pnp_rom, sizeof(pc98_118_pnp_resource), pc98_118_pnp_config, NULL, NULL, NULL, dev);
+    FILE *fp = rom_fopen(pc98_118_rom_sound_bios[0], "rb");
+    if (!fp)
+        return 0;
+    unsigned page = dev->group == 1 ? 0x4000 : dev->group == 3 ? 0x8000 :
+                    dev->dma_channels == 2 ? 0xc000 : 0xe000;
+    if (dev->midi_irq_enabled)
+        page += 0x1000;
+    if (fseek(fp, page, SEEK_SET) || fread(dev->pnp_rom, 1, sizeof(dev->pnp_rom), fp) != sizeof(dev->pnp_rom)) {
+        fclose(fp);
+        return 0;
+    }
+    fclose(fp);
+    /* Walk real resource items, including 16-bit large-item lengths. */
+    unsigned pos = 9;
+    while (pos < sizeof(dev->pnp_rom)) {
+        unsigned tag = dev->pnp_rom[pos++];
+        unsigned len;
+        if (tag & 0x80) {
+            if (pos + 2 > sizeof(dev->pnp_rom))
+                return 0;
+            len = dev->pnp_rom[pos] | (dev->pnp_rom[pos + 1] << 8);
+            pos += 2;
+        } else
+            len = tag & 7;
+        if (len > sizeof(dev->pnp_rom) - pos)
+            return 0;
+        pos += len;
+        if (!(tag & 0x80) && (tag >> 3) == 15) {
+            dev->pnp_size = pos;
+            break;
+        }
+    }
+    if (!dev->pnp_size)
+        return 0;
+    dev->pnp_card = isapnp_add_card(dev->pnp_rom, dev->pnp_size, pc98_118_pnp_config, NULL, NULL, NULL, dev);
     return dev->pnp_card != NULL;
 }
 
@@ -1016,7 +1039,7 @@ pc98_118_init(UNUSED(const device_t *info))
     pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
 
     if (dev->pnp && !pc98_118_pnp_init(dev)) {
-        pclog("[PC98] 118: unable to register the Plug and Play card\n");
+        pclog("[PC98] 118: Plug and Play needs the complete 118_E316.BIN ROM\n");
         sound_source_remove(dev->src_pcm);
         sound_source_remove(dev->src_fm);
         pc98_118_codec_stop(dev);

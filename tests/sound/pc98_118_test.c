@@ -379,29 +379,42 @@ FILE *rom_fopen(const char *name, char *mode)
     if (external_rom) return fopen(external_rom, mode);
     FILE *fp = tmpfile();
     if (!fp) return NULL;
-    /* Synthetic resource facts, no manufacturer ROM contents. */
+    /* Self-contained resource fixture matching the observed page layout.
+     * For the actual board ROM, pass its path as argv[1]. */
+    static const char board_name[18] = "NEC 118 test board";
+    static const uint8_t offsets[8] = { 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68 };
+    static const uint16_t pages[8] = { 0x4000, 0x5000, 0x8000, 0x9000, 0xc000, 0xd000, 0xe000, 0xf000 };
+    static const uint8_t io_payload[4][7] = {
+        { 0x01, 0x00, 0x20, 0xf0, 0xff, 0x10, 0x08 },
+        { 0x01, 0x00, 0x10, 0xe0, 0x1f, 0x10, 0x10 },
+        { 0x01, 0x00, 0x20, 0xf0, 0xff, 0x10, 0x02 },
+        { 0x01, 0x00, 0x00, 0xe0, 0x0f, 0x10, 0x10 },
+    };
     for (unsigned page = 0; page < 8; page++) {
-        uint8_t data[256] = { 0xb8, 0xa3, 0x81, 0x61, 0xff, 0xff, 0xff, 0xff, 0 };
-        data[3] += page;
+        uint8_t data[256] = { 0xb8, 0xa3, 0x81, offsets[page], 0xff, 0xff, 0xff, 0xff, 0 };
         unsigned n = 9;
-        data[n++] = 0x15;
-        memcpy(data + n, data, 4); n += 4; data[n++] = 2;
-        unsigned group = page < 2 ? 1 : page < 4 ? 3 : 5;
-        unsigned count = group == 1 ? 2 : group == 3 ? 3 : 8;
-        for (unsigned i = 0; i < count; i++) {
-            uint8_t io[] = { 0x47, 1, 0, 0x20, 0xf0, 0xff, 0x10, 8 };
-            io[7] = i == 1 || i == 7 ? 16 : i >= 3 ? 2 : 8;
-            memcpy(data + n, io, sizeof(io)); n += sizeof(io);
+        const uint8_t prefix[] = { 0x0a, 0x10, 0x10, 0x82, 0x12, 0x00 };
+        memcpy(data + n, prefix, sizeof(prefix)); n += sizeof(prefix);
+        memcpy(data + n, board_name, sizeof(board_name)); n += sizeof(board_name);
+        data[n++] = 0x15; memcpy(data + n, data, 5); n += 5;
+        #define TEST_IO(k) do { data[n++] = 0x47; memcpy(data + n, io_payload[(k)], 7); n += 7; } while (0)
+        TEST_IO(0); TEST_IO(1);
+        if (offsets[page] >= 0x63) TEST_IO(0);
+        if (offsets[page] >= 0x65) { TEST_IO(2); TEST_IO(2); TEST_IO(2); TEST_IO(2); TEST_IO(3); }
+        #undef TEST_IO
+        if (offsets[page] == 0x62 || offsets[page] >= 0x63) {
+            data[n++] = 0x23; data[n++] = 0x68; data[n++] = 0x34; data[n++] = 0x01;
         }
-        if (group != 1) { data[n++] = 0x23; data[n++] = 0x68; data[n++] = 0x34; data[n++] = 1; }
-        if (page & 1) { data[n++] = 0x23; data[n++] = 0x68; data[n++] = 0x34; data[n++] = 1; }
-        if (group == 5) {
-            data[n++] = 0x2a; data[n++] = 9; data[n++] = 0;
-            if (page < 6) { data[n++] = 0x2a; data[n++] = 9; data[n++] = 0; }
+        if (offsets[page] == 0x64 || offsets[page] == 0x66 || offsets[page] == 0x68) {
+            data[n++] = 0x23; data[n++] = 0x68; data[n++] = 0x34; data[n++] = 0x01;
+        }
+        if (offsets[page] >= 0x65) {
+            data[n++] = 0x2a; data[n++] = 0x09; data[n++] = 0x00;
+            if (offsets[page] <= 0x66) { data[n++] = 0x2a; data[n++] = 0x09; data[n++] = 0x00; }
         }
         data[n++] = 0x79; data[n++] = 0;
-        unsigned offsets[] = { 0x4000, 0x5000, 0x8000, 0x9000, 0xc000, 0xd000, 0xe000, 0xf000 };
-        fseek(fp, offsets[page], SEEK_SET); fwrite(data, 1, sizeof(data), fp);
+        CHECK(n == (offsets[page] == 0x61 ? 57 : offsets[page] == 0x62 ? 61 : offsets[page] == 0x63 ? 69 : offsets[page] == 0x64 ? 73 : offsets[page] == 0x65 ? 115 : offsets[page] == 0x66 ? 119 : offsets[page] == 0x67 ? 112 : 116));
+        fseek(fp, pages[page], SEEK_SET); fwrite(data, 1, sizeof(data), fp);
     }
     rewind(fp);
     return fp;
@@ -660,115 +673,172 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
 {
     static const int fm_irq_by_code[4] = { 12, 13, 10, 3 };
     static const int irq_from_encoding[4] = { 3, 13, 10, 12 };
+    static const uint8_t page_modes[8] = { 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68 };
+    static const uint16_t pages[8] = { 0x4000, 0x5000, 0x8000, 0x9000, 0xc000, 0xd000, 0xe000, 0xf000 };
+    static const uint8_t io_count[8] = { 2, 2, 3, 3, 8, 8, 8, 8 };
+    static const uint8_t irq_count[8] = { 0, 1, 1, 2, 1, 2, 1, 2 };
+    static const uint8_t dma_count[8] = { 0, 0, 0, 0, 2, 2, 1, 1 };
+    static const uint8_t sizes[8] = { 57, 61, 69, 73, 115, 119, 112, 116 };
+    CHECK(group == 1 || group == 3 || group == 5);
+    CHECK(channels == 1 || channels == 2);
+    CHECK(midi_enabled < 2 && fm_code < 4);
     config_rom = 0;
     config_pnp = 1;
     config_group = group;
     config_dma_channels = channels;
     config_midi_irq = midi_enabled;
     config_fm_code = fm_code;
+    config_shared86 = 0;
     const unsigned expected_fm = fm_irq_by_code[fm_code & 3];
+    const unsigned expected_page = (group == 1 ? 0 : group == 3 ? 2 : channels == 2 ? 4 : 6) + midi_enabled;
+    const unsigned mode = page_modes[expected_page];
+    const unsigned ios = io_count[expected_page];
+    const unsigned irqs = irq_count[expected_page];
+    const unsigned dmas = dma_count[expected_page];
+
     pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
-    CHECK(dev && dev->pnp_card);
+    CHECK(dev && dev->pnp_card && !dev->active);
     if (!dev) return;
     isapnp_card_t *card = dev->pnp_card;
     isapnp_device_t *ld = card->first_ld;
     CHECK(ld && !ld->next && ld->number == 0);
-    CHECK(!ports[0x188].priv && !ports[0x1488].priv && !ports[0xf44].priv);
+    CHECK(dev->irq == (int) expected_fm && dev->initial_irq == (int) expected_fm);
+    CHECK(memcmp(dev->pnp_rom, "\xb8\xa3\x81", 3) == 0 && dev->pnp_rom[3] == mode);
+    CHECK(dev->pnp_size == sizes[expected_page] && card->rom_size == sizes[expected_page]);
+    CHECK(card->enable);
+    CHECK(!ports[0x188].priv && !ports[0x0288].priv && !ports[0x1488].priv && !ports[0xf44].priv);
     CHECK(ports[0x259].write && ports[0xa59].write);
     CHECK(!ports[0x279].write && !ports[0xa79].write);
-    CHECK(ld->io_16bit == 0xff && ld->irq_types == 0x11);
-    CHECK(ld->io_len[0] == 8 && ld->io_len[1] == 16 && ld->io_len[2] == 8);
-    CHECK(ld->io_len[3] == 1 && ld->io_len[4] == 1 && ld->io_len[5] == 0);
-    CHECK(ld->io_len[6] == 0 && ld->io_len[7] == 16);
-    CHECK(isapnp_read_reg(card, 0, 0x71) == 2 && isapnp_read_reg(card, 0, 0x73) == 2);
-    CHECK(isapnp_read_reg(card, 0, 0x75) == 4);
+    CHECK(ld->io_16bit == (uint32_t) ((1u << ios) - 1));
+    CHECK(ld->irq_types == (irqs == 0 ? 0 : irqs == 1 ? 0x01 : 0x11));
+    CHECK(ld->io_len[0] == 8 && ld->io_len[1] == 16);
+    if (ios >= 3) CHECK(ld->io_len[2] == 8);
+    if (ios == 8) {
+        for (unsigned i = 3; i <= 6; i++) CHECK(ld->io_len[i] == 2);
+        CHECK(ld->io_len[7] == 16);
+    }
+    CHECK(isapnp_read_reg(card, 0, 0x30) == 0);
+    CHECK(isapnp_read_reg(card, 0, 0x71) == (irqs >= 1 ? 2 : 0));
+    CHECK(isapnp_read_reg(card, 0, 0x73) == (irqs == 2 ? 2 : 0));
+    CHECK(isapnp_read_reg(card, 0, 0x74) == 4 && isapnp_read_reg(card, 0, 0x75) == 4);
+
+    /* Select the ROM page through the real ISA PnP isolation protocol. */
     for (unsigned i = 0; i < 32; i++) outb(0x259, isapnp_init_key[i]);
     pnp_write(0, 0x80); pnp_write(3, 0);
     outb(0x259, 1);
     uint8_t header[9] = { 0 };
     for (unsigned bit = 0; bit < 72; bit++) {
         uint8_t lo = inb(0x203), hi = inb(0x203);
-        if (lo == 0x55 && hi == 0xaa) header[bit >> 3] |= 1 << (bit & 7);
+        if (lo == 0x55 && hi == 0xaa) header[bit >> 3] |= (uint8_t) (1 << (bit & 7));
         else CHECK(lo == 0xff && hi == 0xff);
     }
-    static const uint8_t id[4] = { 0xb8, 0xa3, 0x81, 0x68 };
-    CHECK(!memcmp(header, id, 4));
-    CHECK(!memcmp(header, card->rom, 9));
+    CHECK(!memcmp(header, dev->pnp_rom, 9) && header[3] == mode);
     pnp_write(6, 1);
     outb(0x259, 4);
-    unsigned rom_size = card->rom_size;
-    CHECK(rom_size > 9 && rom_size <= sizeof(dev->pnp_rom));
-    unsigned checksum = 0;
-    for (unsigned i = 9; i < rom_size; i++) {
-        uint8_t value = inb(0x203);
-        CHECK(value == card->rom[i]);
-        checksum += value;
+    uint8_t sum = 0;
+    for (unsigned i = 9; i < dev->pnp_size; i++) {
+        uint8_t b = inb(0x203);
+        CHECK(b == dev->pnp_rom[i]);
+        sum += b;
     }
-    CHECK(card->rom[rom_size - 2] == 0x79 && (checksum & 0xff) == 0);
+    CHECK(sum == 0);
     pnp_write(7, 0);
 
-    /* Both choices exercised by PNP118 for each configurable window.
-     * Slots 5/6 are not addressed by that tool and have no fake I/O. */
-    int alt = group == 1 || channels == 2 || !midi_enabled;
-    uint16_t io[8] = { alt ? 0x0580 : 0x0480, alt ? 0x1580 : 0x1480,
-                       alt ? 0x0288 : 0x0188, alt ? 0xa460 : 0x0184,
-                       0x0186, 0, 0, alt ? 0x0f50 : 0x0f40 };
-    static const unsigned slots[] = { 0, 1, 2, 3, 4, 7 };
-    for (unsigned n = 0; n < sizeof(slots) / sizeof(slots[0]); n++) {
-        unsigned slot = slots[n];
-        pnp_write(0x60 + 2 * slot, io[slot] >> 8);
-        pnp_write(0x61 + 2 * slot, io[slot]);
-        CHECK(isapnp_read_reg(card, 0, 0x60 + 2 * slot) == (io[slot] >> 8));
-        CHECK(isapnp_read_reg(card, 0, 0x61 + 2 * slot) == (io[slot] & 0xff));
+    /* Legal, relocated resources following the choices exercised by PNP118. */
+    uint16_t io[8] = { 0x0580, 0x1580, 0x0288, 0x0184, 0x0186, 0x2410, 0x2420, 0x0f50 };
+    for (unsigned i = 0; i < ios; i++) {
+        pnp_write(0x60 + 2 * i, io[i] >> 8);
+        pnp_write(0x61 + 2 * i, io[i]);
     }
-    unsigned dmach = channels == 1 ? 3u : group == 3 ? 0u : group == 1 ? 1u : 3u;
-    pnp_write(0x70, 10); pnp_write(0x71, 2); /* PNP118 MIDI-present setting */
-    pnp_write(0x72, 12); pnp_write(0x73, 2); /* first guess on CS4232 side */
-    pnp_write(0x74, dmach);
+    unsigned expected_codec_irq = 0;
+    if (irqs >= 1) {
+        unsigned irq0 = midi_enabled ? 10 : 12;
+        pnp_write(0x70, irq0); pnp_write(0x71, 2);
+        if (!midi_enabled) expected_codec_irq = irq0;
+    }
+    if (irqs == 2) {
+        pnp_write(0x72, 12); pnp_write(0x73, 2);
+        expected_codec_irq = 12;
+    }
+    const unsigned dma0 = (fm_code & 1) ? 0 : 3;
+    const unsigned dma1 = dma0 ? 0 : 3;
+    if (dmas >= 1) pnp_write(0x74, dma0);
+    if (dmas == 2) pnp_write(0x75, dma1);
+    pnp_write(7, 0); /* PNP118 selects LDN 0 before activation. */
     pnp_write(0x30, 1);
-    CHECK(dev->active && dev->irq == (int) expected_fm);
-    CHECK(dev->midi_irq == 10 && dev->ad1848.irq == 12);
-    CHECK(dev->ad1848.dma == (int) dmach && dev->ad1848.dma2 == (int) dmach);
-    CHECK(dev->adrs == pc98_118_adrs_value(12, dmach));
-    CHECK(ports[io[0] + 5].priv && ports[io[0] + 6].priv);
-    CHECK(ports[io[1] + 8].priv && ports[io[1] + 9].priv);
-    CHECK(ports[io[1] + 12].priv && ports[io[1] + 13].priv);
-    CHECK(ports[io[1] + 14].priv && ports[io[1] + 15].priv);
-    CHECK(ports[io[2]].priv && ports[io[2] + 7].priv && ports[io[3]].priv);
-    CHECK(!ports[io[4]].priv); /* PnP checker window, not the legacy latch */
-    CHECK(ports[io[7]].priv && ports[io[7] + 3].priv && ports[io[7] + 4].priv);
-    CHECK(ports[io[7] + 7].priv && ports[io[7] + 8].priv && ports[io[7] + 9].priv);
-    CHECK(ports[io[7] + 10].priv && ports[io[7] + 11].priv);
-    /* The legacy window is live only when the guest chose its own 1480h. */
-    CHECK((io[1] == 0x1480) ? (ports[0x148e].priv && ports[0x148e].write)
-                            : !ports[0x148e].priv);
-    CHECK(!ports[0x0c24].priv);
 
-    /* The physical FM jumper answers the OPN3 IRQ query. PNP118 then makes
-     * the CS4232 IRQ follow it (IRQ13 falls back to 12). */
-    outb(io[2], 0x0e);
-    unsigned reported = irq_from_encoding[(inb(io[2] + 2) >> 6) & 3];
-    CHECK(reported == expected_fm);
-    unsigned expected_pcm = reported == 13 ? 12 : reported;
-    if (expected_pcm != 12) {
-        pnp_write(0x30, 0);
-        CHECK(!dev->active);
-        pnp_write(0x72, expected_pcm); pnp_write(0x73, 2);
-        pnp_write(0x30, 1);
-        CHECK(dev->active);
+    CHECK(dev->active);
+    CHECK(dev->irq == (group == 1 ? 0 : (int) expected_fm));
+    CHECK(dev->midi_irq == (midi_enabled ? 10 : 0));
+    CHECK(dev->midi_irq_sel == 0);
+    CHECK(dev->ad1848.irq == (int) expected_codec_irq);
+    CHECK(isapnp_read_reg(card, 0, 0x30) == 1);
+    CHECK(isapnp_read_reg(card, 0, 0x70) == (midi_enabled ? 10 : (irqs ? 12 : 0)));
+    CHECK(isapnp_read_reg(card, 0, 0x74) == (dmas ? dma0 : 4));
+    CHECK(isapnp_read_reg(card, 0, 0x75) == (dmas == 2 ? dma1 : 4));
+    if (group == 5) {
+        ad1848_t *codec = &dev->ad1848;
+        CHECK(codec->dma == (int) dma0);
+        CHECK(codec->dma2 == (int) (dmas == 2 ? dma1 : dma0));
+        CHECK(dev->adrs == pc98_118_adrs_value(expected_codec_irq, dma0));
     }
-    CHECK(dev->ad1848.irq == (int) expected_pcm && dev->irq == (int) expected_fm);
-    CHECK(dev->adrs == pc98_118_adrs_value(expected_pcm, dmach));
-    CHECK(isapnp_read_reg(card, 0, 0x70) == 10 && isapnp_read_reg(card, 0, 0x72) == expected_pcm);
 
-    /* PNP118 reads SoundID and sets bit 0. PnP mode exposes all sections
-     * even when the host is a group 1 or group 3 machine. */
-    CHECK(inb(io[3]) == 0x80);
-    outb(io[3], (inb(io[3]) & 0xf0) | 1);
-    CHECK(inb(io[3]) == 0x81);
-    /* OPN3 readback of register 0Eh above already exercises the relocated
-     * address/data ports. Most OPN writes are not readable registers. */
+    /* Window 0/1 carry the relocated firmware/OPL/MIDI/control handlers. */
+    CHECK(ports[io[0] + 5].priv && ports[io[0] + 5].write && ports[io[0] + 6].priv);
+    CHECK(ports[io[1] + 8].priv && ports[io[1] + 8].write && ports[io[1] + 11].priv);
+    CHECK(ports[io[1] + 12].priv && ports[io[1] + 12].write && ports[io[1] + 13].priv);
+    CHECK(ports[io[1] + 14].priv && ports[io[1] + 14].write && ports[io[1] + 15].priv);
+    CHECK(!ports[0x148e].priv && !ports[0x1488].priv && !ports[0xf44].priv);
+    outb(io[1] + 14, 0);
+    CHECK(inb(io[1] + 14) == 0 && inb(io[1] + 15) == 0xf1);
+    CHECK(!(inb(io[1] + 15) & 2));
+    CHECK(!!ports[io[2]].priv == (ios >= 3));
+    if (ios >= 3) CHECK(ports[io[2]].write && ports[io[2] + 7].priv);
 
+    /* Full modes have the separate SoundID, WSS and FIFO/mixer windows.
+     * The three legacy relocation slots are present in the real ROM but
+     * PNP118 documents their old C24h/C2Bh/C2Dh functions as disabled in
+     * PnP mode; they must not alias the legacy control of this model. */
+    CHECK(!ports[io[4]].priv && !ports[io[5]].priv && !ports[io[6]].priv);
+    CHECK(!!ports[io[3]].priv == (ios == 8));
+    CHECK(!!ports[io[7]].priv == (ios == 8) && !!ports[io[7] + 4].priv == (ios == 8));
+    if (ios == 8) {
+        CHECK(ports[io[7]].write && ports[io[7] + 3].priv && ports[io[7] + 4].write);
+        CHECK(ports[io[7] + 7].priv && ports[io[7] + 8].priv && ports[io[7] + 8].write);
+        CHECK(ports[io[7] + 10].priv && ports[io[7] + 10].write && ports[io[7] + 11].priv);
+        CHECK(!ports[0xc24].priv && !ports[0xc2b].priv && !ports[0xc2d].priv);
+        CHECK(inb(io[3]) == 0x80);
+        outb(io[3], (uint8_t) ((inb(io[3]) & 0xf0) | 1));
+        CHECK(inb(io[3]) == 0x81);
+    }
+
+    if (ios >= 3) {
+        /* PNP118 reads the FM jumper through OPN3 and makes the CS4232
+         * interrupt follow it. IRQ13 is not usable by the CS4232 here. */
+        outb(io[2], 0x0e);
+        unsigned reported = irq_from_encoding[(inb(io[2] + 2) >> 6) & 3];
+        CHECK(reported == expected_fm);
+        unsigned expected_pcm = reported == 13 ? 12 : reported;
+        if (midi_enabled && irqs == 2 && expected_pcm != 12) {
+            pnp_write(0x30, 0);
+            CHECK(!dev->active);
+            pnp_write(0x72, expected_pcm); pnp_write(0x73, 2);
+            pnp_write(0x30, 1);
+            CHECK(dev->active);
+            expected_codec_irq = expected_pcm;
+        }
+        CHECK(dev->irq == (int) expected_fm);
+        CHECK(dev->ad1848.irq == (int) expected_codec_irq);
+        CHECK(isapnp_read_reg(card, 0, 0x72) == (midi_enabled && irqs == 2 ? expected_pcm : (irqs == 2 ? 12 : 0)));
+        if (group == 5) {
+            CHECK(isapnp_read_reg(card, 0, 0x70) == (midi_enabled ? 10 : 12));
+            CHECK(dev->adrs == pc98_118_adrs_value(expected_codec_irq, dma0));
+            if (irqs == 2) CHECK(dev->ad1848.irq == (midi_enabled ? (int) expected_pcm : 12));
+            else CHECK(dev->ad1848.irq == (int) expected_codec_irq);
+        }
+    } else CHECK(!ports[io[2]].priv);
+
+    /* MIDI has its own assigned IRQ on the MIDI-enabled pages. */
     uint8_t msg[] = { 0x90, 60, 100 };
     MPU401_InputMsg(dev->mpu, msg, sizeof(msg));
     if (midi_enabled) CHECK(irq_lines & (1u << 10));
@@ -776,37 +846,50 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
     CHECK(inb(io[1] + 12) == 0x90 && inb(io[1] + 12) == 60 && inb(io[1] + 12) == 100);
     CHECK(!(irq_lines & (1u << 10)));
 
+    /* Downloaded firmware stays in the relocated RAM window. */
     uint16_t fw = io[0] + 5;
     outb(fw, 0xaa); outb(fw, 0x60); outb(fw, 0x20); outb(fw, 0x42);
     outb(fw + 1, 0);
     outb(fw, 0xaa); outb(fw, 0x60); outb(fw, 0x20);
     CHECK(inb(fw) == 0x42);
 
-    /* WSS register I/O, FIFO, and mixer all follow resource slot 7. */
-    uint16_t ad1848_base = io[7] + 4;
-    outb(ad1848_base, 0x48); outb(ad1848_base + 1, 0);
-    outb(ad1848_base, 9); outb(ad1848_base + 1, 1);
-    unsigned reads = dma_reads;
-    advance(2000);
-    CHECK(dma_reads > reads);
+    if (ios == 8) {
+        /* The moved CS4232 plays, stops on deactivation and resumes. */
+        uint16_t adbase = io[7] + 4;
+        outb(adbase, 0x48); outb(adbase + 1, 0);
+        outb(adbase, 9); outb(adbase + 1, 1);
+        unsigned reads = dma_reads;
+        advance(2000);
+        CHECK(dma_reads > reads && dev->ad1848.enable);
+        pnp_write(0x30, 0);
+        CHECK(!dev->active && !dev->ad1848.enable);
+        reads = dma_reads;
+        advance(2000);
+        CHECK(dma_reads == reads);
+        pnp_write(0x30, 1);
+        advance(2000);
+        CHECK(dev->active && dma_reads > reads && dev->ad1848.enable);
+    }
+
     pnp_write(0x30, 0);
-    reads = dma_reads;
-    advance(2000);
-    CHECK(dma_reads == reads && !dev->ad1848.enable);
-    pnp_write(0x30, 1);
-    advance(2000);
-    CHECK(dma_reads > reads && dev->ad1848.enable);
-    pnp_write(0x30, 0);
-    CHECK(!dev->active && !ports[fw].priv && !ports[io[1] + 14].priv && !ports[io[2]].priv);
-    CHECK(!ports[io[3]].priv && !ports[ad1848_base].priv && !ports[io[7] + 8].priv);
-    CHECK(!ports[io[7] + 10].priv);
+    CHECK(!dev->active);
+    for (unsigned i = 0; i < ios; i++)
+        if (io_count[expected_page] == 8 || i != 5)
+            CHECK(!ports[io[i]].priv);
+    CHECK(!ports[fw].priv && !ports[io[1] + 8].priv && !ports[io[1] + 14].priv);
+    if (ios >= 3) CHECK(!ports[io[2]].priv);
+    if (ios == 8) CHECK(!ports[io[3]].priv && !ports[io[7] + 4].priv && !ports[io[7] + 8].priv && !ports[io[7] + 10].priv);
+
+    /* Board reset powers up the logical device inactive with clean IRQ lines. */
     pc98_118_device.reset(dev);
-    CHECK(!dev->active && !ports[fw].priv && !ports[io[1] + 14].priv && !ports[io[2]].priv);
+    CHECK(!dev->active && !ports[fw].priv && !ports[io[1] + 14].priv);
     CHECK(isapnp_read_reg(card, 0, 0x30) == 0 && isapnp_read_reg(card, 0, 0x70) == 0);
-    CHECK(dev->ad1848.irq == 0 && dev->irq == (int) expected_fm);
-    pc98_opn_write(dev->opn, 0, 0x0e);
-    unsigned after_reset = irq_from_encoding[(pc98_opn_read(dev->opn, 1) >> 6) & 3];
-    CHECK(after_reset == expected_fm);
+    CHECK(dev->ad1848.irq == 0 && dev->irq == (group == 1 ? 0 : (int) expected_fm));
+    if (ios >= 3) {
+        pc98_opn_write(dev->opn, 0, 0x0e);
+        unsigned after_reset = irq_from_encoding[(pc98_opn_read(dev->opn, 1) >> 6) & 3];
+        CHECK(after_reset == expected_fm);
+    }
     pc98_118_device.close(dev);
     isapnp_close(pnp_host); pnp_host = NULL;
     CHECK(!ports[0x259].priv && !ports[0xa59].priv && !ports[0x203].priv);
@@ -814,7 +897,7 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
     for (unsigned p = 0; p < 65536; p++)
         if (ports[p].priv) { CHECK(0); break; }
     config_pnp = 0; config_group = 5; config_fm_code = 0;
-    config_midi_irq = 1;
+    config_midi_irq = 1; config_dma_channels = 1;
 }
 
 static void test_capture_mixer(void)
@@ -885,14 +968,13 @@ static void test_capture_mixer(void)
     CHECK(ports[0xf44].priv && !ports[0xf64].priv);
     pc98_118_device.close(dev);
 
-    /* A missing manufacturer option ROM no longer prevents PnP startup. */
-    config_pnp = 1; config_rom = 0;
-    dev = pc98_118_device.init(&pc98_118_device);
-    CHECK(dev && dev->pnp_card && !dev->has_rom);
-    if (dev) pc98_118_device.close(dev);
-    isapnp_close(pnp_host); pnp_host = NULL;
+    /* PnP now reads its resource pages from the manufacturer ROM. */
+    config_pnp = missing_rom = 1;
+    CHECK(pc98_118_device.init(&pc98_118_device) == NULL);
+    /* init fails before card registration; pnp_host is NULL and owns nothing. */
+    CHECK(pnp_host == NULL);
     CHECK(!capture_handler && !active_count && !irq_lines && !input_attached);
-    config_pnp = 0;
+    missing_rom = config_pnp = 0;
 }
 
 static void test_host_groups(void)
@@ -1002,7 +1084,7 @@ int main(int argc, char **argv)
     test_118(0);
     test_118(1);
     for (unsigned group = 1; group <= 5; group += 2)
-        for (unsigned channels = 0; channels < 2; channels++)
+        for (unsigned channels = 1; channels <= 2; channels++)
             for (unsigned midi = 0; midi < 2; midi++)
                 test_pnp(group, channels, midi, (group + channels + 3 * midi) & 3);
     test_capture_mixer();
