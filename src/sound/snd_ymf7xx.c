@@ -2490,7 +2490,7 @@ static const device_config_t ymf7xx_config[] = {
     },
     {
         .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on (no DOS driver needed)",
+        .description    = "Enable legacy audio at power-on",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2501,7 +2501,7 @@ static const device_config_t ymf7xx_config[] = {
     },
     {
         .name           = "sblink",
-        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .description    = "Connect SB-Link cable with supported boards",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -2538,7 +2538,7 @@ static const device_config_t ymf7xx_spdif_config[] = {
     },
     {
         .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on (no DOS driver needed)",
+        .description    = "Enable legacy audio at power-on",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2549,7 +2549,7 @@ static const device_config_t ymf7xx_spdif_config[] = {
     },
     {
         .name           = "sblink",
-        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .description    = "Connect SB-Link cable with supported boards",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -2560,7 +2560,7 @@ static const device_config_t ymf7xx_spdif_config[] = {
     },
     {
         .name           = "spdif_listen",
-        .description    = "Listen to the S/PDIF output instead of the analog output",
+        .description    = "Listen to S/PDIF output instead of the analog output",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2597,7 +2597,7 @@ static const device_config_t ymf7xx_spdif_in_config[] = {
     },
     {
         .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on (no DOS driver needed)",
+        .description    = "Enable legacy audio at power-on",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2608,7 +2608,7 @@ static const device_config_t ymf7xx_spdif_in_config[] = {
     },
     {
         .name           = "sblink",
-        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .description    = "Connect SB-Link cable with supported boards",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -2619,7 +2619,7 @@ static const device_config_t ymf7xx_spdif_in_config[] = {
     },
     {
         .name           = "spdif_listen",
-        .description    = "Listen to the S/PDIF output instead of the analog output",
+        .description    = "Listen to S/PDIF output instead of the analog output",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2630,7 +2630,7 @@ static const device_config_t ymf7xx_spdif_in_config[] = {
     },
     {
         .name           = "spdif_in_host",
-        .description    = "Connect the host's audio input to the S/PDIF input",
+        .description    = "Connect host audio input to S/PDIF input",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2648,7 +2648,7 @@ static const device_config_t ymf7xx_board_config[] = {
   // clang-format off
     {
         .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on (no DOS driver needed)",
+        .description    = "Enable legacy audio at power-on",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2659,7 +2659,7 @@ static const device_config_t ymf7xx_board_config[] = {
     },
     {
         .name           = "sblink",
-        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .description    = "Connect SB-Link cable with supported boards",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -2677,7 +2677,7 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
   // clang-format off
     {
         .name           = "legacy_preset",
-        .description    = "Enable legacy audio at power-on (no DOS driver needed)",
+        .description    = "Enable legacy audio at power-on",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2688,7 +2688,7 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
     },
     {
         .name           = "sblink",
-        .description    = "SB-Link cable connected (needs a board with an SB-Link header)",
+        .description    = "Connect SB-Link cable with supported boards",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -2699,7 +2699,7 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
     },
     {
         .name           = "spdif_listen",
-        .description    = "Listen to the S/PDIF output instead of the analog output",
+        .description    = "Listen to S/PDIF output instead of the analog output",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -2710,7 +2710,7 @@ static const device_config_t ymf7xx_board_spdif_in_config[] = {
     },
     {
         .name           = "spdif_in_host",
-        .description    = "Connect the host's audio input to the S/PDIF input",
+        .description    = "Connect host audio input to S/PDIF input",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
