@@ -2850,11 +2850,24 @@ s3_virge_mmio_write_w(uint32_t addr, uint16_t val, void *priv)
     }
 }
 
+/* Signed register field of the given width in the low bits of val. */
+static int
+s3_virge_sfield(uint32_t val, int bits)
+{
+    const uint32_t sign = 1u << (bits - 1);
+
+    return (int) ((val & ((sign << 1) - 1)) ^ sign) - (int) sign;
+}
+
 static void
 s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
 {
     virge_t *virge = (virge_t *) priv;
     svga_t  *svga  = &virge->svga;
+    /* The ViRGE/VX scaling fields are one bit wider than the ViRGE's, GX2's and MX's (DB025 vs DB019 and the GX2/MX
+       books), except K2 vertical: DB025 gives it 13 bits, but a real VX ignores bit 12 and S3's Windows 98 driver writes
+       it as a 12-bit value. */
+    const int wide = (virge->chip == S3_VIRGEVX);
 
     if ((addr & 0xfffc) < 0x8000)
         s3_virge_queue(virge, addr, val, FIFO_WRITE_DWORD);
@@ -2872,9 +2885,7 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 break;
             case 0x8190:
                 virge->streams.sec_ctrl              = val;
-                virge->streams.dda_horiz_accumulator = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.dda_horiz_accumulator |= ~0x7ff;
+                virge->streams.dda_horiz_accumulator = s3_virge_sfield(val, wide ? 13 : 12);
 
                 virge->streams.sdif = (val >> 24) & 7;
                 break;
@@ -2883,13 +2894,8 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 break;
             case 0x8198:
                 virge->streams.sec_filter     = val;
-                virge->streams.k1_horiz_scale = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.k1_horiz_scale |= ~0x7ff;
-
-                virge->streams.k2_horiz_scale = (val >> 16) & 0x3ff;
-                if ((val >> 16) & 0x400)
-                    virge->streams.k2_horiz_scale |= ~0x3ff;
+                virge->streams.k1_horiz_scale = s3_virge_sfield(val, wide ? 12 : 11);
+                virge->streams.k2_horiz_scale = s3_virge_sfield(val >> 16, wide ? 12 : 11);
 
                 svga_recalctimings(svga);
                 svga->fullchange = svga->monitor->mon_changeframecount;
@@ -2953,19 +2959,13 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 virge->streams.overlay_ctrl = val;
                 break;
             case 0x81e0:
-                virge->streams.k1_vert_scale = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.k1_vert_scale |= ~0x7ff;
+                virge->streams.k1_vert_scale = s3_virge_sfield(val, wide ? 12 : 11);
                 break;
             case 0x81e4:
-                virge->streams.k2_vert_scale = val & 0x3ff;
-                if (val & 0x400)
-                    virge->streams.k2_vert_scale |= ~0x3ff;
+                virge->streams.k2_vert_scale = s3_virge_sfield(val, wide ? 12 : 11);
                 break;
             case 0x81e8:
-                virge->streams.dda_vert_accumulator = val & 0x7ff;
-                if (val & 0x800)
-                    virge->streams.dda_vert_accumulator |= ~0x7ff;
+                virge->streams.dda_vert_accumulator = s3_virge_sfield(val, wide ? 13 : 12);
 
                 svga_recalctimings(svga);
                 svga->fullchange = svga->monitor->mon_changeframecount;
