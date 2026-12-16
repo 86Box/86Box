@@ -5358,12 +5358,8 @@ pc98_mb_init(const device_t *info)
      * mouse. A disabled slot leaves its channel with nothing attached. */
     const device_t *serial_board = (serial_board_type > 0 && serial_board_type < serial_board_get_ndev())
                                        ? serial_board_get_device(serial_board_type) : NULL;
-    if ((serial_board == &pc9861k_device) && device_is_valid(serial_board, machine)) {
-        const uint32_t board = PC9861K_CFG(0, machine_get_config_int("pc9861k_ch2_irq"), machine_get_config_int("pc9861k_ch2_baud")) |
-                               PC9861K_CFG(1, machine_get_config_int("pc9861k_ch3_irq"), machine_get_config_int("pc9861k_ch3_baud"));
-
-        device_add_params(&pc9861k_device, (void *) (uintptr_t) board);
-    }
+    if ((serial_board == &pc9861k_device) && device_is_valid(serial_board, machine))
+        device_add(&pc9861k_device);
 
     /* The PC-9821Xe10's 2nd CCU, on the COM4 slot: a 16550 at 238h-23Fh on
      * INT1 (IRQ 5).  Its ITF programs that UART (F800:42BB: LCR 80h, divisor

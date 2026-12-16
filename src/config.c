@@ -1599,9 +1599,32 @@ load_ports(void)
 
     /* PC-98 configurations from before the Serial Board option fitted the
        PC-9861K whenever COM2 or COM3 was enabled. */
-    if (!has_serial_board && machine_has_bus(machine, MACHINE_PC98) &&
-        (com_ports[1].enabled || com_ports[2].enabled))
-        serial_board_type = serial_board_get_from_internal_name("pc9861k");
+    if (machine_has_bus(machine, MACHINE_PC98)) {
+        const device_t *machine_dev = machine_get_device(machine);
+
+        if (!has_serial_board && (com_ports[1].enabled || com_ports[2].enabled))
+            serial_board_type = serial_board_get_from_internal_name("pc9861k");
+
+        if (machine_dev != NULL) {
+            static const char *const old_keys[] = {
+                "pc9861k_ch2_irq", "pc9861k_ch2_baud",
+                "pc9861k_ch3_irq", "pc9861k_ch3_baud"
+            };
+            static const char *const new_keys[] = {
+                "ch2_irq", "ch2_baud", "ch3_irq", "ch3_baud"
+            };
+
+            for (int i = 0; i < 4; i++) {
+                const int val = config_get_int((char *) machine_dev->name, (char *) old_keys[i], -1);
+
+                if (val >= 0) {
+                    if (config_get_string((char *) pc9861k_device.name, (char *) new_keys[i], NULL) == NULL)
+                        config_set_int((char *) pc9861k_device.name, (char *) new_keys[i], val);
+                    config_delete_var((char *) machine_dev->name, (char *) old_keys[i]);
+                }
+            }
+        }
+    }
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
         sprintf(temp, "lpt%d_enabled", c + 1);
