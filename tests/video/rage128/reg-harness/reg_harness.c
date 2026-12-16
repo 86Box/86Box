@@ -34023,6 +34023,37 @@ vectors_set_mode_24bpp(rage128_t *dev)
         }
     }
 
+    /* The stretch packets latch their source clip dword through the same
+       header parser: a source-clip-only GMC (bit 2), then right 5,
+       bottom 6. Flag set: right lands as byte 17; flag clear: as sent. */
+    {
+        static const uint32_t op[] = { 0x96, 0x97 };
+        uint32_t              pk[40];
+
+        for (int f = 1; f >= 0; f--) {
+            rage128_2d_packet3(dev, 0x1fu << 8, f ? &mode1 : &mode0, 1);
+            for (size_t i = 0; i < sizeof(op) / sizeof(op[0]); i++) {
+                char name[96];
+
+                memset(pk, 0, sizeof(pk));
+                pk[0] = (1u << 2) | (15u << 4) | (5u << 8) | (0xccu << 16)
+                    | (1u << 28) | (1u << 29) | (1u << 30);
+                pk[1] = (6u << 16) | 5u;
+                wr(dev, RAGE128_SRC_SC_BOTTOM_RIGHT, 0);
+                rage128_2d_packet3(dev, op[i] << 8, pk, 40);
+                flush_sync(dev);
+                snprintf(name, sizeof(name),
+                         "24bpp flag: %s, 0x%02x source clip right 5 -> %u",
+                         f ? "set" : "clear", op[i], f ? 17u : 5u);
+                check32(name, rd(dev, RAGE128_SRC_SC_RIGHT), f ? 17u : 5u);
+                snprintf(name, sizeof(name),
+                         "24bpp flag: %s, 0x%02x source clip bottom 6 kept",
+                         f ? "set" : "clear", op[i]);
+                check32(name, rd(dev, RAGE128_SRC_SC_BOTTOM), 6u);
+            }
+        }
+    }
+
     /* The engine reads byte bounds at DST_TYPE 5 with the flag clear
        too: byte 6..17 is pixels 2..5; byte 7..16 cuts pixels 2 and 5,
        and a pixel is drawn only when all three of its bytes are inside. */

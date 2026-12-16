@@ -6734,10 +6734,21 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
     }
     if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        /* One dword, the source scissor bottom-right, in the same slot
+           as in every packet that carries a GMC dword (SDK: Table F-1,
+           p. F-15 / PDF 305). The microcode parses these setup dwords
+           in one shared header parser before it jumps to the packet's
+           own handler; the SCALING handler holds only the 11 scaler
+           writes, so the dword reaches SRC_SC_BOTTOM_RIGHT exactly as
+           it does for the blit (RE: ati2draa.dll @f024, a file offset,
+           the image of the Windows NT 4.0 driver 4.3.24: entries
+           0xbc-0xc7 and 0x88-0x92). The scaler does not read the
+           source scissor; the latch shows in the register readback. */
         if (p >= count)
             return 0;
-        p++; /* source scissor bottom-right, unused (one dword, in
-                the same place as in the 0x28 blit) */
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
     }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
@@ -6773,9 +6784,14 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
    is written only by the 0x92 and 0x9c paths. The stretch paths leave
    p1 holding an earlier blit's source, so the source pitch/offset dword
    is skipped, not latched; the scaler reads its source from p13 and
-   p14, never from SRC_PITCH_OFFSET. The source scissor dword is skipped
-   as well, as in 0x96. Skipping both is modeled: no document says
-   whether the chip latches them. In the driver's form:
+   p14, never from SRC_PITCH_OFFSET. Skipping it is modeled: no document
+   says whether the chip latches it. The source scissor dword is
+   latched, as in 0x96: the microcode's shared header parser stores it
+   first, and then this packet's own handler runs; that handler holds
+   only the three color compare writes and the 0x96 scaler writes (RE:
+   ati2draa.dll @f024, a file offset, the image of the Windows NT 4.0
+   driver 4.3.24: entries 0xbc-0xc7 and 0x83-0x92). In the driver's
+   form:
      p0 GMC                p1  (stale SRC_PITCH_OFFSET)
      p2 DST_PITCH_OFFSET   p3  SRC_SC_BOTTOM_RIGHT
      p4 SC_TOP_LEFT (0)    p5  SC_BOTTOM_RIGHT (destination rect)
@@ -6819,8 +6835,11 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
         p++; /* stale source surface, not latched */
     if (g & RAGE128_GMC_DST_PITCH_OFFSET_LEAVE)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
-    if (g & RAGE128_GMC_SRC_CLIP_LEAVE)
-        p++; /* source scissor bottom-right, not latched */
+    if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
+    }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
         dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
