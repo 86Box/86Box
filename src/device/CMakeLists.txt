@@ -43,6 +43,9 @@ add_library(dev OBJECT
     ibm_xma_isa.c
     mcamem.c
     isamem.c
+    isamem_iab.c
+    isamem_everex.c
+    isamem_sixpak286.c
     isarom.c
     isartc.c
     isapnp.c
