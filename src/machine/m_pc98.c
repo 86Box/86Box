@@ -4318,6 +4318,22 @@ pc98_simm_cg57_index(uint8_t lo, uint8_t a5)
     return 0x1000u + ((uint32_t) lo << 5) + ((uint32_t) (a5 & 0x0fu) << 1) + (((a5 >> 5) & 1u) ^ 1u);
 }
 
+static int pc98_onboard_ide_present(unsigned bank);
+
+/* Backup RAM index of byte off of the ESCD, for its first 1792 bytes: CG
+ * 5610h-567Fh lines 20h-2Fh (bank 0 offset 03EBh). */
+#define PC98_ESCD_LOW_SIZE 0x0700u
+#define PC98_ESCD_INDEX(off) (0x0200u + (((off) >> 4) << 5) + (((off) & 0x0fu) << 1))
+
+/* Have the ITF build the ESCD again: it does so when the length is 0. */
+static void
+pc98_escd_empty(pc98_mb_t *d)
+{
+    d->video->backup_ram[PC98_ESCD_INDEX(0u)] = 0x00u;
+    d->video->backup_ram[PC98_ESCD_INDEX(1u)] = 0x00u;
+    d->video->backup_ram_dirty                = true;
+}
+
 /*
  * On every reset the ITF (F800:0A3B) restores the row registers from the CG
  * backup RAM, unless CG 5772h line 27h is 00h, in which case it sizes the
@@ -4368,42 +4384,99 @@ pc98_simm_check_saved(pc98_mb_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(0x72u, 0x27u)] = 0x00u;
-        d->video->backup_ram_dirty                = true;
+        pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
 
 /*
- * The setup program's "2nd CCU" item is bit 3 of the battery-backed CG 5620h
- * line 0Ch.  The ITF reads that cell, not the 063Dh strap, when it lists the
- * system board's resources in the ESCD for plug and play: with the bit set
- * it adds IRQ 5 (F800:1E85) and 238h-23Fh (F800:1F5D).  A backup RAM image
- * saved with COM4 enabled would keep both reserved after COM4 is disabled,
- * and the menu, which then hides the item, could not release them.  Set the
- * item to not used.  A cell of FFh was never written.
- *
- * The ESCD is kept in the backup RAM as well and reused on every boot: the
- * ITF builds it again only if its length (CG 5610h lines 20h-21h) is 0 or
- * the setup program was entered (F800:1D34).  Empty it, so that it is built
- * without the CCU.
+ * The ITF lists the system board's own resources for plug and play in slot 0
+ * of the ESCD (F800:1D67-2192), which the backup RAM keeps.  It reuses the
+ * saved one on every boot, unless it is empty or the setup program was
+ * entered (F800:1D34).  On the real board only the setup program and the
+ * drives change those resources; here the configuration does too, and a
+ * saved ESCD went on reserving what was removed, or left out what was added:
+ *   - the 2nd CCU: 238h-23Fh (F800:1F5D) and IRQ 5 (F800:1E85), listed if the
+ *     setup program's item (bit 3 of CG 5620h line 0Ch) is set.  The ITF does
+ *     not look at the 063Dh strap here, and the menu hides the item when the
+ *     strap is clear, so first set the item to not used if COM4 is disabled;
+ *   - the built-in sound: its IRQ and DMA channel, 0F40h-0F49h and others
+ *     (F800:1E4E, 1F3B), listed if its codec answers and the setup program
+ *     has it enabled (bit 1 of CG 5620h line 04h clear);
+ *   - IRQ 9 (F800:1E43), listed if an onboard IDE bank has a device.
+ * Empty the ESCD if it does not match.  pc98_simm_check_saved() does so for
+ * the memory ranges.
  */
-#define PC98_CG5610_LINE_20 0x0200u
-#define PC98_CG5610_LINE_21 0x0202u
+#define PC98_CG5620_LINE_04 0x0409u
 #define PC98_CG5620_LINE_0C 0x0419u
 
 static void
-pc98_ccu2_check_saved(pc98_mb_t *d)
+pc98_escd_check_saved(pc98_mb_t *d)
 {
-    uint8_t *bram = d->video ? d->video->backup_ram : NULL;
+    uint8_t *bram    = d->video ? d->video->backup_ram : NULL;
+    int      has_ccu = 0;
+    int      has_snd = 0;
+    int      has_ide = 0;
 
-    if ((bram == NULL) || (pc98_board_variant != PC98_VARIANT_XE10) || pc98_has_ccu2())
-        return;
-    if ((bram[PC98_CG5620_LINE_0C] == 0xffu) || !(bram[PC98_CG5620_LINE_0C] & 0x08u))
+    if (bram == NULL)
         return;
 
-    bram[PC98_CG5620_LINE_0C] &= (uint8_t) ~0x08u;
-    bram[PC98_CG5610_LINE_20] = 0x00u;
-    bram[PC98_CG5610_LINE_21] = 0x00u;
-    d->video->backup_ram_dirty = true;
+    if ((pc98_board_variant == PC98_VARIANT_XE10) && !pc98_has_ccu2() &&
+        (bram[PC98_CG5620_LINE_0C] != 0xffu) && (bram[PC98_CG5620_LINE_0C] & 0x08u)) {
+        bram[PC98_CG5620_LINE_0C] &= (uint8_t) ~0x08u;
+        d->video->backup_ram_dirty = true;
+    }
+
+#define ESCD_B(off) bram[PC98_ESCD_INDEX(off)]
+#define ESCD_W(off) ((unsigned) ESCD_B(off) | ((unsigned) ESCD_B((off) + 1u) << 8))
+    if ((ESCD_W(0u) == 0u) || (ESCD_B(2u) != 'A') || (ESCD_B(3u) != 'C') ||
+        (ESCD_B(4u) != 'F') || (ESCD_B(5u) != 'G'))
+        return; /* empty or never written: the ITF builds it */
+
+    /* Slot 0: its length, 10 more header bytes, then functions, each a word
+     * with the length of the rest, two bytes, the flags of the lists that
+     * follow (bit 1 memory, 2 IRQ, 3 DMA, 4 I/O ports) and those lists.  Bit
+     * 7 of an entry's first byte says that another entry follows. */
+    const unsigned slot_end = 12u + ESCD_W(12u);
+    unsigned       func     = 24u;
+
+    while ((slot_end <= PC98_ESCD_LOW_SIZE) && ((func + 5u) <= slot_end) && (ESCD_W(func) != 0u)) {
+        static const uint8_t entry_size[4] = { 7, 2, 2, 3 };
+        const unsigned       func_end      = func + 2u + ESCD_W(func);
+        const uint8_t        flags         = ESCD_B(func + 4u);
+        unsigned             pos           = func + 5u;
+
+        if (func_end > slot_end)
+            break;
+        for (unsigned list = 0; list < 4u; list++) {
+            int more = (flags >> (list + 1u)) & 1;
+
+            while (more && ((pos + entry_size[list]) <= func_end)) {
+                const uint8_t first = ESCD_B(pos);
+
+                if ((list == 1u) && ((first & 0x0fu) == 9u))
+                    has_ide = 1;
+                else if ((list == 3u) && (ESCD_W(pos + 1u) == 0x0238u))
+                    has_ccu = 1;
+                else if ((list == 3u) && (ESCD_W(pos + 1u) == 0x0f40u))
+                    has_snd = 1;
+                more = first & 0x80u;
+                pos += entry_size[list];
+            }
+        }
+        func = func_end;
+    }
+#undef ESCD_W
+#undef ESCD_B
+
+    const int want_ccu = !!(bram[PC98_CG5620_LINE_0C] & 0x08u);
+    const int want_snd = (sound_card_current[0] == SOUND_INTERNAL) && !(bram[PC98_CG5620_LINE_04] & 0x02u);
+    const int want_ide = pc98_onboard_ide_present(0) || pc98_onboard_ide_present(1);
+
+    if ((has_ccu != want_ccu) || (has_snd != want_snd) || (has_ide != want_ide)) {
+        pc98_log("[PC98] saved ESCD does not match the board (CCU %d/%d, sound %d/%d, IDE %d/%d), emptying it\n",
+                 has_ccu, want_ccu, has_snd, want_snd, has_ide, want_ide);
+        pc98_escd_empty(d);
+    }
 }
 
 static uint8_t *pc98_simm_ptr(const pc98_mb_t *d, uint32_t addr);
@@ -5319,7 +5392,7 @@ pc98_mb_init(const device_t *info)
         pc98_simm_layout(d);
         pc98_simm_set_flat(d);
         pc98_simm_check_saved(d);
-        pc98_ccu2_check_saved(d);
+        pc98_escd_check_saved(d);
         d->simm_decoding = -1;
         mem_mapping_add(&d->simm_map, d->simm_fixed, PC98_SIMM_TOP - d->simm_fixed,
                         pc98_simm_rb, pc98_simm_rw, pc98_simm_rl,
