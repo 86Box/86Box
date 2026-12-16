@@ -1954,7 +1954,7 @@ sis6306_out(uint16_t addr, uint8_t val, void *priv)
                                          !!(val & 0x01), !!(val & 0x02));
                     }
 
-                    if ((index == 0x06) && ((old_ext ^ val) & 0x5e))
+                    if ((index == 0x06) && ((old_ext ^ val) & 0x7e))
                         sis6306_update_graphics_mode(dev);
                     if ((index == 0x09) && ((old_ext ^ val) & 0x80))
                         sis6306_update_graphics_mode(dev);
