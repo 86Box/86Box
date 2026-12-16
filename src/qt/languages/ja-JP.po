@@ -25,6 +25,12 @@ msgstr "右CTRLを左ALTへ変換(&R)"
 msgid "&Hard reset"
 msgstr "ハード リセット(&H)"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del(&C)"
 

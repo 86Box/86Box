@@ -24,6 +24,12 @@ msgstr "&Sağ CTRL yerine sol ALT"
 msgid "&Hard reset"
 msgstr "Yeniden başlamaya &zorla"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 
