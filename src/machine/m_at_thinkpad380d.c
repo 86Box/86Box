@@ -98,8 +98,10 @@ tp380d_log(const char *fmt, ...)
      bits 2:0 a coarse level (6 = full, 5 = 80 %, 4 = low) that is used when byte 2 is unknown;
    - byte 2: bit 7 valid, bits 6:0 charge in percent;
    - bytes 3-4: minutes of charge left, bit 15 valid.
-   What a real gauge reports in bytes 5-7 and in the second battery's block is unknown, and so
-   is the meaning of the writes the BIOS does at indexes 30h and 34h (F000:7D3B) [I].
+   A 380D read [M] 00 E6 00 FF 7F FF FF 00 with AC in and the battery full (no second
+   battery: all FFh). Unplugged, byte 1 was B6h (so bit 4 is probably "discharging" [I]);
+   replugged, F6h and then EFh while charging. What bytes 5-6 mean is unknown, and so are
+   the writes the BIOS does at indexes 30h and 34h (F000:7D3B).
  */
 #define TP380D_BATT_AC      0x40
 #define TP380D_BATT_PRESENT 0x20
@@ -144,7 +146,9 @@ typedef struct tp380d_asic_t {
     uint8_t regs[8];
     uint8_t idx[256]; /* Data behind the 15EEh index / 15EFh data pair. */
     uint8_t batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
-    void   *flash;
+    void      *flash;
+    pc_timer_t tick;    /* Drives the 256 Hz counter at ASIC indexes 0Bh/0Ch. */
+    uint16_t   counter;
     uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
     uint16_t size;
     /* Second 128-byte CMOS bank behind ports 70h/71h while MPIIX SMOUT (0CEh)
@@ -352,7 +356,17 @@ tp380d_asic_read(uint16_t port, void *priv)
                 ret = (dev->regs[4] & 0x7f) < sizeof(dev->batt) ? dev->batt[dev->regs[4] & 0x7f] : 0x00;
                 break;
             case 7:
-                ret = dev->idx[dev->regs[6]];
+                /*
+                   Indexes 0Bh/0Ch are a free-running 256 Hz counter, low and high
+                   byte, read XORed with 1111h [M: 380D under Windows; B: SMM
+                   B000:9288 undoes the XOR and uses it as its time base].
+                 */
+                if (dev->regs[6] == 0x0b)
+                    ret = (dev->counter ^ 0x1111) & 0xff;
+                else if (dev->regs[6] == 0x0c)
+                    ret = (dev->counter ^ 0x1111) >> 8;
+                else
+                    ret = dev->idx[dev->regs[6]];
                 break;
             default:
                 ret = dev->regs[port & 7];
@@ -405,6 +419,15 @@ tp380d_asic_pcs(uint16_t base, uint16_t size, int enable, void *priv)
 }
 
 static void
+tp380d_asic_tick(void *priv)
+{
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+
+    dev->counter++;
+    timer_on_auto(&dev->tick, 1000000.0 / 256.0);
+}
+
+static void
 tp380d_asic_reset(void *priv)
 {
     tp380d_asic_t *dev = (tp380d_asic_t *) priv;
@@ -420,11 +443,15 @@ tp380d_asic_reset(void *priv)
     dev->idx[0x08] = 0x01;
     tp380d_asic_set_page(dev);
 
-    /* AC adapter connected, one battery present and full [I: the real laptop is not
-       known to have been read]; the second battery's block stays empty. */
+    /* The bytes a 380D read with AC connected and its one battery full [M]: no
+       percentage or time estimate, and the second battery's block all FFh. */
     memset(dev->batt, 0x00, sizeof(dev->batt));
     dev->batt[1] = 0x80 | TP380D_BATT_AC | TP380D_BATT_PRESENT | 0x06;
-    dev->batt[2] = 0x80 | 100;
+    dev->batt[3] = 0xff;
+    dev->batt[4] = 0x7f;
+    dev->batt[5] = 0xff;
+    dev->batt[6] = 0xff;
+    memset(&dev->batt[8], 0xff, 8);
 
     dev->ec.cmd       = 0x00;
     dev->ec.nparam    = 0;
@@ -440,6 +467,8 @@ tp380d_asic_init(UNUSED(const device_t *info))
     dev->flash = device_add(&intel_flash_bxt_paged_device);
     tp380d_ec_spd_init(&dev->ec);
     tp380d_asic_reset(dev);
+    timer_add(&dev->tick, tp380d_asic_tick, dev, 0);
+    timer_on_auto(&dev->tick, 1000000.0 / 256.0);
 
     dev->nvr = device_get_priv(&nvr_at_device);
     {
