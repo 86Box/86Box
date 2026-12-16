@@ -32,6 +32,7 @@
 #    define FLAG_PANNING_ATI  4096
 #    define FLAG_EXT_AR 8192
 #    define FLAG_CHAIN2_LATCH 16384 /* Odd/even reads load latches from the decoded address. */
+#    define FLAG_NM_WIDE_READ 32768 /* NM2093 planar read lanes and latch selection. */
 struct monitor_t;
 
 typedef struct hwcursor_t {
