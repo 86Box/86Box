@@ -50,6 +50,7 @@ add_library(dev OBJECT
     kbc_at.c
     kbc_at_dev.c
     kbc_at_upi42.c
+    kbc_mind_upi42.c
     kbc_ps2_m25.c
     kbc_tvis.c
     kbc_xt.c
