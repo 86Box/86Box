@@ -6614,9 +6614,12 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
                         if (!s3_virge_sec_key(virge, sec, virge->ovl_key[i]))
                             *p = sec;
                         break;
-                    default:
+                    case 0b101: /* Colour key on the primary stream */
                         if (s3_virge_colorkey(virge, offset + x, displine - svga->y_add))
                             *p = sec;
+                        break;
+                    default: /* 000: opaque, the key is only compared in 101 and 110 (DB019 10.3.3) */
+                        *p = sec;
                         break;
                 }
             p++;
