@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 17:15+0000\n"
+"PO-Revision-Date: 2026-12-16 17:52+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1052,10 +1052,10 @@ msgid "Image Format:"
 msgstr "Τύπος Εικόνας:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Εκχώρηση:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Μέγεθος συμπλέγματος:"
 
 msgid "Block Size:"
 msgstr "Μέγεθος Block:"
@@ -2479,7 +2479,7 @@ msgid "Differencing VHD"
 msgstr "Διαφοροποίηση VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Εικόνα QCOW2"
 
 msgid "QCOW2 images"
 msgstr "Εικόνες QCOW2"
@@ -2506,10 +2506,10 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Διαφοροποίηση VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Εικόνα QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Διαφορική εικόνα QCOW2 (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "Μεγάλα blocks (2 MB)"
@@ -6733,7 +6733,7 @@ msgid "Not applicable (host group)"
 msgstr "Μη διαθέσιμο (ομάδα κεντρικού συστήματος)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Αραιό"
 
 msgid "Preallocated"
 msgstr ""
