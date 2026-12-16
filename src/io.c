@@ -861,7 +861,7 @@ inl(uint16_t port)
             }
             p = q;
         }
-        ret = (ret16[1] << 16) | ret16[0];
+        ret = ((uint32_t) ret16[1] << 16) | ret16[0];
 
         ret8[0] = ret & 0xff;
         ret8[1] = (ret >> 8) & 0xff;
@@ -885,7 +885,7 @@ inl(uint16_t port)
                 p = q;
             }
         }
-        ret = (ret8[3] << 24) | (ret8[2] << 16) | (ret8[1] << 8) | ret8[0];
+        ret = ((uint32_t) ret8[3] << 24) | (ret8[2] << 16) | (ret8[1] << 8) | ret8[0];
     }
 
     if (amstrad_latch & 0x80000000) {
