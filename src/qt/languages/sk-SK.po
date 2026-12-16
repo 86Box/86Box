@@ -1796,9 +1796,6 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr ""
 

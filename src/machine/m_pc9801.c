@@ -118,21 +118,6 @@ static const device_config_t pc9801vx_config[] = {
         }
     },
     {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
-        .name = "",
-        .type = CONFIG_ADVANCED
-    },
-    {
         .name        = "gdc_clock_fast",
         .description = "Graphics GDC clock (SW2-8)",
         .type        = CONFIG_SELECTION,
@@ -226,12 +211,6 @@ static const device_config_t pc9801da_config[] = {
         .name        = "",
         .description = "Compatibility",
         .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
     },
     {
         .name        = "skip_timer_checks",

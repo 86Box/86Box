@@ -1880,9 +1880,6 @@ msgstr "1 МБ (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 КБ (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "Викликати IRQ 2 під час кожного зворотного ходу променя по вертикалі"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Пропускати перевірки таймера BIOS (для оновлення ЦП)"
 
