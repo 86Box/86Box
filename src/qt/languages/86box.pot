@@ -552,6 +552,15 @@ msgstr ""
 msgid "Frequency:"
 msgstr ""
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr ""
 

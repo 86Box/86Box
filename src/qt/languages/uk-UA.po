@@ -577,6 +577,15 @@ msgstr "Швидкість:"
 msgid "Frequency:"
 msgstr "Частота:"
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr "%1 МГц"
 

@@ -558,6 +558,15 @@ msgstr "속도:"
 msgid "Frequency:"
 msgstr "빈도:"
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr "%1 MHz"
 

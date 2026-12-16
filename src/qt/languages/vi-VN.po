@@ -563,6 +563,15 @@ msgstr "Tốc độ:"
 msgid "Frequency:"
 msgstr "Tần số xung:"
 
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
+
 msgid "%1 MHz"
 msgstr "%1 MHz"
 
