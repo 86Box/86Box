@@ -595,6 +595,17 @@ typedef struct virge_lpb_t {
 
 static uint32_t s3_virge_sec_addr(const virge_t *virge);
 
+/* Up to the ViRGE/DX, CR67 bits 3-2 = 11b selects full Streams Processor operation (DB019/DB025). On the GX2, bit 2 (SM)
+   alone enables it and bit 3 (PSRC) only selects MM81C0/MM81C4/MM81CC for the primary stream start (GX2 book CR67). */
+static int
+s3_virge_streams_on(const virge_t *virge)
+{
+    if (virge->chip >= S3_VIRGEGX2)
+        return !!(virge->svga.crtc[0x67] & 0x04);
+
+    return (virge->svga.crtc[0x67] & 0x0c) == 0x0c;
+}
+
 static video_timings_t timing_diamond_stealth3d_2000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 3, .read_b = 28, .read_w = 28, .read_l = 45 };
 static video_timings_t timing_diamond_stealth3d_3000_pci = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 4, .read_b = 26, .read_w = 26, .read_l = 42 };
 static video_timings_t timing_virge_dx_pci               = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 3, .read_b = 28, .read_w = 28, .read_l = 45 };
@@ -961,7 +972,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                         svga->fullchange = 3;
                         svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) +
                                            ((svga->crtc[8] & 0x60) >> 5);
-                        if ((svga->crtc[0x67] & 0xc) != 0xc)
+                        /* The GX2 keeps the primary start in the CRTC registers (PSRC is not emulated). */
+                        if (!s3_virge_streams_on(virge) || (virge->chip >= S3_VIRGEGX2))
                             svga->memaddr_latch |= (virge->ma_ext << 16);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
@@ -1124,7 +1136,7 @@ s3_virge_recalctimings(svga_t *svga)
             /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
                 svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
 
-        if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0x0c) == 0x0c))
+        if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge))
             /* In this mode, the dots per clock are always 8 or 16, never 9 or 18. */
                 svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
     }
@@ -1208,7 +1220,7 @@ s3_virge_recalctimings(svga_t *svga)
         svga->clock = (cpuclock * (float) (1ULL << 32)) / virge->clock.freq;
     }
 
-    if ((svga->crtc[0x33] & 0x20) || ((svga->crtc[0x67] & 0xc) == 0xc)) {
+    if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge)) {
         /* The S3 version of the Cirrus' special blanking mode, with identical behavior. */
         svga->hblankstart = (((svga->crtc[0x5d] & 0x02) >> 1) << 8) + svga->crtc[1]/* +
                             ((svga->crtc[3] >> 5) & 3) + 1*/;
@@ -1246,11 +1258,10 @@ s3_virge_recalctimings(svga_t *svga)
     if (!(svga->hblank_end_val & 0x3f) && (((svga->hblankstart + 0x3f) & ~0x3f) > last_char))
         svga->hblank_end_val = last_char;
 
-    if ((svga->crtc[0x67] & 0x0c) != 0x0c) { /*VGA mode*/
-        /* No secondary stream without full streams operation: 00b = Streams Processor disabled (DB019/DB025 CR67).
-           The secondary stream over a VGA background (01b) is not emulated here. */
-        if (virge->chip <= S3_VIRGEDX)
-            svga->overlay.ena = 0;
+    if (!s3_virge_streams_on(virge)) { /*VGA mode*/
+        /* No secondary stream without Streams Processor operation (CR67 in DB019/DB025 and the GX2 book). The
+           secondary stream over a VGA background (CR67 bits 3-2 = 01b up to the DX) is not emulated here. */
+        svga->overlay.ena = 0;
 
         svga->memaddr_latch |= (virge->ma_ext << 16);
         if (svga->crtc[0x51] & 0x30)
@@ -1348,8 +1359,9 @@ s3_virge_recalctimings(svga_t *svga)
             if (!svga->rowoffset)
                 svga->rowoffset = 256;
 
-            svga->overlay.x = virge->streams.sec_x;
-            svga->overlay.y = virge->streams.sec_y;
+            /* MM81F8 holds the screen pixel and line + 1 (GX2 book). */
+            svga->overlay.x = virge->streams.sec_x - 1;
+            svga->overlay.y = virge->streams.sec_y - 1;
         }
 
         svga->overlay.cur_ysize = virge->streams.sec_h;
@@ -1676,7 +1688,7 @@ s3_virge_lpb_frame_end(virge_t *virge)
         lpb->r.pending_sel         = 0;
     } else if (virge->streams.buffer_ctrl & 0x40)
         virge->streams.buffer_ctrl ^= 0x10;
-    if ((svga->crtc[0x67] & 0x0c) == 0x0c)
+    if (s3_virge_streams_on(virge))
         svga->overlay.addr = s3_virge_sec_addr(virge);
     svga->fullchange = svga->monitor->mon_changeframecount;
 
@@ -6336,7 +6348,7 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
         /* Both start registers hold X + 1 (DB019/DB025 MM81F0/MM81F8), so their difference is the screen position. */
         offset = virge->streams.sec_x - virge->streams.org_x;
     else
-        offset = virge->streams.sec_x + 1;
+        offset = virge->streams.sec_x - 1;
 
     p = &((uint32_t *) svga->monitor->target_buffer->line[displine])[offset + svga->x_add];
 
