@@ -435,6 +435,9 @@ typedef struct ymf7xx_t {
     void    *gameport;
     uint16_t sb_base;
     uint16_t fm_base;
+    uint32_t fm_writes;
+    uint8_t  sb_mixer_index;
+    uint8_t  sb_scan_ctrl;
     uint8_t  fm_index[2];      /* OPL3 register selected per array */
     uint8_t  fm_regs[2][0x100]; /* OPL3 registers as written, for reads */
     int      legacy_inta;
@@ -782,11 +785,84 @@ ymf_fm_write(uint16_t addr, uint8_t val, void *priv)
 #ifdef ENABLE_YMF7XX_LOG
         if (ymf_fm_reg_logged(bank, dev->fm_index[bank]))
             ymf7xx_log("YMF7xx: FM [W] %03X reg %X%02X = %02X\n", addr, bank, dev->fm_index[bank], val);
+        /* Everything else only as a running count, so music doesn't flood the log. */
+        else if (!(++dev->fm_writes & 0xff))
+            ymf7xx_log("YMF7xx: FM %u data writes so far, last %03X reg %X%02X = %02X\n", dev->fm_writes, addr, bank, dev->fm_index[bank], val);
 #endif
     }
 
     sb->opl.write(addr, val, sb->opl.priv);
 }
+
+/* The SB Pro mixer space of the DS-1 adds three registers of its own
+   (YMF724F datasheet 2-2-2/2-2-3): F0h scan control, F1h scan data and
+   F8h, the read-only interrupt flag with SBI in bit 0. The native
+   driver reads F8h from its shared INTA# handler to tell whether the
+   SB DSP raised the interrupt, so it must not read back as FFh. */
+#define SBMIX_SCANCTRL 0xf0
+#define SBMIX_SCANDATA 0xf1
+#define SBMIX_IRQFLAG  0xf8
+#define SCAN_SBPDR     0x01
+#define SCAN_SBPDA     0x80
+
+static void
+ymf_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
+{
+    ymf7xx_t *dev = (ymf7xx_t *) priv;
+
+    if (!(addr & 1))
+        dev->sb_mixer_index = val;
+    else {
+        ymf7xx_log("YMF7xx: SB mixer [W] %03X reg %02X = %02X\n", addr, dev->sb_mixer_index, val);
+        switch (dev->sb_mixer_index) {
+            case SBMIX_SCANCTRL:
+                dev->sb_scan_ctrl = val & 0x0f;
+                return;
+            case SBMIX_SCANDATA:
+            case SBMIX_IRQFLAG:
+                return;
+            default:
+                break;
+        }
+    }
+
+    sb_ct1345_mixer_write(addr, val, dev->sb);
+}
+
+static uint8_t
+ymf_sb_mixer_read(uint16_t addr, void *priv)
+{
+    const ymf7xx_t *dev = (ymf7xx_t *) priv;
+    const sb_t     *sb  = dev->sb;
+    uint8_t         ret;
+
+    if (!(addr & 1))
+        return sb_ct1345_mixer_read(addr, dev->sb);
+
+    switch (dev->sb_mixer_index) {
+        case SBMIX_SCANCTRL:
+            /* SBPDA acknowledges a power-down request at once. */
+            ret = dev->sb_scan_ctrl | ((dev->sb_scan_ctrl & SCAN_SBPDR) ? SCAN_SBPDA : 0x00);
+            break;
+        case SBMIX_SCANDATA:
+            ret = 0x00;
+            break;
+        case SBMIX_IRQFLAG:
+            ret = (sb->dsp.sb_irq8 || sb->dsp.sb_irq16) ? 0x01 : 0x00;
+            /* Polled on every shared interrupt: only log a pending flag. */
+            if (ret)
+                ymf7xx_log("YMF7xx: SB mixer [R] %03X reg F8 = %02X\n", addr, ret);
+            return ret;
+        default:
+            ret = sb_ct1345_mixer_read(addr, dev->sb);
+            break;
+    }
+
+    ymf7xx_log("YMF7xx: SB mixer [R] %03X reg %02X = %02X\n", addr, dev->sb_mixer_index, ret);
+
+    return ret;
+}
+#define YMF_SB_MIXER_HANDLERS ymf_sb_mixer_read, NULL, NULL, ymf_sb_mixer_write, NULL, NULL, dev
 
 static void
 ymf_remap_legacy(ymf7xx_t *dev)
@@ -801,7 +877,7 @@ ymf_remap_legacy(ymf7xx_t *dev)
         sb_dsp_setaddr(&sb->dsp, 0);
         io_removehandler(dev->sb_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
         io_removehandler(dev->sb_base + 8, 2, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
-        io_removehandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, sb);
+        io_removehandler(dev->sb_base + 4, 2, YMF_SB_MIXER_HANDLERS);
         dev->sb_base = 0;
     }
     if (dev->fm_base) {
@@ -849,7 +925,7 @@ ymf_remap_legacy(ymf7xx_t *dev)
                 io_sethandler(dev->sb_base, 4, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
                 io_sethandler(dev->sb_base + 8, 2, ymf_fm_read, NULL, NULL, ymf_fm_write, NULL, NULL, dev);
             }
-            io_sethandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, sb);
+            io_sethandler(dev->sb_base + 4, 2, YMF_SB_MIXER_HANDLERS);
         }
     }
 
