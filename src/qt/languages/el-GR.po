@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:42+0000\n"
+"PO-Revision-Date: 2026-12-16 15:54+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3298,10 +3298,10 @@ msgid "Codec"
 msgstr "Codec"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Ενεργοποίηση ήχου παλαιού τύπου κατά την ενεργοποίηση"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Σύνδεση καλωδίου SB-Link με υποστηριζόμενες πλακέτες"
 
 msgid "GUS type"
 msgstr "Τύπος GUS"
