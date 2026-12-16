@@ -67,6 +67,7 @@ i8255x_log(const char *fmt, ...)
 
 #define MAX_ETH_FRAME_SIZE 1514
 #define MAX_TX_FRAME_SIZE  2600
+#define DUMP_SIZE          596 /* internal state dump, without completion word */
 
 /* This driver supports several different devices which are declared here. */
 #define i82550      0x82550
@@ -489,8 +490,14 @@ enable_interrupt(eepro100_t *s)
 static void
 eepro100_update_interrupt(eepro100_t *s)
 {
-    uint8_t mask   = ~s->mem[SCBIntmask];
-    uint8_t status = s->scb_stat & (mask | 0x0f);
+    uint8_t mask = ~s->mem[SCBIntmask];
+    uint8_t status;
+
+    /* The 82557 only has the M bit, not the masks for individual causes. */
+    if (!s->has_extended_tcb_support)
+        mask |= 0xfc;
+
+    status = s->scb_stat & (mask | 0x0f);
 
     /* The MDI bit is set at the end of every MDI cycle, but it only causes an
      * interrupt if the cycle was started with interrupt enable set. */
@@ -658,8 +665,10 @@ nic_eeprom_init(eepro100_t *s)
     memcpy(eeprom_contents, s->bia, 6);
     eeprom_contents[EEPROM_ID] = EEPROM_ID_VALID;
     if (s->device == i82557B || s->device == i82557C)
-        eeprom_contents[5] = 0x0100;
-    eeprom_contents[EEPROM_PHY_ID] = 1;
+        eeprom_contents[EEPROM_ID] = 0x0100;
+    eeprom_contents[EEPROM_ID] |= 0x0001; /* RJ-45 connector */
+    /* Primary PHY record: device type 7 (82555) in bits 13:8, MDI address 1. */
+    eeprom_contents[EEPROM_PHY_ID] = 0x0701;
     for (i = 0; i < EEPROM_SIZE - 1; i++) {
         sum += eeprom_contents[i];
     }
@@ -790,6 +799,34 @@ dump_statistics(eepro100_t *s)
     stl_le_pci_dma(s, s->statsaddr + 36, s->statistics.rx_good_frames);
     stl_le_pci_dma(s, s->statsaddr + 48, s->statistics.rx_resource_errors);
     stl_le_pci_dma(s, s->statsaddr + 60, s->statistics.rx_short_frame_errors);
+}
+
+/* Write the internal state dump. The micromachine and FIFO internals aren't
+ * emulated and read as zero. */
+static void
+dump_registers(eepro100_t *s, uint32_t address)
+{
+    uint8_t dump[DUMP_SIZE] = { 0 };
+
+    memcpy(&dump[24], &s->configuration[8], 14);
+    memcpy(&dump[39], s->mac, sizeof(s->mac));
+    memcpy(&dump[63], s->mult, sizeof(s->mult));
+
+    /* Statistical counters, in the reverse order of the counter dump. */
+    for (int i = 0; i < 16; i++) {
+        uint32_t val;
+
+        memcpy(&val, (const uint8_t *) &s->statistics + (i * 4), sizeof(val));
+        val = cpu_to_le32(val);
+        memcpy(&dump[(53 - i) * 4], &val, sizeof(val));
+    }
+
+    memcpy(&dump[66 * 4], &s->mem[SCBPort], 4);
+    memcpy(&dump[67 * 4], &s->mem[SCBPointer], 4);
+    memcpy(&dump[68 * 4], &s->mem[SCBStatus], 4);
+    memcpy(&dump[69 * 4], &s->mem[SCBStatus], 4);
+
+    dma_bm_write(address, dump, sizeof(dump), 4);
 }
 
 static void
@@ -981,6 +1018,11 @@ action_command(eepro100_t *s, bool hpq)
             i8255x_log("load microcode\n");
             /* Starting with offset 8, the command contains
              * 64 dwords microcode which we just ignore here. */
+            break;
+        case CmdDump:
+            /* The buffer address is an offset from the CU base. */
+            i8255x_log("dump, buffer offset=0x%08x\n", s->tx.tbd_array_addr);
+            dump_registers(s, s->cu_base + s->tx.tbd_array_addr);
             break;
         case CmdDiagnose:
             i8255x_log("diagnose\n");
@@ -1406,9 +1448,10 @@ eepro100_write_mdi(eepro100_t *s)
         i8255x_log("opcode must be 1 or 2 but is %u\n", opcode);
         data = 0;
     } else if (reg > 6) {
-        /* Unsupported register. */
-        i8255x_log("register must be 0...6 but is %u\n", reg);
-        data = 0;
+        /* The 82555 specific registers are read-only here. Register 16 holds
+         * the speed and duplex mode in use. */
+        i8255x_log("register %u\n", reg);
+        data = (opcode == 2) ? s->mdimem[reg] : 0;
     } else {
         i8255x_log("val=0x%08x (int=%u, opcode=%u, phy=%u, reg=%u, data=0x%04x\n",
                    val, raiseint, opcode, phy, reg, data);
@@ -1529,6 +1572,12 @@ eepro100_write_port(eepro100_t *s)
     case PORT_SELECTIVE_RESET:
         i8255x_log("selective reset\n");
         nic_selective_reset(s);
+        break;
+    case PORT_DUMP:
+        i8255x_log("dump address=0x%08x\n", address);
+        dump_registers(s, address);
+        nic_selective_reset(s);
+        stl_le_pci_dma(s, address + DUMP_SIZE, 0xa006);
         break;
     case PORT_DUMP_WAKEUP:
         i8255x_log("dump wake-up packet, address=0x%08x\n", address);

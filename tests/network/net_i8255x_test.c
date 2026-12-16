@@ -404,6 +404,118 @@ test_loopback(void)
     stop();
 }
 
+static void
+test_interrupt_masks(void)
+{
+    /* 82558 and later: a masked cause must not hold the line. */
+    start(&i82558b_onboard_device);
+    eepro100_write1(nic, SCBIntmask, 0x20); /* mask CNA */
+    nop_block(0x100, COMMAND_EL | COMMAND_I, 0);
+    command(CU_START, 0x100);
+    CHECK(eepro100_read1(nic, SCBAck) == 0xa0);
+    CHECK(irq_line);
+    eepro100_write1(nic, SCBAck, 0x80);
+    CHECK(eepro100_read1(nic, SCBAck) == 0x20);
+    CHECK(!irq_line);
+    eepro100_write1(nic, SCBIntmask, 0x00);
+    CHECK(irq_line);
+    eepro100_write1(nic, SCBIntmask, 0x01);
+    CHECK(!irq_line);
+    stop();
+
+    /* 82557: these mask bits don't exist. */
+    start(&i82557b_onboard_device);
+    eepro100_write1(nic, SCBIntmask, 0xfc);
+    nop_block(0x100, COMMAND_EL, 0);
+    command(CU_START, 0x100);
+    CHECK(irq_line);
+    eepro100_write1(nic, SCBIntmask, 0xfd);
+    CHECK(!irq_line);
+    stop();
+}
+
+static void
+check_dump(uint32_t addr)
+{
+    CHECK(guest_ram[addr + 24] == eepro100_config_default[8]);
+    CHECK(guest_ram[addr + 37] == eepro100_config_default[21]);
+    CHECK(!memcmp(&guest_ram[addr + 39], "\x00\x11\x22\x33\x44\x55", 6));
+    CHECK(get32(addr + 53 * 4) == 7);  /* transmit good frames */
+    CHECK(get32(addr + 44 * 4) == 9);  /* receive good frames */
+    CHECK(get32(addr + 41 * 4) == 11); /* receive resource errors */
+}
+
+static void
+test_dump(void)
+{
+    start(&i82557b_onboard_device);
+    memset(&guest_ram[0x2000], 0xee, 0x2000);
+    memcpy(nic->mac, "\x00\x11\x22\x33\x44\x55", 6);
+    nic->statistics.tx_good_frames     = 7;
+    nic->statistics.rx_good_frames     = 9;
+    nic->statistics.rx_resource_errors = 11;
+
+    /* Action command, with the buffer relative to the CU base. */
+    command(CU_CMD_BASE, 0x1000);
+    nop_block(0x1100, COMMAND_EL | CmdDump, 0);
+    put32(0x1108, 0x1000);
+    command(CU_START, 0x100);
+    CHECK(get16(0x1100) == (STATUS_C | STATUS_OK));
+    check_dump(0x2000);
+    CHECK(get32(0x2000 + 148 * 4) == 0);
+    CHECK(get32(0x2000 + 149 * 4) == 0xeeeeeeee);
+
+    /* PORT command, which also writes a completion word. */
+    eepro100_write4(nic, SCBPort, 0x3000 | PORT_DUMP);
+    check_dump(0x3000);
+    CHECK(get32(0x3000 + 149 * 4) == 0xa006);
+    CHECK(get32(0x3000 + 150 * 4) == 0xeeeeeeee);
+    CHECK(nic->cu_base == 0x1000);
+    CHECK(get_cu_state(nic) == cu_idle);
+    stop();
+}
+
+static uint16_t
+read_eeprom(uint8_t word)
+{
+    uint32_t cmd = (6 << 22) | (word << 16); /* start, read, address */
+    uint16_t val = 0;
+
+    eepro100_write1(nic, SCBeeprom, EEPROM_CS);
+    for (int i = 25; i >= 0; i--) {
+        uint8_t out = EEPROM_CS | ((cmd & BIT(i)) ? EEPROM_DI : 0);
+
+        eepro100_write1(nic, SCBeeprom, out);
+        eepro100_write1(nic, SCBeeprom, out | EEPROM_SK);
+        val = (val << 1) | !!(eepro100_read1(nic, SCBeeprom) & EEPROM_DO);
+    }
+    eepro100_write1(nic, SCBeeprom, 0);
+    return val;
+}
+
+static void
+test_phy_identification(const device_t *dev, uint8_t controller)
+{
+    uint16_t sum = 0;
+
+    start(dev);
+    for (int i = 0; i < EEPROM_SIZE; i++)
+        sum += read_eeprom(i);
+    CHECK(sum == 0xbaba);
+    CHECK((read_eeprom(5) >> 8) == controller);
+    CHECK(read_eeprom(5) & 0x0001);
+    CHECK(((read_eeprom(6) >> 8) & 0x3f) == 7);
+    CHECK((read_eeprom(6) & 0x1f) == 1);
+
+    /* 100 Mbps full duplex. */
+    eepro100_write4(nic, SCBCtrlMDI, 0x08300000);
+    CHECK((eepro100_read4(nic, SCBCtrlMDI) & 0xffff) == 0x0003);
+    eepro100_write4(nic, SCBCtrlMDI, 0x04300000);
+    eepro100_write4(nic, SCBCtrlMDI, 0x08300000);
+    CHECK((eepro100_read4(nic, SCBCtrlMDI) & 0xffff) == 0x0003);
+    stop();
+}
+
 int
 main(void)
 {
@@ -417,6 +529,10 @@ main(void)
     test_rbd_resume();
     test_crc_transfer();
     test_loopback();
+    test_interrupt_masks();
+    test_dump();
+    test_phy_identification(&i82557b_onboard_device, 0x01);
+    test_phy_identification(&i82558b_onboard_device, 0x40);
 
     if (!failures)
         printf("All tests passed\n");
