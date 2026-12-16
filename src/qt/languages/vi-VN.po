@@ -25,6 +25,12 @@ msgstr "Gắn ALT trái vào CTRL ph&ải"
 msgid "&Hard reset"
 msgstr "Buộc khởi độn&g lại"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 

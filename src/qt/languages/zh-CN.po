@@ -25,6 +25,12 @@ msgstr "将右 CTRL 键映射为左 ALT 键(&R)"
 msgid "&Hard reset"
 msgstr "硬重置(&H)"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "发送 Ctrl+Alt+Del(&C)"
 

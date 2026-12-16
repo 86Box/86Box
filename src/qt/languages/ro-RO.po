@@ -26,6 +26,12 @@ msgstr "&CTRL din dreapta este ALT din stânga"
 msgid "&Hard reset"
 msgstr "&Resetare dură"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 

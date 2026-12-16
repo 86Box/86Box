@@ -24,6 +24,12 @@ msgstr "오른쪽 Ctrl을 왼쪽 Alt로 사용(&R)"
 msgid "&Hard reset"
 msgstr "재시작(&H)"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del 신호 보내기(&C)"
 

@@ -24,6 +24,12 @@ msgstr "&Die rechte Strg-Taste ist die linke Alt-Taste"
 msgid "&Hard reset"
 msgstr "&Kaltstart"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Strg+Alt+Entf"
 

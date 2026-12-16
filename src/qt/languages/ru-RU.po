@@ -25,6 +25,12 @@ msgstr "&Правый CTRL - это левый ALT"
 msgid "&Hard reset"
 msgstr "&Холодная перезагрузка"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 
