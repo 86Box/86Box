@@ -68,5 +68,6 @@ uint8_t  upi42_get_sts(upi42_t *upi42);
 uint16_t upi42_get_pc(upi42_t *upi42);
 uint8_t  upi42_get_psw(upi42_t *upi42);
 uint8_t  upi42_get_ram(upi42_t *upi42, uint8_t addr);
+void     upi42_set_ram(upi42_t *upi42, uint8_t addr, uint8_t val);
 
 #endif /* EMU_UPI42_H */

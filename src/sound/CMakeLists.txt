@@ -64,6 +64,7 @@ add_library(snd OBJECT
     snd_sb_dsp.c
     snd_emu8k.c
     snd_emu8008.c
+    snd_mindset.c
     snd_mmb.c
     snd_mozart.c
     snd_mpu401.c
