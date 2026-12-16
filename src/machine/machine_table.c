@@ -29028,9 +29028,22 @@ machine_get_fdc_device(int m)
     return (NULL);
 }
 
+/* The third-party UniCORE PB810 BIOS targets a configuration without the
+   on-board S3 adapter. Keep internal video available for the original BIOSes.
+   Consult the live device BIOS selection so the Settings UI updates promptly. */
+static int
+pb810_unicore22_selected(int m)
+{
+    return !strcmp(machine_get_internal_name_ex(m), "pb810") &&
+           !strcmp(machine_get_nvr_name_ex(m), "pb810_unicore22");
+}
+
 const device_t *
 machine_get_vid_device(int m)
 {
+    if (pb810_unicore22_selected(m))
+        return NULL;
+
     if (machines[m].vid_device)
         return (machines[m].vid_device);
 
@@ -29105,6 +29118,9 @@ machine_has_flags(int m, uintptr_t flags)
 {
     int ret = machines[m].flags & flags;
 
+    if ((flags & MACHINE_VIDEO) && pb810_unicore22_selected(m))
+        ret &= ~MACHINE_VIDEO;
+
     /* Can't have PS/2 ports with an AT KBC. */
     if ((flags & MACHINE_PS2_KBC) &&
         (machines[m].bus_flags & MACHINE_BUS_PS2_PORTS))
@@ -29117,6 +29133,9 @@ uintptr_t
 machine_has_flags_64(int m, uintptr_t flags)
 {
     uintptr_t ret = machines[m].flags & flags;
+
+    if ((flags & MACHINE_VIDEO) && pb810_unicore22_selected(m))
+        ret &= ~MACHINE_VIDEO;
 
     /* Can't have PS/2 ports with an AT KBC. */
     if ((flags & MACHINE_PS2_KBC) &&
