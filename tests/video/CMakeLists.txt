@@ -101,6 +101,7 @@ if(BUILD_TESTING)
     add_test(NAME Mach64.Composite COMMAND mach64_3d_tests --composite)
     add_test(NAME Mach64.Bilinear COMMAND mach64_3d_tests --bilinear)
     add_test(NAME Mach64.Modulate COMMAND mach64_3d_tests --modulate)
+    add_test(NAME Mach64.Rage2 COMMAND mach64_3d_tests --rage2)
 
     add_executable(mach64_busmaster_tests vid_ati_mach64_busmaster_test.c)
     target_include_directories(mach64_busmaster_tests PRIVATE

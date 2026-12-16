@@ -315,16 +315,18 @@ key_tests(void)
  * the color compare off. The Rage II+ Windows 95 driver writes it before
  * each solid fill and then only the color and the rectangle, so the
  * scissors it opens (SC_LEFT_RIGHT 1FFF0000h, "OPEN completely" in
- * RRG-G03300 5-54) must not clip the fill. An SC_RIGHT of 3FFFh, -1 in the GT-B's 14
- * bits, written afterwards still clips all of it. Returns the pixels the
- * 4x2 fill drew.
+ * RRG-G03300 5-54) must not clip the fill. An SC_RIGHT of 3FFFh, -1 in the
+ * IIC's 14 bits and the II+'s 13, written afterwards still clips all of it;
+ * so does 1FFFh on the II+, whose DP_SET_GUI_ENGINE opens them to 0FFFh
+ * instead. Returns the pixels the 4x2 fill drew.
  */
 static int
-gui_engine_fill(uint32_t sc_left_right)
+gui_engine_fill(uint32_t sc_left_right, int rage2c)
 {
     mach64_t *mach64 = card_create();
     int       drawn  = 0;
 
+    mach64->rage2c = rage2c;
     write_reg(mach64, 0x2fc, 0x0010a070); /* 32 bpp, 1024 pixels a line, a color fill */
     if (sc_left_right)
         write_reg(mach64, 0x2a8, sc_left_right);
@@ -359,10 +361,37 @@ gui_engine_tests(void)
     CHECK(mach64->clr_cmp_cntl == 0, "DP_SET_GUI_ENGINE left CLR_CMP_CNTL at %08x", mach64->clr_cmp_cntl);
     card_close(mach64);
 
-    drawn = gui_engine_fill(0);
-    CHECK(drawn == 8, "a fill after DP_SET_GUI_ENGINE drew %d of 8 pixels", drawn);
-    drawn = gui_engine_fill(0x3fff0000);
-    CHECK(drawn == 0, "a fill with SC_RIGHT 3FFFh drew %d pixels", drawn);
+    for (int rage2c = 0; rage2c <= 1; rage2c++) {
+        drawn = gui_engine_fill(0, rage2c);
+        CHECK(drawn == 8, "a fill after DP_SET_GUI_ENGINE drew %d of 8 pixels (IIC %d)", drawn, rage2c);
+        drawn = gui_engine_fill(0x3fff0000, rage2c);
+        CHECK(drawn == 0, "a fill with SC_RIGHT 3FFFh drew %d pixels (IIC %d)", drawn, rage2c);
+    }
+    /* A real II+DVD: SC_RIGHT 1FFFh is -1 in its 13 bits. */
+    drawn = gui_engine_fill(0x1fff0000, 0);
+    CHECK(drawn == 0, "a II+ fill with SC_RIGHT 1FFFh drew %d pixels", drawn);
+    drawn = gui_engine_fill(0x1fff0000, 1);
+    CHECK(drawn == 8, "an IIC fill with SC_RIGHT 1FFFh drew %d of 8 pixels", drawn);
+}
+
+/* On a real II+DVD DST_WIDTH and DST_HEIGHT read what was last written to
+   DST_BRES_LNTH: its bits 14:0 and 30:16. Elsewhere only DST_WIDTH. */
+static void
+bres_lnth_alias_tests(void)
+{
+    for (int rage2c = 0; rage2c <= 1; rage2c++) {
+        mach64_t *mach64 = card_create();
+        uint32_t  expected;
+
+        mach64->rage2c           = rage2c;
+        mach64->dst_height_width = 0x00110022;
+        write_reg(mach64, 0x120, 0x80230005); /* LINE_DIS: nothing drawn */
+        fifo_run(mach64);
+        expected = rage2c ? 0x00050022 : 0x00050023;
+        CHECK(mach64->dst_height_width == expected, "DST_BRES_LNTH left DST_HEIGHT_WIDTH at %08x, not %08x (IIC %d)",
+              mach64->dst_height_width, expected, rage2c);
+        card_close(mach64);
+    }
 }
 
 /* A 24x16 color fill at the origin, set up as ATI's 5.24 driver does it. */
@@ -748,6 +777,7 @@ main(void)
     extended_raw_format_tests();
     xl_planar_overlay_test();
     gui_engine_tests();
+    bres_lnth_alias_tests();
     composite_tests();
     overlay_tests();
     engine_reset_tests();
