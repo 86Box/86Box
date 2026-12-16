@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 19:59+0000\n"
+"PO-Revision-Date: 2026-12-16 15:05+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -27,10 +27,12 @@ msgid "&Hard reset"
 msgstr "&Холодне перезавантаження"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Холодне перезавантаження до &налаштування (утрим. HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Холодно перезавантажити, утримуючи клавішу HELP, щоб потрапити до меню "
+"налаштування"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -584,13 +586,13 @@ msgid "Frequency:"
 msgstr "Частота:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "знижена частота"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "підвищена частота"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "інженерний зразок"
 
 msgid "%1 MHz"
 msgstr "%1 МГц"
@@ -4586,237 +4588,255 @@ msgstr "Емулятор зайнятий. Перегляд пам'яті не �
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
 msgstr ""
+"Збіг не припадає на відображену пам'ять. Виділення та область перегляду не "
+"змістилися."
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "Записувати можна лише в ОЗП та відеопам'ять."
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
 msgstr ""
+"не було записано (ОЗП або відеопам'ять не можуть бути записані, або ж "
+"емулятор зайнятий)."
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "Емулятор зайнятий. Спробуйте ще раз."
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "Скопійовано %1 байтів від %2 у буфер обміну"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (%1 не може бути прочитано)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " з %1 байтового вибору"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "Немає відображеної пам'яті для пошуку."
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "Немає відображеної пам'яті у запитуваному діапазоні."
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "Пошук обмежено до %1 байтів."
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "Пошук в пам'яті…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "Пошук скасовано. Вибране не було переміщено."
 
 msgid "Found at %1."
-msgstr ""
+msgstr "Знайдено в %1."
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "Не знайдено. Вибране не було переміщено."
 
 msgid "Fill selection"
-msgstr ""
+msgstr "Заповнити вибране"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "Заповнити %1 байтів з %2 (у hex):"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "Введіть Hex-байт від 00 до FF."
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "Заповнено %1 з %2 байтів %3 (%4 - незаписуємі ОЗП або відеопам'ять)."
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " Вибрано: %1 байтів (%2 пропущено)."
 
 msgid "Edit byte"
-msgstr ""
+msgstr "Редагувати байт"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "Скопіювати вибране (у hex)"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "Скопіювати вибране (в ASCII)"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "Заповнити вибране…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "Скопіювати адресу"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "Дизасемблювати тут"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "Вивантажити пам'ять звідси…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Переглядач пам'яті"
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "Призупинити / Відновити"
 
 msgid "Step"
-msgstr ""
+msgstr "Зробити крок"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "Виконати вказану кількість інструкцій (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "Інструкції за крок"
 
 msgid "Physical"
 msgstr ""
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "Адреса, регістр або seg:off"
 
 msgid "Go"
-msgstr ""
+msgstr "Почати"
 
 msgid "Live update"
-msgstr ""
+msgstr "Оновляти в реальному часі"
 
 msgid "Dump…"
-msgstr ""
+msgstr "Вивантажити…"
 
 msgid "Commands"
-msgstr ""
+msgstr "Команди"
 
 msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgstr "Показати або приховати команди налагоджувача (Ctrl+D)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "Hex-байти"
 
 msgid "ASCII text"
-msgstr ""
+msgstr "Текст ASCII"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "Значення, байт"
 
 msgid "Value, word"
-msgstr ""
+msgstr "Значення, слово"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "Значення, dword"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
 msgstr ""
+"Що шукати: необроблені Hex-байти, текст або Hex-значення, що зберігається в "
+"порядку little-endian, як у поданні Hex-значень."
 
 msgid "Memory search"
-msgstr ""
+msgstr "Пошук в пам'яті"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
 msgstr ""
+"Ctrl+F встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
+"Shift+F3 — попередній."
 
 msgid "Find previous"
-msgstr ""
+msgstr "Знайти попередній"
 
 msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgstr "Шукати вгору від вибору (Shift+F3)"
 
 msgid "Find next"
-msgstr ""
+msgstr "Знайти наступний"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "Шукати вниз від вибору (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "Діапазон…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "Шукати в межах діапазону адрес, а не в усій пам’яті"
 
 msgid "From"
-msgstr ""
+msgstr "Від"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
 msgstr ""
+"Звідки починається пошук (Hex-значення, регістр або seg:off; порожнє "
+"значення означає перший відображений байт; «.» — початок вибору)."
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "До (включно)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
 msgstr ""
+"Де завершується пошук, зі зазначеною адресою включно (Hex-значення, регістр "
+"або seg:off; порожнє значення означає останній відображений байт; «.» — "
+"кінець вибору)."
 
 msgid "Range from"
-msgstr ""
+msgstr "Діапазон від"
 
 msgid "to"
-msgstr ""
+msgstr "до"
 
 msgid "RAM"
-msgstr ""
+msgstr "ОЗП"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "Відображене, не ОЗП"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "Невідображене"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "Недоступне"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
 msgstr ""
+"Недоступне: там відповідають лише обробники пристроїв (читання призвело б до "
+"побічних ефектів) або ж лінійна сторінка відсутня."
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "Лінійна адреса, регістр або seg:off"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "Слідкувати CS:IP"
 
 msgid "Bytes"
-msgstr ""
+msgstr "Байти"
 
 msgid "Instruction"
-msgstr ""
+msgstr "Інструкція"
 
 msgid "Note"
-msgstr ""
+msgstr "Примітка"
 
 msgid "Double-click a line to set or clear a breakpoint there"
 msgstr ""
+"Клацніть двічі на рядок, щоб встановити або скасувати в ньому точку зупину"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "Дизасемблювати"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "Дизасемблювати (недоступно у цій збірці)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "Повідомлення від переглядача"
 
 msgid "Selected range"
-msgstr ""
+msgstr "Вибраний діапазон"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "Команди відладчика"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "Виведення команд відладчика"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "Команда відладчика"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "«help» - команди, «Up»/«Down» - історія, «.» - вибрана адреса"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr ""
+"Команди використовують спільний адресний простір і виділення із засобу "
+"перегляду пам'яті. Щоб отримати команди, введіть «help»."
 
 msgid "Let the processor run (F5)"
 msgstr "Запустити процесор (F5)"
@@ -4837,19 +4857,21 @@ msgid "Stopped at a breakpoint."
 msgstr "Зупинено на точці зупину."
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "Зупинено після кроку."
 
 msgid "Stopped."
 msgstr "Зупинено."
 
 msgid "Stepping…"
-msgstr ""
+msgstr "Крокування…"
 
 msgid "Running."
 msgstr "Запуск..."
 
 msgid "The emulator is paused; resume it to run or step."
 msgstr ""
+"Емулятор призупинено. Відновіть його, щоб запустити виконання або виконати "
+"крок."
 
 msgid "The dynamic recompiler is off while this window is open."
 msgstr "Поки це вікно відкрито, динамічний рекомпілятор вимкнено."
@@ -4882,33 +4904,53 @@ msgstr ""
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
 msgstr ""
+"r name [hex-значення]: прочитати або редагувати регістр, що підтримується "
+"поточним процесором.\n"
+"EAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH "
+"DH BH\n"
+"IP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\n"
+"GDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\n"
+"CS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (прихований кеш "
+"дескрипторів)\n"
+"Завантаження дескрипторів через селектори відбувається без виконання "
+"інструкцій гостьової системи; поля кешу можна редагувати безпосередньо.\n"
+"Операції запису вимагають зупинки на межі завершеної інструкції. Редагування "
+"регістрів у режимі NEC 8080 недоступне."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
 msgstr ""
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
 msgstr ""
+"Регістр недоступний, значення неприпустиме, або процесор не зупинено на межі "
+"завершеної інструкції."
 
 msgid "Pause the processor before side-effecting memory access."
 msgstr ""
+"Призупиніть роботу процесора перед виконанням звернення до пам'яті, що "
+"спричиняє побічні ефекти."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "Запис перевищує 4096 байтів або виходить за межі адресного простору."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Призупиніть роботу процесора перед записом у пам'ять."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
 msgstr ""
+"Виконано запис %1 із %2 байтів; пристрої можуть ігнорувати операції запису. "
+"Адреси, для яких не знайдено відповідності, пропускаються."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
 msgstr ""
+"Записано %1 із %2 байтів; байти, доступні лише для читання або недоступні, "
+"пропущено."
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "У цій збірці дизасемблювання недоступне."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Точка зупину %1 у %2."
 
 msgid "set"
 msgstr ""
@@ -4918,75 +4960,83 @@ msgstr ""
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "%n точка доступа, лінійні адреси:"
+msgstr[1] "%n точки доступу, лінійні адреси:"
+msgstr[2] "%n точок доступа, лінійні адреси:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr ""
+"Призупиніть роботу процесора перед зверненням до портів введення-виведення."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
 msgstr ""
+"Невідома команда або неприпустимі аргументи. Введіть «help», щоб отримати "
+"інформацію про синтаксис."
 
 msgid "Dump memory"
 msgstr ""
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Почати (Hex-значення, регістр або seg:off):"
 
 msgid "Length (hex bytes):"
-msgstr ""
+msgstr "Довжина (у Hex-байтах):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Адресний простір:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Байт-заповнювач для пам'яті, яку неможливо прочитати:"
 
 msgid "File:"
 msgstr "Файл:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
 msgstr ""
+"Зчитуються лише ОЗП та інша пам’ять із прямим відображенням. Невідображені "
+"та недоступні байти не зчитуються, натомість на їхнє місце записується "
+"байт-заповнювач."
 
 msgid "Binary files"
 msgstr "Бінарні файли"
 
 msgid "The length must be a hex number above 0."
-msgstr ""
+msgstr "Довжина має бути Hex-числом більше 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "Байт-заповнювач має бути Hex-числом від 00 до FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Не вдалося відкрити %1 для запису."
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Вивантаження пам'яті…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Не вдалося записати в %1."
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
 msgstr ""
+"Вивантажено %1 байтів із %2 у %3 (%4 байти не вдалося прочитати, тому їх "
+"було заповнено)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Вводьте Hex-байти парами, наприклад: «8B 44 24 08»."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "«%1» не складається з Hex-байтів."
 
 msgid "Enter a hex value from 0 to %1."
 msgstr "Введіть Hex-значення від 0 до %1."
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "Значення занадто велике для %1 байтів."
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Введіть щось для пошуку."
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "Діапазон закінчується до того, як почати."
 
 msgid "Serial Plug and Play"
 msgstr "Послідовний Plug and Play"
@@ -5548,7 +5598,7 @@ msgstr ""
 "Викликати NMI для переведення системи в режим призупинення (якщо ввімкнено)"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "Chipset register address (JP3)"
 msgstr "Адреса регістру чипсета (JP3)"
@@ -5726,7 +5776,7 @@ msgid "IPCP DNS/WINS information delivery"
 msgstr "Передача інформації DNS/WINS через IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Не надавати сервери імен"
 
 msgid "Offer primary/secondary DNS & WINS"
 msgstr "Пропонувати первинні/вторинні DNS та WINS"
@@ -5756,13 +5806,13 @@ msgid "7 frames (modulo 8)"
 msgstr "7 кадрів (модуль 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "Блок самоопису PPP (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Описувати за запитом піра"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Запитати й описати, коли на прохання"
 
 msgid "PPP Callback delay"
 msgstr "Затримка зворотного виклику PPP"
@@ -5795,28 +5845,28 @@ msgid "Offer 32-bit FCS"
 msgstr "Пропонувати 32-бітний FCS"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "Складені кадри PPP (RFC 1570, прийом)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Прийняти (також вмикає блок самоопису)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Необроблене SPP з підтвердженням зв'язку"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Набір команд (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Формат даних (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Набір команд за замовчуванням"
 
 msgid "Binary"
-msgstr ""
+msgstr "Двійковий"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Режим роботи (DS1-4,5)"
 
 msgid "Point"
 msgstr ""
@@ -6523,7 +6573,7 @@ msgid "Auto (match machine)"
 msgstr "Автоматична (співпадати з платою)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Відпустити все"
 
 msgid "Plug and Play (SW1)"
 msgstr ""

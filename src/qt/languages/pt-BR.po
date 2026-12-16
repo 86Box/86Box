@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 15:34+0000\n"
+"PO-Revision-Date: 2026-12-16 12:37+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -568,13 +568,13 @@ msgid "Frequency:"
 msgstr "Frequência:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Underclock"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Overclock"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Amostra de Engenharia"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1715,7 +1715,7 @@ msgid "DVD-RAM image"
 msgstr "Imagem de DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr "Imagens de DVD-RAM ISO"
+msgstr "Imagens ISO de DVD-RAM"
 
 msgid "Raw DVD-RAM images"
 msgstr "Imagens brutas de DVD-RAM"
