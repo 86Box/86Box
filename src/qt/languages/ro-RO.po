@@ -26,6 +26,12 @@ msgstr "&CTRL din dreapta este ALT din stânga"
 msgid "&Hard reset"
 msgstr "&Resetare dură"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 
@@ -452,6 +458,12 @@ msgstr "Reîncarcă imaginea anterioară"
 msgid "Mount &folder…"
 msgstr "Montează &dosar…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Preferințe"
 
@@ -553,6 +565,15 @@ msgstr "Viteză:"
 
 msgid "Frequency:"
 msgstr "Frecvență:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1725,10 +1746,34 @@ msgstr "Nu mai afișa din nou acest mesaj"
 msgid "CD-ROM images"
 msgstr "Imagini CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1741,6 +1786,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2421,6 +2469,9 @@ msgstr "Imagine HDI"
 msgid "HDX image"
 msgstr "Imagine HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD de dimensiune fixă"
 
@@ -2429,6 +2480,9 @@ msgstr "VHD de dimensiune dinamică"
 
 msgid "Differencing VHD"
 msgstr "VHD diferențial"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(N/A)"
@@ -3032,6 +3086,9 @@ msgstr "Ieșire de ceas MIDI"
 
 msgid "Output Gain"
 msgstr "Amplificare ieșire"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -6387,4 +6444,19 @@ msgid " per hour"
 msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
 msgstr ""

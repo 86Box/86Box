@@ -123,6 +123,9 @@ enum {
 #define CPU_REQUIRES_DYNAREC 2
 #define CPU_ALTERNATE_XTAL   4
 #define CPU_FIXED_MULTIPLIER 8
+#define CPU_OVERCLOCK        16
+#define CPU_UNDERCLOCK       32
+#define CPU_SAMPLE           64
 
 typedef struct fpu_t {
     const char *name;

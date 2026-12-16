@@ -14,6 +14,10 @@
 #include <system_error>
 #include <vector>
 
+#ifdef _WIN32
+#    include <windows.h>
+#endif
+
 extern "C" {
 #define HAVE_STDARG_H
 #include <86box/86box.h>
@@ -110,6 +114,80 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     ASSERT_EQ(actual.size(), 4 * cylinder_bytes);
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
+
+// Every allocation mode gives the full size with a zero-filled data area
+// after the header; a sparse image on Windows carries the sparse attribute.
+static void
+check_raw_alloc(const std::filesystem::path &path, int format, int alloc, uint64_t header)
+{
+    const auto                path_str = path.string();
+    hdd_image_create_params_t params   = {};
+    params.path                        = path_str.c_str();
+    params.format                      = format;
+    params.cylinders                   = 64;
+    params.heads                       = 16;
+    params.spt                         = 63;
+    params.sector_size                 = 512;
+    params.raw_alloc                   = alloc;
+    ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+
+    const uint64_t data_size = 64ULL * 16 * 63 * 512;
+    ASSERT_EQ(std::filesystem::file_size(path), header + data_size);
+
+    std::ifstream        file(path, std::ios::binary);
+    std::vector<uint8_t> data { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    ASSERT_EQ(data.size(), header + data_size);
+    EXPECT_TRUE(std::all_of(data.begin() + static_cast<std::ptrdiff_t>(header), data.end(), [](uint8_t b) { return b == 0; }));
+
+#ifdef _WIN32
+    const DWORD attrs = GetFileAttributesA(path_str.c_str());
+    ASSERT_NE(attrs, INVALID_FILE_ATTRIBUTES);
+    EXPECT_EQ((attrs & FILE_ATTRIBUTE_SPARSE_FILE) != 0, alloc == HDD_IMAGE_ALLOC_SPARSE);
+
+    /* What the file takes on disk: nothing when sparse, all of it otherwise. */
+    DWORD          high      = 0;
+    const DWORD    low       = GetCompressedFileSizeA(path_str.c_str(), &high);
+    const uint64_t allocated = (static_cast<uint64_t>(high) << 32) | low;
+    if (alloc == HDD_IMAGE_ALLOC_SPARSE)
+        EXPECT_LT(allocated, 1048576u);
+    else
+        EXPECT_GE(allocated, header + data_size);
+#endif
+}
+
+TEST_F(HddImage, CreateRawSparsePreallocatedAndZeroed)
+{
+    check_raw_alloc(directory / "sparse.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_SPARSE, 0);
+    check_raw_alloc(directory / "zero.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_ZERO, 0);
+    check_raw_alloc(directory / "prealloc.img", IMG_FMT_RAW, HDD_IMAGE_ALLOC_PREALLOC, 0);
+    check_raw_alloc(directory / "prealloc.hdi", IMG_FMT_HDI, HDD_IMAGE_ALLOC_PREALLOC, 0x1000);
+    check_raw_alloc(directory / "sparse.hdi", IMG_FMT_HDI, HDD_IMAGE_ALLOC_SPARSE, 0x1000);
+    check_raw_alloc(directory / "sparse.hdx", IMG_FMT_HDX, HDD_IMAGE_ALLOC_SPARSE, 0x28);
+}
+
+#ifdef _WIN32
+// Small images happened to stay sparse even when zeros were written: check
+// a large one, which would take most of its size.
+TEST_F(HddImage, LargeSparseRawTakesNoSpace)
+{
+    const auto                path     = directory / "large.img";
+    const auto                path_str = path.string();
+    hdd_image_create_params_t params   = {};
+    params.path                        = path_str.c_str();
+    params.format                      = IMG_FMT_RAW;
+    params.cylinders                   = 2080;
+    params.heads                       = 16;
+    params.spt                         = 63;
+    params.sector_size                 = 512;
+    params.raw_alloc                   = HDD_IMAGE_ALLOC_SPARSE;
+    ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+    ASSERT_EQ(std::filesystem::file_size(path), 2080ULL * 16 * 63 * 512);
+
+    DWORD       high = 0;
+    const DWORD low  = GetCompressedFileSizeA(path_str.c_str(), &high);
+    EXPECT_LT((static_cast<uint64_t>(high) << 32) | low, 1048576u);
+}
+#endif
 
 // A guest's cache flush is a sync point only with safe writes; otherwise
 // it just hands the writes to the operating system.

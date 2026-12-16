@@ -15,11 +15,13 @@ public:
     ~JoystickConfiguration();
 
     int selectedDevice();
+    int selectedCreativeModel();
     int selectedAxis(int axis);
     int selectedButton(int button);
     int selectedPov(int pov);
 private slots:
     void on_comboBoxDevice_currentIndexChanged(int index);
+    void on_comboBoxCreativeModel_currentIndexChanged(int index);
 
 private:
     Ui::JoystickConfiguration *ui;

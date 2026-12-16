@@ -288,6 +288,7 @@ static const SOUND_CARD sound_cards[] = {
     { &pc98_14_device               },
     { &pc98_26k_device              },
     { &pc98_86_device               },
+    { &pc98_118_device              },
     { &pc98_speakboard_device       },
     { &pc98_sparkboard_device       },
     /* MCA */

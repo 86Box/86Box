@@ -4492,6 +4492,118 @@ ide_cf_image_valid(const char *fn)
     return 1;
 }
 
+/*
+ * Pick the default CHS geometry of a CompactFlash image: the one whose
+ * whole cylinders cover the most of the image, so that a guest going by
+ * cylinders, heads and sectors can reach every sector it can. An image
+ * whose size divides into cylinders gets a geometry that covers all of it;
+ * on a tie the geometry with the most heads, then sectors, wins, which
+ * keeps 16 heads and 63 sectors for an image that is a multiple of them.
+ */
+static void
+ide_cf_geometry(uint32_t sectors, uint32_t *tracks, uint32_t *hpc, uint32_t *spt)
+{
+    uint64_t best = 0;
+
+    *tracks = 0;
+    *hpc = *spt = 1;
+    for (uint32_t h = 16; h >= 1; h--) {
+        for (uint32_t s = 63; s >= 1; s--) {
+            uint32_t c = sectors / (h * s);
+
+            if (c > 16383)
+                c = 16383;
+            if (((uint64_t) c * h * s) > best) {
+                best    = (uint64_t) c * h * s;
+                *tracks = c;
+                *hpc    = h;
+                *spt    = s;
+            }
+        }
+    }
+}
+
+/*
+ * Heads and sectors per track from a FAT boot sector, if the sector is one.
+ */
+static int
+ide_cf_bpb_geometry(const uint8_t *b, uint32_t *hpc, uint32_t *spt)
+{
+    const uint32_t bps = b[11] | (b[12] << 8);
+    const uint32_t spc = b[13];
+
+    if ((b[510] != 0x55) || (b[511] != 0xaa) || ((b[0] != 0xeb) && (b[0] != 0xe9)) ||
+        (bps != 512) || !spc || (spc & (spc - 1)) || !b[16])
+        return 0;
+    *spt = b[24] | (b[25] << 8);
+    *hpc = b[26] | (b[27] << 8);
+    return 1;
+}
+
+/*
+ * Pick the CHS geometry of a CompactFlash image. Its data was laid out by
+ * the geometry the guest saw, so an image that holds a FAT volume or a
+ * partition table keeps the geometry these record. A blank image gets one
+ * that divides it, see ide_cf_geometry(); any other image, or one whose
+ * recorded geometry is not one an ATA device can report, gets 16 heads and
+ * 63 sectors per track, as before ide_cf_geometry() was added.
+ */
+static void
+ide_cf_image_geometry(ide_cf_t *cf, ide_t *ide)
+{
+    const uint32_t sectors = cf->sectors;
+    uint8_t        b[512];
+    uint8_t        v[512];
+    uint32_t       hpc  = 0;
+    uint32_t       spt  = 0;
+    int            used = 0;
+
+    if (hdd_file_pread(cf->image, b, sizeof(b), 0) != 0)
+        used = 1;
+    else {
+        for (int i = 0; i < 512; i++)
+            used |= b[i];
+    }
+
+    if (!used) {
+        ide_cf_geometry(sectors, &ide->tracks, &ide->hpc, &ide->spt);
+        return;
+    }
+
+    if ((b[510] == 0x55) && (b[511] == 0xaa) && !ide_cf_bpb_geometry(b, &hpc, &spt)) {
+        /* A partition table: the first partition's boot sector, or failing
+           that, where the partition ends, which is on a cylinder boundary. */
+        for (int i = 0; i < 4; i++) {
+            const uint8_t *e     = b + 0x1be + (i * 16);
+            const uint32_t start = e[8] | (e[9] << 8) | (e[10] << 16) | ((uint32_t) e[11] << 24);
+            const uint32_t len   = e[12] | (e[13] << 8) | (e[14] << 16) | ((uint32_t) e[15] << 24);
+
+            if ((e[0] & 0x7f) || !e[4] || !len || (start >= sectors))
+                continue;
+            if ((hdd_file_pread(cf->image, v, sizeof(v), (uint64_t) start * 512) == 0) &&
+                ide_cf_bpb_geometry(v, &hpc, &spt))
+                break;
+            if (!hpc) {
+                hpc = e[5] + 1;
+                spt = e[6] & 0x3f;
+            }
+        }
+    }
+
+    if (!hpc || (hpc > 16) || !spt || (spt > 63) || (sectors < (hpc * spt))) {
+        spt = sectors < 63 ? sectors : 63;
+        hpc = sectors / spt;
+        if (hpc > 16)
+            hpc = 16;
+    }
+
+    const uint32_t cylinders = sectors / (hpc * spt);
+
+    ide->tracks = cylinders > 16383 ? 16383 : cylinders;
+    ide->hpc    = hpc;
+    ide->spt    = spt;
+}
+
 ide_cf_t *
 ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
 {
@@ -4523,11 +4635,7 @@ ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
 
     ide_t *ide = &cf->drive[0];
     ide->type = IDE_HDD;
-    ide->spt = cf->sectors < 63 ? cf->sectors : 63;
-    const uint32_t heads = cf->sectors / ide->spt;
-    ide->hpc = heads < 16 ? heads : 16;
-    const uint32_t cylinders = cf->sectors / (ide->spt * ide->hpc);
-    ide->tracks = cylinders > 16383 ? 16383 : cylinders;
+    ide_cf_image_geometry(cf, ide);
     ide_allocate_buffer(ide);
     ide->sector_buffer = calloc(256, 512);
     if (!ide->buffer || !ide->sector_buffer) {

@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "ymfm/ymfm.h"
 #include "ymfm/ymfm_opn.h"
@@ -47,6 +48,7 @@ public:
     virtual void    set_clock_ptr(const int *clock)         = 0;
 
     virtual void set_adpcm_rom(const uint8_t *rom, uint32_t len) = 0;
+    virtual void set_board_irq(int irq)                          = 0;
     virtual void set_extended(bool enabled)                      = 0;
     virtual void set_output_enabled(bool enabled)                = 0;
     virtual bool set_adpcm_ram(bool enabled)                     = 0;
@@ -71,8 +73,12 @@ public:
         std::memset(m_oldsamples, 0, sizeof(m_oldsamples));
         std::memset(m_buffer, 0, sizeof(m_buffer));
 
-        timer_add(&m_timers[0], pc98_opn_chip::timer0, this, 0);
-        timer_add(&m_timers[1], pc98_opn_chip::timer1, this, 0);
+        timer_add(&m_timers[0], pc98_opn_chip::timer_callback<0>, this, 0);
+        timer_add(&m_timers[1], pc98_opn_chip::timer_callback<1>, this, 0);
+        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
+            timer_add(&m_timers[2], pc98_opn_chip::timer_callback<2>, this, 0);
+            timer_add(&m_timers[3], pc98_opn_chip::timer_callback<3>, this, 0);
+        }
         timer_add(&m_busy_timer, pc98_opn_chip::busy_timer_expired, this, 0);
     }
 
@@ -87,8 +93,8 @@ public:
      */
     ~pc98_opn_chip() override
     {
-        timer_disable(&m_timers[0]);
-        timer_disable(&m_timers[1]);
+        for (auto &timer : m_timers)
+            timer_disable(&timer);
         timer_disable(&m_busy_timer);
         std::free(m_ram);
     }
@@ -97,8 +103,8 @@ public:
     reset() override
     {
         m_busy = false;
-        timer_disable(&m_timers[0]);
-        timer_disable(&m_timers[1]);
+        for (auto &timer : m_timers)
+            timer_disable(&timer);
         timer_disable(&m_busy_timer);
         m_buffer_pos = 0;
         m_samplecnt  = 0;
@@ -131,7 +137,14 @@ public:
     read(uint32_t addr) override
     {
         update_to(now());
-        return m_chip.read(addr);
+        uint8_t data = m_chip.read(addr);
+        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
+            /* PNP118 reads this after activating PnP to learn the physical
+             * FM-jumper IRQ, then programs the CS4232 side to match it. */
+            if (addr == 1u && m_address_port == 0u && m_address_data == 0x0eu)
+                data = (uint8_t) ((data & 0x3fu) | (m_board_irq << 6));
+        }
+        return data;
     }
 
     void
@@ -159,6 +172,17 @@ public:
             data |= (uint8_t) ((~data & 0x0cu) << 2);
         }
         m_chip.write(addr, data);
+    }
+
+    void
+    set_board_irq(int irq) override
+    {
+        switch (irq) {
+            case 3:  m_board_irq = 0u; break;
+            case 13: m_board_irq = 1u; break;
+            case 10: m_board_irq = 2u; break;
+            default: m_board_irq = 3u; break; /* IRQ12 / power-up jumper */
+        }
     }
 
     void
@@ -306,13 +330,13 @@ public:
          * engine instead of being treated as a timer-cancel request. */
         const bool phase_corrected = (tnum & 0x8000u) != 0;
         tnum &= 0x7fffu;
-        if (tnum > 1)
+        if (tnum >= TIMER_COUNT)
             return;
 
         if ((duration_in_clocks < 0) && !phase_corrected) {
             timer_stop(&m_timers[tnum]);
         } else if (duration_in_clocks <= 0) {
-            m_engine->engine_timer_expired(tnum);
+            expire_timer(tnum);
         } else {
             timer_on_auto(&m_timers[tnum], m_clock_us * (double) duration_in_clocks);
         }
@@ -420,20 +444,22 @@ private:
         }
     }
 
-    static void
-    timer0(void *priv)
+    void
+    expire_timer(uint32_t tnum)
     {
-        pc98_opn_chip *self = (pc98_opn_chip *) priv;
-        self->update_to(self->now());
-        self->m_engine->engine_timer_expired(0);
+        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>)
+            m_chip.timer_expired(tnum);
+        else
+            m_engine->engine_timer_expired(tnum);
     }
 
+    template <uint32_t Timer>
     static void
-    timer1(void *priv)
+    timer_callback(void *priv)
     {
         pc98_opn_chip *self = (pc98_opn_chip *) priv;
         self->update_to(self->now());
-        self->m_engine->engine_timer_expired(1);
+        self->expire_timer(Timer);
     }
 
     static void
@@ -466,8 +492,10 @@ private:
     uint32_t       m_address_port   = 0u;
     uint8_t        m_address_data   = 0u;
     uint8_t        m_irq_enable     = 0x1fu;
+    uint8_t        m_board_irq      = 3u;
 
-    pc_timer_t m_timers[2] { };
+    static constexpr uint32_t TIMER_COUNT = std::is_same_v<ChipType, ymfm::ymf297> ? 4 : 2;
+    pc_timer_t m_timers[TIMER_COUNT] { };
     pc_timer_t m_busy_timer { };
 };
 
@@ -494,6 +522,8 @@ pc98_opn_create(pc98_opn_type_t type, uint32_t            clock,
         handle->chip = new pc98_opn_chip<ymfm::ymf288>(clock, irq, priv);
     else if (type == PC98_OPN_YM3438)
         handle->chip = new pc98_opn_chip<ymfm::ym3438>(clock, irq, priv);
+    else if (type == PC98_OPN_YMF297)
+        handle->chip = new pc98_opn_chip<ymfm::ymf297>(clock, irq, priv);
     else
         handle->chip = new pc98_opn_chip<ymfm::ym2203>(clock, irq, priv);
 
@@ -583,6 +613,13 @@ pc98_opn_set_clock(pc98_opn_t *chip, const int *clock)
 {
     if (chip && chip->chip)
         chip->chip->set_clock_ptr(clock);
+}
+
+void
+pc98_opn_set_board_irq(pc98_opn_t *chip, int irq)
+{
+    if (chip && chip->chip)
+        chip->chip->set_board_irq(irq);
 }
 
 void

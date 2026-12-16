@@ -1040,6 +1040,19 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
     return (dev->sects[dev->track][side][dev->current_sector_index[side]].data[pos]);
 }
 
+/* A sector cut short on the raw track has no matching CRC there, so the
+   image's own flag (0x02, data CRC error) decides. */
+static int
+poll_data_crc_ok(void *priv, const int side)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    const td0_t *dev = (td0_t *) drv->local;
+
+    if ((dev->track >= 256) || (side < 0) || (side > 1))
+        return -1;
+    return (dev->sects[dev->track][side][dev->current_sector_index[side]].flags & 0x02) ? 0 : 1;
+}
+
 static int
 track_is_xdf(void *priv, const int side, const int track)
 {
@@ -1343,6 +1356,7 @@ td0_load(void *priv, char *fn)
     drv->d86f_handler.writeback         = null_writeback;
     drv->d86f_handler.set_sector        = set_sector;
     drv->d86f_handler.read_data         = poll_read_data;
+    drv->d86f_handler.data_crc_ok       = poll_data_crc_ok;
     drv->d86f_handler.write_data        = null_write_data;
     drv->d86f_handler.format_conditions = null_format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;

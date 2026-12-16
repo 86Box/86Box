@@ -40,6 +40,7 @@
 #include <86box/fdd_86f.h>
 #include <86box/fdd_fdi.h>
 #include <86box/fdd_d88.h>
+#include <86box/fdd_nfd.h>
 #include <86box/fdd_imd.h>
 #include <86box/fdd_img.h>
 #include <86box/fdd_kryoflux.h>
@@ -168,6 +169,7 @@ static const struct
     { "IMG",  img_load,  img_close,  -1 },
     { "JSON", pcjs_load, pcjs_close, -1 },
     { "MFM",  mfm_load,  mfm_close,  -1 },
+    { "NFD",  nfd_load,  nfd_close,  -1 },
     { "PFI",  pfi_load,  pfi_close,  -1 },
     { "PRI",  pri_load,  pri_close,  -1 },
     { "PSI",  psi_load,  psi_close,  -1 },

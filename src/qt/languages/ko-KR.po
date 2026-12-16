@@ -24,6 +24,12 @@ msgstr "오른쪽 Ctrl을 왼쪽 Alt로 사용(&R)"
 msgid "&Hard reset"
 msgstr "재시작(&H)"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del 신호 보내기(&C)"
 
@@ -450,6 +456,12 @@ msgstr "이전 이미지 다시 불러오기"
 msgid "Mount &folder…"
 msgstr "폴더 마운트(&F)…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "환경설정"
 
@@ -551,6 +563,15 @@ msgstr "속도:"
 
 msgid "Frequency:"
 msgstr "빈도:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1714,10 +1735,34 @@ msgstr "이 메시지를 다시 표시하지 않음"
 msgid "CD-ROM images"
 msgstr "CD-ROM 이미지"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1730,6 +1775,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2375,6 +2423,9 @@ msgstr "HDI 이미지"
 msgid "HDX image"
 msgstr "HDX 이미지"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "고정 사이즈 VHD"
 
@@ -2383,6 +2434,9 @@ msgstr "동적 사이즈 VHD"
 
 msgid "Differencing VHD"
 msgstr "디퍼런싱 VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(해당 없음)"
@@ -2981,6 +3035,9 @@ msgstr "미디 클럭 출력"
 
 msgid "Output Gain"
 msgstr "출력 게인"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "코러스"
@@ -6348,4 +6405,19 @@ msgid " per hour"
 msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
 msgstr ""

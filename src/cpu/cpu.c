@@ -213,6 +213,9 @@ int reg_op_waitstates; /* Extra cycles added to pure register/branch instruction
                            8088 timing finishes far too quickly on an accelerated CPU unless
                            this is compensated too. Set by inboard386.c the same way as
                            io_waitstates. */
+int cpu_dram_line_fill; /* CPU cycles a 32-byte cache-line fill from DRAM takes beyond its
+                           leadoff, set by chipsets that implement a DRAM burst timing
+                           register; charged by the REP LODS loops per line read. */
 int cpu_cache_int_enabled;
 int cpu_cache_ext_enabled;
 int cpu_old_paging;
@@ -753,6 +756,11 @@ cpu_set(void)
         return;
 
     fpu_irq = machine_has_bus(machine, MACHINE_BUS_CBUS) ? 8 : 13;
+
+    if (machines[machine].init != machine_ibmxt_inboard386_init) {
+        io_waitstates     = 0;
+        reg_op_waitstates = 0;
+    }
 
     cpu_inited = 1;
     cpu_lapic_reset_all();
@@ -5750,6 +5758,14 @@ cpu_update_waitstates(void)
         if (cpu_s->rspeed <= 8000000)
             cpu_rom_prefetch_cycles = cpu_mem_prefetch_cycles;
     }
+}
+
+/* Sets the cost of the DRAM burst part of a cache line fill (the three transfers
+   after the leadoff), given the chipset's clocks per transfer, 0 for none. */
+void
+cpu_set_dram_burst(int clocks)
+{
+    cpu_dram_line_fill = (int) ((3.0 * clocks * cpu_dmulti) + 0.5);
 }
 
 void

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-25 14:05+0000\n"
+"PO-Revision-Date: 2026-12-15 08:13+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/vi/"
 ">\n"
@@ -24,6 +24,12 @@ msgstr "Gắn ALT trái vào CTRL ph&ải"
 
 msgid "&Hard reset"
 msgstr "Buộc khởi độn&g lại"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -191,40 +197,44 @@ msgid "Video input"
 msgstr ""
 
 msgid "Source:"
-msgstr ""
+msgstr "Nguồn:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Chuẩn phát hình:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Kênh tần vô tuyến:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kênh mà bộ dò truyền hình nhận hình vào, tương tự đầu ra của bộ điều chế RF "
+"của theo chuẩn vùng đó, khi chưa thiết lập đài nào."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Tỷ lệ khung hình:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Cách hình ảnh từ các tập tin ảnh, video và luồng phát được chỉnh vừa vào "
+"khung 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Viền đen ngang"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Kéo giãn ra 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Kéo giãn ra 16:9 có viền đen"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Tập tin hình ảnh:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Tập tin video:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL luồng phát:"
 
 msgid "TV stations:"
 msgstr ""
@@ -451,6 +461,12 @@ msgstr "Load đĩa trước đó"
 msgid "Mount &folder…"
 msgstr "Gắn thư mụ&c…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Tùy biến"
 
@@ -552,6 +568,15 @@ msgstr "Tốc độ:"
 
 msgid "Frequency:"
 msgstr "Tần số xung:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1683,10 +1708,34 @@ msgstr "Không hiện thông báo này nữa"
 msgid "CD-ROM images"
 msgstr "Ảnh đĩa CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1699,6 +1748,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2338,6 +2390,9 @@ msgstr "Ảnh đĩa HDI"
 msgid "HDX image"
 msgstr "Ảnh đĩa HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "Ảnh VHD kích thước cố định"
 
@@ -2346,6 +2401,9 @@ msgstr "Ảnh VHD kích thước tăng dần"
 
 msgid "Differencing VHD"
 msgstr "Ảnh VHD đa chủng (differencing)"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Không có)"
@@ -2916,6 +2974,9 @@ msgstr "MIDI Clockout"
 
 msgid "Output Gain"
 msgstr "Tăng đầu ra"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Điệp khúc"
@@ -6289,4 +6350,19 @@ msgid " per hour"
 msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
 msgstr ""

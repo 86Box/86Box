@@ -16,11 +16,17 @@
 
 #include <zlib.h>
 
+#ifdef _WIN32
+#    include <windows.h>
+#endif
+
 extern "C" {
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/hdd.h>
 #include <86box/qcow2.h>
+int qcow2_file_make_sparse(FILE *fp);
+int qcow2_file_truncate(FILE *fp, uint64_t length);
 }
 
 #include "qcow2_fixture.hpp"
@@ -824,6 +830,34 @@ TEST_F(Qcow2, HddImageRefusesUnsupportedImagesWithoutCrashing)
     hdd[0].bus_type = HDD_BUS_IDE;
     EXPECT_EQ(hdd_image_load(0), 1);
     EXPECT_EQ(hdd[0].fn[0], '\0') << "A disk that cannot be opened is detached";
+}
+
+// Growing a sparse file (a raw data file after a discard) must not write
+// out the new space, and keeps the file position as _chsize_s() does.
+TEST_F(Qcow2, TruncateGrowsSparseFileWithoutAllocating)
+{
+    const auto file = path("grow.raw");
+    FILE      *fp   = std::fopen(file.c_str(), "wb+");
+    ASSERT_NE(fp, nullptr);
+    ASSERT_EQ(std::fwrite("abcd", 1, 4, fp), 4u);
+    ASSERT_EQ(qcow2_file_make_sparse(fp), 1);
+
+    constexpr uint64_t length = 1u << 30; /* Small growths happened to stay sparse. */
+    ASSERT_EQ(qcow2_file_truncate(fp, length), QCOW2_OK);
+    EXPECT_EQ(std::ftell(fp), 4);
+    ASSERT_EQ(std::fwrite("e", 1, 1, fp), 1u);
+    std::fclose(fp);
+
+    ASSERT_EQ(std::filesystem::file_size(file), length);
+    std::ifstream in(file, std::ios::binary);
+    char          head[6] = {};
+    in.read(head, 5);
+    EXPECT_STREQ(head, "abcde");
+#ifdef _WIN32
+    DWORD       high = 0;
+    const DWORD low  = GetCompressedFileSizeA(file.c_str(), &high);
+    EXPECT_LT((static_cast<uint64_t>(high) << 32) | low, 1u << 20);
+#endif
 }
 
 } // namespace

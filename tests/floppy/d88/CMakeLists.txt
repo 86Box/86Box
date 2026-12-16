@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.16)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(pc98_d88_tests C)
     enable_testing()
+    set(EMU_BUILD_NUM 0)
+    configure_file(../../../src/include/86box/version.h.in
+        ${CMAKE_CURRENT_BINARY_DIR}/include/86box/version.h)
 endif()
+include(../../test_ipo.cmake)
 add_executable(pc98_d88_tests ../pc98_d88_test.c
     ../../../src/floppy/fdd_d88.c
     ../../../src/floppy/fdd_img.c ../../../src/floppy/fdd_86f.c
@@ -12,12 +16,10 @@ add_executable(pc98_d88_tests ../pc98_d88_test.c
 if(NOT WIN32)
     target_link_libraries(pc98_d88_tests PRIVATE m)
 endif()
-target_include_directories(pc98_d88_tests PRIVATE ../../../src/include ../../../src/cpu)
+target_include_directories(pc98_d88_tests PRIVATE
+    ../../../src/include ../../../src/cpu
+    ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_compile_features(pc98_d88_tests PRIVATE c_std_11)
-set_property(TARGET pc98_d88_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+enable_test_ipo(pc98_d88_tests)
 target_compile_definitions(pc98_d88_tests PRIVATE DISABLE_FDD_AUDIO "$<$<CONFIG:Release>:RELEASE_BUILD>")
-target_compile_options(pc98_d88_tests PRIVATE $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>)
-target_link_options(pc98_d88_tests PRIVATE
-    $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
-    $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
 add_test(NAME pc98_d88 COMMAND pc98_d88_tests)

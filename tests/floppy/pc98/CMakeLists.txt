@@ -6,6 +6,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     configure_file(../../../src/include/86box/version.h.in
         ${CMAKE_CURRENT_BINARY_DIR}/include/86box/version.h)
 endif()
+include(../../test_ipo.cmake)
 set(pc98_floppy_sources
     ../../../src/floppy/fdd_img.c
     ../../../src/floppy/fdd_86f.c
@@ -27,7 +28,7 @@ if(NOT WIN32)
 endif()
 # The harness includes the production motherboard, which also contains machine
 # registration. Eliminate its unused host/device setup before linking adapters.
-set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+enable_test_ipo(${target})
 target_compile_definitions(${target} PRIVATE DISABLE_FDD_AUDIO
     "$<$<CONFIG:Release>:RELEASE_BUILD>")
 # Optional overrides let the same regressions run against saved old sources.
@@ -36,11 +37,6 @@ foreach(source PC98_FDC_SOURCE PC98_FDD_SOURCE PC98_BOARD_SOURCE)
         target_compile_definitions(${target} PRIVATE ${source}="${${source}}")
     endif()
 endforeach()
-target_compile_options(${target} PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>)
-target_link_options(${target} PRIVATE
-    $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
-    $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
 endforeach()
 add_test(NAME pc98_floppy COMMAND pc98_floppy_tests)
 add_test(NAME pc98_floppy_dma COMMAND pc98_floppy_dma_tests)

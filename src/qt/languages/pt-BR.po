@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 12:04+0000\n"
+"PO-Revision-Date: 2026-12-15 15:34+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -24,6 +24,12 @@ msgstr "CTR&L direito é o ALT esquerdo"
 
 msgid "&Hard reset"
 msgstr "&Reinicialização completa"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -453,6 +459,12 @@ msgstr "Recarregar imagem anterior"
 msgid "Mount &folder…"
 msgstr "Montar &pasta…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr "Montar pasta (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Montar pasta (apenas &UDF)…"
+
 msgid "Preferences"
 msgstr "Preferências"
 
@@ -554,6 +566,15 @@ msgstr "Velocidade:"
 
 msgid "Frequency:"
 msgstr "Frequência:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1687,11 +1708,35 @@ msgstr "Não exibir esta mensagem novamente"
 msgid "CD-ROM images"
 msgstr "Imagens de CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr "Imagens de DVD-RAM"
+
+msgid "DVD-RAM image"
+msgstr "Imagem de DVD-RAM"
+
+msgid "ISO DVD-RAM images"
+msgstr "Imagens de DVD-RAM ISO"
+
+msgid "Raw DVD-RAM images"
+msgstr "Imagens brutas de DVD-RAM"
+
+msgid "PD cartridge image"
+msgstr "Imagem de cartucho PD"
+
+msgid "PD cartridge images"
+msgstr "Imagens de cartucho PD"
+
 msgid "&New CD-R image…"
 msgstr "&Nova imagem CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Nova imagem CD-R&W…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Nova imagem de &DVD-RAM…"
+
+msgid "New &PD cartridge image…"
+msgstr "Nova imagem de cartucho &PD…"
 
 msgid "CD-RW image"
 msgstr "Imagem CD-RW"
@@ -1704,6 +1749,9 @@ msgstr "Imagens Aaru"
 
 msgid "Unable to create image"
 msgstr "Não foi possível criar a imagem"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr "A imagem de DVD-RAM não pôde ser criada:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
@@ -2347,6 +2395,9 @@ msgstr "Imagem HDI"
 msgid "HDX image"
 msgstr "Imagem HDX"
 
+msgid "Dynamic VHD images"
+msgstr "Imagens VHD dinâmicas"
+
 msgid "Fixed-size VHD"
 msgstr "VHD de tamanho fixo"
 
@@ -2355,6 +2406,9 @@ msgstr "VHD de tamanho dinâmico"
 
 msgid "Differencing VHD"
 msgstr "VHD diferencial"
+
+msgid "QCOW2 images"
+msgstr "Imagens QCOW2"
 
 msgid "(N/A)"
 msgstr "(N/D)"
@@ -2925,6 +2979,9 @@ msgstr "Saída do relógio MIDI"
 
 msgid "Output Gain"
 msgstr "Ganho de saída"
+
+msgid "ROM folder"
+msgstr "Pasta de ROM"
 
 msgid "Chorus"
 msgstr "Coro"
@@ -6319,37 +6376,52 @@ msgid "Parallel port"
 msgstr "Porta paralela"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Interface Mitsumi (hospedada)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Interface Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Interface SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Interface SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (8 bits)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (16 bits)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "RAM de pacotes"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Quando \"Nenhum\" está selecionado, a placa de rede não será usada."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Taxa de erros corrigíveis:"
 
 msgid " per hour"
-msgstr ""
+msgstr " por hora"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Reportado pelo chipset; o conteúdo da memória não é alterado."
+
+msgid "Software &keyboard"
+msgstr "Teclado por soft&ware"
+
+msgid "Software Keyboard"
+msgstr "Teclado por software"
+
+msgid "Layout:"
+msgstr "Leiaute:"
+
+msgid "Auto (match machine)"
+msgstr "Automático (definido pela máquina)"
+
+msgid "Release All"
+msgstr "Soltar Todas"

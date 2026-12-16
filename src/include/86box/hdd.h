@@ -296,6 +296,12 @@ typedef enum hdd_image_result_t {
 
 typedef void (*hdd_image_progress_cb_t)(int percent, void *priv);
 
+/* How the data area of a raw, HDI, HDX or NHD image is allocated. */
+#define HDD_IMAGE_ALLOC_DEFAULT  0 /* Sparse on Unix hosts, written with zeros elsewhere. */
+#define HDD_IMAGE_ALLOC_SPARSE   1 /* Only the size is set; the host allocates on write. */
+#define HDD_IMAGE_ALLOC_ZERO     2 /* Every byte is written with zeros. */
+#define HDD_IMAGE_ALLOC_PREALLOC 3 /* The host reserves the space without writing it. */
+
 typedef struct hdd_image_create_params_t {
     const char             *path;
     int                     format;
@@ -308,6 +314,7 @@ typedef struct hdd_image_create_params_t {
     uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
     int                     qcow2_version;      /* 0 or 3; 2 for very old readers. */
     int                     qcow2_preallocate;  /* Allocate all metadata up front. */
+    int                     raw_alloc;          /* HDD_IMAGE_ALLOC_*. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
     void                   *progress_priv;

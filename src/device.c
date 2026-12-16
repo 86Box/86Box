@@ -404,6 +404,19 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
     for (c = 0; c < DEVICE_MAX; c++) {
         if ((devices[c] == dev) && (device_state[c].local == init_dev->local) &&
             (device_state[c].inst == inst)) {
+            /*
+               A sub-device (RAMDAC, clock generator...) added with a plain
+               device_add() from the init of a second instance of a card
+               collides with the one the first card added. Give it the
+               instance of the device being initialized and look again.
+             */
+            if ((inst == 0) && (device_current.dev != NULL) && (device_current.instance > 0)) {
+                device_log("DEVICE: \"%s\" already exists, using parent instance %i\n",
+                           init_dev->name, device_current.instance);
+                inst = device_current.instance;
+                c    = -1;
+                continue;
+            }
             warning("DEVICE: Device \"%s\", local 0x%016" PRIX64 ", inst %i already exists!\n",
                        init_dev->name, (uint64_t) init_dev->local,
                        inst);

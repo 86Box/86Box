@@ -943,6 +943,22 @@ buildSoftKeyboardLayout(int layout, SoftLayoutSpec &out)
             break;
     }
 
+    switch (layout) {
+        case KBD_SOFT_JIS_109:
+        case KBD_SOFT_AX:
+        case KBD_SOFT_PS55:
+        case KBD_SOFT_PC98_CLASSIC:
+        case KBD_SOFT_PC98_EXTENDED:
+            out.script = SoftKeyScript::Japanese;
+            break;
+        case KBD_SOFT_KSC_106:
+            out.script = SoftKeyScript::Korean;
+            break;
+        default:
+            out.script = SoftKeyScript::Latin;
+            break;
+    }
+
     if ((layout != KBD_SOFT_PC98_CLASSIC) && (layout != KBD_SOFT_PC98_EXTENDED)) {
         for (SoftKeySpec &k : out.keys) {
             if ((k.scan == 0x03a) || (k.scan == 0x045) || (k.scan == 0x046)

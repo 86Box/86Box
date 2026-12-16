@@ -151,11 +151,23 @@ media_temp_file_set_size(FILE *fp, uint64_t size)
     if (fflush(fp))
         return 0;
 #ifdef _WIN32
-    /* NTFS allocates the whole size of a file that is not sparse. */
-    DWORD  returned;
-    HANDLE handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    /* NTFS allocates the whole size of a file that is not sparse. Not
+       _chsize_s(): it grows a file by writing zeros, which takes the space
+       anyway. Like it, this keeps the file position. */
+    DWORD         returned;
+    LARGE_INTEGER zero = { 0 };
+    LARGE_INTEGER cur;
+    LARGE_INTEGER pos;
+    BOOL          ok;
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+
+    if ((handle == INVALID_HANDLE_VALUE) || !SetFilePointerEx(handle, zero, &cur, FILE_CURRENT))
+        return 0;
     DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &returned, NULL);
-    return !_chsize_s(_fileno(fp), size);
+    pos.QuadPart = (LONGLONG) size;
+    ok           = SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
+    ok           = SetFilePointerEx(handle, cur, NULL, FILE_BEGIN) && ok;
+    return ok;
 #else
     return !ftruncate(fileno(fp), size);
 #endif

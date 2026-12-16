@@ -95,6 +95,8 @@ has_joystick_state_changed(int gameport_nr, int joystick_nr)
 
     has_changed |= (joystick_state[gameport_nr][joystick_nr].plat_joystick_nr !=
                     org_joystick_state[gameport_nr][joystick_nr].plat_joystick_nr);
+    has_changed |= (joystick_state[gameport_nr][joystick_nr].creative_pad_model !=
+                    org_joystick_state[gameport_nr][joystick_nr].creative_pad_model);
 
     for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
         has_changed |= (joystick_state[gameport_nr][joystick_nr].axis_mapping[axis_nr] !=
@@ -405,6 +407,18 @@ updateJoystickConfig(int type, uint8_t gameport_nr, int joystick_nr, QWidget *pa
     }
 
     joystick_state[gameport_nr][joystick_nr].plat_joystick_nr = jc.selectedDevice();
+    if (!strcmp(joystick_get_internal_name(type), "creative_cobra")) {
+        joystick_state[gameport_nr][joystick_nr].creative_pad_model = jc.selectedCreativeModel();
+        int parent_nr = joystick_nr % 2;
+        const joystick_state_t &host = joystick_state[gameport_nr][parent_nr];
+        const joystick_state_t &chained = joystick_state[gameport_nr][parent_nr + 2];
+        if (host.plat_joystick_nr && chained.plat_joystick_nr &&
+            host.creative_pad_model == CREATIVE_PAD_GAMEPAD_I)
+            QMessageBox::warning(parent, QObject::tr("GamePad configuration"),
+                                 QObject::tr("GamePad-I in slot %1 cannot host a chained controller. "
+                                             "The controller in slot %2 will not be available.")
+                                     .arg(parent_nr + 1).arg(parent_nr + 3));
+    }
     if (joystick_state[gameport_nr][joystick_nr].plat_joystick_nr) {
         for (int axis_nr = 0; axis_nr < joystick_get_axis_count(type); axis_nr++)
             joystick_state[gameport_nr][joystick_nr].axis_mapping[axis_nr] = get_axis(jc, gameport_nr, joystick_nr, axis_nr);

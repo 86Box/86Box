@@ -26,6 +26,12 @@ msgstr "&Desni CTRL je levi ALT"
 msgid "&Hard reset"
 msgstr "&Ponovni zagon"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 
@@ -452,6 +458,12 @@ msgstr "Naloži zadnjo sliko"
 msgid "Mount &folder…"
 msgstr "Priklopi &mapo…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Možnosti"
 
@@ -553,6 +565,15 @@ msgstr "Hitrost:"
 
 msgid "Frequency:"
 msgstr "Takt:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1685,10 +1706,34 @@ msgstr "Ne pokaži več tega sporočila"
 msgid "CD-ROM images"
 msgstr "Slike CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1701,6 +1746,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -2350,6 +2398,9 @@ msgstr "Slika HDI"
 msgid "HDX image"
 msgstr "Slika HDX"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD fiksne velikosti"
 
@@ -2358,6 +2409,9 @@ msgstr "Dinamičen VHD"
 
 msgid "Differencing VHD"
 msgstr "Diferencialni VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Ni na voljo)"
@@ -2928,6 +2982,9 @@ msgstr "Izhod ure MIDI"
 
 msgid "Output Gain"
 msgstr "Ojačanje izhoda"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Zbor"
@@ -6291,4 +6348,19 @@ msgid " per hour"
 msgstr ""
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
 msgstr ""

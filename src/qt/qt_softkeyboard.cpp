@@ -31,6 +31,7 @@
 #include <QShowEvent>
 #include <QStyle>
 #include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -53,6 +54,41 @@ escapeButtonText(const char *utf8)
     if (!utf8 || (utf8[0] == '\0'))
         return QString();
     return QString::fromUtf8(utf8).replace(QLatin1Char('&'), QStringLiteral("&&"));
+}
+
+/* Fonts that CJK legends fall back to ahead of the system's own font fallback.
+   Left alone, Qt on Windows picks a fallback per glyph, which can mix typefaces
+   and draw Japanese kanji with Chinese glyph forms. The UI font stays first so
+   Latin legends match the other layouts; a CJK font first would also draw the
+   backslash as a yen or won sign, which is wrong on these keycaps. */
+static QStringList
+scriptFontFamilies(SoftKeyScript script)
+{
+#ifdef Q_OS_WINDOWS
+    switch (script) {
+        case SoftKeyScript::Japanese:
+            return { QStringLiteral("Meiryo UI"), QStringLiteral("Yu Gothic UI"), QStringLiteral("MS UI Gothic") };
+        case SoftKeyScript::Korean:
+            return { QStringLiteral("Malgun Gothic"), QStringLiteral("Gulim") };
+        default:
+            break;
+    }
+#else
+    (void) script;
+#endif
+    return {};
+}
+
+static QFont
+fontForScript(const QFont &base, SoftKeyScript script)
+{
+    const QStringList fallbacks = scriptFontFamilies(script);
+    if (fallbacks.isEmpty())
+        return base;
+
+    QFont f(base);
+    f.setFamilies(QStringList { base.family() } + fallbacks);
+    return f;
 }
 
 static QLabel *
@@ -100,28 +136,43 @@ SoftKeyButton::minimumSizeHint() const
     return QSize(16, 16);
 }
 
+/* The area the label is fitted into and drawn in. The label is drawn by
+   paintEvent() rather than the style, because some styles (e.g. Qt 6's
+   windows11) draw it in a narrower rect than SE_PushButtonContents, which
+   would clip the fitted text. */
+QRect
+SoftKeyButton::labelRect() const
+{
+    QStyleOptionButton opt;
+    initStyleOption(&opt);
+    QRect r = style()->subElementRect(QStyle::SE_PushButtonContents, &opt, this);
+    const int shiftX = style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal, &opt, this);
+    const int shiftY = style()->pixelMetric(QStyle::PM_ButtonShiftVertical, &opt, this);
+    /* Keep clear of the bevel, and leave room for the pressed-state shift */
+    r.adjust(3, 1, -3 - std::max(0, shiftX), -1 - std::max(0, shiftY));
+    return r;
+}
+
 void
 SoftKeyButton::fitFont(int basePixelSize, bool bold)
 {
     lastBasePx = std::max(6, basePixelSize);
     lastBold   = bold;
 
+    QFont f = font();
+    f.setBold(bold);
+
     const QString txt = text();
-    if (txt.isEmpty())
+    const QRect   avail = labelRect();
+    if (txt.isEmpty() || (avail.width() <= 4) || (avail.height() <= 4)) {
+        if (font().bold() != bold)
+            setFont(f);
         return;
+    }
 
     QString measure = txt;
     measure.replace(QStringLiteral("&&"), QStringLiteral("&"));
 
-    QStyleOptionButton opt;
-    initStyleOption(&opt);
-    QRect avail = style()->subElementRect(QStyle::SE_PushButtonContents, &opt, this);
-    avail.adjust(2, 1, -2, -1);
-    if ((avail.width() <= 4) || (avail.height() <= 4))
-        return;
-
-    QFont f = font();
-    f.setBold(bold);
     int px = lastBasePx;
     while (px > 6) {
         f.setPixelSize(px);
@@ -134,6 +185,28 @@ SoftKeyButton::fitFont(int basePixelSize, bool bold)
     f.setPixelSize(px);
     if ((font().pixelSize() != px) || (font().bold() != bold))
         setFont(f);
+}
+
+void
+SoftKeyButton::paintEvent(QPaintEvent *)
+{
+    QStylePainter      p(this);
+    QStyleOptionButton opt;
+    initStyleOption(&opt);
+
+    const QString label = opt.text;
+    opt.text.clear();
+    p.drawControl(QStyle::CE_PushButton, opt);
+
+    if (label.isEmpty())
+        return;
+
+    QRect r = labelRect();
+    if (opt.state & (QStyle::State_Sunken | QStyle::State_On))
+        r.translate(style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal, &opt, this),
+                    style()->pixelMetric(QStyle::PM_ButtonShiftVertical, &opt, this));
+    p.drawItemText(r, Qt::AlignCenter | Qt::TextShowMnemonic, opt.palette,
+                   (opt.state & QStyle::State_Enabled) != 0, label, QPalette::ButtonText);
 }
 
 void
@@ -344,7 +417,7 @@ SoftKeyboardWindow::rebuildButtons()
 
     buildSoftKeyboardLayout(layout, spec);
 
-    QFont keyFont = font();
+    QFont keyFont = fontForScript(font(), spec.script);
     if (keyFont.pointSize() > 8)
         keyFont.setPointSize(8);
 
@@ -397,8 +470,10 @@ SoftKeyboardWindow::rebuildButtons()
     ledCaps->setVisible((spec.ledMask & SoftLedCaps) != 0);
     ledScroll->setVisible((spec.ledMask & SoftLedScroll) != 0);
     ledKana->setVisible((spec.ledMask & SoftLedKana) != 0);
-    if (spec.ledMask & SoftLedKana)
+    if (spec.ledMask & SoftLedKana) {
+        ledKana->setFont(fontForScript(font(), SoftKeyScript::Japanese));
         ledKana->setText(spec.kanaKatakana ? QStringLiteral("\u30ab\u30ca") : QStringLiteral("\u304b\u306a"));
+    }
 
     QTimer::singleShot(0, this, &SoftKeyboardWindow::updateButtonFonts);
 }

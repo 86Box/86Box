@@ -327,6 +327,7 @@ extern const device_t fdc_ibm5140_device;
 extern const device_t fdc_tandy2k_device;
 extern const device_t fdc_at_device;
 extern const device_t fdc_hosted_device;
+extern const device_t fdc_hosted_nec_device;
 extern const device_t fdc_at_sec_device;
 extern const device_t fdc_at_ter_device;
 extern const device_t fdc_at_qua_device;

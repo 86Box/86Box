@@ -35,6 +35,13 @@ enum SoftLedMask : unsigned {
     SoftLedKana   = 1u << 3
 };
 
+/* Script used by a layout's legends, to pick a font that renders them correctly */
+enum class SoftKeyScript {
+    Latin,
+    Japanese,
+    Korean
+};
+
 struct SoftKeySpec {
     int         col;
     int         row;
@@ -52,6 +59,7 @@ struct SoftLayoutSpec {
     int                  gapRow       = -1;
     unsigned             ledMask      = SoftLedNone;
     bool                 kanaKatakana = false;
+    SoftKeyScript        script       = SoftKeyScript::Latin;
     QVector<SoftKeySpec> keys;
 };
 
@@ -71,6 +79,7 @@ public:
     void  fitFont(int basePixelSize, bool bold);
 
 protected:
+    void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
@@ -78,6 +87,8 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    QRect labelRect() const;
+
     int                 index;
     SoftKeyboardWindow *window;
     int                 lastBasePx = 11;

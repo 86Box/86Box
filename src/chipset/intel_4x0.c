@@ -389,6 +389,18 @@ i4x0_ecc_no_modules(i4x0_t *dev)
     }
 }
 
+/* 82437FX/82439TX DRAMT: the DRAM read burst timing (DRBT, bits 6:5) sets the clocks
+   between the last three quadwords of a line fill (x-4-4-4 for 00 and 01,
+   x-3-3-3 for 10, standard page mode DRAM). The line fills are charged to
+   the REP LODS loops, which have no cache model otherwise. */
+static void
+i430_dram_timing(const uint8_t *regs)
+{
+    static const int rate[4] = { 4, 4, 3, 4 };
+
+    cpu_set_dram_burst(rate[(regs[0x58] >> 5) & 0x03]);
+}
+
 static void
 i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
@@ -857,6 +869,9 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x58] = val & 0x03;
                         break;
                     case INTEL_430FX:
+                        regs[0x58] = val & 0x7f;
+                        i430_dram_timing(regs);
+                        break;
                     case INTEL_440FX:
                         regs[0x58] = val & 0x7f;
                         break;
@@ -868,6 +883,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         break;
                     case INTEL_430TX:
                         regs[0x58] = val & 0x7b;
+                        i430_dram_timing(regs);
                         break;
                 }
                 break;
@@ -1761,6 +1777,9 @@ i4x0_reset(void *priv)
     if ((dev->type == INTEL_440LX) || (dev->type == INTEL_440BX) || (dev->type == INTEL_440ZX))
         memset(dev->regs_locked, 0x00, 256 * sizeof(uint8_t));
 
+    if ((dev->type == INTEL_430FX) || (dev->type == INTEL_430TX))
+        i4x0_write(0, 0x58, 1, 0x00, priv);
+
     if (dev->type >= INTEL_430FX)
         i4x0_write(0, 0x59, 1, 0x00, priv);
     else
@@ -1811,6 +1830,8 @@ i4x0_close(void *priv)
 
     smram_del(dev->smram_high);
     smram_del(dev->smram_low);
+
+    cpu_dram_line_fill = 0;
 
     free(dev);
 }

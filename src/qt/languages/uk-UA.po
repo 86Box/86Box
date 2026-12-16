@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 17:08+0000\n"
+"PO-Revision-Date: 2026-12-15 19:59+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -25,6 +25,12 @@ msgstr "&Правий CTRL - це лівий ALT"
 
 msgid "&Hard reset"
 msgstr "&Холодне перезавантаження"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -469,6 +475,12 @@ msgstr "Знову завантажити попередній образ"
 msgid "Mount &folder…"
 msgstr "Змонтувати &теку…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr "Змонтувати теку (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Змонтувати теку (тільки &UDF)…"
+
 msgid "Preferences"
 msgstr "Параметри"
 
@@ -570,6 +582,15 @@ msgstr "Швидкість:"
 
 msgid "Frequency:"
 msgstr "Частота:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 МГц"
@@ -1762,11 +1783,35 @@ msgstr "Більше не показувати це повідомлення"
 msgid "CD-ROM images"
 msgstr "Образи CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr "Образи DVD-RAM"
+
+msgid "DVD-RAM image"
+msgstr "Образ DVD-RAM"
+
+msgid "ISO DVD-RAM images"
+msgstr "Образи DVD-RAM в ISO"
+
+msgid "Raw DVD-RAM images"
+msgstr "Необроблені образи DVD-RAM"
+
+msgid "PD cartridge image"
+msgstr "Образ картриджу PD"
+
+msgid "PD cartridge images"
+msgstr "Образи картриджів PD"
+
 msgid "&New CD-R image…"
-msgstr "Новий образ &CD-R…"
+msgstr "Створити образ &CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr "Новий образ CD-&RW…"
+msgstr "Створити образ CD-&RW…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Створити образ &DVD-RAM…"
+
+msgid "New &PD cartridge image…"
+msgstr "Створити образ картриджу &PD…"
 
 msgid "CD-RW image"
 msgstr "Образ CD-RW"
@@ -1779,6 +1824,11 @@ msgstr "Образи формату Aaru"
 
 msgid "Unable to create image"
 msgstr "Не вдалося створити образ"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
+"Не вдалося створити образ DVD-RAM:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
@@ -2428,14 +2478,20 @@ msgstr "Образ HDI"
 msgid "HDX image"
 msgstr "Образ HDX"
 
+msgid "Dynamic VHD images"
+msgstr "Динамічні VHD-образи"
+
 msgid "Fixed-size VHD"
-msgstr "VHD фіксованого розміру"
+msgstr "Фіксований VHD"
 
 msgid "Dynamic-size VHD"
-msgstr "VHD динамічного розміру"
+msgstr "Динамічний VHD"
 
 msgid "Differencing VHD"
-msgstr "Диференційований образ VHD"
+msgstr "Диференційований VHD"
+
+msgid "QCOW2 images"
+msgstr "Образи QCOW2"
 
 msgid "(N/A)"
 msgstr "(Ні)"
@@ -3006,6 +3062,9 @@ msgstr "Вихід MIDI-годинника"
 
 msgid "Output Gain"
 msgstr "Вихідний коефіцієнт підсилення"
+
+msgid "ROM folder"
+msgstr "Тека з ПЗП"
 
 msgid "Chorus"
 msgstr "Приспів"
@@ -6440,13 +6499,28 @@ msgid "When \"None\" is selected, the network card will not be used."
 msgstr "Коли вибрано \"Немає\", мережева карта використана не буде."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Частка виправних помилок:"
 
 msgid " per hour"
-msgstr ""
+msgstr " за годину"
 
 msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Повідомлено чипсетом; зміст пам’яті не змінено."
+
+msgid "Software &keyboard"
+msgstr "Програмна &клавіатура"
+
+msgid "Software Keyboard"
+msgstr "Програмна клавіатура"
+
+msgid "Layout:"
+msgstr "Розкладка:"
+
+msgid "Auto (match machine)"
+msgstr "Автоматична (співпадати з платою)"
+
+msgid "Release All"
 msgstr ""

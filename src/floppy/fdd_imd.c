@@ -369,6 +369,43 @@ imd_seek(void *priv, int track)
         int current_pos = d86f_prepare_pretrack(drv, side, 0);
 
         if (!xdf_type) {
+            uint16_t raw_len[256];
+
+            /* Copy-protected tracks can hold more sector data than a physical
+               track can, which would wrap around the index and wipe the first
+               sectors.  Cut the largest data fields short until the track fits,
+               as is done for TD0 and D88; reads are still served from the image. */
+            for (sector = 0; sector < spt; sector++) {
+                if (interleave_type == 0) {
+                    actual_sector = sector;
+                } else {
+                    real_sector   = dmf_r[sector];
+                    actual_sector = dev->interleave_ordered_pos[real_sector][side];
+                }
+                const int sn   = ((n_map != NULL) && (n == 0xff)) ? n_map[actual_sector] : n;
+                const int styp = (dev->buffer[dev->tracks[track][side].sector_data_offs[actual_sector]] + 1) >> 1;
+
+                if ((((styp == 3) || (styp == 4)) || (sn > dev->tracks[track][side].max_sector_size)) && !fdd_get_turbo(drv))
+                    raw_len[sector] = 3;
+                else
+                    raw_len[sector] = 128 << sn;
+            }
+            for (;;) {
+                const uint32_t per_sector = (dev->current_side_flags[side] & 0x08) ? 62u : 44u;
+                uint32_t       used = ((dev->current_side_flags[side] & 0x08) ? 146u : 73u) +
+                                      ((uint32_t) spt * (per_sector + (uint32_t) track_gap3));
+                int            big  = 0;
+
+                for (sector = 0; sector < spt; sector++) {
+                    used += raw_len[sector];
+                    if (raw_len[sector] > raw_len[big])
+                        big = sector;
+                }
+                if ((used <= get_raw_tsize(dev->current_side_flags[side], 0)) || (raw_len[big] <= 3))
+                    break;
+                raw_len[big] = 3;
+            }
+
             for (sector = 0; sector < dev->tracks[track][side].params[3]; sector++) {
                 if (interleave_type == 0) {
                     real_sector   = (int) r_map[sector];
@@ -391,10 +428,7 @@ imd_seek(void *priv, int track)
                 if ((type == 3) || (type == 4))
                     flags |= SECTOR_CRC_ERROR;
 
-                if (((flags & 0x02) || (id[3] > dev->tracks[track][side].max_sector_size)) && !fdd_get_turbo(drv))
-                    ssize = 3;
-                else
-                    ssize = 128 << ((uint32_t) id[3]);
+                ssize = raw_len[sector];
 
                 sector_to_buffer(drv, track, side, data, actual_sector, ssize);
 
@@ -565,6 +599,20 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
         return (dev->current_data[side][pos + 1]);
     else
         return (dev->current_data[side][1]);
+}
+
+/* A sector cut short on the raw track has no matching CRC there, so the
+   image's own type (5 to 8: data CRC error) decides. */
+static int
+poll_data_crc_ok(void *priv, const int side)
+{
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const imd_t *dev  = (imd_t *) drv->local;
+    const int    type = (int) dev->current_data[side][0];
+
+    if ((type == 0) || (type > 8))
+        return -1;
+    return (type >= 5) ? 0 : 1;
 }
 
 static void
@@ -972,6 +1020,7 @@ imd_load(void *priv, char *fn)
     drv->d86f_handler.writeback         = imd_writeback;
     drv->d86f_handler.set_sector        = set_sector;
     drv->d86f_handler.read_data         = poll_read_data;
+    drv->d86f_handler.data_crc_ok       = poll_data_crc_ok;
     drv->d86f_handler.write_data        = poll_write_data;
     drv->d86f_handler.format_conditions = format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;
