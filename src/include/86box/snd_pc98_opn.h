@@ -29,7 +29,8 @@ typedef enum pc98_opn_type_t {
     PC98_OPN_YM2203 = 0, /* PC-9801-26K */
     PC98_OPN_YM2608 = 1, /* PC-9801-86 / Speak Board */
     PC98_OPN_YM3438 = 2, /* Spark Board's second FM chip */
-    PC98_OPN_YMF288 = 3  /* MELCO WSN-A2F/A4F */
+    PC98_OPN_YMF288 = 3, /* MELCO WSN-A2F/A4F */
+    PC98_OPN_YMF297 = 4  /* PC-9801-118 OPN3-L/OPL3 */
 } pc98_opn_type_t;
 
 /* Optional ADPCM-B memory modification; a stock -86 has no ADPCM-B RAM. */
@@ -47,16 +48,21 @@ void        pc98_opn_reset(pc98_opn_t *chip);
 /* Optional timer flag workaround, retained across chip resets. */
 void        pc98_opn_set_timer_compat(pc98_opn_t *chip, int enabled);
 
-/* Register file: addr is the chip-relative offset, 0-1 on OPN, 0-3 on OPNA. */
+/* Register file: chip-relative offsets 0-1 on OPN, 0-3 on OPNA,
+ * and 0-7 on YMF297 (OPN 0-3, OPL 4-7). */
 uint8_t pc98_opn_read(pc98_opn_t *chip, uint32_t addr);
 void    pc98_opn_write(pc98_opn_t *chip, uint32_t addr, uint8_t data);
 
 /*
- * The ADPCM-A sample ROM (YM2608 only, 8 KiB, ym2608_adpcm_rom.bin).  The
+ * The ADPCM-A sample ROM (YM2608/YMF288/YMF297, 8 KiB, ym2608_adpcm_rom.bin). The
  * chip's rhythm section is silent without it, so the board loads it and
  * hands it over here; the buffer must outlive the chip.
  */
 void pc98_opn_set_adpcm_rom(pc98_opn_t *chip, const uint8_t *rom, uint32_t len);
+
+/* YMF297 only: FM-jumper IRQ reflected in OPN3 reg 0Eh bits 7-6.
+ * 3=IRQ3, 13=IRQ13, 10=IRQ10, 12=IRQ12. */
+void pc98_opn_set_board_irq(pc98_opn_t *chip, int irq);
 
 /* PC-9801-86 board controls, separate from the chip register file. */
 void pc98_opn_set_extended(pc98_opn_t *chip, int enabled);
