@@ -702,7 +702,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
 
     const bool has_pages = dc.ProcessConfig(&device_context, config, false);
     if (device == &pc98_118_device)
-        pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (host group)"));
+        pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
 
     if (has_pages) {
         const QSize preferredSize = dc.sizeHint();

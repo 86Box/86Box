@@ -1204,7 +1204,7 @@ static const device_config_t pc98_118_config[] = {
         .type = CONFIG_BINARY, .default_int = 0
     },
     {
-        .name = "host_group", .description = "Host machine group (SW2/SW3/SW11)",
+        .name = "host_group", .description = "Machine group (SW2/SW3/SW11)",
         .type = CONFIG_SELECTION, .default_int = 5,
         .selection = {
             { .description = "Group 1 (built-in FM and WSS)", .value = 1 },
