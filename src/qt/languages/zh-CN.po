@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:48+0000\n"
+"PO-Revision-Date: 2026-12-16 15:50+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -6496,22 +6496,22 @@ msgid "FM interrupt (SW5/SW6)"
 msgstr "FM 中断 (SW5/SW6)"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0 (IRQ 3)"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41 (IRQ 10)"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5 (IRQ 12)"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6 (IRQ 13)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "PCM 中断 (SW8/SW9)"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1 (IRQ 5)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
 msgstr ""
