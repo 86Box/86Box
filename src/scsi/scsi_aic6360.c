@@ -21,6 +21,7 @@
 #include <86box/device.h>
 #include <86box/dma.h>
 #include <86box/io.h>
+#include <86box/isapnp.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
@@ -32,8 +33,34 @@
 #define AIC_LOCAL_BIOS    1
 #define AIC_LOCAL_ONBOARD 2
 #define AIC_LOCAL_CONFIG  4 /* on-board, with jumper-selectable address, IRQ and DMA */
+#define AIC_LOCAL_PNP     8 /* AVA-1505A: ISA Plug and Play */
 
 #define AIC6360_ROM "roms/scsi/adaptec/aic6360-v1-20l.bin"
+
+/* AVA-1505A family ISA PnP resource layout. A May 2001 /proc/isapnp
+   dump from an AVA-1505AE reports ADP1505, compatible ADP1530,
+   with 140h preferred and 340h acceptable (32 ports, IRQ 9-12).
+   A serial number of zero is assigned to the emulated adapter. */
+static const uint8_t ava1505a_pnp_rom[] = {
+    /* ADP1505, serial 0, calculated checksum. */
+    0x04, 0x90, 0x15, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00,
+    /* PnP version 1.0; product version 1.1. */
+    0x0a, 0x10, 0x11,
+    /* Logical device ADP1505 (SCSI controller). */
+    0x15, 0x04, 0x90, 0x15, 0x05, 0x02,
+    /* Compatible ID ADP1530. */
+    0x1c, 0x04, 0x90, 0x15, 0x30,
+    /* Preferred configuration: 140h, 32 bytes, IRQ 2/9, 10, 11, 12. */
+    0x31, 0x00,
+    0x47, 0x01, 0x40, 0x01, 0x40, 0x01, 0x1f, 0x20,
+    0x22, 0x04, 0x1e,
+    /* Acceptable configuration: 340h, otherwise identical. */
+    0x31, 0x01,
+    0x47, 0x01, 0x40, 0x03, 0x40, 0x03, 0x1f, 0x20,
+    0x22, 0x04, 0x1e,
+    0x38,
+    0x79, 0x00
+};
 
 static const uint8_t aic6360_cdb_length[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
 
@@ -122,6 +149,10 @@ typedef struct aic6360_t {
     uint32_t   data_pos, transfer_count;
     pc_timer_t timer, dma_timer;
     rom_t      bios;
+    /* ISA PnP registers and defaults must survive for the card's lifetime. */
+    isapnp_device_config_t pnp_defaults;
+    uint8_t    pnp_rom[sizeof(ava1505a_pnp_rom)];
+    void      *pnp_card;
     /* A board that wires the interrupt itself (NULL: the ISA IRQ in irq). */
     void     (*irq_out)(void *priv, int level);
     void      *irq_priv;
@@ -822,6 +853,46 @@ aic6360_chip_close(void *priv)
     free(dev);
 }
 
+/* Apply ISA PnP activate, I/O address and IRQ updates without resetting the
+   SCSI command engine. The AVA-1505A occupies a 32-port window. */
+static void
+ava1505a_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv)
+{
+    aic6360_t *dev = (aic6360_t *) priv;
+    uint16_t   base = 0;
+    uint8_t    irq  = 0;
+
+    if (ld != 0)
+        return;
+
+    if (config->activate) {
+        if ((config->io[0].base == 0x140) || (config->io[0].base == 0x340))
+            base = config->io[0].base;
+        irq = (config->irq[0].irq == 2) ? 9 : config->irq[0].irq;
+        if ((irq < 9) || (irq > 12))
+            irq = 0;
+    }
+
+    if (dev->irq_state && dev->irq)
+        picintc(1 << dev->irq);
+
+    if (dev->base)
+        io_removehandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
+                         aic6360_write, aic6360_writew, aic6360_writel, dev);
+
+    dev->base = base;
+    dev->irq  = irq;
+    /* The IRQ selection is also exposed to software through PORTA. */
+    dev->regs[PORTA] = (dev->regs[PORTA] & ~0x18) | (((irq ? irq : 9) - 9) << 3);
+
+    if (dev->base)
+        io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
+                      aic6360_write, aic6360_writew, aic6360_writel, dev);
+
+    if (dev->irq_state && dev->irq)
+        picint(1 << dev->irq);
+}
+
 static void *
 aic6360_init(const device_t *info)
 {
@@ -861,6 +932,17 @@ aic6360_init(const device_t *info)
         rom_init(&dev->bios, AIC6360_ROM, bios_addr, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
     io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
                   aic6360_write, aic6360_writew, aic6360_writel, dev);
+
+    if ((info->local & AIC_LOCAL_PNP) && device_get_config_int("pnp")) {
+        memcpy(dev->pnp_rom, ava1505a_pnp_rom, sizeof(dev->pnp_rom));
+        dev->pnp_defaults.activate   = 1;
+        dev->pnp_defaults.io[0].base = dev->base;
+        dev->pnp_defaults.irq[0].irq = dev->irq;
+        dev->pnp_card = isapnp_add_card(dev->pnp_rom, sizeof(dev->pnp_rom),
+                                       ava1505a_pnp_config_changed, NULL, NULL, NULL, dev);
+        isapnp_set_device_defaults(dev->pnp_card, 0, &dev->pnp_defaults);
+        isapnp_reset_card(dev->pnp_card);
+    }
     return dev;
 }
 
@@ -937,6 +1019,45 @@ const device_t ava1505_device = {
     .reset         = aic6360_reset,
     .config        = &aha1520a_config[1],
     .short_name    = "AVA-1505"
+};
+
+/* The AVA-1505A can be used as an ISA PnP adapter or with fixed
+   legacy resources. In PnP mode the resource settings are defaults. */
+static const device_config_t ava1505a_config[] = {
+    {
+        .name = "pnp", .description = "ISA Plug and Play", .type = CONFIG_BINARY, .default_int = 1
+    },
+    {
+        .name = "base", .description = "Default/legacy address", .type = CONFIG_HEX16, .default_int = 0x340,
+        .selection = {
+            { .description = "140H", .value = 0x140 },
+            { .description = "340H", .value = 0x340 },
+            { .description = "" }
+        }
+    },
+    {
+        .name = "irq", .description = "Default/legacy IRQ", .type = CONFIG_SELECTION, .default_int = 11,
+        .selection = {
+            { .description = "IRQ 9", .value = 9 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "" }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+const device_t ava1505a_device = {
+    .name          = "Adaptec AVA-1505A",
+    .internal_name = "ava1505a",
+    .flags         = DEVICE_ISA16,
+    .local         = AIC_LOCAL_PNP,
+    .init          = aic6360_init,
+    .close         = aic6360_close,
+    .reset         = aic6360_reset,
+    .config        = ava1505a_config,
+    .short_name    = "AVA-1505A"
 };
 
 const device_t aha1520a_device = {
