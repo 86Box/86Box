@@ -6061,56 +6061,22 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
         }                                             \
     } while (0)
 
-/*Both YUV formats are untested*/
-#define DECODE_YUV211()                  \
-    do {                                 \
-        uint8_t y1, y2, y3, y4;          \
-        int8_t  U, V;                    \
-        int     dR;                      \
-        int     dG;                      \
-        int     dB;                      \
-                                         \
-        U  = src[0] - 0x80;              \
-        y1 = (298 * (src[1] - 16)) >> 8; \
-        y2 = (298 * (src[2] - 16)) >> 8; \
-        V  = src[3] - 0x80;              \
-        y3 = (298 * (src[4] - 16)) >> 8; \
-        y4 = (298 * (src[5] - 16)) >> 8; \
-        src += 6;                        \
-                                         \
-        dR = (309 * V) >> 8;             \
-        dG = (100 * U + 208 * V) >> 8;   \
-        dB = (516 * U) >> 8;             \
-                                         \
-        r[x_write] = y1 + dR;            \
-        CLAMP(r[x_write]);               \
-        g[x_write] = y1 - dG;            \
-        CLAMP(g[x_write]);               \
-        b[x_write] = y1 + dB;            \
-        CLAMP(b[x_write]);               \
-                                         \
-        r[x_write + 1] = y2 + dR;        \
-        CLAMP(r[x_write + 1]);           \
-        g[x_write + 1] = y2 - dG;        \
-        CLAMP(g[x_write + 1]);           \
-        b[x_write + 1] = y2 + dB;        \
-        CLAMP(b[x_write + 1]);           \
-                                         \
-        r[x_write + 2] = y3 + dR;        \
-        CLAMP(r[x_write + 2]);           \
-        g[x_write + 2] = y3 - dG;        \
-        CLAMP(g[x_write + 2]);           \
-        b[x_write + 2] = y3 + dB;        \
-        CLAMP(b[x_write + 2]);           \
-                                         \
-        r[x_write + 3] = y4 + dR;        \
-        CLAMP(r[x_write + 3]);           \
-        g[x_write + 3] = y4 - dG;        \
-        CLAMP(g[x_write + 3]);           \
-        b[x_write + 3] = y4 + dB;        \
-        CLAMP(b[x_write + 3]);           \
-                                         \
-        x_write = (x_write + 4) & 7;     \
+/* YUV (2:1:1): Y0 U Y2 V for four pixels, each luma sample shown on two pixels, U and V as in YUV-16 (as measured on a
+   ViRGE/VX). */
+#define DECODE_YUV211()                                                 \
+    do {                                                                \
+        int y0 = src[0] << 8;                                           \
+        int u  = (int8_t) src[1];                                       \
+        int y2 = src[2] << 8;                                           \
+        int v  = (int8_t) src[3];                                       \
+        src += 4;                                                       \
+                                                                        \
+        YUV_PIXEL(x_write, y0, 359 * v, 88 * u + 183 * v, 454 * u);     \
+        YUV_PIXEL(x_write + 1, y0, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 2, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 3, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+                                                                        \
+        x_write = (x_write + 4) & 7;                                    \
     } while (0)
 
 /* YUV-16 (4:2:2): Y0 U Y1 V, full-range luma and signed U and V ("-128 to 127 input range" in the ViRGE book), BT.601
