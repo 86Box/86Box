@@ -25,6 +25,9 @@
  *          - the IBM ASIC: the flash page select (15EAh bits 1:0) and the
  *            15EEh/15EFh index 08h bit 0 the boot block tests are modelled,
  *            the other registers are stored and logged;
+ *          - the microcontroller mailbox at 15E8h/15E9h: only command 4Fh
+ *            (an SMBus transfer, used to read the SO-DIMM's SPD) is
+ *            answered; other commands are logged and get no reply;
  *          - the second CMOS bank starts out zero, not with the laptop's
  *            (unknown) contents;
  *          - the NM2093 maps its own VBIOS at C0000, rather than the copy
@@ -59,6 +62,8 @@
 #include <86box/plat_unused.h>
 #include <86box/pcmcia.h>
 #include <86box/sound.h>
+#include <86box/i2c.h>
+#include <86box/spd.h>
 
 #ifdef ENABLE_TP380D_LOG
 int tp380d_do_log = ENABLE_TP380D_LOG;
@@ -80,6 +85,44 @@ tp380d_log(const char *fmt, ...)
 
 #define TP380D_ASIC_BASE 0x15e8
 
+#define TP380D_EC_OBF    0x01 /* 15E8h status: a byte waits at 15E9h [B]. */
+#define TP380D_EC_ACK    0xfa
+#define TP380D_EC_SMBUS  0x4f
+#define TP380D_EC_MAXLEN 32 /* Longest SMBus transfer accepted here [I]. */
+
+/* The on-board memory: two rows of 8 MiB (BIOS E000:17B8 sizes rows 0 and 1 as 2 x 4 MiB
+   each without asking anything) [B]. The SO-DIMM is rows 2 and 3. */
+#define TP380D_ONBOARD_MB 16
+
+/*
+   The microcontroller behind 15E8h (status on read, command on write) and 15E9h (data)
+   [B: BIOS E000:189E and its wait loops E000:1A0B-1A87].
+
+   Each command and each parameter byte is answered with FAh. Command 4Fh is an SMBus
+   transfer, with parameters [control, 7-bit address, length, data...]:
+   - control bits 7:6 select a bus, bit 0 set is a write. The BIOS reads the SO-DIMM's
+     SPD at address 50h on bus 2 (for row 2) and bus 3 (for row 3), and expects the same
+     kind of module data from both; that both reach the one SO-DIMM EEPROM is our
+     inference [I];
+   - a write of one byte sets the EEPROM's address pointer;
+   - when the transfer is done the controller sends 00h, followed for a read by the
+     data bytes.
+   The BIOS treats a missing 00h as "no module". What the real controller sends when
+   nothing answers on the bus is unknown, so no completion is sent at all [I].
+ */
+typedef struct tp380d_ec_t {
+    uint8_t cmd;
+    uint8_t nparam;
+    uint8_t param[3 + TP380D_EC_MAXLEN];
+    uint8_t out[64];
+    uint8_t out_head;
+    uint8_t out_count;
+    uint8_t last;
+    uint8_t spd_ptr;
+    uint8_t spd_present;
+    uint8_t spd[SPD_DATA_SIZE];
+} tp380d_ec_t;
+
 
 /* The IBM ASIC behind the MPIIX PCSC decode at 15E8h-15EFh. */
 typedef struct tp380d_asic_t {
@@ -92,9 +135,160 @@ typedef struct tp380d_asic_t {
        bit 3 is set. [M] 380D probe (private/380d-caps/cmos-smout-result.txt):
        static, no RTC bytes, 00h-6Fh sum to 00h (BIOS check, E000:4D33), content
        unknown to us. Default here is all zero [I]; it is kept in a file. */
-    uint8_t alt[128];
-    nvr_t  *nvr;
+    uint8_t     alt[128];
+    nvr_t      *nvr;
+    tp380d_ec_t ec;
 } tp380d_asic_t;
+
+static void
+tp380d_ec_push(tp380d_ec_t *ec, uint8_t val)
+{
+    if (ec->out_count < sizeof(ec->out)) {
+        ec->out[(ec->out_head + ec->out_count) % sizeof(ec->out)] = val;
+        ec->out_count++;
+    } else
+        tp380d_log("TP380D EC: output overflow, %02X dropped\n", val);
+}
+
+static uint8_t
+tp380d_ec_pop(tp380d_ec_t *ec)
+{
+    if (ec->out_count) {
+        ec->last     = ec->out[ec->out_head];
+        ec->out_head = (ec->out_head + 1) % sizeof(ec->out);
+        ec->out_count--;
+    }
+
+    return ec->last;
+}
+
+/* Run a complete 4Fh SMBus transfer; returns 0 if no device answered. */
+static int
+tp380d_ec_smbus(tp380d_ec_t *ec)
+{
+    const uint8_t ctl  = ec->param[0];
+    const uint8_t bus  = ctl >> 6;
+    const uint8_t addr = ec->param[1];
+    const uint8_t len  = ec->param[2];
+
+    if (!ec->spd_present || (addr != SPD_BASE_ADDR) || ((bus != 2) && (bus != 3))) {
+        tp380d_log("TP380D EC: SMBus %s bus %d address %02X: no device\n",
+                   (ctl & 0x01) ? "write" : "read", bus, addr);
+        return 0;
+    }
+
+    if (ctl & 0x01) {
+        /* Only setting the pointer; the SPD EEPROM is not written here. */
+        if (len != 1) {
+            tp380d_log("TP380D EC: SPD write of %d bytes not supported\n", len);
+            return 0;
+        }
+        ec->spd_ptr = ec->param[3];
+        tp380d_ec_push(ec, 0x00);
+    } else {
+        tp380d_ec_push(ec, 0x00);
+        for (uint8_t i = 0; i < len; i++)
+            tp380d_ec_push(ec, ec->spd[ec->spd_ptr++]);
+    }
+
+    return 1;
+}
+
+static void
+tp380d_ec_write_cmd(tp380d_ec_t *ec, uint8_t val)
+{
+    ec->cmd       = 0x00;
+    ec->nparam    = 0;
+    ec->out_count = 0;
+
+    if (val == TP380D_EC_SMBUS) {
+        ec->cmd = val;
+        tp380d_ec_push(ec, TP380D_EC_ACK);
+    } else
+        tp380d_log("TP380D EC: command %02X not supported, no reply\n", val);
+}
+
+static void
+tp380d_ec_write_data(tp380d_ec_t *ec, uint8_t val)
+{
+    uint8_t len;
+
+    if (ec->cmd != TP380D_EC_SMBUS) {
+        tp380d_log("TP380D EC: data %02X with no command, ignored\n", val);
+        return;
+    }
+
+    ec->param[ec->nparam++] = val;
+    tp380d_ec_push(ec, TP380D_EC_ACK);
+    if (ec->nparam < 3)
+        return;
+
+    len = ec->param[2];
+    if ((len == 0) || (len > TP380D_EC_MAXLEN)) {
+        tp380d_log("TP380D EC: SMBus length %d not supported\n", len);
+        ec->cmd = 0x00;
+        return;
+    }
+    /* A write is complete once its data is in; a read once the header is. */
+    if ((ec->param[0] & 0x01) && (ec->nparam < (3 + len)))
+        return;
+
+    tp380d_ec_smbus(ec);
+    ec->cmd = 0x00;
+}
+
+/*
+   The SPD data of the SO-DIMM: the memory above the on-board 16 MiB. The BIOS reads bytes
+   2 (type: EDO), 3, 4 and 6 (row size from row/column bits and width, both module rows
+   alike), 5 (rows), 9 (tRAC), and 12 (refresh; 7.8 or 3.9 us disables the row, bit 7
+   (self refresh) clear changes CMOS 79h bit 5) [B]. It handles only symmetric modules
+   of up to 32 MiB a row [B]. Geometry, timing and the other bytes are typical of 60 ns
+   EDO SO-DIMMs, not read from an IBM module [I].
+ */
+static void
+tp380d_ec_spd_init(tp380d_ec_t *ec)
+{
+    spd_edo_t *edo     = (spd_edo_t *) ec->spd;
+    uint32_t   dimm_mb = (mem_size >> 10) - TP380D_ONBOARD_MB;
+    uint32_t   row_mb;
+    uint8_t    rows;
+
+    memset(ec->spd, 0x00, sizeof(ec->spd));
+    ec->spd_present = 0;
+
+    if ((mem_size >> 10) <= TP380D_ONBOARD_MB)
+        return;
+
+    /* The module sizes the BIOS can size: 8 MiB (one row) and 16, 32 or 64 MiB (two). */
+    rows = (dimm_mb >= 16) ? 2 : 1;
+    if (dimm_mb >= 64)
+        row_mb = 32;
+    else if (dimm_mb >= 32)
+        row_mb = 16;
+    else
+        row_mb = 8;
+    if ((row_mb * rows) != dimm_mb)
+        tp380d_log("TP380D EC: no SO-DIMM of %d MiB, presenting %d MiB\n", dimm_mb, row_mb * rows);
+
+    edo->bytes_used     = 0x80;
+    edo->spd_size       = 0x08;
+    edo->mem_type       = SPD_TYPE_EDO;
+    edo->row_bits       = 7 + log2i(row_mb); /* 2^(row + column) x 8 bytes = row_mb */
+    edo->col_bits       = 10;
+    edo->banks          = rows;
+    edo->data_width_lsb = 64;
+    edo->signal_level   = SPD_SIGNAL_LVTTL;
+    edo->trac           = 60;
+    edo->tcac           = 15;
+    edo->config         = SPD_CONFIG_NONE;
+    edo->refresh_rate   = 0x80; /* 15.625 us, self refresh */
+    edo->dram_width     = (row_mb == 16) ? 8 : 16;
+    edo->spd_rev        = 0x12;
+    for (int i = 0; i < 63; i++)
+        edo->checksum += ec->spd[i];
+
+    ec->spd_present = 1;
+}
 
 static void
 tp380d_smout(uint8_t val, void *priv)
@@ -121,12 +315,27 @@ tp380d_asic_set_page(tp380d_asic_t *dev)
 static uint8_t
 tp380d_asic_read(uint16_t port, void *priv)
 {
-    const tp380d_asic_t *dev = (tp380d_asic_t *) priv;
-    uint8_t              ret = 0xff;
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+    uint8_t        ret = 0xff;
 
     /* The ASIC is the upper half of the 16-byte PCSC window the BIOS programs [B]. */
-    if ((port & 0xfff8) == TP380D_ASIC_BASE)
-        ret = ((port & 7) == 7) ? dev->idx[dev->regs[6]] : dev->regs[port & 7];
+    if ((port & 0xfff8) == TP380D_ASIC_BASE) {
+        switch (port & 7) {
+            case 0:
+                /* Bit 1 (IBF, "byte not yet taken") stays clear: each byte is taken at once [I]. */
+                ret = dev->ec.out_count ? TP380D_EC_OBF : 0x00;
+                break;
+            case 1:
+                ret = tp380d_ec_pop(&dev->ec);
+                break;
+            case 7:
+                ret = dev->idx[dev->regs[6]];
+                break;
+            default:
+                ret = dev->regs[port & 7];
+                break;
+        }
+    }
 
     tp380d_log("TP380D ASIC: read  %04X = %02X\n", port, ret);
 
@@ -143,9 +352,13 @@ tp380d_asic_write(uint16_t port, uint8_t val, void *priv)
     if ((port & 0xfff8) != TP380D_ASIC_BASE)
         return;
 
-    if ((port & 7) == 7)
+    if ((port & 7) == 0)
+        tp380d_ec_write_cmd(&dev->ec, val);
+    else if ((port & 7) == 1)
+        tp380d_ec_write_data(&dev->ec, val);
+    else if ((port & 7) == 7)
         dev->idx[dev->regs[6]] = val;
-    else
+    if ((port & 7) != 7)
         dev->regs[port & 7] = val;
     if (((port & 7) == 2) && ((old ^ val) & 0x03))
         tp380d_asic_set_page(dev);
@@ -183,6 +396,11 @@ tp380d_asic_reset(void *priv)
      */
     dev->idx[0x08] = 0x01;
     tp380d_asic_set_page(dev);
+
+    dev->ec.cmd       = 0x00;
+    dev->ec.nparam    = 0;
+    dev->ec.out_count = 0;
+    dev->ec.spd_ptr   = 0;
 }
 
 static void *
@@ -191,6 +409,7 @@ tp380d_asic_init(UNUSED(const device_t *info))
     tp380d_asic_t *dev = (tp380d_asic_t *) calloc(1, sizeof(tp380d_asic_t));
 
     dev->flash = device_add(&intel_flash_bxt_paged_device);
+    tp380d_ec_spd_init(&dev->ec);
     tp380d_asic_reset(dev);
 
     dev->nvr = device_get_priv(&nvr_at_device);
