@@ -3262,15 +3262,16 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
         if ((line != NULL) && (pos >= left) && (pos < right) && (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add)))
             line[pos] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
 
-        svga->overlay_latch.h_acc += s3->streams.k1_horiz_scale;
+        /* Bresenham from the initial value 2(W0-1) - (W1-1): test, then add 2 K2 (next source pixel) or 2 K1. */
         if (svga->overlay_latch.h_acc >= 0) {
             if ((x_read ^ (x_read + 1)) & ~3)
                 OVERLAY_SAMPLE();
 
             x_read = (x_read + 1) & 7;
 
-            svga->overlay_latch.h_acc += (s3->streams.k2_horiz_scale - s3->streams.k1_horiz_scale);
-        }
+            svga->overlay_latch.h_acc += 2 * s3->streams.k2_horiz_scale;
+        } else
+            svga->overlay_latch.h_acc += 2 * s3->streams.k1_horiz_scale;
     }
 
     if (vga_bg && (s3->streams.vga_line_rep > 1)) {
@@ -3280,9 +3281,10 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
             return; /* the VGA row goes on */
     }
 
-    svga->overlay_latch.v_acc += s3->streams.k1_vert_scale;
+    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. */
+    svga->overlay_latch.v_acc += 2 * s3->streams.k1_vert_scale;
     if (svga->overlay_latch.v_acc >= 0) {
-        svga->overlay_latch.v_acc += (s3->streams.k2_vert_scale - s3->streams.k1_vert_scale);
+        svga->overlay_latch.v_acc += 2 * (s3->streams.k2_vert_scale - s3->streams.k1_vert_scale);
         svga->overlay_latch.addr += s3->streams.sec_stride;
     }
 }
