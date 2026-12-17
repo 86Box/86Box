@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 12:40+0000\n"
+"PO-Revision-Date: 2026-12-17 15:58+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -2733,9 +2733,13 @@ msgstr "Host CD/DVD Drive (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
 msgstr ""
+"Η μονάδα χρησιμοποιείται από άλλη εφαρμογή. Κλείστε την και επιλέξτε ξανά τη "
+"μονάδα."
 
 msgid "The drive cannot be opened. See the log for more information."
 msgstr ""
+"Δεν είναι δυνατό το άνοιγμα της μονάδας. Δείτε το αρχείο καταγραφής για "
+"περισσότερες πληροφορίες."
 
 msgid "Unknown Bus"
 msgstr "Άγνωστος δίαυλος"
