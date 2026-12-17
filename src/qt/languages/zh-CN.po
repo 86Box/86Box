@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 04:50+0000\n"
+"PO-Revision-Date: 2026-12-17 08:59+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "硬重置(&H)"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "硬重置并进入设置菜单 (自动按住 HELP 键)(&S)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "硬重置时自动按住 HELP 键，进入设置菜单"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "发送 Ctrl+Alt+Del(&C)"
@@ -1023,10 +1023,10 @@ msgid "Image Format:"
 msgstr "镜像格式:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "分配方式:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "簇大小:"
 
 msgid "Block Size:"
 msgstr "块大小:"
@@ -2428,13 +2428,13 @@ msgid "Differencing VHD"
 msgstr "差分 VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2 镜像"
 
 msgid "QCOW2 images"
 msgstr "QCOW2 镜像"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "差分 QCOW2 镜像"
 
 msgid "(N/A)"
 msgstr "(不适用)"
@@ -2458,10 +2458,10 @@ msgid "Differencing VHD (.vhd)"
 msgstr "差分 VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "QCOW2 镜像 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "差分 QCOW2 镜像 (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "大块 (2 MB)"
@@ -3258,10 +3258,10 @@ msgid "Codec"
 msgstr "编解码器"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "开机时启用传统音频兼容模式"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "在支持的主板上连接 SB-Link 线缆"
 
 msgid "GUS type"
 msgstr "GUS 类型"
@@ -6332,7 +6332,7 @@ msgid "Data file: %1"
 msgstr "数据文件: %1"
 
 msgid "Parent: %1"
-msgstr "父映像: %1"
+msgstr "父镜像: %1"
 
 msgid "Host disk"
 msgstr "主机磁盘"
@@ -6481,7 +6481,6 @@ msgstr "自动 (匹配设备)"
 msgid "Release All"
 msgstr "释放全部"
 
-#, fuzzy
 msgid "Plug and Play (SW1)"
 msgstr "即插即用 (PnP) (SW1)"
 
@@ -6537,67 +6536,75 @@ msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "CC000H 地址上的 Sound BIOS (关闭 SW4)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "由 PnP 分配"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "不适用 (PnP 已关闭)"
 
 msgid "Not applicable (machine group)"
 msgstr "不适用 (机型分组)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "稀疏文件"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "预分配"
 
 msgid "Preallocate metadata"
-msgstr ""
+msgstr "预分配元数据"
 
 msgid "Version 2"
-msgstr ""
+msgstr "版本 2"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "立即创建镜像，但仅在写入数据时占用磁盘空间。文件系统必须支持稀疏文件。"
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
 msgstr ""
+"立即预留全部磁盘空间，无需写入数据。如果文件系统不支持此操作，则向整个镜像写"
+"入零。"
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "向整个镜像写入零。"
 
 msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
+msgstr "预先分配所有映射表，以后无需再添加。"
 
 msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
 msgstr ""
+"QEMU 1.1 之前的版本也能读取此镜像。使用此格式时，已清零的区域仍会占用磁盘空间"
+"。"
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "找不到父镜像"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "选择父镜像"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"找不到此 QCOW2 镜像的父镜像:\n"
+"%1\n"
+"\n"
+"要手动指定其位置吗?"
 
 msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "差分 QCOW2 镜像的父镜像必须采用 QCOW2、VHD 或 raw 格式。"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "无法变更父镜像。"
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2、VHD 和 raw 镜像"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "不支持的父镜像"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "差分 QCOW2 镜像的父镜像必须采用 QCOW2、VHD 或 raw 格式。"
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "无法读取父镜像。"
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "无法读取当前磁盘镜像的父镜像。"
