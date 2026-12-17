@@ -2101,7 +2101,7 @@ typedef struct mpiix_t {
     uint8_t    shdw_index; /* The next shadow register SHDW reads. */
     uint8_t    wake_armed; /* Suspended with every key up: the next press resumes. */
     uint8_t    resuming;   /* In the reset that ends a suspend. */
-    uint16_t   wake_key[2]; /* If set, only these host keys wake a suspend. */
+    void (*suspend_cb)(int suspended); /* The embedded controller drives SRBTN#. */
     uint8_t    suspended;  /* In suspend: SRBTN# resumes. */
     uint8_t    srbtn_wake; /* SRBTN# was asserted while suspended. */
 } mpiix_t;
@@ -2334,11 +2334,8 @@ mpiix_shadow_read(uint8_t index)
 }
 
 static int
-mpiix_key_down(const mpiix_t *dev)
+mpiix_key_down(void)
 {
-    if (dev->wake_key[0])
-        return keyboard_recv_ui(dev->wake_key[0]) || (dev->wake_key[1] && keyboard_recv_ui(dev->wake_key[1]));
-
     for (uint16_t key = 1; key < 0x200; key++) {
         if (keyboard_recv(key))
             return 1;
@@ -2347,14 +2344,13 @@ mpiix_key_down(const mpiix_t *dev)
     return 0;
 }
 
-/* Only these host keys wake a suspended system (a laptop's Fn); 0 for any key. */
+/* With a machine-specific wake source, wait for SRBTN# instead of any key. */
 void
-mpiix_set_wake_keys(void *priv, uint16_t key1, uint16_t key2)
+mpiix_set_suspend_handler(void *priv, void (*cb)(int suspended))
 {
     mpiix_t *dev = (mpiix_t *) priv;
 
-    dev->wake_key[0] = key1;
-    dev->wake_key[1] = key2;
+    dev->suspend_cb = cb;
 }
 
 /*
@@ -2371,13 +2367,17 @@ mpiix_resume_poll(void *priv)
 
     if (dev->srbtn_wake) {
         dev->srbtn_wake = 0;
-    } else if (!mpiix_key_down(dev)) {
+    } else if (dev->suspend_cb)
+        return 0;
+    else if (!mpiix_key_down()) {
         dev->wake_armed = 1;
         return 0;
     } else if (!dev->wake_armed)
         return 0;
 
     piix_log("MPIIX: resume\n");
+    if (dev->suspend_cb)
+        dev->suspend_cb(0);
     dev->suspended       = 0;
     dev->resuming        = 1;
     acpi_external_resume = 1;
@@ -2409,6 +2409,8 @@ mpiix_suspend(mpiix_t *dev)
     dev->wake_armed = 0;
     dev->srbtn_wake = 0;
     dev->suspended  = 1;
+    if (dev->suspend_cb)
+        dev->suspend_cb(1);
     acpi_sleep_external(mpiix_resume_poll, dev);
 }
 

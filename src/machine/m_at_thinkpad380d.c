@@ -40,6 +40,7 @@
  *          Copyright 2026 Dizzy O'Malley-Morrison.
  */
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -235,9 +236,7 @@ typedef struct tp380d_asic_t {
     uint8_t batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
     void      *flash;
     void      *mpiix; /* For SRBTN#, which tells the BIOS an event is waiting. */
-    uint8_t    key_was_down;
     int        fn_keys;  /* Machine option: Win + F1-F12 stand in for Fn + F1-F12. */
-    uint16_t   fn_down;  /* Which of them have been sent while held. */
     pc_timer_t tick;    /* Drives the 256 Hz counter at ASIC indexes 0Bh/0Ch. */
     uint16_t   counter;
     uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
@@ -264,15 +263,12 @@ tp380d_ec_event(tp380d_asic_t *dev, uint8_t code)
 {
     tp380d_ec_t *ec = &dev->ec;
 
-    if (code == TP380D_EV_FN_F3) {
-        ec->screen_off = 1;
-        dev->key_was_down = 1; /* the keys of this press do not count */
-    }
-
     if (ec->event_count >= sizeof(ec->events)) {
         tp380d_log("TP380D EC: event queue full, %02X dropped\n", code);
         return;
     }
+    if (code == TP380D_EV_FN_F3)
+        ec->screen_off = 1;
     ec->events[ec->event_count++] = code;
     mpiix_srbtn(dev->mpiix);
 }
@@ -585,71 +581,53 @@ tp380d_asic_pcs(uint16_t base, uint16_t size, int enable, void *priv)
     tp380d_log("TP380D ASIC: decode %s, base %04X\n", dev->base ? "on" : "off", base);
 }
 
-/*
-   Fn emulation, when the machine option is on: a Win key (either) held with F1-F12 sends
-   the Fn+F1-F12 event, once for each press of the F key. The laptop's own keyboard sends
-   Fn to its controller, not to the host, so the Win keys and the F keys pressed with one
-   are kept from the guest; they are read from the host state.
- */
-static const uint16_t tp380d_fkeys[12] = { 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58 };
-static tp380d_asic_t *tp380d_fn_dev;
-static uint8_t        tp380d_swallowed[0x200];
+/* Latch input edges on the UI thread. Only the emulation thread drives
+   SRBTN# or changes the EC mailbox, even for taps shorter than a tick. */
+static atomic_uint tp380d_fn_events;
+static atomic_int  tp380d_suspended;
 
-static int
-tp380d_fn_held(void)
+#define TP380D_KEY_NORMAL (1u << 12)
+#define TP380D_KEY_WAKE   (1u << 13)
+
+static void
+tp380d_suspend(int suspended)
 {
-    return keyboard_recv_ui(0x15b) || keyboard_recv_ui(0x15c);
+    atomic_store(&tp380d_suspended, suspended);
 }
 
 static int
-tp380d_key_filter(int down, uint16_t scan)
+tp380d_fn_key(int key)
 {
-    if ((scan == 0x15b) || (scan == 0x15c)) {
-        tp380d_swallowed[scan] = down;
+    if (atomic_load(&tp380d_suspended)) {
+        if (!key)
+            atomic_fetch_or(&tp380d_fn_events, TP380D_KEY_WAKE);
         return 1;
     }
-    for (int i = 0; i < 12; i++) {
-        if (scan != tp380d_fkeys[i])
-            continue;
-        if (down && tp380d_fn_held())
-            tp380d_swallowed[scan] = 1;
-        if (tp380d_swallowed[scan]) {
-            if (!down)
-                tp380d_swallowed[scan] = 0;
-            return 1;
-        }
-    }
-
+    if (key)
+        atomic_fetch_or(&tp380d_fn_events, key < 0 ? TP380D_KEY_NORMAL : 1u << (key - 1));
     return 0;
 }
 
 static void
 tp380d_fn_poll(tp380d_asic_t *dev)
 {
-    const int fn  = tp380d_fn_held();
-    int       any = 0;
+    const unsigned events = atomic_exchange(&tp380d_fn_events, 0);
 
-    /* Screen off (Fn+F3): on the laptop any key with Fn up brings it back, none while Fn is
-       held [M]. Which event the controller sends is unknown; of those that restore it here,
-       20h has no other visible effect [E]. */
-    for (uint16_t k = 1; (k < 0x200) && !any && dev->ec.screen_off; k++)
-        any = keyboard_recv_ui(k);
-    if (any && !fn && !dev->key_was_down) {
+    if (atomic_load(&tp380d_suspended)) {
+        if (events & TP380D_KEY_WAKE)
+            mpiix_srbtn(dev->mpiix);
+        return;
+    }
+
+    /* On the laptop a new key with Fn up restores the display [M].
+       The actual EC code is unknown; 20h restores it in the BIOS [E]. */
+    if (dev->ec.screen_off && (events & TP380D_KEY_NORMAL)) {
         dev->ec.screen_off = 0;
         tp380d_ec_event(dev, TP380D_EV_SCREEN_ON);
     }
-    dev->key_was_down = any;
-
-
     for (int i = 0; i < 12; i++) {
-        const int down = fn && keyboard_recv_ui(tp380d_fkeys[i]);
-
-        if (down && !(dev->fn_down & (1 << i)))
+        if (events & (1u << i))
             tp380d_ec_event(dev, TP380D_EV_FN_F1 + i);
-        if (down)
-            dev->fn_down |= (1 << i);
-        else if (!keyboard_recv_ui(tp380d_fkeys[i]) || !fn)
-            dev->fn_down &= ~(1 << i);
     }
 }
 
@@ -695,7 +673,8 @@ tp380d_asic_reset(void *priv)
     dev->ec.nparam    = 0;
     dev->ec.out_count   = 0;
     dev->ec.event_count = 0;
-    dev->fn_down        = 0;
+    tp380d_suspend(0);
+    atomic_store(&tp380d_fn_events, 0);
     dev->ec.screen_off  = 0;
     dev->ec.spd_ptr   = 0;
 }
@@ -739,10 +718,8 @@ tp380d_asic_close(void *priv)
         fwrite(dev->alt, 1, sizeof(dev->alt), fp);
         fclose(fp);
     }
-    if (tp380d_fn_dev == dev) {
-        keyboard_input_filter = NULL;
-        tp380d_fn_dev         = NULL;
-    }
+    if (dev->fn_keys)
+        keyboard_fn_handler = NULL;
     free(priv);
 }
 
@@ -837,12 +814,8 @@ machine_at_tp380d_init(const machine_t *model)
     ((tp380d_asic_t *) asic)->fn_keys = machine_get_config_int("fn_keys");
     device_context_restore();
     if (((tp380d_asic_t *) asic)->fn_keys) {
-        tp380d_fn_dev         = asic;
-        keyboard_input_filter = tp380d_key_filter;
-        /* Only Fn (or the lid) wakes the real laptop from Fn+F4; other keys and the
-           power switch do not [M]. */
-        mpiix_set_wake_keys(mpiix, 0x15b, 0x15c);
-        memset(tp380d_swallowed, 0x00, sizeof(tp380d_swallowed));
+        keyboard_fn_handler = tp380d_fn_key;
+        mpiix_set_suspend_handler(mpiix, tp380d_suspend);
     }
     mpiix_set_pcs_handler(mpiix, tp380d_asic_pcs, asic);
     mpiix_set_smout_handler(mpiix, tp380d_smout, asic);
