@@ -228,6 +228,8 @@ random_render_state(svga_t *svga, const renderer_t *r)
         svga->memaddr = 0x100000 - 4 * (1 + RND(svga->hdisp + 16));
     svga->memaddr &= mask;
     svga->memaddr &= ~usually(3, 0);
+    if (ONE_IN(32) && (mask < (MAX_VRAM / 2)))
+        svga->memaddr += mask + 1; /* the CRTC can start beyond the mask */
     svga->force_old_addr   = RND(2);
     svga->packed_chain4    = usually(packed, RND(2));
     svga->fb_only          = usually(0, 1);

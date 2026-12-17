@@ -2,9 +2,6 @@
 #ifndef VID_SVGA_CORE_STUBS_H
 #define VID_SVGA_CORE_STUBS_H
 
-/* The default 15/16bpp colour conversion. */
-extern uint32_t svga_conv_16to32(struct svga_t *svga, uint16_t color, uint8_t bpp);
-
 /* Calls the memory functions make to the card and to the XGA, in order. */
 enum { CALL_VEN_WRITE = 1, CALL_XGA_WRITE, CALL_XGA_READ };
 

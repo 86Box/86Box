@@ -66,9 +66,20 @@ typedef struct render_case_t {
     render_t    cur;
     int         bytes_x2; /* of display memory per pixel of hdisp, doubled */
     int         half;     /* hdisp counts pixels before doubling */
+    int         special;  /* the card converts 15/16bpp, or maps 24/32bpp through the palette */
 } render_case_t;
 
-#define CASE(name, bytes_x2, half) { #name, ref_svga_render_##name, svga_render_##name, bytes_x2, half }
+#define CASE(name, bytes_x2, half)         { #name, ref_svga_render_##name, svga_render_##name, bytes_x2, half, 0 }
+#define CASE_SPECIAL(name, bytes_x2, half) { #name "*", ref_svga_render_##name, svga_render_##name, bytes_x2, half, 1 }
+
+/* Like that of the cards with a gamma table. */
+static uint32_t
+card_conv_16to32(svga_t *svga, uint16_t color, uint8_t bpp)
+{
+    const uint32_t val = (bpp == 15) ? video_15to32[color] : video_16to32[color];
+
+    return (svga->pallook[getcolr(val)] & 0xff0000) | (svga->pallook[getcolg(val)] & 0x00ff00) | (svga->pallook[getcolb(val)] & 0x0000ff);
+}
 
 static const render_case_t render_cases[] = {
     CASE(4bpp_highres, 1, 0),
@@ -81,11 +92,14 @@ static const render_case_t render_cases[] = {
     CASE(15bpp_lowres, 4, 1),
     CASE(16bpp_lowres, 4, 1),
     CASE(24bpp_lowres, 6, 1),
-    CASE(32bpp_lowres, 8, 1)
+    CASE(32bpp_lowres, 8, 1),
+    CASE_SPECIAL(16bpp_highres, 4, 0),
+    CASE_SPECIAL(24bpp_highres, 6, 0),
+    CASE_SPECIAL(32bpp_highres, 8, 0)
 };
 
 static void
-set_render_state(int old_addr, int hdisp)
+set_render_state(int old_addr, int hdisp, int special)
 {
     card.hdisp             = hdisp;
     card.vram_display_mask = VRAM_SIZE - 1;
@@ -101,7 +115,8 @@ set_render_state(int old_addr, int hdisp)
     card.attrregs[0x10]    = 0x41;
     card.plane_mask        = 0x0f;
     card.dac_mask          = 0xff;
-    card.conv_16to32       = svga_conv_16to32;
+    card.conv_16to32       = special ? card_conv_16to32 : svga_conv_16to32;
+    card.lut_map           = special;
     card.map8              = card.pallook;
     svga_recalc_remap_func(&card);
 }
@@ -135,7 +150,7 @@ bench_frame(const render_case_t *rc, int width, int height, int repeat, int old_
     const uint32_t pitch = (uint32_t) hdisp * rc->bytes_x2 / 2;
     double         best[2] = { 1e9, 1e9 };
 
-    set_render_state(old_addr, hdisp);
+    set_render_state(old_addr, hdisp, rc->special);
     for (int run = 0; run < RUNS; run++) {
         for (int c = 0; c < 2; c++) {
             const double t = time_frames(c ? rc->cur : rc->ref, height, repeat, pitch);
@@ -152,7 +167,8 @@ bench_renderers(void)
 {
     static const int sizes[3][2] = { { 640, 480 }, { 1024, 768 }, { 1600, 1200 } };
 
-    /* "old" is force_old_addr, as the S3 cards set it. */
+    /* "old" is force_old_addr, as the S3 cards set it; "*" is with the card's
+       own 15/16bpp conversion or the 24/32bpp look-up table. */
     printf("Frames, every line redrawn (ms per frame)\n");
     printf("%-16s %-22s %-9s %9s %9s %8s\n", "renderer", "output", "address", "reference", "current", "speedup");
     for (size_t i = 0; i < sizeof(render_cases) / sizeof(render_cases[0]); i++) {

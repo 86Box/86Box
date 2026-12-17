@@ -2006,12 +2006,6 @@ svga_poll(void *priv)
     }
 }
 
-uint32_t
-svga_conv_16to32(UNUSED(struct svga_t *svga), uint16_t color, uint8_t bpp)
-{
-    return (bpp == 15) ? video_15to32[color] : video_16to32[color];
-}
-
 int
 svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
           void (*recalctimings_ex)(struct svga_t *svga),
