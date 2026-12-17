@@ -783,8 +783,10 @@ sp286_init(const device_t *info)
     {
         static const int fac[11] = { 0, 0, 9, 1, 2, 0, 0, 3, 0x1f, 1, 0x3f };
         sp286_nvrec_t   *r       = nv_find(dev, 0x0677, 1);
-        sp286_pack(r->data, fac);
-        r->data[0] = 0x04 | (uint8_t) (((sp286_checksum(r->data) ^ 1) & 0x1f) << 3);
+        if (r) {
+            sp286_pack(r->data, fac);
+            r->data[0] = 0x04 | (uint8_t) (((sp286_checksum(r->data) ^ 1) & 0x1f) << 3);
+        }
     }
     snprintf(dev->nv_fn, sizeof(dev->nv_fn), "%s_%i.nvr", info->internal_name, dev->lane + 1);
     nv_load(dev);
