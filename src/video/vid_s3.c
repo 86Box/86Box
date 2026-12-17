@@ -3436,9 +3436,12 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
                     if (!s3_trio64v_sec_key(s3, sec, s3->ovl_key[i]))
                         line[pos] = sec;
                     break;
-                default:
+                case 0b101: /* Colour key on the primary stream */
                     if (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
                         line[pos] = sec;
+                    break;
+                default: /* 000: opaque, the key is only compared in 101 and 110 (DB018 10.3.3) */
+                    line[pos] = sec;
                     break;
             }
         }
