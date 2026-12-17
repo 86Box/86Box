@@ -1136,6 +1136,8 @@ neomagic_mmio_writel(uint32_t addr, uint32_t val, void *priv)
  * inferred from the VBIOS values, which give the standard VGA, 40 and 65 MHz
  * clocks. Not measured on hardware.
  */
+#define NM2093_LCD_FRAME_HZ 60.45
+
 static void
 neomagic_vclk(const neomagic_t *dev, svga_t *svga)
 {
@@ -1151,6 +1153,25 @@ neomagic_vclk(const neomagic_t *dev, svga_t *svga)
     freq = 14318181.0 * ((num & 0x7f) + 1) / ((den & 0x1f) + 1);
     if (num & 0x80)
         freq /= 2.0;
+
+    /*
+     * With the LCD on, the vertical retrace status follows the panel, not
+     * the CRTC timings: on the 380D every mode (text 03h, 12h, 13h, VBE 101h,
+     * 103h, 110h, 111h, 113h, 114h) showed 60-61 retraces per second while
+     * GR98-9F stayed at the same VCLK, and the blanking edges per second were
+     * the mode's active line count times that rate (tests/machine/
+     * tp380d_retrace_probe.asm, ainotes/380d-jztime-results.md) [M]. 60.45 Hz
+     * is what the 800x600 VBIOS timings give (1056x628 at 40.09 MHz). Set the
+     * dot clock so the frame, as the CRTC programs it, lasts one panel frame.
+     * The line time here is the one svga_recalctimings() derives, including
+     * the doubling for SR01 bit 3.
+     */
+    if (dev->gr[0x20] & 0x02) {
+        const double dots = (double) svga->htotal * svga->char_width * ((svga->seqregs[1] & 8) ? 2.0 : 1.0) * svga->vtotal;
+
+        if (dots > 0.0)
+            freq = dots * NM2093_LCD_FRAME_HZ;
+    }
     svga->clock = (cpuclock * (double) (1ULL << 32)) / freq;
 }
 
@@ -1366,12 +1387,61 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
         mem_mapping_disable(&svga->mapping);
 }
 
+/*
+ * Time one VGA I/O instruction takes on the 380D beyond the base IN/OUT cost.
+ * Measured with tests/machine/tp380d_jztime_probe.asm in real-mode DOS
+ * (ainotes/380d-jztime-results.md): index+data byte writes, word writes, DAC
+ * writes, CRTC start updates and 3DAh reads each cost 55-60 cycles per
+ * instruction on the laptop (152.14 MHz) against 12-17 in the emulator, i.e.
+ * 42-43 cycles (0.28 us) more. A 16-bit access costs the same as an 8-bit
+ * one (60 against 57.5 cycles), so it is charged once, not per byte.
+ */
+#define NM2093_IO_SECONDS 283e-9
+
+static void
+neomagic_io_cost(void)
+{
+    sub_cycles((int) (cpuclock * NM2093_IO_SECONDS + 0.5));
+}
+
+static uint8_t
+neomagic_inb_timed(uint16_t addr, void *priv)
+{
+    neomagic_io_cost();
+    return neomagic_in(addr, priv);
+}
+
+static uint16_t
+neomagic_inw_timed(uint16_t addr, void *priv)
+{
+    neomagic_io_cost();
+    return neomagic_in(addr, priv) | (neomagic_in(addr + 1, priv) << 8);
+}
+
+static void
+neomagic_outb_timed(uint16_t addr, uint8_t val, void *priv)
+{
+    neomagic_io_cost();
+    neomagic_out(addr, val, priv);
+}
+
+static void
+neomagic_outw_timed(uint16_t addr, uint16_t val, void *priv)
+{
+    neomagic_io_cost();
+    neomagic_out(addr, val & 0xff, priv);
+    neomagic_out(addr + 1, val >> 8, priv);
+}
+
 static void
 neomagic_io(neomagic_t *dev)
 {
-    io_removehandler(0x03a0, 0x0040, neomagic_in, NULL, NULL, neomagic_out, NULL, NULL, dev);
+    /* The SVGA core registers the same byte handlers for the monochrome ports
+       (video_in/video_out); remove those too so disabling PCI I/O gates them. */
+    io_removehandler(0x03a0, 0x0040, neomagic_inb_timed, NULL, NULL, neomagic_outb_timed, NULL, NULL, dev);
+    io_removehandler(0x03a0, 0x0040, neomagic_inb_timed, neomagic_inw_timed, NULL, neomagic_outb_timed, neomagic_outw_timed, NULL, dev);
     if (dev->pci_command & PCI_COMMAND_IO)
-        io_sethandler(0x03a0, 0x0040, neomagic_in, NULL, NULL, neomagic_out, NULL, NULL, dev);
+        io_sethandler(0x03a0, 0x0040, neomagic_inb_timed, neomagic_inw_timed, NULL, neomagic_outb_timed, neomagic_outw_timed, NULL, dev);
 }
 
 static uint8_t
@@ -1510,7 +1580,7 @@ neomagic_init(const device_t *info)
 
     video_inform_card(&dev->svga.timing, &neomagic_timing, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
     svga_init(info, &dev->svga, dev, 0x200000, neomagic_recalctimings,
-              neomagic_in, neomagic_out, neomagic_cursor_draw, neomagic_overlay_draw);
+              neomagic_inb_timed, neomagic_outb_timed, neomagic_cursor_draw, neomagic_overlay_draw);
     dev->svga.vram_max           = NM2093_VRAM_SIZE;
     dev->svga.decode_mask        = 0x1fffff;
     dev->svga.adv_flags |= FLAG_CHAIN2_LATCH | FLAG_NM_WIDE_READ;
