@@ -864,7 +864,8 @@ usb_flash_reconcile(int at_reset)
                 thread_release_mutex(usb_flash_mutex);
             } else {
                 char msg[8192];
-                snprintf(msg, sizeof(msg), "USB flash drive %s: port %s is not free\n", e->fn, e->label);
+                snprintf(msg, sizeof(msg), "USB flash drive %.*s: port %.*s is not free\n",
+                         MAX_IMAGE_PATH_LEN - 1, e->fn, USB_PORT_LABEL - 1, e->label);
                 ui_msgbox_header(MBX_WARNING, NULL, msg);
                 usb_dev_remove(&s->bot.usb);
                 fclose(s->fp);

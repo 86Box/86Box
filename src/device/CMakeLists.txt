@@ -132,14 +132,6 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
     endif()
 endif()
 
-if(ISAMEM_RAMPAGE)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_RAMPAGE)
-endif()
-
-if(ISAMEM_IAB)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_IAB)
-endif()
-
 if(ISAMEM_BRAT)
     target_compile_definitions(dev PRIVATE USE_ISAMEM_BRAT)
 endif()

@@ -35,6 +35,13 @@ fatal(const char *fmt, ...)
 }
 
 static void
+select_machine(int model)
+{
+    machine = model;
+    cpu_pc98_hooks_update();
+}
+
+static void
 count_timer(void *p)
 {
     ++*(unsigned *) p;
@@ -77,7 +84,7 @@ stock_vx_waits(void)
     cpu_f               = &family;
     is286               = 1;
     is386               = 0;
-    machine             = 0;
+    select_machine(0);
     for (unsigned mhz = 8; mhz <= 10; mhz += 2) {
         stock.rspeed      = mhz * 1000000u;
         TIMER_USEC        = (uint64_t) mhz << 32;
@@ -144,7 +151,7 @@ stock_vx_waits(void)
         { 0, CPU_286,          8000000,   1, 10,  "286"     }
     };
     for (unsigned n = 0; n < sizeof(excluded) / sizeof(excluded[0]); n++) {
-        machine              = excluded[n].model;
+        select_machine(excluded[n].model);
         stock.cpu_type       = excluded[n].type;
         stock.rspeed         = excluded[n].speed;
         stock.multi          = excluded[n].multiplier;
@@ -164,7 +171,7 @@ stock_vx_waits(void)
     cpu_s = NULL;
     cpu_f = NULL;
     CHECK(!cpu_pc98_vx_bus_active());
-    machine = 0;
+    select_machine(0);
 }
 
 /* The PC-9801DA reaches its legacy peripherals over C-BUS as well.  Its 486
@@ -173,7 +180,7 @@ stock_vx_waits(void)
 static void
 pc9801da_cbus_waits(void)
 {
-    machine = 3; /* pc9801da */
+    select_machine(3); /* pc9801da */
     cpu_s   = NULL;
     cpu_f   = NULL;
     TIMER_USEC = 100ULL << 32; /* 100 MHz iDX4 */
@@ -186,7 +193,7 @@ pc9801da_cbus_waits(void)
     CHECK(tsc == 1120 && cycles == 880);
     cpu_pc98_io_wait(0x3fd9, 1); /* C-BUS window */
     CHECK(tsc == 1240 && cycles == 760);
-    machine = 0;
+    select_machine(0);
 }
 
 int
