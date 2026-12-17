@@ -55,6 +55,7 @@
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/keyboard.h>
+#include <86box/mouse.h>
 #include <86box/flash.h>
 #include <86box/timer.h>
 #include <86box/nvr.h>
@@ -468,6 +469,12 @@ tp380d_smout(uint8_t val, void *priv)
 
     if (dev->nvr != NULL)
         nvr_at_set_alt_bank(dev->nvr, (val & 0x08) ? dev->alt : NULL);
+
+    /* Bit 1 connects the TrackPoint to the AUX channel. The BIOS clears it when
+       the saved ThinkPad Features setting (CMOS 20h bit 5) disables the stick,
+       then resets a plain mouse, and sets it before the E2h probe [B: E000:3BA6,
+       7503; polarity from the code]. */
+    mouse_ps2_trackpoint_wire(1, !!(val & 0x02));
 }
 
 /*
@@ -720,6 +727,7 @@ tp380d_asic_close(void *priv)
     }
     if (dev->fn_keys)
         keyboard_fn_handler = NULL;
+    mouse_ps2_trackpoint_wire(0, 1);
     free(priv);
 }
 
@@ -818,6 +826,7 @@ machine_at_tp380d_init(const machine_t *model)
         mpiix_set_suspend_handler(mpiix, tp380d_suspend);
     }
     mpiix_set_pcs_handler(mpiix, tp380d_asic_pcs, asic);
+    mouse_ps2_trackpoint_wire(1, 1);
     mpiix_set_smout_handler(mpiix, tp380d_smout, asic);
 
     return ret;

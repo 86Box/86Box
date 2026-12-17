@@ -74,6 +74,8 @@ extern double mouse_y_abs;
 extern int    tablet_tool_type;
 extern double mouse_sensitivity;
 
+extern void mouse_ps2_trackpoint_wire(int present, int connected);
+
 #ifdef EMU_DEVICE_H
 extern void           *mouse_ps2_init(const device_t *);
 
