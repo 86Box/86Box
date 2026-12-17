@@ -401,6 +401,8 @@ ibm_rgb528_render_24bpp(svga_t *svga)
         svga->lastline_draw = svga->displine;
 
         for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
+            /* A copy: the next pixel starts in the fourth byte of this one. */
+            dat    = 0x00000000;
             dat_ex = (ibm_rgb528_pixel32_t *) &dat;
             if (vram_size == 3) {
                 if ((x & 15) == 0) {
@@ -419,7 +421,7 @@ ibm_rgb528_render_24bpp(svga_t *svga)
                         dat64[5] = (dat64[5] << 32ULL) | (dat64[5] >> 32ULL);
                     }
                 }
-                dat_ex = (ibm_rgb528_pixel32_t *) &(dat8[(x & 15) * 3]);
+                memcpy(&dat, &dat8[(x & 15) * 3], 3);
             } else if (vram_size == 1) {
                 if ((x & 7) == 0) {
                     dat64[0] = *(uint64_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
@@ -431,9 +433,8 @@ ibm_rgb528_render_24bpp(svga_t *svga)
                         dat64[2] = (dat64[2] << 32ULL) | (dat64[2] >> 32ULL);
                     }
                 }
-                dat_ex = (ibm_rgb528_pixel32_t *) &(dat8[(x & 7) * 3]);
-            } else
-                dat = 0x00000000;
+                memcpy(&dat, &dat8[(x & 7) * 3], 3);
+            }
             if (swaprb) {
                 temp      = dat_ex->r;
                 dat_ex->r = dat_ex->b;
