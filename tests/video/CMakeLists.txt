@@ -198,6 +198,27 @@ if(BUILD_TESTING)
     # Row 9 hangs if the line callback never returns.
     set_tests_properties(GB1024 GB1024.PlainVGA PROPERTIES TIMEOUT 60)
 
+    # The shared SVGA core against reference copies of itself.
+    add_executable(svga_core_tests
+        vid_svga_core_test.c
+        vid_svga_core_stubs.c
+        svga_ref/vid_svga_render_ref.c
+        svga_ref/vid_svga_mem_ref.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(svga_core_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(svga_core_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Core.Render COMMAND svga_core_tests --render)
+    add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
+    set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 600)
+
     add_subdirectory(rage128)
 
     add_executable(vid_video_input_tests
@@ -376,4 +397,29 @@ if(BUILD_TESTING)
         target_link_libraries(vid_bt829_tests PRIVATE m)
     endif()
     add_test(NAME VideoInput.Bt829 COMMAND vid_bt829_tests)
+endif()
+
+# It needs no benchmark library, so a test build can make it too, on request.
+add_executable(svga_render_benchmark EXCLUDE_FROM_ALL
+    vid_svga_render_benchmark.c
+    vid_svga_core_stubs.c
+    svga_ref/vid_svga_render_ref.c
+    svga_ref/vid_svga_mem_ref.c
+    ../../src/video/vid_svga.c
+    ../../src/video/vid_svga_render.c
+)
+target_include_directories(svga_render_benchmark PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/include
+    ${PROJECT_SOURCE_DIR}/src/cpu
+    ${PROJECT_BINARY_DIR}/src/include
+)
+# Equal code must take equal time, wherever the linker puts it.
+target_compile_options(svga_render_benchmark PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-falign-functions=64;-falign-loops=64>
+)
+if(NOT MSVC)
+    target_link_libraries(svga_render_benchmark PRIVATE m)
+endif()
+if(BUILD_BENCHMARKS)
+    set_target_properties(svga_render_benchmark PROPERTIES EXCLUDE_FROM_ALL OFF)
 endif()

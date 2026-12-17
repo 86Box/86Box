@@ -131,6 +131,25 @@ for the archive evidence and the limits of guest-driver validation.
 
 Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
 
+# Shared SVGA core
+
+Build `svga_core_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^Svga\.' --output-on-failure`.
+The tests compare the renderers of `vid_svga_render.c` and the memory access
+functions of `vid_svga.c` with frozen copies of themselves in
+`tests/video/svga_ref/`, on random card states: the pixels of the line and of
+its neighbours, display memory, the changed pages, the latches, the bus time
+and the rest of `svga_t`. They are for optimisation work, which must not
+change any of these; they keep the quirks of the copies and are not a hardware
+reference. A change of behaviour that is intended has to be made in the copy
+as well. `--seed`, `--cases` and `--only` widen or narrow a run, and a failure
+prints the state it happened in.
+
+`svga_render_benchmark` is built on request
+(`cmake --build build --target svga_render_benchmark`). It times each renderer
+and the slow-path memory accesses, the frozen copy next to the current code.
+It measures performance and is not a correctness test.
+
 # S3 911/924 display
 
 Build `s3_display_tests` with `BUILD_TESTING=ON`, then run
