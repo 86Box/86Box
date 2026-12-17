@@ -1205,6 +1205,11 @@ neomagic_in(uint16_t addr, void *priv)
     if (((addr & 0xfff0) == 0x3b0 || (addr & 0xfff0) == 0x3d0) && !(svga->miscout & 1))
         addr ^= 0x60;
 
+    /* The 380D reports the next index after green, but blue still comes
+       from the current entry. Leave the shared DAC data cursor alone. */
+    if (addr == 0x3c8 && svga->dac_status == 3 && svga->dac_pos == 2)
+        return (svga->dac_addr + 1) & 0xff;
+
     if (addr == 0x3c5 && svga->seqaddr > 4)
         return 0x00;
     if (addr == 0x3c2) {
@@ -1508,6 +1513,7 @@ neomagic_init(const device_t *info)
               neomagic_in, neomagic_out, neomagic_cursor_draw, neomagic_overlay_draw);
     dev->svga.vram_max           = NM2093_VRAM_SIZE;
     dev->svga.decode_mask        = 0x1fffff;
+    dev->svga.adv_flags |= FLAG_CHAIN2_LATCH | FLAG_NM_WIDE_READ;
     dev->svga.packed_chain4      = 1;
     dev->svga.hwcursor.cur_xsize = dev->svga.hwcursor.cur_ysize = NM_CURSOR_SIZE;
     mem_mapping_add(&dev->linear_mapping, 0, 0, svga_read_linear, svga_readw_linear, svga_readl_linear,
