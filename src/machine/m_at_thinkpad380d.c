@@ -56,6 +56,7 @@
 #include <86box/chipset.h>
 #include <86box/keyboard.h>
 #include <86box/mouse.h>
+#include <86box/random.h>
 #include <86box/flash.h>
 #include <86box/timer.h>
 #include <86box/nvr.h>
@@ -776,6 +777,57 @@ const device_t tp380d_device = {
     .config        = tp380d_config
 };
 
+/* The flash holds the machine's vital product data at F000:FFA0: the BIOS ID, then
+   the 7-character system unit serial number, the 11-character system board serial
+   number and the 7-character type-model, then a byte that makes the sum from the
+   BIOS ID on 00h [M: live capture; B: A000:B7CC, ThinkPad Features reads them
+   through SMAPI]. The update image has spaces in the three fields (the updater
+   keeps a real unit's). A VM that has no flash file yet gets numbers of its own,
+   made once, which the flash file then keeps like a real unit does. */
+#define TP380D_VPD_ID   0x5ffad
+#define TP380D_VPD_DATA 0x5ffb6
+#define TP380D_VPD_SUM  0x5ffcf
+
+static char
+tp380d_vpd_char(const int letter)
+{
+    return letter ? (char) ('A' + (random_generate() % 26)) : (char) ('0' + (random_generate() % 10));
+}
+
+static void
+tp380d_vpd_generate(void)
+{
+    /* D = digit, L = letter: the formats of a real 380D's numbers. */
+    static const char unit_fmt[]  = "DDLLDDD";
+    static const char board_fmt[] = "DLLLLDDDDLL";
+    uint8_t           sum         = 0;
+    char              fn[1024];
+    FILE             *fp;
+
+    /* A VM that has its flash file already keeps whatever is in it. */
+    snprintf(fn, sizeof(fn), "%s.bin", machine_get_nvr_name_ex(machine));
+    fp = nvr_fopen(fn, "rb");
+    if (fp != NULL) {
+        fclose(fp);
+        return;
+    }
+
+    /* Only an image with blank fields. */
+    for (int i = 0; i < 25; i++)
+        if (rom[TP380D_VPD_DATA + i] != ' ')
+            return;
+
+    for (int i = 0; i < 7; i++)
+        rom[TP380D_VPD_DATA + i] = tp380d_vpd_char(unit_fmt[i] == 'L');
+    for (int i = 0; i < 11; i++)
+        rom[TP380D_VPD_DATA + 7 + i] = tp380d_vpd_char(board_fmt[i] == 'L');
+    memcpy(&rom[TP380D_VPD_DATA + 18], "26353AU", 7);
+
+    for (uint32_t i = TP380D_VPD_ID; i < TP380D_VPD_SUM; i++)
+        sum += rom[i];
+    rom[TP380D_VPD_SUM] = (uint8_t) -sum;
+}
+
 int
 machine_at_tp380d_init(const machine_t *model)
 {
@@ -789,6 +841,8 @@ machine_at_tp380d_init(const machine_t *model)
 
     if (bios_only || !ret)
         return ret;
+
+    tp380d_vpd_generate();
 
     machine_at_common_init(model);
 
