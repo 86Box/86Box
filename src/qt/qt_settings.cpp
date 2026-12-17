@@ -84,6 +84,7 @@ extern "C" {
 #include <QCheckBox>
 #include <QStyle>
 #include <QTabWidget>
+#include <QTimer>
 
 #include <dirent.h>
 #include <unistd.h>
@@ -132,6 +133,16 @@ Settings::Settings(QWidget *parent)
     pageStack()->addWidget(machine);
     for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
         pageStack()->addWidget(new QWidget(this));
+
+    /* Recalculate the parent dialog when switching Machine subtabs.
+       Otherwise wrapped labels on Performance can be clipped until the
+       user manually resizes the settings window. */
+    auto *machineTabs = machine->findChild<QTabWidget *>("tabWidgetMachine");
+    connect(machineTabs, &QTabWidget::currentChanged, this, [this](int) {
+        QTimer::singleShot(0, this, [this]() {
+            growToFitPages();
+        });
+    });
 
     showFirstPage();
 }
