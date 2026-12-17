@@ -64,13 +64,14 @@ mouse_type = trackpoint
 class Machine:
     """One held tp380d process and its automation socket."""
 
-    def __init__(self, *, fn_keys=False, mouse="trackpoint"):
+    def __init__(self, *, fn_keys=False, mouse="trackpoint", reuse=None):
         os.makedirs(WORK, exist_ok=True)
-        self.dir = tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
-        with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
-            f.write(CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse))
-            if fn_keys:
-                f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
+        self.dir = reuse or tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
+        if reuse is None:
+            with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
+                f.write(CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse))
+                if fn_keys:
+                    f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
         sock = os.path.join(self.dir, "control.sock")
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SDL_AUDIODRIVER="dummy")
         self.proc = subprocess.Popen(
@@ -605,6 +606,58 @@ class TrackPointLine(unittest.TestCase):
         m = self.start("trackpoint")
         m.cfg_w(1, 0xCE, 0x3D)  # the selected TrackPoint is now disconnected
         self.assertEqual(self.packets(m), [])
+
+
+@needs_machine
+class VitalProductData(unittest.TestCase):
+    """TW4: a new VM gets its own serial numbers in the flash's VPD record.
+
+    ThinkPad Features reads the type-model and the two serial numbers from
+    F000:FFB6 through SMAPI [B]. The update image has spaces there, so every
+    VM would show blanks. A VM with no flash file yet gets 7-character unit
+    and 11-character board serials in the formats of a real 380D and the
+    type-model 26353AU [M], with the record checksum fixed; the flash file
+    keeps them afterwards.
+    """
+
+    @staticmethod
+    def vpd(m):
+        m.req("step 300")  # POST has copied the flash segment to F000 by then
+        return bytes.fromhex(m.req("memr %d 48" % 0xFFFA0)["data"])
+
+    def test_formats_and_checksum(self):
+        m = Machine()
+        self.addCleanup(m.close)
+        rec = self.vpd(m)
+        self.assertEqual(rec[0x02:0x0D], b"VPD0RESERVE")
+        self.assertEqual(rec[0x0D:0x15], b"I1ET49WW")
+        unit, board, model = rec[0x16:0x1D], rec[0x1D:0x28], rec[0x28:0x2F]
+        self.assertRegex(unit.decode(), r"^[0-9]{2}[A-Z]{2}[0-9]{3}$")
+        self.assertRegex(board.decode(), r"^[0-9][A-Z]{4}[0-9]{4}[A-Z]{2}$")
+        self.assertEqual(model, b"26353AU")
+        self.assertEqual(sum(rec[0x0D:0x30]) & 0xFF, 0)
+
+    def test_each_vm_has_its_own_numbers(self):
+        seen = set()
+        for _ in range(3):
+            m = Machine()
+            try:
+                seen.add(self.vpd(m)[0x16:0x28])
+            finally:
+                m.close()
+        self.assertGreater(len(seen), 1)
+
+    def test_numbers_persist_in_the_flash_file(self):
+        m = Machine()
+        first = self.vpd(m)
+        m.f.write(b"quit\n")
+        m.proc.wait(timeout=30)
+        m.f.close()
+        m.sock.close()
+        self.assertTrue(os.path.isfile(os.path.join(m.dir, "nvr", "tp380d.bin")))
+        again = Machine(reuse=m.dir)
+        self.addCleanup(again.close)
+        self.assertEqual(self.vpd(again)[0x16:0x28], first[0x16:0x28])
 
 
 if __name__ == "__main__":
