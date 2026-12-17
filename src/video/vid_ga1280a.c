@@ -15,13 +15,16 @@
  *          DOS and Windows 3.1 drivers and the board's SDK, so registers
  *          whose function no software shows are only stored.
  *
- *          The board has 2 MB of VRAM and a RAMDAC with a hardware cursor.
+ *          The board has 2 MB of VRAM and a RAMDAC with a hardware cursor,
+ *          whose registers the drivers use as the Brooktree Bt485's.
  *          It answers at I/O ports xxD8h-xxDBh, where xx (01h-1Fh) is the
  *          register selector, and in memory at:
  *
  *            C0000h-E7FFFh  VRAM window of 16 to 128 KB, placed by WBA1 or
  *                           WBA2, with the registers mapped into it
  *            F00000h        64 KB flat aperture for protected mode drivers
+ *            xx0000h        registers for I-O DATA's Windows 95 driver, placed
+ *                           by register 0Fh (F10000h)
  *
  *          Acceleration commands complete at once: the status register has
  *          no known busy bit and the engine's speed is not documented.
@@ -105,6 +108,7 @@ enum {
     FULL_COLOR_HEIGHT            = 480,
     CURSOR_MASK_BYTES            = 128,
     CURSOR_PATTERN_BYTES         = CURSOR_MASK_BYTES * 2,
+    CURSOR64_PLANE_BYTES         = 512,
     TILE_PATTERN_WORDS           = 8,
     ROP_PATTERN_ROWS             = 8,
     GA1280A_VRAM_BYTES           = 2 * 1024 * 1024,
@@ -120,7 +124,7 @@ enum {
     SELECTOR_TILE        = 0x0B,
     SELECTOR_ROT         = 0x0D,
     SELECTOR_MOD         = 0x0E,
-    SELECTOR_UNKNOWN_0F  = 0x0F,
+    SELECTOR_RWBA        = 0x0F,
     SELECTOR_FCOL        = 0x10,
     SELECTOR_BCOL_PMW    = 0x12,
     SELECTOR_PMH         = 0x13,
@@ -156,6 +160,11 @@ enum {
     FLAT_APERTURE_BASE  = 0x00F00000,
     FLAT_APERTURE_BYTES = 0x10000,
 
+    /* Register 0Fh: address bits 23-16 in bits 11-4, as WBA1 has them. */
+    RWBA_ENABLE           = 0x8000,
+    RWBA_ADDRESS_MASK     = 0x0FF0,
+    REGISTER_WINDOW_BYTES = 0x10000,
+
     CRTC_INDEX_HORIZONTAL_TOTAL        = 0x00,
     CRTC_INDEX_VERTICAL_TOTAL          = 0x10,
     CRTC_INDEX_VERTICAL_DISPLAY_END    = 0x12,
@@ -189,6 +198,9 @@ enum {
     OPCODE_OPAQUE_PATTERN_EXPAND_RECTANGLE           = 0x4A88,
     OPCODE_OPAQUE_PATTERN_EXPAND_RECTANGLE_ALTERNATE = 0x4AF8,
     OPCODE_PIXEL_READ                                = 0x20E8,
+    OPCODE_COLOR_COMPARE_READ                        = 0x2FE8,
+    OPCODE_SHORT_STROKE                              = 0x0A50,
+    OPCODE_SHORT_STROKE_ALTERNATE                    = 0x0AF0,
     OPCODE_HGA_COPY_RECTANGLE_BASE                   = 0x6028,
     OPCODE_HGA_COPY_RECTANGLE_ALT_BASE               = 0x6008,
     OPCODE_COPY_RECTANGLE_BASE                       = 0x60E8,
@@ -265,6 +277,7 @@ typedef struct ga1280a_pixel_read_t {
     uint32_t height;
     uint32_t row;
     uint32_t column;
+    bool     compare;
 } ga1280a_pixel_read_t;
 
 typedef struct ga1280a_pattern_expand_t {
@@ -337,6 +350,7 @@ typedef struct ga1280a_decode_t {
     uint32_t e_plane_base;
     uint32_t e_plane_size;
     uint32_t closed_stride;
+    uint32_t register_base;
     bool     e_plane_closed;
     bool     flat;
 } ga1280a_decode_t;
@@ -384,6 +398,7 @@ typedef struct ga1280a_t {
     uint8_t  palette[256][3];
     uint8_t  vdac_mask;
     uint8_t  vdac_rs;
+    uint8_t  vdac_command[4];
     uint8_t  cursor_color_index;
     uint8_t  cursor_color_rgb_phase;
     uint8_t  cursor_colors[2][3];
@@ -395,6 +410,8 @@ typedef struct ga1280a_t {
             uint8_t cursor_and_pattern[CURSOR_MASK_BYTES];
         } planes;
     } cursor;
+    uint8_t  cursor64_pattern[CURSOR64_PLANE_BYTES * 2];
+    uint16_t cursor64_index;
     uint16_t cursor_x;
     uint16_t cursor_y;
     bool     cursor_visible;
@@ -424,9 +441,10 @@ typedef struct ga1280a_t {
     bool     pdt_write_low_valid;
     bool     indexed8_high_color_mode;
     uint16_t ssv;
+    bool     short_stroke;
     uint16_t pop1;
     uint16_t pop2;
-    uint16_t unknown_sel_0f_off0;
+    uint16_t rwba;
     uint16_t unknown_sel_14_off2;
     uint8_t  unknown_sel_15_off2;
     uint8_t  full_color_helper_step;
@@ -445,6 +463,7 @@ typedef struct ga1280a_t {
     mem_mapping_t    e_plane_map;
     mem_mapping_t    closed_map[GA1280A_CLOSED_MAPS];
     mem_mapping_t    flat_map;
+    mem_mapping_t    register_map;
     video_timing_t   timing;
     monitor_t       *monitor;
     pc_timer_t       timer;
@@ -478,6 +497,9 @@ static void     ga1280a_execute_pattern_expand_rectangle(ga1280a_t *ga, bool opa
 static void     ga1280a_write_pdt_word(ga1280a_t *ga, uint16_t value);
 static uint16_t ga1280a_read_pdt_word(ga1280a_t *ga);
 static void     ga1280a_execute_pop2(ga1280a_t *ga, uint16_t opcode);
+static void     ga1280a_write_short_stroke(ga1280a_t *ga, uint8_t stroke);
+static uint32_t ga1280a_mask_for_active_color(ga1280a_t *ga);
+static void     ga1280a_write_pixel_color(ga1280a_t *ga, uint32_t x, uint32_t y, uint32_t color);
 
 static uint32_t
 ga1280a_clampu32(uint32_t value, uint32_t minv, uint32_t maxv)
@@ -878,6 +900,24 @@ ga1280a_read_id_stream(ga1280a_t *ga)
     ga->id_stream_cursor = (uint8_t) ((ga->id_stream_cursor + 1) & 0x0f);
     return value;
 }
+/* Bt485 command registers: 0 has the enable for 3 in bit 7, 1 the pixel
+   format, 2 the cursor mode in bits 1-0, and 3 the 64x64 cursor in bit 2 with
+   the top of the cursor RAM's address in bits 1-0. */
+enum {
+    VDAC_COMMAND1_FORMAT_MASK = 0x60,
+    VDAC_COMMAND1_16BPP       = 0x20,
+    VDAC_COMMAND1_565         = 0x08,
+    VDAC_COMMAND2_CURSOR_MASK = 0x03,
+    VDAC_COMMAND3_CURSOR64    = 0x04,
+    VDAC_COMMAND3_PAGE_MASK   = 0x03
+};
+
+static bool
+ga1280a_cursor64(const ga1280a_t *ga)
+{
+    return (ga->vdac_command[3] & VDAC_COMMAND3_CURSOR64) != 0;
+}
+
 static bool
 ga1280a_cursor_bank(ga1280a_t *ga, uint8_t bank)
 {
@@ -891,6 +931,8 @@ ga1280a_read_vdac_arw(ga1280a_t *ga)
         return ga->cursor_color_index;
     if (ga1280a_cursor_bank(ga, 3))
         return (uint8_t) ga->cursor_x;
+    if (ga1280a_cursor_bank(ga, 2))
+        return ga->vdac_command[1];
     return ga->palette_index_write;
 }
 
@@ -933,6 +975,8 @@ ga1280a_read_vdac_cpr(ga1280a_t *ga)
         return ga1280a_read_cursor_color_component(ga);
     if (ga1280a_cursor_bank(ga, 3))
         return (uint8_t) (ga->cursor_x >> 8);
+    if (ga1280a_cursor_bank(ga, 2))
+        return ga->vdac_command[2];
     return ga1280a_read_palette_component(ga);
 }
 
@@ -941,11 +985,22 @@ ga1280a_read_vdac_msk(ga1280a_t *ga)
 {
     if (ga1280a_cursor_bank(ga, 3))
         return (uint8_t) ga->cursor_y;
+    if (ga1280a_cursor_bank(ga, 1))
+        return ga->vdac_command[0];
+    if (ga1280a_cursor_bank(ga, 2))
+        return ga->vdac_command[3];
     return ga->vdac_mask;
 }
 static void
 ga1280a_write_cursor_pattern_byte(ga1280a_t *ga, uint8_t value)
 {
+    if (ga1280a_cursor64(ga)) {
+        ga->cursor64_pattern[ga->cursor64_index] = value;
+        ga->cursor64_index                       = (uint16_t) ((ga->cursor64_index + 1) % sizeof(ga->cursor64_pattern));
+        ga1280a_mark_updated(ga);
+        return;
+    }
+
     uint16_t index = (uint16_t) (ga->cursor_pattern_index % CURSOR_PATTERN_BYTES);
     if (index < CURSOR_MASK_BYTES)
         ga->cursor.planes.cursor_xor_pattern[index] = value;
@@ -987,6 +1042,7 @@ ga1280a_write_vdac_rs(ga1280a_t *ga, uint8_t value)
         ga->cursor_color_rgb_phase = 0;
     if (value == 2) {
         ga->cursor_pattern_index = 0;
+        ga->cursor64_index       = (uint16_t) ((ga->vdac_command[3] & VDAC_COMMAND3_PAGE_MASK) << 8);
     }
     ga1280a_observe_full_color_helper_write(ga, SELECTOR_VDAC_ARW_RS, OFFSET_BASE_PLUS_ONE, value);
 }
@@ -1004,8 +1060,13 @@ ga1280a_write_vdac_arw(ga1280a_t *ga, uint8_t value)
         ga1280a_mark_updated(ga);
         return;
     }
-    ga->palette_index_write = value;
-    ga->palette_rgb_phase   = 0;
+    if (ga1280a_cursor_bank(ga, 2)) {
+        ga->vdac_command[1] = value;
+        ga1280a_mark_updated(ga);
+    } else {
+        ga->palette_index_write = value;
+        ga->palette_rgb_phase   = 0;
+    }
     ga1280a_update_plane_mode_after_vdac_index_write(ga, value);
     ga1280a_observe_full_color_helper_write(ga, SELECTOR_VDAC_ARW_RS, OFFSET_BASE, value);
 }
@@ -1039,6 +1100,13 @@ ga1280a_write_vdac_cpr(ga1280a_t *ga, uint8_t value)
         ga1280a_mark_updated(ga);
         return;
     }
+    if (ga1280a_cursor_bank(ga, 2)) {
+        ga->vdac_command[2] = value;
+        if (!(value & VDAC_COMMAND2_CURSOR_MASK))
+            ga->cursor_visible = false;
+        ga1280a_mark_updated(ga);
+        return;
+    }
     ga1280a_write_palette_component(ga, value);
 }
 
@@ -1050,7 +1118,12 @@ ga1280a_write_vdac_msk(ga1280a_t *ga, uint8_t value)
         ga1280a_mark_updated(ga);
         return;
     }
-    ga->vdac_mask = value;
+    if (ga1280a_cursor_bank(ga, 1))
+        ga->vdac_command[0] = value;
+    else if (ga1280a_cursor_bank(ga, 2))
+        ga->vdac_command[3] = value;
+    else
+        ga->vdac_mask = value;
     ga1280a_update_plane_mode_after_vdac_mask_write(ga, value);
     ga1280a_observe_full_color_helper_write(ga, SELECTOR_VDAC_MSK, OFFSET_BASE, value);
     ga1280a_mark_updated(ga);
@@ -1137,8 +1210,8 @@ ga1280a_read_word(ga1280a_t *ga, uint8_t selector, uint8_t offset, uint16_t *ret
         case (SELECTOR_TILE << 8) | OFFSET_BASE:
             *ret = ga1280a_read_tile_word(ga);
             return true;
-        case (SELECTOR_UNKNOWN_0F << 8) | OFFSET_BASE:
-            *ret = ga->unknown_sel_0f_off0;
+        case (SELECTOR_RWBA << 8) | OFFSET_BASE:
+            *ret = ga->rwba;
             return true;
         case (SELECTOR_FCOL << 8) | OFFSET_BASE:
             *ret = ga->fcol;
@@ -1157,6 +1230,11 @@ ga1280a_read_word(ga1280a_t *ga, uint8_t selector, uint8_t offset, uint16_t *ret
             return true;
         case (SELECTOR_WBA2 << 8) | OFFSET_BASE:
             *ret = ga->wba2;
+            return true;
+        /* I-O DATA's Windows 95 driver reads WBA1 with a 32-bit IN and takes
+           the window for closed when all of it is 0. */
+        case (SELECTOR_WBA1 << 8) | OFFSET_PLUS_TWO:
+            *ret = 0;
             return true;
         case (SELECTOR_SYSTEM_PDT << 8) | OFFSET_BASE:
             *ret = ga->system_register;
@@ -1289,8 +1367,9 @@ ga1280a_write_word(ga1280a_t *ga, uint8_t selector, uint8_t offset, uint16_t val
             ga1280a_rebuild_mmio_cache(ga);
             ga1280a_update_output(ga);
             break;
-        case (SELECTOR_UNKNOWN_0F << 8) | OFFSET_BASE:
-            ga->unknown_sel_0f_off0 = value;
+        case (SELECTOR_RWBA << 8) | OFFSET_BASE:
+            ga->rwba = value;
+            ga1280a_update_mappings(ga);
             break;
         case (SELECTOR_FCOL << 8) | OFFSET_BASE:
             ga->fcol = value;
@@ -1365,6 +1444,8 @@ ga1280a_write_word(ga1280a_t *ga, uint8_t selector, uint8_t offset, uint16_t val
             break;
         case (SELECTOR_STATUS_SSV << 8) | OFFSET_PLUS_TWO:
             ga->ssv = value;
+            ga1280a_write_short_stroke(ga, (uint8_t) value);
+            ga1280a_write_short_stroke(ga, (uint8_t) (value >> 8));
             break;
         case (SELECTOR_CRTC_POP1 << 8) | OFFSET_PLUS_TWO:
             ga->pop1 = value;
@@ -1553,6 +1634,10 @@ ga1280a_write_byte(ga1280a_t *ga, uint8_t selector, uint8_t offset, uint8_t valu
             }
         case (SELECTOR_STATUS_SSV << 8) | OFFSET_BASE:
             return false;
+        case (SELECTOR_STATUS_SSV << 8) | OFFSET_PLUS_TWO:
+            ga->ssv = (uint16_t) ((ga->ssv & 0xff00) | value);
+            ga1280a_write_short_stroke(ga, value);
+            break;
         case (SELECTOR_CRTC_POP1 << 8) | OFFSET_BASE:
             ga->crtc_index = value;
             break;
@@ -1740,7 +1825,7 @@ ga1280a_update_plane_mode_after_vdac_index_write(ga1280a_t *ga, uint8_t value)
     }
     if (ga->vdac_rs != 2)
         return;
-    if (value == 0x38) {
+    if ((value & VDAC_COMMAND1_FORMAT_MASK) == VDAC_COMMAND1_16BPP) {
         ga->plane_mode               = PLANE_DIRECTCOLOR16;
         ga->indexed8_high_color_mode = false;
         ga1280a_update_dimensions_from_crtc(ga);
@@ -2323,6 +2408,15 @@ ga1280a_flat_aperture_read_byte_at_offset(ga1280a_t *ga, uint32_t offset)
     return ga1280a_host_window_read_packed_full_color(ga, offset);
 }
 
+/* The clip rectangle is the drawing engine's: the Windows 95 driver leaves it
+   on while GDI draws elsewhere through the aperture. */
+static void
+ga1280a_flat_aperture_write_pixel(ga1280a_t *ga, uint32_t x, uint32_t y, uint32_t color)
+{
+    if ((x < ga1280a_pixel_map_width(ga)) && (y < ga1280a_pixel_map_height(ga)) && ga1280a_write_bit_mask_allows(ga, x))
+        ga1280a_write_pixel_color(ga, x, y, color & ga1280a_mask_for_active_color(ga));
+}
+
 static void
 ga1280a_flat_aperture_write_byte_at_offset(ga1280a_t *ga, uint32_t offset, uint8_t value)
 {
@@ -2340,7 +2434,7 @@ ga1280a_flat_aperture_write_byte_at_offset(ga1280a_t *ga, uint32_t offset, uint8
         uint32_t x, y, comp;
         if (!ga1280a_flat_aperture_position(ga, ga->srw, offset, 1, &x, &y, &comp))
             return;
-        ga1280a_write_pixel_mixed(ga, x, y, value, PIXEL_MIX_SOURCE);
+        ga1280a_flat_aperture_write_pixel(ga, x, y, value);
     } else if (ga->plane_mode == PLANE_DIRECTCOLOR16) {
         uint32_t x, y, comp;
         if (!ga1280a_flat_aperture_position(ga, ga->srw, offset, 2, &x, &y, &comp))
@@ -2350,7 +2444,7 @@ ga1280a_flat_aperture_write_byte_at_offset(ga1280a_t *ga, uint32_t offset, uint8
             color = (color & 0xff00) | value;
         else
             color = (color & 0x00ff) | ((uint32_t) value << 8);
-        ga1280a_write_pixel_mixed(ga, x, y, color, PIXEL_MIX_SOURCE);
+        ga1280a_flat_aperture_write_pixel(ga, x, y, color);
     } else {
         ga1280a_host_window_write_packed_full_color(ga, offset, value);
     }
@@ -2388,13 +2482,8 @@ ga1280a_flat_aperture_write_word_at_offset(ga1280a_t *ga, uint32_t offset, uint1
 }
 
 static bool
-ga1280a_mapped_register_read_byte(ga1280a_t *ga, uint32_t offset, uint8_t *ret)
+ga1280a_decoded_register_read_byte(ga1280a_t *ga, uint8_t selector, uint8_t regoff, uint8_t byteoff, uint8_t *ret)
 {
-    if (!ga1280a_mapped_register_aperture_enabled(ga))
-        return false;
-    uint8_t selector, regoff, byteoff;
-    if (!ga1280a_mapped_register_address(ga, offset, &selector, &regoff, &byteoff))
-        return false;
     if (byteoff == 0 || regoff == OFFSET_BASE)
         return ga1280a_read_byte(ga, selector, (uint8_t) (regoff + byteoff), ret);
     uint16_t word;
@@ -2405,13 +2494,19 @@ ga1280a_mapped_register_read_byte(ga1280a_t *ga, uint32_t offset, uint8_t *ret)
 }
 
 static bool
-ga1280a_mapped_register_write_byte(ga1280a_t *ga, uint32_t offset, uint8_t value)
+ga1280a_mapped_register_read_byte(ga1280a_t *ga, uint32_t offset, uint8_t *ret)
 {
     if (!ga1280a_mapped_register_aperture_enabled(ga))
         return false;
     uint8_t selector, regoff, byteoff;
     if (!ga1280a_mapped_register_address(ga, offset, &selector, &regoff, &byteoff))
         return false;
+    return ga1280a_decoded_register_read_byte(ga, selector, regoff, byteoff, ret);
+}
+
+static bool
+ga1280a_decoded_register_write_byte(ga1280a_t *ga, uint8_t selector, uint8_t regoff, uint8_t byteoff, uint8_t value)
+{
     if (byteoff == 0 || regoff == OFFSET_BASE || selector == SELECTOR_SYSTEM_PDT) {
         return ga1280a_write_byte(ga, selector, (uint8_t) (regoff + byteoff), value);
     }
@@ -2419,6 +2514,17 @@ ga1280a_mapped_register_write_byte(ga1280a_t *ga, uint32_t offset, uint8_t value
     if (!ga1280a_read_word(ga, selector, regoff, &previous))
         return false;
     return ga1280a_write_word(ga, selector, regoff, (uint16_t) ((previous & 0x00ff) | ((uint16_t) value << 8)));
+}
+
+static bool
+ga1280a_mapped_register_write_byte(ga1280a_t *ga, uint32_t offset, uint8_t value)
+{
+    if (!ga1280a_mapped_register_aperture_enabled(ga))
+        return false;
+    uint8_t selector, regoff, byteoff;
+    if (!ga1280a_mapped_register_address(ga, offset, &selector, &regoff, &byteoff))
+        return false;
+    return ga1280a_decoded_register_write_byte(ga, selector, regoff, byteoff, value);
 }
 
 static bool
@@ -3307,12 +3413,35 @@ ga1280a_read_pixel_read_indexed8_word(ga1280a_t *ga)
     return value;
 }
 
+/* A 1 for each pixel of the colour in COL, as GDI makes a monochrome bitmap
+   out of a colour one. */
+static uint16_t
+ga1280a_read_color_compare_word(ga1280a_t *ga)
+{
+    ga1280a_pixel_read_t *st    = &ga->stream.pixel;
+    const uint32_t        mask  = ga1280a_mask_for_active_color(ga);
+    uint16_t              value = 0;
+
+    for (uint32_t i = 0; i < PIXEL_READ_WORD_WIDTH; i++) {
+        const uint32_t col = st->column + i;
+
+        if ((col < st->width) && (((ga1280a_read_pixel_color(ga, st->x + col, st->y + st->row) ^ ga->col) & mask) == 0))
+            value |= ga1280a_pattern_word_bit_mask(i);
+    }
+
+    ga->pdt = value;
+    ga1280a_advance_pixel_read_word(ga, st);
+    return value;
+}
+
 static uint16_t
 ga1280a_read_pixel_read_word(ga1280a_t *ga)
 {
     if (ga->stream.kind != STREAM_PIXEL_READ)
         return ga->pdt;
 
+    if (ga->stream.pixel.compare)
+        return ga1280a_read_color_compare_word(ga);
     if (ga->plane_mode == PLANE_DIRECTCOLOR16) {
         return ga1280a_read_pixel_read_direct16_word(ga);
     }
@@ -3441,9 +3570,50 @@ ga1280a_read_pdt_word(ga1280a_t *ga)
     return value;
 }
 
+/* The driver starts this again for each row and sets SRCY only for the first. */
+static void
+ga1280a_execute_color_compare_read(ga1280a_t *ga)
+{
+    ga1280a_execute_rect_pixel_read(ga);
+    ga->stream.pixel.compare = true;
+    ga->srcy += ga->opd2 + 1;
+}
+
+/* A short stroke is a direction in bits 7-5, counterclockwise from the right
+   in steps of 45 degrees, bit 4 to draw and a length in bits 2-0, the same as
+   in an 8514/A but for the shorter length. It draws from DSTX, DSTY, which end
+   up on the pixel after its last. */
+static void
+ga1280a_write_short_stroke(ga1280a_t *ga, uint8_t stroke)
+{
+    static const int8_t step[8][2] = {
+        {  1,  0 },
+        {  1, -1 },
+        {  0, -1 },
+        { -1, -1 },
+        { -1,  0 },
+        { -1,  1 },
+        {  0,  1 },
+        {  1,  1 }
+    };
+
+    if (!ga->short_stroke)
+        return;
+    for (int i = stroke & 0x07; i > 0; i--) {
+        if (stroke & 0x10)
+            ga1280a_write_pixel_rop_signed(ga, (int16_t) ga->dstx, (int16_t) ga->dsty, ga->fcol, ga->fmix);
+        ga->dstx += step[stroke >> 5][0];
+        ga->dsty += step[stroke >> 5][1];
+    }
+}
+
 static void
 ga1280a_execute_pop2(ga1280a_t *ga, uint16_t opcode)
 {
+    ga->short_stroke = (opcode == OPCODE_SHORT_STROKE) || (opcode == OPCODE_SHORT_STROKE_ALTERNATE);
+    if (ga->short_stroke)
+        return;
+
     if (opcode == OPCODE_SOLID_RECTANGLE || opcode == OPCODE_SOLID_RECTANGLE_SOURCE || opcode == OPCODE_SOLID_RECTANGLE_ALTERNATE) {
         ga1280a_execute_solid_rectangle(ga);
     } else if (opcode == OPCODE_ROP_SOLID_RECTANGLE_FOREGROUND || opcode == OPCODE_ROP_SOLID_RECTANGLE_ALTERNATE || opcode == OPCODE_HGA_ROP_SOLID_RECTANGLE_FOREGROUND) {
@@ -3462,6 +3632,8 @@ ga1280a_execute_pop2(ga1280a_t *ga, uint16_t opcode)
         ga1280a_execute_pattern_expand_rectangle(ga, true);
     } else if (opcode == OPCODE_PIXEL_READ) {
         ga1280a_execute_pixel_read(ga);
+    } else if (opcode == OPCODE_COLOR_COMPARE_READ) {
+        ga1280a_execute_color_compare_read(ga);
     } else if ((opcode & ~0x0007) == OPCODE_IMAGE_RESTORE) {
         ga1280a_execute_image_restore(ga, (uint8_t) (opcode & 7));
     } else if ((opcode & ~0x0007) == OPCODE_IMAGE_RESTORE_ALTERNATE) {
@@ -3492,6 +3664,16 @@ ga1280a_execute_pop2(ga1280a_t *ga, uint16_t opcode)
         ga1280a_log("GA-1280A: unknown POP2 command %04X\n", opcode);
     }
 }
+static uint32_t
+ga1280a_rgb555_to_xrgb(uint16_t c)
+{
+    const uint32_t r = (c >> 10) & 0x1f;
+    const uint32_t g = (c >> 5) & 0x1f;
+    const uint32_t b = c & 0x1f;
+
+    return (((r << 3) | (r >> 2)) << 16) | (((g << 3) | (g >> 2)) << 8) | (b << 3) | (b >> 2);
+}
+
 static uint32_t
 ga1280a_rgb565_to_xrgb(uint16_t c)
 {
@@ -3524,7 +3706,8 @@ ga1280a_pixel_to_xrgb(ga1280a_t *ga, uint32_t pixel)
         return ((uint32_t) ga->palette[index][0] << 16) | ((uint32_t) ga->palette[index][1] << 8) | ga->palette[index][2];
     }
     if (ga->plane_mode == PLANE_DIRECTCOLOR16)
-        return ga1280a_rgb565_to_xrgb((uint16_t) pixel);
+        return (ga->vdac_command[1] & VDAC_COMMAND1_565) ? ga1280a_rgb565_to_xrgb((uint16_t) pixel)
+                                                         : ga1280a_rgb555_to_xrgb((uint16_t) pixel);
     return pixel & 0x00ffffff;
 }
 
@@ -3543,28 +3726,31 @@ ga1280a_render_cursor(ga1280a_t *ga, int width, int height)
        by the missing bytes, which read as 0; Windows 3.1's 64K-colour driver
        depends on it. */
     const int      skip = (CURSOR_PATTERN_BYTES - ga->cursor_pattern_index) & (CURSOR_PATTERN_BYTES - 1);
-    const int      cx   = (int) ga->cursor_x - 32;
-    const int      cy   = (int) ga->cursor_y - 32;
+    const bool     large = ga1280a_cursor64(ga);
+    const int      size  = large ? 64 : 32;
+    const int      cx    = (int) ga->cursor_x - size;
+    const int      cy    = (int) ga->cursor_y - size;
     const uint32_t fg   = ga1280a_cursor_color_xrgb(ga, 0);
     const uint32_t bg   = ga1280a_cursor_color_xrgb(ga, 1);
 
     if (!ga->cursor_visible)
         return;
 
-    for (int y = 0; y < 32; y++) {
+    for (int y = 0; y < size; y++) {
         const int dy = cy + y;
         if ((dy < 0) || (dy >= height))
             continue;
-        for (int x = 0; x < 32; x++) {
+        for (int x = 0; x < size; x++) {
             const int dx = cx + x;
             if ((dx < 0) || (dx >= width))
                 continue;
-            const int     xor_index = y * 4 + (x >> 3) - skip;
-            const int     and_index = xor_index + CURSOR_MASK_BYTES;
-            const uint8_t bit       = 0x80 >> (x & 7);
-            const bool    xor_bit   = (xor_index >= 0) && (ga->cursor.cursor_pattern[xor_index] & bit);
-            const bool    and_bit   = (and_index >= 0) && (ga->cursor.cursor_pattern[and_index] & bit);
-            uint32_t     *p         = &ga->monitor->target_buffer->line[dy][dx];
+            const int      xor_index = y * (size / 8) + (x >> 3) - (large ? 0 : skip);
+            const int      and_index = xor_index + (large ? CURSOR64_PLANE_BYTES : CURSOR_MASK_BYTES);
+            const uint8_t *pattern   = large ? ga->cursor64_pattern : ga->cursor.cursor_pattern;
+            const uint8_t  bit       = 0x80 >> (x & 7);
+            const bool     xor_bit   = (xor_index >= 0) && (pattern[xor_index] & bit);
+            const bool     and_bit   = (and_index >= 0) && (pattern[and_index] & bit);
+            uint32_t      *p         = &ga->monitor->target_buffer->line[dy][dx];
 
             if (!and_bit)
                 *p = xor_bit ? fg : bg;
@@ -3607,7 +3793,7 @@ ga1280a_render_frame(ga1280a_t *ga)
             else if (bpp == 1)
                 dst[x] = pens[ga->vram[off]];
             else if (bpp == 2)
-                dst[x] = ga1280a_rgb565_to_xrgb(ga->vram[off] | (ga->vram[off + 1] << 8));
+                dst[x] = ga1280a_pixel_to_xrgb(ga, ga->vram[off] | (ga->vram[off + 1] << 8));
             else
                 dst[x] = ga->vram[off] | (ga->vram[off + 1] << 8) | (ga->vram[off + 2] << 16);
             if (++pos == map_pixels)
@@ -3823,6 +4009,82 @@ ga1280a_flat_writew(uint32_t addr, uint16_t val, void *priv)
     ga1280a_flat_aperture_write_word_at_offset(ga, addr & 0xffff, val);
 }
 
+/* The window that register 0Fh places holds only the registers, whatever WBA1
+   and the mode register say. I-O DATA's Windows 95 driver sets the board up
+   through it. */
+static bool
+ga1280a_register_window_address(uint32_t addr, uint8_t *selector, uint8_t *regoff, uint8_t *byteoff)
+{
+    return ga1280a_mapped_register_address_at(addr & (REGISTER_WINDOW_BYTES - 1),
+                                              COMPATIBILITY_MAPPED_REGISTER_BASE_OFFSET,
+                                              COMPATIBILITY_MAPPED_REGISTER_PLUS_TWO_OFFSET,
+                                              selector, regoff, byteoff);
+}
+
+static uint8_t
+ga1280a_register_window_readb(uint32_t addr, void *priv)
+{
+    ga1280a_t *ga = priv;
+    uint8_t    selector;
+    uint8_t    regoff;
+    uint8_t    byteoff;
+    uint8_t    ret;
+
+    cycles -= video_timing_get(&ga->timing)->read_b;
+    if (ga1280a_register_window_address(addr, &selector, &regoff, &byteoff) &&
+        ga1280a_decoded_register_read_byte(ga, selector, regoff, byteoff, &ret))
+        return ret;
+    return 0xff;
+}
+
+static uint16_t
+ga1280a_register_window_readw(uint32_t addr, void *priv)
+{
+    ga1280a_t *ga = priv;
+    uint8_t    selector;
+    uint8_t    regoff;
+    uint8_t    byteoff;
+    uint16_t   ret;
+
+    if (!(addr & 1) && ga1280a_register_window_address(addr, &selector, &regoff, &byteoff) &&
+        ga1280a_read_word(ga, selector, regoff, &ret)) {
+        cycles -= video_timing_get(&ga->timing)->read_w;
+        return ret;
+    }
+    ret = ga1280a_register_window_readb(addr, priv);
+    return ret | (ga1280a_register_window_readb(addr + 1, priv) << 8);
+}
+
+static void
+ga1280a_register_window_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    ga1280a_t *ga = priv;
+    uint8_t    selector;
+    uint8_t    regoff;
+    uint8_t    byteoff;
+
+    cycles -= video_timing_get(&ga->timing)->write_b;
+    if (ga1280a_register_window_address(addr, &selector, &regoff, &byteoff))
+        ga1280a_decoded_register_write_byte(ga, selector, regoff, byteoff, val);
+}
+
+static void
+ga1280a_register_window_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    ga1280a_t *ga = priv;
+    uint8_t    selector;
+    uint8_t    regoff;
+    uint8_t    byteoff;
+
+    if (!(addr & 1) && ga1280a_register_window_address(addr, &selector, &regoff, &byteoff) &&
+        ga1280a_write_word(ga, selector, regoff, val)) {
+        cycles -= video_timing_get(&ga->timing)->write_w;
+        return;
+    }
+    ga1280a_register_window_writeb(addr, val & 0xff, priv);
+    ga1280a_register_window_writeb(addr + 1, val >> 8, priv);
+}
+
 /* Set the part of [base, base + size) that lies in [start, end). */
 static void
 ga1280a_clip_range(uint32_t base, uint32_t size, uint32_t start, uint32_t end, uint32_t *out_base, uint32_t *out_size)
@@ -3889,6 +4151,14 @@ ga1280a_update_mappings(ga1280a_t *ga)
         }
     }
     decode.flat = !(gfx & PC98_GFX_256COLOR);
+    /* The Windows 3.1 drivers give register 0Fh WBA1's own address, where the
+       registers already answer. */
+    if (ga->rwba & RWBA_ENABLE) {
+        const uint32_t base = (uint32_t) (ga->rwba & RWBA_ADDRESS_MASK) << 12;
+
+        if ((base >= 0x100000) && (base != FLAT_APERTURE_BASE))
+            decode.register_base = base;
+    }
 
     if (!memcmp(&decode, &ga->decode, sizeof(decode)))
         return;
@@ -3903,6 +4173,7 @@ ga1280a_update_mappings(ga1280a_t *ga)
     ga1280a_set_map(&ga->window_map, decode.window_base, decode.window_size);
     ga1280a_set_map(&ga->e_plane_map, decode.e_plane_base, decode.e_plane_size);
     ga1280a_set_map(&ga->flat_map, FLAT_APERTURE_BASE, decode.flat ? FLAT_APERTURE_BYTES : 0);
+    ga1280a_set_map(&ga->register_map, decode.register_base, decode.register_base ? REGISTER_WINDOW_BYTES : 0);
     ga1280a_map_closed_window(ga);
 }
 
@@ -3959,6 +4230,11 @@ ga1280a_init(UNUSED(const device_t *info))
                     ga1280a_flat_writeb, ga1280a_flat_writew, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, ga);
     mem_mapping_disable(&ga->flat_map);
+    mem_mapping_add(&ga->register_map, 0, 0,
+                    ga1280a_register_window_readb, ga1280a_register_window_readw, NULL,
+                    ga1280a_register_window_writeb, ga1280a_register_window_writew, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, ga);
+    mem_mapping_disable(&ga->register_map);
 
     for (uint16_t selector = 0x01; selector <= 0x1f; selector++)
         io_sethandler((selector << 8) | DEFAULT_GAPORT, 4, ga1280a_in, ga1280a_inw, NULL,

@@ -218,6 +218,62 @@ test_plane_sharing(void)
     CHECK(!mapping_at(0x00000));
 }
 
+/* Register 0Fh places the registers for I-O DATA's Windows 95 driver, which
+   selects the board through that window. */
+static void
+test_register_window(void)
+{
+    setup();
+    io_outw(reg(0x0e, 0), 0x0000);
+    io_outw(reg(0x16, 0), 0x0000);
+    CHECK(!mapping_at(0xf10000));
+    io_outw(reg(0x0f, 0), 0x8f10);
+    CHECK(io_inw(reg(0x0f, 0)) == 0x8f10);
+    CHECK(mapped(0xf10000, 0x10000));
+    CHECK(mapped(0xf00000, 0x10000));
+    CHECK(bus_readb(0xf11f3a) & 0x10);
+    /* The driver's bank switch reads WBA1 as a double word. */
+    CHECK((io_inw(reg(0x16, 0)) == 0) && (io_inw(reg(0x16, 2)) == 0));
+    bus_writew(0xf11f02, 0x1357);
+    CHECK(ga->srw == 0x1357);
+    CHECK(bus_readw(0xf11f02) == 0x1357);
+    bus_writew(0xf11f54, 0x0246);
+    CHECK(ga->dstx == 0x0246);
+    CHECK(bus_readb(0xf10000) == 0xff);
+    bus_writeb(0xf11f1d, 0x80);
+    CHECK(output_override == 1);
+
+    /* With WBA1 closed, F00000h is the pixels from the line in SRW. Drawing is
+       clipped to (2, 2)-(4, 4), the aperture is not. */
+    io_outw(reg(0x15, 0), 0x0002);
+    io_outw(reg(0x15, 0), 0x1002);
+    io_outw(reg(0x15, 0), 0x2004);
+    io_outw(reg(0x15, 0), 0x3004);
+    io_outw(reg(0x15, 0), 0x4001);
+    io_outw(reg(0x12, 2), 0x03ff);
+    io_outw(reg(0x01, 0), 64);
+    bus_writeb(0xf00000 + 3 * 1024 + 10, 0x77);
+    fill(11, 67, 1, 1, 0x55);
+    CHECK(pixel(10, 67) == 0x77);
+    CHECK(pixel(11, 67) == 0);
+    io_outw(reg(0x15, 0), 0x4000);
+
+    /* The PC-98's 256-colour frame buffer is at F00000h, not here. */
+    gfx_mode = PC98_GFX_256COLOR;
+    ga1280a_gfx_mode_changed(gfx_listener);
+    CHECK(mapped(0xf10000, 0x10000));
+    gfx_mode = 0;
+    ga1280a_gfx_mode_changed(gfx_listener);
+
+    /* The Windows 3.1 drivers name WBA1's window, which has the registers. */
+    io_outw(reg(0x0f, 0), 0x80e6);
+    CHECK(!mapping_at(0xf10000));
+    CHECK(!mapping_at(0xe0000));
+    io_outw(reg(0x0f, 0), 0x8f10);
+    io_outw(reg(0x0f, 0), 0x0f10);
+    CHECK(!mapping_at(0xf10000));
+}
+
 static void
 test_accelerator(void)
 {
@@ -295,6 +351,39 @@ test_accelerator(void)
     for (int x = 0; x < 4; x++)
         CHECK(pixel(10 + x, 4) == x + 1);
 
+    /* The Windows 95 driver's circle of 4 pixels across. */
+    static const uint8_t circle[]  = { 0x12, 0xf1, 0xd2, 0xb1, 0x92, 0x71, 0x52, 0x31 };
+    static const char   *outline[] = { ".###.", "#...#", "#...#", "#...#", ".###." };
+    io_outw(reg(0x10, 0), 6);
+    io_outw(reg(0x0a, 2), 101);
+    io_outw(reg(0x0b, 2), 100);
+    io_outw(reg(0x1f, 2), 0x0a50);
+    for (int i = 0; i < 8; i += 2)
+        io_outw(reg(0x1d, 2), circle[i] | (circle[i + 1] << 8));
+    CHECK((ga->dstx == 101) && (ga->dsty == 100));
+    io_out(reg(0x1d, 2), 0x02);
+    CHECK(ga->dstx == 103);
+    for (int y = 0; y < 5; y++) {
+        for (int x = 0; x < 5; x++)
+            CHECK(pixel(100 + x, 100 + y) == ((outline[y][x] == '#') ? 6 : 0));
+    }
+    io_outw(reg(0x1d, 2), 0x1111);
+    CHECK(pixel(103, 100) == 6);
+    CHECK(pixel(104, 100) == 0);
+
+    /* Rows of the same circle as a monochrome bitmap of its colour. */
+    io_outw(reg(0x09, 0), 6);
+    io_outw(reg(0x08, 2), 100);
+    io_outw(reg(0x09, 2), 100);
+    io_outw(reg(0x04, 2), 15);
+    io_outw(reg(0x05, 2), 0);
+    io_outw(reg(0x1e, 2), 0x2000);
+    io_outw(reg(0x1f, 2), 0x2fe8);
+    CHECK(io_inw(reg(0x1c, 2)) == 0x0070);
+    io_outw(reg(0x1f, 2), 0x2fe8);
+    CHECK(io_inw(reg(0x1c, 2)) == 0x0088);
+    io_outw(reg(0x1e, 2), 0x1000);
+
     /* A rectangle far larger than the pixel map stays inside VRAM. */
     fill(0xfff0, 0xfff0, 0xffff, 0xffff, 3);
     CHECK(pixel(639, 479) == 0);
@@ -355,6 +444,18 @@ test_display(void)
     CHECK((monitor.mon_xsize == 512) && (monitor.mon_ysize == 480));
     CHECK(target.line[0][0] == 0x1280e4);
 
+    /* Windows 95 takes 5:5:5, Windows 3.1 5:6:5. */
+    setup();
+    depth16();
+    fill(0, 0, 1, 1, 0x7c01);
+    next_frame();
+    CHECK(target.line[0][0] == 0x7b8208);
+    io_out(reg(0x18, 1), 2);
+    io_out(reg(0x18, 0), 0x30);
+    io_out(reg(0x18, 1), 0);
+    next_frame();
+    CHECK(target.line[0][0] == 0xff0008);
+
     /* The hardware cursor at (0, 0), all foreground. */
     setup();
     io_out(reg(0x18, 1), 1);
@@ -375,6 +476,46 @@ test_display(void)
     CHECK(target.line[0][0] == 0xaabbcc);
     CHECK(target.line[31][31] == 0xaabbcc);
     CHECK(target.line[32][0] == 0);
+
+    /* The same corner with a 64x64 cursor, a page of its planes at a time. */
+    for (int page = 0; page < 4; page++) {
+        io_out(reg(0x18, 1), 2);
+        io_out(reg(0x1b, 0), 0x04 | page);
+        io_out(reg(0x18, 1), 0);
+        io_out(reg(0x18, 0), 0);
+        io_out(reg(0x18, 1), 2);
+        for (int i = 0; i < 256; i++)
+            io_out(reg(0x19, 0), (page < 2) ? 0xff : 0x00);
+    }
+    io_out(reg(0x18, 1), 3);
+    io_out(reg(0x18, 0), 64);
+    io_out(reg(0x1b, 0), 64);
+    io_out(reg(0x18, 1), 0);
+    next_frame();
+    CHECK(target.line[63][63] == 0xaabbcc);
+    CHECK(target.line[64][0] == 0);
+    io_out(reg(0x18, 1), 2);
+    io_out(reg(0x1b, 0), 0);
+    io_out(reg(0x18, 1), 0);
+
+    /* The RAMDAC's command registers are apart from its palette and mask. */
+    palette(0, 1, 2, 3);
+    io_out(reg(0x18, 0), 0);
+    io_out(reg(0x18, 1), 2);
+    io_out(reg(0x1a, 0), 0x32);
+    CHECK(io_in(reg(0x1a, 0)) == 0x32);
+    io_out(reg(0x18, 1), 1);
+    io_out(reg(0x1b, 0), 0x82);
+    CHECK(io_in(reg(0x1b, 0)) == 0x82);
+    io_out(reg(0x18, 1), 0);
+    CHECK(io_in(reg(0x1b, 0)) == 0xff);
+    next_frame();
+    CHECK(target.line[100][100] == 0x010203);
+    io_out(reg(0x18, 1), 2);
+    io_out(reg(0x1a, 0), 0x30);
+    io_out(reg(0x18, 1), 0);
+    next_frame();
+    CHECK(target.line[0][0] == 0x010203);
 
     /* Vertical blank is visible in CRTC register 3Fh. */
     io_out(reg(0x1e, 0), 0x3f);
@@ -401,6 +542,7 @@ main(void)
     test_probe();
     test_windows();
     test_plane_sharing();
+    test_register_window();
     test_accelerator();
     test_display();
     ga1280a_close(ga);
