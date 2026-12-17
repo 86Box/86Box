@@ -2182,6 +2182,22 @@ svga_chain2_address(const svga_t *svga, uint32_t addr)
     return ((addr & ~1u) | page) << 2;
 }
 
+/* The XGA's memory size probes watch the VGA window. Without an XGA they do
+   nothing, so don't even call them: this is in the path of every access. */
+static __inline void
+svga_xga_write_probe(uint32_t addr, uint8_t val, svga_t *svga)
+{
+    if (xga_active && svga->xga)
+        xga_write_test(addr, val, svga);
+}
+
+static __inline void
+svga_xga_read_probe(uint32_t addr, svga_t *svga)
+{
+    if (xga_active && svga->xga)
+        (void) xga_read_test(addr, svga);
+}
+
 static __inline void
 svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
 {
@@ -2199,7 +2215,7 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->write_b;
 
     if (!linear) {
-        xga_write_test(addr, val, svga);
+        svga_xga_write_probe(addr, val, svga);
         addr = svga_decode_addr(svga, addr, 1);
         if (addr == 0xffffffff) {
             svga_log("WriteCommon Over.\n");
@@ -2409,7 +2425,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->read_b;
 
     if (!linear) {
-        (void) xga_read_test(addr, svga);
+        svga_xga_read_probe(addr, svga);
         addr = svga_decode_addr(svga, addr, 0);
         if (addr == 0xffffffff)
             return 0xff;
@@ -2782,7 +2798,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
         uint8_t  mask;
 
         if (!linear) {
-            xga_write_test(a, b, svga);
+            svga_xga_write_probe(a, b, svga);
             a = svga_decode_addr(svga, a, 1);
             if (a == 0xffffffff)
                 continue;
@@ -2894,8 +2910,8 @@ svga_writew_common(uint32_t addr, uint16_t val, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->write_w;
 
     if (!linear) {
-        xga_write_test(addr, val & 0xff, svga);
-        xga_write_test(addr + 1, val >> 8, svga);
+        svga_xga_write_probe(addr, val & 0xff, svga);
+        svga_xga_write_probe(addr + 1, val >> 8, svga);
         addr = svga_decode_addr(svga, addr, 1);
 
         if (addr == 0xffffffff)
@@ -2958,10 +2974,10 @@ svga_writel_common(uint32_t addr, uint32_t val, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->write_l;
 
     if (!linear) {
-        xga_write_test(addr, val & 0xff, svga);
-        xga_write_test(addr + 1, (val >> 8) & 0xff, svga);
-        xga_write_test(addr + 2, (val >> 16) & 0xff, svga);
-        xga_write_test(addr + 3, (val >> 24) & 0xff, svga);
+        svga_xga_write_probe(addr, val & 0xff, svga);
+        svga_xga_write_probe(addr + 1, (val >> 8) & 0xff, svga);
+        svga_xga_write_probe(addr + 2, (val >> 16) & 0xff, svga);
+        svga_xga_write_probe(addr + 3, (val >> 24) & 0xff, svga);
         addr = svga_decode_addr(svga, addr, 1);
 
         if (addr == 0xffffffff)
@@ -3043,8 +3059,8 @@ svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->read_w;
 
     if (!linear) {
-        (void) xga_read_test(addr, svga);
-        (void) xga_read_test(addr + 1, svga);
+        svga_xga_read_probe(addr, svga);
+        svga_xga_read_probe(addr + 1, svga);
         addr = svga_decode_addr(svga, addr, 0);
         if (addr == 0xffffffff)
             return 0xffff;
@@ -3095,10 +3111,10 @@ svga_readl_common(uint32_t addr, uint8_t linear, void *priv)
     cycles -= video_timing_get(&svga->timing)->read_l;
 
     if (!linear) {
-        (void) xga_read_test(addr, svga);
-        (void) xga_read_test(addr + 1, svga);
-        (void) xga_read_test(addr + 2, svga);
-        (void) xga_read_test(addr + 3, svga);
+        svga_xga_read_probe(addr, svga);
+        svga_xga_read_probe(addr + 1, svga);
+        svga_xga_read_probe(addr + 2, svga);
+        svga_xga_read_probe(addr + 3, svga);
         addr = svga_decode_addr(svga, addr, 0);
         if (addr == 0xffffffff)
             return 0xffffffff;
