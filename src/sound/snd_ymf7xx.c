@@ -2615,4 +2615,4 @@ YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-1E)", "ymf754", ym
 YMF7XX_DEVICE(ymf_waveforce192xg_device, BOARD_WAVEFORCE_192XG, "Yamaha WaveForce 192 XG (YMF724)", "waveforce192xg", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744l2_device, BOARD_AOPEN_AW744L_II, "AOpen AW744L II (YMF744)", "aw744l2", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744pro2_device, BOARD_AOPEN_AW744_PRO_II, "AOpen AW744 Pro II (YMF744)", "aw744pro2", ymf7xx_board_config);
-YMF7XX_DEVICE(ymf_se440bx2_device, BOARD_INTEL_SE440BX2, "Yamaha YMF740C (DS-XG) (On-Board)", "ymf740c_se440bx2", ymf7xx_onboard_config);
+YMF7XX_DEVICE(ymf_se440bx2_device, BOARD_INTEL_SE440BX2, "Yamaha YMF740C (DS-1L) (On-Board) (Intel SE440BX-2)", "ymf740c_se440bx2", ymf7xx_onboard_config);
