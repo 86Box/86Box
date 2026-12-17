@@ -1445,8 +1445,6 @@ ali7101_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
         case 0xc0:
             dev->pmu_conf[addr] = val & 0x0f;
             acpi_init_gporeg(dev->acpi, dev->pmu_conf[0xc0], dev->pmu_conf[0xc1], dev->pmu_conf[0xc2] | (dev->pmu_conf[0xc3] << 5), 0x00);
-            if (machines[machine].init == machine_at_acerv70ma_init)
-                sst_set_xor(!!(dev->pmu_conf[0xc2] & 0x08)); /* M1543: set = lower half */
             break;
         case 0xc1:
             dev->pmu_conf[addr] = val & 0x12;
@@ -1455,6 +1453,8 @@ ali7101_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
         case 0xc2:
             dev->pmu_conf[addr] = val & 0x1c;
             acpi_init_gporeg(dev->acpi, dev->pmu_conf[0xc0], dev->pmu_conf[0xc1], dev->pmu_conf[0xc2] | (dev->pmu_conf[0xc3] << 5), 0x00);
+            if (machines[machine].init == machine_at_acerv70ma_init)
+                sst_set_xor(!!(dev->pmu_conf[0xc2] & 0x08)); /* M1543: set = lower half */
             break;
         case 0xc3:
             dev->pmu_conf[addr] = val & 0x06;
