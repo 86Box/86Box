@@ -45,6 +45,7 @@ enum {
 
 #define FLAG_HWHL          0x800  /* Report horizontal wheel movements. */
 #define FLAG_EXPLORER_HWHL 0x400  /* Has tilt-wheel/horizontal scroll wheel */
+#define FLAG_3BTN          0x400  /* reports a middle button without IntelliMouse ID negotiation */
 #define FLAG_EXPLORER      0x200  /* Has 5 buttons */
 #define FLAG_5BTN          0x100  /* using Intellimouse Optical mode */
 #define FLAG_INTELLI        0x80  /* device is IntelliMouse */
@@ -85,6 +86,32 @@ typedef struct tp_t {
 
 static tp_t tp;
 
+/* A machine with a TrackPoint soldered onto the AUX channel (the ThinkPad 380D)
+   registers it here. The pointing stick and the external mouse port share the
+   one channel [M: private/380d-caps/tpmouse-setup2.txt]. While the machine
+   has the stick connected, whichever PS/2 mouse the user selected answers the
+   TrackPoint E1h/E2h commands. With it disconnected (the BIOS's saved
+   ThinkPad Features setting) the channel is a plain mouse [M: setups 3 and 4]. */
+static int tp_hw        = 0;
+static int tp_connected = 1;
+
+void
+mouse_ps2_trackpoint_wire(int present, int connected)
+{
+    tp_hw        = present;
+    tp_connected = connected;
+}
+
+/* Does this device answer the TrackPoint commands right now? */
+static int
+tp_active(const atkbc_dev_t *dev)
+{
+    if (tp_hw)
+        return tp_connected;
+
+    return !!(dev->type & MOUSE_TYPE_TRACKPOINT);
+}
+
 int mouse_scan = 0;
 
 #ifdef ENABLE_MOUSE_PS2_LOG
@@ -110,8 +137,8 @@ mouse_ps2_tp_reset(void)
 {
     memset(&tp, 0x00, sizeof(tp));
     /* Power-on defaults of the documented tunables [I]. */
-    tp.ram[0x4a] = 0x80; /* sensitivity */
-    tp.ram[0x4d] = 0x06; /* inertia */
+    tp.ram[0x4a] = 0x00; /* sensitivity [M: 380D] */
+    tp.ram[0x4d] = 0x00; /* inertia [M: 380D] */
     tp.ram[0x57] = 0x0a; /* press-to-select reach */
     tp.ram[0x58] = 0xff; /* drag hysteresis */
     tp.ram[0x59] = 0x14; /* minimum drag */
@@ -154,7 +181,7 @@ ps2_report_coordinates(atkbc_dev_t *dev, int main)
 
     buff[0] |= (overflow_y << 7) | (overflow_x << 6) |
               ((delta_y & 0x0100) >> 3) | ((delta_x & 0x0100) >> 4) |
-              (b & ((dev->flags & FLAG_INTELLI) ? 0x07 : 0x03));
+              (b & ((dev->flags & (FLAG_INTELLI | FLAG_3BTN)) ? 0x07 : 0x03));
     buff[1] = (delta_x & 0x00ff);
     buff[2] = (delta_y & 0x00ff);
 
@@ -198,7 +225,7 @@ ps2_set_defaults(atkbc_dev_t *dev)
     mouse_set_sample_rate(100.0);
     dev->resolution = 2;
     dev->flags &= (FLAG_HWHL | FLAG_EXPLORER_HWHL | FLAG_EXPLORER | FLAG_5BTN |
-                   FLAG_INTELLI | FLAG_INTMODE | FLAG_CTRLDAT);
+                   FLAG_INTELLI | FLAG_3BTN | FLAG_INTMODE | FLAG_CTRLDAT);
     mouse_scan = 0;
 }
 
@@ -412,7 +439,7 @@ ps2_write(void *priv)
 
         switch (dev->command) {
             case TP_PREFIX: /* TrackPoint extended command prefix */
-                if (!(dev->type & MOUSE_TYPE_TRACKPOINT)) {
+                if (!tp_active(dev)) {
                     mouse_ps2_log("%s: Bad command: %02X\n", dev->name, val);
                     kbc_at_dev_queue_add(dev, 0xfe, 0);
                     break;
@@ -425,7 +452,7 @@ ps2_write(void *priv)
                 break;
 
             case TP_READ_ID: /* TrackPoint read ID: ident byte, firmware ID */
-                if (!(dev->type & MOUSE_TYPE_TRACKPOINT)) {
+                if (!tp_active(dev)) {
                     mouse_ps2_log("%s: Bad command: %02X\n", dev->name, val);
                     kbc_at_dev_queue_add(dev, 0xfe, 0);
                     break;
@@ -433,7 +460,7 @@ ps2_write(void *priv)
                 mouse_ps2_log("%s: TrackPoint read ID\n", dev->name);
                 kbc_at_dev_queue_add(dev, 0xfa, 0);
                 kbc_at_dev_queue_add(dev, 0x01, 0);
-                kbc_at_dev_queue_add(dev, 0x0e, 0);
+                kbc_at_dev_queue_add(dev, 0x06, 0); /* [M: 380D] */
                 break;
 
             case 0xe6: /* set scaling to 1:1 */
@@ -468,7 +495,7 @@ ps2_write(void *priv)
                     temp |= 4;
                 if (b & 2)
                     temp |= 1;
-                if ((b & 4) && (dev->flags & FLAG_INTELLI))
+                if ((b & 4) && (dev->flags & (FLAG_INTELLI | FLAG_3BTN)))
                     temp |= 2;
                 kbc_at_dev_queue_add(dev, temp, 0);
                 kbc_at_dev_queue_add(dev, dev->resolution, 0);
@@ -568,6 +595,8 @@ ps2_poll(void *priv)
 
     int cond = (mouse_capture || mouse_automation || (video_fullscreen && !fullscreen_ui_visible)) && mouse_scan &&
                 ((dev->mode & MODE_MASK) == MODE_STREAM) && mouse_state_changed() &&
+                /* A selected TrackPoint that the BIOS has disconnected sends nothing. */
+                !((dev->type & MOUSE_TYPE_TRACKPOINT) && tp_hw && !tp_connected) &&
                 (kbc_at_dev_queue_pos(dev, 1) < (FIFO_SIZE - packet_size));
 
     if (cond)
@@ -594,10 +623,12 @@ mouse_ps2_init(const device_t *info)
     dev->type = info->local;
 
     dev->mode = MODE_STREAM;
-    if (info->local & MOUSE_TYPE_TRACKPOINT)
+    if ((info->local & MOUSE_TYPE_TRACKPOINT) || tp_hw)
         mouse_ps2_tp_reset();
     i         = device_get_config_int("buttons");
-    if (i > 2)
+    if ((i > 2) && (info->local & MOUSE_TYPE_TRACKPOINT))
+        dev->flags |= FLAG_3BTN; /* a real TrackPoint has a middle button but no wheel ID [M: 380D] */
+    else if (i > 2)
         dev->flags |= FLAG_INTELLI;
     if (i > 4)
         dev->flags |= FLAG_EXPLORER;
