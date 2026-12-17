@@ -94,6 +94,7 @@ typedef int sock_t;
 #include <86box/automation.h>
 #include <86box/runctl.h>
 #include <86box/media.h>
+#include <86box/pcmcia.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -3292,6 +3293,29 @@ handle_request(char *line)
             }
         } else
             respond_error("usage: usb ports | usb plug <port> <path> | usb unplug <port>");
+    } else if (!strcmp(argv[0], "pccard") && (argc >= 3)) {
+        /* pccard <a|b> eject | card <internal name> | cf <image path>: the PC Card status bar menu */
+        const int s = !strcasecmp(argv[1], "a") ? 0 : (!strcasecmp(argv[1], "b") ? 1 : -1);
+        if ((s < 0) || !pcmcia_slots_active())
+            respond_error("no PC Card slots, or the socket is not a or b");
+        else if (!strcmp(argv[2], "eject") && (argc == 3)) {
+            pcmcia_request_card(s, 0);
+            respond_ok_time();
+        } else if (!strcmp(argv[2], "card") && (argc == 4)) {
+            const int type = pcmcia_card_get_from_internal_name(argv[3]);
+            if (type <= 0)
+                respond_error("unknown card");
+            else {
+                pcmcia_request_card(s, type);
+                respond_ok_time();
+            }
+        } else if (!strcmp(argv[2], "cf") && (argc >= 4)) {
+            if (pcmcia_cf_insert_image(s, rest[3], 0))
+                respond_ok_time();
+            else
+                respond_error("cannot use the image");
+        } else
+            respond_error("usage: pccard <a|b> eject | card <internal name> | cf <image path>");
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();
