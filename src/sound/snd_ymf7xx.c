@@ -81,6 +81,10 @@
 #define YMF754  0x0012 /* DS-1E */
 
 #define YMF_HAS_LEGACY_BASES(dev) ((dev)->type >= YMF744)
+/* The YMF740C (DS-1L) datasheet drops three DS-1 features: Distributed DMA
+   (no 4Ch, SMOD 2 is reserved, only PC/PCI remains), the serialized IRQ
+   (40h bit 14 is reserved) and the XRST local reset (48h bit 1). */
+#define YMF_IS_DS1L_C(dev)        ((dev)->type == YMF740C)
 
 /* Generic chips (codec chosen in the config) and specific boards. */
 typedef struct ymf_board_t {
@@ -91,6 +95,7 @@ typedef struct ymf_board_t {
     uint32_t codec; /* 0 = from config */
     uint8_t  spdif;    /* S/PDIF output present (chip has it and the board has the output) */
     uint8_t  spdif_in; /* S/PDIF input present (YMF744/754, and the board has the input) */
+    uint8_t  onboard;  /* on the motherboard: PCI sound slot, SB-Link wired on the board */
 } ymf_board_t;
 
 enum {
@@ -102,7 +107,8 @@ enum {
     BOARD_YMF754,
     BOARD_WAVEFORCE_192XG,
     BOARD_AOPEN_AW744L_II,
-    BOARD_AOPEN_AW744_PRO_II
+    BOARD_AOPEN_AW744_PRO_II,
+    BOARD_INTEL_SE440BX2
 };
 
 static const ymf_board_t ymf_boards[] = {
@@ -137,12 +143,18 @@ static const ymf_board_t ymf_boards[] = {
        generic subsystems for the YMF744 (1073:0010, and 1073:0006 in the
        Win9x INF), so the card keeps Yamaha's.
        TODO: confirm the revision from a real card. */
-    [BOARD_AOPEN_AW744_PRO_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 1, 1 }
+    [BOARD_AOPEN_AW744_PRO_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 1, 1 },
+    /* Intel SE440BX-2 (Seattle 2) onboard audio: YMF740C (DS-1L) + Analog
+       Devices AD1819A. The BIOS sets Intel's subsystem 8086:5332 through
+       44h-47h (Yamaha's INF: PCI\VEN_1073&DEV_000C&SUBSYS_53328086). */
+    [BOARD_INTEL_SE440BX2] = { YMF740C, 0x00, 0x1073, YMF740C, AC97_CODEC_AD1819, 0, 0, 1 }
 };
 
 /* PCI configuration registers. */
 #define PCIR_DSXG_LEGACY     0x40
 #define PCIR_DSXG_ELEGACY    0x42
+#define PCIR_DSXG_SSVIDW     0x44 /* Subsystem Vendor ID Write */
+#define PCIR_DSXG_SSIDW      0x46 /* Subsystem ID Write */
 #define PCIR_DSXG_DDMA       0x4c /* D-DMA Slave Configuration */
 #define PCIR_DSXG_CTRL       0x48
 #define PCIR_DSXG_PWRCTRL1   0x4a
@@ -607,7 +619,7 @@ ymf_sb_dma_connected(ymf7xx_t *dev)
         case SMOD_PCPCI:
             return dev->sblink && machine_has_flags_64(machine, MACHINE_SBLINK);
         case SMOD_DDMA:
-            return (ddma & DDMA_CE) &&
+            return !YMF_IS_DS1L_C(dev) && (ddma & DDMA_CE) &&
                    ddma_channel_is_mapped(dmas[(legacy & LEGACY_SDMA) >> 6], ddma & DDMA_BASE);
         default:
             return 0;
@@ -2271,11 +2283,22 @@ bar0:
             break;
 
         case 0x40 ... 0x43:
+            if ((addr == 0x41) && YMF_IS_DS1L_C(dev))
+                val &= ~(LEGACY_SIEN >> 8);
             dev->pci_regs[addr] = val;
             ymf_remap_legacy(dev);
             break;
 
+        case PCIR_DSXG_SSVIDW ... PCIR_DSXG_SSIDW + 1:
+            /* The BIOS writes the board's subsystem IDs here during POST; they
+               read back from 2C-2Fh (no external EEPROM is emulated). */
+            dev->pci_regs[addr]                            = val;
+            dev->pci_regs[0x2c + (addr - PCIR_DSXG_SSVIDW)] = val;
+            break;
+
         case PCIR_DSXG_CTRL:
+            if (YMF_IS_DS1L_C(dev))
+                val &= 0x01;
             /* Bits 1:0 pulse the AC-link reset. */
             if ((val & 0x03) && !(dev->pci_regs[addr] & 0x03) && dev->codec)
                 ac97_codec_reset(dev->codec);
@@ -2291,6 +2314,8 @@ bar0:
 
         case PCIR_DSXG_DDMA:
         case PCIR_DSXG_DDMA + 1:
+            if (YMF_IS_DS1L_C(dev))
+                break; /* no D-DMA slave: reads as 0 */
             /* Transfer size and extended address are hardwired to 0. */
             dev->pci_regs[addr] = (addr == PCIR_DSXG_DDMA) ? (val & 0xf1) : val;
             ymf7xx_log("YMF7xx: D-DMA slave config 4Ch = %04X (base %04X, %sabled)\n",
@@ -2340,6 +2365,9 @@ ymf7xx_reset(void *priv)
     dev->pci_regs[0x2d] = dev->board->subsys_vendor >> 8;
     dev->pci_regs[0x2e] = dev->board->subsys_id & 0xff;
     dev->pci_regs[0x2f] = dev->board->subsys_id >> 8;
+    /* The write registers start out as the read ones: Yamaha's IDs unless
+       the board's EEPROM or BIOS sets others. */
+    memcpy(&dev->pci_regs[PCIR_DSXG_SSVIDW], &dev->pci_regs[0x2c], 4);
     dev->pci_regs[0x3d] = 0x01; /* INTA# */
     dev->pci_regs[0x3e] = 0x05;
     dev->pci_regs[0x3f] = 0x19;
@@ -2402,7 +2430,7 @@ ymf7xx_init(const device_t *info)
     /* Read before adding any sub-device: device_add() keeps only one saved
        context, so after nested adds the options would be read from the
        Sound Blaster device instead. */
-    dev->sblink        = device_get_config_int("sblink");
+    dev->sblink        = dev->board->onboard || device_get_config_int("sblink");
     const uint32_t codec = dev->board->codec ? dev->board->codec : (uint32_t) device_get_config_int("codec");
 
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
@@ -2449,7 +2477,7 @@ ymf7xx_init(const device_t *info)
     sound_source_set_label(dev->src_out, "DS-XG");
     sound_in_add_handler(ymf_put_buffer, dev);
 
-    pci_add_card(PCI_ADD_NORMAL, ymf_pci_read, ymf_pci_write, dev, &dev->pci_slot);
+    pci_add_card(dev->board->onboard ? PCI_ADD_SOUND : PCI_ADD_NORMAL, ymf_pci_read, ymf_pci_write, dev, &dev->pci_slot);
 
     ymf7xx_reset(dev);
 
@@ -2516,6 +2544,24 @@ static const device_config_t ymf7xx_config[] = {
   // clang-format on
 };
 
+/* Onboard audio: fixed codec, and the SB-Link lines are wired on the board. */
+static const device_config_t ymf7xx_onboard_config[] = {
+  // clang-format off
+    {
+        .name           = "legacy_preset",
+        .description    = "Enable legacy audio at power-on",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 /* Specific boards have a fixed codec. */
 static const device_config_t ymf7xx_board_config[] = {
   // clang-format off
@@ -2569,3 +2615,4 @@ YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-XG)", "ymf754", ym
 YMF7XX_DEVICE(ymf_waveforce192xg_device, BOARD_WAVEFORCE_192XG, "Yamaha WaveForce 192 XG (YMF724)", "waveforce192xg", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744l2_device, BOARD_AOPEN_AW744L_II, "AOpen AW744L II (YMF744)", "aw744l2", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744pro2_device, BOARD_AOPEN_AW744_PRO_II, "AOpen AW744 Pro II (YMF744)", "aw744pro2", ymf7xx_board_config);
+YMF7XX_DEVICE(ymf_se440bx2_device, BOARD_INTEL_SE440BX2, "Yamaha YMF740C (DS-XG) (On-Board)", "ymf740c_se440bx2", ymf7xx_onboard_config);
