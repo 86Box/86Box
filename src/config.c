@@ -627,13 +627,18 @@ load_monitor_section(const char *name, ini_section_t section)
 }
 
 /* Load "Machine" section. */
+#define CONFIG_UNSUPPORTED_SHOWN 5
 /* What the configuration names that this build does not have: going on
    loads something else in its place (the first machine, or nothing for a
-   card), and saving the configuration then loses what it named. */
-#define CONFIG_UNSUPPORTED_SHOWN 5
+   card), and saving the configuration then loses what it named previously. */
 static ui_unsupported_hardware_t config_unsupported_list[CONFIG_UNSUPPORTED_SHOWN + 1];
-static int  config_unsupported_count   = 0;
 static int  config_unsupported_machine = 0;
+static int  config_unsupported_count   = 0;
+
+/* Keep the old machine name in the configuration until NVR migration succeeds. */
+static int  machine_migration_pending = 0;
+static int  machine_migration_target = -1;
+static char machine_migration_from[128];
 
 static void
 config_unsupported(int kind, const char *name)
@@ -676,35 +681,64 @@ nvr_name_matches(const char *fn, const char *name)
     return !strncmp(fn, name, len) && ((fn[len] == '.') || (fn[len] == '_'));
 }
 
-static void
+static int
+nvr_name_matches_other_machine(const char *fn, const char *old_name)
+{
+    int i;
+
+    for (i = 0; i < machine_count(); i++) {
+        const char *name = machines[i].internal_name;
+
+        if ((name == NULL) || !strcmp(name, old_name))
+            continue;
+        if (nvr_name_matches(fn, name))
+            return 1;
+    }
+
+    return 0;
+}
+
+static int
 nvr_copy_file(char *old_fn, char *new_fn)
 {
     size_t  n;
     FILE    *f, *g;
+    int     ok = 1;
     uint8_t buf[4096];
-
-    /* Only copy if a file with the new name doesn't already exist. */
-    g = nvr_fopen(new_fn, "rb");
-    if (g != NULL) {
-        fclose(g);
-        return;
-    }
 
     f = nvr_fopen(old_fn, "rb");
     if (f == NULL)
-        return;
+        return -1;
 
+    /* Overwrite any existing file with the new name. */
     g = nvr_fopen(new_fn, "wb");
     if (g == NULL) {
         fclose(f);
-        return;
+        return -1;
     }
 
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
-        fwrite(buf, 1, n, g);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (fwrite(buf, 1, n, g) != n) {
+            ok = 0;
+            break;
+        }
+    }
+    if (ferror(f))
+        ok = 0;
 
     fclose(f);
-    fclose(g);
+    if (fclose(g) != 0)
+        ok = 0;
+
+    if (!ok) {
+        remove(nvr_path(new_fn));
+        return -1;
+    }
+
+    /* Remove the legacy file after it has been copied successfully. */
+    remove(nvr_path(old_fn));
+
+    return 1;
 }
 
 static void
@@ -745,8 +779,11 @@ load_machine(void)
         { .old = "gw2kvenus", .new = "vs440fx", .new_bios = "gw2kvenus" },
         { .old = "lgibmx7g", .new = "ms6119", .new_bios = "lgibmx7g" },
         { .old = "apas3", .new = "vim863s", .new_bios = NULL },
+        { .old = "ibmps2_m80", .new = "ibmps2_m80_type2", .new_bios = NULL },
         { 0 }
     };
+
+    machine_migration_pending = 0;
 
     p = ini_section_get_string(cat, "machine", NULL);
     if (p != NULL) {
@@ -784,6 +821,7 @@ load_machine(void)
         const char *new_nvr = machine_get_nvr_name();
         size_t      old_len = strlen(migrate_from);
         int         new_extends_old;
+        int         nvr_ok = 1;
 
         /* If the new name extends the old one with a delimiter, files
            already using the new name also match the old prefix. */
@@ -801,13 +839,22 @@ load_machine(void)
                    _sec.nvr, _apc.nvr, _eisa.nvr, _modem_0.nvr). */
                 if (!nvr_name_matches(entry->d_name, migrate_from))
                     continue;
+                if (nvr_name_matches_other_machine(entry->d_name, migrate_from))
+                    continue;
                 if (new_extends_old && nvr_name_matches(entry->d_name, new_nvr))
                     continue;
 
                 snprintf(new_fn, sizeof(new_fn), "%s%s", new_nvr, &entry->d_name[old_len]);
-                nvr_copy_file(entry->d_name, new_fn);
+                if (nvr_copy_file(entry->d_name, new_fn) < 0)
+                    nvr_ok = 0;
             }
             closedir(dirp);
+        }
+
+        if (!nvr_ok) {
+            machine_migration_pending = 1;
+            machine_migration_target  = machine;
+            snprintf(machine_migration_from, sizeof(machine_migration_from), "%s", migrate_from);
         }
     }
 
@@ -4256,7 +4303,10 @@ save_machine(void)
     ini_section_t cat = ini_find_or_create_section(config, "Machine");
     const char   *p;
 
-    p = machine_get_internal_name();
+    if (machine_migration_pending && (machine == machine_migration_target))
+        p = machine_migration_from;
+    else
+        p = machine_get_internal_name();
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
