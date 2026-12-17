@@ -902,6 +902,47 @@ cmd_info(void)
               dopause ? "true" : "false", frame_w, frame_h);
 }
 
+/* svgaregs: the primary SVGA card's own registers, read straight from its
+   svga_t state. Unlike ior, this runs no port handler, so it has no side
+   effects (for example, 3DAh does not reset the attribute flip-flop and 3C9h
+   does not advance the DAC index). Works for every VGA-compatible card. */
+static void
+cmd_svgaregs(void)
+{
+    svga_t *svga = svga_get_pri();
+
+    if (svga == NULL) {
+        respond_error("no SVGA card on the primary monitor");
+        return;
+    }
+
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true,\"card\":");
+    sb_json_string(&resp, device_get_internal_name(svga->info));
+    sb_printf(&resp, ",\"sr\":\"");
+    sb_hex(&resp, svga->seqregs, 0x100);
+    sb_printf(&resp, "\",\"cr\":\"");
+    sb_hex(&resp, svga->crtc, 0x100);
+    sb_printf(&resp, "\",\"gr\":\"");
+    sb_hex(&resp, svga->gdcreg, 0x100);
+    sb_printf(&resp, "\",\"ar\":\"");
+    sb_hex(&resp, svga->attrregs, 0x15);
+    sb_printf(&resp, "\",\"misc\":{\"miscout\":%u,\"seqaddr\":%u,\"crtcreg\":%u,\"gdcaddr\":%u,"
+                     "\"attraddr\":%u,\"attrff\":%u,\"chain4\":%u,\"readmode\":%u,\"writemode\":%u,"
+                     "\"writemask\":%u,\"plane_mask\":%u,\"dac_mask\":%u,\"dac_status\":%u,"
+                     "\"dac_addr\":%d,\"dac_pos\":%d,\"dac_r\":%d,\"dac_g\":%d,\"dac_b\":%d},"
+                     "\"egapal\":\"",
+              svga->miscout, svga->seqaddr, svga->crtcreg, svga->gdcaddr,
+              svga->attraddr, svga->attrff, svga->chain4, svga->readmode, svga->writemode,
+              svga->writemask, svga->plane_mask, svga->dac_mask, svga->dac_status,
+              svga->dac_addr, svga->dac_pos, svga->dac_r, svga->dac_g, svga->dac_b);
+    sb_hex(&resp, svga->egapal, 0x10);
+    sb_printf(&resp, "\",\"pal\":\"");
+    for (int i = 0; i < 256; i++) /* the DAC palette as RRGGBB hex */
+        sb_printf(&resp, "%02x%02x%02x", svga->vgapal[i].r, svga->vgapal[i].g, svga->vgapal[i].b);
+    sb_printf(&resp, "\"}");
+}
+
 /* ---- Interrupt trace ---- */
 
 /* Every INT n instruction the guest runs for the vectors asked for (inttrace
@@ -2948,6 +2989,8 @@ handle_request(char *line)
             respond_error("usage: record start <interval_ms> [<dir>] | record stop | record pull [<max_frames>]");
     } else if (!strcmp(argv[0], "info")) {
         cmd_info();
+    } else if (!strcmp(argv[0], "svgaregs") && (argc == 1)) {
+        cmd_svgaregs();
     } else if (!strcmp(argv[0], "text")) {
         cmd_text();
     } else if (!strcmp(argv[0], "memr") && (argc >= 3) && (argc <= 5)) {

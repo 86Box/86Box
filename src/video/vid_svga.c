@@ -2020,7 +2020,8 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
           void (*hwcursor_draw)(struct svga_t *svga, int displine),
           void (*overlay_draw)(struct svga_t *svga, int displine))
 {
-    svga->priv          = priv;
+    svga->priv    = priv;
+    svga->info    = info;
     svga->monitor = video_monitor_pending;
 
     svga->readmode = 0;

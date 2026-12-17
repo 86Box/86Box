@@ -259,8 +259,9 @@ typedef struct svga_t {
     uint32_t (*translate_address)(uint32_t addr, void *priv);
     /*If set then another device is driving the monitor output and the SVGA
       card should not attempt to display anything */
-    int   override;
-    void *priv;
+    int             override;
+    void           *priv;
+    const device_t *info; /* Device that owns this state. */
 
     int vga_enabled;
     /* The PS/55 POST BIOS has a special monitor detection for its internal VGA
