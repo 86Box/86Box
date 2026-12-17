@@ -132,10 +132,6 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
     endif()
 endif()
 
-if(ISAMEM_BRAT)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_BRAT)
-endif()
-
 if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND VFIO AND VFIO_AVAILABLE)
     add_compile_definitions(USE_VFIO)
     target_sources(dev PRIVATE vfio.c)
