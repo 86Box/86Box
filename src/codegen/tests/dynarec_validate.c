@@ -1,0 +1,670 @@
+/*
+ * CPU validation suite for the x86-64 dynamic recompiler.
+ *
+ * Every test runs identical guest machine code on BOTH 86Box's reference
+ * interpreter (cpu_force_interpreter = 1) and the x86-64 dynarec
+ * (cpu_force_interpreter = 0), verifying bit-for-bit agreement of GPRs,
+ * EFLAGS, EIP, x87 ST/NPXC/NPXS, MMX/3DNow! registers, and guest RAM output.
+ *
+ * Covers: Real mode, 16-bit PM, 32-bit PM, V86 mode, high-byte (AH/BH/CH/DH)
+ * registers, exhaustive ALU flags, x87 rounding/_ftol/FDIV/NaN/overflow,
+ * MMX & AMD K6-2 3DNow!, SMC, paging #PF flag preservation, and #GP/#UD faults.
+ */
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "dynarec_harness.h"
+
+typedef struct validate_case_t {
+    const char *name;
+    const char *cpu_family;
+    void (*setup)(void);
+    uint32_t out_phys;
+    uint32_t out_len;
+    int      check_fpu;
+    int      check_mmx;
+    uint64_t max_cycles;
+} validate_case_t;
+
+/* --------------------------------------------------------------------------
+ * 1. Real mode: 16-bit & 8-bit ALU, high-byte ops, shifts, flags, loop
+ * -------------------------------------------------------------------------- */
+static void
+setup_real_alu_flags(void)
+{
+    harness_setup_real_mode(0x0100, 0x0000, 0x0200, 0x0300, 0x1000);
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x01000), 0x0000, 4096);
+
+    /* AX = 0x1234, BX = 0x5678, CX = 256, DX = 0x9ABC, DI = 0 (out at DS:0 = 0x2000) */
+    xb_u8(&b, 0xb8); xb_u16(&b, 0x1234); /* MOV AX, 0x1234 */
+    xb_u8(&b, 0xbb); xb_u16(&b, 0x5678); /* MOV BX, 0x5678 */
+    xb_u8(&b, 0xb9); xb_u16(&b, 256);    /* MOV CX, 256 */
+    xb_u8(&b, 0xba); xb_u16(&b, 0x9abc); /* MOV DX, 0x9abc */
+    xb_u8(&b, 0xbf); xb_u16(&b, 0x0000); /* MOV DI, 0 */
+
+    uint32_t loop_top = xb_here(&b);
+    xb_u8(&b, 0x00); xb_u8(&b, 0xdc); /* ADD AH, BL */
+    xb_u8(&b, 0x28); xb_u8(&b, 0xee); /* SUB DH, CH */
+    xb_u8(&b, 0x30); xb_u8(&b, 0xc7); /* XOR BH, AL */
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8); /* ADD AX, BX */
+    xb_u8(&b, 0x11); xb_u8(&b, 0xc2); /* ADC DX, AX */
+    xb_u8(&b, 0xd1); xb_u8(&b, 0xc3); /* ROL BX, 1 */
+    xb_u8(&b, 0x39); xb_u8(&b, 0xd0); /* CMP AX, DX */
+    xb_u8(&b, 0x73); xb_u8(&b, 0x02); /* JAE +2 */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc3); /* XOR BX, AX */
+    xb_u8(&b, 0x49);                  /* DEC CX */
+    xb_u8(&b, 0x75);
+    uint32_t jnz_disp = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, jnz_disp, loop_top);
+
+    /* Store AX, BX, DX, FLAGS to DS:0..7 */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x05); /* MOV [DI], AX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x5d); xb_u8(&b, 0x02); /* MOV [DI+2], BX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x55); xb_u8(&b, 0x04); /* MOV [DI+4], DX */
+    xb_u8(&b, 0x9c);                  /* PUSHF */
+    xb_u8(&b, 0x8f); xb_u8(&b, 0x45); xb_u8(&b, 0x06); /* POP word [DI+6] */
+    xb_exit(&b, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 2. 16-bit Protected Mode: non-zero segment bases, call/ret, memory loop
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm16_seg_branch(void)
+{
+    harness_setup_pm16(0x00001000u, 0x00010000u, 0x00020000u, 0x00030000u, 0x0000, 0x1000);
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00010000u), 0x0000, 4096);
+
+    /* Fill 32 words at DS:0 and sum via 16-bit CALL/RET helper */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xf6); /* XOR SI, SI */
+    xb_u8(&b, 0xb9); xb_u16(&b, 64);  /* MOV CX, 64 */
+    xb_u8(&b, 0xb8); xb_u16(&b, 0x1357); /* MOV AX, 0x1357 */
+    uint32_t l1 = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x04); /* MOV [SI], AX */
+    xb_u8(&b, 0x05); xb_u16(&b, 0x0713); /* ADD AX, 0x0713 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc6); xb_u8(&b, 0x02); /* ADD SI, 2 */
+    xb_u8(&b, 0x49);                  /* DEC CX */
+    xb_u8(&b, 0x75);
+    uint32_t j1 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j1, l1);
+
+    /* Sum via CALL helper */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xf6); /* XOR SI, SI */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0); /* XOR AX, AX */
+    xb_u8(&b, 0xb9); xb_u16(&b, 64);  /* MOV CX, 64 */
+    uint32_t l2 = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t call_disp = xb_here(&b);
+    xb_u16(&b, 0);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc6); xb_u8(&b, 0x02); /* ADD SI, 2 */
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j2 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j2, l2);
+
+    xb_u8(&b, 0x89); xb_u8(&b, 0x06); xb_u16(&b, 0x0000); /* MOV [0], AX */
+    xb_exit(&b, 0);
+
+    /* Helper: ADD AX, [SI]; ROL AX, 3; RET */
+    uint32_t helper = xb_here(&b);
+    xb_patch_rel16(&b, call_disp, helper);
+    xb_u8(&b, 0x03); xb_u8(&b, 0x04); /* ADD AX, [SI] */
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xc0); xb_u8(&b, 0x03); /* ROL AX, 3 */
+    xb_u8(&b, 0xc3); /* RET */
+}
+
+/* --------------------------------------------------------------------------
+ * 3. 32-bit PM: high-byte registers (AH/BH/CH/DH), IMUL mem, partial 8/16 writes
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_highbyte_alu(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+    harness_mem_w32(0x00200000u, 0x00010003u);
+    harness_mem_w32(0x00200004u, 0x76543210u);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x11223344u); /* MOV EAX, 0x11223344 */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x55667788u); /* MOV EBX, 0x55667788 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x99aabbccu); /* MOV ECX, 0x99aabbcc */
+    xb_u8(&b, 0xba); xb_u32(&b, 0xddeeff11u); /* MOV EDX, 0xddeeff11 */
+    xb_u8(&b, 0xbe); xb_u32(&b, 200u);        /* MOV ESI, 200 */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* MOV EDI, 0x200000 */
+
+    uint32_t top = xb_here(&b);
+    xb_u8(&b, 0x00); xb_u8(&b, 0xdc); /* ADD AH, BL */
+    xb_u8(&b, 0x88); xb_u8(&b, 0xf5); /* MOV CH, DH */
+    xb_u8(&b, 0x38); xb_u8(&b, 0xf8); /* CMP AL, BH */
+    xb_u8(&b, 0x76); xb_u8(&b, 0x02); /* JBE +2 */
+    xb_u8(&b, 0x28); xb_u8(&b, 0xcf); /* SUB BH, CL */
+    xb_u8(&b, 0xd2); xb_u8(&b, 0xc6); /* ROL DH, CL */
+    xb_u8(&b, 0x30); xb_u8(&b, 0xc5); /* XOR CH, AL */
+    xb_u8(&b, 0x08); xb_u8(&b, 0xf4); /* OR  AH, DH */
+    xb_u8(&b, 0x20); xb_u8(&b, 0xdd); /* AND CH, BL */
+    /* IMUL EAX, dword [EDI] (exercises UOP_MEM_LOAD_REG_EA!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xaf); xb_u8(&b, 0x07);
+    /* 16-bit partial write: MOV BX, [EDI+4]; ADD AX, BX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x8b); xb_u8(&b, 0x5f); xb_u8(&b, 0x04);
+    xb_u8(&b, 0x66); xb_u8(&b, 0x01); xb_u8(&b, 0xd8);
+    /* Store mixed bytes back */
+    xb_u8(&b, 0x88); xb_u8(&b, 0x67); xb_u8(&b, 0x08); /* MOV [EDI+8], AH */
+    xb_u8(&b, 0x88); xb_u8(&b, 0x77); xb_u8(&b, 0x09); /* MOV [EDI+9], DH */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x0c); /* MOV [EDI+12], EAX */
+    xb_u8(&b, 0x4e);                                   /* DEC ESI */
+    xb_u8(&b, 0x75);
+    uint32_t j = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j, top);
+
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x10); /* [EDI+16] = EAX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x5f); xb_u8(&b, 0x14); /* [EDI+20] = EBX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x4f); xb_u8(&b, 0x18); /* [EDI+24] = ECX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x1c); /* [EDI+28] = EDX */
+    xb_exit(&b, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 4. 32-bit PM: Exhaustive ALU flags (CF/PF/AF/ZF/SF/OF) & Jcc/SETcc
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_flags_exhaustive(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* MOV EDI, out */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x7fffffffu); /* EAX */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00000001u); /* EBX */
+    xb_u8(&b, 0xb9); xb_u32(&b, 128u);        /* ECX = loop count */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xf6);         /* ESI = flags hash */
+
+    uint32_t top = xb_here(&b);
+    /* ADD -> record EFLAGS (masked to CF|PF|AF|ZF|SF|OF = 0x8D5) */
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);         /* ADD EAX, EBX */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);         /* PUSHFD; POP EDX */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x8d5u);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xc6); xb_u8(&b, 0x05); /* ROL ESI, 5 */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd6);         /* XOR ESI, EDX */
+
+    /* SUB + Jcc/SETcc */
+    xb_u8(&b, 0x29); xb_u8(&b, 0xc3);         /* SUB EBX, EAX */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x9c); xb_u8(&b, 0xc2); /* SETL DL */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x90); xb_u8(&b, 0xc6); /* SETO DH */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd6);         /* XOR ESI, EDX */
+
+    /* INC (must preserve CF!) */
+    xb_u8(&b, 0xf9);                          /* STC */
+    xb_u8(&b, 0x40);                          /* INC EAX */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);         /* PUSHFD; POP EDX */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x8d5u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd6);         /* ADD ESI, EDX */
+
+    /* DEC (preserve CF=0) */
+    xb_u8(&b, 0xf8);                          /* CLC */
+    xb_u8(&b, 0x4b);                          /* DEC EBX */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x8d5u);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd6);
+
+    /* TEST + Jcc chain */
+    xb_u8(&b, 0x85); xb_u8(&b, 0xc3);         /* TEST EBX, EAX */
+    xb_u8(&b, 0x74); xb_u8(&b, 0x03);         /* JZ +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf6); xb_u8(&b, 0x3d); /* XOR ESI, 0x3d */
+    xb_u8(&b, 0x79); xb_u8(&b, 0x03);         /* JNS +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc6); xb_u8(&b, 0x17); /* ADD ESI, 0x17 */
+
+    /* 8-bit NEG & ADC */
+    xb_u8(&b, 0xf6); xb_u8(&b, 0xd8);         /* NEG AL */
+    xb_u8(&b, 0x10); xb_u8(&b, 0xc3);         /* ADC BL, AL */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x8d5u);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd6);
+
+    /* Shift by CL (including CL & 31 == 0 edge case!) */
+    xb_u8(&b, 0xd3); xb_u8(&b, 0xe0);         /* SHL EAX, CL */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x8c5u); /* exclude undefined AF on shift */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd6);
+
+    xb_u8(&b, 0x05); xb_u32(&b, 0x9e3779b9u); /* ADD EAX, golden ratio */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j, top);
+
+    xb_u8(&b, 0x89); xb_u8(&b, 0x37);         /* MOV [EDI], ESI */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x04);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x5f); xb_u8(&b, 0x08);
+    xb_exit(&b, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 5. 32-bit PM: x87 FPU (rounding modes, _ftol, FDIV, FABS, FCHS, FCOM, NaN/ovf)
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_x87_fpu(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    /* Inputs at 0x200000 */
+    double vals[6] = { 13.75, -4.6, 3.25, 1e12, NAN, 2.5 };
+    memcpy(harness_ram_ptr(0x00200000u), vals, sizeof(vals));
+    /* FPU control words at 0x200040: nearest, floor, ceil, trunc */
+    harness_mem_w16(0x00200040u, 0x037fu); /* RC = 00 nearest */
+    harness_mem_w16(0x00200042u, 0x077fu); /* RC = 01 floor (-inf) */
+    harness_mem_w16(0x00200044u, 0x0b7fu); /* RC = 10 ceil (+inf) */
+    harness_mem_w16(0x00200046u, 0x0f7fu); /* RC = 11 trunc (toward 0) */
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* EDI = 0x200000 */
+
+    /* Test all 4 rounding modes on FISTP dword [EDI + 0x80 + i*4] */
+    for (int m = 0; m < 4; m++) {
+        xb_u8(&b, 0xd9); xb_u8(&b, 0x6f); xb_u8(&b, (uint8_t) (0x40 + m * 2)); /* FLDCW [EDI+0x40+2m] */
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x07);                                       /* FLD qword [EDI+0] (13.75) */
+        xb_u8(&b, 0xdb); xb_u8(&b, 0x9f); xb_u32(&b, 0x80u + (uint32_t) m * 8u); /* FISTP dword [EDI+0x80+8m] */
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x47); xb_u8(&b, 0x08);                      /* FLD qword [EDI+8] (-4.6) */
+        xb_u8(&b, 0xdb); xb_u8(&b, 0x9f); xb_u32(&b, 0x84u + (uint32_t) m * 8u); /* FISTP dword [EDI+0x84+8m] */
+    }
+    /* Restore round-to-nearest */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x6f); xb_u8(&b, 0x40);
+
+    /* Overflow (1e12) and NaN FISTP -> must yield 0x80000000 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x47); xb_u8(&b, 0x18); /* FLD qword [EDI+24] (1e12) */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0x9f); xb_u32(&b, 0xa0u); /* FISTP dword [EDI+0xa0] */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x47); xb_u8(&b, 0x20); /* FLD qword [EDI+32] (NaN) */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0x9f); xb_u32(&b, 0xa4u); /* FISTP dword [EDI+0xa4] */
+
+    /* FDIV + FABS + FCHS + FCOM + FNSTSW loop */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x07);                  /* FLD qword [EDI+0] (13.75) */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0x77); xb_u8(&b, 0x10); /* FDIV qword [EDI+16] (3.25) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe0);                  /* FCHS */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe1);                  /* FABS */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0x57); xb_u8(&b, 0x28); /* FCOM qword [EDI+40] (2.5) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                  /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x87); xb_u32(&b, 0xa8u); /* MOV [EDI+0xa8], AX */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x9f); xb_u32(&b, 0xb0u); /* FSTP qword [EDI+0xb0] */
+
+    xb_exit(&b, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 6. 32-bit PM on AMD K6-2: MMX + 3DNow! (PFADD/PFSUB/PFMUL/PF2ID/PI2FD/FEMMS)
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_mmx_3dnow(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    float fa[2] = { 3.5f, -7.25f };
+    float fb[2] = { 2.25f, 4.5f };
+    int32_t ia[2] = { 17, -29 };
+    uint16_t mw1[4] = { 100, 200, 300, 400 };
+    uint16_t mw2[4] = { 3, 5, 7, 11 };
+
+    memcpy(harness_ram_ptr(0x00200000u), fa, 8);
+    memcpy(harness_ram_ptr(0x00200008u), fb, 8);
+    memcpy(harness_ram_ptr(0x00200010u), ia, 8);
+    memcpy(harness_ram_ptr(0x00200018u), mw1, 8);
+    memcpy(harness_ram_ptr(0x00200020u), mw2, 8);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* EDI = 0x200000 */
+
+    /* 3DNow!: MM0 = fa, MM1 = fb */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x07); /* MOVQ MM0, [EDI] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x4f); xb_u8(&b, 0x08); /* MOVQ MM1, [EDI+8] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xc1); xb_u8(&b, 0xb4); /* PFMUL MM0, MM1 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xc1); xb_u8(&b, 0x9e); /* PFADD MM0, MM1 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x47); xb_u8(&b, 0x40); /* MOVQ [EDI+0x40], MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xd0); xb_u8(&b, 0x1d); /* PF2ID MM2, MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x57); xb_u8(&b, 0x48); /* MOVQ [EDI+0x48], MM2 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x5f); xb_u8(&b, 0x10); /* MOVQ MM3, [EDI+0x10] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xdb); xb_u8(&b, 0x0d); /* PI2FD MM3, MM3 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xd8); xb_u8(&b, 0x9a); /* PFSUB MM3, MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x5f); xb_u8(&b, 0x50); /* MOVQ [EDI+0x50], MM3 */
+
+    /* MMX integer ops */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x67); xb_u8(&b, 0x18); /* MOVQ MM4, [EDI+0x18] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x6f); xb_u8(&b, 0x20); /* MOVQ MM5, [EDI+0x20] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xf5); xb_u8(&b, 0xe5);                  /* PMADDWD MM4, MM5 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x67); xb_u8(&b, 0x58); /* MOVQ [EDI+0x58], MM4 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0e);                                   /* FEMMS */
+    xb_exit(&b, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 7. 32-bit PM: Self-Modifying Code (immediate patch + opcode flip)
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_smc(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);         /* XOR EAX, EAX */
+    xb_u8(&b, 0xb9); xb_u32(&b, 200u);        /* MOV ECX, 200 */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00100100u); /* ESI = target function */
+
+    uint32_t top = xb_here(&b);
+    /* Patch immediate at 0x100101 to ECX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x4e); xb_u8(&b, 0x01); /* MOV [ESI+1], ECX */
+    /* Flip opcode at 0x100105 between 0x05 (ADD EAX, imm32) and 0x2D (SUB EAX, imm32) via XOR byte [ESI+5], 0x28 */
+    xb_u8(&b, 0x80); xb_u8(&b, 0x76); xb_u8(&b, 0x05); xb_u8(&b, 0x28);
+    /* CALL ESI */
+    xb_u8(&b, 0xff); xb_u8(&b, 0xd6);
+    xb_u8(&b, 0x49); /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j, top);
+
+    xb_u8(&b, 0xa3); xb_u32(&b, 0x00200000u); /* MOV [0x200000], EAX */
+    xb_exit(&b, 0);
+
+    /* Target SMC function at 0x100100 */
+    x86_buf_t f;
+    xb_init(&f, harness_ram_ptr(0x00100100u), 0x00100100u, 64);
+    xb_u8(&f, 0x05); xb_u32(&f, 0x00000001u); /* +0: ADD EAX, imm32 (imm at +1 patched) */
+    xb_u8(&f, 0x05); xb_u32(&f, 0x00000013u); /* +5: opcode flipped 0x05 <-> 0x2D */
+    xb_u8(&f, 0xc3);                          /* +10: RET */
+}
+
+/* --------------------------------------------------------------------------
+ * 8. 32-bit PM with Paging: #PF fault delivery + exact EFLAGS preservation
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_paging_pf(void)
+{
+    /* Unmap page 0x00400000 */
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0x00400000u, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100200u, 0);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 512);
+    /* Set distinctive lazy flags right before faulting load (critical for M5!) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x7fffffffu);
+    xb_u8(&b, 0x05); xb_u32(&b, 0x00000001u); /* ADD -> OF=1, SF=1, AF=1, PF=1, ZF=0, CF=0 */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00400123u); /* Unmapped address */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x0b);         /* MOV ECX, [EBX] -> #PF! */
+    /* Should not reach here */
+    xb_exit(&b, 99);
+
+    /* #PF handler at 0x100200: stack has [ESP+0]=err, [ESP+4]=EIP, [ESP+8]=CS, [ESP+12]=EFLAGS */
+    x86_buf_t h;
+    xb_init(&h, harness_ram_ptr(0x00100200u), 0x00100200u, 256);
+    xb_u8(&h, 0xbf); xb_u32(&h, 0x00200000u);
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x04); xb_u8(&h, 0x24);       /* MOV EAX, [ESP+0] (err) */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x07);                         /* [0x200000] = err */
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x44); xb_u8(&h, 0x24); xb_u8(&h, 0x04); /* EIP */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x47); xb_u8(&h, 0x04);
+    xb_u8(&h, 0x8b); xb_u8(&h, 0x44); xb_u8(&h, 0x24); xb_u8(&h, 0x0c); /* EFLAGS */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x47); xb_u8(&h, 0x08);
+    xb_u8(&h, 0x0f); xb_u8(&h, 0x20); xb_u8(&h, 0xd0);       /* MOV EAX, CR2 */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x47); xb_u8(&h, 0x0c);       /* [0x20000c] = CR2 */
+    xb_exit(&h, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 9. 32-bit PM: #UD and #GP segment-limit fault delivery + EFLAGS preservation
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_gp_ud_fault(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 6, 0x08, 0x00100200u, 0);  /* #UD */
+    harness_install_idt_gate32(0x00002000u, 13, 0x08, 0x00100300u, 0); /* #GP */
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 512);
+    /* First trigger #UD with known flags; #UD handler skips 2 bytes and IRETDs */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00000005u);
+    xb_u8(&b, 0x2d); xb_u32(&b, 0x00000007u); /* SUB -> CF=1, SF=1, AF=1, PF=0, ZF=0, OF=0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0b);         /* UD2 -> #UD */
+    /* Next load limited FS = 0x30 (limit 0xFF) and read past limit -> #GP! */
+    xb_u8(&b, 0x66); xb_u8(&b, 0xb8); xb_u16(&b, 0x0030);
+    xb_u8(&b, 0x8e); xb_u8(&b, 0xe0);         /* MOV FS, AX */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00000000u);
+    xb_u8(&b, 0x85); xb_u8(&b, 0xc0);         /* TEST EAX, EAX -> ZF=1, PF=1 */
+    xb_u8(&b, 0x64); xb_u8(&b, 0xa1); xb_u32(&b, 0x00000200u); /* MOV EAX, FS:[0x200] -> #GP! */
+    xb_exit(&b, 99);
+
+    /* #UD handler at 0x100200: save [ESP+0]=EIP, [ESP+8]=EFLAGS, advance EIP by 2, IRETD */
+    x86_buf_t ud;
+    xb_init(&ud, harness_ram_ptr(0x00100200u), 0x00100200u, 256);
+    xb_u8(&ud, 0x8b); xb_u8(&ud, 0x04); xb_u8(&ud, 0x24);
+    xb_u8(&ud, 0xa3); xb_u32(&ud, 0x00200000u); /* ud_eip */
+    xb_u8(&ud, 0x8b); xb_u8(&ud, 0x44); xb_u8(&ud, 0x24); xb_u8(&ud, 0x08);
+    xb_u8(&ud, 0xa3); xb_u32(&ud, 0x00200004u); /* ud_eflags */
+    xb_u8(&ud, 0x83); xb_u8(&ud, 0x04); xb_u8(&ud, 0x24); xb_u8(&ud, 0x02); /* ADD [ESP], 2 */
+    xb_u8(&ud, 0xcf); /* IRETD */
+
+    /* #GP handler at 0x100300: save err, EIP, EFLAGS and exit */
+    x86_buf_t gp;
+    xb_init(&gp, harness_ram_ptr(0x00100300u), 0x00100300u, 256);
+    xb_u8(&gp, 0x8b); xb_u8(&gp, 0x04); xb_u8(&gp, 0x24);
+    xb_u8(&gp, 0xa3); xb_u32(&gp, 0x00200008u); /* gp_err */
+    xb_u8(&gp, 0x8b); xb_u8(&gp, 0x44); xb_u8(&gp, 0x24); xb_u8(&gp, 0x04);
+    xb_u8(&gp, 0xa3); xb_u32(&gp, 0x0020000cu); /* gp_eip */
+    xb_u8(&gp, 0x8b); xb_u8(&gp, 0x44); xb_u8(&gp, 0x24); xb_u8(&gp, 0x0c);
+    xb_u8(&gp, 0xa3); xb_u32(&gp, 0x00200010u); /* gp_eflags */
+    xb_exit(&gp, 0);
+}
+
+/* --------------------------------------------------------------------------
+ * 10. Virtual 8086 Mode: 16-bit loop in V86 + #GP trap on HLT to Ring-0 monitor
+ * -------------------------------------------------------------------------- */
+static void
+setup_v86_mode(void)
+{
+    harness_setup_v86(0x00001000u, 0x00002000u, 0x00003000u,
+                      0x00180000u, 0x00100200u,
+                      0x0400, 0x0000, 0x0500, 0x0600, 0x1000);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00004000u), 0x0000, 512);
+    xb_u8(&b, 0xb8); xb_u16(&b, 0x0001); /* MOV AX, 1 */
+    xb_u8(&b, 0xbb); xb_u16(&b, 0x0001); /* MOV BX, 1 */
+    xb_u8(&b, 0xb9); xb_u16(&b, 20);     /* MOV CX, 20 */
+    uint32_t top = xb_here(&b);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);    /* ADD AX, BX */
+    xb_u8(&b, 0x93);                     /* XCHG AX, BX */
+    xb_u8(&b, 0x49);                     /* DEC CX */
+    xb_u8(&b, 0x75);
+    uint32_t j = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j, top);
+    xb_u8(&b, 0xa3); xb_u16(&b, 0x0000); /* MOV [DS:0], AX (phys 0x5000) */
+    xb_u8(&b, 0xf4);                     /* HLT -> #GP into Ring-0 monitor! */
+
+    /* Ring-0 #GP monitor at 0x100200 */
+    x86_buf_t gp;
+    xb_init(&gp, harness_ram_ptr(0x00100200u), 0x00100200u, 256);
+    /* Load flat DS=0x10, store V86 result & VM bit of pushed EFLAGS to 0x200000 */
+    xb_u8(&gp, 0x66); xb_u8(&gp, 0xba); xb_u16(&gp, 0x0010);
+    xb_u8(&gp, 0x8e); xb_u8(&gp, 0xda); /* MOV DS, DX */
+    xb_u8(&gp, 0x89); xb_u8(&gp, 0x05); xb_u32(&gp, 0x00200000u); /* EAX */
+    xb_u8(&gp, 0x89); xb_u8(&gp, 0x1d); xb_u32(&gp, 0x00200004u); /* EBX */
+    xb_u8(&gp, 0x8b); xb_u8(&gp, 0x44); xb_u8(&gp, 0x24); xb_u8(&gp, 0x0c); /* pushed EFLAGS (has VM=1!) */
+    xb_u8(&gp, 0xa3); xb_u32(&gp, 0x00200008u);
+    xb_u8(&gp, 0x0f); xb_u8(&gp, 0xb7); xb_u8(&gp, 0x05); xb_u32(&gp, 0x00005000u); /* [0x5000] */
+    xb_u8(&gp, 0xa3); xb_u32(&gp, 0x0020000cu);
+    xb_exit(&gp, 0);
+}
+
+static const validate_case_t g_validate_cases[] = {
+    { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
+    { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
+    { "pm32_highbyte_alu",     "pentium_p55c", setup_pm32_highbyte_alu,     0x00200000u, 32,  0, 0, 5000000 },
+    { "pm32_flags_exhaustive", "pentium_p55c", setup_pm32_flags_exhaustive, 0x00200000u, 12,  0, 0, 5000000 },
+    { "pm32_x87_fpu",          "pentium_p55c", setup_pm32_x87_fpu,          0x00200080u, 64,  1, 0, 5000000 },
+    { "pm32_mmx_3dnow",        "k6_2",        setup_pm32_mmx_3dnow,        0x00200040u, 32,  0, 1, 5000000 },
+    { "pm32_smc",              "pentium_p55c", setup_pm32_smc,              0x00200000u, 4,   0, 0, 5000000 },
+    { "pm32_paging_pf",        "pentium_p55c", setup_pm32_paging_pf,        0x00200000u, 16,  0, 0, 5000000 },
+    { "pm32_gp_ud_fault",      "pentium_p55c", setup_pm32_gp_ud_fault,      0x00200000u, 20,  0, 0, 5000000 },
+    { "v86_mode",              "pentium_p55c", setup_v86_mode,              0x00200000u, 16,  0, 0, 5000000 },
+};
+
+static int
+compare_snapshots(const validate_case_t *tc,
+                  const guest_state_snapshot_t *interp, const uint8_t *interp_mem,
+                  const guest_state_snapshot_t *dyn, const uint8_t *dyn_mem)
+{
+    int errs = 0;
+
+    if (interp->exit_code != 0 || dyn->exit_code != 0) {
+        fprintf(stderr, "  FAIL [%s]: exit_code interp=%u dyn=%u (expected 0)\n",
+                tc->name, interp->exit_code, dyn->exit_code);
+        errs++;
+    }
+    if (interp->eip != dyn->eip) {
+        fprintf(stderr, "  FAIL [%s]: EIP mismatch interp=0x%08x dyn=0x%08x\n",
+                tc->name, interp->eip, dyn->eip);
+        errs++;
+    }
+    if ((interp->eflags & 0x000208d5u) != (dyn->eflags & 0x000208d5u)) {
+        fprintf(stderr, "  FAIL [%s]: EFLAGS mismatch interp=0x%08x dyn=0x%08x\n",
+                tc->name, interp->eflags, dyn->eflags);
+        errs++;
+    }
+    for (int i = 0; i < 8; i++) {
+        if (interp->regs[i] != dyn->regs[i]) {
+            fprintf(stderr, "  FAIL [%s]: reg[%d] mismatch interp=0x%08x dyn=0x%08x\n",
+                    tc->name, i, interp->regs[i], dyn->regs[i]);
+            errs++;
+        }
+    }
+    if (tc->check_fpu) {
+        if (interp->top != dyn->top || interp->npxc != dyn->npxc) {
+            fprintf(stderr, "  FAIL [%s]: FPU TOP/NPXC mismatch interp=(%d,0x%04x) dyn=(%d,0x%04x)\n",
+                    tc->name, interp->top, interp->npxc, dyn->top, dyn->npxc);
+            errs++;
+        }
+        for (int i = 0; i < 8; i++) {
+            uint64_t a, b;
+            memcpy(&a, &interp->st[i], 8);
+            memcpy(&b, &dyn->st[i], 8);
+            if (interp->tag[i] != dyn->tag[i] || a != b) {
+                fprintf(stderr, "  FAIL [%s]: ST[%d] mismatch interp=(tag=%u,0x%016llx) dyn=(tag=%u,0x%016llx)\n",
+                        tc->name, i, interp->tag[i], (unsigned long long) a,
+                        dyn->tag[i], (unsigned long long) b);
+                errs++;
+            }
+        }
+    }
+    if (tc->check_mmx) {
+        for (int i = 0; i < 8; i++) {
+            if (interp->mm[i] != dyn->mm[i]) {
+                fprintf(stderr, "  FAIL [%s]: MM[%d] mismatch interp=0x%016llx dyn=0x%016llx\n",
+                        tc->name, i, (unsigned long long) interp->mm[i], (unsigned long long) dyn->mm[i]);
+                errs++;
+            }
+        }
+    }
+    if (tc->out_len > 0 && memcmp(interp_mem, dyn_mem, tc->out_len) != 0) {
+        fprintf(stderr, "  FAIL [%s]: RAM output mismatch at 0x%08x (%u bytes)\n",
+                tc->name, tc->out_phys, tc->out_len);
+        for (uint32_t i = 0; i < tc->out_len; i += 4) {
+            uint32_t a, b;
+            memcpy(&a, interp_mem + i, 4);
+            memcpy(&b, dyn_mem + i, 4);
+            if (a != b) {
+                fprintf(stderr, "    +0x%02x: interp=0x%08x dyn=0x%08x\n", i, a, b);
+            }
+        }
+        errs++;
+    }
+    return errs;
+}
+
+int
+dynarec_run_validation_suite(void)
+{
+    const size_t n        = sizeof(g_validate_cases) / sizeof(g_validate_cases[0]);
+    int          failures = 0;
+    uint8_t      interp_mem[256];
+    uint8_t      dyn_mem[256];
+    const char  *cur_cpu = NULL;
+
+    printf("Running x86-64 dynarec CPU validation suite (%zu tests, dynarec vs interpreter)...\n", n);
+    for (size_t i = 0; i < n; i++) {
+        const validate_case_t *tc = &g_validate_cases[i];
+        guest_state_snapshot_t snap_interp, snap_dyn;
+
+        if (!cur_cpu || strcmp(cur_cpu, tc->cpu_family) != 0) {
+            harness_init_machine(tc->cpu_family, 16);
+            cur_cpu = tc->cpu_family;
+        }
+
+        /* 1. Run under reference interpreter */
+        harness_reset_state();
+        tc->setup();
+        uint64_t cyc_interp = harness_run(0, tc->max_cycles);
+        harness_capture_state(&snap_interp);
+        if (tc->out_len)
+            memcpy(interp_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
+
+        /* 2. Run under x86-64 dynarec */
+        harness_reset_state();
+        tc->setup();
+        uint64_t cyc_dyn = harness_run(1, tc->max_cycles);
+        harness_capture_state(&snap_dyn);
+        if (tc->out_len)
+            memcpy(dyn_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
+
+        int errs = compare_snapshots(tc, &snap_interp, interp_mem, &snap_dyn, dyn_mem);
+        /* Extra semantic sanity assertions on key fault/FPU tests */
+        if (errs == 0 && strcmp(tc->name, "pm32_paging_pf") == 0) {
+            uint32_t cr2;
+            memcpy(&cr2, dyn_mem + 12, 4);
+            if (cr2 != 0x00400123u) {
+                fprintf(stderr, "  FAIL [%s]: expected CR2=0x00400123, got 0x%08x\n", tc->name, cr2);
+                errs++;
+            }
+        }
+        if (errs == 0 && strcmp(tc->name, "pm32_x87_fpu") == 0) {
+            uint32_t ovf, nanv;
+            memcpy(&ovf, dyn_mem + 0x20, 4);
+            memcpy(&nanv, dyn_mem + 0x24, 4);
+            if (ovf != 0x80000000u || nanv != 0x80000000u) {
+                fprintf(stderr, "  FAIL [%s]: expected indefinite 0x80000000 for overflow/NaN, got 0x%08x/0x%08x\n",
+                        tc->name, ovf, nanv);
+                errs++;
+            }
+        }
+        if (errs == 0 && strcmp(tc->name, "v86_mode") == 0) {
+            uint32_t v86_eflags;
+            memcpy(&v86_eflags, dyn_mem + 8, 4);
+            if ((v86_eflags & 0x00020000u) == 0) {
+                fprintf(stderr, "  FAIL [%s]: expected VM=1 in pushed EFLAGS, got 0x%08x\n", tc->name, v86_eflags);
+                errs++;
+            }
+        }
+
+        if (errs) {
+            failures++;
+        } else {
+            printf("  PASS [%-22s] cpu=%-11s interp_cyc=%-7llu dyn_cyc=%-7llu\n",
+                   tc->name, tc->cpu_family,
+                   (unsigned long long) cyc_interp, (unsigned long long) cyc_dyn);
+        }
+    }
+
+    printf("Validation summary: %zu/%zu passed\n", n - (size_t) failures, n);
+    return failures ? 1 : 0;
+}

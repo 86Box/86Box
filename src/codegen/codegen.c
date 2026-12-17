@@ -21,6 +21,79 @@
 #include "codegen_ir.h"
 #include "codegen_ops.h"
 #include "codegen_ops_helpers.h"
+#include "codegen_profile.h"
+
+#ifdef CODEGEN_PROFILE
+#    include <stdio.h>
+#    include <string.h>
+
+codegen_profile_t codegen_profile;
+uint64_t          codegen_profile_chunk_bytes;
+uint64_t          codegen_profile_chunk_chains;
+
+void
+codegen_profile_reset(void)
+{
+    memset(&codegen_profile, 0, sizeof(codegen_profile));
+    codegen_profile_chunk_bytes  = 0;
+    codegen_profile_chunk_chains = 0;
+}
+
+void
+codegen_profile_dump_csv_header(void)
+{
+    printf("workload,blocks_compiled,guest_insns_compiled,host_bytes_emitted,bytes_per_guest_insn,"
+           "chunk_chains,blocks_executed,guest_insns_executed,avg_dyn_insns_per_block,"
+           "gpr_hits,gpr_reloads,gpr_spills,gpr_flushes,gpr_spills_per_block,gpr_reloads_per_block,"
+           "xmm_hits,xmm_reloads,xmm_spills,xmm_flushes,xmm_evictions,xmm_spills_per_block,xmm_evictions_per_block,"
+           "link_entries,link_primary_hits,link_swaps,link_misses\n");
+}
+
+void
+codegen_profile_dump(const char *label)
+{
+    const codegen_profile_t *p = &codegen_profile;
+    const double bytes_per_insn = p->guest_insns_compiled ? (double) p->host_bytes_emitted / (double) p->guest_insns_compiled : 0.0;
+    const double avg_dyn_insns  = p->blocks_executed ? (double) p->guest_insns_executed / (double) p->blocks_executed : 0.0;
+    const double gpr_spills_blk = p->blocks_compiled ? (double) p->gpr_spills / (double) p->blocks_compiled : 0.0;
+    const double gpr_reloads_blk = p->blocks_compiled ? (double) p->gpr_reloads / (double) p->blocks_compiled : 0.0;
+    const double xmm_spills_blk = p->blocks_compiled ? (double) p->xmm_spills / (double) p->blocks_compiled : 0.0;
+    const double xmm_evicts_blk = p->blocks_compiled ? (double) p->xmm_evictions / (double) p->blocks_compiled : 0.0;
+    const uint64_t link_hits = (p->link_entries >= p->link_misses) ? (p->link_entries - p->link_misses) : 0;
+    const uint64_t link_primary = (link_hits >= p->link_swaps) ? (link_hits - p->link_swaps) : 0;
+
+    printf("%s,%llu,%llu,%llu,%.3f,%llu,%llu,%llu,%.3f,"
+           "%llu,%llu,%llu,%llu,%.3f,%.3f,"
+           "%llu,%llu,%llu,%llu,%llu,%.3f,%.3f,"
+           "%llu,%llu,%llu,%llu\n",
+           label,
+           (unsigned long long) p->blocks_compiled,
+           (unsigned long long) p->guest_insns_compiled,
+           (unsigned long long) p->host_bytes_emitted,
+           bytes_per_insn,
+           (unsigned long long) p->chunk_chains,
+           (unsigned long long) p->blocks_executed,
+           (unsigned long long) p->guest_insns_executed,
+           avg_dyn_insns,
+           (unsigned long long) p->gpr_hits,
+           (unsigned long long) p->gpr_reloads,
+           (unsigned long long) p->gpr_spills,
+           (unsigned long long) p->gpr_flushes,
+           gpr_spills_blk,
+           gpr_reloads_blk,
+           (unsigned long long) p->xmm_hits,
+           (unsigned long long) p->xmm_reloads,
+           (unsigned long long) p->xmm_spills,
+           (unsigned long long) p->xmm_flushes,
+           (unsigned long long) p->xmm_evictions,
+           xmm_spills_blk,
+           xmm_evicts_blk,
+           (unsigned long long) p->link_entries,
+           (unsigned long long) link_primary,
+           (unsigned long long) p->link_swaps,
+           (unsigned long long) p->link_misses);
+}
+#endif
 
 static struct {
     uint32_t pc;

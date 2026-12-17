@@ -9,6 +9,7 @@
 #include "codegen_backend.h"
 #include "codegen_ir_defs.h"
 #include "codegen_reg.h"
+#include "codegen_profile.h"
 
 int      max_version_refcount;
 uint16_t reg_dead_list = 0;
@@ -1040,12 +1041,33 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
                 fatal("codegen_reg_alloc_read_reg - out of registers\n");
 #endif
         }
-        if (reg_set->dirty[c])
+        if (reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            if (reg_set == &host_fp_reg_set)
+                codegen_profile.xmm_spills++;
+            else
+                codegen_profile.gpr_spills++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 1);
+        }
+#ifdef CODEGEN_PROFILE
+        if (reg_set == &host_fp_reg_set)
+            codegen_profile.xmm_reloads++;
+        else
+            codegen_profile.gpr_reloads++;
+#endif
         codegen_reg_load(reg_set, block, c, ir_reg);
         reg_set->locked |= (1 << c);
         reg_set->dirty[c] = 0;
     }
+#ifdef CODEGEN_PROFILE
+    else {
+        if (reg_set == &host_fp_reg_set)
+            codegen_profile.xmm_hits++;
+        else
+            codegen_profile.gpr_hits++;
+    }
+#endif
 
     reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount--;
 #ifndef RELEASE_BUILD
@@ -1118,10 +1140,25 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
             if (c == reg_set->nr_regs)
                 fatal("codegen_reg_alloc_write_reg - out of registers\n");
 #endif
-            if (reg_set->dirty[c])
+            if (reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+                if (reg_set == &host_fp_reg_set)
+                    codegen_profile.xmm_spills++;
+                else
+                    codegen_profile.gpr_spills++;
+#endif
                 codegen_reg_writeback(reg_set, block, c, 1);
+            }
         }
     }
+#ifdef CODEGEN_PROFILE
+    else {
+        if (reg_set == &host_fp_reg_set)
+            codegen_profile.xmm_hits++;
+        else
+            codegen_profile.gpr_hits++;
+    }
+#endif
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     lazy_pending_drop(IREG_GET_REG(ir_reg.reg));
@@ -1225,6 +1262,9 @@ codegen_reg_flush(UNUSED(ir_data_t *ir), codeblock_t *block)
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.gpr_flushes++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 0);
         }
         /*The C code behind an ordered access (a memory access's slow path,
@@ -1240,9 +1280,16 @@ codegen_reg_flush(UNUSED(ir_data_t *ir), codeblock_t *block)
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.xmm_flushes++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 0);
         }
         if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
+#ifdef CODEGEN_PROFILE
+            if (!ir_reg_is_invalid(reg_set->regs[c]))
+                codegen_profile.xmm_evictions++;
+#endif
             host_reg_assign(reg_set, c, invalid_ir_reg);
             reg_set->dirty[c] = 0;
         }
@@ -1278,8 +1325,12 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
                 written |= (1 << c);
         }
     }
-    for (; written; written &= written - 1)
+    for (; written; written &= written - 1) {
+#ifdef CODEGEN_PROFILE
+        codegen_profile.gpr_flushes++;
+#endif
         codegen_reg_writeback(reg_set, block, __builtin_ctz(written), 0);
+    }
     for (uint16_t dropped = lazy_volatile_slots | reg_set->slots[IREG_cycles]; dropped; dropped &= dropped - 1) {
         c = __builtin_ctz(dropped);
         host_reg_assign(reg_set, c, invalid_ir_reg);
@@ -1289,9 +1340,16 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.xmm_flushes++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 0);
         }
         if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
+#ifdef CODEGEN_PROFILE
+            if (!ir_reg_is_invalid(reg_set->regs[c]))
+                codegen_profile.xmm_evictions++;
+#endif
             host_reg_assign(reg_set, c, invalid_ir_reg);
             reg_set->dirty[c] = 0;
         }
@@ -1486,6 +1544,9 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.gpr_flushes++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 1);
         }
         host_reg_assign(reg_set, c, invalid_ir_reg);
@@ -1495,8 +1556,15 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.xmm_flushes++;
+#endif
             codegen_reg_writeback(reg_set, block, c, 1);
         }
+#ifdef CODEGEN_PROFILE
+        if (!ir_reg_is_invalid(reg_set->regs[c]))
+            codegen_profile.xmm_evictions++;
+#endif
         host_reg_assign(reg_set, c, invalid_ir_reg);
         reg_set->dirty[c] = 0;
     }

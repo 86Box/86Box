@@ -130,6 +130,7 @@ if(STATIC_BUILD AND MINGW)
     endif()
 endif()
 
+option(PERF_PROFILING "Preserve frame pointers and debug symbols for perf profiling" OFF)
 include(DetectTargetArch)
 include(CompilerFlags)
 
@@ -176,6 +177,8 @@ option(QT           "Use the Qt-based user interface"                           
 option(SDL2         "Use SDL2 instead of SDL3"                                   OFF)
 option(SDL_UI       "SDL frontend: build the ImGui UI (status bar, later menus)" OFF)
 option(TIMING_TESTS "Build the headless CPU timing instruments and run them with ctest" OFF)
+option(CODEGEN_PROFILE "Enable internal dynarec profiling counters" OFF)
+option(DYNAREC_BENCH "Build headless x86-64 dynarec benchmark and validation harness" OFF)
 option(RDV2X_FOUNDATION "Compile the shared Rendition Vérité research core" ON)
 option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)

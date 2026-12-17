@@ -37,6 +37,7 @@
 #ifdef USE_DYNAREC
 #    include "codegen.h"
 #    include "codegen_backend.h"
+#    include "codegen_profile.h"
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 #        include "codegen_link.h"
 #    endif
@@ -971,6 +972,10 @@ exec386_dynarec_dyn(const int dbg)
 
         block->used   = 1; /* run: the eviction sweep passes it over once */
         block->runs_left >>= 1; /* reached via block->data */
+#    ifdef CODEGEN_PROFILE
+        codegen_profile.blocks_executed++;
+        codegen_profile.guest_insns_executed += block->ins;
+#    endif
         /* A reset the slice's timer run raised after the previous block
            left the flag set; the instructions that test it in the block
            (RDTSC, RDMSR, OUT) must see only a reset raised by this one. */

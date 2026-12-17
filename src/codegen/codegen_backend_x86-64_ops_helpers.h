@@ -1,3 +1,5 @@
+#include "codegen_profile.h"
+
 #define JMP_LEN_BYTES 5
 
 static inline void
@@ -90,6 +92,10 @@ codegen_alloc_bytes(codeblock_t *block, int size)
         codegen_addbyte(block, 0xe9); /*JMP*/
         codegen_addlong(block, (uintptr_t) new_ptr - (uintptr_t) &block_write_data[block_pos + 4]);
 
+#ifdef CODEGEN_PROFILE
+        codegen_profile_chunk_bytes += (uint64_t) block_pos;
+        codegen_profile_chunk_chains++;
+#endif
         /*Set write address to start of new block*/
         block_pos        = 0;
         block_write_data = new_ptr;

@@ -7,8 +7,12 @@ if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang|IntelLLVM")
 endif()
 
 # Common warnings and behavior flags.
+if(PERF_PROFILING)
+    add_compile_options(-fno-omit-frame-pointer)
+else()
+    add_compile_options(-fomit-frame-pointer)
+endif()
 add_compile_options(
-    -fomit-frame-pointer
     -Wall
     -fno-strict-aliasing
     "$<$<COMPILE_LANGUAGE:C>:-Werror=implicit-int>"
@@ -63,8 +67,12 @@ else()
 endif()
 
 # Configuration-specific flags.
+if(PERF_PROFILING)
+    add_compile_options("$<$<CONFIG:Release>:-g>")
+else()
+    add_compile_options("$<$<CONFIG:Release>:-g0>")
+endif()
 add_compile_options(
-    "$<$<CONFIG:Release>:-g0>"
     "$<$<CONFIG:Release>:-O3>"
     "$<$<CONFIG:Debug>:-ggdb>"
     "$<$<CONFIG:Debug>:-Og>"
