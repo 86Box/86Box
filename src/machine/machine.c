@@ -122,6 +122,7 @@ machine_init_ex(int m)
         PCI = IS_ARCH(machine, MACHINE_BUS_PCI);
 #endif
 
+        cpu_reset_clock();
         cpu_set();
         pc_speed_changed();
 
