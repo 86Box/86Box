@@ -101,7 +101,7 @@ extern const device_t i430mx_device;
 extern const device_t mpiix_device;
 extern void           mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void *cb_priv);
 extern void           mpiix_srbtn(void *priv);
-extern void           mpiix_set_wake_keys(void *priv, uint16_t key1, uint16_t key2);
+extern void           mpiix_set_suspend_handler(void *priv, void (*cb)(int suspended));
 extern void           mpiix_set_pcs_handler(void *priv, void (*cb)(uint16_t base, uint16_t size, int enable, void *cb_priv), void *cb_priv);
 extern const device_t i430hx_device;
 extern const device_t i430vx_device;

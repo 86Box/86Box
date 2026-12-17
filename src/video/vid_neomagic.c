@@ -1288,6 +1288,13 @@ neomagic_in(uint16_t addr, void *priv)
          */
         if (svga->crtcreg == 0x25 && dev->gr[9] == 0x26)
             return (svga->crtc[0x25] & ~0x02) | ((dev->gr[0x1c] & 0x08) ? 0x02 : 0x00);
+        /*
+         * The IBM VBIOS monitor query (C000:113F) clears GR18 bit 3
+         * around a read of CR27. It treats bit 1 set as no CRT. Outside
+         * that sense window a 380D reads 00h with GR18 = 19h.
+         */
+        if (svga->crtcreg == 0x27 && dev->gr[9] == 0x26 && !(dev->gr[0x18] & 0x08))
+            return (svga->crtc[0x27] & ~0x02) | (dev->monitor ? 0x00 : 0x02);
         return svga->crtc[svga->crtcreg];
     }
     return svga_in(addr, svga);
