@@ -2441,6 +2441,9 @@ msgstr "QCOW2 映像"
 msgid "QCOW2 images"
 msgstr "QCOW2 映像"
 
+msgid "Differencing QCOW2 image"
+msgstr ""
+
 msgid "(N/A)"
 msgstr "(不適用)"
 
@@ -6589,3 +6592,6 @@ msgstr "QCOW2 差異映像需要一個 QCOW2，VHD 或原生格式的父映像�
 
 msgid "Failed to read the parent image."
 msgstr "讀取父映像失敗。"
+
+msgid "The parent image of this disk image cannot be read."
+msgstr ""

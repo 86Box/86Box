@@ -2416,6 +2416,9 @@ msgstr ""
 msgid "QCOW2 images"
 msgstr ""
 
+msgid "Differencing QCOW2 image"
+msgstr ""
+
 msgid "(N/A)"
 msgstr "(Bez)"
 
@@ -6502,4 +6505,7 @@ msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Failed to read the parent image."
+msgstr ""
+
+msgid "The parent image of this disk image cannot be read."
 msgstr ""

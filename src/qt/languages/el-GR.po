@@ -2484,6 +2484,9 @@ msgstr "Εικόνα QCOW2"
 msgid "QCOW2 images"
 msgstr "Εικόνες QCOW2"
 
+msgid "Differencing QCOW2 image"
+msgstr ""
+
 msgid "(N/A)"
 msgstr "(Μ/Δ)"
 
@@ -6795,3 +6798,6 @@ msgstr ""
 
 msgid "Failed to read the parent image."
 msgstr "Αποτυχία ανάγνωσης της γονικής εικόνας."
+
+msgid "The parent image of this disk image cannot be read."
+msgstr ""

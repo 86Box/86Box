@@ -2468,6 +2468,9 @@ msgstr "QCOW2-schijfkopie"
 msgid "QCOW2 images"
 msgstr "QCOW2-schijfkopieën"
 
+msgid "Differencing QCOW2 image"
+msgstr ""
+
 msgid "(N/A)"
 msgstr "(N/B)"
 
@@ -6661,9 +6664,6 @@ msgstr "Joystickpoort op 1480h"
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "Sound-BIOS op CC000H (SW4 uit)"
 
-msgid "NEC PC-9801-118"
-msgstr "NEC PC-9801-118"
-
 msgid "PnP assigned"
 msgstr "Toegewezen door PnP"
 
@@ -6743,3 +6743,6 @@ msgstr ""
 
 msgid "Failed to read the parent image."
 msgstr "Kan de bovenliggende schijfkopie niet lezen."
+
+msgid "The parent image of this disk image cannot be read."
+msgstr ""
