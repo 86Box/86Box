@@ -1284,6 +1284,7 @@ extern int             machine_at_td3_init(const machine_t *);
 extern const device_t  m5pe_device;
 #endif
 extern int             machine_at_m5pe_init(const machine_t *);
+extern int             machine_at_p6ndp_init(const machine_t *);
 
 /* m_at_socket7.c */
 /* i430HX */
