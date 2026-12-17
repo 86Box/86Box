@@ -633,6 +633,19 @@ s3_wait_fifo_idle(const s3_t *s3)
     }
 }
 
+/* Status polling must not let emulated time run ahead of work the FIFO thread
+   is still drawing on the host. Unlike s3_wait_fifo_idle(), also wait for the
+   host blitter flag; force_busy is deliberately not part of this wait, since
+   it can mean that the engine is waiting for more CPU pixtrans data. */
+static void
+s3_wait_engine_idle(const s3_t *s3)
+{
+    while (!FIFO_EMPTY || s3->blitter_busy) {
+        wake_fifo_thread(s3);
+        thread_wait_event(s3->fifo_not_full_event, 1);
+    }
+}
+
 static void
 s3_queue(s3_t *s3, const uint32_t addr, const uint32_t val, const uint32_t type)
 {
@@ -6427,36 +6440,57 @@ s3_accel_in(uint16_t port, void *priv)
         case 0x8119:
         case 0x9949:
         case 0x9ae9:
-            temp = 0;
-            s3_log("FIFO=%x, cmd=%d, sy=%d.\n", s3_enable_fifo(s3), s3->accel.cmd >> 13, s3->accel.sy);
-            if (s3_enable_fifo(s3)) {
-                if (!s3->blitter_busy)
-                    wake_fifo_thread(s3);
+            {
+                const int fifo_enabled   = s3_enable_fifo(s3);
+                const int force_busy     = s3->force_busy;
+                const int data_available = s3->data_available;
+                int       fifo_empty     = 1;
+                int       fifo_full      = 0;
+                int       blitter_busy   = 0;
 
-                if (!FIFO_EMPTY)
-                    temp |= 0x02; /* Hardware busy */
-                else
-                    temp |= 0x04; /* FIFO empty */
-
-                if (s3->chip >= S3_VISION964) {
-                    if (FIFO_FULL)
-                        temp |= 0xf8; /*FIFO full*/
-                }
-            } else {
-                /* Synchronous command writes leave no entries in the FIFO,
-                 * even while the engine waits for host transfer data. */
-                temp |= 0x04;
-            }
-            if (s3->force_busy) {
-                temp |= 0x02;
-                s3->force_busy = 0;
-            }
-            if (s3->data_available) {
-                temp |= 0x01;
+                /* These two flags are clear-on-read. Sample and clear them before
+                   waiting so work completed by the FIFO thread during the wait is
+                   left for the next read. */
+                s3->force_busy     = 0;
                 s3->data_available = 0;
+
+                temp = 0;
+                s3_log("FIFO=%x, cmd=%d, sy=%d.\n", fifo_enabled, s3->accel.cmd >> 13, s3->accel.sy);
+                if (fifo_enabled) {
+                    /* Sample one consistent status before waiting. read_idx only
+                       advances after the host draw, and the CPU thread cannot queue
+                       new work while it is blocked below. */
+                    fifo_empty   = FIFO_EMPTY;
+                    fifo_full    = FIFO_FULL;
+                    blitter_busy = s3->blitter_busy;
+
+                    if (!fifo_empty || blitter_busy)
+                        temp |= 0x02; /* Hardware busy */
+                    else
+                        temp |= 0x04; /* FIFO empty */
+
+                    if ((s3->chip >= S3_VISION964) && fifo_full)
+                        temp |= 0xf8; /* FIFO full */
+                } else {
+                    /* Synchronous command writes leave no entries in the FIFO,
+                     * even while the engine waits for host transfer data. */
+                    temp |= 0x04;
+                }
+                if (force_busy)
+                    temp |= 0x02;
+                if (data_available)
+                    temp |= 0x01;
+
+                /* Return the sample above, but do not let emulated time run ahead
+                   while the host retires the work it describes. A later read takes
+                   a fresh sample. A clear busy bit therefore always meant that no
+                   work was pending, while a set bit can be conservative. */
+                if (fifo_enabled && (!fifo_empty || blitter_busy))
+                    s3_wait_engine_idle(s3);
+
+                s3_log("Read port=%04x, val=%02x.\n", port, temp);
+                return temp;
             }
-            s3_log("Read port=%04x, val=%02x.\n", port, temp);
-            return temp;
 
         case 0x9d48:
         case 0x9ee8:

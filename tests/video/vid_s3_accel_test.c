@@ -95,6 +95,7 @@ static uint8_t   vram[VRAM_SIZE];
 static uint8_t   changed[VRAM_SIZE >> 12];
 static monitor_t monitor;
 static int       fifo_waits;
+static int       engine_waits;
 static char      wake_event, not_full_event;
 
 static int           verbose;
@@ -264,8 +265,11 @@ thread_wait_event(event_t *event, int timeout)
     if (event == s3.wake_fifo_thread) {
         if (++fifo_waits > 1)
             s3.fifo_thread_run = 0;
-    } else
+    } else {
+        if (event == s3.fifo_not_full_event)
+            engine_waits++;
         drain(); /* Waiting for room or for the engine to go idle. */
+    }
     return 0;
 }
 
@@ -620,6 +624,102 @@ check_rows(int rows)
     for (int y = 20; y < 20 + rows; y++)
         check((pix(10, y) == color()) && (pix(17, y) == color()), "row %d not filled", y - 20);
     check((pix(10, 20 + rows) == 0) && (pix(18, 20) == 0), "drew outside %dx8", rows);
+}
+
+static int
+busy_status_read(int mmio)
+{
+    return mmio ? s3_accel_read(0xa9ae9, &s3) : s3_accel_in(0x9ae9, &s3);
+}
+
+static void
+busy_command_write(int mmio)
+{
+    if (mmio)
+        mmio_w(0xa9ae8, 0x40b1);
+    else
+        port_w(0x9ae8, 0x40b1);
+}
+
+/* Port and MMIO reads share the same status path. The first read returns the
+   pre-wait busy sample only after the host work has drained; the next read is
+   idle, and the rectangle is complete before either result is used. */
+static void
+test_busy_status_paths(void)
+{
+    if (!s3_enable_fifo(&s3))
+        return;
+
+    for (int mmio = 0; mmio <= 1; mmio++) {
+        int first, second;
+
+        card_setup(cur_chip, cur_bpp);
+        rect_start(10, 20, 8);
+        port_w(0xbee8, 0x0000 | 7);
+        busy_command_write(mmio);
+
+        engine_waits = 0;
+        first        = busy_status_read(mmio);
+        check((first & 0x06) == 0x02, "%s: first status %02X is not the busy sample", mmio ? "MMIO" : "port", first);
+        check((s3.fifo_read_idx == s3.fifo_write_idx) && !s3.blitter_busy, "%s: status read returned before the host draw completed", mmio ? "MMIO" : "port");
+        check(engine_waits > 0, "%s: status read did not wait for the engine", mmio ? "MMIO" : "port");
+        check((pix(10, 20) == color()) && (pix(17, 27) == color()) && (pix(10, 28) == 0),
+              "%s: rectangle is incomplete after the busy read", mmio ? "MMIO" : "port");
+
+        second = busy_status_read(mmio);
+        check((second & 0x06) == 0x04, "%s: second status %02X is not idle", mmio ? "MMIO" : "port", second);
+    }
+}
+
+/* Busy remains set until every queued command has completed, not merely until
+   the first command's estimated time has elapsed. */
+static void
+test_busy_back_to_back(void)
+{
+    int first, second;
+
+    if (!s3_enable_fifo(&s3))
+        return;
+
+    rect_start(10, 20, 8);
+    port_w(0xbee8, 0x0000 | 7);
+    port_w(0x9ae8, 0x40b1);
+    rect_start(30, 40, 8);
+    port_w(0xbee8, 0x0000 | 7);
+    port_w(0x9ae8, 0x40b1);
+
+    engine_waits = 0;
+    first        = s3_accel_in(0x9ae9, &s3);
+    check((first & 0x06) == 0x02, "queued commands: first status %02X is not busy", first);
+    check((s3.fifo_read_idx == s3.fifo_write_idx) && !s3.blitter_busy, "queued commands: status returned before all commands completed");
+    check(engine_waits > 0, "queued commands: no engine wait");
+    check((pix(10, 20) == color()) && (pix(17, 27) == color()) && (pix(30, 40) == color()) && (pix(37, 47) == color()) && (pix(10, 28) == 0) && (pix(30, 48) == 0),
+          "queued commands: one or both rectangles are incomplete");
+
+    second = s3_accel_in(0x9ae9, &s3);
+    check((second & 0x06) == 0x04, "queued commands: second status %02X is not idle", second);
+}
+
+/* force_busy and data_available are sampled and cleared on the read. They do
+   not make the CPU wait for more pixtrans data that only the guest can supply. */
+static void
+test_busy_clear_on_read(void)
+{
+    int first, second;
+
+    if (!s3_enable_fifo(&s3))
+        return;
+
+    s3.force_busy     = 1;
+    s3.data_available = 1;
+    engine_waits      = 0;
+    first             = s3_accel_in(0x9ae9, &s3);
+    check((first & 0x07) == 0x07, "clear-on-read flags: first status %02X lost a flag", first);
+    check(!s3.force_busy && !s3.data_available, "clear-on-read flags were not cleared");
+    check(engine_waits == 0, "clear-on-read flags caused an engine wait");
+
+    second = s3_accel_in(0x9ae9, &s3);
+    check((second & 0x07) == 0x04, "clear-on-read flags: second status %02X retained a flag", second);
 }
 
 /* MULTIFUNC_CNTL (BEE8h) index 0 is MIN_AXIS_PCNT, the rectangle height - 1: 86C928 p. 10-15,
@@ -3037,6 +3137,9 @@ main(int argc, char **argv)
     run("dac_lock", test_dac_lock, C_ALL);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bee8_port", test_bee8_port, C_ALL);
+    run("busy_status_paths", test_busy_status_paths, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("busy_back_to_back", test_busy_back_to_back, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("busy_clear_on_read", test_busy_clear_on_read, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("bee8_mmio32", test_bee8_mmio32,
         C_928 | C_928PCI | C_864 | C_868 | C_964 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("packed_mmio", test_packed_mmio, C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
