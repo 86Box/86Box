@@ -151,6 +151,8 @@ enum {
 #define MACH64_FLAG_GD      (1 << 23) /* The Rage Pro's AGP 1x-only BGA package, PCI ID GD (4744h) */
 #define MACH64_FLAG_RAGEXL  (1 << 24) /* Rage XL, the Rage Pro core with the LT Pro's PLL and LCD registers */
 #define MACH64_FLAG_RAGELT  (1 << 25) /* Rage LT Pro, the mobile Rage Pro: LCD registers, shadow and second CRTC, power management */
+#define MACH64_FLAG_INTJMP  (1 << 27) /* the board has a jumper for the PCI interrupt */
+#define MACH64_PCI_IOCONFIG 0x40      // "User Defined Configuration"
 #define MACH64_PCI_IOCONFIG 0x40        // "User Defined Configuration"
 
 /* The Rage LT Pro card's PLL reference, a 29.498928 MHz crystal (as
@@ -187,6 +189,7 @@ typedef struct mach64_t {
 
     uint8_t pci_slot;
     uint8_t irq_state;
+    int int_disabled; /* PCI INTA# jumpered off: no interrupt pin */
     int     isa_irq;        /* ISA/VLB interrupt jumper; 0 = not fitted */
     int     isa_8bit;       /* ISA card in an 8-bit slot: byte cycles only */
     int     isa_irq_raised;

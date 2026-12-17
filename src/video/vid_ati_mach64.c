@@ -993,6 +993,8 @@ mach64_update_irqs(mach64_t *mach64)
     pending = !!((mach64->crtc_int_cntl & (crtc_en << 1)) || (mach64->bus_cntl & (bus_en << 1)));
 
     if (mach64->pci) {
+        if (mach64->int_disabled)
+            return;
         if (pending)
             pci_set_irq(mach64->pci_slot, PCI_INTA, &mach64->irq_state);
         else
@@ -3753,7 +3755,7 @@ mach64_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case PCI_REG_INT_LINE:
             return mach64->int_line;
         case PCI_REG_INT_PIN:
-            return PCI_INTA;
+            return mach64->int_disabled ? 0x00 : PCI_INTA;
         case MACH64_PCI_IOCONFIG:
             if (mach64->type >= MACH64_GTB)
                 return mach64->pci_regs[MACH64_PCI_IOCONFIG];
@@ -4311,6 +4313,8 @@ mach64gtb_init(const device_t *info)
         mach64->pci_id         = (info->local & MACH64_FLAG_PQFP) ? 0x4750 :
                                  (info->local & MACH64_FLAG_GD) ? 0x4744 : 0x4742;
         mach64->config_chip_id = 0x5c000000 | mach64->pci_id;
+        if (info->local & MACH64_FLAG_INTJMP)
+            mach64->int_disabled = !device_get_config_int("interrupt");
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4);
         else
@@ -5324,6 +5328,59 @@ static const device_config_t mach64ragepro_onboard_config[] = {
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
+/* The Acer V70MA's Rage Pro Turbo: 2 MB, upgradable to 4 MB, and a "VGA
+   Interrupt" jumper (JP1), disabled by default (V70MA System Board User's
+   Guide, table 1). */
+static const device_config_t mach64ragepro_v70ma_config[] = {
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "interrupt",
+        .description    = "VGA Interrupt",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled", .value = 0 },
+            { .description = "Enabled",  .value = 1 },
+            { .description = ""                     }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "render_threads",
+        .description    = "Render threads",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1", .value = 1 },
+            { .description = "2", .value = 2 },
+            { .description = "4", .value = 4 },
+            { .description = ""              }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
 static const device_config_t mach64gtb_onboard_config[] = {
     {
         .name           = "memory",
@@ -5725,6 +5782,20 @@ const device_t mach64ragepro_onboard_device = {
     .speed_changed = mach64_speed_changed,
     .force_redraw  = mach64_force_redraw,
     .config        = mach64ragepro_onboard_config
+};
+
+const device_t mach64ragepro_v70ma_device = {
+    .name          = "ATI Rage Pro Turbo AGP (On-Board, Acer V70MA)",
+    .internal_name = "mach64_ragepro_v70ma",
+    .flags         = DEVICE_AGP,
+    .local         = MACH64_GTB | MACH64_FLAG_RAGEPRO | MACH64_FLAG_ONBOARD | MACH64_FLAG_INTJMP,
+    .init          = mach64gtb_init,
+    .close         = mach64_close,
+    .reset         = mach64_reset,
+    .available     = NULL,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = mach64ragepro_v70ma_config
 };
 
 /* The 3D Rage Pro (AGP 1x, on-board): the GD part (4744h), the OEM
