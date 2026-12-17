@@ -2965,7 +2965,8 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 #define OVL(n)   svga->vram[(src + (n)) & svga->vram_mask]
 #define OVL16(n) (OVL(n) | (OVL((n) + 1) << 8))
 
-/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying. */
+/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying (the 16-bit
+   RGB formats keep their stored value there for the key bit). */
 #define YUV_RAW(i, y, u, v) kyuv[i] = ((uint32_t) (y) << 16) | ((uint32_t) (u) << 8) | (uint32_t) (v)
 
 /* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
@@ -3047,38 +3048,40 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         }                                                 \
     } while (0)
 
-#define DECODE_RGB555()                                                      \
-    do {                                                                     \
-        int c;                                                               \
-                                                                             \
-        for (c = 0; c < 4; c++) {                                            \
-            uint16_t dat;                                                    \
-                                                                             \
-            dat = OVL16(0);                                                  \
-            src += 2;                                                        \
-                                                                             \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
-            g[x_write + c] = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
-            b[x_write + c] = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
-        }                                                                    \
-        x_write = (x_write + 4) & 7;                                         \
+#define DECODE_RGB555()                                                         \
+    do {                                                                        \
+        int c;                                                                  \
+                                                                                \
+        for (c = 0; c < 4; c++) {                                               \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = OVL16(0);                                                     \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
+            b[x_write + c]    = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
     } while (0)
 
-#define DECODE_RGB565()                                                      \
-    do {                                                                     \
-        int c;                                                               \
-                                                                             \
-        for (c = 0; c < 4; c++) {                                            \
-            uint16_t dat;                                                    \
-                                                                             \
-            dat = OVL16(0);                                                  \
-            src += 2;                                                        \
-                                                                             \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
-            g[x_write + c] = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
-            b[x_write + c] = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
-        }                                                                    \
-        x_write = (x_write + 4) & 7;                                         \
+#define DECODE_RGB565()                                                         \
+    do {                                                                        \
+        int c;                                                                  \
+                                                                                \
+        for (c = 0; c < 4; c++) {                                               \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = OVL16(0);                                                     \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
+            b[x_write + c]    = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
     } while (0)
 
 #define DECODE_RGB888()              \
@@ -3155,6 +3158,12 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     if (y > 2048)
         return true;
     if (!(s3->streams.chroma_ctrl & (1 << 28))) {
+        /* Key disabled: the K bit of a KRGB-16 pixel decides, 0 shows the secondary stream. The chip takes the top bit of
+           an RGB-16 pixel (red) or of an 8 bpp index the same way (as measured on a Trio64V+). */
+        if ((svga->render == svga_render_15bpp_highres) || (svga->render == svga_render_16bpp_highres))
+            return !(svga->vram[(base_addr + (stride * y) + x * 2 + 1) & svga->vram_mask] & 0x80);
+        if (svga->render == svga_render_8bpp_highres)
+            return !(svga->vram[(base_addr + (stride * y) + x) & svga->vram_mask] & 0x80);
         return true;
     }
 
@@ -3254,16 +3263,27 @@ s3_trio64v_blend(uint32_t pri, uint32_t sec, int kp, int ks)
 
 /* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
    bytes lie within MM8184 and MM8194 (inclusive, the precision field is not used), an RGB pixel when it equals the
-   colour in MM8184 in the bits the precision field selects. */
+   colour in MM8184 in the bits the precision field selects.
+   With the key disabled (MM8184 bit 28 = 0) the K bit of a KRGB-16 pixel decides: 0 shows the primary stream. The chip
+   takes bit 15 of the stored 16 bits also in the other 16-bit formats (as measured on a Trio64V+): the top bit of red in
+   RGB-16, and of U/Cb for the first and V/Cr for the second pixel of a 4:2:2 pair (i = source pixel). */
 static bool
-s3_trio64v_sec_key(const s3_t *s3, uint32_t sec, uint32_t yuv)
+s3_trio64v_sec_key(const s3_t *s3, uint32_t sec, uint32_t yuv, int i)
 {
     const uint32_t lo   = s3->streams.chroma_ctrl;
     const uint32_t hi   = s3->streams.chroma_upper_bound;
     const int      sdif = s3->streams.sdif;
 
-    if (!s3->color_key_enabled || !(lo & (1 << 28)))
+    if (!s3->color_key_enabled)
         return false;
+
+    if (!(lo & (1 << 28))) {
+        if ((sdif == 3) || (sdif == 5))
+            return !(yuv & 0x8000);
+        if ((sdif == 1) || (sdif == 2))
+            return !(yuv & ((i & 1) ? 0x0080 : 0x8000));
+        return false;
+    }
 
     if ((sdif == 1) || (sdif == 2) || (sdif == 4)) {
         for (int sh = 0; sh < 24; sh += 8) {
@@ -3437,7 +3457,7 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
                     line[pos] = s3_trio64v_blend(line[pos], sec, kp, ks);
                     break;
                 case 0b110: /* Key on the secondary stream: on a match the primary stream pixel stays */
-                    if (!s3_trio64v_sec_key(s3, sec, s3->ovl_key[i]))
+                    if (!s3_trio64v_sec_key(s3, sec, s3->ovl_key[i], i))
                         line[pos] = sec;
                     break;
                 case 0b101: /* Colour key on the primary stream */
