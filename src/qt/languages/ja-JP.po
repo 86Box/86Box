@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-13 06:59+0000\n"
+"PO-Revision-Date: 2026-12-17 04:50+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ja_JP\n"
 "X-Source-Language: en_US\n"
 
@@ -937,13 +937,11 @@ msgstr "ファームウェアバージョン"
 msgid "DSP Version"
 msgstr "DSP バージョン"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "新規(&N)…"
+msgstr "新規(&A)…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "既定(&E)…"
+msgstr "既存のディスクを追加(&E)…"
 
 msgid "&Add…"
 msgstr ""
@@ -1403,7 +1401,7 @@ msgstr "既定値"
 
 msgid "%n wait state(s)"
 msgid_plural "%n wait states"
-msgstr[0] "%1つのウェイト ステート"
+msgstr[0] "%nウェイトステート"
 
 msgid "Type"
 msgstr "タイプ"
@@ -2298,7 +2296,7 @@ msgid "Add New Hard Disk"
 msgstr "新規のディスクを追加"
 
 msgid "Add Existing Hard Disk"
-msgstr "既定のディスクを追加"
+msgstr "既存のハードディスクを追加"
 
 msgid "HDI disk images cannot be larger than 4 GB."
 msgstr "HDIディスクイメージは4GBを超えることはできません。"
@@ -2591,10 +2589,10 @@ msgid "Device"
 msgstr "デバイス"
 
 msgid "%1 (X axis)"
-msgstr "1（X軸）"
+msgstr "%1（X軸）"
 
 msgid "%1 (Y axis)"
-msgstr "1（Y軸）"
+msgstr "%1（Y軸）"
 
 msgid "No devices."
 msgstr ""
@@ -3599,10 +3597,10 @@ msgid "Apply overscan deltas"
 msgstr "オーバースキャンデルタを適用する"
 
 msgid "Mono Interlaced"
-msgstr "モノラルインターレース"
+msgstr "モノクロ (インターレース)"
 
 msgid "Mono Non-Interlaced"
-msgstr "モノラルノンインターレース"
+msgstr "モノクロ (ノンインターレース)"
 
 msgid "Color Interlaced"
 msgstr "カラーインターレース"
@@ -3899,7 +3897,7 @@ msgid "Add"
 msgstr "追加"
 
 msgid "Move up"
-msgstr "昇進する"
+msgstr "上に移動する"
 
 msgid "Move down"
 msgstr "下に移動する"

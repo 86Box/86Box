@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 17:45+0000\n"
+"PO-Revision-Date: 2026-12-17 04:50+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: zh_CN\n"
 "X-Source-Language: en_US\n"
 
@@ -231,7 +231,7 @@ msgid "Video file:"
 msgstr "视频文件:"
 
 msgid "Stream URL:"
-msgstr "推流 URL 链接:"
+msgstr "流媒体 URL:"
 
 msgid "TV stations:"
 msgstr "虚拟电视台:"
@@ -314,7 +314,7 @@ msgid "%1 and %2 are on the same frequency. Give each station its own frequency.
 msgstr "%1 和 %2 使用了相同的频率，请为各虚拟电视台分配不同的频率。"
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr "虚拟电视台 %1 没有可广播的节目，请选择要广播的文件、网络推流或图片。"
+msgstr "虚拟电视台 %1 没有可广播的节目，请选择要广播的文件、网络流媒体或图片。"
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr "%1 上的测试图案可选择为一个 #RRGGBB 格式的颜色，不选则显示彩条测试图。"
@@ -817,7 +817,7 @@ msgid "Audio file"
 msgstr "音频文件"
 
 msgid "Network stream"
-msgstr "网络推流"
+msgstr "网络流媒体"
 
 msgid "Video input audio"
 msgstr "视频输入的音频"
@@ -829,7 +829,7 @@ msgid "Audio or video file"
 msgstr "音频或视频文件"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr "推流 URL (http://、https://、rtp:// 等)"
+msgstr "流媒体 URL (http://、https://、rtp:// 等)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr "显示设置中所选视频输入的音频"
@@ -844,7 +844,7 @@ msgid "Two stations are on %1 MHz. Give each station its own frequency."
 msgstr "%1 上已有虚拟电台。请分配至其他频率。"
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr "%1 MHz 上的虚拟电台没有可播放的文件或网络推流。"
+msgstr "%1 MHz 上的虚拟电台没有可播放的文件或网络流媒体。"
 
 msgid "FM radio stations:"
 msgstr "FM 广播电台:"
@@ -948,7 +948,7 @@ msgid "DSP Version"
 msgstr "DSP 版本"
 
 msgid "&Add new…"
-msgstr "新建(&N)…"
+msgstr "新建(&A)…"
 
 msgid "Add &existing…"
 msgstr "现有(&E)…"
@@ -1353,7 +1353,7 @@ msgid "&Remove CompactFlash card"
 msgstr "移除 CF 卡(&R)"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr "无法将 %1 用作 CF 卡映像。"
+msgstr "无法将 %1 用作 CF 卡镜像。"
 
 msgid "PCMCIA"
 msgstr "PCMCIA"
@@ -1797,7 +1797,7 @@ msgid "PC-98 key positions"
 msgstr "PC-98 键位"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr "US ANSI 符号 (PC-98 键位图)"
+msgstr "US ANSI 符号 (PC-98 键位映射)"
 
 msgid "US ANSI symbols (Plamo Linux)"
 msgstr "US ANSI 符号 (Plamo Linux)"
@@ -6530,9 +6530,8 @@ msgstr "INT1 (IRQ 5)"
 msgid "Enable MIDI interrupt (SW10 off)"
 msgstr "启用 MIDI 中断 (关闭 SW10)"
 
-#, fuzzy
 msgid "Joystick port at 1480h"
-msgstr "端口 1480h 上的控制器"
+msgstr "启用操纵杆端口 (1480h)"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "CC000H 地址上的 Sound BIOS (关闭 SW4)"
