@@ -19,6 +19,7 @@ add_library(print OBJECT
     png.c
     prt_cpmap.c
     prt_escp.c
+    prt_escpj.c
     prt_kanji.c
     prt_pr201.c
     prt_text.c
