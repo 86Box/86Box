@@ -64,11 +64,13 @@ mouse_type = trackpoint
 class Machine:
     """One held tp380d process and its automation socket."""
 
-    def __init__(self):
+    def __init__(self, *, fn_keys=False):
         os.makedirs(WORK, exist_ok=True)
         self.dir = tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
         with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
             f.write(CONFIG)
+            if fn_keys:
+                f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
         sock = os.path.join(self.dir, "control.sock")
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SDL_AUDIODRIVER="dummy")
         self.proc = subprocess.Popen(
@@ -458,6 +460,57 @@ class Pc87338(MachineCase):
         self.wr(0x02, 0x40)
         self.wr(0x43, 0x01)
         self.assertEqual(self.rd(0x43), 0x00)
+
+
+@needs_machine
+class ThinkPadFn(unittest.TestCase):
+    """Exercise the embedded controller without a guest disk or an APM driver."""
+
+    def setUp(self):
+        self.m = Machine(fn_keys=True)
+        self.addCleanup(self.m.close)
+        # Let POST initialize the keyboard. Disable SRBTN# SMIs so the BIOS
+        # cannot consume events while we inspect the EC mailbox.
+        self.m.req("step 500")
+        self.m.cfg_w(1, 0xC2, 0)
+        self.m.cfg_w(1, 0x92, 0x15E0, 2)
+        self.m.cfg_w(1, 0x9A, 15)
+        self.m.cfg_w(1, 0x90, 1)
+
+    def test_screen_off(self):
+        m = self.m
+        m.req("key down 347 61")  # Left Win + F3
+        m.req("step 10")
+        self.assertEqual(m.inb(0x15E8), 0x81)
+        self.assertEqual(m.inb(0x15E9), 0x32)
+        m.req("key down 61")      # Host repeat
+        m.req("key up 61")
+        m.req("key down 1")       # Esc while Fn is still held
+        m.req("key up 1 347")
+        m.req("step 10")
+        self.assertEqual(m.inb(0x15E8), 0)
+        m.req("key down 1")
+        m.req("key up 1")
+        m.req("step 10")
+        self.assertEqual(m.inb(0x15E9), 0x20)
+
+    def test_suspend_wake(self):
+        m = self.m
+        m.req("key down 347 62")  # Left Win + F4
+        m.req("step 10")
+        self.assertEqual(m.inb(0x15E9), 0x33)
+        m.cfg_w(1, 0xCC, 0xFA)    # Suspend to DRAM as the SMM handler does
+        m.req("step 10")
+        m.req("key up 62 347")
+        m.req("key down 1")
+        m.req("key up 1")
+        m.req("step 10")
+        # PCI reset on resume clears this scratch marker in PCSC enable.
+        self.assertEqual(m.cfg(1, 0x90), 1)
+        m.req("key down 348")     # Right Win alone
+        m.req("key up 348")
+        m.req("step 10")
+        self.assertNotEqual(m.cfg(1, 0x90), 1)
 
 
 if __name__ == "__main__":
