@@ -1801,21 +1801,15 @@ d86f_read_sector_id(void *priv, const int side, const int match)
     dev->id_find.bits_obtained++;
 }
 
-uint8_t
-d86f_get_data(void *priv, const int base)
+static uint8_t
+d86f_get_data(fdd_drive_t *drv, const uint32_t pos)
 {
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    d86f_t *    dev  = (d86f_t *) drv->d86f_priv;
-    int     data;
-    int     byte_count;
+    d86f_t        *dev = (d86f_t *) drv->d86f_priv;
+    const uint32_t len = d86f_get_data_len(drv);
+    int            data;
 
-    if (d86f_use_turbo(drv, dev))
-        byte_count = dev->turbo_pos;
-    else
-        byte_count = dev->data_find.bytes_obtained;
-
-    if (byte_count < (d86f_get_data_len(drv) + base)) {
-        data = drv->ctrl->getdata(drv->ctrl_priv, byte_count == (d86f_get_data_len(drv) + base - 1));
+    if (pos < len) {
+        data = drv->ctrl->getdata(drv->ctrl_priv, pos == len - 1);
         if ((data & DMA_OVER) || (data == -1)) {
             dev->dma_over++;
             if (data == -1)
@@ -1887,7 +1881,7 @@ d86f_read_sector_data(void *priv, const int side)
                 }
                 if (dev->state == STATE_11_SCAN_DATA) {
                     /* Scan/compare command. */
-                    const int recv_data = d86f_get_data(drv, 0);
+                    const int recv_data = d86f_get_data(drv, dev->data_find.bytes_obtained);
                     fdd_scan_byte(&drv->xfer, recv_data, data);
                 } else {
                     if (dev->data_find.bytes_obtained < d86f_get_data_len(drv)) {
@@ -1939,7 +1933,7 @@ d86f_write_sector_data(void *priv, const int side, const int mfm, const uint16_t
         if (!n)
             crc16_calc(dev->crc_table, decodefm(drv, am), &dev->calc_crc);
         else if (n <= len) {
-            dev->current_byte[side] = d86f_get_data(drv, 1);
+            dev->current_byte[side] = d86f_get_data(drv, n - 1);
             if (!drv->ctrl->get_diswr(drv->ctrl_priv))
                 drv->d86f_handler.write_data(drv, side, n - 1, dev->current_byte[side]);
             crc16_calc(dev->crc_table, dev->current_byte[side], &dev->calc_crc);
@@ -2418,7 +2412,7 @@ d86f_turbo_read(void *priv, const int side)
 
     if (dev->state == STATE_11_SCAN_DATA) {
         /* Scan/compare command. */
-        const int recv_data = d86f_get_data(drv, 0);
+        const int recv_data = d86f_get_data(drv, dev->turbo_pos);
         fdd_scan_byte(&drv->xfer, recv_data, dat);
     } else if (dev->state != STATE_16_VERIFY_DATA) {
         /* DTL limits the transfer to the host, not the sector CRC check. */
@@ -2459,7 +2453,7 @@ d86f_turbo_write(void *priv, const int side)
     d86f_t *     dev = (d86f_t *) drv->d86f_priv;
     uint8_t      dat = 0;
 
-    dat = d86f_get_data(drv, 0);
+    dat = d86f_get_data(drv, dev->turbo_pos);
     drv->d86f_handler.write_data(drv, side, dev->turbo_pos, dat);
 
     dev->turbo_pos++;
