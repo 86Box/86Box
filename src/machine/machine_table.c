@@ -24130,7 +24130,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
-        .flags     = MACHINE_SCSI | MACHINE_APM | MACHINE_ECC,
+        .flags     = MACHINE_SCSI | MACHINE_APM,
         .ram       = {
             .min  = 2048,
             .max  = 1048576,
@@ -24155,7 +24155,7 @@ const machine_t machines[] = {
         .snd_device               = NULL,
         .net_device               = NULL,
         .scsi_device              = &aic7880_pci_device,
-        .aliases                  = { "Advanced Integration Research P6NDP", "" }
+        .aliases                  = { "Advanced Integration Research P6NDP", "AIR P6-NDP", "TMC P6NPD", "" }
     },	
     /* The base board has a Holtek HT6542B with AMIKey-2 ('H') KBC firmware. */
     {
