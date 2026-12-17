@@ -1,7 +1,8 @@
 /*
  * Reference copy for the SVGA core tests: do not edit, and do not keep it in
  * step with the source. It holds the address decode and the memory
- * access functions, verbatim.
+ * access functions, verbatim but for one later fix: svga_write_common()
+ * returns early when no plane in use is selected.
  *
  * Source: src/video/vid_svga.c
  * Commit: ccdb2274ab547edfbcde5c5982e13c475c10510e
@@ -149,6 +150,14 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
         count = 8;
     else
         writemask2 &= ((svga->adv_flags & FLAG_EXT_WRITE) && (svga->adv_flags & FLAG_ADDR_BY8)) ? 0xf0 : 0x0f;
+
+    /* No plane in use is selected: nothing to write, and the zero counts
+       below are undefined for an empty mask. */
+    if (!writemask2) {
+        if ((svga->writemode >= 4) && svga->ven_write)
+            svga->ven_write(svga, val, addr);
+        return;
+    }
 
 #if __has_builtin(__builtin_clzg) && __has_builtin(__builtin_ctzg)
     i = ((svga->adv_flags & FLAG_EXT_WRITE) && (svga->adv_flags & FLAG_ADDR_BY8)) ? __builtin_clzg(writemask2) : __builtin_ctzg(writemask2);

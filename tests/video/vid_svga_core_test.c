@@ -489,7 +489,6 @@ random_memory_state(svga_t *svga)
     };
     static uint32_t (*const translators[3])(uint32_t addr, void *priv) = { translate_identity, translate_boundary, translate_et4000 };
     const int layout = RND(LAYOUTS);
-    uint8_t   planes;
 
     wild = 4 << RND(3);
 
@@ -538,14 +537,6 @@ random_memory_state(svga_t *svga)
     /* Cards keep 4 bits in writemask; the 8-plane modes use seqregs[2]. */
     svga->writemask  = (svga->adv_flags & FLAG_LATCH8) ? RND8() : RND(16);
     svga->seqregs[2] = RND8();
-
-    /* In write modes 0-3 the reference has undefined behaviour when the
-       mask is not 0 but has no bit among the planes in use: it counts the
-       zeros of 0, and may then write past the end of its latch copy. No
-       result can be expected from it there. */
-    planes = ((svga->adv_flags & FLAG_ADDR_BY8) && (svga->adv_flags & FLAG_EXT_WRITE)) ? 0xf0 : 0x0f;
-    if (!(svga->adv_flags & FLAG_LATCH8) && !(svga->seqregs[2] & planes))
-        svga->seqregs[2] = ONE_IN(2) ? 0x00 : (0x11 << RND(4));
 
     svga->write_bank                    = usually(0, RND(svga->vram_max >> 16) << 16);
     svga->read_bank                     = usually(0, RND(svga->vram_max >> 16) << 16);
@@ -631,6 +622,49 @@ static int
 calls_differ(void)
 {
     return (calls[REF].n != calls[CUR].n) || memcmp(calls[REF].calls, calls[CUR].calls, calls[REF].n * sizeof(call_t));
+}
+
+/* With 8-byte addressing and 4-byte latches, the plane mask can be non-zero
+   and still select none of the planes in use. Such a write changes nothing.
+   It used to count the zeros of an empty mask and run off the end of an
+   array on the stack. */
+static int
+run_empty_mask(void)
+{
+    svga_t *svga = &card[CUR];
+
+    fill_vram();
+    rng = case_seed(0);
+    random_memory_state(svga);
+    svga->miscout           = 0x23;
+    svga->gdcreg[6]         = 0x05;
+    svga->vram_max          = 1 << 18;
+    svga->vram_mask         = svga->vram_max - 1;
+    svga->decode_mask       = 0x7fffff;
+    svga->translate_address = NULL;
+    svga->write_bank        = 0;
+    svga->fast              = 0;
+
+    for (int ext = 0; ext < 2; ext++) {
+        svga->adv_flags  = FLAG_ADDR_BY8 | (ext ? FLAG_EXT_WRITE : 0);
+        svga->seqregs[2] = ext ? 0x0f : 0xf0;
+        for (int mode = 0; mode < 4; mode++) {
+            for (int rop = 0; rop < 0x20; rop += 0x08) {
+                svga->writemode = mode;
+                svga->gdcreg[1] = 0x0f;
+                svga->gdcreg[3] = rop;
+                svga->gdcreg[8] = 0x3c;
+                for (uint32_t addr = 0xa0000; addr < 0xa0040; addr++)
+                    svga_write(addr, 0xa5, svga);
+                if ((svga->gdcreg[8] != 0x3c) || memcmp(vram[REF], vram[CUR], MAX_VRAM + SPARE_VRAM)) {
+                    printf("FAIL a write with no plane selected changed something (mode %d, operation %02x, ext_write %d)\n", mode, rop, ext);
+                    return 1;
+                }
+            }
+        }
+    }
+    printf("ok   writes with no plane selected\n");
+    return 0;
 }
 
 static int
@@ -805,8 +839,11 @@ main(int argc, char **argv)
 
     if (do_render)
         failed += run_renderers();
-    if (do_memory)
+    if (do_memory) {
+        /* First, as it leaves the two cards in different states. */
+        failed += run_empty_mask();
         failed += run_memory();
+    }
 
     printf("%s\n", failed ? "FAILED" : "All SVGA core checks passed.");
     return failed != 0;
