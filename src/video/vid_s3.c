@@ -3276,7 +3276,8 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     const int   vga_bg = s3->streams.vga_bg;
     const int   pri_x  = vga_bg ? 1 : s3->streams.pri_x;
     const int   pri_w  = vga_bg ? (svga->hdisp - 1) : s3->streams.pri_w;
-    int         offset = (s3->streams.sec_x - pri_x) + 1;
+    /* Both start registers hold X + 1 (DB018 MM81F0/MM81F8), so their difference is the screen position. */
+    const int   offset = s3->streams.sec_x - pri_x;
     int         r[8];
     int         g[8];
     int         b[8];
@@ -3289,9 +3290,6 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     int         left;
     int         right;
 
-    if (vga_bg)
-        offset--; /* the VGA display starts at the window's own origin */
-
     /* Draw only within the picture and the target buffer. The window
        registers can change while the overlay is on, and a window that
        starts left of the primary one or ends past the line must not
@@ -3302,7 +3300,7 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     right = (target != NULL) ? MIN(svga->x_add + svga->hdisp + svga->scrollcache, target->w) : 0;
 
     if ((offset + s3->streams.sec_w) > pri_w)
-        x_size = (pri_w - (vga_bg ? offset : s3->streams.sec_x)) + 1;
+        x_size = (pri_w - offset) + 1;
     else
         x_size = s3->streams.sec_w + 1;
 
