@@ -984,63 +984,40 @@ mpiix_shared_reg(int addr)
 }
 
 /* Everything else in the 82371MX's single configuration space: IDETIM,
-   chip selects, power management and SMI control, SMOUT and SHDW. */
+   chip selects, power management and SMI control, SMOUT and SHDW. Registers
+   that are not listed are reserved or read-only [D]. */
 static void
 mpiix_write_reg(piix_t *dev, int addr, uint8_t val)
 {
-    /* Per register range: the bits software can write, and the bits that
-       are cleared by writing a 0 to them [D]. Anything not listed is
-       reserved or read-only. */
-    static const struct {
-        uint8_t first;
-        uint8_t last;
-        uint8_t rw;
-        uint8_t w0c;
-    } ranges[] = {
-        { 0x49, 0x49, 0x7f, 0x00 }, { 0x6c, 0x6c, 0x77, 0x00 }, { 0x6d, 0x6d, 0xf3, 0x00 }, { 0x7e, 0x7e, 0x8c, 0x00 },
-        { 0x7f, 0x7f, 0xe0, 0x00 }, { 0x80, 0x80, 0xff, 0x00 }, { 0x88, 0x9c, 0xff, 0x00 }, { 0x9d, 0x9d, 0x03, 0x00 },
-        { 0xa0, 0xab, 0xff, 0x00 }, { 0xae, 0xae, 0x00, 0xff }, { 0xb0, 0xb1, 0xff, 0x00 },
-        { 0xb2, 0xb2, 0x00, 0xff }, { 0xb4, 0xbf, 0xff, 0x00 }, { 0xc0, 0xc0, 0x07, 0x00 }, { 0xc1, 0xc1, 0x7f, 0x00 },
-        { 0xc2, 0xc2, 0x0e, 0x00 }, { 0xc3, 0xc3, 0xdf, 0x00 }, { 0xc6, 0xc6, 0x00, 0x7f }, { 0xc7, 0xc7, 0x08, 0x06 },
-        { 0xc8, 0xc8, 0x00, 0xfe }, { 0xcc, 0xcc, 0xff, 0x00 }, { 0xcd, 0xcd, 0x01, 0x00 }, { 0xce, 0xce, 0x3f, 0x00 },
-        { 0xd0, 0xd3, 0xff, 0x00 }, { 0xd4, 0xd4, 0x9f, 0x00 }, { 0xd6, 0xda, 0xff, 0x00 }, { 0xe4, 0xea, 0xff, 0x00 },
-        { 0xec, 0xf2, 0xff, 0x00 }
-    };
     uint8_t *regs = dev->regs[0];
     uint8_t  old  = regs[addr];
-    uint8_t  rw   = 0x00;
-    uint8_t  w0c  = 0x00;
-
-    if (addr == 0xe0) {
-        /* SHDW: a write sets which shadow register is read next. */
-        dev->shdw_index = val;
-        return;
-    }
-
-    for (size_t i = 0; i < (sizeof(ranges) / sizeof(ranges[0])); i++) {
-        if ((addr >= ranges[i].first) && (addr <= ranges[i].last)) {
-            rw  = ranges[i].rw;
-            w0c = ranges[i].w0c;
-            break;
-        }
-    }
-
-    if (!(rw | w0c)) {
-        piix_log("MPIIX: write %02X = %02X ignored (reserved or read-only)\n", addr, val);
-        return;
-    }
-
-    regs[addr] = (old & ~rw & ~w0c) | (val & rw) | (old & w0c & val);
 
     switch (addr) {
+        case 0x49:
+            regs[addr] = val & 0x7f;
+            break;
         case 0x6c:
-        case 0x6d:
+            regs[addr] = val & 0x77;
             piix_ide_handlers(dev, 0x01);
             break;
-        case 0x90:
+        case 0x6d:
+            regs[addr] = val & 0xf3;
+            piix_ide_handlers(dev, 0x01);
+            break;
+        case 0x7e:
+            regs[addr] = val & 0x8c;
+            break;
+        case 0x7f:
+            regs[addr] = val & 0xe0;
+            break;
+        case 0x9d:
+            regs[addr] = val & 0x03;
+            break;
+        case 0x90: /* Chip select decode. */
         case 0x92:
         case 0x93:
         case 0x9a:
+            regs[addr] = val;
             {
                 const uint16_t base = regs[0x92] | (regs[0x93] << 8);
                 const uint16_t mask = regs[0x9a] & 0x0f;
@@ -1052,29 +1029,80 @@ mpiix_write_reg(piix_t *dev, int addr, uint8_t val)
             }
             break;
         case 0xc0:
-        case 0xc1:
-            /* An APMC write raises an SMI only with SM_EN, SMI_GATE and APMC_SMI_EN all set [D]. */
+            regs[addr] = val & 0x07;
+            /* An APMC write raises an SMI only with SM_EN, SMI_GATE and APMC_SMI_EN all set. */
             apm_set_do_smi(dev->apm, ((regs[0xc0] & 0x03) == 0x03) && (regs[0xc1] & 0x40));
             break;
+        case 0xc1:
+            regs[addr] = val & 0x7f;
+            apm_set_do_smi(dev->apm, ((regs[0xc0] & 0x03) == 0x03) && (regs[0xc1] & 0x40));
+            break;
+        case 0xc2:
+            regs[addr] = val & 0x0e;
+            break;
+        case 0xc3:
+            regs[addr] = val & 0xdf;
+            if ((val & 0x01) && !(old & 0x01)) {
+                /* Software SMI: delayed by SESMIT, in ms (00h is illegal; use 1). */
+                timer_on_auto(&dev->swsmi_timer, 1000.0 * (regs[0xbc] ? regs[0xbc] : 1));
+            }
+            break;
         case 0xcc:
+            regs[addr] = val;
             /* SUS_REF also sets SUS_STAT, which starts the suspend when a mode
-               (10 = to DRAM, 11 = to disk) is selected [D: 82371MX 3.2.55]. */
+               (10 = to DRAM, 11 = to disk) is selected [82371MX 3.2.55]. */
             if (regs[0xcc] & 0x08)
                 regs[0xcc] |= 0x04;
             if ((regs[0xcc] & 0x04) && !(old & 0x04) && (regs[0xcc] & 0x02))
                 mpiix_suspend(dev);
             break;
-        case 0xc3:
-            if ((val & 0x01) && !(old & 0x01)) {
-                /* Software SMI: delayed by SESMIT, in ms (00h is illegal; use 1) [D]. */
-                timer_on_auto(&dev->swsmi_timer, 1000.0 * (regs[0xbc] ? regs[0xbc] : 1));
-            }
+        case 0xcd:
+            regs[addr] = val & 0x01;
             break;
         case 0xce:
+            regs[addr] = val & 0x3f;
             if (dev->smout_cb)
                 dev->smout_cb(regs[0xce], dev->smout_priv);
             break;
+        case 0xd4:
+            regs[addr] = val & 0x9f;
+            break;
+        case 0xe0: /* SHDW: a write sets which shadow register is read next. */
+            dev->shdw_index = val;
+            break;
+
+        /* Write-0-to-clear status registers. */
+        case 0xae:
+        case 0xb2:
+            regs[addr] &= val;
+            break;
+        case 0xc6:
+            regs[addr] &= (val | 0x80);
+            break;
+        case 0xc7: /* Bit 3 is a plain read/write flag; bits 2:1 are write-0-to-clear. */
+            regs[addr] = (old & val & 0x06) | (val & 0x08);
+            break;
+        case 0xc8:
+            regs[addr] &= (val | 0x01);
+            break;
+
+        /* Fully writable. */
+        case 0x80:
+        case 0x88 ... 0x8f:
+        case 0x91:
+        case 0x94 ... 0x99:
+        case 0x9b ... 0x9c:
+        case 0xa0 ... 0xab:
+        case 0xb0 ... 0xb1:
+        case 0xb4 ... 0xbf:
+        case 0xd0 ... 0xd3:
+        case 0xd6 ... 0xda:
+        case 0xe4 ... 0xea:
+        case 0xec ... 0xf2:
+            regs[addr] = val;
+            break;
         default:
+            piix_log("MPIIX: write %02X = %02X ignored (reserved or read-only)\n", addr, val);
             break;
     }
 }
