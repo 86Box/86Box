@@ -20,6 +20,7 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include PC98_FDC_SOURCE
 #include "../../src/floppy/fdc_common_ctrl.c"
 #include PC98_BOARD_SOURCE
+#include "../../src/device/keyboard_pc98x1.c"
 #ifdef PC98_REAL_DMA
 #    include "../../src/dma.c"
 #endif
@@ -113,6 +114,13 @@ softresetx86(void)
 
 void (*hlt_hook)(void *priv) = NULL;
 void  *hlt_hook_priv         = NULL;
+
+ser_port_t com_ports[SERIAL_MAX];
+
+void
+serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))
+{
+}
 
 /* The board's keyboard repeat: emulated repeat, host clock never consulted. */
 int keyboard_repeat_mode = 0;
@@ -268,8 +276,10 @@ dma_mode(int ch)
 int
 dma_channel_read(int ch)
 {
-    (void) ch;
-    return DMA_NODATA;
+    if (ch != dma_target || !drq[ch] || dma_count >= dma_length)
+        return DMA_NODATA;
+    int data = dma_bytes[dma_count++];
+    return data | (dma_count == dma_length ? DMA_OVER : 0);
 }
 int
 dma_channel_write(int ch, uint16_t val)
@@ -585,7 +595,10 @@ fire(pc_timer_t *t)
 static void
 setup(pc98_mb_t *board, fdc_t *fdc)
 {
+    static pc98_kbd_t keyboard;
     memset(board, 0, sizeof(*board));
+    memset(&keyboard, 0, sizeof(keyboard));
+    board->kbd = &keyboard;
     memset(fdc, 0, sizeof(*fdc));
     memset(drives, 0, sizeof(drives));
     memset(drq, 0, sizeof(drq));
@@ -964,6 +977,8 @@ test_sector_results(uint32_t flags)
     } cases[] = {
         { 0x46, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
         { 0x45, 1, 18, 18, 0, 0, { 0x44, 0x80, 0, 79, 1, 18, 2 } },
+        { 0x49, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
+        { 0xc9, 1, 18, 18, 1, 0, { 0x04, 0, 0, 80, 0, 1, 2 } },
         { 0x09, 0, 18, 18, 0, 0, { 0x40, 0x80, 0, 79, 0, 18, 2 } },
         { 0x46, 0, 18, 18, 1, 0, { 0x00, 0, 0, 80, 0, 1, 2 } },
         { 0xc6, 1, 18, 18, 0, 0, { 0x44, 0x80, 0, 79, 1, 18, 2 } },
@@ -998,6 +1013,32 @@ test_sector_results(uint32_t flags)
             res[j] = fdc_read(0x3f5, &f);
         CHECK(!memcmp(res, cases[i].result, sizeof(res)));
     }
+    /* The H byte is a sector ID. HD is the physical head in byte 1. */
+    const uint8_t mt[] = { 0xc6, 4, 79, 2, 18, 2, 18, 0x1b, 0xff };
+    for (unsigned i = 0; i < sizeof(mt); i++)
+        fdc_write(0x3f5, mt[i], &f);
+    f.tc = 1;
+    fdc_sector_finishread(&f);
+    const uint8_t next[] = { 4, 0, 0, 79, 3, 1, 2 };
+    for (unsigned i = 0; i < sizeof(next); i++)
+        CHECK(fdc_read(0x3f5, &f) == next[i]);
+
+    fdc_cylinder_error(&f, 1, 0);
+    CHECK(f.res[5] == 4 && f.res[6] == ((flags & FDC_FLAG_NEC) ? 2 : 0x12));
+    for (unsigned i = 0; i < 7; i++)
+        fdc_read(0x3f5, &f);
+    fdc_write(0x3f5, 0x56, &f);
+    if (flags & FDC_FLAG_NEC) {
+        fire(&f.timer);
+        CHECK(f.paramstogo == 1 && fdc_read(0x3f5, &f) == 0x80);
+        const uint8_t format[] = { 0x4d, 0, 2, 18, 0x54, 0xf6 };
+        f.dma = 0;
+        for (unsigned i = 0; i < sizeof(format); i++)
+            fdc_write(0x3f5, format[i], &f);
+        CHECK((fdc_read(0x3f4, &f) & 0xf0) == 0x30);
+        timer_disable(&f.timer);
+    } else
+        CHECK(f.ptot == 8 && (fdc_read(0x3f4, &f) & 0xf0) == 0x90);
     fifo_close(f.fifo_p);
 }
 
@@ -1097,11 +1138,56 @@ test_reset_routes(void)
         CHECK(f.stat == 0x80);
         /* The ready changes are pending as the reset ends, and only when a
          * drive is READY (HSFLOP.PDR expects no interrupt otherwise). */
-        CHECK(f.reset_stat == (fdc_pc98_any_ready(&f) ? 4 : 0));
-        if (fdc_pc98_any_ready(&f))
+        CHECK(f.reset_sis_mask == pc98_fdc_ready_lines(&b));
+        if (f.reset_sis_mask)
             CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
         fifo_close(f.fifo_p);
     }
+}
+
+static void
+test_reset_ready_units(void)
+{
+    for (unsigned mask = 0; mask < 4; mask++) {
+        pc98_mb_t b;
+        fdc_t f;
+        setup(&b, &f);
+        select_bank(&b, 1);
+        fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+        fdc_out(0x94, 0x80, &b);
+        for (unsigned unit = 0; unit < 2; unit++) {
+            drives[unit].empty = !(mask & (1u << unit));
+            drives[unit].motoron = 1;
+            drives[unit].ready_spinup = 0;
+        }
+        fdc_out(0x94, 0, &b);
+        const uint8_t sis[] = { 0x08 };
+        uint8_t res[7];
+        for (unsigned unit = 0; unit < 2; unit++) {
+            if (!(mask & (1u << unit)))
+                continue;
+            command(&b, 1, sis, sizeof(sis));
+            CHECK(result(&b, 1, res) == 2 && res[0] == (0xc0 | unit) && !res[1]);
+        }
+        command(&b, 1, sis, sizeof(sis));
+        CHECK(result(&b, 1, res) == 1 && res[0] == 0x80);
+        fifo_close(f.fifo_p);
+    }
+    /* PC adapters tie all READY inputs high. */
+    pc98_mb_t b;
+    fdc_t f;
+    setup(&b, &f);
+    f.flags = FDC_FLAG_AT;
+    fdc_soft_reset(&f);
+    fire(&f.timer);
+    for (unsigned unit = 0; unit < 4; unit++) {
+        fdc_write(0x3f5, 8, &f);
+        CHECK(fdc_read(0x3f5, &f) == (0xc0 | unit));
+        CHECK(fdc_read(0x3f5, &f) == 0);
+    }
+    fdc_write(0x3f5, 8, &f);
+    CHECK(fdc_read(0x3f5, &f) == 0x80);
+    fifo_close(f.fifo_p);
 }
 
 static void
@@ -1126,8 +1212,8 @@ test_reset_across_identities(void)
             CHECK(f.dor & 4);
             CHECK(!timer_is_enabled(&f.timer));
             CHECK(f.dma_ch == (bank ? 3 : 2) && f.irq == (bank ? 10 : 11));
-            CHECK(f.stat == 0x80 && f.reset_stat == (fdc_pc98_any_ready(&f) ? 4 : 0));
-            if (fdc_pc98_any_ready(&f))
+            CHECK(f.stat == 0x80 && f.reset_sis_mask == pc98_fdc_ready_lines(&b));
+            if (f.reset_sis_mask)
                 CHECK(asserted_irqs & (1u << (bank ? 10 : 11)));
             CHECK(!drq[2] && !drq[3]);
             /* Repeat the exact per-port bytes: the physical level, rather
@@ -1341,6 +1427,227 @@ test_pio_write_sector(pc98_mb_t *b, int turbo, int stall)
 }
 
 static void
+run_media_command(pc98_mb_t *b, const uint8_t cmd[9], unsigned limit, uint8_t res[7])
+{
+    dma_target = 2;
+    dma_count  = 0;
+    dma_length = limit;
+    command(b, 1, cmd, 9);
+    for (unsigned i = 0; i < 1000000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+        if (!tick(b))
+            break;
+    CHECK(result(b, 1, res) == 7);
+}
+
+static unsigned formatted_count;
+
+static int
+capture_format(UNUSED(void *priv), int side, const d86f_format_id_t *ids, uint16_t count, uint8_t fill)
+{
+    formatted_count = count;
+    CHECK(side == 0 && fill == 0xf6);
+    for (unsigned i = 0; i < count; i++)
+        CHECK(ids[i][0] == 0 && ids[i][1] == 0 && ids[i][2] == i + 1 && ids[i][3] == 3);
+    return 1;
+}
+
+static void
+test_format_tc(pc98_mb_t *b, int turbo)
+{
+    fdd_drive_t   *drv = &drives[0];
+    d86f_handler_t saved = drv->d86f_handler;
+    const uint8_t format[] = { 0x4d, 0, 3, 3, 0x74, 0xf6 };
+
+    /* Capture IDs independently of what a fixed-geometry IMG can persist. */
+    fdd_set_turbo(drv, turbo);
+    drv->d86f_handler.format_track = capture_format;
+    drv->d86f_handler.write_data   = null_write_data;
+    drv->d86f_handler.writeback    = null_writeback;
+    for (unsigned count = 1; count <= 3; count++) {
+        uint8_t res[7];
+        const uint8_t ids[] = { 0, 0, 1, 3, 0, 0, 2, 3, 0, 0, 3, 3 };
+        memcpy(dma_bytes, ids, sizeof(ids));
+        dma_count = formatted_count = 0;
+        dma_length = 4 * count;
+        dma_target = 2;
+        command(b, 1, format, sizeof(format));
+        for (unsigned i = 0; i < 1000000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+            if (!tick(b))
+                break;
+        CHECK(result(b, 1, res) == 7 && !res[0] && !res[1] && !res[2]);
+        CHECK(dma_count == 4 * count && formatted_count == count);
+    }
+    drv->d86f_handler = saved;
+    fdd_set_turbo(drv, 0);
+    fdd_do_seek(drv, 0);
+}
+
+static uint16_t
+fm_500(UNUSED(void *priv))
+{
+    return 0x20; /* FM, 500 kbps clock, 360 rpm. */
+}
+
+static void
+test_write_mark(pc98_mb_t *b, int mfm)
+{
+    fdd_drive_t  *drv = &drives[0];
+    d86f_handler_t saved = drv->d86f_handler;
+    uint8_t       id[] = { 0, 0, 4, 0 };
+    uint8_t       res[7];
+    uint8_t       data[128] = { 0 };
+    const uint8_t write[] = { mfm ? 0x49 : 0x09, 0, 0, 0, 4, 0, 4, 0x1b, 0xff };
+    const uint8_t read[]  = { mfm ? 0x4c : 0x0c, 0, 0, 0, 4, 0, 4, 0x1b, 0xff };
+
+    if (!mfm)
+        drv->d86f_handler.side_flags = fm_500;
+    uint16_t pos = d86f_prepare_pretrack(drv, 0, 0);
+    d86f_prepare_sector(drv, 0, pos, id, data, 128, mfm ? 22 : 11, 54, mfm ? SECTOR_NO_DATA : 0);
+    /* Bypass the sector cache to verify the encoded field and its CRC. */
+    drv->d86f_handler.read_data = NULL;
+    const unsigned count = mfm ? 17 : 128;
+    for (unsigned i = 0; i < count; i++)
+        dma_bytes[i] = data[i] = i ^ 0x5c;
+    run_media_command(b, write, count, res);
+    /* The writer emits just one splice byte, even for a long GPL. */
+    const uint32_t end_crc = (pos + (mfm ? 62 : 33) + 128) * 16;
+    CHECK(d86f_get_track_pos(drv) == end_crc + 16);
+    CHECK(dma_count == count && !res[0] && !res[1] && !res[2]);
+    memset(dma_bytes, 0, 128);
+    run_media_command(b, read, 128, res);
+    CHECK(dma_count == 128 && !res[0] && !res[1] && !res[2]);
+    CHECK(!memcmp(dma_bytes, data, 128));
+    CHECK(d86f_get_track_pos(drv) == end_crc + 1);
+    drv->d86f_handler = saved;
+    fdd_do_seek(drv, 0);
+}
+
+static void
+test_scan(pc98_mb_t *b, uint8_t *sector, int turbo)
+{
+    static const struct {
+        uint8_t cmd, step, first, second, r, st2;
+        unsigned bytes;
+    } cases[] = {
+        /* Each sector begins with A5h. All other host bytes are masked. */
+        { 0x51, 1, 0xa5, 0,    1, 8, 128 },
+        { 0x59, 1, 0xa6, 0,    1, 0, 128 },
+        { 0x5d, 1, 0xa4, 0,    1, 0, 128 },
+        { 0x59, 2, 0xa4, 0xa5, 3, 8, 256 },
+        { 0x5d, 2, 0xa6, 0xa6, 3, 4, 256 },
+        { 0x51, 1, 0,    0,    3, 4, 384 }
+    };
+    fdd_drive_t *drv  = &drives[0];
+    uint8_t      id[] = { 0, 0, 1, 0 };
+    uint8_t      res[7];
+
+    fdd_set_turbo(drv, turbo);
+    uint16_t pos = d86f_prepare_pretrack(drv, 0, 0);
+    for (id[2] = 1; id[2] <= 3; id[2]++)
+        pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const uint8_t cmd[] = { cases[i].cmd, 0, 0, 0, 1, 0, 3, 0x1b, cases[i].step };
+        memset(dma_bytes, 0xff, sizeof(dma_bytes));
+        dma_bytes[0] = cases[i].first;
+        dma_bytes[128] = dma_bytes[256] = cases[i].second;
+        run_media_command(b, cmd, sizeof(dma_bytes), res);
+        CHECK(dma_count == cases[i].bytes);
+        CHECK(res[0] == 0 && res[1] == 0 && res[2] == cases[i].st2);
+        CHECK(res[5] == cases[i].r && res[6] == 0);
+    }
+    const uint8_t equal[] = { 0x51, 0, 0, 0, 1, 0, 3, 0x1b, 1 };
+    memcpy(dma_bytes, sector, 128);
+    dma_bytes[0x5a] = 0; /* The disk supplies FFh at this offset. */
+    run_media_command(b, equal, 128, res);
+    CHECK(dma_count == 128 && !res[0] && !res[1] && res[2] == 8 && res[5] == 1);
+    run_media_command(b, equal, 17, res);
+    CHECK(dma_count == 17 && !res[0] && !res[1] && res[2] == 8 && res[5] == 1);
+
+    const uint8_t pio[] = { 0x03, 0xef, 3 };
+    const uint8_t dma[] = { 0x03, 0xef, 2 };
+    command(b, 1, pio, sizeof(pio));
+    command(b, 1, equal, sizeof(equal));
+    unsigned sent = 0;
+    for (unsigned i = 0; i < 400000; i++) {
+        const uint8_t msr = fdc_in(0x90, b) & 0xf0;
+        if (msr == 0xd0)
+            break;
+        if (msr == 0xb0)
+            fdc_out(0x92, (sent++ < 128) ? 0 : 0xff, b);
+        if (!tick(b))
+            break;
+    }
+    CHECK(result(b, 1, res) == 7);
+    CHECK(sent == 256 && !res[0] && !res[1] && res[2] == 8 && res[5] == 2);
+    command(b, 1, dma, sizeof(dma));
+    pos = d86f_prepare_pretrack(drv, 0, 0);
+    id[2] = 1;
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, SECTOR_DELETED_DATA);
+    id[2] = 2;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    run_media_command(b, equal, 256, res);
+    CHECK(dma_count == 128 && !res[0] && !res[1] && res[2] == 0x44 && res[5] == 1);
+    /* A skipped data field must not feed its CRC error to SCAN. */
+    pos = d86f_prepare_pretrack(drv, 0, 0);
+    id[2] = 1;
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, SECTOR_DELETED_DATA | SECTOR_CRC_ERROR);
+    id[2] = 2;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    const uint8_t skip[] = { 0x71, 0, 0, 0, 1, 0, 2, 0x1b, 1 };
+    run_media_command(b, skip, 256, res);
+    CHECK(dma_count == 128 && !res[0] && !res[1] && res[2] == 0x48 && res[5] == 2);
+    fdd_set_turbo(drv, 0);
+    fdd_do_seek(drv, 0);
+}
+
+static void
+test_track_ids(pc98_mb_t *b, uint8_t *sector, int turbo)
+{
+    fdd_drive_t  *drv = &drives[0];
+    uint8_t       id[] = { 0xff, 0, 1, 0 };
+    uint8_t       res[7];
+    const uint8_t read[]  = { 0x46, 0, 0, 0, 1, 0, 1, 0x1b, 0xff };
+    const uint8_t track[] = { 0x42, 0, 0, 0, 1, 0, 2, 0x1b, 0xff };
+
+    fdd_set_turbo(drv, turbo);
+    uint16_t pos = d86f_prepare_pretrack(drv, 0, 0);
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    run_media_command(b, read, 128, res);
+    CHECK(!dma_count && res[0] == 0x40 && res[1] == 4 && res[2] == 2);
+    id[0] = 9;
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    run_media_command(b, read, 128, res);
+    CHECK(!dma_count && res[0] == 0x40 && res[1] == 4 && res[2] == 0x12);
+    id[0] = 0;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    run_media_command(b, read, 128, res);
+    CHECK(dma_count == 128 && !res[0] && !res[1] && !res[2]);
+
+    /* READ ID must ignore a damaged header when a valid one follows. */
+    pos = d86f_prepare_pretrack(drv, 0, 0);
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, SECTOR_ID_CRC_ERROR);
+    id[2] = 2;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    const uint8_t read_id[] = { 0x4a, 0 };
+    command(b, 1, read_id, sizeof(read_id));
+    for (unsigned i = 0; i < 400000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+        if (!tick(b))
+            break;
+    CHECK(result(b, 1, res) == 7 && !res[0] && !res[1] && !res[2] && res[5] == 2);
+
+    /* R3 followed by R2: READ TRACK must keep the first ID mismatch. */
+    pos = d86f_prepare_pretrack(drv, 0, 0);
+    id[2] = 3;
+    pos = d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    id[2] = 2;
+    d86f_prepare_sector(drv, 0, pos, id, sector, 128, 22, 54, 0);
+    run_media_command(b, track, 256, res);
+    CHECK(dma_count == 256 && res[1] == 4 && res[2] == 0 && res[5] == 3);
+    fdd_set_turbo(drv, 0);
+    fdd_do_seek(drv, 0);
+}
+
+static void
 test_short_read(pc98_mb_t *b, uint8_t *sector, int turbo)
 {
     /* Replace the in-memory track with two 128-byte sectors. Both use
@@ -1468,9 +1775,14 @@ test_real_media_resets(void)
     read_sector(&b); /* Fresh emulator startup. */
     for (int turbo = 0; turbo < 2; turbo++) {
         test_short_read(&b, sector, turbo);
+        test_scan(&b, sector, turbo);
+        test_track_ids(&b, sector, turbo);
         test_pio_write_sector(&b, turbo, 0);
         test_pio_write_sector(&b, turbo, 1);
+        test_format_tc(&b, turbo);
     }
+    test_write_mark(&b, 0);
+    test_write_mark(&b, 1);
     test_turbo_read_id(&b);
     test_read_id_then_seek_sense(&b);
     /* Retaining a mounted IMG across a motherboard/core reset must not
@@ -1575,7 +1887,7 @@ test_dma_address_gate(void)
 
 /* Bytes the keyboard has queued for the 8251, oldest first. */
 static size_t
-kbd_drain(pc98_mb_t *b, uint8_t *out, size_t max)
+kbd_drain(pc98_kbd_t *b, uint8_t *out, size_t max)
 {
     size_t n = 0;
     while (b->kbd_count && n < max) {
@@ -1591,12 +1903,8 @@ kbd_drain(pc98_mb_t *b, uint8_t *out, size_t max)
 static void
 test_kbd_commands(void)
 {
-    pc98_mb_t b;
-    fdc_t     f;
-    uint8_t   r[8];
-    setup(&b, &f);
-    b.model = PC98_MODEL_BX4;
-    kbd_drain(&b, r, sizeof(r));
+    pc98_kbd_t b = { .is_486 = 1, .is_119 = 1 };
+    uint8_t    r[8];
 
     pc98_kbd_dev_write(NULL, &b, 0x9d); /* ITF F800:4F06: LEDs */
     CHECK(kbd_drain(&b, r, sizeof(r)) == 1 && r[0] == 0xfa);
@@ -1626,11 +1934,10 @@ test_kbd_commands(void)
     pc98_kbd_dev_write(NULL, &b, 0x9f);
     CHECK(kbd_drain(&b, r, sizeof(r)) == 3 && r[1] == 0xa0);
 
-    b.model = PC98_MODEL_VX;
+    b.is_486 = b.is_119 = 0;
     pc98_kbd_dev_write(NULL, &b, 0x9d);
     CHECK(kbd_drain(&b, r, sizeof(r)) == 0);
     free(b.kbd_fifo);
-    fifo_close(f.fifo_p);
 }
 
 /* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
@@ -1716,7 +2023,10 @@ test_bx4_reset_latches(void)
     CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xbd);
     pc98_board_variant = PC98_VARIANT_XE10;
     CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9);
+    com_ports[3].enabled = 1;
     CHECK(pc98_bx4_strap_in(0x63d, &b) == 0xec);
+    com_ports[3].enabled = 0;
+    CHECK(pc98_bx4_strap_in(0x63d, &b) == (0xec & ~PC98_STRAP_CCU2));
     pc98_board_variant = PC98_VARIANT_BX4;
 
     /* 063Fh latches from the measured 6Ch; 063Eh reads FEh. */
@@ -2188,6 +2498,7 @@ main(void)
     test_write_underrun(FDC_FLAG_AT | FDC_FLAG_NSC, 1);
     test_busy_fifo_writes();
     test_reset_routes();
+    test_reset_ready_units();
     test_reset_across_identities();
     test_machine_reset_order();
     test_motor_resync();
