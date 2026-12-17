@@ -668,26 +668,20 @@ prefetch_run(int instr_cycles, int bytes, int modrm, int reads, int reads_l, int
     if (!cpu_cache_int_enabled && !cpu_mca_bus && ((cpu_s->cpu_type == CPU_PENTIUM) || (cpu_s->cpu_type == CPU_PENTIUMMMX))) {
         int len = prefetch_prefixes + bytes;
 
-        if (modrm != -1) {
-            if (ea32) {
-                if ((modrm & 7) == 4) {
-                    len++; /* SIB */
-                    if ((modrm & 0x700) == 0x500)
-                        len += 5;
-                    else if ((modrm & 0xc0) == 0x40)
-                        len += 2;
-                    else if ((modrm & 0xc0) == 0x80)
-                        len += 5;
-                } else if ((modrm & 0xc7) == 0x05)
-                    len += 4;
-                else if ((modrm & 0xc0) == 0x40)
-                    len++;
-                else if ((modrm & 0xc0) == 0x80)
-                    len += 4;
-            } else if ((modrm & 0xc7) == 0x06)
-                len += 2;
-            else if ((modrm & 0xc0) != 0xc0)
-                len += (modrm & 0xc0) >> 6;
+        /* Register operands have no SIB or displacement. For memory
+           operands, only mod 00 gives base 5 its no-base meaning. */
+        if ((modrm != -1) && ((modrm & 0xc0) != 0xc0)) {
+            const int mod = (modrm >> 6) & 3;
+            int       rm  = modrm & 7;
+
+            if (ea32 && (rm == 4)) {
+                len++; /* SIB */
+                rm = (modrm >> 8) & 7;
+            }
+            if (mod == 1)
+                len++;
+            else if ((mod == 2) || (rm == (ea32 ? 5 : 6)))
+                len += ea32 ? 4 : 2;
         }
         prefetch_prefixes = 0;
         prefetch_run_uncached(instr_cycles, len > 0 ? len : 1, reads, reads_l, writes, writes_l);
