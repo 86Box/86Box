@@ -1072,6 +1072,26 @@ load_input_devices(void)
             keyboard_type = KEYBOARD_TYPE_PC_XT;
     }
 
+    /* PC-98 keyboard layout configurations from before the host
+       keyboard mapping moved to the keyboard device section. */
+    if (machine_get_kbd_device(machine) == &keyboard_pc98_device) {
+        const device_t *machine_dev = machine_get_device(machine);
+
+        if (machine_dev != NULL) {
+            const int val = config_get_int((char *) machine_dev->name,
+                                           "host_keyboard_layout", -1);
+
+            if (val >= 0) {
+                if (config_get_string((char *) keyboard_pc98_device.name,
+                                      "host_keyboard_layout", NULL) == NULL)
+                    config_set_int((char *) keyboard_pc98_device.name,
+                                   "host_keyboard_layout", val);
+                config_delete_var((char *) machine_dev->name,
+                                  "host_keyboard_layout");
+            }
+        }
+    }
+
     p = ini_section_get_string(cat, "keyboard_repeat", NULL);
     keyboard_repeat_mode = ((p != NULL) && !strcmp(p, "host")) ? KEYBOARD_REPEAT_HOST : KEYBOARD_REPEAT_EMULATED;
 
