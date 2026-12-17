@@ -1129,6 +1129,17 @@ s3_virge_in(uint16_t addr, void *priv)
     return ret;
 }
 
+/* 2x stretch of the primary stream (MM8180 30-28): 001 replicates the pixels, 010 interpolates them. */
+static bool
+s3_virge_pri_stretch(const virge_t *virge)
+{
+    const int psfc = (virge->streams.pri_ctrl >> 28) & 7;
+
+    return (virge->chip < S3_VIRGEGX2) && ((psfc == 1) || (psfc == 2));
+}
+
+static void s3_virge_render_pri_stretch(svga_t *svga);
+
 static void
 s3_virge_recalctimings(svga_t *svga)
 {
@@ -1393,9 +1404,13 @@ s3_virge_recalctimings(svga_t *svga)
 
             svga->overlay.ena = (compose != 0b001) && (compose != 0b100) && (compose != 0b111);
         } else if (virge->chip >= S3_VIRGEGX2 && svga->overlay.ena) {
-            /* 0x20 = Secondary Stream enabled */
-            /* 0x2000 = Primary Stream enabled */
-            svga->overlay.ena = !!(virge->streams.blend_ctrl & 0x20);
+            /* Drivers hide the secondary stream in window mode with Kp = 8, Ks = 0 (only the primary stream). Both 0 is
+               not described in the book; XFree86 writes it to stop the video. */
+            const int  ks    = (virge->streams.blend_ctrl >> 2) & 0xf;
+            const int  kp    = (virge->streams.blend_ctrl >> 10) & 0xf;
+            const bool keyed = !!(virge->streams.chroma_ctrl & (3 << 29));
+
+            svga->overlay.ena = ks || (kp && (keyed || (kp < 8)));
         }
 
         if (virge->chip >= S3_VIRGEGX2) {
@@ -1440,6 +1455,11 @@ s3_virge_recalctimings(svga_t *svga)
                 case 7: /*XRGB-32 (X.8.8.8)*/
                     svga->render = svga_render_32bpp_highres;
                     break;
+            }
+            if (s3_virge_pri_stretch(virge)) {
+                /* MM81F4 holds the size after the stretch. */
+                svga->render  = s3_virge_render_pri_stretch;
+                svga->linedbl = 1;
             }
             if (virge->streams.pri_off)
                 svga->render = svga_render_blank;
@@ -2909,6 +2929,11 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 break;
             case 0x8184:
                 virge->streams.chroma_ctrl = val;
+                if (virge->chip >= S3_VIRGEGX2) {
+                    /* The keying mode (bits 30-29) also decides whether the secondary stream is shown. */
+                    svga_recalctimings(svga);
+                    svga->fullchange = svga->monitor->mon_changeframecount;
+                }
                 break;
             case 0x8190:
                 virge->streams.sec_ctrl              = val;
@@ -6059,7 +6084,8 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
 
 /* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
    and b[] the high byte (red), as in the RGB decoders. */
-/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying. */
+/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying (the 16-bit
+   RGB formats keep their stored value there for the key bit, XRGB-32 its X byte). */
 #define YUV_RAW(i, y, u, v) kyuv[i] = ((uint32_t) (y) << 16) | ((uint32_t) (u) << 8) | (uint32_t) (v)
 
 #define YUV_PIXEL(i, y, dr, dg, db)     \
@@ -6138,46 +6164,36 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
         }                                                 \
     } while (0)
 
-#define DECODE_RGB555()                   \
-    do {                                  \
-        for (uint8_t c = 0; c < 4; c++) { \
-            uint16_t dat;                 \
-                                          \
-            dat = *(uint16_t *)src;       \
-            src += 2;                     \
-                                          \
-            r[x_write + c] =              \
-                ((dat & 0x001f) << 3) |   \
-                ((dat & 0x001f) >> 2);    \
-            g[x_write + c] =              \
-                ((dat & 0x03e0) >> 2) |   \
-                ((dat & 0x03e0) >> 7);    \
-            b[x_write + c] =              \
-                ((dat & 0x7c00) >> 7) |   \
-                ((dat & 0x7c00) >> 12);   \
-        }                                 \
-        x_write = (x_write + 4) & 7;      \
+#define DECODE_RGB555()                                                         \
+    do {                                                                        \
+        for (uint8_t c = 0; c < 4; c++) {                                       \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = *(uint16_t *) src;                                            \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
+            b[x_write + c]    = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
     } while (0)
 
-#define DECODE_RGB565()                   \
-    do {                                  \
-        for (uint8_t c = 0; c < 4; c++) { \
-            uint16_t dat;                 \
-                                          \
-            dat = *(uint16_t *)src;       \
-            src += 2;                     \
-                                          \
-            r[x_write + c] =              \
-                ((dat & 0x001f) << 3) |   \
-                ((dat & 0x001f) >> 2);    \
-            g[x_write + c] =              \
-                ((dat & 0x07e0) >> 3) |   \
-                ((dat & 0x07e0) >> 9);    \
-            b[x_write + c] =              \
-                ((dat & 0xf800) >> 8) |   \
-                ((dat & 0xf800) >> 13);   \
-        }                                 \
-        x_write = (x_write + 4) & 7;      \
+#define DECODE_RGB565()                                                         \
+    do {                                                                        \
+        for (uint8_t c = 0; c < 4; c++) {                                       \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = *(uint16_t *) src;                                            \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
+            b[x_write + c]    = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
     } while (0)
 
 #define DECODE_RGB888()                   \
@@ -6194,9 +6210,10 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
 #define DECODE_XRGB8888()                 \
     do {                                  \
         for (uint8_t c = 0; c < 4; c++) { \
-            r[x_write + c] = src[0];      \
-            g[x_write + c] = src[1];      \
-            b[x_write + c] = src[2];      \
+            r[x_write + c]    = src[0];   \
+            g[x_write + c]    = src[1];   \
+            b[x_write + c]    = src[2];   \
+            kyuv[x_write + c] = src[3];   \
             src += 4;                     \
         }                                 \
         x_write = (x_write + 4) & 7;      \
@@ -6230,22 +6247,99 @@ s3_virge_hwcursor_draw(svga_t *svga, int displine)
         }                              \
     } while (0)
 
+/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
+static uint32_t
+s3_virge_blend(uint32_t pri, uint32_t sec, int kp, int ks)
+{
+    uint32_t out = 0;
 
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
+
+        out |= (uint32_t) MIN(c, 0xff) << sh;
+    }
+
+    return out;
+}
+
+static uint32_t
+s3_virge_pri_pixel(const virge_t *virge, uint32_t addr)
+{
+    svga_t        *svga = (svga_t *) &virge->svga;
+    const uint32_t mask = svga->vram_display_mask;
+    const uint32_t b0   = svga->vram[addr & mask];
+    const uint32_t b1   = svga->vram[(addr + 1) & mask];
+    const uint32_t b2   = svga->vram[(addr + 2) & mask];
+
+    switch ((virge->streams.pri_ctrl >> 24) & 7) {
+        case 0: /* RGB-8 (CLUT) */
+            return svga->map8[b0 & svga->dac_mask];
+        case 3: /* KRGB-16 (1.5.5.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 15);
+        case 5: /* RGB-16 (5.6.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 16);
+        default: /* RGB-24 (8.8.8), XRGB-32 (X.8.8.8) */
+            return b0 | (b1 << 8) | (b2 << 16);
+    }
+}
+
+/* One line of a primary stream stretched by 2: every stored pixel on two output pixels, or with interpolation the stored
+   pixel and its average with the next one (as measured on a ViRGE/VX). linedbl shows every stored line twice. */
+static void
+s3_virge_render_pri_stretch(svga_t *svga)
+{
+    static const uint8_t bytes[8] = { 1, 1, 1, 2, 1, 2, 3, 4 };
+    const virge_t       *virge    = (const virge_t *) svga->priv;
+    const int            bpp      = bytes[(virge->streams.pri_ctrl >> 24) & 7];
+    const bool           interp   = ((virge->streams.pri_ctrl >> 28) & 7) == 2;
+    const uint32_t       addr     = svga->memaddr;
+    const uint32_t       last     = addr + (((uint32_t) svga->hdisp >> 1) * bpp);
+    const int            y        = svga->displine + svga->y_add;
+    bitmap_t            *target   = svga->monitor->target_buffer;
+    bool                 changed  = !!svga->fullchange;
+    uint32_t            *p;
+    uint32_t             px;
+
+    if ((target == NULL) || (y < 0) || (y >= target->h) || (target->line[y] == NULL))
+        return;
+
+    for (uint32_t page = addr >> 12; page <= (last >> 12); page++)
+        changed |= !!svga->changedvram[page & (svga->vram_display_mask >> 12)];
+    if (!changed)
+        return;
+
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    p  = &target->line[y][svga->x_add];
+    px = s3_virge_pri_pixel(virge, addr);
+    for (int x = 0; (x < svga->hdisp) && ((svga->x_add + x + 1) < target->w); x += 2) {
+        const uint32_t next = s3_virge_pri_pixel(virge, addr + ((x >> 1) + 1) * bpp);
+
+        p[x]     = px;
+        p[x + 1] = interp ? s3_virge_blend(px, next, 4, 4) : px;
+        px       = next;
+    }
+}
+
+/* Colour key or key bit on the primary stream up to the DX/GX: true shows the secondary stream. */
 static bool
 s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
 {
     svga_t* svga = &virge->svga;
     uint8_t comp_r = 0, comp_g = 0, comp_b = 0;
-    uint8_t comp_r_h = 0, comp_g_h = 0, comp_b_h = 0;
     uint8_t r = 0, g = 0, b = 0;
     uint8_t bytes_per_pel = 1;
     uint8_t shift = ((virge->streams.chroma_ctrl >> 24) & 7) ^ 7;
     bool is15bpp = false;
 
     uint32_t base_addr = svga->memaddr_latch << 2;
-    uint32_t stride = (virge->chip < S3_VIRGEGX2) ? virge->streams.pri_stride : (svga->rowoffset << 3);
+    uint32_t stride    = virge->streams.pri_stride;
 
-    bool color_key = false;
+    /* Format as in MM8180 26-24. */
+    const int format = (virge->streams.pri_ctrl >> 24) & 7;
+
     bool alpha_key = false;
 
     if (!virge->color_key_enabled)
@@ -6253,40 +6347,48 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
 
     if (y > 2048)
         return true;
+    if (s3_virge_pri_stretch(virge)) {
+        x >>= 1;
+        y >>= 1;
+    }
 
-    if (virge->chip >= S3_VIRGEGX2 && ((virge->streams.chroma_ctrl >> 29) & 3) == 0)
+    if (!(virge->streams.chroma_ctrl & (1 << 28))) {
+        /* Key disabled: a ViRGE/VX has no key bit on the primary stream and always shows it (measured; DB025 has no
+           KRGB-16). On the others the K bit of a KRGB-16 pixel decides, 0 shows the secondary stream (DB019); the top bit
+           of an RGB-16 pixel or an 8 bpp index works the same way on a Trio64V+. */
+        if (virge->chip == S3_VIRGEVX)
+            return false;
+        if ((format == 3) || (format == 5))
+            return !(svga->vram[(base_addr + (stride * y) + x * 2 + 1) & svga->vram_mask] & 0x80);
+        if (format == 0)
+            return !(svga->vram[(base_addr + (stride * y) + x) & svga->vram_mask] & 0x80);
         return true;
-    else if (!(virge->streams.chroma_ctrl & (1 << 28)))
-        return true;
+    }
 
     comp_r = (virge->streams.chroma_ctrl >> 16) & 0xFF;
     comp_g = (virge->streams.chroma_ctrl >> 8) & 0xFF;
     comp_b = (virge->streams.chroma_ctrl) & 0xFF;
 
-    comp_r_h = (virge->streams.chroma_upper_bound >> 16) & 0xFF;
-    comp_g_h = (virge->streams.chroma_upper_bound >> 8) & 0xFF;
-    comp_b_h = (virge->streams.chroma_upper_bound) & 0xFF;
-
-    if (svga->render == svga_render_32bpp_highres) bytes_per_pel = 4;
-    if (svga->render == svga_render_24bpp_highres) bytes_per_pel = 3;
-    if (svga->render == svga_render_16bpp_highres) bytes_per_pel = 2;
-    if (svga->render == svga_render_15bpp_highres) { bytes_per_pel = 2; is15bpp = true; }
+    if (format == 7)
+        bytes_per_pel = 4;
+    else if (format == 6)
+        bytes_per_pel = 3;
+    else if ((format == 5) || (format == 3)) {
+        bytes_per_pel = 2;
+        is15bpp       = (format == 3);
+    }
 
     if (virge->chip >= S3_VIRGEDX && bytes_per_pel == 1) {
-        // TODO: Is this right for GX2 and later? Windows 2000 sources indicate that this is the format for alpha keying, but it's never used.
-
         /* Note for DX/GX:
             If Bit 28 of Color/Chroma Key Control is 1:
                 Bit 29 = 0: Select color keying
                 Bit 29 = 1: Select alpha keying (lowest 8 bits of register used for compare)
         */
         uint8_t index = virge->streams.chroma_ctrl & 0xFF;
-        alpha_key = (virge->chip < S3_VIRGEGX2) ? (virge->streams.chroma_ctrl & (1 << 29)) : ((virge->streams.chroma_ctrl >> 29) & 3) == 1;
+        alpha_key     = !!(virge->streams.chroma_ctrl & (1 << 29));
 
-        if (alpha_key) {
+        if (alpha_key)
             comp_r = comp_g = comp_b = index;
-            comp_r_h = comp_g_h = comp_b_h = index;
-        }
     }
 
     if (alpha_key) {
@@ -6319,9 +6421,9 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
             }
             case 3: {
                 uint8_t *col = &svga->vram[(base_addr + (stride * y) + x * bytes_per_pel) & svga->vram_mask];
-                r = col[0];
-                g = col[1];
-                b = col[2];
+                b            = col[0];
+                g            = col[1];
+                r            = col[2];
                 break;
             }
             case 4: {
@@ -6339,53 +6441,46 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
         comp_r >>= shift;
         comp_g >>= shift;
         comp_b >>= shift;
-        comp_r_h >>= shift;
-        comp_g_h >>= shift;
-        comp_b_h >>= shift;
 
-        if (virge->chip < S3_VIRGEGX2) {
-            color_key = true;
-        } else {
-            color_key = ((virge->streams.chroma_ctrl >> 29) & 3) == 2;
-        }
-
-        if (color_key) {
-            return !!(r == comp_r && g == comp_g && b == comp_b);
-        } else {
-            return !!(r >= comp_r && r <= comp_r_h && g >= comp_g && g <= comp_g_h && b >= comp_b && b <= comp_b_h);
-        }
+        return (r == comp_r) && (g == comp_g) && (b == comp_b);
     }
 
     return true;
 }
 
-/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
-static uint32_t
-s3_virge_blend(uint32_t pri, uint32_t sec, int kp, int ks)
-{
-    uint32_t out = 0;
-
-    for (int sh = 0; sh < 24; sh += 8) {
-        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
-
-        out |= (uint32_t) MIN(c, 0xff) << sh;
-    }
-
-    return out;
-}
-
 /* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
    bytes lie within MM8184 and MM8194 (inclusive, the precision field is not used), an RGB pixel when it equals the
-   colour in MM8184 in the bits the precision field selects. */
+   colour in MM8184 in the bits the precision field selects.
+   With the key disabled (MM8184 bit 28 = 0) the K bit of a KRGB-16 pixel decides: 0 shows the primary stream (DB019).
+   The other 16-bit formats have the bit in the same place: the top bit of red in RGB-16, of U/Cb for the first and V/Cr
+   for the second pixel of a 4:2:2 pair (as measured on a Trio64V+). A ViRGE/VX takes the bit from fewer pixels: pixel 0
+   of 4 for the even ones and pixel 2 for the odd ones, and from XRGB-32 the top bit of green of the first pixel of a pair
+   (measured; DB025 has no KRGB-16). i = source pixel, ns = source pixels decoded. */
 static int
-s3_virge_sec_key(const virge_t *virge, uint32_t sec, uint32_t yuv)
+s3_virge_sec_key(const virge_t *virge, uint32_t sec, int i, int ns)
 {
+    const uint32_t yuv  = virge->ovl_key[i];
     const uint32_t lo   = virge->streams.chroma_ctrl;
     const uint32_t hi   = virge->streams.chroma_upper_bound;
     const int      sdif = virge->streams.sdif;
 
-    if (!virge->color_key_enabled || !(lo & (1 << 28)))
+    if (!virge->color_key_enabled)
         return 0;
+
+    if (!(lo & (1 << 28))) {
+        if (virge->chip == S3_VIRGEVX) {
+            if ((sdif == 1) || (sdif == 2) || (sdif == 3) || (sdif == 5))
+                return !(virge->ovl_key[MIN((i & ~3) + ((i & 1) << 1), ns - 1)] & 0x8000);
+            if (sdif == 7)
+                return !(virge->ovl_pix[i & ~1] & 0x8000);
+        } else {
+            if ((sdif == 3) || (sdif == 5))
+                return !(yuv & 0x8000);
+            if ((sdif == 1) || (sdif == 2))
+                return !(yuv & ((i & 1) ? 0x0080 : 0x8000));
+        }
+        return 0;
+    }
 
     if ((sdif == 1) || (sdif == 2) || (sdif == 4)) {
         for (int sh = 0; sh < 24; sh += 8) {
@@ -6401,6 +6496,89 @@ s3_virge_sec_key(const virge_t *virge, uint32_t sec, uint32_t yuv)
     const uint32_t mask  = ((0xffu >> shift) << shift) * 0x010101u;
 
     return (sec & mask) == (lo & mask);
+}
+
+/* Stored primary stream pixel at screen position x, y, for keying on the GX2 and later: the index at 8 bpp, else RGB
+   padded with zeros to 8 bits per colour; alpha = K bit (15 bpp) or X byte (32 bpp). */
+static uint32_t
+s3_virge_gx2_pri_pixel(const virge_t *virge, uint32_t x, uint32_t y, uint32_t *alpha)
+{
+    const svga_t  *svga  = &virge->svga;
+    const uint32_t bytes = (svga->bpp + 7) >> 3;
+    const uint32_t addr  = (svga->memaddr_latch << 2) + ((svga->rowoffset << 3) * y) + (x * bytes);
+    uint32_t       dat   = 0;
+
+    for (uint32_t c = 0; c < bytes; c++)
+        dat |= (uint32_t) svga->vram[(addr + c) & svga->vram_mask] << (c << 3);
+
+    *alpha = 0;
+    switch (svga->bpp) {
+        case 15:
+            *alpha = dat >> 15;
+            return ((dat & 0x7c00) << 9) | ((dat & 0x03e0) << 6) | ((dat & 0x001f) << 3);
+        case 16:
+            return ((dat & 0xf800) << 8) | ((dat & 0x07e0) << 5) | ((dat & 0x001f) << 3);
+        case 32:
+            *alpha = dat >> 24;
+            return dat & 0xffffff;
+        default:
+            return dat;
+    }
+}
+
+/* Keying and blending on the GX2 and later (GX2 book 9.3; MM8184 and MM81A0 are laid out differently from the ViRGE).
+   MM8184 30-29 selects window (00b), alpha (01b), colour (10b) or chroma keying (11b), bit 31 the stream the key comes
+   from. Where the key matches, and everywhere in window mode, the streams are blended as (Pp x Kp + Ps x Ks) / 8. Where
+   it doesn't, colour keying shows the keyed stream and alpha keying the other one. yuv = ovl_key of the source pixel. */
+static uint32_t
+s3_virge_gx2_mix(const virge_t *virge, uint32_t pri, uint32_t sec, uint32_t yuv, uint32_t x, uint32_t y)
+{
+    const uint32_t lo       = virge->streams.chroma_ctrl;
+    const uint32_t hi       = virge->streams.chroma_upper_bound;
+    const bool     from_sec = !!(lo & (1u << 31)); /* key from the secondary stream */
+    const int      sdif     = virge->streams.sdif;
+    const int      mode     = (lo >> 29) & 3;
+    uint32_t       alpha    = 0;
+    uint32_t       key;
+
+    if (mode != 0) {
+        if (!virge->color_key_enabled || (y > 2048))
+            return sec;
+
+        if (mode == 3) { /* Chroma: the primary stream where the stored Y, U/Cb and V/Cr lie within MM8184 and MM8194 */
+            for (int sh = 0; sh < 24; sh += 8) {
+                const uint32_t c = (yuv >> sh) & 0xff;
+
+                if ((c < ((lo >> sh) & 0xff)) || (c > ((hi >> sh) & 0xff)))
+                    return sec;
+            }
+            return pri;
+        }
+
+        if (from_sec) {
+            key = sec;
+            if (sdif == 3)
+                alpha = (yuv >> 15) & 1;
+            else if (sdif == 7)
+                alpha = yuv;
+        } else
+            key = s3_virge_gx2_pri_pixel(virge, x, y, &alpha);
+
+        if (mode == 1) { /* Alpha: K bit against bit 0, X byte against bits 7-0 */
+            const bool k1 = from_sec ? (sdif == 3) : (virge->svga.bpp == 15);
+
+            if (alpha != (lo & (k1 ? 0x01 : 0xff)))
+                return from_sec ? pri : sec;
+        } else {
+            const int      shift = ((lo >> 24) & 7) ^ 7;
+            const uint32_t mask  = ((0xffu >> shift) << shift) * 0x010101u;
+
+            if ((key & mask) != (lo & mask))
+                return from_sec ? sec : pri;
+        }
+    }
+
+    return s3_virge_blend(pri, sec, (virge->streams.blend_ctrl >> 10) & 0xf, (virge->streams.blend_ctrl >> 2) & 0xf);
 }
 
 /* Decodes the secondary stream pixels of one line: pix[i] (RGB) and key[i] (stored YUV bytes) for source pixel i, and
@@ -6603,8 +6781,7 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
             }
 
             if (virge->chip >= S3_VIRGEGX2) {
-                if (s3_virge_colorkey(virge, offset + x, displine - svga->y_add))
-                    *p = sec;
+                *p = s3_virge_gx2_mix(virge, *p, sec, virge->ovl_key[i], offset + x, displine - svga->y_add);
             } else
                 switch (mode) {
                     case 0b010: /* Dissolve: the 3-bit weight 8 - Kp is 0 for Kp = 0 (black on a ViRGE/VX) */
@@ -6614,7 +6791,7 @@ s3_virge_overlay_draw(svga_t *svga, int displine)
                         *p = s3_virge_blend(*p, sec, kp, ks);
                         break;
                     case 0b110: /* Key on the secondary stream: on a match the primary stream pixel stays */
-                        if (!s3_virge_sec_key(virge, sec, virge->ovl_key[i]))
+                        if (!s3_virge_sec_key(virge, sec, i, ns))
                             *p = sec;
                         break;
                     case 0b101: /* Colour key on the primary stream */
