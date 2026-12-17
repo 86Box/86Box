@@ -1559,61 +1559,74 @@ neomagic_force_redraw(void *priv)
     dev->svga.fullchange = dev->svga.monitor->mon_changeframecount;
 }
 
+#define NEOMAGIC_CONFIG_COMMON \
+    { .name           = "bios", \
+     .description    = "BIOS", \
+     .type           = CONFIG_BIOS, \
+     .default_string = "380d", \
+     .bios           = { \
+          { .name          = "ThinkPad 380D 1.14 VBIOS", \
+                      .internal_name = "380d", \
+                      .bios_type     = BIOS_NORMAL, \
+                      .files_no      = 1, \
+                      .size          = 0xa000, \
+                      .files         = { NM2093_380D_ROM } }, \
+          { .name          = "Panasonic CF-M31 VBIOS", \
+                      .internal_name = "cfm31", \
+                      .bios_type     = BIOS_NORMAL, \
+                      .files_no      = 1, \
+                      .size          = 0xa000, \
+                      .files         = { NM2093_CFM31_ROM } }, \
+          { .files_no = 0 } } }, \
+    /* \
+     * Panel ID straps; the names are those in the IBM VBIOS panel table. The \
+     * default is the ID measured on the ThinkPad 380D. \
+     */ \
+    { \
+        .name           = "panel", \
+        .description    = "Panel ID", \
+        .type           = CONFIG_SELECTION, \
+        .default_string = NULL, \
+        .default_int    = 6, \
+        .file_filter    = NULL, \
+        .spinner        = { 0 }, \
+        .selection      = { \
+            { .description = "0: 36-bit XGA TFT",         .value = 0 }, \
+            { .description = "1: XGA DSTN",               .value = 1 }, \
+            { .description = "2: Color 18-bit SVGA TFT",  .value = 2 }, \
+            { .description = "3: SVGA DSTN 120/170Hz",    .value = 3 }, \
+            { .description = "4: Color 16-bit VGA DSTN",  .value = 4 }, \
+            { .description = "5: Color 18-bit VGA TFT",   .value = 5 }, \
+            { .description = "6: Color 18-bit SVGA TFT",  .value = 6 }, \
+            { .description = "7: Color 16-bit SVGA DSTN", .value = 7 }, \
+            { .description = "" } \
+        }, \
+        .bios           = { { 0 } } \
+    },
+
+#define NEOMAGIC_DDC_CONFIG(DEF) \
+    { \
+        .name           = "ddc_monitor", \
+        .description    = "External monitor answers DDC", \
+        .type           = CONFIG_BINARY, \
+        .default_string = NULL, \
+        .default_int    = DEF, \
+        .file_filter    = NULL, \
+        .spinner        = { 0 }, \
+        .selection      = { { 0 } }, \
+        .bios           = { { 0 } } \
+    },
+
 static const device_config_t neomagic_config[] = {
-    { .name           = "bios",
-     .description    = "BIOS",
-     .type           = CONFIG_BIOS,
-     .default_string = "380d",
-     .bios           = {
-          { .name          = "ThinkPad 380D 1.14 VBIOS",
-                      .internal_name = "380d",
-                      .bios_type     = BIOS_NORMAL,
-                      .files_no      = 1,
-                      .size          = 0xa000,
-                      .files         = { NM2093_380D_ROM } },
-          { .name          = "Panasonic CF-M31 VBIOS",
-                      .internal_name = "cfm31",
-                      .bios_type     = BIOS_NORMAL,
-                      .files_no      = 1,
-                      .size          = 0xa000,
-                      .files         = { NM2093_CFM31_ROM } },
-          { .files_no = 0 } } },
-    /*
-     * Panel ID straps; the names are those in the IBM VBIOS panel table. The
-     * default is the ID measured on the ThinkPad 380D.
-     */
-    {
-        .name           = "panel",
-        .description    = "Panel ID",
-        .type           = CONFIG_SELECTION,
-        .default_string = NULL,
-        .default_int    = 6,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "0: 36-bit XGA TFT",         .value = 0 },
-            { .description = "1: XGA DSTN",               .value = 1 },
-            { .description = "2: Color 18-bit SVGA TFT",  .value = 2 },
-            { .description = "3: SVGA DSTN 120/170Hz",    .value = 3 },
-            { .description = "4: Color 16-bit VGA DSTN",  .value = 4 },
-            { .description = "5: Color 18-bit VGA TFT",   .value = 5 },
-            { .description = "6: Color 18-bit SVGA TFT",  .value = 6 },
-            { .description = "7: Color 16-bit SVGA DSTN", .value = 7 },
-            { .description = "" }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "ddc_monitor",
-        .description    = "External monitor answers DDC",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    NEOMAGIC_CONFIG_COMMON
+    NEOMAGIC_DDC_CONFIG(1)
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+/* The on-board chip sits in a laptop: no external monitor unless the user attaches one. */
+static const device_config_t neomagic_onboard_config[] = {
+    NEOMAGIC_CONFIG_COMMON
+    NEOMAGIC_DDC_CONFIG(0)
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -1646,5 +1659,5 @@ const device_t neomagic_nm2093_onboard_device = {
     .reset         = neomagic_reset,
     .speed_changed = neomagic_speed_changed,
     .force_redraw  = neomagic_force_redraw,
-    .config        = neomagic_config
+    .config        = neomagic_onboard_config
 };
