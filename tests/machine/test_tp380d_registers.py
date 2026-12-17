@@ -64,11 +64,11 @@ mouse_type = trackpoint
 class Machine:
     """One held tp380d process and its automation socket."""
 
-    def __init__(self, *, fn_keys=False):
+    def __init__(self, *, fn_keys=False, mouse="trackpoint"):
         os.makedirs(WORK, exist_ok=True)
         self.dir = tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
         with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
-            f.write(CONFIG)
+            f.write(CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse))
             if fn_keys:
                 f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
         sock = os.path.join(self.dir, "control.sock")
@@ -511,6 +511,92 @@ class ThinkPadFn(unittest.TestCase):
         m.req("key up 348")
         m.req("step 10")
         self.assertNotEqual(m.cfg(1, 0x90), 1)
+
+
+@needs_machine
+class TrackPointLine(unittest.TestCase):
+    """TW1: the TrackPoint shares the AUX channel with the selected mouse.
+
+    The BIOS connects it with MPIIX SMOUT (CEh) bit 1 and clears the bit when
+    the saved ThinkPad Features setting disables it [B: E000:3BA6]. Measured on
+    the 380D: connected, E1h answers FA 01 06, E2h 7Fh answers FA FA AA 00 and the
+    wheel sequence leaves the ID at 00; disconnected, the channel is a plain
+    mouse that rejects E1h/E2h [M: private/380d-caps/tpmouse-setup{1,3}.txt].
+    The controller is driven 100 ms after power-on, before the BIOS has started
+    talking to it, with both IRQs masked so nothing else consumes the replies.
+    """
+
+    @staticmethod
+    def put(m, port, value):
+        m.outb(port, value)
+        m.req("step 2")  # the controller needs time to take each byte
+
+    def start(self, mouse):
+        m = Machine(mouse=mouse)
+        self.addCleanup(m.close)
+        m.req("step 100")
+        while m.inb(0x64) & 1:
+            m.inb(0x60)
+        self.put(m, 0x64, 0xA8)  # enable the AUX port
+        self.put(m, 0x64, 0x60)
+        self.put(m, 0x60, 0x44)  # no IRQ1/IRQ12, both clocks on
+        return m
+
+    def aux(self, m, *cmd):
+        """Send each byte to the mouse, collecting every reply byte."""
+        out = []
+        for c in cmd:
+            self.put(m, 0x64, 0xD4)
+            self.put(m, 0x60, c)
+            m.req("step 10")
+            while m.inb(0x64) & 1:
+                out.append(m.inb(0x60))
+                m.req("step 2")
+        return out
+
+    def test_connected_answers_trackpoint_commands(self):
+        for mouse in ("trackpoint", "ps2"):
+            with self.subTest(mouse=mouse):
+                m = self.start(mouse)
+                self.assertEqual(self.aux(m, 0xE1), [0xFA, 0x01, 0x06])
+                self.assertEqual(self.aux(m, 0xE2, 0x7F), [0xFA, 0xFA, 0xAA, 0x00])
+                self.assertEqual(self.aux(m, 0xE2, 0x80, 0x4A), [0xFA, 0xFA, 0xFA, 0x00])
+
+    def test_trackpoint_has_no_wheel_id(self):
+        m = self.start("trackpoint")
+        self.aux(m, 0xF3, 0xC8, 0xF3, 0x64, 0xF3, 0x50)
+        self.assertEqual(self.aux(m, 0xF2), [0xFA, 0x00])
+
+    def test_disconnected_is_a_plain_mouse(self):
+        for mouse in ("trackpoint", "ps2"):
+            with self.subTest(mouse=mouse):
+                m = self.start(mouse)
+                m.cfg_w(1, 0xCE, 0x3D)  # bit 1 clear
+                self.assertEqual(self.aux(m, 0xE1), [0xFE])
+                self.assertEqual(self.aux(m, 0xE2), [0xFE])
+                self.assertEqual(self.aux(m, 0xF2), [0xFA, 0x00])
+                m.cfg_w(1, 0xCE, 0x3F)  # reconnect
+                self.assertEqual(self.aux(m, 0xE1), [0xFA, 0x01, 0x06])
+
+    def packets(self, m):
+        self.assertEqual(self.aux(m, 0xF4), [0xFA])
+        m.req("mouse 5 0 0")
+        m.req("step 50")
+        out = []
+        while m.inb(0x64) & 1:
+            out.append(m.inb(0x60))
+            m.req("step 2")
+        return out
+
+    def test_selected_mouse_drives_the_cursor_only_while_connected(self):
+        m = self.start("trackpoint")
+        pkt = self.packets(m)
+        self.assertEqual(len(pkt) % 3, 0)
+        self.assertGreaterEqual(len(pkt), 3)
+        self.assertGreater(pkt[1], 0)  # scaled by the mouse resolution
+        m = self.start("trackpoint")
+        m.cfg_w(1, 0xCE, 0x3D)  # the selected TrackPoint is now disconnected
+        self.assertEqual(self.packets(m), [])
 
 
 if __name__ == "__main__":
