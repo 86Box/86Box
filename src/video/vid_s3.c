@@ -3447,18 +3447,14 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
         }
     }
 
-    if (vga_bg && (s3->streams.vga_line_rep > 1)) {
-        const int line = displine - svga->y_add - svga->overlay_latch.y;
-
-        if (((line + 1) % s3->streams.vga_line_rep) != 0)
-            return; /* the VGA row goes on */
-    }
-
-    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. */
+    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. Over a VGA
+       mode background a source line lasts until the end of a VGA row: a step on another scan line of the row is lost
+       (as measured on a Trio64V+ in mode 13h). */
     svga->overlay_latch.v_acc += 2 * s3->streams.k1_vert_scale;
     if (svga->overlay_latch.v_acc >= 0) {
         svga->overlay_latch.v_acc += 2 * (s3->streams.k2_vert_scale - s3->streams.k1_vert_scale);
-        svga->overlay_latch.addr += s3->streams.sec_stride;
+        if (!vga_bg || (((displine - svga->y_add + 1) % s3->streams.vga_line_rep) == 0))
+            svga->overlay_latch.addr += s3->streams.sec_stride;
     }
 }
 
@@ -5862,9 +5858,9 @@ s3_trio64v_recalctimings(svga_t *svga)
     s3->streams.vga_bg = ((svga->crtc[0x67] & 0x0c) == 0x04);
     if (s3->streams.vga_bg) {
         /* The VGA display is the primary stream: the window coordinates
-           count from its first pixel and line (1, 1), and a secondary line
-           lasts as long as a VGA row, so the double scan of modes 13h and
-           the like repeats it. */
+           count from its first pixel and line (1, 1), and the next secondary
+           line only starts with a VGA row, so the double scan of modes 13h
+           and the like repeats it. */
         s3->streams.vga_line_rep = ((svga->crtc[9] & 0x80) ? 2 : 1) *
                                    ((svga->gdcreg[6] & 1) ? ((svga->crtc[9] & 0x1f) + 1) : 1);
 
