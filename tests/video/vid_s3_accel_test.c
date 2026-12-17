@@ -1143,6 +1143,22 @@ test_pc98_melco_wsn_v(void)
         pc98_wsn_v_f1_writew(0xf103d4, 0x0059, &s3);
         pc98_wsn_v_f1_writew(0xf103d4, 0x405a, &s3);
 
+        /* The Windows 95 driver ends odd-byte monochrome rows with a byte at PIX_TRANS. */
+        port_w(0xbae8, 0x0027);
+        port_w(0xb6e8, 0x0007);
+        color_w(0xa6e8, color());
+        color_w(0xa2e8, 0);
+        port_w(0xbee8, 0xa080);
+        xfer_start(24, CMD_XFER | CMD_PX_MD | 0x200);
+        for (int y = 0; y < XH; y++) {
+            pc98_wsn_v_f1_writew(0xf1e2e8, 0x0080 >> y, &s3);
+            pc98_wsn_v_f1_writeb(0xf1e2e8, 0x01 << y, &s3);
+        }
+        for (int y = 0; y < XH; y++)
+            for (int x = 0; x <= 24; x++)
+                check(pix(XX + x, XY + y) == ((x == y || x == 23 - y) ? color() : 0),
+                      "WSN-V%d: mixed word/byte PIX_TRANS at (%d, %d)", is_v4 ? 4 : 2, x, y);
+
         /* Program 53E2h VRAM bank = 0x80 (bank 0) and MMIO bank = 0x15 (0xA8000). */
         pc98_wsn_v_port_out(0x53e3, 0xff, &s3);
         pc98_wsn_v_port_out(0x53e2, 0x80, &s3);
