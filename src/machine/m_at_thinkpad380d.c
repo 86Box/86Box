@@ -47,6 +47,7 @@
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/plat.h>
 #include <86box/mem.h>
 #include <86box/io.h>
 #include <86box/rom.h>
@@ -91,6 +92,16 @@ tp380d_log(const char *fmt, ...)
 #define TP380D_EC_EVENT  0x80 /* With OBF: the byte is an event code, not a reply [B]. */
 #define TP380D_EC_ACK    0xfa
 #define TP380D_EC_SMBUS  0x4f
+/*
+   Power off. Win98's Shut Down sends APM 5307 with state 3 (off), and the SMM's answer is
+   three controller commands: 21h (14h, 80h), 40h and 4Ah. That 21h write is also sent for
+   standby, and the reads of 40h and 4Ah never occur in a boot, a Win98 session or a standby
+   [E: command trace of each]; only the off request issues 4Ah. I take it to be the one that
+   cuts the supply, as an APM laptop powers itself off at this point [I], but which of the
+   three does it is not known [I]. Without it Windows ends in its own `jmp $`, never reaching
+   its "safe to turn off" screen, because it expects APM to do the job.
+ */
+#define TP380D_EC_POWER_OFF 0x4a
 #define TP380D_EC_MAXLEN 32 /* Longest SMBus transfer accepted here [I]. */
 
 /*
@@ -341,6 +352,12 @@ tp380d_ec_write_cmd(tp380d_ec_t *ec, uint8_t val)
     if (val == TP380D_EC_SMBUS) {
         ec->cmd = val;
         tp380d_ec_push(ec, TP380D_EC_ACK);
+        return;
+    }
+
+    if ((val == TP380D_EC_POWER_OFF) && in_smm) {
+        tp380d_log("TP380D EC: power off request\n");
+        plat_power_off();
         return;
     }
 
