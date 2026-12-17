@@ -150,6 +150,9 @@ prints the state it happened in.
 and the slow-path memory accesses, the frozen copy next to the current code.
 It measures performance and is not a correctness test.
 
+`rgb528_tests` does the same for the renderers of the IBM RGB528 RAMDAC, on
+random formats, port widths and swaps; `--benchmark` times them instead.
+
 # S3 911/924 display
 
 Build `s3_display_tests` with `BUILD_TESTING=ON`, then run

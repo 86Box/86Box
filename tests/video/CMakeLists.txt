@@ -219,6 +219,24 @@ if(BUILD_TESTING)
     add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
     set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
 
+    # The renderers of the IBM RGB528, in the same way. Includes its source.
+    add_executable(rgb528_tests
+        vid_ramdac_ibm_rgb528_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(rgb528_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(rgb528_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Rgb528 COMMAND rgb528_tests)
+    set_tests_properties(Svga.Rgb528 PROPERTIES TIMEOUT 120)
+
     add_subdirectory(rage128)
 
     add_executable(vid_video_input_tests
