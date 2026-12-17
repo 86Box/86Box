@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 02:29+0000\n"
+"PO-Revision-Date: 2026-12-17 03:52+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6533,55 +6533,59 @@ msgid "Not applicable (machine group)"
 msgstr "不適用 (機器類型)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "稀疏"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "預先配置"
 
 msgid "Preallocate metadata"
-msgstr ""
+msgstr "預先配置中繼資料"
 
 msgid "Version 2"
-msgstr ""
+msgstr "版本 2"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "立即建立映像；僅在資料寫入後佔用磁碟空間。檔案系統需支援稀疏檔案。"
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
-msgstr ""
+msgstr "保留全部磁碟空間但不寫入資料。若檔案系統不支援，映像將以數值零充填。"
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "將映像全部以數值零充填。"
 
 msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
+msgstr "現在配置所有映射表，故未來不需再增加。"
 
 msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr ""
+msgstr "QEMU 版本早於 1.1 版可讀取；但清零的區域將佔用空閶。"
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "找不到父映像"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "選取父映像"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"找不到此 QCOW2 映像的父映像:\n"
+"%1\n"
+"\n"
+"要指定嗎？"
 
 msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "QCOW2 映像需要的父映像為 QCOW2、VHD 或原始格式。"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "父映像不能被變更。"
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2、VHD 及原始格式映像"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "不被支援的父映像"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "QCOW2 差異映像需要一個 QCOW2，VHD 或原生格式的父映像。"
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "讀取父映像失敗。"
