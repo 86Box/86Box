@@ -181,7 +181,9 @@ random_render_state(svga_t *svga, const renderer_t *r)
     wild = 4 << RND(4);
 
     /* Display memory. */
-    mask                    = (1u << (20 + RND(4))) - 1;
+    mask = (1u << (20 + RND(4))) - 1;
+    if (ONE_IN(16))
+        mask = 0x2fffff; /* memory size - 1, of 3 MB: not a plain wrap */
     svga->vram_display_mask = mask;
     svga->vram_mask         = mask;
     svga->vram_max          = mask + 1;
@@ -222,6 +224,8 @@ random_render_state(svga_t *svga, const renderer_t *r)
         svga->memaddr = mask + 1 - 4 * (1 + RND(svga->hdisp + 16));
     else
         svga->memaddr = RND(mask + 1);
+    if ((mask == 0x2fffff) && ONE_IN(2)) /* where this mask folds */
+        svga->memaddr = 0x100000 - 4 * (1 + RND(svga->hdisp + 16));
     svga->memaddr &= mask;
     svga->memaddr &= ~usually(3, 0);
     svga->force_old_addr   = RND(2);

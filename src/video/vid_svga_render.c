@@ -727,6 +727,66 @@ svga_render_2bpp_headland_highres(svga_t *svga)
 
 #include <inttypes.h>
 
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#    error "The SVGA renderers need a little-endian host"
+#endif
+
+/* Shifts the line just drawn left for a negative render_line_offset. */
+static void
+svga_render_line_shift_left(svga_t *svga, int charwidth)
+{
+    uint32_t *orig_line = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    memmove(orig_line, orig_line + (charwidth * -svga->render_line_offset), (svga->hdisp) * 4);
+    memset((orig_line + svga->hdisp) - (charwidth * -svga->render_line_offset), svga->overscan_color, (size_t) charwidth * -svga->render_line_offset * 4);
+}
+
+#ifndef SVGA_NO_FAST_PATHS
+/* The plane mask and blink logic of svga_render_indexed_gfx(), reduced to
+   out = ((in & and_mask) | ((in | or_mask) & blink_on)) ^ invert. */
+typedef struct packed8_mask_t {
+    uint32_t and_mask;
+    uint32_t or_mask;
+    uint32_t blink_on;
+    uint32_t invert;
+} packed8_mask_t;
+
+/* Draws count groups of four consecutive 8bpp pixels. The flags are
+   constants in every call, for the compiler to make a loop of each. */
+static inline void
+svga_render_packed8_span(uint32_t *restrict p, const uint8_t *restrict src, const uint32_t *restrict palette,
+                         int count, uint8_t dac_mask, const packed8_mask_t *mask, const bool doubled, const bool masked)
+{
+    if (!masked) {
+        for (int i = 0; i < (count * 4); i++) {
+            const uint32_t pixel = palette[src[i] & dac_mask];
+
+            if (doubled)
+                p[i * 2] = p[(i * 2) + 1] = pixel;
+            else
+                p[i] = pixel;
+        }
+        return;
+    }
+
+    const packed8_mask_t m = *mask;
+
+    for (int i = 0; i < count; i++) {
+        uint32_t dat;
+
+        memcpy(&dat, &src[i * 4], sizeof(dat));
+        dat = ((dat & m.and_mask) | ((dat | m.or_mask) & m.blink_on)) ^ m.invert;
+
+        for (int j = 0; j < 4; j++) {
+            const uint32_t pixel = palette[(dat >> (j * 8)) & dac_mask];
+
+            if (doubled)
+                *p++ = pixel;
+            *p++ = pixel;
+        }
+    }
+}
+#endif
+
 static void
 svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 {
@@ -822,30 +882,56 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     uint32_t col  = svga->gfx_col;
     uint32_t col2 = svga->gfx_col2;
 
-    /* Packed 256-color VGA loads four consecutive indices per character.
-       With all planes enabled, the nibble shifter reconstructs those same bytes. */
-    if (combine8bits && !highres && shift4bit && svga->force_old_addr &&
-        (svga->crtc[0x17] & 3) == 3 && planemask == 0xffffffffu && !attrblink &&
-        !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel && !svga->render_line_offset) {
-        const uint32_t mask = svga->vram_display_mask;
-        const uint8_t dac_mask = svga->dac_mask;
-        const uint32_t *palette = svga->map8;
-        uint32_t memaddr = svga->memaddr;
-        const int last_x = svga->hdisp + svga->scrollcache;
+#ifndef SVGA_NO_FAST_PATHS
+    /* Packed 8bpp with consecutive addresses: the nibble shifter puts the
+       bytes of display memory back together, so look them up directly. */
+    if (combine8bits && shift4bit && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
+        (loadevery == 1) && (incevery == 1) &&
+        (svga->force_old_addr ? ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)) : !svga->remap_required)) {
+        const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
+        const bool           masked       = (planemask != 0xffffffff) || attrblink;
+        const uint32_t       display_mask = svga->vram_display_mask;
+        const uint32_t       align        = svga->force_old_addr ? ~3u : ~0u;
+        const uint8_t        dac_mask     = svga->dac_mask;
+        const int            last_x       = svga->hdisp + svga->scrollcache;
+        uint32_t             memaddr      = svga->memaddr;
+        int                  count        = (last_x < 0) ? 0 : ((last_x / charwidth) + 1);
 
-        for (x = 0; x <= last_x; x += 8) {
-            const uint8_t *pixels = &svga->vram[(memaddr & ~3u) & mask];
-            p[0] = p[1] = palette[pixels[0] & dac_mask];
-            p[2] = p[3] = palette[pixels[1] & dac_mask];
-            p[4] = p[5] = palette[pixels[2] & dac_mask];
-            p[6] = p[7] = col = palette[pixels[3] & dac_mask];
-            memaddr = (memaddr + 4) & mask;
-            p += 8;
+        while (count > 0) {
+            const uint32_t src  = memaddr & align & display_mask;
+            int            span = 1;
+
+            /* Go on to where the address wraps, if the mask only wraps. */
+            if (!(display_mask & (display_mask + 1))) {
+                const uint32_t left = ((display_mask - src) >> 2) + 1;
+
+                span = (left < (uint32_t) count) ? (int) left : count;
+            }
+
+            if (highres) {
+                if (masked)
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, false, true);
+                else
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, false, false);
+            } else {
+                if (masked)
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, true, true);
+                else
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, true, false);
+            }
+
+            p += span * charwidth;
+            memaddr = (memaddr + ((uint32_t) span * 4)) & display_mask;
+            count -= span;
+            svga->gfx_col = p[-1];
         }
         svga->memaddr = memaddr;
-        svga->gfx_col = col;
+
+        if (svga->render_line_offset < 0)
+            svga_render_line_shift_left(svga, charwidth);
         return;
     }
+#endif
 
     uint32_t incr_counter = 0;
     uint32_t load_counter = 0;
@@ -1029,11 +1115,8 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     svga->gfx_col  = col;
     svga->gfx_col2 = col2;
 
-    if (svga->render_line_offset < 0) {
-        uint32_t *orig_line = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-        memmove(orig_line, orig_line + (charwidth * -svga->render_line_offset), (svga->hdisp) * 4);
-        memset((orig_line + svga->hdisp) - (charwidth * -svga->render_line_offset), svga->overscan_color, (size_t) charwidth * -svga->render_line_offset * 4);
-    }
+    if (svga->render_line_offset < 0)
+        svga_render_line_shift_left(svga, charwidth);
 }
 
 /*
