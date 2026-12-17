@@ -240,7 +240,7 @@ svga_render_text_80(svga_t *svga)
         p    = &svga->monitor->target_buffer->line[(svga->displine + svga->y_add) & 2047][(svga->x_add) & 2047];
         xinc = (svga->seqregs[1] & 1) ? 8 : 9;
 
-        static uint32_t col = 0x00000000;
+        uint32_t col = svga->text_col;
 
         for (int x = 0; x < (svga->hdisp + svga->scrollcache); x += xinc) {
             if (!svga->force_old_addr)
@@ -331,6 +331,7 @@ svga_render_text_80(svga_t *svga)
             p += xinc;
         }
         svga->memaddr &= svga->vram_display_mask;
+        svga->text_col = col;
     }
 }
 
@@ -818,8 +819,8 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
-    static uint32_t col  = 0;
-    static uint32_t col2 = 0;
+    uint32_t col  = svga->gfx_col;
+    uint32_t col2 = svga->gfx_col2;
 
     /* Packed 256-color VGA loads four consecutive indices per character.
        With all planes enabled, the nibble shifter reconstructs those same bytes. */
@@ -842,6 +843,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
             p += 8;
         }
         svga->memaddr = memaddr;
+        svga->gfx_col = col;
         return;
     }
 
@@ -1024,6 +1026,8 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         else
             p += charwidth;
     }
+    svga->gfx_col  = col;
+    svga->gfx_col2 = col2;
 
     if (svga->render_line_offset < 0) {
         uint32_t *orig_line = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];

@@ -118,6 +118,9 @@ card_diff(void)
     want.changedvram = card[REF].changedvram;
     want.map8        = card[REF].map8;
     want.remap_func  = card[REF].remap_func;
+    want.gfx_col     = card[REF].gfx_col;
+    want.gfx_col2    = card[REF].gfx_col2;
+    want.text_col    = card[REF].text_col;
 
     if (!memcmp(&want, &card[REF], sizeof(svga_t)))
         return SAME;

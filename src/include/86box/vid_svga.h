@@ -326,6 +326,11 @@ typedef struct svga_t {
 
     int force_old_addr;
 
+    /* Pixel shifter contents the renderers carry from one line to the next. */
+    uint32_t gfx_col;
+    uint32_t gfx_col2;
+    uint32_t text_col;
+
     int remap_required;
     uint32_t (*remap_func)(struct svga_t *svga, uint32_t in_addr);
 
