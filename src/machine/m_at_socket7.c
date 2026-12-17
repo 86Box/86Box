@@ -1397,7 +1397,7 @@ static const device_config_t pb810_config[] = {
                 .files         = { "roms/machines/pb810/G400125I.BIN", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - UniCORE Upgrade Rel 2.2 (BCM FM530)",
+                .name          = "AwardBIOS v4.51PG - Release 2.2 (BCM FM530, by Unicore Software)",
                 .internal_name = "pb810_unicore22",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
