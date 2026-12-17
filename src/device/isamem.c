@@ -3651,7 +3651,6 @@ static const device_t rampagextv1_device = {
     .config        = rampagextv1_config
 };
 
-#ifdef USE_ISAMEM_RAMPAGE
 static const device_config_t rampageat_config[] = {
   // clang-format off
     {
@@ -3767,7 +3766,6 @@ static const device_t rampageat_device = {
     .force_redraw  = NULL,
     .config        = rampageat_config
 };
-#endif /* USE_ISAMEM_RAMPAGE */
 
 static const device_config_t mplus2_config[] = {
   // clang-format off
@@ -3910,9 +3908,7 @@ static const struct {
     { &rampagextv1_device  },
     { &a6pakprem_device    },
     { &sixpak286_device    },
-#ifdef USE_ISAMEM_RAMPAGE
-    { &rampageat_device     },
-#endif /* USE_ISAMEM_RAMPAGE */
+    { &rampageat_device    },
     { &lotech_ems_device   },
     { &xtmax_ems_device    },
     { &mplus2_device       },
