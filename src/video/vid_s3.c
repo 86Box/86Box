@@ -3138,6 +3138,91 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         }                           \
     } while (0)
 
+/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
+static uint32_t
+s3_trio64v_blend(uint32_t pri, uint32_t sec, int kp, int ks)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
+
+        out |= (uint32_t) MIN(c, 0xff) << sh;
+    }
+
+    return out;
+}
+
+/* 2x stretch of the primary stream (MM8180 30-28): 001 replicates the pixels, 010 interpolates them. */
+static bool
+s3_trio64v_pri_stretch(const s3_t *s3)
+{
+    const int psfc = (s3->streams.pri_ctrl >> 28) & 7;
+
+    return (psfc == 1) || (psfc == 2);
+}
+
+static uint32_t
+s3_trio64v_pri_pixel(const s3_t *s3, uint32_t addr)
+{
+    svga_t        *svga = (svga_t *) &s3->svga;
+    const uint32_t mask = svga->vram_display_mask;
+    const uint32_t b0   = svga->vram[addr & mask];
+    const uint32_t b1   = svga->vram[(addr + 1) & mask];
+    const uint32_t b2   = svga->vram[(addr + 2) & mask];
+
+    switch ((s3->streams.pri_ctrl >> 24) & 7) {
+        case 0: /* RGB-8 (CLUT) */
+            return svga->map8[b0 & svga->dac_mask];
+        case 3: /* KRGB-16 (1.5.5.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 15);
+        case 5: /* RGB-16 (5.6.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 16);
+        default: /* RGB-24 (8.8.8), XRGB-32 (X.8.8.8) */
+            return b0 | (b1 << 8) | (b2 << 16);
+    }
+}
+
+/* One line of a primary stream stretched by 2 (as measured on a Trio64V+): every stored pixel on two output pixels, or
+   with interpolation the stored pixel and its average with the next one. The first stored line is shown once and the
+   others twice; linedbl repeats every line, so the odd output lines take the next one. */
+static void
+s3_trio64v_render_pri_stretch(svga_t *svga)
+{
+    static const uint8_t bytes[8] = { 1, 1, 1, 2, 1, 2, 3, 4 };
+    const s3_t          *s3       = (const s3_t *) svga->priv;
+    const int            bpp      = bytes[(s3->streams.pri_ctrl >> 24) & 7];
+    const bool           interp   = ((s3->streams.pri_ctrl >> 28) & 7) == 2;
+    const uint32_t       addr     = svga->memaddr + ((svga->displine & 1) ? s3->streams.pri_stride : 0);
+    const uint32_t       last     = addr + (((uint32_t) svga->hdisp >> 1) * bpp);
+    const int            y        = svga->displine + svga->y_add;
+    bitmap_t            *target   = svga->monitor->target_buffer;
+    bool                 changed  = !!svga->fullchange;
+    uint32_t            *p;
+    uint32_t             px;
+
+    if ((target == NULL) || (y < 0) || (y >= target->h) || (target->line[y] == NULL))
+        return;
+
+    for (uint32_t page = addr >> 12; page <= (last >> 12); page++)
+        changed |= !!svga->changedvram[page & (svga->vram_display_mask >> 12)];
+    if (!changed)
+        return;
+
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    p  = &target->line[y][svga->x_add];
+    px = s3_trio64v_pri_pixel(s3, addr);
+    for (int x = 0; (x < svga->hdisp) && ((svga->x_add + x + 1) < target->w); x += 2) {
+        const uint32_t next = s3_trio64v_pri_pixel(s3, addr + ((x >> 1) + 1) * bpp);
+
+        p[x]     = px;
+        p[x + 1] = interp ? s3_trio64v_blend(px, next, 4, 4) : px;
+        px       = next;
+    }
+}
 
 static bool
 s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
@@ -3149,20 +3234,25 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     uint8_t shift = ((s3->streams.chroma_ctrl >> 24) & 7) ^ 7;
     bool is15bpp = false;
 
-    uint32_t base_addr = svga->memaddr_latch << 2;
-    uint32_t stride = s3->streams.pri_stride;
+    uint32_t  base_addr = svga->memaddr_latch << 2;
+    uint32_t  stride    = s3->streams.pri_stride;
+    const int format    = (s3->streams.pri_ctrl >> 24) & 7;
 
     if (!s3->color_key_enabled)
         return true;
 
     if (y > 2048)
         return true;
+    if (s3_trio64v_pri_stretch(s3)) {
+        x >>= 1;
+        y = (y + 1) >> 1;
+    }
     if (!(s3->streams.chroma_ctrl & (1 << 28))) {
         /* Key disabled: the K bit of a KRGB-16 pixel decides, 0 shows the secondary stream. The chip takes the top bit of
            an RGB-16 pixel (red) or of an 8 bpp index the same way (as measured on a Trio64V+). */
-        if ((svga->render == svga_render_15bpp_highres) || (svga->render == svga_render_16bpp_highres))
+        if ((format == 3) || (format == 5))
             return !(svga->vram[(base_addr + (stride * y) + x * 2 + 1) & svga->vram_mask] & 0x80);
-        if (svga->render == svga_render_8bpp_highres)
+        if (format == 0)
             return !(svga->vram[(base_addr + (stride * y) + x) & svga->vram_mask] & 0x80);
         return true;
     }
@@ -3171,10 +3261,14 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     comp_g = (s3->streams.chroma_ctrl >> 8) & 0xFF;
     comp_b = (s3->streams.chroma_ctrl) & 0xFF;
 
-    if (svga->render == svga_render_32bpp_highres) bytes_per_pel = 4;
-    if (svga->render == svga_render_24bpp_highres) bytes_per_pel = 3;
-    if (svga->render == svga_render_16bpp_highres) bytes_per_pel = 2;
-    if (svga->render == svga_render_15bpp_highres) { bytes_per_pel = 2; is15bpp = true; }
+    if (format == 7)
+        bytes_per_pel = 4;
+    else if (format == 6)
+        bytes_per_pel = 3;
+    else if ((format == 5) || (format == 3)) {
+        bytes_per_pel = 2;
+        is15bpp       = (format == 3);
+    }
 
     switch (bytes_per_pel) {
         default:
@@ -3244,21 +3338,6 @@ s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
     return ((((pixel >> 16) ^ (key >> 16)) & mask) == 0) &&
            ((((pixel >> 8) ^ (key >> 8)) & mask) == 0) &&
            (((pixel ^ key) & mask) == 0);
-}
-
-/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
-static uint32_t
-s3_trio64v_blend(uint32_t pri, uint32_t sec, int kp, int ks)
-{
-    uint32_t out = 0;
-
-    for (int sh = 0; sh < 24; sh += 8) {
-        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
-
-        out |= (uint32_t) MIN(c, 0xff) << sh;
-    }
-
-    return out;
 }
 
 /* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
@@ -5859,6 +5938,11 @@ s3_trio64v_recalctimings(svga_t *svga)
 
             default:
                 break;
+        }
+        if (s3_trio64v_pri_stretch(s3)) {
+            /* MM81F4 holds the size after the stretch. */
+            svga->render  = s3_trio64v_render_pri_stretch;
+            svga->linedbl = 1;
         }
         svga->vram_display_mask = s3->vram_mask;
     }
