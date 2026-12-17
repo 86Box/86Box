@@ -444,6 +444,74 @@ run_24bpp_remap(void)
     return 0;
 }
 
+/* A card's picture must not depend on what another card draws between its
+   lines. The renderers used to keep the pixel carried over to the next line
+   in statics that all cards shared. */
+static int
+run_two_cards(void)
+{
+    static const struct {
+        const char *name;
+        void (*render)(svga_t *svga);
+    } kinds[2] = {
+        { "svga_render_8bpp_highres", svga_render_8bpp_highres },
+        { "svga_render_text_80",      svga_render_text_80      }
+    };
+    static uint32_t alone[16][ROW_PIXELS];
+    static svga_t   saved[2];
+    int             failed = 0;
+
+    memcpy(saved, card, sizeof(card));
+    for (int k = 0; k < 2; k++) {
+        const renderer_t r    = { kinds[k].name, NULL, NULL };
+        int              same = 1;
+
+        for (int c = 0; c < 2; c++) {
+            rng = case_seed(c);
+            random_render_state(&card[c], &r);
+            card[c].y_add              = 0;
+            card[c].x_add              = 8;
+            card[c].hdisp              = 640;
+            card[c].scrollcache        = 0;
+            card[c].fullchange         = 1;
+            card[c].render_line_offset = 0;
+            card[c].packed_4bpp        = 0;
+            card[c].ati_4color         = 0;
+            card[c].half_pixel         = 1;
+            card[c].attrregs[0x10]     = 0x41;
+            card[c].dac_mask           = 0xff;
+            card[c].plane_mask         = 0x0f;
+        }
+
+        /* First one card on its own, then with the other in between. */
+        for (int pass = 0; pass < 2; pass++) {
+            for (int c = 0; c < 2; c++) {
+                card[c].gfx_col = card[c].gfx_col2 = card[c].text_col = 0;
+                card[c].memaddr = 0x1000;
+            }
+            for (int line = 0; line < 16; line++) {
+                for (int c = 0; c <= pass; c++) {
+                    card[c].displine = line;
+                    card[c].scanline = line;
+                    kinds[k].render(&card[c]);
+                }
+                if (pass == 0)
+                    memcpy(alone[line], bitmap[0].line[line], sizeof(alone[line]));
+                else if (memcmp(alone[line], bitmap[0].line[line], sizeof(alone[line])))
+                    same = 0;
+            }
+        }
+        if (!same) {
+            printf("FAIL %s: another card changes the picture\n", kinds[k].name);
+            failed++;
+        }
+    }
+    memcpy(card, saved, sizeof(card));
+    if (!failed)
+        printf("ok   two cards do not affect each other\n");
+    return failed;
+}
+
 static int
 run_lut(void)
 {
@@ -484,6 +552,7 @@ run_renderers(void)
     }
     if (!only) {
         failed += run_24bpp_remap();
+        failed += run_two_cards();
         failed += run_lut();
     }
 
