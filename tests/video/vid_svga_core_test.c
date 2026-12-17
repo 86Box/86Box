@@ -516,7 +516,7 @@ translate_boundary(uint32_t addr, void *priv)
     return (addr >= boundary) ? 0xffffffff : addr;
 }
 
-/* As get_et4000_addr() with 1 MB; its results can be unaligned. */
+/* As get_et4000_addr() with 1 MB. */
 static uint32_t
 translate_et4000(uint32_t addr, void *priv)
 {
@@ -531,6 +531,15 @@ translate_et4000(uint32_t addr, void *priv)
 
     addr = (addr >> shift) & ((mode & 8) ? 0x3ffff : 0xffff);
     return ((addr << 2) | bank) >> (2 - shift);
+}
+
+/* No card does this; it checks that the planes of an unaligned address are
+   still stored one by one. */
+static uint32_t
+translate_unaligned(uint32_t addr, void *priv)
+{
+    (void) priv;
+    return addr | ((addr >> 4) & 3);
 }
 
 enum { LAYOUT_PLANAR, LAYOUT_CHAIN4, LAYOUT_PACKED, LAYOUT_FB, LAYOUT_CHAIN2, LAYOUT_MIXED, LAYOUTS };
@@ -548,7 +557,7 @@ random_memory_state(svga_t *svga)
         FLAG_LATCH8,
         FLAG_EXT_WRITE
     };
-    static uint32_t (*const translators[3])(uint32_t addr, void *priv) = { translate_identity, translate_boundary, translate_et4000 };
+    static uint32_t (*const translators[4])(uint32_t addr, void *priv) = { translate_identity, translate_boundary, translate_et4000, translate_unaligned };
     const int layout = RND(LAYOUTS);
 
     wild = 4 << RND(3);
@@ -557,7 +566,7 @@ random_memory_state(svga_t *svga)
     svga->vram_max          = 1u << (ONE_IN(4) ? (19 + RND(2)) : 18);
     svga->vram_mask         = (svga->vram_max >> usually(0, 1)) - 1;
     svga->decode_mask       = usually(0x7fffff, (svga->vram_max << RND(2)) - 1);
-    svga->translate_address = ONE_IN(4) ? translators[RND(3)] : NULL;
+    svga->translate_address = ONE_IN(4) ? translators[RND(4)] : NULL;
     svga->crtc[0x37]        = RND8();
     boundary                = 4 * RND((svga->vram_max >> 2) + 1);
 
@@ -598,6 +607,10 @@ random_memory_state(svga_t *svga)
     /* Cards keep 4 bits in writemask; the 8-plane modes use seqregs[2]. */
     svga->writemask  = (svga->adv_flags & FLAG_LATCH8) ? RND8() : RND(16);
     svga->seqregs[2] = RND8();
+    if (ONE_IN(3)) {
+        svga->writemask  = (svga->adv_flags & FLAG_LATCH8) ? 0xff : 0x0f;
+        svga->seqregs[2] = 0xff;
+    }
 
     svga->write_bank                    = usually(0, RND(svga->vram_max >> 16) << 16);
     svga->read_bank                     = usually(0, RND(svga->vram_max >> 16) << 16);
