@@ -47,6 +47,7 @@ joystick_state_t      org_joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 SettingsInput::SettingsInput(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::SettingsInput)
+    , machineId(machine)
 {
     ui->setupUi(this);
 
@@ -165,7 +166,7 @@ SettingsInput::save(int soft)
 void
 SettingsInput::onCurrentMachineChanged(int machineId)
 {
-    // win_settings_video_proc, WM_INITDIALOG
+    const bool selectTrackPoint = this->machineId != machineId && machines[machineId].init == machine_at_tp380d_init;
     this->machineId = machineId;
     auto curKeyboardType = keyboardType;
     auto curMouseType = mouseType;
@@ -238,7 +239,7 @@ SettingsInput::onCurrentMachineChanged(int machineId)
 
         scMouse->addDevice(nullptr, name);
 
-        if (i == curMouseType)
+        if (selectTrackPoint ? dev == &mouse_trackpoint_device : i == curMouseType)
             selectedRow = row - removeRows;
     }
     mouseRows.commit();
