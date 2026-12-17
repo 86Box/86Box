@@ -39,14 +39,19 @@
  * serious bug: a perfectly normal 10 MB image has enough room for the 310
  * user cylinders but not for all 340 cylinders including the controller's
  * spare area, so the old wrapper detached it before the ROM ever ran.
+ *
+ * bios_heads is the head count the option ROM uses for CHS translation.  It
+ * is not always the physical head count used for the C2h parameters: drive
+ * types 3 and 4 translate with 4 heads, and type 3 is the odd one that still
+ * sends 8 heads in C2h.
  */
 const pc98_sasi_geometry_t pc98_sasi_geometry[PC98_SASI_DIP_COUNT] = {
     /* user, total, heads, sectors, blocks, bios_heads */
     { 153, 340, 4, 33, 44880u,  4 },
     { 310, 340, 4, 33, 44880u,  4 },
     { 310, 340, 6, 33, 67320u,  6 },
-    { 310, 340, 8, 33, 89760u,  8 },
-    { 615, 664, 4, 33, 87648u,  8 },
+    { 310, 340, 8, 33, 89760u,  4 },
+    { 615, 664, 4, 33, 87648u,  4 },
     { 615, 664, 6, 33, 131472u, 6 },
     { 615, 664, 8, 33, 175296u, 8 },
     { 310, 332, 4, 33, 43824u,  4 }
@@ -131,26 +136,36 @@ pc98_sasi_dip_for_geometry(uint32_t cylinders, uint32_t heads,
                            uint32_t spt, uint32_t blocks)
 {
     if (spt == PC98_SASI_TRACK_BLOCKS_256 && cylinders > 0u && heads > 0u) {
-        int      best            = -1;
-        int      best_exact_head = 0;
-        uint32_t best_size       = 0u;
+        /*
+         * The board ROM translates CHS with the BIOS-visible head count,
+         * not the physical head count used for the C2h parameters.  Match
+         * that geometry first and pick the smallest drive type that covers
+         * the image.  The host capacity is clamped to the backing file, so
+         * a larger drive type is safe when nothing smaller covers it.
+         */
+        int      best        = -1;
+        int      best_phys   = 0;
+        int      best_covers = 0;
+        uint32_t best_size   = 0u;
 
         for (unsigned i = 0; i < PC98_SASI_DIP_COUNT; i++) {
             if (!pc98_sasi_dip_is_connected(i))
                 continue;
-            const pc98_sasi_geometry_t *g          = &pc98_sasi_geometry[i];
-            const int                   exact_head = (heads == g->heads);
-            if (!exact_head && heads != g->bios_heads)
+            const pc98_sasi_geometry_t *g = &pc98_sasi_geometry[i];
+            if (heads != g->bios_heads)
                 continue;
-            if (cylinders < g->user_cylinders || cylinders > (uint32_t) g->total_cylinders + 1u)
-                continue;
-            const uint32_t cap = pc98_sasi_dip_capacity(i);
-            if (cap > blocks)
-                continue;
-            if (best < 0 || (exact_head && !best_exact_head) || (exact_head == best_exact_head && cap > best_size)) {
-                best            = (int) i;
-                best_exact_head = exact_head;
-                best_size       = cap;
+
+            const uint32_t cap    = pc98_sasi_dip_capacity(i);
+            const int      phys   = (heads == g->heads);
+            const int      covers = cap >= blocks;
+            if (best < 0
+                || (phys && !best_phys)
+                || (phys == best_phys && covers && (!best_covers || cap < best_size))
+                || (phys == best_phys && !covers && !best_covers && cap > best_size)) {
+                best        = (int) i;
+                best_phys   = phys;
+                best_covers = covers;
+                best_size   = cap;
             }
         }
         if (best >= 0)
