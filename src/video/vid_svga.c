@@ -2398,6 +2398,36 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
         svga_store_planes(svga->vram, addr, svga_latched_write_value(&lw, val), writemask2 & 0x0f, 4);
 }
 
+/* Loads the latches of four or eight planes; the latches of the planes not
+   in use keep what they have. */
+static __inline void
+svga_load_latches(svga_t *svga, uint32_t addr, uint8_t count)
+{
+    if ((count == 4) && !(addr & 3))
+        memcpy(&svga->latch.d[0], &svga->vram[addr], 4);
+    else if ((count == 8) && !(addr & 7))
+        memcpy(&svga->latch.q, &svga->vram[addr], 8);
+    else {
+        for (uint8_t i = 0; i < count; i++)
+            svga->latch.b[i] = svga->vram[addr | i];
+    }
+}
+
+/* Read mode 1: a bit is set where every plane that is cared about has the
+   colour compared with. */
+static __inline uint8_t
+svga_color_compare(const svga_t *svga, uint8_t count)
+{
+    const uint8_t care = svga->colournocare & ((count == 8) ? 0xff : 0x0f);
+    uint64_t      diff = (svga->latch.q ^ svga_expand8[svga->colourcompare]) & svga_expand8[care];
+
+    diff |= diff >> 32;
+    diff |= diff >> 16;
+    diff |= diff >> 8;
+
+    return ~diff & 0xff;
+}
+
 static __inline uint8_t
 svga_read_common(uint32_t addr, uint8_t linear, void *priv)
 {
@@ -2405,8 +2435,6 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
     uint32_t latch_addr = 0;
     int      readplane  = svga->readplane;
     uint8_t  count;
-    uint8_t  temp;
-    uint8_t  ret = 0x00;
 
     if (svga->adv_flags & FLAG_ADDR_BY8)
         readplane = svga->gdcreg[4] & 7;
@@ -2438,8 +2466,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         if (addr >= svga->vram_max)
             return 0xff;
         latch_addr = (addr & svga->vram_mask) & ~3;
-        for (uint8_t i = 0; i < count; i++)
-            svga->latch.b[i] = svga->vram[latch_addr | i];
+        svga_load_latches(svga, latch_addr, count);
         return svga->vram[addr & svga->vram_mask];
     } else if (svga->chain4 && !svga->force_old_addr) {
         readplane = addr & 3;
@@ -2466,9 +2493,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
             svga->latch.b[i] = 0xff;
     } else {
         latch_addr &= svga->vram_mask;
-
-        for (uint8_t i = 0; i < count; i++)
-            svga->latch.b[i] = svga->vram[latch_addr | i];
+        svga_load_latches(svga, latch_addr, count);
     }
 
     if (addr >= svga->vram_max)
@@ -2476,24 +2501,10 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
 
     addr &= svga->vram_mask;
 
-    if (svga->readmode) {
-        temp = 0xff;
+    if (svga->readmode)
+        return svga_color_compare(svga, count);
 
-        for (uint8_t pixel = 0; pixel < 8; pixel++) {
-            for (uint8_t plane = 0; plane < count; plane++) {
-                if (svga->colournocare & (1 << plane)) {
-                    /* If we care about a plane, and the pixel has a mismatch on it, clear its bit. */
-                    if (((svga->latch.b[plane] >> pixel) & 1) != ((svga->colourcompare >> plane) & 1))
-                        temp &= ~(1 << pixel);
-                }
-            }
-        }
-
-        ret = temp;
-    } else
-        ret = svga->vram[addr | readplane];
-
-    return ret;
+    return svga->vram[addr | readplane];
 }
 
 void
