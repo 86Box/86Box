@@ -266,7 +266,7 @@ pr201_ank_width(const pr201_t *dev)
 static void
 pr201_end_line(pr201_t *dev)
 {
-    kprt_flush(&dev->prt, dev->baseline);
+    kprt_flush(&dev->prt.page, dev->baseline);
     dev->baseline   = 0.0;
     dev->line_scale = 1;
 }
@@ -301,7 +301,7 @@ pr201_lf(pr201_t *dev)
         pr201_line_feed(dev, dev->line_feed * dev->line_scale);
     else {
         /* Without paper movement it only returns the print head. */
-        kprt_flush(&dev->prt, dev->baseline);
+        kprt_flush(&dev->prt.page, dev->baseline);
         dev->x = 0.0;
     }
 }
@@ -331,7 +331,7 @@ pr201_score(pr201_t *dev, double width)
     for (int i = 0; i < dev->line_count; i++) {
         const double inset = thick * (0.5 + 2.0 * i);
 
-        kprt_line(&dev->prt, x, x + width,
+        kprt_line(&dev->prt.page, x, x + width,
                   (dev->line_pos == 2) ? (top + inset) : (top + PR201_CHAR * dev->scale_y - inset),
                   thick, dev->color, false);
     }
@@ -414,7 +414,7 @@ pr201_put_char(void *priv, uint16_t code)
         if (dev->script == '2')
             glyph.y += glyph.size * glyph.scale_y;
     }
-    kprt_glyph(&dev->prt, &glyph);
+    kprt_glyph(&dev->prt.page, &glyph);
 
     if (dev->scale_y > dev->line_scale) {
         dev->line_scale = dev->scale_y;
@@ -436,7 +436,7 @@ pr201_graphics(pr201_t *dev, const uint8_t *data, int bytes, bool repeat)
     for (int i = 0; i < columns; i++) {
         for (int bit = 0; bit < (bytes * 8); bit++) {
             if (data[bit >> 3] & (1 << (bit & 7)))
-                kprt_dot(&dev->prt, dev->left_margin + dev->x, dev->y + bit * height, width, height, dev->color);
+                kprt_dot(&dev->prt.page, dev->left_margin + dev->x, dev->y + bit * height, width, height, dev->color);
         }
         dev->x += width;
         if (!repeat)
@@ -646,7 +646,7 @@ pr201_exec(void *priv, uint32_t cmd, const uint8_t *data, int len)
             pr201_eject(dev);
             break;
         case 0x0d:
-            kprt_flush(&dev->prt, dev->baseline);
+            kprt_flush(&dev->prt.page, dev->baseline);
             dev->x = 0.0;
             break;
         case 0x0e:

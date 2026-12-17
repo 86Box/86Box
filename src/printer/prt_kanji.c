@@ -77,9 +77,9 @@
    usual Japanese fonts. */
 #define KPRT_DESCENT 0.14
 
-/* Page pixels hold the ink in bits 7-5, the complement of the NEC colour
-   code, and its strength in bits 4-0. */
-#define KPRT_INK(color) ((uint8_t) ((~(color) & 7) << 5))
+/* Page pixels hold the ink in bits 7-5, and its strength in bits 4-0. Magenta,
+   cyan and yellow ink take the green, red and blue out of the NEC colour code. */
+#define KPRT_INK(color) ((uint8_t) ((((color) & 4) ? 0 : 0x20) | (((color) & 2) ? 0 : 0x40) | (((color) & 1) ? 0 : 0x80)))
 
 struct kprt_item_t {
     bool         is_line;
@@ -201,43 +201,43 @@ kprt_follows_text(uint16_t uc)
 /* ---- The page ---- */
 
 static void
-kprt_put_pixel(kprt_t *prt, int x, int y, uint8_t color, unsigned strength)
+kprt_put_pixel(kprt_page_t *page, int x, int y, uint8_t color, unsigned strength)
 {
     uint8_t *p;
     uint8_t  old;
 
-    if ((x < 0) || (y < 0) || (x >= prt->width) || (y >= prt->height) || !strength || ((color & 7) == KPRT_WHITE))
+    if ((x < 0) || (y < 0) || (x >= page->width) || (y >= page->height) || !strength || ((color & 7) == KPRT_WHITE))
         return;
 
-    p   = &prt->pixels[(size_t) y * prt->width + x];
+    p   = &page->pixels[(size_t) y * page->width + x];
     old = *p & 0x1f;
     *p  = (*p & 0xe0) | KPRT_INK(color) | ((strength > old) ? strength : old);
 
-    prt->dirty = true;
+    page->dirty = true;
 }
 
 static void
-kprt_draw_rect(kprt_t *prt, int x0, int y0, int x1, int y1, uint8_t color)
+kprt_draw_rect(kprt_page_t *page, int x0, int y0, int x1, int y1, uint8_t color)
 {
     if (x0 < 0)
         x0 = 0;
     if (y0 < 0)
         y0 = 0;
-    for (int y = y0; (y < y1) && (y < prt->height); y++) {
-        for (int x = x0; (x < x1) && (x < prt->width); x++)
-            kprt_put_pixel(prt, x, y, color, 31);
+    for (int y = y0; (y < y1) && (y < page->height); y++) {
+        for (int x = x0; (x < x1) && (x < page->width); x++)
+            kprt_put_pixel(page, x, y, color, 31);
     }
 }
 
 /* Draw one character into a cell centred on (cx, cy), in pixels. */
 static bool
-kprt_draw_outline(kprt_t *prt, const kprt_glyph_t *g, uint16_t uc, bool half, double cx, double cy, bool rotate)
+kprt_draw_outline(kprt_page_t *page, const kprt_glyph_t *g, uint16_t uc, bool half, double cx, double cy, bool rotate)
 {
     const double size    = g->size * KPRT_DPI;
     const double cell    = half ? (size / 2.0) : size;
     const double scale_x = g->scale_x * 65536.0;
     const double scale_y = g->scale_y * 65536.0;
-    FT_Face      face    = prt->face[g->face] ? prt->face[g->face] : prt->face[g->face ^ 1];
+    FT_Face      face    = page->face[g->face] ? page->face[g->face] : page->face[g->face ^ 1];
     FT_UInt      index;
     FT_Matrix    matrix;
     FT_Outline  *outline;
@@ -294,7 +294,7 @@ kprt_draw_outline(kprt_t *prt, const kprt_glyph_t *g, uint16_t uc, bool half, do
             const int      py       = (int) lround(cy) - face->glyph->bitmap_top + y;
 
             for (int b = 0; b <= (g->bold ? 3 : 0); b++)
-                kprt_put_pixel(prt, px + b, py, g->color, strength);
+                kprt_put_pixel(page, px + b, py, g->color, strength);
         }
     }
     return true;
@@ -302,7 +302,7 @@ kprt_draw_outline(kprt_t *prt, const kprt_glyph_t *g, uint16_t uc, bool half, do
 
 /* The same, from the PC-98's character generator. */
 static void
-kprt_draw_rom(kprt_t *prt, const kprt_glyph_t *g, uint16_t code, double cx, double cy, bool rotate)
+kprt_draw_rom(kprt_page_t *page, const kprt_glyph_t *g, uint16_t code, double cx, double cy, bool rotate)
 {
     const bool half = code < 0x100;
     const int  cols = half ? 8 : 16;
@@ -312,7 +312,7 @@ kprt_draw_rom(kprt_t *prt, const kprt_glyph_t *g, uint16_t code, double cx, doub
     const int  y0   = (int) lround(cy - h / 2.0);
     uint32_t   base;
 
-    if (!prt->font_rom)
+    if (!page->font_rom)
         return;
     if (half)
         base = 0x800 + code * 16;
@@ -329,18 +329,18 @@ kprt_draw_rom(kprt_t *prt, const kprt_glyph_t *g, uint16_t code, double cx, doub
             /* Turned characters read from the bottom to the top. */
             const int col  = rotate ? ((h - 1 - y) * cols / h) : (x * cols / w);
             const int row  = rotate ? (x * 16 / w) : (y * 16 / h);
-            uint8_t   bits = prt->font_rom[half ? (base + row) : (base + row * 2 + (col >> 3))];
+            uint8_t   bits = page->font_rom[half ? (base + row) : (base + row * 2 + (col >> 3))];
 
             if (bits & (0x80 >> (col & 7))) {
                 for (int b = 0; b <= (g->bold ? 3 : 0); b++)
-                    kprt_put_pixel(prt, x0 + x + b, y0 + y, g->color, 31);
+                    kprt_put_pixel(page, x0 + x + b, y0 + y, g->color, 31);
             }
         }
     }
 }
 
 static void
-kprt_draw_glyph(kprt_t *prt, const kprt_glyph_t *g, double shift)
+kprt_draw_glyph(kprt_page_t *page, const kprt_glyph_t *g, double shift)
 {
     const double h      = g->size * g->scale_y;
     double       w      = g->size * g->scale_x;
@@ -357,8 +357,8 @@ kprt_draw_glyph(kprt_t *prt, const kprt_glyph_t *g, double shift)
             uc = kprt_ank_to_unicode(ch, false);
             cx = (g->x + w / 2.0) * KPRT_DPI;
             cy = (g->y + shift + h * (i ? 0.25 : 0.75)) * KPRT_DPI;
-            if (!kprt_draw_outline(prt, g, uc, true, cx, cy, true))
-                kprt_draw_rom(prt, g, ch, cx, cy, true);
+            if (!kprt_draw_outline(page, g, uc, true, cx, cy, true))
+                kprt_draw_rom(page, g, ch, cx, cy, true);
         }
         return;
     }
@@ -374,12 +374,12 @@ kprt_draw_glyph(kprt_t *prt, const kprt_glyph_t *g, double shift)
     }
     cx = (g->x + w / 2.0) * KPRT_DPI;
     cy = (g->y + shift + h / 2.0) * KPRT_DPI;
-    if (!kprt_draw_outline(prt, g, uc, g->code < 0x100, cx, cy, rotate))
-        kprt_draw_rom(prt, g, g->code, cx, cy, rotate);
+    if (!kprt_draw_outline(page, g, uc, g->code < 0x100, cx, cy, rotate))
+        kprt_draw_rom(page, g, g->code, cx, cy, rotate);
 }
 
 static void
-kprt_draw_line(kprt_t *prt, const kprt_item_t *item, double shift)
+kprt_draw_line(kprt_page_t *page, const kprt_item_t *item, double shift)
 {
     const int x0    = (int) lround(item->glyph.x * KPRT_DPI);
     const int x1    = (int) lround(item->x1 * KPRT_DPI);
@@ -390,50 +390,50 @@ kprt_draw_line(kprt_t *prt, const kprt_item_t *item, double shift)
         thick = 1;
     y = (int) lround((item->glyph.y + shift) * KPRT_DPI) - thick / 2;
     if (!item->broken) {
-        kprt_draw_rect(prt, x0, y, x1, y + thick, item->color);
+        kprt_draw_rect(page, x0, y, x1, y + thick, item->color);
         return;
     }
     for (int x = x0; x < x1; x++) {
         if ((x % (KPRT_DPI / 15)) < (KPRT_DPI / 20))
-            kprt_draw_rect(prt, x, y, x + 1, y + thick, item->color);
+            kprt_draw_rect(page, x, y, x + 1, y + thick, item->color);
     }
 }
 
 static kprt_item_t *
-kprt_add_item(kprt_t *prt)
+kprt_add_item(kprt_page_t *page)
 {
     kprt_item_t *item;
 
-    if (prt->num_items == prt->max_items) {
-        const int    max  = prt->max_items ? (prt->max_items * 2) : 256;
-        kprt_item_t *more = realloc(prt->items, max * sizeof(*more));
+    if (page->num_items == page->max_items) {
+        const int    max  = page->max_items ? (page->max_items * 2) : 256;
+        kprt_item_t *more = realloc(page->items, max * sizeof(*more));
 
         if (!more)
             return NULL;
-        prt->items     = more;
-        prt->max_items = max;
+        page->items     = more;
+        page->max_items = max;
     }
-    item = &prt->items[prt->num_items++];
+    item = &page->items[page->num_items++];
     memset(item, 0, sizeof(*item));
     return item;
 }
 
 void
-kprt_glyph(kprt_t *prt, const kprt_glyph_t *glyph)
+kprt_glyph(kprt_page_t *page, const kprt_glyph_t *glyph)
 {
     kprt_item_t *item;
 
     if ((glyph->code == 0x2121) || ((glyph->code == ' ') && !glyph->second))
         return;
-    item = kprt_add_item(prt);
+    item = kprt_add_item(page);
     if (item)
         item->glyph = *glyph;
 }
 
 void
-kprt_line(kprt_t *prt, double x0, double x1, double y, double thickness, uint8_t color, bool broken)
+kprt_line(kprt_page_t *page, double x0, double x1, double y, double thickness, uint8_t color, bool broken)
 {
-    kprt_item_t *item = kprt_add_item(prt);
+    kprt_item_t *item = kprt_add_item(page);
 
     if (!item)
         return;
@@ -447,7 +447,7 @@ kprt_line(kprt_t *prt, double x0, double x1, double y, double thickness, uint8_t
 }
 
 void
-kprt_dot(kprt_t *prt, double x, double y, double w, double h, uint8_t color)
+kprt_dot(kprt_page_t *page, double x, double y, double w, double h, uint8_t color)
 {
     const int x0 = (int) lround(x * KPRT_DPI);
     const int y0 = (int) lround(y * KPRT_DPI);
@@ -458,27 +458,27 @@ kprt_dot(kprt_t *prt, double x, double y, double w, double h, uint8_t color)
         x1 = x0 + 1;
     if (y1 <= y0)
         y1 = y0 + 1;
-    kprt_draw_rect(prt, x0, y0, x1, y1, color);
+    kprt_draw_rect(page, x0, y0, x1, y1, color);
 }
 
 void
-kprt_flush(kprt_t *prt, double shift)
+kprt_flush(kprt_page_t *page, double shift)
 {
-    for (int i = 0; i < prt->num_items; i++) {
-        const kprt_item_t *item = &prt->items[i];
+    for (int i = 0; i < page->num_items; i++) {
+        const kprt_item_t *item = &page->items[i];
 
         if (item->is_line)
-            kprt_draw_line(prt, item, shift);
+            kprt_draw_line(page, item, shift);
         else
-            kprt_draw_glyph(prt, &item->glyph, shift);
+            kprt_draw_glyph(page, &item->glyph, shift);
     }
-    prt->num_items = 0;
+    page->num_items = 0;
 }
 
 void
 kprt_eject(kprt_t *prt)
 {
-    if (prt->dirty) {
+    if (prt->page.dirty) {
         char suffix[32];
         char name[260];
         char path[1024 + 260];
@@ -487,10 +487,10 @@ kprt_eject(kprt_t *prt)
         snprintf(suffix, sizeof(suffix), "-%03u.png", prt->page_num++ % 1000);
         plat_tempfile(name, NULL, suffix);
         snprintf(path, sizeof(path), "%s%s", prt->pagepath, name);
-        png_write_rgb(path, prt->pixels, (int16_t) prt->width, (int16_t) prt->height, (uint16_t) prt->width, prt->palcol);
+        png_write_rgb(path, prt->page.pixels, (int16_t) prt->page.width, (int16_t) prt->page.height, (uint16_t) prt->page.width, prt->palcol);
     }
-    memset(prt->pixels, 0x00, (size_t) prt->width * prt->height);
-    prt->dirty = false;
+    memset(prt->page.pixels, 0x00, (size_t) prt->page.width * prt->page.height);
+    prt->page.dirty = false;
 }
 
 /* ---- Commands ---- */
@@ -655,7 +655,7 @@ kprt_receive(kprt_t *prt, uint8_t ch)
 static void
 kprt_reset(kprt_t *prt)
 {
-    prt->num_items  = 0;
+    prt->page.num_items = 0;
     prt->seq_len    = 0;
     prt->two_byte   = false;
     prt->deselected = false;
@@ -682,8 +682,8 @@ kprt_timeout_timer(void *priv)
     kprt_t *prt = priv;
 
     timer_stop(&prt->timeout_timer);
-    kprt_flush(prt, 0.0);
-    if (prt->dirty) {
+    kprt_flush(&prt->page, 0.0);
+    if (prt->page.dirty) {
         kprt_eject(prt);
         prt->cb->new_page(prt->priv);
     }
@@ -730,7 +730,7 @@ kprt_write_ctrl(uint8_t val, void *priv)
         prt->ack = false;
         timer_disable(&prt->pulse_timer);
         timer_stop(&prt->timeout_timer);
-        kprt_flush(prt, 0.0);
+        kprt_flush(&prt->page, 0.0);
         kprt_eject(prt);
         kprt_reset(prt);
     }
@@ -758,24 +758,24 @@ kprt_read_status(void *priv)
 /* ---- Setup ---- */
 
 static bool
-kprt_load_font(kprt_t *prt, int face, const char *path)
+kprt_load_font(kprt_page_t *page, int face, const char *path)
 {
-    if (!path[0] || FT_New_Face(ft_lib, path, 0, &prt->face[face])) {
-        prt->face[face] = NULL;
+    if (!path[0] || FT_New_Face(ft_lib, path, 0, &page->face[face])) {
+        page->face[face] = NULL;
         return false;
     }
-    if (!FT_IS_SCALABLE(prt->face[face]) || FT_Select_Charmap(prt->face[face], FT_ENCODING_UNICODE) ||
-        !FT_Get_Char_Index(prt->face[face], 0x6f22)) {
+    if (!FT_IS_SCALABLE(page->face[face]) || FT_Select_Charmap(page->face[face], FT_ENCODING_UNICODE) ||
+        !FT_Get_Char_Index(page->face[face], 0x6f22)) {
         pclog("Printer: %s has no scalable kanji, not used\n", path);
-        FT_Done_Face(prt->face[face]);
-        prt->face[face] = NULL;
+        FT_Done_Face(page->face[face]);
+        page->face[face] = NULL;
         return false;
     }
     return true;
 }
 
 static void
-kprt_find_font(kprt_t *prt, int face)
+kprt_find_font(kprt_page_t *page, int face)
 {
     static const char *const names[KPRT_FACES] = { "mincho", "gothic" };
     static const char *const extensions[]      = { "ttf", "ttc", "otf" };
@@ -783,14 +783,14 @@ kprt_find_font(kprt_t *prt, int face)
     char                     path[1024];
     char                     fn[64];
 
-    if (configured && kprt_load_font(prt, face, configured))
+    if (configured && kprt_load_font(page, face, configured))
         return;
 
     for (size_t i = 0; i < (sizeof(extensions) / sizeof(extensions[0])); i++) {
         snprintf(fn, sizeof(fn), "roms/printer/fonts/%s.%s", names[face], extensions[i]);
         if (rom_present(fn)) {
             rom_get_full_path(path, fn);
-            if (kprt_load_font(prt, face, path))
+            if (kprt_load_font(page, face, path))
                 return;
         }
     }
@@ -804,10 +804,32 @@ kprt_find_font(kprt_t *prt, int face)
 
     for (int i = 0; windir && (i < 3); i++) {
         snprintf(path, sizeof(path), "%s/Fonts/%s", windir, system_fonts[face][i]);
-        if (kprt_load_font(prt, face, path))
+        if (kprt_load_font(page, face, path))
             return;
     }
 #endif
+}
+
+void
+kprt_page_init(kprt_page_t *page)
+{
+    for (int face = 0; face < KPRT_FACES; face++)
+        kprt_find_font(page, face);
+    page->font_rom = pc9801_video_load_font_rom();
+    if (!page->face[KPRT_MINCHO] && !page->face[KPRT_GOTHIC])
+        pclog("Printer: no Japanese font found, %s\n",
+              page->font_rom ? "using the PC-98 font ROMs" : "characters will not print");
+}
+
+void
+kprt_page_close(kprt_page_t *page)
+{
+    for (int face = 0; face < KPRT_FACES; face++) {
+        if (page->face[face])
+            FT_Done_Face(page->face[face]);
+    }
+    free(page->font_rom);
+    free(page->items);
 }
 
 static void
@@ -818,9 +840,9 @@ kprt_init_palette(kprt_t *prt)
         const uint8_t light = 255 - ((i & 0x1f) * 255) / 31;
 
         /* Each ink bit takes away one colour of light. */
-        prt->palcol[i].b = (ink & 1) ? light : 255;
+        prt->palcol[i].g = (ink & 1) ? light : 255;
         prt->palcol[i].r = (ink & 2) ? light : 255;
-        prt->palcol[i].g = (ink & 4) ? light : 255;
+        prt->palcol[i].b = (ink & 4) ? light : 255;
     }
 }
 
@@ -854,19 +876,14 @@ kprt_init(kprt_t *prt, const kprt_callbacks_t *cb, void *priv)
     prt->ctrl        = 0x04;
     prt->page_width  = papers[paper].width;
     prt->page_height = papers[paper].height;
-    prt->width       = (int) (prt->page_width * KPRT_DPI);
-    prt->height      = (int) (prt->page_height * KPRT_DPI);
-    prt->pixels      = calloc((size_t) prt->width * prt->height, 1);
+    prt->page.width  = (int) (prt->page_width * KPRT_DPI);
+    prt->page.height = (int) (prt->page_height * KPRT_DPI);
+    prt->page.pixels = calloc((size_t) prt->page.width * prt->page.height, 1);
     prt->params_size = 256;
     prt->params      = malloc(prt->params_size);
     kprt_init_palette(prt);
 
-    for (int face = 0; face < KPRT_FACES; face++)
-        kprt_find_font(prt, face);
-    prt->font_rom = pc9801_video_load_font_rom();
-    if (!prt->face[KPRT_MINCHO] && !prt->face[KPRT_GOTHIC])
-        pclog("Printer: no Japanese font found, %s\n",
-              prt->font_rom ? "using the PC-98 font ROMs" : "characters will not print");
+    kprt_page_init(&prt->page);
 
     path_append_filename(prt->pagepath, usr_path, "printer");
     if (!plat_dir_check(prt->pagepath))
@@ -887,15 +904,10 @@ kprt_close(kprt_t *prt)
     timer_disable(&prt->pulse_timer);
     timer_disable(&prt->timeout_timer);
 
-    kprt_flush(prt, 0.0);
+    kprt_flush(&prt->page, 0.0);
     kprt_eject(prt);
 
-    for (int face = 0; face < KPRT_FACES; face++) {
-        if (prt->face[face])
-            FT_Done_Face(prt->face[face]);
-    }
-    free(prt->font_rom);
-    free(prt->items);
+    kprt_page_close(&prt->page);
     free(prt->params);
-    free(prt->pixels);
+    free(prt->page.pixels);
 }

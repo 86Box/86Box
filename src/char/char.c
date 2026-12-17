@@ -63,7 +63,6 @@ static const struct {
     { &lpt_tnd_device },
     { &lpt_prt_text_device },
     { &lpt_prt_escp_device },
-    { &lpt_prt_escpj_device },
     { &lpt_prt_pr201_device },
     { &lpt_prt_ps_device },
     { &lpt_prt_pcl_device },

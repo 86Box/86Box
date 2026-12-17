@@ -136,7 +136,7 @@ at(double x, double y)
     if (!last_page || (px < 0) || (py < 0) || (px >= last_w) || (py >= last_h))
         return -1;
     v = last_page[py * last_w + px];
-    return (v & 0x1f) ? (7 - (v >> 5)) : 7;
+    return (v & 0x1f) ? (((v & 0x80) ? 0 : 1) | ((v & 0x40) ? 0 : 2) | ((v & 0x20) ? 0 : 4)) : 7;
 }
 
 /* Whether the cell starting at (x, y) is printed in full, and only it. */

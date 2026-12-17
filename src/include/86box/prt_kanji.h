@@ -84,6 +84,19 @@ typedef struct kprt_glyph_t {
 
 typedef struct kprt_item_t kprt_item_t;
 
+/* What characters are printed on. prt_escp.c prints on its own page with it. */
+typedef struct kprt_page_t {
+    int          width; /* in pixels of 1/360 inch */
+    int          height;
+    uint8_t     *pixels; /* ink in bits 7-5: magenta, cyan, yellow; strength in 4-0 */
+    bool         dirty;
+    kprt_item_t *items;
+    int          num_items;
+    int          max_items;
+    FT_Face      face[KPRT_FACES];
+    uint8_t     *font_rom;
+} kprt_page_t;
+
 typedef struct kprt_t {
     const kprt_callbacks_t *cb;
     void                   *priv;
@@ -109,30 +122,25 @@ typedef struct kprt_t {
     int               needed;
     bool              counted;
 
-    int          width; /* in pixels */
-    int          height;
-    uint8_t     *pixels;
-    bool         dirty;
-    unsigned     page_num;
-    char         pagepath[1024];
-    PALETTE      palcol;
-    kprt_item_t *items;
-    int          num_items;
-    int          max_items;
-
-    FT_Face  face[KPRT_FACES];
-    uint8_t *font_rom;
+    kprt_page_t page;
+    unsigned    page_num;
+    char        pagepath[1024];
+    PALETTE     palcol;
 } kprt_t;
 
 extern bool kprt_init(kprt_t *prt, const kprt_callbacks_t *cb, void *priv);
 extern void kprt_close(kprt_t *prt);
 
+/* Find the fonts for a page, as the device's configuration has them. */
+extern void kprt_page_init(kprt_page_t *page);
+extern void kprt_page_close(kprt_page_t *page);
+
 /* Characters and lines wait until their line of text is complete, as taller
    characters move its baseline down. Dots are printed at once. */
-extern void kprt_glyph(kprt_t *prt, const kprt_glyph_t *glyph);
-extern void kprt_line(kprt_t *prt, double x0, double x1, double y, double thickness, uint8_t color, bool broken);
-extern void kprt_dot(kprt_t *prt, double x, double y, double w, double h, uint8_t color);
-extern void kprt_flush(kprt_t *prt, double shift);
+extern void kprt_glyph(kprt_page_t *page, const kprt_glyph_t *glyph);
+extern void kprt_line(kprt_page_t *page, double x0, double x1, double y, double thickness, uint8_t color, bool broken);
+extern void kprt_dot(kprt_page_t *page, double x, double y, double w, double h, uint8_t color);
+extern void kprt_flush(kprt_page_t *page, double shift);
 /* Write the page out, if there is anything on it, and start the next. */
 extern void kprt_eject(kprt_t *prt);
 
