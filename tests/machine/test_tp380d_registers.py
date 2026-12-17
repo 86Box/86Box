@@ -562,6 +562,14 @@ class TrackPointLine(unittest.TestCase):
                 self.assertEqual(self.aux(m, 0xE2, 0x7F), [0xFA, 0xFA, 0xAA, 0x00])
                 self.assertEqual(self.aux(m, 0xE2, 0x80, 0x4A), [0xFA, 0xFA, 0xFA, 0x00])
 
+    def test_smm_suspend_command_is_acknowledged(self):
+        # TW2: the SMM suspend code sends E2 41 and gives up on the whole mouse
+        # restore if it is not acknowledged, leaving the AUX port disabled [B: A000:3850].
+        for mouse in ("trackpoint", "ps2"):
+            with self.subTest(mouse=mouse):
+                m = self.start(mouse)
+                self.assertEqual(self.aux(m, 0xE2, 0x41), [0xFA, 0xFA])
+
     def test_trackpoint_has_no_wheel_id(self):
         m = self.start("trackpoint")
         self.aux(m, 0xF3, 0xC8, 0xF3, 0x64, 0xF3, 0x50)
