@@ -833,7 +833,7 @@ load_machine(void)
         if (dirp) {
             struct dirent *entry;
             while ((entry = readdir(dirp))) {
-                char new_fn[256];
+                char new_fn[512];
 
                 /* Match both <name>.* (e.g. .nvr/.bin) and <name>_* (e.g.
                    _sec.nvr, _apc.nvr, _eisa.nvr, _modem_0.nvr). */
