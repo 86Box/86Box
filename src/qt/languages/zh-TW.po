@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 01:57+0000\n"
+"PO-Revision-Date: 2026-12-17 02:29+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: zh_TW\n"
 "X-Source-Language: en_US\n"
 
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "硬重設(&H)"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "硬重設以進入設定選單 (按著 HELP)(&S)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "按著 HELP 鍵並硬重設，以進入設定選單"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del(&C)"
@@ -571,13 +571,13 @@ msgid "Frequency:"
 msgstr "頻率:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "降頻"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "超頻"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "工程樣品"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -1022,10 +1022,10 @@ msgid "Image Format:"
 msgstr "映像格式:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "位置:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "叢集大小:"
 
 msgid "Block Size:"
 msgstr "區塊大小:"
@@ -2436,7 +2436,7 @@ msgid "Differencing VHD"
 msgstr "差異影像 VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2 映像"
 
 msgid "QCOW2 images"
 msgstr "QCOW2 映像"
@@ -2463,10 +2463,10 @@ msgid "Differencing VHD (.vhd)"
 msgstr "差異影像 VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "QCOW2 映像 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "QCOW2 差異映像 (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "大區塊 (2 MB)"
@@ -3257,10 +3257,10 @@ msgid "Codec"
 msgstr "編解碼器"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "開啟電源時啟用舊式音效"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "將 SB-Link 連接線連接至受支援的介面卡"
 
 msgid "GUS type"
 msgstr "GUS 類型"
@@ -6470,67 +6470,67 @@ msgid "Release All"
 msgstr "釋放全部"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "隨插即用 (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "機器類型選擇 (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "類型 1 (內建 FM 及 WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "類型 2 (內建 WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "類型 2/4/5 (使用全部功能)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "PnP 模式 DMA 通道數 (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "單通道"
 
 msgid "Two channels"
-msgstr ""
+msgstr "雙通道"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "FM 音源中斷 (SW5/SW6)"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0 (IRQ3)"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41 (IRQ 10)"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5 (IRQ12)"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6 (IRQ13)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "PCM 中斷 (SW/8/SW9)"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1 (IRQ9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "啟用 MIDI 中斷 (SW10 關閉)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "搖桿埠位址 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "音效卡 BIOS 位址 CC000H (SW4 關閉)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "PnP 已指派"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "不適用 (PnP 停用)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "不適用 (機器類型)"
 
 msgid "Sparse"
 msgstr ""
