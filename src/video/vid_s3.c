@@ -2959,41 +2959,36 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 #define OVL(n)   svga->vram[(src + (n)) & svga->vram_mask]
 #define OVL16(n) (OVL(n) | (OVL((n) + 1) << 8))
 
-#define DECODE_YCbCr()                      \
-    do {                                    \
-        int c;                              \
-                                            \
-        for (c = 0; c < 2; c++) {           \
-            uint8_t y1, y2;                 \
-            int8_t  Cr, Cb;                 \
-            int     dR, dG, dB;             \
-                                            \
-            y1 = OVL(0);                    \
-            Cr = OVL(1) - 0x80;             \
-            y2 = OVL(2);                    \
-            Cb = OVL(3) - 0x80;             \
-            src += 4;                       \
-                                            \
-            dR = (359 * Cr) >> 8;           \
-            dG = (88 * Cb + 183 * Cr) >> 8; \
-            dB = (453 * Cb) >> 8;           \
-                                            \
-            r[x_write] = y1 + dR;           \
-            CLAMP(r[x_write]);              \
-            g[x_write] = y1 - dG;           \
-            CLAMP(g[x_write]);              \
-            b[x_write] = y1 + dB;           \
-            CLAMP(b[x_write]);              \
-                                            \
-            r[x_write + 1] = y2 + dR;       \
-            CLAMP(r[x_write + 1]);          \
-            g[x_write + 1] = y2 - dG;       \
-            CLAMP(g[x_write + 1]);          \
-            b[x_write + 1] = y2 + dB;       \
-            CLAMP(b[x_write + 1]);          \
-                                            \
-            x_write = (x_write + 2) & 7;    \
-        }                                   \
+/* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
+   and b[] the high byte (red), as in the RGB decoders. */
+#define YUV_PIXEL(i, y, dr, dg, db)     \
+    do {                                \
+        b[i] = ((y) + (dr) + 128) >> 8; \
+        CLAMP(b[i]);                    \
+        g[i] = ((y) - (dg) + 128) >> 8; \
+        CLAMP(g[i]);                    \
+        r[i] = ((y) + (db) + 128) >> 8; \
+        CLAMP(r[i]);                    \
+    } while (0)
+
+/* YCbCr-16 (4:2:2), 16-240 input range: Y0 Cb Y1 Cr, ITU-R BT.601 studio range (as measured on a Trio64V+ and a
+   ViRGE/VX). x256: luma 1.164, Cr to red 1.596, Cb and Cr to green 0.392 and 0.813, Cb to blue 2.017. */
+#define DECODE_YCbCr()                                \
+    do {                                              \
+        for (int c = 0; c < 2; c++) {                 \
+            int y0 = 298 * (OVL(0) - 16);             \
+            int cb = OVL(1) - 128;                    \
+            int y1 = 298 * (OVL(2) - 16);             \
+            int cr = OVL(3) - 128;                    \
+            src += 4;                                 \
+                                                      \
+            YUV_PIXEL(x_write, y0, 409 * cr,          \
+                      100 * cb + 208 * cr, 516 * cb); \
+            YUV_PIXEL(x_write + 1, y1, 409 * cr,      \
+                      100 * cb + 208 * cr, 516 * cb); \
+                                                      \
+            x_write = (x_write + 2) & 7;              \
+        }                                             \
     } while (0)
 
 /*Both YUV formats are untested*/
