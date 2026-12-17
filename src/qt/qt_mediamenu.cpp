@@ -75,6 +75,7 @@ extern "C" {
 #include <86box/usb.h>
 #include <86box/pcmcia.h>
 #include <86box/plat_floppy_ioctl.h>
+#include <86box/plat_cdrom_ioctl.h>
 #include <86box/media.h>
 };
 
@@ -95,6 +96,18 @@ static const QStringList archive_extensions = {
     "7z", "cab", "cpio", "lha", "lzh", "rar", "tar", "taz", "tb2", "tbz", "tbz2", "tgz", "tlz", "txz", "tz2", "tzst", "xar", "zip",
     "tar.bz2", "tar.gz", "tar.lz", "tar.lzma", "tar.xz", "tar.z", "tar.zst"
 };
+
+#ifdef Q_OS_MACOS
+/* The path of a host drive is an identifier, so show the name from it. */
+static QString
+hostDriveName(const QString &path)
+{
+    char name[256];
+
+    ioctl_get_drive_name(path.toUtf8().constData(), name, sizeof(name));
+    return QString::fromUtf8(name);
+}
+#endif
 
 /* Explains why a folder or an archive could not be mounted. */
 static QString
@@ -382,7 +395,11 @@ MediaMenu::refresh(QMenu *parentMenu)
     });
 
     cdromMenus.clear();
-    MachineStatus::iterateCDROM([this, parentMenu](int i) {
+#ifdef Q_OS_MACOS
+    QVector<ioctl_host_drive_t> hostDrives(16);
+    hostDrives.resize(ioctl_get_host_drives(hostDrives.data(), hostDrives.size()));
+#endif
+    MachineStatus::iterateCDROM([&](int i) {
         auto *menu        = parentMenu->addMenu("");
         int   t           = cdrom[i].type;
         QIcon img_icon;
@@ -476,6 +493,13 @@ MediaMenu::refresh(QMenu *parentMenu)
                 }
                 file.close();
             }
+        }
+        menu->addSeparator();
+#elif defined(Q_OS_MACOS)
+        for (const auto &drive : hostDrives) {
+            const QString path = QString::fromUtf8(drive.path);
+            /* The path already starts with ioctl://, so do not use dir = 2. */
+            menu->addAction(host_icon, tr("&Host CD/DVD Drive (%1)").arg(QString::fromUtf8(drive.name)), [this, i, path] { cdromMount(i, path); })->setCheckable(false);
         }
         menu->addSeparator();
 #endif
@@ -1208,6 +1232,8 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 menu_icon = host_icon;
 #ifdef Q_OS_WINDOWS
                 menu_item_name = tr("Host CD/DVD Drive (%1)").arg(fn.right(2));
+#elif defined(Q_OS_MACOS)
+                menu_item_name = tr("Host CD/DVD Drive (%1)").arg(hostDriveName(fn));
 #else
                 menu_item_name = tr("Host CD/DVD Drive (%1)").arg(fn.right(fn.length() - 8));
 #endif
@@ -1404,6 +1430,8 @@ MediaMenu::cdromUpdateMenu(int i)
     if (name.left(8) == "ioctl://") {
 #ifdef Q_OS_WINDOWS
         menu_item_name = tr("Host CD/DVD Drive (%1)").arg(name.right(2));
+#elif defined(Q_OS_MACOS)
+        menu_item_name = tr("Host CD/DVD Drive (%1)").arg(hostDriveName(name));
 #else
         menu_item_name = tr("Host CD/DVD Drive (%1)").arg(name.right(name.length() - 8));
 #endif

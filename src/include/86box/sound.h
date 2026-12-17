@@ -410,6 +410,7 @@ extern const device_t ymf754_device;
 extern const device_t ymf_waveforce192xg_device;
 extern const device_t ymf_aw744l2_device;
 extern const device_t ymf_aw744pro2_device;
+extern const device_t ymf_se440bx2_device;
 
 /* Ensoniq AudioPCI */
 extern const device_t es1370_device;

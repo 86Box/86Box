@@ -3192,6 +3192,9 @@ machine_at_se440bx2_init(const machine_t *model)
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
     device_add(&lm78_al440lx_device); /* Probably NOT the correct HWM, but it works! */
 
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
     return ret;
 }
 

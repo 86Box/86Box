@@ -4311,8 +4311,6 @@ mach64gtb_init(const device_t *info)
         mach64->pci_id         = (info->local & MACH64_FLAG_PQFP) ? 0x4750 :
                                  (info->local & MACH64_FLAG_GD) ? 0x4744 : 0x4742;
         mach64->config_chip_id = 0x5c000000 | mach64->pci_id;
-        if (!(info->local & (MACH64_FLAG_RAGEXL | MACH64_FLAG_RAGELT)))
-            mach64->fixed_io = device_get_config_hex16("fixed_io") & 0xff00;
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4);
         else
@@ -5108,21 +5106,6 @@ static const device_config_t mach64ragepro_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
-        },
-        .bios           = { { 0 } }
-    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -5335,21 +5318,6 @@ static const device_config_t mach64ragepro_onboard_config[] = {
             { .description = "2", .value = 2 },
             { .description = "4", .value = 4 },
             { .description = ""              }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
         },
         .bios           = { { 0 } }
     },

@@ -413,6 +413,11 @@ MediaHistoryManager::removeMissingImages(device_index_list_t &device_history)
             file_exists = (stat(device_path.toUtf8().data(), &st) == 0);
         }
 #endif
+#ifdef Q_OS_MACOS
+        /* Not a file. Keep the drive, also when it is not connected now. */
+        if (checked_path.startsWith("ioctl://optical/"))
+            file_exists = true;
+#endif
 
         if (!file_exists) {
             qWarning("Image file %s does not exist - removing from history", qPrintable(new_fi.filePath()));

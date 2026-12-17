@@ -2716,6 +2716,12 @@ msgstr "Aanmaken…"
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Host CD/DVD-station (%1)"
 
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr "Het station is in gebruik door een ander programma. Sluit dat programma en selecteer het station opnieuw."
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr "Het station kan niet worden geopend. Zie het logboek voor meer informatie."
+
 msgid "Unknown Bus"
 msgstr "Onbekende bus"
 
