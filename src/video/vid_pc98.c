@@ -1085,6 +1085,18 @@ done:
     return ok;
 }
 
+uint8_t *
+pc9801_video_load_font_rom(void)
+{
+    pc98_video_t *v    = calloc(1, sizeof(*v));
+    uint8_t      *font = NULL;
+
+    if (v && load_font_from_rom_path(v))
+        font = v->font_rom;
+    free(v);
+    return font;
+}
+
 static const video_timings_t pc98_timings = {
     .type    = VIDEO_ISA,
     .write_b = 4,
