@@ -2959,6 +2959,9 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 #define OVL(n)   svga->vram[(src + (n)) & svga->vram_mask]
 #define OVL16(n) (OVL(n) | (OVL((n) + 1) << 8))
 
+/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying. */
+#define YUV_RAW(i, y, u, v) kyuv[i] = ((uint32_t) (y) << 16) | ((uint32_t) (u) << 8) | (uint32_t) (v)
+
 /* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
    and b[] the high byte (red), as in the RGB decoders. */
 #define YUV_PIXEL(i, y, dr, dg, db)     \
@@ -2973,22 +2976,24 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 
 /* YCbCr-16 (4:2:2), 16-240 input range: Y0 Cb Y1 Cr, ITU-R BT.601 studio range (as measured on a Trio64V+ and a
    ViRGE/VX). x256: luma 1.164, Cr to red 1.596, Cb and Cr to green 0.392 and 0.813, Cb to blue 2.017. */
-#define DECODE_YCbCr()                                \
-    do {                                              \
-        for (int c = 0; c < 2; c++) {                 \
-            int y0 = 298 * (OVL(0) - 16);             \
-            int cb = OVL(1) - 128;                    \
-            int y1 = 298 * (OVL(2) - 16);             \
-            int cr = OVL(3) - 128;                    \
-            src += 4;                                 \
-                                                      \
-            YUV_PIXEL(x_write, y0, 409 * cr,          \
-                      100 * cb + 208 * cr, 516 * cb); \
-            YUV_PIXEL(x_write + 1, y1, 409 * cr,      \
-                      100 * cb + 208 * cr, 516 * cb); \
-                                                      \
-            x_write = (x_write + 2) & 7;              \
-        }                                             \
+#define DECODE_YCbCr()                                    \
+    do {                                                  \
+        for (int c = 0; c < 2; c++) {                     \
+            int y0 = 298 * (OVL(0) - 16);                 \
+            int cb = OVL(1) - 128;                        \
+            int y1 = 298 * (OVL(2) - 16);                 \
+            int cr = OVL(3) - 128;                        \
+            YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));     \
+            YUV_RAW(x_write + 1, OVL(2), OVL(1), OVL(3)); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 409 * cr,              \
+                      100 * cb + 208 * cr, 516 * cb);     \
+            YUV_PIXEL(x_write + 1, y1, 409 * cr,          \
+                      100 * cb + 208 * cr, 516 * cb);     \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
 /* YUV (2:1:1): Y0 U Y2 V for four pixels, each luma sample shown on two pixels, U and V as in YUV-16 (as measured on a
@@ -2999,6 +3004,10 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         int u  = (int8_t) OVL(1);                                       \
         int y2 = OVL(2) << 8;                                           \
         int v  = (int8_t) OVL(3);                                       \
+        YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));                       \
+        YUV_RAW(x_write + 1, OVL(0), OVL(1), OVL(3));                   \
+        YUV_RAW(x_write + 2, OVL(2), OVL(1), OVL(3));                   \
+        YUV_RAW(x_write + 3, OVL(2), OVL(1), OVL(3));                   \
         src += 4;                                                       \
                                                                         \
         YUV_PIXEL(x_write, y0, 359 * v, 88 * u + 183 * v, 454 * u);     \
@@ -3012,22 +3021,24 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 /* YUV-16 (4:2:2): Y0 U Y1 V, full-range luma and signed U and V, BT.601 matrix (as measured on a Trio64V+ and a
    ViRGE/VX; DB018 only says "0-255 input range", the ViRGE book "-128 to 127"). x256: V to red 1.402, U and V to green
    0.344 and 0.714, U to blue 1.772. */
-#define DECODE_YUV422()                           \
-    do {                                          \
-        for (int c = 0; c < 2; c++) {             \
-            int y0 = OVL(0) << 8;                 \
-            int u  = (int8_t) OVL(1);             \
-            int y1 = OVL(2) << 8;                 \
-            int v  = (int8_t) OVL(3);             \
-            src += 4;                             \
-                                                  \
-            YUV_PIXEL(x_write, y0, 359 * v,       \
-                      88 * u + 183 * v, 454 * u); \
-            YUV_PIXEL(x_write + 1, y1, 359 * v,   \
-                      88 * u + 183 * v, 454 * u); \
-                                                  \
-            x_write = (x_write + 2) & 7;          \
-        }                                         \
+#define DECODE_YUV422()                                   \
+    do {                                                  \
+        for (int c = 0; c < 2; c++) {                     \
+            int y0 = OVL(0) << 8;                         \
+            int u  = (int8_t) OVL(1);                     \
+            int y1 = OVL(2) << 8;                         \
+            int v  = (int8_t) OVL(3);                     \
+            YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));     \
+            YUV_RAW(x_write + 1, OVL(2), OVL(1), OVL(3)); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 359 * v,               \
+                      88 * u + 183 * v, 454 * u);         \
+            YUV_PIXEL(x_write + 1, y1, 359 * v,           \
+                      88 * u + 183 * v, 454 * u);         \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
 #define DECODE_RGB555()                                                      \
@@ -3216,6 +3227,60 @@ s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
            (((pixel ^ key) & mask) == 0);
 }
 
+/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
+static uint32_t
+s3_trio64v_blend(uint32_t pri, uint32_t sec, int kp, int ks)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
+
+        out |= (uint32_t) MIN(c, 0xff) << sh;
+    }
+
+    return out;
+}
+
+/* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
+   bytes lie within MM8184 and MM8194 (inclusive, the precision field is not used), an RGB pixel when it equals the
+   colour in MM8184 in the bits the precision field selects. */
+static bool
+s3_trio64v_sec_key(const s3_t *s3, uint32_t sec, uint32_t yuv)
+{
+    const uint32_t lo   = s3->streams.chroma_ctrl;
+    const uint32_t hi   = s3->streams.chroma_upper_bound;
+    const int      sdif = s3->streams.sdif;
+
+    if (!s3->color_key_enabled || !(lo & (1 << 28)))
+        return false;
+
+    if ((sdif == 1) || (sdif == 2) || (sdif == 4)) {
+        for (int sh = 0; sh < 24; sh += 8) {
+            const uint32_t c = (yuv >> sh) & 0xff;
+
+            if ((c < ((lo >> sh) & 0xff)) || (c > ((hi >> sh) & 0xff)))
+                return false;
+        }
+        return true;
+    }
+
+    const int      shift = ((lo >> 24) & 7) ^ 7;
+    const uint32_t mask  = ((0xffu >> shift) << shift) * 0x010101u;
+
+    return (sec & mask) == (lo & mask);
+}
+
+/* 001b (primary stream on top) shows the secondary stream only outside the primary stream window, which is not
+   displayed here (the picture is the primary stream window); 100b and 111b are reserved. */
+static bool
+s3_trio64v_secondary_shown(const s3_t *s3)
+{
+    const int compose = (s3->streams.blend_ctrl >> 24) & 7;
+
+    return (compose != 0b001) && (compose != 0b100) && (compose != 0b111);
+}
+
 static void
 s3_trio64v_overlay_draw(svga_t *svga, int displine)
 {
@@ -3228,6 +3293,10 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     int         r[8];
     int         g[8];
     int         b[8];
+    uint32_t    kyuv[8] = { 0 };
+    const int   mode    = (s3->streams.blend_ctrl >> 24) & 7;
+    const int   kp      = (s3->streams.blend_ctrl >> 10) & 7;
+    const int   ks      = (s3->streams.blend_ctrl >> 2) & 7;
     int         x_size;
     int         x_read = 4;
     int         x_write = 4;
@@ -3257,10 +3326,27 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     OVERLAY_SAMPLE();
 
     for (int x = 0; x < x_size; x++) {
-        const int pos = svga->x_add + offset + x;
+        const int      pos = svga->x_add + offset + x;
+        const uint32_t sec = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
 
-        if ((line != NULL) && (pos >= left) && (pos < right) && (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add)))
-            line[pos] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+        if ((line != NULL) && (pos >= left) && (pos < right)) {
+            switch (mode) {
+                case 0b010: /* Dissolve: the 3-bit weight 8 - Kp is 0 for Kp = 0 (black on a Trio64V+) */
+                    line[pos] = s3_trio64v_blend(line[pos], sec, kp, (8 - kp) & 7);
+                    break;
+                case 0b011: /* Fade */
+                    line[pos] = s3_trio64v_blend(line[pos], sec, kp, ks);
+                    break;
+                case 0b110: /* Key on the secondary stream: on a match the primary stream pixel stays */
+                    if (!s3_trio64v_sec_key(s3, sec, kyuv[x_read]))
+                        line[pos] = sec;
+                    break;
+                default:
+                    if (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
+                        line[pos] = sec;
+                    break;
+            }
+        }
 
         /* Bresenham from the initial value 2(W0-1) - (W1-1): test, then add 2 K2 (next source pixel) or 2 K1. */
         if (svga->overlay_latch.h_acc >= 0) {
@@ -5643,10 +5729,8 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.v_acc = s3->streams.dda_vert_accumulator;
         svga->rowoffset     = (int32_t) (s3->streams.pri_stride >> 3);
 
-        if (svga->overlay.ena) {
-            svga->overlay.ena = (((s3->streams.blend_ctrl >> 24) & 7) == 0b000) ||
-                                (((s3->streams.blend_ctrl >> 24) & 7) == 0b101);
-        }
+        if (svga->overlay.ena)
+            svga->overlay.ena = s3_trio64v_secondary_shown(s3);
         switch ((s3->streams.pri_ctrl >> 24) & 0x7) {
             case 0: /*RGB-8 (CLUT)*/
                 svga->render = svga_render_8bpp_highres;
@@ -5703,9 +5787,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.addr      = s3_secondary_addr(s3);
         svga->overlay.h_acc     = s3->streams.dda_horiz_accumulator;
         svga->overlay.v_acc     = s3->streams.dda_vert_accumulator;
-        svga->overlay.ena       = (svga->overlay.x >= 0) && (svga->overlay.y >= 0) &&
-                                  ((((s3->streams.blend_ctrl >> 24) & 7) == 0b000) ||
-                                   (((s3->streams.blend_ctrl >> 24) & 7) == 0b101));
+        svga->overlay.ena       = (svga->overlay.x >= 0) && (svga->overlay.y >= 0) && s3_trio64v_secondary_shown(s3);
     } else if ((svga->crtc[0x67] & 0x0c) != 0x0c)
         svga->overlay.ena = 0;
 }
