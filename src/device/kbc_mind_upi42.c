@@ -20,12 +20,15 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/nvr.h>
 #include <86box/rom.h>
 #include <86box/upi42.h>
 #include <86box/machine.h>
@@ -38,6 +41,26 @@
 #define KBC_MINDSET_ROM_FILE "roms/kbc/mindset/U17_253002-001.bin"
 #define KBC_MINDSET_ROM_SIZE 2048
 #define KBC_MINDSET_RAM_OFF  0x20 /* register N lives at RAM 20h+N */
+
+/* The registers the firmware counts the time in, and some of the others. */
+#define KBC_MINDSET_REGS        0x20
+#define KBC_MINDSET_REG_STATUS  0x00
+#define KBC_MINDSET_REG_SEC     0x02
+#define KBC_MINDSET_REG_MIN     0x03
+#define KBC_MINDSET_REG_HOUR    0x04
+#define KBC_MINDSET_REG_WDAY    0x05 /* 1 to 7 */
+#define KBC_MINDSET_REG_DAY     0x06
+#define KBC_MINDSET_REG_MONTH   0x07
+#define KBC_MINDSET_REG_YEAR    0x08 /* from 1900 */
+#define KBC_MINDSET_REG_KEY     0x0c /* the last byte from the keyboard */
+#define KBC_MINDSET_REG_CONFIG  0x1d
+
+#define KBC_MINDSET_STATUS_OFF  0x08 /* power off at the end of the minute */
+#define KBC_MINDSET_CONFIG_TV   0x10 /* television, not RGB monitor */
+#define KBC_MINDSET_CONFIG_SET  0x20 /* the user has been through the screen */
+
+/* Where the firmware's main loop starts once it has cleared its RAM. */
+#define KBC_MINDSET_MAIN_LOOP   0x100
 
 /* The controller runs on its own crystal: the part MAME reports works out to
    7159091 Hz / 15, or 477272.7 machine cycles per second, which is 21/44 machine
@@ -69,6 +92,8 @@ struct kbc_mindset {
 
     pc_timer_t timer;     /* the on-demand advancement slice timer */
     pc_timer_t rtc_timer; /* the one-second tick */
+
+    nvr_t nvr; /* the register file, while the emulator is closed */
 
     const kbc_mindset_hooks_t *hooks;
 };
@@ -245,11 +270,11 @@ kbc_mindset_tick(void *priv)
    bytes hold; its set path write the date back the same way. The firmware
    counts the same fields at internal RAM 03h/04h/05h.
 
-   The board has no battery: the register file lives only as long as the
-   controller's power does, and the firmware's own start-up re-initializes
-   its internal RAM, so a power cycle drops both the clock and the stored
-   configuration. A soft reset leaves the controller running and keeps
-   them. */
+   The controller is what switches the system's power, on the keyboard's
+   power key or on its own alarm, so it runs from the standby supply and
+   keeps the clock and the stored configuration while the system is off.
+   Here that goes through the machine's NVR file. A soft reset leaves the
+   controller running. */
 static void
 mind_rtc_tick(void *priv)
 {
@@ -319,6 +344,11 @@ mind_sys_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
     kbc_mindset_poll(dev);
     upi42_master_write_data(dev->mcu, val);
 
+    if (dev->idx & 0x80) {
+        dev->nvr.regs[dev->idx & (KBC_MINDSET_REGS - 1)] = val;
+        nvr_dosave = 1;
+    }
+
     /* Register 9Dh is the stored configuration; bit 4 names the display
        device the BIOS is working for (1 = television, 0 = RGB monitor).
        The BIOS saves the byte and reloads the palette in that device's
@@ -329,7 +359,7 @@ mind_sys_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
        has no hand in the video path at all. */
     if ((dev->idx == 0x9d) && (dev->hooks != NULL) &&
         (dev->hooks->display_device != NULL))
-        dev->hooks->display_device((val & 0x10) != 0);
+        dev->hooks->display_device((val & KBC_MINDSET_CONFIG_TV) != 0);
 }
 
 static uint16_t
@@ -346,6 +376,78 @@ mind_sys_index_writew(uint16_t port, uint16_t val, void *priv)
     mind_sys_data_write(port + 1, (uint8_t) (val >> 8), priv);
 }
 
+/* Follow the firmware's clock, and whatever else it changed by itself. */
+static void
+kbc_mindset_nvr_store(nvr_t *nvr)
+{
+    kbc_mindset_t *dev = (kbc_mindset_t *) nvr->data;
+
+    for (uint8_t i = 0; i < KBC_MINDSET_REGS; i++)
+        nvr->regs[i] = upi42_get_ram(dev->mcu, KBC_MINDSET_RAM_OFF + i);
+}
+
+/* Set the clock registers from the host's clock. */
+static void
+kbc_mindset_sync_clock(uint8_t *regs)
+{
+    static const int8_t offset[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    struct tm           tm = { 0 };
+    int                 year;
+
+    /* Keep the controller's own date if asked to. */
+    if (time_keep_date) {
+        tm.tm_mday = regs[KBC_MINDSET_REG_DAY];
+        tm.tm_mon  = regs[KBC_MINDSET_REG_MONTH] - 1;
+        tm.tm_year = regs[KBC_MINDSET_REG_YEAR];
+        nvr_time_set_date(&tm);
+    }
+    nvr_time_get(&tm);
+
+    /* The internal clock's weekday is only an approximation. */
+    year       = tm.tm_year + 1900 - (tm.tm_mon < 2);
+    tm.tm_wday = (year + (year / 4) - (year / 100) + (year / 400) + offset[tm.tm_mon] + tm.tm_mday) % 7;
+
+    regs[KBC_MINDSET_REG_SEC]   = tm.tm_sec;
+    regs[KBC_MINDSET_REG_MIN]   = tm.tm_min;
+    regs[KBC_MINDSET_REG_HOUR]  = tm.tm_hour;
+    regs[KBC_MINDSET_REG_WDAY]  = tm.tm_wday + 1;
+    regs[KBC_MINDSET_REG_DAY]   = tm.tm_mday;
+    regs[KBC_MINDSET_REG_MONTH] = tm.tm_mon + 1;
+    regs[KBC_MINDSET_REG_YEAR]  = tm.tm_year;
+}
+
+/* Bring the controller to where it stood when the emulator was closed: let the
+   firmware through its start-up, then give it its registers back. */
+static void
+kbc_mindset_restore(kbc_mindset_t *dev)
+{
+    uint8_t regs[KBC_MINDSET_REGS];
+
+    for (int i = 0; (i < 1000) && (upi42_get_pc(dev->mcu) != KBC_MINDSET_MAIN_LOOP); i++)
+        upi42_step(dev->mcu);
+
+    for (uint8_t i = 0; i < KBC_MINDSET_REGS; i++)
+        regs[i] = upi42_get_ram(dev->mcu, KBC_MINDSET_RAM_OFF + i);
+
+    dev->nvr.size = KBC_MINDSET_REGS;
+    dev->nvr.irq  = -1;
+    dev->nvr.data = dev;
+    dev->nvr.tick = kbc_mindset_nvr_store;
+    nvr_init(&dev->nvr);
+
+    if (!dev->nvr.is_new) {
+        memcpy(regs, dev->nvr.regs, sizeof(regs));
+        regs[KBC_MINDSET_REG_STATUS] &= ~KBC_MINDSET_STATUS_OFF;
+        regs[KBC_MINDSET_REG_KEY] = 0x00;
+    }
+    if (time_sync & TIME_SYNC_ENABLED)
+        kbc_mindset_sync_clock(regs);
+
+    for (uint8_t i = 0; i < KBC_MINDSET_REGS; i++)
+        upi42_set_ram(dev->mcu, KBC_MINDSET_RAM_OFF + i, regs[i]);
+    memcpy(dev->nvr.regs, regs, sizeof(regs));
+}
+
 void
 kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks)
 {
@@ -353,12 +455,16 @@ kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks)
         return;
 
     dev->hooks = hooks;
+    kbc_mindset_restore(dev);
 
-    /* The controller powers up with its RAM cleared, and the BIOS's own
-       defaults name the television, so the palette arrives in the TV format
-       until the BIOS saves a configuration and reloads the palette. */
-    if ((hooks != NULL) && (hooks->display_device != NULL))
-        hooks->display_device(1);
+    /* Without a stored configuration the BIOS's own defaults name the
+       television, so the palette arrives in the TV format until the BIOS saves
+       one and reloads the palette. */
+    if ((hooks != NULL) && (hooks->display_device != NULL)) {
+        const uint8_t config = dev->nvr.regs[KBC_MINDSET_REG_CONFIG];
+
+        hooks->display_device(!(config & KBC_MINDSET_CONFIG_SET) || (config & KBC_MINDSET_CONFIG_TV));
+    }
 }
 
 static void *
@@ -412,6 +518,9 @@ kbc_mindset_close(void *priv)
 
     timer_disable(&dev->timer);
     timer_disable(&dev->rtc_timer);
+    timer_disable(&dev->nvr.onesec_time);
+    nvr_close();
+    free(dev->nvr.fn);
 
     io_removehandler(0x8280, 0x0001,
                      mind_sys_data_read, NULL, NULL,

@@ -261,7 +261,20 @@ pc98_sasi_init(pc98_sasi_t *s, const pc98_sasi_ops_t *ops)
      * only the selector for each image it actually attaches.
      */
     s->dip = (uint8_t) ((PC98_SASI_DIP_DISCONNECTED << 3) | PC98_SASI_DIP_DISCONNECTED);
+    pc98_sasi_set_format(s, PC98_SASI_BLOCK_SIZE, PC98_SASI_TRACK_BLOCKS_256);
     pc98_sasi_reset(s);
+}
+
+void
+pc98_sasi_set_format(pc98_sasi_t *s, uint32_t block_size, uint32_t track_blocks)
+{
+    if ((block_size != PC98_SASI_BLOCK_SIZE_256) && (block_size != PC98_SASI_BLOCK_SIZE_512))
+        return;
+    if (track_blocks < 2u)
+        return;
+
+    s->block_size   = block_size;
+    s->track_blocks = track_blocks;
 }
 
 void
@@ -337,17 +350,15 @@ pc98_sasi_set_unit_sector_size(pc98_sasi_t *s, unsigned unit,
 unsigned
 pc98_sasi_unit_sector_size(const pc98_sasi_t *s, unsigned unit)
 {
-    (void) s;
     (void) unit;
-    return PC98_SASI_BLOCK_SIZE;
+    return s->block_size;
 }
 
 unsigned
 pc98_sasi_unit_track_blocks(const pc98_sasi_t *s, unsigned unit)
 {
-    (void) s;
     (void) unit;
-    return PC98_SASI_TRACK_BLOCKS_256;
+    return s->track_blocks;
 }
 
 /* ------------------------------------------------------------------ */
@@ -452,7 +463,7 @@ sasi_validate_range(pc98_sasi_t *s, uint32_t lba, uint32_t count)
 static int
 sasi_validate_interleave(pc98_sasi_t *s)
 {
-    const unsigned max_interleave = PC98_SASI_TRACK_BLOCKS_256 - 2u;
+    const unsigned max_interleave = s->track_blocks - 2u;
     const unsigned interleave     = s->cdb[4];
 
     /* Rev-E firmware explicitly accepts zero and converts it to an
@@ -593,7 +604,7 @@ sasi_media_read(pc98_sasi_t *s, uint32_t lba, uint32_t count, uint8_t *buf,
             return 0;
         }
         if (!s->ops.read_blocks(s->ops.priv, s->unit, physical, 1u,
-                                buf + (size_t) i * PC98_SASI_BLOCK_SIZE)) {
+                                buf + (size_t) i * s->block_size)) {
             *failed_lba = lba + i;
             *sense      = PC98_SASI_SENSE_NOT_READY;
             return 0;
@@ -624,7 +635,7 @@ sasi_media_write(pc98_sasi_t *s, uint32_t lba, uint32_t count,
             return 0;
         }
         if (!s->ops.write_blocks(s->ops.priv, s->unit, physical, 1u,
-                                 buf + (size_t) i * PC98_SASI_BLOCK_SIZE)) {
+                                 buf + (size_t) i * s->block_size)) {
             *failed_lba = lba + i;
             *sense      = PC98_SASI_SENSE_NOT_READY;
             return 0;
@@ -640,14 +651,14 @@ sasi_fill_format_pattern(pc98_sasi_t *s, uint32_t start, uint32_t blocks,
 {
     if (!(s->cdb[5] & 0x20u)) {
         memset(s->buf, default_pattern,
-               (size_t) blocks * PC98_SASI_BLOCK_SIZE);
+               (size_t) blocks * s->block_size);
         return;
     }
 
     (void) start;
     for (uint32_t i = 0; i < blocks; i++)
-        memcpy(s->buf + (size_t) i * PC98_SASI_BLOCK_SIZE,
-               s->sector_buf, PC98_SASI_BLOCK_SIZE);
+        memcpy(s->buf + (size_t) i * s->block_size,
+               s->sector_buf, s->block_size);
 }
 
 static int
@@ -790,6 +801,12 @@ sasi_complete_dataout(pc98_sasi_t *s)
                 const uint16_t precomp   = (uint16_t) (((uint16_t) s->buf[5] << 8) | (uint16_t) s->buf[6]);
                 const uint8_t  ecc       = s->buf[7];
 
+                /* A controller with a fixed-geometry PROM takes the eight bytes
+                 * and leaves its own drive parameters alone. */
+                if (s->fixed_geometry) {
+                    sasi_ok(s);
+                    break;
+                }
                 if (!cylinders || !heads || heads > 8u || ecc > 11u) {
                     sasi_fail(s, PC98_SASI_SENSE_BAD_CDB, 0u, 0);
                     break;
@@ -855,7 +872,7 @@ sasi_complete_dataout(pc98_sasi_t *s)
             }
 
         case PC98_SASI_DATAOUT_WRITE_BUFFER:
-            memcpy(s->sector_buf, s->buf, PC98_SASI_BLOCK_SIZE);
+            memcpy(s->sector_buf, s->buf, s->block_size);
             sasi_ok(s);
             break;
 
@@ -864,14 +881,14 @@ sasi_complete_dataout(pc98_sasi_t *s)
                 uint32_t failed;
                 uint8_t  sense;
                 for (uint32_t i = 0; i < s->xfer_blocks; i++) {
-                    const uint8_t *entry = s->buf + (size_t) i * PC98_SASI_LONG_BLOCK_SIZE;
+                    const uint8_t *entry = s->buf + (size_t) i * (s->block_size + PC98_SASI_LONG_ECC_SIZE);
                     if (!sasi_media_write(s, s->xfer_lba + i, 1u, entry,
                                           &failed, &sense)) {
                         sasi_fail(s, sense, failed, 1);
                         return;
                     }
                     sasi_ecc_store(s, s->xfer_lba + i,
-                                   entry + PC98_SASI_BLOCK_SIZE);
+                                   entry + s->block_size);
                 }
                 sasi_set_success_address(s,
                                          s->xfer_lba + s->xfer_blocks - 1u);
@@ -886,7 +903,7 @@ sasi_complete_dataout(pc98_sasi_t *s)
                 const uint32_t assign_heads = (((uint32_t) s->buf[2] << 8) | (uint32_t) s->buf[3]) + 1u;
                 const uint32_t assign_cyls  = (((uint32_t) s->buf[4] << 8) | (uint32_t) s->buf[5]) + 1u;
                 if (assign_heads >= 1u && assign_heads <= 16u && assign_cyls >= 1u && assign_cyls <= 65536u) {
-                    const uint64_t blocks = (uint64_t) assign_cyls * (uint64_t) assign_heads * (uint64_t) PC98_SASI_TRACK_BLOCKS_256;
+                    const uint64_t blocks = (uint64_t) assign_cyls * (uint64_t) assign_heads * (uint64_t) s->track_blocks;
                     s->assign_blocks[s->unit] = blocks <= 0xffffffffu ? (uint32_t) blocks : 0xffffffffu;
                 } else {
                     s->assign_blocks[s->unit] = 0u;
@@ -1098,7 +1115,7 @@ sasi_execute(pc98_sasi_t *s)
                 }
                 s->xfer_lba    = lba;
                 s->xfer_blocks = count;
-                s->buf_len     = count * PC98_SASI_BLOCK_SIZE;
+                s->buf_len     = count * s->block_size;
                 s->status      = sasi_completion_status(s, 0);
                 sasi_set_success_address(s, lba + count - 1u);
                 sasi_begin_datain(s);
@@ -1130,7 +1147,7 @@ sasi_execute(pc98_sasi_t *s)
             s->xfer_lba    = lba;
             s->xfer_blocks = count;
             s->status      = sasi_completion_status(s, 0);
-            sasi_begin_dataout(s, count * PC98_SASI_BLOCK_SIZE,
+            sasi_begin_dataout(s, count * s->block_size,
                                PC98_SASI_DATAOUT_WRITE);
             break;
 
@@ -1187,13 +1204,13 @@ sasi_execute(pc98_sasi_t *s)
             break;
 
         case 0x0fu: /* WRITE SECTOR BUFFER - Rev E/S1410A */
-            sasi_begin_dataout(s, PC98_SASI_BLOCK_SIZE,
+            sasi_begin_dataout(s, s->block_size,
                                PC98_SASI_DATAOUT_WRITE_BUFFER);
             break;
 
         case 0x10u: /* READ SECTOR BUFFER - Rev E/S1410A */
-            memcpy(s->buf, s->sector_buf, PC98_SASI_BLOCK_SIZE);
-            s->buf_len = PC98_SASI_BLOCK_SIZE;
+            memcpy(s->buf, s->sector_buf, s->block_size);
+            s->buf_len = s->block_size;
             s->status  = sasi_completion_status(s, 0);
             sasi_begin_datain(s);
             break;
@@ -1247,17 +1264,17 @@ sasi_execute(pc98_sasi_t *s)
                     sasi_fail(s, sense, failed, 1);
                     break;
                 }
-                /* Expand from the end so the 256-byte input blocks can be turned
-                 * into 260-byte data+ECC records in-place without clobbering. */
+                /* Expand from the end so the input blocks can be turned
+                 * into data+ECC records in-place without clobbering. */
                 for (uint32_t i = count; i-- > 0u;) {
-                    uint8_t *dst = s->buf + (size_t) i * PC98_SASI_LONG_BLOCK_SIZE;
-                    uint8_t *src = s->buf + (size_t) i * PC98_SASI_BLOCK_SIZE;
-                    memmove(dst, src, PC98_SASI_BLOCK_SIZE);
-                    sasi_ecc_load(s, lba + i, dst + PC98_SASI_BLOCK_SIZE);
+                    uint8_t *dst = s->buf + (size_t) i * (s->block_size + PC98_SASI_LONG_ECC_SIZE);
+                    uint8_t *src = s->buf + (size_t) i * s->block_size;
+                    memmove(dst, src, s->block_size);
+                    sasi_ecc_load(s, lba + i, dst + s->block_size);
                 }
                 s->xfer_lba    = lba;
                 s->xfer_blocks = count;
-                s->buf_len     = count * PC98_SASI_LONG_BLOCK_SIZE;
+                s->buf_len     = count * (s->block_size + PC98_SASI_LONG_ECC_SIZE);
                 s->status      = sasi_completion_status(s, 0);
                 sasi_set_success_address(s, lba + count - 1u);
                 sasi_begin_datain(s);
@@ -1274,7 +1291,7 @@ sasi_execute(pc98_sasi_t *s)
             s->xfer_lba    = lba;
             s->xfer_blocks = count;
             s->status      = sasi_completion_status(s, 0);
-            sasi_begin_dataout(s, count * PC98_SASI_LONG_BLOCK_SIZE,
+            sasi_begin_dataout(s, count * (s->block_size + PC98_SASI_LONG_ECC_SIZE),
                                PC98_SASI_DATAOUT_WRITE_LONG);
             break;
 
