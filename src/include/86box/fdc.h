@@ -127,7 +127,7 @@ typedef struct fdc_t {
     uint8_t pnum;
     uint8_t ptot;
 
-    uint8_t reset_stat;
+    uint8_t reset_sis_mask; /* Pending READY changes after reset, one bit per unit. */
     uint8_t seek_dir;
     uint8_t perp;
     uint8_t format_state;
@@ -183,7 +183,8 @@ typedef struct fdc_t {
     int boot_drive;
 
     int max_track;
-    int satisfying_sectors;
+    uint8_t scan_result;
+    uint8_t track_errors;
 
     int interrupt;
 
@@ -197,7 +198,6 @@ typedef struct fdc_t {
     uint8_t drive_interface_gated;
     uint8_t ready_dropped; /* PC-98: units whose media was removed */
 
-    sector_id_t read_track_sector;
     sector_id_t format_sector_id;
 
     uint64_t watchdog_count;
@@ -240,15 +240,14 @@ extern void fdc_noidam(fdc_t *fdc);
 extern void fdc_nosector(fdc_t *fdc);
 extern void fdc_nodataam(fdc_t *fdc);
 extern void fdc_cannotformat(fdc_t *fdc);
-extern void fdc_wrongcylinder(fdc_t *fdc);
-extern void fdc_badcylinder(fdc_t *fdc);
+extern void fdc_cylinder_error(fdc_t *fdc, int bad, int wrong);
 extern void fdc_writeprotect(fdc_t *fdc);
 extern void fdc_datacrcerror(fdc_t *fdc);
 extern void fdc_headercrcerror(fdc_t *fdc);
 
 extern int real_drive(fdc_t *fdc, int drive);
 
-extern sector_id_t fdc_get_read_track_sector(fdc_t *fdc);
+extern int         fdc_terminal_count(const fdc_t *fdc);
 extern int         fdc_get_compare_condition(fdc_t *fdc);
 extern int         fdc_is_deleted(fdc_t *fdc);
 extern int         fdc_is_sk(fdc_t *fdc);
@@ -280,9 +279,8 @@ extern void        fdc_set_fdd_changed(fdc_t *fdc, int drive, int changed);
 extern uint8_t     fdc_get_fdd_changed(fdc_t *fdc, int drive);
 extern uint8_t     fdc_get_shadow(fdc_t *fdc);
 
-extern void fdc_finishcompare(fdc_t *fdc, int satisfying);
 extern void fdc_finishread(fdc_t *fdc);
-extern void fdc_sector_finishcompare(fdc_t *fdc, int satisfying);
+extern void fdc_sector_finishcompare(fdc_t *fdc, int result);
 extern void fdc_sector_finishread(fdc_t *fdc);
 extern void fdc_track_finishread(fdc_t *fdc, int condition);
 extern int  fdc_is_verify(fdc_t *fdc);
