@@ -499,14 +499,15 @@ test_sasi_request_sense(pc98_sasi_t *s)
 static void
 sasi_protocol_regressions(void)
 {
-    /* 1. All 7 connected DIP geometries (0..6), DT=7 disconnected, DT=4 bios_heads=8. */
+    /* 1. All 7 connected DIP geometries (0..6), DT=7 disconnected, DT=3/4 bios_heads=4. */
     for (unsigned dip = 0; dip < 7u; dip++)
         CHECK(pc98_sasi_dip_capacity(dip) > 0u);
     CHECK(pc98_sasi_dip_capacity(7u) == 0u);
-    CHECK(pc98_sasi_geometry[4].heads == 4u && pc98_sasi_geometry[4].bios_heads == 8u);
+    CHECK(pc98_sasi_geometry[3].heads == 8u && pc98_sasi_geometry[3].bios_heads == 4u);
+    CHECK(pc98_sasi_geometry[4].heads == 4u && pc98_sasi_geometry[4].bios_heads == 4u);
     CHECK(pc98_sasi_dip_for_geometry(664u, 4u, 33u, 87648u) == 4);
-    CHECK(pc98_sasi_dip_for_geometry(340u, 8u, 33u, 89760u) == 3);
-    CHECK(pc98_sasi_dip_for_geometry(310u, 8u, 33u, 81840u) == 3);
+    CHECK(pc98_sasi_dip_for_geometry(340u, 8u, 33u, 89760u) == 6);
+    CHECK(pc98_sasi_dip_for_geometry(310u, 8u, 33u, 81840u) == 6);
     CHECK(pc98_sasi_dip_for_geometry(310u, 6u, 33u, 61380u) == 2);
     CHECK(pc98_sasi_dip_for_geometry(615u, 6u, 33u, 121770u) == 5);
 
@@ -536,7 +537,7 @@ sasi_protocol_regressions(void)
         remove(p);
     }
 
-    /* 3. 20 MB MS-DOS import selects DT=3 (310/8/33, 8 heads) instead of DT=4. */
+    /* 3. 20 MB MS-DOS import produces a 310/8/33 image (attached as DT=6). */
     {
         const char *src20 = "pc98-20m-src.hdi", *dst20 = "pc98-20m-dst.hdi";
         char        err[256];
