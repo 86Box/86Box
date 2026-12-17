@@ -144,6 +144,7 @@ typedef struct neomagic_t {
     void         *ddc;
     uint8_t       gr_a1_clock;
     uint8_t       panel_id;
+    uint8_t       monitor; /* An external monitor is attached. */
     uint8_t       gr[256];
     uint8_t       pci_slot;
     uint8_t       pci_command;
@@ -203,6 +204,22 @@ neomagic_gr_a1_tick(void *priv)
     /* Provisional half-cycle from the 380D mode 03h measurements. */
     dev->gr_a1_clock ^= 0x80;
     timer_advance_u64(&dev->gr_a1_timer, (TIMER_USEC * 15625) / 1024);
+}
+
+/*
+ * GR20 bit 1 drives the LCD and bit 0 the CRT. The IBM VBIOS cycles them for
+ * Fn+F7 (LCD 0ah, both 0bh, CRT 09h; measured on a 380D). The window stands
+ * for whichever of them is on, so it goes blank when the LCD is off and no
+ * monitor is attached to take the picture [E]. Power states (GR1A) also blank it.
+ */
+static void
+neomagic_output_update(neomagic_t *dev)
+{
+    svga_t *svga = &dev->svga;
+    const uint8_t out = dev->gr[0x20];
+    const int off = !(out & 0x02) && !((out & 0x01) && dev->monitor);
+
+    svga->dpms = !!(dev->gr[0x1a] & 0x30) || off;
 }
 
 /*
@@ -1206,7 +1223,7 @@ neomagic_in(uint16_t addr, void *priv)
         const uint8_t value = svga_in(addr, svga) & ~0x10;
         const rgb_t  *rgb   = &svga->vgapal[0];
 
-        if (rgb->r < NM2093_SENSE_LEVEL && rgb->g < NM2093_SENSE_LEVEL && rgb->b < NM2093_SENSE_LEVEL)
+        if (dev->monitor && rgb->r < NM2093_SENSE_LEVEL && rgb->g < NM2093_SENSE_LEVEL && rgb->b < NM2093_SENSE_LEVEL)
             return value | 0x10;
         return value;
     }
@@ -1305,8 +1322,8 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
              * bit 4, suspend bit 5, off both, which matches the usual DPMS
              * horizontal and vertical sync disables (inferred).
              */
-            if (index == 0x1a)
-                svga->dpms = !!(val & 0x30);
+            if (index == 0x1a || index == 0x20)
+                neomagic_output_update(dev);
             if (index == 0x15)
                 svga->read_bank = svga->write_bank = (uint32_t) val << 14;
             if (index >= 0xb0 && index <= 0xc7) {
@@ -1506,7 +1523,10 @@ neomagic_init(const device_t *info)
     timer_add(&dev->gr_a1_timer, neomagic_gr_a1_tick, dev, 0);
     timer_set_delay_u64(&dev->gr_a1_timer, (TIMER_USEC * 15625) / 1024);
     dev->i2c      = i2c_gpio_init("ddc_neomagic");
-    dev->ddc      = ddc_init(i2c_gpio_get_bus(dev->i2c));
+    /* With no external monitor attached nothing answers on the DDC bus. */
+    if (device_get_config_int("ddc_monitor"))
+        dev->ddc = ddc_init(i2c_gpio_get_bus(dev->i2c));
+    dev->monitor  = device_get_config_int("ddc_monitor");
     dev->panel_id = device_get_config_int("panel") & 0x07;
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
     neomagic_reset(dev);
@@ -1581,6 +1601,17 @@ static const device_config_t neomagic_config[] = {
             { .description = "7: Color 16-bit SVGA DSTN", .value = 7 },
             { .description = "" }
         },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "ddc_monitor",
+        .description    = "External monitor answers DDC",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }
