@@ -56,6 +56,8 @@ typedef struct imd_t {
     int         track_width;
     imd_track_t tracks[256][2];
     uint16_t    current_side_flags[2];
+    uint8_t     building;
+    uint8_t     build_side;
     uint8_t     xdf_ordered_pos[256][2];
     uint8_t     interleave_ordered_pos[256][2];
     char       *current_data[2];
@@ -366,10 +368,14 @@ imd_seek(void *priv, int track)
 
         interleave_type = track_is_interleave(drv, side, track);
 
+        /* The two sides may use different encodings on the same cylinder. */
+        dev->building   = 1;
+        dev->build_side = (uint8_t) side;
         int current_pos = d86f_prepare_pretrack(drv, side, 0);
 
         if (!xdf_type) {
-            uint16_t raw_len[256];
+            const int track_gap2 = (dev->current_side_flags[side] & 0x08) ? 22 : 11;
+            uint16_t  raw_len[256];
 
             /* Copy-protected tracks can hold more sector data than a physical
                track can, which would wrap around the index and wipe the first
@@ -391,7 +397,7 @@ imd_seek(void *priv, int track)
                     raw_len[sector] = 128 << sn;
             }
             for (;;) {
-                const uint32_t per_sector = (dev->current_side_flags[side] & 0x08) ? 62u : 44u;
+                const uint32_t per_sector = (dev->current_side_flags[side] & 0x08) ? 62u : 33u;
                 uint32_t       used = ((dev->current_side_flags[side] & 0x08) ? 146u : 73u) +
                                       ((uint32_t) spt * (per_sector + (uint32_t) track_gap3));
                 int            big  = 0;
@@ -432,7 +438,7 @@ imd_seek(void *priv, int track)
 
                 sector_to_buffer(drv, track, side, data, actual_sector, ssize);
 
-                current_pos = d86f_prepare_sector(drv, side, current_pos, id, data, ssize, 22, track_gap3, flags);
+                current_pos = d86f_prepare_sector(drv, side, current_pos, id, data, ssize, track_gap2, track_gap3, flags);
                 track_buf_pos[side] += ssize;
 
                 if (sector == 0)
@@ -479,6 +485,7 @@ imd_seek(void *priv, int track)
             }
         }
     }
+    dev->building = 0;
 }
 
 static uint16_t
@@ -493,15 +500,11 @@ disk_flags(void *priv)
 static uint16_t
 side_flags(void *priv)
 {
-    fdd_drive_t *drv    = (fdd_drive_t *) priv;
-    const imd_t *dev    = (imd_t *) drv->local;
-    int          side   = 0;
-    uint16_t     sflags = 0;
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const imd_t *dev  = (const imd_t *) drv->local;
+    const int    side = dev->building ? dev->build_side : fdd_get_head(drv);
 
-    side   = fdd_get_head(drv);
-    sflags = dev->current_side_flags[side];
-
-    return sflags;
+    return dev->current_side_flags[side];
 }
 
 static void
@@ -778,7 +781,7 @@ imd_load(void *priv, char *fn)
             (!(buffer2[0] - dev->tracks[track][side].side_flags) ? 0 : 8);
         mfm         = dev->tracks[track][side].side_flags & 8;
         track_total = mfm ? 146 : 73;
-        pre_sector  = mfm ? 60 : 42;
+        pre_sector  = mfm ? 60 : 31;
 
         imd_log("Out : %02X %02X %02X %02X %02X\n", buffer2[0], track, side, track_spt,
                                                     sector_size);
