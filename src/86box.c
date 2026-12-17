@@ -1674,44 +1674,48 @@ pc_init_modules(void)
 
     /* Load the ROMs for the selected machine. */
     if (!machine_available(machine)) {
+        int fallback = -1;
+
         snprintf(temp, sizeof(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_MACHINE), machine_getname(machine));
-        c       = 0;
-        machine = -1;
-        while (machine_get_internal_name_ex(c) != NULL) {
+        for (c = 0; machine_get_internal_name_ex(c) != NULL; c++) {
             if (machine_available(c)) {
-                ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
-                machine = c;
-                config_save();
+                fallback = c;
                 break;
             }
-            c++;
         }
-        if (machine == -1) {
+        if (fallback == -1) {
             fatal("No available machines\n");
             exit(-1);
         }
+        if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                             plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+            return 0;
+        machine = fallback;
+        config_save();
     }
 
     /* Make sure we have a usable video card. */
     if (!video_card_available(gfxcard[0])) {
+        int fallback = -1;
+
         memset(tempc, 0, sizeof(tempc));
         device_get_name(video_card_getdevice(gfxcard[0]), 0, tempc);
         snprintf(temp, sizeof(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_VIDEO), tempc);
-        c = 0;
-        while (video_get_internal_name(c) != NULL) {
-            gfxcard[0] = -1;
+        for (c = 0; video_get_internal_name(c) != NULL; c++) {
             if (video_card_available(c)) {
-                ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
-                gfxcard[0] = c;
-                config_save();
+                fallback = c;
                 break;
             }
-            c++;
         }
-        if (gfxcard[0] == -1) {
+        if (fallback == -1) {
             fatal("No available video cards\n");
             exit(-1);
         }
+        if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                             plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+            return 0;
+        gfxcard[0] = fallback;
+        config_save();
     }
 
     for (int i = 1; i < GFXCARD_MAX; i++) {
@@ -1719,7 +1723,9 @@ pc_init_modules(void)
             memset(tempc, 0, sizeof(tempc));
             device_get_name(video_card_getdevice(gfxcard[i]), 0, tempc);
             snprintf(temp, sizeof_w(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_DEVICE), tempc);
-            ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
+            if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                                 plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+                return 0;
             gfxcard[i] = VID_NONE;
         }
     }

@@ -668,15 +668,53 @@ config_ask_unsupported(void)
     return ui_confirm_unsupported_hardware(config_unsupported_list, config_unsupported_count, config_unsupported_machine);
 }
 
+static int
+nvr_name_matches(const char *fn, const char *name)
+{
+    size_t len = strlen(name);
+
+    return !strncmp(fn, name, len) && ((fn[len] == '.') || (fn[len] == '_'));
+}
+
+static void
+nvr_copy_file(char *old_fn, char *new_fn)
+{
+    size_t  n;
+    FILE    *f, *g;
+    uint8_t buf[4096];
+
+    /* Only copy if a file with the new name doesn't already exist. */
+    g = nvr_fopen(new_fn, "rb");
+    if (g != NULL) {
+        fclose(g);
+        return;
+    }
+
+    f = nvr_fopen(old_fn, "rb");
+    if (f == NULL)
+        return;
+
+    g = nvr_fopen(new_fn, "wb");
+    if (g == NULL) {
+        fclose(f);
+        return;
+    }
+
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        fwrite(buf, 1, n, g);
+
+    fclose(f);
+    fclose(g);
+}
+
 static void
 load_machine(void)
 {
     ini_section_t cat = ini_find_section(config, "Machine");
-    const char   *p;
     const char   *migrate_from = NULL;
+    const char   *p;
     int           c;
     int           i;
-    int           j;
     int           speed;
     double        multi;
 
@@ -743,37 +781,33 @@ load_machine(void)
 
     /* Copy NVR files when migrating a machine to a new NVR name. */
     if (migrate_from && strcmp(migrate_from, machine_get_nvr_name())) {
-        char old_fn[256];
-        c = snprintf(old_fn, sizeof(old_fn), "%s.", migrate_from);
-        char new_fn[256];
-        i = snprintf(new_fn, sizeof(new_fn), "%s.", machine_get_nvr_name());
+        const char *new_nvr = machine_get_nvr_name();
+        size_t      old_len = strlen(migrate_from);
+        int         new_extends_old;
+
+        /* If the new name extends the old one with a delimiter, files
+           already using the new name also match the old prefix. */
+        new_extends_old = !strncmp(new_nvr, migrate_from, old_len) &&
+                          ((new_nvr[old_len] == '.') || (new_nvr[old_len] == '_'));
 
         /* Iterate through NVR files. */
         DIR *dirp = opendir(nvr_path("."));
         if (dirp) {
             struct dirent *entry;
             while ((entry = readdir(dirp))) {
-                /* Check if this file corresponds to the old name. */
-                if (strncmp(entry->d_name, old_fn, c))
+                char new_fn[256];
+
+                /* Match both <name>.* (e.g. .nvr/.bin) and <name>_* (e.g.
+                   _sec.nvr, _apc.nvr, _eisa.nvr, _modem_0.nvr). */
+                if (!nvr_name_matches(entry->d_name, migrate_from))
+                    continue;
+                if (new_extends_old && nvr_name_matches(entry->d_name, new_nvr))
                     continue;
 
-                /* Add extension to the new name. */
-                strcpy(&new_fn[i], &entry->d_name[c]);
-
-                /* Only copy if a file with the new name doesn't already exist. */
-                FILE *g = nvr_fopen(new_fn, "rb");
-                if (g == NULL) {
-                    FILE *f = nvr_fopen(entry->d_name, "rb");
-                    g       = nvr_fopen(new_fn, "wb");
-
-                    uint8_t buf[4096];
-                    while ((j = fread(buf, 1, sizeof(buf), f)))
-                        fwrite(buf, 1, j, g);
-
-                    fclose(f);
-                }
-                fclose(g);
+                snprintf(new_fn, sizeof(new_fn), "%s%s", new_nvr, &entry->d_name[old_len]);
+                nvr_copy_file(entry->d_name, new_fn);
             }
+            closedir(dirp);
         }
     }
 
