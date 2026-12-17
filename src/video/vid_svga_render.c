@@ -752,13 +752,26 @@ typedef struct packed8_mask_t {
     uint32_t invert;
 } packed8_mask_t;
 
-/* Draws count groups of four consecutive 8bpp pixels. The flags are
-   constants in every call, for the compiler to make a loop of each. */
+/* Whether the address is remapped the VGA's way. Cards can put in a function
+   of their own, for tiled display memory. */
+static bool
+svga_render_is_vga_remap(const svga_t *svga)
+{
+    for (int i = 0; i < 16; i++) {
+        if (svga->remap_func == address_remap_funcs[i])
+            return true;
+    }
+    return false;
+}
+
+/* Draws count groups of four consecutive 8bpp pixels, the groups stride
+   bytes apart. The flags are constants in every call, for the compiler to
+   make a loop of each. */
 static inline void
 svga_render_packed8_span(uint32_t *restrict p, const uint8_t *restrict src, const uint32_t *restrict palette,
-                         int count, uint8_t dac_mask, const packed8_mask_t *mask, const bool doubled, const bool masked)
+                         int count, uint32_t stride, uint8_t dac_mask, const packed8_mask_t *mask, const bool doubled, const bool masked)
 {
-    if (!masked) {
+    if (!masked && (stride == 4)) {
         for (int i = 0; i < (count * 4); i++) {
             const uint32_t pixel = palette[src[i] & dac_mask];
 
@@ -775,8 +788,9 @@ svga_render_packed8_span(uint32_t *restrict p, const uint8_t *restrict src, cons
     for (int i = 0; i < count; i++) {
         uint32_t dat;
 
-        memcpy(&dat, &src[i * 4], sizeof(dat));
-        dat = ((dat & m.and_mask) | ((dat | m.or_mask) & m.blink_on)) ^ m.invert;
+        memcpy(&dat, &src[i * stride], sizeof(dat));
+        if (masked)
+            dat = ((dat & m.and_mask) | ((dat | m.or_mask) & m.blink_on)) ^ m.invert;
 
         for (int j = 0; j < 4; j++) {
             const uint32_t pixel = palette[(dat >> (j * 8)) & dac_mask];
@@ -885,26 +899,44 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     uint32_t col2 = svga->gfx_col2;
 
 #ifndef SVGA_NO_FAST_PATHS
-    /* Packed 8bpp with consecutive addresses: the nibble shifter puts the
-       bytes of display memory back together, so look them up directly. */
+    /* Packed 8bpp: the nibble shifter puts the bytes of display memory back
+       together, so look them up directly. */
     if (combine8bits && shift4bit && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
         (loadevery == 1) && (incevery == 1) &&
-        (svga->force_old_addr ? ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)) : !svga->remap_required)) {
+        (!svga->force_old_addr || ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)))) {
         const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
         const bool           masked       = (planemask != 0xffffffff) || attrblink;
         const uint32_t       display_mask = svga->vram_display_mask;
         const uint32_t       align        = svga->force_old_addr ? ~3u : ~0u;
+        const bool           remap        = !svga->force_old_addr && svga->remap_required;
+        const bool           vga_remap    = remap && ((display_mask & 0x7fff) == 0x7fff) && svga_render_is_vga_remap(svga);
         const uint8_t        dac_mask     = svga->dac_mask;
         const int            last_x       = svga->hdisp + svga->scrollcache;
         uint32_t             memaddr      = svga->memaddr;
         int                  count        = (last_x < 0) ? 0 : ((last_x / charwidth) + 1);
 
         while (count > 0) {
-            const uint32_t src  = memaddr & align & display_mask;
-            int            span = 1;
+            uint32_t src    = memaddr & align & display_mask;
+            uint32_t stride = 4;
+            int      span   = 1;
 
-            /* Go on to where the address wraps, if the mask only wraps. */
-            if (!(display_mask & (display_mask + 1))) {
+            if (remap) {
+                /* The VGA's remappings move address bits 2-12 up by 0 to 2
+                   places and leave them in order; what they do with the others
+                   does not change within 8 KB. So the groups there are equally
+                   far apart, as they are in mode 13h: 16 bytes. An address
+                   beyond the mask is only masked after the first group. */
+                src = svga->remap_func(svga, memaddr);
+                if (vga_remap && !(memaddr & ~display_mask)) {
+                    const int left = (int) ((0x1fff - (memaddr & 0x1fff)) >> 2) + 1;
+
+                    span = (left < count) ? left : count;
+                    if (span > 1)
+                        stride = svga->remap_func(svga, memaddr + 4) - src;
+                }
+                src &= display_mask;
+            } else if (!(display_mask & (display_mask + 1))) {
+                /* Go on to where the address wraps, if the mask only wraps. */
                 const uint32_t left = ((display_mask - src) >> 2) + 1;
 
                 span = (left < (uint32_t) count) ? (int) left : count;
@@ -912,14 +944,14 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 
             if (highres) {
                 if (masked)
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, false, true);
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, true);
                 else
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, false, false);
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, false);
             } else {
                 if (masked)
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, true, true);
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, true);
                 else
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, dac_mask, &mask, true, false);
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, false);
             }
 
             p += span * charwidth;

@@ -169,6 +169,15 @@ card_conv_16to32(svga_t *svga, uint16_t color, uint8_t bpp)
     return (color * 0x10001u) ^ ((uint32_t) bpp << 24) ^ svga->pallook[color & 0xff];
 }
 
+/* Stands in for a card's own remapping, such as rage128_scan_remap(): tiles
+   of 64 bytes by 8 lines. */
+static uint32_t
+card_remap(svga_t *svga, uint32_t in_addr)
+{
+    (void) svga;
+    return (in_addr & ~0x1ffu) | ((in_addr & 0x1c0) >> 3) | ((in_addr & 0x38) << 3) | (in_addr & 7);
+}
+
 static void
 random_render_state(svga_t *svga, const renderer_t *r)
 {
@@ -231,7 +240,7 @@ random_render_state(svga_t *svga, const renderer_t *r)
     if (ONE_IN(32) && (mask < (MAX_VRAM / 2)))
         svga->memaddr += mask + 1; /* the CRTC can start beyond the mask */
     svga->force_old_addr   = RND(2);
-    svga->packed_chain4    = usually(packed, RND(2));
+    svga->packed_chain4    = usually(packed && ONE_IN(2), RND(2));
     svga->fb_only          = usually(0, 1);
     svga->force_dword_mode = usually(0, 1);
 
@@ -281,10 +290,15 @@ random_render_state(svga_t *svga, const renderer_t *r)
         ref_svga_recalc_remap_func(svga);
     else
         svga_recalc_remap_func(svga);
+    if (ONE_IN(8)) {
+        svga->remap_func     = card_remap;
+        svga->remap_required = 1;
+    }
 }
 
-/* Whether a line is the ordinary packed 8bpp a fast path would take: there
-   must be enough of them for the test to mean something. */
+/* Whether a line is the ordinary packed 8bpp a fast path would take, 2 if
+   its addresses are remapped as in mode 13h: there must be enough of both for
+   the test to mean something. */
 static int
 is_plain_8bpp(const svga_t *svga, int highres)
 {
@@ -296,7 +310,7 @@ is_plain_8bpp(const svga_t *svga, int highres)
         return (svga->crtc[0x17] & 3) == 3;
     if (!svga->packed_chain4 && ((svga->seqregs[1] & 0x14) || (svga->crtc[0x17] & 0x08) || (svga->crtc[0x14] & 0x20)))
         return 0;
-    return !svga->remap_required;
+    return svga->remap_required ? 2 : 1;
 }
 
 static int
@@ -304,8 +318,8 @@ run_renderer(const renderer_t *r)
 {
     const int highres = strstr(r->name, "highres") != NULL;
     const int is_8bpp = !strcmp(r->name, "svga_render_8bpp_highres") || !strcmp(r->name, "svga_render_8bpp_lowres");
-    int       drawn   = 0;
-    int       plain   = 0;
+    int       drawn    = 0;
+    int       plain[3] = { 0 };
 
     for (int n = 0; n < cases; n++) {
         static svga_t before;
@@ -359,13 +373,13 @@ run_renderer(const renderer_t *r)
         if (memcmp(line[REF], sentinel, bytes)) {
             drawn++;
             if (is_8bpp)
-                plain += is_plain_8bpp(&before, highres);
+                plain[is_plain_8bpp(&before, highres)]++;
         }
     }
 
     printf("ok   %-34s %d lines, %d drawn", r->name, cases, drawn);
     if (is_8bpp)
-        printf(", %d plain 8bpp", plain);
+        printf(", %d plain 8bpp, %d remapped", plain[1], plain[2]);
     printf("\n");
 
     /* Text is only drawn when everything has changed. */
@@ -373,7 +387,7 @@ run_renderer(const renderer_t *r)
         printf("FAIL %s: too few lines are drawn\n", r->name);
         return 1;
     }
-    if (is_8bpp && (plain < cases / 8)) {
+    if (is_8bpp && ((plain[1] < cases / 8) || (plain[2] < cases / 16))) {
         printf("FAIL %s: too few lines are plain 8bpp\n", r->name);
         return 1;
     }

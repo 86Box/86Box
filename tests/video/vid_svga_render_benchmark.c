@@ -106,10 +106,10 @@ set_render_state(int old_addr, int hdisp, int special)
     card.vram_mask         = VRAM_SIZE - 1;
     card.vram_max          = VRAM_SIZE;
     card.fullchange        = 1; /* every line is redrawn */
-    card.force_old_addr    = old_addr;
-    card.packed_chain4     = 1;
+    card.force_old_addr    = (old_addr == 1);
+    card.packed_chain4     = (old_addr != 2);
     card.crtc[0x14]        = 0x40;
-    card.crtc[0x17]        = 0xe3;
+    card.crtc[0x17]        = (old_addr == 2) ? 0xa3 : 0xe3;
     card.seqregs[1]        = 0x01;
     card.gdcreg[5]         = 0x40;
     card.attrregs[0x10]    = 0x41;
@@ -148,6 +148,7 @@ bench_frame(const render_case_t *rc, int width, int height, int repeat, int old_
 {
     const int      hdisp = rc->half ? (width / 2) : width;
     const uint32_t pitch = (uint32_t) hdisp * rc->bytes_x2 / 2;
+    static const char *const addresses[3] = { "direct", "old", "remap" };
     double         best[2] = { 1e9, 1e9 };
 
     set_render_state(old_addr, hdisp, rc->special);
@@ -159,7 +160,7 @@ bench_frame(const render_case_t *rc, int width, int height, int repeat, int old_
                 best[c] = t;
         }
     }
-    printf("%-16s %-22s %-9s %9.3f %9.3f %7.2fx\n", rc->name, label, old_addr ? "old" : "direct", best[0] * 1e3, best[1] * 1e3, best[0] / best[1]);
+    printf("%-16s %-22s %-9s %9.3f %9.3f %7.2fx\n", rc->name, label, addresses[old_addr], best[0] * 1e3, best[1] * 1e3, best[0] / best[1]);
 }
 
 static void
@@ -167,8 +168,9 @@ bench_renderers(void)
 {
     static const int sizes[3][2] = { { 640, 480 }, { 1024, 768 }, { 1600, 1200 } };
 
-    /* "old" is force_old_addr, as the S3 cards set it; "*" is with the card's
-       own 15/16bpp conversion or the 24/32bpp look-up table. */
+    /* "old" is force_old_addr, as the S3 cards set it, and "remap" is mode 13h
+       on a card without packed_chain4, such as a plain VGA; "*" is with the
+       card's own 15/16bpp conversion or the 24/32bpp look-up table. */
     printf("Frames, every line redrawn (ms per frame)\n");
     printf("%-16s %-22s %-9s %9s %9s %8s\n", "renderer", "output", "address", "reference", "current", "speedup");
     for (size_t i = 0; i < sizeof(render_cases) / sizeof(render_cases[0]); i++) {
@@ -184,7 +186,7 @@ bench_renderers(void)
         /* Mode 13h and Mode X, such as Duke Nukem 3D's VGA mode: 320x200,
            each pixel and each line drawn twice. */
         if (!strcmp(rc->name, "8bpp_lowres")) {
-            for (int old_addr = 0; old_addr < 2; old_addr++)
+            for (int old_addr = 0; old_addr < 3; old_addr++)
                 bench_frame(rc, 640, 400, 2, old_addr, "320x200 doubled");
         }
     }
