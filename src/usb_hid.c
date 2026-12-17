@@ -179,8 +179,8 @@ static const uint8_t hid_mouse_dev_desc[18] = {
     0x10, 0x01, /* bcdUSB 1.10 */
     0x00, 0x00, 0x00,
     8,          /* bMaxPacketSize0: the only size allowed at low speed (USB 1.1 s5.5.3, p. 37 / PDF 53) */
-    0x00, 0x00, /* idVendor */
-    0x01, 0x00, /* idProduct */
+    0x09, 0x12, /* idVendor: 1209h (pid.codes) */
+    0xb1, 0x86, /* idProduct: 86B1h */
     0x00, 0x01, /* bcdDevice */
     1, 2, 0,    /* iManufacturer, iProduct, iSerialNumber */
     1           /* bNumConfigurations */
@@ -582,8 +582,8 @@ static const uint8_t hid_kbd_dev_desc[18] = {
     0x10, 0x01, /* bcdUSB 1.10 */
     0x00, 0x00, 0x00,
     8,          /* bMaxPacketSize0: the only size allowed at low speed (USB 1.1 s5.5.3, p. 37 / PDF 53) */
-    0x00, 0x00, /* idVendor */
-    0x02, 0x00, /* idProduct */
+    0x09, 0x12, /* idVendor: 1209h (pid.codes) */
+    0xb0, 0x86, /* idProduct: 86B0h */
     0x00, 0x01, /* bcdDevice */
     1, 2, 0,    /* iManufacturer, iProduct, iSerialNumber */
     1           /* bNumConfigurations */
@@ -1507,8 +1507,8 @@ static const uint8_t hid_tablet_dev_desc[18] = {
     0x10, 0x01, /* bcdUSB 1.10 */
     0x00, 0x00, 0x00,
     64,         /* bMaxPacketSize0 */
-    0x00, 0x00, /* idVendor */
-    0x06, 0x00, /* idProduct */
+    0x09, 0x12, /* idVendor: 1209h (pid.codes) */
+    0xb2, 0x86, /* idProduct: 86B2h */
     0x00, 0x01, /* bcdDevice */
     1, 2, 0,    /* iManufacturer, iProduct, iSerialNumber */
     1           /* bNumConfigurations */
