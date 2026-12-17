@@ -475,6 +475,10 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 9:
                     if (!ad1848->enable && (val & 0x41) == 0x01) {
+                        /* Take the count from the base registers when playback starts, whatever the
+                           order I14 and I15 were written in. A real CS4236 plays the whole block when
+                           the upper byte is written first. */
+                        ad1848->count = ad1848->regs[15] | (ad1848->regs[14] << 8);
                         ad1848->adpcm_pos = 0;
                         ad1848->adpcm_predictor[0] = ad1848->adpcm_predictor[1] = 0;
                         ad1848->adpcm_step_index[0] = ad1848->adpcm_step_index[1] = 0;
@@ -485,6 +489,7 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                             timer_set_delay_u64(&ad1848->timer_count, TIMER_USEC);
                     }
                     if (!ad1848->fifo_enable && (val & 0x41) == 0x41) {
+                        ad1848->count = ad1848->regs[15] | (ad1848->regs[14] << 8);
                         ad1848->adpcm_pos = 0;
                         ad1848->adpcm_predictor[0] = ad1848->adpcm_predictor[1] = 0;
                         ad1848->adpcm_step_index[0] = ad1848->adpcm_step_index[1] = 0;
