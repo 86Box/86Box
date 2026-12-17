@@ -22,20 +22,19 @@
 /* PC-9801VX */
 static const device_config_t pc9801vx_config[] = {
     // clang-format off
+    /* Keep a non-BIOS option first so machine_available() also checks
+       the shared font ROMs and the exact sizes of the VX firmware files. */
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
+        .name        = "floppy_fixed_ports",
+        .description = "Floppy port switching (SW3-1)",
         .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
+        .default_int = 0,
         .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   }, /* Preserve the original PC-98 key-position mapping. */
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  }, /* Adapt US ANSI symbols for a PC-98 alphanumeric guest keymap. */
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO }, /* The tested Plamo installer exchanges the grave and tilde positions. */
-            { .description = ""                                                                 }
+            { .description = "Automatic port exchange", .value = 0 },
+            { .description = "Fixed port range",        .value = 1 },
+            { .description = ""                                    }
         }
     },
-    /* Keep the keyboard setting first so machine_available() also checks
-       the shared font ROMs and the exact sizes of the VX firmware files. */
     {
         .name           = "bios",
         .description    = "BIOS Version",
@@ -79,17 +78,6 @@ static const device_config_t pc9801vx_config[] = {
                 }
             },
             { .files_no = 0 }
-        }
-    },
-    {
-        .name        = "floppy_fixed_ports",
-        .description = "Floppy port switching (SW3-1)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 0,
-        .selection   = {
-            { .description = "Automatic port exchange", .value = 0 },
-            { .description = "Fixed port range",        .value = 1 },
-            { .description = ""                                    }
         }
     },
     {
@@ -185,18 +173,6 @@ machine_pc9801vx_init(const machine_t *model)
 static const device_config_t pc9801da_config[] = {
     // clang-format off
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
-    {
         .name        = "initialize_memory_switch",
         .description = "Initialize memory switch on boot (SW3)",
         .type        = CONFIG_BINARY,
@@ -291,18 +267,6 @@ machine_pc9801da_init(const machine_t *model)
 /* PC-9801BX4 */
 static const device_config_t pc9801bx4_config[] = {
     // clang-format off
-    {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
     {
         .name        = "odd_line_brightness",
         .description = "Odd raster brightness (200-line mode)",
