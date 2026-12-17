@@ -858,6 +858,15 @@ extern int  cpu_effective;
 extern int  cpu_alt_reset;
 extern void cpu_dynamic_switch(int new_cpu);
 
+extern void cpu_reset_clock(void);
+extern void cpu_set_turbo(int turbo);
+extern void cpu_set_clock_divider(int divider);
+
+extern int  cpu_turbo_button_available(void);
+extern int  cpu_turbo_button_get(void);
+extern void cpu_turbo_button_set(int turbo);
+extern void cpu_turbo_button_process(void);
+
 extern void cpu_ven_reset(void);
 
 /* Cache-as-RAM (cache_as_ram.c). */

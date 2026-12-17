@@ -2302,6 +2302,8 @@ pc_run(void)
        that finds no free port is named in a message box. */
     usb_hotplug_process();
 
+    cpu_turbo_button_process();
+
     /* Update the guest-CPU independent timer for devices with independent clock speed */
     rivatimer_update_all();
 

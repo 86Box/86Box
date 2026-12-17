@@ -413,6 +413,136 @@ cpu_has_feature(int feature)
     return cpu_features & feature;
 }
 
+/* Speed of an XT-class CPU while it is slowed down. */
+#define CPU_XT_SLOW_SPEED 4772728
+
+static CPU        cpu_slowed;             /* the CPU's table entry at a reduced clock */
+static int        cpu_turbo         = 1;  /* turbo state set by the guest */
+static int        cpu_clock_divider = 1;  /* clock divider set by the guest */
+static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
+static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
+
+/* Point cpu_s at the current CPU, or at a copy of it with a lower clock if
+   the guest or the turbo button slows it down. */
+static void
+cpu_select_clock(void)
+{
+    const CPU *base  = &cpu_f->cpus[cpu_effective];
+    uint32_t   speed = base->rspeed / cpu_clock_divider;
+
+    if ((base->cpu_type < CPU_286) && (!cpu_turbo || !cpu_turbo_pressed) && (speed > CPU_XT_SLOW_SPEED))
+        speed = CPU_XT_SLOW_SPEED;
+
+    if (speed == base->rspeed)
+        cpu_s = (CPU *) base;
+    else {
+        cpu_slowed        = *base;
+        cpu_slowed.rspeed = speed;
+        cpu_s             = &cpu_slowed;
+    }
+}
+
+/* Apply a change of the turbo state or the clock divider. Unlike cpu_set(),
+   this leaves the state of the CPU alone. */
+static void
+cpu_update_clock(void)
+{
+    if ((cpu_f == NULL) || (cpu_s == NULL))
+        return;
+
+    const uint32_t old_speed = cpu_s->rspeed;
+
+    cpu_select_clock();
+
+    if (cpu_s->rspeed == old_speed)
+        return;
+
+    if (cpu_s->multi)
+        cpu_busspeed = cpu_s->rspeed / cpu_s->multi;
+    else
+        cpu_busspeed = cpu_s->rspeed;
+
+    cpu_update_waitstates();
+
+    cpu_set_pci_speed(0);
+    cpu_set_agp_speed(0);
+    /* Last, as this updates everything that is timed from the CPU clock. */
+    cpu_set_isa_speed(0);
+}
+
+/* Back to full speed, for a hard reset: the machine is set up for the speed
+   of its CPU. cpu_turbo_button_process() then applies the button again. */
+void
+cpu_reset_clock(void)
+{
+    cpu_turbo_pressed = 1;
+    cpu_turbo         = 1;
+    cpu_clock_divider = 1;
+}
+
+/* The guest's turbo control: 0 runs an XT-class CPU at 4.77 MHz. */
+void
+cpu_set_turbo(int turbo)
+{
+    turbo = !!turbo;
+
+    if (cpu_turbo != turbo) {
+        cpu_turbo = turbo;
+        cpu_update_clock();
+    }
+}
+
+/* Run the CPU at a fraction of its clock. */
+void
+cpu_set_clock_divider(int divider)
+{
+    if (divider < 1)
+        divider = 1;
+
+    if (cpu_clock_divider != divider) {
+        cpu_clock_divider = divider;
+        cpu_update_clock();
+    }
+}
+
+/* Whether the turbo button has something to slow down: a PC or XT class
+   machine with a CPU faster than 4.77 MHz. The 80186 and 80188 are left out,
+   as their integrated peripherals run from the CPU clock. */
+int
+cpu_turbo_button_available(void)
+{
+    if ((cpu_f == NULL) || (cpu_f->package & CPU_PKG_186) || machine_has_bus(machine, MACHINE_BUS_CBUS) ||
+        (machines[machine].init == machine_xt_ibm5550_init))
+        return 0;
+
+    return (cpu_f->cpus[cpu].cpu_type < CPU_286) && (cpu_f->cpus[cpu].rspeed > CPU_XT_SLOW_SPEED);
+}
+
+int
+cpu_turbo_button_get(void)
+{
+    return cpu_turbo_button;
+}
+
+/* Any thread; cpu_turbo_button_process() applies it. */
+void
+cpu_turbo_button_set(int turbo)
+{
+    cpu_turbo_button = !!turbo;
+}
+
+/* Follow the turbo button; called on the CPU thread between blocks. */
+void
+cpu_turbo_button_process(void)
+{
+    const int pressed = cpu_turbo_button || !cpu_turbo_button_available();
+
+    if (cpu_turbo_pressed != pressed) {
+        cpu_turbo_pressed = pressed;
+        cpu_update_clock();
+    }
+}
+
 void
 cpu_dynamic_switch(int new_cpu)
 {
@@ -773,7 +903,7 @@ cpu_set(void)
     fpu_int_line = NULL;
 
     cpu_effective = cpu;
-    cpu_s         = (CPU *) &cpu_f->cpus[cpu_effective];
+    cpu_select_clock();
 
     soft_reset_pci    = 0;
     soft_reset_387    = 0;
@@ -5719,7 +5849,7 @@ void
 cpu_update_waitstates(void)
 {
     if (cpu_f != NULL) {
-        cpu_s = (CPU *) &cpu_f->cpus[cpu_effective];
+        cpu_select_clock();
 
         if (is486)
             cpu_prefetch_width = 16;
