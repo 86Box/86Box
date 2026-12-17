@@ -187,7 +187,6 @@ SettingsMachine::SettingsMachine(QWidget *parent)
 
     ui->checkBoxOverrideInterpreter->setChecked(cpu_override_interpreter ? true : false);
     ui->checkBoxLegacy808x->setChecked(cpu_legacy_808x ? true : false);
-    ui->checkBoxFastForwardOnStart->setChecked(fast_forward_on_start != 0);
     ui->checkBoxDebugRegs486->setChecked(cpu_debug_regs_486 ? true : false);
     ui->checkBoxWeitek->setChecked(weitek_fpu != 0);
 
@@ -249,11 +248,7 @@ SettingsMachine::changed()
     has_changed |= (time_fixed_year   != fixed_year);
     has_changed |= (time_keep_date    != keep_date);
 
-    /* This setting affects only the next start; no hard reset is needed. */
-    const int soft_changed = (fast_forward_on_start != (ui->checkBoxFastForwardOnStart->isChecked() ? 1 : 0));
-
-    return has_changed ? (SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET) :
-                         (soft_changed ? SETTINGS_CHANGED : 0);
+    return has_changed ? (SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET) : 0;
 }
 
 void
@@ -308,8 +303,6 @@ SettingsMachine::updateEccControls(int machineId)
 void
 SettingsMachine::save(int soft)
 {
-    fast_forward_on_start = ui->checkBoxFastForwardOnStart->isChecked() ? 1 : 0;
-
     if (soft)
         return;
 

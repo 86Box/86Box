@@ -240,7 +240,6 @@ int      do_auto_pause                          = 0;              /* (G) Auto-pa
                                                                          loss */
 int      do_auto_dialog_pause                   = 0;              /* (G) Auto-pause the emulator on dialog boxes */
 int      force_constant_mouse                   = 0;              /* (C) Force constant updating of the mouse */
-int      fast_forward_on_start                  = 0;              /* (C) Start in fast forward mode */
 int      pause_on_sleep                         = 1;              /* (C) Pause the emulator while the guest
                                                                          is in an ACPI sleeping state */
 int      hook_enabled                           = 1;              /* (C) Keyboard hook is enabled */
@@ -1554,11 +1553,6 @@ usage:
          */
         if (!config_load())
             return 0;
-
-        /* Apply the saved per-machine preference after loading configuration,
-           before starting the CPU thread. --fast-forward continues to work. */
-        if (fast_forward_on_start)
-            runctl_set_mode(RUN_MODE_FAST);
 
         /*
            Clear the CMOS and/or BIOS flash file, if we were started with
