@@ -6421,9 +6421,9 @@ s3_virge_colorkey(virge_t* virge, uint32_t x, uint32_t y)
             }
             case 3: {
                 uint8_t *col = &svga->vram[(base_addr + (stride * y) + x * bytes_per_pel) & svga->vram_mask];
-                r = col[0];
-                g = col[1];
-                b = col[2];
+                b            = col[0];
+                g            = col[1];
+                r            = col[2];
                 break;
             }
             case 4: {
