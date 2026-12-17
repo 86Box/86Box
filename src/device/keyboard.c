@@ -591,6 +591,10 @@ keyboard_update_shift_bit(uint16_t idx, int active)
         shift &= ~bit;
 }
 
+/* A machine may keep keys from the guest: return 1 for a key to swallow. The host
+   state (keyboard_recv_ui) still sees it. */
+int (*keyboard_input_filter)(int down, uint16_t scan) = NULL;
+
 static void
 keyboard_input_common(int down, uint16_t scan, int force)
 {
@@ -691,6 +695,9 @@ keyboard_input_common(int down, uint16_t scan, int force)
 
     /* kbc_at_log("Received scan code: %03X (%s)\n", scan & 0x1ff, down ? "down" : "up"); */
     recv_key_ui[scan & 0x1ff] = down;
+
+    if (keyboard_input_filter && keyboard_input_filter(down, scan & 0x1ff))
+        return;
 
     if (force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible)) {
         const uint16_t idx        = scan & 0x1ff;

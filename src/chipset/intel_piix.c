@@ -2101,6 +2101,9 @@ typedef struct mpiix_t {
     uint8_t    shdw_index; /* The next shadow register SHDW reads. */
     uint8_t    wake_armed; /* Suspended with every key up: the next press resumes. */
     uint8_t    resuming;   /* In the reset that ends a suspend. */
+    uint16_t   wake_key[2]; /* If set, only these host keys wake a suspend. */
+    uint8_t    suspended;  /* In suspend: SRBTN# resumes. */
+    uint8_t    srbtn_wake; /* SRBTN# was asserted while suspended. */
 } mpiix_t;
 
 /* Write masks: which bits of each configuration register software can change [D]. */
@@ -2210,6 +2213,31 @@ mpiix_swsmi_expire(void *priv)
 }
 
 /*
+   A board device asserts SRBTN# (the 380D's embedded controller does, to report an event
+   [I: the BIOS enables only this and BATLOW# of the hardware SMI inputs]). While suspended
+   that resumes the system [D: 82371MX 4.8.4]; otherwise it is an SMI if C2h bit 2
+   (SUSP_SMI_EN_SRBTN) and C3h bit 1 (SUSP_SMI_EN) allow it, with SUSP_STAT_SRBTN in C7h
+   and SUSP_STAT in C8h [D: 3.2.50-3.2.54].
+ */
+void
+mpiix_srbtn(void *priv)
+{
+    mpiix_t *dev = (mpiix_t *) priv;
+
+    if (dev->suspended) {
+        dev->srbtn_wake = 1;
+        return;
+    }
+    if (!(dev->regs[0xc2] & 0x04) || !(dev->regs[0xc3] & 0x02))
+        return;
+
+    dev->regs[0xc7] |= 0x04;
+    dev->regs[0xc8] |= 0x02;
+    if ((dev->regs[0xc0] & 0x03) == 0x03)
+        smi_raise();
+}
+
+/*
    The shadowed AT write-only registers, by the index written to SHDW
    [D: 82371MX 3.2.68, tables 3-5]. The COM port FIFO control shadows
    (32h-35h) and the RTC address (31h bits 6:0) read as zero here.
@@ -2306,14 +2334,27 @@ mpiix_shadow_read(uint8_t index)
 }
 
 static int
-mpiix_key_down(void)
+mpiix_key_down(const mpiix_t *dev)
 {
+    if (dev->wake_key[0])
+        return keyboard_recv_ui(dev->wake_key[0]) || (dev->wake_key[1] && keyboard_recv_ui(dev->wake_key[1]));
+
     for (uint16_t key = 1; key < 0x200; key++) {
         if (keyboard_recv(key))
             return 1;
     }
 
     return 0;
+}
+
+/* Only these host keys wake a suspended system (a laptop's Fn); 0 for any key. */
+void
+mpiix_set_wake_keys(void *priv, uint16_t key1, uint16_t key2)
+{
+    mpiix_t *dev = (mpiix_t *) priv;
+
+    dev->wake_key[0] = key1;
+    dev->wake_key[1] = key2;
 }
 
 /*
@@ -2328,14 +2369,16 @@ mpiix_resume_poll(void *priv)
 {
     mpiix_t *dev = (mpiix_t *) priv;
 
-    if (!mpiix_key_down()) {
+    if (dev->srbtn_wake) {
+        dev->srbtn_wake = 0;
+    } else if (!mpiix_key_down(dev)) {
         dev->wake_armed = 1;
         return 0;
-    }
-    if (!dev->wake_armed)
+    } else if (!dev->wake_armed)
         return 0;
 
     piix_log("MPIIX: resume\n");
+    dev->suspended       = 0;
     dev->resuming        = 1;
     acpi_external_resume = 1;
 
@@ -2364,6 +2407,8 @@ mpiix_suspend(mpiix_t *dev)
 {
     piix_log("MPIIX: suspend, mode %d\n", dev->regs[0xcc] & 0x03);
     dev->wake_armed = 0;
+    dev->srbtn_wake = 0;
+    dev->suspended  = 1;
     acpi_sleep_external(mpiix_resume_poll, dev);
 }
 
@@ -2519,6 +2564,8 @@ mpiix_reset(void *priv)
     const uint8_t cd  = dev->regs[0xcd];
 
     timer_disable(&dev->swsmi_timer);
+    if (!dev->resuming)
+        dev->suspended = 0;
     mpiix_reset_regs(dev);
     if (dev->resuming) {
         dev->regs[0xcc] = cc;

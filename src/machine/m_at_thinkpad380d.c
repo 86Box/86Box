@@ -88,9 +88,40 @@ tp380d_log(const char *fmt, ...)
 #define TP380D_ASIC_BASE 0x15e8
 
 #define TP380D_EC_OBF    0x01 /* 15E8h status: a byte waits at 15E9h [B]. */
+#define TP380D_EC_EVENT  0x80 /* With OBF: the byte is an event code, not a reply [B]. */
 #define TP380D_EC_ACK    0xfa
 #define TP380D_EC_SMBUS  0x4f
 #define TP380D_EC_MAXLEN 32 /* Longest SMBus transfer accepted here [I]. */
+
+/*
+   Events the microcontroller sends unasked, found by feeding every code to the BIOS and
+   watching what the SMM does (B000:A3FA reads them; the router at B000:1450 and the
+   handlers behind it act on them) [B, E]. The controller raises SRBTN# and the SMM reads
+   the codes, which show as status bit 7 with OBF at 15E8h:
+   - 30h-3Bh: Fn+F1-F12 and 3Ch-3Dh two more Fn keys. Contiguous, and the two seen to
+     act in the BIOS match IBM's key list [D: PS2.MSG]: 32h is screen off (Fn+F3;
+     the SMM's commands 56h/88h; the owner says F3 is "screen off" [M], PS2.MSG calls it
+     standby) and 33h Standby/suspend (Fn+F4; the SMM's suspend commands and the MPIIX
+     suspend, the way it resumes). The rest are passed to the OS as a notification (APM, the SMAPI
+     driver) after at most one EC status query (3Ah: command 41h; 3Bh: command 40h) [I];
+   - 02h, 06h, 0Dh: also lead the SMM into a suspend; which of them the lid, a timer
+     or a low battery sends is not known. IBM says closing the lid suspends [D: PS2.MSG,
+     "PS2 Cover"];
+   - Ending the screen-off state (Fn+F3): of the codes tried, 0Ch, 12h, 13h, 16h, 1Eh, 20h
+     and 21h restored it after a while, 1Dh and the others did not [E]; the real code is
+     unknown. Here a key press with Fn up sends 20h, as the laptop restores the screen on
+     any key but not while Fn is held [M]. The commands 56h/88h begin it and 57h/87h end it,
+     in the BIOS's screen-off and suspend sequences [B];
+   - 14h standby request; 10h-21h in pairs set or clear a bit of the SMM's copy of the
+     EC status byte (what command 41h returns): 10/11 bit 2, 12/13 bit 7, 14/15 bit 5,
+     16/17 bit 3, 1Ch/1Dh bit 1, 20h/21h bit 0 [B]. Which bits are lid, AC adapter, dock
+     is not known.
+ */
+#define TP380D_EV_SUSPEND_02 0x02
+#define TP380D_EV_FN_F1      0x30 /* Fn+F1; F2 = 31h ... F12 = 3Bh. */
+#define TP380D_EV_FN_F3      0x32
+#define TP380D_EV_FN_F4      0x33
+#define TP380D_EV_SCREEN_ON  0x20
 
 /*
    The battery/AC window at 15ECh (index; bit 7 reads as "busy") and 15EDh (data) [B: BIOS
@@ -176,6 +207,9 @@ typedef struct tp380d_ec_t {
     uint8_t out[64];
     uint8_t out_head;
     uint8_t out_count;
+    uint8_t events[16]; /* Event codes the BIOS has not read yet. */
+    uint8_t event_count;
+    uint8_t screen_off; /* Fn+F3 was handled; the next key press ends it. */
     uint8_t last;
     uint8_t spd_ptr;
     uint8_t spd_present;
@@ -189,6 +223,10 @@ typedef struct tp380d_asic_t {
     uint8_t idx[256]; /* Data behind the 15EEh index / 15EFh data pair. */
     uint8_t batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
     void      *flash;
+    void      *mpiix; /* For SRBTN#, which tells the BIOS an event is waiting. */
+    uint8_t    key_was_down;
+    int        fn_keys;  /* Machine option: Win + F1-F12 stand in for Fn + F1-F12. */
+    uint16_t   fn_down;  /* Which of them have been sent while held. */
     pc_timer_t tick;    /* Drives the 256 Hz counter at ASIC indexes 0Bh/0Ch. */
     uint16_t   counter;
     uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
@@ -201,6 +239,32 @@ typedef struct tp380d_asic_t {
     nvr_t      *nvr;
     tp380d_ec_t ec;
 } tp380d_asic_t;
+
+/* An event is read when no command is in progress and no reply waits. */
+static int
+tp380d_ec_event_ready(const tp380d_ec_t *ec)
+{
+    return ec->event_count && !ec->out_count && !ec->cmd;
+}
+
+/* Queue an event for the BIOS and tell it through SRBTN# (it resumes a suspended system). */
+static void
+tp380d_ec_event(tp380d_asic_t *dev, uint8_t code)
+{
+    tp380d_ec_t *ec = &dev->ec;
+
+    if (code == TP380D_EV_FN_F3) {
+        ec->screen_off = 1;
+        dev->key_was_down = 1; /* the keys of this press do not count */
+    }
+
+    if (ec->event_count >= sizeof(ec->events)) {
+        tp380d_log("TP380D EC: event queue full, %02X dropped\n", code);
+        return;
+    }
+    ec->events[ec->event_count++] = code;
+    mpiix_srbtn(dev->mpiix);
+}
 
 static void
 tp380d_ec_push(tp380d_ec_t *ec, uint8_t val)
@@ -417,10 +481,22 @@ tp380d_asic_read(uint16_t port, void *priv)
         switch (port & 7) {
             case 0:
                 /* Bit 1 (IBF, "byte not yet taken") stays clear: each byte is taken at once [I]. */
-                ret = dev->ec.out_count ? TP380D_EC_OBF : 0x00;
+                if (dev->ec.out_count)
+                    ret = TP380D_EC_OBF;
+                else if (tp380d_ec_event_ready(&dev->ec))
+                    ret = TP380D_EC_OBF | TP380D_EC_EVENT;
+                else
+                    ret = 0x00;
                 break;
             case 1:
-                ret = tp380d_ec_pop(&dev->ec);
+                if (tp380d_ec_event_ready(&dev->ec)) {
+                    ret = dev->ec.events[0];
+                    memmove(dev->ec.events, &dev->ec.events[1], --dev->ec.event_count);
+                    /* The next one raises SRBTN# again once this SMI is done with. */
+                    if (dev->ec.event_count)
+                        mpiix_srbtn(dev->mpiix);
+                } else
+                    ret = tp380d_ec_pop(&dev->ec);
                 break;
             case 4:
                 /* The index; bit 7 would read as "gauge busy", never here [B, I]. */
@@ -492,12 +568,82 @@ tp380d_asic_pcs(uint16_t base, uint16_t size, int enable, void *priv)
     tp380d_log("TP380D ASIC: decode %s, base %04X\n", dev->base ? "on" : "off", base);
 }
 
+/*
+   Fn emulation, when the machine option is on: a Win key (either) held with F1-F12 sends
+   the Fn+F1-F12 event, once for each press of the F key. The laptop's own keyboard sends
+   Fn to its controller, not to the host, so the Win keys and the F keys pressed with one
+   are kept from the guest; they are read from the host state.
+ */
+static const uint16_t tp380d_fkeys[12] = { 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58 };
+static tp380d_asic_t *tp380d_fn_dev;
+static uint8_t        tp380d_swallowed[0x200];
+
+static int
+tp380d_fn_held(void)
+{
+    return keyboard_recv_ui(0x15b) || keyboard_recv_ui(0x15c);
+}
+
+static int
+tp380d_key_filter(int down, uint16_t scan)
+{
+    if ((scan == 0x15b) || (scan == 0x15c)) {
+        tp380d_swallowed[scan] = down;
+        return 1;
+    }
+    for (int i = 0; i < 12; i++) {
+        if (scan != tp380d_fkeys[i])
+            continue;
+        if (down && tp380d_fn_held())
+            tp380d_swallowed[scan] = 1;
+        if (tp380d_swallowed[scan]) {
+            if (!down)
+                tp380d_swallowed[scan] = 0;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static void
+tp380d_fn_poll(tp380d_asic_t *dev)
+{
+    const int fn  = tp380d_fn_held();
+    int       any = 0;
+
+    /* Screen off (Fn+F3): on the laptop any key with Fn up brings it back, none while Fn is
+       held [M]. Which event the controller sends is unknown; of those that restore it here,
+       20h has no other visible effect [E]. */
+    for (uint16_t k = 1; (k < 0x200) && !any && dev->ec.screen_off; k++)
+        any = keyboard_recv_ui(k);
+    if (any && !fn && !dev->key_was_down) {
+        dev->ec.screen_off = 0;
+        tp380d_ec_event(dev, TP380D_EV_SCREEN_ON);
+    }
+    dev->key_was_down = any;
+
+
+    for (int i = 0; i < 12; i++) {
+        const int down = fn && keyboard_recv_ui(tp380d_fkeys[i]);
+
+        if (down && !(dev->fn_down & (1 << i)))
+            tp380d_ec_event(dev, TP380D_EV_FN_F1 + i);
+        if (down)
+            dev->fn_down |= (1 << i);
+        else if (!keyboard_recv_ui(tp380d_fkeys[i]) || !fn)
+            dev->fn_down &= ~(1 << i);
+    }
+}
+
 static void
 tp380d_asic_tick(void *priv)
 {
     tp380d_asic_t *dev = (tp380d_asic_t *) priv;
 
     dev->counter++;
+    if (dev->fn_keys)
+        tp380d_fn_poll(dev);
     timer_on_auto(&dev->tick, 1000000.0 / 256.0);
 }
 
@@ -530,7 +676,10 @@ tp380d_asic_reset(void *priv)
     dev->ec.info      = NULL;
     dev->ec.cmd       = 0x00;
     dev->ec.nparam    = 0;
-    dev->ec.out_count = 0;
+    dev->ec.out_count   = 0;
+    dev->ec.event_count = 0;
+    dev->fn_down        = 0;
+    dev->ec.screen_off  = 0;
     dev->ec.spd_ptr   = 0;
 }
 
@@ -573,6 +722,10 @@ tp380d_asic_close(void *priv)
         fwrite(dev->alt, 1, sizeof(dev->alt), fp);
         fclose(fp);
     }
+    if (tp380d_fn_dev == dev) {
+        keyboard_input_filter = NULL;
+        tp380d_fn_dev         = NULL;
+    }
     free(priv);
 }
 
@@ -588,6 +741,37 @@ static const device_t tp380d_asic_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
+};
+
+static const device_config_t tp380d_config[] = {
+    // clang-format off
+    {
+        .name           = "fn_keys",
+        .description    = "Win + F1-F12 act as Fn + F1-F12",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t tp380d_device = {
+    .name          = "IBM ThinkPad 380D",
+    .internal_name = "tp380d",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tp380d_config
 };
 
 int
@@ -631,6 +815,18 @@ machine_at_tp380d_init(const machine_t *model)
     mpiix = device_add(&mpiix_device);
     device_add_params(&pc873xx_device, (void *) (PC87338 | PCX730X_02E));
     asic = device_add(&tp380d_asic_device);
+    ((tp380d_asic_t *) asic)->mpiix = mpiix;
+    device_context(model->device);
+    ((tp380d_asic_t *) asic)->fn_keys = machine_get_config_int("fn_keys");
+    device_context_restore();
+    if (((tp380d_asic_t *) asic)->fn_keys) {
+        tp380d_fn_dev         = asic;
+        keyboard_input_filter = tp380d_key_filter;
+        /* Only Fn (or the lid) wakes the real laptop from Fn+F4; other keys and the
+           power switch do not [M]. */
+        mpiix_set_wake_keys(mpiix, 0x15b, 0x15c);
+        memset(tp380d_swallowed, 0x00, sizeof(tp380d_swallowed));
+    }
     mpiix_set_pcs_handler(mpiix, tp380d_asic_pcs, asic);
     mpiix_set_smout_handler(mpiix, tp380d_smout, asic);
 
