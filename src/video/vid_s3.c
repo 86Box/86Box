@@ -11131,7 +11131,14 @@ mach64_fifo_thread(void *param)
                     s3_accel_write_fifo_l(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
                     break;
                 case FIFO_OUT_BYTE:
-                    s3_accel_out_fifo(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
+                    /* WSN-V drivers finish odd-byte monochrome rows with a lone
+                       low byte in 16-bit, byte-swapped PIX_TRANS mode. */
+                    if (((fifo->addr_type & FIFO_ADDR) == 0xe2e8) && s3_is_pc98_wsn_v(s3) &&
+                        ((s3->accel.cmd & 0xff02) == 0x5302) && ((s3->accel.multifunc[0xa] & 0xc0) == 0x80) &&
+                        (s3->accel.sx < 8))
+                        s3_accel_out_fifo_w(s3, 0xe2e8, fifo->val);
+                    else
+                        s3_accel_out_fifo(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
                     break;
                 case FIFO_OUT_WORD:
                     s3_accel_out_fifo_w(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
