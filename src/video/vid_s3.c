@@ -3216,8 +3216,10 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     return !!(r == comp_r && g == comp_g && b == comp_b);
 }
 
-/* Color key against a VGA background pixel, as the RAMDAC put it out: the
-   key is an RGB 8.8.8 value compared to the given number of bits. */
+/* Color key against a VGA background pixel: the key is an RGB 8.8.8 value
+   compared to the given number of bits. The pixel is a 6-bit palette entry
+   widened with zeros, as for an 8 bpp primary stream (measured on a
+   Trio64V+), so leave out the two bits the palette conversion filled in. */
 static bool
 s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
 {
@@ -3227,6 +3229,8 @@ s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
 
     if (!s3->color_key_enabled || !(key & (1 << 28)))
         return true;
+
+    pixel &= 0xfcfcfc;
 
     return ((((pixel >> 16) ^ (key >> 16)) & mask) == 0) &&
            ((((pixel >> 8) ^ (key >> 8)) & mask) == 0) &&
