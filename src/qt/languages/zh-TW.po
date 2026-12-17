@@ -2680,6 +2680,12 @@ msgstr "建立…"
 msgid "Host CD/DVD Drive (%1)"
 msgstr "主機 CD/DVD 光碟機 (%1)"
 
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
+
 msgid "Unknown Bus"
 msgstr "不明匯流排"
 

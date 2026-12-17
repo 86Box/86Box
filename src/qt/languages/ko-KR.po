@@ -2699,6 +2699,12 @@ msgstr "만들기…"
 msgid "Host CD/DVD Drive (%1)"
 msgstr "호스트 CD/DVD 드라이브 (%1)"
 
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
+
 msgid "Unknown Bus"
 msgstr "알 수 없는 버스"
 

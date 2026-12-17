@@ -195,6 +195,10 @@ plat_get_string(int i)
             return "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored.";
         case STRING_CDROM_IMAGE_TOO_LARGE:
             return "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored.";
+        case STRING_CDROM_HOST_IN_USE:
+            return "The drive is in use by another application. Close it and select the drive again.";
+        case STRING_CDROM_HOST_ERROR:
+            return "The drive cannot be opened. See the log for more information.";
         case STRING_CHARDEV_CONNECT_ERROR:
             return "%s: Could not connect to %s: %s";
         case STRING_CHARDEV_CREATE_ERROR:
