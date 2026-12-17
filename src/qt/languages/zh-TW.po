@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 03:52+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-17 08:59+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -947,7 +947,7 @@ msgid "DSP Version"
 msgstr "DSP 版本"
 
 msgid "&Add new…"
-msgstr "新增(&N)…"
+msgstr "新增(&A)…"
 
 msgid "Add &existing…"
 msgstr "加入既有(&E)…"
@@ -2442,7 +2442,7 @@ msgid "QCOW2 images"
 msgstr "QCOW2 映像"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "QCOW2 差異映像"
 
 msgid "(N/A)"
 msgstr "(不適用)"
@@ -6594,4 +6594,4 @@ msgid "Failed to read the parent image."
 msgstr "讀取父映像失敗。"
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "此映像的父映像無法被讀取。"
