@@ -96,6 +96,8 @@ extern void dma_init_ibm5140(void);
 extern void dma16_init(void);
 extern void ps2_dma_init(void);
 extern void dma_reset(void);
+/* Controller 0 or 1's command register, which the guest can't read back. */
+extern uint8_t dma_get_command(int controller);
 extern int  dma_mode(int channel);
 
 extern void    readdma0(void);
