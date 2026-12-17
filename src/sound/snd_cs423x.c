@@ -31,6 +31,7 @@
 #include <86box/timer.h>
 #include <86box/mem.h>
 #include <86box/nvr.h>
+#include <86box/acpi.h>
 #include <86box/rom.h>
 #include <86box/pic.h>
 #include <86box/sound.h>
@@ -45,6 +46,7 @@
 #define PNP_ROM_CS4236B      "roms/sound/crystal/PNPISA01.BIN"
 
 #define CRYSTAL_NOEEPROM 0x100
+#define CRYSTAL_TP380D       0x200 /* power-on mixer state measured on the ThinkPad 380D */
 
 enum {
     CRYSTAL_CS4232  = 0x32, /* no chip ID; dummy value */
@@ -145,6 +147,7 @@ typedef struct cs423x_t {
     uint16_t pnp_size;
     uint8_t  type;
     uint8_t  ad1848_type;
+    uint8_t  tp380d;
     uint8_t  regs[8];
     uint8_t  indirect_regs[16];
     uint8_t  eeprom_data[2048];
@@ -199,7 +202,7 @@ cs423x_read(uint16_t addr, void *priv)
 
         case 3: /* Control Indirect Access Register (CS4236B+) */
             /* Intel VS440FX BIOS tells CS4236 from CS4232 through the upper bits. Setting them is enough. */
-            if (dev->type >= CRYSTAL_CS4236)
+            if ((dev->type >= CRYSTAL_CS4236) && !dev->tp380d)
                 ret |= 0xf0;
             break;
 
@@ -280,7 +283,8 @@ cs423x_write(uint16_t addr, uint8_t val, void *priv)
         case 3: /* Control Indirect Access Register (CS4236B+) */
             if (dev->type < CRYSTAL_CS4236) /* must be writable on CS4236 for the aforementioned VS440FX BIOS check */
                 return;
-            val &= 0x0f;
+            if (!dev->tp380d) /* the 380D's chip keeps all eight bits: it reads back 1Dh after the BIOS wrote it [M] */
+                val &= 0x0f;
             break;
 
         case 4: /* Control Indirect Data Register (CS4236B+) / Control Data Register (CS4236) */
@@ -1065,6 +1069,12 @@ cs423x_reset(void *priv)
 {
     cs423x_t *dev = (cs423x_t *) priv;
 
+    /* The codec keeps its registers through the MPIIX's suspend: the Windows
+       driver sets MODE2 once at start and, after a resume, expects it still
+       set (without it the playback interrupt is never acknowledged). */
+    if (acpi_external_resume)
+        return;
+
     /* Clear RAM. */
     memset(dev->ram_data, 0, sizeof(dev->ram_data));
 
@@ -1106,6 +1116,51 @@ cs423x_reset(void *priv)
     ad1848_init(&dev->ad1848, dev->ad1848_type);
     ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX2);
 
+    /* The 380D's chip, read from a cold boot with D2 before any driver ran [M]: the
+       DAC outputs are unmuted at 0 dB, the line/aux gains are not the 80h reset values,
+       I9 has single-DMA set, and the SB Pro mixer is at 99h (voice, master, FM) and 11h
+       (CD, line). Written the way a guest would, so the levels follow. */
+    if (dev->tp380d) {
+        static const uint8_t wss_init[][2] = {
+            { 2, 0xe8 },
+            { 3, 0xe8 },
+            { 4, 0xc8 },
+            { 5, 0xc8 },
+            { 6, 0x00 },
+            { 7, 0x00 },
+            { 9, 0x04 }
+        };
+        static const uint8_t sb_init[][2] = {
+            { 0x04, 0x99 },
+            { 0x22, 0x99 },
+            { 0x26, 0x99 },
+            { 0x28, 0x11 },
+            { 0x2e, 0x11 },
+            { 0x0a, 0x11 },
+            { 0x0c, 0x11 },
+            { 0x0e, 0x11 }
+        };
+
+        for (uint8_t i = 0; i < sizeof(wss_init) / sizeof(wss_init[0]); i++) {
+            ad1848_write(0, wss_init[i][0], &dev->ad1848);
+            ad1848_write(1, wss_init[i][1], &dev->ad1848);
+        }
+        ad1848_write(0, 0, &dev->ad1848);
+        /* What a cold boot reads through I12 = 40h/C0h (I16-31) and at the control port [M]:
+           I18/I19 = 07h, I23 = F0h, I26 = 63h, control +1 = 84h (bit 2 follows the EEPROM
+           data line, high when idle), control +3 = 00h. */
+        dev->ad1848.regs[18] = dev->ad1848.regs[19] = 0x07;
+        dev->ad1848.regs[23]                        = 0xf0;
+        dev->ad1848.regs[26]                        = 0x63;
+        dev->regs[1]                                = 0x84;
+        if (dev->sb) {
+            for (uint8_t i = 0; i < sizeof(sb_init) / sizeof(sb_init[0]); i++) {
+                sb_ct1345_mixer_write(4, sb_init[i][0], dev->sb);
+                sb_ct1345_mixer_write(5, sb_init[i][1], dev->sb);
+            }
+        }
+    }
+
     /* Reset PnP resource data, state and logical devices. */
     dev->pnp_enable = 1;
     cs423x_pnp_enable(dev, 1, 1);
@@ -1122,7 +1177,8 @@ cs423x_init(const device_t *info)
     cs423x_t *dev = calloc(1, sizeof(cs423x_t));
 
     /* Initialize model-specific data. */
-    dev->type = info->local & 0xff;
+    dev->type   = info->local & 0xff;
+    dev->tp380d = !!(info->local & CRYSTAL_TP380D);
     cs423x_log("CS423x: init(%02X)\n", dev->type);
     switch (dev->type) {
         case CRYSTAL_CS4232:
@@ -1411,6 +1467,20 @@ const device_t cs4235_onboard_device = {
     .internal_name = "cs4235_onboard",
     .flags         = DEVICE_ISA16 | DEVICE_AUDIO_IN,
     .local         = CRYSTAL_CS4235 | CRYSTAL_NOEEPROM,
+    .init          = cs423x_init,
+    .close         = cs423x_close,
+    .reset         = cs423x_reset,
+    .available     = cs423x_available,
+    .speed_changed = cs423x_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t cs4236_tp380d_device = {
+    .name          = "Crystal CS4236 (ThinkPad 380D On-Board)",
+    .internal_name = "cs4236_tp380d",
+    .flags         = DEVICE_ISA16 | DEVICE_AUDIO_IN,
+    .local         = CRYSTAL_CS4236 | CRYSTAL_NOEEPROM | CRYSTAL_TP380D,
     .init          = cs423x_init,
     .close         = cs423x_close,
     .reset         = cs423x_reset,
