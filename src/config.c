@@ -676,6 +676,23 @@ nvr_name_matches(const char *fn, const char *name)
     return !strncmp(fn, name, len) && ((fn[len] == '.') || (fn[len] == '_'));
 }
 
+static int
+nvr_name_matches_other_machine(const char *fn, const char *old_name)
+{
+    int i;
+
+    for (i = 0; i < machine_count(); i++) {
+        const char *name = machines[i].internal_name;
+
+        if ((name == NULL) || !strcmp(name, old_name))
+            continue;
+        if (nvr_name_matches(fn, name))
+            return 1;
+    }
+
+    return 0;
+}
+
 static void
 nvr_copy_file(char *old_fn, char *new_fn)
 {
@@ -745,6 +762,7 @@ load_machine(void)
         { .old = "gw2kvenus", .new = "vs440fx", .new_bios = "gw2kvenus" },
         { .old = "lgibmx7g", .new = "ms6119", .new_bios = "lgibmx7g" },
         { .old = "apas3", .new = "vim863s", .new_bios = NULL },
+        { .old = "ibmps2_m80", .new = "ibmps2_m80_type2", .new_bios = NULL },
         { 0 }
     };
 
@@ -800,6 +818,8 @@ load_machine(void)
                 /* Match both <name>.* (e.g. .nvr/.bin) and <name>_* (e.g.
                    _sec.nvr, _apc.nvr, _eisa.nvr, _modem_0.nvr). */
                 if (!nvr_name_matches(entry->d_name, migrate_from))
+                    continue;
+                if (nvr_name_matches_other_machine(entry->d_name, migrate_from))
                     continue;
                 if (new_extends_old && nvr_name_matches(entry->d_name, new_nvr))
                     continue;
