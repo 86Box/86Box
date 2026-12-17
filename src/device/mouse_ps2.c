@@ -59,6 +59,7 @@ enum {
 #define TP_SUB_TOGGLE      0x47
 #define TP_SUB_RECALIBRATE 0x51
 #define TP_SUB_POR         0x7f
+#define TP_SUB_SMM_ACK     0x41 /* sent by the 380D's SMM on suspend; it only waits for the ack [B] */
 
 enum {
     TP_STAGE_IDLE,
@@ -301,6 +302,10 @@ ps2_write(void *priv)
                                 tp.stage = TP_STAGE_TOGGLE_ADDR;
                                 dev->flags |= FLAG_CTRLDAT;
                                 dev->state = DEV_STATE_MAIN_WANT_IN;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_SMM_ACK:
                                 kbc_at_dev_queue_add(dev, 0xfa, 0);
                                 break;
 
