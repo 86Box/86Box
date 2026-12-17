@@ -2203,7 +2203,7 @@ svga_render_24bpp_highres(svga_t *svga)
     int       x;
     uint32_t *p;
     uint32_t  changed_addr;
-    uint8_t   addr;
+    uint32_t  addr;
     uint32_t  dat0;
     uint32_t  dat1;
     uint32_t  dat2;

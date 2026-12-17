@@ -378,6 +378,56 @@ run_renderer(const renderer_t *r)
     return 0;
 }
 
+/* In the remapped 24bpp modes, the high-res renderer cut the address to its
+   low 8 bits. The low-res one never did: it draws the same pixels, twice. */
+static int
+run_24bpp_remap(void)
+{
+    svga_t          *svga = &card[CUR];
+    const renderer_t r = { "svga_render_24bpp_highres", NULL, NULL };
+    static uint32_t high[640];
+    static svga_t   saved;
+
+    memcpy(&saved, svga, sizeof(svga_t));
+    rng = case_seed(0);
+    random_render_state(svga, &r);
+    svga->displine           = 1;
+    svga->y_add              = 0;
+    svga->x_add              = 8;
+    svga->hdisp              = 639;
+    svga->scrollcache        = 0;
+    svga->vram_display_mask  = 0xfffff;
+    svga->fullchange         = 1;
+    svga->force_old_addr     = 0;
+    svga->force_dword_mode   = 0;
+    svga->fb_only            = 0;
+    svga->lut_map            = 0;
+    svga->crtc[0x14]         = 0x00;
+
+    for (int mode = 0; mode < 4; mode++) {
+        /* Word addressing with MA13 or MA15, then the same with row scan. */
+        svga->crtc[0x17] = 0x80 | ((mode & 1) ? 0x20 : 0x00) | ((mode & 2) ? 0x00 : 0x03);
+        svga->scanline   = 3;
+        svga_recalc_remap_func(svga);
+
+        svga->memaddr = 0x12340;
+        svga_render_24bpp_highres(svga);
+        memcpy(high, &bitmap[CUR].line[1][8], sizeof(high));
+        svga->memaddr = 0x12340;
+        svga_render_24bpp_lowres(svga);
+        for (int x = 0; x < 640; x++) {
+            if (high[x] != bitmap[CUR].line[1][8 + (x * 2)]) {
+                printf("FAIL remapped 24bpp, crtc17 %02x, x %d: high-res %08x, low-res %08x\n",
+                       svga->crtc[0x17], x, high[x], bitmap[CUR].line[1][8 + (x * 2)]);
+                return 1;
+            }
+        }
+    }
+    memcpy(svga, &saved, sizeof(svga_t));
+    printf("ok   remapped 24bpp is the same in high-res and low-res\n");
+    return 0;
+}
+
 static int
 run_lut(void)
 {
@@ -416,8 +466,10 @@ run_renderers(void)
         if (!only || !strcmp(only, renderers[i].name))
             failed += run_renderer(&renderers[i]);
     }
-    if (!only)
+    if (!only) {
+        failed += run_24bpp_remap();
         failed += run_lut();
+    }
 
     /* Renderers only read display memory. */
     if (memcmp(vram[REF], vram[CUR], MAX_VRAM + SPARE_VRAM)) {

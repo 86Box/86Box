@@ -1,6 +1,7 @@
 /*
  * Reference copy for the SVGA core tests: do not edit, and do not keep it in
- * step with the source. Everything below the include is verbatim.
+ * step with the source. Everything below the include is verbatim but for one
+ * later fix: the address in svga_render_24bpp_highres() is 32 bits wide.
  *
  * Source: src/video/vid_svga_render.c
  * Commit: ccdb2274ab547edfbcde5c5982e13c475c10510e
@@ -2128,7 +2129,7 @@ svga_render_24bpp_highres(svga_t *svga)
     int       x;
     uint32_t *p;
     uint32_t  changed_addr;
-    uint8_t   addr;
+    uint32_t  addr;
     uint32_t  dat0;
     uint32_t  dat1;
     uint32_t  dat2;
