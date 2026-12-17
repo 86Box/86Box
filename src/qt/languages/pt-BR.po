@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 21:21+0000\n"
+"PO-Revision-Date: 2026-12-17 22:27+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -1026,7 +1026,7 @@ msgid "Cluster size:"
 msgstr "Tamanho de cluster:"
 
 msgid "Cluster size"
-msgstr ""
+msgstr "Tamanho de cluster"
 
 msgid "Block Size:"
 msgstr "Tamanho de Blocos:"
@@ -1143,7 +1143,7 @@ msgid "Name"
 msgstr "Nome"
 
 msgid "Name:"
-msgstr ""
+msgstr "Nome:"
 
 msgid "ROM images"
 msgstr "Imagens de ROM"
@@ -2657,10 +2657,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "Unidade de CD/DVD do hospedeiro (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "O drive está em uso por outro aplicativo. Feche-o e selecione o drive novamente."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "O drive não pôde ser aberto. Veja o log para maiores informações."
 
 msgid "Unknown Bus"
 msgstr "Barramento desconhecido"
@@ -6463,7 +6463,7 @@ msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Grupo da máquina (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
 msgstr "Grupo 1 (FM integrado e WSS)"
@@ -6514,13 +6514,13 @@ msgid "Sound BIOS at CC000H (SW4 off)"
 msgstr "BIOS de som em CC000H (SW4 desligado)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "Definido pelo PnP"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Não aplicável (PnP desligado)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Não aplicável (Grupo da máquina)"
 
 msgid "Sparse"
 msgstr "Esparsa"
@@ -6580,85 +6580,85 @@ msgid "The parent image of this disk image cannot be read."
 msgstr "A imagem pai dessa imagem de disco não pôde ser lida."
 
 msgid "Merge into parent image"
-msgstr ""
+msgstr "Mesclar à imagem pai"
 
 msgid "&Merge into parent image…"
-msgstr ""
+msgstr "&Mesclar à imagem pai…"
 
 msgid "&Bitmaps…"
-msgstr ""
+msgstr "&Bitmaps…"
 
 msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr ""
+msgstr "Tudo o que for escrito no disco rígido %1 vai para sua imagem pai:\n%2\n\nOutras imagens de disco feitas com base nesse pai não vão poder ser lidas corretamente. O disco rígido %1 continua lendo os mesmos dados. Continuar?"
 
 msgid "The disk was merged into its parent image."
-msgstr ""
+msgstr "O disco foi mesclado à sua imagem pai."
 
 msgid "Bitmaps of hard disk %1: %2"
-msgstr ""
+msgstr "Bitmaps do disco rígido %1: %2"
 
 msgid "Granularity"
-msgstr ""
+msgstr "Granularidade"
 
 msgid "Granularity:"
-msgstr ""
+msgstr "Granularidade:"
 
 msgid "State"
-msgstr ""
+msgstr "Estado"
 
 msgid "Marked as written"
-msgstr ""
+msgstr "Marcado como escrito"
 
 msgid "&Disable"
-msgstr ""
+msgstr "&Desabilita"
 
 msgid "&Enable"
-msgstr ""
+msgstr "&Habilita"
 
 msgid "C&lear"
-msgstr ""
+msgstr "&Limpar"
 
 msgid "&Merge into…"
-msgstr ""
+msgstr "&Mesclar em…"
 
 msgid "Add bitmap"
-msgstr ""
+msgstr "Adicionar bitmap"
 
 msgid "Record writes from now on"
-msgstr ""
+msgstr "Gravar escritas a partir de agora"
 
 msgid "Remove bitmap"
-msgstr ""
+msgstr "Remover bitmap"
 
 msgid "Remove bitmap \"%1\"?"
-msgstr ""
+msgstr "Remover bitmap \"%1\"?"
 
 msgid "Clear bitmap"
-msgstr ""
+msgstr "Limpar bitmap"
 
 msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr ""
+msgstr "Limpar bitmap \"%1\"? Ele irá gravar apenas escritas a partir de agora."
 
 msgid "Merge bitmap"
-msgstr ""
+msgstr "Mesclar bitmap"
 
 msgid "Add the bits of \"%1\" to:"
-msgstr ""
+msgstr "Adiciona os bits de \"%1\" para:"
 
 msgid "Not understood (kept)"
-msgstr ""
+msgstr "Não entendido (mantém)"
 
 msgid "Inconsistent"
-msgstr ""
+msgstr "Inconsistente"
 
 msgid "Recording"
-msgstr ""
+msgstr "Gravando"
 
 msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr ""
+msgstr "Isto não é possível aqui: imagens versão 2 não tem bitmaps, bitmaps deixados inconsistentes por outro programa só podem ser removidos, e enquanto a imagem tem bitmaps que o 86Box não entende, bitmaps só podem ser removidos."
 
 msgid "A bitmap of that name already exists."
-msgstr ""
+msgstr "Um bitmap com esse nome já existe."
 
 msgid "Bitmap operation failed"
-msgstr ""
+msgstr "Operação de bitmap falhou"
