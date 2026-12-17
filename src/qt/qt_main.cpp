@@ -609,7 +609,8 @@ main(int argc, char *argv[])
         return 0;
     }
 
-    pc_init_modules();
+    if (!pc_init_modules())
+        return 0;
 
     for (int i = 0; i < argc; i++) {
         if (!strcasecmp(argv[i], "--assume_copied_vm")) {
