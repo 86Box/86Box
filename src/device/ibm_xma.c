@@ -16,7 +16,7 @@
  *                see https://github.com/microsoft/MS-DOS/blob/main/v4.0/LICENSE
  *                for more details.
  *
- * Authors: WNT50
+ * Authors: WNT50, <wnt2195@gmail.com>
  * 
  *          Copyright 2026 WNT50.
  */
@@ -1415,7 +1415,7 @@ static const device_config_t ibm_xma_mca_config[] = {
 
 const device_t ibm_xma_mca_2mb_device = {
     .name          = "IBM 512KB/2MB 286 Memory Expansion Adapter",
-    .internal_name = "ibm_xma_mca_2mb_device",
+    .internal_name = "ibm_xma_mca_2mb",
     .flags         = DEVICE_MCA,
     .local         = 0,
     .init          = mxo_init,
