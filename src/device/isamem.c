@@ -99,8 +99,8 @@
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING  IN ANY  WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#define ENABLE_ISAMEM_LOG 1
-#define ISAMEM_DEBUG      1
+//#define ENABLE_ISAMEM_LOG 1
+//#define ISAMEM_DEBUG      1
 
 /* Port 0x61/0x62 hack to allow the RAMpage XT drivers to work on an AT class
    system (isamem_iab.c has its own switch for the IAB PC driver) */

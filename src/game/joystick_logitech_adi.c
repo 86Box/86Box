@@ -27,7 +27,7 @@
  *          The device ID is sent low nibble first. The first reply after
  *          activation is the ID packet; later triggers return data packets.
  */
-#define ENABLE_ADI_LOG 1
+//#define ENABLE_ADI_LOG 1
 #ifdef ENABLE_ADI_LOG
 #include <stdarg.h>
 #endif
