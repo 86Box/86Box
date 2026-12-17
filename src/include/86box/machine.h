@@ -123,6 +123,7 @@
 #define MACHINE_USB               0x0000000080000000ULL /* sys has int USB */
 #define MACHINE_ZENITH            0x0000000100000000ULL /* sys is Zenith */
 #define MACHINE_IDE_INTERNAL      0x0000000800000000ULL /* sys int IDE only with the Internal controller */
+#define MACHINE_SASI              0x0000010000000000ULL /* sys has int SASI */
 #define MACHINE_JAPANESE          0x0000001000000000ULL /* sys is Japanese: its DOS uses code page 932 */
 /* Combined flags. */
 #define MACHINE_LPT               (MACHINE_LPT_PRI | MACHINE_LPT_SEC | MACHINE_LPT_TER)
@@ -144,7 +145,8 @@
 #define MACHINE_IDE_QUAD          (MACHINE_IDE_DUAL | MACHINE_IDE_DUALTQ) /* sys has int quad IDE/ATAPI - mark as dual + both ter and and qua IDE/ATAPI */
 #define MACHINE_HDC               (MACHINE_MFM | MACHINE_XTA | \
                                    MACHINE_ESDI | MACHINE_IDE_QUAD | \
-                                   MACHINE_SCSI | MACHINE_USB)
+                                   MACHINE_SCSI | MACHINE_USB | \
+                                   MACHINE_SASI)
 /* Special combined flags. */
 #define MACHINE_PIIX              (MACHINE_IDE_DUAL)
 #define MACHINE_PIIX3             (MACHINE_PIIX | MACHINE_USB)

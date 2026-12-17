@@ -2019,14 +2019,14 @@ load_storage_controllers(void)
     /* Backwards compatibility for single HDC and standalone tertiary/quaternary IDE from v4.2 and older. */
     const char *legacy_cards[] = { NULL, "ide_ter", "ide_qua" };
     p = ini_section_get_string(cat, "hdc", NULL);
-    for (int i = !(p || machine_has_flags(machine, MACHINE_HDC)), j = 0; i < (sizeof(legacy_cards) / sizeof(legacy_cards[0])); i++) {
+    for (int i = !(p || machine_has_flags_64(machine, MACHINE_HDC)), j = 0; i < (sizeof(legacy_cards) / sizeof(legacy_cards[0])); i++) {
         if (!legacy_cards[i] || (ini_section_get_int(cat, legacy_cards[i], 0) == 1)) {
             /* Migrate to the first available HDC slot. */
             for (; j < (sizeof(hdc_current) / sizeof(hdc_current[0])); j++) {
                 if (hdc_current[j] == -1) {
                     if (!legacy_cards[i]) {
                         if (!p) {
-                            if ((j == 0) && machine_has_flags(machine, MACHINE_HDC))
+                            if ((j == 0) && machine_has_flags_64(machine, MACHINE_HDC))
                                 hdc_current[j] = 1;
                             else
                                 hdc_current[j] = 0;
@@ -2056,7 +2056,7 @@ load_storage_controllers(void)
     /* Apply the PC-98 card compatibility check after migrating legacy HDC keys. */
     for (int c = min; c < HDC_MAX; c++) {
         if (hdc_current[c] == -1) {
-            if ((c == 0) && machine_has_flags(machine, MACHINE_HDC))
+            if ((c == 0) && machine_has_flags_64(machine, MACHINE_HDC))
                 hdc_current[c] = 1;
             else
                 hdc_current[c] = 0;
@@ -5087,7 +5087,7 @@ save_storage_controllers(void)
     for (c = 0; c < HDC_MAX; c++) {
         sprintf(temp, "hdc_%d", c + 1);
 
-        if ((c == 0) && machine_has_flags(machine, MACHINE_HDC))
+        if ((c == 0) && machine_has_flags_64(machine, MACHINE_HDC))
             def_hdc = "internal";
         else
             def_hdc = "none";
