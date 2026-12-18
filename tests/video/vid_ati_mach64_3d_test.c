@@ -285,14 +285,17 @@ field_tests(void)
     CHECK(mach64_3d_s16_12_decode(UINT32_C(0x10000000)) == -(INT32_C(1) << 28));
     CHECK(mach64_3d_s16_12_decode(UINT32_C(0xe0001000)) == 4096);
 
-    CHECK(mach64_3d_s16_12_depth(-1) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x0fffffff)) == 65535);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x10000000)) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x1fffffff)) == 0);
-    CHECK(mach64_3d_s16_12_depth((INT64_C(48443) + 131072) * 4096) == 48443);
-    CHECK(mach64_3d_s16_12_depth((INT64_C(23823) - 131072) * 4096) == 23823);
-    CHECK(mach64_3d_s16_12_depth(INT64_MIN) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_MAX) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(-1, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x0fffffff), 0) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x10000000), 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x1fffffff), 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat((INT64_C(48443) + 131072) * 4096, 0) == 48443);
+    CHECK(mach64_3d_s16_12_depth_sat((INT64_C(23823) - 131072) * 4096, 0) == 23823);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_MIN, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_MAX, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x10000000), 1) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x17ffffff), 1) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x18000000), 1) == 0);
     wrong = 0;
     for (unsigned p = 0; p < sizeof(periods) / sizeof(periods[0]); p++) {
         for (unsigned integer = 0; integer < 131072; integer++) {
@@ -300,7 +303,7 @@ field_tests(void)
                 int64_t  value    = (int64_t) periods[p] * INT64_C(0x20000000) + (int64_t) integer * 4096 + fractional;
                 unsigned expected = (integer < 65536) ? integer : 0;
 
-                if (mach64_3d_s16_12_depth(value) != expected)
+                if (mach64_3d_s16_12_depth_sat(value, 0) != expected)
                     wrong++;
             }
         }

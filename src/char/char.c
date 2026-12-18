@@ -115,7 +115,7 @@ char_get_device(const int id)
     return char_devices[id].device;
 }
 
-const int
+int
 char_get_from_internal_name(const char *internal_name, int bus)
 {
     for (int i = 0; char_devices[i].device; i++) {

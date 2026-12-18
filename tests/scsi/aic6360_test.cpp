@@ -8,6 +8,7 @@
 extern "C" {
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/isapnp.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
@@ -91,6 +92,19 @@ scsi_bus_get_speed(uint8_t bus)
 void dma_set_drq(int, int) {}
 int dma_channel_read(int) { std::abort(); }
 int dma_channel_write(int, uint16_t) { std::abort(); }
+
+/* The fixed-resource adapters under test never register with ISA PnP. */
+void *
+isapnp_add_card(uint8_t *, uint16_t,
+                void (*)(uint8_t, isapnp_device_config_t *, void *),
+                void (*)(uint8_t, void *),
+                uint8_t (*)(uint8_t, uint8_t, void *),
+                void (*)(uint8_t, uint8_t, uint8_t, void *), void *)
+{
+    std::abort();
+}
+void isapnp_set_device_defaults(void *, uint8_t, const isapnp_device_config_t *) { std::abort(); }
+void isapnp_reset_card(void *) { std::abort(); }
 
 void
 scsi_bus_set_speed(uint8_t bus, double speed)

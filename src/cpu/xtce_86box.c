@@ -147,7 +147,6 @@ static bool     passive_pin = true;
 static bool     prev_passive_pin = true;
 static bool     last_non_dma_ready = true;
 static bool     nmi_line;
-static int      pending_op = -1;
 
 static void
 host_cycle(void)
@@ -767,7 +766,6 @@ xtce_reset(UNUSED(int hard))
     passive_pin      = true;
     prev_passive_pin = true;
     last_non_dma_ready = true;
-    pending_op       = -1;
 
     rammask               = 0xfffff;
     use_custom_nmi_vector = 0x00;

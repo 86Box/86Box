@@ -2434,11 +2434,16 @@ pc9801_video_set_cg_backup(void *priv, int select)
 /* The Ap2 memory switches sit in battery-backed RAM behind the tail of text
  * VRAM, so they keep their values across power cycles.  Whether POST then
  * keeps them is the guest's choice: SETUP's memory-switch option (DIP SW2-5)
- * makes the BIOS rewrite its defaults at every boot.  Without a saved image
- * the NEC defaults from pc98_video_init() stay in place. */
+ * makes the BIOS rewrite its defaults at every boot. */
 static void
 pc98_memsw_load(pc98_86box_t *d)
 {
+    /* MSW4 bit 3 (A3FEEh) defaults on for built-in FM sound. A saved
+     * switch image takes precedence, even when the guest cleared it. */
+    if ((d->core.model == PC98_MODEL_AP2) ||
+        ((d->core.model == PC98_MODEL_DA) && machine_get_config_int("onboard_sound")))
+        d->core.memsw[7] |= 0x08u;
+
     d->memsw_dirty = 0;
     if (d->core.model == PC98_MODEL_AP2) {
         uint8_t memsw[sizeof(d->core.memsw)];
