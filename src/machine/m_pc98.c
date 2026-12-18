@@ -1317,8 +1317,20 @@ pit_in(uint16_t port, void *priv)
 static void
 pit_out(uint16_t port, uint8_t val, void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    pit_devs[0].write((uint16_t) pc98_pit_reg(port), val, d->pit);
+    pc98_mb_t     *d   = (pc98_mb_t *) priv;
+    const unsigned reg = pc98_pit_reg(port);
+
+    pit_devs[0].write((uint16_t) reg, val, d->pit);
+
+    /* A control word for counter 0 (not a latch command) drops an IRQ0
+     * request still waiting in the 8259, as NP2kai's pit_o77 does.  The
+     * BIOS leaves counter 0 in mode 0 with IRQ0 masked, so its terminal
+     * count stays latched until a driver unmasks IRQ0.  Steam Heart's
+     * PCMDRV unmasks it, reprograms counter 0 and only then marks its
+     * channel busy; a stale request taken at that point ends the sample
+     * before it starts and leaves the channel busy for good. */
+    if ((reg == 3) && !(val & 0xc0) && (val & 0x30))
+        picintc(1u << 0);
 }
 static void
 pc98_pit_irq(int new_out, int old_out, void *priv)

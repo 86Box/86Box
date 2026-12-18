@@ -99,3 +99,21 @@ enable_test_ipo(pc98_video_mapping_tests)
 target_compile_features(pc98_video_mapping_tests PRIVATE c_std_11)
 target_compile_definitions(pc98_video_mapping_tests PRIVATE "$<$<CONFIG:Release>:RELEASE_BUILD>")
 add_test(NAME pc98_video_mapping COMMAND pc98_video_mapping_tests)
+
+# The PIT port glue is static in m_pc98.c; compile those functions alone.
+string(REGEX MATCH "static unsigned\npc98_pit_reg\\(uint16_t port\\)\n\\{[^}]*\\}\n" pit_reg "${motherboard}")
+string(FIND "${motherboard}" "static void\npit_out(uint16_t port, uint8_t val, void *priv)\n{" pit_out_start)
+if(NOT pit_reg OR pit_out_start LESS 0)
+    message(FATAL_ERROR "Cannot find the PC-98 PIT port handlers")
+endif()
+string(SUBSTRING "${motherboard}" ${pit_out_start} -1 pit_out)
+string(FIND "${pit_out}" "\n}\n" pit_out_end)
+math(EXPR pit_out_end "${pit_out_end} + 3")
+string(SUBSTRING "${pit_out}" 0 ${pit_out_end} pit_out)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_pit_out.inc" "${pit_reg}${pit_out}")
+
+add_executable(pc98_pit_irq_tests ../pc98_pit_irq_test.c)
+target_include_directories(pc98_pit_irq_tests PRIVATE
+    ../../../src/include "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(pc98_pit_irq_tests PRIVATE c_std_11)
+add_test(NAME pc98_pit_irq COMMAND pc98_pit_irq_tests)
