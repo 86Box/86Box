@@ -131,7 +131,6 @@ def main():
                                                    "ddraw-transfer16-stream-large", "ddraw-transfer16-odd-rows",
                                                    "ddraw-transfer8-odd-rows",
                                                    "ddraw-transfer-key-missing", "ddraw-transfer-key-mismatch",
-                                                   "ddraw-transfer-key-depth",
                                                    "win-copy-underflow", "win-copy-bounds",
                                                    "win-copy-source-underflow", "win-copy-source-bounds",
                                                    "win-multi-underflow",
@@ -1405,6 +1404,37 @@ fdd_02_type = none
                             if value != 0x8b:
                                 expected[1 + (pixel // 5) * 9 + pixel % 5] = value
                         assert request(f"memr {0xd0000000 + dest_addr:#x} 40")["data"] == expected.hex()
+                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+
+                    # 16-bit keyed host transfer (Windows DirectDraw, control 700c0e84 seen from the 380D's driver:
+                    # real 380D, 2026-12-17, S1 keyed sys->vid Blt matched the software reference). The key register
+                    # holds the colour byte-swapped, as for the 16-bit keyed copy; each 16-bit pixel is compared, never
+                    # a byte, and row padding is not compared.
+                    key16_transparent = 0x1357
+                    key16_stream_pixels = (0x1357, 0x3c5a, 0x5713, 0x1357, 0xaaaa,
+                                           0x0000, 0x1357, 0x5a3c, 0x1313, 0x5757,
+                                           0x57ff, 0xff13, 0x1357, 0x0001, 0x1357)
+                    for control in (0x700c0a84, 0x700c0e84):
+                        request(f"memw {0xd0000000 + dest_addr:#x} {'a5' * 48}")
+                        mmio_write(4, control, 4)
+                        mmio_write(8, 0x5713, 2)
+                        mmio_write(0x14, 12 << 16, 4)
+                        mmio_write(0x20, 0, 4)
+                        mmio_write(0x24, 0, 4)
+                        mmio_write(0x30, (3 << 16) | 5, 4)
+                        assert request(f"memr {0xd0000000 + dest_addr:#x} 48")["data"] == "a5" * 48
+                        mmio_write(0x2c, dest_addr + 2, 4)
+                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                        key16_stream = b"".join(struct.pack("<5H", *key16_stream_pixels[row * 5:row * 5 + 5]) +
+                                                struct.pack("<H", key16_transparent) for row in range(3))
+                        for offset in range(0, len(key16_stream), 4):
+                            mmio_write(0x100000 + offset,
+                                       int.from_bytes(key16_stream[offset:offset + 4], "little"), 4)
+                        expected = bytearray([0xa5] * 48)
+                        for index, pixel in enumerate(key16_stream_pixels):
+                            if pixel != key16_transparent:
+                                struct.pack_into("<H", expected, 2 + (index // 5) * 12 + (index % 5) * 2, pixel)
+                        assert request(f"memr {0xd0000000 + dest_addr:#x} 48")["data"] == expected.hex()
                         assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
 
                 request(f"memw {0xd0000000 + source_addr:#x} {source.hex()}")
@@ -3255,16 +3285,14 @@ fdd_02_type = none
                     destination_before = request(f"memr {guard:#x} 32")["data"]
                     pitch = (0 if case == "ddraw-transfer-pitch-zero" else
                              4 if case == "ddraw-transfer-pitch-short" else
-                             12 if case in ("ddraw-transfer16-bounds", "ddraw-transfer16-odd-rows",
-                                            "ddraw-transfer-key-depth") else
+                             12 if case in ("ddraw-transfer16-bounds", "ddraw-transfer16-odd-rows") else
                              1600 if case == "ddraw-transfer16-stream-large" else 8)
                     width = (0 if case == "ddraw-transfer-zero-width" else
                              800 if case == "ddraw-transfer16-stream-large" else
-                             6 if case in ("ddraw-transfer16-pitch-short", "ddraw-transfer16-bounds",
-                                           "ddraw-transfer-key-depth") else 5)
+                             6 if case in ("ddraw-transfer16-pitch-short", "ddraw-transfer16-bounds") else 5)
                     height = 0 if case == "ddraw-transfer-zero-height" else 700 if case == "ddraw-transfer16-stream-large" else 2
                     keyed = args.invalid_blit.startswith("ddraw-transfer-key-")
-                    depth16 = case.startswith("ddraw-transfer16-") or case == "ddraw-transfer-key-depth"
+                    depth16 = case.startswith("ddraw-transfer16-")
                     control = 0x700c0b80 if case == "ddraw-transfer-depth" else 0x700c0a80 if depth16 else 0x700c0980
                     mmio_write(4, control | (4 if keyed else 0), 4)
                     if keyed and args.invalid_blit != "ddraw-transfer-key-missing":
