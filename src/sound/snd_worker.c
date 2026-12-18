@@ -197,6 +197,12 @@ void
 snd_worker_write_data(snd_worker_t *w, const int pos, const uint32_t addr, const void *data, const uint32_t len)
 {
     const uint32_t need = (len + 3) & ~3u;
+
+    /* Only for workers from snd_worker_create_data(), and at most half the
+       data ring per access (snd_worker.h). */
+    if ((w->data == NULL) || (need > (w->data_size / 2)))
+        fatal("snd_worker: a data access of %u bytes does not fit\n", len);
+
     const uint32_t off  = w->data_head & (w->data_size - 1);
     const uint32_t skip = ((off + need) > w->data_size) ? (w->data_size - off) : 0;
 

@@ -345,9 +345,11 @@ wq_put(vortex2_t *dev, int op, const void *data, uint32_t len)
 static const uint32_t *
 wq_take(vortex2_t *dev, int op, const char *what)
 {
-    const uint32_t *p = (const uint32_t *) (dev->wq + dev->wq_rd);
+    const uint32_t *p = NULL;
 
-    if ((dev->wq_rd == dev->wq_wr) || ((int) p[0] != op)) {
+    if (dev->wq_rd != dev->wq_wr)
+        p = (const uint32_t *) (dev->wq + dev->wq_rd);
+    if ((p == NULL) || ((int) p[0] != op)) {
         if (dev->wq_bad++ < 8)
             pclog("Vortex2 worker: %s out of step\n", what);
         return NULL;
@@ -364,6 +366,8 @@ wh_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
     vortex2_t      *dev = (vortex2_t *) priv;
     const uint32_t *p   = wq_take(dev, WOP_MEMREAD, "DMA read");
 
+    if ((p != NULL) && ((p[0] != addr) || (p[1] != len)) && (dev->wq_bad++ < 8))
+        pclog("Vortex2 worker: DMA read %08x+%u out of step (queued %08x+%u)\n", addr, len, p[0], p[1]);
     if ((p == NULL) || (p[0] != addr) || (p[1] != len))
         memset(buf, 0, len);
     else
@@ -376,6 +380,8 @@ wh_codec_adc(void *priv, float *l, float *r, int n)
     vortex2_t      *dev = (vortex2_t *) priv;
     const uint32_t *p   = wq_take(dev, WOP_ADC, "codec input");
 
+    if ((p != NULL) && ((int) p[0] != n) && (dev->wq_bad++ < 8))
+        pclog("Vortex2 worker: codec input of %d frames out of step (queued %u)\n", n, p[0]);
     if ((p == NULL) || ((int) p[0] != n)) {
         memset(l, 0, sizeof(float) * n);
         memset(r, 0, sizeof(float) * n);
@@ -501,8 +507,8 @@ vw_write(vortex2_t *dev, uint32_t a, uint32_t v)
     v2_chip_t *c = dev->chip;
 
     v2_write(c, a, v);
-    /* After the chip here: a write that starts a stream reads its first DMA
-       data, which the worker's chip needs queued before the write. */
+    /* The worker's chip gets the same write. Writes fetch no DMA data (that
+       happens inside blocks only), so the order of the two doesn't matter. */
     if (dev->wactive) {
         const uint32_t rec[2] = { a, v };
         vw_send(dev, WOP_WRITE, rec, sizeof(rec));
@@ -1471,7 +1477,12 @@ vortex2_block(void *priv)
 
     timer_advance_u64(&dev->block_timer, dev->block_latch);
 
+#ifdef ENABLE_VORTEX2_LOG
+    /* The diagnostic log's levels come from the chip here. */
+    const int full = v2_needs_full(dev->chip) || dev->log_routes;
+#else
     const int full = v2_needs_full(dev->chip);
+#endif
     if (dev->wactive && full)
         vw_stop(dev);
     else if (!dev->wactive && !full)
