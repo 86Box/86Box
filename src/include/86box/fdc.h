@@ -196,7 +196,11 @@ typedef struct fdc_t {
     void *fifo_p;
     int fifointest;
     uint8_t drive_interface_gated;
-    uint8_t ready_dropped; /* PC-98: units whose media was removed */
+    uint8_t ready_dropped; /* PC-98/Tandy 2000: units whose media was removed */
+    uint8_t ready_seen;    /* Tandy 2000: READY per unit at the last poll */
+    uint8_t ready_sis_q[8];
+    uint8_t ready_sis_head;
+    uint8_t ready_sis_count;
 
     sector_id_t format_sector_id;
 
@@ -205,6 +209,7 @@ typedef struct fdc_t {
 
     pc_timer_t timer;
     pc_timer_t watchdog_timer;
+    pc_timer_t ready_poll_timer;
 
     void *fdd[4];
 
