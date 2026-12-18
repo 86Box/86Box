@@ -29398,6 +29398,12 @@ machine_has_bus(int m, uintptr_t bus_flags)
         ret |= MACHINE_BUS_AT_KBD;
 #endif
 
+    /* BCM FM530 / Packard Bell PB810 uses PS/2 keyboard and mouse ports,
+       not an external 5-pin DIN AT keyboard connector. */
+    if ((bus_flags & MACHINE_BUS_AT_KBD) &&
+        (machines[m].init == machine_at_pb810_init))
+        ret &= ~MACHINE_BUS_AT_KBD;
+
     return ret;
 }
 

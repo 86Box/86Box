@@ -201,6 +201,12 @@ SettingsInput::onCurrentMachineChanged(int machineId)
             (i != KEYBOARD_TYPE_PS2) && (i != KEYBOARD_TYPE_USB))
             continue;
 
+        /* BCM FM530 (Packard Bell PB810/PB820 and related AST systems)
+           offers PS/2 keyboard ports, not external AT/AX DIN connectors. */
+        if ((machines[machineId].init == machine_at_pb810_init) &&
+            (i != KEYBOARD_TYPE_PS2) && (i != KEYBOARD_TYPE_USB))
+            continue;
+
         if ((ikbd != has_int_kbd) || !device_is_valid(dev, machineId) || pc5086_filter)
             continue;
 
