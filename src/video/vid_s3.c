@@ -4066,6 +4066,20 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             }
             return;
 
+        case 0x3CF:
+            /* GR06 maps the VGA window; svga_out() re-enables svga->mapping
+               even when CR53 bit 4 (MMIO at A0000h) or the linear framebuffer
+               has taken the window away. Re-run the S3 mapping after the
+               write so the window stays with whichever mapping owns it. */
+            if ((svga->gdcaddr & 0x0f) == 6) {
+                old = svga->gdcreg[6];
+                svga_out(addr, val, svga);
+                if ((old ^ val) & 0x0c)
+                    s3_updatemapping(s3);
+                return;
+            }
+            break;
+
         case 0x3D4:
             svga->crtcreg = (s3->chip >= S3_TRIO64V) ? val : (val & 0x7f);
             return;
