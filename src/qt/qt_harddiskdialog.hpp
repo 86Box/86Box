@@ -80,6 +80,7 @@ private:
     bool checkAndAdjustHeads();
     bool checkAndAdjustSectors();
     uint32_t sectorSize() const;
+    bool sasiIsPc98() const;
     void recalcSize();
     void recalcSelection();
     void refreshSpeeds();

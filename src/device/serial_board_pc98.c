@@ -213,20 +213,18 @@ pc9861k_reset(void *priv)
 }
 
 static void *
-pc9861k_init(const device_t *info)
+pc9861k_init(UNUSED(const device_t *info))
 {
+    static const char *const irq_names[2]  = { "ch2_irq", "ch3_irq" };
+    static const char *const baud_names[2] = { "ch2_baud", "ch3_baud" };
     pc9861k_t *dev = (pc9861k_t *) calloc(1, sizeof(pc9861k_t));
-    uint32_t   cfg = (uint32_t) info->local;
 
     for (int i = 0; i < 2; i++) {
         pc9861k_ch_t *ch   = &dev->ch[i];
         const int     com  = 1 + i; /* COM2 / COM3 */
-        uint32_t      baud = PC9861K_CFG_BAUD(cfg, i);
+        uint32_t      baud = (uint32_t) device_get_config_int(baud_names[i]);
 
-        if (!(cfg & PC9861K_CFG_ENABLE(i)))
-            continue;
-
-        ch->jumper    = PC9861K_CFG_JUMPER(cfg, i);
+        ch->jumper    = (uint8_t) device_get_config_int(irq_names[i]);
         ch->irq       = pc9861k_irqs[i][ch->jumper];
         ch->sig_port  = pc9861k_ports[i][0];
         ch->data_port = pc9861k_ports[i][1];
@@ -234,8 +232,6 @@ pc9861k_init(const device_t *info)
 
         ch->usart = device_add_params(&i8251_device, (void *) (uintptr_t) com);
         i8251_set_status_callbacks(ch->usart, ch, pc9861k_line, pc9861k_line, pc9861k_line);
-        if (baud == 0)
-            baud = 9600;
         i8251_set_clock(ch->usart, (double) baud * 16.0);
 
         io_sethandler(ch->sig_port, 1, pc9861k_in, NULL, NULL, pc9861k_out, NULL, NULL, dev);
@@ -262,6 +258,76 @@ pc9861k_close(void *priv)
     free(dev);
 }
 
+// clang-format off
+static const device_config_t pc9861k_config[] = {
+    {
+        .name        = "ch2_irq",
+        .description = "Channel 2 (COM2) interrupt",
+        .type        = CONFIG_SELECTION,
+        .default_int = 0,
+        .selection   = {
+            { .description = "INT0 (IRQ 3)", .value = 0 },
+            { .description = "INT1 (IRQ 5)", .value = 1 },
+            { .description = "INT2 (IRQ 6)", .value = 2 },
+            { .description = "INT3 (IRQ 9)", .value = 3 },
+            { .description = ""                         }
+        }
+    },
+    {
+        .name        = "ch3_irq",
+        .description = "Channel 3 (COM3) interrupt",
+        .type        = CONFIG_SELECTION,
+        .default_int = 2,
+        .selection   = {
+            { .description = "INT0 (IRQ 3)",  .value = 0 },
+            { .description = "INT4 (IRQ 10)", .value = 1 },
+            { .description = "INT5 (IRQ 12)", .value = 2 },
+            { .description = "INT6 (IRQ 13)", .value = 3 },
+            { .description = ""                          }
+        }
+    },
+    {
+        .name        = "ch2_baud",
+        .description = "Channel 2 (COM2) bit rate (bps)",
+        .type        = CONFIG_SELECTION,
+        .default_int = 9600,
+        .selection   = {
+            { .description = "75",   .value = 75    },
+            { .description = "150",  .value = 150   },
+            { .description = "300",  .value = 300   },
+            { .description = "600",  .value = 600   },
+            { .description = "1200", .value = 1200  },
+            { .description = "2400", .value = 2400  },
+            { .description = "4800", .value = 4800  },
+            { .description = "9600", .value = 9600  },
+            { .description = "19200",.value = 19200 },
+            { .description = "38400",.value = 38400 },
+            { .description = ""                     }
+        }
+    },
+    {
+        .name        = "ch3_baud",
+        .description = "Channel 3 (COM3) bit rate (bps)",
+        .type        = CONFIG_SELECTION,
+        .default_int = 9600,
+        .selection   = {
+            { .description = "75",   .value = 75    },
+            { .description = "150",  .value = 150   },
+            { .description = "300",  .value = 300   },
+            { .description = "600",  .value = 600   },
+            { .description = "1200", .value = 1200  },
+            { .description = "2400", .value = 2400  },
+            { .description = "4800", .value = 4800  },
+            { .description = "9600", .value = 9600  },
+            { .description = "19200",.value = 19200 },
+            { .description = "38400",.value = 38400 },
+            { .description = ""                     }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+// clang-format on
+
 const device_t pc9861k_device = {
     .name          = "NEC PC-9861K",
     .internal_name = "pc9861k",
@@ -273,5 +339,5 @@ const device_t pc9861k_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = pc9861k_config
 };

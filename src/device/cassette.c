@@ -713,7 +713,6 @@ void
 pc_cas_advance(pc_cassette_t *cas)
 {
     int ticks;
-    cpu_s = (CPU *) &cpu_f->cpus[cpu_effective];
 
     if (cas->motor == 0)
         return;

@@ -301,6 +301,19 @@ opti495_recalc_banks(opti495_t *dev)
     flushmmucache();
 }
 
+/* 82C495 reg 25h bits 7:6: 01 = 3-2-2-2, 10 = 4-3-3-3, 11 = 5-4-4-4 for the
+   additional DRAM read wait states 0, 1 and 2. The cache hides the DRAM. */
+static void
+opti495_dram_timing(opti495_t *dev)
+{
+    const uint8_t ws = (dev->regs[0x25] >> 6) & 0x03;
+
+    if ((dev->type < OPTI495) || (dev->regs[0x21] & 0x10))
+        cpu_set_dram_burst(0);
+    else
+        cpu_set_dram_burst(2 + (ws ? (ws - 1) : 0));
+}
+
 static void
 opti495_recalc(opti495_t *dev)
 {
@@ -404,6 +417,7 @@ opti495_write(uint16_t addr, uint8_t val, void *priv)
                     case 0x21:
                         cpu_cache_ext_enabled = !!(dev->regs[0x21] & 0x10);
                         cpu_update_waitstates();
+                        opti495_dram_timing(dev);
                         break;
 
                     case 0x22:
@@ -435,6 +449,7 @@ opti495_write(uint16_t addr, uint8_t val, void *priv)
                                  break;
                         }
                         cpu_set_isa_speed((int) round(bus_clk));
+                        opti495_dram_timing(dev);
                         break;
                     }
                 }
@@ -487,6 +502,8 @@ static void
 opti495_close(void *priv)
 {
     opti495_t *dev = (opti495_t *) priv;
+
+    cpu_dram_line_fill = 0;
 
     free(dev);
 }
@@ -557,6 +574,8 @@ opti495_init(const device_t *info)
     io_sethandler(0x00e1, 0x0002, opti495_read, NULL, NULL, opti495_write, NULL, NULL, dev);
 
     cpu_set_isa_speed((int) round(cpu_busspeed / 6.0));
+
+    opti495_dram_timing(dev);
 
     return dev;
 }

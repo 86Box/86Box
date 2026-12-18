@@ -13,6 +13,33 @@
  *          Based on code by Frederic Weymann (originally for DOSBox.)
  *
  *          Copyright 2025-2026 Lili Kurek.
+ *
+ *          The Japanese commands, which start with FS, and the way kanji are
+ *          placed are based on the ESC/P emulation of Neko Project 21/W
+ *          rev. 108 (win9x/commng/print/pmescp.cpp):
+ *
+ * Copyright (c) 2026 SimK
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+ * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+ * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+ * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
 #include <stdarg.h>
@@ -38,12 +65,14 @@
 #include <86box/printer.h>
 #include <86box/prt_devs.h>
 #include <86box/prt_papersizes.h>
+#include <86box/prt_kanji.h>
 
 enum {
     LANG_EX1000 = 0, // last printer with ESC i and j
     LANG_9PIN,
     LANG_ESCP, // also known as 24/48-pin
-    LANG_ESCP2
+    LANG_ESCP2,
+    LANG_ESCP_JAPAN // ESC/P 2 with kanji
 };
 
 enum {
@@ -258,6 +287,20 @@ typedef struct escp_t {
     PALETTE palcol;
 
     bool auto_lf;
+
+    uint8_t  default_quality;
+    uint16_t skip_bytes; /* data left of a command that is not supported */
+    uint16_t user_chars; /* characters left of ESC & */
+
+    /* Japanese printers only */
+    kprt_page_t kanji;          /* has the pixels of page */
+    bool        kanji_mode;     /* characters are two bytes */
+    bool        kanji_half;     /* and half as wide */
+    bool        kanji_turned;   /* for vertical writing */
+    uint8_t     kanji_first;    /* 1st byte of a character */
+    double      kanji_space[2]; /* left and right of kanji, */
+    double      half_space[2];  /* and of half-width ones */
+    double      baseline;       /* how far tall characters move this line's */
 } escp_t;
 
 /* Codepage table, needed for ESC t ( */
@@ -341,9 +384,23 @@ dump_page(escp_t *dev)
     png_write_rgb(path, dev->page->pixels, dev->page->w, dev->page->h, dev->page->pitch, dev->palcol);
 }
 
+/* Japanese characters wait until their line is complete, as taller ones move
+   its baseline down. */
+static void
+flush_line(escp_t *dev)
+{
+    kprt_flush(&dev->kanji, dev->baseline);
+    if (dev->kanji.dirty)
+        dev->page->dirty = 1;
+    dev->kanji.dirty = false;
+    dev->baseline    = 0.0;
+}
+
 static void
 new_page(escp_t *dev, int8_t save, int8_t resetx)
 {
+    flush_line(dev);
+
     /* Dump the current page if needed. */
     if (save && dev->page)
         dump_page(dev);
@@ -359,6 +416,18 @@ new_page(escp_t *dev, int8_t save, int8_t resetx)
 
     /* Make the page's file name. */
     plat_tempfile(dev->page_fn, NULL, ".png");
+}
+
+static void
+line_feed(escp_t *dev)
+{
+    const double shift = dev->baseline;
+
+    flush_line(dev);
+    dev->curr_x = dev->left_margin;
+    dev->curr_y += dev->linespacing + shift;
+    if ((dev->curr_y + 0.0001) > dev->bottom_margin)
+        new_page(dev, 1, 0);
 }
 
 static void
@@ -379,6 +448,7 @@ timeout_timer(void *priv)
 {
     escp_t *dev = (escp_t *) priv;
 
+    flush_line(dev);
     if (dev->page->dirty)
         new_page(dev, 1, 1);
 
@@ -454,8 +524,10 @@ update_font(escp_t *dev)
 
     escp_log("Temp file=%s\n", path);
 
-    /* Load the new font. */
-    if (FT_New_Face(ft_lib, path, 0, &dev->fontface)) {
+    /* Load the new font. The Japanese ones are in the kanji page. */
+    if (dev->lang == LANG_ESCP_JAPAN)
+        dev->fontface = NULL;
+    else if (FT_New_Face(ft_lib, path, 0, &dev->fontface)) {
         escp_log("ESC/P: unable to load font '%s'\n", path);
         dev->fontface = NULL;
     }
@@ -501,6 +573,9 @@ update_font(escp_t *dev)
         dev->actual_cpi /= 2.0 / 3.0;
     }
 
+    if (!dev->fontface)
+        return;
+
     FT_Set_Char_Size(dev->fontface,
                      (uint16_t) (hpoints * 64), (uint16_t) (vpoints * 64),
                      dev->dpi, dev->dpi);
@@ -523,8 +598,9 @@ init_codepage(escp_t *dev, uint16_t num)
     select_codepage(num, dev->curr_cpmap);
 }
 
+/* Everything but the paper. */
 static void
-reset_printer(escp_t *dev)
+reset_settings(escp_t *dev)
 {
     dev->top_margin = dev->left_margin = 1.0 / 36.0;
     dev->right_margin         = dev->page_width;
@@ -556,7 +632,7 @@ reset_printer(escp_t *dev)
     dev->cpi                  = PAGE_CPI;
     dev->curr_char_table      = 1;
     dev->font_style           = 0;
-    dev->print_quality        = device_get_config_int("quality");
+    dev->print_quality        = dev->default_quality;
     dev->extra_intra_space    = 0.0;
     dev->print_upper_control  = 1;
     dev->bg_remaining_bytes   = 0;
@@ -574,18 +650,35 @@ reset_printer(escp_t *dev)
     dev->hmi                                                        = -1;
     dev->msb                                                        = 255;
     dev->print_everything_count                                     = 0;
-    dev->lq_typeface                                                = TYPEFACE_COURIER;
+    dev->lq_typeface                                                = (dev->lang == LANG_ESCP_JAPAN) ? TYPEFACE_ROMAN : TYPEFACE_COURIER;
+    dev->skip_bytes                                                 = 0;
+    dev->user_chars                                                 = 0;
+    dev->kanji_mode                                                 = false;
+    dev->kanji_half                                                 = false;
+    dev->kanji_turned                                               = false;
+    dev->kanji_first                                                = 0;
+    dev->kanji_space[0]                                             = 0.0;
+    dev->kanji_space[1]                                             = 3.0 / 180.0;
+    dev->half_space[0]                                              = 0.0;
+    dev->half_space[1]                                              = 2.0 / 180.0;
 
     init_codepage(dev, dev->char_tables[dev->curr_char_table]);
 
     update_font(dev);
 
-    new_page(dev, 0, 1);
-
     for (uint8_t i = 0; i < 32; i++)
         dev->horizontal_tabs[i] = i * 8.0 * (1.0 / dev->cpi);
     dev->num_horizontal_tabs = 32;
     dev->num_vertical_tabs   = -1;
+}
+
+static void
+reset_printer(escp_t *dev)
+{
+    reset_settings(dev);
+
+    dev->kanji.num_items = 0;
+    new_page(dev, 0, 1);
 
     if (dev->page)
         dev->page->dirty = 0;
@@ -805,6 +898,249 @@ setup_raster_graphics(escp_t *dev)
     dev->rg_active        = true;
 }
 
+/* ---- Japanese printers ---- */
+
+#define ESCP_DOT (1.0 / 180.0)
+
+/* The kanji page's colour codes are the NEC ones: what light is left. */
+static uint8_t
+kanji_color(const escp_t *dev)
+{
+    const uint8_t ink = dev->color >> 5; /* magenta, cyan, yellow */
+
+    return ((ink & 4) ? 0 : 1) | ((ink & 2) ? 0 : 2) | ((ink & 1) ? 0 : 4);
+}
+
+static void
+score_kanji(escp_t *dev, double top, double height, double width)
+{
+    const bool twice  = (dev->font_score == SCORE_DOUBLE) || (dev->font_score == SCORE_DOUBLEBROKEN);
+    const bool broken = (dev->font_score == SCORE_SINGLEBROKEN) || (dev->font_score == SCORE_DOUBLEBROKEN);
+    double     y;
+
+    if (dev->font_score == SCORE_NONE)
+        return;
+    if (dev->font_style & STYLE_UNDERLINE)
+        y = top + height - ESCP_DOT * (twice ? 3.0 : 1.0);
+    else if (dev->font_style & STYLE_STRIKETHROUGH)
+        y = top + height / 2.0;
+    else if (dev->font_style & STYLE_OVERSCORE)
+        y = top + ESCP_DOT;
+    else
+        return;
+    for (int i = 0; i <= (twice ? 1 : 0); i++)
+        kprt_line(&dev->kanji, dev->curr_x, dev->curr_x + width, y + i * 2.0 * ESCP_DOT, ESCP_DOT,
+                  kanji_color(dev), broken);
+}
+
+/* code is a JIS code, or with kanji false a byte; with second, it is the first
+   of two half-width characters that share a cell, side by side. */
+static void
+print_japanese(escp_t *dev, uint16_t code, uint8_t second, bool kanji)
+{
+    kprt_glyph_t glyph  = { 0 };
+    const bool   multi  = dev->multipoint_mode != 0;
+    const bool   wide   = !multi && (dev->font_style & (STYLE_DOUBLEWIDTH | STYLE_DOUBLEWIDTHONELINE));
+    const bool   tall   = !multi && (dev->font_style & STYLE_DOUBLEHEIGHT);
+    const bool   small  = (dev->font_style & (STYLE_SUPERSCRIPT | STYLE_SUBSCRIPT)) != 0;
+    double       before = 0.0;
+    double       after  = dev->extra_intra_space;
+    double       pitch;
+    double       width;
+
+    glyph.code    = code;
+    glyph.second  = second;
+    glyph.size    = 24.0 * ESCP_DOT * (multi ? (dev->multipoint_size / 10.5) : 1.0);
+    glyph.scale_x = wide ? 2.0 : 1.0;
+    glyph.scale_y = tall ? 2.0 : 1.0;
+    glyph.face    = (dev->lq_typeface == TYPEFACE_ROMAN) ? KPRT_MINCHO : KPRT_GOTHIC;
+    glyph.color   = kanji_color(dev);
+    glyph.bold    = (dev->font_style & (STYLE_BOLD | STYLE_DOUBLESTRIKE)) != 0;
+    glyph.italic  = (dev->font_style & STYLE_ITALICS) != 0;
+    glyph.rotate  = dev->kanji_turned && kanji;
+
+    if (kanji) {
+        const bool    half  = dev->kanji_half && !second;
+        const double *space = half ? dev->half_space : dev->kanji_space;
+
+        before = space[0] * glyph.scale_x;
+        after  = space[1] * glyph.scale_x;
+        width  = glyph.size * glyph.scale_x;
+        if (half) {
+            const uint8_t ch = kprt_half_width(code);
+
+            width /= 2.0;
+            if (ch)
+                glyph.code = ch;
+            else
+                glyph.scale_x /= 2.0;
+        }
+        pitch = width;
+    } else {
+        pitch = (dev->hmi > 0.0) ? dev->hmi : (1.0 / dev->actual_cpi);
+        if (small)
+            glyph.scale_x *= 2.0 / 3.0;
+        width = glyph.size / 2.0 * glyph.scale_x;
+        if (width > pitch) {
+            glyph.scale_x *= pitch / width;
+            width = pitch;
+        }
+    }
+
+    if ((dev->curr_x > (dev->left_margin + 0.0005)) &&
+        ((dev->curr_x + before + pitch) > (dev->right_margin + 0.0005)))
+        line_feed(dev);
+
+    if (tall && (dev->baseline < glyph.size))
+        dev->baseline = glyph.size;
+    glyph.x = dev->curr_x + before + (pitch - width) / 2.0;
+    glyph.y = dev->curr_y - glyph.size * (glyph.scale_y - 1.0);
+    score_kanji(dev, glyph.y, glyph.size * glyph.scale_y, before + pitch + after);
+    if (small) {
+        if (dev->font_style & STYLE_SUBSCRIPT)
+            glyph.y += glyph.size * glyph.scale_y / 3.0;
+        glyph.scale_y *= 2.0 / 3.0;
+    }
+    kprt_glyph(&dev->kanji, &glyph);
+    dev->curr_x += before + pitch + after;
+}
+
+/* The number of parameters of a command that starts with FS, or -1. */
+static int
+japanese_parameters(uint8_t ch)
+{
+    switch (ch) {
+        case '&':  /* kanji mode on */
+        case '.':  /* and off */
+        case 0x0e: /* double width, for one line */
+        case 0x14:
+        case 0x0f: /* half width */
+        case 0x12:
+        case 'J': /* vertical writing */
+        case 'K': /* horizontal writing */
+        case 'U':
+        case 'V':
+            return 0;
+        case '!': /* kanji print mode */
+        case '-': /* underline */
+        case 'W': /* quadruple size */
+        case 'k': /* typeface */
+        case 'r': /* superscript or subscript */
+        case '#':
+            return 1;
+        case '2': /* define a character */
+        case 'S': /* space around full-width characters */
+        case 'T': /* and half-width ones */
+        case 'C':
+            return 2;
+        case 'D': /* two half-width characters in one cell */
+            return 4;
+        case 'Y':
+            return 6;
+        default:
+            return -1;
+    }
+}
+
+static void
+set_style(escp_t *dev, uint16_t style, bool on)
+{
+    if (on)
+        dev->font_style |= style;
+    else
+        dev->font_style &= ~style;
+}
+
+static void
+japanese_command(escp_t *dev, uint8_t ch)
+{
+    const uint8_t *parms = dev->esc_parms;
+    double        *space = (ch == 'S') ? dev->kanji_space : dev->half_space;
+
+    switch (ch) {
+        case '&':
+            dev->kanji_mode = true;
+            break;
+        case '.':
+            dev->kanji_mode = false;
+            break;
+        case 0x0e:
+        case 0x14:
+            set_style(dev, STYLE_DOUBLEWIDTHONELINE, ch == 0x0e);
+            break;
+        case 0x0f:
+        case 0x12:
+            dev->kanji_half = (ch == 0x0f);
+            break;
+        case 'J':
+        case 'K':
+            dev->kanji_turned = (ch == 'J');
+            break;
+        case '!':
+            dev->kanji_turned = !!(parms[0] & 0x01);
+            dev->kanji_half   = !!(parms[0] & 0x02);
+            set_style(dev, STYLE_DOUBLEHEIGHT, parms[0] & 0x04);
+            set_style(dev, STYLE_DOUBLEWIDTH, parms[0] & 0x08);
+            set_style(dev, STYLE_UNDERLINE, parms[0] & 0x80);
+            dev->font_score = SCORE_SINGLE;
+            break;
+        case '-':
+            if ((parms[0] % '0') <= SCORE_DOUBLE) {
+                set_style(dev, STYLE_UNDERLINE, parms[0] % '0');
+                dev->font_score = parms[0] % '0';
+            }
+            break;
+        case 'W':
+            if ((parms[0] % '0') <= 1)
+                set_style(dev, STYLE_DOUBLEWIDTH | STYLE_DOUBLEHEIGHT, parms[0] % '0');
+            break;
+        case 'k':
+            dev->lq_typeface = parms[0] ? TYPEFACE_SANSSERIF : TYPEFACE_ROMAN;
+            break;
+        case 'r':
+            set_style(dev, STYLE_SUPERSCRIPT, (parms[0] % '0') == 0);
+            set_style(dev, STYLE_SUBSCRIPT, (parms[0] % '0') == 1);
+            break;
+        case '2':
+            dev->skip_bytes = 72;
+            break;
+        case 'S':
+        case 'T':
+            space[0] = parms[0] * ESCP_DOT;
+            space[1] = parms[1] * ESCP_DOT;
+            break;
+        case 'D':
+            {
+                const uint8_t first  = kprt_half_width((parms[0] << 8) | parms[1]);
+                const uint8_t second = kprt_half_width((parms[2] << 8) | parms[3]);
+
+                if (first && second)
+                    print_japanese(dev, first, second, true);
+            }
+            break;
+        default:
+            break;
+    }
+    update_font(dev);
+}
+
+/* A byte that is not part of a command. */
+static void
+japanese_char(escp_t *dev, uint8_t ch, bool literal)
+{
+    if (!dev->kanji_mode || literal) {
+        if ((ch >= 0x20) && (ch != 0x7f) && (ch != 0xff))
+            print_japanese(dev, ch, 0, false);
+    } else if (!dev->kanji_first)
+        dev->kanji_first = ch;
+    else {
+        const uint16_t code = (dev->kanji_first << 8) | ch;
+
+        dev->kanji_first = 0;
+        print_japanese(dev, code, 0, true);
+    }
+}
+
 /* This is the actual ESC/P interpreter. */
 static int
 process_char(escp_t *dev, uint8_t ch)
@@ -816,20 +1152,34 @@ process_char(escp_t *dev, uint8_t ch)
     double   reverse;
     double   new_top;
     double   new_bottom;
-    uint16_t rel_move;
     int16_t  i;
+    /* The Japanese printers have no draft font here. */
+    const bool draft = (dev->print_quality == QUALITY_DRAFT) && (dev->lang != LANG_ESCP_JAPAN);
+
+    if (dev->skip_bytes) {
+        dev->skip_bytes--;
+        return 1;
+    }
 
     escp_log("Esc_seen=%d, fss_seen=%d\n", dev->esc_seen, dev->fss_seen);
     /* Determine number of additional command params that are expected. */
     if (dev->esc_seen || dev->fss_seen) {
         dev->esc_pending = ch;
         if (dev->fss_seen)
-            dev->esc_pending |= 0x800;
+            dev->esc_pending |= (dev->lang == LANG_ESCP_JAPAN) ? 0x400 : 0x800;
         dev->esc_seen = dev->fss_seen = false;
         dev->esc_parms_curr           = 0;
 
         escp_log("Command pending=%02x, font path=%s\n", dev->esc_pending, dev->fontpath);
-        switch (dev->esc_pending) {
+        if (dev->esc_pending & 0x400) {
+            const int count = japanese_parameters(ch);
+
+            dev->esc_parms_req = (count > 0) ? count : 0;
+            if (count < 0) {
+                dev->esc_pending = 0;
+                return 1;
+            }
+        } else switch (dev->esc_pending) {
             case 0x02: // Undocumented
             case 0x0e: // Select double-width printing (one line) (ESC SO)
             case 0x0f: // Select condensed printing (ESC SI)
@@ -865,7 +1215,7 @@ process_char(escp_t *dev, uint8_t ch)
             case '8': // Disable paper-out detector
             case '9': // Enable paper-out detector
                 dev->esc_parms_req = 0;
-                if (dev->lang >= LANG_ESCP) {
+                if ((dev->lang >= LANG_ESCP) && (dev->lang != LANG_ESCP_JAPAN)) {
                     dev->esc_pending = 0;
                     return 1;
                 }
@@ -936,7 +1286,20 @@ process_char(escp_t *dev, uint8_t ch)
             case 'x':  // Select LQ or draft
                 dev->esc_parms_req = 1;
                 break;
+            case 'm':  // Print control codes or not (Japanese)
+            case 'q':  // Select outlined and shaded characters (Japanese)
+                if (dev->lang != LANG_ESCP_JAPAN) {
+                    dev->esc_parms_req = 0;
+                    dev->esc_pending = 0;
+                    return 1;
+                }
+                dev->esc_parms_req = 1;
+                break;
             case 'f':  // Absolute horizontal tab in columns
+                if (dev->lang == LANG_ESCP_JAPAN) { // Skip characters or lines
+                    dev->esc_parms_req = 2;
+                    break;
+                }
                 if (dev->lang != LANG_9PIN) {
                     dev->esc_parms_req = 0;
                     dev->esc_pending = 0;
@@ -946,7 +1309,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
             case 'i':  // Immediate print
             case 'j':  // Reverse paper feed
-                if (dev->lang != LANG_EX1000) {
+                if ((dev->lang != LANG_EX1000) && (dev->lang != LANG_ESCP_JAPAN)) {
                     dev->esc_parms_req = 0;
                     dev->esc_pending = 0;
                     return 1;
@@ -971,7 +1334,7 @@ process_char(escp_t *dev, uint8_t ch)
                 dev->esc_parms_req = 2;
                 break;
             case 'e':  // Set vertical tab stops every n lines
-                if (dev->lang != LANG_9PIN) {
+                if ((dev->lang != LANG_9PIN) && (dev->lang != LANG_ESCP_JAPAN)) {
                     dev->esc_parms_req = 0;
                     dev->esc_pending = 0;
                     return 1;
@@ -1021,7 +1384,8 @@ process_char(escp_t *dev, uint8_t ch)
             case '&': // Define user-defined characters
             case ':': // Copy ROM to RAM
                 escp_log("ESC/P: User-defined characters not supported (0x%02x).\n", dev->esc_pending);
-                return 1;
+                dev->esc_parms_req = (ch == '%') ? 1 : 3;
+                break;
 
             case '(': // Two bytes sequence
                 if (dev->lang == LANG_EX1000) {
@@ -1128,6 +1492,7 @@ process_char(escp_t *dev, uint8_t ch)
             if (dev->num_vertical_tabs >= 0 && dev->num_vertical_tabs < 16)
                 dev->vertical_tabs[dev->num_vertical_tabs++] = (double) ch * dev->linespacing;
         }
+        return 1;
     }
 
     /* Collect horizontal tabs. */
@@ -1139,6 +1504,7 @@ process_char(escp_t *dev, uint8_t ch)
             if (dev->num_horizontal_tabs < 32)
                 dev->horizontal_tabs[dev->num_horizontal_tabs++] = (double) ch * (1.0 / dev->cpi);
         }
+        return 1;
     }
 
     /* Check if we're still collecting parameters for the current command. */
@@ -1149,6 +1515,12 @@ process_char(escp_t *dev, uint8_t ch)
         /* do we still need to continue collecting parameters? */
         if (dev->esc_parms_curr < dev->esc_parms_req)
             return 1;
+    }
+
+    if (dev->esc_pending & 0x400) {
+        japanese_command(dev, dev->esc_pending & 0xff);
+        dev->esc_pending = 0;
+        return 1;
     }
 
     /* Handle the pending ESC command. */
@@ -1182,7 +1554,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
             case 0x20: /* set intercharacter space (ESC SP) */
                 if (!dev->multipoint_mode) {
-                    dev->extra_intra_space = (double) dev->esc_parms[0] / (dev->print_quality == QUALITY_DRAFT ? 120.0 : 180.0);
+                    dev->extra_intra_space = (double) dev->esc_parms[0] / (draft ? 120.0 : 180.0);
                     dev->hmi               = -1;
                     update_font(dev);
                 }
@@ -1318,7 +1690,12 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case '@': /* initialize printer */
-                reset_printer(dev);
+                /* The paper stays where it is, and keeps what is on it. */
+                flush_line(dev);
+                new_y = dev->curr_y;
+                reset_settings(dev);
+                dev->curr_x = dev->left_margin;
+                dev->curr_y = fmax(new_y, dev->top_margin);
                 break;
 
             case 'A': /* set n/60 or n/72-inch line spacing */
@@ -1356,6 +1733,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'J': /* advance print pos vertically */
+                flush_line(dev);
                 dev->curr_y += ((double) dev->esc_parms[0] / (dev->lang >= LANG_ESCP ? 180.0 : 216.0));
                 if (dev->curr_y > dev->bottom_margin)
                     new_page(dev, 1, 0);
@@ -1377,8 +1755,10 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'N': /* set bottom margin */
-                dev->top_margin    = 0.0;
-                dev->bottom_margin = (double) dev->esc_parms[0] * dev->linespacing;
+                dev->top_margin = 0.0;
+                new_bottom      = dev->page_height - (double) dev->esc_parms[0] * dev->linespacing;
+                if (new_bottom > 0.0)
+                    dev->bottom_margin = new_bottom;
                 break;
 
             case 'O': /* cancel bottom (and top) margin */
@@ -1418,10 +1798,11 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'S': /* select superscript/subscript printing */
+                dev->font_style &= ~(STYLE_SUPERSCRIPT | STYLE_SUBSCRIPT);
                 if ((dev->esc_parms[0] == 0) || (dev->esc_parms[0] == '0'))
-                    dev->font_style |= STYLE_SUBSCRIPT;
-                if ((dev->esc_parms[0] == 1) || (dev->esc_parms[1] == '1'))
                     dev->font_style |= STYLE_SUPERSCRIPT;
+                if ((dev->esc_parms[0] == 1) || (dev->esc_parms[0] == '1'))
+                    dev->font_style |= STYLE_SUBSCRIPT;
                 update_font(dev);
                 break;
 
@@ -1476,12 +1857,12 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case '\\': /* set relative horizontal print pos */
-                rel_move  = PARAM16(0);
                 unit_size = dev->defined_unit;
                 if (unit_size < 0)
-                    unit_size = (dev->print_quality == QUALITY_DRAFT || dev->lang < LANG_ESCP) ? 120.0 : 180.0;
-                if (dev->curr_x + ((double) rel_move / unit_size) < dev->right_margin)
-                    dev->curr_x += ((double) rel_move / unit_size);
+                    unit_size = (draft || dev->lang < LANG_ESCP) ? 120.0 : 180.0;
+                new_x = dev->curr_x + (double) ((int16_t) PARAM16(0)) / unit_size;
+                if ((new_x > (dev->left_margin - 0.0005)) && (new_x < dev->right_margin))
+                    dev->curr_x = new_x;
                 break;
 
             case '^': // Select 60/120-dpi, 9-pin graphics)
@@ -1510,11 +1891,55 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'j': // Reverse paper feed (ESC j)
-                reverse = dev->curr_y - (double) PARAM16(0) / (double) 216.0;
-                if (reverse < dev->left_margin)
-                    dev->curr_y = dev->left_margin;
-                else
-                    dev->curr_y = reverse;
+                flush_line(dev);
+                reverse     = dev->curr_y - (double) dev->esc_parms[0] / (dev->lang >= LANG_ESCP ? 180.0 : 216.0);
+                dev->curr_y = fmax(reverse, dev->top_margin);
+                break;
+
+            case 'f': // Skip characters or lines (Japanese)
+                if (dev->lang != LANG_ESCP_JAPAN)
+                    break;
+                if (dev->esc_parms[0] == 0) {
+                    new_x = dev->curr_x + dev->esc_parms[1] / dev->actual_cpi;
+                    if (new_x < dev->right_margin)
+                        dev->curr_x = new_x;
+                } else if (dev->esc_parms[0] == 1) {
+                    flush_line(dev);
+                    dev->curr_x = dev->left_margin;
+                    dev->curr_y += dev->esc_parms[1] * dev->linespacing;
+                    if (dev->curr_y > dev->bottom_margin)
+                        new_page(dev, 1, 0);
+                }
+                break;
+
+            case 'e': // Set tab stops every n characters or lines (Japanese)
+                if ((dev->lang != LANG_ESCP_JAPAN) || !dev->esc_parms[1])
+                    break;
+                if (dev->esc_parms[0] == 0) {
+                    dev->num_horizontal_tabs = 32;
+                    for (i = 0; i < 32; i++)
+                        dev->horizontal_tabs[i] = (i + 1) * dev->esc_parms[1] / dev->cpi;
+                } else if (dev->esc_parms[0] == 1) {
+                    dev->num_vertical_tabs = 16;
+                    for (i = 0; i < 16; i++)
+                        dev->vertical_tabs[i] = (i + 1) * dev->esc_parms[1] * dev->linespacing;
+                }
+                break;
+
+            case '&': // User-defined characters, with 3 bytes per column if it has 24 pins
+                if ((dev->lang >= LANG_ESCP) && (dev->esc_parms[2] >= dev->esc_parms[1])) {
+                    dev->user_chars     = dev->esc_parms[2] - dev->esc_parms[1] + 1;
+                    dev->esc_parms_curr = 0;
+                    dev->esc_pending    = 0x102; /* one of them */
+                    return 1;
+                }
+                break;
+
+            case 0x0102:
+                dev->skip_bytes     = dev->esc_parms[1] * 3;
+                dev->esc_parms_curr = 0;
+                if (--dev->user_chars)
+                    return 1;
                 break;
 
             case 'k': /* select typeface */
@@ -1575,6 +2000,8 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'x': /* select LQ or draft */
+                if (dev->lang == LANG_ESCP_JAPAN)
+                    break;
                 if ((dev->esc_parms[0] == 0) || (dev->esc_parms[0] == '0')) {
                     dev->print_quality = QUALITY_DRAFT;
                     dev->font_style |= STYLE_CONDENSED;
@@ -1595,8 +2022,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 0x0101: /* skip unsupported ESC ( command */
-                dev->esc_parms_req  = PARAM16(0);
-                dev->esc_parms_curr = 0;
+                dev->skip_bytes = PARAM16(0);
                 break;
 
             /* Extended ESC ( <x> commands */
@@ -1627,13 +2053,12 @@ process_char(escp_t *dev, uint8_t ch)
                 // ERRLOG("ESC/P: Barcode printing not supported.\n");
 
                 /* Find out how many bytes to skip. */
-                dev->esc_parms_req  = PARAM16(0);
-                dev->esc_parms_curr = 0;
+                dev->skip_bytes = PARAM16(0);
                 break;
 
             case 0x0243: /* set page length in defined unit (ESC (C) */
-                if (dev->esc_parms[0] && (dev->defined_unit > 0)) {
-                    dev->page_height = dev->bottom_margin = (double) PARAM16(2) * dev->defined_unit;
+                if (PARAM16(2) && (dev->defined_unit > 0)) {
+                    dev->page_height = dev->bottom_margin = (double) PARAM16(2) / dev->defined_unit;
                     dev->top_margin                       = 0.0;
                 }
                 break;
@@ -1646,7 +2071,8 @@ process_char(escp_t *dev, uint8_t ch)
                 unit_size = dev->defined_unit;
                 if (unit_size < 0)
                     unit_size = 360.0;
-                new_y = dev->top_margin + (double) PARAM16(2) * unit_size;
+                flush_line(dev);
+                new_y = dev->top_margin + (double) PARAM16(2) / unit_size;
                 if (new_y > dev->bottom_margin)
                     new_page(dev, 1, 0);
                 else
@@ -1659,8 +2085,8 @@ process_char(escp_t *dev, uint8_t ch)
 
             case 0x0263: /* set page format (ESC (c) */
                 if (dev->defined_unit > 0.0) {
-                    new_top    = (double) PARAM16(2) * dev->defined_unit;
-                    new_bottom = (double) PARAM16(4) * dev->defined_unit;
+                    new_top    = (double) PARAM16(2) / dev->defined_unit;
+                    new_bottom = (double) PARAM16(4) / dev->defined_unit;
                     if (new_top >= new_bottom)
                         break;
                     if (new_top < dev->page_height)
@@ -1677,8 +2103,9 @@ process_char(escp_t *dev, uint8_t ch)
                     unit_size = dev->defined_unit;
                     if (unit_size < 0.0)
                         unit_size = 360.0;
-                    new_y = dev->curr_y + (double) ((int16_t) PARAM16(2)) * unit_size;
-                    if (new_y > dev->top_margin) {
+                    flush_line(dev);
+                    new_y = dev->curr_y + (double) ((int16_t) PARAM16(2)) / unit_size;
+                    if (new_y >= dev->top_margin) {
                         if (new_y > dev->bottom_margin)
                             new_page(dev, 1, 0);
                         else
@@ -1696,6 +2123,10 @@ process_char(escp_t *dev, uint8_t ch)
     }
 
     escp_log("CH=%02x\n", ch);
+
+    /* A control code ends half a kanji. */
+    if (ch < 0x20)
+        dev->kanji_first = 0;
 
     /* Now handle the "regular" control characters. */
     switch (ch) {
@@ -1718,8 +2149,10 @@ process_char(escp_t *dev, uint8_t ch)
             /* Find tab right to current pos. */
             move_to = -1.0;
             for (i = 0; i < dev->num_horizontal_tabs; i++) {
-                if (dev->horizontal_tabs[i] > dev->curr_x)
-                    move_to = dev->horizontal_tabs[i];
+                if ((dev->left_margin + dev->horizontal_tabs[i]) > (dev->curr_x + 0.0005)) {
+                    move_to = dev->left_margin + dev->horizontal_tabs[i];
+                    break;
+                }
             }
 
             /* Nothing found or out of page bounds => Ignore. */
@@ -1734,17 +2167,17 @@ process_char(escp_t *dev, uint8_t ch)
                 dev->curr_x = dev->left_margin;
             } else if (dev->num_vertical_tabs < 0) {
                 /* No tabs set since reset => Act like LF */
-                dev->curr_x = dev->left_margin;
-                dev->curr_y += dev->linespacing;
-                if (dev->curr_y > dev->bottom_margin)
-                    new_page(dev, 1, 0);
+                line_feed(dev);
             } else {
                 /* Find tab below current pos. */
                 move_to = -1;
                 for (i = 0; i < dev->num_vertical_tabs; i++) {
-                    if (dev->vertical_tabs[i] > dev->curr_y)
-                        move_to = dev->vertical_tabs[i];
+                    if ((dev->top_margin + dev->vertical_tabs[i]) > (dev->curr_y + 0.0005)) {
+                        move_to = dev->top_margin + dev->vertical_tabs[i];
+                        break;
+                    }
                 }
+                flush_line(dev);
 
                 /* Nothing found => Act like FF. */
                 if (move_to > dev->bottom_margin || move_to < 0)
@@ -1778,10 +2211,7 @@ process_char(escp_t *dev, uint8_t ch)
                 dev->font_style &= ~STYLE_DOUBLEWIDTHONELINE;
                 update_font(dev);
             }
-            dev->curr_x = dev->left_margin;
-            dev->curr_y += dev->linespacing;
-            if ((dev->curr_y + 0.0001f) > dev->bottom_margin)
-                new_page(dev, 1, 0);
+            line_feed(dev);
             return 1;
 
         case 0x0e: /* select Real64-width printing (one line) (SO) */
@@ -1827,9 +2257,9 @@ process_char(escp_t *dev, uint8_t ch)
             dev->esc_seen = true;
             return 1;
 
-        case 0x1c: /* FS (IBM Proprinter II)
+        case 0x1c: /* FS (IBM Proprinter II, or the kanji commands)
                       TODO: Make an IBM printer. */
-            if (dev->lang == LANG_ESCP2) {
+            if (dev->lang >= LANG_ESCP2) {
                 dev->fss_seen = true;
                 return 1;
             }
@@ -2039,6 +2469,7 @@ handle_char(escp_t *dev, uint8_t ch)
     uint16_t line_start;
     uint16_t line_y;
     double   x_advance;
+    bool     literal = false;
 
     if (!(dev->page))
         return;
@@ -2068,8 +2499,14 @@ handle_char(escp_t *dev, uint8_t ch)
         escp_log("Print everything count=%d\n", dev->print_everything_count);
         /* do not process command char, just continue */
         dev->print_everything_count--;
+        literal = true;
     } else if (process_char(dev, ch)) {
         /* command was processed */
+        return;
+    }
+
+    if (dev->lang == LANG_ESCP_JAPAN) {
+        japanese_char(dev, ch, literal);
         return;
     }
 
@@ -2319,7 +2756,8 @@ escp_init(const device_t *info)
             dev->page_height = LETTER_PAGE_HEIGHT;
     }
 
-    dev->auto_lf = device_get_config_int("auto_lf");
+    dev->auto_lf         = device_get_config_int("auto_lf");
+    dev->default_quality = device_get_config_int("quality");
 
     dev->dpi           = dev->lang >= LANG_ESCP ? 360 : 240;
 
@@ -2329,6 +2767,13 @@ escp_init(const device_t *info)
     dev->page->h      = (int) (dev->dpi * dev->page_height);
     dev->page->pitch  = dev->page->w;
     dev->page->pixels = (uint8_t *) calloc(dev->page->h, (size_t) dev->page->pitch);
+
+    if (dev->lang == LANG_ESCP_JAPAN) {
+        dev->kanji.width  = dev->page->w;
+        dev->kanji.height = dev->page->h;
+        dev->kanji.pixels = dev->page->pixels;
+        kprt_page_init(&dev->kanji);
+    }
 
     /* Initialize parameters. */
     /* 0 = all white needed for logic 000 */
@@ -2378,6 +2823,7 @@ escp_close(void *priv)
 
     if (dev->page) {
         /* Print last page if it contains data. */
+        flush_line(dev);
         if (dev->page->dirty)
             dump_page(dev);
 
@@ -2390,6 +2836,7 @@ escp_close(void *priv)
     timer_disable(&dev->timeout_timer);
 
     FT_Done_Face(dev->fontface);
+    kprt_page_close(&dev->kanji);
     free(dev);
 }
 
@@ -2410,6 +2857,7 @@ static const device_config_t lpt_prt_escp_config[] = {
             { .description = "ESC/P",   .value = LANG_ESCP },
 #endif
             { .description = "ESC/P 2", .value = LANG_ESCP2 },
+            { .description = "ESC/P (Japanese)", .value = LANG_ESCP_JAPAN },
             { .description = "" }
         },
         .bios           = { { 0 } }
@@ -2457,6 +2905,8 @@ static const device_config_t lpt_prt_escp_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    KPRT_FONT_CONFIG("mincho", "Mincho font"),
+    KPRT_FONT_CONFIG("gothic", "Gothic font"),
     { .name = "", .description = "", .type = CONFIG_END }
 };
 // clang-format on

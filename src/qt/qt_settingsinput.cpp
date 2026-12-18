@@ -195,6 +195,12 @@ SettingsInput::onCurrentMachineChanged(int machineId)
 
         bool pc5086_filter = (strstr(keyboard_get_internal_name(i), "ps") && machines[machineId].init == machine_xt_pc5086_init);
 
+        /* The Sony VAIO P2B-AE has PS/2 and USB keyboard ports, not AT/AX DIN ports.
+           Its logical AT-compatible keyboard controller remains present internally. */
+        if ((machines[machineId].init == machine_at_p2bae_init) &&
+            (i != KEYBOARD_TYPE_PS2) && (i != KEYBOARD_TYPE_USB))
+            continue;
+
         if ((ikbd != has_int_kbd) || !device_is_valid(dev, machineId) || pc5086_filter)
             continue;
 
@@ -232,6 +238,15 @@ SettingsInput::onCurrentMachineChanged(int machineId)
 
         if (device_is_valid(dev, machineId) == 0)
             continue;
+
+        /* Sony P2B-AE: PS/2, USB and optional serial mice are possible.
+           ISA bus mice and QuickPort adapters are not on this motherboard. */
+        if (machines[machineId].init == machine_at_p2bae_init) {
+            const char *mouse_name = mouse_get_internal_name(i);
+            if (strcmp(mouse_name, "none") && strcmp(mouse_name, "ps2") &&
+                strcmp(mouse_name, "usb_mouse") && !(dev->flags & DEVICE_COM))
+                continue;
+        }
 
         QString name = DeviceConfig::MouseName(i, machineId);
         int     row  = mouseRows.add(name, i);

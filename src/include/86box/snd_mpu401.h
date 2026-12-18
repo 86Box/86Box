@@ -207,6 +207,7 @@ extern void    mpu401_irq_attach(mpu_t *mpu, void (*ext_irq_update)(void *priv, 
 extern void    mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv);
 extern void    mpu401_set_status_clear(mpu_t *mpu, uint8_t mask);
 
+extern int  MPU401_InputQueueRemain(void *priv);
 extern int  MPU401_InputSysex(void *priv, uint8_t *buffer, uint32_t len, int abort);
 extern void MPU401_InputMsg(void *priv, uint8_t *msg, uint32_t len);
 

@@ -152,7 +152,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
 
     if (existing) {
-        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
         setWindowTitle(tr("Add Existing Hard Disk"));
         ui->lineEditCylinders->setEnabled(false);
@@ -582,7 +582,7 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
-    if (sector_size == 256 && (info.type == HDD_IMAGE_HDI || info.type == HDD_IMAGE_NHD)) {
+    if (sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
         const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
         if (sasiIndex >= 0)
             ui->comboBoxBus->setCurrentIndex(sasiIndex);
@@ -616,7 +616,17 @@ HarddiskDialog::sectorSize() const
     if (existingImageDialog)
         return existingSectorSize_;
 
-    return (bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) ? 256u : 512u;
+    return (bus() == HDD_BUS_SASI && sasiIsPc98() && imageFormat() == IMG_FMT_HDI) ? 256u : 512u;
+}
+
+/* Whether SASI disks are for the PC-9801-27, with its 256-byte sectors, and not
+   for a machine's own SASI controller. */
+bool
+HarddiskDialog::sasiIsPc98() const
+{
+    bus_owner_t owner = {};
+
+    return !Harddrives::hdcPlan(&owner, HDD_BUS_SASI) || !owner.onboard;
 }
 
 void
@@ -699,6 +709,19 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
                 max_sectors   = 255;
                 max_heads     = 255;
                 max_cylinders = 266305;
+            } else if (!sasiIsPc98()) {
+                /* The Mindset: 512-byte sectors, 17 to the track. Start with
+                 * the 10 MB drive, the smallest its cartridge knows. */
+                max_sectors   = 17;
+                max_heads     = 8;
+                max_cylinders = 1024;
+                cylinders_    = 306;
+                heads_        = 4;
+                sectors_      = 17;
+                ui->lineEditCylinders->setText(QString::number(cylinders_));
+                ui->lineEditHeads->setText(QString::number(heads_));
+                ui->lineEditSectors->setText(QString::number(sectors_));
+                recalcSelection();
             } else {
                 max_sectors   = 33;
                 max_heads     = 8;
@@ -837,7 +860,7 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
 {
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
-    if (!existingImageDialog && bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) {
+    if (!existingImageDialog && bus() == HDD_BUS_SASI && sasiIsPc98() && imageFormat() == IMG_FMT_HDI) {
         /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
          * Keep a newly made SASI HDI on one of them instead of calculating
          * a PC/AT CHS. */

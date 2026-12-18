@@ -498,7 +498,18 @@ SettingsMachine::updateCpuSpeeds(int preferredSpeed)
     Models::Batch rows(model);
     for (int i = 0; cpuFamily->cpus[i].cpu_type != 0; ++i) {
         if (cpu_is_eligible(cpuFamily, i, machineId)) {
-            rows.add(QString::fromUtf8(cpuFamily->cpus[i].name), i);
+            auto    cpuName  = QString::fromUtf8(cpuFamily->cpus[i].name);
+            uint8_t cpuFlags = cpuFamily->cpus[i].cpu_flags;
+
+            if (cpuFlags & CPU_UNDERCLOCK)
+                cpuName = cpuName.append(" (%1)").arg(tr("Underclocked"));
+            else if (cpuFlags & CPU_OVERCLOCK)
+                cpuName = cpuName.append(" (%1)").arg(tr("Overclocked"));
+
+            if (cpuFlags & CPU_SAMPLE)
+                cpuName = cpuName.append(" (%1)").arg(tr("Engineering Sample"));
+
+            rows.add(cpuName, i);
             if (i == preferredSpeed)
                 selectedRow = eligibleRows;
             ++eligibleRows;
@@ -634,6 +645,11 @@ SettingsMachine::on_pushButtonConfigure_clicked()
         originalMachineConfig.insert(device, original);
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         updateCpuChoices(machineId);
+
+    /* The UniCORE PB810 BIOS removes onboard video: refresh Display choices
+       when the BIOS is changed via the Machine Configure dialog. */
+    if (!strcmp(machine_get_internal_name_ex(machineId), "pb810"))
+        emit currentMachineChanged(machineId);
 }
 
 void

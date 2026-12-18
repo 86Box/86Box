@@ -537,7 +537,7 @@
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            AL = new_AL;                                                                                          \
+            AL = new_AL; total_cycles += RDRAM(SRC_REG); CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                          \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG--;                                                                                        \
@@ -571,7 +571,7 @@
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            AX = new_AX;                                                                                          \
+            AX = new_AX; total_cycles += RDRAM(SRC_REG); CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                          \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG -= 2;                                                                                     \
@@ -605,7 +605,7 @@
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            EAX = new_EAX;                                                                                        \
+            EAX = new_EAX; total_cycles += RDRAM(SRC_REG); CLOCK_CYCLES(RDRAM(SRC_REG));                                                                                        \
                                                                                                                   \
             if (cpu_state.flags & D_FLAG)                                                                         \
                 SRC_REG -= 4;                                                                                     \

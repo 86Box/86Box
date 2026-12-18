@@ -33,8 +33,17 @@ enum {
     MODE_ECHO
 };
 
+enum {
+    NEGOTIATION_IDLE,
+    NEGOTIATION_200,
+    NEGOTIATION_200_100,
+    NEGOTIATION_200_200,
+    NEGOTIATION_200_80
+};
+
 #define MODE_MASK              1
 
+#define FLAG_3BTN         0x1000  /* Standard three-button mouse */
 #define FLAG_HWHL          0x800  /* Report horizontal wheel movements. */
 #define FLAG_EXPLORER_HWHL 0x400  /* Has tilt-wheel/horizontal scroll wheel */
 #define FLAG_EXPLORER      0x200  /* Has 5 buttons */
@@ -98,7 +107,7 @@ ps2_report_coordinates(atkbc_dev_t *dev, int main)
 
     buff[0] |= (overflow_y << 7) | (overflow_x << 6) |
               ((delta_y & 0x0100) >> 3) | ((delta_x & 0x0100) >> 4) |
-              (b & ((dev->flags & FLAG_INTELLI) ? 0x07 : 0x03));
+              (b & ((dev->flags & (FLAG_3BTN | FLAG_INTMODE)) ? 0x07 : 0x03));
     buff[1] = (delta_x & 0x00ff);
     buff[2] = (delta_y & 0x00ff);
 
@@ -137,11 +146,12 @@ static void
 ps2_set_defaults(atkbc_dev_t *dev)
 {
     dev->mode = MODE_STREAM;
+    dev->mouse_negotiation = NEGOTIATION_IDLE;
     dev->rate = 100;
     mouse_set_sample_rate(100.0);
     dev->resolution = 2;
-    dev->flags &= (FLAG_HWHL | FLAG_EXPLORER_HWHL | FLAG_EXPLORER | FLAG_5BTN |
-                   FLAG_INTELLI | FLAG_INTMODE | FLAG_CTRLDAT);
+    dev->flags &= (FLAG_3BTN | FLAG_HWHL | FLAG_EXPLORER_HWHL | FLAG_EXPLORER |
+                   FLAG_5BTN | FLAG_INTELLI | FLAG_INTMODE | FLAG_CTRLDAT);
     mouse_scan = 0;
 }
 
@@ -158,13 +168,53 @@ ps2_bat(void *priv)
 }
 
 static void
+ps2_negotiate(atkbc_dev_t *dev, uint8_t rate)
+{
+    uint8_t state = dev->mouse_negotiation;
+
+    /* A mismatching sample rate terminates the protocol negotiation
+       sequence without starting a new one. */
+    dev->mouse_negotiation = NEGOTIATION_IDLE;
+
+    switch (state) {
+        case NEGOTIATION_IDLE:
+            if (rate == 200)
+                dev->mouse_negotiation = NEGOTIATION_200;
+            break;
+
+        case NEGOTIATION_200:
+            if (rate == 100)
+                dev->mouse_negotiation = NEGOTIATION_200_100;
+            else if ((rate == 200) && (dev->flags & FLAG_EXPLORER) && (dev->flags & FLAG_INTMODE))
+                dev->mouse_negotiation = NEGOTIATION_200_200;
+            else if ((rate == 80) && (dev->flags & FLAG_EXPLORER_HWHL) && (dev->flags & FLAG_5BTN))
+                dev->mouse_negotiation = NEGOTIATION_200_80;
+            break;
+
+        case NEGOTIATION_200_100:
+            if (rate == 80)
+                dev->flags |= FLAG_INTMODE;
+            break;
+
+        case NEGOTIATION_200_200:
+            if (rate == 80)
+                dev->flags |= FLAG_5BTN;
+            break;
+
+        case NEGOTIATION_200_80:
+            if (rate == 40)
+                dev->flags |= FLAG_HWHL;
+            break;
+    }
+}
+
+static void
 ps2_write(void *priv)
 {
     atkbc_dev_t *dev = (atkbc_dev_t *) priv;
     int b;
     uint8_t  temp;
     uint8_t  val;
-    static uint8_t last_data[6] = { 0x00 };
 
     if (dev->port == NULL)
         return;
@@ -205,6 +255,8 @@ ps2_write(void *priv)
                 }
                 dev->rate = val;
                 mouse_set_sample_rate((double) val);
+                if (dev->flags & FLAG_INTELLI)
+                    ps2_negotiate(dev, val);
                 kbc_at_dev_queue_add(dev, 0xfa, 0); /* Command response */
                 break;
 
@@ -213,6 +265,11 @@ ps2_write(void *priv)
         }
     } else {
         dev->command = val;
+
+        /* All commands except Set Sample Rate terminate incomplete
+           protocol negotiation. */
+        if (dev->command != 0xf3)
+            dev->mouse_negotiation = NEGOTIATION_IDLE;
 
         switch (dev->command) {
             case 0xe6: /* set scaling to 1:1 */
@@ -247,7 +304,7 @@ ps2_write(void *priv)
                     temp |= 4;
                 if (b & 2)
                     temp |= 1;
-                if ((b & 4) && (dev->flags & FLAG_INTELLI))
+                if ((b & 4) && (dev->flags & (FLAG_3BTN | FLAG_INTMODE)))
                     temp |= 2;
                 kbc_at_dev_queue_add(dev, temp, 0);
                 kbc_at_dev_queue_add(dev, dev->resolution, 0);
@@ -337,31 +394,6 @@ ps2_write(void *priv)
     }
 
     mouse_clear_coords();
-
-    if (dev->flags & FLAG_INTELLI) {
-        for (temp = 0; temp < 5; temp++)
-            last_data[temp] = last_data[temp + 1];
-
-        last_data[5] = val;
-
-        if ((last_data[0] == 0xf3) && (last_data[1] == 0xc8) &&
-            (last_data[2] == 0xf3) && (last_data[3] == 0x64) &&
-            (last_data[4] == 0xf3) && (last_data[5] == 0x50))
-            dev->flags |= FLAG_INTMODE;
-
-        if ((dev->flags & FLAG_EXPLORER) && (dev->flags & FLAG_INTMODE) &&
-            (last_data[0] == 0xf3) && (last_data[1] == 0xc8) &&
-            (last_data[2] == 0xf3) && (last_data[3] == 0xc8) &&
-            (last_data[4] == 0xf3) && (last_data[5] == 0x50))
-            dev->flags |= FLAG_5BTN;
-
-        if ((dev->flags & FLAG_5BTN) && (dev->flags & FLAG_EXPLORER_HWHL) &&
-            (last_data[0] == 0xf3) && (last_data[1] == 0xc8) &&
-            (last_data[2] == 0xf3) && (last_data[3] == 0x50) &&
-            (last_data[4] == 0xf3) && (last_data[5] == 0x28))
-            dev->flags |= FLAG_HWHL;
-
-    }
 }
 
 static int
@@ -399,7 +431,9 @@ mouse_ps2_init(const device_t *info)
 
     dev->mode = MODE_STREAM;
     i         = device_get_config_int("buttons");
-    if (i > 2)
+    if (i == 3)
+        dev->flags |= FLAG_3BTN;
+    if (i > 3)
         dev->flags |= FLAG_INTELLI;
     if (i > 4)
         dev->flags |= FLAG_EXPLORER;

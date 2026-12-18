@@ -80,6 +80,9 @@ extern int qt_nvr_save(void);
 
 /* to avoid including the entire cpu.h */
 extern void nmi_raise(void);
+extern int  cpu_turbo_button_available(void);
+extern int  cpu_turbo_button_get(void);
+extern void cpu_turbo_button_set(int turbo);
 
 extern bool cpu_thread_running;
 };
@@ -521,6 +524,8 @@ MainWindow::MainWindow(QWidget *parent)
         refreshDisplayRatioActions();
         ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
         ui->actionHard_reset_into_setup->setVisible(machine_pc98_has_setup_menu(machine));
+        ui->actionTurbo->setVisible(cpu_turbo_button_available());
+        ui->actionTurbo->setChecked(cpu_turbo_button_get());
         if (softKeyboard)
             softKeyboard->syncMachine();
         ui_update_force_interpreter();
@@ -2842,6 +2847,12 @@ MainWindow::on_actionUpdate_mouse_every_CPU_frame_triggered()
     ui->actionUpdate_mouse_every_CPU_frame->setChecked(force_constant_mouse > 0 ? true : false);
     mouse_update_sample_rate();
     config_save();
+}
+
+void
+MainWindow::on_actionTurbo_triggered(bool checked)
+{
+    cpu_turbo_button_set(checked);
 }
 
 void

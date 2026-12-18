@@ -22,7 +22,10 @@ add_executable(pc98_sound_tests
     ../../../src/sound/snd_pc98_opn.cpp
     ../../../src/sound/ymfm/ymfm_opn.cpp
     ../../../src/sound/ymfm/ymfm_ssg.cpp
-    ../../../src/sound/ymfm/ymfm_adpcm.cpp)
+    ../../../src/sound/ymfm/ymfm_adpcm.cpp
+    ../../../src/sound/ymfm/ymfm_opl.cpp
+    ../../../src/sound/ymfm/ymfm_pcm.cpp
+    ../../../src/sound/ymfm/ymfm_misc.cpp)
 target_include_directories(pc98_sound_tests PRIVATE ../../../src/include ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_compile_features(pc98_sound_tests PRIVATE c_std_11 cxx_std_17)
 target_compile_definitions(pc98_sound_tests PRIVATE RELEASE_BUILD)

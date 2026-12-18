@@ -30,15 +30,15 @@ int                   frames;
 static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
-static int            continuous_vrtc_option;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
+static int            internal_sound_enabled;
 int                   pc98_wab_enabled;
 
 void
 pc98_86_set_internal_enabled(int enable)
 {
-    (void) enable;
+    internal_sound_enabled = enable;
 }
 
 void
@@ -105,8 +105,6 @@ device_get_config_int(const char *name)
 int
 machine_get_config_int(char *name)
 {
-    if (!strcmp(name, "continuous_vrtc"))
-        return continuous_vrtc_option;
     return !strcmp(name, "skip_timer_checks") && timer_patch_option;
 }
 int
@@ -160,6 +158,27 @@ rom_present(const char *p)
     if (f)
         fclose(f);
     return f != NULL;
+}
+
+uint8_t
+rom_read(uint32_t addr, void *priv)
+{
+    const rom_t *rom = priv;
+    return rom->rom[(addr - rom->mapping.base) & rom->mask];
+}
+
+int
+rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, uint32_t flags)
+{
+    rom->rom = malloc(sz);
+    if (!rom->rom)
+        return -1;
+    memcpy(rom->rom, data, sz);
+    rom->sz   = sz;
+    rom->mask = mask;
+    mem_mapping_add(&rom->mapping, addr, sz, rom_read, NULL, NULL, NULL, NULL, NULL,
+                    rom->rom, flags | MEM_MAPPING_ROM_WS, rom);
+    return 0;
 }
 
 void(pclog)(const char *fmt, ...) { (void) fmt; }
@@ -884,23 +903,15 @@ test_vram_stock_waits_and_upgrades(void)
 }
 
 static void
-test_continuous_vrtc(void)
+close_ap2_video(pc98_86box_t *d)
 {
-    pc98_86box_t *d = open_video(&pc9801_video_device);
-    if (!d)
-        return;
-
-    pc9801_video_device.reset(d);
-    const unsigned initial_vrtc = vrtc_raises;
-    for (unsigned frame = 1; frame <= 3; frame++) {
-        pc98_begin_vsync(d);
-        CHECK(vrtc_raises == initial_vrtc + frame);
-        CHECK(pic.irr & (1u << 2));
-        pic.interrupt = 2;
-        pic_acknowledge(&pic);
-        pic_write(0, 0x20, &pic); /* No write to 64h. */
+    /* The live memory bus retains the ROM mapping node until reset. */
+    rom_t *bios = d->sound_bios;
+    pc9821ap2_video_device.close(d);
+    if (bios) {
+        CHECK(!bios->mapping.enable && !bios->mapping.exec && !bios->mapping.priv);
+        free(bios);
     }
-    pc9801_video_device.close(d);
 }
 
 static void
@@ -963,7 +974,32 @@ test_ap2_backup_ram(void)
     io_out(0xa3, 0x57);
     io_out(0xa5, 0x23);
     CHECK(io_in(0xa9) == 0x97);
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
+}
+
+static void
+test_ap2_sound_bios(void)
+{
+    pc98_86box_t *d = open_video(&pc9821ap2_video_device);
+    if (!d)
+        return;
+
+    /* SETUP writes the inverted sound setting at CG 5620h, line 4. */
+    CHECK(!internal_sound_enabled && !mapping_at(0xcc000));
+    pc9801_video_set_cg_backup(d, 1);
+    io_out(0xa1, 0x20);
+    io_out(0xa3, 0x56);
+    io_out(0xa5, 0x04);
+    io_out(0xa9, 0xfc);
+    pc9801_video_set_cg_backup(d, 0);
+    CHECK(internal_sound_enabled && mapped(0xcc000, 0x4000));
+    CHECK(bus_readb(0xcc000) == 0xc0); /* Synthetic flash at offset C000h. */
+
+    pc9801_video_set_cg_backup(d, 1);
+    io_out(0xa9, 0xfd);
+    pc9801_video_set_cg_backup(d, 0);
+    CHECK(internal_sound_enabled && !mapping_at(0xcc000));
+    close_ap2_video(d);
 }
 
 static void
@@ -1034,7 +1070,7 @@ test_ap2_pegc_mapping(void)
     CHECK(!(io_in(0x09a0) & 1));
     CHECK(gfx_mode == 0);
     io_out(0x6a, 0x21);
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
     CHECK(gfx_mode == 0);
 }
 
@@ -1113,7 +1149,7 @@ test_ap2_wab(void)
     CHECK(!wab_selected && !mapping_at(0xf8f88000) && !wab_window_enabled && !wab_prefix);
     CHECK(io_in(0xfab) == 0x12);
     detach_screen();
-    pc9821ap2_video_device.close(d);
+    close_ap2_video(d);
     CHECK(!io_slots[0xfaa].in && !io_slots[0xfaa].out && !io_slots[0xfab].in && !io_slots[0xfab].out);
 }
 
@@ -1196,12 +1232,9 @@ main(void)
     is386        = 0;
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
-    continuous_vrtc_option = 1;
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
-    test_continuous_vrtc();
-    continuous_vrtc_option = 0;
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();
@@ -1209,6 +1242,7 @@ main(void)
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
     test_ap2_backup_ram();
+    test_ap2_sound_bios();
     test_ap2_pegc_mapping();
     test_ap2_wab();
     test_undocumented_video_ports();

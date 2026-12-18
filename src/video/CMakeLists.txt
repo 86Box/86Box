@@ -105,10 +105,11 @@ add_library(vid OBJECT
     vid_hercules_incolor.c
 
     # Other early CGA-era cards
+    vid_vaxmate.c
+    vid_mindset.c
     vid_3270pc.c
     vid_genius.c
     vid_sigma.c
-    vid_vaxmate.c
 
     # PGC / IM1024 / WY700 high-resolution
     vid_pgc.c
@@ -117,6 +118,7 @@ add_library(vid OBJECT
     vid_upd7220.c
     vid_pc98_core.c
     vid_pc98.c
+    vid_ga1280a.c
     vid_pc98_wab.c
     vid_wy700.c
 

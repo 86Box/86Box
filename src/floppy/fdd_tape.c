@@ -1901,39 +1901,14 @@ tape_clock(void *priv)
             break;
 
         case TAPE_XFER_COMPARE: {
-            static int satisfying_bytes = 0;
-            if (tape.xfer_pos == 0)
-                satisfying_bytes = 0;
-
             data = drv->ctrl->getdata(drv->ctrl_priv, tape.xfer_pos == (tape.xfer_len - 1));
-            if ((data & DMA_OVER) || (data == -1))
-                data = 0;
-
-            const uint8_t received_byte = (uint8_t) (data & 0xff);
-            const uint8_t tape_byte     = tape.buffer[tape.xfer_pos];
-
-            switch (drv->xfer.compare) {
-                case 0: /* SCAN EQUAL */
-                    if ((received_byte == tape_byte) || (received_byte == 0xFF))
-                        satisfying_bytes++;
-                    break;
-                case 1: /* SCAN LOW OR EQUAL */
-                    if ((received_byte <= tape_byte) || (received_byte == 0xFF))
-                        satisfying_bytes++;
-                    break;
-                case 2: /* SCAN HIGH OR EQUAL */
-                    if ((received_byte >= tape_byte) || (received_byte == 0xFF))
-                        satisfying_bytes++;
-                    break;
-                default:
-                    break;
-            }
+            fdd_scan_byte(&drv->xfer, data & 0xff, tape.buffer[tape.xfer_pos]);
 
             tape.xfer_pos++;
             if (tape.xfer_pos >= tape.xfer_len) {
                 tape.xfer_state = TAPE_XFER_IDLE;
                 tape_stop_clock();
-                drv->ctrl->sector_finishcompare(drv->ctrl_priv, satisfying_bytes >= tape.xfer_len);
+                drv->ctrl->sector_finishcompare(drv->ctrl_priv, drv->xfer.scan_result);
             }
             break;
         }

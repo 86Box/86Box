@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 20:27+0000\n"
+"PO-Revision-Date: 2026-12-17 22:27+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: pt_BR\n"
 "X-Source-Language: en_US\n"
 
@@ -24,6 +24,12 @@ msgstr "CTR&L direito é o ALT esquerdo"
 
 msgid "&Hard reset"
 msgstr "&Reinicialização completa"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -561,6 +567,15 @@ msgstr "Velocidade:"
 msgid "Frequency:"
 msgstr "Frequência:"
 
+msgid "Underclocked"
+msgstr "Underclock"
+
+msgid "Overclocked"
+msgstr "Overclock"
+
+msgid "Engineering Sample"
+msgstr "Amostra de Engenharia"
+
 msgid "%1 MHz"
 msgstr "%1 MHz"
 
@@ -1004,8 +1019,17 @@ msgstr "Tipo:"
 msgid "Image Format:"
 msgstr "Formato:"
 
+msgid "Allocation:"
+msgstr "Alocação:"
+
+msgid "Cluster size:"
+msgstr "Tamanho de cluster:"
+
+msgid "Cluster size"
+msgstr "Tamanho de cluster"
+
 msgid "Block Size:"
-msgstr "Blocos:"
+msgstr "Tamanho de Blocos:"
 
 msgid "Floppy drives"
 msgstr "Unidades de disquete"
@@ -1117,6 +1141,9 @@ msgstr "Localização"
 
 msgid "Name"
 msgstr "Nome"
+
+msgid "Name:"
+msgstr "Nome:"
 
 msgid "ROM images"
 msgstr "Imagens de ROM"
@@ -1700,7 +1727,7 @@ msgid "DVD-RAM image"
 msgstr "Imagem de DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr "Imagens de DVD-RAM ISO"
+msgstr "Imagens ISO de DVD-RAM"
 
 msgid "Raw DVD-RAM images"
 msgstr "Imagens brutas de DVD-RAM"
@@ -1785,9 +1812,6 @@ msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
-
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "Acione a IRQ 2 a cada retraço vertical"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
@@ -2392,8 +2416,14 @@ msgstr "VHD de tamanho dinâmico"
 msgid "Differencing VHD"
 msgstr "VHD diferencial"
 
+msgid "QCOW2 image"
+msgstr "Imagem QCOW2"
+
 msgid "QCOW2 images"
 msgstr "Imagens QCOW2"
+
+msgid "Differencing QCOW2 image"
+msgstr "Imagem QCOW2 diferencial"
 
 msgid "(N/A)"
 msgstr "(N/D)"
@@ -2415,6 +2445,12 @@ msgstr "VHD de tamanho dinâmico (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
 msgstr "VHD diferencial (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr "Imagem QCOW2 (.qcow2)"
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr "Imagem QCOW2 diferencial (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "Blocos grandes (2 MB)"
@@ -2619,6 +2655,12 @@ msgstr "Criar…"
 
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Unidade de CD/DVD do hospedeiro (%1)"
+
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr "O drive está em uso por outro aplicativo. Feche-o e selecione o drive novamente."
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr "O drive não pôde ser aberto. Veja o log para maiores informações."
 
 msgid "Unknown Bus"
 msgstr "Barramento desconhecido"
@@ -3192,6 +3234,12 @@ msgstr "Endereço da EMU8000"
 
 msgid "Codec"
 msgstr "Codec"
+
+msgid "Enable legacy audio at power-on"
+msgstr "Habilita áudio legado ao ligar"
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr "Conecta o cabo SB-Link com placas suportadas"
 
 msgid "GUS type"
 msgstr "Tipo de GUS"
@@ -6395,3 +6443,222 @@ msgstr " por hora"
 
 msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Reportado pelo chipset; o conteúdo da memória não é alterado."
+
+msgid "Software &keyboard"
+msgstr "Teclado por soft&ware"
+
+msgid "Software Keyboard"
+msgstr "Teclado por software"
+
+msgid "Layout:"
+msgstr "Leiaute:"
+
+msgid "Auto (match machine)"
+msgstr "Automático (definido pela máquina)"
+
+msgid "Release All"
+msgstr "Soltar Todas"
+
+msgid "Plug and Play (SW1)"
+msgstr "Plug and Play (SW1)"
+
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "Grupo da máquina (SW2/SW3/SW11)"
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr "Grupo 1 (FM integrado e WSS)"
+
+msgid "Group 3 (built-in WSS)"
+msgstr "Grupo 3 (WSS integrado)"
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr "Grupos 2/4/5 (usam todas as funções da placa)"
+
+msgid "PnP DMA channels (SW7)"
+msgstr "Canais DMA PnP (SW7)"
+
+msgid "One channel"
+msgstr "Um canal"
+
+msgid "Two channels"
+msgstr "Dois canais"
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr "Interrupção FM (SW5/SW6)"
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr "Interrupção PCM (SW8/SW9)"
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr "Habilita interrupção MIDI (SW10 desligado)"
+
+msgid "Joystick port at 1480h"
+msgstr "Porta de joystick em 1480h"
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr "BIOS de som em CC000H (SW4 desligado)"
+
+msgid "PnP assigned"
+msgstr "Definido pelo PnP"
+
+msgid "Not applicable (PnP off)"
+msgstr "Não aplicável (PnP desligado)"
+
+msgid "Not applicable (machine group)"
+msgstr "Não aplicável (Grupo da máquina)"
+
+msgid "Sparse"
+msgstr "Esparsa"
+
+msgid "Preallocated"
+msgstr "Pré-alocada"
+
+msgid "Preallocate metadata"
+msgstr "Pré-alocar metadados"
+
+msgid "Version 2"
+msgstr "Versão 2"
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr "Cria a imagem instantaneamente; ela ocupa espaço em disco apenas quando dados são escritos. Necessita de um sistema de arquivos que suporte arquivos esparsos."
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr "Reserva todo o espaço em disco agora sem escrever nele. Onde o sistema de arquivos não puder, a imagem é escrita com zeros."
+
+msgid "Write the whole image with zeros."
+msgstr "Escreve a imagem inteira com zeros."
+
+msgid "Allocate every mapping table now, so that the image never has to add one later."
+msgstr "Alocar agora cada tabela de mapeamento, assim a imagem nunca tem que adicionar outra depois."
+
+msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
+msgstr "Permite leitura por versões do QEMU anteriores a 1.1; nesse caso áreas zeradas ocupam espaço."
+
+msgid "Parent image not found"
+msgstr "Imagem pai não encontrada"
+
+msgid "Select the parent image"
+msgstr "Selecione a imagem pai"
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
+msgstr "A imagem pai dessa imagem QCOW2 não foi encontrada:\n%1\n\nVocê quer localizá-la?"
+
+msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr "Uma imagem QCOW2 precisa de uma imagem pai QCOW2, VHD ou bruta."
+
+msgid "Could not change the parent image."
+msgstr "Não foi possível alterar a imagem pai."
+
+msgid "QCOW2, VHD and raw images"
+msgstr "Imagens QCOW2, VHD e brutas"
+
+msgid "Unsupported parent image"
+msgstr "Imagem pai não suportada"
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr "Uma imagem QCOW2 diferencial precisa de uma imagem pai QCOW2, VHD ou bruta."
+
+msgid "Failed to read the parent image."
+msgstr "Falha ao ler a imagem pai."
+
+msgid "The parent image of this disk image cannot be read."
+msgstr "A imagem pai dessa imagem de disco não pôde ser lida."
+
+msgid "Merge into parent image"
+msgstr "Mesclar à imagem pai"
+
+msgid "&Merge into parent image…"
+msgstr "&Mesclar à imagem pai…"
+
+msgid "&Bitmaps…"
+msgstr "&Bitmaps…"
+
+msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
+msgstr "Tudo o que for escrito no disco rígido %1 vai para sua imagem pai:\n%2\n\nOutras imagens de disco feitas com base nesse pai não vão poder ser lidas corretamente. O disco rígido %1 continua lendo os mesmos dados. Continuar?"
+
+msgid "The disk was merged into its parent image."
+msgstr "O disco foi mesclado à sua imagem pai."
+
+msgid "Bitmaps of hard disk %1: %2"
+msgstr "Bitmaps do disco rígido %1: %2"
+
+msgid "Granularity"
+msgstr "Granularidade"
+
+msgid "Granularity:"
+msgstr "Granularidade:"
+
+msgid "State"
+msgstr "Estado"
+
+msgid "Marked as written"
+msgstr "Marcado como escrito"
+
+msgid "&Disable"
+msgstr "&Desabilita"
+
+msgid "&Enable"
+msgstr "&Habilita"
+
+msgid "C&lear"
+msgstr "&Limpar"
+
+msgid "&Merge into…"
+msgstr "&Mesclar em…"
+
+msgid "Add bitmap"
+msgstr "Adicionar bitmap"
+
+msgid "Record writes from now on"
+msgstr "Gravar escritas a partir de agora"
+
+msgid "Remove bitmap"
+msgstr "Remover bitmap"
+
+msgid "Remove bitmap \"%1\"?"
+msgstr "Remover bitmap \"%1\"?"
+
+msgid "Clear bitmap"
+msgstr "Limpar bitmap"
+
+msgid "Clear bitmap \"%1\"? It then records only writes from now on."
+msgstr "Limpar bitmap \"%1\"? Ele irá gravar apenas escritas a partir de agora."
+
+msgid "Merge bitmap"
+msgstr "Mesclar bitmap"
+
+msgid "Add the bits of \"%1\" to:"
+msgstr "Adiciona os bits de \"%1\" para:"
+
+msgid "Not understood (kept)"
+msgstr "Não entendido (mantém)"
+
+msgid "Inconsistent"
+msgstr "Inconsistente"
+
+msgid "Recording"
+msgstr "Gravando"
+
+msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
+msgstr "Isto não é possível aqui: imagens versão 2 não tem bitmaps, bitmaps deixados inconsistentes por outro programa só podem ser removidos, e enquanto a imagem tem bitmaps que o 86Box não entende, bitmaps só podem ser removidos."
+
+msgid "A bitmap of that name already exists."
+msgstr "Um bitmap com esse nome já existe."
+
+msgid "Bitmap operation failed"
+msgstr "Operação de bitmap falhou"

@@ -4317,6 +4317,10 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
             cdrom_insert(dev->id);
     }
 
+    /* Everything is set up, so the backend may report changes from here on. */
+    if ((dev->local != NULL) && (dev->ops != NULL) && (dev->ops->activate != NULL))
+        dev->ops->activate(dev->local);
+
     return ret;
 }
 

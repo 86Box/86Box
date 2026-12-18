@@ -1886,6 +1886,10 @@ pit_set_clock(uint32_t clock)
         xt_cpu_multi = 3ULL;
 
         switch (cpu_s->rspeed) {
+            case 6000000:
+                /* 6 MHz 80186/80188 core with xt_cpu_multi = 3. */
+                cpuclock = 18000000.0;
+                break;
             case 7159092:
                 if (cpu_s->cpu_flags & CPU_ALTERNATE_XTAL) {
                     cpuclock     = 28636368.0;
@@ -1937,7 +1941,7 @@ pit_set_clock(uint32_t clock)
 #endif
         }
         
-        if ((cpuclock == 24000000.0) || (cpuclock == 48000000.0))
+        if ((cpuclock == 18000000.0) || (cpuclock == 24000000.0) || (cpuclock == 48000000.0))
             ISACONST     = (uint64_t) ((cpuclock / 14318184.0) * (double) (1ULL << 32));
         else
             ISACONST = (1ULL << 32ULL);

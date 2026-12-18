@@ -588,6 +588,13 @@ rage128_2d_set_pitch_offset(rage128_t *dev, int is_dst, uint32_t val)
     }
 }
 
+/* Floor of v / 3, for negative v too (C division truncates). */
+static int
+rage128_2d_floor_div3(int v)
+{
+    return (v >= 0) ? v / 3 : -((2 - v) / 3);
+}
+
 /* Scissor decode: SC_TOP_LEFT and SC_BOTTOM_RIGHT hold x (left, right)
    in [13:0] and y (top, bottom) in [29:16] (RRG: SC_TOP_LEFT, p. 3-162
    / PDF 180). Both bounds are inclusive, as the X driver programs them
@@ -604,6 +611,49 @@ rage128_2d_clip(rage128_t *dev, int *x0, int *y0, int *x1, int *y1)
     *y0 = rage128_sx14(dev->sc_top_left >> 16);
     *x1 = rage128_sx14(dev->sc_bottom_right);
     *y1 = rage128_sx14(dev->sc_bottom_right >> 16);
+    if (rage128_dp_dst_dt(dev) == 5) {
+        /* At 24 bpp the x bounds count bytes, not pixels, while
+           DST_X stays in pixels. The X driver runs datatype 5 at 24 bpp
+           and writes SC_TOP_LEFT x as 3 * x1 and SC_BOTTOM_RIGHT x as
+           3 * x2 - 1, x2 exclusive (xf86-video-r128 r128_accel.c, XAA
+           version, R128SubsequentScanlineCPUToScreenColorExpandFill and
+           R128SubsequentScanlineImageWriteRect). The CCE microcode gives
+           packet scissors the same form, 3x on the left and 3x + 2 on
+           the right (rage128_2d_pkt_sc), for the Windows NT 4.0 driver
+           4.3.24, which sends pixel scissors at 24 bpp (RE:
+           ati2draa.dll @cee0, a file offset). Here a pixel is inside
+           only when all three of its bytes are; the documents do not
+           say how a bound that splits a pixel clips it (modeled). */
+        *x0 = -rage128_2d_floor_div3(-*x0);
+        *x1 = rage128_2d_floor_div3(*x1 + 1) - 1;
+    }
+}
+
+/* A scissor dword taken from a packet: SET_SCISSORS, or a clip field of
+   a packet that carries a GMC dword. The SDK says only that
+   SET_MODE_24BPP sets or clears "the 24bpp flag in the microcode
+   engine" (SDK: SET_MODE_24BPP, p. F-48 / PDF 338). In the microcode
+   images the drivers load, exactly two handlers read that flag: the
+   SET_SCISSORS handler and the parser of the GMC dword's optional
+   fields. With the flag clear both store the dwords as sent; with it
+   set, a left/top dword goes through one ALU step and a bottom/right
+   dword (SC_BOTTOM_RIGHT, SRC_SC_BOTTOM_RIGHT) through the same step
+   and an add of 2 to the low (x) field (RE: ati2draa.dll @f024, a file
+   offset, the image of the Windows NT 4.0 driver 4.3.24: entries
+   0x9d-0xa7 and 0xbc-0xc7; the Windows 98 and Windows 2000 images
+   have the same code). The step is read as x * 3, which with the add of
+   2 gives the first and the last byte column of a 3-byte pixel; y is
+   left alone. The add wraps in the 16-bit field, so a negative x keeps
+   its sign in the 14-bit scissor field (modeled). */
+static uint32_t
+rage128_2d_pkt_sc(const rage128_t *dev, uint32_t v, int right)
+{
+    uint32_t x;
+
+    if (!dev->cce_mode24)
+        return v;
+    x = ((v & 0xffffu) * 3u + (right ? 2u : 0u)) & 0xffffu;
+    return (v & 0xffff0000u) | x;
 }
 
 static void
@@ -6030,8 +6080,8 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (!rage128_2d_brush_block(dev, g, pl, count, &p,
                                 &pat, &col, &mono_la, &linepat, &line_en))
@@ -6249,7 +6299,7 @@ pkt3_blit_multi(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
            inside the blit; it is only latched. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
@@ -6262,8 +6312,8 @@ pkt3_blit_multi(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
            pixel of slack, never a wrong clip. */
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     /* ROPs that use both pattern and source (0xB8 and 0xE2, for
        example) carry brush data before the triples (RE:
@@ -6346,7 +6396,7 @@ pkt3_trans_bitblt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            own source rect. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
@@ -6359,8 +6409,8 @@ pkt3_trans_bitblt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            never a wrong clip. */
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (!rage128_2d_brush_block(dev, g, pl, count, &p,
                                 &pat, &col, &mono_la, &linepat, &line_en))
@@ -6431,8 +6481,8 @@ pkt3_smalltext(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (p + 1 >= count)
         return 0;
@@ -6493,15 +6543,15 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            and the size would read as 0x0. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     srcdt = RAGE128_GMC_SRC_DATATYPE(g);
     if (RAGE128_GMC_SRC_SOURCE(g) == 3 && srcdt == 1) {
@@ -6602,11 +6652,11 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
                length in either unit. Only pixels inside the
                scissor are read, so the bound is ((rows - 1) * w + px) *
                bpp over the clipped extent. */
-            int sc_r   = rage128_sx14(dev->sc_bottom_right);
-            int sc_b   = rage128_sx14(dev->sc_bottom_right >> 16);
+            int sc_l, sc_t, sc_r, sc_b;
             int last_x = x + w - 1;
             int last_y = y + h - 1;
 
+            rage128_2d_clip(dev, &sc_l, &sc_t, &sc_r, &sc_b);
             if (last_x > sc_r)
                 last_x = sc_r;
             if (last_y > sc_b)
@@ -6684,16 +6734,27 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
     }
     if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        /* One dword, the source scissor bottom-right, in the same slot
+           as in every packet that carries a GMC dword (SDK: Table F-1,
+           p. F-15 / PDF 305). The microcode parses these setup dwords
+           in one shared header parser before it jumps to the packet's
+           own handler; the SCALING handler holds only the 11 scaler
+           writes, so the dword reaches SRC_SC_BOTTOM_RIGHT exactly as
+           it does for the blit (RE: ati2draa.dll @f024, a file offset,
+           the image of the Windows NT 4.0 driver 4.3.24: entries
+           0xbc-0xc7 and 0x88-0x92). The scaler does not read the
+           source scissor; the latch shows in the register readback. */
         if (p >= count)
             return 0;
-        p++; /* source scissor bottom-right, unused (one dword, in
-                the same place as in the 0x28 blit) */
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
     }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (count - p < 11)
         return 0;
@@ -6721,12 +6782,21 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
    comes from the shared slot builder (RE: ati3draa.dll @b00bb3e0): p2
    is the destination surface in every form, and p1, the source surface,
    is written only by the 0x92 and 0x9c paths. The stretch paths leave
-   p1 holding an earlier blit's source, so the source pitch/offset dword
-   is skipped, not latched; the scaler reads its source from p13 and
-   p14, never from SRC_PITCH_OFFSET. The source scissor dword is skipped
-   as well, as in 0x96. Skipping both is modeled: no document says
-   whether the chip latches them. In the driver's form:
-     p0 GMC                p1  (stale SRC_PITCH_OFFSET)
+   p1 holding an earlier blit's source. The chip still latches it, and
+   the source scissor dword, as in 0x96: the microcode's shared header
+   parser stores every setup dword its GMC bit asks for, and then this
+   packet's own handler runs; that handler holds only the three color
+   compare writes and the 0x96 scaler writes (RE: ati2draa.dll @f024, a
+   file offset, the image of the Windows NT 4.0 driver 4.3.24: entries
+   0xb8-0xc7 and 0x83-0x92). The scaler takes its source base and pitch
+   from p13 and p14, not from SRC_PITCH_OFFSET; the latched source
+   matters only when the scaler's window has the same base and pitch.
+   Then the window follows the latched tile bit
+   (rage128_2d_span_tiled), as in 0x96, so after a tiled blit a stretch
+   from the same surface reads it tiled. A tiled latched source also
+   keeps the stretch off the GPU queue (rage128_2d_tiled_any). In the
+   driver's form:
+     p0 GMC                p1  SRC_PITCH_OFFSET (stale)
      p2 DST_PITCH_OFFSET   p3  SRC_SC_BOTTOM_RIGHT
      p4 SC_TOP_LEFT (0)    p5  SC_BOTTOM_RIGHT (destination rect)
      p6 CLR_CMP_CNTL       p7  CLR_CMP_CLR_SRC (raw source texel)
@@ -6766,14 +6836,17 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
         return 0;
     rage128_2d_apply_gmc(dev, g);
     if (g & RAGE128_GMC_SRC_PITCH_OFFSET_LEAVE)
-        p++; /* stale source surface, not latched */
+        rage128_2d_set_pitch_offset(dev, 0, pl[p++]);
     if (g & RAGE128_GMC_DST_PITCH_OFFSET_LEAVE)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
-    if (g & RAGE128_GMC_SRC_CLIP_LEAVE)
-        p++; /* source scissor bottom-right, not latched */
+    if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
+    }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     /* The brush data must end before the 14 compare and scaler dwords.
        The stretch takes its pattern operand from DP_BRUSH_FRGD_CLR, so
@@ -6989,11 +7062,26 @@ rage128_2d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl, uint32_t co
                xf86-video-r128), both inclusive, the same
                decode as the GMC bit 3 scissor pair; the mapping matches
                captured Windows 2000 traffic. There is no GMC dword and
-               no other state changes. */
+               no other state changes. Under the 24 bpp flag both
+               dwords become byte columns (rage128_2d_pkt_sc). */
             if (count < 2)
                 goto unhandled;
-            dev->sc_top_left     = pl[0];
-            dev->sc_bottom_right = pl[1];
+            dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[0], 0);
+            dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[1], 1);
+            return;
+
+        case 0x1f: /* SET_MODE_24BPP: sets or clears the 24 bpp flag */
+            /* One dword, 1 to set the flag and 0 to clear it (SDK:
+               Table F-41, p. F-48 / PDF 338). The microcode handler
+               stores the whole dword and later tests it for zero (RE:
+               ati2draa.dll @f024, a file offset, the microcode image:
+               entries 0x9c, 0x9d and 0xbc), so any nonzero value sets
+               it. The Windows NT 4.0 driver 4.3.24 sends it with 1
+               once at each ring start in a 24 bpp mode (RE:
+               ati2draa.dll @a64f, a file offset). Nothing else changes;
+               only the packet scissors read the flag
+               (rage128_2d_pkt_sc). */
+            dev->cce_mode24 = g;
             return;
 
         default:
