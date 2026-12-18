@@ -434,7 +434,7 @@ bitmap_write_fresh(qcow2_t *q, const qcow2_bitmap_t *b, uint64_t **new_table, ui
 {
     const uint64_t cs   = q->cluster_size;
     const uint32_t size = data_clusters(q, q->size, b->granularity_bits);
-    uint64_t      *t    = (uint64_t *) calloc(size ? size : 1, sizeof(uint64_t));
+    uint64_t      *t    = (uint64_t *) qcow2_calloc(size, sizeof(uint64_t));
     int            ret  = QCOW2_OK;
 
     *new_table = t;
@@ -510,8 +510,8 @@ bitmaps_rewrite(qcow2_t *q)
 {
     const uint64_t old_dir      = q->bitmap_dir_offset;
     const uint64_t old_dir_size = q->bitmap_dir_size;
-    uint64_t     **new_tables   = (uint64_t **) calloc(q->nb_bitmaps, sizeof(uint64_t *));
-    uint64_t      *new_offsets  = (uint64_t *) calloc(q->nb_bitmaps, sizeof(uint64_t));
+    uint64_t     **new_tables   = (uint64_t **) qcow2_calloc(q->nb_bitmaps, sizeof(uint64_t *));
+    uint64_t      *new_offsets  = (uint64_t *) qcow2_calloc(q->nb_bitmaps, sizeof(uint64_t));
     uint64_t       dir_offset   = 0;
     uint64_t       dir_size     = 0;
     uint64_t       pos          = 0;
