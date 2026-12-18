@@ -27,6 +27,7 @@ add_library(dev OBJECT
     cassette.c
     clock_ics9xxx.c
     dell_jumper.c
+    gal16v8.c
     hasp.c
     hwm.c
     hwm_gl518sm.c

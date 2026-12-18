@@ -17,6 +17,8 @@
 
 add_library(scsi OBJECT
     scsi.c
+    ac520.c
+    ac520_data.c
     scsi_device.c
     scsi_cdrom.c
     scsi_pd.c
