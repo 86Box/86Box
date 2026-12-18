@@ -705,8 +705,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     const bool has_pages = dc.ProcessConfig(&device_context, config, false);
     if (auto *lle = dc.findChild<QCheckBox *>(QStringLiteral("dsp_lle"))) {
         auto *version = dc.findChild<QComboBox *>(QStringLiteral("dspver"));
-        auto *accept = dc.ui->buttonBox->button(QDialogButtonBox::Ok);
-        sb_dsp_lle_ui::configure(&dc, lle, version, accept, [device](int selected) {
+        sb_dsp_lle_ui::configure(&dc, lle, version, [device](int selected) {
             return sb_dsp_lle_rom_available(sb_dsp_lle_type(device, selected));
         }, tr("Selected DSP firmware is unavailable."));
     }

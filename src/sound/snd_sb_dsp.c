@@ -76,7 +76,16 @@ int
 sb_dsp_lle_rom_available(int type)
 {
     const char *path = firmware_path(type);
-    return path && rom_present(path);
+    if (!path)
+        return 0;
+    FILE *f = rom_fopen(path, "rb");
+    if (!f)
+        return 0;
+    const long expected = (type < SB16_DSP_404) ? 4096 : 8192;
+    const int  seek_ok  = fseek(f, 0, SEEK_END) == 0;
+    const long size     = seek_ok ? ftell(f) : -1;
+    fclose(f);
+    return size == expected;
 }
 
 static void

@@ -79,9 +79,10 @@ Each DMA terminal count generates an INT1 edge, including when the other
 DMA engine completes during an interrupt handler. Host acknowledgement of
 IRQ8 preserves pending IRQ16, and vice versa.
 
-The settings dialog disables firmware execution when the selected version
-has no mapped ROM. A loaded invalid checked setting can be turned off;
-saving it while checked is blocked. Fixed-version cards use the same
+The settings dialog disables and unchecks firmware execution when the selected
+version has no mapped, readable ROM of the required size. Switching back to
+an available version within the dialog restores the previous preference,
+like the PC-9801-118 Sound BIOS option. Fixed-version cards use the same
 effective firmware selection in the UI and their initializers.
 
 ## Tests
