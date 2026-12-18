@@ -1025,9 +1025,6 @@ msgstr "Alocação:"
 msgid "Cluster size:"
 msgstr "Tamanho de cluster:"
 
-msgid "Cluster size"
-msgstr "Tamanho de cluster"
-
 msgid "Block Size:"
 msgstr "Tamanho de Blocos:"
 
@@ -1141,9 +1138,6 @@ msgstr "Localização"
 
 msgid "Name"
 msgstr "Nome"
-
-msgid "Name:"
-msgstr "Nome:"
 
 msgid "ROM images"
 msgstr "Imagens de ROM"
@@ -6528,12 +6522,6 @@ msgstr "Esparsa"
 msgid "Preallocated"
 msgstr "Pré-alocada"
 
-msgid "Preallocate metadata"
-msgstr "Pré-alocar metadados"
-
-msgid "Version 2"
-msgstr "Versão 2"
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr "Cria a imagem instantaneamente; ela ocupa espaço em disco apenas quando dados são escritos. Necessita de um sistema de arquivos que suporte arquivos esparsos."
 
@@ -6542,12 +6530,6 @@ msgstr "Reserva todo o espaço em disco agora sem escrever nele. Onde o sistema 
 
 msgid "Write the whole image with zeros."
 msgstr "Escreve a imagem inteira com zeros."
-
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr "Alocar agora cada tabela de mapeamento, assim a imagem nunca tem que adicionar outra depois."
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr "Permite leitura por versões do QEMU anteriores a 1.1; nesse caso áreas zeradas ocupam espaço."
 
 msgid "Parent image not found"
 msgstr "Imagem pai não encontrada"
@@ -6578,87 +6560,3 @@ msgstr "Falha ao ler a imagem pai."
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "A imagem pai dessa imagem de disco não pôde ser lida."
-
-msgid "Merge into parent image"
-msgstr "Mesclar à imagem pai"
-
-msgid "&Merge into parent image…"
-msgstr "&Mesclar à imagem pai…"
-
-msgid "&Bitmaps…"
-msgstr "&Bitmaps…"
-
-msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr "Tudo o que for escrito no disco rígido %1 vai para sua imagem pai:\n%2\n\nOutras imagens de disco feitas com base nesse pai não vão poder ser lidas corretamente. O disco rígido %1 continua lendo os mesmos dados. Continuar?"
-
-msgid "The disk was merged into its parent image."
-msgstr "O disco foi mesclado à sua imagem pai."
-
-msgid "Bitmaps of hard disk %1: %2"
-msgstr "Bitmaps do disco rígido %1: %2"
-
-msgid "Granularity"
-msgstr "Granularidade"
-
-msgid "Granularity:"
-msgstr "Granularidade:"
-
-msgid "State"
-msgstr "Estado"
-
-msgid "Marked as written"
-msgstr "Marcado como escrito"
-
-msgid "&Disable"
-msgstr "&Desabilita"
-
-msgid "&Enable"
-msgstr "&Habilita"
-
-msgid "C&lear"
-msgstr "&Limpar"
-
-msgid "&Merge into…"
-msgstr "&Mesclar em…"
-
-msgid "Add bitmap"
-msgstr "Adicionar bitmap"
-
-msgid "Record writes from now on"
-msgstr "Gravar escritas a partir de agora"
-
-msgid "Remove bitmap"
-msgstr "Remover bitmap"
-
-msgid "Remove bitmap \"%1\"?"
-msgstr "Remover bitmap \"%1\"?"
-
-msgid "Clear bitmap"
-msgstr "Limpar bitmap"
-
-msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr "Limpar bitmap \"%1\"? Ele irá gravar apenas escritas a partir de agora."
-
-msgid "Merge bitmap"
-msgstr "Mesclar bitmap"
-
-msgid "Add the bits of \"%1\" to:"
-msgstr "Adiciona os bits de \"%1\" para:"
-
-msgid "Not understood (kept)"
-msgstr "Não entendido (mantém)"
-
-msgid "Inconsistent"
-msgstr "Inconsistente"
-
-msgid "Recording"
-msgstr "Gravando"
-
-msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr "Isto não é possível aqui: imagens versão 2 não tem bitmaps, bitmaps deixados inconsistentes por outro programa só podem ser removidos, e enquanto a imagem tem bitmaps que o 86Box não entende, bitmaps só podem ser removidos."
-
-msgid "A bitmap of that name already exists."
-msgstr "Um bitmap com esse nome já existe."
-
-msgid "Bitmap operation failed"
-msgstr "Operação de bitmap falhou"

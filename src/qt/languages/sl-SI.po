@@ -1021,9 +1021,6 @@ msgstr ""
 msgid "Cluster size:"
 msgstr ""
 
-msgid "Cluster size"
-msgstr ""
-
 msgid "Block Size:"
 msgstr "Velikost bloka:"
 
@@ -1136,9 +1133,6 @@ msgid "Location"
 msgstr ""
 
 msgid "Name"
-msgstr ""
-
-msgid "Name:"
 msgstr ""
 
 msgid "ROM images"
@@ -6467,12 +6461,6 @@ msgstr ""
 msgid "Preallocated"
 msgstr ""
 
-msgid "Preallocate metadata"
-msgstr ""
-
-msgid "Version 2"
-msgstr ""
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
 
@@ -6480,12 +6468,6 @@ msgid "Reserve all of the disk space now without writing it. Where the file syst
 msgstr ""
 
 msgid "Write the whole image with zeros."
-msgstr ""
-
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
 msgstr ""
 
 msgid "Parent image not found"
@@ -6516,88 +6498,4 @@ msgid "Failed to read the parent image."
 msgstr ""
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
-
-msgid "Merge into parent image"
-msgstr ""
-
-msgid "&Merge into parent image…"
-msgstr ""
-
-msgid "&Bitmaps…"
-msgstr ""
-
-msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr ""
-
-msgid "The disk was merged into its parent image."
-msgstr ""
-
-msgid "Bitmaps of hard disk %1: %2"
-msgstr ""
-
-msgid "Granularity"
-msgstr ""
-
-msgid "Granularity:"
-msgstr ""
-
-msgid "State"
-msgstr ""
-
-msgid "Marked as written"
-msgstr ""
-
-msgid "&Disable"
-msgstr ""
-
-msgid "&Enable"
-msgstr ""
-
-msgid "C&lear"
-msgstr ""
-
-msgid "&Merge into…"
-msgstr ""
-
-msgid "Add bitmap"
-msgstr ""
-
-msgid "Record writes from now on"
-msgstr ""
-
-msgid "Remove bitmap"
-msgstr ""
-
-msgid "Remove bitmap \"%1\"?"
-msgstr ""
-
-msgid "Clear bitmap"
-msgstr ""
-
-msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr ""
-
-msgid "Merge bitmap"
-msgstr ""
-
-msgid "Add the bits of \"%1\" to:"
-msgstr ""
-
-msgid "Not understood (kept)"
-msgstr ""
-
-msgid "Inconsistent"
-msgstr ""
-
-msgid "Recording"
-msgstr ""
-
-msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr ""
-
-msgid "A bitmap of that name already exists."
-msgstr ""
-
-msgid "Bitmap operation failed"
 msgstr ""
