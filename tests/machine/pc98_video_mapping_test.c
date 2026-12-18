@@ -30,6 +30,7 @@ int                   frames;
 static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
+static int            onboard_sound = 1;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 static int            internal_sound_enabled;
@@ -105,6 +106,8 @@ device_get_config_int(const char *name)
 int
 machine_get_config_int(char *name)
 {
+    if (!strcmp(name, "onboard_sound"))
+        return onboard_sound;
     return !strcmp(name, "skip_timer_checks") && timer_patch_option;
 }
 int
@@ -351,6 +354,7 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
     pc98_86box_t *d = open_video(dev);
     if (!d)
         return;
+    CHECK(bus_readb(0xa3fee) == (dev == &pc9801da_video_device ? 0x08 : 0x00));
     const unsigned initial_vrtc = vrtc_raises;
     pc98_begin_vsync(d);
     CHECK(vrtc_raises == initial_vrtc + 1); /* One request after power-on. */
@@ -987,6 +991,13 @@ test_ap2_sound_bios(void)
     if (!d)
         return;
 
+    CHECK(bus_readb(0xa3fee) == 0x08);
+    io_out(0x68, 0x0d);
+    bus_writeb(0xa3fee, 0x00);
+    io_out(0x68, 0x0c);
+    pc9821ap2_video_device.reset(d);
+    CHECK(bus_readb(0xa3fee) == 0x00);
+
     /* SETUP writes the inverted sound setting at CG 5620h, line 4. */
     CHECK(!internal_sound_enabled && !mapping_at(0xcc000));
     pc9801_video_set_cg_backup(d, 1);
@@ -1226,6 +1237,13 @@ main(void)
     is386        = 1;
     cpu_16bitbus = 0;
     test_model(&pc9801da_video_device, 3, 3);
+    onboard_sound = 0;
+    pc98_86box_t *da = open_video(&pc9801da_video_device);
+    if (da) {
+        CHECK(bus_readb(0xa3fee) == 0x00);
+        pc9801da_video_device.close(da);
+    }
+    onboard_sound = 1;
     timer_patch_option = 1;
     video_bus_reset();
     CHECK(pc9801da_video_device.init(&pc9801da_video_device) == NULL);
