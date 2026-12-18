@@ -79,6 +79,24 @@ static mindset_vid_t *mindset_vid;
 
 static video_timings_t timing_mindset = { .type = VIDEO_BUS };
 
+#ifdef ENABLE_MINDSET_VIDEO_LOG
+int mind_vid_do_log = ENABLE_MINDSET_VIDEO_LOG;
+
+static void
+mind_vid_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (mind_vid_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define mind_vid_log(fmt, ...)
+#endif
+
 static uint8_t
 mind_vram_read(uint32_t addr, void *priv)
 {
@@ -963,7 +981,7 @@ mind_vid_init(UNUSED(const device_t *info))
     timer_add(&vid->timer, mind_poll, vid, 1);
     timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
 
-    pclog("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
+    mind_vid_log("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
           MIND_VRAM_BASE);
 
     return vid;

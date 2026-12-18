@@ -97,6 +97,7 @@ struct upi42 {
 
     uint8_t pend_data; /* latched master write */
     uint8_t pend_cmd;  /* 0 = none, 1 = data, 2 = command */
+    uint32_t credit;   /* cycles a previous upi42_run() could not fit an instruction into */
 
     upi42_hooks hooks; /* external signal callbacks */
     void       *hpriv; /* callback private data */
@@ -1065,6 +1066,11 @@ upi42_step(upi42_t *upi42)
 void
 upi42_run(upi42_t *upi42, uint32_t cycles)
 {
+    /* What the last call left over belongs to this one, so that short and
+       frequent calls do not lose a share of the clock. */
+    cycles += upi42->credit;
+    upi42->credit = 0;
+
     while (cycles > 0) {
         int cost = upi42_step(upi42);
 
@@ -1072,10 +1078,12 @@ upi42_run(upi42_t *upi42, uint32_t cycles)
         if (cost <= 0)
             break;
 
-        /* The last instruction may overshoot the budget; do not let the
-           unsigned subtraction wrap around. */
-        if ((uint32_t) cost >= cycles)
+        /* The next instruction is more than the budget that is left: keep the
+           remainder for the next call instead of dropping it. */
+        if ((uint32_t) cost > cycles) {
+            upi42->credit = cycles;
             break;
+        }
 
         cycles -= (uint32_t) cost;
     }
@@ -1204,6 +1212,7 @@ upi42_reset(upi42_t *upi42)
     upi42->suspend = 0;   /* 80C42 suspend flag */
 
     upi42->pend_cmd = 0;  /* drop any latched master write */
+    upi42->credit   = 0;
 
     upi42->prescaler      = 0;
     upi42->skip_timer_inc = 0;
