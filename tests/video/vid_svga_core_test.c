@@ -20,7 +20,7 @@
  *          cleared, so that state the current code keeps between lines in
  *          svga_t lives as long as the statics of the reference do.
  *
- * Usage:   svga_core_tests [--render | --memory] [--cases n] [--seed n]
+ * Usage:   svga_core_tests [--render | --memory | --ibm-vga] [--cases n] [--seed n]
  *                          [--only renderer]
  */
 #include <inttypes.h>
@@ -927,16 +927,140 @@ run_memory(void)
 
 /* ------------------------------------------------------------------------ */
 
+/* PS/2 Model 30 286 observations, independent of the differential
+   reference. Each pass writes four words before reading any of them. */
+static int
+run_ibm_aperture(svga_t *s)
+{
+    static const uint16_t words[2][4] = {
+        { 0x1211, 0x2221, 0x3231, 0x4241 },
+        { 0x5453, 0x6463, 0x7473, 0x8483 }
+    };
+    static const uint16_t expected[3][2][4] = {
+        { { 0x3231, 0x4241, 0x3231, 0x4241 }, { 0x5453, 0x6463, 0x5453, 0x6463 } },
+        { { 0x1211, 0x2221, 0x3231, 0x4241 }, { 0x5453, 0x6463, 0x7473, 0x8483 } },
+        { { 0x1212, 0x2222, 0x3232, 0x4242 }, { 0x5454, 0x6464, 0x7474, 0x8484 } }
+    };
+    static const int result[16] = { 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 2 };
+
+    s->writemask = 3;
+    s->gdcreg[8] = 0xff;
+    for (int n = 0; n < 16; n++) {
+        s->miscout      = 0xc3 | ((n & 4) << 3);
+        s->seqregs[4]   = ((n & 1) << 1) | ((n & 8) >> 1);
+        s->gdcreg[6]    = 1 | (n & 2);
+        s->chain2_write = s->chain2_read = !(n & 8);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < 4; i++) {
+                int page = pass ? 3 - i : i;
+                svga_writew(0xa0000 + page * 0x8000, words[pass][page], s);
+            }
+            for (int page = 0; page < 4; page++) {
+                uint32_t addr = 0xa0000 + page * 0x8000;
+                uint16_t want = expected[result[n]][pass][page];
+                uint16_t got  = svga_readw(addr, s);
+                if (got != want) {
+                    printf("FAIL IBM VGA case %d pass %d at %05x: got %04x, expected %04x\n", n, pass, addr, got, want);
+                    return 1;
+                }
+                for (int i = 0; i < 2; i++) {
+                    uint8_t *ptr = svga_debug_ptr_common(addr + i, 0, 0, s);
+                    if (!ptr || *ptr != (uint8_t) (want >> (8 * i))) {
+                        printf("FAIL IBM VGA memory viewer at %05x in case %d\n", addr + i, n);
+                        return 1;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < 4; i++)
+            svga_write(0xa0000 + i * 0x4000, 0x91 + i, s);
+        for (int i = 0; i < 4; i++) {
+            if (svga_read(0xa0000 + i * 0x4000, s) != 0x91 + i) {
+                printf("FAIL IBM VGA 16 KiB stride in case %d\n", n);
+                return 1;
+            }
+        }
+    }
+    /* Derived consistency checks. A read from the upper page must load
+       that page's latches. With map 1 selected, A0 is again an offset
+       bit for sequential accesses, even with both control bits set. */
+    s->chain2_read = s->chain2_write = 1;
+    svga_write(0xb0000, 0xab, s);
+    svga_write(0xb0001, 0xcd, s);
+    svga_read(0xb0001, s);
+    if (s->latch.b[0] != 0xab || s->latch.b[1] != 0xcd) {
+        printf("FAIL IBM VGA upper page latches\n");
+        return 1;
+    }
+    s->chain2_read = s->chain2_write = 0;
+    s->gdcreg[6] = 7;
+    svga_writew(0xa0000, 0x4321, s);
+    if (svga_readw(0xa0000, s) != 0x4321 || svga_read(0xb0000, s) != 0xff) {
+        printf("FAIL IBM VGA 64 KiB aperture\n");
+        return 1;
+    }
+    printf("ok   IBM VGA 128 KiB aperture, 16 configurations\n");
+    return 0;
+}
+
+static int
+run_ibm_shifter(svga_t *s)
+{
+    /* Two consecutive fetches. The boundary before 34h checks that
+       the sliding-pair model carries the previous nibble across loads. */
+    static const uint8_t input[] = { 0x11, 0x11, 0x22, 0x12, 0x34, 0x12, 0x12, 0x21 };
+    static const uint8_t dots[]  = { 0x01, 0x11, 0x11, 0x11, 0x12, 0x22, 0x21, 0x12,
+                                     0x23, 0x34, 0x41, 0x12, 0x21, 0x12, 0x22, 0x21 };
+
+    s->gdcreg[5]    = 0x40;
+    s->gdcreg[6]    = 5;
+    s->crtc[0x17]   = 0x43;
+    s->plane_mask   = 15;
+    s->dac_mask     = 0xff;
+    s->hdisp        = 15;
+    s->fullchange   = 1;
+    svga_recalc_remap_func(s);
+    memcpy(s->vram, input, sizeof(input));
+    svga_render_8bpp_highres(s);
+    for (size_t i = 0; i < sizeof(dots); i++) {
+        if (s->monitor->target_buffer->line[0][i] != s->map8[dots[i]]) {
+            printf("FAIL IBM VGA nibble shift at dot %zu\n", i);
+            return 1;
+        }
+    }
+    if (s->memaddr != 8) {
+        printf("FAIL IBM VGA fetch count\n");
+        return 1;
+    }
+    /* High-res output can also result from disabling pixel doubling.
+       Keep byte indices if AC10.6 is set. */
+    s->attrregs[0x10] = 0x40;
+    s->memaddr        = 0;
+    s->hdisp          = 7;
+    svga_render_8bpp_highres(s);
+    for (size_t i = 0; i < sizeof(input); i++) {
+        if (s->monitor->target_buffer->line[0][i] != s->map8[input[i]]) {
+            printf("FAIL IBM VGA byte mode at pixel %zu\n", i);
+            return 1;
+        }
+    }
+    printf("ok   IBM VGA nibble shift\n");
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
     int do_render = 1;
     int do_memory = 1;
     int failed    = 0;
+    int ibm_vga   = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--render"))
             do_memory = 0;
+        else if (!strcmp(argv[i], "--ibm-vga"))
+            ibm_vga = 1;
         else if (!strcmp(argv[i], "--memory"))
             do_render = 0;
         else if (!strcmp(argv[i], "--cases") && (i + 1 < argc))
@@ -946,7 +1070,7 @@ main(int argc, char **argv)
         else if (!strcmp(argv[i], "--only") && (i + 1 < argc))
             only = argv[++i];
         else {
-            printf("Usage: %s [--render | --memory] [--cases n] [--seed n] [--only renderer]\n", argv[0]);
+            printf("Usage: %s [--render | --memory | --ibm-vga] [--cases n] [--seed n] [--only renderer]\n", argv[0]);
             return 2;
         }
     }
@@ -992,6 +1116,18 @@ main(int argc, char **argv)
         rng                      = case_seed(0);
         for (int i = 0; i < 512; i++)
             card[c].pallook[i] = RND32();
+    }
+
+    if (ibm_vga) {
+        svga_t *s = &card[CUR];
+
+        s->ibm_vga           = 1;
+        s->vram_max          = 1 << 18;
+        s->vram_display_mask = s->vram_mask = s->vram_max - 1;
+        s->decode_mask       = 0x7fffff;
+        failed += run_ibm_aperture(s);
+        failed += run_ibm_shifter(s);
+        return failed != 0;
     }
 
     if (do_render)

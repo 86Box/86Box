@@ -510,6 +510,8 @@ typedef struct s3_t {
     int        is_24bpp;
     ATOMIC_INT force_busy;
 
+    uint8_t vse_3c3; /* Trio64V+/V2 Video Subsystem Enable, 3C3h bit 0 */
+
     bool color_key_enabled;
 
     uint8_t serialport;
@@ -3770,6 +3772,49 @@ s3_ma_ext(const s3_t *s3)
     return s3->ma_ext69 ? s3->ma_ext69 : s3->ma_ext;
 }
 
+/* Work out the 64 KB page at A0000h from the plain CR35/CR51/CR6A registers and
+   apply it. CR35, CR51 and CR6A stay plain registers (svga->crtc[]); the page is
+   computed here, in one place. On the chips with CR6A (Vision864/868/964/968 and
+   the Trio family, everything >= S3_VISION964 in the enum) a non-zero CR6A field
+   holds CPU base address bits and takes priority over the CR35 bits 3-0 / CR51
+   bits 3-2 fields: bits 6-0 (0x7F) on Vision964/968, bits 5-0 (0x3F) on
+   Vision864/868 and the Trios. CR31 bit 0 = 0 disables the bank registers on
+   these chips, in enhanced mode (CR31 bit 3) as well as in normal VGA mode. */
+static void
+s3_update_bank(s3_t *s3)
+{
+    svga_t *svga = &s3->svga;
+    uint8_t bank = 0;
+
+    if (s3->chip >= S3_TRIO32) {
+        if (svga->crtc[0x31] & 0x01) {
+            if (svga->crtc[0x6a] & 0x3f)
+                bank = svga->crtc[0x6a] & 0x3f;
+            else
+                bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+        }
+    } else if (s3->chip >= S3_VISION964) {
+        const uint8_t cr6a_mask = ((s3->chip == S3_VISION864) || (s3->chip == S3_VISION868)) ? 0x3f : 0x7f;
+
+        if (svga->crtc[0x31] & 0x01) {
+            if (svga->crtc[0x6a] & cr6a_mask)
+                bank = svga->crtc[0x6a] & cr6a_mask;
+            else
+                bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+        }
+    } else if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) || (s3->chip == S3_86C805I)) {
+        bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x04) << 2);
+    } else {
+        bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+    }
+
+    s3->bank = bank;
+    if (svga->chain4)
+        svga->write_bank = svga->read_bank = bank << 16;
+    else
+        svga->write_bank = svga->read_bank = bank << 14;
+}
+
 /* SR15 bit 4 divides DCLK by 2 on the Trio32/64 and Trio64V+, which halves the
    pixel rate. In the clock-doubled 8-bit mode (SR18 bit 7 set), DCLK / 2 is VCLK
    and the undivided DCLK clocks the pixels out, so the pixel rate stays at DCLK. */
@@ -3782,6 +3827,95 @@ s3_dclk_div2(const s3_t *s3)
         return 0;
 
     return (((svga->miscout >> 2) & 3) == 3) && (svga->seqregs[0x15] & 0x10) && !(svga->seqregs[0x18] & 0x80);
+}
+
+/* Vision964/968/864/868 and Trio32/64 have one setup register. CR65 bit 2
+   relocates it between 46E8h and 3C3h; bit 3 is AD DEC at either address
+   (Vision964 p. 14-39, Vision864 p. 14-39, Trio32/64 p. 14-48). */
+static int
+s3_has_setup_enable(const s3_t *s3)
+{
+    return !s3_is_pc98(s3) && (s3->chip >= S3_VISION964) && (s3->chip < S3_TRIO64V);
+}
+
+/* Trio64V+ and V2/DX instead have a separate Video Subsystem Enable register
+   at 3C3h. Bit 0 is VGA ENB and CR65 bits 2-0 are reserved (Trio64V+ p. 16-4;
+   Trio64V2 1.5 and 4.1 inherit it unchanged). */
+static int
+s3_has_vse_3c3(const s3_t *s3)
+{
+    return !s3_is_pc98(s3) && (s3->chip >= S3_TRIO64V);
+}
+
+/* The setup family's AD DEC bit disables all video I/O and memory decoding.
+   The V+/V2 book only defines VGA ENB as a VGA display enable, so it does not
+   gate the accelerator, MMIO or linear windows here. */
+static int
+s3_video_decoding_enabled(const s3_t *s3)
+{
+    if (s3_has_setup_enable(s3))
+        return !!(s3->accel.setup_md & 0x0008);
+
+    return 1;
+}
+
+static int
+s3_vga_decoding_enabled(const s3_t *s3)
+{
+    if (s3_has_vse_3c3(s3))
+        return !!s3->vse_3c3;
+
+    return s3_video_decoding_enabled(s3);
+}
+
+/* Recompute I/O and memory decoding from the family-specific enable and PCI
+   COMMAND. All writers converge here, so neither a PCI config write nor a
+   sequencer write can undo an enable write. Only the selected setup port stays
+   decoded while that family is disabled; V+/V2 retain 3C3h under the same PCI
+   I/O gate so the guest can turn VGA back on. */
+static void
+s3_update_decoding(s3_t *s3)
+{
+    svga_t *svga      = &s3->svga;
+    int     video_ena = s3_video_decoding_enabled(s3);
+    int     vga_ena   = s3_vga_decoding_enabled(s3);
+    int     pci_io    = !s3->pci || (s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO);
+    int     io_on     = video_ena && pci_io;
+
+    if (s3_is_pc98(s3)) {
+        s3_updatemapping(s3);
+        return;
+    }
+
+    if (!io_on) {
+        s3_io_remove(s3);
+        if (pci_io && s3_has_setup_enable(s3)) {
+            if (svga->crtc[0x65] & 0x04)
+                io_sethandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+            else
+                io_sethandler(0x46e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        }
+    } else {
+        s3_io_set(s3);
+        if (s3_has_setup_enable(s3)) {
+            if (svga->crtc[0x65] & 0x04)
+                io_removehandler(0x46e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+            else
+                io_removehandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        } else if (s3_has_vse_3c3(s3) && !vga_ena) {
+            io_removehandler(0x03a0, 0x0040, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+            io_sethandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        }
+    }
+
+    if (s3->chip >= S3_TRIO64V) {
+        io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        if (io_on && !(svga->crtc[0x6f] & 0x04))
+            io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+    }
+
+    s3_updatemapping(s3);
 }
 
 static void
@@ -3807,6 +3941,18 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         icd2061_write(svga->clock_gen, svga->crtc[0x42] & 0x0f);
                 }
                 break;
+
+        case 0x3c3:
+            if (s3_has_vse_3c3(s3)) {
+                s3->vse_3c3 = !!(val & 0x01);
+                s3_update_decoding(s3);
+            } else if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04)) {
+                /* CR65 relocates the same SETUP_MD register, including AD DEC
+                   on bit 3, rather than selecting a different enable bit. */
+                s3->accel.setup_md = (s3->accel.setup_md & 0xff00) | val;
+                s3_update_decoding(s3);
+            }
+            break;
 
         case 0x3c5:
             if (s3->chip == S3_TRIO64V2) {
@@ -3835,16 +3981,16 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             {
                 svga->chain2_write = !(val & 4);
                 svga->chain4 = (svga->chain4 & ~8) | (val & 8);
-                if (svga->chain4)
-                    svga->write_bank = svga->read_bank = s3->bank << 16;
-                else
-                    svga->write_bank = svga->read_bank = s3->bank << 14;
+                s3_update_bank(s3);
 
                 s3_log("Chain4=%02x.\n", svga->chain4);
                 svga_recalctimings(svga);
             } else if (svga->seqaddr == 9) {
                 svga->seqregs[9] = val & 0x80;
-                s3_io_set(s3);
+                if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+                    s3_update_decoding(s3);
+                else
+                    s3_io_set(s3);
                 return;
             } else if (svga->seqaddr == 0xa) {
                 svga->seqregs[0xa] = val & 0x80;
@@ -3962,6 +4108,9 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x31:
                     s3->ma_ext             = (s3->ma_ext & 0x1c) | ((val & 0x30) >> 4);
                     svga->force_dword_mode = !!(val & 0x08);
+                    /* Bit 0 disables the bank registers, so the page must be
+                       worked out again on a write, not only in recalctimings. */
+                    s3_update_bank(s3);
                     /* Bit 3 selects the enhanced (64k at A0000) window instead of the
                        GR06-mapped one; leaving enhanced mode must bring the VGA window
                        back when linear addressing is off (e.g. Win98 full-screen DOS box). */
@@ -4008,38 +4157,23 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x35:
-                    s3->bank = (s3->bank & 0x70) | (val & 0xf);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = s3->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = s3->bank << 14;
+                    s3_update_bank(s3);
 
                     s3_log("CRTC35 Chain4=%x, Bank=%02x.\n", svga->chain4, s3->bank);
                     break;
 
                 case 0x51:
-                    if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) ||
-                        (s3->chip == S3_86C805I)) {
-                        s3->bank   = (s3->bank & 0x6f) | ((val & 0x4) << 2);
+                    if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) || (s3->chip == S3_86C805I)) {
                         s3->ma_ext = (s3->ma_ext & ~0x4) | ((val & 1) << 2);
                     } else {
-                        s3->bank   = (s3->bank & 0x4f) | ((val & 0xc) << 2);
                         s3->ma_ext = (s3->ma_ext & ~0xc) | ((val & 3) << 2);
                     }
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = s3->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = s3->bank << 14;
+                    s3_update_bank(s3);
                     break;
 
                 case 0x6a:
-                    if (s3->chip >= S3_VISION964) {
-                        s3->bank = val;
-                        if (svga->chain4)
-                            svga->write_bank = svga->read_bank = s3->bank << 16;
-                        else
-                            svga->write_bank = svga->read_bank = s3->bank << 14;
-                    }
+                    if (s3->chip >= S3_VISION964)
+                        s3_update_bank(s3);
                     break;
 
                 case 0x45:
@@ -4173,6 +4307,11 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     old        = ~val; /* force recalc */
                     break;
 
+                case 0x65:
+                    if (((old ^ val) & 0x04) && s3_has_setup_enable(s3))
+                        s3_update_decoding(s3);
+                    break;
+
                 case 0x67:
                     if (s3->chip >= S3_TRIO32) {
                         switch (val >> 4) {
@@ -4287,6 +4426,13 @@ s3_in(uint16_t addr, void *priv)
             }
             if (s3->chip <= S3_86C924)
                 return svga_in(addr, svga) | 0x10;
+            break;
+
+        case 0x3c3:
+            if (s3_has_vse_3c3(s3))
+                return s3->vse_3c3 & 0x01;
+            if (s3_has_setup_enable(s3))
+                return 0xff; /* SETUP_MD is write-only at either address. */
             break;
 
         case 0x3c5:
@@ -4410,13 +4556,13 @@ s3_in(uint16_t addr, void *priv)
                 case 0x31:
                     return (svga->crtc[0x31] & 0xcf) | ((s3->ma_ext & 3) << 4);
                 case 0x35:
-                    return (svga->crtc[0x35] & 0xf0) | (s3->bank & 0xf);
+                    return svga->crtc[0x35];
                 case 0x45:
                     s3->hwc_col_stack_fg_pos = 0;
                     s3->hwc_col_stack_bg_pos = 0;
                     return svga->crtc[0x45];
                 case 0x51:
-                    return (svga->crtc[0x51] & 0xf0) | ((s3->bank >> 2) & 0xc) | ((s3->ma_ext >> 2) & 3);
+                    return svga->crtc[0x51];
                 case 0x5c: /* General Output Port Register */
                     temp = svga->crtc[0x5c] & 0xf0;
                     if (((svga->miscout >> 2) & 3) == 0x03)
@@ -4432,7 +4578,8 @@ s3_in(uint16_t addr, void *priv)
                 case 0x69:
                     return s3->ma_ext69;
                 case 0x6a:
-                    return s3->bank;
+                    /* Plain register readback on the chips that have CR6A. */
+                    return (s3->chip >= S3_VISION964) ? svga->crtc[0x6a] : s3->bank;
                 /* Phoenix S3 video BIOS'es seem to expect CRTC registers 6B and 6C
                    to be mirrors of 59 and 5A. */
                 case 0x6b:
@@ -6053,7 +6200,7 @@ s3_updatemapping(s3_t *s3)
         return;
     }
 
-    if (s3->pci && !(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM)) {
+    if (!s3_video_decoding_enabled(s3) || (s3->pci && !(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
         mem_mapping_disable(&svga->mapping);
         mem_mapping_disable(&s3->linear_mapping);
         mem_mapping_disable(&s3->mmio_mapping);
@@ -6062,7 +6209,9 @@ s3_updatemapping(s3_t *s3)
     }
 
     /*Banked framebuffer*/
-    if (svga->crtc[0x31] & 0x08) /*Enhanced mode mappings*/
+    if (!s3_vga_decoding_enabled(s3))
+        mem_mapping_disable(&svga->mapping);
+    else if (svga->crtc[0x31] & 0x08) /*Enhanced mode mappings*/
     {
         s3_log("Enhanced Mode Mapping, gdc6=%02x.\n", svga->gdcreg[6] & 0xc);
         /* Enhanced mode forces 64kb at 0xa0000*/
@@ -6119,7 +6268,7 @@ s3_updatemapping(s3_t *s3)
             s3_log("First LinearBase update=%x, size=%x, mmio1=%02x, mmio2=%02x, mapenable=%x.\n", s3->linear_base, s3->linear_size, svga->crtc[0x53] & 0x10, s3->accel.advfunc_cntl & 0x20, svga->mapping.enable);
             if ((s3->linear_base == 0xa0000) || (s3->linear_size == 0x10000)) {
                 mem_mapping_disable(&s3->linear_mapping);
-                if (!(svga->crtc[0x53] & 0x10)) {
+                if (!(svga->crtc[0x53] & 0x10) && s3_vga_decoding_enabled(s3)) {
                     mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
                     svga->banked_mask = 0xffff;
                     s3_log("Actually enable banked mapping=%d.\n", svga->mapping.enable);
@@ -6240,10 +6389,18 @@ s3_accel_out(uint16_t port, uint8_t val, void *priv)
                 break;
             case 0x45e8:
             case 0x46e8:
+                if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04))
+                    break; /* CR65 has relocated SETUP_MD to 3C3h. */
                 s3->accel.setup_md = (s3->accel.setup_md & 0xff00) | val;
+                if (s3_has_setup_enable(s3))
+                    s3_update_decoding(s3);
+                /* On V+/V2 this is not an enable register; CR65 bits 2-0 are
+                   reserved and 3C3h bit 0 alone controls VGA ENB. */
                 break;
             case 0x45e9:
             case 0x46e9:
+                if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04))
+                    break;
                 s3->accel.setup_md = (s3->accel.setup_md & 0xff) | (val << 8);
                 break;
             case 0x4948:
@@ -11233,27 +11390,12 @@ s3_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             break;
 
         case PCI_REG_COMMAND:
-            if (!s3_is_pc98(s3)) {
-                if (val & PCI_COMMAND_IO) {
-                    s3_io_set(s3);
-                    if (s3->chip >= S3_TRIO64V) {
-                        if (!(svga->crtc[0x6f] & 0x04))
-                            io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                    }
-                } else {
-                    s3_io_remove(s3);
-                    if (s3->chip >= S3_TRIO64V) {
-                        io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                        io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                    }
-                }
-            }
             if (s3->chip >= S3_TRIO64V)
                 s3->pci_regs[PCI_REG_COMMAND] = (val & 0x27);
             else
                 s3->pci_regs[PCI_REG_COMMAND] = (val & 0x23);
 
-            s3_updatemapping(s3);
+            s3_update_decoding(s3);
             return;
 
         case 0x07:
@@ -11401,7 +11543,7 @@ static int vram_sizes[] = {
 static void
 s3_disable_handlers(s3_t *s3)
 {
-    if (s3->pci)
+    if (s3->pci || s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
         s3_io_remove(s3);
 
     mem_mapping_disable(&s3->linear_mapping);
@@ -11449,6 +11591,8 @@ s3_reset(void *priv)
             s3->reset_state->pci_slot = s3->pci_slot;
 
         *s3 = *s3->reset_state;
+        if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+            s3_update_decoding(s3);
     } else
         s3_log("NULL reset.\n");
 }
@@ -12206,6 +12350,13 @@ s3_init(const device_t *info)
 
     s3->chip = chip;
 
+    /* The card comes up with its decoders on; the BIOS switches them through
+       the family-specific enable if it wants them off (the power-on default
+       of 00h is a board matter, not emulated here). AD DEC and VGA ENB start
+       set, so relocating SETUP_MD alone cannot disable the card. */
+    s3->accel.setup_md |= 0x0008;
+    s3->vse_3c3 = 1;
+
     s3_io_set(s3);
 
     s3->pci_regs[PCI_REG_COMMAND] = 7;
@@ -12809,6 +12960,8 @@ s3_init(const device_t *info)
         }
     }
 
+    if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+        s3_update_decoding(s3);
     *s3->reset_state = *s3;
 
     return s3;

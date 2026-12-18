@@ -28,6 +28,7 @@ mbstoc16s(uint16_t dst[], const char src[], int len)
 #endif
 
 const device_t fdc_pc98_device        = { 0 };
+const device_t keyboard_pc98_device   = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
 const device_t pc9821xe10_video_device = { 0 };

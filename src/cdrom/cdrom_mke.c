@@ -490,7 +490,7 @@ mke_disc_info(mke_t *mke, unsigned char *b)
     b[3] = 0;
     b[4] = 0;
     b[5] = 0;
-    blk_to_msf(dev->cdrom_capacity, &b[3]);
+    blk_to_msf(dev->cdrom_capacity + 1, &b[3]);
     mke_log("mke_disc_info: 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X\n",
             b[0], b[1], b[2], b[3], b[4], b[5]);
     return 1;
@@ -505,7 +505,7 @@ mke_disc_capacity(cdrom_t *dev, unsigned char *b)
     b[3] = 0x08;
     b[4] = 0x00;
 
-    blk_to_msf(dev->cdrom_capacity, &b[0]);
+    blk_to_msf(dev->cdrom_capacity + 1, &b[0]);
     mke_log("mke_disc_capacity: 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X\n",
             b[0], b[1], b[2], b[3], b[4]);
     return 1;

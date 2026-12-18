@@ -79,6 +79,24 @@ static mindset_vid_t *mindset_vid;
 
 static video_timings_t timing_mindset = { .type = VIDEO_BUS };
 
+#ifdef ENABLE_MINDSET_VIDEO_LOG
+int mind_vid_do_log = ENABLE_MINDSET_VIDEO_LOG;
+
+static void
+mind_vid_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (mind_vid_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define mind_vid_log(fmt, ...)
+#endif
+
 static uint8_t
 mind_vram_read(uint32_t addr, void *priv)
 {
@@ -312,36 +330,46 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
         mwmask &= awmask;
         ewmask &= awmask;
 
-        int preload     = dst_sft > src_sft;
-        int src_do_sft  = 15 - src_sft;
-        int dst_do_sft  = (preload ? 31 : 15) - dst_sft;
-        uint16_t nw     = (uint16_t) (((width + (15 - dst_sft)) + 15) >> 4);
+        /* Bit c of the run starts dst_sft bits below the top of the first destination
+           word and src_sft bits below the top of the first source word, so destination
+           word k reads the source at bit (dst_sft - src_sft) + 16k: one word, or two
+           when that does not fall on a word boundary. The index is negative for the
+           first word when dst_sft < src_sft; that names the word before src_adr,
+           whose bits the first-word mask keeps off the destination. */
+        int inc  = (mode & 0x0100) ? 1 : 0;
+        int from = (int) dst_sft - (int) src_sft;
+        uint16_t nw = (uint16_t) (((width + (15 - dst_sft)) + 15) >> 4);
 
         for (uint32_t y = 0; y < height; y++) {
-            uint16_t src_cadr = src_adr;
             uint16_t dst_cadr = dst_adr;
             uint16_t cmask    = swmask;
             uint16_t nw1      = nw;
-            uint32_t srcs     = 0;
-
-            if (preload) {
-                srcs = (uint32_t) (mind_gcp_read16(src_base + src_cadr) << src_do_sft);
-
-                if (mode & 0x0100)
-                    src_cadr += 2;
-            }
 
             do {
+                int      bit;
+                int      word;
+                uint32_t pair;
                 uint16_t src;
                 uint16_t dst;
                 uint16_t res;
 
-                srcs = (srcs << 16) |
-                       (uint32_t) (mind_gcp_read16(src_base + src_cadr) << src_do_sft);
+                if (inc) {
+                    bit  = from + 16 * (int) (nw - nw1);
+                    word = (bit - (bit & 15)) / 16;
+                    pair = ((uint32_t) mind_gcp_read16(src_base + (uint16_t) (src_adr + 2 * word)) << 16) |
+                           mind_gcp_read16(src_base + (uint16_t) (src_adr + 2 * word + 2));
+                    src = (uint16_t) ((pair << (bit & 15)) >> 16);
+                } else {
+                    /* A source that does not increment is one word repeated:
+                       its first bit starts the run and the pattern turns
+                       with the shift, whatever the source shift says. */
+                    uint16_t pat = mind_gcp_read16(src_base + src_adr);
 
-                src = (uint16_t) ((srcs >> dst_do_sft) & rmask);
-                dst = mind_gcp_read16(dst_base + dst_cadr);
-                res = blend(src, dst);
+                    src = (uint16_t) ((((uint32_t) pat << 16) | pat) >> (15 - dst_sft));
+                }
+                src &= rmask;
+                dst  = mind_gcp_read16(dst_base + dst_cadr);
+                res  = blend(src, dst);
 
                 if (mode & 0x0040) {
                     uint16_t tmask;
@@ -374,15 +402,12 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
 
                 mind_gcp_write16(dst_base + dst_cadr, res);
 
-                if (mode & 0x0100)
-                    src_cadr += 2;
-
                 dst_cadr += 2;
                 nw1--;
                 cmask = (nw1 == 1) ? ewmask : mwmask;
             } while (nw1);
 
-            if (mode & 0x0100)
+            if (inc)
                 src_adr = (uint16_t) (src_adr + sy);
 
             dst_adr = (uint16_t) (dst_adr + dy);
@@ -677,8 +702,12 @@ mind_render(mindset_vid_t *vid)
        1bpp bitmap the BIOS composes 80-column text in (0xD200h, 640 wide by
        200 lines, doubled into the two fields), which the bitmap path below
        draws. The character generator itself is selected by 0100h, the
-       double-width bit. */
-    if ((vid->dispctrl & 0x5100) == 0x5100) {
+       double-width bit, together with the 0400h pixel order the BIOS's
+       40-column entry (C500h) carries. The native double-buffered bitmaps
+       show their second frame buffer with 5000h set too (D300h for the
+       four-colour 320-pixel mode), so 0100h alone would send every other
+       frame of a page-flipping program to this path. */
+    if ((vid->dispctrl & 0x5700) == 0x5500) {
         const uint8_t *font = vid->vram + 0x2000;
 
         for (int row = 0; row < 25; row++) {
@@ -952,7 +981,7 @@ mind_vid_init(UNUSED(const device_t *info))
     timer_add(&vid->timer, mind_poll, vid, 1);
     timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
 
-    pclog("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
+    mind_vid_log("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
           MIND_VRAM_BASE);
 
     return vid;

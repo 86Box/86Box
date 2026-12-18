@@ -77,7 +77,7 @@ if(SDL_UI)
     set(SDL_UI_ICONS
         active write_active write_protected record run pause
         cartridge cassette floppy_525 floppy_35
-        cdrom cdr cdrw dvdrom hd_dvdrom bdrom
+        cdrom cdr cdrw dvdrom dvdram hd_dvdrom bdrom
         rdisk zip jaz syquest mo tape hard_disk network
         num_lock_on num_lock_off caps_lock_on caps_lock_off
         scroll_lock_on scroll_lock_off kana_lock_on kana_lock_off

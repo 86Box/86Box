@@ -847,9 +847,14 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     const bool shift4bit = ((svga->gdcreg[0x05] & 0x40) == 0x40) || highres8bpp;
     const bool shift2bit = (((svga->gdcreg[0x05] & 0x60) == 0x20) && !shift4bit);
 
+    /* The IBM 256-colour shifter still emits eight nibbles per fetch
+       with AC10.6 clear. Each dot then exposes a new DAC index. */
+    const bool ibm_nibbles = svga->ibm_vga && combine8bits && highres &&
+                             (svga->gdcreg[5] & 0x40) && !(svga->attrregs[0x10] & 0x40);
+
     const int      dwshift   = highres ? 0 : 1;
     const int      dotwidth  = 1 << dwshift;
-    const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp) ? 4 : 8);
+    const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp && !ibm_nibbles) ? 4 : 8);
     const uint32_t planemask = 0x11111111 * (uint32_t) (svga->plane_mask);
     const uint32_t blinkmask = (attrblink ? 0x88888888 : 0x0);
     const uint32_t blinkval  = (attrblink && blinked ? 0x88888888 : 0x0);
@@ -901,7 +906,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 #ifndef SVGA_NO_FAST_PATHS
     /* Packed 8bpp: the nibble shifter puts the bytes of display memory back
        together, so look them up directly. */
-    if (combine8bits && shift4bit && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
+    if (combine8bits && shift4bit && !ibm_nibbles && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
         (loadevery == 1) && (incevery == 1) &&
         (!svga->force_old_addr || ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)))) {
         const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
@@ -970,6 +975,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     uint32_t incr_counter = 0;
     uint32_t load_counter = 0;
     uint32_t edat         = 0;
+    uint32_t prev_nibble  = 0;
     for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += charwidth) {
         if (load_counter == 0) {
             /* Find our address */
@@ -1086,6 +1092,12 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                     for (int subx = 0; subx < dotwidth; subx++)
                         p[outoffs + subx + (dotwidth * ch)] = q[ch];
                 }
+            } else if (ibm_nibbles) {
+                /* Model the DAC input as a sliding pair. Repeated 11h
+                   selects 11h, while 12h alternates 21h and 12h. */
+                p[i]        = svga->map8[((prev_nibble << 4) | c0) & svga->dac_mask];
+                p[i + 1]    = svga->map8[((c0 << 4) | c1) & svga->dac_mask];
+                prev_nibble = c1;
             } else if (combine8bits) {
                 if (svga->packed_4bpp) {
                     uint32_t  p0;

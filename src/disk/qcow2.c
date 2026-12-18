@@ -1148,13 +1148,6 @@ write_l1_entry(qcow2_t *q, uint64_t idx)
 }
 
 int
-qcow2_write_l1(qcow2_t *q)
-{
-    return qcow2_write_table(q, q->l1_offset, q->l1, q->l1_size,
-                             qcow2_div_round_up((uint64_t) q->l1_size * 8, q->cluster_size));
-}
-
-int
 qcow2_l2_read_entry(const qcow2_t *q, const uint8_t *table, uint64_t idx, uint64_t *entry, uint64_t *bitmap)
 {
     const uint8_t *p = table + idx * q->l2_entry_bytes;
@@ -1714,8 +1707,8 @@ check_range(const qcow2_t *q, uint64_t offset, uint64_t length)
     return ((offset <= q->size) && (length <= q->size - offset)) ? QCOW2_OK : QCOW2_ERR_RANGE;
 }
 
-int
-qcow2_read_raw(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
+static int
+read_raw(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
 {
     const uint64_t cs = q->cluster_size;
     uint8_t       *p  = (uint8_t *) buffer;
@@ -1763,7 +1756,7 @@ qcow2_read(qcow2_t *q, uint64_t offset, void *buffer, size_t length)
 {
     if (!q || (!buffer && length))
         return QCOW2_ERR_INVALID_PARAM;
-    return qcow2_check_corrupt(q, qcow2_read_raw(q, offset, buffer, length), "while reading");
+    return qcow2_check_corrupt(q, read_raw(q, offset, buffer, length), "while reading");
 }
 
 int
@@ -2508,8 +2501,6 @@ qcow2_strerror(int error)
             return "The image is too large";
         case QCOW2_ERR_DATA_FILE:
             return "The external data file is missing or was not allowed";
-        case QCOW2_ERR_NOT_FOUND:
-            return "No such snapshot";
         default:
             return "Unknown error";
     }

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 08:59+0000\n"
+"PO-Revision-Date: 2026-12-18 11:56+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1028,9 +1028,6 @@ msgstr "分配方式:"
 msgid "Cluster size:"
 msgstr "簇大小:"
 
-msgid "Cluster size"
-msgstr ""
-
 msgid "Block Size:"
 msgstr "块大小:"
 
@@ -1144,9 +1141,6 @@ msgstr "位置"
 
 msgid "Name"
 msgstr "名称"
-
-msgid "Name:"
-msgstr ""
 
 msgid "ROM images"
 msgstr "ROM镜像"
@@ -2688,10 +2682,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "主机 CD/DVD 驱动器 (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "驱动器正在被其他程序占用，请关闭并重试。"
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "驱动器无法打开，请查看日志文件以获取更多信息。"
 
 msgid "Unknown Bus"
 msgstr "未知总线"
@@ -6562,12 +6556,6 @@ msgstr "稀疏文件"
 msgid "Preallocated"
 msgstr "预分配"
 
-msgid "Preallocate metadata"
-msgstr "预分配元数据"
-
-msgid "Version 2"
-msgstr "版本 2"
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr "立即创建镜像，但仅在写入数据时占用磁盘空间。文件系统必须支持稀疏文件。"
 
@@ -6578,14 +6566,6 @@ msgstr ""
 
 msgid "Write the whole image with zeros."
 msgstr "向整个镜像写入零。"
-
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr "预先分配所有映射表，以后无需再添加。"
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr ""
-"QEMU 1.1 之前的版本也能读取此镜像。使用此格式时，已清零的区域仍会占用磁盘空间"
-"。"
 
 msgid "Parent image not found"
 msgstr "找不到父镜像"
@@ -6620,87 +6600,3 @@ msgstr "无法读取父镜像。"
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "无法读取当前磁盘镜像的父镜像。"
-
-msgid "Merge into parent image"
-msgstr ""
-
-msgid "&Merge into parent image…"
-msgstr ""
-
-msgid "&Bitmaps…"
-msgstr ""
-
-msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr ""
-
-msgid "The disk was merged into its parent image."
-msgstr ""
-
-msgid "Bitmaps of hard disk %1: %2"
-msgstr ""
-
-msgid "Granularity"
-msgstr ""
-
-msgid "Granularity:"
-msgstr ""
-
-msgid "State"
-msgstr ""
-
-msgid "Marked as written"
-msgstr ""
-
-msgid "&Disable"
-msgstr ""
-
-msgid "&Enable"
-msgstr ""
-
-msgid "C&lear"
-msgstr ""
-
-msgid "&Merge into…"
-msgstr ""
-
-msgid "Add bitmap"
-msgstr ""
-
-msgid "Record writes from now on"
-msgstr ""
-
-msgid "Remove bitmap"
-msgstr ""
-
-msgid "Remove bitmap \"%1\"?"
-msgstr ""
-
-msgid "Clear bitmap"
-msgstr ""
-
-msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr ""
-
-msgid "Merge bitmap"
-msgstr ""
-
-msgid "Add the bits of \"%1\" to:"
-msgstr ""
-
-msgid "Not understood (kept)"
-msgstr ""
-
-msgid "Inconsistent"
-msgstr ""
-
-msgid "Recording"
-msgstr ""
-
-msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr ""
-
-msgid "A bitmap of that name already exists."
-msgstr ""
-
-msgid "Bitmap operation failed"
-msgstr ""

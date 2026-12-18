@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-05-29 19:36+0000\n"
+"PO-Revision-Date: 2026-12-17 23:03+0000\n"
 "Last-Translator: OBattler <oubattler@gmail.com>\n"
 "Language-Team: Catalan <https://weblate.86box.net/projects/86box/86box/ca/>\n"
 "Language: ca-ES\n"
@@ -8,7 +8,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ca_ES\n"
 "X-Source-Language: en_US\n"
 
@@ -26,9 +26,12 @@ msgstr "&Reiniciació completa"
 
 msgid "Hard reset into &Setup (hold HELP)"
 msgstr ""
+"Reiniciació completa a la &configuració (mantenir premuda la tecla HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Reiniciació completa mantenint premada la tecla HELP per entrar al menú de "
+"configuració"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Supr"
@@ -55,7 +58,7 @@ msgid "&Hide status bar"
 msgstr "&Amaga la barra d'estat"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Mostrar l'activitat US&B"
 
 msgid "Hide &toolbar"
 msgstr "Amaga la &barra d'eines"
@@ -91,7 +94,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Força ràtio de visualització &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Força ràtio de visualització de la &màquina"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Força ràtio de visualització &%1:%2"
@@ -139,13 +142,13 @@ msgid "4:&3 Integer scale"
 msgstr "Escalat de valor enter 4:&3"
 
 msgid "&Center"
-msgstr ""
+msgstr "&Centre"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "Cen&tre 4:3"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "Escalat de valor enter 4:3 (&vetical)"
 
 msgid "Inverted VGA monitor"
 msgstr "Monitor VGA invertit"
@@ -187,133 +190,149 @@ msgid "Change contrast for monochrome display"
 msgstr "Canvia contrast per a la pantalla monocromàtica"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Desactiva el doblement de píxels i de línies"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Targeta de captura de vídeo:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Entrada de vídeo"
 
 msgid "Source:"
-msgstr ""
+msgstr "Font:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Estàndard de camp:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Canal de RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Quan no s'ha configurat cap emissora de televisió, els sintonitzadors de TV "
+"de canal reben la senyal de vídeo d'entrada tal com la produiria un "
+"modulador de RF de la regió estàndard."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Relació d'aspecte:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Com s'ajusten les imatges, els fitxers de vídeo i els fluxos de vídeo al "
+"marc de vídeo 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Franja negra"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Estira fins a 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Estira a 16:9 amb franja negra"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Fitxer d'imatge:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Fitxer de vídeo:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL del stream:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Estacions de televisió:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Estacions de televisió…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Patró de prova"
 
 msgid "Image"
-msgstr ""
+msgstr "Imatge"
 
 msgid "Local video"
-msgstr ""
+msgstr "Vídeo local"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Fitxer YUYV en brut"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japó (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 camps/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Imatges"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Estacions de televisió virtuals rebudes per sintonitzadors de TV emulats,\n"
+"com els de les targetes 3dfx Voodoo3 3500 TV i Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Vídeo YUYV en brut"
 
 msgid "Video files"
-msgstr ""
+msgstr "Fitxers de vídeo"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Canal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cable %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Estacions de televisió"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Les estacions s'emeten als sintonitzadors de TV emulats d'aquesta màquina, "
+"als canals del estàndard de vídeo establert en la configuració d'entrada de "
+"vídeo. Els fitxers de vídeo i els fluxos de xarxa es descodifiquen amb "
+"FFmpeg. Sense cap estació, la entrada de vídeo s'emet pel seu canal RF."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (no està inclòs en aquest estàndard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Fitxer de vídeo"
 
 msgid "Image file"
-msgstr ""
+msgstr "Fitxer d'imatge"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Barres de color, o #RRGGBB per a un color llis"
 
 msgid "The video input set in the display settings"
 msgstr ""
+"El conjunt d'entrades de vídeo configurat en la configuració de la pantalla"
 
 msgid "Select image"
-msgstr ""
+msgstr "Selecciona imatge"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Seleccioneu el fitxer de vídeo"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Hi ha dues estacions a %1. Dona a cada estació el seu propi canal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"%1 i %2 estan a la mateixa freqüència. Dona a cada emissora la seva pròpia "
+"freqüència."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "L'estació a %1 no té res per emetre. Tria el seu fitxer, flux o imatge."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"El patró de prova de %1 pren un color com a #RRGGBB, o res per a les barres "
+"de color."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "L'estació a %1: %2"
 
 msgid "&Media"
 msgstr "&Mitjans"
@@ -364,40 +383,40 @@ msgid "Sound &gain…"
 msgstr "&Guany de so…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "Dispositiu M&IDI de sortida"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Reinicia &dispositiu"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Envia &comanda MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "Sistema &GM activat"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "Reiniciació G&S"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "Sistema &XG activat"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "Reiniciació &MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Totes les &notes desactivades"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Mostra el &LCD de MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "LCD de MIDI"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Sempre al &capdamunt"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Tanca"
 
 msgid "Begin trace"
 msgstr "Inicia el rastreig"
@@ -457,10 +476,10 @@ msgid "Mount &folder…"
 msgstr "Munta &carpeta…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Munta carpeta (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Munta carpeta (només &UDF)…"
 
 msgid "Preferences"
 msgstr "Preferències"
@@ -472,10 +491,10 @@ msgid "New Image"
 msgstr "Nova imatge"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Tipus de disc extraïble:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Tipus de MO:"
 
 msgid "Settings"
 msgstr "Configuració"
@@ -565,13 +584,13 @@ msgid "Frequency:"
 msgstr "Freqüència:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Subfreqüenciat"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Sobrecargat"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Mostrari d'enginyeria"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -580,10 +599,12 @@ msgid "FPU:"
 msgstr "FPU:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Coprocessador Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Coprocessador de coma flotant mapat a la memòria a C0000000h per a "
+"programari compatible amb 386/486."
 
 msgid "Internal"
 msgstr "Integrat"
@@ -595,46 +616,46 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "Gran Bretanya"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Memòria:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Sincronitzar amb el rellotge de l'amfitrió"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Fus horari:"
 
 msgid "Local"
-msgstr ""
+msgstr "Local"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Data:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Iguala l'amfitrió"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Desplaça l'any per:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(actualment %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Utilitza sempre l'any:"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "No sincronitzar la data"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Utilitzeu l'intèrpret 486 per a processadors 286 i 386"
@@ -643,13 +664,13 @@ msgid "Dynamic recompiler"
 msgstr "Recompilador dinàmic"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "El recompilador dinàmic està actiu"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "El recompilador dinàmic està inactiu"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Registres de depuració als processadors 486 i posteriors"
 
 msgid "Video:"
 msgstr "Vídeo:"
@@ -679,7 +700,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "Adaptador de gràfics de pantalla IBM PS/55"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "Gràfics PowerVR PCX1/PCX2"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -691,13 +712,16 @@ msgid "Keyboard:"
 msgstr "Teclat:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Repetició de tecla:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Si s'activa la repetició de tecles, aquesta s'aplica igual que en un teclat "
+"emulat, segons el temps emulat, o bé segons la repetició de tecles del "
+"sistema amfitrió."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Teclat emulat"
 
 msgid "Keyboard"
 msgstr "Teclat"
@@ -712,16 +736,16 @@ msgid "&Mouse"
 msgstr "&Ratolí"
 
 msgid "Tablet:"
-msgstr ""
+msgstr "Tàblet:"
 
 msgid "Tablet"
-msgstr ""
+msgstr "Tàblet"
 
 msgid "&Tablet"
-msgstr ""
+msgstr "&Tàblet"
 
 msgid "Tablet (&Crosshair)"
-msgstr ""
+msgstr "Tàblet (&Mirilla)"
 
 msgid "Joystick:"
 msgstr "Comandament:"
@@ -772,7 +796,7 @@ msgid "FM synth driver:"
 msgstr "Manejador de síntesi FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Controlador de sintetitzador C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (més precís)"
@@ -781,70 +805,79 @@ msgid "YMFM (faster)"
 msgstr "YMFM (més ràpid)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (més precís)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Legat"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Estacions de ràdio FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Les estacions s'emeten als sintonitzadors FM emulats d'aquesta màquina. Els "
+"fitxers d'àudio i els fluxos de xarxa es descodifiquen amb FFmpeg "
+"(configurat a la configuració d'entrada de vídeo)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Freqüència (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Programa"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Estèreo"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Afegir"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Fitxer d'àudio"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Flux de xarxa"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Entrada d'àudio de vídeo"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Tona de prova"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Fitxer d'àudio o de vídeo"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL del flux (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr ""
+"Àudio de la font d'entrada de vídeo configurat en la configuració de la "
+"pantalla"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Freqüència de to en Hz (1000 si està buit)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Seleccioneu el fitxer d'àudio"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
 msgstr ""
+"Dues estacions estan en %1 MHz. Dona a cada estació la seva pròpia "
+"freqüència."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "L'emissora a %1 MHz no té cap fitxer ni flux per reproduir."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Estacions de ràdio FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Ràdio FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Estacions de ràdio FM virtuals rebudes per sintonitzadors FM emulats,\n"
+"com el de la 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA de ECP de l'LPT intern:"
@@ -922,10 +955,12 @@ msgid "Cassette"
 msgstr "Cinta"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "IDE turbo"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
+"Elimina el límit de velocitat del mode de transferència IDE. Els temps de "
+"resposta del disc dur i de la unitat de CD-ROM continuen aplicant-se."
 
 msgid "Hard disks:"
 msgstr "Discs durs:"
@@ -936,16 +971,14 @@ msgstr "Versió del firmware"
 msgid "DSP Version"
 msgstr "Versió del DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nou…"
+msgstr "&Afegir nou…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existent…"
+msgstr "Afegir &existent…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Afegir…"
 
 msgid "&Remove"
 msgstr "&Suprimir"
@@ -957,40 +990,42 @@ msgid "Channel:"
 msgstr "Canal:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (Integrat)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(cap)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Integrat"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Integrat %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Controlador integrat"
 
 msgid "No controller"
-msgstr ""
+msgstr "Cap de controlador"
 
 msgid "Size"
 msgstr "Mida"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: cap canal lliure"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: canals %2 en ús"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Conflicte d'IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Aquests controladors IDE necessiten canals que un altre dispositiu ja té, i "
+"no funcionaran:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Vols desar la configuració igualment?"
 
 msgid "ID:"
 msgstr "ID:"
@@ -1014,13 +1049,10 @@ msgid "Image Format:"
 msgstr "Format d'imatge:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Assignació:"
 
 msgid "Cluster size:"
-msgstr ""
-
-msgid "Cluster size"
-msgstr ""
+msgstr "Mida del clúster:"
 
 msgid "Block Size:"
 msgstr "Mida de bloc:"
@@ -1080,7 +1112,7 @@ msgid "MO drives"
 msgstr "Unitats MO"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Unitats MiniDisc Data"
 
 msgid "MO:"
 msgstr "MO:"
@@ -1123,27 +1155,26 @@ msgstr "Targeta ROM ISA genèrica"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"No s'han trobat dispositius. Assegureu-vos que VT-d o IOMMU estigui "
+"habilitat al vostre sistema."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "ROM personalitzada:"
 
 msgid "Group"
-msgstr ""
+msgstr "Grup"
 
 msgid "Location"
-msgstr ""
+msgstr "Ubicació"
 
 msgid "Name"
-msgstr ""
-
-msgid "Name:"
-msgstr ""
+msgstr "Nom"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Imatges ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Dispositiu desconegut"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Targeta ROM ISA genèrica doble"
@@ -1197,7 +1228,7 @@ msgid "(empty)"
 msgstr "(buit)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(no disponible)"
 
 msgid "All files"
 msgstr "Tots els fitxers"
@@ -1239,28 +1270,28 @@ msgid "Input devices"
 msgstr "Dispositius de entrada"
 
 msgid "Input &device"
-msgstr ""
+msgstr "Dispositiu d'entrada"
 
 msgid "Sound"
 msgstr "So"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (no detectat)"
 
 msgid "%1 Hz (host will resample)"
-msgstr ""
+msgstr "%1 Hz (l'amfitrió reescalarà)"
 
 msgid "Network"
 msgstr "Xarxa"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Rebre IPv4 i ARP com a 802.3 LLC/SNAP"
 
 msgid "Ports (COM & LPT)"
 msgstr "Ports (COM i LPT)"
 
 msgid "Port"
-msgstr ""
+msgstr "Port"
 
 msgid "Ports"
 msgstr "Ports"
@@ -1326,49 +1357,54 @@ msgid "Other peripherals"
 msgstr "Altres perifèrics"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (protegit contra escriptura)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Buid (treu la targeta)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nova targeta CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nova targeta CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Inserir la targeta CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Trair la targeta CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "No es va poder utilitzar %1 com a imatge CompactFlash."
 
 msgid "PCMCIA"
-msgstr ""
+msgstr "PCMCIA"
 
 msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr ""
+msgstr "Controlador de PC Card (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
 msgstr ""
+"Un controlador de targeta PC Card (PCMCIA) compatible amb l'Intel 82365SL "
+"amb dos sòcols, com el que es troba als portàtils i a les targetes "
+"adaptadores de PC Card.\n"
+"Els serveis de targeta i sòcol de DOS, Windows 95/98 i Linux (i82365) el "
+"detecten."
 
 msgid "Network:"
-msgstr ""
+msgstr "Xarxa:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Sòcol %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Sòcol %1: %2"
 
 msgid "Other devices"
 msgstr "Altres dispositius"
@@ -1377,19 +1413,19 @@ msgid "Click to capture mouse"
 msgstr "Feu clic per capturar el ratolí"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Feu clic per capturar la sortida"
 
 msgid "Press %1 to release mouse"
 msgstr "Premeu %1 per alliberar el ratolí"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Premeu %1 per alliberar l'entrada"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Premeu %1 o bé el botó central per alliberar el ratolí"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "Premeu %1 o el botó lateral per alliberar el ratolí"
 
 msgid "Bus"
 msgstr "Bus"
@@ -1544,13 +1580,13 @@ msgid "MO images"
 msgstr "Imatges de MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Imatges MiniDisc Data"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MiniDisc Data %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MiniDisc Data %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Benvinguts al 86Box!"
@@ -1559,25 +1595,27 @@ msgid "Internal device"
 msgstr "Dispositiu intern"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "No toquis si no saps què fas."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr ""
+"Activa un commutador per utilitzar el comportament corresponent de la "
+"documentació."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Sé què estic fent"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Compatibilitat del controlador"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Els paràmetres avançats difereixen dels predeterminats."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Ratolí NEC PC-9872"
 
 msgid "External"
-msgstr ""
+msgstr "Extern"
 
 msgid "&File"
 msgstr "&Fitxer"
@@ -1601,55 +1639,63 @@ msgid "No ROMs found"
 msgstr "No s'han trobat ROMs"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Hardware no admès"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
+"El maquinari d'aquest perfil de màquina no està suportat per aquesta "
+"compilació actual de 86Box."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(i %i altres)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"La càrrega de la configuració, de totes maneres, substituirà la màquina i "
+"sobreescriurà la configuració existent."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"La càrrega de la configuració, de totes maneres, eliminarà aquests "
+"components i sobreescriurà la configuració existent."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"La càrrega de la configuració de totes maneres substituirà la màquina, "
+"eliminarà els altres components i sobreescriurà la configuració existent."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Vols continuar?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Tipus de màquina \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Targeta de vídeo \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Teclat \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Ratolí \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tàblet \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Joystick \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Targeta de so \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Dispositiu MIDI de sortida \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Dispositiu MIDI d'entrada \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Targeta de xarxa \"%s\""
 
 msgid "Serial port device \"%s\""
 msgstr ""
@@ -6451,12 +6497,6 @@ msgstr ""
 msgid "Preallocated"
 msgstr ""
 
-msgid "Preallocate metadata"
-msgstr ""
-
-msgid "Version 2"
-msgstr ""
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
 
@@ -6464,12 +6504,6 @@ msgid "Reserve all of the disk space now without writing it. Where the file syst
 msgstr ""
 
 msgid "Write the whole image with zeros."
-msgstr ""
-
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
 msgstr ""
 
 msgid "Parent image not found"
@@ -6500,88 +6534,4 @@ msgid "Failed to read the parent image."
 msgstr ""
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
-
-msgid "Merge into parent image"
-msgstr ""
-
-msgid "&Merge into parent image…"
-msgstr ""
-
-msgid "&Bitmaps…"
-msgstr ""
-
-msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr ""
-
-msgid "The disk was merged into its parent image."
-msgstr ""
-
-msgid "Bitmaps of hard disk %1: %2"
-msgstr ""
-
-msgid "Granularity"
-msgstr ""
-
-msgid "Granularity:"
-msgstr ""
-
-msgid "State"
-msgstr ""
-
-msgid "Marked as written"
-msgstr ""
-
-msgid "&Disable"
-msgstr ""
-
-msgid "&Enable"
-msgstr ""
-
-msgid "C&lear"
-msgstr ""
-
-msgid "&Merge into…"
-msgstr ""
-
-msgid "Add bitmap"
-msgstr ""
-
-msgid "Record writes from now on"
-msgstr ""
-
-msgid "Remove bitmap"
-msgstr ""
-
-msgid "Remove bitmap \"%1\"?"
-msgstr ""
-
-msgid "Clear bitmap"
-msgstr ""
-
-msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr ""
-
-msgid "Merge bitmap"
-msgstr ""
-
-msgid "Add the bits of \"%1\" to:"
-msgstr ""
-
-msgid "Not understood (kept)"
-msgstr ""
-
-msgid "Inconsistent"
-msgstr ""
-
-msgid "Recording"
-msgstr ""
-
-msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr ""
-
-msgid "A bitmap of that name already exists."
-msgstr ""
-
-msgid "Bitmap operation failed"
 msgstr ""

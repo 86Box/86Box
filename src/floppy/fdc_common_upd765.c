@@ -903,6 +903,75 @@ fdc_diskchange_interrupt(fdc_t *fdc, int drive)
     }
 }
 
+/* The Tandy 2000 has no AT disk-change register; MS-DOS 2.11 IO.SYS counts
+   uPD765/8272 READY-change attentions (ST0 IC=11, C0h/C8h|unit) in its IRQ 4
+   handler when the controller is idle. */
+static uint8_t
+fdc_tandy2k_ready_lines(fdc_t *fdc)
+{
+    uint8_t ready = 0;
+
+    for (unsigned unit = 0; unit < 4; unit++) {
+        fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[real_drive(fdc, unit)];
+
+        if (drv && fdd_get_flags(drv) && !drv->empty && !drv->ready_spinup)
+            ready |= (uint8_t) (1u << unit);
+    }
+
+    return ready;
+}
+
+static void
+fdc_tandy2k_queue_sis(fdc_t *fdc, uint8_t st0)
+{
+    if (fdc->ready_sis_count >= sizeof(fdc->ready_sis_q))
+        return;
+
+    const uint8_t tail     = (uint8_t) ((fdc->ready_sis_head + fdc->ready_sis_count) & 7u);
+    fdc->ready_sis_q[tail] = st0;
+    fdc->ready_sis_count++;
+}
+
+static void
+fdc_tandy2k_ready_poll(void *priv)
+{
+    fdc_t *fdc = (fdc_t *) priv;
+
+    timer_advance_u64(&fdc->ready_poll_timer, 1000ULL * TIMER_USEC);
+
+    /* Report changes only once the controller is completely idle. */
+    if ((fdc->pnum != fdc->ptot) || fdc->paramstogo || (fdc->stat & 0x10u) || fdc->find_index)
+        return;
+
+    const uint8_t ready = fdc_tandy2k_ready_lines(fdc);
+    uint8_t       fell  = 0;
+
+    for (unsigned unit = 0; unit < 4; unit++) {
+        if (fdc->ready_dropped & (1u << real_drive(fdc, unit)))
+            fell |= (uint8_t) (1u << unit);
+    }
+    fell &= fdc->ready_seen;
+
+    const uint8_t seen = (uint8_t) (fdc->ready_seen & ~fell);
+    for (unsigned unit = 0; unit < 4; unit++) {
+        const uint8_t bit = (uint8_t) (1u << unit);
+
+        if (fell & bit)
+            fdc_tandy2k_queue_sis(fdc, (uint8_t) (0xc8u | unit));
+        if ((ready ^ seen) & bit)
+            fdc_tandy2k_queue_sis(fdc, (uint8_t) (0xc0u | unit | ((ready & bit) ? 0u : 0x08u)));
+    }
+    fdc->ready_seen    = ready;
+    fdc->ready_dropped = 0;
+
+    if (fdc->ready_sis_count && !fdc->fintr && !fdc->reset_sis_mask) {
+        fdc->st0            = fdc->ready_sis_q[fdc->ready_sis_head];
+        fdc->ready_sis_head = (uint8_t) ((fdc->ready_sis_head + 1u) & 7u);
+        fdc->ready_sis_count--;
+        fdc_int(fdc, 1);
+    }
+}
+
 /* FDD notifies FDC when seek operation is complete */
 void
 fdc_seek_complete_interrupt(fdc_t *fdc, int drive)
@@ -2903,11 +2972,13 @@ fdc_overrun(fdc_t *fdc)
 void
 fdc_media_removed(fdc_t *fdc, int drive)
 {
-    /* PC-98 wires the mechanism's READY input to the 765. IBM PC adapters
-     * tie it active and still detect absent media by searching for IDs. */
-    if (!(fdc->flags & FDC_FLAG_PC98))
+    /* PC-98 and Tandy 2000 wire the mechanism's READY input to the 765. IBM PC
+     * adapters tie it active and still detect absent media by searching for IDs. */
+    if (!(fdc->flags & (FDC_FLAG_PC98 | FDC_FLAG_TANDY2K)))
         return;
     fdc->ready_dropped |= 1 << (drive & 3);
+    if (!(fdc->flags & FDC_FLAG_PC98))
+        return;
     if (real_drive(fdc, fdc->drive) != drive || fdc->pnum != fdc->ptot || !(fdc->stat & 0x10) || (fdc->stat & 0xf0) == 0xd0 || (fdc->stat & 0xf0) == 0x90)
         return;
 
@@ -3519,6 +3590,15 @@ fdc_reset(void *priv)
         else
             fdc->stat = 0;
     }
+
+    if (fdc->flags & FDC_FLAG_TANDY2K) {
+        fdc->ready_seen      = fdc_tandy2k_ready_lines(fdc);
+        fdc->ready_dropped   = 0;
+        fdc->ready_sis_head  = 0;
+        fdc->ready_sis_count = 0;
+        if (fdc->ready_poll_timer.callback)
+            timer_set_delay_u64(&fdc->ready_poll_timer, 1000ULL * TIMER_USEC);
+    }
 }
 
 static void
@@ -3529,6 +3609,8 @@ fdc_close(void *priv)
     /* Stop timers. */
     timer_disable(&fdc->watchdog_timer);
     timer_disable(&fdc->timer);
+    if (fdc->flags & FDC_FLAG_TANDY2K)
+        timer_disable(&fdc->ready_poll_timer);
 
     /* Detaching a native controller must also release its bus outputs. */
     if (fdc->flags & FDC_FLAG_PC98) {
@@ -3593,6 +3675,8 @@ fdc_init(const device_t *info)
     fdc->fifo_p = (void *) fifo16_init();
 
     timer_add(&fdc->timer, fdc_callback, fdc, 0);
+    if (fdc->flags & FDC_FLAG_TANDY2K)
+        timer_add(&fdc->ready_poll_timer, fdc_tandy2k_ready_poll, fdc, 0);
 
     fdc_reset(fdc);
 

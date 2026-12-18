@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:05+0000\n"
+"PO-Revision-Date: 2026-12-17 23:03+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -10,7 +10,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: uk_UA\n"
 "X-Source-Language: en_US\n"
 
@@ -1052,10 +1052,7 @@ msgid "Allocation:"
 msgstr ""
 
 msgid "Cluster size:"
-msgstr ""
-
-msgid "Cluster size"
-msgstr ""
+msgstr "Розмір кластеру:"
 
 msgid "Block Size:"
 msgstr "Розмір блоку:"
@@ -1064,40 +1061,40 @@ msgid "Floppy drives"
 msgstr "Гнучкі диски"
 
 msgid "5.25\" 180k"
-msgstr "5,25\" 180k"
+msgstr "5,25\" (180 Кб)"
 
 msgid "5.25\" 360k"
-msgstr "5,25\" 360k"
+msgstr "5,25\" (360 Кб)"
 
 msgid "5.25\" 720k"
-msgstr "5,25\" 720k"
+msgstr "5,25\" (720 Кб)"
 
 msgid "5.25\" 1.2M"
-msgstr "5,25\" 1,2M"
+msgstr "5,25\" (1,2 Мб)"
 
 msgid "5.25\" 1.2M 300/360 RPM"
-msgstr "5,25\" 1,2M 300/360 RPM"
+msgstr "5,25\" (1,2 Мб, 300/360 об./хв.)"
 
 msgid "3.5\" 360k"
-msgstr "3,5\" 360k"
+msgstr "3,5\" (360 Кб)"
 
 msgid "3.5\" 720k"
-msgstr "3,5\" 720k"
+msgstr "3,5\" (720 Кб)"
 
 msgid "3.5\" 1.44M"
-msgstr "3,5\" 1,44M"
+msgstr "3,5\" (1,44 Мб)"
 
 msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
+msgstr "3,5\" (1,25 Мб, PC-98)"
 
 msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgstr "3,5\" (1,44 Мб, 300/360 об./хв.)"
 
 msgid "3.5\" 2.88M"
-msgstr "3,5\" 2,88M"
+msgstr "3,5\" (2,88 Мб)"
 
 msgid "3.5\" 2.88M 300/360 RPM"
-msgstr "3,5\" 2,88M 300/360 RPM"
+msgstr "3,5\" (2,88 Мб, 300/360 об./хв.)"
 
 msgid "Turbo timings"
 msgstr "Турбо-таймінги"
@@ -1172,9 +1169,6 @@ msgstr "Місцезнаходження"
 
 msgid "Name"
 msgstr "Назва"
-
-msgid "Name:"
-msgstr ""
 
 msgid "ROM images"
 msgstr "Образи ПЗП"
@@ -2502,13 +2496,13 @@ msgid "Differencing VHD"
 msgstr "Диференційований VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Образ QCOW2"
 
 msgid "QCOW2 images"
 msgstr "Образи QCOW2"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Диференційований образ QCOW2"
 
 msgid "(N/A)"
 msgstr "(Ні)"
@@ -2532,10 +2526,10 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Диференційований образ VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Образ QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Диференційований образ QCOW2 (.qcow2)"
 
 msgid "Large blocks (2 MB)"
 msgstr "Великі блоки (2 МБ)"
@@ -2743,9 +2737,10 @@ msgstr "CD/DVD привід хоста (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
 msgstr ""
+"Диск використовується іншою програмою. Закрийте її та знову виберіть диск."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "Диск не вдається відкрити. Додаткову інформацію дивіться у журналі."
 
 msgid "Unknown Bus"
 msgstr "Невідома шина"
@@ -3321,10 +3316,10 @@ msgid "Codec"
 msgstr "Кодек"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Увімкнути застаріле аудіо при увімкненні живлення"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Підключати кабель SB-Link до підтримуваних плат"
 
 msgid "GUS type"
 msgstr "Тип GUS"
@@ -5007,7 +5002,7 @@ msgstr ""
 "інформацію про синтаксис."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Вивантаження пам'яті"
 
 msgid "Start (hex, register or seg:off):"
 msgstr "Почати (Hex-значення, регістр або seg:off):"
@@ -6163,7 +6158,7 @@ msgid "White"
 msgstr "Білий"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Плата з адресацією всіх точок"
 
 msgid "Bus width"
 msgstr "Ширина шини"
@@ -6233,7 +6228,7 @@ msgid "PCB revision"
 msgstr "Ревізія плати"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Конфігурація молодших бітів Product ID"
 
 msgid "Diagnostic log"
 msgstr "Діагностичний журнал"
@@ -6284,7 +6279,7 @@ msgid "Render time (microseconds)"
 msgstr "Час рендеру (у мікросекундах)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Налагодження: намалювати маркерну клітинку у початку координат кадру"
 
 msgid "Logging"
 msgstr "Запис у журнал"
@@ -6609,205 +6604,121 @@ msgid "Release All"
 msgstr "Відпустити все"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Група машини (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Група 1 (вбудовані FM та WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Група 3 (вбудований WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Групи 2/4/5 (використовувати усі функції плати)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "Канали DMA для PnP (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Один канал"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Два канали"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "Переривання FM (SW5/SW6)"
 
 msgid "INT0 (IRQ 3)"
-msgstr ""
+msgstr "INT0 (IRQ 3)"
 
 msgid "INT41 (IRQ 10)"
-msgstr ""
+msgstr "INT41 (IRQ 10)"
 
 msgid "INT5 (IRQ 12)"
-msgstr ""
+msgstr "INT5 (IRQ 12)"
 
 msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "INT6 (IRQ 13)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "Переривання PCM (SW8/SW9)"
 
 msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "INT1 (IRQ 5)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Увімкнути переривання MIDI (SW10 вимкнений)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Порт джойстика за 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "Звуковий BIOS за CC000H (SW4 вимкнений)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "Призначено PnP"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Не застосовується (PnP вимкнено)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Не застосовується (група машин)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Розріджені"
 
 msgid "Preallocated"
-msgstr ""
-
-msgid "Preallocate metadata"
-msgstr ""
-
-msgid "Version 2"
-msgstr ""
+msgstr "Виділені"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
+"Створіть образ миттєво; він займає місце на диску лише в міру запису даних. "
+"Потрібна файлова система, що підтримує розріджені файли."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
 msgstr ""
+"Зарезервувати весь дисковий простір одразу, не записуючи в нього дані. Коли "
+"файлова система цього не дозволяє, образ заповнюється нулями."
 
 msgid "Write the whole image with zeros."
-msgstr ""
-
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr ""
+msgstr "Заповнити увесь образ нулями."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Батьківський образ не знайдено"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Виберіть батьківський образ"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"Батьківський образ для цього образу QCOW2 не знайдено:\n"
+"%1\n"
+"\n"
+"Чи бажаєте знайти його?"
 
 msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
+"Для образу QCOW2 потрібен батьківський образ QCOW2, VHD або необроблений "
+"образ."
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Не вдалося змінити батьківський образ."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Образи QCOW2, VHD та необроблені"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Непідтримуваний батьківський образ"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
+"Для диференційного образу QCOW2 потрібен батьківський образ QCOW2, VHD або "
+"необроблений образ."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Не вдалося прочитати батьківський образ."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
-
-msgid "Merge into parent image"
-msgstr ""
-
-msgid "&Merge into parent image…"
-msgstr ""
-
-msgid "&Bitmaps…"
-msgstr ""
-
-msgid "Everything written to hard disk %1 goes into its parent image:\n%2\n\nOther disk images made on top of that parent will no longer read correctly. Hard disk %1 keeps reading the same data. Continue?"
-msgstr ""
-
-msgid "The disk was merged into its parent image."
-msgstr ""
-
-msgid "Bitmaps of hard disk %1: %2"
-msgstr ""
-
-msgid "Granularity"
-msgstr ""
-
-msgid "Granularity:"
-msgstr ""
-
-msgid "State"
-msgstr ""
-
-msgid "Marked as written"
-msgstr ""
-
-msgid "&Disable"
-msgstr ""
-
-msgid "&Enable"
-msgstr ""
-
-msgid "C&lear"
-msgstr ""
-
-msgid "&Merge into…"
-msgstr ""
-
-msgid "Add bitmap"
-msgstr ""
-
-msgid "Record writes from now on"
-msgstr ""
-
-msgid "Remove bitmap"
-msgstr ""
-
-msgid "Remove bitmap \"%1\"?"
-msgstr ""
-
-msgid "Clear bitmap"
-msgstr ""
-
-msgid "Clear bitmap \"%1\"? It then records only writes from now on."
-msgstr ""
-
-msgid "Merge bitmap"
-msgstr ""
-
-msgid "Add the bits of \"%1\" to:"
-msgstr ""
-
-msgid "Not understood (kept)"
-msgstr ""
-
-msgid "Inconsistent"
-msgstr ""
-
-msgid "Recording"
-msgstr ""
-
-msgid "This is not possible here: version 2 images have no bitmaps, bitmaps left inconsistent by another program can only be removed, and while the image has bitmaps that 86Box does not understand, bitmaps can only be removed."
-msgstr ""
-
-msgid "A bitmap of that name already exists."
-msgstr ""
-
-msgid "Bitmap operation failed"
-msgstr ""
+msgstr "Не вдається прочитати батьківський образ цього образу диска."
