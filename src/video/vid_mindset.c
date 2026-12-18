@@ -49,6 +49,11 @@
 #define MIND_XSIZE       640
 #define MIND_YSIZE       400
 
+/* The 480-line field the GCP raster is modelled on at 60 Hz. The display
+   interrupt names a line of the visible picture, 0-199, each covering two of
+   those physical lines (Software Developer's Guide, SET DISPLAY INTERRUPT). */
+#define MIND_SCAN_LINE_US (2.0 * (1000000.0 / 60.0) / 480.0)
+
 /* The GCP's command block, as the BIOS lays it out in system RAM. */
 #define MIND_GCP_STATUS  0xbfd74
 #define MIND_GCP_MODE    0xbfd76
@@ -60,6 +65,7 @@ typedef struct {
 
     uint32_t    intaddr;
     uint16_t    dispctrl;
+    uint8_t     scanline;   /* display interrupt scan line, 0-199 (register 2) */
     uint16_t    screenpos;
     uint8_t     borderidx;
     uint32_t    palette[16];
@@ -536,7 +542,8 @@ mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
             vid->borderidx = (val >> 8) & 0xf;
             break;
 
-        case 2: /* interrupt position: remember the display address it maps to */
+        case 2: /* interrupt position: remember the display address it maps to
+                   and the scan line the display interrupt fires on */
             {
                 int  intx = (159 - ((val >> 8) & 255)) * ((vid->dispctrl & 0x100) ? 2 : 4);
                 int  inty = 199 - (val & 255);
@@ -544,6 +551,8 @@ mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
                 int  ibm  = (vid->dispctrl & 0x2000) ? 1 : 0;
                 int  ppb  = (vid->dispctrl & 0x0600) >> 9;
                 int  big  = (vid->dispctrl & 0x0100) ? 1 : 0;
+
+                vid->scanline = (uint8_t) ((inty < 0) ? 0 : ((inty > 199) ? 199 : inty));
 
                 if (ibm)
                     vid->intaddr = (uint32_t) ((inty & 1) * 0x2000 + (inty >> 1) * 80 +
@@ -917,8 +926,9 @@ mind_poll(void *priv)
         vid->irq(vid->irq_priv, 1, 1);
         timer_set_delay_u64(&vid->vblank_timer, (uint64_t) (TIMER_USEC * 1400.0));
 
-        /* the scan-line compare: a short pulse, a little before the next frame */
-        timer_set_delay_u64(&vid->scan_timer, (uint64_t) (TIMER_USEC * 13800.0));
+        /* the scan-line compare: a short pulse on the line the display
+           interrupt register names, a little before the next frame */
+        timer_set_delay_u64(&vid->scan_timer, (uint64_t) (TIMER_USEC * ((double) vid->scanline * MIND_SCAN_LINE_US)));
         vid->scan_timer.callback = mind_scan_raise;
     }
 
@@ -945,7 +955,8 @@ mind_vid_init(UNUSED(const device_t *info))
     }
 
     mindset_vid = vid;
-    vid->tv_mode = 1;
+    vid->tv_mode  = 1;
+    vid->scanline = 199; /* the display interrupt starts on the last line */
 
     /* Until the guest uploads a palette the display shows the mono ramp the
        board powers up with; the BIOS only sends colours once it believes
