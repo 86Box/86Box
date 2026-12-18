@@ -790,6 +790,7 @@ test_vram_stock_waits_and_upgrades(void)
         selected.cpu_type      = variants[n].type;
         selected.rspeed        = variants[n].mhz * 1000000u;
         machine                = variants[n].model;
+        cpu_pc98_hooks_update();
         const int expect_waits = variants[n].waits;
         is286                  = 1;
         TIMER_USEC             = (uint64_t) variants[n].mhz << 32;
@@ -878,6 +879,7 @@ test_vram_stock_waits_and_upgrades(void)
     selected.cpu_type = CPU_286;
     selected.rspeed   = 8000000;
     machine           = 0;
+    cpu_pc98_hooks_update();
     TIMER_USEC        = 8ULL << 32;
     tsc               = 1000;
     pc98_reset(d);
@@ -897,6 +899,7 @@ test_vram_stock_waits_and_upgrades(void)
     cpu_s      = saved_cpu;
     cpu_f      = saved_family;
     machine    = saved_machine;
+    cpu_pc98_hooks_update();
     is286      = 0;
     tsc        = saved_tsc;
     TIMER_USEC = saved_usec;
