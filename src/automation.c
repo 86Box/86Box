@@ -82,9 +82,12 @@ typedef int sock_t;
 #include <86box/path.h>
 #include <86box/pci.h>
 #include <86box/plat.h>
+#include <86box/rom.h>
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_8514a.h>
+#include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_pc98.h>
 #include <86box/version.h>
@@ -587,6 +590,58 @@ cmd_text(void)
         sb_printf(&resp, "\"");
     }
     sb_printf(&resp, "]}");
+}
+
+/* timing: the primary SVGA card's effective dot clock, horizontal and
+   vertical totals, and resulting line and frame rates, all from the model's
+   svga_t state. A raw selected DCLK is not generic: each card family selects
+   and divides its clock differently in recalctimings_ex. */
+static void
+cmd_timing(void)
+{
+    svga_t    *svga = svga_get_pri();
+    ibm8514_t *dev;
+    xga_t     *xga;
+    double     dot_clock, line_ticks, line_khz, frame_hz;
+
+    if (svga == NULL) {
+        respond_error("no SVGA card on the primary monitor");
+        return;
+    }
+
+    dev = (ibm8514_t *) svga->dev8514;
+    xga = (xga_t *) svga->xga;
+    /* Match the display poll selection: an explicit VGA override wins, then a
+       passthrough 8514/A, then XGA. An 8514/A with its own output leaves the
+       primary VGA display, and therefore this readout, alone. */
+    if (!svga->override && ibm8514_active && (dev != NULL) && dev->on && (dev->output == NULL)) {
+        respond_error("VGA timing is unavailable while the 8514/A display is active");
+        return;
+    }
+    if (!svga->override && xga_active && (xga != NULL) && xga->on) {
+        respond_error("VGA timing is unavailable while the XGA display is active");
+        return;
+    }
+
+    /* svga->clock is cpuclock * 2^32 / effective dot clock, so the dot clock
+       in Hz is the reverse. The display and blanking intervals are in the same
+       32.32 TSC units and are the line period the emulator actually uses. */
+    dot_clock  = (svga->clock > 0.0) ? (cpuclock * (double) (1ULL << 32)) / svga->clock : 0.0;
+    line_ticks = (double) svga->dispontime + (double) svga->dispofftime;
+    line_khz   = (line_ticks > 0.0) ? (cpuclock * (double) (1ULL << 32)) / line_ticks / 1000.0 : 0.0;
+    frame_hz   = ((svga->vtotal > 0) && (line_khz > 0.0)) ? line_khz * 1000.0 / svga->vtotal : 0.0;
+
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true,\"clock_hz\":%.3f,\"line_khz\":%.3f,\"frame_hz\":%.3f,"
+                     "\"bpp\":%u,\"lowres\":%u,\"interlace\":%u,\"rowcount\":%u,\"char_width\":%d,\"dots_per_clock\":%d,"
+                     "\"htotal\":%d,\"hdisp\":%d,\"hblankstart\":%d,\"hblankend\":%d,"
+                     "\"vtotal\":%d,\"dispend\":%d,\"vdisp\":%d,\"vsyncstart\":%d,\"vblankstart\":%d,\"vblankend\":%d,\"split\":%d,"
+                     "\"rowoffset\":%d}",
+              dot_clock, line_khz, frame_hz,
+              svga->bpp, svga->lowres, svga->interlace, svga->rowcount, svga->char_width, svga->dots_per_clock,
+              svga->htotal, svga->hdisp, svga->hblankstart, svga->hblankend,
+              svga->vtotal, svga->dispend, svga->vdisp, svga->vsyncstart, svga->vblankstart, svga->vblankend,
+              svga->split, svga->rowoffset);
 }
 
 /* ---- Serial ports (CPU thread) ---- */
@@ -2950,6 +3005,8 @@ handle_request(char *line)
         cmd_info();
     } else if (!strcmp(argv[0], "text")) {
         cmd_text();
+    } else if (!strcmp(argv[0], "timing") && (argc == 1)) {
+        cmd_timing();
     } else if (!strcmp(argv[0], "memr") && (argc >= 3) && (argc <= 5)) {
         uint32_t addr = strtoul(argv[1], NULL, 0);
         int      len  = atoi(argv[2]);
