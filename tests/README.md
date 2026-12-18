@@ -17,6 +17,14 @@ Try to match your code's filename and append the type of test it is.
 
 ## Summary of current tests
 
+# Everex ISA memory
+
+Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^isamem_everex$' --output-on-failure`.
+It exercises the EV-178 controller probe, translation banks, backfill and
+installed-memory limits, and EV-158A EMS allocation, with stubbed memory
+mappings and I/O registration. It does not boot DOS or run Everex software.
+
 # Creative GamePad protocol
 
 Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
