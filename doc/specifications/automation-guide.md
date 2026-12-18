@@ -128,6 +128,33 @@ The same session can read PCI configuration with `pcir 0 <dev> 0 <reg> 4` to fin
 the video card's I/O base, and dumps `regs` alongside `status` when a boot
 fails — both handy diagnostics in their own right.
 
+## Example: reading the screen
+
+The `text` request returns what is on the guest's screen in a text mode: the
+characters and their attributes, one hex string per row (CP437), with the
+number of columns and rows and the cursor position. `wait text <timeout_ms>
+<text>` runs the machine until the given text appears in one row of that
+screen. Together they let a script wait for a prompt, a message or a menu and
+read the result, without looking at screenshots — the DOS example above reads
+the prompt this way.
+
+On a machine with a VGA or SVGA card, the card's own registers decide whether
+the screen is in text mode, as they decide what 86Box draws. So the extended
+text modes of SVGA cards work as well as the standard 80x25 one: the VESA modes
+108h (80x60), 109h (132x25), 10Ah (132x43), 10Bh (132x50) and 10Ch (132x60),
+the vendor-specific text modes, and 80x43 or 80x50 screens with smaller fonts.
+The number of columns and rows and the cursor come from the BIOS data area,
+where the video BIOS keeps them, and `mode` in the reply is the BIOS's mode
+number (0040:0049) — for a VESA mode, whatever the video BIOS chose to store,
+not the VESA mode number. Text screens of up to 132 columns and 60 rows can be
+read. This was added in 86Box/86Box#9512; before it, only BIOS modes 0-3 and 7
+could be read.
+
+With CGA, MDA, Hercules and EGA cards, the screen is text in BIOS modes 0-3 and
+7. In graphics modes, `text` fails with "not a text mode" and `wait text`
+doesn't match; take a `screenshot` instead. On PC-98 machines, `text` reads the
+text plane instead (see the protocol reference for the full detail).
+
 ## Example: logging port writes with `iolog`
 
 `iolog` records every port write the guest makes to the ports you name, with
