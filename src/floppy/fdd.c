@@ -1075,7 +1075,7 @@ fdd_close(void *priv)
         drv->seek_in_progress = 0;
 
     d86f_stop(drv);
-    if (pc98 && !drv->empty && drv->ctrl->media_removed)
+    if (!drv->empty && drv->ctrl && drv->ctrl->media_removed)
         drv->ctrl->media_removed(drv->ctrl_priv, drv->id & 3);
 
     fdd_format_clear(drv);
