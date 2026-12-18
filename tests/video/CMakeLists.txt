@@ -217,6 +217,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME Svga.Core.Render COMMAND svga_core_tests --render)
     add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
+    add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
     set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
 
     # The renderers of the IBM RGB528, in the same way. Includes its source.
