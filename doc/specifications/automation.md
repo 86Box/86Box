@@ -12,6 +12,10 @@ a client asks for it. That makes runs repeatable and lets a slow client (a
 test harness, a script, an [AI agent](https://github.com/dafugg/86box-mcp)) take
 as long as it needs between moves.
 
+This document is the protocol reference. For a task-oriented overview of what
+the socket can do, the hold/step model, and worked examples, see
+[the automation guide](automation-guide.md).
+
 ## Transports and security
 
 | Endpoint | Transport |
