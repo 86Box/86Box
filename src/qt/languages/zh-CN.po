@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 08:59+0000\n"
+"PO-Revision-Date: 2026-12-18 11:56+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -2682,10 +2682,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "主机 CD/DVD 驱动器 (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "驱动器正在被其他程序占用，请关闭并重试。"
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "驱动器无法打开，请查看日志文件以获取更多信息。"
 
 msgid "Unknown Bus"
 msgstr "未知总线"
