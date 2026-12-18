@@ -408,15 +408,15 @@ serial_process_txsr(serial_t *dev)
     /* Only TEMT changes: THRE and its interrupt came when the THR or the FIFO ran empty. */
     if (dev->lsr & 0x20)
         dev->lsr |= 0x40;
-    /* Reset BAUDOUT cycle count. */
-    dev->baud_cycles = 0;
-    /* If FIFO is enabled and there are bytes left to transmit,
-       continue with the FIFO, otherwise stop. */
-    if (dev->fifo_enabled && (fifo_get_count(dev->xmit_fifo) != 0x0))
-        dev->transmit_enabled |= 1;
-    /* Both FIFO/THR and TXSR are empty. */
-    else
-        dev->transmit_enabled &= ~2;
+    /* A byte that is waiting follows at once, its start bit right after the stop bit:
+       the bit of delay is only for a start from idle. */
+    if (dev->fifo_enabled ? (fifo_get_count(dev->xmit_fifo) != 0x0) : !dev->thr_empty) {
+        dev->baud_cycles = 1;
+        serial_move_to_txsr(dev);
+    } else {
+        dev->baud_cycles = 0;
+        dev->transmit_enabled &= ~3;
+    }
 
     serial_update_ints(dev);
 }
@@ -427,23 +427,9 @@ serial_process_txsr(serial_t *dev)
 static void
 serial_transmit_timer(void *priv)
 {
-    serial_t *dev   = (serial_t *) priv;
-    /*
-       Norton Diagnostics waits for up to 2 bit periods, this is
-       confirmed by the NS16550A timings graph, which shows operation
-       as follows after write: 1 bit of delay, then start bit, and at
-       the end of the start bit, move from THR to TXSR.
-     */
-    int       delay = 1;
+    serial_t *dev = (serial_t *) priv;
 
     if (dev->transmit_enabled & 3) {
-        /*
-           If already transmitting, move from THR to TXSR at the end of
-           the last data bit.
-         */
-        if ((dev->transmit_enabled & 1) && (dev->transmit_enabled & 2))
-            delay = dev->data_bits + 1;
-
         dev->baud_cycles++;
 
         /* The last stop bit starts: a THRE that was held back comes now. */
@@ -453,12 +439,16 @@ serial_transmit_timer(void *priv)
             serial_update_ints(dev);
         }
 
-        /* We have processed (delay + total bits) BAUDOUT cycles, transmit the byte. */
+        /* We have processed (1 + total bits) bit times, transmit the byte. */
         if ((dev->baud_cycles == (dev->bits + 1)) && (dev->transmit_enabled & 2))
             serial_process_txsr(dev);
-
-        /* We have processed (data bits) BAUDOUT cycles. */
-        if ((dev->baud_cycles == delay) && (dev->transmit_enabled & 1))
+        /*
+           Norton Diagnostics waits for up to 2 bit periods, this is
+           confirmed by the NS16550A timings graph, which shows operation
+           as follows after a write to an idle transmitter: 1 bit of delay,
+           then start bit, and the move from THR to TXSR.
+         */
+        else if ((dev->baud_cycles == 1) && ((dev->transmit_enabled & 3) == 1))
             serial_move_to_txsr(dev);
 
         if (dev->transmit_enabled & 3)
@@ -663,7 +653,8 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
 
             if (dev->fifo_enabled && (fifo_get_count(dev->xmit_fifo) < 16)) {
                 /* FIFO mode, begin transmitting. */
-                timer_on_auto(&dev->transmit_timer, dev->transmit_period);
+                if (!(dev->transmit_enabled & 3)) /* else it runs already: do not stretch the bit */
+                    timer_on_auto(&dev->transmit_timer, dev->transmit_period);
                 dev->transmit_enabled |= 1; /* Start moving. */
                 dev->tx_held = 0;
                 fifo_write_evt(val, dev->xmit_fifo);
@@ -679,7 +670,8 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                 serial_update_ints(dev);
 
                 /* Non-FIFO mode, begin transmitting. */
-                timer_on_auto(&dev->transmit_timer, dev->transmit_period);
+                if (!(dev->transmit_enabled & 3)) /* else it runs already: do not stretch the bit */
+                    timer_on_auto(&dev->transmit_timer, dev->transmit_period);
                 dev->transmit_enabled |= 1; /* Start moving. */
                 dev->thr = val;
                 dev->thr_empty = 0;
