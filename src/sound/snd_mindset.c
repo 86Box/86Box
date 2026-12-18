@@ -44,7 +44,9 @@
    at fifteen clocks to the machine cycle that is 400000 cycles a second, or
    two fifths of a cycle per microsecond. When no sound source is running
    the firmware is advanced on demand, the way the system controller's is,
-   because it has nothing to do while the CPU is not talking to it. */
+   because it has nothing to do while the CPU is not talking to it. The
+   emulated time is counted in tsc ticks, which follow the CPU clock, so the
+   conversion goes through TIMER_USEC. */
 #define MIND_SND_CYC_PER_SEC 400000
 #define MIND_SND_CYC_PER_US  2
 #define MIND_SND_US_PER_CYC  5
@@ -54,7 +56,7 @@ typedef struct {
     upi42_t *mcu;
     uint8_t  rom[MIND_SND_ROM_SIZE];
     uint32_t sample_acc; /* cycles for the ones the audio clock owes */
-    uint32_t acc;        /* fractional machine cycles device is owed */
+    uint64_t acc;        /* fractional machine cycles device is owed */
     uint64_t tsc;        /* emulated time the firmware has been run to */
     int      module;     /* this instance is the stereo module, on the right */
     void    *source;     /* the mixer's input from P1 and P2 */
@@ -79,8 +81,11 @@ mindset_sound_window_id_mode(int on)
 static void
 mind_snd_poll(mindset_snd_t *snd)
 {
-    uint64_t delta;
-    uint32_t cycles;
+    uint64_t  max = (uint64_t) (((uint128_t) TIMER_USEC * MIND_SND_MAX_US) >> 32);
+    uint64_t  delta;
+    uint64_t  denom;
+    uint128_t num;
+    uint32_t  cycles;
 
     if (snd->mcu == NULL)
         return;
@@ -92,14 +97,17 @@ mind_snd_poll(mindset_snd_t *snd)
         return;
 
     delta = tsc - snd->tsc;
-    if (delta > MIND_SND_MAX_US)
-        delta = MIND_SND_MAX_US;
+    if (delta > max)
+        delta = max;
 
     snd->tsc += delta;
 
-    snd->acc += (uint32_t) (delta * MIND_SND_CYC_PER_US);
-    cycles = snd->acc / MIND_SND_US_PER_CYC;
-    snd->acc %= MIND_SND_US_PER_CYC;
+    /* TIMER_USEC is tsc ticks per microsecond in 32.32 fixed point. */
+    denom    = (uint64_t) MIND_SND_US_PER_CYC * TIMER_USEC;
+    num      = (uint128_t) delta * MIND_SND_CYC_PER_US * ((uint128_t) 1 << 32);
+    num     += snd->acc;
+    cycles   = (uint32_t) (num / denom);
+    snd->acc = (uint64_t) (num % denom);
 
     if (cycles > 0)
         upi42_run(snd->mcu, cycles);
@@ -170,7 +178,7 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         }
     }
 
-    snd->tsc += ((uint64_t) len * 1000000u) / (uint32_t) rate;
+    snd->tsc += (uint64_t) ((((uint128_t) len * 1000000u * TIMER_USEC) / (uint32_t) rate) >> 32);
 }
 
 /* 82A2h is the mailbox: the status byte the host polls before each transfer,
