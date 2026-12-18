@@ -852,7 +852,11 @@ upi42_op_JMP_imm(upi42_t *upi42, uint32_t fetchdat)
 static int
 upi42_op_JMPP_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->pc = (upi42->pc & 0xff00) | upi42->a;
+    /* An indirect jump: A points at a byte in the current page, and that
+       byte becomes the low half of the program counter. */
+    const uint16_t page = upi42->pc & 0xff00;
+
+    upi42->pc = page | upi42->rom[(page | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 0;
 }
