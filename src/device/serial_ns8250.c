@@ -405,12 +405,9 @@ serial_process_txsr(serial_t *dev)
     serial_transmit(dev, dev->txsr);
     dev->txsr = 0;
     dev->txsr_empty = 1;
-    if (dev->fifo_enabled) {
-        /* Only TEMT changes: THRE and its interrupt came when the FIFO ran empty. */
-        if (dev->lsr & 0x20)
-            dev->lsr |= 0x40;
-    } else
-        serial_xmit_d_empty_evt(dev);
+    /* Only TEMT changes: THRE and its interrupt came when the THR or the FIFO ran empty. */
+    if (dev->lsr & 0x20)
+        dev->lsr |= 0x40;
     /* Reset BAUDOUT cycle count. */
     dev->baud_cycles = 0;
     /* If FIFO is enabled and there are bytes left to transmit,
