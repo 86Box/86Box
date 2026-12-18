@@ -32,7 +32,6 @@ constexpr uint16_t intel_fixed_flags = 0xf002;
 
 std::unique_ptr<IntelCpu> intel_cpu;
 std::unique_ptr<NecCpu>   nec_cpu;
-int                       core_model  = -1;
 bool                      core_is_nec = false;
 
 /* Pin-level bus glue shared by both cores. The device model lives in
@@ -117,7 +116,6 @@ xtce_core_create(int model)
 {
     intel_cpu.reset();
     nec_cpu.reset();
-    core_model  = model;
     core_is_nec = (model == XTCE_MODEL_V20) || (model == XTCE_MODEL_V30);
 
     switch (model) {
