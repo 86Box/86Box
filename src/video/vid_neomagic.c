@@ -536,6 +536,10 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
     uint32_t dst_pitch = linear ? dev->blt_pitch_writes >> 16 : pitch * bytes;
     uint32_t first     = linear ? dev->blt_dst : (y * pitch + x) * bytes;
     uint32_t phase_y   = linear ? (control & NM_BLT_PATTERN_Y_MASK) >> 20 : y & 7;
+    /* A monochrome linear pattern is read from its 8-byte row, whatever the low three bits of the source
+     * address: the Windows 98 driver offsets the source by the destination row (&7) and a physical 380D
+     * started the same row either way, from control bits 20-22 alone (tp380d_s3_pat2_probe.asm). */
+    uint32_t src_base  = (linear && mono) ? dev->blt_src & ~7u : dev->blt_src;
     uint32_t length    = mono ? 8 : 64 * bytes;
     uint64_t end       = (uint64_t) first + (uint64_t) (height ? height - 1 : 0) * dst_pitch + (uint64_t) width * bytes;
 
@@ -556,7 +560,7 @@ neomagic_blt_pattern(neomagic_t *dev, uint32_t pitch, uint32_t bytes)
             uint32_t column = (pixel / bytes) & 7;
             uint32_t source;
             if (mono) {
-                int set = !!(svga->vram[dev->blt_src + pattern] & (0x80 >> column));
+                int set = !!(svga->vram[src_base + pattern] & (0x80 >> column));
                 if (keyed && !set)
                     continue;
                 source = set ? dev->blt_fg : dev->blt_bg;

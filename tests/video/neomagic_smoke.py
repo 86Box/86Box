@@ -3083,6 +3083,19 @@ fdd_02_type = none
                                       else 0xabcd for col in range(width)]
                             assert request(f"memr {0xd0000000 + start:#x} {width * size}")["data"] == \
                                    pixels(wanted, size).hex()
+                    # The low three bits of a monochrome linear pattern's source address do not move the
+                    # row (the Win98 driver passes base + (destination row & 7)); physical 380D, 8bpp.
+                    for offset in (1, 3, 7):
+                        for row in range(10):
+                            request(f"memw {0xd0000000 + sheared + row * 99 * size:#x} {'a5' * width * size}")
+                        blt(0x600c0060 | (5 << 20) | depth, sheared, (10 << 16) | width,
+                            src=source_at + offset, pitch=((99 * size) << 16) | 1, fg=0x1234, bg=0xabcd)
+                        for row in range(10):
+                            start = sheared + row * 99 * size
+                            wanted = [0x1234 if mono[(5 + row) & 7] & (0x80 >> ((start // size + col) & 7))
+                                      else 0xabcd for col in range(width)]
+                            assert request(f"memr {0xd0000000 + start:#x} {width * size}")["data"] == \
+                                   pixels(wanted, size).hex()
                     # Monochrome VRAM sources start at bit offset & 7.
                     stripes = bytes((0xb4, 0x2d, 0x93)) * height
                     request(f"memw {0xd0000000 + source_at:#x} {stripes.hex()}")
