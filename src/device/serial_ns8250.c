@@ -90,6 +90,8 @@ serial_reset_port(serial_t *dev)
 
     dev->txsr_empty = 1;
     dev->thr_empty  = 1;
+    dev->tx_burst   = 0;
+    dev->tx_held    = 0;
 
     serial_update_ints(dev);
     dev->irq_state = 0;
@@ -371,9 +373,12 @@ static void
 serial_move_to_txsr(serial_t *dev)
 {
     dev->txsr_empty = 0;
-    if (dev->fifo_enabled)
-        dev->txsr = fifo_read_evt(dev->xmit_fifo);
-    else {
+    if (dev->fifo_enabled) {
+        /* NS16550A data sheet, 8.11: when the FIFO runs empty without having held two bytes at
+           once since the last THRE, THRE comes a character time less the last stop bit later. */
+        dev->tx_held = !dev->tx_burst && (fifo_get_count(dev->xmit_fifo) == 1);
+        dev->txsr    = fifo_read_evt(dev->xmit_fifo);
+    } else {
         dev->txsr = dev->thr;
         dev->thr  = 0;
         dev->thr_empty = 1;
@@ -400,7 +405,12 @@ serial_process_txsr(serial_t *dev)
     serial_transmit(dev, dev->txsr);
     dev->txsr = 0;
     dev->txsr_empty = 1;
-     serial_xmit_d_empty_evt(dev);
+    if (dev->fifo_enabled) {
+        /* Only TEMT changes: THRE and its interrupt came when the FIFO ran empty. */
+        if (dev->lsr & 0x20)
+            dev->lsr |= 0x40;
+    } else
+        serial_xmit_d_empty_evt(dev);
     /* Reset BAUDOUT cycle count. */
     dev->baud_cycles = 0;
     /* If FIFO is enabled and there are bytes left to transmit,
@@ -438,6 +448,13 @@ serial_transmit_timer(void *priv)
             delay = dev->data_bits + 1;
 
         dev->baud_cycles++;
+
+        /* The last stop bit starts: a THRE that was held back comes now. */
+        if (dev->tx_held && (dev->transmit_enabled & 2) && (dev->baud_cycles >= dev->bits)) {
+            dev->tx_held = 0;
+            serial_xmit_d_empty_evt(dev);
+            serial_update_ints(dev);
+        }
 
         /* We have processed (delay + total bits) BAUDOUT cycles, transmit the byte. */
         if ((dev->baud_cycles == (dev->bits + 1)) && (dev->transmit_enabled & 2))
@@ -497,6 +514,7 @@ serial_update_speed(serial_t *dev)
 static void
 serial_reset_fifo(serial_t *dev)
 {
+    dev->tx_held = 0;
     fifo_reset_evt(dev->xmit_fifo);
     fifo_reset_evt(dev->rcvr_fifo);
 
@@ -650,7 +668,10 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                 /* FIFO mode, begin transmitting. */
                 timer_on_auto(&dev->transmit_timer, dev->transmit_period);
                 dev->transmit_enabled |= 1; /* Start moving. */
+                dev->tx_held = 0;
                 fifo_write_evt(val, dev->xmit_fifo);
+                if (fifo_get_count(dev->xmit_fifo) >= 2)
+                    dev->tx_burst = 1;
                 /* The FIFO is no longer empty, which cleared the THRE interrupt in
                    int_status: update the IIR and the IRQ line to match. */
                 serial_update_ints(dev);
@@ -702,6 +723,7 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                     serial_clear_timeout(dev);
                 }
                 if (val & 0x04) {
+                    dev->tx_held = 0;
                     if (dev->fifo_enabled)
                         fifo_reset_evt(dev->xmit_fifo);
                     else
@@ -1045,8 +1067,10 @@ static void
 serial_xmit_d_empty_evt(void *priv)
 {
     serial_t *dev = (serial_t *) priv;
-    uint8_t is_empty = dev->fifo_enabled ? fifo_get_empty(dev->xmit_fifo) : dev->thr_empty;
+    uint8_t is_empty = dev->fifo_enabled ? (fifo_get_empty(dev->xmit_fifo) && !dev->tx_held) : dev->thr_empty;
 
+    if (is_empty)
+        dev->tx_burst = 0;
     dev->lsr = (dev->lsr & 0x9f) | (is_empty << 5) | ((dev->txsr_empty && is_empty) << 6);
     dev->int_status = (dev->int_status & ~SERIAL_INT_TRANSMIT) | (is_empty ? SERIAL_INT_TRANSMIT : 0);
     serial_lsr_changed(dev);
@@ -1189,6 +1213,8 @@ serial_reset(void *priv)
         dev->data_bits = dev->baud_cycles = 0x00;
         dev->txsr = 0x00;
         dev->txsr_empty = 0x01;
+        dev->tx_burst = 0x00;
+        dev->tx_held = 0x00;
         dev->thr_empty = 0x0001;
 
         dev->dlab = dev->out_new = 0x0000;
