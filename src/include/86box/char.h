@@ -136,7 +136,7 @@ typedef struct {
     };
 } char_port_t;
 
-extern const int       char_get_from_internal_name(const char *internal_name, int bus);
+extern int             char_get_from_internal_name(const char *internal_name, int bus);
 extern const device_t *char_get_device(const int id);
 
 extern void        *char_init(char_port_t *port, const device_t *device, int instance);

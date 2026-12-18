@@ -747,6 +747,10 @@ xl_planar_overlay_test(void)
     mach64_t *m = card_create();
     uint32_t out[4];
     m->idct = mach64_idct_init();
+    if (!m->idct) {
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
     m->scaler_format = 0xa;
     m->overlay_base = 0x100;
     m->svga.overlay.pitch = 8;
@@ -759,7 +763,8 @@ xl_planar_overlay_test(void)
         m->svga.vram[0x1001 + (y>>1)*4] = 90+(y>>1)*8;
         m->svga.vram[0x2000 + (y>>1)*4] = 140+(y>>1)*8;
         m->svga.vram[0x2001 + (y>>1)*4] = 150+(y>>1)*8;
-        mach64_overlay_decode(m, out, &m->svga.vram[0x100+y*8], NULL, 4);
+        uint8_t *src = &m->svga.vram[0x100 + y * 8];
+        mach64_overlay_decode(m, out, src, mach64_overlay_uv_line(m, src, y), 4);
         for (unsigned x = 0; x < 4; x++) {
             uint32_t expected = (20+y*4+x) | ((80+(x>>1)*10+(y>>1)*8)<<8) | ((140+(x>>1)*10+(y>>1)*8)<<16);
             CHECK(out[x] == expected, "planar overlay %u,%u: %06x != %06x", x,y,out[x],expected);
