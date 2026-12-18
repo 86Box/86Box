@@ -49,10 +49,18 @@
 #define MIND_XSIZE       640
 #define MIND_YSIZE       400
 
-/* The 480-line field the GCP raster is modelled on at 60 Hz. The display
-   interrupt names a line of the visible picture, 0-199, each covering two of
-   those physical lines (Software Developer's Guide, SET DISPLAY INTERRUPT). */
-#define MIND_SCAN_LINE_US (2.0 * (1000000.0 / 60.0) / 480.0)
+/* The Software Developer's Guide (Display Interrupt Control and VBLANK
+   Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
+   the visible picture's 200 lines fill the other 12.7 ms: one line is 63.3 us.
+   The display interrupt names one of those lines, 0-199. The default line 199
+   ends at early VBLANK, and late VBLANK (INT1) starts about 1 ms later, the
+   bottom border, holding through the remaining 3 ms of blanking. */
+#define MIND_FRAME_US        (1000000.0 / 60.0)
+#define MIND_VBLANK_US       4000.0
+#define MIND_VISIBLE_LINES   200
+#define MIND_SCAN_LINE_US    ((MIND_FRAME_US - MIND_VBLANK_US) / MIND_VISIBLE_LINES)
+#define MIND_VBLANK_START_US (MIND_VISIBLE_LINES * MIND_SCAN_LINE_US + 1000.0)
+#define MIND_VBLANK_HOLD_US  3000.0
 
 /* The GCP's command block, as the BIOS lays it out in system RAM. */
 #define MIND_GCP_STATUS  0xbfd74
@@ -77,6 +85,7 @@ typedef struct {
     pc_timer_t    timer;
     pc_timer_t    scan_timer;
     pc_timer_t    vblank_timer;
+    pc_timer_t    vblank_end_timer;
     void        (*irq)(void *priv, int line, int level);
     void         *irq_priv;
 } mindset_vid_t;
@@ -644,8 +653,20 @@ mind_dispctrl_write8(uint16_t port, uint8_t val, void *priv)
 }
 
 /* Two separate interrupt lines leave the display: the scan-line compare pulls
-   INT2 for a moment late in the frame, while vertical blank holds INT1 as a
-   level for the whole blanking period. */
+   INT2 for a moment on its programmed line, while late VBLANK raises INT1 at
+   the start of the vertical flyback and holds it through the rest of the
+   blanking period. */
+static void
+mind_vblank_start(void *priv)
+{
+    mindset_vid_t *vid = (mindset_vid_t *) priv;
+
+    if (vid->irq != NULL) {
+        vid->irq(vid->irq_priv, 1, 1);
+        timer_set_delay_u64(&vid->vblank_end_timer, (uint64_t) (TIMER_USEC * MIND_VBLANK_HOLD_US));
+    }
+}
+
 static void
 mind_vblank_end(void *priv)
 {
@@ -896,7 +917,7 @@ mind_poll(void *priv)
 {
     mindset_vid_t *vid = (mindset_vid_t *) priv;
 
-    timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
+    timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
         (vid->monitor->mon_xsize != MIND_XSIZE) ||
@@ -922,12 +943,12 @@ mind_poll(void *priv)
        then the board has not enabled the raster, and a stray request would
        arrive before the guest has any handler installed. */
     if ((vid->irq != NULL) && (vid->dispctrl != 0x0000)) {
-        /* vertical blank: a level that lasts the blanking period */
-        vid->irq(vid->irq_priv, 1, 1);
-        timer_set_delay_u64(&vid->vblank_timer, (uint64_t) (TIMER_USEC * 1400.0));
+        /* late VBLANK: starts after the last visible line and its bottom
+           border, and holds through the remaining blanking period. */
+        timer_set_delay_u64(&vid->vblank_timer, (uint64_t) (TIMER_USEC * MIND_VBLANK_START_US));
+        vid->vblank_timer.callback = mind_vblank_start;
 
-        /* the scan-line compare: a short pulse on the line the display
-           interrupt register names, a little before the next frame */
+        /* the scan-line compare: a short pulse on the line the display interrupt register names. */
         timer_set_delay_u64(&vid->scan_timer, (uint64_t) (TIMER_USEC * ((double) vid->scanline * MIND_SCAN_LINE_US)));
         vid->scan_timer.callback = mind_scan_raise;
     }
@@ -987,10 +1008,11 @@ mind_vid_init(UNUSED(const device_t *info))
                   mind_dispctrl_read8, mind_dispctrl_read16, NULL,
                   mind_dispctrl_write8, mind_dispctrl_write16, NULL, vid);
 
-    timer_add(&vid->vblank_timer, mind_vblank_end, vid, 0);
+    timer_add(&vid->vblank_timer, mind_vblank_start, vid, 0);
+    timer_add(&vid->vblank_end_timer, mind_vblank_end, vid, 0);
     timer_add(&vid->scan_timer, mind_scan_raise, vid, 0);
     timer_add(&vid->timer, mind_poll, vid, 1);
-    timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
+    timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     mind_vid_log("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
           MIND_VRAM_BASE);
