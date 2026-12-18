@@ -40,15 +40,15 @@
 #define MIND_SND_ROM_FILE "roms/sound/mindset/U16_253006-001.bin"
 #define MIND_SND_ROM_SIZE 2048
 
-/* U16 runs from the board's 12 MHz crystal through a divide-by-two, so 6 MHz:
-   at fifteen clocks to the machine cycle that is 400000 cycles a second, or
-   two fifths of a cycle per microsecond. When no sound source is running
-   the firmware is advanced on demand, the way the system controller's is,
-   because it has nothing to do while the CPU is not talking to it. The
-   emulated time is counted in tsc ticks, which follow the CPU clock, so the
-   conversion goes through TIMER_USEC. */
-#define MIND_SND_CYC_PER_SEC 400000
-#define MIND_SND_CYC_PER_US  2
+/* U16 runs straight from the board's 12 MHz crystal: fifteen clocks to the
+   machine cycle, so 800000 cycles a second (eight every five microseconds).
+   The pitch conversion factors in the Software Developer's Guide, table 5-2,
+   give a voice update rate of 10 kHz (8.16 kHz in mode 2), which the firmware
+   reaches in 80 machine cycles a round; 6 MHz would play an octave low. With
+   no sound source running the firmware is advanced on demand, converting the
+   emulated tsc time through TIMER_USEC. */
+#define MIND_SND_CYC_PER_SEC 800000
+#define MIND_SND_CYC_PER_US  8
 #define MIND_SND_US_PER_CYC  5
 #define MIND_SND_MAX_US      2000000
 
@@ -62,6 +62,8 @@ typedef struct {
     void    *source;     /* the mixer's input from P1 and P2 */
     uint8_t  p1;         /* the sample the D/A converter is holding */
     uint8_t  p2;         /* the volume it scales that sample by */
+    uint8_t  pend;       /* a sample P1 has taken that its volume has not */
+    int      pending;
 } mindset_snd_t;
 
 /* The stereo module plugs into a module socket: the system controller's P2
@@ -114,16 +116,34 @@ mind_snd_poll(mindset_snd_t *snd)
 }
 
 /* P1 and P2 are the two halves of the D/A converter's input: the sample and
-   the volume that scales it. */
+   the volume that scales it. The firmware writes the sample and its volume
+   three machine cycles apart, one voice after another; a sample taken in the
+   gap would pair the new sample with the previous voice's volume, and at the
+   audio rate the gap is a large part of a sample. So a sample on P1 waits until
+   its volume arrives on P2, or until the next sample on P1 tells that the voices
+   share one volume, and the converter keeps the last complete pair meanwhile. */
+static void
+mind_snd_commit(mindset_snd_t *snd)
+{
+    if (snd->pending) {
+        snd->pending = 0;
+        snd->p1      = snd->pend;
+    }
+}
+
 static void
 mind_snd_port_out(void *priv, int port, uint8_t val)
 {
     mindset_snd_t *snd = (mindset_snd_t *) priv;
 
-    if (port == 1)
-        snd->p1 = val;
-    else if (port == 2)
+    if (port == 1) {
+        mind_snd_commit(snd);
+        snd->pend    = val;
+        snd->pending = 1;
+    } else if (port == 2) {
+        mind_snd_commit(snd);
         snd->p2 = val;
+    }
 }
 
 static const upi42_hooks mind_snd_hooks = {
@@ -159,9 +179,9 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         if (cycles > 0)
             upi42_run(snd->mcu, cycles);
 
-        /* The converter takes an unsigned byte and P2 scales it, so
-           the signal is the distance from mid scale; 40h matches the
-           amplitude the other eight-bit converters in the tree put out. */
+        /* The converter takes an unsigned byte and P2 scales it linearly
+           from silent at 00h to full at FFh, so the signal is the distance
+           from mid scale at full volume. */
         level = (int32_t) ((int8_t) (snd->p1 - 0x80)) * (int32_t) snd->p2 / 255;
         level *= 0x40;
 
@@ -312,6 +332,8 @@ mind_snd_init(const device_t *info)
     snd->tsc        = tsc;
     snd->p1         = 0x80; /* the converter idles at mid scale */
     snd->p2         = 0x00; /* and the board comes up silent */
+    snd->pend       = 0x80;
+    snd->pending    = 0;
 
     if (snd->module) {
         /* The module answers its socket's window; the system controller
@@ -374,6 +396,8 @@ mind_snd_reset(void *priv)
     snd->tsc        = tsc;
     snd->p1         = 0x80;
     snd->p2         = 0x00;
+    snd->pend       = 0x80;
+    snd->pending    = 0;
 }
 
 const device_t mindset_sound_device = {
