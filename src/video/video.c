@@ -674,12 +674,14 @@ video_timing_update(video_timing_t *timing)
         const double scale = (desc->type == VIDEO_PCI) ? pci_timing :
                              (desc->type == VIDEO_AGP) ? agp_timing : bus_timing;
 
-        timing->read_b  = (int) (scale * desc->read_b);
-        timing->read_w  = (int) (scale * desc->read_w);
-        timing->read_l  = (int) (scale * desc->read_l);
-        timing->write_b = (int) (scale * desc->write_b);
-        timing->write_w = (int) (scale * desc->write_w);
-        timing->write_l = (int) (scale * desc->write_l);
+        const double unit = (desc->clock_div > 1) ? scale / desc->clock_div : scale;
+
+        timing->read_b  = (int) (unit * desc->read_b);
+        timing->read_w  = (int) (unit * desc->read_w);
+        timing->read_l  = (int) (unit * desc->read_l);
+        timing->write_b = (int) (unit * desc->write_b);
+        timing->write_w = (int) (unit * desc->write_w);
+        timing->write_l = (int) (unit * desc->write_l);
     }
 
     if (cpu_16bitbus) {
