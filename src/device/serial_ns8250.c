@@ -258,13 +258,19 @@ serial_receive_timer(void *priv)
 
     timer_on_auto(&dev->receive_timer, serial_receive_period(dev));
 
+    /* This timer runs once per bit, and a character takes dev->bits of them. */
+    if (dev->rx_wait > 0)
+        dev->rx_wait--;
+
     /* Only read when the receive shift register is free: it still holds the
        previous byte until the code below moves it into the FIFO, so reading
        unconditionally can overwrite input that was never delivered. */
-    if ((dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL) && (dev->out_new == 0xffff)) {
+    if ((dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL) && (dev->out_new == 0xffff) && (dev->rx_wait == 0)) {
         int val = dev->ep.be->read_byte(dev->ep.be->priv);
-        if (val >= 0)
+        if (val >= 0) {
             serial_write_fifo(dev, (uint8_t) val);
+            dev->rx_wait = dev->bits;
+        }
     }
 
     /* The modem status lines do not change thousands of times a second, and
@@ -1204,6 +1210,7 @@ serial_reset(void *priv)
         dev->txsr_empty = 0x01;
         dev->tx_burst = 0x00;
         dev->tx_held = 0x00;
+        dev->rx_wait = 0x00;
         dev->thr_empty = 0x0001;
 
         dev->dlab = dev->out_new = 0x0000;
