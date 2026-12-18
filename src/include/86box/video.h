@@ -109,6 +109,9 @@ typedef struct video_timings_t {
     int read_l;
     video_wait_states_cb_t wait_states;
     void                  *wait_states_priv;
+    /* Optional: when non-zero, the six charges above are in 1/clock_div bus clocks (PCI and AGP cards), for
+       devices whose measured cost is not a whole number of clocks. Zero keeps whole clocks. */
+    int                    clock_div;
 } video_timings_t;
 
 /* Bus access costs of a video card, in CPU cycles. Each card that charges
