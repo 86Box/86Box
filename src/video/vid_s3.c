@@ -199,6 +199,13 @@ enum {
     S3_TRIO64V2  = 0x50
 };
 
+/* Chips whose databooks document the CR33/CR35 write-protection locks:
+   Vision864/964 and Trio32/64/V+. The Vision868/968 data books state that
+   all backward-compatibility registers of the Vision864/964 are removed;
+   the Trio64V2 book does not document these locks. */
+#define S3_HAS_TIMING_LOCKS(s3) \
+    ((s3)->chip == S3_VISION964 || (s3)->chip == S3_VISION864 || (s3)->chip == S3_TRIO32 || (s3)->chip == S3_TRIO64 || (s3)->chip == S3_TRIO64V)
+
 static video_timings_t timing_s3_86c911        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
 static video_timings_t timing_s3_86c801        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
 static video_timings_t timing_s3_86c805        = { .type = VIDEO_BUS, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
@@ -3933,6 +3940,21 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
     s3_log("%04X:%08X: %03X: s3_out: val=%02x.\n", CS, cpu_state.pc, addr, val);
 
     switch (addr) {
+        case 0x3C0:
+        case 0x3C1:
+            /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F.
+               Only the data write is locked; the index write (attrff = 0,
+               including the AR index bit 5 palette address source) always
+               goes through. A locked data write must still toggle attrff so
+               the flip-flop stays in step with the port. AR10-AR14 are not
+               locked; the books list AR00-AR0F only (AR11 overscan is
+               uncertain). */
+            if (S3_HAS_TIMING_LOCKS(s3) && (svga->crtc[0x33] & 0x40) && svga->attrff && (svga->attraddr < 0x10)) {
+                svga->attrff ^= 1;
+                return;
+            }
+            break;
+
         case 0x3c2:
                 if (svga->getclock == icd2061_getclock) {
                     if (((val >> 2) & 0x03) != 0x03)
@@ -4072,8 +4094,16 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3D5:
             if ((svga->crtcreg < 7) && (svga->crtc[0x11] & 0x80))
                 return;
-            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80))
-                val = (svga->crtc[7] & ~0x10) | (val & 0x10);
+            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80)) {
+                /* CR11 bit 7 protects CR7; bit 4 (line compare bit 8) stays
+                   writable. CR33 bit 1 (DIS VDE) also releases bits 1 and 6
+                   on the chips that have it. */
+                uint8_t cr7_writable = 0x10;
+
+                if (S3_HAS_TIMING_LOCKS(s3) && (svga->crtc[0x33] & 0x02))
+                    cr7_writable |= 0x42;
+                val = (svga->crtc[7] & ~cr7_writable) | (val & cr7_writable);
+            }
             if ((svga->crtcreg >= 0x20) && (svga->crtcreg < 0x40) && (svga->crtcreg != 0x36) && (svga->crtcreg != 0x38) && (svga->crtcreg != 0x39) && ((svga->crtc[0x38] & 0xcc) != 0x48))
                 return;
             if ((svga->crtcreg >= 0x40) && ((svga->crtc[0x39] & 0xe0) != 0xa0))
@@ -4082,6 +4112,44 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((s3->chip <= S3_86C924) && (svga->crtcreg >= 0x50))
                 return;
+
+            /* CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock the timing
+               registers. Merge the locked bits from the old value before the
+               store so a fully locked write leaves old == val and the
+               recalc below is skipped. CR35 bits 3-0 (the bank nibble) are
+               never locked. */
+            if (S3_HAS_TIMING_LOCKS(s3)) {
+                uint8_t lock = 0x00;
+
+                if (svga->crtc[0x35] & 0x20) { /* LOCK HTMG */
+                    if (svga->crtcreg <= 0x05)
+                        lock = 0xff;
+                    else if (svga->crtcreg == 0x17)
+                        lock = 0x04;
+                }
+                if (svga->crtc[0x35] & 0x10) { /* LOCK VTMG */
+                    switch (svga->crtcreg) {
+                        case 0x06:
+                        case 0x10:
+                        case 0x15:
+                        case 0x16:
+                            lock = 0xff;
+                            break;
+                        case 0x07:
+                            lock = 0xad; /* bits 7, 5, 3, 2, 0 */
+                            break;
+                        case 0x09:
+                            lock = 0x20; /* bit 5 */
+                            break;
+                        case 0x11:
+                            lock = 0x0f; /* bits 3-0 */
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                val = (svga->crtc[svga->crtcreg] & lock) | (val & ~lock);
+            }
 
             /* The accelerator runs from the FIFO thread, let it finish the
                queued writes before a register it depends on changes. The
