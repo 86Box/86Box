@@ -166,14 +166,22 @@ philips_tuner_band(const philips_tuner_t *tuner)
     return tuner->ports & 0xb0;
 }
 
+/* FM radio IF. */
+#define TUNER_FM_IF_HZ 10700000
+
+/* FM mode: port P2 set. The generic tuner also stands for the multi-standard
+   FI1216MF ("Philips SECAM" in the Bt8xx drivers' tuner tables), whose P0-P2
+   pick the sound system and keep P2 set for TV too (BtWDM: A5h on SECAM-D).
+   Its radio is told apart by the 50 kHz step the drivers tune FM with (CB
+   88h: BtWDM, bttv, averapi.dll; 8Ch: Pinnacle), where they tune TV with
+   62.5 kHz (8Eh/CEh). */
 static bool
 philips_tuner_radio(const philips_tuner_t *tuner)
 {
-    return tuner->radio_rx && (tuner->ports & 0x04);
+    if (!tuner->radio_rx || !(tuner->ports & 0x04))
+        return false;
+    return (tuner->model != PHILIPS_TUNER_AUTO) || !(tuner->control & 0x02);
 }
-
-/* FM radio IF. */
-#define TUNER_FM_IF_HZ 10700000
 
 static int
 philips_tuner_step(const philips_tuner_t *tuner)
@@ -232,8 +240,10 @@ philips_tuner_radio_receiver(const philips_tuner_t *tuner)
 }
 
 /* The station the tuner is tuned to: on its band, the nearest within
-   125 kHz of the PLL's picture frequency. -1 for none. Called with the
-   station lock held. */
+   250 kHz of the PLL's picture frequency, the picture still coming through
+   the IF filter where the AFC output has saturated. Drivers' IFs differ
+   from the datasheets' by that much (BtWDM: 38.75 MHz for the Philips
+   SECAM tuner). -1 for none. Called with the station lock held. */
 static int
 philips_tuner_find(const philips_tuner_t *tuner, int *offset)
 {
@@ -253,7 +263,7 @@ philips_tuner_find(const philips_tuner_t *tuner, int *offset)
         if (!station.picture_hz || !philips_tuner_band_receives(philips_tuner_band(tuner), &station))
             continue;
         const int64_t d = received - (int64_t) station.picture_hz;
-        if (d < -125000 || d > 125000)
+        if (d < -250000 || d > 250000)
             continue;
         if (best < 0 || llabs(d) < llabs(best_d)) {
             best   = i;
@@ -328,9 +338,11 @@ philips_tuner_read(UNUSED(void *bus), UNUSED(uint8_t addr), void *priv)
         tv_station_lock();
         int       offset  = 0;
         const int station = philips_tuner_find(tuner, &offset);
-        if (station >= 0 && video_input_source_has_signal(tv_station_source(station)))
+        if (station >= 0 && video_input_source_has_signal(tv_station_source(station))) {
             /* Five AFC steps, centered at code 2. */
-            status |= (offset + 156250) / 62500;
+            const int afc = (offset + 156250) / 62500;
+            status |= afc < 0 ? 0 : afc > 4 ? 4 : afc;
+        }
         tv_station_unlock();
     }
     return status;
