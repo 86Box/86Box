@@ -17,5 +17,9 @@ void      ct1741_host_write(ct1741_t *dsp, uint8_t port, uint8_t data);
 int       ct1741_drq_state(const ct1741_t *dsp);
 int       ct1741_midi_receive(ct1741_t *dsp, uint8_t data);
 int       ct1741_midi_space(const ct1741_t *dsp);
+uint64_t  ct1741_cycles(const ct1741_t *dsp);
+uint8_t   ct1741_mpu_read(ct1741_t *dsp, uint8_t port);
+void      ct1741_mpu_write(ct1741_t *dsp, uint8_t port, uint8_t data);
+void      ct1741_mpu_reset(ct1741_t *dsp);
 
 #endif

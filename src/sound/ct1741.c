@@ -35,8 +35,9 @@ struct ct1741_t {
     uint8_t            dac_head, dac_tail, adc_head, adc_tail;
     uint8_t            dac_count, adc_count;
     uint8_t            dac_r, dac_h, adc_r, adc_h;
-    uint64_t           sample_phase;
+    uint64_t           sample_phase, cycles;
     sb_dsp_uart_t      uart;
+    uint8_t            mpu_uart, mpu_in_full, mpu_out_full, mpu_in, mpu_out;
 };
 
 static void
@@ -65,7 +66,7 @@ port_read(void *priv, int port)
 {
     const ct1741_t *d = priv;
     if (port == 1)
-        return d->data_out | (d->data_in << 1);
+        return d->data_out | (d->data_in << 1) | (d->mpu_uart << 6);
     if (port == 2)
         return 0;
     if (port == 3)
@@ -103,6 +104,11 @@ xdata_read(void *priv, uint16_t addr)
         case 0x00:
             d->data_in = 0;
             return d->in_byte;
+        case 0x01:
+            d->mpu_in_full = 0;
+            return d->mpu_in;
+        case 0x02:
+            return (d->mpu_in_full << 6) | (!d->mpu_out_full << 7);
         case 0x04:
             return d->mode;
         case 0x05:
@@ -150,6 +156,16 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
         case 0x00:
             d->data_out = 1;
             d->out_byte = data;
+            break;
+        case 0x02:
+            /* Firmware posts the UART-entry ACK and received MIDI bytes
+               to the ASIC's host output latch through this register. */
+            if (!d->mpu_out_full) {
+                d->mpu_out      = data;
+                d->mpu_out_full = 1;
+                if (d->cb.mpu_irq)
+                    d->cb.mpu_irq(d->cb.priv, 1);
+            }
             break;
         case 0x04:
             d->mode = data;
@@ -261,8 +277,12 @@ dma_done(ct1741_t *d, int word)
         d->done8 = 1;
         d->drq8  = 0;
     }
-    if (d->mode & 4)
+    if (d->mode & 4) {
+        /* Every terminal count produces an INT1 edge. A second DMA channel
+           can finish while the firmware is still servicing the first. */
+        mcs51_set_irq_line(d->cpu, MCS51_INT1_LINE, 0);
         mcs51_set_irq_line(d->cpu, MCS51_INT1_LINE, 1);
+    }
 }
 
 static void
@@ -463,6 +483,7 @@ static void
 cycle_tick(void *priv)
 {
     ct1741_t *d = priv;
+    d->cycles++;
     sb_dsp_uart_tick(&d->uart);
     if (d->freq && (!(d->ctrl8 & 2) || !(d->ctrl16 & 2) || (d->mode & 2) || d->dac_count)) {
         d->sample_phase += UINT64_C(46615120) * d->freq;
@@ -560,6 +581,54 @@ ct1741_midi_space(const ct1741_t *d)
     return sizeof(d->uart.rx) - d->uart.used;
 }
 
+uint64_t
+ct1741_cycles(const ct1741_t *d)
+{
+    return d->cycles;
+}
+
+void
+ct1741_mpu_reset(ct1741_t *d)
+{
+    d->mpu_uart = d->mpu_in_full = d->mpu_out_full = 0;
+    if (d->cb.mpu_irq)
+        d->cb.mpu_irq(d->cb.priv, 0);
+}
+
+uint8_t
+ct1741_mpu_read(ct1741_t *d, uint8_t port)
+{
+    if (port & 1)
+        return 0x3f | (d->mpu_in_full ? 0x40 : 0) | (d->mpu_out_full ? 0 : 0x80);
+    d->mpu_out_full = 0;
+    if (d->cb.mpu_irq)
+        d->cb.mpu_irq(d->cb.priv, 0);
+    return d->mpu_out;
+}
+
+void
+ct1741_mpu_write(ct1741_t *d, uint8_t port, uint8_t data)
+{
+    if (port & 1) {
+        if (data == 0xff) {
+            /* ASIC reset/command decode is independent of the DSP command
+               mailbox. Creative's hardware guide specifies an FEh ACK. */
+            ct1741_mpu_reset(d);
+            d->mpu_out      = 0xfe;
+            d->mpu_out_full = 1;
+            if (d->cb.mpu_irq)
+                d->cb.mpu_irq(d->cb.priv, 1);
+        } else if (data == 0x3f) {
+            /* P1.6 enters the original firmware's midi_uart_init path.
+               Its write to XDATA 02h supplies the ACK, not this decoder. */
+            d->mpu_uart = 1;
+        }
+    } else if (d->mpu_uart && !d->mpu_in_full) {
+        d->mpu_in      = data;
+        d->mpu_in_full = 1;
+    }
+}
+
 uint8_t
 ct1741_host_read(ct1741_t *d, uint8_t port)
 {
@@ -570,7 +639,7 @@ ct1741_host_read(ct1741_t *d, uint8_t port)
         case 0x0c:
             return (d->data_in || (d->port1 & 4)) << 7;
         case 0x0e:
-            d->irq8 = d->irq16 = 0;
+            d->irq8 = 0;
             irq_update(d);
             return d->data_out << 7;
         case 0x0f:

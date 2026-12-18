@@ -13,6 +13,7 @@ typedef struct sb_dsp_callbacks_t {
     void (*speaker)(void *priv, int enabled);
     void (*rate)(void *priv, double hz);
     void (*midi)(void *priv, uint8_t data);
+    void (*mpu_irq)(void *priv, int set);
     void *priv;
 } sb_dsp_callbacks_t;
 #endif

@@ -13,6 +13,7 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/snd_sb.h>
+#include <86box/snd_sb_dsp_lle.h>
 #include <86box/snd_mpu401.h>
 #include "ct1741.h"
 #include "ct1351.h"
@@ -25,6 +26,7 @@ extern void    sb_dsp_close_hle(sb_dsp_t *dsp);
 extern void    sb_dsp_input_msg_hle(void *priv, uint8_t *msg, uint32_t len);
 extern int     sb_dsp_input_sysex_hle(void *priv, uint8_t *buffer, uint32_t len, int abort);
 extern int     sb_dsp_input_remain_hle(void *priv);
+extern void    sb_dsp_set_mpu_hle(sb_dsp_t *dsp, mpu_t *mpu);
 
 typedef struct sb_dsp_lle_t {
     ct1741_t  *chip;
@@ -37,6 +39,10 @@ typedef struct sb_dsp_lle_t {
     int        syncing;
     uint8_t    drq_channels;
     uint64_t   input_cycle, input_fraction;
+    int        input_rate;
+    int16_t    music_input[0x10000];
+    int        music_write, music_read;
+    uint64_t   music_fraction;
 } sb_dsp_lle_t;
 
 static void lle_drq(void *priv, int drq8, int drq16);
@@ -64,6 +70,13 @@ firmware_path(int type)
         default:
             return NULL;
     }
+}
+
+int
+sb_dsp_lle_rom_available(int type)
+{
+    const char *path = firmware_path(type);
+    return path && rom_present(path);
 }
 
 static void
@@ -175,19 +188,51 @@ lle_output(void *priv, int16_t left, int16_t right)
 static void
 lle_input(void *priv, int16_t *left, int16_t *right)
 {
-    sb_dsp_t *dsp = priv;
-    if (dsp->lle && dsp->lle->classic) {
-        sb_dsp_lle_t  *l     = dsp->lle;
-        const uint64_t now   = ct1351_cycles(l->classic);
-        const uint64_t phase = (now - l->input_cycle) * dsp->sb_freq + l->input_fraction;
-        dsp->record_pos_read = (dsp->record_pos_read + (phase / 1000000) * 2) & 0xffff;
-        l->input_fraction    = phase % 1000000;
-        l->input_cycle       = now;
+    sb_dsp_t      *dsp   = priv;
+    sb_dsp_lle_t  *l     = dsp->lle;
+    const uint64_t now   = l->classic ? ct1351_cycles(l->classic) : ct1741_cycles(l->chip);
+    const uint64_t clock = l->classic ? 1000000 : 2000000;
+    const int      rate  = dsp->record_rate_mic;
+    /* The producer retains the host capture timebase. ADC strobes sample it
+       at MCU time, including CT1351's successive-approximation reads. */
+    if (rate > 0) {
+        const uint64_t phase    = (now - l->input_cycle) * rate + l->input_fraction;
+        const uint64_t frames   = phase / clock;
+        const int      distance = (int16_t) (dsp->record_pos_write_mic - dsp->record_pos_read);
+        if (l->input_rate != rate || frames > 4096 || distance <= 0 || distance > 8192) {
+            dsp->record_pos_read = (dsp->record_pos_write_mic - 4096) & 0xffff;
+            l->input_fraction    = 0;
+        } else {
+            dsp->record_pos_read = (dsp->record_pos_read + frames * 2) & 0xffff;
+            l->input_fraction    = phase % clock;
+        }
+        l->input_rate = rate;
     }
-    *left  = dsp->record_buffer[dsp->record_pos_read];
-    *right = dsp->record_buffer[(dsp->record_pos_read + 1) & 0xffff];
-    if (!dsp->lle || !dsp->lle->classic)
-        dsp->record_pos_read = (dsp->record_pos_read + 2) & 0xffff;
+    /* OPL capture has its own clock and must not overwrite host input. */
+    const uint64_t music_phase    = (now - l->input_cycle) * MUSIC_FREQ + l->music_fraction;
+    const uint64_t music_frames   = music_phase / clock;
+    const int      music_distance = (int16_t) (l->music_write - l->music_read);
+    if (music_frames > 4096 || music_distance <= 0 || music_distance > 8192) {
+        l->music_read     = (l->music_write - 4096) & 0xffff;
+        l->music_fraction = 0;
+    } else {
+        l->music_read     = (l->music_read + music_frames * 2) & 0xffff;
+        l->music_fraction = music_phase % clock;
+    }
+    l->input_cycle = now;
+    const int in_l = dsp->record_buffer[dsp->record_pos_read] + l->music_input[l->music_read];
+    const int in_r = dsp->record_buffer[(dsp->record_pos_read + 1) & 0xffff] + l->music_input[(l->music_read + 1) & 0xffff];
+    *left          = (in_l < -32768) ? -32768 : ((in_l > 32767) ? 32767 : in_l);
+    *right         = (in_r < -32768) ? -32768 : ((in_r > 32767) ? 32767 : in_r);
+}
+
+void
+sb_dsp_lle_record_music(sb_dsp_t *dsp, int16_t left, int16_t right)
+{
+    sb_dsp_lle_t *l                               = dsp->lle;
+    l->music_input[l->music_write]                = left;
+    l->music_input[(l->music_write + 1) & 0xffff] = right;
+    l->music_write                                = (l->music_write + 2) & 0xffff;
 }
 
 static void
@@ -204,6 +249,49 @@ lle_midi(void *priv, uint8_t data)
 {
     (void) priv;
     midi_raw_out_byte(data);
+}
+
+static void
+lle_mpu_irq(void *priv, int set)
+{
+    sb_dsp_t *dsp  = priv;
+    dsp->sb_irq401 = set;
+    sb_dsp_lle_irq_refresh(dsp);
+}
+
+static uint8_t
+lle_mpu_read(void *priv, uint8_t port)
+{
+    sb_dsp_t *dsp = priv;
+    lle_sync(dsp->lle);
+    return ct1741_mpu_read(dsp->lle->chip, port);
+}
+
+static void
+lle_mpu_write(void *priv, uint8_t port, uint8_t data)
+{
+    sb_dsp_t *dsp = priv;
+    lle_sync(dsp->lle);
+    ct1741_mpu_write(dsp->lle->chip, port, data);
+}
+
+static void
+lle_mpu_reset(void *priv)
+{
+    sb_dsp_t *dsp = priv;
+    lle_sync(dsp->lle);
+    ct1741_mpu_reset(dsp->lle->chip);
+}
+
+void
+sb_dsp_set_mpu(sb_dsp_t *dsp, mpu_t *mpu)
+{
+    sb_dsp_set_mpu_hle(dsp, mpu);
+    if (!dsp->lle || !dsp->lle->chip || !mpu)
+        return;
+    mpu401_set_uart_backend(mpu, lle_mpu_read, lle_mpu_write, lle_mpu_reset, dsp);
+    if (device_get_config_int("receive_input401") && !device_get_config_int("receive_input"))
+        midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, dsp);
 }
 
 static void
@@ -241,8 +329,9 @@ sb_dsp_init_creative(sb_dsp_t *dsp, int type, void *parent)
     if (!l)
         fatal("Sound Blaster DSP LLE: allocation failed.\n");
     l->dsp                      = dsp;
+    l->music_write              = 4096;
     const sb_dsp_callbacks_t cb = {
-        .dma_read = lle_dma_read, .dma_write = lle_dma_write, .irq = lle_irq, .drq = lle_drq, .output = lle_output, .input = lle_input, .speaker = lle_speaker, .rate = lle_rate, .midi = lle_midi, .priv = dsp
+        .dma_read = lle_dma_read, .dma_write = lle_dma_write, .irq = lle_irq, .drq = lle_drq, .output = lle_output, .input = lle_input, .speaker = lle_speaker, .rate = lle_rate, .midi = lle_midi, .mpu_irq = lle_mpu_irq, .priv = dsp
     };
     if (type < SB16_DSP_404)
         l->classic = ct1351_create(rom, type >= SBPRO_DSP_300, &cb);
@@ -296,8 +385,9 @@ sb_doreset(sb_dsp_t *dsp)
         ct1741_reset(dsp->lle->chip);
     dsp->lle->last_time = timer_get_now_u64();
     dsp->lle->credit = dsp->lle->fraction = 0;
-    dsp->lle->input_cycle                 = dsp->lle->classic ? ct1351_cycles(dsp->lle->classic) : 0;
+    dsp->lle->input_cycle                 = dsp->lle->classic ? ct1351_cycles(dsp->lle->classic) : ct1741_cycles(dsp->lle->chip);
     dsp->lle->input_fraction              = 0;
+    dsp->lle->music_fraction              = 0;
 }
 
 void
@@ -352,7 +442,7 @@ sb_dsp_input_msg(void *priv, uint8_t *msg, uint32_t len)
         if (!lle_midi_receive(dsp, msg[i]))
             break;
     }
-    if (dsp->mpu)
+    if (dsp->mpu && !dsp->lle->chip)
         MPU401_InputMsg(dsp->mpu, msg, len);
 }
 
@@ -367,7 +457,7 @@ sb_dsp_input_sysex(void *priv, uint8_t *buffer, uint32_t len, int abort)
     uint32_t sent = 0;
     while (sent < len && lle_midi_receive(dsp, buffer[sent]))
         sent++;
-    if (dsp->mpu && sent)
+    if (dsp->mpu && !dsp->lle->chip && sent)
         MPU401_InputSysex(dsp->mpu, buffer, sent, 0);
     return len - sent;
 }

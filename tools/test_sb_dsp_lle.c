@@ -45,7 +45,7 @@ midi_receive(firmware_dsp_t *d, uint8_t data)
 }
 
 typedef struct test_t {
-    int      irq8, irq16, reads, word, speaker, armed, compressed;
+    int      irq8, irq16, irq_mpu, reads, word, speaker, armed, compressed, duplex;
     int16_t  last_l, last_r;
     int16_t  output[4096];
     int      outputs;
@@ -72,6 +72,11 @@ irq(void *p, int a, int b)
     t->irq16  = b;
 }
 static void
+mpu_irq(void *p, int set)
+{
+    ((test_t *) p)->irq_mpu = set;
+}
+static void
 speaker(void *p, int on)
 {
     ((test_t *) p)->speaker = on;
@@ -93,7 +98,7 @@ static int
 dma_write(void *p, int word, uint16_t data)
 {
     test_t *t = p;
-    assert(word == t->word);
+    assert(word == (t->duplex ? !t->word : t->word));
     if (!t->armed || t->writes >= t->limit)
         return 0;
     t->captured[t->writes++] = data;
@@ -158,7 +163,7 @@ main(int argc, char **argv)
     fclose(f);
     test_t t                        = { 0 };
     t.limit                         = 32;
-    const sb_dsp_callbacks_t cb     = { .irq = irq, .speaker = speaker, .dma_read = dma_read, .dma_write = dma_write, .input = input, .output = output, .midi = midi, .priv = &t };
+    const sb_dsp_callbacks_t cb     = { .irq = irq, .speaker = speaker, .dma_read = dma_read, .dma_write = dma_write, .input = input, .output = output, .midi = midi, .mpu_irq = mpu_irq, .priv = &t };
     firmware_dsp_t           device = { 0 }, *d = &device;
     if (classic)
         d->classic = ct1351_create(rom, atoi(argv[2]) == 3, &cb);
@@ -181,6 +186,11 @@ main(int argc, char **argv)
         send(d, 0xf3);
         run(d, 1000);
         assert(t.irq16);
+        send(d, 0xf2);
+        run(d, 1000);
+        assert(t.irq8 && t.irq16);
+        host_read(d, 0x0e);
+        assert(!t.irq8 && t.irq16);
         host_read(d, 0x0f);
         assert(!t.irq16);
     }
@@ -277,6 +287,30 @@ main(int argc, char **argv)
         }
     }
     /* Capture through the firmware and hardware ADC/DMA path. */
+    if (classic) {
+        t.armed = 0;
+        reset(d);
+        t.reads = t.outputs = t.compressed = t.word = 0;
+        t.limit                                     = 96;
+        send(d, 0x40);
+        send(d, 0xd3);
+        send(d, 0x48);
+        send(d, 15);
+        send(d, 0);
+        t.armed = 1;
+        send(d, 0x1c);
+        run(d, 1500);
+        send(d, 0xd0);
+        const int paused = t.reads;
+        run(d, 10000);
+        assert(t.reads == paused);
+        send(d, 0xd4);
+        run(d, 20000);
+        assert(t.reads == 96 && t.outputs == 96 && t.irq8);
+        t.armed = 0;
+        t.limit = 32;
+        puts("PASS: classic auto-init, pause and resume");
+    }
     for (int word = 0; word < (classic ? 1 : 2); word++) {
         t.armed = 0;
         reset(d);
@@ -299,6 +333,92 @@ main(int argc, char **argv)
         fprintf(stderr, "ADC%d: first=%04x\n", word ? 16 : 8, t.captured[0]);
         for (int i = 0; i < 32; i++)
             assert(t.captured[i] == (word ? 0x1200 : 0x92));
+    }
+    if (atoi(argv[2]) == 3) {
+        t.armed = 0;
+        reset(d);
+        t.word = t.writes = 0;
+        send(d, 0xa8);
+        send(d, 0x40);
+        send(d, 0xd3);
+        send(d, 0x48);
+        send(d, 31);
+        send(d, 0);
+        t.armed = 1;
+        send(d, 0x99);
+        run(d, 100000);
+        assert(t.writes == 32 && t.irq8);
+        for (int i = 0; i < 32; i++)
+            assert(t.captured[i] == ((i & 1) ? 0x4c : 0x92));
+        puts("PASS: SB Pro firmware stereo ADC channel multiplexer");
+    }
+    if (!classic) {
+        for (int word = 0; word < 2; word++) {
+            t.armed = 0;
+            reset(d);
+            t.word   = word;
+            t.writes = 0;
+            send(d, 0x42);
+            send(d, 0x56);
+            send(d, 0x22);
+            send(d, word ? 0xba : 0xca); /* FIFO, signed stereo capture. */
+            send(d, 0x30);
+            send(d, 31);
+            t.armed = 1;
+            send(d, 0);
+            run(d, 20000);
+            assert(t.writes == 32 && (word ? t.irq16 : t.irq8));
+            for (int i = 0; i < 32; i++)
+                assert(t.captured[i] == ((i & 1) ? (word ? 0xcc00 : 0xcc) : (word ? 0x1200 : 0x12)));
+            t.armed = 0;
+            reset(d);
+            t.writes = 0;
+            t.limit  = 96;
+            send(d, 0x42);
+            send(d, 0x56);
+            send(d, 0x22);
+            send(d, word ? 0xbe : 0xce); /* FIFO, auto-init capture. */
+            send(d, 0x10);
+            send(d, 15);
+            t.armed = 1;
+            send(d, 0);
+            run(d, 500);
+            send(d, word ? 0xd5 : 0xd0);
+            const int paused = t.writes;
+            run(d, 10000);
+            assert(t.writes == paused);
+            send(d, word ? 0xd6 : 0xd4);
+            run(d, 30000);
+            assert(t.writes == 96);
+            t.limit = 32;
+        }
+        puts("PASS: stereo FIFO ADC and auto-init capture pause/resume");
+        for (int play_word = 0; play_word < 2; play_word++) {
+            t.armed = 0;
+            reset(d);
+            t.word   = play_word;
+            t.duplex = 1;
+            t.reads = t.writes = t.outputs = 0;
+            send(d, 0x41);
+            send(d, 0x56);
+            send(d, 0x22);
+            send(d, play_word ? 0xc8 : 0xb8);
+            send(d, play_word ? 0 : 0x10);
+            send(d, 31);
+            send(d, 0);
+            send(d, play_word ? 0xb0 : 0xc0);
+            send(d, 0x10);
+            send(d, 31);
+            t.armed = 1;
+            send(d, 0);
+            run(d, 100000);
+            assert(t.reads == 32 && t.writes == 32 && t.outputs == 32);
+            assert(t.irq8 && t.irq16);
+            for (int i = 0; i < 32; i++)
+                assert(t.captured[i] == (play_word ? 0x92 : 0x1200));
+            t.duplex = 0;
+        }
+        puts("PASS: simultaneous 8/16-bit playback and capture in both directions");
     }
     t.armed = 0;
     reset(d);
@@ -327,6 +447,43 @@ main(int argc, char **argv)
     reset(d); /* Firmware warm-boot signatures survive MCU reset. */
     send(d, 0xe1);
     assert(receive(d) == atoi(argv[2]) && receive(d) == atoi(argv[3]));
+    if (!classic) {
+        ct1741_mpu_write(d->modern, 1, 0xff);
+        assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+        assert(!t.irq_mpu);
+        run(d, 2000);
+        ct1741_mpu_write(d->modern, 1, 0x3f);
+        assert(ct1741_mpu_read(d->modern, 1) & 0x80); /* No fabricated UART ACK. */
+        run(d, 10000);
+        assert(t.irq_mpu);
+        assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+        assert(!t.irq_mpu);
+        t.midi_count = 0;
+        for (unsigned i = 0; i < sizeof(note); i++) {
+            int limit = 20000;
+            while ((ct1741_mpu_read(d->modern, 1) & 0x40) && --limit)
+                run(d, 1);
+            assert(limit);
+            ct1741_mpu_write(d->modern, 0, note[i]);
+            assert(ct1741_mpu_read(d->modern, 1) & 0x40);
+        }
+        run(d, 10000);
+        assert(t.midi_count == 3 && !memcmp(t.midi, note, 3));
+        for (unsigned i = 0; i < sizeof(note); i++) {
+            assert(midi_receive(d, note[i]));
+            run(d, 3000);
+            assert(t.irq_mpu);
+            assert(ct1741_mpu_read(d->modern, 0) == note[i]);
+            assert(!t.irq_mpu);
+        }
+        ct1741_mpu_write(d->modern, 1, 0xff);
+        assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+        run(d, 2000);
+        ct1741_mpu_write(d->modern, 1, 0x3f);
+        run(d, 10000);
+        assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+        puts("PASS: MPU reset, firmware ACK, TX/RX, busy latch, shared IRQ, mode re-entry");
+    }
     ct1741_destroy(d->modern);
     ct1351_destroy(d->classic);
     puts("PASS: reset/version, IRQ, PCM, ADPCM, FIFO/stereo/auto-init/pause (SB16), ADC, DMA ID, MIDI TX/RX, warm reset");

@@ -433,7 +433,7 @@ sb_dsp_irq_pending(void *priv)
 }
 
 void
-sb_dsp_set_mpu(sb_dsp_t *dsp, mpu_t *mpu)
+sb_dsp_set_mpu_hle(sb_dsp_t *dsp, mpu_t *mpu)
 {
     dsp->mpu = mpu;
 

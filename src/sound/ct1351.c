@@ -16,7 +16,7 @@ struct ct1351_t {
     uint8_t            rom[4096];
     uint8_t            in_byte, out_byte, data_in, data_out;
     uint8_t            p1, p2, p3, irq, request, reported_drq, reset, resetting;
-    uint8_t            adc, adc_valid;
+    uint8_t            adc, adc_valid, adc_channel;
     int                sbpro;
     uint64_t           cycles;
 };
@@ -82,8 +82,14 @@ port_write(void *priv, int port, uint8_t value)
             int16_t l = 0, r = 0;
             if (d->cb.input)
                 d->cb.input(d->cb.priv, &l, &r);
-            d->adc = (l >> 8) ^ 0x80;
+            d->adc = ((d->adc_channel ? r : l) >> 8) ^ 0x80;
+            if (d->p2 & 8)
+                d->adc_channel ^= 1;
         }
+        /* Firmware A0/A8 drives P2.3 to select mono/stereo capture.
+           Its low pulse restarts the external channel multiplexer. */
+        if (!(value & 8))
+            d->adc_channel = 0;
         d->p2 = value;
         if (!d->resetting && d->cb.speaker)
             d->cb.speaker(d->cb.priv, !(value & 1));
@@ -147,8 +153,8 @@ void
 ct1351_reset(ct1351_t *d)
 {
     d->resetting = 1;
-    d->data_in = d->data_out = d->irq = d->request = d->adc_valid = 0;
-    d->reported_drq                                               = 0xff;
+    d->data_in = d->data_out = d->irq = d->request = d->adc_valid = d->adc_channel = 0;
+    d->reported_drq                                                                = 0xff;
     sb_dsp_uart_init(&d->uart, 1000000);
     mcs51_reset_keep_ram(d->cpu);
     d->resetting = 0;
