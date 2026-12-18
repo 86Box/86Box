@@ -1606,6 +1606,8 @@ loadhd(hdc_t *dev, int c, int d, UNUSED(const char *fn))
         return;
     }
 
+    hdd_preset_apply(d);
+
     drive->spt    = (uint8_t) hdd[d].spt;
     drive->hpc    = (uint8_t) hdd[d].hpc;
     drive->tracks = (uint16_t) hdd[d].tracks;
