@@ -193,8 +193,14 @@ typedef struct neomagic_t {
     uint8_t  cursor_regs[0x18];
 } neomagic_t;
 
+/*
+ * CPU-visible VRAM cost above RAM, in quarters of a PCI clock, fitted to the physical 380D (S3 matched
+ * RAM/VRAM controls, ainotes/380d-s3-results.md): a dword store 1.5 clocks, a word store 1.75, a byte store
+ * 2.25, a load 15 whatever its width. Misaligned accesses (about +3.8 clocks for a store, twice the cost for a
+ * load) and the stride dependence of scattered stores are not modelled yet.
+ */
 static video_timings_t neomagic_timing = {
-    .type = VIDEO_PCI, .write_b = 4, .write_w = 4, .write_l = 4, .read_b = 10, .read_w = 10, .read_l = 10
+    .type = VIDEO_PCI, .write_b = 9, .write_w = 7, .write_l = 6, .read_b = 60, .read_w = 60, .read_l = 60, .clock_div = 4
 };
 
 static void
