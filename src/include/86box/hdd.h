@@ -319,8 +319,6 @@ typedef struct hdd_image_create_params_t {
     uint32_t                vhd_blocksize;
     const char             *vhd_parent;         /* Also the backing file of IMG_FMT_QCOW2_DIFF. */
     uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
-    int                     qcow2_version;      /* 0 or 3; 2 for very old readers. */
-    int                     qcow2_preallocate;  /* Allocate all metadata up front. */
     int                     raw_alloc;          /* HDD_IMAGE_ALLOC_*. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
@@ -377,8 +375,6 @@ extern int      hdd_image_create(hdd_image_create_params_t *params);
 extern int      hdd_image_flush(uint8_t id);
 /* Releases sectors the guest no longer uses, where the format can. */
 extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);
-/* The QCOW2 image of a loaded disk, or NULL. */
-extern struct qcow2_t *hdd_image_get_qcow2(uint8_t id);
 /* A short description of an image for tooltips; 0 if there is nothing
    to add to the file name. */
 extern int      hdd_image_describe(const char *path, char *buf, size_t size);

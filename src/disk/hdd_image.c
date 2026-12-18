@@ -974,11 +974,9 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     if (sector_size != 512u)
         return HDD_IMAGE_ERR_UNSUPPORTED;
 
-    qparams.path                 = params->path;
-    qparams.cluster_size         = params->qcow2_cluster_size;
-    qparams.exclusive            = params->exclusive;
-    qparams.version              = params->qcow2_version;
-    qparams.preallocate_metadata = params->qcow2_preallocate;
+    qparams.path         = params->path;
+    qparams.cluster_size = params->qcow2_cluster_size;
+    qparams.exclusive    = params->exclusive;
 
     if (params->format == IMG_FMT_QCOW2_DIFF) {
         if (!params->vhd_parent || !params->vhd_parent[0])
@@ -2282,14 +2280,6 @@ hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count)
         return -1;
     }
     return 0;
-}
-
-struct qcow2_t *
-hdd_image_get_qcow2(uint8_t id)
-{
-    if ((id >= HDD_NUM) || !hdd_images[id].loaded)
-        return NULL;
-    return hdd_images[id].qcow2;
 }
 
 static void

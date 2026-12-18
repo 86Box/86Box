@@ -28,7 +28,6 @@ extern "C" {
 
 #include <QMessageBox>
 #include <QHBoxLayout>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDebug>
 
@@ -75,10 +74,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
 
     /* Before the format list: filling it already selects a format. */
-    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
-    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
-    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
-    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
     comboBoxAllocation = new QComboBox(this);
     comboBoxAllocation->addItem(tr("Sparse"), HDD_IMAGE_ALLOC_SPARSE);
     comboBoxAllocation->setItemData(0, tr("Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."), Qt::ToolTipRole);
@@ -92,8 +87,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         layout->setContentsMargins(0, 0, 0, 0);
         ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
         layout->addWidget(ui->comboBoxBlockSize, 1);
-        layout->addWidget(checkQcow2Preallocate);
-        layout->addWidget(checkQcow2Version2);
         layout->addWidget(comboBoxAllocation, 1);
         ui->gridLayout->addWidget(row, 6, 1, 1, 5);
     }
@@ -120,8 +113,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
 
     ui->comboBoxBlockSize->hide();
     ui->labelBlockSize->hide();
-    checkQcow2Preallocate->hide();
-    checkQcow2Version2->hide();
     comboBoxAllocation->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
@@ -273,8 +264,6 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     else
         ui->labelBlockSize->setText(tr("Block Size:"));
     ui->labelBlockSize->setVisible(rawData || blockSize);
-    checkQcow2Preallocate->setVisible(qcow2);
-    checkQcow2Version2->setVisible(qcow2);
     comboBoxAllocation->setVisible(rawData);
     ui->fileField->setselectedFilter(filters.value(index));
 }
@@ -479,8 +468,6 @@ HarddiskDialog::onCreateNewFile()
     if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
         params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
         params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
-        params.qcow2_preallocate  = checkQcow2Preallocate->isChecked() ? 1 : 0;
-        params.qcow2_version      = checkQcow2Version2->isChecked() ? 2 : 0;
     } else
         params.vhd_blocksize = (ui->comboBoxBlockSize->currentIndex() == 0) ? HDD_VHD_BLOCK_LARGE : HDD_VHD_BLOCK_SMALL;
     params.vhd_parent    = vhdParentUtf8.isEmpty() ? nullptr : vhdParentUtf8.constData();
