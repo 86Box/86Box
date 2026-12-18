@@ -2766,6 +2766,177 @@ cmd_inttrace(int argc, char **argv)
                       "read [<from> [<max>]] | counts");
 }
 
+/* ---- I/O log ---- */
+
+/* Every port access the guest makes to the ports asked for (iolog on), with
+   its emulated time: the order POST and a mode set program the chip in.
+   io.c's outb()/outw()/outl() and inb()/inw()/inl() record the access once
+   dispatch is done, so the value read and whether any handler took it are
+   known; outw()/outl() log once with the access's real size, not once per
+   byte of their fallback. All of them run on the CPU thread, as the
+   automation commands do, so the ring needs no lock. Memory-mapped registers
+   (MMIO windows, PCI BARs) don't go through io.c and aren't logged. Logging
+   charges no cycles and touches no device state, so a run with the log on
+   behaves the same as one with it off. */
+#define IOLOG_RING        65536 /* records kept; a power of two */
+#define IOLOG_READ_MAX    1024  /* records an iolog read returns by default */
+#define IOLOG_RECSIZE     24    /* bytes of a record on the wire */
+
+#define IOLOG_F_READ      0x01
+#define IOLOG_F_UNCLAIMED 0x02 /* no handler took the access */
+#define IOLOG_F_SMM       0x04
+
+typedef struct {
+    uint32_t seq; /* record number, from 0 at iolog on or clear */
+    uint64_t tsc; /* CPU cycles since iolog on or clear */
+    uint16_t port;
+    uint8_t  size;  /* 1, 2, 4 */
+    uint8_t  flags; /* IOLOG_F_* */
+    uint32_t val;
+    uint16_t seg_cs;
+    uint16_t eip; /* low 16 bits of EIP */
+} iolog_rec_t;
+
+int                 automation_io_on;
+int                 automation_io_reads;
+uint8_t             automation_io_ports[8192]; /* bitmap of the ports logged */
+static iolog_rec_t *iolog_ring;
+static uint32_t     iolog_next;
+static uint64_t     iolog_tsc0;
+
+static void
+iolog_clear(void)
+{
+    iolog_next = 0;
+    iolog_tsc0 = (uint64_t) tsc;
+}
+
+void
+automation_io_log(uint16_t port, int size, uint32_t val, int write, int found)
+{
+    iolog_rec_t *r = &iolog_ring[iolog_next & (IOLOG_RING - 1)];
+
+    r->seq    = iolog_next;
+    r->tsc    = (uint64_t) tsc - iolog_tsc0;
+    r->port   = port;
+    r->size   = size;
+    r->flags  = (write ? 0 : IOLOG_F_READ) | (found ? 0 : IOLOG_F_UNCLAIMED) | (in_smm ? IOLOG_F_SMM : 0);
+    r->val    = val;
+    r->seg_cs = CS;
+    r->eip    = cpu_state.pc & 0xffff;
+    iolog_next++;
+}
+
+/* One record, little-endian, as the doc lays it out. */
+static void
+sb_iolog_rec(strbuf_t *sb, const iolog_rec_t *r)
+{
+    sb_le(sb, r->seq, 4);
+    sb_le(sb, r->tsc, 8);
+    sb_le(sb, r->port, 2);
+    sb_le(sb, r->size, 1);
+    sb_le(sb, r->flags, 1);
+    sb_le(sb, r->val, 4);
+    sb_le(sb, r->seg_cs, 2);
+    sb_le(sb, r->eip, 2);
+}
+
+/* One port or port range argument ("3c4", "3c4-3c5"), in hex. */
+static int
+iolog_parse_port(const char *arg, uint32_t *from, uint32_t *to)
+{
+    char         *end;
+    unsigned long f = strtoul(arg, &end, 16);
+    unsigned long t = f;
+
+    if (end == arg)
+        return 0;
+    if (*end == '-') {
+        char *end2;
+
+        t = strtoul(end + 1, &end2, 16);
+        if ((end2 == end + 1) || *end2)
+            return 0;
+    } else if (*end)
+        return 0;
+    if ((f > 0xffff) || (t > 0xffff) || (f > t))
+        return 0;
+    *from = f;
+    *to   = t;
+    return 1;
+}
+
+/* iolog on [<port>|<from>-<to>]... [reads] | off | clear | read [<from> [<max>]] */
+static void
+cmd_iolog(int argc, char **argv)
+{
+    if (!strcmp(argv[1], "on")) {
+        uint8_t ports[8192] = { 0 };
+        int     reads       = 0;
+        int     any         = 0;
+
+        for (int a = 2; a < argc; a++) {
+            uint32_t from, to;
+
+            if (!strcasecmp(argv[a], "reads")) {
+                reads = 1;
+                continue;
+            }
+            if (!iolog_parse_port(argv[a], &from, &to)) {
+                respond_error("usage: iolog on [<port>|<from>-<to>]... [reads]; ports in hex (3c4 3c4-3c5)");
+                return;
+            }
+            for (uint32_t p = from; p <= to; p++)
+                ports[p >> 3] |= 1 << (p & 7);
+            any = 1;
+        }
+        if (!any)
+            memset(ports, 0xff, sizeof(ports)); /* no ports: all of them */
+        if (!iolog_ring)
+            iolog_ring = calloc(IOLOG_RING, sizeof(iolog_rec_t));
+        if (!iolog_ring) {
+            respond_error("out of memory");
+            return;
+        }
+        memcpy(automation_io_ports, ports, sizeof(ports));
+        automation_io_reads = reads;
+        iolog_clear();
+        automation_io_on = 1;
+        resp.len         = 0;
+        sb_printf(&resp, "{\"ok\":true,\"reads\":%s,\"recsize\":%d,\"ms\":%llu,\"held\":%s}",
+                  reads ? "true" : "false", IOLOG_RECSIZE, (unsigned long long) emu_ms, is_held() ? "true" : "false");
+    } else if (!strcmp(argv[1], "off")) {
+        automation_io_on    = 0;
+        automation_io_reads = 0;
+        respond_ok_time();
+    } else if (!strcmp(argv[1], "clear")) {
+        iolog_clear();
+        respond_ok_time();
+    } else if (!iolog_ring) {
+        respond_error("iolog: the log was never turned on");
+    } else if (!strcmp(argv[1], "read")) {
+        /* Records from number from (or the oldest still kept) on, at most
+           max, oldest first. */
+        uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+        uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : IOLOG_READ_MAX;
+        uint32_t first = (iolog_next > IOLOG_RING) ? (iolog_next - IOLOG_RING) : 0;
+        uint32_t start = (from < first) ? first : from;
+        uint32_t n     = (start < iolog_next) ? (iolog_next - start) : 0;
+
+        if (n > max)
+            n = max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"reads\":%s,\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,"
+                         "\"lost\":%u,\"recsize\":%d,\"data\":\"",
+                  automation_io_on ? "true" : "false", automation_io_reads ? "true" : "false", iolog_next, first,
+                  start, n, (start > from) ? (start - from) : 0, IOLOG_RECSIZE);
+        for (uint32_t k = 0; k < n; k++)
+            sb_iolog_rec(&resp, &iolog_ring[(start + k) & (IOLOG_RING - 1)]);
+        sb_printf(&resp, "\"}");
+    } else
+        respond_error("usage: iolog on [<port>|<from>-<to>]... [reads] | off | clear | read [<from> [<max>]]");
+}
+
 static void
 handle_request(char *line)
 {
@@ -3111,6 +3282,8 @@ handle_request(char *line)
         free(buf);
     } else if (!strcmp(argv[0], "inttrace") && (argc >= 2)) {
         cmd_inttrace(argc, argv);
+    } else if (!strcmp(argv[0], "iolog") && (argc >= 2)) {
+        cmd_iolog(argc, argv);
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);

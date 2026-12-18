@@ -73,6 +73,15 @@ extern uint8_t automation_int_traced[32];
 extern void    automation_int_enter(uint8_t vector);
 extern void    automation_int_fault(void);
 extern void    automation_int_check(void);
+/* I/O log (iolog command): io.c's outb()/outw()/outl() and inb()/inw()/inl()
+   call automation_io_log() for every access to a port logged, once dispatch
+   is done, on the CPU thread. Reads are logged only when asked for. */
+extern int     automation_io_on;
+extern int     automation_io_reads;
+extern uint8_t automation_io_ports[8192]; /* bitmap of the ports logged */
+#    define automation_io_logged(port)      (automation_io_on && (automation_io_ports[(port) >> 3] & (1 << ((port) & 7))))
+#    define automation_io_read_logged(port) (automation_io_reads && automation_io_logged(port))
+extern void automation_io_log(uint16_t port, int size, uint32_t val, int write, int found);
 #else
 #    define automation_init()
 #    define automation_close()
@@ -88,6 +97,9 @@ extern void    automation_int_check(void);
 #    define automation_int_enter(vector)
 #    define automation_int_fault()
 #    define automation_int_check()
+#    define automation_io_logged(port)      0
+#    define automation_io_read_logged(port) 0
+#    define automation_io_log(port, size, val, write, found)
 #endif
 
 #ifdef __cplusplus

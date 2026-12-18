@@ -109,6 +109,9 @@ startup), `frames` (frames rendered) and `held`.
 | `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
 | `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
 | `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
+| `iolog on [<port>\|<from>-<to>]... [reads]` | Record every port write the guest makes to the ports given, in hex (`iolog on 3c4 3d4-3d5`), replacing any log before; no ports means all 65536. With `reads`, port reads are recorded too. Reply has `reads` and `recsize`. See [I/O log](#io-log). |
+| `iolog off` / `iolog clear` | Stop logging (the records kept can still be read), or empty the log. |
+| `iolog read [<from> [<max>]]` | The records from number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `reads`, `next` (the number the next record will get), `first` (the oldest kept), `start`, `count` and `lost` (records asked for that were no longer kept). |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
 | `svgaregs` | The primary video card's own registers, read straight from the model's state (`svga_t`) with no port handler run, so without side effects (3DAh doesn't reset the attribute flip-flop, 3C9h doesn't advance the DAC): `sr`, `cr`, `gr`, `ar` as hex (256, 256, 256 and 21 bytes), `misc` (the miscellaneous output and the index/flip-flop, DAC address and state registers), `egapal` (16 bytes) and `pal` (the 256 DAC entries as RRGGBB hex). `card` is the internal name of the device that owns these registers. Fails when no SVGA card drives the primary monitor. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
@@ -229,6 +232,36 @@ The fields returned are valid in state 1. A pointer's offset is the low 16
 bits of the register in real and V86 mode, and all 32 in protected mode.
 Capturing reads the guest's memory as the call starts, through the paging
 tables if paging is on, without touching any page that isn't present.
+
+## I/O log
+
+`iolog on` records every port write the guest makes to the ports given, with
+its emulated time: the order POST and a mode set program the chip in —
+wake-up, unlock, MCLK, memory test, relock, then CRTC, sequencer and DAC per
+mode. With `reads`, port reads are recorded too. The access is recorded once
+its dispatch is done, so the value read and whether any handler took it are
+known; a word or doubleword access is one record of that size, not one per
+byte. All of io.c's `outb()`/`outw()`/`outl()`/`inb()`/`inw()`/`inl()` run on
+the CPU thread, as the automation commands do, so the log needs no lock.
+Memory-mapped registers — an S3 MMIO window, PCI BAR registers, 8514
+registers written through MMIO — don't go through io.c and aren't recorded.
+Logging charges no cycles and touches no device state, so a run with the log
+on behaves the same as one with it off (see [Determinism notes](#determinism-notes)).
+
+The last 65536 records are kept. Read them with `iolog read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` (24) bytes, little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | record number, from 0 at `iolog on` or `clear` |
+| 4 | 8 | CPU cycles since `iolog on` or `clear`, from the CPU's timestamp counter |
+| 12 | 2 | port |
+| 14 | 1 | access size: 1, 2 or 4 |
+| 15 | 1 | flags: bit 0 read (0 = write), bit 1 unclaimed (no handler took the access), bit 2 in SMM |
+| 16 | 4 | value written, or read |
+| 20 | 2 | CS of the instruction that made the access |
+| 22 | 2 | low 16 bits of its EIP |
 
 ## Serial ports
 

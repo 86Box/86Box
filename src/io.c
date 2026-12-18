@@ -24,6 +24,7 @@
 #include <stdatomic.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/automation.h>
 #include <86box/io.h>
 #include <86box/device.h>
 #include <86box/timer.h>
@@ -496,6 +497,8 @@ inb_slow(uint16_t port)
 #endif
 
     io_cycle = 0;
+    if (automation_io_read_logged(port))
+        automation_io_log(port, 1, ret, 0, found);
     io_log("[%04X:%08X] (%i, %i, %04i) in b(%04X) = %02X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -531,6 +534,8 @@ inb(uint16_t port)
         if (p && p->fast_in && !p->next) {
             ret      = p->inb(port, p->priv);
             io_cycle = 0;
+            if (automation_io_read_logged(port))
+                automation_io_log(port, 1, ret, 0, 1);
             return ret;
         }
     }
@@ -598,6 +603,8 @@ outb(uint16_t port, uint8_t val)
     }
 
     io_cycle = 0;
+    if (automation_io_logged(port))
+        automation_io_log(port, 1, val, 1, found);
     io_log("[%04X:%08X] (%i, %i, %04i) outb(%04X, %02X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -695,6 +702,8 @@ inw(uint16_t port)
     }
 
     io_cycle = 0;
+    if (automation_io_read_logged(port))
+        automation_io_log(port, 2, ret, 0, found);
     io_log("[%04X:%08X] (%i, %i, %04i) in w(%04X) = %04X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -779,6 +788,8 @@ outw(uint16_t port, uint16_t val)
     }
 
     io_cycle = 0;
+    if (automation_io_logged(port))
+        automation_io_log(port, 2, val, 1, found);
     io_log("[%04X:%08X] (%i, %i, %04i) outw(%04X, %04X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -903,6 +914,8 @@ inl(uint16_t port)
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 
     io_cycle = 0;
+    if (automation_io_read_logged(port))
+        automation_io_log(port, 4, ret, 0, found);
     io_log("[%04X:%08X] (%i, %i, %04i) in l(%04X) = %08X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -1004,6 +1017,8 @@ outl(uint16_t port, uint32_t val)
     }
 
     io_cycle = 0;
+    if (automation_io_logged(port))
+        automation_io_log(port, 4, val, 1, found);
     io_log("[%04X:%08X] (%i, %i, %04i) outl(%04X, %08X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
