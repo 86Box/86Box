@@ -312,36 +312,46 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
         mwmask &= awmask;
         ewmask &= awmask;
 
-        int preload     = dst_sft > src_sft;
-        int src_do_sft  = 15 - src_sft;
-        int dst_do_sft  = (preload ? 31 : 15) - dst_sft;
-        uint16_t nw     = (uint16_t) (((width + (15 - dst_sft)) + 15) >> 4);
+        /* Bit c of the run starts dst_sft bits below the top of the first destination
+           word and src_sft bits below the top of the first source word, so destination
+           word k reads the source at bit (dst_sft - src_sft) + 16k: one word, or two
+           when that does not fall on a word boundary. The index is negative for the
+           first word when dst_sft < src_sft; that names the word before src_adr,
+           whose bits the first-word mask keeps off the destination. */
+        int inc  = (mode & 0x0100) ? 1 : 0;
+        int from = (int) dst_sft - (int) src_sft;
+        uint16_t nw = (uint16_t) (((width + (15 - dst_sft)) + 15) >> 4);
 
         for (uint32_t y = 0; y < height; y++) {
-            uint16_t src_cadr = src_adr;
             uint16_t dst_cadr = dst_adr;
             uint16_t cmask    = swmask;
             uint16_t nw1      = nw;
-            uint32_t srcs     = 0;
-
-            if (preload) {
-                srcs = (uint32_t) (mind_gcp_read16(src_base + src_cadr) << src_do_sft);
-
-                if (mode & 0x0100)
-                    src_cadr += 2;
-            }
 
             do {
+                int      bit;
+                int      word;
+                uint32_t pair;
                 uint16_t src;
                 uint16_t dst;
                 uint16_t res;
 
-                srcs = (srcs << 16) |
-                       (uint32_t) (mind_gcp_read16(src_base + src_cadr) << src_do_sft);
+                if (inc) {
+                    bit  = from + 16 * (int) (nw - nw1);
+                    word = (bit - (bit & 15)) / 16;
+                    pair = ((uint32_t) mind_gcp_read16(src_base + (uint16_t) (src_adr + 2 * word)) << 16) |
+                           mind_gcp_read16(src_base + (uint16_t) (src_adr + 2 * word + 2));
+                    src = (uint16_t) ((pair << (bit & 15)) >> 16);
+                } else {
+                    /* A source that does not increment is one word repeated:
+                       its first bit starts the run and the pattern turns
+                       with the shift, whatever the source shift says. */
+                    uint16_t pat = mind_gcp_read16(src_base + src_adr);
 
-                src = (uint16_t) ((srcs >> dst_do_sft) & rmask);
-                dst = mind_gcp_read16(dst_base + dst_cadr);
-                res = blend(src, dst);
+                    src = (uint16_t) ((((uint32_t) pat << 16) | pat) >> (15 - dst_sft));
+                }
+                src &= rmask;
+                dst  = mind_gcp_read16(dst_base + dst_cadr);
+                res  = blend(src, dst);
 
                 if (mode & 0x0040) {
                     uint16_t tmask;
@@ -374,15 +384,12 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
 
                 mind_gcp_write16(dst_base + dst_cadr, res);
 
-                if (mode & 0x0100)
-                    src_cadr += 2;
-
                 dst_cadr += 2;
                 nw1--;
                 cmask = (nw1 == 1) ? ewmask : mwmask;
             } while (nw1);
 
-            if (mode & 0x0100)
+            if (inc)
                 src_adr = (uint16_t) (src_adr + sy);
 
             dst_adr = (uint16_t) (dst_adr + dy);
