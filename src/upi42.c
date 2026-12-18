@@ -290,7 +290,7 @@ upi42_op_MOV_STS_A(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 static int
 upi42_op_MOVP_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->a = upi42->rom[(upi42->pc & 0xff00) | upi42->a];
+    upi42->a = upi42->rom[((upi42->pc & 0xff00) | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 1;
 }
@@ -298,7 +298,7 @@ upi42_op_MOVP_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 static int
 upi42_op_MOVP3_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->a = upi42->rom[0x300 | upi42->a];
+    upi42->a = upi42->rom[(0x300 | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 1;
 }
@@ -821,11 +821,11 @@ upi42_op_CALL_imm(upi42_t *upi42, uint32_t fetchdat)
 static int
 upi42_op_RET(upi42_t *upi42, uint32_t fetchdat)
 {
-    /* Pop frame off the stack. */
-    uint8_t sp     = (upi42->psw & 0x07) << 1;
-    uint8_t frame1 = upi42->ram[8 + --sp];
-    uint8_t frame0 = upi42->ram[8 + --sp];
-    upi42->psw     = (upi42->psw & 0xf8) | (sp >> 1);
+    /* Pop frame off the stack, wrapping around the 8-level stack. */
+    uint8_t sp     = (uint8_t) ((((upi42->psw & 0x07) << 1) - 2) & 0x0f);
+    uint8_t frame0 = upi42->ram[8 + sp];
+    uint8_t frame1 = upi42->ram[8 + sp + 1];
+    upi42->psw     = (uint8_t) ((upi42->psw & 0xf8) | (sp >> 1));
 
     /* Load new program counter. */
     upi42->pc = ((frame1 & 0x0f) << 8) | frame0;
@@ -1333,7 +1333,7 @@ main(int argc, char **argv)
     int  val, go_until = -1;
     while (1) {
         /* Output status. */
-        upi42_log("PC=%04X I=%02X(%02X)  A=%02X", upi42->pc, upi42->rom[upi42->pc], upi42->rom[upi42->pc + 1], upi42->a);
+        upi42_log("PC=%04X I=%02X(%02X)  A=%02X", upi42->pc, upi42->rom[upi42->pc & upi42->rommask], upi42->rom[(upi42->pc + 1) & upi42->rommask], upi42->a);
         for (val = 0; val < 8; val++)
             upi42_log(" R%d=%02X", val, UPI42_REG(upi42, val, ));
         upi42_log("  T=%02X PSW=%02X TF=%d I=%d TCNTI=%d", upi42->t, upi42->psw, upi42->tf, upi42->i, upi42->tcnti);
