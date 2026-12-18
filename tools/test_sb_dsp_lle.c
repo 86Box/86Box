@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause
  * Standalone firmware integration test, no guest or emulator stubs.
  * cc -Isrc/sound tools/test_sb_dsp_lle.c src/sound/ct1741.c
- *    src/sound/ct1351.c src/sound/mcs51/mcs51.c -o test_sb_dsp_lle
+ *    src/sound/ct1351.c src/sound/ct1748.c src/sound/mcs51/mcs51.c -o test_sb_dsp_lle
  * Usage: test_sb_dsp_lle decrypted-ROM major minor
  */
 #ifdef NDEBUG

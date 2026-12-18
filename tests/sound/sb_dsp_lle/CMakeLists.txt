@@ -8,6 +8,7 @@ get_filename_component(SB_DSP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE
 add_library(sb_dsp_mcu_test_core STATIC
     "${SB_DSP_ROOT}/src/sound/mcs51/mcs51.c"
     "${SB_DSP_ROOT}/src/sound/ct1351.c"
+    "${SB_DSP_ROOT}/src/sound/ct1748.c"
     "${SB_DSP_ROOT}/src/sound/ct1741.c")
 target_include_directories(sb_dsp_mcu_test_core PUBLIC "${SB_DSP_ROOT}/src/sound")
 target_compile_features(sb_dsp_mcu_test_core PUBLIC c_std_11)
@@ -15,6 +16,10 @@ target_compile_features(sb_dsp_mcu_test_core PUBLIC c_std_11)
 add_executable(mcs51_core_tests "${SB_DSP_ROOT}/tools/test_mcs51.c")
 target_link_libraries(mcs51_core_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME mcs51_core COMMAND mcs51_core_tests)
+
+add_executable(ct1748_tests ct1748_test.c)
+target_link_libraries(ct1748_tests PRIVATE sb_dsp_mcu_test_core)
+add_test(NAME ct1748_memory COMMAND ct1748_tests)
 
 add_executable(sb_dsp_firmware_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_lle.c")
 target_link_libraries(sb_dsp_firmware_tests PRIVATE sb_dsp_mcu_test_core)
@@ -24,6 +29,11 @@ function(add_sb_firmware_test name file major minor)
         add_test(NAME "sb_dsp_${name}" COMMAND sb_dsp_firmware_tests
             "${SB_DSP_FIRMWARE_DIR}/${file}" "${major}" "${minor}")
         set_tests_properties("sb_dsp_${name}" PROPERTIES TIMEOUT 15)
+        if(major EQUAL 4 AND NOT minor EQUAL 16)
+            add_test(NAME "ct1748_dsp_${name}" COMMAND ct1748_tests
+                "${SB_DSP_FIRMWARE_DIR}/${file}" "${major}" "${minor}")
+            set_tests_properties("ct1748_dsp_${name}" PROPERTIES TIMEOUT 15)
+        endif()
     endif()
 endfunction()
 add_sb_firmware_test(202 sbv202.bin 2 2)

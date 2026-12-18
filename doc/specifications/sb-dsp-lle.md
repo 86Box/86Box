@@ -97,7 +97,7 @@ cmake --build build/lle-tests
 ctest --test-dir build/lle-tests --output-on-failure
 ```
 
-Without ROMs, only the MCU instruction/Timer 2 test runs. Each supplied ROM
+Without ROMs, the MCU instruction/Timer 2 and CT1748 memory trace tests run. Each supplied ROM
 adds reset/version, identification, IRQ, direct DAC, PCM, three ADPCM modes,
 ADC DMA, DMA identification, MIDI TX/RX and warm-reset checks. Classic
 firmware additionally checks auto-init/pause/resume; 3.02 checks stereo ADC.
@@ -105,6 +105,12 @@ SB16 checks signed stereo/FIFO playback and capture, auto-init capture with
 pause/resume, independent IRQ8/IRQ16 acknowledgement, simultaneous 8/16-bit
 playback/capture in both directions, and the firmware MPU UART connection.
 Assertions remain active in Release builds. No ROM is embedded in a test.
+
+For DSP 4.04 through 4.13, a second test replays CT3990 CSP memory traces
+through the original MCU firmware. It checks the 2048-byte window, 32-bit
+write commits, address sharing and reset retention, and rejects an upload
+that would require execution of the unimplemented signal processor. See
+[`ct1748.md`](../hardware/ct1748.md) for the physical evidence and limits.
 
 The Qt availability state transitions can run without a window:
 
@@ -129,8 +135,9 @@ checked separately. These private VM scripts and ROMs are not in the PR.
 
 ## Remaining scope
 
-This remains experimental. ASP/CSP is separate hardware and its
-communication is unimplemented. PnP resource changes during an active
+This remains experimental. The ASP/CSP host memory window and version
+register are connected; the separate signal processor, mailbox protocol
+and audio algorithms remain unimplemented. PnP resource changes during an active
 transfer and long-running DOS/Windows driver compatibility still need
 validation. Passing these tests does not establish compatibility with every
 game, driver or analog mixer configuration. Original ROM bugs are retained;

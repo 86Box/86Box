@@ -1,0 +1,229 @@
+/* SPDX-License-Identifier: BSD-3-Clause
+ * Replay CT3990 measurements directly and through unmodified DSP firmware.
+ */
+#ifdef NDEBUG
+#    undef NDEBUG
+#endif
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ct1741.h"
+#include "ct1748.h"
+#include "fixtures/ct3990-csp.h"
+
+typedef struct bus_t {
+    ct1748_t *csp;
+    ct1741_t *dsp;
+} bus_t;
+
+static void
+send(bus_t *b, uint8_t data)
+{
+    int timeout = 20000;
+    while ((ct1741_host_read(b->dsp, 0x0c) & 0x80) && --timeout)
+        ct1741_run(b->dsp, 1);
+    assert(timeout);
+    ct1741_host_write(b->dsp, 0x0c, data);
+    ct1741_run(b->dsp, 400);
+}
+
+static uint8_t
+receive(bus_t *b)
+{
+    int timeout = 20000;
+    while (!(ct1741_host_read(b->dsp, 0x0e) & 0x80) && --timeout)
+        ct1741_run(b->dsp, 1);
+    assert(timeout);
+    return ct1741_host_read(b->dsp, 0x0a);
+}
+
+static void
+reset(bus_t *b)
+{
+    ct1741_host_write(b->dsp, 6, 1);
+    ct1741_run(b->dsp, 10);
+    ct1741_host_write(b->dsp, 6, 0);
+    assert(receive(b) == 0xaa);
+}
+
+static uint8_t
+read_reg(bus_t *b, uint8_t addr)
+{
+    if (!b->dsp)
+        return ct1748_read(b->csp, addr);
+    send(b, 0x0f);
+    send(b, addr);
+    return receive(b);
+}
+
+static void
+write_reg(bus_t *b, uint8_t addr, uint8_t data)
+{
+    if (!b->dsp) {
+        ct1748_write(b->csp, addr, data);
+        return;
+    }
+    send(b, 0x0e);
+    send(b, addr);
+    send(b, data);
+}
+
+static void
+mode(bus_t *b, uint8_t value)
+{
+    if (!b->dsp) {
+        ct1748_write(b->csp, 0x82, value);
+        return;
+    }
+    send(b, 4);
+    send(b, value);
+}
+
+static void
+write_ram(bus_t *b, const uint8_t *data, unsigned length)
+{
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    for (unsigned i = 0; i < length; i++)
+        write_reg(b, 0x83, data[i]);
+}
+
+static void
+read_ram(bus_t *b, uint8_t *data, unsigned length)
+{
+    mode(b, 0xfc);
+    mode(b, 0xf9);
+    for (unsigned i = 0; i < length; i++)
+        data[i] = read_reg(b, 0x83);
+}
+
+static void
+replay(bus_t *b)
+{
+    uint8_t pattern[2048], got[4096];
+    mode(b, 0);
+    assert(read_reg(b, 0x82) == 0x10);
+    mode(b, 0xc0);
+    assert(read_reg(b, 0x82) == 0x10);
+    for (unsigned test = 0; test < 2; test++) {
+        for (unsigned i = 0; i < sizeof(pattern); i++)
+            pattern[i] = (i * 37) ^ (i >> 3) ^ (test ? 0xa5 : 0x5a);
+        write_ram(b, pattern, sizeof(pattern));
+        read_ram(b, got, sizeof(got));
+        assert(!memcmp(pattern, got, sizeof(pattern)));
+        assert(!memcmp(pattern, got + 2048, sizeof(pattern)));
+    }
+    for (unsigned m = 0; m < sizeof(read_traces) / sizeof(read_traces[0]); m++) {
+        mode(b, 0xfc);
+        mode(b, read_traces[m].mode);
+        for (unsigned i = 0; i < sizeof(read_traces[m].data); i++)
+            assert(read_reg(b, 0x83) == read_traces[m].data[i]);
+    }
+    for (unsigned m = 0; m < sizeof(write_traces) / sizeof(write_traces[0]); m++) {
+        write_ram(b, pattern, sizeof(pattern));
+        mode(b, 0xfc);
+        mode(b, write_traces[m].mode);
+        for (unsigned i = 0; i < 16; i++)
+            write_reg(b, 0x83, 0x30 + i);
+        read_ram(b, got, 20);
+        assert(!memcmp(got, write_traces[m].data, 20));
+    }
+    for (unsigned n = 0; n < sizeof(partial_traces) / sizeof(partial_traces[0]); n++) {
+        write_ram(b, pattern, 16);
+        mode(b, 0xfc);
+        mode(b, 0xfa);
+        for (unsigned i = 0; i < partial_traces[n].writes; i++)
+            write_reg(b, 0x83, 0x50 + i);
+        read_ram(b, got, 16);
+        assert(!memcmp(got, partial_traces[n].data, 16));
+    }
+    for (unsigned m = 0; m < sizeof(upload_write_traces) / sizeof(upload_write_traces[0]); m++) {
+        write_ram(b, pattern, sizeof(pattern));
+        mode(b, 0xfc);
+        mode(b, upload_write_traces[m].mode);
+        for (unsigned i = 0; i < 16; i++)
+            write_reg(b, 0x83, 0x30 + i);
+        read_ram(b, got, 16);
+        assert(!memcmp(got, upload_write_traces[m].data, 16));
+    }
+    for (unsigned n = 0; n < sizeof(transition_traces) / sizeof(transition_traces[0]); n++) {
+        write_ram(b, pattern, 16);
+        mode(b, 0xfc);
+        mode(b, 0xfa);
+        for (unsigned i = 0; i < 3; i++)
+            write_reg(b, 0x83, 0x50 + i);
+        mode(b, 0xf9);
+        for (unsigned i = 0; i < transition_traces[n].reads; i++)
+            assert(read_reg(b, 0x83) == transition_traces[n].read_data[i]);
+        mode(b, 0xfa);
+        for (unsigned i = 0; i < 3; i++)
+            write_reg(b, 0x83, 0x60 + i);
+        read_ram(b, got, 16);
+        assert(!memcmp(got, transition_traces[n].memory, 16));
+    }
+    write_ram(b, pattern, 16);
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    for (unsigned i = 0; i < 3; i++)
+        write_reg(b, 0x83, 0x50 + i);
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    write_reg(b, 0x83, 0x60);
+    read_ram(b, got, 16);
+    assert(!memcmp(got, reset_partial_trace, 16));
+    write_ram(b, pattern, sizeof(pattern));
+    if (b->dsp)
+        reset(b);
+    read_ram(b, got, sizeof(pattern));
+    assert(!memcmp(pattern, got, sizeof(pattern)));
+    mode(b, 0xfc);
+    mode(b, 0);
+    /* Unsupported signal processing must not acknowledge a successful load. */
+    assert(read_reg(b, 0x80) == 0xff);
+    assert(read_reg(b, 0x81) == 0xff);
+}
+
+int
+main(int argc, char **argv)
+{
+    bus_t b = { 0 };
+    assert(argc == 1 || argc == 4);
+    if (argc == 1) {
+        b.csp = ct1748_create();
+        assert(b.csp);
+    } else {
+        uint8_t rom[8192];
+        FILE   *f = fopen(argv[1], "rb");
+        assert(f && fread(rom, 1, sizeof(rom), f) == sizeof(rom));
+        assert(fgetc(f) == EOF);
+        fclose(f);
+        b.dsp = ct1741_create(rom, NULL);
+        assert(b.dsp);
+        reset(&b);
+        send(&b, 0xe1);
+        assert(receive(&b) == atoi(argv[2]));
+        assert(receive(&b) == atoi(argv[3]));
+        assert(read_reg(&b, 0x82) == 0xff);
+        ct1741_set_csp_enabled(b.dsp, 1);
+    }
+    replay(&b);
+    if (b.dsp) {
+        send(&b, 1);
+        assert(receive(&b) == 0);
+        send(&b, 7); /* Four code bytes + checksum + program ID. */
+        send(&b, 0);
+        for (unsigned i = 0; i < 6; i++)
+            send(&b, 0);
+        assert(receive(&b) == 0xff); /* No simulated CSP execution. */
+        send(&b, 0);
+        send(&b, 0);
+        ct1741_set_csp_enabled(b.dsp, 0);
+        assert(read_reg(&b, 0x82) == 0xff);
+        ct1741_destroy(b.dsp);
+    }
+    ct1748_destroy(b.csp);
+    puts("PASS: CT3990 memory traces, 32-bit commits, mode transitions, 2 KiB wrap, reset retention, absent/unsupported CSP");
+    return 0;
+}

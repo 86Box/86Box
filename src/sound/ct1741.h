@@ -11,6 +11,7 @@ typedef struct ct1741_t ct1741_t;
 ct1741_t *ct1741_create(const uint8_t *rom, const sb_dsp_callbacks_t *cb);
 void      ct1741_destroy(ct1741_t *dsp);
 void      ct1741_reset(ct1741_t *dsp);
+void      ct1741_set_csp_enabled(ct1741_t *dsp, int enabled);
 int       ct1741_run(ct1741_t *dsp, int cycles);
 uint8_t   ct1741_host_read(ct1741_t *dsp, uint8_t port);
 void      ct1741_host_write(ct1741_t *dsp, uint8_t port, uint8_t data);

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ct1741.h"
+#include "ct1748.h"
 #include "mcs51/mcs51.h"
 #include "sb_dsp_uart.h"
 
@@ -19,6 +20,8 @@
 
 struct ct1741_t {
     mcs51_t           *cpu;
+    ct1748_t          *csp;
+    int                csp_enabled;
     sb_dsp_callbacks_t cb;
     uint8_t            rom[0x2000];
     uint8_t            data_in, data_out, in_byte, out_byte;
@@ -143,6 +146,11 @@ xdata_read(void *priv, uint16_t addr)
         case 0x1f:
             d->raw_dma_ready = 0;
             return d->raw_dma_byte;
+        case 0x80:
+        case 0x81:
+        case 0x82:
+        case 0x83:
+            return d->csp_enabled ? ct1748_read(d->csp, addr & 0xff) : 0xff;
         default:
             return 0xff;
     }
@@ -152,6 +160,11 @@ static void
 xdata_write(void *priv, uint16_t addr, uint8_t data)
 {
     ct1741_t *d = priv;
+    if ((addr & 0xfc) == 0x80) {
+        if (d->csp_enabled)
+            ct1748_write(d->csp, addr & 0xff, data);
+        return;
+    }
     switch (addr & 0xff) {
         case 0x00:
             d->data_out = 1;
@@ -538,7 +551,10 @@ ct1741_create(const uint8_t *rom, const sb_dsp_callbacks_t *cb)
         .read_code = code_read, .read_xdata = xdata_read, .write_xdata = xdata_write, .read_port = port_read, .write_port = port_write, .tick_cycle = cycle_tick, .serial_tx = serial_tx, .priv = d
     };
     d->cpu = mcs51_create_8052(&cpu_cb);
-    if (!d->cpu) {
+    d->csp = ct1748_create();
+    if (!d->cpu || !d->csp) {
+        mcs51_destroy(d->cpu);
+        ct1748_destroy(d->csp);
         free(d);
         return NULL;
     }
@@ -551,8 +567,15 @@ ct1741_destroy(ct1741_t *d)
 {
     if (d) {
         mcs51_destroy(d->cpu);
+        ct1748_destroy(d->csp);
         free(d);
     }
+}
+
+void
+ct1741_set_csp_enabled(ct1741_t *d, int enabled)
+{
+    d->csp_enabled = !!enabled;
 }
 
 int

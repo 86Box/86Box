@@ -94,6 +94,8 @@ lle_sync(sb_dsp_lle_t *l)
     const uint128_t now = timer_get_now_u64();
     if (l->syncing || now < l->last_time)
         return;
+    if (l->chip)
+        ct1741_set_csp_enabled(l->chip, !l->dsp->asp_disabled && l->dsp->sb_type != SBAWE64_DSP_416);
     const uint128_t elapsed = now - l->last_time + l->fraction;
     const uint64_t  cycle   = TIMER_USEC / (l->classic ? 1 : 2);
     l->last_time            = now;
