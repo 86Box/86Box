@@ -87,7 +87,7 @@ extern int v2_needs_full(v2_chip_t *c);
 /* Registers whose values come from the sample arithmetic. */
 extern int v2_reg_computed(uint32_t addr);
 /* Copies the audio state of src to dst; dst keeps its host, interrupt and
-   timer state and its light mode. */
+   timer state, its codec reply word and its light mode. */
 extern void v2_copy_state(v2_chip_t *dst, const v2_chip_t *src);
 /* Value a read of an undecoded address returns (the last one on the bus). */
 extern void v2_set_last_bus(v2_chip_t *c, uint32_t v);
