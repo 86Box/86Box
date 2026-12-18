@@ -677,8 +677,12 @@ mind_render(mindset_vid_t *vid)
        1bpp bitmap the BIOS composes 80-column text in (0xD200h, 640 wide by
        200 lines, doubled into the two fields), which the bitmap path below
        draws. The character generator itself is selected by 0100h, the
-       double-width bit. */
-    if ((vid->dispctrl & 0x5100) == 0x5100) {
+       double-width bit, together with the 0400h pixel order the BIOS's
+       40-column entry (C500h) carries. The native double-buffered bitmaps
+       show their second frame buffer with 5000h set too (D300h for the
+       four-colour 320-pixel mode), so 0100h alone would send every other
+       frame of a page-flipping program to this path. */
+    if ((vid->dispctrl & 0x5700) == 0x5500) {
         const uint8_t *font = vid->vram + 0x2000;
 
         for (int row = 0; row < 25; row++) {
