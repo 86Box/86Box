@@ -246,6 +246,7 @@ vga_standalone_init(const device_t *info)
     video_inform_card(&vga->svga.timing, &timing_vga, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     vga_init(info, vga, 0);
+    vga->svga.ibm_vga = 1;
 
     io_sethandler(0x03a0, 0x0040, vga_in, NULL, NULL, vga_out, NULL, NULL, vga);
 
@@ -272,6 +273,7 @@ ps1vga_init(const device_t *info)
         video_inform_card(&vga->svga.timing, &timing_ps1_svga_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     vga_init(info, vga, 1);
+    vga->svga.ibm_vga = 1;
 
     io_sethandler(0x03a0, 0x0040, vga_in, NULL, NULL, vga_out, NULL, NULL, vga);
 
