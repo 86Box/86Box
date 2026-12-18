@@ -2521,15 +2521,58 @@ const device_t p2bae_device = {
     .config        = p2bae_config
 };
 
-int
-machine_at_p2bae_init(const machine_t *model)
+/* Retail ASUS P3B-1394 shares the Sony OEM P2B-AE's chipset and layout. */
+static const device_config_t p3b1394_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "p3b1394",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AwardBIOS v4.51PG - ASUS P3B-1394 Revision 2004 Beta 001",
+                .internal_name = "p3b1394",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p3b1394/2004001.bin", "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t p3b1394_device = {
+    .name          = "ASUS P3B-1394",
+    .internal_name = "p3b1394",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = p3b1394_config
+};
+
+static int
+machine_at_p2bae_p3b1394_init(const machine_t *model, int sony_oem)
 {
     int         ret;
     int         romby_bios;
     uint8_t     enable_hwm;
     const char *fn;
     const char *bios_choice;
-    nvr_t      *sony_nvr;
+    nvr_t      *board_nvr;
 
     if (!device_available(model->device))
         return 0;
@@ -2539,7 +2582,7 @@ machine_at_p2bae_init(const machine_t *model)
     romby_bios  = !strcmp(bios_choice, "p2bae_romby");
     fn          = device_get_bios_file(machine_get_device(machine), bios_choice, 0);
     ret         = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    enable_hwm  = machine_get_config_int("enable_hwm");
+    enable_hwm  = sony_oem ? machine_get_config_int("enable_hwm") : 1;
     device_context_restore();
 
     if (bios_only || !ret)
@@ -2561,14 +2604,15 @@ machine_at_p2bae_init(const machine_t *model)
     device_add(&i440bx_device);
     device_add(&piix4e_device);
 
-    /* Sony's BIOS and the optional ROM.by-patched BIOS need distinct CMOS
-       defaults on a brand-new VM. Never overwrite existing CMOS settings. */
-    sony_nvr = device_get_priv(&nvr_at_device);
-    if ((sony_nvr != NULL) && sony_nvr->is_new) {
-        const char *default_nvr = romby_bios
-            ? "roms/machines/p2bae/default_romby.nvr"
-            : "roms/machines/p2bae/default.nvr";
-        (void) nvr_load_default(sony_nvr, default_nvr);
+    /* Seed CMOS with the matching BIOS defaults only for a new VM.
+       Preserve existing CMOS for both retail ASUS and Sony OEM machines. */
+    board_nvr = device_get_priv(&nvr_at_device);
+    if ((board_nvr != NULL) && board_nvr->is_new) {
+        const char *default_nvr = sony_oem
+            ? (romby_bios ? "roms/machines/p2bae/default_romby.nvr"
+                          : "roms/machines/p2bae/default.nvr")
+            : "roms/machines/p3b1394/default.nvr";
+        (void) nvr_load_default(board_nvr, default_nvr);
     }
 
     /* W83977EF Super I/O, 2-Mbit BIOS flash, and two SDRAM DIMM sockets.
@@ -2588,6 +2632,18 @@ machine_at_p2bae_init(const machine_t *model)
         device_add(machine_get_snd_device(machine));
 
     return ret;
+}
+
+int
+machine_at_p2bae_init(const machine_t *model)
+{
+    return machine_at_p2bae_p3b1394_init(model, 1);
+}
+
+int
+machine_at_p3b1394_init(const machine_t *model)
+{
+    return machine_at_p2bae_p3b1394_init(model, 0);
 }
 
 static const device_config_t p3bf_config[] = {
