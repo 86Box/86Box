@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:55+0000\n"
+"PO-Revision-Date: 2026-12-19 17:56+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5896,7 +5896,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (фіксований IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr "Швидкість шпинделя 1.2 МБ"
+msgstr "Швидкість шпинделя 1,2 МБ"
 
 msgid "Single Speed"
 msgstr "Одинарна швидкість"
@@ -5908,10 +5908,10 @@ msgid "Drive Position 0 Type"
 msgstr "Тип диску на позіції 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Без диску / інший (720 КБ, 8 дюймів)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360 КБ або 1.2 МБ"
 
 msgid "Drive Position 1 Type"
 msgstr ""
