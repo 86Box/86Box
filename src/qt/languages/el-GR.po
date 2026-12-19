@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:13+0000\n"
+"PO-Revision-Date: 2026-12-19 17:19+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -2766,13 +2766,13 @@ msgid "Download file"
 msgstr "Λήψη αρχείου"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Οθόνη κύριου παραθύρου"
 
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Μη κύριες οθόνες"
 
 msgid "Open screenshots &folder…"
 msgstr "Άνοιγμα &φακέλου στιγμιότυπων…"
@@ -3021,7 +3021,7 @@ msgid "MIDI Input Device"
 msgstr "Συσκευή Εισαγωγής MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Εξομοίωση καθυστέρησης καλωδίου MIDI"
 
 msgid "BIOS file"
 msgstr "Αρχείο BIOS"
@@ -3519,31 +3519,31 @@ msgid "EMS 2 Memory Size"
 msgstr "Μέγεθος μνήμης EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Διεύθυνση έναρξης εύρους 1 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Μέγεθος εύρους 1 (KB, 0 = κανένα)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Διεύθυνση έναρξης εύρους 2 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Μέγεθος εύρους 2 (KB, 0 = κανένα)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Γρήγορη λειτουργία EMS (16-bit EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Ανενεργό (8-bit)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Ενεργό (16-bit)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Λειτουργία Διπλής Σελίδας"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Διεύθυνση Έναρξης Συμβατικής Μνήμης"
 
 msgid "Memory used for Base 640K"
 msgstr ""
