@@ -1408,7 +1408,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr "Γέφυρα PC Card:"
+msgstr "Γέφυρα Κάρτας PC:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
@@ -1428,10 +1428,10 @@ msgid "Socket %1: %2"
 msgstr "Socket %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "Κάρτες PC"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "Κάρτα PC &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
 msgstr ""
