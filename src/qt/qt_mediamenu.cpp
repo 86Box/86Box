@@ -237,6 +237,9 @@ floppySiblingRotation(const QString &mountedPath)
     QList<SiblingDisk>  siblings;
     siblings.reserve(candidates.size());
     for (const QFileInfo &entry : candidates) {
+        if (!entry.exists() || !entry.isFile())
+            continue;
+
         const QString    entryName = entry.fileName();
         const QByteArray nameUtf8  = entryName.toUtf8();
         const bool       matches   = currentIsFloppy
@@ -286,13 +289,17 @@ floppySiblingRotation(const QString &mountedPath)
     if (currentIndex < 0)
         return result;
 
-    const int prevIndex = (currentIndex == 0) ? (count - 1) : (currentIndex - 1);
-    const int nextIndex = (currentIndex + 1 == count) ? 0 : (currentIndex + 1);
+    const int       prevIndex = (currentIndex == 0) ? (count - 1) : (currentIndex - 1);
+    const int       nextIndex = (currentIndex + 1 == count) ? 0 : (currentIndex + 1);
+    const QFileInfo prevInfo(siblings[prevIndex].info.absoluteFilePath());
+    const QFileInfo nextInfo(siblings[nextIndex].info.absoluteFilePath());
+    if (!prevInfo.exists() || !prevInfo.isFile() || !nextInfo.exists() || !nextInfo.isFile())
+        return result;
 
-    result.prevPath = siblings[prevIndex].info.absoluteFilePath();
-    result.prevName = siblings[prevIndex].info.fileName();
-    result.nextPath = siblings[nextIndex].info.absoluteFilePath();
-    result.nextName = siblings[nextIndex].info.fileName();
+    result.prevPath = prevInfo.absoluteFilePath();
+    result.prevName = prevInfo.fileName();
+    result.nextPath = nextInfo.absoluteFilePath();
+    result.nextName = nextInfo.fileName();
     return result;
 }
 
@@ -1087,8 +1094,14 @@ MediaMenu::floppyRotate(int i, int delta)
 
     const FloppyRotation rotation = floppySiblingRotation(QString::fromUtf8(drives[i].image_path));
     const QString       &target   = (delta < 0) ? rotation.prevPath : rotation.nextPath;
-    if (!target.isEmpty())
-        floppyMount(i, target, rotation.writeProtected);
+    if (!target.isEmpty()) {
+        const QFileInfo targetInfo(target);
+        if (targetInfo.exists() && targetInfo.isFile()) {
+            floppyMount(i, target, rotation.writeProtected);
+            return;
+        }
+    }
+    floppyUpdateRotation(i);
 }
 
 void
@@ -1145,7 +1158,7 @@ MediaMenu::floppyUpdateMenu(int i)
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     exportMenu->setEnabled(!name.isEmpty() && !drv->folder_image);
-    if (name.isEmpty() && floppyPrevActions.contains(i) && floppyNextActions.contains(i)) {
+    if (floppyPrevActions.contains(i) && floppyNextActions.contains(i)) {
         floppyPrevActions[i]->setEnabled(false);
         floppyPrevActions[i]->setText(tr("&Previous disk"));
         floppyNextActions[i]->setEnabled(false);
