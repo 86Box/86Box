@@ -6178,9 +6178,6 @@ msgstr "[MATE Local] NEC ウィンドウアクセラレータボードA2 (PC-982
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
 
-msgid "OPN timer flag compatibility"
-msgstr "OPN タイマーフラグの互換性"
-
 msgid "TFTP folder:"
 msgstr ""
 

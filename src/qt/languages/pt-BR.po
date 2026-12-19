@@ -6264,9 +6264,6 @@ msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-I
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Janela de endereços B3 VRAM (SW1-1, SW1-2)"
 
-msgid "OPN timer flag compatibility"
-msgstr "Compatibilidade com a flag de timer OPN"
-
 msgid "TFTP folder:"
 msgstr "Pasta TFTP:"
 

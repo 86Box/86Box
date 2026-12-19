@@ -151,6 +151,7 @@ static mouse_t tablet_devices[] = {
     { &tablet_internal_device           },
     { &mouse_mtouch_device              },
     { &mouse_cga_lightpen_device        },
+    { &mouse_ega_lightpen_device        },
     { &mouse_elo_device                 },
     { &mouse_ibm7690_touch_device       },
     { &mouse_pxl_380_device             },

@@ -45,9 +45,6 @@ pc98_opn_t *pc98_opn_create(pc98_opn_type_t type, uint32_t            clock,
 void        pc98_opn_destroy(pc98_opn_t *chip);
 void        pc98_opn_reset(pc98_opn_t *chip);
 
-/* Optional timer flag workaround, retained across chip resets. */
-void        pc98_opn_set_timer_compat(pc98_opn_t *chip, int enabled);
-
 /* Register file: chip-relative offsets 0-1 on OPN, 0-3 on OPNA,
  * and 0-7 on YMF297 (OPN 0-3, OPL 4-7). */
 uint8_t pc98_opn_read(pc98_opn_t *chip, uint32_t addr);

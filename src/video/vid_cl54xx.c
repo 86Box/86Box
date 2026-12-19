@@ -3811,6 +3811,20 @@ gd54xx_aperture2_enabled(gd54xx_t *gd54xx)
     return 1;
 }
 
+static int
+gd54xx_linear_is_mmio(const gd54xx_t *gd54xx, uint32_t addr)
+{
+    const svga_t *svga = &gd54xx->svga;
+
+    /* With SR17[6] set, the 256-byte MMIO window sits at the top of the
+       linear aperture (offset 3FFF00h-3FFFFFh in a 4 MB aperture), not at the
+       end of installed VRAM. */
+    return ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR) &&
+            (gd54xx->linear_mask >= 0xff) &&
+            (addr >= (gd54xx->linear_mask - 0xff)));
+}
+
 static uint8_t
 gd54xx_readb_linear(uint32_t addr, void *priv)
 {
@@ -3824,11 +3838,8 @@ gd54xx_readb_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_read_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR))
-            return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
-    }
+    if (gd54xx_linear_is_mmio(gd54xx, addr))
+        return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
 
     /*
        Do mem sys dest reads here if the blitter is neither paused,
@@ -3872,11 +3883,9 @@ gd54xx_readw_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readw_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
-            return temp;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
+        return temp;
     }
 
     /*
@@ -3921,11 +3930,9 @@ gd54xx_readl_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readl_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
-            return temp;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
+        return temp;
     }
 
     /*
@@ -4088,12 +4095,9 @@ gd54xx_writeb_linear(uint32_t addr, uint8_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*
@@ -4143,12 +4147,9 @@ gd54xx_writew_linear(uint32_t addr, uint16_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*
@@ -4222,12 +4223,9 @@ gd54xx_writel_linear(uint32_t addr, uint32_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*

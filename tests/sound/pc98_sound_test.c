@@ -64,7 +64,7 @@ device_get_config_int(const char *name)
         return config_switches;
     if (!strcmp(name, "foot16") || !strcmp(name, "center_left") || !strcmp(name, "center_right"))
         return 100;
-    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom") || !strcmp(name, "timer_compat"))
+    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
         return 0;
     return 4; /* Sound BIOS disabled. */
 }
