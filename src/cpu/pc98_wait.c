@@ -68,7 +68,8 @@ static int
 cpu_pc98_486_bus_active(void)
 {
     if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name ||
-        (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9801bx4") &&
+        (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9821an") &&
+         strcmp(machines[machine].internal_name, "pc9801bx4") &&
          strcmp(machines[machine].internal_name, "pc9821xe10") && strcmp(machines[machine].internal_name, "pc9801da")))
         return 0;
     return TIMER_USEC > 0;
