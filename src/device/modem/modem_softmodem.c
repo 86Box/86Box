@@ -1726,7 +1726,7 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     modem_line_tone_init(&sm->line_tone, sm->region, SM_LINE_RATE);
     sm->law = sm_region_law(sm->region);
 
-#ifdef ENABLE_MODEM_LOG
+#if defined(ENABLE_MODEM_LOG) && defined(ENABLE_MODEM_DEBUG)
     verbose = softmodem_do_log ? 1 : 0;
 #endif
     memset(&cbs, 0, sizeof(cbs));

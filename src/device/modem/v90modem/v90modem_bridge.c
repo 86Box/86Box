@@ -11,6 +11,8 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,6 +32,60 @@ static bool                    g_engine_inited;
 static bool                    g_call_active;
 static bool                    g_connected;
 
+int g_v90m_verbose = 0;
+
+int
+v90m_stderr_fprintf(FILE *fp, const char *fmt, ...)
+{
+    va_list ap;
+    int     ret;
+
+    if (fp == stderr && !g_v90m_verbose)
+        return 0;
+    va_start(ap, fmt);
+    ret = vfprintf(fp, fmt, ap);
+    va_end(ap);
+    return ret;
+}
+
+int
+v90m_stderr_vfprintf(FILE *fp, const char *fmt, va_list ap)
+{
+    if (fp == stderr && !g_v90m_verbose)
+        return 0;
+    return vfprintf(fp, fmt, ap);
+}
+
+int
+v90m_stderr_fputc(int c, FILE *fp)
+{
+    if (fp == stderr && !g_v90m_verbose)
+        return c;
+    return fputc(c, fp);
+}
+
+int
+v90m_stderr_fputs(const char *s, FILE *fp)
+{
+    if (fp == stderr && !g_v90m_verbose)
+        return 0;
+    return fputs(s, fp);
+}
+
+int
+v90m_stdout_printf(const char *fmt, ...)
+{
+    va_list ap;
+    int     ret;
+
+    if (!g_v90m_verbose)
+        return 0;
+    va_start(ap, fmt);
+    ret = vprintf(fmt, ap);
+    va_end(ap);
+    return ret;
+}
+
 void
 v90m_init(const v90m_callbacks_t *cbs, int verbose)
 {
@@ -44,12 +100,14 @@ v90m_init(const v90m_callbacks_t *cbs, int verbose)
     g_call_active = false;
     memset(&g_report, 0, sizeof(g_report));
 
+    g_v90m_verbose = verbose ? 1 : 0;
+
     if (!g_engine_inited) {
-        me_set_verbose(verbose);
+        me_set_verbose(g_v90m_verbose);
         me_init();
         g_engine_inited = true;
     } else {
-        me_set_verbose(verbose);
+        me_set_verbose(g_v90m_verbose);
     }
 }
 

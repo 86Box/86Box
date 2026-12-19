@@ -207,11 +207,17 @@ near_echo_t *near_echo_init(int lag, int taps, int solve_every)
 
 int near_echo_set_threaded(near_echo_t *s, int on)
 {
+#ifdef V90MODEM_EMBEDDED
+    (void) s;
+    (void) on;
+    return 0;
+#else
     if (s == NULL  ||  s->threaded  ||  !on)
         return s ? s->threaded : 0;
     if (pthread_create(&s->worker, NULL, worker_main, s) == 0)
         s->threaded = 1;
     return s->threaded;
+#endif
 }
 
 void near_echo_free(near_echo_t *s)

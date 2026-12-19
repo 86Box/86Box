@@ -169,10 +169,12 @@ target_compile_definitions(v90modem PRIVATE
     bitstream_flush=spandsp_bitstream_flush
 )
 
+set_source_files_properties(v90modem_bridge.c PROPERTIES COMPILE_DEFINITIONS V90M_BRIDGE_IMPL)
+
 if(MSVC)
-    target_compile_options(v90modem PRIVATE /W0 /fp:precise)
+    target_compile_options(v90modem PRIVATE /W0 /fp:precise "/FI${CMAKE_CURRENT_SOURCE_DIR}/v90m_embed.h")
 else()
-    target_compile_options(v90modem PRIVATE -w -Wno-error -ffp-contract=off)
+    target_compile_options(v90modem PRIVATE -w -Wno-error -ffp-contract=off -include "${CMAKE_CURRENT_SOURCE_DIR}/v90m_embed.h")
     # Match upstream v90modem makefile: SpanDSP is built unoptimized except
     # v34rx.c (at -O2 without FP contraction) for bit-exact V.34/V.90 behavior.
     set_source_files_properties(${V90MODEM_SPANDSP_SRCS} PROPERTIES COMPILE_OPTIONS "-O0;-ffp-contract=off")

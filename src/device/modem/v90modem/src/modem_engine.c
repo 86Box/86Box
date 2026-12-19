@@ -10216,6 +10216,9 @@ static void v90_cp_live_process_request(void)
             }
             pthread_mutex_unlock(&g_state_mtx);
         } else if (snapshot && expected_compatibility && cpt_accept_sample >= 0
+#ifdef V90MODEM_EMBEDDED
+                   && me_verbose_enabled()
+#endif
                    && (post_cpt_attempt == 1
                        || (post_cpt_attempt % 2) == 0)) {
             vpcm_cp_diag_t repeated_cpt_diag;
@@ -10376,6 +10379,13 @@ static void v90_cp_live_worker_start(void)
     pthread_mutex_init(&g_v90_cp_live_mtx, NULL);
     pthread_cond_init(&g_v90_cp_live_cond, NULL);
     g_v90_cp_live_shutdown = false;
+#ifdef V90MODEM_EMBEDDED
+    /* Run synchronously inline between emulated audio blocks: no background
+       thread and no wall-clock sleep polling. */
+    g_v90_cp_live_thread_started = false;
+    g_v90_cp_live_inline = true;
+    g_me_replay_sync = true;
+#else
     if (pthread_create(&g_v90_cp_live_thread,
                        NULL,
                        v90_cp_live_worker,
@@ -10390,6 +10400,7 @@ static void v90_cp_live_worker_start(void)
                 "[ME] WARNING: unable to start strict V.90 CP worker; "
                 "serving it between frames when synced\n");
     }
+#endif
 }
 
 static void v90_cp_live_worker_stop(void)
@@ -17981,9 +17992,18 @@ void me_on_sip_connected(void)
  * "carrier loss discards queues"). */
 static void me_call_end_rings(void)
 {
+    int left = dring_used(&upstream_ring);
+
+#ifdef V90MODEM_EMBEDDED
+    /* Under media clock trace_now_ms() does not advance during hangup; drain
+       once synchronously and never sleep. */
+    if (left > 0) {
+        me_drain_rx_to_dte();
+        left = dring_used(&upstream_ring);
+    }
+#else
     int64_t start = (int64_t)trace_now_ms();
     int64_t last_progress = start;
-    int left = dring_used(&upstream_ring);
 
     while (left > 0) {
         int64_t now;
@@ -17998,6 +18018,7 @@ static void me_call_end_rings(void)
             break;
         usleep(5000);
     }
+#endif
     if (left > 0)
         ME_LOG("[ME] call ended with %d received octets the DTE did not take; discarded\n",
                left);
@@ -18744,11 +18765,16 @@ void me_replay_wait_workers(void)
 static void v90_p3_ja_worker_start(void)
 {
     g_v90_p3_ja_shutdown = false;
+#ifdef V90MODEM_EMBEDDED
+    /* Scan synchronously inline on the emulated audio clock. */
+    g_v90_p3_ja_thread_started = false;
+#else
     if (pthread_create(&g_v90_p3_ja_thread, NULL, v90_p3_ja_worker, NULL) == 0)
         g_v90_p3_ja_thread_started = true;
     else
         fprintf(stderr, "[ME] WARNING: unable to start V.90 Ja scan worker; "
                         "scanning inline\n");
+#endif
 }
 
 static void v90_p3_ja_worker_stop(void)
@@ -26098,7 +26124,10 @@ static uint64_t me_mono_ns(void)
     if (freq.QuadPart == 0)
         QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&now);
-    return freq.QuadPart ? (uint64_t) ((now.QuadPart * 1000000000ULL) / (uint64_t) freq.QuadPart) : 0;
+    if (!freq.QuadPart)
+        return 0;
+    return (uint64_t) (now.QuadPart / freq.QuadPart) * 1000000000ULL
+           + ((uint64_t) (now.QuadPart % freq.QuadPart) * 1000000000ULL) / (uint64_t) freq.QuadPart;
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -26262,33 +26291,64 @@ static void me_relay_tx(uint8_t *codewords, int count)
 
 void me_rx_g711(const uint8_t *codewords, int count)
 {
+#ifdef V90MODEM_EMBEDDED
+    bool perf = me_verbose_enabled();
+    uint64_t t0 = perf ? me_mono_ns() : 0;
+    me_media_perf_token_t token = {0, ME_IDLE};
+    if (perf)
+        token = me_media_perf_begin();
+#else
     uint64_t t0 = me_mono_ns();
     me_media_perf_token_t token = me_media_perf_begin();
+#endif
     memset(g_cb_prof_ns, 0, sizeof g_cb_prof_ns);
     if (codewords && count > 0)
         lm_feed_g711(LM_RX, codewords, count, g_law == ME_LAW_ALAW);
     if (me_relay_wanted()) {
         if (!me_relay_rx(codewords, count))
             me_hangup();
+#ifdef V90MODEM_EMBEDDED
+        if (perf)
+            me_media_timing_note("rx", t0, codewords ? count : 0, token);
+#else
         me_media_timing_note("rx", t0, codewords ? count : 0, token);
+#endif
         return;
     }
     me_rx_g711_impl(codewords, count);
     if (count > 0)
         me_link_publish_tick(count);
+#ifdef V90MODEM_EMBEDDED
+    if (perf)
+        me_media_timing_note("rx", t0, codewords ? count : 0, token);
+#else
     me_media_timing_note("rx", t0, codewords ? count : 0, token);
+#endif
 }
 
 int me_tx_g711(uint8_t *codewords, int count)
 {
+#ifdef V90MODEM_EMBEDDED
+    bool perf = me_verbose_enabled();
+    uint64_t t0 = perf ? me_mono_ns() : 0;
+    me_media_perf_token_t token = {0, ME_IDLE};
+    if (perf)
+        token = me_media_perf_begin();
+#else
     uint64_t t0 = me_mono_ns();
     me_media_perf_token_t token = me_media_perf_begin();
+#endif
     int n;
 
     if (me_relay_wanted()  &&  codewords  &&  count > 0) {
         me_relay_tx(codewords, count);
         lm_feed_g711(LM_TX, codewords, count, g_law == ME_LAW_ALAW);
+#ifdef V90MODEM_EMBEDDED
+        if (perf)
+            me_media_timing_note("tx", t0, count, token);
+#else
         me_media_timing_note("tx", t0, count, token);
+#endif
         return count;
     }
     g_tx_from_g711 = true;
@@ -26296,6 +26356,11 @@ int me_tx_g711(uint8_t *codewords, int count)
     g_tx_from_g711 = false;
     if (codewords && n > 0)
         lm_feed_g711(LM_TX, codewords, n, g_law == ME_LAW_ALAW);
+#ifdef V90MODEM_EMBEDDED
+    if (perf)
+        me_media_timing_note("tx", t0, codewords && n > 0 ? n : 0, token);
+#else
     me_media_timing_note("tx", t0, codewords && n > 0 ? n : 0, token);
+#endif
     return n;
 }

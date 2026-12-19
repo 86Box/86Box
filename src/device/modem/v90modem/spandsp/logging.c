@@ -106,6 +106,10 @@ static void default_message_handler(void *user_data, int level, const char *text
 
 SPAN_DECLARE(bool) span_log_test(logging_state_t *s, int level)
 {
+#ifdef V90MODEM_EMBEDDED
+    if (!g_v90m_verbose)
+        return false;
+#endif
     if (!looks_like_valid_ptr(s))
         return false;
     /*endif*/
