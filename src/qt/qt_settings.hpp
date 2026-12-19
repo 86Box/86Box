@@ -2,6 +2,7 @@
 #define QT_SETTINGS_HPP
 
 #include "qt_pageddialog.hpp"
+#include <QHash>
 
 class SettingsMachine;
 class SettingsDisplay;
@@ -68,9 +69,11 @@ private:
 
     Settings(QWidget *parent, bool useExpansion);
     QSize aboutToShowPage(int index, int previous) override;
+    QWidget *pageWidget(int index) const;
     void placePage(int index, QWidget *page);
     void ensurePage(int index);
     void ensureAllPages();
+    void openPageDialog(int index, const QString &tab = {}, int tabIndex = -1);
     void openPorts(const QString &tab = {});
     void openRouting(int tab = -1);
 
@@ -90,7 +93,7 @@ private:
     SettingsSound              *sound;
     SettingsNetwork            *network;
     SettingsPorts              *ports;
-    QDialog                    *portsDialog = nullptr;
+    QHash<int, QDialog *>       pageDialogs;
     int                         directPage = -1;
     SettingsStorageControllers *storageControllers;
     SettingsHarddisks          *harddisks;

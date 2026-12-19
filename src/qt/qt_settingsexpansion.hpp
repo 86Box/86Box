@@ -45,6 +45,7 @@ private:
     void chooseCard(int row);
     void removeSlot(int row);
     void showSlotContextMenu(int row, const QPoint &globalPos);
+    void toggleBattery();
     bool canMoveSlot(int fromRow, int toRow) const;
     void moveSlotCard(int fromRow, int toRow);
     void editRow(int row);
@@ -76,6 +77,7 @@ private:
     QStringList unplaced;
     bool sli;
     bool missingSliSlot = false;
+    bool nvrResetPending = false;
     ExpansionPreview *preview;
     QLabel *status;
     QLabel *summary;

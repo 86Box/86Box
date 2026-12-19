@@ -297,8 +297,21 @@ Settings::showManagerProperty(const QString &target, int row)
                     resize(minimumSizeHint().expandedTo(initial));
                 });
             }
-        } else if (it->page == PAGE_PORTS) {
-            openPorts(QString::fromLatin1(tabName));
+        } else if (directPage < 0) {
+            openPageDialog(it->page, tabName ? QString::fromLatin1(tabName) : QString(),
+                           target == "NIC" ? row : -1);
+            if (!controlName.isEmpty()) {
+                if (QWidget *page = pageWidget(it->page)) {
+                    if (auto *control = page->findChild<QWidget *>(QString::fromLatin1(controlName))) {
+                        if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
+                            const auto idx = tree->model()->index(row, 0);
+                            if (idx.isValid() && !tree->isRowHidden(row, {}))
+                                tree->setCurrentIndex(idx);
+                        }
+                        control->setFocus(Qt::OtherFocusReason);
+                    }
+                }
+            }
             return;
         }
     }
@@ -323,29 +336,137 @@ Settings::showManagerProperty(const QString &target, int row)
     }
 }
 
-// One shared editor holds pending changes for both the board and drive pages.
+QWidget *
+Settings::pageWidget(int index) const
+{
+    switch (index) {
+        case PAGE_MACHINE:      return machine;
+        case PAGE_DISPLAY:      return display;
+        case PAGE_ROUTING:      return routingTabs;
+        case PAGE_INPUT:        return input;
+        case PAGE_SOUND:        return sound;
+        case PAGE_NETWORK:      return network;
+        case PAGE_PORTS:        return ports;
+        case PAGE_STORAGE:      return storageControllers;
+        case PAGE_HARDDISKS:    return harddisks;
+        case PAGE_FLOPPYCDROM:  return floppyCdrom;
+        case PAGE_REMOVABLE:    return otherRemovable;
+        case PAGE_OTHER:        return otherPeripherals;
+        case PAGE_EXPANSION:    return expansion;
+        default:                return nullptr;
+    }
+}
+
+// One shared editor holds pending changes for both the board and sub-pages.
 // Only the outer Settings dialog commits them.
+void
+Settings::openPageDialog(int index, const QString &tab, int tabIndex)
+{
+    if (index < 0 || index >= settingsPages.size())
+        return;
+
+    if (!expansionMode || directPage >= 0 || index == PAGE_EXPANSION) {
+        showPage(index);
+        QWidget *page = pageWidget(index);
+        if (index == PAGE_ROUTING && routingTabs && tabIndex >= 0 && tabIndex < routingTabs->count()) {
+            routingTabs->setCurrentIndex(tabIndex);
+        } else if (page) {
+            if (auto *tabs = page->findChild<QTabWidget *>()) {
+                if (!tab.isEmpty()) {
+                    if (auto *t = tabs->findChild<QWidget *>(tab))
+                        tabs->setCurrentWidget(t);
+                } else if (tabIndex >= 0 && tabIndex < tabs->count()) {
+                    tabs->setCurrentIndex(tabIndex);
+                }
+            }
+        }
+        return;
+    }
+
+    ensurePage(index);
+    QWidget *w = pageWidget(index);
+    if (!w)
+        return;
+
+    QDialog *dlg = pageDialogs.value(index, nullptr);
+    if (!dlg) {
+        const int stackIdx = pageStack()->indexOf(w);
+        if (stackIdx >= 0) {
+            pageStack()->removeWidget(w);
+            pageStack()->insertWidget(stackIdx, new QWidget(this));
+        }
+
+        dlg = new QDialog(this);
+        dlg->setObjectName(index == PAGE_PORTS
+                               ? QStringLiteral("expansionPortsDialog")
+                               : QStringLiteral("expansionPageDialog_%1").arg(index));
+        dlg->setWindowTitle(tr(settingsPages.at(index).name));
+        dlg->setWindowIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico")
+                                     .arg(QLatin1String(settingsPages.at(index).icon))));
+
+        auto *layout = new QVBoxLayout(dlg);
+        w->setParent(dlg);
+        layout->addWidget(w);
+        w->show();
+
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+        layout->addWidget(buttons);
+
+        const int em = fontMetrics().horizontalAdvance(QLatin1Char('M'));
+        if (index == PAGE_ROUTING) {
+            dlg->resize(QSize(960, 680).expandedTo(dlg->minimumSizeHint()));
+        } else if (index == PAGE_PORTS) {
+            dlg->resize(em * 50, dlg->minimumSizeHint().height());
+            // Let the tab layouts discard hidden Classic controls before measuring.
+            QTimer::singleShot(0, dlg, [dlg] {
+                dlg->resize(dlg->width(), dlg->minimumSizeHint().height());
+            });
+        } else {
+            const QSize preferred(em * 50, fontMetrics().height() * 25);
+            dlg->resize(preferred.expandedTo(dlg->minimumSizeHint()));
+            QTimer::singleShot(0, dlg, [dlg, preferred] {
+                dlg->resize(dlg->width(), preferred.height() > dlg->minimumSizeHint().height()
+                                              ? dlg->height()
+                                              : dlg->minimumSizeHint().height());
+            });
+        }
+
+        connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+        connect(dlg, &QDialog::finished, this, [this] {
+            if (expansion && pageStack()->currentWidget() == expansion)
+                expansion->refresh();
+        });
+        pageDialogs.insert(index, dlg);
+    }
+
+    if (index == PAGE_ROUTING && routingTabs && tabIndex >= 0 && tabIndex < routingTabs->count()) {
+        routingTabs->setCurrentIndex(tabIndex);
+    } else if (!tab.isEmpty() || tabIndex >= 0) {
+        if (auto *tabs = w->findChild<QTabWidget *>()) {
+            if (!tab.isEmpty()) {
+                if (auto *t = tabs->findChild<QWidget *>(tab))
+                    tabs->setCurrentWidget(t);
+            } else if (tabIndex >= 0 && tabIndex < tabs->count()) {
+                tabs->setCurrentIndex(tabIndex);
+            }
+        }
+    }
+
+    dlg->open();
+    dlg->raise();
+    dlg->activateWindow();
+}
+
 void
 Settings::openPorts(const QString &tab)
 {
-    ensurePage(PAGE_PORTS);
-    if (!portsDialog)
-        return;
-
-    if (!tab.isEmpty()) {
-        auto *tabs = ports->findChild<QTabWidget *>("tabWidgetPorts");
-        if (auto *page = tabs->findChild<QWidget *>(tab))
-            tabs->setCurrentWidget(page);
-    }
-    portsDialog->open();
+    openPageDialog(PAGE_PORTS, tab);
 }
 
 void
 Settings::openRouting(int tab)
 {
-    showPage(PAGE_ROUTING);
-    if (routingTabs && tab >= 0 && tab < routingTabs->count())
-        routingTabs->setCurrentIndex(tab);
+    openPageDialog(PAGE_ROUTING, {}, tab);
 }
 
 QSize
@@ -431,7 +552,7 @@ Settings::ensurePage(int index)
                     page->setSoundSettings(sound);
                 audioRouting->setVideoPreviewSource(videoRouting);
                 for (auto *page : { videoRouting, videoOutputRouting })
-                    connect(page, &SettingsInputRouting::displaySettingsRequested, this, [this] { showPage(PAGE_DISPLAY); });
+                    connect(page, &SettingsInputRouting::displaySettingsRequested, this, [this] { openPageDialog(PAGE_DISPLAY); });
                 connect(videoOutputRouting, &SettingsInputRouting::nonPrimaryMonitorsChanged, this, [](bool visible) {
                     if (main_window && !settings_only)
                         main_window->setNonPrimaryMonitorsVisible(visible);
@@ -469,7 +590,7 @@ Settings::ensurePage(int index)
                         audioOutputRouting->refreshSoundOutput();
                     });
                     connect(page, &SettingsInputRouting::sourceSettingsRequested,
-                            this, [this] { showPage(PAGE_SOUND); });
+                            this, [this] { openPageDialog(PAGE_SOUND); });
                 }
                 /* Migrate endpoints before rebinding slots to any edits made before opening Routing. */
                 if (*input_route_graph(INPUT_ROUTE_VIDEO))
@@ -515,31 +636,8 @@ Settings::ensurePage(int index)
 
         case PAGE_PORTS:
             if (ports == nullptr) {
-                if (expansionMode && directPage != PAGE_PORTS) {
-                    portsDialog = new QDialog(this);
-                    portsDialog->setObjectName("expansionPortsDialog");
-                    portsDialog->setWindowTitle(tr("Ports (COM & LPT)"));
-                    portsDialog->setWindowIcon(QIcon(":/settings/qt/icons/ports.ico"));
-                    auto *layout = new QVBoxLayout(portsDialog);
-                    ports = new SettingsPorts(portsDialog, expansionMode);
-                    layout->addWidget(ports);
-                    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-                    layout->addWidget(buttons);
-                    portsDialog->resize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 50,
-                                        portsDialog->minimumSizeHint().height());
-                    // Let the tab layouts discard hidden Classic controls before measuring.
-                    QTimer::singleShot(0, portsDialog, [this] {
-                        portsDialog->resize(portsDialog->width(), portsDialog->minimumSizeHint().height());
-                    });
-                    connect(buttons, &QDialogButtonBox::rejected, portsDialog, &QDialog::close);
-                    connect(portsDialog, &QDialog::finished, this, [this] {
-                        if (expansion && pageStack()->currentWidget() == expansion)
-                            expansion->refresh();
-                    });
-                } else {
-                    ports = new SettingsPorts(this, expansionMode);
-                    placePage(PAGE_PORTS, ports);
-                }
+                ports = new SettingsPorts(this, expansionMode);
+                placePage(PAGE_PORTS, ports);
                 connect(machine, &SettingsMachine::currentMachineChanged, ports,
                         &SettingsPorts::onCurrentMachineChanged);
                 /* A USB card gives the machine a USB bus, so a change of card
@@ -553,25 +651,18 @@ Settings::ensurePage(int index)
                         storageControllers->onCurrentMachineChanged(id);
                 });
                 connect(ports, &SettingsPorts::drivePageRequested, this, [this](SettingsPorts::DrivePage page) {
-                    if (portsDialog)
-                        portsDialog->close();
+                    if (QDialog *pd = pageDialogs.value(PAGE_PORTS, nullptr))
+                        pd->close();
                     switch (page) {
                         case SettingsPorts::DrivePage::HardDisks:
-                            showPage(PAGE_HARDDISKS);
+                            openPageDialog(PAGE_HARDDISKS);
                             break;
                         case SettingsPorts::DrivePage::Cdrom:
-                            /* Showing the page builds it; then its CD-ROM
-                               tab, since floppy drives cannot be on USB. */
-                            showPage(PAGE_FLOPPYCDROM);
-                            if (floppyCdrom != nullptr) {
-                                auto *tabs = floppyCdrom->findChild<QTabWidget *>("tabWidgetFloppyCDROM");
-                                auto *tab  = floppyCdrom->findChild<QWidget *>("tabCDROM");
-                                if ((tabs != nullptr) && (tab != nullptr))
-                                    tabs->setCurrentWidget(tab);
-                            }
+                            /* Open the CD-ROM tab, since floppy drives cannot be on USB. */
+                            openPageDialog(PAGE_FLOPPYCDROM, QStringLiteral("tabCDROM"));
                             break;
                         case SettingsPorts::DrivePage::Removable:
-                            showPage(PAGE_REMOVABLE);
+                            openPageDialog(PAGE_REMOVABLE);
                             break;
                     }
                 });

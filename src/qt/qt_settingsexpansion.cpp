@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "qt_settingsexpansion.hpp"
+#include "qt_defs.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsmachine.hpp"
 #include "qt_preferences.hpp"
@@ -63,6 +64,7 @@ extern "C" {
 #include <86box/isarom.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
+#include <86box/nvr.h>
 #include <86box/timer.h>
 #include <86box/network.h>
 #include <86box/pci.h>
@@ -392,12 +394,25 @@ static void drawComponent(QPainter &ink, const Expansion::Component &part, const
         ink.setPen(QPen(QColor("#272a30"),1));
         ink.setBrush(QColor("#373534"));
         ink.drawEllipse(center,radius,radius);
-        QLinearGradient g(box.topLeft(),box.bottomRight());
-        g.setColorAt(0,QColor("#90979b"));g.setColorAt(.5,QColor("#f3f4ea"));g.setColorAt(1,QColor("#919496"));
-        ink.setBrush(g);ink.drawEllipse(center,radius*.86,radius*.86);
-        ink.setPen(QPen(QColor("#656762"),1.1));
-        ink.drawLine(center-QPointF(radius*.24,0),center+QPointF(radius*.24,0));
-        ink.drawLine(center-QPointF(0,radius*.24),center+QPointF(0,radius*.24));
+        if (populated) {
+            QLinearGradient g(box.topLeft(),box.bottomRight());
+            g.setColorAt(0,QColor("#90979b"));g.setColorAt(.5,QColor("#f3f4ea"));g.setColorAt(1,QColor("#919496"));
+            ink.setBrush(g);ink.drawEllipse(center,radius*.86,radius*.86);
+            ink.setPen(QPen(QColor("#656762"),1.1));
+            ink.drawLine(center-QPointF(radius*.24,0),center+QPointF(radius*.24,0));
+            ink.drawLine(center-QPointF(0,radius*.24),center+QPointF(0,radius*.24));
+        } else {
+            // Empty CR2032 holder: dark cavity, negative brass contact pad, side retention clip.
+            ink.setPen(QPen(QColor("#141618"),.8));
+            ink.setBrush(QColor("#1d1f22"));
+            ink.drawEllipse(center,radius*.82,radius*.82);
+            ink.setPen(Qt::NoPen);
+            ink.setBrush(QColor("#b89c56"));
+            ink.drawEllipse(center,radius*.28,radius*.28);
+            ink.setPen(QPen(QColor("#a4aab0"),1.3));
+            ink.drawArc(QRectF(center.x()-radius*.86, center.y()-radius*.86, radius*1.72, radius*1.72),
+                        55*16, 70*16);
+        }
     } else if (part.type==Part::Chip && (part.label.contains("heatsink", Qt::CaseInsensitive) ||
                                        part.model.contains("heatsink", Qt::CaseInsensitive))) {
         ink.translate(box.topLeft());
@@ -436,6 +451,109 @@ struct Block {
 };
 }
 
+struct ChipsetIcs {
+    QString northbridge;
+    QString southbridge;
+    QString family;
+};
+
+static ChipsetIcs chipsetParts(int machineId)
+{
+    ChipsetIcs ics;
+    if (const char *cs = machine_chipset_description(machineId); cs && *cs) {
+        ics.family = QString::fromUtf8(cs);
+        const QString fl = ics.family.toLower();
+        if (fl == "none" || fl == "discrete" || fl == "proprietary")
+            ics.family.clear();
+    }
+    switch (machine_get_chipset(machineId)) {
+        case MACHINE_CHIPSET_ALI_ALADDIN_IV_PLUS:  ics.northbridge = "ALi M1531";     ics.southbridge = "ALi M1543";      break;
+        case MACHINE_CHIPSET_ALI_ALADDIN_V:        ics.northbridge = "ALi M1541";     ics.southbridge = "ALi M1543C";     break;
+        case MACHINE_CHIPSET_ALI_ALADDIN_PRO_II:   ics.northbridge = "ALi M1621";     ics.southbridge = "ALi M1543C";     break;
+        case MACHINE_CHIPSET_ALI_M1489:            ics.northbridge = "ALi M1489";     ics.southbridge = "ALi M1487";      break;
+        case MACHINE_CHIPSET_CYRIX_CX5530:         ics.northbridge = "Cyrix MediaGX"; ics.southbridge = "Cyrix CS5530";   break;
+        case MACHINE_CHIPSET_INTEL_420TX:          ics.northbridge = "Intel 82424TX"; ics.southbridge = "Intel 82378IB";  break;
+        case MACHINE_CHIPSET_INTEL_420ZX:          ics.northbridge = "Intel 82424ZX"; ics.southbridge = "Intel 82378ZB";  break;
+        case MACHINE_CHIPSET_INTEL_420EX:          ics.northbridge = "Intel 82425EX"; ics.southbridge = "Intel 82426EX";  break;
+        case MACHINE_CHIPSET_INTEL_430LX:          ics.northbridge = "Intel 82434LX"; ics.southbridge = "Intel 82378ZB";  break;
+        case MACHINE_CHIPSET_INTEL_430NX:          ics.northbridge = "Intel 82434NX"; ics.southbridge = "Intel 82378ZB";  break;
+        case MACHINE_CHIPSET_INTEL_430FX:          ics.northbridge = "Intel 82437FX"; ics.southbridge = "Intel 82371FB";  break;
+        case MACHINE_CHIPSET_INTEL_430HX:          ics.northbridge = "Intel 82439HX"; ics.southbridge = "Intel 82371SB";  break;
+        case MACHINE_CHIPSET_INTEL_430VX:          ics.northbridge = "Intel 82437VX"; ics.southbridge = "Intel 82371SB";  break;
+        case MACHINE_CHIPSET_INTEL_430TX:          ics.northbridge = "Intel 82439TX"; ics.southbridge = "Intel 82371AB";  break;
+        case MACHINE_CHIPSET_INTEL_450KX:          ics.northbridge = "Intel 82454KX"; ics.southbridge = "Intel 82378ZB";  break;
+        case MACHINE_CHIPSET_INTEL_450GX:          ics.northbridge = "Intel 82454GX"; ics.southbridge = "Intel 82378ZB";  break;
+        case MACHINE_CHIPSET_INTEL_440FX:          ics.northbridge = "Intel 82441FX"; ics.southbridge = "Intel 82371SB";  break;
+        case MACHINE_CHIPSET_INTEL_440EX:          ics.northbridge = "Intel 82443EX"; ics.southbridge = "Intel 82371EB";  break;
+        case MACHINE_CHIPSET_INTEL_440LX:          ics.northbridge = "Intel 82443LX"; ics.southbridge = "Intel 82371AB";  break;
+        case MACHINE_CHIPSET_INTEL_440BX:          ics.northbridge = "Intel 82443BX"; ics.southbridge = "Intel 82371EB";  break;
+        case MACHINE_CHIPSET_INTEL_440ZX:          ics.northbridge = "Intel 82443ZX"; ics.southbridge = "Intel 82371EB";  break;
+        case MACHINE_CHIPSET_INTEL_440GX:          ics.northbridge = "Intel 82443GX"; ics.southbridge = "Intel 82371EB";  break;
+        case MACHINE_CHIPSET_OPTI_547:             ics.northbridge = "OPTi 82C547";   ics.southbridge = "OPTi 82C822";    break;
+        case MACHINE_CHIPSET_OPTI_571:             ics.northbridge = "OPTi 82C571";   ics.southbridge = "OPTi 82C572";    break;
+        case MACHINE_CHIPSET_OPTI_597:             ics.northbridge = "OPTi 82C597";   ics.southbridge = "OPTi 82C596";    break;
+        case MACHINE_CHIPSET_OPTI_VIPER:           ics.northbridge = "OPTi 82C557";   ics.southbridge = "OPTi 82C558";    break;
+        case MACHINE_CHIPSET_SIS_496:              ics.northbridge = "SiS 85C496";    ics.southbridge = "SiS 85C497";     break;
+        case MACHINE_CHIPSET_SIS_501:              ics.northbridge = "SiS 85C501";    ics.southbridge = "SiS 85C503";     break;
+        case MACHINE_CHIPSET_SIS_5501:             ics.northbridge = "SiS 5501";      ics.southbridge = "SiS 85C503";     break;
+        case MACHINE_CHIPSET_SIS_5511:             ics.northbridge = "SiS 5511";      ics.southbridge = "SiS 5513";       break;
+        case MACHINE_CHIPSET_SIS_5571:             ics.northbridge = "SiS 5571";      ics.southbridge = "SiS 5513";       break;
+        case MACHINE_CHIPSET_SIS_5581:             ics.northbridge = "SiS 5581";      ics.southbridge = "SiS 5582";       break;
+        case MACHINE_CHIPSET_SIS_5591:             ics.northbridge = "SiS 5591";      ics.southbridge = "SiS 5595";       break;
+        case MACHINE_CHIPSET_SIS_5600:             ics.northbridge = "SiS 5600";      ics.southbridge = "SiS 5595";       break;
+        case MACHINE_CHIPSET_SIS_530:              ics.northbridge = "SiS 530";       ics.southbridge = "SiS 5595";       break;
+        case MACHINE_CHIPSET_SIS_620:              ics.northbridge = "SiS 620";       ics.southbridge = "SiS 5595";       break;
+        case MACHINE_CHIPSET_SMSC_VICTORYBX_66:    ics.northbridge = "Intel 82443BX"; ics.southbridge = "SMSC SLC90E66";  break;
+        case MACHINE_CHIPSET_UMC_UM8881:           ics.northbridge = "UMC UM8881F";   ics.southbridge = "UMC UM8886BF";   break;
+        case MACHINE_CHIPSET_UMC_UM8890BF:         ics.northbridge = "UMC UM8890BF";  ics.southbridge = "UMC UM8886AF";   break;
+        case MACHINE_CHIPSET_VIA_VT82C496G:        ics.northbridge = "VIA VT82C496G"; ics.southbridge = "VIA VT82C505";   break;
+        case MACHINE_CHIPSET_VIA_APOLLO_VPX:       ics.northbridge = "VIA VT82C585";  ics.southbridge = "VIA VT82C586B";  break;
+        case MACHINE_CHIPSET_VIA_APOLLO_VP3:       ics.northbridge = "VIA VT82C597";  ics.southbridge = "VIA VT82C586B";  break;
+        case MACHINE_CHIPSET_VIA_APOLLO_MVP3:      ics.northbridge = "VIA VT82C598";  ics.southbridge = "VIA VT82C586B";  break;
+        case MACHINE_CHIPSET_VIA_APOLLO_PRO:       ics.northbridge = "VIA VT82C691";  ics.southbridge = "VIA VT82C596A";  break;
+        case MACHINE_CHIPSET_VIA_APOLLO_PRO_133:   ics.northbridge = "VIA VT82C693A"; ics.southbridge = "VIA VT82C596B";  break;
+        case MACHINE_CHIPSET_VIA_APOLLO_PRO_133A:  ics.northbridge = "VIA VT82C694X"; ics.southbridge = "VIA VT82C686B";  break;
+        case MACHINE_CHIPSET_VLSI_SUPERCORE:       ics.northbridge = "VLSI VL82C594"; ics.southbridge = "VLSI VL82C595";  break;
+        case MACHINE_CHIPSET_VLSI_WILDCAT:         ics.northbridge = "VLSI VL82C591"; ics.southbridge = "VLSI VL82C593";  break;
+        default: break;
+    }
+    if (ics.northbridge.isEmpty() && !ics.family.isEmpty())
+        ics.northbridge = ics.family;
+    return ics;
+}
+
+static bool isEstimatedChipLabel(const QString &label)
+{
+    const QString l = label.trimmed().toLower();
+    if (l.isEmpty() || l.contains("estimated"))
+        return true;
+    if (l == "ic chip" || l == "chipset" || l == "northbridge" || l == "southbridge" ||
+        l == "system logic" || l == "integrated circuit")
+        return true;
+    if (l.endsWith(" northbridge") || l.endsWith(" southbridge")) {
+        const QString prefix = l.section(' ', 0, -2).trimmed();
+        bool hasDigit = false;
+        for (const QChar &ch : prefix)
+            if (ch.isDigit()) { hasDigit = true; break; }
+        if (!hasDigit)
+            return true;
+    }
+    return false;
+}
+
+static QString resolvedChipLabel(const Expansion::Component &part, const ChipsetIcs &ics)
+{
+    if (!isEstimatedChipLabel(part.label))
+        return part.label;
+    if (part.kind == "chipset_northbridge")
+        return !ics.northbridge.isEmpty() ? ics.northbridge : (!ics.family.isEmpty() ? ics.family : part.label);
+    if (part.kind == "chipset_southbridge")
+        return !ics.southbridge.isEmpty() ? ics.southbridge : (!ics.family.isEmpty() ? ics.family : part.label);
+    if (part.kind == "chipset_generic")
+        return !ics.family.isEmpty() ? ics.family : part.label;
+    return part.label;
+}
+
 class ExpansionPreview : public QFrame {
 public:
     explicit ExpansionPreview(QWidget *parent) : QFrame(parent)
@@ -455,6 +573,8 @@ public:
     bool mainBoard=true;
     unsigned cpuPackage=0;
     QString cpuId,cpuVendor,cpuSpeed,chipsetHint,boardStamp;
+    ChipsetIcs chipsetIcs;
+    bool batteryRemoved=false;
     QHash<QString,QString> appearances,savedAppearances;
     QPushButton *toggleSocket=nullptr;
     int primary=-1;
@@ -479,8 +599,8 @@ public:
             return tr("Slot %1").arg(layout->slotNumber(i));
         }
         const auto &part=layout->components[row-blockStart()];
-        if (part.kind=="chipset_northbridge") return tr("Northbridge");
-        if (part.kind=="chipset_southbridge") return tr("Southbridge");
+        if (part.kind=="chipset_northbridge") return !chipsetIcs.northbridge.isEmpty() ? chipsetIcs.northbridge : tr("Northbridge");
+        if (part.kind=="chipset_southbridge") return !chipsetIcs.southbridge.isEmpty() ? chipsetIcs.southbridge : tr("Southbridge");
         if (part.type==Expansion::Part::Cpu) return tr("Processor");
         return part.label;
     }
@@ -649,35 +769,69 @@ protected:
             } else if (part.kind=="riser_socket") {
                 slotArt.draw(ink,body,{},QColor(),part.model);
             } else {
-                drawComponent(ink,part,poly,palette(),boardArt,populatedRam.contains(i));
+                const bool isPopulated = part.type == Expansion::Part::Battery ? !batteryRemoved : populatedRam.contains(i);
+                drawComponent(ink,part,poly,palette(),boardArt,isPopulated);
                 if (part.type==Expansion::Part::Chip &&
                     !part.label.contains("heatsink",Qt::CaseInsensitive) &&
                     !part.model.contains("heatsink",Qt::CaseInsensitive) &&
                     body.width()>=24 && body.height()>=16) {
-                    QString silk = part.label;
-                    const QString lower = silk.trimmed().toLower();
-                    if (lower.isEmpty() || lower=="ic chip" || lower=="chipset" ||
-                        lower=="northbridge" || lower=="southbridge" || lower=="integrated circuit") {
+                    QString silk = resolvedChipLabel(part, chipsetIcs);
+                    if (isEstimatedChipLabel(silk)) {
                         const QString mLower = part.model.trimmed().toLower();
                         if (!mLower.isEmpty() && !mLower.startsWith("qfp") && !mLower.startsWith("pqfp") &&
                             !mLower.startsWith("tqfp") && !mLower.startsWith("bga") && !mLower.startsWith("dip") &&
                             !mLower.startsWith("plcc") && !mLower.startsWith("soic") && mLower!="unknown" && mLower!="ic")
                             silk = part.model.section('_',0,0);
-                        else if (part.kind=="chipset_northbridge" || part.kind=="chipset_southbridge" || part.kind=="chipset_generic")
-                            silk = chipsetHint;
                         else
                             silk.clear();
                     }
+                    silk = silk.section(" (", 0, 0).trimmed();
                     if (!silk.isEmpty()) {
+                        const QRectF inset = body.adjusted(std::max(3.0, body.width()*0.13),
+                                                           std::max(3.0, body.height()*0.13),
+                                                           -std::max(3.0, body.width()*0.13),
+                                                           -std::max(3.0, body.height()*0.13));
+                        QStringList candidates;
+                        if (silk.contains(' ')) {
+                            const QString first = silk.section(' ', 0, 0);
+                            const QString rest  = silk.section(' ', 1).trimmed();
+                            candidates << (first + '\n' + rest);
+                            if (!rest.isEmpty())
+                                candidates << rest;
+                        }
+                        candidates << silk;
+
                         ink.save();
+                        ink.setClipRect(inset);
                         QFont sf = font();
-                        sf.setPixelSize(std::clamp(int(std::min(body.width(), body.height()) * 0.22), 7, 9));
                         sf.setBold(true);
-                        ink.setFont(sf);
-                        ink.setPen(QColor(225, 230, 234, 175));
-                        const QRectF inset = body.adjusted(body.width()*0.15, body.height()*0.15,
-                                                           -body.width()*0.15, -body.height()*0.15);
-                        ink.drawText(inset, Qt::AlignCenter | Qt::TextWordWrap, silk);
+                        const int maxPx = std::clamp(int(std::min(body.width(), body.height()) * 0.22), 6, 9);
+                        QString chosen;
+                        int chosenPx = 0;
+                        for (const QString &cand : candidates) {
+                            const QStringList lines = cand.split('\n');
+                            for (int px = maxPx; px >= 6; --px) {
+                                sf.setPixelSize(px);
+                                const QFontMetricsF fm(sf);
+                                qreal maxW = 0;
+                                for (const QString &ln : lines)
+                                    maxW = std::max(maxW, fm.horizontalAdvance(ln));
+                                const qreal totalH = fm.lineSpacing() * lines.size();
+                                if (maxW <= inset.width() + 0.5 && totalH <= inset.height() + 1.0) {
+                                    chosen = cand;
+                                    chosenPx = px;
+                                    break;
+                                }
+                            }
+                            if (!chosen.isEmpty())
+                                break;
+                        }
+                        if (!chosen.isEmpty()) {
+                            sf.setPixelSize(chosenPx);
+                            ink.setFont(sf);
+                            ink.setPen(QColor(225, 230, 234, 185));
+                            ink.drawText(inset, Qt::AlignCenter, chosen);
+                        }
                         ink.restore();
                     }
                 }
@@ -1292,7 +1446,10 @@ protected:
     void contextMenuEvent(QContextMenuEvent *e) override
     {
         const int row = hit(e->pos());
-        if (row >= FirstSlot && row < blockStart() && contextMenu) {
+        const bool isSlot = row >= FirstSlot && row < blockStart();
+        const bool isBattery = layout && row >= blockStart() && (row - blockStart()) < layout->components.size() &&
+                               layout->components[row - blockStart()].type == Expansion::Part::Battery;
+        if ((isSlot || isBattery) && contextMenu) {
             if (navigate) navigate(row);
             contextMenu(row, e->globalPos());
             e->accept();
@@ -1421,6 +1578,21 @@ static Expansion::Layout schematicLayout(int machine)
     result.outline=QPolygonF(QRectF(0,0,256,216));
     result.components.append(component(Expansion::Part::Cpu,"cpu_socket",tr("Processor"),{31,21,65,65}));
     result.components.append(component(Expansion::Part::Memory,"ram_dimm",tr("System memory"),{164,19,9,142}));
+    const ChipsetIcs ics = chipsetParts(machine);
+    if (!ics.northbridge.isEmpty() && !ics.southbridge.isEmpty()) {
+        auto nb = component(Expansion::Part::Chip, "chipset_northbridge", ics.northbridge, {114, 24, 28, 28});
+        nb.package = {{"form", "bga"}};
+        auto sb = component(Expansion::Part::Chip, "chipset_southbridge", ics.southbridge, {114, 60, 28, 28});
+        sb.package = {{"form", "bga"}};
+        result.components.append(nb);
+        result.components.append(sb);
+    } else if (!ics.family.isEmpty()) {
+        auto cs = component(Expansion::Part::Chip, "chipset_generic", ics.family, {114, 40, 28, 28});
+        cs.package = {{"form", "pqfp"}};
+        result.components.append(cs);
+    }
+    if (machines[machine].type >= MACHINE_TYPE_286)
+        result.components.append(component(Expansion::Part::Battery, "coin_cell_holder", tr("CMOS battery"), {198, 24, 22, 22}));
     // Only the estimated layout may supply a position absent from the photo.
     // Controllers downstream of a fixed bridge belong to its own board.
     if (onboardPciDevice(machine,true,PCI_CARD_SCSI)<0) {
@@ -1546,7 +1718,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     auto *options=new QPushButton(settingsIcon("settings"),tr("System"),this);
     auto *menu=new QMenu(options);
     auto link=[&](QString text,QString icon,int target) {
-        menu->addAction(settingsIcon(icon),text,this,[this,target] { settings->showPage(target); });
+        menu->addAction(settingsIcon(icon),text,this,[this,target] { settings->openPageDialog(target); });
     };
     link(tr("Machine"),"machine",Settings::PAGE_MACHINE);
     link(tr("Input devices"),"input_devices",Settings::PAGE_INPUT);
@@ -1673,12 +1845,12 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     auto *sysLayout = new QVBoxLayout(systemActions);
     sysLayout->setContentsMargins(0, 4, 0, 0);
     auto *sysMachine = new QPushButton(settingsIcon("machine"), tr("Machine…"));
-    connect(sysMachine, &QPushButton::clicked, this, [this] { settings->showPage(Settings::PAGE_MACHINE); });
+    connect(sysMachine, &QPushButton::clicked, this, [this] { settings->openPageDialog(Settings::PAGE_MACHINE); });
     auto *sysDrives = new QPushButton(settingsIcon("hard_disk"), tr("Drives"));
     auto *drivesMenu = new QMenu(sysDrives);
-    drivesMenu->addAction(settingsIcon("hard_disk"), tr("Hard disks"), this, [this] { settings->showPage(Settings::PAGE_HARDDISKS); });
-    drivesMenu->addAction(settingsIcon("floppy_and_cdrom_drives"), tr("Floppy && CD-ROM drives"), this, [this] { settings->showPage(Settings::PAGE_FLOPPYCDROM); });
-    drivesMenu->addAction(settingsIcon("other_removable_devices"), tr("Other removable devices"), this, [this] { settings->showPage(Settings::PAGE_REMOVABLE); });
+    drivesMenu->addAction(settingsIcon("hard_disk"), tr("Hard disks"), this, [this] { settings->openPageDialog(Settings::PAGE_HARDDISKS); });
+    drivesMenu->addAction(settingsIcon("floppy_and_cdrom_drives"), tr("Floppy && CD-ROM drives"), this, [this] { settings->openPageDialog(Settings::PAGE_FLOPPYCDROM); });
+    drivesMenu->addAction(settingsIcon("other_removable_devices"), tr("Other removable devices"), this, [this] { settings->openPageDialog(Settings::PAGE_REMOVABLE); });
     sysDrives->setMenu(drivesMenu);
     auto *sysPorts = new QPushButton(settingsIcon("ports"), tr("Ports (COM && LPT)…"));
     connect(sysPorts, &QPushButton::clicked, this, [this] { settings->openPorts(); });
@@ -1757,6 +1929,8 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
     preview->savedAppearances=preview->appearances;
     layoutPath.clear();
     preview->socketOnly=false;
+    preview->batteryRemoved=false;
+    nvrResetPending=false;
     layoutError.clear();
     schematic=false;
     active=0;
@@ -2107,7 +2281,7 @@ bool SettingsExpansion::validateSlots()
         QMessageBox::Cancel,settings);
     auto *display=warning.addButton(tr("Display settings…"),QMessageBox::ActionRole);
     warning.exec();
-    if (warning.clickedButton()==display) settings->showPage(Settings::PAGE_DISPLAY);
+    if (warning.clickedButton()==display) settings->openPageDialog(Settings::PAGE_DISPLAY);
     return false;
 }
 
@@ -2297,7 +2471,9 @@ void SettingsExpansion::selectRow(int row)
         const auto &part=board().components.at(row-preview->blockStart());
         bool cpu=part.type==Expansion::Part::Cpu;
         bool ram=part.type==Expansion::Part::Memory;
+        const bool battery = part.type == Expansion::Part::Battery;
         noteTitle->setText(cpu ? tr("Processor") : ram ? tr("System memory") :
+            battery ? tr("CMOS battery") :
             part.kind=="pci_bridge" ? tr("PCI bridge") : part.kind=="onboard_scsi" ? tr("SCSI controller") :
             part.kind=="riser_socket" ? tr("Riser connector") :
             part.kind=="fpu_pga68" ? tr("Math coprocessor") :
@@ -2311,8 +2487,9 @@ void SettingsExpansion::selectRow(int row)
             preview->toggleSocket->setText(preview->socketOnly ? tr("Show processor") : cartridge ? tr("Show slot") : tr("Show socket"));
             preview->toggleSocket->show();
         }
-        assign->setVisible(primary || ram || b.page>=0);
-        assign->setText(cpu || ram ? tr("Change…") : tr("Settings…"));
+        assign->setVisible(primary || ram || battery || b.page>=0);
+        assign->setText(battery ? (preview->batteryRemoved ? tr("Reinstall battery") : tr("Remove battery"))
+                                : (cpu || ram ? tr("Change…") : tr("Settings…")));
 #endif
     }
     if (row>=preview->blockStart() && preview->blocks[row-preview->blockStart()].page==Settings::PAGE_EXPANSION)
@@ -2351,8 +2528,9 @@ void SettingsExpansion::refresh()
     auto *ramSpin=settings->machine->findChild<QSpinBox *>("spinBoxRAM");
     auto ram=ramSpin->text();
     preview->ramMB = ramSpin->value();
-    if (const char *cs = machine_chipset_description(id); cs && *cs) {
-        QString hint = QString::fromUtf8(cs);
+    preview->chipsetIcs = chipsetParts(id);
+    if (!preview->chipsetIcs.family.isEmpty()) {
+        QString hint = preview->chipsetIcs.family;
         hint.remove(QStringLiteral("Intel ")).remove(QStringLiteral("VIA ")).remove(QStringLiteral("SiS "));
         preview->chipsetHint = hint.section(',', 0, 0).section('/', 0, 0).trimmed();
         if (preview->chipsetHint.size() > 14)
@@ -2490,8 +2668,16 @@ void SettingsExpansion::refresh()
             help=upstreamDescription();
             page=Settings::PAGE_EXPANSION;
         } else if (part.type==Part::Battery) {
-            label=tr("CMOS battery");
-            help=tr("Clock and CMOS backup");
+            if (preview->batteryRemoved) {
+                label = tr("Removed");
+                help  = tr("Battery removed. Reinstall it to clear CMOS / NVR on save.");
+            } else if (nvrResetPending) {
+                label = tr("Reinstalled");
+                help  = tr("CMOS / NVR will be cleared on save.");
+            } else {
+                label = tr("CR2032");
+                help  = tr("Clock and CMOS backup. Remove and reinstall to clear NVR.");
+            }
         } else if (k=="rtc_cmos") {
             help=tr("Real-time clock");
         } else if (k=="ic_chip") {
@@ -2501,7 +2687,14 @@ void SettingsExpansion::refresh()
                 help=package.form.toUpper();
                 if (package.pins) help+=QStringLiteral("-%1").arg(package.pins);
             }
+        } else if (k=="chipset_northbridge" || k=="chipset_southbridge") {
+            label = resolvedChipLabel(part, preview->chipsetIcs);
+            const QString role = k=="chipset_northbridge" ? tr("Northbridge") : tr("Southbridge");
+            help = !preview->chipsetIcs.family.isEmpty()
+                       ? tr("%1 · %2").arg(preview->chipsetIcs.family, role)
+                       : role;
         } else if (k=="chipset_generic") {
+            label = resolvedChipLabel(part, preview->chipsetIcs);
             help=chipset;
         }
         blocks.append({label,help,icon,page});
@@ -2619,12 +2812,16 @@ void SettingsExpansion::editRow(int row)
             editSystem(type==Expansion::Part::Memory);
             return;
         }
+        if (type==Expansion::Part::Battery) {
+            toggleBattery();
+            return;
+        }
 #endif
         auto page=preview->blocks[row-preview->blockStart()].page;
         if (page==Settings::PAGE_EXPANSION) tabs->setCurrentIndex(layout.riser && !fixedBridgeActive() ? 1 : 0);
         else if (page==Settings::PAGE_PORTS)
             settings->openPorts(preview->blocks[row-preview->blockStart()].icon=="usb_port" ? "tabUsb" : "tabParallel");
-        else if (page>=0) settings->showPage(page);
+        else if (page>=0) settings->openPageDialog(page);
     } else if (row>=FirstSlot && layoutError.isEmpty()) chooseCard(row-FirstSlot);
 }
 void SettingsExpansion::editSystem(bool memory)
@@ -3246,8 +3443,27 @@ void SettingsExpansion::removeSlot(int row)
     }
 }
 
+void SettingsExpansion::toggleBattery()
+{
+    preview->batteryRemoved = !preview->batteryRemoved;
+    if (preview->batteryRemoved)
+        nvrResetPending = true;
+    refresh();
+}
+
 void SettingsExpansion::showSlotContextMenu(int row, const QPoint &globalPos)
 {
+    if (row >= preview->blockStart()) {
+        const int idx = row - preview->blockStart();
+        if (idx >= 0 && idx < board().components.size() &&
+            board().components[idx].type == Expansion::Part::Battery) {
+            QMenu menu(this);
+            menu.addAction(preview->batteryRemoved ? tr("Reinstall CMOS battery") : tr("Remove CMOS battery"),
+                           this, [this] { toggleBattery(); });
+            menu.exec(globalPos);
+        }
+        return;
+    }
     const int i = row - FirstSlot;
     if (i < 0 || i >= board().connectors.size())
         return;
@@ -3345,6 +3561,7 @@ void SettingsExpansion::moveSlotCard(int fromRow, int toRow)
 }
 int SettingsExpansion::changed() const
 {
+    if (nvrResetPending) return SETTINGS_REQUIRE_HARD_RESET;
     if (sli!=savedVoodooSli()) return 1;
     if (preview->appearances != preview->savedAppearances || layoutPath != savedPath || assignments.size() != savedAssignments.size())
         return 1;
@@ -3358,6 +3575,24 @@ int SettingsExpansion::changed() const
 
 void SettingsExpansion::save()
 {
+    if (nvrResetPending) {
+        nvr_close();
+        nvr_dosave = 0;
+        const int mid = settings->currentMachine();
+        char fn[512];
+        if (const char *name = machine_get_nvr_name_ex(mid); name && *name) {
+            snprintf(fn, sizeof(fn), "%s.nvr", name);
+            QFile::remove(QString::fromUtf8(nvr_path(fn)));
+        }
+        if (mid == ::machine) {
+            if (const char *cur = machine_get_nvr_name(); cur && *cur) {
+                snprintf(fn, sizeof(fn), "%s.nvr", cur);
+                QFile::remove(QString::fromUtf8(nvr_path(fn)));
+            }
+        }
+        nvrResetPending = false;
+        preview->batteryRemoved = false;
+    }
     syncDevices();
     if (sli!=savedVoodooSli()) config_set_int(voodoo_device.name,"sli",sli);
     const auto target = section();
