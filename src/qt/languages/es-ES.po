@@ -444,6 +444,18 @@ msgstr "&Imagen…"
 msgid "E&xport to 86F…"
 msgstr "E&xportar a 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Silenciar"
 
@@ -801,10 +813,16 @@ msgstr ""
 msgid "Stereo"
 msgstr ""
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr ""
 
 msgid "Audio file"
+msgstr ""
+
+msgid "Audio and video files"
 msgstr ""
 
 msgid "Network stream"
@@ -1349,10 +1367,10 @@ msgstr ""
 msgid "PCMCIA"
 msgstr ""
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
+msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 
 msgid "Network:"
@@ -1362,6 +1380,24 @@ msgid "Socket %1"
 msgstr ""
 
 msgid "Socket %1: %2"
+msgstr ""
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
 msgstr ""
 
 msgid "Other devices"
@@ -1753,6 +1789,9 @@ msgstr ""
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "Configuración de dispositivo %1"
 
@@ -1828,9 +1867,6 @@ msgstr ""
 msgid "BIOS ROM address switches"
 msgstr ""
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
 
@@ -1874,9 +1910,6 @@ msgid "Port base"
 msgstr ""
 
 msgid "Interrupt level"
-msgstr ""
-
-msgid "Sound BIOS address"
 msgstr ""
 
 msgid "20 MB (8-head)"
@@ -2438,6 +2471,12 @@ msgstr ""
 msgid "Differencing QCOW2 image (.qcow2)"
 msgstr ""
 
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+
 msgid "Large blocks (2 MB)"
 msgstr "Bloques grandes (2 MB)"
 
@@ -2591,6 +2630,18 @@ msgstr "Herramienta de tableta"
 msgid "Joystick configuration"
 msgstr "Configuración del mando"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Dispositivo"
 
@@ -2612,8 +2663,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores no prim&arios"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Abrir la ca&rpeta screenshots…"
@@ -2717,8 +2774,8 @@ msgstr "La he movido"
 msgid "I Copied It"
 msgstr "La he copiado"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor de 86Box %1"
+msgid "Monitor #%1"
+msgstr "Monitor %1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2848,6 +2905,9 @@ msgstr ""
 
 msgid "MIDI Input Device"
 msgstr "Dispositivo de entrada MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "Archivo de BIOS"
@@ -3343,6 +3403,108 @@ msgstr "Tamaño de memoria de EMS 1"
 
 msgid "EMS 2 Memory Size"
 msgstr "Tamaño de memoria de EMS 2"
+
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Enable EMS"
 msgstr "Habilitar EMS"
@@ -4136,6 +4298,9 @@ msgstr "Configuración del modo compósito CGA"
 msgid "Monitor EDID"
 msgstr "EDID del monitor"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Exportar…"
 
@@ -4296,6 +4461,15 @@ msgstr "Legal (de lado)"
 msgid "B4 (sideways)"
 msgstr "B4 (de lado)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Calidad"
 
@@ -4307,6 +4481,15 @@ msgstr "(Casi) Carta"
 
 msgid "Auto LF"
 msgstr "Avance automático de línea"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Clone del PSSJ Tandy"
@@ -5237,6 +5420,12 @@ msgstr ""
 msgid "USB controller"
 msgstr ""
 
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
+msgstr ""
+
 msgid "AGP card"
 msgstr ""
 
@@ -5408,6 +5597,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr ""
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr ""
 
@@ -5433,6 +5640,36 @@ msgid "Secondary controller DMA"
 msgstr ""
 
 msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
 msgstr ""
 
 msgid "Zero wait state"
@@ -5849,6 +6086,9 @@ msgstr ""
 msgid "EISA slot"
 msgstr ""
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr ""
 
@@ -5862,6 +6102,24 @@ msgid "Slot 4"
 msgstr ""
 
 msgid "Boot ROM"
+msgstr ""
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
@@ -6140,6 +6398,9 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
+msgid "AS99127F hardware monitor (experimental)"
+msgstr ""
+
 msgid "Generic"
 msgstr ""
 
@@ -6186,9 +6447,6 @@ msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II
 msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
-
-msgid "OPN timer flag compatibility"
 msgstr ""
 
 msgid "TFTP folder:"
@@ -6377,6 +6635,21 @@ msgstr ""
 msgid "Release All"
 msgstr ""
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr ""
 
@@ -6462,9 +6735,6 @@ msgid "Select the parent image"
 msgstr ""
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Could not change the parent image."

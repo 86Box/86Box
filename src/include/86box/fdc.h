@@ -72,6 +72,7 @@
                                                        DMA and interrupt through its host */
 #define FDC_FLAG_PNP                  0x80000000ULL /* FDC is PnP */
 #define FDC_FLAG_W83977              0x100000000ULL /* FDC is PnP */
+#define FDC_FLAG_DSR_RATE            0x200000000ULL /* Data rate is selected through the DSR */
 
 typedef struct sector_id_fields_t {
     uint8_t c;
@@ -278,8 +279,8 @@ extern uint8_t     fdc_get_diswr(fdc_t *fdc);
 extern void        fdc_set_diswr(fdc_t *fdc, uint8_t diswr);
 extern uint8_t     fdc_get_swap(fdc_t *fdc);
 extern void        fdc_set_swap(fdc_t *fdc, uint8_t swap);
-extern void        fdc_set_flags(fdc_t *fdc, int flags);
-extern void        fdc_clear_flags(fdc_t *fdc, int flags);
+extern void        fdc_set_flags(fdc_t *fdc, uint64_t flags);
+extern void        fdc_clear_flags(fdc_t *fdc, uint64_t flags);
 extern void        fdc_set_fdd_changed(fdc_t *fdc, int drive, int changed);
 extern uint8_t     fdc_get_fdd_changed(fdc_t *fdc, int drive);
 extern uint8_t     fdc_get_shadow(fdc_t *fdc);
@@ -343,7 +344,19 @@ extern const device_t fdc_at_winbond_device;
 extern const device_t fdc_at_nsc_device;
 extern const device_t fdc_at_nsc_ignore_densel_device;
 extern const device_t fdc_at_nsc_pc87310_device;
+#if 0
+extern const device_t fdc_at_nsc_sec_device;
+extern const device_t fdc_at_nsc_ter_device;
+extern const device_t fdc_at_nsc_qua_device;
+#endif
 extern const device_t fdc_at_nsc_dp8473_device;
+extern const device_t fdc_at_nsc_dp8473_sec_device;
+extern const device_t fdc_at_nsc_dp8473_ter_device;
+extern const device_t fdc_at_nsc_dp8473_qua_device;
+extern const device_t fdc_at_nsc_dp8477_device;
+extern const device_t fdc_at_nsc_dp8477_sec_device;
+extern const device_t fdc_at_nsc_dp8477_ter_device;
+extern const device_t fdc_at_nsc_dp8477_qua_device;
 extern const device_t fdc_ps2_device;
 extern const device_t fdc_ps2_mca_device;
 #endif

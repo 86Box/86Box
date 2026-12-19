@@ -450,6 +450,18 @@ msgstr "映像(&I)…"
 msgid "E&xport to 86F…"
 msgstr "匯出為 86F 格式(&X)…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "靜音(&M)"
 
@@ -809,11 +821,17 @@ msgstr "節目"
 msgid "Stereo"
 msgstr "立體聲"
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr "加入(&A)"
 
 msgid "Audio file"
 msgstr "音訊檔案"
+
+msgid "Audio and video files"
+msgstr ""
 
 msgid "Network stream"
 msgstr "網路串流"
@@ -1362,14 +1380,14 @@ msgstr "%1 無法做為 CompactFlash 映像使用。"
 msgid "PCMCIA"
 msgstr "PCMCIA"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC 卡控制器 (Cirrus Logic CL-PD6722, ISA, 埠 3E0h 至 3E1h)"
+msgid "PC Card bridge:"
+msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 "帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
 "PC 卡轉接卡。\n"
-"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux (i82365) 驅動程式可驅動。"
+"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux 驅動程式可驅動。"
 
 msgid "Network:"
 msgstr "網路:"
@@ -1379,6 +1397,24 @@ msgstr "插槽 %1"
 
 msgid "Socket %1: %2"
 msgstr "插槽 %1: %2"
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
+msgstr ""
 
 msgid "Other devices"
 msgstr "其他裝置"
@@ -1784,6 +1820,9 @@ msgstr ""
 "DVD-RAM 映像無法被建立:\n"
 "%1"
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "%1 裝置組態"
 
@@ -1859,9 +1898,6 @@ msgstr "驅動器單元 1 類型開關"
 msgid "BIOS ROM address switches"
 msgstr "BIOS ROM 位址開關"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "板載 ROM (8 KiB，需兩顆晶片)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98 滑鼠時脈)"
 
@@ -1906,9 +1942,6 @@ msgstr "埠基底位址"
 
 msgid "Interrupt level"
 msgstr "中斷層級"
-
-msgid "Sound BIOS address"
-msgstr "音訊 BIOS 位址"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 磁頭)"
@@ -2471,6 +2504,12 @@ msgstr "QCOW2 映像 (.qcow2)"
 msgid "Differencing QCOW2 image (.qcow2)"
 msgstr "差異映像 QCOW2 (.qcow2)"
 
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+
 msgid "Large blocks (2 MB)"
 msgstr "大區塊 (2 MB)"
 
@@ -2629,6 +2668,18 @@ msgstr "數位板工具(&T)"
 msgid "Joystick configuration"
 msgstr "搖桿組態"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "裝置"
 
@@ -2650,8 +2701,14 @@ msgstr "擴展匯流排裝置 (&E)…"
 msgid "Download file"
 msgstr "下載檔案"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
@@ -2761,8 +2818,8 @@ msgstr "我已移動這部機器"
 msgid "I Copied It"
 msgstr "我已複製這部機器"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box 監視器 #%1"
+msgid "Monitor #%1"
+msgstr "監視器 #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2892,6 +2949,9 @@ msgstr "USB 喇叭"
 
 msgid "MIDI Input Device"
 msgstr "MIDI 輸入裝置"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "BIOS 檔案"
@@ -3387,6 +3447,108 @@ msgstr "EMS 1 記憶體大小"
 
 msgid "EMS 2 Memory Size"
 msgstr "EMS 2 記憶體大小"
+
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Enable EMS"
 msgstr "啟用 EMS"
@@ -4184,6 +4346,9 @@ msgstr "CGA 複合視訊的設定"
 msgid "Monitor EDID"
 msgstr "監視器的 EDID"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "匯出…"
 
@@ -4341,6 +4506,15 @@ msgstr "Legal (橫向)"
 msgid "B4 (sideways)"
 msgstr "B4 (橫向)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "品質"
 
@@ -4352,6 +4526,15 @@ msgstr "近信件品質 (NLQ)"
 
 msgid "Auto LF"
 msgstr "自動送行"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ 相容品"
@@ -5338,6 +5521,12 @@ msgstr "電源管理"
 msgid "USB controller"
 msgstr "USB 控制器"
 
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
+msgstr ""
+
 msgid "AGP card"
 msgstr "AGP 卡"
 
@@ -5509,6 +5698,24 @@ msgstr "啟用時觸發系統待機 NMI"
 msgid "Plug and Play"
 msgstr "隨插即用"
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr "晶片組暫存器位址 (JP3)"
 
@@ -5535,6 +5742,36 @@ msgstr "第二控制器 DMA"
 
 msgid "Floppy controller enabled (jumper)"
 msgstr "啟用軟碟控制器 (跳線帽)"
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
+msgstr ""
 
 msgid "Zero wait state"
 msgstr "零等待狀態"
@@ -5950,6 +6187,9 @@ msgstr "B (24 點陣字)"
 msgid "EISA slot"
 msgstr "EISA 插槽"
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr "插槽 1"
 
@@ -5964,6 +6204,24 @@ msgstr "插槽 4"
 
 msgid "Boot ROM"
 msgstr "開機 ROM"
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
+msgstr ""
 
 msgid "Duplex (EEPROM)"
 msgstr "雙工模式 (EEPROM)"
@@ -6241,6 +6499,9 @@ msgstr "0% (黑)"
 msgid "Hardware Monitor"
 msgstr "硬體監測"
 
+msgid "AS99127F hardware monitor (experimental)"
+msgstr ""
+
 msgid "Generic"
 msgstr "通用"
 
@@ -6288,9 +6549,6 @@ msgstr "[MATE Local] NEC 視窗加速板 A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
-
-msgid "OPN timer flag compatibility"
-msgstr "OPN 計時器旗標相容模式"
 
 msgid "TFTP folder:"
 msgstr "TFTP 資料夾:"
@@ -6478,6 +6736,21 @@ msgstr "自動 (與機器匹配)"
 msgid "Release All"
 msgstr "釋放全部"
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr "隨插即用 (SW1)"
 
@@ -6568,9 +6841,6 @@ msgstr ""
 "%1\n"
 "\n"
 "要指定嗎？"
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "QCOW2 映像需要的父映像為 QCOW2、VHD 或原始格式。"
 
 msgid "Could not change the parent image."
 msgstr "父映像不能被變更。"

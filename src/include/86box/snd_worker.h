@@ -13,6 +13,10 @@
  *          at, and the worker renders up to that position before it
  *          applies the access. The output is the same as rendering on the
  *          emulation thread.
+ *
+ * Authors: Andreas Zdziarstek (https://github.com/gmcn42)
+ *
+ *          Copyright 2026 Andreas Zdziarstek.
  */
 #ifndef SOUND_WORKER_H
 #define SOUND_WORKER_H
@@ -25,12 +29,22 @@ typedef void (*snd_worker_render_t)(void *priv, int from, int to);
    to the device.
    Runs on the worker. */
 typedef void (*snd_worker_apply_t)(void *priv, uint32_t addr, uint8_t val);
+/* Applies an access that carries len bytes of data (snd_worker_write_data);
+   what addr and the data mean is up to the device.
+   Runs on the worker. */
+typedef void (*snd_worker_apply_data_t)(void *priv, uint32_t addr, const void *data, uint32_t len);
 
 extern snd_worker_t *snd_worker_create(void *priv, snd_worker_render_t render, snd_worker_apply_t apply);
+/* A worker that also takes accesses with data, kept in a ring of data_size
+   bytes (a power of two; one access holds at most half of it). */
+extern snd_worker_t *snd_worker_create_data(void *priv, snd_worker_render_t render, snd_worker_apply_t apply,
+                                            snd_worker_apply_data_t apply_data, uint32_t data_size);
 extern void          snd_worker_close(snd_worker_t *w);
 
 /* Render up to pos, then apply the access. */
 extern void snd_worker_write(snd_worker_t *w, int pos, uint32_t addr, uint8_t val);
+/* Render up to pos, then apply the access with its data (copied). */
+extern void snd_worker_write_data(snd_worker_t *w, int pos, uint32_t addr, const void *data, uint32_t len);
 /* Render up to pos, without waiting. */
 extern void snd_worker_advance(snd_worker_t *w, int pos);
 /* Render up to pos and wait until everything queued is done, so that the

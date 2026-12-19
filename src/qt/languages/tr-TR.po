@@ -459,6 +459,18 @@ msgstr "&Görüntü…"
 msgid "E&xport to 86F…"
 msgstr "&86F olarak kaydet…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Sessize al"
 
@@ -821,11 +833,17 @@ msgstr "Program"
 msgid "Stereo"
 msgstr "Stereo"
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr "&Ekle"
 
 msgid "Audio file"
 msgstr "Ses dosyası"
+
+msgid "Audio and video files"
+msgstr ""
 
 msgid "Network stream"
 msgstr "Ağ yayını"
@@ -1381,14 +1399,14 @@ msgstr "%1 bir CompactFlash görüntüsü olarak kullanılamıyor."
 msgid "PCMCIA"
 msgstr "PCMCIA"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC Card denetleyicisi (Cirrus Logic CL-PD6722, ISA, 3E0h-3E1h portları)"
+msgid "PC Card bridge:"
+msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 "Dizüstü bilgisayarlarda ve PC Card adaptör kartlarında bulunan, iki yuvalı "
 "ve Intel 82365SL uyumlu bir PC Card (PCMCIA) denetleyicisi.\n"
-"DOS kart ve yuva hizmetleri, Windows 95/98 ve Linux (i82365) bu "
+"DOS kart ve yuva hizmetleri, Windows 95/98 ve Linux bu "
 "denetleyiciyi algılar."
 
 msgid "Network:"
@@ -1399,6 +1417,24 @@ msgstr "Soket %1"
 
 msgid "Socket %1: %2"
 msgstr "Soket %1: %2"
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
+msgstr ""
 
 msgid "Other devices"
 msgstr "Diğer aygıtlar"
@@ -1826,6 +1862,9 @@ msgstr ""
 "DVD-RAM görüntüsü oluşturulamadı:\n"
 "%1"
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
 
@@ -1901,9 +1940,6 @@ msgstr "Birim 1 sürücü tipi anahtarları"
 msgid "BIOS ROM address switches"
 msgstr "BIOS ROM adres anahtarları"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "Kart ROM'u (8 KiB, iki çip gerekli)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98 fare hızı)"
 
@@ -1948,9 +1984,6 @@ msgstr "Port tabanı"
 
 msgid "Interrupt level"
 msgstr "Kesim seviyesi"
-
-msgid "Sound BIOS address"
-msgstr "Ses BIOS'u adresi"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-head)"
@@ -2523,6 +2556,12 @@ msgstr ""
 msgid "Differencing QCOW2 image (.qcow2)"
 msgstr ""
 
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+
 msgid "Large blocks (2 MB)"
 msgstr "Büyük bloklar (2 MB)"
 
@@ -2695,6 +2734,18 @@ msgstr "Tablet aracı"
 msgid "Joystick configuration"
 msgstr "Oyun kolu seçenekleri"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Aygıt"
 
@@ -2716,8 +2767,14 @@ msgstr "&Genişleme aygıtları…"
 msgid "Download file"
 msgstr "Dosyayı indir"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Ekran görüntüsü klasörünü aç…"
@@ -2830,8 +2887,8 @@ msgstr "Taşındı"
 msgid "I Copied It"
 msgstr "Kopyalandı"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitör #%1"
+msgid "Monitor #%1"
+msgstr "Monitör #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2961,6 +3018,9 @@ msgstr "USB Hoparlör"
 
 msgid "MIDI Input Device"
 msgstr "MIDI Giriş Aygıtı"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "BIOS dosyası"
@@ -3456,6 +3516,108 @@ msgstr "EMS 1 Bellek (RAM) Boyutu"
 
 msgid "EMS 2 Memory Size"
 msgstr "EMS 2 Bellek (RAM) Boyutu"
+
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Enable EMS"
 msgstr "EMS'yi etkinleştir"
@@ -4257,6 +4419,9 @@ msgstr "CGA kompozit modunun ayarları"
 msgid "Monitor EDID"
 msgstr "Monitörün EDID'si"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Dışa aktar…"
 
@@ -4419,6 +4584,15 @@ msgstr "Legal (yanlamasına)"
 msgid "B4 (sideways)"
 msgstr "B4 (yanlamasına)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Kalite"
 
@@ -4430,6 +4604,15 @@ msgstr "(Yakın) Letter"
 
 msgid "Auto LF"
 msgstr "Auto LF"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ Klonu"
@@ -5364,6 +5547,12 @@ msgstr ""
 msgid "USB controller"
 msgstr ""
 
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
+msgstr ""
+
 msgid "AGP card"
 msgstr ""
 
@@ -5535,6 +5724,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr ""
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr ""
 
@@ -5560,6 +5767,36 @@ msgid "Secondary controller DMA"
 msgstr ""
 
 msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
 msgstr ""
 
 msgid "Zero wait state"
@@ -5976,6 +6213,9 @@ msgstr ""
 msgid "EISA slot"
 msgstr ""
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr ""
 
@@ -5989,6 +6229,24 @@ msgid "Slot 4"
 msgstr ""
 
 msgid "Boot ROM"
+msgstr ""
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
@@ -6267,6 +6525,9 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr "Donanım İzleyici"
 
+msgid "AS99127F hardware monitor (experimental)"
+msgstr ""
+
 msgid "Generic"
 msgstr ""
 
@@ -6313,9 +6574,6 @@ msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II
 msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
-
-msgid "OPN timer flag compatibility"
 msgstr ""
 
 msgid "TFTP folder:"
@@ -6504,6 +6762,21 @@ msgstr "Otomatik (makineyle eşleşen)"
 msgid "Release All"
 msgstr ""
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr ""
 
@@ -6589,9 +6862,6 @@ msgid "Select the parent image"
 msgstr ""
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Could not change the parent image."

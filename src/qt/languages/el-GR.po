@@ -467,6 +467,18 @@ msgstr "&Εικόνα…"
 msgid "E&xport to 86F…"
 msgstr "&Εξαγωγή σε 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Σίγαση"
 
@@ -832,11 +844,17 @@ msgstr "Πρόγραμμα"
 msgid "Stereo"
 msgstr "Στερεοφωνικό"
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr "&Προσθήκη"
 
 msgid "Audio file"
 msgstr "Αρχείο ήχου"
+
+msgid "Audio and video files"
+msgstr ""
 
 msgid "Network stream"
 msgstr "Ροή δικτύου"
@@ -1389,16 +1407,16 @@ msgstr "Δεν ήταν δυνατή η χρήση του %1 ως εικόνας
 msgid "PCMCIA"
 msgstr "PCMCIA"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "Ελεγκτής PC Card (Cirrus Logic CL-PD6722, ISA, θύρες 3E0h-3E1h)"
+msgid "PC Card bridge:"
+msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 "Ένας ελεγκτής PC Card (PCMCIA), συμβατός με τον Intel 82365SL, που διαθέτει "
 "δύο υποδοχές, συναντάται σε φορητούς υπολογιστές καθώς και σε κάρτες "
 "προσαρμογέα PC Card.\n"
 "Οι υπηρεσίες καρτών και υποδοχών (card and socket services) στο DOS, καθώς "
-"και τα Windows 95/98 και το Linux (i82365), τον εντοπίζουν."
+"και τα Windows 95/98 και το Linux, τον εντοπίζουν."
 
 msgid "Network:"
 msgstr "Δίκτυο:"
@@ -1408,6 +1426,24 @@ msgstr "Socket %1"
 
 msgid "Socket %1: %2"
 msgstr "Socket %1: %2"
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
+msgstr ""
 
 msgid "Other devices"
 msgstr "Άλλες συσκευές"
@@ -1816,6 +1852,9 @@ msgstr ""
 "Δεν ήταν δυνατή η δημιουργία της εικόνας DVD-RAM:\n"
 "%1"
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "%1 Προσαρμογή Συσκευής"
 
@@ -1891,9 +1930,6 @@ msgstr "Διακόπτες τύπου μονάδας δίσκου 1"
 msgid "BIOS ROM address switches"
 msgstr "Διακόπτες διεύθυνσης BIOS ROM"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "ROM πλακέτας (8 KiB, απαιτούνται δύο τσιπ)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (ρολόι ποντικιού PC-98)"
 
@@ -1938,9 +1974,6 @@ msgstr "Βάση θύρας"
 
 msgid "Interrupt level"
 msgstr "Επίπεδο διακοπής"
-
-msgid "Sound BIOS address"
-msgstr "Διεύθυνση BIOS ήχου"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 κεφαλών)"
@@ -2514,6 +2547,12 @@ msgstr "Εικόνα QCOW2 (.qcow2)"
 msgid "Differencing QCOW2 image (.qcow2)"
 msgstr "Διαφορική εικόνα QCOW2 (.qcow2)"
 
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+
 msgid "Large blocks (2 MB)"
 msgstr "Μεγάλα blocks (2 MB)"
 
@@ -2680,6 +2719,18 @@ msgstr "Εργαλείο &Tablet"
 msgid "Joystick configuration"
 msgstr "Ρύθμιση Joystick"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Συσκευή"
 
@@ -2701,8 +2752,14 @@ msgstr "&Συσκευές διαύλου επέκτασης…"
 msgid "Download file"
 msgstr "Λήψη αρχείου"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Άνοιγμα &φακέλου στιγμιότυπων…"
@@ -2818,8 +2875,8 @@ msgstr "Μετακινήθηκε"
 msgid "I Copied It"
 msgstr "Αντιγράφηκε"
 
-msgid "86Box Monitor #%1"
-msgstr "Οθόνη 86Box #%1"
+msgid "Monitor #%1"
+msgstr "Οθόνη #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2949,6 +3006,9 @@ msgstr "Ηχείο USB"
 
 msgid "MIDI Input Device"
 msgstr "Συσκευή Εισαγωγής MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "Αρχείο BIOS"
@@ -3444,6 +3504,108 @@ msgstr "Μέγεθος μνήμης EMS 1"
 
 msgid "EMS 2 Memory Size"
 msgstr "Μέγεθος μνήμης EMS 2"
+
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Enable EMS"
 msgstr "Ενεργοποίηση EMS"
@@ -4259,6 +4421,9 @@ msgstr "Ρυθμίσεις CGA composite"
 msgid "Monitor EDID"
 msgstr "Οθόνη EDID"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Εξαγωγή…"
 
@@ -4421,6 +4586,15 @@ msgstr "Legal (οριζόντια)"
 msgid "B4 (sideways)"
 msgstr "B4 (οριζόντια)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Ποιότητα"
 
@@ -4432,6 +4606,15 @@ msgstr "(Near) Letter"
 
 msgid "Auto LF"
 msgstr "Αυτόματο LF"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Κλώνος Tandy PSSJ"
@@ -5525,6 +5708,12 @@ msgstr "Διαχείριση ενέργειας"
 msgid "USB controller"
 msgstr "Ελεγκτής USB"
 
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
+msgstr ""
+
 msgid "AGP card"
 msgstr "Κάρτα AGP"
 
@@ -5698,6 +5887,24 @@ msgstr "Αποστολή NMI αναστολής συστήματος όταν ε
 msgid "Plug and Play"
 msgstr "Άμεση τοποθέτηση και λειτουργία"
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr "Διεύθυνση καταχωρητή chipset (JP3)"
 
@@ -5724,6 +5931,36 @@ msgstr "DMA δευτερεύοντος ελεγκτή"
 
 msgid "Floppy controller enabled (jumper)"
 msgstr "Ενεργοποιημένος ελεγκτής δισκέτας (jumper)"
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
+msgstr ""
 
 msgid "Zero wait state"
 msgstr "Μηδενική κατάσταση αναμονής"
@@ -6147,6 +6384,9 @@ msgstr "Β (Γραμματοσειρά 24)"
 msgid "EISA slot"
 msgstr "υποδοχή EISA"
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr "Υποδοχή 1"
 
@@ -6161,6 +6401,24 @@ msgstr "Υποδοχή 4"
 
 msgid "Boot ROM"
 msgstr "Εκκίνηση ROM"
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
+msgstr ""
 
 msgid "Duplex (EEPROM)"
 msgstr "Αμφίδρομη λειτουργία (EEPROM)"
@@ -6438,6 +6696,9 @@ msgstr "0% (μαύρο)"
 msgid "Hardware Monitor"
 msgstr "Παρακολούθηση Υλικού"
 
+msgid "AS99127F hardware monitor (experimental)"
+msgstr ""
+
 msgid "Generic"
 msgstr "Γενικό"
 
@@ -6488,9 +6749,6 @@ msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Διεύθυνση παραθύρου VRAM B3 (SW1-1, SW1-2)"
-
-msgid "OPN timer flag compatibility"
-msgstr "Συμβατότητα σημαίας χρονοδιακόπτη OPN"
 
 msgid "TFTP folder:"
 msgstr "Φάκελος TFTP:"
@@ -6679,6 +6937,21 @@ msgstr "Αυτόματα (ταίριασμα μηχανής)"
 msgid "Release All"
 msgstr "Αποδέσμευση όλων"
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr "Άμεση τοποθέτηση και λειτουργία (SW1)"
 
@@ -6773,9 +7046,6 @@ msgstr ""
 "%1\n"
 "\n"
 "Θέλετε να την εντοπίσετε;"
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "Μία εικόνα QCOW2 χρειάζεται μία γονική εικόνα QCOW2, VHD ή raw."
 
 msgid "Could not change the parent image."
 msgstr "Δεν ήταν δυνατή η αλλαγή της γονικής εικόνας."

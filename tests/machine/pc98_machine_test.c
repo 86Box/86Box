@@ -234,11 +234,13 @@ test_bx4_cpus(void)
         for (const cpu_family_t *f = cpu_families; f->package; f++) {
             int family_allowed = 0;
             for (unsigned c = 0; f->cpus[c].cpu_type; c++) {
-                const CPU *p   = &f->cpus[c];
-                const int  dx2 = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
-                const int  dx4 = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
-                CHECK(cpu_is_eligible(f, c, 1) == (dx2 || dx4));
-                family_allowed |= dx2 || dx4;
+                const CPU *p         = &f->cpus[c];
+                const int  dx2       = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
+                const int  dx4       = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
+                const int  overdrive = !strcmp(f->internal_name, "pentium_p24t") && p->rspeed == 83333333 && p->multi == 2.5;
+                const int  ok        = dx2 || dx4 || overdrive;
+                CHECK(cpu_is_eligible(f, c, 1) == ok);
+                family_allowed |= ok;
             }
             CHECK(cpu_family_is_eligible(f, 1) == family_allowed);
         }

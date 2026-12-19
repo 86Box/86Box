@@ -332,17 +332,18 @@ esfm_drv_advance(void *priv)
 }
 
 /* The emulation thread's view of the mode. A switch to native mode is a
-   buffered register write that takes effect once the core has rendered the
-   next sample, so until the core shows it, ask the core. */
+   buffered register write: the core carries it out when it renders the
+   next sample, in the mode it is in by then (a write queued in native mode
+   switches as well, if the guest has left native mode in between). So while
+   such a write may wait in the core, ask the core. */
 static int
 esfm_drv_native(esfm_drv_t *dev)
 {
     if (dev->native_pending) {
         snd_worker_sync(dev->worker, esfm_drv_clock(dev));
-        if (dev->opl.native_mode) {
-            dev->native_mode    = 1;
+        dev->native_mode = dev->opl.native_mode;
+        if (!dev->opl.write_buf[dev->opl.write_buf_start].valid)
             dev->native_pending = 0;
-        }
     }
 
     return dev->native_mode;
@@ -470,8 +471,9 @@ esfm_drv_write_buffered(esfm_drv_t *dev, uint8_t val)
             break;
     }
 
-    /* Register 105h bit 7 in emulation mode switches to native mode. */
-    if (!native && ((addr & 0x1ff) == 0x105) && (val & 0x80))
+    /* Register 105h bit 7 switches to native mode, if the core is in
+       emulation mode when it carries the write out. */
+    if (((addr & 0x1ff) == 0x105) && (val & 0x80))
         dev->native_pending = 1;
 
     snd_worker_write(dev->worker, esfm_drv_clock(dev), ESFM_APPLY_REG | addr, val);

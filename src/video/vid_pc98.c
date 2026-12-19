@@ -1239,9 +1239,6 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
         unsigned       addr_pitch  = g->pitch >> pitch_shift;
         if (!addr_pitch)
             addr_pitch = 40u;
-        unsigned display_pitch = g->pitch >> pitch_shift;
-        if (!display_pitch)
-            display_pitch = 40u;
         unsigned width_words = g->aw ? (g->aw >> pitch_shift) : 40u;
         if (width_words > 40u)
             width_words = 40u;
@@ -1272,9 +1269,12 @@ pc98_render_graphics(pc98_86box_t *d, unsigned first, unsigned last)
                     continue;
 
                 for (unsigned w = 0; w < width_words; w++) {
-                    /* Each plane is a 32 KB window, so the word address wraps
-                     * at 16384 words (14 bits), not at the 16000-word picture. */
-                    const uint32_t wa = (line_addr + (area.wd + 1u) * (w % display_pitch)) & 0x3fffu;
+                    /* The display address counts on across the whole line; PITCH
+                     * only sets where the next line starts, so a pitch narrower
+                     * than AW runs into the following line's data.  Each plane
+                     * is a 32 KB window, so the word address wraps at 16384
+                     * words (14 bits), not at the 16000-word picture. */
+                    const uint32_t wa = (line_addr + (area.wd + 1u) * w) & 0x3fffu;
                     const uint16_t pb = v->gvram[v->display_page & 1][PC98_PLANE_B][wa];
                     const uint16_t pr = v->gvram[v->display_page & 1][PC98_PLANE_R][wa];
                     const uint16_t pg = v->gvram[v->display_page & 1][PC98_PLANE_G][wa];
