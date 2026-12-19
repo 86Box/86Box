@@ -259,7 +259,7 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
             else if (kind.startsWith("cpu_") && kind!="cpu_fan" && kind!="cpu_cooler" && !kind.contains("heatsink"))
                 part=Part::Cpu;
             else if (kind.startsWith("ram_")) part=Part::Memory;
-            else if (kind=="coin_cell_holder" || kind=="battery") part=Part::Battery;
+            else if (kind=="coin_cell_holder" || kind=="battery" || kind.startsWith("battery_")) part=Part::Battery;
             else continue;
             // Photo masks are measurements. Every displayed rigid footprint has
             // four straight edges. Preserve custom metric assembly profiles.
