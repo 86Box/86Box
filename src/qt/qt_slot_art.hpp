@@ -82,12 +82,106 @@ class SlotArt {
         }
     }
 
+    static double endWall(const QRectF &shape, const QJsonObject &profile)
+    {
+        return std::min(shape.height()*profile.value("endWall").toDouble(.30), shape.width()*.105);
+    }
+
 public:
     SlotArt()
     {
         QFile file(QStringLiteral(":/expansion/slots.json"));
         if (file.open(QIODevice::ReadOnly))
             profiles = QJsonDocument::fromJson(file.readAll()).object();
+    }
+
+    // The slot and the card share the same contact pitch and rear datum.
+    // The far end of a shorter card stops in the insulating divider.
+    QRectF cardSpan(QRectF socket, const Physical &slot, const Physical &card) const
+    {
+        if (socket.isEmpty() || card.bus == Bus::Unknown) return socket;
+        const auto profile = profiles.value(profileName(slot)).toObject();
+        if (slot.bus == Bus::Vlb && card.bus == Bus::Isa) {
+            socket.setWidth(socket.width()*profile.value("isaFraction").toDouble(.615));
+            return cardSpan(socket, {Bus::Isa, 16}, card);
+        }
+        const auto banks = banksFor(profile, slot);
+        if (banks.size() < 2) return socket;
+        const double gap = profile.value("gap").toDouble();
+        double span = gap * (banks.size()-1);
+        for (const auto &bank : banks) span += bank.toInt();
+        if (span <= 0) return socket;
+        double start = 0, end = span;
+        if ((slot.bus == Bus::Isa || slot.bus == Bus::Eisa) &&
+            card.bus == Bus::Isa && card.width == 8) {
+            end = banks.first().toInt() + gap/2;
+        } else if (slot.bus == Bus::Pci && slot.width == 64 && card.bus == Bus::Pci && card.width != 64) {
+            end -= banks.last().toInt() + gap/2;
+        } else if (slot.bus == Bus::Agp && slot.pro && card.bus == Bus::Agp && !card.pro) {
+            start = banks.first().toInt() + gap/2;
+            end -= banks.last().toInt() + gap/2;
+        } else if ((slot.bus == Bus::Mca || slot.bus == Bus::Pcie) && card.bus == slot.bus &&
+                   card.width > 0 && card.width < slot.width) {
+            const auto used = banksFor(profiles.value(profileName(card)).toObject(), card);
+            if (used.isEmpty()) return socket;
+            end = gap * (used.size()-1);
+            for (const auto &bank : used) end += bank.toInt();
+        } else {
+            return socket;
+        }
+        const double wall = endWall(socket, profile);
+        const double pitch = (socket.width()-2*wall)/span;
+        return socket.adjusted(start ? wall+start*pitch : 0, 0,
+                               end < span ? -wall-(span-end)*pitch : 0, 0);
+    }
+
+    // Top edge of the PCB, rear bracket, and component side. Paint the
+    // unoccupied socket first so the unused contacts keep their own colour.
+    QRectF drawCard(QPainter &ink, const QRectF &socket, const Physical &slot,
+                    const Physical &card, const QColor &colour, bool reverse = false) const
+    {
+        ink.save();
+        if (reverse) {
+            ink.translate(2*socket.center().x(), 0);
+            ink.scale(-1, 1);
+        }
+        draw(ink, socket, slot, {});
+        if (!colour.isValid() || socket.isEmpty()) {
+            ink.restore();
+            return {};
+        }
+        QRectF body = cardSpan(socket, slot, card);
+        const double h = body.height(), edge = std::min(h*.12, body.width()*.04);
+        body.adjust(edge, 0, -edge, 0);
+        ink.setPen(Qt::NoPen);
+        ink.setClipRect(body, Qt::IntersectClip);
+        QLinearGradient pcb(body.topLeft(), body.bottomLeft());
+        pcb.setColorAt(0, colour.lighter(148));
+        pcb.setColorAt(.09, colour.lighter(126));
+        pcb.setColorAt(.12, colour);
+        pcb.setColorAt(.83, colour.darker(122));
+        pcb.setColorAt(.86, colour.darker(170));
+        ink.fillRect(body, pcb);
+        const double bracket = std::min(h*.25, body.width()*.08);
+        QLinearGradient nickel(body.topLeft(), body.topRight());
+        nickel.setFinalStop(body.left()+bracket, body.top());
+        nickel.setColorAt(0, QColor("#636867"));
+        nickel.setColorAt(.4, QColor("#e6e5db"));
+        nickel.setColorAt(1, QColor("#888c89"));
+        ink.fillRect(QRectF(body.left(), body.top(), bracket, h), nickel);
+        const int chips = std::clamp(int(body.width() / (h*1.35)), 1, 10);
+        const double depth = h < 11 || body.width() <= 40 ? h*.38 : edge*1.35;
+        const double pitch = (body.width()-bracket)/chips;
+        for (int i = 0; i < chips; ++i) {
+            const double x = body.left()+bracket+(i+.17)*pitch;
+            const QRectF chip(x, body.bottom()-depth, pitch*.66, depth);
+            ink.fillRect(chip, QColor("#1b2024"));
+            ink.fillRect(QRectF(x,chip.top(),chip.width(),depth*.28), QColor("#41484a"));
+        }
+        ink.restore();
+        QRectF label = body.adjusted(bracket+edge, 0, -edge, 0);
+        if (reverse) label.moveLeft(2*socket.center().x()-label.right());
+        return label;
     }
 
     // The preview has already oriented the connector with its rear at left.
@@ -107,7 +201,7 @@ public:
         const qreal h = shape.height();
         const qreal rim = std::min(h*.08, shape.width()*.05);
         // End walls consume real space even when a short slot is scaled.
-        const qreal end = std::min(h*profile.value("endWall").toDouble(.30), shape.width()*.105);
+        const qreal end = endWall(shape, profile);
         ink.save();
         ink.setPen(Qt::NoPen);
         ink.setBrush(shell.darker(215));

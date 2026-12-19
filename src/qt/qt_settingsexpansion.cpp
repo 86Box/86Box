@@ -633,6 +633,7 @@ public:
     QVector<Block> blocks;
     QStringList tips;
     QVector<QColor> occupied;
+    QVector<Physical> cardEdges;
     int selected=-1, hovered=-1, memoryCount=0;
     Expansion::Memory::Population memoryBanks;
     bool mainBoard=true;
@@ -927,21 +928,16 @@ protected:
             qreal w=std::max(body.width(),body.height()),h=std::min(body.width(),body.height());
             const QRectF socket(-w/2,-h/2,w,h);
             const bool reverse=layout->rear=="right" || layout->rear=="bottom";
-            ink.save();
-            if (reverse) ink.scale(-1,1);
-            slotArt.draw(ink,socket,slot.physical,color);
-            ink.restore();
-            if (color.isValid() && h>=11 && w>60) {
+            const auto badge=slotArt.drawCard(ink,socket,slot.physical,cardEdges.value(i),color,reverse);
+            if (h>=11 && badge.width()>40) {
                 QFont f=font();
                 f.setBold(true);
                 f.setPixelSize(std::clamp(int(h)-3,9,13));
                 ink.setFont(f);
-                const auto badge=socket.adjusted(6,1,-6,-1);
                 while (f.pixelSize()>10 && ink.fontMetrics().horizontalAdvance(captions.value(row))>badge.width()-4) {
                     f.setPixelSize(f.pixelSize()-1);
                     ink.setFont(f);
                 }
-                ink.fillRect(badge,color.darker(110));
                 ink.setPen(Qt::white);
                 ink.drawText(badge,Qt::AlignCenter,ink.fontMetrics().elidedText(captions.value(row),Qt::ElideRight,int(badge.width())-4));
             }
@@ -1342,22 +1338,15 @@ protected:
                     type.bus==Bus::Isa && type.width==8 ? .6 : 1.;
             qreal h=std::clamp(pitch*.45,6.,19.);
             QRectF socket(strip.left()+26,cy-h/2,maxWidth*k,h);
-            slotArt.draw(ink,socket,type,color);
+            const auto badge=slotArt.drawCard(ink,socket,type,cardEdges.value(i),color);
             label({left+3,strip.top(),21,strip.height()},QString::number(layout->slotNumber(i)),small,true,white);
             auto text=Expansion::slotName(slot).section(" (",0,0);
             if (type.bus==Bus::Isa) text=type.width==16 ? "ISA16" : "ISA8";
             if (type.bus==Bus::Pci) text=type.width==64 ? "PCI64" : "PCI";
             if (type.bus==Bus::Vlb) text="VLB";
             label({strip.right()-53,strip.top(),49,strip.height()},text,small,true,muted);
-            if (color.isValid()) {
-                auto overlay=socket.adjusted(6,0,-8,0);
-                if (overlay.height()>=12) {
-                    ink.fillRect(overlay,color.darker(120));
-                    label(overlay,captions.value(i+FirstSlot),small,true,Qt::white);
-                }
-                ink.setBrush(color); ink.setPen(QPen(Qt::white,1));
-                ink.drawEllipse(QPointF(socket.right()-4,cy),4.3,4.3);
-            }
+            if (badge.height()>=12 && badge.width()>40)
+                label(badge,captions.value(i+FirstSlot),small,true,Qt::white);
         }
         const int n=blocks.size();
         const qreal step=std::min(plane.height()/std::max(1,n),mainBoard ? 72. : 105.);
@@ -2167,16 +2156,24 @@ void SettingsExpansion::applyLayout(const QString &path, const Expansion::Layout
 }
 
 
-QString SettingsExpansion::assignedName(const QString &slot) const
+QString SettingsExpansion::assignedName(const QString &slot, Physical *physical) const
 {
     const auto a=assignments.value(slot);
     if (a.control.isEmpty()) return {};
-    if (extender(a.control)) return adapterName(a.control);
+    if (extender(a.control)) {
+        if (physical) *physical = a.control==pciBridge ? Physical{Bus::Pci,32} : Physical{Bus::Isa,8};
+        return adapterName(a.control);
+    }
+    auto remember = [&](const device_t *dev) {
+        if (physical) *physical=Expansion::cardPhysical(a.card,dev->flags,layout.cardProfiles.value(a.card));
+    };
     if (const int capSlot = captureControlSlot(a.control); capSlot >= 0) {
         const int type = settings->currentCaptureCard(capSlot);
         const device_t *dev = type > CAPTURE_CARD_NONE ? capture_card_get_device(type) : nullptr;
-        if (dev && dev->internal_name && a.card == QString::fromUtf8(dev->internal_name))
+        if (dev && dev->internal_name && a.card == QString::fromUtf8(dev->internal_name)) {
+            remember(dev);
             return cleanName(QString::fromUtf8(dev->name));
+        }
         return {};
     }
     for (const auto &control : cardControls(settings->currentMachine())) {
@@ -2185,6 +2182,7 @@ QString SettingsExpansion::assignedName(const QString &slot) const
         if (control.single) {
             auto *check=settings->findChild<QCheckBox *>(key);
             if ((check ? check->isChecked() : control.configured!=0) && a.card==QString::fromUtf8(control.single->internal_name)) {
+                remember(control.single);
                 const auto name=check ? check->text().remove('&') : cleanName(QString::fromUtf8(control.single->name));
                 if (control.single==&voodoo_device && sli) return tr("%1 (SLI)").arg(name);
                 return a.sliPartner ? QString() : name;
@@ -2193,8 +2191,10 @@ QString SettingsExpansion::assignedName(const QString &slot) const
         }
         auto *combo=settings->findChild<QComboBox *>(key);
         auto *dev=cardAt(combo,control,combo ? combo->currentIndex() : -1);
-        if (dev && a.card==QString::fromUtf8(dev->internal_name))
+        if (dev && a.card==QString::fromUtf8(dev->internal_name)) {
+            remember(dev);
             return cleanName(combo ? combo->currentText() : QString::fromUtf8(dev->name));
+        }
     }
     return {};
 }
@@ -2629,6 +2629,7 @@ void SettingsExpansion::refresh()
     preview->layout=&board();
     preview->mainBoard=!active;
     preview->occupied.clear();
+    preview->cardEdges.clear();
     preview->tips.clear();
     preview->captions.clear();
     auto &blocks=preview->blocks;
@@ -2745,7 +2746,10 @@ void SettingsExpansion::refresh()
     QSet<QString> sharedBays;
     for (const auto &slot : board().connectors) {
         auto a=assignments.value(slot.id);
-        auto name=slot.fixedCard.isEmpty() ? assignedName(slot.id) : slot.fixedCard;
+        Physical edge;
+        auto name=slot.fixedCard.isEmpty() ? assignedName(slot.id, &edge) : slot.fixedCard;
+        if (a.control==isaRiser) edge={Bus::Isa,slot.physical.width>=16 ? 16 : 8};
+        preview->cardEdges.append(edge);
         if (!name.isEmpty()) ++filled;
         if (slot.bay.isEmpty() || !sharedBays.contains(slot.bay)) ++positions;
         if (!slot.bay.isEmpty()) sharedBays.insert(slot.bay);

@@ -195,6 +195,52 @@ checkFpuArt()
 }
 
 static bool
+checkCardEdges()
+{
+    SlotArt art;
+    const QRectF socket(8, 4, 400, 24);
+    const struct {
+        Physical slot, card;
+        double start, end;
+    } cases[] = {
+        {{Bus::Isa,16},      {Bus::Isa,8},    0,    .62},
+        {{Bus::Eisa,32},     {Bus::Isa,8},    0,    .62},
+        {{Bus::Vlb,32},      {Bus::Isa,8},    0,    .38},
+        {{Bus::Vlb,32},      {Bus::Isa,16},   0,    .615},
+        {{Bus::Vlb,32},      {Bus::Vlb,32},   0,    1},
+        {{Bus::Pci,64,V50},  {Bus::Pci,32},   0,    .65},
+        {{Bus::Agp,32,V15,true}, {Bus::Agp,32,V15}, .14, .825},
+        {{Bus::Mca,32},      {Bus::Mca,16},   0,    .645},
+        {{Bus::Pcie,16},     {Bus::Pcie,1},   0,    .25}
+    };
+    for (const auto &c : cases) {
+        const auto span = art.cardSpan(socket, c.slot, c.card);
+        if (qAbs((span.left()-socket.left())/socket.width()-c.start) > .015 ||
+            qAbs((span.right()-socket.left())/socket.width()-c.end) > .015)
+            return false;
+        for (bool reverse : {false,true}) {
+            auto occupied = span;
+            if (reverse) occupied.moveLeft(2*socket.center().x()-span.right());
+            QImage empty(416,32,QImage::Format_ARGB32_Premultiplied);
+            empty.fill(Qt::transparent);
+            QImage fitted = empty;
+            QPainter a(&empty), b(&fitted);
+            art.drawCard(a,socket,c.slot,{},QColor(),reverse);
+            const auto label = art.drawCard(b,socket,c.slot,c.card,QColor("#326294"),reverse);
+            a.end();
+            b.end();
+            if (label.isEmpty() || !occupied.contains(label) || fitted == empty)
+                return false;
+            for (int y=0; y<empty.height(); ++y)
+                for (int x=0; x<empty.width(); ++x)
+                    if (!occupied.contains(x+.5,y+.5) && empty.pixel(x,y) != fitted.pixel(x,y))
+                        return false;
+        }
+    }
+    return true;
+}
+
+static bool
 checkPopulation()
 {
     auto sockets = [](const QString &kind, int count) {
@@ -616,7 +662,11 @@ main(int argc, char **argv)
     }
     const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkPopulation() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
+    if (!QResource::registerResource(pack) || !checkCardEdges()) {
+        qCritical() << "Expansion card footprint or exposed contacts";
+        return 1;
+    }
+    if (!checkArt() || !checkFpuArt() || !checkPopulation() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }

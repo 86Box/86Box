@@ -65,7 +65,7 @@ private:
     QString upstreamDescription() const;
     void applyLayout(const QString &path, const Expansion::Layout &parsed, bool fromConfig);
     void selectRow(int row);
-    QString assignedName(const QString &slot) const;
+    QString assignedName(const QString &slot, Expansion::Physical *physical = nullptr) const;
     int occupiedBay(const Expansion::Slot &slot) const;
     QByteArray section() const;
 
