@@ -1046,8 +1046,16 @@ serial_rcvr_d_overrun_evt(void *priv)
 {
     serial_t *dev = (serial_t *) priv;
 
-    dev->lsr = (dev->lsr & 0xfd) | (fifo_get_overrun(dev->rcvr_fifo) << 1);
-    serial_lsr_changed(dev);
+    if (fifo_get_overrun(dev->rcvr_fifo)) {
+        dev->lsr |= 0x02;
+        dev->int_status |= SERIAL_INT_LSR;
+    } else {
+        /* The FIFO was reset: no interrupt may stay pending without an error. */
+        dev->lsr &= ~0x02;
+        if (!(dev->lsr & 0x1e))
+            dev->int_status &= ~SERIAL_INT_LSR;
+    }
+    serial_update_ints(dev);
 }
 
 static void
