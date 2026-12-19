@@ -537,6 +537,7 @@ extern int             machine_pc9821xe10_init(const machine_t *);
 extern int             machine_pc98_com_available(int m, int port);
 extern int             machine_pc98_has_kbd_leds(int m);
 extern int             machine_pc98_has_setup_menu(int m);
+extern uint32_t        machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi);
 extern void            machine_pc98_hard_reset_setup(void);
 extern int             machine_pc9821ap2_init(const machine_t *);
 extern int             machine_pc9821an_init(const machine_t *);
