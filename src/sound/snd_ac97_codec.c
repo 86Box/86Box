@@ -24,6 +24,9 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/snd_ac97.h>
+#ifdef USE_SOFTMODEM
+#    include <86box/modem/modem_softmodem.h>
+#endif
 #include <86box/plat_fallthrough.h>
 
 static const struct {
@@ -146,7 +149,7 @@ static const struct {
         .modem_flags = AC97_LIN1 | AC97_LIN2,
         .gpi_mask    = 0xe83a,
         .gpo_mask    = 0xfc3f,
-        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x5a, 0x0142, 0x0000}, {0, 0x5c, 0xf010, 0xfefd}, {0, 0x5e, 0x004c, 0x0000}, {0, 0x62, 0x0000, 0x01f8}, {0, 0x64, 0x0080, 0x0000}, {0}}
+        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x5a, 0x0142, 0x0000}, {0, 0x5c, 0xf010, 0xfefd}, {0, 0x5e, 0x004c, 0x0000}, {0, 0x62, 0x2000, 0x01f8}, {0, 0x64, 0x0080, 0x0000}, {0}}
     }
 #endif
   // clang-format on
@@ -540,7 +543,9 @@ modem_gain:
             break;
 
         case 0x54: /* GPIO Pin Status */
-            val = dev->regs[reg >> 1] & ~val; /* clear sticky inputs */
+            /* Output-configured pins (reg 4Ch bit = 0) drive GPO directly. */
+            ac97_codec_setgpo(dev, (dev->gpo & dev->regs[0x4c >> 1]) | (val & ~dev->regs[0x4c >> 1]));
+            val = dev->regs[reg >> 1] & ~(val & dev->regs[0x4c >> 1]); /* clear sticky inputs */
             break;
 
         case 0x60 ... 0x6e: /* Extended */
@@ -598,6 +603,11 @@ modem_gain:
     }
 
     dev->regs[reg >> 1] = val;
+
+#ifdef USE_SOFTMODEM
+    if ((reg == 0x40) && dev->softmodem)
+        softmodem_set_rate((modem_softmodem_t *) dev->softmodem, val);
+#endif
 
     /* Analog Devices: generator 1 (7A) is the DAC rate at 2C, generator 0 (78)
        the ADC rate at 32; 76 says which one each converter runs from. */
@@ -715,8 +725,15 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
         }
     }
 
-    if (flags & AC97_MODEM)
+    if (flags & AC97_MODEM) {
         dev->gpi = dev->gpo = 0;
+#ifdef USE_SOFTMODEM
+        if (dev->softmodem) {
+            softmodem_reset((modem_softmodem_t *) dev->softmodem);
+            softmodem_set_rate((modem_softmodem_t *) dev->softmodem, dev->regs[0x40 >> 1]);
+        }
+#endif
+    }
 }
 
 void
@@ -819,7 +836,27 @@ ac97_codec_setgpo(void *priv, uint16_t gpo)
     ac97_codec_log("AC97 Codec %d: setgpo(%04X)\n", dev->codec_id, gpo);
 
     dev->gpo = gpo & ac97_codecs[dev->model].gpo_mask;
+#ifdef USE_SOFTMODEM
+    if (dev->softmodem)
+        softmodem_set_gpo((modem_softmodem_t *) dev->softmodem, dev->gpo);
+#endif
 }
+
+#ifdef USE_SOFTMODEM
+void
+ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample,
+                        int16_t *rx_sample, int *monitor_audio)
+{
+    if (dev && dev->softmodem) {
+        softmodem_sample((modem_softmodem_t *) dev->softmodem, tx_sample, rx_sample, monitor_audio);
+    } else {
+        if (rx_sample)
+            *rx_sample = 0;
+        if (monitor_audio)
+            *monitor_audio = 0;
+    }
+}
+#endif
 
 static void *
 ac97_codec_init(const device_t *info)
@@ -869,6 +906,11 @@ ac97_codec_init(const device_t *info)
         }
     }
 
+#ifdef USE_SOFTMODEM
+    if (info->local == AC97_CODEC_SI3036)
+        dev->softmodem = softmodem_init(ac97_codec_setgpi, dev);
+#endif
+
     /* Initialize codec registers. */
     ac97_codec_reset(dev);
 
@@ -883,6 +925,13 @@ ac97_codec_close(void *priv)
         return;
 
     ac97_codec_log("AC97 Codec %d: close()\n", dev->codec_id);
+
+#ifdef USE_SOFTMODEM
+    if (dev->softmodem) {
+        softmodem_close((modem_softmodem_t *) dev->softmodem);
+        dev->softmodem = NULL;
+    }
+#endif
 
     if (dev->vendor_reg_pages)
         free(dev->vendor_reg_pages);
@@ -1083,6 +1132,6 @@ const device_t si3036_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = softmodem_config
 };
 #endif
