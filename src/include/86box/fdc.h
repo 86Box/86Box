@@ -72,6 +72,7 @@
                                                        DMA and interrupt through its host */
 #define FDC_FLAG_PNP                  0x80000000ULL /* FDC is PnP */
 #define FDC_FLAG_W83977              0x100000000ULL /* FDC is PnP */
+#define FDC_FLAG_DSR_RATE            0x200000000ULL /* Data rate is selected through the DSR */
 
 typedef struct sector_id_fields_t {
     uint8_t c;
@@ -343,7 +344,19 @@ extern const device_t fdc_at_winbond_device;
 extern const device_t fdc_at_nsc_device;
 extern const device_t fdc_at_nsc_ignore_densel_device;
 extern const device_t fdc_at_nsc_pc87310_device;
+#if 0
+extern const device_t fdc_at_nsc_sec_device;
+extern const device_t fdc_at_nsc_ter_device;
+extern const device_t fdc_at_nsc_qua_device;
+#endif
 extern const device_t fdc_at_nsc_dp8473_device;
+extern const device_t fdc_at_nsc_dp8473_sec_device;
+extern const device_t fdc_at_nsc_dp8473_ter_device;
+extern const device_t fdc_at_nsc_dp8473_qua_device;
+extern const device_t fdc_at_nsc_dp8477_device;
+extern const device_t fdc_at_nsc_dp8477_sec_device;
+extern const device_t fdc_at_nsc_dp8477_ter_device;
+extern const device_t fdc_at_nsc_dp8477_qua_device;
 extern const device_t fdc_ps2_device;
 extern const device_t fdc_ps2_mca_device;
 #endif

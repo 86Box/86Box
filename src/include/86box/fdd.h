@@ -322,6 +322,7 @@ typedef struct fdd_drive_t {
     pc_timer_t         poll_time;
     pc_timer_t         seek_timer;
     pc_timer_t         ready_timer;
+    uint32_t           ready_delay_us;
     int                ready_spinup;
     int                notfound;
 
@@ -444,6 +445,7 @@ extern int fdd_is_post_complete(void);
 
 extern int      motorspin;
 extern int      fdd_is_ready(void *priv);
+extern void     fdd_set_ready_delay_us(void *priv, uint32_t us);
 
 extern int swwp;
 extern int disable_write;

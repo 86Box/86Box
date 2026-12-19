@@ -1365,6 +1365,8 @@ cpu_set(void)
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
+    else if (machines[machine].init == machine_xt_ibm5550m_init)
+        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;
@@ -2187,11 +2189,15 @@ cpu_set(void)
 #ifdef USE_DYNAREC
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f, dynarec_ops_386, dynarec_ops_pentiummmx_0f);
+            else if (cpu_s->cpu_type == CPU_P24T)
+                x86_setopcodes(ops_386, ops_p24t_0f, dynarec_ops_386, dynarec_ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f, dynarec_ops_386, dynarec_ops_pentium_0f);
 #else
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f);
+            else if (cpu_s->cpu_type == CPU_P24T)
+                x86_setopcodes(ops_386, ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f);
 #endif /* USE_DYNAREC */
@@ -2779,6 +2785,8 @@ cpu_set_isa_speed(int speed)
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
+    else if (machines[machine].init == machine_xt_ibm5550m_init)
+        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;

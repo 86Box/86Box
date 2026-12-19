@@ -23,7 +23,7 @@
 
     Notes: Incorporated sometimes with a M1435 PCI-to-VLB Bridge
            M1429G is just a 1429 with Green Functionality
-           SMM in it's entirety needs more research
+           SMM support is inferred from the BIOSes (no datasheet)
 
     Warning: Register documentation may be inaccurate!
 
@@ -71,6 +71,20 @@
          1 0 1: CLK2IN/10
          1 1 0: CLK2IN/12
 
+    Register 24h (M1429G):
+    Bit 3: AMD-style SMM, SMBASE at 60000h (otherwise Intel, 30000h)
+    Bit 2: Cyrix-style SMM
+
+    Register 30h (M1429G):
+    Bit 7: SMI Enable
+    Bit 6: Software SMI Trigger (rising edge, needs bits 7 and 2)
+
+    Register 35h (M1429G):
+    Bits 4-0: SMI Source (0Fh = software SMI), written 0 to acknowledge
+
+    Register 43h (M1429G):
+    Bit 6: SMRAM visible outside SMM
+    Bit 4: Set by the SMI handler, used by the BIOS to verify SMM
 */
 #include <stdarg.h>
 #include <stdint.h>
@@ -119,6 +133,8 @@ typedef struct ali_1429_t {
     uint8_t cfg_locked;
     uint8_t reg_57h;
     uint8_t regs[90];
+
+    smram_t *smram;
 } ali1429_t;
 
 static void
@@ -142,6 +158,17 @@ ali1429_shadow_recalc(ali1429_t *dev)
         else
             mem_set_mem_state_both(base, 0x8000, MEM_READ_EXTANY | MEM_WRITE_EXTANY);
     }
+
+    flushmmucache_nopc();
+}
+
+static void
+ali1429_smram_recalc(ali1429_t *dev)
+{
+    uint32_t base = (dev->regs[0x24] & 0x08) ? 0x60000 : 0x30000;
+
+    smram_disable(dev->smram);
+    smram_enable(dev->smram, base, 0xa0000, 0x10000, !!(dev->regs[0x43] & 0x40), 1);
 
     flushmmucache_nopc();
 }
@@ -246,6 +273,8 @@ ali1429_write(uint16_t addr, uint8_t val, void *priv)
 
                     case 0x21 ... 0x27:
                         dev->regs[dev->index] = val;
+                        if (GREEN && (dev->index == 0x24))
+                            ali1429_smram_recalc(dev);
                         break;
                     default:
                         break;
@@ -254,11 +283,23 @@ ali1429_write(uint16_t addr, uint8_t val, void *priv)
                 /* M1429G Only Registers */
                 if (GREEN) {
                     switch (dev->index) {
-                        case 0x30 ... 0x41:
-                        case 0x43:
+                        case 0x30:
+                            if ((val & 0xc4) == 0xc4 && !(dev->regs[0x30] & 0x40)) {
+                                dev->regs[0x35] = (dev->regs[0x35] & 0xe0) | 0x0f;
+                                smi_raise();
+                            }
+                            dev->regs[dev->index] = val;
+                            break;
+
+                        case 0x31 ... 0x41:
                         case 0x45:
                         case 0x4a:
                             dev->regs[dev->index] = val;
+                            break;
+
+                        case 0x43:
+                            dev->regs[dev->index] = val;
+                            ali1429_smram_recalc(dev);
                             break;
 
                         case 0x57:
@@ -295,6 +336,9 @@ static void
 ali1429_close(void *priv)
 {
     ali1429_t *dev = (ali1429_t *) priv;
+
+    if (dev->smram != NULL)
+        smram_del(dev->smram);
 
     free(dev);
 }
@@ -343,6 +387,11 @@ ali1429_init(const device_t *info)
     device_add(&port_92_device);
 
     ali1429_defaults(dev);
+
+    if (GREEN) {
+        dev->smram = smram_add();
+        ali1429_smram_recalc(dev);
+    }
 
     return dev;
 }

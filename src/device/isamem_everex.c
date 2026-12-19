@@ -34,6 +34,8 @@
 #include <86box/mem.h>
 #include <86box/log.h>
 #include <86box/isamem.h>
+#include <stdbool.h>
+#include <86box/nmc93cxx.h>
 #include <86box/plat_unused.h>
 #include "cpu.h"
 
@@ -99,10 +101,14 @@ typedef struct everex_t {
     uint16_t  index;
     uint8_t   bank;
     uint8_t   mode;
+    uint8_t   attr_idx;
+    uint8_t   attr[8];
     uint16_t  map[EV178_TABLE];
     ev_win_t  win[EV178_WINDOWS];
     uint8_t   first_ems;
     uint8_t   first_addr;
+
+    nmc93cxx_eeprom_t *eeprom;
 
     void     *log;
 } everex_t;
@@ -313,7 +319,8 @@ ev178_in(uint16_t port, void *priv)
             break;
         case 6: ret = dev->bank; break;
         case 7: ret = dev->mode; break;
-        case 13: ret = dev->first_ems; break;
+        case 8: ret = dev->attr[dev->attr_idx]; break;
+        case 13: ret = (dev->first_ems & 0xfe) | (nmc93cxx_eeprom_read(dev->eeprom) ? 1 : 0); break;
         case 14: ret = dev->first_addr; break;
     }
 
@@ -363,6 +370,12 @@ ev178_out(uint16_t port, uint8_t val, void *priv)
                 ev178_update_all(dev);
             } else
                 dev->mode = val & 0x0f;
+            break;
+        /* Eight 2-bit registers: +8 selects, +9 writes, +8 reads (the test in the setup utility). */
+        case 8: dev->attr_idx = val & 7; break;
+        case 9: dev->attr[dev->attr_idx] = val & 3; break;
+        case 15: /* configuration EEPROM: bit 0 clock, 1 select, 2 data in */
+            nmc93cxx_eeprom_write(dev->eeprom, !!(val & 0x02), !!(val & 0x01), !!(val & 0x04));
             break;
         default: break;
     }
@@ -477,7 +490,8 @@ everex_init(const device_t *info)
             log_warning(dev->log, "EV-178: EMM expects extended memory at 1024 KB when base memory is filled\n");
 
         /* AD and AE report counts and addresses in 128 KB units, shifted
-           left by one. The setup utility's EEPROM protocol is not emulated. */
+           left by one. Bit 0 of AD is the data output of the configuration
+           EEPROM, which only stores what the setup utility writes. */
         dev->first_ems  = (uint8_t) (((conv_kb + ext_kb) / 128) << 1);
         dev->first_addr = (uint8_t) ((first_addr / 128) << 1);
 
@@ -506,6 +520,34 @@ everex_init(const device_t *info)
             mem_mapping_disable(&win->mapping);
         }
         io_sethandler(dev->base, 16, ev178_in, NULL, NULL, ev178_out, NULL, NULL, dev);
+
+        {
+            nmc93cxx_eeprom_params_t params;
+            char                     filename[1024] = { 0 };
+
+            snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr",
+                     info->internal_name, device_get_instance());
+            params.type            = NMC_93C46_x16_64;
+            params.default_content = NULL;
+            params.filename        = filename;
+            dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance(), &params);
+
+            /* The setup utility reads its defaults from the EEPROM. Word 1 mirrors AD/AE
+               (bit 8 marks it as programmed), word 2 is the product number (2, 4, 6 or
+               8 MB), and word 3F carries the EV-178 signature. Settings win over the
+               stored ones, as the emulation takes its layout from them. */
+            uint16_t *words = (uint16_t *) nmc93cxx_eeprom_data(dev->eeprom);
+            uint32_t  product = (dev->ram_size >> 20) / 2;
+
+            memset(words, 0x00, 64 * sizeof(uint16_t));
+            words[1]    = (uint16_t) ((dev->first_addr << 8) | dev->first_ems | 0x0100);
+            words[2]    = (uint16_t) (product ? product - 1 : 0);
+            words[0x3f] = 0x0178;
+
+            /* The utility assembles each word from the serial stream low byte first. */
+            for (int i = 0; i < 64; i++)
+                words[i] = (uint16_t) ((words[i] << 8) | (words[i] >> 8));
+        }
     }
 
     everex_log(dev->log, "%s: %u KB, conventional %u KB, extended %u KB, %u pages\n",
