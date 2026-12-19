@@ -373,6 +373,7 @@ static void drawBoardConnector(QPainter &p, const QJsonObject &package, const QR
         }
     }
 }
+#endif
 
 static BatteryStyle defaultBatteryStyleForMachine(int machineId)
 {
@@ -451,6 +452,7 @@ static QString batteryStyleName(BatteryStyle style)
     return QCoreApplication::translate("SettingsExpansion", "CR2032 coin cell");
 }
 
+#ifndef EXPANSION_BLOCK_DIAGRAM
 static void drawComponent(QPainter &ink, const Expansion::Component &part, const QPolygonF &polygon,
                           const QPalette &palette, const Expansion::BoardArt &art, bool populated = false,
                           BatteryStyle batteryStyle = BatteryStyle::CoinCell)
