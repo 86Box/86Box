@@ -6721,7 +6721,7 @@ msgid "&Layout"
 msgstr ""
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Liberar todas teclas presas"
 
 msgid "PC-9801 (Classic / Katakana)"
 msgstr ""
