@@ -1261,10 +1261,14 @@ load_input_devices(void)
         sprintf(temp, "joystick_%i_nr", js);
         joystick_state[gp][js].plat_joystick_nr = ini_section_get_int(cat, temp, 0);
 
+        joystick_state[gp][js].axis_mapping_unset = 0;
+        joystick_state[gp][js].axis_mapping_type  = joystick_type[joy_insn];
         if (joystick_state[gp][js].plat_joystick_nr) {
             // --- Load Axis Mappings ---
             for (int axis_nr = 0; axis_nr < joystick_get_axis_count(joystick_type[joy_insn]); axis_nr++) {
                 sprintf(temp, "joystick_%i_axis_%i", js, axis_nr);
+                if (ini_section_get_string(cat, temp, NULL) == NULL)
+                    joystick_state[gp][js].axis_mapping_unset |= 1u << axis_nr;
                 joystick_state[gp][js].axis_mapping[axis_nr] = ini_section_get_int(cat, temp, axis_nr);
             }
 
@@ -4612,7 +4616,13 @@ save_input_devices(void)
                 // --- Save Axis Mappings ---
                 for (int axis_nr = 0; axis_nr < joystick_get_axis_count(joystick_type[joy_insn]); axis_nr++) {
                     sprintf(temp, "joystick_%i_axis_%i", js, axis_nr);
-                    ini_section_set_int(cat, temp, joystick_state[gp][js].axis_mapping[axis_nr]);
+                    /* A mapping not yet picked (this slot's host pad is not
+                       present) stays out of the file, so it is picked when
+                       the pad is. */
+                    if (joystick_state[gp][js].axis_mapping_unset & (1u << axis_nr))
+                        ini_section_delete_var(cat, temp);
+                    else
+                        ini_section_set_int(cat, temp, joystick_state[gp][js].axis_mapping[axis_nr]);
                 }
 
                 // --- Save Button Mappings ---

@@ -45,6 +45,17 @@
 
 #define AXIS_NOT_PRESENT    -99999
 
+/* What a pad axis is for, where a joystick type or a host backend knows it.
+   With no mapping saved, a guest axis takes the host axis with the same role
+   (joystick_apply_default_axis_mapping()). */
+#define JOY_AXIS_ROLE_NONE          0
+#define JOY_AXIS_ROLE_LEFT_X        1
+#define JOY_AXIS_ROLE_LEFT_Y        2
+#define JOY_AXIS_ROLE_RIGHT_X       3
+#define JOY_AXIS_ROLE_RIGHT_Y       4
+#define JOY_AXIS_ROLE_LEFT_TRIGGER  5
+#define JOY_AXIS_ROLE_RIGHT_TRIGGER 6
+
 #define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
 
 #define CREATIVE_PAD_COBRA     0
@@ -82,6 +93,10 @@ typedef struct joystick_t {
        rather than half pressed. */
     uint32_t axis_rest_min;
 
+    /* Each axis's role (JOY_AXIS_ROLE_*), for picking a host axis when no
+       mapping is saved; JOY_AXIS_ROLE_NONE where the type does not say. */
+    uint8_t axis_roles[MAX_JOY_AXES];
+
     /* A USB pad: the device for each pad, added instead of using a game port. */
     const device_t *usb_device[MAX_JOYSTICKS];
 } joystick_t;
@@ -96,6 +111,7 @@ typedef struct plat_joystick_state_t {
     struct {
         char name[260];
         int  id;
+        int  role; /* JOY_AXIS_ROLE_*, set by a backend that knows it */
     } axis[MAX_JOY_AXES];
 
     struct {
@@ -121,6 +137,11 @@ typedef struct joystick_state_t {
     int plat_joystick_nr;
     int creative_pad_model;
     int axis_mapping[MAX_JOY_AXES];
+    /* Bit n: axis_mapping[n] was not in the configuration. It holds axis n
+       until joystick_apply_default_axis_mapping() picks one by role. */
+    uint32_t axis_mapping_unset;
+    /* The joystick type axis_mapping was loaded, accepted or saved with. */
+    int axis_mapping_type;
     int button_mapping[MAX_JOY_BUTTONS];
     int pov_mapping[MAX_JOY_POVS][2];
 } joystick_state_t;
@@ -180,6 +201,8 @@ extern int         joystick_get_button_count(int js);
 extern int         joystick_get_pov_count(int js);
 extern const char *joystick_get_axis_name(int js, int id);
 extern int         joystick_get_axis_rest(int js, int axis);
+extern int         joystick_default_axis(int type, int plat_nr, int axis_nr);
+extern void        joystick_apply_default_axis_mapping(void);
 extern const char *joystick_get_button_name(int js, int id);
 extern const char *joystick_get_pov_name(int js, int id);
 extern const device_t *joystick_get_usb_device(int js);

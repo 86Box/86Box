@@ -301,6 +301,110 @@ joystick_get_axis_rest(int js, int axis)
     return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
 }
 
+/* The host axis each guest axis of joystick type `type` takes by default
+   on host pad `plat_nr` (1-based). A guest axis with a role takes the host
+   axis the backend reports with that role, so a pad whose backend lists its
+   axes in another order (for example SDL's XInput backend, which gives LX,
+   LY, LT, RX, RY, RT) still lands on the right guest axes. Every other guest
+   axis n keeps host axis n when no guest axis has taken it; otherwise it
+   takes the first host axis that has no role and is not taken, so that a
+   pad whose backend names only some of its axes never puts two guest axes
+   on one host axis. With nothing left it keeps host axis n. A joystick type
+   with no roles (every game port type) keeps host axis n for each axis, as
+   it did before roles existed. */
+static void
+joystick_default_axes(int type, int plat_nr, int map[MAX_JOY_AXES])
+{
+    const joystick_t            *intf = joysticks[type].joystick;
+    const plat_joystick_state_t *host = &plat_joystick_state[plat_nr - 1];
+    int                          nr_axes = MIN(host->nr_axes, MAX_JOY_AXES);
+    uint8_t                      taken[MAX_JOY_AXES] = { 0 };
+    int                          has_roles = 0;
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        map[axis_nr] = axis_nr;
+        if (intf->axis_roles[axis_nr] != JOY_AXIS_ROLE_NONE)
+            has_roles = 1;
+    }
+    if (!has_roles)
+        return;
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        map[axis_nr] = -1;
+        if (intf->axis_roles[axis_nr] == JOY_AXIS_ROLE_NONE)
+            continue;
+        for (int d = 0; d < nr_axes; d++) {
+            if (!taken[d] && (host->axis[d].role == intf->axis_roles[axis_nr])) {
+                map[axis_nr] = d;
+                taken[d]     = 1;
+                break;
+            }
+        }
+    }
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        if (map[axis_nr] >= 0)
+            continue;
+        if ((axis_nr < nr_axes) && !taken[axis_nr])
+            map[axis_nr] = axis_nr;
+        else {
+            map[axis_nr] = axis_nr;
+            for (int d = 0; d < nr_axes; d++) {
+                if (!taken[d] && (host->axis[d].role == JOY_AXIS_ROLE_NONE)) {
+                    map[axis_nr] = d;
+                    break;
+                }
+            }
+        }
+        if (map[axis_nr] < nr_axes)
+            taken[map[axis_nr]] = 1;
+    }
+}
+
+/* The default host axis for guest axis `axis_nr` of joystick type `type` on
+   host pad `plat_nr` (1-based); host axis axis_nr when that pad is not
+   present. Used for a mapping the configuration does not have, and by the
+   settings dialog when a slot is given a different host pad. */
+int
+joystick_default_axis(int type, int plat_nr, int axis_nr)
+{
+    int map[MAX_JOY_AXES];
+
+    if ((plat_nr < 1) || (plat_nr > joysticks_present) || (axis_nr < 0) || (axis_nr >= MAX_JOY_AXES))
+        return axis_nr;
+
+    joystick_default_axes(type, plat_nr, map);
+    return map[axis_nr];
+}
+
+/* Fill in the axis mappings the configuration did not have, once the host
+   pads are open. Mappings that were in the configuration are never changed.
+   A slot whose host pad is not present keeps its unset marks, so its
+   mappings stay out of the configuration and are picked when it is. */
+void
+joystick_apply_default_axis_mapping(void)
+{
+    for (int gp = 0; gp < GAMEPORT_MAX; gp++) {
+        const joystick_t *intf = joysticks[joystick_type[gp]].joystick;
+
+        for (int js = 0; js < intf->max_joysticks; js++) {
+            joystick_state_t *state = &joystick_state[gp][js];
+            int               nr    = state->plat_joystick_nr;
+
+            if (!nr || (nr > joysticks_present))
+                continue;
+
+            for (int axis_nr = 0; axis_nr < intf->axis_count; axis_nr++) {
+                if (state->axis_mapping_unset & (1u << axis_nr))
+                    state->axis_mapping[axis_nr] = joystick_default_axis(joystick_type[gp], nr, axis_nr);
+            }
+
+            /* From here on the mapping is the one in use, and is saved. */
+            state->axis_mapping_unset = 0;
+        }
+    }
+}
+
 const char *
 joystick_get_axis_name(int js, int id)
 {

@@ -93,6 +93,8 @@ const joystick_t joystick_usb_gamepad_6axis = {
     .max_joysticks = 2,
     .axis_names    = { "Left stick X", "Left stick Y", "Right stick X", "Right stick Y", "Left trigger", "Right trigger" },
     .axis_rest_min = (1 << 4) | (1 << 5),
+    .axis_roles    = { JOY_AXIS_ROLE_LEFT_X, JOY_AXIS_ROLE_LEFT_Y, JOY_AXIS_ROLE_RIGHT_X, JOY_AXIS_ROLE_RIGHT_Y,
+                       JOY_AXIS_ROLE_LEFT_TRIGGER, JOY_AXIS_ROLE_RIGHT_TRIGGER },
     .button_names  = { "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Left stick", "Right stick", "Guide" },
     .pov_names     = { "D-pad" },
     .usb_device    = { &gamepad_usb_6axis_device, &gamepad_usb_6axis_2_device }
