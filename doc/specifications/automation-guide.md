@@ -9,11 +9,7 @@ The socket lets an external program — a test harness, a script, an AI agent �
 hold the emulated machine, advance it by an exact amount of emulated time,
 inject input, and read back the screen, memory, registers and traces. The
 examples below show the patterns end to end; `tests/automation/iolog_smoke.py`
-(arrives with PR 86Box/86Box#10042) is a working client in this repository:
-
-- `tests/automation/iolog_smoke.py` exercises the `iolog` port-write log over
-  a UNIX socket, with no guest OS involved (arrives with PR 86Box/86Box#10042,
-  see below).
+is a working client in this repository.
 
 ## Getting started
 
@@ -24,16 +20,18 @@ Build with `-D AUTOMATION=ON`, then start 86Box with an endpoint:
 86Box --automation tcp:12345 --automation-hold --automation-seed 109 --assume_copied_vm
 ```
 
-- A **UNIX socket** (`unix:/path`, or a bare path) is created owner-only and
-  needs no authentication. Prefer it where you can.
-- **TCP** (`tcp:port`, loopback only unless you also pass
+- A **UNIX socket** (`unix:/path`) is created owner-only and needs no
+  authentication. Prefer it where you can. A bare value is a UNIX socket path
+  on Linux/macOS and a TCP port on Windows.
+- **TCP** (`tcp:[host:]port`, loopback only unless you also pass
   `--automation-allow-remote`) requires a token: 86Box writes 32 random bytes,
   hex-encoded, to `automation.token` in the VM directory (or
   `--automation-token-file <path>`), and the client's first line must be
   `auth <token>`.
 - `--automation-hold` starts the machine **held**: no emulated time passes
-  until the client asks for it with `step`, `wait` or `release`. One client is
-  accepted at a time.
+  until the client asks for it with `step`, `wait` or `release` — or injects
+  input: `key` also advances emulated time, 2 ms per key (`KEY_GAP_MS`). One
+  client is accepted at a time.
 - `--automation-seed <n>` draws the emulator's random numbers (generated MACs,
   floppy weak bits) from a fixed seed, so runs repeat.
 - `--assume_copied_vm` (underscores, not hyphens) says the VM folder is a
@@ -47,8 +45,12 @@ Build with `-D AUTOMATION=ON`, then start 86Box with an endpoint:
   the machine starts.
 
 The protocol is one command per line, one JSON reply per line. Every reply has
-`"ok": true` or `"ok": false` with an `"error"` string; most successful
-replies also carry `"ms"` (emulated milliseconds so far) and `"held"`.
+`"ok": true` or `"ok": false` with an `"error"` string. Replies to control
+commands (`step`, `key`, `iow`, `hold`, ...) also carry `"ms"` (emulated
+milliseconds so far), `"frames"` and `"held"`; read commands (`memr`, `text`,
+`regs`, `ior`, `pcir`, `iolog read`) answer with just their data — except
+`info`, which reports `"ms"`, `"frames"` and `"held"` along with the machine
+state.
 
 ## What you can do
 
@@ -63,7 +65,7 @@ reply fields.
 | Memory and I/O | `memr`, `memw`, `ior`, `iow`, `pcir`, `pciw` | Read/write guest memory in any view; port and PCI configuration reads and writes, as `IN`/`OUT` would do them |
 | Trace the guest | `inttrace ...`, `iolog ...` | Every `INT n` call for chosen vectors, with registers in and out; every port write (and, optionally, read) to chosen ports, with its emulated time — see below |
 | Media | `fdd`, `cd`, `rdisk`, `mo`, `usb`, `pccard`, `media put\|remove` | Load and eject floppies, CDs, disks and flash drives; push files into the VM |
-| Serial ports | `serial ...` | Attach a COM port to the socket and exchange bytes and modem lines with the guest |
+| Serial ports | `serial read\|write\|lines ...` | Exchange bytes and modem lines with the guest over a COM port; the port must be configured with `serialN_device = automation` in `86box.cfg` (under `[Ports (COM & LPT)]`), otherwise the `serial` commands fail with "COMN has no automation backend" |
 | Capture | `record start\|stop\|pull`, `audio` | Frame and audio capture |
 
 ## The hold/step model
@@ -86,11 +88,15 @@ with `--automation-seed`).
 
 ## Example: booting DOS and typing commands
 
-A condensed pattern for driving a DOS guest over TCP. Launch 86Box with
-`--automation tcp:<port> --automation-hold --automation-seed 109`, then:
+A condensed pattern for driving a DOS guest. Launch 86Box with
+`--automation unix:/tmp/auto.sock --automation-hold --automation-seed 109`, then:
 
 ```python
-connection = socket.create_connection(("127.0.0.1", port))
+import json
+import socket
+
+connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+connection.connect("/tmp/auto.sock")    # the --automation unix: endpoint; no auth line needed
 stream = connection.makefile("rwb")
 
 def run(command):
@@ -101,27 +107,26 @@ def run(command):
         raise RuntimeError(f"{command.split()[0]} failed: {reply['error']}")
     return reply
 
-run("auth " + (case_dir / "automation.token").read_text().strip())
 info = run("info")                       # verify machine, cpu_hz, video
-assert info["video"] == card
 
 # Boot: step until VGA output appears, then read the text screen (CP437 hex)
 # and press keys until a DOS prompt shows up.
 while not run("status")["w"]:
     run("step 500")
-run("key down 0x42"); run("key up 0x42")  # F8: Windows 95 startup menu
 run("step 200")
 screen = "\n".join(bytes.fromhex(line).decode("cp437")
                    for line in run("text")["chars"])
 
-# Type a command: key down/up per character; Enter is 0x1C. (The full script
-# also holds 0x2A, Left Shift, down for shifted characters.)
-for char in "vquake.exe -nosound":
+# Type a command: key down/up per character; Enter is 0x1C. Set-1 scan codes
+# for the letters of "dir" here; a full script also holds 0x2A, Left Shift,
+# down for shifted characters.
+KEYS = {"d": 0x20, "i": 0x17, "r": 0x13}
+for char in "dir":
     code = KEYS[char]
     run(f"key down {code}"); run(f"key up {code}")
 run("key down 0x1C"); run("key up 0x1C")
 run("step 1000")
-run("screenshot /tmp/vquake.png")         # use an absolute path, then read the PNG
+run("screenshot /tmp/screen.png")        # use an absolute path, then read the PNG
 ```
 
 The same session can read PCI configuration with `pcir 0 <dev> 0 <reg> 4` to find
@@ -158,12 +163,11 @@ text plane instead (see the protocol reference for the full detail).
 ## Example: logging port writes with `iolog`
 
 `iolog` records every port write the guest makes to the ports you name, with
-its emulated time — the order POST and a mode set program the chip in. It is
-new: it lands with [86Box/86Box#10042](https://github.com/86Box/86Box/pull/10042)
-(draft at the time of writing), and is not in the protocol reference yet.
-`tests/automation/iolog_smoke.py` exercises it over a UNIX socket with the
-machine held — no guest OS needed, because the `iow`/`ior` commands make the
-port accesses themselves on the CPU thread:
+its emulated time — the order POST and a mode set program the chip in. The
+protocol reference has the exact syntax, reply fields and record layout in
+[I/O log](automation.md#io-log). `tests/automation/iolog_smoke.py` exercises
+it over a UNIX socket with the machine held — no guest OS needed, because the
+`iow`/`ior` commands make the port accesses themselves on the CPU thread:
 
 ```python
 # UNIX socket: no auth line needed.
@@ -171,7 +175,7 @@ run("iolog on 3c4-3c5")        # ports in hex; no ports would mean all 65536
 run("iow 0x3c4 1 5")           # iow/ior take C-syntax numbers: one byte to 3C4h
 run("iow 0x3c5 1 7")
 run("iow 0x3d4 1 9")           # outside the filter: not recorded
-reply = run("iolog read")      # {"ok":true,"next":2,"first":0,"count":2,...,"data":"<hex>"}
+reply = run("iolog read")      # {"ok":true,"on":true,"reads":false,"next":2,"first":0,"start":0,"count":2,"lost":0,"recsize":24,"data":"<hex>"}
 
 RECORD = struct.Struct("<IQHBBIHH")   # 24 bytes, little-endian
 for i in range(reply["count"]):
@@ -181,7 +185,9 @@ for i in range(reply["count"]):
     # cycles: CPU cycles since then (from the CPU's timestamp counter)
     # port, size (1/2/4), val: the access
     # flags: bit 0 read, bit 1 unclaimed (no handler took it), bit 2 in SMM
-    # cs:eip: the instruction that made the access (EIP low 16 bits)
+    # cs:eip: the instruction that made the access (EIP low 16 bits); for
+    # iow/ior accesses, wherever the held CPU is stopped, since no guest
+    # instruction made them
 ```
 
 `iolog on ... reads` records reads too (logged after dispatch, where the value
@@ -220,5 +226,5 @@ From driving scratch copies of a real VM over the socket:
   transports and security, every command with its reply fields, the
   `inttrace` record layout, determinism notes.
 - `tests/automation/iolog_smoke.py` — a full UNIX-socket client for `iolog`,
-  including the ring's wrap-around (`--wrap`); arrives with PR 86Box/86Box#10042.
+  including the ring's wrap-around (`--wrap`).
 - `tests/README.md` — the rest of the test suites.
