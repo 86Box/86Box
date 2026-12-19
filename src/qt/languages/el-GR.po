@@ -471,7 +471,7 @@ msgid "Nex&t disk"
 msgstr "Επόμε&νος δίσκος"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Επόμε&νος δίσκος"
 
 msgid "Pre&vious disk"
 msgstr ""
