@@ -3570,13 +3570,13 @@ msgid "Extended memory start (KB)"
 msgstr "Έναρξη εκτεταμένης μνήμης (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Μέγεθος εκτεταμένης μνήμης (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Εύρος μεταφοράς EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Διεύθυνση ελέγχου πλακέτας"
 
 msgid "I/O address (switches)"
 msgstr ""
