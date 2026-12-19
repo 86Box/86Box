@@ -120,7 +120,7 @@ VMManagerMain::VMManagerMain(QWidget *parent)
     connect(vm_model, &VMManagerModel::globalConfigurationChanged, this, &VMManagerMain::onGlobalConfigurationChanged);
 
     // Initial default details view
-    vm_details = new VMManagerDetails(ui->detailsArea);
+    vm_details = new VMManagerDetails(ui->detailsArea, this);
     ui->detailsArea->layout()->addWidget(vm_details);
     const QItemSelectionModel *selection_model = ui->listView->selectionModel();
 

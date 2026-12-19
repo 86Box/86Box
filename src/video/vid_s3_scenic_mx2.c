@@ -1624,6 +1624,19 @@ scenic_mx2_reset(scenic_mx2_t *dev)
         philips_tuner_reset(dev->tuner);
 }
 
+void
+scenic_mx2_set_isa_irq(scenic_mx2_t *dev, int isa_irq)
+{
+    if (!dev || dev->isa_irq == isa_irq)
+        return;
+    if (dev->isa_state && dev->isa_irq > 0) {
+        picintc(1 << dev->isa_irq);
+        dev->isa_state = 0;
+    }
+    dev->isa_irq = isa_irq;
+    mx2_update_irq(dev);
+}
+
 scenic_mx2_t *
 scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer)
 {

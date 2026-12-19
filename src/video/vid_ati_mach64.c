@@ -993,6 +993,8 @@ mach64_update_irqs(mach64_t *mach64)
     pending = !!((mach64->crtc_int_cntl & (crtc_en << 1)) || (mach64->bus_cntl & (bus_en << 1)));
 
     if (mach64->pci) {
+        if (mach64->int_disabled)
+            return;
         if (pending)
             pci_set_irq(mach64->pci_slot, PCI_INTA, &mach64->irq_state);
         else
@@ -1347,9 +1349,10 @@ mach64_gtb_latched(uint32_t reg)
  * GP_IO (VT/RAGE RRG 4-4). ATI's software for the GT-B bit-bangs I2C on
  * its pins, the clock on B or A and the data on 4 or C; a pin's direction
  * bit is its data bit's plus 16, and a pin not driven floats high. The card
- * has one DDC bus, so both pairs drive it, wired-AND. The Rage Pro's BIOS
- * (Turbo 3.091, its VBE 4F15h) has the clock on D and the data on C, as the
- * VT3's; it waits for the clock to read high after letting it go.
+ * has one DDC bus, so every pin drives it, wired-AND. The 3D Rage II and
+ * II+ BIOSes' VBE 4F15h (BK3.8.0 gtsp1j, ARS2D) clock it on D and keep A
+ * and B inputs, as the Rage Pro's BIOS (Turbo 3.091) and the VT3 do; they
+ * wait for the clock to read high after letting it go.
  */
 #define GTB_GP_IO_SDA_4     (1 << 4)
 #define GTB_GP_IO_SCL_A     (1 << 10)
@@ -1404,7 +1407,8 @@ mach64_gtb_gp_io_drive(mach64_t *mach64)
     }
     i2c_gpio_set(mach64->i2c,
                  mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_A, GTB_GP_IO_DIR_SCL_A) &&
-                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_B, GTB_GP_IO_DIR_SCL_B),
+                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_B, GTB_GP_IO_DIR_SCL_B) &&
+                     mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SCL_D, GTB_GP_IO_DIR_SCL_D),
                  mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SDA_4, GTB_GP_IO_DIR_SDA_4) &&
                      mach64_gtb_gp_io_pin(gp_io, GTB_GP_IO_SDA_C, GTB_GP_IO_DIR_SDA_C));
 }
@@ -1427,8 +1431,8 @@ mach64_gtb_gp_io_read(mach64_t *mach64, uint32_t addr)
         case 0: /* GP_IO_4 */
             ret = (ret & ~0x10) | (sda ? 0x10 : 0x00);
             break;
-        case 1: /* GP_IO_A and B, GP_IO_C */
-            ret = (ret & ~0x1c) | (scl ? 0x0c : 0x00) | (sda ? 0x10 : 0x00);
+        case 1: /* GP_IO_A and B, GP_IO_C, GP_IO_D */
+            ret = (ret & ~0x3c) | (scl ? 0x2c : 0x00) | (sda ? 0x10 : 0x00);
             break;
         default:
             break;
@@ -2165,7 +2169,7 @@ mach64_ext_readb(uint32_t addr, void *priv)
                     /* DSTX/DSTY against the scissors, bits 8-11. */
                     int x  = ((int) (mach64->dst_y_x << 3)) >> 19;
                     int y  = ((int) (mach64->dst_y_x << 17)) >> 17;
-                    const int sc_shift = (mach64->type >= MACH64_GTB) ? 18 : 19;
+                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2plus(mach64)) ? 18 : 19;
                     int sl = ((int) (mach64->sc_left_right << sc_shift)) >> sc_shift;
                     int sr = ((int) ((mach64->sc_left_right >> 16) << sc_shift)) >> sc_shift;
                     int st = ((int) (mach64->sc_top_bottom << 17)) >> 17;
@@ -3263,6 +3267,23 @@ mach64_block_io(const mach64_t *mach64)
     return mach64->block_decoded_io;
 }
 
+/* Whether the block I/O base (PCI 14h) is there. The original 3D Rage has it
+   only while block decoding (PCI 40h bit 2) is on, and powers up with sparse
+   I/O: with it off, the BAR reads 0 and takes no writes. Its BIOSes (2.199,
+   2.221) test that: they write F000h and, reading 0 back, set 40h to 08h and
+   keep the sparse 2ECh. With a block base they look for a VT in all 255 other
+   blocks on every INT 10h A0xx call; Windows 95 traps each of those unowned
+   ports and queues an event for it, and with ATI's miniVDD making that call
+   during its init the events run out and Windows stops with a protection
+   error. */
+static int
+mach64_block_io_bar(const mach64_t *mach64)
+{
+    if (mach64->type < MACH64_CT)
+        return 0;
+    return (mach64->type != MACH64_GT) || mach64->use_block_decoded_io;
+}
+
 static void
 mach64_io_unmap(mach64_t *mach64)
 {
@@ -3693,19 +3714,19 @@ mach64_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case PCI_REG_BAR0_BYTE3:
             return mach64->linear_base >> 24;
         case PCI_REG_BAR1_BYTE0:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return 0x01; /*Block decoded IO address*/
             return 0x00;
         case PCI_REG_BAR1_BYTE1:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 8;
             return 0x00;
         case PCI_REG_BAR1_BYTE2:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 16;
             return 0x00;
         case PCI_REG_BAR1_BYTE3:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 return mach64_block_io(mach64) >> 24;
             return 0x00;
         case PCI_REG_BAR2_BYTE0 ... PCI_REG_BAR2_BYTE3:
@@ -3734,7 +3755,7 @@ mach64_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case PCI_REG_INT_LINE:
             return mach64->int_line;
         case PCI_REG_INT_PIN:
-            return PCI_INTA;
+            return mach64->int_disabled ? 0x00 : PCI_INTA;
         case MACH64_PCI_IOCONFIG:
             if (mach64->type >= MACH64_GTB)
                 return mach64->pci_regs[MACH64_PCI_IOCONFIG];
@@ -3800,15 +3821,15 @@ mach64_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
             mach64_updatemapping(mach64);
             break;
         case PCI_REG_BAR1_BYTE1:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0xffff00ff) | (val << 8);
             break;
         case PCI_REG_BAR1_BYTE2:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0xff00ffff) | (val << 16);
             break;
         case PCI_REG_BAR1_BYTE3:
-            if (mach64->type >= MACH64_CT)
+            if (mach64_block_io_bar(mach64))
                 mach64->block_decoded_io = (mach64->block_decoded_io & 0x00ffffff) | (val << 24);
             break;
         case PCI_REG_BAR2_BYTE0 ... PCI_REG_BAR2_BYTE3:
@@ -4229,7 +4250,11 @@ mach64gtb_init(const device_t *info)
     mach64->pci                           = 1;
     mach64->vlb                           = 0;
     mach64->pci_id                        = (original || rage2) ? 0x4754 : 0x4755;
-    mach64->config_chip_id                = ((original ? 0x40u : 0x9au) << 24) | mach64->pci_id;
+    /* CFG_CHIP_REV (31:24), also the PCI revision: the 3D Rage is 48h,
+       CFG_CHIP_VERSION (26:24) 0, and the GT-B 9Ah, version 2. HWiNFO names
+       a 4754h part the 3D Rage only at revision 48h and the Rage II at any
+       other; its BIOS checks only the chip type. */
+    mach64->config_chip_id                = ((original ? 0x48u : 0x9au) << 24) | mach64->pci_id;
     if (info->local & MACH64_FLAG_RAGE2C) {
         /* The 3D Rage IIC (PCI PQFP), "GV". Midway TouchMaster II's
            kernel only attaches to this ID, and hard-codes the block I/O at D800h. */
@@ -4288,8 +4313,8 @@ mach64gtb_init(const device_t *info)
         mach64->pci_id         = (info->local & MACH64_FLAG_PQFP) ? 0x4750 :
                                  (info->local & MACH64_FLAG_GD) ? 0x4744 : 0x4742;
         mach64->config_chip_id = 0x5c000000 | mach64->pci_id;
-        if (!(info->local & (MACH64_FLAG_RAGEXL | MACH64_FLAG_RAGELT)))
-            mach64->fixed_io = device_get_config_hex16("fixed_io") & 0xff00;
+        if (info->local & MACH64_FLAG_INTJMP)
+            mach64->int_disabled = !device_get_config_int("interrupt");
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4);
         else
@@ -4324,8 +4349,9 @@ mach64gtb_init(const device_t *info)
         }
         mach64_ragepro_reset(mach64);
     }
-    mach64->use_block_decoded_io          = 4;
-    mach64->pci_regs[MACH64_PCI_IOCONFIG] = 4;
+    /* The original 3D Rage powers up with sparse I/O (mach64_block_io_bar). */
+    mach64->use_block_decoded_io          = original ? 0 : 4;
+    mach64->pci_regs[MACH64_PCI_IOCONFIG] = original ? 0 : 4;
     mach64->genena                        = 0x08;
     mach64->genvs                         = 0x01;
 
@@ -5084,21 +5110,6 @@ static const device_config_t mach64ragepro_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
-        },
-        .bios           = { { 0 } }
-    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -5314,18 +5325,56 @@ static const device_config_t mach64ragepro_onboard_config[] = {
         },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+/* The Acer V70MA's Rage Pro Turbo: 2 MB, upgradable to 4 MB, and a "VGA
+   Interrupt" jumper (JP1), disabled by default (V70MA System Board User's
+   Guide, table 1). */
+static const device_config_t mach64ragepro_v70ma_config[] = {
     {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "interrupt",
+        .description    = "VGA Interrupt",
+        .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
+            { .description = "Disabled", .value = 0 },
+            { .description = "Enabled",  .value = 1 },
+            { .description = ""                     }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "render_threads",
+        .description    = "Render threads",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1", .value = 1 },
+            { .description = "2", .value = 2 },
+            { .description = "4", .value = 4 },
+            { .description = ""              }
         },
         .bios           = { { 0 } }
     },
@@ -5733,6 +5782,20 @@ const device_t mach64ragepro_onboard_device = {
     .speed_changed = mach64_speed_changed,
     .force_redraw  = mach64_force_redraw,
     .config        = mach64ragepro_onboard_config
+};
+
+const device_t mach64ragepro_v70ma_device = {
+    .name          = "ATI Rage Pro Turbo AGP (On-Board, Acer V70MA)",
+    .internal_name = "mach64_ragepro_v70ma",
+    .flags         = DEVICE_AGP,
+    .local         = MACH64_GTB | MACH64_FLAG_RAGEPRO | MACH64_FLAG_ONBOARD | MACH64_FLAG_INTJMP,
+    .init          = mach64gtb_init,
+    .close         = mach64_close,
+    .reset         = mach64_reset,
+    .available     = NULL,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = mach64ragepro_v70ma_config
 };
 
 /* The 3D Rage Pro (AGP 1x, on-board): the GD part (4744h), the OEM

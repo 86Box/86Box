@@ -20,9 +20,6 @@
 #include "qt_settings_completer.hpp"
 #include "qt_models_common.hpp"
 #include "qt_harddrive_common.hpp"
-#include "qt_util.hpp"
-#include <QCoreApplication>
-#include <QStringBuilder>
 
 extern "C" {
 #include <86box/86box.h>
@@ -36,8 +33,10 @@ extern "C" {
 #include <86box/scsi_tape.h>
 #include <86box/lpt.h>
 #include <86box/hdc.h>
-#include <86box/fdc_ext.h>
 #include <86box/hdc_ide.h>
+#include <86box/fdc_ext.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/sound.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
@@ -51,24 +50,14 @@ extern "C" {
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QComboBox>
-#include <QCheckBox>
+#include <QCoreApplication>
 #include <QScrollBar>
+#include <QStringBuilder>
 #include <QTimer>
 #include <QStandardItemModel>
-#include <QCompleter>
-#include <QDialog>
-#include <QLineEdit>
-#include <QDialogButtonBox>
-#include <QSignalBlocker>
-#include <QFormLayout>
-#include <QHeaderView>
-#include <QLabel>
-#include <QPushButton>
-#include <QVBoxLayout>
-#include <QEvent>
+#include <QIcon>
 
-#include "qt_drive_list.hpp"
-#include "qt_iconindicators.hpp"
+#include "qt_util.hpp"
 
 QString
 Harddrives::capacityText(uint32_t cylinders, uint32_t heads, uint32_t sectors, uint32_t sectorBytes)
@@ -128,7 +117,7 @@ QString
 Harddrives::imageFilter()
 {
     return QCoreApplication::translate("HarddiskDialog", "Hard disk images")
-        % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow", "raw" })
+        % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow", "raw" })
         % QCoreApplication::translate("HarddiskDialog", "All files") % util::DlgFilter({ "*" }, true);
 }
 
@@ -245,13 +234,42 @@ Harddrives::lptBridgeName(int bridge)
 bool
 Harddrives::lptPortEnabled(int port)
 {
-    if (port < 0 || port >= PARALLEL_MAX)
+    if ((port < 0) || (port >= PARALLEL_MAX))
         return false;
-    if (Settings::settings) {
-        if (auto *box = Settings::settings->findChild<QCheckBox *>(QString("checkBoxParallel%1").arg(port + 1)))
-            return box->isChecked();
+
+    /* As the Ports page has it now, before it is saved. */
+    if (Settings::settings != nullptr)
+        return Settings::settings->currentLptEnabled(port);
+
+    return lpt_ports[port].enabled > 0;
+}
+
+/**
+ * @brief Formats a channel's number on its bus.
+ *
+ * @return "0:1" on IDE, MFM/RLL, SASI, XTA and ESDI, "0:01" on SCSI, and
+ *         "0:3" on the Hitachi, Panasonic/MKE and FDC buses.
+ */
+static QString
+channelNumber(int bus, int channel)
+{
+    switch (bus) {
+        case HDD_BUS_SCSI:
+            return QString("%1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_MKE:
+        case TAPE_BUS_FDC:
+            return QString("%1:%2").arg(channel >> 2).arg(channel & 3);
+        default:
+            return QString("%1:%2").arg(channel >> 1).arg(channel & 1);
     }
-    return lpt_ports[port].enabled;
+}
+
+/** @brief The IDE board or SCSI bus a channel is on, as ownerName() takes it. */
+static int
+channelBoard(int bus, int channel)
+{
+    return (bus == HDD_BUS_SCSI) ? (channel >> 4) : (channel >> 1);
 }
 
 void
@@ -262,7 +280,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     int        busRows         = 0;
     int        shifter         = 1;
     int        orer            = 1;
-    int        subChannelWidth = 1;
     QList<int> busesToCheck;
     QList<int> channelsInUse;
     bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
@@ -308,7 +325,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             /* The buses something has, at least the first. */
             owned           = scsiPlan(owners);
             busRows         = ((owned > 0) ? owned : 1) * SCSI_ID_MAX;
-            subChannelWidth = 2;
             busesToCheck.append(HDD_BUS_SCSI);
             break;
         case CDROM_BUS_HITACHI:
@@ -366,7 +382,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             const int bridge = i % HDD_LPT_BRIDGES;
             auto      idx    = model->index(i, 0);
 
-            model->setData(idx, QString("LPT%1 %2").arg(port + 1).arg(lptBridgeName(bridge)));
+            model->setData(idx, lptChannelName(port | (bridge << 2)));
             model->setData(idx, port | (bridge << 2), Qt::UserRole);
             auto *channelItem = qobject_cast<QStandardItemModel *>(model)->item(i);
             if (channelItem)
@@ -380,27 +396,23 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     for (int i = 0; i < busRows; ++i) {
         auto idx = model->index(i, 0);
         if (bus == TAPE_BUS_LPT)
-            model->setData(idx, QString("LPT%1").arg(i + 1));
+            model->setData(idx, channelName(bus, i));
         else if (bus == HDD_BUS_SASI)
             model->setData(idx, QString("Unit %1").arg(i));
-        else if (is_ide)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
-        else if (is_scsi)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
-        else if (is_hdc)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
+        else if (is_ide || is_scsi || is_hdc)
+            model->setData(idx, QString("%1 (%2)").arg(channelNumber(bus, i),
+                                                       ownerName(channelBoard(bus, i), owners, owned,
+                                                                 is_ide ? conflicts : nullptr, is_ide ? conflictCount : 0)));
         else
-            model->setData(idx, QString("%1:%2").arg(i >> shifter).arg(i & orer, subChannelWidth, 10, QChar('0')));
+            model->setData(idx, channelNumber(bus, i));
         model->setData(idx, ((i >> shifter) << shifter) | (i & orer), Qt::UserRole);
         const auto *channelModel = qobject_cast<QStandardItemModel *>(model);
         auto       *channelItem  = channelModel->item(i);
         if (channelItem) {
             bool enabled = !channelsInUse.contains(i);
-            if ((bus == TAPE_BUS_LPT) && (i < PARALLEL_MAX) && !lptPortEnabled(i))
+            if ((bus == TAPE_BUS_LPT) && !lptPortEnabled(i))
                 enabled = false;
-            if (is_ide && ((i >> 1) >= owned || (!owners[i >> 1].onboard && !owners[i >> 1].device)))
-                enabled = false;
-            if ((is_hdc || bus == HDD_BUS_SASI) && !owned)
+            if (is_ide && !owners[i >> 1].onboard && (owners[i >> 1].device == nullptr))
                 enabled = false;
             if (is_scsi && (((i >> 4) >= owned) || (!owners[i >> 4].onboard && (owners[i >> 4].device == nullptr))))
                 enabled = false;
@@ -422,84 +434,134 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     }
 }
 
+/**
+ * @brief Names the owner of a channel's board or bus, without brackets.
+ *
+ * @return The owner's name, or an empty string on a bus without owners or
+ *         for CHANNEL_NONE.
+ */
 static QString
-driveBusName(int bus)
+channelOwnerName(int bus, int channel)
+{
+    bus_owner_t owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    int         owned;
+
+    if (channel == CHANNEL_NONE)
+        return QString();
+
+    switch (bus) {
+        case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
+        case HDD_BUS_XTA:
+        case HDD_BUS_ESDI:
+            owned = Harddrives::hdcPlan(owners, bus);
+            break;
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+            owned = Harddrives::idePlan(owners);
+            break;
+        case HDD_BUS_SCSI:
+            owned = Harddrives::scsiPlan(owners);
+            break;
+        default:
+            return QString();
+    }
+
+    return Harddrives::ownerName(channelBoard(bus, channel), owners, owned);
+}
+
+/** @brief The name of a bus, without a channel. */
+static QString
+busName(int bus)
 {
     switch (bus) {
-        case HDD_BUS_MFM:        return "MFM/RLL";
-        case HDD_BUS_SASI:       return "SASI";
-        case HDD_BUS_XTA:        return "XTA";
-        case HDD_BUS_ESDI:       return "ESDI";
-        case HDD_BUS_IDE:        return "IDE";
-        case HDD_BUS_ATAPI:      return "ATAPI";
-        case HDD_BUS_SCSI:       return "SCSI";
-        case CDROM_BUS_PHILIPS:  return "Philips/LMS";
-        case CDROM_BUS_SONY:     return "Sony";
-        case CDROM_BUS_CM100:    return "Philips CM-100/CM-153";
-        case CDROM_BUS_MITSUMI:  return "Mitsumi";
-        case CDROM_BUS_HITACHI:  return "Hitachi";
-        case CDROM_BUS_MKE:      return "Panasonic/MKE";
-        case TAPE_BUS_FDC:       return "FDC";
-        case TAPE_BUS_LPT:       return "LPT";
-        case HDD_BUS_DISABLED:   return QObject::tr("Disabled");
-        default:                 return {};
+        case HDD_BUS_DISABLED:
+            return QObject::tr("Disabled");
+        case HDD_BUS_MFM:
+            return QString("MFM/RLL");
+        case HDD_BUS_SASI:
+            return QString("SASI");
+        case HDD_BUS_XTA:
+            return QString("XTA");
+        case HDD_BUS_ESDI:
+            return QString("ESDI");
+        case HDD_BUS_IDE:
+            return QString("IDE");
+        case HDD_BUS_ATAPI:
+            return QString("ATAPI");
+        case HDD_BUS_SCSI:
+            return QString("SCSI");
+        case HDD_BUS_LPT:
+            return QString("LPT");
+        case CDROM_BUS_PHILIPS:
+            return QString("Philips/LMS");
+        case CDROM_BUS_SONY:
+            return QString("Sony");
+        case CDROM_BUS_CM100:
+            return QString("Philips CM-100/CM-153");
+        case CDROM_BUS_MITSUMI:
+            return QString("Mitsumi");
+        case CDROM_BUS_HITACHI:
+            return QString("Hitachi");
+        case CDROM_BUS_MKE:
+            return QString("Panasonic/MKE");
+        case TAPE_BUS_FDC:
+            return QString("FDC");
+        default:
+            return QString();
     }
 }
 
-static QString
-driveAddress(int bus, int channel)
+QString
+Harddrives::channelName(uint8_t bus, uint8_t channel)
 {
-    const auto name = driveBusName(bus);
-    if (channel == CHANNEL_NONE && bus != HDD_BUS_DISABLED)
-        return QObject::tr("Unassigned");
+    /* A drive that found no free channel on its bus has none yet. */
+    if (channel == CHANNEL_NONE)
+        return busName(bus);
+
     switch (bus) {
         case HDD_BUS_MFM:
         case HDD_BUS_SASI:
         case HDD_BUS_XTA:
         case HDD_BUS_ESDI:
         case HDD_BUS_IDE:
-        case HDD_BUS_ATAPI:      return QString("%1 %2:%3").arg(name).arg(channel >> 1).arg(channel & 1);
-        case HDD_BUS_SCSI:       return QString("SCSI %1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+        case HDD_BUS_ATAPI:
+        case HDD_BUS_SCSI:
+        case TAPE_BUS_FDC:
+            return QString("%1 %2").arg(busName(bus), channelNumber(bus, channel));
+        case HDD_BUS_LPT:
+            return QString("LPT%1").arg((channel & 3) + 1);
         case CDROM_BUS_HITACHI:
         case CDROM_BUS_MKE:
-        case TAPE_BUS_FDC:       return QString("%1 (%2:%3)").arg(name).arg(channel >> 2).arg(channel & 3);
-        case TAPE_BUS_LPT:       return QString("LPT%1").arg((channel & 3) + 1);
+            return QString("%1 (%2)").arg(busName(bus), channelNumber(bus, channel));
         default:
-            return name;
+            return busName(bus);
     }
 }
 
 QString
 Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
 {
-    const auto address = driveAddress(bus, channel);
-    if (channel == CHANNEL_NONE)
-        return address;
-    bus_owner_t owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX] = {};
-    int count;
-    switch (bus) {
-        case HDD_BUS_MFM:
-        case HDD_BUS_SASI:
-        case HDD_BUS_XTA:
-        case HDD_BUS_ESDI:
-            count = hdcPlan(owners, bus);
-            break;
-        case HDD_BUS_IDE:
-        case HDD_BUS_ATAPI:
-            count = idePlan(owners);
-            break;
-        case HDD_BUS_SCSI:
-            count = scsiPlan(owners);
-            break;
-        default:
-            return address;
-    }
-    return address + " " + ownerName(channel >> (bus == HDD_BUS_SCSI ? 4 : 1), owners, count);
+    const QString name  = channelName(bus, channel);
+    const QString owner = channelOwnerName(bus, channel);
+
+    return owner.isEmpty() ? name : QString("%1 (%2)").arg(name, owner);
 }
 
-/* The owner of each IDE board for what the settings hold now: the machine,
-   disk controllers and sound cards selected, or those saved for a page not
-   opened yet. Returns the number of boards to show. */
+QString
+Harddrives::lptChannelName(uint8_t channel)
+{
+    return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(lptBridgeName(channel >> 2));
+}
+
+/**
+ * @brief Finds the owner of each IDE board for what the settings hold now.
+ *
+ * Uses the machine, disk controllers and sound cards selected, or those
+ * saved for a page not opened yet.
+ *
+ * @return The number of boards to show.
+ */
 int
 Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflictCount)
 {
@@ -523,8 +585,12 @@ Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflic
     return ide_plan(owners, mach, hdc, snd, conflicts, conflictCount);
 }
 
-/* The controller of an MFM/RLL, XTA or ESDI bus for what the settings hold
-   now, as for IDE. Returns 1 with one, else 0. */
+/**
+ * @brief Finds the controller of an MFM/RLL, SASI, XTA or ESDI bus, as
+ *        idePlan() does for IDE.
+ *
+ * @return 1 with a controller, else 0.
+ */
 int
 Harddrives::hdcPlan(bus_owner_t *owner, int bus)
 {
@@ -543,8 +609,11 @@ Harddrives::hdcPlan(bus_owner_t *owner, int bus)
     return hdc_plan(owner, bus, mach, hdc);
 }
 
-/* The owner of each SCSI bus for what the settings hold now, as for IDE.
-   Returns the number of buses taken. */
+/**
+ * @brief Finds the owner of each SCSI bus, as idePlan() does for IDE.
+ *
+ * @return The number of buses taken.
+ */
 int
 Harddrives::scsiPlan(bus_owner_t *owners)
 {
@@ -580,10 +649,13 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
 }
 
-/* A device's label: its short name, with "(Onboard)" for a chip on the
-   machine's board; where there are two or more of a card, among the
-   owners and those left without boards, each is numbered by its slot
-   order, #1 first. */
+/**
+ * @brief A device's label: its short name, with "(Onboard)" for a chip on
+ *        the machine's board.
+ *
+ * With two or more of a card, among the owners and those left without
+ * boards, each is numbered in slot order, #1 first.
+ */
 static QString
 deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *owners, int count,
             const ide_conflict_t *conflicts, int conflictCount)
@@ -610,24 +682,39 @@ deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *o
     return name;
 }
 
-/* The label for an IDE board or SCSI bus, of the count given: the owner's
-   label, or "Onboard" for the chipset's own IDE. */
+/**
+ * @brief Names the owner of an IDE board, a SCSI bus or the MFM/RLL, SASI,
+ *        XTA or ESDI bus, without brackets.
+ *
+ * @param bus           Board or bus number.
+ * @param owners        Owners from idePlan(), scsiPlan() or hdcPlan().
+ * @param count         Number of entries in owners.
+ * @param conflicts     IDE controllers left without their boards, or nullptr.
+ * @param conflictCount Number of entries in conflicts.
+ * @return The owner's label, "Onboard CMD-640" for a chip on the machine's
+ *         board, "Onboard" for the machine's own controller, or "None".
+ */
 QString
 Harddrives::ownerName(int bus, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
     if ((bus < 0) || (bus >= count))
-        return QObject::tr("(none)");
+        return QObject::tr("None");
 
     const bus_owner_t &owner = owners[bus];
 
     if (owner.device == nullptr)
-        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("(none)");
+        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("None");
 
-    return deviceLabel(owner.device, owner.instance, owner.onboard, owners, count, conflicts, conflictCount);
+    if (owner.onboard)
+        return QObject::tr("Onboard %1").arg(QString::fromUtf8((owner.device->short_name != nullptr) ? owner.device->short_name : owner.device->name));
+
+    return deviceLabel(owner.device, owner.instance, 0, owners, count, conflicts, conflictCount);
 }
 
-/* What a controller left without its IDE channels says: the boards
-   another device has, or that no pair was free. */
+/**
+ * @brief What a controller left without its IDE channels says: the boards
+ *        another device has, or that no pair was free.
+ */
 QString
 Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
@@ -646,8 +733,399 @@ Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const 
     return QObject::tr("%1: channels %2 in use").arg(label, boards.join(", "));
 }
 
-/* Name each drive's bus and channel again, from the bus and channel kept
-   with it in column 0: who has an IDE channel may have changed. */
+/**
+ * @brief Kinds of bus a group can hold, in the order of the bus list.
+ *
+ * ATAPI drives are on the IDE boards. The proprietary CD-ROM interfaces
+ * come after the floppy disk controller.
+ */
+enum { KindMfm, KindSasi, KindXta, KindEsdi, KindIde, KindScsi, KindLpt, KindFdc, KindInterface, KindNone };
+
+static int
+busKind(int bus)
+{
+    switch (bus) {
+        case HDD_BUS_MFM:
+            return KindMfm;
+        case HDD_BUS_SASI:
+            return KindSasi;
+        case HDD_BUS_XTA:
+            return KindXta;
+        case HDD_BUS_ESDI:
+            return KindEsdi;
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+            return KindIde;
+        case HDD_BUS_SCSI:
+            return KindScsi;
+        case HDD_BUS_LPT:
+            return KindLpt;
+        case TAPE_BUS_FDC:
+            return KindFdc;
+        case CDROM_BUS_MKE:
+        case CDROM_BUS_MITSUMI:
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_PHILIPS:
+        case CDROM_BUS_CM100:
+        case CDROM_BUS_SONY:
+            return KindInterface;
+        default:
+            return KindNone;
+    }
+}
+
+/**
+ * @brief Unit of a group: the bus kind in bits 8 and up, the board, bus or
+ *        port below.
+ */
+static int
+busUnit(int bus, int channel)
+{
+    const int kind = busKind(bus);
+
+    switch (kind) {
+        case KindIde:
+        case KindMfm:
+        case KindSasi:
+        case KindXta:
+        case KindEsdi:
+            return (kind << 8) | (channel >> 1);
+        case KindScsi:
+            return (kind << 8) | (channel >> 4);
+        case KindLpt:
+            return (kind << 8) | (channel & 3);
+        case KindFdc:
+            return (kind << 8) | (channel >> 2);
+        case KindInterface:
+            return (kind << 8) | bus;
+        default:
+            return -1;
+    }
+}
+
+/**
+ * @brief Formats the units of a group, as in "IDE 0/1, SCSI 2".
+ *
+ * Two consecutive numbers are joined with a slash, longer runs as a range.
+ */
+static QString
+unitsText(const QList<int> &units)
+{
+    static const char *kindNames[] = { "MFM/RLL", "SASI", "XTA", "ESDI", "IDE", "SCSI", "LPT" };
+    QStringList        parts;
+
+    for (int i = 0; i < units.size();) {
+        const int  kind = units[i] >> 8;
+        QList<int> numbers;
+
+        for (; (i < units.size()) && ((units[i] >> 8) == kind); i++)
+            numbers.append(units[i] & 0xff);
+
+        if (kind <= KindEsdi) {
+            /* Only one such bus: no number. */
+            parts.append(kindNames[kind]);
+        } else if (kind == KindLpt) {
+            for (const int port : numbers)
+                parts.append(QString("LPT%1").arg(port + 1));
+        } else if (kind == KindFdc) {
+            for (const int fdc : numbers)
+                parts.append(QObject::tr("FDC %1").arg(fdc));
+        } else if (kind == KindInterface) {
+            continue;
+        } else {
+            QStringList runs;
+
+            for (int j = 0; j < numbers.size();) {
+                int k = j;
+                while (((k + 1) < numbers.size()) && (numbers[k + 1] == (numbers[k] + 1)))
+                    k++;
+                if (k == j)
+                    runs.append(QString::number(numbers[j]));
+                else if (k == (j + 1))
+                    runs.append(QString("%1/%2").arg(numbers[j]).arg(numbers[k]));
+                else
+                    runs.append(QString("%1%2%3").arg(numbers[j]).arg(QChar(0x2013)).arg(numbers[k]));
+                j = k + 1;
+            }
+            parts.append(QString("%1 %2").arg(kindNames[kind], runs.join(", ")));
+        }
+    }
+
+    return parts.join(", ");
+}
+
+Harddrives::ControllerGroups::ControllerGroups()
+{
+    bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    ide_conflict_t conflicts[IDE_CONFLICTS_MAX];
+    int            conflictCount = 0;
+    int            owned;
+    static const int hdcBuses[] = { HDD_BUS_MFM, HDD_BUS_SASI, HDD_BUS_XTA, HDD_BUS_ESDI };
+
+    for (const int bus : hdcBuses) {
+        bus_owner_t owner = {};
+
+        if (hdcPlan(&owner, bus))
+            addOwner(owner, busUnit(bus, 0));
+    }
+
+    owned = idePlan(owners, conflicts, &conflictCount);
+    for (int board = 0; board < owned; board++)
+        addOwner(owners[board], busUnit(HDD_BUS_IDE, board << 1));
+    /* Those left without boards count for the numbering of a card. */
+    for (int i = 0; i < conflictCount; i++) {
+        if (conflicts[i].device != nullptr)
+            addInstance(conflicts[i].device, conflicts[i].instance);
+    }
+
+    owned = scsiPlan(owners);
+    for (int scsiBus = 0; scsiBus < owned; scsiBus++)
+        addOwner(owners[scsiBus], busUnit(HDD_BUS_SCSI, scsiBus << 4));
+}
+
+/**
+ * @brief Adds a unit to the group of its owner, adding the group if needed.
+ *
+ * Units without an owner are skipped.
+ */
+void
+Harddrives::ControllerGroups::addOwner(const bus_owner_t &owner, int unit)
+{
+    if ((owner.device == nullptr) && !owner.onboard)
+        return;
+
+    if (owner.device != nullptr)
+        addInstance(owner.device, owner.instance);
+
+    for (auto &group : groups) {
+        if ((group.type == GroupOwner) && (group.device == owner.device) &&
+            (group.instance == owner.instance) && (group.onboard == owner.onboard)) {
+            if (!group.units.contains(unit)) {
+                group.units.append(unit);
+                std::sort(group.units.begin(), group.units.end());
+            }
+            return;
+        }
+    }
+
+    Group group;
+    group.device   = owner.device;
+    group.instance = owner.instance;
+    group.onboard  = owner.onboard;
+    group.units.append(unit);
+    groups.append(group);
+}
+
+void
+Harddrives::ControllerGroups::addInstance(const device_t *device, int instance)
+{
+    for (const auto &known : instances) {
+        if ((known.device == device) && (known.instance == instance))
+            return;
+    }
+    instances.append({ device, instance });
+}
+
+/**
+ * @brief Adds a group of a type other than GroupOwner with one unit.
+ *
+ * @return Index of the group.
+ */
+int
+Harddrives::ControllerGroups::addGroup(int type, int unit, int bus)
+{
+    Group group;
+    group.type = type;
+    group.bus  = bus;
+    if (unit >= 0)
+        group.units.append(unit);
+    groups.append(group);
+
+    return groups.size() - 1;
+}
+
+/** @brief The group of the drives that nothing owns, added if needed. */
+int
+Harddrives::ControllerGroups::noneGroup()
+{
+    for (int i = 0; i < groups.size(); i++) {
+        if (groups[i].type == GroupNone)
+            return i;
+    }
+
+    return addGroup(GroupNone, -1);
+}
+
+int
+Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
+{
+    const int kind = busKind(bus);
+    const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
+
+    if (unit < 0)
+        return noneGroup();
+
+    switch (kind) {
+        case KindLpt:
+            /* On an enabled parallel port, the bridge is the controller; a
+               tape drive needs none. */
+            if (!lptPortEnabled(channel & 3))
+                return noneGroup();
+            for (int i = 0; i < groups.size(); i++) {
+                if ((device == DEV_TAPE) ? ((groups[i].type == GroupPort) && groups[i].units.contains(unit))
+                                         : ((groups[i].type == GroupBridge) && (groups[i].bridge == (channel >> 2)) &&
+                                            groups[i].units.contains(unit)))
+                    return i;
+            }
+            if (device == DEV_TAPE)
+                return addGroup(GroupPort, unit);
+            groups[addGroup(GroupBridge, unit)].bridge = channel >> 2;
+            return groups.size() - 1;
+
+        case KindFdc: {
+            /* The floppy disk controller chosen, or the machine's own. */
+            int card = fdc_current[0];
+            int mach = machine;
+            if (Settings::settings != nullptr) {
+                card = Settings::settings->currentFdc();
+                mach = Settings::settings->currentMachine();
+            }
+            if (IS_ARCH(mach, MACHINE_PC98))
+                card = FDC_INTERNAL;
+            if (card == FDC_NONE)
+                return noneGroup();
+
+            const device_t *dev = (card > FDC_INTERNAL) ? fdc_card_getdevice(card) : nullptr;
+            /* Each controller takes four drive lines in the order it is
+               created; only the Monster FDC can add a second one. */
+            if (((channel >> 2) > 0) &&
+                ((dev != &fdc_monster_device) || !config_get_int(dev->name, "sec_enabled", 0)))
+                return noneGroup();
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupFdc) && groups[i].units.contains(unit))
+                    return i;
+            }
+            const int group        = addGroup(GroupFdc, unit);
+            groups[group].device   = dev;
+            groups[group].onboard  = (dev == nullptr);
+            return group;
+        }
+
+        case KindInterface:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupInterface) && (groups[i].bus == bus))
+                    return i;
+            }
+            return addGroup(GroupInterface, unit, bus);
+
+        default:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                    return i;
+            }
+            return noneGroup();
+    }
+}
+
+/**
+ * @brief The full name of a group's device.
+ *
+ * With two or more of a card, each is numbered in slot order, #1 first, as
+ * in deviceLabel().
+ */
+QString
+Harddrives::ControllerGroups::deviceName(const Group &group) const
+{
+    if (group.device == nullptr)
+        return QObject::tr("Onboard controller");
+
+    const QString name = QString::fromUtf8(group.device->name);
+
+    QList<int> numbers;
+    for (const auto &known : instances) {
+        if (known.device == group.device)
+            numbers.append(known.instance);
+    }
+    if (!group.onboard && (numbers.size() > 1)) {
+        std::sort(numbers.begin(), numbers.end());
+        return QString("%1 #%2").arg(name).arg(numbers.indexOf(group.instance) + 1);
+    }
+
+    return name;
+}
+
+QString
+Harddrives::ControllerGroups::title(int group) const
+{
+    const Group &g = groups[group];
+
+    switch (g.type) {
+        case GroupBridge:
+            return QString("%1 (%2)").arg(lptBridgeName(g.bridge), unitsText(g.units));
+        case GroupPort:
+            return QString("%1 (%2)").arg(QObject::tr("Parallel port"), unitsText(g.units));
+        case GroupInterface:
+            return busName(g.bus);
+        case GroupNone:
+            return QObject::tr("No controller");
+        case GroupFdc:
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
+        default:
+            if (g.onboard && (g.device != nullptr))
+                return QString("%1 (%2)").arg(deviceName(g), QObject::tr("Onboard %1").arg(unitsText(g.units)));
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
+    }
+}
+
+int
+Harddrives::ControllerGroups::order(int group) const
+{
+    const Group &g = groups[group];
+
+    if ((g.type == GroupNone) || g.units.isEmpty())
+        return (KindNone + 1) << 8;
+
+    return g.units.first();
+}
+
+int
+Harddrives::ControllerGroups::channelOrder(int bus, int channel)
+{
+    int number = channel;
+
+    /* On bus LPT, sort by port before bridge. */
+    if (bus == HDD_BUS_LPT)
+        number = ((channel & 3) << 4) | (channel >> 2);
+
+    return (busKind(bus) << 16) | (number << 1) | (bus == HDD_BUS_ATAPI);
+}
+
+QIcon
+Harddrives::controllerIcon(int bus, bool unowned)
+{
+    if (unowned)
+        return QIcon(":/misc/qt/icons/warning.ico");
+
+    switch (busKind(bus)) {
+        case KindScsi:
+            return QIcon(":/settings/qt/icons/scsi_controllers.ico");
+        case KindFdc:
+            return QIcon(":/settings/qt/icons/floppy_tab.ico");
+        case KindLpt:
+            return QIcon(":/settings/qt/icons/parallel_ports.ico");
+        case KindInterface:
+            return QIcon(":/settings/qt/icons/cdrom.ico");
+        default:
+            return QIcon(":/settings/qt/icons/storage_controllers.ico");
+    }
+}
+
+/**
+ * @brief Names each drive's bus and channel again, from the bus and channel
+ *        kept with it in column 0.
+ *
+ * Who has an IDE channel may have changed.
+ */
 void
 Harddrives::refreshBusNames(QAbstractItemModel *model)
 {
@@ -658,8 +1136,12 @@ Harddrives::refreshBusNames(QAbstractItemModel *model)
     }
 }
 
-/* A channel box keeps its width on the page, and its list opens as wide as
-   its longest entry: the owners' names are not cut short. */
+/**
+ * @brief Opens a channel box's list as wide as its longest entry.
+ *
+ * The box keeps its width on the page; the owners' names in the list are
+ * not cut short.
+ */
 void
 Harddrives::widenPopup(QComboBox *cbox)
 {
@@ -681,626 +1163,4 @@ Harddrives::widenPopup(QComboBox *cbox)
     QObject::connect(model, &QAbstractItemModel::rowsInserted, timer, qOverload<>(&QTimer::start));
     QObject::connect(model, &QAbstractItemModel::dataChanged, timer, qOverload<>(&QTimer::start));
     QObject::connect(model, &QAbstractItemModel::modelReset, timer, qOverload<>(&QTimer::start));
-}
-
-namespace {
-using namespace Harddrives;
-
-struct DriveGroup {
-    int bus;
-    int unit;
-    QString title;
-    QString icon;
-    QList<QModelIndex> rows;
-};
-
-class DriveGroups {
-public:
-    void add(const QModelIndex &index, int device)
-    {
-        const int bus = device == DEV_FDD ? TAPE_BUS_FDC : index.data(Qt::UserRole).toInt();
-        const int channel = device == DEV_FDD ? index.row() : index.data(Qt::UserRole + 1).toInt();
-        if (channel == CHANNEL_NONE) {
-            missing.rows.append(index);
-            return;
-        }
-
-        switch (bus) {
-            case HDD_BUS_IDE:
-            case HDD_BUS_ATAPI:
-                if (ideCount < 0)
-                    ideCount = idePlan(ide, conflicts, &conflictCount);
-                addOwner(index, HDD_BUS_IDE, channel >> 1, ide, ideCount);
-                break;
-            case HDD_BUS_SCSI:
-                if (scsiCount < 0)
-                    scsiCount = scsiPlan(scsi);
-                addOwner(index, bus, channel >> 4, scsi, scsiCount);
-                break;
-            case HDD_BUS_MFM:
-            case HDD_BUS_SASI:
-            case HDD_BUS_XTA:
-            case HDD_BUS_ESDI: {
-                bus_owner_t owner = {};
-                const int count = hdcPlan(&owner, bus);
-                addOwner(index, bus, channel >> 1, &owner, count);
-                break;
-            }
-            case TAPE_BUS_LPT: {
-                const bool bridge = device == DEV_HDD || device == DEV_CDROM || device == DEV_RDISK;
-                const int port = channel & 3;
-                if (!lptPortEnabled(port) || (bridge && (channel >> 2) >= HDD_LPT_BRIDGES)) {
-                    missing.rows.append(index);
-                    break;
-                }
-                const auto name = bridge ? lptBridgeName(channel >> 2) : QObject::tr("Parallel port");
-                append(index, bus, port, name, "parallel_ports");
-                break;
-            }
-            case TAPE_BUS_FDC: {
-                auto *settings = Settings::settings;
-                auto *box = settings ? settings->findChild<QComboBox *>("comboBoxFD") : nullptr;
-                const int mach = settings ? settings->currentMachine() : machine;
-                const int card = IS_ARCH(mach, MACHINE_PC98) ? FDC_INTERNAL
-                                  : (box && box->currentIndex() >= 0 ? box->currentData().toInt() : fdc_current[0]);
-                if (card == FDC_NONE) {
-                    missing.rows.append(index);
-                    break;
-                }
-                const auto *dev = card > FDC_INTERNAL ? fdc_card_getdevice(card) : nullptr;
-                const QString name = dev ? QString::fromUtf8(dev->short_name ? dev->short_name : dev->name)
-                                         : QObject::tr("Floppy disk controller");
-                append(index, bus, channel >> 2, QString("%1 (FDC %2)").arg(name).arg(channel >> 2), "floppy_tab");
-                break;
-            }
-            default:
-                // Proprietary CD interfaces have no IDE or SCSI bus owner.
-                append(index, bus, 0, driveBusName(bus), "cdrom");
-                break;
-        }
-    }
-
-    bool grouped() const { return groups.size() > 1 || !missing.rows.isEmpty(); }
-    QList<DriveGroup> groups;
-    DriveGroup missing { -1, -1, QObject::tr("No controller"), ":/misc/qt/icons/warning.ico", {} };
-
-private:
-    bus_owner_t ide[IDE_BUS_MAX] = {};
-    bus_owner_t scsi[SCSI_BUS_MAX] = {};
-    ide_conflict_t conflicts[IDE_CONFLICTS_MAX] = {};
-    int ideCount = -1;
-    int scsiCount = -1;
-    int conflictCount = 0;
-
-    void addOwner(const QModelIndex &index, int bus, int unit, const bus_owner_t *owners, int count)
-    {
-        if (unit >= count || (!owners[unit].device && !owners[unit].onboard)) {
-            missing.rows.append(index);
-            return;
-        }
-        // A single card may own several channels. Match by instance, even
-        // when two installed adapters have identical display names.
-        const auto &owner = owners[unit];
-        for (int i = 0; i < unit; ++i) {
-            if (owner.device == owners[i].device && owner.instance == owners[i].instance &&
-                owner.onboard == owners[i].onboard) {
-                unit = i;
-                break;
-            }
-        }
-        QString label = ownerName(unit, owners, count, conflicts, bus == HDD_BUS_IDE ? conflictCount : 0);
-        if (!owner.device)
-            label += " " + driveBusName(bus);
-        append(index, bus, unit, label, bus == HDD_BUS_SCSI ? "scsi_controllers" : "storage_controllers");
-    }
-
-    void append(const QModelIndex &index, int bus, int unit, const QString &title, const QString &icon)
-    {
-        for (auto &group : groups) {
-            if (group.bus == bus && group.unit == unit) {
-                group.rows.append(index);
-                return;
-            }
-        }
-        groups.append(DriveGroup { bus, unit, title, ":/settings/qt/icons/" + icon + ".ico", { index } });
-    }
-};
-
-// The settings pages, channel tracker and manager links use flat drive IDs.
-// Only create a tree for a mixed list. Persistent indexes keep the same drive
-// selected across controller changes without reordering the emulator arrays.
-class ControllerView final : public QObject {
-public:
-    ControllerView(QTreeView *source, QPushButton *properties, int device)
-        : QObject(source), source(source), properties(properties), device(device)
-    {
-        refresh.setSingleShot(true);
-        connect(&refresh, &QTimer::timeout, this, &ControllerView::rebuild);
-        auto schedule = [this] { refresh.start(0); };
-        auto *model = source->model();
-        connect(model, &QAbstractItemModel::dataChanged, this, schedule);
-        connect(model, &QAbstractItemModel::rowsInserted, this, schedule);
-        connect(model, &QAbstractItemModel::rowsRemoved, this, schedule);
-        connect(model, &QAbstractItemModel::modelReset, this, schedule);
-        connect(source->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] {
-            if (tree && !tree->isHidden())
-                selectCurrent();
-        });
-        source->parentWidget()->installEventFilter(this);
-        schedule();
-    }
-
-private:
-    QTreeView *source;
-    QPushButton *properties;
-    int device;
-    QTimer refresh;
-    QTreeView *tree = nullptr;
-    QStandardItemModel *items = nullptr;
-
-    bool eventFilter(QObject *, QEvent *event) override
-    {
-        if (event->type() == QEvent::Show)
-            refresh.start(0);
-        return false;
-    }
-
-    void selectCurrent()
-    {
-        const QSignalBlocker blocker(tree->selectionModel());
-        const auto index = source->currentIndex().siblingAtColumn(0);
-        const auto matches = items->match(items->index(0, 0), Qt::UserRole,
-                                          QVariant::fromValue(QPersistentModelIndex(index)), 1,
-                                          Qt::MatchExactly | Qt::MatchRecursive);
-        tree->setCurrentIndex(matches.value(0));
-    }
-
-    void createTree()
-    {
-        tree = new QTreeView(source->parentWidget());
-        items = new QStandardItemModel(tree);
-        tree->setModel(items);
-        tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        tree->setObjectName(source->objectName() + "ByController");
-        tree->hide();
-        tree->setRootIsDecorated(false);
-        tree->setItemsExpandable(false);
-        tree->setExpandsOnDoubleClick(false);
-        tree->setUniformRowHeights(true);
-        tree->setIndentation(source->fontMetrics().height());
-        tree->setTextElideMode(Qt::ElideMiddle);
-        tree->header()->setStretchLastSection(source->header()->stretchLastSection());
-        tree->setAlternatingRowColors(true);
-        tree->setSelectionBehavior(QAbstractItemView::SelectRows);
-        tree->setIconSize(QSize(16, 16));
-        QStringList labels;
-        for (int i = 0; i < source->model()->columnCount(); ++i)
-            labels.append(source->model()->headerData(source->header()->logicalIndex(i), Qt::Horizontal).toString());
-        items->setHorizontalHeaderLabels(labels);
-        connect(tree->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &item) {
-            const auto idx = item.siblingAtColumn(0).data(Qt::UserRole).value<QPersistentModelIndex>();
-            if (idx.isValid() && idx.row() != source->currentIndex().row())
-                source->setCurrentIndex(idx);
-        });
-        connect(tree, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
-            if (index.parent().isValid())
-                properties->click();
-        });
-    }
-
-    void addGroup(const DriveGroup &group)
-    {
-        if (group.rows.isEmpty())
-            return;
-        auto *heading = new QStandardItem(group.title);
-        items->appendRow(heading);
-        tree->setFirstColumnSpanned(heading->row(), {}, true);
-        heading->setFlags(Qt::NoItemFlags);
-        auto font = tree->font();
-        font.setBold(true);
-        heading->setFont(font);
-        heading->setForeground(tree->palette().text());
-        QIcon icon(group.icon);
-        icon.addPixmap(icon.pixmap(16), QIcon::Disabled);
-        heading->setIcon(icon);
-
-        for (const auto &index : group.rows) {
-            const int bus = index.data(Qt::UserRole).toInt();
-            const int channel = index.data(Qt::UserRole + 1).toInt();
-            QList<QStandardItem *> row;
-            for (int i = 0; i < items->columnCount(); ++i) {
-                const int column = source->header()->logicalIndex(i);
-                const auto cell = index.siblingAtColumn(column);
-                auto *item = new QStandardItem(column == 0 && device != DEV_FDD ? driveAddress(bus, channel) : cell.data().toString());
-                item->setData(cell.data(Qt::TextAlignmentRole), Qt::TextAlignmentRole);
-                const auto tip = cell.data(Qt::ToolTipRole).toString();
-                item->setToolTip(tip.isEmpty() ? cell.data().toString() : tip);
-                row.append(item);
-            }
-            row.first()->setData(QVariant::fromValue(QPersistentModelIndex(index)), Qt::UserRole);
-            row.first()->setIcon(index.data(Qt::DecorationRole).value<QIcon>());
-            heading->appendRow(row);
-        }
-        tree->expand(heading->index());
-    }
-
-    void rebuild()
-    {
-        auto *page = source->parentWidget();
-        if (!page->isVisible())
-            return;
-        DriveGroups plan;
-        auto *model = source->model();
-        for (int row = 0; row < model->rowCount(); ++row) {
-            const auto idx = model->index(row, 0);
-            if (!source->isRowHidden(row, {}) && idx.data(Qt::UserRole).toInt())
-                plan.add(idx, device);
-        }
-
-        if (plan.grouped() && !tree)
-            createTree();
-        if (!tree)
-            return;
-        if (plan.grouped() == tree->isHidden()) {
-            QWidget *from = plan.grouped() ? source : tree;
-            QWidget *to = plan.grouped() ? tree : source;
-            const bool focus = from->hasFocus();
-            delete page->layout()->replaceWidget(from, to);
-            from->hide();
-            source->setFocusProxy(plan.grouped() ? tree : nullptr);
-            to->show();
-            if (focus)
-                to->setFocus();
-        }
-        const QSignalBlocker selectionBlocker(tree->selectionModel());
-        items->removeRows(0, items->rowCount());
-        if (!plan.grouped())
-            return;
-        for (const auto &group : plan.groups)
-            addGroup(group);
-        addGroup(plan.missing);
-        for (int i = 0; i < items->columnCount(); ++i) {
-            const int column = source->header()->logicalIndex(i);
-            if (source->header()->sectionResizeMode(column) == QHeaderView::Stretch) {
-                tree->header()->setSectionResizeMode(i, QHeaderView::Stretch);
-            } else if (i + 1 < items->columnCount() || !tree->header()->stretchLastSection()) {
-                tree->resizeColumnToContents(i);
-                tree->setColumnWidth(i, tree->columnWidth(i) + tree->fontMetrics().horizontalAdvance("M"));
-            }
-        }
-        selectCurrent();
-    }
-};
-} // namespace
-
-static QIcon
-driveIcon(int device)
-{
-    switch (device) {
-        case DEV_HDD:   return QIcon(":/settings/qt/icons/hard_disk.ico");
-        case DEV_FDD:   return QIcon(":/settings/qt/icons/floppy_35.ico");
-        case DEV_CDROM: return QIcon(":/settings/qt/icons/cdrom.ico");
-        case DEV_RDISK: return QIcon(":/settings/qt/icons/rdisk.ico");
-        case DEV_TAPE:  return QIcon(":/settings/qt/icons/tape.ico");
-        case DEV_MD:
-        case DEV_MO:    return QIcon(":/settings/qt/icons/mo.ico");
-        default:        return {};
-    }
-}
-
-QLabel *
-Harddrives::setupDriveView(QTreeView *view, QWidget *controls, QHBoxLayout *actions, QPushButton *remove,
-                Snapshot snapshot, int device, QPushButton *create, QPushButton *existing)
-{
-    view->setAlternatingRowColors(true);
-    view->setUniformRowHeights(true);
-    view->setTextElideMode(Qt::ElideMiddle);
-    auto *empty = new QLabel(QCoreApplication::translate("DriveList", "No drives"), view->viewport());
-    empty->setAlignment(Qt::AlignCenter);
-    empty->setEnabled(false);
-    empty->setAttribute(Qt::WA_TransparentForMouseEvents);
-    auto *layout = new QVBoxLayout(view->viewport());
-    layout->addWidget(empty);
-    auto *page = view->parentWidget();
-    auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties…"), page);
-    properties->setObjectName("driveProperties");
-    properties->setIcon(QIcon(":/settings/qt/icons/settings.ico"));
-    const auto icon = driveIcon(device);
-    create->setIcon(getIconWithIndicator(icon, create->iconSize(), QIcon::Normal, New));
-    if (existing)
-        existing->setIcon(getIconWithIndicator(icon, existing->iconSize(), QIcon::Normal, Browse));
-    actions->insertWidget(actions->indexOf(remove), properties);
-    controls->hide();
-    auto edit = [view, page, controls, snapshot] {
-        const auto idx = view->currentIndex();
-        if (!idx.isValid() || view->isRowHidden(idx.row(), {}))
-            return;
-
-        // Editors normally update the pending configuration as each field changes.
-        // Keep a transaction for Cancel, including channel reservations and audio.
-        auto *model = view->model();
-        const auto tracking = *busTrackClass;
-        const auto restore = snapshot(idx.row());
-        QVector<QMap<int, QVariant>> values;
-        for (int i = 0; i < model->columnCount(); ++i)
-            values.append(model->itemData(idx.siblingAtColumn(i)));
-
-        QDialog dialog(page);
-        dialog.setWindowTitle(QCoreApplication::translate("DriveList", "Drive %1 properties").arg(idx.row() + 1));
-        dialog.setWindowIcon(idx.siblingAtColumn(0).data(Qt::DecorationRole).value<QIcon>());
-        auto *form = new QVBoxLayout(&dialog);
-        form->addWidget(controls);
-        controls->show();
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        form->addWidget(buttons);
-        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        dialog.resize(qMax(dialog.sizeHint().width(), view->fontMetrics().horizontalAdvance(QLatin1Char('M')) * 38),
-                      dialog.sizeHint().height());
-        const int result = dialog.exec();
-        controls->hide();
-        controls->setParent(page);
-        if (result != QDialog::Accepted) {
-            for (int i = 0; i < values.size(); ++i) {
-                const auto cell = idx.siblingAtColumn(i);
-                const auto now = model->itemData(cell);
-                for (auto it = now.cbegin(); it != now.cend(); ++it)
-                    if (!values[i].contains(it.key()))
-                        model->setData(cell, QVariant(), it.key());
-                model->setItemData(cell, values[i]);
-            }
-            *busTrackClass = tracking;
-            if (restore)
-                restore();
-        }
-        view->setFocus();
-    };
-    QObject::connect(properties, &QPushButton::clicked, view, edit);
-    QObject::connect(view, &QTreeView::doubleClicked, view, edit);
-    auto update = [view, remove, properties, icon] {
-        const auto idx = view->currentIndex();
-        remove->setEnabled(idx.isValid() && !view->isRowHidden(idx.row(), {}));
-        properties->setEnabled(remove->isEnabled());
-        const auto drive = idx.siblingAtColumn(0).data(Qt::DecorationRole).value<QIcon>();
-        remove->setIcon(getIconWithIndicator(drive.isNull() ? icon : drive, remove->iconSize(), QIcon::Normal, Eject));
-    };
-    QObject::connect(view->selectionModel(), &QItemSelectionModel::currentRowChanged, remove, update);
-    QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, remove, update);
-    auto updateEmpty = [view, empty] { empty->setVisible(!view->model()->rowCount()); };
-    QObject::connect(view->model(), &QAbstractItemModel::rowsInserted, empty, updateEmpty);
-    QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, empty, updateEmpty);
-    new ControllerView(view, properties, device);
-    updateEmpty();
-    update();
-    return empty;
-}
-
-Harddrives::DriveList::DriveList(QTreeView *view, QWidget *controls, const QString &title, int device,
-                                QComboBox *buses, Types types, Apply apply)
-    : QObject(view), view(view), controls(controls), title(title), device(device), buses(buses),
-      types(types), apply(apply)
-{
-    auto *page = view->parentWidget();
-    auto *actions = new QHBoxLayout;
-    create = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&New…"), page);
-    erase = new QPushButton(QCoreApplication::translate("SettingsHarddisks", "&Remove"), page);
-    create->setObjectName("new" + view->objectName().mid(8));
-    erase->setObjectName("remove" + view->objectName().mid(8));
-    actions->addWidget(create);
-    actions->addStretch();
-    actions->addWidget(erase);
-    static_cast<QVBoxLayout *>(page->layout())->addLayout(actions);
-    connect(create, &QPushButton::clicked, this, &DriveList::add);
-    connect(erase, &QPushButton::clicked, this, &DriveList::remove);
-    empty = setupDriveView(view, controls, actions, erase, [this](int row) -> Rollback {
-        const auto undo = snapshot ? snapshot(row) : Rollback();
-        return [this, undo] {
-            if (undo)
-                undo();
-            const auto idx = this->view->currentIndex();
-            this->view->setCurrentIndex({});
-            this->view->setCurrentIndex(idx);
-            if (changed)
-                changed();
-        };
-    }, device, create);
-
-    auto *model = view->model();
-    const int column = model->columnCount();
-    model->insertColumn(column);
-    model->setHeaderData(column, Qt::Horizontal, tr("Drive"));
-    for (int i = 0; i < model->rowCount(); ++i)
-        model->setData(model->index(i, column), i + 1);
-    view->header()->moveSection(column, 0);
-    view->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-    if (buses)
-        buses->removeItem(buses->findData(0));
-    refresh();
-}
-
-void
-Harddrives::DriveList::refresh(bool editable)
-{
-    auto *model = view->model();
-    int count = 0;
-    QModelIndex first;
-    for (int i = 0; i < model->rowCount(); ++i) {
-        const auto idx = model->index(i, 0);
-        const bool active = idx.data(Qt::UserRole).toInt() != 0;
-        view->setRowHidden(i, {}, !active);
-        if (active) {
-            if (!first.isValid())
-                first = idx;
-            ++count;
-        }
-    }
-    const auto current = view->currentIndex();
-    if (!current.isValid() || view->isRowHidden(current.row(), {}))
-        view->setCurrentIndex(first);
-    empty->setVisible(!count);
-    create->setVisible(editable);
-    erase->setVisible(editable);
-    create->setEnabled(count < model->rowCount());
-    erase->setEnabled(count > 0);
-    for (int i = 0; i < model->columnCount() - 2; ++i) {
-        view->resizeColumnToContents(i);
-        view->setColumnWidth(i, view->columnWidth(i) + view->fontMetrics().horizontalAdvance("MM"));
-    }
-}
-
-void
-Harddrives::DriveList::track(const QModelIndex &idx, bool active)
-{
-    const int bus = buses ? idx.data(Qt::UserRole).toInt() : TAPE_BUS_FDC;
-    int channel = buses ? idx.data(Qt::UserRole + 1).toInt() : idx.row();
-    if (bus == HDD_BUS_LPT)
-        channel &= 3;
-    busTrackClass->device_track(active, device, bus, channel);
-}
-
-void
-Harddrives::DriveList::remove()
-{
-    auto idx = view->currentIndex().siblingAtColumn(0);
-    if (!idx.isValid() || !idx.data(Qt::UserRole).toInt())
-        return;
-    track(idx, false);
-    apply(idx, 0, 0, 0);
-    if (changed)
-        changed();
-    refresh();
-    view->setFocus();
-}
-
-static bool
-singleDeviceBus(int bus)
-{
-    return bus == CDROM_BUS_PHILIPS || bus == CDROM_BUS_MITSUMI ||
-           bus == CDROM_BUS_SONY || bus == CDROM_BUS_CM100;
-}
-
-bool
-Harddrives::selectFreeChannel(QComboBox *channels, int bus)
-{
-    if (singleDeviceBus(bus))
-        return busTrackClass->busChannelsInUse(bus).isEmpty();
-    for (int i = 0; i < channels->count(); ++i) {
-        if (channels->model()->index(i, 0).flags().testFlag(Qt::ItemIsEnabled)) {
-            channels->setCurrentIndex(i);
-            return true;
-        }
-    }
-    channels->setCurrentIndex(-1);
-    return false;
-}
-
-void
-Harddrives::DriveList::add()
-{
-    auto *model = view->model();
-    int row = 0;
-    while (row < model->rowCount() && model->index(row, 0).data(Qt::UserRole).toInt())
-        ++row;
-    if (row == model->rowCount())
-        return;
-
-    QDialog dialog(view);
-    dialog.setWindowTitle(title);
-    dialog.setWindowIcon(driveIcon(device));
-    auto *form = new QFormLayout(&dialog);
-    auto *bus = new QComboBox(&dialog);
-    auto *channel = new QComboBox(&dialog);
-    auto *type = new QComboBox(&dialog);
-    if (buses) {
-        for (int i = 0; i < buses->count(); ++i)
-            bus->addItem(buses->itemText(i), buses->itemData(i));
-        form->addRow(tr("&Bus:"), bus);
-    } else {
-        bus->hide();
-        bus->addItem("FDC", TAPE_BUS_FDC);
-    }
-    form->addRow(buses ? tr("&Channel:") : tr("&Drive:"), channel);
-    form->addRow(tr("&Type:"), type);
-    for (auto *box : {channel, type}) {
-        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        box->setMinimumContentsLength(32);
-        widenPopup(box);
-    }
-    type->setEditable(true);
-    type->setInsertPolicy(QComboBox::NoInsert);
-    type->completer()->setFilterMode(Qt::MatchContains);
-    type->completer()->setCompletionMode(QCompleter::PopupCompletion);
-    type->lineEdit()->setClearButtonEnabled(true);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("&Add"));
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    const int bridges = device == DEV_CDROM ? LptBridgesCdrom : device == DEV_RDISK ? LptBridgesHdd : LptBridgesNone;
-    auto refreshChannels = [&] {
-        if (!restrictChannels || bus->currentData().toInt() != HDD_BUS_LPT || type->currentIndex() < 0)
-            return;
-        const int port = channel->currentData().toInt();
-        populateBusChannels(channel->model(), HDD_BUS_LPT, busTrackClass, bridges);
-        const int previous = channel->findData(port);
-        if (previous >= 0 && channel->model()->index(previous, 0).flags().testFlag(Qt::ItemIsEnabled))
-            channel->setCurrentIndex(previous);
-        else
-            selectFreeChannel(channel, HDD_BUS_LPT);
-        if (channel->currentIndex() >= 0)
-            restrictChannels(channel, HDD_BUS_LPT, type->currentData().toInt());
-    };
-    auto validate = [&] {
-        const int match = type->findText(type->currentText(), Qt::MatchFixedString);
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(channel->currentData().isValid() && match >= 0);
-    };
-    auto update = [&] {
-        const int id = bus->currentData().toInt();
-        const bool single = singleDeviceBus(id);
-        const QSignalBlocker populating(type);
-        type->clear();
-        types(*type, id);
-        populateBusChannels(channel->model(), id, busTrackClass, bridges);
-        if (!buses)
-            for (int i = 0; i < channel->count(); ++i)
-                channel->setItemText(i, QString::number(i + 1));
-        const bool available = selectFreeChannel(channel, id);
-        if (available)
-            refreshChannels();
-        if (single || !available) {
-            channel->clear();
-            channel->addItem(available ? tr("Default") : tr("No free channels"), available ? QVariant(0) : QVariant());
-        }
-        channel->setEnabled(available && !single);
-        type->setEnabled(available && type->count() > 1);
-        validate();
-    };
-    connect(bus, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, update);
-    connect(type, &QComboBox::editTextChanged, &dialog, validate);
-    connect(type, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, refreshChannels);
-    connect(channel, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, validate);
-    update();
-    // Start with a usable bus even when the first controller is missing or full.
-    for (int i = 1; i < bus->count() && !buttons->button(QDialogButtonBox::Ok)->isEnabled(); ++i)
-        bus->setCurrentIndex(i);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    if (!buses)
-        row = channel->currentData().toInt();
-    const auto idx = model->index(row, 0);
-    if (!idx.isValid() || idx.data(Qt::UserRole).toInt())
-        return;
-    const int match = type->findText(type->currentText(), Qt::MatchFixedString);
-    if (match < 0 || !channel->currentData().isValid())
-        return;
-    apply(idx, bus->currentData().toInt(), channel->currentData().toInt(), type->itemData(match).toInt());
-    track(idx, true);
-    if (changed)
-        changed();
-    refresh();
-    view->setCurrentIndex(idx);
-    view->scrollTo(idx);
-    view->setFocus();
 }

@@ -1,14 +1,19 @@
 /*
  * 86Box       A hypervisor and IBM PC system emulator.
  *
- *             The PCMCIA settings: whether the PC Card controller
- *             (pcic_pd6722.c) is fitted, and the card in each of its two
- *             sockets, with a network card's link.
+ *             The PCMCIA settings: whether a PC Card controller is fitted
+ *             and which (pcic_pd6722.c on ISA, pcic_pd6729.c on PCI), and
+ *             the card in each of its two sockets, with a network card's
+ *             link.
  *
  *             In 86box.cfg:
  *
  *               [PCMCIA]
- *               controller = 1
+ *               controller = pcic_pd6729      the PC Card bridge, or none
+ *                                             ("1": pcic_pd6722, as before;
+ *                                             "internal": the machine's own,
+ *                                             the default on a machine that
+ *                                             has one)
  *               socket_a = te100pc16          card internal names
  *               socket_a_net_type = slirp     none, slirp or pcap
  *               socket_a_net_host = ...       the pcap host interface
@@ -73,6 +78,22 @@ extern const device_t te100pc16_device;
 extern const device_t threec589d_device;
 extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
+extern const device_t pcic_pd6722_device;
+extern const device_t pcic_pd6729_device;
+
+int pcmcia_controller_type;
+
+static const struct {
+    const device_t *dev;
+    int             pci;
+} controllers[] = {
+    // clang-format off
+    { &pcic_pd6722_device, 0 },
+    { &pcic_pd6729_device, 1 },
+    { &device_internal,    0 }, /* the machine's own: machine_t.pcmcia_device */
+    { NULL,                0 }
+    // clang-format on
+};
 
 int  pcmcia_enabled;
 int  pcmcia_card_type[PCMCIA_SOCKETS];
@@ -274,6 +295,70 @@ static const device_t pcmcia_slots_device = {
     .force_redraw  = NULL,
     .config        = NULL
 };
+
+int
+pcmcia_controller_count(void)
+{
+    int n = 0;
+
+    while (controllers[n].dev)
+        n++;
+    return n;
+}
+
+const device_t *
+pcmcia_controller_get_device(int c)
+{
+    return ((c >= 0) && (c < pcmcia_controller_count())) ? controllers[c].dev : controllers[0].dev;
+}
+
+const char *
+pcmcia_controller_get_internal_name(int c)
+{
+    return pcmcia_controller_get_device(c)->internal_name;
+}
+
+int
+pcmcia_controller_get_from_internal_name(const char *s)
+{
+    for (int c = 0; controllers[c].dev; c++)
+        if (!strcmp(controllers[c].dev->internal_name, s))
+            return c;
+    return 0;
+}
+
+int
+pcmcia_controller_has_config(int c)
+{
+    /* The internal one: the settings ask the machine's device itself. */
+    if (pcmcia_controller_is_internal(c))
+        return 0;
+    return pcmcia_controller_get_device(c)->config != NULL;
+}
+
+int
+pcmcia_controller_is_internal(int c)
+{
+    return pcmcia_controller_get_device(c) == &device_internal;
+}
+
+int
+pcmcia_controller_is_pci(int c)
+{
+    return ((c >= 0) && (c < pcmcia_controller_count())) ? controllers[c].pci : 0;
+}
+
+/* One controller per machine, whoever asks for it first: the PCMCIA settings
+   (the one they choose), an I/O board with PC Card slots, or a machine with
+   its own on the board. */
+void
+pcmcia_controller_add(void)
+{
+    /* The internal one is the machine's to add, in its init, as internal
+       video is: there it also gets the PCI slot the board gives it. */
+    if (!pcmcia_controller_present() && !pcmcia_controller_is_internal(pcmcia_controller_type))
+        device_add(pcmcia_controller_get_device(pcmcia_controller_type));
+}
 
 void
 pcmcia_reset(void)

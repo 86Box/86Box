@@ -45,6 +45,17 @@ static const struct {
 } ac97_codecs[] = {
   // clang-format off
     {
+        /* AC'97 1.03 predecessor of the AD1881: no extended audio ID; the
+           sample rates come from the generators at 78h/7Ah, selected by 76h. */
+        .device      = &ad1819_device,
+        .min_rate    = 7000,
+        .max_rate    = 48000,
+        .misc_flags  = AC97_AUDIO | AC97_MONOOUT | AC97_PCBEEP | AC97_PHONE | AC97_VIDEO | AC97_AUXIN | AC97_POP | AC97_MS | AC97_LPBK | AC97_AD_SRG,
+        .reset_flags = (1 << AC97_3D_SHIFT),
+        .pcsr_mask   = 0xbf,
+        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x74, 0x0000, 0xff07}, {0, 0x76, 0x0404, 0xdde5}, {0, 0x78, 48000, 0xffff}, {0, 0x7a, 48000, 0xffff}, {0}}
+    },
+    {
         .device      = &ad1881_device,
         .min_rate    = 7000,
         .max_rate    = 48000,
@@ -634,11 +645,18 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
         dev->regs[0x1c >> 1] = AC97_MUTE;     /* record gain */
         if (ac97_codecs[dev->model].reset_flags & AC97_MICPCM)
             dev->regs[0x1e >> 1] = AC97_MUTE; /* mic record gain */
-        if (ac97_codecs[dev->model].misc_flags & AC97_LDAC)
+        /* The center/LFE and surround volumes reset to 8080h, mute on at
+           0 dB (AC '97 Component Specification 2.2, section 5.8.4, p. 61),
+           but only for the DACs the codec has: LDAC, CDAC and SDAC in the
+           Extended Audio ID register 28h (p. 59). A field with no DAC behind
+           it reads 0 (section 4.5.2, p. 39), and a driver detects a 4-channel
+           codec from SDAC plus a surround volume that resets to 8080h
+           (p. 41). */
+        if (ac97_codecs[dev->model].extid_flags & AC97_LDAC)
             dev->regs[0x36 >> 1] = AC97_MUTE_L;
-        if (ac97_codecs[dev->model].misc_flags & AC97_CDAC)
+        if (ac97_codecs[dev->model].extid_flags & AC97_CDAC)
             dev->regs[0x36 >> 1] |= AC97_MUTE_R;
-        if (ac97_codecs[dev->model].misc_flags & AC97_SDAC)
+        if (ac97_codecs[dev->model].extid_flags & AC97_SDAC)
             dev->regs[0x38 >> 1] = AC97_MUTE_L | AC97_MUTE_R;
 
         /* Set flags. */
@@ -707,10 +725,19 @@ ac97_codec_getattn(void *priv, uint8_t reg, int *l, int *r)
     const ac97_codec_t *dev = (ac97_codec_t *) priv;
     uint16_t            val = dev->regs[reg >> 1];
 
-    /* Apply full mute and powerdowns. */
-    int full_mute = (reg < 0x36);
+    /* Apply full mute and powerdowns. Each powerdown bit silences only the
+       block it names (AC '97 Component Specification 2.2, Table 27, p. 57,
+       and section 8, p. 84): PR2 and PR3 (26h bits 10 and 11) power down the
+       analog mixer, which every output path crosses, while PR1 (26h bit 9)
+       powers down only the front PCM out DACs, behind PCM Out Volume 18h.
+       Line In, CD and the other analog inputs keep playing through the mixer
+       with PR1 set. The surround, center and LFE DACs have their own
+       powerdowns, PRJ, PRI and PRK in 2Ah (p. 60). */
+    int      full_mute = (reg < 0x36);
+    uint16_t pwrdn     = dev->regs[0x26 >> 1];
     if ((full_mute && (val & AC97_MUTE)) ||                     /* full mute */
-        (dev->regs[0x26 >> 1] & 0x0e00) ||                      /* DAC powerdown */
+        (pwrdn & 0x0c00) ||                                     /* analog mixer powerdown */
+        ((reg == 0x18) && (pwrdn & 0x0200)) ||                  /* front PCM DAC powerdown */
         ((reg == 0x38) && (dev->regs[0x2a >> 1] & AC97_PRJ))) { /* surround DAC powerdown */
         *l = 0;
         *r = 0;
@@ -718,7 +745,14 @@ ac97_codec_getattn(void *priv, uint8_t reg, int *l, int *r)
         /* Determine attenuation value. */
         uint8_t l_val = ((reg == 0x06) || (reg == 0x0c) || (reg == 0x0e)) ? val : (val >> 8); /* mono controls only have the right bits */
         uint8_t r_val = val;
-        if (reg <= 0x06) { /* 6-bit level */
+        /* Master, Aux Out and Mono Out (02h to 06h) and the surround,
+           center and LFE volumes (36h and 38h) are attenuation-only levels
+           where 0 is 0 dB (AC '97 Component Specification 2.2, sections
+           5.7.2 and 5.8.4, pp. 51 and 61). The mixer gains between them
+           (0Ch to 18h) are 5-bit gains where 08h is 0 dB. A codec without
+           the sixth level bit stores 1xxxxx as 011111 on write, so the same
+           6-bit lookup serves both widths. */
+        if ((reg <= 0x06) || (reg >= 0x36)) { /* 6-bit level */
             *l = codec_attn[0x3f - (l_val & 0x3f)];
             *r = codec_attn[0x3f - (r_val & 0x3f)];
         } else { /* 5-bit gain */
@@ -864,6 +898,20 @@ ac97_codec_get(uint32_t id)
     }
     return &tr28023_device; /* fallback */
 }
+
+const device_t ad1819_device = {
+    .name          = "Analog Devices AD1819",
+    .internal_name = "ad1819",
+    .flags         = DEVICE_AC97,
+    .local         = AC97_CODEC_AD1819,
+    .init          = ac97_codec_init,
+    .close         = ac97_codec_close,
+    .reset         = ac97_codec_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
 
 const device_t ad1881_device = {
     .name          = "Analog Devices AD1881",

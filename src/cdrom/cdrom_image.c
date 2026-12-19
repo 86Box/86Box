@@ -47,6 +47,7 @@
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
 #include <86box/cdrom_image_viso.h>
+#include <86box/fs_name.h>
 #include <86box/media_archive.h>
 
 #include <sndfile.h>
@@ -150,6 +151,7 @@ typedef struct cd_image_writable_t {
     cdrom_t      *dev;
     void         *log;
     int           is_dvd;
+    int           cd_media_type; /**< CDROM_MEDIA_CD_R or _CD_RW for images of recordable CDs. */
     int           has_audio;
     int           has_data;
     int           has_dstruct;
@@ -572,7 +574,9 @@ index_file_init(const uint8_t id, const char *filename, int *error, int *is_viso
     *is_viso = 0;
 
 #ifndef IS_TEST
-    if (media_archive_is_archive(filename)) {
+    if ((strstr(filename, "hsf://") == filename) ||
+        (strstr(filename, "udf://") == filename) ||
+        media_archive_is_archive(filename)) {
         tf = viso_init(id, filename, error);
         *is_viso = !*error;
         return tf;
@@ -622,6 +626,29 @@ index_file_close(track_index_t *idx)
 }
 
 /* Internal functions. */
+
+/*
+   Sector sizes a track may be stored with. Reads go into buffers of 2448
+   bytes (and a cooked data sector gets up to 24 header bytes in front), so
+   a size taken from an image file must be one of these.
+ */
+static int
+image_sector_size_valid(const uint32_t sector_size)
+{
+    switch (sector_size) {
+        case COOKED_SECTOR_SIZE:
+        case 2324:
+        case 2328:
+        case 2332:
+        case 2336:
+        case RAW_SECTOR_SIZE:
+        case 2368:
+        case 2448:
+            return 1;
+        default:
+            return 0;
+    }
+}
 
 /* Absolute frame just past the last index of a track that has any sectors. */
 static uint64_t
@@ -733,7 +760,10 @@ image_can_read_pvd(track_file_t *file, const uint64_t start,
                 (pvd[6] == 1)) ||
                ((pvd[8] == 1) &&
                 !strncmp((char *) &(pvd[9]), "CDROM", 5) &&
-                (pvd[14] == 1)));
+                (pvd[14] == 1)) ||
+               ((pvd[0] == 0) &&
+                !strncmp((char *) &(pvd[1]), "BEA01", 5) &&
+                (pvd[6] == 1)));
 
     if (ret) {
         if (sector_size >= RAW_SECTOR_SIZE) {
@@ -1790,6 +1820,9 @@ nrg_parse_dao(nrg_t *nrg, const uint8_t *data, const uint32_t size, const int v2
 
         if (trk.sector_size == 0)
             trk.sector_size = nrg_mode_sector_size(trk.mode);
+
+        if (!image_sector_size_valid(trk.sector_size))
+            return 0;
 
         if ((index1 < index0) || (end < index1))
             return 0;
@@ -3267,99 +3300,6 @@ image_load_cue(cd_image_t *img, const char *cuefile)
 }
 
 /*
-   Converts UTF-16 string into UTF-8 string.
-
-   If destination string is NULL returns total number of symbols that would've
-   been written (without null terminator). However, when actually writing into
-   destination string, it does include it. So, be sure to allocate extra byte
-   for destination string.
-
-   Params:
-   - u16_str      - source UTF-16 string;
-   - u16_str_len  - length of source UTF-16 string;
-   - u8_str       - destination UTF-8 string;
-   - u8_str_size  - size of destination UTF-8 string in bytes.
-
-   Return value:
-   0 on success, -1 if encountered invalid surrogate pair, -2 if
-   encountered buffer overflow or length of destination UTF-8 string in bytes
-   (without including the null terminator).
- */
-static long int
-utf16_to_utf8(const uint16_t *u16_str, size_t u16_str_len,
-              uint8_t *u8_str, size_t u8_str_size)
-{
-    size_t i = 0, j = 0;
-
-    if (!u8_str) {
-        u8_str_size = u16_str_len * 4;
-    }
-
-    while (i < u16_str_len) {
-        uint32_t codepoint = u16_str[i++];
-
-        // check for surrogate pair
-        if (codepoint >= 0xD800 && codepoint <= 0xDBFF) {
-            if (i == u16_str_len)
-                return -1;
-            uint16_t high_surr = codepoint;
-            uint16_t low_surr  = u16_str[i++];
-
-            if (low_surr < 0xDC00 || low_surr > 0xDFFF)
-                return -1;
-
-            codepoint = ((high_surr - 0xD800) << 10) +
-                        (low_surr - 0xDC00) + 0x10000;
-        }
-
-        if (codepoint < 0x80) {
-            if (j + 1 > u8_str_size) return -2;
-
-            if (u8_str) u8_str[j] = (char)codepoint;
-
-            j++;
-        } else if (codepoint < 0x800) {
-            if (j + 2 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xC0 | (codepoint >> 6);
-                u8_str[j + 1] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 2;
-        } else if (codepoint < 0x10000) {
-            if (j + 3 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xE0 | (codepoint >> 12);
-                u8_str[j + 1] = 0x80 | ((codepoint >> 6) & 0x3F);
-                u8_str[j + 2] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 3;
-        } else {
-            if (j + 4 > u8_str_size) return -2;
-
-            if (u8_str) {
-                u8_str[j + 0] = 0xF0 | (codepoint >> 18);
-                u8_str[j + 1] = 0x80 | ((codepoint >> 12) & 0x3F);
-                u8_str[j + 2] = 0x80 | ((codepoint >> 6) & 0x3F);
-                u8_str[j + 3] = 0x80 | (codepoint & 0x3F);
-            }
-
-            j += 4;
-        }
-    }
-
-    if (u8_str) {
-        if (j >= u8_str_size) return -2;
-        u8_str[j] = '\0';
-    }
-
-    return (long int)j;
-}
-
-/*
    BlindWrite 5/6 descriptor layout ported from rust-dos (src/cdrom/b6t.rs
    and src/cdrom/image.rs), based on Rok Mandeljc's libMirage B6T parser.
  */
@@ -3546,7 +3486,7 @@ blindwrite_load_blocks(cd_image_t *img, blindwrite_cursor_t *cursor, const char 
         for (size_t j = 0; j < length; j++)
             if (units[j] == 0)
                 return 0;
-        if (!length || utf16_to_utf8(units, length, (uint8_t *) filename, sizeof(filename)) < 0)
+        if (!length || (fs_utf16_to_utf8(filename, sizeof(filename), units, length) < 0))
             return 0;
 
         block->file = blindwrite_open_data(img, path, filename);
@@ -4295,6 +4235,11 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
     } else
         img->is_dvd = (mds_hdr.medium_type >= 0x10);
 
+    if (!img->is_dvd && (mds_hdr.medium_type == CD_R))
+        img->cd_media_type = CDROM_MEDIA_CD_R;
+    else if (!img->is_dvd && (mds_hdr.medium_type == CD_RW))
+        img->cd_media_type = CDROM_MEDIA_CD_RW;
+
     if (img->is_dvd) {
         if (mds_hdr.disc_struct_offs != 0x00) {
             fseek(fp, mds_hdr.disc_struct_offs, SEEK_SET);
@@ -4305,8 +4250,8 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
             }
             img->has_dstruct = 1;
 
-            if (((img->dstruct.layers[0].f0[2] & 0x60) >> 4) == 0x01) {
-                fseek(fp, mds_hdr.disc_struct_offs, SEEK_SET);
+            /* PFI byte 2, bits 6-5: number of layers minus one. The second layer follows the first. */
+            if (((img->dstruct.layers[0].f0[2] & 0x60) >> 5) == 0x01) {
                 if (fread(&(img->dstruct.layers[1]), 1, sizeof(layer_t), fp) != sizeof(layer_t)) {
                     if (fp != NULL)
                         fclose(fp);
@@ -4469,7 +4414,10 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
                             if (wfn[i] == 0x0000)
                                 break;
                         }
-                        (void) utf16_to_utf8(wfn, 2048, (uint8_t *) fn, 2048);
+                        size_t wlen = 0;
+                        while (wfn[wlen])
+                            wlen++;
+                        (void) fs_utf16_to_utf8(fn, sizeof(fn), wfn, wlen);
                     } else  for (int i = 0; i < 512; i++) {
                         if (LOG_VAR(fnret2) fread(&fn[i], 1, 1, fp) != 1) {
                             image_log(img->log, "fnret2 = %i (expected: %i)\n", (int) fnret2, (int) 1);
@@ -4498,6 +4446,14 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
 
                 if (strcmp(ofn, filename) != 0) {
                     tf = index_file_init(img->dev->id, filename, &error, &is_viso);
+                    if (error) {
+                        image_log(img->log, "Unable to open track file \"%s\"\n", filename);
+                        if (tf != NULL)
+                            tf->close(tf);
+                        if (fp != NULL)
+                            fclose(fp);
+                        return 0;
+                    }
                     strcpy(ofn, filename);
                 }
             }
@@ -4550,6 +4506,21 @@ image_load_mds(cd_image_t *img, const char *mdsfile)
 
             ci = &(ct->idx[1]);
             if ((mds_trk_block.point >= 1) && (mds_trk_block.point <= 99)) {
+                if (tf == NULL) {
+                    image_log(img->log, "Track %02X has no track file\n", mds_trk_block.point);
+                    if (fp != NULL)
+                        fclose(fp);
+                    return 0;
+                }
+
+                if (!image_sector_size_valid(ct->sector_size)) {
+                    image_log(img->log, "Track %02X has an invalid sector size of %i bytes\n",
+                              mds_trk_block.point, ct->sector_size);
+                    if (fp != NULL)
+                        fclose(fp);
+                    return 0;
+                }
+
                 ci->start = aend + 150;
                 ci->length = mds_trk_ex_block.trk_sectors;
                 ci->type = INDEX_NORMAL;
@@ -4985,7 +4956,7 @@ image_read_dvd_structure(const void *local, const uint8_t layer, const uint8_t f
     const cd_image_t *img = (const cd_image_t *) local;
     int               ret = 0;
 
-    if ((img->has_dstruct > 0) && ((layer + 1) > img->has_dstruct)) {
+    if (layer < img->has_dstruct) {
         switch (format) {
             case 0x00: /* Physical Format Information (PFI). */
                 memcpy(buffer + 4, img->dstruct.layers[layer].f0, 2048);
@@ -5093,6 +5064,14 @@ image_get_mcn(const void *local, uint8_t *mcn)
     return 1;
 }
 
+static int
+image_get_cd_media_type(const void *local)
+{
+    const cd_image_t *img = (const cd_image_t *) local;
+
+    return img->cd_media_type;
+}
+
 static const cdrom_ops_t image_ops = {
     image_get_track_info,
     image_get_raw_track_info,
@@ -5117,7 +5096,9 @@ static const cdrom_ops_t image_ops = {
     NULL,
     NULL,
     NULL,
-    image_get_dpm
+    image_get_dpm,
+    NULL,
+    image_get_cd_media_type
 };
 
 /* Public functions. */
@@ -5151,7 +5132,9 @@ image_open(cdrom_t *dev, const char *path)
         img->dev          = dev;
         img->has_data     = 0;
 
-        if (is_blindwrite || blindwrite_has_signature(path)) {
+        if ((strstr(path, "hsf://") == path) || (strstr(path, "udf://") == path)) {
+            ret = image_load_iso(img, path);
+        } else if (is_blindwrite || blindwrite_has_signature(path)) {
             ret = image_load_blindwrite(img, path);
 #ifndef IS_TEST
         } else if (is_ccd) {
@@ -5214,7 +5197,8 @@ image_open(cdrom_t *dev, const char *path)
                 if (lb < CD_MAX_SECTORS) img->is_dvd = 0;
                 else if (lb < DVD_MAX_SECTORS) img->is_dvd = 1;
                 else {
-                    if (cdrom_drive_types[dev->type].hd_type == 1)
+                    /* Blu-ray unless the drive reads HD DVD alone. */
+                    if (cdrom_is_hd_dvd(dev->type) && !cdrom_is_bd(dev->type))
                         img->is_dvd = 2;
                     else
                         img->is_dvd = 3;   /* Blu-ray */

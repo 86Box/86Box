@@ -1414,6 +1414,7 @@ static int
 dma_ibm5550_family(void)
 {
     return (machines[machine].init == machine_xt_ibm5550_init) ||
+           (machines[machine].init == machine_xt_ibm5550m_init) ||
            (machines[machine].init == machine_xt_ibm5535_init);
 }
 
@@ -2745,10 +2746,24 @@ ps2_dma_init(void)
 }
 
 
+static dma_mem_hook_t dma_mem_hook;
+static void          *dma_mem_hook_priv;
+
+void
+dma_set_mem_hook(dma_mem_hook_t hook, void *priv)
+{
+    dma_mem_hook      = hook;
+    dma_mem_hook_priv = priv;
+}
+
 uint8_t
 _dma_read(uint32_t addr, dma_t *dma_c)
 {
     uint8_t temp = 0;
+
+    if (dma_mem_hook && !dma_advanced &&
+        dma_mem_hook((int) (dma_c - dma), addr, &temp, 0, dma_mem_hook_priv))
+        return temp;
 
     if (dma_advanced) {
         dma_bm_read(addr, &temp, 1, dma_transfer_size(dma_c));
@@ -2774,6 +2789,10 @@ _dma_readw(uint32_t addr, dma_t *dma_c)
 static void
 _dma_write(uint32_t addr, uint8_t val, dma_t *dma_c)
 {
+    if (dma_mem_hook && !dma_advanced &&
+        dma_mem_hook((int) (dma_c - dma), addr, &val, 1, dma_mem_hook_priv))
+        return;
+
     if (dma_advanced) {
         dma_bm_write(addr, &val, 1, dma_transfer_size(dma_c));
     } else

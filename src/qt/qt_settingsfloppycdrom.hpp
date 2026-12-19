@@ -53,10 +53,14 @@ private:
     void                     setFloppyType(QAbstractItemModel *model, const QModelIndex &idx, int type);
     void                     setCDROMBus(QAbstractItemModel *model, const QModelIndex &idx, uint8_t bus, uint32_t type, uint8_t channel);
     void                     enableCurrentlySelectedChannel();
+    QModelIndex              addFloppy(int slot, int type, bool turbo, bool checkBpb);
 
+    /** @brief A floppy drive set up by hand, kept while the machine fixes the drives. */
     struct FloppySettings {
-        int type;
-        bool turbo;
+        int     slot;
+        int     type;
+        bool    turbo;
+        bool    checkBpb;
         quint64 audioProfile;
     };
     enum class FloppyLayout { Configurable, Convertible, NoDrives };
@@ -72,6 +76,7 @@ private:
     QIcon cdr_icon;
     QIcon cdrw_icon;
     QIcon dvdrom_icon;
+    QIcon dvdram_icon;
     QIcon hd_dvdrom_icon;
     QIcon bdrom_icon;
 

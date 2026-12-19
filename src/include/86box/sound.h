@@ -400,6 +400,18 @@ extern const device_t ess_1869_onboard_device;
 extern const device_t ess_solo1_device;
 extern const device_t ess_solo1_onboard_device;
 
+/* Yamaha DS-XG */
+extern const device_t ymf724_device;
+extern const device_t ymf724f_device;
+extern const device_t ymf740_device;
+extern const device_t ymf740c_device;
+extern const device_t ymf744_device;
+extern const device_t ymf754_device;
+extern const device_t ymf_waveforce192xg_device;
+extern const device_t ymf_aw744l2_device;
+extern const device_t ymf_aw744pro2_device;
+extern const device_t ymf_se440bx2_device;
+
 /* Ensoniq AudioPCI */
 extern const device_t es1370_device;
 /* Aureal Vortex 2 */
@@ -474,7 +486,9 @@ extern const device_t pc98_26k_internal_device;
 extern void pc98_26k_set_internal_irq(int level);
 extern void pc98_26k_set_internal_bios(int enable);
 extern const device_t pc98_86_device;
+extern const device_t pc98_118_device;
 extern const device_t pc98_86_internal_device;
+extern void pc98_86_set_internal_enabled(int enable);
 extern const device_t pc98_pcm_internal_device; /* PC-9801BX4/PC-9821Xe10 built-in CS4231 */
 extern int            pc98_pcm_internal_claims_port(uint16_t port);
 extern const device_t pc98_speakboard_device;

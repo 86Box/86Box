@@ -558,6 +558,17 @@ SettingsPorts::updateLptPortControls(int i)
 }
 
 void
+SettingsPorts::updateSerialBoardControls()
+{
+    const QVariant data  = ui->comboBoxSerialBoard->currentData();
+    const int      board = data.isValid() ? data.toInt() : 0;
+    const bool     valid = (board > 0) && (board < serial_board_get_ndev()) &&
+                       device_has_config(serial_board_get_device(board));
+
+    ui->pushButtonConfigureSerialBoard->setEnabled(valid);
+}
+
+void
 SettingsPorts::updateComPortControls(int i)
 {
     auto *checkBox = findChild<QCheckBox *>(QString("checkBoxSerial%1").arg(i + 1));
@@ -567,12 +578,18 @@ SettingsPorts::updateComPortControls(int i)
         return;
 
     const bool enabled = checkBox->isChecked();
-    /* On a PC-98, COM1 is the native 8251 at 30h/32h and COM2/COM3 are the
-     * two channels of a PC-9861K expansion board, fitted while either is
-     * enabled.  COM4 is the PC-9821Xe10's 2nd CCU; other boards have no
-     * USART behind it, so its switch is greyed out there. */
-    const bool available = !machine_has_bus(machineId, MACHINE_PC98) ||
-                           machine_pc98_com_available(machineId, i);
+    const bool pc98    = machine_has_bus(machineId, MACHINE_PC98);
+    /* On a PC-98, COM1 is the native 8251 at 30h/32h, COM2/COM3 are the
+     * two channels of the PC-9861K board selected with the Serial Board
+     * option, and COM4 is the PC-9821Xe10's 2nd CCU. */
+    bool available = !pc98 || machine_pc98_com_available(machineId, i);
+    if (pc98 && ((i == 1) || (i == 2))) {
+        const QVariant boardData = ui->comboBoxSerialBoard->currentData();
+        const int      board     = boardData.isValid() ? boardData.toInt() : 0;
+
+        available = (board > 0) && (board < serial_board_get_ndev()) &&
+                    (serial_board_get_device(board) == &pc9861k_device);
+    }
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(false, i));
@@ -590,6 +607,8 @@ SettingsPorts::changed()
     int has_changed  = 0;
     int soft_changed = 0;
 
+    has_changed |= serial_board_cfg_changed;
+    has_changed |= (serial_board_type != ui->comboBoxSerialBoard->currentData().toInt());
     has_changed |= (jumpered_internal_ecp_dma != ui->comboBoxLptECPDMA->currentData().toInt());
     has_changed |= (usb_card_type != ui->comboBoxUsbCard->currentData().toInt());
     has_changed |= (usb_hub_type != ui->comboBoxUsbHub->currentData().toInt());
@@ -667,6 +686,7 @@ SettingsPorts::save(int soft)
         return;
 
     jumpered_internal_ecp_dma = ui->comboBoxLptECPDMA->currentData().toInt();
+    serial_board_type         = ui->comboBoxSerialBoard->currentData().toInt();
     usb_card_type             = ui->comboBoxUsbCard->currentData().toInt();
     usb_hub_type              = ui->comboBoxUsbHub->currentData().toInt();
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
@@ -676,6 +696,14 @@ int
 SettingsPorts::usbMsd() const
 {
     return (ui->comboBoxUsbMsd->count() > 0) ? ui->comboBoxUsbMsd->currentData().toInt() : usb_msd_type;
+}
+
+bool
+SettingsPorts::lptEnabled(int port) const
+{
+    const auto *checkBox = findChild<QCheckBox *>(QString("checkBoxParallel%1").arg(port + 1));
+
+    return checkBox ? checkBox->isChecked() : (lpt_ports[port].enabled > 0);
 }
 
 /* The character devices, for the parallel and serial port lists alike. */
@@ -727,6 +755,29 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
     lptEcpDmaModel->removeRows(0, removeRowsEcpDma);
     ui->comboBoxLptECPDMA->setCurrentIndex(selectedRow);
     ui->comboBoxLptECPDMA->setEnabled(has_jumpers && lptEcpDmaModel->rowCount() > 1);
+
+    auto *serialBoardModel   = ui->comboBoxSerialBoard->model();
+    auto  removeRowsBoard    = serialBoardModel->rowCount();
+    const QVariant currentBoard = ui->comboBoxSerialBoard->currentData();
+    const int preferredBoard = currentBoard.isValid() ? currentBoard.toInt() : serial_board_type;
+    selectedRow = 0;
+
+    Models::Batch serialBoardRows(serialBoardModel);
+    for (const auto &board : Models::Devices(serial_board_get_device, serial_board_get_internal_name, nullptr, 0)) {
+        if (device_is_valid(board.dev, machineId) == 0)
+            continue;
+
+        int row = serialBoardRows.add(board.name, board.id);
+        if (board.id == preferredBoard)
+            selectedRow = row - removeRowsBoard;
+    }
+    serialBoardRows.commit();
+    serialBoardModel->removeRows(0, removeRowsBoard);
+    {
+        const QSignalBlocker blocker(ui->comboBoxSerialBoard);
+        ui->comboBoxSerialBoard->setCurrentIndex(selectedRow);
+    }
+    updateSerialBoardControls();
 
     // LPT Device
 #define CBOX_MAX MAX(PARALLEL_MAX, SERIAL_MAX_UI)
@@ -857,6 +908,32 @@ SettingsPorts::updateUsbHubList()
     ui->comboBoxUsbHub->setEnabled(usbHubModel->rowCount() > 1);
     ui->comboBoxUsbHub->setCurrentIndex(-1);
     ui->comboBoxUsbHub->setCurrentIndex(selectedRow);
+}
+
+void
+SettingsPorts::on_comboBoxSerialBoard_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    updateSerialBoardControls();
+    for (int i = 0; i < SERIAL_MAX_UI; i++)
+        updateComPortControls(i);
+}
+
+void
+SettingsPorts::on_pushButtonConfigureSerialBoard_clicked()
+{
+    const QVariant data  = ui->comboBoxSerialBoard->currentData();
+    const int      board = data.isValid() ? data.toInt() : 0;
+    if ((board <= 0) || (board >= serial_board_get_ndev()))
+        return;
+
+    const device_t *device = serial_board_get_device(board);
+    if (device == NULL)
+        return;
+
+    serial_board_cfg_changed = DeviceConfig::ConfigureDevice(device);
 }
 
 void

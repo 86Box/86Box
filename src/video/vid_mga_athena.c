@@ -778,7 +778,7 @@ athena_recalctimings(svga_t *svga)
         svga->char_width     = 8;
         svga->dots_per_clock = 8;
         svga->hdisp          = (svga->crtc[1] + 1) << 3;
-        svga->hdisp_time     = svga->hdisp;
+        svga->hdisp_time     = svga->crtc[1] + 1; /* In character clocks, like htotal. */
         /* The video delay (CRTC_CTRL) shifts blanking relative to the
            display enable: SXCI starts blanking one character before the
            end of the display, which still shows the full width. */
@@ -1597,10 +1597,18 @@ athena_draw_bitblt(athena_t *athena)
 
     if (dw->dwgctl & DWG_PATTERN) {
         /* Colour pattern BITBLT, as the Windows drivers use for dithered
-           brushes: 8 pattern rows AR5 apart in an aligned block, each row
-           stored twice over (16 pixels) with AR0 at its end. The source
-           wraps back 8 pixels at AR0 and back to row 0 after 8 rows; the
-           destination width alone ends a line. */
+           brushes: 8 pattern rows AR5 apart in an aligned block. The source
+           X wraps within its aligned group of 8 pixels (AR3 bits 2:0 count
+           modulo 8) and the row goes back to row 0 after 8 rows; the
+           destination width alone ends a line. AR0 does not end a pattern
+           row: the Windows 3.1 drivers store each row twice over with AR0
+           at the end of the 16 pixels, which reads the same either way, but
+           the NT MGA.DLL packs its brush cache 8 pixels apart at every
+           depth (slots at 0, 8 and 16 in each 32 x 8 block; 8/16bpp loads
+           are 16 pixels wide and 24bpp ones 9, spilling into the next slot)
+           and sets AR0 to the row start + 15 (8/16bpp) or AR3 + 3 (24bpp,
+           drawn as four overlapping passes 2 pixels apart), so following
+           AR0 reads the neighbouring brush or the wrong pixels. */
         int32_t blk = dw->ar[5] * 8;
 
         for (int y = 0; y < lines; y++) {
@@ -1613,10 +1621,7 @@ athena_draw_bitblt(athena_t *athena)
             while (1) {
                 if (athena_clip(athena, x) && trans[x & 3])
                     athena_raster_pix(athena, dw->ydst_lin + x, athena_rd_pix(athena, (uint32_t) src));
-                if (((uint32_t) src & 0x3ffff) == ((uint32_t) dw->ar[0] & 0x3ffff))
-                    src -= 7;
-                else
-                    src += x_dir;
+                src = (src & ~7) | ((src + x_dir) & 7);
                 if (x == x_end)
                     break;
                 x += x_dir;
@@ -2019,20 +2024,33 @@ athena_start(athena_t *athena)
     }
 }
 
+/* YDST holds a line number: the chip scales it by the PITCH and adds the
+   YDSTORG in force when the engine starts, so a PITCH or YDSTORG written
+   after YDST still applies. The NT 3.5x/4.0 MGA.DLL relies on this when it
+   loads a colour brush into its off-screen cache: it writes YDST with the
+   cache line (in units of a 32-pixel pitch) and only then PITCH = 32 with
+   GO to start the ILOAD. */
+static void
+athena_relin_ydst(athena_dwg_t *dw)
+{
+    if (dw->pitch & 0x8000)
+        /* Linear format: Y x pitch >> 5. */
+        dw->ydst_lin = (sext24(dw->ydst) << 5) + dw->ydstorg;
+    else
+        dw->ydst_lin = (int32_t) (int16_t) dw->ydst * (int32_t) (dw->pitch & 0x1fe0) + dw->ydstorg;
+}
+
 static void
 athena_set_ydst(athena_t *athena, uint32_t val)
 {
     athena_dwg_t *dw = &athena->dw;
 
     dw->ydst = val & 0xffffff;
-    if (dw->pitch & 0x8000) {
-        /* Linear format: Y x pitch >> 5. */
-        dw->ydst_lin = (sext24(dw->ydst) << 5) + dw->ydstorg;
-        dw->selline  = (val >> 29) & 7;
-    } else {
-        dw->ydst_lin = (int32_t) (int16_t) dw->ydst * (int32_t) (dw->pitch & 0x1fe0) + dw->ydstorg;
-        dw->selline  = dw->ydst & 7;
-    }
+    athena_relin_ydst(dw);
+    if (dw->pitch & 0x8000)
+        dw->selline = (val >> 29) & 7;
+    else
+        dw->selline = dw->ydst & 7;
 }
 
 static void
@@ -2121,12 +2139,14 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
             break;
         case REG_PITCH:
             dw->pitch = val & 0x9fff;
+            athena_relin_ydst(dw);
             break;
         case REG_YDST:
             athena_set_ydst(athena, val);
             break;
         case REG_YDSTORG:
             dw->ydstorg = val & 0x7ffffff;
+            athena_relin_ydst(dw);
             break;
         case REG_CYTOP:
             dw->cytop = val & 0x7ffffff;

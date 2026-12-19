@@ -35,6 +35,7 @@
 #include <86box/scsi_ncr53c8xx.h>
 #include <86box/scsi_aic6360.h>
 #include <86box/scsi_aic7xxx.h>
+#include <86box/scsi_pc98.h>
 #include <86box/keyboard.h>
 #include <86box/nvr.h>
 #include <86box/sio.h>
@@ -3205,7 +3206,7 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
     {
-        .name              = "[8086] IBM Multistation 5550",
+        .name              = "[8086] IBM Multistation 5550-A/B",
         .internal_name     = "ibm5550",
         .type              = MACHINE_TYPE_8086,
         .chipset           = MACHINE_CHIPSET_PROPRIETARY,
@@ -3822,6 +3823,53 @@ const machine_t machines[] = {
         .fdc_device               = NULL,
         .vid_device               = NULL,
         .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
+        .name              = "[80186] Mindset Personal Computer",
+        .internal_name     = "mindset",
+        .type              = MACHINE_TYPE_186,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_mindset_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_186,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 6000000,
+            .max_bus     = 6000000,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SASI,
+        .ram       = {
+            .min  = 64, /* Mindset DOS 2.11 can't boot with 32KB of RAM */
+            .max  = 256,
+            .step = 32
+        },
+        .nvrmask                  = 15,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = NULL,
+        .kbd_device               = &keyboard_mindset_device,
+        .fdc_device               = NULL,
+        .vid_device               = &mindset_video_device,
+        .snd_device               = &mindset_sound_device,
         .net_device               = NULL,
         .aliases                  = { "" }
     },
@@ -5324,6 +5372,53 @@ const machine_t machines[] = {
     },
     /* 286 Multistation (non-AT) machine */
     {
+        .name              = "[Multistation] IBM Multistation 5550-M",
+        .internal_name     = "ibm5550m",
+        .type              = MACHINE_TYPE_286,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_xt_ibm5550m_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_286,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 10000000,
+            .max_bus     = 10000000,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE,
+        .ram       = {
+            .min  = 1024,
+            .max  = 1024,
+            .step = 1024
+        },
+        .nvrmask                  = 15,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ibm5550m_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
         .name              = "[Multistation] IBM Multistation 5535-M",
         .internal_name     = "ibm5535",
         .type              = MACHINE_TYPE_286,
@@ -6005,7 +6100,7 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
     /* Has a Samsung (SEC) V1.4 KBC firmware. */
-    /* TODO: Do kbc_at.c logging to see if the BIOS sends any proprietary commands. */
+    /* TODO: Do kbc_at_ctrl.c logging to see if the BIOS sends any proprietary commands. */
     {
         .name              = "[SCAT] Samsung SPC-4200P",
         .internal_name     = "spc4200p",
@@ -6244,8 +6339,7 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "Tandy Memorex Video Information System", "" }
     },
-    /* NEC PC-9801VX: 80286, C-BUS, fixed dual-uPD7220 video.
-       CPU upgrade choices and their opt-in firmware patch are filtered in cpu.c. */
+    /* NEC PC-9801VX: V30 and 80286, C-BUS, fixed dual-uPD7220 video. */
     {
         .name              = "[C-BUS] NEC PC-9801VX",
         .internal_name     = "pc9801vx",
@@ -6257,11 +6351,10 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            /* TODO: to make a specific machine type for 286/386 combo motherboards. */
-            .package     = CPU_PKG_8086 | CPU_PKG_286 | CPU_PKG_386SX | CPU_PKG_386DX,
+            .package     = CPU_PKG_8086 | CPU_PKG_286,
             .block       = CPU_BLOCK(CPU_8086),
             .min_bus     = 8000000,
-            .max_bus     = 33333333,
+            .max_bus     = 10000000,
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,
@@ -6287,7 +6380,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801vx_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801_video_device,
         .snd_device               = NULL,
@@ -9053,7 +9146,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SCSI,
         .ram       = {
             .min  = 1664,
             .max  = 15360,
@@ -9072,11 +9165,12 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801da_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801da_video_device,
         .snd_device               = &pc98_26k_internal_device,
         .net_device               = NULL,
+        .scsi_device              = &scsi_pc9801da_37_device,
         .aliases                  = { "PC-9801DA", "PC98DA", "PC-9801DA2", "" }
     },
     /* 386DX machines which utilize the MCA bus */
@@ -9227,7 +9321,7 @@ const machine_t machines[] = {
     /* Has IBM PS/2 Type 1 KBC firmware. */
     {
         .name              = "[MCA] IBM PS/2 model 80 (type 2)",
-        .internal_name     = "ibmps2_m80",
+        .internal_name     = "ibmps2_m80_type2",
         .type              = MACHINE_TYPE_386DX,
         .chipset           = MACHINE_CHIPSET_PROPRIETARY,
         .init              = machine_ps2_model_80_type2_init,
@@ -10860,7 +10954,7 @@ const machine_t machines[] = {
         .kbc_device               = &kbc_at_device,
         .kbc_params               = KBC_VEN_AWARD | 0x00424600,
         .nvr_device               = &nvr_at_device,
-        .nvr_params               = NVR_AT,
+        .nvr_params               = NVR_AT_ZERO_DEFAULT,
         .sio_device               = NULL,
         .sio_params               = 0x00000000,
         .kbc_p1                   = 0x000004f0,
@@ -10872,7 +10966,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .aliases                  = { "" }
+        .aliases                  = { "Mintek 486/25", "" }
     },
     /* Has Award KBC firmware. */
     {
@@ -12916,7 +13010,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9821ap2_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = &pc98_86_internal_device,
@@ -12967,7 +13061,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9801bx4_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9801bx4_video_device,
         .snd_device               = &pc98_pcm_internal_device,
@@ -13021,7 +13115,7 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = &pc9821xe10_device,
-        .kbd_device               = NULL,
+        .kbd_device               = &keyboard_pc98_device,
         .fdc_device               = &fdc_pc98_device,
         .vid_device               = &pc9821xe10_video_device,
         .snd_device               = &pc98_pcm_internal_device,
@@ -19711,6 +19805,55 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "" }
     },
+    /* Has an SMC FDC37C669 Super I/O at 370h. */
+    {
+        .name              = "[SiS 5511] IBM PC 340 (type 6560)",
+        .internal_name     = "pc340_6560",
+        .type              = MACHINE_TYPE_SOCKET7_3V,
+        .chipset           = MACHINE_CHIPSET_SIS_5511,
+        .init              = machine_at_pc340_6560_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = machine_at_pc340_6560_gpio_handler,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET5_7,
+            .block       = CPU_BLOCK(CPU_Cx6x86, CPU_Cx6x86L, CPU_Cx6x86MX),
+            .min_bus     = 50000000,
+            .max_bus     = 66666667,
+            .min_voltage = 3380,
+            .max_voltage = 3520,
+            .min_multi   = 1.5,
+            .max_multi   = 3.0
+        },
+        .bus_flags = MACHINE_PS2_PCI,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .ram       = {
+            .min  = 8192,
+            .max  = 131072,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_at_device,
+        .kbc_params               = 0x00000000, /* Assumed IBM, like the PC 330. */
+        /* NVR is on the chipset. */
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc340_6560_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &gd5436_onboard_pci_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
     /* Has AMIKey H KBC firmware (AMIKey-2). */
     {
         .name              = "[SiS 5511] MSI MS-5124",
@@ -22895,6 +23038,54 @@ const machine_t machines[] = {
 
     /* Super Socket 7 machines */
     /* ALi ALADDiN V */
+    /* Has the ALi M1543 southbridge with on-chip KBC and Super I/O. */
+    {
+        .name              = "[ALi ALADDiN V] Acer V70MA",
+        .internal_name     = "acerv70ma",
+        .type              = MACHINE_TYPE_SOCKETS7,
+        .chipset           = MACHINE_CHIPSET_ALI_ALADDIN_V,
+        .init              = machine_at_acerv70ma_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET5_7,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 100000000,
+            .min_voltage = 2000,
+            .max_voltage = 3520,
+            .min_multi   = 1.5,
+            .max_multi   = 5.5
+        },
+        .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB,
+        .ram       = {
+            .min  = 8192,
+            .max  = 262144,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &acerv70ma_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &mach64ragepro_v70ma_device,
+        .snd_device               = &cs4235_onboard_device,
+        .net_device               = NULL,
+        .aliases                  = { "Acer Aspire 3000", "IBM Aptiva 2153", "" }
+    },
     /* Has the ALi M1543C southbridge with on-chip KBC. */
     {
         .name              = "[ALi ALADDiN V] ASUS P5A",
@@ -23846,7 +24037,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24127,6 +24318,54 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "" }
     },
+    {
+        .name              = "[i440FX] AIR P6NDP",
+        .internal_name     = "p6ndp",
+        .type              = MACHINE_TYPE_SOCKET8,
+        .chipset           = MACHINE_CHIPSET_INTEL_440FX,
+        .init              = machine_at_p6ndp_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET8,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 60000000,
+            .max_bus     = 66666667,
+            .min_voltage = 2500,
+            .max_voltage = 3500,
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
+        },
+        .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
+        .flags     = MACHINE_SCSI | MACHINE_APM,
+        .ram       = {
+            .min  = 2048,
+            .max  = 1048576,
+            .step = 2048
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_at_device,
+        .kbc_params               = KBC_VEN_AMI | 0x00004800,
+        .nvr_device               = &nvr_at_device,
+        .nvr_params               = NVR_AT,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &validated_up_apic_board_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .scsi_device              = &aic7880_pci_device,
+        .aliases                  = { "Advanced Integration Research P6NDP", "AIR P6-NDP", "TMC P6NPD", "" }
+    },	
     /* The base board has a Holtek HT6542B with AMIKey-2 ('H') KBC firmware. */
     {
         .name              = "[i440FX] ASUS P/I-P65UP5 (C-P6ND)",
@@ -24396,7 +24635,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal(?) SCSI: Adaptec AIC-7880U (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal(?) SCSI: Adaptec AIC-7880 */
         .ram       = {
             .min  = 40960,  /* temporary higher limit set due to a DRB(?) issue that prevents POST with less than this amount
                                on PhoenixBIOS */
@@ -25233,7 +25472,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal video: nVidia RIVA 128 and sound: either YAMAHA YMF724 for MA30D or OAK Audia 3D (OTI-610) for some MA23D submodels (both not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal video: nVidia RIVA 128 (not yet implemented) and sound: either YAMAHA YMF724 for MA30D (onboard variant not yet emulated) or OAK Audia 3D (OTI-610) for some MA23D submodels (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25309,6 +25548,55 @@ const machine_t machines[] = {
     },
 
     /* 440EX */
+    /* Has a SM(S)C FDC37C67x Super I/O chip with on-chip KBC with Phoenix or
+       AMIKey-2 KBC firmware. */
+    {
+        .name              = "[i440EX] Acer V65MA",
+        .internal_name     = "acerv65ma",
+        .type              = MACHINE_TYPE_SLOT1,
+        .chipset           = MACHINE_CHIPSET_INTEL_440EX,
+        .init              = machine_at_acerv65ma_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SLOT1,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 66666667,
+            .min_voltage = 1800,
+            .max_voltage = 3500,
+            .min_multi   = 2.0,
+            .max_multi   = 5.5
+        },
+        .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO,
+        .ram       = {
+            .min  = 8192,
+            .max  = 524288,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &acerv65ma_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &mach64ragepro_onboard_device,
+        .snd_device               = &cs4235_onboard_device,
+        .net_device               = NULL,
+        .aliases                  = { "Acer 97178-1", "AcerPower 6000", "Acer Aspire 6000", "Acer Aspire 6333MT", "" }
+    },
     /* Has a Winbond W83977TF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
     {
@@ -25630,7 +25918,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -25681,7 +25969,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25731,7 +26019,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25781,7 +26069,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25830,7 +26118,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25879,7 +26167,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25928,7 +26216,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_SCSI,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_SCSI | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -25955,6 +26243,55 @@ const machine_t machines[] = {
         .scsi_device              = &aic7890_pci_device,
         .aliases                  = { "" }
     },
+    /* Sony VAIO OEM ASUS P2B-AE; slocket-capable Slot 1 board with no ISA expansion slots. */
+    {
+        .name              = "[i440BX] Sony VAIO / ASUS P2B-AE (P3B-1394)",
+        .internal_name     = "p2bae",
+        .type              = MACHINE_TYPE_SLOT1,
+        .chipset           = MACHINE_CHIPSET_INTEL_440BX,
+        .init              = machine_at_p2bae_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SLOT1 | CPU_PKG_SOCKET370,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 100000000,
+            .min_voltage = 1300,
+            .max_voltage = 3500,
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
+        },
+        /* No physical ISA slots. Keep the logical AT KBC flag for PS/2 keyboard validity. */
+        .bus_flags = (MACHINE_PS2_AGP | MACHINE_BUS_USB) & ~(MACHINE_BUS_ISA | MACHINE_BUS_ISA16),
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_GAMEPORT,
+        .ram       = {
+            .min  = 8192,
+            .max  = 524288,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &p2bae_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = &vortex2_device,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
     {
@@ -25978,7 +26315,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -25996,7 +26333,7 @@ const machine_t machines[] = {
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
-        .device                   = NULL,
+        .device                   = &p3bf_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
@@ -26028,7 +26365,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_SUPER_IO | MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
+        .flags     = MACHINE_SUPER_IO | MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26126,7 +26463,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -26175,7 +26512,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal video: nVidia RIVA TNT PCI (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC, /* Machine has internal video: nVidia RIVA TNT PCI (not yet implemented) */
         .ram       = {
             .min  = 49152, /* Temporary higher limit set due to the PhoenixBIOS DRB bug, which prevents POST with less than this amount. */
             .max  = 786432,
@@ -26224,7 +26561,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26273,7 +26610,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal video: nVidia RIVA 128ZX (not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK, /* Machine has internal video: nVidia RIVA 128ZX (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26322,7 +26659,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal sound: Analog Devices AD1819A standard, Yamaha DS-1L optional (both not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26344,7 +26681,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
-        .snd_device               = NULL,
+        .snd_device               = &ymf_se440bx2_device,
         .net_device               = NULL,
         .aliases                  = { "Intel Seattle 2", "Micron MBD001109-xx", "Packard Bell PB872", "Packard Bell Seattle", "NEC Direction SPB (late)", "NEC Washington", "Quantum3D Quicksilver II", "" }
     },
@@ -26370,7 +26707,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26418,7 +26755,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26467,7 +26804,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26516,7 +26853,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26715,7 +27052,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -26864,7 +27201,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27167,7 +27504,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
         /* In theory, this machine should support up to 2 GB RAM. However, due to a BIOS bug,
            the machine counts exactly 2048 MB RAM as 0 MB in the POST screen, while MS-DOS
@@ -27272,7 +27609,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27321,7 +27658,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27424,7 +27761,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27474,7 +27811,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27524,7 +27861,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27625,7 +27962,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27729,7 +28066,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27780,7 +28117,7 @@ const machine_t machines[] = {
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB, /* Machine has EISA, possibly for a riser? */
                                                         /* Yes, that's a riser slot, not EISA. */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_AGP_INTERNAL | MACHINE_VIDEO | MACHINE_SOUND, /* Machine has internal NIC: either Intel 82559ER or Realtek RTL8139C+ */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_AGP_INTERNAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_ECC, /* Machine has internal NIC: either Intel 82559ER or Realtek RTL8139C+ */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -27829,7 +28166,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0 /* limits assumed */
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27878,7 +28215,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -27928,7 +28265,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,  /* Machine has internal video: C&T B69030 (not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,  /* Machine has internal video: C&T B69030 (not yet emulated) */
         .ram       = {
             .min  = 32768, /* temporary higher limit set due to a DRB(?) issue that prevents POST with less than this amount */
             .max  = 524288,
@@ -28128,7 +28465,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -28278,7 +28615,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -29109,9 +29446,22 @@ machine_get_fdc_device(int m)
     return (NULL);
 }
 
+/* The third-party UniCORE PB810 BIOS targets a configuration without the
+   on-board S3 adapter. Keep internal video available for the original BIOSes.
+   Consult the live device BIOS selection so the Settings UI updates promptly. */
+static int
+pb810_unicore22_selected(int m)
+{
+    return !strcmp(machine_get_internal_name_ex(m), "pb810") &&
+           !strcmp(machine_get_nvr_name_ex(m), "pb810_unicore22");
+}
+
 const device_t *
 machine_get_vid_device(int m)
 {
+    if (pb810_unicore22_selected(m))
+        return NULL;
+
     if (machines[m].vid_device)
         return (machines[m].vid_device);
 
@@ -29143,6 +29493,12 @@ machine_get_net_device(int m)
         return (machines[m].net_device);
 
     return (NULL);
+}
+
+const device_t *
+machine_get_pcmcia_device(int m)
+{
+    return (machines[m].pcmcia_device);
 }
 
 const device_t *
@@ -29180,6 +29536,9 @@ machine_has_flags(int m, uintptr_t flags)
 {
     int ret = machines[m].flags & flags;
 
+    if ((flags & MACHINE_VIDEO) && pb810_unicore22_selected(m))
+        ret &= ~MACHINE_VIDEO;
+
     /* Can't have PS/2 ports with an AT KBC. */
     if ((flags & MACHINE_PS2_KBC) &&
         (machines[m].bus_flags & MACHINE_BUS_PS2_PORTS))
@@ -29192,6 +29551,9 @@ uintptr_t
 machine_has_flags_64(int m, uintptr_t flags)
 {
     uintptr_t ret = machines[m].flags & flags;
+
+    if ((flags & MACHINE_VIDEO) && pb810_unicore22_selected(m))
+        ret &= ~MACHINE_VIDEO;
 
     /* Can't have PS/2 ports with an AT KBC. */
     if ((flags & MACHINE_PS2_KBC) &&

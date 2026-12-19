@@ -17,22 +17,13 @@
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
 #include <86box/sound.h>
+#include <86box/scsi.h>
 
 /* PC-9801VX */
 static const device_config_t pc9801vx_config[] = {
     // clang-format off
-    {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   }, /* Preserve the original PC-98 key-position mapping. */
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  }, /* Adapt US ANSI symbols for a PC-98 alphanumeric guest keymap. */
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO }, /* The tested Plamo installer exchanges the grave and tilde positions. */
-            { .description = ""                                                                 }
-        }
-    },
+    /* Keep a non-BIOS option first so machine_available() also checks
+       the shared font ROMs and the exact sizes of the VX firmware files. */
     {
         .name        = "floppy_fixed_ports",
         .description = "Floppy port switching (SW3-1)",
@@ -42,6 +33,51 @@ static const device_config_t pc9801vx_config[] = {
             { .description = "Automatic port exchange", .value = 0 },
             { .description = "Fixed port range",        .value = 1 },
             { .description = ""                                    }
+        }
+    },
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "yll",
+        /* Low pair (even, odd), then high pair (even, odd) including ITF. */
+        .bios           = {
+            {
+                .name          = "YLL (1986)",
+                .internal_name = "yll",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll01.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll03.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll02.bin",
+                    "roms/machines/pc9801vx/nec_d27c256d-15_cpu_extboard_yll04.bin"
+                }
+            },
+            {
+                .name          = "APC (1987, APC01/03/05/07)",
+                .internal_name = "apc_1357",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/apc03.bin", "roms/machines/pc9801vx/apc07.bin",
+                    "roms/machines/pc9801vx/apc01.bin", "roms/machines/pc9801vx/apc05.bin"
+                }
+            },
+            {
+                .name          = "APC (1987, APC02/04/06/08, EGC)",
+                .internal_name = "apc_2468",
+                .bios_type     = BIOS_INTERLEAVED,
+                .files_no      = 4,
+                .size          = 0x20000,
+                .files         = {
+                    "roms/machines/pc9801vx/apc04.bin", "roms/machines/pc9801vx/apc08.bin",
+                    "roms/machines/pc9801vx/apc02.bin", "roms/machines/pc9801vx/apc06.bin"
+                }
+            },
+            { .files_no = 0 }
         }
     },
     {
@@ -71,33 +107,6 @@ static const device_config_t pc9801vx_config[] = {
         }
     },
     {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
-        .name        = "skip_timer_checks",
-        .description = "Skip BIOS timer checks (CPU upgrades)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
-        .name        = "override_cpu_type",
-        .description = "Override CPU type in BDA (0480h)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
-        .name = "",
-        .type = CONFIG_ADVANCED
-    },
-    {
         .name        = "gdc_clock_fast",
         .description = "Graphics GDC clock (SW2-8)",
         .type        = CONFIG_SELECTION,
@@ -106,75 +115,6 @@ static const device_config_t pc9801vx_config[] = {
             { .description = "2.5 MHz", .value = 0 },
             { .description = "5 MHz",   .value = 1 },
             { .description = ""                    }
-        }
-    },
-    {
-        .name        = "",
-        .description = "PC-9861K serial board",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "pc9861k_ch2_irq",
-        .description = "Channel 2 (COM2) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 0,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)", .value = 0 },
-            { .description = "INT1 (IRQ 5)", .value = 1 },
-            { .description = "INT2 (IRQ 6)", .value = 2 },
-            { .description = "INT3 (IRQ 9)", .value = 3 },
-            { .description = ""                         }
-        }
-    },
-    {
-        .name        = "pc9861k_ch2_baud",
-        .description = "Channel 2 (COM2) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_irq",
-        .description = "Channel 3 (COM3) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 2,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)",   .value = 0 },
-            { .description = "INT41 (IRQ 10)", .value = 1 },
-            { .description = "INT5 (IRQ 12)",  .value = 2 },
-            { .description = "INT6 (IRQ 13)",  .value = 3 },
-            { .description = ""                           }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_baud",
-        .description = "Channel 3 (COM3) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
         }
     },
     { .name = "", .description = "", .type = CONFIG_END }
@@ -233,18 +173,6 @@ machine_pc9801vx_init(const machine_t *model)
 static const device_config_t pc9801da_config[] = {
     // clang-format off
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
-    {
         .name        = "initialize_memory_switch",
         .description = "Initialize memory switch on boot (SW3)",
         .type        = CONFIG_BINARY,
@@ -262,85 +190,10 @@ static const device_config_t pc9801da_config[] = {
         .type        = CONFIG_ADVANCED
     },
     {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
         .name        = "skip_timer_checks",
         .description = "Skip BIOS timer checks (CPU upgrades)",
         .type        = CONFIG_BINARY,
         .default_int = 0
-    },
-    {
-        .name        = "",
-        .description = "PC-9861K serial board",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "pc9861k_ch2_irq",
-        .description = "Channel 2 (COM2) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 0,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)", .value = 0 },
-            { .description = "INT1 (IRQ 5)", .value = 1 },
-            { .description = "INT2 (IRQ 6)", .value = 2 },
-            { .description = "INT3 (IRQ 9)", .value = 3 },
-            { .description = ""                         }
-        }
-    },
-    {
-        .name        = "pc9861k_ch2_baud",
-        .description = "Channel 2 (COM2) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_irq",
-        .description = "Channel 3 (COM3) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 2,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)",   .value = 0 },
-            { .description = "INT41 (IRQ 10)", .value = 1 },
-            { .description = "INT5 (IRQ 12)",  .value = 2 },
-            { .description = "INT6 (IRQ 13)",  .value = 3 },
-            { .description = ""                           }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_baud",
-        .description = "Channel 3 (COM3) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
-        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
@@ -389,6 +242,9 @@ machine_pc9801da_init(const machine_t *model)
     if (model->ide_device)
         device_add(model->ide_device);
 
+    if (scsi_card_current[0] == SCSI_CARD_INTERNAL)
+        device_add_inst(model->scsi_device, 1);
+
     /* Slot 1 is fixed onboard hardware. The front DIP SW7 is the
      * physical onboard-sound disconnect; System Setup only owns the
      * software sound BIOS/interrupt options. */
@@ -412,18 +268,6 @@ machine_pc9801da_init(const machine_t *model)
 static const device_config_t pc9801bx4_config[] = {
     // clang-format off
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
-    {
         .name        = "odd_line_brightness",
         .description = "Odd raster brightness (200-line mode)",
         .type        = CONFIG_SELECTION,
@@ -435,75 +279,6 @@ static const device_config_t pc9801bx4_config[] = {
             { .description = "75%",        .value = 75  },
             { .description = "100%",       .value = 100 },
             { .description = ""                         }
-        }
-    },
-    {
-        .name        = "",
-        .description = "PC-9861K serial board",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "pc9861k_ch2_irq",
-        .description = "Channel 2 (COM2) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 0,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)", .value = 0 },
-            { .description = "INT1 (IRQ 5)", .value = 1 },
-            { .description = "INT2 (IRQ 6)", .value = 2 },
-            { .description = "INT3 (IRQ 9)", .value = 3 },
-            { .description = ""                         }
-        }
-    },
-    {
-        .name        = "pc9861k_ch2_baud",
-        .description = "Channel 2 (COM2) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_irq",
-        .description = "Channel 3 (COM3) interrupt",
-        .type        = CONFIG_SELECTION,
-        .default_int = 2,
-        .selection   = {
-            { .description = "INT0 (IRQ 3)",   .value = 0 },
-            { .description = "INT41 (IRQ 10)", .value = 1 },
-            { .description = "INT5 (IRQ 12)",  .value = 2 },
-            { .description = "INT6 (IRQ 13)",  .value = 3 },
-            { .description = ""                           }
-        }
-    },
-    {
-        .name        = "pc9861k_ch3_baud",
-        .description = "Channel 3 (COM3) bit rate (bps)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 9600,
-        .selection   = {
-            { .description = "75",   .value = 75    },
-            { .description = "150",  .value = 150   },
-            { .description = "300",  .value = 300   },
-            { .description = "600",  .value = 600   },
-            { .description = "1200", .value = 1200  },
-            { .description = "2400", .value = 2400  },
-            { .description = "4800", .value = 4800  },
-            { .description = "9600", .value = 9600  },
-            { .description = "19200",.value = 19200 },
-            { .description = "38400",.value = 38400 },
-            { .description = ""                          }
         }
     },
     { .name = "", .description = "", .type = CONFIG_END }
@@ -628,6 +403,14 @@ machine_pc98_has_kbd_leds(int m)
 {
     return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
            (machines[m].init == machine_pc9821ap2_init);
+}
+
+/* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
+ * menu that the firmware enters when HELP is held at power-on (m_pc98.c). */
+int
+machine_pc98_has_setup_menu(int m)
+{
+    return machine_pc98_has_kbd_leds(m) || (machines[m].init == machine_pc9801da_init);
 }
 
 int

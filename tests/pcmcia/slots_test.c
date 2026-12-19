@@ -55,7 +55,13 @@ void device_context_restore(void) { context_inst = 0; }
 int  device_has_config(const device_t *dev) { return dev->config != NULL; }
 const char *device_get_internal_name(const device_t *dev) { return dev->internal_name; }
 
-void    pcmcia_controller_add(void) { }
+/* The controller: pcmcia_controller_add() makes the chosen one, once. */
+static int  controllers;
+int         pcmcia_controller_present(void) { return controllers > 0; }
+static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
+const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
+const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
+
 uint8_t scsi_get_bus(void) { return 2; }
 mutex_t *thread_create_mutex(void) { return NULL; }
 int thread_wait_mutex(UNUSED(mutex_t *mutex)) { return 0; }
@@ -103,6 +109,7 @@ fake_close(void *priv)
 
 /* In pcmcia.c's list order: 1 3C589D, 2 TE100, 3 APA-1460. */
 const device_t device_none = { .name = "None", .internal_name = "none" };
+const device_t device_internal = { .name = "Internal", .internal_name = "internal" };
 FAKE(threec589d_device, 1);
 FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);
@@ -126,6 +133,8 @@ main(void)
     pcmcia_card_type[0] = 1;
     pcmcia_card_type[1] = 0;
     pcmcia_reset();
+    pcmcia_controller_add();   /* an I/O board asking for it too */
+    CHECK(controllers == 1, "one controller (%d)", controllers);
     CHECK(pcmcia_slots_active(), "the slots run after the reset");
     CHECK((live[0] == 1) && (opened[0] == 1), "the 3C589D is in A (live %d, opened %d)", live[0], opened[0]);
     CHECK((live[1] == 0) && (opened[1] == 0), "B is empty");

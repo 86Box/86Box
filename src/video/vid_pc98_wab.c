@@ -88,6 +88,15 @@ pc98_wab_init(UNUSED(const device_t *info))
         case PC98_WAB_IODATA_GA98NB4:
             wab->device = &pc98_iodata_ga98nb4_device;
             break;
+        case PC98_WAB_IODATA_GA1280A:
+            wab->device = &pc98_iodata_ga1280a_device;
+            break;
+        case PC98_WAB_MELCO_WSN_V2:
+            wab->device = &pc98_melco_wsn_v2_device;
+            break;
+        case PC98_WAB_MELCO_WSN_V4:
+            wab->device = &pc98_melco_wsn_v4_device;
+            break;
         default:
             wab->device = &pc98_wab_b3_device;
             break;
@@ -123,7 +132,8 @@ pc98_wab_speed_changed(void *priv)
 {
     pc98_wab_t *wab = priv;
 
-    wab->device->speed_changed(wab->gpu);
+    if (wab->device->speed_changed)
+        wab->device->speed_changed(wab->gpu);
 }
 
 static void
@@ -147,9 +157,12 @@ static const device_config_t pc98_wab_config[] = {
             { .description = "[C-BUS] MELCO WAB-S (Cirrus Logic GD5426, 1 MB)", .value = PC98_WAB_MELCO_WAB_S },
             { .description = "[C-BUS] MELCO WSN-A2F (Cirrus Logic GD5434, 2 MB)", .value = PC98_WAB_MELCO_WSN_A2F },
             { .description = "[C-BUS] MELCO WSN-A4F (Cirrus Logic GD5434, 4 MB)", .value = PC98_WAB_MELCO_WSN_A4F },
+            { .description = "[C-BUS] MELCO WSN-V2 (S3 Trio64V+, 2 MB)", .value = PC98_WAB_MELCO_WSN_V2 },
+            { .description = "[C-BUS] MELCO WSN-V4 (S3 Trio64V+, 4 MB)", .value = PC98_WAB_MELCO_WSN_V4 },
             { .description = "[C-BUS] I-O DATA GA-98NBI/C (Cirrus Logic GD5434, 1 MB)", .value = PC98_WAB_IODATA_GA98NB1 },
             { .description = "[C-BUS] I-O DATA GA-98NBII (Cirrus Logic GD5434, 2 MB)", .value = PC98_WAB_IODATA_GA98NB2 },
             { .description = "[C-BUS] I-O DATA GA-98NBIV (Cirrus Logic GD5434, 4 MB)", .value = PC98_WAB_IODATA_GA98NB4 },
+            { .description = "[C-BUS] I-O DATA GA-1280A (2 MB)", .value = PC98_WAB_IODATA_GA1280A },
             { .description = "" }
         }
     },
@@ -165,6 +178,18 @@ static const device_config_t pc98_wab_config[] = {
             { .description = "F60000-F6FFFF", .value = 3 },
             { .description = "" }
         }
+    },
+    {
+        .name        = "wsn_v_mbo_d",
+        .description = "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
+    {
+        .name        = "wsn_v_sro_f",
+        .description = "WSN-V FM sound board (MELCO SRO-F, YMF288)",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
     },
     { .name = "", .type = CONFIG_END }
 };

@@ -51,6 +51,7 @@ SettingsMachine::SettingsMachine(QWidget *parent)
     connect(selector, &MachineSelector::machineChanged, this, [this](int id) {
         const auto *device = machine_get_device(id);
         ui->pushButtonConfigure->setEnabled(device && device->config);
+        updateEccControls(id);
         emit currentMachineChanged(id);
     });
 
@@ -132,6 +133,14 @@ SettingsMachine::SettingsMachine(QWidget *parent)
             [this](int index) { preferredWaitStates = index; });
     connect(ui->checkBoxFPUSoftfloat, &QCheckBox::clicked, this,
             [this](bool checked) { preferSoftFloat = checked; });
+
+    preferEcc = mem_ecc != 0;
+    ui->spinBoxECCRate->setSuffix(tr(" per hour"));
+    ui->spinBoxECCRate->setValue(mem_ecc_rate);
+    connect(ui->checkBoxECC, &QCheckBox::clicked, this, [this](bool checked) {
+        preferEcc = checked;
+        updateEccControls(currentMachineId());
+    });
 #ifdef USE_DYNAREC
     preferDynarec = cpu_use_dynarec != 0;
     connect(ui->checkBoxDynamicRecompiler, &QCheckBox::clicked, this,
@@ -185,6 +194,8 @@ SettingsMachine::changed()
     has_changed |= (fpu_softfloat              != (ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0));
 
     has_changed |= (mem_size                   != uint32_t(selected.ramKiB));
+    has_changed |= (mem_ecc                    != (ui->checkBoxECC->isChecked() ? 1 : 0));
+    has_changed |= (mem_ecc_rate               != static_cast<uint32_t>(ui->spinBoxECCRate->value()));
 
     if (ui->comboBoxWaitStates->isEnabled())
         temp = ui->comboBoxWaitStates->currentData().toInt();
@@ -230,6 +241,18 @@ SettingsMachine::currentMachineId() const
     return ui->comboBoxMachine->currentData().toInt();
 }
 
+/* ECC modules only for machines whose chipset emulates ECC; the error rate
+   only with them. */
+void
+SettingsMachine::updateEccControls(int machineId)
+{
+    const bool hasEcc = machine_has_flags_64(machineId, MACHINE_ECC);
+
+    ui->checkBoxECC->setEnabled(hasEcc);
+    ui->checkBoxECC->setChecked(hasEcc && preferEcc);
+    ui->labelECCRate->setEnabled(ui->checkBoxECC->isChecked());
+    ui->spinBoxECCRate->setEnabled(ui->checkBoxECC->isChecked());
+}
 void
 SettingsMachine::save(int soft)
 {
@@ -252,7 +275,9 @@ SettingsMachine::save(int soft)
 #endif
     fpu_softfloat            = ui->checkBoxFPUSoftfloat->isChecked() ? 1 : 0;
 
-    mem_size = selected.ramKiB;
+    mem_size     = selected.ramKiB;
+    mem_ecc      = ui->checkBoxECC->isChecked() ? 1 : 0;
+    mem_ecc_rate = ui->spinBoxECCRate->value();
 
     if (ui->comboBoxWaitStates->isEnabled())
         cpu_waitstates = ui->comboBoxWaitStates->currentData().toInt();
@@ -421,6 +446,11 @@ SettingsMachine::on_pushButtonConfigure_clicked()
         emit expansionUnitChanged();
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         selector->refreshProcessors();
+
+    /* The UniCORE PB810 BIOS removes onboard video: refresh Display choices
+       when the BIOS is changed via the Machine Configure dialog. */
+    if (!std::strcmp(machine_get_internal_name_ex(machineId), "pb810"))
+        emit currentMachineChanged(machineId);
 }
 
 void

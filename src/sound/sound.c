@@ -288,6 +288,7 @@ static const SOUND_CARD sound_cards[] = {
     { &pc98_14_device               },
     { &pc98_26k_device              },
     { &pc98_86_device               },
+    { &pc98_118_device              },
     { &pc98_speakboard_device       },
     { &pc98_sparkboard_device       },
     /* MCA */
@@ -301,6 +302,8 @@ static const SOUND_CARD sound_cards[] = {
     { &ess_soundpiper_16_mca_device },
     { &ess_soundpiper_32_mca_device },
     /* PCI */
+    { &ymf_aw744pro2_device         },
+    { &ymf_aw744l2_device           },
     { &vortex2_device               },
     { &cmi8338_device               },
     { &cmi8738_device               },
@@ -310,6 +313,13 @@ static const SOUND_CARD sound_cards[] = {
     { &sb_awe64d_device             },
     { &es1373_device                },
     { &ct5880_device                },
+    { &ymf_waveforce192xg_device    },
+    { &ymf724_device                },
+    { &ymf724f_device               },
+    { &ymf740_device                },
+    { &ymf740c_device               },
+    { &ymf744_device                },
+    { &ymf754_device                },
     /* AC97 */
     { &ad1881_device                },
     { &cs4297a_device               },

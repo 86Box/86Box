@@ -90,6 +90,7 @@ typedef struct pc98_video_t {
     bool    pegc_first_r;
     bool    pegc_first_w;
     uint8_t pegc_shift_cnt;
+    uint8_t pegc_latch_width;
     uint8_t pegc_shift_buf[64];
     uint8_t ext2_ff;
     uint8_t display_freq;
@@ -221,9 +222,14 @@ extern const device_t pc9801bx4_video_device;
 extern const device_t pc9821xe10_video_device;
 extern const device_t pc9801da_video_device;
 extern int            pc9801_video_firmware_available(void);
+/* The character generator as the PC-98 addresses it, for devices that print
+   its characters, or NULL if its ROMs are not there. The caller frees it. */
+extern uint8_t       *pc9801_video_load_font_rom(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);
 pc98_model_t          pc9801_video_get_model(void *priv);
+/* Persist and apply Ap2 memory-switch changes after SETUP/reset. */
+void pc9801_video_memsw_commit(void *priv);
 /* Any write at motherboard port 64h rearms the next CRTV interrupt. */
 void pc9801_video_vrtc_reset(void *priv);
 /* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */

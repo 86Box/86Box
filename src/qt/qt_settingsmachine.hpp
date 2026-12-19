@@ -50,6 +50,7 @@ private:
     void updateFpuOptions();
     void updateGuestYearLabel();
     void updateTimeControlsEnabled();
+    void updateEccControls(int machineId);
     int  pitMode() const;
     void timeSyncSettings(int &sync, int &offset_years, int &fixed_year, int &keep_date) const;
     Ui::SettingsMachine *ui;
@@ -58,6 +59,7 @@ private:
     MachineSelector     *selector;
     int                  preferredWaitStates = 0;
     bool                 preferSoftFloat = false;
+    bool                 preferEcc = false;
 #ifdef USE_DYNAREC
     bool                 preferDynarec = false;
 #endif

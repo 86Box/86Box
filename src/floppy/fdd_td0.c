@@ -116,6 +116,8 @@ typedef struct td0_t {
     uint8_t      track_spt[256][2];
     uint8_t      gap3_len;
     uint16_t     current_side_flags[2];
+    uint8_t      building;
+    uint8_t      build_side;
     int          track;
     int          current_sector_index[2];
     uint8_t      calculated_gap3_lengths[256][2];
@@ -770,10 +772,7 @@ td0_initialize(void *priv)
         dev->track_in_file[track][head] = 1;
         offset += 4;
         track_size = fm ? 73 : 146;
-        if (density == 2)
-            id_field = fm ? 54 : 63;
-        else
-            id_field = fm ? 35 : 44;
+        id_field = fm ? 24 : ((density == 2) ? 63 : 44);
         pre_sector = id_field + (fm ? 7 : 16);
 
         for (i = 0; i < track_spt; i++) {
@@ -1002,15 +1001,11 @@ disk_flags(void *priv)
 static uint16_t
 side_flags(void *priv)
 {
-    fdd_drive_t *  drv    = (fdd_drive_t *) priv;
-    const td0_t   *dev    = (td0_t *) drv->local;
-    int            side   = 0;
-    uint16_t       sflags = 0;
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const td0_t *dev  = (const td0_t *) drv->local;
+    const int    side = dev->building ? dev->build_side : fdd_get_head(drv);
 
-    side   = fdd_get_head(drv);
-    sflags = dev->current_side_flags[side];
-
-    return sflags;
+    return dev->current_side_flags[side];
 }
 
 static void
@@ -1038,6 +1033,19 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
     const td0_t *dev = (td0_t *) drv->local;
 
     return (dev->sects[dev->track][side][dev->current_sector_index[side]].data[pos]);
+}
+
+/* A sector cut short on the raw track has no matching CRC there, so the
+   image's own flag (0x02, data CRC error) decides. */
+static int
+poll_data_crc_ok(void *priv, const int side)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    const td0_t *dev = (td0_t *) drv->local;
+
+    if ((dev->track >= 256) || (side < 0) || (side > 1))
+        return -1;
+    return (dev->sects[dev->track][side][dev->current_sector_index[side]].flags & 0x02) ? 0 : 1;
 }
 
 static int
@@ -1211,12 +1219,16 @@ td0_seek(void *priv, int track)
         if (!track_gap3)
             track_gap3 = dev->calculated_gap3_lengths[track][side];
 
-        const int track_gap2      = ((dev->current_side_flags[side] & 7) >= 3) ? 41 : 22;
+        const int track_gap2 = !(dev->current_side_flags[side] & 8) ? 11 :
+                               ((dev->current_side_flags[side] & 7) >= 3) ? 41 : 22;
 
         xdf_type = track_is_xdf(drv, side, track);
 
         interleave_type = track_is_interleave(drv, side, track);
 
+        /* The two sides may use different encodings on the same cylinder. */
+        dev->building   = 1;
+        dev->build_side = (uint8_t) side;
         int       current_pos     = d86f_prepare_pretrack(drv, side, 0);
         int       sector_adjusted = 0;
 
@@ -1278,6 +1290,7 @@ td0_seek(void *priv, int track)
             }
         }
     }
+    dev->building = 0;
 }
 
 void
@@ -1343,6 +1356,7 @@ td0_load(void *priv, char *fn)
     drv->d86f_handler.writeback         = null_writeback;
     drv->d86f_handler.set_sector        = set_sector;
     drv->d86f_handler.read_data         = poll_read_data;
+    drv->d86f_handler.data_crc_ok       = poll_data_crc_ok;
     drv->d86f_handler.write_data        = null_write_data;
     drv->d86f_handler.format_conditions = null_format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;

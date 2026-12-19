@@ -29,6 +29,7 @@ extern "C" {
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 #include "qt_vmmanager_details.hpp"
+#include "qt_vmmanager_main.hpp"
 #include "qt_vmmanager_model.hpp"
 #include "ui_qt_vmmanager_details.h"
 
@@ -36,7 +37,7 @@ extern "C" {
 
 using namespace VMManager;
 
-VMManagerDetails::VMManagerDetails(QWidget *parent)
+VMManagerDetails::VMManagerDetails(QWidget *parent, QObject *vmm)
     : QWidget(parent)
     , ui(new Ui::VMManagerDetails)
 {
@@ -110,6 +111,10 @@ VMManagerDetails::VMManagerDetails(QWidget *parent)
     pauseIcon = QIcon(":/menuicons/qt/icons/pause.ico");
     runIcon   = QIcon(":/menuicons/qt/icons/run.ico");
 
+    ui->welcomeScreenImage->setPixmap(QIcon(":/settings/qt/icons/86Box-gray.ico").pixmap(QSize(128, 128)));
+    if (auto *main = qobject_cast<VMManagerMain *>(vmm))
+        connect(ui->welcomeScreenText, &QLabel::linkActivated, main, &VMManagerMain::newMachineWizard);
+
     // Experimenting
     startPauseButton = new QToolButton();
     startPauseButton->setIcon(runIcon);
@@ -141,6 +146,10 @@ VMManagerDetails::VMManagerDetails(QWidget *parent)
     ui->toolButtonHolder->layout()->addWidget(configureButton);
 
     ui->notesTextEdit->setEnabled(false);
+
+    ui->welcomeScreen->setVisible(true);
+    ui->systemLabel->setVisible(false);
+    ui->LeftRight->setVisible(false);
 
 #ifdef Q_OS_WINDOWS
     connect(this, &VMManagerDetails::styleUpdated, systemSection, &VMManagerDetailSection::updateStyle);
@@ -215,6 +224,10 @@ VMManagerDetails::reset()
     configureButton->setEnabled(false);
     cadButton->setEnabled(false);
 
+    ui->welcomeScreen->setVisible(true);
+    ui->systemLabel->setVisible(false);
+    ui->LeftRight->setVisible(false);
+
     ui->systemLabel->setText(tr("No Machines Found!"));
     ui->systemLabel->setStyleSheet("");
     ui->statusLabel->setText("");
@@ -255,6 +268,10 @@ VMManagerDetails::updateData(VMManagerSystem *passed_sysconfig)
     startPauseButton->setEnabled(true);
     configureButton->setEnabled(true);
 
+    ui->welcomeScreen->setVisible(false);
+    ui->systemLabel->setVisible(!machineTable);
+    ui->LeftRight->setVisible(true);
+
     updateConfig(passed_sysconfig);
     updateScreenshots(passed_sysconfig);
 
@@ -288,7 +305,7 @@ void
 VMManagerDetails::setTableView(QTableView *table)
 {
     machineTable = table;
-    ui->systemLabel->setVisible(!table);
+    ui->systemLabel->setVisible(!table && sysconfig != nullptr);
     if (sysconfig) {
         updateSystemSection();
         updateProcessStatus();

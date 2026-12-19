@@ -63,6 +63,7 @@
 #define CONFIG_BIOS         (3 | CONFIG_TYPE_STRING)     /* config_get_string() */
 #define CONFIG_SERPORT      (4 | CONFIG_TYPE_STRING)     /* config_get_string() */
 #define CONFIG_KEYCARD      (5 | CONFIG_TYPE_STRING)     /* config_get_string() */
+#define CONFIG_DIRNAME      (6 | CONFIG_TYPE_STRING)     /* config_get_string() */
 #define CONFIG_VARIANT      CONFIG_BIOS
 
 #define CONFIG_HEX16        (0 | CONFIG_TYPE_HEX16)      /* config_get_hex16() */
@@ -148,9 +149,9 @@ typedef struct device_config_selection_t {
 } device_config_selection_t;
 
 typedef struct device_config_spinner_t {
-    int16_t min;
-    int16_t max;
-    int16_t step;
+    int min;
+    int max;
+    int step;
 } device_config_spinner_t;
 
 typedef struct device_config_bios_t {

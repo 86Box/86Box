@@ -35,6 +35,7 @@ extern const device_t ali1541_rowdecode_device;
 #define ALI1543_SIO_370 0x10000ULL
 
 extern const device_t ali1543_device;
+extern const device_t ali1543_nooffset_device;
 extern const device_t ali1543c_device;
 extern const device_t ali1621_device;
 extern const device_t ali6117d_device;

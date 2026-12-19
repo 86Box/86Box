@@ -305,8 +305,14 @@ const machine_t machines[1];
 
 int machine_at_wd76c10_init(const machine_t *model) { (void) model; return 0; }
 int machine_xt_ibm5550_init(const machine_t *model) { (void) model; return 0; }
+int machine_xt_ibm5550m_init(const machine_t *model) { (void) model; return 0; }
 int machine_xt_ibm5535_init(const machine_t *model) { (void) model; return 0; }
 void ibm5140_clock_wake(void) { }
+int is386 = 1;
+void cpu_bus_stall(int clocks) { (void) clocks; }
+bool xtce_active(void) { return false; }
+bool xtce_dma_try_request_ex(unsigned wait_clocks, void (*cb)(void *), void *priv) { (void) wait_clocks; (void) cb; (void) priv; return false; }
+bool xtce_dma_cancel_request_ex(void (*cb)(void *), void *priv) { (void) cb; (void) priv; return false; }
 bool m808x_86box_active(void) { return false; }
 bool m808x_86box_dma_try_request_ex(unsigned wait_clocks, void (*ack_callback)(void *opaque), void *opaque) { (void) wait_clocks; (void) ack_callback; (void) opaque; return false; }
 bool m808x_86box_dma_cancel_request_ex(void (*ack_callback)(void *opaque), void *opaque) { (void) ack_callback; (void) opaque; return false; }

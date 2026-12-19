@@ -733,7 +733,7 @@ ncr53c8xx_do_command(ncr53c8xx_t *dev, uint8_t id)
     dev->command_complete = 0;
 
     sd = &scsi_devices[dev->bus][id];
-    if (!scsi_device_present(sd) || (dev->current_lun > 0)) {
+    if (!scsi_device_lun_present(sd, dev->current_lun)) {
         ncr53c8xx_log("(ID=%02i LUN=%02i) SCSI Command 0x%02x: Bad Selection\n", id, dev->current_lun, buf[0]);
         ncr53c8xx_bad_selection(dev, id);
         return 0;

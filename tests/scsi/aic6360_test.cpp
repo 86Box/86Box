@@ -8,6 +8,7 @@
 extern "C" {
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/isapnp.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
@@ -61,9 +62,9 @@ io_removehandler(uint16_t, uint16_t,
 {
 }
 int
-device_get_config_int(const char *)
+device_get_config_int(const char *name)
 {
-    return cfg_irq;
+    return std::strcmp(name, "irq") == 0 ? cfg_irq : 0;
 }
 int
 device_get_config_hex16(const char *)
@@ -80,6 +81,31 @@ scsi_get_bus(void)
 {
     return next_bus++;
 }
+double
+scsi_bus_get_speed(uint8_t bus)
+{
+    EXPECT_LT(bus, SCSI_BUS_MAX);
+    return 5000000.0;
+}
+
+/* These adapters use programmed I/O in the register tests. */
+void dma_set_drq(int, int) {}
+int dma_channel_read(int) { std::abort(); }
+int dma_channel_write(int, uint16_t) { std::abort(); }
+
+/* The fixed-resource adapters under test never register with ISA PnP. */
+void *
+isapnp_add_card(uint8_t *, uint16_t,
+                void (*)(uint8_t, isapnp_device_config_t *, void *),
+                void (*)(uint8_t, void *),
+                uint8_t (*)(uint8_t, uint8_t, void *),
+                void (*)(uint8_t, uint8_t, uint8_t, void *), void *)
+{
+    std::abort();
+}
+void isapnp_set_device_defaults(void *, uint8_t, const isapnp_device_config_t *) { std::abort(); }
+void isapnp_reset_card(void *) { std::abort(); }
+
 void
 scsi_bus_set_speed(uint8_t bus, double speed)
 {
@@ -133,11 +159,11 @@ timer_add(pc_timer_t *timer, void (*cb)(void *), void *priv, int)
 {
     timer->callback = cb;
     timer->priv     = priv;
-    pending_timer   = timer;
 }
 void
 timer_on_auto(pc_timer_t *timer, double period)
 {
+    pending_timer = timer;
     timer->period = period;
     timer->flags |= TIMER_ENABLED;
 }
@@ -177,6 +203,7 @@ protected:
     std::array<uint8_t, 1024> data { };
     void                      SetUp() override
     {
+        pending_timer = nullptr;
         std::memset(scsi_devices, 0, sizeof(scsi_devices));
         for (auto &bus : scsi_devices)
             for (auto &sd : bus)
@@ -205,6 +232,7 @@ protected:
     uint8_t in(unsigned reg) { return read_byte(cfg_base + reg, dev); }
     void    fire()
     {
+        ASSERT_NE(pending_timer, nullptr);
         ASSERT_TRUE(pending_timer->flags & TIMER_ENABLED);
         pending_timer->flags &= ~TIMER_ENABLED;
         pending_timer->callback(pending_timer->priv);
@@ -289,6 +317,7 @@ TEST_F(Aic6360, SelectionTimeoutAndCancellation)
     out(0x11, 0x80);
     out(0x12, 4);
     out(0, 0x40);
+    ASSERT_NE(pending_timer, nullptr);
     EXPECT_DOUBLE_EQ(pending_timer->period, 32000.0);
     EXPECT_EQ(irq_pending, 0);
     fire();
@@ -450,6 +479,7 @@ TEST_F(Aic6360, ResetCancelsPendingCommandAndClearsInterrupt)
     phase(0x80);
     for (int i = 0; i < 6; i++)
         out(6, 0);
+    ASSERT_NE(pending_timer, nullptr);
     EXPECT_TRUE(pending_timer->flags & TIMER_ENABLED);
     out(0x11, 0x20);
     out(0x12, 4);

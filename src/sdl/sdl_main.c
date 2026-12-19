@@ -299,7 +299,8 @@ main(int argc, char **argv)
         SDL_Quit();
         return 6;
     }
-    pc_init_modules();
+    if (!pc_init_modules())
+        return 0;
 
     for (uint8_t i = 1; i < GFXCARD_MAX; i++)
         gfxcard[i]  = 0;

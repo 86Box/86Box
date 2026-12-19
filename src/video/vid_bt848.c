@@ -49,7 +49,10 @@
  *          and tuner bytes (41h/42h), and drops the Pinnacle straps. With
  *          the "FM radio" option it is the AVerTV GO with FM (1461:0007,
  *          an FM1236 MK2: AVerTV's radio tunes it in FM mode), without it
- *          the plain AVerTV GO (1461:0008, an FI1236 MK2).
+ *          the plain AVerTV GO (1461:0008, an FI1236 MK2). Pinnacle PCTV
+ *          gives the EEPROM Pinnacle's subsystem IDs (11BD:0012) and keeps
+ *          the Pinnacle straps, so that drivers which pick the card by its
+ *          subsystem (BtWDM) find a Pinnacle board.
  *
  *          Audio: as on the boards, the source's audio leaves the card on
  *          its audio out, cabled to the sound card's line in; with the
@@ -179,8 +182,9 @@
 #define BT_TUNER_MUX   2
 
 /* The 878A's boards (its "Board" option) */
-#define BT_BOARD_GENERIC 0 /* blank EEPROM, Pinnacle tuner ID strap */
-#define BT_BOARD_AVERTV  1 /* AVerMedia AVerTV GO, 1461:0007 (FM) or 0008 */
+#define BT_BOARD_GENERIC  0 /* blank EEPROM, Pinnacle tuner ID strap */
+#define BT_BOARD_AVERTV   1 /* AVerMedia AVerTV GO, 1461:0007 (FM) or 0008 */
+#define BT_BOARD_PINNACLE 2 /* Pinnacle PCTV, 11BD:0012, Pinnacle tuner ID strap */
 
 typedef struct bt_tok_t {
     uint8_t  line; /* 1: a line of data; 0: a status marker */
@@ -1423,7 +1427,7 @@ bt_gpio_read(const bt848_t *dev)
     uint32_t ret = (dev->gpio_out & dev->gpio_oe) | (bt_gpio_strap(dev) & ~dev->gpio_oe);
 
     /* the grounded radio strap wins over the pin's output (Pinnacle) */
-    if (dev->fm_radio && (dev->board == BT_BOARD_GENERIC))
+    if (dev->fm_radio && (dev->board != BT_BOARD_AVERTV))
         ret &= ~0x20;
     return ret & 0x00ffffff;
 }
@@ -1916,6 +1920,15 @@ bt_init(const device_t *info)
         dev->eeprom_data[0xfd] = dev->fm_radio ? 0x07 : 0x08;
         dev->eeprom_data[0xfe] = 0x14;
         dev->eeprom_data[0xff] = 0x61;
+    } else if (dev->board == BT_BOARD_PINNACLE) {
+        /* Pinnacle PCTV, 11BD:0012: Pinnacle's INF lists it next to the
+           byte-swapped BD11:1200 and an erased EEPROM (FFFF:FFFF), all for
+           the same install; its drivers take the tuner from the GPIO strap.
+           BtWDM recognizes it as its card 39 (Pinnacle PCTV Studio/Rave). */
+        dev->eeprom_data[0xfc] = 0x00;
+        dev->eeprom_data[0xfd] = 0x12;
+        dev->eeprom_data[0xfe] = 0x11;
+        dev->eeprom_data[0xff] = 0xbd;
     }
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
     dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, dev->fm_radio);
@@ -1990,6 +2003,7 @@ static const device_config_t bt878_config[] = {
         .selection      = {
             { .description = "Generic",             .value = BT_BOARD_GENERIC },
             { .description = "AVerMedia AVerTV GO", .value = BT_BOARD_AVERTV  },
+            { .description = "Pinnacle PCTV",       .value = BT_BOARD_PINNACLE },
             { .description = ""                                               }
         },
         .bios           = { { 0 } }

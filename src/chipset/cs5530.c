@@ -2190,7 +2190,8 @@ cs5530_pci_read(int func, int addr, UNUSED(int len), void *priv)
     else
         ret = dev->pci_conf[func][addr];
 
-    cs5530_cfg_trap(dev, func);
+    if (!pci_config_peek)
+        cs5530_cfg_trap(dev, func);
 
     return ret;
 }

@@ -42,7 +42,7 @@ wd33c93_log(const char *fmt, ...)
     }
 }
 #else
-#    define wd33c93_log(fmt, ...)
+#    define wd33c93_log(fmt, ...) ((void) 0)
 #endif
 
 static void

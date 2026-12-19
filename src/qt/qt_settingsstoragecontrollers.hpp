@@ -19,6 +19,8 @@ public:
        now: what the EISA slot picker greys out against. */
     int scsiCard(int i) const;
     int hdcCard(int i) const;
+    /* The floppy disk controller chosen on the page, FDC_*. */
+    int fdcCard() const;
 
     void restore();
     void save(int soft);

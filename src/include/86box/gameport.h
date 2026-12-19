@@ -16,7 +16,7 @@
  *          Copyright 2016-2022 Miran Grca.
  *          Copyright 2008-2018 Sarah Walker.
  *          Copyright 2021      RichardG.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  */
 #ifndef EMU_GAMEPORT_H
 #define EMU_GAMEPORT_H
@@ -47,6 +47,9 @@
 
 #define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
 
+#define CREATIVE_PAD_COBRA     0
+#define CREATIVE_PAD_GAMEPAD_I 1
+
 #define GAMEPORT_1ADDR      0x010000
 #define GAMEPORT_6ADDR      0x060000
 #define GAMEPORT_8ADDR      0x080000
@@ -57,7 +60,7 @@ typedef struct joystick_t {
     const char *name;
     const char *internal_name;
 
-    void   *(*init)(void);
+    void   *(*init)(uint8_t gp);
     void    (*close)(void *priv);
     uint8_t (*read)(void *priv);
     void    (*write)(void *priv);
@@ -107,6 +110,7 @@ typedef struct joystick_state_t {
     int pov[MAX_JOY_POVS];
 
     int plat_joystick_nr;
+    int creative_pad_model;
     int axis_mapping[MAX_JOY_AXES];
     int button_mapping[MAX_JOY_BUTTONS];
     int pov_mapping[MAX_JOY_POVS][2];
@@ -233,6 +237,26 @@ extern const joystick_t joystick_ch_virtual_pilot_ch_pedals_pro;
 extern const joystick_t joystick_ch_virtual_pilot_pro;
 extern const joystick_t joystick_ch_virtual_pilot_pro_ch_pedals;
 extern const joystick_t joystick_ch_virtual_pilot_pro_ch_pedals_pro;
+
+extern const joystick_t joystick_creative_gamepad;
+extern const joystick_t joystick_creative_cobra;
+
+extern const joystick_t joystick_gravis_gamepad_pro;
+extern const joystick_t joystick_gravis_gamepad_pro_rudder;
+extern const joystick_t joystick_gravis_blackhawk_digital;
+extern const joystick_t joystick_gravis_xterminator_digital;
+extern const joystick_t joystick_gravis_xterminator_dualcontrol;
+extern const joystick_t joystick_gravis_eliminator_precision_pro;
+
+extern const joystick_t joystick_logitech_wingman;
+extern const joystick_t joystick_logitech_wingman_extreme_3d;
+extern const joystick_t joystick_logitech_wingman_gamepad;
+extern const joystick_t joystick_logitech_wingman_gamepad_extreme;
+extern const joystick_t joystick_logitech_thunderpad;
+extern const joystick_t joystick_logitech_sidecar;
+extern const joystick_t joystick_logitech_cyberman_2;
+extern const joystick_t joystick_logitech_wingman_interceptor;
+extern const joystick_t joystick_logitech_wingman_formula;
 
 extern const joystick_t joystick_sw_pad;
 

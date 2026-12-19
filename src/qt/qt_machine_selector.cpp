@@ -12,6 +12,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <algorithm>
+#include <cstring>
 
 extern "C" {
 #include <86box/86box.h>
@@ -173,8 +174,20 @@ MachineSelector::updateSpeeds(int preferred)
         const int id = selectedId(board);
         Models::Batch rows(speed->model());
         for (int i = 0; selected->cpus[i].cpu_type; ++i) {
-            if (cpu_is_eligible(selected, i, id))
-                rows.add(QString::fromUtf8(selected->cpus[i].name), i);
+            if (cpu_is_eligible(selected, i, id)) {
+                auto    cpuName  = QString::fromUtf8(selected->cpus[i].name);
+                uint8_t cpuFlags = selected->cpus[i].cpu_flags;
+
+                if (cpuFlags & CPU_UNDERCLOCK)
+                    cpuName = cpuName.append(" (%1)").arg(QCoreApplication::translate("SettingsMachine", "Underclocked"));
+                else if (cpuFlags & CPU_OVERCLOCK)
+                    cpuName = cpuName.append(" (%1)").arg(QCoreApplication::translate("SettingsMachine", "Overclocked"));
+
+                if (cpuFlags & CPU_SAMPLE)
+                    cpuName = cpuName.append(" (%1)").arg(QCoreApplication::translate("SettingsMachine", "Engineering Sample"));
+
+                rows.add(cpuName, i);
+            }
         }
     }
     selectRow(speed, preferred);
@@ -208,7 +221,7 @@ HardwareChoices::diskControllers(int machineId)
 {
     QVector<Models::Device> choices;
     for (const auto &entry : Models::Devices(hdc_get_device, hdc_get_internal_name, hdc_available, 1)) {
-        if (entry.id == 1 && !machine_has_flags(machineId, MACHINE_HDC))
+        if (entry.id == 1 && !machine_has_flags_64(machineId, MACHINE_HDC))
             continue;
         if (entry.available && device_is_valid(entry.dev, machineId))
             choices.append(entry);
@@ -221,11 +234,12 @@ HardwareChoices::scsiControllers(int machineId)
 {
     QVector<Models::Device> choices;
     const auto *onboard = machine_get_scsi_device(machineId);
+    const bool hasInternal = machine_has_flags(machineId, MACHINE_SCSI) && onboard && device_available(onboard);
     for (auto entry : Models::Devices(scsi_card_getdevice, scsi_card_get_internal_name, scsi_card_available, 1)) {
         if (!entry.available || !device_is_valid(entry.dev, machineId))
             continue;
         if (entry.id == SCSI_CARD_INTERNAL) {
-            if (!machine_has_flags(machineId, MACHINE_SCSI) || !onboard)
+            if (!hasInternal)
                 continue;
             entry.name += QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(onboard, onboard->internal_name, 0));
         }
@@ -274,6 +288,14 @@ HardwareChoices::populateMouse(QComboBox *combo, SettingsCompleter *search, int 
             continue;
         if (!device_is_valid(entry.dev, machineId))
             continue;
+        /* Sony P2B-AE: PS/2, USB and optional serial mice are possible.
+           ISA bus mice and QuickPort adapters are not on this motherboard. */
+        if (machines[machineId].init == machine_at_p2bae_init) {
+            const char *mouse_name = mouse_get_internal_name(entry.id);
+            if (std::strcmp(mouse_name, "none") && std::strcmp(mouse_name, "ps2") &&
+                std::strcmp(mouse_name, "usb_mouse") && !(entry.dev->flags & DEVICE_COM))
+                continue;
+        }
         const QString name = DeviceConfig::MouseName(entry.id, machineId);
         rows.add(name, entry.id);
         search->addDevice(nullptr, name);

@@ -61,11 +61,18 @@ tc90x_log(const char *fmt, ...)
 #define PCI_DEVICE_905B  0x9055
 #define PCI_REVISION_905 0x00
 #define PCI_REVISION     0x24 
+#define PCI_DEVICE_900B_TPO 0x9004
+#define PCI_DEVICE_900B_CMB 0x9005
+#define PCI_REVISION_900B   0x04  
 
 /* The devices' local: the 3C905 (Boomerang) lacks the 3C905B's power
    management, VLAN and hardware checksum features. */
 #define TC90X_LOCAL_ONBOARD 0x01
 #define TC90X_LOCAL_905     0x02
+#define TC90X_LOCAL_900B    0x04
+
+#define TC90X_BOARD_TPO   0
+#define TC90X_BOARD_COMBO 1
 #define PCI_PM_CAP_PTR   0xdc
 #define PHY_ADDRESS      0x18 
 
@@ -222,6 +229,19 @@ tc90x_log(const char *fmt, ...)
 #define MEDIA_LINK_BEAT_ENABLE 0x0080
 #define MEDIA_LINK_DETECT      0x0800
 #define MEDIA_WRITABLE         0x00cc
+#define MEDIA_DC_ENABLED       0x4000
+#define MEDIA_AUI_DISABLE      0x8000
+
+#define MEDOPT_10BT  0x0008
+#define MEDOPT_COAX  0x0010
+#define MEDOPT_AUI   0x0020
+
+#define IC_XCVR_SHIFT 20
+#define IC_XCVR_MASK  0x0f
+#define XCVR_10BT     0x0
+#define XCVR_AUI      0x1
+#define XCVR_COAX     0x3
+#define XCVR_NWAY     0x8
 
 #define MAC_FULL_DUPLEX   0x0020
 #define MAC_LARGE_PACKETS 0x0040
@@ -285,7 +305,10 @@ typedef struct tc90x_t {
     uint8_t      pci_slot;
     uint8_t      irq_state;
     uint8_t      has_rom;
-    uint8_t      is_905b;
+    uint8_t      is_905b;     
+    uint8_t      is_900b;
+    uint8_t      has_aui_coax;
+    uint8_t      dc_enabled;
     uint8_t      revision;
     uint16_t     device_id;
     uint8_t      int_line;
@@ -808,6 +831,12 @@ tc90x_eeprom_build(tc90x_t *dev)
     e[0x18] = dev->device_id;
     e[0x19] = 0x000a;
 
+    if (dev->is_900b) {
+        e[0x08] = 0xc171;
+        e[0x10] = 0x22a2;
+        e[0x19] = dev->has_aui_coax ? (MEDOPT_10BT | MEDOPT_COAX | MEDOPT_AUI) : MEDOPT_10BT;
+    }
+
     if (!dev->is_905b) {
         /* The 3C90x's layout ends at its checksum in word 17h (Table 16). */
         e[0x08] = 0x0418;
@@ -900,10 +929,24 @@ tc90x_eeprom_command(tc90x_t *dev, uint8_t val)
 
 /* Management interface */
 
+static uint8_t
+tc90x_xcvr(const tc90x_t *dev)
+{
+    return (uint8_t) ((dev->internal_config >> IC_XCVR_SHIFT) & IC_XCVR_MASK);
+}
+
+static int
+tc90x_phy_an(const tc90x_t *dev)
+{
+    if (dev->is_900b && (tc90x_xcvr(dev) != XCVR_NWAY))
+        return 0;
+    return (dev->phy_ctrl & 0x1000) != 0;
+}
+
 static void
 tc90x_phy_speed(const tc90x_t *dev, int *speed100, int *full)
 {
-    if (dev->phy_ctrl & 0x1000) {
+    if (tc90x_phy_an(dev)) {
         uint16_t both = dev->phy_advert & 0x01e0;
 
         if (both & 0x0100) {
@@ -923,6 +966,8 @@ tc90x_phy_speed(const tc90x_t *dev, int *speed100, int *full)
         *speed100 = (dev->phy_ctrl & 0x2000) != 0;
         *full     = (dev->phy_ctrl & 0x0100) != 0;
     }
+    if (dev->is_900b)
+        *speed100 = 0;
 }
 
 static void
@@ -939,12 +984,50 @@ tc90x_phy_update(tc90x_t *dev)
 static void
 tc90x_phy_reset(tc90x_t *dev)
 {
-    dev->phy_ctrl   = 0x3100;
-    dev->phy_advert = 0x01e1;
+    dev->phy_ctrl   = dev->is_900b ? 0x1100 : 0x3100;
+    dev->phy_advert = dev->is_900b ? 0x0061 : 0x01e1;
     dev->phy_mr30   = 0x0008;
     dev->an_done    = dev->link_up;
     dev->link_latch = dev->link_up;
     tc90x_phy_update(dev);
+}
+
+static uint16_t
+tc90x_phy_read_900b(tc90x_t *dev, uint8_t reg)
+{
+    int      speed100;
+    int      full;
+    int      an      = tc90x_phy_an(dev);
+    int      partner = dev->link_up && an && dev->an_done;
+    uint16_t v;
+
+    tc90x_phy_speed(dev, &speed100, &full);
+
+    switch (reg) {
+        case 0x00: /* AutoNegControl */
+            v = dev->phy_ctrl & ~(0x2000 | 0x1000 | 0x0100);
+            if (an)
+                v |= 0x1000;
+            if (full)
+                v |= 0x0100;
+            return v;
+        case 0x01: /* AutoNegStatus */
+            v = 0x1809;
+            if (dev->link_up && dev->link_latch)
+                v |= 0x0004;
+            dev->link_latch = dev->link_up;
+            if (partner)
+                v |= 0x0020;
+            return v;
+        case 0x04: /* AutoNegAdvert */
+            return dev->phy_advert;
+        case 0x05: /* AutoNegAbility */
+            return partner ? 0x41e1 : 0x0000;
+        case 0x06: /* AutoNegExpansion */
+            return partner ? 0x0001 : 0x0000;
+        default:
+            return 0x0000;
+    }
 }
 
 static uint16_t
@@ -953,6 +1036,9 @@ tc90x_phy_read(tc90x_t *dev, uint8_t reg)
     int      speed100;
     int      full;
     uint16_t v;
+
+    if (dev->is_900b)
+        return tc90x_phy_read_900b(dev, reg);
 
     tc90x_phy_speed(dev, &speed100, &full);
 
@@ -1007,17 +1093,18 @@ tc90x_phy_write(tc90x_t *dev, uint8_t reg, uint16_t val)
                 tc90x_phy_reset(dev);
                 return;
             }
-            dev->phy_ctrl = val & ~0x8200; 
+            dev->phy_ctrl = val & ~(dev->is_900b ? 0xa200 : 0x8200);
             if (val & 0x0200)
                 dev->an_done = dev->link_up;
             tc90x_phy_update(dev);
             break;
         case 0x04:
-            dev->phy_advert = (uint16_t) ((val & 0xe1e0) | 0x0001);
+            dev->phy_advert = (uint16_t) ((val & (dev->is_900b ? 0x2060 : 0xe1e0)) | 0x0001);
             tc90x_phy_update(dev);
             break;
         case 0x1e:
-            dev->phy_mr30 = val;
+            if (!dev->is_900b)
+                dev->phy_mr30 = val;
             break;
         default:
             break;
@@ -1434,6 +1521,8 @@ tc90x_rx_accept(const tc90x_t *dev, const uint8_t *dst)
         if (f & RXF_HASH) {
             uint8_t idx = tc90x_hash(dst);
 
+            if (dev->is_900b)
+                idx &= 0x3f;
             return (dev->hash_filter[idx >> 3] >> (idx & 7)) & 1;
         }
         return 0;
@@ -1777,7 +1866,8 @@ tc90x_chip_reset(tc90x_t *dev)
     dev->mac_control    = 0;
     dev->max_pkt_size   = 1514;
     dev->fifo_diag      = 0;
-    dev->net_diag       = (uint16_t) (((dev->revision >> 2) & 0x1f) << 1);
+    dev->net_diag       = (uint16_t) ((((dev->is_900b ? dev->revision : (dev->revision >> 2)) & 0x1f)) << 1);
+    dev->dc_enabled     = 0;
     dev->physical_mgmt  = 0;
     dev->media_status   = MEDIA_LINK_BEAT_ENABLE;
     dev->tx_start_thresh   = THRESH_OFF;
@@ -1837,6 +1927,7 @@ tc90x_global_reset(tc90x_t *dev, uint16_t mask)
         dev->net_diag &= (uint16_t) ~(DIAG_STATS_ENABLED | DIAG_LB_FIFO | DIAG_LB_MAC | DIAG_LB_ENDEC | DIAG_LB_EXTERNAL);
         dev->mac_control = 0;
         dev->rx_filter   = 0;
+        dev->dc_enabled  = 0;
         dev->tx_enabled  = 0;
         dev->rx_enabled  = 0;
         dev->net_diag &= (uint16_t) ~(DIAG_TX_ENABLED | DIAG_RX_ENABLED);
@@ -1910,7 +2001,11 @@ tc90x_command(tc90x_t *dev, uint16_t val)
             dev->window = (uint8_t) (val & 7);
             break;
         case CMD_ENABLE_DC_CONVERTER:
+            if (dev->has_aui_coax)
+                dev->dc_enabled = 1;
+            break;
         case CMD_DISABLE_DC_CONVERTER:
+            dev->dc_enabled = 0;
             break;
         case CMD_RX_DISABLE:
             dev->rx_enabled = 0;
@@ -1991,7 +2086,7 @@ tc90x_command(tc90x_t *dev, uint16_t val)
             dev->tx_reclaim_thresh = (uint8_t) (val & 0xff);
             break;
         case CMD_SET_HASH_FILTER_BIT: {
-            uint8_t idx = (uint8_t) (val & 0xff);
+            uint8_t idx = (uint8_t) (val & (dev->is_900b ? 0x3f : 0xff));
 
             if (!dev->is_905b)
                 break;
@@ -2099,6 +2194,12 @@ tc90x_dword_read(tc90x_t *dev, uint8_t off)
 
                     if (dev->link_up || !(dev->media_status & MEDIA_LINK_BEAT_ENABLE))
                         media |= MEDIA_LINK_DETECT;
+                    if (dev->is_900b) {
+                        if (dev->dc_enabled)
+                            media |= MEDIA_DC_ENABLED;
+                        if (tc90x_xcvr(dev) != XCVR_AUI)
+                            media |= MEDIA_AUI_DISABLE;
+                    }
                     v = (uint32_t) tc90x_mgmt_read(dev) | ((uint32_t) media << 16);
                 } else if (off == 0x0c)
                     v = (uint32_t) dev->bad_ssd | ((uint32_t) (((dev->bytes_rcvd >> 16) & 0x0f) | (((dev->bytes_xmitted >> 16) & 0x0f) << 4)) << 8);
@@ -2478,6 +2579,23 @@ tc90x_reg_write(tc90x_t *dev, uint16_t addr, uint32_t val, uint8_t size)
     uint8_t off = (uint8_t) (addr & 0x7f);
     uint8_t bm;
 
+    /* On the 3C90x the IntStatus/Command register also sits at host
+       offset 1Eh, outside the register windows (3C90x and 3C90xB NICs
+       Technical Reference, Table 4, p. 34 / PDF 34), and 3Com's own
+       drivers write their interrupt acknowledge there. The 3C90xB puts
+       the read-only IntStatusAuto at that offset instead (Table 6,
+       p. 36 / PDF 36). Offsets 1Ch-1Dh are reserved on the 3C90x
+       (Table 4), so a dword write at 1Ch carries only the command in
+       its upper word. */
+    if (!dev->is_905b && (off >= 0x1c) && (off < 0x20)) {
+        if (size == 4) {
+            tc90x_command(dev, (uint16_t) (val >> 16));
+            return;
+        }
+        if (off >= 0x1e)
+            off -= 0x10;
+    }
+
     if ((off == REG_COMMAND) && (size == 2)) {
         tc90x_command(dev, (uint16_t) val);
         return;
@@ -2817,13 +2935,20 @@ tc90x_init(const device_t *info)
     tc90x_t *dev = (tc90x_t *) calloc(1, sizeof(tc90x_t));
     int      mac;
 
-    dev->is_905b   = !(info->local & TC90X_LOCAL_905);
-    dev->device_id = dev->is_905b ? PCI_DEVICE_905B : PCI_DEVICE_905;
-    dev->revision  = dev->is_905b ? PCI_REVISION : PCI_REVISION_905;
+    dev->is_905b      = !(info->local & TC90X_LOCAL_905);
+    dev->is_900b      = !!(info->local & TC90X_LOCAL_900B);
+    dev->has_aui_coax = dev->is_900b && (device_get_config_int("board") == TC90X_BOARD_COMBO);
+    if (dev->is_900b) {
+        dev->device_id = dev->has_aui_coax ? PCI_DEVICE_900B_CMB : PCI_DEVICE_900B_TPO;
+        dev->revision  = PCI_REVISION_900B;
+    } else {
+        dev->device_id = dev->is_905b ? PCI_DEVICE_905B : PCI_DEVICE_905;
+        dev->revision  = dev->is_905b ? PCI_REVISION : PCI_REVISION_905;
+    }
 
     dev->mac[0] = 0x00;
-    dev->mac[1] = 0x50;
-    dev->mac[2] = 0x04;
+    dev->mac[1] = dev->is_900b ? (dev->has_aui_coax ? 0x10 : 0x50) : 0x50;
+    dev->mac[2] = dev->is_900b ? (dev->has_aui_coax ? 0x4b : 0xda) : 0x04;
     mac         = device_get_config_mac("mac", -1);
     if (mac & 0xff000000) {
         dev->mac[3] = random_generate();
@@ -2860,7 +2985,7 @@ tc90x_init(const device_t *info)
     dev->card    = network_attach(dev, dev->mac, tc90x_rx, tc90x_set_link_state);
     if (dev->card->link_state & NET_LINK_DOWN)
         dev->link_up = 0;
-    dev->card->byte_period = NET_PERIOD_100M;
+    dev->card->byte_period = dev->is_900b ? NET_PERIOD_10M : NET_PERIOD_100M;
 
     tc90x_reset(dev);
 
@@ -2982,4 +3107,61 @@ const device_t threec905_onboard_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = tc90x_onboard_config
+};
+
+static const device_config_t tc90x_900b_config[] = {
+    // clang-format off
+    {
+        .name           = "board",
+        .description    = "Model",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = TC90X_BOARD_COMBO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "3C900B-TPO (10BASE-T)",             .value = TC90X_BOARD_TPO   },
+            { .description = "3C900B-COMBO (10BASE-T, BNC, AUI)", .value = TC90X_BOARD_COMBO },
+            { .description = ""                                                              }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "mac",
+        .description    = "MAC Address",
+        .type           = CONFIG_MAC,
+        .default_string = NULL,
+        .default_int    = -1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "bootrom",
+        .description    = "Boot ROM",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t threec900b_device = {
+    .name          = "3Com EtherLink XL (3C900B)",
+    .internal_name = "3c900b",
+    .flags         = DEVICE_PCI,
+    .local         = TC90X_LOCAL_900B,
+    .init          = tc90x_init,
+    .close         = tc90x_close,
+    .reset         = tc90x_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tc90x_900b_config
 };

@@ -17,6 +17,31 @@ Try to match your code's filename and append the type of test it is.
 
 ## Summary of current tests
 
+# IBM EGA secondary display
+
+With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
+`ctest --test-dir build -R '^EGA.Secondary$' --output-on-failure`.
+It checks secondary switch-sense values and monochrome EGA port isolation;
+it does not boot a machine or test POST.
+
+# Everex ISA memory
+
+Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^isamem_everex$' --output-on-failure`.
+It exercises the EV-178 controller probe, translation banks, backfill and
+installed-memory limits, and EV-158A EMS allocation, with stubbed memory
+mappings and I/O registration. It does not boot DOS or run Everex software.
+
+# Creative GamePad protocol
+
+Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^joystick_cobra$' --output-on-failure`.
+It checks button-to-wire mappings, mixed Cobra/GamePad-I frames, chain topology,
+and gameport isolation.
+In the Cobra input configuration, each controller slot has a GamePad model
+selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
+cannot host a chained controller.
+
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
@@ -24,8 +49,8 @@ Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
 The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
 corrupt metadata, internal snapshots made by `qemu-img`, repair,
-subclusters, data files, discard, compressed writes, bitmaps (kept and
-managed), commit and relink; encrypted images are refused. With `qemu-img` installed they also check every
+subclusters, data files, discard, compressed writes, keeping bitmaps up to
+date and relink; encrypted images are refused. With `qemu-img` installed they also check every
 image with `qemu-img check` and compare contents with QEMU. See
 `tests/disk/README.md`.
 
@@ -120,6 +145,28 @@ for the archive evidence and the limits of guest-driver validation.
 # WD90C31 graphics
 
 Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
+
+# Shared SVGA core
+
+Build `svga_core_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^Svga\.' --output-on-failure`.
+The tests compare the renderers of `vid_svga_render.c` and the memory access
+functions of `vid_svga.c` with frozen copies of themselves in
+`tests/video/svga_ref/`, on random card states: the pixels of the line and of
+its neighbours, display memory, the changed pages, the latches, the bus time
+and the rest of `svga_t`. They are for optimisation work, which must not
+change any of these; they keep the quirks of the copies and are not a hardware
+reference. A change of behaviour that is intended has to be made in the copy
+as well. `--seed`, `--cases` and `--only` widen or narrow a run, and a failure
+prints the state it happened in.
+
+`svga_render_benchmark` is built on request
+(`cmake --build build --target svga_render_benchmark`). It times each renderer
+and the slow-path memory accesses, the frozen copy next to the current code.
+It measures performance and is not a correctness test.
+
+`rgb528_tests` does the same for the renderers of the IBM RGB528 RAMDAC, on
+random formats, port widths and swaps; `--benchmark` times them instead.
 
 # S3 911/924 display
 
@@ -357,3 +404,20 @@ They cover `DATAFILE` lengths given as MSF or bytes, `#byte-offset` arguments
 that split one file into tracks, `FILE` starts given in 4-byte samples, CR/LF
 line ends, and rejection of offsets that are not whole sectors. They do not
 cover WAVE audio files, CD-TEXT or multi-session TOC files.
+
+# WD33C93B controller and SC-98II adapter
+
+`tests/scsi/wd33c93b_test.c` exercises the independent B controller against
+physical-bus fixtures: fast-sync eligibility and programmed timing, latched
+RAF/revision and explicit protocol-fault termination, FFE direction status
+and 12-byte FIFO draining, Set IDI, Identify/tag/tag-ID wire order, and the
+Select-without-ATN service-required status for the command phase (`8Ah`).
+`tests/scsi/sc98_test.c` exercises the SC-98II board with that core.
+
+Configure either standalone directory with CMake (Debug or Release) and run
+its CTest target. The suites report `WD33C93B: 3524 checks, 0 failures` and
+`SC-98II: 1081 checks, 0 failures`. The board checks also cover the BIOS
+variant selectors, the None ROM address, and board operation without a mapping.
+These check the documented functional subset; they are not a conformance claim
+for every WD33C93B target-mode command, queued concurrent I/O, or nanosecond
+bus timing.

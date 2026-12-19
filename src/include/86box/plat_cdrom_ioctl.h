@@ -17,6 +17,7 @@
 #ifndef PLAT_CDROM_IOCTL_H
 #define PLAT_CDROM_IOCTL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -24,6 +25,19 @@ extern "C" {
 #endif
 
 extern void *   ioctl_open(cdrom_t *dev, const char *drv);
+
+#ifdef __APPLE__
+typedef struct ioctl_host_drive_t {
+    char path[1024]; /* ioctl://optical/... */
+    char name[256];  /* Vendor and product, for display */
+} ioctl_host_drive_t;
+
+/* Returns the number of drives written to the list. */
+extern int  ioctl_get_host_drives(ioctl_host_drive_t *list, int max);
+
+/* Decodes the display name. Works when the drive is not connected. */
+extern void ioctl_get_drive_name(const char *path, char *name, size_t len);
+#endif
 
 #ifdef __cplusplus
 }

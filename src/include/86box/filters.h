@@ -446,6 +446,33 @@ sb_iir(int c, int i, double NewSample)
     return y[c][i][0];
 }
 
+/* The DAC interpolation filter of the Crystal CS4231 and later codecs, for
+   the Sound Blaster Pro interface of the CS4232 and later, which plays
+   through the codec's DAC. The filter scales with the sample rate (flat to
+   0.40 Fs, -3.5 dB at 0.46 Fs, -10.5 dB at 0.50 Fs), so one biquad running
+   at the sample rate has fixed coefficients; fitted to the datasheet curve,
+   within 0.6 dB up to 0.50 Fs. Its state is z[2] per channel. */
+static inline double
+crystal_dac_iir(double *z, double NewSample)
+{
+    static const double ACoef[NCoef + 1] = {
+        0.67423744,
+        1.57015380,
+        0.91413751
+    };
+    static const double BCoef[NCoef + 1] = {
+        1.0,
+        1.54969015,
+        0.60883861
+    };
+    const double out = (ACoef[0] * NewSample) + z[0];
+
+    z[0] = filter_flush((ACoef[1] * NewSample) - (BCoef[1] * out) + z[1]);
+    z[1] = filter_flush((ACoef[2] * NewSample) - (BCoef[2] * out));
+
+    return out;
+}
+
 #undef NCoef
 #define NCoef      1
 #define SB16_NCoef 51

@@ -16,7 +16,7 @@
  *          Copyright 2016-2022 Miran Grca.
  *          Copyright 2008-2018 Sarah Walker.
  *          Copyright 2021      RichardG.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -133,10 +133,33 @@ static const struct {
     { &joystick_ch_virtual_pilot_pro_ch_pedals     },
     { &joystick_ch_virtual_pilot_pro_ch_pedals_pro },
     { &joystick_sw_pad                             },
+    { &joystick_logitech_wingman                   },
+    { &joystick_logitech_wingman_extreme_3d        },
+#if 0
+    { &joystick_logitech_wingman_gamepad           },
+#endif
+    { &joystick_logitech_wingman_gamepad_extreme   },
+#if 0
+    { &joystick_logitech_thunderpad                },
+    { &joystick_logitech_sidecar                   },
+    { &joystick_logitech_cyberman_2                },
+    { &joystick_logitech_wingman_interceptor       },
+    { &joystick_logitech_wingman_formula           },
+#endif
     { &joystick_tm_fcs                             },
     { &joystick_tm_fcs_rcs                         },
     { &joystick_tm_formula_t1t2                    },
     { &joystick_tm_formula_t1t2wa                  },
+    { &joystick_creative_gamepad                   },
+    { &joystick_creative_cobra                     },
+    { &joystick_gravis_gamepad_pro                 },
+    { &joystick_gravis_gamepad_pro_rudder          },
+    { &joystick_gravis_blackhawk_digital           },
+#if 0
+    { &joystick_gravis_xterminator_digital         },
+    { &joystick_gravis_xterminator_dualcontrol     },
+    { &joystick_gravis_eliminator_precision_pro    },
+#endif
     { NULL                                         }
 };
 
@@ -352,7 +375,7 @@ gameport_update_joystick_type(uint8_t gp)
     if (joystick_instance[gp]) {
         joystick_instance[gp]->intf->close(joystick_instance[gp]->dat);
         joystick_instance[gp]->intf = joysticks[joystick_type[gp]].joystick;
-        joystick_instance[gp]->dat  = joystick_instance[gp]->intf->init();
+        joystick_instance[gp]->dat  = joystick_instance[gp]->intf->init(0); // TODO: gameport instance ID
     }
 }
 
@@ -507,7 +530,7 @@ gameport_init(const device_t *info)
         }
 
         joystick_instance[joy_insn]->intf = joysticks[joystick_type[joy_insn]].joystick;
-        joystick_instance[joy_insn]->dat  = joystick_instance[joy_insn]->intf->init();
+        joystick_instance[joy_insn]->dat  = joystick_instance[joy_insn]->intf->init(0); // TODO: gameport instance ID
     }
 
     dev->joystick = joystick_instance[joy_insn];
@@ -570,6 +593,12 @@ tmacm_init(UNUSED(const device_t *info))
     }
 
     return dev;
+}
+
+static void
+tmacm_close(void *priv)
+{
+    free(priv);
 }
 
 static void
@@ -796,7 +825,7 @@ const device_t gameport_tm_acm_device = {
     .flags         = DEVICE_ISA,
     .local         = 0,
     .init          = tmacm_init,
-    .close         = NULL,
+    .close         = tmacm_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,

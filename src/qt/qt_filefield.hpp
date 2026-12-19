@@ -25,6 +25,9 @@ public:
     void setCreateFile(bool createFile) { createFile_ = createFile; }
     bool createFile() { return createFile_; }
 
+    void setDirectory(bool directory) { directory_ = directory; }
+    bool directory() const { return directory_; }
+
 signals:
     void fileSelected(const QString &fileName, bool precheck = false);
     void fileTextEntered(const QString &fileName, bool precheck = false);
@@ -38,6 +41,7 @@ private:
     QString        selectedFilter_;
     QString        filter_;
     bool           createFile_ = false;
+    bool           directory_  = false;
 };
 
 #endif // QT_FILEFIELD_HPP

@@ -978,6 +978,7 @@ machine_pcjr_init(UNUSED(const machine_t *model))
                   pcjr);
     timer_add(&pcjr->send_delay_timer, kbd_poll, pcjr, 1);
     keyboard_set_table(scancode_pcjr);
+    keyboard_set_soft_layout(KBD_SOFT_PCJR);
     keyboard_send = kbd_adddata_ex;
 
     /* Technically it's the SN76496N, but the SN76489 is identical to the SN76496N. */

@@ -165,6 +165,7 @@ extern const device_t cm32ln_device;
 #    endif /* USE_MUNT */
 #    ifdef USE_SOUNDCANVAS
 extern const device_t soundcanvas_device;
+extern const device_t emu88_device;
 #    endif /* USE_SOUNDCANVAS */
 #endif
 

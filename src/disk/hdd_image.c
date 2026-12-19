@@ -26,10 +26,13 @@
 #include <wchar.h>
 #include <errno.h>
 #if defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
+#include <winioctl.h>
 #define fsync(fd) _commit(fd)
 #endif
 #define HAVE_STDARG_H
@@ -48,6 +51,13 @@
 #define NHD_SIGNATURE        "T98HDDIMAGE.R0"
 #define NHD_SIGNATURE_LEN    14u
 #define HDX_SIGNATURE        0xD778A82044445459ULL
+#define THD_HEADER_SIZE      0x100u /* T98: cylinder count, then padding */
+#define SLH_SIGNATURE        "HDIM"
+#define SLH_SIGNATURE_LEN    4u
+#define SLH_HEADER_SIZE      0x200u
+#define V98_SIGNATURE        "VHD1."
+#define V98_SIGNATURE_LEN    5u
+#define V98_HEADER_SIZE      0xdcu
 #define HDD_MAX_IMAGE_BYTES  0x1FFFFFFE00ULL
 #define HDI_MAX_IMAGE_BYTES  0x100000000ULL
 
@@ -92,7 +102,7 @@ hdd_image_log(const char *fmt, ...)
     }
 }
 #else
-#    define hdd_image_log(fmt, ...)
+#    define hdd_image_log(fmt, ...) ((void) 0)
 #endif
 
 static uint16_t
@@ -211,6 +221,47 @@ image_is_nhd(const char *s, int check_signature)
         return 1;
     }
     return 0;
+}
+
+/* T98 has no signature; it is known by its extension alone. */
+int
+image_is_thd(const char *s)
+{
+    return !strcasecmp(path_get_extension((char *) s), "THD");
+}
+
+int
+image_is_slh(const char *s)
+{
+    return !strcasecmp(path_get_extension((char *) s), "SLH");
+}
+
+/* .hdd is also a common name for a raw image, so a Virtual98 image is
+   told apart from one only by its signature. */
+int
+image_is_v98(const char *s, int check_signature)
+{
+    FILE   *fp;
+    uint8_t sig[V98_SIGNATURE_LEN];
+
+    if (strcasecmp(path_get_extension((char *) s), "HDD"))
+        return 0;
+    if (!check_signature)
+        return 1;
+
+    fp = plat_fopen(s, "rb");
+    if (!fp)
+        return 0;
+    const size_t n = fread(sig, 1, sizeof(sig), fp);
+    fclose(fp);
+    return (n == sizeof(sig)) && !memcmp(sig, V98_SIGNATURE, V98_SIGNATURE_LEN);
+}
+
+/* Whether a path names a PC-98 container with a geometry header. */
+int
+image_is_pc98_native(const char *s)
+{
+    return image_is_hdi(s) || image_is_nhd(s, 0) || image_is_thd(s) || image_is_slh(s) || image_is_v98(s, 1);
 }
 
 int
@@ -437,6 +488,15 @@ hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size,
         case HDD_IMAGE_HDX:
             min_header = 0x28u;
             break;
+        case HDD_IMAGE_THD:
+            min_header = THD_HEADER_SIZE;
+            break;
+        case HDD_IMAGE_SLH:
+            min_header = SLH_HEADER_SIZE;
+            break;
+        case HDD_IMAGE_V98:
+            min_header = V98_HEADER_SIZE;
+            break;
         default:
             min_header = 0u;
             break;
@@ -629,6 +689,121 @@ parse_hdx_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
     return HDD_IMAGE_OK;
 }
 
+static int
+fill_pc98_info(hdd_image_info_t *info, uint8_t type, uint32_t base, uint32_t sector_size,
+               uint32_t cylinders, uint32_t heads, uint32_t spt, uint64_t file_size)
+{
+    if (!hdd_image_header_is_sane(type, base, sector_size, cylinders, heads, spt, file_size))
+        return (file_size < (uint64_t) base + (uint64_t) cylinders * heads * spt * sector_size)
+            ? HDD_IMAGE_ERR_TRUNCATED
+            : HDD_IMAGE_ERR_UNSUPPORTED;
+
+    info->type        = type;
+    info->base        = base;
+    info->sector_size = sector_size;
+    info->cylinders   = cylinders;
+    info->heads       = heads;
+    info->spt         = spt;
+    info->size_bytes  = (uint64_t) cylinders * heads * spt * sector_size;
+    return HDD_IMAGE_OK;
+}
+
+/* T98 (.thd): a 16-bit cylinder count at the start of a 256-byte header.
+   Every image has the SASI layout of 8 heads, 33 sectors of 256 bytes. */
+static int
+parse_thd_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[2];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+
+    return fill_pc98_info(info, HDD_IMAGE_THD, THD_HEADER_SIZE, 256u, rd16(hdr), 8u, 33u, file_size);
+}
+
+/* SL9821 (.slh): "HDIM", a 64-bit drive size, then 32-bit sector size,
+   cylinders, heads and sectors; the data starts at 512. */
+static int
+parse_slh_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[0x1c];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+    if (memcmp(hdr, SLH_SIGNATURE, SLH_SIGNATURE_LEN) != 0)
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    return fill_pc98_info(info, HDD_IMAGE_SLH, SLH_HEADER_SIZE,
+                          rd32(hdr + 0x0c), rd32(hdr + 0x10), rd32(hdr + 0x14), rd32(hdr + 0x18), file_size);
+}
+
+/* Virtual98 (.hdd): "VHD1.00", a comment, then the geometry at 0x8e; the
+   data follows the 220-byte header. Its own total-sector count may cover
+   less than the full geometry, and the image then ends with it. */
+static int
+parse_v98_header(FILE *fp, uint64_t file_size, hdd_image_info_t *info)
+{
+    uint8_t hdr[0x98];
+
+    if (fseeko64(fp, 0, SEEK_SET) != 0)
+        return HDD_IMAGE_ERR_IO;
+    if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+        return HDD_IMAGE_ERR_TRUNCATED;
+    if (memcmp(hdr, V98_SIGNATURE, V98_SIGNATURE_LEN) != 0)
+        return HDD_IMAGE_ERR_UNSUPPORTED;
+
+    const uint32_t sector_size = rd16(hdr + 0x8e);
+    const uint32_t spt         = hdr[0x90];
+    const uint32_t heads       = hdr[0x91];
+    const uint32_t cylinders   = rd16(hdr + 0x92);
+    const uint32_t totals      = rd32(hdr + 0x94);
+    const uint64_t chs         = (uint64_t) cylinders * heads * spt;
+
+    if (totals && (totals < chs)) {
+        /* Check the fields as if the image held the full geometry, then
+           that it holds its own extent. */
+        if (!hdd_image_header_is_sane(HDD_IMAGE_V98, V98_HEADER_SIZE, sector_size, cylinders, heads, spt,
+                                      V98_HEADER_SIZE + chs * sector_size))
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        if (file_size < (uint64_t) V98_HEADER_SIZE + (uint64_t) totals * sector_size)
+            return HDD_IMAGE_ERR_TRUNCATED;
+
+        info->type        = HDD_IMAGE_V98;
+        info->base        = V98_HEADER_SIZE;
+        info->sector_size = sector_size;
+        info->cylinders   = cylinders;
+        info->heads       = heads;
+        info->spt         = spt;
+        info->size_bytes  = (uint64_t) totals * sector_size;
+        return HDD_IMAGE_OK;
+    }
+
+    return fill_pc98_info(info, HDD_IMAGE_V98, V98_HEADER_SIZE, sector_size, cylinders, heads, spt, file_size);
+}
+
+/* Parse the header of a PC-98 container named by path (see
+   image_is_pc98_native()). */
+static int
+parse_pc98_header(FILE *fp, const char *path, uint64_t file_size, hdd_image_info_t *info)
+{
+    if (image_is_thd(path))
+        return parse_thd_header(fp, file_size, info);
+    if (image_is_slh(path))
+        return parse_slh_header(fp, file_size, info);
+    if (image_is_v98(path, 0))
+        return parse_v98_header(fp, file_size, info);
+
+    /* NHD has an unambiguous signature; some collections rename it .hdi. */
+    const int res = parse_nhd_header(fp, file_size, info);
+    if ((res == HDD_IMAGE_OK) || image_is_nhd(path, 0))
+        return res;
+    return parse_hdi_header(fp, file_size, info);
+}
+
 int
 hdd_image_probe(const char *path, hdd_image_info_t *info)
 {
@@ -668,20 +843,8 @@ hdd_image_probe(const char *path, hdd_image_info_t *info)
     }
     const uint64_t file_size = (uint64_t) end;
 
-    const int maybe_hdi = image_is_hdi(path);
-    const int maybe_nhd = image_is_nhd(path, 0);
-    if (maybe_nhd || maybe_hdi) {
-        /* NHD has an unambiguous signature; some collections rename it .hdi. */
-        int res = parse_nhd_header(fp, file_size, info);
-        if (res == HDD_IMAGE_OK) {
-            fclose(fp);
-            return HDD_IMAGE_OK;
-        }
-        if (maybe_nhd) {
-            fclose(fp);
-            return res;
-        }
-        res = parse_hdi_header(fp, file_size, info);
+    if (image_is_pc98_native(path)) {
+        const int res = parse_pc98_header(fp, path, file_size, info);
         fclose(fp);
         return res;
     }
@@ -800,7 +963,7 @@ qcow2_parent_supported(const char *parent)
         return 1;
     if (qcow2_file_is_qcow2(parent) || image_is_vhd(parent, 1))
         return 1;
-    return !image_is_hdi(parent) && !image_is_nhd(parent, 0) && !image_is_hdx(parent, 0) && !image_is_vhd(parent, 0);
+    return !image_is_pc98_native(parent) && !image_is_hdx(parent, 0) && !image_is_vhd(parent, 0);
 }
 
 static int
@@ -811,11 +974,9 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     if (sector_size != 512u)
         return HDD_IMAGE_ERR_UNSUPPORTED;
 
-    qparams.path                 = params->path;
-    qparams.cluster_size         = params->qcow2_cluster_size;
-    qparams.exclusive            = params->exclusive;
-    qparams.version              = params->qcow2_version;
-    qparams.preallocate_metadata = params->qcow2_preallocate;
+    qparams.path         = params->path;
+    qparams.cluster_size = params->qcow2_cluster_size;
+    qparams.exclusive    = params->exclusive;
 
     if (params->format == IMG_FMT_QCOW2_DIFF) {
         if (!params->vhd_parent || !params->vhd_parent[0])
@@ -850,6 +1011,92 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     if (params->progress_cb)
         params->progress_cb(100, params->progress_priv);
     return HDD_IMAGE_OK;
+}
+
+/* Sets the size of a new image without writing its data area. A sparse
+   Windows file is marked as such first, as NTFS would otherwise allocate
+   all of it. The CRT's _chsize_s() is avoided: it grows a file by writing
+   zeros. */
+static int
+hdd_image_set_size(FILE *fp, uint64_t length, int sparse)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#ifdef _WIN32
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    LARGE_INTEGER pos;
+    DWORD         bytes;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    if (sparse)
+        (void) DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL);
+    pos.QuadPart = (LONGLONG) length;
+    return SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
+#else
+    (void) sparse;
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#endif
+}
+
+/* Reserves the space of a new image on the host without writing it, as
+   fallocate() does: reads return zeros, and later writes cannot run out of
+   space. Returns 0 where the host or file system cannot do that. */
+static int
+hdd_image_preallocate(FILE *fp, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#if defined(_WIN32)
+    HANDLE               handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    FILE_ALLOCATION_INFO info;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    info.AllocationSize.QuadPart = (LONGLONG) length;
+    if (!SetFileInformationByHandle(handle, FileAllocationInfo, &info, sizeof(info)))
+        return 0;
+    return hdd_image_set_size(fp, length, 0);
+#elif defined(__APPLE__)
+    fstore_t store = { F_ALLOCATECONTIG | F_ALLOCATEALL, F_PEOFPOSMODE, 0, (off_t) length, 0 };
+
+    if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0) {
+        store.fst_flags = F_ALLOCATEALL;
+        if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0)
+            return 0;
+    }
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#elif defined(__unix__)
+    return posix_fallocate(fileno(fp), 0, (off_t) length) == 0;
+#else
+    (void) length;
+    return 0;
+#endif
+}
+
+static int
+hdd_image_write_zeros(FILE *fp, uint64_t size, hdd_image_progress_cb_t progress_cb, void *progress_priv)
+{
+    uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
+    int      io_ok    = 1;
+
+    if (!zero_buf)
+        return 0;
+
+    const uint64_t mib_blocks = size >> 20;
+    const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
+
+    if (rest_bytes)
+        io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
+
+    for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
+        if (fwrite(zero_buf, 1, 1048576, fp) != 1048576)
+            io_ok = 0;
+        else if (progress_cb)
+            progress_cb((int) ((i * 100ULL) / mib_blocks), progress_priv);
+    }
+    free(zero_buf);
+    return io_ok;
 }
 
 int
@@ -980,35 +1227,20 @@ hdd_image_create(hdd_image_create_params_t *params)
     }
 
     if (io_ok) {
-#ifndef __unix__
-        uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
-        if (!zero_buf) {
-            io_ok = 0;
-        } else {
-            const uint64_t mib_blocks = size >> 20;
-            const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
-
-            if (rest_bytes)
-                io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
-
-            for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
-                if (fwrite(zero_buf, 1, 1048576, fp) != 1048576) {
-                    io_ok = 0;
-                    break;
-                }
-                if (params->progress_cb)
-                    params->progress_cb((int) ((i * 100ULL) / mib_blocks), params->progress_priv);
-            }
-            free(zero_buf);
-            if (io_ok && params->progress_cb)
-                params->progress_cb(100, params->progress_priv);
-        }
+        int alloc = params->raw_alloc;
+        if (alloc == HDD_IMAGE_ALLOC_DEFAULT)
+#ifdef __unix__
+            alloc = HDD_IMAGE_ALLOC_SPARSE;
 #else
-        if (ftruncate(fileno(fp), (off_t) (base + size)) != 0)
-            io_ok = 0;
-        else if (params->progress_cb)
-            params->progress_cb(100, params->progress_priv);
+            alloc = HDD_IMAGE_ALLOC_ZERO;
 #endif
+        if (alloc == HDD_IMAGE_ALLOC_SPARSE)
+            io_ok = hdd_image_set_size(fp, base + size, 1);
+        else if ((alloc != HDD_IMAGE_ALLOC_PREALLOC) || !hdd_image_preallocate(fp, base + size))
+            /* Also where the host cannot reserve space without writing it. */
+            io_ok = hdd_image_write_zeros(fp, size, params->progress_cb, params->progress_priv);
+        if (io_ok && params->progress_cb)
+            params->progress_cb(100, params->progress_priv);
     }
 
     if (fflush(fp) != 0)
@@ -1314,6 +1546,10 @@ hdd_image_load(int id)
                 hdd_image_log("A write-protected image must exist\n");
                 goto fail_image_path;
             }
+            if (image_is_thd(fn) || image_is_slh(fn)) {
+                hdd_image_log("THD and SLH images can be opened, not created\n");
+                goto fail_image_path;
+            }
 
             hdd_image_create_params_t params = { 0 };
             params.path          = fn;
@@ -1398,31 +1634,26 @@ hdd_image_load(int id)
         fatal("hdd_image_load(): Error seeking to the end of file\n");
     s = (uint64_t) ftello64(hdd_images[id].file);
 
-    const int maybe_hdi = image_is_hdi(fn);
-    const int maybe_nhd = image_is_nhd(fn, 0);
-
-    if (maybe_nhd || maybe_hdi) {
+    if (image_is_pc98_native(fn)) {
         hdd_image_info_t info = { 0 };
-        int              res  = parse_nhd_header(hdd_images[id].file, s, &info);
-        if (res != HDD_IMAGE_OK && maybe_hdi)
-            res = parse_hdi_header(hdd_images[id].file, s, &info);
+        const int        res  = parse_pc98_header(hdd_images[id].file, fn, s, &info);
 
         if (res != HDD_IMAGE_OK) {
-            hdd_image_log("HDI/NHD: Invalid header or truncated image\n");
+            hdd_image_log("PC-98 image: Invalid header or truncated image\n");
             fclose(hdd_images[id].file);
             hdd_images[id].file = NULL;
             goto fail_image_path;
         }
 
         if (hdd[id].bus_type != HDD_BUS_SASI && info.sector_size != 512u) {
-            hdd_image_log("HDI: Sector size is not 512\n");
+            hdd_image_log("PC-98 image: Sector size is not 512\n");
             fclose(hdd_images[id].file);
             hdd_images[id].file = NULL;
             goto fail_image_path;
         }
 
         if (hdd[id].bus_type == HDD_BUS_SASI && info.sector_size != 256u && info.sector_size != 512u) {
-            hdd_image_log("SASI HDI/NHD: Unsupported sector size %u\n", info.sector_size);
+            hdd_image_log("SASI PC-98 image: Unsupported sector size %u\n", info.sector_size);
             fclose(hdd_images[id].file);
             hdd_images[id].file = NULL;
             goto fail_image_path;
@@ -1787,6 +2018,12 @@ hdd_image_get_sector_size(uint8_t id)
 }
 
 int
+hdd_image_is_loaded(uint8_t id)
+{
+    return hdd_images[id].loaded;
+}
+
+int
 hdd_image_is_read_only(uint8_t id)
 {
     return hdd_images[id].read_only ? 1 : 0;
@@ -2043,14 +2280,6 @@ hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count)
         return -1;
     }
     return 0;
-}
-
-struct qcow2_t *
-hdd_image_get_qcow2(uint8_t id)
-{
-    if ((id >= HDD_NUM) || !hdd_images[id].loaded)
-        return NULL;
-    return hdd_images[id].qcow2;
 }
 
 static void

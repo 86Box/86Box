@@ -7,6 +7,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 add_executable(pc98_disk_tests ../pc98_disk_test.c
     ../../../src/disk/hdd_image.c
+    ../../../src/disk/hdd_file_io.c
     ../../../src/disk/qcow2.c
     ../../../src/disk/qcow2_bitmap.c
     ../../../src/disk/qcow2_meta.c

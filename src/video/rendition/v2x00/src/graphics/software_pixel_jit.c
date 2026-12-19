@@ -619,6 +619,7 @@ static inline void emit_pblendw(x64_buf *b, int dst, int src, uint8_t mask) {
 /* --------------------------------------------------------------------------
  * W^X Dual-Mapped Executable Arenas, Generational Eviction & Feature Detection
  * -------------------------------------------------------------------------- */
+#if RDV_PJIT_A64
 static inline void pjit_set_writable(bool writable) {
 #if defined(__APPLE__) && defined(__aarch64__)
 #if defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)
@@ -630,6 +631,7 @@ static inline void pjit_set_writable(bool writable) {
     (void)writable;
 #endif
 }
+#endif
 
 static inline void pjit_call_kernel(rdv_pixel_span_jit_fn fn, rdv_pixel_jit_ctx *ctx) {
 #if defined(__APPLE__) && defined(__aarch64__) && defined(RDV2X_86BOX_HOST) && defined(USE_DYNAREC)

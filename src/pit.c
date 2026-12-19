@@ -1886,6 +1886,10 @@ pit_set_clock(uint32_t clock)
         xt_cpu_multi = 3ULL;
 
         switch (cpu_s->rspeed) {
+            case 6000000:
+                /* 6 MHz 80186/80188 core with xt_cpu_multi = 3. */
+                cpuclock = 18000000.0;
+                break;
             case 7159092:
                 if (cpu_s->cpu_flags & CPU_ALTERNATE_XTAL) {
                     cpuclock     = 28636368.0;
@@ -1937,7 +1941,7 @@ pit_set_clock(uint32_t clock)
 #endif
         }
         
-        if ((cpuclock == 24000000.0) || (cpuclock == 48000000.0))
+        if ((cpuclock == 18000000.0) || (cpuclock == 24000000.0) || (cpuclock == 48000000.0))
             ISACONST     = (uint64_t) ((cpuclock / 14318184.0) * (double) (1ULL << 32));
         else
             ISACONST = (1ULL << 32ULL);
@@ -1946,7 +1950,9 @@ pit_set_clock(uint32_t clock)
     /* The Multistation family clocks its 8253 from a 2.0 MHz source instead of
        the PC's 1.19318 MHz, on the 8086 (5550) and the 286 (5535-M) alike, so
        this must stay outside the CPU family branch above. */
-    if ((machines[machine].init == machine_xt_ibm5550_init) || (machines[machine].init == machine_xt_ibm5535_init)) {
+    if ((machines[machine].init == machine_xt_ibm5550_init) 
+    || (machines[machine].init == machine_xt_ibm5550m_init)
+    || (machines[machine].init == machine_xt_ibm5535_init)) {
         PITCONSTD = (cpuclock / 2000000.0); /* CLK input 2.0 MHz */
         PITCONST  = (uint64_t) (PITCONSTD * (double) (1ULL << 32));
     }
