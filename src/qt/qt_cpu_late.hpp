@@ -144,7 +144,6 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
     }
 
     const bool pro=m.pins==387, p5=m.pins==273, k6=id.startsWith("k6"),
-        win=id.startsWith("winchip"),
         cyrix=vendor=="Cyrix" || id.startsWith("cx6") || id=="mii" || id=="mediagxm",
         mmx=id=="pentium_p55c" || id=="pentium_tillamook",
         via=id=="c3_samuel", celeron=id=="celeron_mendocino";
@@ -173,8 +172,10 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         p.restore();
         return;
     }
-    const bool plastic=(id=="pentium_p54c" && clockText=="200") || (mmx && variant!="ceramic") || celeron || variant=="ppga";
-    const QColor ceramic = variant=="black"?QColor("#2e292e"):plastic ? QColor("#262427") :
+    const auto surface=m.surface(id,variant);
+    const bool plastic=(id=="pentium_p54c" && clockText=="200" && variant!="ceramic") || (mmx && variant!="ceramic") || celeron || variant=="ppga";
+    const QColor ceramic = surface.contains("body") ? QColor(surface.value("body").toString()) :
+        variant=="black"?QColor("#2e292e"):plastic ? QColor("#262427") :
         (variant=="ceramic" && p5) ? QColor("#594e61") :
         p5 ? QColor("#928785") : QColor("#514758");
     box(body.translated(.38,.47),QColor(31,20,15,160),black,.9);
@@ -184,6 +185,10 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         p.setPen(Qt::NoPen);
         p.setBrush(light);
         p.drawPolygon(QPolygonF{{-s/2+.6,-t/2+.6},{-s/2+2.9,-t/2+.6},{-s/2+.6,-t/2+2.9}});
+    } else if (cyrix) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(gold);
+        p.drawPolygon(QPolygonF{{-s/2+.92,t/2-.92},{-s/2+3.1,t/2-.92},{-s/2+.92,t/2-3.1}});
     } else
         dot(-s/2+1.65,t/2-1.65,.72,light);
 
@@ -235,7 +240,7 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         const double hub=a*.52;
         dot(0,0,hub+.5,silver);
         dot(0,0,hub,ink);
-    } else if ((p5 && variant!="ceramic") || pro || variant=="gold") {
+    } else if ((p5 && variant!="ceramic") || pro || (variant=="gold" && !cyrix)) {
         if (pro && variant=="black") {
             p.rotate(-90);
             const QRectF face(-31.8,-28.8,63.6,57.6);
@@ -272,14 +277,22 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
     } else if (k6) {
         lid(44,44,QColor("#b3b0a7"),3.65);
         lid(35.3,35.3,QColor("#c1bdb1"),1.75);
-    } else if (win) {
-        lid(28.4,28.4,gold);
-        lid(25.3,25.3,QColor("#e6bc6c"),1.15);
     } else if (via) {
         lid(26.65,26.65,gold,1.55);
     } else if (cyrix) {
-        lid(35,35,gold,3.8);
-        lid(31.3,31.3,QColor("#deb060"),2.1);
+        const bool original=id=="cx6x86" || id=="cx6x86l";
+        const double side=surface.value("capWidth").toDouble(original ? 31.6 : 34.6);
+        const QColor cap(surface.value("cap").toString("#dcb261"));
+        if (original && variant!="ibm_6x86") {
+            for (double x : {-20.2,20.2}) for (double y : {-6.1,6.1}) {
+                const QRectF pad(x-1.82,y-1.1,3.64,2.2);
+                box(pad,silver,black,.18);
+                p.fillRect(pad.adjusted(.62,.07,-.62,-.07),QColor("#665346"));
+            }
+        }
+        // Exposed square flange beneath the rounded stamped top.
+        box({-side/2-.58,-side/2-.58,side+1.16,side+1.16},cap.darker(110),black,.16);
+        lid(side-.44,side-.44,cap,original?2.45:1.75);
     }
     p.restore();
 }

@@ -51,6 +51,15 @@ struct Model {
     Sink cooler;
     QPainterPath blade;
     QJsonObject artwork;
+    bool wide486() const { return pins==237 || pins==238; }
+
+    QJsonObject surface(const QString &id,const QString &variant) const
+    {
+        const auto finishes=artwork.value("surfaces").toObject();
+        auto recipe=finishes.value(variant);
+        if (!recipe.isObject()) recipe=finishes.value(id);
+        return recipe.toObject();
+    }
 };
 
 inline QString familyKey(unsigned pkg, const QString &id)
@@ -97,6 +106,8 @@ public:
             if (m.w<5 || m.w>250 || m.h<5 || m.h>250 || m.body<=0 || m.body>m.w || m.pins<0 || m.pins>1024)
                 continue;
             m.artwork=root.value(it.key()).toObject();
+            if (m.style!=Cartridge && m.pins!=387)
+                m.artwork.insert("surfaces",root.value("surfaces"));
             if (m.style==Cartridge) {
                 const auto c=root.value("cartridges").toObject().value(it.key()).toObject();
                 auto &e=m.edge;
@@ -133,10 +144,10 @@ public:
 
     const Model &resolve(QString kind,unsigned pkg,const QString &id,const QString &finish={}) const
     {
-        if (id=="286") {
-            if (finish=="clcc68" || finish=="clcc68_lid") kind="clcc68";
-            else if (finish=="pga68" || finish=="pga68_plain") kind="pga68";
-            else if (finish=="plcc68") kind="plcc68";
+        if (id=="286" || id=="80186" || id=="80188") {
+            const QString package=finish.section('_',0,0);
+            if (package=="clcc68" || package=="pga68" || package=="plcc68")
+                kind=package;
         }
         if (kind.startsWith("cpu_")) kind.remove(0,4);
         kind.remove(' ');

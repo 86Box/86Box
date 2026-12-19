@@ -15,6 +15,7 @@ extern "C" {
 #include "../../src/cpu/cpu_table.h"
 }
 #include "qt_cpu_art.hpp"
+#include "qt_fpu_art.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
 #include <QDebug>
@@ -27,13 +28,32 @@ checkArt()
 {
     using namespace ProcessorArt;
     Catalog catalog;
+    // The active package changes when the original processor is disabled.
+    // Neither the upgrade nor a 386DX adapter should become a soldered part.
+    auto schematic=[&](QString machine, unsigned pkg, QString cpu) -> const Model & {
+        return catalog.resolve(schematicCpuKind(machine,cpu),pkg,cpu);
+    };
+    for (QString board : {"cougar","cobalt"}) {
+        for (QString cpu : {"ibm486bl2","ibm486bl3"}) {
+            const auto &bl=schematic(board,CPU_PKG_486BL,cpu);
+            if (bl.style!=Flat || bl.pins!=132) return false;
+        }
+    }
+    if (schematic("cougar",CPU_PKG_SOCKET3,"i486dx").key!="socket2" ||
+        schematic("cobalt",CPU_PKG_SOCKET3,"i486dx").key!="socket3" ||
+        schematic("rycleopardlx",CPU_PKG_486SLC_IBM,"ibm486slc3").pins!=132 ||
+        schematic("rycleopardlx",CPU_PKG_486SLC_IBM,"ibm486slc2").pins!=100 ||
+        schematic("ibmxt_inboard386",CPU_PKG_486BL,"ibm486bl3").style!=Pga ||
+        schematic("asus386",CPU_PKG_386DX,"am386dx").style!=Pga ||
+        schematic("megapc",CPU_PKG_386SX,"i386sx").style!=Flat)
+        return false;
     if (catalog.resolve("cpu_pga68", CPU_PKG_286, "286", "clcc68_lid").style != Clcc ||
         Early::pgaContacts(68).size() != 68 || Early::pgaContacts(132).size() != 132)
         return false;
 
-    for (int pins : {68,132,168,169,237}) {
+    for (int pins : {68,132,168,169,237,238}) {
         const auto points=Early::pgaContacts(pins);
-        const int n=pins==68 ? 11 : pins==132 ? 14 : pins==237 ? 19 : 17;
+        const int n=pins==68 ? 11 : pins==132 ? 14 : pins>=237 ? 19 : 17;
         QSet<int> occupied;
         for (auto pt : points) {
             const int x=qRound(pt.x()/2.54+(n-1)*.5), y=qRound(pt.y()/2.54+(n-1)*.5);
@@ -44,11 +64,17 @@ checkArt()
             return false;
         if (pins==68 && (occupied.contains(0) || occupied.contains(10) ||
                          occupied.contains(110) || occupied.contains(120))) return false;
+        if (pins==238 && (occupied.contains(18*19) || occupied.contains(18*19+1) ||
+                          occupied.contains(17*19) || !occupied.contains(14*19+4))) return false;
         if (pins==237 && (!occupied.contains(14*19+4) || occupied.contains(17*19) ||
                           occupied.contains(16*19) || occupied.contains(18*19+1) ||
                           occupied.contains(18*19+2))) return false;
     }
-    for (QString kind : {"pga68","pga132","socket3"}) {
+    if (catalog.resolve("cpu_socket",0,"80186","clcc68_amd").style!=Clcc ||
+        catalog.resolve("cpu_socket",0,"80186","plcc68_siemens").style!=Plcc ||
+        catalog.resolve("cpu_socket",0,"286","pga68_harris").style!=Pga)
+        return false;
+    for (QString kind : {"pga68","pga132","socket2","socket3"}) {
         const auto &m=catalog.resolve(kind,0,{});
         QImage image(480,480,QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::transparent);
@@ -120,6 +146,50 @@ checkArt()
         return image;
     };
     return render(V33) != render(V50);
+}
+
+static bool
+checkFpuArt()
+{
+    using namespace ProcessorArt;
+    const Fpu::Library library;
+    const Catalog catalog;
+    if (!Fpu::family(FPU_NONE,CPU_PKG_386DX).isEmpty() ||
+        Fpu::family(FPU_387,CPU_PKG_386DX)!="387dx" ||
+        Fpu::family(FPU_387,CPU_PKG_386SX)!="387sx" ||
+        Fpu::family(FPU_387,CPU_PKG_486DLC)!="387dlc" ||
+        Fpu::family(FPU_387,CPU_PKG_486SLC)!="387slc" ||
+        library.lookup("387sx","cyrix_sx").kind!="plcc68" ||
+        library.lookup("387dx","cyrix_dx").kind!="pga68" ||
+        library.lookup("387dx","cyrix_sx").id!="intel_dx" ||
+        !library.lookup("unknown").id.isEmpty())
+        return false;
+    for (QString key : {"8087","187","287","287xl","387sx","387dx","387dlc","387slc","487","3167","4167"}) {
+        const auto parts=library.types.value(key);
+        if (parts.isEmpty()) return false;
+        QSet<QString> ids;
+        for (const auto &part : parts) {
+            if (ids.contains(part.id) || library.lookup(key,part.id).id!=part.id) return false;
+            ids.insert(part.id);
+            QImage image(180,180,QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            p.translate(5,5);
+            const auto before=p.transform();
+            Fpu::draw(p,{5,5,160,160},part,catalog,90);
+            if (p.transform()!=before || p.hasClipping()) return false;
+            p.end();
+            if (!qAlpha(image.pixel(90,90)) || qAlpha(image.pixel(9,90))) return false;
+        }
+    }
+    for (int pins : {121,142,169}) {
+        const auto points=Fpu::companionContacts("pga"+QString::number(pins));
+        QSet<QPair<int,int>> occupied;
+        for (const auto &pt : points)
+            occupied.insert({qRound(pt.x()/2.54),qRound(pt.y()/2.54)});
+        if (occupied.size()!=pins || points.size()!=pins || occupied.contains({0,0})) return false;
+    }
+    return true;
 }
 
 static bool
@@ -467,7 +537,7 @@ main(int argc, char **argv)
     }
     const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
+    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }

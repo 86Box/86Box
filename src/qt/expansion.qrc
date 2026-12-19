@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/expansion">
+        <file alias="fpu.json">artwork/fpu.json</file>
         <file alias="cpu.json">artwork/cpu.json</file>
         <file alias="scsi.json">artwork/scsi.json</file>
         <file alias="slots.json">artwork/slots.json</file>

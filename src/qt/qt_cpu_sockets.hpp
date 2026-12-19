@@ -91,13 +91,13 @@ inline QVector<QPointF> pgaContacts(int pins)
 {
     if (pins==68) return gridContacts(11,2,{0,10,110,120});
     if (pins==132) return gridContacts(14,3);
-    if (pins!=168 && pins!=169 && pins!=237) return {};
-    const int n=pins==237 ? 19 : 17;
+    if (pins!=168 && pins!=169 && pins!=237 && pins!=238) return {};
+    const int n=pins>=237 ? 19 : 17;
     QSet<int> plugs;
-    if (pins==237) {
-        const int a1=n*(n-1);
-        plugs={a1+1,a1+2,a1-n,a1-2*n};
-    }
+    const int a1=n*(n-1);
+    // Intel486 DX2 data book, section 12.2.3. Socket 2 plugs A1, A2 and B1.
+    if (pins==238) plugs={a1,a1+1,a1-n};
+    if (pins==237) plugs={a1+1,a1+2,a1-n,a1-2*n};
     auto points=gridContacts(n,(n-11)/2,plugs);
     if (pins!=168) points.append({-5*2.54,5*2.54});
     return points;
@@ -283,7 +283,9 @@ inline void plcc(QPainter &p,const Model &m)
 inline void clcc(QPainter &p,const Model &m,bool installed,const QString &variant)
 {
     const double h=m.w/2,b=m.body/2;
-    const QColor polymer("#424348"),ceramic("#605069"),metal("#b3b7b9"),gold("#dbad5c");
+    const auto finish=m.surface({},variant);
+    const QColor polymer("#424348"),ceramic(finish.value("body").toString("#605069")),
+        metal("#b3b7b9"),gold("#dbad5c");
     p.translate(h,h);
     plate(p,{-h+.12,-h+.12,m.w-.24,m.w-.24},polymer,.58);
     plate(p,{-12.58,-12.58,25.16,25.16},QColor("#17171a"));
@@ -309,7 +311,11 @@ inline void clcc(QPainter &p,const Model &m,bool installed,const QString &varian
         chip.moveTo(-b,-b);chip.lineTo(b,-b);chip.lineTo(b,b);
         chip.lineTo(-b+1.8,b);chip.lineTo(-b,b-1.8);chip.closeSubpath();
         p.setPen(QPen(QColor("#362938"),.24));
-        p.setBrush(ceramic);
+        QLinearGradient clay(-b,-b,b,b);
+        clay.setColorAt(0,ceramic.lighter(129));
+        clay.setColorAt(.55,ceramic);
+        clay.setColorAt(1,ceramic.darker(125));
+        p.setBrush(clay);
         p.drawPath(chip);
         for (int j=0;j<4;++j) {
             for (int i=-8;i<=8;++i)
@@ -318,7 +324,10 @@ inline void clcc(QPainter &p,const Model &m,bool installed,const QString &varian
         }
         p.setPen(Qt::NoPen);
         p.setBrush(gold);
-        p.drawEllipse(QPointF(-8.9,9.3),.55,.55);
+        if (finish.value("mark").toString()=="square")
+            p.fillRect(QRectF(-9.45,8.75,1.1,1.1),gold);
+        else
+            p.drawEllipse(QPointF(-8.9,9.3),.55,.55);
         if (variant=="clcc68_lid") {
             plate(p,{-13.85,-13.55,27.7,27.1},metal,.86);
             plate(p,{-10.4,-10.65,20.8,21.3},QColor("#898d92"),.95);

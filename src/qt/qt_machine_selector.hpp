@@ -50,6 +50,7 @@ private:
 };
 
 namespace HardwareChoices {
+void populateFpu(QComboBox *fpu, int machineId, int familyId, int model, int preferred);
 QVector<Models::Device> diskControllers(int machineId);
 QVector<Models::Device> scsiControllers(int machineId);
 void populateVideo(QComboBox *combo, SettingsCompleter *search, int machineId, const int *cards, int slot);

@@ -6,6 +6,7 @@
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsmachine.hpp"
+#include "qt_machine_selector.hpp"
 #include "qt_preferences.hpp"
 
 #include <algorithm>
@@ -84,10 +85,12 @@ extern "C" {
 #include <86box/novell_cardkey.h>
 #include <86box/postcard.h>
 #include "cpu_table.h"
+#include <86box/weitek.h>
 const char *machine_chipset_description(int m);
 }
 
 #include "qt_cpu_appearance.hpp"
+#include "qt_fpu_art.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
 #include "qt_card_catalog.hpp"
@@ -1035,9 +1038,20 @@ public:
     }
 #endif
     const ProcessorArt::Catalog catalog;
+    const ProcessorArt::Fpu::Library coprocessors;
+    ProcessorArt::Fpu::Package x87,weitek;
+    QString machineName;
+
+    ProcessorArt::Fpu::Package companion(const QString &kind) const
+    {
+        if (kind=="fpu_"+x87.kind) return x87;
+        if (kind=="fpu_"+weitek.kind) return weitek;
+        return {};
+    }
     const ProcessorArt::Model &modelFor(const Expansion::Component &part) const
     {
-        return catalog.resolve(part.kind,cpuPackage,cpuId,appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed)));
+        const auto kind=part.kind=="cpu_socket" ? Expansion::schematicCpuKind(machineName,cpuId) : part.kind;
+        return catalog.resolve(kind,cpuPackage,cpuId,appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed)));
     }
     std::function<void(int)> activate;
 
@@ -1138,7 +1152,7 @@ protected:
                     body.setSize({factor*model.w,factor*model.h});
                     body.moveCenter(center);
                 }
-                const bool sideways=model.pins==237 && part.rotation>=0 && part.rotation%90==0
+                const bool sideways=(model.pins==237 || model.pins==238) && part.rotation>=0 && part.rotation%90==0
                     ? part.rotation%180!=0 : body.width()>body.height()*1.08 && model.h>model.w;
                 QSizeF package(sideways ? model.h : model.w,sideways ? model.w : model.h);
                 package.scale(body.size(),Qt::KeepAspectRatio);
@@ -1183,9 +1197,15 @@ protected:
                         break;
                     }
                 }
-            } else if (part.kind=="fpu_pga68") {
-                const auto &model=catalog.resolve("pga68",0,{});
-                ProcessorArt::draw(ink,body,model,{},{},true,pcbColor,{},{},part.rotation);
+            } else if (part.kind.startsWith("fpu_")) {
+                const auto chip=companion(part.kind);
+                const auto key=part.kind.mid(4);
+                if (!chip.id.isEmpty())
+                    ProcessorArt::Fpu::draw(ink,body,chip,catalog,part.rotation);
+                else if (key=="pga121" || key=="pga142" || key=="pga169")
+                    ProcessorArt::Fpu::emptyPga(ink,body,key,part.rotation);
+                else
+                    ProcessorArt::draw(ink,body,catalog.resolve(key,0,{}),{},{},true,pcbColor,{},{},part.rotation);
             } else if (part.kind=="socket_pga") {
                 if (!ProcessorArt::Early::measuredPga(ink,body,part.package.value("pga").toObject()))
                     continue;
@@ -1461,7 +1481,8 @@ protected:
             } else if (part.type==Expansion::Part::Battery) mark(row,side,tr("CMOS battery"));
             else if (k=="rtc_cmos") mark(row,side,tr("RTC / CMOS"));
             else if (k=="chipset_generic") mark(row,side,tr("Chipset"));
-            else if (k=="fpu_pga68" || k=="socket_pga") mark(row,side,name.section(" (",0,0));
+            else if (k.startsWith("fpu_")) mark(row,side,k=="fpu_pga121" || k=="fpu_pga142" ? tr("Weitek") : tr("FPU"));
+            else if (k=="socket_pga") mark(row,side,name.section(" (",0,0));
             else if (k=="riser_socket") mark(row,side,tr("PCI / ISA riser"));
             else if (k=="pci_bridge" && mainBoard) mark(row,1,name);
             else if (k=="onboard_scsi" || (!mainBoard && part.type==Expansion::Part::Chip))
@@ -2379,6 +2400,13 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
     if (const QString bs = QString::fromUtf8(config_get_string(section().constData(), "battery_style", nullptr));
         !bs.isEmpty())
         preview->appearances.insert(QStringLiteral("battery_style"), bs);
+    for (auto it=preview->coprocessors.types.cbegin();it!=preview->coprocessors.types.cend();++it) {
+        if (it->size()<2) continue;
+        const auto key="fpu_package_"+it.key();
+        const auto value=QString::fromUtf8(config_get_string(section().constData(),key.toUtf8().constData(),nullptr));
+        if (!value.isEmpty() && preview->coprocessors.lookup(it.key(),value).id==value)
+            preview->appearances.insert(key,value);
+    }
     preview->savedAppearances=preview->appearances;
     layoutPath.clear();
     preview->socketOnly=false;
@@ -2932,7 +2960,7 @@ void SettingsExpansion::selectRow(int row)
             battery ? (bStyle == BatteryStyle::DallasRtc ? tr("RTC / CMOS module") : tr("CMOS battery")) :
             part.kind=="pci_bridge" ? tr("PCI bridge") : part.kind=="onboard_scsi" ? tr("SCSI controller") :
             part.kind=="riser_socket" ? tr("Riser connector") :
-            part.kind=="fpu_pga68" ? tr("Math coprocessor") :
+            part.kind.startsWith("fpu_") ? tr("Math coprocessor") :
             part.kind=="socket_pga" ? tr("PGA socket") :
             part.type==Expansion::Part::Chip ? tr("Integrated circuit") :
             part.type==Expansion::Part::Port ? tr("Rear I/O") : tr("Board component"));
@@ -2943,11 +2971,12 @@ void SettingsExpansion::selectRow(int row)
             preview->toggleSocket->setText(preview->socketOnly ? tr("Show processor") : cartridge ? tr("Show slot") : tr("Show socket"));
             preview->toggleSocket->show();
         }
-        assign->setVisible(primary || ram || battery || b.page>=0);
+        const bool fpu=part.kind.startsWith("fpu_");
+        assign->setVisible(primary || ram || fpu || battery || b.page>=0);
         assign->setText(battery ? (bStyle == BatteryStyle::DallasRtc
                                        ? (preview->batteryRemoved ? tr("Reinstall RTC module") : tr("Remove RTC module"))
                                        : (preview->batteryRemoved ? tr("Reinstall battery") : tr("Remove battery")))
-                                : (cpu || ram ? tr("Change…") : tr("Settings…")));
+                                : (cpu || ram || fpu ? tr("Change…") : tr("Settings…")));
 #endif
     }
     if (row>=preview->blockStart() && preview->blocks[row-preview->blockStart()].page==Settings::PAGE_EXPANSION)
@@ -2974,6 +3003,9 @@ void SettingsExpansion::refresh()
     const auto *family=settings->machine->findChild<QComboBox *>("comboBoxCPU");
     preview->cpuSpeed=text("comboBoxSpeed");
     if (!preview->cpuSpeed.isEmpty()) cpu+=tr(" · %1 MHz").arg(preview->cpuSpeed);
+    preview->machineName=machine;
+    preview->x87={};
+    preview->weitek={};
     preview->cpuId.clear();
     preview->cpuVendor.clear();
     preview->cpuPackage=0;
@@ -2982,6 +3014,28 @@ void SettingsExpansion::refresh()
         preview->cpuPackage=selected.package;
         preview->cpuId=QString::fromUtf8(selected.internal_name);
         preview->cpuVendor=QString::fromUtf8(selected.manufacturer);
+        const auto fpu=settings->machine->findChild<QComboBox *>("comboBoxFPU");
+        const auto key=ProcessorArt::Fpu::family(fpu->currentData().toInt(),selected.package);
+        preview->x87=preview->coprocessors.lookup(key,preview->appearances.value("fpu_package_"+key));
+        const auto w=settings->machine->findChild<QCheckBox *>("checkBoxWeitek");
+        if (w->isEnabled() && w->isChecked())
+            preview->weitek=preview->coprocessors.lookup(weitek_4167_supported(&selected,id)?"4167":"3167");
+    }
+    // Reserve separate bays on the estimated layout. A measured board only
+    // receives a companion at a matching, explicitly identified footprint.
+    if (schematic && !active) {
+        auto &parts=layout.components;
+        while (!parts.isEmpty() && parts.last().kind.startsWith("fpu_")) parts.removeLast();
+        auto place=[&](const ProcessorArt::Fpu::Package &chip,QPointF centre) {
+            if (chip.id.isEmpty()) return;
+            QRectF rect(QPointF(),chip.size());
+            rect.moveCenter(centre);
+            parts.append(component(Expansion::Part::Header,"fpu_"+chip.kind,chip.name,rect));
+        };
+        // The chipset occupies the gap between CPU and RAM. Leave room
+        // above and below the SCSI controller for full-size packages.
+        place(preview->x87,{209,76});
+        place(preview->weitek,{209,168});
     }
     auto *ramSpin=settings->machine->findChild<QSpinBox *>("spinBoxRAM");
     auto ram=ramSpin->text();
@@ -3027,8 +3081,21 @@ void SettingsExpansion::refresh()
         }
         if (part.type==Expansion::Part::Cpu && socket.isEmpty()) socket=part.label;
     }
-    if (preview->cpuId=="286" && preview->primary>=0)
-        socket=preview->modelFor(layout.components.at(preview->primary)).key.toUpper();
+    if (preview->primary>=0) {
+        const auto &part=layout.components.at(preview->primary);
+        const auto &model=preview->modelFor(part);
+        if (model.style==ProcessorArt::Flat)
+            socket=tr("Soldered processor");
+        else if (part.kind=="cpu_socket" || preview->cpuId=="286")
+            socket=model.key.startsWith("socket") ? tr("Socket %1").arg(model.key.mid(6)) : model.key.toUpper();
+        const auto choice=preview->appearances.value(ProcessorArt::finishKey(preview->cpuId,preview->cpuSpeed));
+        if (!choice.isEmpty()) {
+            for (const auto &option:ProcessorArt::finishes(preview->cpuId,preview->cpuSpeed))
+                if (option.key==choice) socket+="\n"+option.caption;
+        }
+        for (const auto &chip:{preview->x87,preview->weitek})
+            if (!chip.id.isEmpty()) socket+="\n"+chip.caption();
+    }
     preview->captions << cpu << ram;
     preview->tips << socket
                   << (preview->memoryCount ? tr("%1 sockets · %2").arg(preview->memoryCount).arg(memoryTypes.join(" / ")) : QString());
@@ -3106,7 +3173,11 @@ void SettingsExpansion::refresh()
             help=preview->tips[MemoryRow];
             const auto name = part.label == QString(k).replace('_', ' ') ? memoryType(k) : part.label;
             label = tr("%1 · %2 total").arg(name, ram);
-        } else if (k=="fpu_pga68" || k=="socket_pga") {
+        } else if (k.startsWith("fpu_")) {
+            const auto chip=preview->companion(k);
+            label=chip.id.isEmpty() ? tr("Empty socket") : chip.name;
+            help=k.mid(4).toUpper();
+        } else if (k=="socket_pga") {
             help=tr("Empty socket");
         } else if (k=="riser_socket" && layout.riser) {
             label=tr("PCI / ISA riser");
@@ -3269,7 +3340,8 @@ void SettingsExpansion::editRow(int row)
 #ifndef EXPANSION_BLOCK_DIAGRAM
         auto type=board().components[row-preview->blockStart()].type;
         if (type==Expansion::Part::Cpu && row-preview->blockStart()!=preview->primary) return;
-        if (type==Expansion::Part::Cpu || type==Expansion::Part::Memory) {
+        if (type==Expansion::Part::Cpu || type==Expansion::Part::Memory ||
+            board().components[row-preview->blockStart()].kind.startsWith("fpu_")) {
             editSystem(type==Expansion::Part::Memory);
             return;
         }
@@ -3285,6 +3357,42 @@ void SettingsExpansion::editRow(int row)
         else if (page>=0) settings->openPageDialog(page);
     } else if (row>=FirstSlot && layoutError.isEmpty()) chooseCard(row-FirstSlot);
 }
+namespace {
+class CompanionPreview final : public QWidget {
+public:
+    explicit CompanionPreview(const ProcessorArt::Catalog &art,QWidget *parent) : QWidget(parent),catalog(art)
+    {
+        setFixedWidth(120);
+        hide();
+    }
+    void showChips(ProcessorArt::Fpu::Package a,ProcessorArt::Fpu::Package b)
+    {
+        first=a;
+        second=b;
+        setVisible(!a.id.isEmpty() || !b.id.isEmpty());
+        QStringList names;
+        if (!a.id.isEmpty()) names.append(a.caption());
+        if (!b.id.isEmpty()) names.append(b.caption());
+        setToolTip(names.join("\n"));
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        auto box=QRectF(rect()).adjusted(4,4,-4,-4);
+        const bool both=!first.id.isEmpty() && !second.id.isEmpty();
+        if (both) box.setHeight(box.height()/2-3);
+        ProcessorArt::Fpu::draw(p,box,first,catalog);
+        if (both) box.translate(0,box.height()+6);
+        ProcessorArt::Fpu::draw(p,box,second,catalog);
+    }
+private:
+    const ProcessorArt::Catalog &catalog;
+    ProcessorArt::Fpu::Package first,second;
+};
+}
+
 void SettingsExpansion::editSystem(bool memory)
 {
     QDialog dialog(this);
@@ -3298,6 +3406,14 @@ void SettingsExpansion::editSystem(bool memory)
     auto *families=new QComboBox(&dialog);
     auto *speeds=new QComboBox(&dialog);
     auto *appearance=new QComboBox(&dialog);
+    auto *sourceFpu=settings->machine->findChild<QComboBox *>("comboBoxFPU");
+    auto *sourceWeitek=settings->machine->findChild<QCheckBox *>("checkBoxWeitek");
+    auto *fpu=new QComboBox(&dialog);
+    auto *fpuFinish=new QComboBox(&dialog);
+    auto *weitek=new QCheckBox(&dialog);
+    fpu->hide();
+    fpuFinish->hide();
+    weitek->hide();
     appearance->setObjectName("expansionAppearance");
     appearance->hide();
     amount->setVisible(false);
@@ -3341,12 +3457,50 @@ void SettingsExpansion::editSystem(bool memory)
             sample->kind=layout.components.at(preview->primary).kind;
         form->addRow(tr("Package appearance:"),appearance);
         appearance->show();
-        form->addRow(sample);
+        fpu->setObjectName("expansionFpu");
+        fpuFinish->setObjectName("expansionFpuAppearance");
+        weitek->setObjectName("expansionWeitek");
+        weitek->setChecked(sourceWeitek->isChecked());
+        form->addRow(tr("Coprocessor:"),fpu);
+        form->addRow(tr("FPU appearance:"),fpuFinish);
+        form->addRow(weitek);
+        auto *companions=new CompanionPreview(preview->catalog,&dialog);
+        auto *samples=new QHBoxLayout;
+        samples->addWidget(sample,1);
+        samples->addWidget(companions);
+        form->addRow(samples);
+        const auto refreshChips=[=] {
+            const auto group=ProcessorArt::Fpu::family(fpu->currentData().toInt(),sample->package);
+            const auto chip=preview->coprocessors.lookup(group,fpuFinish->currentData().toString());
+            const auto aux=weitek->isChecked() ? weitek->property("model").toString() : QString();
+            companions->showChips(chip,preview->coprocessors.lookup(aux));
+        };
+        const auto refreshFpu=[=] {
+            const QSignalBlocker block(fpuFinish);
+            const auto group=ProcessorArt::Fpu::family(fpu->currentData().toInt(),sample->package);
+            const auto key="fpu_package_"+group;
+            const auto preferred=fpuFinish->property("key").toString()==key
+                ? fpuFinish->currentData().toString() : preview->appearances.value(key);
+            fpuFinish->setProperty("key",key);
+            fpuFinish->clear();
+            for (const auto &part:preview->coprocessors.types.value(group))
+                fpuFinish->addItem(part.caption(),part.id);
+            fpuFinish->setCurrentIndex(std::max(0,fpuFinish->findData(preferred)));
+            form->labelForField(fpuFinish)->setVisible(fpuFinish->count()>0);
+            fpuFinish->setVisible(fpuFinish->count()>0);
+            fpuFinish->setEnabled(fpuFinish->count()>1);
+            refreshChips();
+        };
+        connect(fpu,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,refreshFpu);
+        connect(fpuFinish,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,refreshChips);
+        connect(weitek,&QCheckBox::toggled,&dialog,refreshChips);
         auto repaintSample=[=] {
             sample->finish=appearance->currentData().toString();
+            sample->setToolTip(families->currentText()+"\n"+appearance->currentText());
             sample->update();
         };
-        auto refreshOptions=[this,appearance,sample,families,speeds,repaintSample] {
+        const auto defaultKind=sample->kind;
+        auto refreshOptions=[=] {
             QSignalBlocker block(appearance);
             appearance->clear();
             sample->id.clear();
@@ -3355,12 +3509,29 @@ void SettingsExpansion::editSystem(bool memory)
                 sample->id=QString::fromUtf8(c.internal_name);
                 sample->vendor=QString::fromUtf8(c.manufacturer);
                 sample->package=c.package;
+                sample->kind=defaultKind=="cpu_socket" ? Expansion::schematicCpuKind(machine,sample->id) : defaultKind;
+                const int boardId=settings->currentMachine();
+                const int current=fpu->currentIndex()<0 ? sourceFpu->currentData().toInt() : fpu->currentData().toInt();
+                HardwareChoices::populateFpu(fpu,boardId,families->currentData().toInt(),speeds->currentData().toInt(),current);
+                form->labelForField(fpu)->setVisible(fpu->count()>1);
+                fpu->setVisible(fpu->count()>1);
+                QString aux;
+                if (weitek_4167_supported(&c,boardId)) aux="4167";
+                else if (weitek_cpu_family_ok(&c) && !machine_has_flags(boardId,MACHINE_NO_FPU_SOCKET)) aux="3167";
+                weitek->setProperty("model",aux);
+                weitek->setText(tr("Weitek WTL %1").arg(aux));
+                weitek->setVisible(!aux.isEmpty());
+                refreshFpu();
                 sample->speed=speeds->currentText();
-                const auto options=ProcessorArt::finishes(sample->id,sample->speed);
+                auto options=ProcessorArt::finishes(sample->id,sample->speed);
+                const auto style=preview->catalog.resolve(sample->kind,sample->package,sample->id).style;
+                const bool lightning=sample->id=="ibm486bl2" || sample->id=="ibm486bl3";
+                if ((sample->id=="am386dx" && style!=ProcessorArt::Pga) ||
+                    (lightning && style!=ProcessorArt::Flat))
+                    options.clear();
                 const auto key=ProcessorArt::finishKey(sample->id,sample->speed);
                 for (const auto &o:options) appearance->addItem(o.caption,o.key);
                 appearance->setCurrentIndex(std::max(0,appearance->findData(preview->appearances.value(key))));
-                const auto style=preview->catalog.resolve(sample->kind,sample->package,sample->id,appearance->currentData().toString()).style;
                 sample->setFixedHeight(style==ProcessorArt::Dip ? 145 : 208);
             }
             if (!appearance->count()) appearance->addItem(tr("Standard package"));
@@ -3389,6 +3560,15 @@ void SettingsExpansion::editSystem(bool memory)
         family->setCurrentIndex(families->currentIndex());
         int index=speed->findData(speeds->currentData());
         if (index>=0) speed->setCurrentIndex(index);
+        const int chosen=sourceFpu->findData(fpu->currentData());
+        if (chosen>=0) sourceFpu->setCurrentIndex(chosen);
+        if (!weitek->property("model").toString().isEmpty())
+            sourceWeitek->setChecked(weitek->isChecked());
+        if (fpuFinish->count()>1) {
+            const auto fpuKey=fpuFinish->property("key").toString();
+            if (fpuFinish->currentIndex()>0) preview->appearances.insert(fpuKey,fpuFinish->currentData().toString());
+            else preview->appearances.remove(fpuKey);
+        }
     }
     refresh();
 }

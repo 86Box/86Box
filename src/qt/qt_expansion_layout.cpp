@@ -24,6 +24,26 @@ static QString translate(const char *text)
     return QCoreApplication::translate("SettingsExpansion", text);
 }
 
+QString schematicCpuKind(const QString &machine, const QString &cpuId)
+{
+    // These OPTi 499 boards pair a 132-lead Blue Lightning with a separate
+    // 486 upgrade position. Keep the PGA adapter on 386DX boards.
+    // https://www.os2museum.com/wp/ibm-blue-lightning-worlds-fastest-386/
+    if (machine=="cougar" || machine=="cobalt") {
+        if (cpuId=="ibm486bl2" || cpuId=="ibm486bl3")
+            return "cpu_qfp132";
+        // The Cougar is a Socket 2 board even though the emulator shares
+        // its upgrade CPU list with Socket 3. Cobalt uses the normal list.
+        if (machine=="cougar")
+            return "cpu_socket2";
+    }
+    // The SLC3 uses a 132-lead package in 16-bit mode, unlike SLC/SLC2.
+    // https://www.ardent-tool.com/9556/
+    if (machine=="rycleopardlx" && cpuId=="ibm486slc3")
+        return "cpu_qfp132";
+    return "cpu_socket";
+}
+
 static int signalMask(const QJsonArray &values)
 {
     int mask = 0;
@@ -239,8 +259,10 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
             shape = polygon(item.value("projection_xy_mm"));
         if (shape.size() < 3 || shape.boundingRect().isEmpty())
             continue;
-        const bool pgaSocket = kind=="fpu_pga68" || kind=="socket_pga";
-        if (extra || pgaSocket || kind.startsWith("cpu_") || kind.startsWith("ram_") || kind == "ic_chip") {
+        const bool socket = kind=="socket_pga" || kind=="fpu_pga68" || kind=="fpu_dip40" ||
+                            kind=="fpu_plcc44" || kind=="fpu_plcc68" || kind=="fpu_pga169" ||
+                            kind=="fpu_pga121" || kind=="fpu_pga142";
+        if (extra || socket || kind.startsWith("cpu_") || kind.startsWith("ram_") || kind == "ic_chip") {
             const auto caption=item.value("label").toString();
             if (kind=="chipset_heatsink" && caption.contains("Northbridge",Qt::CaseInsensitive))
                 kind="chipset_northbridge";
@@ -250,7 +272,7 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
                 else if (caption.contains(" RTC",Qt::CaseInsensitive)) kind="rtc_cmos";
             }
             Part part;
-            if (kind=="riser_socket" || kind=="board_connector" || pgaSocket)
+            if (kind=="riser_socket" || kind=="board_connector" || socket)
                 part=Part::Header;
             else if (kind=="ic_chip" || kind=="pci_bridge" || kind=="onboard_scsi" ||
                 kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
@@ -306,7 +328,7 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
             const auto label = item.value("label").toString(kind).replace('_',' ');
             parsed.components.append({part,kind,label,shape,item.value("model").toString(kind),
                                       item.value("package").toObject(),item.value("rotation").toInt(-1)});
-            if (pgaSocket && item.value("pga").isObject())
+            if (socket && item.value("pga").isObject())
                 parsed.components.last().package.insert("pga",item.value("pga"));
             if (part==Part::Cpu && item.contains("occupancy"))
                 parsed.components.last().package.insert("occupancy",item.value("occupancy"));

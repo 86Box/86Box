@@ -71,6 +71,8 @@ struct Layout {
     }
 };
 
+// Only estimated boards infer a package. A measured footprint takes precedence.
+QString schematicCpuKind(const QString &machine, const QString &cpuId);
 bool readLayout(const QString &path, const QString &machine, Layout &result, QString &error);
 Physical cardPhysical(const QString &id, unsigned int flags, const QJsonObject &profile = {});
 bool fits(const Physical &card, const Physical &slot);

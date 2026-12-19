@@ -14,9 +14,9 @@ namespace ProcessorArt {
 inline QVector<QPointF> contactField(const Model &m)
 {
     if (m.pins==387) return Socket8::contacts();
-    if (m.style==Pga || m.pins==169 || m.pins==237) return Early::pgaContacts(m.pins);
+    if (m.style==Pga || m.pins==169 || m.wide486()) return Early::pgaContacts(m.pins);
     const bool dense=m.pins>=320;
-    const int nx=dense?37:m.pins==273?21:m.pins==237?19:17;
+    const int nx=dense?37:m.pins==273?21:m.wide486()?19:17;
     const int ny=nx;
     const double pitch=dense?1.27:2.54;
     QVector<QPointF> points;
@@ -43,7 +43,7 @@ inline void bare(QPainter &p,const Model &m,QColor board)
     if (m.style==Dip) return Early::dip(p,m);
     if (m.style==Plcc) return Early::plcc(p,m);
     if (m.style==Pga) return Early::pga(p,m);
-    if (m.pins==237) return Early::zif486(p,m);
+    if (m.wide486()) return Early::zif486(p,m);
     if (m.style==Clcc) return Early::clcc(p,m,false,{});
     auto box=[&](QRectF r,QColor color,QColor stroke,double radius=.4) {
         p.setPen(QPen(stroke,.38));p.setBrush(color);p.drawRoundedRect(r,radius,radius);
@@ -111,7 +111,7 @@ inline void draw(QPainter &p,QRectF target,const Model &m,const QString &id,
     p.setRenderHint(QPainter::Antialiasing);
     p.setClipRect(target,Qt::IntersectClip);
     p.translate(target.center());
-    if (rotation>=0 && rotation%90==0 && (m.style==Pga || m.pins==237 || m.pins==321)) {
+    if (rotation>=0 && rotation%90==0 && (m.style==Pga || m.wide486() || m.pins==321)) {
         p.rotate(rotation);
         if (rotation%180) target=target.transposed();
     } else if (target.width()>target.height()*1.08 && m.h>m.w) {p.rotate(90);target=target.transposed();}
@@ -120,7 +120,7 @@ inline void draw(QPainter &p,QRectF target,const Model &m,const QString &id,
     p.translate(-m.w/2,-m.h/2);
     if (empty && m.style!=Flat) bare(p,m,board.isValid()?board:QColor("#476b5d"));
     else if (m.style==Clcc) Early::clcc(p,m,true,finish);
-    else if (m.style==Cartridge || (m.style==Zif && m.pins!=169 && m.pins!=237))
+    else if (m.style==Cartridge || (m.style==Zif && m.pins!=169 && !m.wide486()))
         paintLate(p,m,id,vendor,speed,finish);
     else paintEarly(p,m,id,vendor,finish);
     p.restore();

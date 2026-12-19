@@ -198,12 +198,19 @@ void
 MachineSelector::updateFpu()
 {
     const int preferred = selectedId(fpu, initial.fpu);
+    HardwareChoices::populateFpu(fpu, selectedId(board), selectedId(family), selectedId(speed), preferred);
+    emit processorChanged();
+    emit fpuChanged();
+}
+
+void
+HardwareChoices::populateFpu(QComboBox *fpu, int machineId, int familyId, int model, int preferred)
+{
     const QSignalBlocker block(fpu);
     fpu->clear();
-    if (speed->currentIndex() >= 0) {
-        const auto *selected = &cpu_families[selectedId(family)];
-        const int model = selectedId(speed);
-        const bool noSocket = machine_has_flags(selectedId(board), MACHINE_NO_FPU_SOCKET);
+    if (familyId >= 0 && model >= 0) {
+        const auto *selected = &cpu_families[familyId];
+        const bool noSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
         Models::Batch rows(fpu->model());
         for (int i = 0; const char *name = fpu_get_name_from_index(selected, model, i); ++i) {
             const int id = fpu_get_type_from_index(selected, model, i);
@@ -212,8 +219,6 @@ MachineSelector::updateFpu()
         }
     }
     selectRow(fpu, preferred);
-    emit processorChanged();
-    emit fpuChanged();
 }
 
 QVector<Models::Device>

@@ -1,0 +1,56 @@
+{
+  "187": [
+    ["intel_c187","Intel 80C187","dip40","#424361","ceramic"],
+    ["intel_n187","Intel N80C187","plcc44","#313134","plastic"]
+  ],
+  "287": [
+    ["intel_c287","Intel C80287","dip40","#51445c","gold"],
+    ["amd_d287","AMD D80C287","dip40","#62516a","ceramic"],
+    ["amd_p287","AMD P80C287","dip40","#323237","plastic"],
+    ["amd_n287","AMD N80C287","plcc44","#39383a","plastic"],
+    ["iit_287","IIT 2C87","dip40","#302f34","plastic"],
+    ["cyrix_287","Cyrix FasMath 82S87","dip40","#494153","ceramic"],
+    ["cyrix_287j","Cyrix FasMath 82S87","plcc44","#322f37","plastic"]
+  ],
+  "487": [
+    ["intel_487","Intel i487 SX","pga169","#625f6c","ceramic"]
+  ],
+  "3167": [
+    ["weitek_3167","Weitek WTL 3167","pga121","#494054","frame"]
+  ],
+  "4167": [
+    ["weitek_4167","Weitek WTL 4167","pga142","#393343","pads"]
+  ],
+  "8087": [
+    ["intel_c8087","Intel C8087","dip40","#504361","gold"],
+    ["intel_d8087","Intel D8087","dip40","#454057","ceramic"]
+  ],
+  "287xl": [
+    ["intel_287xl","Intel C80287XL","dip40","#3e4261","ceramic"],
+    ["intel_287xlj","Intel N80287XL","plcc44","#3b3a3b","plastic"]
+  ],
+  "387sx": [
+    ["intel_sx","Intel 387SX","plcc68","#3b3b40","plastic"],
+    ["cyrix_sx","Cyrix FasMath 83S87","plcc68","#34313e","cerquad"],
+    ["cyrix_sxj","Cyrix FasMath 83S87 JP","plcc68","#2e2f32","plastic"],
+    ["iit_sx","IIT 3C87SX","plcc68","#3c3935","plastic"],
+    ["ulsi_sx","ULSI US83S87","plcc68","#37363b","plastic"]
+  ],
+  "387dx": [
+    ["intel_dx","Intel 387DX","pga68","#454156","ceramic"],
+    ["cyrix_dx","Cyrix FasMath 83D87","pga68","#664f70","edge"],
+    ["iit_dx","IIT 3C87","pga68","#373342","ceramic"],
+    ["ulsi_dx","ULSI US83D87","pga68","#51485d","edge"]
+  ],
+  "387dlc": [
+    ["intel_dx","Intel 387DX","pga68","#454156","ceramic"],
+    ["cyrix_dlc","Cyrix 487DLC","pga68","#58496c","edge"],
+    ["iit_dlc","IIT 4C87DLC","pga68","#38333f","ceramic"],
+    ["iit_xdlc","IIT XC87DLC","pga68","#4a4150","edge"]
+  ],
+  "387slc": [
+    ["intel_sx","Intel 387SX","plcc68","#3b3b40","plastic"],
+    ["iit_xslc","IIT XC87SLC","plcc68","#342e33","plastic"],
+    ["ulsi_sx","ULSI US83S87","plcc68","#37363b","plastic"]
+  ]
+}
