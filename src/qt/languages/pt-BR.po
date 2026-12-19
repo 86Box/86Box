@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:47+0000\n"
+"PO-Revision-Date: 2026-12-19 16:49+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -5683,13 +5683,13 @@ msgid "Default/legacy IRQ"
 msgstr "IRQ padrão/legado"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (jumper)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Endereço (jumper)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (jumper)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Endereço de registrador do chipset (JP3)"
@@ -5719,16 +5719,16 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Controlador de disquete habilitado (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (IRQ 6 fixo)"
 
 msgid "1.2MB Spindle Speed"
 msgstr ""
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Velocidade Simples"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Velocidade Dupla"
 
 msgid "Drive Position 0 Type"
 msgstr ""
@@ -5737,7 +5737,7 @@ msgid "No Drive / Other (720KB, 8 inch)"
 msgstr ""
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB ou 1.2MB"
 
 msgid "Drive Position 1 Type"
 msgstr ""
