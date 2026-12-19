@@ -529,7 +529,7 @@ net_slirp_send_packet(const void *qp, size_t pkt_len, void *opaque)
         frame_len = net_slirp_encapsulate_frame(slirp->pkt.data, frame_len);
     slirp->pkt.len = frame_len;
 
-    if (!(net_cards_conf[slirp->card->card_num].link_state & NET_LINK_DOWN)) {
+    if (net_slirp_link_up(slirp->card)) {
         if (slirp->during_tx || slirp->recv_on_tx) {
             network_rx_on_tx_put_pkt(slirp->card, &slirp->pkt);
             slirp->recv_on_tx = 1;
@@ -816,7 +816,7 @@ net_slirp_rx_deferred_packets(net_slirp_t *slirp)
     if (!slirp->recv_on_tx)
         return;
 
-    if (net_cards_conf[slirp->card->card_num].link_state & NET_LINK_DOWN) {
+    if (!net_slirp_link_up(slirp->card)) {
         int packets;
 
         do {
@@ -962,7 +962,9 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     net_slirp_t *slirp = calloc(1, sizeof(net_slirp_t));
     memcpy(slirp->mac_addr, mac_addr, sizeof(slirp->mac_addr));
     slirp->card = (netcard_t *) card;
-    const char *nic_name = network_card_get_internal_name(net_cards_conf[card->card_num].device_num);
+    const char *nic_name = card->internal_modem
+                         ? "modem"
+                         : network_card_get_internal_name(net_cards_conf[card->card_num].device_num);
     slirp->use_8023_rx = net_cards_conf[card->card_num].slirp_8023_rx && !card->internal_modem
                       && nic_name && strcmp(nic_name, "modem") && strcmp(nic_name, "plip");
 
@@ -1084,34 +1086,36 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     ((netcard_t *) card)->slirp_dhcp_ip = ntohl(dhcp.s_addr);
     ((netcard_t *) card)->slirp_dns_ip = ntohl(dns.s_addr);
 
-    /* Set up port forwarding. */
-    int  udp;
-    int  i = 0;
-    int  external;
-    int  internal;
-    char category[32];
-    snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
-    char key[20];
-    while (1) {
-        sprintf(key, "%d_protocol", i);
-        udp = strcmp(config_get_string(category, key, "tcp"), "udp") == 0;
-        sprintf(key, "%d_external", i);
-        external = config_get_int(category, key, 0);
-        sprintf(key, "%d_internal", i);
-        internal = config_get_int(category, key, 0);
-        if ((external <= 0) && (internal <= 0))
-            break;
-        else if (internal <= 0)
-            internal = external;
-        else if (external <= 0)
-            external = internal;
+    /* Set up port forwarding (only for configured NIC slots, not internal modems). */
+    if (!card->internal_modem) {
+        int  udp;
+        int  i = 0;
+        int  external;
+        int  internal;
+        char category[32];
+        snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
+        char key[20];
+        while (1) {
+            sprintf(key, "%d_protocol", i);
+            udp = strcmp(config_get_string(category, key, "tcp"), "udp") == 0;
+            sprintf(key, "%d_external", i);
+            external = config_get_int(category, key, 0);
+            sprintf(key, "%d_internal", i);
+            internal = config_get_int(category, key, 0);
+            if ((external <= 0) && (internal <= 0))
+                break;
+            else if (internal <= 0)
+                internal = external;
+            else if (external <= 0)
+                external = internal;
 
-        if (slirp_add_hostfwd(slirp->slirp, udp, bind, external, dhcp, internal) == 0)
-            pclog("SLiRP: Forwarded %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
-        else
-            pclog("SLiRP: Failed to forward %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
+            if (slirp_add_hostfwd(slirp->slirp, udp, bind, external, dhcp, internal) == 0)
+                pclog("SLiRP: Forwarded %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
+            else
+                pclog("SLiRP: Failed to forward %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
 
-        i++;
+            i++;
+        }
     }
 
     for (int i = 0; i < SLIRP_PKT_BATCH; i++) {

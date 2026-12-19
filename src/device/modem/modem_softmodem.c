@@ -577,9 +577,13 @@ sm_vserver_output(void *priv, const uint8_t *ip_pkt, int len)
 static void
 sm_ppp_send_ip(void *priv, const uint8_t *ip_pkt, int len)
 {
-    modem_softmodem_t *sm  = (modem_softmodem_t *) priv;
-    uint8_t           *buf = (uint8_t *) calloc((size_t) len + 14, 1);
+    modem_softmodem_t *sm = (modem_softmodem_t *) priv;
+    uint8_t           *buf;
 
+    if (!sm->card)
+        return;
+
+    buf = (uint8_t *) calloc((size_t) len + 14, 1);
     if (!buf)
         return;
 
@@ -605,7 +609,7 @@ sm_ppp_send_ip6(void *priv, const uint8_t *ip_pkt, int len)
     modem_softmodem_t *sm  = (modem_softmodem_t *) priv;
     uint8_t           *buf;
 
-    if (!ip_pkt || len < 40)
+    if (!sm->card || !ip_pkt || len < 40)
         return;
     buf = (uint8_t *) calloc((size_t) len + 14, 1);
     if (!buf)
@@ -719,15 +723,17 @@ sm_slip_tx_packet(modem_softmodem_t *sm, uint8_t *p, uint32_t len)
             ip_data = decomp_buf;
         }
 
-        eth_buf = (uint8_t *) calloc((size_t) ip_len + 14, 1);
-        if (eth_buf) {
-            memset(eth_buf, 0xff, 6);
-            memset(eth_buf + 6, 0xfc, 6);
-            eth_buf[12] = 0x08;
-            eth_buf[13] = 0x00;
-            memcpy(eth_buf + 14, ip_data, (size_t) ip_len);
-            network_tx(sm->card, eth_buf, ip_len + 14);
-            free(eth_buf);
+        if (sm->card) {
+            eth_buf = (uint8_t *) calloc((size_t) ip_len + 14, 1);
+            if (eth_buf) {
+                memset(eth_buf, 0xff, 6);
+                memset(eth_buf + 6, 0xfc, 6);
+                eth_buf[12] = 0x08;
+                eth_buf[13] = 0x00;
+                memcpy(eth_buf + 14, ip_data, (size_t) ip_len);
+                network_tx(sm->card, eth_buf, ip_len + 14);
+                free(eth_buf);
+            }
         }
         if (decomp_buf)
             free(decomp_buf);
@@ -874,6 +880,8 @@ sm_teardown_data(modem_softmodem_t *sm)
     memset(&sm->telnet, 0, sizeof(sm->telnet));
 }
 
+static int sm_network_rx(void *priv, uint8_t *buf, int io_len);
+
 static void
 sm_start_data_layer(modem_softmodem_t *sm)
 {
@@ -887,6 +895,12 @@ sm_start_data_layer(modem_softmodem_t *sm)
         sm->data_active = (sm->clientsocket != (SOCKET) -1);
         return;
     }
+
+    /* Attach SLiRP lazily so softmodem_init() (during sound_card_reset())
+     * runs before network_reset() without colliding with NIC #1's 10.0.2.0/24
+     * subnet allocation. */
+    if (!sm->card)
+        sm->card = network_attach_modem(sm, sm->mac, sm_network_rx);
 
     sm->data_active = true;
 
@@ -1739,7 +1753,6 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     sm->dtmf = v90m_dtmf_create(sm_dtmf_callback, sm);
     fifo8_create(&sm->rx_data, MODEM_DATA_FIFO_SIZE);
     sm->cslip_ctx = cslip_init(sm->log);
-    sm->card      = network_attach_modem(sm, sm->mac, sm_network_rx);
 
     if (sm->listen_port > 0) {
         sm->serversocket = plat_netsocket_create_server(NET_SOCKET_TCP, (uint16_t) sm->listen_port);
@@ -1784,7 +1797,8 @@ softmodem_close(modem_softmodem_t *sm)
         cslip_close(sm->cslip_ctx);
 
     fifo8_destroy(&sm->rx_data);
-    netcard_close(sm->card);
+    if (sm->card)
+        netcard_close(sm->card);
     log_close(sm->log);
     free(sm);
 }
