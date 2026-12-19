@@ -48,6 +48,7 @@ void v90m_process_block(const int16_t *rx_8k, int16_t *tx_8k, int samples, int l
 
 /* Push DTE payload bytes from 86Box data layer into v90modem downstream. */
 int  v90m_put_space(void);
+int  v90m_put_used(void);
 int  v90m_put_data(const uint8_t *buf, int len);
 
 bool v90m_is_connected(void);

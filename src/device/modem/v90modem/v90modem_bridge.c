@@ -31,6 +31,7 @@ static v250_ctl_t              g_v250_settings;
 static bool                    g_engine_inited;
 static bool                    g_call_active;
 static bool                    g_connected;
+static int                     g_ring_cap;
 
 int g_v90m_verbose = 0;
 
@@ -149,6 +150,7 @@ v90m_start_call(int law, const char *mode)
 
     /* Answering digital modem (ISP/server side). */
     me_on_sip_connected();
+    g_ring_cap    = me_put_space();
     g_call_active = true;
 }
 
@@ -208,6 +210,17 @@ v90m_put_space(void)
     if (!g_engine_inited || !g_call_active || !g_connected)
         return 0;
     return me_put_space();
+}
+
+int
+v90m_put_used(void)
+{
+    int space;
+
+    if (!g_engine_inited || !g_call_active || !g_connected || g_ring_cap <= 0)
+        return 0;
+    space = me_put_space();
+    return (space < g_ring_cap) ? (g_ring_cap - space) : 0;
 }
 
 int

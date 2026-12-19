@@ -82,6 +82,8 @@
 #define SM_RS_TAPS            (2 * SM_RS_HALF + 1)
 #define SM_RS_MAX_PHASES      64
 #define SM_RX_RING_SIZE       2048
+#define SM_V90_TX_WATERMARK   4096  /* keep ~0.6s in v90modem ring to prevent bufferbloat */
+#define SM_RX_BACKPRESSURE    8192  /* pause SLiRP delivery when downstream FIFO >= 8 KB */
 #define SM_DIAL_TIMEOUT_MS    1500
 #define SM_TCP_TX_BUF_SIZE    65536
 #define SM_GPIO_LINE1_OH      0x0001
@@ -1106,11 +1108,15 @@ sm_network_rx(void *priv, uint8_t *buf, int io_len)
         if (buf[12] == 0x86 && buf[13] == 0xdd && sm->ppp_ctx->ppp_ipv6_mode != PPP_IPV6_DISABLED) {
             if (!ppp_ipv6_ready(sm->ppp_ctx) || io_len < 54)
                 return 1;
+            if (fifo8_num_used(&sm->rx_data) >= SM_RX_BACKPRESSURE)
+                return 0;
             ppp_wrap_ip6(sm->ppp_ctx, buf + 14, io_len - 14);
             return 1;
         }
         if (!(buf[12] == 0x08 && buf[13] == 0x00))
             return 1;
+        if (fifo8_num_used(&sm->rx_data) >= SM_RX_BACKPRESSURE)
+            return 0;
         ppp_wrap_ip(sm->ppp_ctx, buf + 14, io_len - 14);
         return 1;
     }
@@ -1121,6 +1127,8 @@ sm_network_rx(void *priv, uint8_t *buf, int io_len)
     /* SLIP / CSLIP */
     if (!(buf[12] == 0x08 && buf[13] == 0x00))
         return 1;
+    if (fifo8_num_used(&sm->rx_data) >= SM_RX_BACKPRESSURE)
+        return 0;
 
     {
         uint8_t *ip_data  = buf + 14;
@@ -1378,10 +1386,15 @@ sm_process_block_8k(modem_softmodem_t *sm, const int16_t *tx_8k, int16_t *rx_8k)
         case SM_STATE_V90_DATA:
             /* Pump queued downstream bytes from PPP/SLIP/RAS/TCP into v90modem. */
             if (sm->state == SM_STATE_V90_DATA && sm->data_active) {
-                int space = v90m_put_space();
-                int avail = (int) fifo8_num_used(&sm->rx_data);
+                int space    = v90m_put_space();
+                int used_v90 = v90m_put_used();
+                int room_wm  = (used_v90 < SM_V90_TX_WATERMARK) ? (SM_V90_TX_WATERMARK - used_v90) : 0;
+                int avail    = (int) fifo8_num_used(&sm->rx_data);
+
+                if (space > room_wm)
+                    space = room_wm;
                 if (space > 0 && avail > 0) {
-                    uint8_t chunk[256];
+                    uint8_t chunk[1024];
                     int     n = space < avail ? space : avail;
                     if (n > (int) sizeof(chunk))
                         n = (int) sizeof(chunk);
