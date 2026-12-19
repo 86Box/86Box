@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:04+0000\n"
+"PO-Revision-Date: 2026-12-19 17:06+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -477,7 +477,7 @@ msgid "Pre&vious disk"
 msgstr "Προηγού&μενος δίσκος"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Προηγού&μενος δίσκος"
 
 msgid "&Mute"
 msgstr "&Σίγαση"
@@ -845,7 +845,7 @@ msgid "Stereo"
 msgstr "Στερεοφωνικό"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Μονάδα Στερεοφωνικού Ήχου"
 
 msgid "&Add"
 msgstr "&Προσθήκη"
@@ -854,7 +854,7 @@ msgid "Audio file"
 msgstr "Αρχείο ήχου"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Αρχεία ήχου και βίντεο"
 
 msgid "Network stream"
 msgstr "Ροή δικτύου"
