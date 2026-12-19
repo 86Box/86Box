@@ -68,6 +68,21 @@ machine_pc9821ap2_init(const machine_t *m)
     return 0;
 }
 int
+machine_pc9821an_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+uint32_t
+machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
+{
+    (void) m;
+    (void) family;
+    (void) rspeed;
+    (void) multi;
+    return 0;
+}
+int
 machine_at_nupro592_init(const machine_t *m)
 {
     (void) m;
