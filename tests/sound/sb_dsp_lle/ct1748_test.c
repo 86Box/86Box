@@ -12,6 +12,7 @@
 #include "ct1741.h"
 #include "ct1748.h"
 #include "fixtures/ct3990-csp.h"
+#include "fixtures/ct3990-csp-alias.h"
 
 typedef struct bus_t {
     ct1748_t *csp;
@@ -178,18 +179,43 @@ replay(bus_t *b)
         reset(b);
     read_ram(b, got, sizeof(pattern));
     assert(!memcmp(pattern, got, sizeof(pattern)));
+    for (unsigned t = 0; t < sizeof(alias_traces) / sizeof(alias_traces[0]); t++) {
+        write_ram(b, pattern, 16);
+        mode(b, 0xfc);
+        mode(b, alias_traces[t].mode);
+        for (unsigned i = 0; i < 4; i++) {
+            assert(read_reg(b, 0x81) == alias_traces[t].triples[i][0]);
+            assert(read_reg(b, 0x82) == alias_traces[t].triples[i][1]);
+            assert(read_reg(b, 0x83) == alias_traces[t].triples[i][2]);
+        }
+    }
+    for (unsigned t = 0; t < sizeof(peek_traces) / sizeof(peek_traces[0]); t++) {
+        write_ram(b, pattern, 16);
+        mode(b, 0xfc);
+        mode(b, 0xfa);
+        for (unsigned i = 0; i < peek_traces[t].writes; i++)
+            write_reg(b, 0x83, 0x50 + i);
+        assert(read_reg(b, 0x81) == peek_traces[t].before_reset[0]);
+        assert(read_reg(b, 0x82) == peek_traces[t].before_reset[1]);
+        mode(b, 0xfc);
+        assert(read_reg(b, 0x81) == peek_traces[t].after_reset[0]);
+        assert(read_reg(b, 0x82) == peek_traces[t].after_reset[1]);
+        assert(read_reg(b, 0x83) == peek_traces[t].read83);
+        assert(read_reg(b, 0x81) == peek_traces[t].after_read[0]);
+        assert(read_reg(b, 0x82) == peek_traces[t].after_read[1]);
+    }
     mode(b, 0xfc);
     mode(b, 0);
     /* Unsupported signal processing must not acknowledge a successful load. */
     assert(read_reg(b, 0x80) == 0xff);
-    assert(read_reg(b, 0x81) == 0xff);
+    assert(read_reg(b, 0x81) == 0x10);
 }
 
 int
 main(int argc, char **argv)
 {
     bus_t b = { 0 };
-    assert(argc == 1 || argc == 4);
+    assert(argc == 1 || argc == 4 || argc == 5);
     if (argc == 1) {
         b.csp = ct1748_create();
         assert(b.csp);
@@ -210,6 +236,33 @@ main(int argc, char **argv)
     }
     replay(&b);
     if (b.dsp) {
+        if (argc == 5) {
+            uint8_t code[8192], got[8192];
+            FILE   *f = fopen(argv[4], "rb");
+            assert(f);
+            const size_t length = fread(code, 1, sizeof(code), f);
+            assert(fgetc(f) == EOF && length >= 8 && length <= 2048 && !(length & 3));
+            fclose(f);
+            unsigned sum = 0;
+            for (unsigned i = 0; i < length - 4; i++)
+                sum += code[i];
+            assert((sum & 0xffff) == (unsigned) (code[length - 4] | (code[length - 3] << 8)));
+            send(&b, 1);
+            assert(receive(&b) == 0);
+            send(&b, (length - 1) & 0xff);
+            send(&b, (length - 1) >> 8);
+            for (unsigned i = 0; i < length; i++)
+                send(&b, code[i]);
+            assert(receive(&b) == 0xff);
+            send(&b, 9);
+            assert(receive(&b) == code[length - 2]);
+            assert(receive(&b) == code[length - 1]);
+            read_ram(&b, got, length - 4);
+            assert(!memcmp(got, code, length - 4));
+            mode(&b, 0xfc);
+            mode(&b, 0);
+            puts("PASS: original CSP packet transport/checksum/program-ID and code-window readback; execution remains unsupported");
+        }
         send(&b, 1);
         assert(receive(&b) == 0);
         send(&b, 7); /* Four code bytes + checksum + program ID. */

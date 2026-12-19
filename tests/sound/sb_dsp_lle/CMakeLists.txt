@@ -44,3 +44,15 @@ add_sb_firmware_test(411 v411-8k_4d75e821.bin 4 11)
 add_sb_firmware_test(412 v412-8k_e5d3a248.bin 4 12)
 add_sb_firmware_test(413 v413-8k_e22e9001.bin 4 13)
 add_sb_firmware_test(416 v416-8k_b15514ef.bin 4 16)
+
+set(SB_CSP_FIRMWARE_DIR "" CACHE PATH "Directory containing original CSP packets (not supplied)")
+if(EXISTS "${SB_DSP_FIRMWARE_DIR}/v413-8k_e22e9001.bin")
+    foreach(packet mulaw_main alaw_main ima_adpcm_init)
+        if(SB_CSP_FIRMWARE_DIR AND EXISTS "${SB_CSP_FIRMWARE_DIR}/${packet}.csp")
+            add_test(NAME "ct1748_upload_${packet}" COMMAND ct1748_tests
+                "${SB_DSP_FIRMWARE_DIR}/v413-8k_e22e9001.bin" 4 13
+                "${SB_CSP_FIRMWARE_DIR}/${packet}.csp")
+            set_tests_properties("ct1748_upload_${packet}" PROPERTIES TIMEOUT 15)
+        endif()
+    endforeach()
+endif()

@@ -112,6 +112,13 @@ write commits, address sharing and reset retention, and rejects an upload
 that would require execution of the unimplemented signal processor. See
 [`ct1748.md`](../hardware/ct1748.md) for the physical evidence and limits.
 
+The tests also replay 81h/82h read aliases and the memory-word prefetch latch.
+Optionally set `SB_CSP_FIRMWARE_DIR` to a directory containing original
+`mulaw_main.csp`, `alaw_main.csp` and `ima_adpcm_init.csp` packets. Three more
+tests check unchanged packet transport, checksum handling, program-ID storage
+and code-window readback through DSP 4.13. Signal processing remains unsupported;
+these tests require rejection of execution rather than a fabricated ACK.
+
 The Qt availability state transitions can run without a window:
 
 ```sh
