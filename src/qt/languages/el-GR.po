@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:23+0000\n"
+"PO-Revision-Date: 2026-12-19 17:25+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3582,19 +3582,19 @@ msgid "I/O address (switches)"
 msgstr "Διεύθυνση I/O (διακόπτες)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Διεύθυνση I/O (νέα EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (εργοστασιακή)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Δίαυλος (βύσμα επιλογής PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8-bit (τοποθετημένο βύσμα)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16-bit (χωρίς βύσμα)"
 
 msgid "Conventional fill (new EEPROM)"
 msgstr ""
