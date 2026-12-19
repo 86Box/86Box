@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:49+0000\n"
+"PO-Revision-Date: 2026-12-19 17:51+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -3585,22 +3585,22 @@ msgid "8-bit (plug fitted)"
 msgstr "8 біт (з підключеним штекером)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 біт (без штекера)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Заповнення основної пам'яті (новий EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Початок розширеної пам'яті в КБ (новий EEPROM, 0 = немає)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Розмір розширеної пам'яті в КБ (новий EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Ревізія ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Ревізія 1 (розширена гранулярність 512 КБ)"
 
 msgid "Rev 2 (128K extended granularity)"
 msgstr ""
