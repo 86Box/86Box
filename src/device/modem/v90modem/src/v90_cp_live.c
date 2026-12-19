@@ -315,6 +315,7 @@ static int v90_cp_live_adjacent_e(const uint8_t *bits, int bit_count,
 }
 
 static bool v90_cp_live_decode_bits(const uint8_t *bits,
+                                    const uint32_t *words,
                                     int bit_count,
                                     int expected_compatibility,
                                     bool expected_alaw,
@@ -329,12 +330,17 @@ static bool v90_cp_live_decode_bits(const uint8_t *bits,
 
     for (int offset = 24; offset + V90_CP_LIVE_MIN_BITS <= bit_count;
          offset++) {
-        bool sync = bits[offset + 17] == 0;
+        if (words) {
+            if ((words[offset] & 0x3FFFFu) != 0x1FFFFu)
+                continue;
+        } else {
+            bool sync = bits[offset + 17] == 0;
 
-        for (int bit = 0; bit <= 16 && sync; bit++)
-            sync = bits[offset + bit] != 0;
-        if (!sync)
-            continue;
+            for (int bit = 0; bit <= 16 && sync; bit++)
+                sync = bits[offset + bit] != 0;
+            if (!sync)
+                continue;
+        }
 
         for (int mask_blocks = 1;
              mask_blocks <= VPCM_CP_MAX_MASK_BLOCKS; mask_blocks++) {
@@ -595,6 +601,7 @@ static bool v90_cp_live_decode_first_cpt(const uint8_t *quadrants,
  * accidental CRC hit under a wrong carrier/timing hypothesis vanishingly
  * unlikely. */
 static bool v90_cp_live_decode_repeated(const uint8_t *bits,
+                                        const uint32_t *words,
                                         int bit_count,
                                         int expected_compatibility,
                                         bool expected_alaw,
@@ -618,10 +625,15 @@ static bool v90_cp_live_decode_repeated(const uint8_t *bits,
         for (int phase = 0;
              phase < period && phase + 5 * period <= bit_count; phase++) {
             int available = (bit_count - phase) / period;
+            uint32_t fw[13];
+            int n_fw = available > 13 ? 13 : available;
 
+            if (words) {
+                for (int k = 0; k < n_fw; k++)
+                    fw[k] = words[phase + k * period];
+            }
             for (int skip = 0; skip <= 4 && skip + 5 <= available; skip++) {
                 int frames = available - skip;
-                int sync_errors = 0;
                 int disagreements = 0;
                 int agreement;
                 vpcm_cp_diag_t candidate;
@@ -630,30 +642,59 @@ static bool v90_cp_live_decode_repeated(const uint8_t *bits,
                     frames = 9;
                 if ((frames & 1) == 0)
                     frames--;
-                for (int bit = 0; bit <= 17; bit++) {
-                    int ones = 0;
+                if (words) {
+                    /* Exact bit-parallel majority vote over bits 0..19 across
+                     * `frames` (5, 7, or 9) repetitions via 4-bit carry-save adder. */
+                    uint32_t c0 = 0, c1 = 0, c2 = 0, c3 = 0;
 
                     for (int frame = 0; frame < frames; frame++) {
-                        ones += bits[phase
-                                  + (skip + frame) * period + bit] != 0;
-                    }
-                    if (bit <= 16)
-                        sync_errors += 2 * ones < frames;
-                    else
-                        sync_errors += 2 * ones >= frames;
-                }
-                if (sync_errors != 0)
-                    continue;
-                {
-                    int ones = 0;
+                        uint32_t x = fw[skip + frame];
+                        uint32_t k0 = c0 & x;
+                        uint32_t k1 = c1 & k0;
+                        uint32_t k2 = c2 & k1;
 
-                    for (int frame = 0; frame < frames; frame++) {
-                        ones += bits[phase
-                                  + (skip + frame) * period + 19] != 0;
+                        c0 ^= x;
+                        c1 ^= k0;
+                        c2 ^= k1;
+                        c3 ^= k2;
                     }
-                    if ((2 * ones >= frames ? 1 : 0)
-                        != expected_compatibility) {
+                    uint32_t maj = (frames == 5) ? (c2 | (c1 & c0))
+                                 : (frames == 7) ? c2
+                                 : (c3 | (c2 & (c1 | c0)));
+                    if ((maj & 0x3FFFFu) != 0x1FFFFu)
                         continue;
+                    if (((maj >> 19) & 1u) != (uint32_t)expected_compatibility)
+                        continue;
+                } else {
+                    int sync_errors = 0;
+
+                    for (int bit = 0; bit <= 17; bit++) {
+                        int ones = 0;
+
+                        for (int frame = 0; frame < frames; frame++) {
+                            ones += bits[phase
+                                      + (skip + frame) * period + bit] != 0;
+                        }
+                        if (bit <= 16)
+                            sync_errors += 2 * ones < frames;
+                        else
+                            sync_errors += 2 * ones >= frames;
+                        if (sync_errors != 0)
+                            break;
+                    }
+                    if (sync_errors != 0)
+                        continue;
+                    {
+                        int ones = 0;
+
+                        for (int frame = 0; frame < frames; frame++) {
+                            ones += bits[phase
+                                      + (skip + frame) * period + 19] != 0;
+                        }
+                        if ((2 * ones >= frames ? 1 : 0)
+                            != expected_compatibility) {
+                            continue;
+                        }
                     }
                 }
                 for (int bit = 0; bit < period; bit++) {
@@ -749,9 +790,9 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
     float *mixed_im = NULL;
     float *filtered_re = NULL;
     float *filtered_im = NULL;
-    float *decision_errors = NULL;
     uint8_t *quadrants = NULL;
     uint8_t *bits = NULL;
+    uint32_t *bit_words = NULL;
     int *bit_samples = NULL;
     bool found = false;
     double best_quality = DBL_MAX;
@@ -773,14 +814,12 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
     mixed_im = calloc((size_t)sample_count, sizeof(*mixed_im));
     filtered_re = calloc((size_t)sample_count, sizeof(*filtered_re));
     filtered_im = calloc((size_t)sample_count, sizeof(*filtered_im));
-    decision_errors = malloc((size_t)max_symbols
-                             * sizeof(*decision_errors));
     quadrants = malloc((size_t)max_symbols);
     bits = malloc((size_t)(2 * max_symbols));
+    bit_words = malloc((size_t)(2 * max_symbols) * sizeof(*bit_words));
     bit_samples = malloc((size_t)(2 * max_symbols) * sizeof(*bit_samples));
     if (!mixed_re || !mixed_im || !filtered_re || !filtered_im
-        || !decision_errors
-        || !quadrants || !bits || !bit_samples) {
+        || !quadrants || !bits || !bit_words || !bit_samples) {
         goto done;
     }
 
@@ -844,8 +883,9 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
     }
 
     for (int timing = 0; timing < V90_CP_LIVE_TIMINGS; timing++) {
-        float position = half
-                       + timing * samples_per_symbol / V90_CP_LIVE_TIMINGS;
+        float start_position = half
+                             + timing * samples_per_symbol / V90_CP_LIVE_TIMINGS;
+        float position = start_position;
         float previous_re = 0.0f;
         float previous_im = 0.0f;
         bool have_previous = false;
@@ -861,7 +901,7 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
         int candidate_repair_cost = 0;
 
         while (position + 1.0f < sample_count - half) {
-            int index = (int)floorf(position);
+            int index = (int)position;
             float fraction = position - index;
             float re = filtered_re[index]
                      + fraction * (filtered_re[index + 1]
@@ -871,20 +911,25 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
                                    - filtered_im[index]);
 
             if (have_previous) {
-                float angle = atan2f(im * previous_re - re * previous_im,
-                                     re * previous_re + im * previous_im);
-                int quadrant = (int)floorf(
-                    (angle - direct_carrier_delta)
-                    / (float)(M_PI / 2.0) + 0.5f) & 3;
-                float ideal = quadrant * (float)(M_PI / 2.0);
-                float decision_error = fabsf(remainderf(
-                    angle - direct_carrier_delta - ideal,
-                    (float)(2.0 * M_PI)));
-                int mapped = quadrant_map[quadrant];
+                float dot = re * previous_re + im * previous_im;
+                float cross = im * previous_re - re * previous_im;
+                int quadrant;
+                int mapped;
                 int sample_index = segment_start + (int)(position + 0.5f);
 
+                if (direct_carrier_step == 0) {
+                    if (fabsf(dot) >= fabsf(cross))
+                        quadrant = (dot >= 0.0f) ? 0 : 2;
+                    else
+                        quadrant = (cross >= 0.0f) ? 1 : 3;
+                } else {
+                    float angle = atan2f(cross, dot);
+                    quadrant = (int)floorf(
+                        (angle - direct_carrier_delta)
+                        / (float)(M_PI / 2.0) + 0.5f) & 3;
+                }
+                mapped = quadrant_map[quadrant];
                 quadrants[bit_count / 2] = (uint8_t)quadrant;
-                decision_errors[bit_count / 2] = decision_error;
                 bits[bit_count] = (uint8_t)v90_cp_live_descramble(
                     &descrambler, mapped & 1);
                 bit_samples[bit_count++] = sample_index;
@@ -898,15 +943,27 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
             position += samples_per_symbol;
         }
 
+        {
+            uint32_t acc = 0;
+            for (int i = bit_count - 1; i >= 0; i--) {
+                acc = ((acc << 1) | (uint32_t)(bits[i] != 0)) & 0xFFFFFu;
+                bit_words[i] = acc;
+            }
+        }
+
         memset(&candidate, 0, sizeof(candidate));
         if (!v90_cp_live_decode_bits(bits,
+                                     bit_words,
                                      bit_count,
                                      expected_compatibility,
                                      expected_alaw,
                                      &candidate,
-                                     &candidate_offset)) {
+                                     &candidate_offset)
+            && !found
+            && (timing & 3) == 0) {
             candidate_voted = v90_cp_live_decode_repeated(
                 bits,
+                bit_words,
                 bit_count,
                 expected_compatibility,
                 expected_alaw,
@@ -948,7 +1005,27 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
 
             for (int symbol = first_symbol + 1;
                  symbol <= last_symbol && symbol < bit_count / 2; symbol++) {
-                phase_error += decision_errors[symbol];
+                float p_prev = start_position + (float)symbol * samples_per_symbol;
+                float p_cur = p_prev + samples_per_symbol;
+                int i_prev = (int)p_prev;
+                int i_cur = (int)p_cur;
+                float f_prev = p_prev - i_prev;
+                float f_cur = p_cur - i_cur;
+                float pre = filtered_re[i_prev]
+                          + f_prev * (filtered_re[i_prev + 1] - filtered_re[i_prev]);
+                float pim = filtered_im[i_prev]
+                          + f_prev * (filtered_im[i_prev + 1] - filtered_im[i_prev]);
+                float cre = filtered_re[i_cur]
+                          + f_cur * (filtered_re[i_cur + 1] - filtered_re[i_cur]);
+                float cim = filtered_im[i_cur]
+                          + f_cur * (filtered_im[i_cur + 1] - filtered_im[i_cur]);
+                float angle = atan2f(cim * pre - cre * pim,
+                                     cre * pre + cim * pim);
+                float ideal = quadrants[symbol] * (float)(M_PI / 2.0);
+                float decision_error = fabsf(remainderf(
+                    angle - direct_carrier_delta - ideal,
+                    (float)(2.0 * M_PI)));
+                phase_error += decision_error;
                 phase_error_count++;
             }
             if (phase_error_count > 0)
@@ -995,9 +1072,9 @@ static bool v90_cp_live_direct_recover(const int16_t *samples,
 
 done:
     free(bit_samples);
+    free(bit_words);
     free(bits);
     free(quadrants);
-    free(decision_errors);
     free(filtered_im);
     free(filtered_re);
     free(mixed_im);
@@ -1128,6 +1205,7 @@ static bool v90_cp_live_slice_trial(const p3_result_t *detail,
 
                 memset(&candidate, 0, sizeof(candidate));
                 if (!v90_cp_live_decode_bits(bits,
+                                             NULL,
                                              bit_count,
                                              expected_compatibility,
                                              expected_alaw,
@@ -1135,6 +1213,7 @@ static bool v90_cp_live_slice_trial(const p3_result_t *detail,
                                              &candidate_offset)) {
                     candidate_voted = v90_cp_live_decode_repeated(
                         bits,
+                        NULL,
                         bit_count,
                         expected_compatibility,
                         expected_alaw,
@@ -1200,6 +1279,27 @@ bool v90_cp_live_recover(const int16_t *samples,
                          bool expected_alaw,
                          vpcm_cp_diag_t *out,
                          v90_cp_live_meta_t *meta)
+{
+    return v90_cp_live_recover_from(samples,
+                                    sample_count,
+                                    phase4_hint_sample,
+                                    -1,
+                                    baud_code,
+                                    expected_compatibility,
+                                    expected_alaw,
+                                    out,
+                                    meta);
+}
+
+bool v90_cp_live_recover_from(const int16_t *samples,
+                              int sample_count,
+                              int phase4_hint_sample,
+                              int min_search_sample,
+                              int baud_code,
+                              int expected_compatibility,
+                              bool expected_alaw,
+                              vpcm_cp_diag_t *out,
+                              v90_cp_live_meta_t *meta)
 {
     int capture_start;
     int search_start;
@@ -1280,6 +1380,8 @@ bool v90_cp_live_recover(const int16_t *samples,
     /* After the carrier-rise search, which reads its own fixed region. */
     if (search_start < sample_count - V90_CP_LIVE_SEARCH_WINDOW)
         search_start = sample_count - V90_CP_LIVE_SEARCH_WINDOW;
+    if (min_search_sample > search_start && min_search_sample < sample_count)
+        search_start = min_search_sample;
 
     /* Diagnostic overrides keep offline waveform sweeps bounded.  Production
      * uses both carriers and all timing phases unless explicitly requested. */

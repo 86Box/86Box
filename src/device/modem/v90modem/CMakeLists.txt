@@ -175,13 +175,11 @@ if(MSVC)
     target_compile_options(v90modem PRIVATE /W0 /fp:precise "/FI${CMAKE_CURRENT_SOURCE_DIR}/v90m_embed.h")
 else()
     target_compile_options(v90modem PRIVATE -w -Wno-error -ffp-contract=off -include "${CMAKE_CURRENT_SOURCE_DIR}/v90m_embed.h")
-    # Match upstream v90modem makefile: SpanDSP is built unoptimized except
-    # v34rx.c (at -O2 without FP contraction) for bit-exact V.34/V.90 behavior.
-    set_source_files_properties(${V90MODEM_SPANDSP_SRCS} PROPERTIES COMPILE_OPTIONS "-O0;-ffp-contract=off")
+    # Build SpanDSP with -O2 and -ffp-contract=off (no FMA contraction keeps
+    # -O2 IEEE-754 identical to -O0 while avoiding ~10x CPU overhead in Phase 3/4/DATA).
+    set_source_files_properties(${V90MODEM_SPANDSP_SRCS} PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off")
     if(CMAKE_C_COMPILER_ID MATCHES "Clang")
         set_source_files_properties(spandsp/v34rx.c PROPERTIES COMPILE_OPTIONS "-O2;-DV34RX_WHOLE_FILE_OPTIMIZE;-ffp-contract=off")
-    else()
-        set_source_files_properties(spandsp/v34rx.c PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off")
     endif()
 endif()
 

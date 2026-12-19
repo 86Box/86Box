@@ -10125,14 +10125,16 @@ static void v90_cp_live_process_request(void)
         memset(&diag, 0, sizeof(diag));
         memset(&meta, 0, sizeof(meta));
         found = snapshot
-             && v90_cp_live_recover(snapshot,
-                                    sample_count,
-                                    phase4_hint,
-                                    baud_code,
-                                    expected_compatibility,
-                                    g_law == ME_LAW_ALAW,
-                                    &diag,
-                                    &meta);
+             && v90_cp_live_recover_from(snapshot,
+                                         sample_count,
+                                         phase4_hint,
+                                         (expected_compatibility && cpt_accept_sample >= 400)
+                                             ? (cpt_accept_sample - 400) : -1,
+                                         baud_code,
+                                         expected_compatibility,
+                                         g_law == ME_LAW_ALAW,
+                                         &diag,
+                                         &meta);
         if (found) {
             pthread_mutex_lock(&g_state_mtx);
             pthread_mutex_lock(&g_v90_cp_live_mtx);
@@ -10344,11 +10346,17 @@ static void v90_cp_live_process_request(void)
             && expected_compatibility
                  == g_v90_cp_live_expected_compatibility
             && g_v90_cp_live_phase4_hint >= 0) {
-            /* Retry on a fresh 40 ms of waveform.  A failed snapshot is not
+            /* Retry on a fresh waveform slice.  A failed snapshot is not
              * evidence for a frame; only a complete CRC-valid observation
              * can advance the modem state. */
+#ifdef V90MODEM_EMBEDDED
+            int retry_step = expected_compatibility ? 2560 : 640;
+            g_v90_cp_live_next_request =
+                g_v90_cp_live_sample_count + retry_step;
+#else
             g_v90_cp_live_next_request =
                 g_v90_cp_live_sample_count + V90_CP_LIVE_RETRY_SAMPLES;
+#endif
         }
         pthread_mutex_unlock(&g_v90_cp_live_mtx);
     }

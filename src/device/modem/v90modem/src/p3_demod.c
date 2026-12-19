@@ -1020,95 +1020,146 @@ static bool is_s_pattern(const p3_symbol_t *syms, int start, int len,
  * One PP block is a 48-symbol sequence repeated six times (288T).
  * P3_PP_PERIOD_SYMBOLS and pp_reference_symbol are forward-declared above
  * for equalizer_tune_pp(). */
+static bool  pp_ref_inited = false;
+static float pp_ref_re[P3_PP_PERIOD_SYMBOLS * 2];
+static float pp_ref_im[P3_PP_PERIOD_SYMBOLS * 2];
+
+static void pp_ref_init_table(void)
+{
+    if (pp_ref_inited)
+        return;
+    for (int i = 0; i < P3_PP_PERIOD_SYMBOLS; i++) {
+        int k = i / 4;
+        int I = i & 3;
+        int num = ((k % 3) == 1) ? (k * I + 4) : (k * I);
+        float angle = (float)M_PI * (float)num / 6.0f;
+        float c = cosf(angle);
+        float s = sinf(angle);
+        pp_ref_re[i] = pp_ref_re[i + P3_PP_PERIOD_SYMBOLS] = c;
+        pp_ref_im[i] = pp_ref_im[i + P3_PP_PERIOD_SYMBOLS] = s;
+    }
+    pp_ref_inited = true;
+}
+
 static void pp_reference_symbol(int idx, float *re_out, float *im_out)
 {
-    int i = idx % P3_PP_PERIOD_SYMBOLS;
-    int k = i / 4;
-    int I = i & 3;
-    int num = ((k % 3) == 1) ? (k * I + 4) : (k * I);
-    float angle = (float)M_PI * (float)num / 6.0f;
-
+    int i;
+    pp_ref_init_table();
+    i = idx % P3_PP_PERIOD_SYMBOLS;
     if (re_out)
-        *re_out = cosf(angle);
+        *re_out = pp_ref_re[i];
     if (im_out)
-        *im_out = sinf(angle);
+        *im_out = pp_ref_im[i];
 }
 
-/* Coherent correlation against one 48-symbol PP block.
- * Use magnitude only (non-coherent w.r.t. unknown constant phase),
- * and also test conjugate polarity to absorb I/Q inversion ambiguity. */
-static float pp_block_correlation(const p3_symbol_t *syms, int start_sym, int phase_offset)
+static inline int p3_popcount64(uint64_t x)
 {
-    float sum1_re = 0.0f, sum1_im = 0.0f;
-    float sum2_re = 0.0f, sum2_im = 0.0f;
-    int valid = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    return __builtin_popcountll(x);
+#else
+    x = x - ((x >> 1) & 0x5555555555555555ULL);
+    x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+    return (int)((((x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL) * 0x0101010101010101ULL) >> 56);
+#endif
+}
+
+/* Precomputed 2-bit quadrant transform table matching symbol_trn_scrambled_bit(). */
+static const uint8_t trn_qmap[8][4] = {
+    {0, 1, 2, 3},
+    {1, 2, 3, 0},
+    {2, 3, 0, 1},
+    {3, 0, 1, 2},
+    {0, 3, 2, 1},
+    {1, 0, 3, 2},
+    {2, 1, 0, 3},
+    {3, 2, 1, 0}
+};
+
+/* Coherent correlation squared against one 48-symbol PP block using
+ * pre-normalized symbols nr[48], ni[48] (zero for invalid symbols). */
+static float pp_block_corr_sq_norm(const float *nr, const float *ni,
+                                   int phase_offset)
+{
+    const float *rr = &pp_ref_re[phase_offset];
+    const float *ri = &pp_ref_im[phase_offset];
+    float a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f;
 
     for (int i = 0; i < P3_PP_PERIOD_SYMBOLS; i++) {
-        float ref_re, ref_im;
-        float zr, zi, mag;
+        float zr = nr[i];
+        float zi = ni[i];
+        float ref_re = rr[i];
+        float ref_im = ri[i];
 
-        pp_reference_symbol((phase_offset + i) % P3_PP_PERIOD_SYMBOLS, &ref_re, &ref_im);
-        zr = syms[start_sym + i].re;
-        zi = syms[start_sym + i].im;
-        mag = sqrtf(zr * zr + zi * zi);
-        if (mag < 1.0e-6f)
-            continue;
-        zr /= mag;
-        zi /= mag;
-
-        /* z * conj(ref) */
-        sum1_re += zr * ref_re + zi * ref_im;
-        sum1_im += zi * ref_re - zr * ref_im;
-
-        /* z * ref (conjugate polarity hypothesis) */
-        sum2_re += zr * ref_re - zi * ref_im;
-        sum2_im += zi * ref_re + zr * ref_im;
-        valid++;
+        a += zr * ref_re;
+        b += zi * ref_im;
+        c += zi * ref_re;
+        d += zr * ref_im;
     }
 
-    if (valid < (P3_PP_PERIOD_SYMBOLS * 3) / 4)
-        return 0.0f;
     {
-        float c1 = hypotf(sum1_re, sum1_im) / (float)valid;
-        float c2 = hypotf(sum2_re, sum2_im) / (float)valid;
-        return (c1 > c2) ? c1 : c2;
+        float sum1_re = a + b;
+        float sum1_im = c - d;
+        float sum2_re = a - b;
+        float sum2_im = c + d;
+        float p1 = sum1_re * sum1_re + sum1_im * sum1_im;
+        float p2 = sum2_re * sum2_re + sum2_im * sum2_im;
+        return (p1 > p2) ? p1 : p2;
     }
 }
 
-static bool is_pp_pattern(const p3_symbol_t *syms, int start, int len,
-                          int *phase_out, int *match_len_out, float *conf_out)
+static float pp_block_correlation_norm(const float *nr, const float *ni,
+                                       int valid, int phase_offset)
 {
-    float best_first = 0.0f;
+    if (valid < (P3_PP_PERIOD_SYMBOLS * 3) / 4)
+        return 0.0f;
+    return sqrtf(pp_block_corr_sq_norm(nr, ni, phase_offset)) / (float)valid;
+}
+
+static bool is_pp_pattern_norm(const float *all_nr, const float *all_ni,
+                               const int *valid_prefix,
+                               int start, int len,
+                               int *phase_out, int *match_len_out, float *conf_out)
+{
+    const float *nr;
+    const float *ni;
+    int valid;
+    float best_pm = -1.0f;
+    float best_first;
     int best_phase = 0;
     int max_blocks;
     int blocks = 0;
     float score_sum = 0.0f;
 
-    if (!syms || len < 2 * P3_PP_PERIOD_SYMBOLS)
+    if (!all_nr || !all_ni || !valid_prefix || len < 2 * P3_PP_PERIOD_SYMBOLS)
         return false;
 
+    valid = valid_prefix[start + P3_PP_PERIOD_SYMBOLS] - valid_prefix[start];
+    if (valid < (P3_PP_PERIOD_SYMBOLS * 3) / 4)
+        return false;
+
+    nr = all_nr + start;
+    ni = all_ni + start;
     for (int phase = 0; phase < P3_PP_PERIOD_SYMBOLS; phase++) {
-        float c = pp_block_correlation(syms, start, phase);
-        if (c > best_first) {
-            best_first = c;
+        float pm = pp_block_corr_sq_norm(nr, ni, phase);
+        if (pm > best_pm) {
+            best_pm = pm;
             best_phase = phase;
         }
     }
+    best_first = (best_pm > 0.0f) ? (sqrtf(best_pm) / (float)valid) : 0.0f;
     if (best_first < 0.58f)
         return false;
 
     max_blocks = len / P3_PP_PERIOD_SYMBOLS;
-    for (int b = 0; b < max_blocks; b++) {
-        float c = pp_block_correlation(syms,
-                                       start + b * P3_PP_PERIOD_SYMBOLS,
-                                       best_phase);
-        if (b == 0) {
-            if (c < 0.58f)
-                break;
-        } else {
-            if (c < 0.52f)
-                break;
-        }
+    score_sum = best_first;
+    blocks = 1;
+    for (int b = 1; b < max_blocks; b++) {
+        int bstart = start + b * P3_PP_PERIOD_SYMBOLS;
+        int bvalid = valid_prefix[bstart + P3_PP_PERIOD_SYMBOLS] - valid_prefix[bstart];
+        float c = pp_block_correlation_norm(all_nr + bstart, all_ni + bstart,
+                                            bvalid, best_phase);
+        if (c < 0.52f)
+            break;
         score_sum += c;
         blocks++;
     }
@@ -1177,15 +1228,46 @@ static int trn_recurrence_errors(const p3_symbol_t *syms,
 
     total_bits = len * 2;
     checks = total_bits - 23;
+    if (checks <= 0) {
+        if (checks_out)
+            *checks_out = checks;
+        if (transform_out)
+            *transform_out = 0;
+        return 0;
+    }
+
     for (int transform = 0; transform < 8; transform++) {
+        const uint8_t *qmap = trn_qmap[transform];
         int errors = 0;
-        for (int b = 23; b < total_bits; b++) {
-            int prev23 = symbol_trn_scrambled_bit(syms, start, b - 23, transform);
-            int prev5 = symbol_trn_scrambled_bit(syms, start, b - 5, transform);
-            int expect = 1 ^ prev23 ^ prev5;
-            int got = symbol_trn_scrambled_bit(syms, start, b, transform);
-            if (got != expect)
-                errors++;
+        uint32_t hist = 0;
+        int sym_off = 0;
+
+        while (sym_off < len) {
+            int chunk_syms = len - sym_off;
+            int chunk_bits;
+            uint64_t w = 0;
+            uint64_t prev23;
+            uint64_t prev5;
+            uint64_t mask;
+
+            if (chunk_syms > 32)
+                chunk_syms = 32;
+            chunk_bits = chunk_syms * 2;
+            for (int i = 0; i < chunk_syms; i++)
+                w |= (uint64_t)qmap[syms[start + sym_off + i].quadrant & 3] << (i * 2);
+
+            prev23 = (w << 23) | (uint64_t)hist;
+            prev5 = (w << 5) | (uint64_t)(hist >> 18);
+            mask = (chunk_bits == 64) ? ~0ULL : ((1ULL << chunk_bits) - 1ULL);
+            if (sym_off == 0)
+                mask &= ~((1ULL << 23) - 1ULL);
+            errors += p3_popcount64((~(w ^ prev23 ^ prev5)) & mask);
+
+            if (chunk_bits >= 23)
+                hist = (uint32_t)((w >> (chunk_bits - 23)) & 0x7FFFFFU);
+            else
+                hist = (uint32_t)(((hist >> chunk_bits) | (w << (23 - chunk_bits))) & 0x7FFFFFU);
+            sym_off += chunk_syms;
         }
         if (errors < best_errors) {
             best_errors = errors;
@@ -1308,31 +1390,76 @@ static bool detect_j_pattern(const p3_symbol_t *syms, int start, int len,
     if (total_bits < 64)
         return false;
 
-    for (int phase = 0; phase < 16; phase++) {
-        uint16_t pat = 0;
-        int matches = 0;
-        int checks = 0;
+    if (total_bits <= 128) {
+        uint64_t lo = 0;
+        uint64_t hi = 0;
+        int n_lo = (len < 32) ? len : 32;
 
-        if (phase + 16 > total_bits)
-            break;
-        for (int b = 0; b < 16; b++) {
-            int bit = symbol_descrambled_bit(syms, start, phase + b);
-            pat |= (uint16_t) (bit & 1) << b;
+        for (int i = 0; i < n_lo; i++) {
+            uint64_t pair = (uint64_t)((syms[start + i].bit0 & 1)
+                                       | ((syms[start + i].bit1 & 1) << 1));
+            lo |= pair << (i * 2);
+        }
+        for (int i = 32; i < len; i++) {
+            uint64_t pair = (uint64_t)((syms[start + i].bit0 & 1)
+                                       | ((syms[start + i].bit1 & 1) << 1));
+            hi |= pair << ((i - 32) * 2);
         }
 
-        for (int b = phase; b < total_bits; b++) {
-            int bit = symbol_descrambled_bit(syms, start, b);
-            int expected = (int) ((pat >> ((b - phase) % 16)) & 1);
-            checks++;
-            if (bit == expected)
-                matches++;
+        for (int phase = 0; phase < 16; phase++) {
+            int checks = total_bits - phase;
+            uint16_t pat = (uint16_t)(lo >> phase);
+            uint64_t rep = (uint64_t)pat * 0x0001000100010001ULL;
+            uint64_t s_lo = (phase == 0) ? lo : ((lo >> phase) | (hi << (64 - phase)));
+            uint64_t s_hi = (phase == 0) ? hi : (hi >> phase);
+            int mismatches;
+            int matches;
+
+            if (checks <= 64) {
+                uint64_t lo_mask = (checks == 64) ? ~0ULL : ((1ULL << checks) - 1ULL);
+                mismatches = p3_popcount64((s_lo ^ rep) & lo_mask);
+            } else {
+                int hi_bits = checks - 64;
+                uint64_t hi_mask = (hi_bits == 64) ? ~0ULL : ((1ULL << hi_bits) - 1ULL);
+                mismatches = p3_popcount64(s_lo ^ rep)
+                           + p3_popcount64((s_hi ^ rep) & hi_mask);
+            }
+            matches = checks - mismatches;
+            if (checks > 0 && (matches > best_matches
+                               || (matches == best_matches && checks > best_checks))) {
+                best_pat = pat;
+                best_phase = phase;
+                best_matches = matches;
+                best_checks = checks;
+            }
         }
-        if (checks > 0 && (matches > best_matches
-                           || (matches == best_matches && checks > best_checks))) {
-            best_pat = pat;
-            best_phase = phase;
-            best_matches = matches;
-            best_checks = checks;
+    } else {
+        for (int phase = 0; phase < 16; phase++) {
+            uint16_t pat = 0;
+            int matches = 0;
+            int checks = 0;
+
+            if (phase + 16 > total_bits)
+                break;
+            for (int b = 0; b < 16; b++) {
+                int bit = symbol_descrambled_bit(syms, start, phase + b);
+                pat |= (uint16_t) (bit & 1) << b;
+            }
+
+            for (int b = phase; b < total_bits; b++) {
+                int bit = symbol_descrambled_bit(syms, start, b);
+                int expected = (int) ((pat >> ((b - phase) % 16)) & 1);
+                checks++;
+                if (bit == expected)
+                    matches++;
+            }
+            if (checks > 0 && (matches > best_matches
+                               || (matches == best_matches && checks > best_checks))) {
+                best_pat = pat;
+                best_phase = phase;
+                best_matches = matches;
+                best_checks = checks;
+            }
         }
     }
 
@@ -1389,34 +1516,78 @@ static bool detect_j_pattern_quadrant(const p3_symbol_t *syms, int start,
         return false;
 
     /* Try all 8 quadrant transforms (4 rotations x 2 conjugations). */
-    for (int transform = 0; transform < 8; transform++) {
-        for (int phase = 0; phase < 16; phase++) {
-            uint16_t pat = 0;
-            int matches = 0;
-            int checks = 0;
+    if (total_bits <= 128) {
+        int n_lo = (len < 32) ? len : 32;
 
-            if (phase + 16 > total_bits)
-                break;
-            for (int b = 0; b < 16; b++) {
-                int bit = symbol_trn_scrambled_bit(syms, start, phase + b,
-                                                   transform);
-                pat |= (uint16_t)(bit & 1) << b;
-            }
+        for (int transform = 0; transform < 8; transform++) {
+            const uint8_t *qmap = trn_qmap[transform];
+            uint64_t lo = 0;
+            uint64_t hi = 0;
 
-            for (int b = phase; b < total_bits; b++) {
-                int bit = symbol_trn_scrambled_bit(syms, start, b, transform);
-                int expected = (int)((pat >> ((b - phase) % 16)) & 1);
-                checks++;
-                if (bit == expected)
-                    matches++;
+            for (int i = 0; i < n_lo; i++)
+                lo |= (uint64_t)qmap[syms[start + i].quadrant & 3] << (i * 2);
+            for (int i = 32; i < len; i++)
+                hi |= (uint64_t)qmap[syms[start + i].quadrant & 3] << ((i - 32) * 2);
+
+            for (int phase = 0; phase < 16; phase++) {
+                int checks = total_bits - phase;
+                uint16_t pat = (uint16_t)(lo >> phase);
+                uint64_t rep = (uint64_t)pat * 0x0001000100010001ULL;
+                uint64_t s_lo = (phase == 0) ? lo : ((lo >> phase) | (hi << (64 - phase)));
+                uint64_t s_hi = (phase == 0) ? hi : (hi >> phase);
+                int mismatches;
+                int matches;
+
+                if (checks <= 64) {
+                    uint64_t lo_mask = (checks == 64) ? ~0ULL : ((1ULL << checks) - 1ULL);
+                    mismatches = p3_popcount64((s_lo ^ rep) & lo_mask);
+                } else {
+                    int hi_bits = checks - 64;
+                    uint64_t hi_mask = (hi_bits == 64) ? ~0ULL : ((1ULL << hi_bits) - 1ULL);
+                    mismatches = p3_popcount64(s_lo ^ rep)
+                               + p3_popcount64((s_hi ^ rep) & hi_mask);
+                }
+                matches = checks - mismatches;
+                if (checks > 0 && (matches > best_matches
+                                   || (matches == best_matches
+                                       && checks > best_checks))) {
+                    best_transform = transform;
+                    best_pat = pat;
+                    best_matches = matches;
+                    best_checks = checks;
+                }
             }
-            if (checks > 0 && (matches > best_matches
-                               || (matches == best_matches
-                                   && checks > best_checks))) {
-                best_transform = transform;
-                best_pat = pat;
-                best_matches = matches;
-                best_checks = checks;
+        }
+    } else {
+        for (int transform = 0; transform < 8; transform++) {
+            for (int phase = 0; phase < 16; phase++) {
+                uint16_t pat = 0;
+                int matches = 0;
+                int checks = 0;
+
+                if (phase + 16 > total_bits)
+                    break;
+                for (int b = 0; b < 16; b++) {
+                    int bit = symbol_trn_scrambled_bit(syms, start, phase + b,
+                                                       transform);
+                    pat |= (uint16_t)(bit & 1) << b;
+                }
+
+                for (int b = phase; b < total_bits; b++) {
+                    int bit = symbol_trn_scrambled_bit(syms, start, b, transform);
+                    int expected = (int)((pat >> ((b - phase) % 16)) & 1);
+                    checks++;
+                    if (bit == expected)
+                        matches++;
+                }
+                if (checks > 0 && (matches > best_matches
+                                   || (matches == best_matches
+                                       && checks > best_checks))) {
+                    best_transform = transform;
+                    best_pat = pat;
+                    best_matches = matches;
+                    best_checks = checks;
+                }
             }
         }
     }
@@ -1750,6 +1921,13 @@ int p3_segment_symbols(p3_result_t *result)
     int pos;
     float silence_threshold;
     float total_mag;
+    float stack_nr[4096];
+    float stack_ni[4096];
+    int stack_valid[4097];
+    float *all_nr = stack_nr;
+    float *all_ni = stack_ni;
+    int *valid_prefix = stack_valid;
+    bool heap_norm = false;
 
     if (!result || result->symbol_count == 0)
         return 0;
@@ -1758,10 +1936,39 @@ int p3_segment_symbols(p3_result_t *result)
     syms = result->symbols;
     result->segment_count = 0;
 
-    /* Compute silence threshold as 10% of average magnitude */
+    pp_ref_init_table();
+    if (n > 4096) {
+        all_nr = (float *)malloc((size_t)n * sizeof(float));
+        all_ni = (float *)malloc((size_t)n * sizeof(float));
+        valid_prefix = (int *)malloc((size_t)(n + 1) * sizeof(int));
+        if (!all_nr || !all_ni || !valid_prefix) {
+            free(all_nr);
+            free(all_ni);
+            free(valid_prefix);
+            return 0;
+        }
+        heap_norm = true;
+    }
+
+    /* Compute silence threshold and pre-normalize symbols once for PP scans. */
     total_mag = 0.0f;
-    for (int i = 0; i < n; i++)
+    valid_prefix[0] = 0;
+    for (int i = 0; i < n; i++) {
+        float zr = syms[i].re;
+        float zi = syms[i].im;
+        float mag = sqrtf(zr * zr + zi * zi);
         total_mag += syms[i].magnitude;
+        if (mag < 1.0e-6f) {
+            all_nr[i] = 0.0f;
+            all_ni[i] = 0.0f;
+            valid_prefix[i + 1] = valid_prefix[i];
+        } else {
+            float inv = 1.0f / mag;
+            all_nr[i] = zr * inv;
+            all_ni[i] = zi * inv;
+            valid_prefix[i + 1] = valid_prefix[i] + 1;
+        }
+    }
     silence_threshold = total_mag / (float)n * 0.10f;
 
     pos = 0;
@@ -1854,7 +2061,8 @@ int p3_segment_symbols(p3_result_t *result)
 
         /* Check for PP (48-symbol block repeated >=2 times). */
         if (remaining >= 2 * P3_PP_PERIOD_SYMBOLS
-            && is_pp_pattern(syms, pos, remaining, &pp_phase, &pp_match_len, &pp_conf)) {
+            && is_pp_pattern_norm(all_nr, all_ni, valid_prefix,
+                                  pos, remaining, &pp_phase, &pp_match_len, &pp_conf)) {
             p3_segment_t *seg;
 
             add_segment(result, P3_SIGNAL_PP, pos, pp_match_len, syms);
@@ -1868,28 +2076,65 @@ int p3_segment_symbols(p3_result_t *result)
 
         /* Check for TRN (scrambled ones) */
         if (remaining >= 24 && is_trn_pattern(syms, pos, 24)) {
-            /* Extend incrementally: check scrambler recurrence on new symbols */
+            /* Extend incrementally: maintain running recurrence errors across
+             * all 8 quadrant transforms in O(L) instead of O(L^2). */
+            int err_acc[8];
+            uint32_t hist_acc[8];
+            int best_err_final = INT_MAX;
+            int best_xform_final = 0;
+            int checks_final;
+
             seg_len = 24;
+            for (int t = 0; t < 8; t++) {
+                const uint8_t *qmap = trn_qmap[t];
+                uint64_t w = 0;
+                uint64_t mask = ((1ULL << 48) - 1ULL) & ~((1ULL << 23) - 1ULL);
+                for (int i = 0; i < 24; i++)
+                    w |= (uint64_t)qmap[syms[pos + i].quadrant & 3] << (i * 2);
+                err_acc[t] = p3_popcount64((~(w ^ (w << 23) ^ (w << 5))) & mask);
+                hist_acc[t] = (uint32_t)((w >> (48 - 23)) & 0x7FFFFFU);
+            }
             while (pos + seg_len + 12 <= n) {
-                int ext_errors;
-                int ext_checks = 0;
-                ext_errors = trn_recurrence_errors(syms,
-                                                   pos,
-                                                   seg_len + 12,
-                                                   &ext_checks,
-                                                   NULL);
-                if (ext_checks > 0 && (ext_checks - ext_errors) * 100 < ext_checks * 70)
+                int ext_checks = (seg_len + 12) * 2 - 23;
+                int next_err[8];
+                uint32_t next_hist[8];
+                int best_ext_err = INT_MAX;
+
+                for (int t = 0; t < 8; t++) {
+                    const uint8_t *qmap = trn_qmap[t];
+                    uint64_t w = 0;
+                    uint64_t prev23;
+                    uint64_t prev5;
+                    int e;
+                    for (int i = 0; i < 12; i++)
+                        w |= (uint64_t)qmap[syms[pos + seg_len + i].quadrant & 3] << (i * 2);
+                    prev23 = (w << 23) | (uint64_t)hist_acc[t];
+                    prev5 = (w << 5) | (uint64_t)(hist_acc[t] >> 18);
+                    e = err_acc[t] + p3_popcount64((~(w ^ prev23 ^ prev5)) & ((1ULL << 24) - 1ULL));
+                    next_err[t] = e;
+                    next_hist[t] = (uint32_t)((w >> 1) & 0x7FFFFFU);
+                    if (e < best_ext_err)
+                        best_ext_err = e;
+                }
+                if (ext_checks > 0 && (ext_checks - best_ext_err) * 100 < ext_checks * 70)
                     break;
+                for (int t = 0; t < 8; t++) {
+                    err_acc[t] = next_err[t];
+                    hist_acc[t] = next_hist[t];
+                }
                 seg_len += 12;
             }
+            checks_final = seg_len * 2 - 23;
+            for (int t = 0; t < 8; t++) {
+                if (err_acc[t] < best_err_final) {
+                    best_err_final = err_acc[t];
+                    best_xform_final = t;
+                }
+            }
             {
-                int checks = 0;
-                int transform;
-                int error_bits = trn_recurrence_errors(syms,
-                                                       pos,
-                                                       seg_len,
-                                                       &checks,
-                                                       &transform);
+                int checks = checks_final;
+                int transform = best_xform_final;
+                int error_bits = best_err_final;
                 int descr_bits;
                 int descr_errors = trn_descrambled_errors(syms,
                                                           pos,
@@ -2066,6 +2311,12 @@ int p3_segment_symbols(p3_result_t *result)
         seg_len = (remaining < 6) ? remaining : 6;
         add_segment(result, P3_SIGNAL_UNKNOWN, pos, seg_len, syms);
         pos += seg_len;
+    }
+
+    if (heap_norm) {
+        free(all_nr);
+        free(all_ni);
+        free(valid_prefix);
     }
 
     return result->segment_count;

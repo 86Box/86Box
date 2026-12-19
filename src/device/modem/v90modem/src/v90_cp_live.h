@@ -48,4 +48,14 @@ bool v90_cp_live_recover(const int16_t *samples,
                          vpcm_cp_diag_t *out,
                          v90_cp_live_meta_t *meta);
 
+bool v90_cp_live_recover_from(const int16_t *samples,
+                              int sample_count,
+                              int phase4_hint_sample,
+                              int min_search_sample,
+                              int baud_code,
+                              int expected_compatibility,
+                              bool expected_alaw,
+                              vpcm_cp_diag_t *out,
+                              v90_cp_live_meta_t *meta);
+
 #endif /* V90_CP_LIVE_H */
