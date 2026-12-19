@@ -1416,6 +1416,11 @@ ad1848_poll(void *priv)
         else
             ad1848->out_r = (int16_t) ((ad1848->out_r * ad1848_vols_7bits[ad1848->regs[7] & ad1848->wave_vol_mask]) >> 16);
 
+        if (!(ad1848->adpcm_pos & 7)) { /* ADPCM counts down every 4 bytes */
+            if (ad1848->type != AD1848_TYPE_INTERWAVE || !ad1848->iw_mode3 || (ad1848->iw_mode3 && !(ad1848->regs[16] & 0x10)))
+                ad1848->count--;
+        }
+
         if (ad1848->count < 0) {
             ad1848->count     = ad1848->regs[15] | (ad1848->regs[14] << 8);
             ad1848->adpcm_pos = 0;
@@ -1427,11 +1432,6 @@ ad1848_poll(void *priv)
                 ad1848_irq(ad1848, 1);
             else
                 ad1848_irq(ad1848, 0);
-        }
-
-        if (!(ad1848->adpcm_pos & 7)) { /* ADPCM counts down every 4 bytes */
-            if (ad1848->type != AD1848_TYPE_INTERWAVE || !ad1848->iw_mode3 || (ad1848->iw_mode3 && !(ad1848->regs[16] & 0x10)))
-                ad1848->count--;
         }
     } else {
         ad1848->out_l = ad1848->out_r = 0;
