@@ -143,7 +143,9 @@ typedef struct neomagic_t {
     void         *ddc;
     uint8_t       gr_a1_clock;
     uint8_t       panel_id;
+    uint8_t       panel_scaling;
     uint8_t       monitor; /* An external monitor is attached. */
+    bitmap_t     *panel_buf;
     uint8_t       gr[256];
     uint8_t       pci_slot;
     uint8_t       pci_command;
@@ -552,6 +554,122 @@ neomagic_overlay_blend(uint32_t a, uint32_t b, uint32_t frac)
         result |= value << shift;
     }
     return result;
+}
+
+static void
+neomagic_panel_size(uint8_t panel_id, int *pw, int *ph)
+{
+    switch (panel_id & 0x07) {
+        case 0:
+        case 1:
+            *pw = 1024;
+            *ph = 768;
+            break;
+        case 4:
+        case 5:
+            *pw = 640;
+            *ph = 480;
+            break;
+        default:
+            *pw = 800;
+            *ph = 600;
+            break;
+    }
+}
+
+/* Native LCD panel scaling (opt-in via panel_scaling, default off).
+   When active on the internal LCD (GR20 bit 1 set):
+   - modes larger than the panel crop to the upper-left panel viewport;
+   - smaller modes centre with a black border when expansion is off (GR30 bit 4 set);
+   - smaller modes stretch with nearest-neighbour sampling when expansion is on. */
+static int
+neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h)
+{
+    neomagic_t *dev = svga->priv;
+    int         pw, ph;
+
+    if (!dev->panel_scaling || !(dev->gr[0x20] & 0x02))
+        return 0;
+    if (!svga->monitor || !svga->monitor->target_buffer || src_w <= 0 || src_h <= 0)
+        return 0;
+
+    neomagic_panel_size(dev->panel_id, &pw, &ph);
+    if (!dev->panel_buf) {
+        /* Allocate one extra guard texel past right/bottom edges for the Qt
+           renderer's edge-ring copy (qt_rendererstack.cpp). */
+        dev->panel_buf = create_bitmap(pw + 1, ph + 1);
+        if (!dev->panel_buf)
+            return 0;
+    }
+
+    if ((pw != svga->monitor->mon_xsize) || (ph != svga->monitor->mon_ysize) || video_force_resize_get_monitor(svga->monitor)) {
+        svga->monitor->mon_xsize = pw;
+        svga->monitor->mon_ysize = ph;
+        if (!svga->dpms)
+            set_screen_size_monitor(pw, ph, svga->monitor);
+        if (video_force_resize_get_monitor(svga->monitor))
+            video_force_resize_set_monitor(0, svga->monitor);
+    }
+
+    bitmap_t *src_buf = svga->monitor->target_buffer;
+    bitmap_t *dst_buf = dev->panel_buf;
+
+    video_wait_for_blit_monitor(svga->monitor);
+
+    for (int y = 0; y < ph; y++) {
+        if (dst_buf->line[y])
+            memset(dst_buf->line[y], 0, (size_t) pw * sizeof(uint32_t));
+    }
+
+    if (!svga->dpms && !svga->scrblank) {
+        if ((src_w > pw) || (src_h > ph)) {
+            int cw = MIN(src_w, pw);
+            int ch = MIN(src_h, ph);
+            for (int y = 0; y < ch; y++) {
+                int sy = y_start + y;
+                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                    continue;
+                uint32_t *dst = dst_buf->line[y];
+                for (int x = 0; x < cw; x++) {
+                    int sx = x_start + x;
+                    if (sx >= 0 && sx < 2048)
+                        dst[x] = src_buf->line[sy][sx];
+                }
+            }
+        } else if (!(dev->gr[0x30] & 0x10)) {
+            for (int y = 0; y < ph; y++) {
+                int sy = y_start + (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
+                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                    continue;
+                uint32_t *dst = dst_buf->line[y];
+                for (int x = 0; x < pw; x++) {
+                    int sx = x_start + (int) ((uint64_t) x * (uint64_t) src_w / (uint64_t) pw);
+                    if (sx >= 0 && sx < 2048)
+                        dst[x] = src_buf->line[sy][sx];
+                }
+            }
+        } else {
+            int ox = (pw - src_w) / 2;
+            int oy = (ph - src_h) / 2;
+            for (int y = 0; y < src_h; y++) {
+                int sy = y_start + y;
+                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[oy + y])
+                    continue;
+                uint32_t *dst = dst_buf->line[oy + y] + ox;
+                for (int x = 0; x < src_w; x++) {
+                    int sx = x_start + x;
+                    if (sx >= 0 && sx < 2048)
+                        dst[x] = src_buf->line[sy][sx];
+                }
+            }
+        }
+    }
+
+    svga->monitor->target_buffer = dst_buf;
+    video_blit_memtoscreen_monitor(0, 0, pw, ph, svga->monitor);
+    video_wait_for_blit_monitor(svga->monitor);
+    svga->monitor->target_buffer = src_buf;
+    return 1;
 }
 
 static void
@@ -1849,6 +1967,7 @@ neomagic_init(const device_t *info)
               neomagic_inb_timed, neomagic_outb_timed, neomagic_cursor_draw, neomagic_overlay_draw);
     dev->svga.vram_max           = NM2093_VRAM_SIZE;
     dev->svga.decode_mask        = 0x1fffff;
+    dev->svga.panel_blit         = neomagic_panel_blit;
     dev->svga.adv_flags |= FLAG_CHAIN2_LATCH | FLAG_NM_WIDE_READ;
     dev->svga.packed_chain4      = 1;
     dev->svga.hwcursor.cur_xsize = dev->svga.hwcursor.cur_ysize = NM_CURSOR_SIZE;
@@ -1867,8 +1986,9 @@ neomagic_init(const device_t *info)
     /* With no external monitor attached nothing answers on the DDC bus. */
     if (device_get_config_int("ddc_monitor"))
         dev->ddc = ddc_init(i2c_gpio_get_bus(dev->i2c));
-    dev->monitor  = device_get_config_int("ddc_monitor");
-    dev->panel_id = device_get_config_int("panel") & 0x07;
+    dev->monitor       = device_get_config_int("ddc_monitor");
+    dev->panel_id      = device_get_config_int("panel") & 0x07;
+    dev->panel_scaling = device_get_config_int("panel_scaling");
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
     cpu_bus_timestamp_users++;
     neomagic_reset(dev);
@@ -1885,6 +2005,8 @@ neomagic_close(void *priv)
     ddc_close(dev->ddc);
     i2c_gpio_close(dev->i2c);
     svga_close(&dev->svga);
+    if (dev->panel_buf)
+        destroy_bitmap(dev->panel_buf);
     free(dev->rom.rom);
     free(dev);
 }
@@ -1946,6 +2068,17 @@ neomagic_force_redraw(void *priv)
             { .description = "7: Color 16-bit SVGA DSTN", .value = 7 }, \
             { .description = "" } \
         }, \
+        .bios           = { { 0 } } \
+    }, \
+    { \
+        .name           = "panel_scaling", \
+        .description    = "Native Panel Scaling (Fn+F8)", \
+        .type           = CONFIG_BINARY, \
+        .default_string = NULL, \
+        .default_int    = 0, \
+        .file_filter    = NULL, \
+        .spinner        = { 0 }, \
+        .selection      = { { 0 } }, \
         .bios           = { { 0 } } \
     },
 
