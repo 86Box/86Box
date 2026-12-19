@@ -2675,7 +2675,7 @@ msgid "Download file"
 msgstr "Baixar arquivo"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitor da janela principal"
 
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
