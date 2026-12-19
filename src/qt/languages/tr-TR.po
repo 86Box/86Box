@@ -1901,9 +1901,6 @@ msgstr "Birim 1 sürücü tipi anahtarları"
 msgid "BIOS ROM address switches"
 msgstr "BIOS ROM adres anahtarları"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "Kart ROM'u (8 KiB, iki çip gerekli)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98 fare hızı)"
 
@@ -1948,9 +1945,6 @@ msgstr "Port tabanı"
 
 msgid "Interrupt level"
 msgstr "Kesim seviyesi"
-
-msgid "Sound BIOS address"
-msgstr "Ses BIOS'u adresi"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-head)"

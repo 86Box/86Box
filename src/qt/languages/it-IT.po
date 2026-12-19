@@ -1870,9 +1870,6 @@ msgstr ""
 msgid "BIOS ROM address switches"
 msgstr ""
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
 
@@ -1916,9 +1913,6 @@ msgid "Port base"
 msgstr ""
 
 msgid "Interrupt level"
-msgstr ""
-
-msgid "Sound BIOS address"
 msgstr ""
 
 msgid "20 MB (8-head)"

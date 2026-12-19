@@ -1895,9 +1895,6 @@ msgstr "Przełączniki typu napędu jednostki 1"
 msgid "BIOS ROM address switches"
 msgstr "Przełączniki adresu ROM BIOS-u"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "ROM płyty (8 KiB, wymagane dwa układy)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (zegar myszy PC-98)"
 
@@ -1942,9 +1939,6 @@ msgstr "Port bazowy"
 
 msgid "Interrupt level"
 msgstr "Poziom przerwania"
-
-msgid "Sound BIOS address"
-msgstr "Adres BIOS-u dźwięku"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-głowicowy)"

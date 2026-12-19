@@ -1859,9 +1859,6 @@ msgstr "驅動器單元 1 類型開關"
 msgid "BIOS ROM address switches"
 msgstr "BIOS ROM 位址開關"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "板載 ROM (8 KiB，需兩顆晶片)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98 滑鼠時脈)"
 
@@ -1906,9 +1903,6 @@ msgstr "埠基底位址"
 
 msgid "Interrupt level"
 msgstr "中斷層級"
-
-msgid "Sound BIOS address"
-msgstr "音訊 BIOS 位址"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 磁頭)"

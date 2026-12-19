@@ -1834,9 +1834,6 @@ msgstr "Chaves de tipo de drive da unidade 1"
 msgid "BIOS ROM address switches"
 msgstr "Chaves de endereço da ROM BIOS"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "Placa de ROM (8 KiB, dois chips requeridos)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (clock do mouse PC-98)"
 
@@ -1881,9 +1878,6 @@ msgstr "Base da porta"
 
 msgid "Interrupt level"
 msgstr "Nível de interrupção"
-
-msgid "Sound BIOS address"
-msgstr "Endereço do BIOS de som"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-cabeças)"

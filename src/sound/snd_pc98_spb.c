@@ -222,7 +222,7 @@ pc98_spb_close(void *priv)
 static const device_config_t pc98_spb_config[] = {
     { .name = "base", .description = "Port base", .type = CONFIG_SELECTION, .default_int = 1, .selection = { { "188H", 1 }, { "088H", 0 }, { "" } } },
     { .name = "irq", .description = "Interrupt level", .type = CONFIG_SELECTION, .default_int = 3, .selection = { { "INT5 (IRQ 12)", 3 }, { "INT0 (IRQ 3)", 0 }, { "INT41 (IRQ 10)", 2 }, { "INT6 (IRQ 13)", 1 }, { "" } } },
-    { .name = "rom_addr", .description = "Sound BIOS address", .type = CONFIG_SELECTION, .default_int = 1, .selection = { { "CC000H", 1 }, { "C8000H", 0 }, { "D0000H", 2 }, { "D4000H", 3 }, { "Disabled", 4 }, { "" } } },
+    { .name = "rom_addr", .description = "BIOS address", .type = CONFIG_SELECTION, .default_int = 1, .selection = { { "CC000H", 1 }, { "C8000H", 0 }, { "D0000H", 2 }, { "D4000H", 3 }, { "Disabled", 4 }, { "" } } },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
