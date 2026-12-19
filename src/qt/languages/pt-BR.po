@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:42+0000\n"
+"PO-Revision-Date: 2026-12-19 16:46+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -3434,7 +3434,7 @@ msgid "Off (8-bit)"
 msgstr "Desligado (8 bits)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Ligado (16 bits)"
 
 msgid "Dual Page Mode"
 msgstr ""
@@ -3446,19 +3446,19 @@ msgid "Memory used for Base 640K"
 msgstr ""
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Até 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Até 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Até 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Memória Convencional"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr ""
@@ -3476,10 +3476,10 @@ msgid "Board control address"
 msgstr ""
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Endereço I/O (chaves)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Endereço I/O (EEPROM nova)"
 
 msgid "268H (factory)"
 msgstr ""
@@ -4477,10 +4477,10 @@ msgid "A4 (sideways)"
 msgstr ""
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Contínuo, 10 x 11 polegadas"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Contínuo, 15 x 11 polegadas"
 
 msgid "Quality"
 msgstr "Qualidade"
@@ -4495,13 +4495,13 @@ msgid "Auto LF"
 msgstr "Quebra automática de linha"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Fonte Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Fonte Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Japônes)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Clone Tandy PSSJ"
@@ -5497,10 +5497,10 @@ msgid "USB controller"
 msgstr "Controlador USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Versão HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Tipo de teclado"
 
 msgid "AGP card"
 msgstr "Placa AGP"
