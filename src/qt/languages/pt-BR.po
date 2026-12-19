@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:34+0000\n"
+"PO-Revision-Date: 2026-12-19 16:36+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -449,16 +449,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportar para 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "&Próximo disco"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "&Próximo disco"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Disco &anterior"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Disco &anterior"
 
 msgid "&Mute"
 msgstr "&Silenciar"
@@ -818,7 +818,7 @@ msgid "Stereo"
 msgstr "Estéreo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Módulo de Som Estéreo"
 
 msgid "&Add"
 msgstr "&Adicionar"
@@ -827,7 +827,7 @@ msgid "Audio file"
 msgstr "Arquivo de áudio"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Arquivos de áudio e vídeo"
 
 msgid "Network stream"
 msgstr "Stream de rede"
@@ -1375,7 +1375,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Ponte PC Card:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr "Um controlador Intel 82365SL PC Card (PCMCIA) com dois soquetes, como encontrado em laptops e em adaptadores PC Card.\nOs serviços de cartão e soquete do DOS, o Windows 95/98 e o Linux o detectam."
