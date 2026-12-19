@@ -38,6 +38,7 @@ void v90m_init(const v90m_callbacks_t *cbs, int verbose);
 void v90m_destroy(void);
 
 /* Start/end a call on the digital answering side of v90modem. */
+void v90m_set_v8bis(bool enabled);
 void v90m_start_call(int law, const char *mode);
 void v90m_end_call(void);
 

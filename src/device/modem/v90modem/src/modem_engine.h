@@ -290,6 +290,10 @@ me_law_t me_get_law(void);
  * me_init(), before starting a call. Reset by me_init(), not per call. */
 void me_set_analogue_network_access(bool analogue);
 
+/* Enable/disable ITU-T V.8bis negotiation before V.8 (reset by me_init()).
+ * Overridden if the ME_V8BIS environment variable is explicitly set. */
+void me_set_v8bis(bool enabled);
+
 /* Enable/disable verbose [ME]/[TRACE] debug output to stderr.
  * Also controllable via VPCM_ME_VERBOSE env var.
  * Pass --verbose on the sip_v90_modem command line to activate. */

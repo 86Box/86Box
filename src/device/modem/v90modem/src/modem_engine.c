@@ -6878,6 +6878,7 @@ static unsigned g_v8bis_window_ms = 2000, g_v8bis_max_ms = 12000;
 static int g_v8bis_ans_run = 0;
 static bool g_v8bis_ans_seen = false;
 static bool g_v8bis_probe = false;         /* ME_V8BIS_PROBE=1: the caller opens with CRd instead of only listening */
+static int g_v8bis_enabled_override = -1;  /* <0 = default off, 0 = off, >0 = on (ME_V8BIS env overrides) */
 static int16_t g_v8bis_ans_buf[160];
 static unsigned g_v8bis_ans_fill = 0;
 
@@ -6885,7 +6886,11 @@ static bool me_v8bis_enabled(void)
 {
     const char *v = getenv("ME_V8BIS");
 
-    return v && *v && atoi(v) != 0 && !me_v8_disabled();
+    if (me_v8_disabled())
+        return false;
+    if (v && *v)
+        return atoi(v) != 0;
+    return g_v8bis_enabled_override > 0;
 }
 
 static v8bis_accept_t me_v8bis_accept(void *user, const v8bis_msg_t *ms)
@@ -17214,6 +17219,7 @@ void me_init(void)
     }
     pthread_mutex_init(&g_state_mtx, NULL);
     g_analogue_network_access = false;
+    g_v8bis_enabled_override = -1;
     vpcm_analogue_peer_reset(&g_v90a_peer);
     /* Report the arithmetic libspandsp was built with, not the flag this
        object saw: an A/B of the two datapaths has to be able to confirm from
@@ -26018,6 +26024,14 @@ void me_set_analogue_network_access(bool analogue)
     g_analogue_network_access = analogue;
     pthread_mutex_unlock(&g_state_mtx);
     ME_LOG("[ME] V.8 network access: %s\n", analogue ? "analogue" : "digital");
+}
+
+void me_set_v8bis(bool enabled)
+{
+    pthread_mutex_lock(&g_state_mtx);
+    g_v8bis_enabled_override = enabled ? 1 : 0;
+    pthread_mutex_unlock(&g_state_mtx);
+    ME_LOG("[ME] V.8bis negotiation: %s\n", enabled ? "enabled" : "disabled");
 }
 
 me_law_t me_get_law(void)

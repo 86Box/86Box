@@ -178,6 +178,7 @@ struct modem_softmodem_t {
     /* Configuration */
     int                     region;
     int                     law;
+    bool                    v8bis;
     int                     listen_port;
     int                     telnet_mode;
     int                     connection_type;
@@ -1235,8 +1236,10 @@ sm_start_v90_answer(modem_softmodem_t *sm)
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_SILENCE);
     sm->state = SM_STATE_V90_TRAINING;
     sm->law   = sm_region_law(sm->region);
-    pclog("Softmodem: Answering call with v90modem (%s)\n",
-          sm->law == V90M_LAW_ALAW ? "A-law" : "u-law");
+    pclog("Softmodem: Answering call with v90modem (%s, V.8bis %s)\n",
+          sm->law == V90M_LAW_ALAW ? "A-law" : "u-law",
+          sm->v8bis ? "on" : "off");
+    v90m_set_v8bis(sm->v8bis);
     v90m_start_call(sm->law, "v90");
 }
 
@@ -1706,6 +1709,7 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     memset(sm->mac, 0xfc, sizeof(sm->mac));
 
     sm->region          = device_get_config_int("sound_region");
+    sm->v8bis           = device_get_config_int("v8bis") != 0;
     sm->listen_port     = device_get_config_int("listen_port");
     sm->telnet_mode     = device_get_config_int("telnet_mode");
     sm->connection_type = device_get_config_int("connection_type");
@@ -1839,6 +1843,17 @@ const device_config_t softmodem_config[] = {
             { .description = "Japan",              .value = MODEM_SOUND_REGION_JAPAN },
             { .description = "" }
         },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "v8bis",
+        .description    = "V.8bis negotiation",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     {

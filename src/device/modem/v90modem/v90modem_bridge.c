@@ -130,6 +130,14 @@ v90m_destroy(void)
 }
 
 void
+v90m_set_v8bis(bool enabled)
+{
+    if (!g_engine_inited)
+        return;
+    me_set_v8bis(enabled);
+}
+
+void
 v90m_start_call(int law, const char *mode)
 {
     if (!g_engine_inited)
