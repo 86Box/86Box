@@ -1585,6 +1585,9 @@ neomagic_reset(void *priv)
     memset((uint8_t *) dev + offsetof(neomagic_t, blt_control), 0,
            sizeof(*dev) - offsetof(neomagic_t, blt_control));
     memset(dev->gr, 0, sizeof(dev->gr));
+    /* The ThinkPad 380D reads 02h from CR1B after a cold boot. */
+    if (dev->onboard)
+        svga->crtc[0x1b] = 0x02;
     dev->pci_command = 3;
     dev->int_line    = 0;
     dev->fb_bar      = 0;
