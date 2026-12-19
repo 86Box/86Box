@@ -272,13 +272,14 @@ MediaMenu::updateMenu(media_kind_t kind, int id)
     }
 }
 
-/* Adds the entries that go through a multi-disk set. The set is read again each time the menu opens, as
+/* Adds the group of entries that go through a multi-disk set. The set is read again each time the menu opens, as
    files may have come or gone. */
 void
 MediaMenu::addStepActions(QMenu *menu, media_kind_t kind, int id, const QIcon &icon)
 {
     nextActions[kind][id]     = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, 1); });
     previousActions[kind][id] = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, -1); });
+    menu->addSeparator();
     connect(menu, &QMenu::aboutToShow, this, [this, kind, id] {
         media_refresh_series(kind, id);
         updateStepActions(kind, id);
