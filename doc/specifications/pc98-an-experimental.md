@@ -202,21 +202,27 @@ matter for emulation.
 | Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90 and IDT WinChip 2 240 only (`cpu_is_eligible()`) |
+| CPUs | Pentium (P54C) 90, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90 and PR120 only (`cpu_is_eligible()`) |
 | IDE | `ide_pc9821ap_device`, single channel, as the Ap2 |
 | Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
 
-* **CPU list.** The board has no multiplier or bus setting, so the only
-  configurations that need no interposer are the stock P90 and the WinChip 2,
-  which reads the 1.5x strap as 4x and runs at 240 MHz. The WinChip C6 also
-  drops in (it reads the strap as 3x, 180 MHz) but is left out: owners report
-  Windows 95 hanging on it, put down to power delivery. The WinChip 2 Rev.A
-  drops in at 210 MHz (3.5x), but 86Box has no 210 MHz Rev.A entry. The machine's CPU
-  window (60 MHz bus, 3.52 V, 1.5x-4x) admits them and others besides, so
-  `cpu_is_eligible()` names the two explicitly; the OverDrive families share
-  the P54C's package and CPU type, so the window alone cannot exclude them. A configuration naming any other CPU
-  falls back to one of them.
+* **CPU list.** The board has no multiplier or bus setting, so only CPUs
+  that drop into the stock socket are offered: the P90; the WinChip C6 and
+  WinChip 2, which read the 1.5x strap as 4x and run at 240 MHz (IDT's pin
+  table; the C6-240 and WinChip 2-240 were sold as 60 MHz x 4 parts); and
+  the AMD K5 PR90 (SSA/5) and PR120 (5k86), which run at 90 MHz on it.
+  Faster P54Cs and the other K5 grades also drop in but run at 90 MHz, so
+  the P90 and K5 entries cover them. Owners report Windows 95 hanging on the
+  C6, which they put down to power delivery; 86Box does not model that.
+  Left out: the WinChip 2 Rev.A, which reads the strap as 3.5x and so runs
+  at 210 MHz, a speed it was never sold at and 86Box has no entry for; and
+  every upgrade that needs a multiplier, A20 or voltage interposer (see
+  below). The
+  machine's CPU window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too,
+  so `cpu_is_eligible()` names these explicitly; the OverDrive families share
+  the P54C's package and CPU type, so the window alone cannot exclude them. A
+  configuration naming any other CPU falls back to one of them.
 * **Cache test** (`pc9821an_cache_device`, `pc9821_cache.c`). 043Dh bit 2
   latches the first read of each 32-byte line in 8000h-49FFFh since the last
   043Fh <- A0h flush, so the ITF's L1 and L2 tests pass. With 16-byte lines
@@ -274,7 +280,9 @@ remap the An reported RAM less 640 KB there instead.
 With the supplied banks, on the P90 and the WinChip 2 240:
 
 * POST shows `CPU MODE  High` and the memory line with no error, and reaches
-  "システムディスクをセットしてください" with no boot media.
+  "システムディスクをセットしてください" with no boot media. The same holds, with
+  64 MiB and the CPU cache left on, for the WinChip C6 240 and the K5 PR90
+  and PR120.
 * HELP at power-on opens the setup menu (システムセットアップメニュー,
   "Copyright (C) NEC Corporation 1994"): 動作環境の設定, ディップスイッチ1-3の設定,
   省電力の設定, 入出力デバイスの設定. 入出力デバイス has the window accelerator
@@ -306,12 +314,14 @@ With the supplied banks, on the P90 and the WinChip 2 240:
 * **ITF 0.51 (PnP)** is untested; only a 0.22 dump exists.
 * **The U8W's S3** uses the Ap2's 1 MiB G8PHH model; the An's G8PHM may have
   2 MiB.
-* **Interposer upgrades** (below) are not offered yet; 86Box has 60 MHz-bus
-  entries for some of them (P54C 120/150, 6x86/6x86L PR150+) but not others.
+* **Interposer upgrades** (below) are not offered. Of them, 86Box has 60 MHz
+  entries only for the P54C 120 and 150, the Cyrix 6x86 PR150+ and the K5
+  PR150; these boot the An's firmware cleanly.
 
 ## CPU upgrades on the real An
 
-From the An owner pages (an.htm and its K6-2 and K6-III subpages). The board
+From the An owner pages (an.htm and its K6-2 and K6-III subpages) and the
+other owner reports listed under Sources. The board
 has no multiplier setting: a faster P54C dropped in still runs at 90 MHz
 ("元と同じ 90MHz動作"). Every other route needs interposers, and the An's
 frame, speaker frame and file-slot frame block the socket for most of them.
@@ -319,15 +329,17 @@ frame, speaker frame and file-slot frame block the socket for most of them.
 | CPU | Max on the An | Needs | Owner-reported success |
 |---|---|---|---|
 | IDT WinChip 2 | 240 MHz (reads 1.5x as 4x) | nothing; Asset Core's AC98D-240An adds a regulator to raise the socket to 3.52 V and was the one accelerator sold with official An support | high, "最も簡単で成功率の高い" |
-| IDT WinChip 2 Rev.A | 210 MHz (3.5x maximum) | nothing | high |
-| IDT WinChip C6 | 180 MHz | nothing | table says high; the text says DOS runs but Windows 95 often hangs while booting, few successes, put down to power delivery (the C6 wants 3.52 V) |
-| Pentium (P54C) | 180 MHz (3x) | MTC-40001 multiplier interposer | high; 200 MHz unstable |
+| IDT WinChip 2 Rev.A | 210 MHz (reads 1.5x as 3.5x) | nothing | high; one owner ran a 3.52 V WinChip 2A 200 at 210 MHz and installed Windows 95, 98 and NT 4.0 "without any particular trouble" |
+| AMD K5 | 90 MHz (PR90, PR120); 105 MHz (PR150, PR166) | nothing at 90 MHz; MTC-40001 set to 2.5x for 105 MHz (reported on the PC-9821Xa, where a PL-Pro gave `PARITY ERROR`) | one owner: the An "boots without complaint on an AMD K5" (「AMDのK5だとかでは素直に起動する」) |
+| IDT WinChip C6 | 240 MHz (reads 1.5x as 4x; 第三研究所 lists 180 MHz) | nothing; another page calls the C6-240 the one modern CPU the An "accepts as it is" (「唯一そのまま受け入れる最新ＣＰＵ」) | table says high; the text says DOS runs but Windows 95 often hangs while booting, few successes, put down to power delivery (the C6 wants 3.52 V) |
+| Pentium (P54C) | 180 MHz (3x) | MTC-40001 multiplier interposer | high; 200 MHz unstable; one owner ran a P54C 200 at 180 MHz this way |
 | Cyrix 6x86 | 120 MHz | A20 interposer (MTC MTSA-M1T or I-O DATA PK-686P125), cache software, cooling | high |
 | Cyrix 6x86MX, MII | 210 MHz | A20 interposer and PowerLeap PL-Pro NB voltage interposer | high |
 | AMD K6-2 (old core) | 330 MHz (5.5x) | PK-686P125 (jumper 7-8) and PowerLeap PL-K6-III, frame cutting, 1 ohm load on the PSU's 3.3 V rail | low |
 | AMD K6-2 (new core), K6-III, K6-2+, K6-III+ | 360 MHz (6x) | as above | low; `CACHE ERROR` and L1 disabled ("386相当") until a cache utility re-enables it |
+| AMD K6-III on Melco HK6-MS400-V2 | 400 MHz | V2 card on the PK-686 interposer | one owner: Windows booted normally where the PL-K6-III gave `CACHE ERROR` |
 | AMD K6-III on Melco HK6-MS466-N4 | 480 MHz (the card runs the CPU at 120 MHz) | N4 stacked on the PK-686P125's interposer | one unit; 540 MHz fails |
-| Pentium MMX | 210 MHz | A20 and voltage interposers, PSU adjustment | "極めて低い" |
+| Pentium MMX | 210 MHz | A20 and voltage interposers, PSU adjustment | "極めて低い"; another owner's MMX 233 at 210 MHz gave `MEMORY PARITY ERROR` and was "never stable" |
 
 Interposers that derive the core voltage from 5 V unload the PU732's 3.3 V
 rail, which then rises to about 3.9-4.4 V; owners fix it with a 1 ohm 1 W
@@ -343,6 +355,18 @@ resistor across the rail inside the supply.
 * PC-98 HDD capacity limits, 第三研究所 企画課 第8回 (special8)
 * An/C9T configuration, 第三研究所:
   http://www.amy.hi-ho.ne.jp/nakajima-jr/cominfo/spec/back/9821ana.htm
+* Other An owners' CPU reports: naopy,
+  https://www7a.biglobe.ne.jp/~naopy/pc_98.html (K5, WinChip 2A);
+  replica2st, http://replica2st.la.coocan.jp/DigitalItem/Kinds/9821AnU2.htm
+  (OverDrive does not fit, P54C 200 at 180 MHz, WinChip 2, MMX 233, K6-2
+  330); どるこむ logs
+  http://weblabo.griffonworks.net/dorlog/2nddorcom/mmx/15040.html (K6-2,
+  K6-III) and https://weblabo.griffonworks.net/dorlog/2nddorcom/pc-98/51315.html
+  (WinChip 2A at 210 MHz); ainanda's WinChip page with IDT's pin table,
+  https://ainanda.web.fc2.com/computer/cpu/winchip.html (C6 and WinChip 2
+  run at 4x and the WinChip 2A at 3.5x on the 1.5x setting); どるこむ log
+  https://weblabo.griffonworks.net/dorlog/2nddorcom/mmx/199808-199905/sled00253.html
+  (K5 PR166 at 105 MHz on an MTC-40001 in a PC-9821Xa).
 * Model list and prices: https://www.pc-9800.net/db_98/data/pc-9821an.htm
 * Model specifications: https://inversenet.co.jp/pclist/product/NEC-desk/PC-9821An-U8W.html,
   https://inversenet.co.jp/pclist/product/NEC-desk/PC-9821An-C9T.html

@@ -736,13 +736,20 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if (machine_s->init == machine_pc9821an_init) {
         /* The PC-9821An runs a 60 MHz bus and a 1.5x multiplier strap, with no
          * board setting for either: a faster P54C dropped in still runs at
-         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  The one
-         * drop-in upgrade is the IDT WinChip 2, which reads the 1.5x strap as
-         * 4x (240 MHz); Asset Core's AC98D-240An sold it for the An.  Upgrades
-         * that need multiplier, A20 or voltage interposers are not offered. */
+         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  Offered
+         * are the CPUs that drop into it: the stock P90, the IDT WinChip C6
+         * and WinChip 2, which read the 1.5x strap as 4x (240 MHz; Asset
+         * Core's AC98D-240An sold the WinChip 2 for the An), and the AMD K5
+         * PR90 (SSA/5) and PR120 (5k86), which run at 90 MHz on it; an An
+         * owner reports booting a K5.
+         * Upgrades that need multiplier, A20 or voltage interposers are not
+         * offered. */
         const int p90 = !strcmp(cpu_family->internal_name, "pentium_p54c") && cpu_s->rspeed == 90000000 && cpu_s->multi == 1.5;
-        const int wc2 = !strcmp(cpu_family->internal_name, "winchip2") && cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
-        if (!(p90 || wc2))
+        const int wc  = (!strcmp(cpu_family->internal_name, "winchip") || !strcmp(cpu_family->internal_name, "winchip2")) &&
+                       cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
+        const int k5  = (!strcmp(cpu_family->internal_name, "k5_ssa5") || !strcmp(cpu_family->internal_name, "k5_5k86")) &&
+                       cpu_s->rspeed == 90000000 && cpu_s->multi == 1.5;
+        if (!(p90 || wc || k5))
             return 0;
     }
 
