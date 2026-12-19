@@ -484,6 +484,7 @@ inb_slow(uint16_t port)
 
     m     = machine;
     delay = (machines[m].init == machine_xt_ibm5550_init) ||
+            (machines[m].init == machine_xt_ibm5550m_init) ||
             (machines[m].init == machine_xt_ibm5535_init);
     io_fast_machine = delay ? -2 : m;
     if (!cpu_pc98_vx_bus_active() && (!found || delay))
@@ -686,6 +687,7 @@ inw(uint16_t port)
 
     if (!cpu_pc98_vx_bus_active() && (!found || (port == 0x84) ||
         (machines[machine].init == machine_xt_ibm5550_init) ||
+        (machines[machine].init == machine_xt_ibm5550m_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))) {
         cycles -= (io_delay * (io_delay_multi ? 2 : 1));
 #ifdef USE_DYNAREC
@@ -899,6 +901,7 @@ inl(uint16_t port)
 
     if (!cpu_pc98_vx_bus_active() && (!found ||
         (machines[machine].init == machine_xt_ibm5550_init) ||
+        (machines[machine].init == machine_xt_ibm5550m_init) ||
         (machines[machine].init == machine_xt_ibm5535_init)))
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 
