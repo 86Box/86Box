@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:57+0000\n"
+"PO-Revision-Date: 2026-12-19 18:01+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -1443,7 +1443,7 @@ msgid "PC Card %1 (%2) %3"
 msgstr "PC-картка %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Проводка ланцюга переривання"
 
 msgid "ISA IRQs (laptop)"
 msgstr "IRQ ISA (ноутбучні)"
@@ -6372,19 +6372,19 @@ msgid "Memory Address"
 msgstr "Адреса пам'яті"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Віддалене завантаження (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Час очікування віддаленого завантаження (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 секунд"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 секунд"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Образ ПЗП для завантаження"
 
 msgid "Duplex (EEPROM)"
 msgstr "Дуплекс (EEPROM)"
@@ -6665,7 +6665,7 @@ msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "Апаратний монітор AS99127F (експериментальний)"
 
 msgid "Generic"
 msgstr "Звичайний"
@@ -6902,19 +6902,19 @@ msgid "Release All"
 msgstr "Відпустити все"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Утримуйте \"%1\""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Розкладка"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Відпустити усі утримувані клавіші"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (класична / катакана)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (розширена / хіраґана)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
