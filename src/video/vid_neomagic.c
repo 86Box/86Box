@@ -634,6 +634,26 @@ neomagic_ddraw_operation(uint32_t control, uint32_t operation)
     return (control & ~NM_BLT_DEPTH_WIDTH_MASK) == (operation & ~NM_BLT_DEPTH_WIDTH_MASK);
 }
 
+static void
+neomagic_linear_fill_row(uint8_t *dst, uint32_t length, uint16_t color, unsigned phase)
+{
+    uint8_t first  = color >> (phase * 8);
+    uint8_t second = color >> ((phase ^ 1) * 8);
+
+    if (length == 1 || first == second) {
+        memset(dst, first, length);
+        return;
+    }
+
+    dst[0] = first;
+    dst[1] = second;
+    for (uint32_t done = 2; done < length;) {
+        uint32_t chunk = (length - done < done) ? length - done : done;
+        memcpy(dst + done, dst, chunk);
+        done += chunk;
+    }
+}
+
 static int
 neomagic_linear_operation(uint32_t control, uint32_t operation)
 {
@@ -951,12 +971,10 @@ neomagic_blt(neomagic_t *dev)
     if (!width || !height)
         return;
     if (linear_fill) {
-        uint32_t length = width * bytes;
-        uint8_t *first  = svga->vram + dev->blt_dst;
-        uint8_t  low    = dev->blt_fg;
-        uint8_t  high   = dev->blt_fg >> 8;
-
-        uint32_t rop = (control & NM_BLT_ROP_MASK) >> 16;
+        uint32_t length      = width * bytes;
+        uint8_t *first       = svga->vram + dev->blt_dst;
+        uint16_t color       = dev->blt_fg;
+        int      phase_steps = bytes == 1 && (linear_pitch & 1) && (uint8_t) color != (color >> 8);
 
         if (rop != 0x0c) {
             for (uint32_t row = 0; row < height; row++) {
@@ -966,7 +984,10 @@ neomagic_blt(neomagic_t *dev)
                     uint32_t destination = svga->vram[pixel];
                     if (bytes == 2)
                         destination |= (uint32_t) svga->vram[pixel + 1] << 8;
-                    uint32_t result   = neomagic_rop(rop, dev->blt_fg, destination);
+                    uint32_t source = color;
+                    if (bytes == 1)
+                        source >>= (pixel & 1) * 8;
+                    uint32_t result   = neomagic_rop(rop, source, destination);
                     svga->vram[pixel] = result;
                     if (bytes == 2)
                         svga->vram[pixel + 1] = result >> 8;
@@ -976,24 +997,17 @@ neomagic_blt(neomagic_t *dev)
             svga->fullchange = svga->monitor->mon_changeframecount;
             return;
         }
-        if (bytes == 1 || low == high) {
-            memset(first, low, length);
-        } else {
-            first[0] = low;
-            first[1] = high;
-            for (uint32_t done = 2; done < length;) {
-                uint32_t chunk = (length - done < done) ? length - done : done;
-                memcpy(first + done, first, chunk);
-                done += chunk;
-            }
-        }
+        /* D6 measured alternating foreground bytes in linear 8-bit fills.
+           Select the byte by destination parity, as for coordinate fills. */
+        neomagic_linear_fill_row(first, length, color, bytes == 1 ? dev->blt_dst & 1 : 0);
         neomagic_mark_vram_changed(svga, dev->blt_dst, length);
         for (uint32_t row = 1; row < height; row++) {
             uint32_t offset = dev->blt_dst + row * linear_pitch;
-            if (linear_pitch >= length)
+            if (phase_steps)
+                neomagic_linear_fill_row(svga->vram + offset, length, color, offset & 1);
+            else if (linear_pitch >= length)
                 memcpy(svga->vram + offset, first, length);
             else
-                /* Pixel-aligned overlapping rows retain the same pattern. */
                 memmove(svga->vram + offset, first, length);
             neomagic_mark_vram_changed(svga, offset, length);
         }
