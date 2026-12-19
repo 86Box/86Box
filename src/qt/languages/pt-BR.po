@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 20:19+0000\n"
+"PO-Revision-Date: 2026-12-19 20:59+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -1399,7 +1399,7 @@ msgid "PC Card %1 (%2) %3"
 msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr "Fiação de interrupção"
+msgstr "Ligação da interrupção"
 
 msgid "ISA IRQs (laptop)"
 msgstr "IRQs ISA (laptop)"
