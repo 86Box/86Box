@@ -932,6 +932,8 @@ serial_read(uint16_t addr, void *priv)
             break;
         case 5:
             ret = dev->lsr;
+            if (dev->lsr & 0x02)
+                fifo_clear_overrun(dev->rcvr_fifo);
             if (dev->lsr & 0x1f)
                 dev->lsr &= ~0x1e;
             dev->int_status &= ~SERIAL_INT_LSR;
