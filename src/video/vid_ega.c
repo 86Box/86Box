@@ -30,6 +30,7 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/video.h>
 #include <86box/vid_ati_eeprom.h>
 #include <86box/vid_ega.h>
@@ -61,6 +62,36 @@ int update_overscan = 0;
 
 uint8_t ega_in(uint16_t addr, void *priv);
 
+static int
+ega_secondary_switches(int primary_type, int monitor_type)
+{
+    const int selected = monitor_type & 0x0f;
+
+    if (primary_type == VIDEO_FLAG_TYPE_MDA) {
+        /* Monochrome primary, EGA secondary: 40-column, 80-column,
+           enhanced emulation, and enhanced high-resolution respectively. */
+        switch (selected) {
+            case 6:
+            case 7:
+            case 8:
+            case 9:
+                return selected - 6;
+            default:
+                pclog("EGA: monochrome primary requires a color EGA monitor; using enhanced color\n");
+                return 3;
+        }
+    }
+
+    if (primary_type == VIDEO_FLAG_TYPE_CGA) {
+        /* The system's CGA switch setting selects 80-column mode. */
+        if (selected != 0x0b)
+            pclog("EGA: color primary requires a monochrome EGA monitor; using white monochrome\n");
+        return 5;
+    }
+
+    return selected;
+}
+
 void
 ega_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -71,6 +102,10 @@ ega_out(uint16_t addr, uint8_t val, void *priv)
     int     atype    = ega->actual_type;
     uint8_t gdcmask  = (ega_type == EGA_SUPEREGA) ? 0xff : 0x0f;
     uint8_t crtcmask = (atype == EGA_SUPEREGA) ? 0xff : 0x1f;
+
+    if (atype == EGA_IBM && ega->monitor != video_primary_monitor &&
+        !(ega->miscout & 1) && ((addr & 0xfff0) == 0x3d0))
+        return;
 
     if (((((addr & 0xfff0) == 0x3d0) || ((addr & 0xfff0) == 0x2d0)) || (((addr & 0xfff0) == 0x3b0) || ((addr & 0xfff0) == 0x2b0))) && !(ega->miscout & 1))
         addr ^= 0x60;
@@ -341,6 +376,10 @@ ega_in(uint16_t addr, void *priv)
     int     atype    = ega->actual_type;
     uint8_t gdcmask  = (atype == EGA_SUPEREGA) ? 0xff : 0x0f;
     uint8_t crtcmask = (atype == EGA_SUPEREGA) ? 0xff : 0x1f;
+
+    if (atype == EGA_IBM && ega->monitor != video_primary_monitor &&
+        !(ega->miscout & 1) && ((addr & 0xfff0) == 0x3d0))
+        return 0xff;
 
     if (((((addr & 0xfff0) == 0x3d0) || ((addr & 0xfff0) == 0x2d0)) || (((addr & 0xfff0) == 0x3b0) || ((addr & 0xfff0) == 0x2b0))) && !(ega->miscout & 1))
         addr ^= 0x60;
@@ -1650,7 +1689,9 @@ ega_standalone_init(const device_t *info)
     ega->monitor = video_monitor_pending;
     int    monitor_type;
 
-    video_inform_card(&ega->timing, &timing_ega, VIDEO_FLAG_TYPE_SPECIAL, ega->monitor);
+    video_inform_card(&ega->timing, &timing_ega,
+                      (info->local == EGA_IBM) ? VIDEO_FLAG_TYPE_SEC : VIDEO_FLAG_TYPE_SPECIAL,
+                      ega->monitor);
 
     ega->monitor->mon_overscan_x = 16;
     ega->monitor->mon_overscan_y = 28;
@@ -1706,7 +1747,17 @@ ega_standalone_init(const device_t *info)
     }
 
     monitor_type = ega->chipset ? 0x09 : device_get_config_int("monitor_type");
-    ega_init(ega, monitor_type, (monitor_type & 0x0F) == 0x0B);
+    int switches = monitor_type & 0x0f;
+    int is_mono = switches == 0x0b;
+    if (info->local == EGA_IBM && ega->monitor != video_primary_monitor) {
+        const int primary_type = video_get_primary_flags(machine, gfxcard[0]);
+        switches = ega_secondary_switches(primary_type, monitor_type);
+        is_mono = primary_type == VIDEO_FLAG_TYPE_CGA;
+        if (is_mono && (monitor_type & 0x0f) != 0x0b)
+            monitor_type = 0x0b | (DISPLAY_WHITE << 4);
+    }
+    ega_init(ega, monitor_type, is_mono);
+    egaswitches = switches;
 
     ega->vram_limit = device_get_config_int("memory") * 1024;
     ega->vrammask   = ega->vram_limit - 1;
