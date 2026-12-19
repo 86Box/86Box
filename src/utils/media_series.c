@@ -14,11 +14,17 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <86box/86box.h>
+#include <86box/path.h>
+#include <86box/plat.h>
 #include <86box/plat_dir.h>
 #include <86box/media_series.h>
+
+/* Longer playlists are something else with the wrong extension. */
+#define M3U_MAX_SIZE (1024 * 1024)
 
 /* A file name that differs from the wanted one only in its number. The number is compared as a string, as
    it can have any length. */
@@ -55,6 +61,16 @@ same(const char *a, const char *b, size_t len)
     return 1;
 }
 
+static int
+is_separator(char c)
+{
+#ifdef _WIN32
+    return (c == '/') || (c == '\\');
+#else
+    return c == '/';
+#endif
+}
+
 /* Where the file name in a path starts. */
 static size_t
 name_offset(const char *path)
@@ -62,14 +78,53 @@ name_offset(const char *path)
     size_t offset = 0;
 
     for (size_t i = 0; path[i] != '\0'; i++) {
-#ifdef _WIN32
-        if ((path[i] == '/') || (path[i] == '\\'))
-#else
-        if (path[i] == '/')
-#endif
+        if (is_separator(path[i]))
             offset = i + 1;
     }
     return offset;
+}
+
+/* A path in the form in which equal ones compare equal, or NULL if out of memory. A path that went through the
+   configuration comes back with other separators and without some of its "..". */
+static char *
+canonical(const char *path)
+{
+    char  *out = (char *) malloc(strlen(path) + 2);
+    size_t len = 0;
+
+    if (out == NULL)
+        return NULL;
+
+    /* Every part goes into out with a slash after it. */
+    while (*path != '\0') {
+        const size_t start = len;
+        size_t       last  = len; /* where the part before this one starts */
+
+        while ((*path != '\0') && !is_separator(*path)) {
+#ifdef _WIN32
+            out[len++] = fold(*path++);
+#else
+            out[len++] = *path++;
+#endif
+        }
+        if (*path != '\0')
+            path++;
+
+        while ((last > 0) && ((last == start) || (out[last - 1] != '/')))
+            last--;
+
+        const size_t size = len - start;
+        const size_t prev = (start > last) ? (start - last - 1) : 0;
+        if (((size == 0) && (start > 1)) || ((size == 1) && (out[start] == '.')))
+            len = start;
+        else if ((size == 2) && !memcmp(&out[start], "..", 2) && (prev > 0) && (out[start - 2] != ':')
+                 && ((prev != 2) || memcmp(&out[last], "..", 2)))
+            len = last;
+        else
+            out[len++] = '/';
+    }
+    out[len] = '\0';
+    return out;
 }
 
 /* Reads the name as the model with another number in place of its digits at start to end. */
@@ -273,6 +328,119 @@ media_series_from_directory(media_series_t *series, const char *path)
     return ret;
 }
 
+int
+media_series_is_m3u(const char *path)
+{
+    const size_t len = strlen(path);
+
+    return (len > 4) && same(&path[len - 4], ".m3u", 4) && strncmp(path, "ioctl://", 8);
+}
+
+/* The contents of a playlist with a terminator after them, or NULL. */
+static char *
+m3u_read(const char *path)
+{
+    FILE  *fp  = plat_fopen(path, "rb");
+    char  *buf = NULL;
+    size_t len = 0;
+
+    if (fp == NULL)
+        return NULL;
+
+    buf = (char *) malloc(M3U_MAX_SIZE + 1);
+    if (buf != NULL)
+        len = fread(buf, 1, M3U_MAX_SIZE + 1, fp);
+    if (ferror(fp) || (len > M3U_MAX_SIZE)) {
+        free(buf);
+        buf = NULL;
+    }
+    fclose(fp);
+
+    if (buf != NULL)
+        buf[len] = '\0';
+    return buf;
+}
+
+int
+media_series_from_m3u(media_series_t *series, const char *path)
+{
+    const size_t dir_len  = name_offset(path);
+    char        *text     = m3u_read(path);
+    char        *next     = text;
+    int          capacity = 0;
+
+    memset(series, 0, sizeof(*series));
+    if (text == NULL)
+        return 0;
+    series->playlist = strdup(path);
+
+    if (!strncmp(next, "\xEF\xBB\xBF", 3))
+        next += 3;
+
+    while ((series->playlist != NULL) && (*next != '\0')) {
+        char *line = next;
+
+        next += strcspn(next, "\r\n");
+        if (*next != '\0')
+            *next++ = '\0';
+
+        if ((line[strspn(line, " \t")] == '\0') || (line[0] == '#') || media_series_is_m3u(line) ||
+            !strncmp(line, "ioctl://", 8))
+            continue;
+
+        const size_t prefix = path_abs(line) ? 0 : dir_len;
+        const size_t len    = strlen(line) + 1;
+        if ((prefix + len) > MEDIA_SERIES_PATH_MAX)
+            continue;
+
+        if (series->count == capacity) {
+            char **grown = (char **) realloc(series->paths, (size_t) (capacity + 16) * sizeof(char *));
+            if (grown == NULL)
+                goto no_memory;
+            series->paths = grown;
+            capacity += 16;
+        }
+        char *entry = (char *) malloc(prefix + len);
+        if (entry == NULL)
+            goto no_memory;
+        memcpy(entry, path, prefix);
+        memcpy(&entry[prefix], line, len);
+        series->paths[series->count++] = entry;
+    }
+
+    free(text);
+    if (series->count == 0)
+        media_series_free(series);
+    return series->count > 0;
+
+no_memory:
+    free(text);
+    media_series_free(series);
+    return 0;
+}
+
+int
+media_series_find(const media_series_t *series, const char *path)
+{
+    char *wanted = canonical(path);
+    int   found  = -1;
+
+    /* The current one first, as a playlist may have an image more than once. */
+    for (int i = -1; (wanted != NULL) && (i < series->count) && (found < 0); i++) {
+        const int index = (i < 0) ? series->index : i;
+
+        if ((index < 0) || (index >= series->count))
+            continue;
+
+        char *entry = canonical(series->paths[index]);
+        if ((entry != NULL) && !strcmp(entry, wanted))
+            found = index;
+        free(entry);
+    }
+    free(wanted);
+    return found;
+}
+
 const char *
 media_series_peek(const media_series_t *series, int dir)
 {
@@ -299,5 +467,6 @@ media_series_free(media_series_t *series)
     for (int i = 0; i < series->count; i++)
         free(series->paths[i]);
     free(series->paths);
+    free(series->playlist);
     memset(series, 0, sizeof(*series));
 }

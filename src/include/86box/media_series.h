@@ -20,6 +20,12 @@
  *          the unbroken run of numbers around the file. ASCII letters
  *          match in either case.
  *
+ *          Or it is listed in a playlist, an .m3u file: UTF-8, one path
+ *          on each line, relative ones from the playlist's directory.
+ *          Blank lines and those starting with '#' are skipped, and so
+ *          are other playlists, "ioctl://" drives and paths longer than
+ *          MEDIA_SERIES_PATH_MAX. Whether the images exist isn't checked.
+ *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
  *          Copyright 2026 David Hrdlička.
@@ -31,15 +37,20 @@
 extern "C" {
 #endif
 
+/** Longest path taken from a playlist, with the terminator. Leaves room for prefixes in
+    MAX_IMAGE_PATH_LEN, and for the limit of the configuration. */
+#define MEDIA_SERIES_PATH_MAX 4064
+
 /**
  * @brief A list of images and the position in it.
  *
  * All zero is an empty series.
  */
 typedef struct {
-    char **paths; /**< The paths, in order. */
-    int    count; /**< Number of paths; 0 for an empty series. */
-    int    index; /**< The current one, 0 to count - 1. */
+    char **paths;    /**< The paths, in order. */
+    int    count;    /**< Number of paths; 0 for an empty series. */
+    int    index;    /**< The current one, 0 to count - 1. */
+    char  *playlist; /**< Path of the playlist it is from; NULL for numbered files. */
 } media_series_t;
 
 /**
@@ -66,6 +77,37 @@ extern int media_series_from_names(media_series_t *series, const char *path, cha
  * @return Non-zero if the directory could be read and has the file.
  */
 extern int media_series_from_directory(media_series_t *series, const char *path);
+
+/**
+ * @brief Whether a path is that of a playlist, going by its extension.
+ *
+ * @param path Path of the file, without any prefix.
+ * @return Non-zero if it is.
+ */
+extern int media_series_is_m3u(const char *path);
+
+/**
+ * @brief Makes the series that a playlist lists, at its first entry.
+ *
+ * @param series Receives the series; what it had is not freed.
+ * @param path   Path of the playlist, without any prefix.
+ * @return Non-zero if done. Zero if the playlist can't be read or has no
+ *         entries, or if out of memory; the series is then empty.
+ */
+extern int media_series_from_m3u(media_series_t *series, const char *path);
+
+/**
+ * @brief Finds the entry with a path.
+ *
+ * Paths that are written differently but mean the same file without looking
+ * at the disk are equal.
+ *
+ * @param series The series.
+ * @param path   The path, without any prefix.
+ * @return Its position, the current one if several are equal; -1 if there is
+ *         none.
+ */
+extern int media_series_find(const media_series_t *series, const char *path);
 
 /**
  * @brief The entry before or after the current one.

@@ -82,6 +82,9 @@ monitor_media_result(media_result_t ret)
         case MEDIA_ERR_NO_ADJACENT:
             printf("There is no next or previous image.\n");
             break;
+        case MEDIA_ERR_PLAYLIST:
+            printf("Could not read the playlist, or it lists no images.\n");
+            break;
         default:
             printf("The operation failed.\n");
             break;
