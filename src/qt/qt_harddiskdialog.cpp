@@ -41,6 +41,7 @@ extern "C" {
 #include <QStringBuilder>
 #include <QStringList>
 
+#include "qt_drive_catalog.hpp"
 #include "qt_harddrive_common.hpp"
 #include "qt_settings_bus_tracking.hpp"
 #include "qt_models_common.hpp"
@@ -72,6 +73,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     Harddrives::widenPopup(ui->comboBoxChannel);
 
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
+    DriveCatalog::wrapGridComboWithBrowse(this, ui->comboBoxSpeed, DEV_HDD);
 
     /* Before the format list: filling it already selects a format. */
     comboBoxAllocation = new QComboBox(this);

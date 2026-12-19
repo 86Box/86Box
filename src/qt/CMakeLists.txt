@@ -74,6 +74,7 @@ if(APPLE AND CMAKE_MACOSX_BUNDLE)
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/cards.json"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/drives.json"
         VERBATIM)
     add_dependencies(86Box copy_expansion_layouts)
 else()
@@ -88,12 +89,14 @@ else()
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "${CMAKE_CURRENT_BINARY_DIR}/../assets/cards.json"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "${CMAKE_CURRENT_BINARY_DIR}/../assets/drives.json"
         VERBATIM)
     if(CMAKE_CONFIGURATION_TYPES)
         add_custom_command(TARGET copy_expansion_layouts POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/cards.json"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/drives.json"
             VERBATIM)
     endif()
     add_dependencies(86Box copy_expansion_layouts)
@@ -101,11 +104,13 @@ else()
         install(FILES "${board_pack}" DESTINATION ".")
         install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "assets")
         install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" DESTINATION "assets")
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" DESTINATION "assets")
     else()
         include(GNUInstallDirs)
         install(FILES "${board_pack}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
         install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
         install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
     endif()
 endif()
 

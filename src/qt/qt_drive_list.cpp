@@ -48,12 +48,18 @@ extern "C" {
 #include <QDialogButtonBox>
 #include <QSignalBlocker>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QSet>
+#include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QVector>
 #include <QEvent>
 
+#include "qt_drive_catalog.hpp"
 #include "qt_drive_list.hpp"
 #include "qt_drivetreeview.hpp"
 
@@ -96,6 +102,14 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
     auto *properties = new QPushButton(QCoreApplication::translate("DriveList", "&Properties"), page);
     properties->setObjectName("driveProperties");
     actions->addWidget(properties);
+    if (device != DEV_HDD) {
+        for (auto *combo : controls->findChildren<QComboBox *>()) {
+            if (combo->objectName().endsWith(QStringLiteral("Type"))) {
+                DriveCatalog::wrapGridComboWithBrowse(controls, combo, device, propertiesTitle(device));
+                break;
+            }
+        }
+    }
     controls->hide();
 
     auto edit = [view, page, controls, snapshot, device] {
@@ -277,10 +291,12 @@ Harddrives::DriveList::add()
     QDialog dialog(view);
     dialog.setWindowTitle(title);
     dialog.setWindowIcon(driveIcon(device));
-    auto *form = new QFormLayout(&dialog);
-    auto *bus = new QComboBox(&dialog);
+    dialog.resize(680, 460);
+
+    auto *root    = new QVBoxLayout(&dialog);
+    auto *busBar  = new QHBoxLayout;
+    auto *bus     = new QComboBox(&dialog);
     auto *channel = new QComboBox(&dialog);
-    auto *type = new QComboBox(&dialog);
     if (buses) {
         for (int i = 0; i < buses->count(); ++i)
             bus->addItem(buses->itemText(i), buses->itemData(i));
@@ -289,28 +305,84 @@ Harddrives::DriveList::add()
         bus->addItem(QStringLiteral("FDC"), TAPE_BUS_FDC);
         bus->setEnabled(false);
     }
-    form->addRow(QCoreApplication::translate("DriveList", "Bus:"), bus);
-    form->addRow(QCoreApplication::translate("DriveList", "Channel:"), channel);
-    form->addRow(QCoreApplication::translate("DriveList", "Type:"), type);
-    for (auto *box : {channel, type}) {
-        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        box->setMinimumContentsLength(32);
-        widenPopup(box);
-    }
-    type->setEditable(true);
-    type->setInsertPolicy(QComboBox::NoInsert);
-    type->completer()->setFilterMode(Qt::MatchContains);
-    type->completer()->setCompletionMode(QCompleter::PopupCompletion);
-    type->lineEdit()->setClearButtonEnabled(true);
+    channel->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    channel->setMinimumContentsLength(24);
+    widenPopup(channel);
+    busBar->addWidget(new QLabel(QCoreApplication::translate("DriveList", "Bus:"), &dialog));
+    busBar->addWidget(bus, 1);
+    busBar->addSpacing(8);
+    busBar->addWidget(new QLabel(QCoreApplication::translate("DriveList", "Channel:"), &dialog));
+    busBar->addWidget(channel, 1);
+    root->addLayout(busBar);
+
+    auto *filterBar = new QHBoxLayout;
+    auto *search    = new QLineEdit(&dialog);
+    search->setPlaceholderText(QCoreApplication::translate("DriveList", "Search drives, manufacturer, year…"));
+    search->setClearButtonEnabled(true);
+    auto *vendorFilter = new QComboBox(&dialog);
+    auto *sortMode     = new QComboBox(&dialog);
+    sortMode->addItem(QCoreApplication::translate("DriveList", "Sort: Drive (A–Z)"));
+    sortMode->addItem(QCoreApplication::translate("DriveList", "Sort: Drive (Z–A)"));
+    sortMode->addItem(QCoreApplication::translate("DriveList", "Sort: Manufacturer"));
+    sortMode->addItem(QCoreApplication::translate("DriveList", "Sort: Year (oldest)"));
+    sortMode->addItem(QCoreApplication::translate("DriveList", "Sort: Year (newest)"));
+    filterBar->addWidget(search, 1);
+    filterBar->addWidget(vendorFilter);
+    filterBar->addWidget(sortMode);
+    root->addLayout(filterBar);
+
+    auto *list = new QTreeWidget(&dialog);
+    list->setColumnCount(3);
+    list->setHeaderLabels({
+        QCoreApplication::translate("DriveList", "Drive"),
+        QCoreApplication::translate("DriveList", "Manufacturer"),
+        QCoreApplication::translate("DriveList", "Year")
+    });
+    list->setRootIsDecorated(false);
+    list->setUniformRowHeights(true);
+    list->setAllColumnsShowFocus(true);
+    list->setSortingEnabled(true);
+    list->sortByColumn(0, Qt::AscendingOrder);
+    list->header()->setStretchLastSection(false);
+    list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    root->addWidget(list, 1);
+
+    auto *empty = new QLabel(QCoreApplication::translate("DriveList", "No matching drives."), &dialog);
+    empty->setAlignment(Qt::AlignCenter);
+    empty->hide();
+    root->addWidget(empty);
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("DriveList", "&Add"));
-    form->addRow(buttons);
+    auto *addBtn  = buttons->button(QDialogButtonBox::Ok);
+    addBtn->setText(QCoreApplication::translate("DriveList", "&Add"));
+    root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
+    struct Row {
+        int      index;
+        QVariant data;
+        QString  label;
+        QString  manufacturer;
+        int      year;
+    };
+    QVector<Row> rows;
+    int          preferredRow = 0;
+
     const int bridges = device == DEV_CDROM ? LptBridgesCdrom : device == DEV_RDISK ? LptBridgesHdd : LptBridgesNone;
+    auto selectedRowIndex = [list]() -> int {
+        auto *item = list->currentItem();
+        return item ? item->data(0, Qt::UserRole).toInt() : -1;
+    };
+    auto validate = [&] {
+        const int idx = selectedRowIndex();
+        addBtn->setEnabled(channel->currentData().isValid() && idx >= 0 && idx < rows.size());
+    };
     auto refreshChannels = [&] {
-        if (!restrictChannels || bus->currentData().toInt() != HDD_BUS_LPT || type->currentIndex() < 0)
+        const int idx = selectedRowIndex();
+        if (!restrictChannels || bus->currentData().toInt() != HDD_BUS_LPT || idx < 0 || idx >= rows.size())
             return;
         const int port = channel->currentData().toInt();
         populateBusChannels(channel->model(), HDD_BUS_LPT, busTrackClass, bridges);
@@ -320,31 +392,93 @@ Harddrives::DriveList::add()
         else
             selectFreeChannel(channel, HDD_BUS_LPT);
         if (channel->currentIndex() >= 0)
-            restrictChannels(channel, HDD_BUS_LPT, type->currentData().toInt());
+            restrictChannels(channel, HDD_BUS_LPT, rows[idx].data.toInt());
     };
-    auto selectedType = [type] {
-        // Several revisions of a drive can share a display name.
-        if (type->currentIndex() >= 0 && type->itemText(type->currentIndex()) == type->currentText())
-            return type->currentIndex();
-        return type->findText(type->currentText(), Qt::MatchFixedString);
-    };
-    auto validate = [&] {
-        const int match = selectedType();
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(channel->currentData().isValid() && match >= 0);
+    auto refillList = [&] {
+        const QSignalBlocker block(list);
+        const int            prevChoice = selectedRowIndex();
+        const int            wantRow    = (prevChoice >= 0 && prevChoice < rows.size()) ? prevChoice : preferredRow;
+        list->clear();
+        const QString     vendor = vendorFilter->currentData().toString();
+        const QStringList tokens = search->text().trimmed().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        QTreeWidgetItem  *selected = nullptr;
+        list->setSortingEnabled(false);
+        for (const auto &r : rows) {
+            if (!vendor.isEmpty() && r.manufacturer != vendor)
+                continue;
+            if (!tokens.isEmpty()) {
+                const QString hay = r.label + QLatin1Char(' ') + r.manufacturer + QLatin1Char(' ') +
+                                    (r.year ? QString::number(r.year) : QString());
+                bool matched = true;
+                for (const auto &tok : tokens) {
+                    if (!hay.contains(tok, Qt::CaseInsensitive)) {
+                        matched = false;
+                        break;
+                    }
+                }
+                if (!matched)
+                    continue;
+            }
+            const QString yearText = r.year ? QString::number(r.year) : QStringLiteral("—");
+            auto         *item     = new DriveCatalog::DriveRowItem(list, { r.label, r.manufacturer, yearText });
+            item->setData(0, Qt::UserRole, r.index);
+            item->setData(2, Qt::UserRole, static_cast<qulonglong>(r.year));
+            item->setData(2, Qt::UserRole + 1, true);
+            item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+            item->setSizeHint(0, QSize(0, dialog.fontMetrics().height() + 7));
+            if (r.index == wantRow)
+                selected = item;
+        }
+        list->setSortingEnabled(true);
+        list->setCurrentItem(selected ? selected : list->topLevelItem(0));
+        if (list->currentItem())
+            list->scrollToItem(list->currentItem());
+        empty->setVisible(list->topLevelItemCount() == 0);
+        refreshChannels();
+        validate();
     };
     auto update = [&] {
-        const int id = bus->currentData().toInt();
+        const int  id     = bus->currentData().toInt();
         const bool single = singleDeviceBus(id);
-        const QSignalBlocker populating(type);
-        type->clear();
-        types(*type, id);
+
+        QComboBox scratch;
+        types(scratch, id);
+        preferredRow = qMax(0, scratch.currentIndex());
+        rows.clear();
+        rows.reserve(scratch.count());
+        QSet<QString> vendors;
+        bool          anyYear = false;
+        for (int i = 0; i < scratch.count(); ++i) {
+            const QString label = scratch.itemText(i);
+            const auto    data  = scratch.itemData(i);
+            const auto    meta  = DriveCatalog::lookupDrive(device, data.toInt(), label);
+            if (!meta.manufacturer.isEmpty())
+                vendors.insert(meta.manufacturer);
+            if (meta.year > 0)
+                anyYear = true;
+            rows.append({ i, data, label, meta.manufacturer, meta.year });
+        }
+
+        {
+            const QSignalBlocker blockVendor(vendorFilter);
+            vendorFilter->clear();
+            vendorFilter->addItem(QCoreApplication::translate("DriveList", "All manufacturers"), QString());
+            QStringList sortedVendors(vendors.begin(), vendors.end());
+            std::sort(sortedVendors.begin(), sortedVendors.end(), [](const QString &a, const QString &b) {
+                return a.localeAwareCompare(b) < 0;
+            });
+            for (const auto &v : sortedVendors)
+                vendorFilter->addItem(v, v);
+            vendorFilter->setVisible(sortedVendors.size() > 1);
+        }
+        list->setColumnHidden(1, vendors.isEmpty());
+        list->setColumnHidden(2, !anyYear);
+
         populateBusChannels(channel->model(), id, busTrackClass, bridges);
         /* On the floppy page the channel is the drive line, which is the slot. */
         if (!buses)
             channel->model()->removeRows(count, qMax(0, channel->count() - count));
         const bool available = selectFreeChannel(channel, id);
-        if (available)
-            refreshChannels();
         if (single || !available) {
             channel->clear();
             const auto text = available ? QCoreApplication::translate("DriveList", "Default")
@@ -352,28 +486,63 @@ Harddrives::DriveList::add()
             channel->addItem(text, available ? QVariant(0) : QVariant());
         }
         channel->setEnabled(available && !single);
-        type->setEnabled(available && type->count() > 1);
-        validate();
+        const bool pickable = available && rows.size() > 1;
+        search->setEnabled(pickable);
+        vendorFilter->setEnabled(pickable);
+        sortMode->setEnabled(pickable);
+        list->setEnabled(available && !rows.isEmpty());
+        refillList();
     };
+
+    connect(sortMode, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, [list](int idx) {
+        static const struct { int col; Qt::SortOrder order; } modes[] = {
+            { 0, Qt::AscendingOrder }, { 0, Qt::DescendingOrder },
+            { 1, Qt::AscendingOrder }, { 2, Qt::AscendingOrder },
+            { 2, Qt::DescendingOrder }
+        };
+        if (idx >= 0 && idx < 5)
+            list->sortItems(modes[idx].col, modes[idx].order);
+    });
+    connect(list->header(), &QHeaderView::sortIndicatorChanged, &dialog, [sortMode](int col, Qt::SortOrder order) {
+        const QSignalBlocker block(sortMode);
+        int                  idx = 0;
+        if (col == 0)
+            idx = (order == Qt::DescendingOrder) ? 1 : 0;
+        else if (col == 1)
+            idx = 2;
+        else if (col == 2)
+            idx = (order == Qt::DescendingOrder) ? 4 : 3;
+        sortMode->setCurrentIndex(idx);
+    });
     connect(bus, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, update);
-    connect(type, &QComboBox::editTextChanged, &dialog, validate);
-    connect(type, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, refreshChannels);
+    connect(search, &QLineEdit::textChanged, &dialog, refillList);
+    connect(vendorFilter, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, refillList);
+    connect(list, &QTreeWidget::currentItemChanged, &dialog, [&] {
+        refreshChannels();
+        validate();
+    });
+    connect(list, &QTreeWidget::itemActivated, &dialog, [&] {
+        if (addBtn->isEnabled())
+            dialog.accept();
+    });
     connect(channel, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, validate);
+
     update();
     // Start with a usable bus even when the first controller is missing or full.
-    for (int i = 1; i < bus->count() && !buttons->button(QDialogButtonBox::Ok)->isEnabled(); ++i)
+    for (int i = 1; i < bus->count() && !addBtn->isEnabled(); ++i)
         bus->setCurrentIndex(i);
+    search->setFocus();
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    const int match = selectedType();
-    if (match < 0 || !channel->currentData().isValid())
+    const int match = selectedRowIndex();
+    if (match < 0 || match >= rows.size() || !channel->currentData().isValid())
         return;
     const int slot = buses ? view->freeSlot(count) : channel->currentData().toInt();
     if ((slot < 0) || view->driveInSlot(slot).isValid())
         return;
     auto *item = view->driveModel()->itemFromIndex(view->addDrive(slot));
-    apply(item->index(), bus->currentData().toInt(), channel->currentData().toInt(), type->itemData(match).toInt());
+    apply(item->index(), bus->currentData().toInt(), channel->currentData().toInt(), rows[match].data.toInt());
     track(item->index(), true);
     view->regroup();
     view->setCurrentDrive(item->index());

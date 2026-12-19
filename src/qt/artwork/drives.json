@@ -1,0 +1,3058 @@
+{
+  "schema_version": 1,
+  "hdd": {
+    "ramdisk": {
+      "manufacturer": "Generic"
+    },
+    "mfm_3600rpm": {
+      "manufacturer": "Generic",
+      "year": 1983
+    },
+    "rll_3600rpm": {
+      "manufacturer": "Generic",
+      "year": 1983
+    },
+    "1989_3500rpm": {
+      "manufacturer": "Generic",
+      "year": 1989
+    },
+    "1992_3600rpm": {
+      "manufacturer": "Generic",
+      "year": 1992
+    },
+    "1993_4000rpm": {
+      "manufacturer": "Generic",
+      "year": 1993
+    },
+    "1994_4500rpm": {
+      "manufacturer": "Generic",
+      "year": 1994
+    },
+    "1995_5200rpm": {
+      "manufacturer": "Generic",
+      "year": 1995
+    },
+    "1996_5400rpm": {
+      "manufacturer": "Generic",
+      "year": 1996
+    },
+    "1997_5400rpm": {
+      "manufacturer": "Generic",
+      "year": 1997
+    },
+    "1998_5400rpm": {
+      "manufacturer": "Generic",
+      "year": 1998
+    },
+    "2000_7200rpm": {
+      "manufacturer": "Generic",
+      "year": 2000
+    },
+    "2004_10000rpm": {
+      "manufacturer": "Generic",
+      "year": 2004
+    },
+    "PYXIS7": {
+      "manufacturer": "Ampex"
+    },
+    "PYXIS13": {
+      "manufacturer": "Ampex"
+    },
+    "PYXIS20": {
+      "manufacturer": "Ampex"
+    },
+    "PYXIS27": {
+      "manufacturer": "Ampex"
+    },
+    "WD12": {
+      "manufacturer": "IBM"
+    },
+    "WD25": {
+      "manufacturer": "IBM"
+    },
+    "KL320": {
+      "manufacturer": "Kalok",
+      "year": 1988
+    },
+    "MM112": {
+      "manufacturer": "Microcomputer Memories"
+    },
+    "MM212": {
+      "manufacturer": "Microcomputer Memories"
+    },
+    "MM312": {
+      "manufacturer": "Microcomputer Memories"
+    },
+    "HH825": {
+      "manufacturer": "Microscience"
+    },
+    "HH1090": {
+      "manufacturer": "Microscience"
+    },
+    "MNS8425": {
+      "manufacturer": "MiniScribe",
+      "year": 1988
+    },
+    "MNS8438": {
+      "manufacturer": "MiniScribe"
+    },
+    "ST124": {
+      "manufacturer": "Seagate"
+    },
+    "ST225": {
+      "manufacturer": "Seagate",
+      "year": 1984
+    },
+    "ST251": {
+      "manufacturer": "Seagate",
+      "year": 1986
+    },
+    "ST4038": {
+      "manufacturer": "Seagate",
+      "year": 1984
+    },
+    "ST4051": {
+      "manufacturer": "Seagate",
+      "year": 1985
+    },
+    "ST4096": {
+      "manufacturer": "Seagate",
+      "year": 1985
+    },
+    "ST412": {
+      "manufacturer": "Seagate",
+      "year": 1981
+    },
+    "WD93028X": {
+      "manufacturer": "Western Digital"
+    },
+    "KL330": {
+      "manufacturer": "Kalok",
+      "year": 1988
+    },
+    "HH1120": {
+      "manufacturer": "Microscience"
+    },
+    "ST238R": {
+      "manufacturer": "Seagate",
+      "year": 1985
+    },
+    "ST253R": {
+      "manufacturer": "Seagate"
+    },
+    "IBM0667": {
+      "manufacturer": "IBM"
+    },
+    "IBM0669": {
+      "manufacturer": "IBM"
+    },
+    "IBM0671": {
+      "manufacturer": "IBM"
+    },
+    "CDC9415648": {
+      "manufacturer": "CDC"
+    },
+    "CDC94166101": {
+      "manufacturer": "CDC"
+    },
+    "CDC94166141": {
+      "manufacturer": "CDC"
+    },
+    "CDC94186383": {
+      "manufacturer": "CDC"
+    },
+    "A90XT": {
+      "manufacturer": "Areal"
+    },
+    "A120XT": {
+      "manufacturer": "Areal"
+    },
+    "A130XT": {
+      "manufacturer": "Areal"
+    },
+    "A170XT": {
+      "manufacturer": "Areal"
+    },
+    "A260XT": {
+      "manufacturer": "Areal"
+    },
+    "A340XT": {
+      "manufacturer": "Areal"
+    },
+    "MD2060XT": {
+      "manufacturer": "Areal"
+    },
+    "MD2065XT": {
+      "manufacturer": "Areal"
+    },
+    "CP341": {
+      "manufacturer": "Conner"
+    },
+    "C2233A": {
+      "manufacturer": "HP"
+    },
+    "C2234A": {
+      "manufacturer": "HP"
+    },
+    "C2235A": {
+      "manufacturer": "HP"
+    },
+    "WDAL42": {
+      "manufacturer": "IBM"
+    },
+    "QPD40AT": {
+      "manufacturer": "Quantum"
+    },
+    "ELS42AT": {
+      "manufacturer": "Quantum"
+    },
+    "QPD80AT": {
+      "manufacturer": "Quantum"
+    },
+    "ST1090A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1126A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1162A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1186A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1201A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1239A": {
+      "manufacturer": "Seagate"
+    },
+    "WD93024A": {
+      "manufacturer": "Western Digital"
+    },
+    "WD93044A": {
+      "manufacturer": "Western Digital"
+    },
+    "DSAA3270": {
+      "manufacturer": "IBM"
+    },
+    "DK110A13": {
+      "manufacturer": "Hitachi"
+    },
+    "DR311": {
+      "manufacturer": "Alps"
+    },
+    "DR312": {
+      "manufacturer": "Alps"
+    },
+    "A60": {
+      "manufacturer": "Areal"
+    },
+    "A80": {
+      "manufacturer": "Areal"
+    },
+    "A85AT": {
+      "manufacturer": "Areal"
+    },
+    "A120AT": {
+      "manufacturer": "Areal"
+    },
+    "A130AT": {
+      "manufacturer": "Areal"
+    },
+    "A170AT": {
+      "manufacturer": "Areal"
+    },
+    "A175AT": {
+      "manufacturer": "Areal"
+    },
+    "A180AT": {
+      "manufacturer": "Areal"
+    },
+    "A260AT": {
+      "manufacturer": "Areal"
+    },
+    "A265AT": {
+      "manufacturer": "Areal"
+    },
+    "A340AT": {
+      "manufacturer": "Areal"
+    },
+    "A520AT": {
+      "manufacturer": "Areal"
+    },
+    "A525AT": {
+      "manufacturer": "Areal"
+    },
+    "MD2060AT": {
+      "manufacturer": "Areal"
+    },
+    "MD2065AT": {
+      "manufacturer": "Areal"
+    },
+    "MD2080AT": {
+      "manufacturer": "Areal"
+    },
+    "MD2085AT": {
+      "manufacturer": "Areal"
+    },
+    "MD2100AT": {
+      "manufacturer": "Areal"
+    },
+    "DSP2022A": {
+      "manufacturer": "Avastor"
+    },
+    "BT9121A": {
+      "manufacturer": "Brand"
+    },
+    "BT9170A": {
+      "manufacturer": "Brand"
+    },
+    "BT9220A": {
+      "manufacturer": "Brand"
+    },
+    "K040A3N": {
+      "manufacturer": "CMS"
+    },
+    "H40CQ285DP": {
+      "manufacturer": "CMS"
+    },
+    "CP2022AT": {
+      "manufacturer": "Conner"
+    },
+    "CP2034": {
+      "manufacturer": "Conner"
+    },
+    "CP2040": {
+      "manufacturer": "Conner"
+    },
+    "CP2044": {
+      "manufacturer": "Conner"
+    },
+    "CP2044PK": {
+      "manufacturer": "Conner"
+    },
+    "CP2064": {
+      "manufacturer": "Conner"
+    },
+    "CP2084": {
+      "manufacturer": "Conner"
+    },
+    "CP2088": {
+      "manufacturer": "Conner"
+    },
+    "CP3000": {
+      "manufacturer": "Conner"
+    },
+    "CP3024": {
+      "manufacturer": "Conner"
+    },
+    "CP3044": {
+      "manufacturer": "Conner",
+      "year": 1989
+    },
+    "CP30064": {
+      "manufacturer": "Conner"
+    },
+    "CP30084": {
+      "manufacturer": "Conner"
+    },
+    "CP3104": {
+      "manufacturer": "Conner",
+      "year": 1989
+    },
+    "CP30124": {
+      "manufacturer": "Conner"
+    },
+    "CP30174": {
+      "manufacturer": "Conner"
+    },
+    "CP30204": {
+      "manufacturer": "Conner"
+    },
+    "CP3364": {
+      "manufacturer": "Conner"
+    },
+    "CFS210A": {
+      "manufacturer": "Conner"
+    },
+    "CFN250A": {
+      "manufacturer": "Conner"
+    },
+    "CFN340A": {
+      "manufacturer": "Conner"
+    },
+    "CFS420A": {
+      "manufacturer": "Conner"
+    },
+    "GD210A": {
+      "manufacturer": "CSC"
+    },
+    "C3014A": {
+      "manufacturer": "HP"
+    },
+    "WDAL40": {
+      "manufacturer": "IBM"
+    },
+    "WDAL80": {
+      "manufacturer": "IBM"
+    },
+    "WDAL160": {
+      "manufacturer": "IBM"
+    },
+    "WDA240": {
+      "manufacturer": "IBM"
+    },
+    "WDA260": {
+      "manufacturer": "IBM"
+    },
+    "WDA280": {
+      "manufacturer": "IBM"
+    },
+    "WDA2120": {
+      "manufacturer": "IBM"
+    },
+    "WDA380": {
+      "manufacturer": "IBM"
+    },
+    "WDA3160": {
+      "manufacturer": "IBM"
+    },
+    "H2172A2": {
+      "manufacturer": "IBM"
+    },
+    "H2258A3": {
+      "manufacturer": "IBM"
+    },
+    "H2344A4": {
+      "manufacturer": "IBM"
+    },
+    "H3133A2": {
+      "manufacturer": "IBM"
+    },
+    "H3171A2": {
+      "manufacturer": "IBM"
+    },
+    "H3256A3": {
+      "manufacturer": "IBM"
+    },
+    "H3342A4": {
+      "manufacturer": "IBM"
+    },
+    "DSAA3270ATA": {
+      "manufacturer": "IBM"
+    },
+    "DSAA3360": {
+      "manufacturer": "IBM"
+    },
+    "DSAA3540": {
+      "manufacturer": "IBM"
+    },
+    "DSAA3720": {
+      "manufacturer": "IBM"
+    },
+    "KL343": {
+      "manufacturer": "Kalok"
+    },
+    "KL3100": {
+      "manufacturer": "Kalok"
+    },
+    "7040AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7060AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7080AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7120AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7131AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7213AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7245AT": {
+      "manufacturer": "Maxtor"
+    },
+    "D3766": {
+      "manufacturer": "NEC"
+    },
+    "P120AT": {
+      "manufacturer": "PrairieTek"
+    },
+    "P220AT": {
+      "manufacturer": "PrairieTek"
+    },
+    "P24XAT": {
+      "manufacturer": "PrairieTek"
+    },
+    "LPS52AT": {
+      "manufacturer": "Quantum",
+      "year": 1991
+    },
+    "LPS105AT": {
+      "manufacturer": "Quantum",
+      "year": 1991
+    },
+    "GM12A012": {
+      "manufacturer": "Quantum",
+      "year": 1991
+    },
+    "ELS170AT": {
+      "manufacturer": "Quantum"
+    },
+    "GU25A011": {
+      "manufacturer": "Quantum"
+    },
+    "ST325A": {
+      "manufacturer": "Seagate"
+    },
+    "ST351A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1102A": {
+      "manufacturer": "Seagate"
+    },
+    "ST1144A": {
+      "manufacturer": "Seagate"
+    },
+    "ST9051A": {
+      "manufacturer": "Seagate"
+    },
+    "ST9080A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3096A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3120A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3145A": {
+      "manufacturer": "Seagate"
+    },
+    "ST9145AG": {
+      "manufacturer": "Seagate"
+    },
+    "ST3195A": {
+      "manufacturer": "Seagate"
+    },
+    "ST9235AG": {
+      "manufacturer": "Seagate"
+    },
+    "ST3243A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3290A": {
+      "manufacturer": "Seagate"
+    },
+    "AC140": {
+      "manufacturer": "Western Digital"
+    },
+    "AC1170": {
+      "manufacturer": "Western Digital"
+    },
+    "AC1210": {
+      "manufacturer": "Western Digital"
+    },
+    "AC1365": {
+      "manufacturer": "Western Digital"
+    },
+    "AC1425": {
+      "manufacturer": "Western Digital"
+    },
+    "AC280": {
+      "manufacturer": "Western Digital"
+    },
+    "AC2120": {
+      "manufacturer": "Western Digital"
+    },
+    "AC2340": {
+      "manufacturer": "Western Digital",
+      "year": 1992
+    },
+    "AC2420": {
+      "manufacturer": "Western Digital",
+      "year": 1994
+    },
+    "CFS270A": {
+      "manufacturer": "Conner"
+    },
+    "CFA425A": {
+      "manufacturer": "Conner"
+    },
+    "CFA540A": {
+      "manufacturer": "Conner"
+    },
+    "CFS635A": {
+      "manufacturer": "Conner"
+    },
+    "CFA810A": {
+      "manufacturer": "Conner"
+    },
+    "CFS850A": {
+      "manufacturer": "Conner"
+    },
+    "CFS1080A": {
+      "manufacturer": "Conner"
+    },
+    "CFS1081A": {
+      "manufacturer": "Conner"
+    },
+    "CFS1275A": {
+      "manufacturer": "Conner"
+    },
+    "CFS1621A": {
+      "manufacturer": "Conner"
+    },
+    "M1603TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1606TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1636TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1623TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1637TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1624TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1638TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M2714TAM": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1612TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "M1614TAU": {
+      "manufacturer": "Fujitsu"
+    },
+    "DK221A34": {
+      "manufacturer": "Hitachi"
+    },
+    "DK211A51": {
+      "manufacturer": "Hitachi"
+    },
+    "DK222A54": {
+      "manufacturer": "Hitachi"
+    },
+    "DK211A68": {
+      "manufacturer": "Hitachi"
+    },
+    "DK212A81": {
+      "manufacturer": "Hitachi"
+    },
+    "DK212A10": {
+      "manufacturer": "Hitachi"
+    },
+    "DK213A13": {
+      "manufacturer": "Hitachi"
+    },
+    "DK213A18": {
+      "manufacturer": "Hitachi"
+    },
+    "DK223A11": {
+      "manufacturer": "Hitachi"
+    },
+    "DK224A14": {
+      "manufacturer": "Hitachi"
+    },
+    "DHAA2270": {
+      "manufacturer": "IBM"
+    },
+    "DHAA2405": {
+      "manufacturer": "IBM"
+    },
+    "DHAA2540": {
+      "manufacturer": "IBM"
+    },
+    "DVAA2810": {
+      "manufacturer": "IBM"
+    },
+    "DBOA2360": {
+      "manufacturer": "IBM"
+    },
+    "DBOA2528": {
+      "manufacturer": "IBM"
+    },
+    "DBOA2540": {
+      "manufacturer": "IBM"
+    },
+    "DBOA2720": {
+      "manufacturer": "IBM"
+    },
+    "DSOA20540": {
+      "manufacturer": "IBM"
+    },
+    "DSOA20810": {
+      "manufacturer": "IBM"
+    },
+    "DSOA21080": {
+      "manufacturer": "IBM"
+    },
+    "DMCA21080": {
+      "manufacturer": "IBM"
+    },
+    "DMCA21440": {
+      "manufacturer": "IBM"
+    },
+    "DDLA21215": {
+      "manufacturer": "IBM"
+    },
+    "DDLA21620": {
+      "manufacturer": "IBM"
+    },
+    "DCRA22160": {
+      "manufacturer": "IBM"
+    },
+    "DPRA20810": {
+      "manufacturer": "IBM"
+    },
+    "DPRA21215": {
+      "manufacturer": "IBM"
+    },
+    "DLGA22690": {
+      "manufacturer": "IBM"
+    },
+    "DLGA23080": {
+      "manufacturer": "IBM"
+    },
+    "DALA3540": {
+      "manufacturer": "IBM"
+    },
+    "DJAA31080": {
+      "manufacturer": "IBM"
+    },
+    "DJAA31270": {
+      "manufacturer": "IBM"
+    },
+    "DJAA31700": {
+      "manufacturer": "IBM"
+    },
+    "DPEA30540": {
+      "manufacturer": "IBM"
+    },
+    "DPEA30810": {
+      "manufacturer": "IBM"
+    },
+    "DPEA31080": {
+      "manufacturer": "IBM"
+    },
+    "DCAA32880": {
+      "manufacturer": "IBM"
+    },
+    "DCAA33610": {
+      "manufacturer": "IBM"
+    },
+    "DCAA34330": {
+      "manufacturer": "IBM"
+    },
+    "7540AV": {
+      "manufacturer": "Maxtor"
+    },
+    "7546AT": {
+      "manufacturer": "Maxtor"
+    },
+    "7850AV": {
+      "manufacturer": "Maxtor"
+    },
+    "71000A": {
+      "manufacturer": "Maxtor"
+    },
+    "71084A": {
+      "manufacturer": "Maxtor"
+    },
+    "71084AP": {
+      "manufacturer": "Maxtor"
+    },
+    "71336AP": {
+      "manufacturer": "Maxtor"
+    },
+    "71626AP": {
+      "manufacturer": "Maxtor"
+    },
+    "QT270AT": {
+      "manufacturer": "Quantum",
+      "year": 1991
+    },
+    "GM42A012": {
+      "manufacturer": "Quantum",
+      "year": 1991
+    },
+    "LT36A461": {
+      "manufacturer": "Quantum",
+      "year": 1994
+    },
+    "TR42A011": {
+      "manufacturer": "Quantum",
+      "year": 1995
+    },
+    "TR63A011": {
+      "manufacturer": "Quantum",
+      "year": 1995
+    },
+    "TR84A011": {
+      "manufacturer": "Quantum",
+      "year": 1995
+    },
+    "FB54A011": {
+      "manufacturer": "Quantum"
+    },
+    "FB64A341": {
+      "manufacturer": "Quantum"
+    },
+    "FB1280AT": {
+      "manufacturer": "Quantum"
+    },
+    "TM10A462": {
+      "manufacturer": "Quantum"
+    },
+    "TM12A012": {
+      "manufacturer": "Quantum"
+    },
+    "TM17A012": {
+      "manufacturer": "Quantum"
+    },
+    "TM21A472": {
+      "manufacturer": "Quantum"
+    },
+    "TM25A472": {
+      "manufacturer": "Quantum"
+    },
+    "TM32A472": {
+      "manufacturer": "Quantum"
+    },
+    "TM38A472": {
+      "manufacturer": "Quantum"
+    },
+    "BF12A011": {
+      "manufacturer": "Quantum"
+    },
+    "BF21A011": {
+      "manufacturer": "Quantum"
+    },
+    "BF25A011": {
+      "manufacturer": "Quantum"
+    },
+    "CY2110A": {
+      "manufacturer": "Quantum"
+    },
+    "CY4320A": {
+      "manufacturer": "Quantum"
+    },
+    "CY6440A": {
+      "manufacturer": "Quantum"
+    },
+    "SHD30560A": {
+      "manufacturer": "Samsung"
+    },
+    "PLS31274A": {
+      "manufacturer": "Samsung"
+    },
+    "WNR31601A": {
+      "manufacturer": "Samsung"
+    },
+    "ST3250A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3295A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3491A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3660A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3630A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3780A": {
+      "manufacturer": "Seagate"
+    },
+    "ST3850A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31220A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31270A": {
+      "manufacturer": "Seagate"
+    },
+    "ST51270A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31640A": {
+      "manufacturer": "Seagate"
+    },
+    "ST32140A": {
+      "manufacturer": "Seagate"
+    },
+    "ST52160A": {
+      "manufacturer": "Seagate"
+    },
+    "ST52520A": {
+      "manufacturer": "Seagate"
+    },
+    "ST33240A": {
+      "manufacturer": "Seagate"
+    },
+    "ST5850N": {
+      "manufacturer": "Seagate"
+    },
+    "MK2720FC": {
+      "manufacturer": "Toshiba"
+    },
+    "AC2540": {
+      "manufacturer": "Western Digital",
+      "year": 1994
+    },
+    "AC2635": {
+      "manufacturer": "Western Digital"
+    },
+    "AC2700": {
+      "manufacturer": "Western Digital"
+    },
+    "AC2850": {
+      "manufacturer": "Western Digital",
+      "year": 1995
+    },
+    "AC11000": {
+      "manufacturer": "Western Digital"
+    },
+    "AC11200": {
+      "manufacturer": "Western Digital"
+    },
+    "AC11600": {
+      "manufacturer": "Western Digital"
+    },
+    "AC12100": {
+      "manufacturer": "Western Digital"
+    },
+    "AC12500": {
+      "manufacturer": "Western Digital"
+    },
+    "AC21000": {
+      "manufacturer": "Western Digital"
+    },
+    "AC21200": {
+      "manufacturer": "Western Digital"
+    },
+    "AC21600": {
+      "manufacturer": "Western Digital"
+    },
+    "AC22000": {
+      "manufacturer": "Western Digital"
+    },
+    "AC22100": {
+      "manufacturer": "Western Digital"
+    },
+    "AC22500": {
+      "manufacturer": "Western Digital"
+    },
+    "AC31000": {
+      "manufacturer": "Western Digital",
+      "year": 1995
+    },
+    "AC31200": {
+      "manufacturer": "Western Digital",
+      "year": 1995
+    },
+    "AC31600": {
+      "manufacturer": "Western Digital",
+      "year": 1995
+    },
+    "AC32500": {
+      "manufacturer": "Western Digital",
+      "year": 1996
+    },
+    "MPA3017AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPA3022AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPA3026AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPA3035AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPA3043AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPA3052AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHA2021AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHA2032AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHC2032AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHC2040AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHD2021AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MHD2032AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3032AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3043AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3064AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3084AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3096AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPC3102AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "DK225A14": {
+      "manufacturer": "Hitachi"
+    },
+    "DK225A21": {
+      "manufacturer": "Hitachi"
+    },
+    "DK226A21": {
+      "manufacturer": "Hitachi"
+    },
+    "DK226A32": {
+      "manufacturer": "Hitachi"
+    },
+    "DK227A41": {
+      "manufacturer": "Hitachi"
+    },
+    "DK227A50": {
+      "manufacturer": "Hitachi"
+    },
+    "DAQA32160": {
+      "manufacturer": "IBM"
+    },
+    "DAQA32700": {
+      "manufacturer": "IBM"
+    },
+    "DAQA33240": {
+      "manufacturer": "IBM"
+    },
+    "DTCA23240": {
+      "manufacturer": "IBM"
+    },
+    "DTCA24090": {
+      "manufacturer": "IBM"
+    },
+    "DPLA24480": {
+      "manufacturer": "IBM"
+    },
+    "DPLA25120": {
+      "manufacturer": "IBM"
+    },
+    "DYLA26480": {
+      "manufacturer": "IBM"
+    },
+    "DYLA27900": {
+      "manufacturer": "IBM"
+    },
+    "DYLA28100": {
+      "manufacturer": "IBM"
+    },
+    "MT4525A": {
+      "manufacturer": "Micropolis"
+    },
+    "MT4540A": {
+      "manufacturer": "Micropolis"
+    },
+    "MT4550A": {
+      "manufacturer": "Micropolis"
+    },
+    "WA32163A": {
+      "manufacturer": "Samsung"
+    },
+    "WU32163A": {
+      "manufacturer": "Samsung"
+    },
+    "WU32543A": {
+      "manufacturer": "Samsung"
+    },
+    "WU31605A": {
+      "manufacturer": "Samsung"
+    },
+    "WU32165A": {
+      "manufacturer": "Samsung"
+    },
+    "WU33205A": {
+      "manufacturer": "Samsung"
+    },
+    "SV0432A": {
+      "manufacturer": "Samsung"
+    },
+    "SV0643A": {
+      "manufacturer": "Samsung"
+    },
+    "SV0844A": {
+      "manufacturer": "Samsung"
+    },
+    "ST3636A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31082A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31276A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31012A": {
+      "manufacturer": "Seagate"
+    },
+    "ST31720A": {
+      "manufacturer": "Seagate"
+    },
+    "ST32132A": {
+      "manufacturer": "Seagate",
+      "year": 1996
+    },
+    "ST33230A": {
+      "manufacturer": "Seagate"
+    },
+    "ST34340A": {
+      "manufacturer": "Seagate"
+    },
+    "MK1301MAV": {
+      "manufacturer": "Toshiba"
+    },
+    "MK2101MAN": {
+      "manufacturer": "Toshiba"
+    },
+    "MK4313MAT": {
+      "manufacturer": "Toshiba"
+    },
+    "AC13200": {
+      "manufacturer": "Western Digital"
+    },
+    "AC21700": {
+      "manufacturer": "Western Digital"
+    },
+    "AC28400": {
+      "manufacturer": "Western Digital"
+    },
+    "WD200AB": {
+      "manufacturer": "Western Digital"
+    },
+    "MPA3026AT4": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPB3021AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPB3032AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPB3043AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPB3052AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPB3064AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3043AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3064AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3084AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3108AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3129AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPD3173AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3064AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3102AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3136AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3170AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3204AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3273AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "DTNA21800": {
+      "manufacturer": "IBM"
+    },
+    "DTNA22160": {
+      "manufacturer": "IBM"
+    },
+    "DYKA22160": {
+      "manufacturer": "IBM"
+    },
+    "DYKA23240": {
+      "manufacturer": "IBM"
+    },
+    "DKLA22160": {
+      "manufacturer": "IBM"
+    },
+    "DKLA23240": {
+      "manufacturer": "IBM"
+    },
+    "DKLA24320": {
+      "manufacturer": "IBM"
+    },
+    "DBCA203240": {
+      "manufacturer": "IBM"
+    },
+    "DBCA204860": {
+      "manufacturer": "IBM"
+    },
+    "DBCA206480": {
+      "manufacturer": "IBM"
+    },
+    "DADA25400": {
+      "manufacturer": "IBM"
+    },
+    "DADA26480": {
+      "manufacturer": "IBM"
+    },
+    "DHEA34330": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DHEA36480": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DHEA34331": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DHEA34861": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DHEA36431": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DHEA38451": {
+      "manufacturer": "IBM",
+      "year": 1997
+    },
+    "DTTA350320": {
+      "manufacturer": "IBM"
+    },
+    "DTTA350430": {
+      "manufacturer": "IBM"
+    },
+    "DTTA350640": {
+      "manufacturer": "IBM"
+    },
+    "DTTA350840": {
+      "manufacturer": "IBM"
+    },
+    "DTTA351010": {
+      "manufacturer": "IBM"
+    },
+    "DTTA351290": {
+      "manufacturer": "IBM"
+    },
+    "DTTA351350": {
+      "manufacturer": "IBM"
+    },
+    "DTTA351680": {
+      "manufacturer": "IBM",
+      "year": 1998
+    },
+    "DJNA351010": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA351520": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA352030": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA352500": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA370910": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA371350": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA371800": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DJNA372200": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DTTA371010": {
+      "manufacturer": "IBM"
+    },
+    "DTTA371290": {
+      "manufacturer": "IBM"
+    },
+    "DTTA371440": {
+      "manufacturer": "IBM"
+    },
+    "DPTA371360": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DPTA372050": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DPTA372730": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DPTA373420": {
+      "manufacturer": "IBM",
+      "year": 1999
+    },
+    "DPTA351500": {
+      "manufacturer": "IBM"
+    },
+    "DPTA352250": {
+      "manufacturer": "IBM"
+    },
+    "DPTA353000": {
+      "manufacturer": "IBM"
+    },
+    "DPTA353750": {
+      "manufacturer": "IBM"
+    },
+    "86480D6": {
+      "manufacturer": "Maxtor"
+    },
+    "90432D3": {
+      "manufacturer": "Maxtor",
+      "year": 1998
+    },
+    "90340D2": {
+      "manufacturer": "Maxtor"
+    },
+    "90510D3": {
+      "manufacturer": "Maxtor"
+    },
+    "90644D3": {
+      "manufacturer": "Maxtor"
+    },
+    "90680D4": {
+      "manufacturer": "Maxtor"
+    },
+    "90845D5": {
+      "manufacturer": "Maxtor"
+    },
+    "91020D6": {
+      "manufacturer": "Maxtor"
+    },
+    "91190D7": {
+      "manufacturer": "Maxtor"
+    },
+    "91360D8": {
+      "manufacturer": "Maxtor"
+    },
+    "91010E6": {
+      "manufacturer": "Maxtor"
+    },
+    "90432D2": {
+      "manufacturer": "Maxtor"
+    },
+    "90845D4": {
+      "manufacturer": "Maxtor"
+    },
+    "90683U2": {
+      "manufacturer": "Maxtor"
+    },
+    "91024U3": {
+      "manufacturer": "Maxtor"
+    },
+    "91366U4": {
+      "manufacturer": "Maxtor"
+    },
+    "92049U6": {
+      "manufacturer": "Maxtor"
+    },
+    "92732U8": {
+      "manufacturer": "Maxtor"
+    },
+    "ST16A011": {
+      "manufacturer": "Seagate"
+    },
+    "ST21A011": {
+      "manufacturer": "Seagate"
+    },
+    "ST32A461": {
+      "manufacturer": "Seagate"
+    },
+    "ST43A011": {
+      "manufacturer": "Seagate"
+    },
+    "ST64A011": {
+      "manufacturer": "Seagate"
+    },
+    "EL25A011": {
+      "manufacturer": "Quantum"
+    },
+    "EL51A011": {
+      "manufacturer": "Quantum"
+    },
+    "EL76A011": {
+      "manufacturer": "Quantum"
+    },
+    "EL10A012": {
+      "manufacturer": "Quantum"
+    },
+    "SE21A011": {
+      "manufacturer": "Quantum"
+    },
+    "SE32A011": {
+      "manufacturer": "Quantum"
+    },
+    "SE43A011": {
+      "manufacturer": "Quantum"
+    },
+    "SE64A011": {
+      "manufacturer": "Quantum"
+    },
+    "SE84A011": {
+      "manufacturer": "Quantum"
+    },
+    "EX12A012": {
+      "manufacturer": "Quantum"
+    },
+    "LA04A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "TX043A011": {
+      "manufacturer": "Quantum"
+    },
+    "TX064A011": {
+      "manufacturer": "Quantum"
+    },
+    "TX084A351": {
+      "manufacturer": "Quantum"
+    },
+    "TX012A011": {
+      "manufacturer": "Quantum"
+    },
+    "TS06A011": {
+      "manufacturer": "Quantum"
+    },
+    "TS08A011": {
+      "manufacturer": "Quantum"
+    },
+    "TS09A10Y": {
+      "manufacturer": "Quantum"
+    },
+    "TS10A891": {
+      "manufacturer": "Quantum"
+    },
+    "TS12A011": {
+      "manufacturer": "Quantum"
+    },
+    "TS19A011": {
+      "manufacturer": "Quantum"
+    },
+    "VG32163A": {
+      "manufacturer": "Samsung"
+    },
+    "VG34323A": {
+      "manufacturer": "Samsung"
+    },
+    "VG36483A": {
+      "manufacturer": "Samsung"
+    },
+    "SV0431D": {
+      "manufacturer": "Samsung"
+    },
+    "SV0842D": {
+      "manufacturer": "Samsung"
+    },
+    "SV1363D": {
+      "manufacturer": "Samsung"
+    },
+    "SV1824D": {
+      "manufacturer": "Samsung"
+    },
+    "ST32122A": {
+      "manufacturer": "Seagate"
+    },
+    "ST32520A": {
+      "manufacturer": "Seagate"
+    },
+    "ST33221A": {
+      "manufacturer": "Seagate"
+    },
+    "ST34321A": {
+      "manufacturer": "Seagate"
+    },
+    "ST34520A": {
+      "manufacturer": "Seagate"
+    },
+    "ST36530A": {
+      "manufacturer": "Seagate"
+    },
+    "ST36531A": {
+      "manufacturer": "Seagate"
+    },
+    "ST38420A": {
+      "manufacturer": "Seagate"
+    },
+    "ST38641A": {
+      "manufacturer": "Seagate"
+    },
+    "ST39140A": {
+      "manufacturer": "Seagate"
+    },
+    "ST313030A": {
+      "manufacturer": "Seagate"
+    },
+    "ST317240A": {
+      "manufacturer": "Seagate"
+    },
+    "MK1016GAP": {
+      "manufacturer": "Toshiba"
+    },
+    "MK1214GAP": {
+      "manufacturer": "Toshiba"
+    },
+    "MK2016GAP": {
+      "manufacturer": "Toshiba"
+    },
+    "MK4006MAV": {
+      "manufacturer": "Toshiba"
+    },
+    "MK6014MAP": {
+      "manufacturer": "Toshiba"
+    },
+    "MK6411MAT": {
+      "manufacturer": "Toshiba"
+    },
+    "AC14300": {
+      "manufacturer": "Western Digital"
+    },
+    "AC23200": {
+      "manufacturer": "Western Digital"
+    },
+    "AC24300": {
+      "manufacturer": "Western Digital"
+    },
+    "AC25100": {
+      "manufacturer": "Western Digital"
+    },
+    "AC26400": {
+      "manufacturer": "Western Digital"
+    },
+    "AC33100": {
+      "manufacturer": "Western Digital",
+      "year": 1996
+    },
+    "AC33200": {
+      "manufacturer": "Western Digital"
+    },
+    "AC34000": {
+      "manufacturer": "Western Digital"
+    },
+    "AC34300": {
+      "manufacturer": "Western Digital",
+      "year": 1997
+    },
+    "AC35100": {
+      "manufacturer": "Western Digital"
+    },
+    "AC38400": {
+      "manufacturer": "Western Digital"
+    },
+    "AC310100": {
+      "manufacturer": "Western Digital"
+    },
+    "WD64AA": {
+      "manufacturer": "Western Digital"
+    },
+    "WD100BA": {
+      "manufacturer": "Western Digital"
+    },
+    "MPE3043AE": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3084AE": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPE3173AE": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPF3102AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPF3153AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "MPF3204AT": {
+      "manufacturer": "Fujitsu"
+    },
+    "DK23BA60": {
+      "manufacturer": "Hitachi"
+    },
+    "DK23BA10": {
+      "manufacturer": "Hitachi"
+    },
+    "DK23BA20": {
+      "manufacturer": "Hitachi"
+    },
+    "DARA206000": {
+      "manufacturer": "IBM"
+    },
+    "DARA209000": {
+      "manufacturer": "IBM"
+    },
+    "DCXA208100": {
+      "manufacturer": "IBM"
+    },
+    "DXCA212000": {
+      "manufacturer": "IBM"
+    },
+    "DARA212000": {
+      "manufacturer": "IBM"
+    },
+    "DARA215000": {
+      "manufacturer": "IBM"
+    },
+    "DARA218000": {
+      "manufacturer": "IBM"
+    },
+    "DJSA205": {
+      "manufacturer": "IBM"
+    },
+    "DJSA210": {
+      "manufacturer": "IBM"
+    },
+    "DJSA220": {
+      "manufacturer": "IBM"
+    },
+    "DARA225000": {
+      "manufacturer": "IBM"
+    },
+    "DJSA230": {
+      "manufacturer": "IBM"
+    },
+    "DJSA232": {
+      "manufacturer": "IBM"
+    },
+    "90871U2": {
+      "manufacturer": "Maxtor"
+    },
+    "91021U2": {
+      "manufacturer": "Maxtor"
+    },
+    "91531U3": {
+      "manufacturer": "Maxtor"
+    },
+    "92041U4": {
+      "manufacturer": "Maxtor"
+    },
+    "51024U2": {
+      "manufacturer": "Maxtor",
+      "year": 2000
+    },
+    "51536U3": {
+      "manufacturer": "Maxtor",
+      "year": 2000
+    },
+    "52049U4": {
+      "manufacturer": "Maxtor",
+      "year": 2000
+    },
+    "53073U6": {
+      "manufacturer": "Maxtor",
+      "year": 2000
+    },
+    "54098U8": {
+      "manufacturer": "Maxtor",
+      "year": 2000
+    },
+    "EX32A012": {
+      "manufacturer": "Quantum"
+    },
+    "EX51A012": {
+      "manufacturer": "Quantum"
+    },
+    "EX64A012": {
+      "manufacturer": "Quantum"
+    },
+    "EX10A011": {
+      "manufacturer": "Quantum"
+    },
+    "EX12A011": {
+      "manufacturer": "Quantum"
+    },
+    "CR43A013": {
+      "manufacturer": "Quantum"
+    },
+    "CR64A011": {
+      "manufacturer": "Quantum"
+    },
+    "CR84A011": {
+      "manufacturer": "Quantum"
+    },
+    "CR13A011": {
+      "manufacturer": "Quantum"
+    },
+    "CX06A012": {
+      "manufacturer": "Quantum"
+    },
+    "CX10A012": {
+      "manufacturer": "Quantum"
+    },
+    "CX13A012": {
+      "manufacturer": "Quantum"
+    },
+    "CX20A012": {
+      "manufacturer": "Quantum"
+    },
+    "LA08A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LA13A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LA17A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LA26A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LC07A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LC15A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LC20A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LC30A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LD10A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LD20A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LD30A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LD40A011": {
+      "manufacturer": "Quantum",
+      "year": 1999
+    },
+    "LM10A011": {
+      "manufacturer": "Quantum",
+      "year": 2000
+    },
+    "LM15A011": {
+      "manufacturer": "Quantum",
+      "year": 2000
+    },
+    "LM20A011": {
+      "manufacturer": "Quantum",
+      "year": 2000
+    },
+    "LM30A011": {
+      "manufacturer": "Quantum",
+      "year": 2000
+    },
+    "SV0432D": {
+      "manufacturer": "Samsung"
+    },
+    "SV0682D": {
+      "manufacturer": "Samsung"
+    },
+    "SV1023D": {
+      "manufacturer": "Samsung"
+    },
+    "SV1364D": {
+      "manufacturer": "Samsung"
+    },
+    "SV1705D": {
+      "manufacturer": "Samsung"
+    },
+    "SV2046D": {
+      "manufacturer": "Samsung"
+    },
+    "ST32112A": {
+      "manufacturer": "Seagate"
+    },
+    "ST34311A": {
+      "manufacturer": "Seagate"
+    },
+    "ST36421A": {
+      "manufacturer": "Seagate"
+    },
+    "ST38421A": {
+      "manufacturer": "Seagate"
+    },
+    "ST34313A": {
+      "manufacturer": "Seagate"
+    },
+    "ST38410A": {
+      "manufacturer": "Seagate"
+    },
+    "ST313021A": {
+      "manufacturer": "Seagate"
+    },
+    "ST317221A": {
+      "manufacturer": "Seagate"
+    },
+    "ST310212A": {
+      "manufacturer": "Seagate"
+    },
+    "ST315323A": {
+      "manufacturer": "Seagate"
+    },
+    "ST320423A": {
+      "manufacturer": "Seagate"
+    },
+    "MK1517GAP": {
+      "manufacturer": "Toshiba"
+    },
+    "MK2018GAS": {
+      "manufacturer": "Toshiba"
+    },
+    "MK3017GAS": {
+      "manufacturer": "Toshiba"
+    },
+    "MK4021GAS": {
+      "manufacturer": "Toshiba"
+    },
+    "MK6021GAS": {
+      "manufacturer": "Toshiba"
+    },
+    "AC310000": {
+      "manufacturer": "Western Digital"
+    },
+    "WD100BB": {
+      "manufacturer": "Western Digital"
+    },
+    "WD102AA": {
+      "manufacturer": "Western Digital"
+    },
+    "WD204BA": {
+      "manufacturer": "Western Digital"
+    },
+    "WD408AA": {
+      "manufacturer": "Western Digital"
+    },
+    "WD135BA": {
+      "manufacturer": "Western Digital"
+    },
+    "WD200BA": {
+      "manufacturer": "Western Digital"
+    },
+    "2B010H1": {
+      "manufacturer": "Maxtor"
+    },
+    "2B015H1": {
+      "manufacturer": "Maxtor"
+    },
+    "2B020H1": {
+      "manufacturer": "Maxtor"
+    },
+    "ST320410A": {
+      "manufacturer": "Seagate"
+    },
+    "ST340810A": {
+      "manufacturer": "Seagate"
+    },
+    "ST360020A": {
+      "manufacturer": "Seagate"
+    },
+    "ST380020A": {
+      "manufacturer": "Seagate"
+    },
+    "6Y060L0": {
+      "manufacturer": "Maxtor"
+    },
+    "6Y080L0": {
+      "manufacturer": "Maxtor"
+    },
+    "6Y068P0": {
+      "manufacturer": "Maxtor"
+    },
+    "6Y120L0": {
+      "manufacturer": "Maxtor"
+    },
+    "6Y120P0": {
+      "manufacturer": "Maxtor"
+    },
+    "D3835": {
+      "manufacturer": "NEC"
+    },
+    "D3841": {
+      "manufacturer": "NEC"
+    },
+    "D3855": {
+      "manufacturer": "NEC"
+    },
+    "D3856": {
+      "manufacturer": "NEC"
+    },
+    "D3861": {
+      "manufacturer": "NEC"
+    },
+    "D3872": {
+      "manufacturer": "NEC"
+    },
+    "D3881": {
+      "manufacturer": "NEC"
+    },
+    "D5852": {
+      "manufacturer": "NEC"
+    },
+    "D5862": {
+      "manufacturer": "NEC"
+    },
+    "D5882": {
+      "manufacturer": "NEC"
+    },
+    "D5892": {
+      "manufacturer": "NEC"
+    },
+    "DPES30540": {
+      "manufacturer": "IBM"
+    },
+    "DPES30810": {
+      "manufacturer": "IBM"
+    },
+    "DPES31080": {
+      "manufacturer": "IBM"
+    },
+    "XC09L011": {
+      "manufacturer": "Quantum"
+    },
+    "XC18L011": {
+      "manufacturer": "Quantum"
+    },
+    "XC36L011": {
+      "manufacturer": "Quantum"
+    },
+    "ST39103LW": {
+      "manufacturer": "Seagate"
+    },
+    "ST39103LWV": {
+      "manufacturer": "Seagate"
+    },
+    "ST39133LWV": {
+      "manufacturer": "Seagate"
+    },
+    "ST318203LW": {
+      "manufacturer": "Seagate"
+    },
+    "ST318203LWV": {
+      "manufacturer": "Seagate"
+    },
+    "ST318233LWV": {
+      "manufacturer": "Seagate"
+    }
+  },
+  "cdrom": {
+    "86cd": {
+      "manufacturer": "86Box"
+    },
+    "86cd100": {
+      "manufacturer": "86Box"
+    },
+    "86cdr": {
+      "manufacturer": "86Box"
+    },
+    "86cdrw": {
+      "manufacturer": "86Box"
+    },
+    "86dvd": {
+      "manufacturer": "86Box"
+    },
+    "86combo": {
+      "manufacturer": "86Box"
+    },
+    "86dvdram": {
+      "manufacturer": "86Box"
+    },
+    "86pd": {
+      "manufacturer": "86Box"
+    },
+    "86hddvd": {
+      "manufacturer": "86Box"
+    },
+    "86bd": {
+      "manufacturer": "86Box"
+    },
+    "86ultra": {
+      "manufacturer": "86Box"
+    },
+    "acer_656a": {
+      "manufacturer": "Acer"
+    },
+    "acer_8432ia": {
+      "manufacturer": "Acer"
+    },
+    "aopen_924e": {
+      "manufacturer": "AOpen"
+    },
+    "aopen_948e": {
+      "manufacturer": "AOpen"
+    },
+    "aopen_950e": {
+      "manufacturer": "AOpen"
+    },
+    "aopen_952e": {
+      "manufacturer": "AOpen"
+    },
+    "aopen_956e": {
+      "manufacturer": "AOpen"
+    },
+    "aopen_9632": {
+      "manufacturer": "AOpen"
+    },
+    "asus_500": {
+      "manufacturer": "ASUS"
+    },
+    "asus_520": {
+      "manufacturer": "ASUS"
+    },
+    "asus_e616": {
+      "manufacturer": "ASUS"
+    },
+    "azt_cda": {
+      "manufacturer": "AZT"
+    },
+    "benq_656a": {
+      "manufacturer": "BenQ"
+    },
+    "btc_16xa": {
+      "manufacturer": "BTC"
+    },
+    "btc_24x": {
+      "manufacturer": "BTC"
+    },
+    "btc_24xhm": {
+      "manufacturer": "BTC"
+    },
+    "btc_36xh": {
+      "manufacturer": "BTC"
+    },
+    "chinon_431": {
+      "manufacturer": "Chinon"
+    },
+    "chinon_435": {
+      "manufacturer": "Chinon"
+    },
+    "compaq_pd1": {
+      "manufacturer": "Compaq"
+    },
+    "creative_cd200": {
+      "manufacturer": "Creative"
+    },
+    "creative_2422": {
+      "manufacturer": "Creative"
+    },
+    "creative_3621": {
+      "manufacturer": "Creative"
+    },
+    "creative_5220": {
+      "manufacturer": "Creative"
+    },
+    "creative_620": {
+      "manufacturer": "Creative"
+    },
+    "creative_d2240": {
+      "manufacturer": "CREATIVEDVD-ROM"
+    },
+    "dec_42": {
+      "manufacturer": "DEC"
+    },
+    "dec_45": {
+      "manufacturer": "DEC"
+    },
+    "ecs_300": {
+      "manufacturer": "ECS"
+    },
+    "ecs_600": {
+      "manufacturer": "ECS"
+    },
+    "funai_cd200f": {
+      "manufacturer": "FUNAI"
+    },
+    "goldstar": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_8240b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_8320b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_8322b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "gs_8400b_102": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "gs_8400b_103": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_8400b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_8484b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_r542b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_r560b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "goldstar_r580b": {
+      "manufacturer": "LG / GoldStar"
+    },
+    "grundig_100": {
+      "manufacturer": "GRUNDIG"
+    },
+    "grundig_100ipw": {
+      "manufacturer": "GRUNDIG"
+    },
+    "hitachi_1503s": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_r7930": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_r8130": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_r8330": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_r8435": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_2000": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_2500": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_7500": {
+      "manufacturer": "Hitachi"
+    },
+    "hldtst_8526b": {
+      "manufacturer": "LG"
+    },
+    "hldtst_4160": {
+      "manufacturer": "LG"
+    },
+    "hldtst_h42l": {
+      "manufacturer": "LG"
+    },
+    "hldtst_8082": {
+      "manufacturer": "LG"
+    },
+    "hldtst_8163": {
+      "manufacturer": "LG"
+    },
+    "hldtst_h10n": {
+      "manufacturer": "LG"
+    },
+    "hp_7200": {
+      "manufacturer": "HP"
+    },
+    "hp_1040i": {
+      "manufacturer": "HP"
+    },
+    "kenwood_421": {
+      "manufacturer": "Kenwood",
+      "year": 1999
+    },
+    "leoptics_24x": {
+      "manufacturer": "LEOPTICS"
+    },
+    "lg_8160b": {
+      "manufacturer": "LG"
+    },
+    "lg_8240b": {
+      "manufacturer": "LG"
+    },
+    "lg_8322b": {
+      "manufacturer": "LG"
+    },
+    "lg_8400c": {
+      "manufacturer": "LG"
+    },
+    "lg_8482b": {
+      "manufacturer": "LG"
+    },
+    "lg_8522b": {
+      "manufacturer": "LG"
+    },
+    "lg_8245b": {
+      "manufacturer": "LG"
+    },
+    "lg_d8160b": {
+      "manufacturer": "LG"
+    },
+    "lg_d820b": {
+      "manufacturer": "LG"
+    },
+    "liteon_52246s": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_167t": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_401s": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_812s": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_166d": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_204": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_242": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_ltn242": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_301": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_323": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_382": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_403": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_526d": {
+      "manufacturer": "Lite-On"
+    },
+    "liteon_48125s": {
+      "manufacturer": "Lite-On"
+    },
+    "maddog_16x": {
+      "manufacturer": "MAD DOG"
+    },
+    "maddog_56x": {
+      "manufacturer": "MAD DOG"
+    },
+    "matshita_501": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_504": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_506": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_508": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_581": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_583": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_585": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_587": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_588": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_594": {
+      "manufacturer": "Panasonic"
+    },
+    "cr521b": {
+      "manufacturer": "Panasonic"
+    },
+    "cr562": {
+      "manufacturer": "Panasonic",
+      "year": 1992
+    },
+    "cr562_076": {
+      "manufacturer": "Panasonic",
+      "year": 1992
+    },
+    "cr562_080": {
+      "manufacturer": "Panasonic",
+      "year": 1992
+    },
+    "cr562_081k": {
+      "manufacturer": "Panasonic",
+      "year": 1992
+    },
+    "cr563": {
+      "manufacturer": "Panasonic",
+      "year": 1993
+    },
+    "cr563_075": {
+      "manufacturer": "Panasonic",
+      "year": 1993
+    },
+    "cr563_080": {
+      "manufacturer": "Panasonic",
+      "year": 1993
+    },
+    "matshita_571": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_572": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_574": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_8584": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_8587": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_lf1000": {
+      "manufacturer": "Panasonic"
+    },
+    "matshita_lf1195c": {
+      "manufacturer": "Panasonic"
+    },
+    "panasonic_uj225": {
+      "manufacturer": "Panasonic"
+    },
+    "mitsumi_480ate": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_120t": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_240s": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_322m": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_400c": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_4820t": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_600s": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_810t4": {
+      "manufacturer": "Mitsumi"
+    },
+    "mitsumi_400e": {
+      "manufacturer": "Mitsumi"
+    },
+    "nec_5": {
+      "manufacturer": "NEC"
+    },
+    "nec_211": {
+      "manufacturer": "NEC"
+    },
+    "nec_25": {
+      "manufacturer": "NEC"
+    },
+    "nec_260_early": {
+      "manufacturer": "NEC"
+    },
+    "nec_260": {
+      "manufacturer": "NEC"
+    },
+    "nec_272": {
+      "manufacturer": "NEC"
+    },
+    "nec_273_early": {
+      "manufacturer": "NEC"
+    },
+    "nec_273": {
+      "manufacturer": "NEC"
+    },
+    "nec_280_early": {
+      "manufacturer": "NEC"
+    },
+    "nec_280": {
+      "manufacturer": "NEC"
+    },
+    "nec_289": {
+      "manufacturer": "NEC"
+    },
+    "nec_38": {
+      "manufacturer": "NEC"
+    },
+    "nec_464": {
+      "manufacturer": "NEC"
+    },
+    "nec_75": {
+      "manufacturer": "NEC"
+    },
+    "nec_77": {
+      "manufacturer": "NEC"
+    },
+    "nec_900": {
+      "manufacturer": "NEC"
+    },
+    "nec_1300a": {
+      "manufacturer": "NEC"
+    },
+    "nec_1801a": {
+      "manufacturer": "NEC"
+    },
+    "nec_1900a": {
+      "manufacturer": "NEC"
+    },
+    "nec_3002a": {
+      "manufacturer": "NEC"
+    },
+    "nec_hr1100a": {
+      "manufacturer": "NEC"
+    },
+    "nec_d1300a": {
+      "manufacturer": "NEC"
+    },
+    "nec_d3500a": {
+      "manufacturer": "NEC"
+    },
+    "newmax_7120": {
+      "manufacturer": "NEWMAX"
+    },
+    "octek_810": {
+      "manufacturer": "OCTEK"
+    },
+    "philips_323": {
+      "manufacturer": "Philips"
+    },
+    "philips_403": {
+      "manufacturer": "Philips"
+    },
+    "philips_2000": {
+      "manufacturer": "Philips"
+    },
+    "philips_2600": {
+      "manufacturer": "Philips"
+    },
+    "philips_4401": {
+      "manufacturer": "Philips"
+    },
+    "philips_4801": {
+      "manufacturer": "Philips"
+    },
+    "philips_cm100": {
+      "manufacturer": "Philips",
+      "year": 1992
+    },
+    "philips_cm205": {
+      "manufacturer": "Philips",
+      "year": 1992
+    },
+    "philips_cm205ms": {
+      "manufacturer": "Philips"
+    },
+    "pioneer_a12x": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_u124x": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_u16s": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_u24x": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_604x": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_115lh": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_121": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_106d": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_110d": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_mcc": {
+      "manufacturer": "Pioneer"
+    },
+    "pioneer_305s": {
+      "manufacturer": "Pioneer"
+    },
+    "plextor_12cs": {
+      "manufacturer": "Plextor"
+    },
+    "plextor_12ts": {
+      "manufacturer": "Plextor",
+      "year": 1997
+    },
+    "plextor_20ts": {
+      "manufacturer": "Plextor"
+    },
+    "plextor_32ts": {
+      "manufacturer": "Plextor",
+      "year": 1998
+    },
+    "plextor_40ts": {
+      "manufacturer": "Plextor",
+      "year": 1999
+    },
+    "plextor_43ch": {
+      "manufacturer": "Plextor",
+      "year": 1994
+    },
+    "plextor_83cs": {
+      "manufacturer": "Plextor",
+      "year": 1996
+    },
+    "pioneer_800a": {
+      "manufacturer": "Plextor"
+    },
+    "plextor_b900a": {
+      "manufacturer": "Plextor"
+    },
+    "ricoh_7040": {
+      "manufacturer": "Ricoh"
+    },
+    "samsung_140": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_148f": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_152": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_2431": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_3231": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_830": {
+      "manufacturer": "Samsung",
+      "year": 1996
+    },
+    "samsung_616e": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_816": {
+      "manufacturer": "Samsung"
+    },
+    "samsung_162c": {
+      "manufacturer": "Samsung"
+    },
+    "sanyo_crd254p": {
+      "manufacturer": "Sanyo"
+    },
+    "sanyo_crd254sh": {
+      "manufacturer": "Sanyo"
+    },
+    "sanyo_crd820p": {
+      "manufacturer": "Sanyo"
+    },
+    "sony_bc5500a": {
+      "manufacturer": "Sony"
+    },
+    "sony_bwu100a": {
+      "manufacturer": "Sony"
+    },
+    "sony_541": {
+      "manufacturer": "Sony"
+    },
+    "sony_561": {
+      "manufacturer": "Sony"
+    },
+    "sony_76s": {
+      "manufacturer": "Sony"
+    },
+    "sony_311": {
+      "manufacturer": "Sony"
+    },
+    "sony_4011": {
+      "manufacturer": "Sony"
+    },
+    "sony_5225": {
+      "manufacturer": "Sony"
+    },
+    "sony_611": {
+      "manufacturer": "Sony"
+    },
+    "sony_76": {
+      "manufacturer": "Sony"
+    },
+    "sony_cdu31a": {
+      "manufacturer": "Sony",
+      "year": 1992
+    },
+    "sony_cdu33a": {
+      "manufacturer": "Sony",
+      "year": 1993
+    },
+    "sony_1612": {
+      "manufacturer": "Sony"
+    },
+    "sony_1615": {
+      "manufacturer": "Sony"
+    },
+    "sony_510ak": {
+      "manufacturer": "Sony"
+    },
+    "sony_530a": {
+      "manufacturer": "Sony"
+    },
+    "sony_710a": {
+      "manufacturer": "Sony"
+    },
+    "sony_810a": {
+      "manufacturer": "Sony"
+    },
+    "shinaken_3x1s": {
+      "manufacturer": "ShinaKen"
+    },
+    "teac_50": {
+      "manufacturer": "TEAC"
+    },
+    "teac_224e": {
+      "manufacturer": "TEAC"
+    },
+    "teac_516e": {
+      "manufacturer": "TEAC"
+    },
+    "teac_516s": {
+      "manufacturer": "TEAC"
+    },
+    "teac_524ea": {
+      "manufacturer": "TEAC"
+    },
+    "teac_532e": {
+      "manufacturer": "TEAC"
+    },
+    "teac_532ea": {
+      "manufacturer": "TEAC"
+    },
+    "teac_532s": {
+      "manufacturer": "TEAC"
+    },
+    "teac_540e": {
+      "manufacturer": "TEAC"
+    },
+    "teac_cd55a": {
+      "manufacturer": "TEAC",
+      "year": 1994
+    },
+    "teac_520e": {
+      "manufacturer": "TEAC"
+    },
+    "teac_55s": {
+      "manufacturer": "TEAC"
+    },
+    "teac_56s": {
+      "manufacturer": "TEAC"
+    },
+    "teac_520": {
+      "manufacturer": "TEAC"
+    },
+    "teac_516d": {
+      "manufacturer": "TEAC"
+    },
+    "teac_pd518e": {
+      "manufacturer": "TEAC"
+    },
+    "texel_3024": {
+      "manufacturer": "TEXEL"
+    },
+    "texel_3028": {
+      "manufacturer": "TEXEL"
+    },
+    "toshiba_xm": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_c2612": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_1502b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_3201b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_3301ta": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_3701b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_4101b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_5302b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_5302ta": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_5401b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_5701a": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_5702b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6002b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6102b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6202b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6401a": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6402b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6502b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_6702b": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_m1202": {
+      "manufacturer": "Toshiba",
+      "year": 1998
+    },
+    "toshiba_m1401": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_m1402": {
+      "manufacturer": "Toshiba",
+      "year": 2000
+    },
+    "toshiba_m1802": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_m1912": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_m2012": {
+      "manufacturer": "Toshiba"
+    },
+    "toshiba_h802a": {
+      "manufacturer": "Toshiba"
+    },
+    "wearnes_110": {
+      "manufacturer": "Wearnes"
+    },
+    "wearnes_120": {
+      "manufacturer": "Wearnes"
+    },
+    "yamaha_cdr401t": {
+      "manufacturer": "Yamaha"
+    },
+    "yamaha_crw2260": {
+      "manufacturer": "Yamaha"
+    },
+    "yamaha_crw4260": {
+      "manufacturer": "Yamaha"
+    },
+    "yamaha_crw4001": {
+      "manufacturer": "Yamaha"
+    },
+    "yamaha_crw4416s": {
+      "manufacturer": "Yamaha"
+    },
+    "yamaha_crw8424": {
+      "manufacturer": "Yamaha"
+    }
+  },
+  "other": {
+    "BETA20": {
+      "manufacturer": "Iomega",
+      "year": 1987
+    },
+    "BETA44": {
+      "manufacturer": "Iomega",
+      "year": 1989
+    },
+    "BETA90": {
+      "manufacturer": "Iomega",
+      "year": 1991
+    },
+    "BETA150": {
+      "manufacturer": "Iomega",
+      "year": 1993
+    },
+    "BETA230": {
+      "manufacturer": "Iomega",
+      "year": 1994
+    },
+    "ZIP 100": {
+      "manufacturer": "Iomega",
+      "year": 1994
+    },
+    "ZIP 250": {
+      "manufacturer": "Iomega",
+      "year": 1998
+    },
+    "ZIP 750": {
+      "manufacturer": "Iomega",
+      "year": 2002
+    },
+    "JAZ 1GB": {
+      "manufacturer": "Iomega",
+      "year": 1995
+    },
+    "JAZ 2GB": {
+      "manufacturer": "Iomega",
+      "year": 1998
+    },
+    "REV 35": {
+      "manufacturer": "Iomega",
+      "year": 2004
+    },
+    "REV 70": {
+      "manufacturer": "Iomega",
+      "year": 2006
+    },
+    "REV 120": {
+      "manufacturer": "Iomega",
+      "year": 2008
+    },
+    "EZ135": {
+      "manufacturer": "SyQuest",
+      "year": 1995
+    },
+    "EZ230": {
+      "manufacturer": "SyQuest",
+      "year": 1996
+    },
+    "SQ555": {
+      "manufacturer": "SyQuest",
+      "year": 1988
+    },
+    "SQ5110": {
+      "manufacturer": "SyQuest",
+      "year": 1991
+    },
+    "SQ5200": {
+      "manufacturer": "SyQuest",
+      "year": 1994
+    },
+    "SQ3105": {
+      "manufacturer": "SyQuest",
+      "year": 1993
+    },
+    "SQ3270": {
+      "manufacturer": "SyQuest",
+      "year": 1994
+    },
+    "SYJET": {
+      "manufacturer": "SyQuest",
+      "year": 1997
+    },
+    "SPARQ": {
+      "manufacturer": "SyQuest",
+      "year": 1997
+    },
+    "LS-120": {
+      "manufacturer": "Panasonic",
+      "year": 1996
+    },
+    "LS-240": {
+      "manufacturer": "Panasonic",
+      "year": 2000
+    },
+    "SUPERDISK": {
+      "manufacturer": "Imation",
+      "year": 1996
+    },
+    "FLOPTICAL": {
+      "manufacturer": "Insite",
+      "year": 1991
+    },
+    "VIPER 150": {
+      "manufacturer": "Archive",
+      "year": 1988
+    },
+    "Python": {
+      "manufacturer": "Archive",
+      "year": 1991
+    },
+    "Colorado 250": {
+      "manufacturer": "Colorado",
+      "year": 1991
+    },
+    "Ditto 2GB": {
+      "manufacturer": "Iomega",
+      "year": 1996
+    },
+    "Ditto Max": {
+      "manufacturer": "Iomega",
+      "year": 1997
+    },
+    "QIC-3020": {
+      "manufacturer": "Iomega",
+      "year": 1995
+    },
+    "C5683A": {
+      "manufacturer": "HP",
+      "year": 1999
+    },
+    "MDH-10": {
+      "manufacturer": "Sony",
+      "year": 1994
+    },
+    "MDM110": {
+      "manufacturer": "Sony",
+      "year": 1994
+    },
+    "M2512A": {
+      "manufacturer": "Fujitsu",
+      "year": 1994
+    },
+    "M2513": {
+      "manufacturer": "Fujitsu",
+      "year": 1996
+    },
+    "MCC3064": {
+      "manufacturer": "Fujitsu",
+      "year": 1998
+    },
+    "MCE3130": {
+      "manufacturer": "Fujitsu",
+      "year": 2001
+    },
+    "MCF3064": {
+      "manufacturer": "Fujitsu",
+      "year": 1999
+    },
+    "MCJ3230": {
+      "manufacturer": "Fujitsu",
+      "year": 2002
+    },
+    "5.25\" 180k": {
+      "manufacturer": "5.25\" Floppy",
+      "year": 1981
+    },
+    "5.25\" 360k": {
+      "manufacturer": "5.25\" Floppy",
+      "year": 1982
+    },
+    "5.25\" 720k": {
+      "manufacturer": "5.25\" Floppy",
+      "year": 1984
+    },
+    "5.25\" 1.2M": {
+      "manufacturer": "5.25\" Floppy",
+      "year": 1984
+    },
+    "3.5\" 360k": {
+      "manufacturer": "3.5\" Floppy",
+      "year": 1984
+    },
+    "3.5\" 720k": {
+      "manufacturer": "3.5\" Floppy",
+      "year": 1986
+    },
+    "3.5\" 1.44M": {
+      "manufacturer": "3.5\" Floppy",
+      "year": 1987
+    },
+    "3.5\" 2.88M": {
+      "manufacturer": "3.5\" Floppy",
+      "year": 1991
+    },
+    "3.5\" 1.25M": {
+      "manufacturer": "3.5\" Floppy",
+      "year": 1987
+    }
+  }
+}

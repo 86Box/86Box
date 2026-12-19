@@ -50,6 +50,7 @@ extern "C" {
 #include <QCheckBox>
 #include "ui_qt_settingsharddisks.h"
 
+#include "qt_drive_catalog.hpp"
 #include "qt_harddrive_common.hpp"
 #include "qt_drive_list.hpp"
 #include "qt_drivetreeview.hpp"
@@ -422,6 +423,7 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
     Harddrives::widenPopup(ui->comboBoxChannel);
 
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
+    ui->speedLayout->insertWidget(1, DriveCatalog::makeBrowseButton(ui->hdControls, ui->comboBoxSpeed, DEV_HDD));
 
     hard_disk_icon = QIcon(":/settings/qt/icons/hard_disk.ico");
 
