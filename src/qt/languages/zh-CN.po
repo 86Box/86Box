@@ -458,10 +458,10 @@ msgid "Nex&t disc"
 msgstr "下个光盘(&T)"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "前一磁盘(&V)"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "前一光盘(&V)"
 
 msgid "&Mute"
 msgstr "静音(&M)"
