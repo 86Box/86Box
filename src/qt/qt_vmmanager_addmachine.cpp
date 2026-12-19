@@ -98,6 +98,12 @@ NameAndLocationPage::
     displayName->installEventFilter(this);
     registerField("displayName", displayName);
 
+    skipWizard = new QCheckBox(tr("&Skip wizard"));
+    connect(skipWizard, &QCheckBox::toggled, this, [this](bool checked) {
+        setFinalPage(checked);
+        emit completeChanged();
+    });
+
     const auto layout = new QGridLayout();
     // Spacer row
     layout->setRowMinimumHeight(1, 20);
@@ -123,7 +129,9 @@ NameAndLocationPage::
     layout->setRowMinimumHeight(7, 20);
     layout->addWidget(displayNameLabel, 8, 0);
     layout->addWidget(displayName, 8, 1);
-    layout->setRowStretch(9, 1);
+    layout->setRowMinimumHeight(9, 12);
+    layout->addWidget(skipWizard, 10, 0, 1, -1);
+    layout->setRowStretch(11, 1);
     setLayout(layout);
 
 #ifdef CUSTOM_SYSTEM_LOCATION
@@ -131,9 +139,20 @@ NameAndLocationPage::
 #endif
 }
 
+void
+NameAndLocationPage::initializePage()
+{
+    const bool hasClassic = wizard()->page(VMManagerAddMachine::Page_Hardware) != nullptr;
+    skipWizard->setVisible(hasClassic);
+    if (!hasClassic)
+        skipWizard->setChecked(false);
+}
+
 int
 NameAndLocationPage::nextId() const
 {
+    if (skipWizard->isChecked())
+        return -1;
     if (wizard()->page(VMManagerAddMachine::Page_Hardware))
         return VMManagerAddMachine::Page_Hardware;
     return VMManagerAddMachine::Page_Conclusion;
@@ -203,7 +222,10 @@ NameAndLocationPage::eventFilter(QObject *watched, QEvent *event)
             // Only advance if the validator is satisfied (isComplete)
             if (const auto wizard = qobject_cast<QWizard *>(this->wizard())) {
                 if (wizard->currentPage()->isComplete()) {
-                    wizard->next();
+                    if (isFinalPage())
+                        wizard->accept();
+                    else
+                        wizard->next();
                 }
             }
             // Discard the key event

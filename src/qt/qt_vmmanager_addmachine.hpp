@@ -15,6 +15,7 @@
 #ifndef QT_VMMANAGER_ADDMACHINE_H
 #define QT_VMMANAGER_ADDMACHINE_H
 
+#include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QRegularExpression>
@@ -65,6 +66,7 @@ private:
     QLineEdit *systemLocation;
 #endif
     QLineEdit *displayName;
+    QCheckBox *skipWizard;
     QLabel    *systemNameValidation;
     QRegularExpression dirValidate;
 #ifdef CUSTOM_SYSTEM_LOCATION
@@ -73,6 +75,7 @@ private slots:
     void chooseDirectoryLocation();
 #endif
 protected:
+    void               initializePage() override;
     [[nodiscard]] bool isComplete() const override;
     bool               eventFilter(QObject *watched, QEvent *event) override;
 };
