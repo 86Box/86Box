@@ -4698,6 +4698,7 @@ save_sound(void)
         ini_section_delete_var(cat, "playback_system");
     else
         ini_section_set_int(cat, "playback_system", routes >> SOUND_CARD_MAX);
+    sound_source_save_routes();
 
     for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
         const char *device = sound_playback_get_device(source);

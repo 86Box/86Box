@@ -433,10 +433,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         QIcon cdr_img_icon    = QIcon(":/settings/qt/icons/cdr_image.ico");
         QIcon cdrw_img_icon   = QIcon(":/settings/qt/icons/cdrw_image.ico");
         QIcon dvdram_img_icon = QIcon(":/settings/qt/icons/dvdram_image.ico");
-        cdromMutePos[i] = menu->children().count();
-        menu->addAction(QIcon(":/settings/qt/icons/cdrom_mute.ico"), tr("&Mute"), [this, i]() { cdromMute(i); })->setCheckable(true);
-        if (cdrom_is_writable(t) || cdrom_is_dvdram(t) || cdrom_is_pd(t))
-            menu->addSeparator();
+        cdromMutePos[i] = -1;
         if (cdrom_is_cdr(t))
             menu->addAction(getIconWithIndicator(cdr_img_icon, pixmap_size, QIcon::Normal, New), tr("&New CD-R image…"), [this, i]() { cdromInsertBlank(i, CD_BLANK_CDR); })->setCheckable(false);
         if (cdrom_is_cdrw(t))
@@ -1405,9 +1402,12 @@ MediaMenu::cdromUpdateMenu(int i)
     }
     QIcon mute_icon   = QIcon(":/settings/qt/icons/cdrom_mute.ico");
 
-    auto *muteMenu = dynamic_cast<QAction *>(childs[cdromMutePos[i]]);
-    muteMenu->setIcon((cdrom[i].sound_on == 0) ? unmute_icon : mute_icon);
-    muteMenu->setText((cdrom[i].sound_on == 0) ? tr("&Unmute") : tr("&Mute"));
+    if (cdromMutePos[i] >= 0 && cdromMutePos[i] < childs.size()) {
+        if (auto *muteMenu = dynamic_cast<QAction *>(childs[cdromMutePos[i]])) {
+            muteMenu->setIcon((cdrom[i].sound_on == 0) ? unmute_icon : mute_icon);
+            muteMenu->setText((cdrom[i].sound_on == 0) ? tr("&Unmute") : tr("&Mute"));
+        }
+    }
 
     auto *ejectMenu = dynamic_cast<QAction *>(childs[cdromEjectPos[i]]);
     ejectMenu->setEnabled(!name.isEmpty());

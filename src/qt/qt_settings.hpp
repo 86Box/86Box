@@ -37,6 +37,9 @@ public:
     int currentUsbMsd() const;
     int currentPcmciaCard(int s) const;
     bool currentLptEnabled(int port) const;
+    int currentCaptureCard(int slot) const;
+    void setCaptureCard(int slot, int type);
+    QVector<QPair<int, QString>> configuredCdroms() const;
 
     static Settings *settings;
 

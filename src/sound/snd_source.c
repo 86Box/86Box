@@ -43,7 +43,9 @@ typedef struct sound_source_t {
     int                    cls;        /* Stream class + 1, 0 for none. */
     int                    pos;
     int                    gain;       /* Per-source gain in dB. */
+    int                    muted;      /* Per-source mute override. */
     int                    playback_route; /* Sound card slot or system playback route. */
+    char                   route_device[512]; /* Optional per-source host output override. */
     char                   key[64];    /* Configuration key of the gain. */
     char                   label[192]; /* What the user sees. */
     char                   what[32];   /* What the source is of its device (FM, PCM...). */
@@ -299,7 +301,8 @@ sound_source_do_close(sound_source_t *src)
 static void
 sound_source_do_init(sound_source_t *src)
 {
-    src->src = sound_backend_init_source(src->sample_rate, src->buffer_size * 2, src->playback_route);
+    src->src = sound_backend_init_source_for(src->sample_rate, src->buffer_size * 2,
+                                             src->playback_route, src->route_device);
 }
 
 void
@@ -412,7 +415,7 @@ sound_source_block(sound_source_t *src, const int frames)
     if ((src->cls != 0) && (frames == src->buffer_size))
         sound_source_class_tap(src);
 
-    if (!(sound_playback_get_routes() & (1u << src->playback_route))) {
+    if (src->muted || !(sound_playback_get_routes() & (1u << src->playback_route))) {
         memset(src->buf16, 0, frames * 2 * sizeof(*src->buf16));
         sound_source_give_buffer(src, src->buf16, frames);
         return;
@@ -460,7 +463,8 @@ sound_source_switch_rate(sound_source_t *src)
 
     /* The old stream still has its last blocks queued: the new one takes over
        where they end instead of dropping them. */
-    src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2, src->playback_route);
+    src->src = sound_backend_replace_source_for(old, src->sample_rate, src->buffer_size * 2,
+                                                src->playback_route, src->route_device);
 
     /* The next sample at the new rate is one new period away. */
     if (timer_is_enabled(&src->timer))
@@ -660,7 +664,10 @@ sound_source_identify(sound_source_t *src)
         snprintf(src->label, sizeof(src->label), "Source #%i", ordinal + 1);
     }
 
-    src->gain = config_get_int("Sound gains", src->key, 0);
+    src->gain  = config_get_int("Sound gains", src->key, 0);
+    src->muted = config_get_int("Sound source muted", src->key, 0) != 0;
+    const char *override_dev = config_get_string("Sound source devices", src->key, "");
+    snprintf(src->route_device, sizeof(src->route_device), "%s", override_dev ? override_dev : "");
 }
 
 void *
@@ -827,6 +834,12 @@ sound_source_card_count(void)
 }
 
 int
+sound_source_get_card_count(void)
+{
+    return sound_source_card_count();
+}
+
+int
 sound_source_get_count(void)
 {
     return sound_source_card_count() + sound_stream_extra_count();
@@ -904,6 +917,70 @@ sound_source_get_label(const int n)
     return src->label;
 }
 
+const char *
+sound_source_get_key(const int n)
+{
+    const sound_source_t *src = sound_source_nth(n);
+
+    return (src != NULL) ? src->key : "";
+}
+
+const char *
+sound_source_get_what(const int n)
+{
+    const sound_source_t *src = sound_source_nth(n);
+
+    if (src == NULL)
+        return "";
+    if (src->what[0] != '\0')
+        return src->what;
+    const char *cls = sound_source_class_what(src);
+    return cls ? cls : "Output";
+}
+
+int
+sound_source_get_playback_route(const int n)
+{
+    const sound_source_t *src = sound_source_nth(n);
+
+    return (src != NULL) ? src->playback_route : -1;
+}
+
+int
+sound_source_get_muted(const int n)
+{
+    const sound_source_t *src = sound_source_nth(n);
+
+    return (src != NULL) ? src->muted : 0;
+}
+
+void
+sound_source_set_muted(const int n, const int muted)
+{
+    sound_source_t *src = sound_source_nth(n);
+
+    if (src != NULL)
+        src->muted = muted ? 1 : 0;
+}
+
+const char *
+sound_source_get_route_device(const int n)
+{
+    const sound_source_t *src = sound_source_nth(n);
+
+    return (src != NULL) ? src->route_device : "";
+}
+
+void
+sound_source_set_route_device(const int n, const char *device_name)
+{
+    sound_source_t *src = sound_source_nth(n);
+
+    if (src == NULL)
+        return;
+    snprintf(src->route_device, sizeof(src->route_device), "%s", device_name ? device_name : "");
+}
+
 int
 sound_source_get_gain(const int n)
 {
@@ -935,4 +1012,19 @@ sound_source_save_gains(void)
     }
 
     sound_stream_extra_save_gains();
+}
+
+void
+sound_source_save_routes(void)
+{
+    for (const sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+        if (src->muted)
+            config_set_int("Sound source muted", (char *) src->key, 1);
+        else
+            config_delete_var("Sound source muted", (char *) src->key);
+        if (src->route_device[0] != '\0')
+            config_set_string("Sound source devices", (char *) src->key, src->route_device);
+        else
+            config_delete_var("Sound source devices", (char *) src->key);
+    }
 }

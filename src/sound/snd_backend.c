@@ -65,7 +65,8 @@ typedef struct {
     void *voice;
 } playback_source_t;
 
-static playback_device_t outputs[SOUND_PLAYBACK_COUNT + 1];
+#define SOUND_OUTPUT_MAX (SOUND_PLAYBACK_COUNT + 24)
+static playback_device_t outputs[SOUND_OUTPUT_MAX];
 static int               output_count;
 static int               destinations[SOUND_PLAYBACK_COUNT];
 /* The emulation, MIDI, CD and drive threads share the current AL context. */
@@ -249,7 +250,7 @@ playback_open(int index)
 }
 
 void *
-sound_backend_init_source(const int sample_rate, const int buffer_size, const int route)
+sound_backend_init_source_for(const int sample_rate, const int buffer_size, const int route, const char *device_name)
 {
     playback_source_t *source = NULL;
 
@@ -258,8 +259,20 @@ sound_backend_init_source(const int sample_rate, const int buffer_size, const in
 
     thread_wait_mutex(output_mutex);
     if (output_count) {
-        const int index  = (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? destinations[route] : 0;
-        void     *device = playback_open(index);
+        int index = (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? destinations[route] : 0;
+        if (device_name && *device_name) {
+            int found = 0;
+            while (found < output_count && strcmp(device_name, outputs[found].name))
+                found++;
+            if (found == output_count && output_count < SOUND_OUTPUT_MAX) {
+                snprintf(outputs[found].name, sizeof(outputs[found].name), "%s", device_name);
+                outputs[found].handle = NULL;
+                output_count++;
+            }
+            if (found < output_count)
+                index = found;
+        }
+        void *device = playback_open(index);
         if (device)
             source = malloc(sizeof(*source));
         if (source) {
@@ -275,10 +288,17 @@ sound_backend_init_source(const int sample_rate, const int buffer_size, const in
     return source;
 }
 
+void *
+sound_backend_init_source(const int sample_rate, const int buffer_size, const int route)
+{
+    return sound_backend_init_source_for(sample_rate, buffer_size, route, NULL);
+}
+
 /* A source at another rate that takes over from old. A backend that can lets
    old play what it still has queued first; otherwise that is dropped. */
 void *
-sound_backend_replace_source(void *old, const int sample_rate, const int buffer_size, const int route)
+sound_backend_replace_source_for(void *old, const int sample_rate, const int buffer_size,
+                                 const int route, const char *device_name)
 {
     playback_source_t *source = old;
     if (source && CUR_BACKEND->replace_source) {
@@ -292,7 +312,13 @@ sound_backend_replace_source(void *old, const int sample_rate, const int buffer_
     }
 
     sound_backend_close_source(old);
-    return sound_backend_init_source(sample_rate, buffer_size, route);
+    return sound_backend_init_source_for(sample_rate, buffer_size, route, device_name);
+}
+
+void *
+sound_backend_replace_source(void *old, const int sample_rate, const int buffer_size, const int route)
+{
+    return sound_backend_replace_source_for(old, sample_rate, buffer_size, route, NULL);
 }
 
 void

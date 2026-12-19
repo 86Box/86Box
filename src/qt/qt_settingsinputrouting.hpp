@@ -2,6 +2,8 @@
 #ifndef QT_SETTINGSINPUTROUTING_HPP
 #define QT_SETTINGSINPUTROUTING_HPP
 
+#include <QPair>
+#include <QVector>
 #include <QWidget>
 #include "qt_inputgraph.hpp"
 #include <86box/vid_capture.h>
@@ -24,7 +26,10 @@ public:
     void setSoundSettings(SettingsSound *sound);
     void setVideoPreviewSource(SettingsInputRouting *video);
     void setDisplayOutputCards(const QString &primary, const QString &secondary);
+    void setCdromDrives(const QVector<QPair<int, QString>> &drives);
     void refreshSoundOutput();
+    int captureCard(int slot) const;
+    void setCaptureCard(int slot, int type);
     int changed() const;
     bool audioRoutesChanged() const { return routingChanged; }
     void save(int soft);
@@ -32,6 +37,7 @@ public:
 signals:
     void sourceSettingsRequested();
     void soundCardsChanged();
+    void captureCardsChanged();
     void displaySettingsRequested();
     void nonPrimaryMonitorsChanged(bool visible);
     void videoOutputRoutesChanged();
@@ -77,8 +83,23 @@ private:
     bool legacy;
     bool captureSupported = false;
     bool showSecondaryMonitor = false;
+    struct SubSource {
+        int     sourceIndex = -1;
+        int     cardSlot    = -1;
+        QString what;
+        bool    muted        = false;
+        bool    initialMuted = false;
+        QString device;
+        QString initialDevice;
+    };
+
     unsigned playbackRoutes = 0;
     QStringList playbackDevices;
+    QVector<SubSource> subSources;
+    QVector<QPair<int, QString>> cdromDrives;
+    static constexpr int MaxCdromDrives = 8;
+    uint8_t cdromSoundOn[MaxCdromDrives]{};
+    uint8_t cdromSoundInitial[MaxCdromDrives]{};
     int captureCards[CAPTURE_CARD_MAX]{};
     bool modified = false;
     bool routingChanged = false;

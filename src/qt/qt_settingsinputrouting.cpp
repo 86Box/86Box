@@ -45,6 +45,9 @@
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/timer.h>
+#include <86box/scsi_device.h>
+#include <86box/cdrom.h>
 #include <86box/device.h>
 #include <86box/input_routing.h>
 #include <86box/midi.h>
@@ -93,8 +96,50 @@ QStringList audioDevices(const char *devices)
     return names;
 }
 
+constexpr int CdromRouteBase = SOUND_PLAYBACK_COUNT;
+constexpr int SubSourceRouteBase = SOUND_PLAYBACK_COUNT + CDROM_NUM;
+
+QString soundCardQuirkNote(int card)
+{
+    if (card <= SOUND_INTERNAL)
+        return {};
+    const auto *dev = sound_card_getdevice(card);
+    if (!dev || !dev->internal_name)
+        return {};
+    const QLatin1String key(dev->internal_name);
+    if (key.startsWith(QLatin1String("es1371")) || key.startsWith(QLatin1String("audiopci")) || key.startsWith(QLatin1String("sbpci")))
+        return SettingsInputRouting::tr("Dual DAC (DAC1 + DAC2)");
+    if (key.startsWith(QLatin1String("cmi8")))
+        return SettingsInputRouting::tr("Dual channel (Channel 0 + Channel 1)");
+    if (key.startsWith(QLatin1String("sbawe")) || key.startsWith(QLatin1String("sb32")))
+        return SettingsInputRouting::tr("SB DSP + FM + EMU8000 wavetable");
+    if (key.startsWith(QLatin1String("ess_")))
+        return SettingsInputRouting::tr("SB DSP + Audio 2 DAC + ESFM");
+    if (key.startsWith(QLatin1String("gus")))
+        return SettingsInputRouting::tr("GF1/InterWave + Codec / SB emulation");
+    if (key.startsWith(QLatin1String("pas16")))
+        return SettingsInputRouting::tr("MVD101 16-bit PCM + 8-bit SB + FM");
+    if (key.startsWith(QLatin1String("azt")) || key.startsWith(QLatin1String("opti")) ||
+        key.startsWith(QLatin1String("ad1816")) || key.startsWith(QLatin1String("ymf701")) ||
+        key.startsWith(QLatin1String("ymf71")) || key.startsWith(QLatin1String("mozart")))
+        return SettingsInputRouting::tr("WSS codec + SB DSP + FM");
+    if (key.startsWith(QLatin1String("sb1")) || key.startsWith(QLatin1String("sb2")))
+        return SettingsInputRouting::tr("SB DSP + FM + C/MS");
+    if (key.startsWith(QLatin1String("smwave")))
+        return SettingsInputRouting::tr("SB DSP + OPL4");
+    if (key.startsWith(QLatin1String("sscape")))
+        return SettingsInputRouting::tr("Codec + OTTO wavetable");
+    if (key.startsWith(QLatin1String("adlibgold")))
+        return SettingsInputRouting::tr("OPL3 FM + PCM + surround");
+    if (key.startsWith(QLatin1String("mmb")))
+        return SettingsInputRouting::tr("Dual AY-3-8910");
+    return {};
+}
+
 QString playbackName(int source)
 {
+    if (source >= CdromRouteBase && source < CdromRouteBase + CDROM_NUM)
+        return SettingsInputRouting::tr("CD-ROM %1").arg(source - CdromRouteBase + 1);
     switch (source) {
         case SOUND_PLAYBACK_SPEAKER: return SettingsInputRouting::tr("PC speaker");
         case SOUND_PLAYBACK_CD: return SettingsInputRouting::tr("CD audio");
@@ -401,7 +446,7 @@ public:
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Empty") : node.value;
             else if (node.kind == Monitor && node.hardwareSlot == 1 && !page->showSecondaryMonitor)
                 subtitle = SettingsInputRouting::tr("Hidden");
-            else if (node.kind == AudioCard && node.hardwareSlot < SOUND_CARD_MAX)
+            else if (node.kind == AudioCard && (node.hardwareSlot < SOUND_CARD_MAX || node.hardwareSlot >= CdromRouteBase))
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Empty") : node.value;
             else if (node.kind == HostAudio)
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Follow Sound settings") : node.value;
@@ -426,6 +471,11 @@ public:
                 tooltip += '\n' + SettingsInputRouting::tr("Previewed stereo peak level (left and right, dBFS)");
             if (page->domain == INPUT_ROUTE_MIDI && (node.kind == HostMidi || isOutput(node.kind)))
                 tooltip += '\n' + SettingsInputRouting::tr("MIDI activity");
+            if (node.kind == AudioCard && node.hardwareSlot >= 0 && node.hardwareSlot < SOUND_CARD_MAX && page->soundSettings) {
+                const QString quirk = soundCardQuirkNote(page->soundSettings->soundCard(node.hardwareSlot));
+                if (!quirk.isEmpty())
+                    tooltip += '\n' + quirk;
+            }
             if (node.kind == MidiSlot)
                 tooltip += '\n' + SettingsInputRouting::tr("MIDI (top), MPU-401 (bottom)");
             block->setToolTip(tooltip);
@@ -525,8 +575,21 @@ public:
                 if (node.kind != AudioCard)
                     continue;
                 const int slot = node.hardwareSlot;
-                auto *destination = destinations.value(page->playbackDevices[slot]);
-                if (destination && (page->playbackRoutes & (1u << slot)))
+                if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + page->subSources.size()) {
+                    const auto &sub = page->subSources[slot - SubSourceRouteBase];
+                    const QString targetDev = sub.device.isEmpty() ? page->playbackDevices[sub.cardSlot] : sub.device;
+                    auto *destination = destinations.value(targetDev);
+                    const bool enabled = !sub.muted && (page->playbackRoutes & (1u << sub.cardSlot));
+                    if (destination && enabled)
+                        addWire(blocks.value(node.id), destination, 0, false, false, QString());
+                    continue;
+                }
+                const bool isCdrom = slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM;
+                const int routeSlot = isCdrom ? SOUND_PLAYBACK_CD : slot;
+                auto *destination = destinations.value(page->playbackDevices[routeSlot]);
+                const bool enabled = (page->playbackRoutes & (1u << routeSlot)) &&
+                                     (!isCdrom || page->cdromSoundOn[slot - CdromRouteBase]);
+                if (destination && enabled)
                     addWire(blocks.value(node.id), destination, 0, slot < SOUND_CARD_MAX && node.value.isEmpty(), false,
                             SettingsInputRouting::tr("This sound card slot is empty."));
             }
@@ -1074,9 +1137,22 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
 {
     if (domain == INPUT_ROUTE_VIDEO)
         std::copy_n(capture_cards, CAPTURE_CARD_MAX, captureCards);
-    if (domain == AudioPlayback)
+    if (domain == AudioPlayback) {
         for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
             playbackDevices.append(QString::fromUtf8(sound_playback_get_device(source)));
+        for (int i = 0; i < CDROM_NUM; ++i)
+            cdromSoundOn[i] = cdromSoundInitial[i] = cdrom[i].sound_on ? 1 : 0;
+        const int liveCount = sound_source_get_card_count();
+        for (int i = 0; i < liveCount; ++i) {
+            const int route = sound_source_get_playback_route(i);
+            if (route < 0 || route >= SOUND_CARD_MAX)
+                continue;
+            const QString what = QString::fromUtf8(sound_source_get_what(i));
+            const bool muted = sound_source_get_muted(i) != 0;
+            const QString dev = QString::fromUtf8(sound_source_get_route_device(i));
+            subSources.append({ i, route, what, muted, muted, dev, dev });
+        }
+    }
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     scene = new RoutingScene(this);
@@ -1249,6 +1325,24 @@ SettingsInputRouting::addMonitorWindows(int source, const QPointF &position, con
 }
 
 void
+SettingsInputRouting::setCdromDrives(const QVector<QPair<int, QString>> &drives)
+{
+    cdromDrives = drives;
+}
+
+int
+SettingsInputRouting::captureCard(int slot) const
+{
+    return (slot >= 0 && slot < CAPTURE_CARD_MAX) ? captureCards[slot] : CAPTURE_CARD_NONE;
+}
+
+void
+SettingsInputRouting::setCaptureCard(int slot, int type)
+{
+    selectCaptureCard(slot, type);
+}
+
+void
 SettingsInputRouting::refreshSoundOutput()
 {
     nodes.clear();
@@ -1262,10 +1356,23 @@ SettingsInputRouting::refreshSoundOutput()
         addSource(SOUND_PLAYBACK_SPEAKER, QString());
         for (int slot = 0; slot < SOUND_CARD_MAX; ++slot) {
             const auto card = soundSettings->soundCardName(slot);
-            if (!card.isEmpty())
+            if (card.isEmpty())
+                continue;
+            QVector<int> liveForSlot;
+            for (int si = 0; si < subSources.size(); ++si)
+                if (subSources[si].cardSlot == slot)
+                    liveForSlot.append(si);
+            if (liveForSlot.size() > 1) {
+                for (int si : liveForSlot)
+                    addSource(SubSourceRouteBase + si, card);
+            } else {
                 addSource(slot, card);
+            }
         }
-        for (int slot = SOUND_PLAYBACK_CD; slot < SOUND_PLAYBACK_COUNT; ++slot) {
+        for (const auto &cd : cdromDrives)
+            if (cd.first >= 0 && cd.first < CDROM_NUM)
+                addSource(CdromRouteBase + cd.first, cd.second);
+        for (int slot = SOUND_PLAYBACK_CD + 1; slot < SOUND_PLAYBACK_COUNT; ++slot) {
 #ifdef PHYSICAL_STORAGE
             if (slot == SOUND_PLAYBACK_FDD)
                 continue;
@@ -1277,6 +1384,9 @@ SettingsInputRouting::refreshSoundOutput()
         for (const auto &device : playbackDevices)
             if (!device.isEmpty() && !devices.contains(device))
                 devices.append(device);
+        for (const auto &sub : subSources)
+            if (!sub.device.isEmpty() && !devices.contains(sub.device))
+                devices.append(sub.device);
         devices.prepend(QString());
         for (int i = 0; i < devices.size(); ++i) {
             const int id = addNode(HostPlayback, QPointF(326, 16 + i * 80), devices[i]);
@@ -1307,6 +1417,22 @@ SettingsInputRouting::refreshSoundOutput()
 void
 SettingsInputRouting::setPlaybackRoute(int slot, bool connected)
 {
+    if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size()) {
+        auto &sub = subSources[slot - SubSourceRouteBase];
+        sub.muted = !connected;
+        if (connected)
+            playbackRoutes |= 1u << sub.cardSlot;
+        scene->rebuild();
+        return;
+    }
+    if (slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM) {
+        const int cd = slot - CdromRouteBase;
+        cdromSoundOn[cd] = connected ? 1 : 0;
+        if (connected)
+            playbackRoutes |= 1u << SOUND_PLAYBACK_CD;
+        scene->rebuild();
+        return;
+    }
     if (slot < 0 || slot >= SOUND_PLAYBACK_COUNT)
         return;
     const unsigned bit = 1u << slot;
@@ -1413,8 +1539,13 @@ SettingsInputRouting::defaultNodeName(const Node &item) const
         return item.hardwareSlot == 0 ? tr("Main monitor") : tr("Secondary monitor");
     if (item.kind == MonitorWindow)
         return tr("Monitor window %1").arg(item.id - 4);
-    if (item.kind == AudioCard)
+    if (item.kind == AudioCard) {
+        if (item.hardwareSlot >= SubSourceRouteBase && item.hardwareSlot < SubSourceRouteBase + subSources.size()) {
+            const auto &sub = subSources[item.hardwareSlot - SubSourceRouteBase];
+            return tr("Sound card %1 · %2").arg(sub.cardSlot + 1).arg(sub.what);
+        }
         return playbackName(item.hardwareSlot);
+    }
     if (item.kind == HostPlayback)
         return item.hardwareSlot ? tr("Output %1").arg(item.hardwareSlot) : tr("Preferences");
     if (item.kind == AudioSlot || item.kind == MidiSlot) {
@@ -1504,6 +1635,7 @@ SettingsInputRouting::selectCaptureCard(int slot, int type)
     captureCards[slot] = type;
     modified = routingChanged = true;
     setVideoEndpoints(displayEndpoints, captureSupported);
+    emit captureCardsChanged();
 }
 
 void
@@ -1536,8 +1668,17 @@ SettingsInputRouting::connectNodes(int source, int destination, int port)
         const auto *card = node(source);
         const auto *sink = node(destination);
         if (card && card->kind == AudioCard && sink && sink->kind == HostPlayback) {
-            playbackDevices[card->hardwareSlot] = sink->value;
-            setPlaybackRoute(card->hardwareSlot, true);
+            if (card->hardwareSlot >= SubSourceRouteBase && card->hardwareSlot < SubSourceRouteBase + subSources.size()) {
+                auto &sub = subSources[card->hardwareSlot - SubSourceRouteBase];
+                sub.device = (sink->value == playbackDevices[sub.cardSlot]) ? QString() : sink->value;
+                setPlaybackRoute(card->hardwareSlot, true);
+                return;
+            }
+            const int routeSlot = (card->hardwareSlot >= CdromRouteBase) ? SOUND_PLAYBACK_CD : card->hardwareSlot;
+            if (routeSlot >= 0 && routeSlot < SOUND_PLAYBACK_COUNT) {
+                playbackDevices[routeSlot] = sink->value;
+                setPlaybackRoute(card->hardwareSlot, true);
+            }
         }
         return;
     }
@@ -1705,37 +1846,61 @@ SettingsInputRouting::editPlaybackRoutes(int source)
     auto *layout = new QVBoxLayout(&dialog);
     auto *form = new QFormLayout;
     layout->addLayout(form);
-    QComboBox *choices[SOUND_PLAYBACK_COUNT]{};
-    for (int slot = 0; slot < SOUND_PLAYBACK_COUNT; ++slot) {
-#ifdef PHYSICAL_STORAGE
-        if (slot == SOUND_PLAYBACK_FDD)
-            continue;
-#endif
+    QHash<int, QComboBox *> choices;
+    const auto addRow = [&](int slot, const QString &label, const QString &tip) {
         if (source >= 0 && slot != source)
-            continue;
+            return;
+        const bool isSub = slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size();
+        const bool isCd  = !isSub && slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM;
+        const int  routeSlot = isSub ? subSources[slot - SubSourceRouteBase].cardSlot : (isCd ? SOUND_PLAYBACK_CD : slot);
         auto *choice = new QComboBox(&dialog);
-        choices[slot] = choice;
+        choices.insert(slot, choice);
         choice->setObjectName(QStringLiteral("routingOutput%1").arg(slot));
         choice->setMinimumContentsLength(32);
         choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         choice->addItem(tr("Disconnected"));
+        const QString curDev = isSub && !subSources[slot - SubSourceRouteBase].device.isEmpty()
+                                   ? subSources[slot - SubSourceRouteBase].device
+                                   : playbackDevices[routeSlot];
+        const bool active = (playbackRoutes & (1u << routeSlot)) &&
+                            (!isCd || cdromSoundOn[slot - CdromRouteBase]) &&
+                            (!isSub || !subSources[slot - SubSourceRouteBase].muted);
         for (const auto &sink : nodes) {
             if (sink.kind != HostPlayback)
                 continue;
             const auto title = sink.value.isEmpty() ? tr("Follow Preferences (%1)").arg(sink.secondary) : sink.secondary;
             choice->addItem(title, sink.value);
-            if ((playbackRoutes & (1u << slot)) && playbackDevices[slot] == sink.value)
+            if (active && curDev == sink.value)
                 choice->setCurrentIndex(choice->count() - 1);
         }
-        auto label = playbackName(slot);
-        if (slot < SOUND_CARD_MAX) {
-            const auto card = soundSettings->soundCardName(slot);
-            if (card.isEmpty())
-                label += tr(" (empty)");
-            else
-                choice->setToolTip(card);
-        }
+        if (!tip.isEmpty())
+            choice->setToolTip(tip);
         form->addRow(label, choice);
+    };
+    addRow(SOUND_PLAYBACK_SPEAKER, playbackName(SOUND_PLAYBACK_SPEAKER), QString());
+    for (int slot = 0; slot < SOUND_CARD_MAX; ++slot) {
+        const auto card = soundSettings->soundCardName(slot);
+        QVector<int> liveForSlot;
+        for (int si = 0; si < subSources.size(); ++si)
+            if (subSources[si].cardSlot == slot)
+                liveForSlot.append(si);
+        if (liveForSlot.size() > 1) {
+            for (int si : liveForSlot)
+                addRow(SubSourceRouteBase + si, tr("Sound card %1 · %2").arg(slot + 1).arg(subSources[si].what), card);
+        } else if (!card.isEmpty() || source == slot) {
+            addRow(slot, card.isEmpty() ? playbackName(slot) + tr(" (empty)") : playbackName(slot), card);
+        }
+    }
+    for (const auto &cd : cdromDrives) {
+        if (cd.first >= 0 && cd.first < CDROM_NUM)
+            addRow(CdromRouteBase + cd.first, playbackName(CdromRouteBase + cd.first), cd.second);
+    }
+    for (int slot = SOUND_PLAYBACK_CD + 1; slot < SOUND_PLAYBACK_COUNT; ++slot) {
+#ifdef PHYSICAL_STORAGE
+        if (slot == SOUND_PLAYBACK_FDD)
+            continue;
+#endif
+        addRow(slot, playbackName(slot), QString());
     }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
@@ -1743,14 +1908,36 @@ SettingsInputRouting::editPlaybackRoutes(int source)
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted)
         return;
-    for (int slot = 0; slot < SOUND_PLAYBACK_COUNT; ++slot) {
-        if (!choices[slot])
-            continue;
-        if (choices[slot]->currentIndex() > 0) {
-            playbackDevices[slot] = choices[slot]->currentData().toString();
-            playbackRoutes |= 1u << slot;
-        } else
-            playbackRoutes &= ~(1u << slot);
+    for (auto it = choices.cbegin(); it != choices.cend(); ++it) {
+        const int slot = it.key();
+        auto *choice = it.value();
+        if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size()) {
+            auto &sub = subSources[slot - SubSourceRouteBase];
+            if (choice->currentIndex() > 0) {
+                const QString dev = choice->currentData().toString();
+                sub.muted = false;
+                sub.device = (dev == playbackDevices[sub.cardSlot]) ? QString() : dev;
+                playbackRoutes |= 1u << sub.cardSlot;
+            } else {
+                sub.muted = true;
+            }
+        } else if (slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM) {
+            const int cd = slot - CdromRouteBase;
+            if (choice->currentIndex() > 0) {
+                cdromSoundOn[cd] = 1;
+                playbackDevices[SOUND_PLAYBACK_CD] = choice->currentData().toString();
+                playbackRoutes |= 1u << SOUND_PLAYBACK_CD;
+            } else {
+                cdromSoundOn[cd] = 0;
+            }
+        } else if (slot >= 0 && slot < SOUND_PLAYBACK_COUNT) {
+            if (choice->currentIndex() > 0) {
+                playbackDevices[slot] = choice->currentData().toString();
+                playbackRoutes |= 1u << slot;
+            } else {
+                playbackRoutes &= ~(1u << slot);
+            }
+        }
     }
     scene->rebuild();
 }
@@ -2099,6 +2286,12 @@ SettingsInputRouting::changed() const
         for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
             if (playbackDevices[source] != QString::fromUtf8(sound_playback_get_device(source)))
                 return SETTINGS_ROUTING_CHANGED;
+        for (int i = 0; i < CDROM_NUM; ++i)
+            if (cdromSoundOn[i] != cdromSoundInitial[i])
+                return SETTINGS_ROUTING_CHANGED;
+        for (const auto &sub : subSources)
+            if (sub.muted != sub.initialMuted || sub.device != sub.initialDevice)
+                return SETTINGS_ROUTING_CHANGED;
         return playbackRoutes != sound_playback_get_routes() ? SETTINGS_ROUTING_CHANGED : 0;
     }
     if (domain == MidiPlayback)
@@ -2144,9 +2337,30 @@ SettingsInputRouting::save(int soft)
             sound_playback_set_device(source, playbackDevices[source].toUtf8().constData());
             moved = true;
         }
+        bool cdChanged = false;
+        for (int i = 0; i < CDROM_NUM; ++i) {
+            if (cdromSoundOn[i] != cdromSoundInitial[i]) {
+                cdrom[i].sound_on = cdromSoundOn[i];
+                cdromSoundInitial[i] = cdromSoundOn[i];
+                cdChanged = true;
+            }
+        }
+        for (auto &sub : subSources) {
+            if (sub.muted != sub.initialMuted) {
+                sound_source_set_muted(sub.sourceIndex, sub.muted ? 1 : 0);
+                sub.initialMuted = sub.muted;
+            }
+            if (sub.device != sub.initialDevice) {
+                sound_source_set_route_device(sub.sourceIndex, sub.device.toUtf8().constData());
+                sub.initialDevice = sub.device;
+                moved = true;
+            }
+        }
         sound_playback_set_routes(playbackRoutes);
         if (soft && moved)
             sound_playback_apply();
+        if (soft && cdChanged)
+            sound_cd_thread_reset();
         return;
     }
     if (modified) {

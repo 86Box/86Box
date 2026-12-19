@@ -10,6 +10,7 @@
 #include <QWidget>
 
 class QLabel;
+class QListWidget;
 class QPushButton;
 class QGroupBox;
 class QTabBar;
@@ -42,6 +43,10 @@ private:
     void loadLayout();
     void ensureCardPages();
     void chooseCard(int row);
+    void removeSlot(int row);
+    void showSlotContextMenu(int row, const QPoint &globalPos);
+    bool canMoveSlot(int fromRow, int toRow) const;
+    void moveSlotCard(int fromRow, int toRow);
     void editRow(int row);
     void editSystem(bool memory);
     bool accepts5161(int row) const;
@@ -78,7 +83,11 @@ private:
     QTabBar *tabs;
     QPushButton *configure;
     QPushButton *routing;
+    QPushButton *removeCard;
     QPushButton *openBoard;
+    QLabel *installedHeading;
+    QListWidget *installedList;
+    QWidget *systemActions;
     QVector<Expansion::Layout> children;
     QStringList hosts; // Empty ID for a machine-supplied board.
     bool schematic = false;

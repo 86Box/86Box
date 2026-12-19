@@ -45,6 +45,7 @@ extern "C" {
 #include <86box/scsi.h>
 #include <86box/pcmcia.h>
 #include <86box/scsi_device.h>
+#include <86box/cdrom.h>
 #include <86box/hdc_ide.h>
 #include <86box/fdc_ext.h>
 #include <86box/lpt.h>
@@ -90,6 +91,7 @@ extern "C" {
 #include <QTimer>
 
 #include "qt_harddrive_common.hpp"
+#include "qt_drivetreeview.hpp"
 #include "qt_models_common.hpp"
 #include "qt_settings_bus_tracking.hpp"
 
@@ -483,6 +485,7 @@ Settings::ensurePage(int index)
                                             machine_has_bus(machineId, MACHINE_BUS_PCI) != 0);
             audioRouting->setEndpoints(sound->inputEndpoints(true));
             midiRouting->setEndpoints(sound->inputEndpoints(false));
+            audioOutputRouting->setCdromDrives(configuredCdroms());
             audioOutputRouting->refreshSoundOutput();
             midiOutputRouting->refreshSoundOutput();
             videoOutputRouting->setDisplayOutputCards(display->displayCardName(0), display->displayCardName(1));
@@ -762,6 +765,62 @@ bool
 Settings::currentLptEnabled(int port) const
 {
     return (ports != nullptr) ? ports->lptEnabled(port) : (lpt_ports[port].enabled > 0);
+}
+
+int
+Settings::currentCaptureCard(int slot) const
+{
+    if (slot < 0 || slot >= CAPTURE_CARD_MAX)
+        return CAPTURE_CARD_NONE;
+    return videoRouting ? videoRouting->captureCard(slot) : capture_cards[slot];
+}
+
+void
+Settings::setCaptureCard(int slot, int type)
+{
+    ensurePage(PAGE_ROUTING);
+    if (videoRouting)
+        videoRouting->setCaptureCard(slot, type);
+}
+
+QVector<QPair<int, QString>>
+Settings::configuredCdroms() const
+{
+    QVector<QPair<int, QString>> result;
+    if (floppyCdrom) {
+        if (auto *tree = floppyCdrom->findChild<DriveTreeView *>("treeViewCDROM")) {
+            for (const auto &idx : tree->drives()) {
+                const int slot = idx.data(DriveTreeView::DataSlot).toInt();
+                const int bus  = idx.data(DriveTreeView::DataBus).toInt();
+                const int type = idx.data(Qt::UserRole + 2).toInt();
+                QString name;
+                if (bus == CDROM_BUS_MITSUMI) {
+                    name = QStringLiteral("Mitsumi");
+                } else {
+                    char buf[512] = {};
+                    cdrom_get_name(type, buf);
+                    name = QString::fromUtf8(buf);
+                }
+                result.append({ slot, name });
+            }
+            std::sort(result.begin(), result.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+            return result;
+        }
+    }
+    for (int i = 0; i < CDROM_NUM; ++i) {
+        if (cdrom[i].bus_type == CDROM_BUS_DISABLED)
+            continue;
+        QString name;
+        if (cdrom[i].bus_type == CDROM_BUS_MITSUMI) {
+            name = QStringLiteral("Mitsumi");
+        } else {
+            char buf[512] = {};
+            cdrom_get_name(cdrom[i].type, buf);
+            name = QString::fromUtf8(buf);
+        }
+        result.append({ i, name });
+    }
+    return result;
 }
 
 /* The PC Card in socket s, 0 with no PCMCIA controller. */
