@@ -1806,9 +1806,9 @@ const device_t tablet_usb_device = {
 };
 
 /* USB game pads. Each model is a plain HID device, built at init from one row
-   of the table below, so its descriptors and reports always agree. A report is
-   the axes in table order, an optional hat, the buttons, then padding to a
-   byte.
+   of the table below, so its descriptors and reports always agree. A report
+   holds the fields in table order, whatever their kind, so a hat or an axis
+   can sit between or after the buttons, then padding to a byte.
 
    The Cobra 2 and the Windows 98 SE entries use their real names and IDs, from
    Creative's and Microsoft's INFs, but no real device was available to dump,
@@ -1839,8 +1839,18 @@ const device_t tablet_usb_device = {
 
 #define HID_PAD_MAX_FIELDS 8
 #define HID_PAD_REPORT_MAX 16
-#define HID_PAD_DESC_MAX   192
 #define HID_PAD_CFG_LEN    (9 + 9 + 9 + 7)
+
+/* The report descriptor is built at init, so its buffer is sized for the
+   worst case any row could produce: 16 bytes that every descriptor may carry
+   (Usage Page, Usage and Collection, the Report ID, closing the Physical
+   collection, the padding item and End Collection), plus 27 bytes a field,
+   which is opening the Physical collection (4) and a hat, the longest field
+   (23). The HID descriptor gives the report descriptor's length in two bytes,
+   but this file fills in only the low one, so the descriptor must stay under
+   256 bytes. */
+#define HID_PAD_DESC_MAX   (16 + (HID_PAD_MAX_FIELDS * 27))
+_Static_assert(HID_PAD_DESC_MAX < 256, "a pad report descriptor must fit wDescriptorLength's low byte");
 
 enum {
     HID_FIELD_ANALOG,         /* unsigned */
@@ -1858,7 +1868,9 @@ typedef struct hid_pad_field_t {
     uint8_t pointer; /* in the Physical collection */
 } hid_pad_field_t;
 
-/* A low-speed model's report, with its ID, must fit in 8 bytes. */
+/* A low-speed model's report, with its ID, must fit in 8 bytes: that is the
+   largest interrupt payload a low-speed endpoint may have (USB 1.1 s5.7.3,
+   p. 43 / PDF 59). hid_pad_build_descs() checks this. */
 typedef struct hid_pad_model_t {
     uint16_t        vid;
     uint16_t        pid;
@@ -1901,6 +1913,16 @@ enum {
     HID_PAD_USB_JOYSTICK_4AXIS_8BUTTON,
 };
 
+/* The named models carry their real vendor and product IDs. The eight
+   generic 86Box models share one product ID, 1209h:86B3h from pid.codes,
+   and differ only in their report descriptors. A host reads the axes,
+   hat and buttons from the report descriptor, which it asks for each time
+   the pad is plugged in (HID 1.11 s7.1, p. 48-49 / PDF 58-59), so
+   switching between generic models gives the guest the new layout.
+   Windows does keep a game controller's display name and flags per vendor
+   and product ID, with no revision in the key, so after a switch the
+   Game Controllers list may still name the previous model; a different
+   bcdDevice would not change that. */
 static const hid_pad_model_t hid_pad_models[] = {
     [HID_PAD_COBRA2] = {
         .vid          = 0x041e,
@@ -1920,8 +1942,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_GAMEPAD] = {
-        .vid          = 0x0000,
-        .pid          = 0x0007,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB Gamepad",
         .usage        = HID_USAGE_GAME_PAD,
@@ -1936,8 +1958,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_6AXIS] = {
-        .vid          = 0x0000,
-        .pid          = 0x0008,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB Gamepad (6-axis)",
         .usage        = HID_USAGE_GAME_PAD,
@@ -1946,10 +1968,16 @@ static const hid_pad_model_t hid_pad_models[] = {
         .report_id    = 0,
         .num_fields   = 8,
         .fields       = {
-            { HID_FIELD_SIGNED, HID_USAGE_X, 16, 1 },
-            { HID_FIELD_SIGNED, HID_USAGE_Y, 16, 1 },
-            { HID_FIELD_SIGNED, HID_USAGE_RX, 16, 1 },
-            { HID_FIELD_SIGNED, HID_USAGE_RY, 16, 1 },
+            /* Unsigned, 0..65535 with the stick centered at 32768.
+               Windows 98's HID joystick driver sets up its default
+               calibration from 0 to Logical Maximum, so a stick with a
+               negative Logical Minimum reads as fully left/up at rest and
+               never reaches the left/up half; Windows 2000 reads both
+               forms. */
+            { HID_FIELD_ANALOG, HID_USAGE_X, 16, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_Y, 16, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RX, 16, 1 },
+            { HID_FIELD_ANALOG, HID_USAGE_RY, 16, 1 },
             { HID_FIELD_ANALOG, HID_USAGE_Z, 8, 0 },
             { HID_FIELD_ANALOG, HID_USAGE_RZ, 8, 0 },
             { HID_FIELD_HAT, 0, 8, 0 },
@@ -2253,8 +2281,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_2AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x0009,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB gamepad (2-axis, 8-button)",
         .usage        = HID_USAGE_GAME_PAD,
@@ -2269,8 +2297,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_3AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x000a,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB gamepad (3-axis, 8-button)",
         .usage        = HID_USAGE_GAME_PAD,
@@ -2286,8 +2314,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_4AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x000b,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB gamepad (4-axis, 8-button)",
         .usage        = HID_USAGE_GAME_PAD,
@@ -2304,8 +2332,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_JOYSTICK_2AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x000c,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB joystick (2-axis, 8-button)",
         .usage        = HID_USAGE_JOYSTICK,
@@ -2320,8 +2348,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_JOYSTICK_3AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x000d,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB joystick (3-axis, 8-button)",
         .usage        = HID_USAGE_JOYSTICK,
@@ -2337,8 +2365,8 @@ static const hid_pad_model_t hid_pad_models[] = {
         }
     },
     [HID_PAD_USB_JOYSTICK_4AXIS_8BUTTON] = {
-        .vid          = 0x0000,
-        .pid          = 0x000e,
+        .vid          = 0x1209,
+        .pid          = 0x86b3,
         .manufacturer = "86Box",
         .product      = "USB joystick (4-axis, 8-button)",
         .usage        = HID_USAGE_JOYSTICK,
@@ -2403,9 +2431,21 @@ hid_pad_desc_axis(uint8_t *d, const hid_pad_field_t *field)
     d[len++] = 0x16; /* Logical Minimum */
     d[len++] = min & 0xff;
     d[len++] = (min >> 8) & 0xff;
-    d[len++] = 0x26; /* Logical Maximum */
-    d[len++] = max & 0xff;
-    d[len++] = (max >> 8) & 0xff;
+    /* The extents are themselves signed numbers (HID 1.11 s6.2.2.7,
+       p. 38 / PDF 48), so a maximum past 7FFFh, such as 65535 for an
+       unsigned 16-bit axis, would read as negative in two bytes and goes
+       in the 4-byte form. */
+    if (max > 0x7fff) {
+        d[len++] = 0x27; /* Logical Maximum, 4 bytes */
+        d[len++] = max & 0xff;
+        d[len++] = (max >> 8) & 0xff;
+        d[len++] = (max >> 16) & 0xff;
+        d[len++] = (max >> 24) & 0xff;
+    } else {
+        d[len++] = 0x26; /* Logical Maximum */
+        d[len++] = max & 0xff;
+        d[len++] = (max >> 8) & 0xff;
+    }
     d[len++] = 0x75; /* Report Size */
     d[len++] = field->bits;
     d[len++] = 0x95; /* Report Count (1) */
@@ -2441,6 +2481,10 @@ hid_pad_desc_hat(uint8_t *d, const hid_pad_field_t *field)
     d[len++] = 0x01;
     d[len++] = 0x81; /* Input (Data, Variable, Absolute, Null State) */
     d[len++] = 0x42;
+    /* Physical extents and Unit are global items, so they would carry on
+       into every field after the hat. With Physical Minimum and Maximum
+       both 0 the parser goes back to using the Logical extents (HID 1.11
+       s6.2.2.7, p. 38 / PDF 48), and Unit None drops the degrees. */
     d[len++] = 0x45; /* Physical Maximum (0) */
     d[len++] = 0x00;
     d[len++] = 0x65; /* Unit (None) */
@@ -2575,7 +2619,13 @@ hid_pad_build_descs(hid_pad_t *dev)
         7, 0x05, 0x81, 0x03, 0x00, 0x00, 0
     };
 
-    dev->report_len      = ((hid_pad_report_bits(model) + 7) / 8) + !!model->report_id;
+    dev->report_len = ((hid_pad_report_bits(model) + 7) / 8) + !!model->report_id;
+    /* A row too large for the report buffer, or for a low-speed packet, is a
+       bug in the table, so stop here rather than overrun or send it. */
+    if (dev->report_len > HID_PAD_REPORT_MAX)
+        fatal("USB pad %s: %d-byte report is over %d bytes\n", model->product, dev->report_len, HID_PAD_REPORT_MAX);
+    if (model->low_speed && (dev->report_len > 8))
+        fatal("USB pad %s: %d-byte report does not fit a low-speed packet\n", model->product, dev->report_len);
     dev->report_desc_len = hid_pad_build_report_desc(model, dev->report_desc);
 
     memcpy(dev->dev_desc, dev_template, sizeof(dev_template));
@@ -2625,7 +2675,10 @@ hid_pad_axis_digital(int value, int low, int centre, int high)
     return (value > 16384) ? high : centre;
 }
 
-/* The hat counts in steps from up, and out of range is released. */
+/* The hat counts in steps from up. Released sends 8, outside the Logical
+   range: the hat is a Null State field, which reports a value outside its
+   Logical Minimum and Maximum when it has nothing to say (HID 1.11 s6.2.2.5,
+   p. 31 / PDF 41). */
 static int
 hid_pad_hat(int angle, int directions)
 {
@@ -2844,8 +2897,9 @@ hid_pad_close(void *priv)
     free(dev);
 }
 
-/* Each pad has two devices, so that a second pad gets its own hot-plug slot.
-   Only one joystick type is in use at a time, so all models share the slots. */
+/* Each model has two devices, one for the first pad and one for the second,
+   so that a second pad gets its own hot-plug slot. Only one joystick type is
+   in use at a time, so all models share the two slots. */
 #define HID_PAD_DEVICES(var, model, pad_name)                  \
     const device_t var##_device = {                            \
         .name          = pad_name,                             \
