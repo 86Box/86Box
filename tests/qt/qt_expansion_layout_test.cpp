@@ -18,6 +18,7 @@ extern "C" {
 #include "qt_fpu_art.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
+#include "qt_battery_art.hpp"
 #include <QDebug>
 #include <algorithm>
 
@@ -188,6 +189,39 @@ checkFpuArt()
         for (const auto &pt : points)
             occupied.insert({qRound(pt.x()/2.54),qRound(pt.y()/2.54)});
         if (occupied.size()!=pins || points.size()!=pins || occupied.contains({0,0})) return false;
+    }
+    return true;
+}
+
+static bool
+checkBatteryArt()
+{
+    for (auto style : {BatteryStyle::CoinCell, BatteryStyle::VartaBlue, BatteryStyle::VartaGreen,
+                       BatteryStyle::VartaMempac, BatteryStyle::DallasRtc,
+                       BatteryStyle::LithiumCylinder, BatteryStyle::ExternalPack}) {
+        for (auto size : {QSize(22,22), QSize(36,17), QSize(17,36), QSize(12,8)}) {
+            const QRect box(QPoint(4,4), size);
+            QImage previous;
+            for (bool installed : {false,true}) {
+                QImage image(size+QSize(8,8), QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                QPainter painter(&image);
+                const auto pen = painter.pen();
+                drawBattery(painter, box, style, installed);
+                if (painter.pen()!=pen || !painter.transform().isIdentity() || painter.hasClipping())
+                    return false;
+                painter.end();
+                bool painted = false;
+                for (int y=0; y<image.height(); ++y)
+                    for (int x=0; x<image.width(); ++x) {
+                        if (!qAlpha(image.pixel(x,y))) continue;
+                        if (!box.contains(x,y)) return false;
+                        painted = true;
+                    }
+                if (!painted || image==previous) return false;
+                previous = image;
+            }
+        }
     }
     return true;
 }
@@ -537,7 +571,7 @@ main(int argc, char **argv)
     }
     const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
+    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }
