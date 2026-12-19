@@ -6,7 +6,7 @@ main DSP 4.13, CSP 1.0, using Linux PIO. Original Creative firmware and codec
 programs were not patched. No Windows driver was executed by these probes.
 
 The [reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json)
-contains 64 diagnostic programs and their physical output bytes. These are
+contains 94 diagnostic programs and their physical output bytes. These are
 sampled observations, not complete instruction-set coverage. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -33,6 +33,26 @@ not establish untested flag behavior or complete 32-bit accumulator precision.
 The tested control setup's legacy status read was 0048h without saturation
 and 0068h with saturation. Executing the original word 68830000h changed it
 to 0069h. This observation alone does not specify every effect of that word.
+
+## Internal data RAM
+
+Thirty additional low/high-byte diagnostics cover X/Y RAM in real mode.
+Direct write/read pairs returned 1234h at sampled X addresses 00h and BFh
+and Y addresses 00h and 7Fh. At address 20h, X retained 1234h while Y
+retained 5678h. X0/Y0 indirect reads returned the same values. Post-modified
+stores followed by an indirect read selected the separately initialized
+neighbor for both increment-by-one and decrement-by-one.
+
+A parallel store/clear diagnostic preserved the pre-instruction A value in
+X RAM. A simultaneous X read and Y write loaded A from X while storing
+the previous A into Y. The evaluator reads its input buses before committing
+results. These samples do not establish memory capacity, address wrap,
+circular addressing, uninitialized contents or double-precision storage.
+
+The original [ST18933 datasheet](https://www.datasheetarchive.com/datasheet/ST18933/STMicroelectronics?term=st18933)
+identifies its ST18932 core and provides further programming examples. It
+does not provide the missing complete instruction-bit table. Its peripheral
+map is not substituted for the CT1748's measured map.
 
 ## Mailbox data path
 
@@ -83,7 +103,7 @@ No successful codec reply is synthesized by matching a program ID or checksum.
 
 This is an **untimed, 16-bit-visible diagnostic evaluator**, not the production
 ST18932 core. Multiplier/FIFO behavior, accumulator guard bits, complex and
-double-precision modes, working memories, loop control, real-time interrupt
+double-precision modes, circular/external memories, loop control, real-time interrupt
 timing, ADC/DAC and DMA remain outside its scope. It is not connected to the
 86Box runtime, whose unsupported CSP execution path still reports failure.
 

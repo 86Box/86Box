@@ -2,7 +2,7 @@
 """Untimed evaluator of the measured 16-bit-visible ST18 diagnostic subset.
 
 This is not an ST18932 execution core: it has no 32-bit accumulator precision,
-multiplier, FIFO, memory addressing, real-time interrupt timing or audio path.
+multiplier, FIFO, circular/external memory, real-time interrupt timing or audio path.
 It evaluates only operations exercised by the independent native diagnostics. Unknown
 instructions/fields stop evaluation. No original program is modified.
 """
@@ -33,6 +33,9 @@ class ObservedSubset:
         self.pc = 0
         self.a = self.b = self.d = self.t = None
         self.e1 = None
+        self.x0 = self.y0 = None
+        self.xram = [None] * 192
+        self.yram = [None] * 128
         self.sat = False
         self.ccr = 0
         self.ccr_known = 0
@@ -51,6 +54,10 @@ class ObservedSubset:
         raise Unsupported(f'PC={self.pc:03x}, instruction={word:08x}: {reason}')
 
     def left(self, source, word):
+        if source == 0:
+            return self.read_ram(self.xram, self.x0, word)
+        if source == 2:
+            return self.read_ram(self.yram, self.y0, word)
         if source == 4:
             if self.t is None:
                 self.fail(word, 'uninitialized T register')
@@ -58,6 +65,28 @@ class ObservedSubset:
         if source == 5 and self.e1 == 0x808:
             return self.data | self.command << 8
         self.fail(word, f'unimplemented L source {source}')
+
+    def read_ram(self, ram, address, word):
+        if address is None or not 0 <= address < len(ram):
+            self.fail(word, 'uninitialized/out-of-range data RAM address')
+        if ram[address] is None:
+            self.fail(word, 'uninitialized data RAM')
+        return ram[address]
+
+    def write_ram(self, ram, address, value, word):
+        if address is None or not 0 <= address < len(ram):
+            self.fail(word, 'uninitialized/out-of-range data RAM address')
+        ram[address] = value & 65535
+
+    def postmodify(self, address, code, used, size, word):
+        if code == 0:
+            return address
+        if code not in (1, 3) or not used or address is None:
+            self.fail(word, 'unimplemented pointer modification')
+        value = address + (1 if code == 1 else -1)
+        if not 0 <= value < size:
+            self.fail(word, 'data RAM pointer boundary behavior is not modeled')
+        return value
 
     def flags(self, result, raw, overflow, carry=0):
         """Update sampled real-mode flags; retain MOVF, AOVF and OVFM state."""
@@ -158,6 +187,8 @@ class ObservedSubset:
                 self.fail(word, 'ADOF mode')
             if jdst == 0 and j == 0x36 and (kdst == 5):
                 self.e1 = k
+            elif jdst == 2 and kdst == 0 and j < 128 and k < 128:
+                self.y0, self.x0 = j, k
             elif jdst == 5 and kdst == 3 and (k == 0) and (j in (0x20, 0x30)):
                 if self.masked_command:
                     self.fail(word, 'pending-event unmasking is not modeled')
@@ -180,12 +211,17 @@ class ObservedSubset:
         elif word >> 30 == 0:
             code = word >> 17 & 31
             source = word >> 24 & 7
-            if word & 0x18c00000 or word & 0x00000ff0:
+            if word & 0x18c00000 or word & 0x00000f00:
                 self.fail(word, 'unimplemented ALU input, multiplier or pointer update')
             zdst = word >> 1 & 7
             zt = bool(word & 1)
             zvalue = self.z(word >> 12 & 7, word) if zdst or zt else None
-            left = self.left(source, word) if word & 1 << 29 or code not in (0, 19, 28) else 0
+            needs_left = bool(word & 1 << 29) or code not in (0, 19, 28)
+            left = self.left(source, word) if needs_left else 0
+            read_x = needs_left and source == 0
+            read_y = needs_left and source == 2
+            if (read_x and zdst == 6) or (read_y and zdst in (2, 3)):
+                self.fail(word, 'simultaneous read/write of the same RAM is not modeled')
             if code not in (0, 19, 20, 28):
                 self.fail(word, 'unimplemented indirect ALU operation')
             value = self.alu(code, left, 0, word)
@@ -202,21 +238,47 @@ class ObservedSubset:
             if zt:
                 self.t = zvalue
             if zdst:
-                if zdst != 5 or self.e1 != 0x808:
+                if zdst == 6:
+                    self.write_ram(self.xram, self.x0, zvalue, word)
+                elif zdst == 2:
+                    self.write_ram(self.yram, self.y0, zvalue, word)
+                elif zdst == 5 and self.e1 == 0x808:
+                    self.out(zvalue)
+                else:
                     self.fail(word, 'unimplemented indirect store')
-                self.out(zvalue)
+            self.x0 = self.postmodify(self.x0, word >> 4 & 3,
+                                      read_x or zdst == 6, len(self.xram), word)
+            self.y0 = self.postmodify(self.y0, word >> 6 & 3,
+                                      read_y or zdst == 2, len(self.yram), word)
+        elif word >> 29 == 2:
+            source = word >> 24 & 7
+            code = word >> 17 & 31
+            address = word >> 4 & 4095
+            if word & 0x18c0000f or code != 20 or not word & 1 << 16:
+                self.fail(word, 'unimplemented direct calculation fields')
+            if source not in (0, 2):
+                self.fail(word, 'unimplemented direct calculation source')
+            left = self.read_ram(self.xram if source == 0 else self.yram, address, word)
+            self.a = self.alu(code, left, 0, word)
         elif word >> 26 == 24:
             source = word >> 22 & 15
             address = word >> 4 & 4095
             dest = word >> 1 & 7
             if word & 0x003f0000 or word & 1:
                 self.fail(word, 'extended transfer fields')
-            if source not in (10, 14) or dest != 4 or address != 0x808:
+            if source not in (10, 14):
                 self.fail(word, 'unimplemented direct transfer')
             value = self.a if source == 10 else self.b
             if value is None:
                 self.fail(word, 'uninitialized direct-transfer source')
-            self.out(value)
+            if dest == 6:
+                self.write_ram(self.xram, address, value, word)
+            elif dest == 2:
+                self.write_ram(self.yram, address, value, word)
+            elif dest == 4 and address == 0x808:
+                self.out(value)
+            else:
+                self.fail(word, 'unimplemented direct transfer destination')
         elif word >> 16 == 0x688e:
             if self.masked_command:
                 self.fail(word, 'pending-event mask updates are not modeled')
@@ -263,7 +325,9 @@ class ObservedSubset:
                 raise Unsupported('uninitialized interrupt-enable fields')
             if self.irq_enabled and self.irq_mask & ~(0x40 | self.inactive_sources):
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
-            state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.sat, self.ccr, self.ccr_known, self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc)
+            state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.x0, self.y0,
+                     tuple(self.xram), tuple(self.yram), self.sat, self.ccr, self.ccr_known,
+                     self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc)
             if state in seen:
                 if self.return_pc is not None:
                     raise Unsupported('repeating state inside an interrupt handler')
