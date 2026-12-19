@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:07+0000\n"
+"PO-Revision-Date: 2026-12-19 17:12+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1434,16 +1434,16 @@ msgid "PC Card &%1 (%2) %3"
 msgstr "Κάρτα PC &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "Κάρτα PC %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Συνδεσμολογία διακοπών"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQs (laptop)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (πρόσθετη κάρτα)"
 
 msgid "Other devices"
 msgstr "Άλλες συσκευές"
@@ -1854,6 +1854,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"Δεν ήταν δυνατή η δημιουργία της εικόνας κασέτας PD:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Προσαρμογή Συσκευής"
@@ -2549,9 +2551,15 @@ msgstr "Διαφορική εικόνα QCOW2 (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Ασφαλείς εγγραφές (QCOW2): διαδοχική εκτέλεση κάθε εγγραφής στον δίσκο του "
+"συστήματος υποδοχής (host); πιο αργό"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Διατηρεί την ακεραιότητα της εικόνας σε περίπτωση κατάρρευσης ή διακοπής "
+"ρεύματος του συστήματος υποδοχής και αναγκάζει την εκκαθάριση της προσωρινής "
+"μνήμης του εικονικού συστήματος να περιμένει μέχρι τα δεδομένα να εγγραφούν "
+"στον φυσικό δίσκο του συστήματος υποδοχής."
 
 msgid "Large blocks (2 MB)"
 msgstr "Μεγάλα blocks (2 MB)"
@@ -2720,10 +2728,13 @@ msgid "Joystick configuration"
 msgstr "Ρύθμιση Joystick"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Μοντέλο GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Οι υποδοχές 3 και 4 είναι συνδεδεμένες σε αλυσίδα πίσω από τις υποδοχές 1 "
+"και 2. Ένα GamePad-I δεν μπορεί να φιλοξενήσει χειριστήριο σε αλυσιδωτή "
+"σύνδεση."
 
 msgid "GamePad configuration"
 msgstr ""
