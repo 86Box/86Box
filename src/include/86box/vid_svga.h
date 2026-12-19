@@ -218,6 +218,7 @@ typedef struct svga_t {
     void (*dac_hwcursor_draw)(struct svga_t *svga, int displine);
 
     void (*overlay_draw)(struct svga_t *svga, int displine);
+    int  (*panel_blit)(struct svga_t *svga, int x_start, int y_start, int w, int h);
 
     void (*vblank_start)(struct svga_t *svga);
 
