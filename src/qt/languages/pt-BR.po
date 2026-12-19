@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 22:27+0000\n"
+"PO-Revision-Date: 2026-12-19 16:52+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -26,10 +26,11 @@ msgid "&Hard reset"
 msgstr "&Reinicialização completa"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Reinicialização completa no Setup (segurar &HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Reinicialização completa segurando a tecla HELP, para entrar no menu de setup"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -448,16 +449,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportar para 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "&Próximo disco"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "&Próximo disco"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Disco &anterior"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Disco &anterior"
 
 msgid "&Mute"
 msgstr "&Silenciar"
@@ -817,7 +818,7 @@ msgid "Stereo"
 msgstr "Estéreo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Módulo de Som Estéreo"
 
 msgid "&Add"
 msgstr "&Adicionar"
@@ -826,7 +827,7 @@ msgid "Audio file"
 msgstr "Arquivo de áudio"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Arquivos de áudio e vídeo"
 
 msgid "Network stream"
 msgstr "Stream de rede"
@@ -1374,7 +1375,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Ponte PC Card:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr "Um controlador Intel 82365SL PC Card (PCMCIA) com dois soquetes, como encontrado em laptops e em adaptadores PC Card.\nOs serviços de cartão e soquete do DOS, o Windows 95/98 e o Linux o detectam."
@@ -1389,22 +1390,22 @@ msgid "Socket %1: %2"
 msgstr "Soquete %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Cards"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Fiação de interrupção"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQs ISA (laptop)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (placa de expansão)"
 
 msgid "Other devices"
 msgstr "Outros dispositivos"
@@ -1797,6 +1798,8 @@ msgstr "A imagem de DVD-RAM não pôde ser criada:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"A imagem de cartucho PD não pôde ser criada:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
@@ -2639,13 +2642,13 @@ msgid "Joystick configuration"
 msgstr "Configuração do joystick"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Modelo de GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Configuração de GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
@@ -2672,13 +2675,13 @@ msgid "Download file"
 msgstr "Baixar arquivo"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitor da janela principal"
 
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Monitores não primários"
 
 msgid "Open screenshots &folder…"
 msgstr "Ab&rir pasta de capturas de tela…"
@@ -2915,7 +2918,7 @@ msgid "MIDI Input Device"
 msgstr "Dispositivo de entrada MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emular o atraso do cabo MIDI"
 
 msgid "BIOS file"
 msgstr "Arquivo do BIOS"
@@ -3428,10 +3431,10 @@ msgid "EMS Fast Mode (16-bit EMS)"
 msgstr ""
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Desligado (8 bits)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Ligado (16 bits)"
 
 msgid "Dual Page Mode"
 msgstr ""
@@ -3443,19 +3446,19 @@ msgid "Memory used for Base 640K"
 msgstr ""
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Até 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Até 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Até 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Memória Convencional"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr ""
@@ -3473,10 +3476,10 @@ msgid "Board control address"
 msgstr ""
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Endereço I/O (chaves)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Endereço I/O (EEPROM nova)"
 
 msgid "268H (factory)"
 msgstr ""
@@ -4474,10 +4477,10 @@ msgid "A4 (sideways)"
 msgstr ""
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Contínuo, 10 x 11 polegadas"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Contínuo, 15 x 11 polegadas"
 
 msgid "Quality"
 msgstr "Qualidade"
@@ -4492,13 +4495,13 @@ msgid "Auto LF"
 msgstr "Quebra automática de linha"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Fonte Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Fonte Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Japônes)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Clone Tandy PSSJ"
@@ -5494,10 +5497,10 @@ msgid "USB controller"
 msgstr "Controlador USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Versão HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Tipo de teclado"
 
 msgid "AGP card"
 msgstr "Placa AGP"
@@ -5671,22 +5674,22 @@ msgid "Plug and Play"
 msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "Plug and Play ISA"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Endereço padrão/legado"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "IRQ padrão/legado"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (jumper)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Endereço (jumper)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (jumper)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Endereço de registrador do chipset (JP3)"
@@ -5716,16 +5719,16 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Controlador de disquete habilitado (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (IRQ 6 fixo)"
 
 msgid "1.2MB Spindle Speed"
 msgstr ""
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Velocidade Simples"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Velocidade Dupla"
 
 msgid "Drive Position 0 Type"
 msgstr ""
@@ -5734,7 +5737,7 @@ msgid "No Drive / Other (720KB, 8 inch)"
 msgstr ""
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB ou 1.2MB"
 
 msgid "Drive Position 1 Type"
 msgstr ""
@@ -6181,22 +6184,22 @@ msgid "Boot ROM"
 msgstr "ROM de boot"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Endereço de Memória"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Boot remoto (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Tempo limite do boot remoto (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 segundos"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 segundos"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Imagem de Boot ROM"
 
 msgid "Duplex (EEPROM)"
 msgstr "Duplex (EEPROM)"
@@ -6475,7 +6478,7 @@ msgid "Hardware Monitor"
 msgstr "Monitor de Hardware"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "Monitor de hardware AS99127F (experimental)"
 
 msgid "Generic"
 msgstr "Genérico"
@@ -6715,10 +6718,10 @@ msgid "Hold \"%1\" down"
 msgstr ""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Leiaute"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Liberar todas teclas presas"
 
 msgid "PC-9801 (Classic / Katakana)"
 msgstr ""
