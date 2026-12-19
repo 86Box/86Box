@@ -1,0 +1,2975 @@
+{
+  "schema_version": 3,
+  "machine_id": "4saw2",
+  "board": {
+    "outline_px": [
+      [
+        69.2300033569336,
+        76.12000274658203
+      ],
+      [
+        3811.06005859375,
+        76.12000274658203
+      ],
+      [
+        3811.06005859375,
+        3376.0
+      ],
+      [
+        69.2300033569336,
+        3376.0
+      ]
+    ],
+    "method": "axis_aligned_envelope",
+    "pixels_per_mm": 15.0133,
+    "pcb_colour": "#8b6b28"
+  },
+  "components": [
+    {
+      "id": "d40",
+      "kind": "pci",
+      "polygon_px": [
+        [
+          657.0,
+          1416.22
+        ],
+        [
+          1941.0,
+          1416.22
+        ],
+        [
+          1941.0,
+          1584.84
+        ],
+        [
+          657.0,
+          1584.84
+        ]
+      ],
+      "label": "pci"
+    },
+    {
+      "id": "d41",
+      "kind": "pci",
+      "polygon_px": [
+        [
+          657.0,
+          1111.15
+        ],
+        [
+          1941.0,
+          1111.15
+        ],
+        [
+          1941.0,
+          1279.77
+        ],
+        [
+          657.0,
+          1279.77
+        ]
+      ],
+      "label": "pci"
+    },
+    {
+      "id": "d42",
+      "kind": "pci",
+      "polygon_px": [
+        [
+          657.0,
+          1721.29
+        ],
+        [
+          1941.0,
+          1721.29
+        ],
+        [
+          1941.0,
+          1889.91
+        ],
+        [
+          657.0,
+          1889.91
+        ]
+      ],
+      "label": "pci"
+    },
+    {
+      "id": "d43",
+      "kind": "pci",
+      "polygon_px": [
+        [
+          657.0,
+          2026.36
+        ],
+        [
+          1941.0,
+          2026.36
+        ],
+        [
+          1941.0,
+          2194.98
+        ],
+        [
+          657.0,
+          2194.98
+        ]
+      ],
+      "label": "pci",
+      "shared_bay": "bay-4"
+    },
+    {
+      "id": "d44",
+      "kind": "isa_16",
+      "polygon_px": [
+        [
+          395.0,
+          2550.31
+        ],
+        [
+          2502.0,
+          2550.31
+        ],
+        [
+          2502.0,
+          2709.91
+        ],
+        [
+          395.0,
+          2709.91
+        ]
+      ],
+      "label": "isa 16"
+    },
+    {
+      "id": "d45",
+      "kind": "isa_16",
+      "polygon_px": [
+        [
+          395.0,
+          3153.0
+        ],
+        [
+          2502.0,
+          3153.0
+        ],
+        [
+          2502.0,
+          3332.12
+        ],
+        [
+          395.0,
+          3332.12
+        ]
+      ],
+      "label": "isa 16"
+    },
+    {
+      "id": "d46",
+      "kind": "isa_16",
+      "polygon_px": [
+        [
+          395.0,
+          2245.23
+        ],
+        [
+          2502.0,
+          2245.23
+        ],
+        [
+          2502.0,
+          2404.83
+        ],
+        [
+          395.0,
+          2404.83
+        ]
+      ],
+      "label": "isa 16",
+      "shared_bay": "bay-4"
+    },
+    {
+      "id": "d47",
+      "kind": "isa_vlb",
+      "polygon_px": [
+        [
+          395.0,
+          2856.29
+        ],
+        [
+          3805.0,
+          2856.29
+        ],
+        [
+          3805.0,
+          3022.9
+        ],
+        [
+          395.0,
+          3022.9
+        ]
+      ],
+      "label": "isa vlb"
+    }
+  ],
+  "onboard_features": [
+    {
+      "id": "d0",
+      "kind": "coin_cell_holder",
+      "polygon_px": [
+        [
+          341.5,
+          909.06
+        ],
+        [
+          674.1,
+          909.06
+        ],
+        [
+          674.1,
+          1242.25
+        ],
+        [
+          341.5,
+          1242.25
+        ]
+      ],
+      "label": "coin cell holder",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        507.8,
+        1075.65
+      ],
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d1",
+      "kind": "chipset_northbridge",
+      "polygon_px": [
+        [
+          2893.9775,
+          1122.1806
+        ],
+        [
+          3333.3585,
+          1122.1806
+        ],
+        [
+          3333.3585,
+          1561.5436
+        ],
+        [
+          2893.9775,
+          1561.5436
+        ]
+      ],
+      "label": "SiS 85C496 (PCI host bridge, cache and DRAM controller)",
+      "chip_identity": {
+        "text": "85C496",
+        "views": 2,
+        "status": "catalog_match",
+        "readers": [
+          "ctc",
+          "ctc_etched",
+          "ctc_micro",
+          "ctc_worn"
+        ],
+        "part_id": "ic-sis-85c496",
+        "vendor": "SiS",
+        "model": "85C496",
+        "category": "chipset",
+        "role": "PCI host bridge, cache and DRAM controller",
+        "packages": [
+          "PQFP-208"
+        ],
+        "source": "https://dosdays.co.uk/media/sis/SiS%20496-497.pdf#page=6",
+        "sources": [
+          "https://dosdays.co.uk/media/sis/SiS%20496-497.pdf#page=6",
+          "https://dosdays.co.uk/topics/Manufacturers/sis.php",
+          "https://theretroweb.com/chips/2550"
+        ],
+        "method": "narrow",
+        "line_in_rotated_crop": [
+          155,
+          206,
+          295,
+          247
+        ],
+        "read_rotation_ccw": 0
+      },
+      "chip_function": {
+        "category": "chipset",
+        "role": "PCI host bridge, cache and DRAM controller",
+        "part_id": "ic-sis-85c496",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "PQFP-208_28x28mm_P0.5mm",
+          "pins": 208,
+          "form": "qfp",
+          "pin_evidence": "visible_four",
+          "pin_confidence": 0.98,
+          "long_side": 52,
+          "possible_forms": [
+            "qfp"
+          ],
+          "visible_each_side": [
+            52,
+            52,
+            52,
+            52
+          ],
+          "detected_form": "qfp",
+          "pitch_px": 7.24
+        },
+        "observed_model": "PQFP-208_28x28mm_P0.5mm",
+        "form": "qfp",
+        "pins": 208,
+        "body_mm": [
+          28,
+          28
+        ],
+        "span_mm": [
+          30.6,
+          30.6
+        ],
+        "pitch_mm": 0.5,
+        "leads_per_side": [
+          52,
+          52
+        ],
+        "profile": "qfp_208_28",
+        "dimension_source": "https://resources.ampheo.com/static/datasheets/intel/sb82371fb.pdf#page=117",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "qfp_208_28",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3113.67,
+        1341.86
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d2",
+      "kind": "power_connector",
+      "polygon_px": [
+        [
+          399.2275,
+          108.07
+        ],
+        [
+          599.6,
+          108.07
+        ],
+        [
+          599.6,
+          905.5475
+        ],
+        [
+          399.2275,
+          905.5475
+        ]
+      ],
+      "label": "power connector",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        499.41,
+        506.81
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d3",
+      "kind": "cpu_socket3",
+      "polygon_px": [
+        [
+          2704.24,
+          1980.4
+        ],
+        [
+          3619.86,
+          1980.4
+        ],
+        [
+          3619.86,
+          2704.0
+        ],
+        [
+          2704.24,
+          2704.0
+        ]
+      ],
+      "label": "Socket 3",
+      "pga": {
+        "grid": 19,
+        "depth": 4,
+        "matched": 236,
+        "quality": 0.985,
+        "pitch_px": 37.55,
+        "additional": [
+          [
+            4,
+            4
+          ]
+        ],
+        "contacts": 237,
+        "missing": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            0
+          ]
+        ],
+        "unresolved": 0
+      },
+      "rotation": 270,
+      "occupancy": "empty",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "cpu_socket3",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3162.05,
+        2342.2
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d4",
+      "kind": "io_port",
+      "polygon_px": [
+        [
+          77.7626,
+          363.5945
+        ],
+        [
+          402.367,
+          363.5945
+        ],
+        [
+          402.367,
+          704.1136
+        ],
+        [
+          77.7626,
+          704.1136
+        ]
+      ],
+      "label": "io port",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "din5",
+      "model_selection": "estimated_legacy_port",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        240.06,
+        533.85
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d5",
+      "kind": "ram_simm72",
+      "polygon_px": [
+        [
+          576.0,
+          322.9
+        ],
+        [
+          2316.0,
+          322.9
+        ],
+        [
+          2316.0,
+          450.51
+        ],
+        [
+          576.0,
+          450.51
+        ]
+      ],
+      "label": "72-pin SIMM",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "ram_simm72",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        1446.0,
+        386.7
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "memory_bank_fit"
+    },
+    {
+      "id": "d6",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          269.6193,
+          1859.4108
+        ],
+        [
+          579.0038,
+          1859.4108
+        ],
+        [
+          579.0038,
+          2120.1713
+        ],
+        [
+          269.6193,
+          2120.1713
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "PQFP-100_14x20mm_P0.65mm",
+          "pins": 100,
+          "form": "qfp",
+          "pin_evidence": "visible_four",
+          "pin_confidence": 0.98,
+          "long_side": 30,
+          "possible_forms": [
+            "qfp"
+          ],
+          "visible_each_side": [
+            30,
+            30,
+            20,
+            20
+          ],
+          "detected_form": "qfp",
+          "pitch_px": 9.36
+        },
+        "observed_model": "PQFP-100_14x20mm_P0.65mm",
+        "form": "qfp",
+        "pins": 100,
+        "body_mm": [
+          20,
+          14
+        ],
+        "span_mm": [
+          23.775,
+          17.775
+        ],
+        "pitch_mm": 0.65,
+        "leads_per_side": [
+          30,
+          20
+        ],
+        "profile": "qfp_100_20x14",
+        "dimension_source": "https://www.ocean-components.kr/datasheet/91-FDC37C665GT-MS.pdf#page=151",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "qfp_100_20x14",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        424.31,
+        1989.79
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d7",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          459.0026,
+          1481.7045
+        ],
+        [
+          626.0233,
+          1481.7045
+        ],
+        [
+          626.0233,
+          1681.6439
+        ],
+        [
+          459.0026,
+          1681.6439
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "pins": 24,
+          "form": "unknown",
+          "pin_evidence": "visible_dual",
+          "pin_confidence": 0.98,
+          "possible_forms": [
+            "soic",
+            "soj"
+          ],
+          "visible_each_side": [
+            12,
+            12
+          ],
+          "detected_form": "dip",
+          "pitch_px": 18.51
+        },
+        "form": "soic",
+        "pins": 24,
+        "body_mm": [
+          15.3,
+          7.5
+        ],
+        "span_mm": [
+          15.3,
+          10.325
+        ],
+        "pitch_mm": 1.27,
+        "profile": "soic_24_wide",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT137-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "rotation": 90,
+      "model": "soic_24_wide",
+      "model_selection": "physical_profile",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        542.51,
+        1581.67
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d8",
+      "kind": "ram_simm72",
+      "polygon_px": [
+        [
+          576.0,
+          467.6
+        ],
+        [
+          2316.0,
+          467.6
+        ],
+        [
+          2316.0,
+          595.21
+        ],
+        [
+          576.0,
+          595.21
+        ]
+      ],
+      "label": "72-pin SIMM",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "ram_simm72",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        1446.0,
+        531.4
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "memory_bank_fit"
+    },
+    {
+      "id": "d9",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2779.8813,
+          3056.6175
+        ],
+        [
+          3296.6089,
+          3056.6175
+        ],
+        [
+          3296.6089,
+          3294.073
+        ],
+        [
+          2779.8813,
+          3294.073
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-28_W15.24mm"
+      },
+      "model": "DIP-28_W15.24mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3038.25,
+        3175.35
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d10",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          2523.44,
+          1192.35
+        ],
+        [
+          2586.22,
+          1192.35
+        ],
+        [
+          2586.22,
+          1257.45
+        ],
+        [
+          2523.44,
+          1257.45
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        2554.83,
+        1224.9
+      ]
+    },
+    {
+      "id": "d11",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          268.8049,
+          1471.2045
+        ],
+        [
+          387.3017,
+          1471.2045
+        ],
+        [
+          387.3017,
+          1681.6923
+        ],
+        [
+          268.8049,
+          1681.6923
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "unknown",
+        "model": "DIP-12_W7.62mm"
+      },
+      "model": "DIP-12_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        328.05,
+        1576.45
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d12",
+      "kind": "chipset_southbridge",
+      "polygon_px": [
+        [
+          2112.2042,
+          1659.801
+        ],
+        [
+          2501.8588,
+          1659.801
+        ],
+        [
+          2501.8588,
+          2055.2134
+        ],
+        [
+          2112.2042,
+          2055.2134
+        ]
+      ],
+      "label": "SiS 85C497 (PCI to ISA bridge)",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "qfp",
+        "detected_form": "qfp",
+        "model": "LQFP-208_28x28mm_P0.5mm"
+      },
+      "model": "LQFP-208_28x28mm_P0.5mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2307.03,
+        1857.51
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d13",
+      "kind": "ram_simm72",
+      "polygon_px": [
+        [
+          576.0,
+          178.2
+        ],
+        [
+          2316.0,
+          178.2
+        ],
+        [
+          2316.0,
+          305.8
+        ],
+        [
+          576.0,
+          305.8
+        ]
+      ],
+      "label": "72-pin SIMM",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "ram_simm72",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        1446.0,
+        242.0
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "memory_bank_fit"
+    },
+    {
+      "id": "d14",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          246.75,
+          2830.34
+        ],
+        [
+          322.16,
+          2830.34
+        ],
+        [
+          322.16,
+          2902.96
+        ],
+        [
+          246.75,
+          2902.96
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        284.46,
+        2866.65
+      ]
+    },
+    {
+      "id": "d15",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          3165.2585,
+          111.8909
+        ],
+        [
+          3323.1144,
+          111.8909
+        ],
+        [
+          3323.1144,
+          745.1287
+        ],
+        [
+          3165.2585,
+          745.1287
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-24_W10.16mm"
+      },
+      "model": "DIP-24_W10.16mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3244.19,
+        428.51
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d16",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          3017.7793,
+          110.734
+        ],
+        [
+          3158.1263,
+          110.734
+        ],
+        [
+          3158.1263,
+          753.6411
+        ],
+        [
+          3017.7793,
+          753.6411
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-24_W10.16mm"
+      },
+      "model": "DIP-24_W10.16mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3087.95,
+        432.19
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d17",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2323.5131,
+          178.0002
+        ],
+        [
+          2716.5781,
+          178.0002
+        ],
+        [
+          2716.5781,
+          308.8376
+        ],
+        [
+          2323.5131,
+          308.8376
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-22_W10.16mm"
+      },
+      "model": "DIP-22_W10.16mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2520.05,
+        243.42
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d18",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          179.2885,
+          2222.0659
+        ],
+        [
+          398.3052,
+          2222.0659
+        ],
+        [
+          398.3052,
+          2800.5085
+        ],
+        [
+          179.2885,
+          2800.5085
+        ]
+      ],
+      "label": "Holtek HT6542B (AT and PS/2 keyboard controller)",
+      "chip_identity": {
+        "text": "HT6542B",
+        "views": 3,
+        "status": "catalog_match",
+        "readers": [
+          "ctc",
+          "tesseract"
+        ],
+        "part_id": "package-ht6542b",
+        "vendor": "Holtek",
+        "model": "HT6542B",
+        "category": "keyboard",
+        "role": "AT and PS/2 keyboard controller",
+        "packages": [
+          "DIP-40",
+          "PLCC-44"
+        ],
+        "source": "https://telcontar.net/KBK/Holtek/docs/Holtek%20HT6542B%20datasheet.pdf",
+        "sources": [
+          "https://telcontar.net/KBK/Holtek/docs/Holtek%20HT6542B%20datasheet.pdf"
+        ],
+        "read_rotation_ccw": 90,
+        "line_in_rotated_crop": [
+          248,
+          118,
+          429,
+          150
+        ]
+      },
+      "chip_function": {
+        "category": "keyboard",
+        "role": "AT and PS/2 keyboard controller",
+        "part_id": "package-ht6542b",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-40_W15.24mm",
+        "pins": 40,
+        "pin_evidence": "catalog"
+      },
+      "model": "DIP-40_W15.24mm",
+      "model_selection": "catalog",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        288.8,
+        2511.29
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d19",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2858.2425,
+          109.1856
+        ],
+        [
+          2987.0847,
+          109.1856
+        ],
+        [
+          2987.0847,
+          741.7702
+        ],
+        [
+          2858.2425,
+          741.7702
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "sip",
+        "detected_form": "sip",
+        "pins": 13,
+        "pitch_px": 36.74,
+        "pin_evidence": "visible_single",
+        "pin_confidence": 0.9,
+        "possible_forms": [
+          "sip"
+        ],
+        "visible_each_side": [
+          13
+        ]
+      },
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2922.66,
+        425.48
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d20",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2317.52,
+          447.949
+        ],
+        [
+          2721.8918,
+          447.949
+        ],
+        [
+          2721.8918,
+          588.4724
+        ],
+        [
+          2317.52,
+          588.4724
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "DIP-20_W7.62mm",
+          "pins": 20,
+          "form": "dip",
+          "pin_evidence": "paired_dip_leads",
+          "pin_confidence": 0.852,
+          "possible_forms": [
+            "dip"
+          ],
+          "visible_each_side": [
+            10,
+            10
+          ],
+          "detected_form": "dip",
+          "pitch_px": 36.76
+        },
+        "observed_model": "DIP-20_W7.62mm",
+        "form": "dip",
+        "pins": 20,
+        "body_mm": [
+          26.16,
+          6.35
+        ],
+        "span_mm": [
+          26.16,
+          7.62
+        ],
+        "pitch_mm": 2.54,
+        "row_spacing_mm": 7.62,
+        "profile": "dip_20_300",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT146-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "dip_20_300",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2519.71,
+        518.21
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d21",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2287.3122,
+          1376.6869
+        ],
+        [
+          2472.9914,
+          1376.6869
+        ],
+        [
+          2472.9914,
+          1480.6619
+        ],
+        [
+          2287.3122,
+          1480.6619
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-10_W7.62mm"
+      },
+      "model": "DIP-10_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2380.15,
+        1428.67
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d22",
+      "kind": "ram_simm72",
+      "polygon_px": [
+        [
+          576.0,
+          612.3
+        ],
+        [
+          2316.0,
+          612.3
+        ],
+        [
+          2316.0,
+          739.91
+        ],
+        [
+          576.0,
+          739.91
+        ]
+      ],
+      "label": "72-pin SIMM",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "ram_simm72",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        1446.0,
+        676.1
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "memory_bank_fit"
+    },
+    {
+      "id": "d23",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          2531.33,
+          3027.21
+        ],
+        [
+          2595.9,
+          3027.21
+        ],
+        [
+          2595.9,
+          3091.71
+        ],
+        [
+          2531.33,
+          3091.71
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        2563.61,
+        3059.46
+      ]
+    },
+    {
+      "id": "d24",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          272.88,
+          178.04
+        ],
+        [
+          342.67,
+          178.04
+        ],
+        [
+          342.67,
+          249.94
+        ],
+        [
+          272.88,
+          249.94
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        307.77,
+        213.99
+      ]
+    },
+    {
+      "id": "d25",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          513.9799,
+          2408.8877
+        ],
+        [
+          913.218,
+          2408.8877
+        ],
+        [
+          913.218,
+          2539.987
+        ],
+        [
+          513.9799,
+          2539.987
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "DIP-20_W7.62mm",
+          "pins": 20,
+          "form": "dip",
+          "pin_evidence": "paired_dip_leads",
+          "pin_confidence": 1.0,
+          "possible_forms": [
+            "dip"
+          ],
+          "visible_each_side": [
+            10,
+            10
+          ],
+          "detected_form": "dip",
+          "pitch_px": 36.73
+        },
+        "observed_model": "DIP-20_W7.62mm",
+        "form": "dip",
+        "pins": 20,
+        "body_mm": [
+          26.16,
+          6.35
+        ],
+        "span_mm": [
+          26.16,
+          7.62
+        ],
+        "pitch_mm": 2.54,
+        "row_spacing_mm": 7.62,
+        "profile": "dip_20_300",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT146-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "dip_20_300",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        713.6,
+        2474.44
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d26",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          259.935,
+          1300.5202
+        ],
+        [
+          386.2888,
+          1300.5202
+        ],
+        [
+          386.2888,
+          1467.1633
+        ],
+        [
+          259.935,
+          1467.1633
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-8_W10.16mm"
+      },
+      "model": "DIP-8_W10.16mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        323.11,
+        1383.84
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d27",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2067.0251,
+          1159.2156
+        ],
+        [
+          2496.5411,
+          1159.2156
+        ],
+        [
+          2496.5411,
+          1282.5406
+        ],
+        [
+          2067.0251,
+          1282.5406
+        ]
+      ],
+      "label": "National Semiconductor 74F244PC (Eight non-inverting bus drivers)",
+      "chip_identity": {
+        "part_id": "national-74f244",
+        "vendor": "National Semiconductor",
+        "model": "74F244",
+        "category": "logic",
+        "role": "Eight non-inverting bus drivers",
+        "packages": [
+          "DIP-20"
+        ],
+        "source": "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=250",
+        "sources": [
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=250",
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=694"
+        ],
+        "status": "catalog_match",
+        "text": "74F244PC",
+        "views": 3,
+        "readers": [
+          "ctc_faint",
+          "ctc_print"
+        ],
+        "method": "isolated_line",
+        "line_in_rotated_crop": [
+          82,
+          53,
+          209,
+          73
+        ],
+        "read_rotation_ccw": 0,
+        "package_source": "https://media.ret.hu/datasheet/74F240PC.pdf#page=1"
+      },
+      "chip_function": {
+        "category": "logic",
+        "role": "Eight non-inverting bus drivers",
+        "part_id": "national-74f244",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "DIP-20_W7.62mm",
+          "pins": 20,
+          "form": "dip",
+          "pin_evidence": "catalog",
+          "detected_form": "dip"
+        },
+        "observed_model": "DIP-20_W7.62mm",
+        "form": "dip",
+        "pins": 20,
+        "body_mm": [
+          26.16,
+          6.35
+        ],
+        "span_mm": [
+          26.16,
+          7.62
+        ],
+        "pitch_mm": 2.54,
+        "row_spacing_mm": 7.62,
+        "profile": "dip_20_300",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT146-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "dip_20_300",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2281.78,
+        1220.88
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d28",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2721.8644,
+          111.434
+        ],
+        [
+          2841.9766,
+          111.434
+        ],
+        [
+          2841.9766,
+          741.6712
+        ],
+        [
+          2721.8644,
+          741.6712
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-24_W7.62mm"
+      },
+      "model": "DIP-24_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2781.92,
+        426.55
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d29",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          510.5416,
+          2720.9217
+        ],
+        [
+          831.2108,
+          2720.9217
+        ],
+        [
+          831.2108,
+          2832.5168
+        ],
+        [
+          510.5416,
+          2832.5168
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "DIP-14_W7.62mm",
+          "pins": 14,
+          "form": "dip",
+          "pin_evidence": "paired_dip_leads",
+          "pin_confidence": 1.0,
+          "possible_forms": [
+            "dip"
+          ],
+          "visible_each_side": [
+            7,
+            7
+          ],
+          "detected_form": "dip",
+          "pitch_px": 37.01
+        },
+        "observed_model": "DIP-14_W7.62mm",
+        "form": "dip",
+        "pins": 14,
+        "body_mm": [
+          19,
+          6.35
+        ],
+        "span_mm": [
+          19,
+          7.62
+        ],
+        "pitch_mm": 2.54,
+        "row_spacing_mm": 7.62,
+        "profile": "dip_14_300",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT27-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "dip_14_300",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        670.88,
+        2776.72
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d30",
+      "kind": "ide_40",
+      "polygon_px": [
+        [
+          966.4975,
+          877.01
+        ],
+        [
+          1699.95,
+          877.01
+        ],
+        [
+          1699.95,
+          1007.13
+        ],
+        [
+          966.4975,
+          1007.13
+        ]
+      ],
+      "label": "ide 40",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "model": "ide_40",
+      "model_selection": "class",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        1333.22,
+        942.07
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d31",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2191.5752,
+          2417.6985
+        ],
+        [
+          2459.1429,
+          2417.6985
+        ],
+        [
+          2459.1429,
+          2532.3285
+        ],
+        [
+          2191.5752,
+          2532.3285
+        ]
+      ],
+      "label": "National Semiconductor 74F00PC (Four 2-input NAND gates)",
+      "chip_identity": {
+        "part_id": "national-74f00",
+        "vendor": "National Semiconductor",
+        "model": "74F00",
+        "category": "logic",
+        "role": "Four 2-input NAND gates",
+        "packages": [],
+        "source": "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=69",
+        "sources": [
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=69",
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=694"
+        ],
+        "status": "catalog_match",
+        "text": "74F00PC",
+        "views": 24,
+        "readers": [
+          "ctc",
+          "ctc_etched",
+          "ctc_faint",
+          "ctc_print"
+        ],
+        "method": "isolated_line",
+        "line_in_rotated_crop": [
+          44,
+          36,
+          141,
+          54
+        ],
+        "read_rotation_ccw": 0
+      },
+      "chip_function": {
+        "category": "logic",
+        "role": "Four 2-input NAND gates",
+        "part_id": "national-74f00",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-12_W7.62mm"
+      },
+      "model": "DIP-12_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2325.36,
+        2475.01
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d32",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          3314.854,
+          196.0944
+        ],
+        [
+          3444.0482,
+          196.0944
+        ],
+        [
+          3444.0482,
+          743.7997
+        ],
+        [
+          3314.854,
+          743.7997
+        ]
+      ],
+      "label": "Alliance AS7C256 (32K \u00d7 8 high-speed static RAM for cache storage.)",
+      "chip_identity": {
+        "text": "AS7C256",
+        "views": 4,
+        "status": "catalog_match",
+        "readers": [
+          "ctc",
+          "tesseract"
+        ],
+        "part_id": "sram-alliance-as7c256",
+        "vendor": "Alliance",
+        "model": "AS7C256",
+        "category": "sram",
+        "role": "32K \u00d7 8 high-speed static RAM for cache storage.",
+        "packages": [],
+        "source": "https://www.ardent-tool.com/memory/Chip_Conversion.html",
+        "sources": [
+          "https://www.ardent-tool.com/memory/Chip_Conversion.html",
+          "https://theretroweb.com/chips/16205"
+        ],
+        "read_rotation_ccw": 90,
+        "line_in_rotated_crop": [
+          164,
+          59,
+          265,
+          81
+        ]
+      },
+      "chip_function": {
+        "category": "sram",
+        "role": "32K \u00d7 8 high-speed static RAM for cache storage.",
+        "part_id": "sram-alliance-as7c256",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-20_W7.62mm"
+      },
+      "model": "DIP-20_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3379.45,
+        469.95
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d33",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          2202.04,
+          187.66
+        ],
+        [
+          2263.47,
+          187.66
+        ],
+        [
+          2263.47,
+          251.0
+        ],
+        [
+          2202.04,
+          251.0
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        2232.76,
+        219.33
+      ]
+    },
+    {
+      "id": "d34",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          195.55,
+          3209.81
+        ],
+        [
+          260.57,
+          3209.81
+        ],
+        [
+          260.57,
+          3276.84
+        ],
+        [
+          195.55,
+          3276.84
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        228.06,
+        3243.32
+      ]
+    },
+    {
+      "id": "d35",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          3320.4283,
+          3114.435
+        ],
+        [
+          3570.0929,
+          3114.435
+        ],
+        [
+          3570.0929,
+          3256.4131
+        ],
+        [
+          3320.4283,
+          3256.4131
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-14_W10.16mm"
+      },
+      "model": "DIP-14_W10.16mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3445.26,
+        3185.42
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d36",
+      "kind": "mounting_hole",
+      "polygon_px": [
+        [
+          259.87,
+          1177.95
+        ],
+        [
+          358.8,
+          1177.95
+        ],
+        [
+          358.8,
+          1274.92
+        ],
+        [
+          259.87,
+          1274.92
+        ]
+      ],
+      "label": "mounting hole",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true
+      },
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        309.34,
+        1226.43
+      ]
+    },
+    {
+      "id": "d37",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          671.7993,
+          749.9719
+        ],
+        [
+          932.2758,
+          749.9719
+        ],
+        [
+          932.2758,
+          867.0323
+        ],
+        [
+          671.7993,
+          867.0323
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "soic",
+        "detected_form": "unknown",
+        "model": "TSSOP-64_6.1x17mm_P0.5mm"
+      },
+      "model": "TSSOP-64_6.1x17mm_P0.5mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        802.04,
+        808.5
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d38",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          3447.0511,
+          113.1453
+        ],
+        [
+          3555.5256,
+          113.1453
+        ],
+        [
+          3555.5256,
+          429.7922
+        ],
+        [
+          3447.0511,
+          429.7922
+        ]
+      ],
+      "label": "ic chip",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "form": "dip",
+        "detected_form": "dip",
+        "model": "DIP-16_W7.62mm"
+      },
+      "model": "DIP-16_W7.62mm",
+      "model_selection": "estimated_package",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        3501.29,
+        271.47
+      ],
+      "axis_deg": 90.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d39",
+      "kind": "ic_chip",
+      "polygon_px": [
+        [
+          2129.536,
+          1001.9587
+        ],
+        [
+          2556.9086,
+          1001.9587
+        ],
+        [
+          2556.9086,
+          1124.558
+        ],
+        [
+          2129.536,
+          1124.558
+        ]
+      ],
+      "label": "National Semiconductor 74F244PC (Eight non-inverting bus drivers)",
+      "chip_identity": {
+        "part_id": "national-74f244",
+        "vendor": "National Semiconductor",
+        "model": "74F244",
+        "category": "logic",
+        "role": "Eight non-inverting bus drivers",
+        "packages": [
+          "DIP-20"
+        ],
+        "source": "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=250",
+        "sources": [
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=250",
+          "https://bitsavers.trailing-edge.com/components/national/_dataBooks/1988_400024_National_FAST_Advanced_Schottky_TTL_Databook.pdf#page=694"
+        ],
+        "status": "catalog_match",
+        "text": "74F244PC",
+        "views": 8,
+        "readers": [
+          "ctc",
+          "ctc_etched",
+          "ctc_faint",
+          "ctc_print"
+        ],
+        "method": "isolated_line",
+        "line_in_rotated_crop": [
+          54,
+          43,
+          173,
+          65
+        ],
+        "read_rotation_ccw": 0,
+        "package_source": "https://media.ret.hu/datasheet/74F240PC.pdf#page=1"
+      },
+      "chip_function": {
+        "category": "logic",
+        "role": "Eight non-inverting bus drivers",
+        "part_id": "national-74f244",
+        "source": "catalog"
+      },
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "observed": {
+          "model": "DIP-20_W7.62mm",
+          "pins": 20,
+          "form": "dip",
+          "pin_evidence": "paired_dip_leads",
+          "pin_confidence": 1.0,
+          "possible_forms": [
+            "dip"
+          ],
+          "visible_each_side": [
+            10,
+            10
+          ],
+          "detected_form": "dip",
+          "pitch_px": 37.06
+        },
+        "observed_model": "DIP-20_W7.62mm",
+        "form": "dip",
+        "pins": 20,
+        "body_mm": [
+          26.16,
+          6.35
+        ],
+        "span_mm": [
+          26.16,
+          7.62
+        ],
+        "pitch_mm": 2.54,
+        "row_spacing_mm": 7.62,
+        "profile": "dip_20_300",
+        "dimension_source": "https://www.nxp.com/docs/en/package-information/SOT146-1.pdf",
+        "dimension_method": "measured_pins"
+      },
+      "model_selection": "physical_profile",
+      "rotation": 0,
+      "model": "dip_20_300",
+      "edge_fit": "package_rectangle",
+      "placement_center_px": [
+        2343.22,
+        1063.26
+      ],
+      "axis_deg": 0.0,
+      "outline_method": "instance_mask"
+    },
+    {
+      "id": "d48",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          3665.12,
+          2702.16
+        ],
+        [
+          3726.39,
+          2702.16
+        ],
+        [
+          3726.39,
+          2763.83
+        ],
+        [
+          3665.12,
+          2763.83
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        3695.76,
+        2732.99
+      ]
+    },
+    {
+      "id": "d49",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          2543.39,
+          2625.65
+        ],
+        [
+          2608.14,
+          2625.65
+        ],
+        [
+          2608.14,
+          2690.41
+        ],
+        [
+          2543.39,
+          2690.41
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        2575.76,
+        2658.03
+      ]
+    },
+    {
+      "id": "d50",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          3704.57,
+          2031.26
+        ],
+        [
+          3765.7,
+          2031.26
+        ],
+        [
+          3765.7,
+          2092.07
+        ],
+        [
+          3704.57,
+          2092.07
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        3735.14,
+        2061.66
+      ]
+    },
+    {
+      "id": "d52",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          2162.85,
+          1332.47
+        ],
+        [
+          2227.08,
+          1332.47
+        ],
+        [
+          2227.08,
+          1397.64
+        ],
+        [
+          2162.85,
+          1397.64
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        2194.97,
+        1365.06
+      ]
+    },
+    {
+      "id": "d53",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          257.8,
+          2998.53
+        ],
+        [
+          359.14,
+          2998.53
+        ],
+        [
+          359.14,
+          3100.97
+        ],
+        [
+          257.8,
+          3100.97
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D6.3mm_P2.50mm"
+      },
+      "model": "CP_Radial_D6.3mm_P2.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        308.47,
+        3049.75
+      ]
+    },
+    {
+      "id": "d54",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          3697.99,
+          3173.18
+        ],
+        [
+          3777.11,
+          3173.18
+        ],
+        [
+          3777.11,
+          3252.85
+        ],
+        [
+          3697.99,
+          3252.85
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D5.0mm_P2.00mm"
+      },
+      "model": "CP_Radial_D5.0mm_P2.00mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        3737.55,
+        3213.01
+      ]
+    },
+    {
+      "id": "d55",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          3692.21,
+          3018.06
+        ],
+        [
+          3752.78,
+          3018.06
+        ],
+        [
+          3752.78,
+          3078.69
+        ],
+        [
+          3692.21,
+          3078.69
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        3722.49,
+        3048.38
+      ]
+    },
+    {
+      "id": "d56",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          328.35,
+          771.86
+        ],
+        [
+          385.99,
+          771.86
+        ],
+        [
+          385.99,
+          826.94
+        ],
+        [
+          328.35,
+          826.94
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        357.17,
+        799.4
+      ]
+    },
+    {
+      "id": "d57",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          3142.65,
+          1798.15
+        ],
+        [
+          3205.9,
+          1798.15
+        ],
+        [
+          3205.9,
+          1861.42
+        ],
+        [
+          3142.65,
+          1861.42
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        3174.28,
+        1829.79
+      ]
+    },
+    {
+      "id": "d58",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          211.26,
+          839.65
+        ],
+        [
+          271.89,
+          839.65
+        ],
+        [
+          271.89,
+          899.35
+        ],
+        [
+          211.26,
+          899.35
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        241.57,
+        869.5
+      ]
+    },
+    {
+      "id": "d59",
+      "kind": "capacitor",
+      "polygon_px": [
+        [
+          328.95,
+          693.63
+        ],
+        [
+          384.23,
+          693.63
+        ],
+        [
+          384.23,
+          747.57
+        ],
+        [
+          328.95,
+          747.57
+        ]
+      ],
+      "label": "capacitor",
+      "package": {
+        "visible_envelope": true,
+        "photo_footprint": true,
+        "model": "CP_Radial_D4.0mm_P1.50mm"
+      },
+      "model": "CP_Radial_D4.0mm_P1.50mm",
+      "model_selection": "estimated_size",
+      "edge_fit": "ellipse",
+      "placement_center_px": [
+        356.59,
+        720.6
+      ]
+    }
+  ],
+  "clearance": {
+    "checked": 60,
+    "calibrated": true,
+    "body_overlaps": [
+      {
+        "parts": [
+          "d0",
+          "d41"
+        ],
+        "kinds": [
+          "battery",
+          "pci"
+        ],
+        "gap_px": -12.44,
+        "gap_mm": -0.829,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d2",
+          "d4"
+        ],
+        "kinds": [
+          "power",
+          "io_port"
+        ],
+        "gap_px": -3.14,
+        "gap_mm": -0.209,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d2",
+          "d5"
+        ],
+        "kinds": [
+          "power",
+          "simm72"
+        ],
+        "gap_px": -23.6,
+        "gap_mm": -1.572,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d2",
+          "d8"
+        ],
+        "kinds": [
+          "power",
+          "simm72"
+        ],
+        "gap_px": -23.6,
+        "gap_mm": -1.572,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d2",
+          "d13"
+        ],
+        "kinds": [
+          "power",
+          "simm72"
+        ],
+        "gap_px": -23.6,
+        "gap_mm": -1.572,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d2",
+          "d22"
+        ],
+        "kinds": [
+          "power",
+          "simm72"
+        ],
+        "gap_px": -23.6,
+        "gap_mm": -1.572,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d3",
+          "d51"
+        ],
+        "kinds": [
+          "cpu",
+          "atx_20"
+        ],
+        "gap_px": -104.15,
+        "gap_mm": -6.937,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d4",
+          "d59"
+        ],
+        "kinds": [
+          "io_port",
+          "capacitor"
+        ],
+        "gap_px": -10.48,
+        "gap_mm": -0.698,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d13",
+          "d33"
+        ],
+        "kinds": [
+          "simm72",
+          "hole"
+        ],
+        "gap_px": -72.8,
+        "gap_mm": -4.849,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d15",
+          "d32"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": -8.26,
+        "gap_mm": -0.55,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d18",
+          "d44"
+        ],
+        "kinds": [
+          "ic",
+          "isa_16"
+        ],
+        "gap_px": -3.31,
+        "gap_mm": -0.22,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d18",
+          "d46"
+        ],
+        "kinds": [
+          "ic",
+          "isa_16"
+        ],
+        "gap_px": -3.31,
+        "gap_mm": -0.22,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d47",
+          "d55"
+        ],
+        "kinds": [
+          "isa_vlb",
+          "capacitor"
+        ],
+        "gap_px": -4.84,
+        "gap_mm": -0.322,
+        "target_mm": 1.0
+      }
+    ],
+    "courtyard_warnings": [
+      {
+        "parts": [
+          "d0",
+          "d2"
+        ],
+        "kinds": [
+          "battery",
+          "power"
+        ],
+        "gap_px": 3.51,
+        "gap_mm": 0.234,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d2",
+          "d56"
+        ],
+        "kinds": [
+          "power",
+          "capacitor"
+        ],
+        "gap_px": 13.24,
+        "gap_mm": 0.882,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d2",
+          "d59"
+        ],
+        "kinds": [
+          "power",
+          "capacitor"
+        ],
+        "gap_px": 15.0,
+        "gap_mm": 0.999,
+        "target_mm": 1.0
+      },
+      {
+        "parts": [
+          "d5",
+          "d20"
+        ],
+        "kinds": [
+          "simm72",
+          "ic"
+        ],
+        "gap_px": 1.52,
+        "gap_mm": 0.101,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d8",
+          "d20"
+        ],
+        "kinds": [
+          "simm72",
+          "ic"
+        ],
+        "gap_px": 1.52,
+        "gap_mm": 0.101,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d11",
+          "d26"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": 4.04,
+        "gap_mm": 0.269,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d13",
+          "d17"
+        ],
+        "kinds": [
+          "simm72",
+          "ic"
+        ],
+        "gap_px": 7.51,
+        "gap_mm": 0.5,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d15",
+          "d16"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": 7.13,
+        "gap_mm": 0.475,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d17",
+          "d28"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": 5.29,
+        "gap_mm": 0.352,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d20",
+          "d28"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": -0.03,
+        "gap_mm": -0.002,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d22",
+          "d37"
+        ],
+        "kinds": [
+          "simm72",
+          "ic"
+        ],
+        "gap_px": 10.06,
+        "gap_mm": 0.67,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d23",
+          "d47"
+        ],
+        "kinds": [
+          "hole",
+          "isa_vlb"
+        ],
+        "gap_px": 4.31,
+        "gap_mm": 0.287,
+        "target_mm": 0.5
+      },
+      {
+        "parts": [
+          "d25",
+          "d44"
+        ],
+        "kinds": [
+          "ic",
+          "isa_16"
+        ],
+        "gap_px": 10.32,
+        "gap_mm": 0.688,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d25",
+          "d46"
+        ],
+        "kinds": [
+          "ic",
+          "isa_16"
+        ],
+        "gap_px": 4.06,
+        "gap_mm": 0.27,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d29",
+          "d44"
+        ],
+        "kinds": [
+          "ic",
+          "isa_16"
+        ],
+        "gap_px": 11.01,
+        "gap_mm": 0.733,
+        "target_mm": 0.75
+      },
+      {
+        "parts": [
+          "d32",
+          "d38"
+        ],
+        "kinds": [
+          "ic",
+          "ic"
+        ],
+        "gap_px": 3.0,
+        "gap_mm": 0.2,
+        "target_mm": 0.5
+      }
+    ],
+    "dimm_latch_warnings": [],
+    "board_edge_warnings": [],
+    "excluded_detail_models": []
+  },
+  "rear": "left",
+  "review_status": "photo_reviewed_cleaned"
+}

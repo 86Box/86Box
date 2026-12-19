@@ -284,7 +284,7 @@ checkPciDefaults()
 }
 
 static bool
-checkExpansionBoards()
+checkExpansionBoards(const QDir &directory)
 {
     // Test the packaged physical layout, including both sides of shared bays.
     const struct {
@@ -307,7 +307,7 @@ checkExpansionBoards()
         const QString name = QString::fromLatin1(expected.name);
         Layout board;
         QString error;
-        if (!readLayout(":/expansion/" + name + ".json", name, board, error)) {
+        if (!readLayout(directory.filePath(name + ".json"), name, board, error)) {
             qWarning() << name << error;
             return false;
         }
@@ -465,12 +465,12 @@ main(int argc, char **argv)
         qWarning() << "Incorrect PCI voltage default or override";
         return 1;
     }
+    const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards()) {
+    if (!QResource::registerResource(pack) || !checkArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }
-    const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto files = directory.entryList({"*.json"}, QDir::Files);
     for (const auto &file : files) {
         if (!checkBoard(directory, QFileInfo(file).baseName())) {

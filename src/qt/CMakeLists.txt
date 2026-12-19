@@ -69,7 +69,13 @@ else()
     qt5_add_binary_resources(expansion_art expansion.qrc DESTINATION "${board_pack}")
 endif()
 add_dependencies(86Box expansion_art)
-if(NOT (APPLE AND CMAKE_MACOSX_BUNDLE))
+if(APPLE AND CMAKE_MACOSX_BUNDLE)
+    add_custom_target(copy_expansion_layouts
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
+        VERBATIM)
+    add_dependencies(86Box copy_expansion_layouts)
+else()
     if(CMAKE_CONFIGURATION_TYPES)
         add_custom_target(copy_expansion_art
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>"
@@ -77,11 +83,24 @@ if(NOT (APPLE AND CMAKE_MACOSX_BUNDLE))
             DEPENDS expansion_art VERBATIM)
         add_dependencies(86Box copy_expansion_art)
     endif()
+    add_custom_target(copy_expansion_layouts
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
+        VERBATIM)
+    if(CMAKE_CONFIGURATION_TYPES)
+        add_custom_command(TARGET copy_expansion_layouts POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
+            VERBATIM)
+    endif()
+    add_dependencies(86Box copy_expansion_layouts)
     if(WIN32)
         install(FILES "${board_pack}" DESTINATION ".")
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "assets")
     else()
         include(GNUInstallDirs)
         install(FILES "${board_pack}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
     endif()
 endif()
 

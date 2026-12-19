@@ -62,6 +62,7 @@ extern "C" {
 #include <86box/timer.h>
 #include <86box/network.h>
 #include <86box/pci.h>
+#include <86box/rom.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
 #include <86box/usb.h>
@@ -1497,14 +1498,28 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
         return;
     }
 
-    const QString relative = "/expansion/" + machine + ".json";
-    const QStringList roots = {QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation),
-                               QCoreApplication::applicationDirPath(), QStringLiteral(":")};
-    for (const auto &root : roots) {
-        const auto path = root + relative;
+    char assetPath[1024] = {};
+    const QByteArray assetRel = "assets/expansion/" + machine.toUtf8() + ".json";
+    if (asset_getfile(assetRel.constData(), assetPath, sizeof(assetPath))) {
+        const QString path = QString::fromUtf8(assetPath);
         QString error;
         Expansion::Layout parsed;
-        if (!root.isEmpty() && QFileInfo::exists(path) && readBoardLayout(path,id,parsed,error)) {
+        if (readBoardLayout(path, id, parsed, error)) {
+            applyLayout(path, parsed, true);
+            return;
+        }
+    }
+
+    const QStringList candidates = {
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/assets/expansion/" + machine + ".json",
+        QCoreApplication::applicationDirPath() + "/assets/expansion/" + machine + ".json",
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/expansion/" + machine + ".json",
+        QCoreApplication::applicationDirPath() + "/expansion/" + machine + ".json"
+    };
+    for (const auto &path : candidates) {
+        QString error;
+        Expansion::Layout parsed;
+        if (QFileInfo::exists(path) && readBoardLayout(path, id, parsed, error)) {
             applyLayout(path, parsed, true);
             return;
         }
