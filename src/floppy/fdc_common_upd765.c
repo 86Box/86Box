@@ -14,7 +14,7 @@
  *          Toni Riikonen, <riikonen.toni@gmail.com>
  *
  *          Copyright 2008-2020 Sarah Walker.
- *          Copyright 2016-2020 Miran Grca.
+ *          Copyright 2016-2026 Miran Grca.
  *          Copyright 2025 Toni Riikonen.
  */
 #include <stdio.h>
@@ -170,9 +170,7 @@ static fdc_cards_t fdc_cards[] = {
     { &fdc_pii158b_device        },
     { &fdc_compaticard_i_device  },
     { &fdc_compaticard_ii_device },
-#if 0
     { &fdc_compaticard_iv_device },
-#endif
     { &fdc_monster_device        },
     { &fdc_at_device             },
     { &fdc_at_ali_device         }, /* No expansion cards use this chip but what if it's used for expansion cards as a standalone? */
@@ -599,13 +597,13 @@ fdc_set_media_id(fdc_t *fdc, int id, int set)
 }
 
 void
-fdc_set_flags(fdc_t *fdc, int flags)
+fdc_set_flags(fdc_t *fdc, uint64_t flags)
 {
     fdc->flags |= flags;
 }
 
 void
-fdc_clear_flags(fdc_t *fdc, int flags)
+fdc_clear_flags(fdc_t *fdc, uint64_t flags)
 {
     fdc->flags &= ~flags;
 }
@@ -900,6 +898,75 @@ fdc_diskchange_interrupt(fdc_t *fdc, int drive)
         fdc_int(fdc, 1);
         fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[drive & 3];
         drv->changed = 0;
+    }
+}
+
+/* The Tandy 2000 has no AT disk-change register; MS-DOS 2.11 IO.SYS counts
+   uPD765/8272 READY-change attentions (ST0 IC=11, C0h/C8h|unit) in its IRQ 4
+   handler when the controller is idle. */
+static uint8_t
+fdc_tandy2k_ready_lines(fdc_t *fdc)
+{
+    uint8_t ready = 0;
+
+    for (unsigned unit = 0; unit < 4; unit++) {
+        fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[real_drive(fdc, unit)];
+
+        if (drv && fdd_get_flags(drv) && !drv->empty && !drv->ready_spinup)
+            ready |= (uint8_t) (1u << unit);
+    }
+
+    return ready;
+}
+
+static void
+fdc_tandy2k_queue_sis(fdc_t *fdc, uint8_t st0)
+{
+    if (fdc->ready_sis_count >= sizeof(fdc->ready_sis_q))
+        return;
+
+    const uint8_t tail     = (uint8_t) ((fdc->ready_sis_head + fdc->ready_sis_count) & 7u);
+    fdc->ready_sis_q[tail] = st0;
+    fdc->ready_sis_count++;
+}
+
+static void
+fdc_tandy2k_ready_poll(void *priv)
+{
+    fdc_t *fdc = (fdc_t *) priv;
+
+    timer_advance_u64(&fdc->ready_poll_timer, 1000ULL * TIMER_USEC);
+
+    /* Report changes only once the controller is completely idle. */
+    if ((fdc->pnum != fdc->ptot) || fdc->paramstogo || (fdc->stat & 0x10u) || fdc->find_index)
+        return;
+
+    const uint8_t ready = fdc_tandy2k_ready_lines(fdc);
+    uint8_t       fell  = 0;
+
+    for (unsigned unit = 0; unit < 4; unit++) {
+        if (fdc->ready_dropped & (1u << real_drive(fdc, unit)))
+            fell |= (uint8_t) (1u << unit);
+    }
+    fell &= fdc->ready_seen;
+
+    const uint8_t seen = (uint8_t) (fdc->ready_seen & ~fell);
+    for (unsigned unit = 0; unit < 4; unit++) {
+        const uint8_t bit = (uint8_t) (1u << unit);
+
+        if (fell & bit)
+            fdc_tandy2k_queue_sis(fdc, (uint8_t) (0xc8u | unit));
+        if ((ready ^ seen) & bit)
+            fdc_tandy2k_queue_sis(fdc, (uint8_t) (0xc0u | unit | ((ready & bit) ? 0u : 0x08u)));
+    }
+    fdc->ready_seen    = ready;
+    fdc->ready_dropped = 0;
+
+    if (fdc->ready_sis_count && !fdc->fintr && !fdc->reset_sis_mask) {
+        fdc->st0            = fdc->ready_sis_q[fdc->ready_sis_head];
+        fdc->ready_sis_head = (uint8_t) ((fdc->ready_sis_head + 1u) & 7u);
+        fdc->ready_sis_count--;
+        fdc_int(fdc, 1);
     }
 }
 
@@ -1224,7 +1291,7 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
     int drive;
     int drive_num;
 
-    fdc_log("Write FDC %04X %02X\n", addr, val);
+    fdc_log("[%04X:%08X] Write FDC %04X %02X\n", CS, cpu_state.pc, addr, val);
 
     cycles -= ISA_CYCLES(8);
 
@@ -1386,6 +1453,8 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                     if (fdc->power_down || ((val & 0x80) && !(fdc->dsr & 0x80)))
                         fdc_soft_reset(fdc);
                 }
+                if (fdc->flags & FDC_FLAG_DSR_RATE)
+                    fdc->rate = val & 0x03;
                 fdc->dsr = val;
                 return;
             case 5: /*Command register*/
@@ -2717,6 +2786,7 @@ fdc_callback(void *priv)
             return;
         }
         case 0x07: /* Recalibrate */
+        case 0x17: /*Powerdown mode*/
             fdc->pcn[fdc->params[0] & 3] = 0;
             drive_num                    = real_drive(fdc, fdc->rw_drive);
             fdc->st0                     = 0x20 | (fdc->params[0] & 3);
@@ -2800,11 +2870,23 @@ fdc_callback(void *priv)
             fdc->paramstogo = 1;
             fdc->interrupt  = 0;
             return;
+#if 0
         case 0x17: /*Powerdown mode*/
             fdc->stat       = (fdc->stat & 0xf) | 0xd0;
             fdc->res[10]    = fdc->params[0];
             fdc->paramstogo = 1;
             fdc->interrupt  = 0;
+            return;
+#endif
+        case 0x13: /*Configure*/
+            fdc->config = fdc->params[1];
+            fdc->pretrk = fdc->params[2];
+            fdc->fifo   = (fdc->params[1] & 0x20) ? 0 : 1;
+            fdc->tfifo  = (fdc->params[1] & 0xF);
+            fifo_reset(fdc->fifo_p);
+            fifo_set_len(fdc->fifo_p, fdc->tfifo + 1);
+            fifo_set_trigger_len(fdc->fifo_p, fdc->tfifo + 1);
+            fdc->stat   = 0x80;
             return;
         case 0x14: /*Unlock*/
         case 0x94: /*Lock*/
@@ -2903,11 +2985,13 @@ fdc_overrun(fdc_t *fdc)
 void
 fdc_media_removed(fdc_t *fdc, int drive)
 {
-    /* PC-98 wires the mechanism's READY input to the 765. IBM PC adapters
-     * tie it active and still detect absent media by searching for IDs. */
-    if (!(fdc->flags & FDC_FLAG_PC98))
+    /* PC-98 and Tandy 2000 wire the mechanism's READY input to the 765. IBM PC
+     * adapters tie it active and still detect absent media by searching for IDs. */
+    if (!(fdc->flags & (FDC_FLAG_PC98 | FDC_FLAG_TANDY2K)))
         return;
     fdc->ready_dropped |= 1 << (drive & 3);
+    if (!(fdc->flags & FDC_FLAG_PC98))
+        return;
     if (real_drive(fdc, fdc->drive) != drive || fdc->pnum != fdc->ptot || !(fdc->stat & 0x10) || (fdc->stat & 0xf0) == 0xd0 || (fdc->stat & 0xf0) == 0x90)
         return;
 
@@ -3330,7 +3414,11 @@ fdc_set_base(fdc_t *fdc, int base)
         io_sethandler(0x0080, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
     } else {
         if ((fdc->flags & FDC_FLAG_AT) || (fdc->flags & FDC_FLAG_AMSTRAD)) {
-            io_sethandler(base + (super_io ? 2 : 0), super_io ? 0x0004 : 0x0006, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+            if (super_io && (fdc->flags & FDC_FLAG_NO_TDR)) {
+                io_sethandler(base + 2, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+                io_sethandler(base + 4, 0x0002, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+            } else
+                io_sethandler(base + (super_io ? 2 : 0), super_io ? 0x0004 : 0x0006, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
             io_sethandler(base + 7, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
         } else {
             if (fdc->flags & FDC_FLAG_PCJR)
@@ -3377,7 +3465,11 @@ fdc_remove(fdc_t *fdc)
         io_removehandler(0x0080, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
     } else {
         if ((fdc->flags & FDC_FLAG_AT) || (fdc->flags & FDC_FLAG_AMSTRAD)) {
-            io_removehandler(fdc->base_address + (super_io ? 2 : 0), super_io ? 0x0004 : 0x0006, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+            if (super_io && (fdc->flags & FDC_FLAG_NO_TDR)) {
+                io_removehandler(fdc->base_address + 2, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+                io_removehandler(fdc->base_address + 4, 0x0002, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
+            } else
+                io_removehandler(fdc->base_address + (super_io ? 2 : 0), super_io ? 0x0004 : 0x0006, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
             io_removehandler(fdc->base_address + 7, 0x0001, fdc_read, NULL, NULL, fdc_write, NULL, NULL, fdc);
         } else {
             if (fdc->flags & FDC_FLAG_PCJR)
@@ -3519,6 +3611,15 @@ fdc_reset(void *priv)
         else
             fdc->stat = 0;
     }
+
+    if (fdc->flags & FDC_FLAG_TANDY2K) {
+        fdc->ready_seen      = fdc_tandy2k_ready_lines(fdc);
+        fdc->ready_dropped   = 0;
+        fdc->ready_sis_head  = 0;
+        fdc->ready_sis_count = 0;
+        if (fdc->ready_poll_timer.callback)
+            timer_set_delay_u64(&fdc->ready_poll_timer, 1000ULL * TIMER_USEC);
+    }
 }
 
 static void
@@ -3529,6 +3630,8 @@ fdc_close(void *priv)
     /* Stop timers. */
     timer_disable(&fdc->watchdog_timer);
     timer_disable(&fdc->timer);
+    if (fdc->flags & FDC_FLAG_TANDY2K)
+        timer_disable(&fdc->ready_poll_timer);
 
     /* Detaching a native controller must also release its bus outputs. */
     if (fdc->flags & FDC_FLAG_PC98) {
@@ -3593,6 +3696,8 @@ fdc_init(const device_t *info)
     fdc->fifo_p = (void *) fifo16_init();
 
     timer_add(&fdc->timer, fdc_callback, fdc, 0);
+    if (fdc->flags & FDC_FLAG_TANDY2K)
+        timer_add(&fdc->ready_poll_timer, fdc_tandy2k_ready_poll, fdc, 0);
 
     fdc_reset(fdc);
 
@@ -4024,6 +4129,104 @@ const device_t fdc_at_nsc_dp8473_device = {
     .internal_name = "fdc_at_nsc_dp8473",
     .flags         = DEVICE_ISA,
     .local         = FDC_FLAG_AT | FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8473_sec_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8473) (Secondary)",
+    .internal_name = "fdc_at_nsc_dp8473_sec",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_SEC,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8473_ter_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8473) (Tertiary)",
+    .internal_name = "fdc_at_nsc_dp8473_ter",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_TER,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8473_qua_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8473) (Quaternary)",
+    .internal_name = "fdc_at_nsc_dp8473_qua",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_QUA,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8477_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8477)",
+    .internal_name = "fdc_at_nsc_dp8477",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_SUPERIO | FDC_FLAG_NO_DSR_RESET,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8477_sec_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8477) (Secondary)",
+    .internal_name = "fdc_at_nsc_dp8477_sec",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_SUPERIO | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_SEC,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8477_ter_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8477) (Tertiary)",
+    .internal_name = "fdc_at_nsc_dp8477_ter",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_SUPERIO | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_TER,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t fdc_at_nsc_dp8477_qua_device = {
+    .name          = "PC/AT Floppy Drive Controller (NSC DP8477) (Quaternary)",
+    .internal_name = "fdc_at_nsc_dp8477_qua",
+    .flags         = 0,
+    .local         = FDC_FLAG_AT | FDC_FLAG_SUPERIO | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_QUA,
     .init          = fdc_init,
     .close         = fdc_close,
     .reset         = fdc_reset,

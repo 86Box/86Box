@@ -6289,9 +6289,6 @@ msgstr "[MATE Local] NEC 視窗加速板 A2 (PC-9821A-E11, Matrox MGA-II)"
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
 
-msgid "OPN timer flag compatibility"
-msgstr "OPN 計時器旗標相容模式"
-
 msgid "TFTP folder:"
 msgstr "TFTP 資料夾:"
 

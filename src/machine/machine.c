@@ -220,7 +220,8 @@ pit_irq0_timer(int new_out, int old_out, UNUSED(void *priv))
     if (new_out && !old_out)
         picint(1);
 
-    if (!new_out)
+    /* The 8259's edge latch keeps a tick that came in while IRQ0 was masked. */
+    if (!new_out && !(pic.imr & 0x01))
         picintc(1);
 }
 

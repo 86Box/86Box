@@ -1,5 +1,18 @@
 if(BUILD_TESTING)
     add_subdirectory(pc98)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        add_executable(ega_secondary_tests vid_ega_secondary_test.c)
+        target_include_directories(ega_secondary_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/cpu
+            ${PROJECT_BINARY_DIR}/src/include
+        )
+        # Eliminate unrelated devices from the included EGA implementation.
+        target_compile_options(ega_secondary_tests PRIVATE -O2 -flto -fwhole-program)
+        target_link_options(ega_secondary_tests PRIVATE -flto -fwhole-program)
+        add_test(NAME EGA.Secondary COMMAND ega_secondary_tests)
+    endif()
+
     add_executable(s3_display_tests
         vid_s3_display_test.c
         vid_s3_test_stubs.c
@@ -398,6 +411,9 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_BINARY_DIR}/src/include
     )
+    if(NOT MSVC)
+        target_link_libraries(vid_msp3405d_tests PRIVATE m)
+    endif()
     add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
 
     # Bt829A decoder: register model through the 86Box I2C bus, status,

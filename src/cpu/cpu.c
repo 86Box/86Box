@@ -712,11 +712,12 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     }
 
     if (machine_s->init == machine_pc9801bx4_init) {
-        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP.
+        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP, and
+         * the 83 MHz Pentium OverDrive (P24T) matches its 33 MHz bus.
          * Do not expose other Socket 3 CPUs merely because their package fits. */
-        const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
-        const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 62500000 && cpu_s->multi == 2.5;
+        const int dx2          = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
+        const int dx4          = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && (cpu_s->rspeed == 62500000 || cpu_s->rspeed == 83333333) && cpu_s->multi == 2.5;
         if (!(dx2 || dx4 || pentium_p24t))
             return 0;
     }
@@ -1365,6 +1366,8 @@ cpu_set(void)
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
+    else if (machines[machine].init == machine_xt_ibm5550m_init)
+        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;
@@ -2187,11 +2190,15 @@ cpu_set(void)
 #ifdef USE_DYNAREC
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f, dynarec_ops_386, dynarec_ops_pentiummmx_0f);
+            else if (cpu_s->cpu_type == CPU_P24T)
+                x86_setopcodes(ops_386, ops_p24t_0f, dynarec_ops_386, dynarec_ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f, dynarec_ops_386, dynarec_ops_pentium_0f);
 #else
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f);
+            else if (cpu_s->cpu_type == CPU_P24T)
+                x86_setopcodes(ops_386, ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f);
 #endif /* USE_DYNAREC */
@@ -2779,6 +2786,8 @@ cpu_set_isa_speed(int speed)
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
+    else if (machines[machine].init == machine_xt_ibm5550m_init)
+        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;

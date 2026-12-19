@@ -100,6 +100,7 @@ extern const device_t mouse_elo_device;
 /* The IBM 7690 optical touch panel at interface-adapter ports F300h-F303h. */
 extern const device_t mouse_ibm7690_touch_device;
 extern const device_t mouse_cga_lightpen_device;
+extern const device_t mouse_ega_lightpen_device;
 /* DEC VAXmate three-button Digital mouse on the SCN2661 USART. */
 extern const device_t vaxmate_mouse_device;
 #endif

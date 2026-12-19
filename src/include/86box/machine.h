@@ -1267,6 +1267,11 @@ extern int             machine_at_ap5s_init(const machine_t *);
 extern int             machine_at_fm562_init(const machine_t *);
 extern int             machine_at_pc140_6260_init(const machine_t *);
 #ifdef EMU_DEVICE_H
+extern const device_t  pc340_6560_device;
+#endif
+extern uint32_t        machine_at_pc340_6560_gpio_handler(uint8_t write, uint32_t val);
+extern int             machine_at_pc340_6560_init(const machine_t *);
+#ifdef EMU_DEVICE_H
 extern const device_t  ms5124_device;
 #endif
 extern int             machine_at_ms5124_init(const machine_t *);
@@ -2018,10 +2023,12 @@ extern int             machine_xt_compaq_deskpro_init(const machine_t *);
 /* m_xt_ibm5550.c */
 #ifdef EMU_DEVICE_H
 extern const device_t  ibm5550_device;
+extern const device_t  ibm5550m_device;
 extern const device_t  ibm5535_device;
 extern const device_t  ibm3477_device;
 #endif
 extern int             machine_xt_ibm5550_init(const machine_t *);
+extern int             machine_xt_ibm5550m_init(const machine_t *);
 extern int             machine_xt_ibm5535_init(const machine_t *);
 extern int             machine_xt_ibm3477_init(const machine_t *);
 

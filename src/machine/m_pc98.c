@@ -3858,6 +3858,21 @@ a20_has_f6(const pc98_model_t model)
     return PC98_MODEL_IS_486(model) || (model == PC98_MODEL_DA);
 }
 
+static uint32_t
+pc98_fdd_ready_delay_us(const pc98_model_t model)
+{
+    /* Above 20 MHz, the PC-9801DA BIOS finishes its motor-on wait and polls
+     * drive 1 READY before the 400 ms two-revolution spin-up delay expires,
+     * falling through to drive 2. On real PC-9821Xe10 hardware the ready-change
+     * interrupt arrives 95-534 us after motor-on (MiSTer_PC9821 probe
+     * XAUTO*-XE10-FDPORT.TXT, row MC4). Keep other models on the default delay
+     * until they are regression-tested. */
+    if (model == PC98_MODEL_DA)
+        return 500u;
+
+    return 0u;
+}
+
 static uint8_t
 a20_in(uint16_t port, void *priv)
 {
@@ -4729,6 +4744,9 @@ pc98_mb_init(const device_t *info)
     d->fdc = (fdc_t *) device_add(&fdc_pc98_device);
     fdc_set_irq(d->fdc, PC98_FDC_IRQ);
     fdc_set_dma_ch(d->fdc, PC98_FDC_DMA);
+    const uint32_t ready_delay_us = pc98_fdd_ready_delay_us(d->model);
+    for (int i = 0; i < 4; i++)
+        fdd_set_ready_delay_us(d->fdc->fdd[i], ready_delay_us);
     /* pc98_mb_reset() below establishes the DOR through the core's own path. */
 
     pc98_install_io(d);
