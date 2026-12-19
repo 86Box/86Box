@@ -733,6 +733,19 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             return 0;
     }
 
+    if (machine_s->init == machine_pc9821an_init) {
+        /* The PC-9821An runs a 60 MHz bus and a 1.5x multiplier strap, with no
+         * board setting for either: a faster P54C dropped in still runs at
+         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  The one
+         * drop-in upgrade is the IDT WinChip 2, which reads the 1.5x strap as
+         * 4x (240 MHz); Asset Core's AC98D-240An sold it for the An.  Upgrades
+         * that need multiplier, A20 or voltage interposers are not offered. */
+        const int p90 = !strcmp(cpu_family->internal_name, "pentium_p54c") && cpu_s->rspeed == 90000000 && cpu_s->multi == 1.5;
+        const int wc2 = !strcmp(cpu_family->internal_name, "winchip2") && cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
+        if (!(p90 || wc2))
+            return 0;
+    }
+
     /* Full override. */
     if (allow_override && cpu_override > 1)
         return 1;

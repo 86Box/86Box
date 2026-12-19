@@ -402,7 +402,7 @@ int
 machine_pc98_has_kbd_leds(int m)
 {
     return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
-           (machines[m].init == machine_pc9821ap2_init);
+           (machines[m].init == machine_pc9821ap2_init) || (machines[m].init == machine_pc9821an_init);
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
