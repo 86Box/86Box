@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:29+0000\n"
+"PO-Revision-Date: 2026-12-19 17:45+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -468,13 +468,13 @@ msgid "E&xport to 86F…"
 msgstr "&Εξαγωγή σε 86F…"
 
 msgid "Nex&t disk"
-msgstr "Επόμε&νος δίσκος"
+msgstr "Επόμε&νη δισκέτα"
 
 msgid "Nex&t disc"
 msgstr "Επόμε&νος δίσκος"
 
 msgid "Pre&vious disk"
-msgstr "Προηγού&μενος δίσκος"
+msgstr "Προηγού&μενη δισκέτα"
 
 msgid "Pre&vious disc"
 msgstr "Προηγού&μενος δίσκος"
@@ -4600,13 +4600,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (οριζόντια)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (οριζόντια)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Συνεχές χαρτί, 10 x 11 ίντσες"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Συνεχές χαρτί, 15 x 11 ίντσες"
 
 msgid "Quality"
 msgstr "Ποιότητα"
@@ -4621,13 +4621,13 @@ msgid "Auto LF"
 msgstr "Αυτόματο LF"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Γραμματοσειρά Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Γραμματοσειρά Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Ιαπωνικά)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Κλώνος Tandy PSSJ"
@@ -5728,10 +5728,10 @@ msgid "USB controller"
 msgstr "Ελεγκτής USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Έκδοση HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Τύπος πληκτρολογίου"
 
 msgid "AGP card"
 msgstr "Κάρτα AGP"
@@ -5907,22 +5907,22 @@ msgid "Plug and Play"
 msgstr "Άμεση τοποθέτηση και λειτουργία"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Άμεσης Τοποθέτησης και Λειτουργίας"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Προεπιλεγμένη/παλαιού τύπου διεύθυνση"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Προεπιλεγμένο/παλαιού τύπου IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (βραχυκυκλωτήρας)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Διεύθυνση (βραχυκυκλωτήρας)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (βραχυκυκλωτήρας)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Διεύθυνση καταχωρητή chipset (JP3)"
@@ -5952,34 +5952,34 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Ενεργοποιημένος ελεγκτής δισκέτας (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (σταθερό IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Ταχύτητα περιστροφής δισκέτας 1.2MB"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Μονής Ταχύτητας"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Διπλής Ταχύτητας"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Τύπος μονάδας στη θέση 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Καμία μονάδα / Άλλο (720KB, 8 ιντσών)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB ή 1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Τύπος μονάδας στη θέση 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Τύπος μονάδας στη θέση 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Τύπος μονάδας στη θέση 3"
 
 msgid "Zero wait state"
 msgstr "Μηδενική κατάσταση αναμονής"
@@ -6404,7 +6404,7 @@ msgid "EISA slot"
 msgstr "υποδοχή EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Τύπος αναγνωριστικού διαμόρφωσης EISA"
 
 msgid "Slot 1"
 msgstr "Υποδοχή 1"
@@ -6422,22 +6422,22 @@ msgid "Boot ROM"
 msgstr "Εκκίνηση ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Διεύθυνση μνήμης"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Απομακρυσμένη εκκίνηση (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Χρονικό όριο απομακρυσμένης εκκίνησης (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 δευτερόλεπτα"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 δευτερόλεπτα"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Εικόνα ROM Εκκίνησης"
 
 msgid "Duplex (EEPROM)"
 msgstr "Αμφίδρομη λειτουργία (EEPROM)"
@@ -6716,7 +6716,7 @@ msgid "Hardware Monitor"
 msgstr "Παρακολούθηση Υλικού"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "Ελεγκτής παρακολούθησης υλικού AS99127F (πειραματικό)"
 
 msgid "Generic"
 msgstr "Γενικό"
@@ -6957,19 +6957,19 @@ msgid "Release All"
 msgstr "Αποδέσμευση όλων"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Κρατήστε πατημένο το \"%1\""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Διάταξη"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Αποδέσμευση όλων των πατημένων πλήκτρων"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (Classic / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (Extended / Hiragana)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Άμεση τοποθέτηση και λειτουργία (SW1)"

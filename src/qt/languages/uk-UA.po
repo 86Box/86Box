@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:33+0000\n"
+"PO-Revision-Date: 2026-12-19 18:01+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -843,7 +843,7 @@ msgid "Stereo"
 msgstr "Стерео"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Модуль стереозвуку"
 
 msgid "&Add"
 msgstr "&Додати"
@@ -852,7 +852,7 @@ msgid "Audio file"
 msgstr "Аудіофайл"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Аудіо- та відеофайли"
 
 msgid "Network stream"
 msgstr "Мережевий потік"
@@ -1415,7 +1415,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Міст PC Card:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
@@ -1434,22 +1434,22 @@ msgid "Socket %1: %2"
 msgstr "Слот %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC-картки"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC-картка &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC-картка %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Проводка ланцюга переривання"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQ ISA (ноутбучні)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (плата розширення)"
 
 msgid "Other devices"
 msgstr "Інші пристрої"
@@ -1876,6 +1876,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"Не вдалося створити образ картриджу PD:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
@@ -2566,9 +2568,14 @@ msgstr "Диференційований образ QCOW2 (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Безпечний запис (QCOW2): впорядковує кожну операцію запису на хостовому "
+"диску, але повільніше"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Забезпечує цілісність образу в разі збою або втрати живлення на основній "
+"системі, а також гарантує завершення операцій скидання кешу гостя лише після "
+"того, як дані будуть записані на диск основної системи."
 
 msgid "Large blocks (2 MB)"
 msgstr "Великі блоки (2 МБ)"
@@ -2724,16 +2731,20 @@ msgid "Joystick configuration"
 msgstr "Конфігурація джойстика"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Модель GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Слоти 3 і 4 підключені послідовно за слотами 1 і 2. GamePad-I не може бути "
+"хостом такого контролера."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Налаштування GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"GamePad-I у слоті %1 не може хостувати підключений до нього контролер. "
+"Контролер у слоті %2 буде недоступний."
 
 msgid "Device"
 msgstr "Пристрій"
@@ -2757,13 +2768,13 @@ msgid "Download file"
 msgstr "Скачати файл"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Монітор головного вікна"
 
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Неосновні монітори"
 
 msgid "Open screenshots &folder…"
 msgstr "Відкрийте папку скріншотів…"
@@ -3001,7 +3012,7 @@ msgid "MIDI Input Device"
 msgstr "Пристрій введення MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Емулювати затримку MIDI-кабелю"
 
 msgid "BIOS file"
 msgstr "Файл BIOS"
@@ -3499,106 +3510,106 @@ msgid "EMS 2 Memory Size"
 msgstr "Розмір пам'яті EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Початкова адреса діапазону 1 (в КБ)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Розмір діапазону 1 (в КБ, 0 = немає)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Початкова адреса діапазону 2 (в КБ)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Розмір діапазону 2 (в КБ, 0 = немає)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Швидкий режим EMS (16 біт)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Вимкнено (8 біт)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Увімкнено (16 біт)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Двосторінковий режим"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Початкова адреса основної області пам'яті"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Пам'ять, що використовується для базових 640 КБ"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "До 256 КБ"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "До 512 КБ"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "До 768 КБ"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Основна область пам'яті"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (звичайна)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ, 0 = не заповнювати)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Початок розширеної пам'яті (в КБ)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Розмір розширеної пам'яті (в КБ)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Ширина передачі EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Адреса контролюванням плати"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Адреса введення-виведення (перемикачі)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Адреса введення-виведення (новий EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (заводська)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Шина (штекер вибору ПК)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 біт (з підключеним штекером)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 біт (без штекера)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Заповнення основної пам'яті (новий EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Початок розширеної пам'яті в КБ (новий EEPROM, 0 = немає)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Розмір розширеної пам'яті в КБ (новий EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Ревізія ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Ревізія 1 (розширена гранулярність 512 КБ)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Ревізія 2 (розширена гранулярність 128 КБ)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Опція розширення «Piggyback» на 6 МБ"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Номер плати (перемичка E9–E12)"
 
 msgid "Enable EMS"
 msgstr "Увімкнути EMS"
@@ -4393,7 +4404,7 @@ msgid "Monitor EDID"
 msgstr "EDID монітора"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Переривання VGA"
 
 msgid "Export…"
 msgstr "Експорт…"
@@ -4558,13 +4569,13 @@ msgid "B4 (sideways)"
 msgstr "Формат B4 (горизонтальний)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "Формат A4 (горизонтальний)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Безперервний формат, 10 x 11 дюймів"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Безперервний формат, 15 x 11 дюймів"
 
 msgid "Quality"
 msgstr "Якість"
@@ -4579,13 +4590,13 @@ msgid "Auto LF"
 msgstr "Автоматичне перенесення"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Шрифт Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Шрифт Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (японський)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Клон Tandy PSSJ"
@@ -5663,10 +5674,10 @@ msgid "USB controller"
 msgstr "USB-контролер"
 
 msgid "HID version"
-msgstr ""
+msgstr "Версія HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Вид клавіатури"
 
 msgid "AGP card"
 msgstr "AGP-карта"
@@ -5843,22 +5854,22 @@ msgid "Plug and Play"
 msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "Plug and Play по ISA"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Стандартна (застаріла) адреса"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Стандартний (застарілий) IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (перемичка)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Адреса (перемичка)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (перемичка)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Адреса регістру чипсета (JP3)"
@@ -5888,34 +5899,34 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Перемичка вмикання контролера гнучких дисків"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (фіксований IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Швидкість шпинделя 1,2 МБ"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Одинарна швидкість"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Подвійна швидкість"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Тип диску на позиції 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Без диску / інший (720 КБ, 8 дюймів)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360 КБ або 1.2 МБ"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Тип диску на позиції 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Тип диску на позиції 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Тип диску на позиції 3"
 
 msgid "Zero wait state"
 msgstr "Нульовий стан очікування"
@@ -6340,7 +6351,7 @@ msgid "EISA slot"
 msgstr "Слот EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Тип ID конфігурації EISA"
 
 msgid "Slot 1"
 msgstr "Слот 1"
@@ -6358,22 +6369,22 @@ msgid "Boot ROM"
 msgstr "ПЗП завантаження"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Адреса пам'яті"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Віддалене завантаження (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Час очікування віддаленого завантаження (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 секунд"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 секунд"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Образ ПЗП для завантаження"
 
 msgid "Duplex (EEPROM)"
 msgstr "Дуплекс (EEPROM)"
@@ -6654,7 +6665,7 @@ msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "Апаратний монітор AS99127F (експериментальний)"
 
 msgid "Generic"
 msgstr "Звичайний"
@@ -6891,19 +6902,19 @@ msgid "Release All"
 msgstr "Відпустити все"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Утримуйте \"%1\""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Розкладка"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Відпустити усі утримувані клавіші"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (класична / катакана)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (розширена / хіраґана)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
