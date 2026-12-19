@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:52+0000\n"
+"PO-Revision-Date: 2026-12-19 17:53+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -4575,7 +4575,7 @@ msgid "Continuous, 10 x 11 inches"
 msgstr "Безперервний формат, 10 x 11 дюймів"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Безперервний формат, 15 x 11 дюймів"
 
 msgid "Quality"
 msgstr "Якість"
@@ -4590,13 +4590,13 @@ msgid "Auto LF"
 msgstr "Автоматичне перенесення"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Шрифт Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Шрифт Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (японський)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Клон Tandy PSSJ"
@@ -5674,10 +5674,10 @@ msgid "USB controller"
 msgstr "USB-контролер"
 
 msgid "HID version"
-msgstr ""
+msgstr "Версія HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Вид клавіатури"
 
 msgid "AGP card"
 msgstr "AGP-карта"
@@ -5854,7 +5854,7 @@ msgid "Plug and Play"
 msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "Plug and Play по ISA"
 
 msgid "Default/legacy address"
 msgstr ""
