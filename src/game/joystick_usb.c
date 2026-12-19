@@ -164,12 +164,12 @@ const joystick_t joystick_tm_rage3d_usb = {
     .read_axis     = joystick_usb_read_axis,
     .a0_over       = joystick_usb_a0_over,
     .axis_count    = 2,
-    .button_count  = 8,
+    .button_count  = 11,
     .pov_count     = 0,
     .max_joysticks = 2,
     .axis_names    = { "X axis", "Y axis" },
     .button_names  = { "Button 1", "Button 2", "Button 3", "Button 4", "Button 5", "Button 6",
-                       "Button 7", "Button 8" },
+                       "Button 7", "Button 8", "Button 9", "Button 10", "Button 11" },
     .pov_names     = { NULL },
     .usb_device    = { &gamepad_tm_rage3d_device, &gamepad_tm_rage3d_2_device }
 };
@@ -240,11 +240,12 @@ const joystick_t joystick_nec_pk_gp301_usb = {
     .write         = joystick_usb_write,
     .read_axis     = joystick_usb_read_axis,
     .a0_over       = joystick_usb_a0_over,
-    .axis_count    = 3,
+    .axis_count    = 2,
     .button_count  = 4,
     .pov_count     = 0,
     .max_joysticks = 2,
-    .axis_names    = { "Wheel", "Accelerator", "Brake" },
+    /* The wheel sends both pedals on one axis, as the wheel driver reads them. */
+    .axis_names    = { "Wheel", "Pedals" },
     .button_names  = { "Button 1", "Button 2", "Button 3", "Button 4" },
     .pov_names     = { NULL },
     .usb_device    = { &gamepad_nec_pk_gp301_device, &gamepad_nec_pk_gp301_2_device }
