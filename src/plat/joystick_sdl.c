@@ -371,8 +371,16 @@ joystick_close(void)
     }
 }
 
+/* The value of host axis or hat direction `mapping` on host pad `joystick_nr`.
+   A saved mapping can name an axis the pad does not have (a configuration made
+   with another pad, or a joystick type with more axes than the pad). Only the
+   first nr_axes entries of axis[] are filled in, so such a mapping returns
+   `absent`, the caller's value for "no host axis", instead of reading a
+   leftover entry. The caller passes the same value the no-pad path writes, so
+   a missing axis reads the same as a missing pad. A negative mapping has bit 31
+   set and is taken by the POV_X test, so only the upper bound is checked. */
 static int
-joystick_get_axis(int joystick_nr, int mapping)
+joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
     if (mapping & POV_X) {
         switch (plat_joystick_state[joystick_nr].p[mapping & 3]) {
@@ -404,7 +412,9 @@ joystick_get_axis(int joystick_nr, int mapping)
             default:
                 return 0;
         }
-    } else
+    } else if (mapping >= plat_joystick_state[joystick_nr].nr_axes)
+        return absent;
+    else
         return plat_joystick_state[joystick_nr].a[plat_joystick_state[joystick_nr].axis[mapping].id];
 }
 
@@ -457,14 +467,15 @@ joystick_process(uint8_t gp)
             int joystick_nr = joystick_state[gp][js].plat_joystick_nr - 1;
 
             for (int axis_nr = 0; axis_nr < joystick_get_axis_count(joystick_type[gp]); axis_nr++)
-                joystick_state[gp][js].axis[axis_nr] = joystick_get_axis(joystick_nr, joystick_state[gp][js].axis_mapping[axis_nr]);
+                joystick_state[gp][js].axis[axis_nr] = joystick_get_axis(joystick_nr, joystick_state[gp][js].axis_mapping[axis_nr],
+                                                                         joystick_get_axis_rest(joystick_type[gp], axis_nr));
 
             for (int button_nr = 0; button_nr < joystick_get_button_count(joystick_type[gp]); button_nr++)
                 joystick_state[gp][js].button[button_nr] = plat_joystick_state[joystick_nr].b[joystick_state[gp][js].button_mapping[button_nr]];
 
             for (int pov_nr = 0; pov_nr < joystick_get_pov_count(joystick_type[gp]); pov_nr++) {
-                int    x         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][0]);
-                int    y         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][1]);
+                int    x         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][0], 0);
+                int    y         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][1], 0);
                 double angle     = (atan2((double) y, (double) x) * 360.0) / (2 * M_PI);
                 double magnitude = sqrt((double) x * (double) x + (double) y * (double) y);
 
