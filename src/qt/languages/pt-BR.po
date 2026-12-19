@@ -6187,7 +6187,7 @@ msgid "Memory Address"
 msgstr ""
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Boot remoto (SW6)"
 
 msgid "Remote boot timeout (SW7)"
 msgstr "Tempo limite do boot remoto (SW7)"
