@@ -1,7 +1,9 @@
 /* media.c: checks, dispatch through the ops tables, result mapping and the follow-up of a change,
-   with fake drivers and the indicators, configuration and frontend stubbed out. */
+   and the series of images of a drive, with fake drivers and a fake directory, and the indicators,
+   configuration and frontend stubbed out. */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <86box/86box.h>
 #include <86box/config.h>
@@ -9,6 +11,8 @@
 #include <86box/ui.h>
 #include <86box/indicator.h>
 #include <86box/media.h>
+#include <86box/plat_dir.h>
+#include <86box/thread.h>
 
 #define FAKE_NUM 4
 
@@ -45,8 +49,67 @@ static int failed;
         }                                                                              \
     } while (0)
 
-void config_save(void) { saves++; }
-void ui_notify(int what) { if (what == UI_NOTIFY_MEDIA) notifies++; }
+/* The series lock: never held while anything outside media.c runs. */
+static int locked;
+static int mutexes;
+
+mutex_t *thread_create_mutex(void) { mutexes++; return &locked; }
+void     thread_close_mutex(mutex_t *mutex) { (void) mutex; mutexes--; }
+int      thread_wait_mutex(mutex_t *mutex) { CHECK((mutex == &locked) && !locked); locked = 1; return 1; }
+int      thread_release_mutex(mutex_t *mutex) { CHECK((mutex == &locked) && locked); locked = 0; return 1; }
+
+/* The directory every image is in, "dir/"; NULL if it can't be read. */
+static const char *const *dir_files;
+static int                scans;
+static void (*during_scan)(void); /* something another thread does meanwhile, once */
+
+int
+plat_dir_list_files(const char *path, char ***names)
+{
+    int count = 0;
+
+    CHECK(!locked);
+    scans++;
+    if ((dir_files == NULL) || strcmp(path, "dir/"))
+        return -1;
+    while (dir_files[count] != NULL)
+        count++;
+    *names = (char **) calloc((size_t) count + 1, sizeof(char *));
+    for (int i = 0; i < count; i++)
+        (*names)[i] = strdup(dir_files[i]);
+
+    if (during_scan != NULL) {
+        void (*what)(void) = during_scan;
+        during_scan        = NULL;
+        what();
+    }
+    return count;
+}
+
+void
+plat_dir_free_list(char **names, int count)
+{
+    for (int i = 0; i < count; i++)
+        free(names[i]);
+    free(names);
+}
+
+/* What the next and previous entries of the menu show for floppy drive 0, as of the last notification. */
+static char menu_next[MAX_IMAGE_PATH_LEN];
+static char menu_previous[MAX_IMAGE_PATH_LEN];
+
+void config_save(void) { CHECK(!locked); saves++; }
+
+void
+ui_notify(int what)
+{
+    CHECK(!locked);
+    if (what != UI_NOTIFY_MEDIA)
+        return;
+    notifies++;
+    (void) media_get_adjacent(MEDIA_FLOPPY, 0, 1, menu_next, sizeof(menu_next));
+    (void) media_get_adjacent(MEDIA_FLOPPY, 0, -1, menu_previous, sizeof(menu_previous));
+}
 
 void
 indicator_set(indicator_kind_t kind, int index, uint32_t flags, int on)
@@ -62,6 +125,7 @@ fake_eject(media_kind_t kind, int id)
 {
     fake_t *f = &fake[kind][id];
 
+    CHECK(!locked);
     ejects++;
     if (f->path[0])
         memcpy(f->prev, f->path, sizeof(f->prev));
@@ -75,6 +139,7 @@ fake_mount(media_kind_t kind, int id, const char *path, int wp, int *left_out)
 {
     fake_t *f = &fake[kind][id];
 
+    CHECK(!locked);
     mounts++;
     snprintf(last_path, sizeof(last_path), "%s", path);
     last_wp = wp;
@@ -141,11 +206,16 @@ reset(void)
     stub_left_out = 0;
     stub_opens    = 1;
     stub_rejects  = 0;
+    dir_files     = NULL;
+    scans         = 0;
+    during_scan   = NULL;
     memset(ind, 0, sizeof(ind));
     memset(fake, 0, sizeof(fake));
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
-        for (int i = 0; i < FAKE_NUM; i++)
+        for (int i = 0; i < FAKE_NUM; i++) {
             fake[k][i].present = 1;
+            media_reset_series((media_kind_t) k, i);
+        }
         (void) media_take_changed((media_kind_t) k);
     }
 }
@@ -288,6 +358,290 @@ test_reload(void)
     CHECK(!media_is_empty(MEDIA_CDROM, 0) && !(ind[IND_CDROM][0] & IND_EMPTY));
 }
 
+static const char *const three_disks[] = { "d1.img", "d2.img", "d3.img", "other.img", NULL };
+static const char *const five_disks[]  = { "d1.img", "d2.img", "d3.img", "d4.img", "d5.img", NULL };
+
+static media_result_t
+mount(const char *path)
+{
+    return media_mount(MEDIA_FLOPPY, 0, path, 0, NULL);
+}
+
+static media_result_t
+step(int dir)
+{
+    return media_step(MEDIA_FLOPPY, 0, dir, NULL);
+}
+
+/* Checks the neighbours in floppy drive 0, "" for none. */
+static int
+adjacent(const char *previous, const char *next)
+{
+    char      buf[MAX_IMAGE_PATH_LEN];
+    const int has_previous = media_get_adjacent(MEDIA_FLOPPY, 0, -1, buf, sizeof(buf));
+    const int ok           = !strcmp(buf, previous) && (has_previous == (previous[0] != 0));
+    const int has_next     = media_get_adjacent(MEDIA_FLOPPY, 0, 1, buf, sizeof(buf));
+
+    return ok && !strcmp(buf, next) && (has_next == (next[0] != 0));
+}
+
+static int
+menu_shows(const char *previous, const char *next)
+{
+    return !strcmp(menu_previous, previous) && !strcmp(menu_next, next);
+}
+
+static void
+test_step(void)
+{
+    media_status_t st = { -1, -1 };
+    char           buf[MAX_IMAGE_PATH_LEN] = "junk";
+
+    reset();
+    dir_files = three_disks;
+    CHECK(media_step(MEDIA_KIND_MAX, 0, 1, &st) == MEDIA_ERR_INVALID);
+    CHECK((st.fat_result == FAT_IMAGE_OK) && (st.left_out == 0));
+    CHECK(media_step(MEDIA_FLOPPY, FAKE_NUM, 1, NULL) == MEDIA_ERR_INVALID);
+    CHECK(!media_get_adjacent(MEDIA_KIND_MAX, 0, 1, buf, sizeof(buf)) && !buf[0]);
+    media_refresh_series(MEDIA_KIND_MAX, 0);
+    media_reset_series(MEDIA_FLOPPY, -1);
+    fake[MEDIA_FLOPPY][1].present = 0;
+    CHECK(media_step(MEDIA_FLOPPY, 1, 1, NULL) == MEDIA_ERR_NO_DEVICE);
+
+    /* An empty drive has no series. */
+    CHECK(step(1) == MEDIA_ERR_NO_ADJACENT);
+    CHECK((mounts == 0) && (notifies == 0) && (scans == 0));
+
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    CHECK(adjacent("", "dir/d2.img") && menu_shows("", "dir/d2.img"));
+    /* At the end nothing happens. */
+    mounts = notifies = 0;
+    CHECK(step(-1) == MEDIA_ERR_NO_ADJACENT);
+    CHECK((mounts == 0) && (notifies == 0) && adjacent("", "dir/d2.img"));
+
+    stub_left_out = FAT_IMAGE_LEFT_OUT_SPACE;
+    CHECK(media_step(MEDIA_FLOPPY, 0, 1, &st) == MEDIA_OK);
+    CHECK(st.left_out == FAT_IMAGE_LEFT_OUT_SPACE);
+    CHECK((mounts == 1) && (notifies == 1) && !strcmp(last_path, "dir/d2.img"));
+    /* The menu looked while the driver was mounting, and the position was there already. */
+    CHECK(menu_shows("dir/d1.img", "dir/d3.img"));
+    CHECK(step(1) == MEDIA_OK);
+    CHECK(menu_shows("dir/d2.img", ""));
+    CHECK(step(1) == MEDIA_ERR_NO_ADJACENT);
+    CHECK(step(-1) == MEDIA_OK);
+    CHECK(!strcmp(last_path, "dir/d2.img"));
+
+    /* One series per drive. */
+    CHECK(media_mount(MEDIA_FLOPPY, 2, "dir/d3.img", 0, NULL) == MEDIA_OK);
+    CHECK(media_mount(MEDIA_CDROM, 0, "dir/other.img", 0, NULL) == MEDIA_OK);
+    CHECK(media_step(MEDIA_CDROM, 0, 1, NULL) == MEDIA_ERR_NO_ADJACENT);
+    CHECK(media_step(MEDIA_FLOPPY, 2, 1, NULL) == MEDIA_ERR_NO_ADJACENT);
+    CHECK(adjacent("dir/d1.img", "dir/d3.img"));
+    CHECK(mutexes == 1);
+}
+
+static void
+test_series_refresh(void)
+{
+    reset();
+    dir_files = three_disks;
+    CHECK(mount("dir/d3.img") == MEDIA_OK);
+    CHECK(adjacent("dir/d2.img", ""));
+
+    /* Finds new files, and tells nobody. */
+    mounts = notifies = saves = 0;
+    dir_files = five_disks;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/d2.img", "dir/d4.img"));
+    CHECK((mounts == 0) && (notifies == 0) && (saves == 0) && !media_take_changed(MEDIA_CDROM));
+    /* So does a step on its own. */
+    dir_files = three_disks;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    dir_files = five_disks;
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "dir/d4.img"));
+
+    /* The current file is gone, or the directory: the series stays. */
+    dir_files = three_disks;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/d3.img", "dir/d5.img"));
+    dir_files = NULL;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/d3.img", "dir/d5.img"));
+    CHECK((step(-1) == MEDIA_OK) && !strcmp(last_path, "dir/d3.img"));
+}
+
+static void
+mount_other(void)
+{
+    static const char *const others[] = { "x1.img", "x2.img", NULL };
+
+    dir_files = others;
+    (void) mount("dir/x1.img");
+}
+
+static void
+test_series_race(void)
+{
+    /* Another image is mounted while the directory is read: what was read is dropped. */
+    reset();
+    dir_files = three_disks;
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    during_scan = mount_other;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("", "dir/x2.img"));
+
+    /* The same for the first use of an image from the configuration. */
+    reset();
+    dir_files = three_disks;
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "dir/d1.img");
+    during_scan = mount_other;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("", "dir/x2.img"));
+}
+
+static void
+test_series_config(void)
+{
+    /* An image that was never mounted through media.c. */
+    reset();
+    dir_files = three_disks;
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "wp://dir/d2.img");
+    fake[MEDIA_FLOPPY][0].open = 1;
+    CHECK(adjacent("dir/d1.img", "dir/d3.img"));
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "wp://dir/d3.img"));
+
+    /* Ejected before anyone asked. */
+    for (int empty_path = 0; empty_path < 2; empty_path++) {
+        reset();
+        dir_files = three_disks;
+        snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "dir/d2.img");
+        CHECK((empty_path ? mount("") : media_eject(MEDIA_FLOPPY, 0)) == MEDIA_OK);
+        CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "dir/d3.img"));
+    }
+
+    /* Replaced by a settings change: the new image counts after a reset, with its own prefix. */
+    reset();
+    dir_files = three_disks;
+    CHECK(media_mount(MEDIA_FLOPPY, 0, "wp://dir/d1.img", 1, NULL) == MEDIA_OK);
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "dir/d3.img");
+    media_reset_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/d2.img", ""));
+    CHECK((step(-1) == MEDIA_OK) && !strcmp(last_path, "dir/d2.img") && !last_wp);
+}
+
+static void
+test_series_eject(void)
+{
+    reset();
+    dir_files = three_disks;
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    CHECK(media_eject(MEDIA_FLOPPY, 0) == MEDIA_OK);
+    CHECK(menu_shows("", "dir/d2.img"));
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "dir/d2.img"));
+
+    /* An eject by the guest is the same. */
+    fake_eject(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/d1.img", "dir/d3.img"));
+}
+
+static void
+test_series_failed_step(void)
+{
+    media_status_t st;
+
+    /* An image that doesn't open leaves the drive empty, and can be stepped past. */
+    reset();
+    dir_files = three_disks;
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    stub_rejects = 1;
+    CHECK(step(1) == MEDIA_ERR_LOAD);
+    CHECK(media_is_empty(MEDIA_FLOPPY, 0) && menu_shows("dir/d1.img", "dir/d3.img"));
+    stub_rejects = 0;
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "dir/d3.img"));
+
+    /* A folder or archive that can't be built leaves the old disk in. The position is on the one that failed
+       all the same, so the previous one is the disk that is still in the drive. */
+    reset();
+    dir_files = three_disks;
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    stub_result = FAT_IMAGE_FULL;
+    notifies    = 0;
+    CHECK(media_step(MEDIA_FLOPPY, 0, 1, &st) == MEDIA_ERR_FOLDER);
+    CHECK(st.fat_result == FAT_IMAGE_FULL);
+    CHECK(!strcmp(fake[MEDIA_FLOPPY][0].path, "dir/d1.img"));
+    CHECK((notifies == 1) && menu_shows("dir/d1.img", "dir/d3.img"));
+    stub_result = FAT_IMAGE_OK;
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "dir/d3.img"));
+
+    /* A manual mount that fails with the drive empty: its set counts, as after a failed step. */
+    stub_rejects = 1;
+    dir_files    = five_disks;
+    CHECK(mount("dir/d4.img") == MEDIA_ERR_LOAD);
+    CHECK(adjacent("dir/d3.img", "dir/d5.img"));
+}
+
+static void
+test_series_restore(void)
+{
+    static const char *const both[] = { "d1.img", "d2.img", "d3.img", "a1.zip", "a2.zip", NULL };
+
+    reset();
+    dir_files = both;
+    CHECK(media_mount(MEDIA_FLOPPY, 0, "wp://dir/d2.img", 0, NULL) == MEDIA_OK);
+    stub_result = FAT_IMAGE_FULL;
+    CHECK(mount("dir/a1.zip") == MEDIA_ERR_FOLDER);
+    /* The old disk is still in, with its series, prefix included, and the menu knows. */
+    CHECK(adjacent("dir/d1.img", "dir/d3.img") && menu_shows("dir/d1.img", "dir/d3.img"));
+    stub_result = FAT_IMAGE_OK;
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "wp://dir/d3.img"));
+
+    /* With nothing in the drive there is nothing to go back to. */
+    CHECK(media_eject(MEDIA_FLOPPY, 0) == MEDIA_OK);
+    stub_result = FAT_IMAGE_FULL;
+    CHECK(mount("dir/a1.zip") == MEDIA_ERR_FOLDER);
+    CHECK(adjacent("", "dir/a2.zip"));
+}
+
+static void
+test_series_prefix(void)
+{
+    static const char *const prefixes[] = { "wp://", "hsf://", "udf://" };
+    char                     path[MAX_IMAGE_PATH_LEN];
+
+    for (int i = 0; i < 3; i++) {
+        reset();
+        dir_files = three_disks;
+        snprintf(path, sizeof(path), "%sdir/d1.img", prefixes[i]);
+        CHECK(media_mount(MEDIA_CDROM, 0, path, 0, NULL) == MEDIA_OK);
+        for (int disc = 2; disc <= 3; disc++) {
+            CHECK(media_step(MEDIA_CDROM, 0, 1, NULL) == MEDIA_OK);
+            snprintf(path, sizeof(path), "%sdir/d%d.img", prefixes[i], disc);
+            CHECK(!strcmp(last_path, path));
+        }
+        /* Without the prefix, for the menu. */
+        CHECK(media_get_adjacent(MEDIA_CDROM, 0, -1, path, sizeof(path)) && !strcmp(path, "dir/d2.img"));
+    }
+
+    /* The wp argument goes with every image as well. */
+    reset();
+    dir_files = three_disks;
+    CHECK(media_mount(MEDIA_FLOPPY, 0, "dir/d1.img", 1, NULL) == MEDIA_OK);
+    CHECK((step(1) == MEDIA_OK) && (last_wp == 1));
+    CHECK((step(1) == MEDIA_OK) && (last_wp == 1));
+
+    /* An image that turned out to be read-only doesn't make the others write-protected. */
+    CHECK(mount("dir/d1.img") == MEDIA_OK);
+    fake[MEDIA_FLOPPY][0].wp = 1;
+    CHECK(media_is_write_protected(MEDIA_FLOPPY, 0));
+    CHECK((step(1) == MEDIA_OK) && (last_wp == 0) && !strcmp(last_path, "dir/d2.img"));
+
+    /* A host drive has no series, and takes the place of the one before. */
+    scans = 0;
+    CHECK(mount("ioctl://dir/d1.img") == MEDIA_OK);
+    CHECK(adjacent("", "") && (step(1) == MEDIA_ERR_NO_ADJACENT) && (scans == 0));
+}
+
 int
 main(void)
 {
@@ -297,6 +651,14 @@ main(void)
     test_mount_failures();
     test_driver_reports();
     test_reload();
+    test_step();
+    test_series_refresh();
+    test_series_race();
+    test_series_config();
+    test_series_eject();
+    test_series_failed_step();
+    test_series_restore();
+    test_series_prefix();
 
     if (!failed)
         printf("media tests passed\n");

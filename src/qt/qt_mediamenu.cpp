@@ -272,6 +272,59 @@ MediaMenu::updateMenu(media_kind_t kind, int id)
     }
 }
 
+/* Adds the entries that go through a multi-disk set. The set is read again each time the menu opens, as
+   files may have come or gone. */
+void
+MediaMenu::addStepActions(QMenu *menu, media_kind_t kind, int id, const QIcon &icon)
+{
+    nextActions[kind][id]     = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, 1); });
+    previousActions[kind][id] = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, -1); });
+    connect(menu, &QMenu::aboutToShow, this, [this, kind, id] {
+        media_refresh_series(kind, id);
+        updateStepActions(kind, id);
+    });
+}
+
+void
+MediaMenu::updateStepActions(media_kind_t kind, int id)
+{
+    char        path[MAX_IMAGE_PATH_LEN];
+    const bool  disc = (kind == MEDIA_CDROM);
+    const auto  name = [&path] { return QFileInfo(QString::fromUtf8(path)).fileName().replace('&', "&&"); };
+
+    if (auto *action = nextActions[kind].value(id)) {
+        const bool found = media_get_adjacent(kind, id, 1, path, sizeof(path));
+        action->setEnabled(found);
+        if (found)
+            action->setText((disc ? tr("Nex&t disc (%1)") : tr("Nex&t disk (%1)")).arg(name()));
+        else
+            action->setText(disc ? tr("Nex&t disc") : tr("Nex&t disk"));
+    }
+    if (auto *action = previousActions[kind].value(id)) {
+        const bool found = media_get_adjacent(kind, id, -1, path, sizeof(path));
+        action->setEnabled(found);
+        if (found)
+            action->setText((disc ? tr("Pre&vious disc (%1)") : tr("Pre&vious disk (%1)")).arg(name()));
+        else
+            action->setText(disc ? tr("Pre&vious disc") : tr("Pre&vious disk"));
+    }
+}
+
+void
+MediaMenu::stepImage(media_kind_t kind, int id, int dir)
+{
+    media_status_t       status;
+    const media_result_t result = media_step(kind, id, dir, &status);
+
+    /* Nothing was mounted, so nothing was announced; the file went away while the menu was open. */
+    if (result == MEDIA_ERR_NO_ADJACENT)
+        updateStepActions(kind, id);
+
+    /* As the other mounts of each kind do. */
+    if (kind == MEDIA_FLOPPY)
+        reportMount(result, status, tr("The contents exceed the capacity of the configured floppy drive."));
+}
+
 void
 MediaMenu::mediaChanged()
 {
@@ -294,15 +347,22 @@ MediaMenu::refresh(QMenu *parentMenu)
 {
     /* Record the changes still queued while the old menus exist; the new menus show the rest. A settings
        change replaces the drives' images without being a media change, so start the history over from
-       what is in the drives now. */
+       what is in the drives now. The set of images a drive goes through starts over too if it has another
+       image; a drive that was emptied keeps it, as after an eject. */
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
         const auto kind = static_cast<media_kind_t>(k);
         uint32_t   mask = media_take_changed(kind);
 
-        for (int id = 0; mask != 0; id++, mask >>= 1) {
+        for (int id = 0; id < media_drive_count(kind); id++, mask >>= 1) {
             if (mask & 1)
                 recordHistory(kind, id);
+
+            const QString current = currentPath(kind, id);
+            if (!current.isEmpty() && (current != lastPaths[kind][id]))
+                media_reset_series(kind, id);
         }
+        nextActions[k].clear();
+        previousActions[k].clear();
     }
     snapshotPaths();
 
@@ -384,6 +444,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         floppyExportPos = menu->children().count();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Export), tr("E&xport to 86F…"), [this, i]() { floppyExportTo86f(i); });
         menu->addSeparator();
+        addStepActions(menu, MEDIA_FLOPPY, i, getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse));
         floppyEjectPos = menu->children().count();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Eject), tr("E&ject"), [this, i]() { floppyEject(i); });
         floppyMenus[i] = menu;
@@ -499,6 +560,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         }
         menu->addSeparator();
 #endif
+        addStepActions(menu, MEDIA_CDROM, i, getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse));
         cdromEjectPos[i] = menu->children().count();
         menu->addAction(tr("E&ject"), [this, i]() { cdromEject(i); })->setCheckable(false);
         cdromMenus[i] = menu;
@@ -911,6 +973,7 @@ MediaMenu::floppyUpdateMenu(int i)
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     exportMenu->setEnabled(!name.isEmpty() && !drv->folder_image);
+    updateStepActions(MEDIA_FLOPPY, i);
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
         updateImageHistory(i, slot, ui::MediaType::Floppy);
@@ -1436,6 +1499,7 @@ MediaMenu::cdromUpdateMenu(int i)
     }
     ejectMenu->setIcon(getIconWithIndicator(menu_icon, pixmap_size, QIcon::Normal, Eject));
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(menu_item_name));
+    updateStepActions(MEDIA_CDROM, i);
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++)
         updateImageHistory(i, slot, ui::MediaType::Optical);
