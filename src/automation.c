@@ -1063,6 +1063,8 @@ static uint32_t     itr_gave_up;      /* calls given up since on or clear */
 static uint32_t    *itr_count[256];   /* per traced vector: calls per AH */
 static itr_wait_t   itr_wait[ITR_PENDING];
 static uint64_t     itr_tsc0;
+static uint64_t     itr_tsc_off;        /* elapsed time before the current tsc epoch */
+static uint64_t     itr_tsc_last;       /* newest record's time */
 static uint32_t     itr_timeout = 1000; /* emulated ms a call may take; 0: no limit */
 static int          itr_ncap;         /* pointers captured: segment, register, length */
 static x86seg      *itr_cap_seg[ITR_CAPTURES];
@@ -1071,12 +1073,25 @@ static int          itr_cap_len[ITR_CAPTURES];
 static int          itr_cap_total;
 static char         itr_cap_name[ITR_CAPTURES][8]; /* "ds:dx" */
 
+/* Continue the recorded times from the newest record when the timestamp
+   counter may have jumped backwards (a hard reset zeroes it in
+   timer_init(); the guest can write it via WRMSR). Same rebase the iolog
+   does, for the inttrace's call/return times. */
+static void
+itr_rebase(void)
+{
+    itr_tsc_off = itr_tsc_last;
+    itr_tsc0    = (uint64_t) tsc;
+}
+
 static void
 itr_clear(void)
 {
     itr_next               = 0;
     itr_gave_up            = 0;
     automation_int_pending = 0;
+    itr_tsc_off            = 0;
+    itr_tsc_last           = 0;
     itr_tsc0               = (uint64_t) tsc;
     for (int v = 0; v < 256; v++) {
         if (itr_count[v])
@@ -1150,11 +1165,14 @@ automation_int_enter(uint8_t vector)
     r = &itr_ring[itr_next & (ITR_RING - 1)];
     memset(r, 0, sizeof(*r));
     cpu_386_flags_rebuild();
+    if ((uint64_t) tsc < itr_tsc0)
+        itr_rebase();
     r->seq     = itr_next;
     r->vector  = vector;
     r->mode    = mode;
     r->depth   = automation_int_pending;
-    r->call_tsc = (uint64_t) tsc - itr_tsc0;
+    r->call_tsc  = itr_tsc_off + ((uint64_t) tsc - itr_tsc0);
+    itr_tsc_last = r->call_tsc;
     r->ms      = (uint32_t) emu_ms;
     r->eflags  = (cpu_state.eflags << 16) | cpu_state.flags;
     for (int k = 0; k < 8; k++)
@@ -1224,8 +1242,11 @@ automation_int_check(void)
             continue;
         if ((r = itr_rec(w->seq))) {
             cpu_386_flags_rebuild();
+            if ((uint64_t) tsc < itr_tsc0)
+                itr_rebase();
             r->state      = ITR_RETURNED;
-            r->ret_tsc    = (uint64_t) tsc - itr_tsc0;
+            r->ret_tsc    = itr_tsc_off + ((uint64_t) tsc - itr_tsc0);
+            itr_tsc_last  = r->ret_tsc;
             r->ret_ms     = (uint32_t) emu_ms;
             r->ret_eflags = (cpu_state.eflags << 16) | cpu_state.flags;
             for (int k = 0; k < 7; k++)
@@ -1260,13 +1281,42 @@ automation_int_check(void)
     }
 }
 
+/* I/O log time base (the log itself lives below, with the iolog command).
+   A record's time is iolog_off + (tsc - iolog_tsc0), so the times can
+   continue across a discontinuity of the CPU's timestamp counter;
+   automation_reset() rebases them on a hard reset. */
+static uint64_t iolog_tsc0; /* tsc the current epoch's times are relative to */
+static uint64_t iolog_off;  /* elapsed time before the current epoch */
+static uint64_t iolog_last; /* elapsed time of the newest record */
+
+/* Continue the recorded times from the newest record when the timestamp
+   counter may have jumped backwards: a hard reset zeroes it in timer_init()
+   (pc_reset_hard_init() runs that before resetx86() reaches
+   automation_reset()), and the guest can write it via WRMSR
+   (timer_set_new_tsc()). */
+static void
+iolog_rebase(void)
+{
+    iolog_off  = iolog_last;
+    iolog_tsc0 = (uint64_t) tsc;
+}
+
 void
 automation_reset(int hard)
 {
     itr_give_up(0);
-    if (hard)
+    if (hard) {
         hard_resets++;
-    else
+        /* Keep the iolog's and the inttrace's recorded times monotonic
+           across the reset: rebase them if the timestamp counter went back
+           past their base (timer_init() zeroed it earlier in this reset). A
+           chipset reset line leaves tsc running, and then there is nothing
+           to rebase. */
+        if ((uint64_t) tsc < iolog_tsc0)
+            iolog_rebase();
+        if ((uint64_t) tsc < itr_tsc0)
+            itr_rebase();
+    } else
         soft_resets++;
     last_reset_ms = emu_ms;
 }
@@ -2766,6 +2816,214 @@ cmd_inttrace(int argc, char **argv)
                       "read [<from> [<max>]] | counts");
 }
 
+/* ---- I/O log ---- */
+
+/* Every port access the guest makes to the ports asked for (iolog on), with
+   its emulated time: the order POST and a mode set program the chip in.
+   io.c's outb()/outw()/outl() and inb()/inw()/inl() record the access once
+   dispatch is done, so the value read and whether any handler took it are
+   known; outw()/outl() log once with the access's real size, not once per
+   byte of their fallback, and a word or doubleword access is logged when any
+   byte port it covers is in the filter. Only accesses made on the CPU thread
+   are logged: the Qt memory viewer's debugger peek/poke calls outb()/inb()
+   from the UI thread while automation_poll() runs on the CPU thread outside
+   the blit lock, and dropping those keeps the ring single-writer, so it needs
+   no lock. Memory-mapped registers (MMIO windows, PCI BARs) don't go through
+   io.c and aren't logged. Logging charges no cycles and touches no device
+   state, so a run with the log on behaves the same as one with it off. */
+#define IOLOG_RING        65536 /* records kept; a power of two */
+#define IOLOG_READ_MAX    1024  /* records an iolog read returns by default */
+#define IOLOG_RECSIZE     24    /* bytes of a record on the wire */
+
+#define IOLOG_F_READ      0x01
+#define IOLOG_F_UNCLAIMED 0x02 /* no handler took the access */
+#define IOLOG_F_SMM       0x04
+
+typedef struct {
+    uint32_t seq; /* record number, from 0 at iolog on or clear */
+    uint64_t tsc; /* CPU cycles since iolog on or clear */
+    uint16_t port;
+    uint8_t  size;  /* 1, 2, 4 */
+    uint8_t  flags; /* IOLOG_F_* */
+    uint32_t val;
+    uint16_t seg_cs;
+    uint16_t eip; /* low 16 bits of EIP */
+} iolog_rec_t;
+
+int                 automation_io_on;
+int                 automation_io_reads;
+uint8_t             automation_io_ports[8192]; /* bitmap of the ports logged */
+static iolog_rec_t *iolog_ring;
+static uint32_t     iolog_next;
+
+static void
+iolog_clear(void)
+{
+    iolog_next = 0;
+    iolog_off  = 0;
+    iolog_last = 0;
+    iolog_tsc0 = (uint64_t) tsc;
+}
+
+/* Any byte port of a port..port+size-1 access in the filter? Called only
+   when the log is on (the macros in automation.h check automation_io_on
+   first). */
+int
+automation_io_range_logged(uint16_t port, int size)
+{
+    for (int i = 0; i < size; i++) {
+        const uint16_t p = (uint16_t) (port + i);
+
+        if (automation_io_ports[p >> 3] & (1 << (p & 7)))
+            return 1;
+    }
+    return 0;
+}
+
+void
+automation_io_log(uint16_t port, int size, uint32_t val, int write, int found)
+{
+    iolog_rec_t *r;
+    uint64_t     now = (uint64_t) tsc;
+
+    /* Only the CPU thread logs: other threads' port accesses (the debugger's
+       peek/poke) would race automation_poll()'s reads of the ring. */
+    if (!is_cpu_thread)
+        return;
+    /* The counter went back past the log's base (a hard reset zeroed it
+       between timer_init() and this record, or the guest wrote it via
+       WRMSR): rebase so the times stay monotonic. A WRMSR that lands above
+       the base but below the newest record can still move a time back. */
+    if (now < iolog_tsc0)
+        iolog_rebase();
+
+    r = &iolog_ring[iolog_next & (IOLOG_RING - 1)];
+
+    r->seq    = iolog_next;
+    r->tsc    = iolog_off + (now - iolog_tsc0);
+    r->port   = port;
+    r->size   = size;
+    r->flags  = (write ? 0 : IOLOG_F_READ) | (found ? 0 : IOLOG_F_UNCLAIMED) | (in_smm ? IOLOG_F_SMM : 0);
+    r->val    = val;
+    r->seg_cs = CS;
+    /* The start of the instruction that made the access, not the next one.
+       Under the dynarec this is the start of the translated block, so every
+       write in one block shares it, like the timestamp. */
+    r->eip     = cpu_state.oldpc & 0xffff;
+    iolog_last = r->tsc;
+    iolog_next++;
+}
+
+/* One record, little-endian, as the doc lays it out. */
+static void
+sb_iolog_rec(strbuf_t *sb, const iolog_rec_t *r)
+{
+    sb_le(sb, r->seq, 4);
+    sb_le(sb, r->tsc, 8);
+    sb_le(sb, r->port, 2);
+    sb_le(sb, r->size, 1);
+    sb_le(sb, r->flags, 1);
+    sb_le(sb, r->val, 4);
+    sb_le(sb, r->seg_cs, 2);
+    sb_le(sb, r->eip, 2);
+}
+
+/* One port or port range argument ("3c4", "3c4-3c5"), in hex. */
+static int
+iolog_parse_port(const char *arg, uint32_t *from, uint32_t *to)
+{
+    char         *end;
+    unsigned long f = strtoul(arg, &end, 16);
+    unsigned long t = f;
+
+    if (end == arg)
+        return 0;
+    if (*end == '-') {
+        char *end2;
+
+        t = strtoul(end + 1, &end2, 16);
+        if ((end2 == end + 1) || *end2)
+            return 0;
+    } else if (*end)
+        return 0;
+    if ((f > 0xffff) || (t > 0xffff) || (f > t))
+        return 0;
+    *from = f;
+    *to   = t;
+    return 1;
+}
+
+/* iolog on [<port>|<from>-<to>]... [reads] | off | clear | read [<from> [<max>]] */
+static void
+cmd_iolog(int argc, char **argv)
+{
+    if (!strcmp(argv[1], "on")) {
+        uint8_t ports[8192] = { 0 };
+        int     reads       = 0;
+        int     any         = 0;
+
+        for (int a = 2; a < argc; a++) {
+            uint32_t from, to;
+
+            if (!strcasecmp(argv[a], "reads")) {
+                reads = 1;
+                continue;
+            }
+            if (!iolog_parse_port(argv[a], &from, &to)) {
+                respond_error("usage: iolog on [<port>|<from>-<to>]... [reads]; ports in hex (3c4 3c4-3c5)");
+                return;
+            }
+            for (uint32_t p = from; p <= to; p++)
+                ports[p >> 3] |= 1 << (p & 7);
+            any = 1;
+        }
+        if (!any)
+            memset(ports, 0xff, sizeof(ports)); /* no ports: all of them */
+        if (!iolog_ring)
+            iolog_ring = calloc(IOLOG_RING, sizeof(iolog_rec_t));
+        if (!iolog_ring) {
+            respond_error("out of memory");
+            return;
+        }
+        memcpy(automation_io_ports, ports, sizeof(ports));
+        automation_io_reads = reads;
+        iolog_clear();
+        automation_io_on = 1;
+        resp.len         = 0;
+        sb_printf(&resp, "{\"ok\":true,\"reads\":%s,\"recsize\":%d,\"ms\":%llu,\"held\":%s}",
+                  reads ? "true" : "false", IOLOG_RECSIZE, (unsigned long long) emu_ms, is_held() ? "true" : "false");
+    } else if (!strcmp(argv[1], "off")) {
+        automation_io_on    = 0;
+        automation_io_reads = 0;
+        respond_ok_time();
+    } else if (!strcmp(argv[1], "clear")) {
+        iolog_clear();
+        respond_ok_time();
+    } else if (!iolog_ring) {
+        respond_error("iolog: the log was never turned on");
+    } else if (!strcmp(argv[1], "read")) {
+        /* Records from number from (or the oldest still kept) on, at most
+           max, oldest first. */
+        uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+        uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : IOLOG_READ_MAX;
+        uint32_t first = (iolog_next > IOLOG_RING) ? (iolog_next - IOLOG_RING) : 0;
+        uint32_t start = (from < first) ? first : from;
+        uint32_t n     = (start < iolog_next) ? (iolog_next - start) : 0;
+
+        if (n > max)
+            n = max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"reads\":%s,\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,"
+                         "\"lost\":%u,\"recsize\":%d,\"data\":\"",
+                  automation_io_on ? "true" : "false", automation_io_reads ? "true" : "false", iolog_next, first,
+                  start, n, (start > from) ? (start - from) : 0, IOLOG_RECSIZE);
+        for (uint32_t k = 0; k < n; k++)
+            sb_iolog_rec(&resp, &iolog_ring[(start + k) & (IOLOG_RING - 1)]);
+        sb_printf(&resp, "\"}");
+    } else
+        respond_error("usage: iolog on [<port>|<from>-<to>]... [reads] | off | clear | read [<from> [<max>]]");
+}
+
 static void
 handle_request(char *line)
 {
@@ -3111,6 +3369,8 @@ handle_request(char *line)
         free(buf);
     } else if (!strcmp(argv[0], "inttrace") && (argc >= 2)) {
         cmd_inttrace(argc, argv);
+    } else if (!strcmp(argv[0], "iolog") && (argc >= 2)) {
+        cmd_iolog(argc, argv);
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);
@@ -3933,6 +4193,11 @@ automation_close(void)
 #endif
     if (use_tcp)
         remove(automation_token_file);
+
+    free(iolog_ring);
+    iolog_ring          = NULL;
+    automation_io_on    = 0;
+    automation_io_reads = 0;
 }
 
 void

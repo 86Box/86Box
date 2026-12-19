@@ -12,6 +12,10 @@ a client asks for it. That makes runs repeatable and lets a slow client (a
 test harness, a script, an [AI agent](https://github.com/dafugg/86box-mcp)) take
 as long as it needs between moves.
 
+This document is the protocol reference. For a task-oriented overview of what
+the socket can do, the hold/step model, and worked examples, see
+[the automation guide](automation-guide.md).
+
 ## Transports and security
 
 | Endpoint | Transport |
@@ -109,6 +113,9 @@ startup), `frames` (frames rendered) and `held`.
 | `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
 | `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
 | `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
+| `iolog on [<port>\|<from>-<to>]... [reads]` | Record every port write the guest makes to the ports given, in hex (`iolog on 3c4 3d4-3d5`), replacing any log before; no ports means all 65536. With `reads`, port reads are recorded too. Reply has `reads` and `recsize`. See [I/O log](#io-log). |
+| `iolog off` / `iolog clear` | Stop logging (the records kept can still be read), or empty the log. |
+| `iolog read [<from> [<max>]]` | The records from number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `reads`, `next` (the number the next record will get), `first` (the oldest kept), `start`, `count` and `lost` (records asked for that were no longer kept). |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
 | `svgaregs` | The primary video card's own registers, read straight from the model's state (`svga_t`) with no port handler run, so without side effects (3DAh doesn't reset the attribute flip-flop, 3C9h doesn't advance the DAC): `sr`, `cr`, `gr`, `ar` as hex (256, 256, 256 and 21 bytes), `misc` (the miscellaneous output and the index/flip-flop, DAC address and state registers), `egapal` (16 bytes) and `pal` (the 256 DAC entries as RRGGBB hex). `card` is the internal name of the device that owns these registers. Fails when no SVGA card drives the primary monitor. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
@@ -229,6 +236,61 @@ The fields returned are valid in state 1. A pointer's offset is the low 16
 bits of the register in real and V86 mode, and all 32 in protected mode.
 Capturing reads the guest's memory as the call starts, through the paging
 tables if paging is on, without touching any page that isn't present.
+
+## I/O log
+
+`iolog on` records every port write the guest makes to the ports given, with
+its emulated time: the order POST and a mode set program the chip in —
+wake-up, unlock, MCLK, memory test, relock, then CRTC, sequencer and DAC per
+mode. With `reads`, port reads are recorded too. The access is recorded once
+its dispatch is done, so the value read and whether any handler took it are
+known; a word or doubleword access is one record of that size, not one per
+byte, and it is recorded when any byte port it covers is in the filter (a word
+write to an index/data pair is logged when either port is). Only accesses made
+on the CPU thread are recorded: the debugger's port peek/poke in the Qt memory
+viewer calls `outb()`/`inb()` from the UI thread, and those are dropped, which
+keeps the ring single-writer (the automation commands run on the CPU thread
+too), so the log needs no lock. Memory-mapped registers — an S3 MMIO window,
+PCI BAR registers, 8514 registers written through MMIO — don't go through io.c
+and aren't recorded. Logging charges no cycles and touches no device state, so
+a run with the log on behaves the same as one with it off (see
+[Determinism notes](#determinism-notes)).
+
+The last 65536 records are kept. Read them with `iolog read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` (24) bytes, little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | record number, from 0 at `iolog on` or `clear` |
+| 4 | 8 | CPU cycles since `iolog on` or `clear`, from the CPU's timestamp counter |
+| 12 | 2 | port |
+| 14 | 1 | access size: 1, 2 or 4 |
+| 15 | 1 | flags: bit 0 read (0 = write), bit 1 unclaimed (no handler took the access), bit 2 in SMM |
+| 16 | 4 | value written, or read |
+| 20 | 2 | CS of the instruction that made the access |
+| 22 | 2 | low 16 bits of its EIP |
+
+About the time and EIP fields:
+
+- The times follow the CPU's timestamp counter. A hard reset zeroes that
+  counter (`timer_init()`), and the recorded times are rebased so they stay
+  monotonic across the reset, continuing from the newest record. The guest
+  can also write the counter itself (WRMSR, `timer_set_new_tsc()`): a write
+  that moves it back past the log's base rebases the log the same way, but one
+  that lands between the base and the newest record can still move a record's
+  time backwards.
+- Under the dynarec, the counter is only updated at translated-block
+  boundaries, so every write in one block shares a timestamp (and an EIP).
+- The EIP is the start of the instruction that made the access
+  (`cpu_state.oldpc`), not the next instruction. The 808x cores set it at the
+  top of the instruction loop, where the prefetch queue can already have
+  advanced the fetch pointer a few bytes past the executing instruction, and a
+  repeated (REP) instruction keeps its first iteration's value.
+
+The record numbers — a record's `seq` and the reply's `next`, `first` and
+`start` — are 32-bit and wrap at 2^32 records; a client that leaves the log on
+that long should treat them as modulo 2^32.
 
 ## Serial ports
 
