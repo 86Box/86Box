@@ -907,6 +907,32 @@ test_playlist_config(void)
     CHECK(drive_has("dir/d1.img", "dir/d1.img") && adjacent("", "dir/d2.img"));
 }
 
+/* An image from the command line, over one from the configuration that is from another playlist. */
+static void
+test_prepare(void)
+{
+    char *const path = fake[MEDIA_FLOPPY][0].path;
+
+    CHECK(!media_prepare(MEDIA_FLOPPY, FAKE_NUM, "dir/d1.img", path, MAX_IMAGE_PATH_LEN));
+
+    restore("dir/b.img", "dir/set.m3u", 1);
+    m3u_path = "dir/new.m3u";
+    m3u_text = "x.img\ny.img\n";
+    CHECK(media_prepare(MEDIA_FLOPPY, 0, "wp://dir/new.m3u", path, MAX_IMAGE_PATH_LEN));
+    CHECK((mounts == 0) && (saves == 0) && (notifies == 0));
+    CHECK(drive_has("wp://dir/x.img", "wp://dir/new.m3u") && adjacent("", "dir/y.img"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("wp://dir/y.img", "wp://dir/new.m3u") && (saved_index == 1));
+
+    /* Can't be read: everything stays. */
+    restore("dir/b.img", "dir/set.m3u", 1);
+    CHECK(!media_prepare(MEDIA_FLOPPY, 0, "dir/missing.m3u", path, MAX_IMAGE_PATH_LEN));
+    CHECK(drive_has("dir/b.img", "dir/set.m3u") && adjacent("dir/a.img", "dir/a.img"));
+
+    /* A plain image: the playlist is gone. */
+    CHECK(media_prepare(MEDIA_FLOPPY, 0, "dir/d2.img", path, MAX_IMAGE_PATH_LEN));
+    CHECK(drive_has("dir/d2.img", "dir/d2.img") && adjacent("dir/d1.img", "dir/d3.img"));
+}
+
 static void
 test_source(void)
 {
@@ -1019,6 +1045,7 @@ main(void)
     test_playlist_prefix();
     test_playlist_failures();
     test_playlist_config();
+    test_prepare();
     test_source();
     test_source_reload();
 

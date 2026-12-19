@@ -458,6 +458,29 @@ media_reset_series(media_kind_t kind, int id)
 }
 
 int
+media_prepare(media_kind_t kind, int id, const char *path, char *buf, size_t size)
+{
+    drive_series_t fresh = { 0 };
+
+    if (ops(kind, id) == NULL)
+        return 0;
+
+    /* The series of anything else is made when it is first needed. */
+    if (media_series_is_m3u(skip_schemes(path))) {
+        if (!series_make(&fresh, path, 0))
+            return 0;
+        snprintf(buf, size, "%s%s", fresh.prefix, fresh.series.paths[0]);
+    } else
+        snprintf(buf, size, "%s", path);
+
+    series_lock();
+    (void) series_swap(&drive_series[kind][id], &fresh, drive_series[kind][id].serial);
+    series_unlock();
+    series_free(&fresh);
+    return 1;
+}
+
+int
 media_get_playlist(media_kind_t kind, int id, char *buf, size_t size, int *index)
 {
     const media_ops_t    *o = ops(kind, id);

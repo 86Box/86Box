@@ -846,7 +846,8 @@ pc_show_usage(void)
             "-H or --hwnd id,hwnd\t\t- sends back the main dialog's hwnd\n"
 #endif
 #endif
-            "-I or --image d:path\t\t- load 'path' as floppy image on drive d\n"
+            "-I or --image d:path\t\t- load 'path' as floppy image on drive d;\n"
+            "\t\t\t\t  an .m3u playlist loads its first image\n"
 #ifdef USE_INSTRUMENT
             "-J or --instrument name\t- set 'name' to be the profiling instrument\n"
 #endif
@@ -1572,10 +1573,10 @@ usage:
         for (uint8_t i = 0; i < FDD_NUM; i++) {
             fdd_drive_t *drv = &drives[i];
             if (fn[i] != NULL) {
-                if (strlen(fn[i]) <= 511)
-                    strncpy(drv->image_path, fn[i], 511);
-                /* Not from the playlist that the configuration has, if any. */
-                media_reset_series(MEDIA_FLOPPY, i);
+                /* An image or a playlist. If it can't be used, the drive keeps the configured image. */
+                if ((strlen(fn[i]) > 511) ||
+                    !media_prepare(MEDIA_FLOPPY, i, fn[i], drv->image_path, sizeof(drv->image_path)))
+                    pclog("Drive %c: can't use %s\n", i + 0x41, fn[i]);
                 free(fn[i]);
                 fn[i] = NULL;
             }

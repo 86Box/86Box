@@ -238,6 +238,24 @@ extern void media_refresh_series(media_kind_t kind, int id);
 extern void media_reset_series(media_kind_t kind, int id);
 
 /**
+ * @brief Finds the image to load for a path, before the drives are set up.
+ *
+ * For the command line: the caller puts the image into the drive's settings,
+ * from which the driver loads it later. Starts a new series, as
+ * media_mount() does. Nothing is mounted or announced.
+ *
+ * @param kind Drive kind.
+ * @param id   Drive number.
+ * @param path Image or .m3u path, as for media_mount().
+ * @param buf  Receives the image path, with any prefix: the first entry of a
+ *             playlist, otherwise path itself. May be the drive's own.
+ * @param size Size of buf.
+ * @return Non-zero if done; zero, without any change, if a playlist can't be
+ *         read or lists no images, or for an unknown kind or id.
+ */
+extern int media_prepare(media_kind_t kind, int id, const char *path, char *buf, size_t size);
+
+/**
  * @brief Copies the playlist of a drive, for the configuration.
  *
  * Never reads a file, so it can be called while a driver reports a change;
