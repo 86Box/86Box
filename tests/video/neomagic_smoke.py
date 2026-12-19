@@ -836,6 +836,12 @@ fdd_02_type = none
                 def mmio_write(offset, value, width):
                     request(f"memw {mmio + offset:#x} {value.to_bytes(width, 'little').hex()} {width}")
 
+                def wait_blt_idle(milliseconds=1):
+                    # Automation freezes guest time between MMIO accesses.
+                    if int(request(f"memr {mmio:#x} 1")["data"], 16) & 1:
+                        request(f"step {milliseconds}")
+                    assert request(f"memr {mmio:#x} 4")["data"] == "00080000"
+
                 cursor_addr = 0x110000
                 cursor = bytearray(1024)
                 cursor[0] = 0x30
@@ -1150,7 +1156,7 @@ fdd_02_type = none
                 out("0x3ce", "0x2609")
                 assert read_gr(0x45) == 0x0e
 
-                # Coordinate host transfers pad each row, unlike linear transfers.
+                # Coordinate host transfers consume a padded dword at each row end.
                 x, y = 100, 610
                 first_row = 0xd0000000 + y * 800 + x - 1
                 cases = [(width, 12, False) for width in (1, 2, 3, 4, 5, 18)]
@@ -1172,12 +1178,12 @@ fdd_02_type = none
                         data = source[row * width:(row + 1) * width]
                         padded = data + b"\xee" * (-width % 4)
                         for offset in range(0, len(padded), 4):
-                            final = row == height - 1 and offset + 4 == len(padded)
                             # The window is a data port, so any offset feeds the stream.
                             port_offset = (row * 0x45c + offset + 0x11c) % 0x1000 if alternate else offset
                             mmio_write(0x100000 + port_offset,
                                        int.from_bytes(padded[offset:offset + 4], "little"), 4)
-                            assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (not final)
+                            assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                    wait_blt_idle()
                     for row in range(height):
                         expected = bytearray()
                         for col in range(width):
@@ -1220,6 +1226,8 @@ fdd_02_type = none
                             assert request(f"memr {address:#x} {width + 2}")["data"] == \
                                    "5a" + expected.hex() + "a5"
 
+                wait_blt_idle()
+
                 # Linear host transfers consume each row as whole dwords and discard the padding.
                 # The data offset does not matter. Physical support for the padding is indirect:
                 # see the device comment.
@@ -1255,7 +1263,8 @@ fdd_02_type = none
                                   0 if addressing == "final-base" and last else
                                   position if addressing == "stream" else position % stream_pitch)
                         mmio_write(0x100000 + offset, int.from_bytes(padded_data[position:position + 4], "little"), 4)
-                        assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (not last)
+                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                    wait_blt_idle()
                     expected = bytearray([0xa5] * 48)
                     for row in range(height):
                         expected[2 + row * pitch:2 + row * pitch + row_bytes] = rows[row]
@@ -1274,7 +1283,7 @@ fdd_02_type = none
                     mmio_write(0x100000 + offset, 0x11111111 * (offset // 4 + 1), 4)
                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                 mmio_write(0x100014, 0x66666666, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
 
                 # The DirectDraw driver programs linear copy size and pitches before destination.
                 source_addr, dest_addr = 0x10d000, 0x10d100
@@ -1375,7 +1384,7 @@ fdd_02_type = none
                                     expected[1 + row * 9 + col] = pixel
                         assert request(f"memr {0xd0000000 + dest_addr:#x} 40")["data"] == expected.hex()
                         assert request(f"memr {0xd0000000 + source_addr:#x} 24")["data"] == keyed_source.hex()
-                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                        wait_blt_idle()
                     request(f"memw {0xd0000000 + source_addr:#x} {source.hex()}")
 
                     key16_pixels = (0x0000, 0x003c, 0x5a00, 0x5a3c, 0x3c5a, 0x3c00, 0x005a, 0xffff,
@@ -1401,7 +1410,7 @@ fdd_02_type = none
                                 struct.pack_into("<H", expected, 2 + (index // 8) * 20 + (index % 8) * 2, pixel)
                         assert request(f"memr {0xd0000000 + dest_addr:#x} 48")["data"] == expected.hex()
                         assert request(f"memr {0xd0000000 + source_addr:#x} 32")["data"] == key16_source.hex()
-                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                        wait_blt_idle()
                     request(f"memw {0xd0000000 + source_addr:#x} {source.hex()}")
 
                     for control in (0x700c0984, 0x700c0d84):
@@ -1426,7 +1435,7 @@ fdd_02_type = none
                             if value != 0x8b:
                                 expected[1 + (pixel // 5) * 9 + pixel % 5] = value
                         assert request(f"memr {0xd0000000 + dest_addr:#x} 40")["data"] == expected.hex()
-                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                        wait_blt_idle()
 
                     # 16-bit keyed host transfer (Windows DirectDraw, control 700c0e84 seen from the 380D's driver:
                     # real 380D, 2026-12-17, S1 keyed sys->vid Blt matched the software reference). The key register
@@ -1457,7 +1466,7 @@ fdd_02_type = none
                             if pixel != key16_transparent:
                                 struct.pack_into("<H", expected, 2 + (index // 5) * 12 + (index % 5) * 2, pixel)
                         assert request(f"memr {0xd0000000 + dest_addr:#x} 48")["data"] == expected.hex()
-                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                        wait_blt_idle()
 
                 request(f"memw {0xd0000000 + source_addr:#x} {source.hex()}")
                 for control in (0x700c0908, 0x700c0d08):
@@ -1490,6 +1499,7 @@ fdd_02_type = none
                     assert request(f"memr {0xd0000000 + dest_addr:#x} 40")["data"] == expected.hex()
                     assert request(f"memr {0xd0000000 + source_addr:#x} 30")["data"] == source.hex()
 
+                wait_blt_idle()
                 # The 380D capture checks both Diablo 20x20 GXand offsets.
                 mono_source = bytes(((i * 73 + 19) ^ (i * 11)) & 0xff for i in range(62))
                 request(f"memw 0xd010dfff 5a{mono_source.hex()}a5")
@@ -1668,7 +1678,8 @@ fdd_02_type = none
                 mmio_write(0x30, (2 << 16) | 4, 4)
                 for row in (physical_row, physical_row + 1600):
                     assert request(f"memr {row:#x} 12")["data"] == "3412" + "00f8" * 4 + "3412"
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                assert request(f"memr {mmio:#x} 4")["data"] == "01080000"
+                wait_blt_idle()
 
                 # The physical 380D transfer probe's 4x2 data and row addressing.
                 for row in (physical_row - 1600, physical_row, physical_row + 1600, physical_row + 3200):
@@ -1685,7 +1696,8 @@ fdd_02_type = none
                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                 for index, value in enumerate((0x07e0f800, 0xffff001f, 0x001fffff, 0xf80007e0)):
                     mmio_write(0x100000 + (index % 2) * 4, value, 4)
-                    assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (index < 3)
+                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                wait_blt_idle()
                 assert request(f"memr {physical_row:#x} 12")["data"] == "341200f8e0071f00ffff3412"
                 assert request(f"memr {physical_row + 1600:#x} 12")["data"] == "3412ffff1f00e00700f83412"
                 for row in (physical_row - 1600, physical_row + 3200):
@@ -1703,7 +1715,7 @@ fdd_02_type = none
                     addr = 0xd0000000 + ((578 + row) * 800 + 6) * 2
                     expected = b"".join(struct.pack("<H", row * 48 + col) for col in range(48))
                     assert request(f"memr {addr:#x} 96")["data"] == expected.hex()
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 mmio_write(0x100000, 0xffffffff, 4)
                 assert request(f"memr {addr:#x} 4")["data"] == struct.pack("<HH", 816, 817).hex()
                 assert request(f"memr {0xd0000000 + (578 * 800 + 6) * 2:#x} 4")["data"] == "00000100"
@@ -1719,7 +1731,7 @@ fdd_02_type = none
                 mmio_write(0x100000, 0x22221111, 4)
                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                 mmio_write(0x100004, 0xdead3333, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 assert request(f"memr {odd_row:#x} 10")["data"] == \
                        "aaaa111122223333bbbb"
 
@@ -1727,7 +1739,7 @@ fdd_02_type = none
                 mmio_write(0x100000, 0x22221111, 4)
                 assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                 mmio_write(0x100000, 0xdead3333, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 assert request(f"memr {odd_row:#x} 10")["data"] == \
                        "aaaa111122223333bbbb"
 
@@ -1750,7 +1762,7 @@ fdd_02_type = none
                         index = row * 16 + col
                         value = xor_source[index] | (xor_source[index + 1] << 16)
                         mmio_write(0x100000 + col * 2, value, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 for row in range(16):
                     expected = b"".join(
                         struct.pack("<H", xor_destination[row * 16 + col] ^
@@ -1777,7 +1789,8 @@ fdd_02_type = none
                         first, second, third = source_pixels[row * 3:(row + 1) * 3]
                         mmio_write(0x100000, first | (second << 16), 4)
                         mmio_write(0x100004, third | (0xdead << 16), 4)
-                        assert bool(int(request(f"memr {mmio:#x} 1")["data"], 16) & 1) == (row == 0)
+                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                    wait_blt_idle()
                     for row in range(2):
                         expected = []
                         for source, destination in zip(source_pixels[row * 3:(row + 1) * 3],
@@ -2232,10 +2245,12 @@ fdd_02_type = none
                 mmio_write(0x0c, 0x1234, 4)
                 mmio_write(0x2c, 0, 4)
                 mmio_write(0x30, (600 << 16) | 800, 4)
+                wait_blt_idle(5)
                 for offset in (0, (300 * 800 + 400) * 2, (600 * 800 - 1) * 2):
                     assert request(f"memr {0xd0000000 + offset:#x} 2")["data"] == "3412"
                 mmio_write(0x0c, 0, 4)
                 mmio_write(0x30, (600 << 16) | 800, 4)
+                wait_blt_idle(5)
 
                 # The same XY fill in a 640-pixel, 16-bit full-screen mode.
                 for row in (0, 479, 480):
@@ -2257,7 +2272,7 @@ fdd_02_type = none
                 for offset, value in ((0, 0x11112222), (4, 0x33334444),
                                       (0, 0x55556666), (4, 0x77778888)):
                     mmio_write(0x100000 + offset, value, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 assert request(f"memr {0xd0000000 + 10 * 2:#x} 12")["data"] == "341222221111444433333412"
                 assert request(f"memr {0xd0000000 + (640 + 10) * 2:#x} 12")["data"] == "341266665555888877773412"
                 assert request(f"memr {0xd0000000 + (1280 + 10) * 2:#x} 12")["data"] == "3412" * 6
@@ -2327,6 +2342,7 @@ fdd_02_type = none
                 assert request(f"memr {0xd0000000 + (64 * 800 + 735) * 2:#x} 4")["data"] == "ffff0000"
                 mmio_write(0x0c, 0, 4)
                 mmio_write(0x2c, (64 * 800 + 64) * 2, 4)
+                wait_blt_idle(6)
 
                 # The back buffer starts at 0xea600 and has a 400-byte pitch.
                 back_buffer = 0xd0000000 + 0xea600
@@ -2387,6 +2403,7 @@ fdd_02_type = none
                 mmio_write(4, 0x620c0e08, 4)
                 mmio_write(0x2c, 610 << 16, 4)
                 mmio_write(0x30, (1 << 16) | 1, 4)
+                wait_blt_idle()
                 for address in destination_rows:
                     request(f"memw {address:#x} {'3412' * 800}")
                 mmio_write(0x14, 0x06400010, 4)
@@ -2404,7 +2421,8 @@ fdd_02_type = none
                     assert request(f"memr {address:#x} 1600")["data"] == expected.hex()
                 for address, expected in zip(alternate_rows, alternate_before):
                     assert request(f"memr {address:#x} 32")["data"] == expected
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
+                wait_blt_idle()
                 for address, data in zip(destination_rows, saved_rows):
                     request(f"memw {address:#x} {data}")
 
@@ -2443,7 +2461,7 @@ fdd_02_type = none
                                 mmio_write(*second, 4)
                                 assert request(f"memr {base:#x} 64")["data"] == expected.hex(), \
                                        (pixel_bytes, trigger_dst, phase, rop)
-                                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                                wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 # Linear screen copies use the same independent ROP and phase fields.
@@ -2479,7 +2497,7 @@ fdd_02_type = none
                                 mmio_write(*second, 4)
                                 assert request(f"memr {base:#x} 128")["data"] == expected.hex(), \
                                        (pixel_bytes, trigger_dst, phase, rop)
-                                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                                wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 # Linear VRAM monochrome expansion shares ROP, phase and trigger decoding.
@@ -2558,7 +2576,7 @@ fdd_02_type = none
                                     mmio_write(0x100000 + offset, int.from_bytes(host_data[i:i + 4], "little"), 4)
                                 assert request(f"memr {base:#x} 64")["data"] == expected.hex(), \
                                        (pixel_bytes, trigger_dst, phase, rop)
-                                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                                wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 # Source-independent ROPs must not read or validate the unused source.
@@ -2592,7 +2610,7 @@ fdd_02_type = none
                                 mmio_write(*second, 4)
                                 assert request(f"memr {base:#x} 128")["data"] == expected.hex(), \
                                        (pixel_bytes, reverse, trigger_dst, rop)
-                                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                                wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 # Linear copies with direction bits traverse overlapping rectangles from the
@@ -2633,7 +2651,7 @@ fdd_02_type = none
                                     mmio_write(*second, 4)
                                     assert request(f"memr {base:#x} 128")["data"] == expected.hex(), \
                                            (direction, pixel_bytes, trigger_dst, phase, rop)
-                                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                                    wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 # Interleaved rows can have overlapping bounding spans without sharing pixels.
@@ -2652,7 +2670,7 @@ fdd_02_type = none
                     mmio_write(0x2c, 0xa0ffc, 4)
                     mmio_write(0x30, (4 << 16) | 1, 4)
                     assert request(f"memr {base:#x} 128")["data"] == expected.hex()
-                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                    wait_blt_idle()
                 request(f"memw {base:#x} {saved}")
 
                 source_640 = bytes((i * 73 + 19) & 0xff for i in range(128))
@@ -2701,7 +2719,7 @@ fdd_02_type = none
                     address = 0xd0000000 + ((invert_y - 1 + row) * 800 + invert_x - 2) * 2
                     assert request(f"memr {address:#x} 24")["data"] == \
                            struct.pack("<12H", *expected).hex()
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
 
                 disjoint_x, disjoint_y = 140, 392
                 disjoint_seed = [
@@ -2719,7 +2737,7 @@ fdd_02_type = none
                     address = 0xd0000000 + ((disjoint_y + row) * 800 + disjoint_x) * 2
                     assert request(f"memr {address:#x} 198")["data"] == \
                            struct.pack("<99H", *(pixel ^ 0xffff for pixel in pixels)).hex()
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
 
                 # The Windows alternate fill ROP is GXxor.
                 xor_fill_x, xor_fill_y = 94, 151
@@ -2740,7 +2758,7 @@ fdd_02_type = none
                     address = 0xd0000000 + ((xor_fill_y + row) * 800 + xor_fill_x - 2) * 2
                     assert request(f"memr {address:#x} 22")["data"] == \
                            struct.pack("<11H", *expected).hex()
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
 
                 # X.Org's NM2093 solid fill, GXcopy, 800 pixels wide, 16 bpp.
                 mmio_write(4, 0x8b0c0e08, 4)
@@ -2794,7 +2812,7 @@ fdd_02_type = none
                     mmio_write(0x2c, (400 << 16) | 41, 4)
                     mmio_write(0x30, (1 << 16) | 2, 4)
                     assert request(f"memr {rop_line:#x} 8")["data"] == struct.pack("<4H", *expected).hex()
-                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                    wait_blt_idle()
 
                 # XFree86 3.3 host monochrome: transparent with XOR, then opaque.
                 mono_rows = [0xd0000000 + ((410 + row) * 800 + 40) * 2 for row in range(2)]
@@ -2865,7 +2883,7 @@ fdd_02_type = none
                 mmio_write(0x24, (610 * 800 + 126) * 2, 4)
                 mmio_write(0x2c, (610 << 16) | 128, 4)
                 mmio_write(0x30, (1 << 16) | 79, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 copy_expected = copy_seed.copy()
                 copy_expected[4:83] = copy_seed[2:81]
                 assert request(f"memr {copy_line:#x} 170")["data"] == struct.pack("<85H", *copy_expected).hex()
@@ -2885,7 +2903,7 @@ fdd_02_type = none
                 mmio_write(0x24, (628 * 800 + 126) * 2, 4)
                 mmio_write(0x2c, (628 << 16) | 128, 4)
                 mmio_write(0x30, (19 << 16) | 60, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 for row in range(21):
                     expected = multi_seed[row * 66:(row + 1) * 66]
                     if 1 <= row <= 19:
@@ -2900,7 +2918,7 @@ fdd_02_type = none
                 mmio_write(0x24, (610 * 800 + 64) * 2, 4)
                 mmio_write(0x2c, (610 << 16) | 66, 4)
                 mmio_write(0x30, (19 << 16) | 1, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 for row in range(21):
                     expected = forward_seed[row * 5:(row + 1) * 5]
                     if 1 <= row <= 19:
@@ -2914,7 +2932,7 @@ fdd_02_type = none
                 mmio_write(0x24, 0x000e1bdc, 4)
                 mmio_write(0x2c, (577 << 16) | 701, 4)
                 mmio_write(0x30, (1 << 16) | 79, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 forward79_expected = forward79_seed.copy()
                 forward79_expected[1:80] = forward79_seed[18:97]
                 assert request(f"memr {forward79_base:#x} 196")["data"] == \
@@ -2937,7 +2955,7 @@ fdd_02_type = none
                 mmio_write(0x24, 0x000e9316, 4)
                 mmio_write(0x2c, (596 << 16) | 796, 4)
                 mmio_write(0x30, (19 << 16) | 43, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 expected43 = copy43_seed.copy()
                 for row in range(1, 20):
                     expected43[row * 70 + 24:row * 70 + 67] = copy43_seed[
@@ -2955,7 +2973,7 @@ fdd_02_type = none
                 mmio_write(0x24, 0x000e9316, 4)
                 mmio_write(0x2c, (596 << 16) | 796, 4)
                 mmio_write(0x30, (19 << 16) | 43, 4)
-                assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                wait_blt_idle()
                 for row in range(21):
                     expected = struct.pack("<70H", *expected43[row * 70:(row + 1) * 70])
                     assert request(f"memr {copy43_base + row * 1600:#x} 140")["data"] == expected.hex()
@@ -2979,7 +2997,7 @@ fdd_02_type = none
                     mmio_write(0x24, 0x10d000 + source_index, 4)
                     mmio_write(0x2c, (630 << 16) | (300 if reverse else 294), 4)
                     mmio_write(0x30, (height << 16) | width, 4)
-                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                    wait_blt_idle()
                     for row in range(-height, height + 1):
                         expected = bytearray(initial)
                         op_row = -row if reverse else row
@@ -3013,7 +3031,7 @@ fdd_02_type = none
                     order = ((0x30, extent), (0x2c, dst)) if control & 0x10000000 else ((0x2c, dst), (0x30, extent))
                     for register, value in order:
                         mmio_write(register, value, 4)
-                    assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                    wait_blt_idle()
 
                 depths = ((1, 0x0d00), (2, 0x0e00))
                 area, source_at, width, height = 0x101d00, 0x108000, 13, 3
@@ -3196,7 +3214,7 @@ fdd_02_type = none
                             assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
                             mmio_write(0x100000 + offset,
                                        struct.unpack_from("<I", data, index)[0], 4)
-                        assert int(request(f"memr {mmio:#x} 1")["data"], 16) & 1 == 0
+                        wait_blt_idle()
 
                     # Host monochrome without a clip: transparent, then opaque with a ROP.
                     glyph = bytes((0xb4, 0xd8, 0x2d, 0x70, 0x93, 0xa8))
@@ -3639,10 +3657,10 @@ fdd_02_type = none
                 mmio_write(0x0c, 0x5aa5, 4)
                 mmio_write(0x2c, 0, 4)
                 mmio_write(0x30, (1 << 16) | 2, 4)
-                assert not busy()
+                assert busy()
                 assert request("memr 0xd0400000 4")["data"] == "a55aa55a"
-                # A host transfer waits for its data. A PCI bus reset (port CF9)
-                # releases the busy engine and clears the BARs.
+                # Reset clears a pending fill deadline, an unfinished host
+                # transfer, and the BARs.
                 mmio_write(4, 0x620c0e80, 4)
                 mmio_write(0x24, 0, 4)
                 mmio_write(0x2c, 0, 4)
