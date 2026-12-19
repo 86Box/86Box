@@ -162,6 +162,7 @@ target_include_directories(v90modem
 
 target_compile_definitions(v90modem PRIVATE
     HAVE_CONFIG_H
+    SPANDSP_STATIC
     V90MODEM_USE_MEDIA_CLOCK
     V90MODEM_EMBEDDED
     _USE_MATH_DEFINES
