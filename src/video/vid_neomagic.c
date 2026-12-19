@@ -1270,6 +1270,14 @@ neomagic_blt_register(neomagic_t *dev, uint32_t offset)
     }
 }
 
+/* The drawing engine is busy: a host transfer is open, or the measured service time has not elapsed. */
+static int
+neomagic_blt_busy(neomagic_t *dev)
+{
+    return dev->transfer_active || (timer_is_enabled(&dev->blt_timer) &&
+                                    !TIMER_LESS_THAN_VAL(&dev->blt_timer, cpu_bus_timestamp()));
+}
+
 static uint8_t
 neomagic_mmio_read(uint32_t addr, void *priv)
 {
@@ -1283,8 +1291,7 @@ neomagic_mmio_read(uint32_t addr, void *priv)
      * time. The FIFO field stays at eight.
      */
     if (offset == 0)
-        return dev->transfer_active || (timer_is_enabled(&dev->blt_timer) &&
-                                        !TIMER_LESS_THAN_VAL(&dev->blt_timer, cpu_bus_timestamp()));
+        return neomagic_blt_busy(dev);
     if (offset < 4)
         return offset == 1 ? 0x08 : 0x00;
     /* DOS text and active 16-bit cursor probes read zero; writes remain latched. */
@@ -1500,9 +1507,16 @@ neomagic_in(uint16_t addr, void *priv)
                 value |= NM_DDC_SCL_IN;
             if (i2c_gpio_get_sda(dev->i2c))
                 value |= NM_DDC_SDA_IN;
+        } else if (index == 0x40) {
+            /*
+             * GR40 bit 0 follows the engine's busy state (a 380D, polled between MMIO status reads,
+             * read 01h for every busy sample and 00h for every idle one; NEOM.DLL tests GR40 & 05h
+             * before each Blt and Flip). Bit 2 was never seen set.
+             */
+            value = (dev->gr[0x40] & ~0x01) | (neomagic_blt_busy(dev) ? 0x01 : 0x00);
         } else
             value = dev->gr[index];
-        if (index != 0xa1) {
+        if (index != 0xa1 && index != 0x40) {
             neomagic_log("NM2093 %04x:%08x GR%02x -> %02x (lock %02x)\n",
                          CS, cpu_state.pc, index, value, dev->gr[9]);
         }

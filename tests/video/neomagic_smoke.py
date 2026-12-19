@@ -3289,6 +3289,11 @@ fdd_02_type = none
                 def busy():
                     return int(request(f"memr {mmio:#x} 1")["data"], 16) & 1
 
+                def gr40_busy():
+                    # Physical 380D: GR40 bit 0 mirrors the engine busy state (GR40.COM capture).
+                    request("iow 0x3ce 1 0x40")
+                    return request("ior 0x3cf 1")["values"][0] & 1
+
                 vram_before = vram()
                 if args.invalid_blit == "control":
                     mmio_write(4, 0x620c0c08, 4)
@@ -3651,6 +3656,7 @@ fdd_02_type = none
                 # A rejected command draws nothing, leaves the engine idle and does not
                 # stop the next one.
                 assert not busy()
+                assert gr40_busy() == 0
                 assert vram() == vram_before
                 assert request("memr 0xd051fffe 3")["data"] == "3412ff"
                 mmio_write(4, 0x8b0c0e08, 4)
@@ -3658,6 +3664,7 @@ fdd_02_type = none
                 mmio_write(0x2c, 0, 4)
                 mmio_write(0x30, (1 << 16) | 2, 4)
                 assert busy()
+                assert gr40_busy() == 1
                 assert request("memr 0xd0400000 4")["data"] == "a55aa55a"
                 # Reset clears a pending fill deadline, an unfinished host
                 # transfer, and the BARs.
