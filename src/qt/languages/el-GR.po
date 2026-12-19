@@ -4435,7 +4435,7 @@ msgid "Monitor EDID"
 msgstr "Οθόνη EDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Διακοπή VGA"
 
 msgid "Export…"
 msgstr "Εξαγωγή…"
