@@ -423,6 +423,13 @@ extern int  fdd_mount(const uint8_t id, const char *path, int wp, int *left_out)
  * @param id Drive number.
  */
 extern void fdd_eject(const uint8_t id);
+/**
+ * @brief Whether a path has an extension handled by one of the floppy loaders.
+ *
+ * @param path File path to inspect.
+ * @return Non-zero if a loader matches the path's extension; zero otherwise.
+ */
+extern int  fdd_is_supported_extension(const char *path);
 extern void fdd_init(void);
 extern void fdd_reset(void);
 extern void fdd_readsector(void *priv, int sector, int track,

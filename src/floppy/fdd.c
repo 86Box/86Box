@@ -1164,6 +1164,31 @@ fdd_eject(const uint8_t id)
     media_changed(MEDIA_FLOPPY, id);
 }
 
+int
+fdd_is_supported_extension(const char *path)
+{
+    if ((path == NULL) || (path[0] == '\0'))
+        return 0;
+
+    const char *name = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if ((*p == '/') || (*p == '\\'))
+            name = p + 1;
+    }
+
+    const char *dot = strrchr(name, '.');
+    if ((dot == NULL) || (dot == name) || (dot[1] == '\0'))
+        return 0;
+
+    const char *ext = dot + 1;
+    for (int c = 0; loaders[c].ext != NULL; c++) {
+        if (!strcasecmp(ext, loaders[c].ext))
+            return 1;
+    }
+
+    return 0;
+}
+
 static int
 fdd_media_is_present(const uint8_t id)
 {

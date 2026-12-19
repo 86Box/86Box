@@ -9,6 +9,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/media.h>
 }
+class QAction;
 class QMenu;
 
 class MediaMenu : public QObject {
@@ -41,6 +42,8 @@ public:
     void floppySelectImage(int i, bool wp);
     void floppyMount(int i, const QString &filename, bool wp);
     void floppyEject(int i);
+    void floppyRotate(int i, int delta);
+    void floppyUpdateRotation(int i);
     void floppyMenuSelect(int index, int slot);
     void floppyExportTo86f(int i);
     void floppyUpdateMenu(int i);
@@ -112,19 +115,21 @@ private:
     /* What each drive had when the history last looked; the previous image of the next change. */
     QString lastPaths[MEDIA_KIND_MAX][32];
 
-    QMenu             *cassetteMenu = nullptr;
-    QMap<int, QMenu *> cartridgeMenus;
-    QMap<int, QMenu *> floppyMenus;
-    QMap<int, QMenu *> cdromMenus;
-    QMap<int, QMenu *> rdiskMenus;
-    QMap<int, QMenu *> moMenus;
-    QMap<int, QMenu *> tapeMenus;
-    QMap<int, QMenu *> mdMenus;
-    QMap<int, QMenu *> netMenus;
-    QMap<int, QMenu *> usbMenus;
-    QMap<int, QMenu *> usbPortMenus;
-    QMenu             *usbPortParent  = nullptr;
-    QAction           *usbPortsBefore = nullptr; /* the port submenus go before it */
+    QMenu               *cassetteMenu = nullptr;
+    QMap<int, QMenu *>   cartridgeMenus;
+    QMap<int, QMenu *>   floppyMenus;
+    QMap<int, QAction *> floppyPrevActions;
+    QMap<int, QAction *> floppyNextActions;
+    QMap<int, QMenu *>   cdromMenus;
+    QMap<int, QMenu *>   rdiskMenus;
+    QMap<int, QMenu *>   moMenus;
+    QMap<int, QMenu *>   tapeMenus;
+    QMap<int, QMenu *>   mdMenus;
+    QMap<int, QMenu *>   netMenus;
+    QMap<int, QMenu *>   usbMenus;
+    QMap<int, QMenu *>   usbPortMenus;
+    QMenu               *usbPortParent  = nullptr;
+    QAction             *usbPortsBefore = nullptr; /* the port submenus go before it */
 
     QString                 getMediaOpenDirectory();
     ui::MediaHistoryManager mhm;

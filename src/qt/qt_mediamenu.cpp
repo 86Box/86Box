@@ -29,6 +29,9 @@
 #include <QDirIterator>
 #include <QTextStream>
 #include <QFileInfo>
+#include <QCollator>
+#include <QDir>
+#include <algorithm>
 
 extern "C" {
 #ifdef Q_OS_WINDOWS
@@ -73,6 +76,7 @@ extern "C" {
 #include <86box/plat_floppy_ioctl.h>
 #include <86box/plat_cdrom_ioctl.h>
 #include <86box/media.h>
+#include <86box/media_archive.h>
 };
 
 #include "qt_newfloppydialog.hpp"
@@ -104,6 +108,105 @@ hostDriveName(const QString &path)
     return QString::fromUtf8(name);
 }
 #endif
+
+struct FloppyRotation {
+    QString prevPath;
+    QString prevName;
+    QString nextPath;
+    QString nextName;
+    bool    writeProtected = false;
+};
+
+static QString
+escapeMenuText(const QString &text)
+{
+    QString escaped = text;
+    escaped.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    return escaped;
+}
+
+static FloppyRotation
+floppySiblingRotation(const QString &mountedPath)
+{
+    FloppyRotation result;
+
+    if (mountedPath.isEmpty())
+        return result;
+
+    QString barePath = mountedPath;
+    if (barePath.startsWith(QLatin1String("wp://"))) {
+        result.writeProtected = true;
+        barePath              = barePath.mid(5);
+    }
+
+    if (barePath.isEmpty() || barePath.startsWith(QLatin1String("ioctl://")))
+        return result;
+
+    QFileInfo currentInfo(barePath);
+    if (currentInfo.isRelative() && (usr_path[0] != '\0'))
+        currentInfo.setFile(QDir(QString::fromUtf8(usr_path)).filePath(barePath));
+
+    if (!currentInfo.exists() || !currentInfo.isFile())
+        return result;
+
+    const QString    currentName      = currentInfo.fileName();
+    const QByteArray currentNameUtf8  = currentName.toUtf8();
+    const bool       currentIsFloppy  = fdd_is_supported_extension(currentNameUtf8.constData()) != 0;
+    const bool       currentIsArchive = !currentIsFloppy && (media_archive_is_archive(currentNameUtf8.constData()) != 0);
+    if (!currentIsFloppy && !currentIsArchive)
+        return result;
+
+    const QFileInfoList candidates = currentInfo.dir().entryInfoList(QDir::Files, QDir::NoSort);
+    QFileInfoList       siblings;
+    siblings.reserve(candidates.size());
+    for (const QFileInfo &entry : candidates) {
+        const QByteArray nameUtf8 = entry.fileName().toUtf8();
+        const bool       matches  = currentIsFloppy
+                                        ? (fdd_is_supported_extension(nameUtf8.constData()) != 0)
+                                        : (media_archive_is_archive(nameUtf8.constData()) != 0);
+        if (matches)
+            siblings.append(entry);
+    }
+
+    if (siblings.size() < 2)
+        return result;
+
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(siblings.begin(), siblings.end(), [&collator](const QFileInfo &a, const QFileInfo &b) {
+        const int cmp = collator.compare(a.fileName(), b.fileName());
+        if (cmp != 0)
+            return cmp < 0;
+        return QString::compare(a.fileName(), b.fileName(), Qt::CaseSensitive) < 0;
+    });
+
+    int       currentIndex = -1;
+    int       ciFallback   = -1;
+    const int count        = static_cast<int>(siblings.size());
+    for (int idx = 0; idx < count; idx++) {
+        const QString name = siblings[idx].fileName();
+        if (name == currentName) {
+            currentIndex = idx;
+            break;
+        }
+        if ((ciFallback < 0) && (QString::compare(name, currentName, Qt::CaseInsensitive) == 0))
+            ciFallback = idx;
+    }
+    if (currentIndex < 0)
+        currentIndex = ciFallback;
+    if (currentIndex < 0)
+        return result;
+
+    const int prevIndex = (currentIndex == 0) ? (count - 1) : (currentIndex - 1);
+    const int nextIndex = (currentIndex + 1 == count) ? 0 : (currentIndex + 1);
+
+    result.prevPath = siblings[prevIndex].absoluteFilePath();
+    result.prevName = siblings[prevIndex].fileName();
+    result.nextPath = siblings[nextIndex].absoluteFilePath();
+    result.nextName = siblings[nextIndex].fileName();
+    return result;
+}
 
 /* Explains why a folder or an archive could not be mounted. */
 static QString
@@ -356,6 +459,8 @@ MediaMenu::refresh(QMenu *parentMenu)
     }
 
     floppyMenus.clear();
+    floppyPrevActions.clear();
+    floppyNextActions.clear();
     MachineStatus::iterateFDD([this, parentMenu](int i) {
         auto *menu     = parentMenu->addMenu("");
         QIcon img_icon = fdd_is_525(&drives[i]) ? QIcon(":/settings/qt/icons/floppy_525_image.ico") : QIcon(":/settings/qt/icons/floppy_35_image.ico");
@@ -368,6 +473,14 @@ MediaMenu::refresh(QMenu *parentMenu)
             if (!path.isEmpty())
                 floppyMount(i, path, false);
         });
+        menu->addSeparator();
+        auto *prevAction = menu->addAction(img_icon, tr("&Previous disk"), [this, i]() { floppyRotate(i, -1); });
+        auto *nextAction = menu->addAction(img_icon, tr("Next &disk"), [this, i]() { floppyRotate(i, 1); });
+        prevAction->setEnabled(false);
+        nextAction->setEnabled(false);
+        floppyPrevActions[i] = prevAction;
+        floppyNextActions[i] = nextAction;
+        connect(menu, &QMenu::aboutToShow, this, [this, i]() { floppyUpdateRotation(i); });
         menu->addSeparator();
         for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
             floppyImageHistoryPos[slot] = menu->children().count();
@@ -879,6 +992,39 @@ MediaMenu::floppyEject(int i)
 }
 
 void
+MediaMenu::floppyRotate(int i, int delta)
+{
+    if ((i < 0) || (i >= FDD_NUM) || (delta == 0))
+        return;
+
+    const FloppyRotation rotation = floppySiblingRotation(QString::fromUtf8(drives[i].image_path));
+    const QString       &target   = (delta < 0) ? rotation.prevPath : rotation.nextPath;
+    if (!target.isEmpty())
+        floppyMount(i, target, rotation.writeProtected);
+}
+
+void
+MediaMenu::floppyUpdateRotation(int i)
+{
+    if ((i < 0) || (i >= FDD_NUM) || !floppyPrevActions.contains(i) || !floppyNextActions.contains(i))
+        return;
+
+    const FloppyRotation rotation   = floppySiblingRotation(QString::fromUtf8(drives[i].image_path));
+    auto                *prevAction = floppyPrevActions[i];
+    auto                *nextAction = floppyNextActions[i];
+
+    prevAction->setEnabled(!rotation.prevPath.isEmpty());
+    prevAction->setText(rotation.prevPath.isEmpty()
+                            ? tr("&Previous disk")
+                            : tr("&Previous disk: %1").arg(escapeMenuText(rotation.prevName)));
+
+    nextAction->setEnabled(!rotation.nextPath.isEmpty());
+    nextAction->setText(rotation.nextPath.isEmpty()
+                            ? tr("Next &disk")
+                            : tr("Next &disk: %1").arg(escapeMenuText(rotation.nextName)));
+}
+
+void
 MediaMenu::floppyExportTo86f(int i)
 {
     auto filename = QFileDialog::getSaveFileName(parentWidget, QString(), QString(), tr("Surface images") % util::DlgFilter({ "86f" }, true));
@@ -911,6 +1057,12 @@ MediaMenu::floppyUpdateMenu(int i)
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     exportMenu->setEnabled(!name.isEmpty() && !drv->folder_image);
+    if (name.isEmpty() && floppyPrevActions.contains(i) && floppyNextActions.contains(i)) {
+        floppyPrevActions[i]->setEnabled(false);
+        floppyPrevActions[i]->setText(tr("&Previous disk"));
+        floppyNextActions[i]->setEnabled(false);
+        floppyNextActions[i]->setText(tr("Next &disk"));
+    }
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
         updateImageHistory(i, slot, ui::MediaType::Floppy);
