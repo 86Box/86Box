@@ -13,6 +13,7 @@
 #include "ct1748.h"
 #include "fixtures/ct3990-csp.h"
 #include "fixtures/ct3990-csp-alias.h"
+#include "fixtures/ct3990-csp-windows.h"
 
 typedef struct bus_t {
     ct1748_t *csp;
@@ -98,6 +99,59 @@ read_ram(bus_t *b, uint8_t *data, unsigned length)
     mode(b, 0xf9);
     for (unsigned i = 0; i < length; i++)
         data[i] = read_reg(b, 0x83);
+}
+
+static void
+write_csp_pair(bus_t *b, uint8_t data, uint8_t command)
+{
+    if (b->dsp) {
+        send(b, 5);
+        send(b, data);
+        send(b, command);
+    } else {
+        write_reg(b, 0x80, data);
+        write_reg(b, 0x81, command);
+    }
+}
+
+static void
+windows_nt_memory_probe(bus_t *b)
+{
+    /* Original CSPMANNT.SYS (AWENTPNP.EXE), ImageBase 10000h, 107A1h:
+       interleave held-address reads with advancing writes, compare the
+       complemented word, restore it, then compare the original word.
+       SHA256 f5fa3102b8586e69cd607e77fdf66d766da4227d0595e327ff185ef0e043b190.
+       This checks the driver's memory-presence probe, not CSP execution. */
+    uint8_t saved[4], got[4];
+    write_ram(b, windows_nt_before, sizeof(windows_nt_before));
+    write_csp_pair(b, 0, 0);
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    for (unsigned i = 0; i < sizeof(saved); i++) {
+        const uint8_t data = read_reg(b, 0x83);
+        saved[i] = data;
+        assert(data == windows_nt_before[i]);
+        write_reg(b, 0x83, data ^ 0xff);
+    }
+    read_ram(b, got, sizeof(got));
+    assert(!memcmp(got, windows_nt_complement, sizeof(got)));
+    write_ram(b, saved, sizeof(saved));
+    read_ram(b, got, sizeof(got));
+    assert(!memcmp(saved, got, sizeof(saved)));
+
+    /* Earlier CSP.SYS 1.09.06, offset CA4h, uses FC mode for a single-byte
+       complement test. That exact probe also fails on the physical CT3990:
+       all three reads are zero. Do not alter hardware behavior to make the
+       old probe succeed. This does not cover every Win3.x driver revision. */
+    write_csp_pair(b, 0, 0);
+    mode(b, 0xfc);
+    const uint8_t data = read_reg(b, 0x83);
+    assert(data == windows_early_reads[0]);
+    write_reg(b, 0x83, data ^ 0xff);
+    assert(read_reg(b, 0x83) == windows_early_reads[1]);
+    write_reg(b, 0x83, data);
+    assert(read_reg(b, 0x83) == windows_early_reads[2]);
+    mode(b, 0);
 }
 
 static void
@@ -204,6 +258,7 @@ replay(bus_t *b)
         assert(read_reg(b, 0x81) == peek_traces[t].after_read[0]);
         assert(read_reg(b, 0x82) == peek_traces[t].after_read[1]);
     }
+    windows_nt_memory_probe(b);
     mode(b, 0xfc);
     mode(b, 0);
     /* Unsupported signal processing must not acknowledge a successful load. */

@@ -113,6 +113,10 @@ that would require execution of the unimplemented signal processor. See
 [`ct1748.md`](../hardware/ct1748.md) for the physical evidence and limits.
 
 The tests also replay 81h/82h read aliases and the memory-word prefetch latch.
+They replay two memory-presence probes from original Creative Windows
+drivers, with native CT3990 reference results: the NT driver's four-byte probe
+passes; the inspected early `CSP.SYS` single-byte probe fails on both the card
+and the model. This is not whole-driver or Windows audio validation.
 Optionally set `SB_CSP_FIRMWARE_DIR` to a directory containing original
 `mulaw_main.csp`, `alaw_main.csp` and `ima_adpcm_init.csp` packets. Three more
 tests check unchanged packet transport, checksum handling, program-ID storage
