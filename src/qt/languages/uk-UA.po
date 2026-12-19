@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:56+0000\n"
+"PO-Revision-Date: 2026-12-19 17:57+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5905,7 +5905,7 @@ msgid "Dual Speed"
 msgstr "Подвійна швидкість"
 
 msgid "Drive Position 0 Type"
-msgstr "Тип диску на позіції 0"
+msgstr "Тип диску на позиції 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
 msgstr "Без диску / інший (720 КБ, 8 дюймів)"
@@ -5914,13 +5914,13 @@ msgid "360KB or 1.2MB"
 msgstr "360 КБ або 1.2 МБ"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Тип диску на позиції 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Тип диску на позиції 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Тип диску на позиції 3"
 
 msgid "Zero wait state"
 msgstr "Нульовий стан очікування"
@@ -6345,7 +6345,7 @@ msgid "EISA slot"
 msgstr "Слот EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Тип ID конфігурації EISA"
 
 msgid "Slot 1"
 msgstr "Слот 1"
@@ -6363,7 +6363,7 @@ msgid "Boot ROM"
 msgstr "ПЗП завантаження"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Адреса пам'яті"
 
 msgid "Remote boot (SW6)"
 msgstr ""
