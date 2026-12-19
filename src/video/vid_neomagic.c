@@ -138,6 +138,7 @@ typedef struct neomagic_t {
     mem_mapping_t linear_mapping;
     mem_mapping_t mmio_mapping;
     pc_timer_t    gr_a1_timer;
+    pc_timer_t    blt_timer;
     void         *i2c;
     void         *ddc;
     uint8_t       gr_a1_clock;
@@ -788,6 +789,45 @@ neomagic_blt_log_reject(neomagic_t *dev)
 }
 
 static void
+neomagic_blt_add_busy_time(neomagic_t *dev, uint64_t picoseconds)
+{
+    uint64_t now = cpu_bus_timestamp();
+    /* Preserve the remaining service time of earlier accepted commands. */
+    if (timer_is_enabled(&dev->blt_timer) && !TIMER_LESS_THAN_VAL(&dev->blt_timer, now))
+        now = timer_get_ts_int(&dev->blt_timer);
+    /* Arm from the bus cycle, which may be ahead of the global TSC in a CPU block. */
+    timer_disable(&dev->blt_timer);
+    dev->blt_timer.ts_integer = now + (uint64_t) (picoseconds * (cpuclock / 1.0e12) + 0.5);
+    timer_enable(&dev->blt_timer);
+}
+
+static void
+neomagic_blt_time_rectangle(neomagic_t *dev, int fill, uint32_t bytes,
+                            uint32_t width, uint32_t height)
+{
+    /*
+     * ThinkPad 380D D6, fitted between the last busy and first idle samples
+     * after submission. Setup and row costs are in ns, pixel costs in ps.
+     * The fit is from linear SRCCOPY and solid fills at both pixel depths.
+     * Other ROPs and addressing modes in those families use the same rates.
+     */
+    static const struct {
+        unsigned setup_ns;
+        unsigned row_ns;
+        unsigned pixel_ps;
+    } timing[2][2] = {
+        /* VRAM copy, 8 and 16 bpp */
+        { { 1030, 457, 10983 }, { 1540, 500, 24932 } },
+        /* Solid fill, 8 and 16 bpp */
+        { { 1340, 211,  3294 }, { 1360, 223,  7849 } }
+    };
+    unsigned depth       = bytes - 1;
+    uint64_t duration_ps = (timing[fill][depth].setup_ns + (uint64_t) height * timing[fill][depth].row_ns) * 1000;
+    duration_ps += (uint64_t) width * height * timing[fill][depth].pixel_ps;
+    neomagic_blt_add_busy_time(dev, duration_ps);
+}
+
+static void
 neomagic_blt(neomagic_t *dev)
 {
     static const uint16_t widths[] = { 0, 320, 640, 800, 1024, 1152, 1280, 1600 };
@@ -970,6 +1010,7 @@ neomagic_blt(neomagic_t *dev)
     }
     if (!width || !height)
         return;
+    neomagic_blt_time_rectangle(dev, fill, bytes, width, height);
     if (linear_fill) {
         uint32_t length      = width * bytes;
         uint8_t *first       = svga->vram + dev->blt_dst;
@@ -1062,6 +1103,17 @@ neomagic_blt(neomagic_t *dev)
 }
 
 static void
+neomagic_color_transfer_complete(neomagic_t *dev)
+{
+    /*
+     * D6: busy survives the last dword in linear and coordinate colour
+     * uploads. The observed tail is short across all tested stream lengths.
+     */
+    dev->transfer_active = 0;
+    neomagic_blt_add_busy_time(dev, 1200000);
+}
+
+static void
 neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned size)
 {
     if (!dev->transfer_active) {
@@ -1109,7 +1161,7 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
         dev->svga.fullchange = dev->svga.monitor->mon_changeframecount;
         dev->transfer_byte_offset += 4;
         if (dev->transfer_byte_offset >= total)
-            dev->transfer_active = 0;
+            neomagic_color_transfer_complete(dev);
         return;
     }
     if (dev->transfer_mono) {
@@ -1187,7 +1239,7 @@ neomagic_transfer_write(neomagic_t *dev, uint32_t offset, uint32_t val, unsigned
     if (dev->transfer_col >= dev->transfer_width) {
         dev->transfer_col = 0;
         if (++dev->transfer_row == dev->transfer_height)
-            dev->transfer_active = 0;
+            neomagic_color_transfer_complete(dev);
     }
 }
 
@@ -1226,13 +1278,15 @@ neomagic_mmio_read(uint32_t addr, void *priv)
     uint32_t   *reg    = neomagic_blt_register(dev, offset);
 
     /*
-     * Physical 380D: idle status reads 00000800h; bit 0 is busy. Bits 15:8 are
-     * the free FIFO entries in the X.Org driver. No FIFO is modeled, so they
-     * stay at the idle value of eight.
+     * D6 observed 00000800h idle and 00000801h busy. VRAM writes
+     * are synchronous here, with bit 0 held for the measured service
+     * time. The FIFO field stays at eight.
      */
+    if (offset == 0)
+        return dev->transfer_active || (timer_is_enabled(&dev->blt_timer) &&
+                                        !TIMER_LESS_THAN_VAL(&dev->blt_timer, cpu_bus_timestamp()));
     if (offset < 4)
-        return offset == 0 ? dev->transfer_active : offset == 1 ? 0x08
-                                                                : 0x00;
+        return offset == 1 ? 0x08 : 0x00;
     /* DOS text and active 16-bit cursor probes read zero; writes remain latched. */
     if (offset >= NM_CURSOR_CONTROL && offset < NM_CURSOR_CONTROL + sizeof(dev->cursor_regs))
         return 0;
@@ -1725,6 +1779,7 @@ neomagic_reset(void *priv)
     neomagic_t *dev  = priv;
     svga_t     *svga = &dev->svga;
 
+    timer_disable(&dev->blt_timer);
     memset((uint8_t *) dev + offsetof(neomagic_t, vram_write_deadline), 0,
            sizeof(*dev) - offsetof(neomagic_t, vram_write_deadline));
     memset(dev->gr, 0, sizeof(dev->gr));
@@ -1792,6 +1847,7 @@ neomagic_init(const device_t *info)
     mem_mapping_add(&dev->mmio_mapping, 0, 0, neomagic_mmio_read, neomagic_mmio_readw, neomagic_mmio_readl,
                     neomagic_mmio_write, neomagic_mmio_writew, neomagic_mmio_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
     timer_add(&dev->gr_a1_timer, neomagic_gr_a1_tick, dev, 0);
+    timer_add(&dev->blt_timer, NULL, dev, 0);
     timer_set_delay_u64(&dev->gr_a1_timer, (TIMER_USEC * 15625) / 1024);
     dev->i2c      = i2c_gpio_init("ddc_neomagic");
     /* With no external monitor attached nothing answers on the DDC bus. */
@@ -1811,6 +1867,7 @@ neomagic_close(void *priv)
     neomagic_t *dev = priv;
     cpu_bus_timestamp_users--;
     timer_disable(&dev->gr_a1_timer);
+    timer_disable(&dev->blt_timer);
     ddc_close(dev->ddc);
     i2c_gpio_close(dev->i2c);
     svga_close(&dev->svga);
