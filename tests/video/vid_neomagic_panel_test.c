@@ -117,6 +117,8 @@ main(void)
     CHECK(!neomagic_panel_blit(&dev.svga, 0, 0, 16, 16));
     CHECK(!dev.panel_buf);
     dev.dstn = neomagic_dstn_create(dev.panel_id);
+    atomic_init(&dev.panel_controls, neomagic_controls(50, 50));
+    CHECK(neomagic_controls(-10, 105) == neomagic_controls(0, 100));
     unsigned first = blit();
     CHECK(first > (dev.panel_buf->line[0][0] & 255));
     for (int i = 0; i < 10; i++)
@@ -136,6 +138,11 @@ main(void)
     dev.gr[0x20] = 2;
     neomagic_output_update(&dev);
     CHECK(blit() == first);
+    atomic_store(&dev.panel_controls, neomagic_controls(0, 50));
+    unsigned dim = blit();
+    atomic_store(&dev.panel_controls, neomagic_controls(100, 50));
+    CHECK(blit() > dim);
+    atomic_store(&dev.panel_controls, neomagic_controls(50, 50));
     dev.panel_scaling = 1;
     CHECK(blit() > first && (dev.panel_buf->line[0][0] & 255) > 10);
     dstn_destroy(dev.dstn);

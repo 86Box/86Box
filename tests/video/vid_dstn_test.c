@@ -119,6 +119,40 @@ test_time(void)
 }
 
 static void
+test_controls(void)
+{
+    dstn_t *p = dstn_create(W, 4, &dstn_380d_profile);
+    CHECK(p);
+    /* No elapsed time while changing the controls. Both endpoints and
+       the partially charged cells must survive the round trip. */
+    int black = step(p, 0, 0);
+    dstn_set_controls(p, 50, 0);
+    CHECK(step(p, 0, 0) > black);
+    dstn_set_controls(p, 50, 100);
+    CHECK(step(p, 0, 0) < black);
+    dstn_set_controls(p, 50, 50);
+    int white = step(p, 0xffffff, 1500000);
+    dstn_set_controls(p, 50, 0);
+    CHECK(step(p, 0, 0) < white);
+    dstn_set_controls(p, 50, 100);
+    CHECK(step(p, 0, 0) > white);
+    dstn_set_controls(p, 50, 50);
+    int trail = step(p, 0, 33334);
+    CHECK(trail > black && trail < white);
+    dstn_set_controls(p, 0, 50);
+    int dim = step(p, 0, 0);
+    dstn_set_controls(p, -10, 50);
+    CHECK(dim < trail && step(p, 0, 0) == dim);
+    dstn_set_controls(p, 100, 50);
+    int bright = step(p, 0, 0);
+    dstn_set_controls(p, 120, 50);
+    CHECK(bright > trail && step(p, 0, 0) == bright);
+    dstn_set_controls(p, 50, 50);
+    CHECK(step(p, 0, 0) == trail);
+    dstn_destroy(p);
+}
+
+static void
 test_crosstalk(void)
 {
     dstn_profile_t profile = dstn_380d_profile;
@@ -296,6 +330,7 @@ main(void)
     test_reference();
     test_variable_fields();
     test_time();
+    test_controls();
     test_crosstalk();
     puts("DSTN tests passed");
     return 0;

@@ -8,6 +8,20 @@ panel 7 and **Simulate DSTN panel response**. This switches on an experimental
 rendering model. The same setting works on the onboard variant. It changes no
 guest-visible registers. Existing configurations default to off.
 
+In Qt, select the panel as the main window monitor and open **View →
+DSTN panel settings**. The sliders preview on the next LCD frame. **OK**
+saves both values for that card, **Cancel** restores the starting values
+and **Restore Defaults** sets both to 50. The card settings expose the
+same 0–100 controls as `dstn_brightness` and `dstn_contrast`.
+
+Brightness scales the simulated backlight in linear light. Nominal white
+at 0, 50 and 100 is 0.20, 0.73 and 1.00 of host white. Contrast changes
+the excitation span about its midpoint before the transmission curve,
+from half to one and a half times the nominal span. At 50/50 the original
+profile is unchanged. The ranges approximate panel controls and have not
+been measured on the IBM module. Adjustments preserve optical history
+and do not alter FRC, the backlight of other displays or the CRT image.
+
 | Panel ID | Native grid | Rows addressed at once |
 |---|---|---|
 | 1 | 1024 × 768 | y and y + 384 |

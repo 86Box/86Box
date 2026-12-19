@@ -33,6 +33,9 @@ dstn_t *dstn_create(unsigned width, unsigned height, const dstn_profile_t *profi
 void    dstn_reset(dstn_t *panel);
 void    dstn_destroy(dstn_t *panel);
 
+/* Set both controls between renders. Range 0..100, neutral at 50. */
+void dstn_set_controls(dstn_t *panel, int brightness, int contrast);
+
 /* Hold the incoming 0xAARRGGBB image for elapsed_us of guest time and
    replace it in place with the visible state. The trace hook is optional. */
 void dstn_render(dstn_t *panel, uint32_t *const *lines, unsigned elapsed_us,

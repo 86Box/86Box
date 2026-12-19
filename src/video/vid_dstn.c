@@ -44,6 +44,7 @@ struct dstn_t {
     unsigned         scans;
 #endif
     int      rise, fall, coupling, rc;
+    double   nominal_contrast;
     uint16_t loss[513];
     uint8_t  srgb[3 * DRIVE / 4];
     uint8_t  frc[64][8][8][64];
@@ -178,13 +179,27 @@ dstn_optics_init(dstn_t *p, const dstn_profile_t *profile)
     double span  = dstn_transmission(1) - low;
     double x10   = dstn_inverse(low + 0.1 * span);
     double x90   = dstn_inverse(low + 0.9 * span);
-    double white = 0.73; /* Relative to host white, not a brightness measurement. */
-    double black = white / profile->contrast;
-
     p->rise = dstn_gain(log((1.0 - x10) / (1.0 - x90)), profile->rise_ms, p->hz);
     p->fall = dstn_gain(log(x90 / x10), profile->fall_ms, p->hz);
+    p->nominal_contrast = profile->contrast;
+    dstn_set_controls(p, 50, 50);
+}
+
+/* Approximate backlight and LCD contrast adjustments in linear light.
+   Rebuild only the optical lookup, retaining charge, FRC and timing. */
+void
+dstn_set_controls(dstn_t *p, int brightness, int contrast)
+{
+    double low   = dstn_transmission(0);
+    double span  = dstn_transmission(1) - low;
+    double level = fmin(100, fmax(0, brightness)) - 50;
+    double gain  = (fmin(100, fmax(0, contrast)) - 50) / 100.0;
+    double white = 0.73 + level * (level < 0 ? 0.53 : 0.27) / 50.0;
+    double black = white / p->nominal_contrast;
+
     for (unsigned i = 0; i < sizeof(p->srgb); i++) {
         double x = (double) (i * 4) / DRIVE - 1.0;
+        x += gain * (x - 0.5);
         double t = (dstn_transmission(x) - low) / span;
         double y = fmin(1.0, fmax(0.0, black + (white - black) * t));
         double v = y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1.0 / 2.4) - 0.055;

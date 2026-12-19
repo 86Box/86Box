@@ -31,6 +31,7 @@
 #include <86box/timer.h>
 #include <86box/i2c.h>
 #include <86box/video.h>
+#include <86box/vid_neomagic.h>
 #include <86box/vid_ddc.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
@@ -148,6 +149,9 @@ typedef struct neomagic_t {
     uint8_t       monitor; /* An external monitor is attached. */
     bitmap_t     *panel_buf;
     dstn_t       *dstn;
+    atomic_int    panel_controls;
+    int           applied_controls;
+    int           instance;
     uint64_t      panel_tsc;
     uint8_t       gr[256];
     uint8_t       pci_slot;
@@ -595,6 +599,63 @@ neomagic_dstn_create(uint8_t panel_id)
     return dstn_create(pw, ph, &dstn_380d_profile);
 }
 
+/* Publish both slider values together. The emulation thread owns the
+   optical lookup and updates it only before starting the panel worker. */
+static int
+neomagic_controls(int brightness, int contrast)
+{
+    brightness = brightness < 0 ? 0 : (brightness > 100 ? 100 : brightness);
+    contrast   = contrast < 0 ? 0 : (contrast > 100 ? 100 : contrast);
+    return brightness | (contrast << 8);
+}
+
+static neomagic_t *
+neomagic_panel_for_monitor(const monitor_t *monitor)
+{
+    if (!monitor)
+        return NULL;
+    neomagic_t *dev = device_get_priv(&neomagic_nm2093_onboard_device);
+    if (dev && dev->svga.monitor == monitor && dev->dstn)
+        return dev;
+    for (int i = 1; i <= GFXCARD_MAX; i++) {
+        dev = device_get_priv_inst(&neomagic_nm2093_device, i);
+        if (dev && dev->svga.monitor == monitor && dev->dstn)
+            return dev;
+    }
+    return NULL;
+}
+
+int
+neomagic_dstn_get(const monitor_t *monitor, int *brightness, int *contrast)
+{
+    neomagic_t *dev = neomagic_panel_for_monitor(monitor);
+    if (!dev)
+        return 0;
+    int controls = atomic_load(&dev->panel_controls);
+    if (brightness)
+        *brightness = controls & 255;
+    if (contrast)
+        *contrast = controls >> 8;
+    return 1;
+}
+
+void
+neomagic_dstn_set(const monitor_t *monitor, int brightness, int contrast, int save)
+{
+    neomagic_t *dev = neomagic_panel_for_monitor(monitor);
+    if (!dev)
+        return;
+    int controls = neomagic_controls(brightness, contrast);
+    atomic_store(&dev->panel_controls, controls);
+    if (save) {
+        device_context_t context;
+        const device_t *card = dev->onboard ? &neomagic_nm2093_onboard_device : &neomagic_nm2093_device;
+        device_set_context(&context, card, dev->instance);
+        config_set_int(context.name, "dstn_brightness", controls & 255);
+        config_set_int(context.name, "dstn_contrast", controls >> 8);
+    }
+}
+
 #define NM2093_LCD_FRAME_HZ 60.45
 
 /* Supply native panel pixels. Without expansion the LCD has black borders,
@@ -731,6 +792,11 @@ neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h
 
     neomagic_panel_copy(svga, src_buf, dst_buf, x_start, y_start, src_w, src_h, pw, ph);
     if (dev->dstn) {
+        int controls = atomic_load(&dev->panel_controls);
+        if (controls != dev->applied_controls) {
+            dstn_set_controls(dev->dstn, controls & 255, controls >> 8);
+            dev->applied_controls = controls;
+        }
         /* Use guest time, including modes with different frame intervals.
            The first blit after a clock change uses one nominal LCD frame. */
         uint64_t now = (uint64_t) (timer_get_now_u64() >> 32);
@@ -2078,6 +2144,12 @@ neomagic_init(const device_t *info)
     dev->panel_scaling = device_get_config_int("panel_scaling");
     if (device_get_config_int("panel_dstn"))
         dev->dstn = neomagic_dstn_create(dev->panel_id);
+    if (dev->dstn) {
+        dev->instance = context.instance;
+        dev->applied_controls = neomagic_controls(50, 50);
+        atomic_init(&dev->panel_controls, neomagic_controls(device_get_config_int("dstn_brightness"),
+                                                          device_get_config_int("dstn_contrast")));
+    }
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
     cpu_bus_timestamp_users++;
     neomagic_reset(dev);
@@ -2166,6 +2238,20 @@ neomagic_force_redraw(void *priv)
         .description    = "Simulate DSTN panel response", \
         .type           = CONFIG_BINARY, \
         .default_int    = 0 \
+    }, \
+    { \
+        .name           = "dstn_brightness", \
+        .description    = "DSTN brightness", \
+        .type           = CONFIG_SPINNER, \
+        .default_int    = 50, \
+        .spinner        = { .min = 0, .max = 100, .step = 1 } \
+    }, \
+    { \
+        .name           = "dstn_contrast", \
+        .description    = "DSTN contrast", \
+        .type           = CONFIG_SPINNER, \
+        .default_int    = 50, \
+        .spinner        = { .min = 0, .max = 100, .step = 1 } \
     }, \
     { \
         .name           = "panel_scaling", \
