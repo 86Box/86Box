@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:25+0000\n"
+"PO-Revision-Date: 2026-12-19 17:29+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3597,28 +3597,28 @@ msgid "16-bit (no plug)"
 msgstr "16-bit (χωρίς βύσμα)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Συμπλήρωση συμβατικής μνήμης (νέα EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Έναρξη εκτεταμένης μνήμης σε KB (νέα EEPROM, 0 = καμία)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Μέγεθος εκτεταμένης μνήμης σε KB (νέα EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Έκδοση ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (διαβάθμιση εκτεταμένης μνήμης 512K)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (διαβάθμιση εκτεταμένης μνήμης 128K)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Επιλογή Piggyback 6MB"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Αριθμός πλακέτας (βραχυκυκλωτήρας E9-E12)"
 
 msgid "Enable EMS"
 msgstr "Ενεργοποίηση EMS"
