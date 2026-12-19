@@ -1470,7 +1470,10 @@ fdd_02_type = none
                     mmio_write(0x2c, dest_addr + 1, 4)
                     expected = bytearray([0xa5] * 40)
                     for row in range(3):
-                        expected[1 + row * 9:6 + row * 9] = b"\x34" * 5
+                        start = 1 + row * 9
+                        for column in range(5):
+                            offset = start + column
+                            expected[offset] = 0x12 if (dest_addr + offset) & 1 else 0x34
                     assert request(f"memr {0xd0000000 + dest_addr:#x} 40")["data"] == expected.hex()
 
                 for control in (0x700c0900, 0x700c0d00):
@@ -2339,27 +2342,37 @@ fdd_02_type = none
                 mmio_write(0x0c, 0, 4)
                 mmio_write(0x2c, 0xea600, 4)
 
-                # Exercise linear fills with gaps, overlapping rows, and a page crossing.
+                # D6 measured alternating foreground bytes in indexed linear fills.
+                # Exercise both byte phases, overlapping rows, and a page crossing.
                 base = 0xd00a0ff0
                 saved = request(f"memr {base:#x} 128")["data"]
-                for control, color, pixel, width, height, pitch in (
-                    (0x700c0908, 0x1234ab, b"\xab", 7, 3, 10),
-                    (0x700c0908, 0x1234ab, b"\xab", 7, 3, 3),
-                    (0x700c0a08, 0x1234abcd, b"\xcd\xab", 7, 3, 18),
-                    (0x700c0a08, 0x12345656, b"\x56\x56", 7, 3, 4),
-                    (0x700c0a08, 0x1234abcd, b"\xcd\xab", 1, 3, 4),
-                    (0x700c0a08, 0x1234abcd, b"\xcd\xab", 7, 3, 4),
+                for control, color, pixel_bytes, width, height, pitch, dest in (
+                    (0x600c0908, 0x1234ab, 1, 4, 2, 10, 14),
+                    (0x700c0908, 0x1234ab, 1, 7, 3, 10, 15),
+                    (0x700c0908, 0x1234ab, 1, 7, 3, 3, 14),
+                    (0x700c0908, 0x1234ab, 1, 1, 3, 3, 15),
+                    (0x700c0a08, 0x1234abcd, 2, 7, 3, 18, 14),
+                    (0x700c0a08, 0x12345656, 2, 7, 3, 4, 14),
+                    (0x700c0a08, 0x1234abcd, 2, 1, 3, 4, 14),
+                    (0x700c0a08, 0x1234abcd, 2, 7, 3, 4, 14),
                 ):
                     expected = bytearray(b"\xa5" * 128)
                     for row in range(height):
-                        start = 14 + row * pitch
-                        expected[start:start + width * len(pixel)] = pixel * width
+                        start = dest + row * pitch
+                        for i in range(start, start + width * pixel_bytes):
+                            expected[i] = (color >> (8 * (i & 1))) & 0xff
                     request(f"memw {base:#x} {'a5' * 128}")
                     mmio_write(4, control, 4)
                     mmio_write(0x0c, color, 4)
                     mmio_write(0x14, (pitch << 16) | 4, 4)
-                    mmio_write(0x30, (height << 16) | width, 4)
-                    mmio_write(0x2c, 0xa0ffe, 4)
+                    dst = (base & 0x1fffff) + dest
+                    extent = (height << 16) | width
+                    if control & 0x10000000:
+                        mmio_write(0x30, extent, 4)
+                        mmio_write(0x2c, dst, 4)
+                    else:
+                        mmio_write(0x2c, dst, 4)
+                        mmio_write(0x30, extent, 4)
                     assert request(f"memr {base:#x} 128")["data"] == expected.hex()
                 request(f"memw {base:#x} {saved}")
 
@@ -2406,22 +2419,25 @@ fdd_02_type = none
                                 expected = bytearray(initial)
                                 pitch = 4
                                 mask = (1 << (8 * pixel_bytes)) - 1
-                                source = 0x5aa5 & mask
+                                foreground = 0x5aa5
+                                first_byte = 9 if pixel_bytes == 1 else 8
                                 for row in range(3):
                                     for col in range(3):
-                                        start = 8 + row * pitch + col * pixel_bytes
+                                        start = first_byte + row * pitch + col * pixel_bytes
+                                        source = foreground >> (8 * (start & 1)) if pixel_bytes == 1 else foreground
                                         destination = int.from_bytes(expected[start:start + pixel_bytes], "little")
-                                        result = expected_rop(rop, source, destination, mask)
+                                        result = expected_rop(rop, source & mask, destination, mask)
                                         expected[start:start + pixel_bytes] = result.to_bytes(pixel_bytes, "little")
                                 request(f"memw {base:#x} {initial.hex()}")
                                 control = (0x60000008 | (phase << 20) | (rop << 16) |
                                            (0x0900 if pixel_bytes == 1 else 0x0a00) |
                                            (0x10000000 if trigger_dst else 0))
                                 mmio_write(4, control, 4)
-                                mmio_write(0x0c, source, 4)
+                                mmio_write(0x0c, foreground, 4)
                                 mmio_write(0x14, pitch << 16, 4)
-                                first, second = ((0x30, (3 << 16) | 3), (0x2c, 0xa0ff8)) if trigger_dst else \
-                                                ((0x2c, 0xa0ff8), (0x30, (3 << 16) | 3))
+                                dst = (base & 0x1fffff) + first_byte
+                                first, second = ((0x30, (3 << 16) | 3), (0x2c, dst)) if trigger_dst else \
+                                                ((0x2c, dst), (0x30, (3 << 16) | 3))
                                 mmio_write(*first, 4)
                                 assert request(f"memr {base:#x} 64")["data"] == initial.hex()
                                 mmio_write(*second, 4)
@@ -3077,7 +3093,9 @@ fdd_02_type = none
                     # Win98 GDI sets bits 20-23 on some linear fills.
                     fill_area(size, height)
                     blt(0x60f60008 | depth, area + size, extent, pitch=(800 * size) << 16, fg=0x0ff0)
-                    check(size, height, lambda row, col, old: old ^ 0x0ff0)
+                    check(size, height,
+                          lambda row, col, old: old ^ (0x0ff0 if size == 2 else
+                                                      (0x0f if (area + 1 + col) & 1 else 0xf0)))
                     # NT 3.51 leaves the width field zero in linear forms (ROP 0 here).
                     fill_area(size, height)
                     blt(0x70000000 | (depth & 0x300), area + size, extent, pitch=(800 * size) << 16)
