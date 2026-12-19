@@ -288,26 +288,21 @@ MediaMenu::addStepActions(QMenu *menu, media_kind_t kind, int id, const QIcon &i
 void
 MediaMenu::updateStepActions(media_kind_t kind, int id)
 {
-    char        path[MAX_IMAGE_PATH_LEN];
-    const bool  disc = (kind == MEDIA_CDROM);
-    const auto  name = [&path] { return QFileInfo(QString::fromUtf8(path)).fileName().replace('&', "&&"); };
+    const bool disc   = (kind == MEDIA_CDROM);
+    const auto update = [kind, id](QAction *action, int dir, QString text) {
+        char path[MAX_IMAGE_PATH_LEN];
 
-    if (auto *action = nextActions[kind].value(id)) {
-        const bool found = media_get_adjacent(kind, id, 1, path, sizeof(path));
-        action->setEnabled(found);
+        if (action == nullptr)
+            return;
+        const bool found = media_get_adjacent(kind, id, dir, path, sizeof(path));
         if (found)
-            action->setText((disc ? tr("Nex&t disc (%1)") : tr("Nex&t disk (%1)")).arg(name()));
-        else
-            action->setText(disc ? tr("Nex&t disc") : tr("Nex&t disk"));
-    }
-    if (auto *action = previousActions[kind].value(id)) {
-        const bool found = media_get_adjacent(kind, id, -1, path, sizeof(path));
+            text += QStringLiteral(" (%1)").arg(QFileInfo(QString::fromUtf8(path)).fileName().replace('&', "&&"));
         action->setEnabled(found);
-        if (found)
-            action->setText((disc ? tr("Pre&vious disc (%1)") : tr("Pre&vious disk (%1)")).arg(name()));
-        else
-            action->setText(disc ? tr("Pre&vious disc") : tr("Pre&vious disk"));
-    }
+        action->setText(text);
+    };
+
+    update(nextActions[kind].value(id), 1, disc ? tr("Nex&t disc") : tr("Nex&t disk"));
+    update(previousActions[kind].value(id), -1, disc ? tr("Pre&vious disc") : tr("Pre&vious disk"));
 }
 
 void
