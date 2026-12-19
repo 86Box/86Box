@@ -1063,6 +1063,8 @@ static uint32_t     itr_gave_up;      /* calls given up since on or clear */
 static uint32_t    *itr_count[256];   /* per traced vector: calls per AH */
 static itr_wait_t   itr_wait[ITR_PENDING];
 static uint64_t     itr_tsc0;
+static uint64_t     itr_tsc_off;        /* elapsed time before the current tsc epoch */
+static uint64_t     itr_tsc_last;       /* newest record's time */
 static uint32_t     itr_timeout = 1000; /* emulated ms a call may take; 0: no limit */
 static int          itr_ncap;         /* pointers captured: segment, register, length */
 static x86seg      *itr_cap_seg[ITR_CAPTURES];
@@ -1071,12 +1073,25 @@ static int          itr_cap_len[ITR_CAPTURES];
 static int          itr_cap_total;
 static char         itr_cap_name[ITR_CAPTURES][8]; /* "ds:dx" */
 
+/* Continue the recorded times from the newest record when the timestamp
+   counter may have jumped backwards (a hard reset zeroes it in
+   timer_init(); the guest can write it via WRMSR). Same rebase the iolog
+   does, for the inttrace's call/return times. */
+static void
+itr_rebase(void)
+{
+    itr_tsc_off = itr_tsc_last;
+    itr_tsc0    = (uint64_t) tsc;
+}
+
 static void
 itr_clear(void)
 {
     itr_next               = 0;
     itr_gave_up            = 0;
     automation_int_pending = 0;
+    itr_tsc_off            = 0;
+    itr_tsc_last           = 0;
     itr_tsc0               = (uint64_t) tsc;
     for (int v = 0; v < 256; v++) {
         if (itr_count[v])
@@ -1150,11 +1165,14 @@ automation_int_enter(uint8_t vector)
     r = &itr_ring[itr_next & (ITR_RING - 1)];
     memset(r, 0, sizeof(*r));
     cpu_386_flags_rebuild();
+    if ((uint64_t) tsc < itr_tsc0)
+        itr_rebase();
     r->seq     = itr_next;
     r->vector  = vector;
     r->mode    = mode;
     r->depth   = automation_int_pending;
-    r->call_tsc = (uint64_t) tsc - itr_tsc0;
+    r->call_tsc  = itr_tsc_off + ((uint64_t) tsc - itr_tsc0);
+    itr_tsc_last = r->call_tsc;
     r->ms      = (uint32_t) emu_ms;
     r->eflags  = (cpu_state.eflags << 16) | cpu_state.flags;
     for (int k = 0; k < 8; k++)
@@ -1224,8 +1242,11 @@ automation_int_check(void)
             continue;
         if ((r = itr_rec(w->seq))) {
             cpu_386_flags_rebuild();
+            if ((uint64_t) tsc < itr_tsc0)
+                itr_rebase();
             r->state      = ITR_RETURNED;
-            r->ret_tsc    = (uint64_t) tsc - itr_tsc0;
+            r->ret_tsc    = itr_tsc_off + ((uint64_t) tsc - itr_tsc0);
+            itr_tsc_last  = r->ret_tsc;
             r->ret_ms     = (uint32_t) emu_ms;
             r->ret_eflags = (cpu_state.eflags << 16) | cpu_state.flags;
             for (int k = 0; k < 7; k++)
@@ -1286,12 +1307,15 @@ automation_reset(int hard)
     itr_give_up(0);
     if (hard) {
         hard_resets++;
-        /* Keep the iolog's recorded times monotonic across the reset: rebase
-           them if the timestamp counter went back past the log's base
-           (timer_init() zeroed it earlier in this reset). A chipset reset
-           line leaves tsc running, and then there is nothing to rebase. */
+        /* Keep the iolog's and the inttrace's recorded times monotonic
+           across the reset: rebase them if the timestamp counter went back
+           past their base (timer_init() zeroed it earlier in this reset). A
+           chipset reset line leaves tsc running, and then there is nothing
+           to rebase. */
         if ((uint64_t) tsc < iolog_tsc0)
             iolog_rebase();
+        if ((uint64_t) tsc < itr_tsc0)
+            itr_rebase();
     } else
         soft_resets++;
     last_reset_ms = emu_ms;
