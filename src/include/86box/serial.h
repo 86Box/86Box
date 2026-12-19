@@ -346,6 +346,7 @@ extern const char     *serial_board_get_internal_name(int board);
 extern int             serial_board_get_from_internal_name(const char *s);
 extern const device_t  ibm_at_serial_16450_device;
 extern const device_t  ibm_pc_serial_8250_device;
+extern const device_t  isa_serial_16550_device;
 extern const device_t  pc9861k_device;
 
 /* ------------------------------------------------------------------------ */
