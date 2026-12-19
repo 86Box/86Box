@@ -292,6 +292,15 @@ joystick_get_pov_count(int js)
     return joysticks[js].joystick->pov_count;
 }
 
+/* What an axis reads with no host pad behind it: the center, or for an axis
+   that rests at its minimum (see axis_rest_min) the low end, which is also what
+   a present host trigger at rest maps to. */
+int
+joystick_get_axis_rest(int js, int axis)
+{
+    return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
+}
+
 const char *
 joystick_get_axis_name(int js, int id)
 {

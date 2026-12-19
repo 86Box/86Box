@@ -76,6 +76,12 @@ typedef struct joystick_t {
     const char *button_names[MAX_JOY_BUTTONS];
     const char *pov_names[MAX_JOY_POVS];
 
+    /* Axes whose released position is their minimum, not their center (bit n
+       for axis n): a trigger with nothing pressing it. With no host pad behind
+       the joystick these read the minimum, so the guest sees them released
+       rather than half pressed. */
+    uint32_t axis_rest_min;
+
     /* A USB pad: the device for each pad, added instead of using a game port. */
     const device_t *usb_device[MAX_JOYSTICKS];
 } joystick_t;
@@ -173,6 +179,7 @@ extern int         joystick_get_axis_count(int js);
 extern int         joystick_get_button_count(int js);
 extern int         joystick_get_pov_count(int js);
 extern const char *joystick_get_axis_name(int js, int id);
+extern int         joystick_get_axis_rest(int js, int axis);
 extern const char *joystick_get_button_name(int js, int id);
 extern const char *joystick_get_pov_name(int js, int id);
 extern const device_t *joystick_get_usb_device(int js);

@@ -369,7 +369,11 @@ joystick_process(uint8_t gp)
     }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
-        if (joystick_state[gp][js].plat_joystick_nr) {
+        int plat_nr = joystick_state[gp][js].plat_joystick_nr;
+
+        /* A configured host pad that is not open (gone since start, or never
+           there) has no live state to map, so it reads the same as no pad. */
+        if (plat_nr && (plat_nr <= MAX_PLAT_JOYSTICKS) && sdl_joy[plat_nr - 1]) {
             int joystick_nr = joystick_state[gp][js].plat_joystick_nr - 1;
 
             for (int axis_nr = 0; axis_nr < joystick_get_axis_count(joystick_type[gp]); axis_nr++)
@@ -391,7 +395,7 @@ joystick_process(uint8_t gp)
             }
         } else {
             for (int axis_nr = 0; axis_nr < joystick_get_axis_count(joystick_type[gp]); axis_nr++)
-                joystick_state[gp][js].axis[axis_nr] = 0;
+                joystick_state[gp][js].axis[axis_nr] = joystick_get_axis_rest(joystick_type[gp], axis_nr);
 
             for (int button_nr = 0; button_nr < joystick_get_button_count(joystick_type[gp]); button_nr++)
                 joystick_state[gp][js].button[button_nr] = 0;
