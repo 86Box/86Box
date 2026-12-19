@@ -921,7 +921,6 @@ pc_init(int argc, char *argv[])
     int              win_rem_set_w = 0;
     int              win_rem_set_h = 0;
     char             drive = 0;
-    char            *temp2 = NULL;
     char            *what;
     const struct tm *info;
     time_t           now;
@@ -1086,12 +1085,13 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            temp2 = (char *) calloc(2048, 1);
-            if (sscanf(argv[++c], "%c:%2047s", &drive, temp2) != 2) {
+            /* The path is everything after the colon, spaces included. */
+            const char *image = argv[++c];
+            if ((image[0] == '\0') || (image[1] != ':') || (image[2] == '\0')) {
                 fprintf(stderr, "Invalid input format for --image option.\n");
-                free(temp2);
                 goto usage;
             }
+            drive = image[0];
             const char old_drive = drive;
             drive = (char) (drive & 0x1f);
             if (old_drive > 0x40)
@@ -1100,11 +1100,9 @@ usage:
                 drive = 0;
             if (drive >= FDD_NUM)
                 drive = FDD_NUM - 1;
-            fn[(int) drive] = (char *) calloc(2048, 1);
-            strcpy(fn[(int) drive], temp2);
+            free(fn[(int) drive]);
+            fn[(int) drive] = strdup(&image[2]);
             pclog("Drive %c: %s\n", drive + 0x41, fn[(int) drive]);
-            free(temp2);
-            temp2 = NULL;
         } else if (!strcasecmp(argv[c], "--vmname") || !strcasecmp(argv[c], "-V")) {
             if ((c + 1) == argc)
                 goto usage;
