@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:29+0000\n"
+"PO-Revision-Date: 2026-12-19 17:31+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -4600,10 +4600,10 @@ msgid "B4 (sideways)"
 msgstr "B4 (οριζόντια)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (οριζόντια)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Συνεχές χαρτί, 10 x 11 ίντσες"
 
 msgid "Continuous, 15 x 11 inches"
 msgstr ""
