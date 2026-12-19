@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:33+0000\n"
+"PO-Revision-Date: 2026-12-19 17:45+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -843,7 +843,7 @@ msgid "Stereo"
 msgstr "Стерео"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Модуль стереозвуку"
 
 msgid "&Add"
 msgstr "&Додати"
@@ -852,7 +852,7 @@ msgid "Audio file"
 msgstr "Аудіофайл"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Аудіо- та відеофайли"
 
 msgid "Network stream"
 msgstr "Мережевий потік"
@@ -1415,7 +1415,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Міст PC Card:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
@@ -1434,22 +1434,22 @@ msgid "Socket %1: %2"
 msgstr "Слот %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC-картки"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC-картка &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC-картка %1 (%2) %3"
 
 msgid "Interrupt wiring"
 msgstr ""
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQ ISA (ноутбучні)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (плата розширення)"
 
 msgid "Other devices"
 msgstr "Інші пристрої"
@@ -1876,6 +1876,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"Не вдалося створити образ картриджу PD:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
@@ -2566,9 +2568,14 @@ msgstr "Диференційований образ QCOW2 (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Безпечний запис (QCOW2): впорядковує кожну операцію запису на хостовому "
+"диску, але повільніше"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Забезпечує цілісність образу в разі збою або втрати живлення на основній "
+"системі, а також гарантує завершення операцій скидання кешу гостя лише після "
+"того, як дані будуть записані на диск основної системи."
 
 msgid "Large blocks (2 MB)"
 msgstr "Великі блоки (2 МБ)"
@@ -2724,16 +2731,20 @@ msgid "Joystick configuration"
 msgstr "Конфігурація джойстика"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Модель GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Слоти 3 і 4 підключені послідовно за слотами 1 і 2. GamePad-I не може бути "
+"хостом такого контролера."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Налаштування GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"GamePad-I у слоті %1 не може хостувати підключений до нього контролер. "
+"Контролер у слоті %2 буде недоступний."
 
 msgid "Device"
 msgstr "Пристрій"
@@ -2757,13 +2768,13 @@ msgid "Download file"
 msgstr "Скачати файл"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Монітор головного вікна"
 
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Неосновні монітори"
 
 msgid "Open screenshots &folder…"
 msgstr "Відкрийте папку скріншотів…"
@@ -3001,7 +3012,7 @@ msgid "MIDI Input Device"
 msgstr "Пристрій введення MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Емулювати затримку MIDI-кабелю"
 
 msgid "BIOS file"
 msgstr "Файл BIOS"
@@ -3499,58 +3510,58 @@ msgid "EMS 2 Memory Size"
 msgstr "Розмір пам'яті EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Початкова адреса діапазону 1 (в КБ)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Розмір діапазону 1 (в КБ, 0 = немає)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Початкова адреса діапазону 2 (в КБ)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Розмір діапазону 2 (в КБ, 0 = немає)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Швидкий режим EMS (16 біт)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Вимкнено (8 біт)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Увімкнено (16 біт)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Двосторінковий режим"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Початкова адреса основної області пам'яті"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Пам'ять, що використовується для базових 640 КБ"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "До 256 КБ"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "До 512 КБ"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "До 768 КБ"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Основна область пам'яті"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (звичайна)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ, 0 = не заповнювати)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Початок розширеної пам'яті (в КБ)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Розмір розширеної пам'яті (в КБ)"
 
 msgid "EMS transfer width"
 msgstr ""
