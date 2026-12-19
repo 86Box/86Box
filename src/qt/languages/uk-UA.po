@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:45+0000\n"
+"PO-Revision-Date: 2026-12-19 17:49+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -3564,25 +3564,25 @@ msgid "Extended memory size (KB)"
 msgstr "Розмір розширеної пам'яті (в КБ)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Ширина передачі EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Адреса контролюванням плати"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Адреса введення-виведення (перемикачі)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Адреса введення-виведення (новий EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (заводська)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Шина (штекер вибору ПК)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 біт (з підключеним штекером)"
 
 msgid "16-bit (no plug)"
 msgstr ""
