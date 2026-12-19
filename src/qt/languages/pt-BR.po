@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:40+0000\n"
+"PO-Revision-Date: 2026-12-19 16:42+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -2681,7 +2681,7 @@ msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Monitores não primários"
 
 msgid "Open screenshots &folder…"
 msgstr "Ab&rir pasta de capturas de tela…"
@@ -2918,7 +2918,7 @@ msgid "MIDI Input Device"
 msgstr "Dispositivo de entrada MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emular o atraso do cabo MIDI"
 
 msgid "BIOS file"
 msgstr "Arquivo do BIOS"
@@ -3431,7 +3431,7 @@ msgid "EMS Fast Mode (16-bit EMS)"
 msgstr ""
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Desligado (8 bits)"
 
 msgid "On (16-bit)"
 msgstr ""
