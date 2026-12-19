@@ -5533,6 +5533,12 @@ msgstr "Δεν ήταν δυνατή η ανάγνωση του φακέλου �
 msgid "Archives"
 msgstr "Συμπιεσμένα αρχεία"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "Νέα μονάδα flash USB"
 

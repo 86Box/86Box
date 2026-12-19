@@ -5343,6 +5343,12 @@ msgstr "Não foi possível ler a pasta ou o arquivo."
 msgid "Archives"
 msgstr "Arquivos"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "Novo disco flash USB"
 

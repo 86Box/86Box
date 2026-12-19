@@ -5394,6 +5394,12 @@ msgstr "Klasör veya arşiv okunamadı."
 msgid "Archives"
 msgstr "Arşivler"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "Yeni USB bellek"
 

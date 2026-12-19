@@ -5459,6 +5459,12 @@ msgstr "Nie udało się odczytać folderu lub archiwum."
 msgid "Archives"
 msgstr "Pliki archiwum"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "Nowa pamięć flash USB"
 

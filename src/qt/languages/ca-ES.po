@@ -5318,6 +5318,12 @@ msgstr ""
 msgid "Archives"
 msgstr ""
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr ""
 

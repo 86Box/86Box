@@ -11,6 +11,8 @@
 #include <86box/ui.h>
 #include <86box/indicator.h>
 #include <86box/media.h>
+#include <86box/path.h>
+#include <86box/plat.h>
 #include <86box/plat_dir.h>
 #include <86box/thread.h>
 
@@ -94,11 +96,56 @@ plat_dir_free_list(char **names, int count)
     free(names);
 }
 
+int
+path_abs(char *path)
+{
+#ifdef _WIN32
+    return (path[0] != '\0') && ((path[1] == ':') || (path[0] == '\\') || (path[0] == '/'));
+#else
+    return path[0] == '/';
+#endif
+}
+
+/* The only playlist there is. */
+static const char *m3u_path;
+static const char *m3u_text;
+static int         m3u_reads;
+
+FILE *
+plat_fopen(const char *path, const char *mode)
+{
+    CHECK(!locked);
+    m3u_reads++;
+    if ((m3u_path == NULL) || strcmp(path, m3u_path) || strcmp(mode, "rb"))
+        return NULL;
+
+    FILE *fp = tmpfile();
+    CHECK(fp != NULL);
+    fwrite(m3u_text, 1, strlen(m3u_text), fp);
+    rewind(fp);
+    return fp;
+}
+
+/* What the configuration would have for floppy drive 0, as of the last save. */
+static char saved_playlist[MAX_IMAGE_PATH_LEN];
+static int  saved_index;
+
 /* What the next and previous entries of the menu show for floppy drive 0, as of the last notification. */
 static char menu_next[MAX_IMAGE_PATH_LEN];
 static char menu_previous[MAX_IMAGE_PATH_LEN];
+static char menu_source[MAX_IMAGE_PATH_LEN]; /* and the image history */
 
-void config_save(void) { CHECK(!locked); saves++; }
+void
+config_save(void)
+{
+    const int reads = m3u_reads;
+
+    CHECK(!locked);
+    saves++;
+    saved_index = -1;
+    (void) media_get_playlist(MEDIA_FLOPPY, 0, saved_playlist, sizeof(saved_playlist), &saved_index);
+    CHECK(m3u_reads == reads);
+}
 
 void
 ui_notify(int what)
@@ -109,6 +156,7 @@ ui_notify(int what)
     notifies++;
     (void) media_get_adjacent(MEDIA_FLOPPY, 0, 1, menu_next, sizeof(menu_next));
     (void) media_get_adjacent(MEDIA_FLOPPY, 0, -1, menu_previous, sizeof(menu_previous));
+    (void) media_get_source(MEDIA_FLOPPY, 0, menu_source, sizeof(menu_source));
 }
 
 void
@@ -146,7 +194,11 @@ fake_mount(media_kind_t kind, int id, const char *path, int wp, int *left_out)
     if (left_out)
         *left_out = stub_left_out;
     if (stub_result == FAT_IMAGE_OK) {
-        snprintf(f->path, sizeof(f->path), "%s", path);
+        /* Like the real ones. */
+        if (wp && (kind != MEDIA_CDROM) && (kind != MEDIA_CARTRIDGE) && strncmp(path, "wp://", 5))
+            snprintf(f->path, sizeof(f->path), "wp://%s", path);
+        else
+            snprintf(f->path, sizeof(f->path), "%s", path);
         f->wp   = !!wp;
         f->open = stub_opens;
         if (stub_rejects)
@@ -209,6 +261,8 @@ reset(void)
     dir_files     = NULL;
     scans         = 0;
     during_scan   = NULL;
+    m3u_path      = NULL;
+    m3u_reads     = 0;
     memset(ind, 0, sizeof(ind));
     memset(fake, 0, sizeof(fake));
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
@@ -642,6 +696,334 @@ test_series_prefix(void)
     CHECK(adjacent("", "") && (step(1) == MEDIA_ERR_NO_ADJACENT) && (scans == 0));
 }
 
+/* The path of what is in floppy drive 0, and what it was mounted as. */
+static int
+drive_has(const char *path, const char *source)
+{
+    char buf[MAX_IMAGE_PATH_LEN];
+    int  ok = !strcmp(fake[MEDIA_FLOPPY][0].path, path) &&
+        !strcmp(media_get_source(MEDIA_FLOPPY, 0, buf, sizeof(buf)), source);
+
+    if (!ok)
+        fprintf(stderr, "has %s from %s\n", fake[MEDIA_FLOPPY][0].path, buf);
+    return ok;
+}
+
+static void
+playlist(const char *text)
+{
+    reset();
+    dir_files = three_disks;
+    m3u_path  = "dir/set.m3u";
+    m3u_text  = text;
+}
+
+static void
+test_playlist(void)
+{
+    /* d1.img and d2.img are also a numbered set, which must not matter. */
+    playlist("d2.img\nx.img\n/abs/d1.img\n");
+    CHECK(mount("dir/set.m3u") == MEDIA_OK);
+    CHECK((mounts == 1) && !strcmp(last_path, "dir/d2.img"));
+    CHECK(menu_shows("", "dir/x.img") && !strcmp(menu_source, "dir/set.m3u"));
+    CHECK(!strcmp(saved_playlist, "dir/set.m3u") && (saved_index == 0));
+
+    CHECK(step(1) == MEDIA_OK);
+    CHECK(drive_has("dir/x.img", "dir/set.m3u") && menu_shows("dir/d2.img", "/abs/d1.img"));
+    /* Saved by the driver's report, so with the new position. */
+    CHECK((saves == 2) && !strcmp(saved_playlist, "dir/set.m3u") && (saved_index == 1));
+    CHECK(step(1) == MEDIA_OK);
+    CHECK(drive_has("/abs/d1.img", "dir/set.m3u") && menu_shows("dir/x.img", ""));
+    CHECK(step(1) == MEDIA_ERR_NO_ADJACENT);
+
+    /* Read once, and the directory never. */
+    m3u_text = "other.img\n";
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(adjacent("dir/x.img", "") && (m3u_reads == 1) && (scans == 0));
+    m3u_path = NULL;
+    CHECK((step(-1) == MEDIA_OK) && drive_has("dir/x.img", "dir/set.m3u"));
+
+    /* Ejected: nothing in the drive, but the playlist is still there. */
+    CHECK(media_eject(MEDIA_FLOPPY, 0) == MEDIA_OK);
+    CHECK(drive_has("", "") && !strcmp(saved_playlist, "dir/set.m3u") && (saved_index == 1));
+    CHECK((step(-1) == MEDIA_OK) && drive_has("dir/d2.img", "dir/set.m3u"));
+
+    /* Another image takes its place. */
+    CHECK(mount("dir/other.img") == MEDIA_OK);
+    CHECK(drive_has("dir/other.img", "dir/other.img") && adjacent("", "") && !saved_playlist[0] && (saved_index == -1));
+}
+
+static void
+test_playlist_prefix(void)
+{
+    playlist("a.img\nb.img\n");
+    CHECK(mount("wp://dir/set.m3u") == MEDIA_OK);
+    CHECK(drive_has("wp://dir/a.img", "wp://dir/set.m3u") && !strcmp(saved_playlist, "wp://dir/set.m3u"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("wp://dir/b.img", "wp://dir/set.m3u"));
+
+    /* The wp argument ends up in the paths as the drivers do it, so that the history can do without it. */
+    CHECK(media_mount(MEDIA_FLOPPY, 0, "dir/set.m3u", 1, NULL) == MEDIA_OK);
+    CHECK(!strcmp(last_path, "dir/a.img") && last_wp);
+    CHECK(drive_has("wp://dir/a.img", "wp://dir/set.m3u") && !strcmp(saved_playlist, "wp://dir/set.m3u"));
+    CHECK((step(1) == MEDIA_OK) && last_wp && drive_has("wp://dir/b.img", "wp://dir/set.m3u"));
+
+    m3u_path = "dir/SET.M3U";
+    CHECK(media_mount(MEDIA_CDROM, 0, "udf://dir/SET.M3U", 1, NULL) == MEDIA_OK);
+    CHECK(!strcmp(last_path, "udf://dir/a.img"));
+    CHECK((media_step(MEDIA_CDROM, 0, 1, NULL) == MEDIA_OK) && !strcmp(last_path, "udf://dir/b.img"));
+    CHECK(!strcmp(media_get_source(MEDIA_CDROM, 0, last_path, sizeof(last_path)), "udf://dir/SET.M3U"));
+}
+
+static void
+test_playlist_failures(void)
+{
+    media_status_t st = { -1, -1 };
+
+    playlist("a.img\nb.img\n");
+    CHECK(media_mount(MEDIA_FLOPPY, FAKE_NUM, "dir/set.m3u", 0, NULL) == MEDIA_ERR_INVALID);
+    fake[MEDIA_FLOPPY][1].present = 0;
+    CHECK(media_mount(MEDIA_FLOPPY, 1, "dir/set.m3u", 0, NULL) == MEDIA_ERR_NO_DEVICE);
+
+    /* Can't be read, or has nothing in it: nothing happens, to a numbered set and to a playlist. */
+    for (int from_playlist = 0; from_playlist < 2; from_playlist++) {
+        const char *const first  = from_playlist ? "dir/set.m3u" : "dir/d1.img";
+        const char *const second = from_playlist ? "dir/b.img" : "dir/d2.img";
+
+        playlist("a.img\nb.img\nc.img\n");
+        CHECK((mount(first) == MEDIA_OK) && (step(1) == MEDIA_OK) && drive_has(second, first));
+        mounts = ejects = saves = notifies = 0;
+        CHECK(media_mount(MEDIA_FLOPPY, 0, "dir/missing.m3u", 0, &st) == MEDIA_ERR_PLAYLIST);
+        CHECK((st.fat_result == FAT_IMAGE_OK) && (st.left_out == 0));
+        m3u_text = "#EXTM3U\n";
+        CHECK(mount("wp://dir/set.m3u") == MEDIA_ERR_PLAYLIST);
+        CHECK((mounts | ejects | saves | notifies) == 0);
+        CHECK(drive_has(second, first));
+        CHECK(from_playlist ? adjacent("dir/a.img", "dir/c.img") : adjacent("dir/d1.img", "dir/d3.img"));
+        CHECK((step(1) == MEDIA_OK) && drive_has(from_playlist ? "dir/c.img" : "dir/d3.img", first));
+    }
+
+    /* An image of it that doesn't open can be stepped past, the first one too. */
+    playlist("a.img\nb.img\nc.img\n");
+    stub_rejects = 1;
+    CHECK((mount("dir/set.m3u") == MEDIA_ERR_LOAD) && drive_has("", "") && menu_shows("", "dir/b.img"));
+    CHECK((step(1) == MEDIA_ERR_LOAD) && menu_shows("dir/a.img", "dir/c.img") && (saved_index == 1));
+    stub_rejects = 0;
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/c.img", "dir/set.m3u"));
+
+    /* A folder that can't be built leaves the old disk in, and with it the playlist and the source. */
+    playlist("a.img\nb.img\n");
+    CHECK((mount("wp://dir/set.m3u") == MEDIA_OK) && (step(1) == MEDIA_OK));
+    stub_result = FAT_IMAGE_FULL;
+    CHECK(mount("dir/other.img") == MEDIA_ERR_FOLDER);
+    CHECK(drive_has("wp://dir/b.img", "wp://dir/set.m3u") && adjacent("dir/a.img", ""));
+    CHECK(!strcmp(menu_source, "wp://dir/set.m3u"));
+    stub_result = FAT_IMAGE_OK;
+    CHECK((step(-1) == MEDIA_OK) && drive_has("wp://dir/a.img", "wp://dir/set.m3u"));
+
+    /* The same for the source of a numbered set, with a playlist that fails. */
+    playlist("folder1\nfolder2\n");
+    CHECK((mount("dir/d1.img") == MEDIA_OK) && (step(1) == MEDIA_OK));
+    stub_result = FAT_IMAGE_FULL;
+    CHECK(mount("dir/set.m3u") == MEDIA_ERR_FOLDER);
+    CHECK(drive_has("dir/d2.img", "dir/d1.img") && adjacent("dir/d1.img", "dir/d3.img"));
+    media_changed(MEDIA_FLOPPY, 0);
+    CHECK(!saved_playlist[0]);
+}
+
+/* Restores the playlist as when the configuration is loaded, with the image already there. */
+static void
+restore(const char *image, const char *path, int index)
+{
+    playlist("a.img\nb.img\na.img\nc.img\n");
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "%s", image);
+    fake[MEDIA_FLOPPY][0].open = (image[0] != 0);
+    media_set_playlist(MEDIA_FLOPPY, 0, path, index);
+    CHECK((mounts == 0) && (saves == 0) && (notifies == 0));
+}
+
+static void
+test_playlist_config(void)
+{
+    char buf[MAX_IMAGE_PATH_LEN] = "junk";
+    int  index                   = 7;
+
+    CHECK(!media_get_playlist(MEDIA_KIND_MAX, 0, buf, sizeof(buf), &index) && !buf[0] && (index == 7));
+    media_set_playlist(MEDIA_FLOPPY, FAKE_NUM, "dir/set.m3u", 0);
+
+    restore("dir/b.img", "dir/set.m3u", 1);
+    CHECK(drive_has("dir/b.img", "dir/set.m3u") && adjacent("dir/a.img", "dir/a.img"));
+    CHECK(media_get_playlist(MEDIA_FLOPPY, 0, buf, sizeof(buf), &index) && !strcmp(buf, "dir/set.m3u") && (index == 1));
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/a.img", "dir/set.m3u") && (saved_index == 2));
+
+    /* The prefix. */
+    restore("wp://dir/b.img", "wp://dir/set.m3u", 1);
+    CHECK(drive_has("wp://dir/b.img", "wp://dir/set.m3u"));
+    CHECK((step(1) == MEDIA_OK) && !strcmp(last_path, "wp://dir/a.img"));
+
+    /* An image that is in it twice: where the index says. */
+    restore("dir/a.img", "dir/set.m3u", 2);
+    CHECK(adjacent("dir/b.img", "dir/c.img"));
+    /* The image wins over the index, also one that is out of range. */
+    restore("dir/a.img", "dir/set.m3u", 1);
+    CHECK(adjacent("", "dir/b.img"));
+    restore("dir/c.img", "dir/set.m3u", -5);
+    CHECK(adjacent("dir/a.img", ""));
+    /* As the configuration writes it. */
+    restore("dir/sub/../b.img", "dir/set.m3u", 0);
+    CHECK(adjacent("dir/a.img", "dir/a.img"));
+
+    /* Not in it: only the image counts. */
+    restore("dir/d2.img", "dir/set.m3u", 1);
+    CHECK(drive_has("dir/d2.img", "dir/d2.img") && adjacent("dir/d1.img", "dir/d3.img"));
+    CHECK(!media_get_playlist(MEDIA_FLOPPY, 0, buf, sizeof(buf), &index));
+
+    /* Ejected. */
+    restore("", "dir/set.m3u", 1);
+    CHECK(drive_has("", "") && adjacent("dir/a.img", "dir/a.img"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/a.img", "dir/set.m3u"));
+    restore("", "dir/set.m3u", 4);
+    CHECK(adjacent("", "") && !media_get_playlist(MEDIA_FLOPPY, 0, buf, sizeof(buf), &index));
+    restore("", "dir/set.m3u", -1);
+    CHECK(adjacent("", ""));
+
+    /* Can't be read, or isn't one. */
+    restore("dir/d2.img", "dir/missing.m3u", 1);
+    CHECK(drive_has("dir/d2.img", "dir/d2.img") && adjacent("dir/d1.img", "dir/d3.img"));
+    restore("dir/d2.img", "dir/d1.img", 0);
+    CHECK(drive_has("dir/d2.img", "dir/d2.img") && adjacent("dir/d1.img", "dir/d3.img"));
+
+    /* None: forgets the series. */
+    restore("dir/b.img", "dir/set.m3u", 1);
+    media_set_playlist(MEDIA_FLOPPY, 0, NULL, 0);
+    CHECK(adjacent("", "") && drive_has("dir/b.img", "dir/b.img"));
+    restore("dir/b.img", "", 1);
+    CHECK(adjacent("", ""));
+
+    /* The image was replaced by a settings change. */
+    restore("dir/b.img", "dir/set.m3u", 1);
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "dir/d1.img");
+    media_reset_series(MEDIA_FLOPPY, 0);
+    CHECK(!media_get_playlist(MEDIA_FLOPPY, 0, buf, sizeof(buf), &index));
+    CHECK(drive_has("dir/d1.img", "dir/d1.img") && adjacent("", "dir/d2.img"));
+}
+
+/* An image from the command line, over one from the configuration that is from another playlist. */
+static void
+test_prepare(void)
+{
+    char *const path = fake[MEDIA_FLOPPY][0].path;
+
+    CHECK(!media_prepare(MEDIA_FLOPPY, FAKE_NUM, "dir/d1.img", path, MAX_IMAGE_PATH_LEN));
+
+    restore("dir/b.img", "dir/set.m3u", 1);
+    m3u_path = "dir/new.m3u";
+    m3u_text = "x.img\ny.img\n";
+    CHECK(media_prepare(MEDIA_FLOPPY, 0, "wp://dir/new.m3u", path, MAX_IMAGE_PATH_LEN));
+    CHECK((mounts == 0) && (saves == 0) && (notifies == 0));
+    CHECK(drive_has("wp://dir/x.img", "wp://dir/new.m3u") && adjacent("", "dir/y.img"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("wp://dir/y.img", "wp://dir/new.m3u") && (saved_index == 1));
+
+    /* Can't be read: everything stays. */
+    restore("dir/b.img", "dir/set.m3u", 1);
+    CHECK(!media_prepare(MEDIA_FLOPPY, 0, "dir/missing.m3u", path, MAX_IMAGE_PATH_LEN));
+    CHECK(drive_has("dir/b.img", "dir/set.m3u") && adjacent("dir/a.img", "dir/a.img"));
+
+    /* A plain image: the playlist is gone. */
+    CHECK(media_prepare(MEDIA_FLOPPY, 0, "dir/d2.img", path, MAX_IMAGE_PATH_LEN));
+    CHECK(drive_has("dir/d2.img", "dir/d2.img") && adjacent("dir/d1.img", "dir/d3.img"));
+}
+
+static void
+test_source(void)
+{
+    char buf[MAX_IMAGE_PATH_LEN] = "junk";
+
+    CHECK(!media_get_source(MEDIA_KIND_MAX, 0, buf, sizeof(buf))[0]);
+
+    /* The image first mounted, all the way. */
+    reset();
+    dir_files = three_disks;
+    CHECK(drive_has("", ""));
+    CHECK((mount("dir/d2.img") == MEDIA_OK) && !strcmp(menu_source, "dir/d2.img"));
+    CHECK((step(1) == MEDIA_OK) && !strcmp(menu_source, "dir/d2.img") && drive_has("dir/d3.img", "dir/d2.img"));
+    CHECK((step(-1) == MEDIA_OK) && (step(-1) == MEDIA_OK) && drive_has("dir/d1.img", "dir/d2.img"));
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    dir_files = five_disks;
+    media_refresh_series(MEDIA_FLOPPY, 0);
+    CHECK(drive_has("dir/d1.img", "dir/d2.img"));
+    CHECK((media_eject(MEDIA_FLOPPY, 0) == MEDIA_OK) && !menu_source[0] && drive_has("", ""));
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/d2.img", "dir/d2.img"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/d3.img", "dir/d2.img"));
+    stub_rejects = 1;
+    CHECK((step(1) == MEDIA_ERR_LOAD) && drive_has("", ""));
+    stub_rejects = 0;
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/d5.img", "dir/d2.img"));
+    /* Another disk of the set by hand starts over. */
+    CHECK((mount("dir/d4.img") == MEDIA_OK) && drive_has("dir/d4.img", "dir/d4.img"));
+    CHECK((step(1) == MEDIA_OK) && drive_has("dir/d5.img", "dir/d4.img"));
+
+    /* Ejected before the first step: still what was mounted, with the write protection. */
+    CHECK(media_mount(MEDIA_FLOPPY, 0, "dir/d1.img", 1, NULL) == MEDIA_OK);
+    CHECK(drive_has("wp://dir/d1.img", "wp://dir/d1.img"));
+    CHECK((media_eject(MEDIA_FLOPPY, 0) == MEDIA_OK) && (step(1) == MEDIA_OK));
+    CHECK(drive_has("wp://dir/d2.img", "wp://dir/d1.img"));
+
+    /* A failed folder step leaves the old disk in. */
+    stub_result = FAT_IMAGE_FULL;
+    CHECK((step(1) == MEDIA_ERR_FOLDER) && drive_has("wp://dir/d2.img", "wp://dir/d1.img"));
+
+    /* From the configuration: the image, also after the first step. */
+    reset();
+    dir_files = three_disks;
+    snprintf(fake[MEDIA_FLOPPY][0].path, MAX_IMAGE_PATH_LEN, "wp://dir/d2.img");
+    fake[MEDIA_FLOPPY][0].open = 1;
+    CHECK(drive_has("wp://dir/d2.img", "wp://dir/d2.img"));
+    CHECK((step(1) == MEDIA_OK) && !strcmp(menu_source, "wp://dir/d2.img"));
+    CHECK(drive_has("wp://dir/d3.img", "wp://dir/d2.img"));
+    /* No such step, no source. */
+    reset();
+    dir_files = three_disks;
+    CHECK((mount("dir/d3.img") == MEDIA_OK) && (step(1) == MEDIA_ERR_NO_ADJACENT));
+    CHECK(drive_has("dir/d3.img", "dir/d3.img"));
+
+    /* A host drive. */
+    CHECK((mount("ioctl://dir/d1.img") == MEDIA_OK) && drive_has("ioctl://dir/d1.img", "ioctl://dir/d1.img"));
+}
+
+static void
+test_source_reload(void)
+{
+    char buf[MAX_IMAGE_PATH_LEN];
+
+    reset();
+    dir_files = three_disks;
+#define SOURCE() media_get_source(MEDIA_CDROM, 0, buf, sizeof(buf))
+    /* The disc goes back in: still from where it was. */
+    CHECK(media_mount(MEDIA_CDROM, 0, "dir/d1.img", 0, NULL) == MEDIA_OK);
+    CHECK(media_step(MEDIA_CDROM, 0, 1, NULL) == MEDIA_OK);
+    CHECK(media_eject(MEDIA_CDROM, 0) == MEDIA_OK);
+    CHECK(!SOURCE()[0]);
+    CHECK((media_reload(MEDIA_CDROM, 0) == MEDIA_OK) && !strcmp(SOURCE(), "dir/d1.img"));
+
+    /* A mount of something else fails, and the older disc goes back in: it isn't from there. */
+    m3u_path     = "dir/set.m3u";
+    m3u_text     = "x.img\ny.img\n";
+    stub_rejects = 1;
+    snprintf(fake[MEDIA_CDROM][0].prev, MAX_IMAGE_PATH_LEN, "dir/d2.img");
+    CHECK(media_mount(MEDIA_CDROM, 0, "dir/set.m3u", 0, NULL) == MEDIA_ERR_LOAD);
+    stub_rejects = 0;
+    snprintf(fake[MEDIA_CDROM][0].prev, MAX_IMAGE_PATH_LEN, "dir/d2.img");
+    CHECK((media_reload(MEDIA_CDROM, 0) == MEDIA_OK) && !strcmp(SOURCE(), "dir/d2.img"));
+
+    /* A blank disc: the driver puts it in and resets the series. */
+    CHECK(media_mount(MEDIA_CDROM, 0, "dir/set.m3u", 0, NULL) == MEDIA_OK);
+    CHECK(!strcmp(SOURCE(), "dir/set.m3u"));
+    snprintf(fake[MEDIA_CDROM][0].path, MAX_IMAGE_PATH_LEN, "dir/blank.aaruf");
+    media_reset_series(MEDIA_CDROM, 0);
+    CHECK(!strcmp(SOURCE(), "dir/blank.aaruf"));
+#undef SOURCE
+}
+
 int
 main(void)
 {
@@ -659,6 +1041,13 @@ main(void)
     test_series_failed_step();
     test_series_restore();
     test_series_prefix();
+    test_playlist();
+    test_playlist_prefix();
+    test_playlist_failures();
+    test_playlist_config();
+    test_prepare();
+    test_source();
+    test_source_reload();
 
     if (!failed)
         printf("media tests passed\n");

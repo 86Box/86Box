@@ -5465,6 +5465,12 @@ msgstr "De map of het archief kan niet worden gelezen."
 msgid "Archives"
 msgstr "Archieven"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "Nieuwe USB-stick"
 

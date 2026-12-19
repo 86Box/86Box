@@ -3283,6 +3283,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_FLOPPY, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a floppy from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
             else if (ret != MEDIA_OK)
@@ -3305,6 +3307,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_CDROM, id, rest[3], 0, NULL);
             if (ret == MEDIA_OK)
                 respond_ok_time();
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
             else
@@ -3325,6 +3329,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_RDISK, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a removable disk from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_OK)
                 respond_ok_left_out(st.left_out);
             else
@@ -3345,6 +3351,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_MO, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build an M.O. disk from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_OK)
                 respond_ok_left_out(st.left_out);
             else
