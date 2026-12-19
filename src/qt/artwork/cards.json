@@ -1,0 +1,2293 @@
+{
+  "schema_version": 1,
+  "cards": {
+    "3c501": {
+      "manufacturer": "3Com",
+      "year": 1984
+    },
+    "3c503": {
+      "manufacturer": "3Com",
+      "year": 1988
+    },
+    "3c509b": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c509b_onboard": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c529": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c529tp": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c562d_lan": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c589d": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c592": {
+      "manufacturer": "3Com",
+      "year": 1992
+    },
+    "3c597": {
+      "manufacturer": "3Com"
+    },
+    "3c900b": {
+      "manufacturer": "3Com"
+    },
+    "3c905": {
+      "manufacturer": "3Com",
+      "year": 1996
+    },
+    "3c905_onboard": {
+      "manufacturer": "3Com"
+    },
+    "3c905b": {
+      "manufacturer": "3Com",
+      "year": 1997
+    },
+    "3c905b_onboard": {
+      "manufacturer": "3Com",
+      "year": 1997
+    },
+    "8514_isa": {
+      "manufacturer": "IBM",
+      "year": 1987
+    },
+    "8514_mca": {
+      "manufacturer": "IBM",
+      "year": 1987
+    },
+    "Entertainer": {
+      "manufacturer": "The"
+    },
+    "a6pak": {
+      "manufacturer": "AST",
+      "year": 1985
+    },
+    "a6pak286": {
+      "manufacturer": "AST"
+    },
+    "a6pakprem": {
+      "manufacturer": "AST"
+    },
+    "ac97_via": {
+      "manufacturer": "VIA"
+    },
+    "acermagic_s20": {
+      "manufacturer": "Acer"
+    },
+    "acpa_mca": {
+      "manufacturer": "IBM"
+    },
+    "ad1816": {
+      "manufacturer": "Analog Devices"
+    },
+    "adlib": {
+      "manufacturer": "AdLib",
+      "year": 1987
+    },
+    "adlib_mca": {
+      "manufacturer": "AdLib",
+      "year": 1987
+    },
+    "adlibgold": {
+      "manufacturer": "AdLib",
+      "year": 1992
+    },
+    "aha1520a": {
+      "manufacturer": "Adaptec"
+    },
+    "aha154xa": {
+      "manufacturer": "Adaptec"
+    },
+    "aha154xb": {
+      "manufacturer": "Adaptec"
+    },
+    "aha154xc": {
+      "manufacturer": "Adaptec"
+    },
+    "aha154xcf": {
+      "manufacturer": "Adaptec"
+    },
+    "aha154xcp": {
+      "manufacturer": "Adaptec"
+    },
+    "aha1640": {
+      "manufacturer": "Adaptec",
+      "year": 1990
+    },
+    "aha1740": {
+      "manufacturer": "Adaptec",
+      "year": 1990
+    },
+    "aha1740a": {
+      "manufacturer": "Adaptec"
+    },
+    "aha1742a": {
+      "manufacturer": "Adaptec"
+    },
+    "aha1744": {
+      "manufacturer": "Adaptec"
+    },
+    "aha274x": {
+      "manufacturer": "Adaptec"
+    },
+    "aha2940": {
+      "manufacturer": "Adaptec",
+      "year": 1994
+    },
+    "aha2940u": {
+      "manufacturer": "Adaptec",
+      "year": 1996
+    },
+    "aha2940u2": {
+      "manufacturer": "Adaptec"
+    },
+    "aha2944uw": {
+      "manufacturer": "Adaptec"
+    },
+    "aha3950u2": {
+      "manufacturer": "Adaptec"
+    },
+    "aic6360_acer": {
+      "manufacturer": "Acer"
+    },
+    "aic6360_onboard": {
+      "manufacturer": "Adaptec"
+    },
+    "ali5243_agp": {
+      "manufacturer": "ALi"
+    },
+    "ali5247_agp": {
+      "manufacturer": "ALi"
+    },
+    "ali7101_smbus": {
+      "manufacturer": "ALi"
+    },
+    "am53c974": {
+      "manufacturer": "AMD"
+    },
+    "am53c974a": {
+      "manufacturer": "AMD"
+    },
+    "am79c974_scsi": {
+      "manufacturer": "AMD"
+    },
+    "as99127f_rev2": {
+      "manufacturer": "ASUS"
+    },
+    "as99137f": {
+      "manufacturer": "ASUS"
+    },
+    "ati18800": {
+      "manufacturer": "ATI"
+    },
+    "ati18800v": {
+      "manufacturer": "ATI"
+    },
+    "ati18800w": {
+      "manufacturer": "ATI",
+      "year": 1988
+    },
+    "ati28800_5": {
+      "manufacturer": "ATI"
+    },
+    "ati28800_wonder1024d_xl_plus": {
+      "manufacturer": "ATI"
+    },
+    "ati28800k": {
+      "manufacturer": "ATI"
+    },
+    "ati28800k_spc4620p": {
+      "manufacturer": "ATI"
+    },
+    "ati28800k_spc6033p": {
+      "manufacturer": "ATI"
+    },
+    "ati28800w": {
+      "manufacturer": "ATI"
+    },
+    "ati_aiw128_pci": {
+      "manufacturer": "ATI"
+    },
+    "ati_rage128_maxx": {
+      "manufacturer": "ATI"
+    },
+    "ati_rage128_pro": {
+      "manufacturer": "ATI",
+      "year": 1999
+    },
+    "ati_xpert128_pci": {
+      "manufacturer": "ATI",
+      "year": 1998
+    },
+    "ava1505": {
+      "manufacturer": "Adaptec"
+    },
+    "ava1505a": {
+      "manufacturer": "Adaptec"
+    },
+    "azt1605": {
+      "manufacturer": "Aztech"
+    },
+    "azt2316a": {
+      "manufacturer": "Aztech"
+    },
+    "azt2316r": {
+      "manufacturer": "Aztech"
+    },
+    "azt2320": {
+      "manufacturer": "HP"
+    },
+    "aztpr16": {
+      "manufacturer": "Aztech"
+    },
+    "b215": {
+      "manufacturer": "Magitronic"
+    },
+    "bochs_svga": {
+      "manufacturer": "Bochs"
+    },
+    "brat": {
+      "manufacturer": "Boca Research"
+    },
+    "brxt": {
+      "manufacturer": "Boca Research"
+    },
+    "bt445c": {
+      "manufacturer": "BusLogic"
+    },
+    "bt445s": {
+      "manufacturer": "BusLogic"
+    },
+    "bt542b": {
+      "manufacturer": "BusLogic"
+    },
+    "bt542bh": {
+      "manufacturer": "BusLogic"
+    },
+    "bt545c": {
+      "manufacturer": "BusLogic"
+    },
+    "bt545s": {
+      "manufacturer": "BusLogic"
+    },
+    "bt640a": {
+      "manufacturer": "BusLogic"
+    },
+    "bt958d": {
+      "manufacturer": "BusLogic"
+    },
+    "cga": {
+      "manufacturer": "IBM",
+      "year": 1981
+    },
+    "cga_pravetz": {
+      "manufacturer": "Pravetz"
+    },
+    "chipchat_16_mca": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "chips_69000": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_69000_onboard": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_82c450": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_82c451": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_82c451_pc5086": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_82c452": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "chips_82c452_pc5286": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "cl_gd5401_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5402_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5402_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5402_onboard_commodore": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5420_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5420_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5422_migrated_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5424_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5424_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5426_migrated_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5426_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5426_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_migrated_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_onboard_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_vlb_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_vlb_onboard_pb450": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5428_vlb_onboard_tandy": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5429_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5429_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5430_migrated_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5430_onboard_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5430_onboard_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5430_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5434_migrated_isa": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5434_onboard_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5434_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5434_vlb": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5436_onboard_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5436_onboard_pci_ics": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5436_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5440_onboard_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5440_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5446_migrated_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cl_gd5480_pci": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "cmi8338": {
+      "manufacturer": "C-Media"
+    },
+    "cmi8338_onboard": {
+      "manufacturer": "C-Media"
+    },
+    "cmi8738": {
+      "manufacturer": "C-Media"
+    },
+    "cmi8738_6ch_onboard": {
+      "manufacturer": "C-Media"
+    },
+    "cmi8738_onboard": {
+      "manufacturer": "C-Media"
+    },
+    "cms": {
+      "manufacturer": "Creative",
+      "year": 1987
+    },
+    "compaq_cga": {
+      "manufacturer": "Compaq"
+    },
+    "compaq_cga_2": {
+      "manufacturer": "Compaq"
+    },
+    "compaq_ega": {
+      "manufacturer": "Compaq"
+    },
+    "compaq_qvision_1024e": {
+      "manufacturer": "Compaq"
+    },
+    "compaq_qvision_1024i": {
+      "manufacturer": "Compaq"
+    },
+    "compaticard_i": {
+      "manufacturer": "Micro"
+    },
+    "compaticard_ii": {
+      "manufacturer": "Micro"
+    },
+    "compaticard_iv": {
+      "manufacturer": "Micro"
+    },
+    "creative_ct6240": {
+      "manufacturer": "Creative"
+    },
+    "cs4232": {
+      "manufacturer": "Crystal"
+    },
+    "cs4232_onboard": {
+      "manufacturer": "Crystal"
+    },
+    "cs4235": {
+      "manufacturer": "Crystal"
+    },
+    "cs4235_onboard": {
+      "manufacturer": "Crystal"
+    },
+    "cs4236_onboard": {
+      "manufacturer": "Crystal"
+    },
+    "cs4236b": {
+      "manufacturer": "Crystal"
+    },
+    "cs4237b": {
+      "manufacturer": "Crystal"
+    },
+    "cs4238b": {
+      "manufacturer": "Crystal"
+    },
+    "csm": {
+      "manufacturer": "Covox"
+    },
+    "ct5880": {
+      "manufacturer": "Creative"
+    },
+    "ct5880_onboard": {
+      "manufacturer": "Creative"
+    },
+    "dc390": {
+      "manufacturer": "Tekram",
+      "year": 1996
+    },
+    "de202": {
+      "manufacturer": "DEC"
+    },
+    "de220p": {
+      "manufacturer": "D-Link"
+    },
+    "dec21150": {
+      "manufacturer": "DEC"
+    },
+    "dec21152": {
+      "manufacturer": "DEC"
+    },
+    "dec_21040_tulip": {
+      "manufacturer": "DEC"
+    },
+    "dec_21140_tulip_migrate": {
+      "manufacturer": "DEC"
+    },
+    "dec_21143_tulip": {
+      "manufacturer": "DEC"
+    },
+    "dp83815": {
+      "manufacturer": "National Semiconductor"
+    },
+    "dp83815_onboard": {
+      "manufacturer": "National Semiconductor"
+    },
+    "dtk_pii151b": {
+      "manufacturer": "DTK"
+    },
+    "dtk_pii158b": {
+      "manufacturer": "DTK"
+    },
+    "ega": {
+      "manufacturer": "IBM",
+      "year": 1984
+    },
+    "egawonder800p": {
+      "manufacturer": "ATI",
+      "year": 1987
+    },
+    "ems5150": {
+      "manufacturer": "Micro"
+    },
+    "es1370": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "es1371": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "es1371_onboard": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "es1373": {
+      "manufacturer": "Creative",
+      "year": 1998
+    },
+    "es1373_onboard": {
+      "manufacturer": "Creative",
+      "year": 1998
+    },
+    "esdi_at": {
+      "manufacturer": "WD1007V-SE1"
+    },
+    "esdi_integrated_mca": {
+      "manufacturer": "IBM",
+      "year": 1983
+    },
+    "esdi_mca": {
+      "manufacturer": "IBM",
+      "year": 1983
+    },
+    "esdi_upgrade_mca": {
+      "manufacturer": "IBM"
+    },
+    "ess_es1488": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1688": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1688_compaq": {
+      "manufacturer": "Compaq",
+      "year": 1995
+    },
+    "ess_es1788": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1868": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1869": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1869_onboard": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1887": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1888": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es1888_compaq": {
+      "manufacturer": "Compaq",
+      "year": 1995
+    },
+    "ess_es488": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_es688": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_ess0100_pnp": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_ess0102_pnp": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_ess0968_pnp": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_ess0968_pnp_es688": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "ess_solo1": {
+      "manufacturer": "ESS"
+    },
+    "ess_solo1_onboard": {
+      "manufacturer": "ESS"
+    },
+    "et2000": {
+      "manufacturer": "Tseng Labs"
+    },
+    "et3000ax": {
+      "manufacturer": "Tseng Labs"
+    },
+    "et4000ax": {
+      "manufacturer": "Tseng Labs",
+      "year": 1989
+    },
+    "et4000mca": {
+      "manufacturer": "Tseng Labs",
+      "year": 1989
+    },
+    "et4000w32": {
+      "manufacturer": "Tseng Labs",
+      "year": 1992
+    },
+    "et4000w32_onboard": {
+      "manufacturer": "Tseng Labs",
+      "year": 1992
+    },
+    "et4000w32_vlb": {
+      "manufacturer": "Tseng Labs",
+      "year": 1992
+    },
+    "et4000w32i": {
+      "manufacturer": "Tseng Labs",
+      "year": 1993
+    },
+    "et4000w32i_vlb": {
+      "manufacturer": "Tseng Labs",
+      "year": 1993
+    },
+    "et4000w32p_migrated_pci": {
+      "manufacturer": "Tseng Labs",
+      "year": 1994
+    },
+    "et4000w32p_migrated_vlb": {
+      "manufacturer": "Tseng Labs",
+      "year": 1994
+    },
+    "ethernextmc": {
+      "manufacturer": "NetWorth"
+    },
+    "ev158a": {
+      "manufacturer": "Everex"
+    },
+    "ev159": {
+      "manufacturer": "Everex"
+    },
+    "ev165a": {
+      "manufacturer": "Everex"
+    },
+    "ev170": {
+      "manufacturer": "Everex"
+    },
+    "ev178": {
+      "manufacturer": "Everex"
+    },
+    "fdc_at_compaq": {
+      "manufacturer": "Compaq"
+    },
+    "fdc_at_winbond": {
+      "manufacturer": "Winbond"
+    },
+    "fdc_qd6500a": {
+      "manufacturer": "QDI"
+    },
+    "fdc_xt_umc_um8398": {
+      "manufacturer": "UMC"
+    },
+    "g2_gc205": {
+      "manufacturer": "G-2"
+    },
+    "genius": {
+      "manufacturer": "Genius"
+    },
+    "gl518sm_2c": {
+      "manufacturer": "Genesys"
+    },
+    "gl518sm_2d": {
+      "manufacturer": "Genesys"
+    },
+    "gl520sm_2c": {
+      "manufacturer": "Genesys"
+    },
+    "gl520sm_2d": {
+      "manufacturer": "Genesys"
+    },
+    "gus": {
+      "manufacturer": "Gravis",
+      "year": 1992
+    },
+    "gusace": {
+      "manufacturer": "Gravis"
+    },
+    "gusextreme": {
+      "manufacturer": "Gravis",
+      "year": 1996
+    },
+    "gusmax": {
+      "manufacturer": "Gravis",
+      "year": 1994
+    },
+    "guspnp": {
+      "manufacturer": "Gravis",
+      "year": 1995
+    },
+    "guspnp_compaq": {
+      "manufacturer": "Compaq"
+    },
+    "guspnp_new": {
+      "manufacturer": "Gravis",
+      "year": 1995
+    },
+    "guspnp_nocd": {
+      "manufacturer": "Gravis",
+      "year": 1995
+    },
+    "gusv34": {
+      "manufacturer": "Gravis",
+      "year": 1992
+    },
+    "gusv37": {
+      "manufacturer": "Gravis",
+      "year": 1992
+    },
+    "gusvipermax": {
+      "manufacturer": "Synergy"
+    },
+    "hercules": {
+      "manufacturer": "Hercules"
+    },
+    "hercules_gb1024": {
+      "manufacturer": "Hercules"
+    },
+    "hercules_plus": {
+      "manufacturer": "Hercules",
+      "year": 1986
+    },
+    "hitachi_cdrom_mca": {
+      "manufacturer": "Hitachi"
+    },
+    "hitachi_ifi4a": {
+      "manufacturer": "Hitachi"
+    },
+    "ht216": {
+      "manufacturer": "Video 7"
+    },
+    "ht216_32": {
+      "manufacturer": "Video 7"
+    },
+    "ht216_32_pb410a": {
+      "manufacturer": "Video 7"
+    },
+    "i440bx_agp": {
+      "manufacturer": "Intel"
+    },
+    "i440gx_agp": {
+      "manufacturer": "Intel"
+    },
+    "i440lx_agp": {
+      "manufacturer": "Intel"
+    },
+    "i82557": {
+      "manufacturer": "Intel",
+      "year": 1996
+    },
+    "i82557b_onboard": {
+      "manufacturer": "Intel"
+    },
+    "i82558": {
+      "manufacturer": "Intel",
+      "year": 1997
+    },
+    "i82558b_onboard": {
+      "manufacturer": "Intel"
+    },
+    "i82559c_onboard": {
+      "manufacturer": "Intel"
+    },
+    "i82559er_onboard": {
+      "manufacturer": "Intel"
+    },
+    "iabclock": {
+      "manufacturer": "Intel",
+      "year": 1985
+    },
+    "ibm1mbsvga": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "ibm3270pc_vid": {
+      "manufacturer": "IBM"
+    },
+    "ibm5140_lcd": {
+      "manufacturer": "IBM"
+    },
+    "ibm_5161": {
+      "manufacturer": "IBM",
+      "year": 1983
+    },
+    "ibm_at_serial_16450": {
+      "manufacturer": "IBM"
+    },
+    "ibm_ethernet_92f0046": {
+      "manufacturer": "IBM"
+    },
+    "ibm_ethernet_efd5": {
+      "manufacturer": "IBM"
+    },
+    "ibm_ethernet_efe5": {
+      "manufacturer": "IBM"
+    },
+    "ibm_lana": {
+      "manufacturer": "IBM"
+    },
+    "ibm_pc_serial_8250": {
+      "manufacturer": "IBM"
+    },
+    "ibm_plasma_vga": {
+      "manufacturer": "IBM"
+    },
+    "ibm_ps1_2121": {
+      "manufacturer": "IBM"
+    },
+    "ibm_speech": {
+      "manufacturer": "IBM"
+    },
+    "ibm_xma_isa_2mb": {
+      "manufacturer": "IBM"
+    },
+    "ibm_xma_mca_2mb": {
+      "manufacturer": "IBM"
+    },
+    "ibm_xma_mca_8mb_f7f7": {
+      "manufacturer": "IBM"
+    },
+    "ibm_xma_mca_8mb_f7fe": {
+      "manufacturer": "IBM"
+    },
+    "ibmat": {
+      "manufacturer": "IBM"
+    },
+    "ibmat_128k": {
+      "manufacturer": "IBM"
+    },
+    "ibmat_2mb": {
+      "manufacturer": "IBM"
+    },
+    "ibmat_512k": {
+      "manufacturer": "IBM"
+    },
+    "ibmat_640k": {
+      "manufacturer": "IBM"
+    },
+    "ibmxt": {
+      "manufacturer": "IBM"
+    },
+    "ibmxt_32k": {
+      "manufacturer": "IBM"
+    },
+    "ibmxt_64k": {
+      "manufacturer": "IBM"
+    },
+    "ide_cmd640_pci": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_pci_legacy_only": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_pci_single_channel": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_pci_single_channel_legacy_only": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_pci_single_channel_sec": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_vlb": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd640_vlb_178": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd646": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd646_legacy_only": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd646_single_channel": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd646_ter_qua": {
+      "manufacturer": "CMD"
+    },
+    "ide_cmd648_ter_qua": {
+      "manufacturer": "CMD",
+      "year": 1999
+    },
+    "ide_cmd648_ter_qua_onboard": {
+      "manufacturer": "CMD",
+      "year": 1999
+    },
+    "ide_cmd649_ter_qua": {
+      "manufacturer": "CMD"
+    },
+    "ide_hpt366_ter_qua_onboard": {
+      "manufacturer": "HighPoint"
+    },
+    "ide_hpt370_ter_qua_onboard": {
+      "manufacturer": "HighPoint"
+    },
+    "ide_opti611_vlb": {
+      "manufacturer": "OPTi"
+    },
+    "ide_pc87410": {
+      "manufacturer": "National Semiconductor"
+    },
+    "ide_qd6500_vlb": {
+      "manufacturer": "QDI"
+    },
+    "ide_rz1000_pci": {
+      "manufacturer": "PC"
+    },
+    "ide_rz1000_pci_single_channel": {
+      "manufacturer": "PC"
+    },
+    "ide_rz1001_pci": {
+      "manufacturer": "PC"
+    },
+    "ide_w83769f_pci": {
+      "manufacturer": "Winbond"
+    },
+    "ide_w83769f_pci_34": {
+      "manufacturer": "Winbond"
+    },
+    "ide_w83769f_pci_single_channel": {
+      "manufacturer": "Winbond"
+    },
+    "ide_w83769f_vlb": {
+      "manufacturer": "Winbond"
+    },
+    "ide_w83769f_vlb_34": {
+      "manufacturer": "Winbond"
+    },
+    "if386jega": {
+      "manufacturer": "JEGA"
+    },
+    "im1024": {
+      "manufacturer": "ImageManager"
+    },
+    "inboard386_at": {
+      "manufacturer": "Intel",
+      "year": 1987
+    },
+    "inboard386_xt": {
+      "manufacturer": "Intel",
+      "year": 1987
+    },
+    "incolor": {
+      "manufacturer": "Hercules",
+      "year": 1987
+    },
+    "inmos_xga_isa": {
+      "manufacturer": "IBM"
+    },
+    "iskra_ega": {
+      "manufacturer": "Iskra"
+    },
+    "isp1020a": {
+      "manufacturer": "QLogic"
+    },
+    "japanesesvga": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "jazz16": {
+      "manufacturer": "Media Vision"
+    },
+    "jega": {
+      "manufacturer": "JEGA"
+    },
+    "jvga": {
+      "manufacturer": "OKI"
+    },
+    "kbc_3270pc": {
+      "manufacturer": "IBM"
+    },
+    "kbc_xt_jukost": {
+      "manufacturer": "Juko"
+    },
+    "lance_am7990": {
+      "manufacturer": "AMD"
+    },
+    "lance_vaxmate": {
+      "manufacturer": "AMD"
+    },
+    "lba_enhancer": {
+      "manufacturer": "Vision"
+    },
+    "lba_enhancer_siig": {
+      "manufacturer": "SIIG"
+    },
+    "lcs6821n": {
+      "manufacturer": "Longshine"
+    },
+    "lm75_1_4a": {
+      "manufacturer": "National Semiconductor"
+    },
+    "lm75_w83781d": {
+      "manufacturer": "Winbond"
+    },
+    "lm77_0_48": {
+      "manufacturer": "National Semiconductor"
+    },
+    "lm78": {
+      "manufacturer": "National Semiconductor"
+    },
+    "lm78_al440lx": {
+      "manufacturer": "National Semiconductor"
+    },
+    "logibus": {
+      "manufacturer": "Logitech"
+    },
+    "logibus_onboard": {
+      "manufacturer": "Logitech"
+    },
+    "lotechems": {
+      "manufacturer": "Lo-tech"
+    },
+    "ls2000": {
+      "manufacturer": "Corel"
+    },
+    "mach32_eisa": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach32_isa": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach32_mca": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach32_pci": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach32_pci_onboard": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach32_vlb": {
+      "manufacturer": "ATI",
+      "year": 1992
+    },
+    "mach64_rage": {
+      "manufacturer": "ATI",
+      "year": 1995
+    },
+    "mach64_rage2": {
+      "manufacturer": "ATI",
+      "year": 1996
+    },
+    "mach64_rage2_onboard": {
+      "manufacturer": "ATI",
+      "year": 1996
+    },
+    "mach64_rage2c": {
+      "manufacturer": "ATI"
+    },
+    "mach64_rage2c_agp": {
+      "manufacturer": "ATI"
+    },
+    "mach64_rage2c_agp_onboard": {
+      "manufacturer": "ATI"
+    },
+    "mach64_rage2p": {
+      "manufacturer": "ATI",
+      "year": 1996
+    },
+    "mach64_rage2p_onboard": {
+      "manufacturer": "ATI",
+      "year": 1996
+    },
+    "mach64_rage_onboard": {
+      "manufacturer": "ATI",
+      "year": 1995
+    },
+    "mach64_ragelt_agp": {
+      "manufacturer": "ATI"
+    },
+    "mach64_ragepro": {
+      "manufacturer": "ATI",
+      "year": 1997
+    },
+    "mach64_ragepro_gd_onboard": {
+      "manufacturer": "ATI",
+      "year": 1997
+    },
+    "mach64_ragepro_onboard": {
+      "manufacturer": "ATI",
+      "year": 1997
+    },
+    "mach64_ragepro_pci": {
+      "manufacturer": "ATI",
+      "year": 1997
+    },
+    "mach64_ragepro_v70ma": {
+      "manufacturer": "Acer",
+      "year": 1997
+    },
+    "mach64_ragexl_pci": {
+      "manufacturer": "ATI"
+    },
+    "mach64ct": {
+      "manufacturer": "ATI"
+    },
+    "mach64ct_onboard": {
+      "manufacturer": "ATI"
+    },
+    "mach64gx_isa": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64gx_pci": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64gx_pci_onboard": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64gx_vlb": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64gx_vlb_onboard": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64gx_xpression_vlb": {
+      "manufacturer": "ATI",
+      "year": 1994
+    },
+    "mach64vt": {
+      "manufacturer": "ATI",
+      "year": 1995
+    },
+    "mach64vt2": {
+      "manufacturer": "ATI",
+      "year": 1995
+    },
+    "mach64vt3_onboard": {
+      "manufacturer": "ATI",
+      "year": 1995
+    },
+    "mach8_vga_isa": {
+      "manufacturer": "ATI",
+      "year": 1991
+    },
+    "maynard_wd33c93": {
+      "manufacturer": "Maynard"
+    },
+    "mcd": {
+      "manufacturer": "Mitsumi"
+    },
+    "mda": {
+      "manufacturer": "IBM",
+      "year": 1981
+    },
+    "mga_impression_plus_isa": {
+      "manufacturer": "Matrox"
+    },
+    "mga_impression_plus_pci": {
+      "manufacturer": "Matrox"
+    },
+    "mga_impression_plus_vlb": {
+      "manufacturer": "Matrox"
+    },
+    "millennium": {
+      "manufacturer": "Matrox",
+      "year": 1995
+    },
+    "millennium_ii": {
+      "manufacturer": "Matrox",
+      "year": 1997
+    },
+    "millennium_ii_agp": {
+      "manufacturer": "Matrox",
+      "year": 1997
+    },
+    "mirosound_pcm10": {
+      "manufacturer": "miroSOUND"
+    },
+    "mkecd": {
+      "manufacturer": "Creative"
+    },
+    "mkecd_normal": {
+      "manufacturer": "Panasonic"
+    },
+    "mmb": {
+      "manufacturer": "Mindscape"
+    },
+    "monster_fdc": {
+      "manufacturer": "Monster"
+    },
+    "mouse_upc": {
+      "manufacturer": "IBM"
+    },
+    "mouse_upc_standalone": {
+      "manufacturer": "IBM"
+    },
+    "mozart": {
+      "manufacturer": "Oak"
+    },
+    "mplus2": {
+      "manufacturer": "AST"
+    },
+    "mpu401": {
+      "manufacturer": "Roland",
+      "year": 1984
+    },
+    "mpu401_mca": {
+      "manufacturer": "Roland"
+    },
+    "msbus": {
+      "manufacturer": "Microsoft"
+    },
+    "msramcard": {
+      "manufacturer": "Microsoft"
+    },
+    "mssystemcard": {
+      "manufacturer": "Microsoft"
+    },
+    "mystique": {
+      "manufacturer": "Matrox",
+      "year": 1996
+    },
+    "mystique_220": {
+      "manufacturer": "Matrox",
+      "year": 1997
+    },
+    "ncr53c810": {
+      "manufacturer": "NCR / Symbios",
+      "year": 1994
+    },
+    "ncr53c810_onboard": {
+      "manufacturer": "NCR / Symbios",
+      "year": 1994
+    },
+    "ncr53c815": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncr53c820": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncr53c825a": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncr53c860": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncr53c875": {
+      "manufacturer": "NCR / Symbios",
+      "year": 1996
+    },
+    "ncr53c875_onboard": {
+      "manufacturer": "NCR / Symbios",
+      "year": 1996
+    },
+    "ncr53c895": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncr53c90a": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ncraudio": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "ne1k": {
+      "manufacturer": "Novell",
+      "year": 1987
+    },
+    "ne2k": {
+      "manufacturer": "Novell",
+      "year": 1988
+    },
+    "ne2k8": {
+      "manufacturer": "Novell",
+      "year": 1988
+    },
+    "ne2kpci": {
+      "manufacturer": "Realtek"
+    },
+    "ne2kpnp": {
+      "manufacturer": "Realtek"
+    },
+    "nec_pk_ug_x006": {
+      "manufacturer": "NEC"
+    },
+    "nga": {
+      "manufacturer": "NCR / Symbios"
+    },
+    "novell_ne1k": {
+      "manufacturer": "Novell",
+      "year": 1987
+    },
+    "novell_ne2100": {
+      "manufacturer": "Novell"
+    },
+    "novell_ne2k": {
+      "manufacturer": "Novell",
+      "year": 1988
+    },
+    "novellkeycard": {
+      "manufacturer": "Novell"
+    },
+    "ogc": {
+      "manufacturer": "Olivetti"
+    },
+    "ogc_m24": {
+      "manufacturer": "Olivetti"
+    },
+    "opl2board_device": {
+      "manufacturer": "OPL2Board"
+    },
+    "opti_82c930": {
+      "manufacturer": "OPTi"
+    },
+    "opti_82c931": {
+      "manufacturer": "OPTi"
+    },
+    "oti037_pbl300sx": {
+      "manufacturer": "Oak"
+    },
+    "oti037c": {
+      "manufacturer": "Oak"
+    },
+    "oti067": {
+      "manufacturer": "Oak",
+      "year": 1991
+    },
+    "oti067_ama932j": {
+      "manufacturer": "Oak",
+      "year": 1991
+    },
+    "oti067_m300": {
+      "manufacturer": "Oak",
+      "year": 1991
+    },
+    "oti077": {
+      "manufacturer": "Oak",
+      "year": 1992
+    },
+    "oti077_acer100t": {
+      "manufacturer": "Acer",
+      "year": 1992
+    },
+    "oti077_pb400": {
+      "manufacturer": "Oak",
+      "year": 1992
+    },
+    "oti077_pcs44c": {
+      "manufacturer": "Oak",
+      "year": 1992
+    },
+    "p5pak": {
+      "manufacturer": "Paradise"
+    },
+    "papilio_pci": {
+      "manufacturer": "Weitek"
+    },
+    "pas": {
+      "manufacturer": "Media Vision",
+      "year": 1991
+    },
+    "pas16": {
+      "manufacturer": "Media Vision",
+      "year": 1992
+    },
+    "pas16d": {
+      "manufacturer": "Media Vision"
+    },
+    "pasplus": {
+      "manufacturer": "Media Vision",
+      "year": 1992
+    },
+    "pc98_gd5430_onboard": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "pcnetfast": {
+      "manufacturer": "AMD"
+    },
+    "pcnetfast_971": {
+      "manufacturer": "AMD"
+    },
+    "pcnetfast_975": {
+      "manufacturer": "AMD"
+    },
+    "pcnetfast_onboard": {
+      "manufacturer": "AMD"
+    },
+    "pcnetfastplus": {
+      "manufacturer": "AMD"
+    },
+    "pcnetisa": {
+      "manufacturer": "AMD"
+    },
+    "pcnetisa2": {
+      "manufacturer": "AMD"
+    },
+    "pcnetisaplus": {
+      "manufacturer": "AMD"
+    },
+    "pcnetpci": {
+      "manufacturer": "AMD",
+      "year": 1994
+    },
+    "pcnetpci_970": {
+      "manufacturer": "AMD",
+      "year": 1994
+    },
+    "pcnetpci_onboard": {
+      "manufacturer": "AMD",
+      "year": 1994
+    },
+    "pcnetracal": {
+      "manufacturer": "Racal"
+    },
+    "pcnetscsi": {
+      "manufacturer": "AMD"
+    },
+    "pcnetvlb": {
+      "manufacturer": "AMD"
+    },
+    "pdc20262": {
+      "manufacturer": "Promise",
+      "year": 1999
+    },
+    "pdc20269": {
+      "manufacturer": "Promise"
+    },
+    "pgc": {
+      "manufacturer": "IBM",
+      "year": 1984
+    },
+    "philips_cm153": {
+      "manufacturer": "Philips"
+    },
+    "philips_cm250": {
+      "manufacturer": "Philips"
+    },
+    "pii147": {
+      "manufacturer": "DTK"
+    },
+    "plantronics": {
+      "manufacturer": "Plantronics",
+      "year": 1982
+    },
+    "powervr_pcx": {
+      "manufacturer": "PowerVR"
+    },
+    "productiva_g100": {
+      "manufacturer": "Matrox"
+    },
+    "ps1_hdc": {
+      "manufacturer": "IBM"
+    },
+    "ps1vga": {
+      "manufacturer": "IBM"
+    },
+    "ps1vga_mca": {
+      "manufacturer": "IBM"
+    },
+    "ps55da2": {
+      "manufacturer": "IBM"
+    },
+    "ps55db2": {
+      "manufacturer": "IBM"
+    },
+    "pssj_isa": {
+      "manufacturer": "Tandy"
+    },
+    "pvga1a": {
+      "manufacturer": "Paradise",
+      "year": 1988
+    },
+    "px_s3_805_onboard_vlb": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "px_trio32_onboard_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "px_trio32_onboard_vlb": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "pxl_380": {
+      "manufacturer": "PXL-380"
+    },
+    "qla1040b": {
+      "manufacturer": "QLogic"
+    },
+    "qla1080": {
+      "manufacturer": "QLogic"
+    },
+    "qla12160a": {
+      "manufacturer": "QLogic"
+    },
+    "qla1240": {
+      "manufacturer": "QLogic"
+    },
+    "qla1280": {
+      "manufacturer": "QLogic"
+    },
+    "quadcolor": {
+      "manufacturer": "Quadram"
+    },
+    "quadmeg_psq_4mb_76da": {
+      "manufacturer": "Quadram"
+    },
+    "quadmeg_psq_4mb_76de": {
+      "manufacturer": "Quadram"
+    },
+    "radius_mc": {
+      "manufacturer": "Video 7"
+    },
+    "rampage": {
+      "manufacturer": "AST"
+    },
+    "rampageat": {
+      "manufacturer": "AST"
+    },
+    "rampagev1": {
+      "manufacturer": "AST"
+    },
+    "replymcasvga": {
+      "manufacturer": "Cirrus Logic"
+    },
+    "rp5c01a_zenith_rtc": {
+      "manufacturer": "Zenith"
+    },
+    "rt1000b": {
+      "manufacturer": "Rancho"
+    },
+    "rt1000mc": {
+      "manufacturer": "Rancho"
+    },
+    "rtc58167_ps2_rtc": {
+      "manufacturer": "IBM"
+    },
+    "rtg3105": {
+      "manufacturer": "Realtek"
+    },
+    "rtg3106": {
+      "manufacturer": "Realtek"
+    },
+    "rtl8139c+": {
+      "manufacturer": "Realtek"
+    },
+    "rtl8139c+_onboard": {
+      "manufacturer": "Realtek"
+    },
+    "s3_86c801_isa": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_86c805_isa": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_86c805_vlb": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_86c911_isa": {
+      "manufacturer": "S3",
+      "year": 1991
+    },
+    "s3_86c924_isa": {
+      "manufacturer": "S3"
+    },
+    "s3_86c928_isa": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_86c928_pci": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_86c928_vlb": {
+      "manufacturer": "S3",
+      "year": 1992
+    },
+    "s3_trio32_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_trio32_vlb": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_trio64_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_trio64_vlb": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_trio64v2dx_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "s3_trio64vplus_pci": {
+      "manufacturer": "S3"
+    },
+    "s3_trio64vplus_vlb": {
+      "manufacturer": "S3"
+    },
+    "s3_vision864_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_vision864_vlb": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_vision868_pci": {
+      "manufacturer": "S3",
+      "year": 1995
+    },
+    "s3_vision964_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_vision964_vlb": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "s3_vision968_pci": {
+      "manufacturer": "S3",
+      "year": 1995
+    },
+    "s3_vision968_vlb": {
+      "manufacturer": "S3",
+      "year": 1995
+    },
+    "saaym": {
+      "manufacturer": "TexElec"
+    },
+    "savage4_agp": {
+      "manufacturer": "S3",
+      "year": 1999
+    },
+    "savage4_pci": {
+      "manufacturer": "S3",
+      "year": 1999
+    },
+    "sb": {
+      "manufacturer": "Creative"
+    },
+    "sb1.5": {
+      "manufacturer": "Creative",
+      "year": 1990
+    },
+    "sb16": {
+      "manufacturer": "Creative",
+      "year": 1992
+    },
+    "sb16_compat": {
+      "manufacturer": "Creative",
+      "year": 1992
+    },
+    "sb16_pnp": {
+      "manufacturer": "Creative",
+      "year": 1995
+    },
+    "sb16_pnp_ide": {
+      "manufacturer": "Creative",
+      "year": 1995
+    },
+    "sb16_reply_mca": {
+      "manufacturer": "Creative",
+      "year": 1992
+    },
+    "sb16_scsi": {
+      "manufacturer": "Creative",
+      "year": 1992
+    },
+    "sb2.0": {
+      "manufacturer": "Creative",
+      "year": 1991
+    },
+    "sb32_pnp": {
+      "manufacturer": "Creative"
+    },
+    "sb_awe64d": {
+      "manufacturer": "Creative"
+    },
+    "sb_emu8008_legacy": {
+      "manufacturer": "Creative"
+    },
+    "sb_goldfinch": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16c": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16c_onboard": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16cl": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16cl_onboard": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16s": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16s_onboard": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16xv": {
+      "manufacturer": "Creative"
+    },
+    "sb_vibra16xv_onboard": {
+      "manufacturer": "Creative"
+    },
+    "sbawe32": {
+      "manufacturer": "Creative",
+      "year": 1994
+    },
+    "sbawe32_ide_pnp": {
+      "manufacturer": "Creative",
+      "year": 1994
+    },
+    "sbawe32_pnp": {
+      "manufacturer": "Creative",
+      "year": 1994
+    },
+    "sbawe64": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "sbawe64_gold": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "sbawe64_ide": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "sbawe64_value": {
+      "manufacturer": "Creative",
+      "year": 1996
+    },
+    "sbmcv": {
+      "manufacturer": "Creative"
+    },
+    "sbpro_compat": {
+      "manufacturer": "Creative",
+      "year": 1991
+    },
+    "sbpromcv": {
+      "manufacturer": "Creative",
+      "year": 1991
+    },
+    "sbprov1": {
+      "manufacturer": "Creative",
+      "year": 1991
+    },
+    "sbprov2": {
+      "manufacturer": "Creative"
+    },
+    "sensationaud": {
+      "manufacturer": "Tandy"
+    },
+    "sff8038i": {
+      "manufacturer": "SFF-8038i"
+    },
+    "sigma400": {
+      "manufacturer": "Sigma Designs"
+    },
+    "sis5595_dam": {
+      "manufacturer": "SiS"
+    },
+    "sis5595_smbus": {
+      "manufacturer": "SiS"
+    },
+    "sis6306_onboard": {
+      "manufacturer": "SiS"
+    },
+    "sis_5xxx_agp": {
+      "manufacturer": "SiS"
+    },
+    "smc_epic100": {
+      "manufacturer": "SMC / WD"
+    },
+    "softpower": {
+      "manufacturer": "PC"
+    },
+    "sony_cdu31a": {
+      "manufacturer": "Sony"
+    },
+    "sony_creative": {
+      "manufacturer": "Creative"
+    },
+    "soundman": {
+      "manufacturer": "Logitech"
+    },
+    "soundman_wave": {
+      "manufacturer": "Logitech"
+    },
+    "soundmasterplus": {
+      "manufacturer": "Covox"
+    },
+    "soundpiper_16_mca": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "soundpiper_32_mca": {
+      "manufacturer": "ESS",
+      "year": 1995
+    },
+    "spock": {
+      "manufacturer": "IBM"
+    },
+    "sscape": {
+      "manufacturer": "Ensoniq",
+      "year": 2000
+    },
+    "ssi2001": {
+      "manufacturer": "Innovation",
+      "year": 2001
+    },
+    "st506_at": {
+      "manufacturer": "Western Digital",
+      "year": 1984
+    },
+    "st506_mca": {
+      "manufacturer": "IBM",
+      "year": 1983
+    },
+    "st506_xt": {
+      "manufacturer": "IBM",
+      "year": 1983
+    },
+    "st506_xt_dtc5150x": {
+      "manufacturer": "DTC"
+    },
+    "st506_xt_gen": {
+      "manufacturer": "WDXT-GEN"
+    },
+    "st506_xt_st11_m": {
+      "manufacturer": "ST-11M"
+    },
+    "st506_xt_st11_r": {
+      "manufacturer": "ST-11R"
+    },
+    "st506_xt_toshiba_t1200": {
+      "manufacturer": "Toshiba"
+    },
+    "st506_xt_victor_v86p": {
+      "manufacturer": "Victor"
+    },
+    "st506_xt_wd1002a_27x": {
+      "manufacturer": "WD1002A-27X"
+    },
+    "st506_xt_wd1002a_wx1": {
+      "manufacturer": "WD1002A-WX1"
+    },
+    "st506_xt_wd1004_27x": {
+      "manufacturer": "WD1004-27X"
+    },
+    "st506_xt_wd1004a_27x": {
+      "manufacturer": "WD1004a-27X"
+    },
+    "st506_xt_wd1004a_wx1": {
+      "manufacturer": "WD1004A-WX1"
+    },
+    "superega": {
+      "manufacturer": "Chips & Technologies"
+    },
+    "t128": {
+      "manufacturer": "Trantor",
+      "year": 1991
+    },
+    "t130": {
+      "manufacturer": "Trantor",
+      "year": 1991
+    },
+    "t130b": {
+      "manufacturer": "Trantor"
+    },
+    "t228": {
+      "manufacturer": "Trantor"
+    },
+    "teac_16bit": {
+      "manufacturer": "TEAC"
+    },
+    "teac_8bit": {
+      "manufacturer": "TEAC"
+    },
+    "tgui9400cxi_vlb": {
+      "manufacturer": "Trident"
+    },
+    "tgui9440_onboard_pci": {
+      "manufacturer": "Trident"
+    },
+    "tgui9440_pci": {
+      "manufacturer": "Trident"
+    },
+    "tgui9440_vlb": {
+      "manufacturer": "Trident"
+    },
+    "tgui9660_onboard_pci": {
+      "manufacturer": "Trident"
+    },
+    "tgui9660_pci": {
+      "manufacturer": "Trident"
+    },
+    "tgui9680_pci": {
+      "manufacturer": "Trident"
+    },
+    "thunderboard": {
+      "manufacturer": "Media Vision",
+      "year": 1991
+    },
+    "tndy": {
+      "manufacturer": "TNDY"
+    },
+    "tribble": {
+      "manufacturer": "IBM"
+    },
+    "trio3d2x": {
+      "manufacturer": "S3",
+      "year": 1998
+    },
+    "trio3d2x_agp": {
+      "manufacturer": "S3",
+      "year": 1998
+    },
+    "trio64_onboard_pci": {
+      "manufacturer": "S3",
+      "year": 1994
+    },
+    "trio64v2dx_onboard_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "trio64vplus_onboard_pci": {
+      "manufacturer": "S3"
+    },
+    "tvga8900": {
+      "manufacturer": "Trident",
+      "year": 1990
+    },
+    "tvga8900d_onboard": {
+      "manufacturer": "Trident"
+    },
+    "tvga9000b_migrated": {
+      "manufacturer": "Trident"
+    },
+    "tvis_vid": {
+      "manufacturer": "Tandy"
+    },
+    "unittester": {
+      "manufacturer": "86Box"
+    },
+    "v6355d": {
+      "manufacturer": "Yamaha"
+    },
+    "v7_vga_1024i": {
+      "manufacturer": "Video 7"
+    },
+    "v7_vram_2_ergo": {
+      "manufacturer": "Video 7"
+    },
+    "vaxmate_video": {
+      "manufacturer": "DEC"
+    },
+    "velocity100_agp": {
+      "manufacturer": "3dfx"
+    },
+    "velocity200_agp": {
+      "manufacturer": "3dfx"
+    },
+    "vendex_xt_rtc": {
+      "manufacturer": "National Semiconductor"
+    },
+    "verite_v1000": {
+      "manufacturer": "Rendition",
+      "year": 1996
+    },
+    "vfio": {
+      "manufacturer": "VFIO"
+    },
+    "vga": {
+      "manufacturer": "IBM",
+      "year": 1987
+    },
+    "via_apro_agp": {
+      "manufacturer": "VIA"
+    },
+    "via_mvp3_agp": {
+      "manufacturer": "VIA"
+    },
+    "via_smbus": {
+      "manufacturer": "VIA"
+    },
+    "via_vp3_agp": {
+      "manufacturer": "VIA"
+    },
+    "via_vt6102": {
+      "manufacturer": "VIA"
+    },
+    "via_vt6105": {
+      "manufacturer": "VIA"
+    },
+    "via_vt6105m": {
+      "manufacturer": "VIA"
+    },
+    "via_vt82c686_hwm": {
+      "manufacturer": "VIA"
+    },
+    "via_vt8601_agp": {
+      "manufacturer": "VIA"
+    },
+    "via_vt86c100a": {
+      "manufacturer": "VIA"
+    },
+    "viper_se_pci": {
+      "manufacturer": "Diamond"
+    },
+    "virge325_onboard_pci": {
+      "manufacturer": "S3",
+      "year": 1996
+    },
+    "virge357_pci": {
+      "manufacturer": "S3"
+    },
+    "virge375_onboard_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "virge385_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "virge_dx_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "virge_gx2_agp": {
+      "manufacturer": "S3"
+    },
+    "virge_pci": {
+      "manufacturer": "S3",
+      "year": 1996
+    },
+    "virge_vx_pci": {
+      "manufacturer": "S3",
+      "year": 1997
+    },
+    "voicemasterkey": {
+      "manufacturer": "Covox"
+    },
+    "voodoo": {
+      "manufacturer": "3dfx",
+      "year": 1996
+    },
+    "voodoo3_1k_agp": {
+      "manufacturer": "3dfx",
+      "year": 1999
+    },
+    "voodoo3_1k_pci": {
+      "manufacturer": "3dfx",
+      "year": 1999
+    },
+    "voodoo3_2k_agp": {
+      "manufacturer": "3dfx",
+      "year": 2000
+    },
+    "voodoo3_2k_agp_onboard_8m": {
+      "manufacturer": "3dfx",
+      "year": 2000
+    },
+    "voodoo3_2k_pci": {
+      "manufacturer": "3dfx",
+      "year": 2000
+    },
+    "voodoo3_3500_agp": {
+      "manufacturer": "3dfx",
+      "year": 1999
+    },
+    "voodoo3_3k_agp": {
+      "manufacturer": "3dfx",
+      "year": 1999
+    },
+    "voodoo3_3k_pci": {
+      "manufacturer": "3dfx",
+      "year": 1999
+    },
+    "voodoo_banshee_agp": {
+      "manufacturer": "3dfx",
+      "year": 1998
+    },
+    "voodoo_banshee_migrated_pci": {
+      "manufacturer": "3dfx",
+      "year": 1998
+    },
+    "vortex2": {
+      "manufacturer": "Aureal"
+    },
+    "w83781d": {
+      "manufacturer": "Winbond"
+    },
+    "w83781d_p5a": {
+      "manufacturer": "ASUS"
+    },
+    "w83783d": {
+      "manufacturer": "Winbond"
+    },
+    "wd8003e": {
+      "manufacturer": "DEC"
+    },
+    "wd8003ea": {
+      "manufacturer": "DEC"
+    },
+    "wd8003eb": {
+      "manufacturer": "DEC"
+    },
+    "wd8003eta": {
+      "manufacturer": "DEC"
+    },
+    "wd8013ebt": {
+      "manufacturer": "DEC"
+    },
+    "wd8013epa": {
+      "manufacturer": "DEC"
+    },
+    "wd90c11": {
+      "manufacturer": "Paradise",
+      "year": 1991
+    },
+    "wd90c20_5535s": {
+      "manufacturer": "IBM"
+    },
+    "wd90c30": {
+      "manufacturer": "Paradise",
+      "year": 1991
+    },
+    "wd90c31": {
+      "manufacturer": "Paradise"
+    },
+    "wd90c31_onboard": {
+      "manufacturer": "Paradise"
+    },
+    "wd90c33": {
+      "manufacturer": "Paradise"
+    },
+    "wd90c33_onboard": {
+      "manufacturer": "Paradise"
+    },
+    "wd90c33_vlb": {
+      "manufacturer": "Paradise"
+    },
+    "wss": {
+      "manufacturer": "Microsoft",
+      "year": 1992
+    },
+    "wy700": {
+      "manufacturer": "Wyse"
+    },
+    "xga_mca": {
+      "manufacturer": "IBM"
+    },
+    "xta_hd20": {
+      "manufacturer": "EuroPC"
+    },
+    "xta_st50x": {
+      "manufacturer": "ST-50X"
+    },
+    "xta_st50x_pc5086": {
+      "manufacturer": "ST-50X"
+    },
+    "xta_wdxt150": {
+      "manufacturer": "WDXT-150"
+    },
+    "xtide_acculogic": {
+      "manufacturer": "Acculogic"
+    },
+    "xtide_at_ps2": {
+      "manufacturer": "IBM"
+    },
+    "xtide_at_ps2_1ch": {
+      "manufacturer": "IBM"
+    },
+    "xtmax_ems": {
+      "manufacturer": "XTMax"
+    },
+    "ymf701": {
+      "manufacturer": "Yamaha"
+    },
+    "ymf715_onboard": {
+      "manufacturer": "Yamaha"
+    },
+    "ymf718": {
+      "manufacturer": "Yamaha"
+    },
+    "ymf719": {
+      "manufacturer": "Yamaha"
+    },
+    "zipzoom_scsi": {
+      "manufacturer": "Iomega"
+    },
+    "dec_21150_pci_bridge": {
+      "manufacturer": "DEC",
+      "year": 1996
+    },
+    "isa_riser": {
+      "manufacturer": "Generic"
+    }
+  }
+}

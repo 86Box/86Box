@@ -84,6 +84,7 @@ const char *machine_chipset_description(int m);
 #include "qt_cpu_appearance.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
+#include "qt_card_catalog.hpp"
 #include <QResource>
 namespace {
 using Expansion::Bus;
@@ -2364,9 +2365,43 @@ namespace {
 struct Choice {
     QByteArray binding;
     QString category,icon,id,title,bus;
+    QString manufacturer,chipset;
+    int year=0;
     QVariant value;
     bool installed=false;
     QString replacesPrimary;
+};
+
+class CardRowItem final : public QTreeWidgetItem {
+public:
+    using QTreeWidgetItem::QTreeWidgetItem;
+    bool operator<(const QTreeWidgetItem &other) const override
+    {
+        const auto *tw = treeWidget();
+        const int col = tw ? tw->sortColumn() : 0;
+        const bool desc = tw && tw->header()->sortIndicatorOrder() == Qt::DescendingOrder;
+        if (col == 2) {
+            const int a = data(2, Qt::UserRole).toInt();
+            const int b = other.data(2, Qt::UserRole).toInt();
+            if ((a == 0) != (b == 0))
+                return desc ? (a == 0) : (b == 0);
+            if (a != b)
+                return a < b;
+        } else if (col == 1) {
+            const QString a = text(1);
+            const QString b = other.text(1);
+            if (a.isEmpty() != b.isEmpty())
+                return desc ? a.isEmpty() : b.isEmpty();
+            const int cmp = a.localeAwareCompare(b);
+            if (cmp != 0)
+                return cmp < 0;
+        } else {
+            const int cmp = text(col).localeAwareCompare(other.text(col));
+            if (cmp != 0)
+                return cmp < 0;
+        }
+        return text(0).localeAwareCompare(other.text(0)) < 0;
+    }
 };
 
 class CardPicker : public QDialog {
@@ -2379,7 +2414,7 @@ public:
         setWindowTitle(replacing ? tr("Change card") : tr("Add card"));
         setWindowIcon(settingsIcon("isa_memory"));
         setObjectName("expansionPicker");
-        resize(722,474);
+        resize(840,510);
         auto *page=new QVBoxLayout(this);
         auto *top=new QLabel(slot);
         QFont bold=top->font();
@@ -2396,24 +2431,42 @@ public:
         categories->setSpacing(1);
         line->addWidget(categories);
         auto *items=new QVBoxLayout;
-        auto *search=new QLineEdit;
-        search->setObjectName("expansionSearch");
-        search->setPlaceholderText(tr("Search compatible cards…"));
-        search->setClearButtonEnabled(true);
         auto *role=new QComboBox;
         role->setObjectName("expansionVideoRole");
         role->hide();
         items->addWidget(role);
-        items->addWidget(search);
+        auto *filterBar=new QHBoxLayout;
+        auto *search=new QLineEdit;
+        search->setObjectName("expansionSearch");
+        search->setPlaceholderText(tr("Search cards, manufacturer, year…"));
+        search->setClearButtonEnabled(true);
+        auto *vendorFilter=new QComboBox;
+        vendorFilter->setObjectName("expansionVendorFilter");
+        vendorFilter->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        vendorFilter->setMinimumContentsLength(14);
+        auto *sortMode=new QComboBox;
+        sortMode->setObjectName("expansionSortMode");
+        sortMode->addItem(tr("Sort: Card (A–Z)"), 0);
+        sortMode->addItem(tr("Sort: Card (Z–A)"), 1);
+        sortMode->addItem(tr("Sort: Manufacturer"), 2);
+        sortMode->addItem(tr("Sort: Year (oldest)"), 3);
+        sortMode->addItem(tr("Sort: Year (newest)"), 4);
+        sortMode->addItem(tr("Sort: Interface"), 5);
+        filterBar->addWidget(search,1);
+        filterBar->addWidget(vendorFilter);
+        filterBar->addWidget(sortMode);
+        items->addLayout(filterBar);
         auto *list=new QTreeWidget;
         list->setObjectName("expansionCompatibleCards");
         list->setRootIsDecorated(false);
         list->setAlternatingRowColors(true);
         list->setUniformRowHeights(true);
-        list->setHeaderLabels({tr("Card"),tr("Interface")});
+        list->setHeaderLabels({tr("Card"),tr("Manufacturer"),tr("Year"),tr("Interface")});
         list->header()->setStretchLastSection(false);
         list->header()->setSectionResizeMode(0,QHeaderView::Stretch);
         list->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+        list->header()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+        list->header()->setSectionResizeMode(3,QHeaderView::ResizeToContents);
         list->setSortingEnabled(true);
         list->sortItems(0,Qt::AscendingOrder);
         items->addWidget(list,1);
@@ -2434,6 +2487,11 @@ public:
         QStringList groups;
         int initial=0;
         QString graphics;
+        if (!choices.isEmpty()) {
+            auto *allItem=new QListWidgetItem(settingsIcon("isa_memory"),tr("All categories"),categories);
+            allItem->setData(Qt::UserRole, true);
+            allItem->setSizeHint(QSize(0,fontMetrics().height()+15));
+        }
         for (const auto &c : choices) {
             if (!c.replacesPrimary.isEmpty() && graphics.isEmpty()) {
                 graphics=c.category;
@@ -2443,9 +2501,10 @@ public:
             if (!groups.contains(c.category)) {
                 groups.append(c.category);
                 auto *item=new QListWidgetItem(settingsIcon(c.icon),c.category,categories);
+                item->setData(Qt::UserRole, false);
                 item->setSizeHint(QSize(0,fontMetrics().height()+15));
             }
-            if (c.installed && replacing) initial=groups.indexOf(c.category);
+            if (c.installed && replacing) initial=groups.indexOf(c.category)+1;
         }
         if (!graphics.isEmpty() && std::none_of(choices.cbegin(),choices.cend(),[&](const Choice &c) {
             return c.category==graphics && c.replacesPrimary.isEmpty();
@@ -2453,7 +2512,32 @@ public:
             role->removeItem(0);
             role->setEnabled(false);
         }
-        // Search in the selected family. No flat cross-category list.
+        auto populateVendors=[=,&choices] {
+            const QString previous = vendorFilter->currentData().toString();
+            const auto *catItem = categories->currentItem();
+            const bool allCats = catItem && catItem->data(Qt::UserRole).toBool();
+            const bool showRole = !graphics.isEmpty() && catItem && !allCats && catItem->text()==graphics;
+            const bool primary = showRole && role->currentData().toBool();
+            QSet<QString> vendors;
+            for (const auto &c : choices) {
+                if (!catItem || (!allCats && c.category!=catItem->text())) continue;
+                if (allCats && !c.replacesPrimary.isEmpty()) continue;
+                if (!allCats && primary != !c.replacesPrimary.isEmpty()) continue;
+                if (!c.manufacturer.isEmpty()) vendors.insert(c.manufacturer);
+            }
+            QStringList sorted = vendors.values();
+            std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
+                return a.localeAwareCompare(b) < 0;
+            });
+            QSignalBlocker block(vendorFilter);
+            vendorFilter->clear();
+            vendorFilter->addItem(tr("All manufacturers"), QString());
+            for (const auto &v : sorted)
+                vendorFilter->addItem(v, v);
+            const int idx = vendorFilter->findData(previous);
+            vendorFilter->setCurrentIndex(idx >= 0 ? idx : 0);
+            vendorFilter->setEnabled(sorted.size() > 1);
+        };
         auto update=[=,&choices] {
             auto *item=list->currentItem();
             choice=item ? item->data(0,Qt::UserRole).toInt() : -1;
@@ -2465,20 +2549,45 @@ public:
         auto refill=[=,&choices] {
             QSignalBlocker block(list);
             list->clear();
-            const bool showRole=!graphics.isEmpty() && categories->currentItem() && categories->currentItem()->text()==graphics;
+            const auto *catItem = categories->currentItem();
+            const bool allCats = catItem && catItem->data(Qt::UserRole).toBool();
+            const bool showRole=!graphics.isEmpty() && catItem && !allCats && catItem->text()==graphics;
             role->setVisible(showRole);
             const bool primary=showRole && role->currentData().toBool();
+            const QString vendor = vendorFilter->currentData().toString();
+            const QStringList tokens = search->text().trimmed().split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
             QTreeWidgetItem *selected=nullptr;
             list->setSortingEnabled(false);
             for (int i=0;i<choices.size();++i) {
                 const auto &c=choices[i];
-                if (!categories->currentItem() || c.category!=categories->currentItem()->text()) continue;
-                if (primary != !c.replacesPrimary.isEmpty()) continue;
-                if (!(c.title+" "+c.id+" "+c.bus).contains(search->text().trimmed(),Qt::CaseInsensitive)) continue;
-                auto *row=new QTreeWidgetItem(list,{c.title,c.bus});
+                if (!catItem || (!allCats && c.category!=catItem->text())) continue;
+                if (allCats && !c.replacesPrimary.isEmpty()) continue;
+                if (!allCats && primary != !c.replacesPrimary.isEmpty()) continue;
+                if (!vendor.isEmpty() && c.manufacturer != vendor) continue;
+                if (!tokens.isEmpty()) {
+                    const QString hay = c.title+" "+c.id+" "+c.manufacturer+" "+c.chipset+" "+
+                        (c.year ? QString::number(c.year) : QString())+" "+c.bus+" "+c.category;
+                    bool matched = true;
+                    for (const auto &tok : tokens) {
+                        if (!hay.contains(tok, Qt::CaseInsensitive)) {
+                            matched = false;
+                            break;
+                        }
+                    }
+                    if (!matched) continue;
+                }
+                const QString yearText = c.year ? QString::number(c.year) : QStringLiteral("—");
+                auto *row=new CardRowItem(list,{c.title,c.manufacturer,yearText,c.bus});
                 row->setData(0,Qt::UserRole,i);
+                row->setData(2,Qt::UserRole,c.year);
+                row->setTextAlignment(2,Qt::AlignRight | Qt::AlignVCenter);
                 row->setSizeHint(0,QSize(0,fontMetrics().height()+9));
-                row->setToolTip(0,c.title);
+                QStringList tip = {c.title};
+                if (!c.manufacturer.isEmpty()) tip.append(tr("Manufacturer: %1").arg(c.manufacturer));
+                if (c.year) tip.append(tr("Year: %1").arg(c.year));
+                if (!c.chipset.isEmpty()) tip.append(tr("Chipset: %1").arg(c.chipset));
+                if (allCats) tip.append(tr("Category: %1").arg(c.category));
+                row->setToolTip(0,tip.join('\n'));
                 if (c.installed) {
                     row->setIcon(0,style()->standardIcon(QStyle::SP_DialogApplyButton));
                     selected=row;
@@ -2489,18 +2598,42 @@ public:
             empty->setVisible(list->topLevelItemCount()==0);
             update();
         };
+        connect(sortMode,qOverload<int>(&QComboBox::currentIndexChanged),this,[=](int idx) {
+            static const struct { int col; Qt::SortOrder order; } modes[] = {
+                {0, Qt::AscendingOrder}, {0, Qt::DescendingOrder},
+                {1, Qt::AscendingOrder}, {2, Qt::AscendingOrder},
+                {2, Qt::DescendingOrder}, {3, Qt::AscendingOrder}
+            };
+            if (idx >= 0 && idx < 6)
+                list->sortItems(modes[idx].col, modes[idx].order);
+        });
+        connect(list->header(),&QHeaderView::sortIndicatorChanged,this,[=](int col, Qt::SortOrder order) {
+            QSignalBlocker block(sortMode);
+            int idx = 0;
+            if (col == 0) idx = order == Qt::DescendingOrder ? 1 : 0;
+            else if (col == 1) idx = 2;
+            else if (col == 2) idx = order == Qt::DescendingOrder ? 4 : 3;
+            else if (col == 3) idx = 5;
+            sortMode->setCurrentIndex(idx);
+        });
         connect(list,&QTreeWidget::currentItemChanged,this,update);
         connect(list,&QTreeWidget::itemActivated,this,[=]{ if (apply->isEnabled()) apply->click(); });
         connect(search,&QLineEdit::textChanged,this,refill);
-        connect(role,qOverload<int>(&QComboBox::currentIndexChanged),this,refill);
+        connect(vendorFilter,qOverload<int>(&QComboBox::currentIndexChanged),this,refill);
+        connect(role,qOverload<int>(&QComboBox::currentIndexChanged),this,[=] {
+            populateVendors();
+            refill();
+        });
         connect(categories,&QListWidget::currentRowChanged,this,[=] {
             QSignalBlocker block(role);
             role->setCurrentIndex(0);
+            populateVendors();
             refill();
         });
         connect(buttons,&QDialogButtonBox::accepted,this,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
         categories->setCurrentRow(initial);
+        populateVendors();
         refill();
         search->setFocus();
     }
@@ -2577,18 +2710,24 @@ void SettingsExpansion::chooseCard(int row)
             seen.insert(signature);
             auto title=control.single ? check->text().remove('&') : cleanName(combo->itemText(i));
             if (sli && control.single==&voodoo_device) title=tr("%1 (SLI, two PCI slots)").arg(title);
+            const auto meta=CardCatalog::lookup(id,title);
             choices.append({control.name,control.category,control.icon,id,
                 title,
-                physicalName(physical),control.single ? QVariant(true) : combo->itemData(i),
+                physicalName(physical),meta.manufacturer,meta.chipset,meta.year,
+                control.single ? QVariant(true) : combo->itemData(i),
                 current && old.card==id,
                 replacePrimary ? cleanName(combo->currentText()) : QString()});
         }
     }
     if (!active || (fixedBridgeActive() && layout.riser)) {
         const auto unit=settings->machine->expansionUnit();
-        if (!active && accepts5161(row) && (unit==SettingsMachine::ExpansionUnit::Disabled || old.control==ibm5161))
-            choices.append({ibm5161,tr("Expansion boards"),"isa_memory",QString::fromLatin1(ibm5161),
-                            adapterName(ibm5161),tr("8-bit ISA"),{},old.control==ibm5161});
+        if (!active && accepts5161(row) && (unit==SettingsMachine::ExpansionUnit::Disabled || old.control==ibm5161)) {
+            const auto id=QString::fromLatin1(ibm5161);
+            const auto title=adapterName(ibm5161);
+            const auto meta=CardCatalog::lookup(id,title);
+            choices.append({ibm5161,tr("Expansion boards"),"isa_memory",id,
+                            title,tr("8-bit ISA"),meta.manufacturer,meta.chipset,meta.year,{},old.control==ibm5161});
+        }
         const bool pci=slot.physical.bus==Bus::Pci;
         const bool isa=slot.physical.bus==Bus::Isa || slot.physical.bus==Bus::Eisa || slot.physical.bus==Bus::Vlb;
         const auto key=pci?pciBridge:isaRiser;
@@ -2597,8 +2736,11 @@ void SettingsExpansion::chooseCard(int row)
             if (it.key()!=slot.id && it->control==key) exists=true;
         if (!exists && ((pci && machine_has_bus(machineId,MACHINE_BUS_PCI) && machine!="presario2240" && machine!="presario4500") ||
                         (isa && machine_has_bus(machineId,MACHINE_BUS_ISA)))) {
-            choices.append({key,tr("Expansion boards"),"isa_memory",QString::fromLatin1(key),adapterName(key),
-                pci ? "PCI" : "ISA",{},old.control==key});
+            const auto id=QString::fromLatin1(key);
+            const auto title=adapterName(key);
+            const auto meta=CardCatalog::lookup(id,title);
+            choices.append({key,tr("Expansion boards"),"isa_memory",id,title,
+                pci ? "PCI" : "ISA",meta.manufacturer,meta.chipset,meta.year,{},old.control==key});
         }
     }
     std::stable_sort(choices.begin(),choices.end(),[](const Choice &a,const Choice &b) {
