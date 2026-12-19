@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:51+0000\n"
+"PO-Revision-Date: 2026-12-19 17:52+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -3606,10 +3606,10 @@ msgid "Rev 2 (128K extended granularity)"
 msgstr "Ревізія 2 (розширена гранулярність 128 КБ)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Опція розширення «Piggyback» на 6 МБ"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Номер плати (перемичка E9–E12)"
 
 msgid "Enable EMS"
 msgstr "Увімкнути EMS"
@@ -4404,7 +4404,7 @@ msgid "Monitor EDID"
 msgstr "EDID монітора"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Переривання VGA"
 
 msgid "Export…"
 msgstr "Експорт…"
@@ -4569,10 +4569,10 @@ msgid "B4 (sideways)"
 msgstr "Формат B4 (горизонтальний)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "Формат A4 (горизонтальний)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Безперервний формат, 10 x 11 дюймів"
 
 msgid "Continuous, 15 x 11 inches"
 msgstr ""
