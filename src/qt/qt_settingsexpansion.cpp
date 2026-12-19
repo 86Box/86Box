@@ -369,7 +369,9 @@ static void drawBoardConnector(QPainter &p, const QJsonObject &package, const QR
 
 enum class BatteryStyle {
     CoinCell,
-    VartaBarrel,
+    VartaBlue,
+    VartaGreen,
+    VartaMempac,
     DallasRtc,
     LithiumCylinder,
     ExternalPack
@@ -385,8 +387,10 @@ static BatteryStyle defaultBatteryStyleForMachine(int machineId)
     const QString nm = QString::fromUtf8(machines[machineId].internal_name ? machines[machineId].internal_name : "");
     if (t == MACHINE_TYPE_286 && (nm.startsWith("ibmat") || nm == "ibmxt286"))
         return BatteryStyle::ExternalPack;
-    if (t >= MACHINE_TYPE_286 && t <= MACHINE_TYPE_SOCKET3)
-        return BatteryStyle::VartaBarrel;
+    if (t >= MACHINE_TYPE_286 && t <= MACHINE_TYPE_386DX)
+        return BatteryStyle::VartaGreen;
+    if (t >= MACHINE_TYPE_386DX_486 && t <= MACHINE_TYPE_SOCKET3)
+        return BatteryStyle::VartaBlue;
     if (t == MACHINE_TYPE_SOCKET3_PCI || t == MACHINE_TYPE_SOCKET4 || t == MACHINE_TYPE_SOCKET4_5)
         return BatteryStyle::DallasRtc;
     return BatteryStyle::CoinCell;
@@ -406,15 +410,22 @@ static bool isBatteryRtcComponent(const Expansion::Component &part)
 
 static BatteryStyle batteryStyleFor(const Expansion::Component &part, int machineId, const QString &overrideKey = {})
 {
-    if (overrideKey == "coin")     return BatteryStyle::CoinCell;
-    if (overrideKey == "varta")    return BatteryStyle::VartaBarrel;
-    if (overrideKey == "dallas")   return BatteryStyle::DallasRtc;
-    if (overrideKey == "lithium")  return BatteryStyle::LithiumCylinder;
-    if (overrideKey == "external") return BatteryStyle::ExternalPack;
+    if (overrideKey == "coin")        return BatteryStyle::CoinCell;
+    if (overrideKey == "varta_blue" || overrideKey == "varta") return BatteryStyle::VartaBlue;
+    if (overrideKey == "varta_green") return BatteryStyle::VartaGreen;
+    if (overrideKey == "varta_mempac") return BatteryStyle::VartaMempac;
+    if (overrideKey == "dallas")      return BatteryStyle::DallasRtc;
+    if (overrideKey == "lithium")     return BatteryStyle::LithiumCylinder;
+    if (overrideKey == "external")    return BatteryStyle::ExternalPack;
 
     const QString s = (part.kind + ' ' + part.label + ' ' + part.model).toLower();
-    if (part.kind == "battery_varta" || s.contains("varta") || s.contains("barrel") || s.contains("nicd"))
-        return BatteryStyle::VartaBarrel;
+    if (part.kind == "battery_varta_mempac" || s.contains("mempac"))
+        return BatteryStyle::VartaMempac;
+    if (part.kind == "battery_varta_green" || s.contains("v80h") || s.contains("nimh"))
+        return BatteryStyle::VartaGreen;
+    if (part.kind == "battery_varta" || part.kind == "battery_varta_blue" ||
+        s.contains("varta") || s.contains("barrel") || s.contains("nicd") || s.contains("60dk") || s.contains("v60r"))
+        return BatteryStyle::VartaBlue;
     if (part.kind == "battery_dallas" || s.contains("dallas") || s.contains("ds128") ||
         s.contains("odin") || s.contains("benchmarq") || s.contains("bq328"))
         return BatteryStyle::DallasRtc;
@@ -433,7 +444,9 @@ static QString batteryStyleName(BatteryStyle style)
 {
     switch (style) {
         case BatteryStyle::CoinCell:        return QCoreApplication::translate("SettingsExpansion", "CR2032 coin cell");
-        case BatteryStyle::VartaBarrel:     return QCoreApplication::translate("SettingsExpansion", "Varta 3.6V NiCd barrel");
+        case BatteryStyle::VartaBlue:       return QCoreApplication::translate("SettingsExpansion", "Varta 3/60DK (Blue NiCd)");
+        case BatteryStyle::VartaGreen:      return QCoreApplication::translate("SettingsExpansion", "Varta 3/V80H (Green NiMH)");
+        case BatteryStyle::VartaMempac:     return QCoreApplication::translate("SettingsExpansion", "Varta Mempac 3.6V");
         case BatteryStyle::DallasRtc:       return QCoreApplication::translate("SettingsExpansion", "Dallas DS12887 RTC");
         case BatteryStyle::LithiumCylinder: return QCoreApplication::translate("SettingsExpansion", "3.6V Lithium cylinder");
         case BatteryStyle::ExternalPack:    return QCoreApplication::translate("SettingsExpansion", "External 6V battery pack");
@@ -441,8 +454,7 @@ static QString batteryStyleName(BatteryStyle style)
     return QCoreApplication::translate("SettingsExpansion", "CR2032 coin cell");
 }
 
-static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
-                        bool installed, const QString &label, const QFont &baseFont)
+static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style, bool installed)
 {
     ink.save();
     const auto center = box.center();
@@ -467,22 +479,11 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.setPen(QPen(QColor(255, 255, 255, 85), 0.7));
             ink.setBrush(Qt::NoBrush);
             ink.drawEllipse(center, radius * .72, radius * .72);
-            // Polarity '+' mark.
-            ink.setPen(QPen(QColor("#565a5e"), 1.15));
-            const QPointF pCenter = radius >= 14.0 ? center - QPointF(0, radius * .24) : center;
-            const double arm = radius * .20;
-            ink.drawLine(pCenter - QPointF(arm, 0), pCenter + QPointF(arm, 0));
-            ink.drawLine(pCenter - QPointF(0, arm), pCenter + QPointF(0, arm));
-            if (radius >= 14.0) {
-                QFont f = baseFont;
-                f.setBold(true);
-                f.setPixelSize(std::clamp(int(radius * 0.36), 6, 8));
-                ink.setFont(f);
-                ink.setPen(QColor(82, 86, 90, 190));
-                ink.drawText(QRectF(center.x() - radius * .7, center.y() + radius * .02,
-                                    radius * 1.4, radius * .55),
-                             Qt::AlignCenter, QStringLiteral("CR2032"));
-            }
+            // Stamped polarity '+' cross.
+            ink.setPen(QPen(QColor("#5c6065"), 1.15));
+            const double arm = radius * .22;
+            ink.drawLine(center - QPointF(arm, 0), center + QPointF(arm, 0));
+            ink.drawLine(center - QPointF(0, arm), center + QPointF(0, arm));
             // Top retention clip tab.
             ink.setPen(QPen(QColor("#5e646a"), 0.7));
             ink.setBrush(QColor("#b8bfc6"));
@@ -516,84 +517,130 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
     const double rawW = vertical ? box.height() : box.width();
     const double rawH = vertical ? box.width() : box.height();
 
-    if (style == BatteryStyle::VartaBarrel) {
-        // Iconic 3-cell Varta 3.6V NiCd rechargeable barrel battery.
+    if (style == BatteryStyle::VartaBlue || style == BatteryStyle::VartaGreen) {
+        // Real Varta 3/60DK (cobalt blue NiCd) & 3/V80H (emerald green NiMH) 3-cell horizontal barrel.
+        // Asymmetric 3-pin PCB mount: 1 positive tab on left (+), 2 negative stability tabs on right (-).
+        const bool isGreen = (style == BatteryStyle::VartaGreen);
         const double bw = rawW;
-        const double bh = std::min(rawH, std::max(rawH * 0.62, bw * 0.48));
-        const double bodyW = bw * 0.76;
+        const double bh = std::min(rawH, std::max(rawH * 0.68, bw * 0.56));
+        const double bodyW = bw * 0.78;
         const double x0 = -bodyW / 2.0, y0 = -bh / 2.0;
+        const double padR = std::clamp(bh * 0.11, 1.5, 2.8);
+        const double pinYOff = bh * 0.24;
 
-        // PCB solder pads at both ends.
+        // 3 PCB solder pads (1 left, 2 right).
         ink.setPen(QPen(QColor("#7e662e"), 0.7));
         ink.setBrush(QColor("#d9ba6a"));
-        for (double px : {-bw * 0.46, bw * 0.46})
-            ink.drawEllipse(QPointF(px, 0), std::clamp(bh * 0.14, 1.8, 3.4), std::clamp(bh * 0.14, 1.8, 3.4));
+        ink.drawEllipse(QPointF(-bw * 0.45, 0), padR, padR);
+        ink.drawEllipse(QPointF(bw * 0.45, -pinYOff), padR, padR);
+        ink.drawEllipse(QPointF(bw * 0.45,  pinYOff), padR, padR);
 
         if (installed) {
-            // Tinned axial legs.
-            ink.setPen(QPen(QColor("#cfd4d8"), std::clamp(bh * 0.12, 1.4, 2.6)));
-            ink.drawLine(QPointF(-bw * 0.46, 0), QPointF(x0, 0));
-            ink.drawLine(QPointF(bw * 0.46, 0), QPointF(-x0, 0));
+            // Flat tinned-nickel PCB solder tabs (1 on +, 2 on -).
+            const double tabH = std::clamp(bh * 0.13, 1.4, 2.6);
+            ink.setPen(QPen(QColor("#6d7379"), 0.5));
+            ink.setBrush(QColor("#d4d9de"));
+            ink.drawRect(QRectF(-bw * 0.45, -tabH / 2.0, bw * 0.45 + x0 + 1.5, tabH));
+            ink.drawRect(QRectF(-x0 - 1.5, -pinYOff - tabH / 2.0, bw * 0.45 + x0 + 1.5, tabH));
+            ink.drawRect(QRectF(-x0 - 1.5,  pinYOff - tabH / 2.0, bw * 0.45 + x0 + 1.5, tabH));
 
-            // Crimped silver end caps.
-            const double capW = std::max(2.2, bodyW * 0.08);
-            QLinearGradient capGrad(0, y0, 0, -y0);
-            capGrad.setColorAt(0.0, QColor("#747b82"));
-            capGrad.setColorAt(0.35, QColor("#eef1f4"));
-            capGrad.setColorAt(0.7, QColor("#a5acb3"));
-            capGrad.setColorAt(1.0, QColor("#5d6369"));
-            ink.setPen(QPen(QColor("#3d4247"), 0.6));
-            ink.setBrush(capGrad);
-            ink.drawRoundedRect(QRectF(x0 - capW * 0.4, y0 + bh * 0.06, capW, bh * 0.88), 1.4, 1.4);
-            ink.drawRoundedRect(QRectF(-x0 - capW * 0.6, y0 + bh * 0.06, capW, bh * 0.88), 1.4, 1.4);
+            // Flat brushed-nickel cell end faces slightly recessed inside rolled PVC sleeve.
+            const double endW = std::max(1.8, bodyW * 0.065);
+            QLinearGradient endGrad(0, y0, 0, -y0);
+            endGrad.setColorAt(0.0, QColor("#7c838a"));
+            endGrad.setColorAt(0.35, QColor("#e8ecef"));
+            endGrad.setColorAt(0.75, QColor("#a5acb3"));
+            endGrad.setColorAt(1.0, QColor("#62686e"));
+            ink.setPen(QPen(QColor("#484d52"), 0.5));
+            ink.setBrush(endGrad);
+            ink.drawRoundedRect(QRectF(x0 - endW * 0.35, y0 + bh * 0.10, endW, bh * 0.80), 0.8, 0.8);
+            ink.drawRoundedRect(QRectF(-x0 - endW * 0.65, y0 + bh * 0.10, endW, bh * 0.80), 0.8, 0.8);
 
-            // Teal-blue Varta shrink-wrapped barrel cylinder.
+            // PVC shrink-wrapped 3-cell barrel body (cobalt blue 3/60DK or emerald green 3/V80H).
             QLinearGradient cyl(0, y0, 0, -y0);
-            cyl.setColorAt(0.0, QColor("#0d3c4d"));
-            cyl.setColorAt(0.24, QColor("#247c99"));
-            cyl.setColorAt(0.40, QColor("#5cc1dd"));
-            cyl.setColorAt(0.68, QColor("#185f78"));
-            cyl.setColorAt(1.0, QColor("#0a2c39"));
-            ink.setPen(QPen(QColor("#0a2834"), 0.8));
-            ink.setBrush(cyl);
-            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), bh * 0.18, bh * 0.18);
-
-            // 3 stacked NiCd button cell rib seams inside the sleeve.
-            for (double frac : {0.33, 0.67}) {
-                const double sx = x0 + bodyW * frac;
-                ink.setPen(QPen(QColor(8, 32, 42, 130), 0.9));
-                ink.drawLine(QPointF(sx, y0 + 1.0), QPointF(sx, -y0 - 1.0));
-                ink.setPen(QPen(QColor(175, 232, 248, 80), 0.7));
-                ink.drawLine(QPointF(sx + 0.9, y0 + 1.2), QPointF(sx + 0.9, -y0 - 1.2));
+            if (isGreen) {
+                cyl.setColorAt(0.00, QColor("#0d4729"));
+                cyl.setColorAt(0.22, QColor("#1f8b52"));
+                cyl.setColorAt(0.38, QColor("#57cf8f"));
+                cyl.setColorAt(0.68, QColor("#187343"));
+                cyl.setColorAt(1.00, QColor("#0a351e"));
+            } else {
+                cyl.setColorAt(0.00, QColor("#0c3870"));
+                cyl.setColorAt(0.22, QColor("#1f73cc"));
+                cyl.setColorAt(0.38, QColor("#5eb0f8"));
+                cyl.setColorAt(0.68, QColor("#1559a8"));
+                cyl.setColorAt(1.00, QColor("#092854"));
             }
+            ink.setPen(QPen(isGreen ? QColor("#092e1a") : QColor("#08244a"), 0.8));
+            ink.setBrush(cyl);
+            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), bh * 0.14, bh * 0.14);
 
-            // White VARTA silkscreen band.
-            if (bodyW >= 18.0 && bh >= 10.0) {
-                QFont f = baseFont;
-                f.setBold(true);
-                f.setPixelSize(std::clamp(int(bh * 0.40), 6, 8));
-                ink.setFont(f);
-                ink.setPen(QColor(246, 250, 252, 235));
-                ink.drawText(QRectF(x0 + 1.5, y0, bodyW - 3.0, bh), Qt::AlignCenter, QStringLiteral("VARTA"));
+            // Rolled PVC end-lip shading rings at both ends.
+            ink.setPen(QPen(isGreen ? QColor(145, 240, 190, 95) : QColor(150, 212, 255, 105), 0.9));
+            ink.drawLine(QPointF(x0 + 1.4, y0 + 1.2), QPointF(x0 + 1.4, -y0 - 1.2));
+            ink.drawLine(QPointF(-x0 - 1.4, y0 + 1.2), QPointF(-x0 - 1.4, -y0 - 1.2));
+
+            // 3 stacked button-cell subtle seam indentations under the shrink wrap.
+            for (double frac : {0.333, 0.667}) {
+                const double sx = x0 + bodyW * frac;
+                ink.setPen(QPen(QColor(0, 0, 0, 95), 0.85));
+                ink.drawLine(QPointF(sx, y0 + 0.9), QPointF(sx, -y0 - 0.9));
+                ink.setPen(QPen(QColor(255, 255, 255, 65), 0.7));
+                ink.drawLine(QPointF(sx + 0.85, y0 + 1.1), QPointF(sx + 0.85, -y0 - 1.1));
             }
         } else {
-            // Desoldered / snipped: clean PCB silkscreen outline + polarity + tiny clipped leads.
-            ink.setPen(QPen(QColor(235, 232, 218, 170), 0.9, Qt::DashLine));
-            ink.setBrush(QColor(0, 0, 0, 28));
-            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), 2.0, 2.0);
+            // Desoldered / snipped: clean PCB dashed silkscreen footprint + 3 clipped stub pins.
+            ink.setPen(QPen(QColor(235, 232, 218, 175), 0.9, Qt::DashLine));
+            ink.setBrush(QColor(0, 0, 0, 26));
+            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), 1.8, 1.8);
             ink.setPen(QPen(QColor("#cfd4d8"), 1.3));
-            ink.drawLine(QPointF(-bw * 0.46, 0), QPointF(-bw * 0.39, 0));
-            ink.drawLine(QPointF(bw * 0.46, 0), QPointF(bw * 0.39, 0));
-            QFont f = baseFont;
-            f.setBold(true);
-            f.setPixelSize(7);
-            ink.setFont(f);
-            ink.setPen(QColor(235, 232, 218, 190));
-            ink.drawText(QRectF(x0 + 2, y0, 10, bh), Qt::AlignCenter, QStringLiteral("+"));
-            ink.drawText(QRectF(-x0 - 12, y0, 10, bh), Qt::AlignCenter, QStringLiteral("-"));
+            ink.drawLine(QPointF(-bw * 0.45, 0), QPointF(-bw * 0.38, 0));
+            ink.drawLine(QPointF(bw * 0.45, -pinYOff), QPointF(bw * 0.38, -pinYOff));
+            ink.drawLine(QPointF(bw * 0.45,  pinYOff), QPointF(bw * 0.38,  pinYOff));
+        }
+    } else if (style == BatteryStyle::VartaMempac) {
+        // Varta Mempac 3/V60R molded rectangular/pill block casing (dark charcoal-blue plastic shell).
+        const double bw = rawW;
+        const double bh = std::min(rawH, std::max(rawH * 0.68, bw * 0.56));
+        const double x0 = -bw * 0.44, y0 = -bh / 2.0;
+        const double bodyW = bw * 0.88;
+        const double padR = std::clamp(bh * 0.10, 1.4, 2.5);
+
+        if (installed) {
+            QLinearGradient shell(0, y0, 0, -y0);
+            shell.setColorAt(0.0, QColor("#363d47"));
+            shell.setColorAt(0.25, QColor("#2a3038"));
+            shell.setColorAt(0.85, QColor("#1f242b"));
+            shell.setColorAt(1.0, QColor("#161a1f"));
+            ink.setPen(QPen(QColor("#0e1114"), 0.9));
+            ink.setBrush(shell);
+            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), bh * 0.22, bh * 0.22);
+            // Molded bevel rim & 3-cell bay ribs.
+            ink.setPen(QPen(QColor(255, 255, 255, 42), 0.7));
+            ink.setBrush(Qt::NoBrush);
+            ink.drawRoundedRect(QRectF(x0 + 1.4, y0 + 1.4, bodyW - 2.8, bh - 2.8), bh * 0.16, bh * 0.16);
+            for (double frac : {0.333, 0.667}) {
+                const double sx = x0 + bodyW * frac;
+                ink.setPen(QPen(QColor(0, 0, 0, 105), 0.9));
+                ink.drawLine(QPointF(sx, y0 + 1.8), QPointF(sx, -y0 - 1.8));
+            }
+            // Subtle molded polarity recess notch on positive end.
+            ink.setPen(Qt::NoPen);
+            ink.setBrush(QColor("#4a5360"));
+            ink.drawEllipse(QPointF(x0 + bodyW * 0.14, 0), std::clamp(bh * 0.10, 1.2, 2.2), std::clamp(bh * 0.10, 1.2, 2.2));
+        } else {
+            // Empty 3-pin Mempac PCB footprint.
+            ink.setPen(QPen(QColor(235, 232, 218, 175), 0.9, Qt::DashLine));
+            ink.setBrush(QColor(0, 0, 0, 26));
+            ink.drawRoundedRect(QRectF(x0, y0, bodyW, bh), bh * 0.20, bh * 0.20);
+            ink.setPen(QPen(QColor("#7e662e"), 0.7));
+            ink.setBrush(QColor("#d9ba6a"));
+            ink.drawEllipse(QPointF(x0 + bodyW * 0.16, 0), padR, padR);
+            ink.drawEllipse(QPointF(-x0 - bodyW * 0.16, -bh * 0.22), padR, padR);
+            ink.drawEllipse(QPointF(-x0 - bodyW * 0.16,  bh * 0.22), padR, padR);
         }
     } else if (style == BatteryStyle::DallasRtc) {
-        // Dallas DS12887 / Odin DIP-24 encapsulated RTC brick.
+        // Dallas DS12887 / Odin DIP-24 encapsulated RTC brick (graphic clock emblem only, no text).
         const double bw = rawW;
         const double bh = std::min(rawH, std::max(rawH * 0.65, bw * 0.50));
         const double x0 = -bw / 2.0, y0 = -bh / 2.0;
@@ -627,58 +674,21 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.setBrush(QColor("#111317"));
             ink.drawChord(QRectF(x0 - nr, -nr, nr * 2.0, nr * 2.0), -90 * 16, 180 * 16);
 
-            // Iconic Dallas clock face icon on the left side.
-            const double cr = std::clamp(bh * 0.25, 2.6, 5.2);
-            const QPointF cc(x0 + nr + cr + 2.5, 0);
-            if (bw >= 24.0 && bh >= 12.0) {
-                ink.setPen(QPen(QColor(235, 240, 244, 215), 0.9));
+            // Iconic Dallas clock face graphic (centered-left, zero text).
+            const double cr = std::clamp(bh * 0.27, 2.6, 6.0);
+            const QPointF cc(x0 + nr + cr + std::max(3.0, bw * 0.08), 0);
+            if (bw >= 20.0 && bh >= 10.0) {
+                ink.setPen(QPen(QColor(228, 234, 240, 210), 0.95));
                 ink.setBrush(Qt::NoBrush);
                 ink.drawEllipse(cc, cr, cr);
                 ink.drawLine(cc, cc + QPointF(-cr * 0.45, -cr * 0.40));
                 ink.drawLine(cc, cc + QPointF(cr * 0.55, -cr * 0.35));
-            }
-            // Crisp white silkscreen marking.
-            const QRectF textBox(cc.x() + cr + 2.0, y0 + 1.5, -x0 - (cc.x() + cr) - 3.5, bh - 3.0);
-            if (textBox.width() >= 10.0 && textBox.height() >= 8.0) {
-                QString brand = QStringLiteral("DALLAS");
-                QString partNo = QStringLiteral("DS12887");
-                const QString ll = label.toLower();
-                if (ll.contains("odin")) { brand = QStringLiteral("ODIN"); partNo = QStringLiteral("OEC12C887"); }
-                else if (ll.contains("benchmarq") || ll.contains("bq328")) { brand = QStringLiteral("bq3285"); partNo.clear(); }
-
-                ink.setClipRect(textBox);
-                QFont f = baseFont;
-                f.setBold(true);
-                const QString twoLine = partNo.isEmpty() ? brand : (brand + '\n' + partNo);
-                const QStringList candidates = { twoLine, brand };
-                for (const QString &cand : candidates) {
-                    const QStringList lines = cand.split('\n');
-                    int fitPx = 0;
-                    for (int px = 8; px >= 6; --px) {
-                        f.setPixelSize(px);
-                        const QFontMetricsF fm(f);
-                        qreal mw = 0;
-                        for (const QString &ln : lines) mw = std::max(mw, fm.horizontalAdvance(ln));
-                        if (mw <= textBox.width() + 0.5 && fm.lineSpacing() * lines.size() <= textBox.height() + 1.0) {
-                            fitPx = px;
-                            break;
-                        }
-                    }
-                    if (fitPx) {
-                        f.setPixelSize(fitPx);
-                        ink.setFont(f);
-                        ink.setPen(QColor(236, 240, 244, 225));
-                        ink.drawText(textBox, Qt::AlignCenter, cand);
-                        break;
-                    }
-                }
             }
         } else {
             // Empty 24-pin DIP IC socket.
             ink.setPen(QPen(QColor("#111316"), 1.0));
             ink.setBrush(QColor("#202328"));
             ink.drawRoundedRect(QRectF(x0, y0, bw, bh), 1.5, 1.5);
-            // Center cutout with cross ribs.
             const double innerH = bh * 0.44;
             ink.setPen(Qt::NoPen);
             ink.setBrush(QColor("#14171a"));
@@ -686,7 +696,6 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.setBrush(QColor("#24282e"));
             for (double rx : {-bw * 0.16, bw * 0.16})
                 ink.drawRect(QRectF(rx - 1.5, -innerH / 2.0, 3.0, innerH));
-            // Two rows of 12 metallic socket contacts.
             ink.setBrush(QColor("#b7bcc2"));
             const double cw = std::max(1.0, (bw * 0.84) / (pinsPerSide * 2.3));
             const double ch = std::max(1.4, bh * 0.14);
@@ -697,7 +706,7 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             }
         }
     } else if (style == BatteryStyle::LithiumCylinder) {
-        // Tadiran / Saft 3.6V 1/2AA Lithium cylinder in black plastic clip holder.
+        // Tadiran / Saft 3.6V 1/2AA Lithium cylinder in black plastic clip holder (no text).
         const double bw = rawW;
         const double bh = std::min(rawH, std::max(rawH * 0.62, bw * 0.48));
         const double x0 = -bw / 2.0, y0 = -bh / 2.0;
@@ -713,11 +722,10 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             const double cellY = y0 + bh * 0.12;
             const double cellH = bh * 0.76;
 
-            // Positive nub terminal on right.
+            // Positive nub terminal on right, flat negative cap on left.
             ink.setPen(QPen(QColor("#5b6066"), 0.6));
             ink.setBrush(QColor("#cfd4d8"));
             ink.drawRect(QRectF(cellX + cellW - 0.5, -cellH * 0.24, bw * 0.06, cellH * 0.48));
-            // Negative flat end on left.
             ink.drawRect(QRectF(cellX - bw * 0.03, cellY + cellH * 0.08, bw * 0.04, cellH * 0.84));
 
             // Cream/white lithium cylinder sleeve.
@@ -730,7 +738,7 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.setBrush(body);
             ink.drawRoundedRect(QRectF(cellX, cellY, cellW, cellH), cellH * 0.15, cellH * 0.15);
 
-            // Signature Tadiran green + orange accent bands on positive side.
+            // Signature Tadiran green + orange stripes on positive side.
             QLinearGradient greenBand(0, cellY, 0, cellY + cellH);
             greenBand.setColorAt(0.0, QColor("#185738"));
             greenBand.setColorAt(0.35, QColor("#3fb579"));
@@ -740,35 +748,24 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.drawRect(QRectF(cellX + cellW * 0.66, cellY + 0.5, cellW * 0.24, cellH - 1.0));
             ink.setBrush(QColor("#d9592b"));
             ink.drawRect(QRectF(cellX + cellW * 0.60, cellY + 0.5, cellW * 0.06, cellH - 1.0));
-
-            if (cellW >= 16.0 && cellH >= 8.0) {
-                QFont f = baseFont;
-                f.setBold(true);
-                f.setPixelSize(std::clamp(int(cellH * 0.46), 6, 8));
-                ink.setFont(f);
-                ink.setPen(QColor(42, 46, 50, 220));
-                ink.drawText(QRectF(cellX + 1.5, cellY, cellW * 0.58, cellH), Qt::AlignCenter, QStringLiteral("3.6V"));
-            }
         } else {
-            // Empty cylindrical cradle with recessed well, brass spring on left, flat tab on right.
+            // Empty cylindrical cradle with recessed well, coiled brass spring, and positive contact plate.
             const double wellX = x0 + bw * 0.09, wellW = bw * 0.82;
             const double wellY = y0 + bh * 0.16, wellH = bh * 0.68;
             ink.setPen(QPen(QColor("#121417"), 0.7));
             ink.setBrush(QColor("#17191d"));
             ink.drawRoundedRect(QRectF(wellX, wellY, wellW, wellH), 1.5, 1.5);
-            // Coiled negative brass spring.
             ink.setPen(QPen(QColor("#c8aa58"), 1.1));
             for (int k = 0; k < 3; ++k) {
                 const double sx = wellX + 2.5 + k * 2.6;
                 ink.drawLine(QPointF(sx, wellY + 2.0), QPointF(sx + 1.4, wellY + wellH - 2.0));
             }
-            // Positive brass contact plate.
             ink.setPen(Qt::NoPen);
             ink.setBrush(QColor("#c8aa58"));
             ink.drawRect(QRectF(wellX + wellW - 3.0, wellY + wellH * 0.22, 2.4, wellH * 0.56));
         }
     } else {
-        // External 4.5V/6V battery pack + 4-pin EXT BATT motherboard header.
+        // External 4.5V/6V battery pack + 4-pin EXT BATT motherboard header (no text).
         const double bw = rawW;
         const double bh = rawH;
         const double x0 = -bw / 2.0, y0 = -bh / 2.0;
@@ -776,12 +773,10 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
         const double hdrH = std::min(bh * 0.85, 18.0);
         const QRectF hdr(x0 + 1.0, -hdrH / 2.0, hdrW, hdrH);
 
-        // 4-pin male header block.
         ink.setPen(QPen(QColor("#121417"), 0.8));
         ink.setBrush(QColor("#23262c"));
         ink.drawRoundedRect(hdr, 1.2, 1.2);
         if (!installed) {
-            // 4 bare gold header pins.
             ink.setPen(Qt::NoPen);
             ink.setBrush(QColor("#e4c362"));
             for (int p = 0; p < 4; ++p) {
@@ -789,18 +784,15 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
                 ink.drawRect(QRectF(hdr.center().x() - 1.2, py - 1.0, 2.4, 2.0));
             }
         } else {
-            // Plugged white/black Molex connector on the header.
             ink.setPen(QPen(QColor("#8c8a80"), 0.7));
             ink.setBrush(QColor("#e8e4d5"));
             ink.drawRoundedRect(hdr.adjusted(-0.5, 0.5, 0.5, -0.5), 1.2, 1.2);
-            // Red & black wire leads to the external pack.
             const QRectF pack(hdr.right() + std::max(4.0, bw * 0.14), y0 + bh * 0.08,
                               bw - hdr.width() - std::max(6.0, bw * 0.16), bh * 0.84);
             ink.setPen(QPen(QColor("#cc352c"), 1.3));
             ink.drawLine(QPointF(hdr.right(), -hdrH * 0.24), QPointF(pack.left(), -pack.height() * 0.18));
             ink.setPen(QPen(QColor("#1e2126"), 1.3));
             ink.drawLine(QPointF(hdr.right(), hdrH * 0.24), QPointF(pack.left(), pack.height() * 0.18));
-            // External ribbed black battery pack housing.
             QLinearGradient pg(pack.topLeft(), pack.bottomLeft());
             pg.setColorAt(0.0, QColor("#363a42"));
             pg.setColorAt(0.5, QColor("#26292f"));
@@ -808,13 +800,11 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
             ink.setPen(QPen(QColor("#101215"), 0.9));
             ink.setBrush(pg);
             ink.drawRoundedRect(pack, 2.2, 2.2);
-            if (pack.width() >= 12.0 && pack.height() >= 10.0) {
-                QFont f = baseFont;
-                f.setBold(true);
-                f.setPixelSize(std::clamp(int(pack.height() * 0.36), 6, 8));
-                ink.setFont(f);
-                ink.setPen(QColor(224, 228, 232, 210));
-                ink.drawText(pack, Qt::AlignCenter, QStringLiteral("6V"));
+            // Subtle molded ribs on the black pack casing.
+            ink.setPen(QPen(QColor(255, 255, 255, 24), 0.7));
+            for (double ry : {0.30, 0.50, 0.70}) {
+                const double y = pack.top() + pack.height() * ry;
+                ink.drawLine(QPointF(pack.left() + 2.5, y), QPointF(pack.right() - 2.5, y));
             }
         }
     }
@@ -823,7 +813,7 @@ static void drawBattery(QPainter &ink, const QRectF &box, BatteryStyle style,
 
 static void drawComponent(QPainter &ink, const Expansion::Component &part, const QPolygonF &polygon,
                           const QPalette &palette, const Expansion::BoardArt &art, bool populated = false,
-                          BatteryStyle batteryStyle = BatteryStyle::CoinCell, const QFont &baseFont = QFont())
+                          BatteryStyle batteryStyle = BatteryStyle::CoinCell)
 {
     using Expansion::Part;
     const auto box = polygon.boundingRect();
@@ -844,7 +834,7 @@ static void drawComponent(QPainter &ink, const Expansion::Component &part, const
     if (part.kind=="board_connector") {
         drawBoardConnector(ink,part.package,box);
     } else if (isBatteryRtcComponent(part)) {
-        drawBattery(ink, box, batteryStyle, populated, part.label, baseFont);
+        drawBattery(ink, box, batteryStyle, populated);
     } else if (part.type==Part::Chip && (part.label.contains("heatsink", Qt::CaseInsensitive) ||
                                        part.model.contains("heatsink", Qt::CaseInsensitive))) {
         ink.translate(box.topLeft());
@@ -1206,7 +1196,7 @@ protected:
                 const bool isPopulated = isBatt ? !batteryRemoved : populatedRam.contains(i);
                 const BatteryStyle bStyle = isBatt ? batteryStyleFor(part, machineId, appearances.value(QStringLiteral("battery_style")))
                                                    : BatteryStyle::CoinCell;
-                drawComponent(ink,part,poly,palette(),boardArt,isPopulated,bStyle,font());
+                drawComponent(ink,part,poly,palette(),boardArt,isPopulated,bStyle);
                 if (part.type==Expansion::Part::Chip && !isBatt &&
                     !part.label.contains("heatsink",Qt::CaseInsensitive) &&
                     !part.model.contains("heatsink",Qt::CaseInsensitive) &&
@@ -2029,8 +2019,14 @@ static Expansion::Layout schematicLayout(int machine)
     }
     if (machines[machine].type >= MACHINE_TYPE_286) {
         switch (defaultBatteryStyleForMachine(machine)) {
-            case BatteryStyle::VartaBarrel:
-                result.components.append(component(Expansion::Part::Battery, "battery_varta", tr("Varta 3.6V NiCd battery"), {190, 22, 36, 17}));
+            case BatteryStyle::VartaBlue:
+                result.components.append(component(Expansion::Part::Battery, "battery_varta_blue", tr("Varta 3/60DK battery"), {190, 22, 36, 17}));
+                break;
+            case BatteryStyle::VartaGreen:
+                result.components.append(component(Expansion::Part::Battery, "battery_varta_green", tr("Varta 3/V80H battery"), {190, 22, 36, 17}));
+                break;
+            case BatteryStyle::VartaMempac:
+                result.components.append(component(Expansion::Part::Battery, "battery_varta_mempac", tr("Varta Mempac battery"), {190, 22, 34, 17}));
                 break;
             case BatteryStyle::DallasRtc:
                 result.components.append(component(Expansion::Part::Battery, "battery_dallas", tr("Dallas DS12887 RTC"), {188, 22, 40, 20}));
@@ -3933,12 +3929,14 @@ void SettingsExpansion::showSlotContextMenu(int row, const QPoint &globalPos)
             menu.addSeparator();
             QMenu *styleMenu = menu.addMenu(tr("Battery type"));
             const QList<QPair<QString, QString>> styles = {
-                { {},                          tr("Automatic") },
-                { QStringLiteral("coin"),      tr("CR2032 coin cell") },
-                { QStringLiteral("varta"),     tr("Varta 3.6V NiCd barrel") },
-                { QStringLiteral("dallas"),    tr("Dallas DS12887 RTC") },
-                { QStringLiteral("lithium"),   tr("3.6V Lithium cylinder") },
-                { QStringLiteral("external"),  tr("External 6V battery pack") },
+                { {},                              tr("Automatic") },
+                { QStringLiteral("coin"),          tr("CR2032 coin cell") },
+                { QStringLiteral("varta_blue"),    tr("Varta 3/60DK (Blue NiCd)") },
+                { QStringLiteral("varta_green"),   tr("Varta 3/V80H (Green NiMH)") },
+                { QStringLiteral("varta_mempac"),  tr("Varta Mempac 3.6V") },
+                { QStringLiteral("dallas"),        tr("Dallas DS12887 RTC") },
+                { QStringLiteral("lithium"),       tr("3.6V Lithium cylinder") },
+                { QStringLiteral("external"),      tr("External 6V battery pack") },
             };
             for (const auto &entry : styles) {
                 QAction *act = styleMenu->addAction(entry.second, this, [this, key = entry.first] {
