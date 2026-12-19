@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:46+0000\n"
+"PO-Revision-Date: 2026-12-19 16:47+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -5674,13 +5674,13 @@ msgid "Plug and Play"
 msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "Plug and Play ISA"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Endereço padrão/legado"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "IRQ padrão/legado"
 
 msgid "IRQ (jumper)"
 msgstr ""
