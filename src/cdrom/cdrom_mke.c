@@ -201,7 +201,20 @@ typedef struct mke_interface_t {
 
     uint8_t    drvsel;
     uint8_t    data_select;
+
+    uint16_t   base;
+    uint8_t    pc98_addressing;
 } mke_interface_t;
+
+/* Used by the Qt/SDL/OSD status bars to distinguish an MKE drive served by
+   a CT2720's built-in interface from one waiting for a separate ISA card. */
+static int mke_embedded_interfaces = 0;
+
+int
+mke_embedded_interface_active(void)
+{
+    return mke_embedded_interfaces > 0;
+}
 
 #ifdef ENABLE_MKE_LOG
 int mke_do_log = ENABLE_MKE_LOG;
@@ -1901,7 +1914,7 @@ mke_write(uint16_t port, uint8_t val, void *priv)
 
     mke_log("[%04X:%08X] [W] %04X = %02X\n", CS, cpu_state.pc, port, val);
 
-    /* if (mke->present || ((port & 0x0003) == 0x0003)) */  switch (port & 0x0003) {
+    /* if (mke->present || ((port & 0x0003) == 0x0003)) */  switch (mki->pc98_addressing ? ((port >> 8) & 0x0003) : (port & 0x0003)) {
         case 0:
             if (mke->present)
                 mke_command(mke, val);
@@ -1936,7 +1949,7 @@ mke_read(uint16_t port, void *priv)
     mke_t           *mke = &(mki->mke[mki->drvsel & 0x03]);
     uint8_t          ret = 0x00;
 
-    if (mke->present)  switch (port & 0x0003) {
+    if (mke->present)  switch (mki->pc98_addressing ? ((port >> 8) & 0x0003) : (port & 0x0003)) {
         case 0:
             /* Info */
             if (mki->is_sb && mki->data_select)
@@ -2016,6 +2029,17 @@ mke_close(void *priv)
 {
     mke_interface_t *mki = (mke_interface_t *) priv;
 
+    if (mki->pc98_addressing && (mke_embedded_interfaces > 0))
+        mke_embedded_interfaces--;
+
+    if (mki->pc98_addressing) {
+        for (uint8_t i = 0; i < 4; i++)
+            io_removehandler(((0x30 + i) << 8) | (mki->base & 0xff), 1, mke_read, NULL, NULL, mke_write, NULL, NULL, mki);
+    } else {
+        io_removehandler(mki->base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL,
+                         mke_write, NULL, NULL, mki);
+    }
+
     for (uint8_t i = 0; i < 4; i++) {
         mke_t *mke = &(mki->mke[i]);
 
@@ -2031,7 +2055,7 @@ mke_close(void *priv)
 }
 
 void *
-mke_init(const device_t *info)
+mke_init_embedded(uint8_t flags, uint16_t base)
 {
     mke_interface_t *mki = (mke_interface_t *) calloc(1, sizeof(mke_interface_t));
     int              num = 0;
@@ -2096,13 +2120,27 @@ mke_init(const device_t *info)
         }
     }
 
-    mki->is_sb                  = info->local & 1;
-    mki->word_data              = info->local & 2;
+    mki->is_sb                  = flags & 1;
+    mki->word_data              = flags & 2;
+    mki->base                   = base;
+    mki->pc98_addressing             = (flags & 4) != 0;
+    if (mki->pc98_addressing)
+        mke_embedded_interfaces++;
 
-    uint16_t base = device_get_config_hex16("base");
-    io_sethandler(base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL, mke_write, NULL, NULL, mki);
+    if (mki->pc98_addressing) {
+        for (uint8_t i = 0; i < 4; i++)
+            io_sethandler(((0x30 + i) << 8) | (base & 0xff), 1, mke_read, NULL, NULL, mke_write, NULL, NULL, mki);
+    } else {
+        io_sethandler(base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL, mke_write, NULL, NULL, mki);
+    }
 
     return mki;
+}
+
+void *
+mke_init(const device_t *info)
+{
+    return mke_init_embedded(info->local & 3, device_get_config_hex16("base"));
 }
 
 static const device_config_t mke_config[] = {

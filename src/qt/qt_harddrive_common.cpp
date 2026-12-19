@@ -584,6 +584,46 @@ Harddrives::scsiPlan(bus_owner_t *owners)
 }
 
 /**
+ * @brief Finds the Sound Blaster card that owns the MKE CD-ROM bus, if any.
+ *
+ * The CT2720's Creative CD-ROM port share the Sound Blaster slot and can be
+ * disabled in its device configuration.  There is only one MKE bus, so the
+ * first enabled card is its owner.
+ *
+ * @return 1 with a controller, else 0.
+ */
+static int
+mkePlan(bus_owner_t *owner)
+{
+    int snd[SOUND_CARD_MAX];
+
+    for (int i = 0; i < SOUND_CARD_MAX; i++)
+        snd[i] = sound_card_current[i];
+
+    if (Settings::settings != nullptr) {
+        for (int i = 0; i < SOUND_CARD_MAX; i++)
+            snd[i] = Settings::settings->currentSoundCard(i);
+    }
+
+    for (int i = 0; i < SOUND_CARD_MAX; i++) {
+        const device_t *dev = sound_card_getdevice(snd[i]);
+        if (dev != &sb_16_ct2720_device)
+            continue;
+
+        device_context_t ctx;
+        device_set_context(&ctx, dev, i + 1);
+        if (config_get_int(ctx.name, "cdrom", 1)) {
+            owner->device   = dev;
+            owner->instance = i + 1;
+            owner->onboard  = 0;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/**
  * @brief A device's label: its short name, with "(Onboard)" for a chip on
  *        the machine's board.
  *
@@ -765,7 +805,9 @@ unitsText(const QList<int> &units)
             for (const int fdc : numbers)
                 parts.append(QObject::tr("FDC %1").arg(fdc));
         } else if (kind == KindInterface) {
-            continue;
+            /* The only interface bus with an owning sound card is the
+               Creative/Panasonic MKE port built into the CT2720. */
+            parts.append(QObject::tr("CD-ROM"));
         } else {
             QStringList runs;
 
@@ -815,6 +857,10 @@ Harddrives::ControllerGroups::ControllerGroups()
     owned = scsiPlan(owners);
     for (int scsiBus = 0; scsiBus < owned; scsiBus++)
         addOwner(owners[scsiBus], busUnit(HDD_BUS_SCSI, scsiBus << 4));
+
+    bus_owner_t mkeowner = {};
+    if (mkePlan(&mkeowner))
+        addOwner(mkeowner, busUnit(CDROM_BUS_MKE, 0));
 }
 
 /**
@@ -946,6 +992,10 @@ Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
         }
 
         case KindInterface:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                    return i;
+            }
             for (int i = 0; i < groups.size(); i++) {
                 if ((groups[i].type == GroupInterface) && (groups[i].bus == bus))
                     return i;

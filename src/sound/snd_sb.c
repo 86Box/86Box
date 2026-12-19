@@ -37,6 +37,7 @@
 #include <86box/isapnp.h>
 #include <86box/hdc_ide.h>
 #include <86box/io.h>
+#include <86box/cdrom_mke.h>
 #include <86box/mca.h>
 #include <86box/mem.h>
 #include <86box/midi.h>
@@ -5832,7 +5833,8 @@ sb_16_init(UNUSED(const device_t *info))
    DMA wiring follow the PC-98 board, not the ISA SB16 configuration.
    References: j02.nobody.jp/jto98/n_desk_sound/ct2720s.htm,
    NP21/W cbus/ct1741io.c and sound/ct1741c.c, and MAME sb16_ct2720.cpp.
-   The proprietary CD-ROM interface is not emulated. */
+   Its Creative/Panasonic CD-ROM interface is the same MKE register set as
+   the standalone controller and can be switched off when unused. */
 typedef struct sb_ct2720_t {
     sb_t        sb; /* Shared mixer/source callbacks take an sb_t pointer. */
     mpu_t       mpu;
@@ -5848,6 +5850,7 @@ typedef struct sb_ct2720_t {
     uint8_t     opn_irq;
     uint8_t     sb_irq_state;
     uint8_t     opn_irq_state;
+    void       *mke; /* Optional built-in Creative CD-ROM interface. */
 } sb_ct2720_t;
 
 static const uint8_t sb_ct2720_irq[4] = { 3, 10, 12, 5 };
@@ -6178,6 +6181,8 @@ sb_ct2720_init(UNUSED(const device_t *info))
     for (unsigned int i = 0; i < sizeof(sb_ct2720_ports); i++)
         io_sethandler((sb_ct2720_ports[i] << 8) | (dev->base & 0xff), 1,
                       sb_ct2720_read, NULL, NULL, sb_ct2720_write, NULL, NULL, dev);
+    if (device_get_config_int("cdrom"))
+        dev->mke = mke_init_embedded(1 | 4, dev->base);
     sb_ct2720_reset(dev);
     return dev;
 }
@@ -6205,6 +6210,10 @@ sb_ct2720_close(void *priv)
     timer_disable(&dev->sb.dsp.wb_timer);
     timer_disable(&dev->sb.dsp.irq_timer);
     timer_disable(&dev->sb.dsp.irq16_timer);
+    if (dev->mke != NULL) {
+        mke_close(dev->mke);
+        dev->mke = NULL;
+    }
     dev->sb_irq_state = dev->opn_irq_state = 0;
     sb_ct2720_update_irq(dev);
     sb_close(&dev->sb);
@@ -8827,6 +8836,12 @@ static const device_config_t sb_ct2720_config[] = {
         .description    = "Enable Game port",
         .type           = CONFIG_BINARY,
         .default_int    = 0
+    },
+    {
+        .name           = "cdrom",
+        .description    = "Enable Creative CD-ROM interface (MKE)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 1
     },
     {
         .name           = "control_pc_speaker",
