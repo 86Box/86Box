@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:52+0000\n"
+"PO-Revision-Date: 2026-12-19 20:19+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -2484,9 +2484,13 @@ msgstr "Imagem QCOW2 diferencial (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Escritas seguras (QCOW2): ordena cada escrita no disco hospedeiro; mais lento"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Mantêm a imagem consistente se o hospedeiro falhar ou perder a energia, e "
+"faz a descarga de cache do convidado aguardar até que os dados estejam no "
+"disco do hospedeiro."
 
 msgid "Large blocks (2 MB)"
 msgstr "Blocos grandes (2 MB)"
@@ -3416,19 +3420,19 @@ msgid "EMS 2 Memory Size"
 msgstr "Tamanho de Memória EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Endereço inicial do intervalo 1 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Tamanho do intervalo 1 (KB, 0 = nenhum)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Endereço inicial do intervalo 2 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Tamanho do intervalo 2 (KB, 0 = nenhum)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Modo EMS Rápido (EMS 16 bits)"
 
 msgid "Off (8-bit)"
 msgstr "Desligado (8 bits)"
@@ -3437,13 +3441,13 @@ msgid "On (16-bit)"
 msgstr "Ligado (16 bits)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Modo de Página Dupla"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Endereço Inicial da Memória Convencional"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Memória usada para os 640K de base"
 
 msgid "Up to 256K"
 msgstr "Até 256K"
@@ -3461,19 +3465,19 @@ msgid "260H (default)"
 msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Preencher memória base de (KB, 0 = não preencher)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Início da memória extendida (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Tamanho da memória extendida (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Largura da transferência EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Endereço de controle da placa"
 
 msgid "I/O address (switches)"
 msgstr "Endereço I/O (chaves)"
@@ -3482,40 +3486,40 @@ msgid "I/O address (new EEPROM)"
 msgstr "Endereço I/O (EEPROM nova)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (fábrica)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Barramento (Plug de seleção de PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 bits (Plug colocado)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 bits (Sem plug)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Preenchimento convencional (EEPROM nova)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "KB de início da memória extendida (EEPROM nova, 0 = nenhum)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Tamanho em KB da memória extendida (EEPROM nova)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Revisão do ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (512K granularidade extendida)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (128K granularidade extendida)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Opção de 6MB Piggyback"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Número da placa (jumper E9-E12)"
 
 msgid "Enable EMS"
 msgstr "Habilitar EMS"
@@ -4309,7 +4313,7 @@ msgid "Monitor EDID"
 msgstr "EDID do monitor"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Interrupção VGA"
 
 msgid "Export…"
 msgstr "Exportar…"
@@ -4474,7 +4478,7 @@ msgid "B4 (sideways)"
 msgstr "B4 (de lado)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (de lado)"
 
 msgid "Continuous, 10 x 11 inches"
 msgstr "Contínuo, 10 x 11 polegadas"
@@ -5344,10 +5348,10 @@ msgid "Archives"
 msgstr "Arquivos"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Listas de reprodução"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "A lista de reprodução não pôde ser lida, ou ela não lista imagens."
 
 msgid "New USB flash drive"
 msgstr "Novo disco flash USB"
@@ -5728,7 +5732,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fixo)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Velocidade do Eixo 1,2MB"
 
 msgid "Single Speed"
 msgstr "Velocidade Simples"
@@ -5737,22 +5741,22 @@ msgid "Dual Speed"
 msgstr "Velocidade Dupla"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Tipo de Drive da Posição 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Sem Drive / Outro (720KB, 8 polegadas)"
 
 msgid "360KB or 1.2MB"
 msgstr "360KB ou 1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Tipo de Drive da Posição 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Tipo de Drive da Posição 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Tipo de Drive da Posição 3"
 
 msgid "Zero wait state"
 msgstr "Estado de espera zero"
@@ -6172,7 +6176,7 @@ msgid "EISA slot"
 msgstr "Slot EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Tipo de ID de configuração EISA"
 
 msgid "Slot 1"
 msgstr "Slot 1"
@@ -6721,7 +6725,7 @@ msgid "Release All"
 msgstr "Soltar Todas"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Segurar \"%1\" pressionado"
 
 msgid "&Layout"
 msgstr "&Leiaute"
@@ -6730,10 +6734,10 @@ msgid "&Release all held keys"
 msgstr "&Liberar todas teclas presas"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (Classic / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (Extended / Hiragana)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
