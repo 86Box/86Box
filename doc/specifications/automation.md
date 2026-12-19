@@ -241,12 +241,16 @@ wake-up, unlock, MCLK, memory test, relock, then CRTC, sequencer and DAC per
 mode. With `reads`, port reads are recorded too. The access is recorded once
 its dispatch is done, so the value read and whether any handler took it are
 known; a word or doubleword access is one record of that size, not one per
-byte. All of io.c's `outb()`/`outw()`/`outl()`/`inb()`/`inw()`/`inl()` run on
-the CPU thread, as the automation commands do, so the log needs no lock.
-Memory-mapped registers — an S3 MMIO window, PCI BAR registers, 8514
-registers written through MMIO — don't go through io.c and aren't recorded.
-Logging charges no cycles and touches no device state, so a run with the log
-on behaves the same as one with it off (see [Determinism notes](#determinism-notes)).
+byte, and it is recorded when any byte port it covers is in the filter (a word
+write to an index/data pair is logged when either port is). Only accesses made
+on the CPU thread are recorded: the debugger's port peek/poke in the Qt memory
+viewer calls `outb()`/`inb()` from the UI thread, and those are dropped, which
+keeps the ring single-writer (the automation commands run on the CPU thread
+too), so the log needs no lock. Memory-mapped registers — an S3 MMIO window,
+PCI BAR registers, 8514 registers written through MMIO — don't go through io.c
+and aren't recorded. Logging charges no cycles and touches no device state, so
+a run with the log on behaves the same as one with it off (see
+[Determinism notes](#determinism-notes)).
 
 The last 65536 records are kept. Read them with `iolog read`, from the `next`
 of the previous read, often enough not to lose any (the reply's `lost`). Each
@@ -262,6 +266,27 @@ record is `recsize` (24) bytes, little-endian:
 | 16 | 4 | value written, or read |
 | 20 | 2 | CS of the instruction that made the access |
 | 22 | 2 | low 16 bits of its EIP |
+
+About the time and EIP fields:
+
+- The times follow the CPU's timestamp counter. A hard reset zeroes that
+  counter (`timer_init()`), and the recorded times are rebased so they stay
+  monotonic across the reset, continuing from the newest record. The guest
+  can also write the counter itself (WRMSR, `timer_set_new_tsc()`): a write
+  that moves it back past the log's base rebases the log the same way, but one
+  that lands between the base and the newest record can still move a record's
+  time backwards.
+- Under the dynarec, the counter is only updated at translated-block
+  boundaries, so every write in one block shares a timestamp (and an EIP).
+- The EIP is the start of the instruction that made the access
+  (`cpu_state.oldpc`), not the next instruction. The 808x cores set it at the
+  top of the instruction loop, where the prefetch queue can already have
+  advanced the fetch pointer a few bytes past the executing instruction, and a
+  repeated (REP) instruction keeps its first iteration's value.
+
+The record numbers — a record's `seq` and the reply's `next`, `first` and
+`start` — are 32-bit and wrap at 2^32 records; a client that leaves the log on
+that long should treat them as modulo 2^32.
 
 ## Serial ports
 

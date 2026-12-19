@@ -141,6 +141,19 @@ def run(c, wrap, failures):
     c.cmd("iow 0x3c5 1 2")
     check(c.cmd("iolog read").get("count") == 1, "single port filter")
 
+    # A word access is logged when any byte port it covers is in the filter:
+    # with only the data port 3c5 filtered, a word write at the index port
+    # 3c4 (covering 3c4-3c5) is logged as one record, and a word write at
+    # 3c6 (covering 3c6-3c7) is not.
+    c.cmd("iolog clear")
+    c.cmd("iolog on 3c5")
+    c.cmd("iow 0x3c4 2 0x1234")
+    c.cmd("iow 0x3c6 2 0x5678")
+    r = c.cmd("iolog read")
+    recs = records(r)
+    check(r.get("count") == 1 and recs[0][2] == 0x3c4 and recs[0][3] == 2 and recs[0][5] == 0x1234,
+          "word write logged when any covered port is in the filter, got count=%s" % r.get("count"))
+
     if wrap:
         c.cmd("iolog on")
         total = 0

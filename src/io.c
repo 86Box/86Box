@@ -702,7 +702,7 @@ inw(uint16_t port)
     }
 
     io_cycle = 0;
-    if (automation_io_read_logged(port))
+    if (automation_io_read_logged_range(port, 2))
         automation_io_log(port, 2, ret, 0, found);
     io_log("[%04X:%08X] (%i, %i, %04i) in w(%04X) = %04X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
@@ -788,7 +788,7 @@ outw(uint16_t port, uint16_t val)
     }
 
     io_cycle = 0;
-    if (automation_io_logged(port))
+    if (automation_io_logged_range(port, 2))
         automation_io_log(port, 2, val, 1, found);
     io_log("[%04X:%08X] (%i, %i, %04i) outw(%04X, %04X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
@@ -914,7 +914,7 @@ inl(uint16_t port)
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 
     io_cycle = 0;
-    if (automation_io_read_logged(port))
+    if (automation_io_read_logged_range(port, 4))
         automation_io_log(port, 4, ret, 0, found);
     io_log("[%04X:%08X] (%i, %i, %04i) in l(%04X) = %08X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
@@ -1017,7 +1017,7 @@ outl(uint16_t port, uint32_t val)
     }
 
     io_cycle = 0;
-    if (automation_io_logged(port))
+    if (automation_io_logged_range(port, 4))
         automation_io_log(port, 4, val, 1, found);
     io_log("[%04X:%08X] (%i, %i, %04i) outl(%04X, %08X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 

@@ -75,12 +75,20 @@ extern void    automation_int_fault(void);
 extern void    automation_int_check(void);
 /* I/O log (iolog command): io.c's outb()/outw()/outl() and inb()/inw()/inl()
    call automation_io_log() for every access to a port logged, once dispatch
-   is done, on the CPU thread. Reads are logged only when asked for. */
+   is done. Only accesses made on the CPU thread are logged (automation_io_log()
+   drops the others), which keeps the ring single-writer. Reads are logged only
+   when asked for. A word or doubleword access is logged when any byte port it
+   covers is in the filter. */
 extern int     automation_io_on;
 extern int     automation_io_reads;
 extern uint8_t automation_io_ports[8192]; /* bitmap of the ports logged */
 #    define automation_io_logged(port)      (automation_io_on && (automation_io_ports[(port) >> 3] & (1 << ((port) & 7))))
 #    define automation_io_read_logged(port) (automation_io_reads && automation_io_logged(port))
+/* Any byte port of a port..port+size-1 access in the filter? automation_io_on
+   comes first, so the cost when the log is off is one load and one branch. */
+#    define automation_io_logged_range(port, size)      (automation_io_on && automation_io_range_logged((port), (size)))
+#    define automation_io_read_logged_range(port, size) (automation_io_reads && automation_io_logged_range((port), (size)))
+extern int  automation_io_range_logged(uint16_t port, int size);
 extern void automation_io_log(uint16_t port, int size, uint32_t val, int write, int found);
 #else
 #    define automation_init()
@@ -97,9 +105,11 @@ extern void automation_io_log(uint16_t port, int size, uint32_t val, int write, 
 #    define automation_int_enter(vector)
 #    define automation_int_fault()
 #    define automation_int_check()
-#    define automation_io_logged(port)      0
-#    define automation_io_read_logged(port) 0
-#    define automation_io_log(port, size, val, write, found)
+#    define automation_io_logged(port)                       0
+#    define automation_io_read_logged(port)                  0
+#    define automation_io_logged_range(port, size)           0
+#    define automation_io_read_logged_range(port, size)      0
+#    define automation_io_log(port, size, val, write, found) ((void) 0)
 #endif
 
 #ifdef __cplusplus

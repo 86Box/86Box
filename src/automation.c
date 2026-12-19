@@ -1260,13 +1260,39 @@ automation_int_check(void)
     }
 }
 
+/* I/O log time base (the log itself lives below, with the iolog command).
+   A record's time is iolog_off + (tsc - iolog_tsc0), so the times can
+   continue across a discontinuity of the CPU's timestamp counter;
+   automation_reset() rebases them on a hard reset. */
+static uint64_t iolog_tsc0; /* tsc the current epoch's times are relative to */
+static uint64_t iolog_off;  /* elapsed time before the current epoch */
+static uint64_t iolog_last; /* elapsed time of the newest record */
+
+/* Continue the recorded times from the newest record when the timestamp
+   counter may have jumped backwards: a hard reset zeroes it in timer_init()
+   (pc_reset_hard_init() runs that before resetx86() reaches
+   automation_reset()), and the guest can write it via WRMSR
+   (timer_set_new_tsc()). */
+static void
+iolog_rebase(void)
+{
+    iolog_off  = iolog_last;
+    iolog_tsc0 = (uint64_t) tsc;
+}
+
 void
 automation_reset(int hard)
 {
     itr_give_up(0);
-    if (hard)
+    if (hard) {
         hard_resets++;
-    else
+        /* Keep the iolog's recorded times monotonic across the reset: rebase
+           them if the timestamp counter went back past the log's base
+           (timer_init() zeroed it earlier in this reset). A chipset reset
+           line leaves tsc running, and then there is nothing to rebase. */
+        if ((uint64_t) tsc < iolog_tsc0)
+            iolog_rebase();
+    } else
         soft_resets++;
     last_reset_ms = emu_ms;
 }
@@ -2773,11 +2799,14 @@ cmd_inttrace(int argc, char **argv)
    io.c's outb()/outw()/outl() and inb()/inw()/inl() record the access once
    dispatch is done, so the value read and whether any handler took it are
    known; outw()/outl() log once with the access's real size, not once per
-   byte of their fallback. All of them run on the CPU thread, as the
-   automation commands do, so the ring needs no lock. Memory-mapped registers
-   (MMIO windows, PCI BARs) don't go through io.c and aren't logged. Logging
-   charges no cycles and touches no device state, so a run with the log on
-   behaves the same as one with it off. */
+   byte of their fallback, and a word or doubleword access is logged when any
+   byte port it covers is in the filter. Only accesses made on the CPU thread
+   are logged: the Qt memory viewer's debugger peek/poke calls outb()/inb()
+   from the UI thread while automation_poll() runs on the CPU thread outside
+   the blit lock, and dropping those keeps the ring single-writer, so it needs
+   no lock. Memory-mapped registers (MMIO windows, PCI BARs) don't go through
+   io.c and aren't logged. Logging charges no cycles and touches no device
+   state, so a run with the log on behaves the same as one with it off. */
 #define IOLOG_RING        65536 /* records kept; a power of two */
 #define IOLOG_READ_MAX    1024  /* records an iolog read returns by default */
 #define IOLOG_RECSIZE     24    /* bytes of a record on the wire */
@@ -2802,28 +2831,62 @@ int                 automation_io_reads;
 uint8_t             automation_io_ports[8192]; /* bitmap of the ports logged */
 static iolog_rec_t *iolog_ring;
 static uint32_t     iolog_next;
-static uint64_t     iolog_tsc0;
 
 static void
 iolog_clear(void)
 {
     iolog_next = 0;
+    iolog_off  = 0;
+    iolog_last = 0;
     iolog_tsc0 = (uint64_t) tsc;
+}
+
+/* Any byte port of a port..port+size-1 access in the filter? Called only
+   when the log is on (the macros in automation.h check automation_io_on
+   first). */
+int
+automation_io_range_logged(uint16_t port, int size)
+{
+    for (int i = 0; i < size; i++) {
+        const uint16_t p = (uint16_t) (port + i);
+
+        if (automation_io_ports[p >> 3] & (1 << (p & 7)))
+            return 1;
+    }
+    return 0;
 }
 
 void
 automation_io_log(uint16_t port, int size, uint32_t val, int write, int found)
 {
-    iolog_rec_t *r = &iolog_ring[iolog_next & (IOLOG_RING - 1)];
+    iolog_rec_t *r;
+    uint64_t     now = (uint64_t) tsc;
+
+    /* Only the CPU thread logs: other threads' port accesses (the debugger's
+       peek/poke) would race automation_poll()'s reads of the ring. */
+    if (!is_cpu_thread)
+        return;
+    /* The counter went back past the log's base (a hard reset zeroed it
+       between timer_init() and this record, or the guest wrote it via
+       WRMSR): rebase so the times stay monotonic. A WRMSR that lands above
+       the base but below the newest record can still move a time back. */
+    if (now < iolog_tsc0)
+        iolog_rebase();
+
+    r = &iolog_ring[iolog_next & (IOLOG_RING - 1)];
 
     r->seq    = iolog_next;
-    r->tsc    = (uint64_t) tsc - iolog_tsc0;
+    r->tsc    = iolog_off + (now - iolog_tsc0);
     r->port   = port;
     r->size   = size;
     r->flags  = (write ? 0 : IOLOG_F_READ) | (found ? 0 : IOLOG_F_UNCLAIMED) | (in_smm ? IOLOG_F_SMM : 0);
     r->val    = val;
     r->seg_cs = CS;
-    r->eip    = cpu_state.pc & 0xffff;
+    /* The start of the instruction that made the access, not the next one.
+       Under the dynarec this is the start of the translated block, so every
+       write in one block shares it, like the timestamp. */
+    r->eip     = cpu_state.oldpc & 0xffff;
+    iolog_last = r->tsc;
     iolog_next++;
 }
 
@@ -4106,6 +4169,11 @@ automation_close(void)
 #endif
     if (use_tcp)
         remove(automation_token_file);
+
+    free(iolog_ring);
+    iolog_ring          = NULL;
+    automation_io_on    = 0;
+    automation_io_reads = 0;
 }
 
 void
