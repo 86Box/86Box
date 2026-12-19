@@ -2716,8 +2716,14 @@ msgstr "&Genişleme aygıtları…"
 msgid "Download file"
 msgstr "Dosyayı indir"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Ekran görüntüsü klasörünü aç…"
@@ -2830,8 +2836,8 @@ msgstr "Taşındı"
 msgid "I Copied It"
 msgstr "Kopyalandı"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitör #%1"
+msgid "Monitor #%1"
+msgstr "Monitör #%1"
 
 msgid "MiB"
 msgstr "MiB"

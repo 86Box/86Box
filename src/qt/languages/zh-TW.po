@@ -2650,8 +2650,14 @@ msgstr "擴展匯流排裝置 (&E)…"
 msgid "Download file"
 msgstr "下載檔案"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
@@ -2761,8 +2767,8 @@ msgstr "我已移動這部機器"
 msgid "I Copied It"
 msgstr "我已複製這部機器"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box 監視器 #%1"
+msgid "Monitor #%1"
+msgstr "監視器 #%1"
 
 msgid "MiB"
 msgstr "MiB"

@@ -2686,8 +2686,14 @@ msgstr "&Expansiebusapparaten…"
 msgid "Download file"
 msgstr "Bestand downloaden"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-&primaire beeldschermen"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "&Map met schermafbeeldingen openen…"
@@ -2795,8 +2801,8 @@ msgstr "Ik heb het verplaatst"
 msgid "I Copied It"
 msgstr "Ik heb het gekopieerd"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitor #%1"
+msgid "Monitor #%1"
+msgstr "Monitor #%1"
 
 msgid "MiB"
 msgstr "MiB"

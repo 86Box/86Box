@@ -2714,8 +2714,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Zobrazit neprimární moni&tory"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Otevřít složku se snímky o&brazovky…"
@@ -2828,8 +2834,8 @@ msgstr "Byl přesunut"
 msgid "I Copied It"
 msgstr "Byl zkopírován"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor 86Box č. %1"
+msgid "Monitor #%1"
+msgstr "Monitor č. %1"
 
 msgid "MiB"
 msgstr "MiB"

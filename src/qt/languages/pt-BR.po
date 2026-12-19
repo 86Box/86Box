@@ -2620,8 +2620,14 @@ msgstr "&Dispositivos no barramento de expansão…"
 msgid "Download file"
 msgstr "Baixar arquivo"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitores não &primários"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Ab&rir pasta de capturas de tela…"
@@ -2725,8 +2731,8 @@ msgstr "Movi"
 msgid "I Copied It"
 msgstr "Copiei"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor 86Box nº%1"
+msgid "Monitor #%1"
+msgstr "Monitor nº%1"
 
 msgid "MiB"
 msgstr "MiB"

@@ -2620,8 +2620,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Prikaži neprimarne monitore"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Otvori mapu snimaka zaslona…"
@@ -2725,8 +2731,8 @@ msgstr "Premjestio sam ga"
 msgid "I Copied It"
 msgstr "Kopirao sam ga"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor 86Box-a %1"
+msgid "Monitor #%1"
+msgstr "Monitor %1"
 
 msgid "MiB"
 msgstr "MiB"

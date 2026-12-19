@@ -2644,8 +2644,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Visa icke-primära skärmar"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Öppna skärmbildsmappen…"
@@ -2749,8 +2755,8 @@ msgstr "Jag flyttade den"
 msgid "I Copied It"
 msgstr "Jag kopierade den"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box skärm #%1"
+msgid "Monitor #%1"
+msgstr "Skärm #%1"
 
 msgid "MiB"
 msgstr "MiB"

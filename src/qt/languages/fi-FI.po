@@ -2615,8 +2615,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Näytä muut kuin ensisijaiset näytöt"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Avaa kuvakaappaukset-kansio…"
@@ -2720,8 +2726,8 @@ msgstr "Siirsin sen"
 msgid "I Copied It"
 msgstr "Kopioin sen"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitor %1"
+msgid "Monitor #%1"
+msgstr "Näyttö %1"
 
 msgid "MiB"
 msgstr "MiB"

@@ -2717,8 +2717,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Afișați monitoarele ne&primare"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Deschide &directorul de capturi de ecran…"
@@ -2832,8 +2838,8 @@ msgstr "Am mutat-o"
 msgid "I Copied It"
 msgstr "Am copiat-o"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor 86Box #%1"
+msgid "Monitor #%1"
+msgstr "Monitor #%1"
 
 msgid "MiB"
 msgstr "MiB"

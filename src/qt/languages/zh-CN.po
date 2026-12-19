@@ -2651,8 +2651,14 @@ msgstr "扩展总线设备(&E)…"
 msgid "Download file"
 msgstr "下载"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "显示非主显示器(&P)"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "打开屏幕截图文件夹(&F)…"
@@ -2759,8 +2765,8 @@ msgstr "我已移动这台机器"
 msgid "I Copied It"
 msgstr "我已复制这台机器"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box 显示器 #%1"
+msgid "Monitor #%1"
+msgstr "显示器 #%1"
 
 msgid "MiB"
 msgstr "MiB"

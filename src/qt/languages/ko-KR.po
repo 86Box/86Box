@@ -2669,8 +2669,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "기본 모니터가 아닌 모니터 표시(&P)"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "스크린샷 폴더 열기(&F)…"
@@ -2781,8 +2787,8 @@ msgstr "이동했습니다"
 msgid "I Copied It"
 msgstr "복사했습니다"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box 모니터 %1"
+msgid "Monitor #%1"
+msgstr "모니터 %1"
 
 msgid "MiB"
 msgstr "MiB"

@@ -2663,8 +2663,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Mostrar monitors no prim&aris"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Obre la ca&rpeta de captures…"
@@ -2768,8 +2774,8 @@ msgstr "L'he moguda"
 msgid "I Copied It"
 msgstr "L'he copiada"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor del 86Box %1"
+msgid "Monitor #%1"
+msgstr "Monitor %1"
 
 msgid "MiB"
 msgstr "MiB"

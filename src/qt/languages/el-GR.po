@@ -2701,8 +2701,14 @@ msgstr "&Συσκευές διαύλου επέκτασης…"
 msgid "Download file"
 msgstr "Λήψη αρχείου"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Άνοιγμα &φακέλου στιγμιότυπων…"
@@ -2818,8 +2824,8 @@ msgstr "Μετακινήθηκε"
 msgid "I Copied It"
 msgstr "Αντιγράφηκε"
 
-msgid "86Box Monitor #%1"
-msgstr "Οθόνη 86Box #%1"
+msgid "Monitor #%1"
+msgstr "Οθόνη #%1"
 
 msgid "MiB"
 msgstr "MiB"

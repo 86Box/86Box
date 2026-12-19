@@ -2705,8 +2705,14 @@ msgstr "&Пристрої на шинах розширення…"
 msgid "Download file"
 msgstr "Скачати файл"
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Відкрийте папку скріншотів…"
@@ -2811,8 +2817,8 @@ msgstr "Переміщена"
 msgid "I Copied It"
 msgstr "Скопійована"
 
-msgid "86Box Monitor #%1"
-msgstr "Монітор 86Box %1"
+msgid "Monitor #%1"
+msgstr "Монітор %1"
 
 msgid "MiB"
 msgstr "МіБ"
