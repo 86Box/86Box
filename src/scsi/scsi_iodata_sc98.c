@@ -602,7 +602,7 @@ sc98_close(void *priv)
 static const device_config_t sc98_config[] = {
     {
         .name           = "bios_ver",
-        .description    = "BIOS ROM (8 KiB)",
+        .description    = "BIOS Version",
         .type           = CONFIG_BIOS,
         .default_string = "sc98bios_107",
         .default_int    = 0,

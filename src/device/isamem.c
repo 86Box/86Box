@@ -2263,7 +2263,7 @@ static const device_config_t genumb_config[] = {
     GENUMB_RANGE_CONFIG(2, 800,   0),
     {
         .name           = "width",
-        .description    = "Bus Width",
+        .description    = "Bus width",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 8,
