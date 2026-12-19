@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:51+0000\n"
+"PO-Revision-Date: 2026-12-19 16:52+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -6184,7 +6184,7 @@ msgid "Boot ROM"
 msgstr "ROM de boot"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Endereço de Memória"
 
 msgid "Remote boot (SW6)"
 msgstr "Boot remoto (SW6)"
