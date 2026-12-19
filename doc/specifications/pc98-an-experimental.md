@@ -202,27 +202,31 @@ matter for emulation.
 | Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90 and PR120 only (`cpu_is_eligible()`) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+ only (`cpu_is_eligible()`) |
 | IDE | `ide_pc9821ap_device`, single channel, as the Ap2 |
 | Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
 
-* **CPU list.** The board has no multiplier or bus setting, so only CPUs
-  that drop into the stock socket are offered: the P90; the WinChip C6 and
-  WinChip 2, which read the 1.5x strap as 4x and run at 240 MHz (IDT's pin
-  table; the C6-240 and WinChip 2-240 were sold as 60 MHz x 4 parts); and
-  the AMD K5 PR90 (SSA/5) and PR120 (5k86), which run at 90 MHz on it.
-  Faster P54Cs and the other K5 grades also drop in but run at 90 MHz, so
-  the P90 and K5 entries cover them. Owners report Windows 95 hanging on the
-  C6, which they put down to power delivery; 86Box does not model that.
-  Left out: the WinChip 2 Rev.A, which reads the strap as 3.5x and so runs
-  at 210 MHz, a speed it was never sold at and 86Box has no entry for; and
-  every upgrade that needs a multiplier, A20 or voltage interposer (see
-  below). The
-  machine's CPU window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too,
-  so `cpu_is_eligible()` names these explicitly; the OverDrive families share
-  the P54C's package and CPU type, so the window alone cannot exclude them. A
-  configuration naming any other CPU falls back to one of them.
+* **CPU list.** The board has no multiplier or bus setting. These drop into
+  the stock socket: the P90; the WinChip C6 and WinChip 2, which read the
+  1.5x strap as 4x and run at 240 MHz (IDT's pin table; the C6-240 and
+  WinChip 2-240 were sold as 60 MHz x 4 parts); and the AMD K5 PR90 (SSA/5)
+  and PR120 (5k86), which run at 90 MHz on it. Faster P54Cs and the other K5
+  grades also drop in but run at 90 MHz, so the P90 and K5 entries cover
+  them. Owners report Windows 95 hanging on the C6, which they put down to
+  power delivery; 86Box does not model that. Offered as 86Box offers
+  slotkets, the interposer upgrades 86Box has 60 MHz entries for: the P54C
+  120 (2x) and 150 (2.5x) and the K5 PR150 (105 MHz, 1.75x) on a multiplier
+  interposer (MTC-40001), and the Cyrix 6x86 PR150+ (120 MHz, 2x) on an A20
+  interposer (MTSA-M1T or PK-686P125). 86Box's A20 gate is on the board, so
+  the CPUs need no interposer model. Left out: every upgrade that runs at a
+  speed 86Box has no 60 MHz entry for, such as the WinChip 2 Rev.A at
+  210 MHz (it reads the strap as 3.5x), the P54C at 180 MHz, and the
+  6x86MX, MII, Pentium MMX and K6 family (see below). The machine's CPU
+  window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too, so
+  `cpu_is_eligible()` names these explicitly; the OverDrive families share
+  the P54C's package and CPU type, so the window alone cannot exclude them.
+  A configuration naming any other CPU falls back to one of them.
 * **Cache test** (`pc9821an_cache_device`, `pc9821_cache.c`). 043Dh bit 2
   latches the first read of each 32-byte line in 8000h-49FFFh since the last
   043Fh <- A0h flush, so the ITF's L1 and L2 tests pass. With 16-byte lines
@@ -281,8 +285,9 @@ With the supplied banks, on the P90 and the WinChip 2 240:
 
 * POST shows `CPU MODE  High` and the memory line with no error, and reaches
   "システムディスクをセットしてください" with no boot media. The same holds, with
-  64 MiB and the CPU cache left on, for the WinChip C6 240 and the K5 PR90
-  and PR120.
+  64 MiB and the CPU cache left on, for the WinChip C6 240, the K5 PR90,
+  PR120 and PR150, the P54C 120 and 150, and the Cyrix 6x86 PR150+ (which
+  the ITF records with the Pentium's CPU code).
 * HELP at power-on opens the setup menu (システムセットアップメニュー,
   "Copyright (C) NEC Corporation 1994"): 動作環境の設定, ディップスイッチ1-3の設定,
   省電力の設定, 入出力デバイスの設定. 入出力デバイス has the window accelerator
@@ -314,9 +319,9 @@ With the supplied banks, on the P90 and the WinChip 2 240:
 * **ITF 0.51 (PnP)** is untested; only a 0.22 dump exists.
 * **The U8W's S3** uses the Ap2's 1 MiB G8PHH model; the An's G8PHM may have
   2 MiB.
-* **Interposer upgrades** (below) are not offered. Of them, 86Box has 60 MHz
-  entries only for the P54C 120 and 150, the Cyrix 6x86 PR150+ and the K5
-  PR150; these boot the An's firmware cleanly.
+* **Interposer upgrades** (below) beyond the P54C 120/150, the K5 PR150 and
+  the 6x86 PR150+ are not offered: 86Box has no 60 MHz entries for their
+  speeds.
 
 ## CPU upgrades on the real An
 
