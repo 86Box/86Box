@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:07+0000\n"
+"PO-Revision-Date: 2026-12-19 17:13+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1101,7 +1101,7 @@ msgid "CD-ROM:"
 msgstr "光盘:"
 
 msgid "MO drives"
-msgstr "MO 盘 (磁光盘) 驱动器"
+msgstr "磁光盘驱动器"
 
 msgid "MD DATA drives"
 msgstr "MD DATA 驱动器"
