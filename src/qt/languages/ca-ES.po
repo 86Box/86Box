@@ -463,6 +463,18 @@ msgstr "&Imatge…"
 msgid "E&xport to 86F…"
 msgstr "E&xporta a 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Silencia"
 

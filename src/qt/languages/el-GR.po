@@ -467,6 +467,18 @@ msgstr "&Εικόνα…"
 msgid "E&xport to 86F…"
 msgstr "&Εξαγωγή σε 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Σίγαση"
 
