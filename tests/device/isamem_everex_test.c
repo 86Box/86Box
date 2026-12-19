@@ -1,4 +1,6 @@
 #include "../../src/device/isamem_everex.c"
+#include <86box/timer.h>
+#include <86box/nvr.h>
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
@@ -31,6 +33,28 @@ int device_get_config_hex16(const char *name) { CHECK(!strcmp(name, "base")); re
 void *log_open(const char *name) { (void) name; return NULL; }
 void log_close(void *priv) { (void) priv; }
 void log_warning(void *priv, const char *fmt, ...) { (void) priv; (void) fmt; }
+void fatal(UNUSED(const char *fmt), ...) { abort(); }
+int device_get_instance(void) { return 1; }
+
+void *
+device_add_inst_params(const device_t *dev, int inst, void *params)
+{
+    CHECK(dev == &nmc93cxx_device && inst == device_get_instance());
+    CHECK(((nmc93cxx_eeprom_params_t *) params)->type == NMC_93C46_x16_64);
+    device_t child = *dev;
+    child.local = (uintptr_t) params;
+    return child.init(&child);
+}
+
+/* Keep the EEPROM in memory. Reading it requires no programming timer. */
+FILE *nvr_fopen(UNUSED(char *name), UNUSED(char *mode)) { return NULL; }
+void timer_on_auto(UNUSED(pc_timer_t *timer), UNUSED(double period)) { abort(); }
+
+void
+timer_add(UNUSED(pc_timer_t *timer), UNUSED(void (*callback)(void *)), UNUSED(void *priv), int start)
+{
+    CHECK(!start);
+}
 
 void
 io_sethandler(uint16_t base, uint16_t size,
@@ -66,12 +90,46 @@ static uint8_t test_inb(unsigned reg) { return io_read(installed_base + reg, io_
 static void test_outw(unsigned reg, uint16_t val) { test_outb(reg, val); test_outb(reg + 1, val >> 8); }
 static uint16_t test_inw(unsigned reg) { uint16_t lo = test_inb(reg); return lo | (test_inb(reg + 1) << 8); }
 
+static uint16_t
+read_eeprom_word(uint8_t address)
+{
+    /* Start bit, READ opcode and six address bits, with CS asserted. */
+    uint16_t command = 0x180 | address;
+    uint16_t word    = 0;
+
+    for (int i = 8; i >= 0; i--) {
+        uint8_t pins = 2 | (((command >> i) & 1) << 2);
+        test_outb(15, pins);
+        test_outb(15, pins | 1);
+    }
+    CHECK(!(test_inb(13) & 1));
+    for (int i = 0; i < 16; i++) {
+        test_outb(15, 2);
+        test_outb(15, 3);
+        word = (word << 1) | (test_inb(13) & 1);
+    }
+    test_outb(15, 0);
+    /* The setup utility receives the low byte first. */
+    return (word >> 8) | (word << 8);
+}
+
+static void
+close_ev178(everex_t *dev)
+{
+    nmc93cxx_device.close(dev->eeprom);
+    everex_close(dev);
+}
+
 int
 main(void)
 {
     everex_t *dev = everex_init(&ev178_device);
     CHECK(installed_base == 0x33a0 && installed_size == 16);
-    CHECK(test_inb(13) == 6 && test_inb(14) == 8);
+    CHECK((test_inb(13) & 0xfe) == 6 && test_inb(14) == 8);
+    CHECK(test_inb(13) & 1);
+    CHECK(read_eeprom_word(1) == 0x0906);
+    CHECK(read_eeprom_word(2) == 0);
+    CHECK(read_eeprom_word(0x3f) == 0x0178);
     CHECK(dev->conv.active && dev->ext.active);
 
     /* EMM's latch and auto-increment detection probe. */
@@ -128,7 +186,7 @@ main(void)
             found++;
     }
     CHECK(found == 128);
-    everex_close(dev);
+    close_ev178(dev);
 
     cfg_base = 0x258;
     cfg_conv = cfg_ext = 0;
@@ -136,16 +194,17 @@ main(void)
     dev = everex_init(&ev178_device);
     CHECK(installed_base == 0x33a0 && dev->ram_size == (8192u << 10));
     /* With no linear memory EMM must skip, not enter, its base-fill loop. */
-    CHECK(test_inb(13) == 0 && ((test_inb(14) >> 1) * 8) > 40);
-    everex_close(dev);
+    CHECK((test_inb(13) & 0xfe) == 0 && ((test_inb(14) >> 1) * 8) > 40);
+    CHECK(read_eeprom_word(2) == 3);
+    close_ev178(dev);
 
     cfg_size = 8192;
     cfg_ext_start = 15360;
     cfg_ext = 2048;
     dev = everex_init(&ev178_device);
     CHECK(dev->ext.size == (1024u << 10));
-    CHECK(test_inb(13) == 16 && test_inb(14) == 240);
-    everex_close(dev);
+    CHECK((test_inb(13) & 0xfe) == 16 && test_inb(14) == 240);
+    close_ev178(dev);
 
     cfg_size = 2048;
     cfg_ext = 0;
