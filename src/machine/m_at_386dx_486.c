@@ -54,7 +54,7 @@ machine_at_exp4349_init(const machine_t *model)
 {
     int ret;
 
-    ret = bios_load_linear("roms/machines/exp4349/biosdump.bin",
+    ret = bios_load_linear("roms/machines/exp4349/exp4349-v1-0.bin",
                            0x000f0000, 65536, 0);
 
     if (bios_only || !ret)
