@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 18:01+0000\n"
+"PO-Revision-Date: 2026-12-19 19:21+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5485,10 +5485,10 @@ msgid "Archives"
 msgstr "Архіви"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Плейлісти"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "Не вдалося прочитати плейліст, або в ньому немає образів."
 
 msgid "New USB flash drive"
 msgstr "Новий флеш-накопичувач USB"

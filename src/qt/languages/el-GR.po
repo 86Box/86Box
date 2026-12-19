@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:45+0000\n"
+"PO-Revision-Date: 2026-12-19 19:21+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -5534,10 +5534,11 @@ msgid "Archives"
 msgstr "Συμπιεσμένα αρχεία"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Λίστες αναπαραγωγής"
 
 msgid "The playlist could not be read, or it lists no images."
 msgstr ""
+"Δεν ήταν δυνατή η ανάγνωση της λίστας αναπαραγωγής ή δεν περιέχει εικόνες."
 
 msgid "New USB flash drive"
 msgstr "Νέα μονάδα flash USB"
