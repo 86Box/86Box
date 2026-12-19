@@ -103,6 +103,7 @@ if(BUILD_TESTING)
             ../../src/cdrom/cdrom.c
             ../../src/cdrom/cdrom_table.c
             ../../src/scsi/scsi_cdrom.c
+            ../../src/scsi/scsi_pd.c
             ../../src/cdrom/cdrom_aaru.c
             ../../src/cdrom/cdrom_image_writable.c
             ../../src/utils/crc.c

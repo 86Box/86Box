@@ -224,8 +224,9 @@ private:
 
         opcodes.push_back(cdb[0]);
         timeouts.push_back(timeout);
-        if (data != nullptr)
+        if (data != nullptr) {
             EXPECT_EQ(reinterpret_cast<uintptr_t>(data) % 16, 0u);
+        }
 
         switch (cdb[0]) {
             case 0x00:
@@ -1192,8 +1193,9 @@ TEST_F(IoctlWorkerTest, EjectButtonOpensTheTray)
     drive.with([&] {
         drive.hook = [&](const uint8_t op) {
             /* The guest must see an empty drive before the tray opens. */
-            if (op == 0x1b)
+            if (op == 0x1b) {
                 EXPECT_EQ(dev->cd_status, CD_STATUS_EMPTY);
+            }
         };
         drive.events = { 1 };
     });
