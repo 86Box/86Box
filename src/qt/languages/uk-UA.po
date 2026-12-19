@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:53+0000\n"
+"PO-Revision-Date: 2026-12-19 17:55+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -5857,19 +5857,19 @@ msgid "ISA Plug and Play"
 msgstr "Plug and Play по ISA"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Стандартна (застаріла) адреса"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Стандартний (застарілий) IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (перемичка)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Адреса (перемичка)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (перемичка)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Адреса регістру чипсета (JP3)"
@@ -5899,19 +5899,19 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Перемичка вмикання контролера гнучких дисків"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (фіксований IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Швидкість шпинделя 1.2 МБ"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Одинарна швидкість"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Подвійна швидкість"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Тип диску на позіції 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
 msgstr ""
