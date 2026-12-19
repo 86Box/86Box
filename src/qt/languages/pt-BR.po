@@ -6543,9 +6543,6 @@ msgstr "Selecione a imagem pai"
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr "A imagem pai dessa imagem QCOW2 não foi encontrada:\n%1\n\nVocê quer localizá-la?"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "Uma imagem QCOW2 precisa de uma imagem pai QCOW2, VHD ou bruta."
-
 msgid "Could not change the parent image."
 msgstr "Não foi possível alterar a imagem pai."
 

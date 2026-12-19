@@ -6715,11 +6715,6 @@ msgstr ""
 "\n"
 "Wilt u deze opzoeken?"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
-"Een QCOW2-schijfkopie vereist een bovenliggende schijfkopie in QCOW2-, VHD- "
-"of raw-formaat."
-
 msgid "Could not change the parent image."
 msgstr "Kan de bovenliggende schijfkopie niet wijzigen."
 

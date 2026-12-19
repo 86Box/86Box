@@ -6701,11 +6701,6 @@ msgstr ""
 "\n"
 "Чи бажаєте знайти його?"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
-"Для образу QCOW2 потрібен батьківський образ QCOW2, VHD або необроблений "
-"образ."
-
 msgid "Could not change the parent image."
 msgstr "Не вдалося змінити батьківський образ."
 

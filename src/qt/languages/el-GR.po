@@ -6777,9 +6777,6 @@ msgstr ""
 "\n"
 "Θέλετε να την εντοπίσετε;"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "Μία εικόνα QCOW2 χρειάζεται μία γονική εικόνα QCOW2, VHD ή raw."
-
 msgid "Could not change the parent image."
 msgstr "Δεν ήταν δυνατή η αλλαγή της γονικής εικόνας."
 

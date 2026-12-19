@@ -6572,9 +6572,6 @@ msgstr ""
 "\n"
 "要指定嗎？"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "QCOW2 映像需要的父映像為 QCOW2、VHD 或原始格式。"
-
 msgid "Could not change the parent image."
 msgstr "父映像不能被變更。"
 

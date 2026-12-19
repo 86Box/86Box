@@ -311,7 +311,7 @@ HarddiskDialog::relinkQcow2Parent(const QByteArray &fileName)
     const int res = hdd_image_qcow2_relink(fileName.constData(), parent.toUtf8().constData());
     if (res != HDD_IMAGE_OK) {
         QMessageBox::critical(this, tr("Unable to write file"),
-                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A QCOW2 image needs a QCOW2, VHD or raw parent image.")
+                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A differencing QCOW2 image needs a QCOW2, VHD or raw parent image.")
                                                                  : tr("Could not change the parent image."));
         return false;
     }

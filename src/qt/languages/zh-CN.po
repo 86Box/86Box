@@ -6583,9 +6583,6 @@ msgstr ""
 "\n"
 "要手动指定其位置吗?"
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr "差分 QCOW2 镜像的父镜像必须采用 QCOW2、VHD 或 raw 格式。"
-
 msgid "Could not change the parent image."
 msgstr "无法变更父镜像。"
 

@@ -6666,9 +6666,6 @@ msgstr ""
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
 
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
-
 msgid "Could not change the parent image."
 msgstr ""
 
