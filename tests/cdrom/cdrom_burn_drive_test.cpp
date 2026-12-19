@@ -398,10 +398,13 @@ TEST_F(ReadOnlyDriveTest, OnlyRecordersGetTheNewCommands)
 }
 
 extern "C" {
+uint64_t      TIMER_USEC = 1ULL << 32;
+uint64_t      tsc        = 0;
 scsi_device_t scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 ide_t        *ide_drives[IDE_NUM];
 
 ide_t *ide_get_drive(int) { return &test_ide; }
+int    ide_lpt_channel(int) { return 0; }
 void   ide_atapi_attach(ide_t *) {}
 double ide_atapi_get_period(uint8_t) { return 1.0; }
 void   ide_set_callback(ide_t *, double) {}

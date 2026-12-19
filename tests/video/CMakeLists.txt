@@ -398,6 +398,9 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_BINARY_DIR}/src/include
     )
+    if(NOT MSVC)
+        target_link_libraries(vid_msp3405d_tests PRIVATE m)
+    endif()
     add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
 
     # Bt829A decoder: register model through the 86Box I2C bus, status,
