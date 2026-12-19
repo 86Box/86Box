@@ -682,6 +682,7 @@ codegen_FDIV_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     int       lo_den   = ((uop->imm_data & 0x400) && (kind == 1)) ? 897 : 553;
     uint32_t *fail_num;
     uint32_t *fail_den;
+    uint32_t *fail_p5 = NULL;
     uint32_t *fail_q;
     uint32_t *ok;
 
@@ -694,6 +695,13 @@ codegen_FDIV_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     host_arm64_CMP_IMM(block, REG_TEMP, 1493 - lo_num);
     fail_num = host_arm64_BHI_(block);
     host_arm64_FMOV_Q_D(block, REG_TEMP, den_reg);
+    /* Each of the five faulty P5 prefixes ends in six ones. Only emit
+       this filter for affected CPUs. The slow path checks all ten bits. */
+    if (cpu_has_fdiv_bug) {
+        host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 42, 6);
+        host_arm64_CMP_IMM(block, REG_TEMP2, 63);
+        fail_p5 = host_arm64_BEQ_(block);
+    }
     host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 52, 11);
     host_arm64_SUB_IMM(block, REG_TEMP, REG_TEMP, lo_den);
     host_arm64_CMP_IMM(block, REG_TEMP, 1493 - lo_den);
@@ -707,6 +715,8 @@ codegen_FDIV_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     fail_q = host_arm64_BEQ_(block);
     ok = host_arm64_B_(block);
 
+    if (fail_p5)
+        host_arm64_branch_set_offset(fail_p5, &block_write_data[block_pos]);
     host_arm64_branch_set_offset(fail_num, &block_write_data[block_pos]);
     host_arm64_branch_set_offset(fail_den, &block_write_data[block_pos]);
     host_arm64_branch_set_offset(fail_q, &block_write_data[block_pos]);

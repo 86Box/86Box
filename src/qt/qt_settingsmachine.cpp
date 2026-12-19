@@ -35,6 +35,7 @@ extern "C" {
 }
 
 #include "qt_deviceconfig.hpp"
+#include "qt_pentium_stepping.hpp"
 
 #include "qt_defs.hpp"
 
@@ -150,6 +151,9 @@ SettingsMachine::SettingsMachine(QWidget *parent)
 
     const int family = cpu_f ? int(cpu_f - cpu_families) : -1;
     selector->initialize({machine, family, cpu, fpu_type, int(mem_size)}, machine_get_type(machine));
+    const auto stepRow = ui->comboBoxStepping->findData(cpu_stepping);
+    if (stepRow >= 0)
+        ui->comboBoxStepping->setCurrentIndex(stepRow);
 
     ui->checkBoxOverrideInterpreter->setChecked(cpu_override_interpreter ? true : false);
     ui->checkBoxLegacy808x->setChecked(cpu_legacy_808x ? true : false);
@@ -182,6 +186,7 @@ SettingsMachine::changed()
     has_changed |= !originalMachineConfig.isEmpty();
     has_changed |= (cpu_f                      != &cpu_families[selected.family]);
     has_changed |= (cpu                        != selected.speed);
+    has_changed |= (cpu_stepping               != ui->comboBoxStepping->currentData().toInt());
     has_changed |= (fpu_type                   != selected.fpu);
     has_changed |= (cpu_override_interpreter   != (ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0));
     has_changed |= (cpu_legacy_808x            != (ui->checkBoxLegacy808x->isChecked() ? 1 : 0));
@@ -264,6 +269,7 @@ SettingsMachine::save(int soft)
     machine                  = selected.board;
     cpu_f                    = const_cast<cpu_family_t *>(&cpu_families[selected.family]);
     cpu                      = selected.speed;
+    cpu_stepping             = ui->comboBoxStepping->currentData().toInt();
     fpu_type                 = selected.fpu;
     cpu_override_interpreter = ui->checkBoxOverrideInterpreter->isChecked() ? 1 : 0;
     cpu_legacy_808x          = ui->checkBoxLegacy808x->isChecked() ? 1 : 0;
@@ -332,6 +338,8 @@ SettingsMachine::updateProcessorOptions()
     const auto selected = selector->selection();
     const auto *cpuFamily = &cpu_families[selected.family];
     const int cpuId = selected.speed;
+    const int preferred = ui->comboBoxStepping->count() ? ui->comboBoxStepping->currentData().toInt() : cpu_stepping;
+    ProcessorRevision::populate(ui->comboBoxStepping, ui->labelStepping, *cpuFamily, cpuId, preferred);
     const uint cpuType = cpuFamily->cpus[cpuId].cpu_type;
     const int machineId = selected.board;
     /* The Tandy VIS has no wait states. */

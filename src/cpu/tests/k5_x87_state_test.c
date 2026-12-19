@@ -104,6 +104,8 @@ int        timing_misaligned_x87_state;
 int        cpu_block_end;
 int        fpu_type = FPU_INTERNAL;
 int        fpu_softfloat;
+int        cpu_has_fdiv_bug;
+int        fpu_irq;
 uint32_t   easeg;
 cpu_state_t cpu_state;
 fpu_state_t fpu_state;

@@ -599,6 +599,8 @@ x87_divide_fast(double num, double den, double *res, unsigned *flags)
 
     if ((cpu_state.npxc & 0xc00) || (ea < 553) || (ea > 1493) || (eb < 553) || (eb > 1493))
         return 0;
+    if (cpu_has_fdiv_bug && x87_p5_divisor(b.u >> 42))
+        return 0;
     q.d = num / den;
     if (!(q.u & UINT64_C(0x000fffffffffffff)))
         return 0;
@@ -694,7 +696,7 @@ x87_legacy_divide(double *dest, double numerator, double denominator, int empty)
         status.softfloat_exceptionFlags &= FPU_SW_Invalid;
         if (empty & 2)
             status.softfloat_exceptionFlags |= FPU_SW_Denormal_Op;
-        extFloat80_t q = extF80_div(x, y, &status);
+        extFloat80_t q = x87_sf_div(x, y, &status);
         /* Converting the representation back must not invent guest x87
            exceptions caused solely by the legacy double register file. */
         struct softfloat_status_t conversion = i387cw_to_softfloat_status_word(cpu_state.npxc);

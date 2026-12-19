@@ -262,10 +262,10 @@ cpu_clock_control_check(void)
     }
 }
 
-/* STPCLK# held: time passes to the next timer event (or the end of the
-   slice) without an instruction. */
+/* A stopped clock or a Pentium bus lock advances only to the next
+   timer event or end of slice. Devices and the host UI remain live. */
 static __inline void
-cpu_stpclk_idle(void)
+cpu_idle_to_timer(void)
 {
     int64_t idle = (int64_t) (timer_target - (uint64_t) tsc) + 1;
 
@@ -483,7 +483,7 @@ x87_dyn_fdiv_denormal(uint32_t imm)
         b = FPU_read_regi(q);
     }
     if (!is_nan)
-        result = extF80_div(a, b, &status);
+        result = x87_sf_div(a, b, &status);
     ret = FPU_exception(0, status.softfloat_exceptionFlags, 0) ? 1 : 0;
     if (!ret)
         FPU_save_regi(result, dest);
@@ -1356,11 +1356,16 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
         cycles_start = cycles;
 
         while (cycles > 0) {
+            if (cpu_f00f_locked) {
+                cpu_idle_to_timer();
+                continue;
+            }
+
             /* STPCLK# held (C2/C3), no instruction runs. */
             if (cpu_stpclk) {
                 cpu_clock_control_check();
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_idle_to_timer();
                     continue;
                 }
             }
@@ -1408,7 +1413,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 
             /* Every test below fails while none of its inputs is set, the
                clock control's included. */
-            if (cpu_after_block_due()) {
+            if (cpu_after_block_due() && !cpu_f00f_locked) {
                 if (cpu_events_due()) {
                     if (cpu_init) {
                         cpu_init = 0;
@@ -1784,6 +1789,10 @@ exec386_common(int32_t cycs, const int dbg)
     cycles += cycs;
 
     while (cycles > 0) {
+        if (cpu_f00f_locked) {
+            cpu_idle_to_timer();
+            continue;
+        }
         cycle_period = (timer_target - (uint64_t) tsc) + 1;
 
         x86_was_reset = 0;
@@ -1796,7 +1805,7 @@ exec386_common(int32_t cycs, const int dbg)
             if (cpu_stpclk) {
                 cpu_clock_control_check();
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_idle_to_timer();
                     cycdiff = oldcyc - cycles;
                     continue;
                 }
@@ -1854,7 +1863,7 @@ exec386_common(int32_t cycs, const int dbg)
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
-                if (x86_was_reset)
+                if (x86_was_reset || cpu_f00f_locked)
                     break;
             }
 #ifdef ENABLE_386_LOG

@@ -48,6 +48,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "pentium_stepping.h"
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/cassette.h>
@@ -949,6 +950,7 @@ load_machine(void)
     }
     cpu_s = (CPU *) &cpu_f->cpus[cpu];
 
+    cpu_stepping   = pentium_step_find(cpu_f, cpu_s, ini_section_get_string(cat, "cpu_stepping", NULL));
     cpu_waitstates = ini_section_get_int(cat, "cpu_waitstates", 0);
 
     p        = ini_section_get_string(cat, "fpu_type", "none");
@@ -3728,6 +3730,7 @@ config_load(void)
         load_playback(NULL);
 
         cpu_f = (cpu_family_t *) &cpu_families[0];
+        cpu_stepping = 0;
         cpu   = 0;
 
         memset(capture_cards, 0, sizeof(capture_cards));
@@ -4384,6 +4387,11 @@ save_machine(void)
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
     ini_section_set_uint(cat, "cpu_speed", cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
+    const pentium_step_t *step = pentium_step_for(cpu_f, &cpu_f->cpus[cpu], cpu_stepping);
+    if (step)
+        ini_section_set_string(cat, "cpu_stepping", step->spec);
+    else
+        ini_section_delete_var(cat, "cpu_stepping");
     if (cpu_override)
         ini_section_set_int(cat, "cpu_override", cpu_override);
     else

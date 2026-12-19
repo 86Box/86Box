@@ -363,6 +363,16 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
         fpu_state.swd = (sw);         \
         x87_ferr_store_done();        \
     } while (0)
+#include "x87_fdiv.h"
+
+static __inline extFloat80_t
+x87_sf_div(extFloat80_t a, extFloat80_t b, struct softfloat_status_t *status)
+{
+    if (cpu_has_fdiv_bug && (!(b.signExp & 0x7fff) || x87_p5_divisor(b.signif >> 53)))
+        return x87_p5_div(a, b, status);
+    return extF80_div(a, b, status);
+}
+
 /* Shared legacy division: classification precedes destination mutation. */
 int x87_legacy_divide(double *dest, double numerator, double denominator, int empty);
 

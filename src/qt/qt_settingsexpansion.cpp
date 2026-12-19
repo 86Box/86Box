@@ -90,6 +90,7 @@ const char *machine_chipset_description(int m);
 }
 
 #include "qt_cpu_appearance.hpp"
+#include "qt_pentium_stepping.hpp"
 #include "qt_fpu_art.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
@@ -1001,6 +1002,13 @@ public:
     ChipsetIcs chipsetIcs;
     int machineId=-1;
     bool batteryRemoved=false;
+    const pentium_step_t *stepping=nullptr;
+
+    QString processorFinish() const
+    {
+        if (stepping) return QString::fromLatin1(stepping->finish);
+        return appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed));
+    }
     QHash<QString,QString> appearances,savedAppearances;
     QPushButton *toggleSocket=nullptr;
     int primary=-1;
@@ -1051,7 +1059,7 @@ public:
     const ProcessorArt::Model &modelFor(const Expansion::Component &part) const
     {
         const auto kind=part.kind=="cpu_socket" ? Expansion::schematicCpuKind(machineName,cpuId) : part.kind;
-        return catalog.resolve(kind,cpuPackage,cpuId,appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed)));
+        return catalog.resolve(kind,cpuPackage,cpuId,processorFinish());
     }
     std::function<void(int)> activate;
 
@@ -1160,7 +1168,7 @@ protected:
                 body.setSize(package);
                 body.moveCenter(center);
                 const bool empty=socketOnly || cpuId.isEmpty() || i!=primary;
-                const auto finish=appearances.value(ProcessorArt::finishKey(cpuId,cpuSpeed));
+                const auto finish=processorFinish();
                 ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
                 if (model.style==ProcessorArt::Cartridge && !empty) {
                     // The cartridge faces the RAM bank. Compress only the
@@ -3001,6 +3009,7 @@ void SettingsExpansion::refresh()
     const int id=settings->currentMachine();
     auto cpu=text("comboBoxCPU");
     const auto *family=settings->machine->findChild<QComboBox *>("comboBoxCPU");
+    preview->stepping=ProcessorRevision::selected(settings->machine->findChild<QComboBox *>("comboBoxStepping"));
     preview->cpuSpeed=text("comboBoxSpeed");
     if (!preview->cpuSpeed.isEmpty()) cpu+=tr(" · %1 MHz").arg(preview->cpuSpeed);
     preview->machineName=machine;
@@ -3088,7 +3097,8 @@ void SettingsExpansion::refresh()
             socket=tr("Soldered processor");
         else if (part.kind=="cpu_socket" || preview->cpuId=="286")
             socket=model.key.startsWith("socket") ? tr("Socket %1").arg(model.key.mid(6)) : model.key.toUpper();
-        const auto choice=preview->appearances.value(ProcessorArt::finishKey(preview->cpuId,preview->cpuSpeed));
+        if (preview->stepping) socket+="\n"+ProcessorRevision::title(*preview->stepping);
+        const auto choice=preview->processorFinish();
         if (!choice.isEmpty()) {
             for (const auto &option:ProcessorArt::finishes(preview->cpuId,preview->cpuSpeed))
                 if (option.key==choice) socket+="\n"+option.caption;
@@ -3405,6 +3415,10 @@ void SettingsExpansion::editSystem(bool memory)
     auto *amount=new QSpinBox(&dialog);
     auto *families=new QComboBox(&dialog);
     auto *speeds=new QComboBox(&dialog);
+    auto *sourceStep=settings->machine->findChild<QComboBox *>("comboBoxStepping");
+    auto *stepping=new QComboBox(&dialog);
+    stepping->setObjectName("expansionStepping");
+    stepping->hide();
     auto *appearance=new QComboBox(&dialog);
     auto *sourceFpu=settings->machine->findChild<QComboBox *>("comboBoxFPU");
     auto *sourceWeitek=settings->machine->findChild<QCheckBox *>("checkBoxWeitek");
@@ -3455,6 +3469,7 @@ void SettingsExpansion::editSystem(bool memory)
         auto *sample=new ProcessorArt::PackagePreview(preview->catalog,&dialog);
         if (preview->primary>=0 && preview->primary<layout.components.size())
             sample->kind=layout.components.at(preview->primary).kind;
+        form->addRow(tr("Stepping:"),stepping);
         form->addRow(tr("Package appearance:"),appearance);
         appearance->show();
         fpu->setObjectName("expansionFpu");
@@ -3523,6 +3538,8 @@ void SettingsExpansion::editSystem(bool memory)
                 weitek->setVisible(!aux.isEmpty());
                 refreshFpu();
                 sample->speed=speeds->currentText();
+                const int preferred=stepping->count() ? stepping->currentData().toInt() : sourceStep->currentData().toInt();
+                ProcessorRevision::populate(stepping,form->labelForField(stepping),c,speeds->currentData().toInt(),preferred);
                 auto options=ProcessorArt::finishes(sample->id,sample->speed);
                 const auto style=preview->catalog.resolve(sample->kind,sample->package,sample->id).style;
                 const bool lightning=sample->id=="ibm486bl2" || sample->id=="ibm486bl3";
@@ -3530,6 +3547,12 @@ void SettingsExpansion::editSystem(bool memory)
                     (lightning && style!=ProcessorArt::Flat))
                     options.clear();
                 const auto key=ProcessorArt::finishKey(sample->id,sample->speed);
+                if (const auto *step=ProcessorRevision::selected(stepping)) {
+                    const QString finish=QString::fromLatin1(step->finish);
+                    const QString caption=finish=="gold" ? tr("Ceramic with gold cap") :
+                        finish=="ppga" ? tr("Black plastic with metal slug") : tr("Plain ceramic");
+                    options={{finish,caption}};
+                }
                 for (const auto &o:options) appearance->addItem(o.caption,o.key);
                 appearance->setCurrentIndex(std::max(0,appearance->findData(preview->appearances.value(key))));
                 sample->setFixedHeight(style==ProcessorArt::Dip ? 145 : 208);
@@ -3539,6 +3562,7 @@ void SettingsExpansion::editSystem(bool memory)
             repaintSample();
         };
         connect(speeds,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,refreshOptions);
+        connect(stepping,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,refreshOptions);
         connect(appearance,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,repaintSample);
         refreshOptions();
     }
@@ -3555,11 +3579,15 @@ void SettingsExpansion::editSystem(bool memory)
         preview->socketOnly=false;
         const auto &selected=cpu_families[families->currentData().toInt()];
         const auto key=ProcessorArt::finishKey(QString::fromUtf8(selected.internal_name),speeds->currentText());
-        if (appearance->currentIndex()>0) preview->appearances.insert(key,appearance->currentData().toString());
-        else preview->appearances.remove(key);
+        if (!ProcessorRevision::selected(stepping)) {
+            if (appearance->currentIndex()>0) preview->appearances.insert(key,appearance->currentData().toString());
+            else preview->appearances.remove(key);
+        }
         family->setCurrentIndex(families->currentIndex());
         int index=speed->findData(speeds->currentData());
         if (index>=0) speed->setCurrentIndex(index);
+        const int stepRow=sourceStep->findData(stepping->currentData());
+        if (stepRow>=0) sourceStep->setCurrentIndex(stepRow);
         const int chosen=sourceFpu->findData(fpu->currentData());
         if (chosen>=0) sourceFpu->setCurrentIndex(chosen);
         if (!weitek->property("model").toString().isEmpty())

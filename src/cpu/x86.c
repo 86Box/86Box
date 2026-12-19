@@ -47,6 +47,7 @@
 
 /* The opcode of the instruction currently being executed. */
 uint8_t opcode;
+int cpu_f00f_locked;
 
 /* The tables to speed up the setting of the Z, N, and P cpu_state.flags. */
 uint8_t  znptable8[256];
@@ -661,6 +662,7 @@ reset_common(int hard, int src)
     /* Out of any HLT: the block end must not step past the reset vector's
        first byte (386_dynarec.c). */
     cpu_halted = 0;
+    cpu_f00f_locked = 0;
     /* RESET and INIT are break events of the clock control. */
     cpu_stpclk = 0;
     smi_line = smm_in_hlt = 0;

@@ -29,6 +29,7 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "pentium_stepping.h"
 #include "x86.h"
 #include "x87_sf.h"
 #include <86box/device.h>
@@ -238,6 +239,9 @@ int cpu_use_exec = 0;
 int cpu_override_interpreter;
 int cpu_legacy_808x;
 int CPUID;
+int cpu_stepping;
+int cpu_has_fdiv_bug;
+int cpu_has_f00f_bug;
 
 /* Board-supplied control of a stoppable CPU clock. Consulted only for the
  * 80C88, the only supported part with a static clock that can be halted and
@@ -416,14 +420,14 @@ cpu_has_feature(int feature)
 /* Speed of an XT-class CPU while it is slowed down. */
 #define CPU_XT_SLOW_SPEED 4772728
 
-static CPU        cpu_slowed;             /* the CPU's table entry at a reduced clock */
+static CPU        cpu_adjusted;           /* private runtime copy for clock or stepping overrides */
 static int        cpu_turbo         = 1;  /* turbo state set by the guest */
 static int        cpu_clock_divider = 1;  /* clock divider set by the guest */
 static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
 static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
 
-/* Point cpu_s at the current CPU, or at a copy of it with a lower clock if
-   the guest or the turbo button slows it down. */
+/* Validate against the nominal clock. A divider must not select a different
+   stepping, and neither a clock nor a revision change may mutate cpu_families. */
 static void
 cpu_select_clock(void)
 {
@@ -433,12 +437,17 @@ cpu_select_clock(void)
     if ((base->cpu_type < CPU_286) && (!cpu_turbo || !cpu_turbo_pressed) && (speed > CPU_XT_SLOW_SPEED))
         speed = CPU_XT_SLOW_SPEED;
 
-    if (speed == base->rspeed)
+    const pentium_step_t *step = pentium_step_for(cpu_f, base, cpu_stepping);
+    cpu_has_fdiv_bug = step && step->fdiv;
+    cpu_has_f00f_bug = step != NULL;
+    if (speed == base->rspeed && !step)
         cpu_s = (CPU *) base;
     else {
-        cpu_slowed        = *base;
-        cpu_slowed.rspeed = speed;
-        cpu_s             = &cpu_slowed;
+        cpu_adjusted        = *base;
+        cpu_adjusted.rspeed = speed;
+        if (step)
+            cpu_adjusted.edx_reset = cpu_adjusted.cpuid_model = step->signature;
+        cpu_s = &cpu_adjusted;
     }
 }
 

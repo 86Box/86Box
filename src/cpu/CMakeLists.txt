@@ -41,6 +41,7 @@ add_library(cpu OBJECT
     x86seg_2386.c
     x87.c
     x87_ferr.c
+    x87_fdiv.c
     weitek3167.c
     x87_timings.c
 )

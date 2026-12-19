@@ -160,9 +160,19 @@ add_test(NAME k5-misaligned
 # per processor: none on the K5, every other class's own as before. It
 # includes x87_ops.h, whose opcode tables reach every x87 op, so it links
 # the SoftFloat library and defines the rest of what those reach.
-add_executable(k5_x87_state_test k5_x87_state_test.c)
+add_executable(k5_x87_state_test k5_x87_state_test.c ../x87_fdiv.c)
 target_link_libraries(k5_x87_state_test softfloat3e)
 add_test(NAME k5-x87-state COMMAND k5_x87_state_test)
+
+add_executable(x87_fdiv_test x87_fdiv_test.c ../x87_fdiv.c)
+target_link_libraries(x87_fdiv_test softfloat3e)
+add_test(NAME x87-pentium-fdiv COMMAND x87_fdiv_test)
+
+add_executable(pentium_stepping_test pentium_stepping_test.c ../cpu_table.c)
+add_test(NAME pentium-stepping COMMAND pentium_stepping_test)
+
+add_executable(pentium_f00f_test ${PROJECT_SOURCE_DIR}/tests/cpu/pentium_f00f_test.c)
+add_test(NAME pentium-f00f COMMAND pentium_f00f_test)
 
 # The control tying the two throughput instruments together. Their exit
 # statuses differ on purpose -- the K5's own test reads that model's

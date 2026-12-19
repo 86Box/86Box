@@ -14,6 +14,7 @@
 #include "x87.h"
 
 #include "386_common.h"
+#include "pentium_f00f.h"
 
 #include "codegen_accumulate.h"
 #include "codegen_allocator.h"
@@ -1293,6 +1294,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
     int          pc_off             = 0;
     int          in_lock            = 0;
     int          lock_illegal       = 0;
+    int          lock_f00f          = 0;
     int          is_fpu             = 0;
     uint32_t     next_pc            = 0;
     uint16_t     op87               = 0x0000;
@@ -1598,9 +1600,10 @@ generate_call:
     if (in_lock) {
         if (((over ? (op_pc - 2) : (op_pc - 1)) - lock_pc) > 14)
             lock_illegal = 1;
-        else if (op_table == x86_dynarec_opcodes_0f)
+        else if (op_table == x86_dynarec_opcodes_0f) {
             lock_illegal = !x86_lock_legal(1, opcode, fetchdat & 0xff);
-        else if ((op_table == x86_dynarec_opcodes) || (op_table == x86_dynarec_opcodes_REPE) || (op_table == x86_dynarec_opcodes_REPNE))
+            lock_f00f = lock_illegal && pentium_f00f_applies(1, opcode, fetchdat & 0xff);
+        } else if ((op_table == x86_dynarec_opcodes) || (op_table == x86_dynarec_opcodes_REPE) || (op_table == x86_dynarec_opcodes_REPNE))
             lock_illegal = !x86_lock_legal(0, opcode, fetchdat & 0xff);
         else
             lock_illegal = 1;
@@ -1909,7 +1912,7 @@ codegen_skip:
     codegen_v86_64k = 0;
 
     if (lock_illegal)
-        op = dynarec_op_illegal;
+        op = lock_f00f ? pentium_f00f : dynarec_op_illegal;
     else
         op = op_table[((opcode >> opcode_shift) | op_32) & opcode_mask];
 

@@ -598,6 +598,8 @@ extern uint8_t  opcode;
 extern int      cpl_override;
 extern int      cpl_override_wp_exempt;
 extern int      CPUID;
+extern int      cpu_has_fdiv_bug;
+extern int      cpu_has_f00f_bug;
 extern uint64_t xt_cpu_multi;
 extern int      isa_cycles;
 extern int      cpu_inited;

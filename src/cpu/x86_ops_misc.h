@@ -766,6 +766,8 @@ opLOCK(uint32_t fetchdat)
     return x86_2386_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
 }
 #else
+#include "pentium_f00f.h"
+
 static int
 opLOCK(uint32_t fetchdat)
 {
@@ -795,9 +797,12 @@ opLOCK(uint32_t fetchdat)
             return 0;
     }
     if (x86_lock_opcode(is_0f, opcode)) {
-        legal = x86_lock_legal(is_0f, opcode, fastreadb(cs + pc + 1));
+        const uint8_t modrm = fastreadb(cs + pc + 1);
         if (cpu_state.abrt)
             return 0;
+        legal = x86_lock_legal(is_0f, opcode, modrm);
+        if (!legal && pentium_f00f_applies(is_0f, opcode, modrm))
+            return pentium_f00f(fetchdat);
     }
     cpu_state.pc++;
 
