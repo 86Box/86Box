@@ -3603,7 +3603,7 @@ msgid "Rev 1 (512K extended granularity)"
 msgstr "Ревізія 1 (розширена гранулярність 512 КБ)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Ревізія 2 (розширена гранулярність 128 КБ)"
 
 msgid "6MB Piggyback Option"
 msgstr ""
