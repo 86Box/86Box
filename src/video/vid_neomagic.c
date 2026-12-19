@@ -34,9 +34,7 @@
 #include <86box/vid_ddc.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
-#ifdef ENABLE_NEOMAGIC_LOG
-#    include "cpu.h"
-#endif
+#include "cpu.h"
 
 #define NM2093_380D_ROM                 "roms/video/neomagic/380d.rom"
 #define NM2093_CFM31_ROM                "roms/video/neomagic/cfm31.rom"
@@ -153,6 +151,9 @@ typedef struct neomagic_t {
     uint32_t      fb_bar;
     uint32_t      rom_bar;
     /* Device reset clears everything from here to the end of the structure. */
+    uint64_t vram_write_deadline;
+    uint32_t vram_write_addr;
+    int      vram_read_turnaround;
     uint32_t blt_control;
     uint16_t blt_key_writes;
     uint8_t  blt_key_written;
@@ -196,12 +197,137 @@ typedef struct neomagic_t {
 /*
  * CPU-visible VRAM cost above RAM, in quarters of a PCI clock, fitted to the physical 380D (S3 matched
  * RAM/VRAM controls, ainotes/380d-s3-results.md): a dword store 1.5 clocks, a word store 1.75, a byte store
- * 2.25, a load 15 whatever its width. Misaligned accesses (about +3.8 clocks for a store, twice the cost for a
- * load) and the stride dependence of scattered stores are not modelled yet.
+ * 2.25, a load 15 whatever its width. The packed framebuffer handlers
+ * below add the access-pattern costs measured by T6b.
  */
 static video_timings_t neomagic_timing = {
     .type = VIDEO_PCI, .write_b = 9, .write_w = 7, .write_l = 6, .read_b = 60, .read_w = 60, .read_l = 60, .clock_div = 4
 };
+
+static int
+neomagic_pci_cycles(int quarter_clocks)
+{
+    return (int) (pci_timing * quarter_clocks / 4);
+}
+
+static int
+neomagic_planar_dword(svga_t *svga, uint32_t addr, unsigned int width, int linear)
+{
+    return !linear && width == 4 && !(addr & 3) && (svga->gdcreg[6] & 1) &&
+           !svga->chain4 && !svga->fb_only && !svga->chain2_read && !svga->chain2_write;
+}
+
+static void
+neomagic_vram_read_timing(svga_t *svga, uint32_t addr, unsigned int width, int linear)
+{
+    neomagic_t *dev = svga->priv;
+
+    if (svga->fast) {
+        if (dev->vram_write_deadline) {
+            const int64_t remaining = dev->vram_write_deadline - cpu_bus_timestamp();
+
+            if (remaining > 0)
+                cycles -= (remaining < dev->vram_read_turnaround) ? (int) remaining : dev->vram_read_turnaround;
+        }
+        if (width == 4 && (addr & 3)) {
+            /* A split dword needs a second bus read and turnaround. */
+            int split_cost = 68;
+
+            if (linear)
+                split_cost = 74;
+            else if ((addr & 3) == 1 && (addr & 31) + width <= 32)
+                split_cost = 64;
+            cycles -= neomagic_pci_cycles(split_cost);
+        }
+    } else if (neomagic_planar_dword(svga, addr, width, linear)) {
+        /* S3 T4, VBE 0102h: one 15-clock read even in planar graphics. */
+        const video_timing_t *timing = video_timing_get(&svga->timing);
+
+        cycles += 4 * timing->read_b - timing->read_l;
+    }
+    dev->vram_write_deadline = 0;
+}
+
+static int
+neomagic_vram_write_timing(svga_t *svga, uint32_t addr, unsigned int width, int linear, int base_cost)
+{
+    neomagic_t *dev  = svga->priv;
+    int         cost = base_cost;
+
+    if (!svga->fast) {
+        dev->vram_write_deadline = 0;
+        if (neomagic_planar_dword(svga, addr, width, linear)) {
+            /* S3 T4, VBE 0102h: about 5.5 PCI clocks per dword above RAM. */
+            const video_timing_t *timing = video_timing_get(&svga->timing);
+
+            return neomagic_pci_cycles(22) - 4 * timing->write_b;
+        }
+        return 0;
+    }
+
+    const uint64_t now      = cpu_bus_timestamp();
+    const uint32_t prev     = dev->vram_write_addr;
+    const uint32_t distance = addr > prev ? addr - prev : prev - addr;
+    const int      posted   = dev->vram_write_deadline && (int64_t) (dev->vram_write_deadline - now) > 0;
+    const int      new_page = posted && (addr >> 12) != (prev >> 12);
+
+    /* Successive packed stores can keep a stream going. The byte stride
+       sweep also shows this for writes to the same lane of adjacent dwords. */
+    if (posted && width == 1 && distance == 4)
+        cost = neomagic_pci_cycles(6);
+    else if (!posted || distance != width)
+        cost = neomagic_pci_cycles(new_page ? 12 : 11);
+
+    /* T6b's misaligned page-stride burst shows less extra cost per
+       split store than the burst whose stores stay within one page. */
+    if (width == 4 && (addr & 3))
+        cost += neomagic_pci_cycles(new_page && distance != width ? 8 : 16);
+
+    /* The CPU pays the posted store cost up front. Work that can overlap
+       intervening instructions survives for a further six PCI clocks.
+       Both this window and the read turnaround are fits to T6b. */
+    dev->vram_write_addr      = addr;
+    dev->vram_write_deadline  = now + cost + neomagic_pci_cycles(24);
+    dev->vram_read_turnaround = neomagic_pci_cycles(posted ? 17 : 14);
+    return cost - base_cost;
+}
+
+#define NM_VRAM_HANDLERS(size, type, width, suffix, linear, lane)                    \
+    static type                                                                    \
+    neomagic_read##size##suffix(uint32_t addr, void *priv)                           \
+    {                                                                              \
+        neomagic_vram_read_timing(priv, addr, width, linear);                        \
+        return svga_read##size##suffix(addr, priv);                                 \
+    }                                                                              \
+    static void                                                                    \
+    neomagic_write##size##suffix(uint32_t addr, type val, void *priv)                 \
+    {                                                                              \
+        svga_t   *svga      = priv;                                                 \
+        const int base_cost = video_timing_get(&svga->timing)->write_##lane;         \
+                                                                                   \
+        cycles -= neomagic_vram_write_timing(svga, addr, width, linear, base_cost);  \
+        svga_write##size##suffix(addr, val, priv);                                   \
+    }
+
+NM_VRAM_HANDLERS(, uint8_t, 1, , 0, b)
+NM_VRAM_HANDLERS(w, uint16_t, 2, , 0, w)
+NM_VRAM_HANDLERS(l, uint32_t, 4, , 0, l)
+NM_VRAM_HANDLERS(, uint8_t, 1, _linear, 1, b)
+NM_VRAM_HANDLERS(w, uint16_t, 2, _linear, 1, w)
+NM_VRAM_HANDLERS(l, uint32_t, 4, _linear, 1, l)
+#undef NM_VRAM_HANDLERS
+
+static uint8_t *
+neomagic_debug_ptr(uint32_t addr, int write, void *priv)
+{
+    return svga_debug_ptr_common(addr, 0, write, priv);
+}
+
+static uint8_t *
+neomagic_debug_ptr_linear(uint32_t addr, int write, void *priv)
+{
+    return svga_debug_ptr_common(addr, 1, write, priv);
+}
 
 static void
 neomagic_gr_a1_tick(void *priv)
@@ -247,6 +373,7 @@ neomagic_ddc_update(neomagic_t *dev)
 static void
 neomagic_mapping(neomagic_t *dev)
 {
+    dev->vram_write_deadline = 0;
     if ((dev->pci_command & PCI_COMMAND_MEM) && (dev->gr[0x11] & 0x80) && dev->fb_bar)
         mem_mapping_set_addr(&dev->linear_mapping, dev->fb_bar, 0x200000);
     else
@@ -1396,8 +1523,10 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
              */
             if (index == 0x1a || index == 0x20)
                 neomagic_output_update(dev);
-            if (index == 0x15)
+            if (index == 0x15) {
                 svga->read_bank = svga->write_bank = (uint32_t) val << 14;
+                dev->vram_write_deadline = 0;
+            }
             if (index >= 0xb0 && index <= 0xc7) {
                 if (index == 0xb0 && (val & NM_OVERLAY_ENABLE) && !neomagic_overlay_supported(dev->gr))
                     neomagic_log("NM2093: unsupported overlay control %02x\n", val);
@@ -1582,8 +1711,8 @@ neomagic_reset(void *priv)
     neomagic_t *dev  = priv;
     svga_t     *svga = &dev->svga;
 
-    memset((uint8_t *) dev + offsetof(neomagic_t, blt_control), 0,
-           sizeof(*dev) - offsetof(neomagic_t, blt_control));
+    memset((uint8_t *) dev + offsetof(neomagic_t, vram_write_deadline), 0,
+           sizeof(*dev) - offsetof(neomagic_t, vram_write_deadline));
     memset(dev->gr, 0, sizeof(dev->gr));
     /* The ThinkPad 380D reads 02h from CR1B after a cold boot. */
     if (dev->onboard)
@@ -1640,8 +1769,12 @@ neomagic_init(const device_t *info)
     dev->svga.adv_flags |= FLAG_CHAIN2_LATCH | FLAG_NM_WIDE_READ;
     dev->svga.packed_chain4      = 1;
     dev->svga.hwcursor.cur_xsize = dev->svga.hwcursor.cur_ysize = NM_CURSOR_SIZE;
-    mem_mapping_add(&dev->linear_mapping, 0, 0, svga_read_linear, svga_readw_linear, svga_readl_linear,
-                    svga_write_linear, svga_writew_linear, svga_writel_linear, NULL, MEM_MAPPING_EXTERNAL, &dev->svga);
+    mem_mapping_set_handler(&dev->svga.mapping, neomagic_read, neomagic_readw, neomagic_readl,
+                            neomagic_write, neomagic_writew, neomagic_writel);
+    mem_mapping_add(&dev->linear_mapping, 0, 0, neomagic_read_linear, neomagic_readw_linear, neomagic_readl_linear,
+                    neomagic_write_linear, neomagic_writew_linear, neomagic_writel_linear, NULL, MEM_MAPPING_EXTERNAL, &dev->svga);
+    mem_debug_add(neomagic_read, neomagic_write, neomagic_debug_ptr);
+    mem_debug_add(neomagic_read_linear, neomagic_write_linear, neomagic_debug_ptr_linear);
     mem_mapping_add(&dev->mmio_mapping, 0, 0, neomagic_mmio_read, neomagic_mmio_readw, neomagic_mmio_readl,
                     neomagic_mmio_write, neomagic_mmio_writew, neomagic_mmio_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
     timer_add(&dev->gr_a1_timer, neomagic_gr_a1_tick, dev, 0);
@@ -1653,6 +1786,7 @@ neomagic_init(const device_t *info)
     dev->monitor  = device_get_config_int("ddc_monitor");
     dev->panel_id = device_get_config_int("panel") & 0x07;
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
+    cpu_bus_timestamp_users++;
     neomagic_reset(dev);
     return dev;
 }
@@ -1661,6 +1795,7 @@ static void
 neomagic_close(void *priv)
 {
     neomagic_t *dev = priv;
+    cpu_bus_timestamp_users--;
     timer_disable(&dev->gr_a1_timer);
     ddc_close(dev->ddc);
     i2c_gpio_close(dev->i2c);
@@ -1673,6 +1808,7 @@ static void
 neomagic_speed_changed(void *priv)
 {
     neomagic_t *dev = priv;
+    dev->vram_write_deadline = 0;
     svga_recalctimings(&dev->svga);
 }
 
