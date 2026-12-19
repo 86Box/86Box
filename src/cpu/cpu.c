@@ -2190,15 +2190,11 @@ cpu_set(void)
 #ifdef USE_DYNAREC
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f, dynarec_ops_386, dynarec_ops_pentiummmx_0f);
-            else if (cpu_s->cpu_type == CPU_P24T)
-                x86_setopcodes(ops_386, ops_p24t_0f, dynarec_ops_386, dynarec_ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f, dynarec_ops_386, dynarec_ops_pentium_0f);
 #else
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f);
-            else if (cpu_s->cpu_type == CPU_P24T)
-                x86_setopcodes(ops_386, ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f);
 #endif /* USE_DYNAREC */
