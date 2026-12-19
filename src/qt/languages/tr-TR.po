@@ -459,6 +459,18 @@ msgstr "&Görüntü…"
 msgid "E&xport to 86F…"
 msgstr "&86F olarak kaydet…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Sessize al"
 

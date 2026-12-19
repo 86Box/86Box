@@ -450,6 +450,18 @@ msgstr "映像(&I)…"
 msgid "E&xport to 86F…"
 msgstr "匯出為 86F 格式(&X)…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "靜音(&M)"
 

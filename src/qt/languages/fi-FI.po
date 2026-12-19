@@ -444,6 +444,18 @@ msgstr "&Levykuva…"
 msgid "E&xport to 86F…"
 msgstr "&Vie 86F-tiedostoon…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Mykistä"
 

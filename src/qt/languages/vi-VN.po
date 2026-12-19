@@ -449,6 +449,18 @@ msgstr "&Ảnh đĩa…"
 msgid "E&xport to 86F…"
 msgstr "Xuất ra f&ile 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "Tắt tiến&g"
 

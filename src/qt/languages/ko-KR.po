@@ -444,6 +444,18 @@ msgstr "이미지(&I)…"
 msgid "E&xport to 86F…"
 msgstr "86F로 보내기(&X)…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "음소거(&M)"
 
