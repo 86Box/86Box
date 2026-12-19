@@ -46,7 +46,7 @@ jobs:
 
       # The two Qt test targets live under src/qt, outside tests/all.
       - name: Build tests
-        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests
+        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
 
       - name: Package test binaries
         id: package
