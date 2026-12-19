@@ -26,10 +26,15 @@
 #define SDL_GetJoystickAxis SDL_JoystickGetAxis
 #define SDL_GetJoystickButton SDL_JoystickGetButton
 #define SDL_GetJoystickHat SDL_JoystickGetHat
+#define SDL_JoystickConnected SDL_JoystickGetAttached
+#define SDL_GetJoystickID SDL_JoystickInstanceID
+#define SDL_GetJoystickGUID SDL_JoystickGetGUID
+typedef SDL_JoystickGUID joystick_sdl_guid_t;
 /* SDL2's SDL_InitSubSystem() returns 0 on success, negative on failure. */
 #define SDL_INITSUBSYSTEM_FAILED(ret) ((ret) != 0)
 #else
 #include <SDL3/SDL.h>
+typedef SDL_GUID joystick_sdl_guid_t;
 /* SDL3's SDL_InitSubSystem() returns bool: true on success, false on failure. */
 #define SDL_INITSUBSYSTEM_FAILED(ret) (!(ret))
 #endif
@@ -54,9 +59,169 @@ joystick_state_t      joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 plat_joystick_state_t plat_joystick_state[MAX_PLAT_JOYSTICKS];
 static SDL_Joystick  *sdl_joy[MAX_PLAT_JOYSTICKS];
 
+/* A host pad that disconnects (a wireless pad going to sleep, a cable pulled)
+   never comes back on its old SDL_Joystick handle: SDL gives a device that
+   reappears a new instance ID, and an instance ID is never reused. So each
+   slot remembers the GUID of the pad it was opened on, and a slot whose pad
+   went away is reopened on the first unclaimed device whose GUID matches
+   (see joystick_sdl_same_pad()). The GUID holds the bus, vendor, product,
+   version and backend of the device, so the same pad (or an identical one)
+   maps back to the slot the configuration points at. Because the match is
+   by GUID alone, two identical pads that both drop may come back in
+   swapped slots. */
+static joystick_sdl_guid_t sdl_joy_guid[MAX_PLAT_JOYSTICKS];
+static int      sdl_joy_gone[MAX_PLAT_JOYSTICKS];
+static int      sdl_joy_any_gone;
+static uint64_t sdl_joy_last_scan;
+
+/* How often to look for a returning pad while a slot has lost its pad. */
+#define SDL_JOY_RESCAN_MS 500
+
 #ifndef M_PI
 #    define M_PI 3.14159265358979323846
 #endif
+
+#ifdef ENABLE_JOYSTICK_SDL_LOG
+int joystick_sdl_do_log = ENABLE_JOYSTICK_SDL_LOG;
+
+static void
+joystick_sdl_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (joystick_sdl_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define joystick_sdl_log(fmt, ...)
+#endif
+
+static void
+joystick_sdl_setup_slot(int js)
+{
+    plat_joystick_state[js].nr_axes    = MIN(SDL_GetNumJoystickAxes(sdl_joy[js]), MAX_JOY_AXES);
+    plat_joystick_state[js].nr_buttons = MIN(SDL_GetNumJoystickButtons(sdl_joy[js]), MAX_JOY_BUTTONS);
+    plat_joystick_state[js].nr_povs    = MIN(SDL_GetNumJoystickHats(sdl_joy[js]), MAX_JOY_POVS);
+
+    for (int axis_nr = 0; axis_nr < plat_joystick_state[js].nr_axes; axis_nr++) {
+        snprintf(plat_joystick_state[js].axis[axis_nr].name, sizeof(plat_joystick_state[js].axis[axis_nr].name), "Axis %i", axis_nr);
+        plat_joystick_state[js].axis[axis_nr].id = axis_nr;
+    }
+    for (int button_nr = 0; button_nr < plat_joystick_state[js].nr_buttons; button_nr++) {
+        snprintf(plat_joystick_state[js].button[button_nr].name, sizeof(plat_joystick_state[js].button[button_nr].name), "Button %i", button_nr);
+        plat_joystick_state[js].button[button_nr].id = button_nr;
+    }
+    for (int pov_nr = 0; pov_nr < plat_joystick_state[js].nr_povs; pov_nr++) {
+        snprintf(plat_joystick_state[js].pov[pov_nr].name, sizeof(plat_joystick_state[js].pov[pov_nr].name), "POV %i", pov_nr);
+        plat_joystick_state[js].pov[pov_nr].id = pov_nr;
+    }
+}
+
+/* The slot's pad is gone: drop the dead handle and report the slot as
+   centered and released, the same as a slot with no pad, rather than leave
+   the last values read before the disconnect latched in the guest. */
+static void
+joystick_sdl_slot_lost(int js)
+{
+    joystick_sdl_log("SDL joystick: slot %i (%s) disconnected\n", js + 1, plat_joystick_state[js].name);
+    SDL_CloseJoystick(sdl_joy[js]);
+    sdl_joy[js]      = NULL;
+    sdl_joy_gone[js] = 1;
+    sdl_joy_any_gone = 1;
+
+    memset(plat_joystick_state[js].a, 0, sizeof(plat_joystick_state[js].a));
+    memset(plat_joystick_state[js].b, 0, sizeof(plat_joystick_state[js].b));
+    for (int pov_nr = 0; pov_nr < MAX_JOY_POVS; pov_nr++)
+        plat_joystick_state[js].p[pov_nr] = SDL_HAT_CENTERED;
+}
+
+/* SDL's joystick GUID is 16 bytes, laid out as SDL_joystick.h describes it
+   for SDL_GetJoystickGUIDInfo(): bus type in bytes 0-1, a CRC16 of the
+   device name in bytes 2-3, vendor ID in bytes 4-5, product ID in bytes
+   8-9, version in bytes 12-13 and the driver signature in bytes 14-15. SDL
+   works the name out again each time the device connects, and the CRC does
+   not always stay the same across a reconnect (seen with an Xbox 360 pad on
+   the Windows XInput backend, every other byte equal). The CRC bytes are
+   left out of the comparison for that reason. */
+static int
+joystick_sdl_same_pad(const joystick_sdl_guid_t *a, const joystick_sdl_guid_t *b)
+{
+    joystick_sdl_guid_t x = *a;
+    joystick_sdl_guid_t y = *b;
+
+    x.data[2] = x.data[3] = 0;
+    y.data[2] = y.data[3] = 0;
+
+    return !memcmp(&x, &y, sizeof(x));
+}
+
+static int
+joystick_sdl_id_in_use(SDL_JoystickID id)
+{
+    for (int js = 0; js < joysticks_present; js++) {
+        if (sdl_joy[js] && (SDL_GetJoystickID(sdl_joy[js]) == id))
+            return 1;
+    }
+    return 0;
+}
+
+/* Give each slot that lost its pad the first device SDL lists with the same
+   GUID that no other slot holds. SDL_UpdateJoysticks() has already run the
+   backends' device detection, so a returning pad is in the list here. */
+static void
+joystick_sdl_rebind(void)
+{
+    int             n;
+    int             still_gone = 0;
+#ifdef USE_SDL2_LIB
+    n = SDL_NumJoysticks();
+#else
+    SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+
+    if (!ids)
+        return;
+#endif
+
+    for (int dev = 0; dev < n; dev++) {
+#ifdef USE_SDL2_LIB
+        SDL_JoystickID      id   = SDL_JoystickGetDeviceInstanceID(dev);
+        joystick_sdl_guid_t guid = SDL_JoystickGetDeviceGUID(dev);
+#else
+        SDL_JoystickID      id   = ids[dev];
+        joystick_sdl_guid_t guid = SDL_GetJoystickGUIDForID(id);
+#endif
+
+        if (joystick_sdl_id_in_use(id))
+            continue;
+
+        for (int js = 0; js < joysticks_present; js++) {
+            if (!sdl_joy_gone[js] || !joystick_sdl_same_pad(&guid, &sdl_joy_guid[js]))
+                continue;
+#ifdef USE_SDL2_LIB
+            sdl_joy[js] = SDL_JoystickOpen(dev);
+#else
+            sdl_joy[js] = SDL_OpenJoystick(id);
+#endif
+            if (sdl_joy[js]) {
+                sdl_joy_gone[js] = 0;
+                joystick_sdl_setup_slot(js);
+                joystick_sdl_log("SDL joystick: slot %i (%s) reconnected\n", js + 1, plat_joystick_state[js].name);
+            }
+            break;
+        }
+    }
+
+#ifndef USE_SDL2_LIB
+    SDL_free(ids);
+#endif
+
+    for (int js = 0; js < joysticks_present; js++)
+        still_gone |= sdl_joy_gone[js];
+    sdl_joy_any_gone = still_gone;
+}
 
 void
 joystick_init(void)
@@ -95,6 +260,9 @@ joystick_init(void)
     }
 #endif
     memset(sdl_joy, 0, sizeof(sdl_joy));
+    memset(sdl_joy_guid, 0, sizeof(sdl_joy_guid));
+    memset(sdl_joy_gone, 0, sizeof(sdl_joy_gone));
+    sdl_joy_any_gone = 0;
     for (int js = 0; js < joysticks_present; js++) {
 #ifdef USE_SDL2_LIB
         sdl_joy[js] = SDL_JoystickOpen(js);
@@ -108,22 +276,8 @@ joystick_init(void)
 #else
             strncpy(plat_joystick_state[js].name, SDL_GetJoystickNameForID(ids[js]), 64);
 #endif
-            plat_joystick_state[js].nr_axes    = MIN(SDL_GetNumJoystickAxes(sdl_joy[js]), MAX_JOY_AXES);
-            plat_joystick_state[js].nr_buttons = MIN(SDL_GetNumJoystickButtons(sdl_joy[js]), MAX_JOY_BUTTONS);
-            plat_joystick_state[js].nr_povs    = MIN(SDL_GetNumJoystickHats(sdl_joy[js]), MAX_JOY_POVS);
-
-            for (int axis_nr = 0; axis_nr < plat_joystick_state[js].nr_axes; axis_nr++) {
-                snprintf(plat_joystick_state[js].axis[axis_nr].name, sizeof(plat_joystick_state[js].axis[axis_nr].name), "Axis %i", axis_nr);
-                plat_joystick_state[js].axis[axis_nr].id = axis_nr;
-            }
-            for (int button_nr = 0; button_nr < plat_joystick_state[js].nr_buttons; button_nr++) {
-                snprintf(plat_joystick_state[js].button[button_nr].name, sizeof(plat_joystick_state[js].button[button_nr].name), "Button %i", button_nr);
-                plat_joystick_state[js].button[button_nr].id = button_nr;
-            }
-            for (int pov_nr = 0; pov_nr < plat_joystick_state[js].nr_povs; pov_nr++) {
-                snprintf(plat_joystick_state[js].pov[pov_nr].name, sizeof(plat_joystick_state[js].pov[pov_nr].name), "POV %i", pov_nr);
-                plat_joystick_state[js].pov[pov_nr].id = pov_nr;
-            }
+            sdl_joy_guid[js] = SDL_GetJoystickGUID(sdl_joy[js]);
+            joystick_sdl_setup_slot(js);
         }
     }
 }
@@ -181,7 +335,20 @@ joystick_process(uint8_t gp)
         return;
 
     SDL_UpdateJoysticks();
+
     for (int js = 0; js < joysticks_present; js++) {
+        if (sdl_joy[js] && !SDL_JoystickConnected(sdl_joy[js]))
+            joystick_sdl_slot_lost(js);
+    }
+    if (sdl_joy_any_gone && ((uint64_t) (SDL_GetTicks() - sdl_joy_last_scan) >= SDL_JOY_RESCAN_MS)) {
+        sdl_joy_last_scan = SDL_GetTicks();
+        joystick_sdl_rebind();
+    }
+
+    for (int js = 0; js < joysticks_present; js++) {
+        if (!sdl_joy[js])
+            continue;
+
         for (int axis_nr = 0; axis_nr < plat_joystick_state[js].nr_axes; axis_nr++)
             plat_joystick_state[js].a[axis_nr] = SDL_GetJoystickAxis(sdl_joy[js], axis_nr);
 
