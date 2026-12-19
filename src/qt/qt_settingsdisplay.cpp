@@ -733,6 +733,15 @@ SettingsDisplay::isLightPenUsable()
     });
 }
 
+bool
+SettingsDisplay::isEgaLightPenUsable()
+{
+    return std::any_of(std::begin(videoCard), std::end(videoCard), [](int card) {
+        const char *name = video_get_internal_name(card);
+        return name && !strcmp(name, "ega");
+    });
+}
+
 void
 SettingsDisplay::on_checkBoxVoodoo_stateChanged(int state)
 {

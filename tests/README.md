@@ -17,6 +17,13 @@ Try to match your code's filename and append the type of test it is.
 
 ## Summary of current tests
 
+# IBM EGA secondary display
+
+With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
+`ctest --test-dir build -R '^EGA.Secondary$' --output-on-failure`.
+It checks secondary switch-sense values and monochrome EGA port isolation;
+it does not boot a machine or test POST.
+
 # Everex ISA memory
 
 Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run
