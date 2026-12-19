@@ -85,6 +85,7 @@
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
+#include <86box/media.h>
 #include <86box/fdd_audio.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdd.h>
@@ -1573,6 +1574,8 @@ usage:
             if (fn[i] != NULL) {
                 if (strlen(fn[i]) <= 511)
                     strncpy(drv->image_path, fn[i], 511);
+                /* Not from the playlist that the configuration has, if any. */
+                media_reset_series(MEDIA_FLOPPY, i);
                 free(fn[i]);
                 fn[i] = NULL;
             }
