@@ -210,7 +210,7 @@ From driving scratch copies of a real VM over the socket:
 - **`wait text` answers `"matched": false` on a timeout** — take a
   `screenshot` (absolute path) and look at what the screen actually shows
   before concluding the guest is stuck.
-- **DOS paths take one backslash** between parts (`c:\rein\tmp`); in Python
+- **DOS paths take one backslash** between parts (`c:\tests`); in Python
   use a raw string so no layer of escaping doubles or drops it, and check the
   echoed command line on the guest's screen.
 
