@@ -736,20 +736,27 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if (machine_s->init == machine_pc9821an_init) {
         /* The PC-9821An runs a 60 MHz bus and a 1.5x multiplier strap, with no
          * board setting for either: a faster P54C dropped in still runs at
-         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  Offered
-         * are the CPUs that drop into it: the stock P90, the IDT WinChip C6
-         * and WinChip 2, which read the 1.5x strap as 4x (240 MHz; Asset
-         * Core's AC98D-240An sold the WinChip 2 for the An), and the AMD K5
-         * PR90 (SSA/5) and PR120 (5k86), which run at 90 MHz on it; an An
-         * owner reports booting a K5.
-         * Upgrades that need multiplier, A20 or voltage interposers are not
-         * offered. */
-        const int p90 = !strcmp(cpu_family->internal_name, "pentium_p54c") && cpu_s->rspeed == 90000000 && cpu_s->multi == 1.5;
-        const int wc  = (!strcmp(cpu_family->internal_name, "winchip") || !strcmp(cpu_family->internal_name, "winchip2")) &&
-                       cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
-        const int k5  = (!strcmp(cpu_family->internal_name, "k5_ssa5") || !strcmp(cpu_family->internal_name, "k5_5k86")) &&
-                       cpu_s->rspeed == 90000000 && cpu_s->multi == 1.5;
-        if (!(p90 || wc || k5))
+         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  These drop
+         * in: the stock P90, the IDT WinChip C6 and WinChip 2, which read the
+         * 1.5x strap as 4x (240 MHz; Asset Core's AC98D-240An sold the
+         * WinChip 2 for the An), and the AMD K5 PR90 (SSA/5) and PR120
+         * (5k86), which run at 90 MHz on it; an An owner reports booting a K5.
+         * Owners also fitted these on interposers, offered as 86Box offers
+         * slotkets: a P54C 120 or 150, or a K5 PR150 (105 MHz, 1.75x), on a
+         * multiplier interposer (MTC-40001), and a Cyrix 6x86 PR150+
+         * (120 MHz) on an A20 interposer (MTSA-M1T, PK-686P125).  Upgrades
+         * needing CPU speeds 86Box has no 60 MHz entry for are not offered. */
+        const int p54c = !strcmp(cpu_family->internal_name, "pentium_p54c") &&
+                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
+                          ((cpu_s->rspeed == 120000000) && (cpu_s->multi == 2.0)) ||
+                          ((cpu_s->rspeed == 150000000) && (cpu_s->multi == 2.5)));
+        const int wc   = (!strcmp(cpu_family->internal_name, "winchip") || !strcmp(cpu_family->internal_name, "winchip2")) &&
+                         cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
+        const int k5   = (!strcmp(cpu_family->internal_name, "k5_ssa5") || !strcmp(cpu_family->internal_name, "k5_5k86")) &&
+                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
+                          ((cpu_s->rspeed == 105000000) && (cpu_s->multi == 1.75)));
+        const int cx   = !strcmp(cpu_family->internal_name, "cx6x86") && cpu_s->rspeed == 120000000 && cpu_s->multi == 2.0;
+        if (!(p54c || wc || k5 || cx))
             return 0;
     }
 
