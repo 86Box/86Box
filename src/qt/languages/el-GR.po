@@ -3546,7 +3546,7 @@ msgid "Conventional Memory Starting Address"
 msgstr "Διεύθυνση Έναρξης Συμβατικής Μνήμης"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Μνήμη που χρησιμοποιείται για την Βασική 640K"
 
 msgid "Up to 256K"
 msgstr ""
