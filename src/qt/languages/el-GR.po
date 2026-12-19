@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 15:58+0000\n"
+"PO-Revision-Date: 2026-12-19 17:03+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -468,7 +468,7 @@ msgid "E&xport to 86F…"
 msgstr "&Εξαγωγή σε 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Επόμε&νος δίσκος"
 
 msgid "Nex&t disc"
 msgstr ""
