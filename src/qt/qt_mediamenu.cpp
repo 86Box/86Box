@@ -20,6 +20,7 @@
 #include "qt_machinestatus.hpp"
 
 #include <QMenu>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -147,11 +148,14 @@ MediaMenu::MediaMenu(QWidget *parent)
     snapshotPaths();
 }
 
-/* Reports a failed folder mount, or the files a folder mount left out. capacity words FAT_IMAGE_FULL. */
+/* Reports a playlist that can't be used, a failed folder mount, or the files a folder mount left out. capacity
+   words FAT_IMAGE_FULL. */
 void
 MediaMenu::reportMount(media_result_t result, const media_status_t &status, const QString &capacity)
 {
-    if (result == MEDIA_ERR_FOLDER)
+    if (result == MEDIA_ERR_PLAYLIST)
+        QMessageBox::critical(parentWidget, tr("Unable to read file"), tr("The playlist could not be read, or it lists no images."));
+    else if (result == MEDIA_ERR_FOLDER)
         QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
                               (status.fat_result == FAT_IMAGE_FULL) ? capacity : folderMountError(status.fat_result));
     else if ((result == MEDIA_OK) && status.left_out)
@@ -214,23 +218,35 @@ currentPath(media_kind_t kind, int id)
     return QString::fromUtf8(media_get_path(kind, id, buf, sizeof(buf)));
 }
 
+static QString
+currentSource(media_kind_t kind, int id)
+{
+    char buf[MAX_IMAGE_PATH_LEN];
+
+    return QString::fromUtf8(media_get_source(kind, id, buf, sizeof(buf)));
+}
+
 void
 MediaMenu::snapshotPaths()
 {
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
         const auto kind = static_cast<media_kind_t>(k);
-        for (int id = 0; id < media_drive_count(kind); id++)
-            lastPaths[k][id] = currentPath(kind, id);
+        for (int id = 0; id < media_drive_count(kind); id++) {
+            lastPaths[k][id]   = currentPath(kind, id);
+            lastSources[k][id] = currentSource(kind, id);
+        }
     }
 }
 
-/* The image history records the image a drive had before each change, wherever the change came from. */
+/* The image history records what a drive had before each change, wherever the change came from. A set of images
+   counts as what was mounted to get it, so going through it adds nothing. */
 void
 MediaMenu::recordHistory(media_kind_t kind, int id)
 {
-    const QString current = currentPath(kind, id);
-    QString      &last    = lastPaths[kind][id];
+    const QString current = currentSource(kind, id);
+    QString      &last    = lastSources[kind][id];
 
+    lastPaths[kind][id] = currentPath(kind, id);
     if (current != last) {
         mhm.addImageToHistory(id, historyType(kind), last, current);
         last = current;
@@ -353,8 +369,9 @@ MediaMenu::refresh(QMenu *parentMenu)
             if (mask & 1)
                 recordHistory(kind, id);
 
-            const QString current = currentPath(kind, id);
-            if (!current.isEmpty() && (current != lastPaths[kind][id]))
+            /* The drivers and the configuration don't agree on the separators. */
+            const QString current = QDir::fromNativeSeparators(currentPath(kind, id));
+            if (!current.isEmpty() && (current != QDir::fromNativeSeparators(lastPaths[kind][id])))
                 media_reset_series(kind, id);
         }
         nextActions[k].clear();
@@ -903,7 +920,7 @@ MediaMenu::floppySelectImage(int i, bool wp)
         QString(),
         getMediaOpenDirectory(),
         tr("All images") %
-        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","raw","scp","td0","*fd?","mfm","xdf" }) + archive_extensions) %
+        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","raw","scp","td0","*fd?","mfm","xdf","m3u" }) + archive_extensions) %
         tr("Advanced sector images") %
         util::DlgFilter({ "imd","json","psi","td0" }) %
         tr("Basic sector images") %
@@ -914,6 +931,8 @@ MediaMenu::floppySelectImage(int i, bool wp)
         util::DlgFilter({ "86f","mfm","pri" }) %
         tr("Archives") %
         util::DlgFilter(archive_extensions) %
+        tr("Playlists") %
+        util::DlgFilter({ "m3u" }) %
         tr("All files") %
         util::DlgFilter({ "*" }, true));
 
@@ -999,7 +1018,11 @@ MediaMenu::cdromMute(int i)
 void
 MediaMenu::cdromMount(int i, const QString &filename)
 {
-    media_mount(MEDIA_CDROM, i, filename.toUtf8().constData(), 0, nullptr);
+    media_status_t       status;
+    const media_result_t result = media_mount(MEDIA_CDROM, i, filename.toUtf8().constData(), 0, &status);
+
+    /* No folder is turned into an image here, so there is no capacity to exceed. */
+    reportMount(result, status, QString());
 }
 
 void
@@ -1024,12 +1047,12 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
         }
     }
     else {
-        QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
+        QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd", "m3u" }));
         if (cdrom_is_dvd(cdrom[i].type))
             filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "iso", "vhd", "qcow2" });
         if (cdrom_is_pd(cdrom[i].type))
             filter += tr("PD cartridge images") % util::DlgFilter({ "pd", "pdi", "img" });
-        filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("All files") % util::DlgFilter({ "*" }, true);
+        filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("Playlists") % util::DlgFilter({ "m3u" }) % tr("All files") % util::DlgFilter({ "*" }, true);
 
         filename = QFileDialog::getOpenFileName(parentWidget, QString(),
                                                 getMediaOpenDirectory(), filter);
