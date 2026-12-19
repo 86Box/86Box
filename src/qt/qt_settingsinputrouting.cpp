@@ -1253,17 +1253,24 @@ SettingsInputRouting::refreshSoundOutput()
 {
     nodes.clear();
     if (domain == AudioPlayback) {
-        for (int slot = 0; slot < SOUND_PLAYBACK_COUNT; ++slot) {
-            const auto card = slot < SOUND_CARD_MAX ? soundSettings->soundCardName(slot) : QString();
-            int row = slot == SOUND_PLAYBACK_SPEAKER ? 0 : slot < SOUND_CARD_MAX ? slot + 1 : slot;
+        int row = 0;
+        const auto addSource = [&](int slot, const QString &card) {
+            const int id = addNode(AudioCard, QPointF(16, 16 + row * 80), card);
+            node(id)->hardwareSlot = slot;
+            ++row;
+        };
+        addSource(SOUND_PLAYBACK_SPEAKER, QString());
+        for (int slot = 0; slot < SOUND_CARD_MAX; ++slot) {
+            const auto card = soundSettings->soundCardName(slot);
+            if (!card.isEmpty())
+                addSource(slot, card);
+        }
+        for (int slot = SOUND_PLAYBACK_CD; slot < SOUND_PLAYBACK_COUNT; ++slot) {
 #ifdef PHYSICAL_STORAGE
             if (slot == SOUND_PLAYBACK_FDD)
                 continue;
-            if (slot > SOUND_PLAYBACK_FDD)
-                --row;
 #endif
-            const int id = addNode(AudioCard, QPointF(16, 16 + row * 80), card);
-            node(id)->hardwareSlot = slot;
+            addSource(slot, QString());
         }
         auto devices = audioDevices(sound_backend_get_output_devices_of(sound_backend_current));
         const int detected = devices.size();
@@ -1321,22 +1328,37 @@ void
 SettingsInputRouting::setEndpoints(const Endpoints &current)
 {
     endpoints = current;
+    const auto hasEndpoint = [&](int slot) {
+        return std::any_of(endpoints.cbegin(), endpoints.cend(), [this, slot](const Endpoint &ep) {
+            return endpointSlot(ep, domain) == slot;
+        });
+    };
+    const auto isWired = [&](int slot) {
+        return std::any_of(nodes.cbegin(), nodes.cend(), [slot](const Node &item) {
+            return isHardwareSlot(item.kind) && item.hardwareSlot == slot && (item.inputs[0] || item.inputs[1]);
+        });
+    };
     QVector<int> slotsToBind;
     if (domain == INPUT_ROUTE_VIDEO) {
         for (int slot = 0; slot < GFXCARD_MAX; ++slot)
-            slotsToBind.append(slot);
+            if (hasEndpoint(slot) || isWired(slot))
+                slotsToBind.append(slot);
         for (int slot = 0; slot < CAPTURE_CARD_MAX; ++slot) {
             const int key = CaptureSlotBase + slot;
-            if (slot < 4 || captureCards[slot] != CAPTURE_CARD_NONE ||
-                std::any_of(nodes.cbegin(), nodes.cend(), [key](const Node &item) {
-                    return item.kind == VideoSlot && item.hardwareSlot == key;
-                }))
+            if (captureCards[slot] != CAPTURE_CARD_NONE || hasEndpoint(key) || isWired(key))
                 slotsToBind.append(key);
         }
     } else {
-        for (int slot = 0; slot < SOUND_CARD_MAX; ++slot)
-            slotsToBind.append(slot);
+        for (int slot = 0; slot < SOUND_CARD_MAX; ++slot) {
+            const bool installed = soundSettings && !soundSettings->soundCardName(slot).isEmpty();
+            if (installed || hasEndpoint(slot) || isWired(slot))
+                slotsToBind.append(slot);
+        }
     }
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](const Node &item) {
+        return isHardwareSlot(item.kind) && !slotsToBind.contains(item.hardwareSlot) &&
+               !item.inputs[0] && !item.inputs[1];
+    }), nodes.end());
     modified |= bindHardwareSlots(nodes, domain, endpoints, slotsToBind, legacy ? legacySource : 0);
 
     int row = slotsToBind.size();
@@ -1418,6 +1440,14 @@ SettingsInputRouting::defaultNodeName(const Node &item) const
 bool
 SettingsInputRouting::visibleNode(const Node &item) const
 {
+    if (domain == VideoPlayback && (item.kind == DisplayCard || item.kind == Monitor) && item.hardwareSlot == 1) {
+        const auto *card2 = InputGraph::find(nodes, 3);
+        const bool  hasSecondary = card2 && !card2->value.isEmpty();
+        const bool  hasWindow = std::any_of(nodes.cbegin(), nodes.cend(), [](const Node &n) {
+            return n.kind == MonitorWindow && n.inputs[0] == 4;
+        });
+        return hasSecondary || hasWindow;
+    }
     if (item.kind != Output)
         return true;
     if (item.hidden)
