@@ -200,11 +200,17 @@ enum {
 };
 
 /* Chips whose databooks document the CR33/CR35 write-protection locks:
-   Vision864/964 and Trio32/64/V+. The Vision868/968 data books state that
-   all backward-compatibility registers of the Vision864/964 are removed;
-   the Trio64V2 book does not document these locks. */
+   86C928 (pp. 7-3 and 7-5, and the backward-compatibility setup in
+   section 3.4.2), Vision864/964 and Trio32/64/V+. The Vision868/968
+   booklets remove only the CGA/MDA/HGC hardware backward-compatibility
+   support (Vision868 booklet sections 1.2 and 2.7; CR32 survives with
+   bits 3-2 reserved) and do not describe the CR3x locks, so those chips
+   are left off here. The Trio64V2 book is a short supplement that does
+   not describe the CR3x registers at all; the locks are left off the V2
+   because its book does not document them, not because the chip is known
+   to lack them. */
 #define S3_HAS_TIMING_LOCKS(s3) \
-    ((s3)->chip == S3_VISION964 || (s3)->chip == S3_VISION864 || (s3)->chip == S3_TRIO32 || (s3)->chip == S3_TRIO64 || (s3)->chip == S3_TRIO64V)
+    ((s3)->chip == S3_86C928 || (s3)->chip == S3_86C928PCI || (s3)->chip == S3_VISION964 || (s3)->chip == S3_VISION864 || (s3)->chip == S3_TRIO32 || (s3)->chip == S3_TRIO64 || (s3)->chip == S3_TRIO64V)
 
 static video_timings_t timing_s3_86c911        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
 static video_timings_t timing_s3_86c801        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
@@ -4036,7 +4042,11 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3C9:
         case 0x3CA: /*0x3c6 alias*/
         case 0x3CB: /*0x3c7 alias*/
-            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h). */
+            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h).
+               This lock is applied to every chip: the databooks that document
+               it (86C928 p. 7-3, Vision864/964, Trio32/64, Trio64V+) do not
+               limit it to a chip subset, and the Vision868/968 booklets remove
+               only the CGA/MDA/HGC hardware support, not CR33. */
             if ((svga->crtc[0x33] & 0x10) && (addr <= 0x3c9))
                 return;
 

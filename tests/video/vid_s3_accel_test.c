@@ -757,9 +757,10 @@ test_dac_lock(void)
 }
 
 /* CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock the timing registers:
-   Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864 Table 10-1, Vision964
-   Table 10-1. HTMG locks CR0-CR5 and CR17 bit 2; VTMG locks CR6, CR7 bits
-   7/5/3/2/0, CR9 bit 5, CR10, CR11 bits 3-0, CR15 and CR16. */
+   86C928 pp. 7-5, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864
+   Table 10-1, Vision964 Table 10-1. HTMG locks CR0-CR5 and CR17 bit 2; VTMG
+   locks CR6, CR7 bits 7/5/3/2/0, CR9 bit 5, CR10, CR11 bits 3-0, CR15 and
+   CR16. */
 static void
 test_timing_locks(void)
 {
@@ -840,9 +841,9 @@ test_timing_locks(void)
 }
 
 /* CR33 bit 1 (DIS VDE) releases CR7 bits 1 and 6 from the CR11 bit 7 write
-   protect: Trio32/64 p. 12-1, Trio64V+ p. 14-1, Vision864/964 p. 10-1.
-   Without DIS VDE, CR11 bit 7 leaves only CR7 bit 4 writable; with it, bits
-   1, 4 and 6 are writable. */
+   protect: 86C928 p. 7-3, Trio32/64 p. 12-1, Trio64V+ p. 14-1, Vision864/964
+   p. 10-1. Without DIS VDE, CR11 bit 7 leaves only CR7 bit 4 writable; with
+   it, bits 1, 4 and 6 are writable. */
 static void
 test_cr7_dis_vde(void)
 {
@@ -868,9 +869,9 @@ test_cr7_dis_vde(void)
 }
 
 /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
-   Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864/964 Table 10-1.
-   Only the data write is locked; the index write (attrff = 0) and AR10-AR14
-   always go through. A locked data write must still toggle attrff. */
+   86C928 p. 7-3, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864/964
+   Table 10-1. Only the data write is locked; the index write (attrff = 0) and
+   AR10-AR14 always go through. A locked data write must still toggle attrff. */
 static void
 test_palette_lock(void)
 {
@@ -1576,9 +1577,12 @@ test_xfer_end_11b(void)
 #define C_BOOK (C_928 | C_928PCI | C_864 | C_964 | C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2)
 
 /* Chips whose databooks document the CR33/CR35 write-protection locks:
-   Vision864/964 and Trio32/64/V+. The Vision868/968 removed the
-   backward-compatibility registers; the Trio64V2 book does not document them. */
-#define C_TIMING_LOCKS (C_964 | C_864 | C_TRIO32 | C_TRIO64 | C_TRIO64V)
+   86C928 (pp. 7-3 and 7-5), Vision864/964 and Trio32/64/V+. The Vision868/968
+   booklets remove only the CGA/MDA/HGC hardware support and do not describe
+   the CR3x locks; the Trio64V2 book is a short supplement without CR3x
+   register descriptions, so the locks are left off the V2 because its book
+   does not document them, not because the chip is known to lack them. */
+#define C_TIMING_LOCKS (C_928 | C_928PCI | C_964 | C_864 | C_TRIO32 | C_TRIO64 | C_TRIO64V)
 
 /* BitBLT, draw, write, X major (bit 6 = 0); bits 7 and 5 are the Y and X directions. */
 #define CMD_BLT 0xc011
