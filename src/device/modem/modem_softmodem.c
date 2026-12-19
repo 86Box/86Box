@@ -326,8 +326,8 @@ sm_rs_init(sm_resampler_t *r, int in_rate, int out_rate, double cutoff_hz)
     r->l     = out_rate / g;
     r->m     = in_rate / g;
     r->wc    = cutoff_hz / ((double) in_rate * 0.5);
-    if (r->wc > 0.98)
-        r->wc = 0.98;
+    if (r->wc > 1.0)
+        r->wc = 1.0;
 
     if (r->l <= SM_RS_MAX_PHASES) {
         r->use_table = 1;
@@ -521,11 +521,17 @@ sm_init_resamplers(modem_softmodem_t *sm)
 
     sm->tx_8k_count = 0;
     if (rate != SM_LINE_RATE) {
+        double up_cut;
+
         down_cut = (double) rate * 0.45;
         if (down_cut > 3700.0)
             down_cut = 3700.0;
         sm_rs_init(&sm->rs_down, rate, SM_LINE_RATE, down_cut);
-        sm_rs_init(&sm->rs_up, SM_LINE_RATE, rate, 3900.0);
+        /* Exact Nyquist-I (wc = 1.0) interpolation when upsampling 8 kHz V.90
+           PCM to codec_rate (> 8 kHz) so h(k) = delta[k] (zero inter-symbol
+           interference at 8000 sym/s). Anti-alias if codec_rate < 8 kHz. */
+        up_cut = (rate > SM_LINE_RATE) ? ((double) SM_LINE_RATE * 0.5) : ((double) rate * 0.45);
+        sm_rs_init(&sm->rs_up, SM_LINE_RATE, rate, up_cut);
     }
     sm_rx_ring_reset(sm);
 }
