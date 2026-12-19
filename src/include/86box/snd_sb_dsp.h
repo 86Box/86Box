@@ -35,6 +35,7 @@
 #define AZTECH_EEPROM_SIZE 36
 
 typedef struct sb_dsp_t {
+    struct sb_dsp_lle_t *lle;
     int   sb_type;
     int   sb_subtype; /* which clone */
     void *parent;     /* "sb_t *" if default subtype, "azt2316a_t *" if aztech. */
@@ -287,6 +288,7 @@ extern int  sb_dsp_input_remain(void *priv);
 extern void sb_dsp_set_mpu(sb_dsp_t *dsp, mpu_t *src_mpu);
 
 extern void sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent);
+extern void sb_dsp_init_creative(sb_dsp_t *dsp, int type, void *parent);
 extern void sb_dsp_close(sb_dsp_t *dsp);
 extern void sb_doreset(sb_dsp_t *dsp);
 

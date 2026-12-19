@@ -29,6 +29,7 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/plat.h>
+#include <86box/automation.h>
 
 #define MIDI_SYSEX_TIMEOUT_MS 5000
 
@@ -500,6 +501,7 @@ midi_stream_write(midi_t *stream, uint8_t val)
 {
     double pace_us;
 
+    automation_midi_byte(val, stream == midi_out);
     if (!midi_out || !midi_out->m_out_device)
         return;
 

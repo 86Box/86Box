@@ -1,0 +1,155 @@
+# Sound Blaster DSP firmware execution
+
+Creative SB 2.0, SB Pro 2, SB16, AWE and C-Bus CT2720 devices have an
+experimental `dsp_lle` option. Its default is zero. Compatible cards always
+retain `snd_sb_dsp_hle.c`, including when an old configuration contains this
+option. The normal mixer, DMA bus adapters, FM and MPU devices are shared.
+
+When enabled, the selected original ROM executes on the MCS-51 core. DSP
+command parsing, ADPCM, MIDI UART handling and interrupt service routines
+execute as firmware instructions. No ROM byte patches, version substitutions
+or HLE fallback are applied. A missing, unsupported or incorrectly sized ROM
+is an initialization error.
+
+## ROM files
+
+Place these files under `roms/sound/creative/dsp` in a ROM search path.
+Firmware is not included in the source tree.
+
+| DSP | File | Bytes | CRC32 |
+| --- | --- | ---: | --- |
+| 2.02 | `sbv202.bin` | 4096 | `001ad348` |
+| 3.02 | `v302_4k_4701c5fc.bin` | 4096 | `4701c5fc` |
+| 4.04 | `v404-8k_49fc3869.bin` | 8192 | `49fc3869` |
+| 4.05 | `v405-8k_e51aff23.bin` | 8192 | `e51aff23` |
+| 4.11 | `v411-8k_4d75e821.bin` | 8192 | `4d75e821` |
+| 4.12 | `v412-8k_e5d3a248.bin` | 8192 | `f69d1672` |
+| 4.13 | `v413-8k_e22e9001.bin` | 8192 | `e22e9001` |
+| 4.16 | `v416-8k_b15514ef.bin` | 8192 | `b15514ef` |
+
+The 2.02 image is assembled from
+[TubeTime's original firmware disassembly](https://github.com/TubeTimeUS/sb-firmware/blob/a45580807f0aaec4469977e6b8a9d32f060319c9/sbv202.asm).
+The 3.02 image is assembled from
+[S95Sedan's CT1341 disassembly](https://github.com/S95Sedan/CT1741_DSP/blob/c64cff9a7730a6071f5166872c55b9a91640ac08/assembly/v302_4k_4701c5fc.asm).
+Assemble with AS31 to Intel HEX, then extract the physical 0000h-0FFFh ROM
+address range. For 3.02, the source emits one additional FFh at 1000h, outside
+the 4 KiB device; the 4096 bytes inside it match the published CRC32.
+Windows AS31 binary output can translate LF bytes; use its Intel HEX output.
+The six 8 KiB images are original, decrypted files from
+[S95Sedan's firmware archive](https://github.com/S95Sedan/CT1741_DSP/tree/c64cff9a7730a6071f5166872c55b9a91640ac08/firmware).
+Do not use the archive's patched 4.13 or custom 4.17 images for these entries.
+
+The 4.12 archive filename contains a stale checksum. Its actual CRC32 is
+`f69d1672`; the bytes match the repository's initial upload at
+[`7f91e1c9482c23194ce203276816989fab31157f`](https://github.com/S95Sedan/CT1741_DSP/commit/7f91e1c9482c23194ce203276816989fab31157f).
+The loader retains the archive filename; no firmware bytes were changed.
+
+Original 1.03, 1.05, 2.00, 2.01, 3.00, 3.01 and 4.06 firmware is not mapped.
+Their existing HLE version choices do not provide MCU ROM data.
+
+## Hardware models
+
+`ct1351.c` executes the 4 KiB 8051 ROM at 12 MHz, with the host mailboxes,
+DMA/IRQ strobes, DAC, SAR comparator and MIDI wire documented by
+[Snark Barker](https://github.com/schlae/snark-barker/blob/master/Sb202Spec.md).
+CT1341 uses the same MCU interface with its parallel ADC strobe on P2.4.
+
+`ct1741.c` executes the 8 KiB 8052 ROM at 24 MHz. Its register and FIFO map
+derives from [MAME's CT1741 device](https://github.com/mamedev/mame/blob/master/src/devices/sound/ct1741.cpp).
+It also implements the software DMA handshake, ADC samples and MCU MIDI
+UART. The existing 8031 entry point remains available to SoundMan Wave;
+8052 RAM and Timer 2 are enabled only by `mcs51_create_8052`.
+
+## Capture and MPU connection
+
+Host capture retains its native sample rate. ADC strobes index that buffer
+using elapsed MCU cycles, with a bounded capture margin after idle or rate
+changes. SB Pro P2.3 controls the stereo ADC multiplexer. SB16 OPL capture
+has a separate MUSIC_FREQ ring and is summed with the selected host input
+at the ADC, rather than overwriting it at the playback rate.
+
+The SB16 MPU bus interface remains on the existing MPU device for ISA,
+C-Bus and PnP address decoding. Its UART backend uses CT1741 XDATA 01h/02h
+and P1.6. The original firmware acknowledges UART entry and moves bytes
+between host latches and the MCU serial port. The ASIC handles FFh reset.
+DSP and MPU share the same MIDI input wire; an independent HLE transmitter
+does not bypass the MCU in this mode.
+
+Each DMA terminal count generates an INT1 edge, including when the other
+DMA engine completes during an interrupt handler. Host acknowledgement of
+IRQ8 preserves pending IRQ16, and vice versa.
+
+The settings dialog disables and unchecks firmware execution when the selected
+version has no mapped, readable ROM of the required size. Switching back to
+an available version within the dialog restores the previous preference,
+like the PC-9801-118 Sound BIOS option. Fixed-version cards use the same
+effective firmware selection in the UI and their initializers.
+
+## Tests
+
+Supply original firmware externally:
+
+```sh
+cmake -S tests/sound/sb_dsp_lle -B build/lle-tests \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSB_DSP_FIRMWARE_DIR=/absolute/path/to/roms/sound/creative/dsp
+cmake --build build/lle-tests
+ctest --test-dir build/lle-tests --output-on-failure
+```
+
+Without ROMs, the MCU instruction/Timer 2 and CT1748 memory trace tests run. Each supplied ROM
+adds reset/version, identification, IRQ, direct DAC, PCM, three ADPCM modes,
+ADC DMA, DMA identification, MIDI TX/RX and warm-reset checks. Classic
+firmware additionally checks auto-init/pause/resume; 3.02 checks stereo ADC.
+SB16 checks signed stereo/FIFO playback and capture, auto-init capture with
+pause/resume, independent IRQ8/IRQ16 acknowledgement, simultaneous 8/16-bit
+playback/capture in both directions, and the firmware MPU UART connection.
+Assertions remain active in Release builds. No ROM is embedded in a test.
+
+For DSP 4.04 through 4.13, a second test replays CT3990 CSP memory traces
+through the original MCU firmware. It checks the 2048-byte window, 32-bit
+write commits, address sharing and reset retention, and rejects an upload
+that would require execution of the unimplemented signal processor. See
+[`ct1748.md`](../hardware/ct1748.md) for the physical evidence and limits.
+
+The tests also replay 81h/82h read aliases and the memory-word prefetch latch.
+They replay two memory-presence probes from original Creative Windows
+drivers, with native CT3990 reference results: the NT driver's four-byte probe
+passes; the inspected early `CSP.SYS` single-byte probe fails on both the card
+and the model. This is not whole-driver or Windows audio validation.
+Optionally set `SB_CSP_FIRMWARE_DIR` to a directory containing original
+`mulaw_main.csp`, `alaw_main.csp` and `ima_adpcm_init.csp` packets. Three more
+tests check unchanged packet transport, checksum handling, program-ID storage
+and code-window readback through DSP 4.13. Signal processing remains unsupported;
+these tests require rejection of execution rather than a fabricated ACK.
+
+The Qt availability state transitions can run without a window:
+
+```sh
+cmake -S tests/qt/sb_dsp_lle -B build/lle-ui-tests
+cmake --build build/lle-ui-tests
+ctest --test-dir build/lle-ui-tests --output-on-failure
+```
+
+Whole-emulator validation also used a private BIOS boot diagnostic on an
+isolated VM12 configuration, with no source hard disk attached. Across all
+eight original ROMs, 169 applicable checks passed and 23 unsupported checks
+were skipped. Injected 1 kHz ADC capture passed at 8 kHz for 2.02/3.02 and
+22050 Hz for SB16. Dense DSP MIDI/PCM runs matched 18440 bytes per ROM;
+SB16 MPU MIDI/PCM runs matched 18404 bytes per ROM through the MCU UART.
+Two 120-second MPU/PCM/pause-resume runs, on 4.05 and 4.13, each matched
+51848 bytes. No MIDI byte corruption was observed in those runs; this is
+not a reproduction of the Hanging Note Bug or proof of its universal
+absence. ISA and C-Bus integration covered 8/16-bit DMA playback, firmware
+MPU TX, and left/right FM capture selection. ESS/Aztech HLE playback was
+checked separately. These private VM scripts and ROMs are not in the PR.
+
+## Remaining scope
+
+This remains experimental. The ASP/CSP host memory window and version
+register are connected; the separate signal processor, mailbox protocol
+and audio algorithms remain unimplemented. PnP resource changes during an active
+transfer and long-running DOS/Windows driver compatibility still need
+validation. Passing these tests does not establish compatibility with every
+game, driver or analog mixer configuration. Original ROM bugs are retained;
+the emulator does not patch their code.
