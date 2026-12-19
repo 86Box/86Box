@@ -18,6 +18,8 @@ void qt_video_input_shutdown();
 
 const video_input_host_ops_t *qt_video_input_host_ops();
 
+QString qt_video_input_ffmpeg_executable(const QString &overridePath);
+
 QStringList qt_video_input_supported_image_extensions();
 QByteArray  qt_video_input_image_to_uyvy(const QImage &image, bool pal, int aspect = VIDEO_INPUT_ASPECT_LETTERBOX);
 

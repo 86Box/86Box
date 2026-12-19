@@ -18,7 +18,7 @@ struct monitor_t;
 
 class RendererCommon {
 public:
-    explicit RendererCommon(monitor_t *monitor);
+    explicit RendererCommon(monitor_t *monitor, bool auxiliary = false);
 
     void         onResize(int width, int height);
     float        osdLayoutScaleHint() const;
@@ -47,6 +47,7 @@ public:
     QRectF destinationF    = QRectF(0, 0, 1, 1); /* normalized to 0.0-1.0 range. */
 
 protected:
+    const bool auxiliary;
     bool eventDelegate(QEvent *event, bool &result);
     void drawStatusBarIcons(QPainter *painter);
 

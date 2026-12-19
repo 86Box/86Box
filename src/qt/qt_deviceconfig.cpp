@@ -244,6 +244,9 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         return false;
 
     for (; config->type != CONFIG_END; ++config) {
+        /* These legacy values are migrated by Settings > MIDI input. */
+        if (config->name && (!strcmp(config->name, "receive_input") || !strcmp(config->name, "receive_input401")))
+            continue;
         const int config_type = config->type & CONFIG_TYPE_MASK;
 
         /* Ignore options of the wrong class. */

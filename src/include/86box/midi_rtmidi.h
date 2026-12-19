@@ -9,6 +9,8 @@ extern int  rtmidi_out_get_num_devs(void);
 extern void rtmidi_out_get_dev_name(int num, char *s);
 extern int  rtmidi_in_get_num_devs(void);
 extern void rtmidi_in_get_dev_name(int num, char *s);
+extern void rtmidi_in_preview_start(void);
+extern void rtmidi_in_preview_stop(void);
 
 #ifdef __cplusplus
 }

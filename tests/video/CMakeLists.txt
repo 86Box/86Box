@@ -255,6 +255,8 @@ if(BUILD_TESTING)
 
     add_executable(vid_video_input_tests
         vid_video_input_test.c
+        input_route_device_stubs.c
+        ../../src/input_routing.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
     )
@@ -277,6 +279,10 @@ if(BUILD_TESTING)
         find_package(Qt${_vid_qt_major} COMPONENTS Core Gui Widgets REQUIRED)
         add_executable(qt_video_input_image_tests
             qt_video_input_image_test.cpp
+            input_route_device_stubs.c
+            ../../src/input_routing.c
+            ../../src/qt/qt_inputgraph.cpp
+            ../../src/qt/qt_video_input_graph.cpp
             ../../src/qt/qt_video_input.cpp
             ../../src/video/vid_video_input.c
             ../../src/video/vid_video_input_native.c
@@ -309,6 +315,8 @@ if(BUILD_TESTING)
 
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
+        input_route_device_stubs.c
+        ../../src/input_routing.c
         ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
@@ -346,6 +354,8 @@ if(BUILD_TESTING)
 
     add_executable(vid_bt848_tests
         vid_bt848_test.c
+        input_route_device_stubs.c
+        ../../src/input_routing.c
         ../../src/video/vid_philips_tuner.c
         ../../src/video/vid_tv_station.c
         ../../src/sound/fm_radio.c
@@ -367,6 +377,8 @@ if(BUILD_TESTING)
     add_test(NAME VideoInput.Bt848Audio COMMAND vid_bt848_tests)
 
     add_executable(vid_philips_tuner_tests
+        input_route_device_stubs.c
+        ../../src/input_routing.c
         vid_philips_tuner_test.c
         ../../src/video/vid_philips_tuner.c
         ../../src/video/vid_tv_station.c
@@ -386,6 +398,8 @@ if(BUILD_TESTING)
     add_test(NAME VideoInput.PhilipsTuner COMMAND vid_philips_tuner_tests)
 
     add_executable(vid_tda9850_tests
+        input_route_device_stubs.c
+        ../../src/input_routing.c
         vid_tda9850_test.c
         ../../src/video/vid_tda9850.c
         ../../src/video/vid_video_input.c

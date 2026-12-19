@@ -1749,7 +1749,7 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
     MPU401_Reset(mpu);
 
     if (receive_input)
-        midi_in_handler(1, MPU401_InputMsg, MPU401_InputSysex, MPU401_InputQueueRemain, mpu);
+        midi_in_mpu_handler(1, MPU401_InputMsg, MPU401_InputSysex, MPU401_InputQueueRemain, mpu);
 }
 
 void

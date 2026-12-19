@@ -13,13 +13,18 @@
  *          Copyright 2026 Miran Grca.
  */
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <86box/86box.h>
 #include <86box/runctl.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/sound.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/timer.h>
 #include <86box/automation.h>
 #include <86box/ini.h>
@@ -38,6 +43,7 @@ typedef struct sound_source_t {
     int                    cls;        /* Stream class + 1, 0 for none. */
     int                    pos;
     int                    gain;       /* Per-source gain in dB. */
+    int                    playback_route; /* Sound card slot or system playback route. */
     char                   key[64];    /* Configuration key of the gain. */
     char                   label[192]; /* What the user sees. */
     char                   what[32];   /* What the source is of its device (FM, PCM...). */
@@ -66,6 +72,33 @@ typedef struct sound_source_t {
 /* Needed for recalculation on backend change. */
 static sound_source_t *first_sound_source = NULL;
 static sound_source_t *last_sound_source  = NULL;
+static atomic_uint playback_routes = SOUND_PLAYBACK_ALL;
+static char playback_devices[SOUND_PLAYBACK_COUNT][sizeof(sound_output_device)];
+
+const char *
+sound_playback_get_device(int route)
+{
+    return (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? playback_devices[route] : "";
+}
+
+void
+sound_playback_set_device(int route, const char *name)
+{
+    if (route >= 0 && route < SOUND_PLAYBACK_COUNT)
+        snprintf(playback_devices[route], sizeof(playback_devices[route]), "%s", name ? name : "");
+}
+
+unsigned
+sound_playback_get_routes(void)
+{
+    return atomic_load_explicit(&playback_routes, memory_order_relaxed);
+}
+
+void
+sound_playback_set_routes(unsigned routes)
+{
+    atomic_store_explicit(&playback_routes, routes & SOUND_PLAYBACK_ALL, memory_order_relaxed);
+}
 
 /* What the sources of a stream class have produced together, for automation.
    The sources of a class run in lockstep, so a block is complete when all of
@@ -266,7 +299,7 @@ sound_source_do_close(sound_source_t *src)
 static void
 sound_source_do_init(sound_source_t *src)
 {
-    src->src = sound_backend_init_source(src->sample_rate, src->buffer_size * 2);
+    src->src = sound_backend_init_source(src->sample_rate, src->buffer_size * 2, src->playback_route);
 }
 
 void
@@ -379,6 +412,12 @@ sound_source_block(sound_source_t *src, const int frames)
     if ((src->cls != 0) && (frames == src->buffer_size))
         sound_source_class_tap(src);
 
+    if (!(sound_playback_get_routes() & (1u << src->playback_route))) {
+        memset(src->buf16, 0, frames * 2 * sizeof(*src->buf16));
+        sound_source_give_buffer(src, src->buf16, frames);
+        return;
+    }
+
     const int    gained = (src->gain != 0);
     const double factor = gained ? sound_source_gain_factor(src->gain) : 1.0;
 
@@ -421,7 +460,7 @@ sound_source_switch_rate(sound_source_t *src)
 
     /* The old stream still has its last blocks queued: the new one takes over
        where they end instead of dropping them. */
-    src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2);
+    src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2, src->playback_route);
 
     /* The next sample at the new rate is one new period away. */
     if (timer_is_enabled(&src->timer))
@@ -537,7 +576,6 @@ sound_source_init(const device_t *info)
     timer_add(&src->timer, sound_source_poll, src, 1);
 
     sound_source_alloc_buffers(src);
-    sound_source_do_init(src);
 
     src->info               = info;
 
@@ -552,6 +590,7 @@ sound_source_init(const device_t *info)
     last_sound_source       = src;
 
     sound_source_identify(src);
+    sound_source_do_init(src);
 
     return src;
 }
@@ -582,6 +621,24 @@ static void
 sound_source_identify(sound_source_t *src)
 {
     int ordinal = 0;
+    const device_context_t *owner = device_context_get_owner();
+    const int slot = owner->instance - 1;
+    src->playback_route = SOUND_PLAYBACK_OTHER;
+#ifdef PHYSICAL_STORAGE
+    /* Both sample players are disabled in this build. Reuse the disk
+       destination for the engine's single chassis mix. */
+    if (src->get_buffer == storage_physics_mix)
+        src->playback_route = SOUND_PLAYBACK_HDD;
+    else
+#endif
+    if (owner->dev == &speaker_device || owner->dev == &speaker_pc98_device)
+        src->playback_route = SOUND_PLAYBACK_SPEAKER;
+    else if (owner->dev && slot >= 0 && slot < SOUND_CARD_MAX &&
+             sound_card_current[slot] > SOUND_INTERNAL && sound_card_getdevice(sound_card_current[slot]) == owner->dev)
+        src->playback_route = slot;
+    else if (owner->dev && owner->instance == 0 && sound_card_current[0] == SOUND_INTERNAL &&
+             machine_get_snd_device(machine) == owner->dev)
+        src->playback_route = 0;
 
     src->dev  = device_get_current();
     src->inst = (src->dev != NULL) ? device_get_instance() : 0;
@@ -629,9 +686,9 @@ sound_source_add_unmerged(const int sample_rate, const int frames,
     src->priv        = priv;
 
     sound_source_alloc_buffers(src);
-    sound_source_do_init(src);
     sound_source_link(src);
     sound_source_identify(src);
+    sound_source_do_init(src);
 
     timer_add(&src->timer, sound_source_poll, src, 1);
 

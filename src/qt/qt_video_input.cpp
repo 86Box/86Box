@@ -2,6 +2,7 @@
  * Qt host video input backends: FFmpeg (local video / network stream) and QImageReader (still / animated images).
  */
 #include "qt_video_input.hpp"
+#include "qt_video_input_graph.hpp"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -65,6 +66,7 @@ struct HostSource {
     virtual ~HostSource() = default;
     virtual void setPaused(bool paused) = 0;
     virtual bool hasSignal() = 0;
+    virtual bool peekFrame(video_input_frame_t *out, void **refOut) = 0;
     virtual bool acquireFrame(uint64_t emuTimeUs, video_input_frame_t *out, void **refOut) = 0;
     virtual size_t readAudio(int16_t * /*buf*/, size_t /*frames*/, uint64_t /*first*/)
     {
@@ -97,11 +99,51 @@ writeErr(char *errBuf, size_t errSize, const QString &msg)
 QString
 resolveFfmpegExecutable(const char *ffmpegPath)
 {
-    if (ffmpegPath && *ffmpegPath) {
-        const QFileInfo file(QString::fromUtf8(ffmpegPath));
-        return file.isFile() ? file.absoluteFilePath() : QString();
+    return qt_video_input_ffmpeg_executable(QString::fromUtf8(ffmpegPath));
+}
+
+QStringList
+captureInputArgs(int mode, QString input, QString *error)
+{
+    QString format;
+    if (mode == VIDEO_INPUT_SCREEN) {
+#ifdef Q_OS_WIN
+        format = QStringLiteral("gdigrab");
+        if (input.isEmpty())
+            input = QStringLiteral("desktop");
+#elif defined(Q_OS_MACOS)
+        format = QStringLiteral("avfoundation");
+        if (!input.isEmpty())
+            input += QStringLiteral(":none");
+#else
+        format = QStringLiteral("x11grab");
+        if (input.isEmpty())
+            input = qEnvironmentVariable("DISPLAY");
+#endif
+    } else {
+#ifdef Q_OS_WIN
+        format = QStringLiteral("dshow");
+        if (!input.isEmpty())
+            input.prepend(QStringLiteral("video="));
+#elif defined(Q_OS_MACOS)
+        format = QStringLiteral("avfoundation");
+        if (!input.isEmpty())
+            input += QStringLiteral(":none");
+#else
+        format = QStringLiteral("video4linux2");
+        if (input.isEmpty())
+            input = QStringLiteral("/dev/video0");
+        if (!input.startsWith(QStringLiteral("/dev/video")))
+            input.clear();
+#endif
     }
-    return QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (input.isEmpty()) {
+        *error = QObject::tr("Enter the capture device or display name.");
+        return {};
+    }
+    return { QStringLiteral("-nostdin"), QStringLiteral("-hide_banner"),
+             QStringLiteral("-loglevel"), QStringLiteral("error"), QStringLiteral("-f"), format,
+             QStringLiteral("-framerate"), QStringLiteral("30"), QStringLiteral("-i"), input };
 }
 
 bool
@@ -188,6 +230,12 @@ public:
     {
         QMutexLocker lock(&mutex);
         return current != nullptr;
+    }
+
+    bool peekFrame(video_input_frame_t *out, void **refOut) override
+    {
+        QMutexLocker lock(&mutex);
+        return fillFrameOut(current, out, refOut);
     }
 
     bool acquireFrame(uint64_t emuTimeUs, video_input_frame_t *out, void **refOut) override
@@ -917,8 +965,8 @@ private:
  * are (n - 1) frame periods and s / 48000 s into it, on every loop. */
 class FfmpegSource final : public QThread, public HostSource {
 public:
-    FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard, int aspect)
-        : executable(executable), input(input), network(network), standard(standard),
+    FfmpegSource(QString executable, QString input, bool network, video_input_standard_t standard, int aspect, QStringList captureArgs = {})
+        : captureArgs(std::move(captureArgs)), executable(executable), input(input), network(network), standard(standard),
           is50Hz(video_input_standard_is_50hz(standard)), aspect(aspect)
     {
     }
@@ -960,6 +1008,12 @@ public:
         return (pending && (!network || fresh(pendingAt, now))) ||
                (!queue.empty() && fresh(queue.back().second, now)) ||
                (current && (!network || fresh(currentAt, now)));
+    }
+
+    bool peekFrame(video_input_frame_t *out, void **refOut) override
+    {
+        QMutexLocker lock(&mutex);
+        return fillFrameOut(current, out, refOut);
     }
 
     bool acquireFrame(uint64_t emuTimeUs, video_input_frame_t *out, void **refOut) override
@@ -1097,7 +1151,7 @@ private:
                                       .arg(fit);
         /* FFmpeg refuses an output with no streams, so a source without
          * audio is retried without the audio output. */
-        bool withAudio = true;
+        bool withAudio = captureArgs.isEmpty();
         bool retry     = false;
         /* A file whose picture falls behind the clock (the decoder is slower
          * than emulation) starts again further on: from frame seekFrame,
@@ -1142,7 +1196,7 @@ private:
             const bool wasFromStart = fromStart;
             const bool enterSplit   = seekFrame && !split && !network && !leaving && !fromStart;
             fromStart               = false;
-            QStringList args = ffmpegInputArgs(input, network, seekSeconds,
+            QStringList args = !captureArgs.isEmpty() ? captureArgs : ffmpegInputArgs(input, network, seekSeconds,
                                                (split || enterSplit) ? QStringList{ QStringLiteral("-skip_frame:v"), QStringLiteral("noref") }
                                                : network ? QStringList{ QStringLiteral("-thread_type:v"), QStringLiteral("slice") }
                                                          : QStringList{});
@@ -1416,6 +1470,7 @@ private:
         }
     }
 
+    QStringList                  captureArgs;
     QString                      executable, input;
     bool                         network;
     const video_input_standard_t standard;
@@ -1471,6 +1526,18 @@ validateHostConfig(const video_input_config_t *cfg, char *errBuf, size_t errSize
         return true;
     }
 
+    if (cfg->mode == VIDEO_INPUT_SCREEN || cfg->mode == VIDEO_INPUT_CAMERA) {
+        if (qt_video_input_ffmpeg_executable(QString::fromUtf8(cfg->ffmpeg_path)).isEmpty()) {
+            writeErr(errBuf, errSize, QObject::tr("FFmpeg was not found. Place it beside 86Box or select it in Preferences > Video input."));
+            return false;
+        }
+        QString error;
+        const auto args = captureInputArgs(cfg->mode, QString::fromUtf8(cfg->stream_url).trimmed(), &error);
+        if (args.isEmpty())
+            writeErr(errBuf, errSize, error);
+        return !args.isEmpty();
+    }
+
     if (cfg->mode == VIDEO_INPUT_FILE || cfg->mode == VIDEO_INPUT_STREAM) {
         if (resolveFfmpegExecutable(cfg->ffmpeg_path).isEmpty()) {
             writeErr(errBuf, errSize, QObject::tr("FFmpeg executable was not found. Set its path in Preferences under Emulator."));
@@ -1519,6 +1586,16 @@ openHostSource(const video_input_config_t *cfg, char *errBuf, size_t errSize)
         if (!src->open(errBuf, errSize))
             return nullptr;
         return static_cast<HostSource *>(src.release());
+    }
+
+    if (cfg->mode == VIDEO_INPUT_SCREEN || cfg->mode == VIDEO_INPUT_CAMERA) {
+        if (!validateHostConfig(cfg, errBuf, errSize))
+            return nullptr;
+        QString error;
+        const auto args = captureInputArgs(cfg->mode, QString::fromUtf8(cfg->stream_url).trimmed(), &error);
+        auto *source = new FfmpegSource(qt_video_input_ffmpeg_executable(QString::fromUtf8(cfg->ffmpeg_path)), {}, true, standard, cfg->aspect, args);
+        source->start();
+        return static_cast<HostSource *>(source);
     }
 
     if (cfg->mode == VIDEO_INPUT_FILE || cfg->mode == VIDEO_INPUT_STREAM) {
@@ -1601,7 +1678,33 @@ hostSourceAudioClock(void *ctx, uint64_t emuTimeUs)
     return ctx ? static_cast<HostSource *>(ctx)->audioClock(emuTimeUs) : 0;
 }
 
-const video_input_host_ops_t kQtVideoInputOps = {
+} // namespace
+
+QString
+qt_video_input_ffmpeg_executable(const QString &overridePath)
+{
+    if (!overridePath.isEmpty()) {
+        const QFileInfo candidate(overridePath);
+        if (candidate.isFile() && candidate.isExecutable())
+            return candidate.absoluteFilePath();
+    }
+
+#ifdef Q_OS_WIN
+    const auto name = QStringLiteral("ffmpeg.exe");
+#else
+    const auto name = QStringLiteral("ffmpeg");
+#endif
+    const auto directory = QCoreApplication::applicationDirPath();
+    if (!directory.isEmpty()) {
+        const auto adjacent = QStandardPaths::findExecutable(name, { directory });
+        if (!adjacent.isEmpty())
+            return adjacent;
+    }
+    return QStandardPaths::findExecutable(name);
+}
+
+const video_input_host_ops_t qtVideoInputSourceOps = {
+
     openHostSource,
     closeHostSource,
     setHostSourcePaused,
@@ -1611,9 +1714,10 @@ const video_input_host_ops_t kQtVideoInputOps = {
     validateHostConfig,
     hostSourceReadAudio,
     hostSourceAudioClock,
+    [](void *ctx, video_input_frame_t *frame, void **ref) {
+        return static_cast<HostSource *>(ctx)->peekFrame(frame, ref);
+    },
 };
-
-} // namespace
 
 QStringList
 qt_video_input_supported_image_extensions()
@@ -1684,7 +1788,7 @@ qt_video_input_image_to_uyvy(const QImage &image, bool pal, int aspect)
 const video_input_host_ops_t *
 qt_video_input_host_ops()
 {
-    return &kQtVideoInputOps;
+    return &qtVideoInputSourceOps;
 }
 
 /* FM radio programmes from files and network streams: the audio half of the
@@ -1721,7 +1825,8 @@ static const fm_radio_host_ops_t kQtFmRadioOps = {
 void
 qt_video_input_init()
 {
-    video_input_set_host_ops(&kQtVideoInputOps);
+    video_input_set_host_ops(&qtVideoInputSourceOps);
+    video_input_set_route_ops(&qtVideoInputRouteOps);
     fm_radio_set_host_ops(&kQtFmRadioOps);
 }
 
@@ -1729,6 +1834,7 @@ void
 qt_video_input_shutdown()
 {
     video_input_shutdown();
+    video_input_set_route_ops(nullptr);
     video_input_set_host_ops(nullptr);
     fm_radio_close();
     fm_radio_set_host_ops(nullptr);

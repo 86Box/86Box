@@ -17,6 +17,7 @@
 #include <86box/video.h>
 #include <86box/vid_s3_scenic_mx2.h>
 #include <86box/vid_video_input.h>
+#include <86box/input_routing.h>
 
 #define MAX_BANDS_PER_PLAN 3
 
@@ -43,6 +44,7 @@ int  video_input_aspect     = VIDEO_INPUT_ASPECT_LETTERBOX;
 struct video_input_source_t {
     const video_input_host_ops_t *ops; /* while open */
     void                         *ctx;
+    int                           route_id;
     bool                          is_main;
     bool                          tried; /* station programmes open once */
     int                           mode;
@@ -63,6 +65,7 @@ struct video_input_source_t {
 
 struct video_input_consumer_t {
     video_input_notify_cb_t        on_change;
+    char                           key[INPUT_ROUTE_KEY_SIZE];
     void                          *priv;
     video_input_source_t          *src;      /* what it receives; NULL: nothing */
     video_input_source_t          *held_src; /* where held_ref came from */
@@ -77,6 +80,9 @@ struct video_input_consumer_t {
  * thread changes the run state. host_lock serializes every source access. */
 static mutex_t                      *host_lock;
 static const video_input_host_ops_t *host_ops;
+static const video_input_route_ops_t *route_ops;
+static void                         *route_ctx;
+static video_input_source_t         *route_audio;
 static video_input_source_t          main_source = { .is_main = true };
 static video_input_source_t         *station_sources;
 static uint64_t                      source_epochs;
@@ -105,7 +111,9 @@ static void
 release_consumer_frame(video_input_consumer_t *c)
 {
     if (c && c->held_ref) {
-        if (c->held_src && c->held_src->ops && c->held_src->ops->release_frame)
+        if (route_ctx && c->held_src == &main_source)
+            route_ops->release_frame(c->held_ref);
+        else if (c->held_src && c->held_src->ops && c->held_src->ops->release_frame)
             c->held_src->ops->release_frame(c->held_src->ctx, c->held_ref);
         c->held_ref = NULL;
     }
@@ -118,11 +126,10 @@ release_consumer_frame(video_input_consumer_t *c)
 static void
 notify_all_consumers(void)
 {
-    const bool active  = main_source.ctx != NULL || stations_present;
     const bool is_50hz = video_input_is_50hz();
     for (video_input_consumer_t *c = consumers; c != NULL; c = c->next) {
         if (c->on_change)
-            c->on_change(c->priv, active, is_50hz);
+            c->on_change(c->priv, stations_present || (route_ctx ? route_ops->connected(route_ctx, c->key) : main_source.ctx != NULL), is_50hz);
     }
 }
 
@@ -162,6 +169,14 @@ static void
 close_host_source(void)
 {
     close_source(&main_source);
+    if (route_ctx)
+        route_ops->close(route_ctx);
+    route_ctx = NULL;
+    while (route_audio) {
+        video_input_source_t *s = route_audio;
+        route_audio = s->next;
+        free(s);
+    }
 }
 
 static void
@@ -181,7 +196,7 @@ source_ops(int mode)
 static video_input_config_t
 current_config(void)
 {
-    video_input_config_t cfg;
+    video_input_config_t cfg = { 0 };
     cfg.mode        = video_input_mode;
     cfg.standard    = video_input_standard;
     cfg.image_path  = video_input_image;
@@ -227,6 +242,16 @@ source_ready(video_input_source_t *s)
         }
     }
     return s->ctx != NULL;
+}
+
+void
+video_input_set_route_ops(const video_input_route_ops_t *ops)
+{
+    host_lock_acquire();
+    if (route_ctx)
+        close_host_source();
+    route_ops = ops;
+    host_lock_release();
 }
 
 void
@@ -609,7 +634,16 @@ video_input_apply(void)
     close_station_sources();
 
     const video_input_host_ops_t *ops = source_ops(video_input_mode);
-    if (consumers && ops && ops->open && video_input_mode != VIDEO_INPUT_OFF) {
+    if (consumers && route_ops && *input_route_graph(INPUT_ROUTE_VIDEO)) {
+        const video_input_config_t cfg = current_config();
+        const char *endpoints[INPUT_ROUTE_LIMIT];
+        size_t count = 0;
+        for (video_input_consumer_t *c = consumers; c && count < INPUT_ROUTE_LIMIT; c = c->next)
+            endpoints[count++] = c->key;
+        route_ctx = route_ops->open(&cfg, input_route_graph(INPUT_ROUTE_VIDEO), endpoints, count);
+        if (route_ctx)
+            route_ops->set_paused(route_ctx, current_paused);
+    } else if (consumers && ops && ops->open && video_input_mode != VIDEO_INPUT_OFF) {
         const video_input_config_t cfg = current_config();
         char                       err[256];
         err[0]          = '\0';
@@ -630,11 +664,11 @@ video_input_apply(void)
 void
 video_input_sync_active(void)
 {
-    const bool want_active = (consumers != NULL) && (source_ops(video_input_mode) != NULL) &&
-                             (video_input_mode != VIDEO_INPUT_OFF);
+    const bool want_active = consumers && ((route_ops && *input_route_graph(INPUT_ROUTE_VIDEO)) ||
+                             (source_ops(video_input_mode) && video_input_mode != VIDEO_INPUT_OFF));
     if (!want_active) {
         host_lock_acquire();
-        const bool was_open = main_source.ctx != NULL;
+        const bool was_open = route_ctx || main_source.ctx;
         close_host_source();
         host_lock_release();
         if (was_open || stations_present)
@@ -643,7 +677,7 @@ video_input_sync_active(void)
     }
 
     host_lock_acquire();
-    const bool is_open = main_source.ctx != NULL;
+    const bool is_open = route_ctx || main_source.ctx;
     host_lock_release();
     if (!is_open)
         video_input_apply();
@@ -666,6 +700,8 @@ video_input_set_paused(bool paused)
 {
     host_lock_acquire();
     current_paused = paused;
+    if (route_ctx)
+        route_ops->set_paused(route_ctx, paused);
     if (main_source.ctx && main_source.ops->set_paused)
         main_source.ops->set_paused(main_source.ctx, paused);
     for (video_input_source_t *s = station_sources; s != NULL; s = s->next) {
@@ -673,6 +709,32 @@ video_input_set_paused(bool paused)
             s->ops->set_paused(s->ctx, paused);
     }
     host_lock_release();
+}
+
+bool
+video_input_preview_source(int id, int mode, const char *value,
+                           video_input_frame_visit_t visit, void *arg)
+{
+    bool applied = false;
+    host_lock_acquire();
+    if (route_ctx && route_ops->visit_source)
+        applied = route_ops->visit_source(route_ctx, id, mode, value, visit, arg);
+    else if (main_source.ctx && mode == video_input_mode && main_source.ops->peek_frame) {
+        const char *path = mode == VIDEO_INPUT_IMAGE ? video_input_image :
+                           mode == VIDEO_INPUT_STREAM ? video_input_url :
+                           mode == VIDEO_INPUT_PATTERN ? "" : video_input_file;
+        if (!strcmp(path, value)) {
+            video_input_frame_t frame;
+            void *ref = NULL;
+            applied = true;
+            if (main_source.ops->peek_frame(main_source.ctx, &frame, &ref))
+                visit(&frame, arg);
+            if (ref && main_source.ops->release_frame)
+                main_source.ops->release_frame(main_source.ctx, ref);
+        }
+    }
+    host_lock_release();
+    return applied;
 }
 
 bool
@@ -777,6 +839,7 @@ video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
     video_input_consumer_t *c = calloc(1, sizeof(*c));
     if (!c)
         return NULL;
+    input_route_current_key(c->key, sizeof(c->key), "");
     c->on_change = on_change;
     c->priv      = priv;
     c->src       = &main_source;
@@ -784,7 +847,7 @@ video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
     consumers    = c;
 
     host_lock_acquire();
-    const bool active = main_source.ctx != NULL || stations_present;
+    const bool active = stations_present || (route_ctx ? route_ops->connected(route_ctx, c->key) : main_source.ctx != NULL);
     host_lock_release();
     if (active && on_change)
         on_change(priv, true, video_input_is_50hz());
@@ -837,7 +900,7 @@ video_input_consumer_on_air(video_input_consumer_t *consumer)
         return false;
     host_lock_acquire();
     const video_input_source_t *s  = consumer->src;
-    const bool                  on = s && (!s->is_main || video_input_mode != VIDEO_INPUT_OFF);
+    const bool                  on = s && (!s->is_main || (route_ctx ? route_ops->connected(route_ctx, consumer->key) : video_input_mode != VIDEO_INPUT_OFF));
     host_lock_release();
     return on;
 }
@@ -850,7 +913,9 @@ video_input_consumer_has_signal(video_input_consumer_t *consumer)
     host_lock_acquire();
     bool                  signal = false;
     video_input_source_t *s      = consumer->src;
-    if (source_ready(s)) {
+    if (route_ctx && s == &main_source)
+        signal = route_ops->has_signal(route_ctx, consumer->key);
+    else if (source_ready(s)) {
         if (consumer->held_src == s && consumer->held_frame.data != NULL && consumer->held_frame.has_signal)
             signal = true;
         else if (s->ops->has_signal)
@@ -871,7 +936,8 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
 
     host_lock_acquire();
     video_input_source_t *s = consumer->src;
-    if (!source_ready(s) || !s->ops->acquire_frame) {
+    const bool routed = route_ctx && s == &main_source;
+    if (!routed && (!source_ready(s) || !s->ops->acquire_frame)) {
         host_lock_release();
         return false;
     }
@@ -881,9 +947,13 @@ video_input_consumer_acquire_frame(video_input_consumer_t *consumer,
         video_input_frame_t frame;
         void               *ref = NULL;
         memset(&frame, 0, sizeof(frame));
-        if (!s->ops->acquire_frame(s->ctx, video_input_get_emu_time_us(), &frame, &ref) ||
-            frame.data == NULL) {
-            if (ref && s->ops->release_frame)
+        const uint64_t now = video_input_get_emu_time_us();
+        const bool ok = routed ? route_ops->acquire_frame(route_ctx, consumer->key, now, &frame, &ref)
+                               : s->ops->acquire_frame(s->ctx, now, &frame, &ref);
+        if (!ok || !frame.data) {
+            if (ref && routed)
+                route_ops->release_frame(ref);
+            else if (ref && s->ops->release_frame)
                 s->ops->release_frame(s->ctx, ref);
             host_lock_release();
             return false;
@@ -1159,6 +1229,46 @@ video_input_audio_read(video_input_audio_reader_t *r, int16_t *buf, size_t frame
     return got;
 }
 
+static size_t
+route_audio_read(void *ctx, int16_t *buf, size_t frames, uint64_t first)
+{
+    video_input_source_t *s = ctx;
+    return route_ops->read_audio(route_ctx, s->route_id, buf, frames, first);
+}
+
+static uint64_t
+route_audio_clock(void *ctx, uint64_t time_us)
+{
+    video_input_source_t *s = ctx;
+    return route_ops->audio_clock(route_ctx, s->route_id, time_us);
+}
+
+/* Fan-out readers share the same timestamped hub per graph source. */
+static video_input_source_t *
+consumer_audio_source(video_input_consumer_t *consumer)
+{
+    static const video_input_host_ops_t ops = { .read_audio = route_audio_read, .audio_clock = route_audio_clock };
+    if (!route_ctx || consumer->src != &main_source)
+        return consumer->src;
+    const int id = route_ops->audio_source(route_ctx, consumer->key);
+    if (!id)
+        return NULL;
+    for (video_input_source_t *s = route_audio; s; s = s->next)
+        if (s->route_id == id)
+            return s;
+    video_input_source_t *s = calloc(1, sizeof(*s));
+    if (s) {
+        s->ctx = s;
+        s->ops = &ops;
+        s->route_id = id;
+        s->tried = true;
+        s->epoch = ++source_epochs;
+        s->next = route_audio;
+        route_audio = s;
+    }
+    return s;
+}
+
 size_t
 video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *r,
                                 int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us)
@@ -1170,7 +1280,7 @@ video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_au
         return 0;
     }
     host_lock_acquire();
-    const size_t got = source_audio_read(consumer->src, r, buf, frames, rate, lead_us);
+    const size_t got = source_audio_read(consumer_audio_source(consumer), r, buf, frames, rate, lead_us);
     host_lock_release();
     return got;
 }

@@ -1359,7 +1359,7 @@ bt_line_out_mix(int16_t *buffer, int frames, int rate, void *priv)
     bt848_t *dev = (bt848_t *) priv;
     int16_t  in[256 * 2];
 
-    if ((frames <= 0) || (rate <= 0))
+    if ((frames <= 0) || (rate <= 0) || (dev->pci_slot == PCI_CARD_INVALID))
         return;
     fm_radio_receiver_t *rx   = philips_tuner_radio_receiver(dev->tuner);
     const bool           live = rx || bt_video_input_enabled(dev);
@@ -1887,6 +1887,7 @@ bt_init(const device_t *info)
 {
     bt848_t *dev = calloc(1, sizeof(bt848_t));
 
+    dev->pci_slot   = PCI_CARD_INVALID;
     dev->type       = info->local;
     dev->video.dev  = dev;
     dev->video.func = 0;

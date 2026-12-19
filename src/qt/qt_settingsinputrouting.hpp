@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef QT_SETTINGSINPUTROUTING_HPP
+#define QT_SETTINGSINPUTROUTING_HPP
+
+#include <QWidget>
+#include "qt_inputgraph.hpp"
+#include <86box/vid_capture.h>
+
+class QLabel;
+class QDialog;
+class QGraphicsView;
+class QVBoxLayout;
+class RoutingScene;
+class SettingsSound;
+
+class SettingsInputRouting : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit SettingsInputRouting(int domain, QWidget *parent = nullptr);
+    ~SettingsInputRouting() override;
+    void setEndpoints(const InputGraph::Endpoints &endpoints);
+    void setVideoEndpoints(InputGraph::Endpoints graphics, bool hasPci);
+    void setSoundSettings(SettingsSound *sound);
+    void setVideoPreviewSource(SettingsInputRouting *video);
+    void setDisplayOutputCards(const QString &primary, const QString &secondary);
+    void refreshSoundOutput();
+    int changed() const;
+    bool audioRoutesChanged() const { return routingChanged; }
+    void save(int soft);
+
+signals:
+    void sourceSettingsRequested();
+    void soundCardsChanged();
+    void displaySettingsRequested();
+    void nonPrimaryMonitorsChanged(bool visible);
+    void videoOutputRoutesChanged();
+
+protected:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
+private:
+    friend class RoutingScene;
+
+    InputGraph::Node *node(int id);
+    QString nodeName(const InputGraph::Node &node) const;
+    QString defaultNodeName(const InputGraph::Node &node) const;
+    bool visibleNode(const InputGraph::Node &node) const;
+    int addNode(InputGraph::Kind kind, const QPointF &position, const QString &value = {});
+    void addBlock(InputGraph::Kind kind, const QPointF &position);
+    void restoreOutput(int id, const QPointF &position);
+    InputGraph::Endpoint captureEndpoint(int slot, int type) const;
+    int captureSlot(int id) const;
+    void selectCaptureCard(int slot, int type);
+    int soundSlot(int id) const;
+    void selectSoundCard(int slot, int card);
+    void deleteBlock(int id, bool hideOutput);
+    void editProperties(int id);
+    void editOutputProperties(const InputGraph::Node &block, QDialog &dialog, QVBoxLayout *layout);
+    void editMonitorWindow(const InputGraph::Node &block, QDialog &dialog, QVBoxLayout *layout);
+    bool monitorWindowsAllowed() const;
+    bool canAddMonitorWindows(int count) const;
+    void addMonitorWindows(int source, const QPointF &position, const QVector<QRect> &regions);
+    void renameBlock(int id);
+    void duplicateBlock(int id);
+    void removeBlock(int id);
+    void setStatus(const QString &message = {});
+    void connectNodes(int source, int destination, int port);
+    void setPlaybackRoute(int slot, bool connected);
+    void editPlaybackRoutes(int source = -1);
+
+    int domain;
+    InputGraph::Nodes nodes;
+    InputGraph::Endpoints endpoints;
+    InputGraph::Endpoints displayEndpoints;
+    bool legacy;
+    bool captureSupported = false;
+    bool showSecondaryMonitor = false;
+    unsigned playbackRoutes = 0;
+    QStringList playbackDevices;
+    int captureCards[CAPTURE_CARD_MAX]{};
+    bool modified = false;
+    bool routingChanged = false;
+    int selected = 0;
+    int legacySource = 0;
+    RoutingScene *scene;
+    QGraphicsView *view;
+    SettingsSound *soundSettings = nullptr;
+    SettingsInputRouting *videoSettings = nullptr;
+    QLabel *status;
+    int signalStandard;
+    int signalRfChannel;
+};
+
+#endif

@@ -2,6 +2,7 @@
 #define QT_SETTINGSDISPLAY_HPP
 
 #include <QWidget>
+#include "qt_inputgraph.hpp"
 
 #include <vector>
 
@@ -24,6 +25,8 @@ class SettingsDisplay : public QWidget {
     Q_OBJECT
 
 public:
+    InputGraph::Endpoints videoInputEndpoints(bool configured = false) const;
+    QString displayCardName(int slot) const;
     explicit SettingsDisplay(QWidget *parent = nullptr);
     ~SettingsDisplay();
 
@@ -41,7 +44,6 @@ private slots:
     void on_checkBoxVoodoo_stateChanged(int state);
     void on_pushButtonConfigureVoodoo_clicked();
 
-    void on_pushButtonConfigureCaptureCard_clicked();
     void on_checkBoxPowerVR_stateChanged(int state);
     void on_pushButtonConfigurePowerVR_clicked();
 
@@ -57,7 +59,6 @@ private slots:
     void on_checkBoxWab_stateChanged(int state);
     void on_pushButtonConfigureWab_clicked();
 
-    void on_comboBoxCaptureCard_currentIndexChanged(int index);
 
     void on_radioButtonDefault_clicked();
 
@@ -72,7 +73,6 @@ private:
 
     int                  gfxcard_cfg_changed[GFXCARD_MAX]{};
     int                  voodoo_cfg_changed                 = 0;
-    int                  capture_card_cfg_changed           = 0;
     int                  powervr_cfg_changed                = 0;
     int                  ibm8514_cfg_changed                = 0;
     int                  xga_cfg_changed                    = 0;
@@ -84,7 +84,6 @@ private:
     QComboBox *videoSelectors[GFXCARD_MAX];
     QPushButton *videoConfigureButtons[GFXCARD_MAX];
     SettingsCompleter *videoCompleters[GFXCARD_MAX];
-    SettingsCompleter *scCaptureCard;
 
     QString previousEDIDPath;
 
@@ -92,12 +91,6 @@ private:
     void updateAccelerators();
     void configureVideoCard(int slot);
     void updateVideoInputVisibility();
-    void updateCaptureCardConfigure();
-    int  selectedCaptureCard() const;
-    void updateVideoInputControls();
-    void updateVideoInputStatus();
-    void updateVideoInputRfChannels(int channel);
-    int  selectedVideoInputRfChannel() const;
 
     std::vector<tv_station_t> tvStations;
     bool                      tvStationsChanged() const;

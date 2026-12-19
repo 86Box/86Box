@@ -77,6 +77,7 @@ private:
     QLabel *description;
     QTabBar *tabs;
     QPushButton *configure;
+    QPushButton *routing;
     QPushButton *openBoard;
     QVector<Expansion::Layout> children;
     QStringList hosts; // Empty ID for a machine-supplied board.

@@ -67,6 +67,7 @@
         <file>qt/icons/machine_tab.ico</file>
         <file>qt/icons/memory_module.ico</file>
         <file>qt/icons/midi.ico</file>
+        <file>qt/icons/routing.ico</file>
         <file>qt/icons/mo.ico</file>
         <file>qt/icons/mo_image.ico</file>
         <file>qt/icons/mo_disabled.ico</file>

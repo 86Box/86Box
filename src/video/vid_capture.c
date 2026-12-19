@@ -6,9 +6,8 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          The video capture cards: one per machine, a PCI card
- *          (Settings > Display, `capture_card` in
- *          [Other peripherals]), added at the hard reset.
+ *          PCI video capture cards, added at hard reset in their configured
+ *          instances so each board can have its own video input route.
  *
  *          Copyright 2026 Xeon3D.
  */
@@ -19,10 +18,13 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/machine.h>
+#include <86box/pci.h>
 #include <86box/vid_capture.h>
 #include <86box/vid_video_input.h>
 
-int capture_card_type = CAPTURE_CARD_NONE;
+_Static_assert(CAPTURE_CARD_MAX <= PCI_CARDS_NUM, "Capture card slots exceed PCI capacity");
+
+int capture_cards[CAPTURE_CARD_MAX];
 
 static const struct {
     const device_t *dev;
@@ -38,15 +40,11 @@ static const struct {
 };
 
 void
-capture_card_reset(void)
+capture_card_add(int slot)
 {
-    if (capture_card_type > CAPTURE_CARD_NONE) {
-        const device_t *dev = capture_card_get_device(capture_card_type);
-        if (device_is_valid(dev, machine)) {
-            device_add(dev);
-            video_input_sync_active();
-        }
-    }
+    const int card = capture_cards[slot];
+    if (card > CAPTURE_CARD_NONE && card < CAPTURE_CARD_COUNT && device_is_valid(capture_card_get_device(card), machine))
+        device_add_inst(capture_card_get_device(card), slot);
 }
 
 const char *

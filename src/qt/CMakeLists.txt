@@ -229,6 +229,8 @@ add_library(ui STATIC
     qt_preferencesemulator.cpp
     qt_preferencesemulator.hpp
     qt_preferencesemulator.ui
+    qt_preferencesvideoinput.cpp
+    qt_preferencesvideoinput.hpp
     qt_preferencessound.cpp
     qt_preferencessound.hpp
     qt_preferencessound.ui
@@ -255,6 +257,11 @@ add_library(ui STATIC
     qt_settingsmachine.hpp
     qt_settingsmachine.ui
     qt_settingsdisplay.cpp
+    qt_inputgraph.cpp
+    qt_settingsinputrouting.cpp
+    qt_settingsinputrouting.hpp
+    qt_video_output.hpp
+    qt_video_output.cpp
     qt_settingsdisplay.hpp
     qt_settingsdisplay.ui
     qt_settingsinput.cpp
@@ -360,6 +367,7 @@ add_library(ui STATIC
     qt_util.cpp
     qt_video_input.hpp
     qt_video_input.cpp
+    qt_video_input_graph.cpp
 
     qt_unixmanagerfilter.cpp
     qt_unixmanagerfilter.hpp
@@ -886,5 +894,5 @@ if(BUILD_TESTING)
 endif()
 
 if(PHYSICAL_STORAGE)
-    set_property(SOURCE qt_mediamenu.cpp qt_settingsfloppycdrom.cpp qt_settingssound.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+    set_property(SOURCE qt_mediamenu.cpp qt_settingsfloppycdrom.cpp qt_settingssound.cpp qt_settingsinputrouting.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
 endif()

@@ -653,7 +653,6 @@ video_post_reset(void)
     if (pc98_wab_enabled && machine_has_bus(machine, MACHINE_BUS_CBUS))
         device_add(&pc98_wab_device);
 
-    video_input_sync_active();
 }
 
 void

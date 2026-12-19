@@ -798,34 +798,37 @@ OpenGLPipeline::load_shaders()
     return glsl;
 }
 
-OpenGLPipeline::OpenGLPipeline(QSurface *surface, const QSurfaceFormat &format, bool offscreen)
-    : surface(surface), format(format), offscreen(offscreen), filter(video_filter_method)
+OpenGLPipeline::OpenGLPipeline(QSurface *surface, const QSurfaceFormat &format, bool offscreen, bool auxiliary)
+    : surface(surface), format(format), offscreen(offscreen), auxiliary(auxiliary), filter(video_filter_method)
 {
-    // Take a snapshot before handing the pipeline to the worker. The shader
-    // manager can then edit the global config while a program is compiling.
-    for (int i = 0; i < MAX_USER_SHADERS && gl3_shader_file[i][0]; ++i) {
-        const QByteArray path(gl3_shader_file[i]);
-        std::shared_ptr<glslp_t> data;
-        if (auto *parsed = QFileInfo(QString::fromUtf8(path)).isReadable() ? glslp_parse(path.constData()) : nullptr) {
-            data.reset(parsed, glslp_free);
-            glslp_read_shader_config(parsed);
+    if (!auxiliary) {
+        // Take a snapshot before handing the pipeline to the worker. The shader
+        // manager can then edit the global config while a program is compiling.
+        for (int i = 0; i < MAX_USER_SHADERS && gl3_shader_file[i][0]; ++i) {
+            const QByteArray path(gl3_shader_file[i]);
+            std::shared_ptr<glslp_t> data;
+            if (auto *parsed = QFileInfo(QString::fromUtf8(path)).isReadable() ? glslp_parse(path.constData()) : nullptr) {
+                data.reset(parsed, glslp_free);
+                glslp_read_shader_config(parsed);
+            }
+            presets.push_back({ path, data });
         }
-        presets.push_back({ path, data });
-    }
-    for (size_t i = 0; i < imagebufs.size(); ++i) {
-        imagebufs[i].reset(new uint8_t[2048 * 2048 * 4]);
-        buf_usage[i].clear();
+        for (size_t i = 0; i < imagebufs.size(); ++i) {
+            imagebufs[i].reset(new uint8_t[2048 * 2048 * 4]);
+            buf_usage[i].clear();
+        }
     }
 }
 
-OpenGLRenderer::OpenGLRenderer(QWidget *parent, monitor_t *monitor)
+OpenGLRenderer::OpenGLRenderer(QWidget *parent, monitor_t *monitor, bool auxiliary)
     : QWindow((QWindow*)nullptr)
-    , RendererCommon(monitor)
+    , RendererCommon(monitor, auxiliary)
     , renderTimer(new QTimer(this))
     , osdRenderTimer(new QTimer(this))
 {
     // Force a cleanup of ImGui OSD.
-    qt_osd_shutdown();
+    if (!auxiliary)
+        qt_osd_shutdown();
 
     connect(renderTimer, &QTimer::timeout, this, [this]() { this->render(); });
     connect(osdRenderTimer, &QTimer::timeout, this, [this]() {
@@ -839,7 +842,7 @@ OpenGLRenderer::OpenGLRenderer(QWidget *parent, monitor_t *monitor)
     });
     auto &format = glFormat;
 
-    if (gl3_shader_file[0][0]) {
+    if (!auxiliary && gl3_shader_file[0][0]) {
         setSurfaceType(QSurface::RasterSurface);
         store.reset(new QBackingStore(this));
         // The worker has its own surface. It can start before this child is
@@ -859,7 +862,7 @@ OpenGLRenderer::OpenGLRenderer(QWidget *parent, monitor_t *monitor)
 #endif
     format.setProfile(QSurfaceFormat::OpenGLContextProfile::CoreProfile);
     format.setRenderableType(QSurfaceFormat::OpenGL);
-    format.setSwapInterval(video_vsync ? 1 : 0);
+    format.setSwapInterval(!auxiliary && video_vsync ? 1 : 0);
     format.setAlphaBufferSize(0);
 
     if (!store)
@@ -894,23 +897,27 @@ OpenGLRenderer::initialize()
         }
     }
 
-    pipeline = new OpenGLPipeline(surface ? static_cast<QSurface *>(surface) : this, glFormat, store != nullptr);
+    pipeline = new OpenGLPipeline(surface ? static_cast<QSurface *>(surface) : this, glFormat, store != nullptr, auxiliary);
     connect(pipeline, &OpenGLPipeline::initialized, this, [this] {
         if (isFinalized)
             return;
-        if (video_framerate > 0)
-            renderTimer->start(qCeil(1000.0 / video_framerate));
-        osdRenderTimer->start(16);
+        if (!auxiliary) {
+            if (video_framerate > 0)
+                renderTimer->start(qCeil(1000.0 / video_framerate));
+            osdRenderTimer->start(16);
+        }
         emit initialized();
     });
     connect(pipeline, &OpenGLPipeline::failed, this, [this](const QString &message) {
         if (isFinalized)
             return;
-        auto *box = new QMessageBox(QMessageBox::Critical, tr("OpenGL error"),
-                                    message + "\n" + tr("Falling back to software rendering."), QMessageBox::Ok);
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->setTextFormat(Qt::PlainText);
-        box->show();
+        if (!auxiliary) {
+            auto *box = new QMessageBox(QMessageBox::Critical, tr("OpenGL error"),
+                                        message + "\n" + tr("Falling back to software rendering."), QMessageBox::Ok);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setTextFormat(Qt::PlainText);
+            box->show();
+        }
         emit errorInitializing();
     });
     if (!surface) {
@@ -1192,7 +1199,7 @@ OpenGLPipeline::initialize()
 OpenGLPipeline::~OpenGLPipeline()
 {
     if (ready && context->makeCurrent(surface)) {
-        if (!offscreen)
+        if (!offscreen && !auxiliary)
             qt_osd_shutdown();
         target.reset();
         delete_texture(&scene_texture);
@@ -1248,6 +1255,19 @@ OpenGLPipeline::upload(const Frame &frame)
 }
 
 void
+OpenGLRenderer::presentViewport(const uint8_t *pixels, int pitch, const QRect &crop)
+{
+    if (!pipeline || isFinalized || !pixels || crop.isEmpty())
+        return;
+    source = crop;
+    pixelRatio = devicePixelRatio();
+    onResize(width(), height());
+    if (output_size.isEmpty())
+        return;
+    pipeline->presentViewport(pixels, pitch, crop, destination, output_size, sceneRenderRect(), video_filter_method);
+}
+
+void
 OpenGLRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
 {
     if (!pipeline || isFinalized)
@@ -1263,7 +1283,7 @@ OpenGLRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
 void
 OpenGLRenderer::render()
 {
-    if (!pipeline || isFinalized || !osdRenderTimer->isActive())
+    if (!pipeline || isFinalized || (!auxiliary && !osdRenderTimer->isActive()))
         return;
     repaintPending = true;
     submit(-1);
@@ -1285,7 +1305,7 @@ OpenGLRenderer::submit(int buffer)
     const OpenGLPipeline::Frame frame {
         source, destination, output_size, sceneRenderRect(), video_filter_method,
         buffer, repaintPending && !output_size.isEmpty(),
-        bool(r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)
+        !auxiliary && r_monitor && bool(r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)
     };
     pendingBuffer = -1;
     repaintPending = false;
@@ -1504,7 +1524,7 @@ OpenGLRenderer::event(QEvent *event)
         present();
         return true;
     }
-    if (qt_osd_is_visible()) {
+    if (!auxiliary && qt_osd_is_visible()) {
         switch (event->type()) {
             case QEvent::MouseButtonPress:
             case QEvent::MouseMove:
@@ -1927,11 +1947,39 @@ OpenGLPipeline::render(const QRect &scene)
 }
 
 void
+OpenGLPipeline::presentViewport(const uint8_t *pixels, int pitch, const QRect &crop,
+                                const QRect &dest, const QSize &outSize, const QRect &scene, int filt)
+{
+    if (!ready || !context->makeCurrent(surface))
+        return;
+    output_size = outSize;
+    destination = dest;
+    filter = filt;
+    const int w = crop.width(), h = crop.height();
+    if (textureSize != crop.size()) {
+        textureSize = crop.size();
+        glw.glBindTexture(GL_TEXTURE_2D, scene_texture.id);
+        glw.glTexImage2D(GL_TEXTURE_2D, 0, (GLenum) QOpenGLTexture::RGB8_UNorm, w, h, 0,
+                         (GLenum) QOpenGLTexture::BGRA, (GLenum) QOpenGLTexture::UInt32_RGBA8_Rev, NULL);
+        glw.glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    glw.glBindTexture(GL_TEXTURE_2D, scene_texture.id);
+    glw.glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch / 4);
+    glw.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, (GLenum) QOpenGLTexture::BGRA,
+                        (GLenum) QOpenGLTexture::UInt32_RGBA8_Rev,
+                        pixels + size_t(crop.y()) * pitch + size_t(crop.x()) * 4);
+    glw.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glw.glBindTexture(GL_TEXTURE_2D, 0);
+    render(scene);
+    context->swapBuffers(surface);
+}
+
+void
 OpenGLPipeline::swap(int width, int height, double dpr, float scale)
 {
     if (!ready)
         return;
-    if (qt_osd_needs_render()) {
+    if (!auxiliary && qt_osd_needs_render()) {
         glw.glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glw.glViewport(destination.x(), destinationGLY(), destination.width(), destination.height());
         qt_osd_set_layout_scale_hint(scale);
@@ -1943,6 +1991,8 @@ OpenGLPipeline::swap(int width, int height, double dpr, float scale)
 void
 OpenGLRenderer::screenshot(const QImage &image)
 {
+    if (auxiliary || !r_monitor)
+        return;
     if (r_monitor->mon_screenshots) {
         char path[1024];
         char fn[256];

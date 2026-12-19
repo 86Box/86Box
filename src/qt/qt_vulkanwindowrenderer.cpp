@@ -161,14 +161,15 @@ struct shared_vk_renderer_res vk_resources;
 
 static int vk_res_refcnt_dev = 0;
 
-VulkanWindowRenderer::VulkanWindowRenderer(QWidget *parent, monitor_t *monitor)
+VulkanWindowRenderer::VulkanWindowRenderer(QWidget *parent, monitor_t *monitor, bool auxiliary)
     : QWindow((QWindow *) NULL)
-    , RendererCommon(monitor)
+    , RendererCommon(monitor, auxiliary)
     , renderTimer(new QTimer(this))
     , osdRenderTimer(new QTimer(this))
 {
     // Force a cleanup of ImGui OSD.
-    qt_osd_shutdown();
+    if (!auxiliary)
+        qt_osd_shutdown();
     connect(renderTimer, &QTimer::timeout, this, [this]() { this->render(); });
     connect(osdRenderTimer, &QTimer::timeout, this, [this]() {
         if (video_framerate == -1 && dopause && qt_osd_is_visible())
@@ -342,16 +343,20 @@ VulkanWindowRenderer::cleanupSwapchain()
     cleanupShaderSrcImages();
 #endif
 
-    for (unsigned int i = 0; i < swapchainImageViews.size(); i++) {
-        m_devFuncs->vkDestroyImageView(logi_device, swapchainImageViews[i], nullptr);
-        m_devFuncs->vkDestroySemaphore(logi_device, renderFinishedSemaphores[i], nullptr);
-        m_devFuncs->vkDestroySemaphore(logi_device, presentSemaphores[i], nullptr);
-        m_devFuncs->vkDestroyFence(logi_device, presentFences[i], nullptr);
-
-        vmaDestroyImage(allocator, swapchainImageScreenshots[i], swapchainImageScreenshotAllocations[i]);
-    }
-    if (cmdBuffers.size()) {
+    for (const auto view : swapchainImageViews)
+        m_devFuncs->vkDestroyImageView(logi_device, view, nullptr);
+    for (const auto semaphore : renderFinishedSemaphores)
+        m_devFuncs->vkDestroySemaphore(logi_device, semaphore, nullptr);
+    for (const auto semaphore : presentSemaphores)
+        m_devFuncs->vkDestroySemaphore(logi_device, semaphore, nullptr);
+    for (const auto fence : presentFences)
+        m_devFuncs->vkDestroyFence(logi_device, fence, nullptr);
+    for (size_t i = 0; i < swapchainImageScreenshots.size(); ++i)
+        if (swapchainImageScreenshots[i])
+            vmaDestroyImage(allocator, swapchainImageScreenshots[i], swapchainImageScreenshotAllocations[i]);
+    if (commandPool) {
         m_devFuncs->vkDestroyCommandPool(logi_device, this->commandPool, nullptr);
+        commandPool = nullptr;
     }
     swapchainImageScreenshots.clear();
     swapchainImageScreenshotAllocations.clear();
@@ -361,6 +366,7 @@ VulkanWindowRenderer::cleanupSwapchain()
     swapchainImageTransitioned.clear();
     renderFinishedSemaphores.clear();
     presentSemaphores.clear();
+    presentFences.clear();
     cmdBuffers.clear();
 
     if (this->dev_swapchain)
@@ -417,7 +423,7 @@ VulkanWindowRenderer::recreateSwapchain()
     std::vector<VkPresentModeKHR> present_modes(present_type_count);
     fn_vkGetPhysicalDeviceSurfacePresentModesKHR(phys_device, window_surface, &present_type_count, present_modes.data());
     for (auto& cur_present_mode : present_modes) {
-        if (cur_present_mode == (video_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+        if (cur_present_mode == (!auxiliary && video_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)) {
             present_mode_found = true;
             break;
         }
@@ -427,7 +433,8 @@ VulkanWindowRenderer::recreateSwapchain()
     swapchain_creation.sType                    = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     swapchain_creation.surface                  = window_surface;
     swapchain_creation.compositeAlpha           = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    swapchain_creation.presentMode              = !present_mode_found ? present_modes[0] : (video_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR);
+    swapchain_creation.presentMode              = !present_mode_found ? (auxiliary ? VK_PRESENT_MODE_FIFO_KHR : present_modes[0]) :
+                                                   (!auxiliary && video_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR);
     swapchain_creation.imageFormat              = VK_FORMAT_B8G8R8A8_UNORM;
 #if defined __unix__ && !defined __HAIKU__
     // We don't want trouble on Wayland at all.
@@ -489,7 +496,7 @@ VulkanWindowRenderer::recreateSwapchain()
 
     m_devFuncs->vkAllocateCommandBuffers(logi_device, &cmdbufferallocate, cmdBuffers.data());
 
-    if (qt_osd_is_visible())
+    if (!auxiliary && qt_osd_is_visible())
         qt_osd_vulkan_set_min_image(cmdBuffers.size());
 
     init_info.MinImageCount = cmdBuffers.size();
@@ -542,8 +549,8 @@ VulkanWindowRenderer::recreateSwapchain()
             throw vulkan_init_error("Failed to create image views of swapchains");
         }
 
-        // Create screenshot images.
-        {
+        // Only native monitors participate in screenshots.
+        if (!auxiliary) {
             VkImageCreateInfo img_info = { };
             img_info.sType             = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
             img_info.imageType         = VK_IMAGE_TYPE_2D;
@@ -592,6 +599,10 @@ VulkanWindowRenderer::recreateSwapchain()
 void
 VulkanWindowRenderer::showSwapchainError(const QString &message)
 {
+    if (auxiliary) {
+        qWarning() << "Video output swapchain:" << message;
+        return;
+    }
     if (!swapchainErrorBox) {
         swapchainErrorBox = new QMessageBox(QMessageBox::Critical, tr("Error"), message, QMessageBox::Ok, main_window);
         swapchainErrorBox->setAttribute(Qt::WA_DeleteOnClose);
@@ -608,13 +619,14 @@ VulkanWindowRenderer::~VulkanWindowRenderer()
 void
 VulkanWindowRenderer::finalize()
 {
-    if (isFinalized || !isInitialized)
+    if (isFinalized || !deviceRetained)
         return;
 
     /* Mark all buffers as in use */
     for (auto &flag : buf_usage)
         flag.test_and_set();
-    qt_osd_shutdown();
+    if (!auxiliary && isInitialized)
+        qt_osd_shutdown();
     cleanupSwapchain();
 #ifdef LIBRA_RUNTIME_VULKAN
 #ifndef LIBRASHADER_STATIC
@@ -634,13 +646,16 @@ VulkanWindowRenderer::finalize()
 clean_up_rest:
 #endif
 #endif
-    vmaDestroyImage(allocator, src_image, img_allocation);
+    if (src_image)
+        vmaDestroyImage(allocator, src_image, img_allocation);
     if (blit_src_image) {
         vmaDestroyImage(allocator, blit_src_image, blit_src_allocation);
         blit_src_image      = nullptr;
         blit_src_allocation = nullptr;
     }
-    vmaDestroyAllocator(allocator);
+    if (allocator)
+        vmaDestroyAllocator(allocator);
+    deviceRetained = false;
     vk_res_refcnt_dev--;
     if (vk_res_refcnt_dev <= 0) {
         m_devFuncs->vkDestroyDevice(logi_device, nullptr);
@@ -667,10 +682,21 @@ VulkanWindowRenderer::render()
     /* After a failed recreateSwapchain(), wait for the next resize to retry. */
     if (!isInitialized || isFinalized || !swapchainComplete)
         return;
-    auto fence_res = m_devFuncs->vkWaitForFences(logi_device, 1, &presentFences[current_frame], VK_TRUE, UINT64_MAX);
-    if (fence_res == VK_ERROR_DEVICE_LOST) {
-        QMessageBox::critical(main_window, tr("Error"), tr("Vulkan device lost."));
+    const auto fail = [this](const QString &message) {
+        if (auxiliary)
+            qWarning() << "Video output rendering:" << message;
+        else
+            QMessageBox::critical(main_window, tr("Error"), message);
         finalize();
+        if (auxiliary)
+            emit errorInitializing();
+    };
+    auto fence_res = m_devFuncs->vkWaitForFences(logi_device, 1, &presentFences[current_frame], VK_TRUE,
+                                               auxiliary ? 0 : UINT64_MAX);
+    if (fence_res == VK_TIMEOUT)
+        return;
+    if (fence_res == VK_ERROR_DEVICE_LOST) {
+        fail(tr("Vulkan device lost."));
         return;
     }
     auto         cmdBufs = this->cmdBuffers[current_frame];
@@ -682,12 +708,13 @@ VulkanWindowRenderer::render()
 
     if (prev_source != vis_source) {
 #ifdef LIBRA_RUNTIME_VULKAN
-        try {
-            recreateShaderSrcImages();
-        } catch (const vulkan_init_error &e) {
-            QMessageBox::critical(main_window, tr("Error"), e.what());
-            finalize();
-            return;
+        if (!auxiliary) {
+            try {
+                recreateShaderSrcImages();
+            } catch (const vulkan_init_error &e) {
+                fail(QString::fromUtf8(e.what()));
+                return;
+            }
         }
 #endif
         prev_source = vis_source;
@@ -700,19 +727,21 @@ VulkanWindowRenderer::render()
 
     updateOptions();
 
-    auto res = fn_vkAcquireNextImageKHR(logi_device, dev_swapchain, (uint64_t) 3 * 1000 * 1000 * 1000, presentSemaphores[current_frame], VK_NULL_HANDLE, &swapchain_image_index);
+    const uint64_t acquireTimeout = auxiliary ? 0 : 3000000000;
+    auto res = fn_vkAcquireNextImageKHR(logi_device, dev_swapchain, acquireTimeout, presentSemaphores[current_frame], VK_NULL_HANDLE, &swapchain_image_index);
+    if (res == VK_NOT_READY)
+        return;
     if (res == VK_TIMEOUT) {
-        pclog("Vulkan: Present image timeout\n");
+        if (!auxiliary)
+            pclog("Vulkan: Present image timeout\n");
         return;
     }
     if (res == VK_ERROR_DEVICE_LOST) {
-        QMessageBox::critical(main_window, tr("Error"), tr("Vulkan device lost."));
-        finalize();
+        fail(tr("Vulkan device lost."));
         return;
     }
     if (res == VK_ERROR_SURFACE_LOST_KHR) {
-        QMessageBox::critical(main_window, tr("Error"), tr("Vulkan surface lost."));
-        finalize();
+        fail(tr("Vulkan surface lost."));
         return;
     }
     if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
@@ -724,8 +753,7 @@ VulkanWindowRenderer::render()
         return;
     }
     if (res < 0) {
-        QMessageBox::critical(main_window, tr("Error"), QString("vkAcquireNextImageKHR: ") + Vulkan_GetResultString(res));
-        finalize();
+        fail(QStringLiteral("vkAcquireNextImageKHR: ") + Vulkan_GetResultString(res));
         return;
     }
 #ifndef LIBRA_RUNTIME_VULKAN
@@ -1071,14 +1099,14 @@ VulkanWindowRenderer::render()
     info.layerCount = 1;
 
     /* Even an empty pass loads and stores the whole swapchain image on tiling GPUs. */
-    if (qt_osd_needs_render()) {
+    if (!auxiliary && qt_osd_needs_render()) {
         fn_vkCmdBeginRendering(cmdBufs, &info);
         qt_osd_set_layout_scale_hint(osdLayoutScaleHint());
         qt_osd_render(width(), height(), devicePixelRatio(), (void*)cmdBufs);
         fn_vkCmdEndRendering(cmdBufs);
     }
 
-    if (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard) {
+    if (!auxiliary && (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)) {
         const VkImageMemoryBarrier image3_memory_barrier {
             .sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .srcAccessMask    = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -1210,12 +1238,11 @@ VulkanWindowRenderer::render()
     m_devFuncs->vkResetFences(logi_device, 1, &presentFences[current_frame]);
     auto submit_res = m_devFuncs->vkQueueSubmit(gfx_queue_o, 1, &submitInfo, presentFences[current_frame]);
     if (submit_res != VK_SUCCESS) {
-        QMessageBox::critical(main_window, tr("Error"), Vulkan_GetResultString(submit_res));
-        finalize();
+        fail(Vulkan_GetResultString(submit_res));
         return;
     }
 
-    if (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard) {
+    if (!auxiliary && (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)) {
         // Wait for fence to be signalled.
         m_devFuncs->vkWaitForFences(logi_device, 1, &presentFences[current_frame], VK_FALSE, (uint64_t)-1);
 
@@ -1289,13 +1316,11 @@ VulkanWindowRenderer::render()
     vk_resources.vk_instance->presentAboutToBeQueued(this);
     auto result                    = fn_vkQueuePresentKHR(gfx_queue_o, &presentInfo);
     if (result == VK_ERROR_SURFACE_LOST_KHR) {
-        QMessageBox::critical(main_window, tr("Error"), tr("Vulkan surface lost."));
-        finalize();
+        fail(tr("Vulkan surface lost."));
         return;
     }
     if (result == VK_ERROR_DEVICE_LOST) {
-        QMessageBox::critical(main_window, tr("Error"), tr("Vulkan device lost."));
-        finalize();
+        fail(tr("Vulkan device lost."));
         return;
     }
     if ((result == VK_ERROR_OUT_OF_DATE_KHR) || (result == VK_SUBOPTIMAL_KHR)) {
@@ -1305,8 +1330,7 @@ VulkanWindowRenderer::render()
             showSwapchainError(e.what());
         }
     } else if (result != VK_SUCCESS) {
-        QMessageBox::critical(main_window, tr("Error"), Vulkan_GetResultString(res));
-        finalize();
+        fail(Vulkan_GetResultString(result));
         return;
     }
     vk_resources.vk_instance->presentQueued(this);
@@ -1527,6 +1551,7 @@ VulkanWindowRenderer::initialize()
                 } else
                     logi_device = vk_resources.logi_device;
                 vk_res_refcnt_dev++;
+                deviceRetained = true;
                 fn_vkGetPhysicalDeviceSurfaceCapabilitiesKHR = (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR) vk_resources.vk_instance->getInstanceProcAddr("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
                 fn_vkGetPhysicalDeviceSurfaceFormatsKHR = (PFN_vkGetPhysicalDeviceSurfaceFormatsKHR) vk_resources.vk_instance->getInstanceProcAddr("vkGetPhysicalDeviceSurfaceFormatsKHR");
                 fn_vkGetPhysicalDeviceSurfacePresentModesKHR = (PFN_vkGetPhysicalDeviceSurfacePresentModesKHR) vk_resources.vk_instance->getInstanceProcAddr("vkGetPhysicalDeviceSurfacePresentModesKHR");
@@ -1628,7 +1653,8 @@ VulkanWindowRenderer::initialize()
                 init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &colorAttachmentFormat;
                 init_info.PipelineInfoMain.PipelineRenderingCreateInfo.viewMask = 0;
 
-                qt_osd_start_vulkan(vk_function_ret_callback, vk_resources.vk_instance.get(), &init_info);
+                if (!auxiliary)
+                    qt_osd_start_vulkan(vk_function_ret_callback, vk_resources.vk_instance.get(), &init_info);
 
                 isInitialized = true;
                 isFinalized = false;
@@ -1640,7 +1666,7 @@ VulkanWindowRenderer::initialize()
                 if (!ensure_librashader_instance())
                     goto skip_shaders;
 #endif
-                for (int i = 0; i < 20; ++i) {
+                for (int i = 0; !auxiliary && i < 20; ++i) {
                     if (strlen(vk_shader_file[i]))
                         ++num_shaders;
                     else
@@ -1718,16 +1744,18 @@ VulkanWindowRenderer::initialize()
 skip_shaders:
 #endif
 #endif
-                if (video_framerate != -1) {
+                if (!auxiliary && video_framerate != -1) {
                     renderTimer->setTimerType(Qt::PreciseTimer);
                     renderTimer->start(ceilf(1000.f / (float) video_framerate));
                 }
 
-                osdRenderTimer->start(16);
+                if (!auxiliary)
+                    osdRenderTimer->start(16);
 
                 fn_vkCmdBeginRendering          = (PFN_vkCmdBeginRenderingKHR) vk_resources.vk_instance->functions()->vkGetDeviceProcAddr(logi_device, "vkCmdBeginRendering");
                 fn_vkCmdEndRendering            = (PFN_vkCmdEndRenderingKHR) vk_resources.vk_instance->functions()->vkGetDeviceProcAddr(logi_device, "vkCmdEndRendering");
-                render();
+                if (!auxiliary)
+                    render();
                 emit rendererInitialized();
             }
         } else {
@@ -1738,10 +1766,12 @@ skip_shaders:
         for (auto &flag : buf_usage)
             flag.test_and_set();
 
+        finalize();
         isFinalized   = true;
         isInitialized = true;
 
-        main_window->showMessage(MBX_ERROR, QString(), tr("Failed to initialize Vulkan renderer.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."), false);
+        if (!auxiliary)
+            main_window->showMessage(MBX_ERROR, QString(), tr("Failed to initialize Vulkan renderer.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."), false);
 
         emit errorInitializing();
     }
@@ -1790,7 +1820,7 @@ VulkanWindowRenderer::resizeEvent(QResizeEvent *event)
 bool
 VulkanWindowRenderer::event(QEvent *event)
 {
-    if (qt_osd_is_visible()) {
+    if (!auxiliary && qt_osd_is_visible()) {
         switch (event->type()) {
             case QEvent::MouseButtonPress:
             case QEvent::MouseMove:
@@ -1829,6 +1859,27 @@ VulkanWindowRenderer::event(QEvent *event)
     return res;
 }
 
+
+void
+VulkanWindowRenderer::presentViewport(const uint8_t *pixels, int pitch, const QRect &crop)
+{
+    if (!isInitialized || isFinalized || !isExposed() || !swapchainComplete)
+        return;
+    /* One mapped image per window: a submitted command may still be reading it. */
+    for (const auto fence : presentFences)
+        if (m_devFuncs->vkGetFenceStatus(logi_device, fence) != VK_SUCCESS)
+            return;
+
+    const auto *row = pixels + crop.y() * pitch + crop.x() * 4;
+    for (int y = 0; y < crop.height(); ++y)
+        memcpy(mappedPtr + y * imagePitch, row + y * pitch, crop.width() * 4);
+    if (vmaFlushAllocation(allocator, img_allocation, 0, VK_WHOLE_SIZE) != VK_SUCCESS)
+        return;
+    source = QRect(QPoint(), crop.size());
+    pixelRatio = devicePixelRatio();
+    onResize(width(), height());
+    render();
+}
 
 void
 VulkanWindowRenderer::onBlit(int buf_idx, int x, int y, int w, int h)

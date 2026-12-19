@@ -30,6 +30,7 @@
 #include "qt_midilcd.hpp"
 #include "qt_softkeyboard.hpp"
 #include "qt_preferences.hpp"
+#include "qt_video_input.hpp"
 #include "qt_models_common.hpp"
 #include "qt_busdevicelist.hpp"
 #include "qt_memoryviewer.hpp"
@@ -37,6 +38,7 @@
 #include <QPointer>
 
 #include "qt_rendererstack.hpp"
+#include "qt_video_output.hpp"
 #include "qt_renderercommon.hpp"
 
 #include "qt_cgasettingsdialog.hpp"
@@ -54,6 +56,7 @@ extern "C" {
 #include <86box/runctl.h>
 #include <86box/video.h>
 #include <86box/vid_video_input.h>
+#include <86box/input_routing.h>
 #include <86box/mouse.h>
 #include <86box/machine.h>
 #include <86box/vid_ega.h>
@@ -229,7 +232,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , renderers(1)
     , ui(new Ui::MainWindow)
-    , appliedVideoInputFfmpegPath(video_input_ffmpeg)
+    , appliedVideoInputFfmpegPath(qt_video_input_ffmpeg_executable(QString::fromUtf8(video_input_ffmpeg)).toUtf8())
 {
     mm             = std::make_shared<MediaMenu>(this);
     MediaMenu::ptr = mm;
@@ -849,9 +852,16 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->stackedWidget, &RendererStack::rendererOptionsChanged, this, [this]() {
         ui->actionRenderer_options->setEnabled(ui->stackedWidget->hasOptions());
     });
+    videoOutput = std::make_unique<VideoOutputRouter>(this, ui->menuView);
+    connect(ui->stackedWidget, &RendererStack::rendererSwitching, this, [this] {
+        if (videoOutput)
+            videoOutput->setRenderer(RendererStack::Renderer::None);
+    });
     connect(ui->stackedWidget, &RendererStack::rendererChanged, [this]() {
         ui->actionRenderer_options->setEnabled(ui->stackedWidget->hasOptions());
         repaintPausedMonitor(ui->stackedWidget);
+        if (videoOutput)
+            videoOutput->setRenderer(ui->stackedWidget->activeRenderer());
     });
 
     /* Trigger initial renderer switch */
@@ -1569,6 +1579,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
     secondaryRenderer = std::make_unique<RendererStack>(nullptr, monitor);
     auto &settings = *secondaryRenderer->windowSettings();
     monitor->ui_data = secondaryRenderer.get();
+    videoOutput->setMonitorPresent(monitor_index, true);
     if (secondaryRenderer) {
         auto *renderer = secondaryRenderer.get();
         connect(renderer, &RendererStack::rendererChanged, this, [this, renderer] {
@@ -1623,6 +1634,7 @@ MainWindow::initRendererMonitorSlot(monitor_t *monitor)
 void
 MainWindow::destroyRendererMonitorSlot(int monitor_index)
 {
+    videoOutput->setMonitorPresent(monitor_index, false);
     if (monitor_index == 0) {
         const std::lock_guard lock(monitorRoutingMutex);
         if (auto *monitor = ui->stackedWidget->monitor())
@@ -1662,6 +1674,7 @@ MainWindow::destroyRendererMonitorSlot(int monitor_index)
 
 MainWindow::~MainWindow()
 {
+    videoOutput.reset();
     delete ui;
 }
 
@@ -2491,11 +2504,19 @@ void
 MainWindow::blitToWidget(int x, int y, int w, int h, monitor_t *monitor)
 {
     const std::shared_lock lock(monitorRoutingMutex);
+    if (videoOutput)
+        videoOutput->capture(video_monitor_id(monitor), QRect(x, y, w, h), monitor->target_buffer);
     auto *renderer = static_cast<RendererStack *>(monitor->ui_data);
     if (renderer && (renderer == ui->stackedWidget || renderer->isVisible()))
         renderer->blit(x, y, w, h);
     else
         video_blit_complete_monitor(monitor);
+}
+
+void
+MainWindow::applyVideoOutputRoutes()
+{
+    videoOutput->applyRoutes();
 }
 
 void
@@ -3288,10 +3309,11 @@ MainWindow::on_actionPreferences_triggered()
 void
 MainWindow::applyGlobalPreferences()
 {
-    const QByteArray ffmpegPath(video_input_ffmpeg);
+    const auto ffmpegPath = qt_video_input_ffmpeg_executable(QString::fromUtf8(video_input_ffmpeg)).toUtf8();
     if (appliedVideoInputFfmpegPath != ffmpegPath) {
         appliedVideoInputFfmpegPath = ffmpegPath;
-        if (cpu_thread_running && (video_input_mode == VIDEO_INPUT_FILE || video_input_mode == VIDEO_INPUT_STREAM))
+        if (cpu_thread_running && (*input_route_graph(INPUT_ROUTE_VIDEO) ||
+                                   video_input_mode == VIDEO_INPUT_FILE || video_input_mode == VIDEO_INPUT_STREAM))
             runctl_call_wait([](void *) { video_input_apply(); }, nullptr);
     }
 
@@ -3581,7 +3603,16 @@ MainWindow::updateSecondaryMonitorsMenu()
 void
 MainWindow::on_actionShow_non_primary_monitors_triggered()
 {
-    show_second_monitors = static_cast<int>(ui->actionShow_non_primary_monitors->isChecked());
+    setNonPrimaryMonitorsVisible(ui->actionShow_non_primary_monitors->isChecked());
+}
+
+void
+MainWindow::setNonPrimaryMonitorsVisible(bool visible)
+{
+    if (bool(show_second_monitors) == visible)
+        return;
+    show_second_monitors = visible;
+    ui->actionShow_non_primary_monitors->setChecked(visible);
 
     for (int slot = 1; slot < static_cast<int>(renderers.size()); slot++) {
         if (renderers[slot])

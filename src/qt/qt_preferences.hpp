@@ -10,6 +10,7 @@ extern "C" int expansion_mode; // 0 classic, 1 board-based settings
 
 class PreferencesGeneral;
 class PreferencesEmulator;
+class PreferencesVideoInput;
 class PreferencesSound;
 class PreferencesInput;
 class PreferencesKeyBindings;
@@ -65,6 +66,7 @@ private:
 
     PreferencesGeneral         *general;
     PreferencesEmulator        *emulator;
+    PreferencesVideoInput      *videoInput;
     PreferencesSound           *sound;
     PreferencesInput           *input;
     PreferencesKeyBindings     *key_bindings;

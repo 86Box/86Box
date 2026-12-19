@@ -139,6 +139,14 @@ typedef struct _openal_input_ {
     int         rate;
 } openal_input_t;
 
+/* AL source and buffer IDs are scoped to a context, and different devices
+   can issue the same IDs. The backend serializes selection and AL calls. */
+static int
+openal_select(const openal_t *dev)
+{
+    return alcGetCurrentContext() == dev->Context || alcMakeContextCurrent(dev->Context);
+}
+
 static void openal_close_drained(openal_t *dev, int all);
 
 static void
@@ -147,7 +155,7 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
     openal_t *             dev    = (openal_t *) priv;
     openal_source_t *      source = (openal_source_t *) src;
 
-    if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL)) {
+    if ((runctl_mode() != RUN_MODE_FAST) && (dev != NULL) && (source != NULL) && openal_select(dev)) {
         int    processed;
         int    state;
         ALuint buffer = 0;
@@ -162,7 +170,6 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             dev->reopen(dev->Device, NULL, NULL);
 #endif
 
-        alGetSourcei(source->source, AL_SOURCE_STATE, &state);
 
         const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
         alListenerf(AL_GAIN, (float) master_gain);
@@ -204,6 +211,7 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             source->queued_frames += size / 2;
         }
 
+        alGetSourcei(source->source, AL_SOURCE_STATE, &state);
         if (state != AL_PLAYING)
             alSourcePlay(source->source);
 
@@ -248,10 +256,22 @@ openal_new_source(const openal_t *dev, int sample_rate)
 {
     openal_source_t *source = (openal_source_t *) calloc(1, sizeof(openal_source_t));
 
+    if (!source)
+        return NULL;
+    alGetError();
     alGenBuffers(OPENAL_BUFFERS, source->buffers);
+    if (alGetError() != AL_NO_ERROR) {
+        free(source);
+        return NULL;
+    }
 
     /* Create source. */
     alGenSources(1, &source->source);
+    if (alGetError() != AL_NO_ERROR) {
+        alDeleteBuffers(OPENAL_BUFFERS, source->buffers);
+        free(source);
+        return NULL;
+    }
 
     alSource3f(source->source, AL_POSITION, 0.0f, 0.0f, 0.0f);
     alSource3f(source->source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
@@ -277,13 +297,16 @@ openal_new_source(const openal_t *dev, int sample_rate)
 static void *
 openal_init_source(void *priv, int sample_rate, int buffer_size)
 {
-    int16_t *        buf16  = { 0 };
-
+    if (!openal_select(priv))
+        return NULL;
+    int16_t *buf16 = calloc(buffer_size, sizeof(*buf16));
+    if (!buf16)
+        return NULL;
     openal_source_t *source = openal_new_source((openal_t *) priv, sample_rate);
-
-    buf16 = (int16_t *) calloc(buffer_size, sizeof(int16_t));
-
-    memset(buf16, 0x00, buffer_size * sizeof(int16_t));
+    if (!source) {
+        free(buf16);
+        return NULL;
+    }
 
     for (uint8_t c = 0; c < 4; c++) {
         alBufferData(source->buffers[c], AL_FORMAT_STEREO16,
@@ -304,8 +327,12 @@ openal_init_source(void *priv, int sample_rate, int buffer_size)
 }
 
 static void
-openal_close_source(UNUSED(void *priv), void *src)
+openal_close_source(void *priv, void *src)
 {
+    if (priv && !openal_select(priv)) {
+        free(src);
+        return;
+    }
     openal_source_t *source = (openal_source_t *) src;
 
     alSourceStopv(1, &source->source);
@@ -355,6 +382,10 @@ openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
 {
     openal_t        *dev = (openal_t *) priv;
     openal_source_t *old = (openal_source_t *) src;
+    if (!openal_select(dev)) {
+        free(old);
+        return NULL;
+    }
     openal_source_t *source;
     int16_t         *silence;
     ALint            state  = AL_STOPPED;
@@ -399,6 +430,8 @@ openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
     }
 
     source = openal_new_source(dev, sample_rate);
+    if (!source)
+        return NULL;
     frames = (int) (((double) left * sample_rate / old->sample_rate) + 0.5);
 
     /* A source that had run nearly dry gets the margin a new source starts
@@ -419,6 +452,10 @@ openal_replace_source(void *priv, void *src, int sample_rate, int buffer_size)
         frames = buffer_size / 2;
 
     silence = (int16_t *) calloc(2 * frames, sizeof(int16_t));
+    if (!silence) {
+        openal_close_source(dev, source);
+        return NULL;
+    }
 
     alBufferData(source->buffers[0], AL_FORMAT_STEREO16, silence, frames * 2 * (int) sizeof(int16_t), sample_rate);
     alSourceQueueBuffers(source->source, 1, &source->buffers[0]);
@@ -462,7 +499,8 @@ openal_close(void *priv)
             openal_watch_default(0);
 #endif
 
-        openal_close_drained(dev, 1);
+        if (dev->Context && openal_select(dev))
+            openal_close_drained(dev, 1);
 
         if (dev->Context != NULL) {
             /* Disable context */
@@ -483,25 +521,17 @@ openal_close(void *priv)
 }
 
 static void *
-openal_init(void)
+openal_init(const char *device_name)
 {
     openal_t *dev = (openal_t *) calloc(1, sizeof(openal_t));
 
+    if (!dev)
+        return NULL;
     dev->draining_mutex = thread_create_mutex();
     dev->resampler      = -1;
 
-    /* Open device: use the user-selected device, or NULL for system default */
-    const ALCchar *dev_name   = (sound_output_device[0] != '\0') ? sound_output_device : NULL;
-    int            is_default = (dev_name == NULL);
-
-    dev->Device = alcOpenDevice(dev_name);
-
-    /* The configured device may no longer exist, or be one of a sound
-       backend that 86Box no longer has: then the system default. */
-    if ((dev->Device == NULL) && (dev_name != NULL)) {
-        dev->Device = alcOpenDevice(NULL);
-        is_default  = 1;
-    }
+    const int is_default = !*device_name;
+    dev->Device = alcOpenDevice(is_default ? NULL : device_name);
 
     if (dev->Device != NULL) {
         /* Create context(s) */
@@ -544,6 +574,12 @@ openal_init(void)
         }
     }
 
+    if (!dev->Context || !openal_select(dev)) {
+        if (!dev->Context && dev->Device)
+            alcCloseDevice(dev->Device);
+        openal_close(dev);
+        return NULL;
+    }
     return dev;
 }
 
@@ -573,29 +609,19 @@ openal_capture_try(const ALCchar *name, const int rate, int *channels)
 }
 
 static void *
-openal_init_input(UNUSED(void *priv), const int sample_rate)
+openal_init_input(UNUSED(void *priv), const int sample_rate, const char *device_name)
 {
-    const ALCchar  *cap_name = (sound_input_dev_name[0] != '\0') ? sound_input_dev_name : NULL;
+    const ALCchar  *cap_name = *device_name ? device_name : NULL;
     openal_input_t *in       = (openal_input_t *) calloc(1, sizeof(openal_input_t));
 
+    if (!in)
+        return NULL;
     in->rate   = sample_rate;
     in->device = openal_capture_try(cap_name, in->rate, &in->channels);
 
-    if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
-        in->rate   = SOUND_FREQ;
+    if (in->device == NULL) {
+        in->rate   = (sample_rate == FREQ_48000) ? FREQ_44100 : FREQ_48000;
         in->device = openal_capture_try(cap_name, in->rate, &in->channels);
-    }
-
-    /* The configured device may no longer exist, or be one of a sound
-       backend that 86Box no longer has: then the system default. */
-    if ((in->device == NULL) && (cap_name != NULL)) {
-        in->rate   = sample_rate;
-        in->device = openal_capture_try(NULL, in->rate, &in->channels);
-
-        if ((in->device == NULL) && (sample_rate != SOUND_FREQ)) {
-            in->rate   = SOUND_FREQ;
-            in->device = openal_capture_try(NULL, in->rate, &in->channels);
-        }
     }
 
     if (in->device == NULL) {
@@ -664,6 +690,10 @@ openal_get_input_data(UNUSED(void *priv), void *input, int16_t *buf, size_t *len
         available = (ALCint) *len;
 
     alcCaptureSamples(in->device, buf, available);
+    if (alcGetError(in->device) != ALC_NO_ERROR) {
+        *len = 0;
+        return;
+    }
 
     if (in->channels == 1) {
         for (int i = available - 1; i >= 0; i--) {
@@ -686,17 +716,14 @@ openal_get_supported_rates(const char *device_name, int *rates_out, const int ma
     int              count        = 0;
 
     if (dev != NULL) {
-        ALCcontext *prev_ctx = alcGetCurrentContext();
-
         for (int i = 0; (i < num_cands) && (count < max_rates); i++) {
             ALCint      attrs[] = { ALC_FREQUENCY, candidates[i], 0 };
             ALCcontext *ctx     = alcCreateContext(dev, attrs);
             ALCint      got     = 0;
 
             if (ctx != NULL) {
-                alcMakeContextCurrent(ctx);
+                /* This device query must not switch the playback context. */
                 alcGetIntegerv(dev, ALC_FREQUENCY, 1, &got);
-                alcMakeContextCurrent(prev_ctx);
                 alcDestroyContext(ctx);
             }
 
@@ -717,8 +744,6 @@ openal_get_supported_rates(const char *device_name, int *rates_out, const int ma
     return count;
 }
 
-/* The names in index order, which AL_SOFT_source_resampler asks to go from
-   lower to higher quality; OpenAL Soft's also go from cheaper to costlier. */
 static void
 openal_list_resamplers(char *list, const size_t size, int *default_index)
 {

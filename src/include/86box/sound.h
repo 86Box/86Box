@@ -22,6 +22,18 @@
 #include <86box/timer.h>
 
 #define SOUND_CARD_MAX 4 /* currently we support up to 4 sound cards and a standalone MPU401 */
+/* The first four playback routes are the sound card slots. Keep the order
+   stable, since the connection masks are stored in the VM configuration. */
+enum {
+    SOUND_PLAYBACK_SPEAKER = SOUND_CARD_MAX,
+    SOUND_PLAYBACK_CD,
+    SOUND_PLAYBACK_FDD,
+    SOUND_PLAYBACK_HDD,
+    SOUND_PLAYBACK_MIDI,
+    SOUND_PLAYBACK_OTHER,
+    SOUND_PLAYBACK_COUNT
+};
+#define SOUND_PLAYBACK_ALL ((1u << SOUND_PLAYBACK_COUNT) - 1u)
 
 typedef struct _sound_backend_ {
     const char *name;
@@ -35,12 +47,12 @@ typedef struct _sound_backend_ {
        no longer fed, plays what it has queued and is then closed. */
     void *      (*replace_source)(void *priv, void *old, int sample_rate, int buffer_size);
     const char *(*get_output_devices)(void);
-    void       *(*init)(void);
+    void       *(*init)(const char *device_name);
     void        (*close)(void *priv);
 
     /* Input. Captured data is always interleaved 16-bit stereo. */
     const char *(*get_input_devices)(void);
-    void *      (*init_input)(void *priv, int sample_rate);
+    void *      (*init_input)(void *priv, int sample_rate, const char *device_name);
     void        (*close_input)(void *priv, void *in);
     void        (*start_input)(void *priv, void *in);
     void        (*stop_input)(void *priv, void *in);
@@ -57,29 +69,39 @@ typedef struct _sound_backend_ {
     const char *(*get_resamplers)(int *default_index);
 } sound_backend_t;
 
+extern const sound_backend_t sound_backend_audio4;
 extern const sound_backend_t sound_backend_openal;
+extern const sound_backend_t sound_backend_xaudio2;
+extern const sound_backend_t sound_backend_sndio;
 
-extern const char *          sound_backend_get_output_devices(void);
-extern const char *          sound_backend_get_input_devices(void);
-extern int                   sound_backend_get_supported_rates(const char *device_name,
-                                                               int *rates_out, int max_rates);
-extern const char *          sound_backend_get_resamplers(int *default_index);
+extern int                   sound_backend_current;
+
+extern int                   sound_backend_get_count(void);
+extern const char *          sound_backend_get_name(int backend);
+extern const char *          sound_backend_get_internal_name(int backend);
+extern int                   sound_backend_get_from_internal_name(const char *s);
+extern int                   sound_backend_get_default(void);
+extern const char *          sound_backend_get_output_devices_of(int backend);
+extern const char *          sound_backend_get_input_devices_of(int backend);
+extern int                   sound_backend_get_supported_rates_of(int backend, const char *device_name,
+                                                                  int *rates_out, int max_rates);
+extern const char *          sound_backend_get_resamplers_of(int backend, int *default_index);
 
 extern void                  sound_backend_give_buffer(void *src, const void *buf,
                                                        int size, int gain);
 extern void                  sound_backend_close_source(void *src);
-extern void *                sound_backend_init_source(int sample_rate, int buffer_size);
-extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size);
+extern void *                sound_backend_init_source(int sample_rate, int buffer_size, int route);
+extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size, int route);
 extern void                  sound_backend_close(void);
 extern void                  sound_backend_init(void);
 
-extern void                  sound_backend_input_open(void);
+extern void *                sound_backend_input_preview_open(const char *name);
+extern void                  sound_backend_input_preview_close(void *preview);
+extern size_t                sound_backend_input_preview_read(void *preview, int16_t *buf, size_t frames);
 extern void                  sound_backend_input_close(void);
-extern int                   sound_backend_input_available(void);
-extern void                  sound_backend_input_start(void);
-extern void                  sound_backend_input_stop(void);
 extern int                   sound_backend_input_get_rate(void);
-extern void                  sound_backend_input_get_data(int16_t *buf, size_t *len);
+/* One block per poll, or NULL to retire a slot with no consumers. */
+extern size_t                sound_backend_input_read(int slot, int16_t *buf);
 
 /* Sources owned by sound cards: each has its own clock and timer. get_buffer
    is called once per block, when the clock reaches the block's length. */
@@ -108,6 +130,12 @@ extern const char *    sound_source_get_label(int n);
 extern int             sound_source_get_gain(int n);
 extern void            sound_source_set_gain(int n, int gain);
 extern void            sound_source_save_gains(void);
+extern unsigned        sound_playback_get_routes(void);
+extern void            sound_playback_set_routes(unsigned routes);
+/* Empty names follow the output chosen in Preferences. */
+extern const char *    sound_playback_get_device(int route);
+extern void            sound_playback_set_device(int route, const char *name);
+extern void            sound_playback_apply(void);
 extern int             sound_stream_extra_count(void);
 extern const char *    sound_stream_extra_label(int n);
 extern int             sound_stream_extra_get_gain(int n);
@@ -221,6 +249,7 @@ extern void  sound_line_monitor_remove(void *mon);
 extern void sound_in_start_input(void);
 extern void sound_in_stop_input(void);
 extern void sound_in_set_test_tone(double hz, double dbfs); /* automation "audio tone" */
+extern size_t sound_in_preview_read(void *preview, int16_t *buffer, size_t frames);
 
 
 

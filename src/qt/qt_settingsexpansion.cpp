@@ -141,7 +141,6 @@ static QVector<Control> cardControls(int machine)
         {"checkBox8514", tr("Graphics"), "display", nullptr, mca ? &ibm8514_mca_device : &gen8514_isa_device, ibm8514_standalone_enabled, Editor::DISPLAY},
         {"checkBoxXga", tr("Graphics"), "display", nullptr, &xga_device, xga_standalone_enabled, Editor::DISPLAY},
         {"checkBoxDa2", tr("Graphics"), "display", nullptr, &ps55da2_device, da2_standalone_enabled, Editor::DISPLAY},
-        {"comboBoxCaptureCard", tr("Video capture"), ":/menuicons/qt/icons/take_screenshot.ico", capture_card_get_device, nullptr, capture_card_type, Editor::DISPLAY},
         {"comboBoxUsbCard", tr("USB"), "usb_port", usb_card_get_device, nullptr, usb_card_type, Editor::PORTS},
         {"comboBoxFD", tr("Floppy controllers"), "floppy_35", fdc_card_getdevice, nullptr, fdc_current[0], Editor::STORAGE},
         {"comboBoxCDInterface", tr("CD-ROM interfaces"), "cdrom", cdrom_interface_get_device, nullptr, cdrom_interface_current, Editor::STORAGE},
@@ -1323,6 +1322,11 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     bar->addWidget(load);
     connect(load,&QPushButton::clicked,this,&SettingsExpansion::loadLayout);
 
+    auto *routingBar=new QPushButton(settingsIcon("routing"),tr("Routing"),this);
+    routingBar->setObjectName("expansionRouting");
+    bar->addWidget(routingBar);
+    connect(routingBar,&QPushButton::clicked,this,[this] { settings->openRouting(); });
+
     auto *options=new QPushButton(settingsIcon("settings"),tr("System"),this);
     auto *menu=new QMenu(options);
     auto link=[&](QString text,QString icon,int target) {
@@ -1393,11 +1397,14 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     openBoard->setObjectName("expansionOpenBoard");
     configure=new QPushButton(tr("Configure…"));
     configure->setObjectName("expansionConfigure");
+    routing=new QPushButton(settingsIcon("routing"),tr("Routing…"));
+    routing->setObjectName("expansionSlotRouting");
     assign=new QPushButton(tr("Add card…"));
     assign->setObjectName("expansionAssign");
     actions->addWidget(assign);
     actions->addWidget(openBoard);
     actions->addWidget(configure);
+    actions->addWidget(routing);
 #ifndef EXPANSION_BLOCK_DIAGRAM
     preview->toggleSocket=new QPushButton;
     preview->toggleSocket->setObjectName("expansionSocketView");
@@ -1436,6 +1443,9 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     connect(configure,&QPushButton::clicked,this,[this] {
         if (auto *button=configuration(currentRow())) button->click();
         refresh();
+    });
+    connect(routing,&QPushButton::clicked,this,[this] {
+        settings->openRouting(routing->property("routingTab").toInt());
     });
 }
 
@@ -1893,7 +1903,7 @@ void SettingsExpansion::selectRow(int row)
         noteValue->setText(active ? boardName() : preview->captions.value(CpuRow));
         description->setText(active ? upstreamDescription()
                                     : tr("Memory: %1").arg(preview->captions.value(MemoryRow)));
-        for (auto *button : {assign,configure,openBoard,preview->toggleSocket})
+        for (auto *button : {assign,configure,routing,openBoard,preview->toggleSocket})
             if (button) button->hide();
         return;
     }
@@ -1903,6 +1913,22 @@ void SettingsExpansion::selectRow(int row)
     if (preview->toggleSocket) preview->toggleSocket->hide();
     configure->setVisible(slot && !a.control.isEmpty() && !extender(a.control));
     configure->setEnabled(false);
+    int routingTab=-1;
+    if (slot && !a.control.isEmpty() && !extender(a.control)) {
+        if (a.control.startsWith("comboBoxVideo") || a.control.contains("Voodoo") || a.control.contains("PowerVR") ||
+            a.control.contains("8514") || a.control.contains("Xga") || a.control.contains("Da2"))
+            routingTab=0;
+        else if (a.control.startsWith("comboBoxSound"))
+            routingTab=1;
+        else if (a.control.contains("MPU401"))
+            routingTab=2;
+    } else if (!slot && row>=preview->blockStart()) {
+        const int targetPage=preview->blocks[row-preview->blockStart()].page;
+        if (targetPage==Settings::PAGE_DISPLAY) routingTab=0;
+        else if (targetPage==Settings::PAGE_SOUND) routingTab=1;
+    }
+    routing->setVisible(routingTab>=0);
+    routing->setProperty("routingTab",routingTab);
     openBoard->setVisible(extender(a.control));
     assign->setVisible(!slot || board().connectors[i].fixedCard.isEmpty());
     assign->setEnabled(!slot || (layoutError.isEmpty() && !occupiedBay(board().connectors[i])));

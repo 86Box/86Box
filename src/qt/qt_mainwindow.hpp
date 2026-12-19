@@ -23,6 +23,7 @@ struct monitor_t;
 
 class MediaMenu;
 class RendererStack;
+class VideoOutputRouter;
 class QActionGroup;
 
 namespace Ui {
@@ -44,6 +45,8 @@ public:
     void         showMessage(int flags, const QString &header, const QString &message, bool richText);
     QString      getTitle();
     void         blitToWidget(int x, int y, int w, int h, monitor_t *monitor);
+    void         setNonPrimaryMonitorsVisible(bool visible);
+    void         applyVideoOutputRoutes();
     QSize        getRenderWidgetSize();
     void         setSendKeyboardInput(bool enabled);
     void         reloadAllRenderers();
@@ -207,6 +210,7 @@ private:
     QString managerTarget;
     int managerRow = 0;
     Ui::MainWindow                *ui;
+    std::unique_ptr<VideoOutputRouter> videoOutput;
     std::unique_ptr<MachineStatus> status;
     std::shared_ptr<MediaMenu>     mm;
     QByteArray                    appliedVideoInputFfmpegPath;

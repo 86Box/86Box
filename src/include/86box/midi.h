@@ -50,6 +50,7 @@ typedef struct midi_in_handler_t {
     void (*msg)(void *priv, uint8_t *msg, uint32_t len);
     int (*sysex)(void *priv, uint8_t *buffer, uint32_t len, int abort);
     int (*remain)(void *priv);
+    uint32_t mask;
     struct midi_in_handler_t *priv;
     struct midi_in_handler_t *prev;
     struct midi_in_handler_t *next;
@@ -125,6 +126,10 @@ enum {
 extern int  midi_out_device_is_open(void);
 extern void midi_out_send_command(int cmd);
 
+extern void midi_in_mpu_handler(int set,
+                                void (*msg)(void *, uint8_t *, uint32_t),
+                                int (*sysex)(void *, uint8_t *, uint32_t, int),
+                                int (*remain)(void *), void *priv);
 extern void midi_in_handler(int set,
                             void (*msg)(void *priv, uint8_t *msg, uint32_t len),
                             int (*sysex)(void *priv, uint8_t *buffer, uint32_t len, int abort),

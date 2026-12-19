@@ -2,6 +2,9 @@
 #define QT_SETTINGSSOUND_HPP
 
 #include <QWidget>
+#include "qt_inputgraph.hpp"
+
+class QComboBox;
 
 #include <vector>
 
@@ -17,14 +20,27 @@ class SettingsSound : public QWidget {
     Q_OBJECT
 
 public:
+    InputGraph::Endpoints inputEndpoints(bool audio, bool configured = false) const;
     explicit SettingsSound(QWidget *parent = nullptr);
     ~SettingsSound();
 
     int  changed();
+    bool inputChanged() const;
 
     void restore();
     void save(int soft);
     int  soundCard(int i) const;
+    int  firstVacantSoundSlot() const;
+    bool midiInputSelected() const;
+    QVector<QPair<int, QString>> midiOutputChoices() const;
+    int midiOutput() const;
+    void selectMidiOutput(int device);
+    void configureMidiOutput(int device);
+    QVector<QPair<int, QString>> inputCardChoices(int slot, bool audio) const;
+    QString soundCardName(int slot) const;
+    bool selectSoundCard(int slot, int card);
+    bool canConfigureSoundCard(int slot) const;
+    void configureSoundCard(int slot);
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -46,8 +62,9 @@ private slots:
     void on_pushButtonFMRadio_clicked();
 
 private:
+    QComboBox *soundCardCombo(int slot) const;
     void updateSoundInputEnabled();
-    void populateAudioDevices();
+    void populateAudioDevices(int backend);
 
 private slots:
 
@@ -73,6 +90,7 @@ private:
 
     SettingsCompleter   *scMidiOut;
     SettingsCompleter   *scMidiIn;
+
 
     int soundCardCurrent[4];
     int mpu401Enabled;

@@ -33,8 +33,8 @@ extern "C" {
 #include <86box/video.h>
 }
 
-RendererCommon::RendererCommon(monitor_t *monitor)
-    : r_monitor(monitor)
+RendererCommon::RendererCommon(monitor_t *monitor, bool auxiliary)
+    : r_monitor(monitor), auxiliary(auxiliary)
 {
 }
 
@@ -136,6 +136,15 @@ RendererCommon::onResize(int width, int height)
     height = round(pixelRatio * height);
 
     output_size = QSize(width, height);
+
+    if (auxiliary) {
+        destination = QRect(QPoint(), source.size().scaled(output_size, Qt::KeepAspectRatio));
+        destination.moveCenter(QRect(QPoint(), output_size).center());
+        if (width > 0 && height > 0)
+            destinationF.setRect(double(destination.x()) / width, double(destination.y()) / height,
+                                 double(destination.width()) / width, double(destination.height()) / height);
+        return;
+    }
 
     const auto &monitor = *r_monitor;
     /* A window sized to the picture without HiDPI scaling can't always be made exactly
@@ -301,7 +310,7 @@ RendererCommon::osdLayoutScaleHint() const
 bool
 RendererCommon::eventDelegate(QEvent *event, bool &result)
 {
-    if (!(r_monitor->flags & VIDEO_MONITOR_INPUT))
+    if (auxiliary || !(r_monitor->flags & VIDEO_MONITOR_INPUT))
         return false;
 
     switch (event->type()) {

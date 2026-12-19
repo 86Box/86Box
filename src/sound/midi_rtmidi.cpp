@@ -147,10 +147,42 @@ rtmidi_out_get_dev_name(int num, char *s)
 void
 rtmidi_input_callback(UNUSED(double timeStamp), std::vector<unsigned char> *message, UNUSED(void *userData))
 {
+    if (message->empty())
+        return;
     if (message->front() == 0xF0)
         midi_in_sysex(message->data(), message->size());
     else
         midi_in_msg(message->data(), message->size());
+}
+
+static bool midi_preview_owns_port;
+
+void
+rtmidi_in_preview_start(void)
+{
+    try {
+        if (!midiin)
+            midiin = new RtMidiIn;
+        if (midiin->isPortOpen() || !midiin->getPortCount())
+            return;
+        const int port = config_get_int((char *) MIDI_INPUT_NAME, (char *) "midi_input", 0);
+        midiin->openPort((unsigned) port < midiin->getPortCount() ? port : 0);
+        midi_preview_owns_port = true;
+        midiin->setCallback(&rtmidi_input_callback);
+        midiin->ignoreTypes(false, false, false);
+    } catch (RtMidiError &error) {
+        pclog("Failed to monitor MIDI input: %s\n", error.getMessage().c_str());
+    }
+}
+
+void
+rtmidi_in_preview_stop(void)
+{
+    if (midi_preview_owns_port) {
+        midiin->cancelCallback();
+        midiin->closePort();
+        midi_preview_owns_port = false;
+    }
 }
 
 void *

@@ -30,8 +30,15 @@ PreferencesSound::PreferencesSound(QWidget *parent)
     connect(ui->comboBoxAudioOutputDevice, &QComboBox::currentTextChanged,
             ui->comboBoxAudioOutputDevice, &QComboBox::setToolTip);
 
-    populateAudioOutputDevices();
-    populateResamplers();
+    populatingBackend = true;
+    for (int i = 0; i < sound_backend_get_count(); i++) {
+        ui->comboBoxSoundBackend->addItem(QString::fromUtf8(sound_backend_get_name(i)), i);
+        if (i == sound_backend_current)
+            ui->comboBoxSoundBackend->setCurrentIndex(ui->comboBoxSoundBackend->count() - 1);
+    }
+    populatingBackend = false;
+    populateAudioOutputDevices(sound_backend_current);
+    populateResamplers(sound_backend_current);
 }
 
 PreferencesSound::~PreferencesSound()
@@ -42,10 +49,13 @@ PreferencesSound::~PreferencesSound()
 void
 PreferencesSound::save()
 {
-    const QString outDev    = ui->comboBoxAudioOutputDevice->currentData().toString();
-    const QString resampler = ui->comboBoxResampler->currentData().toString();
-    const bool    outMoved  = (outDev != QString(sound_output_device)) || (resampler != QString(sound_resampler));
+    const int      backend   = ui->comboBoxSoundBackend->currentData().toInt();
+    const QString  outDev    = ui->comboBoxAudioOutputDevice->currentData().toString();
+    const QString  resampler = ui->comboBoxResampler->currentData().toString();
+    const bool     outMoved  = (backend != sound_backend_current) || (outDev != QString(sound_output_device)) ||
+                               (resampler != QString(sound_resampler));
 
+    sound_backend_current = backend;
     qstrncpy(sound_output_device, outDev.toUtf8().constData(), sizeof(sound_output_device));
     qstrncpy(sound_resampler, resampler.toUtf8().constData(), sizeof(sound_resampler));
 
@@ -55,15 +65,16 @@ PreferencesSound::save()
 }
 
 void
-PreferencesSound::populateAudioOutputDevices()
+PreferencesSound::populateAudioOutputDevices(const int backend)
 {
-    const QString outName = QString(sound_output_device);
+    /* The selected device only means something to the backend it was selected for. */
+    const QString outName = (backend == sound_backend_current) ? QString(sound_output_device) : QString();
 
     ui->comboBoxAudioOutputDevice->clear();
     ui->comboBoxAudioOutputDevice->addItem(tr("System Default"), QString(""));
     int selected = 0;
 
-    const char *devList = sound_backend_get_output_devices();
+    const char *devList = sound_backend_get_output_devices_of(backend);
     if (devList != nullptr) {
         for (const char *dev = devList; *dev != '\0';) {
             const size_t devLen = strnlen(dev, 1024);
@@ -75,15 +86,20 @@ PreferencesSound::populateAudioOutputDevices()
         }
     }
 
+    if (!selected && !outName.isEmpty()) {
+        selected = ui->comboBoxAudioOutputDevice->count();
+        ui->comboBoxAudioOutputDevice->addItem(tr("%1 (not detected)").arg(outName), outName);
+    }
     ui->comboBoxAudioOutputDevice->setCurrentIndex(selected);
 }
 
 void
-PreferencesSound::populateResamplers()
+PreferencesSound::populateResamplers(const int backend)
 {
-    const QString resName  = QString(sound_resampler);
+    /* Like the device, the selected resampler belongs to its backend. */
+    const QString resName  = (backend == sound_backend_current) ? QString(sound_resampler) : QString();
     int           defIndex = -1;
-    const char   *list     = sound_backend_get_resamplers(&defIndex);
+    const char   *list     = sound_backend_get_resamplers_of(backend, &defIndex);
     QStringList   names;
 
     if (list != nullptr) {
@@ -124,4 +140,14 @@ PreferencesSound::populateResamplers()
 
     ui->comboBoxResampler->setCurrentIndex(selected);
     ui->comboBoxResampler->setEnabled(list != nullptr);
+}
+
+void
+PreferencesSound::on_comboBoxSoundBackend_currentIndexChanged(int index)
+{
+    if ((index < 0) || populatingBackend)
+        return;
+
+    populateAudioOutputDevices(ui->comboBoxSoundBackend->currentData().toInt());
+    populateResamplers(ui->comboBoxSoundBackend->currentData().toInt());
 }

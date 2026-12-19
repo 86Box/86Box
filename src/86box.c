@@ -1759,6 +1759,9 @@ pc_init_modules(void)
 
     video_init();
 
+    /* The drive audio workers can submit their first block immediately. */
+    sound_init();
+
     fdd_init();
     
     if (fdd_sounds_enabled) {
@@ -1768,8 +1771,6 @@ pc_init_modules(void)
     
     hdd_audio_load_profiles();
     hdd_audio_init();
-
-    sound_init();
 
     hdc_init();
 
@@ -2035,7 +2036,10 @@ pc_reset_hard_init(void)
     /* Initialize the actual machine and its basic modules. */
     machine_init();
 
-    capture_card_reset();
+    const bool capture_bus = machine_has_bus(machine, MACHINE_BUS_PCI) != 0;
+    /* Keep the original card in its former PCI registration order. */
+    if (capture_bus)
+        capture_card_add(0);
 
     /* Reset some basic devices. */
     shadowbios = 0;
@@ -2093,15 +2097,15 @@ pc_reset_hard_init(void)
 
     fdd_reset();
 
-    /* Reset HDD audio to pick up any profile changes */
-    hdd_audio_reset();
-
     /* Reset and reconfigure the SCSI layer. */
     scsi_card_init();
     usb_msd_hard_reset();
     usb_flash_hard_reset();
 
     scsi_disk_hard_reset();
+
+    /* SCSI applies the controller's actual drive preset during attachment. */
+    hdd_audio_reset();
 
     cdrom_hard_reset();
 
@@ -2169,10 +2173,17 @@ pc_reset_hard_init(void)
         IS_ARCH(machine, MACHINE_BUS_AGP) ||
         machine_has_flags(machine, MACHINE_PCI_INTERNAL) ||
         machine_has_flags(machine, MACHINE_AGP_INTERNAL)) {
+        /* Additional capture cards take slots after the other peripherals. */
+        if (capture_bus)
+            for (int i = 1; i < CAPTURE_CARD_MAX; ++i)
+                capture_card_add(i);
         pci_register_cards();
         /* The AGP slot shares the bus RST# signal. */
         device_reset_all(DEVICE_PCI | DEVICE_AGP);
     }
+
+    /* Build the routing graph once every graphics and capture card has registered. */
+    video_input_sync_active();
 
     /* Mark IDE shadow drives (slaves with a present master) as such in case
        the IDE controllers present are not some form of PCI. */
@@ -2267,6 +2278,10 @@ pc_close(UNUSED(thread_t *ptr))
     network_close();
 
     sound_cd_thread_end();
+
+    /* Close routed devices while the audio backend still owns its
+       process-wide resources. The atexit hook is a fallback. */
+    sound_output_close();
 
     cdrom_close();
 

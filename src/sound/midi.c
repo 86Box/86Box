@@ -26,6 +26,7 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/midi.h>
+#include <86box/input_routing.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/plat.h>
@@ -47,8 +48,9 @@
 #define MIDI_IN_SYSEX_STALL_POLLS ((uint32_t) (MIDI_SYSEX_TIMEOUT_MS * 1000.0 / MIDI_IN_POLL_US))
 
 typedef struct midi_in_queue_entry_t {
-    uint8_t *data;
+    uint8_t *heap;
     uint32_t len;
+    uint8_t  bytes[3];
 } midi_in_queue_entry_t;
 
 static midi_in_queue_entry_t midi_in_queue[MIDI_IN_QUEUE_SIZE];
@@ -329,8 +331,9 @@ midi_in_queue_clear(void)
     unsigned int tail = atomic_load_explicit(&midi_in_queue_tail, memory_order_acquire);
 
     for (; head != tail; head++) {
-        free(midi_in_queue[head % MIDI_IN_QUEUE_SIZE].data);
-        midi_in_queue[head % MIDI_IN_QUEUE_SIZE].data = NULL;
+        midi_in_queue_entry_t *entry = &midi_in_queue[head % MIDI_IN_QUEUE_SIZE];
+        if (entry->len > sizeof(entry->bytes))
+            free(entry->heap);
     }
     atomic_store_explicit(&midi_in_queue_head, head, memory_order_release);
     midi_in_sysex_active = 0;
@@ -652,8 +655,8 @@ midi_clear_buffer(void)
     midi_out->midi_cmd_len = 0;
 }
 
-void
-midi_in_handler(int set,
+static void
+midi_in_handler_port(const char *port, int set,
                 void (*msg)(void *priv, uint8_t *msg, uint32_t len),
                 int (*sysex)(void *priv, uint8_t *buffer, uint32_t len, int abort),
                 int (*remain)(void *priv),
@@ -671,6 +674,28 @@ midi_in_handler(int set,
             fatal("First MIDI IN handler present with no last MIDI IN handler\n");
 
         temp = (midi_in_handler_t *) calloc(1, sizeof(midi_in_handler_t));
+        if (!temp)
+            return;
+        char key[INPUT_ROUTE_KEY_SIZE];
+        input_route_owner_key(key, sizeof(key), port);
+        temp->mask = input_route_midi(key);
+        /* Some cards use receive_input to gate their sole MPU or the MIDI
+           block inside an attached compatibility device. */
+        const device_context_t *owner = device_context_get_owner();
+        if (!temp->mask && !strcmp(port, "/mpu") && owner->dev && owner->dev->config) {
+            bool direct = false;
+            bool separate_mpu = false;
+            for (const device_config_t *cfg = owner->dev->config; cfg->type != CONFIG_END; ++cfg) {
+                if (!cfg->name)
+                    continue;
+                direct |= !strcmp(cfg->name, "receive_input");
+                separate_mpu |= !strcmp(cfg->name, "receive_input401");
+            }
+            if (direct && !separate_mpu) {
+                input_route_owner_key(key, sizeof(key), "/midi");
+                temp->mask = input_route_midi(key);
+            }
+        }
         temp->msg    = msg;
         temp->sysex  = sysex;
         temp->remain = remain;
@@ -710,6 +735,22 @@ midi_in_handler(int set,
 }
 
 void
+midi_in_handler(int set, void (*msg)(void *, uint8_t *, uint32_t),
+                int (*sysex)(void *, uint8_t *, uint32_t, int),
+                int (*remain)(void *), void *priv)
+{
+    midi_in_handler_port("/midi", set, msg, sysex, remain, priv);
+}
+
+void
+midi_in_mpu_handler(int set, void (*msg)(void *, uint8_t *, uint32_t),
+                    int (*sysex)(void *, uint8_t *, uint32_t, int),
+                    int (*remain)(void *), void *priv)
+{
+    midi_in_handler_port("/mpu", set, msg, sysex, remain, priv);
+}
+
+void
 midi_in_handlers_clear(void)
 {
     midi_in_handler_t *temp = mih_first;
@@ -735,29 +776,38 @@ midi_in_handlers_clear(void)
 static void
 midi_in_queue_add(uint8_t *data, uint32_t len)
 {
-    uint32_t     start_time = plat_get_ticks();
     unsigned int tail;
 
     if ((data == NULL) || (len == 0))
         return;
 
+    if (input_route_monitor_midi_message(data[0]))
+        return;
     tail = atomic_load_explicit(&midi_in_queue_tail, memory_order_relaxed);
 
     /* Wait for the emulation thread to make room, giving up after a while
        so a paused or stuck guest cannot hang the host MIDI API's thread.
        Acquire pairs with the release in midi_in_poll(), so the consumer is
        done with the entry before it is reused. */
-    while ((tail - atomic_load_explicit(&midi_in_queue_head, memory_order_acquire)) >= MIDI_IN_QUEUE_SIZE) {
-        if ((plat_get_ticks() - start_time) > MIDI_SYSEX_TIMEOUT_MS)
-            return;
-
-        plat_delay_ms(1); /* msec */
+    if ((tail - atomic_load_explicit(&midi_in_queue_head, memory_order_acquire)) >= MIDI_IN_QUEUE_SIZE) {
+        const uint32_t start_time = plat_get_ticks();
+        do {
+            if ((plat_get_ticks() - start_time) > MIDI_SYSEX_TIMEOUT_MS)
+                return;
+            plat_delay_ms(1); /* msec */
+        } while ((tail - atomic_load_explicit(&midi_in_queue_head, memory_order_acquire)) >= MIDI_IN_QUEUE_SIZE);
     }
 
     midi_in_queue_entry_t *entry = &midi_in_queue[tail % MIDI_IN_QUEUE_SIZE];
 
-    entry->data = (uint8_t *) malloc(len);
-    memcpy(entry->data, data, len);
+    uint8_t *storage = entry->bytes;
+    if (len > sizeof(entry->bytes)) {
+        storage = malloc(len);
+        if (!storage)
+            return;
+        entry->heap = storage;
+    }
+    memcpy(storage, data, len);
     entry->len = len;
 
     /* Release publishes the entry's contents together with the new tail. */
@@ -771,10 +821,10 @@ midi_in_msg(uint8_t *msg, uint32_t len)
 }
 
 static int
-midi_in_handlers_have_room(uint32_t len)
+midi_in_handlers_have_room(uint32_t channel, uint32_t len)
 {
     for (midi_in_handler_t *temp = mih_first; temp != NULL; temp = temp->next) {
-        if (temp->msg && temp->remain && (temp->remain(temp->priv) < (len + 1)))
+        if ((temp->mask & channel) && temp->msg && temp->remain && (temp->remain(temp->priv) < (len + 1)))
             return 0;
     }
 
@@ -782,10 +832,10 @@ midi_in_handlers_have_room(uint32_t len)
 }
 
 static void
-midi_in_deliver_msg(uint8_t *msg, uint32_t len)
+midi_in_deliver_msg(uint8_t *msg, uint32_t len, uint32_t channel)
 {
     for (midi_in_handler_t *temp = mih_first; temp != NULL; temp = temp->next) {
-        if (temp->msg)
+        if ((temp->mask & channel) && temp->msg)
             temp->msg(temp->priv, msg, len);
     }
 }
@@ -795,7 +845,7 @@ midi_start_sysex(uint8_t *buffer, uint32_t len)
 {
     for (midi_in_handler_t *temp = mih_first; temp != NULL; temp = temp->next) {
         temp->buf = buffer;
-        temp->len = len;
+        temp->len = (temp->mask & 0x10000) ? len : 0;
     }
 }
 
@@ -882,14 +932,17 @@ midi_in_poll(UNUSED(void *priv))
        contents are visible before it is read. */
     if (head != atomic_load_explicit(&midi_in_queue_tail, memory_order_acquire)) {
         midi_in_queue_entry_t *entry = &midi_in_queue[head % MIDI_IN_QUEUE_SIZE];
+        const bool allocated = entry->len > sizeof(entry->bytes);
+        uint8_t *data = allocated ? entry->heap : entry->bytes;
 
-        if (entry->data[0] == 0xf0) {
-            if (!midi_in_deliver_sysex(entry->data, entry->len))
+        if (data[0] == 0xf0) {
+            if (!midi_in_deliver_sysex(data, entry->len))
                 goto next;
         } else {
-            if (!midi_in_handlers_have_room(entry->len))
+            const uint32_t channel = input_route_midi_status_mask(data[0]);
+            if (!midi_in_handlers_have_room(channel, entry->len))
                 goto next;
-            midi_in_deliver_msg(entry->data, entry->len);
+            midi_in_deliver_msg(data, entry->len, channel);
             /* Hold the next message back for as long as this one takes on
                the wire. The host MIDI API hands over a chord or a burst all
                at once, and handing it to the device as fast as it arrives
@@ -901,8 +954,8 @@ midi_in_poll(UNUSED(void *priv))
             bytes = entry->len;
         }
 
-        free(entry->data);
-        entry->data = NULL;
+        if (allocated)
+            free(data);
         atomic_store_explicit(&midi_in_queue_head, head + 1, memory_order_release);
     }
 

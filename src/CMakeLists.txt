@@ -30,6 +30,7 @@ add_executable(86Box
     debugger.c
     debugger_register.c
     config.c
+    input_routing.c
     timer.c
     io.c
     acpi.c

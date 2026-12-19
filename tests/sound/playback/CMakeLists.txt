@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(sound_backend_tests C)
+    enable_testing()
+endif()
+
+add_executable(sound_backend_tests backend_test.c capture_test.c ../../../src/sound/snd_backend.c)
+target_include_directories(sound_backend_tests PRIVATE ../../../src/include)
+target_compile_definitions(sound_backend_tests PRIVATE SND_BACKEND_OPENAL SND_BACKEND_XAUDIO2)
+target_compile_features(sound_backend_tests PRIVATE c_std_11)
+add_test(NAME sound_backend COMMAND sound_backend_tests)
+set_tests_properties(sound_backend PROPERTIES TIMEOUT 5)

@@ -2,6 +2,8 @@
 #include "../../src/sound/midi.c"
 
 static unsigned checks, failures;
+static unsigned clock_reads;
+static unsigned route_instance;
 #define CHECK(expr)                                                    \
     do {                                                               \
         checks++;                                                      \
@@ -12,8 +14,7 @@ static unsigned checks, failures;
     } while (0)
 
 typedef struct {
-    unsigned messages, sysex;
-    int in_sysex;
+    unsigned messages, sysex, sysex_bytes;
 } receiver_t;
 
 void
@@ -22,7 +23,6 @@ fatal(const char *fmt, ...)
     (void) fmt;
     abort();
 }
-const device_t opl4_midi_device = { 0 };
 uint64_t tsc, TIMER_USEC = 1ULL << 32;
 void (pclog)(const char *fmt, ...) { (void) fmt; }
 void timer_add(UNUSED(pc_timer_t *t), UNUSED(void (*cb)(void *)), UNUSED(void *priv), UNUSED(int start)) { abort(); }
@@ -31,6 +31,7 @@ void timer_enable(pc_timer_t *t) { t->flags |= TIMER_ENABLED; }
 void timer_on_auto(UNUSED(pc_timer_t *t), UNUSED(double period)) { abort(); }
 void timer_stop(UNUSED(pc_timer_t *t)) { abort(); }
 const device_t device_none = { .name = "None", .internal_name = "none" };
+const device_t opl4_midi_device = { .name = "OPL4", .internal_name = "opl4" };
 int
 device_available(const device_t *dev)
 {
@@ -68,7 +69,42 @@ sound_output_init(void)
 uint32_t
 plat_get_ticks(void)
 {
+    clock_reads++;
     return 0;
+}
+
+void
+input_route_owner_key(char *key, size_t size, const char *port)
+{
+    snprintf(key, size, "card@%u%s", route_instance, port);
+}
+
+uint32_t
+input_route_midi(const char *key)
+{
+    if (!strncmp(key, "card@0", 6))
+        return 0x1ffff;
+    if (!strcmp(key, "card@1/midi"))
+        return 1u << 0;
+    if (!strcmp(key, "card@1/mpu"))
+        return 1u << 9;
+    if (!strcmp(key, "card@2/mpu"))
+        return (1u << 0) | 0x10000;
+    return 0;
+}
+
+bool
+input_route_monitor_midi_message(uint8_t status)
+{
+    (void) status;
+    return false;
+}
+
+const device_context_t *
+device_context_get_owner(void)
+{
+    static const device_context_t owner;
+    return &owner;
 }
 void
 plat_delay_ms(uint32_t delay)
@@ -104,10 +140,10 @@ static int
 receive_sysex(void *priv, uint8_t *msg, uint32_t len, int abort)
 {
     receiver_t *r = priv;
-    CHECK(!abort && len == 1 && msg && msg[0] == (r->in_sysex ? 0xf7 : 0xf0));
-    if (r->in_sysex)
+    const uint8_t expected = (r->sysex_bytes++ & 1u) ? 0xf7 : 0xf0;
+    CHECK(!abort && len == 1 && msg[0] == expected);
+    if (expected == 0xf7)
         r->sysex++;
-    r->in_sysex = !r->in_sysex;
     return 0;
 }
 static int
@@ -131,11 +167,80 @@ dispatch(void)
     uint8_t message[] = { 0x90, 60, 100 }, sysex[] = { 0xf0, 0xf7 };
     midi_in_msg(message, sizeof(message));
     midi_in_sysex(sysex, sizeof(sysex));
-    /* A short message takes one poll, SysEx takes one poll per byte. */
-    midi_in_poll(NULL);
-    for (size_t i = 0; i < sizeof(sysex); i++)
+    for (unsigned i = 0; i < 3; ++i)
         midi_in_poll(NULL);
 }
+
+static int
+receive_long_sysex(void *priv, uint8_t *msg, uint32_t len, int abort)
+{
+    static const uint8_t expected[] = { 0xf0, 1, 2, 3, 0xf7 };
+    unsigned *bytes = priv;
+    CHECK(!abort && len == 1 && msg[0] == expected[*bytes % sizeof(expected)]);
+    ++*bytes;
+    return 0;
+}
+
+static void
+check_queue_wrap(void)
+{
+    unsigned bytes = 0;
+    midi_in_handler(1, NULL, receive_long_sysex, NULL, &bytes);
+    for (unsigned i = 0; i < MIDI_IN_QUEUE_SIZE + 1; ++i) {
+        uint8_t packet[] = { 0xf0, 1, 2, 3, 0xf7 };
+        midi_in_sysex(packet, sizeof(packet));
+        packet[1] = 0;
+        for (size_t j = 0; j < sizeof(packet); ++j)
+            midi_in_poll(NULL);
+    }
+    CHECK(bytes == (MIDI_IN_QUEUE_SIZE + 1) * 5);
+    CHECK(atomic_load(&midi_in_queue_head) == atomic_load(&midi_in_queue_tail));
+    CHECK(clock_reads == 0);
+    midi_in_handlers_clear();
+}
+
+static void
+record_channels(void *priv, uint8_t *msg, uint32_t len)
+{
+    unsigned *channels = priv;
+    CHECK(len == 3 && (msg[0] & 0xf0) == 0x90 && msg[1] == 60);
+    *channels |= 1u << (msg[0] & 0xf);
+}
+
+static void
+check_independent_card_routes(void)
+{
+    unsigned first_midi = 0, first_mpu = 0, second_midi = 0, second_mpu = 0;
+    route_instance = 1;
+    midi_in_handler(1, record_channels, NULL, NULL, &first_midi);
+    midi_in_mpu_handler(1, record_channels, NULL, NULL, &first_mpu);
+    route_instance = 2;
+    midi_in_handler(1, record_channels, NULL, NULL, &second_midi);
+    midi_in_mpu_handler(1, record_channels, NULL, NULL, &second_mpu);
+
+    uint8_t channel_messages[][3] = { { 0x90, 60, 100 }, { 0x99, 60, 100 }, { 0x92, 60, 100 } };
+    for (unsigned i = 0; i < sizeof(channel_messages) / sizeof(*channel_messages); ++i) {
+        midi_in_msg(channel_messages[i], sizeof(channel_messages[i]));
+        midi_in_poll(NULL);
+    }
+    CHECK(first_midi == (1u << 0));
+    CHECK(first_mpu == (1u << 9));
+    CHECK(second_midi == 0);
+    CHECK(second_mpu == (1u << 0));
+
+    receiver_t allowed = { 0 }, blocked = { 0 };
+    midi_in_mpu_handler(1, NULL, receive_sysex, NULL, &allowed);
+    route_instance = 1;
+    midi_in_mpu_handler(1, NULL, receive_sysex, NULL, &blocked);
+    uint8_t sysex[] = { 0xf0, 0xf7 };
+    midi_in_sysex(sysex, sizeof(sysex));
+    midi_in_poll(NULL);
+    midi_in_poll(NULL);
+    CHECK(allowed.sysex == 1 && blocked.sysex_bytes == 0);
+    midi_in_handlers_clear();
+    route_instance = 0;
+}
+
 static void
 check_chain(receiver_t **expected, unsigned count)
 {
@@ -201,6 +306,8 @@ main(void)
     check_chain(NULL, 0);
     dispatch();
     CHECK(b.messages == 2 && c.messages == 2);
+    check_queue_wrap();
+    check_independent_card_routes();
     printf("MIDI handlers: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

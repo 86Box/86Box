@@ -30,6 +30,7 @@ extern "C" {
 #endif
 #include <86box/ini.h>
 #include <86box/config.h>
+#include <86box/input_routing.h>
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
 #include <86box/snd_opl.h>
@@ -137,7 +138,7 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxCMS->setCurrentIndex(selectedRow);
     }
 
-    populateAudioDevices();
+    populateAudioDevices(sound_backend_current);
 
     {
         auto *modelInRate      = ui->comboBoxAudioInputRate->model();
@@ -172,9 +173,11 @@ SettingsSound::SettingsSound(QWidget *parent)
 }
 
 void
-SettingsSound::populateAudioDevices()
+SettingsSound::populateAudioDevices(const int backend)
 {
-    const QString inName = QString(sound_input_dev_name);
+    /* The selected devices only mean something to the backend they were selected for. */
+    const bool    current = (backend == sound_backend_current);
+    const QString inName  = current ? QString(sound_input_dev_name) : QString();
 
     {
         // Audio Input Device
@@ -189,7 +192,7 @@ SettingsSound::populateAudioDevices()
 
         bool inputDevMatched = (inName.isEmpty());
 
-        const char *inDevList = sound_backend_get_input_devices();
+        const char *inDevList = sound_backend_get_input_devices_of(backend);
         if (inDevList != nullptr) {
             const char *dev = inDevList;
             while (*dev != '\0') {
@@ -247,9 +250,7 @@ SettingsSound::changed()
     has_changed  |= (mpu401_standalone_enable   != (ui->checkBoxMPU401->isChecked() ? 1 : 0));
     has_changed  |= mpu401_cfg_changed;
 
-    soft_changed |= (sound_input_enabled         != (ui->checkBoxSoundInput->isChecked() ? 1 : 0));
-    soft_changed |= (QString(sound_input_dev_name) != ui->comboBoxAudioInputDevice->currentData().toString());
-    soft_changed |= (sb_input_rate != ui->comboBoxAudioInputRate->currentData().toInt());
+    soft_changed |= inputChanged();
 
     soft_changed |= fmRadioStationsChanged();
 
@@ -267,12 +268,195 @@ SettingsSound::restore()
 {
 }
 
+QComboBox *
+SettingsSound::soundCardCombo(int slot) const
+{
+    return findChild<QComboBox *>(QString("comboBoxSoundCard%1").arg(slot + 1));
+}
+
 int
 SettingsSound::soundCard(int i) const
 {
-    const QComboBox *cbox = findChild<QComboBox *>(QString("comboBoxSoundCard%1").arg(i + 1));
+    const auto *combo = soundCardCombo(i);
+    return combo ? combo->currentData().toInt() : SOUND_NONE;
+}
 
-    return cbox ? cbox->currentData().toInt() : 0;
+int
+SettingsSound::firstVacantSoundSlot() const
+{
+    for (int slot = 0; slot < SOUND_CARD_MAX; ++slot)
+        if (soundCard(slot) == SOUND_NONE)
+            return slot;
+    return -1;
+}
+
+bool
+SettingsSound::midiInputSelected() const
+{
+    return midiInCurrent > 0;
+}
+
+QVector<QPair<int, QString>>
+SettingsSound::midiOutputChoices() const
+{
+    QVector<QPair<int, QString>> choices;
+    const auto *combo = ui->comboBoxMidiOut;
+    for (int row = 0; row < combo->count(); ++row) {
+        const auto device = combo->itemData(row);
+        if (device.isValid())
+            choices.append({ device.toInt(), combo->itemText(row) });
+    }
+    return choices;
+}
+
+int
+SettingsSound::midiOutput() const
+{
+    return ui->comboBoxMidiOut->currentData().toInt();
+}
+
+void
+SettingsSound::selectMidiOutput(int device)
+{
+    const int row = ui->comboBoxMidiOut->findData(device);
+    if (row >= 0)
+        ui->comboBoxMidiOut->setCurrentIndex(row);
+}
+
+void
+SettingsSound::configureMidiOutput(int device)
+{
+    midi_output_device_cfg_changed |= DeviceConfig::ConfigureDevice(midi_out_device_getdevice(device));
+}
+
+QVector<QPair<int, QString>>
+SettingsSound::inputCardChoices(int slot, bool audio) const
+{
+    QVector<QPair<int, QString>> options;
+    const auto *combo = soundCardCombo(slot);
+    if (!combo)
+        return options;
+    for (int row = 0; row < combo->count(); ++row) {
+        const int card = combo->itemData(row).toInt();
+        const auto *dev = card == SOUND_INTERNAL ? machine_get_snd_device(machineId) : sound_card_getdevice(card);
+        if (dev && card != SOUND_NONE && (!audio || (dev->flags & DEVICE_AUDIO_IN)))
+            options.append({ card, card == SOUND_INTERNAL ? combo->itemText(row) :
+                                                            DeviceConfig::DeviceName(dev, dev->internal_name, 0) });
+    }
+    return options;
+}
+
+QString
+SettingsSound::soundCardName(int slot) const
+{
+    const int card = soundCard(slot);
+    const auto *dev = card == SOUND_INTERNAL ? machine_get_snd_device(machineId) : sound_card_getdevice(card);
+    return card != SOUND_NONE && dev ? DeviceConfig::DeviceName(dev, dev->internal_name, 0) : QString();
+}
+
+bool
+SettingsSound::selectSoundCard(int slot, int card)
+{
+    auto *combo = soundCardCombo(slot);
+    if (!combo)
+        return false;
+    const int index = combo->findData(card);
+    if (index < 0)
+        return false;
+    combo->setCurrentIndex(index);
+    return true;
+}
+
+bool
+SettingsSound::canConfigureSoundCard(int slot) const
+{
+    const int card = soundCard(slot);
+    return card == SOUND_INTERNAL ? device_has_config(machine_get_snd_device(machineId)) : sound_card_has_config(card);
+}
+
+void
+SettingsSound::configureSoundCard(int slot)
+{
+    const int card = soundCard(slot);
+    if (card == SOUND_INTERNAL)
+        sound_card_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(machine_get_snd_device(machineId));
+    else if (card != SOUND_NONE)
+        sound_card_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(sound_card_getdevice(card), slot + 1);
+}
+
+InputGraph::Endpoints
+SettingsSound::inputEndpoints(bool audio, bool configured) const
+{
+    InputGraph::Endpoints endpoints;
+    auto add = [&](const device_t *dev, int instance, const QString &label, int slot) {
+        if (!dev)
+            return;
+        const bool standalone = slot < 0;
+        auto port = [&](const char *suffix, const QString &portName, int enabled) {
+            char key[INPUT_ROUTE_KEY_SIZE];
+            input_route_key(key, sizeof(key), dev, instance, suffix);
+            endpoints.append({ QString::fromUtf8(key), portName.isEmpty() ? label :
+                                tr("%1 (%2)").arg(label, portName), enabled, -1, slot });
+        };
+        if (audio) {
+            if (dev->flags & DEVICE_AUDIO_IN)
+                port("", {}, 1);
+            return;
+        }
+
+        device_context_t context;
+        device_set_context(&context, dev, instance);
+        bool hasOption = false;
+        for (const auto *option = dev->config; option && option->type != CONFIG_END; ++option) {
+            if (!option->name)
+                continue;
+            const bool mpu = !strcmp(option->name, "receive_input401");
+            if (!mpu && strcmp(option->name, "receive_input"))
+                continue;
+            hasOption = true;
+            const int enabled = config_get_int(context.name, option->name, option->default_int);
+            port(mpu || standalone ? "/mpu" : "/midi",
+                 standalone ? QString() : (mpu ? tr("MPU-401") : tr("MIDI")), enabled);
+        }
+        if (dev == &ps1snd_device) {
+            port("/midi", tr("MIDI"), 1);
+            return;
+        }
+        if (!hasOption) {
+            const auto key = QString::fromLatin1(dev->internal_name);
+            if (key == QStringLiteral("jazz16") || key == QStringLiteral("sb_awe64d") ||
+                key == QStringLiteral("sbpromcv") || key.startsWith(QStringLiteral("sb16_compat")))
+                port("/mpu", tr("MPU-401"), 1);
+        }
+    };
+
+    const int selectedMachine = configured ? machine : machineId;
+    for (int i = 0; i < SOUND_CARD_MAX; ++i) {
+        const int id = configured ? sound_card_current[i] : soundCard(i);
+        if (id <= 0)
+            continue;
+        const bool internal = id == SOUND_INTERNAL;
+        const auto *dev = internal ? machine_get_snd_device(selectedMachine) : sound_card_getdevice(id);
+        if (dev)
+            add(dev, internal ? 0 : i + 1,
+                tr("%1 [%2]").arg(DeviceConfig::DeviceName(dev, dev->internal_name, 0)).arg(i + 1), i);
+    }
+    const bool standalone = configured ? mpu401_standalone_enable :
+                            ui->checkBoxMPU401->isChecked() && ui->checkBoxMPU401->isEnabled();
+    if (!audio && standalone) {
+        const auto *dev = machine_has_bus(selectedMachine, MACHINE_PC98) ? &mpu401_pc98_device :
+                          machine_has_bus(selectedMachine, MACHINE_BUS_MCA) ? &mpu401_mca_device : &mpu401_device;
+        add(dev, 0, DeviceConfig::DeviceName(dev, dev->internal_name, 0), -1);
+    }
+    return endpoints;
+}
+
+bool
+SettingsSound::inputChanged() const
+{
+    return QString::fromUtf8(sound_input_dev_name) != ui->comboBoxAudioInputDevice->currentData().toString()
+        || sound_input_enabled != (ui->checkBoxSoundInput->isChecked() ? 1 : 0)
+        || sb_input_rate != ui->comboBoxAudioInputRate->currentData().toInt();
 }
 
 void
@@ -281,11 +465,6 @@ SettingsSound::save(int soft)
     midi_output_device_current = ui->comboBoxMidiOut->currentData().toInt();
 
     midi_input_device_current = ui->comboBoxMidiIn->currentData().toInt();
-
-    const bool inputMoved  = (QString(sound_input_dev_name)
-                              != ui->comboBoxAudioInputDevice->currentData().toString())
-                          || (sound_input_enabled != (ui->checkBoxSoundInput->isChecked() ? 1 : 0))
-                          || (sb_input_rate != ui->comboBoxAudioInputRate->currentData().toInt());
 
     sound_input_enabled = ui->checkBoxSoundInput->isChecked() ? 1 : 0;
 
@@ -304,11 +483,8 @@ SettingsSound::save(int soft)
         fm_radio_apply();
     }
 
-    if (soft) {
-        if (inputMoved)
-            sound_reopen_input();
+    if (soft)
         return;
-    }
 
     for (uint8_t i = 0; i < SOUND_CARD_MAX; ++i) {
         QComboBox *cbox       = findChild<QComboBox *>(QString("comboBoxSoundCard%1").arg(i + 1));
@@ -518,15 +694,7 @@ SettingsSound::on_comboBoxSoundCard1_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureSoundCard1_clicked()
 {
-    int   sndCard = ui->comboBoxSoundCard1->currentData().toInt();
-    auto *device  = sound_card_getdevice(sndCard);
-
-    if (sndCard == SOUND_INTERNAL) {
-        device = machine_get_snd_device(machineId);
-        sound_card_cfg_changed[0] |= DeviceConfig::ConfigureDevice(device);
-    } else
-        sound_card_cfg_changed[0] |= DeviceConfig::ConfigureDevice(device, 1);
-
+    configureSoundCard(0);
 }
 
 void
@@ -546,9 +714,7 @@ SettingsSound::on_comboBoxSoundCard2_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureSoundCard2_clicked()
 {
-    int             sndCard = ui->comboBoxSoundCard2->currentData().toInt();
-    const device_t *device  = sound_card_getdevice(sndCard);
-    sound_card_cfg_changed[1] |= DeviceConfig::ConfigureDevice(device, 2);
+    configureSoundCard(1);
 }
 
 void
@@ -568,10 +734,7 @@ SettingsSound::on_comboBoxSoundCard3_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureSoundCard3_clicked()
 {
-    int             sndCard = ui->comboBoxSoundCard3->currentData().toInt();
-    const device_t *device  = sound_card_getdevice(sndCard);
-
-    sound_card_cfg_changed[2] |= DeviceConfig::ConfigureDevice(device, 3);
+    configureSoundCard(2);
 }
 
 void
@@ -591,10 +754,7 @@ SettingsSound::on_comboBoxSoundCard4_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureSoundCard4_clicked()
 {
-    int             sndCard = ui->comboBoxSoundCard4->currentData().toInt();
-    const device_t *device  = sound_card_getdevice(sndCard);
-
-    sound_card_cfg_changed[3] |= DeviceConfig::ConfigureDevice(device, 4);
+    configureSoundCard(3);
 }
 
 void
@@ -621,7 +781,7 @@ SettingsSound::on_comboBoxMidiOut_currentIndexChanged(int index)
 void
 SettingsSound::on_pushButtonConfigureMidiOut_clicked()
 {
-    midi_output_device_cfg_changed |= DeviceConfig::ConfigureDevice(midi_out_device_getdevice(ui->comboBoxMidiOut->currentData().toInt()));
+    configureMidiOutput(midiOutput());
 }
 
 void

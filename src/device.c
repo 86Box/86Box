@@ -49,6 +49,7 @@
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/device.h>
+#include <86box/input_routing.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/plat.h>
@@ -69,6 +70,7 @@ static device_state_t   device_state[DEVICE_MAX];
 static void            *device_priv[DEVICE_MAX];
 static device_context_t device_current;
 static device_context_t device_prev;
+static const device_context_t *device_owner;
 static void            *device_common_priv;
 
 #ifdef ENABLE_DEVICE_LOG
@@ -444,12 +446,20 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
         fatal("Attempting to add dummy device of type: %s\n", dev->name);
 
     if (p == NULL) {
-        memcpy(&device_prev, &device_current, sizeof(device_context_t));
+        const device_context_t previous = device_current;
+        const device_context_t *previous_owner = device_owner;
+        device_context_t owner;
         device_set_context(&device_current, dev, inst);
+        if (!device_owner) {
+            owner = device_current;
+            device_owner = &owner;
+        }
 
         if (dev->init != NULL) {
             /* Give it our temporary device in case we have dynamically changed info->local. */
             priv = dev->init(init_dev);
+            device_current = previous;
+            device_owner = previous_owner;
 
             if (priv == NULL) {
 #ifdef ENABLE_DEVICE_LOG
@@ -478,7 +488,8 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
             device_log("DEVICE: device init successful\n");
 #endif
 
-        memcpy(&device_current, &device_prev, sizeof(device_context_t));
+        device_current = previous;
+        device_owner = previous_owner;
         device_priv[c] = priv;
     } else
         device_priv[c] = p;
@@ -1121,6 +1132,20 @@ device_migrate_config_bios(const void *priv, const char *name)
 int
 device_get_config_int(const char *str)
 {
+    if (device_owner && input_route_map_active(INPUT_ROUTE_MIDI) &&
+        (!strcmp(str, "receive_input") || !strcmp(str, "receive_input401"))) {
+        char key[INPUT_ROUTE_KEY_SIZE];
+        const bool mpu = !strcmp(str, "receive_input401");
+        input_route_owner_key(key, sizeof(key), mpu ? "/mpu" : "/midi");
+        if (input_route_midi(key))
+            return 1;
+        if (!mpu && device_owner->dev && device_owner->dev->internal_name &&
+            !strncmp(device_owner->dev->internal_name, "mpu401", 6)) {
+            input_route_owner_key(key, sizeof(key), "/mpu");
+            return input_route_midi(key) != 0;
+        }
+        return 0;
+    }
     if (device_current.dev != NULL) {
         const device_config_t *cfg = device_current.dev->config;
 
@@ -1433,3 +1458,9 @@ const device_t device_external = {
     .force_redraw  = NULL,
     .config        = NULL
 };
+
+const device_context_t *
+device_context_get_owner(void)
+{
+    return device_owner ? device_owner : &device_current;
+}

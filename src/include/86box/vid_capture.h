@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          The video capture card a machine can have fitted (Settings > Display): one per machine, PCI.
+ *          PCI video capture boards installed from Settings > Routing.
  *
  *          Copyright 2026 Xeon3D.
  */
@@ -17,16 +17,28 @@
 extern "C" {
 #endif
 
-#define CAPTURE_CARD_NONE 0
+enum {
+    CAPTURE_CARD_NONE = 0,
+    CAPTURE_CARD_BT848,  /* Brooktree Bt848 */
+    CAPTURE_CARD_BT848A, /* Brooktree Bt848A */
+    CAPTURE_CARD_BT849A, /* Brooktree Bt849A */
+    CAPTURE_CARD_CX878A, /* Conexant Fusion 878A */
+    CAPTURE_CARD_COUNT
+};
 
-extern int capture_card_type; /* (C) the fitted video capture card */
+/* The PCI bus caps device descriptors at 32. The machine also needs
+   room for its other PCI devices. */
+#define CAPTURE_CARD_MAX 32
 
-extern void        capture_card_reset(void);
+extern int capture_cards[CAPTURE_CARD_MAX];
+
+extern void        capture_card_add(int slot);
 extern const char *capture_card_get_internal_name(int card);
 extern int         capture_card_get_from_internal_name(const char *str);
-#ifdef EMU_DEVICE_H
-extern const device_t *capture_card_get_device(int card);
+struct _device_;
+extern const struct _device_ *capture_card_get_device(int card);
 
+#ifdef EMU_DEVICE_H
 extern const device_t bt848_device;
 extern const device_t bt848a_device;
 extern const device_t bt849a_device;

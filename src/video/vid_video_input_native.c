@@ -210,18 +210,9 @@ native_has_signal(void *ctx)
 }
 
 static bool
-native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
+native_frame(native_source_t *source, uint64_t sequence, video_input_frame_t *out, void **ref)
 {
-    native_source_t *source = ctx;
     const size_t size = NATIVE_WIDTH * source->height * 2u;
-
-    if (!source->started || now < source->last_us) {
-        source->start_us = now;
-        source->started  = true;
-    }
-    source->last_us = now;
-    const uint64_t elapsed = now - source->start_us;
-    const uint64_t sequence = source->is_50hz ? elapsed / 40000u : elapsed * 3u / 100100u;
     const uint8_t *pixels;
 
     if (source->raw) {
@@ -236,7 +227,7 @@ native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
             pattern->refs     = 1;
             pattern->sequence = sequence;
             draw_bars(source, pattern->pixels, sequence);
-            native_release(ctx, source->pattern);
+            native_release(source, source->pattern);
             source->pattern = pattern;
         }
         pattern->refs++;
@@ -256,6 +247,26 @@ native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
     return true;
 }
 
+static bool
+native_peek(void *ctx, video_input_frame_t *out, void **ref)
+{
+    native_source_t *source = ctx;
+    const uint64_t elapsed = source->last_us - source->start_us;
+    return native_frame(source, source->is_50hz ? elapsed / 40000u : elapsed * 3u / 100100u, out, ref);
+}
+
+static bool
+native_acquire(void *ctx, uint64_t now, video_input_frame_t *out, void **ref)
+{
+    native_source_t *source = ctx;
+    if (!source->started || now < source->last_us) {
+        source->start_us = now;
+        source->started  = true;
+    }
+    source->last_us = now;
+    return native_peek(ctx, out, ref);
+}
+
 const video_input_host_ops_t *
 video_input_native_ops(int mode)
 {
@@ -266,6 +277,7 @@ video_input_native_ops(int mode)
         .acquire_frame = native_acquire,
         .release_frame = native_release,
         .validate      = native_validate,
+        .peek_frame    = native_peek,
     };
 
     return (mode == VIDEO_INPUT_PATTERN || mode == VIDEO_INPUT_RAW) ? &ops : NULL;

@@ -99,6 +99,7 @@
 #include <86box/vid_video_input.h>
 #include <86box/fm_radio.h>
 #include <86box/tv_station.h>
+#include <86box/input_routing.h>
 #include <86box/vid_capture.h>
 #include <86box/path.h>
 #include <86box/plat.h>
@@ -239,6 +240,12 @@ load_global_sound(void)
 {
     ini_section_t cat = ini_find_section(global, "Sound");
     char         *p;
+
+    p = ini_section_get_string(cat, "sound_backend", "");
+    if (p[0] == '\0')
+        sound_backend_current = sound_backend_get_default();
+    else
+        sound_backend_current = sound_backend_get_from_internal_name(p);
 
     p = ini_section_get_string(cat, "sound_output_device", "");
     strncpy(sound_output_device, p, sizeof(sound_output_device) - 1);
@@ -1300,6 +1307,29 @@ load_input_devices(void)
     tablet_tool_type = !!ini_section_get_int(cat, "tablet_tool_type", 1);
 }
 
+/* Keep the original four-bit playback_slots independent of later sources. */
+#define PLAYBACK_CARD_MASK ((1u << SOUND_CARD_MAX) - 1u)
+#define PLAYBACK_SYSTEM_MASK (SOUND_PLAYBACK_ALL >> SOUND_CARD_MAX)
+static const char *const playback_keys[SOUND_PLAYBACK_COUNT] = {
+    "playback_card1", "playback_card2", "playback_card3", "playback_card4",
+    [SOUND_PLAYBACK_SPEAKER] = "playback_speaker",
+    [SOUND_PLAYBACK_CD]      = "playback_cd",
+    [SOUND_PLAYBACK_FDD]     = "playback_fdd",
+    [SOUND_PLAYBACK_HDD]     = "playback_hdd",
+    [SOUND_PLAYBACK_MIDI]    = "playback_midi",
+    [SOUND_PLAYBACK_OTHER]   = "playback_other"
+};
+
+static void
+load_playback(ini_section_t cat)
+{
+    unsigned cards = ini_section_get_int(cat, "playback_slots", PLAYBACK_CARD_MASK);
+    unsigned system_mask = ini_section_get_int(cat, "playback_system", PLAYBACK_SYSTEM_MASK);
+    sound_playback_set_routes((cards & PLAYBACK_CARD_MASK) | ((system_mask & PLAYBACK_SYSTEM_MASK) << SOUND_CARD_MAX));
+    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
+        sound_playback_set_device(source, ini_section_get_string(cat, playback_keys[source], ""));
+}
+
 /* Load "Sound" section. */
 static void
 load_sound(void)
@@ -1307,6 +1337,7 @@ load_sound(void)
     ini_section_t cat = ini_find_section(config, "Sound");
     char          temp[512];
     char         *p;
+    load_playback(cat);
 
     /* Migrate the separate AWE64D models to the model setting of one card. */
     static const struct {
@@ -3331,6 +3362,16 @@ go_to_mo:
     }
 }
 
+/* Keep the original key for the first capture slot, including existing VMs. */
+static void
+capture_card_config_key(char *key, size_t size, int slot)
+{
+    if (slot == 0)
+        snprintf(key, size, "capture_card");
+    else
+        snprintf(key, size, "capture_card_%d", slot + 1);
+}
+
 /* Load "Other Peripherals" section. */
 static void
 load_other_peripherals(void)
@@ -3339,7 +3380,11 @@ load_other_peripherals(void)
     char         *p;
     char          temp[512];
 
-    capture_card_type = capture_card_get_from_internal_name(ini_section_get_string(cat, "capture_card", "none"));
+    for (int slot = 0; slot < CAPTURE_CARD_MAX; ++slot) {
+        char key[24];
+        capture_card_config_key(key, sizeof(key), slot);
+        capture_cards[slot] = capture_card_get_from_internal_name(ini_section_get_string(cat, key, "none"));
+    }
 
     bugger_enabled         = !!ini_section_get_int(cat, "bugger_enabled", 0);
     postcard_enabled       = !!ini_section_get_int(cat, "postcard_enabled", 0);
@@ -3680,11 +3725,12 @@ config_load(void)
 
     if (config == NULL) {
         config = ini_new();
+        load_playback(NULL);
 
         cpu_f = (cpu_family_t *) &cpu_families[0];
         cpu   = 0;
 
-        capture_card_type    = CAPTURE_CARD_NONE;
+        memset(capture_cards, 0, sizeof(capture_cards));
         kbd_req_capture      = 0;
         hide_status_bar      = 0;
         hide_tool_bar        = 0;
@@ -3782,8 +3828,9 @@ config_load(void)
         load_other_removable_devices(); /* Other removable devices */
         load_other_peripherals();       /* Other peripherals */
         const device_t *capture_device = NULL;
-        if ((capture_card_type != CAPTURE_CARD_NONE) && device_is_valid(capture_card_get_device(capture_card_type), machine))
-            capture_device = capture_card_get_device(capture_card_type);
+        if (machine_has_bus(machine, MACHINE_BUS_PCI) && capture_cards[0] != CAPTURE_CARD_NONE)
+            capture_device = capture_card_get_device(capture_cards[0]);
+        input_route_load(config);
         video_input_load_ini(config, machine, gfxcard, capture_device,
                              legacy_ffmpeg, sizeof(legacy_ffmpeg));
         tv_station_load_ini(config);
@@ -3953,8 +4000,10 @@ save_global_sound(void)
 {
     ini_section_t cat = ini_find_or_create_section(global, "Sound");
 
-    /* From when there was a choice of sound backends. */
-    ini_section_delete_var(cat, "sound_backend");
+    if (sound_backend_current == sound_backend_get_default())
+        ini_section_delete_var(cat, "sound_backend");
+    else
+        ini_section_set_string(cat, "sound_backend", sound_backend_get_internal_name(sound_backend_current));
 
     if (sound_output_device[0] == '\0')
         ini_section_delete_var(cat, "sound_output_device");
@@ -4532,6 +4581,7 @@ save_video(void)
     ini_delete_section_if_empty(config, cat);
     video_input_save_ini(config);
     tv_station_save_ini(config);
+    input_route_save(config);
 }
 
 /* Save "Input Devices" section. */
@@ -4639,6 +4689,23 @@ static void
 save_sound(void)
 {
     ini_section_t cat = ini_find_or_create_section(config, "Sound");
+    const unsigned routes = sound_playback_get_routes();
+    if ((routes & PLAYBACK_CARD_MASK) == PLAYBACK_CARD_MASK)
+        ini_section_delete_var(cat, "playback_slots");
+    else
+        ini_section_set_int(cat, "playback_slots", routes & PLAYBACK_CARD_MASK);
+    if ((routes >> SOUND_CARD_MAX) == PLAYBACK_SYSTEM_MASK)
+        ini_section_delete_var(cat, "playback_system");
+    else
+        ini_section_set_int(cat, "playback_system", routes >> SOUND_CARD_MAX);
+
+    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
+        const char *device = sound_playback_get_device(source);
+        if (*device)
+            ini_section_set_string(cat, playback_keys[source], device);
+        else
+            ini_section_delete_var(cat, playback_keys[source]);
+    }
 
     if (sound_card_current[0] == 0)
         ini_section_delete_var(cat, "sndcard");
@@ -5246,10 +5313,14 @@ save_other_peripherals(void)
     ini_section_t cat = ini_find_or_create_section(config, "Other peripherals");
     char          temp[512];
 
-    if (capture_card_type == CAPTURE_CARD_NONE)
-        ini_section_delete_var(cat, "capture_card");
-    else
-        ini_section_set_string(cat, "capture_card", capture_card_get_internal_name(capture_card_type));
+    for (int slot = 0; slot < CAPTURE_CARD_MAX; ++slot) {
+        char key[24];
+        capture_card_config_key(key, sizeof(key), slot);
+        if (capture_cards[slot] == CAPTURE_CARD_NONE)
+            ini_section_delete_var(cat, key);
+        else
+            ini_section_set_string(cat, key, capture_card_get_internal_name(capture_cards[slot]));
+    }
 
     if (bugger_enabled == 0)
         ini_section_delete_var(cat, "bugger_enabled");

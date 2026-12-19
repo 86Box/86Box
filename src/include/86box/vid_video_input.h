@@ -28,7 +28,9 @@ typedef enum video_input_mode_t {
     VIDEO_INPUT_FILE   = 2,
     VIDEO_INPUT_STREAM = 3,
     VIDEO_INPUT_PATTERN = 4,
-    VIDEO_INPUT_RAW = 5
+    VIDEO_INPUT_RAW = 5,
+    VIDEO_INPUT_SCREEN,
+    VIDEO_INPUT_CAMERA
 } video_input_mode_t;
 
 typedef enum video_input_standard_t {
@@ -75,6 +77,10 @@ typedef struct video_input_frame_t {
     uint64_t               sequence;
 } video_input_frame_t;
 
+typedef void (*video_input_frame_visit_t)(const video_input_frame_t *frame, void *arg);
+
+enum { VIDEO_INPUT_PREVIEW_OFF, VIDEO_INPUT_PREVIEW_VIDEO, VIDEO_INPUT_PREVIEW_AUDIO };
+
 typedef struct video_input_config_t {
     int         mode;
     int         standard;
@@ -83,6 +89,7 @@ typedef struct video_input_config_t {
     const char *stream_url;
     const char *ffmpeg_path;
     int         aspect; /* video_input_aspect_t; image, file and stream sources */
+    int         preview;
 } video_input_config_t;
 
 typedef struct video_input_host_ops_t {
@@ -103,7 +110,26 @@ typedef struct video_input_host_ops_t {
      * emu_time_us and returns the programme frame (VIDEO_INPUT_AUDIO_RATE)
      * due now; the source's pictures follow the same clock. */
     uint64_t (*audio_clock)(void *ctx, uint64_t emu_time_us);
+    /* Optional. Views an existing frame without advancing playback. */
+    bool (*peek_frame)(void *ctx, video_input_frame_t *frame, void **ref);
 } video_input_host_ops_t;
+
+typedef struct video_input_route_ops_t {
+    void *(*open)(const video_input_config_t *cfg, const char *encoded,
+                  const char *const *endpoints, size_t count);
+    void (*close)(void *ctx);
+    void (*set_paused)(void *ctx, bool paused);
+    bool (*connected)(void *ctx, const char *key);
+    bool (*has_signal)(void *ctx, const char *key);
+    bool (*acquire_frame)(void *ctx, const char *key, uint64_t time_us,
+                          video_input_frame_t *frame, void **ref);
+    void (*release_frame)(void *ref);
+    int (*audio_source)(void *ctx, const char *key);
+    size_t (*read_audio)(void *ctx, int source, int16_t *buf, size_t frames, uint64_t first);
+    uint64_t (*audio_clock)(void *ctx, int source, uint64_t emu_time_us);
+    bool (*visit_source)(void *ctx, int id, int mode, const char *value,
+                         video_input_frame_visit_t visit, void *arg);
+} video_input_route_ops_t;
 
 typedef struct video_input_consumer_t video_input_consumer_t;
 typedef void (*video_input_notify_cb_t)(void *priv, bool active, bool is_50hz);
@@ -132,6 +158,7 @@ extern int  video_input_aspect;
 extern char video_input_ffmpeg[1024];
 
 /* Host backend registration (called by Qt UI at startup). */
+void video_input_set_route_ops(const video_input_route_ops_t *ops);
 void video_input_set_host_ops(const video_input_host_ops_t *ops);
 bool video_input_has_host_backend(void);
 
@@ -149,6 +176,10 @@ void video_input_sync_active(void);
 void video_input_shutdown(void);
 void video_input_set_paused(bool paused);
 bool video_input_validate_config(const video_input_config_t *cfg, char *err_buf, size_t err_size);
+/* Calls visit while the frame is valid. Returns whether the source is applied,
+ * even if it hasn't delivered a frame yet. */
+bool video_input_preview_source(int id, int mode, const char *value,
+                                video_input_frame_visit_t visit, void *arg);
 /* 625-line variants use 50 fields/s. The 525-line variants use 59.94. */
 static inline bool
 video_input_standard_is_50hz(int standard)
@@ -231,7 +262,7 @@ const video_input_host_ops_t *video_input_native_ops(int mode);
 
 /* Source audio for capture devices with an audio path (see read_audio).
  * Returns the number of stereo frames copied; 0 with no source or no audio. */
-size_t                  video_input_read_audio(int16_t *buf, size_t frames);
+size_t video_input_read_audio(int16_t *buf, size_t frames);
 
 /* A tap on the source audio. Every reader sees the whole stream: what one
  * reader pulls from the source is kept for the others, so a card's line out
@@ -246,6 +277,7 @@ typedef struct video_input_audio_reader_t {
     uint32_t frac;  /* 16.16 position between prev and the next frame */
     int16_t  prev[2];
     bool     joined;
+    int      source;
 } video_input_audio_reader_t;
 
 void   video_input_audio_reader_reset(video_input_audio_reader_t *reader);

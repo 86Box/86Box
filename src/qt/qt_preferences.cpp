@@ -40,6 +40,7 @@ extern "C" {
 
 #include "qt_preferencesgeneral.hpp"
 #include "qt_preferencesemulator.hpp"
+#include "qt_preferencesvideoinput.hpp"
 #include "qt_preferencessound.hpp"
 #include "qt_preferencesinput.hpp"
 #include "qt_preferenceskeybindings.hpp"
@@ -67,6 +68,7 @@ extern "C" {
 static const QVector<PagedDialog::Page> preferencesPages = {
     { "General",      "settings"      },
     { "Emulator",     "emulator"      },
+    { "Video input",  "display"       },
     { "Sound",        "sound"         },
     { "Input",        "input_devices" },
     { "Key bindings", "key_bindings"  },
@@ -129,12 +131,14 @@ Preferences::Preferences(bool showManager, bool machinesRunning, QWidget *parent
 {
     general                   = new PreferencesGeneral(this);
     emulator                  = new PreferencesEmulator(this);
+    videoInput                = new PreferencesVideoInput(this);
     sound                     = new PreferencesSound(this);
     input                     = new PreferencesInput(this);
     key_bindings              = new PreferencesKeyBindings(this);
 
     pageStack()->addWidget(general);
     pageStack()->addWidget(emulator);
+    pageStack()->addWidget(videoInput);
     pageStack()->addWidget(sound);
     pageStack()->addWidget(input);
     pageStack()->addWidget(key_bindings);
@@ -159,6 +163,7 @@ Preferences::save()
 {
     general->save();
     emulator->save();
+    videoInput->save();
     sound->save();
     input->save();
     key_bindings->save();

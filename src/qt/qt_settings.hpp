@@ -5,6 +5,8 @@
 
 class SettingsMachine;
 class SettingsDisplay;
+class SettingsInputRouting;
+class QTabWidget;
 class SettingsInput;
 class SettingsSound;
 class SettingsNetwork;
@@ -37,6 +39,7 @@ public:
     bool currentLptEnabled(int port) const;
 
     static Settings *settings;
+
 protected slots:
     void accept() override;
     void reject() override;
@@ -46,6 +49,7 @@ private:
     enum {
         PAGE_MACHINE = 0,
         PAGE_DISPLAY,
+        PAGE_ROUTING,
         PAGE_INPUT,
         PAGE_SOUND,
         PAGE_NETWORK,
@@ -65,12 +69,20 @@ private:
     void ensurePage(int index);
     void ensureAllPages();
     void openPorts(const QString &tab = {});
+    void openRouting(int tab = -1);
 
     const bool                  expansionMode;
     QSize                       boardSize;
     QSize                       editorSize;
     SettingsMachine            *machine;
     SettingsDisplay            *display;
+    QTabWidget                 *routingTabs;
+    SettingsInputRouting       *videoRouting;
+    SettingsInputRouting       *videoOutputRouting;
+    SettingsInputRouting       *audioRouting;
+    SettingsInputRouting       *audioOutputRouting;
+    SettingsInputRouting       *midiRouting;
+    SettingsInputRouting       *midiOutputRouting;
     SettingsInput              *input;
     SettingsSound              *sound;
     SettingsNetwork            *network;

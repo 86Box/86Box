@@ -61,7 +61,8 @@ class OpenGLRenderer : public QWindow, public RendererCommon {
     Q_OBJECT
 
 public:
-    OpenGLRenderer(QWidget *parent, monitor_t *monitor);
+    OpenGLRenderer(QWidget *parent, monitor_t *monitor, bool auxiliary = false);
+    void presentViewport(const uint8_t *pixels, int pitch, const QRect &crop);
     ~OpenGLRenderer();
 
     std::vector<std::tuple<uint8_t *, std::atomic_flag *>> getBuffers() override;
@@ -113,7 +114,7 @@ class OpenGLPipeline final : public QObject {
     Q_OBJECT
 
 public:
-    OpenGLPipeline(QSurface *surface, const QSurfaceFormat &format, bool offscreen);
+    OpenGLPipeline(QSurface *surface, const QSurfaceFormat &format, bool offscreen, bool auxiliary = false);
     ~OpenGLPipeline() override;
     void initialize();
 
@@ -128,6 +129,8 @@ public:
         bool  capture;
     };
     void process(const Frame &frame);
+    void presentViewport(const uint8_t *pixels, int pitch, const QRect &crop,
+                         const QRect &dest, const QSize &outSize, const QRect &scene, int filt);
     void swap(int width, int height, double dpr, float scale);
 
     std::array<std::unique_ptr<uint8_t[]>, 2> imagebufs;
@@ -148,6 +151,7 @@ private:
     QSurface            *surface;
     QSurfaceFormat       format;
     const bool           offscreen;
+    const bool           auxiliary;
     QOpenGLContext      *context = nullptr;
     std::unique_ptr<QOpenGLFramebufferObject> target;
     QSize  output_size;

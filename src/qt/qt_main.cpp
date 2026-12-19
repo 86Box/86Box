@@ -94,6 +94,10 @@ extern "C" {
 #include "qt_unixmanagerfilter.hpp"
 #include "qt_util.hpp"
 #include "qt_video_input.hpp"
+#include "qt_inputgraph.hpp"
+extern "C" {
+#include <86box/input_routing.h>
+}
 #include "qt_vmmanager_clientsocket.hpp"
 #include "qt_vmmanager_config.hpp"
 #include "qt_vmmanager_mainwindow.hpp"
@@ -550,6 +554,8 @@ main(int argc, char *argv[])
     }
 
     qt_video_input_init();
+    InputGraph::applyAudioMidi(INPUT_ROUTE_AUDIO);
+    InputGraph::applyAudioMidi(INPUT_ROUTE_MIDI);
 
 #ifdef HAS_COLOR_SCHEME_HINT
     /* The configuration is loaded now, so apply the color scheme from it */
