@@ -39,6 +39,7 @@
 #define HDD_IMAGE_THD       6 /* T98: 256-byte header, fixed 33x8 SASI geometry */
 #define HDD_IMAGE_SLH       7 /* SL9821 */
 #define HDD_IMAGE_V98       8 /* Virtual98 (.hdd) */
+#define HDD_IMAGE_86H       9
 
 /* A PC-98 container: a header with the geometry, then flat sectors. */
 #define HDD_IMAGE_IS_PC98_NATIVE(t) (((t) == HDD_IMAGE_HDI) || ((t) == HDD_IMAGE_NHD) || ((t) == HDD_IMAGE_THD) || \
@@ -342,6 +343,19 @@ extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
 extern int      hdd_image_seek(uint8_t id, uint32_t sector);
 extern int      hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
+/* Async IDE workers issue only backend I/O. The emulation thread finishes
+   the physical read against the synchronized head and spindle state. */
+extern int      hdd_image_read_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_finish_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_track_active(uint8_t id);
+extern int      hdd_image_track_error(uint8_t id);
+extern void     hdd_image_track_attempt(uint8_t id,unsigned attempt);
+extern int      hdd_image_track_bad_id(uint8_t id);
+extern void     hdd_image_track_long(uint8_t id,uint8_t *check,int write);
+extern int      hdd_image_track_corrected(uint8_t id);
+extern int      hdd_image_track_precomp(uint8_t id,int cylinder);
+extern int      hdd_image_format_track(uint8_t id,uint32_t first,uint32_t count,const uint8_t *table);
+extern double   hdd_image_index_delay(uint8_t id,uint32_t lba,double after_us);
 extern int      hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
 extern int      hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
 extern int      hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
@@ -405,6 +419,9 @@ extern int image_is_slh(const char *s);
 extern int image_is_v98(const char *s, int check_signature);
 extern int image_is_pc98_native(const char *s);
 
+#ifdef PHYSICAL_STORAGE
+extern double      hdd_timing_surface(hard_disk_t *drive, uint32_t addr, uint32_t len, int format);
+#endif
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_t continuous, double max_seek_time);

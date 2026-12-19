@@ -285,3 +285,7 @@ endif()
 
 add_subdirectory(resid-fp)
 target_link_libraries(86Box resid-fp)
+
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE sound.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()

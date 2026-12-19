@@ -49,6 +49,10 @@
 #include <86box/cdrom_image_viso.h>
 #include <86box/fs_name.h>
 #include <86box/media_archive.h>
+#ifdef PHYSICAL_STORAGE
+#    include "../storage/physical/ps_optical_media.h"
+#    include "../storage/physical/ps_leadin.h"
+#endif
 
 #include <sndfile.h>
 
@@ -171,6 +175,9 @@ typedef struct cd_image_writable_t {
 
     blindwrite_block_t *blindwrite_blocks;
     uint32_t            blindwrite_block_count;
+#ifdef PHYSICAL_STORAGE
+    ps_86o             *optical; /* borrowed from the track files */
+#endif
 } cd_image_t;
 
 typedef enum
@@ -1516,6 +1523,126 @@ image_set_track_subch_type(track_t *ct)
     else
         ct->subch_type = 0x00;
 }
+
+#ifdef PHYSICAL_STORAGE
+/* One track_file view per INDEX 01, sharing one physical image and
+   block cache. The existing CD backend handles TOC, CD-DA and subcode. */
+typedef struct optical_file {
+    track_file_t file;
+    ps_86o      *image;
+    uint32_t     start, count, size;
+    int          full;
+    struct optical_file *owner;
+    unsigned     refs;
+} optical_file;
+
+static int
+optical_read(void *priv, uint8_t *buffer, uint64_t seek, size_t count)
+{
+    const optical_file *f = priv;
+    if (count != f->size || seek % f->size || seek / f->size >= f->count)
+        return -1;
+    const uint32_t lba = f->start + (uint32_t) (seek / f->size);
+    return ps_86o_readback(f->image, lba, f->full, buffer, f->size) == f->size ? 1 : -1;
+}
+
+static uint64_t
+optical_length(void *priv)
+{
+    const optical_file *f = priv;
+    return (uint64_t) f->count * f->size;
+}
+
+static void
+optical_close(void *priv)
+{
+    optical_file *owner = ((optical_file *) priv)->owner;
+    if (!--owner->refs) {
+        ps_86o_close(owner->image);
+        free(owner);
+    }
+}
+
+static int
+image_load_86o(cd_image_t *img, const char *path)
+{
+    ps_86o *disc = ps_86o_open(path);
+    if (!disc)
+        return 0;
+    const unsigned count = ps_86o_tracks(disc);
+    const int dvd = ps_86o_kind(disc) == PS_DVD;
+    ps_86o_track tracks[PS_86O_MAX_TRACKS];
+    if (!count || count > PS_86O_MAX_TRACKS)
+        goto fail;
+    /* Rebuild the table from repeated lead-in Q points when MSF fits.
+       Preserve support for oversized images outside standard geometry. */
+    const int use_q = !dvd && ps_86o_sectors(disc) <= 449849u;
+    if (use_q && ps_86o_toc_read(disc, tracks, PS_86O_MAX_TRACKS) != count)
+        goto fail;
+    if (dvd && ps_86o_sectors(disc) <= 2295104u) {
+        uint8_t pfi[2048];
+        if (!ps_86o_dvd_pfi(disc, pfi) ||
+            ((pfi[9] << 16) | (pfi[10] << 8) | pfi[11]) != 0x30000u + ps_86o_sectors(disc) - 1)
+            goto fail;
+    }
+    /* Check every view before handing ownership to image_clear_tracks.
+       A pregap belongs to the next track but precedes its INDEX 01. */
+    for (unsigned i = 0; i < count; ++i) {
+        ps_86o_track *t = &tracks[i];
+        if ((!use_q && !ps_86o_track_get(disc, i, t)) || !t->sectors || t->session != 1 ||
+            (dvd && t->sector_size != 2048) ||
+            (!(t->control & 4) && t->sector_size == 2048) ||
+            (i && t->pregap && (t->pregap >= tracks[i-1].sectors ||
+                                t->sector_size != tracks[i-1].sector_size)))
+            goto fail;
+    }
+    optical_file *views = calloc(count, sizeof(*views));
+    if (!views)
+        goto fail;
+    const char *mode = getenv("86BOX_STORAGE_MODE");
+    views->refs = count;
+    img->is_dvd = dvd;
+    for (int i = 0; i < 3; ++i)
+        image_insert_track(img, 1, 0xa0 + i);
+    for (unsigned i = 0; i < count; ++i) {
+        const ps_86o_track *t = &tracks[i];
+        const uint32_t pre = i ? t->pregap : 0;
+        const uint32_t next = i + 1 < count ? tracks[i+1].pregap : 0;
+        optical_file *v = &views[i];
+        v->owner = views;
+        v->image = disc;
+        v->size = t->sector_size;
+        v->start = t->first_lba - pre;
+        v->count = t->sectors + pre - next;
+        v->full = mode && !stricmp(mode, "detailed");
+        v->file.read = optical_read;
+        v->file.get_length = optical_length;
+        v->file.close = optical_close;
+        track_t *ct = image_insert_track(img, 1, t->number);
+        ct->sector_size = t->sector_size;
+        ct->attr = 0x10 | t->control;
+        if (ct->attr & 4) {
+            ct->mode = 1;
+            img->has_data = 1;
+        } else
+            img->has_audio = 1;
+        if (pre) {
+            ct->idx[0].type = INDEX_NORMAL;
+            ct->idx[0].file = &v->file;
+        }
+        ct->idx[1].type = INDEX_NORMAL;
+        ct->idx[1].file_start = pre;
+        ct->idx[1].file = ct->idx[2].file = &v->file;
+        image_set_track_subch_type(ct);
+    }
+    img->optical = disc;
+    image_process(img);
+    return 1;
+fail:
+    ps_86o_close(disc);
+    return 0;
+}
+#endif
 
 static int
 image_load_iso(cd_image_t *img, const char *filename)
@@ -5101,6 +5228,16 @@ static const cdrom_ops_t image_ops = {
     image_get_cd_media_type
 };
 
+#ifdef PHYSICAL_STORAGE
+/* Emulation thread only. No handle or borrowed bytes reach the worker. */
+ps_86o *cdrom_image_optics(unsigned id)
+{
+    if (id >= CDROM_NUM || cdrom[id].ops != &image_ops || !cdrom[id].local)
+        return NULL;
+    return ((cd_image_t *) cdrom[id].local)->optical;
+}
+#endif
+
 /* Public functions. */
 void *
 image_open(cdrom_t *dev, const char *path)
@@ -5134,6 +5271,10 @@ image_open(cdrom_t *dev, const char *path)
 
         if ((strstr(path, "hsf://") == path) || (strstr(path, "udf://") == path)) {
             ret = image_load_iso(img, path);
+#ifdef PHYSICAL_STORAGE
+        } else if (dot && !stricmp(dot, ".86o")) {
+            ret = image_load_86o(img, path);
+#endif
         } else if (is_blindwrite || blindwrite_has_signature(path)) {
             ret = image_load_blindwrite(img, path);
 #ifndef IS_TEST

@@ -108,7 +108,7 @@ ibm5140_fdc_read(uint16_t port, void *priv)
                 fdd_drive_t *drv = (fdd_drive_t *) dev->fdc->fdd[drive];
                 if ((dev->dor & 8) && !dev->fdc->drive_interface_gated)
                     value |= drive ? 0x20 : 0x40;
-                if (drv->changed || drv->empty)
+                if (fdd_disk_changed(drv))
                     value |= 0x80;
                 if (fdd_track0(drv))
                     value |= 1;

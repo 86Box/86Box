@@ -33,6 +33,9 @@
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/cdrom.h>
+#ifdef PHYSICAL_STORAGE
+#    include "cdrom_tray.h"
+#endif
 #include <86box/cdrom_mitsumi.h>
 #include <86box/plat.h>
 #include <86box/ui.h>
@@ -261,7 +264,11 @@ mitsumi_status(mcd_t *dev)
     uint8_t  status = 0;
     uint32_t lba    = 0;
 
-    if (dev->tray_open)
+    if (dev->tray_open
+#ifdef PHYSICAL_STORAGE
+        || cdrom_tray_open(dev->cdrom_dev->id)
+#endif
+    )
         status |= STAT_OPEN;
     if (mitsumi_cdrom_is_ready(dev) && (dev->change != 2)) {
         status |= STAT_READY | STAT_SERVO;
@@ -366,11 +373,23 @@ mitsumi_cdrom_insert(void *priv)
        door closes again once the host has seen it open, see
        mitsumi_cdrom_out(). The Tandy VIS firmware ignores a new disc unless
        it has seen the door open and then close again. */
+#ifdef PHYSICAL_STORAGE
+    /* cdrom.c has already waited for the physical door before reporting
+       the new medium. Do not start a second fixed-length tray timer. */
+    dev->tray_open    = cdrom_tray_open(dev->cdrom_dev->id);
+    dev->tray_close   = 0;
+    dev->change       = mitsumi_cdrom_has_disc(dev) ? 2 : 1;
+#else
     dev->tray_open    = 1;
     dev->tray_close   = mitsumi_cdrom_has_disc(dev);
     dev->change       = 1;
+#endif
     dev->stat         = mitsumi_status(dev);
+#ifdef PHYSICAL_STORAGE
+    dev->change       = mitsumi_cdrom_has_disc(dev) ? 2 : 1;
+#else
     dev->change       = 1;
+#endif
     dev->cmdbuf_count = 0;
     mitsumi_clear_irq(dev);
     mitsumi_raise_change_irq(dev);

@@ -37,6 +37,9 @@
 #include <86box/ui.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 
 #define HDC_TIME            10.0
 #define BIOS_FILE           "roms/hdd/esdi_at/62-000279-061.bin"
@@ -539,6 +542,10 @@ esdi_read(uint16_t port, void *priv)
         case 0x1f7: /* status */
             irq_lower(esdi);
             temp = esdi->status;
+#ifdef PHYSICAL_STORAGE
+            if (esdi->drives[esdi->drive_sel].present && hdd[esdi->drives[esdi->drive_sel].hdd_num].speed_preset)
+                temp = storage_physics_hdd_status(esdi->drives[esdi->drive_sel].hdd_num, temp);
+#endif
             break;
 
         default:

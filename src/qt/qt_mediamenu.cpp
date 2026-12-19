@@ -940,7 +940,9 @@ MediaMenu::cdromMute(int i)
 void
 MediaMenu::cdromMount(int i, const QString &filename)
 {
+    runctl_sync_pause();
     media_mount(MEDIA_CDROM, i, filename.toUtf8().constData(), 0, nullptr);
+    runctl_sync_resume();
 }
 
 void
@@ -965,7 +967,11 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
         }
     }
     else {
-        QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
+        QStringList formats = { "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" };
+#ifdef PHYSICAL_STORAGE
+        formats.append(QStringLiteral("86o"));
+#endif
+        QString filter = tr("CD-ROM images") % util::DlgFilter(formats);
         if (cdrom_is_dvd(cdrom[i].type))
             filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "iso", "vhd", "qcow2" });
         if (cdrom_is_pd(cdrom[i].type))
@@ -1007,7 +1013,9 @@ MediaMenu::cdromInsertBlank(int i, int type)
         fileName += ".aaruf";
 
     // Add a blank disc; the drive reports the change
+    runctl_sync_pause();
     cdrom_insert_blank(&cdrom[i], fileName.toUtf8().constData(), type);
+    runctl_sync_resume();
 }
 
 void
@@ -1091,7 +1099,9 @@ MediaMenu::cdromNewPd(int i)
 void
 MediaMenu::cdromEject(int i)
 {
+    runctl_sync_pause();
     media_eject(MEDIA_CDROM, i);
+    runctl_sync_resume();
 }
 
 void

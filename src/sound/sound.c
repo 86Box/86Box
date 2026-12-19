@@ -37,6 +37,10 @@
 #include <86box/sound.h>
 #include <86box/fdd_audio.h>
 #include <86box/hdd_audio.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#    include <86box/hdd.h>
+#endif
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/automation.h>
@@ -1357,6 +1361,9 @@ sound_speed_changed(void)
 void
 sound_reset(void)
 {
+#ifdef PHYSICAL_STORAGE
+    storage_physics_close();
+#endif
     sound_source_remove_all();
 
 
@@ -1394,9 +1401,19 @@ sound_reset(void)
 void
 sound_card_reset(void)
 {
+#ifdef PHYSICAL_STORAGE
+    void *mechanics = sound_source_add(48000, 960, storage_physics_mix, NULL);
+    sound_source_set_label(mechanics, "Physical storage");
+    storage_physics_start(sound_source_get_pos_ptr(mechanics));
+    for (unsigned i = 0; i < FDD_NUM; ++i)
+        storage_physics_select(i, 0, fdd_audio_get_profile_internal_name(fdd_get_audio_profile(&drives[i])));
+#endif
     device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
 
     sound_card_init();
+#ifdef PHYSICAL_STORAGE
+    storage_physics_mount_speaker(mechanics);
+#endif
 
     if (mpu401_standalone_enable)
         mpu401_device_add();
@@ -1505,6 +1522,10 @@ sound_fdd_thread(UNUSED(void *param))
 void
 sound_fdd_thread_init(void)
 {
+#ifdef PHYSICAL_STORAGE
+    /* The emulated storage source replaces the sample player. */
+    return;
+#endif
     if (!fddaudioon) {
         fddaudioon = 1;
 
@@ -1582,6 +1603,10 @@ sound_hdd_thread(UNUSED(void *param))
 void
 sound_hdd_thread_init(void)
 {
+#ifdef PHYSICAL_STORAGE
+    /* The emulated storage source replaces the sample player. */
+    return;
+#endif
     if (!hddaudioon) {
         hddaudioon = 1;
         sound_hdd_start_event = thread_create_event();
@@ -1622,6 +1647,9 @@ sound_recalc_timers(void)
 void
 sound_close(void)
 {
+#ifdef PHYSICAL_STORAGE
+    storage_physics_close();
+#endif
     timer_disable(&cd_poll_timer);
 
     timer_disable(&midi_poll_timer);

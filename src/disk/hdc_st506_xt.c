@@ -84,6 +84,9 @@
 #include <86box/pic.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/hdd_audio.h>
 
 #define ST506_XT_TYPE_XEBEC              0
@@ -512,6 +515,35 @@ st506_callback(void *priv)
     if (dev->command[0] != 3)
         dev->err_bv = 0x00;
 
+#ifdef PHYSICAL_STORAGE
+    /* XT adapters expose drive status via completion and REQUEST SENSE.
+     * Do not turn controller diagnostics, sense or buffer access into
+     * media operations. Missing units retain their adapter-specific code. */
+    if (drive->present && hdd[drive->hdd_num].speed_preset) {
+        switch (dev->command[0]) {
+            case CMD_TEST_DRIVE_READY:
+            case CMD_RECALIBRATE:
+            case CMD_SEEK:
+            case CMD_READ:
+            case CMD_WRITE:
+            case CMD_VERIFY:
+            case CMD_FORMAT_DRIVE:
+            case CMD_FORMAT_TRACK:
+            case CMD_FORMAT_BAD_TRACK:
+            case CMD_FORMAT_ST11:
+            case CMD_GET_GEOMETRY_ST11:
+                if (dev->state == STATE_START_COMMAND || dev->state == STATE_DONE) {
+                    uint8_t pins = storage_physics_hdd_lines(drive->hdd_num);
+                    if (pins != STORAGE_BOTH) {
+                        st506_error(dev, !(pins & STORAGE_DRDY) ? ERR_NOT_READY : ERR_STILL_SEEKING);
+                        st506_complete(dev);
+                        return;
+                    }
+                }
+                break;
+        }
+    }
+#endif
     switch (dev->command[0]) {
         case CMD_TEST_DRIVE_READY:
             st506_xt_log("ST506: TEST_READY(%i) = %i\n",
@@ -1588,6 +1620,9 @@ loadhd(hdc_t *dev, int c, int d, UNUSED(const char *fn))
         return;
     }
 
+#ifdef PHYSICAL_STORAGE
+    hdd_preset_apply(d);
+#endif
     /* Make sure we can do this. */
     /* Allow 31 sectors per track on RLL controllers, for the
        ST225R, which is 667/2/31. */

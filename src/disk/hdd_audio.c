@@ -20,6 +20,9 @@
 #include <86box/86box.h>
 #include <86box/hdd.h>
 #include <86box/hdd_audio.h>
+#ifdef PHYSICAL_STORAGE
+#include <86box/storage_physics.h>
+#endif
 #include <86box/sound.h>
 #include <86box/sound_util.h>
 #include <86box/thread.h>
@@ -104,6 +107,34 @@ hdd_audio_log(const char *fmt, ...)
 void
 hdd_audio_load_profiles(void)
 {
+#ifdef PHYSICAL_STORAGE
+    /* Reuse the settings selector and per-VM profile field. No PCM
+     * assets are required. Zero selects the automatic mechanism. */
+    static const struct { const char *key, *name; } models[] = {
+        { "auto", "Automatic" },
+        { "mute", "Mute" },
+        { "seagate-st3120a", "Seagate ST3120A" },
+        { "seagate-st506", "Seagate ST-506" },
+        { "miniscribe-8425sa", "MiniScribe 8425SA" },
+        { "miniscribe-35-1988", "MiniScribe 3.5 (1988)" },
+        { "miniscribe-8425", "MiniScribe 8425" },
+        { "seagate-st225", "Seagate ST-225" },
+        { "seagate-st314220a", "Seagate ST314220A" },
+        { "quantum-bigfoot", "Quantum Bigfoot" },
+        { "seagate-st506-early", "Seagate ST-506 (early fit)" },
+        { "seagate-st412", "Seagate ST-412" },
+        { "seagate-st251", "Seagate ST-251" },
+        { "miniscribe-4020", "MiniScribe 4020" },
+    };
+    audio_profile_count = sizeof(models) / sizeof(models[0]);
+    for (int i = 0; i < audio_profile_count; ++i) {
+        hdd_audio_profile_config_t *p = &audio_profiles[i];
+        p->id = i;
+        snprintf(p->name, sizeof(p->name), "%s", models[i].name);
+        snprintf(p->internal_name, sizeof(p->internal_name), "%s", models[i].key);
+    }
+    return;
+#endif
     ini_t profiles_ini;
     char  cfg_fn[1024] = { 0 };
 
@@ -361,6 +392,9 @@ hdd_audio_find_drive_state(int hdd_index)
 void
 hdd_audio_init(void)
 {
+#ifdef PHYSICAL_STORAGE
+    return;
+#endif
     /* Initialize profile samples */
     memset(profile_samples, 0, sizeof(profile_samples));
     memset(drive_states, 0, sizeof(drive_states));
@@ -417,6 +451,32 @@ hdd_audio_init(void)
 void
 hdd_audio_reset(void)
 {
+#ifdef PHYSICAL_STORAGE
+    /* ISA controllers apply drive geometry during hdc_reset, after sound startup. */
+    for (unsigned i = 0; i < HDD_NUM; ++i) {
+        if (hdd[i].bus_type != HDD_BUS_DISABLED && hdd[i].fn[0] &&
+            (hdd[i].bus_type != HDD_BUS_SCSI || hdd[i].priv) &&
+            (hdd[i].rpm || !hdd[i].speed_preset)) {
+            const char *name = hdd_audio_get_profile_internal_name(hdd[i].audio_profile);
+            if (!hdd[i].audio_profile && hdd[i].speed_preset < (unsigned)hdd_preset_get_num()) {
+                const char *model = hdd_preset_get_internal_name(hdd[i].speed_preset);
+                if (!strcmp(model, "ST3120A")) name = "seagate-st3120a";
+                else if (!strcmp(model, "ST225")) name = "seagate-st225";
+                else if (!strcmp(model, "ST506")) name = "seagate-st506";
+                else if (!strcmp(model, "ST412")) name = "seagate-st412";
+                else if (!strcmp(model, "ST251")) name = "seagate-st251";
+                else if (!strcmp(model, "MNS4020")) name = "miniscribe-4020";
+                else if (!strcmp(model, "MNS8425")) name = "miniscribe-8425";
+            }
+            storage_physics_select(i, 1, name);
+            if (hdd[i].bus_type == HDD_BUS_SCSI)
+                storage_physics_scsi_select(i, hdd_preset_get_internal_name(hdd[i].speed_preset));
+            storage_physics_hdd(i, hdd[i].bus_type == HDD_BUS_MFM, hdd[i].rpm, 0, 0);
+            storage_physics_travel(i, hdd[i].phy_cyl, hdd[i].cyl_switch_usec, hdd[i].full_stroke_usec);
+        }
+    }
+    return;
+#endif
     hdd_audio_log("HDD Audio: Reset\n");
     
     /* Lock mutex to prevent audio callback from accessing buffers during reset */

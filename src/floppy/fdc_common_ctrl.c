@@ -246,6 +246,12 @@ fdc_ctrl_index_pulse(void *priv)
     fdc_index_pulse((fdc_t *) priv);
 }
 
+static int
+fdc_ctrl_needs_seek_irq(void *priv)
+{
+    return fdc_is_nec765((fdc_t *) priv);
+}
+
 /* ------------------------------------------------------------------------- */
 /* The table                                                                 */
 /* ------------------------------------------------------------------------- */
@@ -292,5 +298,6 @@ const fdd_ctrl_t fdc_ctrl = {
     .terminal_count          = fdc_ctrl_terminal_count,
     .request_next_sector_id  = fdc_ctrl_request_next_sector_id,
     .stop_id_request         = fdc_ctrl_stop_id_request,
-    .index_pulse             = fdc_ctrl_index_pulse
+    .index_pulse             = fdc_ctrl_index_pulse,
+    .needs_seek_irq          = fdc_ctrl_needs_seek_irq
 };

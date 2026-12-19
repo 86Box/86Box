@@ -36,6 +36,9 @@
 #include <86box/ui.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 
 #define MFM_TIME (TIMER_USEC * 10)
 
@@ -99,6 +102,12 @@ typedef struct mfm_t {
     uint8_t  hs3en;    /* 3F6 bit 3: SDH bit 3 selects a head */
     uint8_t  longmode; /* READ/WRITE LONG: four ECC bytes follow the data */
     uint8_t  ecc_count;/* ECC bytes of a long transfer transferred so far */
+    uint8_t  ecc[4];   /* ECC bytes in PIO transfer order */
+#ifdef PHYSICAL_STORAGE
+    uint8_t  no_retry; /* T bit of the command before normalization */
+    uint8_t  attempts; /* completed media attempts for the current CHS */
+    uint8_t  invalid_chs; /* controller rejected address before head motion */
+#endif
     uint16_t cylinder; /* 4/5: cylinder LOW and HIGH */
 
     int8_t reset;      /* controller in reset */
@@ -174,6 +183,118 @@ drive_hpc(const drive_t *drive, int multi)
     return multi ? drive->cfg_hpc : drive->hpc;
 }
 
+#ifdef PHYSICAL_STORAGE
+/* IBM AT Fixed Disk and Diskette Drive Adapter, pp. 8-9. A buffered
+   seek may outlast its command pulse train, never finish before it. */
+static double
+mfm_step_train(const drive_t *drive, unsigned cylinder)
+{
+    double period = drive->steprate ? 500.0 * drive->steprate : 35.0;
+    return abs((int) cylinder - drive->curcyl) * period;
+}
+
+/* The AT task file addresses the selected surface directly. SET PARAMETERS
+   only determines when to carry from sector to head and head to cylinder.
+   Never let an invalid C/H/S alias a valid sector on an adjacent track. */
+static int
+mfm_track_address(const mfm_t *mfm, uint32_t *lba)
+{
+    const drive_t *drive = &mfm->drives[mfm->drvsel];
+    int            head  = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
+    int            fmt   = mfm->command == CMD_FORMAT;
+
+    if (mfm->cylinder >= drive->tracks || head >= drive->hpc || drive->spt <= 0)
+        return 0;
+    if (fmt) {
+        if (mfm->secount != drive->spt)
+            return 0;
+    } else {
+        if (!mfm->sector || mfm->sector > drive->spt)
+            return 0;
+        if (mfm->secount != 1 && (head >= drive->cfg_hpc || mfm->sector > drive->cfg_spt))
+            return 0;
+    }
+    *lba = ((uint32_t) mfm->cylinder * drive->hpc + head) * drive->spt
+           + (fmt ? 0 : mfm->sector - 1);
+    return 1;
+}
+
+/* A track command has up to three consecutive intervals: actuator travel,
+   rotation to the selected ID (or INDEX for FORMAT), then serialization.
+   hdd_seek_get_time(READ/WRITE) already charges average rotation, which
+   would count the second interval twice and lose the actual interleave. */
+static int
+mfm_schedule_track(mfm_t *mfm)
+{
+    const drive_t *drive = &mfm->drives[mfm->drvsel];
+    uint8_t        id    = drive->hdd_num;
+    uint32_t       lba;
+
+    if (!hdd_image_track_active(id))
+        return 0;
+    if (!mfm_track_address(mfm, &lba)) {
+        /* There is no address to scan. In particular S=0 must not turn
+           into an LBA on the preceding surface or trigger a retry. */
+        mfm->invalid_chs = 1;
+        timer_set_delay_u64(&mfm->callback_timer, 200 * MFM_TIME);
+        return 1;
+    }
+
+    int    fmt      = mfm->command == CMD_FORMAT;
+    int    writing  = fmt || mfm->command == CMD_WRITE;
+    double position = drive->tracks > 1 ? (double) mfm->cylinder / (drive->tracks - 1) : 0.0;
+    double seek_us  = 0.0;
+    if (!mfm->attempts) {
+        double pulses = mfm_step_train(drive, mfm->cylinder);
+        seek_us = storage_physics_seek(id, position, writing ? 2 : 1, 0.0, 0.0);
+        if (seek_us < 0.0)
+            seek_us = hdd_seek_get_time(&hdd[id], lba, HDD_OP_SEEK, 0, 0.0);
+        if (seek_us < pulses)
+            seek_us = pulses;
+    }
+
+    /* Select one separator pass before looking up the physical ID. A
+       missing ID consumes the complete search turn returned by the port.
+       A marked ID ends at its CRC. Neither case transfers a data field. */
+    hdd_image_track_attempt(id, mfm->attempts);
+    double wait_us = hdd_image_index_delay(id, fmt ? UINT32_MAX : lba, seek_us);
+    double transfer_us;
+    int    rll = drive->spt == 26;
+    if (fmt)
+        transfer_us = 60000000.0 / (hdd[id].rpm ? hdd[id].rpm : 3600);
+    else if (wait_us < 0.0) {
+        wait_us = -wait_us;
+        transfer_us = 0.0;
+    } else if (hdd_image_track_bad_id(id))
+        transfer_us = rll ? (18 + 8) * 16 / 15.0 : (14 + 7) * 16 / 10.0;
+    else
+        /* Record start through the check field. The MFM track uses four
+           ECC bytes, RLL uses two CRC bytes. The tail gap is excluded. */
+        transfer_us = rll ? (832 + 514 * 16) / 15.0 : (672 + 516 * 16) / 10.0;
+    double us = seek_us + wait_us + transfer_us;
+    if (getenv("86BOX_STORAGE_TRACE"))
+        always_log("WD1003 timing HDD %u LBA %u pass=%u seek=%.3f wait=%.3f transfer=%.3f total=%.3f\n",
+                   id, lba, mfm->attempts, seek_us, wait_us, transfer_us, us);
+    /* A 7.5 ms step train can exceed the 32.32 single-timer range. */
+    timer_on_auto(&mfm->callback_timer, us);
+    return 1;
+}
+
+/* Reread on the next pass of the same physical ID. A bad-block marker
+   is terminal. Retry a WRITE only if no matching ID was found, never
+   replay an already-opened write gate on an ambiguous backend failure. */
+static int
+mfm_retry(mfm_t *mfm, uint8_t error)
+{
+    if (error != ERR_ID_NOT_FOUND &&
+        (mfm->command == CMD_WRITE || (error != ERR_DATA_CRC && error != ERR_DAM_NOT_FOUND)))
+        return 0;
+    if (++mfm->attempts >= (mfm->no_retry ? 2 : 16))
+        return 0;
+    return mfm_schedule_track(mfm);
+}
+#endif
+
 /* A single-sector access needs no geometry: the controller seeks to
    the given cylinder, selects the head and scans the track for an ID field
    matching C/H/S. SET PARAMETERS only matters for multi-sector transfers. */
@@ -183,6 +304,16 @@ get_sector(mfm_t *mfm, off64_t *addr)
     const drive_t *drive = &mfm->drives[mfm->drvsel];
     int            multi = (mfm->secount != 1);
     int            head  = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
+
+#ifdef PHYSICAL_STORAGE
+    if (hdd_image_track_active(drive->hdd_num)) {
+        uint32_t lba;
+        if (!mfm_track_address(mfm, &lba))
+            return 1;
+        *addr = lba;
+        return 0;
+    }
+#endif
 
     /* FIXME: See if this is even needed - if the code is present, IBM AT
               diagnostics v2.07 will error with: ERROR 152 - SYSTEM BOARD. */
@@ -233,15 +364,9 @@ get_sector_format(mfm_t *mfm, off64_t *addr)
         return 1;
     }
 
-    if (head > drive_hpc(drive, 0)) {
+    if (head >= drive_hpc(drive, 0)) {
         st506_at_log("WD1003(%d) get_sector: past end of configured heads\n",
                      mfm->drvsel);
-        return 1;
-    }
-
-    /* We should check this in the SET_DRIVE_PARAMETERS command!  --FvK */
-    if (head > drive->hpc) {
-        st506_at_log("WD1003(%d) get_sector: past end of heads\n", mfm->drvsel);
         return 1;
     }
 
@@ -273,9 +398,41 @@ next_sector(mfm_t *mfm)
 }
 
 static void
+mfm_schedule_position(mfm_t *mfm)
+{
+    double delay = 2000.0;
+#ifdef PHYSICAL_STORAGE
+    const drive_t *drive = &mfm->drives[mfm->drvsel];
+    if (drive->tracks > 0) {
+        int cyl = mfm->command == CMD_RESTORE ? 0 : mfm->cylinder;
+        if (cyl >= drive->tracks)
+            cyl = drive->tracks - 1;
+        uint32_t addr = (uint32_t) cyl * drive->hpc * drive->spt;
+        double us = hdd_seek_get_time(&hdd[drive->hdd_num], addr,
+                                      mfm->command == CMD_VERIFY ? HDD_OP_READ : HDD_OP_SEEK, 0, 0.0);
+        if (mfm->command == CMD_SEEK && hdd_image_track_active(drive->hdd_num)) {
+            double pulses = mfm_step_train(drive, cyl);
+            if (us < pulses)
+                us = pulses;
+        }
+        if (us > delay)
+            delay = us;
+    }
+#endif
+    timer_on_auto(&mfm->callback_timer, delay);
+}
+
+static void
 mfm_cmd(mfm_t *mfm, uint8_t val)
 {
     drive_t *drive = &mfm->drives[mfm->drvsel];
+
+#ifdef PHYSICAL_STORAGE
+    if (getenv("86BOX_STORAGE_TRACE"))
+        always_log("WD1003 command=%02x drive=%d present=%d CHS=%u/%u/%u count=%u WPC=%u\n",
+                   val, mfm->drvsel, drive->present, mfm->cylinder, mfm->head,
+                   mfm->sector, mfm->secount, mfm->precomp);
+#endif
 
     if (!drive->present) {
         /* This happens if sofware polls all drives. */
@@ -291,20 +448,19 @@ mfm_cmd(mfm_t *mfm, uint8_t val)
     mfm->command  = val;
     mfm->error    = 0;
     mfm->longmode = 0;
+#ifdef PHYSICAL_STORAGE
+    mfm->no_retry = val & 1;
+    mfm->attempts = 0;
+    mfm->invalid_chs = 0;
+#endif
 
     switch (val & 0xf0) {
         case CMD_RESTORE:
-            drive->steprate = (val & 0x0f);
-            mfm->command &= 0xf0;
-            mfm->status = STAT_BUSY;
-            timer_set_delay_u64(&mfm->callback_timer, 200 * MFM_TIME);
-            break;
-
         case CMD_SEEK:
             drive->steprate = (val & 0x0f);
             mfm->command &= 0xf0;
             mfm->status = STAT_BUSY;
-            timer_set_delay_u64(&mfm->callback_timer, 200 * MFM_TIME);
+            mfm_schedule_position(mfm);
             break;
 
         default:
@@ -319,6 +475,10 @@ mfm_cmd(mfm_t *mfm, uint8_t val)
                     mfm->command &= 0xfc;
                     mfm->longmode = !!(val & 2);
                     mfm->status = STAT_BUSY;
+#ifdef PHYSICAL_STORAGE
+                    if (mfm_schedule_track(mfm))
+                        break;
+#endif
                     {
                         /* Calculate seek time based on CHS position */
                         int     head      = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
@@ -346,11 +506,17 @@ mfm_cmd(mfm_t *mfm, uint8_t val)
                 case CMD_VERIFY + 1:
                     mfm->command &= 0xfe;
                     mfm->status = STAT_BUSY;
-                    timer_set_delay_u64(&mfm->callback_timer, 200 * MFM_TIME);
+#ifdef PHYSICAL_STORAGE
+                    if (mfm_schedule_track(mfm))
+                        break;
+#endif
+                    mfm_schedule_position(mfm);
                     break;
 
                 case CMD_FORMAT:
-                    mfm->status = STAT_DRQ | STAT_BUSY;
+                    /* Host transfers one 512-byte interleave table before
+                       the controller becomes busy formatting the track. */
+                    mfm->status = STAT_READY | STAT_DRQ | STAT_DSC;
                     mfm->pos    = 0;
                     break;
 
@@ -379,10 +545,18 @@ mfm_write_data_done(mfm_t *mfm)
 {
     mfm->pos    = 0;
     mfm->status = STAT_BUSY;
+#ifdef PHYSICAL_STORAGE
+    if (mfm_schedule_track(mfm))
+        return;
+#endif
     {
         drive_t *wr_drive = &mfm->drives[mfm->drvsel];
         int      head     = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
         off64_t  wr_addr  = ((((off64_t) mfm->cylinder * drive_hpc(wr_drive, mfm->secount != 1)) + head) * drive_spt(wr_drive, mfm->secount != 1)) + (mfm->sector - 1);
+#ifdef PHYSICAL_STORAGE
+        if (mfm->command == CMD_FORMAT)
+            wr_addr = ((off64_t) mfm->cylinder * wr_drive->hpc + head) * wr_drive->spt;
+#endif
         double   seek_us  = hdd_seek_get_time(&hdd[wr_drive->hdd_num], (uint32_t) wr_addr, HDD_OP_WRITE, 1, 0.0);
         uint64_t delay    = (seek_us > (double)(SECTOR_TIME / TIMER_USEC))
                             ? (uint64_t)(seek_us * TIMER_USEC) : SECTOR_TIME;
@@ -399,9 +573,14 @@ mfm_writew(uint16_t port, uint16_t val, void *priv)
         mfm_write(port, val & 0xff, priv);
         if (port != 0x01f7)
             mfm_write(port + 1, (val >> 8) & 0xff, priv);
+    } else if (!(mfm->status & STAT_DRQ) ||
+               (mfm->command != CMD_WRITE && mfm->command != CMD_FORMAT)) {
+        return;
     } else if (mfm->longmode && (mfm->pos >= 512)) {
         /* A long transfer has four ECC bytes after the data. */
-        mfm->ecc_count += 2;
+        mfm->ecc[mfm->ecc_count++] = val & 0xff;
+        if (mfm->ecc_count < 4)
+            mfm->ecc[mfm->ecc_count++] = val >> 8;
         if (mfm->ecc_count >= 4)
             mfm_write_data_done(mfm);
     } else {
@@ -427,10 +606,19 @@ mfm_write(uint16_t port, uint8_t val, void *priv)
 
     st506_at_log("WD1003 write(%04x, %02x)\n", port, val);
 
+    /* The task file must remain stable throughout timed transfers.
+       Device control, including reset, remains accessible. */
+    if ((mfm->status & STAT_BUSY) && port != 0x03f6)
+        return;
+
     switch (port) {
         case 0x01f0: /* data */
+            if (!(mfm->status & STAT_DRQ) ||
+                (mfm->command != CMD_WRITE && mfm->command != CMD_FORMAT))
+                return;
             if (mfm->longmode && (mfm->pos >= 512)) {
-                if (++mfm->ecc_count >= 4)
+                mfm->ecc[mfm->ecc_count++] = val;
+                if (mfm->ecc_count >= 4)
                     mfm_write_data_done(mfm);
                 return;
             }
@@ -481,7 +669,7 @@ mfm_write(uint16_t port, uint8_t val, void *priv)
                 mfm->status = STAT_BUSY;
             } else if (!(mfm->fdisk & 0x04) && (val & 0x04)) {
                 /* Drive held in reset. */
-                timer_disable(&mfm->callback_timer);
+                timer_stop(&mfm->callback_timer);
                 mfm->status = STAT_BUSY;
             }
             old        = mfm->fdisk;
@@ -500,12 +688,16 @@ static void
 mfm_read_data_done(mfm_t *mfm)
 {
     mfm->pos    = 0;
-    mfm->status = STAT_READY | STAT_DSC;
+    mfm->status = STAT_READY | STAT_DSC | (mfm->status & STAT_ECC);
     if (mfm->command == CMD_READ) {
         mfm->secount = (mfm->secount - 1) & 0xff;
         if (mfm->secount) {
             next_sector(mfm);
             mfm->status = STAT_BUSY | STAT_READY | STAT_DSC;
+#ifdef PHYSICAL_STORAGE
+            if (mfm_schedule_track(mfm))
+                return;
+#endif
             {
                 drive_t *rd_drive = &mfm->drives[mfm->drvsel];
                 int      head     = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
@@ -532,10 +724,12 @@ mfm_readw(uint16_t port, void *priv)
             ret |= 0xff00;
         else
             ret |= (mfm_read(port + 1, priv) << 8);
+    } else if (!(mfm->status & STAT_DRQ) || mfm->command != CMD_READ) {
+        return 0xffff;
     } else if (mfm->longmode && (mfm->pos >= 512)) {
-        /* A long transfer has four ECC bytes after the data; the image
-           holds data fields only, so they read back as zero. */
-        mfm->ecc_count += 2;
+        ret = mfm->ecc[mfm->ecc_count++];
+        if (mfm->ecc_count < 4)
+            ret |= mfm->ecc[mfm->ecc_count++] << 8;
         if (mfm->ecc_count >= 4)
             mfm_read_data_done(mfm);
     } else {
@@ -562,11 +756,13 @@ mfm_read(uint16_t port, void *priv)
 
     switch (port) {
         case 0x01f0: /* data */
+            if (!(mfm->status & STAT_DRQ) || mfm->command != CMD_READ)
+                break;
             if (mfm->longmode && (mfm->pos >= 512)) {
                 /* The ECC bytes are transferred one at a time. */
-                if (++mfm->ecc_count >= 4)
+                ret = mfm->ecc[mfm->ecc_count++];
+                if (mfm->ecc_count >= 4)
                     mfm_read_data_done(mfm);
-                ret = 0x00;
                 break;
             }
             ret = mfm_readw(port, mfm) & 0xff;
@@ -599,11 +795,13 @@ mfm_read(uint16_t port, void *priv)
 
         case 0x01f7: /* Status */
             irq_lower(mfm);
+            fallthrough;
+        case 0x03f6: /* Alternate status does not acknowledge the IRQ. */
             ret = mfm->status;
-            break;
-
-        case 0x03f6: /* Alternate status: reading it does not acknowledge the IRQ */
-            ret = mfm->status;
+#ifdef PHYSICAL_STORAGE
+            if (mfm->drives[mfm->drvsel].present && hdd[mfm->drives[mfm->drvsel].hdd_num].speed_preset)
+                ret = storage_physics_hdd_status(mfm->drives[mfm->drvsel].hdd_num, ret);
+#endif
             break;
 
         default:
@@ -630,6 +828,47 @@ do_seek(mfm_t *mfm)
 }
 
 static void
+mfm_transfer_error(mfm_t *mfm, uint8_t error, int writing)
+{
+#ifdef PHYSICAL_STORAGE
+    if (getenv("86BOX_STORAGE_TRACE"))
+        always_log("WD1003 error=%02x drive=%d CHS=%u/%u/%u remaining=%u\n",
+                   error, mfm->drvsel, mfm->cylinder, mfm->head, mfm->sector, mfm->secount);
+#endif
+    mfm->error  = error;
+    mfm->status = STAT_READY | STAT_DSC | STAT_ERR;
+    if (writing)
+        ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
+    else
+        ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 0);
+    irq_raise(mfm);
+}
+
+static uint8_t
+mfm_media_error(const drive_t *drive)
+{
+#ifdef PHYSICAL_STORAGE
+    if (hdd_image_track_active(drive->hdd_num))
+        return hdd_image_track_error(drive->hdd_num);
+#else
+    (void) drive;
+#endif
+    return ERR_BAD_BLOCK;
+}
+
+#ifdef PHYSICAL_STORAGE
+/* The WPC register contains the first compensated cylinder divided by 4.
+   The all-ones BIOS sentinel inhibits precompensation. Latch it at WRITE
+   GATE, including FORMAT, rather than while a different unit is selected. */
+static void
+mfm_precomp(const mfm_t *mfm)
+{
+    hdd_image_track_precomp(mfm->drives[mfm->drvsel].hdd_num,
+                            mfm->precomp == 0xff ? -1 : 4 * mfm->precomp);
+}
+#endif
+
+static void
 do_callback(void *priv)
 {
     mfm_t   *mfm   = (mfm_t *) priv;
@@ -650,6 +889,9 @@ do_callback(void *priv)
         drive->cfg_spt  = 0;    /* need new parameters */
 
         mfm->reset = 0;
+#ifdef PHYSICAL_STORAGE
+        mfm->invalid_chs = 0;
+#endif
 
         ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 0);
         ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
@@ -657,6 +899,13 @@ do_callback(void *priv)
         return;
     }
 
+#ifdef PHYSICAL_STORAGE
+    if (mfm->invalid_chs) {
+        mfm->invalid_chs = 0;
+        mfm_transfer_error(mfm, ERR_ID_NOT_FOUND, mfm->command == CMD_WRITE || mfm->command == CMD_FORMAT);
+        return;
+    }
+#endif
     switch (mfm->command) {
         case CMD_RESTORE:
             st506_at_log("WD1003(%d) restore, step=%d\n",
@@ -675,6 +924,7 @@ do_callback(void *priv)
             irq_raise(mfm);
             break;
 
+        case CMD_VERIFY:
         case CMD_READ: {
 #ifdef ENABLE_ST506_AT_LOG
             int head = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
@@ -683,21 +933,55 @@ do_callback(void *priv)
 #endif
             do_seek(mfm);
             if (get_sector(mfm, &addr)) {
-                mfm->error  = ERR_ID_NOT_FOUND;
-                read_error:
-                                mfm->status = STAT_READY | STAT_DSC | STAT_ERR;
-                irq_raise(mfm);
+                mfm_transfer_error(mfm, ERR_ID_NOT_FOUND, 0);
                 break;
             }
 
+            if (mfm->longmode) {
+                memset(mfm->ecc, 0, sizeof(mfm->ecc));
+#ifdef PHYSICAL_STORAGE
+                if (hdd_image_track_active(drive->hdd_num))
+                    hdd_image_track_long(drive->hdd_num, mfm->ecc, 0);
+#endif
+            }
             if (hdd_image_read(drive->hdd_num, addr, 1, (uint8_t *) mfm->buffer) < 0) {
-                mfm->error = ERR_BAD_BLOCK;
-                goto read_error;
+                uint8_t error = mfm_media_error(drive);
+#ifdef PHYSICAL_STORAGE
+                if (mfm_retry(mfm, error))
+                    break;
+#endif
+                mfm_transfer_error(mfm, error, 0);
+                break;
             }
 
+#ifdef PHYSICAL_STORAGE
+            mfm->attempts  = 0;
+            if (!mfm->longmode && hdd_image_track_active(drive->hdd_num) &&
+                hdd_image_track_corrected(drive->hdd_num))
+                mfm->status |= STAT_ECC;
+#endif
             mfm->pos       = 0;
             mfm->ecc_count = 0;
-            mfm->status = STAT_DRQ | STAT_READY | STAT_DSC;
+            if (mfm->command == CMD_VERIFY) {
+                /* Read and check every record without host data transfer.
+                   On failure CHS and sector count identify the first
+                   unfinished sector. Only the final sector raises IRQ. */
+                if (--mfm->secount) {
+                    next_sector(mfm);
+                    ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 1);
+#ifdef PHYSICAL_STORAGE
+                    if (mfm_schedule_track(mfm))
+                        break;
+#endif
+                    timer_set_delay_u64(&mfm->callback_timer, SECTOR_TIME);
+                } else {
+                    ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 0);
+                    mfm->status = STAT_READY | STAT_DSC | (mfm->status & STAT_ECC);
+                    irq_raise(mfm);
+                }
+                break;
+            }
+            mfm->status = STAT_DRQ | STAT_READY | STAT_DSC | (mfm->status & STAT_ECC);
             irq_raise(mfm);
             ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 1);
             break;
@@ -710,17 +994,27 @@ do_callback(void *priv)
 #endif
             do_seek(mfm);
             if (get_sector(mfm, &addr)) {
-                mfm->error  = ERR_ID_NOT_FOUND;
-                write_error:
-                                mfm->status = STAT_READY | STAT_DSC | STAT_ERR;
-                irq_raise(mfm);
+                mfm_transfer_error(mfm, ERR_ID_NOT_FOUND, 1);
                 break;
             }
 
+#ifdef PHYSICAL_STORAGE
+            mfm_precomp(mfm);
+            if (mfm->longmode && hdd_image_track_active(drive->hdd_num))
+                hdd_image_track_long(drive->hdd_num, mfm->ecc, 1);
+#endif
             if (hdd_image_write(drive->hdd_num, addr, 1, (uint8_t *) mfm->buffer) < 0) {
-                mfm->error = ERR_BAD_BLOCK;
-                goto write_error;
+                uint8_t error = mfm_media_error(drive);
+#ifdef PHYSICAL_STORAGE
+                if (mfm_retry(mfm, error))
+                    break;
+#endif
+                mfm_transfer_error(mfm, error, 1);
+                break;
             }
+#ifdef PHYSICAL_STORAGE
+            mfm->attempts = 0;
+#endif
             irq_raise(mfm);
             mfm->secount = (mfm->secount - 1) & 0xff;
 
@@ -735,19 +1029,6 @@ do_callback(void *priv)
                 ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
             break;
         }
-        case CMD_VERIFY: {
-#ifdef ENABLE_ST506_AT_LOG
-            int head = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
-            st506_at_log("WD1003(%d) verify(%d,%d,%d)\n",
-                         mfm->drvsel, mfm->cylinder, head, mfm->sector);
-#endif
-            do_seek(mfm);
-            mfm->pos    = 0;
-            mfm->status = STAT_READY | STAT_DSC;
-            irq_raise(mfm);
-            ui_sb_update_icon(SB_HDD | HDD_BUS_MFM, 1);
-            break;
-        }
         case CMD_FORMAT: {
 #ifdef ENABLE_ST506_AT_LOG
             int head = mfm->head & (mfm->hs3en ? 0x0f : 0x07);
@@ -755,18 +1036,31 @@ do_callback(void *priv)
                          mfm->drvsel, mfm->cylinder, head);
 #endif
             do_seek(mfm);
-            if (get_sector_format(mfm, &addr)) {
-                mfm->error  = ERR_ID_NOT_FOUND;
-                mfm->status = STAT_READY | STAT_DSC | STAT_ERR;
-                irq_raise(mfm);
+            if (get_sector_format(mfm, &addr) || !mfm->secount || mfm->secount > drive->spt) {
+                mfm_transfer_error(mfm, ERR_ID_NOT_FOUND, 1);
                 break;
             }
 
+#ifdef PHYSICAL_STORAGE
+            /* WD interleave table in physical order. The low byte marks
+               a bad sector, the high byte is the sector ID to write. */
+            uint8_t table[sizeof(mfm->buffer)];
+            for (unsigned i = 0; i < mfm->secount; ++i) {
+                table[2 * i]     = mfm->buffer[i] & 0x80;
+                table[2 * i + 1] = mfm->buffer[i] >> 8;
+            }
+            mfm_precomp(mfm);
+            if (hdd_image_format_track(drive->hdd_num, addr, mfm->secount, table) < 0) {
+                mfm_transfer_error(mfm, ERR_ABRT, 1);
+                break;
+            }
+#else
             hdd_image_zero(drive->hdd_num, addr, mfm->secount);
-
+#endif
+            mfm->secount = 0;
             mfm->status = STAT_READY | STAT_DSC;
             irq_raise(mfm);
-            ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 1);
+            ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
             break;
         }
         case CMD_DIAGNOSE:
@@ -834,6 +1128,9 @@ loadhd(mfm_t *mfm, int c, int d, UNUSED(const char *fn))
         return;
     }
 
+#ifdef PHYSICAL_STORAGE
+    hdd_preset_apply(d);
+#endif
     drive->spt     = hdd[d].spt;
     drive->hpc     = hdd[d].hpc;
     drive->tracks  = hdd[d].tracks;

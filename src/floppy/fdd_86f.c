@@ -34,6 +34,10 @@
 #include <86box/plat.h>
 #include <86box/fdd.h>
 #include <86box/fdd_86f.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#    include "../storage/physical/ps_floppy_flux.h"
+#endif
 
 /*
  * Let's give this some more logic:
@@ -217,7 +221,68 @@ typedef struct d86f_t {
     uint32_t         clock_base[2];
     uint32_t         clock_cnt[2];
     d86f_clock_evt_t clock_evts[2][D86F_MAX_CLOCK_EVENTS];
+#ifdef PHYSICAL_STORAGE
+    struct {
+        ps_floppy_flux channel;
+        const uint8_t *phase[2]; /* Borrowed from current captured revolution. */
+        uint32_t bits[2], turn;
+        unsigned attached, active, refresh;
+    } flux;
+#endif
 } d86f_t;
+
+#ifdef PHYSICAL_STORAGE
+void
+d86f_flux_attach(void *priv)
+{
+    const fdd_drive_t *drv = (const fdd_drive_t *) priv;
+    d86f_t *dev = (d86f_t *) drv->d86f_priv;
+    /* A Japanese sector-based FDI redirects to the IMG loader. */
+    if (dev && dev->version == D86FVER)
+        dev->flux.attached = 1;
+}
+
+void
+d86f_flux_phase(void *priv, int side, const uint8_t *phase, uint32_t bits)
+{
+    const fdd_drive_t *drv = (const fdd_drive_t *) priv;
+    d86f_t *dev = (d86f_t *) drv->d86f_priv;
+    if (dev && (unsigned) side < 2) {
+        dev->flux.phase[side] = phase;
+        dev->flux.bits[side]  = phase ? bits : 0;
+    }
+}
+
+static inline int
+flux_phase_at(const d86f_t *dev, int side, uint32_t pos)
+{
+    if (pos >= dev->flux.bits[side])
+        return 0;
+    const uint8_t pair = dev->flux.phase[side][pos >> 1];
+    return (int) ((pair >> ((pos & 1u) * 4)) & 15u) - 7;
+}
+
+uint64_t
+d86f_flux_period(void *priv, uint64_t ticks)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    d86f_t *dev = (d86f_t *) drv->d86f_priv;
+    if (!dev || !dev->flux.attached)
+        return ticks;
+    if (!dev->flux.refresh) {
+        dev->flux.active = storage_physics_fdd_flux(drv->id, &dev->flux.channel);
+        dev->flux.refresh = dev->flux.channel.period_scale > 4 ? 15 : 255;
+    } else
+        dev->flux.refresh--;
+    if (!dev->flux.active)
+        return ticks;
+    const int side = fdd_is_double_sided(drv) ? (fdd_get_head(drv) & 1) : 0;
+    const uint32_t pos = dev->track_pos;
+    const uint32_t next = pos + 1 == dev->flux.bits[side] ? 0 : pos + 1;
+    return ps_floppy_flux_period(&dev->flux.channel, ticks, flux_phase_at(dev, side, pos),
+                                 flux_phase_at(dev, side, next));
+}
+#endif
 
 static const uint8_t encoded_fm[64] = {
     0xaa, 0xab, 0xae, 0xaf, 0xba, 0xbb, 0xbe, 0xbf,
@@ -742,6 +807,9 @@ d86f_unregister(void *priv)
     drv->d86f_handler.check_crc         = 0;
 
     dev->version = 0x0063; /* Proxied formats report as version 0.99. */
+#ifdef PHYSICAL_STORAGE
+    memset(&dev->flux, 0, sizeof(dev->flux));
+#endif
     dev->clock_base[0] = dev->clock_base[1] = 0;
     dev->clock_cnt[0]  = dev->clock_cnt[1]  = 0;
 }
@@ -1378,6 +1446,23 @@ d86f_get_bit(void *priv, const int side)
     }
 
     const uint16_t current_bit = (encoded_data >> track_bit) & 1;
+#ifdef PHYSICAL_STORAGE
+    if (dev->flux.active) {
+        const unsigned surface = (surface_data >> track_bit) & 1;
+        const uint16_t prev = dev->last_word[side];
+        dev->last_word[side] <<= 1;
+        if (current_bit || surface) {
+            unsigned distance = 1;
+            if (dev->flux.channel.detailed)
+                while (distance < 8 && !(prev & (1u << (distance - 1))))
+                    distance++;
+            dev->last_word[side] |= ps_floppy_flux_read(&dev->flux.channel,
+                2u * dev->cur_track + side, dev->track_pos, dev->flux.turn, current_bit,
+                surface, flux_phase_at(dev, side, dev->track_pos), distance);
+        }
+        return;
+    }
+#endif
     dev->last_word[side] <<= 1;
 
     if (d86f_has_surface_desc(drv) && sd) {
@@ -1975,6 +2060,9 @@ d86f_advance_bit(void *priv, const int side)
     dev->track_pos %= drv->d86f_handler.get_raw_size(drv, side);
 
     if (dev->track_pos == drv->d86f_handler.index_hole_pos(drv, side)) {
+#ifdef PHYSICAL_STORAGE
+        dev->flux.turn++;
+#endif
         drv->d86f_handler.read_revolution(drv);
 
         if (dev->state != STATE_IDLE)

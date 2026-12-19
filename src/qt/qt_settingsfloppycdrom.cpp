@@ -812,6 +812,12 @@ SettingsFloppyCDROM::onFloppyRowChanged(const QModelIndex &current)
         if (name) {
             const fdd_audio_profile_config_t *profile = fdd_audio_get_profile(i);
             if (profile) {
+#ifdef PHYSICAL_STORAGE
+                const bool large = QByteArray(fdd_get_internal_name(type)).startsWith("525");
+                if (profile->total_tracks && large != (QByteArray(profile->internal_name) == "epson-sd700" ||
+                                                       QByteArray(profile->internal_name) == "panasonic-ju475"))
+                    continue;
+#endif
                 // Only show profiles that match the drive type's track count
                 if (profile->total_tracks == 0 || 
                     (is_40_track && profile->total_tracks == 40) || 

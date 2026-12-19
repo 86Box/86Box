@@ -103,6 +103,9 @@
 #include <86box/device.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/plat.h>
 #include <86box/ui.h>
 #include <86box/machine.h>
@@ -115,6 +118,7 @@
 
 enum {
     STATE_IDLE = 0,
+    STATE_SEEK_WAIT,
     STATE_RECV,
     STATE_RDATA,
     STATE_RDONE,
@@ -825,6 +829,43 @@ st506_callback(void *priv)
 
     st506_mca_log("st506_callback(%d): %02X\n", dev->drive, cmd);
 
+#ifdef PHYSICAL_STORAGE
+    /* A seek must finish before the adapter advances its logical CHS
+     * registers. Recheck the live pins at the predicted arrival time. */
+    if (drive->present && hdd[drive->hdd_num].speed_preset &&
+        (dev->state == STATE_IDLE || dev->state == STATE_SEEK_WAIT) &&
+        (ccb->cmd == CMD_RECALIBRATE || ccb->cmd == CMD_SEEK ||
+         ccb->cmd == CMD_READ_SECTORS || ccb->cmd == CMD_READ_VERIFY ||
+         ccb->cmd == CMD_READ_ID || ccb->cmd == CMD_WRITE_SECTORS ||
+         ccb->cmd == CMD_WRITE_VERIFY || ccb->cmd == CMD_FORMAT_DRIVE ||
+         ccb->cmd == CMD_FORMAT_TRACK)) {
+        uint8_t pins = storage_physics_hdd_lines(drive->hdd_num);
+        if (pins != STORAGE_BOTH) {
+            dev->ssb.not_ready = !(pins & STORAGE_DRDY);
+            dev->ssb.seek_end = 0;
+            dev->intstat |= ISR_TERMINATION;
+            do_finish(dev);
+            return;
+        }
+        int cyl = drive->cur_cyl;
+        if (ccb->cmd == CMD_RECALIBRATE)
+            cyl = 0;
+        else if (ccb->cmd == CMD_SEEK && ccb->ec_p)
+            cyl = drive->tracks - 1;
+        else if ((ccb->auto_seek || ccb->cmd == CMD_SEEK || ccb->cmd == CMD_FORMAT_TRACK) &&
+                 ccb->cmd != CMD_FORMAT_DRIVE)
+            cyl = ccb->cyl_low | (ccb->cyl_high << 8);
+        if (dev->state == STATE_IDLE && cyl != drive->cur_cyl && cyl < drive->tracks) {
+            uint32_t lba = (uint32_t) cyl * drive->hpc * drive->spt;
+            double us = hdd_seek_get_time(&hdd[drive->hdd_num], lba, HDD_OP_SEEK, 0, 0.0);
+            dev->state = STATE_SEEK_WAIT;
+            timer_advance_u64(&dev->timer, (uint64_t) (us * TIMER_USEC));
+            return;
+        }
+        dev->state = STATE_IDLE;
+    }
+#endif
+
     switch (ccb->cmd) {
         case CMD_READ_VERIFY:
             ccb->no_data = 1;
@@ -1195,6 +1236,16 @@ st506_send_ssb(mfm_t *dev)
         dev->ssb.sect_size  = 0x02; /* 512 bytes */
     }
 
+#ifdef PHYSICAL_STORAGE
+    {
+        const drive_t *selected = &dev->drives[!!dev->drive];
+        if (selected->present && hdd[selected->hdd_num].speed_preset) {
+            uint8_t pins = storage_physics_hdd_lines(selected->hdd_num);
+            dev->ssb.not_ready |= !(pins & STORAGE_DRDY);
+            dev->ssb.seek_end &= !!(pins & STORAGE_DSC);
+        }
+    }
+#endif
     /* Update position fields. */
     dev->ssb.track_0       = !!(dev->track == 0);
     dev->ssb.last_cyl_low  = dev->ssb.curr_cyl_low;
@@ -1613,6 +1664,9 @@ mfm_init(UNUSED(const device_t *info))
                 drive->present = 0;
                 continue;
             }
+#ifdef PHYSICAL_STORAGE
+            hdd_preset_apply(i);
+#endif
             drive->id = c;
 
             /* These are the "hardware" parameters (from the image.) */

@@ -37,5 +37,7 @@ extern void speaker_set_pc98_state(int enabled, int output);
    speaker_render_routed(). NULL ends the routing. */
 extern void speaker_set_route(void *source);
 extern void speaker_render_routed(int32_t *buffer, uint16_t len, int mute);
+extern int speaker_mount_case(void *source);
+extern void speaker_render_case(void *source, int32_t *buffer, uint16_t len);
 
 #endif /*SOUND_SPEAKER_H*/

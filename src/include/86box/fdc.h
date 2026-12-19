@@ -100,6 +100,17 @@ typedef struct fdc_host_t {
     void (*irq)(void *priv, int set);
 } fdc_host_t;
 
+typedef struct fdc_seek_slot_t {
+    struct fdc_t *controller;
+    pc_timer_t    timer;     /* Pulse train when the drive select is gated. */
+    uint8_t       active;
+    uint8_t       select;
+    uint8_t       target;
+    uint8_t       recal;
+    uint8_t       pulses;
+    uint64_t      step_period;
+} fdc_seek_slot_t;
+
 typedef struct fdc_t {
     uint8_t dor;
     uint8_t stat;
@@ -175,6 +186,15 @@ typedef struct fdc_t {
 
     uint16_t pcn[4];
 
+    /* Base 765 seeks execute independently of the command/result registers.
+       Slots are physical drives, busy bits and ST0 name logical units. */
+    uint8_t nec_b;
+    uint8_t seek_busy;
+    fdc_seek_slot_t seek_slot[4];
+    uint8_t seek_result[4];
+    uint8_t seek_results;
+    uint64_t head_until[4]; /* HUT deadline per physical drive, CPU ticks. */
+
     uint16_t base_address;
     uint16_t rw_track;
 
@@ -217,6 +237,13 @@ typedef struct fdc_t {
     const fdc_host_t *host;
     void             *host_priv;
 } fdc_t;
+
+/* The DP8473 also uses NEC command exclusions, but has AT mechanics. */
+static inline int
+fdc_is_nec765(const fdc_t *fdc)
+{
+    return (fdc->flags & (FDC_FLAG_NEC | FDC_FLAG_AT)) == FDC_FLAG_NEC;
+}
 
 extern void fdc_remove(fdc_t *fdc);
 extern void fdc_poll(fdc_t *fdc);

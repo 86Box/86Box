@@ -48,6 +48,9 @@ struct pfi_raw_trk_t {
 typedef struct pfi_dec_rev_t {
     uint8_t        *data;
     uint8_t        *weak;
+#ifdef PHYSICAL_STORAGE
+    uint8_t        *phase; /* Two signed residuals per byte, biased by seven. */
+#endif
     uint32_t        size_bits;
     pce_bclk_evt_t *bclk;
     uint32_t        bclk_cnt;
@@ -70,6 +73,9 @@ typedef struct pfi_dec_buf_t {
     uint8_t  *buf;
     uint8_t  *weak;
     uint32_t *clk;
+#ifdef PHYSICAL_STORAGE
+    uint8_t  *phase;
+#endif
 } pfi_dec_buf_t;
 
 typedef struct pfi_img_t {
@@ -130,6 +136,9 @@ pfi_dec_buf_free(pfi_dec_buf_t *b)
     free(b->buf);
     free(b->weak);
     free(b->clk);
+#ifdef PHYSICAL_STORAGE
+    free(b->phase);
+#endif
     memset(b, 0, sizeof(*b));
 }
 
@@ -161,6 +170,12 @@ pfi_dec_buf_reserve(pfi_dec_buf_t *b, uint32_t cnt)
     if (nc == NULL)
         return 1;
     b->clk = nc;
+#ifdef PHYSICAL_STORAGE
+    uint8_t *np = (uint8_t *) realloc(b->phase, max / 2u);
+    if (np == NULL)
+        return 1;
+    b->phase = np;
+#endif
 
     b->max = max;
     return 0;
@@ -175,6 +190,10 @@ pfi_dec_buf_add_bit(pfi_dec_buf_t *b, int val, int weak, uint32_t clk)
     pce_bit_set(b->buf, b->cnt, val);
     pce_bit_set(b->weak, b->cnt, weak);
     b->clk[b->cnt] = clk;
+#ifdef PHYSICAL_STORAGE
+    if (!(b->cnt & 1u))
+        b->phase[b->cnt >> 1] = 0x77;
+#endif
     b->cnt++;
     return 0;
 }
@@ -206,6 +225,9 @@ pfi_dec_trk_free(pfi_dec_trk_t *trk)
         free(trk->revs[i].data);
         free(trk->revs[i].weak);
         free(trk->revs[i].bclk);
+#ifdef PHYSICAL_STORAGE
+        free(trk->revs[i].phase);
+#endif
     }
     memset(trk, 0, sizeof(*trk));
 }
@@ -561,6 +583,16 @@ pfi_trk_decode_bits(const pfi_raw_trk_t *trk, pfi_dec_buf_t *dst, uint32_t rate,
         weak >>= 1;
         pulse -= 1.0;
 
+#ifdef PHYSICAL_STORAGE
+        /* Save the subcell error before the phase detector feeds it
+         * back. The normal clock-event path still carries the slow
+         * rate changes. No change to decoded bits or the 86F export. */
+        const double err = pulse < -.4375 ? -.4375 : pulse > .4375 ? .4375 : pulse;
+        const unsigned value = (unsigned) (err * 16.0 + 7.5);
+        const uint32_t pos = dst->cnt - 1;
+        const unsigned shift = (pos & 1u) * 4;
+        dst->phase[pos >> 1] = (uint8_t) ((dst->phase[pos >> 1] & ~(15u << shift)) | (value << shift));
+#endif
         if (pulse < 0.0) {
             cell *= adjust1;
             if (cell < limit1)
@@ -1161,6 +1193,12 @@ pfi_decode_track(pfi_img_t *img, int c, int h)
            real capture; PCE only flags those on request too. */
         memcpy(rev->data, bit.buf, byte_len);
         rev->size_bits = size_bits;
+#ifdef PHYSICAL_STORAGE
+        const size_t phase_bytes = (size_bits + 1u) >> 1;
+        rev->phase = (uint8_t *) malloc(phase_bytes);
+        if (rev->phase)
+            memcpy(rev->phase, bit.phase, phase_bytes);
+#endif
 
         pfi_decode_clock_events(&bit, rate, &rev->bclk, &rev->bclk_cnt);
         dec->rev_cnt++;
@@ -1573,8 +1611,12 @@ pfi_byteperiod(void *priv)
 }
 
 static void
-pfi_load_side(pfi_t *dev, int side)
+pfi_load_side(fdd_drive_t *drv, int side)
 {
+    pfi_t *dev = (pfi_t *) drv->local;
+#ifdef PHYSICAL_STORAGE
+    d86f_flux_phase(drv, side, NULL, 0);
+#endif
     memset(dev->track_data[side], 0, sizeof(dev->track_data[side]));
     memset(dev->track_surface[side], 0, sizeof(dev->track_surface[side]));
 
@@ -1588,6 +1630,9 @@ pfi_load_side(pfi_t *dev, int side)
                 memcpy(dev->track_data[side], rev->data, len);
             if (rev->weak != NULL && len > 0)
                 memcpy(dev->track_surface[side], rev->weak, len);
+#ifdef PHYSICAL_STORAGE
+            d86f_flux_phase(drv, side, rev->phase, rev->size_bits);
+#endif
 
             dev->current_side_flags[side] = dec->side_flags;
             dev->current_size_bits[side]  = rev->size_bits ? rev->size_bits : pce_default_track_bits(dec->side_flags);
@@ -1622,7 +1667,7 @@ pfi_read_revolution(void *priv)
         pfi_dec_trk_t *dec = &dev->img.dec[dev->cur_track][side];
         if (dec->decoded && dec->rev_cnt > 1u) {
             dec->cur_rev = (dec->cur_rev + 1u) % dec->rev_cnt;
-            pfi_load_side(dev, side);
+            pfi_load_side(drv, side);
         }
     }
 }
@@ -1644,8 +1689,8 @@ pfi_seek(void *priv, int track)
     dev->cur_track = track;
     d86f_set_cur_track(drv, track);
 
-    pfi_load_side(dev, 0);
-    pfi_load_side(dev, 1);
+    pfi_load_side(drv, 0);
+    pfi_load_side(drv, 1);
 }
 
 static int

@@ -35,6 +35,10 @@
 #endif
 #include <86box/hdd.h>
 #include <86box/cdrom.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#    include "cdrom_tray.h"
+#endif
 #include <86box/cdrom_image.h>
 #include <86box/cdrom_image_writable.h>
 #include <86box/cdrom_image_dvdram.h>
@@ -75,6 +79,99 @@
 #define SUBCH_RAW_P_TO_W_PRESENT       0x03
 
 cdrom_t cdrom[CDROM_NUM] = { 0 };
+
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+typedef struct {
+    pc_timer_t timer;
+    int        moving;
+    int        open;
+    int        pending_status;
+} cdrom_tray_t;
+
+static cdrom_tray_t trays[CDROM_NUM];
+
+int
+cdrom_tray_moving(uint8_t id)
+{
+    return trays[id].moving;
+}
+
+int
+cdrom_tray_open(uint8_t id)
+{
+    return trays[id].open || trays[id].moving;
+}
+
+static void
+cdrom_tray_cancel(uint8_t id)
+{
+    cdrom_tray_t *tray = &trays[id];
+    if (tray->moving)
+        timer_stop(&tray->timer);
+    memset(tray, 0, sizeof(*tray));
+}
+
+/* The host keeps the new image mounted for history, saves and replacement.
+   Controllers see no medium until the clamp and loading mechanism settle. */
+static void
+cdrom_tray_complete(void *priv)
+{
+    cdrom_t      *dev  = priv;
+    cdrom_tray_t *tray = &trays[dev->id];
+    const double left = storage_physics_optical_tray_remaining(dev->id);
+
+    if (left > 0.0) {
+        timer_on_auto(&tray->timer, left < 1.0 ? 1.0 : left);
+        return;
+    }
+    tray->moving = 0;
+    if (tray->open || !dev->ops || tray->pending_status == CD_STATUS_EMPTY)
+        return;
+
+    dev->cd_status = tray->pending_status;
+    if (dev->cd_status >= CD_STATUS_HDDVD_REJECTED)
+        return;
+    cdrom_insert(dev->id);
+    /* Finish the controller's existing two-stage change notification.
+       Removal was already visible for the entire tray stroke. */
+    if ((dev->cd_status & CD_STATUS_TRANSITION) && dev->insert)
+        dev->insert(dev->priv);
+}
+
+static int
+cdrom_tray_move(cdrom_t *dev, int open, int loaded)
+{
+    const uint8_t id = dev->id;
+    cdrom_tray_t *tray = &trays[id];
+    const int status = tray->moving && open ? tray->pending_status : (dev->cd_status & CD_STATUS_MASK);
+    const int dvd = status == CD_STATUS_DVD || dev->dvd_ram;
+
+    cdrom_tray_cancel(id);
+    unsigned tracks = 0;
+    if (!open && loaded && !dvd && dev->ops && dev->ops->get_raw_track_info) {
+        uint8_t raw[65536];
+        int num = 0;
+        dev->ops->get_raw_track_info(dev->local, &num, raw);
+        const raw_track_info_t *info = (const raw_track_info_t *) raw;
+        for (int j = 0; j < num && j < (int) (sizeof(raw) / sizeof(*info)); ++j)
+            if (info[j].point >= 1 && info[j].point <= 99)
+                ++tracks;
+    }
+    const double delay = storage_physics_optical_tray(id, open, loaded, dvd, dev->real_speed, tracks);
+    tray->open = open;
+    if (delay <= 0.0)
+        return 0;
+    tray->moving = 1;
+    tray->pending_status = status;
+    timer_add(&tray->timer, cdrom_tray_complete, dev, 0);
+    timer_on_auto(&tray->timer, delay);
+    if (!open) {
+        dev->cd_status = CD_STATUS_EMPTY;
+        dev->swapped = 0;
+    }
+    return 1;
+}
+#endif
 
 uint16_t subq_crc16_table[256] = { 0 };
 
@@ -1943,6 +2040,16 @@ cdrom_seek_time(const cdrom_t *dev)
     uint32_t       diff = dev->seek_diff;
     const double   sd   = (double) (MAX_SEEK - MIN_SEEK);
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    /* ATAPI reads wait for a live lock in the packet callback. Avoid
+     * simulating the entire acceleration twice on the CPU thread. */
+    if (dev->bus_type == CDROM_BUS_ATAPI && storage_physics_optical_busy(dev->id))
+        return 0.0;
+    if (diff >= MIN_SEEK) {
+        const double wait = storage_physics_optical_wait(dev->id);
+        if (wait > 0) return wait;
+    }
+#endif
     if (diff < MIN_SEEK)
         return 0.0;
     if (diff > MAX_SEEK)
@@ -2000,6 +2107,11 @@ cdrom_seek(cdrom_t *dev, const uint32_t pos, const uint8_t vendor_type)
 
     cdrom_stop(dev);
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (dev->ops && dev->cd_status != CD_STATUS_EMPTY && dev->cd_status < CD_STATUS_HDDVD_REJECTED)
+        storage_physics_optical(dev->id, dev->cd_status == CD_STATUS_DVD || dev->dvd_ram,
+                                real_pos, dev->cdrom_capacity, 0, real_pos ? cdrom_get_active_speed(dev) : 1);
+#endif
     dev->seek_pos      = real_pos;
 
     dev->cached_sector = -1;
@@ -3290,6 +3402,9 @@ cdrom_readsector_raw(cdrom_t *dev, uint8_t *buffer, const int sector, const int 
         uint32_t lba    = cdrom_msf_to_lba(sector, ismsf,
                                            old_type, vendor_type);
         int      mode2  = 0;
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+        storage_physics_optical(dev->id, dev->cd_status == CD_STATUS_DVD || dev->dvd_ram, lba, dev->cdrom_capacity, 1, cdrom_get_active_speed(dev));
+#endif
 
         *len = 0;
 
@@ -4149,11 +4264,15 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
         dev->media_type = (type == CD_BLANK_CDRW) ? CDROM_MEDIA_CD_RW : CDROM_MEDIA_CD_R;
         dev->cdrom_capacity = 0;
         cdrom_log(dev->log, "Blank CD-R created\n");
-        cdrom_insert(dev->id);
-
-        /* The drive was previously empty, transition directly to UNIT ATTENTION. */
-        if (was_empty)
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+        if (!cdrom_tray_move(dev, 0, was_empty ? 1 : 2))
+#endif
+        {
             cdrom_insert(dev->id);
+
+            if (was_empty)
+                cdrom_insert(dev->id);
+        }
     }
 
     cdrom_media_changed(dev->id);
@@ -4389,6 +4508,10 @@ cdrom_hard_reset(void)
 
         if (dev->bus_type) {
             dev->id       = i;
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+            /* Already installed at power-on. Do not animate an insertion. */
+            cdrom_tray_cancel(i);
+#endif
 
             const char *vendor = cdrom_drive_types[dev->type].vendor;
             const char *model = cdrom_drive_types[dev->type].model;
@@ -4500,6 +4623,9 @@ cdrom_close(void)
             memset(&scsi_devices[dev->scsi_device_id], 0x00, sizeof(scsi_device_t));
 #endif
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+        cdrom_tray_cancel(i);
+#endif
         if (dev->close)
             dev->close(dev->priv);
 
@@ -4530,6 +4656,10 @@ cdrom_insert(const uint8_t id)
     dev->cached_sector = -1;
     dev->subc_sector = -1;
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (dev->ops && dev->cd_status != CD_STATUS_EMPTY && dev->cd_status < CD_STATUS_HDDVD_REJECTED)
+        storage_physics_optical(id, dev->cd_status == CD_STATUS_DVD || dev->dvd_ram, 0, dev->cdrom_capacity, 0, 1);
+#endif
     if (dev->bus_type && dev->insert)
         dev->insert(dev->priv);
 }
@@ -4628,6 +4758,18 @@ cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 
     cdrom_load(dev, dev->image_path, 1);
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (dev->pd_slot != CDROM_PD_SLOT_PD && dev->ops && dev->cd_status != CD_STATUS_EMPTY) {
+        if (cdrom_tray_move(dev, 0, was_empty ? 1 : 2)) {
+            cdrom_media_changed(id);
+            return 0;
+        }
+    } else if (dev->pd_slot != CDROM_PD_SLOT_PD && (!was_empty || cdrom_tray_moving(id))) {
+        /* Failed replacement: the previous image has already gone. */
+        cdrom_tray_move(dev, 1, 1);
+    } else
+        cdrom_tray_cancel(id);
+#endif
     dev->swapped = !was_empty;
 
     /* Signal media change to the emulated machine. */
@@ -4647,6 +4789,11 @@ cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 void
 cdrom_eject(const uint8_t id)
 {
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    cdrom_t *dev = &cdrom[id];
+    if (dev->pd_slot != CDROM_PD_SLOT_PD && !trays[id].open)
+        cdrom_tray_move(dev, 1, dev->ops && (dev->cd_status != CD_STATUS_EMPTY || trays[id].moving));
+#endif
     if (cdrom[id].image_path[0] == 0x00)
         return;
 
@@ -4659,6 +4806,10 @@ cdrom_reload(const uint8_t id)
 {
     cdrom_t *dev = &cdrom[id];
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (!dev->image_path[0] && !dev->prev_image_path[0] && trays[id].open)
+        cdrom_tray_move(dev, 0, 0);
+#endif
     if ((dev->image_path[0] != 0x00) || (dev->prev_image_path[0] == 0x00) ||
         (strcmp(dev->image_path, dev->prev_image_path) == 0)) {
         /* Switch from empty to empty. Do nothing. */
@@ -4682,7 +4833,20 @@ cdrom_reload(const uint8_t id)
         dev->image_path[len - 1] = '/';
 #endif
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    cdrom_load(dev, dev->image_path, 1);
+    if (dev->pd_slot != CDROM_PD_SLOT_PD) {
+        const int loaded = dev->ops && dev->cd_status != CD_STATUS_EMPTY;
+        if (!cdrom_tray_move(dev, 0, loaded) && loaded) {
+            cdrom_insert(id);
+            if ((dev->cd_status & CD_STATUS_TRANSITION) && dev->insert)
+                dev->insert(dev->priv);
+        }
+    } else
+        cdrom_tray_cancel(id);
+#else
     cdrom_load(dev, dev->image_path, 0);
+#endif
     cdrom_media_changed(id);
 }
 
@@ -4984,6 +5148,9 @@ cdrom_writesector(cdrom_t *dev, const uint8_t *buffer, int sector, int write_typ
     int     mode                = 0;
     int     form                = 0;
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    storage_physics_optical(dev->id, dev->cd_status == CD_STATUS_DVD || dev->dvd_ram, sector < 0 ? 0u : (uint32_t) sector, dev->cdrom_capacity, 2, cdrom_get_active_write_speed(dev));
+#endif
     cdrom_log(dev->log, "CD-ROM write sector:\n");
 
     if (dev->dvd_ram) {

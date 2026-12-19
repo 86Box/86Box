@@ -28,6 +28,9 @@
 #include <86box/device.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/io.h>
 #include <86box/ui.h>
 #include <86box/timer.h>
@@ -577,6 +580,10 @@ wd10_hdc_read(uint16_t addr, void *priv)
         case REG_DATA:
             return wd10_hdc_read_data(dev);
         case REG_STATUS:
+#ifdef PHYSICAL_STORAGE
+            if (dev->present[dev->unit] && hdd[dev->hdd_num[dev->unit]].speed_preset)
+                return storage_physics_hdd_status(dev->hdd_num[dev->unit], dev->status);
+#endif
             return dev->status;
         case REG_SECTOR:
             return dev->sector;
@@ -687,6 +694,9 @@ wd10_hdc_init(const device_t *info)
         if (!hdd_image_load(i))
             continue;
 
+#ifdef PHYSICAL_STORAGE
+        hdd_preset_apply(i);
+#endif
         dev->present[hdd[i].mfm_channel] = 1;
         dev->hdd_num[hdd[i].mfm_channel] = i;
         dev->spt[hdd[i].mfm_channel]     = hdd[i].spt;

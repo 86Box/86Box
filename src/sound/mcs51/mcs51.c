@@ -483,6 +483,32 @@ pop_pc(mcs51_t *c)
     c->pc |= iram_r(c, c->sp--);
 }
 
+mcs51_t *
+mcs51_clone(const mcs51_t *cpu, void *priv)
+{
+    mcs51_t *copy = malloc(sizeof(*copy));
+    if (copy) {
+        *copy = *cpu;
+        copy->cb.priv = priv;
+    }
+    return copy;
+}
+
+uint16_t
+mcs51_pc(const mcs51_t *cpu)
+{
+    return cpu->pc;
+}
+
+void
+mcs51_call(mcs51_t *cpu, uint16_t entry, uint8_t offset, const uint8_t *args, uint8_t len)
+{
+    for (unsigned i = 0; i < len; ++i)
+        iram_w(cpu, offset + i, args[i]);
+    push_pc(cpu);
+    cpu->pc = entry;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Arithmetic                                                                */
 /* ------------------------------------------------------------------------- */

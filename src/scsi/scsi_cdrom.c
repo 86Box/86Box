@@ -27,6 +27,10 @@
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/cdrom.h>
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+#    include <86box/storage_physics.h>
+#    include "../cdrom/cdrom_tray.h"
+#endif
 #include <86box/device.h>
 #include <86box/log.h>
 #include <86box/machine.h>
@@ -854,6 +858,14 @@ scsi_cdrom_set_period(scsi_cdrom_t *dev)
 
     dev->callback = 0;
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    /* IMMED acknowledges a tray command as soon as the mechanism starts.
+       Otherwise hold the status phase until the same emulated deadline. */
+    if (dev->packet_status == PHASE_COMPLETE && dev->current_cdb[0] == GPCMD_START_STOP_UNIT &&
+        (dev->current_cdb[4] & 2) && !(dev->current_cdb[1] & 1) && cdrom_tray_moving(dev->id))
+        dev->callback = storage_physics_optical_tray_remaining(dev->id);
+#endif
+
     if (dev->packet_status != PHASE_COMPLETE) {
         double  bytes_per_second;
         double  period;
@@ -1198,6 +1210,13 @@ scsi_cdrom_not_ready(scsi_cdrom_t *dev)
     scsi_cdrom_sense_key = SENSE_NOT_READY;
     scsi_cdrom_asc       = ASC_MEDIUM_NOT_PRESENT;
     scsi_cdrom_ascq      = 0;
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (cdrom_tray_moving(dev->id)) {
+        scsi_cdrom_asc = ASC_NOT_READY;
+        scsi_cdrom_ascq = ASCQ_UNIT_IN_PROCESS_OF_BECOMING_READY;
+    } else if (dev->drv->cd_status == CD_STATUS_EMPTY)
+        scsi_cdrom_ascq = cdrom_tray_open(dev->id) ? 2 : 1;
+#endif
     scsi_cdrom_info      = 0x00000000;
     scsi_cdrom_cmd_error(dev);
 }
@@ -1776,6 +1795,11 @@ scsi_command_check_ready(const scsi_cdrom_t *dev, const uint8_t *cdb)
 {
     int ret = 0;
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    /* A drive has to accept a load or eject command with no disc in it. */
+    if (cdb[0] == GPCMD_START_STOP_UNIT && (cdb[4] & 2))
+        return 0;
+#endif
     if (scsi_cdrom_command_flags[cdb[0]] & CHECK_READY) {
         /*
            Note by TC1995: Some vendor commands from X vendor don't really
@@ -2324,6 +2348,34 @@ scsi_cdrom_read(scsi_common_t *sc)
     } else
         scsi_cdrom_media_access_complete(dev, ret);
 }
+
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+/* Ignore other ATAPI devices, cached data and non-media commands. */
+int
+storage_physics_atapi_pending(ide_t *ide)
+{
+    if (ide->read != scsi_cdrom_read || !ide->sc)
+        return 0;
+    scsi_cdrom_t *dev = (scsi_cdrom_t *)ide->sc;
+    if (dev->packet_status == PHASE_COMPLETE && dev->current_cdb[0] == GPCMD_START_STOP_UNIT &&
+        (dev->current_cdb[4] & 2) && !(dev->current_cdb[1] & 1))
+        return cdrom_tray_moving(dev->id);
+    if (dev->was_cached || (dev->packet_status != PHASE_DATA_IN &&
+                            dev->packet_status != PHASE_DATA_IN_DMA)) return 0;
+    switch (dev->current_cdb[0]) {
+        case GPCMD_READ_6:
+        case GPCMD_READ_10:
+        case GPCMD_READ_12:
+        case GPCMD_READ_CD:
+        case GPCMD_READ_CD_MSF:
+        case GPCMD_READ_CD_OLD:
+        case GPCMD_READ_CD_MSF_OLD:
+            return storage_physics_optical_busy(dev->drv->id);
+        default:
+            return 0;
+    }
+}
+#endif
 
 static void
 scsi_cdrom_write(scsi_common_t *sc)
@@ -4250,6 +4302,10 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
             scsi_cdrom_set_buf_len(dev, BufLen, &len);
 
             memset(dev->buffer, 0, 8);
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+            if (cdrom_tray_open(dev->id))
+                dev->buffer[1] |= 0x10;
+#endif
             dev->buffer[5] = 1;
 
             scsi_cdrom_data_command_finish(dev, 8, 8, len, 0);
@@ -4918,7 +4974,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 /* Build supported profile list from drive capabilities. */
                 uint32_t local_profiles[CDROM_MEDIA_COUNT];
                 int max_profiles = 0;
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                int current_profile = dev->drv->cd_status == CD_STATUS_EMPTY ? 0 : MMC_PROFILE_CD_ROM;
+#else
                 int current_profile = MMC_PROFILE_CD_ROM;
+#endif
 
                 for (int m = 0; m < CDROM_MEDIA_COUNT; m++)
                     if (scsi_cdrom_has_profile(dev, m))
@@ -5281,8 +5341,13 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                         }
                     } else
                         dev->buffer[4] = dev->unit_attention ? MEC_NEW_MEDIA : MEC_NO_CHANGE;
-                    /* Power Status (1 = Active). */
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                    /* MMC Media Status, bit 0 tray open, bit 1 medium present. */
+                    dev->buffer[5] = cdrom_tray_open(dev->id) ? 1 :
+                                     (dev->buffer[4] == MEC_MEDIA_REMOVAL ? 0 : 2);
+#else
                     dev->buffer[5] = 1;
+#endif
                     dev->buffer[6] = 0;
                     dev->buffer[7] = 0;
                     used_len       = 8;
@@ -5291,9 +5356,10 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     gesn_event_header->notification_class = 0x80;
                     used_len                              = sizeof(*gesn_event_header);
                 }
-                gesn_event_header->len = used_len - sizeof(*gesn_event_header);
-
-                memmove(dev->buffer, gesn_event_header, 4);
+                /* Event Data Length excludes the two length bytes, in wire order. */
+                dev->buffer[0] = 0;
+                dev->buffer[1] = used_len - 2;
+                used_len = MIN(used_len, ((int) cdb[7] << 8) | cdb[8]);
 
                 scsi_cdrom_set_buf_len(dev, BufLen, &used_len);
 
@@ -5549,17 +5615,21 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
             switch (cdb[4] & 3) {
                 case 0: /* Stop the disc. */
                     scsi_cdrom_stop(sc);
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                    storage_physics_eject(dev->drv->id);
+#endif
                     break;
                 case 1: /* Start the disc and read the TOC. */
-                    /*
-                       This makes no sense under emulation as this would do
-                       absolutely nothing, so just break.
-                     */
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                    if (dev->drv->ops && dev->drv->cd_status != CD_STATUS_EMPTY && dev->drv->cd_status < CD_STATUS_HDDVD_REJECTED)
+                        storage_physics_optical(dev->drv->id, dev->drv->cd_status == CD_STATUS_DVD ||
+                                                dev->drv->dvd_ram, 0, dev->drv->cdrom_capacity, 0, 1);
+#endif
                     dev->toc_cached = 0;
                     scsi_cdrom_cache_toc(dev);
                     break;
                 case 2: /* Eject the disc if possible. */
-                    if ((dev->pd != NULL) && (dev->cd_prevent || scsi_pd_is_prevented(dev->pd))) {
+                    if (dev->cd_prevent || (dev->pd && scsi_pd_is_prevented(dev->pd))) {
                         scsi_cdrom_sense_key = SENSE_ILLEGAL_REQUEST;
                         scsi_cdrom_asc       = 0x53;
                         scsi_cdrom_ascq      = 0x02;

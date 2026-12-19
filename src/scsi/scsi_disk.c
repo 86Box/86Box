@@ -32,6 +32,9 @@
 #include <86box/ui.h>
 #include <86box/hdd.h>
 #include <86box/scsi_disk.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/version.h>
 
 #define IDE_ATAPI_IS_EARLY             id->sc->pad0
@@ -465,7 +468,7 @@ scsi_disk_set_period(scsi_disk_t *dev)
 
     dev->callback = 0;
 
-    if (dev->packet_status != PHASE_COMPLETE) {
+    if (dev->packet_status != PHASE_COMPLETE || is_ma == 1) {
         double  period;
 
         if (is_ma == 1) {
@@ -477,14 +480,15 @@ scsi_disk_set_period(scsi_disk_t *dev)
             dev->callback += period;
         } else if (is_ma == 2) {
             /* Seek time is in us. */
-            period = hdd_timing_write(dev->drv, dev->drv->seek_pos,
-                                      dev->drv->seek_len);
+            period = hdd_timing_read(dev->drv, dev->drv->seek_pos,
+                                     dev->drv->seek_len);
             scsi_disk_log(dev->log, "Seek period: %" PRIu64 " us\n",
                           (uint64_t) period);
             dev->callback += period;
 
             /* Account for seek time. */
-            dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
+            if (dev->drv->bus_type != HDD_BUS_SCSI)
+                dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
         } else {
             if (dev->drv->bus_type == HDD_BUS_SCSI)
                 dev->callback = -1.0; /* Speed depends on SCSI controller */
@@ -500,7 +504,8 @@ scsi_disk_set_period(scsi_disk_t *dev)
         dev->callback += period;
 
         /* Account for seek time. */
-        dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
+        if (dev->drv->bus_type != HDD_BUS_SCSI)
+            dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
     }
     scsi_disk_set_callback(dev);
 }
@@ -886,6 +891,19 @@ scsi_disk_pre_execution_check(scsi_disk_t *dev, const uint8_t *cdb)
     if (cdb[0] != GPCMD_REQUEST_SENSE)
         scsi_disk_sense_clear(dev, cdb[0]);
 
+#ifdef PHYSICAL_STORAGE
+    if (dev->drv->bus_type == HDD_BUS_SCSI && cdb[0] != GPCMD_START_STOP_UNIT &&
+        ((scsi_disk_command_flags[cdb[0]] & CHECK_READY) || cdb[0] == GPCMD_REZERO_UNIT)) {
+        unsigned qualifier = storage_physics_scsi_sense(dev->id);
+        if (qualifier) {
+            scsi_disk_sense_key = 0x02; /* NOT READY */
+            scsi_disk_asc = 0x04;
+            scsi_disk_ascq = qualifier;
+            scsi_disk_cmd_error(dev);
+            return 0;
+        }
+    }
+#endif
     scsi_disk_log(dev->log, "Continuing with command %02X\n", cdb[0]);
 
     return 1;
@@ -1046,11 +1064,17 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
         case GPCMD_SCSI_RESERVE:
         case GPCMD_SCSI_RELEASE:
         case GPCMD_TEST_UNIT_READY:
-        /* A hard disk here is spinning from the moment it exists, so
-           START STOP UNIT has nothing to do but succeed. Firmware that
-           sends it -- the Adaptec 1.x BIOSes do, before the boot -- and
-           was told ILLEGAL REQUEST gave up on the drive. */
+            scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_disk_command_complete(dev);
+            break;
+
         case GPCMD_START_STOP_UNIT:
+#ifdef PHYSICAL_STORAGE
+            /* A repeated START from the adapter BIOS leaves the current
+             * calibration in progress. Ignore unrelated power conditions. */
+            if (dev->drv->bus_type == HDD_BUS_SCSI && !(cdb[4] & 0xf0))
+                storage_physics_scsi_motor(dev->id, cdb[4] & 1);
+#endif
             scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
             scsi_disk_command_complete(dev);
             break;
@@ -1091,6 +1115,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
 
             scsi_disk_seek(dev, 0);
             scsi_disk_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_disk_command_complete(dev);
             break;
 
         case GPCMD_REQUEST_SENSE:
@@ -1556,17 +1581,17 @@ atapi_out:
         case GPCMD_SEEK_10:
             switch (cdb[0]) {
                 case GPCMD_SEEK_6:
-                    pos = (cdb[2] << 8) | cdb[3];
+                    pos = ((uint32_t) (cdb[1] & 0x1f) << 16) | (cdb[2] << 8) | cdb[3];
                     break;
                 case GPCMD_SEEK_10:
-                    pos = (cdb[2] << 24) | (cdb[3] << 16) | (cdb[4] << 8) | cdb[5];
+                    pos = ((uint32_t) cdb[2] << 24) | (cdb[3] << 16) | (cdb[4] << 8) | cdb[5];
                     break;
 
                 default:
                     break;
             }
 
-            dev->drv->seek_pos = dev->sector_pos;
+            dev->drv->seek_pos = dev->sector_pos = pos;
             dev->drv->seek_len = 0;
 
             scsi_disk_seek(dev, pos);

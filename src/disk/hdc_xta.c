@@ -102,6 +102,9 @@
 #include <86box/ui.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include "cpu.h"
 
 #define HDC_TIME           (250 * TIMER_USEC)
@@ -114,6 +117,7 @@
 
 enum {
     STATE_IDLE = 0,
+    STATE_SEEK_WAIT,
     STATE_RECV,
     STATE_RDATA,
     STATE_RDONE,
@@ -454,6 +458,38 @@ hdc_callback(void *priv)
     drive     = &dev->drives[dcb->drvsel];
     dev->comp = (dcb->drvsel) ? COMP_DRIVE : 0x00;
     dev->status |= STAT_DCB;
+
+#ifdef PHYSICAL_STORAGE
+    /* A seek must finish before the adapter advances its logical CHS
+     * registers. Recheck the live pins at the predicted arrival time. */
+    if (drive->present && hdd[drive->hdd_num].speed_preset &&
+        (dev->state == STATE_IDLE || dev->state == STATE_SEEK_WAIT) &&
+        (dcb->cmd == CMD_TEST_READY || dcb->cmd == CMD_RECALIBRATE ||
+         dcb->cmd == CMD_SEEK || dcb->cmd == CMD_READ_VERIFY ||
+         dcb->cmd == CMD_READ_SECTORS || dcb->cmd == CMD_WRITE_SECTORS ||
+         dcb->cmd == CMD_FORMAT_DRIVE || dcb->cmd == CMD_FORMAT_TRACK)) {
+        uint8_t pins = storage_physics_hdd_lines(drive->hdd_num);
+        if (pins != STORAGE_BOTH) {
+            dev->comp |= COMP_ERR;
+            dev->sense = (pins & STORAGE_DRDY) ? ERR_LONGSEEK : ERR_NOTRDY;
+            set_intr(dev);
+            return;
+        }
+        int cyl = (dcb->cyl_low | (dcb->cyl_high << 8));
+        if (dcb->cmd == CMD_RECALIBRATE)
+            cyl = 0;
+        if (dcb->cmd == CMD_TEST_READY || dcb->cmd == CMD_FORMAT_DRIVE)
+            cyl = drive->cur_cyl;
+        if (dev->state == STATE_IDLE && cyl != drive->cur_cyl && cyl < drive->tracks) {
+            uint32_t lba = (uint32_t) cyl * drive->hpc * drive->spt;
+            double us = hdd_seek_get_time(&hdd[drive->hdd_num], lba, HDD_OP_SEEK, 0, 0.0);
+            dev->state = STATE_SEEK_WAIT;
+            timer_advance_u64(&dev->timer, (uint64_t) (us * TIMER_USEC));
+            return;
+        }
+        dev->state = STATE_IDLE;
+    }
+#endif
 
     switch (dcb->cmd) {
         case CMD_TEST_READY:
@@ -1112,6 +1148,9 @@ xta_init_common(const device_t *info, int type)
                 drive->present = 0;
                 continue;
             }
+#ifdef PHYSICAL_STORAGE
+            hdd_preset_apply(i);
+#endif
             drive->id      = c;
             drive->hdd_num = i;
             drive->present = 1;

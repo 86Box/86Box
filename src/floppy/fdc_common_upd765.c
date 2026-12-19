@@ -161,6 +161,9 @@ typedef const struct {
     const device_t *device;
 } fdc_cards_t;
 
+static const device_t fdc_xt_nec_a_device;
+static const device_t fdc_xt_nec_b_device;
+
 static fdc_cards_t fdc_cards[] = {
     // clang-format off
     { &device_none               },
@@ -183,6 +186,8 @@ static fdc_cards_t fdc_cards[] = {
     { &fdc_xt_device             },
     { &fdc_xt_umc_um8398_device  },
     { &fdc_qd6500_device         }, /* QDI VLB multifunction card FDC */
+    { &fdc_xt_nec_a_device       },
+    { &fdc_xt_nec_b_device       },
     { NULL                       }
     // clang-format on
 };
@@ -261,6 +266,25 @@ static void
 fdc_ctrl_reset(void *priv, int reset_power_down)
 {
     fdc_t *fdc = (fdc_t *) priv;
+
+    if (fdc_is_nec765(fdc)) {
+        /* RESET drops the outputs and execution state. SRT, HUT and HLT
+           survive it (NEC uPD765A/B, RESET pin description). */
+        for (int i = 0; i < 4; i++) {
+            fdc_seek_slot_t *slot = &fdc->seek_slot[i];
+            if (slot->active) {
+                fdd_drive_t *drv = fdc->fdd[i];
+                timer_disable(&slot->timer);
+                fdd_cancel_seek(drv);
+                slot->active = 0;
+            }
+        }
+        fdc->seek_busy = fdc->seek_results = 0;
+        memset(fdc->head_until, 0, sizeof(fdc->head_until));
+        fdc->fintr = fdc->reset_sis_mask = fdc->data_ready = 0;
+        fdc_irq(fdc, 0);
+        fdc_dma_drq(fdc, 0);
+    }
 
     fdc->stat             = 0x80;
     fdc->pnum = fdc->ptot = 0;
@@ -970,12 +994,53 @@ fdc_tandy2k_ready_poll(void *priv)
     }
 }
 
+/* Base 765: keep command registers available during mechanical execution.
+   The drive callback supplies the physical slot, even after US or DOR has
+   changed. Keep HD/US and PCN stable until this unit's SIS is serviced. */
+static void
+fdc_nec_seek_done(fdc_t *fdc, int drive, uint8_t error)
+{
+    fdc_seek_slot_t *slot = &fdc->seek_slot[drive];
+
+    if (!slot->active)
+        return;
+    slot->active = 0;
+    if (!error && slot->recal && !fdc_track0(fdc, drive))
+        error = 0x50; /* IC=01, equipment check after 77 pulses */
+    if (!error)
+        fdc->pcn[slot->select & 3] = slot->target;
+    /* Each logical unit can have only one unacknowledged completion. */
+    fdc->seek_result[fdc->seek_results++] = 0x20 | slot->select | error;
+    fdc_int(fdc, 0);
+}
+
+/* PC adapters tie READY active even without a selected drive. The 765
+   continues counting steps, but no mechanism receives them or makes sound. */
+static void
+fdc_nec_unselected_step(void *priv)
+{
+    fdc_seek_slot_t *slot = priv;
+    fdc_t           *fdc  = slot->controller;
+
+    if (!slot->active)
+        return;
+    if (--slot->pulses)
+        timer_advance_u64(&slot->timer, slot->step_period);
+    else
+        fdc_nec_seek_done(fdc, (int) (slot - fdc->seek_slot), slot->recal ? 0x50 : 0);
+}
+
 /* FDD notifies FDC when seek operation is complete */
 void
 fdc_seek_complete_interrupt(fdc_t *fdc, int drive)
 {
     if (!fdc) {
         fdc_log("ERROR: fdc_seek_complete_interrupt called with NULL fdc!\n");
+        return;
+    }
+
+    if (fdc_is_nec765(fdc) && !fdd_tape_present(fdc->fdd[drive])) {
+        fdc_nec_seek_done(fdc, drive, 0);
         return;
     }
 
@@ -1038,6 +1103,10 @@ fdc_xfer_sync(fdc_t *fdc)
 void
 fdc_seek(fdc_t *fdc, int drive, int params)
 {
+    /* A CCR write can immediately precede SEEK or RECALIBRATE. Refresh
+       the selected drive's clock before the first STEP, even if there
+       has been no media transfer since the rate change. */
+    fdc_rate(fdc, drive);
     fdc_xfer_sync(fdc);
     fdd_seek(fdc->fdd[real_drive(fdc, drive)], params);
     fdc->stat = (fdc->stat & 0x0F) | 0x10 | (1 << fdc->drive);
@@ -1049,6 +1118,57 @@ fdc_bad_command(fdc_t *fdc)
     fdc->stat      = 0x10;
     fdc->interrupt = 0xfc;
     timer_set_delay_u64(&fdc->timer, 100 * TIMER_USEC);
+}
+
+static void
+fdc_nec_seek(fdc_t *fdc)
+{
+    const int        drive = real_drive(fdc, fdc->drive);
+    const int        unit  = fdc->params[0] & 3;
+    fdc_seek_slot_t *slot  = &fdc->seek_slot[drive];
+    fdd_drive_t     *drv   = fdc->fdd[drive];
+
+    /* A second seek must address a different unit and mechanism. */
+    if (slot->active || (fdc->seek_busy & (1 << unit))) {
+        fdc_bad_command(fdc);
+        return;
+    }
+    fdc->stat      = 0x80;
+    fdc->interrupt = 0;
+    fdc->seek_busy |= 1 << unit;
+    slot->active = 1;
+    slot->recal  = fdc->processed_cmd == 0x07;
+    slot->select = slot->recal ? unit : (fdc->params[0] & 7);
+    slot->target = slot->recal ? 0 : fdc->params[1];
+    if (slot->recal)
+        fdc->pcn[unit] = 0;
+    fdc->head = (slot->select >> 2) & 1;
+    fdd_set_head(drv, fdc->head);
+    fdc_rate(fdc, fdc->drive);
+    fdc_xfer_sync(fdc);
+    const int diff = slot->recal ? -77 : (int) slot->target - fdc->pcn[unit];
+    const int selected = fdd_get_flags(drv) && drv->motoron && (drive != 1 || fdc->drv2en);
+    fdc->seek_dir = diff < 0;
+    fdc->step = 0;
+    if (!diff || (slot->recal && (selected || (fdc->flags & FDC_FLAG_IBM5140)) &&
+                  fdc_track0(fdc, drive))) {
+        fdc_nec_seek_done(fdc, drive, 0);
+        return;
+    }
+    fdc->step = 1;
+    if (!selected) {
+        slot->controller = fdc;
+        slot->pulses = abs(diff);
+        slot->step_period = (uint128_t) (16 - drv->xfer.step_rate) * 500000 * TIMER_USEC /
+                            fdc->bit_rate;
+        if (!slot->timer.callback)
+            timer_add(&slot->timer, fdc_nec_unselected_step, slot, 0);
+        timer_set_delay_u64(&slot->timer, slot->step_period);
+        return;
+    }
+    fdd_seek(drv, diff);
+    if (fdd_get_turbo(drv))
+        fdc_nec_seek_done(fdc, drive, 0);
 }
 
 static int
@@ -1074,6 +1194,8 @@ fdc_write_sector_ready(fdc_t *fdc)
         fdc->find_index = 0;
         fdc->dat        = 0;
         fdc->stat       = 0xb0;
+        if (fdc_is_nec765(fdc))
+            fdc_int(fdc, 0);
     }
 }
 
@@ -1129,6 +1251,9 @@ fdc_sis(fdc_t *fdc)
 {
     fdc->stat = (fdc->stat & 0xf) | 0xd0;
 
+    if (fdc_is_nec765(fdc))
+        fdc_irq(fdc, 0);
+
     if (fdc->reset_sis_mask) {
         unsigned unit = 0;
         while (!(fdc->reset_sis_mask & (1u << unit)))
@@ -1143,6 +1268,10 @@ fdc_sis(fdc_t *fdc)
             fdd_set_head(fdc->fdd[drive_num], 0);
         }
         fdc->res[9] = 0xc0 | unit;
+    } else if (fdc->seek_results) {
+        fdc->res[9] = fdc->seek_result[0];
+        fdc->seek_busy &= ~(1 << (fdc->res[9] & 3));
+        memmove(fdc->seek_result, fdc->seek_result + 1, --fdc->seek_results);
     } else {
         if (fdc->fintr) {
             fdc->res[9] = (fdc->st0 & ~0x04) | (fdd_get_head(fdc->fdd[real_drive(fdc, fdc->drive)]) ? 4 : 0);
@@ -1283,6 +1412,187 @@ fdc_ras_b_write(fdc_t *fdc)
         fdc->ras_b |= 0x14;
 }
 
+/* SPECIFY units are 2 ms (HLT) and 16 ms (HUT) at the 8 MHz
+   controller clock. The PC adapter scales the clock with data rate.
+   Return microseconds; a zero field requests zero delay. */
+double
+fdc_get_hlt(fdc_t *fdc)
+{
+    return (fdc->specify[1] >> 1) * 2000.0 * 500.0 / fdc->bit_rate;
+}
+
+double
+fdc_get_hut(fdc_t *fdc)
+{
+    return (fdc->specify[0] & 15) * 16000.0 * 500.0 / fdc->bit_rate;
+}
+
+/* HUT starts at the end of execution, before the result is read.
+   Use an absolute deadline: no periodic callback is needed while idle. */
+static void
+fdc_nec_unload_after(fdc_t *fdc)
+{
+    if (fdc_is_nec765(fdc) && fdc->bit_rate) {
+        const int drive = real_drive(fdc, fdc->drive);
+        fdc->head_until[drive] = tsc + (uint64_t) (fdc_get_hut(fdc) * TIMER_USEC / 4294967296.0);
+    }
+}
+
+static void
+fdc_begin_media(fdc_t *fdc)
+{
+    switch (fdc->processed_cmd) {
+        case 0x02: /* Read a track */
+            fdc_io_command_phase1(fdc, 0);
+            fdc->sector = 1;
+            if ((fdc->head & 0x01) &&
+                !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+                fdc_noidam(fdc);
+                return;
+            }
+            fdc_xfer_sync(fdc);
+            fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)],
+                           SECTOR_FIRST, fdc->params[1],
+                           fdc->head, fdc->rate,
+                           fdc->params[4]);
+            break;
+        case 0x05: /* Write data */
+        case 0x09: /* Write deleted data */
+            fdc_ras_b_write(fdc);
+            fdc_io_command_phase1(fdc, 1);
+            if ((fdc->head & 0x01) &&
+                !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+                fdc_noidam(fdc);
+                return;
+            }
+            fdc_xfer_sync(fdc);
+            fdd_writesector(fdc->fdd[real_drive(fdc, fdc->drive)],
+                            fdc->sector, fdc->params[1],
+                            fdc->head, fdc->rate,
+                            fdc->params[4]);
+            break;
+        case 0x11: /* Scan equal */
+        case 0x19: /* Scan low or equal */
+        case 0x1d: /* Scan high or equal */
+            fdc_io_command_phase1(fdc, 1);
+            if ((fdc->head & 0x01) &&
+                !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+                fdc_noidam(fdc);
+                return;
+            }
+            fdc_xfer_sync(fdc);
+            fdd_comparesector(fdc->fdd[real_drive(fdc, fdc->drive)],
+                              fdc->sector, fdc->params[1],
+                              fdc->head, fdc->rate,
+                              fdc->params[4]);
+            break;
+        case 0x16: /* Verify */
+            if (fdc->params[0] & 0x80)
+                fdc->sc = fdc->params[7];
+            fallthrough;
+        case 0x06: /* Read data */
+        case 0x0c: /* Read deleted data */
+            fdc_io_command_phase1(fdc, 0);
+            fdc_log("Reading sector (drive %i) (%i) "
+                    "(%i %i %i %i) (%i %i %i)\n", fdc->drive,
+                    fdc->params[0], fdc->params[1],
+                    fdc->params[2], fdc->params[3],
+                    fdc->params[4], fdc->params[5],
+                    fdc->params[6], fdc->params[7]);
+            if ((fdc->head & 0x01) &&
+                !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+                fdc_noidam(fdc);
+                return;
+            }
+            if (!(fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) && fdc->dma && fdc_dma_verify(fdc)) {
+                /* DMA is in verify mode, treat this like a VERIFY command. */
+                fdc_log("Verify-mode read!\n");
+                fdc->deleted |= 2;
+            }
+            fdc_xfer_sync(fdc);
+            fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)],
+                           fdc->sector, fdc->params[1],
+                           fdc->head, fdc->rate,
+                           fdc->params[4]);
+            break;
+        case 0x0a: /* Read sector ID */
+            fdc_rate(fdc, fdc->drive);
+            fdc->head = (fdc->params[0] & 4) ? 1 : 0;
+            fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)],
+                         (fdc->params[0] & 4) ? 1 : 0);
+            if ((real_drive(fdc, fdc->drive) != 1) || fdc->drv2en) {
+                if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
+                    fdc->stat = 0x70;
+                else
+                    fdc->stat = 0x50;
+                fdc_xfer_sync(fdc);
+                fdd_readaddress(fdc->fdd[real_drive(fdc, fdc->drive)],
+                                fdc->head, fdc->rate);
+            } else
+                fdc_noidam(fdc);
+            break;
+        case 0x0d: /* Format */
+            fdc_ras_b_write(fdc);
+            fdc_rate(fdc, fdc->drive);
+            fdc->head = (fdc->params[0] & 4) ? 1 : 0;
+            fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)],
+                         (fdc->params[0] & 4) ? 1 : 0);
+            fdc->gap            = fdc->params[3];
+            fdc->format_sectors = fdc->params[2];
+            fdc->format_n       = fdc->params[1];
+            fdc->format_state   = 1;
+            fdc->stat           = fdc_is_dma(fdc) ? 0x10 : 0x30;
+            break;
+    }
+}
+
+static void
+fdc_start_media(fdc_t *fdc)
+{
+    const int drive = real_drive(fdc, fdc->drive);
+
+    if (fdc_is_nec765(fdc) && !fdd_get_turbo(fdc->fdd[drive]) &&
+        !fdd_tape_present(fdc->fdd[drive]) && tsc >= fdc->head_until[drive]) {
+        fdc_rate(fdc, fdc->drive);
+        const double delay = fdc_get_hlt(fdc);
+        if (delay > 0) {
+            /* No ID search, data request or write gate before HDLD settles. */
+            fdc->interrupt = -7;
+            fdc->stat = 0x10;
+            timer_set_delay_u64(&fdc->timer, (uint64_t) (delay * TIMER_USEC));
+            return;
+        }
+    }
+    fdc_begin_media(fdc);
+}
+
+/* NEC uPD765A/B command table. Only mask out bits assigned to options.
+   The B also implements VERSION, without the later 82077 commands. */
+static int
+fdc_nec_decode(uint8_t command, int nec_b)
+{
+    const uint8_t code = command & 0x1f;
+    switch (code) {
+        case 0x02: /* Diagnostic: MF, SK */
+            return (command & 0x80) ? -1 : code;
+        case 0x05: case 0x09: /* Write (deleted): MT, MF */
+            return (command & 0x20) ? -1 : code;
+        case 0x0a: case 0x0d: /* Read ID, Format: MF */
+            return (command & 0xa0) ? -1 : code;
+        case 0x06: case 0x0c: /* Read (deleted): MT, MF, SK */
+        case 0x11: case 0x19: case 0x1d: /* Scan */
+            return code;
+        case 0x10:
+            if (!nec_b)
+                return -1;
+            fallthrough;
+        case 0x03: case 0x04: case 0x07: case 0x08: case 0x0f:
+            return (command == code) ? code : -1;
+        default:
+            return -1;
+    }
+}
+
 void
 fdc_write(uint16_t addr, uint8_t val, void *priv)
 {
@@ -1389,6 +1699,10 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                             fdc_pc98_abort(fdc);
                         else {
                             fdd_stop(fdc->fdd[real_drive(fdc, val & 3)]);
+                            if (fdc_is_nec765(fdc)) {
+                                timer_disable(&fdc->timer);
+                                fdc_ctrl_reset(fdc, 1);
+                            }
                             fdc->stat = 0x00;
                             fdc->pnum = fdc->ptot = 0;
                         }
@@ -1400,9 +1714,11 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                         drive_num = real_drive(fdc, i);
                         fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[drive_num];
                         if (!fdd_get_flags(drv))
-                            val &= ~(0x10 << drive_num);
+                            val &= ~(0x10 << i);
                         else
-                            fdd_set_motor_enable(drv, (val & (0x10 << drive_num)));
+                            /* DOR bits address logical units. real_drive()
+                               already applied the A/B swap to the cable. */
+                            fdd_set_motor_enable(drv, !!(val & (0x10 << i)));
                     }
                     drive_num     = real_drive(fdc, val & 0x03);
                     current_drive = drive_num;
@@ -1485,6 +1801,8 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 }
                 if ((fdc->stat & 0xf0) == 0xb0) {
+                    if (fdc_is_nec765(fdc))
+                        fdc_irq(fdc, 0);
                     if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->fifo) {
                         fdc->dat = val;
                         fdc->stat &= ~0x80;
@@ -1541,7 +1859,14 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
 #endif
                     fdc->error = 0;
 
-                    if (fdc_command_uses_media(fdc->command & 0x1f))
+                    if (fdc_is_nec765(fdc)) {
+                        const int code = fdc_nec_decode(val, fdc->nec_b);
+                        if (code < 0) {
+                            fdc_bad_command(fdc);
+                            return;
+                        }
+                        fdc->processed_cmd = code;
+                    } else if (fdc_command_uses_media(fdc->command & 0x1f))
                         fdc->processed_cmd = fdc->command & 0x1f;
                     else
                         fdc->processed_cmd = fdc->command;
@@ -1660,7 +1985,7 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                         case 0x10: /*Get version*/
                         case 0x14: /*Unlock*/
                         case 0x94: /*Lock*/
-                            if (fdc->flags & FDC_FLAG_NEC) {
+                            if ((fdc->flags & FDC_FLAG_NEC) && !fdc->nec_b) {
                                 fdc_bad_command(fdc);
                                 break;
                             }
@@ -1723,6 +2048,12 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                         fdc->reset_sis_mask = 0;
                         /* Disable timer if enabled. */
                         timer_disable(&fdc->timer);
+                        if (fdc_is_nec765(fdc) &&
+                            (fdc->processed_cmd == 0x07 || fdc->processed_cmd == 0x0f) &&
+                            !fdd_tape_present(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+                            fdc_nec_seek(fdc);
+                            return;
+                        }
                         /* Start timer if needed at this point. */
                         switch (fdc->interrupt & 0x1f) {
                             case 0x02: /* Read a track */
@@ -1792,22 +2123,12 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                             fdc->st0 = fdc->res[4] = 0x48 | (fdc->params[0] & 7);
                             return;
                         }
+                        if (fdc_command_uses_media(fdc->processed_cmd)) {
+                            fdc_start_media(fdc);
+                            return;
+                        }
                         /* Process the first phase of the command. */
                         switch (fdc->processed_cmd) {
-                            case 0x02: /* Read a track */
-                                fdc_io_command_phase1(fdc, 0);
-                                fdc->sector = 1;
-                                if ((fdc->head & 0x01) &&
-                                    !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
-                                    fdc_noidam(fdc);
-                                    return;
-                                }
-                                fdc_xfer_sync(fdc);
-                                fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                               SECTOR_FIRST, fdc->params[1],
-                                               fdc->head, fdc->rate,
-                                               fdc->params[4]);
-                                break;
                             case 0x03: /* Specify */
                                 fdc->stat       = 0x80;
                                 fdc->specify[0] = fdc->params[0];
@@ -1836,66 +2157,6 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                                 fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)],
                                              (fdc->params[0] & 4) ? 1 : 0);
                                 break;
-                            case 0x05: /* Write data */
-                            case 0x09: /* Write deleted data */
-                                fdc_ras_b_write(fdc);
-                                fdc_io_command_phase1(fdc, 1);
-                                if ((fdc->head & 0x01) &&
-                                    !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
-                                    fdc_noidam(fdc);
-                                    return;
-                                }
-                                fdc_xfer_sync(fdc);
-                                fdd_writesector(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                                fdc->sector, fdc->params[1],
-                                                fdc->head, fdc->rate,
-                                                fdc->params[4]);
-                                break;
-                            case 0x11: /* Scan equal */
-                            case 0x19: /* Scan low or equal */
-                            case 0x1d: /* Scan high or equal */
-                                fdc_io_command_phase1(fdc, 1);
-                                if ((fdc->head & 0x01) &&
-                                    !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
-                                    fdc_noidam(fdc);
-                                    return;
-                                }
-                                fdc_xfer_sync(fdc);
-                                fdd_comparesector(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                                  fdc->sector, fdc->params[1],
-                                                  fdc->head, fdc->rate,
-                                                  fdc->params[4]);
-                                break;
-                            case 0x16: /* Verify */
-                                if (fdc->params[0] & 0x80)
-                                    fdc->sc = fdc->params[7];
-                                fallthrough;
-                            case 0x06: /* Read data */
-                            case 0x0c: /* Read deleted data */
-                                fdc_io_command_phase1(fdc, 0);
-                                fdc_log("Reading sector (drive %i) (%i) "
-                                        "(%i %i %i %i) (%i %i %i)\n", fdc->drive,
-                                        fdc->params[0], fdc->params[1],
-                                        fdc->params[2], fdc->params[3],
-                                        fdc->params[4], fdc->params[5],
-                                        fdc->params[6], fdc->params[7]);
-                                if ((fdc->head & 0x01) &&
-                                    !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
-                                    fdc_noidam(fdc);
-                                    return;
-                                }
-                                if (!(fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) && fdc->dma && fdc_dma_verify(fdc)) {
-                                    /* DMA is in verify mode, treat this like a VERIFY command. */
-                                    fdc_log("Verify-mode read!\n");
-                                    fdc->deleted |= 2;
-                                }
-                                fdc_xfer_sync(fdc);
-                                fdd_readsector(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                               fdc->sector, fdc->params[1],
-                                               fdc->head, fdc->rate,
-                                               fdc->params[4]);
-                                break;
-
                             case 0x07: {
                                 /* Recalibrate */
                                 fdc->rw_drive = fdc->params[0] & 3;
@@ -1937,34 +2198,7 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                                 fdc_log("Recalibrating...\n");
                                 fdc->seek_dir = fdc->step = 1;
                                 break;
-                            } case 0x0a: /* Read sector ID */
-                                fdc_rate(fdc, fdc->drive);
-                                fdc->head = (fdc->params[0] & 4) ? 1 : 0;
-                                fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                             (fdc->params[0] & 4) ? 1 : 0);
-                                if ((real_drive(fdc, fdc->drive) != 1) || fdc->drv2en) {
-                                    if ((fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) || !fdc->dma)
-                                        fdc->stat = 0x70;
-                                    else
-                                        fdc->stat = 0x50;
-                                    fdc_xfer_sync(fdc);
-                                    fdd_readaddress(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                                    fdc->head, fdc->rate);
-                                } else
-                                    fdc_noidam(fdc);
-                                break;
-                            case 0x0d: /* Format */
-                                fdc_ras_b_write(fdc);
-                                fdc_rate(fdc, fdc->drive);
-                                fdc->head = (fdc->params[0] & 4) ? 1 : 0;
-                                fdd_set_head(fdc->fdd[real_drive(fdc, fdc->drive)],
-                                             (fdc->params[0] & 4) ? 1 : 0);
-                                fdc->gap            = fdc->params[3];
-                                fdc->format_sectors = fdc->params[2];
-                                fdc->format_n       = fdc->params[1];
-                                fdc->format_state   = 1;
-                                fdc->stat           = fdc_is_dma(fdc) ? 0x10 : 0x30;
-                                break;
+                            }
                             case 0x0f: {
                                 /* Seek */
                                 fdc->rw_drive = fdc->params[0] & 3;
@@ -2091,7 +2325,7 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
 static int
 fdc_data_pending(const fdc_t *fdc)
 {
-    if (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX))
+    if ((fdc_is_nec765(fdc) && !fdc->dma) || (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)))
         return fdc->data_ready ? 1 : 0;
     else if (!fdc->dma)
         return !fifo_get_empty(fdc->fifo_p);
@@ -2279,6 +2513,8 @@ fdc_read(uint16_t addr, void *priv)
                 if (fdc->flags & FDC_FLAG_5550)
                     fdc_irq(fdc, 0);
                 ret = fdc->stat;
+                if (fdc_is_nec765(fdc))
+                    ret = (ret & 0xf0) | fdc->seek_busy;
                 break;
             case 5: /*Data*/
                 if (fdc->flags & FDC_FLAG_5550)
@@ -2290,7 +2526,9 @@ fdc_read(uint16_t addr, void *priv)
                 }
                 if ((fdc->stat & 0xf0) == 0xf0) {
                     fdc->stat &= ~0x80;
-                    if (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) {
+                    if (fdc_is_nec765(fdc))
+                        fdc_irq(fdc, 0);
+                    if (fdc_is_nec765(fdc) || (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX))) {
                         ret             = fdc->dat;
                         fdc->data_ready = 0;
                         if (fdc->paramstogo)
@@ -2311,15 +2549,17 @@ fdc_read(uint16_t addr, void *priv)
                 if (fdc->paramstogo) {
                     /* The result phase takes INT down. The PIC only sees the
                        edge, but a host that latches the line sees the level. */
-                    if (fdc->flags & FDC_FLAG_HOSTED)
+                    if ((fdc->flags & FDC_FLAG_HOSTED) || fdc_is_nec765(fdc))
                         fdc_irq(fdc, 0);
                     fdc->stat &= ~0x80;
                     fdc_log("%i parameters to go\n", fdc->paramstogo);
                     fdc->paramstogo--;
                     ret = fdc->res[10 - fdc->paramstogo];
-                    if (!fdc->paramstogo)
+                    if (!fdc->paramstogo) {
                         fdc->stat = 0x80;
-                    else
+                        if (fdc->seek_results)
+                            fdc_int(fdc, 0);
+                    } else
                         fdc->stat |= 0xC0;
                 } else if (fdc->dma) {
                     ret       = fdc->dat;
@@ -2356,7 +2596,7 @@ fdc_read(uint16_t addr, void *priv)
 
                 if (fdc->flags & FDC_FLAG_PS2) {
                     if (fdc->dor & (0x10 << drive))
-                        ret = (drv->changed || drv->empty) ? 0x00 : 0x80;
+                        ret = fdd_disk_changed(drv) ? 0x00 : 0x80;
                     else
                         ret = 0x00;
                     /* DMA Enable, No Write Precomp and 250K bps Rate Select
@@ -2368,7 +2608,7 @@ fdc_read(uint16_t addr, void *priv)
                     ret |= (fdc->rate & 0x03);
                 } else if (fdc->flags & FDC_FLAG_PS2_MCA) {
                     if (fdc->dor & (0x10 << drive)) {
-                        ret = (drv->changed || drv->empty) ? 0x80 : 0x00;
+                        ret = fdd_disk_changed(drv) ? 0x80 : 0x00;
                         ret |= ((fdc->rate & 0x03) << 1);
                         ret |= fdc_get_densel(fdc, drive);
                         ret |= 0x78;
@@ -2389,7 +2629,7 @@ fdc_read(uint16_t addr, void *priv)
                         if ((drive == 1) && (fdc->flags & FDC_FLAG_TOSHIBA))
                             ret = 0x00;
                         else
-                            ret = (drv->changed || drv->empty) ? 0x80 : 0x00;
+                            ret = fdd_disk_changed(drv) ? 0x80 : 0x00;
                     } else
                         ret = 0x00;
 
@@ -2466,6 +2706,7 @@ fdc_poll_common_finish(fdc_t *fdc, int compare, int st5)
     if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) && !fdc->tc && fdc_data_pending(fdc))
         fdc->stat = 0xf0;
     fdc->paramstogo = 7;
+    fdc_nec_unload_after(fdc);
     fdc_log("FDC command %02X: Lower DRQ on finish\n", fdc->processed_cmd);
     if (!(fdc->flags & FDC_FLAG_PCJX))
         fdc_dma_drq(fdc, 0);
@@ -2498,6 +2739,12 @@ fdc_callback(void *priv)
     int    old_sector = 0;
     fdc_log("fdc_callback(): %i\n", fdc->interrupt);
     switch (fdc->interrupt) {
+        case -7: /* End of head load time, start the pending media operation. */
+            fdc->interrupt = fdc->processed_cmd;
+            if (fdc->processed_cmd == 0x0d)
+                timer_set_delay_u64(&fdc->timer, 256 * TIMER_USEC);
+            fdc_begin_media(fdc);
+            return;
         case -3: /* End of command with interrupt */
         case -4: /* Recalibrate/seek completion (PCjr/JX polled status) */
             fdc_int(fdc, fdc->interrupt & 1);
@@ -2828,6 +3075,7 @@ fdc_callback(void *priv)
                 fdc->res[9]               = fdc->format_sector_id.id.r;
                 fdc->res[10]              = fdc->format_sector_id.id.n;
                 fdc->paramstogo           = 7;
+                fdc_nec_unload_after(fdc);
                 fdc->format_state         = 0;
                 return;
             }
@@ -2926,8 +3174,11 @@ fdc_error(fdc_t *fdc, int st5, int st6)
     fdc->stat = 0xD0;
     fdc->st0 = fdc->res[4] = 0x40 | (fdd_get_head(fdc->fdd[real_drive(fdc, fdc->drive)]) ?
                                      4 : 0) | fdc->rw_drive;
-    if (fdc->head && !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)]))
+    if (fdc->head && !fdd_is_double_sided(fdc->fdd[real_drive(fdc, fdc->drive)])) {
         fdc->st0 |= 0x08;
+        if (fdc_is_nec765(fdc))
+            fdc->res[4] = fdc->st0;
+    }
     fdc->res[5] = st5;
     fdc->res[6] = st6;
     if (fdc->wrong_am) {
@@ -2960,6 +3211,7 @@ fdc_error(fdc_t *fdc, int st5, int st6)
     ui_sb_update_icon(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     ui_sb_update_icon_write(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     fdc->paramstogo = 7;
+    fdc_nec_unload_after(fdc);
     /* The error result must not displace an unread final data byte either. */
     if (fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)]) && !fdc->tc &&
         fdc_data_pending(fdc))
@@ -3023,7 +3275,7 @@ fdc_data(fdc_t *fdc, uint8_t data, int last)
         return 0;
     }
 
-    if (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX)) {
+    if ((fdc_is_nec765(fdc) && !fdc->dma) || (fdc->flags & (FDC_FLAG_PCJR | FDC_FLAG_PCJX))) {
         if (fdc->tc)
             return 0;
 
@@ -3035,6 +3287,8 @@ fdc_data(fdc_t *fdc, uint8_t data, int last)
         fdc->dat        = data;
         fdc->stat       = 0xf0;
         fdc->data_ready = 1;
+        if (fdc_is_nec765(fdc))
+            fdc_int(fdc, 0);
     } else if (!fdc->dma) {
         /* The controller carries its 16-byte FIFO whether or not the FIFO
            threshold is enabled: "FIFO disabled" only means a threshold of
@@ -3122,6 +3376,17 @@ fdc_sector_finishcompare(fdc_t *fdc, int result)
 void
 fdc_sector_finishread(fdc_t *fdc)
 {
+    /* With ND set, the last byte also has a service deadline. The A
+       misses OR on that byte; the B reports it (NEC, p. 5-7). */
+    if (fdc_is_nec765(fdc) && !fdc->dma && fdc->data_ready && !fdc->tc &&
+        (fdc->interrupt == 0x06 || fdc->interrupt == 0x0c) &&
+        !fdd_get_turbo(fdc->fdd[real_drive(fdc, fdc->drive)])) {
+        fdc->data_ready = 0;
+        fdc->error = 1;
+        fdc->st5 = fdc->nec_b ? 0x10 : 0;
+        fdc->st6 = 0;
+        fdc_irq(fdc, 0);
+    }
     fdc->stat   = 0x10;
     fdc_callback(fdc);
 }
@@ -3218,8 +3483,9 @@ fdc_getdata(fdc_t *fdc, int last)
 
             if (empty || (fdc->error && !resume)) {
                 /* The 82077AA pads with zeros. The PC87306 repeats the last byte. */
+                const int last_on_a = last && !fdc->error && fdc_is_nec765(fdc) && !fdc->nec_b;
                 fdc->error = 1;
-                fdc->st5   = 0x10;
+                fdc->st5   = last_on_a ? 0 : 0x10;
                 fdc->st6   = 0;
                 fdc->stat  = (!last && resume) ? 0xb0 : 0x30;
                 return (fdc->flags & FDC_FLAG_NSC) ? fdc->dat : 0;
@@ -3228,8 +3494,11 @@ fdc_getdata(fdc_t *fdc, int last)
         if (!use_fifo) {
             data = fdc->dat;
 
-            if (!last)
+            if (!last) {
                 fdc->stat = 0xb0;
+                if (fdc_is_nec765(fdc))
+                    fdc_int(fdc, 0);
+            }
         } else {
             data = fifo_read(fdc->fifo_p);
             if (sector_write)
@@ -3318,6 +3587,7 @@ fdc_sectorid(fdc_t *fdc, uint8_t track, uint8_t side, uint8_t sector, uint8_t si
     fdc->res[10]           = size;
     ui_sb_update_icon(SB_FLOPPY | (fdc->bus + real_drive(fdc, fdc->drive)), 0);
     fdc->paramstogo = 7;
+    fdc_nec_unload_after(fdc);
     fdc_log("FDC command %02X: Lower DRQ on returning sector ID\n", fdc->processed_cmd);
     if (!(fdc->flags & FDC_FLAG_PCJX))
         fdc_dma_drq(fdc, 0);
@@ -3546,7 +3816,7 @@ fdc_reset(void *priv)
         fdc->specify[1] = 1;
     } else {
         fdc->dma        = 1;
-        fdc->specify[1] = 0;
+        fdc->specify[1] = fdc_is_nec765(fdc) ? (fdc->specify[1] & 0xfe) : 0;
     }
     fdc->config = 0x20;
     fdc->pretrk = 0;
@@ -3650,6 +3920,7 @@ fdc_close(void *priv)
         fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[i];
         /* A drive's decoder and deferred seek still reference this FDC.
          * Cancel them before detaching the controller, retaining the media. */
+        timer_disable(&fdc->seek_slot[i].timer);
         fdd_stop(drv);
         fdd_set_motor_enable(drv, 0);
         timer_disable(&drv->seek_timer);
@@ -3678,6 +3949,7 @@ fdc_init(const device_t *info)
     }
 
     fdc->flags = (uint64_t) info->local;
+    fdc->nec_b = info == &fdc_xt_nec_b_device;
 
     if (fdc->flags & (FDC_FLAG_5550 | FDC_FLAG_TANDY2K))
         fdc->irq = 4;
@@ -3711,6 +3983,27 @@ fdc_3f1_enable(fdc_t *fdc, int enable)
 {
     fdc->enable_3f1 = !!enable;
 }
+
+/* Explicit variants leave existing generic XT configurations unchanged. */
+static const device_t fdc_xt_nec_a_device = {
+    .name          = "PC/XT FDC (NEC uPD765A)",
+    .internal_name = "fdc_xt_nec765a",
+    .flags         = DEVICE_ISA,
+    .local         = FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_NO_TDR,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset
+};
+
+static const device_t fdc_xt_nec_b_device = {
+    .name          = "PC/XT FDC (NEC uPD765B)",
+    .internal_name = "fdc_xt_nec765b",
+    .flags         = DEVICE_ISA,
+    .local         = FDC_FLAG_NEC | FDC_FLAG_NO_DSR_RESET | FDC_FLAG_NO_TDR,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset
+};
 
 const device_t fdc_xt_device = {
     .name          = "PC/XT FDC",

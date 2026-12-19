@@ -42,6 +42,11 @@ typedef struct mcs51_t mcs51_t;
 extern mcs51_t *mcs51_create(const mcs51_callbacks_t *cb);
 extern void     mcs51_destroy(mcs51_t *cpu);
 extern void     mcs51_reset(mcs51_t *cpu);
+/* Snapshot an MCU with independent peripheral state, or dispatch a
+ * firmware routine at an idle boundary with an internal RAM mailbox. */
+extern mcs51_t *mcs51_clone(const mcs51_t *cpu, void *priv);
+extern uint16_t mcs51_pc(const mcs51_t *cpu);
+extern void     mcs51_call(mcs51_t *cpu, uint16_t entry, uint8_t offset, const uint8_t *args, uint8_t len);
 extern int      mcs51_execute(mcs51_t *cpu, int cycles);
 extern void     mcs51_set_irq_line(mcs51_t *cpu, int line, int state);
 

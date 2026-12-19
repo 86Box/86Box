@@ -41,6 +41,9 @@
 #include <86box/plat.h>
 #include <86box/random.h>
 #include <86box/hdd.h>
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/qcow2.h>
 #ifndef IS_TEST
 #    include <86box/ui.h>
@@ -191,6 +194,16 @@ static uint32_t
 hdd_image_sector_bytes(uint8_t id)
 {
     return hdd_images[id].sector_size ? hdd_images[id].sector_size : 512u;
+}
+
+static int image_is_86h(const char *s)
+{
+    return s && !strcasecmp(path_get_extension((char *) s), "86h");
+}
+
+static uint32_t h86_word(const uint8_t *p)
+{
+    return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24);
 }
 
 int
@@ -843,6 +856,31 @@ hdd_image_probe(const char *path, hdd_image_info_t *info)
     }
     const uint64_t file_size = (uint64_t) end;
 
+    if (image_is_86h(path)) {
+        uint8_t hdr[128];
+        int ok = !fseeko64(fp, 0, SEEK_SET) && fread(hdr, 1, sizeof(hdr), fp) == sizeof(hdr);
+        fclose(fp);
+        if (!ok || memcmp(hdr, "86BH\1\0\200\0", 8))
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        uint32_t digest = 2166136261u;
+        for (unsigned i = 0; i < 124; i++)
+            digest = (digest ^ hdr[i]) * 16777619u;
+        uint32_t flags = h86_word(hdr + 8);
+        if (digest != h86_word(hdr + 124) || !(flags & 4) || !(flags & 3) ||
+            (h86_word(hdr + 40) | ((uint64_t) h86_word(hdr + 44) << 32)) > file_size)
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        info->type = HDD_IMAGE_86H;
+        info->cylinders = h86_word(hdr + 12);
+        info->heads = h86_word(hdr + 16);
+        info->spt = h86_word(hdr + 20);
+        if (!info->cylinders || info->cylinders > 65536 || !info->heads || info->heads > 256 ||
+            !info->spt || info->spt > 64)
+            return HDD_IMAGE_ERR_UNSUPPORTED;
+        info->sector_size = 512;
+        info->size_bytes = (uint64_t) info->cylinders * info->heads * info->spt * 512;
+        return HDD_IMAGE_OK;
+    }
+
     if (image_is_pc98_native(path)) {
         const int res = parse_pc98_header(fp, path, file_size, info);
         fclose(fp);
@@ -1478,6 +1516,27 @@ hdd_image_load(int id)
         hdd_images[id].loaded = 0;
     }
 
+    /* Never pass an 86H file to raw image creation, resize or write paths.
+       The track port owns the file and transactional sector mirror. */
+    if (image_is_86h(fn)) {
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+        hdd_image_info_t info;
+        if (hdd[id].bus_type == HDD_BUS_MFM && !hdd[id].raw_device && storage_track_mode() &&
+            hdd_image_probe(fn, &info) == HDD_IMAGE_OK && info.type == HDD_IMAGE_86H &&
+            hdd[id].hpc == info.heads && hdd[id].spt == info.spt && hdd[id].tracks == info.cylinders) {
+            hdd_images[id].type = HDD_IMAGE_86H;
+            hdd_images[id].spt = info.spt;
+            hdd_images[id].hpc = info.heads;
+            hdd_images[id].cylinders = info.cylinders;
+            hdd_images[id].last_sector = (uint32_t) (info.size_bytes / 512) - 1;
+            hdd_images[id].loaded = 1;
+            return 1;
+        }
+        always_log("Cannot attach 86H image. Check MFM bus, track mode and geometry.\n");
+#endif
+        return 0;
+    }
+
     if (hdd[id].raw_device || plat_is_block_device(fn)) {
         int64_t dev_size = plat_get_block_device_size(fn);
         if (dev_size <= 0) {
@@ -1772,6 +1831,8 @@ hdd_image_seek(uint8_t id, uint32_t sector)
     const uint64_t addr = (uint64_t) sector * ss;
 
     hdd_images[id].pos = sector;
+    if (hdd_images[id].type == HDD_IMAGE_86H)
+        return sector <= hdd_images[id].last_sector ? 0 : -1;
     if ((hdd_images[id].type != HDD_IMAGE_VHD) && (hdd_images[id].type != HDD_IMAGE_QCOW2)) {
         if (!hdd_images[id].file || (fseeko64(hdd_images[id].file, (int64_t) (addr + hdd_images[id].base), SEEK_SET) == -1)) {
             hdd_image_log("hdd_image_seek(): Error seeking\n");
@@ -1782,8 +1843,43 @@ hdd_image_seek(uint8_t id, uint32_t sector)
     return 0;
 }
 
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+static int
+magnetic_sectors(uint8_t id,uint32_t sector,uint32_t count,uint8_t *buffer,int write)
+{
+    if(id>=HDD_NUM || hdd_image_sector_bytes(id)!=512 ||
+       (hdd[id].bus_type!=HDD_BUS_MFM && hdd[id].bus_type!=HDD_BUS_IDE))return 0;
+    return storage_physics_sectors(id,hdd[id].hpc,hdd[id].spt,hdd[id].tracks,sector,count,buffer,write,
+        hdd_images[id].is_block_device || hdd[id].raw_device ? NULL : hdd[id].fn,
+        hdd_images[id].read_only || hdd[id].wp);
+}
+
+static int track_requested(uint8_t id)
+{
+    return storage_track_mode() && id<HDD_NUM && hdd[id].bus_type==HDD_BUS_MFM &&
+           !hdd[id].raw_device && !hdd_images[id].is_block_device && hdd_image_sector_bytes(id)==512;
+}
+
+int hdd_image_track_active(uint8_t id)
+{
+    if(!track_requested(id))return 0;
+    if(!storage_track_attached(id))magnetic_sectors(id,0,1,NULL,1);
+    return storage_track_attached(id);
+}
+int hdd_image_track_error(uint8_t id){return storage_track_fault(id);}
+int hdd_image_track_precomp(uint8_t id,int cylinder)
+{
+    if(!hdd_image_track_active(id))return 0;
+    storage_track_controller(id,cylinder);return 1;
+}
+double hdd_image_index_delay(uint8_t id,uint32_t lba,double after_us)
+{
+    return hdd_image_track_active(id)?storage_track_delay(id,lba,after_us):0;
+}
+#endif
+
 int
-hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     int            non_transferred_sectors;
     const uint32_t ss = hdd_image_sector_bytes(id);
@@ -1817,6 +1913,39 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     }
 
     return 0;
+}
+
+int
+hdd_image_finish_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+{
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if (magnetic_sectors(id, sector, count, buffer, 0) < 0) {
+        /* No raw image data may escape through a failed device transfer. */
+        memset(buffer, 0, (size_t) count * 512);
+        return -1;
+    }
+#else
+    (void) id;
+    (void) sector;
+    (void) count;
+    (void) buffer;
+#endif
+    return 0;
+}
+
+int
+hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+{
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if(track_requested(id)){
+        if(!hdd_image_track_active(id))return -1;
+        int rc=magnetic_sectors(id,sector,count,buffer,0);
+        if(!rc)hdd_images[id].pos=sector+count;
+        return rc;
+    }
+#endif
+    int ret = hdd_image_read_backend(id, sector, count, buffer);
+    return ret ? ret : hdd_image_finish_read(id, sector, count, buffer);
 }
 
 uint32_t
@@ -1880,8 +2009,8 @@ hdd_image_qcow2_failed(uint8_t id)
 #endif
 }
 
-int
-hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+static int
+write_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     int            non_transferred_sectors;
     const uint32_t ss = hdd_image_sector_bytes(id);
@@ -1894,6 +2023,9 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     if (hdd_images[id].read_only || hdd[id].wp)
         return -1;
 
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if (magnetic_sectors(id,sector,count,NULL,1)<0)return -1;
+#endif
     if (hdd_images[id].type == HDD_IMAGE_QCOW2) {
         int res = qcow2_write(hdd_images[id].qcow2, (uint64_t) sector << 9, buffer, (size_t) count << 9);
         if (res == QCOW2_OK)
@@ -1923,6 +2055,42 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     return 0;
 }
 
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+int hdd_image_track_mirror(void *user,uint32_t first,unsigned count,const uint8_t *data)
+{
+    uint8_t id=(uint8_t)(uintptr_t)user;
+    return id<HDD_NUM && write_backend(id,first,count,(uint8_t *)data)==0 && !hdd_image_flush(id);
+}
+#endif
+
+int
+hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+{
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if(track_requested(id)){
+        if(hdd_images[id].read_only||hdd[id].wp||!hdd_image_track_active(id)||
+           magnetic_sectors(id,sector,count,buffer,1)<0)return -1;
+        return 0; /* Mirrored and flushed by the track commit callback. */
+    }
+#endif
+    int rc=write_backend(id,sector,count,buffer);
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if(!rc)return magnetic_sectors(id,sector,count,buffer,1);
+#endif
+    return rc;
+}
+
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+int hdd_image_format_track(uint8_t id,uint32_t first,uint32_t count,const uint8_t *table)
+{
+    if(!track_requested(id))return hdd_image_zero(id,first,count);
+    if(!hdd_image_track_active(id)||hdd_images[id].read_only||hdd[id].wp||
+       !count||count!=hdd[id].spt||count>64||!table)return -1;
+    if(magnetic_sectors(id,first,count,(uint8_t *)table,2)<0)return -1;
+    return 0;
+}
+#endif
+
 int
 hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
@@ -1949,6 +2117,23 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
     if (hdd_images[id].read_only || hdd[id].wp)
         return -1;
 
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    if(track_requested(id)){
+        if(!hdd[id].spt||hdd[id].spt>64)return -1;
+        uint8_t order[128]={0};
+        for(unsigned j=0;j<hdd[id].spt;j++)order[2*j+1]=j+1;
+        while(count){
+            unsigned n=1;
+            if(!(sector%hdd[id].spt)&&count>=hdd[id].spt){
+                n=hdd[id].spt;
+                if(hdd_image_format_track(id,sector,n,order)<0)return -1;
+            }else if(hdd_image_write(id,sector,1,(uint8_t *)zero_block)<0)return -1;
+            sector+=n;count-=n;
+        }
+        return 0;
+    }
+    if (magnetic_sectors(id,sector,count,NULL,1)<0)return -1;
+#endif
     if (hdd_images[id].type == HDD_IMAGE_QCOW2) {
         int res = qcow2_write_zeroes(hdd_images[id].qcow2, (uint64_t) sector << 9, (uint64_t) count << 9);
         if (res == QCOW2_OK)
@@ -1983,6 +2168,13 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
         hdd_images[id].pos = sector + count;
     }
 
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    while(count){
+        uint32_t n=count>128?128:count;
+        if(magnetic_sectors(id,sector,n,(uint8_t *)zero_block,1)<0)return -1;
+        sector+=n;count-=n;
+    }
+#endif
     return 0;
 }
 
@@ -2209,6 +2401,9 @@ hdd_image_unload(uint8_t id, UNUSED(int fn_preserve))
 void
 hdd_image_close(uint8_t id)
 {
+#if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
+    storage_physics_unmount(id);
+#endif
     hdd_image_log("hdd_image_close(%i)\n", id);
 
     if (!hdd_images[id].loaded)

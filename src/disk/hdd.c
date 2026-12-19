@@ -33,6 +33,9 @@
 #include <86box/scsi_tape.h>
 #include <86box/video.h>
 #include <86box/hdd_audio.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include "cpu.h"
 
 #define HDD_OVERHEAD_TIME 50.0
@@ -206,6 +209,16 @@ hdd_is_valid(int c)
     return 1;
 }
 
+#ifdef PHYSICAL_STORAGE
+static unsigned
+drive_id_for_timing(const hard_disk_t *drive)
+{
+    for (unsigned i = 0; i < HDD_NUM; ++i)
+        if (drive == &hdd[i]) return i;
+    return HDD_NUM;
+}
+#endif
+
 double
 hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_t continuous, double max_seek_time)
 {
@@ -251,9 +264,28 @@ hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_
         }
     }
 
+#ifdef PHYSICAL_STORAGE
+    /* Issue motion on a physical cache miss, a cylinder crossing or a
+     * controller SEEK. Cache hits never arrive here. Keep the existing
+     * sector and bus delays, replacing only the radial travel term. */
+    if ((!continuous || cylinder_diff) && hdd->phy_cyl > 1) {
+        const unsigned id = drive_id_for_timing(hdd);
+        if (id < HDD_NUM) {
+            const unsigned gate = operation == HDD_OP_SEEK ? 0 : operation == HDD_OP_WRITE ? 2 : 1;
+            const double other = continuous ? 0 : times[operation != HDD_OP_SEEK];
+            uint32_t spt = (!continuous && gate) ? zone->sectors_per_track : 0;
+            uint32_t sector = spt ? (dst_addr-zone->start_sector)%spt : 0;
+            const double access = storage_physics_access(id,(double)new_cylinder/(hdd->phy_cyl-1),
+                                                          gate,max_seek_time,other,sector,spt);
+            if (access >= 0) seek_time = access;
+        }
+    }
+#endif
     if (!max_seek_time || seek_time <= max_seek_time) {
+#ifndef PHYSICAL_STORAGE
         if (new_cylinder != hdd->cur_cylinder)
             hdd_audio_seek(hdd, new_cylinder);
+#endif
 
         hdd->cur_addr     = dst_addr;
         hdd->cur_track    = new_track;
@@ -276,6 +308,7 @@ hdd_readahead_update(hard_disk_t *hdd)
     if (cache->ra_ongoing) {
         hdd_cache_seg_t *segment = &cache->segments[cache->ra_segment];
 
+        if (tsc < cache->ra_start_time) return;
         elapsed_cycles = tsc - cache->ra_start_time;
         elapsed_us     = (double) elapsed_cycles / cpuclock * 1000000.0;
         /* Do not overwrite data not yet read by host */
@@ -320,6 +353,7 @@ hdd_writecache_update(hard_disk_t *hdd)
     double   seek_time;
 
     if (hdd->cache.write_pending) {
+        if (tsc < hdd->cache.write_start_time) return;
         elapsed_cycles = tsc - hdd->cache.write_start_time;
         elapsed_us     = (double) elapsed_cycles / cpuclock * 1000000.0;
         seek_time      = 0.0;
@@ -335,9 +369,55 @@ hdd_writecache_update(hard_disk_t *hdd)
     }
 }
 
+#ifdef PHYSICAL_STORAGE
+static void
+physical_disk_event(const hard_disk_t *drive, uint32_t addr, uint32_t len, unsigned gate)
+{
+    const double sectors = (double) drive->tracks * drive->spt * drive->hpc;
+    if (!len || !sectors || drive->speed_preset)
+        return;
+
+    /* Some controllers don't populate id. Include only physical HDD slots. */
+    for (unsigned i = 0; i < HDD_NUM; ++i) {
+        if (&hdd[i] == drive) {
+            storage_physics_hdd(i, drive->bus_type == HDD_BUS_MFM, drive->rpm,
+                                addr / sectors, gate);
+            break;
+        }
+    }
+}
+#endif
+
+#ifdef PHYSICAL_STORAGE
+/* VERIFY and FORMAT TRACK must traverse the actual medium. Neither is
+ * an ordinary cacheable host transfer. Image I/O stays in the controller. */
+double
+hdd_timing_surface(hard_disk_t *drive, uint32_t addr, uint32_t len, int format)
+{
+    if (!len) return HDD_OVERHEAD_TIME;
+    if (!drive->speed_preset) {
+        physical_disk_event(drive,addr,len,format ? 2 : 1);
+        return HDD_OVERHEAD_TIME;
+    }
+    drive->cache.ra_ongoing=0;
+    hdd_writecache_update(drive);
+    double us=hdd_writecache_flush(drive);
+    if (format) {
+        for (unsigned i=0;i<drive->cache.num_segments;++i)
+            drive->cache.segments[i].valid=0;
+    }
+    for (uint32_t i=0;i<len;++i)
+        us+=hdd_seek_get_time(drive,addr+i,format ? HDD_OP_WRITE : HDD_OP_READ,1,0);
+    return us;
+}
+#endif
+
 double
 hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len)
 {
+#ifdef PHYSICAL_STORAGE
+    physical_disk_event(hdd, addr, len, 2);
+#endif
     double   seek_time = 0.0;
     uint32_t flush_needed;
 
@@ -366,6 +446,7 @@ hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len)
         for (uint32_t i = 0; i < flush_needed; i++) {
             seek_time += hdd_seek_get_time(hdd, hdd->cache.write_addr, HDD_OP_WRITE, 1, 0);
             hdd->cache.write_addr++;
+            hdd->cache.write_pending--;
         }
     }
 
@@ -377,6 +458,9 @@ hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len)
 double
 hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len)
 {
+#ifdef PHYSICAL_STORAGE
+    physical_disk_event(hdd, addr, len, 1);
+#endif
     double seek_time = 0.0;
 
     if (!hdd->speed_preset)

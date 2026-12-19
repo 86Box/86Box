@@ -117,7 +117,7 @@ QString
 Harddrives::imageFilter()
 {
     return QCoreApplication::translate("HarddiskDialog", "Hard disk images")
-        % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow", "raw" })
+        % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow", "raw", "86h" })
         % QCoreApplication::translate("HarddiskDialog", "All files") % util::DlgFilter({ "*" }, true);
 }
 

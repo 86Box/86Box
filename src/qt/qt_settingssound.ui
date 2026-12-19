@@ -207,6 +207,23 @@
            </widget>
           </item>
 
+          <item row="6" column="0">
+           <widget class="QLabel" name="labelStorageCase">
+            <property name="text">
+             <string>Drive acoustics</string>
+            </property>
+            <property name="buddy">
+             <cstring>comboBoxStorageCase</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1" colspan="2">
+           <widget class="QComboBox" name="comboBoxStorageCase">
+            <property name="toolTip">
+             <string>Choose the PC case for all physical drives in this machine.</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>
@@ -443,6 +460,7 @@
   <tabstop>pushButtonConfigureSoundCard4</tabstop>
   <tabstop>comboBoxFM</tabstop>
   <tabstop>comboBoxCMS</tabstop>
+  <tabstop>comboBoxStorageCase</tabstop>
   <tabstop>checkBoxSoundInput</tabstop>
   <tabstop>comboBoxAudioInputDevice</tabstop>
   <tabstop>comboBoxAudioInputRate</tabstop>

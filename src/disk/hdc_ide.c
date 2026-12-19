@@ -44,6 +44,9 @@
 #include <86box/ui.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/hdd.h>
 #include <86box/lpt.h>
 #include <86box/sound.h>
@@ -439,8 +442,8 @@ ide_async_read_worker(void *priv)
         if (!state->running)
             break;
 
-        state->result = hdd_image_read(state->ide->hdd_num, state->sector,
-                                       state->count, state->ide->sector_buffer);
+        state->result = hdd_image_read_backend(state->ide->hdd_num, state->sector,
+                                               state->count, state->ide->sector_buffer);
         thread_set_event(state->complete_event);
     }
 }
@@ -503,7 +506,10 @@ ide_async_read_finish(ide_t *ide, int *result)
     state->pending = 0;
     if (result != NULL) {
         *result = state->result;
-        if (state->result >= 0)
+        if (*result == 0)
+            *result = hdd_image_finish_read(ide->hdd_num, state->sector,
+                                            state->count, ide->sector_buffer);
+        if (*result >= 0)
             ide_smart[ide->channel].sectors_read += state->count;
     }
 
@@ -2422,7 +2428,12 @@ ide_write_data_width(ide_t *ide, const uint16_t val, unsigned width)
                     ide_callback(ide);
                     return;
                 }
-                const double seek_time = ide_timing_write(&hdd[ide->hdd_num], ide_get_sector(ide), 1);
+                const double seek_time =
+#ifdef PHYSICAL_STORAGE
+                    ide->command == WIN_FORMAT && (ide->tf->lba || ide->cfg_spt) ?
+                    hdd_timing_surface(&hdd[ide->hdd_num],ide_get_sector_format(ide),ide->tf->secount,1) :
+#endif
+                    ide_timing_write(&hdd[ide->hdd_num], ide_get_sector(ide), 1);
                 const double xfer_time = ide_get_xfer_time(ide, 512);
                 const double wait_time = seek_time + xfer_time;
                 if (ide->command == WIN_WRITE_MULTIPLE) {
@@ -3144,15 +3155,19 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                         ide_callback(ide);
                     else if ((ide->type == IDE_HDD) && ((val == WIN_WRITE_DMA) || (val == WIN_WRITE_DMA_ALT))) {
                         uint32_t sec_count = ide_sector_count(ide);
-                        double   seek_time = ide_timing_read(&hdd[ide->hdd_num],
+                        double   seek_time = ide_timing_write(&hdd[ide->hdd_num],
                                                              ide_get_sector(ide), sec_count);
                         double   xfer_time = ide_get_xfer_time(ide, 512 * sec_count);
                         ide_set_callback(ide, ide_dma_wait_time(seek_time, xfer_time));
                     } else if ((ide->type == IDE_HDD) && ((val == WIN_VERIFY) ||
                                (val == WIN_VERIFY_ONCE))) {
                         uint32_t sec_count = ide_sector_count(ide);
+#ifdef PHYSICAL_STORAGE
+                        double seek_time = hdd_timing_surface(&hdd[ide->hdd_num],ide_get_sector(ide),sec_count,0);
+#else
                         double   seek_time = ide_timing_read(&hdd[ide->hdd_num],
                                                              ide_get_sector(ide), sec_count);
+#endif
                         ide_set_callback(ide, seek_time + ide_get_xfer_time(ide, 2));
                     } else if ((val == WIN_IDENTIFY) || (val == WIN_SET_FEATURES))
                         ide_callback(ide);
@@ -3389,6 +3404,20 @@ ide_status(ide_t *ide, UNUSED(ide_t *ide_other), UNUSED(int ch))
         ret = 0x00;
     } else {
         ret = ide->tf->atastat;
+#ifdef PHYSICAL_STORAGE
+        if (ide_is_fixed_hdd(ide) && hdd[ide->hdd_num].speed_preset) {
+            const uint8_t pins = storage_physics_hdd_lines(ide->hdd_num);
+            /* ATA reports command status, not the raw ST-506 pins. A cache
+             * hit can finish while read-ahead is moving the actuator.
+             * Clearing DSC then makes some BIOSes reject a valid sector. */
+            if (!(ret & (ERR_STAT | DRQ_STAT))) {
+                if (!(pins & STORAGE_DRDY))
+                    ret = (ret & ~STORAGE_BOTH) | BSY_STAT;
+                else if ((ide->command & 0xf0) == WIN_SEEK || (ide->command & 0xf0) == WIN_RECAL)
+                    ret &= ~STORAGE_DSC | pins;
+            }
+        }
+#endif
         if (ide->type == IDE_ATAPI)
             ret = (ret & ~DSC_STAT) | (ide->service << 4);
     }
@@ -4138,6 +4167,14 @@ ide_callback(void *priv)
             break;
 
         case WIN_PACKETCMD: /* ATAPI Packet */
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+            /* Leave BSY asserted while the worker advances the disc.
+             * This timer is in guest microseconds. Never sleep the CPU. */
+            if (ide->type == IDE_ATAPI && storage_physics_atapi_pending(ide)) {
+                ide_set_callback(ide, 5000.0);
+                break;
+            }
+#endif
             if (ide->type == IDE_ATAPI)
                 ide_atapi_callback(ide);
             else

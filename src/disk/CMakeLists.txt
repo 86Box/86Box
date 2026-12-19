@@ -78,3 +78,8 @@ add_library(md OBJECT md.c)
 
 add_subdirectory(minivhd)
 target_link_libraries(86Box minivhd)
+
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE hdd.c hdd_image.c hdd_audio.c hdc_ide.c hdc_st506_at.c hdc_st506_xt.c
+        hdc_st506_wd10.c hdc_st506_mca.c hdc_esdi_at.c hdc_xta.c hdc_xta_ps1.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()

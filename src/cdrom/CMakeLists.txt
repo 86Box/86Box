@@ -56,3 +56,7 @@ if (WIN32)
     # MSYS2
     target_link_libraries(86Box -static ${SNDFILE_STATIC_LIBRARIES})
 endif()
+
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE cdrom.c cdrom_image.c cdrom_mitsumi.c cdrom_mke.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()

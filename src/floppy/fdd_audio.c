@@ -246,6 +246,27 @@ fdd_audio_log_active_profiles(void)
 void
 fdd_audio_load_profiles(void)
 {
+#ifdef PHYSICAL_STORAGE
+    /* Reuse the settings selector and per-VM profile field. No PCM
+     * assets are required. Zero selects the automatic mechanism. */
+    static const struct { const char *key, *name; int tracks; } models[] = {
+        { "auto", "Automatic", 0 },
+        { "mute", "Mute", 0 },
+        { "epson-sd800", "Epson SD-800", 80 },
+        { "alps-df354", "Alps DF354", 80 },
+        { "epson-sd700", "Epson SD-700", 80 },
+        { "panasonic-ju475", "Panasonic JU-475", 40 },
+    };
+    audio_profile_count = sizeof(models) / sizeof(models[0]);
+    for (int i = 0; i < audio_profile_count; ++i) {
+        fdd_audio_profile_config_t *p = &audio_profiles[i];
+        p->id = i;
+        snprintf(p->name, sizeof(p->name), "%s", models[i].name);
+        snprintf(p->internal_name, sizeof(p->internal_name), "%s", models[i].key);
+        p->total_tracks = models[i].tracks;
+    }
+    return;
+#endif
     char  cfg_fn[1024] = { 0 };
 
     const int ret = asset_getfile("assets/sounds/fdd/fdd_audio_profiles.cfg", cfg_fn, 1024);
@@ -669,6 +690,9 @@ fdd_audio_get_seek_time(void *priv, int track_count, int is_seek_down)
 void
 fdd_audio_init(void)
 {
+#ifdef PHYSICAL_STORAGE
+    return;
+#endif
     fdd_drive_t *drv;
 
     /* Load audio profiles configuration */

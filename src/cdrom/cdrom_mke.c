@@ -31,6 +31,9 @@
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/cdrom.h>
+#ifdef PHYSICAL_STORAGE
+#    include "cdrom_tray.h"
+#endif
 #include <86box/cdrom_interface.h>
 #include <86box/cdrom_mke.h>
 #include <86box/plat.h>
@@ -272,6 +275,9 @@ mke_cdrom_insert(void *priv)
         dev->family2_data_completion = false;
     }
 
+#ifdef PHYSICAL_STORAGE
+    dev->tray_open = cdrom_tray_open(dev->cdrom_dev->id);
+#endif
     if (dev->cdrom_dev->ops == NULL) {
         dev->medium_changed = 0;
         dev->cdrom_dev->cd_status = CD_STATUS_EMPTY;

@@ -15,6 +15,10 @@
 #          Copyright 2024      Jasmine Iwanek.
 #
 
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE scsi_disk.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()
+
 add_library(scsi OBJECT
     scsi.c
     ac520.c
@@ -43,3 +47,7 @@ add_library(scsi OBJECT
     scsi_spock.c
     scsi_t128.c
 )
+
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE scsi_cdrom.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()

@@ -25,6 +25,9 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/sound.h>
+#ifdef PHYSICAL_STORAGE
+#include <86box/storage_physics.h>
+#endif
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/midi.h>
@@ -50,6 +53,30 @@ SettingsSound::SettingsSound(QWidget *parent)
 {
     inMachineChange = true;
     ui->setupUi(this);
+#ifdef PHYSICAL_STORAGE
+    for (unsigned i = 0; storage_case_name(i); ++i) {
+        const QByteArray id(storage_case_name(i));
+        QString label = QString::fromLatin1(id);
+        if (id == "bench") label = tr("Open bench");
+        else if (id == "pb300sx") label = tr("Packard Bell 300SX desktop");
+        else if (id == "desktop") label = tr("Steel desktop");
+        else if (id == "tower") label = tr("Tower with thin panels");
+        else if (id == "damped") label = tr("Damped enclosure");
+        else if (id == "pb300sx-room") label = tr("Packard Bell 300SX desktop + room");
+        else if (id == "desktop-room") label = tr("Steel desktop + room");
+        else if (id == "tower-room") label = tr("Tower with thin panels + room");
+        else if (id == "damped-room") label = tr("Damped enclosure + room");
+        else if (id == "pb300sx-coupled") label = tr("Packard Bell 300SX desktop + desk and room");
+        else if (id == "desktop-coupled") label = tr("Steel desktop + desk and room");
+        else if (id == "tower-coupled") label = tr("Tower with thin panels + desk and room");
+        else if (id == "damped-coupled") label = tr("Damped enclosure + desk and room");
+        ui->comboBoxStorageCase->addItem(label, i);
+    }
+    ui->comboBoxStorageCase->setCurrentIndex(static_cast<int>(storage_case));
+#else
+    ui->labelStorageCase->hide();
+    ui->comboBoxStorageCase->hide();
+#endif
     connect(ui->comboBoxAudioInputDevice, &QComboBox::currentTextChanged,
             ui->comboBoxAudioInputDevice, &QComboBox::setToolTip);
 
@@ -212,6 +239,9 @@ SettingsSound::changed()
         has_changed     |= sound_card_cfg_changed[i];
     }
 
+#ifdef PHYSICAL_STORAGE
+    has_changed |= storage_case != ui->comboBoxStorageCase->currentData().toUInt();
+#endif
     has_changed  |= (fm_driver                  != ui->comboBoxFM->currentData().toInt());
     has_changed  |= (cms_legacy                 != ui->comboBoxCMS->currentData().toInt());
     has_changed  |= (mpu401_standalone_enable   != (ui->checkBoxMPU401->isChecked() ? 1 : 0));
@@ -285,6 +315,9 @@ SettingsSound::save(int soft)
         sound_card_current[i] = cbox->currentData().toInt();
     }
 
+#ifdef PHYSICAL_STORAGE
+    storage_case = ui->comboBoxStorageCase->currentData().toUInt();
+#endif
     fm_driver  = ui->comboBoxFM->currentData().toInt();
     cms_legacy = ui->comboBoxCMS->currentData().toInt();
 

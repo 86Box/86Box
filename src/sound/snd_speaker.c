@@ -543,6 +543,30 @@ speaker_set_route(void *source)
     speaker_use_clock(dev, source);
 }
 
+/* Use the 48 kHz case clock only for a standalone PC speaker. Preserve
+   sound card mixer inputs, routed chips and the separate PC-98 buzzer.
+   This temporary attachment must not set the persistent speaker_route. */
+int
+speaker_mount_case(void *source)
+{
+    speaker_t *dev = speaker;
+    if (!source || !speaker_ready(dev) || !dev->source || dev->pin_driven ||
+        speaker_route || filter_pc_speaker)
+        return 0;
+    sound_source_remove(dev->source);
+    dev->source = NULL;
+    speaker_use_clock(dev, source);
+    return 1;
+}
+
+void
+speaker_render_case(void *source, int32_t *buffer, uint16_t len)
+{
+    speaker_t *dev = speaker;
+    if (speaker_ready(dev) && dev->clock_src == source && !dev->source)
+        speaker_render(dev, buffer, len, speaker_mute);
+}
+
 static void
 speaker_close(void *priv)
 {

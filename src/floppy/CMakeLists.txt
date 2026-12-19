@@ -52,3 +52,7 @@ add_library(fdd OBJECT
 
 add_subdirectory(lzw)
 target_link_libraries(86Box lzw)
+
+if(PHYSICAL_STORAGE)
+    set_property(SOURCE fdd.c fdd_audio.c fdd_86f.c fdd_pfi.c APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+endif()

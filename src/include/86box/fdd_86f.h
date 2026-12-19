@@ -62,6 +62,11 @@ extern int      d86f_hole(void *priv);
 extern uint64_t d86f_byteperiod(void *priv);
 extern void     d86f_stop(void *priv);
 extern void     d86f_poll(void *priv);
+#ifdef PHYSICAL_STORAGE
+extern void     d86f_flux_attach(void *priv);
+extern void     d86f_flux_phase(void *priv, int side, const uint8_t *phase, uint32_t bits);
+extern uint64_t d86f_flux_period(void *priv, uint64_t ticks);
+#endif
 extern int      d86f_realtrack(int track, void *priv);
 extern void     d86f_reset(void *priv, int side);
 extern void     d86f_readsector(void *priv, int sector, int track, int side, int rate,

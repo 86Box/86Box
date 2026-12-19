@@ -537,6 +537,11 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
+    if (info.type == HDD_IMAGE_86H) {
+        const int index = ui->comboBoxBus->findData(HDD_BUS_MFM);
+        if (index >= 0)
+            ui->comboBoxBus->setCurrentIndex(index);
+    }
     if (sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
         const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
         if (sasiIndex >= 0)

@@ -90,6 +90,9 @@
 #include <86box/scsi_tape.h>
 #include <86box/md.h>
 #include <86box/sound.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
 #include <86box/video.h>
@@ -1409,6 +1412,9 @@ load_sound(void)
 
     ini_section_delete_var(cat, "sound_type");
 
+#ifdef PHYSICAL_STORAGE
+    storage_case_load(ini_section_get_string(cat, "storage_case", "bench"));
+#endif
     p = ini_section_get_string(cat, "fm_driver", "nuked");
     if (!strcmp(p, "ymfm")) {
         fm_driver = FM_DRV_YMFM;
@@ -4692,6 +4698,12 @@ save_sound(void)
 
     ini_section_delete_var(cat, "sound_type");
 
+#ifdef PHYSICAL_STORAGE
+    if (storage_case)
+        ini_section_set_string(cat, "storage_case", storage_case_name(storage_case));
+    else
+        ini_section_delete_var(cat, "storage_case");
+#endif
     if (fm_driver == FM_DRV_NUKED)
         ini_section_delete_var(cat, "fm_driver");
     else
