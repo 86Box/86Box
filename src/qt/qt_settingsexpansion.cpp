@@ -95,6 +95,7 @@ const char *machine_chipset_description(int m);
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
 #include "qt_battery_art.hpp"
+#include "qt_memory_banks.hpp"
 #include "qt_card_catalog.hpp"
 #include <QResource>
 namespace {
@@ -306,7 +307,7 @@ static void drawMemory(QPainter &p, const Expansion::Component &part, const QRec
     rail.setColorAt(.84,plastic);
     rail.setColorAt(1,dark);
     p.fillRect(QRectF(0,0,w,h),rail);
-    if (populated || part.package.value("populated").toBool()) {
+    if (populated) {
         // Seated memory module: dark green PCB edge, DRAM packages, and closed latches.
         p.fillRect(QRectF(end, .14*h, span, .72*h), QColor("#184532"));
         p.fillRect(QRectF(end, .24*h, span, .16*h), QColor("#438d68"));
@@ -483,6 +484,8 @@ static void drawComponent(QPainter &ink, const Expansion::Component &part, const
         ProcessorArt::Cooling::fins(ink,36,36,false);
     } else if (part.type==Part::Chip) {
         art.drawLogic(ink,part,box);
+    } else if (part.type==Part::Memory && part.kind=="ram_dip_socket" && populated) {
+        Expansion::drawPackage(ink,box,"dip",16,part.rotation,0);
     } else if (part.type==Part::Memory && part.kind!="ram_dip_socket") {
         drawMemory(ink,part,box,populated);
     } else {
@@ -630,7 +633,8 @@ public:
     QVector<Block> blocks;
     QStringList tips;
     QVector<QColor> occupied;
-    int selected=-1, hovered=-1, memoryCount=0, ramMB=0;
+    int selected=-1, hovered=-1, memoryCount=0;
+    Expansion::Memory::Population memoryBanks;
     bool mainBoard=true;
     unsigned cpuPackage=0;
     QString cpuId,cpuVendor,cpuSpeed,chipsetHint,boardStamp;
@@ -746,32 +750,6 @@ protected:
         ink.drawPath(edge);
         ink.setClipPath(edge);
 
-        // Determine populated memory sockets based on configured RAM.
-        QSet<int> populatedRam;
-        if (ramMB > 0) {
-            QVector<int> dimms, simms;
-            for (int i = 0; i < layout->components.size(); ++i) {
-                const auto &p = layout->components[i];
-                if (p.type != Expansion::Part::Memory || p.kind == "ram_dip_socket")
-                    continue;
-                if (p.kind.startsWith("ram_simm"))
-                    simms.append(i);
-                else
-                    dimms.append(i);
-            }
-            if (!dimms.isEmpty()) {
-                const int sticks = std::clamp(ramMB <= 32 ? 1 : ramMB <= 128 ? 2 : ramMB <= 256 ? 3 : int(dimms.size()),
-                                              1, int(dimms.size()));
-                for (int k = 0; k < sticks; ++k)
-                    populatedRam.insert(dimms[k]);
-            } else if (!simms.isEmpty()) {
-                const int pair = simms.size() >= 2 ? 2 : 1;
-                const int sticks = std::clamp(ramMB <= 16 ? pair : ramMB <= 64 ? pair * 2 : int(simms.size()),
-                                              1, int(simms.size()));
-                for (int k = 0; k < sticks; ++k)
-                    populatedRam.insert(simms[k]);
-            }
-        }
         QRectF cooler;
         for (int i=0;i<layout->components.size();++i) {
             const auto &part=layout->components[i];
@@ -856,7 +834,7 @@ protected:
                 slotArt.draw(ink,body,{},QColor(),part.model);
             } else {
                 const bool isBatt = isBatteryRtcComponent(part);
-                const bool isPopulated = isBatt ? !batteryRemoved : populatedRam.contains(i);
+                const bool isPopulated = isBatt ? !batteryRemoved : memoryBanks.capacityKiB.value(i) > 0;
                 const BatteryStyle bStyle = isBatt ? batteryStyleFor(part, machineId, appearances.value(QStringLiteral("battery_style")))
                                                    : BatteryStyle::CoinCell;
                 drawComponent(ink,part,poly,palette(),boardArt,isPopulated,bStyle);
@@ -1340,7 +1318,7 @@ protected:
                 const qreal thick=std::min(12.,step*.73);
                 QRectF body(x-thick/2,ram.top()+30,thick,head-43);
                 ink.setPen(QPen(QColor("#112e2c"),1));
-                ink.setBrush(QColor("#94c4c6"));
+                ink.setBrush(QColor(i < memoryBanks.fitted ? "#438d68" : "#94c4c6"));
                 ink.drawRect(body);
                 ink.setPen(QPen(QColor("#243f49"),std::max(1.,thick*.38)));
                 ink.drawLine(QPointF(x,body.top()),QPointF(x,body.bottom()));
@@ -1667,7 +1645,23 @@ static Expansion::Layout schematicLayout(int machine)
     result.metric=true;
     result.outline=QPolygonF(QRectF(0,0,256,216));
     result.components.append(component(Expansion::Part::Cpu,"cpu_socket",tr("Processor"),{31,21,65,65}));
-    result.components.append(component(Expansion::Part::Memory,"ram_dimm",tr("System memory"),{164,19,9,142}));
+    // Estimated layouts only. Reserve the strip between chipset and
+    // battery for complete banks and leave the VLB extension clear.
+    const int type = machines[machine].type;
+    if (type <= MACHINE_TYPE_186) {
+        for (int i = 0; i < 36; ++i)
+            result.components.append(component(Expansion::Part::Memory, "ram_dip_socket", tr("DRAM"),
+                                                {160. + (i/9)*6, 13. + (i%9)*20, 5.5, 15}));
+    } else {
+        const bool narrow = type <= MACHINE_TYPE_386DX;
+        const bool simm = type <= MACHINE_TYPE_SOCKET7_3V || type == MACHINE_TYPE_SOCKET8;
+        const auto kind = narrow ? "ram_simm30" : simm ? "ram_simm72" : "ram_dimm168";
+        const int rows = narrow ? 8 : 4;
+        for (int i = 0; i < rows; ++i)
+            result.components.append(component(Expansion::Part::Memory, kind, tr("System memory"),
+                                                {161. + (i%4)*6, 12. + (i/4)*98, 5.5,
+                                                 narrow ? 92. : simm ? 108. : 137.}));
+    }
     const ChipsetIcs ics = chipsetParts(machine);
     if (!ics.northbridge.isEmpty() && !ics.southbridge.isEmpty()) {
         auto nb = component(Expansion::Part::Chip, "chipset_northbridge", ics.northbridge, {114, 24, 28, 28});
@@ -2683,7 +2677,9 @@ void SettingsExpansion::refresh()
     }
     auto *ramSpin=settings->machine->findChild<QSpinBox *>("spinBoxRAM");
     auto ram=ramSpin->text();
-    preview->ramMB = ramSpin->value();
+    const int ramKiB = settings->machine->currentRamKiB();
+    preview->memoryBanks = Expansion::Memory::populate(board(), machine, preview->cpuPackage,
+                                                        ramKiB, machine_get_max_ram(id));
     preview->machineId = id;
     preview->chipsetIcs = chipsetParts(id);
     if (!preview->chipsetIcs.family.isEmpty()) {
@@ -2710,6 +2706,7 @@ void SettingsExpansion::refresh()
         }
     }
     auto memoryType = [](const QString &kind) {
+        if (kind == "ram_dimm" || kind == "ram_dimm168") return tr("168-pin DIMM");
         if (kind == "ram_simm72") return tr("72-pin SIMM");
         if (kind == "ram_simm30") return tr("30-pin SIMM");
         if (kind == "ram_dip_socket") return tr("DIP");
@@ -2815,9 +2812,16 @@ void SettingsExpansion::refresh()
             }
         } else if (part.type==Part::Memory) {
             icon="memory_module";
-            help=preview->tips[MemoryRow];
-            const auto name = part.label == QString(k).replace('_', ' ') ? memoryType(k) : part.label;
-            label = tr("%1 · %2 total").arg(name, ram);
+            const int size = preview->memoryBanks.capacityKiB.value(blocks.size());
+            const bool dip = k == "ram_dip_socket";
+            const QString capacity = size % 1024 ? tr("%1 KB").arg(size) : tr("%1 MB").arg(size / 1024);
+            QString state = size ? (dip ? tr("%1 bank").arg(capacity) : capacity) : tr("Empty");
+            if (!size && !preview->memoryBanks.fitted && ramKiB > preview->memoryBanks.totalKiB)
+                state = tr("Unknown");
+            label = tr("%1 · %2").arg(memoryType(k), state);
+            help = tr("%1 total").arg(ram);
+            if (!preview->memoryBanks.fitted && ramKiB > preview->memoryBanks.totalKiB)
+                help += "\n" + tr("No matching bank configuration.");
         } else if (k.startsWith("fpu_")) {
             const auto chip=preview->companion(k);
             label=chip.id.isEmpty() ? tr("Empty socket") : chip.name;

@@ -246,6 +246,12 @@ SettingsMachine::currentMachineId() const
     return ui->comboBoxMachine->currentData().toInt();
 }
 
+int
+SettingsMachine::currentRamKiB() const
+{
+    return selector->selection().ramKiB;
+}
+
 /* ECC modules only for machines whose chipset emulates ECC; the error rate
    only with them. */
 void

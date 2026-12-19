@@ -19,6 +19,7 @@ extern "C" {
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
 #include "qt_battery_art.hpp"
+#include "qt_memory_banks.hpp"
 #include <QDebug>
 #include <algorithm>
 
@@ -190,6 +191,36 @@ checkFpuArt()
             occupied.insert({qRound(pt.x()/2.54),qRound(pt.y()/2.54)});
         if (occupied.size()!=pins || points.size()!=pins || occupied.contains({0,0})) return false;
     }
+    return true;
+}
+
+static bool
+checkPopulation()
+{
+    auto sockets = [](const QString &kind, int count) {
+        Layout board;
+        for (int i = 0; i < count; ++i)
+            board.components.append(Component{Part::Memory, kind, {}, QPolygonF(QRectF(0, i*10, 90, 8))});
+        return board;
+    };
+    auto narrow = sockets("ram_simm30", 8);
+    narrow.components.swapItemsAt(0, 7);
+    auto sx = Memory::populate(narrow, {}, CPU_PKG_386SX, 512, 8192);
+    if (sx.fitted != 2 || sx.capacityKiB[7] != 256 || sx.capacityKiB[1] != 256 || sx.capacityKiB[0])
+        return false;
+    auto dx = Memory::populate(narrow, {}, CPU_PKG_386DX, 4096, 65536);
+    if (dx.fitted != 4 || dx.capacityKiB.count(1024) != 4) return false;
+    const auto wide = sockets("ram_simm72", 4);
+    if (Memory::populate(wide, {}, CPU_PKG_SOCKET3, 8192, 65536).fitted != 1) return false;
+    auto p5 = Memory::populate(wide, {}, CPU_PKG_SOCKET4, 24576, 65536);
+    if (p5.capacityKiB != QVector<int>({8192,8192,4096,4096})) return false;
+    if (Memory::populate(sockets("ram_simm72", 1), {}, CPU_PKG_SOCKET5_7, 8192, 65536).fitted)
+        return false;
+    const auto dimms = sockets("ram_dimm168", 4);
+    if (Memory::populate(dimms, {}, CPU_PKG_SLOT1, 8192, 524288).fitted != 1) return false;
+    if (Memory::populate(dimms, {}, CPU_PKG_SLOT1, 0, 524288).fitted) return false;
+    if (Memory::populate(dimms, {}, CPU_PKG_SLOT1, 65536, 524288).capacityKiB.count(16384) != 4)
+        return false;
     return true;
 }
 
@@ -474,6 +505,20 @@ checkBoard(const QDir &directory, const QString &name)
         qWarning() << error;
         return false;
     }
+    if (name == "m5ata") {
+        for (int mb : {8, 24, 32, 96, 128, 192, 256}) {
+            const auto plan = Memory::populate(board, name, CPU_PKG_SOCKET5_7, mb*1024, 262144);
+            if (plan.totalKiB != mb*1024 || !plan.fitted) return false;
+            for (int i = 0; i < plan.capacityKiB.size(); ++i) {
+                if (!plan.capacityKiB[i]) continue;
+                if (board.components[i].kind.startsWith("ram_dimm") != (mb <= 128)) return false;
+            }
+        }
+    }
+    if (name == "ibmpc" && Memory::populate(board, name, CPU_PKG_8088, 48, 64).fitted != 18)
+        return false;
+    if (name == "ibmat" && Memory::populate(board, name, CPU_PKG_286, 256, 512).fitted != 18)
+        return false;
     if (board.host().connectors.isEmpty() || board.outline.isEmpty())
         return false;
 
@@ -571,7 +616,7 @@ main(int argc, char **argv)
     }
     const QDir directory(QString::fromLocal8Bit(argv[1]));
     const auto pack = QString::fromLocal8Bit(argv[2]);
-    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
+    if (!QResource::registerResource(pack) || !checkArt() || !checkFpuArt() || !checkPopulation() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;
     }
