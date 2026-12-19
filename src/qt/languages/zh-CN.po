@@ -5363,6 +5363,12 @@ msgstr "文件夹或存档不可读。"
 msgid "Archives"
 msgstr "存档"
 
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
+
 msgid "New USB flash drive"
 msgstr "新建 USB 闪存盘"
 
