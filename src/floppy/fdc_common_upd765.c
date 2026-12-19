@@ -597,13 +597,13 @@ fdc_set_media_id(fdc_t *fdc, int id, int set)
 }
 
 void
-fdc_set_flags(fdc_t *fdc, int flags)
+fdc_set_flags(fdc_t *fdc, uint64_t flags)
 {
     fdc->flags |= flags;
 }
 
 void
-fdc_clear_flags(fdc_t *fdc, int flags)
+fdc_clear_flags(fdc_t *fdc, uint64_t flags)
 {
     fdc->flags &= ~flags;
 }

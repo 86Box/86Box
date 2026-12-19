@@ -6489,9 +6489,6 @@ msgstr ""
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Διεύθυνση παραθύρου VRAM B3 (SW1-1, SW1-2)"
 
-msgid "OPN timer flag compatibility"
-msgstr "Συμβατότητα σημαίας χρονοδιακόπτη OPN"
-
 msgid "TFTP folder:"
 msgstr "Φάκελος TFTP:"
 
