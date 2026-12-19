@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:22+0000\n"
+"PO-Revision-Date: 2026-12-19 17:23+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3579,7 +3579,7 @@ msgid "Board control address"
 msgstr "Διεύθυνση ελέγχου πλακέτας"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Διεύθυνση I/O (διακόπτες DIP)"
 
 msgid "I/O address (new EEPROM)"
 msgstr ""
