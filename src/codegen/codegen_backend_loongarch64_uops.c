@@ -10,7 +10,7 @@
  *
  *          LoongArch64 backend for the "new" dynamic recompiler -
  *          uop handlers (M1: integer core + control flow; M3: x87/FPU;
- *          M4: MMX).
+ *          M4: MMX; 3DNow! over the same low 64 bits as f32 lanes).
  *
  *          Handlers mirror the arm64 backend's semantics; every unsupported
  *          uop dispatches to a fatal() stub so gaps surface
@@ -2263,6 +2263,444 @@ codegen_MMX_HELPER2(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/* 3DNow! (AMD 21928). The values live in the low 64 bits of an LSX
+   register exactly like MMX's, as two f32 lanes. Everything the manual
+   layers on top of plain IEEE arithmetic - the zero-exponent rules, the
+   destination-wins ties and NaN rules, the sign handling of PFRCP /
+   PFRSQRT and the held-to-zero / maximum-normal masks - is compiled by
+   the rop frontend (codegen_ops_3dnow.c), so each handler lowers one uop
+   to straight LSX with the interpreter's (x86_ops_3dnow.h) and arm64's
+   exact semantics. vilvl.w emits the vk lane first; vbitsel.v selects
+   vk where the va bit is set. */
+
+static int
+codegen_PFADD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        host_loong64_LSX_3R(block, 0x71308000, dest_reg, src_reg_a, src_reg_b); /* vfadd.s */
+    } else
+        fatal("PFADD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFSUB(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        host_loong64_LSX_3R(block, 0x71328000, dest_reg, src_reg_a, src_reg_b); /* vfsub.s */
+    } else
+        fatal("PFSUB %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFMUL(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        host_loong64_LSX_3R(block, 0x71388000, dest_reg, src_reg_a, src_reg_b); /* vfmul.s */
+    } else
+        fatal("PFMUL %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
+static int
+codegen_PFCMPEQ(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*The quiet cond gives an all-zero lane on NaN, as the
+          interpreter's C == does (and +/-0 compare equal).*/
+        host_loong64_LSX_3R(block, 0x0c520000, dest_reg, src_reg_a, src_reg_b); /* vfcmp.ceq.s */
+    } else
+        fatal("PFCMPEQ %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFCMPGT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*(a > b) as (b < a): the quiet cond is false on NaN, as the
+          interpreter's C > is.*/
+        host_loong64_LSX_3R(block, 0x0c510000, dest_reg, src_reg_b, src_reg_a); /* vfcmp.clt.s */
+    } else
+        fatal("PFCMPGT %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFCMPGE(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*(a >= b) as (b <= a): quiet, so NaN gives an all-zero lane like
+          the interpreter's C >=, and +/-0 are 'equal' both ways.*/
+        host_loong64_LSX_3R(block, 0x0c530000, dest_reg, src_reg_b, src_reg_a); /* vfcmp.cle.s */
+    } else
+        fatal("PFCMPGE %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
+static int
+codegen_PFMAX(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*The destination unless the source is greater - a tie or a NaN
+          keeps it, as the interpreter's C > does. The frontend's
+          pf_zero_to_positive applies the zero-exponent and +0 rules
+          after this. vbitsel.v is true 4-operand, so dest may alias
+          either or both sources.*/
+        host_loong64_LSX_3R(block, 0x0c510000, REG_V_TEMP, src_reg_a, src_reg_b);             /* vfcmp.clt.s: a < b */
+        host_loong64_LSX_4R(block, 0x0d100000, dest_reg, src_reg_a, src_reg_b, REG_V_TEMP);   /* vbitsel.v */
+    } else
+        fatal("PFMAX %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFMIN(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*As PFMAX: the destination unless the source is smaller (b < a).*/
+        host_loong64_LSX_3R(block, 0x0c510000, REG_V_TEMP, src_reg_b, src_reg_a);             /* vfcmp.clt.s: b < a */
+        host_loong64_LSX_4R(block, 0x0d100000, dest_reg, src_reg_a, src_reg_b, REG_V_TEMP);   /* vbitsel.v */
+    } else
+        fatal("PFMIN %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
+static int
+codegen_PFACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*dst[0] = a[0] + a[1], dst[1] = b[0] + b[1]. vilvl.w reads both
+          sources into REG_V_TEMP as [a0, b0, a1, b1] before dest is
+          written, so every aliasing case (including pfacc mm0, mm0 where
+          dest == src_a == src_b) is safe.*/
+        host_loong64_LSX_3R(block, 0x711b0000, REG_V_TEMP, src_reg_b, src_reg_a); /* vilvl.w: [a0, b0, a1, b1] */
+        host_loong64_LSX_2RI(block, 0x73980000, dest_reg, REG_V_TEMP, 0xee);      /* vshuf4i.w: [a1, b1, a1, b1] */
+        host_loong64_LSX_3R(block, 0x71308000, dest_reg, REG_V_TEMP, dest_reg);   /* vfadd.s: [a0+a1, b0+b1, ...] */
+    } else
+        fatal("PFACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFNACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*dst[0] = a[0] - a[1], dst[1] = b[0] - b[1]; alias-safe as PFACC.*/
+        host_loong64_LSX_3R(block, 0x711b0000, REG_V_TEMP, src_reg_b, src_reg_a); /* vilvl.w: [a0, b0, a1, b1] */
+        host_loong64_LSX_2RI(block, 0x73980000, dest_reg, REG_V_TEMP, 0xee);      /* vshuf4i.w: [a1, b1, a1, b1] */
+        host_loong64_LSX_3R(block, 0x71328000, dest_reg, REG_V_TEMP, dest_reg);   /* vfsub.s: [a0-a1, b0-b1, ...] */
+    } else
+        fatal("PFNACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PFPNACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*dst[0] = a[0] - a[1], dst[1] = b[0] + b[1]. Both sources are
+          packed into REG_V_TEMP first ([a0, b0, a1, b1]), so dest may
+          alias either or both sources.*/
+        host_loong64_LSX_3R(block, 0x711b0000, REG_V_TEMP, src_reg_b, src_reg_a); /* vilvl.w: [a0, b0, a1, b1] */
+        host_loong64_LSX_2RI(block, 0x72f7e000, dest_reg, REG_V_TEMP, 3);         /* vreplvei.w 3: [b1, b1, b1, b1] */
+        host_loong64_LSX_3R(block, 0x71308000, dest_reg, REG_V_TEMP, dest_reg);   /* vfadd.s: lane1 = b0+b1 */
+        host_loong64_LSX_2RI(block, 0x73840000, dest_reg, REG_V_TEMP, 0x02);      /* vextrins.w: lane0 = a1 */
+        host_loong64_LSX_3R(block, 0x71328000, REG_V_TEMP, REG_V_TEMP, dest_reg); /* vfsub.s: lane0 = a0-a1 */
+        host_loong64_LSX_2RI(block, 0x73840000, dest_reg, REG_V_TEMP, 0x00);      /* vextrins.w: lane0 = a0-a1 */
+    } else
+        fatal("PFPNACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
+static int
+codegen_PF2ID(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*The interpreter's (int32_t) cast: round toward zero, per lane.
+          The dead upper lanes convert garbage but only words 0-1 are
+          ever read back.*/
+        host_loong64_LSX_2R(block, 0x729e4800, dest_reg, src_reg_a); /* vftintrz.w.s */
+    } else
+        fatal("PF2ID %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+static int
+codegen_PF2IW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*dst[15:0] = (int16) trunc(src_b.f[0]), dst[31:16] = (int16)
+          trunc(src_b.f[1]), dst[63:32] unchanged from src_a. The
+          conversions go through a GPR word so the insert keeps dest's
+          high half (vinsgr2vr.w leaves the other words alone).*/
+        host_loong64_LSX_2R(block, 0x729e4800, REG_V_TEMP, src_reg_b);              /* vftintrz.w.s */
+        host_loong64_LSX_3R(block, 0x711e8000, REG_V_TEMP, REG_V_TEMP, REG_V_TEMP); /* vpickev.h: low 16 of each word */
+        host_loong64_LSX_2RI(block, 0x72efe000, REG_TEMP, REG_V_TEMP, 0);          /* vpickve2gr.w */
+        if (dest_reg != src_reg_a)
+            host_loong64_VMOV_F(block, dest_reg, src_reg_a);
+        host_loong64_LSX_2RI(block, 0x72ebe000, dest_reg, REG_TEMP, 0);            /* vinsgr2vr.w: dst word0 */
+    } else
+        fatal("PF2IW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PI2FD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*Signed i32 -> f32 per lane; FCSR.RM is never touched by this
+          backend, so the host default (RN) rounds, like the arm64
+          backend's SCVTF and the interpreter's (float) cast.*/
+        host_loong64_LSX_2R(block, 0x729e0000, dest_reg, src_reg_a); /* vffint.s.w */
+    } else
+        fatal("PI2FD %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+static int
+codegen_PI2FW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*dst[0] = (float) sext16(src[15:0]), dst[1] = (float)
+          sext16(src[31:16]); vsllwil.w.h sign-extends the low halfwords
+          into words in one step. The snapshot in REG_V_TEMP keeps dest
+          aliasing src safe.*/
+        host_loong64_LSX_2RI(block, 0x73084000, REG_V_TEMP, src_reg_a, 0); /* vsllwil.w.h 0 */
+        host_loong64_LSX_2R(block, 0x729e0000, dest_reg, REG_V_TEMP);     /* vffint.s.w */
+    } else
+        fatal("PI2FW %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+
+static int
+codegen_PFRCP(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*1.0f / src[0] by a real IEEE division, then lane0 duplicated -
+          the arm64 backend's FDIV_S + DUP. The frontend's pf_estimate
+          has already stripped the sign and duplicated the source lane,
+          and applies the held-to-zero / maximum-normal masks after this
+          uop; the dead lane1 divides 1.0f by +0.0f, whose only effect is
+          a harmless FCSR flag.*/
+        host_loong64_mov_imm_w(block, REG_TEMP, 0x3f800000); /* 1.0f */
+        host_loong64_MOVGR2FR_W(block, REG_V_TEMP, REG_TEMP);
+        host_loong64_LSX_3R(block, 0x713a8000, dest_reg, REG_V_TEMP, src_reg_a); /* vfdiv.s */
+        host_loong64_LSX_2RI(block, 0x72f7e000, dest_reg, dest_reg, 0);          /* vreplvei.w 0 */
+    } else
+        fatal("PFRCP %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+static int
+codegen_PFRSQRT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*1.0 / sqrt(x) in double precision, rounded to single once, as
+          the interpreter computes it; in single precision it would
+          round twice. The frontend passes the magnitude (sign stripped,
+          lane duplicated) and puts the sign back afterwards. The
+          snapshot in REG_V_TEMP keeps dest aliasing src safe.*/
+        host_loong64_FCVT_D_S(block, REG_V_TEMP, src_reg_a);
+        host_loong64_FSQRT_D(block, REG_V_TEMP, REG_V_TEMP);
+        host_loong64_mov_imm_w(block, REG_TEMP, 0x3f800000); /* 1.0f */
+        host_loong64_MOVGR2FR_W(block, dest_reg, REG_TEMP);
+        host_loong64_FCVT_D_S(block, dest_reg, dest_reg);
+        host_loong64_FDIV_D(block, dest_reg, dest_reg, REG_V_TEMP);
+        host_loong64_FCVT_S_D(block, dest_reg, dest_reg);
+        host_loong64_LSX_2RI(block, 0x72f7e000, dest_reg, dest_reg, 0); /* vreplvei.w 0 */
+    } else
+        fatal("PFRSQRT %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+
+static int
+codegen_PSWAPD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /*dst[0] = src[1], dst[1] = src[0]. vshuf4i.w reads src fully
+          before writing dest, so dest aliasing src is safe.*/
+        host_loong64_LSX_2RI(block, 0x73980000, dest_reg, src_reg_a, 0xe1); /* vshuf4i.w: [src[1], src[0], ...] */
+    } else
+        fatal("PSWAPD %02x\n", uop->dest_reg_a_real);
+
+    return 0;
+}
+static int
+codegen_PMULHRW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*dst[i] = (int16)((a[i] * b[i] + 0x8000) >> 16). vmulwev.w.h
+          multiplies the even halfwords of the 128-bit register, so each
+          operand is first interleaved with itself - vilvl.h of the
+          operand with itself makes [h0,h0,h1,h1,...] - which puts the
+          four MMX word products (the low 64 bits' halfwords) into the
+          even-halfword slots. vsrari.w rounds the arithmetic shift (its
+          definition adds 2^(sa-1), exactly the interpreter's + 0x8000),
+          and vpickev.h keeps each word's low halfword. Both sources are
+          read before dest is first written, so dest aliasing src_a is
+          safe (the interleave reads the operand fully before writing
+          its duplicate) and dest never aliases src_b while it is live
+          (the register allocator's guarantee, same as the arm64
+          backend's PMULHRW).*/
+        host_loong64_LSX_3R(block, 0x711a8000, REG_V_TEMP, src_reg_b, src_reg_b);  /* vilvl.h: b's halfwords in pairs */
+        host_loong64_LSX_3R(block, 0x711a8000, dest_reg, src_reg_a, src_reg_a);   /* vilvl.h: a's halfwords in pairs */
+        host_loong64_LSX_3R(block, 0x70908000, dest_reg, dest_reg, REG_V_TEMP);   /* vmulwev.w.h */
+        host_loong64_LSX_2RI(block, 0x72a88000, dest_reg, dest_reg, 16);          /* vsrari.w 16 */
+        host_loong64_LSX_3R(block, 0x711e8000, dest_reg, dest_reg, dest_reg);    /* vpickev.h */
+    } else
+        fatal("PMULHRW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PAVGUSB(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /*Unsigned per-byte average with rounding: (a + b + 1) >> 1, the
+          interpreter's formula exactly (vavgr.bu, not truncating vavg.bu).*/
+        host_loong64_LSX_3R(block, 0x706a0000, dest_reg, src_reg_a, src_reg_b); /* vavgr.bu */
+    } else
+        fatal("PAVGUSB %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
 const uOpFn uop_handlers[UOP_MAX] = {
     /*Any uop without a handler below lands here and fatal()s in both
       debug and release builds.*/
@@ -2376,6 +2814,28 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PACKSSDW & UOP_MASK] = codegen_MMX_HELPER2,
     [UOP_PACKUSWB & UOP_MASK] = codegen_MMX_HELPER2,
     [UOP_PMADDWD & UOP_MASK] = codegen_MMX_HELPER2,
+
+    /*3DNow! - the low 64 bits as two f32 lanes, like the MMX above.*/
+    [UOP_PFADD & UOP_MASK]  = codegen_PFADD,
+    [UOP_PFSUB & UOP_MASK]  = codegen_PFSUB,
+    [UOP_PFMUL & UOP_MASK]  = codegen_PFMUL,
+    [UOP_PFACC & UOP_MASK]  = codegen_PFACC,
+    [UOP_PFNACC & UOP_MASK] = codegen_PFNACC,
+    [UOP_PFPNACC & UOP_MASK] = codegen_PFPNACC,
+    [UOP_PFCMPEQ & UOP_MASK] = codegen_PFCMPEQ,
+    [UOP_PFCMPGE & UOP_MASK] = codegen_PFCMPGE,
+    [UOP_PFCMPGT & UOP_MASK] = codegen_PFCMPGT,
+    [UOP_PFMAX & UOP_MASK]  = codegen_PFMAX,
+    [UOP_PFMIN & UOP_MASK]  = codegen_PFMIN,
+    [UOP_PF2ID & UOP_MASK]  = codegen_PF2ID,
+    [UOP_PF2IW & UOP_MASK]  = codegen_PF2IW,
+    [UOP_PI2FD & UOP_MASK]  = codegen_PI2FD,
+    [UOP_PI2FW & UOP_MASK]  = codegen_PI2FW,
+    [UOP_PFRCP & UOP_MASK]  = codegen_PFRCP,
+    [UOP_PFRSQRT & UOP_MASK] = codegen_PFRSQRT,
+    [UOP_PSWAPD & UOP_MASK] = codegen_PSWAPD,
+    [UOP_PMULHRW & UOP_MASK] = codegen_PMULHRW,
+    [UOP_PAVGUSB & UOP_MASK] = codegen_PAVGUSB,
 
     [UOP_MEM_LOAD_SINGLE & UOP_MASK] = codegen_MEM_LOAD_SINGLE,
     [UOP_MEM_LOAD_DOUBLE & UOP_MASK] = codegen_MEM_LOAD_DOUBLE,
