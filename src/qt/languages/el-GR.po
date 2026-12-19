@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 17:19+0000\n"
+"PO-Revision-Date: 2026-12-19 17:21+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3549,22 +3549,22 @@ msgid "Memory used for Base 640K"
 msgstr "Μνήμη που χρησιμοποιείται για την Βασική 640K"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Έως 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Έως 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Έως 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Συμβατική Μνήμη"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (προεπιλογή)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Συμπλήρωση βασικής μνήμης από (KB, 0 = χωρίς συμπλήρωση)"
 
 msgid "Extended memory start (KB)"
 msgstr ""
