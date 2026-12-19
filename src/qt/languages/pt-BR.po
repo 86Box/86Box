@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 22:27+0000\n"
+"PO-Revision-Date: 2026-12-19 16:33+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -26,7 +26,7 @@ msgid "&Hard reset"
 msgstr "&Reinicialização completa"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Reinicialização completa no Setup (segurar &HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
