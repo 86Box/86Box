@@ -35,6 +35,7 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #include "cpu.h"
+#include "vid_dstn.h"
 
 #define NM2093_380D_ROM                 "roms/video/neomagic/380d.rom"
 #define NM2093_CFM31_ROM                "roms/video/neomagic/cfm31.rom"
@@ -146,6 +147,8 @@ typedef struct neomagic_t {
     uint8_t       panel_scaling;
     uint8_t       monitor; /* An external monitor is attached. */
     bitmap_t     *panel_buf;
+    dstn_t       *dstn;
+    uint64_t      panel_tsc;
     uint8_t       gr[256];
     uint8_t       pci_slot;
     uint8_t       pci_command;
@@ -354,6 +357,10 @@ neomagic_output_update(neomagic_t *dev)
     const uint8_t out = dev->gr[0x20];
     const int off = !(out & 0x02) && !((out & 0x01) && dev->monitor);
 
+    if (!(out & 0x02) && dev->dstn && dev->panel_tsc) {
+        dstn_reset(dev->dstn);
+        dev->panel_tsc = 0;
+    }
     svga->dpms = !!(dev->gr[0x1a] & 0x30) || off;
 }
 
@@ -577,18 +584,124 @@ neomagic_panel_size(uint8_t panel_id, int *pw, int *ph)
     }
 }
 
-/* Native LCD panel scaling (opt-in via panel_scaling, default off).
-   When active on the internal LCD (GR20 bit 1 set):
-   - modes larger than the panel crop to the upper-left panel viewport;
-   - smaller modes centre with a black border when expansion is off (GR30 bit 4 set);
-   - smaller modes stretch with nearest-neighbour sampling when expansion is on. */
+static dstn_t *
+neomagic_dstn_create(uint8_t panel_id)
+{
+    int pw, ph;
+
+    if (panel_id != 1 && panel_id != 3 && panel_id != 4 && panel_id != 7)
+        return NULL;
+    neomagic_panel_size(panel_id, &pw, &ph);
+    return dstn_create(pw, ph, &dstn_380d_profile);
+}
+
+#define NM2093_LCD_FRAME_HZ 60.45
+
+/* Supply native panel pixels. Without expansion the LCD has black borders,
+   with larger modes clipped at the right and bottom. */
+static void
+neomagic_panel_copy(svga_t *svga, bitmap_t *src_buf, bitmap_t *dst_buf,
+                    int x_start, int y_start, int src_w, int src_h, int pw, int ph)
+{
+    neomagic_t *dev = svga->priv;
+    int blank     = svga->dpms || svga->scrblank;
+    int oversized = src_w > pw || src_h > ph;
+    int stretch   = dev->panel_scaling && !(dev->gr[0x30] & 0x10);
+    int text_8dot = !(svga->gdcreg[6] & 1) && (svga->seqregs[1] & 1) && !(src_w & 7) && (src_w / 8 <= 160);
+
+    /* Copy the visible span once, clearing only exposed borders. Native
+       graphics, centred modes and oversized modes all use a 1:1 mapping. */
+    if (blank || oversized || !stretch || (src_w == pw && src_h == ph && !text_8dot)) {
+        int ox = oversized ? 0 : (pw - src_w) / 2;
+        int oy = oversized ? 0 : (ph - src_h) / 2;
+        int cw = MIN(src_w, pw);
+        int ch = MIN(src_h, ph);
+        int visible = !blank && x_start > -cw && x_start < 2048;
+        int left  = visible && x_start < 0 ? -x_start : 0;
+        int right = visible ? MIN(cw, 2048 - x_start) : 0;
+        for (int y = 0; y < ph; y++) {
+            uint32_t *dst = dst_buf->line[y];
+            if (!dst)
+                continue;
+            int sy = y_start + (y - oy);
+            if (!visible || y < oy || y >= oy + ch || sy < 0 || sy >= 2048 || !src_buf->line[sy]) {
+                memset(dst, 0, (size_t) pw * sizeof(*dst));
+                continue;
+            }
+            if (ox + left)
+                memset(dst, 0, (size_t) (ox + left) * sizeof(*dst));
+            memcpy(dst + ox + left, src_buf->line[sy] + (x_start + left), (size_t) (right - left) * sizeof(*dst));
+            if (ox + right < pw)
+                memset(dst + ox + right, 0, (size_t) (pw - ox - right) * sizeof(*dst));
+        }
+        return;
+    }
+
+    /* The horizontal expansion map is common to all scan lines. */
+    for (int y = 0; y < ph; y++) {
+        if (dst_buf->line[y])
+            memset(dst_buf->line[y], 0, (size_t) pw * sizeof(uint32_t));
+    }
+    /* On a stretched 8-dot text mode (e.g. 640x350 EGA/mode 3 with
+       SR01 bit 0 set), the NM2093 emits an extra background-colour
+       column after each 8-dot character cell before scaling to the
+       panel width (80*8=640 -> 80*9=720 -> 800). */
+    int xmap[1024];
+    int expanded = text_8dot ? (src_w / 8) * 9 : src_w;
+    for (int x = 0; x < pw; x++)
+        xmap[x] = (x * expanded) / pw;
+    if (text_8dot) {
+        int      cols     = src_w / 8;
+        int      cell_h   = (svga->crtc[9] & 0x1f) + 1;
+        int      blink    = (svga->attrregs[0x10] & 0x08) != 0;
+        uint32_t exp_line[160 * 9];
+
+        for (int y = 0; y < ph; y++) {
+            int src_y = (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
+            int sy    = y_start + src_y;
+            if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                continue;
+            int      text_row = (cell_h > 0) ? (src_y / cell_h) : 0;
+            uint32_t row_base = svga->memaddr_latch + (uint32_t) text_row * (uint32_t) svga->rowoffset;
+
+            for (int c = 0; c < cols; c++) {
+                int       sx_base = x_start + c * 8;
+                uint32_t *e       = exp_line + c * 9;
+                for (int bit = 0; bit < 8; bit++) {
+                    int sx = sx_base + bit;
+                    e[bit] = (sx >= 0 && sx < 2048) ? src_buf->line[sy][sx] : 0;
+                }
+                uint32_t attr_addr = ((row_base + (uint32_t) c) << 1) + 1;
+                uint8_t  attr      = svga->vram[attr_addr & svga->decode_mask];
+                uint8_t  bg        = (attr >> 4) & (blink ? 0x07 : 0x0f);
+                e[8]               = svga->pallook[svga->egapal[bg]];
+            }
+            uint32_t *dst = dst_buf->line[y];
+            for (int x = 0; x < pw; x++)
+                dst[x] = exp_line[xmap[x]];
+        }
+    } else {
+        for (int y = 0; y < ph; y++) {
+            int sy = y_start + (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
+            if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                continue;
+            uint32_t *dst = dst_buf->line[y];
+            for (int x = 0; x < pw; x++) {
+                int sx = x_start + xmap[x];
+                if (sx >= 0 && sx < 2048)
+                    dst[x] = src_buf->line[sy][sx];
+            }
+        }
+    }
+}
+
 static int
 neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h)
 {
     neomagic_t *dev = svga->priv;
     int         pw, ph;
 
-    if (!dev->panel_scaling || !(dev->gr[0x20] & 0x02))
+    if ((!dev->panel_scaling && !dev->dstn) || !(dev->gr[0x20] & 0x02))
         return 0;
     if (!svga->monitor || !svga->monitor->target_buffer || src_w <= 0 || src_h <= 0)
         return 0;
@@ -616,93 +729,19 @@ neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h
 
     video_wait_for_blit_monitor(svga->monitor);
 
-    for (int y = 0; y < ph; y++) {
-        if (dst_buf->line[y])
-            memset(dst_buf->line[y], 0, (size_t) pw * sizeof(uint32_t));
-    }
-
-    if (!svga->dpms && !svga->scrblank) {
-        if ((src_w > pw) || (src_h > ph)) {
-            int cw = MIN(src_w, pw);
-            int ch = MIN(src_h, ph);
-            for (int y = 0; y < ch; y++) {
-                int sy = y_start + y;
-                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
-                    continue;
-                uint32_t *dst = dst_buf->line[y];
-                for (int x = 0; x < cw; x++) {
-                    int sx = x_start + x;
-                    if (sx >= 0 && sx < 2048)
-                        dst[x] = src_buf->line[sy][sx];
-                }
-            }
-        } else if (!(dev->gr[0x30] & 0x10)) {
-            /* On a stretched 8-dot text mode (e.g. 640x350 EGA/mode 3 with
-               SR01 bit 0 set), the NM2093 emits an extra background-colour
-               column after each 8-dot character cell before scaling to the
-               panel width (80*8=640 -> 80*9=720 -> 800). */
-            int text_8dot = !(svga->gdcreg[6] & 1) && (svga->seqregs[1] & 1) && !(src_w & 7) && (src_w / 8 <= 160);
-            if (text_8dot) {
-                int      cols     = src_w / 8;
-                int      exp_w    = cols * 9;
-                int      cell_h   = (svga->crtc[9] & 0x1f) + 1;
-                int      blink    = (svga->attrregs[0x10] & 0x08) != 0;
-                uint32_t exp_line[160 * 9];
-
-                for (int y = 0; y < ph; y++) {
-                    int src_y = (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
-                    int sy    = y_start + src_y;
-                    if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
-                        continue;
-                    int      text_row = (cell_h > 0) ? (src_y / cell_h) : 0;
-                    uint32_t row_base = svga->memaddr_latch + (uint32_t) text_row * (uint32_t) svga->rowoffset;
-
-                    for (int c = 0; c < cols; c++) {
-                        int       sx_base = x_start + c * 8;
-                        uint32_t *e       = exp_line + c * 9;
-                        for (int bit = 0; bit < 8; bit++) {
-                            int sx = sx_base + bit;
-                            e[bit] = (sx >= 0 && sx < 2048) ? src_buf->line[sy][sx] : 0;
-                        }
-                        uint32_t attr_addr = ((row_base + (uint32_t) c) << 1) + 1;
-                        uint8_t  attr      = svga->vram[attr_addr & svga->decode_mask];
-                        uint8_t  bg        = (attr >> 4) & (blink ? 0x07 : 0x0f);
-                        e[8]               = svga->pallook[svga->egapal[bg]];
-                    }
-                    uint32_t *dst = dst_buf->line[y];
-                    for (int x = 0; x < pw; x++) {
-                        int ex = (int) ((uint64_t) x * (uint64_t) exp_w / (uint64_t) pw);
-                        dst[x] = exp_line[ex];
-                    }
-                }
-            } else {
-                for (int y = 0; y < ph; y++) {
-                    int sy = y_start + (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
-                    if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
-                        continue;
-                    uint32_t *dst = dst_buf->line[y];
-                    for (int x = 0; x < pw; x++) {
-                        int sx = x_start + (int) ((uint64_t) x * (uint64_t) src_w / (uint64_t) pw);
-                        if (sx >= 0 && sx < 2048)
-                            dst[x] = src_buf->line[sy][sx];
-                    }
-                }
-            }
-        } else {
-            int ox = (pw - src_w) / 2;
-            int oy = (ph - src_h) / 2;
-            for (int y = 0; y < src_h; y++) {
-                int sy = y_start + y;
-                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[oy + y])
-                    continue;
-                uint32_t *dst = dst_buf->line[oy + y] + ox;
-                for (int x = 0; x < src_w; x++) {
-                    int sx = x_start + x;
-                    if (sx >= 0 && sx < 2048)
-                        dst[x] = src_buf->line[sy][sx];
-                }
-            }
+    neomagic_panel_copy(svga, src_buf, dst_buf, x_start, y_start, src_w, src_h, pw, ph);
+    if (dev->dstn) {
+        /* Use guest time, including modes with different frame intervals.
+           The first blit after a clock change uses one nominal LCD frame. */
+        uint64_t now = (uint64_t) (timer_get_now_u64() >> 32);
+        unsigned us  = (unsigned) (1000000.0 / NM2093_LCD_FRAME_HZ + 0.5);
+        if (dev->panel_tsc && now >= dev->panel_tsc && TIMER_USEC) {
+            uint128_t delta = ((uint128_t) (now - dev->panel_tsc) << 32) / TIMER_USEC;
+            if (delta <= UINT32_MAX)
+                us = (unsigned) delta;
         }
+        dev->panel_tsc = now;
+        dstn_render(dev->dstn, dst_buf->line, us, NULL, NULL);
     }
 
     svga->monitor->target_buffer = dst_buf;
@@ -1540,8 +1579,6 @@ neomagic_mmio_writel(uint32_t addr, uint32_t val, void *priv)
  * inferred from the VBIOS values, which give the standard VGA, 40 and 65 MHz
  * clocks. Not measured on hardware.
  */
-#define NM2093_LCD_FRAME_HZ 60.45
-
 static void
 neomagic_vclk(const neomagic_t *dev, svga_t *svga)
 {
@@ -1961,6 +1998,9 @@ neomagic_reset(void *priv)
     timer_disable(&dev->blt_timer);
     memset((uint8_t *) dev + offsetof(neomagic_t, vram_write_deadline), 0,
            sizeof(*dev) - offsetof(neomagic_t, vram_write_deadline));
+    if (dev->dstn)
+        dstn_reset(dev->dstn);
+    dev->panel_tsc = 0;
     memset(dev->gr, 0, sizeof(dev->gr));
     /* The ThinkPad 380D reads 02h from CR1B after a cold boot. */
     if (dev->onboard)
@@ -2036,6 +2076,8 @@ neomagic_init(const device_t *info)
     dev->monitor       = device_get_config_int("ddc_monitor");
     dev->panel_id      = device_get_config_int("panel") & 0x07;
     dev->panel_scaling = device_get_config_int("panel_scaling");
+    if (device_get_config_int("panel_dstn"))
+        dev->dstn = neomagic_dstn_create(dev->panel_id);
     pci_add_card(PCI_ADD_NORMAL, neomagic_pci_read, neomagic_pci_write, dev, &dev->pci_slot);
     cpu_bus_timestamp_users++;
     neomagic_reset(dev);
@@ -2051,6 +2093,7 @@ neomagic_close(void *priv)
     timer_disable(&dev->blt_timer);
     ddc_close(dev->ddc);
     i2c_gpio_close(dev->i2c);
+    dstn_destroy(dev->dstn);
     svga_close(&dev->svga);
     if (dev->panel_buf)
         destroy_bitmap(dev->panel_buf);
@@ -2063,6 +2106,7 @@ neomagic_speed_changed(void *priv)
 {
     neomagic_t *dev = priv;
     dev->vram_write_deadline = 0;
+    dev->panel_tsc = 0;
     svga_recalctimings(&dev->svga);
 }
 
@@ -2116,6 +2160,12 @@ neomagic_force_redraw(void *priv)
             { .description = "" } \
         }, \
         .bios           = { { 0 } } \
+    }, \
+    { \
+        .name           = "panel_dstn", \
+        .description    = "Simulate DSTN panel response", \
+        .type           = CONFIG_BINARY, \
+        .default_int    = 0 \
     }, \
     { \
         .name           = "panel_scaling", \
