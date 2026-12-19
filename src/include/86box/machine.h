@@ -538,6 +538,7 @@ extern void            machine_pc98_hard_reset_setup(void);
 extern int             machine_pc9821ap2_init(const machine_t *);
 extern int             machine_pc9801da_init(const machine_t *);
 #ifdef EMU_DEVICE_H
+extern const device_t tp380d_device;
 extern const device_t pc9801vx_device;
 extern const device_t pc9801bx4_device;
 extern const device_t pc9821xe10_device;
@@ -1283,6 +1284,9 @@ extern int             machine_at_td3_init(const machine_t *);
 extern const device_t  m5pe_device;
 #endif
 extern int             machine_at_m5pe_init(const machine_t *);
+
+/* m_at_thinkpad380d.c */
+extern int machine_at_tp380d_init(const machine_t *);
 
 /* m_at_socket7.c */
 /* i430HX */
