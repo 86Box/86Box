@@ -29,7 +29,6 @@
 #include <QDirIterator>
 #include <QTextStream>
 #include <QFileInfo>
-#include <QCollator>
 #include <QDir>
 #include <algorithm>
 
@@ -125,6 +124,80 @@ escapeMenuText(const QString &text)
     return escaped;
 }
 
+struct NumberedDisk {
+    QString prefix;
+    quint64 number = 0;
+};
+
+struct SiblingDisk {
+    QFileInfo info;
+    quint64   number = 0;
+};
+
+static bool
+isTarCompositeSuffix(const QString &fileName, int lastDot)
+{
+    static const QLatin1String tarExts[] = {
+        QLatin1String("bz2"),
+        QLatin1String("gz"),
+        QLatin1String("lz"),
+        QLatin1String("lzma"),
+        QLatin1String("xz"),
+        QLatin1String("z"),
+        QLatin1String("zst"),
+    };
+
+    const QString ext      = fileName.mid(lastDot + 1);
+    bool          isTarExt = false;
+    for (const QLatin1String &candidate : tarExts) {
+        if (QString::compare(ext, candidate, Qt::CaseInsensitive) == 0) {
+            isTarExt = true;
+            break;
+        }
+    }
+    if (!isTarExt)
+        return false;
+
+    const int prevDot = fileName.lastIndexOf(QLatin1Char('.'), lastDot - 1);
+    return (prevDot > 0) &&
+           (QString::compare(fileName.mid(prevDot + 1, lastDot - prevDot - 1),
+                             QLatin1String("tar"), Qt::CaseInsensitive) == 0);
+}
+
+static bool
+parseNumberedDiskName(const QString &fileName, bool isArchive, NumberedDisk *out)
+{
+    const int lastDot = fileName.lastIndexOf(QLatin1Char('.'));
+    if (lastDot <= 0)
+        return false;
+
+    int stemEnd = lastDot;
+    if (isArchive && isTarCompositeSuffix(fileName, lastDot))
+        stemEnd = fileName.lastIndexOf(QLatin1Char('.'), lastDot - 1);
+
+    const QString stem       = fileName.left(stemEnd);
+    const int     stemLength = static_cast<int>(stem.size());
+    int           digitStart = stemLength;
+    while (digitStart > 0) {
+        const QChar ch = stem[digitStart - 1];
+        if ((ch < QLatin1Char('0')) || (ch > QLatin1Char('9')))
+            break;
+        digitStart--;
+    }
+
+    if (digitStart == stemLength)
+        return false;
+
+    bool          ok     = false;
+    const quint64 number = stem.mid(digitStart).toULongLong(&ok, 10);
+    if (!ok)
+        return false;
+
+    out->prefix = stem.left(digitStart);
+    out->number = number;
+    return true;
+}
+
 static FloppyRotation
 floppySiblingRotation(const QString &mountedPath)
 {
@@ -156,36 +229,51 @@ floppySiblingRotation(const QString &mountedPath)
     if (!currentIsFloppy && !currentIsArchive)
         return result;
 
+    NumberedDisk currentDisk;
+    if (!parseNumberedDiskName(currentName, currentIsArchive, &currentDisk))
+        return result;
+
     const QFileInfoList candidates = currentInfo.dir().entryInfoList(QDir::Files, QDir::NoSort);
-    QFileInfoList       siblings;
+    QList<SiblingDisk>  siblings;
     siblings.reserve(candidates.size());
     for (const QFileInfo &entry : candidates) {
-        const QByteArray nameUtf8 = entry.fileName().toUtf8();
-        const bool       matches  = currentIsFloppy
-                                        ? (fdd_is_supported_extension(nameUtf8.constData()) != 0)
-                                        : (media_archive_is_archive(nameUtf8.constData()) != 0);
-        if (matches)
-            siblings.append(entry);
+        const QString    entryName = entry.fileName();
+        const QByteArray nameUtf8  = entryName.toUtf8();
+        const bool       matches   = currentIsFloppy
+                                         ? (fdd_is_supported_extension(nameUtf8.constData()) != 0)
+                                         : (media_archive_is_archive(nameUtf8.constData()) != 0);
+        if (!matches)
+            continue;
+
+        NumberedDisk candidateDisk;
+        if (!parseNumberedDiskName(entryName, currentIsArchive, &candidateDisk))
+            continue;
+        if (QString::compare(candidateDisk.prefix, currentDisk.prefix, Qt::CaseInsensitive) != 0)
+            continue;
+
+        siblings.append({ entry, candidateDisk.number });
     }
 
     if (siblings.size() < 2)
         return result;
 
-    QCollator collator;
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(siblings.begin(), siblings.end(), [&collator](const QFileInfo &a, const QFileInfo &b) {
-        const int cmp = collator.compare(a.fileName(), b.fileName());
-        if (cmp != 0)
-            return cmp < 0;
-        return QString::compare(a.fileName(), b.fileName(), Qt::CaseSensitive) < 0;
+    std::sort(siblings.begin(), siblings.end(), [](const SiblingDisk &a, const SiblingDisk &b) {
+        if (a.number != b.number)
+            return a.number < b.number;
+        return QString::compare(a.info.fileName(), b.info.fileName(), Qt::CaseSensitive) < 0;
     });
 
-    int       currentIndex = -1;
-    int       ciFallback   = -1;
-    const int count        = static_cast<int>(siblings.size());
+    const int count = static_cast<int>(siblings.size());
+    for (int idx = 1; idx < count; idx++) {
+        if ((siblings[idx].number <= siblings[idx - 1].number) ||
+            ((siblings[idx].number - siblings[idx - 1].number) != 1))
+            return result;
+    }
+
+    int currentIndex = -1;
+    int ciFallback   = -1;
     for (int idx = 0; idx < count; idx++) {
-        const QString name = siblings[idx].fileName();
+        const QString name = siblings[idx].info.fileName();
         if (name == currentName) {
             currentIndex = idx;
             break;
@@ -201,10 +289,10 @@ floppySiblingRotation(const QString &mountedPath)
     const int prevIndex = (currentIndex == 0) ? (count - 1) : (currentIndex - 1);
     const int nextIndex = (currentIndex + 1 == count) ? 0 : (currentIndex + 1);
 
-    result.prevPath = siblings[prevIndex].absoluteFilePath();
-    result.prevName = siblings[prevIndex].fileName();
-    result.nextPath = siblings[nextIndex].absoluteFilePath();
-    result.nextName = siblings[nextIndex].fileName();
+    result.prevPath = siblings[prevIndex].info.absoluteFilePath();
+    result.prevName = siblings[prevIndex].info.fileName();
+    result.nextPath = siblings[nextIndex].info.absoluteFilePath();
+    result.nextName = siblings[nextIndex].info.fileName();
     return result;
 }
 
