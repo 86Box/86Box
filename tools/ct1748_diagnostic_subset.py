@@ -2,7 +2,7 @@
 """Untimed evaluator of the measured 16-bit-visible ST18 diagnostic subset.
 
 This is not an ST18932 execution core: it has no 32-bit accumulator precision,
-multiplier, FIFO, circular/external memory, real-time interrupt timing or audio path.
+multiplier, full FIFO timing, circular/external memory, real-time interrupts or audio.
 It evaluates only operations exercised by the independent native diagnostics. Unknown
 instructions/fields stop evaluation. No original program is modified.
 """
@@ -33,6 +33,8 @@ class ObservedSubset:
         self.pc = 0
         self.a = self.b = self.d = self.t = None
         self.e1 = None
+        self.bsc = None
+        self.fifo = []
         self.x0 = self.y0 = None
         self.xram = [None] * 192
         self.yram = [None] * 128
@@ -88,6 +90,28 @@ class ObservedSubset:
             self.fail(word, 'data RAM pointer boundary behavior is not modeled')
         return value
 
+    def push_fifo(self, value, word):
+        if len(self.fifo) >= 4:
+            self.fail(word, 'FIFO overflow is not modeled')
+        # This is a conservative observation boundary, not a hardware latency:
+        # native value-transfer probes separate pushes and reads by eight NOPs.
+        self.fifo.append((value, 9))
+
+    def pop_fifo(self, word):
+        if not self.fifo:
+            self.fail(word, 'FIFO underflow/stale output is not modeled')
+        if any(delay for value, delay in self.fifo):
+            self.fail(word, 'FIFO pipeline separation is outside measured scope')
+        return self.fifo.pop(0)[0]
+
+    def legacy_status(self, word):
+        if self.ccr_known & 0xff80 != 0xff80:
+            self.fail(word, 'uninitialized status flags')
+        if any(delay for value, delay in self.fifo):
+            self.fail(word, 'FIFO status pipeline is outside measured scope')
+        return (self.ccr | (0x40 if not self.fifo else 0) |
+                (0x20 if self.sat else 0) | 8 | int(self.irq_enabled))
+
     def flags(self, result, raw, overflow, carry=0):
         """Update sampled real-mode flags; retain MOVF, AOVF and OVFM state."""
         self.ccr &= 0x5380
@@ -107,13 +131,26 @@ class ObservedSubset:
 
     def alu(self, code, left, right, word):
         carry = 0
+        scaled_result = None
         if code == 0:
             return None
         if code == 9:
             self.ccr = left & 0xff80
             self.ccr_known = 0xff80
             return None
-        if code == 21:
+        if code in (1, 29):
+            if self.bsc is None:
+                self.fail(word, 'uninitialized shift control')
+            shifted = (sign16(left) << 16) >> self.bsc
+            right_full = sign16(right) << 16
+            if code == 1:
+                scaled_result = right_full + shifted
+                carry = (right << 16) + (shifted & 0xffffffff) > 0xffffffff
+            else:
+                scaled_result = right_full - shifted
+                carry = (right << 16) >= (shifted & 0xffffffff)
+            raw = scaled_result >> 16
+        elif code == 21:
             raw = sign16(right)
         elif code == 20:
             raw = sign16(left)
@@ -140,12 +177,16 @@ class ObservedSubset:
             raw = left >> 8
         else:
             self.fail(word, f'unimplemented ALU code {code}')
-        arithmetic = code in (2, 4, 6)
+        arithmetic = code in (1, 2, 4, 6, 29)
         overflow = arithmetic and (not -32768 <= raw <= 32767)
         result = raw & 65535
         if overflow and self.sat:
             result = 0x7fff if raw > 32767 else 0x8000
         self.flags(result, raw & 65535, overflow, carry)
+        if scaled_result is not None:
+            # The measured Z flag sees low intermediate bits that are not
+            # visible on the 16-bit Z bus. No accumulator feedback is modeled.
+            self.ccr = self.ccr & ~0x0800 | (0x0800 if scaled_result == 0 else 0)
         if code == 19:
             self.ccr &= ~0x5100
             self.ccr_known |= 0x5100
@@ -153,7 +194,9 @@ class ObservedSubset:
         return result
 
     def z(self, source, word):
-        """Return a visible Z value; CCR low bits use the measured empty-FIFO state."""
+        """Return a visible Z value; sampled CCR low bits stay 7Fh even with data."""
+        if source == 1:
+            return self.pop_fifo(word)
         values = {0: self.d, 2: self.a, 3: self.b, 4: self.t}
         if source in values:
             if values[source] is None:
@@ -170,6 +213,7 @@ class ObservedSubset:
         self.writes.append(self.output)
 
     def step(self):
+        self.fifo = [(value, max(0, delay - 1)) for value, delay in self.fifo]
         offset = self.pc * 4
         if offset + 4 > len(self.code):
             raise Unsupported(f'PC={self.pc:03x}: outside uploaded code')
@@ -189,6 +233,8 @@ class ObservedSubset:
                 self.e1 = k
             elif jdst == 2 and kdst == 0 and j < 128 and k < 128:
                 self.y0, self.x0 = j, k
+            elif jdst == 6 and kdst == 3 and j == 0 and k == 0:
+                self.fifo.clear()
             elif jdst == 5 and kdst == 3 and (k == 0) and (j in (0x20, 0x30)):
                 if self.masked_command:
                     self.fail(word, 'pending-event unmasking is not modeled')
@@ -207,7 +253,7 @@ class ObservedSubset:
                 if word & 1 << 16:
                     self.a = value
                 else:
-                    self.fail(word, 'FIFO destination')
+                    self.push_fifo(value, word)
         elif word >> 30 == 0:
             code = word >> 17 & 31
             source = word >> 24 & 7
@@ -260,6 +306,16 @@ class ObservedSubset:
                 self.fail(word, 'unimplemented direct calculation source')
             left = self.read_ram(self.xram if source == 0 else self.yram, address, word)
             self.a = self.alu(code, left, 0, word)
+        elif word == 0x63400001:
+            self.t = self.legacy_status(word)
+        elif word == 0x63020000:
+            if self.d is None:
+                self.fail(word, 'uninitialized shift-control source D')
+            self.bsc = self.d & 31
+        elif word == 0x64c00001:
+            if self.bsc is None:
+                self.fail(word, 'uninitialized shift-control readback')
+            self.t = 0xffe0 | self.bsc
         elif word >> 26 == 24:
             source = word >> 22 & 15
             address = word >> 4 & 4095
@@ -279,6 +335,15 @@ class ObservedSubset:
                 self.out(value)
             else:
                 self.fail(word, 'unimplemented direct transfer destination')
+        elif word >> 16 == 0x6821:
+            mask = word & 255
+            value = word >> 8 & 255
+            if mask & ~0xc0:
+                self.fail(word, 'unimplemented control-register bits')
+            if mask & 0x40:
+                self.fifo.clear()
+            if mask & 0x80:
+                self.sat = bool(value & 0x80)
         elif word >> 16 == 0x688e:
             if self.masked_command:
                 self.fail(word, 'pending-event mask updates are not modeled')
@@ -325,8 +390,8 @@ class ObservedSubset:
                 raise Unsupported('uninitialized interrupt-enable fields')
             if self.irq_enabled and self.irq_mask & ~(0x40 | self.inactive_sources):
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
-            state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.x0, self.y0,
-                     tuple(self.xram), tuple(self.yram), self.sat, self.ccr, self.ccr_known,
+            state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
+                     tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc)
             if state in seen:
                 if self.return_pc is not None:
