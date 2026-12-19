@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:38+0000\n"
+"PO-Revision-Date: 2026-12-19 16:39+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -1402,10 +1402,10 @@ msgid "Interrupt wiring"
 msgstr "Fiação de interrupção"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQs ISA (laptop)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (placa de expansão)"
 
 msgid "Other devices"
 msgstr "Outros dispositivos"
@@ -1798,6 +1798,8 @@ msgstr "A imagem de DVD-RAM não pôde ser criada:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"A imagem de cartucho PD não pôde ser criada:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuração do dispositivo %1"
