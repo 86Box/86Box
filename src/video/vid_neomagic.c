@@ -637,15 +637,55 @@ neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h
                 }
             }
         } else if (!(dev->gr[0x30] & 0x10)) {
-            for (int y = 0; y < ph; y++) {
-                int sy = y_start + (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
-                if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
-                    continue;
-                uint32_t *dst = dst_buf->line[y];
-                for (int x = 0; x < pw; x++) {
-                    int sx = x_start + (int) ((uint64_t) x * (uint64_t) src_w / (uint64_t) pw);
-                    if (sx >= 0 && sx < 2048)
-                        dst[x] = src_buf->line[sy][sx];
+            /* On a stretched 8-dot text mode (e.g. 640x350 EGA/mode 3 with
+               SR01 bit 0 set), the NM2093 emits an extra background-colour
+               column after each 8-dot character cell before scaling to the
+               panel width (80*8=640 -> 80*9=720 -> 800). */
+            int text_8dot = !(svga->gdcreg[6] & 1) && (svga->seqregs[1] & 1) && !(src_w & 7) && (src_w / 8 <= 160);
+            if (text_8dot) {
+                int      cols     = src_w / 8;
+                int      exp_w    = cols * 9;
+                int      cell_h   = (svga->crtc[9] & 0x1f) + 1;
+                int      blink    = (svga->attrregs[0x10] & 0x08) != 0;
+                uint32_t exp_line[160 * 9];
+
+                for (int y = 0; y < ph; y++) {
+                    int src_y = (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
+                    int sy    = y_start + src_y;
+                    if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                        continue;
+                    int      text_row = (cell_h > 0) ? (src_y / cell_h) : 0;
+                    uint32_t row_base = svga->memaddr_latch + (uint32_t) text_row * (uint32_t) svga->rowoffset;
+
+                    for (int c = 0; c < cols; c++) {
+                        int       sx_base = x_start + c * 8;
+                        uint32_t *e       = exp_line + c * 9;
+                        for (int bit = 0; bit < 8; bit++) {
+                            int sx = sx_base + bit;
+                            e[bit] = (sx >= 0 && sx < 2048) ? src_buf->line[sy][sx] : 0;
+                        }
+                        uint32_t attr_addr = ((row_base + (uint32_t) c) << 1) + 1;
+                        uint8_t  attr      = svga->vram[attr_addr & svga->decode_mask];
+                        uint8_t  bg        = (attr >> 4) & (blink ? 0x07 : 0x0f);
+                        e[8]               = svga->pallook[svga->egapal[bg]];
+                    }
+                    uint32_t *dst = dst_buf->line[y];
+                    for (int x = 0; x < pw; x++) {
+                        int ex = (int) ((uint64_t) x * (uint64_t) exp_w / (uint64_t) pw);
+                        dst[x] = exp_line[ex];
+                    }
+                }
+            } else {
+                for (int y = 0; y < ph; y++) {
+                    int sy = y_start + (int) ((uint64_t) y * (uint64_t) src_h / (uint64_t) ph);
+                    if (sy < 0 || sy >= 2048 || !src_buf->line[sy] || !dst_buf->line[y])
+                        continue;
+                    uint32_t *dst = dst_buf->line[y];
+                    for (int x = 0; x < pw; x++) {
+                        int sx = x_start + (int) ((uint64_t) x * (uint64_t) src_w / (uint64_t) pw);
+                        if (sx >= 0 && sx < 2048)
+                            dst[x] = src_buf->line[sy][sx];
+                    }
                 }
             }
         } else {
