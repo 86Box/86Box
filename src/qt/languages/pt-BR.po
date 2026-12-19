@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 16:49+0000\n"
+"PO-Revision-Date: 2026-12-19 16:51+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -6190,16 +6190,16 @@ msgid "Remote boot (SW6)"
 msgstr ""
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Tempo limite do boot remoto (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 segundos"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 segundos"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Imagem de Boot ROM"
 
 msgid "Duplex (EEPROM)"
 msgstr "Duplex (EEPROM)"
@@ -6478,7 +6478,7 @@ msgid "Hardware Monitor"
 msgstr "Monitor de Hardware"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "Monitor de hardware AS99127F (experimental)"
 
 msgid "Generic"
 msgstr "Genérico"
@@ -6718,7 +6718,7 @@ msgid "Hold \"%1\" down"
 msgstr ""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Leiaute"
 
 msgid "&Release all held keys"
 msgstr "&Liberar todas teclas presas"
