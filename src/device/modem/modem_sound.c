@@ -1072,3 +1072,105 @@ modem_sound_close(modem_sound_t *sound)
         sound->source = NULL;
     }
 }
+
+static const modem_tone_profile_t *
+modem_region_profile(int region)
+{
+    if (region < 0 || region >= MODEM_SOUND_REGION_COUNT)
+        region = MODEM_SOUND_REGION_NORTH_AMERICA;
+    return &modem_tone_profiles[region];
+}
+
+void
+modem_line_tone_init(modem_line_tone_t *lt, int region, int rate)
+{
+    if (!lt)
+        return;
+    memset(lt, 0, sizeof(*lt));
+    lt->region = (region >= 0 && region < MODEM_SOUND_REGION_COUNT) ? region : MODEM_SOUND_REGION_NORTH_AMERICA;
+    lt->rate   = (rate > 0) ? rate : 8000;
+    lt->state  = MODEM_LINE_TONE_SILENCE;
+}
+
+void
+modem_line_tone_set_region(modem_line_tone_t *lt, int region)
+{
+    if (!lt)
+        return;
+    lt->region = (region >= 0 && region < MODEM_SOUND_REGION_COUNT) ? region : MODEM_SOUND_REGION_NORTH_AMERICA;
+}
+
+void
+modem_line_tone_set_state(modem_line_tone_t *lt, int state)
+{
+    if (!lt)
+        return;
+    if (lt->state != state) {
+        lt->state  = state;
+        lt->sample = 0;
+        lt->phase1 = 0.0;
+        lt->phase2 = 0.0;
+    }
+}
+
+int
+modem_line_tone_ring_on(int region, uint32_t ms)
+{
+    return modem_ring_cadence_on(modem_region_profile(region), ms);
+}
+
+uint32_t
+modem_line_tone_ring_ms(int region)
+{
+    const modem_tone_profile_t *profile = modem_region_profile(region);
+    if (MODEM_SOUND_RING_COUNT == 0)
+        return 0;
+    return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * profile->ring_cycle_ms;
+}
+
+int16_t
+modem_line_tone_sample(modem_line_tone_t *lt)
+{
+    const modem_tone_profile_t *profile;
+    double                      v = 0.0;
+    uint32_t                    ms;
+    uint32_t                    cycle;
+
+    if (!lt || lt->rate <= 0 || lt->state == MODEM_LINE_TONE_SILENCE)
+        return 0;
+
+    profile = modem_region_profile(lt->region);
+    ms      = (uint32_t) (((uint64_t) lt->sample * 1000ULL) / (uint64_t) lt->rate);
+
+    switch (lt->state) {
+        case MODEM_LINE_TONE_DIAL:
+            v = modem_oscillator(&lt->phase1, profile->dial_f1, lt->rate);
+            if (profile->dial_f2)
+                v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->dial_f2, lt->rate);
+            break;
+
+        case MODEM_LINE_TONE_RINGBACK:
+            if (modem_ring_cadence_on(profile, ms)) {
+                v = modem_oscillator(&lt->phase1, profile->ring_f1, lt->rate);
+                if (profile->ring_f2)
+                    v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->ring_f2, lt->rate);
+            }
+            break;
+
+        case MODEM_LINE_TONE_BUSY:
+            cycle = profile->busy_on_ms + profile->busy_off_ms;
+            if (cycle > 0 && (ms % cycle) < profile->busy_on_ms) {
+                v = modem_oscillator(&lt->phase1, profile->busy_f1, lt->rate);
+                if (profile->busy_f2)
+                    v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->busy_f2, lt->rate);
+            }
+            break;
+
+        default:
+            break;
+    }
+
+    lt->sample++;
+    /* ~-10 dBm0 nominal PSTN call progress tone level on 16-bit G.711 scale. */
+    return (int16_t) lrint(v * 7000.0);
+}

@@ -92,4 +92,28 @@ uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud);
    last of the sound plays over link negotiation and authentication. */
 uint32_t modem_sound_connect_for(modem_sound_t *sound, uint32_t baud);
 
+/* Reusable regional PSTN line tone generator (shared with AC'97 softmodem). */
+enum {
+    MODEM_LINE_TONE_SILENCE = 0,
+    MODEM_LINE_TONE_DIAL,
+    MODEM_LINE_TONE_RINGBACK,
+    MODEM_LINE_TONE_BUSY
+};
+
+typedef struct modem_line_tone_t {
+    int      region;
+    int      state;
+    int      rate;
+    uint32_t sample;
+    double   phase1;
+    double   phase2;
+} modem_line_tone_t;
+
+void     modem_line_tone_init(modem_line_tone_t *lt, int region, int rate);
+void     modem_line_tone_set_region(modem_line_tone_t *lt, int region);
+void     modem_line_tone_set_state(modem_line_tone_t *lt, int state);
+int16_t  modem_line_tone_sample(modem_line_tone_t *lt);
+int      modem_line_tone_ring_on(int region, uint32_t ms);
+uint32_t modem_line_tone_ring_ms(int region);
+
 #endif /*EMU_MODEM_SOUND_H*/
