@@ -1013,14 +1013,31 @@ fdd_02_type = none
                         overlay_reg(index, value)
                     overlay_reg(0xb0, 1)
                     path = overlay_shot(f"{mode:x}-scaled")
-                    for x, expected in enumerate(((0, 0, 0), (0, 0, 0),
-                                                  (255, 255, 255), (255, 255, 255),
+                    # Fractional horizontal positions blend adjacent pixels.
+                    # The last tap must stay inside the pitch.
+                    for x, expected in enumerate(((0, 0, 0), (128, 128, 128),
+                                                  (255, 255, 255), (255, 128, 128),
+                                                  (255, 0, 0), (255, 0, 0),
                                                   (255, 0, 0), (255, 0, 0)), 40):
                         assert png_pixel(path, x, 40) == expected
                     assert png_pixel(path, 40, 41) == (0, 0, 0)
                     assert png_pixel(path, 40, 42) == (255, 255, 255)
 
                     overlay_reg(0xb0, 0)
+                    if mode == 0x111:
+                        # 380D driver 96 -> 640. The white right edge remains
+                        # visible. Its exact intensity is a model prediction.
+                        overlay_source(source + 0x200)
+                        pattern = "10801080" * 47 + "1080eb80"
+                        request(f"memw {0xd0000000 + source + 0x200:#x} {pattern}")
+                        for index, value in ((0xb1, 0x20), (0xb2, 0), (0xb3, 127), (0xbb, 96),
+                                             (0xc0, 2), (0xc1, 0x60), (0xb0, 1)):
+                            overlay_reg(index, value)
+                        path = overlay_shot("wide-border")
+                        assert png_pixel(path, 633, 40) == (0, 0, 0)
+                        assert png_pixel(path, 639, 40) == (217, 217, 217)
+                        for index, value in ((0xb0, 0), (0xb1, 0), (0xb2, 40), (0xbb, 4), (0xc1, 0)):
+                            overlay_reg(index, value)
                     overlay_source(0x11fffc)
                     request("memw 0xd011fffc 1080eb80")
                     overlay_reg(0xb3, 43)
@@ -1053,6 +1070,11 @@ fdd_02_type = none
                     path = overlay_shot(f"{mode:x}-rgb")
                     for x, expected in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)), 40):
                         assert png_pixel(path, x, 40) == expected
+                    overlay_reg(0xc0, 8)
+                    path = overlay_shot(f"{mode:x}-rgb-scaled")
+                    assert png_pixel(path, 41, 40) == (128, 128, 0)
+                    assert png_pixel(path, 43, 40) == (0, 128, 128)
+                    overlay_reg(0xc0, 0x10)
                     # The swatch checks above leave a different key programmed.
                     for index, value in ((0xc5, 0 if mode == 0x111 else key_red), (0xc6, 0),
                                          (0xc7, key_red if mode == 0x111 else 0)):

@@ -400,6 +400,32 @@ neomagic_overlay_yuy2(const uint8_t *p, unsigned odd)
     return (r << 16) | (g << 8) | b;
 }
 
+static uint32_t
+neomagic_overlay_pixel(const uint8_t *row, uint32_t x, int rgb)
+{
+    if (rgb)
+        return video_16to32[row[2 * x] | (row[2 * x + 1] << 8)];
+    return neomagic_overlay_yuy2(row + 2 * (x & ~1u), x & 1);
+}
+
+/* The 380D shows intermediate levels across enlarged horizontal edges in
+   both formats. Approximate the filter in RGB using the 12 fractional
+   bits of the source position. The exact coefficients are unknown. */
+static uint32_t
+neomagic_overlay_blend(uint32_t a, uint32_t b, uint32_t frac)
+{
+    uint32_t result = 0;
+
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        uint32_t first  = (a >> shift) & 0xff;
+        uint32_t second = (b >> shift) & 0xff;
+        uint32_t value  = (first * (4096 - frac) + second * frac + 2048) >> 12;
+
+        result |= value << shift;
+    }
+    return result;
+}
+
 static void
 neomagic_overlay_draw(svga_t *svga, int displine)
 {
@@ -422,21 +448,27 @@ neomagic_overlay_draw(svga_t *svga, int displine)
         end = svga->hdisp;
     if (end > 2048 - svga->x_add)
         end = 2048 - svga->x_add;
+    if (row >= NM2093_VRAM_SIZE)
+        return;
+
+    /* Limit both taps to the current row. A YUY2 fetch needs a full pair. */
+    int      rgb    = gr[0xb0] & NM_OVERLAY_RGB;
+    uint32_t bytes  = MIN(overlay->pitch, NM2093_VRAM_SIZE - row);
+    uint32_t pixels = rgb ? bytes / 2 : (bytes / 4) * 2;
+
     for (int x = start; x < end; x++) {
-        uint32_t sx = ((uint64_t) (x - overlay->x) * hstep) >> 12;
-        /* RGB is fetched by pixel, YUY2 by the pair that shares its chroma. */
-        uint32_t size = (gr[0xb0] & NM_OVERLAY_RGB) ? 2 : 4;
-        uint64_t byte = (uint64_t) ((gr[0xb0] & NM_OVERLAY_RGB) ? sx : (sx & ~1u)) * 2;
+        uint32_t pos  = (x - overlay->x) * hstep;
+        uint32_t sx   = pos >> 12;
+        uint32_t frac = pos & 0xfff;
         uint32_t colour;
 
-        if (byte + size > overlay->pitch || row + byte + size > NM2093_VRAM_SIZE)
+        if (sx >= pixels)
             break;
         if ((gr[0xb0] & NM_OVERLAY_KEYED) && !neomagic_overlay_key_match(dev, x))
             continue;
-        if (gr[0xb0] & NM_OVERLAY_RGB)
-            colour = video_16to32[svga->vram[row + byte] | (svga->vram[row + byte + 1] << 8)];
-        else
-            colour = neomagic_overlay_yuy2(&svga->vram[row + byte], sx & 1);
+        colour = neomagic_overlay_pixel(&svga->vram[row], sx, rgb);
+        if (hstep < 4096 && frac && sx + 1 < pixels)
+            colour = neomagic_overlay_blend(colour, neomagic_overlay_pixel(&svga->vram[row], sx + 1, rgb), frac);
         svga->monitor->target_buffer->line[displine][svga->x_add + x] = colour;
     }
 }
