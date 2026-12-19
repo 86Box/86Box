@@ -1544,6 +1544,20 @@ neomagic_recalctimings(svga_t *svga)
 {
     neomagic_t *dev = svga->priv;
 
+    /*
+     * With the LCD on, the panel drives its own vertical frame timing and
+     * ignores CRTC vertical sync/total values shorter than the active display
+     * height (for example, the Win98 driver leaves CR07=F0h when switching
+     * 800x600 -> 1024x768, giving vsyncstart=515 and vtotal=550 for dispend=600).
+     * Keep vsyncstart and vtotal past dispend so all active rows are rendered.
+     */
+    if ((dev->gr[0x20] & 0x02) && svga->dispend > 0) {
+        if (svga->vsyncstart < svga->dispend)
+            svga->vsyncstart = svga->dispend + 1;
+        if (svga->vtotal < svga->vsyncstart + 2)
+            svga->vtotal = svga->vsyncstart + 27;
+    }
+
     neomagic_vclk(dev, svga);
 
     svga->rowoffset |= (dev->gr[0x0f] & 0x0f) << 8;
