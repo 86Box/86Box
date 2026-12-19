@@ -2741,6 +2741,8 @@ msgstr "Διαμόρφωση GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"Το GamePad-I στην υποδοχή %1 δεν μπορεί να φιλοξενήσει χειριστήριο σε "
+"αλυσιδωτή σύνδεση. Το χειριστήριο στην υποδοχή %2 δεν θα είναι διαθέσιμο."
 
 msgid "Device"
 msgstr "Συσκευή"
