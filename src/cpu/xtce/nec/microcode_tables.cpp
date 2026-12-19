@@ -715,22 +715,22 @@ const Cpu::InstructionInfo GeneratedCpu::opcodeDecodeTable[1024] = {
     {0x47d0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 7D
     {0x47e0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 7E
     {0x47f0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 7F
-    {0x4800, true, false, true, false, false, false, false, false, 0, 2}, // 0F 80
-    {0x4810, true, false, true, false, false, false, false, false, 0, 2}, // 0F 81
-    {0x4820, true, false, true, false, false, false, false, false, 0, 2}, // 0F 82
-    {0x4830, true, false, true, false, false, false, false, false, 0, 2}, // 0F 83
-    {0x4840, true, false, true, false, false, false, false, false, 0, 2}, // 0F 84
-    {0x4850, true, false, true, false, false, false, false, false, 0, 2}, // 0F 85
-    {0x4860, true, false, true, false, false, false, false, false, 0, 2}, // 0F 86
-    {0x4870, true, false, true, false, false, false, false, false, 0, 2}, // 0F 87
-    {0x4880, true, false, true, false, false, false, false, false, 0, 2}, // 0F 88
-    {0x4890, true, false, true, false, false, false, false, false, 0, 2}, // 0F 89
-    {0x48a0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8A
-    {0x48b0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8B
-    {0x48c0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8C
-    {0x48d0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8D
-    {0x48e0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8E
-    {0x48f0, true, false, true, false, false, false, false, false, 0, 2}, // 0F 8F
+    {0x0800, false, true, true, false, false, false, false, false, 4, 0}, // 0F 80 (falls through to 80 on NEC V20/V30)
+    {0x0810, true, true, true, false, false, false, false, false, 4, 0}, // 0F 81 (falls through to 81 on NEC V20/V30)
+    {0x0820, false, true, true, false, false, false, false, false, 4, 0}, // 0F 82 (falls through to 82 on NEC V20/V30)
+    {0x0830, true, true, true, false, false, false, false, false, 4, 0}, // 0F 83 (falls through to 83 on NEC V20/V30)
+    {0x0840, false, true, true, false, false, false, false, false, 4, 2}, // 0F 84 (falls through to 84 on NEC V20/V30)
+    {0x0850, true, true, true, false, false, false, false, false, 4, 2}, // 0F 85 (falls through to 85 on NEC V20/V30)
+    {0x0860, false, true, true, false, false, false, false, false, 4, 2}, // 0F 86 (falls through to 86 on NEC V20/V30)
+    {0x0870, true, true, true, false, false, false, false, false, 4, 2}, // 0F 87 (falls through to 87 on NEC V20/V30)
+    {0x0880, false, true, false, false, false, false, false, false, 0, 2}, // 0F 88 (falls through to 88 on NEC V20/V30)
+    {0x0890, true, true, false, false, false, false, false, false, 0, 2}, // 0F 89 (falls through to 89 on NEC V20/V30)
+    {0x08a0, false, true, true, false, true, false, false, false, 0, 2}, // 0F 8A (falls through to 8A on NEC V20/V30)
+    {0x08b0, true, true, true, false, true, false, false, false, 0, 2}, // 0F 8B (falls through to 8B on NEC V20/V30)
+    {0x08c0, true, true, false, true, false, false, true, false, 1, 2}, // 0F 8C (falls through to 8C on NEC V20/V30)
+    {0x08d0, true, true, false, false, false, false, false, false, 0, 2}, // 0F 8D (falls through to 8D on NEC V20/V30)
+    {0x08e0, true, true, true, false, true, false, true, false, 1, 2}, // 0F 8E (falls through to 8E on NEC V20/V30)
+    {0x08f0, true, true, false, false, false, false, false, false, 0, 2}, // 0F 8F (falls through to 8F on NEC V20/V30)
     {0x4900, true, false, true, false, false, false, false, false, 0, 2}, // 0F 90
     {0x4910, true, false, true, false, false, false, false, false, 0, 2}, // 0F 91
     {0x4920, true, false, true, false, false, false, false, false, 0, 2}, // 0F 92
