@@ -2653,6 +2653,12 @@ svga_doblit(int wx, int wy, svga_t *svga)
     if (ys_temp < 32)
         ys_temp = 200;
 
+    if (svga->panel_blit && svga->panel_blit(svga, x_start, y_start, xs_temp, ys_temp)) {
+        if (svga->vertical_linedbl)
+            svga->y_add >>= 1;
+        return;
+    }
+
     if ((svga->crtc[0x17] & 0x80) && ((xs_temp != svga->monitor->mon_xsize) || (ys_temp != svga->monitor->mon_ysize) || video_force_resize_get_monitor(svga->monitor))) {
         /* Screen res has changed.. fix up, and let them know. */
         svga->monitor->mon_xsize = xs_temp;
