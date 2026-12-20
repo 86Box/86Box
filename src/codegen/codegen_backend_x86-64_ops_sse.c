@@ -53,6 +53,11 @@ host_x86_CVTPS2DQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
     codegen_alloc_bytes(block, 4);
     codegen_addbyte4(block, 0x66, 0x0f, 0x5b, 0xc0 | src_reg | (dst_reg << 3)); /*CVTPS2DQ dst_reg, src_reg*/
 }
+void
+host_x86_CVTTPS2DQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf3, 0, 0, 2, 0x0f5b, dst_reg, src_reg); /*CVTTPS2DQ dst_reg, src_reg*/
+}
 
 void
 host_x86_CVTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg)
@@ -63,6 +68,24 @@ void
 host_x86_CVTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0xf2, 1, 0, 2, 0x0f2d, dst_reg, src_reg); /*CVTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_CVTTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 0, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_CVTTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 1, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_ROUNDSD_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm)
+{
+    uint8_t rex = rex_prefix(0, dst_reg, 0, src_reg);
+
+    emit_head(block, 0x66, rex, 3, 0x0f3a0b, 2); /*ROUNDSD dst_reg, src_reg, imm*/
+    codegen_addbyte2(block, 0xc0 | ((dst_reg & 7) << 3) | (src_reg & 7), imm);
 }
 void
 host_x86_CVTSD2SS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)

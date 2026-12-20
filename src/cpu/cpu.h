@@ -228,34 +228,23 @@ typedef struct {
 
     int TOP;
 
-    union {
-        struct {
-            int8_t rm;
-            int8_t mod;
-            int8_t reg;
-        } rm_mod_reg;
-        int32_t rm_mod_reg_data;
-    } rm_data;
-
     uint8_t ssegs;
     uint8_t ismmx;
     uint8_t abrt;
     uint8_t _smi_line;
 
     int _cycles;
-#ifdef FPU_CYCLES
-    int _fpu_cycles;
-#endif
-    int _in_smm;
 
     uint16_t npxs;
     uint16_t npxc;
 
-    double ST[8];
+    union {
+        uint32_t l;
+        uint16_t w;
+    } CR0;
 
-    uint16_t MM_w4[8];
-
-    MMX_REG MM[8];
+    uint16_t flags;
+    uint16_t eflags;
 
 #    if (defined(__APPLE__) && defined(__aarch64__)) || defined(__aarch64__) || defined(__loongarch_lp64)
     uint64_t old_fp_control;
@@ -268,24 +257,37 @@ typedef struct {
     uint32_t trunc_fp_control;
 #    endif
 
+    uint32_t x87_op;
+
     x86seg seg_cs;
     x86seg seg_ds;
-    x86seg seg_es;
     x86seg seg_ss;
+
+    double ST[8];
+
+    /* Fields below sit beyond the RBP + [-128, +127] disp8 window on x86-64. */
+    MMX_REG  MM[8];
+    uint16_t MM_w4[8];
+
+    x86seg seg_es;
     x86seg seg_fs;
     x86seg seg_gs;
 
     union {
-        uint32_t l;
-        uint16_t w;
-    } CR0;
+        struct {
+            int8_t rm;
+            int8_t mod;
+            int8_t reg;
+        } rm_mod_reg;
+        int32_t rm_mod_reg_data;
+    } rm_data;
 
-    uint16_t flags;
-    uint16_t eflags;
+#ifdef FPU_CYCLES
+    int _fpu_cycles;
+#endif
+    int _in_smm;
 
     uint32_t _smbase;
-
-    uint32_t x87_op;
 
     uint16_t temp_CS;
     uint16_t fpu_CS;

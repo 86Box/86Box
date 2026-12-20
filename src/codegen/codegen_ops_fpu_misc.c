@@ -121,6 +121,7 @@ ropFLDCW(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~0x8080); /*ES and B*/
     uop_FP_CONTROL_SET(ir, IREG_NPXC);
     codegen_fpu_class_dirty = 1;
+    codegen_fpu_rc_modified = 1;
 
     return op_pc + 1;
 }

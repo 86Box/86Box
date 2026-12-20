@@ -63,6 +63,7 @@ void *codegen_rep_rout[2][3][2];
 void *codegen_load_seg_rout[5];
 void *codegen_retf_rout[2][2];
 void *codegen_call_far_rout[2][2];
+int   codegen_x86_64_has_sse41 = 0;
 
 /*Entries to the exit routines that take 1..n cycles off cycles first, one
   per routine and count, so an exit that charges them keeps its single
@@ -2122,8 +2123,15 @@ _Static_assert(offsetof(codegen_link_slot_t, npxc) == offsetof(codegen_link_slot
                "status and npxc are compared as one word");
 _Static_assert(offsetof(cpu_events_t, throttle_run) == offsetof(cpu_events_t, stpclk) + 4,
                "stpclk and throttle_run are tested as one quadword");
-_Static_assert(offsetof(cpu_state_t, _smi_line) == offsetof(cpu_state_t, abrt) + 1,
-               "abrt and smi_line are loaded as one word");
+_Static_assert(offsetof(cpu_state_t, _smi_line) == offsetof(cpu_state_t, abrt) + 1
+                   && offsetof(cpu_state_t, _cycles) == offsetof(cpu_state_t, abrt) + 2
+                   && !((offsetof(cpu_state_t, abrt) - 2) & 3),
+               "abrt and smi_line are loaded as one word immediately before _cycles");
+_Static_assert(offsetof(cpu_state_t, flags) == offsetof(cpu_state_t, CR0) + 4
+                   && !(offsetof(cpu_state_t, CR0) & 7),
+               "CR0 and flags stay 8-byte aligned for cross-arch layout invariants");
+_Static_assert(offsetof(cpu_state_t, ST) + sizeof(((cpu_state_t *) 0)->ST) <= 256,
+               "Hot scalar fields, CS/DS/SS, and ST[0..7] must stay within RBP + [-128, +127]");
 _Static_assert(offsetof(codegen_link_slot_t, exit_pc) == 0 && offsetof(codegen_link_slot_t, exit_cs) == 4
                    && sizeof(codegen_link_slot_t) == 104 && !(offsetof(codegen_link_slot_t, page_mask) & 7)
                    && offsetof(codegen_link_set_t, e) == 8 && sizeof(codegen_link_set_t) == 320,
@@ -2726,6 +2734,19 @@ codegen_backend_init(void)
         "stmxcsr %0\n"
         : "=m"(cpu_state.old_fp_control));
     cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
+
+    {
+        uint32_t eax = 1, ebx = 0, ecx = 0, edx = 0;
+#    ifdef _MSC_VER
+        int regs[4];
+        __cpuid(regs, 1);
+        ecx = (uint32_t) regs[2];
+#    else
+        __asm__ volatile("cpuid"
+                         : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
+#    endif
+        codegen_x86_64_has_sse41 = (ecx & (1u << 19)) ? 1 : 0;
+    }
 }
 
 void
@@ -2794,12 +2815,14 @@ codegen_backend_prologue(codeblock_t *block)
 #else
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
+    /* RBP is preserved across linked block transitions (codegen_link_rout uses
+       it as &cpu_state + 128), so initialize it once before the link entry. */
+    host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site = 0;
 #    endif
-    host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /*The slot of the block's end, which the link routine reads first when
       the block is done: start loading each of its lines now, as the slots

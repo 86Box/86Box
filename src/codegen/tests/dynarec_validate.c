@@ -507,17 +507,107 @@ setup_v86_mode(void)
     xb_exit(&gp, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 11. 32-bit PM M1 edge cases: FISTP 16/32/64 (static-nearest & all 4 RC modes),
+ *     IMUL mem EA (aligned & misaligned), misaligned/high-byte MEM_STORE_REG,
+ *     and 3DNow! PF2ID edge values.
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m1_edge_cases(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    /* Inputs at 0x200000 */
+    double vals[7] = { 2.5, -2.5, 3.7, -3.7, 1e6, 1e12, NAN };
+    memcpy(harness_ram_ptr(0x00200000u), vals, sizeof(vals));
+    harness_mem_w16(0x00200040u, 0x037fu); /* nearest */
+    harness_mem_w16(0x00200042u, 0x077fu); /* floor */
+    harness_mem_w16(0x00200044u, 0x0b7fu); /* ceil */
+    harness_mem_w16(0x00200046u, 0x0f7fu); /* trunc */
+    /* Aligned & misaligned IMUL memory operands at 0x201000 and 0x201FFD (page crossing!) */
+    harness_mem_w32(0x00201000u, 0x00000123u);
+    harness_mem_w32(0x00201001u, 0x00000456u);
+    harness_mem_w32(0x00201ffdu, 0x00000789u);
+    /* PF2ID edge inputs at 0x200050 */
+    float pf_in[4] = { 12.9f, -12.9f, 1e20f, NAN };
+    memcpy(harness_ram_ptr(0x00200050u), pf_in, sizeof(pf_in));
+
+    /* Block 1 (at 0x100000): pure round-to-nearest FISTP 16/32/64 (NO FLDCW in block!) */
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 512);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* EDI = 0x200000 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x07);         /* FLD qword [EDI+0] (2.5 -> 2) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0x9f); xb_u32(&b, 0x80u); /* FISTP word [EDI+0x80] */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x47); xb_u8(&b, 0x10); /* FLD qword [EDI+16] (3.7 -> 4) */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0x9f); xb_u32(&b, 0x84u); /* FISTP dword [EDI+0x84] */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x47); xb_u8(&b, 0x18); /* FLD qword [EDI+24] (-3.7 -> -4) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xbf); xb_u32(&b, 0x88u); /* FISTP qword [EDI+0x88] */
+    /* Jump to block 2 at 0x100200 */
+    xb_u8(&b, 0xe9);
+    uint32_t j2 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, j2, 0x200u);
+
+    /* Block 2 (at 0x100200): inline FLDCW across all 4 rounding modes for 16/32/64 FISTP + overflow/NaN */
+    x86_buf_t b2;
+    xb_init(&b2, harness_ram_ptr(0x00100200u), 0x00100200u, 1024);
+    for (int m = 0; m < 4; m++) {
+        uint32_t base_off = 0x90u + (uint32_t) m * 16u;
+        xb_u8(&b2, 0xd9); xb_u8(&b2, 0x6f); xb_u8(&b2, (uint8_t) (0x40 + m * 2)); /* FLDCW */
+        /* 16-bit FISTP of -3.7 */
+        xb_u8(&b2, 0xdd); xb_u8(&b2, 0x47); xb_u8(&b2, 0x18);
+        xb_u8(&b2, 0xdf); xb_u8(&b2, 0x9f); xb_u32(&b2, base_off + 0u);
+        /* 32-bit FISTP of 3.7 */
+        xb_u8(&b2, 0xdd); xb_u8(&b2, 0x47); xb_u8(&b2, 0x10);
+        xb_u8(&b2, 0xdb); xb_u8(&b2, 0x9f); xb_u32(&b2, base_off + 4u);
+        /* 64-bit FISTP of -2.5 */
+        xb_u8(&b2, 0xdd); xb_u8(&b2, 0x47); xb_u8(&b2, 0x08);
+        xb_u8(&b2, 0xdf); xb_u8(&b2, 0xbf); xb_u32(&b2, base_off + 8u);
+    }
+    /* Restore nearest */
+    xb_u8(&b2, 0xd9); xb_u8(&b2, 0x6f); xb_u8(&b2, 0x40);
+    /* 16-bit overflow (1e6 -> 0x8000) & NaN -> 0x8000 */
+    xb_u8(&b2, 0xdd); xb_u8(&b2, 0x47); xb_u8(&b2, 0x20);
+    xb_u8(&b2, 0xdf); xb_u8(&b2, 0x9f); xb_u32(&b2, 0xd0u);
+    xb_u8(&b2, 0xdd); xb_u8(&b2, 0x47); xb_u8(&b2, 0x30);
+    xb_u8(&b2, 0xdf); xb_u8(&b2, 0x9f); xb_u32(&b2, 0xd2u);
+
+    /* IMUL 32-bit & 16-bit EA loads: aligned, misaligned in-page, and page-crossing! */
+    xb_u8(&b2, 0xbe); xb_u32(&b2, 0x00201000u);
+    xb_u8(&b2, 0xb8); xb_u32(&b2, 17u);
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0xaf); xb_u8(&b2, 0x06);             /* IMUL EAX, [ESI] */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0xaf); xb_u8(&b2, 0x46); xb_u8(&b2, 0x01); /* IMUL EAX, [ESI+1] */
+    xb_u8(&b2, 0x66); xb_u8(&b2, 0x0f); xb_u8(&b2, 0xaf); xb_u8(&b2, 0x86); xb_u32(&b2, 0x0ffdu); /* IMUL AX, [ESI+0xFFD] */
+    xb_u8(&b2, 0x89); xb_u8(&b2, 0x87); xb_u32(&b2, 0xd4u);           /* MOV [EDI+0xd4], EAX */
+
+    /* Misaligned 32-bit store & high-byte store (fast + slow path) */
+    xb_u8(&b2, 0xbb); xb_u32(&b2, 0x11223344u);
+    xb_u8(&b2, 0x89); xb_u8(&b2, 0x9f); xb_u32(&b2, 0xd9u);           /* misaligned MOV [EDI+0xd9], EBX */
+    xb_u8(&b2, 0x88); xb_u8(&b2, 0xbf); xb_u32(&b2, 0xddu);           /* high-byte MOV [EDI+0xdd], BH */
+
+    /* 3DNow! PF2ID edge values (positive/negative fractional + overflow/NaN) */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x6f); xb_u8(&b2, 0x47); xb_u8(&b2, 0x50); /* MOVQ MM0, [EDI+0x50] */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x0f); xb_u8(&b2, 0xc0); xb_u8(&b2, 0x1d); /* PF2ID MM0, MM0 */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x7f); xb_u8(&b2, 0x87); xb_u32(&b2, 0xe0u); /* MOVQ [EDI+0xe0], MM0 */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x6f); xb_u8(&b2, 0x4f); xb_u8(&b2, 0x58); /* MOVQ MM1, [EDI+0x58] */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x0f); xb_u8(&b2, 0xc9); xb_u8(&b2, 0x1d); /* PF2ID MM1, MM1 */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x7f); xb_u8(&b2, 0x8f); xb_u32(&b2, 0xe8u); /* MOVQ [EDI+0xe8], MM1 */
+    xb_u8(&b2, 0x0f); xb_u8(&b2, 0x0e);                                       /* FEMMS */
+    xb_exit(&b2, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
     { "pm32_highbyte_alu",     "pentium_p55c", setup_pm32_highbyte_alu,     0x00200000u, 32,  0, 0, 5000000 },
     { "pm32_flags_exhaustive", "pentium_p55c", setup_pm32_flags_exhaustive, 0x00200000u, 12,  0, 0, 5000000 },
     { "pm32_x87_fpu",          "pentium_p55c", setup_pm32_x87_fpu,          0x00200080u, 64,  1, 0, 5000000 },
-    { "pm32_mmx_3dnow",        "k6_2",        setup_pm32_mmx_3dnow,        0x00200040u, 32,  0, 1, 5000000 },
+    { "pm32_mmx_3dnow",        "k6_2",         setup_pm32_mmx_3dnow,        0x00200040u, 32,  0, 1, 5000000 },
     { "pm32_smc",              "pentium_p55c", setup_pm32_smc,              0x00200000u, 4,   0, 0, 5000000 },
     { "pm32_paging_pf",        "pentium_p55c", setup_pm32_paging_pf,        0x00200000u, 16,  0, 0, 5000000 },
     { "pm32_gp_ud_fault",      "pentium_p55c", setup_pm32_gp_ud_fault,      0x00200000u, 20,  0, 0, 5000000 },
     { "v86_mode",              "pentium_p55c", setup_v86_mode,              0x00200000u, 16,  0, 0, 5000000 },
+    { "pm32_m1_edge_cases",    "k6_2",         setup_pm32_m1_edge_cases,    0x00200080u, 112, 1, 0, 5000000 },
 };
 
 static int

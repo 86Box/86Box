@@ -1166,6 +1166,7 @@ codegen_fpu_guard_cw_unmasks(ir_data_t *ir, uint32_t next_pc, int cw_reg)
    takes the rounding when it runs. Returns 0 for RC other than nearest,
    left to the interpreter. */
 int             codegen_fpu_class_dirty;
+int             codegen_fpu_rc_modified;
 static uint32_t codegen_instr_pc;
 int             codegen_instr_first_uop;
 
@@ -2103,6 +2104,7 @@ codegen_skip:
           FNINIT, FXRSTOR): the next compiled instruction built for the
           control word's classes checks them (codegen_fpu_rc_nearest).*/
         codegen_fpu_class_dirty = 1;
+        codegen_fpu_rc_modified = 1;
     }
     /*No softfloat exception check after the instruction: a pending #MF is
       raised by the next waiting FPU instruction (or WAIT), as the book says,

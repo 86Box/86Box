@@ -1829,13 +1829,30 @@ typedef struct mem_slow_t {
     void                *rout;
     codegen_lazy_list_t *lazy;
     int                  kind;
-    int                  dest_reg;
+    int                  reg;
     int                  store;
+    int                  zext;
     int                  add;
 } mem_slow_t;
 
 static mem_slow_t mem_slow[MEM_SLOW_MAX];
 static int        nr_mem_slow;
+
+/* True when writing a full 32-bit zero-extended value to the host GPR
+   holding ir_reg cannot clobber any guest-observable upper bits. */
+static inline int
+ireg_can_clobber_upper(ir_reg_t ir_reg)
+{
+    int r = IREG_GET_REG(ir_reg.reg);
+
+    return (r >= IREG_temp0 && r <= IREG_temp3) ||
+           (r >= IREG_CS_seg && r <= IREG_SS_seg) ||
+           (r >= IREG_tag0 && r <= IREG_tag7) ||
+           r == IREG_NPXCx || r == IREG_NPXSx ||
+           r == IREG_flagsx || r == IREG_eflagsx ||
+           r == IREG_ssegsx || r == IREG_eaa16 ||
+           r == IREG_fpu_op || r == IREG_fpu_CS;
+}
 
 static void
 codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
@@ -1843,6 +1860,29 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     if (slow->misaligned_p)
         jump_here(slow->misaligned_p);
     jump_here(slow->miss_p);
+    if (slow->store) {
+        switch (slow->kind) {
+            case MEM_B:
+                if (slow->reg != REG_ECX)
+                    host_x86_MOV8_REG_REG(block, REG_ECX, slow->reg);
+                break;
+            case MEM_W:
+                if (slow->reg != REG_ECX)
+                    host_x86_MOV16_REG_REG(block, REG_ECX, slow->reg);
+                break;
+            case MEM_L:
+                if (slow->reg != REG_ECX)
+                    host_x86_MOV32_REG_REG(block, REG_ECX, slow->reg);
+                break;
+            case MEM_Q:
+            case MEM_DOUBLE:
+                if (slow->reg != REG_XMM_TEMP)
+                    host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, slow->reg);
+                break;
+            default:
+                break;
+        }
+    }
     /*A byte, word or long store goes straight to its routine's entry behind
       the writelookup2 test, which the block has just done*/
     if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
@@ -1860,16 +1900,22 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     if (!slow->store) {
         switch (slow->kind) {
             case MEM_B:
-                host_x86_MOV8_REG_REG(block, slow->dest_reg, REG_ECX);
+                if (slow->zext)
+                    host_x86_MOV32_REG_REG(block, slow->reg, REG_ECX);
+                else
+                    host_x86_MOV8_REG_REG(block, slow->reg, REG_ECX);
                 break;
             case MEM_W:
-                host_x86_MOV16_REG_REG(block, slow->dest_reg, REG_ECX);
+                if (slow->zext)
+                    host_x86_MOV32_REG_REG(block, slow->reg, REG_ECX);
+                else
+                    host_x86_MOV16_REG_REG(block, slow->reg, REG_ECX);
                 break;
             case MEM_L:
-                host_x86_MOV32_REG_REG(block, slow->dest_reg, REG_ECX);
+                host_x86_MOV32_REG_REG(block, slow->reg, REG_ECX);
                 break;
             default:
-                host_x86_MOVQ_XREG_XREG(block, slow->dest_reg, REG_XMM_TEMP);
+                host_x86_MOVQ_XREG_XREG(block, slow->reg, REG_XMM_TEMP);
                 break;
         }
     }
@@ -1878,7 +1924,7 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
 /*The fast path ends here: the slow path goes behind the block, or inline
   with a jump over it*/
 static void
-codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uint32_t *miss_p, int kind, int dest_reg, int store, void *rout)
+codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uint32_t *miss_p, int kind, int reg, int store, int zext, void *rout)
 {
     mem_slow_t  inline_slow;
     mem_slow_t *slow = (nr_mem_slow < MEM_SLOW_MAX) ? &mem_slow[nr_mem_slow++] : &inline_slow;
@@ -1889,8 +1935,9 @@ codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uin
     slow->rout         = rout;
     slow->lazy         = codegen_lazy_site;
     slow->kind         = kind;
-    slow->dest_reg     = dest_reg;
+    slow->reg          = reg;
     slow->store        = store;
+    slow->zext         = zext;
     slow->add          = uop->imm_data2;
     if (slow != &inline_slow) {
         slow->ret = &block_write_data[block_pos];
@@ -1926,6 +1973,7 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
 {
     uint32_t *misaligned_p = NULL;
     uint32_t *miss_p;
+    int       zext = (kind == MEM_B || kind == MEM_W) && ireg_can_clobber_upper(uop->dest_reg_a);
 
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
@@ -1938,10 +1986,16 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
     miss_p = host_x86_JZ_long(block);
     switch (kind) {
         case MEM_B:
-            host_x86_MOV8_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
+            if (zext)
+                host_x86_MOVZX_BASE_INDEX_32_8(block, dest_reg, REG_RSI, REG_RCX);
+            else
+                host_x86_MOV8_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
             break;
         case MEM_W:
-            host_x86_MOV16_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
+            if (zext)
+                host_x86_MOVZX_BASE_INDEX_32_16(block, dest_reg, REG_RSI, REG_RCX);
+            else
+                host_x86_MOV16_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
             break;
         case MEM_L:
             host_x86_MOV32_REG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
@@ -1953,11 +2007,11 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
             host_x86_MOVQ_XREG_BASE_INDEX(block, dest_reg, REG_RSI, REG_RCX);
             break;
     }
-    codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, dest_reg, 0, rout);
+    codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, dest_reg, 0, zext, rout);
 }
 
 static void
-codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
+codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, void *rout)
 {
     uint32_t *misaligned_p = NULL;
     uint32_t *miss_p;
@@ -1973,22 +2027,22 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
     miss_p = host_x86_JZ_long(block);
     switch (kind) {
         case MEM_B:
-            host_x86_MOV8_BASE_INDEX_REG(block, REG_RSI, REG_RDI, REG_ECX);
+            host_x86_MOV8_BASE_INDEX_REG(block, REG_RSI, REG_RDI, src_reg);
             break;
         case MEM_W:
-            host_x86_MOV16_BASE_INDEX_REG(block, REG_RSI, REG_RDI, REG_ECX);
+            host_x86_MOV16_BASE_INDEX_REG(block, REG_RSI, REG_RDI, src_reg);
             break;
         case MEM_L:
-            host_x86_MOV32_BASE_INDEX_REG(block, REG_RSI, REG_RDI, REG_ECX);
+            host_x86_MOV32_BASE_INDEX_REG(block, REG_RSI, REG_RDI, src_reg);
             break;
         case MEM_SINGLE:
-            host_x86_MOVD_BASE_INDEX_XREG(block, REG_RSI, REG_RDI, REG_XMM_TEMP);
+            host_x86_MOVD_BASE_INDEX_XREG(block, REG_RSI, REG_RDI, src_reg);
             break;
         default:
-            host_x86_MOVQ_BASE_INDEX_XREG(block, REG_RSI, REG_RDI, REG_XMM_TEMP);
+            host_x86_MOVQ_BASE_INDEX_XREG(block, REG_RSI, REG_RDI, src_reg);
             break;
     }
-    codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, -1, 1, rout);
+    codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, src_reg, 1, 0, rout);
 }
 
 static int
@@ -2054,17 +2108,11 @@ codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
 
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
     if (REG_IS_W(dest_size))
-        host_x86_CALL(block, codegen_mem_load_word_ea);
+        codegen_mem_load(block, uop, MEM_W, dest_reg, codegen_mem_load_word_ea);
     else if (REG_IS_L(dest_size))
-        host_x86_CALL(block, codegen_mem_load_long_ea);
+        codegen_mem_load(block, uop, MEM_L, dest_reg, codegen_mem_load_long_ea);
     else
         fatal("MEM_LOAD_REG_EA - %02x\n", uop->dest_reg_a_real);
-    host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
-    codegen_exit_Jcc(block, uop, codegen_exit_rout, host_x86_JNZ_long, host_x86_JZ_long);
-    if (REG_IS_W(dest_size))
-        host_x86_MOV16_REG_REG(block, dest_reg, REG_ECX);
-    else
-        host_x86_MOV32_REG_REG(block, dest_reg, REG_ECX);
 
     return 0;
 }
@@ -2116,14 +2164,11 @@ codegen_MEM_STORE_ABS(codeblock_t *block, uop_t *uop)
 
     host_x86_LEA_REG_IMM(block, REG_ESI, seg_reg, uop->imm_data);
     if (REG_IS_B(src_size)) {
-        host_x86_MOV8_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_B, codegen_mem_store_byte);
+        codegen_mem_store(block, uop, MEM_B, src_reg, codegen_mem_store_byte);
     } else if (REG_IS_W(src_size)) {
-        host_x86_MOV16_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_W, codegen_mem_store_word);
+        codegen_mem_store(block, uop, MEM_W, src_reg, codegen_mem_store_word);
     } else if (REG_IS_L(src_size)) {
-        host_x86_MOV32_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_L, codegen_mem_store_long);
+        codegen_mem_store(block, uop, MEM_L, src_reg, codegen_mem_store_long);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -2141,7 +2186,7 @@ codegen_MEM_STORE_IMM_8(codeblock_t *block, uop_t *uop)
 
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
     host_x86_MOV8_REG_IMM(block, REG_ECX, uop->imm_data);
-    codegen_mem_store(block, uop, MEM_B, codegen_mem_store_byte);
+    codegen_mem_store(block, uop, MEM_B, REG_ECX, codegen_mem_store_byte);
 
     return 0;
 }
@@ -2153,7 +2198,7 @@ codegen_MEM_STORE_IMM_16(codeblock_t *block, uop_t *uop)
 
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data & 0xffff); /*only CX is stored*/
-    codegen_mem_store(block, uop, MEM_W, codegen_mem_store_word);
+    codegen_mem_store(block, uop, MEM_W, REG_ECX, codegen_mem_store_word);
 
     return 0;
 }
@@ -2165,7 +2210,7 @@ codegen_MEM_STORE_IMM_32(codeblock_t *block, uop_t *uop)
 
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data);
-    codegen_mem_store(block, uop, MEM_L, codegen_mem_store_long);
+    codegen_mem_store(block, uop, MEM_L, REG_ECX, codegen_mem_store_long);
 
     return 0;
 }
@@ -2182,17 +2227,13 @@ codegen_MEM_STORE_REG(codeblock_t *block, uop_t *uop)
     if (uop->imm_data)
         host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
     if (REG_IS_B(src_size)) {
-        host_x86_MOV8_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_B, codegen_mem_store_byte);
+        codegen_mem_store(block, uop, MEM_B, src_reg, codegen_mem_store_byte);
     } else if (REG_IS_W(src_size)) {
-        host_x86_MOV16_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_W, codegen_mem_store_word);
+        codegen_mem_store(block, uop, MEM_W, src_reg, codegen_mem_store_word);
     } else if (REG_IS_L(src_size)) {
-        host_x86_MOV32_REG_REG(block, REG_ECX, src_reg);
-        codegen_mem_store(block, uop, MEM_L, codegen_mem_store_long);
+        codegen_mem_store(block, uop, MEM_L, src_reg, codegen_mem_store_long);
     } else if (REG_IS_Q(src_size)) {
-        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg);
-        codegen_mem_store(block, uop, MEM_Q, codegen_mem_store_quad);
+        codegen_mem_store(block, uop, MEM_Q, src_reg, codegen_mem_store_quad);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -2218,7 +2259,7 @@ codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
     if (uop->imm_data)
         host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
     host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, src_reg);
-    codegen_mem_store(block, uop, MEM_SINGLE, codegen_mem_store_single);
+    codegen_mem_store(block, uop, MEM_SINGLE, REG_XMM_TEMP, codegen_mem_store_single);
 
     return 0;
 }
@@ -2237,8 +2278,7 @@ codegen_MEM_STORE_DOUBLE(codeblock_t *block, uop_t *uop)
     host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
     if (uop->imm_data)
         host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
-    host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg);
-    codegen_mem_store(block, uop, MEM_DOUBLE, codegen_mem_store_double);
+    codegen_mem_store(block, uop, MEM_DOUBLE, src_reg, codegen_mem_store_double);
 
     return 0;
 }
@@ -2277,7 +2317,10 @@ codegen_MOV_IMM(codeblock_t *block, uop_t *uop)
     if (REG_IS_L(dest_size)) {
         host_x86_MOV32_REG_IMM(block, dest_reg, uop->imm_data);
     } else if (REG_IS_W(dest_size)) {
-        host_x86_MOV16_REG_IMM(block, dest_reg, uop->imm_data);
+        if (ireg_can_clobber_upper(uop->dest_reg_a))
+            host_x86_MOV32_REG_IMM(block, dest_reg, uop->imm_data & 0xffff);
+        else
+            host_x86_MOV16_REG_IMM(block, dest_reg, uop->imm_data);
     } else if (REG_IS_B(dest_size)) {
         host_x86_MOV8_REG_IMM(block, dest_reg, uop->imm_data);
     }
@@ -2426,6 +2469,78 @@ codegen_MOV_DOUBLE_INT(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+/* Convert double in src_reg to signed 32- or 64-bit integer in dest_reg
+   using the guest x87 rounding mode, avoiding execution-serializing LDMXCSR
+   for round-to-nearest (CVTSD2SI), truncate/_ftol (CVTTSD2SI), and floor/ceil
+   on SSE4.1+ hosts (ROUNDSD + CVTSD2SI). Clobbers REG_ESI and REG_XMM_TEMP. */
+static void
+emit_cvtsd2si_rounded(codeblock_t *block, int dest_reg, int src_reg, int is_64)
+{
+    if (!(block->status & CPU_STATUS_FPU_RC_NZ) && !codegen_fpu_rc_modified) {
+        if (is_64)
+            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+        else
+            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+        return;
+    }
+
+    uint32_t *not_trunc, *not_nearest, *done_trunc, *done_nearest;
+
+    host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+    host_x86_AND32_REG_IMM(block, REG_ESI, 0x6000);
+    host_x86_CMP32_REG_IMM(block, REG_ESI, 0x6000);
+    not_trunc = host_x86_JNZ_long(block);
+    /* RC == 3 (truncate, MSVC/GCC _ftol hot path): zero LDMXCSR */
+    if (is_64)
+        host_x86_CVTTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    done_trunc = host_x86_JMP_long(block);
+
+    jump_here(not_trunc);
+    host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
+    not_nearest = host_x86_JNZ_long(block);
+    /* RC == 0 (round to nearest, host default MXCSR): zero LDMXCSR */
+    if (is_64)
+        host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    done_nearest = host_x86_JMP_long(block);
+
+    jump_here(not_nearest);
+    if (codegen_x86_64_has_sse41) {
+        uint32_t *not_floor, *done_floor;
+
+        host_x86_CMP32_REG_IMM(block, REG_ESI, 0x2000);
+        not_floor = host_x86_JNZ_long(block);
+        /* RC == 1 (floor, -inf): ROUNDSD imm=0x09 + CVTSD2SI, zero LDMXCSR */
+        host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, src_reg, 0x09);
+        if (is_64)
+            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, REG_XMM_TEMP);
+        else
+            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, REG_XMM_TEMP);
+        done_floor = host_x86_JMP_long(block);
+
+        jump_here(not_floor);
+        /* RC == 2 (ceil, +inf): ROUNDSD imm=0x0A + CVTSD2SI, zero LDMXCSR */
+        host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, src_reg, 0x0a);
+        if (is_64)
+            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, REG_XMM_TEMP);
+        else
+            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, REG_XMM_TEMP);
+        jump_here(done_floor);
+    } else {
+        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+        if (is_64)
+            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+        else
+            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+    }
+    jump_here(done_trunc);
+    jump_here(done_nearest);
+}
+
 static int
 codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
 {
@@ -2435,12 +2550,9 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_L(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        emit_cvtsd2si_rounded(block, dest_reg, src_reg, 0);
     } else if (REG_IS_W(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, REG_ECX, src_reg);
+        emit_cvtsd2si_rounded(block, REG_ECX, src_reg, 0);
         /* A word overflow stores the integer indefinite, not the low
            word of the dword conversion. This also catches NaN/infinity. */
         host_x86_MOVSX_REG_32_16(block, REG_ESI, REG_ECX);
@@ -2449,7 +2561,6 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
         host_x86_MOV32_REG_IMM(block, REG_ECX, 0x8000);
         *in_range = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) in_range) - 4;
         host_x86_MOV16_REG_REG(block, dest_reg, REG_ECX);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -2476,9 +2587,7 @@ codegen_MOV_INT_DOUBLE_64(codeblock_t *block, uop_t *uop)
         host_x86_TEST8_REG(block, tag_reg, tag_reg);
         branch_offset = host_x86_JS_long(block);
 
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG64_XREG(block, REG_RCX, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        emit_cvtsd2si_rounded(block, REG_RCX, src_reg, 1);
         host_x86_MOVQ_XREG_REG(block, dest_reg, REG_RCX);
 
         *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
@@ -2840,9 +2949,7 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_x86_LDMXCSR(block, &cpu_state.trunc_fp_control);
-        host_x86_CVTPS2DQ_XREG_XREG(block, dest_reg, src_reg_a);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        host_x86_CVTTPS2DQ_XREG_XREG(block, dest_reg, src_reg_a);
     }
 #    ifdef RECOMPILER_DEBUG
     else
