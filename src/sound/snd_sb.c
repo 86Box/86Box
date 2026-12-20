@@ -5884,11 +5884,6 @@ sb_16_init(const device_t *info)
         const uint8_t scsi_bus = scsi_get_bus();
         sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, device_get_config_hex16("scsi_base"),
                                            (uint8_t) device_get_config_int("scsi_irq"));
-        if (sb->aic6360 != NULL) {
-            /* CT1770/CT1779 SCSI is not on the standalone SCSI card list.
-               Let Media/OSD and the status bar know a SCSI bus is present. */
-            other_scsi_present++;
-        }
     }
 
     return sb;
@@ -8149,8 +8144,6 @@ sb_close(void *priv)
     if (sb->aic6360 != NULL) {
         aic6360_sb16_scsi_close(sb->aic6360);
         sb->aic6360 = NULL;
-        if (other_scsi_present > 0)
-            other_scsi_present--;
     }
 
     free(sb);

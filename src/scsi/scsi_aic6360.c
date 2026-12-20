@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <86box/device.h>
+#include <86box/86box.h>
 #include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/isapnp.h>
@@ -978,14 +979,20 @@ aic6360_sb16_scsi_init(uint8_t bus, uint16_t base, uint8_t irq)
     dev->irq       = (irq == 2) ? 9 : irq;
     io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
                   aic6360_write, aic6360_writew, aic6360_writel, dev);
+    /* The embedded SCSI function is not in the standalone SCSI-card table;
+       count it as a non-card SCSI controller for Media/OSD and status displays. */
+    other_scsi_present++;
     return dev;
 }
 
 void
 aic6360_sb16_scsi_close(void *chip)
 {
-    if (chip != NULL)
+    if (chip != NULL) {
         aic6360_close(chip);
+        if (other_scsi_present > 0)
+            other_scsi_present--;
+    }
 }
 
 static int
