@@ -14,13 +14,13 @@ saves both values for that card, **Cancel** restores the starting values
 and **Restore Defaults** sets both to 50. The card settings expose the
 same 0–100 controls as `dstn_brightness` and `dstn_contrast`.
 
-Brightness scales the simulated backlight in linear light. Nominal white
-at 0, 50 and 100 is 0.20, 0.73 and 1.00 of host white. Contrast changes
-the excitation span about its midpoint before the transmission curve,
-from half to one and a half times the nominal span. At 50/50 the original
-profile is unchanged. The ranges approximate panel controls and have not
-been measured on the IBM module. Adjustments preserve optical history
-and do not alter FRC, the backlight of other displays or the CRT image.
+Brightness scales the simulated backlight in linear light. At nominal
+drive, white at 0, 50 and 100 is 0.20, 0.73 and 1.00 of host white.
+Contrast trims the row and column voltages from 98.5% to 101.5% of
+nominal. Increasing it brightens dark pixels too, so maximum contrast
+on the slider can wash out the image. At 50/50 the original profile is
+unchanged. The ranges are estimates for this panel. Moving either
+control preserves optical history and leaves FRC and CRT output alone.
 
 | Panel ID | Native grid | Rows addressed at once |
 |---|---|---|
@@ -90,7 +90,28 @@ S = sqrt(N). The selected row is +S and the others zero. A lit column is
 −1, an unlit column +1. WF reverses both. Integrating (row − column)² over
 the N slots gives Eoff = S² + N − 2S and Eon = Eoff + 4S. Voltage RMS is
 D sqrt(E/N). For 300 rows the ideal on/off voltage ratio is only 1.0595.
-The stored excitation is (E − Eoff)/(4S), with fixed-point storage bias.
+At nominal voltage the excitation is (E − Eoff)/(4S), stored with a
+fixed-point bias of one.
+
+### Contrast and drive voltage
+
+The [Advantech PCA-6654 manual, section 2.4](https://advdownload.advantech.com/productfile/Downloadfile4/1-18XW5P/PCA-6654%20manual%20ed1.pdf#page=20)
+illustrates separate DSTN VCON and backlight adjustments. The 380D's
+regulator circuit and voltage range remain unknown. Assume one bias
+ladder, with both polarities and all drive levels scaled by
+`k = 1 + 0.0003 × (contrast − 50)`. With N = 300 even a 1.5% adjustment
+is appreciable relative to the 5.95% RMS separation of the two states.
+
+The row and column voltage difference becomes k(R − C). Integrated
+energy therefore scales by k². The glass retains its nominal thresholds,
+so excitation becomes `(k² E − Eoff)/(4S)`. Equivalently, for nominal
+excitation x this is `k² x + (k² − 1)(S − 1)/2`. The two renderers use
+the same precomputed coefficients for the offset, selection, switching
+loss and row feedthrough. RC time and the coupling fraction stay fixed.
+The rail is constant within a field. Supply settling and the small extra
+transition at a rail change are omitted.
+
+### Switching losses and response
 
 A column transition C(t) = Cnew + (Cold − Cnew) exp(−t/τ) costs 2r of
 squared-voltage energy for r = τ / line time, ignoring the exponentially
@@ -104,6 +125,15 @@ model and omits the distributed electrode network, dielectric dispersion,
 temperature dependence and multi-line addressing.
 
 A first-order state integrates the effective squared voltage once per field.
+To approximate voltage-dependent switching, assume a torque crossover
+halfway between nominal off and on energies. Use each endpoint's distance
+from this fixed threshold, relative to its nominal distance, to scale the
+inverse time constants. For turn-on the factor is `1 + (k² − 1)(S + 1)`.
+For relaxation it is `1 − (k² − 1)(S − 1)`. Both remain positive over
+the supported row counts. Higher drive thus speeds turn-on and slows
+relaxation. This is a reduced model of [field-dependent LC response](https://www.nature.com/articles/am200925).
+Neither the crossover nor the two rate laws have been measured on the FRU.
+
 A logistic transfer with slope 6 and midpoint 0.68 maps it to transmission.
 Its endpoints are rescaled to the profile's linear contrast, with display
 white set to 0.73 of host luminance. These curve parameters are estimates.
@@ -138,6 +168,10 @@ to the electrode transition count. An optical row is copied only if its
 previous state also matched exactly. Input matches alone cannot erase a
 trail. The tests compare the serialized path with normal rendering across
 odd field counts, resets, repeated rows, trace changes and polarity wraps.
+The drive test applies a voltage trim for six fields and returns to
+neutral without clocking another field before reading out the image.
+This isolates the effect on stored state from changes in presentation.
+It also compares switching-column shadows in the two independent banks.
 
 For calibration, photograph the rear panel label with the FRU sticker and
 read the strap. Capture FLM, LP, WF and data for at least 128 fields of

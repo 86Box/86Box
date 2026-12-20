@@ -599,8 +599,8 @@ neomagic_dstn_create(uint8_t panel_id)
     return dstn_create(pw, ph, &dstn_380d_profile);
 }
 
-/* Publish both slider values together. The emulation thread owns the
-   optical lookup and updates it only before starting the panel worker. */
+/* Publish both slider values together. Only the emulation thread updates
+   the drive coefficients and backlight lookup, between panel renders. */
 static int
 neomagic_controls(int brightness, int contrast)
 {

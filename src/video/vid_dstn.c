@@ -43,8 +43,10 @@ struct dstn_t {
     uint32_t *const *lines;
     unsigned         scans;
 #endif
-    int      rise, fall, coupling, rc;
-    double   nominal_contrast;
+    dstn_profile_t profile;
+    int      brightness, contrast;
+    int      rise, fall, coupling, off;
+    int      select[4];
     uint16_t loss[513];
     uint8_t  srgb[3 * DRIVE / 4];
     uint8_t  frc[64][8][8][64];
@@ -172,34 +174,64 @@ dstn_gain(double intervals, double ms, unsigned hz)
     return gain < RATE ? gain : RATE - 1;
 }
 
+/* Scale the row and column rails together. For N rows and S = sqrt(N),
+   Eoff/(Eon-Eoff) = (S-1)/2. Keep the nominal energy reference fixed:
+   scaling the rails by k maps normalized excitation x to
+   k^2*x + (k^2-1)*(S-1)/2. Fold this into the field coefficients. */
 static void
-dstn_optics_init(dstn_t *p, const dstn_profile_t *profile)
+dstn_set_drive(dstn_t *p, int contrast)
 {
+    const dstn_profile_t *profile = &p->profile;
+    double s     = sqrt(p->rows);
+    double k     = 1.0 + (contrast - 50) * 0.0003; /* Estimated ±1.5% trim. */
+    double scale = k * k;
+    double rc    = profile->column_rc_us * 1e-6 * p->rows * p->hz;
+
+    p->off       = DRIVE + (int) lround(DRIVE * (scale - 1.0) * (s - 1.0) / 2.0);
+    p->select[0] = 0;
+    p->select[1] = (int) lround(DRIVE * scale);
+    p->select[2] = (int) lround(DRIVE * scale * rc);
+    p->select[3] = p->select[1] - p->select[2];
+    p->coupling  = (int) lround(DRIVE * scale * profile->row_coupling);
+    for (unsigned n = 0; n <= p->rows; n++)
+        p->loss[n] = (uint16_t) lround(DRIVE * scale * rc * n / (2.0 * s));
+
+    /* Approximate the field-dependent switching torque by the distance
+       of each endpoint from the nominal mid-energy threshold. Higher
+       drive accelerates turn-on and reduces the restoring torque. */
+    double on    = 1.0 + (scale - 1.0) * (s + 1.0);
+    double off   = 1.0 - (scale - 1.0) * (s - 1.0);
     double low   = dstn_transmission(0);
     double span  = dstn_transmission(1) - low;
     double x10   = dstn_inverse(low + 0.1 * span);
     double x90   = dstn_inverse(low + 0.9 * span);
-    p->rise = dstn_gain(log((1.0 - x10) / (1.0 - x90)), profile->rise_ms, p->hz);
-    p->fall = dstn_gain(log(x90 / x10), profile->fall_ms, p->hz);
-    p->nominal_contrast = profile->contrast;
-    dstn_set_controls(p, 50, 50);
+    p->rise = dstn_gain(on * log((1.0 - x10) / (1.0 - x90)), profile->rise_ms, p->hz);
+    p->fall = dstn_gain(off * log(x90 / x10), profile->fall_ms, p->hz);
 }
 
-/* Approximate backlight and LCD contrast adjustments in linear light.
-   Rebuild only the optical lookup, retaining charge, FRC and timing. */
+/* Backlight changes are immediate. Rail changes take effect on the
+   next field, preserving the existing liquid crystal state. */
 void
 dstn_set_controls(dstn_t *p, int brightness, int contrast)
 {
+    contrast   = contrast < 0 ? 0 : (contrast > 100 ? 100 : contrast);
+    brightness = brightness < 0 ? 0 : (brightness > 100 ? 100 : brightness);
+    if (contrast != p->contrast) {
+        dstn_set_drive(p, contrast);
+        p->contrast = contrast;
+    }
+    if (brightness == p->brightness)
+        return;
+    p->brightness = brightness;
+
     double low   = dstn_transmission(0);
     double span  = dstn_transmission(1) - low;
-    double level = fmin(100, fmax(0, brightness)) - 50;
-    double gain  = (fmin(100, fmax(0, contrast)) - 50) / 100.0;
+    double level = brightness - 50;
     double white = 0.73 + level * (level < 0 ? 0.53 : 0.27) / 50.0;
-    double black = white / p->nominal_contrast;
+    double black = white / p->profile.contrast;
 
     for (unsigned i = 0; i < sizeof(p->srgb); i++) {
         double x = (double) (i * 4) / DRIVE - 1.0;
-        x += gain * (x - 0.5);
         double t = (dstn_transmission(x) - low) / span;
         double y = fmin(1.0, fmax(0.0, black + (white - black) * t));
         double v = y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1.0 / 2.4) - 0.055;
@@ -247,13 +279,9 @@ dstn_create(unsigned width, unsigned height, const dstn_profile_t *profile)
 #ifdef DSTN_AVX2
     p->avx2 = !(cols & 31) && __builtin_cpu_supports("avx2");
 #endif
-    p->coupling = (int) lround(DRIVE * profile->row_coupling);
-    p->rc       = (int) lround(DRIVE * rc);
-    for (unsigned n = 0; n <= rows; n++)
-        p->loss[n] = (uint16_t) lround(DRIVE * rc * n / (2.0 * sqrt(rows)));
-
+    p->profile = *profile;
     dstn_frc_init(p);
-    dstn_optics_init(p, profile);
+    dstn_set_controls(p, 50, 50);
     dstn_reset(p);
 #ifdef DSTN_THREADS
     /* Both halves have independent electrodes and disjoint row storage. */
@@ -330,7 +358,7 @@ dstn_latch(dstn_t *p, unsigned y, unsigned bank, uint8_t wf)
         bits[c]  = bit | (changed << 1);
         step    += previous - bit;
     }
-    p->bias[y] = DRIVE + p->coupling * step / (int) p->columns;
+    p->bias[y] = p->off + p->coupling * step / (int) p->columns;
 }
 
 #ifdef DSTN_AVX2
@@ -448,8 +476,8 @@ dstn_drive(dstn_t *p, uint32_t *const *lines, unsigned bank, unsigned field, int
                                                               _mm256_sad_epu8(_mm256_and_si256(bit, four), zero)));
         }
         previous = bits;
-        p->bias[2 * y]     = DRIVE + p->coupling * dstn_sum(step0) / (int) cols;
-        p->bias[2 * y + 1] = DRIVE + p->coupling * dstn_sum(step1) / (int) (4 * cols);
+        p->bias[2 * y]     = p->off + p->coupling * dstn_sum(step0) / (int) cols;
+        p->bias[2 * y + 1] = p->off + p->coupling * dstn_sum(step1) / (int) (4 * cols);
     }
     for (unsigned c = 0; c < cols; c++)
         last[c] = paired ? (((previous[c] >> 2) & 1) ^ flip ^ wf) : ((previous[c] & 1) ^ wf);
@@ -458,15 +486,13 @@ dstn_drive(dstn_t *p, uint32_t *const *lines, unsigned bank, unsigned field, int
 }
 #endif
 
-/* With data voltage D=1, select S=sqrt(N), integrate (R-C)^2 across
-   N slots analytically. Each column transition loses 2*RC/T of energy.
-   The selected slot also changes the cross term -2*R*C. Normalize by
-   the ideal on/off separation 4*S. Bounds at creation keep the target
-   between 0.33 and 2.1 times DRIVE, including the storage bias. */
+/* Integrate (R-C)^2 across N slots analytically. At N <= 512,
+   RC/T <= 0.05, coupling <= 0.1 and ±1.5% rail trim the biased
+   target stays between 0.03 and 2.47 times DRIVE, inside the LUT. */
 static void
 dstn_response(dstn_t *p, unsigned first, unsigned end)
 {
-    const int select[4] = { 0, DRIVE, p->rc, DRIVE - p->rc };
+    const int *select = p->select;
     for (unsigned y = first; y < end; y++) {
         const uint16_t *loss  = p->edges + (y >= p->rows ? p->columns : 0);
         const uint8_t  *bits  = p->bits + y * p->columns;
@@ -498,7 +524,7 @@ dstn_response_avx2(dstn_t *p, unsigned bank, int paired)
     const uint16_t *edges = p->edges + bank * 2 * cols;
     __m256i rise = _mm256_set1_epi16(p->rise);
     __m256i fall = _mm256_set1_epi16(p->fall);
-    const int select[4] = { 0, DRIVE, p->rc, DRIVE - p->rc };
+    const int *select = p->select;
     uint8_t lut[4][16];
     for (unsigned k = 0; k < 16; k++) {
         lut[0][k] = (uint8_t) select[k & 3];

@@ -123,19 +123,18 @@ test_controls(void)
 {
     dstn_t *p = dstn_create(W, 4, &dstn_380d_profile);
     CHECK(p);
-    /* No elapsed time while changing the controls. Both endpoints and
-       the partially charged cells must survive the round trip. */
+    /* A rail change cannot affect transmitted light before a field runs. */
     int black = step(p, 0, 0);
     dstn_set_controls(p, 50, 0);
-    CHECK(step(p, 0, 0) > black);
+    CHECK(step(p, 0, 0) == black);
     dstn_set_controls(p, 50, 100);
-    CHECK(step(p, 0, 0) < black);
+    CHECK(step(p, 0, 0) == black);
     dstn_set_controls(p, 50, 50);
     int white = step(p, 0xffffff, 1500000);
     dstn_set_controls(p, 50, 0);
-    CHECK(step(p, 0, 0) < white);
+    CHECK(step(p, 0, 0) == white);
     dstn_set_controls(p, 50, 100);
-    CHECK(step(p, 0, 0) > white);
+    CHECK(step(p, 0, 0) == white);
     dstn_set_controls(p, 50, 50);
     int trail = step(p, 0, 33334);
     CHECK(trail > black && trail < white);
@@ -149,6 +148,50 @@ test_controls(void)
     CHECK(bright > trail && step(p, 0, 0) == bright);
     dstn_set_controls(p, 50, 50);
     CHECK(step(p, 0, 0) == trail);
+    dstn_destroy(p);
+}
+
+static void
+test_drive(void)
+{
+    int rise[3], trail[3], shadow[3];
+    dstn_t *p = dstn_create(W, H, &dstn_380d_profile);
+    CHECK(p);
+    for (int i = 0; i < 3; i++) {
+        /* Start from identical states, apply the trim for six fields,
+           then read at neutral without clocking another field. A change
+           to the display lookup alone cannot pass this test. */
+        for (int on = 0; on <= 1; on++) {
+            dstn_reset(p);
+            dstn_set_controls(p, 50, 50);
+            fill(H, on ? 0 : 0xffffff);
+            dstn_render(p, lines, 1500000, NULL, NULL);
+            dstn_set_controls(p, 50, i * 50);
+            fill(H, on ? 0xffffff : 0);
+            dstn_render(p, lines, 50000, NULL, NULL);
+            dstn_set_controls(p, 50, 50);
+            dstn_render(p, lines, 0, NULL, NULL);
+            if (on)
+                rise[i] = pixels[20][1] & 255;
+            else
+                trail[i] = pixels[20][1] & 255;
+        }
+
+        /* Load the upper bank with a switching column. The observed
+           pixels on row 20 both request white throughout the scan. */
+        dstn_set_controls(p, 50, i * 50);
+        fill(H, 0xffffff);
+        for (unsigned y = 1; y < H / 2; y += 2)
+            pixels[y][0] = 0;
+        dstn_render(p, lines, 2000000, NULL, NULL);
+        dstn_set_controls(p, 50, 50);
+        dstn_render(p, lines, 0, NULL, NULL);
+        shadow[i] = (int) (pixels[20][1] & 255) - (int) (pixels[20][0] & 255);
+        CHECK(pixels[H / 2 + 20][0] == pixels[H / 2 + 20][1]);
+    }
+    CHECK(rise[0] < rise[1] && rise[1] < rise[2]);
+    CHECK(trail[0] < trail[1] && trail[1] < trail[2]);
+    CHECK(shadow[0] > shadow[1] && shadow[1] > shadow[2] && shadow[2] > 0);
     dstn_destroy(p);
 }
 
@@ -254,6 +297,9 @@ test_variable_fields(void)
     const unsigned times[] = { 8334, 16667, 25000, 0, 16667, 41667, 4166 };
     CHECK(serial && fast);
     for (unsigned f = 0; f < 160; f++) {
+        int contrast = (f * 13) % 101;
+        dstn_set_controls(serial, 50, contrast);
+        dstn_set_controls(fast, 50, contrast);
         if (f == 91) {
             dstn_reset(serial);
             dstn_reset(fast);
@@ -331,6 +377,7 @@ main(void)
     test_variable_fields();
     test_time();
     test_controls();
+    test_drive();
     test_crosstalk();
     puts("DSTN tests passed");
     return 0;
