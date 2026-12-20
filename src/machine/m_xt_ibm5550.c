@@ -2045,10 +2045,11 @@ xxxx x110: Main RAM 384 KB
 xxxx x100: Main RAM 512 KB
 xxxx x000: Main RAM 640 KB
 xxxx 0xxx: Serial port COM1 3f8h
-xxx0 xxxx: Serial port COM2 2f8h
+xxx0 xxxx: Serial port COM2 2f8h (option card)
+xx0x xxxx: Printer port?
 */
         case 0xA3:
-            ret = 0x10;
+            ret = 0xD0;
             if (mem_size < 384)
                 ret |= 0x07;
             else if (mem_size < 512)
