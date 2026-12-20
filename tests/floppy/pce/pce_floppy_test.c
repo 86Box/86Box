@@ -108,6 +108,7 @@ const device_t fdc_pii151b_device = { .name = "PII151B" };
 const device_t fdc_pii158b_device = { .name = "PII158B" };
 const device_t fdc_compaticard_i_device = { .name = "CCI" };
 const device_t fdc_compaticard_ii_device = { .name = "CCII" };
+const device_t fdc_compaticard_iv_device = { .name = "CCIV" };
 const device_t fdc_monster_device = { .name = "Monster" };
 const device_t fdc_qd6500_device = { .name = "QD6500" };
 cpu_state_t cpu_state;

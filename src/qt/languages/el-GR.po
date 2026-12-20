@@ -6898,23 +6898,8 @@ msgstr "Δύο κανάλια"
 msgid "FM interrupt (SW5/SW6)"
 msgstr "Διακοπή FM (SW5/SW6)"
 
-msgid "INT0 (IRQ 3)"
-msgstr "INT0 (IRQ 3)"
-
-msgid "INT41 (IRQ 10)"
-msgstr "INT41 (IRQ 10)"
-
-msgid "INT5 (IRQ 12)"
-msgstr "INT5 (IRQ 12)"
-
-msgid "INT6 (IRQ 13)"
-msgstr "INT6 (IRQ 13)"
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr "Διακοπή PCM (SW8/SW9)"
-
-msgid "INT1 (IRQ 5)"
-msgstr "INT1 (IRQ 5)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
 msgstr "Ενεργοποίηση διακοπής MIDI (SW10 ανενεργό)"
@@ -6985,33 +6970,3 @@ msgstr "Αποτυχία ανάγνωσης της γονικής εικόνας
 msgid "The parent image of this disk image cannot be read."
 msgstr ""
 "Δεν είναι δυνατή η ανάγνωση της γονικής εικόνας αυτής της εικόνας δίσκου."
-
-msgid "Board ROM (128 KiB)"
-msgstr ""
-
-msgid "Host SCSI ID (SW1 1-3)"
-msgstr ""
-
-msgid "IRQ (SW1 4-6)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "DMA switch (SW1 7-8)"
-msgstr ""
-
-msgid "ROM window address (SW2 1-7)"
-msgstr ""
-
-msgid "ROM accessible at power-on (SW2-8)"
-msgstr ""
-
-msgid "I/O base (SW3/SW4)"
-msgstr ""
-
-msgid "Transfer mode (SW5)"
-msgstr ""
