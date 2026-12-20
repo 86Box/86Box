@@ -238,10 +238,11 @@ test_modem_results_and_timers(modem_t *modem)
     modem->call_progress_elapsed_ms = 4000;
     modem_call_busy_tick(modem);
     if (modem->call_progress_active || modem->call_busy_end_ms
-        || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
+        || test_modem_output(modem, "\r\nBUSY\r\n"))
         return 1;
 
-    /* One that fails later is over after the busy tone. */
+    /* One that fails later is over after the busy tone, NO CARRIER without busy detection. */
+    modem->result_mode = 0;
     modem->call_progress_active = true;
     modem->call_dial_end_ms = 1000;
     modem->call_progress_elapsed_ms = 5000;
@@ -254,6 +255,7 @@ test_modem_results_and_timers(modem_t *modem)
     modem_call_busy_tick(modem);
     if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
         return 1;
+    modem->result_mode = MODEM_DEFAULT_X;
 
     modem->connected = true;
     modem->tcpIpMode = true;

@@ -430,7 +430,7 @@ typedef struct modem_t {
     uint32_t call_connect_at_ms;
     modem_sound_modulation_t modulation; /* +MS, MODEM_SOUND_STD_AUTO while not set */
     bool     quick_connect; /* V.92: the last call trained in full, the next one can be quick */
-    uint32_t call_busy_end_ms; /* the call has failed: NO CARRIER is due here */
+    uint32_t call_busy_end_ms; /* the call has failed: BUSY is due here */
     int      pulse_dial;
     int      speaker_mode;
     int      speaker_level;
@@ -2214,7 +2214,7 @@ modem_call_has_carrier(modem_t *modem)
 }
 
 /* The call did not go through. The busy tone follows the dialing, and the modem takes until
-   its end to give up. */
+   its end to report BUSY (NO CARRIER at X0 to X2, like the softmodem drivers). */
 static void
 modem_call_failed(modem_t *modem)
 {
@@ -2233,7 +2233,7 @@ modem_call_busy_tick(modem_t *modem)
     if (modem->call_busy_end_ms && modem->call_progress_elapsed_ms >= modem->call_busy_end_ms) {
         modem->end_reason = "the call did not go through";
         modem_enter_idle_state(modem);
-        modem_send_res(modem, ResNOCARRIER);
+        modem_send_res(modem, ResBUSY);
     }
 }
 
