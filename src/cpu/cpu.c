@@ -422,13 +422,24 @@ static int        cpu_clock_divider = 1;  /* clock divider set by the guest */
 static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
 static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
 
-/* Point cpu_s at the current CPU, or at a copy of it with a lower clock if
-   the guest or the turbo button slows it down. */
+/* The clock the board runs a CPU table entry at: its rated clock, unless the
+   machine runs it off it (machine_pc98_cpu_board_speed()). */
+static uint32_t
+cpu_board_speed(const cpu_family_t *family, const CPU *c)
+{
+    const uint32_t board = machine_pc98_cpu_board_speed(machine, family->internal_name, c->rspeed, c->multi);
+
+    return board ? board : c->rspeed;
+}
+
+/* Point cpu_s at the current CPU, or at a copy of it with a different clock
+   if the board runs it off its rated clock, or the guest or the turbo button
+   slows it down. */
 static void
 cpu_select_clock(void)
 {
     const CPU *base  = &cpu_f->cpus[cpu_effective];
-    uint32_t   speed = base->rspeed / cpu_clock_divider;
+    uint32_t   speed = cpu_board_speed(cpu_f, base) / cpu_clock_divider;
 
     if ((base->cpu_type < CPU_286) && (!cpu_turbo || !cpu_turbo_pressed) && (speed > CPU_XT_SLOW_SPEED))
         speed = CPU_XT_SLOW_SPEED;
@@ -730,6 +741,37 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         const int am486dx4 = !strcmp(cpu_family->internal_name, "am486dx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
         const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 83333333 && cpu_s->multi == 2.5;
         if (!(idx4 || am486dx4 || pentium_p24t))
+            return 0;
+    }
+
+    if (machine_s->init == machine_pc9821an_init) {
+        /* The PC-9821An runs a 60 MHz bus and a 1.5x multiplier strap, with no
+         * board setting for either: a faster P54C dropped in still runs at
+         * 90 MHz.  Its 296-hole socket takes no 320-pin OverDrive.  These drop
+         * in: the stock P90, the IDT WinChip C6 and WinChip 2, which read the
+         * 1.5x strap as 4x (240 MHz; Asset Core's AC98D-240An sold the
+         * WinChip 2 for the An), and the AMD K5 PR90 (SSA/5) and PR120
+         * (5k86), which run at 90 MHz on it; an An owner reports booting a K5.
+         * Owners also fitted these on interposers, offered as 86Box offers
+         * slotkets: a P54C 120 or 150, or a K5 PR150 (105 MHz, 1.75x), on a
+         * multiplier interposer (MTC-40001), and a Cyrix 6x86 PR150+
+         * (120 MHz) on an A20 interposer (MTSA-M1T, PK-686P125).  Upgrades
+         * needing CPU speeds 86Box has no 60 MHz entry for are not offered. */
+        const int p54c = !strcmp(cpu_family->internal_name, "pentium_p54c") &&
+                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
+                          ((cpu_s->rspeed == 120000000) && (cpu_s->multi == 2.0)) ||
+                          ((cpu_s->rspeed == 150000000) && (cpu_s->multi == 2.5)));
+        const int wc   = (!strcmp(cpu_family->internal_name, "winchip") || !strcmp(cpu_family->internal_name, "winchip2")) &&
+                         cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
+        const int k5   = (!strcmp(cpu_family->internal_name, "k5_ssa5") || !strcmp(cpu_family->internal_name, "k5_5k86")) &&
+                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
+                          ((cpu_s->rspeed == 105000000) && (cpu_s->multi == 1.75)));
+        const int cx   = !strcmp(cpu_family->internal_name, "cx6x86") && cpu_s->rspeed == 120000000 && cpu_s->multi == 2.0;
+        /* 66 MHz parts on interposers, run at 60 MHz times their multiplier
+         * (cpu_select_clock()); the interposer supplies their voltage. */
+        if (machine_pc98_cpu_board_speed(machine, cpu_family->internal_name, cpu_s->rspeed, cpu_s->multi))
+            return 1;
+        if (!(p54c || wc || k5 || cx))
             return 0;
     }
 
@@ -2190,15 +2232,11 @@ cpu_set(void)
 #ifdef USE_DYNAREC
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f, dynarec_ops_386, dynarec_ops_pentiummmx_0f);
-            else if (cpu_s->cpu_type == CPU_P24T)
-                x86_setopcodes(ops_386, ops_p24t_0f, dynarec_ops_386, dynarec_ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f, dynarec_ops_386, dynarec_ops_pentium_0f);
 #else
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                 x86_setopcodes(ops_386, ops_pentiummmx_0f);
-            else if (cpu_s->cpu_type == CPU_P24T)
-                x86_setopcodes(ops_386, ops_p24t_0f);
             else
                 x86_setopcodes(ops_386, ops_pentium_0f);
 #endif /* USE_DYNAREC */

@@ -26,14 +26,10 @@
 #include <iomanip>
 #include <cmath>
 
-#include "../siddefs-fp.h"
+#include "siddefs-fp.h"
 
 #include "Resampler.h"
 #include "TwoPassSincResampler.h"
-
-#if __cplusplus < 201103L
-#  define unique_ptr auto_ptr
-#endif
 
 #ifndef M_PI
 #  define M_PI    3.14159265358979323846
@@ -45,10 +41,10 @@
  */
 int main(int, const char*[])
 {
-    const double RATE = 985248.4;
-    const int RINGSIZE = 2048;
+    constexpr double RATE = 985248.4;
+    constexpr int RINGSIZE = 2048;
 
-    std::unique_ptr<reSIDfp::TwoPassSincResampler> r(reSIDfp::TwoPassSincResampler::create(RATE, 48000.0, 20000.0));
+    std::unique_ptr<reSIDfp::TwoPassSincResampler> r(reSIDfp::TwoPassSincResampler::create(RATE, 48000.0));
 
     std::map<double, double> results;
     clock_t start = clock();
@@ -57,7 +53,7 @@ int main(int, const char*[])
     {
         /* prefill resampler buffer */
         int k = 0;
-        double omega = 2 * M_PI * freq / RATE;
+        double omega = 2. * M_PI * freq / RATE;
 
         for (int j = 0; j < RINGSIZE; j ++)
         {
@@ -66,7 +62,7 @@ int main(int, const char*[])
         }
 
         int n = 0;
-        float pwr = 0;
+        float pwr = 0.f;
 
         /* Now, during measurement stage, put 100 cycles of waveform through filter. */
         for (int j = 0; j < 100000; j ++)
@@ -81,7 +77,7 @@ int main(int, const char*[])
             }
         }
 
-        results.insert(std::make_pair(freq, 10 * std::log10(pwr / n)));
+        results.insert(std::make_pair(freq, 10. * std::log10(pwr / n)));
     }
 
     clock_t end = clock();

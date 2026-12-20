@@ -752,6 +752,23 @@ test_gdc_vertical_blank_status(void)
     pc98_scan_tick(d); /* Back porch keeps blanking after VSYNC falls. */
     CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == UPD7220_SR_HBLANK);
 
+    /* Zero vertical fields give 64 + 1024 + 64 + 32 raster lines. */
+    const uint8_t maximum[] = { 0x20, 0x4e, 0x07, 0x1c, 0x09, 0x80, 0, 0 };
+    pc98_video_out8(&d->core, 0x62, 0x0e);
+    for (unsigned i = 0; i < sizeof(maximum); i++)
+        pc98_video_out8(&d->core, 0x60, maximum[i]);
+    upd7220_advance(&d->core.text_gdc, 64);
+    pc98_update_layout(d);
+    d->raster_line  = 1151;
+    d->raster_phase = 4;
+    pc98_scan_tick(d);
+    CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == status_bits);
+    d->raster_line  = 1183;
+    d->raster_phase = 4;
+    pc98_scan_tick(d);
+    CHECK(d->raster_line == 0);
+    CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == UPD7220_SR_HBLANK);
+
     pc98_active = saved;
     free_video_core(d);
 }

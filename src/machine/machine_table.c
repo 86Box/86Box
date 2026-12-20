@@ -11833,6 +11833,58 @@ const machine_t machines[] = {
         .scsi_device              = &aic6360_onboard_device,
         .aliases                  = { "" }
     },
+    /*
+       Has a VLSI VL82C113 (technically a VL82C114) SCAMP Combination I/O
+       which holds the KBC.
+     */
+    {
+        .name              = "[VLSI 82C481] Compaq ProLinea MT",
+        .internal_name     = "prolineamt",
+        .type              = MACHINE_TYPE_SOCKET2,
+        .chipset           = MACHINE_CHIPSET_VLSI_VL82C481,
+        .init              = machine_at_prolineamt_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET3,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 25000000,
+            .max_bus     = 33333333,
+            .min_voltage = 5000,
+            .max_voltage = 5000,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PS2,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .ram       = {
+            .min  = 4096,
+            .max  = 65536,
+            .step = 4096
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        /* The NVR is on the VLSI VL82C113. */
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x000004f0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &prolineamt_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &gd5428_onboard_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "Compaq Presario 800", "" }
+    },
     /* Has a VLSI VL82C113A SCAMP Combination I/O which holds the KBC. */
     {
         .name              = "[VLSI 82C486] Tandy Sensation! II (25-1651)",
@@ -16462,6 +16514,57 @@ const machine_t machines[] = {
     },
 
     /* Socket 5 machines */
+    /* NEC PC-9821An: the Ap2's board with a Pentium 90 (60 MHz x 1.5) in a
+       296-pin socket, C-BUS with two A-Mate local-bus slots, no PCI.  The
+       CPU choices (P90, WinChip 2 240) are listed in cpu_is_eligible(). */
+    {
+        .name              = "[C-BUS] NEC PC-9821An",
+        .internal_name     = "pc9821an",
+        .type              = MACHINE_TYPE_SOCKET5,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9821an_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package = CPU_PKG_SOCKET5_7,
+            .block = CPU_BLOCK_NONE,
+            .min_bus = 60000000,
+            .max_bus = 60000000,
+            .min_voltage = 3520,
+            .max_voltage = 3520,
+            .min_multi = 1.5,
+            .max_multi = 4.0
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .ram       = {
+            .min  = 4096,
+            .max  = 131072,
+            .step = 4096
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9821an_device,
+        .kbd_device               = &keyboard_pc98_device,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9821an_video_device,
+        .snd_device               = &pc98_86_internal_device,
+        .net_device               = NULL,
+        .ide_device               = &ide_pc9821an_device,
+        .aliases                  = { "PC-9821AN", "PC98AN", "" }
+    },
     /* 430NX */
     /* Has AMI 'H' KBC firmware. */
     {
@@ -19765,9 +19868,9 @@ const machine_t machines[] = {
         .bus_flags = MACHINE_PS2_PCI,
         .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
         .ram       = {
-            .min  = 8192,
+            .min  = 4096,
             .max  = 131072,
-            .step = 8192
+            .step = 4096
         },
         .nvrmask                  = 255,
         .jumpered_ecp_dma         = 0,
@@ -20703,7 +20806,7 @@ const machine_t machines[] = {
        Command 0xA0 copyright string: (C)1994 AMI .
        Yes, this is an Intel AMI BIOS with a fancy splash screen. */
     {
-        .name              = "[i430HX] Sony Vaio PCV-90",
+        .name              = "[i430HX] Sony VAIO PCV-90",
         .internal_name     = "pcv90",
         .type              = MACHINE_TYPE_SOCKET7,
         .chipset           = MACHINE_CHIPSET_INTEL_430HX,
@@ -20748,7 +20851,7 @@ const machine_t machines[] = {
         .vid_device               = &mach64gt_onboard_device,
         .snd_device               = &ymf701_device,
         .net_device               = NULL,
-        .aliases                  = { "Sony Vaio PCV-70", "Sony Vaio PCV-100", "Sony Vaio PCV-120", "Intel Agate", "Intel AG430HX", "" }
+        .aliases                  = { "Sony VAIO PCV-70", "Sony VAIO PCV-100", "Sony VAIO PCV-120", "Intel Agate", "Intel AG430HX", "" }
     },
     /* [TEST] The board doesn't seem to have a KBC at all, which probably means it's an on-chip one on the PC87306 SIO.
        A list on a Danish site shows the BIOS as having a -0 string, indicating non-AMI KBC firmware. */
@@ -26176,9 +26279,10 @@ const machine_t machines[] = {
         .scsi_device              = &aic7890_pci_device,
         .aliases                  = { "" }
     },
-    /* Sony VAIO OEM ASUS P2B-AE; slocket-capable Slot 1 board with no ISA expansion slots. */
+    /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
+       firmware. */
     {
-        .name              = "[i440BX] Sony VAIO / ASUS P2B-AE (P3B-1394)",
+        .name              = "[i440BX] Sony VAIO PCV-R6x",
         .internal_name     = "p2bae",
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440BX,
@@ -26188,7 +26292,7 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            .package     = CPU_PKG_SLOT1 | CPU_PKG_SOCKET370,
+            .package     = CPU_PKG_SLOT1,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 66666667,
             .max_bus     = 100000000,
@@ -26197,8 +26301,7 @@ const machine_t machines[] = {
             .min_multi   = 1.5,
             .max_multi   = 8.0
         },
-        /* No physical ISA slots. Keep the logical AT KBC flag for PS/2 keyboard validity. */
-        .bus_flags = (MACHINE_PS2_AGP | MACHINE_BUS_USB) & ~(MACHINE_BUS_ISA | MACHINE_BUS_ISA16),
+        .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_GAMEPORT,
         .ram       = {
             .min  = 8192,
@@ -26221,9 +26324,9 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
-        .snd_device               = &vortex2_device,
+        .snd_device               = &vortex2_device, /* Onboard variant not yet emulated */
         .net_device               = NULL,
-        .aliases                  = { "" }
+        .aliases                  = { "Sony VAIO PCV-R7x", "ASUS P2B-AE", "" }
     },
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */

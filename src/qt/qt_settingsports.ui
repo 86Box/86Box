@@ -209,7 +209,7 @@
          <item row="0" column="0">
           <widget class="QLabel" name="labelSerialBoard">
            <property name="text">
-            <string>Serial Board:</string>
+            <string>Serial card</string>
            </property>
           </widget>
          </item>

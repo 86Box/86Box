@@ -1741,7 +1741,7 @@ mach64_overlay_decode(mach64_t *mach64, uint32_t *out, uint8_t *src, uint8_t *uv
                 const uint8_t *vram = mach64->svga.vram;
                 uint32_t mask = mach64->vram_mask;
                 uint32_t pitch = mach64->svga.overlay.pitch;
-                uint32_t y = pitch ? ((uint32_t) (src - vram) - mach64->overlay_base) / pitch : 0;
+                uint32_t y = pitch ? (((uint32_t) (src - vram) - mach64->overlay_base) & mask) / pitch : 0;
                 uint32_t u = mach64->rp.blk1[0x1d4 >> 2] + (y >> 1) * (pitch >> 1);
                 uint32_t v = mach64->rp.blk1[0x1d8 >> 2] + (y >> 1) * (pitch >> 1);
                 for (x = 0; x < src_w; x++)
@@ -1767,13 +1767,54 @@ mach64_overlay_decode(mach64_t *mach64, uint32_t *out, uint8_t *src, uint8_t *uv
     }
 }
 
+static uint32_t
+mach64_overlay_row_bytes(const mach64_t *mach64, int src_w)
+{
+    switch (mach64->scaler_format) {
+        case 0x3:
+        case 0x4:
+            return (uint32_t) src_w * 2u;
+        case 0x6:
+            return (uint32_t) src_w * 4u;
+        case 0xa:
+            return mach64_overlay_planar(mach64) ? (uint32_t) src_w : ((uint32_t) ((src_w + 1) >> 1) * 4u);
+        case 0xb:
+        case 0xc:
+            return (uint32_t) ((src_w + 1) >> 1) * 4u;
+        default:
+            return 0;
+    }
+}
+
+/* Returns a contiguous pointer for a source line, copying through tmp when it wraps VRAM. */
+static uint8_t *
+mach64_overlay_line_ptr(const mach64_t *mach64, uint32_t addr, uint32_t bytes, uint8_t *tmp)
+{
+    const svga_t *svga      = &mach64->svga;
+    uint32_t      mask      = mach64->vram_mask;
+    uint32_t      vram_size = mask + 1u;
+    uint32_t      off       = addr & mask;
+
+    if (tmp && bytes && (bytes <= 4096u) && ((off + bytes) > vram_size)) {
+        uint32_t first = vram_size - off;
+
+        memcpy(tmp, &svga->vram[off], first);
+        memcpy(tmp + first, &svga->vram[0], bytes - first);
+        return tmp;
+    }
+    return &svga->vram[off];
+}
+
 /* Where YUV12 packed takes the U and V of source line y. */
 static uint8_t *
-mach64_overlay_uv_line(mach64_t *mach64, uint8_t *src, uint32_t y)
+mach64_overlay_uv_line(mach64_t *mach64, uint8_t *src, uint32_t y, uint32_t row_bytes, uint8_t *tmp)
 {
     /* Avoid corrupt UV data on YUV12 packed modes */
-    if (y >= 2)
-        return &mach64->svga.vram[mach64->overlay_base + mach64->svga.overlay.pitch * 2 * (!(y & 1) ? (y + 1) : y)];
+    if (y >= 2) {
+        uint32_t uv_addr = mach64->overlay_base + mach64->svga.overlay.pitch * 2 * (!(y & 1) ? (y + 1) : y);
+
+        return mach64_overlay_line_ptr(mach64, uv_addr, row_bytes, tmp);
+    }
     return src;
 }
 
@@ -1872,12 +1913,16 @@ mach64_overlay_draw(svga_t *svga, int displine)
     int       v_next     = MIN(v_acc + v_inc, v_max << 12);
     int       v_alpha    = vert_blend ? mach64_overlay_alpha(v_acc, v_next) : 0;
     uint32_t  line_bytes = svga->overlay.pitch * (mach64_overlay_planar(mach64) ? 1 : ((mach64->scaler_format == 6) ? 4 : 2));
+    uint32_t  row_bytes  = mach64_overlay_row_bytes(mach64, src_w);
     uint32_t *line       = mach64->overlay_dat;
     uint32_t  blended[2048];
     uint32_t  scaled[2048];
+    uint32_t  src_tmp[1024];
+    uint32_t  uv_tmp[1024];
     uint32_t  pixel = 0;
     uint32_t *p;
-    uint8_t  *src = &svga->vram[svga->overlay.addr];
+    uint32_t  cur_addr = svga->overlay.addr & mach64->vram_mask;
+    uint8_t  *wrap_tmp = mach64_overlay_planar(mach64) ? NULL : (uint8_t *) src_tmp;
     int       y_diff;
     int       video_key_fn    = mach64->overlay_key_cntl & 5;
     int       graphics_key_fn = (mach64->overlay_key_cntl >> 4) & 5;
@@ -1905,11 +1950,16 @@ mach64_overlay_draw(svga_t *svga, int displine)
 
     /* The vertical blend takes the next line with this one. */
     if (mach64->scaler_update) {
+        uint8_t *src = mach64_overlay_line_ptr(mach64, cur_addr, row_bytes, wrap_tmp);
+
         mach64_overlay_decode(mach64, mach64->overlay_dat, src,
-                              mach64_overlay_uv_line(mach64, src, mach64->overlay_cur_y), src_w);
-        if (vert_blend && ((v_acc >> 12) < v_max))
-            mach64_overlay_decode(mach64, mach64->overlay_dat_next, src + line_bytes,
-                                  mach64_overlay_uv_line(mach64, src + line_bytes, mach64->overlay_cur_y + 1), src_w);
+                              mach64_overlay_uv_line(mach64, src, mach64->overlay_cur_y, row_bytes, (uint8_t *) uv_tmp), src_w);
+        if (vert_blend && ((v_acc >> 12) < v_max)) {
+            uint8_t *src_next = mach64_overlay_line_ptr(mach64, cur_addr + line_bytes, row_bytes, wrap_tmp);
+
+            mach64_overlay_decode(mach64, mach64->overlay_dat_next, src_next,
+                                  mach64_overlay_uv_line(mach64, src_next, mach64->overlay_cur_y + 1, row_bytes, (uint8_t *) uv_tmp), src_w);
+        }
     }
     if (v_alpha) {
         for (x = 0; x <= h_max; x++)
@@ -1958,21 +2008,22 @@ mach64_overlay_draw(svga_t *svga, int displine)
                 default:
                     break;
             }
+            uint32_t gfx_addr = (uint32_t) desktop_y * (svga->rowoffset * 8u) + (uint32_t) svga->memaddr_latch * 4u;
             switch (svga->bpp) {
                 case 8:
-                    gfx_src = svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 1 + svga->memaddr_latch * 4];
+                    gfx_src = svga->vram[(gfx_addr + (uint32_t) (desktop_x + x)) & mach64->vram_mask];
                     break;
                 case 15:
                 case 16:
-                    gfx_src = *(uint16_t*)&svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 2 + svga->memaddr_latch * 4];
+                    gfx_src = *(uint16_t *) &svga->vram[(gfx_addr + (uint32_t) (desktop_x + x) * 2u) & mach64->vram_mask];
                     break;
                 case 24:
-                    gfx_src = svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 3 + svga->memaddr_latch * 4]
-                            | (svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 3 + 1 + svga->memaddr_latch * 4] << 8)
-                            | (svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 3 + 2 + svga->memaddr_latch * 4] << 16);
+                    gfx_src = svga->vram[(gfx_addr + (uint32_t) (desktop_x + x) * 3u) & mach64->vram_mask]
+                            | (svga->vram[(gfx_addr + (uint32_t) (desktop_x + x) * 3u + 1u) & mach64->vram_mask] << 8)
+                            | (svga->vram[(gfx_addr + (uint32_t) (desktop_x + x) * 3u + 2u) & mach64->vram_mask] << 16);
                     break;
                 case 32:
-                    gfx_src = *(uint32_t*)&svga->vram[desktop_y * (svga->rowoffset * 8) + (desktop_x + x) * 4 + svga->memaddr_latch * 4];
+                    gfx_src = *(uint32_t *) &svga->vram[(gfx_addr + (uint32_t) (desktop_x + x) * 4u) & mach64->vram_mask];
                     break;
             }
             switch (graphics_key_fn) {
@@ -2056,7 +2107,7 @@ mach64_overlay_draw(svga_t *svga, int displine)
 
     y_diff = (v_next >> 12) - (v_acc >> 12);
 
-    svga->overlay.addr += line_bytes * y_diff;
+    svga->overlay.addr = (svga->overlay.addr + line_bytes * y_diff) & mach64->vram_mask;
 
     mach64->scaler_update = y_diff;
     mach64->overlay_cur_y += y_diff;

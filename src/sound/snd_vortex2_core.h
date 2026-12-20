@@ -74,6 +74,29 @@ extern void v2_run_block(v2_chip_t *c, float *out);
    codec's ADC. */
 extern int v2_capture_active(v2_chip_t *c);
 
+/* Running the sample arithmetic somewhere else (a second chip fed with the
+   same writes, blocks and DMA data):
+   Light mode: the chip does every DMA transfer, position, ramp and
+   register effect at the right time, but skips the arithmetic on samples;
+   its output is silence, and the registers v2_reg_computed() names hold
+   stale values.
+   This only works while a light chip makes the same DMA pulls, in the same
+   order, and the same register effects as a full one: code that a light
+   chip skips must not pull samples, write registers or steer anything the
+   guest can see. Check changes to the core with a VORTEX2_WORKER_CHECK
+   build of 86Box, which compares both kinds of chip during play. */
+extern void v2_set_light(v2_chip_t *c, int light);
+/* Whether a capture stream would record computed audio into guest memory
+   in the next block, which a light chip cannot do. */
+extern int v2_needs_full(v2_chip_t *c);
+/* Registers whose values come from the sample arithmetic. */
+extern int v2_reg_computed(uint32_t addr);
+/* Copies the audio state of src to dst; dst keeps its host, interrupt and
+   timer state, its codec reply word and its light mode. */
+extern void v2_copy_state(v2_chip_t *dst, const v2_chip_t *src);
+/* Value a read of an undecoded address returns (the last one on the bus). */
+extern void v2_set_last_bus(v2_chip_t *c, uint32_t v);
+
 /* Diagnostics: 1 if A3D, wavetable or ADB work happened in the last block. */
 extern uint32_t v2_debug_flags(v2_chip_t *c);
 extern const float *v2_debug_source(v2_chip_t *c, int addr);

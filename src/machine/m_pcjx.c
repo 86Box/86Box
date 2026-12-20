@@ -1361,7 +1361,7 @@ static const device_config_t pcjx_config[] = {
                 }
             },
             {
-                .name = "Japanese (5601JBA/JFC, experimental)",
+                .name = "Japanese (5601JBA/JFC)",
                 .internal_name = "japanese",
                 .bios_type = BIOS_NORMAL,
                 .files_no = 3,

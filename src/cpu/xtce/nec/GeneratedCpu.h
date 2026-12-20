@@ -6,6 +6,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -139,7 +140,17 @@ public:
     static const InstructionInfo opcodeDecodeTable[1024];
     static const Alu xiBanks[][8];
 
+    uint16_t currentFlags() const { return flags_writeback_ ? *flags_writeback_ : r[FLAGS]; }
+
+    void finishFlagsWriteback() {
+        if (flags_writeback_) {
+            r[FLAGS] = *flags_writeback_;
+            flags_writeback_.reset();
+        }
+    }
+
     Model model() const { return model_; }
+    bool isV30() const { return model_ == Model::V30; }
     Alu currentAluOperation() const { return alu_operation_; }
     const char* microcodeDisassembly(uint16_t address) const;
     // Debugger/diagnostic lookup only; execution switches on the full address.
@@ -165,7 +176,7 @@ public:
     uint16_t instructionSegment() const { return instruction_start_cs_; }
     uint16_t nextInstructionPointer() const { return r[IP]; }
     uint64_t instructionCount() const { return instruction_count_; }
-    size_t queueCapacity() const { return model_ == Model::V20 ? 4 : 6; }
+    size_t queueCapacity() const { return isV30() ? 6 : 4; }
     uint8_t queueStatus() const { return queue_status_; }
     const char* executionState() const {
         if (halted_) {
@@ -199,11 +210,11 @@ public:
         mode_flag_writable_ = false;
         r[FLAGS] |= MF;
     }
-    void deferInterrupt() { interrupt_delay_ = 2; }
     void requestInterruptAcknowledge() {
         wordSize = true;
-        const BiuRequest request{0, 0, 2, 0, false, false, true};
-        beginRequest(request);
+        // INTA drives the CS/no-segment encoding (10) on S4:S3.
+        const BiuRequest request{0, 0, 2, CS, false, false, true};
+        beginRequest(request, 2);
     }
 
     template <class Bus>
@@ -224,7 +235,7 @@ public:
         TState t = TState::TIdle;
         uint8_t status = 7, memory = 0, io = 0, segment = 4;
         uint8_t queueByte = 0;
-        bool ready = true;
+        bool ready = true, dataValid = false;
         int microcodePointer = -1;
         bool ale = false, bhe = false, lock = false, qs0 = false, qs1 = false;
 
@@ -365,8 +376,11 @@ public:
                 // Read a segment register
                 return r[operand.index & 3];
             case Operand::Kind::Memory:
-                // Read a memory operand (OPR)
-                return readOpr();
+                {
+                    // A memory operand sees the completed BIU read before F latches it into OPR.
+                    const uint16_t opr = readOpr();
+                    return read_count_ ? read_results_[read_head_] : opr;
+                }
         }
 
         throw std::logic_error("invalid operand");
@@ -416,11 +430,8 @@ public:
 
     // Copy a value to the FLAGS register (with masking for reserved and emulation bits)
     void writeFlags(uint16_t value) {
-        r[FLAGS] = (value & (ALU_FLAGS | CONTROL_FLAGS)) | FIXED_FLAGS | (mode_flag_writable_ ? (value & MF) : MF);
-        // POPF with IF set inhibits interrupts through the next instruction.
-        if (instruction_native_ && !extended_opcode_ && opcode == 0x9d && (value & IF)) {
-            deferInterrupt();
-        }
+        flags_writeback_ =
+            (value & (ALU_FLAGS | CONTROL_FLAGS)) | FIXED_FLAGS | (mode_flag_writable_ ? (value & MF) : MF);
     }
 
     // Return the step size for the direction flag (DF) in the FLAGS register
@@ -435,7 +446,6 @@ public:
 
         prefetch_head_ = prefetch_count_ = 0;
         pending_prefetch_bytes_ = prefetch_publish_delay_ = 0;
-        fetch_blocked_ = fetch_restart_pending_ = false;
         pfp_ = r[IP];
 
         for (size_t n = 0; n < count; ++n) {
@@ -467,7 +477,7 @@ public:
         }
         const auto status = queue_status_;
         const auto byte = queue_byte_;
-        const auto value = readQueue();
+        const auto value = readQueue(false, true);
         next_queue_status_ = queue_status_;
         next_queue_byte_ = queue_byte_;
         queue_status_ = status;
@@ -480,7 +490,7 @@ public:
     uint8_t queueByte(size_t index) const { return prefetch_queue_[(prefetch_head_ + index) % prefetch_queue_.size()]; }
 
     // Read a byte from the prefetch queue, consuming it.
-    uint8_t readQueue(bool first = false) {
+    uint8_t readQueue(bool first = false, bool delayed_status = false) {
         if (!prefetch_count_) {
             throw std::logic_error("queue underflow");
         }
@@ -495,12 +505,20 @@ public:
         prefetch_head_ = (prefetch_head_ + 1) % prefetch_queue_.size();
         --prefetch_count_;
 
-        if (fetch_blocked_) {
-            fetch_blocked_ = false;
-            // A fetch already in flight reserves its queue slot. If that made
-            // the queue full, restart arbitration after that fetch completes.
-            fetch_restart_pending_ = t_state_ != TState::TIdle && bus_prefetch_;
-            prefetch_start_delay_ = prefetch_publish_delay_ ? prefetch_publish_delay_ + 1 : 2;
+        // Count bytes already in the queue, those crossing from the BIU, and
+        // the fetch in flight. Restart only on the read that frees a transfer.
+        const unsigned reserved =
+            t_state_ != TState::TIdle && bus_prefetch_ && bus_generation_ == fetch_generation_ ? bus_bytes_ : 0;
+        if (prefetch_count_ + pending_prefetch_bytes_ + reserved == prefetchLimit(pfp_ + reserved)) {
+            // QS through T3 permits a back-to-back fetch. A microcode read
+            // during T3 appears at T4, so it must wait for publication too.
+            // The BIU has already advanced to the next T-state here.
+            const bool qs_at_t4 = delayed_status && reserved && t_state_ == TState::T4;
+            const unsigned publish_delay = qs_at_t4 ? 1 + PREFETCH_PUBLISH_CLOCKS : prefetch_publish_delay_;
+            const unsigned qs_delay = delayed_status ? 1 : 0;
+            // Arbitration samples the delay before decrementing it.
+            const unsigned refill_delay = std::max(qs_delay, publish_delay) + 1;
+            prefetch_start_delay_ = std::max(prefetch_start_delay_, refill_delay);
         }
 
         // Advance PC as the EU consumes an instruction byte.
@@ -550,21 +568,37 @@ public:
     // Execute SUSP to suspend prefetching.
     // The BIU sees SUSP after two clocks; its acknowledgement reaches
     // the EU one clock later. An already selected fetch can still start.
-    void suspendPrefetch() { suspend_delay_ = 3; }
+    void suspendPrefetch() {
+        halt_bus_earliest_.reset();
+        if (flush_wait_ != FlushWait::None && flush_overlaps_interrupt_) {
+            // The entry microcode's SUSP follows the branch's pending FLUSH.
+            suspend_after_flush_ = true;
+        }
+        else {
+            suspend_delay_ = 3;
+        }
+    }
+
+    void sampleFlushInterrupt(bool end) {
+        // An E-marked control transfer can select an interrupt while FLUSH waits
+        // for the old fetch. An outstanding operand or vector read still owns the bus.
+        if (end && !request_pending_ && !vector_access_) {
+            sampleBoundary(false);
+        }
+    }
 
     // Return if the prefetch queue is ready to be flushed, optionally waiting
     // for the BIU to acknowledge.
-    bool prefetchFlushReady(bool wait_for_biu = true) {
-        // A continuing, non-F word posts FLUSH while the EU proceeds to MW.
-        // A FLUSH with no preceding SUSP also posts its own suspend request.
-        if (!wait_for_biu && !flush_pending_) {
-            return true;
-        }
-        if (!flush_pending_ && !suspend_delay_ && !prefetch_suspended_) {
-            return true;
-        }
-        if (!flush_pending_ && !suspend_delay_ && !(t_state_ != TState::TIdle && bus_prefetch_)) {
-            return true;
+    bool prefetchFlushReady(bool end, bool operand_sync) {
+        sampleFlushInterrupt(end);
+        if (flush_wait_ == FlushWait::None) {
+            // A non-F word can post FLUSH and continue to MW or interrupt entry.
+            if (!operand_sync && (!end || boundaryHasInterrupt())) {
+                return true;
+            }
+            if (!suspend_delay_ && (!prefetch_suspended_ || t_state_ == TState::TIdle || !bus_prefetch_)) {
+                return true;
+            }
         }
         micro_state_ = MicroState::WaitingForPrefetch;
         return false;
@@ -572,17 +606,37 @@ public:
 
     // Flush the prefetch queue.
     void flushPrefetch(bool from_operand = false, bool from_alu = false, bool end_asserted = true) {
-        if ((!end_asserted && !from_operand) || (!suspend_delay_ && !prefetch_suspended_)) {
-            // Preserve the requested IP while later words use PC. Suspension
-            // can still admit the last already selected old-stream prefetch.
-            flush_pending_ = true;
-            flush_delay_ = end_asserted ? 2 : 3;
+        const bool needs_suspend = !suspend_delay_ && !prefetch_suspended_;
+        const bool posted = !end_asserted && !from_operand;
+        // An idle BIU can redirect before INTA. When draining an old fetch,
+        // interrupt entry can post INTA while FLUSH is still pending.
+        const bool fetching = t_state_ != TState::TIdle && bus_prefetch_;
+        const bool overlap_interrupt = end_asserted && !from_operand && boundaryHasInterrupt() &&
+            (!needs_suspend || fetching || boundary_interrupt_ != InterruptEntry::Intr);
+        const bool wait_for_suspend = !needs_suspend && overlap_interrupt && (suspend_delay_ || fetching);
+        if (needs_suspend || posted || wait_for_suspend) {
+            if (needs_suspend) {
+                suspendPrefetch();
+            }
+            // Preserve the target while the BIU drains the old fetch. An interrupt
+            // already selected at E can enter microcode during this interval.
+            flush_overlaps_interrupt_ = overlap_interrupt;
+            if (wait_for_suspend) {
+                flush_wait_ = FlushWait::Suspend;
+                flush_delay_ = suspend_delay_;
+            }
+            else {
+                // An idle BIU can acknowledge a posted FLUSH on the next clock,
+                // while the target fetch still waits for arbitration.
+                flush_wait_ = posted && bus_idle_clocks_ ? FlushWait::PostedIdle : FlushWait::Arbitration;
+                flush_delay_ = end_asserted ? 2 : 3;
+                if (end_asserted && from_alu) {
+                    --flush_delay_;
+                }
+            }
             flush_ip_ = r[IP];
             flush_from_operand_ = from_operand;
             flush_from_alu_ = from_alu;
-            if (!suspend_delay_ && !prefetch_suspended_) {
-                suspendPrefetch();
-            }
             return;
         }
         completePrefetchFlush(r[IP], from_operand, from_alu);
@@ -597,7 +651,6 @@ public:
         cs_transfer_pending_ = false;
         prefetch_head_ = prefetch_count_ = 0;
         pending_prefetch_bytes_ = prefetch_publish_delay_ = 0;
-        fetch_blocked_ = fetch_restart_pending_ = false;
         pfp_ = target;
         ++fetch_generation_;
         prefetch_suspended_ = false;
@@ -656,8 +709,8 @@ public:
 
     bool decrementLoopCounter() { return --r[LC] != 0; }
 
-    bool interruptPending() const {
-        return !interrupt_delay_ && (nmi_pending_ || (intr_line_ && (r[FLAGS] & IF)));
+    bool interruptPending(bool trap = false) const {
+        return !segment_shadow_ && (trap || nmi_sampled_ || (intr_line_ && (r[FLAGS] & IF)));
     }
 
     bool repeatCondition(bool interrupt_pending) {
@@ -669,20 +722,19 @@ public:
             return bool(r[FLAGS] & ZF) == bool(opcode & 1);
         }
 
-        bool repeat = true;
+        return !interrupt_pending && repeatFlagsMatch();
+    }
+
+    bool repeatFlagsMatch() const {
         if ((opcode & 0xfe) == 0xa6 || (opcode & 0xfe) == 0xae) {
             if (repeat_prefix_ == 0x64 || repeat_prefix_ == 0x65) {
-                repeat = bool(r[FLAGS] & CF) == (repeat_prefix_ == 0x65);
+                return bool(r[FLAGS] & CF) == (repeat_prefix_ == 0x65);
             }
-            else {
-                repeat = bool(r[FLAGS] & ZF) == (repeat_prefix_ == 0xf3);
-            }
+
+            return bool(r[FLAGS] & ZF) == (repeat_prefix_ == 0xf3);
         }
 
-        // A finished repeat is not interrupted: the instruction must not be
-        // restarted, or it would run one more iteration after the IRET.
-        repeat_finished_ = !repeat;
-        return repeat && !interrupt_pending;
+        return true;
     }
 
     template <bool alu_repeat, bool writeFlags = false>
@@ -1017,25 +1069,31 @@ private:
     // Tick the cpu, advancing its internal state and handling bus interactions.
     template <bool Capture, class Bus>
     void clockImpl(Bus& bus) {
+        // Decode samples IF and TF on the edge that commits the preceding FLAGS write.
+        decode_flags_ = r[FLAGS];
+        finishFlagsWriteback();
         bus.tick();
-        bus.setLock(locked_ || interrupt_lock_);
-        bus.setPassiveOrHalt(t_state_ == TState::TIdle || halted_);
-        const bool intr = bus.interruptPending();
-        intr_line_ = intr;
-        if (!single_instruction_ && !instructionStarted) {
-            if (!interrupt_delay_) {
-                if (nmi_pending_) {
-                    nmi_pending_ = false;
-                    beginInterrupt(0x7002);
-                }
-                else if (intr && (r[FLAGS] & IF)) {
-                    beginInterrupt(0x7020);
-                }
-                else if (trap_pending_) {
-                    beginInterrupt(0x7000);
+        // Prefix decode reaches LOCK on the next clock. The pin stays asserted
+        // across retirement until the next first-byte read or interrupt boundary.
+        prefix_lock_held_ =
+            (prefix_lock_held_ || (locked_ && loader_ == Loader::PrefixDelay)) && !boundaryHasInterrupt();
+        bus.setPassiveOrHalt(t_state_ == TState::TIdle);
+        intr_line_ = bus.interruptPending();
+        bool defer_entry_microcode = false;
+        if (halt_fetch_clocks_ && !--halt_fetch_clocks_) {
+            prefetch_suspended_ = true;
+        }
+        if (!single_instruction_ && !instructionStarted && (!halted_ || haltWakeReady())) {
+            if (!segment_shadow_) {
+                const auto entry = boundaryInterrupt(trap_pending_);
+                if (entry != InterruptEntry::None) {
+                    // An interrupt first selected on the retiring clock still needs
+                    // its decode clock before the first entry microinstruction.
+                    defer_entry_microcode = !boundary_interrupt_ || clocks - boundary_sample_clock_ == 1;
+                    beginInterrupt(entry);
                 }
             }
-            if (halted_ && intr) {
+            if (halted_ && halt_refill_delay_) {
                 // NEC standby can also be left by a masked INT without
                 // acknowledging it; resume the instruction after HLT.
                 halted_ = prefetch_suspended_ = false;
@@ -1059,7 +1117,6 @@ private:
 
         if (Capture) {
             pins = Cycle{};
-            pins.lock = locked_ || interrupt_lock_;
             pins.bhe = bhe_pin_;
         }
         tickBiu<Capture>(bus);
@@ -1068,24 +1125,44 @@ private:
             latchOprFromRead();
         }
 
-        if (flush_pending_) {
+        const bool acknowledging = request_pending_ && active_request_.inta;
+        if (flush_wait_ != FlushWait::None) {
+            sampleFlushInterrupt(endRequested);
             if (flush_delay_) {
                 --flush_delay_;
             }
-            // Finish the old fetch through T4. If MW has missed the adjacent
-            // transfer boundary, retain its two-clock arbitration interval.
-            if (!flush_delay_ && !(t_state_ != TState::TIdle && bus_prefetch_) &&
-                !(request_pending_ && bus_idle_clocks_ == 1)) {
-                flush_pending_ = false;
+            // INTA overlapping the old fetch holds FLUSH through both idle clocks
+            // after T4. MW only needs the wait if it missed the adjacent transfer.
+            const bool arbitrate = flush_wait_ != FlushWait::Suspend;
+            const bool idle_reset = flush_wait_ == FlushWait::PostedIdle && bus_idle_clocks_;
+            const bool wait_for_bus = acknowledging ? bus_idle_clocks_ < 2
+                                                    : arbitrate && request_pending_ && bus_idle_clocks_ == 1;
+            if ((!flush_delay_ || idle_reset) && !(t_state_ != TState::TIdle && bus_prefetch_) && !wait_for_bus) {
+                flush_wait_ = FlushWait::None;
                 completePrefetchFlush(flush_ip_, flush_from_operand_, flush_from_alu_);
+                if (arbitrate) {
+                    // Keep the remaining arbitration clocks after an early queue reset.
+                    // A SIGMA target also needs at least one clock before fetch.
+                    prefetch_start_delay_ =
+                        std::max<unsigned>({prefetch_start_delay_, flush_delay_, flush_from_alu_ ? 1u : 0u});
+                }
             }
         }
+        // If INTA won arbitration, its SUSP follows the acknowledge transfer.
+        // One redirected fetch can start as the BIU accepts the suspension.
+        if (suspend_after_flush_ && flush_wait_ == FlushWait::None && !acknowledging) {
+            suspendPrefetch();
+            suspend_after_flush_ = false;
+        }
 
-        if (!instructionDone && !halted_ && !executionStopped()) {
+        if (!instructionDone && !halted_ && !executionStopped() && !defer_entry_microcode) {
             tickEu<Capture>();
         }
 
+        const bool lock = prefix_lock_held_ || interrupt_lock_;
+        bus.setLock(lock);
         if (Capture) {
+            pins.lock = lock;
             pins.multiplexed = multiplexed_;
             pins.qs0 = (queue_status_ & 1) != 0;
             pins.qs1 = (queue_status_ & 2) != 0;
@@ -1095,16 +1172,41 @@ private:
         if (!request_pending_) {
             request_write_accepted_ = false;
         }
+        // Overlapped decode sees last clock's NMI latch and current INTR.
+        // At retirement those samples are one clock older. REP and WAIT poll during execution.
+        nmi_at_retirement_ = nmi_sampled_;
+        nmi_sampled_ = nmi_pending_;
+        intr_sampled_ = intr_line_;
         ++clocks;
     }
 
     Model model_;
     bool single_instruction_ = false, halted_ = false, mode_flag_writable_ = false;
+    std::optional<uint64_t> halt_bus_earliest_, halt_wake_clock_;
+    TState halt_phase_ = TState::TIdle;
+    unsigned halt_fetch_clocks_ = 0, halt_refill_delay_ = 0;
     uint64_t instruction_count_ = 0;
     uint16_t instruction_start_ip_ = 0, instruction_start_cs_ = 0xffff;
-    unsigned interrupt_delay_ = 0;
+    bool segment_shadow_ = false;
     bool interrupt_entry_ = false, instruction_native_ = true;
-    bool intr_line_ = false, nmi_line_ = false, nmi_pending_ = false, trap_pending_ = false, instruction_trap_ = false;
+    bool intr_line_ = false, nmi_line_ = false, nmi_pending_ = false, nmi_sampled_ = false;
+    bool nmi_at_retirement_ = false, intr_sampled_ = false;
+    std::optional<uint16_t> flags_writeback_;
+    uint16_t decode_flags_ = 0;
+    bool boundary_tf_ = false;
+    bool boundary_irq_enabled_ = true;
+    bool trap_pending_ = false, instruction_trap_ = false;
+
+    enum class InterruptEntry : uint16_t
+    {
+        None = 0,
+        Trap = 0x7000,
+        Nmi = 0x7002,
+        Intr = 0x7020
+    };
+    // An empty latch means decode has yet to arbitrate. None commits to the next opcode.
+    std::optional<InterruptEntry> boundary_interrupt_;
+    uint64_t boundary_sample_clock_ = 0;
 
     enum class Loader
     {
@@ -1142,11 +1244,10 @@ private:
     bool micro_branch_delay_ = false;
     bool operand_busy_at_e_ = false;
     bool alu_repeat_delay_ = false;
-    bool repeat_finished_ = false;
     unsigned waiting_queue_bytes_ = 0;
     const InstructionInfo* decode_info_ = nullptr;
     bool extended_opcode_ = false, prefetch_suspended_ = false, locked_ = false;
-    bool interrupt_lock_ = false;
+    bool prefix_lock_held_ = false, interrupt_lock_ = false;
     bool opr_valid_ = false, write_data_ready_ = false;
     bool opr_latch_pending_ = false;
     uint16_t write_data_ = 0;
@@ -1185,10 +1286,10 @@ private:
     uint16_t displacement_ = 0, effective_address_ = 0, pfp_ = 0;
     unsigned prefetch_start_delay_ = 0, fetch_generation_ = 0, bus_generation_ = 0;
     unsigned suspend_delay_ = 0;
-    bool fetch_blocked_ = false;
-    bool fetch_restart_pending_ = false;
     bool write_waited_ = false;
+    bool write_lookahead_ = false;
     bool group_decode_delay_ = false;
+    static constexpr unsigned PREFETCH_PUBLISH_CLOCKS = 2;
     uint16_t pending_prefetch_data_ = 0;
     uint8_t pending_prefetch_bytes_ = 0, prefetch_publish_delay_ = 0;
     uint16_t next_micro_address_ = 0, last_micro_address_ = 0xffff;
@@ -1221,7 +1322,15 @@ private:
     uint64_t pc_read_clock_ = uint64_t(-3);
     bool cs_transfer_pending_ = false;
     // Flushing stuff
-    bool flush_pending_ = false;
+    enum class FlushWait
+    {
+        None,
+        Arbitration,
+        PostedIdle,
+        Suspend
+    };
+    FlushWait flush_wait_ = FlushWait::None;
+    bool flush_overlaps_interrupt_ = false, suspend_after_flush_ = false;
     bool flush_from_operand_ = false;
     bool flush_from_alu_ = false;
     uint8_t flush_delay_ = 0;
@@ -1269,9 +1378,9 @@ private:
             return;
         }
         // POP segment and both directions of MOV segment inhibit interrupts
-        // through the following instruction, regardless of which segment.
+        // until the next instruction starts, regardless of which segment.
         if (decode_info_->isGroup(InstructionGroup::SegmentTransfer)) {
-            deferInterrupt();
+            segment_shadow_ = true;
         }
         op1 = regOperand(decode_info_->accumulator ? 0 : opcode & 7);
         op2 = {Operand::Kind::Segment, uint8_t((opcode >> 3) & 3)};
@@ -1404,6 +1513,10 @@ private:
         }
     }
 
+    // A group operation may decode on the final EU word of SAHF. Apply it
+    // to the forwarded FLAGS value before that word reaches the register.
+    uint16_t& forwardedFlags() { return flags_writeback_ ? *flags_writeback_ : r[FLAGS]; }
+
     // Handle non-microcoded instructions implemented in miscellaneous logic.
     bool miscellaneous() {
         switch (decode_info_->groupOperation) {
@@ -1414,23 +1527,22 @@ private:
                 extended_opcode_ = true;
                 break;
             case 2: // STD
-                r[FLAGS] |= DF;
+                forwardedFlags() |= DF;
                 return false;
             case 3: // CLD
-                r[FLAGS] &= ~DF;
+                forwardedFlags() &= ~DF;
                 return false;
             case 4: // STI / EI (8080)
-                r[FLAGS] |= IF;
-                interrupt_delay_ = 2;
+                flags_writeback_ = forwardedFlags() | IF;
                 return false;
             case 5: // CLI / DI (8080)
-                r[FLAGS] &= ~IF;
+                forwardedFlags() &= ~IF;
                 return false;
             case 6: // STC
-                r[FLAGS] |= CF;
+                forwardedFlags() |= CF;
                 return false;
             case 7: // CLC
-                r[FLAGS] &= ~CF;
+                forwardedFlags() &= ~CF;
                 return false;
             case 8: // REPC
             case 9: // REPNC
@@ -1439,12 +1551,10 @@ private:
                 repeat_prefix_ = opcode;
                 break;
             case 10: // CMC
-                r[FLAGS] ^= CF;
+                forwardedFlags() ^= CF;
                 return false;
             case 11: // HLT
-                halted_ = true;
-                prefetch_suspended_ = true;
-                retireInstruction();
+                enterHalt();
                 return false;
             case 14: // LOCK (F1 alias)
             case 15: // LOCK
@@ -1459,6 +1569,66 @@ private:
         return true;
     }
 
+    void enterHalt() {
+        halted_ = true;
+        if (!instruction_trap_) {
+            halt_bus_earliest_ = clocks + 2;
+        }
+        // A selected fetch can still start during the next two clocks. If a
+        // fetch is being published, only its back-to-back successor can start.
+        const bool publishing = pending_prefetch_bytes_ && t_state_ == TState::TIdle;
+        const bool back_to_back = bus_idle_clocks_ == 0 && prefetch_start_delay_ == 0;
+        halt_fetch_clocks_ = publishing && !back_to_back ? 1 : 3;
+        halt_refill_delay_ = 0;
+        halt_wake_clock_.reset();
+        retireInstruction();
+        sampleHaltWake(nmi_sampled_);
+    }
+
+    void sampleHaltWake(bool nmi_at_decode) {
+        if (intr_line_ && !halt_refill_delay_) {
+            // INTR restarts BIU arbitration even with IF clear or NMI pending.
+            // A wake sampled during the data phase or transfer handoff delays
+            // the next fetch relative to a wake sampled on an idle bus.
+            if (t_state_ == TState::T3 || t_state_ == TState::TWait) {
+                halt_refill_delay_ = 3;
+            }
+            else if (t_state_ == TState::T4 || (t_state_ == TState::TIdle && bus_idle_clocks_ == 0)) {
+                halt_refill_delay_ = 2;
+            }
+            else {
+                halt_refill_delay_ = 1;
+            }
+        }
+        if (halt_refill_delay_ || trap_pending_ || nmi_pending_) {
+            // A new NMI edge alone takes an extra clock to leave standby.
+            const auto wake = clocks + (halt_refill_delay_ || trap_pending_ || nmi_at_decode ? 2 : 3);
+            if (!halt_wake_clock_ || wake < *halt_wake_clock_) {
+                halt_wake_clock_ = wake;
+            }
+        }
+    }
+
+    bool haltWakeReady() {
+        // TF already scheduled a wake at decode. A later INTR must not
+        // restart prefetch during those two clocks.
+        if (!trap_pending_) {
+            sampleHaltWake(false);
+        }
+        if (!halt_wake_clock_ || clocks < *halt_wake_clock_) {
+            return false;
+        }
+        if (halt_refill_delay_) {
+            halt_bus_earliest_.reset();
+            halt_fetch_clocks_ = 0;
+            if (prefetch_suspended_) {
+                prefetch_suspended_ = false;
+                prefetch_start_delay_ = std::max(prefetch_start_delay_, halt_refill_delay_);
+            }
+        }
+        return true;
+    }
+
     // Reset state for the next instruction, leaving the registers and flags intact.
     void clearInstructionState() {
         eu_suspended_ = false;
@@ -1468,7 +1638,6 @@ private:
         decode_info_ = nullptr;
         extended_opcode_ = locked_ = vector_access_ = false;
         repeat_prefix_ = prefixCount = 0;
-        repeat_finished_ = false;
         segment_override_ = 0xff;
         default_segment_ = DS;
         endRequested = instructionStarted = false;
@@ -1489,10 +1658,10 @@ private:
     void retireInstruction() {
         if (!interrupt_entry_) {
             ++instruction_count_;
-            trap_pending_ = instruction_trap_;
         }
-        if (interrupt_delay_) {
-            --interrupt_delay_;
+        trap_pending_ = instruction_trap_;
+        if (segment_shadow_) {
+            boundary_interrupt_.reset();
         }
         if (single_instruction_) {
             instructionDone = true;
@@ -1501,25 +1670,75 @@ private:
         clearInstructionState();
     }
 
-    // Begin handling an interrupt with the specified entry point.
-    void beginInterrupt(uint16_t entry) {
-        // The selected model's INTA words feed the shared interrupt microcode.
+    bool boundaryHasInterrupt() const {
+        return boundary_interrupt_.value_or(InterruptEntry::None) != InterruptEntry::None;
+    }
+
+    void latchBoundary(InterruptEntry entry) {
+        boundary_interrupt_ = entry;
+        boundary_tf_ = (decode_flags_ & TF) != 0;
+        boundary_sample_clock_ = clocks;
+    }
+
+    // An event can win while the loader waits. Decode can commit to an ordinary
+    // instruction only when its first byte is available.
+    void sampleBoundary(bool opcodeReady) {
+        if (boundary_interrupt_ || segment_shadow_ || single_instruction_) {
+            return;
+        }
+        const auto entry = selectInterrupt(nmi_sampled_, intr_line_, instruction_trap_);
+        if (entry != InterruptEntry::None || opcodeReady) {
+            latchBoundary(entry);
+        }
+    }
+
+    bool decodeTrap() const { return nativeMode() && (boundary_interrupt_ ? boundary_tf_ : (decode_flags_ & TF) != 0); }
+
+    InterruptEntry selectInterrupt(bool nmi, bool intr, bool trap) const {
+        if (nmi) {
+            return InterruptEntry::Nmi;
+        }
+        if (intr && boundary_irq_enabled_ && (decode_flags_ & IF)) {
+            return InterruptEntry::Intr;
+        }
+        return trap ? InterruptEntry::Trap : InterruptEntry::None;
+    }
+
+    InterruptEntry boundaryInterrupt(bool trap) const {
+        // Only standby samples live pins. A trapping HLT uses the normal
+        // instruction boundary, including its earlier NMI sample.
+        if (halted_ && !trap) {
+            return selectInterrupt(nmi_pending_, intr_line_, false);
+        }
+        return boundary_interrupt_ ? *boundary_interrupt_ : selectInterrupt(nmi_at_retirement_, intr_sampled_, trap);
+    }
+
+    // The entry microcode issues SUSP, allowing an already selected fetch to start.
+    void beginInterrupt(InterruptEntry entry) {
+        prefix_lock_held_ = false;
         clearInstructionState();
         instruction_start_ip_ = r[IP];
         instruction_start_cs_ = r[CS];
         instructionStarted = interrupt_entry_ = true;
+        boundary_irq_enabled_ = true;
         instruction_native_ = true;
-        instruction_trap_ = trap_pending_ = false;
+        // Sample TF before entry clears it so INT1 can precede the first handler opcode.
+        instruction_trap_ = entry != InterruptEntry::Trap && decodeTrap();
+        trap_pending_ = false;
+        boundary_interrupt_.reset();
+        if (entry == InterruptEntry::Nmi) {
+            nmi_pending_ = false;
+            nmi_sampled_ = nmi_at_retirement_ = false;
+        }
         instructionDone = halted_ = false;
-        prefetch_suspended_ = true;
         wordSize = true;
-        microAddress = entry;
+        microAddress = static_cast<uint16_t>(entry);
         loader_ = Loader::Execute;
     }
 
     // Request retirement of the current instruction if the EU is able to do so.
     void finishInstruction() {
-        if (request_pending_ || flush_pending_) {
+        if (request_pending_ || (flush_wait_ != FlushWait::None && !flush_overlaps_interrupt_)) {
             eu_suspended_ = true;
             return;
         }
@@ -1559,6 +1778,12 @@ private:
         if (eu_suspended_) {
             return;
         }
+        // The EU can post the next operand request early. It proceeds
+        // at T2 of the active request's final bus cycle, including split words.
+        if (request_queued_ &&
+            (bus_prefetch_ || t_state_ < TState::T3 || request_bytes_completed_ + bus_bytes_ < active_request_.bytes)) {
+            return;
+        }
         if (alu_repeat_delay_) {
             alu_repeat_delay_ = false;
             return;
@@ -1587,11 +1812,15 @@ private:
                     if (executionStopped()) {
                         return;
                     }
+                    prefix_lock_held_ = false;
                     instruction_start_ip_ = r[IP];
                     instruction_start_cs_ = r[CS];
                     instructionStarted = true;
+                    segment_shadow_ = false;
+                    boundary_irq_enabled_ = true;
                     instruction_native_ = nativeMode();
-                    instruction_trap_ = instruction_native_ && (r[FLAGS] & TF) != 0;
+                    instruction_trap_ = decodeTrap();
+                    boundary_interrupt_.reset();
                     interrupt_entry_ = false;
                 }
                 opcode = readQueue(!extended_opcode_);
@@ -1600,11 +1829,11 @@ private:
                                                   (instruction_native_ ? 0 : 512)];
 
                 if (decode_info_->miscellaneous) {
-                    if (!miscellaneous()) {
-                        loader_ = Loader::Finish;
-                    }
-                    else {
+                    if (miscellaneous()) {
                         loader_ = Loader::PrefixDelay;
+                    }
+                    else if (!halted_) {
+                        loader_ = Loader::Finish;
                     }
                 }
                 else if (decode_info_->modrm) {
@@ -1664,6 +1893,7 @@ private:
 
             case Loader::Displacement:
                 if (!prefetch_count_) {
+                    displacement_stalled_ = true;
                     eu_suspended_ = true;
                     return;
                 }
@@ -1675,19 +1905,15 @@ private:
                         displacement_ = extendByte(displacement_);
                     }
 
-                    // The high-byte addition, or resuming a stalled byte load,
-                    // occupies one more address-adder clock.
-                    ea_delay_ = displacement_bytes_ == 2 || displacement_stalled_ ? 3 : 2;
-                    if (!decode_info_->readEa && !decode_info_->writeEa) {
-                        ea_delay_ -= 2;
-                    }
-                    if (ea_delay_) {
+                    if (decode_info_->readEa || decode_info_->writeEa) {
+                        // A queue stall costs one extra address-adder clock.
+                        ea_delay_ = displacement_stalled_ ? 3 : 2;
                         loader_ = Loader::EaDelay;
                     }
                     else {
+                        // With no initial operand transfer, the first microinstruction
+                        // can execute as the EU consumes the final displacement byte.
                         prepareEa();
-                        // A prefetched byte displacement can feed the first
-                        // microinstruction in the same clock.
                         break;
                     }
                 }
@@ -1713,6 +1939,11 @@ private:
                 return;
 
             case Loader::Finish:
+                if (decode_info_ && decode_info_->miscellaneous && !halted_) {
+                    // A queue stall can stretch this boundary across FLAGS writeback.
+                    boundary_irq_enabled_ = (decode_flags_ & IF) != 0;
+                    sampleBoundary(prefetch_count_ != 0);
+                }
                 finishInstruction();
                 return;
 
@@ -1723,6 +1954,7 @@ private:
                 }
                 // Consume the boundary indication without executing the next
                 // instruction or advancing the architectural IP past its opcode.
+                prefix_lock_held_ = false;
                 readQueue(true);
                 --r[IP];
                 retireInstruction();
@@ -1750,19 +1982,30 @@ private:
             return;
         }
 
+        // An F wait on a write can expose the next sequential microinstruction
+        // to the BIU. A CALL uses that overlap to select its target instead.
+        write_lookahead_ = write_waited_ && next_micro_address_ == microAddress + 1;
         ++microSteps;
         microAddress = next_micro_address_ & 0x7fff;
 
         if (!retiring && endRequested) {
-            // E starts decode only if the operand bus was already free. A
-            // final write's T4 cannot retroactively open that overlap window.
-            operand_busy_at_e_ = request_pending_ || request_write_accepted_;
+            // A V20 write completing on E still blocks overlapped decode for
+            // this clock (visible in the V20 REPC INSB captures).
+            operand_busy_at_e_ = request_pending_ || (!isV30() && request_write_accepted_);
+            if (!operand_busy_at_e_ && flush_wait_ == FlushWait::None) {
+                sampleBoundary(prefetch_count_ != 0);
+            }
         }
 
         if (retiring) {
             const bool overlap_decode = !operand_busy_at_e_ && !request_pending_ && !request_write_accepted_ &&
                 !queue_status_ && !next_queue_status_;
 
+            // The opcode can become available between E and the final microinstruction.
+            if (overlap_decode && prefetch_count_ && flush_wait_ == FlushWait::None && !boundary_interrupt_ &&
+                !single_instruction_ && !segment_shadow_) {
+                latchBoundary(boundaryInterrupt(instruction_trap_));
+            }
             loader_ = Loader::Finish;
             // When the final word coincides with write completion, retire the
             // instruction on the following clock. A pre-existing Finish wait
@@ -1772,10 +2015,8 @@ private:
             }
             // E starts the following instruction's decode while the final
             // microinstruction completes. A pending write cannot overlap it.
-            const bool interrupt_boundary = !single_instruction_ && !interrupt_delay_ &&
-                (nmi_pending_ || trap_pending_ || (intr_line_ && (r[FLAGS] & IF)));
-
-            if (overlap_decode && !interrupt_boundary) {
+            if (overlap_decode &&
+                (single_instruction_ || segment_shadow_ || boundaryInterrupt(trap_pending_) == InterruptEntry::None)) {
                 tickEu<Capture>();
             }
         }
@@ -1820,18 +2061,18 @@ private:
             return;
         }
 
-        beginRequest(request);
-
-        // A request crosses the EU/BIU pipeline before it can win arbitration.
-        // The first clock can still trigger a prefetch already selected by BIU.
-        request_delay_ = delay;
-        request_reserve_delay_ = request_delay_ ? request_delay_ - 1 : 0;
+        beginRequest(request, delay);
     }
 
     // Begin a bus request
-    void beginRequest(const BiuRequest& request) {
+    void beginRequest(const BiuRequest& request, unsigned delay) {
         active_request_ = request;
-        request_delay_ = request_reserve_delay_ = 0;
+        // Normally an already selected fetch can start during dispatch.
+        // A sequential MW visible at the preceding write's T3 reserves
+        // that slot immediately, without shortening address setup.
+        const bool reserve_early = request.write && request_write_accepted_ && write_lookahead_;
+        request_delay_ = delay;
+        request_reserve_delay_ = delay && !reserve_early ? delay - 1 : delay;
         request_write_accepted_ = false;
         request_bytes_completed_ = 0;
         request_read_data_ = 0;
@@ -1888,10 +2129,6 @@ private:
         if (prefetch_start_delay_) {
             --prefetch_start_delay_;
         }
-        const unsigned fetch_reserved = t_state_ >= TState::T3 && bus_prefetch_ ? bus_bytes_ : 0;
-        if (fetch_ready && prefetch_count_ + pending_prefetch_bytes_ + fetch_reserved == queueCapacity()) {
-            fetch_blocked_ = true;
-        }
         if (request_queued_ && queued_request_delay_) {
             --queued_request_delay_;
         }
@@ -1903,13 +2140,15 @@ private:
         if (t_state_ == TState::TIdle) {
             startBusCycle(fetch_ready, request_delay);
             if (t_state_ == TState::TIdle) {
+                tickHaltBus<Capture>(bus);
                 // A missed back-to-back transfer requires two idle clocks.
                 if (bus_idle_clocks_ < 2) {
                     ++bus_idle_clocks_;
                 }
                 return;
             }
-            bhe_pin_ = model_ == Model::V30 && bus_bytes_ == 1 && !(bus_address_ & 1);
+            halt_phase_ = TState::TIdle;
+            bhe_pin_ = isV30() && bus_bytes_ == 1 && !(bus_address_ & 1);
         }
         bus_idle_clocks_ = 0;
 
@@ -1932,16 +2171,13 @@ private:
                     // BUSLOCK spans T2 of the first INTA through T2 of the second.
                     // Count physical cycles: V20 splits one request; V30 issues two.
                     interrupt_lock_ = !interrupt_lock_;
-                    bus.setLock(locked_ || interrupt_lock_);
-                    if (Capture) {
-                        pins.lock = locked_ || interrupt_lock_;
-                    }
                 }
-                multiplexed_ =
-                    (bus_address_ & 0xffff) | (uint32_t(segmentStatus[bus_segment_]) << 16) | (r[FLAGS] & IF ? 0x40000 : 0);
+                multiplexed_ = (bus_address_ & 0xffff) | (uint32_t(segmentStatus[bus_segment_]) << 16) |
+                    (r[FLAGS] & IF ? 0x40000 : 0);
 
                 if (bus_write_) {
-                    driveDataPins(uint16_t((write_data_ready_ ? write_data_ : r[OPR]) >> (request_bytes_completed_ * 8)));
+                    driveDataPins(
+                        uint16_t((write_data_ready_ ? write_data_ : r[OPR]) >> (request_bytes_completed_ * 8)));
                     if (write_data_ready_) {
                         bus.driveWriteData(uint16_t(write_data_ >> (request_bytes_completed_ * 8)));
                     }
@@ -1951,48 +2187,49 @@ private:
 
             case TState::T3:
             case TState::TWait:
-            {
-                // Supply write data before READY: ISA conversion may need it
-                // to complete the transfer and release the CPU.
-                if (bus_write_) {
-                    if (!write_data_ready_) {
-                        supplyWriteData();
+                {
+                    // Supply write data before READY: ISA conversion may need it
+                    // to complete the transfer and release the CPU.
+                    if (bus_write_) {
+                        if (!write_data_ready_) {
+                            supplyWriteData();
+                        }
+                        bus_value_ = uint16_t(write_data_ >> (request_bytes_completed_ * 8));
+                        bus.driveWriteData(bus_value_);
                     }
-                    bus_value_ = uint16_t(write_data_ >> (request_bytes_completed_ * 8));
-                    bus.driveWriteData(bus_value_);
-                }
-                const bool ready = bus.ready();
-                if constexpr (Capture) {
-                    captureBus(ready);
-                }
-                if (bus_write_) {
-                    driveDataPins(bus_value_);
-                }
-                if (!ready) {
-                    t_state_ = TState::TWait;
-                    return;
-                }
-                if (bus_write_) {
-                    bus.write(bus_address_, bus_value_, bus_bytes_, bus_io_, clocks);
-                    // The EU can proceed once the final write is accepted at T3;
-                    // the BIU retains its transfer state through T4.
-                    request_write_accepted_ = request_bytes_completed_ + bus_bytes_ == active_request_.bytes;
-                    eu_suspended_ = false;
-                }
-                else if (bus_inta_) {
-                    bus_value_ = bus.acknowledge();
-                }
-                else {
-                    bus_value_ = bus.read(bus_address_, bus_bytes_, bus_prefetch_, bus_io_, clocks);
-                }
+                    const bool ready = bus.ready();
+                    if constexpr (Capture) {
+                        captureBus(ready);
+                    }
+                    if (bus_write_) {
+                        driveDataPins(bus_value_);
+                    }
+                    if (!ready) {
+                        t_state_ = TState::TWait;
+                        return;
+                    }
+                    if (bus_write_) {
+                        bus.write(bus_address_, bus_value_, bus_bytes_, bus_io_, clocks);
+                        // The EU can proceed once the final write is accepted at T3;
+                        // the BIU retains its transfer state through T4.
+                        request_write_accepted_ = request_bytes_completed_ + bus_bytes_ == active_request_.bytes;
+                        eu_suspended_ = false;
+                    }
+                    else if (bus_inta_) {
+                        bus_value_ = bus.acknowledge();
+                    }
+                    else {
+                        bus_value_ = bus.read(bus_address_, bus_bytes_, bus_prefetch_, bus_io_, clocks);
+                    }
 
-                const uint16_t driven = driveDataPins(bus_value_);
-                if (Capture) {
-                    pins.data = driven;
+                    const uint16_t driven = driveDataPins(bus_value_);
+                    if (Capture) {
+                        pins.data = driven;
+                        pins.dataValid = true;
+                    }
+                    t_state_ = TState::T4;
+                    break;
                 }
-                t_state_ = TState::T4;
-                break;
-            }
 
             case TState::T4:
                 if constexpr (Capture) {
@@ -2006,14 +2243,45 @@ private:
         }
     }
 
+    // HALT announces itself once on T1 after an idle clock. Its passive
+    // phases have no transfer strobes and a new bus cycle can preempt them.
+    template <bool Capture, class Bus>
+    void tickHaltBus(Bus& bus) {
+        if (halt_bus_earliest_ && clocks >= *halt_bus_earliest_ && bus_idle_clocks_) {
+            halt_bus_earliest_.reset();
+            halt_phase_ = TState::T1;
+            bhe_pin_ = isV30();
+            if (!bus_write_ && bus_bytes_) {
+                multiplexed_ = (multiplexed_ & 0xf0000) | (bus_address_ & 0xffff);
+            }
+        }
+        if (halt_phase_ == TState::TIdle) {
+            return;
+        }
+        if constexpr (Capture) {
+            pins.t = halt_phase_;
+            pins.ale = halt_phase_ == TState::T1;
+            pins.status = static_cast<uint8_t>(pins.ale ? BusStatus::Halt : BusStatus::Passive);
+            pins.address = multiplexed_;
+            pins.segment = (multiplexed_ >> 16) & 3;
+            pins.bhe = bhe_pin_;
+            pins.ready = bus.ready();
+        }
+        halt_phase_ =
+            halt_phase_ == TState::T4 ? TState::TIdle : static_cast<TState>(static_cast<unsigned>(halt_phase_) + 1);
+    }
+
+    unsigned transferWidth(unsigned address, unsigned bytes = 2) const {
+        return isV30() && !(address & 1) && bytes >= 2 ? 2 : 1;
+    }
+
+    // Maximum occupancy that leaves room for the next transfer. The V20
+    // needs one free byte, the V30 two unless fetching at an odd address.
+    size_t prefetchLimit(unsigned address) const { return queueCapacity() - transferWidth(address); }
+
     void startBusCycle(bool fetch_ready, unsigned request_delay) {
         const bool request_ready = request_delay == 0;
-        // After a write, a pending write takes priority over refilling the
-        // last queue slot even before its address pipeline has completed.
-        const bool request_reserved = request_pending_ &&
-            (request_delay <= request_reserve_delay_ ||
-             (active_request_.write && bus_write_ && !bus_prefetch_ &&
-              prefetch_count_ + pending_prefetch_bytes_ >= queueCapacity() - 1));
+        const bool request_reserved = request_pending_ && request_delay <= request_reserve_delay_;
 
         if (request_pending_ && request_ready && bus_idle_clocks_ != 1) {
             // EU request pending, initiate bus cycle for it
@@ -2022,25 +2290,19 @@ private:
             bus_io_ = active_request_.io;
             bus_address_ = (active_request_.base + uint16_t(active_request_.offset + request_bytes_completed_)) &
                 (bus_io_ ? 0xffff : 0xfffff);
-            bus_bytes_ =
-                model_ == Model::V30 && !(bus_address_ & 1) && active_request_.bytes - request_bytes_completed_ >= 2
-                ? 2
-                : 1;
+            bus_bytes_ = transferWidth(bus_address_, active_request_.bytes - request_bytes_completed_);
             bus_segment_ = active_request_.segment;
 
             bus_inta_ = active_request_.inta;
             t_state_ = TState::T1;
         }
         else if (fetch_ready && !prefetch_suspended_ && !request_reserved &&
-                 prefetch_count_ + pending_prefetch_bytes_ < queueCapacity() && !eaReservesBus()) {
+                 prefetch_count_ + pending_prefetch_bytes_ <= prefetchLimit(pfp_) && !eaReservesBus()) {
             // Prefetch qualified, initiate prefetch bus cycle
             bus_prefetch_ = true;
             bus_write_ = bus_io_ = bus_inta_ = false;
             bus_address_ = ((uint32_t(r[CS]) << 4) + pfp_) & 0xfffff;
-            bus_bytes_ = model_ == Model::V30 && !(pfp_ & 1) &&
-                    prefetch_count_ + pending_prefetch_bytes_ + 2 <= queueCapacity()
-                ? 2
-                : 1;
+            bus_bytes_ = transferWidth(pfp_);
             bus_segment_ = CS;
             bus_generation_ = fetch_generation_;
             t_state_ = TState::T1;
@@ -2064,7 +2326,7 @@ private:
             : (t_state_ == TState::T3 || t_state_ == TState::TWait) ? (bus_write_ ? 3 : 4)
                                                                     : 0;
         pins.memory = bus_io_ || bus_inta_ ? 0 : strobe;
-        pins.io = bus_io_ || bus_inta_ ? strobe : 0;
+        pins.io = bus_io_ ? strobe : 0;
     }
 
     void completeBusCycle() {
@@ -2073,12 +2335,8 @@ private:
             if (bus_generation_ == fetch_generation_) {
                 pending_prefetch_data_ = bus_value_;
                 pending_prefetch_bytes_ = bus_bytes_;
-                prefetch_publish_delay_ = 2;
+                prefetch_publish_delay_ = PREFETCH_PUBLISH_CLOCKS;
                 pfp_ += bus_bytes_;
-                if (fetch_restart_pending_) {
-                    fetch_restart_pending_ = false;
-                    prefetch_start_delay_ = 3;
-                }
             }
         }
         else {
@@ -2109,8 +2367,7 @@ private:
                         queued_write_data_ = r[OPR];
                         queued_write_data_ready_ = true;
                     }
-                    beginRequest(queued_request_);
-                    request_delay_ = queued_request_delay_;
+                    beginRequest(queued_request_, queued_request_delay_);
                     request_reserve_delay_ = 1;
 
                     if (active_request_.write && queued_write_data_ready_) {
@@ -2128,11 +2385,19 @@ private:
 
     // Drive the data pins with the specified value, taking into account the bus width and alignment.
     uint16_t driveDataPins(uint16_t value) {
-        const unsigned shift = model_ == Model::V30 && (bus_address_ & 1) ? 8 : 0;
+        const unsigned shift = isV30() && (bus_address_ & 1) ? 8 : 0;
         const uint32_t mask = bus_bytes_ == 2 ? 0xffff : 0xffu << shift;
         const auto driven = uint16_t((uint32_t(value) << shift) & mask);
 
-        multiplexed_ = (multiplexed_ & ~mask) | driven;
+        if (bus_write_ && isV30() && bus_bytes_ == 1 && active_request_.bytes == 2) {
+            // Both halves of an odd word write drive the same rotated word.
+            // The byte enables select the transferred lane; HALT retains both.
+            const uint16_t word = write_data_ready_ ? write_data_ : r[OPR];
+            multiplexed_ = (multiplexed_ & 0xf0000) | static_cast<uint16_t>((word << 8) | (word >> 8));
+        }
+        else {
+            multiplexed_ = (multiplexed_ & ~mask) | driven;
+        }
         return driven;
     }
 };
