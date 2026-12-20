@@ -252,6 +252,10 @@ bool v90_analogue_phase4_build_cp(const v90_dil_measurement_t *m,
                                   vpcm_cp_frame_t *cp_out,
                                   double *margin_out);
 
+/* V.250 6.4.1: lower CP to at most `max_drn` (0 = no cap).  The same Mi with a
+ * smaller drn only shrinks K, so 2^K <= prod(Mi) (§5.4.3) still holds. */
+void v90_analogue_phase4_cap_cp(vpcm_cp_frame_t *cp, int max_drn);
+
 /* §9.3.2.8 permits a zero-length DIL.  With no measurement to derive a
  * constellation from, offer a deliberately conservative low-level set that
  * supports the minimum downstream rate and obeys every Table-14 constraint. */

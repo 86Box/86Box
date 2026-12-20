@@ -167,6 +167,7 @@ static bool prepare_cpt(v92a_t *s)
                                                   &s->cpt, &s->cp);
     }
     if (!ok) return false;
+    v90_analogue_phase4_cap_cp(&s->cp, s->cfg.downstream_max_drn);
     /* 9.11 (Amd.1 item 6): cleardown is drn = 0 in CPu; CPt keeps its rate
      * so TRN2d can still be designed against it. */
     if (s->cfg.cleardown)

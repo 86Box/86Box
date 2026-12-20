@@ -48,6 +48,7 @@ struct v90_analogue_phase3_s {
     bool                   startup_data_reached;
     bool                   upstream_data_started;
     int                    upstream_rate_n;
+    int                    downstream_max_drn;
     int                    upstream_min_n;
     int                    upstream_max_n;
     int                    baud_rate_code;  /* INFO1a bits 34:36 */
@@ -115,6 +116,7 @@ v90_analogue_phase3_t *v90_analogue_phase3_init(const v90_analogue_phase3_config
     s->shaping_redundancy = cfg->shaping_redundancy;
     s->shaping_lookahead = cfg->shaping_lookahead;
     s->digital_max_tx_dbm0 = cfg->digital_max_tx_dbm0;
+    s->downstream_max_drn = cfg->downstream_max_drn;
     s->upstream_min_n = cfg->upstream_min_n;
     s->upstream_max_n = cfg->upstream_max_n;
     s->baud_rate_code = cfg->baud_rate_code;
@@ -384,6 +386,8 @@ static void start_phase4(v90_analogue_phase3_t *s)
             fflush(dump);
         }
     }
+    /* V.250 6.4.1: before cp_phase3, so a renegotiation keeps the cap. */
+    v90_analogue_phase4_cap_cp(&s->cp, s->downstream_max_drn);
     /* This attempt's CP is the one §9.6 renegotiates from (see
      * redesign_rr_cp), so a retrain's new plan replaces the last one. */
     s->cp_phase3 = s->cp;

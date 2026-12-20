@@ -29,6 +29,7 @@ typedef struct {
     double digital_max_tx_dbm0;
     v90_dil_desc_t dil;
     uint32_t upstream_rate_mask; /* Table 20, 19 bits for 24000..48000 */
+    int downstream_max_drn;      /* +MS receive cap as a CPu drn; zero for none */
     bool cleardown;              /* 9.11: send drn = 0 in this side's CPu */
     /* Compare Phase 3's slot levels with tolerance (V.90 §8.4.4) even on a
      * G.711 bearer: behind a codec on a two-wire line the received Ucode

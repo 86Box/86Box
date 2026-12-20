@@ -4389,6 +4389,18 @@ static bool lim_ladder(int lo, int hi, int num, int den, int min, int max)
     return false;
 }
 
+/* +MS receive maximum as V.90 Table 13's drn (1 = 28000 ... 22 = 56000), 0 = no cap. */
+static int lim_max_rx_drn(void)
+{
+    int drn = 22;
+
+    if (g_lim[LIM_MAX_RX] <= 0)
+        return 0;
+    while (drn > 1 && (drn + 20)*8000/6 > g_lim[LIM_MAX_RX])
+        drn--;
+    return drn;
+}
+
 /* V.34 (and the V.90/V.92 upstream as V.34): 2400-33600 in 2400s. */
 static bool lim_v34(int min, int max)
 {
@@ -21817,7 +21829,8 @@ static void prepare_v90_analogue_phase3_locked(void)
             .u_info = v34_get_v90_tx_u_info(g_v34), .md_units = 0,
             .round_trip_symbols = delay > 0 ? (unsigned)delay : 0,
             .lu = 6000, .digital_max_tx_dbm0 = -16,
-            .dil = g_v90a_dil, .upstream_rate_mask = 0x7ffff
+            .dil = g_v90a_dil, .upstream_rate_mask = 0x7ffff,
+            .downstream_max_drn = lim_max_rx_drn()
         };
         /* The V.90 analogue role's default (ME_V90A_SLOT_LEVELS, above):
          * a codec on a two-wire line moves Sd's levels by a step, and an
@@ -21937,6 +21950,7 @@ static void prepare_v90_analogue_phase3_locked(void)
                         ? (g_lim[LIM_MIN_TX] + 2399)/2400 : 0;
     if (cfg.upstream_min_n == 1)
         cfg.upstream_min_n = 2;
+    cfg.downstream_max_drn = lim_max_rx_drn();
     if (g_lim[LIM_MAX_TX] > 0) {
         int max_n = g_lim[LIM_MAX_TX]/2400;
 

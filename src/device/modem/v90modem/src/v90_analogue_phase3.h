@@ -62,6 +62,8 @@ typedef struct {
      * unrestricted; CP/CPt advertise the resulting enabled rate set. */
     int       upstream_min_n;
     int       upstream_max_n;
+    /* Local downstream cap as a CP drn (Table 13). Zero is no cap. */
+    int       downstream_max_drn;
     /*
      * A V.34 context to borrow as the modulator.  Phase 2 has already
      * configured one — power, symbol rate, carrier — and its receiver is what

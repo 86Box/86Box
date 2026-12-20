@@ -1571,6 +1571,18 @@ int v90_analogue_phase4_cp_k(const vpcm_cp_frame_t *cp)
     return k;
 }
 
+void v90_analogue_phase4_cap_cp(vpcm_cp_frame_t *cp, int max_drn)
+{
+    vpcm_cp_frame_t t;
+
+    if (cp == NULL || max_drn <= 0 || (int) cp->drn <= max_drn)
+        return;
+    t = *cp;
+    t.drn = (uint8_t) max_drn;
+    if (v90_analogue_phase4_cp_k(&t) >= 0)
+        *cp = t;
+}
+
 bool v90_analogue_phase4_build_cp(const v90_dil_measurement_t *m,
                                   v90_law_t law,
                                   double max_tx_dbm0,
