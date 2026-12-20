@@ -178,6 +178,7 @@ struct modem_softmodem_t {
     /* Configuration */
     int                     region;
     int                     law;
+    int                     standard;
     bool                    v8bis;
     int                     listen_port;
     int                     telnet_mode;
@@ -1230,17 +1231,38 @@ sm_region_law(int region)
     return V90M_LAW_ULAW;
 }
 
+static const char *
+sm_standard_mode(int standard)
+{
+    switch (standard) {
+        case MODEM_SOUND_STD_V21:     return "v21";
+        case MODEM_SOUND_STD_V22:     return "v22-1200";
+        case MODEM_SOUND_STD_V22BIS:  return "v22";
+        case MODEM_SOUND_STD_V32:     return "v32";
+        case MODEM_SOUND_STD_V32BIS:  return "v32bis";
+        case MODEM_SOUND_STD_V34:     return "v34";
+        case MODEM_SOUND_STD_K56FLEX: return "k56";
+        case MODEM_SOUND_STD_X2:      return "x2";
+        case MODEM_SOUND_STD_V90:     return "v90";
+        case MODEM_SOUND_STD_V92:
+        default:                      return "v92";
+    }
+}
+
 static void
 sm_start_v90_answer(modem_softmodem_t *sm)
 {
+    const char *mode = sm_standard_mode(sm->standard);
+
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_SILENCE);
     sm->state = SM_STATE_V90_TRAINING;
     sm->law   = sm_region_law(sm->region);
-    pclog("Softmodem: Answering call with v90modem (%s, V.8bis %s)\n",
+    pclog("Softmodem: Answering call with v90modem (%s, mode=%s, V.8bis %s)\n",
           sm->law == V90M_LAW_ALAW ? "A-law" : "u-law",
+          mode,
           sm->v8bis ? "on" : "off");
     v90m_set_v8bis(sm->v8bis);
-    v90m_start_call(sm->law, "v90");
+    v90m_start_call(sm->law, mode);
 }
 
 static void
@@ -1709,6 +1731,9 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     memset(sm->mac, 0xfc, sizeof(sm->mac));
 
     sm->region          = device_get_config_int("sound_region");
+    sm->standard        = device_get_config_int("modem_standard");
+    if (sm->standard <= MODEM_SOUND_STD_AUTO || sm->standard >= MODEM_SOUND_STD_COUNT)
+        sm->standard = MODEM_SOUND_STD_V92;
     sm->v8bis           = device_get_config_int("v8bis") != 0;
     sm->listen_port     = device_get_config_int("listen_port");
     sm->telnet_mode     = device_get_config_int("telnet_mode");
@@ -1841,6 +1866,29 @@ const device_config_t softmodem_config[] = {
             { .description = "United Kingdom",     .value = MODEM_SOUND_REGION_UK },
             { .description = "Continental Europe", .value = MODEM_SOUND_REGION_EUROPE },
             { .description = "Japan",              .value = MODEM_SOUND_REGION_JAPAN },
+            { .description = "" }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "modem_standard",
+        .description    = "Modem Standard",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = MODEM_SOUND_STD_V92,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "V.21 (300 bps)",      .value = MODEM_SOUND_STD_V21 },
+            { .description = "V.22 (1200 bps)",     .value = MODEM_SOUND_STD_V22 },
+            { .description = "V.22bis (2400 bps)",  .value = MODEM_SOUND_STD_V22BIS },
+            { .description = "V.32 (9600 bps)",     .value = MODEM_SOUND_STD_V32 },
+            { .description = "V.32bis (14400 bps)", .value = MODEM_SOUND_STD_V32BIS },
+            { .description = "V.34 (33600 bps)",    .value = MODEM_SOUND_STD_V34 },
+            { .description = "K56flex",             .value = MODEM_SOUND_STD_K56FLEX },
+            { .description = "X2 (56K)",            .value = MODEM_SOUND_STD_X2 },
+            { .description = "V.90 (56000 bps)",    .value = MODEM_SOUND_STD_V90 },
+            { .description = "V.92",                .value = MODEM_SOUND_STD_V92 },
             { .description = "" }
         },
         .bios           = { { 0 } }
