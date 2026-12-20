@@ -19,6 +19,10 @@ restoration attempt count, including a second attempt for the multiplier
 holdout group. ALSA, EMU8000 and the saved mixer state were restored after
 the later probes.
 
+A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
+contains 20 host-timed counter observations. They are not additional passes
+of the untimed evaluator and do not increase its 915-program comparison count.
+
 ## Instruction sources and limits
 
 Instruction-byte wiring follows
@@ -329,3 +333,54 @@ handshake, not complete peripheral IRQ behavior, codec execution or audio.
 Default inspection of the original packet still stops at PC 100h because
 those sources remain enabled and unmodeled. No original firmware is included
 in these synthetic fixtures or modified to bypass that stop.
+
+## Recurring sources 10h/20h in the idle card
+
+Single-source programs counted entries in X RAM[0] and then stopped the
+processor. A new read-only program recovered the 16-bit count. Each handler
+reads that word, adds one and writes it back; its count does not rely on
+accumulator context surviving RTI. Both uploaded programs were read back
+before running. No PCM stream or DMA transfer was started.
+
+The host records its 24-bit PM timer immediately before sending the final
+70h RUN and C0h STOP command bytes. Its nominal frequency is
+[3,579,545 Hz](https://sources.debian.org/src/linux/4.9.25-1/include/linux/acpi_pmtmr.h/).
+The measured interval includes main-DSP command processing, CSP startup and
+interrupt-phase effects; it is not an exact count of core clock cycles.
+
+Both sources recur while foreground code advances between entries.
+Requested waits of 1 ms and 5 ms gave approximately 3.018 ms/134 entries
+and 7.012 ms/310 entries, respectively. Standalone DSP commands 41h/42h
+setting 8000 or 44100 Hz did not materially change these idle observations.
+This does not establish their behavior during active playback/capture.
+
+Longer 100 ms and 600 ms requested waits gave 4501 and 26555 entries for
+both sources. The difference reduces shared boundary overhead:
+
+| Enable value / vector | Count difference | PM tick difference | Differential entries/s |
+| --- | ---: | ---: | ---: |
+| 10h / 2 | 22054 | 1789981 | 44102.862 |
+| 20h / 3 | 22054 | 1789974 | 44103.035 |
+
+These are approximately 44.1 kHz sources in this tested configuration.
+Their relative phase, simultaneous-source priority, data registers and
+acknowledgement semantics remain undetermined. No ST18933/40 serial-port
+map or ADC/DAC direction is substituted from this frequency alone.
+Default evaluator execution therefore still rejects these enabled sources.
+
+Further idle probes did not identify 63900000h. They compared numeric
+register readbacks, sampled external conditions, mixer IRQ status and
+secondary DMA request status, including original SET/CLR preparations and
+68800030h/68803030h control settings. The host-line tests masked only the
+card's DMA1/5 and never programmed a DMA address/count or enabled a transfer.
+SET B followed by 63900000h, an immediate FFFFh transfer to B followed by
+63900000h, and SET A followed by 62900000h also did not materially change
+the recurring-source frequency or the sampled foreground execution rate.
+This does not exclude effects in an active audio/DMA or other processor
+state. The instruction remains unsupported, not a NOP.
+
+Two incomplete attempts (a missing command reply and an initialization
+failure before rate commands) were recovered and excluded from the timing
+fixture. Final checks verified restored program RAM, saved mixer bytes and
+loaded SBAWE/EMU8000/CSP drivers. These observations do not add a runtime
+CSP execution core or validate codec audio.
