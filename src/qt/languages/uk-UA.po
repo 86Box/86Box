@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 19:21+0000\n"
+"PO-Revision-Date: 2026-12-20 11:47+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -2276,10 +2276,10 @@ msgid "Select an icon"
 msgstr "Виберіть значок"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Використовувати власний значок:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Не вдалося відкрити файл значка."
 
 msgid "C&lone…"
 msgstr "К&лонувати…"
@@ -6626,9 +6626,6 @@ msgstr "Опція кольорової графіки"
 
 msgid "Video input decoder"
 msgstr "Декодер відеовходу"
-
-msgid "Model experimental RISC cache timing"
-msgstr "Змоделювати експеріментальний таймінг кешу RISC"
 
 msgid "Model shared VRAM timing"
 msgstr "Змоделювати спільну синхронізацію відеопам'яті"

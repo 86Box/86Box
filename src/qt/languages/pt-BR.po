@@ -6451,9 +6451,6 @@ msgstr "Opção de Gráficos Coloridos"
 msgid "Video input decoder"
 msgstr "Decodificador de entrada de vídeo"
 
-msgid "Model experimental RISC cache timing"
-msgstr "Temporização do cache RISC experimental do modelo"
-
 msgid "Model shared VRAM timing"
 msgstr "Temporização compartilhada da VRAM do modelo"
 

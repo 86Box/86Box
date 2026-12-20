@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 04:50+0000\n"
+"PO-Revision-Date: 2026-12-20 11:47+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "ハード リセット(&H)"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "ハードリセットしてセットアップメニューを表示 (HELPキーを押したまま)(&S)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "HELPキーを押したままハードリセットして、セットアップメニューを表示します"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del(&C)"
@@ -209,19 +209,19 @@ msgid "The channel TV tuners receive the video input on, as an RF modulator of t
 msgstr ""
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "アスペクト比："
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
 
 msgid "Letterbox"
-msgstr ""
+msgstr "レターボックス"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "4:3に引き伸ばす"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "16:9に引き伸ばしてレターボックス表示"
 
 msgid "Image file:"
 msgstr ""
@@ -362,7 +362,7 @@ msgid "&Preferences…"
 msgstr "環境設定(&P)…"
 
 msgid "Sound &gain…"
-msgstr "音量調整(&G)…"
+msgstr "ゲイン調整(&G)…"
 
 msgid "M&IDI output device"
 msgstr ""
@@ -479,7 +479,7 @@ msgid "Preferences"
 msgstr "環境設定"
 
 msgid "Sound Gain"
-msgstr "音量ゲイン"
+msgstr "ゲイン調整"
 
 msgid "New Image"
 msgstr "新規のイメージ"
@@ -710,7 +710,7 @@ msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulat
 msgstr ""
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "仮想キーボード"
 
 msgid "Keyboard"
 msgstr "キーボード"
@@ -974,19 +974,19 @@ msgid "Channel:"
 msgstr "チャンネル:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (内蔵)"
 
 msgid "(none)"
 msgstr ""
 
 msgid "Onboard"
-msgstr ""
+msgstr "内蔵"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "内蔵%1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "内蔵コントローラー"
 
 msgid "No controller"
 msgstr ""
@@ -1151,7 +1151,7 @@ msgid "Name"
 msgstr ""
 
 msgid "ROM images"
-msgstr ""
+msgstr "ROMイメージ"
 
 msgid "Unknown device"
 msgstr ""
@@ -1743,16 +1743,16 @@ msgid "CD-ROM images"
 msgstr "CD-ROMイメージ"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAMイメージ"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAMイメージ"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "ISO形式のDVD-RAMイメージ"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Raw形式のDVD-RAMイメージ"
 
 msgid "PD cartridge image"
 msgstr ""
@@ -1761,25 +1761,25 @@ msgid "PD cartridge images"
 msgstr ""
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "新規CD-Rイメージ(&N)…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "新規CD-RWイメージ(&W)…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "新規DVD-RAMイメージ(&D)…"
 
 msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "CD-RWイメージ"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "CD-Rイメージ"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Aaruイメージ"
 
 msgid "Unable to create image"
 msgstr ""
@@ -1794,10 +1794,10 @@ msgid "%1 Device Configuration"
 msgstr "%1 のデバイス設定"
 
 msgid "Advanced"
-msgstr ""
+msgstr "詳細"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "互換性"
 
 msgid "Host keyboard mapping"
 msgstr ""
@@ -1815,7 +1815,7 @@ msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "内蔵音源を使用する (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr ""
@@ -1833,19 +1833,19 @@ msgid "From configured drives"
 msgstr ""
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"
 
 msgid "I/O base"
-msgstr ""
+msgstr "I/Oベースアドレス"
 
 msgid "FreeDOS(98) boot compatibility"
 msgstr ""
@@ -1857,7 +1857,7 @@ msgid "Automatic from image"
 msgstr ""
 
 msgid "Disconnected"
-msgstr ""
+msgstr "未接続"
 
 msgid "Unit 1 drive type switches"
 msgstr ""
@@ -1869,7 +1869,7 @@ msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "ホストSCSI ID"
 
 msgid "DMA channel"
 msgstr ""
@@ -1911,25 +1911,25 @@ msgid "Interrupt level"
 msgstr ""
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8ヘッド)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4ヘッド)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "GDCクロック (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "モニターのスリープモード"
 
 msgid "No signal"
-msgstr ""
+msgstr "信号なし"
 
 msgid "GLSL shaders"
 msgstr "GLSLシェーダー"
@@ -2436,10 +2436,10 @@ msgid "Differencing VHD"
 msgstr "VHD (差分)"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2イメージ"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2イメージ"
 
 msgid "Differencing QCOW2 image"
 msgstr ""
@@ -4327,7 +4327,7 @@ msgid "Dark"
 msgstr "暗闇"
 
 msgid "Style:"
-msgstr ""
+msgstr "様式："
 
 msgid "Windows Native"
 msgstr ""
@@ -4459,7 +4459,7 @@ msgid "B4 (sideways)"
 msgstr "B4 (横書き)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (横書き)"
 
 msgid "Continuous, 10 x 11 inches"
 msgstr ""
@@ -4480,13 +4480,13 @@ msgid "Auto LF"
 msgstr "自動改行"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "明朝体"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "ゴシック体"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (日本語)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJのクローン"
@@ -4750,7 +4750,7 @@ msgid "Memory viewer"
 msgstr ""
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "一時停止 / 再開"
 
 msgid "Step"
 msgstr ""
@@ -4786,7 +4786,7 @@ msgid "Hex bytes"
 msgstr ""
 
 msgid "ASCII text"
-msgstr ""
+msgstr "ASCIIテキスト"
 
 msgid "Value, byte"
 msgstr ""
@@ -6356,9 +6356,6 @@ msgid "Color Graphics Option"
 msgstr ""
 
 msgid "Video input decoder"
-msgstr ""
-
-msgid "Model experimental RISC cache timing"
 msgstr ""
 
 msgid "Model shared VRAM timing"

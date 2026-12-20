@@ -6680,9 +6680,6 @@ msgstr "Επιλογή Έγχρωμων Γραφικών"
 msgid "Video input decoder"
 msgstr "Αποκωδικοποιητής εισόδου βίντεο"
 
-msgid "Model experimental RISC cache timing"
-msgstr "Μοντελοποίηση πειραματικού χρονισμού κρυφής μνήμης RISC"
-
 msgid "Model shared VRAM timing"
 msgstr "Μοντελοποίηση χρονισμού κοινόχρηστης VRAM"
 
