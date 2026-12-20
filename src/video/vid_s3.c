@@ -199,6 +199,20 @@ enum {
     S3_TRIO64V2  = 0x50
 };
 
+/* Chips with the CR33/CR35 write-protection locks (CR33 bits 1 and 6,
+   CR35 bits 5-4). The 86C928 (pp. 7-3 and 7-5, and the backward
+   compatibility setup in section 3.4.2), Vision864/964 and Trio32/64/V+
+   books document them. The Vision868/968 and Trio64V2 books describe only
+   how those chips differ from the Vision864/964 and the Trio64V+ ("Most
+   Vision868 registers operate exactly as their Vision864 counterparts",
+   Vision868/968 section 2.1; Trio64V2 section 1.5), and none of them lists
+   CR33 or CR35 as changed, so those chips have the locks too. The
+   Vision868/968 drop only the CGA and MDA/HGC register sets (sections 12
+   and 13 of the Vision864/964 books). The 86C911/924/801/805 are left
+   out: there is no primary source for them here. */
+#define S3_HAS_CR33_CR35_LOCKS(s3) \
+    (((s3)->chip == S3_86C928) || ((s3)->chip == S3_86C928PCI) || ((s3)->chip >= S3_VISION964))
+
 static video_timings_t timing_s3_86c911        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
 static video_timings_t timing_s3_86c801        = { .type = VIDEO_ISA, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
 static video_timings_t timing_s3_86c805        = { .type = VIDEO_BUS, .write_b = 4, .write_w = 4, .write_l = 5, .read_b = 20, .read_w = 20, .read_l = 35 };
@@ -3933,6 +3947,23 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
     s3_log("%04X:%08X: %03X: s3_out: val=%02x.\n", CS, cpu_state.pc, addr, val);
 
     switch (addr) {
+        case 0x3C0:
+        case 0x3C1:
+            /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F.
+               Only the data write is locked; the index write (attrff = 0,
+               including the AR index bit 5 palette address source) always
+               goes through. A locked data write must still toggle attrff so
+               the flip-flop stays in step with the port. The books disagree
+               on AR11 (overscan): the bit is named "Lock Palette/Border
+               Color Registers", but the register summary tables limit it to
+               AR0-ARF (Trio64V+ Table A-2, Vision864/964 Table A-4). Only
+               AR00-AR0F are locked here; AR10-AR14 always go through. */
+            if (S3_HAS_CR33_CR35_LOCKS(s3) && (svga->crtc[0x33] & 0x40) && svga->attrff && (svga->attraddr < 0x10)) {
+                svga->attrff ^= 1;
+                return;
+            }
+            break;
+
         case 0x3c2:
                 if (svga->getclock == icd2061_getclock) {
                     if (((val >> 2) & 0x03) != 0x03)
@@ -4014,7 +4045,9 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3C9:
         case 0x3CA: /*0x3c6 alias*/
         case 0x3CB: /*0x3c7 alias*/
-            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h). */
+            /* CR33 bit 4 (LOCK DACW) disables writes to the RAMDAC (3C6h-3C9h).
+               It applies to every chip, as it did before the other CR33/CR35
+               locks were added. */
             if ((svga->crtc[0x33] & 0x10) && (addr <= 0x3c9))
                 return;
 
@@ -4066,14 +4099,36 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             }
             return;
 
+        case 0x3CF:
+            /* GR06 maps the VGA window; svga_out() re-enables svga->mapping
+               even when CR53 bit 4 (MMIO at A0000h) or the linear framebuffer
+               has taken the window away. Re-run the S3 mapping after the
+               write so the window stays with whichever mapping owns it. */
+            if ((svga->gdcaddr & 0x0f) == 6) {
+                old = svga->gdcreg[6];
+                svga_out(addr, val, svga);
+                if ((old ^ val) & 0x0c)
+                    s3_updatemapping(s3);
+                return;
+            }
+            break;
+
         case 0x3D4:
             svga->crtcreg = (s3->chip >= S3_TRIO64V) ? val : (val & 0x7f);
             return;
         case 0x3D5:
             if ((svga->crtcreg < 7) && (svga->crtc[0x11] & 0x80))
                 return;
-            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80))
-                val = (svga->crtc[7] & ~0x10) | (val & 0x10);
+            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80)) {
+                /* CR11 bit 7 protects CR7; bit 4 (line compare bit 8) stays
+                   writable. CR33 bit 1 (DIS VDE) also releases bits 1 and 6
+                   on the chips that have it. */
+                uint8_t cr7_writable = 0x10;
+
+                if (S3_HAS_CR33_CR35_LOCKS(s3) && (svga->crtc[0x33] & 0x02))
+                    cr7_writable |= 0x42;
+                val = (svga->crtc[7] & ~cr7_writable) | (val & cr7_writable);
+            }
             if ((svga->crtcreg >= 0x20) && (svga->crtcreg < 0x40) && (svga->crtcreg != 0x36) && (svga->crtcreg != 0x38) && (svga->crtcreg != 0x39) && ((svga->crtc[0x38] & 0xcc) != 0x48))
                 return;
             if ((svga->crtcreg >= 0x40) && ((svga->crtc[0x39] & 0xe0) != 0xa0))
@@ -4082,6 +4137,44 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((s3->chip <= S3_86C924) && (svga->crtcreg >= 0x50))
                 return;
+
+            /* CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock the timing
+               registers. Merge the locked bits from the old value before the
+               store so a fully locked write leaves old == val and the
+               recalc below is skipped. CR35 bits 3-0 (the bank nibble) are
+               never locked. */
+            if (S3_HAS_CR33_CR35_LOCKS(s3)) {
+                uint8_t lock = 0x00;
+
+                if (svga->crtc[0x35] & 0x20) { /* LOCK HTMG */
+                    if (svga->crtcreg <= 0x05)
+                        lock = 0xff;
+                    else if (svga->crtcreg == 0x17)
+                        lock = 0x04;
+                }
+                if (svga->crtc[0x35] & 0x10) { /* LOCK VTMG */
+                    switch (svga->crtcreg) {
+                        case 0x06:
+                        case 0x10:
+                        case 0x15:
+                        case 0x16:
+                            lock = 0xff;
+                            break;
+                        case 0x07:
+                            lock = 0xad; /* bits 7, 5, 3, 2, 0 */
+                            break;
+                        case 0x09:
+                            lock = 0x20; /* bit 5 */
+                            break;
+                        case 0x11:
+                            lock = 0x0f; /* bits 3-0 */
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                val = (svga->crtc[svga->crtcreg] & lock) | (val & ~lock);
+            }
 
             /* The accelerator runs from the FIFO thread, let it finish the
                queued writes before a register it depends on changes. The
@@ -6150,11 +6243,21 @@ s3_linear_window_size(const s3_t *s3)
     }
 }
 
+/* Do the byte regions [base1, base1+size1) and [base2, base2+size2) overlap? */
+static bool
+s3_regions_overlap(uint32_t base1, uint32_t size1, uint32_t base2, uint32_t size2)
+{
+    return size1 && size2 && (base1 < base2 + size2) && (base2 < base1 + size1);
+}
+
 static void
 s3_updatemapping(s3_t *s3)
 {
     svga_t *svga = &s3->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
+    /* The VGA window that CR31 bit 3 or GR06 bits 3-2 select, as set below.
+       Zero size means no window (VGA decoding disabled). */
+    uint32_t vga_base = 0, vga_size = 0;
 
     if (s3_is_pc98(s3)) {
         if (s3_is_pc98_wsn_v(s3)) {
@@ -6217,6 +6320,8 @@ s3_updatemapping(s3_t *s3)
         /* Enhanced mode forces 64kb at 0xa0000*/
         mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
         svga->banked_mask = 0xffff;
+        vga_base          = 0xa0000;
+        vga_size          = 0x10000;
         if (xga_active && (svga->xga != NULL)) {
             xga->on = 0;
             mem_mapping_set_handler(&svga->mapping, svga->read, svga->readw, svga->readl, svga->write, svga->writew, svga->writel);
@@ -6226,10 +6331,14 @@ s3_updatemapping(s3_t *s3)
             case 0x0: /*128k at A0000*/
                 mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x20000);
                 svga->banked_mask = 0xffff;
+                vga_base          = 0xa0000;
+                vga_size          = 0x20000;
                 break;
             case 0x4: /*64k at A0000*/
                 mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
                 svga->banked_mask = 0xffff;
+                vga_base          = 0xa0000;
+                vga_size          = 0x10000;
                 if (xga_active && (svga->xga != NULL)) {
                     xga->on = 0;
                     mem_mapping_set_handler(&svga->mapping, svga->read, svga->readw, svga->readl, svga->write, svga->writew, svga->writel);
@@ -6238,10 +6347,14 @@ s3_updatemapping(s3_t *s3)
             case 0x8: /*32k at B0000*/
                 mem_mapping_set_addr(&svga->mapping, 0xb0000, 0x08000);
                 svga->banked_mask = 0x7fff;
+                vga_base          = 0xb0000;
+                vga_size          = 0x08000;
                 break;
             case 0xC: /*32k at B8000*/
                 mem_mapping_set_addr(&svga->mapping, 0xb8000, 0x08000);
                 svga->banked_mask = 0x7fff;
+                vga_base          = 0xb8000;
+                vga_size          = 0x08000;
                 break;
 
             default:
@@ -6261,7 +6374,17 @@ s3_updatemapping(s3_t *s3)
 
         if ((svga->crtc[0x58] & 0x10) || (s3->accel.advfunc_cntl & 0x10)) {
             /*Linear framebuffer*/
-            mem_mapping_disable(&svga->mapping);
+            /* Enabling linear addressing disables only the A0000h-AFFFFh
+               region, not the whole VGA window (Trio32/64 CR58 bit 4,
+               Vision964 CR58 bit 4, Trio64V+ CR58 bit 4): a VGA window at
+               B0000h or B8000h stays mapped. Turn the window off only when
+               it overlaps A0000h-AFFFFh. The 64K-at-A0000h banking exception
+               below is unchanged. GR06 = 00h (128K at A0000h-BFFFFh)
+               straddles the region; the books describe only the four whole
+               GR06 windows and never a partial one, so any overlap turns
+               the whole window off. */
+            if (s3_regions_overlap(vga_base, vga_size, 0xa0000, 0x10000))
+                mem_mapping_disable(&svga->mapping);
 
             s3->linear_size = s3_linear_window_size(s3);
             s3->linear_base &= ~(s3->linear_size - 1);
@@ -6271,6 +6394,10 @@ s3_updatemapping(s3_t *s3)
                 if (!(svga->crtc[0x53] & 0x10) && s3_vga_decoding_enabled(s3)) {
                     mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
                     svga->banked_mask = 0xffff;
+                    /* The MMIO overlap test below must see this window,
+                       not the one GR06 selected. */
+                    vga_base = 0xa0000;
+                    vga_size = 0x10000;
                     s3_log("Actually enable banked mapping=%d.\n", svga->mapping.enable);
                 }
             } else {
@@ -6295,7 +6422,24 @@ s3_updatemapping(s3_t *s3)
         /* Memory mapped I/O. */
         s3_log("CRTC53=%02x, SEQREG9=%02x.\n", svga->crtc[0x53] & 0x18, svga->seqregs[9] & 0x80);
         if ((svga->crtc[0x53] & 0x10) || (s3->accel.advfunc_cntl & 0x20)) {
-            mem_mapping_disable(&svga->mapping);
+            /* The MMIO window takes A0000h-AFFFFh (Vision964 CR53 bit 4:
+               A0000h-A7FFFh image transfers, A8000h-AFFFFh command
+               registers; Trio32/64 13.3.1). On the Trio64V+/V2 (the chips
+               with CR53 bit 5, MMIO WIN), CR53 bit 5 moves it to
+               B8000h-BFFFFh and leaves A0000h-B7FFFh free for VGA memory
+               (Trio64V+ CR53 bit 5 and 15.3.1), so a VGA window at A0000h
+               or B0000h must stay mapped there. Turn the VGA window off
+               only when it overlaps the MMIO window; as with the linear
+               window above, GR06 = 00h straddles the region and turns the
+               whole window off. */
+            uint32_t mmio_base = 0xa0000, mmio_size = 0x10000;
+
+            if ((s3->chip >= S3_TRIO64V) && (svga->crtc[0x53] & 0x20)) {
+                mmio_base = 0xb8000;
+                mmio_size = 0x8000;
+            }
+            if (s3_regions_overlap(vga_base, vga_size, mmio_base, mmio_size))
+                mem_mapping_disable(&svga->mapping);
             if (s3->chip >= S3_TRIO64V) {
                 if (svga->crtc[0x53] & 0x20)
                     mem_mapping_set_addr(&s3->mmio_mapping, 0xb8000, 0x8000);
