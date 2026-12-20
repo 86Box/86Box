@@ -98,14 +98,14 @@
 #define trim char_modem_trim
 
 #ifdef ENABLE_MODEM_LOG
-uint8_t char_modem_do_log = ENABLE_MODEM_LOG;
+uint8_t modem_do_log = ENABLE_MODEM_LOG;
 
 static void
 modem_log(void *priv, const char *fmt, ...)
 {
     va_list ap;
 
-    if (char_modem_do_log) {
+    if (modem_do_log) {
         va_start(ap, fmt);
         log_out(priv, fmt, ap);
         va_end(ap);
