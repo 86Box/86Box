@@ -827,11 +827,14 @@ pc98_92_close(void *priv)
     }
 }
 
+/* SW1 sets the host ID (1-3), IRQ (4-6) and DMA channel (7-8).
+   SW2 sets the ROM window (1-7) and enables the BIOS at power-on (8).
+   SW3/SW4 select the I/O base. SW5 selects DMA (1-2) or CPU FIFO (2-3). */
 // clang-format off
 static const device_config_t pc98_92_config[] = {
     {
         .name           = "bios_ver",
-        .description    = "Board ROM (128 KiB)",
+        .description    = "Variant",
         .type           = CONFIG_BIOS,
         .default_string = "pc9801_92",
         .default_int    = 0,
@@ -853,7 +856,7 @@ static const device_config_t pc98_92_config[] = {
     },
     {
         .name           = "scsi_id",
-        .description    = "Host SCSI ID (SW1 1-3)",
+        .description    = "Host SCSI ID",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 7,
@@ -874,43 +877,43 @@ static const device_config_t pc98_92_config[] = {
     },
     {
         .name           = "irq",
-        .description    = "IRQ (SW1 4-6)",
+        .description    = "IRQ",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 9,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "IRQ 3  (INT0)", .value = 3 },
-            { .description = "IRQ 5  (INT1)", .value = 5 },
-            { .description = "IRQ 6  (INT2)", .value = 6 },
-            { .description = "IRQ 9  (INT3)", .value = 9 },
-            { .description = "IRQ 12 (INT5)", .value = 12 },
-            { .description = "IRQ 13 (INT6, PC-98 mouse clock)", .value = 13 },
+            { .description = "INT0 (IRQ 3)", .value = 3 },
+            { .description = "INT1 (IRQ 5)", .value = 5 },
+            { .description = "INT2 (IRQ 6)", .value = 6 },
+            { .description = "INT3 (IRQ 9)", .value = 9 },
+            { .description = "INT5 (IRQ 12)", .value = 12 },
+            { .description = "INT6 (IRQ 13)", .value = 13 },
             { .description = "", .value = 0 }
         },
         .bios           = { { 0 } }
     },
     {
         .name           = "dma",
-        .description    = "DMA switch (SW1 7-8)",
+        .description    = "DMA channel",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "DMA 0 (OFF-OFF)", .value = 0 },
-            { .description = "Disabled (ON-OFF)", .value = 1 },
-            { .description = "DMA 2 (OFF-ON)", .value = 2 },
-            { .description = "DMA 3 (ON-ON)", .value = 3 },
+            { .description = "Channel 0", .value = 0 },
+            { .description = "Disabled",  .value = 1 },
+            { .description = "Channel 2", .value = 2 },
+            { .description = "Channel 3", .value = 3 },
             { .description = "", .value = 0 }
         },
         .bios           = { { 0 } }
     },
     {
         .name           = "bios_addr",
-        .description    = "ROM window address (SW2 1-7)",
+        .description    = "BIOS address",
         .type           = CONFIG_HEX20,
         .default_string = NULL,
         .default_int    = 0xdc000,
@@ -931,7 +934,7 @@ static const device_config_t pc98_92_config[] = {
     },
     {
         .name           = "rom_enable",
-        .description    = "ROM accessible at power-on (SW2-8)",
+        .description    = "Enable SCSI BIOS",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -942,7 +945,7 @@ static const device_config_t pc98_92_config[] = {
     },
     {
         .name           = "base",
-        .description    = "I/O base (SW3/SW4)",
+        .description    = "I/O base",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0x0cc0,
@@ -959,15 +962,15 @@ static const device_config_t pc98_92_config[] = {
     },
     {
         .name           = "transfer",
-        .description    = "Transfer mode (SW5)",
+        .description    = "Mode",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "DMA (SW5 1-2)", .value = PC98_92_TRANSFER_DMA },
-            { .description = "CPU FIFO (SW5 2-3)", .value = PC98_92_TRANSFER_CPU },
+            { .description = "DMA",      .value = PC98_92_TRANSFER_DMA },
+            { .description = "CPU FIFO", .value = PC98_92_TRANSFER_CPU },
             { .description = "", .value = 0 }
         },
         .bios           = { { 0 } }

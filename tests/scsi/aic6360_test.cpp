@@ -33,6 +33,7 @@ static uint8_t                 target_status, target_phase;
 extern "C" {
 scsi_device_t scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 int           scsi_command_length[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
+int           other_scsi_present;
 void
 picint_common(uint16_t mask, int, int set, uint8_t *)
 {
