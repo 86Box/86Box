@@ -742,6 +742,7 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             break;
         case HDD_BUS_IDE:
         case HDD_BUS_LPT:
+        case HDD_BUS_VIRTIO:
             max_sectors   = 255;
             max_heads     = 255;
             max_cylinders = 266305;
@@ -802,6 +803,9 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
                 break;
             case HDD_BUS_SCSI:
                 chanIdx = (Harddrives::busTrackClass->next_free_scsi_id());
+                break;
+            case HDD_BUS_VIRTIO:
+                chanIdx = (Harddrives::busTrackClass->next_free_virtio_unit());
                 break;
             case HDD_BUS_LPT:
                 /* The port's first entry: the OnSpec 90c26. */

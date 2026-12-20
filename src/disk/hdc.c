@@ -29,6 +29,7 @@
 #include <86box/hdd.h>
 #include <86box/lpt.h>
 #include <86box/pc98_sasi.h>
+#include <86box/virtio.h>
 
 int hdc_current[HDC_MAX] = { 0, 0 };
 
@@ -116,6 +117,7 @@ static const struct {
     { &pdc20269_device                      },
     { &pdc20262_device                      },
     { &ide_w83769f_pci_device               }, /* PCI variant? TODO: to add implement W83759 IDE controller */
+    { &virtio_blk_adapter_device,        HDD_BUS_VIRTIO },
     { NULL                                  }
     // clang-format on
 };
@@ -233,6 +235,10 @@ hdc_plan(bus_owner_t *owner, int bus, int mach, const int hdc[])
             if (!IS_ARCH(mach, MACHINE_PC98) && !machine_has_flags_64(mach, MACHINE_SASI))
                 return 0;
             flag = MACHINE_SASI;
+            break;
+        case HDD_BUS_VIRTIO:
+            /* No machine brings one on its board, so the only way to have
+               one is the card, and the flag stays clear. */
             break;
         default:
             return 0;
