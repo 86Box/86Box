@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * One media path per mechanism. An incoming disk cannot occupy the
  * guides until the preceding disk has come out. */
+#include <stddef.h>
 #include "ps_internal.h"
 
 static int supported(const ps_drive *d)

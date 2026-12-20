@@ -155,6 +155,9 @@ void qt_set_sequence_auto_mnemonic(bool b);
 #    include <X11/keysym.h>
 #    undef KeyPress
 #    undef KeyRelease
+#    ifdef None
+#        undef None
+#    endif
 #endif
 
 #if defined Q_OS_UNIX && !defined Q_OS_HAIKU && !defined Q_OS_MACOS
