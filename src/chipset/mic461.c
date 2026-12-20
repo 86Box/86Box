@@ -33,6 +33,9 @@
 
 typedef struct mic461_t {
     mem_mapping_t regs_mapping;
+	mem_mapping_t dup_c;
+	mem_mapping_t dup_e;
+    mem_mapping_t dup_f;
 
     uint8_t shadow_c;
     uint8_t shadow_e;
@@ -41,7 +44,56 @@ typedef struct mic461_t {
     uint8_t wp_c;
     uint8_t wp_e;
     uint8_t wp_f;
+	
 } mic461_t;
+
+static void
+mic461_dup_b(uint32_t addr, uint8_t val, UNUSED(void *priv))
+{
+    const uint32_t low = addr - 0x00f00000;
+
+    mem_write_ramb_page(addr, val, &pages[addr >> 12]);
+    mem_write_ramb_page(low, val, &pages[low >> 12]);
+}
+
+static void
+mic461_dup_w(uint32_t addr, uint16_t val, UNUSED(void *priv))
+{
+    const uint32_t low = addr - 0x00f00000;
+
+    mem_write_ramw_page(addr, val, &pages[addr >> 12]);
+    mem_write_ramw_page(low, val, &pages[low >> 12]);
+}
+
+static void
+mic461_dup_l(uint32_t addr, uint32_t val, UNUSED(void *priv))
+{
+    const uint32_t low = addr - 0x00f00000;
+
+    mem_write_raml_page(addr, val, &pages[addr >> 12]);
+    mem_write_raml_page(low, val, &pages[low >> 12]);
+}
+
+static void
+mic461_add_dup(mic461_t *dev, mem_mapping_t *map, uint32_t base)
+{
+    mem_mapping_add(map, base, 0x10000,
+                    NULL, NULL, NULL,
+                    mic461_dup_b, mic461_dup_w, mic461_dup_l,
+                    NULL, MEM_MAPPING_INTERNAL, dev);
+}
+
+static void
+mic461_set_dup(mem_mapping_t *map, uint8_t wp)
+{
+    if (map->enable == !wp)
+        return;
+
+    if (wp)
+        mem_mapping_disable(map);
+    else
+        mem_mapping_enable(map);
+}
 
 static void
 mic461_set_shadow(uint32_t base, uint32_t size,
@@ -74,18 +126,13 @@ mic461_recalc_shadow(mic461_t *dev)
     shadowbios       = dev->shadow_f;
     shadowbios_write = dev->shadow_f && !dev->wp_f;
 
-    flushmmucache();
-}
-
-/* Without this, the relocation window overlaps installed RAM. It's suspected the BIOS loads the shadow. This approximates the loading enough to please all three BIOSes. */
-
-static void
-mic461_load_shadow(uint32_t base, uint32_t size)
-{
     if (mem_size >= 16384) {
-        memcpy(&ram[base], &ram[base + 0x00f00000], size);
-        mem_invalidate_range(base, base + size - 1);
+        mic461_set_dup(&dev->dup_c, dev->wp_c);
+        mic461_set_dup(&dev->dup_e, dev->wp_e);
+        mic461_set_dup(&dev->dup_f, dev->wp_f);
     }
+
+    flushmmucache();
 }
 
 static void
@@ -113,22 +160,15 @@ mic461_write(uint32_t addr, UNUSED(uint8_t val), void *priv)
             const uint8_t i    = (addr - 0x40) >> 4;
             const uint8_t mask = 1 << i;
 
-            if (set) {
-                if (!(dev->shadow_c & mask))
-                    mic461_load_shadow(0x000c0000 + (i << 14),
-                                       0x4000);
-
+            if (set)
                 dev->shadow_c |= mask;
-            } else
+            else
                 dev->shadow_c &= ~mask;
             break;
         }
 
         case 0x080:
         case 0x084:
-            if (set && !dev->shadow_e)
-                mic461_load_shadow(0x000e0000, 0x10000);
-
             dev->shadow_e = set;
             break;
 
@@ -144,9 +184,6 @@ mic461_write(uint32_t addr, UNUSED(uint8_t val), void *priv)
 
         case 0x0b0:
         case 0x0b4:
-            if (set && !dev->shadow_f)
-                mic461_load_shadow(0x000f0000, 0x10000);
-
             dev->shadow_f = set;
             break;
 
@@ -205,6 +242,11 @@ mic461_init(UNUSED(const device_t *info))
 
     if (mem_size < 16384)
         mem_remap_top_ex_nomid(384, 16000);
+    else {
+        mic461_add_dup(dev, &dev->dup_c, 0x00fc0000);
+        mic461_add_dup(dev, &dev->dup_e, 0x00fe0000);
+        mic461_add_dup(dev, &dev->dup_f, 0x00ff0000);
+    }
 
     mic461_reset(dev);
 
