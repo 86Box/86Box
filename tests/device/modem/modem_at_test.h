@@ -103,7 +103,7 @@ test_modem_results_and_timers(modem_t *modem)
         return 1;
     modem->connect_report = 1;
     modem_send_res(modem, ResCONNECT);
-    if (test_modem_output(modem, "\r\nCARRIER 9600\r\n\r\nPROTOCOL: NONE\r\n"
+    if (test_modem_output(modem, "\r\nCARRIER 33600\r\n\r\nPROTOCOL: NONE\r\n"
                                  "\r\nCOMPRESSION: NONE\r\n\r\nCONNECT 9600\r\n"))
         return 1;
     if (modem->dte_baudrate != 9615)
@@ -115,6 +115,10 @@ test_modem_results_and_timers(modem_t *modem)
     modem->numericresponse = false;
     modem->connect_report = 2;
     modem->dte_baudrate = 38461;
+    modem_send_res(modem, ResCONNECT);
+    if (test_modem_output(modem, "\r\nCONNECT 33600\r\n"))
+        return 1;
+    modem->connect_report = 0;
     modem_send_res(modem, ResCONNECT);
     if (test_modem_output(modem, "\r\nCONNECT 38400\r\n"))
         return 1;

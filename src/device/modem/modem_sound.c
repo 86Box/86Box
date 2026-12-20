@@ -350,6 +350,20 @@ static const uint32_t hs_pair_cd_ms[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_V92]     = 10520
 };
 
+/* Downstream rate the pair negotiates (both G.711 laws). */
+static const uint32_t hs_pair_rates[MODEM_SOUND_STD_COUNT] = {
+    [MODEM_SOUND_STD_V21]     = 300,
+    [MODEM_SOUND_STD_V22]     = 1200,
+    [MODEM_SOUND_STD_V22BIS]  = 2400,
+    [MODEM_SOUND_STD_V32]     = 9600,
+    [MODEM_SOUND_STD_V32BIS]  = 14400,
+    [MODEM_SOUND_STD_V34]     = 33600,
+    [MODEM_SOUND_STD_K56FLEX] = 52000,
+    [MODEM_SOUND_STD_X2]      = 56000,
+    [MODEM_SOUND_STD_V90]     = 56000,
+    [MODEM_SOUND_STD_V92]     = 56000
+};
+
 static int
 hs_pair_v8bis(int std)
 {
@@ -374,6 +388,12 @@ modem_sound_busy_ms(modem_sound_t *sound)
     uint32_t cycle = profile->busy_on_ms + profile->busy_off_ms;
 
     return ((BUSY_TONE_MS + cycle - 1) / cycle) * cycle;
+}
+
+uint32_t
+modem_sound_line_rate(modem_sound_t *sound, uint32_t baud)
+{
+    return hs_pair_rates[hs_resolve_standard(sound ? atomic_load(&sound->standard) : MODEM_SOUND_STD_AUTO, baud)];
 }
 
 uint32_t

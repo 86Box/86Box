@@ -1997,7 +1997,10 @@ modem_send_res(modem_t *modem, const ResTypes response)
     uint32_t    code                      = -1;
 
     const ResTypes actual = modem_result_for_mode(response, modem->result_mode);
-    const uint32_t reported_baudrate = modem_nominal_baudrate(modem->dte_baudrate);
+    /* W0 and W1 give the serial port speed in CONNECT, W2 gives the line speed. */
+    uint32_t       line_rate         = modem_sound_line_rate(modem->sound, modem->dte_baudrate);
+    uint32_t       reported_baudrate = (modem->connect_report == 2)
+        ? line_rate : modem_nominal_baudrate(modem->dte_baudrate);
     if (modem->result_mode == 0)
         snprintf(response_str_connect, sizeof(response_str_connect), "CONNECT");
     else
@@ -2053,7 +2056,7 @@ modem_send_res(modem_t *modem, const ResTypes response)
         } else if (response_str != NULL) {
             if (response == ResCONNECT && modem->result_mode && modem->connect_report == 1) {
                 char carrier[64];
-                snprintf(carrier, sizeof(carrier), "CARRIER %u", reported_baudrate);
+                snprintf(carrier, sizeof(carrier), "CARRIER %u", line_rate);
                 modem_send_line(modem, carrier);
                 modem_send_line(modem, "PROTOCOL: NONE");
                 modem_send_line(modem, "COMPRESSION: NONE");

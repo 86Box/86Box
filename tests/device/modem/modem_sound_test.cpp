@@ -199,3 +199,17 @@ TEST(ModemSound, BusyToneStopsAfterItsReportedLength)
     }
     modem_sound_close(sound);
 }
+
+TEST(ModemSound, LineRateFollowsTheStandard)
+{
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    EXPECT_EQ(modem_sound_line_rate(sound, 115200), 56000u);
+    EXPECT_EQ(modem_sound_line_rate(sound, 38400), 33600u);
+    EXPECT_EQ(modem_sound_line_rate(sound, 2400), 2400u);
+    EXPECT_EQ(modem_sound_line_rate(nullptr, 115200), 56000u);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V32BIS);
+    EXPECT_EQ(modem_sound_line_rate(sound, 115200), 14400u);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
+    modem_sound_close(sound);
+}

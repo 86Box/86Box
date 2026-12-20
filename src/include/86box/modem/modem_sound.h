@@ -86,6 +86,8 @@ uint32_t modem_sound_dial_ms(const char *number, int s6, int s8, int s11, int pu
 uint32_t modem_sound_ring_ms(modem_sound_t *sound);
 /* Length of the busy tone, in whole cycles. */
 uint32_t modem_sound_busy_ms(modem_sound_t *sound);
+/* Speed at which the modulation standard in use connects. */
+uint32_t modem_sound_line_rate(modem_sound_t *sound, uint32_t baud);
 /* The handshake of the call last answered has reached its data phase: time for CONNECT. */
 int modem_sound_carrier(modem_sound_t *sound);
 /* How long after the answer to connect without modem_sound_carrier(), should the audio have

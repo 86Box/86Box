@@ -84,7 +84,7 @@ enum modem_register_index_t {
 #define MODEM_DEFAULT_S10 14
 #define MODEM_DEFAULT_S11 90
 #define MODEM_DEFAULT_X   4
-#define MODEM_DEFAULT_W   0
+#define MODEM_DEFAULT_W   2
 
 enum modem_telnet_side_t {
     TEL_CLIENT = 0,
