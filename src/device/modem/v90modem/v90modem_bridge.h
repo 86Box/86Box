@@ -55,6 +55,11 @@ int  v90m_put_data(const uint8_t *buf, int len);
 bool v90m_is_connected(void);
 bool v90m_is_hungup(void);
 
+/* Shared DSP serialization lock (protects v90modem helper scratch buffers
+   when the Si3036 softmodem and the serial-modem pair run concurrently). */
+void v90m_dsp_lock(void);
+void v90m_dsp_unlock(void);
+
 /* SpanDSP ITU-T Q.23/Q.24 DTMF receiver wrapper (8000 Hz linear PCM). */
 typedef struct v90m_dtmf_t v90m_dtmf_t;
 typedef void (*v90m_dtmf_cb_t)(void *priv, const char *digits, int len);

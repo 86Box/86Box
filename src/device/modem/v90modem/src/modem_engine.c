@@ -4120,6 +4120,16 @@ static x2_client_dn_t g_x2_client_last_dn;
  * renegotiation and §9.7 cleardown.  See docs/v90_analogue_role.md.
  */
 static bool g_v90_analogue_role = false;
+static int  g_v90_role_override = -1; /* <0 = env, 0 = digital, 1 = analogue */
+
+static bool me_v90_role_is_analogue_cfg(void)
+{
+    const char *role = getenv("ME_V90_ROLE");
+
+    if (role && *role)
+        return strcmp(role, "analogue") == 0;
+    return g_v90_role_override > 0;
+}
 static bool g_analogue_network_access; /* physical bearer, not PCM role */
 /* This call is ANSWERED by the V.90/V.92 analogue role (V.92 9.2.3: the digital
  * modem called). Phase 2 is the analogue modem's whatever the call direction, so
@@ -4482,19 +4492,17 @@ bool me_mode_name_valid(const char *mode)
  * K56flex Draft 0.23 4.1). K56flex's explicit diagnostic role wins. */
 static bool me_offer_pcm_received(const me_offer_t *o, bool calling)
 {
-    const char *role = getenv("ME_V90_ROLE");
     const char *kr = getenv("ME_K56FLEX_ROLE");
 
     if (o->k56)
         return kr && strcmp(kr, "client") == 0
             ? true : kr && strcmp(kr, "server") == 0 ? false : calling;
-    return (o->v90 && role && strcmp(role, "analogue") == 0)
+    return (o->v90 && me_v90_role_is_analogue_cfg())
         || (o->x2 && !o->x2_symmetric && calling);
 }
 
 static bool me_resolve_offer(const char *mode, bool automode)
 {
-    const char *role = getenv("ME_V90_ROLE");
     me_offer_t o;
 
     if (!me_offer_from_mode(mode, automode, &o))
@@ -4524,7 +4532,7 @@ static bool me_resolve_offer(const char *mode, bool automode)
     g_offer_v23_dir = o.v23_dir;
     g_offer_automode = automode;
     g_mode_name = o.name;
-    g_v90_analogue_role = o.v90 && role && strcmp(role, "analogue") == 0;
+    g_v90_analogue_role = o.v90 && me_v90_role_is_analogue_cfg();
     {
         const char *kr = getenv("ME_K56FLEX_ROLE");
 
@@ -4613,13 +4621,12 @@ void me_reset_modulation_offer(void)
 /* The next call's offer as its +MS bounds leave it. */
 static void me_offer_cfg_limits(me_offer_t *o)
 {
-    const char *role = getenv("ME_V90_ROLE");
     int l[4];
 
     pthread_mutex_lock(&g_cfg_mtx);
     memcpy(l, g_cfg_lim, sizeof(l));
     pthread_mutex_unlock(&g_cfg_mtx);
-    me_offer_apply_limits(o, l, o->v90 && role && strcmp(role, "analogue") == 0);
+    me_offer_apply_limits(o, l, o->v90 && me_v90_role_is_analogue_cfg());
 }
 
 void me_modulation_offer_describe(char *buf, size_t len)
@@ -17220,6 +17227,7 @@ void me_init(void)
     pthread_mutex_init(&g_state_mtx, NULL);
     g_analogue_network_access = false;
     g_v8bis_enabled_override = -1;
+    g_v90_role_override = -1;
     vpcm_analogue_peer_reset(&g_v90a_peer);
     /* Report the arithmetic libspandsp was built with, not the flag this
        object saw: an A/B of the two datapaths has to be able to confirm from
@@ -26032,6 +26040,14 @@ void me_set_v8bis(bool enabled)
     g_v8bis_enabled_override = enabled ? 1 : 0;
     pthread_mutex_unlock(&g_state_mtx);
     ME_LOG("[ME] V.8bis negotiation: %s\n", enabled ? "enabled" : "disabled");
+}
+
+void me_set_v90_analogue_role(bool analogue)
+{
+    pthread_mutex_lock(&g_state_mtx);
+    g_v90_role_override = analogue ? 1 : 0;
+    pthread_mutex_unlock(&g_state_mtx);
+    ME_LOG("[ME] V.90/V.92 role: %s\n", analogue ? "analogue" : "digital");
 }
 
 me_law_t me_get_law(void)

@@ -16,6 +16,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#    include "src/v90m_compat.h"
+#else
+#    include <pthread.h>
+#endif
+
 #include <spandsp.h>
 
 #include "modem_engine.h"
@@ -33,7 +39,35 @@ static bool                    g_call_active;
 static bool                    g_connected;
 static int                     g_ring_cap;
 
+/* FIFO ticket lock: the pair worker runs flat out, and an unfair mutex would let it
+   retake the DSP over and over while the emulation thread waits. */
+static pthread_mutex_t g_dsp_mtx  = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  g_dsp_cond = PTHREAD_COND_INITIALIZER;
+static uint32_t        g_dsp_next;
+static uint32_t        g_dsp_serving;
+
 int g_v90m_verbose = 0;
+
+void
+v90m_dsp_lock(void)
+{
+    uint32_t ticket;
+
+    pthread_mutex_lock(&g_dsp_mtx);
+    ticket = g_dsp_next++;
+    while (ticket != g_dsp_serving)
+        pthread_cond_wait(&g_dsp_cond, &g_dsp_mtx);
+    pthread_mutex_unlock(&g_dsp_mtx);
+}
+
+void
+v90m_dsp_unlock(void)
+{
+    pthread_mutex_lock(&g_dsp_mtx);
+    g_dsp_serving++;
+    pthread_cond_broadcast(&g_dsp_cond);
+    pthread_mutex_unlock(&g_dsp_mtx);
+}
 
 int
 v90m_stderr_fprintf(FILE *fp, const char *fmt, ...)
@@ -104,24 +138,44 @@ v90m_init(const v90m_callbacks_t *cbs, int verbose)
     g_v90m_verbose = verbose ? 1 : 0;
 
     if (!g_engine_inited) {
+        v90m_dsp_lock();
         me_set_verbose(g_v90m_verbose);
         me_init();
+        v90m_dsp_unlock();
         g_engine_inited = true;
     } else {
+        v90m_dsp_lock();
         me_set_verbose(g_v90m_verbose);
+        v90m_dsp_unlock();
     }
+}
+
+static void
+v90m_end_call_locked(void)
+{
+    if (!g_engine_inited || !g_call_active)
+        return;
+
+    g_call_active = false;
+    g_connected   = false;
+    me_hangup();
+    me_flush_diagnostic_captures();
+    me_flush_io_schedule();
+    me_on_sip_disconnected();
 }
 
 void
 v90m_destroy(void)
 {
+    v90m_dsp_lock();
     if (g_call_active)
-        v90m_end_call();
+        v90m_end_call_locked();
 
     if (g_engine_inited) {
         me_destroy();
         g_engine_inited = false;
     }
+    v90m_dsp_unlock();
 
     memset(&g_cbs, 0, sizeof(g_cbs));
     g_connect_info_cb = NULL;
@@ -134,7 +188,9 @@ v90m_set_v8bis(bool enabled)
 {
     if (!g_engine_inited)
         return;
+    v90m_dsp_lock();
     me_set_v8bis(enabled);
+    v90m_dsp_unlock();
 }
 
 void
@@ -143,8 +199,9 @@ v90m_start_call(int law, const char *mode)
     if (!g_engine_inited)
         return;
 
+    v90m_dsp_lock();
     if (g_call_active)
-        v90m_end_call();
+        v90m_end_call_locked();
 
     v250_ctl_reset(&g_v250_settings);
     if (mode && strcmp(mode, "v92") == 0) {
@@ -166,6 +223,7 @@ v90m_start_call(int law, const char *mode)
     me_on_sip_connected();
     g_ring_cap    = me_put_space();
     g_call_active = true;
+    v90m_dsp_unlock();
 }
 
 void
@@ -174,12 +232,9 @@ v90m_end_call(void)
     if (!g_engine_inited || !g_call_active)
         return;
 
-    g_call_active = false;
-    g_connected   = false;
-    me_hangup();
-    me_flush_diagnostic_captures();
-    me_flush_io_schedule();
-    me_on_sip_disconnected();
+    v90m_dsp_lock();
+    v90m_end_call_locked();
+    v90m_dsp_unlock();
 }
 
 void
@@ -205,10 +260,12 @@ v90m_process_block(const int16_t *rx_8k, int16_t *tx_8k, int samples, int law)
                                               : linear_to_ulaw(rx_8k[off + i]);
         }
 
+        v90m_dsp_lock();
         me_rx_g711(rx_cw, chunk);
         me_replay_wait_workers();
         (void) me_tx_g711(tx_cw, chunk);
         me_replay_wait_workers();
+        v90m_dsp_unlock();
 
         for (int i = 0; i < chunk; i++) {
             tx_8k[off + i] = (law == V90M_LAW_ALAW) ? alaw_to_linear(tx_cw[i])

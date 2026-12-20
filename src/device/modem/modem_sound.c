@@ -16,6 +16,7 @@
  */
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,13 @@
 
 #include <86box/86box.h>
 #include <86box/sound.h>
+#include <86box/plat_unused.h>
 #include <86box/modem/modem_sound.h>
+
+#ifdef USE_SOFTMODEM
+#    include "v90modem/v90modem_bridge.h"
+#    include "v90modem/v90modem_pair.h"
+#endif
 
 #ifndef M_PI
 #    define M_PI 3.14159265358979323846
@@ -44,6 +51,13 @@
 #endif
 
 #define HS_MAX_SEGS 40
+
+/* Full handshake audio from two back-to-back v90modem instances (USE_SOFTMODEM builds). */
+#define PAIR_RATE       8000
+#define PAIR_TAIL_MS    500    /* the pair keeps playing this long after carrier detect */
+#define PAIR_TIMEOUT_MS 5000   /* give up on a stalled pair this long after the expected end */
+#define PAIR_LP_HZ      3600.0 /* removes the images of the 8 kHz line audio */
+#define PAIR_LEVEL      (2.0 / 32768.0)
 
 enum {
     RING_PATTERN_NORTH_AMERICA,
@@ -168,6 +182,15 @@ struct modem_sound_t {
     int hs_full;
     int hs_off;
     int hs_connected; /* CONNECT arrived during the full handshake, which plays out regardless */
+    int hs_pair;      /* the full handshake comes from the back-to-back modem pair */
+    uint32_t pair_gen; /* pair session, 0 once it is over */
+    int pair_started;
+    double pair_pos;
+    double pair_hist[2][4];
+    double pair_bq[5];
+    double pair_z[2][4];
+    int stereo_now;   /* out_right holds a separate right channel sample */
+    double out_right;
     hs_plan_t hs_plan;
     hs_state_t hs_state[HS_MAX_SEGS];
     dial_step_t steps[MAX_STEPS];
@@ -367,6 +390,53 @@ hs_resolve_standard(int standard, uint32_t baud)
     return MODEM_SOUND_STD_V90;
 }
 
+#ifdef USE_SOFTMODEM
+/* v90modem modulation names for the back-to-back pair. */
+static const char *const hs_pair_modes[MODEM_SOUND_STD_COUNT] = {
+    [MODEM_SOUND_STD_V21]     = "v21",
+    [MODEM_SOUND_STD_V22]     = "v22-1200",
+    [MODEM_SOUND_STD_V22BIS]  = "v22",
+    [MODEM_SOUND_STD_V32]     = "v32",
+    [MODEM_SOUND_STD_V32BIS]  = "v32bis",
+    [MODEM_SOUND_STD_V34]     = "v34",
+    [MODEM_SOUND_STD_K56FLEX] = "k56",
+    [MODEM_SOUND_STD_X2]      = "x2",
+    [MODEM_SOUND_STD_V90]     = "v90",
+    [MODEM_SOUND_STD_V92]     = "v92"
+};
+
+/* Carrier detect time of the pair in ms after answer. The pair is deterministic, so the
+   virtual ISP can schedule CONNECT ahead of time; these match what it measures (in 20 ms
+   blocks, both G.711 laws), with V.8bis on for K56flex, V.90 and V.92. */
+static const uint32_t hs_pair_cd_ms[MODEM_SOUND_STD_COUNT] = {
+    [MODEM_SOUND_STD_V21]     = 6480,
+    [MODEM_SOUND_STD_V22]     = 9560,
+    [MODEM_SOUND_STD_V22BIS]  = 8760,
+    [MODEM_SOUND_STD_V32]     = 10640,
+    [MODEM_SOUND_STD_V32BIS]  = 10540,
+    [MODEM_SOUND_STD_V34]     = 13500,
+    [MODEM_SOUND_STD_K56FLEX] = 23700,
+    [MODEM_SOUND_STD_X2]      = 14780,
+    [MODEM_SOUND_STD_V90]     = 18320,
+    [MODEM_SOUND_STD_V92]     = 10520
+};
+
+static int
+hs_pair_v8bis(int std)
+{
+    return std == MODEM_SOUND_STD_K56FLEX || std == MODEM_SOUND_STD_V90 || std == MODEM_SOUND_STD_V92;
+}
+
+static void
+hs_pair_timing(hs_plan_t *p, int std)
+{
+    if (std <= MODEM_SOUND_STD_AUTO || std >= MODEM_SOUND_STD_COUNT || !hs_pair_cd_ms[std])
+        return;
+    p->cd    = hs_pair_cd_ms[std];
+    p->total = p->cd + PAIR_TAIL_MS;
+}
+#endif
+
 /* V.8 call menu shared by V.34 and V.90: ANSam, CM, JM, CJ. Returns the end time. */
 static uint32_t
 hs_v8(hs_plan_t *p)
@@ -533,6 +603,9 @@ hs_plan_build(hs_plan_t *p, int std)
             break;
         }
     }
+#ifdef USE_SOFTMODEM
+    hs_pair_timing(p, std);
+#endif
 }
 
 uint32_t
@@ -621,8 +694,56 @@ modem_sound_speaker(modem_sound_t *sound, int mode, int level)
 }
 
 static void
+modem_sound_pair_end(modem_sound_t *sound)
+{
+#ifdef USE_SOFTMODEM
+    if (sound->pair_gen)
+        v90m_pair_stop(sound->pair_gen);
+#endif
+    sound->pair_gen = 0;
+    sound->hs_pair  = 0;
+}
+
+#ifdef USE_SOFTMODEM
+static void
+modem_sound_pair_begin(modem_sound_t *sound, int std)
+{
+    int region = atomic_load(&sound->region);
+    int law    = (region == MODEM_SOUND_REGION_UK || region == MODEM_SOUND_REGION_EUROPE)
+                     ? V90M_LAW_ALAW : V90M_LAW_ULAW;
+
+    sound->pair_started = 0;
+    sound->pair_pos     = 0.0;
+    memset(sound->pair_hist, 0, sizeof(sound->pair_hist));
+    memset(sound->pair_z, 0, sizeof(sound->pair_z));
+
+    /* Second-order Butterworth low-pass after the 8 kHz -> output rate interpolation. */
+    if (sound->rate > 2.0 * PAIR_LP_HZ) {
+        double w0    = 2.0 * M_PI * PAIR_LP_HZ / sound->rate;
+        double alpha = sin(w0) / 1.41421356237309504880; /* Q = 1 / sqrt(2) */
+        double a0    = 1.0 + alpha;
+
+        sound->pair_bq[0] = (1.0 - cos(w0)) / 2.0 / a0;
+        sound->pair_bq[1] = (1.0 - cos(w0)) / a0;
+        sound->pair_bq[2] = sound->pair_bq[0];
+        sound->pair_bq[3] = -2.0 * cos(w0) / a0;
+        sound->pair_bq[4] = (1.0 - alpha) / a0;
+    } else {
+        sound->pair_bq[0] = 1.0;
+        sound->pair_bq[1] = sound->pair_bq[2] = sound->pair_bq[3] = sound->pair_bq[4] = 0.0;
+    }
+
+    if (std <= MODEM_SOUND_STD_AUTO || std >= MODEM_SOUND_STD_COUNT || !hs_pair_modes[std])
+        return;
+    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], law, hs_pair_v8bis(std));
+    sound->hs_pair  = sound->pair_gen != 0;
+}
+#endif
+
+static void
 modem_sound_start_handshake(modem_sound_t *sound, int arg)
 {
+    modem_sound_pair_end(sound);
     sound->phase = PH_HANDSHAKE;
     sound->sample = 0;
     sound->phase1 = sound->phase2 = sound->phase3 = 0.0;
@@ -632,16 +753,23 @@ modem_sound_start_handshake(modem_sound_t *sound, int arg)
     sound->hs_answerer = !!(arg & MODEM_SOUND_ANSWER_ANSWERER);
     if (sound->hs_full) {
         const uint32_t baud = (uint32_t) (arg >> 8) * 100u;
-        hs_plan_build(&sound->hs_plan, hs_resolve_standard(atomic_load(&sound->standard), baud));
+        int            std  = hs_resolve_standard(atomic_load(&sound->standard), baud);
+        hs_plan_build(&sound->hs_plan, std);
         memset(sound->hs_state, 0, sizeof(sound->hs_state));
         for (int i = 0; i < HS_MAX_SEGS; i++)
             sound->hs_state[i].rng = 0x9e3779b9u * (uint32_t) (i + 1) + 12345u;
+#ifdef USE_SOFTMODEM
+        modem_sound_pair_begin(sound, std);
+#endif
     }
 }
 
 static void
 modem_sound_apply_event(modem_sound_t *sound, int type, int arg)
 {
+    /* Anything but CONNECT during the full handshake ends the pair's audio. */
+    if (type != MODEM_SOUND_CONNECT || sound->phase != PH_HANDSHAKE || !sound->hs_full)
+        modem_sound_pair_end(sound);
     switch (type) {
         case MODEM_SOUND_ANSWER:
             modem_sound_start_handshake(sound, arg);
@@ -688,6 +816,7 @@ modem_sound_take_events(modem_sound_t *sound)
         }
         switch (event->type) {
             case MODEM_SOUND_DIAL:
+                modem_sound_pair_end(sound);
                 modem_build_dial(sound, event->number, (event->arg >> 10) & 0xff,
                                  event->arg & 0xff, (event->arg >> 18) & 0xff,
                                  (event->arg >> 8) & 1, (event->arg >> 26) & 1);
@@ -897,25 +1026,136 @@ hs_sample(modem_sound_t *sound, uint32_t ms)
 
 /* ATM: 0 off, 1 on until carrier is detected, 2 always on, 3 on while answering only. */
 static int
-hs_audible(const modem_sound_t *sound, int mode, uint32_t ms)
+hs_audible_cd(const modem_sound_t *sound, int mode, int cd)
 {
     switch (mode) {
         case 1:
-            return ms < sound->hs_plan.cd;
+            return !cd;
         case 2:
             return 1;
         case 3:
-            return sound->hs_answerer && ms < sound->hs_plan.cd;
+            return sound->hs_answerer && !cd;
         default:
             return 0;
     }
 }
+
+static int
+hs_audible(const modem_sound_t *sound, int mode, uint32_t ms)
+{
+    return hs_audible_cd(sound, mode, ms >= sound->hs_plan.cd);
+}
+
+#ifdef USE_SOFTMODEM
+/* Catmull-Rom interpolation between h[1] and h[2]. */
+static double
+pair_cubic(const double *h, double t)
+{
+    return h[1] + 0.5 * t * (h[2] - h[0]
+                             + t * (2.0 * h[0] - 5.0 * h[1] + 4.0 * h[2] - h[3]
+                                    + t * (3.0 * (h[1] - h[2]) + h[3] - h[0])));
+}
+
+static double
+pair_filter(modem_sound_t *sound, int ch, double x)
+{
+    double       *z = sound->pair_z[ch];
+    const double *b = sound->pair_bq;
+    double        y = b[0] * x + b[1] * z[0] + b[2] * z[1] - b[3] * z[2] - b[4] * z[3];
+
+    z[1] = z[0];
+    z[0] = x;
+    z[3] = z[2];
+    z[2] = y;
+    return y;
+}
+
+/* Advance the 8 kHz stereo pair stream by one output sample. Returns 0 before the first
+   pair sample arrives. */
+static int
+modem_sound_pair_step(modem_sound_t *sound, double *caller, double *answerer)
+{
+    int16_t c;
+    int16_t a;
+
+    sound->pair_pos += (double) PAIR_RATE / sound->rate;
+    while (sound->pair_pos >= 1.0) {
+        if (!v90m_pair_pop_sample(sound->pair_gen, &c, &a)) {
+            /* Not started yet, or an underrun: hold the position. */
+            sound->pair_pos = sound->pair_started ? 0.999 : 1.0;
+            if (!sound->pair_started)
+                return 0;
+            break;
+        }
+        sound->pair_started = 1;
+        for (int ch = 0; ch < 2; ch++) {
+            double *h = sound->pair_hist[ch];
+            h[0]      = h[1];
+            h[1]      = h[2];
+            h[2]      = h[3];
+            h[3]      = (ch ? a : c) * PAIR_LEVEL;
+        }
+        sound->pair_pos -= 1.0;
+    }
+    *caller   = pair_filter(sound, 0, pair_cubic(sound->pair_hist[0], sound->pair_pos));
+    *answerer = pair_filter(sound, 1, pair_cubic(sound->pair_hist[1], sound->pair_pos));
+    return 1;
+}
+
+/* Full handshake from the back-to-back modem pair: caller on the left channel, answerer on
+   the right. The pair stream is consumed whatever the speaker mode, since carrier detect
+   follows its playback position. */
+static double
+modem_sound_pair_sample(modem_sound_t *sound, int mode, uint32_t ms)
+{
+    double caller;
+    double answerer;
+    bool   cd  = true;
+    bool   fin = true;
+
+    if (sound->pair_gen) {
+        if (!v90m_pair_status(sound->pair_gen, &cd, &fin, NULL)) {
+            /* Another modem took over the pair; the imitation plays the rest. */
+            sound->pair_gen = 0;
+            sound->hs_pair  = 0;
+            return 0.0;
+        }
+        if (fin || ms >= sound->hs_plan.total + PAIR_TIMEOUT_MS) {
+            v90m_pair_stop(sound->pair_gen);
+            sound->pair_gen = 0;
+        }
+    }
+    if (!sound->pair_gen) {
+        if (sound->hs_connected) {
+            sound->phase  = PH_ONLINE;
+            sound->sample = 0;
+        }
+        return 0.0;
+    }
+    if (!modem_sound_pair_step(sound, &caller, &answerer))
+        return 0.0;
+    if ((sound->hs_connected && mode != 0) || hs_audible_cd(sound, mode, cd)) {
+        sound->audible_now = 1;
+        sound->stereo_now  = 1;
+        sound->out_right   = tanh(answerer);
+        return tanh(caller);
+    }
+    return 0.0;
+}
+#else
+static double
+modem_sound_pair_sample(UNUSED(modem_sound_t *sound), UNUSED(int mode), UNUSED(uint32_t ms))
+{
+    return 0.0;
+}
+#endif
 
 static double
 modem_sound_sample(modem_sound_t *sound, int mode)
 {
     double value = 0.0;
     sound->audible_now = 0;
+    sound->stereo_now = 0;
     if (sound->phase == PH_DIAL) {
         if (sound->step_index < sound->step_count) {
             const dial_step_t *step = &sound->steps[sound->step_index];
@@ -976,7 +1216,9 @@ modem_sound_sample(modem_sound_t *sound, int mode)
         }
     } else if (sound->phase == PH_HANDSHAKE) {
         const uint32_t ms = (uint32_t) (((uint64_t) sound->sample * 1000u) / sound->rate);
-        if (sound->hs_full) {
+        if (sound->hs_full && sound->hs_pair)
+            value = modem_sound_pair_sample(sound, mode, ms);
+        else if (sound->hs_full) {
             if (ms >= sound->hs_plan.total) {
                 if (sound->hs_connected) {
                     sound->phase = PH_ONLINE;
@@ -1017,13 +1259,16 @@ modem_sound_get_buffer(int32_t *buffer, uint16_t length, void *priv)
     const double gain = 11000.0 * gains[level];
     for (uint16_t i = 0; i < length; i++) {
         double sample = modem_sound_sample(sound, mode);
-        if (sound->audible_now)
-            sample += 0.01 * modem_noise(sound);
+        double right  = sound->stereo_now ? sound->out_right : sample;
+        if (sound->audible_now) {
+            double noise = 0.01 * modem_noise(sound);
+            sample += noise;
+            right += noise;
+        }
         if (mode == 0)
-            sample = 0.0;
-        const int32_t output = (int32_t) (sample * gain);
-        buffer[(i << 1)] += output;
-        buffer[(i << 1) + 1] += output;
+            sample = right = 0.0;
+        buffer[(i << 1)] += (int32_t) (sample * gain);
+        buffer[(i << 1) + 1] += (int32_t) (right * gain);
     }
 }
 
@@ -1070,6 +1315,18 @@ modem_sound_close(modem_sound_t *sound)
         sound->in_use = 0;
         sound_source_remove(sound->source);
         sound->source = NULL;
+#ifdef USE_SOFTMODEM
+        /* The audio callback will not run again to take the hangup. */
+        if (sound->pair_gen)
+            v90m_pair_stop(sound->pair_gen);
+        sound->pair_gen = 0;
+        sound->hs_pair  = 0;
+        for (int i = 0; i < MODEM_SOUND_SLOTS; i++) {
+            if (modem_speakers[i] && modem_speakers[i]->in_use)
+                return;
+        }
+        v90m_pair_shutdown();
+#endif
     }
 }
 
