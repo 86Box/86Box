@@ -329,7 +329,7 @@ static const device_config_t pc9861k_config[] = {
 // clang-format on
 
 const device_t pc9861k_device = {
-    .name          = "NEC PC-9861K",
+    .name          = "NEC PC-9861K RS-232C Expansion Board",
     .internal_name = "pc9861k",
     .flags         = DEVICE_CBUS,
     .local         = 0,

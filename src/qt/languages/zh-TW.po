@@ -465,9 +465,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "靜音(&M)"
 
-msgid "E&mpty"
-msgstr "卸載(&M)"
-
 msgid "Reload previous image"
 msgstr "載入上一個映像"
 
@@ -507,14 +504,8 @@ msgstr "確定"
 msgid "Cancel"
 msgstr "取消"
 
-msgid "&Default"
-msgstr "預設(&D)"
-
 msgid "Language:"
 msgstr "語言:"
-
-msgid "Gain"
-msgstr "增益"
 
 msgid "File name:"
 msgstr "檔案名:"
@@ -524,9 +515,6 @@ msgstr "磁碟大小:"
 
 msgid "RPM mode:"
 msgstr "轉速 (RPM) 模式:"
-
-msgid "Progress:"
-msgstr "進度:"
 
 msgid "Width:"
 msgstr "寬度:"
@@ -549,12 +537,6 @@ msgstr "效能"
 msgid "Machine type:"
 msgstr "機器類型:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (腳座 168 及 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (其他)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] 腳座 7 (單電壓)"
 
@@ -575,9 +557,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "CPU 類型:"
-
-msgid "Speed:"
-msgstr "速度:"
 
 msgid "Frequency:"
 msgstr "頻率:"
@@ -784,9 +763,6 @@ msgstr "MIDI 輸出:"
 msgid "Standalone MPU-401"
 msgstr "獨立 MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "使用單精度浮點 (FLOAT32) 音訊"
-
 msgid "FM synth driver:"
 msgstr "FM 合成驅動器:"
 
@@ -955,12 +931,6 @@ msgstr "加速 IDE"
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr "移除 IDE 傳輸模式速度限制。硬碟及光碟機時序仍然套用。"
 
-msgid "Hard disks:"
-msgstr "硬碟:"
-
-msgid "Firmware Version"
-msgstr "韌體版本"
-
 msgid "DSP Version"
 msgstr "DSP 版本"
 
@@ -1018,9 +988,6 @@ msgstr "以下 IDE 控制器要求之通道已被其他裝置佔用，將無法�
 msgid "Do you want to save the configuration anyway?"
 msgstr "確定仍要儲存此組態？"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "磁區(S):"
 
@@ -1075,11 +1042,8 @@ msgstr "3.5 英吋 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5 英吋 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5 英吋 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5 英吋 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5 英吋 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5 英吋 2.88M"
@@ -1272,9 +1236,6 @@ msgstr "聲音"
 msgid "%1 (not detected)"
 msgstr "%1 (未偵測到)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (主機將重新取樣)"
-
 msgid "Network"
 msgstr "網路"
 
@@ -1436,9 +1397,6 @@ msgstr "按壓 %1 或滑鼠中鍵釋放滑鼠"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "按壓 %1 或側按鍵以釋放滑鼠"
-
-msgid "Bus"
-msgstr "匯流排"
 
 msgid "File"
 msgstr "檔案"
@@ -2267,12 +2225,6 @@ msgstr "移除目錄失敗"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "機器目錄中的某些檔案無法刪除。請手動刪除它們。"
 
-msgid "Build"
-msgstr "建置"
-
-msgid "Version"
-msgstr "版本"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "86Box 的更新可用: %1 %2"
 
@@ -2311,12 +2263,6 @@ msgstr "沒有螢幕畫面擷取"
 
 msgid "Search"
 msgstr "搜尋"
-
-msgid "Searching for VMs…"
-msgstr "搜尋虛擬機器…"
-
-msgid "Found %1"
-msgstr "找到 %1"
 
 msgid "System"
 msgstr "系統"
@@ -2393,14 +2339,8 @@ msgstr "無法讀取檔案"
 msgid "Unable to write file"
 msgstr "無法寫入檔案"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "不支援非 512 位元組磁區大小的 HDI 或 HDX 映像。"
-
 msgid "Disk image file already exists"
 msgstr "磁碟映像檔案已存在"
-
-msgid "Please specify a valid file name."
-msgstr "請指定有效的檔案名。"
 
 msgid "Disk image created"
 msgstr "已創建磁碟映像"
@@ -3172,9 +3112,6 @@ msgstr "修訂版號"
 msgid "Controller"
 msgstr "控制器"
 
-msgid "Show Crosshair"
-msgstr "顯示十字線"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3277,12 +3214,6 @@ msgstr "Adlib 位址"
 msgid "Use EEPROM setting"
 msgstr "使用 EEPROM 中的設定"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "實時時鐘 IRQ"
 
@@ -3300,9 +3231,6 @@ msgstr "啟用 OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "接收 MIDI 輸入 (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB 低 DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH 變體 (6 通道)"
@@ -3337,9 +3265,6 @@ msgstr "開啟電源時啟用舊式音效"
 msgid "Connect SB-Link cable with supported boards"
 msgstr "將 SB-Link 連接線連接至受支援的介面卡"
 
-msgid "GUS type"
-msgstr "GUS 類型"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "啟用 0x04 \"結束 86Box\" 命令"
 
@@ -3369,12 +3294,6 @@ msgstr "字元集"
 
 msgid "XGA type"
 msgstr "XGA 類型"
-
-msgid "Instance"
-msgstr "實例"
-
-msgid "MMIO Address"
-msgstr "MMIO 位址"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC 類型"
@@ -3555,9 +3474,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "啟用 EMS"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 MB 的位址"
@@ -4494,9 +4410,6 @@ msgstr "右聲道"
 msgid "Allow Flash BIOS Updates"
 msgstr "允許更新 BIOS 快閃記憶體"
 
-msgid "Slot #"
-msgstr "插槽 #"
-
 msgid "Parallel Port"
 msgstr "並列埠"
 
@@ -4617,9 +4530,6 @@ msgstr "932 (日文)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (正體中文)"
 
-msgid "Sample rate:"
-msgstr "取樣率:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "啟用音訊輸入 (麥克風/線輸入)"
 
@@ -4628,9 +4538,6 @@ msgstr "音訊輸入裝置:"
 
 msgid "Audio input sample rate:"
 msgstr "音訊輸入取樣率:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "模擬器混音至主機輸出裝置之取樣率。"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5107,9 +5014,6 @@ msgstr "傾印記憶體"
 msgid "Start (hex, register or seg:off):"
 msgstr "起始 (16 進制，暫存器或區段:偏移):"
 
-msgid "Length (hex bytes):"
-msgstr "長度 (16 進制位元組):"
-
 msgid "Address space:"
 msgstr "位址空間:"
 
@@ -5125,9 +5029,6 @@ msgstr "僅主記憶體及其他直接映射記憶體被讀取。未映射及不
 
 msgid "Binary files"
 msgstr "二進位檔"
-
-msgid "The length must be a hex number above 0."
-msgstr "長度必須為非 0 之 16 進制數。"
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "充填位元組必須為從 00 到 FF 的 16 進制數值。"
@@ -6526,8 +6427,8 @@ msgstr "PC-1 (31250 bps, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "PC-9861K 序列板"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "NEC PC-9861K RS-232C 擴充板"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "通道 2 (COM2) 中斷"

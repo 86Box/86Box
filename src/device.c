@@ -277,6 +277,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "PC/AT XTIDE (Primary Only)", .new = "PC/AT XTIDE (primary only)" },
         { .old = "CMD PCI-0648 (Tertiary and Quaternary)", .new = "CMD PCI-0648 (tertiary and quaternary)" },
         { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
+        { .old = "NEC PC-9861K", .new = "NEC PC-9861K RS-232C Expansion Board" },
         { 0 }
     };
 

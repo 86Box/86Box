@@ -476,9 +476,6 @@ msgstr "&Vorige schijf"
 msgid "&Mute"
 msgstr "&Dempen"
 
-msgid "E&mpty"
-msgstr "&Leeg"
-
 msgid "Reload previous image"
 msgstr "Herlaad vorige schijfkopie"
 
@@ -518,14 +515,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Annuleren"
 
-msgid "&Default"
-msgstr "&Standaard"
-
 msgid "Language:"
 msgstr "Taal:"
-
-msgid "Gain"
-msgstr "Versterking"
 
 msgid "File name:"
 msgstr "Bestandsnaam:"
@@ -535,9 +526,6 @@ msgstr "Schijfgrootte:"
 
 msgid "RPM mode:"
 msgstr "RPM-modus:"
-
-msgid "Progress:"
-msgstr "Voortgang:"
 
 msgid "Width:"
 msgstr "Breedte:"
@@ -560,12 +548,6 @@ msgstr "Prestaties"
 msgid "Machine type:"
 msgstr "Machinetype:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 en 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Diversen)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (Enkel Voltage)"
 
@@ -586,9 +568,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "CPU type:"
-
-msgid "Speed:"
-msgstr "Snelheid:"
 
 msgid "Frequency:"
 msgstr "Frequentie:"
@@ -799,9 +778,6 @@ msgstr "MIDI uit:"
 msgid "Standalone MPU-401"
 msgstr "Zelfstandige MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Gebruik FLOAT32-geluid"
-
 msgid "FM synth driver:"
 msgstr "FM-synthesizerstuurprogramma:"
 
@@ -976,12 +952,6 @@ msgstr ""
 "timingbeperkingen van de harde schijf en het cd-romstation blijven wel van "
 "kracht."
 
-msgid "Hard disks:"
-msgstr "Harde schijven:"
-
-msgid "Firmware Version"
-msgstr "Firmware versie"
-
 msgid "DSP Version"
 msgstr "DSP versie"
 
@@ -1041,9 +1011,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Wilt u de configuratie toch opslaan?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sectoren:"
 
@@ -1098,11 +1065,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1295,9 +1259,6 @@ msgstr "Geluid"
 msgid "%1 (not detected)"
 msgstr "%1 (niet gedetecteerd)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (de host past de samplefrequentie aan)"
-
 msgid "Network"
 msgstr "Netwerk"
 
@@ -1460,9 +1421,6 @@ msgstr "Druk op %1 of middelste knop om de muis los te laten"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Klik %1 of zijknop om muis vrij te geven"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "Bestand"
@@ -2298,12 +2256,6 @@ msgstr ""
 "Enkele bestanden in de machinemap kunnen niet verwijderd worden. Verwijder "
 "deze handmatig."
 
-msgid "Build"
-msgstr "Build"
-
-msgid "Version"
-msgstr "Versie"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Een update van 86Box is beschikbaar: %1 %2"
 
@@ -2339,12 +2291,6 @@ msgstr "Geen schermafbeelding"
 
 msgid "Search"
 msgstr "Zoeken"
-
-msgid "Searching for VMs…"
-msgstr "Zoeken naar VMs…"
-
-msgid "Found %1"
-msgstr "Gevonden %1"
 
 msgid "System"
 msgstr "Systeem"
@@ -2423,16 +2369,8 @@ msgstr "Kan bestand niet lezen"
 msgid "Unable to write file"
 msgstr "Kan bestand niet schrijven"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr ""
-"HDI- of HDX-schijfkopieën met een andere sectorgrootte dan 512 worden niet "
-"ondersteund."
-
 msgid "Disk image file already exists"
 msgstr "Schijfkopiebestand bestaat al"
-
-msgid "Please specify a valid file name."
-msgstr "Geef een geldige bestandsnaam op."
 
 msgid "Disk image created"
 msgstr "Schijfkopie aangemaakt"
@@ -3218,9 +3156,6 @@ msgstr "Revisie"
 msgid "Controller"
 msgstr "Controller"
 
-msgid "Show Crosshair"
-msgstr "Toon crosshair"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3323,12 +3258,6 @@ msgstr "Adlib-adres"
 msgid "Use EEPROM setting"
 msgstr "Gebruik EEPROM-instelling"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
@@ -3346,9 +3275,6 @@ msgstr "OPL inschakelen"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "MIDI-ingang ontvangen (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB lage DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH-variant (6-kanaals)"
@@ -3383,9 +3309,6 @@ msgstr "Oude audio inschakelen bij het opstarten"
 msgid "Connect SB-Link cable with supported boards"
 msgstr "Verbindt SB-Link-kabel met ondersteunde kaarten"
 
-msgid "GUS type"
-msgstr "GUS-type"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Schakel het commando 0x04 \"Exit 86Box\" in"
 
@@ -3415,12 +3338,6 @@ msgstr "Tekenset"
 
 msgid "XGA type"
 msgstr "XGA-type"
-
-msgid "Instance"
-msgstr "Instantie"
-
-msgid "MMIO Address"
-msgstr "MMIO-adres"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC type"
@@ -3601,9 +3518,6 @@ msgstr "6MB-piggybackoptie"
 
 msgid "Board number (jumper E9-E12)"
 msgstr "Kaartnummer (jumper E9-E12)"
-
-msgid "Enable EMS"
-msgstr "Schakel EMS in"
 
 msgid "Address for > 2 MB"
 msgstr "Adres voor > 2 MB"
@@ -4543,9 +4457,6 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Slot #"
-msgstr "Slot nr."
-
 msgid "Parallel Port"
 msgstr "Parallelaansluiting"
 
@@ -4666,9 +4577,6 @@ msgstr "932 (Japans)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Traditioneel Chinees)"
 
-msgid "Sample rate:"
-msgstr "Samplefrequentie:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Schakel audioinvoer in (mic/lijn in)"
 
@@ -4677,9 +4585,6 @@ msgstr "Audio invoerapparaat:"
 
 msgid "Audio input sample rate:"
 msgstr "Audio invoer-samplefrequentie:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Emulator mixfrequentie naar het host-uitvoerapparaat."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5222,9 +5127,6 @@ msgstr "Dump geheugen"
 msgid "Start (hex, register or seg:off):"
 msgstr "Start (hexadecimaal, register of seg:off):"
 
-msgid "Length (hex bytes):"
-msgstr "Lengte (hexadecimale bytes):"
-
 msgid "Address space:"
 msgstr "Adresruimte:"
 
@@ -5242,9 +5144,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Binaire bestanden"
-
-msgid "The length must be a hex number above 0."
-msgstr "De lengte moet een hexadecimaal getal groter dan 0 zijn."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "De opvulbyte moet een hexadecimaal getal in het bereik 00 en FF zijn."
@@ -6676,8 +6575,8 @@ msgstr "PC-1 (31250 bps, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "PC-9861K-seriële kaart"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "NEC PC-9861K RS-232C-uitbreidingskaart"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Interrupt van kanaal 2 (COM2)"

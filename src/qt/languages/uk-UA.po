@@ -480,9 +480,6 @@ msgstr "Попе&редній оптичний диск"
 msgid "&Mute"
 msgstr "&Відключити звук"
 
-msgid "E&mpty"
-msgstr "&Пустий"
-
 msgid "Reload previous image"
 msgstr "Знову завантажити попередній образ"
 
@@ -522,14 +519,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Відміна"
 
-msgid "&Default"
-msgstr "&За замовчуванням"
-
 msgid "Language:"
 msgstr "Мова:"
-
-msgid "Gain"
-msgstr "Посилення"
 
 msgid "File name:"
 msgstr "Ім'я файлу:"
@@ -539,9 +530,6 @@ msgstr "Розмір диска:"
 
 msgid "RPM mode:"
 msgstr "RPM-режим:"
-
-msgid "Progress:"
-msgstr "Прогрес:"
 
 msgid "Width:"
 msgstr "Ширина:"
@@ -564,12 +552,6 @@ msgstr "Продуктивність"
 msgid "Machine type:"
 msgstr "Тип машини:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 та 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (різне)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (без подвійного живлення)"
 
@@ -590,9 +572,6 @@ msgstr "ЦП:"
 
 msgid "CPU type:"
 msgstr "Тип ЦП:"
-
-msgid "Speed:"
-msgstr "Швидкість:"
 
 msgid "Frequency:"
 msgstr "Частота:"
@@ -803,9 +782,6 @@ msgstr "Вихід MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Окремий MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "FLOAT32 звук"
-
 msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
@@ -980,12 +956,6 @@ msgstr ""
 "Прибирає ліміт швидкості режиму передачі даних IDE. Таймінги жорстких дисків "
 "та дисководів CD-ROM залишаються чинними."
 
-msgid "Hard disks:"
-msgstr "Жорсткі диски:"
-
-msgid "Firmware Version"
-msgstr "Версія прошивки"
-
 msgid "DSP Version"
 msgstr "Версія DSP"
 
@@ -1045,9 +1015,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Ви все одно хочете зберегти конфігурацію?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Сектора:"
 
@@ -1102,11 +1069,8 @@ msgstr "3,5\" (720 Кб)"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" (1,44 Мб)"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" (1,25 Мб, PC-98)"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" (1,44 Мб, 300/360 об./хв.)"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" (1,44 Мб/1,25 Мб, 300/360 об./хв.)"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" (2,88 Мб)"
@@ -1306,9 +1270,6 @@ msgstr "Звук"
 msgid "%1 (not detected)"
 msgstr "%1 (не виявлено)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Гц (основна система зробить передискретизацію)"
-
 msgid "Network"
 msgstr "Мережа"
 
@@ -1471,9 +1432,6 @@ msgstr "Натисніть %1 або середню кнопку миші, що�
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Натисніть %1 або бічну кнопку миші, щоб звільнити курсор"
-
-msgid "Bus"
-msgstr "Шина"
 
 msgid "File"
 msgstr "Файл"
@@ -2329,12 +2287,6 @@ msgstr "Збій під час видалення папки"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Деякі файли в папці машини неможливо видалити. Будь ласка, видаліть їх вручну."
 
-msgid "Build"
-msgstr "Збірка"
-
-msgid "Version"
-msgstr "Версія"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Доступне оновлення для 86Box: %1 %2"
 
@@ -2370,12 +2322,6 @@ msgstr "Немає скріншоту"
 
 msgid "Search"
 msgstr "Пошук"
-
-msgid "Searching for VMs…"
-msgstr "Пошук віртуальних машин…"
-
-msgid "Found %1"
-msgstr "Знайдено %1"
 
 msgid "System"
 msgstr "Система"
@@ -2452,14 +2398,8 @@ msgstr "Неможливо прочитати файл"
 msgid "Unable to write file"
 msgstr "Неможливо записати файл"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Образи HDI або HDX з розміром сектора, відмінним від 512, не підтримуються."
-
 msgid "Disk image file already exists"
 msgstr "Файл образу диска вже існує"
-
-msgid "Please specify a valid file name."
-msgstr "Вкажіть правильне ім'я файлу."
 
 msgid "Disk image created"
 msgstr "Образ диску створено"
@@ -3233,9 +3173,6 @@ msgstr "Ревізія"
 msgid "Controller"
 msgstr "Контролер"
 
-msgid "Show Crosshair"
-msgstr "Показати перехрестя"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3338,12 +3275,6 @@ msgstr "Адреса AdLib"
 msgid "Use EEPROM setting"
 msgstr "Використовувати налаштування EEPROM"
 
-msgid "WSS IRQ"
-msgstr "IRQ WSS"
-
-msgid "WSS DMA"
-msgstr "DMA WSS"
-
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
@@ -3361,9 +3292,6 @@ msgstr "Ввімкнути OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Отримання MIDI-входу (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB низький DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "Варіант 6CH (6-канальний)"
@@ -3398,9 +3326,6 @@ msgstr "Увімкнути застаріле аудіо при увімкнен
 msgid "Connect SB-Link cable with supported boards"
 msgstr "Підключати кабель SB-Link до підтримуваних плат"
 
-msgid "GUS type"
-msgstr "Тип GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Увімкнути команду 0x04 «Вихід з 86Box»"
 
@@ -3430,12 +3355,6 @@ msgstr "Набір символів"
 
 msgid "XGA type"
 msgstr "Тип XGA"
-
-msgid "Instance"
-msgstr "Примірник"
-
-msgid "MMIO Address"
-msgstr "Адреса MMIO"
 
 msgid "RAMDAC type"
 msgstr "Тип RAMDAC"
@@ -3616,9 +3535,6 @@ msgstr "Опція розширення «Piggyback» на 6 МБ"
 
 msgid "Board number (jumper E9-E12)"
 msgstr "Номер плати (перемичка E9–E12)"
-
-msgid "Enable EMS"
-msgstr "Увімкнути EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Адреса для > 2 МБ"
@@ -4556,9 +4472,6 @@ msgstr "Правий канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Увімкнути оновлення BIOS"
 
-msgid "Slot #"
-msgstr "№ слота"
-
 msgid "Parallel Port"
 msgstr "Паралельний порт"
 
@@ -4679,9 +4592,6 @@ msgstr "932 (японська)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (китайська, традиційне письмо)"
 
-msgid "Sample rate:"
-msgstr "Частота дискретизації:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Увімкнути аудіовхід (мікрофон/лінійний вхід)"
 
@@ -4690,9 +4600,6 @@ msgstr "Аудіопристрій:"
 
 msgid "Audio input sample rate:"
 msgstr "Частота дискретизації аудіосигналу:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Частота мікшування емулятора для вихідного пристрою хоста."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr "Частота, на якій відкривається пристрій захоплення вхідного сигналу хоста.\n\n44100 без залишку ділиться на частоти SB16/AWE32: 44.1/22/11 кГц."
@@ -5226,9 +5133,6 @@ msgstr "Вивантаження пам'яті"
 msgid "Start (hex, register or seg:off):"
 msgstr "Почати (Hex-значення, регістр або seg:off):"
 
-msgid "Length (hex bytes):"
-msgstr "Довжина (у Hex-байтах):"
-
 msgid "Address space:"
 msgstr "Адресний простір:"
 
@@ -5246,9 +5150,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Бінарні файли"
-
-msgid "The length must be a hex number above 0."
-msgstr "Довжина має бути Hex-числом більше 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "Байт-заповнювач має бути Hex-числом від 00 до FF."
@@ -6685,8 +6586,8 @@ msgstr "PC-1 (31250 біт/с, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 біт/с, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "Плата послідовних портів PC-9861K"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "Плата розширення RS-232C NEC PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Переривання каналу 2 (COM2)"

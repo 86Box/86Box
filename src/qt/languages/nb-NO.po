@@ -460,9 +460,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Demp"
 
-msgid "E&mpty"
-msgstr "T&øm"
-
 msgid "Reload previous image"
 msgstr "Last inn forrige diskfil"
 
@@ -502,14 +499,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Avbryt"
 
-msgid "&Default"
-msgstr "&Standard"
-
 msgid "Language:"
 msgstr "Språk:"
-
-msgid "Gain"
-msgstr "Forsterkning"
 
 msgid "File name:"
 msgstr "Filnavn:"
@@ -519,9 +510,6 @@ msgstr "Diskstørrelse:"
 
 msgid "RPM mode:"
 msgstr "RPM-modus:"
-
-msgid "Progress:"
-msgstr "Fremdrift:"
 
 msgid "Width:"
 msgstr "Bredde:"
@@ -544,12 +532,6 @@ msgstr "Ytelse"
 msgid "Machine type:"
 msgstr "Maskintype:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Sokkel 168 og 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (øvrige)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Sokkel 7 (enkel spenning)"
 
@@ -570,9 +552,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "CPU-type:"
-
-msgid "Speed:"
-msgstr "Hastighet:"
 
 msgid "Frequency:"
 msgstr "Frekvens:"
@@ -778,9 +757,6 @@ msgstr "MIDI-ut:"
 msgid "Standalone MPU-401"
 msgstr "Selvstendig MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Bruk FLOAT32-lyd"
-
 msgid "FM synth driver:"
 msgstr "FM-synth-driver:"
 
@@ -946,12 +922,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "Harddisker:"
-
-msgid "Firmware Version"
-msgstr "Firmware-versjon"
-
 msgid "DSP Version"
 msgstr "DSP-versjon"
 
@@ -1011,9 +981,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektorer:"
 
@@ -1068,11 +1035,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1260,9 +1224,6 @@ msgstr "Lyd"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Nettverk"
 
@@ -1421,9 +1382,6 @@ msgstr "Trykk %1 eller midtknappen for å slippe mus"
 
 msgid "Press %1 or side button to release mouse"
 msgstr ""
-
-msgid "Bus"
-msgstr "Buss"
 
 msgid "File"
 msgstr "Fil"
@@ -2235,12 +2193,6 @@ msgstr "Fjerning av mappe mislyktes"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Noen filer i maskinens mappe kunne ikke slettes. Vennligst slett dem manuelt."
 
-msgid "Build"
-msgstr "Bygg"
-
-msgid "Version"
-msgstr "Versjon"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "En oppdatering til 86Box er tilgjengelig: %1 %2"
 
@@ -2276,12 +2228,6 @@ msgstr "Ingen skjermbilde"
 
 msgid "Search"
 msgstr "Søk"
-
-msgid "Searching for VMs…"
-msgstr "Søker etter VMer…"
-
-msgid "Found %1"
-msgstr "Fant %1"
 
 msgid "System"
 msgstr "System"
@@ -2358,14 +2304,8 @@ msgstr "Kunne ikke lese fil"
 msgid "Unable to write file"
 msgstr "Kunne ikke skrive fil"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "HDI- eller HDX-bilder med en sektorstørrelse annen enn 512 støttes ikke."
-
 msgid "Disk image file already exists"
 msgstr "Diskbildefilen finnes allerede"
-
-msgid "Please specify a valid file name."
-msgstr "Vennligst spesifiser et gyldig filnavn."
 
 msgid "Disk image created"
 msgstr "Diskbilde opprettet"
@@ -3128,9 +3068,6 @@ msgstr "Revisjon"
 msgid "Controller"
 msgstr "Kontroller"
 
-msgid "Show Crosshair"
-msgstr "Vis siktekorn"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3233,12 +3170,6 @@ msgstr "Adlib-adresse"
 msgid "Use EEPROM setting"
 msgstr "Bruk EEPROM-innstilling"
 
-msgid "WSS IRQ"
-msgstr "WSS-IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS-DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ for RTC"
 
@@ -3256,9 +3187,6 @@ msgstr "Aktiver OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Motta MIDI-inngang (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB lav DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH-variant (6-kanals)"
@@ -3293,9 +3221,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "GUS-type"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Aktiver 0x04-kommandoen \"Avslutt 86Box\""
 
@@ -3325,12 +3250,6 @@ msgstr "Tegnsett"
 
 msgid "XGA type"
 msgstr "XGA-type"
-
-msgid "Instance"
-msgstr "Forekomst"
-
-msgid "MMIO Address"
-msgstr "MMIO-adresse"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC-type"
@@ -3511,9 +3430,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Aktiver EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Adresse for > 2 MB"
@@ -4449,9 +4365,6 @@ msgstr "Høyre kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Tillat oppdatering av BIOS via flash"
 
-msgid "Slot #"
-msgstr "Slot nr"
-
 msgid "Parallel Port"
 msgstr "Parallellport"
 
@@ -4572,9 +4485,6 @@ msgstr "932 (Japansk)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Tradisjonell kinesisk)"
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4582,9 +4492,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -5024,9 +4931,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5040,9 +4944,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6425,7 +6326,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

@@ -459,9 +459,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Stíšiť"
 
-msgid "E&mpty"
-msgstr "&Vystrihnúť"
-
 msgid "Reload previous image"
 msgstr "Načítať znova predchádzajúci obraz"
 
@@ -501,14 +498,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Storno"
 
-msgid "&Default"
-msgstr "&Východiskové"
-
 msgid "Language:"
 msgstr "Jazyk:"
-
-msgid "Gain"
-msgstr "Zosilnenie"
 
 msgid "File name:"
 msgstr "Názov súboru:"
@@ -518,9 +509,6 @@ msgstr "Veľkosť disku:"
 
 msgid "RPM mode:"
 msgstr "Režim ot./m:"
-
-msgid "Progress:"
-msgstr "Priebeh:"
 
 msgid "Width:"
 msgstr "Šírka:"
@@ -543,12 +531,6 @@ msgstr "Výkon"
 msgid "Machine type:"
 msgstr "Typ počítača:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (pätice 168 a 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (ostatné)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (jednonapäťový)"
 
@@ -569,9 +551,6 @@ msgstr "Procesor:"
 
 msgid "CPU type:"
 msgstr "Procesor:"
-
-msgid "Speed:"
-msgstr "Rýchlosť:"
 
 msgid "Frequency:"
 msgstr "Frekvencia:"
@@ -777,9 +756,6 @@ msgstr "MIDI výstup:"
 msgid "Standalone MPU-401"
 msgstr "Samostatný MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Použiť zvuk FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Ovládač FM syntetizátora:"
 
@@ -945,12 +921,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "Pevné disky:"
-
-msgid "Firmware Version"
-msgstr "Verzia firmvéru"
-
 msgid "DSP Version"
 msgstr "Verzia DSP-u"
 
@@ -1010,9 +980,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektory:"
 
@@ -1067,11 +1034,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1259,9 +1223,6 @@ msgstr "Zvuk"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Sieť"
 
@@ -1420,9 +1381,6 @@ msgstr "Stlačte %1 alebo prostredné tlačidlo na uvoľnenie myši"
 
 msgid "Press %1 or side button to release mouse"
 msgstr ""
-
-msgid "Bus"
-msgstr "Zbernica"
 
 msgid "File"
 msgstr "Súbor"
@@ -2239,12 +2197,6 @@ msgstr "Odstránenie adresára sa nepodarilo"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Niektoré súbory v adresári zariadenia nebolo možné odstrániť. Odstráňte ich prosím ručne."
 
-msgid "Build"
-msgstr "Build"
-
-msgid "Version"
-msgstr "Verzia"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Je k dispozícii aktualizácia pre 86Box: %1 %2"
 
@@ -2280,12 +2232,6 @@ msgstr "Žiadny snímok obrazovky"
 
 msgid "Search"
 msgstr "Hľadať"
-
-msgid "Searching for VMs…"
-msgstr "Hľadanie virtuálnych počítačov…"
-
-msgid "Found %1"
-msgstr "Nájdené %1"
 
 msgid "System"
 msgstr "Systém"
@@ -2362,14 +2308,8 @@ msgstr "Nebolo možné prečítať súbor"
 msgid "Unable to write file"
 msgstr "Nebolo možné zapisovať do súboru"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Obraz disku vo formáte HDI alebo HDX s veľkosťou sektora inou ako 512 bajtov nie sú podporované."
-
 msgid "Disk image file already exists"
 msgstr "Súbor obrazu disku už existuje"
-
-msgid "Please specify a valid file name."
-msgstr "Zadajte platný názov súboru."
 
 msgid "Disk image created"
 msgstr "Obraz disku bol vytvorený"
@@ -3133,9 +3073,6 @@ msgstr "Revízia"
 msgid "Controller"
 msgstr "Ovládač"
 
-msgid "Show Crosshair"
-msgstr "Zobrazenie kríža"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3238,12 +3175,6 @@ msgstr "Adresa Adlib"
 msgid "Use EEPROM setting"
 msgstr "Použiť nastavenie EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ hodin reálneho času"
 
@@ -3261,9 +3192,6 @@ msgstr "Povolenie OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Príjem vstupu MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Nízky DMA kanál SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Variant 6CH (6-kanálový)"
@@ -3298,9 +3226,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Typ GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Povolenie príkazu 0x04 \"Ukončiť 86Box\""
 
@@ -3330,12 +3255,6 @@ msgstr "Súbor znakov"
 
 msgid "XGA type"
 msgstr "Typ XGA"
-
-msgid "Instance"
-msgstr "Inštancia"
-
-msgid "MMIO Address"
-msgstr "Adresa MMIO"
 
 msgid "RAMDAC type"
 msgstr "Typ RAMDAC"
@@ -3516,9 +3435,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Povoliť EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Adresa pre > 2 MB"
@@ -4455,9 +4371,6 @@ msgstr "Pravý kanál"
 msgid "Allow Flash BIOS Updates"
 msgstr "Povoliť aktualizácie Flash BIOS"
 
-msgid "Slot #"
-msgstr "Číslo slotu"
-
 msgid "Parallel Port"
 msgstr "Paralelný port"
 
@@ -4578,9 +4491,6 @@ msgstr "932 (japončina)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (klasická čínština)"
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4588,9 +4498,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -5031,9 +4938,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5047,9 +4951,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6432,7 +6333,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
