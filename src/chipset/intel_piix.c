@@ -1191,6 +1191,11 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 fregs[0x4e] = mx ? (val & 0xfc) : val;
                 if ((dev->type >= 4) && !mx)
                     kbc_alias_update_io_mapping(dev);
+                if (mx) {
+                    /* What the flash is selected for changed. */
+                    flash_bios_decode_changed();
+                    flushmmucache_nopc();
+                }
                 break;
             case 0x4f:
                 if (mx)
@@ -1961,6 +1966,9 @@ piix_reset_hard(piix_t *dev)
 
     if (mx) {
         mpiix_reset_regs(dev);
+        /* BIOSE is back at its default, which leaves the lower BIOS unselected. */
+        flash_bios_decode_changed();
+        flushmmucache_nopc();
         dev->max_func = 0;
         pci_set_irq_routing(PCI_INTA, PCI_IRQ_DISABLED);
         pci_set_irq_routing(PCI_INTB, PCI_IRQ_DISABLED);
@@ -2265,6 +2273,30 @@ piix_reset(void *priv)
         sff_set_irq_mode(dev->bm[1], IRQ_MODE_MIRQ_0);
 }
 
+/* BIOSCS# for a read: the MPIIX claims the lower 64K of the BIOS space only
+   while BIOSE (4Eh) enables it -- bits 5 and 4 for 0E0000h-0E3FFFh, bit 6 for
+   0E4000h-0EFFFFh, with the same alias at FFFE0000h -- and the extended 128K
+   at FFFC0000h with bit 7 (82371MX 3.2.10, 4.1.3). A cycle nothing claims
+   reads as FFh. The 380D's BIOS enables the lower half for the POST code that
+   runs there (BIOSE 78h) and turns it off again at the end of POST (08h) [E:
+   register sampling through POST], so after POST the E segment reads FFh [M],
+   which EMM386 sees as free upper memory. The top 64K is left selected: the
+   BIOS leaves bit 3 set and the PAM shadows it. */
+static int
+mpiix_bios_read_gate(uint32_t addr, void *priv)
+{
+    const piix_t  *dev   = (const piix_t *) priv;
+    const uint8_t  biose = dev->regs[0][0x4e];
+    const uint32_t low   = addr & 0xffff;
+
+    if (((addr >= 0x000e0000) && (addr <= 0x000effff)) || ((addr >= 0xfffe0000) && (addr <= 0xfffeffff)))
+        return (low < 0x4000) ? ((biose & 0x30) == 0x30) : !!(biose & 0x40);
+    if ((addr >= 0xfffc0000) && (addr <= 0xfffdffff))
+        return !!(biose & 0x80);
+
+    return 1;
+}
+
 /* BIOSCS# for a write: the PIIX4 asserts it only while XBCS bit 2, BIOSCS#
    Write Protect Enable, is set, and only in the BIOS space the XBCS decodes
    -- the top 64K always, the lower 64K with bit 6, the extended 384K with
@@ -2306,6 +2338,10 @@ piix_close(void *priv)
     if (flash_bios_write_gate_priv == dev) {
         flash_bios_write_gate      = NULL;
         flash_bios_write_gate_priv = NULL;
+    }
+    if (flash_bios_read_gate_priv == dev) {
+        flash_bios_read_gate      = NULL;
+        flash_bios_read_gate_priv = NULL;
     }
 
     if (dev->type < 4)
@@ -2366,6 +2402,8 @@ piix_init(const device_t *info)
     }
 
     if (dev->type == PIIX_TYPE_MPIIX) {
+        flash_bios_read_gate      = mpiix_bios_read_gate;
+        flash_bios_read_gate_priv = dev;
         /* The one PIO-only IDE channel; its decode stays off until IDETIM enables it. */
         device_add(&ide_pci_device);
         timer_add(&dev->swsmi_timer, mpiix_swsmi_expire, dev, 0);
