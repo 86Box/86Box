@@ -38,6 +38,35 @@ pclog(const char *, ...)
 {
 }
 
+/* The handshake itself is not under test here. */
+uint32_t
+v90m_pair_start(const char *, int, bool)
+{
+    return 0;
+}
+
+void
+v90m_pair_stop(uint32_t)
+{
+}
+
+void
+v90m_pair_shutdown(void)
+{
+}
+
+bool
+v90m_pair_pop_sample(uint32_t, int16_t *, int16_t *)
+{
+    return false;
+}
+
+bool
+v90m_pair_status(uint32_t, bool *, bool *, int *)
+{
+    return false;
+}
+
 void
 sound_source_remove(void *source)
 {

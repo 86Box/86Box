@@ -2236,6 +2236,15 @@ modem_carrier_loss_tick(modem_t *modem)
     }
 }
 
+/* The far end has answered and the handshake heard on the speaker is over. The time limit
+   connects without a handshake, or one whose audio has stalled. */
+static bool
+modem_call_has_carrier(modem_t *modem)
+{
+    return modem->call_progress_elapsed_ms >= modem->call_connect_at_ms
+           || (modem->call_answer_sound_started && modem_sound_carrier(modem->sound));
+}
+
 static void
 modem_carrier_wait_tick(modem_t *modem)
 {
@@ -2585,11 +2594,11 @@ modem_dial(modem_t *modem, const char *str)
         modem->call_answer_at_ms = 0;
         modem->call_dial_end_ms = modem_dial_sound_ms(modem, MODEM_LOCAL_DIAL_SOUND_NUMBER);
         modem->call_connect_at_ms = modem->call_dial_end_ms + MODEM_LOCAL_DIAL_CONNECT_DELAY_MS;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             /* Dial, ringback, answer tone and handshake, then connect. */
             modem->call_answer_at_ms = modem->call_dial_end_ms + modem_sound_ring_ms(modem->sound);
             modem->call_connect_at_ms = modem->call_answer_at_ms
-                                        + modem_sound_connect_for(modem->sound, modem->dte_baudrate);
+                                        + modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
             modem_sound_event(modem->sound, MODEM_SOUND_DIAL, MODEM_LOCAL_DIAL_SOUND_NUMBER,
                               modem_dial_sound_arg(modem));
         } else
@@ -4297,7 +4306,7 @@ modem_accept_incoming_call(modem_t *modem)
         modem->callback_call = false;
         modem->ringing       = false;
         modem->callback_done = true;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             /* Answer-side handshake first; the tick starts the session when it ends. */
             modem->answer_side = true;
             modem->call_progress_active = true;
@@ -4305,7 +4314,7 @@ modem_accept_incoming_call(modem_t *modem)
             modem->call_answer_sound_started = false;
             modem->call_progress_elapsed_ms = 0;
             modem->call_answer_at_ms = 0;
-            modem->call_connect_at_ms = modem_sound_connect_for(modem->sound, modem->dte_baudrate);
+            modem->call_connect_at_ms = modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
             return;
         }
         modem_start_local_ip_connection(modem);
@@ -4315,7 +4324,7 @@ modem_accept_incoming_call(modem_t *modem)
     if (modem->waitingclientsocket != -1) {
         modem->clientsocket        = modem->waitingclientsocket;
         modem->waitingclientsocket = -1;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             modem->answer_side = true;
             modem->ringing = false;
             modem->tcpIpSocketConnected = true;
@@ -4422,23 +4431,23 @@ modem_cmdpause_timer_callback(void *priv)
 
     if (modem->call_progress_active) {
         modem->call_progress_elapsed_ms++;
-        if (modem->local_ip_dialing
-            && modem->call_progress_elapsed_ms >= modem->call_connect_at_ms) {
+        if (modem->local_ip_dialing && modem_call_has_carrier(modem)) {
             modem->call_progress_active = false;
             modem->local_ip_dialing = false;
             modem->answer_side = false;
             modem_start_local_ip_connection(modem);
         } else {
             if ((modem->tcpIpSocketConnected
-                 || (modem->local_ip_dialing && modem_sound_full(modem->sound)))
+                 || (modem->local_ip_dialing && modem_sound_has_handshake(modem->sound)))
                 && !modem->call_answer_sound_started
                 && modem->call_progress_elapsed_ms >= modem->call_answer_at_ms) {
                 modem_sound_event(modem->sound, MODEM_SOUND_ANSWER,
                                   NULL, MODEM_SOUND_ANSWER_ARG(modem->answer_side, modem->dte_baudrate));
                 modem->call_answer_sound_started = true;
+                modem->call_connect_at_ms = modem->call_progress_elapsed_ms
+                                            + modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
             }
-            if (modem->tcpIpSocketConnected
-                && modem->call_progress_elapsed_ms >= modem->call_connect_at_ms) {
+            if (modem->tcpIpSocketConnected && modem_call_has_carrier(modem)) {
                 const bool answered = modem->answer_side;
 
                 modem->call_progress_active = false;
@@ -4961,8 +4970,7 @@ static const device_config_t modem_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Off",               .value = MODEM_SOUND_HANDSHAKE_OFF },
-            { .description = "Simple",            .value = MODEM_SOUND_HANDSHAKE_SIMPLE },
+            { .description = "Off",                                    .value = MODEM_SOUND_HANDSHAKE_OFF },
             { .description = "Full (answer tone, negotiation and training)", .value = MODEM_SOUND_HANDSHAKE_FULL },
             { .description = "" }
         },

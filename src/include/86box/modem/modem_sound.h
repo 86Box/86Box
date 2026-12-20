@@ -18,7 +18,7 @@
 #define MODEM_SOUND_DIAL_CONNECT_AFTER (1 << 9)
 /* Outgoing ringback cycles; 0 skips ringback. Incoming rings use S0. */
 #ifndef MODEM_SOUND_RING_COUNT
-#    define MODEM_SOUND_RING_COUNT 3
+#    define MODEM_SOUND_RING_COUNT 1
 #endif
 #if MODEM_SOUND_RING_COUNT < 0 || MODEM_SOUND_RING_COUNT > 1000
 #    error "MODEM_SOUND_RING_COUNT must be between 0 and 1000"
@@ -52,14 +52,13 @@ enum {
     MODEM_SOUND_RINGING
 };
 
-/* Handshake sound setting. The values are saved in configuration files. */
+/* Handshake setting. The values are saved in configuration files (0 was a short imitation). */
 enum {
-    MODEM_SOUND_HANDSHAKE_SIMPLE = 0,
-    MODEM_SOUND_HANDSHAKE_FULL   = 1, /* answer tone, negotiation and training */
-    MODEM_SOUND_HANDSHAKE_OFF    = 2  /* silent, and the call connects without the delay */
+    MODEM_SOUND_HANDSHAKE_FULL = 1,
+    MODEM_SOUND_HANDSHAKE_OFF  = 2 /* silent, and the call connects without the delay */
 };
 
-/* Modulation standard whose handshake is imitated when the full handshake is on. */
+/* Modulation standard of the handshake. */
 enum {
     MODEM_SOUND_STD_AUTO = 0, /* chosen from the DTE speed */
     MODEM_SOUND_STD_V21,
@@ -82,15 +81,14 @@ void modem_sound_speaker(modem_sound_t *sound, int mode, int level);
 void modem_sound_set_region(modem_sound_t *sound, int region);
 /* handshake is MODEM_SOUND_HANDSHAKE_*; standard is MODEM_SOUND_STD_*. */
 void modem_sound_set_handshake(modem_sound_t *sound, int handshake, int standard);
-int modem_sound_full(modem_sound_t *sound);
+int modem_sound_has_handshake(modem_sound_t *sound);
 uint32_t modem_sound_dial_ms(const char *number, int s6, int s8, int s11, int pulse, int detect);
 uint32_t modem_sound_ring_ms(modem_sound_t *sound);
-uint32_t modem_sound_handshake_ms(void);
-/* Handshake length for the given DTE speed: the fixed length for the simple handshake, 0 when off. */
+/* The handshake of the call last answered has reached its data phase: time for CONNECT. */
+int modem_sound_carrier(modem_sound_t *sound);
+/* How long after the answer to connect without modem_sound_carrier(), should the audio have
+   stalled. 0 when the handshake is off. */
 uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud);
-/* When a virtual ISP call should report CONNECT: before the end of the full handshake, so the
-   last of the sound plays over link negotiation and authentication. */
-uint32_t modem_sound_connect_for(modem_sound_t *sound, uint32_t baud);
 
 /* Reusable regional PSTN line tone generator (shared with AC'97 softmodem). */
 enum {
