@@ -18,8 +18,14 @@
 
 #ifdef _WIN32
 #    include "src/v90m_compat.h"
+typedef DWORD dsp_tid_t;
+#    define dsp_self()      GetCurrentThreadId()
+#    define dsp_is_self(t)  ((t) == GetCurrentThreadId())
 #else
 #    include <pthread.h>
+typedef pthread_t dsp_tid_t;
+#    define dsp_self()      pthread_self()
+#    define dsp_is_self(t)  pthread_equal((t), pthread_self())
 #endif
 
 #include <spandsp.h>
@@ -40,23 +46,29 @@ static bool                    g_connected;
 static int                     g_ring_cap;
 
 /* FIFO ticket lock: the pair worker runs flat out, and an unfair mutex would let it
-   retake the DSP over and over while the emulation thread waits. */
+   retake the DSP over and over while the emulation thread waits. Recursive, as the
+   callbacks run inside v90m_process_block() and may end the call. */
 static pthread_mutex_t g_dsp_mtx  = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_dsp_cond = PTHREAD_COND_INITIALIZER;
 static uint32_t        g_dsp_next;
 static uint32_t        g_dsp_serving;
+static dsp_tid_t       g_dsp_owner; /* valid while g_dsp_depth is not 0 */
+static int             g_dsp_depth;
 
 int g_v90m_verbose = 0;
 
 void
 v90m_dsp_lock(void)
 {
-    uint32_t ticket;
-
     pthread_mutex_lock(&g_dsp_mtx);
-    ticket = g_dsp_next++;
-    while (ticket != g_dsp_serving)
-        pthread_cond_wait(&g_dsp_cond, &g_dsp_mtx);
+    if (!g_dsp_depth || !dsp_is_self(g_dsp_owner)) {
+        uint32_t ticket = g_dsp_next++;
+
+        while (ticket != g_dsp_serving)
+            pthread_cond_wait(&g_dsp_cond, &g_dsp_mtx);
+        g_dsp_owner = dsp_self();
+    }
+    g_dsp_depth++;
     pthread_mutex_unlock(&g_dsp_mtx);
 }
 
@@ -64,8 +76,10 @@ void
 v90m_dsp_unlock(void)
 {
     pthread_mutex_lock(&g_dsp_mtx);
-    g_dsp_serving++;
-    pthread_cond_broadcast(&g_dsp_cond);
+    if (!--g_dsp_depth) {
+        g_dsp_serving++;
+        pthread_cond_broadcast(&g_dsp_cond);
+    }
     pthread_mutex_unlock(&g_dsp_mtx);
 }
 
