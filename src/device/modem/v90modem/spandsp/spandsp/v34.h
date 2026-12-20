@@ -749,6 +749,13 @@ SPAN_DECLARE(int) v34_get_negotiated_mp_rates(v34_state_t *s,
                                               int *bit_rate_a_to_c,
                                               int *bit_rate_c_to_a);
 
+/*! Get the rates MP settled on as seen from this end, in bits per second.  A V.90 call that
+    fell back to V.34 has the call and answer roles swapped, which this accounts for.
+    \return 0 for OK, or -1 if no rates have been negotiated. */
+SPAN_DECLARE(int) v34_get_negotiated_directional_rates(v34_state_t *s,
+                                                       int *tx_bit_rate,
+                                                       int *rx_bit_rate);
+
 /*! The highest rates the peer's last MP permits (V.34 11.4.1.1.4/.2.4), as
     the MP N coding: what a renegotiation could reach if this modem offered
     everything.  \return 0 if an MP has been received, -1 otherwise. */

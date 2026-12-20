@@ -13851,6 +13851,11 @@ static void v34_put_bit_cb(void *user_data, int bit)
                         } else
                             trace_phase("V34 enter DATA: rate=%d", rate);
                     }
+                    /* rate is the receive direction alone, and V.34 is free to
+                       run the two at different rates. */
+                    if (v34_get_negotiated_directional_rates(g_v34, &g_report_tx_rate,
+                                                             &g_report_rx_rate) != 0)
+                        g_report_tx_rate = g_report_rx_rate = 0;
                     /* §11.5 never takes CONNECT back; a retrain only clamps
                        104 while it runs, so do not re-report it. */
                     if (g_data_framing != DS_FRAMING_V42

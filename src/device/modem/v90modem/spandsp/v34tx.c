@@ -12931,6 +12931,24 @@ SPAN_DECLARE(int) v34_get_negotiated_mp_rates(v34_state_t *s,
 }
 /*- End of function --------------------------------------------------------*/
 
+SPAN_DECLARE(int) v34_get_negotiated_directional_rates(v34_state_t *s,
+                                                       int *tx_bit_rate,
+                                                       int *rx_bit_rate)
+{
+    bool call_modem;
+
+    if (!s  ||  !s->tx.negotiated_rates_valid)
+        return -1;
+    /*endif*/
+    /* A V.90 call that fell back to V.34 is the call modem, with calling_party
+       clear (V.90 9.2.1.1.8). */
+    call_modem = s->calling_party  ||  s->tx.v90_v34_fallback;
+    *tx_bit_rate = 2400*((call_modem)  ?  s->tx.negotiated_rate_c_to_a  :  s->tx.negotiated_rate_a_to_c);
+    *rx_bit_rate = 2400*((call_modem)  ?  s->tx.negotiated_rate_a_to_c  :  s->tx.negotiated_rate_c_to_a);
+    return 0;
+}
+/*- End of function --------------------------------------------------------*/
+
 SPAN_DECLARE(int) v34_get_peer_mp_ceiling(v34_state_t *s,
                                           int *bit_rate_a_to_c,
                                           int *bit_rate_c_to_a)

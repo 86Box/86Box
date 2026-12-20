@@ -1186,7 +1186,7 @@ sm_v90_on_connected(void *priv, int rate, int tx_rate, int rx_rate, const char *
     modem_softmodem_t *sm = (modem_softmodem_t *) priv;
 
     pclog("Softmodem: CONNECT %d (%s, down %d / up %d)\n",
-          rate, (carrier && carrier[0]) ? carrier : "unknown", tx_rate, rx_rate);
+          tx_rate ? tx_rate : rate, (carrier && carrier[0]) ? carrier : "unknown", tx_rate, rx_rate);
     sm->state = SM_STATE_V90_DATA;
     sm_start_data_layer(sm);
 }
