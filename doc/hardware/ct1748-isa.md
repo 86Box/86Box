@@ -8,7 +8,8 @@ programs were not patched. No Windows driver was executed by these probes.
 The [initial reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json)
 contains 256 diagnostic programs. The subsequent
 [multiplier/control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json)
-adds 430, for 686 programs and their physical output bytes. These are
+adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
+adds 223, for a total of 909 programs and their physical output bytes. These are
 sampled observations, not complete instruction-set coverage. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -35,8 +36,9 @@ For example, the tested CCR reads after explicit LCCR initialization were
 not establish untested flag behavior or complete 32-bit accumulator precision.
 
 The tested control setup's legacy status read was 0048h without saturation
-and 0068h with saturation. Executing the original word 68830000h changed it
-to 0069h. This observation alone does not specify every effect of that word.
+and 0068h with saturation. Executing the original word 68830000h in the latter
+setup changed it to 0069h. Later interrupt diagnostics below isolate its
+global-enable action and show that it preserves the existing SAT value.
 
 ## Internal data RAM
 
@@ -97,7 +99,7 @@ interrupt behavior or multiple pending writes during service.
 Run the optional standard-library-only tool separately from the emulator:
 
 ```sh
-python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json
+python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json
 python tests/sound/sb_dsp_lle/test_ct1748_diagnostic_subset.py
 ```
 
@@ -113,8 +115,9 @@ and interrupt timing, ADC/DAC and DMA remain outside its scope. It is not connec
 86Box runtime, whose unsupported CSP execution path still reports failure.
 
 Original mu-law/A-law packets stop at word address 00Bh, instruction 63900000h;
-the original IMA initializer now reaches 0FFh, instruction 68830000h, after
-its table stores. This is still an unsupported execution, not a successful
+the original IMA initializer now passes 0FFh, instruction 68830000h, and reaches
+100h, where its enabled peripheral interrupt sources remain unsupported.
+This is still an unsupported execution, not a successful
 initializer or codec. These packets can write AAh before stopping. That early write,
 and the original MCU's zero completion status by itself, must not be taken as
 evidence that a codec executed successfully.
@@ -158,9 +161,9 @@ In the 6821xxxxh family, the immediate low byte selects control fields.
 Mask bit 6 clears the FIFO for both 68214040h and 68210040h, regardless of
 the corresponding value bit. Mask bit 7 updates SAT from value bit 7;
 68210080h clears it and 68218080h sets it. A zero mask leaves the queued
-values intact. The foreground multiplier observations below extend support
-for D1FFh/D9FFh controls; they do not establish all control-field meanings
-or their interaction with interrupts.
+values intact. The foreground multiplier and mailbox-interrupt observations
+below extend support for D1FFh/D9FFh controls; they do not establish every
+control field or interrupt interaction.
 
 The optional evaluator supports these narrow controls and separated FIFO
 value transfers. It conservatively requires eight intervening instructions
@@ -187,12 +190,12 @@ p &= 0xffffffff
 visible = p >> 16
 ```
 
-This describes the tested foreground subset with bits 0/2/5 at 1/0/0,
+This describes the tested real-mode subset with bits 2/5 at 0/0,
 not a complete register specification. The calculation reproduces visible
 outputs and sampled flags; unexposed product low bits are not independently
 validated. The evaluator records masked control
-writes, rejects unmeasured combinations on product use, and rejects interrupt
-execution after configuring these wider control fields. Complex mode and
+writes and rejects unsupported combinations on product use or interrupt
+execution. Bit 0's measured interrupt behavior is described below. Complex mode and
 shifted/accumulating product operations remain unsupported.
 
 With M=N=4000h, D1FFh gives 1000h and D9FFh gives 2000h. The rounding
@@ -204,19 +207,21 @@ an actually zero product, including the rounding bias on a zero product.
 The 32 holdout diagnostics were predicted before running them on the
 card; all predictions matched. The fixture records its prediction hash.
 
-The measured OPIM immediate-transfer form updates N from its immediate value
-even without an OPIN LDN field.
-For example, after loading M=N=4000h in signed format, a later immediate
-2000h changes the stable product output from 2000h to 1000h. The native
+The measured OPIM forms with source T and SL=0 clock M from the old T value
+and N from the immediate value. This was isolated for all fifteen scalar
+ALU operations implemented by the subset. For example, with M=N=4000h,
+changing only T to 2000h and then issuing an immediate 4000h transfer changes
+the stable product from 2000h to 1000h. Separately changing the immediate
+to 2000h with T held at 4000h gives the same result through N. The native
 probes also isolate M-only, N-only and combined OPIN loads. Short-delay
 observations are retained outside the evaluated subset: changing the
 rounding control takes effect with two intervening NOPs in the measured
 sequence. The evaluator conservatively requires eight intervening
 instructions after an input/control load before reading P. This is an
-observation boundary, not a claimed processor latency. OPDI invalidates
-the tracked N value because its multiplier-input behavior is unmeasured.
-Other OPIM ALU forms likewise invalidate N after calculating their result;
-the N-update side effect has only been isolated for immediate transfer.
+observation boundary, not a claimed processor latency. OPDI, unmeasured
+OPIM input forms and the limited Y0-right-bus NOP/store forms invalidate
+both tracked multiplier inputs. Their input effects have not been isolated.
+They cannot silently retain usable old inputs for a later product read.
 
 ## Initializer stores and unresolved transfer
 
@@ -229,3 +234,51 @@ Repeated identical external-condition diagnostics returned different
 combinations (60h, 2Ch and 28h) both with and without 63900000h.
 An initial apparent difference therefore did not establish its function.
 That instruction remains unsupported; it is not implemented as a NOP.
+
+## Mailbox interrupt control and input retention
+
+Word 68830000h enables the measured mailbox interrupt path. With only
+source bit 6 enabled, four distinct host commands each reach vector 4 and
+return their own byte. Disabling the global flag with EB620000h suppresses
+them, and another 68830000h restores delivery. Repeated enables also work.
+These tests include D1FFh and D9FFh control initialization.
+
+68830000h preserves SAT: after an explicit SAT clear, legacy status is
+0049h. The older INI enable EB630000h instead sets SAT, yielding 0069h.
+Treating the two words as identical initialization would lose this difference.
+The observed global status bit remains set during the sampled mailbox ISR.
+Pending-event unmasking, nesting and peripheral interrupt delivery are still
+not modeled.
+
+Numeric bit 0 in 6821xxxxh controls multiplier input loading during the
+measured interrupt. With D9h and M=N=4000h, the ISR loads M=2002h and
+N=3004h and produces 0C01h. D8h suppresses these loads and retains 2000h,
+both inside the handler and after RTI. Reloading only M or only N outside
+the handler separates the retained input values.
+
+Changing this bit inside the ISR distinguishes input inhibition from an
+automatic restoration at return. Enabling before the loads permits the
+new product; enabling only after ignored loads still gives the old product.
+Temporarily enabling the loads and restoring D8h before RTI retains the
+new operands in the caller. No automatic M/N context restoration is added.
+Sampled low-byte A/B/D/T changes and both directions of SR/Z changes are
+also visible to the caller. This does not establish every context field.
+
+Six additional output predictions for new operand pairs and gate transitions
+were saved before running the corresponding native programs; all matched.
+The interrupt fixture records their prediction hash.
+
+## LSRB intermediate flags
+
+The sampled OPIM/OPIN LSRB forms retain a 32-bit intermediate for flags:
+
+```
+intermediate = (L << 16) >> 8
+visible = intermediate >> 16
+```
+
+L=0 and L=1 both have visible output zero, but their CCR high bytes are
+08h and 00h respectively. Z therefore cannot be derived from the visible
+16-bit result. Correcting this also reproduces successive legacy-status
+reads inside the mailbox ISR without inventing CCR save/restore behavior.
+Full accumulator and T fractional feedback remain outside the subset.

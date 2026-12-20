@@ -107,6 +107,11 @@ class ObservedSubset:
         return self.fifo.pop(0)[0]
 
     def load_multiplier(self, register, value):
+        if self.return_pc is not None:
+            if not self.mul_control_known & 1:
+                value = None
+            elif not self.mul_control & 1:
+                return
         setattr(self, register, value)
         # Measured stable-value boundary, not a hardware pipeline model.
         self.mul_delay = 9
@@ -114,7 +119,7 @@ class ObservedSubset:
     def product(self, word):
         if self.m is None or self.n is None or self.mul_control_known != 0x3f:
             self.fail(word, 'uninitialized multiplier input/control fields')
-        if self.mul_control & 0x25 != 1:
+        if self.mul_control & 0x24:
             self.fail(word, 'unmeasured multiplier control combination')
         if self.mul_delay:
             self.fail(word, 'multiplier pipeline separation is outside measured scope')
@@ -206,7 +211,8 @@ class ObservedSubset:
         elif code == 14:
             raw = left & right
         elif code == 26:
-            raw = left >> 8
+            scaled_result = left << 8
+            raw = scaled_result >> 16
         else:
             self.fail(word, f'unimplemented ALU code {code}')
         arithmetic = code in (1, 2, 4, 6, 29)
@@ -294,9 +300,16 @@ class ObservedSubset:
                     self.a = value
                 else:
                     self.push_fifo(value, word)
-            # The measured immediate transfer changes N without an OPIN LDN.
-            # Other OPIM ALU forms have not isolated that side effect.
-            self.load_multiplier('n', word & 65535 if code == 21 else None)
+            # The sampled OPIM forms clock both multiplier inputs. SL=1 and
+            # other L sources have not isolated that side effect.
+            observed = source == 4 and not word & 0x00800000
+            if observed:
+                self.load_multiplier('m', self.t)
+                self.load_multiplier('n', word & 65535)
+            else:
+                self.m = self.n = None
+        elif word == 0x04a90000:
+            self.a = self.transfer_product(word)
         elif word >> 30 == 0:
             code = word >> 17 & 31
             source = word >> 24 & 7
@@ -317,7 +330,7 @@ class ObservedSubset:
             right = self.read_ram(self.xram, self.x0, word) if ldn else None
             if (read_x and zdst == 6) or (read_y and zdst in (2, 3)):
                 self.fail(word, 'simultaneous read/write of the same RAM is not modeled')
-            if code not in (0, 9, 19, 20, 28):
+            if code not in (0, 9, 19, 20, 26, 28):
                 self.fail(word, 'unimplemented indirect ALU operation')
             value = self.alu(code, left, 0, word)
             if value is not None:
@@ -336,7 +349,7 @@ class ObservedSubset:
                 self.load_multiplier('n', right)
             elif rsrc:
                 # These NOP/store forms were measured without reading P.
-                self.n = None
+                self.m = self.n = None
             if zt:
                 self.t = zvalue
             if zdst:
@@ -363,7 +376,7 @@ class ObservedSubset:
             left = self.read_ram(self.xram if source == 0 else self.yram, address, word)
             self.a = self.alu(code, left, 0, word)
             # OPDI multiplier-input behavior has not been measured.
-            self.n = None
+            self.m = self.n = None
         elif word == 0x63400001:
             self.t = self.legacy_status(word)
         elif word in (0x62820000, 0x63020000, 0x63820000):
@@ -381,14 +394,14 @@ class ObservedSubset:
             dest = word >> 1 & 7
             if word & 0x003f0000 or word & 1:
                 self.fail(word, 'extended transfer fields')
-            if source not in (0, 10, 14):
+            if source not in (0, 10, 12, 14):
                 self.fail(word, 'unimplemented direct transfer')
             if source == 0:
                 if dest != 6 or self.x0 is None or not 0 <= self.x0 < 128:
                     self.fail(word, 'unmeasured X0 readback fields/range')
                 value = 0xff00 | self.x0
             else:
-                value = self.a if source == 10 else self.b
+                value = {10: self.a, 12: self.d, 14: self.b}[source]
             if value is None:
                 self.fail(word, 'uninitialized direct-transfer source')
             if dest == 6:
@@ -405,7 +418,8 @@ class ObservedSubset:
             if mask & 0x3f:
                 self.mul_control = self.mul_control & ~mask | value & mask & 0x3f
                 self.mul_control_known |= mask & 0x3f
-                self.mul_delay = 9
+                if mask & 0x1a:
+                    self.mul_delay = 9
             if mask & 0x40:
                 self.fifo.clear()
             if mask & 0x80:
@@ -417,6 +431,10 @@ class ObservedSubset:
             value = word >> 8 & 255
             self.irq_mask = self.irq_mask & ~mask | value & mask
             self.irq_mask_known |= mask
+        elif word == 0x68830000:
+            if self.masked_command:
+                self.fail(word, 'pending-event unmasking is not modeled')
+            self.irq_enabled = True
         elif word == 0xa8080000:
             if self.return_pc is None:
                 self.fail(word, 'RTI without a supported mailbox exchange')
@@ -456,8 +474,8 @@ class ObservedSubset:
                 raise Unsupported('uninitialized interrupt-enable fields')
             if self.irq_enabled and self.irq_mask & ~(0x40 | self.inactive_sources):
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
-            if self.irq_enabled and self.mul_control_known:
-                raise Unsupported('multiplier-control interaction with interrupts is not modeled')
+            if self.irq_enabled and self.mul_control & self.mul_control_known & 0x24:
+                raise Unsupported('extended interrupt control fields are outside measured subset')
             state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
@@ -552,7 +570,7 @@ def inspect_packet(path):
         cpu.run()
         return {'file': path.name, 'status': 'stable_subset_state', 'pc': cpu.pc, 'note': 'Untimed diagnostic subset only; not full program or upload success.'}
     except Unsupported as error:
-        return {'file': path.name, 'status': 'unsupported', 'reason': str(error), 'writes_before_stop': cpu.writes[:32], 'note': 'An early mailbox write does not prove algorithm execution.'}
+        return {'file': path.name, 'status': 'unsupported', 'pc': cpu.pc, 'reason': str(error), 'writes_before_stop': cpu.writes[:32], 'note': 'An early mailbox write does not prove algorithm execution.'}
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('fixtures', type=Path, nargs='*')
