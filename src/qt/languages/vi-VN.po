@@ -6688,22 +6688,10 @@ msgstr ""
 msgid "IRQ (SW1 4-6)"
 msgstr ""
 
-msgid "IRQ 3  (INT0)"
+msgid "INT2 (IRQ 6)"
 msgstr ""
 
-msgid "IRQ 5  (INT1)"
-msgstr ""
-
-msgid "IRQ 6  (INT2)"
-msgstr ""
-
-msgid "IRQ 9  (INT3)"
-msgstr ""
-
-msgid "IRQ 12 (INT5)"
-msgstr ""
-
-msgid "IRQ 13 (INT6, PC-98 mouse clock)"
+msgid "INT3 (IRQ 9)"
 msgstr ""
 
 msgid "DMA switch (SW1 7-8)"

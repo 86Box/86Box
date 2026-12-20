@@ -881,12 +881,12 @@ static const device_config_t pc98_92_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "IRQ 3  (INT0)", .value = 3 },
-            { .description = "IRQ 5  (INT1)", .value = 5 },
-            { .description = "IRQ 6  (INT2)", .value = 6 },
-            { .description = "IRQ 9  (INT3)", .value = 9 },
-            { .description = "IRQ 12 (INT5)", .value = 12 },
-            { .description = "IRQ 13 (INT6, PC-98 mouse clock)", .value = 13 },
+            { .description = "INT0 (IRQ 3)", .value = 3 },
+            { .description = "INT1 (IRQ 5)", .value = 5 },
+            { .description = "INT2 (IRQ 6)", .value = 6 },
+            { .description = "INT3 (IRQ 9)", .value = 9 },
+            { .description = "INT5 (IRQ 12)", .value = 12 },
+            { .description = "INT6 (IRQ 13)", .value = 13 },
             { .description = "", .value = 0 }
         },
         .bios           = { { 0 } }
