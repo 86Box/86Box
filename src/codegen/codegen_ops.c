@@ -28,7 +28,7 @@
 #include "codegen_ops_shift.h"
 #include "codegen_ops_stack.h"
 
-#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
+#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64 || defined __amd64__ || defined _M_X64
 #    define ARM64_ROP_PREFETCH ropPREFETCH
 #    define ARM64_ROP_FEMMS    ropFEMMS
 #else
@@ -190,8 +190,8 @@ RecompOpFn recomp_opcodes_0f_no_mmx[512] = {
 
 RecompOpFn recomp_opcodes_3DNOW[256] = {
 // clang-format off
-#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64
-    /* ARM64: enable only opcodes with implemented and validated rop+lowerer support. */
+#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+    /* ARM64 & x86-64: enable all 3DNow! / 3DNow!+ opcodes with full rop+lowerer support. */
     [0x0c] = ropPI2FW,
     [0x0d] = ropPI2FD,
     [0x1c] = ropPF2IW,

@@ -182,11 +182,13 @@ extern void     codegen_direct_reset(void);
 #if defined(__aarch64__) || defined(_M_ARM64)
 #    define CODEGEN_LINK_ENTRY_OFFSET 24
 #elif defined(_WIN64)
-/*Eight pushes, the frame (imm32), the XMM6-XMM15 saves and MOV RBP, &cpu_state + 128*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 118
+/*Eight pushes, the frame (imm32), the XMM6-XMM15 saves, MOV RBP, &cpu_state + 128,
+  and 10 bytes of multi-byte NOP padding so the link entry is 64-byte aligned.*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 128
 #else
-/*Six pushes, the frame and MOV RBP, &cpu_state + 128*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 24
+/*Six pushes, the frame, MOV RBP, &cpu_state + 128, and 8-byte NOP padding
+  so the link entry is 32-byte aligned for DSB/OpCache fetch.*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 32
 #endif
 
 /*Fill a slot of the pair the previous block returned, for the block about

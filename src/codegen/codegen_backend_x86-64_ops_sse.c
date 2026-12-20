@@ -49,6 +49,11 @@ host_x86_ADDSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0xf2, 0, 0, 2, 0x0f58, dst_reg, src_reg); /*ADDSD dst_reg, src_reg*/
 }
 void
+host_x86_ADDSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf3, 0, 0, 2, 0x0f58, dst_reg, src_reg); /*ADDSS dst_reg, src_reg*/
+}
+void
 host_x86_ANDPD_XREG_ABS(codeblock_t *block, int dst_reg, const void *p)
 {
     emit_xreg_abs(block, 0x66, 0x0f54, dst_reg, p); /*ANDPD dst_reg, [p]*/
@@ -527,6 +532,31 @@ void
 host_x86_SUBSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0xf2, 0, 0, 2, 0x0f5c, dst_reg, src_reg); /*SUBSD dst_reg, src_reg*/
+}
+void
+host_x86_SUBSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf3, 0, 0, 2, 0x0f5c, dst_reg, src_reg); /*SUBSS dst_reg, src_reg*/
+}
+void
+host_x86_MOVSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf3, 0, 0, 2, 0x0f10, dst_reg, src_reg); /*MOVSS dst_reg, src_reg*/
+}
+void
+host_x86_PAVGB_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fe0, dst_reg, src_reg); /*PAVGB dst_reg, src_reg*/
+}
+void
+host_x86_PSHUFD_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm)
+{
+    emit_rr_imm8(block, 0x66, 0, 2, 0x0f70, dst_reg, src_reg, imm); /*PSHUFD dst_reg, src_reg, imm*/
+}
+void
+host_x86_PSHUFLW_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm)
+{
+    emit_rr_imm8(block, 0xf2, 0, 2, 0x0f70, dst_reg, src_reg, imm); /*PSHUFLW dst_reg, src_reg, imm*/
 }
 
 void

@@ -838,8 +838,18 @@ build_store_routine(codeblock_t *block, int size, int is_float)
 static void *
 routine_start(codeblock_t *block, int size)
 {
-    codegen_alloc(block, size);
+    int reserve = size + 15;
+    if (reserve > (BLOCK_MAX - JMP_LEN_BYTES))
+        reserve = BLOCK_MAX - JMP_LEN_BYTES;
+    codegen_alloc(block, reserve);
+    host_x86_align(block, 16);
     return &block_write_data[block_pos];
+}
+
+void
+codegen_backend_align(codeblock_t *block, int align)
+{
+    host_x86_align(block, align);
 }
 
 static void
@@ -2832,8 +2842,15 @@ codegen_backend_prologue(codeblock_t *block)
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
     /* RBP is preserved across linked block transitions (codegen_link_rout uses
-       it as &cpu_state + 128), so initialize it once before the link entry. */
+       it as &cpu_state + 128), so initialize it once before the link entry.
+       Pad with multi-byte NOPs so the hot link entry is 32-byte aligned
+       (64-byte aligned on Win64); the padding only runs on cold C entry. */
     host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
+#ifdef _WIN64
+    host_x86_NOP_pad(block, 10);
+#else
+    host_x86_NOP_pad(block, 8);
+#endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
@@ -3035,7 +3052,8 @@ codegen_backend_epilogue(codeblock_t *block)
 #        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
         codegen_direct_stubs_emit(block);
 #            ifdef CODEGEN_PROFILE
-        codegen_alloc(block, 48);
+        codegen_alloc(block, 64);
+        host_x86_align(block, 16);
         block->direct_entry = rx_here();
         rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.blocks_executed);
         rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/

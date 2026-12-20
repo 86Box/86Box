@@ -1,5 +1,6 @@
 void host_x86_ADDPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_ADDSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_ADDSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_ANDPD_XREG_ABS(codeblock_t *block, int dst_reg, const void *p);
 
 #define CMPPS_EQ  0
@@ -51,6 +52,7 @@ void host_x86_MOVQ_XREG_BASE_OFFSET(codeblock_t *block, int dst_reg, int base_re
 void host_x86_MOVQ_REG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_MOVQ_XREG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_MOVQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_MOVSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_MAXPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_MINPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
@@ -73,6 +75,7 @@ void host_x86_PADDUSW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_PAND_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PANDN_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PAVGB_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_POR_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PXOR_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
@@ -95,6 +98,8 @@ void host_x86_PSRAD_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
 void host_x86_PSRLW_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
 void host_x86_PSRLD_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
 void host_x86_PSRLQ_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
+void host_x86_PSHUFD_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm);
+void host_x86_PSHUFLW_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm);
 
 void host_x86_PSUBB_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PSUBW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
@@ -116,6 +121,7 @@ void host_x86_SQRTSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_SUBPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_SUBSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_SUBSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_UNPCKLPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_VFNMADD213SD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg_a, int src_reg_b);

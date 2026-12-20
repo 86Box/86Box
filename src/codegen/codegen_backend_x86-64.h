@@ -17,7 +17,7 @@
    went to the tree walk each time. */
 #define HASH(l)     (((l) ^ ((l) >> 17)) & 0x1ffff)
 
-#define BLOCK_MAX   0x3c0
+#define BLOCK_MAX   0x7c0
 
 #define CODEGEN_BACKEND_HAS_MOV_IMM
 /* UOP_MEM_* handlers accept src_reg_a == IREG_INVALID when the segment base
@@ -68,6 +68,9 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
    flag UOP_CC_P/NP support. */
 #define CODEGEN_BACKEND_HAS_HOST_EFLAGS
 void codegen_direct_write_32_zext(codeblock_t *block, void *p, int host_reg, int copy_size);
+/* 16-byte entry / loop-header alignment with multi-byte NOPs. */
+#define CODEGEN_BACKEND_HAS_ALIGN
+void codegen_backend_align(codeblock_t *block, int align);
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop

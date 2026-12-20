@@ -1604,6 +1604,192 @@ setup_pm32_m5_flags_eflags_stress(void)
     xb_u8(&pf, 0xcf); /* IRETD */
 }
 
+/* M6: Bit-exact x86-64 parity test for all 10 newly enabled opcodes:
+   PREFETCH, FEMMS, PI2FW, PF2IW, PFACC, PFNACC, PFPNACC, PSWAPD, PMULHRW, PAVGUSB
+   in register-register, self-aliased (dst==src), and memory-operand forms. */
+static void
+xb_3dnow_rr(x86_buf_t *b, int dst, int src, uint8_t suffix)
+{
+    xb_u8(b, 0x0f); xb_u8(b, 0x0f);
+    xb_u8(b, (uint8_t) (0xc0 | ((dst & 7) << 3) | (src & 7)));
+    xb_u8(b, suffix);
+}
+static void
+xb_3dnow_rm_esi(x86_buf_t *b, int dst, int8_t disp, uint8_t suffix)
+{
+    xb_u8(b, 0x0f); xb_u8(b, 0x0f);
+    xb_u8(b, (uint8_t) (0x46 | ((dst & 7) << 3))); /* [ESI + disp8] */
+    xb_u8(b, (uint8_t) disp);
+    xb_u8(b, suffix);
+}
+static void
+xb_movq_load_esi(x86_buf_t *b, int dst, int8_t disp)
+{
+    xb_u8(b, 0x0f); xb_u8(b, 0x6f);
+    xb_u8(b, (uint8_t) (0x46 | ((dst & 7) << 3))); /* MOVQ mm, [ESI + disp8] */
+    xb_u8(b, (uint8_t) disp);
+}
+static void
+xb_movq_store_edi(x86_buf_t *b, int src, int32_t disp)
+{
+    xb_u8(b, 0x0f); xb_u8(b, 0x7f);
+    xb_u8(b, (uint8_t) (0x87 | ((src & 7) << 3))); /* MOVQ [EDI + disp32], mm */
+    xb_u32(b, (uint32_t) disp);
+}
+
+static void
+setup_pm32_m6_3dnow_parity(void)
+{
+    harness_setup_pm32(0x00010000u, 0x00100000u, 0x00108000u, 0, 0, 0);
+
+    /* Test input vectors at 0x00200000 (16 x 8 bytes = 128 bytes) */
+    const uint32_t in_base  = 0x00200000u;
+    const uint32_t out_base = 0x00200080u;
+    memset(harness_ram_ptr(out_base), 0, 224);
+
+    /* [0x00] int16 pairs for PI2FW: sw[0]=-32768, sw[1]=32767, sw[2]=0x1234, sw[3]=0x5678 */
+    harness_mem_w64(in_base + 0x00, 0x567812347fff8000ULL);
+    /* [0x08] int16 pairs for PI2FW: sw[0]=-1, sw[1]=0, sw[2]=-123, sw[3]=456 */
+    harness_mem_w64(in_base + 0x08, 0x01c8ff850000ffffULL);
+    /* [0x10] floats: {-100.9f, 12345.7f} */
+    uint32_t f_m100_9 = 0xc2c9cccdU, f_12345_7 = 0x4640e6cdU;
+    harness_mem_w64(in_base + 0x10, (uint64_t) f_m100_9 | ((uint64_t) f_12345_7 << 32));
+    /* [0x18] floats: {70000.5f, -40000.25f} (out-of-int16 range truncation test) */
+    uint32_t f_70000_5 = 0x4788b840U, f_m40000_25 = 0xc71c4040U;
+    harness_mem_w64(in_base + 0x18, (uint64_t) f_70000_5 | ((uint64_t) f_m40000_25 << 32));
+    /* [0x20] sentinel dst for PF2IW (upper 32 bits 0xdeadbeef must survive) */
+    harness_mem_w64(in_base + 0x20, 0xdeadbeef11223344ULL);
+    /* [0x28] floats: {1.5f, -4.25f} */
+    uint32_t f_1_5 = 0x3fc00000U, f_m4_25 = 0xc0880000U;
+    harness_mem_w64(in_base + 0x28, (uint64_t) f_1_5 | ((uint64_t) f_m4_25 << 32));
+    /* [0x30] floats: {10.25f, 3.75f} */
+    uint32_t f_10_25 = 0x41240000U, f_3_75 = 0x40700000U;
+    harness_mem_w64(in_base + 0x30, (uint64_t) f_10_25 | ((uint64_t) f_3_75 << 32));
+    /* [0x38] raw bit patterns (including NaN payload) for PSWAPD */
+    harness_mem_w64(in_base + 0x38, 0x7fc12345deadbeefULL);
+    /* [0x40] PMULHRW edge cases A: {-32768, -32768, -1, 1} */
+    harness_mem_w64(in_base + 0x40, 0x0001ffff80008000ULL);
+    /* [0x48] PMULHRW edge cases B: {-32768, 32767, 1, 32767} */
+    harness_mem_w64(in_base + 0x48, 0x7fff00017fff8000ULL);
+    /* [0x50] PMULHRW edge cases C: {-1, 1, 0x4000, 0x7fff} */
+    harness_mem_w64(in_base + 0x50, 0x7fff40000001ffffULL);
+    /* [0x58] PMULHRW edge cases D: {-32768, -32768, 0x4000, 0x7fff} */
+    harness_mem_w64(in_base + 0x58, 0x7fff400080008000ULL);
+    /* [0x60] PAVGUSB edge cases A: {0, 0, 255, 254, 127, 0xaa, 0x01, 0xfe} */
+    harness_mem_w64(in_base + 0x60, 0xfe01aa7ffeff0000ULL);
+    /* [0x68] PAVGUSB edge cases B: {0, 1, 255, 255, 128, 0x55, 0x02, 0x01} */
+    harness_mem_w64(in_base + 0x68, 0x01025580ffff0100ULL);
+    /* [0x70] floats with signed zero: {-0.0f, +0.0f} */
+    harness_mem_w64(in_base + 0x70, 0x0000000080000000ULL);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    /* ESI = in_base, EDI = out_base */
+    xb_u8(&b, 0xbe); xb_u32(&b, in_base);
+    xb_u8(&b, 0xbf); xb_u32(&b, out_base);
+
+    /* 1. PREFETCH [ESI] (0F 0D 06) and PREFETCHW [ESI+0x40] (0F 0D 4E 40) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0d); xb_u8(&b, 0x06);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0d); xb_u8(&b, 0x4e); xb_u8(&b, 0x40);
+
+    /* 2. PI2FW (0x0c): reg-reg, self-alias, mem */
+    xb_movq_load_esi(&b, 1, 0x00);
+    xb_3dnow_rr(&b, 0, 1, 0x0c);           /* MM0 = PI2FW(MM1) */
+    xb_movq_store_edi(&b, 0, 0x00);
+    xb_3dnow_rr(&b, 1, 1, 0x0c);           /* MM1 = PI2FW(MM1) (self-alias) */
+    xb_movq_store_edi(&b, 1, 0x08);
+    xb_3dnow_rm_esi(&b, 2, 0x08, 0x0c);    /* MM2 = PI2FW([ESI+0x08]) */
+    xb_movq_store_edi(&b, 2, 0x10);
+
+    /* 3. PF2IW (0x1c): reg-reg (check high dword preservation!), self-alias, mem */
+    xb_movq_load_esi(&b, 3, 0x20);         /* MM3 = 0xdeadbeef11223344 */
+    xb_movq_load_esi(&b, 4, 0x10);         /* MM4 = {-100.9f, 12345.7f} */
+    xb_3dnow_rr(&b, 3, 4, 0x1c);           /* MM3 = PF2IW(MM3, MM4) */
+    xb_movq_store_edi(&b, 3, 0x18);
+    xb_3dnow_rr(&b, 4, 4, 0x1c);           /* MM4 = PF2IW(MM4, MM4) (self-alias) */
+    xb_movq_store_edi(&b, 4, 0x20);
+    xb_movq_load_esi(&b, 5, 0x20);         /* MM5 = 0xdeadbeef11223344 */
+    xb_3dnow_rm_esi(&b, 5, 0x18, 0x1c);    /* MM5 = PF2IW(MM5, {70000.5f, -40000.25f}) */
+    xb_movq_store_edi(&b, 5, 0x28);
+
+    /* 4. PFACC (0xae): reg-reg, self-alias, mem */
+    xb_movq_load_esi(&b, 0, 0x28);
+    xb_movq_load_esi(&b, 1, 0x30);
+    xb_3dnow_rr(&b, 0, 1, 0xae);           /* MM0 = PFACC(MM0, MM1) */
+    xb_movq_store_edi(&b, 0, 0x30);
+    xb_3dnow_rr(&b, 1, 1, 0xae);           /* MM1 = PFACC(MM1, MM1) */
+    xb_movq_store_edi(&b, 1, 0x38);
+    xb_movq_load_esi(&b, 2, 0x28);
+    xb_3dnow_rm_esi(&b, 2, 0x30, 0xae);    /* MM2 = PFACC(MM2, [ESI+0x30]) */
+    xb_movq_store_edi(&b, 2, 0x40);
+
+    /* 5. PFNACC (0x8a): reg-reg, self-alias, mem, signed-zero */
+    xb_movq_load_esi(&b, 3, 0x28);
+    xb_movq_load_esi(&b, 4, 0x30);
+    xb_3dnow_rr(&b, 3, 4, 0x8a);           /* MM3 = PFNACC(MM3, MM4) */
+    xb_movq_store_edi(&b, 3, 0x48);
+    xb_3dnow_rr(&b, 4, 4, 0x8a);           /* MM4 = PFNACC(MM4, MM4) */
+    xb_movq_store_edi(&b, 4, 0x50);
+    xb_movq_load_esi(&b, 5, 0x70);
+    xb_3dnow_rm_esi(&b, 5, 0x28, 0x8a);    /* MM5 = PFNACC({-0.0,+0.0}, [ESI+0x28]) */
+    xb_movq_store_edi(&b, 5, 0x58);
+
+    /* 6. PFPNACC (0x8e): reg-reg, self-alias, mem */
+    xb_movq_load_esi(&b, 6, 0x28);
+    xb_movq_load_esi(&b, 7, 0x30);
+    xb_3dnow_rr(&b, 6, 7, 0x8e);           /* MM6 = PFPNACC(MM6, MM7) */
+    xb_movq_store_edi(&b, 6, 0x60);
+    xb_3dnow_rr(&b, 7, 7, 0x8e);           /* MM7 = PFPNACC(MM7, MM7) */
+    xb_movq_store_edi(&b, 7, 0x68);
+    xb_movq_load_esi(&b, 0, 0x70);
+    xb_3dnow_rm_esi(&b, 0, 0x30, 0x8e);    /* MM0 = PFPNACC({-0.0,+0.0}, [ESI+0x30]) */
+    xb_movq_store_edi(&b, 0, 0x70);
+
+    /* 7. FEMMS (0F 0E) mid-block, followed by x87 op and re-entry into 3DNow! */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0e);      /* FEMMS */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe8);      /* FLD1 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe8);      /* FLD1 */
+    xb_u8(&b, 0xde); xb_u8(&b, 0xc1);      /* FADDP ST(1), ST(0) -> 2.0 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x9f); xb_u32(&b, 0x00000078u); /* FSTP qword [EDI+0x78] */
+
+    /* 8. PSWAPD (0xbb): reg-reg, self-alias, mem */
+    xb_movq_load_esi(&b, 1, 0x38);
+    xb_3dnow_rr(&b, 2, 1, 0xbb);           /* MM2 = PSWAPD(MM1) */
+    xb_movq_store_edi(&b, 2, 0x80);
+    xb_3dnow_rr(&b, 1, 1, 0xbb);           /* MM1 = PSWAPD(MM1) (self-alias) */
+    xb_movq_store_edi(&b, 1, 0x88);
+    xb_3dnow_rm_esi(&b, 3, 0x38, 0xbb);    /* MM3 = PSWAPD([ESI+0x38]) */
+    xb_movq_store_edi(&b, 3, 0x90);
+
+    /* 9. PMULHRW (0xb7): reg-reg, self-alias, mem (all rounding boundaries) */
+    xb_movq_load_esi(&b, 4, 0x40);
+    xb_movq_load_esi(&b, 5, 0x48);
+    xb_3dnow_rr(&b, 4, 5, 0xb7);           /* MM4 = PMULHRW(A, B) */
+    xb_movq_store_edi(&b, 4, 0x98);
+    xb_3dnow_rr(&b, 5, 5, 0xb7);           /* MM5 = PMULHRW(B, B) (self-alias) */
+    xb_movq_store_edi(&b, 5, 0xa0);
+    xb_movq_load_esi(&b, 6, 0x50);
+    xb_3dnow_rm_esi(&b, 6, 0x58, 0xb7);    /* MM6 = PMULHRW(C, D) */
+    xb_movq_store_edi(&b, 6, 0xa8);
+
+    /* 10. PAVGUSB (0xbf): reg-reg, self-alias, mem */
+    xb_movq_load_esi(&b, 7, 0x60);
+    xb_movq_load_esi(&b, 0, 0x68);
+    xb_3dnow_rr(&b, 7, 0, 0xbf);           /* MM7 = PAVGUSB(A, B) */
+    xb_movq_store_edi(&b, 7, 0xb0);
+    xb_3dnow_rr(&b, 0, 0, 0xbf);           /* MM0 = PAVGUSB(B, B) (self-alias) */
+    xb_movq_store_edi(&b, 0, 0xb8);
+    xb_movq_load_esi(&b, 1, 0x60);
+    xb_3dnow_rm_esi(&b, 1, 0x68, 0xbf);    /* MM1 = PAVGUSB(A, [ESI+0x68]) */
+    xb_movq_store_edi(&b, 1, 0xc0);
+
+    /* Final FEMMS so x87 tag word is cleared */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0e);      /* FEMMS */
+
+    xb_exit(&b, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -1620,6 +1806,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m3_xmm_fpu_stress","k6_2",         setup_pm32_m3_xmm_fpu_stress,0x00200200u, 164, 1, 0, 5000000 },
     { "pm32_m4_direct_link",   "pentium_p55c", setup_pm32_m4_direct_link_stress, 0x00200040u, 44, 1, 0, 5000000 },
     { "pm32_m5_flags_eflags",  "pentium_p55c", setup_pm32_m5_flags_eflags_stress, 0x00200000u, 144, 0, 0, 5000000 },
+    { "pm32_m6_3dnow_parity",  "k6_2p",        setup_pm32_m6_3dnow_parity,        0x00200080u, 200, 1, 1, 5000000 },
 };
 
 static int

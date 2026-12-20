@@ -36,6 +36,10 @@
 #define MEM_BLOCK_MASK (MEM_BLOCK_NR - 1)
 #if defined __aarch64__ || defined _M_ARM64
 #define MEM_BLOCK_SIZE 0x3e8
+#elif defined(__amd64__) || defined(_M_X64)
+/* 1984 B (31 * 64 B): 64-byte cache-line aligned, avoids 2 KB set aliasing,
+   and keeps unrolled loops contiguous with far fewer chunk-chaining jumps. */
+#define MEM_BLOCK_SIZE 0x7c0
 #else
 #define MEM_BLOCK_SIZE 0x3c0
 #endif

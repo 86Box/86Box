@@ -1737,6 +1737,14 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             codegen_reg_flush(ir, block);
 #endif
 
+#ifdef CODEGEN_BACKEND_HAS_ALIGN
+        if ((codegen_unroll_count > 0) && (codegen_unroll_start > 0) && (c == codegen_unroll_start)
+#    ifdef CODEGEN_BACKEND_HAS_COLD_REGION
+            && (cold_dest == -1)
+#    endif
+        )
+            codegen_backend_align(block, 16);
+#endif
 #ifdef CODEGEN_BACKEND_HAS_COLD_REGION
         if ((uop->type & UOP_TYPE_JUMP_DEST) && !at_cold) {
 #else

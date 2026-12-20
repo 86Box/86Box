@@ -1072,6 +1072,57 @@ host_x86_NOP(codeblock_t *block)
     codegen_addbyte(block, 0x90); /*NOP*/
 }
 
+/*Emit exactly count bytes of Intel/AMD recommended multi-byte NOPs (contiguous
+  within the current chunk).*/
+void
+host_x86_NOP_pad(codeblock_t *block, int count)
+{
+    static const uint8_t nop1[1] = { 0x90 };
+    static const uint8_t nop2[2] = { 0x66, 0x90 };
+    static const uint8_t nop3[3] = { 0x0f, 0x1f, 0x00 };
+    static const uint8_t nop4[4] = { 0x0f, 0x1f, 0x40, 0x00 };
+    static const uint8_t nop5[5] = { 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    static const uint8_t nop6[6] = { 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    static const uint8_t nop7[7] = { 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00 };
+    static const uint8_t nop8[8] = { 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    static const uint8_t nop9[9] = { 0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    static const uint8_t *const nops[10] = {
+        NULL, nop1, nop2, nop3, nop4, nop5, nop6, nop7, nop8, nop9
+    };
+
+    if (count <= 0)
+        return;
+    codegen_alloc_bytes(block, count);
+    while (count > 0) {
+        int            n = (count > 9) ? 9 : count;
+        const uint8_t *p = nops[n];
+        for (int i = 0; i < n; i++)
+            codegen_addbyte(block, p[i]);
+        count -= n;
+    }
+}
+
+/*Align the current code emission offset to align bytes (power of 2, <= 64).
+  Since every allocator chunk starts on a 64-byte boundary (MEM_BLOCK_SIZE is
+  a multiple of 64), block_pos alignment matches host virtual address alignment.*/
+void
+host_x86_align(codeblock_t *block, int align)
+{
+    int pad;
+
+    if (align <= 1)
+        return;
+    pad = (align - (block_pos & (align - 1))) & (align - 1);
+    if (!pad)
+        return;
+    codegen_alloc_bytes(block, pad);
+    /*If codegen_alloc_bytes rolled over to a fresh 64-byte-aligned chunk,
+      block_pos is already 0 and needs no padding.*/
+    pad = (align - (block_pos & (align - 1))) & (align - 1);
+    if (pad)
+        host_x86_NOP_pad(block, pad);
+}
+
 void
 host_x86_OR8_REG_IMM(codeblock_t *block, int dst_reg, uint8_t imm_data)
 {

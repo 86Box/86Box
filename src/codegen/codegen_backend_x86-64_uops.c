@@ -3055,6 +3055,133 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     return 0;
 }
 static int
+codegen_PF2IW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /* Low 32 bits get truncated int16_t words of (int32_t)src_b.f[0..1];
+           high 32 bits are preserved from src_a (matches interpreter opPF2IW). */
+        host_x86_CVTTPS2DQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_PSHUFLW_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0x08);
+        if (dest_reg != src_reg_a)
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+        host_x86_MOVSS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PF2IW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PFACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /* dst[0] = src_a[0] + src_a[1], dst[1] = src_b[0] + src_b[1] */
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_UNPCKLPS_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_MOVQ_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        host_x86_PSHUFD_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0xee);
+        host_x86_ADDPS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PFACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PFNACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /* dst[0] = src_a[0] - src_a[1], dst[1] = src_b[0] - src_b[1] */
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_UNPCKLPS_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_MOVQ_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        host_x86_PSHUFD_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0xee);
+        host_x86_SUBPS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PFNACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PFPNACC(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /* dst[0] = src_a[0] - src_a[1], dst[1] = src_b[0] + src_b[1] */
+        if ((dest_reg != src_reg_a) && (dest_reg != src_reg_b)) {
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+            host_x86_PSHUFD_XREG_XREG_IMM(block, REG_XMM_TEMP, dest_reg, 0x55);
+            host_x86_SUBSS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+            host_x86_PSHUFD_XREG_XREG_IMM(block, REG_XMM_TEMP, src_reg_b, 0x55);
+            host_x86_ADDSS_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+            host_x86_UNPCKLPS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        } else {
+            host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+            host_x86_UNPCKLPS_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+            host_x86_PSHUFD_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0xee);
+            host_x86_SUBSS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+            host_x86_MOVD_REG_XREG(block, REG_ECX, dest_reg);
+            host_x86_ADDPS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+            host_x86_MOVD_XREG_REG(block, REG_XMM_TEMP, REG_ECX);
+            host_x86_MOVSS_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        }
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PFPNACC %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PSWAPD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        host_x86_PSHUFD_XREG_XREG_IMM(block, dest_reg, src_reg_a, 0xe1);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PSWAPD %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    return 0;
+}
+static int
 codegen_PFADD(codeblock_t *block, uop_t *uop)
 {
     int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
@@ -3265,6 +3392,86 @@ codegen_PI2FD(codeblock_t *block, uop_t *uop)
 #    ifdef RECOMPILER_DEBUG
     else
         fatal("PI2FD %02x %02x\n", uop->dest_reg_a_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PI2FW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        /* Convert sign-extended low two int16_t words src_a.sw[0..1] to float[0..1]
+           (matches interpreter opPI2FW). */
+        if (dest_reg != src_reg_a)
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+        host_x86_PUNPCKLWD_XREG_XREG(block, dest_reg, dest_reg);
+        host_x86_PSRAD_XREG_IMM(block, dest_reg, 16);
+        host_x86_CVTDQ2PS_XREG_XREG(block, dest_reg, dest_reg);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PI2FW %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PMULHRW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        /* ((int32_t)a * b + 0x8000) >> 16 == PMULHW(a, b) + ((uint16_t)PMULLW(a, b) >> 15) */
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_PMULLW_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_PSRLW_XREG_IMM(block, REG_XMM_TEMP, 15);
+        if (dest_reg == src_reg_a)
+            host_x86_PMULHW_XREG_XREG(block, dest_reg, src_reg_b);
+        else if (dest_reg == src_reg_b)
+            host_x86_PMULHW_XREG_XREG(block, dest_reg, src_reg_a);
+        else {
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+            host_x86_PMULHW_XREG_XREG(block, dest_reg, src_reg_b);
+        }
+        host_x86_PADDW_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PMULHRW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+static int
+codegen_PAVGUSB(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        if (dest_reg == src_reg_a)
+            host_x86_PAVGB_XREG_XREG(block, dest_reg, src_reg_b);
+        else if (dest_reg == src_reg_b)
+            host_x86_PAVGB_XREG_XREG(block, dest_reg, src_reg_a);
+        else {
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+            host_x86_PAVGB_XREG_XREG(block, dest_reg, src_reg_b);
+        }
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("PAVGUSB %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 #    endif
     return 0;
 }
@@ -5247,6 +5454,21 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PF2ID &
         UOP_MASK]
     = codegen_PF2ID,
+    [UOP_PF2IW &
+        UOP_MASK]
+    = codegen_PF2IW,
+    [UOP_PFACC &
+        UOP_MASK]
+    = codegen_PFACC,
+    [UOP_PFNACC &
+        UOP_MASK]
+    = codegen_PFNACC,
+    [UOP_PFPNACC &
+        UOP_MASK]
+    = codegen_PFPNACC,
+    [UOP_PSWAPD &
+        UOP_MASK]
+    = codegen_PSWAPD,
     [UOP_PFADD &
         UOP_MASK]
     = codegen_PFADD,
@@ -5280,6 +5502,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PI2FD &
         UOP_MASK]
     = codegen_PI2FD,
+    [UOP_PI2FW &
+        UOP_MASK]
+    = codegen_PI2FW,
 
     [UOP_PMADDWD &
         UOP_MASK]
@@ -5287,6 +5512,12 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PMULHW &
         UOP_MASK]
     = codegen_PMULHW,
+    [UOP_PMULHRW &
+        UOP_MASK]
+    = codegen_PMULHRW,
+    [UOP_PAVGUSB &
+        UOP_MASK]
+    = codegen_PAVGUSB,
     [UOP_PMULLW &
         UOP_MASK]
     = codegen_PMULLW,
