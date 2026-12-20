@@ -2044,11 +2044,11 @@ xxxx x111: Main RAM 256 KB
 xxxx x110: Main RAM 384 KB
 xxxx x100: Main RAM 512 KB
 xxxx x000: Main RAM 640 KB
-xxxx 1xxx: Serial port 3f8h
-xxx1 xxxx: Serial port 2f8h
+xxxx 0xxx: Serial port COM1 3f8h
+xxx0 xxxx: Serial port COM2 2f8h
 */
         case 0xA3:
-            ret = 0x08;
+            ret = 0x10;
             if (mem_size < 384)
                 ret |= 0x07;
             else if (mem_size < 512)
@@ -2154,7 +2154,7 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
                Value 0x4F is also the POST restart command: it resets the
                processor, but only after the IPL has named the stage it wants
                to resume at (F9128/other checkpoints write other values). 
-               xxx0 xxxx: Testmode LED (5551-M) */
+               xxx0 xxxx: Testmode LED On (5551-M) */
             if ((epoch_is_5535 || epoch_is_5550m) && epoch->resetarmed && (val == 0x4f)) {
                 epoch->resetarmed = 0;
                 epoch->warmstart  = 1;
