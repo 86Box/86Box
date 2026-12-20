@@ -471,9 +471,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "О&тключить звук"
 
-msgid "E&mpty"
-msgstr "П&устой"
-
 msgid "Reload previous image"
 msgstr "Перезагрузить предыдущий образ"
 
@@ -513,14 +510,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Отмена"
 
-msgid "&Default"
-msgstr "&По умолчанию"
-
 msgid "Language:"
 msgstr "Язык:"
-
-msgid "Gain"
-msgstr "Усиление"
 
 msgid "File name:"
 msgstr "Имя файла:"
@@ -530,9 +521,6 @@ msgstr "Размер диска:"
 
 msgid "RPM mode:"
 msgstr "RPM режим:"
-
-msgid "Progress:"
-msgstr "Прогресс:"
 
 msgid "Width:"
 msgstr "Ширина:"
@@ -555,12 +543,6 @@ msgstr "Производительность"
 msgid "Machine type:"
 msgstr "Тип машины:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 и 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (разное)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (без двойного питания)"
 
@@ -581,9 +563,6 @@ msgstr "ЦП:"
 
 msgid "CPU type:"
 msgstr "Тип ЦП:"
-
-msgid "Speed:"
-msgstr "Скорость:"
 
 msgid "Frequency:"
 msgstr "Частота:"
@@ -789,9 +768,6 @@ msgstr "Вывод MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Отдельный MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "FLOAT32 звук"
-
 msgid "FM synth driver:"
 msgstr "Драйвер FM-синтезатора:"
 
@@ -959,12 +935,6 @@ msgstr ""
 "Убирает ограничение скорости режима передачи данных IDE. Тайминги жёстких "
 "дисков и CD-ROM все ещё применяются."
 
-msgid "Hard disks:"
-msgstr "Жёсткие диски:"
-
-msgid "Firmware Version"
-msgstr "Версия прошивки"
-
 msgid "DSP Version"
 msgstr "Версия DSP"
 
@@ -1024,9 +994,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Вы всё равно хотите сохранить конфигурацию?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Секторы:"
 
@@ -1081,11 +1048,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1273,9 +1237,6 @@ msgstr "Звук"
 msgid "%1 (not detected)"
 msgstr "%1 (не обнаружено)"
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Сеть"
 
@@ -1434,9 +1395,6 @@ msgstr "Нажмите %1 или среднюю кнопку мыши, чтоб�
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Нажмите %1 или боковую кнопку мыши, чтобы освободить курсор"
-
-msgid "Bus"
-msgstr "Шина"
 
 msgid "File"
 msgstr "Файл"
@@ -2282,12 +2240,6 @@ msgstr "Сбой при удалении папки"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Некоторые файлы в папке машины невозможно удалить. Пожалуйста, удалите их вручную."
 
-msgid "Build"
-msgstr "Сборка"
-
-msgid "Version"
-msgstr "Версия"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Доступно обновление для 86Box: %1 %2"
 
@@ -2323,12 +2275,6 @@ msgstr "Нет скриншота"
 
 msgid "Search"
 msgstr "Поиск"
-
-msgid "Searching for VMs…"
-msgstr "Поиск виртуальных машин…"
-
-msgid "Found %1"
-msgstr "Найдено %1"
 
 msgid "System"
 msgstr "Система"
@@ -2405,14 +2351,8 @@ msgstr "Невозможно прочитать файл"
 msgid "Unable to write file"
 msgstr "Невозможно записать файл"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Образы HDI или HDX с размером сектора, отличным от 512, не поддерживаются."
-
 msgid "Disk image file already exists"
 msgstr "Файл образа диска уже существует"
-
-msgid "Please specify a valid file name."
-msgstr "Пожалуйста, укажите правильное имя файла."
 
 msgid "Disk image created"
 msgstr "Образ диска создан"
@@ -3170,9 +3110,6 @@ msgstr "Версия"
 msgid "Controller"
 msgstr "Контроллер"
 
-msgid "Show Crosshair"
-msgstr "Показать перекрестие"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3275,12 +3212,6 @@ msgstr "Адрес AdLib"
 msgid "Use EEPROM setting"
 msgstr "Использовать настройку EEPROM"
 
-msgid "WSS IRQ"
-msgstr "IRQ WSS"
-
-msgid "WSS DMA"
-msgstr "DMA WSS"
-
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
@@ -3298,9 +3229,6 @@ msgstr "Включить OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Включить MIDI-вход (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Низкий DMA SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Вариант 6CH (6-канальный)"
@@ -3335,9 +3263,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Тип GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Включить команду 0x04 «Выход из 86Box»"
 
@@ -3367,12 +3292,6 @@ msgstr "Набор символов"
 
 msgid "XGA type"
 msgstr "Тип XGA"
-
-msgid "Instance"
-msgstr "Экземпляр"
-
-msgid "MMIO Address"
-msgstr "Адрес MMIO"
 
 msgid "RAMDAC type"
 msgstr "Тип RAMDAC"
@@ -3553,9 +3472,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Включить EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Адрес для > 2 МБ"
@@ -4492,9 +4408,6 @@ msgstr "Правый канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Разрешить обновления BIOS"
 
-msgid "Slot #"
-msgstr "№ слота"
-
 msgid "Parallel Port"
 msgstr "Параллельный порт"
 
@@ -4615,9 +4528,6 @@ msgstr "932 (японский)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (китайский, традиционное письмо)"
 
-msgid "Sample rate:"
-msgstr "Частота дискретизации:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Включить аудиовход (микрофон/линейный вход)"
 
@@ -4626,9 +4536,6 @@ msgstr "Аудиоустройство ввода:"
 
 msgid "Audio input sample rate:"
 msgstr "Частота дискретизации аудиовхода:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Частота микширования эмулятора для устройства вывода хоста."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr "Частота, на которой открывается устройство захвата звука хоста.\n\n44100 без остатка делится на частоты SB16/AWE32: 44.1/22/11 кГц."
@@ -5098,9 +5005,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5114,9 +5018,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6499,7 +6400,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

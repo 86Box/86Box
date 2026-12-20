@@ -460,9 +460,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "ミュート(&M)"
 
-msgid "E&mpty"
-msgstr "なし(&M)"
-
 msgid "Reload previous image"
 msgstr "前のイメージを再読み込み"
 
@@ -502,14 +499,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "キャンセル"
 
-msgid "&Default"
-msgstr "既定値(&D)"
-
 msgid "Language:"
 msgstr "言語:"
-
-msgid "Gain"
-msgstr "音量"
 
 msgid "File name:"
 msgstr "ファイル名:"
@@ -519,9 +510,6 @@ msgstr "ディスクサイズ:"
 
 msgid "RPM mode:"
 msgstr "RPMモード:"
-
-msgid "Progress:"
-msgstr "進行状況:"
 
 msgid "Width:"
 msgstr "幅:"
@@ -544,12 +532,6 @@ msgstr "パフォーマンス"
 msgid "Machine type:"
 msgstr "マシンタイプ:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 and 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (その他)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (単一電圧)"
 
@@ -570,9 +552,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "CPUタイプ:"
-
-msgid "Speed:"
-msgstr "速度:"
 
 msgid "Frequency:"
 msgstr "頻度:"
@@ -778,9 +757,6 @@ msgstr "MIDI出力:"
 msgid "Standalone MPU-401"
 msgstr "独立型MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "FLOAT32サウンドを使用する"
-
 msgid "FM synth driver:"
 msgstr "FMシンセドライバー:"
 
@@ -946,12 +922,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "ハード ディスク:"
-
-msgid "Firmware Version"
-msgstr "ファームウェアバージョン"
-
 msgid "DSP Version"
 msgstr "DSP バージョン"
 
@@ -1009,9 +979,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "セクター:"
 
@@ -1066,11 +1033,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1258,9 +1222,6 @@ msgstr "サウンド"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "ネットワーク"
 
@@ -1419,9 +1380,6 @@ msgstr "%1キーまたは中クリックでマウスを解放します"
 
 msgid "Press %1 or side button to release mouse"
 msgstr ""
-
-msgid "Bus"
-msgstr "バス"
 
 msgid "File"
 msgstr "ファイル"
@@ -2228,12 +2186,6 @@ msgstr "ディレクトリの削除に失敗しました"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "マシンのディレクトリ内のいくつかのファイルが削除できませんでした。手動で削除してください。"
 
-msgid "Build"
-msgstr "ビルド"
-
-msgid "Version"
-msgstr "バージョン"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "86Boxのアップデートが利用可能です: %1 %2"
 
@@ -2269,12 +2221,6 @@ msgstr "スクリーンショットなし"
 
 msgid "Search"
 msgstr "検索"
-
-msgid "Searching for VMs…"
-msgstr "仮想マシンを検索中…"
-
-msgid "Found %1"
-msgstr "%1が見つかりました"
 
 msgid "System"
 msgstr "システム"
@@ -2352,14 +2298,8 @@ msgstr "ファイルの読み込みができません"
 msgid "Unable to write file"
 msgstr "ファイルの書き込みができません"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "512以外のセクタサイズを持つHDIまたはHDXイメージはサポートされていません。"
-
 msgid "Disk image file already exists"
 msgstr "ディスクイメージファイルが既に存在します"
-
-msgid "Please specify a valid file name."
-msgstr "有効なファイル名を指定してください。"
 
 msgid "Disk image created"
 msgstr "ディスクイメージが作成されました"
@@ -3122,9 +3062,6 @@ msgstr "改訂"
 msgid "Controller"
 msgstr "コントローラー"
 
-msgid "Show Crosshair"
-msgstr "十字線を表示"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3227,12 +3164,6 @@ msgstr "Adlibアドレス"
 msgid "Use EEPROM setting"
 msgstr "EEPROMの設定を使用する"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "RTCのIRQ"
 
@@ -3250,9 +3181,6 @@ msgstr "OPLを有効にする"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "MIDI入力を受信する（MPU-401）"
-
-msgid "SB low DMA"
-msgstr "SBローDMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CHバリアント（6チャンネル）"
@@ -3287,9 +3215,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "GUSタイプ"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "コマンド 0x04 「86Boxを終了する」を有効にする"
 
@@ -3319,12 +3244,6 @@ msgstr "文字セット"
 
 msgid "XGA type"
 msgstr "XGAタイプ"
-
-msgid "Instance"
-msgstr "インスタンス"
-
-msgid "MMIO Address"
-msgstr "MMIOアドレス"
 
 msgid "RAMDAC type"
 msgstr "RAMDACタイプ"
@@ -3505,9 +3424,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "EMSを有効にする"
 
 msgid "Address for > 2 MB"
 msgstr "2MB以上のアドレス"
@@ -4440,9 +4356,6 @@ msgstr "右チャンネル"
 msgid "Allow Flash BIOS Updates"
 msgstr "フラッシュ経由でのBIOSの更新を許可する"
 
-msgid "Slot #"
-msgstr "スロット"
-
 msgid "Parallel Port"
 msgstr "パラレルポート"
 
@@ -4563,9 +4476,6 @@ msgstr "932 (日本語)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (繁体字中国語)"
 
-msgid "Sample rate:"
-msgstr "サンプリング周波数:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "音声入力を有効にする (マイク/ライン入力)"
 
@@ -4574,9 +4484,6 @@ msgstr "音声入力デバイス:"
 
 msgid "Audio input sample rate:"
 msgstr "音声入力サンプリング周波数:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5014,9 +4921,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5030,9 +4934,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6415,7 +6316,7 @@ msgstr "PC-1 (31250 bps, NEC PC-9800シリーズ)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, PC/AT互換機)"
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr "PC-9861/K RS-232C拡張インターフェースボード"
 
 msgid "Channel 2 (COM2) interrupt"

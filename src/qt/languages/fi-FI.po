@@ -459,9 +459,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Mykistä"
 
-msgid "E&mpty"
-msgstr "&Tyhjä"
-
 msgid "Reload previous image"
 msgstr "Lataa edellinen levykuva uudelleen"
 
@@ -501,14 +498,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Peruuta"
 
-msgid "&Default"
-msgstr "&Oletus"
-
 msgid "Language:"
 msgstr "Kieli:"
-
-msgid "Gain"
-msgstr "Taso"
 
 msgid "File name:"
 msgstr "Tiedostonimi:"
@@ -518,9 +509,6 @@ msgstr "Levyn koko:"
 
 msgid "RPM mode:"
 msgstr "Kierroslukutila:"
-
-msgid "Progress:"
-msgstr "Edistyminen:"
 
 msgid "Width:"
 msgstr "Leveys:"
@@ -543,12 +531,6 @@ msgstr "Suorituskyky"
 msgid "Machine type:"
 msgstr "Tietokoneen tyyppi:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 ja 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Sekalaiset)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (Single Voltage)"
 
@@ -569,9 +551,6 @@ msgstr "Suoritin:"
 
 msgid "CPU type:"
 msgstr "Suorittimen tyyppi:"
-
-msgid "Speed:"
-msgstr "Nopeus:"
 
 msgid "Frequency:"
 msgstr "Taajuus:"
@@ -777,9 +756,6 @@ msgstr "MIDI-ulostulo:"
 msgid "Standalone MPU-401"
 msgstr "Erillinen MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Käytä FLOAT32-ääntä"
-
 msgid "FM synth driver:"
 msgstr "FM-syntetisaattoriohjain:"
 
@@ -945,12 +921,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "Kiintolevyt:"
-
-msgid "Firmware Version"
-msgstr "Laiteohjelmiston versio"
-
 msgid "DSP Version"
 msgstr "DSP:n versio"
 
@@ -1010,9 +980,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektorit:"
 
@@ -1067,11 +1034,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1259,9 +1223,6 @@ msgstr "Ääni"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Verkko"
 
@@ -1420,9 +1381,6 @@ msgstr "Paina %1 tai keskipainiketta vapauttaaksesi hiiren"
 
 msgid "Press %1 or side button to release mouse"
 msgstr ""
-
-msgid "Bus"
-msgstr "Väylä"
 
 msgid "File"
 msgstr "Tiedosto"
@@ -2238,12 +2196,6 @@ msgstr "Hakemiston poistaminen epäonnistui"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Joitakin konehakemiston tiedostoista ei voitu poistaa. Poista ne käsin."
 
-msgid "Build"
-msgstr "Käännös"
-
-msgid "Version"
-msgstr "Versio"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "86Box-päivitys on saatavilla: %1 %2"
 
@@ -2279,12 +2231,6 @@ msgstr "Ei kuvakaappausta"
 
 msgid "Search"
 msgstr "Hae"
-
-msgid "Searching for VMs…"
-msgstr "Haetaan virtuaalikoneita…"
-
-msgid "Found %1"
-msgstr "%1 löydetty"
 
 msgid "System"
 msgstr "Järjestelmä"
@@ -2361,14 +2307,8 @@ msgstr "Tiedostoa ei voitu lukea"
 msgid "Unable to write file"
 msgstr "Tiedostoa ei voitu kirjoittaa"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "HDI- ja HDX-levykuvien ainoa tuettu sektorikoko on 512."
-
 msgid "Disk image file already exists"
 msgstr "Levykuva on jo olemassa"
-
-msgid "Please specify a valid file name."
-msgstr "Anna kelvollinen tiedostonimi."
 
 msgid "Disk image created"
 msgstr "Levykuva luotu"
@@ -3131,9 +3071,6 @@ msgstr "Versio"
 msgid "Controller"
 msgstr "Ohjain"
 
-msgid "Show Crosshair"
-msgstr "Näytä tähtäin"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3236,12 +3173,6 @@ msgstr "Adlib-osoite"
 msgid "Use EEPROM setting"
 msgstr "Käytä EEPROM-asetusta"
 
-msgid "WSS IRQ"
-msgstr "WSS-IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS-DMA"
-
 msgid "RTC IRQ"
 msgstr "RTC:n IRQ"
 
@@ -3259,9 +3190,6 @@ msgstr "OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Vastaanota MIDI-tulo (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Matala SB-DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH-versio (6-kanavainen)"
@@ -3296,9 +3224,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "GUS-tyyppi"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Salli 0x04-komento \"Sulje 86Box\""
 
@@ -3328,12 +3253,6 @@ msgstr "Merkistö"
 
 msgid "XGA type"
 msgstr "XGA-tyyppi"
-
-msgid "Instance"
-msgstr "Instanssi"
-
-msgid "MMIO Address"
-msgstr "MMIO-osoite"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC-tyyppi"
@@ -3514,9 +3433,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "EMS"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 Mt-osoite"
@@ -4452,9 +4368,6 @@ msgstr "Oikea kanava"
 msgid "Allow Flash BIOS Updates"
 msgstr "Salli BIOS-päivitykset"
 
-msgid "Slot #"
-msgstr "Paikka #"
-
 msgid "Parallel Port"
 msgstr "Rinnakkaisportti"
 
@@ -4575,9 +4488,6 @@ msgstr "932 (japani)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (perinteinen kiina)"
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4585,9 +4495,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -5027,9 +4934,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5043,9 +4947,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6428,7 +6329,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
