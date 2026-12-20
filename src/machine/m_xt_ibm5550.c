@@ -505,7 +505,7 @@ The IBM 5550 has different IRQ assignments like the 6580 Displaywriter System.
 | 80000h        | 128 KB Expansion RAM Card | /                         | 
 | A0000h        | Video RAM (Font 16: 144 KB, Font 24: 256 KB)          | 
 | E0000h        | 4 KB Code/Attribute Buffer                            | 
-| E8000h        | ? KB Hard Disk Control Local Memory (not implemented) | 
+| E8000h        | 512B Hard Disk Control Local Memory (not implemented) | 
 | F0000h        | Kanji Font Card                                       | 
 | F8000h        | 32 KB IPL ROM                                         | 
 | FC000h        | 16 KB IPL ROM                                         | 
@@ -2068,7 +2068,7 @@ xxx0 xxxx: Serial port COM2 2f8h
         case 0xA7:
             ret = 0;
             break;
-        /* 5535-M memory configuration block. */
+        /* 5550-M, 5535-M memory configuration block. */
         case 0x284: /* block-present bitmap, low half */
         case 0x285: /* block-present bitmap, high half */
             ret = (port & 1) ? (epoch->mem_present >> 8) : (epoch->mem_present & 0xff);
@@ -2472,6 +2472,7 @@ I/O 61h R Control (Mirror: 65h)
 xxxx xx1x: Beep input
 xxxx x1xx: KB -CLK?
 xxxx 1xxx: KB -DATA?
+I/O 66h R Key Lock
 */
 static uint8_t
 kbd_read(uint16_t port, void *priv)
@@ -2521,9 +2522,9 @@ kbd_read(uint16_t port, void *priv)
                 ret |= 0x02;
 
             break;
-        case 0x66: /* Bit 0: -Key Lock on the front panel */
+        case 0x62 ... 0x67: /* 0x66 bit 0: -Key Lock on the front panel */
             ret = 0xff;
-        break;
+            break;
         default:
             break;
     }
@@ -3268,13 +3269,10 @@ epoch_ibm5550m_init(epoch_t *epoch)
     /* Only the 5535-M has the memory configuration block at 0x280-0x28A. */
     io_sethandler(0x280, 0x000B,
                   epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
-    /* One 128 KB block per bitmap bit; the IPL walks the bits that are
-       clear, so a present block is a zero bit. */
-    epoch->mem_present = (uint16_t) ~((1u << (mem_size >> 7)) - 1u);
 
-    /* Only the 5535-M's IPL uses the status register file at 0x368/0x36A. */
-    // io_sethandler(0x368, 0x0003,
-    //               epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+    /* The real 5550-M returns this value at 0x284 */
+    epoch->mem_present = 0xfffe;
+
     io_sethandler(0x0390, 0x0006, epoch_misc_in, NULL, NULL,
                   epoch_misc_out, NULL, NULL, epoch);
 
