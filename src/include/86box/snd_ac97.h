@@ -128,6 +128,7 @@ typedef struct ac97_vendor_reg_t {
 typedef struct ac97_codec_t {
     int                      model;
     uint16_t                 regs[64];
+    uint32_t                 vendor_id;
     uint8_t                  codec_id;
     uint8_t                  vendor_reg_page_max;
     const ac97_vendor_reg_t *vendor_regs;

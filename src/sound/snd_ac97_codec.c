@@ -712,8 +712,8 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
     }
 
     /* Set vendor ID. */
-    dev->regs[0x7c >> 1] = ac97_codecs[dev->model].device->local >> 16;
-    dev->regs[0x7e >> 1] = ac97_codecs[dev->model].device->local;
+    dev->regs[0x7c >> 1] = dev->vendor_id >> 16;
+    dev->regs[0x7e >> 1] = dev->vendor_id;
 
     /* Set vendor-specific registers. */
     if (ac97_codecs[dev->model].vendor_regs) {
@@ -887,7 +887,8 @@ ac97_codec_init(const device_t *info)
         ac97_codec = NULL;
     else
         ac97_codec++;
-    dev->codec_id = ac97_codec_id++;
+    dev->codec_id  = ac97_codec_id++;
+    dev->vendor_id = info->local;
 
     /* Allocate vendor-specific register pages if required. */
     if (ac97_codecs[dev->model].vendor_regs) {
@@ -907,8 +908,11 @@ ac97_codec_init(const device_t *info)
     }
 
 #ifdef USE_SOFTMODEM
-    if (info->local == AC97_CODEC_SI3036)
+    if (info->local == AC97_CODEC_SI3036) {
+        /* Drivers insist on the silicon revision they were made for. */
+        dev->vendor_id = (dev->vendor_id & ~0xff) | (device_get_config_int("codec_revision") & 0xff);
         dev->softmodem = softmodem_init(ac97_codec_setgpi, dev);
+    }
 #endif
 
     /* Initialize codec registers. */

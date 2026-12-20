@@ -1854,6 +1854,21 @@ softmodem_close(modem_softmodem_t *sm)
 // clang-format off
 const device_config_t softmodem_config[] = {
     {
+        .name           = "codec_revision",
+        .description    = "Codec ID",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x22,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "SIL21 (PCTEL drivers)",      .value = 0x21 },
+            { .description = "SIL22 (Smart Link drivers)", .value = 0x22 },
+            { .description = "" }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "sound_region",
         .description    = "Telephone Tone Region",
         .type           = CONFIG_SELECTION,
