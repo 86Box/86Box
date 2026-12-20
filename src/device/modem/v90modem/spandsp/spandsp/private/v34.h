@@ -2370,6 +2370,9 @@ typedef struct
     uint32_t last_angles[2];
     /*! Recent info_rx angles, for the three-sample reversal test. */
     uint32_t info_angle_hist[16];
+    /*! The demodulated samples behind those angles, to tell a reversal from the
+        ringing of a carrier that has stopped. */
+    complexf_t info_sample_hist[16];
     int info_angle_idx;
 
     /*! \brief V.90 mode: when true, INFO0 RX expects V.90 INFO0a format (49 bits)

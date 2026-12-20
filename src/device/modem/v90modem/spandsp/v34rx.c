@@ -7212,6 +7212,37 @@ static void put_info_bit(v34_rx_state_t *s, int bit, int time_offset)
    (v92_mh_retrain_test, 2026-10-03). */
 #define V34_INFO_REVERSAL_REFRACTORY 20
 
+/* A modem may stop its carrier right after the last CRC bit of an INFO
+   sequence, without the closing fill ones (the PCTEL HSP56 does so after
+   INFO1a).  The receive filter then rings down through zero, where the angle
+   flips by 180 degrees with next to no signal behind it.  Taken for a
+   reversal, that turns a final zero bit into a one and fails the CRC of a
+   good frame, every time.  A genuine reversal swings the sample across the
+   origin by a good part of the symbol amplitude in the three samples the
+   angle is compared over: 0.45 to 0.69 of the recent peak on that modem's
+   line, against 0.12 to 0.15 for the ringing. */
+#define V34_INFO_REVERSAL_MIN_SWING 0.25f
+
+static bool info_reversal_has_swing(const v34_rx_state_t *s, const complexf_t *z)
+{
+    const complexf_t *old = &s->info_sample_hist[(s->info_angle_idx - 3) & 15];
+    float re = z->re - old->re;
+    float im = z->im - old->im;
+    float peak = z->re*z->re + z->im*z->im;
+
+    for (int i = 0;  i < 16;  i++)
+    {
+        float power = s->info_sample_hist[i].re*s->info_sample_hist[i].re
+                    + s->info_sample_hist[i].im*s->info_sample_hist[i].im;
+
+        if (power > peak)
+            peak = power;
+        /*endif*/
+    }
+    /*endfor*/
+    return re*re + im*im >= V34_INFO_REVERSAL_MIN_SWING*V34_INFO_REVERSAL_MIN_SWING*peak;
+}
+
 /* V.34 11.2.1.1.7 has the call modem send INFO1c once it detects Tone A and
    has received the local echo of its L2 for up to 550 ms plus a round trip:
    L2 has no minimum, and 11.2.1.2.8 lets the answer modem receive L2 for
@@ -7390,6 +7421,7 @@ V34_RX_LOG(s->logging, SPAN_LOG_FLOW, "Signal up\n");
                 s->last_angles[0] = 0;
                 s->last_angles[1] = 0;
                 memset(s->info_angle_hist, 0, sizeof(s->info_angle_hist));
+                memset(s->info_sample_hist, 0, sizeof(s->info_sample_hist));
                 s->blip_duration = 0;
             }
             /*endif*/
@@ -7461,7 +7493,9 @@ V34_RX_LOG(s->logging, SPAN_LOG_FLOW, "Signal up\n");
         if ((phase_delta > (int32_t) DDS_PHASE(90.0f)
              || phase_delta < -(int32_t) DDS_PHASE(90.0f))
             &&
-            s->blip_duration > V34_INFO_REVERSAL_REFRACTORY)
+            s->blip_duration > V34_INFO_REVERSAL_REFRACTORY
+            &&
+            info_reversal_has_swing(s, &zz))
         {
             /* Reversal event logging removed (was verbose) */
             put_info_bit(s, 1, i);
@@ -7483,6 +7517,7 @@ V34_RX_LOG(s->logging, SPAN_LOG_FLOW, "Signal up\n");
         s->last_angles[1] = s->last_angles[0];
         s->last_angles[0] = angle;
         s->info_angle_hist[s->info_angle_idx & 15] = angle;
+        s->info_sample_hist[s->info_angle_idx & 15] = zz;
         s->info_angle_idx++;
         s->duration++;
         s->blip_duration += 3;
