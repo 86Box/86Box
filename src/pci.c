@@ -878,9 +878,10 @@ pci_trc_reset(uint8_t val)
         flushmmucache();
 
 #ifdef USE_DYNAREC
-        if (cpu_use_dynarec)
+        if (cpu_use_dynarec) {
             cpu_init = 1;
-        else
+            cpu_direct_break();
+        } else
             resetx86();
 #else
         resetx86();

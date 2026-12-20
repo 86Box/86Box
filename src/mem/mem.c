@@ -3593,6 +3593,9 @@ page_add_to_evict_list(page_t *page)
     page->evict_prev                          = 0;
     purgable_page_list_head                   = pages[purgable_page_list_head].evict_prev;
     purgeable_page_count++;
+#ifdef USE_DYNAREC
+    codegen_direct_unlink_page(page);
+#endif
 }
 
 void
@@ -4322,6 +4325,9 @@ mem_mapping_recalc(uint64_t base, uint64_t size, uint32_t base_ignore)
     }
 
     flushmmucache_nopc();
+#ifdef USE_DYNAREC
+    codegen_direct_unlink_all();
+#endif
 
 #ifdef ENABLE_MEM_LOG
     pclog("\nMemory map:\n");
@@ -5150,6 +5156,9 @@ mem_a20_recalc(void)
     if (!is286) {
         rammask = 0xfffff;
         flushmmucache();
+#ifdef USE_DYNAREC
+        codegen_direct_unlink_all();
+#endif
         mem_a20_key = mem_a20_alt = mem_a20_state = mem_a20_chipset = 0;
 
         return;
@@ -5171,11 +5180,17 @@ mem_a20_recalc(void)
         if (is6117 || is386ex)
             *mask |= 0x3000000;
         flushmmucache();
+#ifdef USE_DYNAREC
+        codegen_direct_unlink_all();
+#endif
     } else if (!state && mem_a20_state) {
         *mask = cpu_16bitbus ? 0xefffff : 0xffefffff;
         if (is6117 || is386ex)
             *mask |= 0x3000000;
         flushmmucache();
+#ifdef USE_DYNAREC
+        codegen_direct_unlink_all();
+#endif
     }
 
     mem_a20_state = state;

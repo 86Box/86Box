@@ -216,6 +216,7 @@ debugger_attach(int attach)
         ATOMIC_STORE(debugger_state, DEBUGGER_RUN);
         debugger_partial  = 0;
         debugger_attached = 1;
+        cpu_direct_break();
     } else {
         debugger_attached = 0;
         ATOMIC_STORE(debugger_bp_num, 0);

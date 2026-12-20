@@ -733,6 +733,7 @@ x87_legacy_pending(void)
     if (cr0 & 0x20) {
         cpu_state.pc = cpu_state.oldpc;
         new_ne = 1;
+        cpu_direct_break();
         return 1;
     }
     if (!fpu_ignne) {

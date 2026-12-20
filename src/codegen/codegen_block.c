@@ -120,6 +120,20 @@ enum {
     BLOCK_VERSION_KEPT
 };
 
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+#    define BLOCK_VERSION_MAX_EDGES 4
+typedef struct block_version_edge_t {
+    uint8_t *patch_jmp;
+    uint8_t *patch_imm;
+    uint8_t *resolve_stub;
+    uint8_t *fallback_stub;
+    uint32_t target_pc;
+    uint16_t expected_npxc;
+    uint8_t  slot_idx;
+    uint8_t  flags;
+} block_version_edge_t;
+#endif
+
 typedef struct block_version_t {
     struct mem_block_t *head_mem_block;
     const uint8_t      *exec, *exec_2; /*_mem_exec[] of each chunk's page when compiled*/
@@ -128,6 +142,13 @@ typedef struct block_version_t {
     /*The entry check of a version compiled for a checked block: per word of
       code compared, its bytes and the mask of the ones compiled from*/
     uint64_t            chk[2 * 16];
+#endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    block_version_edge_t direct_edges[BLOCK_VERSION_MAX_EDGES];
+    uint8_t              direct_edge_nr;
+#    ifdef CODEGEN_PROFILE
+    uint8_t             *direct_entry;
+#    endif
 #endif
     uint32_t            phys_2;
     uint32_t            owner; /*Number of the code block*/
@@ -373,6 +394,403 @@ const int codegen_has_block_link = 1;
   compiled for: a block compiled without links returns garbage.*/
 int codegen_block_link = 1;
 
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+int      codegen_block_direct_ok  = 0;
+uint16_t codegen_block_entry_npxc = 0;
+int      codegen_ir_end_is_direct = 0;
+
+static codegen_direct_edge_t codegen_direct_edges[CODEGEN_DIRECT_EDGES_MAX];
+static uint32_t              direct_edge_free_head = 0;
+static uint32_t              direct_xpage_head     = 0;
+static int                   direct_edges_inited   = 0;
+
+static inline void
+direct_patch_rel32(uint8_t *patch_jmp, const void *dest)
+{
+    intptr_t disp = (intptr_t) dest - ((intptr_t) patch_jmp + 4);
+    int32_t  d32  = (int32_t) disp;
+
+#        ifndef RELEASE_BUILD
+    if (disp != (intptr_t) d32)
+        fatal("direct_patch_rel32: target %p out of rel32 range from %p\n", dest, (void *) patch_jmp);
+#        endif
+    memcpy(patch_jmp, &d32, sizeof(d32));
+}
+
+static inline void
+direct_patch_imm32(uint8_t *patch_imm, uint32_t val)
+{
+    memcpy(patch_imm, &val, sizeof(val));
+}
+
+static void
+direct_xpage_add(uint32_t edge_id)
+{
+    codegen_direct_edge_t *e = &codegen_direct_edges[edge_id];
+
+    e->xpage_prev = 0;
+    e->xpage_next = direct_xpage_head;
+    if (direct_xpage_head)
+        codegen_direct_edges[direct_xpage_head].xpage_prev = edge_id;
+    direct_xpage_head = edge_id;
+    e->flags |= DIRECT_EDGE_CROSS_PAGE;
+}
+
+static void
+direct_xpage_remove(uint32_t edge_id)
+{
+    codegen_direct_edge_t *e = &codegen_direct_edges[edge_id];
+
+    if (!(e->flags & DIRECT_EDGE_CROSS_PAGE))
+        return;
+    if (e->xpage_prev)
+        codegen_direct_edges[e->xpage_prev].xpage_next = e->xpage_next;
+    else
+        direct_xpage_head = e->xpage_next;
+    if (e->xpage_next)
+        codegen_direct_edges[e->xpage_next].xpage_prev = e->xpage_prev;
+    e->xpage_prev = 0;
+    e->xpage_next = 0;
+    e->flags &= ~DIRECT_EDGE_CROSS_PAGE;
+}
+
+static void
+direct_dst_add(uint32_t edge_id, codeblock_t *target)
+{
+    codegen_direct_edge_t *e = &codegen_direct_edges[edge_id];
+
+    e->dst_block = get_block_nr(target);
+    e->dst_prev  = 0;
+    e->dst_next  = target->direct_in_head;
+    if (target->direct_in_head)
+        codegen_direct_edges[target->direct_in_head].dst_prev = edge_id;
+    target->direct_in_head = edge_id;
+}
+
+static void
+direct_dst_remove(uint32_t edge_id)
+{
+    codegen_direct_edge_t *e = &codegen_direct_edges[edge_id];
+
+    if (!e->dst_block)
+        return;
+    codeblock_t *target = &codeblock[e->dst_block];
+    if (e->dst_prev)
+        codegen_direct_edges[e->dst_prev].dst_next = e->dst_next;
+    else
+        target->direct_in_head = e->dst_next;
+    if (e->dst_next)
+        codegen_direct_edges[e->dst_next].dst_prev = e->dst_prev;
+    e->dst_block = 0;
+    e->dst_prev  = 0;
+    e->dst_next  = 0;
+}
+
+static void
+direct_edge_unpatch(uint32_t edge_id, int to_fallback)
+{
+    codegen_direct_edge_t *e = &codegen_direct_edges[edge_id];
+
+    direct_xpage_remove(edge_id);
+    direct_dst_remove(edge_id);
+    if (e->patch_imm) {
+        direct_patch_imm32(e->patch_imm, 0xffffffffu);
+        if (e->flags & DIRECT_EDGE_CHECK_NPXC) {
+            uint8_t *dest = (to_fallback && e->fallback_stub) ? e->fallback_stub : e->resolve_stub;
+            direct_patch_rel32(e->patch_imm + 6, dest);
+        }
+    }
+    if (e->patch_jmp) {
+        uint8_t *dest = (to_fallback && e->fallback_stub) ? e->fallback_stub : e->resolve_stub;
+        direct_patch_rel32(e->patch_jmp, dest);
+    }
+    e->flags &= ~(DIRECT_EDGE_PATCHED | DIRECT_EDGE_FALLBACK);
+    if (to_fallback)
+        e->flags |= DIRECT_EDGE_FALLBACK;
+}
+
+void
+codegen_direct_reset(void)
+{
+    for (uint32_t c = 1; c < CODEGEN_DIRECT_EDGES_MAX; c++) {
+        codegen_direct_edges[c].src_next = (c + 1 < CODEGEN_DIRECT_EDGES_MAX) ? (c + 1) : 0;
+        codegen_direct_edges[c].dst_block = 0;
+        codegen_direct_edges[c].flags     = 0;
+    }
+    direct_edge_free_head = 1;
+    direct_xpage_head     = 0;
+    direct_edges_inited   = 1;
+}
+
+uint32_t
+codegen_direct_edge_register(codeblock_t *src, uint8_t *patch_jmp, uint8_t *patch_imm,
+                             uint8_t *resolve_stub, uint8_t *fallback_stub,
+                             uint32_t target_pc, uint16_t expected_npxc,
+                             uint8_t slot_idx, uint8_t flags)
+{
+    if (!direct_edges_inited)
+        codegen_direct_reset();
+    if (!direct_edge_free_head)
+        return 0;
+
+    uint32_t               id = direct_edge_free_head;
+    codegen_direct_edge_t *e  = &codegen_direct_edges[id];
+    direct_edge_free_head     = e->src_next;
+
+    e->patch_jmp     = patch_jmp;
+    e->patch_imm     = patch_imm;
+    e->resolve_stub  = resolve_stub;
+    e->fallback_stub = fallback_stub;
+    e->src_block     = get_block_nr(src);
+    e->dst_block     = 0;
+    e->target_pc     = target_pc;
+    e->expected_npxc = expected_npxc;
+    e->slot_idx      = slot_idx;
+    e->flags         = flags;
+    e->dst_prev      = 0;
+    e->dst_next      = 0;
+    e->xpage_prev    = 0;
+    e->xpage_next    = 0;
+    e->src_next      = src->direct_out_head;
+    src->direct_out_head = id;
+    return id;
+}
+
+void
+codegen_direct_unlink_target(codeblock_t *target)
+{
+    while (target->direct_in_head)
+        direct_edge_unpatch(target->direct_in_head, 0);
+}
+
+void
+codegen_direct_free_source(codeblock_t *src)
+{
+    const int is_versionable = (src->flags & CODEBLOCK_NO_IMMEDIATES) != 0;
+
+    while (src->direct_out_head) {
+        uint32_t               id   = src->direct_out_head;
+        codegen_direct_edge_t *e    = &codegen_direct_edges[id];
+        uint32_t               next = e->src_next;
+
+        /* Unpatch before freeing; for versionable blocks (whose head_mem_block
+           may be kept in block_versions[] and later restored), point JMP to the
+           cold_link_fallback stub so a restored version never bounces to C. */
+        direct_edge_unpatch(id, is_versionable);
+        e->patch_jmp     = NULL;
+        e->patch_imm     = NULL;
+        e->resolve_stub  = NULL;
+        e->fallback_stub = NULL;
+        e->src_block     = 0;
+        e->flags         = 0;
+        e->src_next      = direct_edge_free_head;
+        direct_edge_free_head = id;
+        src->direct_out_head  = next;
+    }
+}
+
+void
+codegen_direct_unlink_cross_page(void)
+{
+    while (direct_xpage_head)
+        direct_edge_unpatch(direct_xpage_head, 0);
+}
+
+static void
+direct_unlink_page_blocks(page_t *page)
+{
+    for (uint32_t b = page->block; b; b = codeblock[b].next) {
+        if (codeblock[b].direct_in_head)
+            codegen_direct_unlink_target(&codeblock[b]);
+    }
+}
+
+void
+codegen_direct_unlink_page(page_t *page)
+{
+    cpu_direct_break();
+    if (!direct_edges_inited || !page)
+        return;
+    direct_unlink_page_blocks(page);
+    if (!page->byte_masks_own && page->byte_dirty_mask && (page->byte_dirty_mask >= byte_dirty_mask)) {
+        const uintptr_t owner = (uintptr_t) (page->byte_dirty_mask - byte_dirty_mask) / 64;
+        if ((owner < pages_sz) && (pages[owner].byte_dirty_mask == page->byte_dirty_mask))
+            direct_unlink_page_blocks(&pages[owner]);
+    }
+}
+
+void
+codegen_direct_unlink_all(void)
+{
+    cpu_direct_break();
+    if (!direct_edges_inited)
+        return;
+    for (uint32_t b = 1; b < BLOCK_SIZE; b++) {
+        if (codeblock[b].direct_in_head)
+            codegen_direct_unlink_target(&codeblock[b]);
+    }
+}
+
+static void
+direct_unpatch_mru_slot(codeblock_t *src, uint8_t slot_idx)
+{
+    for (uint32_t id = src->direct_out_head; id; id = codegen_direct_edges[id].src_next) {
+        codegen_direct_edge_t *e = &codegen_direct_edges[id];
+        if ((e->flags & DIRECT_EDGE_INDIRECT_MRU) && (e->slot_idx == slot_idx)) {
+            if (e->flags & DIRECT_EDGE_PATCHED)
+                direct_edge_unpatch(id, 0);
+        }
+    }
+}
+
+static void
+direct_version_save_edges(codeblock_t *src, block_version_t *v)
+{
+#        ifdef CODEGEN_PROFILE
+    v->direct_entry   = src->direct_entry;
+#        endif
+    v->direct_edge_nr = 0;
+    for (uint32_t id = src->direct_out_head; id && (v->direct_edge_nr < BLOCK_VERSION_MAX_EDGES); id = codegen_direct_edges[id].src_next) {
+        const codegen_direct_edge_t *e = &codegen_direct_edges[id];
+        block_version_edge_t        *d = &v->direct_edges[v->direct_edge_nr++];
+        d->patch_jmp     = e->patch_jmp;
+        d->patch_imm     = e->patch_imm;
+        d->resolve_stub  = e->resolve_stub;
+        d->fallback_stub = e->fallback_stub;
+        d->target_pc     = e->target_pc;
+        d->expected_npxc = e->expected_npxc;
+        d->slot_idx      = e->slot_idx;
+        d->flags         = e->flags & (DIRECT_EDGE_INDIRECT_MRU | DIRECT_EDGE_CHECK_NPXC);
+    }
+}
+
+static void
+direct_version_restore_edges(codeblock_t *src, const block_version_t *v)
+{
+#        ifdef CODEGEN_PROFILE
+    src->direct_entry = v->direct_entry;
+#        endif
+    for (uint8_t i = 0; i < v->direct_edge_nr; i++) {
+        const block_version_edge_t *d = &v->direct_edges[i];
+        if (d->patch_imm) {
+            direct_patch_imm32(d->patch_imm, 0xffffffffu);
+            if (d->flags & DIRECT_EDGE_CHECK_NPXC)
+                direct_patch_rel32(d->patch_imm + 6, d->resolve_stub);
+        }
+        if (d->patch_jmp)
+            direct_patch_rel32(d->patch_jmp, d->resolve_stub);
+        if (!codegen_direct_edge_register(src, d->patch_jmp, d->patch_imm,
+                                          d->resolve_stub, d->fallback_stub,
+                                          d->target_pc, d->expected_npxc,
+                                          d->slot_idx, d->flags)) {
+            if (d->patch_jmp && d->fallback_stub)
+                direct_patch_rel32(d->patch_jmp, d->fallback_stub);
+        }
+    }
+}
+
+static void
+codegen_direct_try_patch(codeblock_t *src, uint8_t slot_idx, int site, codeblock_t *target)
+{
+    uint32_t               match_id = 0;
+    codegen_direct_edge_t *e        = NULL;
+
+    for (uint32_t id = src->direct_out_head; id; id = codegen_direct_edges[id].src_next) {
+        codegen_direct_edge_t *cand = &codegen_direct_edges[id];
+        if (cand->flags & DIRECT_EDGE_INDIRECT_MRU) {
+            if (cand->slot_idx == slot_idx) {
+                match_id = id;
+                e        = cand;
+                break;
+            }
+        } else if (cand->target_pc == cpu_state.pc) {
+            match_id = id;
+            e        = cand;
+            break;
+        }
+    }
+    if (!e || (e->flags & DIRECT_EDGE_FALLBACK))
+        return;
+
+    const uint16_t cur_npxc   = cpu_state.npxc & 0x0f00;
+    const int      check_npxc = (e->flags & DIRECT_EDGE_CHECK_NPXC) != 0;
+
+    if (e->flags & DIRECT_EDGE_PATCHED) {
+        /* If a CHECK_NPXC direct edge saw a different runtime rounding/precision
+           control word than the patched target's, fall back to codegen_link_rout. */
+        if (check_npxc && (cur_npxc != e->expected_npxc) && e->fallback_stub)
+            direct_edge_unpatch(match_id, 1);
+        return;
+    }
+
+    const int is_mru = (e->flags & DIRECT_EDGE_INDIRECT_MRU) != 0;
+    if (is_mru && codegen_link_site_set[site])
+        return;
+
+    const uint32_t page_nr = target->phys >> 12;
+    page_t        *page    = &pages[page_nr];
+#        ifdef CODEGEN_PROFILE
+    uint8_t *target_entry = target->direct_entry;
+#        else
+    uint8_t *target_entry = &target->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+#        endif
+    const intptr_t disp = (intptr_t) target_entry - ((intptr_t) e->patch_jmp + 4);
+
+    /* When check_npxc is set, the inline (cpu_state.npxc & 0x0f00) == target_npxc
+       compare decides the FPU_PC24/FPU_RC_NZ status bits, just as codegen_link_rout
+       does, allowing direct links across FLDCW rounding-mode transitions (_ftol). */
+    const uint16_t status_flags_mask = check_npxc
+        ? (uint16_t) (CPU_STATUS_FLAGS & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ))
+        : (uint16_t) CPU_STATUS_FLAGS;
+
+    /* Permanent ineligibility checks: if a static direct exit targets an
+       incompatible or two-page block, patch it to cold_link_fallback so it
+       uses codegen_link_rout instead of returning to C every time. */
+    const int is_checked = (target->chk_dirty != NULL);
+    const int perm_bad   = !page_nr ||
+                           (src->_cs != target->_cs) ||
+                           (target->pc != (src->_cs + cpu_state.pc)) ||
+                           (((src->status ^ target->status) & status_flags_mask) != 0) ||
+                           ((src->status & ~target->status & CPU_STATUS_MASK) != 0) ||
+                           !page->byte_masks_own ||
+                           (!is_checked && (target->page_mask2 != 0)) ||
+                           (is_checked && ((target->pc & 0xfff) >= 0xfc0)) ||
+                           (disp != (intptr_t) (int32_t) disp);
+    if (perm_bad) {
+        if (!is_mru && e->fallback_stub)
+            direct_edge_unpatch(match_id, 1);
+        return;
+    }
+
+    /* Transient eligibility checks: wait until target has warmed up (runs_left == 0)
+       and its page is clean and off the evict list. */
+    if (target->runs_left)
+        return;
+    if (is_checked) {
+        if ((target->chk_dirty[0] & target->page_mask) ||
+            (target->page_mask2 && (target->chk_dirty[1] & target->page_mask2)))
+            return;
+    } else {
+        if (page_in_evict_list(page) || (*target->dirty_mask & target->page_mask))
+            return;
+    }
+
+    /* Eligible: attach to target's incoming list (and cross-page list if needed)
+       and patch the exit site. */
+    direct_dst_add(match_id, target);
+    if ((src->pc ^ target->pc) & ~0xfffu)
+        direct_xpage_add(match_id);
+    if (is_mru && e->patch_imm)
+        direct_patch_imm32(e->patch_imm, cpu_state.pc);
+    else if (check_npxc && e->patch_imm) {
+        e->expected_npxc = cur_npxc;
+        direct_patch_imm32(e->patch_imm, cur_npxc);
+    }
+    direct_patch_rel32(e->patch_jmp, target_entry);
+    e->flags |= DIRECT_EDGE_PATCHED;
+}
+#    endif
+
 /*Last link_gen handed out. Values only grow between wraps, so a block never
   gets back a value a slot may still hold for it.*/
 static uint32_t link_gen_last = 0;
@@ -380,6 +798,7 @@ static uint32_t link_gen_last = 0;
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
 codegen_link_set_t codegen_link_sets[CODEGEN_LINK_SETS] __attribute__((aligned(64)));
 
+#        if !defined(__amd64__) && !defined(_M_X64)
 /*The orders of e[0..2], most recently used first: 012 021 102 120 201 210*/
 const uint8_t codegen_link_set_mtf[6][4] = {
     { 0, 2, 4 },
@@ -391,6 +810,7 @@ const uint8_t codegen_link_set_mtf[6][4] = {
 };
 /*The least recently used entry of each order*/
 static const uint8_t link_set_lru[6] = { 2, 1, 2, 0, 1, 0 };
+#        endif
 
 uint16_t        codegen_link_site_set[BLOCK_SIZE * CODEGEN_LINK_SLOTS];
 static uint16_t link_set_free[CODEGEN_LINK_SETS];
@@ -413,6 +833,7 @@ link_site_release(int site)
     codegen_link_site_set[site] = 0;
 }
 
+#        if !defined(__amd64__) && !defined(_M_X64)
 /*The slot is about to be filled for a target at another key: keep the record
   it holds in its set, in the entry that holds that target if one does (as
   the routine would have swapped it), else in the least recently used one.
@@ -434,9 +855,9 @@ link_set_keep(codegen_link_slot_t *slot)
         codegen_link_site_set[site] = link_set_free[--link_set_free_nr];
         set                         = &codegen_link_sets[codegen_link_site_set[site]];
         memset(set, 0, sizeof(codegen_link_set_t));
-#        if defined(__aarch64__) || defined(_M_ARM64)
+#            if defined(__aarch64__) || defined(_M_ARM64)
         slot->set = set->e[1].set = set->e[2].set = codegen_link_site_set[site];
-#        endif
+#            endif
         set->e[0] = *slot;
         return;
     }
@@ -450,6 +871,7 @@ link_set_keep(codegen_link_slot_t *slot)
     set->e[n]  = *slot;
     set->order = codegen_link_set_mtf[set->order][n];
 }
+#        endif
 #    endif
 
 void
@@ -459,6 +881,9 @@ codegen_link_reset(void)
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     link_sets_reset();
 #    endif
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_direct_reset();
+#    endif
 }
 
 void
@@ -467,6 +892,10 @@ codegen_link_block_changed(codeblock_t *block)
     if (!codegen_block_link)
         return;
 
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if (block->direct_in_head)
+        codegen_direct_unlink_target(block);
+#    endif
     link_gen_last++;
     if (!link_gen_last) {
         /*Wrapped. Empty every slot and renumber every block, so no value
@@ -483,6 +912,10 @@ codegen_link_block_changed(codeblock_t *block)
 static void
 link_slots_clear(codeblock_t *block)
 {
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if (block->direct_out_head)
+        codegen_direct_free_source(block);
+#    endif
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     for (int c = 0; c < CODEGEN_LINK_SLOTS; c++)
         link_site_release(get_block_nr(block) * CODEGEN_LINK_SLOTS + c);
@@ -490,6 +923,127 @@ link_slots_clear(codeblock_t *block)
     memset(codegen_link_slots[get_block_nr(block)], 0, sizeof(codegen_link_slots[0]));
 }
 
+#    if defined(__amd64__) || defined(_M_X64)
+static inline void
+link_slot_fill(codegen_link_slot_t *dst, codeblock_t *block, uint32_t phys,
+               uint32_t cr0_bits, uint32_t page, uint16_t npxc, uintptr_t xlat_val)
+{
+    dst->entry     = NULL;
+    dst->exit_pc   = cpu_state.pc;
+    dst->exit_cs   = cs;
+    dst->block     = block;
+    dst->gen       = block->link_gen;
+    dst->status    = cpu_cur_status;
+    dst->npxc      = npxc;
+    dst->phys_page = page;
+    dst->cr0_bits  = cr0_bits;
+    dst->rammask   = rammask;
+    dst->block_nr  = get_block_nr(block);
+    dst->xlat_val  = xlat_val;
+    dst->hash_idx  = HASH(phys);
+    dst->top_mask  = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
+    dst->top       = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
+    dst->two_page  = !!block->page_mask2;
+    dst->pad       = 0;
+    dst->entry     = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+}
+
+void
+codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
+{
+    const uint32_t       virt     = cs + cpu_state.pc;
+    const uint32_t       cr0_bits = cr0 & 0xc0000000;
+    const uint32_t       page     = phys & ~0xfff;
+    const uint16_t       npxc     = cpu_state.npxc & 0x0f00;
+    uintptr_t            xlat_val = 0;
+    codegen_link_slot_t *slot     = (codegen_link_slot_t *) ((uintptr_t) from & ~(uintptr_t) 1u);
+    const int            site     = (int) (slot - &codegen_link_slots[0][0]);
+
+    /*Only a compiled block the hash already points to.*/
+    if ((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED)
+        return;
+    if (codeblock_hash[HASH(phys)] != get_block_nr(block))
+        return;
+    if (cr0 >> 31) {
+        /*The routine can only redo the translation from readlookup2.*/
+        xlat_val = readlookup2[virt >> 12];
+        if ((int) xlat_val == -1)
+            return;
+        if ((((uint32_t) ((xlat_val + (virt & ~0xfff)) - (uintptr_t) ram)) & ~0xfff) != page)
+            return;
+    } else if (((virt & rammask) & ~0xfff) != page)
+        return;
+
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    {
+        const uint32_t src_nr   = (uint32_t) site / CODEGEN_LINK_SLOTS;
+        const uint8_t  slot_idx = (uint8_t) ((uint32_t) site % CODEGEN_LINK_SLOTS);
+        codeblock_t   *src      = &codeblock[src_nr];
+
+        if (src->valid && src->direct_out_head) {
+            /* If this indirect slot now targets a different PC/CS, mark it
+               polymorphic before trying to patch an MRU edge. */
+            if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
+                direct_unpatch_mru_slot(src, slot_idx);
+            else
+                codegen_direct_try_patch(src, slot_idx, site, block);
+        }
+    }
+#        endif
+
+    if (slot->entry && (slot->exit_pc == cpu_state.pc) && (slot->exit_cs == cs)) {
+        if ((slot->block == block) && (slot->gen == block->link_gen) && (slot->status == cpu_cur_status) &&
+            (slot->npxc == npxc) && (slot->cr0_bits == cr0_bits) && (slot->phys_page == page) &&
+            (slot->rammask == rammask) && (slot->xlat_val == xlat_val))
+            return;
+        link_slot_fill(slot, block, phys, cr0_bits, page, npxc, xlat_val);
+        return;
+    }
+
+#        ifdef CODEGEN_BACKEND_HAS_LINK_SETS
+    if (slot->entry) {
+        const uint64_t new_key = (uint64_t) cpu_state.pc | ((uint64_t) cs << 32);
+        uint16_t       set_nr  = codegen_link_site_set[site];
+
+        if (!set_nr) {
+            codegen_link_site_set[site] = CODEGEN_LINK_SET_ONE;
+            link_slot_fill(slot, block, phys, cr0_bits, page, npxc, xlat_val);
+            return;
+        }
+        if (set_nr == CODEGEN_LINK_SET_ONE) {
+            if (!link_set_free_nr) {
+                link_slot_fill(slot, block, phys, cr0_bits, page, npxc, xlat_val);
+                return;
+            }
+            set_nr                      = link_set_free[--link_set_free_nr];
+            codegen_link_site_set[site] = set_nr;
+            codegen_link_set_t *set     = &codegen_link_sets[set_nr];
+            memset(set, 0, sizeof(codegen_link_set_t));
+            set->e[0]       = *slot;
+            set->keys[0]    = (uint64_t) slot->exit_pc | ((uint64_t) slot->exit_cs << 32);
+            set->next_evict = 1;
+            link_slot_fill(slot, block, phys, cr0_bits, page, npxc, xlat_val);
+            return;
+        }
+
+        codegen_link_set_t *set = &codegen_link_sets[set_nr];
+        for (int n = 0; n < CODEGEN_LINK_SET_WAYS; n++) {
+            if (set->keys[n] == new_key && set->e[n].entry) {
+                link_slot_fill(&set->e[n], block, phys, cr0_bits, page, npxc, xlat_val);
+                return;
+            }
+        }
+        int evict = set->next_evict;
+        set->next_evict = (uint8_t) ((evict + 1) % CODEGEN_LINK_SET_WAYS);
+        set->keys[evict] = new_key;
+        link_slot_fill(&set->e[evict], block, phys, cr0_bits, page, npxc, xlat_val);
+        return;
+    }
+#        endif
+
+    link_slot_fill(slot, block, phys, cr0_bits, page, npxc, xlat_val);
+}
+#    else
 void
 codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
 {
@@ -531,10 +1085,10 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         slot->npxc == npxc && slot->cr0_bits == cr0_bits && slot->phys_page == page &&
         slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
         return;
-#    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
+#        ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
         link_set_keep(slot);
-#    endif
+#        endif
 
     slot->entry      = NULL;
     slot->exit_pc    = cpu_state.pc;
@@ -559,6 +1113,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->dirty_mask = block->dirty_mask;
     slot->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
 }
+#    endif
 #else
 const int codegen_has_block_link = 0;
 #endif
@@ -1159,6 +1714,9 @@ invalidate_block(codeblock_t *block)
             block_versions[cur].state    = BLOCK_VERSION_KEPT;
             block_versions[cur].next     = block_version_kept[block_nr];
             block_version_kept[block_nr] = cur;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            direct_version_save_edges(block, &block_versions[cur]);
+#endif
             for (nr = cur; block_versions[nr].next; nr = block_versions[nr].next) {
                 if (++c > BLOCK_VERSION_PER_BLOCK) {
                     uint16_t oldest          = block_versions[nr].next;
@@ -1445,7 +2003,11 @@ codegen_check_flush(page_t *page, UNUSED(uint64_t mask), UNUSED(uint32_t phys_ad
         page->byte_code_present_mask[c] &= ~page->byte_dirty_mask[c];
         page->byte_dirty_mask[c] = 0;
     }
-    if (remove_from_evict_list)
+    if (remove_from_evict_list
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        || (page_nr && page_in_evict_list(page))
+#endif
+    )
         page_remove_from_evict_list(page);
 }
 
@@ -1578,6 +2140,10 @@ codegen_block_start_recompile(codeblock_t *block)
     codegen_mmx_entered   = 0;
     codegen_fpu_class_dirty = 0;
     codegen_fpu_rc_modified = 0;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok  = 1;
+    codegen_block_entry_npxc = cpu_state.npxc & 0x0f00;
+#endif
 
     codegen_fpu_loaded_iq[0] = codegen_fpu_loaded_iq[1] = codegen_fpu_loaded_iq[2] = codegen_fpu_loaded_iq[3] = codegen_fpu_loaded_iq[4] = codegen_fpu_loaded_iq[5] = codegen_fpu_loaded_iq[6] = codegen_fpu_loaded_iq[7] = 0;
 
@@ -1991,6 +2557,9 @@ codegen_block_restore_version(codeblock_t *block)
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         codegen_link_block_changed(block);
 #endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        direct_version_restore_edges(block, v);
+#endif
         return 1;
     }
     return 0;
@@ -2012,6 +2581,9 @@ block_version_keep_current(codeblock_t *block)
         block_versions[cur].state    = BLOCK_VERSION_KEPT;
         block_versions[cur].next     = block_version_kept[block_nr];
         block_version_kept[block_nr] = cur;
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        direct_version_save_edges(block, &block_versions[cur]);
+#    endif
         for (nr = cur; block_versions[nr].next; nr = block_versions[nr].next) {
             if (++c > BLOCK_VERSION_PER_BLOCK) {
                 uint16_t oldest             = block_versions[nr].next;
@@ -2087,6 +2659,9 @@ block_version_put_back(codeblock_t *block)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         codegen_link_block_changed(block);
 #    endif
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        direct_version_restore_edges(block, v);
+#    endif
         return 1;
     }
     return 0;
@@ -2121,10 +2696,10 @@ block_checked_invalidate(codeblock_t *block)
     /*Off its page lists, as invalidate_block() takes a block off them: the
       put back or the compile lists it again*/
     remove_from_block_list(block, block->pc);
+    block_version_keep_current(block);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     link_slots_clear(block);
 #    endif
-    block_version_keep_current(block);
     /*Without code its next entry has to reach codegen_block_check(): the
       dirty bits the flush clears would let the loop run it*/
     block->dirty_mask = &block_untracked_mask;
@@ -2264,6 +2839,10 @@ codegen_flush(void)
       Accessed bits the fetch would. A real entry is page aligned, so this
       tag never hits, there or in the link routines' compare.*/
     get_phys_phys = 0xffffffff;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    cpu_direct_break();
+    codegen_direct_unlink_cross_page();
+#endif
 }
 
 int      codegen_page2_walked;

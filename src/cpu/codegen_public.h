@@ -45,6 +45,20 @@ extern void codegen_init(void);
 extern void codegen_flush(void);
 struct page_t;
 extern void codegen_invalidate_page_masks(struct page_t *page);
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__amd64__) || defined(_M_X64))
+extern void codegen_direct_unlink_page(struct page_t *page);
+extern void codegen_direct_unlink_all(void);
+#else
+static inline void
+codegen_direct_unlink_page(struct page_t *page)
+{
+    (void) page;
+}
+static inline void
+codegen_direct_unlink_all(void)
+{
+}
+#endif
 
 /*Current physical page of block being recompiled. -1 if no recompilation taking place */
 extern uint32_t recomp_page;

@@ -1980,6 +1980,9 @@ generate_call:
 
 codegen_skip:
 
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     codegen_v86_64k = 0;
 
     if (lock_illegal)

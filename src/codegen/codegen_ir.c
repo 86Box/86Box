@@ -896,9 +896,54 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_profile_chunk_bytes  = 0;
     codegen_profile_chunk_chains = 0;
 #endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if (codegen_block_direct_ok) {
+        for (c = 0; c < ir->wr_pos; c++) {
+            if ((ir->uops[c].type & UOP_MASK) == (UOP_LOAD_SEG & UOP_MASK)) {
+                codegen_block_direct_ok = 0;
+                break;
+            }
+        }
+    }
+    codegen_ir_end_is_direct = 0;
+    if (codegen_block_direct_ok && codegen_block_link) {
+        int end_has_jump = 0;
+        for (c = 0; c < ir->wr_pos; c++) {
+            if ((ir->uops[c].type & UOP_TYPE_JUMP) && (ir->uops[c].jump_dest_uop == ir->wr_pos)) {
+                end_has_jump = 1;
+                break;
+            }
+        }
+        if (!end_has_jump) {
+            for (int k = ir->wr_pos - 1; k >= 0; k--) {
+                const uop_t   *u  = &ir->uops[k];
+                const uint32_t op = u->type & UOP_MASK;
+                if (op == UOP_INVALID)
+                    continue;
+                if ((op == (UOP_MOV_IMM & UOP_MASK)) && (IREG_GET_REG(u->dest_reg_a.reg) == IREG_pc)) {
+                    codegen_ir_end_is_direct = 1;
+                    break;
+                }
+                if ((u->type & UOP_TYPE_JUMP_DEST) ||
+                    (op == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK)) ||
+                    (op == (UOP_CALL_FUNC & UOP_MASK)) ||
+                    (op == (UOP_CALL_FUNC_RESULT & UOP_MASK)) ||
+                    (op == (UOP_JMP & UOP_MASK)) ||
+                    ((u->dest_reg_a.reg != IREG_INVALID) && (IREG_GET_REG(u->dest_reg_a.reg) == IREG_pc)))
+                    break;
+            }
+        }
+    }
+#endif
     codegen_backend_prologue(block);
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)
     memset(cold_mark, 0, ir->wr_pos + 1);
+#endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    int      pc_is_const       = 0;
+    uint32_t pc_const_val      = 0;
+    int      cold_pc_is_const  = 0;
+    uint32_t cold_pc_const_val = 0;
 #endif
 
     for (c = 0; c < ir->wr_pos; c++) {
@@ -931,6 +976,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             }
             cold_dest = -1;
             at_cold   = 1;
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            pc_is_const  = cold_pc_is_const;
+            pc_const_val = cold_pc_const_val;
+#    endif
         }
 #endif
         if (uop->type & UOP_TYPE_BARRIER)
@@ -957,6 +1006,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 uop_dest = &ir->uops[uop_dest->jump_list_next];
                 codegen_set_jump_dest(block, uop_dest->p);
             }
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            pc_is_const = 0;
+#endif
         }
 
         if ((uop->type & UOP_MASK) == UOP_INVALID)
@@ -1038,6 +1090,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             if (!uop_handlers[uop->type & UOP_MASK])
                 fatal("!uop_handlers[uop->type & UOP_MASK] %08x\n", uop->type);
 #endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            codegen_exit_pc_is_const = pc_is_const;
+            codegen_exit_pc_const    = pc_const_val;
+#endif
             uop_handlers[uop->type & UOP_MASK](block, uop);
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
             codegen_lazy_site = NULL;
@@ -1054,6 +1110,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 codegen_reg_cold_snapshot();
                 cold_dest   = uop->jump_dest_uop;
                 cold_rejoin = codegen_cold_rejoins(ir, c);
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+                cold_pc_is_const  = pc_is_const;
+                cold_pc_const_val = pc_const_val;
+                pc_is_const       = 0;
+#    endif
 #    ifndef RELEASE_BUILD
                 cold_start     = c;
                 cold_last_type = 0;
@@ -1062,6 +1123,22 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             }
 #endif
         }
+
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        {
+            const uint32_t op = uop->type & UOP_MASK;
+            if ((op == (UOP_MOV_IMM & UOP_MASK)) && (IREG_GET_REG(uop->dest_reg_a.reg) == IREG_pc)) {
+                pc_is_const  = 1;
+                pc_const_val = uop->imm_data;
+            } else if ((op == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK)) ||
+                       (op == (UOP_CALL_FUNC & UOP_MASK)) ||
+                       (op == (UOP_CALL_FUNC_RESULT & UOP_MASK)) ||
+                       (op == (UOP_LOAD_SEG & UOP_MASK)) ||
+                       ((uop->dest_reg_a.reg != IREG_INVALID) && (IREG_GET_REG(uop->dest_reg_a.reg) == IREG_pc))) {
+                pc_is_const = 0;
+            }
+        }
+#endif
 
         if (uop->type & UOP_TYPE_JUMP) {
             if (uop->jump_dest_uop == ir->wr_pos) {
@@ -1098,8 +1175,15 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 break;
             uop_dest = &ir->uops[uop_dest->jump_list_next];
         }
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        pc_is_const = 0;
+#endif
     }
 
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_exit_pc_is_const = pc_is_const;
+    codegen_exit_pc_const    = pc_const_val;
+#endif
     codegen_backend_epilogue(block);
 #ifdef CODEGEN_PROFILE
     codegen_profile.blocks_compiled++;

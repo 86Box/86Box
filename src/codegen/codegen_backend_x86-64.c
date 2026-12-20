@@ -79,11 +79,32 @@ static void *codegen_gpf_charged[EXIT_CHARGED_GPF];
 static void *codegen_ss_charged[EXIT_CHARGED_SS];
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
+codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS] __attribute__((aligned(64)));
 
 static void *codegen_link_rout;
+static void *codegen_exit_rout_keep_rax;
 /*Exits emitted so far for the block being compiled; each gets its own slot*/
 static int link_site;
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+int      codegen_exit_pc_is_const = 0;
+uint32_t codegen_exit_pc_const    = 0;
+
+#            define DIRECT_STUBS_MAX 64
+typedef struct direct_stub_rec_t {
+    int32_t *patch_jmp;
+    uint8_t *patch_imm;
+    int32_t *npxc_miss;
+    int32_t *mru_miss;
+    uint32_t target_pc;
+    uint16_t expected_npxc;
+    uint8_t  slot_idx;
+    uint8_t  is_mru;
+    uint8_t  check_npxc;
+} direct_stub_rec_t;
+
+static direct_stub_rec_t direct_stubs[DIRECT_STUBS_MAX];
+static int               direct_stubs_nr;
+#        endif
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
@@ -2189,11 +2210,13 @@ _Static_assert(offsetof(cpu_state_t, flags) == offsetof(cpu_state_t, CR0) + 4
 _Static_assert(offsetof(cpu_state_t, ST) + sizeof(((cpu_state_t *) 0)->ST) <= 256,
                "Hot scalar fields, CS/DS/SS, and ST[0..7] must stay within RBP + [-128, +127]");
 _Static_assert(offsetof(codegen_link_slot_t, exit_pc) == 0 && offsetof(codegen_link_slot_t, exit_cs) == 4
-                   && sizeof(codegen_link_slot_t) == 104 && !(offsetof(codegen_link_slot_t, page_mask) & 7)
-                   && offsetof(codegen_link_set_t, e) == 8 && sizeof(codegen_link_set_t) == 320,
-               "the set lookup compares a key as one word, copies a slot as 13 words, and finds a set as 320 * its number");
-_Static_assert((uint32_t) (13u * 0xc4ec4ec5u) == 1 && (uint64_t) sizeof(codegen_link_slots) < 0x100000000ull,
-               "the set lookup finds a slot's site from its 32-bit offset with the inverse of 13");
+                   && sizeof(codegen_link_slot_t) == 64
+                   && offsetof(codegen_link_set_t, keys) == 8
+                   && offsetof(codegen_link_set_t, e) == 64
+                   && sizeof(codegen_link_set_t) == 512,
+               "slim 64-byte link slots and 512-byte 7-way packed-key link sets");
+_Static_assert(offsetof(cpu_state_t, pc) < 256,
+               "cpu_state.pc must stay within RBP + disp8 for inline MRU compare");
 _Static_assert(CODEGEN_LINK_SET_ONE >= CODEGEN_LINK_SETS, "the set lookup takes CODEGEN_LINK_SET_ONE for no set");
 _Static_assert(offsetof(codeblock_t, runs_left) == offsetof(codeblock_t, used) + 1,
                "used and runs_left are loaded as one word");
@@ -2202,7 +2225,6 @@ _Static_assert(offsetof(cpu_events_t, flush_pending) == offsetof(cpu_events_t, w
                    && offsetof(cpu_events_t, override_dynarec) == offsetof(cpu_events_t, force_interpreter) + 4
                    && offsetof(cpu_events_t, throttle_run) == offsetof(cpu_events_t, stpclk) + 4,
                "the event flags are read as quadwords of two adjacent fields");
-#        define LINK_SET_E(n) ((int32_t) offsetof(codegen_link_set_t, e[n]))
 
 /*op reg, [p] for a global p: RBP-relative when in reach, as globals in the
   image next to cpu_state are, otherwise through R11*/
@@ -2233,8 +2255,9 @@ lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p)
 static void
 build_link_routine(codeblock_t *block)
 {
-    static const uint8_t jmp_r15[3]   = { 0x41, 0xff, 0xe7 };       /*JMP R15*/
-    static const uint8_t load_xlat[4] = { 0x49, 0x8b, 0x14, 0xd3 }; /*MOV RDX, [R11 + RDX*8]*/
+    static const uint8_t jmp_r15[3]      = { 0x41, 0xff, 0xe7 };       /*JMP R15*/
+    static const uint8_t load_xlat[4]    = { 0x49, 0x8b, 0x14, 0xd3 }; /*MOV RDX, [R11 + RDX*8]*/
+    static const uint8_t load_hash32[4]  = { 0x41, 0x8b, 0x14, 0x93 }; /*MOV EDX, [R11 + RDX*4]*/
     int32_t *miss[LINK_MAX_MISS];
     int      nr_miss = 0;
     int32_t *nmi_set;
@@ -2266,9 +2289,9 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
 #        endif
 
-    /*RBX = the exit's slot, whose exit_pc and exit_cs must match cpu_state.pc
-      and the CS base and whose entry must be set; R15 = its entry;
-      ESI = cs + pc*/
+    /*RAX = the exit's primary slot (kept unchanged for miss return).
+      RBX = the matched record (primary slot or set->e[n] on zero-copy set hit).
+      R15 = its entry; ESI = cs + pc*/
     rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RBP, rx_state(&cpu_state.pc));
     rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RBP, rx_state(&cpu_state.seg_cs.base));
     rx_rr(block, 0, 0, 0x89, REG_RCX, REG_RSI); /*MOV ESI, ECX*/
@@ -2289,14 +2312,7 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 0, 0x3b, REG_R9, REG_RBX, LINK_SLOT(gen));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
 
-    /*Nothing pending for the loop, and the loop would pick the recompiler.
-      An armed debug breakpoint is a miss, so the loop makes its per-block
-      check (dr_blocks_cache()). Clock control (stpclk and throttle_run, one
-      quadword) is a miss too: the loop stops the processor or stalls it
-      after each block while it is on, and a P_LVL2/P_LVL3 read by INS does
-      not end its block. The seven event flags are read as three quadwords
-      and dr_armed alone, so halted, next to it, is not read; dr_armed goes
-      first, as a 32-bit OR clears R9's top half*/
+    /*Nothing pending for the loop, and the loop would pick the recompiler.*/
     rx_rm(block, 0, 0, 0x0fb7, REG_R9, REG_RBP, rx_state(&cpu_state.abrt)); /*abrt and smi_line*/
     lx_abs(block, 0, 0, 0x0b, REG_R9, &cpu_dr_armed);
     lx_abs(block, 0, 1, 0x0b, REG_R9, &x86_was_reset);         /*and cpu_flush_pending*/
@@ -2311,9 +2327,7 @@ build_link_routine(codeblock_t *block)
     nmi_set  = rx_jcc(block, RX_CC_NZ);
     nmi_done = rx_here();
 
-    /*Trap flag, and an interrupt the loop would take. The loop looks for
-      one only while irq (0 or 1) is set, so with IF set that is a miss;
-      with IF clear it takes none*/
+    /*Trap flag, and an interrupt the loop would take.*/
     rx_rm(block, 0, 0, 0x0fb7, REG_R9, REG_RBP, rx_state(&cpu_state.flags));
     rx_test_ri(block, REG_R9, T_FLAG);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
@@ -2325,40 +2339,21 @@ build_link_routine(codeblock_t *block)
     irq_done = rx_here();
     rx_patch(irq_ok, irq_done);
 
-    /*Status and FPU rounding as when the slot was filled, compared as one
-      word. Only the C loop refreshes the PC24 and RC_NZ status bits from
-      npxc, so they can be stale after an FLDCW in a linked block; the npxc
-      compare decides them instead. Everything else that reads those two
-      bits runs after that refresh. NOTFLATES is compared as stored, since
-      every write to the ES base or limits brings it in line before the next
-      lookup.*/
+    /*Status and FPU rounding as when the slot was filled, compared as one word.*/
     lx_abs(block, 0, 0, 0x0fb7, REG_R9, &cpu_cur_status);
     rx_rm(block, 0, 0, 0x0fb7, REG_R12, REG_RBP, rx_state(&cpu_state.npxc));
     rx_alu_ri(block, 0, 4, REG_R12, 0x0f00);
     rx_shift_ri(block, 4, REG_R12, 16);
-    rx_rr(block, 0, 0, 0x09, REG_R12, REG_R9);                         /*OR R9D, R12D*/
+    rx_rr(block, 0, 0, 0x09, REG_R12, REG_R9);                    /*OR R9D, R12D*/
     rx_rm(block, 0, 0, 0x33, REG_R9, REG_RBX, LINK_SLOT(status)); /*XOR R9D, status | npxc << 16*/
     rx_test_ri(block, REG_R9, ~(uint32_t) (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
 
-    /*The TSC. If it moved, update_tsc() ran inside the block and the C loop
-      does the rest of that arithmetic. R10 = new tsc, R14D = cycles*/
-    lx_abs(block, 0, 1, 0x8b, REG_R10, &tsc);
-    lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc_old);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    /*Consolidated slice, timer_target, and update_tsc() guard: direct_limit is
+      computed before entering compiled code and set to INT32_MAX by update_tsc(),
+      timer_target changes, or any async event.*/
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
-    lx_abs(block, 0, 0, 0x8b, REG_R9, &cycles_old);
-    rx_rr(block, 0, 0, 0x29, REG_R14, REG_R9); /*SUB R9D, R14D*/
-    rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
-    miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
-    rx_rr(block, 0, 1, 0x01, REG_R9, REG_R10); /*ADD R10, R9: R9 is positive and zero-extended*/
-    /*No timer due at the new TSC*/
-    lx_abs(block, 0, 1, 0x8b, REG_R9, &timer_target);
-    rx_rr(block, 0, 1, 0x29, REG_R10, REG_R9); /*SUB R9, R10*/
-    rx_rr(block, 0, 1, 0x85, REG_R9, REG_R9);
-    miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
-    /*Slice not used up*/
-    rx_rr(block, 0, 0, 0x85, REG_R14, REG_R14);
+    lx_abs(block, 0, 0, 0x3b, REG_R14, (void *) &cpu_events.direct_limit);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
 
     /*Paging and cache-disable bits as when the slot was filled. R9D = them
@@ -2378,29 +2373,28 @@ build_link_routine(codeblock_t *block)
     lx_abs(block, 0, 0, 0x3b, REG_R12, &get_phys_phys);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     xlat_done = rx_here();
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(mem_exec));
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
+
+    /*_mem_exec[phys_page >> MEM_GRANULARITY_BITS] != NULL*/
+    rx_rr(block, 0, 0, 0x89, REG_R12, REG_RDX); /*MOV EDX, R12D*/
+    rx_shift_ri(block, 5, REG_RDX, MEM_GRANULARITY_BITS);
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) _mem_exec);
+    rx_bytes(block, load_xlat, 4); /*MOV RDX, [R11 + RDX*8]*/
     rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);
     miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
 
-    /*The block lookup: codeblock_hash[] must still name the target. A block
-      that takes the hash slot does not change the target's link_gen, and
-      the C loop would run that block, or the first one the tree walk
-      finds, which may differ in status and code, or compile one*/
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(hash));
-    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RDX, 0);
+    /*codeblock_hash[slot->hash_idx] == slot->block_nr*/
+    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(hash_idx));
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) codeblock_hash);
+    rx_bytes(block, load_hash32, 4); /*MOV EDX, [R11 + RDX*4]*/
     rx_rm(block, 0, 0, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(block_nr));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
 
-    /*The checks made before running the block*/
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(dirty_mask));
+    /*Dirty mask and page_mask read directly from RDI (target block, already in L1)*/
+    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDI, LINK_BLOCK(dirty_mask));
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
-    rx_rm(block, 0, 1, 0x85, REG_RDX, REG_RBX, LINK_SLOT(page_mask));
+    rx_rm(block, 0, 1, 0x85, REG_RDX, REG_RDI, LINK_BLOCK(page_mask));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    /*A target whose code has the entry check is not marked by writes: its
-      chunks' dirty words are, and written it is a miss here, before the
-      stores below, as a dirty block marked by writes is. RDI = the target
-      block*/
+    /*Checked target dirty words*/
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDI, LINK_BLOCK(chk_dirty));
     rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);
     chk_none = rx_jcc(block, RX_CC_Z);
@@ -2421,10 +2415,7 @@ build_link_routine(codeblock_t *block)
     two_page      = rx_jcc(block, RX_CC_NZ);
     two_page_done = rx_here();
 
-    /*Every check passed: the C loop's stores, then the next block*/
-    lx_abs(block, 0, 1, 0x89, REG_R10, &tsc);
-    lx_abs(block, 0, 1, 0x89, REG_R10, &tsc_old);
-    lx_abs(block, 0, 0, 0x89, REG_R14, &cycles_old);
+    /*Every check passed: minimal state updates, then jump to next block*/
     rx_rm(block, 0, 0, 0x0fb7, REG_RCX, REG_RBP, rx_state(&cpu_state.seg_cs.seg));
     lx_abs(block, 1, 0, 0x89, REG_RCX, &oldcs);
     rx_rm(block, 0, 0, 0x0fb6, REG_RCX, REG_RBP, rx_state(&cpu_state.seg_cs.access));
@@ -2447,16 +2438,12 @@ build_link_routine(codeblock_t *block)
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.guest_insns_executed);
     rx_rm(block, 0, 1, 0x01, REG_R10, REG_R9, 0); /*ADD qword [R9], R10*/
 #        endif
-    /*The block is about to run: the eviction sweep passes it over once,
-      and a linked entry counts down runs_left as the dispatcher's does.
-      Both are stored only when that changes them: used 1 and runs_left 0
-      stay as they are*/
     rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(used)); /*MOVZX EDX, used and runs_left*/
     rx_alu_ri(block, 0, 7, REG_RDX, 1);
     used_set = rx_jcc(block, RX_CC_NZ);
     rx_bytes(block, jmp_r15, 3);
 
-    /*Miss: the block's own epilogue, RAX still the slots*/
+    /*Miss: the block's own epilogue, RAX still the primary slot*/
     miss_dest = rx_here();
 #        ifdef CODEGEN_PROFILE
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_misses);
@@ -2480,8 +2467,7 @@ build_link_routine(codeblock_t *block)
     host_x86_POP(block, REG_RBX);
     host_x86_RET(block);
 
-    /*nmi set: miss if nmi_mask, or bit 1 (an NMI from the local APIC, not
-      gated by port 70h), and nmi_enable too. R9 = nmi*/
+    /*nmi set: miss if nmi_mask, or bit 1, and nmi_enable too. R9 = nmi*/
     rx_patch(nmi_set, rx_here());
     rx_alu_ri(block, 0, 4, REG_R9, 2);
     lx_abs(block, 0, 0, 0x0b, REG_R9, &nmi_mask);
@@ -2499,14 +2485,14 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 0, 0xd0, 5, REG_RDI, LINK_BLOCK(runs_left)); /*SHR byte, 1*/
     rx_bytes(block, jmp_r15, 3);
 
-    /*get_phys() cache miss: it would store the full address in
-      get_phys_virt, and translate through readlookup2[] with paging on or
-      through rammask with paging off*/
+    /*get_phys() cache miss: translate through readlookup2[ESI >> 12] or rammask*/
     rx_patch(uncached, rx_here());
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     no_paging = rx_jcc(block, RX_CC_NS);
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(xlat));
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
+    rx_rr(block, 0, 0, 0x89, REG_RSI, REG_RDX); /*MOV EDX, ESI*/
+    rx_shift_ri(block, 5, REG_RDX, 12);         /*SHR EDX, 12*/
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) readlookup2);
+    rx_bytes(block, load_xlat, 4);              /*MOV RDX, [R11 + RDX*8]*/
     rx_rm(block, 0, 1, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(xlat_val));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(rx_jmp(block), xlat_done);
@@ -2516,12 +2502,7 @@ build_link_routine(codeblock_t *block)
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(rx_jmp(block), xlat_done);
 
-    /*Target spans two pages: the second page's dirty mask, and its page from
-      get_phys_noabrt() at the address the C loop takes from the block's pc,
-      against phys_2. The block's own fields are read as the C loop reads
-      them. A readlookup2[] miss would make get_phys_noabrt() walk the page
-      tables, so it is a miss here. ECX = the address, EDX = its physical
-      address*/
+    /*Target spans two pages: check dirty_mask2 and second-page translation*/
     rx_patch(two_page, rx_here());
     rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(page_mask2));
     rx_rr(block, 0, 1, 0x85, REG_RCX, REG_RCX);
@@ -2559,83 +2540,47 @@ build_link_routine(codeblock_t *block)
     rx_rr(block, 0, 0, 0x21, REG_RCX, REG_RDX); /*AND EDX, ECX*/
     rx_patch(rx_jmp(block), xlat_2_done);
 
-    /*Key mismatch, with ECX = pc and EDX = the CS base: if an entry of the
-      slot's set holds the key, it becomes the set's most recently used, its
-      record and the slot's trade places, and the checks go on with the slot
-      as if its key had matched. Otherwise a miss, before any store.
-
-      The slot's site is its offset / 104, which is exact, so (offset / 4)
-      times the inverse of 13 is 2 * site. The records are copied as words at
-      multiples of 8, so each of the routine's later loads of the slot reads
-      from one store.*/
+    /*Zero-copy 7-way packed-key set lookup:
+      ECX = pc, EDX = CS base, RBX = RAX = primary slot, ESI = cs + pc.
+      Searches set->keys[0..6] (all in one 64-byte cache line) and points
+      RBX directly at &set->e[n] without copying any bytes. RAX remains
+      the primary slot so a later miss returns it unchanged.*/
     rx_patch(key_miss[0], rx_here());
     rx_patch(key_miss[1], rx_here());
-    /*R8 = pc | cs << 32, as a record holds them*/
+    /*R8 = pc | (cs << 32)*/
     rx_rr(block, 0, 1, 0x89, REG_RDX, REG_R8); /*MOV R8, RDX*/
     host_x86_SHL64_IMM(block, REG_R8, 32);
     rx_rr(block, 0, 1, 0x09, REG_RCX, REG_R8); /*OR R8, RCX*/
-    /*R9D = the number of the slot's set, which is not a set number unless
-      it is 1 to CODEGEN_LINK_SETS - 1*/
-    rx_rr(block, 0, 0, 0x89, REG_RBX, REG_R9); /*MOV R9D, EBX*/
-    rx_alu_ri(block, 0, 5, REG_R9, (uint32_t) (uintptr_t) codegen_link_slots);
-    rx_shift_ri(block, 5, REG_R9, 2);
-    rx_mov_ri(block, REG_R10, 0xc4ec4ec5);
-    rx_rr(block, 0, 0, 0x0faf, REG_R9, REG_R10); /*IMUL R9D, R10D*/
+    /*R9 = site * 2 = ((RBX - codegen_link_slots) >> 6) << 1*/
+    rx_rr(block, 0, 1, 0x89, REG_RBX, REG_R9);
+    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) codegen_link_slots);
+    rx_rr(block, 0, 1, 0x29, REG_R10, REG_R9); /*SUB R9, R10*/
+    host_x86_SHR64_IMM(block, REG_R9, 6);
+    rx_shift_ri(block, 4, REG_R9, 1); /*SHL R9D, 1 (uint16_t byte offset)*/
     rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) codegen_link_site_set);
     host_x86_MOVZX_BASE_INDEX_32_16(block, REG_R9, REG_R11, REG_R9);
     rx_rr(block, 0, 0, 0x89, REG_R9, REG_R10); /*MOV R10D, R9D*/
     rx_alu_ri(block, 0, 5, REG_R10, 1);
     rx_alu_ri(block, 0, 7, REG_R10, CODEGEN_LINK_SETS - 2);
     miss[nr_miss++] = rx_jcc(block, RX_CC_A);
-    /*RDI = the set*/
-    rx_mov_ri(block, REG_R10, sizeof(codegen_link_set_t));
-    rx_rr(block, 0, 0, 0x0faf, REG_R9, REG_R10); /*IMUL R9D, R10D*/
+    /*RDI = &codegen_link_sets[set_id] = base + (set_id << 9)*/
+    rx_shift_ri(block, 4, REG_R9, 9);
     rx_mov_ri64(block, REG_RDI, (uint64_t) (uintptr_t) codegen_link_sets);
     rx_rr(block, 0, 1, 0x01, REG_R9, REG_RDI); /*ADD RDI, R9*/
-    /*ECX = the entry with the key, 3 if none*/
-    rx_mov_ri(block, REG_RCX, 3);
-    rx_rr(block, 0, 0, 0x31, REG_R12, REG_R12); /*XOR R12D, R12D*/
-    rx_mov_ri(block, REG_R13, 1);
-    rx_mov_ri(block, REG_R14, 2);
-    rx_rm(block, 0, 1, 0x3b, REG_R8, REG_RDI, LINK_SET_E(0) + LINK_SLOT(exit_pc));
-    rx_rr(block, 0, 0, 0x0f44, REG_RCX, REG_R12); /*CMOVE ECX, R12D*/
-    rx_rm(block, 0, 1, 0x3b, REG_R8, REG_RDI, LINK_SET_E(1) + LINK_SLOT(exit_pc));
-    rx_rr(block, 0, 0, 0x0f44, REG_RCX, REG_R13); /*CMOVE ECX, R13D*/
-    rx_rm(block, 0, 1, 0x3b, REG_R8, REG_RDI, LINK_SET_E(2) + LINK_SLOT(exit_pc));
-    rx_rr(block, 0, 0, 0x0f44, REG_RCX, REG_R14); /*CMOVE ECX, R14D*/
-    rx_alu_ri(block, 0, 7, REG_RCX, 3);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
-    /*order = codegen_link_set_mtf[order][ECX]*/
-    rx_rm(block, 0, 0, 0x0fb6, REG_RDX, REG_RDI, offsetof(codegen_link_set_t, order));
-    rx_shift_ri(block, 4, REG_RDX, 2);
-    rx_rr(block, 0, 0, 0x01, REG_RCX, REG_RDX); /*ADD EDX, ECX*/
-    rx_mov_ri64(block, REG_R13, (uint64_t) (uintptr_t) codegen_link_set_mtf);
-    host_x86_MOVZX_BASE_INDEX_32_8(block, REG_RDX, REG_R13, REG_RDX);
-    rx_rm(block, 0, 0, 0x88, REG_RDX, REG_RDI, offsetof(codegen_link_set_t, order)); /*MOV order, DL*/
-    /*R12 = the entry's record less LINK_SET_E(0)*/
-    rx_mov_ri(block, REG_R12, sizeof(codegen_link_slot_t));
-    rx_rr(block, 0, 0, 0x0faf, REG_R12, REG_RCX); /*IMUL R12D, ECX*/
-    rx_rr(block, 0, 1, 0x01, REG_RDI, REG_R12);   /*ADD R12, RDI*/
-    /*The two records trade places, five words at a time*/
-    for (int k = 0; k < (int) sizeof(codegen_link_slot_t); k += 40) {
-        static const int slot_regs[5]  = { REG_RAX, REG_RCX, REG_RDX, REG_RDI, REG_R8 };
-        static const int entry_regs[5] = { REG_R9, REG_R10, REG_R11, REG_R13, REG_R14 };
-        const int        nr            = ((int) sizeof(codegen_link_slot_t) - k) < 40 ? ((int) sizeof(codegen_link_slot_t) - k) / 8 : 5;
-
-        for (int c = 0; c < nr; c++)
-            rx_rm(block, 0, 1, 0x8b, slot_regs[c], REG_RBX, k + c * 8);
-        for (int c = 0; c < nr; c++)
-            rx_rm(block, 0, 1, 0x8b, entry_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
-        for (int c = 0; c < nr; c++)
-            rx_rm(block, 0, 1, 0x89, entry_regs[c], REG_RBX, k + c * 8);
-        for (int c = 0; c < nr; c++)
-            rx_rm(block, 0, 1, 0x89, slot_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
+    /*Branchless 7-way key compare in one cache line -> ECX = matched way (0..6) or 7*/
+    rx_mov_ri(block, REG_RCX, CODEGEN_LINK_SET_WAYS);
+    for (int n = 0; n < CODEGEN_LINK_SET_WAYS; n++) {
+        rx_mov_ri(block, REG_R10, (uint32_t) n);
+        rx_rm(block, 0, 1, 0x3b, REG_R8, REG_RDI, (int32_t) offsetof(codegen_link_set_t, keys[n]));
+        rx_rr(block, 0, 0, 0x0f44, REG_RCX, REG_R10); /*CMOVE ECX, R10D*/
     }
-    rx_rr(block, 0, 1, 0x89, REG_RBX, REG_RAX); /*MOV RAX, RBX*/
-#        ifdef CODEGEN_PROFILE
-    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_swaps);
-    rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
-#        endif
+    rx_alu_ri(block, 0, 7, REG_RCX, CODEGEN_LINK_SET_WAYS);
+    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
+    /*RBX = &set->e[ECX] = RDI + 64 + (ECX << 6)*/
+    rx_shift_ri(block, 4, REG_RCX, 6);
+    rx_alu_ri(block, 0, 0, REG_RCX, (uint32_t) offsetof(codegen_link_set_t, e[0]));
+    rx_rr(block, 0, 1, 0x89, REG_RDI, REG_RBX); /*MOV RBX, RDI*/
+    rx_rr(block, 0, 1, 0x01, REG_RCX, REG_RBX); /*ADD RBX, RCX*/
     rx_patch(rx_jmp(block), key_done);
 
     if (nr_miss > LINK_MAX_MISS)
@@ -2714,6 +2659,7 @@ codegen_backend_init(void)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /*No slots: a block leaving from here is never linked*/
     host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
+    codegen_exit_rout_keep_rax = &block_write_data[block_pos];
 #    endif
 #ifdef _WIN64
     /* XMM6-XMM15 hold guest FPU/MMX values in blocks, and the Windows
@@ -2866,6 +2812,9 @@ codegen_backend_prologue(codeblock_t *block)
 {
     block_pos = BLOCK_START; /*Entry code*/
     codegen_mem_slow_reset();
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_direct_stubs_reset();
+#    endif
     host_x86_PUSH(block, REG_RBX);
     host_x86_PUSH(block, REG_RBP);
 #ifdef _WIN64
@@ -2891,14 +2840,15 @@ codegen_backend_prologue(codeblock_t *block)
     link_site = 0;
 #    endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    /*The slot of the block's end, which the link routine reads first when
-      the block is done: start loading each of its lines now, as the slots
-      are seldom in cache*/
-    if (codegen_block_link) {
+    /*Only prefetch slot 0 (now a single 64-byte aligned cache line) when the
+      block's end exit is indirect; direct-exit blocks never read slot 0.*/
+    if (codegen_block_link
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        && !codegen_ir_end_is_direct
+#        endif
+    ) {
         uintptr_t slot = (uintptr_t) &codegen_link_slots[get_block_nr(block)][0];
-
-        for (uintptr_t line = slot & ~(uintptr_t) 63; line < slot + sizeof(codegen_link_slot_t); line += 64)
-            lx_abs(block, 0, 0, 0x0f18, 1, (void *) line); /*PREFETCHT0*/
+        lx_abs(block, 0, 0, 0x0f18, 1, (void *) slot); /*PREFETCHT0*/
     }
 #    endif
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
@@ -2908,6 +2858,14 @@ codegen_backend_prologue(codeblock_t *block)
     if (block->flags & CODEBLOCK_HAS_FPU) {
         host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state.TOP);
         host_x86_SUB32_REG_IMM(block, REG_EAX, block->TOP);
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        /*Direct-linked entries bypass codegen_link_rout's TOP check: verify
+          (cpu_state.TOP & 7) == block->TOP before running any FPU op.*/
+        if (codegen_block_link && (block->flags & CODEBLOCK_STATIC_TOP)) {
+            host_x86_TEST32_REG_IMM(block, REG_EAX, 7);
+            rx_patch(rx_jcc(block, RX_CC_NZ), codegen_exit_rout);
+        }
+#    endif
         host_x86_MOV32_BASE_OFFSET_REG(block, REG_RSP, IREG_TOP_diff_stack_offset, REG_EAX);
     }
     if (block->flags & CODEBLOCK_NO_IMMEDIATES) {
@@ -2930,6 +2888,133 @@ codegen_link_exit(codeblock_t *block)
     host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
     host_x86_JMP(block, codegen_link_rout);
 }
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+void
+codegen_direct_stubs_reset(void)
+{
+    direct_stubs_nr = 0;
+}
+
+void
+codegen_link_direct_exit(codeblock_t *block, uint32_t target_pc)
+{
+    if (direct_stubs_nr >= DIRECT_STUBS_MAX) {
+        codegen_link_exit(block);
+        return;
+    }
+
+    const uint8_t slot_idx   = (uint8_t) (link_site++ % CODEGEN_LINK_SLOTS);
+    const int     check_npxc = codegen_fpu_rc_modified ? 1 : 0;
+    uint8_t      *patch_imm  = NULL;
+    int32_t      *npxc_miss  = NULL;
+
+    /* Keep all exit instructions in one chunk so patch_jmp never splits. */
+    codegen_alloc(block, check_npxc ? 64 : 36);
+
+    host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
+    lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
+
+    if (check_npxc) {
+        /* MOVZX EAX, word [RBP + npxc]; AND EAX, 0x0f00; CMP EAX, imm32(patchable); JNE resolve */
+        rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.npxc));
+        rx_alu_ri(block, 0, 4, REG_RAX, 0x0f00);
+        rx_alu_ri(block, 0, 7, REG_RAX, 0xffffffffu);
+        patch_imm = &block_write_data[block_pos - 4];
+        npxc_miss = rx_jcc(block, RX_CC_NZ);
+    }
+
+    int32_t *patch_jmp = rx_jmp(block);
+
+    direct_stub_rec_t *s = &direct_stubs[direct_stubs_nr++];
+    s->patch_jmp         = patch_jmp;
+    s->patch_imm         = patch_imm;
+    s->npxc_miss         = npxc_miss;
+    s->mru_miss          = NULL;
+    s->target_pc         = target_pc;
+    s->expected_npxc     = 0xffffu;
+    s->slot_idx          = slot_idx;
+    s->is_mru            = 0;
+    s->check_npxc        = (uint8_t) check_npxc;
+}
+
+void
+codegen_link_mru_exit(codeblock_t *block)
+{
+    if ((direct_stubs_nr >= DIRECT_STUBS_MAX) || codegen_fpu_rc_modified) {
+        codegen_link_exit(block);
+        return;
+    }
+
+    const uint8_t slot_idx = (uint8_t) (link_site++ % CODEGEN_LINK_SLOTS);
+    const int32_t pc_disp  = rx_state(&cpu_state.pc);
+
+    codegen_alloc(block, 48);
+    host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
+    lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
+    /* CMP dword ptr [RBP + disp8(cpu_state.pc)], imm32(0xffffffff) */
+    uint8_t cmp_pc[7] = { 0x81, 0x7d, (uint8_t) (int8_t) pc_disp, 0xff, 0xff, 0xff, 0xff };
+    rx_bytes(block, cmp_pc, 7);
+    uint8_t *patch_imm = &block_write_data[block_pos - 4];
+    int32_t *mru_miss  = rx_jcc(block, RX_CC_NZ);
+    int32_t *patch_jmp = rx_jmp(block);
+
+    direct_stub_rec_t *s = &direct_stubs[direct_stubs_nr++];
+    s->patch_jmp         = patch_jmp;
+    s->patch_imm         = patch_imm;
+    s->npxc_miss         = NULL;
+    s->mru_miss          = mru_miss;
+    s->target_pc         = 0xffffffffu;
+    s->expected_npxc     = 0;
+    s->slot_idx          = slot_idx;
+    s->is_mru            = 1;
+    s->check_npxc        = 0;
+}
+
+void
+codegen_direct_stubs_emit(codeblock_t *block)
+{
+    const uint32_t block_nr = get_block_nr(block);
+
+    for (int i = 0; i < direct_stubs_nr; i++) {
+        direct_stub_rec_t   *s    = &direct_stubs[i];
+        codegen_link_slot_t *slot = &codegen_link_slots[block_nr][s->slot_idx];
+
+        if (s->is_mru) {
+            codegen_alloc(block, 24);
+            uint8_t *slow_stub = rx_here();
+            host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
+            host_x86_JMP(block, codegen_link_rout);
+            rx_patch(s->mru_miss, slow_stub);
+            rx_patch(s->patch_jmp, slow_stub);
+            codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, s->patch_imm,
+                                         slow_stub, slow_stub, 0xffffffffu, 0,
+                                         s->slot_idx, DIRECT_EDGE_INDIRECT_MRU);
+        } else {
+            codegen_alloc(block, 40);
+            uint8_t *resolve_stub = rx_here();
+            rx_mov_ri64(block, REG_RAX, (uint64_t) ((uintptr_t) slot | 1u));
+            host_x86_JMP(block, codegen_exit_rout_keep_rax);
+            uint8_t *fallback_stub = rx_here();
+            host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
+            host_x86_JMP(block, codegen_link_rout);
+            if (s->npxc_miss)
+                rx_patch(s->npxc_miss, resolve_stub);
+            rx_patch(s->patch_jmp, resolve_stub);
+            const uint8_t flags = s->check_npxc ? DIRECT_EDGE_CHECK_NPXC : 0;
+            if (!codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, s->patch_imm,
+                                              resolve_stub, fallback_stub, s->target_pc,
+                                              s->expected_npxc, s->slot_idx, flags)) {
+                if (s->npxc_miss)
+                    rx_patch(s->npxc_miss, fallback_stub);
+                rx_patch(s->patch_jmp, fallback_stub);
+            }
+        }
+    }
+    direct_stubs_nr = 0;
+}
+#        endif
 #    endif
 
 void
@@ -2937,9 +3022,29 @@ codegen_backend_epilogue(codeblock_t *block)
 {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (codegen_block_link) {
-        codegen_link_exit(block);
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if (codegen_block_direct_ok && codegen_exit_pc_is_const)
+            codegen_link_direct_exit(block, codegen_exit_pc_const);
+        else if (codegen_block_direct_ok)
+            codegen_link_mru_exit(block);
+        else
+#        endif
+            codegen_link_exit(block);
         codegen_mem_slow_emit(block);
         codegen_lazy_stubs_emit(block);
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        codegen_direct_stubs_emit(block);
+#            ifdef CODEGEN_PROFILE
+        codegen_alloc(block, 48);
+        block->direct_entry = rx_here();
+        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.blocks_executed);
+        rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
+        rx_mov_ri(block, REG_R10, (uint32_t) block->ins);
+        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.guest_insns_executed);
+        rx_rm(block, 0, 1, 0x01, REG_R10, REG_R9, 0); /*ADD qword [R9], R10*/
+        host_x86_JMP(block, &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET]);
+#            endif
+#        endif
         return;
     }
 #    endif

@@ -100,6 +100,14 @@ typedef struct codeblock_t {
     uint32_t chunk_lists, chunk_lists_2;
     uint8_t  chunk_key, chunk_key_2;
     uint64_t list_stamp;
+#if defined(__amd64__) || defined(_M_X64)
+    /* Direct patchable block-linking edge lists (indices into codegen_direct_edges[], 0 = none). */
+    uint32_t direct_out_head;
+    uint32_t direct_in_head;
+#    ifdef CODEGEN_PROFILE
+    uint8_t *direct_entry;
+#    endif
+#endif
 } codeblock_t;
 
 /*Keep the cutoff below the measured break-even point for fragmented SMC

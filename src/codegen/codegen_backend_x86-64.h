@@ -75,12 +75,26 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
 /* A slot whose target changes keeps the targets it held before in a set,
    tried after a key mismatch (codegen_link.h). */
 #    define CODEGEN_BACKEND_HAS_LINK_SETS
+/* Static direct exits emit a patchable JMP rel32 with inline cycles/limit
+   check, and monomorphic indirect exits emit a 1-entry inline MRU check. */
+#    define CODEGEN_BACKEND_HAS_DIRECT_LINK
 /* A block whose bytes writes do not track (CODEBLOCK_CHECKED) starts with a
    compare of those bytes with memory, which every entry, the dispatcher's
    and a link's, goes through (codegen_entry_check). A backend without it
    leaves every block tracked by writes. */
 #    define CODEGEN_BACKEND_HAS_ENTRY_CHECK
 void codegen_link_exit(codeblock_t *block);
+void codegen_link_direct_exit(codeblock_t *block, uint32_t target_pc);
+void codegen_link_mru_exit(codeblock_t *block);
+void codegen_direct_stubs_reset(void);
+void codegen_direct_stubs_emit(codeblock_t *block);
 /* 0: blocks end with the plain return and the loop never links them. */
 extern int codegen_block_link;
+/* Set to 0 during recompile if the block executes an op that may mutate
+   CS, DS/ES/SS status, CR0, TF/IF, or arbitrary state via interpreter. */
+extern int      codegen_block_direct_ok;
+extern uint16_t codegen_block_entry_npxc;
+extern int      codegen_ir_end_is_direct;
+extern int      codegen_exit_pc_is_const;
+extern uint32_t codegen_exit_pc_const;
 #endif

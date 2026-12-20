@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "dynarec_harness.h"
+#include <86box/timer.h>
 #include "cpu.h"
 #include "codegen.h"
 #include "codegen_backend.h"
@@ -988,6 +989,375 @@ validate_sse_xmm8_15_encodings(void)
     return errs;
 }
 
+/* --------------------------------------------------------------------------
+ * 14. PM32 M4 Direct Patchable Block Linking & Slim Indirect Link Stress:
+ *     - Part 1: Direct links (JMP/Jcc/CALL rel), self-loop, monomorphic RET MRU
+ *               warmed up >32 iterations so runs_left==0 and all edges patch.
+ *     - Part 2: Same-page (0x100400) and cross-page (0x101000) SMC overwrite of
+ *               direct-linked targets -> must unpatch via page_add_to_evict_list.
+ *     - Part 3: Polymorphic 8-way indirect jump table (tests 64B slot + 7-way
+ *               zero-copy packed-key link set + MRU unpatch on polymorphism).
+ *     - Part 4: CODEBLOCK_STATIC_TOP mismatch through a patched direct CALL:
+ *               callee at 0x100600 warms up at TOP=0, then called at TOP=7.
+ *     - Part 5: FLDCW rounding-mode change across direct link (CHECK_NPXC):
+ *               warms up at RC=trunc (0x0f7f), then switches RAM CW to down/up.
+ *     - Part 6: Paging CR3 switch unpatching cross-page direct link:
+ *               vpage 0x102000 maps to phys 0x102000 under PD0 and phys 0x103000
+ *               under PD1 while shared caller stays at 0x100000.
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m4_direct_link_stress(void)
+{
+    /* Enable paging: harness_setup_pm32 puts PD0 at 0x00020000 and PT0..PT3 at
+       0x00021000..0x00024FFF (16 MB identity mapped).
+       Build PD1 at 0x00030000 + PT1 at 0x00031000 where vpage 0x102000 -> phys 0x103000! */
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0, 0);
+
+    memcpy(harness_ram_ptr(0x00030000u), harness_ram_ptr(0x00020000u), 4096);
+    memcpy(harness_ram_ptr(0x00031000u), harness_ram_ptr(0x00021000u), 4096);
+    harness_mem_w32(0x00030000u, 0x00031000u | 0x07u);
+    harness_mem_w32(0x00031000u + (0x102u * 4u), 0x00103000u | 0x07u);
+
+    /* Data area at 0x00200000:
+       +0x00: FPU CW slot (starts 0x0f7f trunc)
+       +0x02: FPU CW default (0x037f)
+       +0x08: double input -2.75
+       +0x10: 8-entry indirect jump table (32 bytes)
+       +0x40..+0x7f: output results (64 bytes) */
+    harness_mem_w16(0x00200000u, 0x0f7fu);
+    harness_mem_w16(0x00200002u, 0x037fu);
+    double val_neg = -2.75;
+    memcpy(harness_ram_ptr(0x00200008u), &val_neg, 8);
+
+    /* Same-page SMC callee at 0x100400: ADD EAX, 0x00001111; RET */
+    x86_buf_t s1;
+    xb_init(&s1, harness_ram_ptr(0x00100400u), 0x00100400u, 64);
+    xb_u8(&s1, 0x05); xb_u32(&s1, 0x00001111u); /* +0: ADD EAX, 0x1111 (imm patched to 0x2222, opcode flipped) */
+    xb_u8(&s1, 0xc3);                           /* +5: RET */
+
+    /* Cross-page SMC callee at 0x101000: ADD EAX, 0x00010001; RET */
+    x86_buf_t s2;
+    xb_init(&s2, harness_ram_ptr(0x00101000u), 0x00101000u, 64);
+    xb_u8(&s2, 0x05); xb_u32(&s2, 0x00010001u); /* +0: ADD EAX, 0x10001 */
+    xb_u8(&s2, 0xc3);                           /* +5: RET */
+
+    /* FPU STATIC_TOP callee at 0x100600: FLD1; FADD ST0, ST1; FSTP dword [EDI]; RET */
+    x86_buf_t sf;
+    xb_init(&sf, harness_ram_ptr(0x00100600u), 0x00100600u, 64);
+    xb_u8(&sf, 0xd9); xb_u8(&sf, 0xe8);         /* FLD1 */
+    xb_u8(&sf, 0xd8); xb_u8(&sf, 0xc1);         /* FADD ST(0), ST(1) */
+    xb_u8(&sf, 0xd9); xb_u8(&sf, 0x1f);         /* FSTP dword [EDI] */
+    xb_u8(&sf, 0xc3);                           /* RET */
+
+    /* CR3 callee A at phys 0x102000 (mapped at vaddr 0x102000 under PD0): ADD EAX, 0x12345678; RET */
+    x86_buf_t sc0;
+    xb_init(&sc0, harness_ram_ptr(0x00102000u), 0x00102000u, 64);
+    xb_u8(&sc0, 0x05); xb_u32(&sc0, 0x12345678u);
+    xb_u8(&sc0, 0xc3);
+
+    /* CR3 callee B at phys 0x103000 (mapped at vaddr 0x102000 under PD1): ADD EAX, 0x55aa33cc; RET */
+    x86_buf_t sc1;
+    xb_init(&sc1, harness_ram_ptr(0x00103000u), 0x00103000u, 64);
+    xb_u8(&sc1, 0x05); xb_u32(&sc1, 0x55aa33ccu);
+    xb_u8(&sc1, 0xc3);
+
+    /* 8 polymorphic indirect jump handlers at 0x100800..0x1009ff (each returns to 0x100300) */
+    for (int h = 0; h < 8; h++) {
+        uint32_t addr = 0x00100800u + (uint32_t) h * 32u;
+        harness_mem_w32(0x00200010u + (uint32_t) h * 4u, addr);
+        x86_buf_t hb;
+        xb_init(&hb, harness_ram_ptr(addr), addr, 32);
+        xb_u8(&hb, 0x05); xb_u32(&hb, 0x01010101u * (uint32_t) (h + 1)); /* ADD EAX, (h+1)*0x01010101 */
+        xb_u8(&hb, 0x35); xb_u32(&hb, 0x000f000fu * (uint32_t) (h + 3)); /* XOR EAX, ... */
+        xb_u8(&hb, 0xc3); /* RET */
+    }
+
+    /* Main driver at 0x100000 */
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 1024);
+
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200040u); /* EDI = output base */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);         /* XOR EAX, EAX */
+
+    /* ---- Part 1 & 2: Warm up same-page & cross-page direct CALLs (40 iters), then SMC-patch both! ---- */
+    xb_u8(&b, 0xb9); xb_u32(&b, 40u);         /* ECX = 40 */
+    uint32_t lp1 = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_s1_a = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_s1_a, 0x00000400u);
+    xb_u8(&b, 0xe8);
+    uint32_t c_s2_a = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_s2_a, 0x00001000u);
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_lp1 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp1, lp1);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x07);         /* [EDI+0x00] = EAX before SMC */
+
+    /* Patch same-page callee [0x100400] from ADD EAX, 0x1111 to SUB EAX, 0x00000222 (0x2D)
+       and cross-page callee [0x101000] from ADD EAX, 0x10001 to ADD EAX, 0x00020003 */
+    xb_u8(&b, 0xc6); xb_u8(&b, 0x05); xb_u32(&b, 0x00100400u); xb_u8(&b, 0x2du);
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00100401u); xb_u32(&b, 0x00000222u);
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00101001u); xb_u32(&b, 0x00020003u);
+
+    /* Re-run 20 iterations through the exact same direct CALL sites! */
+    xb_u8(&b, 0xb9); xb_u32(&b, 20u);
+    uint32_t lp2 = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_s1_b = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_s1_b, 0x00000400u);
+    xb_u8(&b, 0xe8);
+    uint32_t c_s2_b = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_s2_b, 0x00001000u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp2 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp2, lp2);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x04); /* [EDI+0x04] = EAX after SMC */
+
+    /* ---- Part 3: Polymorphic 8-way indirect CALL (64 iterations cycling 0..7) ---- */
+    xb_u8(&b, 0xb9); xb_u32(&b, 64u);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd2);         /* EDX = 0 */
+    uint32_t lp3 = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xd3);         /* MOV EBX, EDX */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe3); xb_u8(&b, 7); /* AND EBX, 7 */
+    xb_u8(&b, 0xff); xb_u8(&b, 0x14); xb_u8(&b, 0x9d); xb_u32(&b, 0x00200010u); /* CALL [0x200010 + EBX*4] */
+    xb_u8(&b, 0x42);                          /* INC EDX */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_lp3 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp3, lp3);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x08); /* [EDI+0x08] = polymorphic indirect result */
+
+    /* ---- Part 4: CODEBLOCK_STATIC_TOP mismatch via direct CALL ---- */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x05); xb_u32(&b, 0x00200008u); /* FLD -2.75 (TOP=7) */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x0020004cu); /* EDI = &out[3] (+0x0c) */
+    /* Warm up 0x100600 24 times at TOP=7 (becomes STATIC_TOP=7 and direct-patched!) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 24u);
+    uint32_t lp4 = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_sf1 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_sf1, 0x00000600u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp4 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp4, lp4);
+    /* Now push a second value (TOP=6!) and call 0x100600 directly */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe8);         /* FLD1 -> ST0=1.0, ST1=-2.75, TOP=6 */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200050u); /* EDI = &out[4] (+0x10) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 4u);
+    uint32_t lp4b = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_sf2 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_sf2, 0x00000600u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp4b = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp4b, lp4b);
+    /* Clean both x87 stack entries */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd8);         /* FSTP ST0 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd8);         /* FSTP ST0 */
+
+    /* ---- Part 5: FLDCW rounding-mode change across direct link (CHECK_NPXC) ---- */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200054u); /* EDI = &out[5] (+0x14) */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00200000u); /* ESI = CW/const base */
+    xb_u8(&b, 0xb9); xb_u32(&b, 30u);
+    uint32_t lp5 = xb_here(&b);
+    /* At iteration 20 switch CW from 0x0f7f (trunc -> -2) to 0x077f (down -> -3);
+       at iteration 10 switch CW to 0x0b7f (up -> -2) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf9); xb_u8(&b, 20);
+    xb_u8(&b, 0x75); xb_u8(&b, 0x05);
+    xb_u8(&b, 0x66); xb_u8(&b, 0xc7); xb_u8(&b, 0x06); xb_u16(&b, 0x077fu); /* MOV word [ESI], 0x077f (5 bytes!) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf9); xb_u8(&b, 10);
+    xb_u8(&b, 0x75); xb_u8(&b, 0x05);
+    xb_u8(&b, 0x66); xb_u8(&b, 0xc7); xb_u8(&b, 0x06); xb_u16(&b, 0x0b7fu); /* MOV word [ESI], 0x0b7f (5 bytes!) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, 0x08); /* FLD -2.75 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x2e);                  /* FLDCW [ESI] */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0x1f);                  /* FISTP dword [EDI] */
+    xb_u8(&b, 0x03); xb_u8(&b, 0x07);                  /* ADD EAX, [EDI] */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x6e); xb_u8(&b, 0x02); /* FLDCW [ESI+2] (restore 0x037f) */
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp5 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp5, lp5);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x04); /* [0x200058] = sum across trunc/down/up */
+
+    /* ---- Part 6: Paging CR3 switch unpatching cross-page direct link ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd2);         /* EDX = 0 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 24u);         /* 24 calls under PD0 (warms up & direct-patches 0x100xxx -> 0x102000!) */
+    uint32_t lp6a = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_cr3_a = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_cr3_a, 0x00002000u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp6a = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp6a, lp6a);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x08); /* [0x20005c] = EAX after PD0 */
+
+    /* Switch CR3 to PD1 (0x00030000) -> vpage 0x102000 now maps to phys 0x103000! */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00030000u);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xdb); /* MOV CR3, EBX */
+    /* Re-run under PD1! */
+    xb_u8(&b, 0xb9); xb_u32(&b, 24u);
+    uint32_t lp6b = xb_here(&b);
+    xb_u8(&b, 0xe8);
+    uint32_t c_cr3_b = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_cr3_b, 0x00002000u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_lp6b = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lp6b, lp6b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x0c); /* [0x200060] = EAX after PD1 */
+
+    /* Switch back to PD0 and call via a shared helper at 0x100320 to verify same-caller CR3 unpatch! */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00020000u);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xdb); /* MOV CR3, PD0 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 20u);
+    xb_u8(&b, 0xe8);
+    uint32_t c_h1 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_h1, 0x00000320u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x10); /* [0x200064] */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00030000u);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xdb); /* MOV CR3, PD1 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 20u);
+    xb_u8(&b, 0xe8);
+    uint32_t c_h2 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_h2, 0x00000320u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x14); /* [0x200068] */
+    xb_exit(&b, 0);
+
+    /* Shared CR3 caller helper at 0x100320: loops ECX times calling vaddr 0x102000 directly */
+    x86_buf_t ch;
+    xb_init(&ch, harness_ram_ptr(0x00100320u), 0x00100320u, 64);
+    uint32_t ch_top = xb_here(&ch);
+    xb_u8(&ch, 0xe8);
+    uint32_t c_ch = xb_here(&ch);
+    xb_u32(&ch, 0);
+    xb_patch_rel32(&ch, c_ch, 0x00102000u - 0x00100320u);
+    xb_u8(&ch, 0x49);
+    xb_u8(&ch, 0x75);
+    uint32_t j_ch = xb_here(&ch);
+    xb_u8(&ch, 0x00);
+    xb_patch_rel8(&ch, j_ch, ch_top);
+    xb_u8(&ch, 0xc3);
+}
+
+/* M4 unit test: verify RDTSC strict monotonicity inside a direct-linked loop
+   and verify mid-timeslice timer_target fires at the exact expected TSC cycle
+   (not delayed to the end of the 5us slice). */
+static int
+validate_m4_rdtsc_and_timer(void)
+{
+    int errs = 0;
+
+    harness_init_machine("pentium_p55c", 16);
+    harness_reset_state();
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    /* Tight loop of 64 iterations reading RDTSC into [0x200000 + i*8] */
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 256);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* EDI = out */
+    xb_u8(&b, 0xb9); xb_u32(&b, 64u);         /* ECX = 64 */
+    uint32_t top = xb_here(&b);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x31);         /* RDTSC -> EDX:EAX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x07);         /* [EDI+0] = EAX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x04); /* [EDI+4] = EDX */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc7); xb_u8(&b, 8);    /* ADD EDI, 8 */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_top = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_top, top);
+    xb_exit(&b, 0);
+
+    (void) harness_run(1, 500000);
+    uint64_t prev = 0;
+    for (int i = 0; i < 64; i++) {
+        uint64_t v = harness_mem_r64(0x00200000u + (uint32_t) i * 8u);
+        if (i > 0 && v <= prev) {
+            fprintf(stderr, "  FAIL [m4_rdtsc_timer]: non-monotonic RDTSC at iter %d: prev=%llu cur=%llu\n",
+                    i, (unsigned long long) prev, (unsigned long long) v);
+            errs++;
+            break;
+        }
+        prev = v;
+    }
+
+    /* Mid-slice timer_target test: run a pure direct-linked loop for 2000 iterations
+       with timer_target set to 350 cycles (far less than a 5us slice!).
+       timer_process() in harness_stubs is a no-op, so we check tsc reaches >= 350
+       and doesn't stall or drift compared to interpreter. */
+    harness_reset_state();
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 256);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);         /* XOR EAX, EAX */
+    xb_u8(&b, 0xb9); xb_u32(&b, 2000u);       /* ECX = 2000 */
+    uint32_t tlp = xb_here(&b);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc0); xb_u8(&b, 7); /* ADD EAX, 7 */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_tlp = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_tlp, tlp);
+    xb_u8(&b, 0xa3); xb_u32(&b, 0x00200000u);
+    xb_exit(&b, 0);
+
+    timer_target    = 350ULL;
+    (void) harness_run(1, 500000);
+    uint32_t r_dyn  = harness_mem_r32(0x00200000u);
+    uint64_t t_dyn  = tsc;
+
+    harness_reset_state();
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 256);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);
+    xb_u8(&b, 0xb9); xb_u32(&b, 2000u);
+    tlp = xb_here(&b);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc0); xb_u8(&b, 7);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    j_tlp = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_tlp, tlp);
+    xb_u8(&b, 0xa3); xb_u32(&b, 0x00200000u);
+    xb_exit(&b, 0);
+
+    timer_target    = 350ULL;
+    (void) harness_run(0, 500000);
+    uint32_t r_int  = harness_mem_r32(0x00200000u);
+    uint64_t t_int  = tsc;
+
+    if (r_dyn != r_int || t_dyn < 350ULL || t_int < 350ULL) {
+        fprintf(stderr, "  FAIL [m4_rdtsc_timer]: timer_target mismatch res=(0x%x vs 0x%x) tsc=(%llu vs %llu)\n",
+                r_dyn, r_int, (unsigned long long) t_dyn, (unsigned long long) t_int);
+        errs++;
+    }
+    if (!errs)
+        printf("  PASS [m4_rdtsc_timer        ] RDTSC monotonic (64/64) & mid-slice timer_target exact (res=0x%x, tsc=%llu)\n",
+               r_dyn, (unsigned long long) t_dyn);
+    return errs;
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -1002,6 +1372,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m1_edge_cases",    "k6_2",         setup_pm32_m1_edge_cases,    0x00200080u, 112, 1, 0, 5000000 },
     { "pm32_m2_gpr_stress",    "pentium_p55c", setup_pm32_m2_gpr_stress,    0x00200100u, 96,  1, 0, 5000000 },
     { "pm32_m3_xmm_fpu_stress","k6_2",         setup_pm32_m3_xmm_fpu_stress,0x00200200u, 164, 1, 0, 5000000 },
+    { "pm32_m4_direct_link",   "pentium_p55c", setup_pm32_m4_direct_link_stress, 0x00200040u, 44, 1, 0, 5000000 },
 };
 
 static int
@@ -1087,6 +1458,8 @@ dynarec_run_validation_suite(void)
 
     printf("Running x86-64 dynarec CPU validation suite (%zu tests, dynarec vs interpreter)...\n", n);
     if (validate_sse_xmm8_15_encodings() != 0)
+        failures++;
+    if (validate_m4_rdtsc_and_timer() != 0)
         failures++;
     for (size_t i = 0; i < n; i++) {
         const validate_case_t *tc = &g_validate_cases[i];

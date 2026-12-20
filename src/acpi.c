@@ -571,6 +571,8 @@ acpi_throttle_update(acpi_t *dev, int start)
     cpu_throttle_period = period;
     cpu_throttle_break  = dev->piix4_ab;
     cpu_throttle_run    = run;
+    if (run)
+        cpu_direct_break();
     acpi_log("ACPI: throttling, running %i/%i\n", run, period);
 }
 
@@ -598,6 +600,7 @@ acpi_enter_cx(acpi_t *dev, int c3)
     }
 
     cpu_stpclk = 1;
+    cpu_direct_break();
 }
 
 static uint32_t

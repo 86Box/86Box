@@ -500,6 +500,9 @@ ropFF_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
             return -1;
 
         case 0x28: /*JMP far*/
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            codegen_block_direct_ok = 0;
+#endif
             uop_MOVZX(ir, IREG_pc, src_reg);
             uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr, 2);
             uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp1_W);
@@ -626,6 +629,9 @@ ropFF_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
             return -1;
 
         case 0x28: /*JMP far*/
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+            codegen_block_direct_ok = 0;
+#endif
             uop_MOV(ir, IREG_pc, src_reg);
             uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr, 4);
             uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp1_W);
@@ -861,6 +867,9 @@ ropCLI(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, uint32_t fetch
 uint32_t
 ropSTI(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     return ropCLI_STI(ir, opcode, fetchdat, op_32, op_pc, 1);
 }
 

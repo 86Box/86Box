@@ -48,7 +48,7 @@ typedef struct cpu_events_t {
     uint8_t          irq;
     uint8_t          irq_pad[3];
     volatile int32_t debugger;
-    int32_t          pad;
+    volatile int32_t direct_limit; /* Cycles threshold for x86-64 direct/linked exits; INT32_MAX forces C dispatch */
     int32_t          stpclk;
     int32_t          throttle_run;
 } cpu_events_t;
@@ -80,5 +80,14 @@ extern cpu_events_t cpu_events;
    read past the A20 gate (mem_a20_reset_line). */
 #define CPU_OVERRIDE_BOARD      1
 #define CPU_OVERRIDE_RESET_LINE 2
+
+/* Force the next direct or linked x86-64 block exit to return to C dispatch
+   so async IRQs, timers, SMIs, NMIs, TSC updates, or mapping changes are seen
+   immediately at the block boundary. */
+#if defined(_MSC_VER)
+#    define cpu_direct_break() (cpu_events.direct_limit = 0x7fffffff)
+#else
+#    define cpu_direct_break() __atomic_store_n(&cpu_events.direct_limit, 0x7fffffff, __ATOMIC_RELAXED)
+#endif
 
 #endif /*EMU_CPU_EVENTS_H*/

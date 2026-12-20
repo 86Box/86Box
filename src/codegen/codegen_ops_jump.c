@@ -58,6 +58,9 @@ ropJMP_r32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uin
 uint32_t
 ropJMP_far_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint16_t new_pc = fastreadw(cs + op_pc);
     uint16_t new_cs = fastreadw(cs + op_pc + 2);
 
@@ -77,6 +80,9 @@ ropJMP_far_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(
 uint32_t
 ropJMP_far_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint32_t new_pc = fastreadl(cs + op_pc);
     uint16_t new_cs = fastreadw(cs + op_pc + 4);
 
@@ -109,6 +115,9 @@ ropJMP_far_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(
 int
 call_far_rm(codeblock_t *block, ir_data_t *ir, int is32, int sel_reg, uint16_t sel, uint32_t ret_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
 #ifdef CODEGEN_BACKEND_HAS_CALL_FAR_RM
     const int v86        = !!(cpu_state.eflags & VM_FLAG);
     const int width      = is32 ? 4 : 2;
@@ -273,6 +282,9 @@ call_far_rm(codeblock_t *block, ir_data_t *ir, int is32, int sel_reg, uint16_t s
 void *
 call_far_func(codeblock_t *block, int is32)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
 #ifdef CODEGEN_BACKEND_HAS_FAR_ROUT
     if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE))
         return codegen_call_far_rout[is32][stack32 ? 1 : 0];
@@ -290,6 +302,9 @@ call_far_func(codeblock_t *block, int is32)
 uint32_t
 ropCALL_far_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint16_t new_pc = fastreadw(cs + op_pc);
     uint16_t new_cs = fastreadw(cs + op_pc + 2);
 
@@ -309,6 +324,9 @@ ropCALL_far_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED
 uint32_t
 ropCALL_far_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint32_t new_pc = fastreadl(cs + op_pc);
     uint16_t new_cs = fastreadw(cs + op_pc + 4);
 
@@ -551,6 +569,9 @@ retf_rm_ip_test(ir_data_t *ir)
 uint32_t
 ropRETF_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), UNUSED(uint32_t op_pc))
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     int ip_set;
 
     if ((msw & 1) && !(cpu_state.eflags & VM_FLAG))
@@ -584,6 +605,9 @@ ropRETF_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
 uint32_t
 ropRETF_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), UNUSED(uint32_t op_pc))
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     if ((msw & 1) && !(cpu_state.eflags & VM_FLAG))
         return retf_pm(block, ir, op_pc, 1, 0);
 
@@ -610,6 +634,9 @@ ropRETF_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
 uint32_t
 ropRETF_imm_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint16_t offset;
     int      ip_set;
 
@@ -644,6 +671,9 @@ ropRETF_imm_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED
 uint32_t
 ropRETF_imm_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     uint16_t offset;
 
     if ((msw & 1) && !(cpu_state.eflags & VM_FLAG))
@@ -838,10 +868,16 @@ iret_common(ir_data_t *ir, int is32, uint32_t op_pc)
 uint32_t
 ropIRET_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     return iret_common(ir, 0, op_pc);
 }
 uint32_t
 ropIRET_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     return iret_common(ir, 1, op_pc);
 }

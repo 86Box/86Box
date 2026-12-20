@@ -843,11 +843,17 @@ popf_common(ir_data_t *ir, uint32_t op_pc, int is32)
 uint32_t
 ropPOPF(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     return popf_common(ir, op_pc, 0);
 }
 uint32_t
 ropPOPFD(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    codegen_block_direct_ok = 0;
+#endif
     return popf_common(ir, op_pc, 1);
 }
 

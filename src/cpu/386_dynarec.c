@@ -561,6 +561,7 @@ update_tsc(void)
     int      cycdiff;
     uint64_t delta;
 
+    cpu_direct_break();
     cycdiff = cycles_old - cycles;
 
     delta = tsc - tsc_old;
@@ -980,6 +981,35 @@ exec386_dynarec_dyn(const int dbg)
            left the flag set; the instructions that test it in the block
            (RDTSC, RDMSR, OUT) must see only a reset raised by this one. */
         x86_was_reset = 0;
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if (link) {
+            uint64_t init_ne, clock_ctl;
+            uint16_t abrt_smi;
+
+            memcpy(&init_ne, &cpu_events.init, sizeof(init_ne));
+            memcpy(&clock_ctl, &cpu_events.stpclk, sizeof(clock_ctl));
+            memcpy(&abrt_smi, &cpu_state.abrt, sizeof(abrt_smi));
+            if (UNLIKELY((init_ne | clock_ctl | abrt_smi | (uint32_t) cpu_dr_armed |
+                          (uint32_t) debugger_attached | (uint32_t) automation_int_pending |
+                          (uint32_t) (cpu_state.flags & T_FLAG)) ||
+                         ((cpu_state.flags & I_FLAG) && cpu_events.irq) ||
+                         (nmi && NMI_TAKEABLE()))) {
+                cpu_events.direct_limit = 0x7fffffff;
+            } else {
+                const int64_t timer_rem = (int64_t) (timer_target - tsc_old);
+                int32_t       limit     = 0;
+
+                if (timer_rem <= 0)
+                    limit = 0x7fffffff;
+                else if (timer_rem < (int64_t) cycles_old) {
+                    limit = (int32_t) ((int64_t) cycles_old - timer_rem);
+                    if (limit < 0)
+                        limit = 0;
+                }
+                cpu_events.direct_limit = limit;
+            }
+        }
+#    endif
         inrecomp = 1;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         /* A block compiled without links returns nothing. */

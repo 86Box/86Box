@@ -440,6 +440,7 @@ reset_common(int hard, int src)
         reset_deferred = MAX(reset_deferred, hard + 1);
         reset_deferred_src |= src;
         x86_was_reset  = 1;
+        cpu_direct_break();
         return;
     }
 #endif
@@ -643,6 +644,7 @@ reset_common(int hard, int src)
     if (!hard)
         flushmmucache();
     x86_was_reset = 1;
+    cpu_direct_break();
     cpu_alt_reset = 0;
 
     /* INIT keeps the model-specific registers (Pentium Vol. 1, 3.3): the

@@ -344,6 +344,7 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
         else if (cr0 & 0x20) {                 \
             cpu_state.pc = cpu_state.oldpc;    \
             new_ne       = 1;                  \
+            cpu_direct_break();                \
             x87_op |= X87_OP_NOT_EXECUTED;     \
             return 1;                          \
         } else if (!fpu_ignne) {               \

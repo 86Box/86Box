@@ -1626,7 +1626,12 @@ codegen_JMP(codeblock_t *block, uop_t *uop)
     if (codegen_block_link && (uop->p == codegen_exit_rout)) {
         if (uop->imm_data2)
             codegen_exit_add(block, uop->imm_data2);
-        codegen_link_exit(block);
+#        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if (codegen_block_direct_ok && codegen_exit_pc_is_const)
+            codegen_link_direct_exit(block, codegen_exit_pc_const);
+        else
+#        endif
+            codegen_link_exit(block);
         return 0;
     }
 #    endif

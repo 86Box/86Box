@@ -346,8 +346,11 @@ fpu_int_set(int level)
 {
     if (fpu_int_line != NULL)
         fpu_int_line(level);
-    else
+    else {
         nmi = level;
+        if (level)
+            cpu_direct_break();
+    }
 }
 
 uint64_t tsc = 0;
@@ -5402,8 +5405,10 @@ gxm_cfg_write(uint8_t index, uint8_t val)
                 CPUID = (val & 0x80) ? cpu_s->cpuid_model : 0;
                 /* An SMI# held off in SMM is taken, nested, once the
                    handler sets SMI_NEST. */
-                if (in_smm && (ccr4 & CCR4_SMI_NEST) && smi_latched)
+                if (in_smm && (ccr4 & CCR4_SMI_NEST) && smi_latched) {
                     smi_line = 1;
+                    cpu_direct_break();
+                }
             }
             break;
         case 0xeb: /* CCR7 */
