@@ -162,8 +162,12 @@ void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr
                              void (*write_w)(uint32_t addr, uint16_t val, void *priv),
                              void (*write_l)(uint32_t addr, uint32_t val, void *priv)) { }
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { }
-static int dac_writes; /* Writes that reach the DAC (3C6h-3C9h) */
-void svga_out(uint16_t addr, uint8_t val, void *priv) { dac_writes += (addr >= 0x3c6) && (addr <= 0x3c9); }
+static int dac_writes;  /* Writes that reach the DAC (3C6h-3C9h) */
+static int attr_writes; /* Writes that reach the attribute controller (3C0h-3C1h) */
+void svga_out(uint16_t addr, uint8_t val, void *priv) {
+    dac_writes  += (addr >= 0x3c6) && (addr <= 0x3c9);
+    attr_writes += (addr == 0x3c0) || (addr == 0x3c1);
+}
 void svga_recalctimings(svga_t *svga) { }
 void svga_vert_int_crtc_write(svga_t *svga) { }
 int svga_vert_int_active(const svga_t *svga) { return 0; }
@@ -750,6 +754,180 @@ test_dac_lock(void)
             check(dac_writes == !lock, "CR33 bit 4 = %d: a write to %03Xh reaches the DAC %d times", lock, port, dac_writes);
         }
     }
+}
+
+/* CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock the timing registers:
+   86C928 pp. 7-5, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864
+   Table 10-1, Vision964 Table 10-1. HTMG locks CR0-CR5 and CR17 bit 2; VTMG
+   locks CR6, CR7 bits 7/5/3/2/0, CR9 bit 5, CR10, CR11 bits 3-0, CR15 and
+   CR16. */
+static void
+test_timing_locks(void)
+{
+    svga_t *svga = &s3.svga;
+
+    /* CR35 bit 5 (LOCK HTMG): CR0-CR5 fully locked, CR17 bit 2 locked. */
+    for (int lock = 0; lock <= 1; lock++) {
+        /* Set known initial values while unlocked. */
+        crtc_w(0x35, 0x00);
+        for (uint8_t reg = 0x00; reg <= 0x05; reg++)
+            crtc_w(reg, 0x00);
+        crtc_w(0x17, 0x00);
+        crtc_w(0x06, 0x00);
+        /* Enable the lock and try to write new values. */
+        crtc_w(0x35, lock ? 0x20 : 0x00);
+        for (uint8_t reg = 0x00; reg <= 0x05; reg++) {
+            crtc_w(reg, 0xff);
+            check(svga->crtc[reg] == (lock ? 0x00 : 0xff),
+                  "CR35 bit 5 = %d: CR%02X is %02X", lock, reg, svga->crtc[reg]);
+        }
+        /* CR17: only bit 2 is locked; the other bits stay writable. */
+        crtc_w(0x17, 0xff);
+        check(svga->crtc[0x17] == (lock ? 0xfb : 0xff),
+              "CR35 bit 5 = %d: CR17 is %02X", lock, svga->crtc[0x17]);
+        /* CR6 is a vertical timing register, not locked by HTMG. */
+        crtc_w(0x06, 0xff);
+        check(svga->crtc[0x06] == 0xff,
+              "CR35 bit 5 = %d: CR6 is %02X (not an HTMG register)", lock, svga->crtc[0x06]);
+    }
+    crtc_w(0x35, 0x00);
+
+    /* CR35 bit 4 (LOCK VTMG): CR6, CR10, CR15, CR16 fully locked;
+       CR7 bits 7/5/3/2/0, CR9 bit 5, CR11 bits 3-0 locked. */
+    for (int lock = 0; lock <= 1; lock++) {
+        /* Set known initial values while unlocked. */
+        crtc_w(0x35, 0x00);
+        crtc_w(0x06, 0x00);
+        crtc_w(0x10, 0x00);
+        crtc_w(0x15, 0x00);
+        crtc_w(0x16, 0x00);
+        crtc_w(0x07, 0x00);
+        crtc_w(0x09, 0x00);
+        crtc_w(0x11, 0x00);
+        crtc_w(0x00, 0x00);
+        /* Enable the lock and try to write new values. */
+        crtc_w(0x35, lock ? 0x10 : 0x00);
+        crtc_w(0x06, 0xff);
+        check(svga->crtc[0x06] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR6 is %02X", lock, svga->crtc[0x06]);
+        crtc_w(0x10, 0xff);
+        check(svga->crtc[0x10] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR10 is %02X", lock, svga->crtc[0x10]);
+        crtc_w(0x15, 0xff);
+        check(svga->crtc[0x15] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR15 is %02X", lock, svga->crtc[0x15]);
+        crtc_w(0x16, 0xff);
+        check(svga->crtc[0x16] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR16 is %02X", lock, svga->crtc[0x16]);
+        /* CR7: bits 7/5/3/2/0 locked (mask 0xAD), bits 6/4/1 writable. */
+        crtc_w(0x07, 0xff);
+        check(svga->crtc[0x07] == (lock ? 0x52 : 0xff),
+              "CR35 bit 4 = %d: CR7 is %02X", lock, svga->crtc[0x07]);
+        /* CR9: only bit 5 locked. */
+        crtc_w(0x09, 0xff);
+        check(svga->crtc[0x09] == (lock ? 0xdf : 0xff),
+              "CR35 bit 4 = %d: CR9 is %02X", lock, svga->crtc[0x09]);
+        /* CR11: bits 3-0 locked, bits 7-4 writable. Use 0x7F (bit 7 clear)
+           so the CR11 bit 7 protect does not block the CR0 check below. */
+        crtc_w(0x11, 0x7f);
+        check(svga->crtc[0x11] == (lock ? 0x70 : 0x7f),
+              "CR35 bit 4 = %d: CR11 is %02X", lock, svga->crtc[0x11]);
+        /* CR0 is a horizontal timing register, not locked by VTMG. */
+        crtc_w(0x00, 0xff);
+        check(svga->crtc[0x00] == 0xff,
+              "CR35 bit 4 = %d: CR0 is %02X (not a VTMG register)", lock, svga->crtc[0x00]);
+    }
+    crtc_w(0x35, 0x00);
+}
+
+/* CR33 bit 1 (DIS VDE) releases CR7 bits 1 and 6 from the CR11 bit 7 write
+   protect: 86C928 p. 7-3, Trio32/64 p. 12-1, Trio64V+ p. 14-1, Vision864/964
+   p. 10-1. Without DIS VDE, CR11 bit 7 leaves only CR7 bit 4 writable; with
+   it, bits 1, 4 and 6 are writable. */
+static void
+test_cr7_dis_vde(void)
+{
+    svga_t *svga = &s3.svga;
+
+    for (int dis_vde = 0; dis_vde <= 1; dis_vde++) {
+        /* Set a known CR7 value while CR11 bit 7 is clear. */
+        crtc_w(0x11, 0x00);
+        crtc_w(0x07, 0x00);
+        /* Set CR11 bit 7 (write protect) and CR33 bit 1 (DIS VDE). */
+        crtc_w(0x11, 0x80);
+        crtc_w(0x33, dis_vde ? 0x02 : 0x00);
+        /* Write all-ones to CR7: only the writable bits should change. */
+        crtc_w(0x07, 0xff);
+        /* CR11.7 alone: only bit 4 writable -> 0x10.
+           CR11.7 + CR33.1: bits 1, 4, 6 writable -> 0x52. */
+        check(svga->crtc[0x07] == (dis_vde ? 0x52 : 0x10),
+              "CR33 bit 1 = %d: CR7 is %02X after write with CR11.7 set",
+              dis_vde, svga->crtc[0x07]);
+    }
+    crtc_w(0x11, 0x00);
+    crtc_w(0x33, 0x00);
+}
+
+/* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
+   86C928 p. 7-3, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864/964
+   Table 10-1. Only the data write is locked; the index write (attrff = 0) and
+   AR10-AR14 always go through. A locked data write must still toggle attrff. */
+static void
+test_palette_lock(void)
+{
+    svga_t *svga = &s3.svga;
+
+    for (int lock = 0; lock <= 1; lock++) {
+        crtc_w(0x33, lock ? 0x40 : 0x00);
+
+        /* Index write (attrff = 0): always reaches the attribute controller. */
+        svga->attrff = 0;
+        attr_writes  = 0;
+        s3_out(0x3C0, 0x05, &s3);
+        check(attr_writes == 1,
+              "CR33 bit 6 = %d: index write reaches svga_out %d times", lock, attr_writes);
+
+        /* Data write to AR00-AR0F (attrff = 1, attraddr < 0x10). */
+        svga->attrff   = 1;
+        svga->attraddr = 0x05;
+        attr_writes    = 0;
+        s3_out(0x3C0, 0xaa, &s3);
+        if (lock) {
+            /* Locked: svga_out not called, but attrff still toggles (1 -> 0). */
+            check(attr_writes == 0,
+                  "CR33 bit 6 = 1: locked AR05 data write reaches svga_out %d times", attr_writes);
+            check(svga->attrff == 0,
+                  "CR33 bit 6 = 1: locked AR05 data write leaves attrff = %d", svga->attrff);
+        } else {
+            check(attr_writes == 1,
+                  "CR33 bit 6 = 0: AR05 data write reaches svga_out %d times", attr_writes);
+        }
+
+        /* Data write to AR10 (attrff = 1, attraddr >= 0x10): never locked. */
+        svga->attrff   = 1;
+        svga->attraddr = 0x10;
+        attr_writes    = 0;
+        s3_out(0x3C0, 0xbb, &s3);
+        check(attr_writes == 1,
+              "CR33 bit 6 = %d: AR10 data write reaches svga_out %d times", lock, attr_writes);
+
+        /* Same checks through 3C1h, which shares the attribute controller. */
+        svga->attrff   = 1;
+        svga->attraddr = 0x0f;
+        attr_writes    = 0;
+        s3_out(0x3C1, 0xcc, &s3);
+        if (lock) {
+            check(attr_writes == 0,
+                  "CR33 bit 6 = 1: locked AR0F data write via 3C1h reaches svga_out %d times", attr_writes);
+            check(svga->attrff == 0,
+                  "CR33 bit 6 = 1: locked AR0F data write via 3C1h leaves attrff = %d", svga->attrff);
+        } else {
+            check(attr_writes == 1,
+                  "CR33 bit 6 = 0: AR0F data write via 3C1h reaches svga_out %d times", attr_writes);
+        }
+    }
+    crtc_w(0x33, 0x00);
+    svga->attrff = 0;
 }
 
 /* CUR_X and CUR_Y (86E8h, 82E8h) are read/write: 86C928 p. 10-5, Vision864 p. 18-4,
@@ -1397,6 +1575,13 @@ test_xfer_end_11b(void)
 
 /* Chips with a databook here, whose BitBLT examples the BitBLT tests encode. */
 #define C_BOOK (C_928 | C_928PCI | C_864 | C_964 | C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2)
+
+/* Chips with the CR33/CR35 write-protection locks: the 86C928 (pp. 7-3
+   and 7-5), Vision864/964 and Trio32/64/V+ books document them, and the
+   Vision868/968 and Trio64V2 books, which describe only how those chips
+   differ, list no change to CR33 or CR35. S3_HAS_CR33_CR35_LOCKS() in
+   vid_s3.c has the details. */
+#define C_CR33_CR35_LOCKS (C_928 | C_928PCI | C_BUS32)
 
 /* BitBLT, draw, write, X major (bit 6 = 0); bits 7 and 5 are the Y and X directions. */
 #define CMD_BLT 0xc011
@@ -3526,6 +3711,9 @@ main(int argc, char **argv)
     run("decode_vse_pci_command", test_decode_vse_pci_command, C_VSE_DECODE);
     run("decode_restore", test_decode_restore, C_SETUP_DECODE);
     run("decode_reset", test_decode_reset, C_DECODE);
+    run("timing_locks", test_timing_locks, C_CR33_CR35_LOCKS);
+    run("cr7_dis_vde", test_cr7_dis_vde, C_CR33_CR35_LOCKS);
+    run("palette_lock", test_palette_lock, C_CR33_CR35_LOCKS);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bank_priority", test_bank_priority, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("bank_enable_write", test_bank_enable_write, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
