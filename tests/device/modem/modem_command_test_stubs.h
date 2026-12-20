@@ -9,7 +9,7 @@
 #define MODEM_COMMAND_TEST_STUBS_H
 
 int
-al_capture_get_rate(void)
+sound_backend_input_get_rate(void)
 {
     abort();
 }

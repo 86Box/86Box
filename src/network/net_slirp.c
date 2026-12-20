@@ -966,7 +966,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
                          ? "modem"
                          : network_card_get_internal_name(net_cards_conf[card->card_num].device_num);
     slirp->use_8023_rx = net_cards_conf[card->card_num].slirp_8023_rx && !card->internal_modem
-                      && nic_name && strcmp(nic_name, "modem") && strcmp(nic_name, "plip");
+                      && nic_name && strcmp(nic_name, "plip");
 
     slirp->pfd_size = 16;
     slirp->pfd      = calloc(slirp->pfd_size, sizeof(*slirp->pfd));
@@ -1005,7 +1005,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
        libslirp then answers router solicitations with a router advertisement for this
        prefix, so the guest can configure an address on its own. Other cards stay IPv4-only. */
 #ifdef ENABLE_MODEM_IPV6
-    const int modem_v6 = card->internal_modem || (nic_name && !strcmp(nic_name, "modem"));
+    const int modem_v6 = card->internal_modem;
 #else
     const int   modem_v6    = 0;
 #endif
@@ -1022,8 +1022,8 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     /* The built-in TFTP server is only offered to Ethernet cards, and only
        when a host folder has been configured. */
     const netcard_conf_t *conf = &net_cards_conf[card->card_num];
-    const int   tftp_on    = !card->internal_modem && nic_name && strcmp(nic_name, "modem")
-                          && strcmp(nic_name, "plip") && conf->slirp_tftp_path[0] != '\0';
+    const int   tftp_on    = !card->internal_modem && nic_name && strcmp(nic_name, "plip")
+                          && conf->slirp_tftp_path[0] != '\0';
     const char *tftp_path  = tftp_on ? conf->slirp_tftp_path : NULL;
     const char *bootfile   = (tftp_on && conf->slirp_bootfile[0] != '\0') ? conf->slirp_bootfile : NULL;
 
@@ -1129,8 +1129,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     slirp->sock_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 #endif
 
-    if (card->internal_modem
-        || (nic_name && (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")))) {
+    if (card->internal_modem || (nic_name && !strcmp(nic_name, "plip"))) {
         /* Send a gratuitous ARP here to make SLiRP work properly with SLIP/PLIP connections. */
         struct arphdr_local arphdr;
         /* ARP part. */

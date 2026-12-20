@@ -209,34 +209,32 @@ if(BUILD_TESTING)
 
     # LTO and section GC discard unrelated emulator code from the included modem.
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-        foreach(frontend IN ITEMS char net)
-            foreach(config IN ITEMS normal advanced)
-                set(target ${frontend}_modem_tests)
-                if(config STREQUAL "advanced")
-                    string(APPEND target "_advanced")
-                endif()
-                add_executable(${target} ${frontend}_modem_test.c
-                    ../../../src/utils/fifo8.c
-                    ../../../src/device/modem/modem_pnp.c
-                    ../../../src/device/modem/modem_profile.c
-                    ../../../src/device/modem/modem_flow.c
-                )
-                target_include_directories(${target} PRIVATE
-                    ${PROJECT_SOURCE_DIR}/src/include
-                    ${PROJECT_BINARY_DIR}/src/include
-                )
-                target_compile_definitions(${target} PRIVATE ENABLE_MODEM_LOG ENABLE_MODEM_RAW_CAPTURE)
-                if(config STREQUAL "advanced")
-                    target_compile_definitions(${target} PRIVATE ENABLE_MODEM_ADVANCED_CONFIG)
-                endif()
-                target_compile_options(${target} PRIVATE -O1 -flto -ffunction-sections -fdata-sections)
-                target_link_options(${target} PRIVATE
-                    -flto
-                    $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
-                    $<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,--gc-sections>
-                )
-                add_test(NAME ${target} COMMAND ${target})
-            endforeach()
+        foreach(config IN ITEMS normal advanced)
+            set(target char_modem_tests)
+            if(config STREQUAL "advanced")
+                string(APPEND target "_advanced")
+            endif()
+            add_executable(${target} char_modem_test.c
+                ../../../src/utils/fifo8.c
+                ../../../src/device/modem/modem_pnp.c
+                ../../../src/device/modem/modem_profile.c
+                ../../../src/device/modem/modem_flow.c
+            )
+            target_include_directories(${target} PRIVATE
+                ${PROJECT_SOURCE_DIR}/src/include
+                ${PROJECT_BINARY_DIR}/src/include
+            )
+            target_compile_definitions(${target} PRIVATE ENABLE_MODEM_LOG ENABLE_MODEM_RAW_CAPTURE)
+            if(config STREQUAL "advanced")
+                target_compile_definitions(${target} PRIVATE ENABLE_MODEM_ADVANCED_CONFIG)
+            endif()
+            target_compile_options(${target} PRIVATE -O1 -flto -ffunction-sections -fdata-sections)
+            target_link_options(${target} PRIVATE
+                -flto
+                $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+                $<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,--gc-sections>
+            )
+            add_test(NAME ${target} COMMAND ${target})
         endforeach()
     endif()
 

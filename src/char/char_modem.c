@@ -85,7 +85,7 @@
 #include <86box/modem/modem_flow.h>
 #include <86box/modem/modem_debug.h>
 
-/* Keep the COM-device entry points distinct from the network modem. */
+/* Keep the generic names out of the global namespace. */
 #define modem_send_res char_modem_send_res
 #define modem_enter_connected_state char_modem_enter_connected_state
 #define modem_reset char_modem_reset

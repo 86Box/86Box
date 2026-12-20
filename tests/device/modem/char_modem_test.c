@@ -9,6 +9,7 @@
  */
 #include "../../../src/char/char_modem.c"
 #include "modem_reset_test_stubs.h"
+#include "modem_command_test_stubs.h"
 #include "modem_config_test.h"
 #include "modem_at_test.h"
 
@@ -101,6 +102,43 @@ test_pnp_profiles_output(void)
     fifo8_destroy(&modem.char_tx_data);
     log_length = 0;
     log_buffer[0] = '\0';
+    return 0;
+}
+
+/* Profile writes go to a temporary file so that a successful save updates the
+   stored profile, as it would on a real machine. */
+FILE *
+nvr_fopen(UNUSED(char *str), UNUSED(char *mode))
+{
+    return tmpfile();
+}
+
+/* Commands change volatile settings only; they must not be written to the profile,
+   and ATZ must return echo and result codes to their defaults. */
+static int
+test_volatile_settings_not_saved_by_commands(void)
+{
+    modem_t     modem = { 0 };
+    char_port_t port  = { 0 };
+
+    modem.char_port    = &port;
+    modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
+    fifo8_create(&modem.data_pending, 256);
+    fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.char_tx_data, 256);
+    modem_reset(&modem);
+    modem_profile_init(&modem.profile, modem_profile_state(&modem), "test", "char", 0);
+
+    modem_char_write((uint8_t *) "ATE0Q1\r", 7, &modem);
+    /* saved[7] is the stored echo setting. */
+    CHECK(!modem.echo && modem.doresponse == 1 && modem.profile.saved[7] == 1);
+
+    modem_char_write((uint8_t *) "ATZ\r", 4, &modem);
+    CHECK(modem.echo && modem.doresponse == 0);
+
+    fifo8_destroy(&modem.data_pending);
+    fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.char_tx_data);
     return 0;
 }
 
@@ -320,5 +358,6 @@ main(void)
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
     fifo8_destroy(&modem.char_tx_data);
+    CHECK(test_volatile_settings_not_saved_by_commands() == 0);
     return 0;
 }
