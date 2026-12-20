@@ -380,6 +380,7 @@ v90_analogue_rx_t *v90_analogue_rx_init(const v90_analogue_rx_config_t *cfg)
         if ((s->dil_rx = malloc((size_t) s->dil_cap)) == NULL || !s->dil_levels) {
             free(s->dil_rx);
             free(s->dil_levels);
+            free(s->signs);
             free(s);
             return NULL;
         }
@@ -392,6 +393,7 @@ void v90_analogue_rx_free(v90_analogue_rx_t *s)
     if (s) {
         free(s->dil_rx);
         free(s->dil_levels);
+        free(s->signs);
         free(s);
     }
 }
