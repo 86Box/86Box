@@ -2167,7 +2167,8 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
             epoch->parityerror = 0;
             break;
         case 0xA4:
-            epoch->bat_count = 80 * (val & 0x0F);
+            if (epoch_is_5550m)
+                epoch->bat_count = 80 * (val & 0x0F);
             break;
         case 0xA6:
             /* Software timer (IRQ7) arm/ack. Bit 0 set arms it; a write
@@ -3238,10 +3239,14 @@ epoch_fontcard_init(epoch_t *epoch)
                     epoch_fontcard_readw, NULL, epoch_fontcard_writeb,
                     epoch_fontcard_writew, NULL, NULL, MEM_MAPPING_EXTERNAL,
                     epoch);
-    mem_mapping_disable(&epoch->fontcard_map);
     io_sethandler(0x160, 0x000b, epoch_fontcard_in, NULL, NULL,
                   epoch_fontcard_out, NULL, NULL, epoch);
     epoch_fontcard_set_page(epoch, 0);
+    
+    /* The 3477's font ROM window always appears. */
+    if (!epoch_is_3477)
+        mem_mapping_disable(&epoch->fontcard_map);
+
     epoch_log("font card: %s, %u pages installed\n", path, epoch->fontcard_pages);
 }
 
@@ -3444,7 +3449,7 @@ epoch_close(void *priv)
     }
     fp = fopen("ram_low.dmp", "wb");
     if (fp != NULL) {
-        fwrite(ram, 0x100000, 1, fp);
+        fwrite(ram, 0x40000, 1, fp);
         fclose(fp);
     }
     epoch_log("closed %04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X ES=%04X DI=%04X DS=%04X SI=%04X\n",
