@@ -291,6 +291,12 @@ const char *ps_case_name(uint32_t index)
     return index<sizeof(rooms)/sizeof(*rooms) ? rooms[index] : NULL;
 }
 
+/* The two banks of room variants follow the dry enclosure order. */
+unsigned ps_room_index(unsigned case_index)
+{
+    return case_index < dry_count ? 0 : 1 + (case_index - dry_count) % (dry_count - 1);
+}
+
 int ps_set_case(ps_drive *d, const char *name)
 {
     if (!d || d->s.frame || !name) return 0;
@@ -299,7 +305,7 @@ int ps_set_case(ps_drive *d, const char *name)
     if (!ps_case_name(i)) return 0;
     ps_audio *a=&d->audio;
     const unsigned coupled=ps_surface_index(name);
-    const unsigned enclosure=coupled ? coupled : (i>=dry_count ? 1+i-dry_count : 0);
+    const unsigned enclosure=ps_room_index(i);
     ps_surface *surface=coupled ? ps_surface_create(d->c.sample_rate,name) : NULL;
     if ((coupled && !surface) || !ps_room_setup(a,&d->c,enclosure)) {
         ps_surface_destroy(surface);

@@ -171,6 +171,15 @@ PS_API ps_drive *ps_drive_clone(const ps_drive *drive);
 PS_API int ps_drive_restore(ps_drive *drive, const ps_drive *snapshot);
 /* Advance all domains together. mono may be NULL for silent stepping. */
 PS_API void ps_render(ps_drive *drive, float *mono, uint32_t frames);
+/* Cooling fans share the mechanical audio clock. Set any speed to zero
+ * to omit that rotor. All disabled returns NULL. Both outputs are
+ * additive, mono and optional. Submit the load before ps_surface_add. */
+typedef struct ps_fans ps_fans;
+PS_API ps_fans *ps_fans_create(uint32_t rate, const char *case_name,
+                               int cpu_rpm, int psu_rpm, int case_rpm);
+PS_API void ps_fans_destroy(ps_fans *fans);
+PS_API void ps_fans_render(ps_fans *fans, float *mix, float *load, uint32_t frames);
+
 /* Coupled cases. ps_render includes a private support for a single drive.
  * For multiple drives use ps_render_load throughout, sum the signed mount
  * loads at matching sample times and call ps_surface_add once on the mix.

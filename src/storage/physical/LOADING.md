@@ -1,8 +1,10 @@
 # Loading and unloading media
 
-With DriveDynamics enabled, a live image change animates the mechanism on
+With ImmersiveDynamics enabled, a live image change animates the mechanism on
 the emulated clock. No recorded audio is used. Images present at startup
 are already seated. A physical host floppy uses its own transport.
+
+For cooling sounds and the shared enclosure, see [Cooling fans](FANS.md).
 
 ## Optional optical profiles
 

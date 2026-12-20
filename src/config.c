@@ -1341,6 +1341,26 @@ load_playback(ini_section_t cat)
     }
 }
 
+#ifdef PHYSICAL_STORAGE
+int fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+
+static int
+load_fan_rpm(ini_section_t cat, const char *key)
+{
+    int rpm = ini_section_get_int(cat, key, 0);
+    return rpm > 0 && rpm <= FAN_RPM_MAX ? rpm : 0;
+}
+
+static void
+save_fan_rpm(ini_section_t cat, const char *key, int rpm)
+{
+    if (rpm)
+        ini_section_set_int(cat, key, rpm);
+    else
+        ini_section_delete_var(cat, key);
+}
+#endif
+
 /* Load "Sound" section. */
 static void
 load_sound(void)
@@ -1456,6 +1476,9 @@ load_sound(void)
 
 #ifdef PHYSICAL_STORAGE
     storage_case_load(ini_section_get_string(cat, "storage_case", "bench"));
+    fan_cpu_rpm  = load_fan_rpm(cat, "fan_cpu_rpm");
+    fan_psu_rpm  = load_fan_rpm(cat, "fan_psu_rpm");
+    fan_case_rpm = load_fan_rpm(cat, "fan_case_rpm");
 #endif
     p = ini_section_get_string(cat, "fm_driver", "nuked");
     if (!strcmp(p, "ymfm")) {
@@ -4830,6 +4853,9 @@ save_sound(void)
         ini_section_set_string(cat, "storage_case", storage_case_name(storage_case));
     else
         ini_section_delete_var(cat, "storage_case");
+    save_fan_rpm(cat, "fan_cpu_rpm", fan_cpu_rpm);
+    save_fan_rpm(cat, "fan_psu_rpm", fan_psu_rpm);
+    save_fan_rpm(cat, "fan_case_rpm", fan_case_rpm);
 #endif
     if (fm_driver == FM_DRV_NUKED)
         ini_section_delete_var(cat, "fm_driver");

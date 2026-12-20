@@ -172,6 +172,7 @@ void storage_physics_scsi_select(unsigned id,const char *preset)
 static float mix[BLOCK];
 static float mount_load[BLOCK];
 static ps_surface *desk;
+static ps_fans *fans;
 static void *speaker_source;
 static int32_t speaker_block[2*BLOCK];
 
@@ -184,6 +185,8 @@ void storage_physics_mount_speaker(void *source)
 void storage_physics_close(void)
 {
     stop_worker();
+    ps_fans_destroy(fans);
+    fans=NULL;
     for(unsigned i=0;i<HDD_COUNT;i++)storage_physics_unmount(i);
     ps_surface_destroy(desk);
     desk=NULL;
@@ -226,7 +229,11 @@ void storage_physics_start(const int *clock)
     const char *blank=getenv("86BOX_STORAGE_BLANK");
     blank_media=blank&&!strcmp(blank,"1");
     active_case=ps_case_name(storage_case);
-    if (timeline) desk=ps_surface_create(RATE,active_case);
+    if (timeline) {
+        desk=ps_surface_create(RATE,active_case);
+        if (fan_cpu_rpm || fan_psu_rpm || fan_case_rpm)
+            fans=ps_fans_create(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm);
+    }
     if (trace) always_log("Storage case %s\n",active_case);
     start_worker();
 }
@@ -607,6 +614,7 @@ static void render_block(int32_t *buffer, uint16_t frames, void *priv)
         advance(&slots[i], frames);
         slots[i].rendered = 0;
     }
+    if (fans) ps_fans_render(fans,mix,desk ? mount_load : NULL,frames);
     if (desk) {
         if (speaker_source)
             ps_surface_speaker(desk,mix,mount_load,speaker_block,frames);

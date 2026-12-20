@@ -3,6 +3,8 @@
 #define EMU_STORAGE_PHYSICS_H
 #include <stdint.h>
 extern unsigned storage_case;
+extern int fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+enum { FAN_RPM_MAX = 8000 };
 const char *storage_case_name(unsigned index);
 void storage_case_load(const char *name);
 /* Emulation-thread adapter. The clock pointer belongs to sound_source. */

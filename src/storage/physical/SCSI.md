@@ -1,4 +1,4 @@
-# DriveDynamics SCSI disks
+# ImmersiveDynamics SCSI disks
 
 Select a SCSI hard disk, a speed preset and **Automatic** audio. The drive
 is attached after the SCSI controller resolves the preset. The mechanical

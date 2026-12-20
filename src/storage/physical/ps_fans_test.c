@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "physical_storage.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"failed at %d: %s\n",__LINE__,#x); return 1; } } while (0)
+enum { RATE = 48000, N = RATE / 4 };
+static float pcm[N], load[N], other[N], other_load[N];
+
+static double energy(const float *signal, int n)
+{
+    double sum = 0;
+    for (int i = 0; i < n; ++i)
+        sum += signal[i] * signal[i];
+    return sum / n;
+}
+
+/* Energy in a 20 Hz band around a predicted rotor order. */
+static double band(const float *signal, double hz)
+{
+    double power = 0;
+    for (int k = -2; k <= 2; ++k) {
+        double coeff = 2 * cos(6.283185307179586 * (hz / RATE + (double)k / N));
+        double a = 0, b = 0;
+        for (int i = 0; i < N; ++i) {
+            double next = signal[i] + coeff * a - b;
+            b = a;
+            a = next;
+        }
+        power += a*a + b*b - coeff*a*b;
+    }
+    return power;
+}
+
+int main(void)
+{
+    CHECK(!ps_fans_create(RATE, "bench", 0, 0, 0));
+    CHECK(!ps_fans_create(RATE, "bench", -1, 0, 8001));
+    CHECK(!ps_fans_create(0, "bench", 2000, 0, 0));
+    pcm[0] = 1;
+    ps_fans_render(NULL, pcm, NULL, 1);
+    CHECK(pcm[0] == 1);
+    ps_fans_destroy(NULL);
+
+    const int rpm[] = { 4500, 2400, 1600 };
+    const int blades[] = { 7, 7, 9 };
+    for (int j = 0; j < 3; ++j) {
+        int speeds[3] = {0};
+        speeds[j] = rpm[j];
+        ps_fans *f = ps_fans_create(RATE, "bench", speeds[0], speeds[1], speeds[2]);
+        CHECK(f);
+        memset(pcm, 0, sizeof(pcm));
+        memset(load, 0, sizeof(load));
+        ps_fans_render(f, pcm, NULL, N);
+        double initial = energy(pcm, RATE/20);
+        ps_fans_render(f, NULL, NULL, 4*RATE);
+        memset(pcm, 0, sizeof(pcm));
+        ps_fans_render(f, pcm, load, N);
+        CHECK(energy(pcm, N) > 100 * initial);
+        double shaft = rpm[j] / 60.;
+        double passage = shaft * blades[j];
+        CHECK(band(pcm, passage) > 5 * band(pcm, passage + 48));
+        CHECK(band(load, shaft) > 5 * band(load, shaft + 48));
+        ps_fans_destroy(f);
+    }
+
+    /* Rendering must depend on sample time alone. Exercise a room and
+     * an uneven mixer cadence, including existing drive contributions. */
+    ps_fans *a = ps_fans_create(RATE, "tower-coupled", 4500, 2400, 1600);
+    ps_fans *b = ps_fans_create(RATE, "tower-coupled", 4500, 2400, 1600);
+    CHECK(a && b);
+    memset(pcm, 0, sizeof(pcm));
+    memset(load, 0, sizeof(load));
+    for (int i = 0; i < N; ++i) {
+        other[i] = .125f;
+        other_load[i] = -.125f;
+    }
+    ps_fans_render(a, pcm, load, N);
+    for (int i = 0; i < N; i += 317)
+        ps_fans_render(b, other+i, other_load+i, N-i < 317 ? N-i : 317);
+    for (int i = 0; i < N; ++i) {
+        CHECK(other[i] == .125f + pcm[i]);
+        CHECK(other_load[i] == -.125f + load[i]);
+    }
+    ps_fans_destroy(a);
+    ps_fans_destroy(b);
+
+    for (unsigned j = 0; ps_case_name(j); ++j) {
+        ps_fans *f = ps_fans_create(22050, ps_case_name(j), 8000, 8000, 8000);
+        CHECK(f);
+        ps_fans_render(f, NULL, NULL, 22050);
+        memset(pcm, 0, sizeof(pcm));
+        ps_fans_render(f, pcm, NULL, N);
+        CHECK(energy(pcm, N) > 0);
+        for (int i = 0; i < N; ++i)
+            CHECK(fabsf(pcm[i]) < 1.f);
+        ps_fans_destroy(f);
+    }
+
+    /* Report throughput without a machine-dependent pass threshold. */
+    ps_fans *f = ps_fans_create(RATE, "desktop", 4500, 2400, 1600);
+    CHECK(f);
+    clock_t start = clock();
+    for (int i = 0; i < 240; ++i) {
+        memset(pcm, 0, sizeof(pcm));
+        memset(load, 0, sizeof(load));
+        ps_fans_render(f, pcm, load, N);
+    }
+    printf("Three fans at 48 kHz, dry desktop, 60 s rendered in %.3f s\n",
+           (double)(clock()-start) / CLOCKS_PER_SEC);
+    ps_fans_destroy(f);
+    return 0;
+}

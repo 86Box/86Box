@@ -1,4 +1,4 @@
-# DriveDynamics floppy transition channel
+# ImmersiveDynamics floppy transition channel
 
 Mount a supported image in the standard floppy picker. A build with
 `PHYSICAL_STORAGE` uses the real-time channel by default. Set

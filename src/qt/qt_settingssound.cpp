@@ -74,7 +74,17 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxStorageCase->addItem(label, i);
     }
     ui->comboBoxStorageCase->setCurrentIndex(static_cast<int>(storage_case));
+    for (auto *fan : { ui->spinFanCpu, ui->spinFanPsu, ui->spinFanCase }) {
+        fan->setRange(0, FAN_RPM_MAX);
+        fan->setSingleStep(100);
+        fan->setSpecialValueText(tr("Off"));
+        fan->setSuffix(tr(" RPM"));
+    }
+    ui->spinFanCpu->setValue(fan_cpu_rpm);
+    ui->spinFanPsu->setValue(fan_psu_rpm);
+    ui->spinFanCase->setValue(fan_case_rpm);
 #else
+    ui->tabWidgetSound->removeTab(ui->tabWidgetSound->indexOf(ui->tabFans));
     ui->labelStorageCase->hide();
     ui->comboBoxStorageCase->hide();
 #endif
@@ -244,6 +254,9 @@ SettingsSound::changed()
 
 #ifdef PHYSICAL_STORAGE
     has_changed |= storage_case != ui->comboBoxStorageCase->currentData().toUInt();
+    has_changed |= fan_cpu_rpm != ui->spinFanCpu->value();
+    has_changed |= fan_psu_rpm != ui->spinFanPsu->value();
+    has_changed |= fan_case_rpm != ui->spinFanCase->value();
 #endif
     has_changed  |= (fm_driver                  != ui->comboBoxFM->currentData().toInt());
     has_changed  |= (cms_legacy                 != ui->comboBoxCMS->currentData().toInt());
@@ -493,6 +506,9 @@ SettingsSound::save(int soft)
 
 #ifdef PHYSICAL_STORAGE
     storage_case = ui->comboBoxStorageCase->currentData().toUInt();
+    fan_cpu_rpm  = ui->spinFanCpu->value();
+    fan_psu_rpm  = ui->spinFanPsu->value();
+    fan_case_rpm = ui->spinFanCase->value();
 #endif
     fm_driver  = ui->comboBoxFM->currentData().toInt();
     cms_legacy = ui->comboBoxCMS->currentData().toInt();

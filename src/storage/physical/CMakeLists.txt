@@ -8,7 +8,7 @@ endif()
 add_library(physical_storage SHARED ps_core.c ps_motor.c ps_servo.c ps_optical.c ps_floppy.c ps_st506.c
     ps_loading.c ps_loader.c ps_floppy_flux.c
     ps_86o.c ps_optical_media.c ps_optical_channel.c ps_leadin.c ps_optical_signal.c
-    ps_mfm.c mfm_fw.c mini_fw.c ps_read.c ps_profiles.c ps_audio.c ps_room.c ps_bearing.c ps_rolling.c
+    ps_mfm.c mfm_fw.c mini_fw.c ps_read.c ps_profiles.c ps_audio.c ps_fans.c ps_room.c ps_bearing.c ps_rolling.c
     ps_media.c ps_store.c ps_flux.c ps_separator.c ps_codec.c ps_platter.c ps_port.c ps_footprint.c
     ps_checkpoint.c ps_ecc.c ps_pickup.c ps_tile.c ps_86h.c ps_hcodec.c
     ps_scsi.c ps_st225n.c ps_c166.c ps_cheetah.c ps_cheetah_seek.c ../../sound/mcs51/mcs51.c)
@@ -45,7 +45,7 @@ target_compile_features(physical_storage PRIVATE c_std_11)
 target_compile_definitions(physical_storage PRIVATE PS_BUILD)
 target_include_directories(physical_storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(physical_storage PROPERTIES C_VISIBILITY_PRESET hidden
-    OUTPUT_NAME "$<IF:$<PLATFORM_ID:Windows>,drivedynamics,86box_storage>" PREFIX "")
+    OUTPUT_NAME "$<IF:$<PLATFORM_ID:Windows>,immersivedynamics,86box_storage>" PREFIX "")
 if(NOT MSVC)
     target_link_libraries(physical_storage PRIVATE m)
 endif()
@@ -102,6 +102,12 @@ if(PS_STANDALONE)
         target_link_libraries(ps_retention PRIVATE m)
     endif()
     if(BUILD_TESTING)
+        add_executable(ps_fans_test ps_fans_test.c)
+        target_link_libraries(ps_fans_test PRIVATE physical_storage)
+        if(NOT MSVC)
+            target_link_libraries(ps_fans_test PRIVATE m)
+        endif()
+        add_test(NAME cooling_fans COMMAND ps_fans_test)
         add_executable(ps_86h_test ps_86h_test.c ps_86h.c ps_hcodec.c ps_tile.c)
         target_link_libraries(ps_86h_test PRIVATE physical_storage "${PS_ZSTD}" "${PS_SQLITE_LINK}")
         if(NOT MSVC)

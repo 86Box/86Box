@@ -72,6 +72,7 @@ void  ps_audio_init(ps_audio *a, const ps_config *c);
 int   ps_audio_default_voice(uint32_t kind, ps_voice_spec *out);
 int ps_room_setup(ps_audio *a, const ps_config *c, unsigned enclosure);
 unsigned ps_surface_index(const char *name);
+unsigned ps_room_index(unsigned case_index);
 double ps_room_tick(struct ps_room *room, double direct, double vents);
 float ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_sq,
                     double loader_sound, double loader_kick);
