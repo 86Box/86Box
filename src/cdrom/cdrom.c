@@ -1342,6 +1342,31 @@ cdrom_interface_available(const int cdinterface)
 {
     return (device_available(controllers[cdinterface].device));
 }
+
+int
+cdrom_interface_hidden(const int cdinterface)
+{
+    if (cdinterface <= 0)
+        return 0;
+    const device_t *dev = cdrom_interface_get_device(cdinterface);
+    /* These two controllers model circuitry embedded in Sound Blaster
+       cards.  Keep them loadable for old configurations, but do not offer
+       them as separate add-in controllers in the UI. */
+    return (dev == &mke_cdrom_device) || (dev == &sony_creative_device);
+}
+
+int
+cdrom_interface_has_owner(const int i)
+{
+    return (i >= 0 && i < CDROM_NUM && cdrom[i].interface_owner != NULL);
+}
+
+void
+cdrom_interface_owner_get(const int i, const void **device, int *instance)
+{
+    *device   = (i >= 0 && i < CDROM_NUM) ? (const void *) cdrom[i].interface_owner : NULL;
+    *instance = (i >= 0 && i < CDROM_NUM) ? cdrom[i].interface_owner_instance : 0;
+}
 #endif
 
 char *

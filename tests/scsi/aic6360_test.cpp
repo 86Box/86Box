@@ -221,12 +221,12 @@ protected:
         transfer_length                                                                                   = 0;
         target_status                                                                                     = SCSI_STATUS_OK;
         target_phase                                                                                      = SCSI_PHASE_STATUS;
-        dev                                                                                               = sb16_scsi_device.init(&sb16_scsi_device);
+        dev                                                                                               = aha1520a_device.init(&aha1520a_device);
     }
     void TearDown() override
     {
         if (dev)
-            sb16_scsi_device.close(dev);
+            aha1520a_device.close(dev);
     }
     void    out(unsigned reg, uint8_t value) { write_byte(cfg_base + reg, value, dev); }
     uint8_t in(unsigned reg) { return read_byte(cfg_base + reg, dev); }
@@ -491,14 +491,14 @@ TEST_F(Aic6360, ResetCancelsPendingCommandAndClearsInterrupt)
     out(0, 0);
     out(0x0c, 0x20);
     EXPECT_EQ(irq_pending, 0);
-    sb16_scsi_device.reset(dev);
+    aha1520a_device.reset(dev);
     EXPECT_EQ(in(0x12), 0);
     EXPECT_EQ(count(), 0);
 }
 
 TEST_F(Aic6360, RomAndSecondaryIoAddress)
 {
-    sb16_scsi_device.close(dev);
+    aha1520a_device.close(dev);
     dev      = nullptr;
     cfg_rom  = 0xdc000;
     cfg_base = 0x140;
@@ -514,5 +514,5 @@ TEST_F(Aic6360, RomAndSecondaryIoAddress)
 TEST_F(Aic6360, BusExhaustionDoesNotIndexPastDevices)
 {
     next_bus = 0xff;
-    EXPECT_EQ(sb16_scsi_device.init(&sb16_scsi_device), nullptr);
+    EXPECT_EQ(aha1520a_device.init(&aha1520a_device), nullptr);
 }

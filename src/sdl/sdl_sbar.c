@@ -206,7 +206,7 @@ sdl_sbar_cdrom_shown(int i)
     if (((bus == CDROM_BUS_SONY) || (bus == CDROM_BUS_CM100) || (bus == CDROM_BUS_PHILIPS) || (bus == CDROM_BUS_HITACHI)
          || (bus == CDROM_BUS_MITSUMI) || (bus == CDROM_BUS_MKE))
         && (cdrom_interface_current == 0)
-        && !((bus == CDROM_BUS_MKE) && mke_embedded_interface_active())
+        && !cdrom_interface_has_owner(i)
         && !((bus == CDROM_BUS_MITSUMI) && (machines[machine].init == machine_at_tandy_vis_init))
         && !((bus == CDROM_BUS_MITSUMI) && (cdrom[i].priv != NULL)))
         return 0;

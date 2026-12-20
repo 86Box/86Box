@@ -204,17 +204,9 @@ typedef struct mke_interface_t {
 
     uint16_t   base;
     uint8_t    pc98_addressing;
+    const device_t *owner_device;
+    int        owner_instance;
 } mke_interface_t;
-
-/* Used by the Qt/SDL/OSD status bars to distinguish an MKE drive served by
-   a CT2720's built-in interface from one waiting for a separate ISA card. */
-static int mke_embedded_interfaces = 0;
-
-int
-mke_embedded_interface_active(void)
-{
-    return mke_embedded_interfaces > 0;
-}
 
 #ifdef ENABLE_MKE_LOG
 int mke_do_log = ENABLE_MKE_LOG;
@@ -2029,9 +2021,6 @@ mke_close(void *priv)
 {
     mke_interface_t *mki = (mke_interface_t *) priv;
 
-    if (mki->pc98_addressing && (mke_embedded_interfaces > 0))
-        mke_embedded_interfaces--;
-
     if (mki->pc98_addressing) {
         for (uint8_t i = 0; i < 4; i++)
             io_removehandler(((0x30 + i) << 8) | (mki->base & 0xff), 1, mke_read, NULL, NULL, mke_write, NULL, NULL, mki);
@@ -2048,20 +2037,50 @@ mke_close(void *priv)
 
             fifo8_destroy(&mke->data_fifo);
             fifo8_destroy(&mke->info_fifo);
+
+            cdrom_t *cd = mke->cdrom_dev;
+            if (cd != NULL && cd->priv == mke) {
+                cd->priv          = NULL;
+                cd->insert        = NULL;
+                cd->get_volume    = NULL;
+                cd->get_channel   = NULL;
+                if (cd->interface_owner == mki->owner_device &&
+                    cd->interface_owner_instance == mki->owner_instance) {
+                    cd->interface_owner          = NULL;
+                    cd->interface_owner_instance = 0;
+                }
+            }
         }
     }
 
     free(mki);
 }
 
+static int
+mke_external_selected(void)
+{
+    if (cdrom_interface_current <= 0)
+        return 0;
+
+    const device_t *selected = cdrom_interface_get_device(cdrom_interface_current);
+    return (selected == &mke_cdrom_device || selected == &mke_cdrom_noncreative_device);
+}
+
 void *
-mke_init_embedded(uint8_t flags, uint16_t base)
+mke_init_embedded(uint8_t flags, uint16_t base, const device_t *owner, int owner_instance)
 {
     mke_interface_t *mki = (mke_interface_t *) calloc(1, sizeof(mke_interface_t));
     int              num = 0;
 
+    mki->owner_device   = owner;
+    mki->owner_instance = owner_instance;
+
     for (uint8_t i = 0; i < CDROM_NUM; i++) {
-        if (cdrom[i].bus_type == CDROM_BUS_MKE) {
+        if (cdrom[i].bus_type == CDROM_BUS_MKE &&
+            ((owner == NULL && cdrom[i].interface_owner == NULL) ||
+             (owner != NULL && !mke_external_selected() && (cdrom[i].interface_owner == NULL ||
+                                (cdrom[i].interface_owner == owner &&
+                                 cdrom[i].interface_owner_instance == owner_instance))))) {
             cdrom_t *dev = &cdrom[i];
 
             mke_t *mke = &(mki->mke[dev->mke_channel]);
@@ -2108,6 +2127,10 @@ mke_init_embedded(uint8_t flags, uint16_t base)
             dev->get_channel   = mke_get_channel;
             dev->cached_sector = -1;
             dev->subc_sector = -1;
+            if (owner != NULL) {
+                dev->interface_owner          = owner;
+                dev->interface_owner_instance = owner_instance;
+            }
 
             timer_add(&mke->timer, mke_command_callback, mke, 0);
             if (mke->family2 || mke->teac)
@@ -2124,8 +2147,6 @@ mke_init_embedded(uint8_t flags, uint16_t base)
     mki->word_data              = flags & 2;
     mki->base                   = base;
     mki->pc98_addressing             = (flags & 4) != 0;
-    if (mki->pc98_addressing)
-        mke_embedded_interfaces++;
 
     if (mki->pc98_addressing) {
         for (uint8_t i = 0; i < 4; i++)
@@ -2140,7 +2161,7 @@ mke_init_embedded(uint8_t flags, uint16_t base)
 void *
 mke_init(const device_t *info)
 {
-    return mke_init_embedded(info->local & 3, device_get_config_hex16("base"));
+    return mke_init_embedded(info->local & 3, device_get_config_hex16("base"), NULL, 0);
 }
 
 static const device_config_t mke_config[] = {
