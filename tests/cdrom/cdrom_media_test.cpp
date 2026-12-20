@@ -13,9 +13,12 @@
 #include <vector>
 extern "C" {
 #include <86box/86box.h>
+#include <86box/timer.h>
+#include <86box/device.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
+#include <86box/hdc_ide.h>
 #include <86box/scsi_cdrom.h>
 #include <86box/scsi_pd.h>
 }
@@ -271,11 +274,12 @@ protected:
         std::memset(drv, 0x00, sizeof(cdrom_t));
     }
 
-    void attach(const char *name, const int restricted = 1)
+    void attach(const char *name, const int restricted = 1, const int bus = CDROM_BUS_SCSI)
     {
         TearDown();
         drv->type                = typeOf(name);
-        drv->bus_type            = CDROM_BUS_SCSI;
+        drv->bus_type            = bus;
+        drv->is_early            = cdrom_is_early(drv->type);
         drv->speed               = 24;
         drv->dvd_speed           = 6;
         drv->hd_speed            = 2;
@@ -362,6 +366,50 @@ protected:
         return false;
     }
 };
+
+TEST_F(MediaTest, NecAtapiRead10PhaseSize)
+{
+    const uint8_t cdb[12] = { 0x28, 0, 0, 0, 0, 23, 0, 0, 3 };
+    const struct {
+        const char *drive;
+        int         bytes;
+    } cases[] = {
+        { "nec_260_early", 2048 },
+        { "nec_260", 6144 },
+        { "nec_289", 6144 },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.drive);
+        ide_t    ide{};
+        ide_tf_t tf{};
+
+        ide.tf        = &tf;
+        ide_drives[0] = &ide;
+        attach(c.drive, 1, CDROM_BUS_ATAPI);
+        insert(kCd);
+
+        drv->cdrom_capacity = kCd.sectors;
+        ops.read_sector     = [](const void *, uint8_t *buffer, uint32_t) {
+            std::memset(buffer, 0, RAW_SECTOR_SIZE);
+            buffer[15] = 1; /* Mode 1 */
+            return 2;       /* Synthesized sector without EDC. */
+        };
+
+        for (int i = 0; i < 2; i++) {
+            tf.request_length = 6144;
+            ide.packet_command(ide.sc, cdb);
+            if ((dev->packet_status != PHASE_ERROR) || ((tf.error >> 4) != SENSE_UNIT_ATTENTION))
+                break;
+        }
+        ide_drives[0] = nullptr;
+
+        ASSERT_EQ(dev->packet_status, PHASE_DATA_IN);
+        EXPECT_EQ(dev->packet_len, 6144);
+        EXPECT_EQ(tf.request_length, c.bytes);
+        EXPECT_EQ(dev->max_transfer_len, c.bytes);
+    }
+}
 
 TEST_F(MediaTest, ProfilesFollowTheTable)
 {
@@ -566,7 +614,7 @@ TEST_F(MediaTest, ReadDvdStructureWithShortAllocation)
 extern "C" {
 uint64_t      TIMER_USEC = 1;
 uint64_t      tsc        = 0;
-void         *ide_drives[64];
+ide_t        *ide_drives[IDE_NUM];
 scsi_device_t scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 
 static char nvr_name[1024];
@@ -579,13 +627,13 @@ nvr_path(char *str)
     return nvr_name;
 }
 
-void ide_atapi_attach(void *) {}
+void ide_atapi_attach(ide_t *) {}
 double ide_atapi_get_period(uint8_t) { return 1.0; }
-void *ide_get_drive(int) { return nullptr; }
+ide_t *ide_get_drive(int channel) { return ide_drives[channel]; }
 int ide_lpt_channel(int) { return 0; }
 void ide_padstr(char *, const char *, int) {}
 void ide_padstr8(uint8_t *, int, const char *) {}
-void ide_set_callback(void *, double) {}
+void ide_set_callback(ide_t *, double) {}
 void *image_open(void *, const char *) { return nullptr; }
 void *wimage_open(void *, const char *, int) { return nullptr; }
 void log_close(void *) {}
