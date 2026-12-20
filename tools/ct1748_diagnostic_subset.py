@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Untimed evaluator of the measured 16-bit-visible ST18 diagnostic subset.
 
-This is not an ST18932 execution core: it has no 32-bit accumulator precision,
-multiplier, full FIFO timing, circular/external memory, real-time interrupts or audio.
+This is not an ST18932 execution core: it has no full accumulator precision,
+full pipeline timing, circular/external memory, real-time interrupts or audio.
 It evaluates only operations exercised by the independent native diagnostics. Unknown
 instructions/fields stop evaluation. No original program is modified.
 """
@@ -34,6 +34,8 @@ class ObservedSubset:
         self.a = self.b = self.d = self.t = None
         self.e1 = None
         self.bsc = None
+        self.m = self.n = None
+        self.mul_control = self.mul_control_known = self.mul_delay = 0
         self.fifo = []
         self.x0 = self.y0 = None
         self.xram = [None] * 192
@@ -103,6 +105,36 @@ class ObservedSubset:
         if any(delay for value, delay in self.fifo):
             self.fail(word, 'FIFO pipeline separation is outside measured scope')
         return self.fifo.pop(0)[0]
+
+    def load_multiplier(self, register, value):
+        setattr(self, register, value)
+        # Measured stable-value boundary, not a hardware pipeline model.
+        self.mul_delay = 9
+
+    def product(self, word):
+        if self.m is None or self.n is None or self.mul_control_known != 0x3f:
+            self.fail(word, 'uninitialized multiplier input/control fields')
+        if self.mul_control & 0x25 != 1:
+            self.fail(word, 'unmeasured multiplier control combination')
+        if self.mul_delay:
+            self.fail(word, 'multiplier pipeline separation is outside measured scope')
+        if self.bsc != 0:
+            self.fail(word, 'shifted multiplier result is not modeled')
+        m = sign16(self.m) if self.mul_control & 0x10 else self.m
+        n = sign16(self.n) if self.mul_control & 8 else self.n
+        value = m * n
+        if self.mul_control & 2:
+            value += 0x4000
+        if self.mul_control & 0x18 == 0x18:
+            value = min(value * 2, 0x7fffffff)
+        return value & 0xffffffff
+
+    def transfer_product(self, word):
+        value = self.product(word)
+        result = self.alu(20, value >> 16, 0, word)
+        # Like the measured ADDS/SUBS results, Z sees intermediate low bits.
+        self.ccr = self.ccr & ~0x0800 | (0x0800 if value == 0 else 0)
+        return result
 
     def legacy_status(self, word):
         if self.ccr_known & 0xff80 != 0xff80:
@@ -214,6 +246,7 @@ class ObservedSubset:
 
     def step(self):
         self.fifo = [(value, max(0, delay - 1)) for value, delay in self.fifo]
+        self.mul_delay = max(0, self.mul_delay - 1)
         offset = self.pc * 4
         if offset + 4 > len(self.code):
             raise Unsupported(f'PC={self.pc:03x}: outside uploaded code')
@@ -233,6 +266,8 @@ class ObservedSubset:
                 self.e1 = k
             elif jdst == 2 and kdst == 0 and j < 128 and k < 128:
                 self.y0, self.x0 = j, k
+            elif jdst == 7 and kdst == 0 and j == 0 and k < 128:
+                self.x0 = k
             elif jdst == 6 and kdst == 3 and j == 0 and k == 0:
                 self.fifo.clear()
             elif jdst == 5 and kdst == 3 and (k == 0) and (j in (0x20, 0x30)):
@@ -245,30 +280,44 @@ class ObservedSubset:
         elif word >> 27 == 14:
             source = word >> 24 & 7
             code = word >> 17 & 31
-            if word & 0x00c00000:
-                self.fail(word, 'P/accumulator ALU input selection')
-            left = 0 if code in (19, 21, 28) else self.left(source, word)
-            value = self.alu(code, left, word & 65535, word)
+            if word & 0x00400000:
+                self.fail(word, 'accumulator ALU input selection')
+            if word & 0x00800000:
+                if code != 20:
+                    self.fail(word, 'unimplemented product ALU operation')
+                value = self.transfer_product(word)
+            else:
+                left = 0 if code in (19, 21, 28) else self.left(source, word)
+                value = self.alu(code, left, word & 65535, word)
             if value is not None:
                 if word & 1 << 16:
                     self.a = value
                 else:
                     self.push_fifo(value, word)
+            # The measured immediate transfer changes N without an OPIN LDN.
+            # Other OPIM ALU forms have not isolated that side effect.
+            self.load_multiplier('n', word & 65535 if code == 21 else None)
         elif word >> 30 == 0:
             code = word >> 17 & 31
             source = word >> 24 & 7
-            if word & 0x18c00000 or word & 0x00000f00:
-                self.fail(word, 'unimplemented ALU input, multiplier or pointer update')
+            rsrc = word >> 27 & 3
+            if word & 0x00c00000 or word & 0x00000300:
+                self.fail(word, 'unimplemented ALU input or pointer update')
+            ldm = bool(word & 0x800)
+            ldn = bool(word & 0x400)
+            if rsrc and (rsrc != 2 or code != 0 or ldm or ldn):
+                self.fail(word, 'unimplemented right-bus selection')
             zdst = word >> 1 & 7
             zt = bool(word & 1)
             zvalue = self.z(word >> 12 & 7, word) if zdst or zt else None
-            needs_left = bool(word & 1 << 29) or code not in (0, 19, 28)
+            needs_left = ldm or bool(word & 1 << 29) or code not in (0, 19, 28)
             left = self.left(source, word) if needs_left else 0
-            read_x = needs_left and source == 0
+            read_x = (needs_left and source == 0) or ldn
             read_y = needs_left and source == 2
+            right = self.read_ram(self.xram, self.x0, word) if ldn else None
             if (read_x and zdst == 6) or (read_y and zdst in (2, 3)):
                 self.fail(word, 'simultaneous read/write of the same RAM is not modeled')
-            if code not in (0, 19, 20, 28):
+            if code not in (0, 9, 19, 20, 28):
                 self.fail(word, 'unimplemented indirect ALU operation')
             value = self.alu(code, left, 0, word)
             if value is not None:
@@ -281,6 +330,13 @@ class ObservedSubset:
                     self.fail(word, 'FIFO destination')
             if word & 1 << 29:
                 self.t = left
+            if ldm:
+                self.load_multiplier('m', left)
+            if ldn:
+                self.load_multiplier('n', right)
+            elif rsrc:
+                # These NOP/store forms were measured without reading P.
+                self.n = None
             if zt:
                 self.t = zvalue
             if zdst:
@@ -306,12 +362,15 @@ class ObservedSubset:
                 self.fail(word, 'unimplemented direct calculation source')
             left = self.read_ram(self.xram if source == 0 else self.yram, address, word)
             self.a = self.alu(code, left, 0, word)
+            # OPDI multiplier-input behavior has not been measured.
+            self.n = None
         elif word == 0x63400001:
             self.t = self.legacy_status(word)
-        elif word == 0x63020000:
-            if self.d is None:
-                self.fail(word, 'uninitialized shift-control source D')
-            self.bsc = self.d & 31
+        elif word in (0x62820000, 0x63020000, 0x63820000):
+            value = {0x62820000: self.a, 0x63020000: self.d, 0x63820000: self.b}[word]
+            if value is None:
+                self.fail(word, 'uninitialized shift-control source')
+            self.bsc = value & 31
         elif word == 0x64c00001:
             if self.bsc is None:
                 self.fail(word, 'uninitialized shift-control readback')
@@ -322,9 +381,14 @@ class ObservedSubset:
             dest = word >> 1 & 7
             if word & 0x003f0000 or word & 1:
                 self.fail(word, 'extended transfer fields')
-            if source not in (10, 14):
+            if source not in (0, 10, 14):
                 self.fail(word, 'unimplemented direct transfer')
-            value = self.a if source == 10 else self.b
+            if source == 0:
+                if dest != 6 or self.x0 is None or not 0 <= self.x0 < 128:
+                    self.fail(word, 'unmeasured X0 readback fields/range')
+                value = 0xff00 | self.x0
+            else:
+                value = self.a if source == 10 else self.b
             if value is None:
                 self.fail(word, 'uninitialized direct-transfer source')
             if dest == 6:
@@ -338,8 +402,10 @@ class ObservedSubset:
         elif word >> 16 == 0x6821:
             mask = word & 255
             value = word >> 8 & 255
-            if mask & ~0xc0:
-                self.fail(word, 'unimplemented control-register bits')
+            if mask & 0x3f:
+                self.mul_control = self.mul_control & ~mask | value & mask & 0x3f
+                self.mul_control_known |= mask & 0x3f
+                self.mul_delay = 9
             if mask & 0x40:
                 self.fifo.clear()
             if mask & 0x80:
@@ -390,7 +456,10 @@ class ObservedSubset:
                 raise Unsupported('uninitialized interrupt-enable fields')
             if self.irq_enabled and self.irq_mask & ~(0x40 | self.inactive_sources):
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
+            if self.irq_enabled and self.mul_control_known:
+                raise Unsupported('multiplier-control interaction with interrupts is not modeled')
             state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
+                     self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc)
             if state in seen:

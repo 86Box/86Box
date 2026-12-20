@@ -5,13 +5,17 @@ volatile diagnostic programs were executed on the same CT3990 / CT1748-SBP,
 main DSP 4.13, CSP 1.0, using Linux PIO. Original Creative firmware and codec
 programs were not patched. No Windows driver was executed by these probes.
 
-The [reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json)
-contains 256 diagnostic programs and their physical output bytes. These are
+The [initial reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json)
+contains 256 diagnostic programs. The subsequent
+[multiplier/control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json)
+adds 430, for 686 programs and their physical output bytes. These are
 sampled observations, not complete instruction-set coverage. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
-all 2048 bytes successfully. The later groups restored successfully on their
-first attempt. ALSA and EMU8000 were reloaded after probing.
+all 2048 bytes successfully. Subsequent groups record their successful
+restoration attempt count, including a second attempt for the multiplier
+holdout group. ALSA, EMU8000 and the saved mixer state were restored after
+the later probes.
 
 ## Instruction sources and limits
 
@@ -93,7 +97,8 @@ interrupt behavior or multiple pending writes during service.
 Run the optional standard-library-only tool separately from the emulator:
 
 ```sh
-python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json
+python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json
+python tests/sound/sb_dsp_lle/test_ct1748_diagnostic_subset.py
 ```
 
 It evaluates instruction fields and compares computed output with the native
@@ -102,25 +107,27 @@ uninitialized register/flag fields and stops at unsupported instructions.
 No successful codec reply is synthesized by matching a program ID or checksum.
 
 This is an **untimed, 16-bit-visible diagnostic evaluator**, not the production
-ST18932 core. Multiplication, full accumulator feedback/precision, complex and
+ST18932 core. Full accumulator feedback/precision, complex and
 double-precision modes, circular/external memories, loop control, precise FIFO
 and interrupt timing, ADC/DAC and DMA remain outside its scope. It is not connected to the
 86Box runtime, whose unsupported CSP execution path still reports failure.
 
 Original mu-law/A-law packets stop at word address 00Bh, instruction 63900000h;
-the original IMA initializer stops at 008h, instruction 6821D9FFh. Mu-law/A-law
-can write AAh before this unsupported transfer is reached. That early write,
+the original IMA initializer now reaches 0FFh, instruction 68830000h, after
+its table stores. This is still an unsupported execution, not a successful
+initializer or codec. These packets can write AAh before stopping. That early write,
 and the original MCU's zero completion status by itself, must not be taken as
 evidence that a codec executed successfully.
 
 ## Shift control and intermediate precision
 
-The measured word 63020000h loads the low five bits of the visible D value
-into a shift control. Word 64C00001h returns `FFE0h | control` through T.
-Tests include values 0, 1, 2, 4, 31, 32, 1234h and FFFFh. Changing source
-bits to form 62920000h or 63920000h did not transfer the corresponding A/B
-values in the distinguishing probe; those forms are not generalized by the
-evaluator. The family documentation calls the five-bit shift control BSC.
+The measured words 62820000h, 63020000h and 63820000h load the low five
+bits of the visible A, D and B values into a shift control. Word 64C00001h
+returns `FFE0h | control` through T. Tests include D values 0, 1, 2, 4,
+31, 32, 1234h and FFFFh, plus distinguishable A=3, D=5 and B=9.
+The earlier 62920000h/63920000h source comparison also changed bit 20:
+it did not establish an inability to transfer A/B. Those extra-bit forms
+remain unsupported. The family documentation calls the five-bit control BSC.
 
 For the sampled real-mode operations, ADDS and SUBS use the following
 intermediate calculation, where the visible L/R operands are signed 16-bit:
@@ -151,9 +158,9 @@ In the 6821xxxxh family, the immediate low byte selects control fields.
 Mask bit 6 clears the FIFO for both 68214040h and 68210040h, regardless of
 the corresponding value bit. Mask bit 7 updates SAT from value bit 7;
 68210080h clears it and 68218080h sets it. A zero mask leaves the queued
-values intact. Full original D1FFh/D9FFh forms also affect other observed
-control fields; their complete meanings are not established and remain
-unsupported. Unsupported fields are rejected before changing state.
+values intact. The foreground multiplier observations below extend support
+for D1FFh/D9FFh controls; they do not establish all control-field meanings
+or their interaction with interrupts.
 
 The optional evaluator supports these narrow controls and separated FIFO
 value transfers. It conservatively requires eight intervening instructions
@@ -162,3 +169,63 @@ claim about hardware latency**. It rejects overflow and underflow. Native
 underflow after clearing returned stale data in these probes, which is not
 converted into a constant successful result. The fixture lists observations
 excluded for unsupported control fields, uninitialized state or underflow.
+
+## Foreground multiplier and control observations
+
+For the sampled real-mode multiplier results, numeric control bits 4 and 3
+select signed interpretation of M and N respectively. Bit 1 adds a 4000h
+bias before normalization. When both operands are signed, the result is
+then doubled and the positive overflow case clipped:
+
+```
+m = sign16(M) if bit4 else M
+n = sign16(N) if bit3 else N
+p = m * n + (0x4000 if bit1 else 0)
+if bit4 and bit3:
+    p = min(p * 2, 0x7fffffff)
+p &= 0xffffffff
+visible = p >> 16
+```
+
+This describes the tested foreground subset with bits 0/2/5 at 1/0/0,
+not a complete register specification. The calculation reproduces visible
+outputs and sampled flags; unexposed product low bits are not independently
+validated. The evaluator records masked control
+writes, rejects unmeasured combinations on product use, and rejects interrupt
+execution after configuring these wider control fields. Complex mode and
+shifted/accumulating product operations remain unsupported.
+
+With M=N=4000h, D1FFh gives 1000h and D9FFh gives 2000h. The rounding
+threshold with M=1 is N=C000h in D3h mode and N=4000h in DBh mode;
+the immediately preceding tested values remain zero. The 8000h*8000h
+signed-format overflow gives 7FFFh with SAT explicitly cleared or set.
+CCR tests distinguish a zero visible result with a nonzero product from
+an actually zero product, including the rounding bias on a zero product.
+The 32 holdout diagnostics were predicted before running them on the
+card; all predictions matched. The fixture records its prediction hash.
+
+The measured OPIM immediate-transfer form updates N from its immediate value
+even without an OPIN LDN field.
+For example, after loading M=N=4000h in signed format, a later immediate
+2000h changes the stable product output from 2000h to 1000h. The native
+probes also isolate M-only, N-only and combined OPIN loads. Short-delay
+observations are retained outside the evaluated subset: changing the
+rounding control takes effect with two intervening NOPs in the measured
+sequence. The evaluator conservatively requires eight intervening
+instructions after an input/control load before reading P. This is an
+observation boundary, not a claimed processor latency. OPDI invalidates
+the tracked N value because its multiplier-input behavior is unmeasured.
+Other OPIM ALU forms likewise invalidate N after calculating their result;
+the N-update side effect has only been isolated for immediate transfer.
+
+## Initializer stores and unresolved transfer
+
+NOP/store diagnostics with R selected from X0 or Y0 preserve the same A/D
+store value and increment X0. A sampled SVR X0-to-X-RAM transfer returns
+FF00h | X0 at pointer values 00h, 01h, 02h, 36h, 3Fh and 7Fh. No wider
+pointer range, circular mode or boundary behavior is inferred.
+
+Repeated identical external-condition diagnostics returned different
+combinations (60h, 2Ch and 28h) both with and without 63900000h.
+An initial apparent difference therefore did not establish its function.
+That instruction remains unsupported; it is not implemented as a NOP.
