@@ -9,6 +9,10 @@
  *          AC'97 softmodem backend integrating in-tree v90modem with
  *          regional PSTN line tones, SpanDSP DTMF decoding, polyphase
  *          rate conversion, and the shared PPP/SLIP/CSLIP/RAS/TCP data layer.
+ *
+ * Authors: RichardG, <richardg867@gmail.com>
+ *
+ *          Copyright 2026 RichardG.
  */
 #include <ctype.h>
 #include <math.h>

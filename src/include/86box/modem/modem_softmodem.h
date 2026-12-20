@@ -8,6 +8,10 @@
  *
  *          AC'97 softmodem backend (DTMF decoding, regional line tones,
  *          in-tree v90modem DSP, and shared serial-modem data layer).
+ *
+ * Authors: RichardG, <richardg867@gmail.com>
+ *
+ *          Copyright 2026 RichardG.
  */
 #ifndef EMU_MODEM_SOFTMODEM_H
 #define EMU_MODEM_SOFTMODEM_H
