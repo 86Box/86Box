@@ -136,6 +136,7 @@ enum {
     HDD_OP_WRITE = 3
 };
 
+#define HDD_OVERHEAD_TIME 50.0
 #define HDD_MAX_ZONES     16
 #define HDD_MAX_CACHE_SEG 16
 
@@ -340,6 +341,7 @@ typedef struct hdd_image_info_t {
 
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
+extern int      hdd_image_load_with_preset(int id);
 extern int      hdd_image_seek(uint8_t id, uint32_t sector);
 extern int      hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
 extern int      hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
@@ -407,6 +409,7 @@ extern int image_is_pc98_native(const char *s);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);
+extern double      hdd_timing(int id, uint32_t lba, unsigned sectors, uint8_t operation, uint8_t continuous);
 extern double      hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_t continuous, double max_seek_time);
 int                hdd_preset_get_num(void);
 const char        *hdd_preset_getname(int preset);
