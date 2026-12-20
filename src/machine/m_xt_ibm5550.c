@@ -2467,8 +2467,9 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
 }
 
 /*
-I/O 61h R
-xxxx xx1x: Beep input?
+I/O 60h R Data    (Mirror: 64h, also 60-67h mirrored in 68-6Fh, 70-77h, 78-7Fh)
+I/O 61h R Control (Mirror: 65h)
+xxxx xx1x: Beep input
 xxxx x1xx: KB -CLK?
 xxxx 1xxx: KB -DATA?
 */
@@ -2520,6 +2521,9 @@ kbd_read(uint16_t port, void *priv)
                 ret |= 0x02;
 
             break;
+        case 0x66: /* Bit 0: -Key Lock on the front panel */
+            ret = 0xff;
+        break;
         default:
             break;
     }
@@ -2547,7 +2551,7 @@ kbd_init(const device_t *info)
 
     kbd = (epochkbd_t *) calloc(1, sizeof(epochkbd_t));
 
-    io_sethandler(0x0060, 4,
+    io_sethandler(0x0060, 8,
                   kbd_read, NULL, NULL, kbd_write, NULL, NULL, kbd);
     keyboard_send = kbd_adddata_ex;
     kbd_reset(kbd);
