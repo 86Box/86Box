@@ -319,6 +319,35 @@ class Mpiix(MachineCase):
         self.assertEqual(self.r(0x4F), 0xFB)
         self.w(0x4F, old)
 
+    def test_07b_lower_bios_decode_follows_biose(self):
+        # BIOSE (4Eh) bits 5:4 claim 0E0000h-0E3FFFh and bit 6 claims
+        # 0E4000h-0EFFFFh [D 3.2.10]; a cycle nothing claims reads as FFh. The
+        # BIOS enables them for its POST code and clears them again at the end
+        # of POST, after which the E segment reads FFh [M]. At reset the flash
+        # window shows page 00, whose E segment holds the NM2093 VBIOS.
+        def e(addr):
+            return bytes.fromhex(self.m.req("memr %d 4" % addr)["data"])
+
+        old = self.r(0x4E)
+        try:
+            self.w(0x4E, 0x08)
+            self.assertEqual(e(0xE0000), b"\xff" * 4)
+            self.assertEqual(e(0xE4000), b"\xff" * 4)
+            self.w(0x4E, 0x78)
+            self.assertNotEqual(e(0xE0000), b"\xff" * 4)
+            self.assertNotEqual(e(0xE4000), b"\xff" * 4)
+            self.w(0x4E, 0x40)   # bit 6 alone: E4000 only
+            self.assertEqual(e(0xE0000), b"\xff" * 4)
+            self.assertNotEqual(e(0xE4000), b"\xff" * 4)
+            self.w(0x4E, 0x20)   # bit 5 without bit 4: no chip select
+            self.assertEqual(e(0xE0000), b"\xff" * 4)
+            self.w(0x4E, 0x38)
+            self.assertNotEqual(e(0xE0000), b"\xff" * 4)
+            self.assertEqual(e(0xE4000), b"\xff" * 4)
+            self.assertNotEqual(e(0xF0000), b"\xff" * 4)   # the top 64K stays selected
+        finally:
+            self.w(0x4E, old)
+
     def test_08_status_registers_are_write_zero_to_clear(self):
         # SYSSMIS (C6h) and GSMIS (C8h) are W0C [D]: with nothing pending,
         # writing 1s cannot set a bit.
