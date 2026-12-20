@@ -876,7 +876,11 @@ VMManagerSystem::setupVars()
 
             auto cdrom_speed_key = QString("cdrom_%1_speed").arg(device_number);
             auto cdrom_speed     = QString(floppy_cdrom_config[cdrom_speed_key]);
-            if (cdrom_speed.isEmpty())
+            if (cdrom_bus == "MITSUMI") {
+                if (cdrom_type < 0 || cdrom_drive_types[cdrom_type].bus_type != BUS_TYPE_MITSUMI)
+                    cdrom_type = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+                cdrom_speed = QString::number(cdrom_get_speed(cdrom_type));
+            } else if (cdrom_speed.isEmpty())
                 cdrom_speed = "8";
 
             if ((cdrom_bus != "NONE") && (cdrom_type != -1)) {

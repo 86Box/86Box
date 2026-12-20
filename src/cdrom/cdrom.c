@@ -4388,15 +4388,11 @@ cdrom_hard_reset(void)
             }
         }
         if (!mitsumi_bus_found) {
-            bool mitsumi_bus_enabled = false;
-            for (uint8_t i = 0; i < CDROM_NUM; i++) {
-                if (!cdrom[i].bus_type) {
-                    mitsumi_bus_enabled = true;
-                    cdrom[i].bus_type = CDROM_BUS_MITSUMI;
-                    break;
-                }
-            }
-            if (!mitsumi_bus_enabled) {
+            uint8_t slot = 0;
+            while ((slot < CDROM_NUM) && cdrom[slot].bus_type)
+                slot++;
+            if (slot == CDROM_NUM) {
+                slot = 0;
                 cdrom[0].priv        = NULL;
                 cdrom[0].ops         = NULL;
                 cdrom[0].local       = NULL;
@@ -4404,11 +4400,11 @@ cdrom_hard_reset(void)
                 cdrom[0].close       = NULL;
                 cdrom[0].get_volume  = NULL;
                 cdrom[0].get_channel = NULL;
-                cdrom[0].bus_type    = CDROM_BUS_MITSUMI;
                 cdrom[0].res         = 0;
-                cdrom[0].speed       = 2;
-                cdrom[0].type        = 0;
             }
+            cdrom[slot].bus_type = CDROM_BUS_MITSUMI;
+            cdrom[slot].type     = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+            cdrom[slot].speed    = cdrom_get_speed(cdrom[slot].type);
         }
     }
 #endif

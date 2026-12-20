@@ -131,8 +131,12 @@ enum {
     CDROM_BUS_SONY     = 15
 };
 
+/* Legacy Mitsumi configurations have no model and report D10. */
+#define CDROM_MITSUMI_DEFAULT "mitsumi_fx001d"
+
 #define BUS_TYPE_PHILIPS            CDROM_BUS_PHILIPS
 #define BUS_TYPE_HITACHI            CDROM_BUS_HITACHI
+#define BUS_TYPE_MITSUMI            CDROM_BUS_MITSUMI
 #define BUS_TYPE_MKE                CDROM_BUS_MKE
 #define BUS_TYPE_IDE                CDROM_BUS_ATAPI
 #define BUS_TYPE_SCSI               CDROM_BUS_SCSI
