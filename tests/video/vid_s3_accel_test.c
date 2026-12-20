@@ -165,8 +165,38 @@ void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_sta
 static int dac_writes;  /* Writes that reach the DAC (3C6h-3C9h) */
 static int attr_writes; /* Writes that reach the attribute controller (3C0h-3C1h) */
 void svga_out(uint16_t addr, uint8_t val, void *priv) {
+    svga_t *svga = priv;
     dac_writes  += (addr >= 0x3c6) && (addr <= 0x3c9);
     attr_writes += (addr == 0x3c0) || (addr == 0x3c1);
+    /* The GDC index/data registers and GR06's window remap, as the real
+       svga_out() does them (vid_svga.c): the CR53 MMIO window test exercises
+       that remap, which is what re-enables the VGA window behind the MMIO
+       window. */
+    if (addr == 0x3ce)
+        svga->gdcaddr = val;
+    else if (addr == 0x3cf) {
+        if (((svga->gdcaddr & 15) == 6) && ((svga->gdcreg[6] ^ val) & 0x0c)) {
+            switch (val & 0xc) {
+                case 0x0:
+                    mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x20000);
+                    svga->banked_mask = 0xffff;
+                    break;
+                case 0x4:
+                    mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
+                    svga->banked_mask = 0xffff;
+                    break;
+                case 0x8:
+                    mem_mapping_set_addr(&svga->mapping, 0xb0000, 0x08000);
+                    svga->banked_mask = 0x7fff;
+                    break;
+                case 0xc:
+                    mem_mapping_set_addr(&svga->mapping, 0xb8000, 0x08000);
+                    svga->banked_mask = 0x7fff;
+                    break;
+            }
+        }
+        svga->gdcreg[svga->gdcaddr & 15] = val;
+    }
 }
 void svga_recalctimings(svga_t *svga) { }
 void svga_vert_int_crtc_write(svga_t *svga) { }
@@ -928,6 +958,135 @@ test_palette_lock(void)
     }
     crtc_w(0x33, 0x00);
     svga->attrff = 0;
+}
+
+/* A GR06 write must not bring the VGA window back over a region the MMIO
+   window or linear addressing has taken, but it also must not kill a VGA
+   window that does not overlap the taken region. The shared svga_out()
+   remaps svga->mapping on GR06 bits 3-2, so s3_out() re-runs
+   s3_updatemapping() after the write, and s3_updatemapping() turns the
+   VGA window off only when it overlaps the taken region: MMIO at
+   A0000h-AFFFFh (Trio32/64 book 13.3.1, Vision964 CR53 bit 4), MMIO at
+   B8000h-BFFFFh on the Trio64V+/V2 with CR53 bit 5 (which leaves
+   A0000h-B7FFFh free for VGA memory, Trio64V+ 15.3.1 and CR53 bit 5), and
+   linear addressing, which takes only A0000h-AFFFFh (Trio32/64 CR58 bit
+   4). With neither enabled, GR06 maps the VGA window as usual. */
+static void
+test_gr06_mmio_window(void)
+{
+    svga_t *svga = &s3.svga;
+
+    /* card_setup() leaves CR53 = 10h and GR06 = 00h: the MMIO window is at
+       A0000h and the 128K VGA window overlaps it, so the VGA window is off.
+       A mode 3 set writes GR06 = 04h (then 0Eh) for the font load. */
+    check(!svga->mapping.enable && s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: setup leaves the MMIO window at A0000h");
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x04, &s3);
+    /* GR06 = 04h: 64K at A0000h still overlaps the MMIO window, so the VGA
+       window stays off. */
+    check(!svga->mapping.enable, "CR53 = 10h: GR06 = 04h re-enables the VGA window at %05Xh",
+          svga->mapping.base);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: GR06 = 04h moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+    check(svga->gdcreg[6] == 0x04, "CR53 = 10h: GR06 reads back %02Xh", svga->gdcreg[6]);
+    /* GR06 = 0Eh: 32K at B8000h does not overlap the MMIO window at
+       A0000h-AFFFFh, so the VGA window comes back at B8000h. */
+    s3_out(0x3cf, 0x0e, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xb8000) && (svga->mapping.size == 0x8000),
+          "CR53 = 10h: GR06 = 0Eh gives VGA window %05Xh/%05Xh, not B8000h/8000h",
+          svga->mapping.base, svga->mapping.size);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: GR06 = 0Eh moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+
+    /* Trio64V+/V2, CR53 bit 5: the MMIO window moves to B8000h-BFFFFh and
+       A0000h-B7FFFh is left free for VGA memory, so GR06 = 04h (64K at
+       A0000h) must map VGA. GR06 is 0Eh here, so 04h changes its bits 3-2
+       and exercises the remap. */
+    if (s3.chip >= S3_TRIO64V) {
+        crtc_w(0x53, 0x30);
+        s3_out(0x3ce, 6, &s3);
+        s3_out(0x3cf, 0x04, &s3);
+        check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+              "CR53 = 30h: GR06 = 04h gives VGA window %05Xh/%05Xh, not A0000h/10000h",
+              svga->mapping.base, svga->mapping.size);
+        check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xb8000),
+              "CR53 = 30h: GR06 = 04h moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+    }
+
+    /* CR58 bit 4 (linear addressing) takes only A0000h-AFFFFh, so GR06 =
+       0Eh (32K at B8000h) stays mapped. A 2MB linear window at 400000h
+       keeps the 64K-at-A0000h banking exception from applying; the base
+       stays below 1000000h so the 24-bit mask the 86C928/801/805 apply
+       to the linear base does not clear it. On the Trio64V+/V2 GR06 is
+       04h here, so the 0Eh write moves the window; on the other chips it
+       is already 0Eh and the CR58 write above ran the recalc with the
+       B8000h window. */
+    crtc_w(0x53, 0x00);
+    crtc_w(0x59, 0x00);
+    crtc_w(0x5a, 0x40);
+    crtc_w(0x58, 0x12);
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x0e, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xb8000) && (svga->mapping.size == 0x8000),
+          "CR58 = 12h: GR06 = 0Eh gives VGA window %05Xh/%05Xh, not B8000h/8000h",
+          svga->mapping.base, svga->mapping.size);
+    check(s3.linear_mapping.enable && (s3.linear_mapping.base == 0x400000),
+          "CR58 = 12h: linear window is at %05Xh, not 400000h", s3.linear_mapping.base);
+    crtc_w(0x58, 0x00);
+
+    /* MMIO and linear both off: GR06 maps the VGA window as usual. GR06 is
+       0Eh here, so 00h changes its bits 3-2 on every chip. */
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x00, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x20000) && !s3.mmio_mapping.enable,
+          "CR53 = 00h: GR06 = 00h gives VGA window %05Xh/%05Xh, MMIO %d",
+          svga->mapping.base, svga->mapping.size, s3.mmio_mapping.enable);
+}
+
+/* Linear addressing with a 64K window at A0000h leaves A0000h-AFFFFh to
+   the banked VGA window (Trio32/64 CR58 bit 4), so s3_updatemapping() maps
+   the VGA window there whatever GR06 selects. MMIO turned on through
+   4AE8h bit 5 instead of CR53 bit 4 ("ORed with bit 4 of CR53 and is
+   equivalent to it", Trio32/64 4AE8h bit 5) must still take that window
+   away: the overlap test has to use the A0000h window, not the B8000h one
+   GR06 selects. On the Trio64V+/V2, CR53 bit 5 puts the MMIO window at
+   B8000h instead, so the banked window at A0000h stays. */
+static void
+test_banked_linear_mmio_window(void)
+{
+    svga_t *svga = &s3.svga;
+
+    crtc_w(0x53, 0x00);
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x0e, &s3); /* 32K at B8000h */
+    crtc_w(0x59, 0x00);
+    crtc_w(0x5a, 0x0a); /* Linear base A0000h */
+    crtc_w(0x58, 0x10); /* Linear addressing, 64K window */
+    check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+          "64K linear window at A0000h: VGA window %05Xh/%05Xh, not A0000h/10000h",
+          svga->mapping.base, svga->mapping.size);
+
+    s3_accel_out(0x4ae8, 0x21, &s3); /* 4AE8h bit 5: MMIO */
+    check(!svga->mapping.enable, "4AE8h bit 5: the VGA window stays at %05Xh over the MMIO window",
+          svga->mapping.base);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "4AE8h bit 5: MMIO window %d at %05Xh, not at A0000h", s3.mmio_mapping.enable, s3.mmio_mapping.base);
+
+    if (s3.chip >= S3_TRIO64V) {
+        crtc_w(0x53, 0x20); /* MMIO window at B8000h */
+        check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+              "4AE8h bit 5, CR53 = 20h: VGA window %d at %05Xh/%05Xh, not A0000h/10000h",
+              svga->mapping.enable, svga->mapping.base, svga->mapping.size);
+        check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xb8000),
+              "4AE8h bit 5, CR53 = 20h: MMIO window %d at %05Xh, not at B8000h",
+              s3.mmio_mapping.enable, s3.mmio_mapping.base);
+        crtc_w(0x53, 0x00);
+    }
+
+    s3_accel_out(0x4ae8, 0x01, &s3);
+    crtc_w(0x58, 0x00);
+    crtc_w(0x5a, 0x00);
 }
 
 /* CUR_X and CUR_Y (86E8h, 82E8h) are read/write: 86C928 p. 10-5, Vision864 p. 18-4,
@@ -3703,6 +3862,8 @@ main(int argc, char **argv)
     test_pc98_melco_wsn_v();
 
     run("dac_lock", test_dac_lock, C_ALL);
+    run("gr06_mmio_window", test_gr06_mmio_window, C_MMIO);
+    run("banked_linear_mmio_window", test_banked_linear_mmio_window, C_MMIO);
     run("decode_46e8", test_decode_46e8, C_SETUP_DECODE);
     run("decode_3c3_relocated", test_decode_3c3_relocated, C_SETUP_DECODE);
     run("decode_vse_3c3", test_decode_vse_3c3, C_VSE_DECODE);
