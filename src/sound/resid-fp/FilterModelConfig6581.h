@@ -83,16 +83,11 @@ private:
     double vcr_n_Ids_term[1 << 16];
     //@}
 
-    double vcr_mult;
-    CapsType m_capsType;
-
     // Voice DC offset LUT
     double voiceDC[256];
 
 private:
     double getDacZero(double adjustment) const { return dac_zero + 2. * adjustment - 1.; }
-
-    void updateParams();
 
     FilterModelConfig6581();
     ~FilterModelConfig6581() = default;
@@ -110,9 +105,12 @@ protected:
 public:
     static FilterModelConfig6581* getInstance();
 
-    void setFilterRange(double adjustment);
+    int32_t getNormalizedVoice(float value, uint8_t env) const
+    {
+        return static_cast<int32_t>(getNormalizedValue(value * voice_voltage_range + voiceDC[env]));
+    }
 
-    void setCaps(CapsType type);
+    static double capacitance(CapsType type);
 
     /**
      * Construct an 11 bit cutoff frequency DAC output voltage table.
@@ -127,10 +125,12 @@ public:
     inline double getWL_snake() const { return WL_snake; }
 
     inline uint16_t getVcr_nVg(int i) const { return vcr_nVg[i]; }
-    inline uint16_t getVcr_n_Ids_term(int i) const
+    inline uint16_t getVcr_n_Ids_term(int i, double scale) const
     {
-        return to_uint16(vcr_n_Ids_term[i] * vcr_mult);
+        const double current = vcr_n_Ids_term[i] * scale;
+        return to_uint16(current < UINT16_MAX ? current : UINT16_MAX);
     }
+    const double* getSpiceEkvTable() const { return vcr_n_Ids_term; }
     // only used if SLOPE_FACTOR is defined
     static inline constexpr double getUt() { return Ut; }
     inline double getN16() const { return N16; }

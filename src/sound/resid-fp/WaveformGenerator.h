@@ -282,6 +282,7 @@ public:
      * @return the waveform generator digital output
      */
     uint32_t output();
+    uint32_t lastOutput() const { return waveform_output; }
 
     /**
      * Read OSC3 value.

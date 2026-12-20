@@ -74,7 +74,7 @@ protected:
     const double Vdd;           ///< Positive supply voltage
     const double Vth;           ///< Threshold voltage
     const double Vddt;          ///< Vdd - Vth
-    double uCox;                ///< Transconductance coefficient: u*Cox
+    const double uCox;          ///< Transconductance coefficient: u*Cox
     //@}
 
     // Derived stuff
@@ -263,10 +263,17 @@ public:
     }
 
     template<int N>
-    inline uint16_t getNormalizedCurrentFactor(double wl) const
+    inline uint16_t getNormalizedCurrentFactor(double wl, double scale = 1.0) const
     {
-        return to_uint16((1 << N) * currFactorCoeff * wl);
+        return to_uint16((1 << N) * (currFactorCoeff * scale) * wl);
     }
+
+    double getMobility() const { return uCox; }
+    double getCapacitance() const { return C; }
+    double getVoltageMinimum() const { return vmin; }
+    double getVoltageScale() const { return N16; }
+    double getVoltagePosition(double value) const { return N16 * (value - vmin); }
+    const uint16_t* getOpampRevTable() const { return opamp_rev; }
 
     inline uint16_t getNVmin() const
     {

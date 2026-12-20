@@ -39,37 +39,51 @@ Filter8580::~Filter8580() = default;
 
 void Filter8580::updateCenterFrequency()
 {
-    double wl;
-    double dacWL = DAC_WL0;
-    if (getFC())
-    {
-        wl = 0.;
-        for (unsigned int i = 0; i < 11; i++)
-        {
-            if (getFC() & (1 << i))
-            {
-                wl += dacWL;
-            }
-            dacWL *= 2.;
-        }
-    }
-    else
-    {
-        wl = dacWL/2.;
-    }
+    const double wl = DAC_WL0 * (getFC() ? getFC() : 0.5);
 
+    spice.setCutoff8580(selectedProfile == FilterProfile::Default ? wl : measuredWidth[getFC()]);
     hpIntegrator.setFc(wl);
     bpIntegrator.setFc(wl);
 }
 
 void Filter8580::setFilterCurve(double curvePosition)
 {
+    curve = curvePosition;
     // Adjust cp
     // 1.2 <= cp <= 1.8
-    cp = 1.8 - curvePosition * 3./5.;
+    const double cp = 1.8 - curvePosition * 3./5.;
 
+    const auto& config = *FilterModelConfig8580::getInstance();
+    const double spiceCp = selectedProfile == FilterProfile::Default ? cp : 1.5;
+    spice.setGate8580(config.getVoltagePosition(config.getVref() * spiceCp - config.getVth()));
     hpIntegrator.setV(cp);
     bpIntegrator.setV(cp);
+}
+
+bool Filter8580::setFilterProfile(FilterProfile profile)
+{
+    const auto* calibration = profile8580(profile);
+    if (!calibration && profile != FilterProfile::Default)
+        return false;
+    if (profile == selectedProfile)
+        return true;
+    if (calibration)
+    {
+        measuredWidth[0] = DAC_WL0 * 0.5;
+        for (unsigned fc = 1; fc < 2048; ++fc)
+        {
+            const unsigned i = fc / 128;
+            const unsigned span = i == 15 ? 127 : 128;
+            const double fraction = static_cast<double>(fc % 128) / span;
+            const double a = calibration->width[i];
+            const double b = calibration->width[i + 1];
+            measuredWidth[fc] = DAC_WL0 * (a + fraction * (b - a)) / 16.0;
+        }
+    }
+    selectedProfile = profile;
+    setFilterCurve(curve);
+    updateCenterFrequency();
+    return true;
 }
 
 } // namespace reSIDfp

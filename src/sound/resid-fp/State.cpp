@@ -23,7 +23,6 @@
 #include "sid.h"
 #include "Filter6581.h"
 #include "Filter8580.h"
-#include "Filter8580.h"
 #include "resample/ZeroOrderResampler.h"
 #include "resample/PassThrough.h"
 
@@ -31,14 +30,28 @@
 
 namespace reSIDfp
 {
+constexpr uint32_t analogStateVersion = 0x534c0001;
+constexpr uint32_t circuitStateVersion = 0x534c4301;
+// Preserve the circuit block layout for states saved before the first sample.
+constexpr uint32_t pendingBias = 0x80000000u;
+constexpr uint32_t filterProfilesMarker = 0x46500000;
+
+static uint32_t filterProfileState(const SID& sid)
+{
+    const auto old = static_cast<uint32_t>(sid.getFilterProfile(MOS6581));
+    const auto recent = static_cast<uint32_t>(sid.getFilterProfile(CSG8580));
+    return old || recent ? filterProfilesMarker | (old << 8) | recent : 0;
+}
 
 int State::saveState(SID &s, char* buffer, int size)
 {
-    State state;
+    if (!buffer || size < State::size(s))
+        return 0;
+    State state{};
 
     for (int i = 0; i < 3; i++)
     {
-        WaveformGenerator* const wave = s.voice[i].wave();
+        WaveformGenerator const* wave = s.voice[i].wave();
         state.pw[i] = wave->pw;
         state.shift_register[i] = wave->shift_register;
         state.shift_latch[i] = wave->shift_latch;
@@ -64,7 +77,7 @@ int State::saveState(SID &s, char* buffer, int size)
         state.strongPS[i] = wave->strongPS;
         state.msb_pulldown[i] = wave->msb_pulldown;
 
-        EnvelopeGenerator* const envelope = s.voice[i].envelope();
+        EnvelopeGenerator const* envelope = s.voice[i].envelope();
         state.lfsr[i] = envelope->lfsr;
         state.rate[i] = envelope->rate;
         state.exponential_counter[i] = envelope->exponential_counter;
@@ -98,7 +111,7 @@ int State::saveState(SID &s, char* buffer, int size)
 
     for (int i = 0; i < 2; i++)
     {
-        Filter* f = (i == 0) ? static_cast<Filter*>(s.filter6581) : static_cast<Filter*>(s.filter8580);
+        Filter const* f = (i == 0) ? static_cast<Filter*>(s.filter6581) : static_cast<Filter*>(s.filter8580);
         state.Vhp[i] = f->Vhp;
         state.Vbp[i] = f->Vbp;
         state.Vlp[i] = f->Vlp;
@@ -147,23 +160,23 @@ int State::saveState(SID &s, char* buffer, int size)
     switch (s.p->method)
     {
     case DECIMATE: {
-        ZeroOrderResampler *zor = static_cast<ZeroOrderResampler*>(s.resampler.get());
+        ZeroOrderResampler const* zor = static_cast<ZeroOrderResampler*>(s.resampler.get());
         state.zor_cachedSample = zor->cachedSample;
         state.zor_sampleOffset = zor->sampleOffset;
         state.zor_outputValue = zor->outputValue;
         } break;
     case RESAMPLE: {
-        TwoPassSincResampler *tp = static_cast<TwoPassSincResampler*>(s.resampler.get());
+        TwoPassSincResampler const* tp = static_cast<TwoPassSincResampler*>(s.resampler.get());
         for (int i=0; i<2; i++)
         {
-            SincResampler *sr = (i == 0) ? tp->s1.get(): tp->s2.get();
+            SincResampler const* sr = (i == 0) ? tp->s1.get(): tp->s2.get();
             state.tp_sampleIndex[i] = sr->sampleIndex;
             state.tp_sampleOffset[i] = sr->sampleOffset;
             state.tp_outputValue[i] = sr->outputValue;
         }
         } break;
     case NONE: {
-        PassThrough *pt = static_cast<PassThrough*>(s.resampler.get());
+        PassThrough const* pt = static_cast<PassThrough*>(s.resampler.get());
         state.pt_outputValue = pt->outputValue;
         } break;
     }
@@ -178,7 +191,7 @@ int State::saveState(SID &s, char* buffer, int size)
         TwoPassSincResampler *tp = static_cast<TwoPassSincResampler*>(s.resampler.get());
         for (int i=0; i<2; i++)
         {
-            SincResampler *sr = (i == 0) ? tp->s1.get(): tp->s2.get();
+            SincResampler const* sr = (i == 0) ? tp->s1.get(): tp->s2.get();
             int spl = sizeof(sr->sample);
             if (size < cnt+spl)
                 return 0;
@@ -187,6 +200,39 @@ int State::saveState(SID &s, char* buffer, int size)
         }
     }
 
+    AnalogState extension{};
+    extension.version = analogStateVersion;
+    extension.mode = s.analogMode;
+    extension.config = s.analogConfig;
+    extension.profile = s.analogProfile;
+    extension.circuits[0] = s.filter6581->spice.state;
+    extension.circuits[1] = s.filter8580->spice.state;
+    extension.cutoff[0] = s.filter6581->fc;
+    extension.cutoff[1] = s.filter8580->fc;
+    extension.lowpass = s.externalFilter.spiceLP;
+    extension.dc = s.externalFilter.spiceDC;
+    extension.noiseSeed = s.m_noise.m_wnoise;
+    extension.noiseMask = s.m_noise.m_mask;
+    extension.noiseHighpass = s.m_noise.m_hpnoise;
+    extension.noiseMiddle = s.m_noise.m_middle;
+    std::memcpy(buffer + cnt, &extension, sizeof(extension));
+    cnt += sizeof(extension);
+    const uint32_t profiles = filterProfileState(s);
+    if (profiles)
+    {
+        std::memcpy(buffer + cnt, &profiles, sizeof(profiles));
+        cnt += sizeof(profiles);
+    }
+    if (s.analogMode == AnalogMode::SpiceLite || s.getOutputBoard() != OutputBoard::Auto)
+    {
+        CircuitState circuits{};
+        circuits.version = circuitStateVersion | (s.externalFilter.prime ? pendingBias : 0u);
+        circuits.board = s.getOutputBoard();
+        circuits.dynamics[0] = s.filter6581->spice.dynamics;
+        circuits.dynamics[1] = s.filter8580->spice.dynamics;
+        std::memcpy(buffer + cnt, &circuits, sizeof(circuits));
+        cnt += sizeof(circuits);
+    }
     return cnt;
 }
 
@@ -194,10 +240,43 @@ int State::saveState(SID &s, char* buffer, int size)
 void State::restoreState(SID &s, char* buffer, int size)
 {
     int cnt = sizeof(reSIDfp::State);
-    if (size < cnt)
+    if (!buffer || size < cnt)
         return;
     State state;
     std::memcpy(&state, buffer, cnt);
+    if ((state.model != MOS6581 && state.model != CSG8580) ||
+        (state.cws != AVERAGE && state.cws != WEAK && state.cws != STRONG))
+        return;
+    const int historySize = state.method == RESAMPLE ? sizeof(SincResampler::sample) * 2 : 0;
+    if (size < cnt + historySize)
+        return;
+    AnalogState extension{};
+    if (size >= cnt + historySize + static_cast<int>(sizeof(extension)))
+        std::memcpy(&extension, buffer + cnt + historySize, sizeof(extension));
+    const bool extended = extension.version == analogStateVersion;
+    const int profilesOffset = cnt + historySize + sizeof(extension);
+    uint32_t filterProfiles = 0;
+    if (extended && size >= profilesOffset + static_cast<int>(sizeof(filterProfiles)))
+        std::memcpy(&filterProfiles, buffer + profilesOffset, sizeof(filterProfiles));
+    if ((filterProfiles & 0xffff0000) != filterProfilesMarker)
+        filterProfiles = 0;
+    const int circuitOffset = profilesOffset + (filterProfiles ? sizeof(filterProfiles) : 0);
+    CircuitState circuits{};
+    if (extended && size >= circuitOffset + static_cast<int>(sizeof(circuits)))
+        std::memcpy(&circuits, buffer + circuitOffset, sizeof(circuits));
+    const bool dynamicState = (circuits.version & ~pendingBias) == circuitStateVersion;
+    try
+    {
+        s.setSamplingParameters(state.clockFrequency, state.method, state.samplingFrequency);
+    }
+    catch (const SIDError&)
+    {
+        return;
+    }
+    s.setAnalogMode(extended ? extension.mode : AnalogMode::Classic);
+    s.setAnalogConfig(extended ? extension.config : AnalogConfig{});
+    s.analogProfile = extended ? extension.profile : AnalogProfile::nominal();
+    s.filter8580->setAnalogCapacitors(s.analogProfile.select(CSG8580, CAPS470));
 
     s.dacLeakage = state.dacLeakage;
     s.busValue = state.bus_value;
@@ -208,6 +287,8 @@ void State::restoreState(SID &s, char* buffer, int size)
     s.paddleY = state.paddle_y;
     s.model = state.model;
     s.setChipModel(s.model);
+    if (!s.setOutputBoard(dynamicState ? circuits.board : OutputBoard::Auto))
+        s.setOutputBoard(OutputBoard::Auto);
     s.cws = state.cws;
     s.setCombinedWaveforms(s.cws);
 
@@ -218,7 +299,8 @@ void State::restoreState(SID &s, char* buffer, int size)
         f->Vbp = state.Vbp[i];
         f->Vlp = state.Vlp[i];
         f->extin = state.extin[i];
-        f->fc = state.fc[i];
+        f->fc = extended ? (extension.cutoff[i] & 0x7ff) : state.fc[i];
+        f->updateCenterFrequency();
         f->filt1 = state.filt1[i];
         f->filt2 = state.filt2[i];
         f->filt3 = state.filt3[i];
@@ -237,6 +319,10 @@ void State::restoreState(SID &s, char* buffer, int size)
     s.setFilter6581Range(state.filterRange6581);
     s.setFilter8580Curve(state.filterCurve8580);
     s.set6581caps(state.caps6581);
+    if (!s.setFilterProfile(MOS6581, static_cast<FilterProfile>((filterProfiles >> 8) & 0xff)))
+        s.setFilterProfile(MOS6581, FilterProfile::Default);
+    if (!s.setFilterProfile(CSG8580, static_cast<FilterProfile>(filterProfiles & 0xff)))
+        s.setFilterProfile(CSG8580, FilterProfile::Default);
 
     s.filter6581->hpIntegrator.vx = state.vx[0][0];
     s.filter6581->bpIntegrator.vx = state.vx[0][1];
@@ -257,8 +343,24 @@ void State::restoreState(SID &s, char* buffer, int size)
     s.externalFilter.Vhp = state.exVhp;
     s.externalFilter.m_ext_res = state.ext_res;
 
-    s.setSamplingParameters(state.clockFrequency, state.method, state.samplingFrequency);
     s.externalFilter.recalcParams();
+    s.externalFilter.prime = dynamicState && (circuits.version & pendingBias);
+
+    s.filter6581->spice.dynamics = dynamicState ? circuits.dynamics[0] : SpiceLite::Dynamics{};
+    s.filter8580->spice.dynamics = dynamicState ? circuits.dynamics[1] : SpiceLite::Dynamics{};
+    if (extended)
+    {
+        s.filter6581->spice.state = extension.circuits[0];
+        s.filter8580->spice.state = extension.circuits[1];
+        s.filter6581->spice.updateDevices();
+        s.filter8580->spice.updateDevices();
+        s.externalFilter.spiceLP = extension.lowpass;
+        s.externalFilter.spiceDC = extension.dc;
+        s.m_noise.m_wnoise = extension.noiseSeed;
+        s.m_noise.m_mask = extension.noiseMask;
+        s.m_noise.m_hpnoise = extension.noiseHighpass;
+        s.m_noise.m_middle = extension.noiseMiddle;
+    }
 
     for (int i = 0; i < 3; i++)
     {
@@ -359,6 +461,9 @@ int State::size(SID &s)
     {
         cnt += sizeof(SincResampler::sample) * 2;
     }
+    cnt += sizeof(AnalogState) + (filterProfileState(s) ? sizeof(uint32_t) : 0);
+    if (s.analogMode == AnalogMode::SpiceLite || s.getOutputBoard() != OutputBoard::Auto)
+        cnt += sizeof(CircuitState);
     return cnt;
 }
 

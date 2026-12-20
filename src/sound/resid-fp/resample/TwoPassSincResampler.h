@@ -23,6 +23,7 @@
 #define TWOPASSSINCRESAMPLER_H
 
 #include <cmath>
+#include <algorithm>
 
 #include <memory>
 
@@ -70,8 +71,8 @@ public:
             + std::sqrt(2. * halfFreq * clockFrequency
                 * (samplingFrequency - 2. * halfFreq) / samplingFrequency);
 
-        return new TwoPassSincResampler(
-            clockFrequency, samplingFrequency, halfFreq, intermediateFrequency);
+        const double between = std::max(samplingFrequency, std::min(intermediateFrequency, clockFrequency));
+        return new TwoPassSincResampler(clockFrequency, samplingFrequency, halfFreq, between);
     }
 
     bool input(int32_t sample) override

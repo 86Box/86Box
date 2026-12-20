@@ -24,6 +24,7 @@
 #define EXTERNALFILTER_H
 
 #include "siddefs-fp.h"
+#include "residfp/residfp_defs.h"
 
 #include <cstdint>
 
@@ -98,9 +99,18 @@ private:
 
     int32_t w0hp_1_s17 = 0;
 
-    double m_frequency;
+    double m_frequency = 985248.0;
 
     double m_ext_res = 10e3;
+    bool prime = true;
+    double spiceLP = 0.0;
+    double spiceDC = 0.0;
+    double lowAlpha = 0.0;
+    double dcAlpha = 0.0;
+    double cascade = 0.0;
+    double outputGain = 1.0;
+    OutputBoard outputBoard = OutputBoard::Auto;
+    ChipModel chipModel = MOS6581;
 
 private:
     void recalcParams();
@@ -113,6 +123,23 @@ public:
      * @return filtered sample, signed 16 bit
      */
     int32_t clock(int32_t input);
+    int32_t clockSpice(int32_t input)
+    {
+        // Start the coupling capacitor at the first DAC bias, without a power-on thump.
+        if (prime)
+        {
+            spiceLP = spiceDC = input;
+            prime = false;
+        }
+        const double delta = input - spiceLP;
+        spiceDC += dcAlpha * (input - spiceDC) - cascade * delta;
+        spiceLP += lowAlpha * delta;
+        return static_cast<int32_t>(outputGain * (spiceLP - spiceDC));
+    }
+
+    void switchAnalog(bool spice);
+    void setOutputBoard(OutputBoard board, ChipModel model);
+    OutputBoard getOutputBoard() const { return outputBoard; }
 
     /**
      * Constructor.
@@ -149,6 +176,7 @@ namespace reSIDfp
 RESIDFP_INLINE
 int32_t ExternalFilter::clock(int32_t input)
 {
+    prime = false;
 #if __cplusplus >= 202002L
     const int32_t Vi = input << 11;
 #else

@@ -81,14 +81,66 @@ namespace reSIDfp
         NONE        ///< No resampling (raw 1MHz output)
     } SamplingMethod;
 
+    /** One resampled frame of pre-mixer SID voices and the $D418 volume nibble. */
+    struct ScopeFrame
+    {
+        short voices[3];
+        short volume;
+    };
+
     /**
      *  The SID 6581 caps type
      */
     typedef enum {
         CAPS2200,    ///< Old 2200pF
-        CAPS470,     ///< New 440pF
+        CAPS470,     ///< 470pF
         CAPS330      ///< "Galway" 330pF
     } CapsType;
+
+    enum class AnalogMode { Classic, SpiceLite };
+
+    /** Output network downstream of the SID audio pin in SpiceLite. */
+    enum class OutputBoard { Auto, C64, C64C, Direct };
+
+    /** SpiceLite filter FET calibration for a measured specimen or reference curve. */
+    enum class FilterProfile
+    {
+        Default,
+        R2_2083,
+        R2_1984,
+        R3_4885,
+        R4_1986S,
+        R4AR_3789,
+        Lem8580,
+        R5_1489,
+        R5_3691
+    };
+
+    struct AnalogCapacitors
+    {
+        static constexpr unsigned minimumPf = 100;
+        static constexpr unsigned maximumPf = 100000;
+
+        double cap2Pf;
+        double cap1Pf;
+
+        static bool supports(double pf) { return pf >= minimumPf && pf <= maximumPf; }
+    };
+
+    /**
+     * SpiceLite board and die model. Voltages are peak volts, without DC bias.
+     * Crosstalk is the fraction of each neighbouring voice coupled in the passband.
+     */
+    struct AnalogConfig
+    {
+        double ambientC = 27.0;
+        double selfHeatingC = 12.0;
+        double thermalTimeSeconds = 12.0;
+        double railSagVolts = 0.045;
+        double rippleVolts = 0.012;
+        double rippleHz = 100.0;
+        double crosstalk = 0.003;
+    };
 }
 
 #endif

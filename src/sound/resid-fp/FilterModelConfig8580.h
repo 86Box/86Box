@@ -63,9 +63,20 @@ protected:
     inline double getVoiceDC(uint8_t) const override { return getVref(); }
 
 public:
+    // The 8580 envelope DAC attenuates the AC signal about a fixed reference.
+    // Hoist the voltage-to-code bias and gain out of the three voice paths.
+    int32_t getNormalizedVoice(float value, uint8_t) const
+    {
+        return static_cast<int32_t>(to_uint16(voiceBias + voiceGain * value));
+    }
+
     static FilterModelConfig8580* getInstance();
 
     static inline constexpr double getVref() { return Vref * VOLTAGE_SKEW; }
+
+private:
+    const double voiceBias = (getVref() - vmin) * N16;
+    const double voiceGain = voice_voltage_range * N16;
 };
 
 } // namespace reSIDfp

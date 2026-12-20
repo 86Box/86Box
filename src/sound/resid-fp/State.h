@@ -22,6 +22,7 @@
 #define STATE_H
 
 #include "EnvelopeGenerator.h"
+#include "SpiceLite.h"
 #include "resample/TwoPassSincResampler.h"
 #include "residfp/residfp_defs.h"
 
@@ -34,12 +35,12 @@ class SID;
 
 struct Params
 {
-    SamplingMethod method;
-    double samplingFrequency;
-    double filterCurve6581;
-    double filterRange6581;
-    double filterCurve8580;
-    CapsType caps6581;
+    SamplingMethod method = NONE;
+    double samplingFrequency = 985248.0;
+    double filterCurve6581 = 0.5;
+    double filterRange6581 = 19.0 / 39.0;
+    double filterCurve8580 = 0.5;
+    CapsType caps6581 = CAPS470;
 };
 
 class State
@@ -61,6 +62,27 @@ public:
     static int size(SID &s);
 
 private:
+    // Appended after the existing body and optional sinc history.
+    struct AnalogState
+    {
+        uint32_t version;
+        AnalogMode mode;
+        AnalogConfig config;
+        AnalogProfile profile;
+        SpiceLite::Memory circuits[2];
+        uint16_t cutoff[2];
+        double lowpass, dc;
+        uint32_t noiseSeed, noiseMask;
+        int32_t noiseHighpass, noiseMiddle;
+    };
+
+    struct CircuitState
+    {
+        uint32_t version;
+        OutputBoard board;
+        SpiceLite::Dynamics dynamics[2];
+    };
+
     // SID
     int bus_value_ttl;
     unsigned int nextVoiceSync;

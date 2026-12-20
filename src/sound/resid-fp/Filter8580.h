@@ -24,6 +24,7 @@
 #define FILTER8580_H
 
 #include "Filter.h"
+#include "FilterProfiles.h"
 #include "FilterModelConfig8580.h"
 #include "Integrator8580.h"
 
@@ -279,13 +280,14 @@ class Filter8580 final : public Filter
     friend class State;
 
 private:
+    double measuredWidth[2048];
+    FilterProfile selectedProfile = FilterProfile::Default;
+    double curve = 0.5;
     /// VCR + associated capacitor connected to highpass output.
     Integrator8580 hpIntegrator;
 
     /// VCR + associated capacitor connected to bandpass output.
     Integrator8580 bpIntegrator;
-
-    double cp;
 
 protected:
     /**
@@ -295,14 +297,9 @@ protected:
 
     void restartIntegrators() override { hpIntegrator.restart(); bpIntegrator.restart(); }
 
-    int32_t getNormalizedMixerVoice(float v, uint8_t env) const override
-    {
-        return getNormalizedVoice(v, env);
-    }
-
 public:
     Filter8580() :
-        Filter(*FilterModelConfig8580::getInstance(), hpIntegrator, bpIntegrator),
+        Filter(*FilterModelConfig8580::getInstance(), hpIntegrator, bpIntegrator, CSG8580, 1.0f),
         hpIntegrator(*FilterModelConfig8580::getInstance()),
         bpIntegrator(*FilterModelConfig8580::getInstance())
     {
@@ -318,6 +315,8 @@ public:
      *                      Default is 0.5
      */
     void setFilterCurve(double curvePosition);
+    bool setFilterProfile(FilterProfile profile);
+    FilterProfile filterProfile() const { return selectedProfile; }
 };
 
 } // namespace reSIDfp

@@ -24,6 +24,7 @@
 #define FILTER6581_H
 
 #include "Filter.h"
+#include "FilterProfiles.h"
 #include "FilterModelConfig6581.h"
 #include "Integrator6581.h"
 
@@ -329,6 +330,14 @@ private:
     Integrator6581 bpIntegrator;
 
     const uint16_t* f0_dac;
+    uint16_t measuredDac[2048];
+    FilterProfile selectedProfile = FilterProfile::Default;
+    const FilterProfile6581* measured = nullptr;
+    double mobility = 20e-6;
+    double capacitance = FilterModelConfig6581::capacitance(CAPS470);
+    uint16_t vcrCurrent[1 << 16];
+
+    void updateDevices();
 
 protected:
     /**
@@ -338,22 +347,14 @@ protected:
 
     void restartIntegrators() override { hpIntegrator.restart(); bpIntegrator.restart(); }
 
-    /*
-     * The filter input resistors on the 6581 are slightly bigger than the voice ones,
-     * scale the values accordingly.
-     */
-    int32_t getNormalizedMixerVoice(float v, uint8_t env) const override
-    {
-        return getNormalizedVoice(v * static_cast<float>(FilterModelConfig6581::VF_TR_RATIO), env);
-    }
-
 public:
     Filter6581() :
-        Filter(*FilterModelConfig6581::getInstance(), hpIntegrator, bpIntegrator),
+        Filter(*FilterModelConfig6581::getInstance(), hpIntegrator, bpIntegrator, MOS6581,
+               static_cast<float>(FilterModelConfig6581::VF_TR_RATIO)),
         hpIntegrator(*FilterModelConfig6581::getInstance()),
         bpIntegrator(*FilterModelConfig6581::getInstance()),
         f0_dac(FilterModelConfig6581::getInstance()->getDAC(0.5))
-    {}
+    { updateDevices(); }
 
     ~Filter6581() override;
 
@@ -364,6 +365,8 @@ public:
      *                      Default is 0.5
      */
     void setFilterCurve(double curvePosition);
+    bool setFilterProfile(FilterProfile profile);
+    FilterProfile filterProfile() const { return selectedProfile; }
 
     /**
      * Set filter offset and range based on single parameter.
@@ -371,9 +374,10 @@ public:
      * @param adjustment 0 .. 1, where 0 sets center frequency low ("dark"), 1 sets it high ("bright").
      *                   This also affects the range. Default is 0.5
      */
-    static void setFilterRange(double adjustment)
+    void setFilterRange(double adjustment)
     {
-        FilterModelConfig6581::getInstance()->setFilterRange(adjustment);
+        mobility = (1.0 + 39.0 * adjustment) * 1e-6;
+        updateDevices();
     }
 
     /**
@@ -381,9 +385,10 @@ public:
      *
      * @param type
      */
-    static void setCaps(CapsType type)
+    void setCaps(CapsType type)
     {
-        FilterModelConfig6581::getInstance()->setCaps(type);
+        capacitance = FilterModelConfig6581::capacitance(type);
+        updateDevices();
     }
 };
 

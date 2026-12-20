@@ -25,7 +25,9 @@
 #include "sid.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "array.h"
 #include "Dac.h"
@@ -152,7 +154,7 @@ T clamp(T param)
 SID::SID() :
     filter6581(new Filter6581()),
     filter8580(new Filter8580()),
-    resampler(nullptr),
+    resampler(new PassThrough()),
     offset_6581(OFFSET_6581),
     cws(AVERAGE),
     dacLeakage(1.0),
@@ -176,25 +178,119 @@ SID::~SID()
 void SID::setFilter6581Curve(double filterCurve)
 {
     p->filterCurve6581 = clamp<double, 0, 1>(filterCurve);
-    filter6581->setFilterCurve(filterCurve);
+    filter6581->setFilterCurve(p->filterCurve6581);
 }
 
 void SID::setFilter6581Range(double adjustment)
 {
     p->filterRange6581 = clamp<double, 0, 1>(adjustment);
-    filter6581->setFilterRange(adjustment);
+    filter6581->setFilterRange(p->filterRange6581);
 }
 
 void SID::setFilter8580Curve(double filterCurve)
 {
     p->filterCurve8580 = clamp<double, 0, 1>(filterCurve);
-    filter8580->setFilterCurve(filterCurve);
+    filter8580->setFilterCurve(p->filterCurve8580);
+}
+
+bool SID::setFilterProfile(ChipModel chip, FilterProfile profile)
+{
+    if (chip == MOS6581)
+        return filter6581->setFilterProfile(profile);
+    return chip == CSG8580 && filter8580->setFilterProfile(profile);
+}
+
+FilterProfile SID::getFilterProfile(ChipModel chip) const
+{
+    return chip == MOS6581 ? filter6581->filterProfile() :
+           chip == CSG8580 ? filter8580->filterProfile() : FilterProfile::Default;
 }
 
 void SID::enableFilter(bool enable)
 {
     filter6581->enable(enable);
     filter8580->enable(enable);
+}
+
+void SID::setAnalogMode(AnalogMode mode)
+{
+    if (mode != AnalogMode::SpiceLite)
+        mode = AnalogMode::Classic;
+    if (mode == analogMode)
+        return;
+    analogMode = mode;
+    filter6581->setAnalogMode(mode);
+    filter8580->setAnalogMode(mode);
+    externalFilter.switchAnalog(mode == AnalogMode::SpiceLite);
+}
+
+bool SID::setAnalogConfig(const AnalogConfig& config)
+{
+    const auto inRange = [](double value, double minimum, double maximum)
+    {
+        return value >= minimum && value <= maximum;
+    };
+    if (!inRange(config.ambientC, -20.0, 100.0) ||
+        !inRange(config.selfHeatingC, 0.0, 40.0) ||
+        !inRange(config.thermalTimeSeconds, 0.01, 600.0) ||
+        !inRange(config.railSagVolts, 0.0, 0.75) ||
+        !inRange(config.rippleVolts, 0.0, 0.5) ||
+        !inRange(config.rippleHz, 0.0, 1000.0) ||
+        !inRange(config.crosstalk, 0.0, 0.1))
+        return false;
+    analogConfig = config;
+    filter6581->setAnalogConfig(config);
+    filter8580->setAnalogConfig(config);
+    return true;
+}
+
+bool SID::setOutputBoard(OutputBoard board)
+{
+    switch (board)
+    {
+    case OutputBoard::Auto:
+    case OutputBoard::C64:
+    case OutputBoard::C64C:
+    case OutputBoard::Direct:
+        externalFilter.setOutputBoard(board, model);
+        return true;
+    }
+    return false;
+}
+
+bool SID::loadOrCreateAnalogProfile(const char* path, uint64_t seed, std::string* diagnostic)
+{
+    try
+    {
+        if (!AnalogProfile::loadOrCreate(path, seed, analogProfile, diagnostic))
+            return false;
+    }
+    catch (const std::exception& error)
+    {
+        if (diagnostic)
+            *diagnostic = error.what();
+        return false;
+    }
+    filter6581->setAnalogCapacitors(analogProfile.select(MOS6581, p->caps6581));
+    filter8580->setAnalogCapacitors(analogProfile.select(CSG8580, CAPS470));
+    return true;
+}
+
+AnalogCapacitors SID::getAnalogCapacitors() const
+{
+    const auto* pair = analogProfile.select(model, p->caps6581);
+    return {pair[0].pf, pair[1].pf};
+}
+
+bool SID::setAnalogCapacitors(AnalogCapacitors values)
+{
+    if (!AnalogCapacitors::supports(values.cap2Pf) || !AnalogCapacitors::supports(values.cap1Pf))
+        return false;
+    auto* pair = analogProfile.select(model, p->caps6581);
+    pair[0].pf = values.cap2Pf;
+    pair[1].pf = values.cap1Pf;
+    filter->setAnalogCapacitors(pair);
+    return true;
 }
 
 void SID::voiceSync(bool sync)
@@ -213,7 +309,7 @@ void SID::voiceSync(bool sync)
 
     for (int i = 0; i < 3; i++)
     {
-        WaveformGenerator* const wave = voice[i].wave();
+        WaveformGenerator const* wave = voice[i].wave();
         const unsigned int freq = wave->readFreq();
 
         if (wave->readTest() || freq == 0 || !voice[i].wave()->readFollowingVoiceSync())
@@ -252,6 +348,7 @@ void SID::setChipModel(ChipModel new_model)
     }
 
     model = new_model;
+    externalFilter.setOutputBoard(externalFilter.getOutputBoard(), model);
 
     // calculate waveform-related tables
     rc_matrix_t wavetables = WaveformCalculator::getInstance()->getWaveTable();
@@ -336,6 +433,11 @@ void SID::reset()
     {
         resampler->reset();
     }
+    for (auto& scope : scopeResampler)
+        if (scope)
+            scope->reset();
+
+    m_noise.reset();
 
     busValue = 0;
     busValueTtl = 0;
@@ -519,34 +621,82 @@ void SID::write(int offset, uint8_t value)
         break;
     }
 
-    // Update voicesync just in case.
-    voiceSync(false);
+    // Only the frequency and control registers change the next sync edge.
+    constexpr uint32_t syncRegisters = 0x13u | (0x13u << 7) | (0x13u << 14);
+    if (static_cast<unsigned>(offset) < 19 && (syncRegisters & (1u << offset)))
+        voiceSync(false);
 }
 
-void SID::setSamplingParameters(double clockFrequency, SamplingMethod method, double samplingFrequency)
+void SID::setSamplingParameters(double clockFrequency, SamplingMethod method, double samplingFrequency, bool scope)
 {
+    if (!std::isfinite(clockFrequency) || clockFrequency <= 0.0 ||
+        !std::isfinite(samplingFrequency) || samplingFrequency <= 0.0 ||
+        (method != NONE && samplingFrequency > clockFrequency) ||
+        (method == RESAMPLE && clockFrequency / samplingFrequency >= 131.0) ||
+        (method == DECIMATE && clockFrequency / samplingFrequency >=
+         std::numeric_limits<int>::max() / 1024.0))
+        throw SIDError("Invalid clock or sample frequency");
+
+    const auto makeResampler = [&] () -> std::unique_ptr<Resampler> {
+        switch (method)
+        {
+        case DECIMATE:
+            return std::unique_ptr<Resampler>(new ZeroOrderResampler(clockFrequency, samplingFrequency));
+        case RESAMPLE:
+            try
+            {
+                return std::unique_ptr<Resampler>(TwoPassSincResampler::create(clockFrequency, samplingFrequency));
+            }
+            catch (const std::invalid_argument&)
+            {
+                throw SIDError("Unsupported sinc resampling ratio");
+            }
+        case NONE:
+            return std::unique_ptr<Resampler>(new PassThrough());
+        default:
+            throw SIDError("Unknown sampling method");
+        }
+    };
+    auto mixedSampling = makeResampler();
+    std::unique_ptr<Resampler> scopeSampling[4];
+    if (scope)
+        for (auto& channel : scopeSampling)
+            channel = makeResampler();
+    resampler = std::move(mixedSampling);
+    for (unsigned i = 0; i < 4; ++i)
+        scopeResampler[i] = std::move(scopeSampling[i]);
+
     externalFilter.setClockFrequency(clockFrequency);
-
-    switch (method)
-    {
-    case DECIMATE:
-        resampler.reset(new ZeroOrderResampler(clockFrequency, samplingFrequency));
-        break;
-
-    case RESAMPLE:
-        resampler.reset(TwoPassSincResampler::create(clockFrequency, samplingFrequency));
-        break;
-
-    case NONE:
-        resampler.reset(new PassThrough());
-        break;
-
-    default:
-        throw SIDError("Unknown sampling method");
-    }
-
+    filter6581->setAnalogClock(clockFrequency);
+    filter8580->setAnalogClock(clockFrequency);
     p->method = method;
     p->samplingFrequency = samplingFrequency;
+}
+
+int SID::clockScope(unsigned int cycles, int16_t* buf, ScopeFrame* scope)
+{
+    if (!scopeResampler[0] || !scope)
+        return -1;
+    return soloVoice ? clockCycles<true, true>(cycles, buf, scope) : clockCycles<true, false>(cycles, buf, scope);
+}
+
+void SID::sampleScope()
+{
+    for (unsigned i = 0; i < 3; ++i)
+        scopeResampler[i]->input(static_cast<int32_t>(32768.f * voice[i].lastOutput()));
+    // At full DC, nibble 0 maps to -30720 and 15 maps to +30720.
+    const int volume = static_cast<int>(filter->volumeRegister());
+    scopeResampler[3]->input((2 * volume - 15) * 2048);
+}
+
+void SID::writeScope(ScopeFrame& frame) const
+{
+    const auto sample = [](const Resampler& channel) {
+        return static_cast<short>(std::max<int32_t>(INT16_MIN, std::min<int32_t>(INT16_MAX, channel.output())));
+    };
+    for (unsigned i = 0; i < 3; ++i)
+        frame.voices[i] = sample(*scopeResampler[i]);
+    frame.volume = sample(*scopeResampler[3]);
 }
 
 void SID::clockDigital(unsigned int cycles)
@@ -640,8 +790,9 @@ void SID::setDCBRes(double res)
 
 void SID::set6581caps(CapsType type)
 {
-    p->caps6581 = type;
-    filter6581->setCaps(type);
+    p->caps6581 = (type == CAPS2200 || type == CAPS330) ? type : CAPS470;
+    filter6581->setCaps(p->caps6581);
+    filter6581->setAnalogCapacitors(analogProfile.select(MOS6581, p->caps6581));
 }
 
 void SID::enableStrongPS(bool enable)

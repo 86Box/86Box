@@ -98,57 +98,13 @@ FilterModelConfig6581* FilterModelConfig6581::getInstance()
     return instance.get();
 }
 
-void FilterModelConfig6581::setFilterRange(double adjustment)
+double FilterModelConfig6581::capacitance(CapsType type)
 {
-    // clamp into allowed range
-#ifdef HAVE_CXX17
-     adjustment = std::clamp(adjustment, 0.0, 1.0);
-#else
-     adjustment = std::max(std::min(adjustment, 1.0), 0.);
-#endif
-
-     // Get the new uCox value, in the range [1,40]
-     const double new_uCox = (1. + 39. * adjustment) * 1e-6;
-
-    // Ignore small changes
-    if (std::abs(uCox - new_uCox) < 1e-12)
-        return;
-
-    uCox = new_uCox;
-    updateParams();
-}
-
-void FilterModelConfig6581::setCaps(CapsType type)
-{
-    if (m_capsType == type)
-        return;
-
-    m_capsType = type;
-    updateParams();
-}
-
-void FilterModelConfig6581::updateParams()
-{
-    calcCurrFactorCoeff();
-    vcr_mult = uCox;
-
-    switch (m_capsType)
+    switch (type)
     {
-    case CAPS2200: {
-        constexpr double caps_mult = CAPS_NEW/CAPS_OLD;
-        currFactorCoeff *= caps_mult;
-        vcr_mult *= caps_mult;
-        break;
-    }
-    case CAPS470:
-        // keep parameters unchanged
-        break;
-    case CAPS330: {
-        constexpr double caps_mult = CAPS_NEW/CAPS_GALWAY;
-        currFactorCoeff *= caps_mult;
-        vcr_mult *= caps_mult;
-        break;
-    }
+    case CAPS2200: return CAPS_OLD;
+    case CAPS330: return CAPS_GALWAY;
+    default: return CAPS_NEW;
     }
 }
 
@@ -166,11 +122,8 @@ FilterModelConfig6581::FilterModelConfig6581() :
     WL_snake(1.0 / 115.0),
     dac_zero(7.15),
     dac_scale(2.63),
-    dac(DAC_BITS),
-    m_capsType(CAPS470)
+    dac(DAC_BITS)
 {
-    updateParams();
-
     dac.kinkedDac(MOS6581);
 
     {

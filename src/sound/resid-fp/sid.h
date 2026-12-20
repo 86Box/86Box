@@ -32,9 +32,12 @@
 #include "siddefs-fp.h"
 #include "ExternalFilter.h"
 #include "Filter.h"
+#include "Integrator6581.h"
+#include "Integrator8580.h"
 #include "Voice.h"
 #include "Limiter.h"
 #include "Noise.h"
+#include "resample/PassThrough.h"
 
 #include "State.h"
 
@@ -79,6 +82,7 @@ private:
 
     /// Resampler used by audio generation code.
     std::unique_ptr<Resampler> resampler;
+    std::unique_ptr<Resampler> scopeResampler[4];
 
     /**
      * External filter that provides high-pass and low-pass filtering
@@ -88,8 +92,12 @@ private:
 
     /// SID voices
     Voice voice[3];
+    unsigned soloVoice = 0;
 
     Noise m_noise;
+    AnalogMode analogMode = AnalogMode::Classic;
+    AnalogConfig analogConfig;
+    AnalogProfile analogProfile = AnalogProfile::nominal();
 
     /// Used to amplify the output by x/2 to get an adequate playback volume
     int scaleFactor;
@@ -146,7 +154,7 @@ private:
      *
      * @param n the number of cycles
      */
-    void ageBusValue(int n);
+    void ageBusValue(unsigned int n);
 
     /**
      * Calculate the numebr of cycles according to current parameters
@@ -172,18 +180,35 @@ private:
         voice[2].envelope()->clock();
     }
 
-    /// clock internal and external filters
+    template<class Config, class I, bool Spice, bool Solo>
     inline int32_t clockFilt()
     {
-        uint16_t filtOutput = filter->clock(voice[0], voice[1], voice[2]);
-        int32_t exFiltInput = static_cast<int32_t>(filtOutput) + INT16_MIN;
-        return externalFilter.clock(exFiltInput);
+        const unsigned solo = Solo ? soloVoice : 0;
+        const uint16_t output = Spice ? filter->clockSpice<Config, Solo>(voice[0], voice[1], voice[2], solo)
+            : filter->clock<Config, I, Solo>(voice[0], voice[1], voice[2], solo);
+        const int32_t input = static_cast<int32_t>(output) + INT16_MIN;
+        return Spice ? externalFilter.clockSpice(input) : externalFilter.clock(input);
     }
 
+    template<bool Scope, bool Solo>
+    int clockCycles(unsigned int cycles, int16_t* buf, ScopeFrame* scope);
+
+    template<class Config, class I, bool Spice, class Sampling, bool Scope, bool Solo>
+    int clockModel(unsigned int cycles, int16_t* buf, ScopeFrame* scope);
+
+    void sampleScope();
+    void writeScope(ScopeFrame& frame) const;
+
+    template<bool Solo>
+    int clockSamples(int16_t* buf, int bufSize);
+
+    template<class Config, class I, bool Spice, class Sampling, bool Solo>
+    int clockModel(int16_t* buf, int bufSize);
+
     /// scale and limit output
-    inline int16_t getOutput()
+    inline int16_t getOutput(int32_t sample) const
     {
-        const int32_t out = (scaleFactor * resampler->output()) / 2;
+        const int32_t out = (scaleFactor * sample) / 2;
         return Limiter::softClip(out + m_noise.output());
     }
 
@@ -276,11 +301,8 @@ public:
      * The default end of passband frequency is pass_freq = 0.9*sample_freq/2
      * for sample frequencies up to ~ 44.1kHz, and 20kHz for higher sample frequencies.
      *
-     * For resampling, the ratio between the clock frequency and the sample frequency
-     * is limited as follows: 125*clock_freq/sample_freq < 16384
-     * E.g. provided a clock frequency of ~ 1MHz, the sample frequency can not be set
-     * lower than ~ 8kHz. A lower sample frequency would make the resampling code
-     * overfill its 16k sample ring buffer.
+     * The two sinc stages each have a fixed-size history. Rates that would
+     * require a longer FIR are rejected.
      *
      * The end of passband frequency is also limited: pass_freq <= 0.9*sample_freq/2
      *
@@ -296,7 +318,8 @@ public:
     void setSamplingParameters(
         double clockFrequency,
         SamplingMethod method,
-        double samplingFrequency
+        double samplingFrequency,
+        bool scope = false
     );
 
     /**
@@ -307,6 +330,8 @@ public:
      * @return number of samples produced
      */
     int clock(unsigned int cycles, int16_t* buf);
+    int clockScope(unsigned int cycles, int16_t* buf, ScopeFrame* scope);
+    void setSoloVoice(unsigned voice) { soloVoice = voice <= 3 ? voice : 0; }
 
     /**
      * Clock SID forward using chosen output resampling algorithm.
@@ -358,6 +383,8 @@ public:
      * @see Filter8580::setFilterCurve(double)
      */
     void setFilter8580Curve(double filterCurve);
+    bool setFilterProfile(ChipModel chip, FilterProfile profile);
+    FilterProfile getFilterProfile(ChipModel chip) const;
 
     /**
      * Enable filter emulation.
@@ -365,6 +392,16 @@ public:
      * @param enable false to turn off filter emulation
      */
     void enableFilter(bool enable);
+
+    void setAnalogMode(AnalogMode mode);
+    AnalogMode getAnalogMode() const { return analogMode; }
+    bool setAnalogConfig(const AnalogConfig& config);
+    bool setOutputBoard(OutputBoard board);
+    OutputBoard getOutputBoard() const { return externalFilter.getOutputBoard(); }
+    bool loadOrCreateAnalogProfile(const char* path, uint64_t seed, std::string* diagnostic = nullptr);
+    AnalogCapacitors getAnalogCapacitors() const;
+    bool setAnalogCapacitors(AnalogCapacitors values);
+    double getAnalogTemperatureC() const { return filter->getAnalogTemperatureC(); }
 
     /**
      * Set paddle coordinates.
@@ -414,24 +451,50 @@ namespace reSIDfp
 {
 
 RESIDFP_INLINE
-void SID::ageBusValue(int n)
+void SID::ageBusValue(unsigned int n)
 {
     if (likely(busValueTtl != 0))
     {
-        busValueTtl -= n;
-
-        if (unlikely(busValueTtl <= 0))
+        if (unlikely(n >= static_cast<unsigned int>(busValueTtl)))
         {
             busValue = 0;
             busValueTtl = 0;
         }
+        else
+            busValueTtl -= static_cast<int>(n);
     }
 }
 
 RESIDFP_INLINE
 int SID::clock(unsigned int cycles, int16_t* buf)
 {
+    return unlikely(soloVoice != 0) ? clockCycles<false, true>(cycles, buf, nullptr)
+                                   : clockCycles<false, false>(cycles, buf, nullptr);
+}
+
+template<bool Scope, bool Solo>
+int SID::clockCycles(unsigned int cycles, int16_t* buf, ScopeFrame* scope)
+{
+    if (unlikely(analogMode == AnalogMode::SpiceLite))
+        return model == MOS6581
+            ? clockModel<FilterModelConfig6581, Integrator6581, true, Resampler, Scope, Solo>(cycles, buf, scope)
+            : clockModel<FilterModelConfig8580, Integrator8580, true, Resampler, Scope, Solo>(cycles, buf, scope);
+    if (model == MOS6581)
+    {
+        if (!Scope && p->method == NONE)
+            return clockModel<FilterModelConfig6581, Integrator6581, false, PassThrough, Scope, Solo>(cycles, buf, scope);
+        return clockModel<FilterModelConfig6581, Integrator6581, false, Resampler, Scope, Solo>(cycles, buf, scope);
+    }
+    if (!Scope && p->method == NONE)
+        return clockModel<FilterModelConfig8580, Integrator8580, false, PassThrough, Scope, Solo>(cycles, buf, scope);
+    return clockModel<FilterModelConfig8580, Integrator8580, false, Resampler, Scope, Solo>(cycles, buf, scope);
+}
+
+template<class Config, class I, bool Spice, class Sampling, bool Scope, bool Solo>
+int SID::clockModel(unsigned int cycles, int16_t* buf, ScopeFrame* scope)
+{
     assert(buf);
+    auto& sampling = static_cast<Sampling&>(*resampler);
 
     ageBusValue(cycles);
     int s = 0;
@@ -447,10 +510,14 @@ int SID::clock(unsigned int cycles, int16_t* buf)
                 clockWaveGen();
                 clockEnvGen();
 
-                int32_t output = clockFilt();
-                if (unlikely(resampler->input(output)))
+                const int32_t output = clockFilt<Config, I, Spice, Solo>();
+                if (Scope)
+                    sampleScope();
+                if (unlikely(sampling.input(output)))
                 {
-                    buf[s++] = getOutput();
+                    if (Scope)
+                        writeScope(scope[s]);
+                    buf[s++] = getOutput(sampling.output());
                 }
             }
 
@@ -470,8 +537,34 @@ int SID::clock(unsigned int cycles, int16_t* buf)
 RESIDFP_INLINE
 int SID::clock(int16_t* buf, int bufSize)
 {
+    return unlikely(soloVoice != 0) ? clockSamples<true>(buf, bufSize)
+                                   : clockSamples<false>(buf, bufSize);
+}
+
+template<bool Solo>
+int SID::clockSamples(int16_t* buf, int bufSize)
+{
+    if (unlikely(analogMode == AnalogMode::SpiceLite))
+        return model == MOS6581
+            ? clockModel<FilterModelConfig6581, Integrator6581, true, Resampler, Solo>(buf, bufSize)
+            : clockModel<FilterModelConfig8580, Integrator8580, true, Resampler, Solo>(buf, bufSize);
+    if (model == MOS6581)
+    {
+        if (p->method == NONE)
+            return clockModel<FilterModelConfig6581, Integrator6581, false, PassThrough, Solo>(buf, bufSize);
+        return clockModel<FilterModelConfig6581, Integrator6581, false, Resampler, Solo>(buf, bufSize);
+    }
+    if (p->method == NONE)
+        return clockModel<FilterModelConfig8580, Integrator8580, false, PassThrough, Solo>(buf, bufSize);
+    return clockModel<FilterModelConfig8580, Integrator8580, false, Resampler, Solo>(buf, bufSize);
+}
+
+template<class Config, class I, bool Spice, class Sampling, bool Solo>
+int SID::clockModel(int16_t* buf, int bufSize)
+{
     assert(buf);
     assert(bufSize > 0);
+    auto& sampling = static_cast<Sampling&>(*resampler);
 
     int cycles = 0;
 
@@ -488,10 +581,10 @@ int SID::clock(int16_t* buf, int bufSize)
                 clockWaveGen();
                 clockEnvGen();
 
-                int32_t output = clockFilt();
-                if (unlikely(resampler->input(output)))
+                const int32_t output = clockFilt<Config, I, Spice, Solo>();
+                if (unlikely(sampling.input(output)))
                 {
-                    buf[s++] = getOutput();
+                    buf[s++] = getOutput(sampling.output());
                     if (unlikely(s == bufSize))
                     {
                         break;

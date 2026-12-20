@@ -37,15 +37,55 @@ Filter6581::~Filter6581()
 void Filter6581::updateCenterFrequency()
 {
     const uint16_t Vw = f0_dac[getFC()];
+    spice.setCutoff6581(measured ? measuredDac[getFC()] : Vw);
     hpIntegrator.setVw(Vw);
     bpIntegrator.setVw(Vw);
 }
 
 void Filter6581::setFilterCurve(double curvePosition)
 {
+    const auto* dac = FilterModelConfig6581::getInstance()->getDAC(curvePosition);
     delete [] f0_dac;
-    f0_dac = FilterModelConfig6581::getInstance()->getDAC(curvePosition);
+    f0_dac = dac;
     updateCenterFrequency();
+}
+
+bool Filter6581::setFilterProfile(FilterProfile profile)
+{
+    const auto* calibration = profile6581(profile);
+    if (!calibration && profile != FilterProfile::Default)
+        return false;
+    if (profile == selectedProfile)
+        return true;
+    measured = calibration;
+    selectedProfile = profile;
+    if (measured)
+    {
+        for (unsigned fc = 0; fc < 2048; ++fc)
+        {
+            const unsigned i = fc / 8;
+            const int a = measured->gate[i];
+            // Preserve the measured jumps at the larger DAC bit boundaries.
+            const int b = measured->gate[i % 64 == 63 ? i : i + 1];
+            measuredDac[fc] = static_cast<uint16_t>(a + (b - a) * static_cast<int>(fc % 8) / 8);
+        }
+    }
+    updateCenterFrequency();
+    spice.set6581Mobility(measured ? measured->mobility : mobility,
+                         measured ? measured->snakeScale : 1.0);
+    return true;
+}
+
+void Filter6581::updateDevices()
+{
+    const double capScale = FilterModelConfig6581::capacitance(CAPS470) / capacitance;
+    const auto& config = *FilterModelConfig6581::getInstance();
+    for (unsigned i = 0; i < (1u << 16); ++i)
+        vcrCurrent[i] = config.getVcr_n_Ids_term(i, mobility * capScale);
+    hpIntegrator.setCurrentScale(mobility, capScale, vcrCurrent);
+    bpIntegrator.setCurrentScale(mobility, capScale, vcrCurrent);
+    spice.set6581Mobility(measured ? measured->mobility : mobility,
+                         measured ? measured->snakeScale : 1.0);
 }
 
 } // namespace reSIDfp

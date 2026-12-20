@@ -67,6 +67,15 @@ public:
     float output()
     {
         uint32_t wav = waveformGenerator.output();
+        return dacOutput(wav);
+    }
+
+    // Read the tap without clocking the waveform output logic a second time.
+    float lastOutput() const { return dacOutput(waveformGenerator.lastOutput()); }
+
+private:
+    float dacOutput(uint32_t wav) const
+    {
         int env = envelopeGenerator.output();
 
         // DAC imperfections are emulated by using the digital output
@@ -74,6 +83,7 @@ public:
         return wavDAC[wav] * envDAC[env];
     }
 
+public:
     /**
      * Set the analog DAC emulation for waveform generator.
      * Must be called before any operation.

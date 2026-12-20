@@ -12,14 +12,16 @@
 #include <86box/io.h>
 #include <86box/snd_resid.h>
 #include <86box/sound.h>
+#include <86box/timer.h>
 #include <86box/plat_unused.h>
 
 typedef struct ssi2001_t {
     void   *psid;
-    int16_t buffer[SOUNDBUFLEN * 2];
+    int16_t buffer[SOUNDBUFLEN];
     int     pos;
     int     gameport_enabled;
 
+    pc_timer_t render_timer;
     void      *source;
     const int *clock;
 } ssi2001_t;
@@ -40,6 +42,17 @@ ssi2001_update(ssi2001_t *ssi2001)
     ssi2001->pos = clk;
 }
 
+/* Spread synthesis across the block even when the guest makes no SID accesses.
+   The sound source clock still determines the exact number of samples. */
+static void
+ssi2001_poll(void *priv)
+{
+    ssi2001_t *ssi2001 = (ssi2001_t *) priv;
+
+    timer_advance_u64(&ssi2001->render_timer, 1000 * TIMER_USEC);
+    ssi2001_update(ssi2001);
+}
+
 static void
 ssi2001_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
@@ -51,6 +64,14 @@ ssi2001_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         buffer[c] += ssi2001->buffer[c >> 1] / 2;
 
     ssi2001->pos = 0;
+}
+
+static void
+ssi2001_start_audio(ssi2001_t *ssi2001)
+{
+    ssi2001->source = sound_source_add_stream(I_NORMAL, ssi2001_get_buffer, ssi2001);
+    ssi2001->clock  = sound_source_get_pos_ptr(ssi2001->source);
+    timer_add(&ssi2001->render_timer, ssi2001_poll, ssi2001, 1);
 }
 
 static uint8_t
@@ -90,8 +111,7 @@ ssi2001_init(UNUSED(const device_t *info))
     io_sethandler(addr, 0x0020, ssi2001_read, NULL, NULL, ssi2001_write, NULL, NULL, ssi2001);
     if (ssi2001->gameport_enabled)
         gameport_remap(gameport_add(&gameport_201_device), 0x201);
-    ssi2001->source = sound_source_add_stream(I_NORMAL, ssi2001_get_buffer, ssi2001);
-    ssi2001->clock  = sound_source_get_pos_ptr(ssi2001->source);
+    ssi2001_start_audio(ssi2001);
     return ssi2001;
 }
 
@@ -100,6 +120,7 @@ ssi2001_close(void *priv)
 {
     ssi2001_t *ssi2001 = (ssi2001_t *) priv;
 
+    timer_disable(&ssi2001->render_timer);
     sound_source_remove(ssi2001->source);
     sid_close(ssi2001->psid);
 
@@ -126,14 +147,14 @@ entertainer_init(UNUSED(const device_t *info))
     entertainer_t *entertainer = calloc(1, sizeof(entertainer_t));
 
     ssi2001->psid = sid_init(SID_6581_R4_AR, 0.5);
+    sid_set_6581_options(ssi2001->psid, 470, 0);
     sid_reset(ssi2001->psid);
     ssi2001->gameport_enabled = device_get_config_int("gameport");
     io_sethandler(0x200, 0x0001, entertainer_read, NULL, NULL, entertainer_write, NULL, NULL, entertainer);
     io_sethandler(0x280, 0x0020, ssi2001_read, NULL, NULL, ssi2001_write, NULL, NULL, ssi2001);
     if (ssi2001->gameport_enabled)
         gameport_remap(gameport_add(&gameport_201_device), 0x201);
-    ssi2001->source = sound_source_add_stream(I_NORMAL, ssi2001_get_buffer, ssi2001);
-    ssi2001->clock  = sound_source_get_pos_ptr(ssi2001->source);
+    ssi2001_start_audio(ssi2001);
     return ssi2001;
 }
 
@@ -142,6 +163,7 @@ entertainer_close(void *priv)
 {
     ssi2001_t *ssi2001 = (ssi2001_t *) priv;
 
+    timer_disable(&ssi2001->render_timer);
     sound_source_remove(ssi2001->source);
     sid_close(ssi2001->psid);
 
@@ -189,11 +211,12 @@ static const device_config_t ssi2001_config[] = {
         .name           = "sid_caps",
         .description    = "6581 filter capacitors",
         .type           = CONFIG_SELECTION,
-        .default_int    = 470,
+        .default_int    = 1000,
         .selection      = {
             { .description = "330 pF (Galway)", .value = 330 },
             { .description = "470 pF",          .value = 470 },
-            { .description = "2200 pF",         .value = 2200 },
+            { .description = "1 nF (SSI-2001)", .value = 1000 },
+            { .description = "2200 pF",        .value = 2200 },
             { .description = "" }
         }
     },

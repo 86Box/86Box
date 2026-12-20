@@ -170,10 +170,10 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             dev->reopen(dev->Device, NULL, NULL);
 #endif
 
-
         const double master_gain = (sound_muted) ? 0.0 : pow(10.0, (double) sound_gain / 20.0);
         alListenerf(AL_GAIN, (float) master_gain);
 
+        alGetSourcei(source->source, AL_SOURCE_STATE, &state);
         alGetSourcei(source->source, AL_BUFFERS_PROCESSED, &processed);
 
         while ((processed-- > 0) && (source->free_count < OPENAL_BUFFERS)) {
@@ -211,7 +211,6 @@ openal_give_buffer(void *priv, void *src, const void *buf, const int size, UNUSE
             source->queued_frames += size / 2;
         }
 
-        alGetSourcei(source->source, AL_SOURCE_STATE, &state);
         if (state != AL_PLAYING)
             alSourcePlay(source->source);
 

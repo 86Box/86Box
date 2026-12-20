@@ -26,11 +26,15 @@
 #include "FilterModelConfig.h"
 #include "Integrator.h"
 #include "Voice.h"
+#include "SpiceLite.h"
+#include <type_traits>
 
 #include "siddefs-fp.h"
 
 namespace reSIDfp
 {
+
+class FilterModelConfig8580;
 
 /**
  * SID filter base class
@@ -50,6 +54,18 @@ private:
     const Integrator& m_hpIntegrator;
 
     const Integrator& m_bpIntegrator;
+    const float mixerVoiceScale;
+    bool spiceEnabled = false;
+    unsigned summerEnd = 0;
+    unsigned mixerEnd = 0;
+    unsigned analogTaps = 0;
+    float voice1Scale = 1.0f;
+    float voice2Scale = 1.0f;
+    float voice3Scale = 1.0f;
+    int32_t route1 = 0, route2 = 0, route3 = 0, routeExt = 0;
+    int32_t tapLP = 0, tapBP = 0, tapHP = 0;
+    int32_t voice3Connected = -1;
+    int32_t extVoltage = 0;
 
     /// Current filter/voice mixer setting.
     uint16_t* currentMixer = nullptr;
@@ -107,6 +123,8 @@ private:
     uint8_t filt = 0;
 
 protected:
+    SpiceLite spice;
+
     /**
      * Update filter cutoff frequency.
      */
@@ -131,17 +149,10 @@ protected:
 
     virtual void restartIntegrators() = 0;
 
-    inline int32_t getNormalizedVoice(float v, uint8_t env) const
-    {
-        return m_fmc.getNormalizedVoice(v, env);
-    }
-
-    virtual int32_t getNormalizedMixerVoice(float v, uint8_t env) const = 0;
-
 public:
     Filter(const FilterModelConfig& fmc,
            const Integrator& hpIntegrator,
-           const Integrator& bpIntegrator);
+           const Integrator& bpIntegrator, ChipModel model, float mixerScale);
 
     virtual ~Filter() = default;
 
@@ -153,7 +164,16 @@ public:
      * @param voice3 voice 3 in
      * @return filtered output, unsigned 16 bit
      */
-    uint16_t clock(Voice& voice1, Voice& voice2, Voice& voice3);
+    template<class Config, class I, bool Solo = false>
+    uint16_t clock(Voice& voice1, Voice& voice2, Voice& voice3, unsigned solo = 0);
+    template<class Config, bool Solo = false>
+    uint16_t clockSpice(Voice& voice1, Voice& voice2, Voice& voice3, unsigned solo = 0);
+
+    void setAnalogMode(AnalogMode mode);
+    void setAnalogConfig(const AnalogConfig& config) { spice.configure(config); }
+    void setAnalogClock(double hz) { spice.setClock(hz); }
+    void setAnalogCapacitors(const Capacitor* pair) { spice.setCapacitors(pair); }
+    double getAnalogTemperatureC() const { return spice.temperatureC(); }
 
     /**
      * Enable filter.
@@ -194,70 +214,85 @@ public:
      * @param mode_vol Filter Mode/Volume
      */
     void writeMODE_VOL(uint8_t mode_vol);
+    unsigned volumeRegister() const { return vol; }
 
     /**
      * Apply a signal to EXT-IN
      *
      * @param input a signed 16 bit sample
      */
-    void input(int16_t input) { extin = input/65535.f; }
+    void input(int16_t input)
+    {
+        extin = input / 65535.f;
+        updateExtVoltage();
+    }
 
-    void restart() { restartIntegrators(); Vhp = 0; Vlp = 0; Vbp = 0; }
+    void restart() { restartIntegrators(); spice.restart(); Vhp = 0; Vlp = 0; Vbp = 0; }
+
+private:
+    template<bool Solo>
+    static void voiceInputs(Voice& v1, Voice& v2, Voice& v3, unsigned solo,
+                            float (&waves)[3], uint8_t (&envelopes)[3])
+    {
+        // Every oscillator must produce its output, including the voices
+        // used as modulators or read through OSC3 by the player.
+        waves[0] = v1.output();
+        waves[1] = v2.output();
+        waves[2] = v3.output();
+        envelopes[0] = v1.envelope()->output();
+        envelopes[1] = v2.envelope()->output();
+        envelopes[2] = v3.envelope()->output();
+        if (Solo)
+            for (unsigned i = 0; i < 3; ++i)
+                if (solo != i + 1)
+                {
+                    waves[i] = 0.0f;
+                    envelopes[i] = 0;
+                }
+    }
+
+    void updateExtVoltage()
+    {
+        extVoltage = m_fmc.getNormalizedVoice(extin * (filtE ? 1.0f : mixerVoiceScale), 0);
+    }
+
+    template<class Config>
+    inline int32_t route(const Config& config, float wav1, float wav2, float wav3,
+                         uint8_t env1, uint8_t env2, uint8_t env3, int32_t& dry) const
+    {
+        constexpr bool noScaling = std::is_same<Config, FilterModelConfig8580>::value;
+        const int32_t v1 = config.getNormalizedVoice(noScaling ? wav1 : wav1 * voice1Scale, env1);
+        const int32_t v2 = config.getNormalizedVoice(noScaling ? wav2 : wav2 * voice2Scale, env2);
+        const int32_t v3 = config.getNormalizedVoice(noScaling ? wav3 : wav3 * voice3Scale, env3) & voice3Connected;
+        const int32_t wet = (v1 & route1) + (v2 & route2) + (v3 & route3) + (extVoltage & routeExt);
+        dry = v1 + v2 + v3 + extVoltage - wet;
+        return wet;
+    }
 };
 
 } // namespace reSIDfp
 
-#if RESIDFP_INLINING || defined(FILTER_CPP)
-
 namespace reSIDfp
 {
 
-RESIDFP_INLINE
-uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
+template<class Config, class I, bool Solo>
+uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3, unsigned solo)
 {
-    // Waveform outputs
-    const float wav1 = voice1.output();
-    const float wav2 = voice2.output();
-    const float wav3 = voice3.output();
+    float waves[3];
+    uint8_t envelopes[3];
+    voiceInputs<Solo>(voice1, voice2, voice3, solo, waves, envelopes);
+    const auto& config = static_cast<const Config&>(m_fmc);
+    int32_t Vmix;
+    const int32_t inputs = route(config, waves[0], waves[1], waves[2],
+                                 envelopes[0], envelopes[1], envelopes[2], Vmix);
 
-    // Envelope outputs
-    const uint8_t env1 = voice1.envelope()->output();
-    const uint8_t env2 = voice2.envelope()->output();
-    const uint8_t env3 = voice3.envelope()->output();
-
-    // Voltage summer for filter input
-    int32_t Vsum = 0;
-    Vsum += filt1 ? getNormalizedVoice(wav1, env1) : 0;
-    Vsum += filt2 ? getNormalizedVoice(wav2, env2) : 0;
-    Vsum += filt3 ? getNormalizedVoice(wav3, env3) : 0;
-    Vsum += filtE ? getNormalizedVoice(extin, 0) : 0;
-    Vsum += Vlp;
-    Vsum += currentResonance[Vbp];
-
-    // Filter
-    Vhp = currentSummer[Vsum];
-    Vbp = m_hpIntegrator.solve(Vhp);
-    Vlp = m_bpIntegrator.solve(Vbp);
-
-    int32_t Vfilt = 0;
-    if (lp) Vfilt += Vlp;
-    if (bp) Vfilt += Vbp;
-    if (hp) Vfilt += Vhp;
-
-    // Voltage summer for mixer input
-    int32_t Vmix = 0;
-    Vmix += filt1 ? 0 : getNormalizedMixerVoice(wav1, env1);
-    Vmix += filt2 ? 0 : getNormalizedMixerVoice(wav2, env2);
-    // Voice 3 is silenced by voice3off if it is not routed through the filter
-    Vmix += (filt3 || voice3off) ? 0 : getNormalizedMixerVoice(wav3, env3);
-    Vmix += filtE ? 0 : getNormalizedMixerVoice(extin, 0);
-    Vmix += Vfilt;
-
+    Vhp = currentSummer[inputs + Vlp + currentResonance[Vbp]];
+    Vbp = static_cast<const I&>(m_hpIntegrator).solve(Vhp);
+    Vlp = static_cast<const I&>(m_bpIntegrator).solve(Vbp);
+    Vmix += (Vlp & tapLP) + (Vbp & tapBP) + (Vhp & tapHP);
     return currentVolume[currentMixer[Vmix]];
 }
 
 } // namespace reSIDfp
-
-#endif
 
 #endif

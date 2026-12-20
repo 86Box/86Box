@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <numeric>
 #ifdef __has_include
 #  if __has_include(<version>)
 #    include <version>
@@ -34,6 +33,7 @@
 #include <cstring>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #include "siddefs-fp.h"
 
@@ -87,30 +87,15 @@ double I0(double x)
 
 #ifdef RUNTIME_DISPATCH
 
-// https://godbolt.org/z/hz51cTT8s
-
-#if defined(__has_cpp_attribute)
-#  if __has_cpp_attribute( assume )
-#    define CONVOLVE_SIMD(simd, name) \
-        __attribute__ ((__target__ (#simd))) \
-        int32_t convolve_ ## name(const int32_t* a, const int16_t* b, int bLength)  \
-        { \
-            [[assume( bLength > 0 )]]; \
-            int32_t out = std::inner_product(a, a+bLength, b, out); \
-            return (out + (1 << 14)) >> 15; \
-        }
-#  endif
-#endif
-
-#ifndef CONVOLVE_SIMD
-#  define CONVOLVE_SIMD(simd, name) \
-        __attribute__ ((__target__ (#simd))) \
-        int32_t convolve_ ## name(const int32_t* a, const int16_t* b, int bLength)  \
-        { \
-            int32_t out = std::inner_product(a, a+bLength, b, out); \
-            return (out + (1 << 14)) >> 15; \
-        }
-#endif
+#define CONVOLVE_SIMD(simd, name) \
+    __attribute__((__target__(#simd))) \
+    int32_t convolve_ ## name(const int32_t* samples, const int16_t* taps, int count) \
+    { \
+        uint32_t sum = 0; \
+        for (int i = 0; i < count; ++i) \
+            sum += static_cast<uint32_t>(samples[i]) * static_cast<uint32_t>(taps[i]); \
+        return static_cast<int32_t>(sum + (1u << 14)) >> 15; \
+    }
 
 CONVOLVE_SIMD(mmx, mmx)
 CONVOLVE_SIMD(sse2, sse2)
@@ -135,19 +120,10 @@ int32_t convolve(const int32_t* a, const int16_t* b, int bLength)
     [[assume( bLength > 0 )]];
 #  endif
 #endif
-    int32_t out = 0;
-#ifndef __clang__
-    out = std::inner_product(a, a+bLength, b, out);
-#else
-    // Apparently clang is unable to fully optimize the above
-    // feed it some plain ol' C code
-    for (int i=0; i<bLength; i++)
-    {
-        out += a[i] * static_cast<int32_t>(b[i]);
-    }
-#endif
-
-    return (out + (1 << 14)) >> 15;
+    uint32_t out = 0;
+    for (int i = 0; i < bLength; ++i)
+        out += static_cast<uint32_t>(a[i]) * static_cast<uint32_t>(b[i]);
+    return static_cast<int32_t>(out + (1u << 14)) >> 15;
 }
 
 int32_t SincResampler::fir(int subcycle)
@@ -229,7 +205,10 @@ SincResampler::SincResampler(
         // The filter length is equal to the filter order + 1.
         // The filter length must be an odd number (sinc is symmetric with respect to
         // x = 0).
-        firN = static_cast<int>(N * cyclesPerSampleD) + 1;
+        const double length = N * cyclesPerSampleD;
+        if (!(length < RINGSIZE - 1))
+            throw std::invalid_argument("SID sinc filter exceeds its sample history");
+        firN = static_cast<int>(length) + 1;
         firN |= 1;
 
         // Check whether the sample ring buffer would overflow.
