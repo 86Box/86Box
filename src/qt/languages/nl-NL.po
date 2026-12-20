@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 19:02+0000\n"
+"PO-Revision-Date: 2026-12-20 10:52+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -462,16 +462,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xporteer naar 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Vol&gende schijf"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Vol&gende schijf"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "&Vorige schijf"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "&Vorige schijf"
 
 msgid "&Mute"
 msgstr "&Dempen"
@@ -839,7 +839,7 @@ msgid "Stereo"
 msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereo Sound Module"
 
 msgid "&Add"
 msgstr "&Toevoegen"
@@ -848,7 +848,7 @@ msgid "Audio file"
 msgstr "Audiobestand"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Audio- en videobestanden"
 
 msgid "Network stream"
 msgstr "Netwerkstream"
@@ -1404,7 +1404,7 @@ msgid "PCMCIA"
 msgstr "PCMCIA"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "PC Card-brug:"
 
 msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
@@ -1423,22 +1423,22 @@ msgid "Socket %1: %2"
 msgstr "Sleuf %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC-kaarten"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC-kaart &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC-kaart %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Interruptverbindingen"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQs (laptop)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (insteekkaart)"
 
 msgid "Other devices"
 msgstr "Andere apparaten"
@@ -1468,7 +1468,7 @@ msgid "File"
 msgstr "Bestand"
 
 msgid "Geometry"
-msgstr "Meetkunde"
+msgstr "Geometrie"
 
 msgid "KB"
 msgstr "KB"
@@ -1849,6 +1849,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"De PD-cartridge-schijfkopie kon niet worden aangemaakt:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
@@ -2241,10 +2243,10 @@ msgid "Select an icon"
 msgstr "Selecteer een icoon"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Aangepast pictogram gebruiken:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Kon het pictogrambestand niet openen."
 
 msgid "C&lone…"
 msgstr "K&lonen…"
@@ -2481,7 +2483,7 @@ msgid "The disk image has been successfully created."
 msgstr "De schijfkopie is succesvol aangemaakt."
 
 msgid "Raw image"
-msgstr "Ruwe schijfkopie"
+msgstr "Raw-schijfkopie"
 
 msgid "HDI image"
 msgstr "HDI-schijfkopie"
@@ -2514,7 +2516,7 @@ msgid "(N/A)"
 msgstr "(N/B)"
 
 msgid "Raw image (.img)"
-msgstr "Ruwe schijfkopie (.img)"
+msgstr "Raw-schijfkopie (.img)"
 
 msgid "HDI image (.hdi)"
 msgstr "HDI-schijfkopie (.hdi)"
@@ -2539,9 +2541,15 @@ msgstr "QCOW2-verschilschijfkopie (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Veilig wegschrijven (QCOW2): alle schrijfbewerkingen op de hostsysteemschijf "
+"in de juiste volgorde uitvoeren; trager"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Houdt de schijfkopie consistent als het hostsysteem vastloopt of de stroom "
+"uitvalt en zorgt ervoor dat cache-flushes van het gastbesturingssysteem pas "
+"worden voltooid wanneer de gegevens naar de hostsysteemschijf zijn "
+"weggeschreven."
 
 msgid "Large blocks (2 MB)"
 msgstr "Grote blokken (2 MB)"
@@ -2711,16 +2719,20 @@ msgid "Joystick configuration"
 msgstr "Joystick configuratie"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "GamePad-model"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Poorten 3 en 4 zijn doorgelust via poorten 1 en 2. Een GamePad-I kan geen "
+"doorgeluste controller aansturen."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "GamePad-configuratie"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"De GamePad-I in poort %1 kan geen doorgeluste controller aansturen. De "
+"controller in poort %2 zal niet beschikbaar zijn."
 
 msgid "Device"
 msgstr "Apparaat"
@@ -2744,13 +2756,13 @@ msgid "Download file"
 msgstr "Bestand downloaden"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitor van het hoofdvenster"
 
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-&primaire beeldschermen"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Niet-hoofdmonitoren"
 
 msgid "Open screenshots &folder…"
 msgstr "&Map met schermafbeeldingen openen…"
@@ -2991,7 +3003,7 @@ msgid "MIDI Input Device"
 msgstr "MIDI-ingangsapparaat"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "MIDI-kabelvertraging emuleren"
 
 msgid "BIOS file"
 msgstr "BIOS-bestand"
@@ -3489,106 +3501,106 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 3 geheugengrootte"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Bereik 1 beginadres (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Bereik 1 grootte (KB, 0 = none)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Bereik 2 beginadres (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Bereik 2 grootte (KB, 0 = none)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "EMS snelle modus (16-bit EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Uit (8-bit)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Aan (16-bit)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Dubbele paginamodus"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Beginadres van het conventionele geheugen"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Geheugen gebruikt voor basisgeheugen van 640 kB"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Tot 256 kB"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Tot 512 kB"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Tot 768 kB"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Conventioneel geheugen"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (standaard)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Startadres uitgebreid geheugen (kB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Grootte van het uitgebreid geheugen (kB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "EMS-overdrachtsbreedte"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Besturingsadres van de kaart"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "I/O-adres (schakelaars)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "I/O-adres (nieuwe EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (fabrieksinstelling)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Bus (pc-selectiestekker)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8-bits (stekker geplaatst)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16-bits (geen stekker geplaatst)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Conventionele vulling (nieuwe EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Startadres uitgebreide geheugen (kB, nieuwe EEPROM, 0 = geen)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Grootte uitgebreid geheugen (kB, nieuwe EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "ASIC-revisie"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (512 kB uitgebreide granulariteit)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (128 kB uitgebreide granulariteit)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "6MB-piggybackoptie"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Kaartnummer (jumper E9-E12)"
 
 msgid "Enable EMS"
 msgstr "Schakel EMS in"
@@ -4385,7 +4397,7 @@ msgid "Monitor EDID"
 msgstr "EDID-monitor"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "VGA-interrupt"
 
 msgid "Export…"
 msgstr "Exporteren…"
@@ -4550,13 +4562,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (zijdelings)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (liggend)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Doorlopend, 10 x 11 inch"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Doorlopend, 15 x 11 inch"
 
 msgid "Quality"
 msgstr "Kwaliteit"
@@ -4571,13 +4583,13 @@ msgid "Auto LF"
 msgstr "Automatische regelafbreking"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Mincho-lettertype"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Gothic-lettertype"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Japans)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ-kloon"
@@ -5472,10 +5484,10 @@ msgid "Archives"
 msgstr "Archieven"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Afspeellijst"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "De afspeellijst kon niet worden gelezen of bevat geen schijfkopieën."
 
 msgid "New USB flash drive"
 msgstr "Nieuwe USB-stick"
@@ -5659,10 +5671,10 @@ msgid "USB controller"
 msgstr "USB-controller"
 
 msgid "HID version"
-msgstr ""
+msgstr "HID-versie"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Toetsenbordtype"
 
 msgid "AGP card"
 msgstr "AGP-kaart"
@@ -5838,22 +5850,22 @@ msgid "Plug and Play"
 msgstr "Plug-and-play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Plug and Play"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Standaard-/legacyadres"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Standaard-/legacy-IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (jumper)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Adres (jumper)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (jumper)"
 
 msgid "Chipset register address (JP3)"
 msgstr "Chipsetregisteradres (JP3)"
@@ -5883,7 +5895,7 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "Diskettecontroller ingeschakeld (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (vaste IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
 msgstr ""
