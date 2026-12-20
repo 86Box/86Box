@@ -60,7 +60,7 @@ ssi2001_read(uint16_t addr, void *priv)
 
     ssi2001_update(ssi2001);
 
-    return sid_read(addr, priv);
+    return sid_read(addr, ssi2001->psid);
 }
 
 static void
@@ -69,7 +69,7 @@ ssi2001_write(uint16_t addr, uint8_t val, void *priv)
     ssi2001_t *ssi2001 = (ssi2001_t *) priv;
 
     ssi2001_update(ssi2001);
-    sid_write(addr, val, priv);
+    sid_write(addr, val, ssi2001->psid);
 }
 
 void *
@@ -77,8 +77,14 @@ ssi2001_init(UNUSED(const device_t *info))
 {
     ssi2001_t *ssi2001 = calloc(1, sizeof(ssi2001_t));
 
-    ssi2001->psid = sid_init(device_get_config_int("sid_config"),device_get_config_int("sid_adjustment"));
+    const char *adjustment = device_get_config_string("sid_adjustment");
+    char       *end;
+    double      curve = strtod(adjustment, &end);
+    if (end == adjustment || *end || !(curve >= 0.0 && curve <= 1.0))
+        curve = 0.5;
+    ssi2001->psid = sid_init(device_get_config_hex16("sid_config"), curve);
     sid_reset(ssi2001->psid);
+    sid_set_6581_options(ssi2001->psid, device_get_config_int("sid_caps"), device_get_config_int("sid_strong_ps"));
     uint16_t addr             = device_get_config_hex16("base");
     ssi2001->gameport_enabled = device_get_config_int("gameport");
     io_sethandler(addr, 0x0020, ssi2001_read, NULL, NULL, ssi2001_write, NULL, NULL, ssi2001);
@@ -119,7 +125,7 @@ entertainer_init(UNUSED(const device_t *info))
     ssi2001_t     *ssi2001     = calloc(1, sizeof(ssi2001_t));
     entertainer_t *entertainer = calloc(1, sizeof(entertainer_t));
 
-    ssi2001->psid = sid_init(0, 0.5);
+    ssi2001->psid = sid_init(SID_6581_R4_AR, 0.5);
     sid_reset(ssi2001->psid);
     ssi2001->gameport_enabled = device_get_config_int("gameport");
     io_sethandler(0x200, 0x0001, entertainer_read, NULL, NULL, entertainer_write, NULL, NULL, entertainer);
@@ -148,55 +154,60 @@ static const device_config_t ssi2001_config[] = {
         .name           = "base",
         .description    = "Address",
         .type           = CONFIG_HEX16,
-        .default_string = NULL,
         .default_int    = 0x280,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
         .selection      = {
             { .description = "0x280", .value = 0x280 },
             { .description = "0x2A0", .value = 0x2A0 },
             { .description = "0x2C0", .value = 0x2C0 },
             { .description = "0x2E0", .value = 0x2E0 },
-            { .description = ""                      }
-        },
-        .bios           = { { 0 } }
+            { .description = "" }
+        }
     },
     {
         .name           = "gameport",
         .description    = "Enable Game port",
         .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
+        .default_int    = 0
     },
     {
         .name           = "sid_config",
-        .description    = "SID Model",
+        .description    = "SID chip",
         .type           = CONFIG_HEX16,
-        .default_string = NULL,
-        .default_int    = 0x000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {             
-		{ .description = "8580", .value = 0x001 },
-        { .description = "6581", .value = 0x000 },
-		{ .description = ""                      }
-		},
-        .bios           = { { 0 } }
+        .default_int    = SID_6581_R4_AR,
+        .selection      = {
+            { .description = "6581R4 AR (original)",   .value = SID_6581_R4_AR },
+            { .description = "6581R2 (4383)",          .value = SID_6581_R2_4383 },
+            { .description = "6581R2 (0384)",          .value = SID_6581_R2_0384 },
+            { .description = "6581R3 (0486S)",         .value = SID_6581_R3_0486 },
+            { .description = "8580R5 (1088, virtual)", .value = SID_8580_R5_1088 },
+            { .description = "8580R5 (4887, virtual)", .value = SID_8580_R5_4887 },
+            { .description = "8580R5 (1489, virtual)", .value = SID_8580_R5_1489 },
+            { .description = "" }
+        }
     },
-	{
+    {
+        .name           = "sid_caps",
+        .description    = "6581 filter capacitors",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 470,
+        .selection      = {
+            { .description = "330 pF (Galway)", .value = 330 },
+            { .description = "470 pF",          .value = 470 },
+            { .description = "2200 pF",         .value = 2200 },
+            { .description = "" }
+        }
+    },
+    {
+        .name           = "sid_strong_ps",
+        .description    = "6581 strong pulse + saw",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "sid_adjustment",
-        .description    = "SID Filter Strength",
+        .description    = "SID filter curve (0–1)",
         .type           = CONFIG_STRING,
-        .default_string = "0.5",
-		.default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {{"0.5"}},
-        .bios           = { { 0 } }
+        .default_string = "0.5"
     },
     { .name = "", .description = "", .type = CONFIG_END }
 // clang-format off

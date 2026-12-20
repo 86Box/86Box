@@ -33,7 +33,7 @@ namespace reSIDfp
  * @param res the resistance value in Ohms
  * @param cap the capacitance value in Farads
  */
-inline double getRC(double res, double cap)
+constexpr inline double getRC(double res, double cap)
 {
     return res * cap;
 }
@@ -45,15 +45,28 @@ ExternalFilter::ExternalFilter()
 
 void ExternalFilter::setClockFrequency(double frequency)
 {
-    const double dt = 1. / frequency;
+    m_frequency = frequency;
+    recalcParams();
+}
+
+void ExternalFilter::setExtResistance(double res)
+{
+    // TODO should be logarithmic
+    m_ext_res = 1e3 + ((1. - res) * 9e3);
+    recalcParams();
+}
+
+void ExternalFilter::recalcParams()
+{
+    const double dt = 1. / m_frequency;
 
     // Low-pass:  R = 10kOhm, C = 1000pF; w0l = dt/(dt+RC) = 1e-6/(1e-6+1e4*1e-9) = 0.091
-    // Cutoff 1/2*PI*RC = 1/2*PI*1e4*1e-9 = 15915.5 Hz
-    w0lp_1_s7 = static_cast<int>((dt / (dt + getRC(10e3, 1000e-12))) * (1 << 7) + 0.5);
+    // Cutoff 1/(2*PI*RC) = 1/(2*PI*1e4*1e-9) = 15915.5 Hz
+    w0lp_1_s7 = static_cast<int32_t>((dt / (dt + getRC(10e3, 1000e-12))) * (1 << 7) + 0.5);
 
-    // High-pass: R = 10kOhm, C = 10uF;   w0h = dt/(dt+RC) = 1e-6/(1e-6+1e4*1e-5) = 0.00000999
-    // Cutoff 1/2*PI*RC = 1/2*PI*1e4*1e-5 = 1.59155 Hz
-    w0hp_1_s17 = static_cast<int>((dt / (dt + getRC(10e3, 10e-6))) * (1 << 17) + 0.5);
+    // High-pass: R = 1-10kOhm, C = 10uF;  w0h = dt/(dt+RC)
+    // Cutoff 1/(2*PI*RC) ∈ [1.59155,15.9155] Hz
+    w0hp_1_s17 = static_cast<int32_t>((dt / (dt + getRC(m_ext_res, 10e-6))) * (1 << 17) + 0.5);
 }
 
 void ExternalFilter::reset()

@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2022 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2025 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2004 Dag Lem <resid@nimrod.no>
  *
@@ -26,6 +26,8 @@
 #include "siddefs-fp.h"
 #include "WaveformGenerator.h"
 #include "EnvelopeGenerator.h"
+
+#include <cstdint>
 
 namespace reSIDfp
 {
@@ -59,14 +61,13 @@ public:
      *
      * Ideal range [-2048*255, 2047*255].
      *
-     * @param ringModulator Ring-modulator for waveform
      * @return the voice analog output
      */
-    RESID_INLINE
-    float output(const WaveformGenerator* ringModulator)
+    RESIDFP_INLINE
+    float output()
     {
-        unsigned int const wav = waveformGenerator.output(ringModulator);
-        unsigned int const env = envelopeGenerator.output();
+        uint32_t wav = waveformGenerator.output();
+        int env = envelopeGenerator.output();
 
         // DAC imperfections are emulated by using the digital output
         // as an index into a DAC lookup table.
@@ -89,16 +90,30 @@ public:
      */
     void setEnvDAC(float* dac) { envDAC = dac; }
 
+    /**
+     * Set the modulator voice.
+     *
+     * @param modulator Ring-modulator for waveform
+     */
+    void setOtherVoices(Voice& prev, Voice& next)
+    {
+        waveformGenerator.setOtherWaveforms(prev.wave(), next.wave());
+    }
+
     WaveformGenerator* wave() { return &waveformGenerator; }
 
     EnvelopeGenerator* envelope() { return &envelopeGenerator; }
+
+    const WaveformGenerator* wave() const { return &waveformGenerator; }
+
+    const EnvelopeGenerator* envelope() const { return &envelopeGenerator; }
 
     /**
      * Write control register.
      *
      * @param control Control register value.
      */
-    void writeCONTROL_REG(unsigned char control)
+    void writeCONTROL_REG(uint8_t control)
     {
         waveformGenerator.writeCONTROL_REG(control);
         envelopeGenerator.writeCONTROL_REG(control);

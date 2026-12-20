@@ -15,8 +15,21 @@
 
 set(CMAKE_CXX_STANDARD 17)
 
+# Autoconf substitutions for the vendored libresidfp core.
+set(PACKAGE_VERSION "1.3.0")
+set(RESIDFP_INLINING 1)
+set(RESIDFP_INLINE inline)
+set(RESIDFP_BRANCH_HINTS 1)
+set(HAVE_BUILTIN_EXPECT 0)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set(HAVE_BUILTIN_EXPECT 1)
+endif()
+configure_file(siddefs-fp.h.in siddefs-fp.h @ONLY)
+
 add_library(resid-fp STATIC Dac.cpp EnvelopeGenerator.cpp ExternalFilter.cpp
     Filter.cpp Filter6581.cpp Filter8580.cpp FilterModelConfig.cpp
     FilterModelConfig6581.cpp FilterModelConfig8580.cpp
-    Integrator6581.cpp Integrator8580.cpp OpAmp.cpp SID.cpp
+    Integrator6581.cpp Integrator8580.cpp OpAmp.cpp SID.cpp State.cpp version.cc
     Spline.cpp WaveformCalculator.cpp WaveformGenerator.cpp resample/SincResampler.cpp)
+
+target_include_directories(resid-fp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")

@@ -1,109 +1,100 @@
 #include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 #include "resid-fp/sid.h"
-#include <86box/plat.h>
 #include <86box/snd_resid.h>
 
 #define RESID_FREQ 48000
 
 using reSIDfp::SID;
 
-typedef struct psid_t {
-    /* resid sid implementation */
-    SID    *sid;
-    int16_t last_sample;
-} psid_t;
-
-psid_t *psid;
+struct psid_t {
+    SID              sid;
+    reSIDfp::CapsType caps = reSIDfp::CAPS470;
+    bool             is6581 = true;
+};
 
 void *
-sid_init(uint8_t type, double range)
+sid_init(int type, double curve)
 {
-    reSIDfp::SamplingMethod method         = reSIDfp::RESAMPLE;
-    float                   cycles_per_sec = 14318180.0 / 16.0;
+    auto *psid = new psid_t;
+    auto &sid  = psid->sid;
 
-    psid      = new psid_t;
-    psid->sid = new SID;
-	psid->sid->setFilter6581Range(range);
-	psid->sid->reset();
+    const bool newer = sid_is_8580(type);
+    psid->is6581 = !newer;
+    sid.setChipModel(newer ? reSIDfp::CSG8580 : reSIDfp::MOS6581);
+    // reSIDfp has no R4 AR measurement. Keep the original average 6581
+    // profile (sample 0486S) for that package and old configurations.
     switch (type) {
+        case SID_6581_R2_4383:
+        case SID_8580_R5_4887:
+            sid.setCombinedWaveforms(reSIDfp::WEAK);
+            break;
+        case SID_6581_R2_0384:
+        case SID_8580_R5_1489:
+            sid.setCombinedWaveforms(reSIDfp::STRONG);
+            break;
         default:
-		    psid->sid->setChipModel(reSIDfp::MOS6581);
-			break;
-        case 0:
-            psid->sid->setChipModel(reSIDfp::MOS6581);
-			break;
-        case 1:
-            psid->sid->setChipModel(reSIDfp::MOS8580);
-			break;
+            sid.setCombinedWaveforms(reSIDfp::AVERAGE);
+            break;
     }
-
-
-
-    for (uint8_t c = 0; c < 32; c++)
-        psid->sid->write(c, 0);
-
-    try {
-        psid->sid->setSamplingParameters(cycles_per_sec, method, (float) RESID_FREQ);
-    } catch (reSIDfp::SIDError) {
-#if 0
-        printf("reSID failed!\n");
-#endif
-    }
-
-    psid->sid->input(0);
-
-    return (void *) psid;
+    // Curve is per chip. reSIDfp's 6581 range setter changes global tables.
+    if (newer)
+        sid.setFilter8580Curve(curve);
+    else
+        sid.setFilter6581Curve(curve);
+    sid.setSamplingParameters(14318180.0 / 16.0, reSIDfp::RESAMPLE, RESID_FREQ);
+    sid.input(0);
+    return psid;
 }
 
 void
-sid_close(UNUSED(void *priv))
+sid_set_6581_options(void *priv, int capacitance_pf, int strong_ps)
 {
-    delete psid->sid;
-#if 0
-    free(psid);
-#endif
+    auto *psid = static_cast<psid_t *>(priv);
+    if (!psid->is6581)
+        return;
+
+    psid->caps = capacitance_pf == 330 ? reSIDfp::CAPS330 :
+                 capacitance_pf == 2200 ? reSIDfp::CAPS2200 : reSIDfp::CAPS470;
+    psid->sid.enableStrongPS(strong_ps != 0);
 }
 
 void
-sid_reset(UNUSED(void *priv))
+sid_close(void *priv)
 {
-    psid->sid->reset();
+    delete static_cast<psid_t *>(priv);
+}
 
+void
+sid_reset(void *priv)
+{
+    auto *psid = static_cast<psid_t *>(priv);
+    psid->sid.reset();
     for (uint8_t c = 0; c < 32; c++)
-        psid->sid->write(c, 0);
+        psid->sid.write(c, 0);
 }
 
 uint8_t
-sid_read(uint16_t addr, UNUSED(void *priv))
+sid_read(uint16_t addr, void *priv)
 {
-    return psid->sid->read(addr & 0x1f);
+    return static_cast<psid_t *>(priv)->sid.read(addr & 0x1f);
 }
 
 void
-sid_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
+sid_write(uint16_t addr, uint8_t val, void *priv)
 {
-    psid->sid->write(addr & 0x1f, val);
+    static_cast<psid_t *>(priv)->sid.write(addr & 0x1f, val);
 }
 
-#define CLOCK_DELTA(n) (int) (((14318180.0 * n) / 16.0) / (float) RESID_FREQ)
-
-static void
-fillbuf2(int &count, int16_t *buf, UNUSED(int len))
-{
-    int c = psid->sid->clock(count, buf);
-
-    if (!c)
-        *buf = psid->last_sample;
-    psid->last_sample = *buf;
-}
 void
-sid_fillbuf(int16_t *buf, int len, UNUSED(void *priv))
+sid_fillbuf(int16_t *buf, int len, void *priv)
 {
-    int x = CLOCK_DELTA(len);
-
-    fillbuf2(x, buf, len);
+    if (len <= 0)
+        return;
+    auto *psid = static_cast<psid_t *>(priv);
+    // reSIDfp shares the 6581 coefficient table. Select this card's
+    // capacitors before each block on the emulation thread.
+    if (psid->is6581)
+        psid->sid.set6581caps(psid->caps);
+    psid->sid.clock(buf, len);
 }

@@ -26,7 +26,7 @@
 #include "Integrator.h"
 #include "FilterModelConfig8580.h"
 
-#include <stdint.h>
+#include <cstdint>
 #include <cassert>
 
 #include "siddefs-fp.h"
@@ -54,15 +54,17 @@ namespace reSIDfp
  */
 class Integrator8580 : public Integrator
 {
+    friend class State;
+
 private:
-    unsigned short nVgt;
-    unsigned short n_dac;
+    uint16_t nVgt;
+    uint16_t n_dac;
 
     FilterModelConfig8580& fmc;
 
 public:
-    Integrator8580(FilterModelConfig8580& fmc) :
-        fmc(fmc)
+    explicit Integrator8580(FilterModelConfig8580& new_fmc) :
+        fmc(new_fmc)
     {
         setV(1.5);
     }
@@ -73,8 +75,7 @@ public:
     void setFc(double wl)
     {
         // Normalized current factor, 1 cycle at 1MHz.
-        // Fit in 5 bits.
-        n_dac = fmc.getNormalizedCurrentFactor(wl);
+        n_dac = fmc.getNormalizedCurrentFactor<17>(wl);
     }
 
     /**
@@ -93,7 +94,7 @@ public:
         nVgt = fmc.getNormalizedValue(Vgt);
     }
 
-    int solve(int vi) const override;
+    int32_t solve(int32_t vi) const override;
 };
 
 } // namespace reSIDfp

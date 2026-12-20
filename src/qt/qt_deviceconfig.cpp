@@ -63,6 +63,7 @@ extern "C" {
 #include <86box/video.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
+#include <86box/snd_resid.h>
 }
 
 #include "qt_filefield.hpp"
@@ -706,6 +707,20 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     const _device_config_ *config = device->config;
 
     const bool has_pages = dc.ProcessConfig(&device_context, config, false);
+    if (device == &ssi2001_device) {
+        auto *model = dc.findChild<QComboBox *>("sid_config");
+        auto *caps = dc.findChild<QComboBox *>("sid_caps");
+        auto *pulse = dc.findChild<QCheckBox *>("sid_strong_ps");
+        if (model && caps && pulse) {
+            const auto updateSid = [model, caps, pulse] {
+                const bool enabled = !sid_is_8580(model->currentData().toInt());
+                caps->setEnabled(enabled);
+                pulse->setEnabled(enabled);
+            };
+            connect(model, qOverload<int>(&QComboBox::currentIndexChanged), &dc, updateSid);
+            updateSid();
+        }
+    }
     if (device == &pc98_118_device)
         pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
 

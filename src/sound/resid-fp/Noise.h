@@ -1,9 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2013 Leandro Nini <drfiemost@users.sourceforge.net>
- * Copyright 2007-2010 Antti Lankila
- * Copyright (C) 2004  Dag Lem <resid@nimrod.no>
+ * Copyright 2026 Leandro Nini <drfiemost@users.sourceforge.net>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,29 +18,47 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-#ifndef POTENTIOMETER_H
-#define POTENTIOMETER_H
+#ifndef NOISE_H
+#define NOISE_H
 
 namespace reSIDfp
 {
 
-/**
- * Potentiometer representation.
- *
- * This class will probably never be implemented in any real way.
- *
- * @author Ken Händel
- * @author Dag Lem
- */
-class Potentiometer
+class Noise
 {
+private:
+    mutable uint32_t m_wnoise = 34653463u;
+    mutable int32_t m_hpnoise = 0;
+
+    uint32_t m_mask;
+    int32_t m_middle;
+
+    static constexpr int defLevel = 5;
 public:
-    /**
-     * Read paddle value. Not modeled.
-     *
-     * @return paddle value (always 0xff)
-     */
-    unsigned char readPOT() const { return 0xff; }
+    Noise()
+    {
+        setLevel(defLevel);
+    }
+
+    void setLevel(int level)
+    {
+        m_mask = (1u << level) - 1;
+        m_middle = 1 << (level - 1);
+    }
+
+    inline int32_t output() const
+    {
+        // white noise
+        m_wnoise = m_wnoise * 1664525u + 1013904223u;
+
+        // Reduce to 8bit signed
+        int32_t n = (int32_t)((m_wnoise >> 20) & m_mask) - m_middle;
+
+        // high-passed noise
+        m_hpnoise = m_hpnoise + ((n - m_hpnoise) / 8);
+
+        return n - m_hpnoise;
+    }
 };
 
 } // namespace reSIDfp

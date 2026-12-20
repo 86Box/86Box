@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2020 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2025 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2004 Dag Lem <resid@nimrod.no>
  *
@@ -25,6 +25,8 @@
 
 #include "siddefs-fp.h"
 
+#include <cstdint>
+
 namespace reSIDfp
 {
 
@@ -34,6 +36,11 @@ namespace reSIDfp
  * acts as a high-pass filter with a cutoff dependent on the attached audio
  * equipment impedance. Here we suppose an impedance of 10kOhm resulting
  * in a 3 dB attenuation at 1.6Hz.
+ * The STC networks are connected with a [BJT] based [common collector]
+ * used as a voltage follower (featuring a 2SC1815 NPN transistor).
+ *
+ * To operate properly the 6581 audio output needs a pull-down resistor,
+ * 1KOhm is the recommended value.
  *
  * ~~~
  *                                 9/12V
@@ -42,7 +49,7 @@ namespace reSIDfp
  *      +---o----R---o--------o-----(K)          +-----
  *  out |   |        |        |      |           |audio
  * -----+   R 1k     C 1000   |      |    10 uF  |
- *          |        |  pF    +-C----o-----C-----+ 10k
+ *          |        |  pF    +-C----o-----C-----+ ~10k
  *                             470   |           |
  *         GND      GND         pF   R 1K        | amp
  *          *                   **   |           +-----
@@ -50,13 +57,27 @@ namespace reSIDfp
  *                                  GND
  * ~~~
  *
- * The STC networks are connected with a [BJT] based [common collector]
- * used as a voltage follower (featuring a 2SC1815 NPN transistor).
- *
- * * To operate properly the 6581 audio output needs a pull-down resistor
- *   (1KOhm recommended, not needed on 8580)
- * ** The C64c board additionally includes a [bootstrap] condenser to increase
+ * * Pulldown resistor, only for the 6581.
+ * ** The C64c board additionally includes a [bootstrap] capacitor to increase
  *    the input impedance of the common collector.
+ *
+ * The C128 boards include an additional capacitor and a resistor
+ * to the ouptput stage.
+ *
+ * ~~~
+ *                                 9/12V
+ * -----+
+ * audio|       10k                  |
+ *      +---o----R---o--------o-----(K)                    +-----
+ *  out |   |        |        |      |                     |audio
+ * -----+   R 1k     C 1000   |      |        10 uF        |
+ *          |        |  pF    +-C----o-----o----C---o------+ ~10k
+ *                             470   |     |        |      |
+ *         GND      GND         pF   R 1K  C 220pF  R 47K  | amp
+ *          *                        |     |        |      +-----
+ *
+ *                                  GND   GND      GND
+ * ~~~
  *
  * [BJT]: https://en.wikipedia.org/wiki/Bipolar_junction_transistor
  * [common collector]: https://en.wikipedia.org/wiki/Common_collector
@@ -64,24 +85,34 @@ namespace reSIDfp
  */
 class ExternalFilter
 {
+    friend class State;
+
 private:
     /// Lowpass filter voltage
-    int Vlp;
+    int32_t Vlp;
 
     /// Highpass filter voltage
-    int Vhp;
+    int32_t Vhp;
 
-    int w0lp_1_s7 = 0;
+    int32_t w0lp_1_s7 = 0;
 
-    int w0hp_1_s17 = 0;
+    int32_t w0hp_1_s17 = 0;
+
+    double m_frequency;
+
+    double m_ext_res = 10e3;
+
+private:
+    void recalcParams();
 
 public:
     /**
      * SID clocking.
      *
-     * @param input
+     * @param input input sample, signed 16 bit
+     * @return filtered sample, signed 16 bit
      */
-    int clock(int input);
+    int32_t clock(int32_t input);
 
     /**
      * Constructor.
@@ -91,9 +122,16 @@ public:
     /**
      * Setup of the external filter sampling parameters.
      *
-     * @param frequency the main system clock frequency
+     * @param frequency the main system clock frequency in Hertz
      */
     void setClockFrequency(double frequency);
+
+    /**
+     * Setup of the external filter sampling parameters.
+     *
+     * @param res the resistance value in Ohms
+     */
+    void setExtResistance(double res);
 
     /**
      * SID reset.
@@ -103,17 +141,22 @@ public:
 
 } // namespace reSIDfp
 
-#if RESID_INLINING || defined(EXTERNALFILTER_CPP)
+#if RESIDFP_INLINING || defined(EXTERNALFILTER_CPP)
 
 namespace reSIDfp
 {
 
-RESID_INLINE
-int ExternalFilter::clock(int input)
+RESIDFP_INLINE
+int32_t ExternalFilter::clock(int32_t input)
 {
-    const int Vi = (input<<11) - (1 << (11+15));
-    const int dVlp = (w0lp_1_s7 * (Vi - Vlp) >> 7);
-    const int dVhp = (w0hp_1_s17 * (Vlp - Vhp) >> 17);
+#if __cplusplus >= 202002L
+    const int32_t Vi = input << 11;
+#else
+    // Left shift of negative values is undefined
+    const int32_t Vi = input * (1 << 11);
+#endif
+    const int32_t dVlp = (w0lp_1_s7 * (Vi - Vlp)) >> 7;
+    const int32_t dVhp = (w0hp_1_s17 * (Vlp - Vhp)) >> 17;
     Vlp += dVlp;
     Vhp += dVhp;
     return (Vlp - Vhp) >> 11;

@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2024 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2026 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2004 Dag Lem <resid@nimrod.no>
  *
@@ -24,9 +24,8 @@
 
 #include "sid.h"
 
+#include <algorithm>
 #include <limits>
-
-#include "sidcxx11.h"
 
 #include "array.h"
 #include "Dac.h"
@@ -35,6 +34,7 @@
 #include "WaveformCalculator.h"
 #include "resample/TwoPassSincResampler.h"
 #include "resample/ZeroOrderResampler.h"
+#include "resample/PassThrough.h"
 
 namespace reSIDfp
 {
@@ -72,7 +72,7 @@ constexpr unsigned int OSC_DAC_BITS = 12;
  *
  *        ldx #$00
  *        lda #$38        ; Tweak this to find the "zero" level
- *l       cmp $d41b
+ * l      cmp $d41b
  *        bne l
  *        stx $d40e        ; Stop frequency counter - freeze waveform output
  *        brk
@@ -105,13 +105,16 @@ constexpr unsigned int OSC_DAC_BITS = 12;
  * To me that seems as regular 8580s have somewhat wide 0-level range,
  * whereas that digi-compatible 8580 has it very narrow.
  * On my 6581R4AR has 0x3A as the only value giving the same output level as 1.prg
+ *
+ * NOTE: this needs more in-depth analysis.
+ * There is no evidence in the schematics for a DC offset in the 8580
+ * and it would make digis too loud.
  */
 //@{
-#ifdef USE_RESID_UNUSED
 constexpr unsigned int OFFSET_6581 = 0x380;
 constexpr unsigned int OFFSET_8580 = 0x9c0;
-#endif
 //@}
+
 
 /**
  * Bus value stays alive for some time after each operation.
@@ -135,13 +138,31 @@ constexpr int BUS_TTL_6581 = 0x01d00;
 constexpr int BUS_TTL_8580 = 0xa2000;
 //@}
 
+// Clamp parameter in defined range
+template<typename T, int min, int max>
+T clamp(T param)
+{
+#ifdef HAVE_CXX17
+     return std::clamp(param, (T)min, (T)max);
+#else
+     return std::max(std::min(param, (T)max), (T)min);
+#endif
+}
+
 SID::SID() :
     filter6581(new Filter6581()),
     filter8580(new Filter8580()),
     resampler(nullptr),
-    cws(AVERAGE)
+    offset_6581(OFFSET_6581),
+    cws(AVERAGE),
+    dacLeakage(1.0),
+    p(new Params)
 {
-    setChipModel(MOS6581);
+    voice[0].setOtherVoices(voice[2], voice[1]);
+    voice[1].setOtherVoices(voice[0], voice[2]);
+    voice[2].setOtherVoices(voice[1], voice[0]);
+
+    setChipModel(CSG8580);
     reset();
 }
 
@@ -149,20 +170,24 @@ SID::~SID()
 {
     delete filter6581;
     delete filter8580;
+    delete p;
 }
 
 void SID::setFilter6581Curve(double filterCurve)
 {
+    p->filterCurve6581 = clamp<double, 0, 1>(filterCurve);
     filter6581->setFilterCurve(filterCurve);
 }
 
 void SID::setFilter6581Range(double adjustment)
 {
+    p->filterRange6581 = clamp<double, 0, 1>(adjustment);
     filter6581->setFilterRange(adjustment);
 }
 
 void SID::setFilter8580Curve(double filterCurve)
 {
+    p->filterCurve8580 = clamp<double, 0, 1>(filterCurve);
     filter8580->setFilterCurve(filterCurve);
 }
 
@@ -179,7 +204,7 @@ void SID::voiceSync(bool sync)
         // Synchronize the 3 waveform generators.
         for (int i = 0; i < 3; i++)
         {
-            voice[i].wave()->synchronize(voice[(i + 1) % 3].wave(), voice[(i + 2) % 3].wave());
+            voice[i].wave()->synchronize();
         }
     }
 
@@ -191,7 +216,7 @@ void SID::voiceSync(bool sync)
         WaveformGenerator* const wave = voice[i].wave();
         const unsigned int freq = wave->readFreq();
 
-        if (wave->readTest() || freq == 0 || !voice[(i + 1) % 3].wave()->readSync())
+        if (wave->readTest() || freq == 0 || !voice[i].wave()->readFollowingVoiceSync())
         {
             continue;
         }
@@ -206,9 +231,9 @@ void SID::voiceSync(bool sync)
     }
 }
 
-void SID::setChipModel(ChipModel model)
+void SID::setChipModel(ChipModel new_model)
 {
-    switch (model)
+    switch (new_model)
     {
     case MOS6581:
         filter = filter6581;
@@ -216,7 +241,7 @@ void SID::setChipModel(ChipModel model)
         modelTTL = BUS_TTL_6581;
         break;
 
-    case MOS8580:
+    case CSG8580:
         filter = filter8580;
         scaleFactor = 5;
         modelTTL = BUS_TTL_8580;
@@ -226,16 +251,16 @@ void SID::setChipModel(ChipModel model)
         throw SIDError("Unknown chip type");
     }
 
-    this->model = model;
+    model = new_model;
 
     // calculate waveform-related tables
-    matrix_t* wavetables = WaveformCalculator::getInstance()->getWaveTable();
-    matrix_t* pulldowntables = WaveformCalculator::getInstance()->buildPulldownTable(model, cws);
+    rc_matrix_t wavetables = WaveformCalculator::getInstance()->getWaveTable();
+    rc_matrix_t pulldowntables = WaveformCalculator::getInstance()->buildPulldownTable(model, cws);
 
     // calculate envelope DAC table
     {
         Dac dacBuilder(ENV_DAC_BITS);
-        dacBuilder.kinkedDac(model);
+        dacBuilder.kinkedDac(model, dacLeakage);
 
         for (unsigned int i = 0; i < (1 << ENV_DAC_BITS); i++)
         {
@@ -248,14 +273,13 @@ void SID::setChipModel(ChipModel model)
 
     {
         Dac dacBuilder(OSC_DAC_BITS);
-        dacBuilder.kinkedDac(model);
+        dacBuilder.kinkedDac(model, dacLeakage);
 
-        //const double offset = dacBuilder.getOutput(is6581 ? OFFSET_6581 : OFFSET_8580);
-        const double offset = dacBuilder.getOutput(0x7ff);
+        const double offset = dacBuilder.getOutput(is6581 ? offset_6581 : 0x800, is6581);
 
         for (unsigned int i = 0; i < (1 << OSC_DAC_BITS); i++)
         {
-            const double dacValue = dacBuilder.getOutput(i);
+            const double dacValue = dacBuilder.getOutput(i, is6581);
             oscDAC[i] = static_cast<float>(dacValue - offset);
         }
     }
@@ -269,11 +293,13 @@ void SID::setChipModel(ChipModel model)
         voice[i].wave()->setWaveformModels(wavetables);
         voice[i].wave()->setPulldownModels(pulldowntables);
     }
+
+    filter->restart();
 }
 
-void SID::setCombinedWaveforms(CombinedWaveforms cws)
+void SID::setCombinedWaveforms(CombinedWaveforms new_cws)
 {
-    switch (cws)
+    switch (new_cws)
     {
     case AVERAGE:
     case WEAK:
@@ -284,10 +310,10 @@ void SID::setCombinedWaveforms(CombinedWaveforms cws)
         throw SIDError("Unknown combined waveforms type");
     }
 
-    this->cws = cws;
+    cws = new_cws;
 
     // rebuild waveform-related tables
-    matrix_t* pulldowntables = WaveformCalculator::getInstance()->buildPulldownTable(model, cws);
+    rc_matrix_t pulldowntables = WaveformCalculator::getInstance()->buildPulldownTable(model, cws);
 
     for (int i = 0; i < 3; i++)
     {
@@ -322,17 +348,38 @@ void SID::input(int value)
     filter8580->input(value);
 }
 
-unsigned char SID::read(int offset)
+uint8_t SID::peek(int offset) const
 {
     switch (offset)
     {
     case 0x19: // X value of paddle
-        busValue = potX.readPOT();
+        return paddleX;
+
+    case 0x1a: // Y value of paddle
+        return paddleY;
+
+    case 0x1b: // Voice #3 waveform output
+        return voice[2].wave()->readOSC();
+
+    case 0x1c: // Voice #3 ADSR output
+        return voice[2].envelope()->readENV();
+
+    default:
+        return busValue;
+    }
+}
+
+uint8_t SID::read(int offset)
+{
+    switch (offset)
+    {
+    case 0x19: // X value of paddle
+        busValue = paddleX;
         busValueTtl = modelTTL;
         break;
 
     case 0x1a: // Y value of paddle
-        busValue = potY.readPOT();
+        busValue = paddleY;
         busValueTtl = modelTTL;
         break;
 
@@ -357,7 +404,7 @@ unsigned char SID::read(int offset)
     return busValue;
 }
 
-void SID::write(int offset, unsigned char value)
+void SID::write(int offset, uint8_t value)
 {
     busValue = value;
     busValueTtl = modelTTL;
@@ -490,8 +537,46 @@ void SID::setSamplingParameters(double clockFrequency, SamplingMethod method, do
         resampler.reset(TwoPassSincResampler::create(clockFrequency, samplingFrequency));
         break;
 
+    case NONE:
+        resampler.reset(new PassThrough());
+        break;
+
     default:
         throw SIDError("Unknown sampling method");
+    }
+
+    p->method = method;
+    p->samplingFrequency = samplingFrequency;
+}
+
+void SID::clockDigital(unsigned int cycles)
+{
+    ageBusValue(cycles);
+
+    while (cycles != 0)
+    {
+        int delta_t = std::min(nextVoiceSync, cycles);
+
+        if (delta_t > 0)
+        {
+            for (int i = 0; i < delta_t; i++)
+            {
+                clockWaveGen();
+                clockEnvGen();
+
+                voice[0].wave()->output();
+                voice[1].wave()->output();
+                voice[2].wave()->output();
+            }
+
+            cycles -= delta_t;
+            nextVoiceSync -= delta_t;
+        }
+
+        if (nextVoiceSync == 0)
+        {
+            voiceSync(true);
+        }
     }
 }
 
@@ -508,13 +593,11 @@ void SID::clockSilent(unsigned int cycles)
             for (int i = 0; i < delta_t; i++)
             {
                 // clock waveform generators (can affect OSC3)
-                voice[0].wave()->clock();
-                voice[1].wave()->clock();
-                voice[2].wave()->clock();
+                clockWaveGen();
 
-                voice[0].wave()->output(voice[2].wave());
-                voice[1].wave()->output(voice[0].wave());
-                voice[2].wave()->output(voice[1].wave());
+                voice[0].wave()->output();
+                voice[1].wave()->output();
+                voice[2].wave()->output();
 
                 // clock ENV3 only
                 voice[2].envelope()->clock();
@@ -529,6 +612,47 @@ void SID::clockSilent(unsigned int cycles)
             voiceSync(true);
         }
     }
+}
+
+void SID::setPaddle(uint8_t x, uint8_t y)
+{
+    paddleX = x;
+    paddleY = y;
+}
+
+void SID::setDacLeakage(double level)
+{
+    dacLeakage = clamp<double, 0, 1>(level);
+    setChipModel(model);
+}
+
+void SID::setOffset6581(double offset)
+{
+    // TODO determine a reasonable range
+    offset_6581 = 0x380 + static_cast<unsigned int>((1. - clamp<double, 0, 1>(offset)) * 0x200);
+    setChipModel(model);
+}
+
+void SID::setDCBRes(double res)
+{
+    externalFilter.setExtResistance(clamp<double, 0, 1>(res));
+}
+
+void SID::set6581caps(CapsType type)
+{
+    p->caps6581 = type;
+    filter6581->setCaps(type);
+}
+
+void SID::enableStrongPS(bool enable)
+{
+    for (int i = 0; i < 3; i++)
+        voice[i].wave()->setStrongPS(enable);
+}
+
+void SID::setNoiseLevel(int level)
+{
+    m_noise.setLevel(clamp<int, 0, 8>(level));
 }
 
 } // namespace reSIDfp

@@ -27,7 +27,7 @@
 
 #include <memory>
 
-#include "sidcxx11.h"
+#include "siddefs-fp.h"
 
 namespace reSIDfp
 {
@@ -60,12 +60,12 @@ private:
     ~FilterModelConfig8580() = default;
 
 protected:
-    inline double getVoiceDC(unsigned int) const override { return getVref(); }
+    inline double getVoiceDC(uint8_t) const override { return getVref(); }
 
 public:
     static FilterModelConfig8580* getInstance();
 
-    inline constexpr double getVref() const { return Vref * VOLTAGE_SKEW; }
+    static inline constexpr double getVref() { return Vref * VOLTAGE_SKEW; }
 };
 
 } // namespace reSIDfp
