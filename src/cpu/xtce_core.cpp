@@ -206,7 +206,7 @@ xtce_core_get_regs(xtce_regs_t *regs)
         for (int i = 0; i < 4; i++)
             regs->seg[i] = nec_cpu->r[i];
         regs->ip    = nec_cpu->nextInstructionPointer();
-        regs->flags = nec_cpu->r[NecCpu::FLAGS];
+        regs->flags = nec_cpu->currentFlags();
     } else {
         for (int i = 0; i < 8; i++)
             regs->r[i] = intel_cpu->rw(i);
@@ -229,6 +229,7 @@ xtce_core_load_regs(const xtce_regs_t *regs)
         for (int i = 0; i < 4; i++)
             nec_cpu->r[i] = regs->seg[i];
         nec_cpu->r[NecCpu::IP]    = regs->ip;
+        nec_cpu->finishFlagsWriteback();
         nec_cpu->r[NecCpu::FLAGS] = (regs->flags & (NecCpu::ALU_FLAGS | NecCpu::CONTROL_FLAGS | NecCpu::MF)) | NecCpu::FIXED_FLAGS;
         nec_cpu->installQueue(nullptr, 0);
     } else {

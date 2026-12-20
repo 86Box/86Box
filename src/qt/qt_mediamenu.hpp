@@ -9,6 +9,8 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/media.h>
 }
+class QAction;
+class QIcon;
 class QMenu;
 
 class MediaMenu : public QObject {
@@ -108,9 +110,18 @@ private:
     void snapshotPaths();
     void recordHistory(media_kind_t kind, int id);
     void updateMenu(media_kind_t kind, int id);
+    void addStepActions(QMenu *menu, media_kind_t kind, int id, const QIcon &icon);
+    void updateStepActions(media_kind_t kind, int id);
+    void stepImage(media_kind_t kind, int id, int dir);
 
-    /* What each drive had when the history last looked; the previous image of the next change. */
+    /* What each drive had when the history last looked: the image, and what was mounted to get it, which is the
+       previous entry of the next change. */
     QString lastPaths[MEDIA_KIND_MAX][32];
+    QString lastSources[MEDIA_KIND_MAX][32];
+
+    /* The entries for the next and previous image of a set, for the drives that have them. */
+    QMap<int, QAction *> nextActions[MEDIA_KIND_MAX];
+    QMap<int, QAction *> previousActions[MEDIA_KIND_MAX];
 
     QMenu             *cassetteMenu = nullptr;
     QMap<int, QMenu *> cartridgeMenus;

@@ -66,6 +66,7 @@ static const struct {
     { &st506_xt_dtc5150x_device,          HDD_BUS_MFM  },
     { &st506_xt_xebec_device,             HDD_BUS_MFM  },
     { &xtide_device                         },
+    { &xtide_rev2_device                    },
     { &jride_device                         },
     { &st506_xt_st11_m_device,            HDD_BUS_MFM  },
     { &st506_xt_st11_r_device,            HDD_BUS_MFM  },

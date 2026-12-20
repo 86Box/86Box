@@ -64,7 +64,6 @@ private:
     VMManagerListViewDelegateStyle *m_ptr;
 
     QIcon default_icon;
-    QIcon stop_icon;
     QIcon running_icon;
     QIcon stopped_icon;
     QIcon paused_icon;

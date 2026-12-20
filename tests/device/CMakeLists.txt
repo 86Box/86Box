@@ -66,7 +66,10 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(isamem_everex_tests isamem_everex_test.c)
+    add_executable(isamem_everex_tests
+        isamem_everex_test.c
+        ../../src/mem/nmc93cxx.c
+    )
     target_include_directories(isamem_everex_tests PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_SOURCE_DIR}/src/cpu

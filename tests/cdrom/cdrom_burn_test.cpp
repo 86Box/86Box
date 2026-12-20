@@ -18,6 +18,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
+#include <86box/cdrom_image_dvdram.h>
 #include <86box/cdrom_image_writable.h>
 #include <86box/plat.h>
 #include <86box/plat_dynld.h>
@@ -949,6 +950,7 @@ void fatal(const char *, ...) { std::abort(); }
 void pclog(const char *, ...) {}
 char *plat_get_string(int) { static char text[] = "image error"; return text; }
 char *nvr_path(char *path) { return path; }
+char *path_get_extension(char *s) { char *dot = std::strrchr(s, '.'); return dot ? dot + 1 : s + std::strlen(s); }
 FILE *plat_fopen(const char *path, const char *mode) { return std::fopen(path, mode); }
 FILE *plat_fopen64(const char *path, const char *mode) { return std::fopen(path, mode); }
 FILE *rom_fopen(const char *path, char *mode) { return std::fopen(path, mode); }
@@ -973,8 +975,12 @@ void dynld_close(void *h) { dlclose(h); }
 void config_save(void) {}
 void ui_sb_update_tip(int) {}
 void media_changed(media_kind_t, int) {}
+void media_reset_series(media_kind_t, int) {}
 void *ioctl_open(cdrom_t *, const char *) { return nullptr; }
 void *image_open(cdrom_t *, const char *) { return nullptr; }
 void *chd_image_open(cdrom_t *, const char *) { return nullptr; }
 int cdrom_image_is_chd(const char *) { return 0; }
+int cdrom_image_is_dvdram(const char *) { return 0; }
+int cdrom_image_is_dvdram_iso(const char *) { return 0; }
+void *dvdram_image_open(cdrom_t *, const char *) { return nullptr; }
 }

@@ -2458,7 +2458,6 @@ machine_at_p2bls_init(const machine_t *model)
     return ret;
 }
 
-/* Sony VAIO PCV-R / ASUS P2B-AE (P3B-1394 OEM variant). */
 static const device_config_t p2bae_config[] = {
     // clang-format off
     {
@@ -2472,7 +2471,7 @@ static const device_config_t p2bae_config[] = {
         .selection      = { { 0 } },
         .bios           = {
             {
-                .name          = "AwardBIOS v4.51PG - Sony Revision 3005U",
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony)",
                 .internal_name = "p2bae",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -2481,7 +2480,7 @@ static const device_config_t p2bae_config[] = {
                 .files         = { "roms/machines/p2bae/3005u.bin", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Sony Revision 3005U (ROM.by 4.23 patched)",
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony) [Patched by ROM.by 4.23]",
                 .internal_name = "p2bae_romby",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -2492,23 +2491,12 @@ static const device_config_t p2bae_config[] = {
             { .files_no = 0 }
         },
     },
-    {
-        .name           = "enable_hwm",
-        .description    = "AS99127F hardware monitor (experimental)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
 
 const device_t p2bae_device = {
-    .name          = "Sony VAIO / ASUS P2B-AE",
+    .name          = "Sony VAIO PCV-R6x",
     .internal_name = "p2bae",
     .flags         = 0,
     .local         = 0,
@@ -2524,30 +2512,20 @@ const device_t p2bae_device = {
 int
 machine_at_p2bae_init(const machine_t *model)
 {
-    int         ret;
-    int         romby_bios;
-    uint8_t     enable_hwm;
+    int         ret = 0;
     const char *fn;
-    const char *bios_choice;
-    nvr_t      *sony_nvr;
 
+    /* No ROMs available */
     if (!device_available(model->device))
-        return 0;
+        return ret;
 
     device_context(model->device);
-    bios_choice = device_get_config_bios("bios");
-    romby_bios  = !strcmp(bios_choice, "p2bae_romby");
-    fn          = device_get_bios_file(machine_get_device(machine), bios_choice, 0);
-    ret         = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    enable_hwm  = machine_get_config_int("enable_hwm");
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
     device_context_restore();
-
-    if (bios_only || !ret)
-        return ret;
 
     machine_at_common_init(model);
 
-    /* Sony BIOS $PIR table slot assignments. */
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
@@ -2560,29 +2538,12 @@ machine_at_p2bae_init(const machine_t *model)
 
     device_add(&i440bx_device);
     device_add(&piix4e_device);
-
-    /* Sony's BIOS and the optional ROM.by-patched BIOS need distinct CMOS
-       defaults on a brand-new VM. Never overwrite existing CMOS settings. */
-    sony_nvr = device_get_priv(&nvr_at_device);
-    if ((sony_nvr != NULL) && sony_nvr->is_new) {
-        const char *default_nvr = romby_bios
-            ? "roms/machines/p2bae/default_romby.nvr"
-            : "roms/machines/p2bae/default.nvr";
-        (void) nvr_load_default(sony_nvr, default_nvr);
-    }
-
-    /* W83977EF Super I/O, 2-Mbit BIOS flash, and two SDRAM DIMM sockets.
-       The flash vendor and PANSWOUT# power-button wiring are provisional. */
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR | W83977_PANSWOUT_PWRBTN));
+    device_add(ics9xxx_get(ICS9248_39));
     device_add(&sst_flash_39sf020_device);
-    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
-
-    /* AS99127F is documented on the related ASUS P3B-1394. It is optional
-       until the specific Sony OEM hardware-monitor variant is confirmed. */
-    if (enable_hwm) {
-        device_add(&as99127f_device);
-        hwm_values.voltages[4] = hwm_values.voltages[5];
-    }
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&as99127f_rev2_device);
+    hwm_values.voltages[4] = hwm_values.voltages[5];
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
@@ -4200,7 +4161,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/W6199VC8.BIN", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq, patched for large drives)",
+                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq) [Patched for large drives]",
                 .internal_name = "ms6199va_200p",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,

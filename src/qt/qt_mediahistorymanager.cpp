@@ -39,6 +39,7 @@ extern "C" {
 #include <86box/scsi_tape.h>
 #include <86box/md.h>
 #include <86box/path.h>
+#include <86box/media.h>
 }
 
 namespace ui {
@@ -182,6 +183,15 @@ MediaHistoryManager::serializeAllImageHistory()
     }
 }
 
+/* What was mounted to get the image in a drive: the playlist, if the configuration has one for it. */
+static QString
+currentSource(media_kind_t kind, int id)
+{
+    char buf[MAX_IMAGE_PATH_LEN];
+
+    return QString::fromUtf8(media_get_source(kind, id, buf, sizeof(buf)));
+}
+
 void
 MediaHistoryManager::initialDeduplication()
 {
@@ -202,10 +212,10 @@ MediaHistoryManager::initialDeduplication()
                     current_image = cart_fns[device_index];
                     break;
                 case ui::MediaType::Floppy:
-                    current_image = drives[device_index].image_path;
+                    current_image = currentSource(MEDIA_FLOPPY, device_index);
                     break;
                 case ui::MediaType::Optical:
-                    current_image = cdrom[device_index].image_path;
+                    current_image = currentSource(MEDIA_CDROM, device_index);
                     break;
                 case ui::MediaType::RDisk:
                     current_image = rdisk_drives[device_index].image_path;

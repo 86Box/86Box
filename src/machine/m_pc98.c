@@ -249,7 +249,7 @@ pc98_configure_ram_map(pc98_model_t model)
      * vid_pc98.c) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
      * 384 KiB block remapped above the DRAM would break. */
-    if (model == PC98_MODEL_BX4)
+    if ((model == PC98_MODEL_BX4) || ((model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)))
         return;
 
     /* 86Box already models the conventional A0000h-FFFFFh hole.  PC-98
@@ -321,6 +321,11 @@ typedef struct pc98_mb_t {
     uint32_t      simm_bank_base[PC98_SIMM_ROWS];
     unsigned      simm_banks;
     uint32_t      simm_fixed; /* DRAM below the rows, decoded flat */
+    unsigned      simm_rows;       /* row registers: BX4 10, An 4 */
+    unsigned      simm_sized_rows; /* rows the ITF probes for DRAM */
+    uint32_t      simm_max_bank;   /* largest DRAM bank a row holds */
+    uint8_t       simm_flag_lo;    /* CG 57xxh cell and line of the byte */
+    uint8_t       simm_flag_a5;    /* that is 0 when the ITF should size */
     int           simm_decoding;
     int           simm_reset; /* no row written since power-on */
     mem_mapping_t simm_map;
@@ -2873,7 +2878,7 @@ pc98_sdip_filename(pc98_model_t model)
     switch (model) {
         case PC98_MODEL_BX4: return (pc98_board_variant == PC98_VARIANT_XE10) ? "pc9821xe10.sdip" : "pc9801bx4.sdip";
         case PC98_MODEL_DA:  return "pc9801da.sdip";
-        case PC98_MODEL_AP2: return "pc9821ap2.sdip";
+        case PC98_MODEL_AP2: return (pc98_board_variant == PC98_VARIANT_AN) ? "pc9821an.sdip" : "pc9821ap2.sdip";
         default:            return "pc9801vx.sdip";
     }
 }
@@ -3473,17 +3478,40 @@ pc98_bx4_cfg_out(uint16_t port, uint8_t val, void *priv)
  * starts at 48 MiB and is probed at 64 MiB, and a mapping that stopped there
  * read FFh and POST printed MEMORY ERROR 0004000000.
  */
-#define PC98_SIMM_MAX_BANK 0x01000000u
+/*
+ * The PC-9821An uses the same registers with no DRAM below the rows: it has
+ * no memory on the board, only four rows (two pairs of double-sided 72-pin
+ * SIMMs) of 4, 8, 16 or 32 MiB, row 0 starting at 0.  Its ITF (bank 4
+ * 2B68h-2C3Ch) sets row n's start just above the DRAM found so far and its
+ * end to FFh (one 16-bit OUT to 0530h), writes zeros at start + 0, 4, 8 and
+ * 16 MiB and a 16-byte signature at the start, and takes the bank size from
+ * the first of those where the signature reappears (32 MiB if none); a row
+ * whose start does not read back the signature is left empty, with its end
+ * just below its start.  Only one half of the signature failing (dwords 0
+ * and 2, or 1 and 3: one SIMM of a pair) is SIMM SETTING ERROR.  It saves
+ * the rows, as the BX4 does, in CG 5772h/5773h (2C73h) and restores them
+ * (2AC8h) unless SDIP 5612h line 7 bit 2 is set or CG 5771h line 2Dh reads
+ * 0 (2A9Fh-2AC5h).  The installed RAM is laid out in power-of-two banks of
+ * up to 32 MiB from address 0, largest first; what four such banks cannot
+ * hold is left out.  Below 1 MiB row 0 is the RAM itself, so the decoding
+ * mapping starts at 1 MiB.
+ */
 #define PC98_SIMM_TOP      ((PC98_SIMM_EXEC_MAPS + 1u) << 20)
 
 static uint32_t
-pc98_simm_pow2_floor(uint32_t v)
+pc98_simm_pow2_floor(const pc98_mb_t *d, uint32_t v)
 {
-    uint32_t p = PC98_SIMM_MAX_BANK;
+    uint32_t p = d->simm_max_bank;
 
     while (p > v)
         p >>= 1;
     return p;
+}
+
+static int
+pc98_simm_is_an(const pc98_mb_t *d)
+{
+    return (d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN);
 }
 
 static void
@@ -3493,12 +3521,26 @@ pc98_simm_layout(pc98_mb_t *d)
     uint32_t       base;
     uint32_t       left;
 
-    d->simm_fixed = pc98_simm_pow2_floor(total);
+    if (pc98_simm_is_an(d)) {
+        d->simm_rows       = 4u;
+        d->simm_sized_rows = 4u;
+        d->simm_max_bank   = 0x02000000u;
+        d->simm_flag_lo    = 0x71u;
+        d->simm_flag_a5    = 0x2du;
+        d->simm_fixed      = 0u;
+    } else {
+        d->simm_rows       = PC98_SIMM_ROWS;
+        d->simm_sized_rows = PC98_SIMM_SIZED_ROWS;
+        d->simm_max_bank   = 0x01000000u;
+        d->simm_flag_lo    = 0x72u;
+        d->simm_flag_a5    = 0x27u;
+        d->simm_fixed      = pc98_simm_pow2_floor(d, total);
+    }
     base          = d->simm_fixed;
     left          = total - d->simm_fixed;
     d->simm_banks = 0;
-    while ((left >= 0x00100000u) && (d->simm_banks < PC98_SIMM_ROWS)) {
-        const uint32_t size = pc98_simm_pow2_floor(left);
+    while ((left >= (pc98_simm_is_an(d) ? 0x00400000u : 0x00100000u)) && (d->simm_banks < d->simm_rows)) {
+        const uint32_t size = pc98_simm_pow2_floor(d, left);
 
         d->simm_bank_base[d->simm_banks] = base;
         d->simm_bank_size[d->simm_banks] = size;
@@ -3512,7 +3554,7 @@ pc98_simm_layout(pc98_mb_t *d)
 static void
 pc98_simm_set_flat(pc98_mb_t *d)
 {
-    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
+    for (unsigned n = 0; n < d->simm_rows; n++) {
         if (n < d->simm_banks) {
             d->simm_start[n] = (uint8_t) (d->simm_bank_base[n] >> 20);
             d->simm_end[n]   = (uint8_t) (((d->simm_bank_base[n] + d->simm_bank_size[n]) >> 20) - 1u);
@@ -3593,10 +3635,10 @@ pc98_simm_check_saved(pc98_mb_t *d)
 
     if (!bram)
         return;
-    if (!bram[pc98_simm_cg57_index(0x72u, 0x27u)])
+    if (!bram[pc98_simm_cg57_index(d->simm_flag_lo, d->simm_flag_a5)])
         return; /* sizing already requested */
 
-    for (unsigned n = 0; n < PC98_SIMM_ROWS; n++) {
+    for (unsigned n = 0; n < d->simm_rows; n++) {
         const uint8_t start = bram[pc98_simm_cg57_index(lo, a5)];
         const uint8_t end   = bram[pc98_simm_cg57_index(lo, (uint8_t) (a5 + 2u))];
 
@@ -3606,7 +3648,7 @@ pc98_simm_check_saved(pc98_mb_t *d)
 
             if ((start != base_mib) || ((end != last_mib) && (end != (uint8_t) (last_mib + 1u))))
                 ok = 0;
-        } else if ((n == d->simm_banks) && (n < PC98_SIMM_SIZED_ROWS)) {
+        } else if ((n == d->simm_banks) && (n < d->simm_sized_rows)) {
             if ((start != (uint8_t) (mem_size >> 10)) || (end > start))
                 ok = 0;
         } else if ((start != 0x7eu) && (end > start))
@@ -3621,8 +3663,9 @@ pc98_simm_check_saved(pc98_mb_t *d)
 
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
-        bram[pc98_simm_cg57_index(0x72u, 0x27u)] = 0x00u;
-        pc98_escd_empty(d); /* it lists the memory ranges too */
+        bram[pc98_simm_cg57_index(d->simm_flag_lo, d->simm_flag_a5)] = 0x00u;
+        if (!pc98_simm_is_an(d))
+            pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
 
@@ -3747,7 +3790,7 @@ pc98_simm_update(pc98_mb_t *d)
        the same RAM as the handlers, including during non-flat decoding. */
     for (unsigned n = 0; n < PC98_SIMM_EXEC_MAPS; n++) {
         mem_mapping_t *map = &d->simm_exec[n];
-        uint8_t *p = (decode && d->simm_fixed) ? pc98_simm_ptr(d, (n + 1u) << 20) : NULL;
+        uint8_t *p = (decode && (d->simm_fixed || !d->simm_reset)) ? pc98_simm_ptr(d, (n + 1u) << 20) : NULL;
 
         if (p) {
             if (map->exec != p)
@@ -3827,7 +3870,7 @@ pc98_simm_in(uint16_t port, void *priv)
 
     if (port == 0x0530)
         return d->simm_index;
-    if (row >= PC98_SIMM_ROWS)
+    if (row >= d->simm_rows)
         return 0xffu;
     return (d->simm_index & 0x80u) ? d->simm_end[row] : d->simm_start[row];
 }
@@ -3842,7 +3885,7 @@ pc98_simm_out(uint16_t port, uint8_t val, void *priv)
         d->simm_index = val;
         return;
     }
-    if (row >= PC98_SIMM_ROWS)
+    if (row >= d->simm_rows)
         return;
     if (d->simm_index & 0x80u)
         d->simm_end[row] = val;
@@ -4320,6 +4363,9 @@ pc98_install_io(pc98_mb_t *d)
                           pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
         }
     }
+    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)) {
+        io_sethandler(0x0530, 2, pc98_simm_in, NULL, NULL, pc98_simm_out, NULL, NULL, d);
+    }
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
                   dma_access_ctrl_out, NULL, NULL, d);
     if (PC98_MODEL_IS_486(d->model)) {
@@ -4403,6 +4449,13 @@ pc98_mb_reset(void *priv)
          * until the ITF writes the first row register. */
         d->simm_index = 0;
         d->simm_reset = 1;
+        pc98_simm_set_flat(d);
+        pc98_simm_update(d);
+    } else if (pc98_simm_is_an(d)) {
+        /* The An has no DRAM below the rows; its ITF writes each row before
+         * probing it, so start from the rows the layout implies. */
+        d->simm_index = 0;
+        d->simm_reset = 0;
         pc98_simm_set_flat(d);
         pc98_simm_update(d);
     }
@@ -4603,13 +4656,17 @@ pc98_mb_init(const device_t *info)
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
     pc98_configure_ram_map(d->model);
-    if (d->model == PC98_MODEL_BX4) {
+    if ((d->model == PC98_MODEL_BX4) || pc98_simm_is_an(d)) {
+        uint32_t simm_base;
+
         pc98_simm_layout(d);
+        simm_base = (d->simm_fixed > 0x00100000u) ? d->simm_fixed : 0x00100000u;
         pc98_simm_set_flat(d);
         pc98_simm_check_saved(d);
-        pc98_escd_check_saved(d);
+        if (d->model == PC98_MODEL_BX4)
+            pc98_escd_check_saved(d);
         d->simm_decoding = -1;
-        mem_mapping_add(&d->simm_map, d->simm_fixed, PC98_SIMM_TOP - d->simm_fixed,
+        mem_mapping_add(&d->simm_map, simm_base, PC98_SIMM_TOP - simm_base,
                         pc98_simm_rb, pc98_simm_rw, pc98_simm_rl,
                         pc98_simm_wb, pc98_simm_ww, pc98_simm_wl,
                         NULL, 0, d);

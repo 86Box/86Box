@@ -171,9 +171,9 @@ VMManagerMain::VMManagerMain(QWidget *parent)
             QAction setSystemIcon(tr("Set &icon…"));
             contextMenu.addAction(&setSystemIcon);
             connect(&setSystemIcon, &QAction::triggered, [this] {
-                IconSelectionDialog dialog(":/systemicons/");
+                IconSelectionDialog dialog(":/systemicons/", nullptr, selected_sysconfig->icon);
                 if (dialog.exec() == QDialog::Accepted) {
-                    const QString iconName = dialog.getSelectedIconName();
+                    const QString iconName = dialog.getSelectedIconName(this, selected_sysconfig->icon);
                     // A Blank iconName will cause setIcon to reset to the default
                     selected_sysconfig->setIcon(iconName);
                 }

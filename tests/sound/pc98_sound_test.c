@@ -14,12 +14,14 @@
 #include <86box/gameport.h>
 #include <86box/io.h>
 #include <86box/keyboard.h>
+#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/snd_ad1848.h>
+#include <86box/snd_pc98_wsn.h>
 #include <86box/filters.h>
 
 static unsigned checks, failures;
@@ -31,6 +33,8 @@ static unsigned checks, failures;
             failures++;                                             \
         }                                                           \
     } while (0)
+int                machine;
+int                sound_card_current[SOUND_CARD_MAX];
 int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
@@ -53,6 +57,14 @@ typedef struct port_t {
 static port_t ports[65536];
 
 void(pclog)(const char *fmt, ...) { (void) fmt; }
+
+const device_t *
+machine_get_snd_device(int m)
+{
+    (void) m;
+    return &pc98_pcm_internal_device;
+}
+
 int
 device_get_config_int(const char *name)
 {
@@ -64,7 +76,7 @@ device_get_config_int(const char *name)
         return config_switches;
     if (!strcmp(name, "foot16") || !strcmp(name, "center_left") || !strcmp(name, "center_right"))
         return 100;
-    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom") || !strcmp(name, "timer_compat"))
+    if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
         return 0;
     return 4; /* Sound BIOS disabled. */
 }
@@ -895,6 +907,42 @@ test_pcm_internal_86_id(void)
     CHECK(!ports[0xa460].priv && active_count == 0);
 }
 
+static void
+test_wsn_internal_pcm_id(void)
+{
+    sound_card_current[0] = SOUND_INTERNAL;
+    void *wsn = pc98_wsn_sound_device.init(&pc98_wsn_sound_device);
+    CHECK(wsn != NULL);
+    if (!wsn) {
+        sound_card_current[0] = SOUND_NONE;
+        return;
+    }
+
+    /* WAB.VXD probes the WSN-A sound ID even when the Xe10 owns the codec. */
+    CHECK(!ports[0x0f40].priv && !ports[0x0f44].priv);
+    outb(0xa460, 0x73);
+    pc98_wsn_snd_set_ctrl(wsn, 0, 0x40, 0xf7);
+    CHECK(inb(0xa460) == 0x73);
+    pc98_wsn_snd_set_ctrl(wsn, 0, 0x70, 0xf7);
+    CHECK(inb(0xa460) == 0x43);
+    pc98_wsn_snd_set_ctrl(wsn, 0, 0x50, 0xf7);
+    CHECK(inb(0xa460) == 0x63);
+    pc98_wsn_snd_set_ctrl(wsn, 0, 0, 0xf7);
+    CHECK(inb(0xa460) == 0xff);
+
+    pc98_wsn_sound_device.close(wsn);
+    CHECK(!ports[0xa460].priv && !ports[0x188].priv);
+
+    /* A WSN-V without the FM option has no active sound device left. */
+    wsn = pc98_wsn_pcm_sound_device.init(&pc98_wsn_pcm_sound_device);
+    CHECK(wsn != NULL);
+    if (wsn) {
+        CHECK(!ports[0xa460].priv && !ports[0x0f40].priv);
+        pc98_wsn_pcm_sound_device.close(wsn);
+    }
+    sound_card_current[0] = SOUND_NONE;
+}
+
 int
 main(void)
 {
@@ -910,6 +958,7 @@ main(void)
     test_86_pcm_reset_hold();
     test_86_internal();
     test_pcm_internal_86_id();
+    test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */

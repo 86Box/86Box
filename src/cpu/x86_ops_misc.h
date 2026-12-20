@@ -1209,3 +1209,20 @@ opRSM(UNUSED(uint32_t fetchdat))
     x86illegal();
     return 1;
 }
+
+/* The AMD Am486DXL/DXL2 leave SMM with 0F 07 (LOADALL386 from ES:EDI). */
+static int
+opRSM_am486dxl(uint32_t fetchdat)
+{
+    if (is_am486dxl && in_smm) {
+        opLOADALL386(fetchdat);
+        leave_smm();
+        if (smi_latched)
+            enter_smm(smm_in_hlt);
+        CPU_BLOCK_END();
+        return 0;
+    }
+    cpu_state.pc = cpu_state.oldpc;
+    x86illegal();
+    return 1;
+}
