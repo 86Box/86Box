@@ -8,6 +8,10 @@
 #
 #          CMake build script for the in-tree v90modem DSP library.
 #
+# Authors: RichardG, <richardg867@gmail.com>
+#
+#          Copyright 2026 RichardG.
+#
 
 set(V90MODEM_SPANDSP_SRCS
     spandsp/alloc.c

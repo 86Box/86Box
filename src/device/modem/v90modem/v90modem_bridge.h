@@ -7,6 +7,10 @@
  *          This file is part of the 86Box distribution.
  *
  *          Bridge header between 86Box softmodem emulation and in-tree v90modem.
+ *
+ * Authors: RichardG, <richardg867@gmail.com>
+ *
+ *          Copyright 2026 RichardG.
  */
 #ifndef V90MODEM_BRIDGE_H
 #define V90MODEM_BRIDGE_H

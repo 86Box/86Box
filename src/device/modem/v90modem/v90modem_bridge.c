@@ -8,6 +8,10 @@
  *
  *          Bridge implementation connecting 86Box softmodem emulation to
  *          the in-tree v90modem engine and SpanDSP DTMF/G.711 helpers.
+ *
+ * Authors: RichardG, <richardg867@gmail.com>
+ *
+ *          Copyright 2026 RichardG.
  */
 #include <stdint.h>
 #include <stdbool.h>

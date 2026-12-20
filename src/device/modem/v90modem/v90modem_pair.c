@@ -8,6 +8,10 @@
  *
  *          Back-to-back v90modem pair engine running on a separate worker
  *          thread to synthesize real handshake audio for serial modems.
+ *
+ * Authors: RichardG, <richardg867@gmail.com>
+ *
+ *          Copyright 2026 RichardG.
  */
 #include <stdbool.h>
 #include <stdint.h>
