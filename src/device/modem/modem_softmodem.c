@@ -1733,7 +1733,7 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     sm->region          = device_get_config_int("sound_region");
     sm->standard        = device_get_config_int("modem_standard");
     if (sm->standard <= MODEM_SOUND_STD_AUTO || sm->standard >= MODEM_SOUND_STD_COUNT)
-        sm->standard = MODEM_SOUND_STD_V92;
+        sm->standard = MODEM_SOUND_STD_V90;
     sm->v8bis           = device_get_config_int("v8bis") != 0;
     sm->listen_port     = device_get_config_int("listen_port");
     sm->telnet_mode     = device_get_config_int("telnet_mode");
@@ -1890,7 +1890,7 @@ const device_config_t softmodem_config[] = {
         .description    = "Modem Standard",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = MODEM_SOUND_STD_V92,
+        .default_int    = MODEM_SOUND_STD_V90,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
@@ -1913,7 +1913,7 @@ const device_config_t softmodem_config[] = {
         .description    = "V.8bis negotiation",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
-        .default_int    = 1,
+        .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = { { 0 } },
