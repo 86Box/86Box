@@ -33,7 +33,7 @@ PreferencesManager::PreferencesManager(bool machinesRunning, QWidget *parent)
     , ui(new Ui::PreferencesManager)
 {
     ui->setupUi(this);
-    ui->dirSelectButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirIcon));
+    ui->dirSelectButton->setText(tr("Browse…"));
     connect(ui->dirSelectButton, &QPushButton::clicked, this, &PreferencesManager::chooseDirectoryLocation);
 
     const auto configSystemDir = QString(vmm_path_cfg);
