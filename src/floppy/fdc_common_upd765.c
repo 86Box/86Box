@@ -3824,6 +3824,23 @@ const device_t fdc_hosted_device = {
     .config        = NULL
 };
 
+/* Same as the hosted controller, but with the 8272A's own answers: the AT
+   flag makes SENSE DRIVE STATUS report a ready double-sided drive whether or
+   not one is there, which boards with a real 8272A do not. */
+const device_t fdc_hosted_nec_device = {
+    .name          = "Hosted FDC (NEC)",
+    .internal_name = "fdc_hosted_nec",
+    .flags         = 0,
+    .local         = FDC_FLAG_NEC | FDC_FLAG_HOSTED,
+    .init          = fdc_init,
+    .close         = fdc_close,
+    .reset         = fdc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
 const device_t fdc_at_compaq_device = {
     .name          = "PC/AT FDC (Compaq)",
     .internal_name = "fdc_at_compaq",

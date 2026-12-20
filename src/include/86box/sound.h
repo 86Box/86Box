@@ -59,6 +59,9 @@ typedef struct _sound_backend_ {
 
 extern const sound_backend_t sound_backend_openal;
 
+/* The index of a resampler in the current OpenAL context, -1 for its default. */
+extern int sound_openal_find_resampler(const char *name);
+
 extern const char *          sound_backend_get_output_devices(void);
 extern const char *          sound_backend_get_input_devices(void);
 extern int                   sound_backend_get_supported_rates(const char *device_name,
@@ -474,6 +477,7 @@ extern const device_t pc98_26k_internal_device;
 extern void pc98_26k_set_internal_irq(int level);
 extern void pc98_26k_set_internal_bios(int enable);
 extern const device_t pc98_86_device;
+extern const device_t pc98_118_device;
 extern const device_t pc98_86_internal_device;
 extern void pc98_86_set_internal_enabled(int enable);
 extern const device_t pc98_pcm_internal_device; /* PC-9801BX4/PC-9821Xe10 built-in CS4231 */

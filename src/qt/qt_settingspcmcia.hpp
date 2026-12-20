@@ -24,7 +24,6 @@ extern "C" {
 #include <86box/pcmcia.h>
 }
 
-class QCheckBox;
 class QComboBox;
 class QGroupBox;
 class QLabel;
@@ -66,9 +65,15 @@ private:
     int  hostIndex(int s) const;
     bool cardSettingsChanged(int s) const;
 
-    int        machineId { 0 };
-    QCheckBox *enable;
-    Socket     sock[PCMCIA_SOCKETS];
+    bool controllerOn() const;   /* a bridge chosen, and the machine has its bus */
+    const struct _device_ *controllerDevice() const; /* the internal one: the machine's */
+    void updateInternalItem(int m); /* list "Internal device" only where machine m has one */
+
+    int          machineId { -1 }; /* -1 until the first onCurrentMachineChanged() */
+    QComboBox   *controller;
+    QPushButton *controllerConfigure;
+    int          controllerCfgChanged = 0;
+    Socket       sock[PCMCIA_SOCKETS];
 };
 
 #endif // QT_SETTINGSPCMCIA_HPP

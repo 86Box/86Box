@@ -163,14 +163,14 @@
      <item>
       <widget class="QPushButton" name="pushButtonNew">
        <property name="text">
-        <string>&amp;New…</string>
+        <string>&amp;Add new…</string>
        </property>
       </widget>
      </item>
      <item>
       <widget class="QPushButton" name="pushButtonExisting">
        <property name="text">
-        <string>&amp;Existing…</string>
+        <string>Add &amp;existing…</string>
        </property>
       </widget>
      </item>

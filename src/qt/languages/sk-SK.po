@@ -24,6 +24,12 @@ msgstr "&Pravý Ctrl je ľavý Alt"
 msgid "&Hard reset"
 msgstr "&Resetovať"
 
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
 
@@ -450,6 +456,12 @@ msgstr "Načítať znova predchádzajúci obraz"
 msgid "Mount &folder…"
 msgstr "Pripojiť &zložku…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
+
 msgid "Preferences"
 msgstr "Predvoľby"
 
@@ -551,6 +563,15 @@ msgstr "Rýchlosť:"
 
 msgid "Frequency:"
 msgstr "Frekvencia:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -915,11 +936,16 @@ msgstr "Verzia firmvéru"
 msgid "DSP Version"
 msgstr "Verzia DSP-u"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "&Nový…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "&Existujúcý…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "&Odobrať"
@@ -1677,10 +1703,34 @@ msgstr "Nezobrazovať ďalej túto správu"
 msgid "CD-ROM images"
 msgstr "Obraz CD-ROM disku"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1693,6 +1743,9 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -1747,9 +1800,6 @@ msgid "Raise IRQ 2 on every vertical retrace"
 msgstr ""
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
-
-msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2342,6 +2392,9 @@ msgstr "HDI obraz"
 msgid "HDX image"
 msgstr "HDX obraz"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD s pevnou veľkosťou"
 
@@ -2350,6 +2403,9 @@ msgstr "VHD s dynamickou veľkosťou"
 
 msgid "Differencing VHD"
 msgstr "Rozdielový VHD"
+
+msgid "QCOW2 images"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Žiadne)"
@@ -2551,6 +2607,279 @@ msgstr "Zobrazenie iných ako primárnych monitorov"
 
 msgid "Open screenshots &folder…"
 msgstr "Otvorte priečinok so snímkami obrazovky…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "Použitie režimu roztiahnutia na celú obrazovku pri maximalizácii"
@@ -2920,6 +3249,9 @@ msgstr "Výstup hodín MIDI"
 
 msgid "Output Gain"
 msgstr "Zosilnenie výstupu"
+
+msgid "ROM folder"
+msgstr ""
 
 msgid "Chorus"
 msgstr "Zbor"
@@ -6142,7 +6474,58 @@ msgstr ""
 msgid "%1x"
 msgstr ""
 
-msgid "&Properties…"
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
 msgstr ""
 
 msgid "CD-ROM drive properties"
@@ -6194,4 +6577,115 @@ msgid "No free channels"
 msgstr ""
 
 msgid "Parallel port"
+msgstr ""
+
+msgid "Mitsumi interface (hosted)"
+msgstr ""
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr ""
+
+msgid "SONY CDU31A interface"
+msgstr ""
+
+msgid "SONY/Creative interface"
+msgstr ""
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr ""
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr ""
+
+msgid "Packet RAM"
+msgstr ""
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
+
+msgid "ECC"
+msgstr ""
+
+msgid "Correctable error rate:"
+msgstr ""
+
+msgid " per hour"
+msgstr ""
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
 msgstr ""

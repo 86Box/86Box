@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-11 01:00+0000\n"
+"PO-Revision-Date: 2026-12-15 18:27+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -23,6 +23,12 @@ msgstr "&Rechter CTRL is linker ALT"
 
 msgid "&Hard reset"
 msgstr "&Harde reset"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -467,6 +473,12 @@ msgstr "Herlaad vorige schijfkopie"
 msgid "Mount &folder…"
 msgstr "&Map aankoppelen…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr "Map aankoppelen (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Map aankoppelen (alleen &UDF)…"
+
 msgid "Preferences"
 msgstr "Voorkeuren"
 
@@ -568,6 +580,15 @@ msgstr "Snelheid:"
 
 msgid "Frequency:"
 msgstr "Frequentie:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -946,11 +967,14 @@ msgstr "Firmware versie"
 msgid "DSP Version"
 msgstr "DSP versie"
 
-msgid "&New…"
-msgstr "&Nieuw…"
+msgid "&Add new…"
+msgstr "&Nieuwe toevoegen…"
 
-msgid "&Existing…"
-msgstr "&Bestaande…"
+msgid "Add &existing…"
+msgstr "&Bestaande toevoegen…"
+
+msgid "&Add…"
+msgstr "&Toevoegen…"
 
 msgid "&Remove"
 msgstr "&Verwijderen"
@@ -971,13 +995,13 @@ msgid "Onboard"
 msgstr "Geïntegreerd"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Geïntegreerde %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Geïntegreerde controller"
 
 msgid "No controller"
-msgstr ""
+msgstr "Geen controller"
 
 msgid "Size"
 msgstr "Grootte"
@@ -1734,11 +1758,35 @@ msgstr "Dit bericht niet meer tonen"
 msgid "CD-ROM images"
 msgstr "Cd-romschijfkopie"
 
+msgid "DVD-RAM images"
+msgstr "DVD-RAM-schijfkopieën"
+
+msgid "DVD-RAM image"
+msgstr "DVD-RAM-schijfkopie"
+
+msgid "ISO DVD-RAM images"
+msgstr "ISO DVD-RAM-schijfkopieën"
+
+msgid "Raw DVD-RAM images"
+msgstr "Onbewerkte DVD-RAM-schijfkopieën"
+
+msgid "PD cartridge image"
+msgstr "PD-cartridge-schijfkopie"
+
+msgid "PD cartridge images"
+msgstr "PD-cartridge-schijfkopieën"
+
 msgid "&New CD-R image…"
 msgstr "&Nieuwe CD-R-schijfkopie…"
 
 msgid "New CD-R&W image…"
 msgstr "Nieuwe CD-R&W-schijfkopie…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Nieuwe &DVD-RAM-schijfkopie…"
+
+msgid "New &PD cartridge image…"
+msgstr "Nieuwe &PD-cartridge-schijfkopie…"
 
 msgid "CD-RW image"
 msgstr "CD-RW-schijfkopie"
@@ -1751,6 +1799,11 @@ msgstr "Aaru-schijfkopie"
 
 msgid "Unable to create image"
 msgstr "Kan de schijfkopie niet aanmaken"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
+"De DVD-schijfkopie kan niet aangemaakt worden:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
@@ -1805,9 +1858,6 @@ msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "CPU-type in BDA overschrijven (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-interface"
@@ -1903,7 +1953,7 @@ msgid "Monitor in sleep mode"
 msgstr "Monitor in slaapstand"
 
 msgid "No signal"
-msgstr ""
+msgstr "Geen signaal"
 
 msgid "GLSL shaders"
 msgstr "GLSL Shaders"
@@ -2397,6 +2447,9 @@ msgstr "HDI-schijfkopie"
 msgid "HDX image"
 msgstr "HDX-schijfkopie"
 
+msgid "Dynamic VHD images"
+msgstr "Dynamische VHD-schijfkopieën"
+
 msgid "Fixed-size VHD"
 msgstr "VHD met vaste grootte"
 
@@ -2405,6 +2458,9 @@ msgstr "VHD met dynamische grootte"
 
 msgid "Differencing VHD"
 msgstr "Verschil-VHD"
+
+msgid "QCOW2 images"
+msgstr "QCOW2-schijfkopieën"
 
 msgid "(N/A)"
 msgstr "(N/B)"
@@ -2604,22 +2660,295 @@ msgid "%1 (Y axis)"
 msgstr "%1 (Y-as)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Geen apparaten."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Expansiebusapparaten"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Expansiebusapparaten…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Bestand downloaden"
 
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-&primaire beeldschermen"
 
 msgid "Open screenshots &folder…"
 msgstr "&Map met schermafbeeldingen openen…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "Schakel de volledig scherm-&uitrekmodus in bij maximaliseren"
@@ -2993,6 +3322,9 @@ msgstr "MIDI Clockout"
 
 msgid "Output Gain"
 msgstr "Output Gain"
+
+msgid "ROM folder"
+msgstr "ROM-map"
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -6357,73 +6689,235 @@ msgid "Select boot file"
 msgstr "Selecteer opstartbestand"
 
 msgid "Display output"
-msgstr ""
+msgstr "Schermuitvoer"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA-doorvoer"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Afzonderlijke monitor"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Verzenden &laag streepje"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Typ een laag streepje (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
-msgid "&Properties…"
-msgstr ""
+msgid "&Properties"
+msgstr "&Eigenschappen"
+
+msgid "Data file: %1"
+msgstr "Databestand: %1"
+
+msgid "Parent: %1"
+msgstr "Bovenliggend item: %1"
+
+msgid "Host disk"
+msgstr "Hostsysteemschijf"
+
+msgid "%1 RPM"
+msgstr "%1 RPM"
+
+msgid "File path: %1"
+msgstr "Bestandspad: %1"
+
+msgid "Model: %1"
+msgstr "Model: %1"
+
+msgid "Speed: %1"
+msgstr "Snelheid: %1"
+
+msgid "Image format: %1"
+msgstr "Schijfkopieformaat: %1"
+
+msgid "Media"
+msgstr "Media"
+
+msgid "unlimited read"
+msgstr "onbeperkt lezen"
+
+msgid "read"
+msgstr "lezen"
+
+msgid "%1x read"
+msgstr "%1x lezen"
+
+msgid "%1x write"
+msgstr "%1x schrijven"
+
+msgid "write"
+msgstr "schrijven"
+
+msgid "read/write"
+msgstr "lezen/schrijven"
+
+msgid "unlimited read/write"
+msgstr "onbeperkt lezen/schrijven"
+
+msgid "%1x read/write"
+msgstr "%1x lezen/schrijven"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Eigenschappen van het cd-romstation"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Eigenschappen van het diskettestation"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Eigenschappen van de harde schijf"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Eigenschappen van het MD-DATA-station"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Eigenschappen van het magneto-optische-station"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Eigenschappen van de verwisselbare schijf"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Eigenschappen van het tapestation"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Voeg een nieuwe cd-romstation toe"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Voeg een nieuwe MD-DATA-station toe"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Voeg een nieuwe diskettestation toe"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Voeg een nieuwe magento-optische station toe"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Voeg een nieuwe verwisselbare schijfstation toe"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Voeg een nieuwe tapestation toe"
 
 msgid "No drives"
-msgstr ""
+msgstr "Geen stations"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Geen vrije kanalen"
 
 msgid "Parallel port"
+msgstr "Parellelle poort"
+
+msgid "Mitsumi interface (hosted)"
+msgstr "Mitsumi-interface (via hostsysteem)"
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr "Mitsumi-interface (Tandy VIS)"
+
+msgid "SONY CDU31A interface"
+msgstr "SONY CDU31A-interface"
+
+msgid "SONY/Creative interface"
+msgstr "SONY/Creative-interface"
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr "TEAC CD-55A-interface (8-bit)"
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr "TEAC CD-55A-interface (16-bit)"
+
+msgid "Packet RAM"
+msgstr "Packet-RAM"
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr "Als 'Geen' is geselecteerd, wordt de netwerkkaart niet gebruikt."
+
+msgid "ECC"
+msgstr "ECC"
+
+msgid "Correctable error rate:"
+msgstr "Percentage corrigeerbare fouten:"
+
+msgid " per hour"
+msgstr " per uur"
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Gemeld door de chipset; de geheugeninhoud wordt niet gewijzigd."
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
 msgstr ""

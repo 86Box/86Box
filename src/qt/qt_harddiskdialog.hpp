@@ -6,6 +6,7 @@
 #include <QDialog>
 
 class QCheckBox;
+class QComboBox;
 
 namespace Ui {
 class HarddiskDialog;
@@ -67,6 +68,7 @@ private:
        size, with the QCOW2 options beside it. */
     QCheckBox *checkQcow2Preallocate = nullptr;
     QCheckBox *checkQcow2Version2    = nullptr;
+    QComboBox *comboBoxAllocation    = nullptr;
     int        blockSizeKind         = -1;
     void       populateBlockSizes(bool qcow2);
     bool       relinkQcow2Parent(const QByteArray &fileName);

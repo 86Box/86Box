@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-13 16:56+0000\n"
+"PO-Revision-Date: 2026-12-16 15:06+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -23,6 +23,14 @@ msgstr "&Αντιστοίχιση Right CTRL σε left ALT"
 
 msgid "&Hard reset"
 msgstr "&Ολική επανεκκίνηση"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr "Επανεκκίνηση υλικού στο &Setup (κράτημα του HELP)"
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+"Επανεκκίνηση υλικού κρατώντας πατημένο το πλήκτρο HELP, για είσοδο στο μενού "
+"ρυθμίσεων"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -471,6 +479,12 @@ msgstr "Επαναφώρτωση προηγύμενης εικόνας"
 msgid "Mount &folder…"
 msgstr "Προσάρτηση &φακέλου…"
 
+msgid "Mount folder (&High Sierra)…"
+msgstr "Προσάρτηση φακέλου (&High Sierra)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "Προσάρτηση φακέλου (μόνο &UDF)…"
+
 msgid "Preferences"
 msgstr "Προτιμήσεις"
 
@@ -572,6 +586,15 @@ msgstr "Ταχύτητα:"
 
 msgid "Frequency:"
 msgstr "Συχνότητα:"
+
+msgid "Underclocked"
+msgstr "Υποχρονισμένο"
+
+msgid "Overclocked"
+msgstr "Υπερχρονισμένο"
+
+msgid "Engineering Sample"
+msgstr "Δείγμα Mηχανικής"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -951,11 +974,14 @@ msgstr "Έκδοση Firmware"
 msgid "DSP Version"
 msgstr "Έκδοση DSP"
 
-msgid "&New…"
-msgstr "&Δημιουργία…"
+msgid "&Add new…"
+msgstr "&Προσθήκη νέου…"
 
-msgid "&Existing…"
-msgstr "&Υπάρχων…"
+msgid "Add &existing…"
+msgstr "Προσθήκη &υπάρχοντος…"
+
+msgid "&Add…"
+msgstr "&Προσθήκη…"
 
 msgid "&Remove"
 msgstr "&Κατάργηση"
@@ -976,13 +1002,13 @@ msgid "Onboard"
 msgstr "Ενσωματωμένο"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Ενσωματωμένο %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Ενσωματωμένος ελεγκτής"
 
 msgid "No controller"
-msgstr ""
+msgstr "Κανένας ελεγκτής"
 
 msgid "Size"
 msgstr "Μέγεθος"
@@ -1737,11 +1763,35 @@ msgstr "Να μην ξαναεμφανιστεί αυτό το μήνυμα"
 msgid "CD-ROM images"
 msgstr "Εικόνες CD-ROM"
 
+msgid "DVD-RAM images"
+msgstr "Εικόνες DVD-RAM"
+
+msgid "DVD-RAM image"
+msgstr "Εικόνα DVD-RAM"
+
+msgid "ISO DVD-RAM images"
+msgstr "Εικόνες ISO DVD-RAM"
+
+msgid "Raw DVD-RAM images"
+msgstr "Ανεπεξέργαστες εικόνες DVD-RAM"
+
+msgid "PD cartridge image"
+msgstr "Εικόνα κασέτας PD"
+
+msgid "PD cartridge images"
+msgstr "Εικόνες κασετών PD"
+
 msgid "&New CD-R image…"
 msgstr "&Δημιουργία εικόνας CD-R…"
 
 msgid "New CD-R&W image…"
 msgstr "Δημιουργία εικόνας CD-R&W…"
+
+msgid "New &DVD-RAM image…"
+msgstr "Νέα εικόνα &DVD-RAM…"
+
+msgid "New &PD cartridge image…"
+msgstr "Νέα εικόνα κασέτας &PD…"
 
 msgid "CD-RW image"
 msgstr "Εικόνα CD-RW"
@@ -1754,6 +1804,11 @@ msgstr "Εικόνες Aaru"
 
 msgid "Unable to create image"
 msgstr "Αδυναμία δημιουργίας εικόνας"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
+"Δεν ήταν δυνατή η δημιουργία της εικόνας DVD-RAM:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Προσαρμογή Συσκευής"
@@ -1808,9 +1863,6 @@ msgstr "Ενεργοποίηση IRQ 2 σε κάθε κατακόρυφη επα
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "Παράλειψη ελέγχων χρονομέτρου BIOS (για αναβαθμίσεις επεξεργαστή)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "Παράκαμψη τύπου επεξεργαστή στην περιοχή δεδομένων BDA (0480h)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Διεπαφή SASI NEC PC-9801-27"
@@ -2411,6 +2463,9 @@ msgstr "Εικόνα HDI"
 msgid "HDX image"
 msgstr "Εικόνα HDX"
 
+msgid "Dynamic VHD images"
+msgstr "Εικόνες δυναμικού μεγέθους VHD"
+
 msgid "Fixed-size VHD"
 msgstr "Σταθερό-μέγεθος VHD"
 
@@ -2419,6 +2474,9 @@ msgstr "Δυναμικό-μέγεθος VHD"
 
 msgid "Differencing VHD"
 msgstr "Διαφοροποίηση VHD"
+
+msgid "QCOW2 images"
+msgstr "Εικόνες QCOW2"
 
 msgid "(N/A)"
 msgstr "(Μ/Δ)"
@@ -2617,22 +2675,295 @@ msgid "%1 (Y axis)"
 msgstr "%1 (άξονας Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Δεν υπάρχουν συσκευές."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Συσκευές διαύλου επέκτασης"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Συσκευές διαύλου επέκτασης…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Λήψη αρχείου"
 
 msgid "Show non-&primary monitors"
 msgstr "Εμφάνιση μη-&κύριων οθονών"
 
 msgid "Open screenshots &folder…"
 msgstr "Άνοιγμα &φακέλου στιγμιότυπων…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "&Εφαρμογή πλήρους οθόνης σε τέντωμα κατα την μεγιστοποίηση"
@@ -3010,6 +3341,9 @@ msgstr "MIDI Clockout"
 
 msgid "Output Gain"
 msgstr "Ενίσχυση Έντασης"
+
+msgid "ROM folder"
+msgstr "Φάκελος ROM"
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -5759,724 +6093,890 @@ msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
 msgstr "Παλαιό προσχέδιο MPPE (μόνο 40/128-bit, ανοχή στο παρωχημένο bit D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Συμπίεση πεδίων διεύθυνσης/ελέγχου LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Απενεργοποιημένη (πάντα αποστολή κεφαλίδας 2 byte 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Προσφορά ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Απαίτηση ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Συμπίεση πεδίου πρωτοκόλλου LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Απενεργοποιημένη (πάντα αποστολή αναγνωριστικού πρωτοκόλλου 2 byte)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Προσφορά PFC (συμπίεση του 0x0021 σε 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Απαίτηση PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "Παράδοση πληροφοριών DNS/WINS μέσω IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Χωρίς παροχή διακομιστών ονομάτων"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Προσφορά πρωτεύοντος/δευτερεύοντος DNS & WINS"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Απαίτηση αποδοχής πρωτεύοντος/δευτερεύοντος DNS & WINS από τον πελάτη"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "Αριθμημένη λειτουργία PPP (αξιόπιστη ζεύξη RFC 1663)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Αυτόματη (όταν το ζητήσει ο ομότιμος κόμβος)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Ενεργοποιημένο (αίτημα και αποδοχή)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Παράθυρο αριθμημένης λειτουργίας PPP"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 πλαίσιο (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 πλαίσια (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 πλαίσια (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "Αυτοπεριγραφόμενο γέμισμα PPP (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Γέμισμα όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Αίτημα και γέμισμα όταν ζητηθεί"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "Καθυστέρηση επανάκλησης PPP"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 δευτερόλεπτα"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 δευτερόλεπτα"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "Παρακολούθηση ποιότητας ζεύξης PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Αναφορά όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Αίτημα και αναφορά"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "Εναλλακτικές FCS του PPP (FCS 32-bit)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Απενεργοποιημένo (FCS 16-bit)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Αποδοχή όταν το ζητήσει ο ομότιμος κόμβος"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Προσφορά FCS 32-bit"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "Σύνθετα πλαίσια PPP (RFC 1570, λήψη)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Αποδοχή (ενεργοποιεί επίσης το αυτοπεριγραφόμενο γέμισμα)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Ακατέργαστο SPP με χειραψία"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Σύνολο εντολών (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Μορφή δεδομένων (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Προεπιλογή συνόλου εντολών"
 
 msgid "Binary"
-msgstr ""
+msgstr "Δυαδικό"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Τύπος λειτουργίας (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Σημείο"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Σε καταστολή"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Εναλλαγή ροής"
 
 msgid "Stream"
-msgstr ""
+msgstr "Ροή"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Απομακρυσμένο αίτημα"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Τύπος προέλευσης (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "Απόλυτο"
 
 msgid "Relative"
-msgstr ""
+msgstr "Σχετικό"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Μονάδα μέτρησης (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Ίντσες"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Χιλιοστά"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Πάντα μετάδοση (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Ρυθμός Baud (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Ισοτιμία (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Περιττό"
 
 msgid "Even"
-msgstr ""
+msgstr "Άρτιο"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Bits διακοπής (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Παρακολούθηση DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Μήκος δεδομένων (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bits"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bits"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Ρυθμός μεταφοράς (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Μέγιστο"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Θέση σημείου αρχής (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Πάνω αριστερά"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Κάτω αριστερά"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Τερματιστής δεδομένων (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Ανάλυση (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Κωδικός εξόδου δρομέα (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Έξοδος A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Έξοδος Β"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Λειτουργία κατασκευής"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Ανακατεύθυνση κονσόλας σε COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Ενεργοποίηση εγγραφής flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Μειωμένη συχνότητα ρολογιού"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Βραχυκυκλωτήρας χρήστη"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Αρχικοποίηση χώρου αποθήκευσης διαμόρφωσης EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Εξωτερική κρυφή μνήμη"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Λογότυπο εκκίνησης"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Λογότυπο 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Λογότυπο 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Η κάρτα μνήμης έχει εισαχθεί"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "LCD με οπίσθιο φωτισμό"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD βελτιωμένης αντίθεσης"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Μονόχρωμη CRT IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Έγχρωμη CRT IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "Υποδοχή τηλεόρασης 8285989 (σύνθετο σήμα)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Μοντέλο σύνθετου σήματος"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Παλαιό CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Νέο CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Προσαρμογέας σειριακής/παράλληλης θύρας"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Επιλογή ρολογιού"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Ιαπωνικά (Γραμματοσειρά 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Ιαπωνικά (Εξομοίωση 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Απλοποιημένα Κινεζικά (Γραμματοσειρά 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (Γραμματοσειρά 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "Β (Γραμματοσειρά 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "υποδοχή EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Υποδοχή 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Υποδοχή 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Υποδοχή 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Υποδοχή 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Εκκίνηση ROM"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Αμφίδρομη λειτουργία (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Ημιαμφίδρομο"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Πλήρως αμφίδρομη λειτουργία (10BASE-T και AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Ενεργοποίηση του SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Διεύθυνση θυγατρικής κάρτας"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ θυγατρικής κάρτας"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA θυγατρικής κάρτας"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Ενεργοποίηση IDE (δευτερεύον κανάλι)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Ενεργοποίηση MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Έκδοση τσιπ"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Προώθηση MIDI στην εξωτερική έξοδο"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Ενεργοποίηση SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Θύρα Wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Μίξη πίσω καναλιών στη στερεοφωνική έξοδο"
 
 msgid "Game port"
-msgstr ""
+msgstr "Θύρα παιχνιδιών"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Εγγραφή διαγνωστικού αρχείου καταγραφής"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Εγγραφή ανίχνευσης καταχωρητών (Προειδοποίηση: Πολύ μεγάλο αρχείο!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Θυγατρική κάρτα εγγραφής 16-bit"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "Έγχρωμη IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Μονόχρωμη IBM 5151"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Τύπος μονόχρωμης οθόνης"
 
 msgid "White"
-msgstr ""
+msgstr "Λευκό"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Πλακέτα All Points Addressable"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Πλάτος διαύλου"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Ανατίθεται από το BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Πλάτος διαύλου I/O συνεπεξεργαστή (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8-bit (πάνω ακίδες κλειστές - απαιτείται για υποδοχές 8-bit κλάσης XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Μηχανή ραστεροποίησης GPU (χρησιμοποιεί 1 νήμα απόδοσης)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Απενεργοποιημένο (απόδοση μέσω CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Καταγραφή βίντεο"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Απευθείας είσοδος V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Επιλογή μνήμης"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Κανένα (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Ενσωματωμένος δίαυλος LCD"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Καλωδίωση"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4-bit"
 
 msgid "Columns"
-msgstr ""
+msgstr "Στήλες"
 
 msgid "Rows"
-msgstr ""
+msgstr "Γραμμές"
 
 msgid "Blue"
-msgstr ""
+msgstr "Μπλε"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Απόσταση κουκκίδων"
 
 msgid "Panel"
-msgstr ""
+msgstr "Πάνελ"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Σκούρο φόντο, φωτεινό κείμενο"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Φωτεινό φόντο, σκούρο κείμενο"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Παράθυρο Power Graphic"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Έκδοση PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Βραχυκυκλωτήρας χαμηλών bits αναγνωριστικού προϊόντος"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Αρχείο καταγραφής διαγνωστικών"
 
 msgid "Summary"
-msgstr ""
+msgstr "Σύνοψη"
 
 msgid "Registers"
-msgstr ""
+msgstr "Καταχωρητές"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Τα πάντα (αργό)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "BIOS βίντεο"
 
 msgid "Board"
-msgstr ""
+msgstr "Πλακέτα"
 
 msgid "Chip"
-msgstr ""
+msgstr "Τσιπ"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Καταχωρητής PCX2 REVISION"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "Αναγνωριστικό αναθεώρησης PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "Αναγνωριστικό κατασκευαστή υποσυστήματος"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "Αναγνωριστικό υποσυστήματος"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Επιβεβαίωση διακοπής"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "Η ανάγνωση του INTSTATUS το καθαρίζει (μετρημένο)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Εγγραφή 1 στο INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "Το SOFTRESET το καθαρίζει"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Χρόνος απόδοσης (μικροδευτερόλεπτα)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Αποσφαλμάτωση: σχεδίαση πλακιδίου δείκτη στην αρχή του καρέ"
 
 msgid "Logging"
-msgstr ""
+msgstr "Καταγραφή"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Σύνοψη και ταχύτητα κάθε 100 καρέ"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Κάθε απόδοση και διακοπή"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Κάθε πρόσβαση καταχωρητή"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Εξαγωγή N καρέ στο powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Έναρξη εξαγωγής στο καρέ"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Αποκωδικοποιητής MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Ψηφιοποιητής βίντεο Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Άμεση είσοδος LPB"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Ψηφιοποιητής εισόδου βίντεο"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Κάρτα Γραφικών"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Προσαρμογέας Γραφικών"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Επιλογή Έγχρωμων Γραφικών"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Αποκωδικοποιητής εισόδου βίντεο"
 
 msgid "Model experimental RISC cache timing"
-msgstr ""
+msgstr "Μοντελοποίηση πειραματικού χρονισμού κρυφής μνήμης RISC"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Μοντελοποίηση χρονισμού κοινόχρηστης VRAM"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Μοντελοποίηση εγγενούς χρονισμού cache RISC"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Διατήρηση DMA ενεργού μετά από επαναφορά μέσω λογισμικού της κάρτας"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Να επιτρέπονται οι συσκευασμένες αναγνώσεις παλέτας RGB"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Ενεργοποίηση αποκωδικοποιητή εικονοστοιχείων βίντεο VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16-bit (κάτω ακίδες κλειστές - μόνο υποδοχές 16-bit κατηγορίας AT)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (Ιαπωνικό)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (Ευρωπαϊκό)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "Ραδιόφωνο FM"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Φωτεινότητα περιττών ράστερ (λειτουργία 200 γραμμών)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Γραμμική παρεμβολή (γραφικά 200 γραμμών)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (μαύρο)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Παρακολούθηση Υλικού"
 
 msgid "Generic"
-msgstr ""
+msgstr "Γενικό"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Μονάδα Ήχου RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Διεπαφή υπολογιστή"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Οποιοσδήποτε ρυθμός bit"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "Σειριακή πλακέτα PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Διακοπή καναλιού 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Ρυθμός bit καναλιού 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Διακοπή καναλιού 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Ρυθμός bit καναλιού 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Πλακέτα Επιτάχυνσης Παραθύρων PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] Πλακέτα Επιτάχυνσης Παραθύρων NEC B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 msgstr ""
+"[C-BUS] Πλακέτα Επιτάχυνσης Παραθύρων B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 msgstr ""
+"[MATE Local] Πλακέτα Επιτάχυνσης Παραθύρων NEC A2 (PC-9821A-E11, Matrox MGA-"
+"II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Διεύθυνση παραθύρου VRAM B3 (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Συμβατότητα σημαίας χρονοδιακόπτη OPN"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Φάκελος TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Αρχείο εκκίνησης:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Επιλογή φακέλου TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Επιλογή αρχείου εκκίνησης"
 
 msgid "Display output"
-msgstr ""
+msgstr "Έξοδος εικόνας"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Διέλευση VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Ξεχωριστή οθόνη"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Αποστολή &κάτω παύλας"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Πληκτρολόγηση κάτω παύλας (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
-msgid "&Properties…"
-msgstr ""
+msgid "&Properties"
+msgstr "&Ιδιότητες"
+
+msgid "Data file: %1"
+msgstr "Αρχείο δεδομένων: %1"
+
+msgid "Parent: %1"
+msgstr "Γονικό: %1"
+
+msgid "Host disk"
+msgstr "Δίσκος κεντρικού υπολογιστή"
+
+msgid "%1 RPM"
+msgstr "%1 RPM"
+
+msgid "File path: %1"
+msgstr "Διαδρομή αρχείου: %1"
+
+msgid "Model: %1"
+msgstr "Μοντέλο: %1"
+
+msgid "Speed: %1"
+msgstr "Ταχύτητα: %1"
+
+msgid "Image format: %1"
+msgstr "Μορφή εικόνας: %1"
+
+msgid "Media"
+msgstr "Μέσα"
+
+msgid "unlimited read"
+msgstr "απεριόριστη ανάγνωση"
+
+msgid "read"
+msgstr "ανάγνωση"
+
+msgid "%1x read"
+msgstr "%1x ανάγνωση"
+
+msgid "%1x write"
+msgstr "%1x εγγραφή"
+
+msgid "write"
+msgstr "εγγραφή"
+
+msgid "read/write"
+msgstr "ανάγνωση/εγγραφή"
+
+msgid "unlimited read/write"
+msgstr "απεριόριστη ανάγνωση/εγγραφή"
+
+msgid "%1x read/write"
+msgstr "%1x ανάγνωση/εγγραφή"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας δισκέτας"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Ιδιότητες σκληρού δίσκου"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Ιδιότητες μαγνητοοπτικής μονάδας"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας αφαιρούμενου δίσκου"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας κασέτας"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας δισκέτας"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Προσθήκη νέας μαγνητοοπτικής μονάδας"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας αφαιρούμενου δίσκου"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας κασέτας"
 
 msgid "No drives"
-msgstr ""
+msgstr "Καμία μονάδα"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Κανένα ελεύθερο κανάλι"
 
 msgid "Parallel port"
+msgstr "Παράλληλη θύρα"
+
+msgid "Mitsumi interface (hosted)"
+msgstr "Διεπαφή Mitsumi (φιλοξενούμενη)"
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr "Διεπαφή Mitsumi (Tandy VIS)"
+
+msgid "SONY CDU31A interface"
+msgstr "Διεπαφή SONY CDU31A"
+
+msgid "SONY/Creative interface"
+msgstr "Διεπαφή SONY/Creative"
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr "Διεπαφή TEAC CD-55A (8-bit)"
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr "Διεπαφή TEAC CD-55A (16-bit)"
+
+msgid "Packet RAM"
+msgstr "RAM πακέτων"
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
+"Όταν είναι επιλεγμένο το «Κανένα», η κάρτα δικτύου δεν θα χρησιμοποιείται."
+
+msgid "ECC"
+msgstr "ECC"
+
+msgid "Correctable error rate:"
+msgstr "Ρυθμός διορθώσιμων σφαλμάτων:"
+
+msgid " per hour"
+msgstr " ανα ώρα"
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr "Αναφέρεται από το chipset; τα περιεχόμενα της μνήμης δεν αλλάζουν."
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
 msgstr ""

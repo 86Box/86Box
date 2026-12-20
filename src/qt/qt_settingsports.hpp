@@ -63,6 +63,9 @@ private slots:
     void on_checkBoxParallel3_stateChanged(int state);
     void on_checkBoxParallel4_stateChanged(int state);
 
+    void on_comboBoxSerialBoard_currentIndexChanged(int index);
+    void on_pushButtonConfigureSerialBoard_clicked();
+
     void on_comboBoxCom1_currentIndexChanged(int index);
     void on_pushButtonConfigureCom1_clicked();
     void on_comboBoxCom2_currentIndexChanged(int index);
@@ -84,9 +87,11 @@ private:
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);
+    void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();
 
+    int                serial_board_cfg_changed  = 0;
     int                lpt_device_cfg_changed[4] = { 0, 0, 0, 0 };
     int                com_device_cfg_changed[SERIAL_MAX_UI] = { 0 };
 

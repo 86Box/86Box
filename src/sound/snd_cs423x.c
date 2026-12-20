@@ -722,7 +722,16 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     gain_l = cs423x->ad1848.regs[0] & 0x0f;
     gain_r = cs423x->ad1848.regs[1] & 0x0f;
 
-    if (cs423x->type >= CRYSTAL_CS4236B) {
+    if (!(cs423x->regs[7] & 0x80)) {
+        /* SBPro context: the chip shadows the SBPro mixer's input select (0Ch) into the codec */
+        const sb_ct1345_mixer_t *mixer = &cs423x->sb->mixer_sbpro;
+
+        sel_l_mic   = (mixer->input_selector == INPUT_MIC) ? 1 : 0;
+        sel_l_linel = (mixer->input_selector & INPUT_LINE_L) ? 1 : 0;
+
+        sel_r_mic   = sel_l_mic;
+        sel_r_liner = (mixer->input_selector & INPUT_LINE_R) ? 1 : 0;
+    } else if (cs423x->type >= CRYSTAL_CS4236B) {
         sel_l_mic   = (((cs423x->ad1848.xregs[2] & 0x80) == 0x80) ? 0 : 1);
         sel_l_linel = (((cs423x->ad1848.regs[2] & 0x40) == 0x40) ? 0 : 1);
 
@@ -1257,6 +1266,7 @@ cs423x_init(const device_t *info)
     /* Initialize SBPro codec. The WSS codec is initialized later by cs423x_reset */
     dev->sb = device_add_inst(&sb_pro_compat_device, 1);
     dev->sb->mpu->tx_limit = 16; /* Crystal MPU-401 transmit FIFO */
+    dev->sb->crystal_dac   = 1;  /* SBPro audio plays through the codec's DAC */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb); /* CD audio filter for the default context */
     /* Init the SBPro OPL3 since sb_pro_compat_init does not */
     dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);
@@ -1270,6 +1280,9 @@ cs423x_init(const device_t *info)
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
     ad1848_set_source(&dev->ad1848, dev->src_snd);
     dev->src_music    = sound_source_add_stream(I_MUSIC, cs423x_get_music_buffer, dev);
+    /* The codec's ADC records for both contexts: cs423x_put_buffer fills the
+       SBPro record buffer too, so the SBPro device must not fill it as well. */
+    sound_in_remove_split_handler(sb_put_buffer_sbpro, dev->sb);
     sound_in_add_split_handler(cs423x_put_buffer, dev);
     sound_in_start_input();
 
@@ -1296,9 +1309,10 @@ cs423x_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, 0 to 3 dB would all give 1 */
+        attenuation = pow(10, attenuation / 20);
 
-        cs423x_input_gain_vols_4bits[c] = (int) (attenuation);
+        cs423x_input_gain_vols_4bits[c] = attenuation;
     }
 
     /* CS423x SBPro codec has a nondefeatable lowpass filter */

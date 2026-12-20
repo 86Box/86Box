@@ -131,6 +131,7 @@ typedef struct atkbc_dev_t {
     uint8_t     state;
     uint8_t     resolution;
     uint8_t     rate;
+    uint8_t     mouse_negotiation;
     uint8_t     cmd_queue_start;
     uint8_t     cmd_queue_end;
     uint8_t     queue_start;

@@ -47,6 +47,9 @@ public:
     /* The settings the window is remembered under: those of the monitor it
        was made for, under the monitor's settings name if it has one. */
     struct monitor_settings_t *windowSettings() const { return m_settings; }
+    /* Whether this secondary monitor window is to be shown: non-primary
+       monitors are shown, and this one has not been hidden on its own. */
+    bool wantsWindowShown() const;
 
     /* "Monitor #n", followed by the name its device gave it. */
     static QString monitorName(const monitor_t *monitor);
@@ -122,6 +125,9 @@ public:
     QDialog *getOptions(QWidget *parent) { return rendererWindow ? rendererWindow->getOptions(parent) : nullptr; }
     /* Reload the renderer itself */
     bool reloadRendererOption() { return rendererWindow ? rendererWindow->reloadRendererOption() : false; }
+
+    /* The size in device pixels of the picture as drawn. */
+    QSize pictureSize() const { return rendererWindow ? rendererWindow->pictureSize() : QSize(); }
 
     void setFocusRenderer();
     void onResize(int width, int height);

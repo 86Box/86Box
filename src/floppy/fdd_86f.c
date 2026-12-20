@@ -1966,6 +1966,12 @@ d86f_read_sector_data(void *priv, const int side)
 
             if (dev->data_find.bytes_obtained == (crc_pos + drv->ctrl->get_gap(drv->ctrl_priv))) {
                 /* We've got the data. */
+                if (drv->d86f_handler.data_crc_ok != NULL) {
+                    const int crc_ok = drv->d86f_handler.data_crc_ok(drv, side);
+
+                    if (crc_ok >= 0)
+                        dev->calc_crc.word = crc_ok ? dev->track_crc.word : (dev->track_crc.word ^ 1);
+                }
                 if ((dev->calc_crc.word != dev->track_crc.word) &&
                     (dev->state != STATE_02_READ_DATA)) {
                     d86f_log("86F: Data CRC error: %04X != %04X (%08X)\n", dev->track_crc.word,
@@ -3219,7 +3225,10 @@ d86f_prepare_sector(void *priv, const int side, const int prev_pos, uint8_t *id_
     d86f_t *       dev = (d86f_t *) drv->d86f_priv;
     int            i;
 
-    if (fdd_get_turbo(drv) && (dev->version == 0x0063)) {
+    /* Keep the turbo sector list whatever the drive's current turbo
+       setting: turbo can be turned on while this track is under the
+       head, and turbo reads look sectors up here without reseeking. */
+    if (dev->version == 0x0063) {
         sector_t *s = (sector_t *) calloc(1, sizeof(sector_t));
         s->c     = id_buf[0];
         s->h     = id_buf[1];

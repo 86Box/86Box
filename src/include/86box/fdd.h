@@ -111,6 +111,9 @@ typedef struct d86f_handler_t {
     int (*format_conditions)(void *priv);
     /* Flux: one bit cell at the given position on the surface. */
     uint8_t (*read_data)(void *priv, int side, uint16_t pos);
+    /* What the image says the data CRC of the current sector is, instead of
+       what the surface holds: 1 good, 0 bad, -1 no say (compare). */
+    int (*data_crc_ok)(void *priv, int side);
     void (*write_data)(void *priv, int side, uint16_t pos,
                        uint8_t data);
     /* Revolution geometry, in bit cells. */

@@ -513,7 +513,7 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
 
     sd = &scsi_devices[dev->bus][target];
 
-    if (!scsi_device_present(sd) || (lun > 0)) {
+    if (!scsi_device_lun_present(sd, lun)) {
         /* Nothing there: selection timed out, which the decoder reads as
            a bad target. */
         aha1740_status(dev, statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(sense), senselen, cdb);
@@ -553,10 +553,10 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
         }
     }
 
-    if (sd->type != SCSI_NONE)
-        scsi_device_identify(sd, SCSI_LUN_USE_CDB);
-
     if (sd->status == SCSI_STATUS_OK) {
+        if (sd->type != SCSI_NONE)
+            scsi_device_identify(sd, SCSI_LUN_USE_CDB);
+
         /* Done, no error. Bit zero of the first status byte is what the
            driver looks at before anything else. */
         if (!(flags1 & F1_DSB))
@@ -571,6 +571,9 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
     if ((flags1 & F1_ARS) && (senseptr != 0) && (senselen > 0)) {
         scsi_device_request_sense(sd, sense, senselen);
         dma_bm_write(senseptr, sense, senselen, 4);
+
+        if (sd->type != SCSI_NONE)
+            scsi_device_identify(sd, SCSI_LUN_USE_CDB);
 
         /* Not done; additional status available and sense stored; no
            adapter level fault, so the target's own status is what

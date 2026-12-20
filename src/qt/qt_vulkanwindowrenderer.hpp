@@ -125,6 +125,16 @@ private:
     VkImage blit_src_image = nullptr;
     VmaAllocation blit_src_allocation = nullptr;
 
+    // Host memory that the picture is copied to for the video recorder.
+    VkBuffer      record_buffer     = nullptr;
+    VmaAllocation record_allocation = nullptr;
+    void         *record_mapped     = nullptr;
+    VkDeviceSize  record_size       = 0;
+
+    bool prepareRecordBuffer(const QSize &size);
+    void destroyRecordBuffer();
+    void copyForRecording(VkCommandBuffer cmd, const QRect &rect);
+
     int cur_video_filter_method = -1;
 
     QVulkanDeviceFunctions* m_devFuncs;

@@ -284,6 +284,16 @@ TEST_F(NrgTest, DaoDataTrack)
     EXPECT_FALSE(dev.ops->has_audio(dev.local));
 }
 
+/* A sector size the read buffers cannot hold is refused, not read. */
+TEST_F(NrgTest, DaoOversizedSectorIsRejected)
+{
+    add_sectors(4096, 150 + 300);
+    cuex({ { 0x41, 0, 0, -150 }, { 0x41, 1, 0, -150 }, { 0x41, 1, 1, 0 }, { 0x41, 0xaa, 1, 300 } });
+    dao(true, { { 4096, 0x00, 0, 150 * 4096, 450 * 4096 } });
+    sinf(1);
+    EXPECT_FALSE(open());
+}
+
 TEST_F(NrgTest, OldFooterWithDaoiAndCues)
 {
     add_sectors(2048, 150 + 300);

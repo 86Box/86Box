@@ -72,11 +72,45 @@ dynlib_close(dynlib_handle_t h)
 /* ------------------------------------------------------------------ */
 /*  CLAP host descriptor (presented to the plugin)                    */
 /* ------------------------------------------------------------------ */
+/* clap.log: plugins report problems such as missing ROMs through it. The
+   last error is kept so that the device can show it to the user. */
+#define CLAP_EXT_LOG          "clap.log"
+#define CLAP_LOG_ERROR        3
+#define CLAP_LOG_FATAL        4
+#define CLAP_LOG_HOST_MISBEHAVING 5
+
+typedef struct clap_host_log {
+    void (*log)(const clap_host_t *host, int32_t severity, const char *msg);
+} clap_host_log_t;
+
+static char host_last_error[4096];
+
+static void
+host_log(const clap_host_t *host, int32_t severity, const char *msg)
+{
+    (void) host;
+
+    if (!msg)
+        return;
+
+    pclog("CLAP: [%i] %s\n", severity, msg);
+
+    if ((severity >= CLAP_LOG_ERROR) && (severity <= CLAP_LOG_HOST_MISBEHAVING) && !host_last_error[0])
+        snprintf(host_last_error, sizeof(host_last_error), "%s", msg);
+}
+
+static const clap_host_log_t boxclap_host_log = {
+    .log = host_log
+};
+
 static const void *
 host_get_extension(const clap_host_t *host, const char *ext)
 {
     (void) host;
-    (void) ext;
+
+    if (ext && !strcmp(ext, CLAP_EXT_LOG))
+        return &boxclap_host_log;
+
     return NULL;
 }
 
@@ -102,6 +136,8 @@ struct clap_host_instance_t {
     dynlib_handle_t         lib;
     const clap_plugin_entry_t *entry;
     const clap_plugin_t       *plugin;
+    int                        active;
+    int                        processing;
 
     /* process()-related state */
     clap_audio_buffer_t  audio_in;
@@ -412,6 +448,8 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
     const clap_plugin_factory_t *factory;
     const clap_plugin_t *plugin;
 
+    host_last_error[0] = '\0';
+
 #if defined(__APPLE__)
     char path[2048] = { 0 };
     strncpy(path, library_path, strlen(library_path));
@@ -512,12 +550,25 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
 /* ------------------------------------------------------------------ */
 /*  Public API — activate                                             */
 /* ------------------------------------------------------------------ */
-void
+int
 clap_host_activate(clap_host_instance_t *inst, int sample_rate_hz)
 {
     if (!inst || !inst->plugin)
-        return;
-    inst->plugin->activate(inst->plugin, (double)sample_rate_hz, 1, 8192);
+        return 0;
+
+    if (!inst->plugin->activate(inst->plugin, (double)sample_rate_hz, 1, 8192)) {
+        pclog("CLAP: Plugin activation at %i Hz failed\n", sample_rate_hz);
+        return 0;
+    }
+    inst->active = 1;
+
+    /* Processing runs on a single thread for the whole session, so it is
+       started here rather than on the first process() call. */
+    inst->processing = !inst->plugin->start_processing || inst->plugin->start_processing(inst->plugin);
+    if (!inst->processing)
+        pclog("CLAP: Plugin refused to start processing\n");
+
+    return inst->processing;
 }
 
 /* ------------------------------------------------------------------ */
@@ -531,7 +582,7 @@ clap_host_process(clap_host_instance_t *inst,
 {
     float *out_ptrs[2];
 
-    if (!inst || !inst->plugin)
+    if (!inst || !inst->plugin || !inst->processing)
         return;
 
     out_ptrs[0] = audio_left;
@@ -573,8 +624,12 @@ clap_host_destroy(clap_host_instance_t *inst)
         return;
 
     if (inst->plugin) {
-        inst->plugin->reset(inst->plugin);
-        inst->plugin->deactivate(inst->plugin);
+        if (inst->processing && inst->plugin->stop_processing)
+            inst->plugin->stop_processing(inst->plugin);
+        if (inst->active) {
+            inst->plugin->reset(inst->plugin);
+            inst->plugin->deactivate(inst->plugin);
+        }
         inst->plugin->destroy(inst->plugin);
     }
 
@@ -585,4 +640,10 @@ clap_host_destroy(clap_host_instance_t *inst)
         dynlib_close(inst->lib);
 
     free(inst);
+}
+
+const char *
+clap_host_last_error(void)
+{
+    return host_last_error;
 }

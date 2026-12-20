@@ -21,7 +21,10 @@
         "fluidsynth",
         "libsndfile",
         "libarchive",
-        "libiconv"
+        "libiconv",
+        "libvpx",
+        "libwebm",
+        "opus"
     ],
     "features": {
         "qt-ui": {

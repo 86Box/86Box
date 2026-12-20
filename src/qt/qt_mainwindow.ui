@@ -92,6 +92,7 @@
     <addaction name="actionForce_interpretation"/>
     <addaction name="separator"/>
     <addaction name="actionHard_Reset"/>
+    <addaction name="actionHard_reset_into_setup"/>
     <addaction name="actionCtrl_Alt_Del"/>
     <addaction name="separator"/>
     <addaction name="actionCtrl_Alt_Esc"/>
@@ -145,6 +146,9 @@
     <addaction name="actionCopy_screenshot"/>
     <addaction name="actionCopy_raw_screenshot"/>
     <addaction name="separator"/>
+    <addaction name="actionRecord_video"/>
+    <addaction name="actionStop_video_recording"/>
+    <addaction name="separator"/>
     <addaction name="menuSound"/>
     <addaction name="separator"/>
     <addaction name="actionPreferences"/>
@@ -158,6 +162,7 @@
     <addaction name="separator"/>
     <addaction name="actionOpen_printer_tray"/>
     <addaction name="actionOpen_screenshots_folder"/>
+    <addaction name="actionOpen_recordings_folder"/>
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
@@ -241,6 +246,12 @@
     </widget>
     <addaction name="menuMain_monitor"/>
     <addaction name="actionShow_non_primary_monitors"/>
+    <widget class="QMenu" name="menuSecondary_monitors">
+     <property name="title">
+      <string>Non-primary monitors</string>
+     </property>
+    </widget>
+    <addaction name="menuSecondary_monitors"/>
     <addaction name="separator"/>
     <addaction name="actionResizable_window"/>
     <addaction name="actionRemember_size_and_position"/>
@@ -372,6 +383,17 @@
    </property>
    <property name="toolTip">
     <string>Hard reset</string>
+   </property>
+  </action>
+  <action name="actionHard_reset_into_setup">
+   <property name="text">
+    <string>Hard reset into &amp;Setup (hold HELP)</string>
+   </property>
+   <property name="toolTip">
+    <string>Hard reset holding the HELP key, to enter the setup menu</string>
+   </property>
+   <property name="visible">
+    <bool>false</bool>
    </property>
   </action>
   <action name="actionCtrl_Alt_Del">
@@ -957,6 +979,24 @@
   <action name="actionOpen_printer_tray">
    <property name="text">
     <string>Open p&amp;rinter tray…</string>
+   </property>
+  </action>
+  <action name="actionRecord_video">
+   <property name="text">
+    <string>Record &amp;video…</string>
+   </property>
+  </action>
+  <action name="actionStop_video_recording">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Stop video recor&amp;ding</string>
+   </property>
+  </action>
+  <action name="actionOpen_recordings_folder">
+   <property name="text">
+    <string>Open recordin&amp;gs folder…</string>
    </property>
   </action>
   <action name="actionOpen_screenshots_folder">

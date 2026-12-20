@@ -38,12 +38,12 @@ evt_get_cb(const clap_input_events_t *in, uint32_t index)
     return clap_event_list_get(el, index);
 }
 
-static int
+static bool
 evt_try_push_cb(const clap_output_events_t *out, const clap_event_header_t *event)
 {
     (void) out;
     (void) event;
-    return 0; /* output events not supported */
+    return false; /* output events not supported */
 }
 
 /* ------------------------------------------------------------------ */
@@ -156,8 +156,18 @@ clap_event_list_add_sysex(clap_event_list_t *el,
 
     /* Append sysex payload into the sysex_data pool */
     if (el->sysex_data_size + len > el->sysex_data_cap) {
+        const uintptr_t old_pool = (uintptr_t) el->sysex_data;
+
         el->sysex_data_cap = (el->sysex_data_size + len) * 2;
         el->sysex_data = (uint8_t *)realloc(el->sysex_data, el->sysex_data_cap);
+
+        /* The SysEx events already queued point into the old pool. */
+        for (size_t i = 0; i < el->event_count; i++) {
+            clap_event_midi_sysex_t *queued = (clap_event_midi_sysex_t *) (el->event_data + el->event_offsets[i]);
+
+            if (queued->header.type == CLAP_EVENT_MIDI_SYSEX)
+                queued->buffer = el->sysex_data + ((uintptr_t) queued->buffer - old_pool);
+        }
     }
     ev.buffer = el->sysex_data + el->sysex_data_size;
     ev.size   = len;

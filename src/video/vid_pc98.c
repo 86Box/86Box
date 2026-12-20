@@ -128,7 +128,6 @@ struct pc98_86box_t {
     uint8_t          vrtc_armed;
     uint8_t          continuous_vrtc;
     uint16_t         odd_line_level; /* 0..256 scale for hidden 200-line rasters */
-    uint8_t          override_cpu_type;
     uint8_t          raster_phase;
     uint8_t          need_resize;
     uint8_t          output_override;
@@ -143,6 +142,7 @@ struct pc98_86box_t {
 #endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
+    rom_t           *sound_bios;
     const uint8_t   *ide_bios;
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
@@ -173,6 +173,7 @@ struct pc98_86box_t {
 };
 
 static void pc98_gdc_sync(pc98_86box_t *d);
+static void pc98_ap2_apply_sound_switch(pc98_86box_t *d);
 static void pc98_gdc_schedule(pc98_86box_t *d);
 static void pc98_vram_begin(pc98_86box_t *d, unsigned index, int write);
 static void pc98_vram_stall(pc98_86box_t *d, unsigned index, uint32_t clocks);
@@ -1007,13 +1008,6 @@ ipl_bank_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     if (((val & 0xf0u) == 0x00u || (val & 0xf0u) == 0x10u) && ((val & 0xedu) == 0x00u)) {
         uint8_t bank = (val >> 1) & 1u;
-        /* The VX ITF reports a 286 even with a CPU upgrade. Update only the
-         * BDA CPU bits after ITF initialization, before the main BIOS boots.
-         * An 8086-class CPU keeps the value the ITF itself leaves. */
-        if (d->override_cpu_type && bank && !d->ipl_bank) {
-            uint8_t cpu_type = is386 ? 0x03u : ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x00u : 0x01u);
-            mem_writeb_phys(0x480u, (mem_readb_phys(0x480u) & ~0x03u) | cpu_type);
-        }
 #if PC98_LOG_ENABLED
         if (bank != d->ipl_bank)
             pc98_log("[PC98] IPL bank %u -> %u (43D=%02X)\n", d->ipl_bank, bank, val);
@@ -2411,8 +2405,10 @@ pc9801_video_set_cg_backup(void *priv, int select)
 
     if (!d)
         return;
-    if (d->core.cg_backup_select && !select)
+    if (d->core.cg_backup_select && !select) {
         pc98_backup_ram_save(d);
+        pc98_ap2_apply_sound_switch(d);
+    }
     d->core.cg_backup_select = !!select;
 }
 
@@ -2468,18 +2464,6 @@ pc98_memsw_save(pc98_86box_t *d)
     }
 }
 
-/* MSW3 (A3FEAh) bit 3 is the Ap2 sound-function switch.  MSW4 (A3FEEh)
- * bit 3 is the SoundBIOS ROM presence; it is stored with the other memory
- * switches but the CC000h mapping is not modelled here. */
-static void
-pc98_ap2_apply_sound_switch(pc98_86box_t *d)
-{
-    if (!d || (d->core.model != PC98_MODEL_AP2))
-        return;
-
-    pc98_86_set_internal_enabled((d->core.memsw[5] & 0x08u) != 0);
-}
-
 void
 pc9801_video_memsw_commit(void *priv)
 {
@@ -2491,6 +2475,25 @@ pc9801_video_memsw_commit(void *priv)
     if (pc98_memsw_save(d))
         d->memsw_dirty = 0;
     pc98_ap2_apply_sound_switch(d);
+}
+
+static void
+pc98_ap2_apply_sound_switch(pc98_86box_t *d)
+{
+    if (!d || (d->core.model != PC98_MODEL_AP2))
+        return;
+
+    /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
+     * 0 = disabled, 2 = sound without BIOS, 3 = sound with BIOS.
+     * The firmware treats the remaining encoding, 1, as 3. */
+    const uint8_t sound = (uint8_t) ~d->backup_ram[0x409u] & 3u;
+    pc98_86_set_internal_enabled(sound != 0);
+    if (d->sound_bios) {
+        if (sound & 1u)
+            mem_mapping_enable(&d->sound_bios->mapping);
+        else
+            mem_mapping_disable(&d->sound_bios->mapping);
+    }
 }
 
 static int
@@ -2523,9 +2526,8 @@ pc98_init(const device_t *info)
     d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
 
     d->continuous_vrtc = ((d->core.model == PC98_MODEL_VX) || (d->core.model == PC98_MODEL_DA)) && machine_get_config_int("continuous_vrtc");
-    d->override_cpu_type = (d->core.model == PC98_MODEL_VX) && machine_get_config_int("override_cpu_type");
-    d->odd_line_level    = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
-    d->ipl   = pc98_ipl_load_for_model(d->core.model);
+    d->odd_line_level  = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
+    d->ipl             = pc98_ipl_load_for_model(d->core.model);
     if (d->ipl && d->core.model == PC98_MODEL_BX4) {
         d->firmware_banks = pc98_bx4_banks_load();
         if (!d->firmware_banks) {
@@ -2537,15 +2539,6 @@ pc98_init(const device_t *info)
         d->firmware_banks = pc9821ap2_banks_load();
     }
     if (!d->ipl) {
-        pc98_video_destroy(&d->core);
-        free(d);
-        return NULL;
-    }
-    if (d->core.model == PC98_MODEL_VX && machine_get_config_int("skip_timer_checks") && pc98_bios_patch_vx_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED) {
-        ui_msgbox_header(MBX_ERROR, "PC-9801VX BIOS timer patch",
-                         "The loaded VX BIOS revision is not supported by the timer patch. "
-                         "Disable Skip BIOS timer checks to start with the original firmware.");
-        free(d->ipl);
         pc98_video_destroy(&d->core);
         free(d);
         return NULL;
@@ -2727,8 +2720,17 @@ pc98_init(const device_t *info)
      * dereference in the first case and a wait that never completes in the
      * second.  need_resize makes the first scheduled frame establish the
      * geometry instead, which is a millisecond away. */
-    if (d->core.model == PC98_MODEL_AP2)
-        pc98_ap2_apply_sound_switch(d);
+    if ((d->core.model == PC98_MODEL_AP2) && d->firmware_banks) {
+        d->sound_bios = calloc(1, sizeof(*d->sound_bios));
+        if (d->sound_bios && rom_init_data(d->sound_bios,
+                                          d->firmware_banks + 0x0c000u,
+                                          0xcc000u, 0x4000, 0x3fff,
+                                          MEM_MAPPING_EXTERNAL) != 0) {
+            free(d->sound_bios);
+            d->sound_bios = NULL;
+        }
+    }
+    pc98_ap2_apply_sound_switch(d);
     return d;
 }
 
@@ -2738,6 +2740,7 @@ pc98_reset(void *priv)
     pc98_86box_t *d = (pc98_86box_t *) priv;
 
     pc9801_video_memsw_commit(d);
+    pc98_ap2_apply_sound_switch(d);
     d->ipl_bank        = 0;
     d->flash_bank      = 0xffu;
     if ((d->core.model == PC98_MODEL_BX4) && d->firmware_banks) {
@@ -2769,7 +2772,6 @@ pc98_reset(void *priv)
     d->vram_page_deadline = 0;
     d->vram_write_read    = 0;
     pc9801_video_vrtc_reset(d);
-    pc98_ap2_apply_sound_switch(d);
     pc98_arm_raster(d, 1000u);
     video_force_resize_set_monitor(1, d->monitor);
 }
@@ -2806,6 +2808,15 @@ pc98_close(void *priv)
 
     pc98_backup_ram_save(d);
 
+    if (d->sound_bios) {
+        /* Keep the registered mapping node alive until the memory reset. */
+        mem_mapping_disable(&d->sound_bios->mapping);
+        mem_mapping_set_handler(&d->sound_bios->mapping, NULL, NULL, NULL, NULL, NULL, NULL);
+        mem_mapping_set_exec(&d->sound_bios->mapping, NULL);
+        mem_mapping_set_p(&d->sound_bios->mapping, NULL);
+        free(d->sound_bios->rom);
+        d->sound_bios->rom = NULL;
+    }
     free(d->ipl);
     free(d->firmware_banks);
     free(d->shadow_ram);

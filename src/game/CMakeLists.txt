@@ -12,13 +12,16 @@
 #          Jasmine Iwanek, <jriwanek@gmail.com>
 #
 #          Copyright 2020-2021 David Hrdlička.
-#          Copyright 2024      Jasmine Iwanek.
+#          Copyright 2024-2026 Jasmine Iwanek.
 #
 
 add_library(game OBJECT
     gameport.c
     joystick_standard.c
     joystick_ch_flightstick_pro.c
+    joystick_cobra.c
+    joystick_gravis_grip.c
     joystick_sw_pad.c
+    joystick_logitech_adi.c
     joystick_tm_fcs.c
 )

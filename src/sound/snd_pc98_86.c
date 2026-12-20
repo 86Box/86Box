@@ -70,8 +70,13 @@ static const char *const pc98_86_rom_adpcm[] = {
 
 #define PC98_86_ADPCM_ROM_SIZE 0x2000u
 
-/* The board's PCM FIFO is 32 KiB. */
-#define PC98_86_FIFO_SIZE 32768u
+/*
+ * The board's PCM FIFO is 32 KiB of RAM, addressed by the low 15 bits of a
+ * 16-bit byte count.
+ */
+#define PC98_86_FIFO_SIZE  32768u
+#define PC98_86_FIFO_MASK  0x7fffu
+#define PC98_86_COUNT_MASK 0xffffu
 
 /* PCM control register, A468h. */
 #define PC98_86_CTL_RATE 0x07u
@@ -108,7 +113,6 @@ typedef struct pc98_86_t {
     int      fm_irq;
     int      pcm_irq;  /* A468h bit 4 readback: a FIFO interrupt occurred */
     int      pcm_line; /* the FIFO interrupt output, until acknowledged */
-    int      pcm_req;  /* a FIFO write armed the next PCM interrupt */
 
     uint8_t id_mask;
     uint8_t vol[8];
@@ -117,8 +121,8 @@ typedef struct pc98_86_t {
     pc_timer_t dac_timer;
     uint8_t    fifo[PC98_86_FIFO_SIZE];
     uint32_t   head;
-    uint32_t   tail;
-    uint32_t   count;
+    uint32_t   count;    /* 16 bits: may exceed the RAM, see the A46Ch write */
+    int        fifo_ovf; /* A466h bit 5: a byte went in past full */
     uint8_t    pcm_ctrl;
     uint8_t    pcm_mode;
     uint8_t    pcm_mute;
@@ -225,12 +229,50 @@ pc98_86_fifo_pop(pc98_86_t *dev)
 {
     uint8_t v;
 
-    if (!dev->count)
-        return 0u;
+    /* The read address trails the write address by the count's low 15
+     * bits, so once past full the newest bytes come out first, and an
+     * empty FIFO reads on through whatever the RAM holds. */
+    v          = dev->fifo[(dev->head - dev->count) & PC98_86_FIFO_MASK];
+    dev->count = (dev->count - 1u) & PC98_86_COUNT_MASK;
+    return v;
+}
 
-    v         = dev->fifo[dev->tail];
-    dev->tail = (dev->tail + 1u) % PC98_86_FIFO_SIZE;
-    dev->count--;
+/* Bytes the DAC takes a frame in the A46Ah format; 1 for no output. */
+static uint32_t
+pc98_86_frame_bytes(const pc98_86_t *dev)
+{
+    switch (dev->pcm_mode & PC98_86_MODE_OUT) {
+        case 0x30u: /* 16-bit stereo */
+            return 4u;
+        case 0x70u: /* 8-bit stereo */
+        case 0x20u: /* 16-bit left   */
+        case 0x10u: /* 16-bit right  */
+            return 2u;
+        default:
+            return 1u;
+    }
+}
+
+/*
+ * A466h bits 7-5: full (exactly 32 KiB), empty, written past full.
+ *
+ * Empty is less than one frame left, not a count of 0: a count that is not
+ * a whole number of frames would otherwise step over 0 and wrap without
+ * ever reading empty. In 16-bit stereo, fills of 32769-32771 bytes read
+ * empty as 32768 and 32772 do (XAUTO2-XE10-PCMAUD.TXT, d=1-3), so the
+ * leftover bytes do not hold it off.
+ */
+static uint8_t
+pc98_86_fifo_flags(const pc98_86_t *dev)
+{
+    uint8_t v = 0u;
+
+    if (dev->count == PC98_86_FIFO_SIZE)
+        v |= 0x80u;
+    if (dev->count < pc98_86_frame_bytes(dev))
+        v |= 0x40u;
+    if (dev->fifo_ovf)
+        v |= 0x20u; /* also when playing */
     return v;
 }
 
@@ -289,6 +331,37 @@ pc98_86_dac_transfer(pc98_86_t *dev)
     }
 }
 
+/*
+ * The FIFO interrupt. The A468h bit 4 flag latches on an event, and only
+ * while playing with the interrupt enabled: a drained frame taking the
+ * count's low 15 bits onto or past threshold - 1, an A46Ch write bringing
+ * them onto it, or playback starting there. Starting below the threshold
+ * does not set it, nor do writes while stopped or a change of threshold
+ * (MiSTer_PC9821 docs/probes/XAUTO2-XE10-PCMOVF.TXT IRQX, THR, DEEP).
+ * Writing bit 4 low clears it.
+ *
+ * The interrupt line rises with the flag. Disabling the interrupt drops
+ * the line, and re-enabling it does not raise it again: the OS/2 Warp
+ * driver's handler writes 94h then B4h, never clearing bit 4, and sends
+ * EOI with interrupts enabled. Not measured: PCMOVF reads the slave IRR,
+ * but the OPNA shares IR12 and held it high throughout (THR irr=90).
+ */
+static uint32_t
+pc98_86_thr_m1(const pc98_86_t *dev)
+{
+    return (dev->irq_rate - 1u) & PC98_86_FIFO_MASK;
+}
+
+static void
+pc98_86_pcm_event(pc98_86_t *dev)
+{
+    dev->pcm_irq = 1;
+    if (!dev->pcm_line) {
+        dev->pcm_line = 1;
+        pc98_86_update_irq(dev);
+    }
+}
+
 static void
 pc98_86_dac_tick(void *priv)
 {
@@ -301,19 +374,29 @@ pc98_86_dac_tick(void *priv)
     if ((dev->pcm_ctrl & PC98_86_CTL_PAUS) || !(dev->pcm_ctrl & PC98_86_CTL_RUN))
         return;
 
-    if (dev->count) {
+    /* The DAC drains an empty FIFO too: the count wraps to FFFFh and the
+     * read address carries on through the RAM. Dangel's CD-ROM release
+     * (Mink, 1996) relies on it: its driver writes 32 KiB with playback
+     * stopped, pulses the FIFO reset, then starts playback with the count
+     * at 0 and waits for the threshold interrupt, which only the wrapped
+     * count can raise. The voice it plays is the 32 KiB already in the
+     * RAM. Measured too: XAUTO2-XE10-PCMOVF.TXT IRQX S n=0 tr=3 starts an
+     * empty FIFO (one byte a frame at 44100 Hz) and reads bit 4 set at
+     * 171242 ARTIC ticks (24577 frames: FFFFh down to threshold - 1) and
+     * the empty flag at 456631 (65536 frames). */
+    {
+        const uint32_t before = dev->count;
+
         pc98_86_pcm_update(dev, (uint32_t) SOUND_CLOCK(dev->clock_pcm, sound_pos_global));
         pc98_86_dac_transfer(dev);
-    }
 
-    /* As in NP2kai (pcm86_oa46c, pcm86_cb), one FIFO write arms one
-     * request, raised when the FIFO drains below the threshold. A FIFO
-     * that just stays low must not re-raise it after every acknowledge. */
-    if (dev->pcm_req && !dev->pcm_line && (dev->count < dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE)) {
-        dev->pcm_req  = 0;
-        dev->pcm_irq  = 1;
-        dev->pcm_line = 1;
-        pc98_86_update_irq(dev);
+        if (dev->pcm_ctrl & PC98_86_CTL_IRQE) {
+            const uint32_t taken = (before - dev->count) & PC98_86_COUNT_MASK;
+            const uint32_t dist  = ((before & PC98_86_FIFO_MASK) - pc98_86_thr_m1(dev)) & PC98_86_FIFO_MASK;
+
+            if (dist && (dist <= taken))
+                pc98_86_pcm_event(dev);
+        }
     }
 }
 
@@ -469,11 +552,7 @@ pc98_86_pcm_in(uint16_t port, void *priv)
 
         case 0xa466u:
             {
-                uint8_t v = 0u;
-                if (dev->count >= PC98_86_FIFO_SIZE)
-                    v |= 0x80u; /* full  */
-                if (!dev->count)
-                    v |= 0x40u; /* empty */
+                uint8_t v = pc98_86_fifo_flags(dev);
                 /* The DAC's left/right clock is high for the second half of each frame. */
                 const uint64_t half_period = (uint64_t) (dev->dac_period_us * TIMER_USEC / 2.0);
                 if (timer_get_remaining_u64(&dev->dac_timer) <= half_period)
@@ -530,8 +609,13 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
             if (((val & PC98_86_CTL_RATE) != (dev->pcm_ctrl & PC98_86_CTL_RATE)) || !dev->initialised)
                 pc98_86_set_rate(dev, val);
 
-            if ((val & PC98_86_CTL_RST) && !(dev->pcm_ctrl & PC98_86_CTL_RST))
-                dev->head = dev->tail = dev->count = 0u;
+            /* The FIFO resets as bit 3 goes high. Whether holding it high
+             * keeps the FIFO in reset is not measured; every driver seen
+             * writes it high and straight back low. */
+            if ((val & PC98_86_CTL_RST) && !(dev->pcm_ctrl & PC98_86_CTL_RST)) {
+                dev->head = dev->count = 0u;
+                dev->fifo_ovf          = 0;
+            }
 
             /* Writing bit 4 low clears the flag. Disabling the interrupt
              * also acknowledges the request: the OS/2 Warp driver's handler
@@ -542,9 +626,17 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
             if (!(val & PC98_86_CTL_IRQE))
                 dev->pcm_line = 0;
 
-            dev->initialised = 1;
-            dev->pcm_ctrl    = (uint8_t) (val & ~PC98_86_CTL_IRQC);
-            pc98_86_update_irq(dev);
+            {
+                const uint8_t was = dev->pcm_ctrl;
+
+                dev->initialised = 1;
+                dev->pcm_ctrl    = (uint8_t) (val & ~PC98_86_CTL_IRQC);
+                pc98_86_update_irq(dev);
+                /* Playback started with the count on threshold - 1. */
+                if ((val & PC98_86_CTL_RUN) && !(was & PC98_86_CTL_RUN) && (val & PC98_86_CTL_IRQE) &&
+                    ((dev->count & PC98_86_FIFO_MASK) == pc98_86_thr_m1(dev)))
+                    pc98_86_pcm_event(dev);
+            }
             break;
 
         case 0xa46au:
@@ -554,30 +646,34 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
              * sample format.
              */
             if (dev->pcm_ctrl & PC98_86_CTL_IRQE)
+                /* (v + 1) * 128 bytes (XAUTO2-XE10-PCMOVF.TXT IRQX S,
+                 * XAUTO2-XE10-PCMK.TXT THR). */
                 dev->irq_rate = ((uint32_t) val + 1u) * 128u;
             else
                 dev->pcm_mode = val;
             break;
 
         case 0xa46cu:
-            /* The DAC advances on its oscillator, including when the FIFO
-             * is full. A write must not force playback while paused or
-             * stopped. CPU WAIT timing on overflow is not modelled. */
-            if (dev->count < PC98_86_FIFO_SIZE) {
-                dev->fifo[dev->head] = val;
-                dev->head            = (dev->head + 1u) % PC98_86_FIFO_SIZE;
-                dev->count++;
-                /* The flag also latches when writes fill the FIFO up to the
-                 * threshold. Policenauts' driver clears it, refills, and
-                 * polls bit 4 to learn the FIFO is past the threshold again;
-                 * without this it times out and reinitialises the board with
-                 * interrupts off for ~36 ms per interrupt. Only the flag is
-                 * set, not the interrupt line: the driver clears the flag
-                 * after its refill, and other drivers get no extra interrupt. */
-                if ((dev->count == dev->irq_rate) && (dev->pcm_ctrl & PC98_86_CTL_IRQE))
-                    dev->pcm_irq = 1;
-            }
-            dev->pcm_req = 1;
+            /*
+             * No write waits or is refused, stopped or playing. The byte
+             * count is 16 bits over the 32 KiB RAM: a byte past full
+             * overwrites the oldest unplayed one, which then plays first,
+             * and 65536 bytes wrap the count to empty. A466h bit 5 latches
+             * from the first byte past full until a FIFO reset. Measured
+             * on a C-bus PC-9801-86 board in a PC-9821Xe10 (MiSTer_PC9821
+             * docs/probes/XAUTO2-XE10-PCMOVF.TXT, XAUTO2-XE10-PCMAUD.TXT).
+             */
+            if (dev->count & PC98_86_FIFO_SIZE)
+                dev->fifo_ovf = 1;
+            dev->fifo[dev->head] = val;
+            dev->head            = (dev->head + 1u) & PC98_86_FIFO_MASK;
+            dev->count           = (dev->count + 1u) & PC98_86_COUNT_MASK;
+            /* A write landing on threshold - 1 while playing is an event
+             * too (XAUTO2-XE10-PCMOVF.TXT IRQX L r0=B0); writes while
+             * stopped are not (THR, XAUTO2-XE10-PCMK.TXT ACK). Policenauts' driver relies on
+             * it: it clears the flag, refills, and polls bit 4. */
+            if (((dev->count & PC98_86_FIFO_MASK) == pc98_86_thr_m1(dev)) && (dev->pcm_ctrl & PC98_86_CTL_IRQE) && (dev->pcm_ctrl & PC98_86_CTL_RUN))
+                pc98_86_pcm_event(dev);
             break;
 
         case 0xa66eu:
@@ -663,10 +759,17 @@ pc98_86_reset(void *priv)
     dev->opna_addr[0] = 0u;
     dev->opna_addr[1] = 0u;
 
-    dev->head = dev->tail = dev->count = 0u;
+    dev->head = dev->count = 0u;
+    dev->fifo_ovf           = 0;
+    /* The power-on state is not known. The probes found A468h 08h and
+     * A46Ah B0h, but only after the BIOS and DOS had run. Bit 3 starts
+     * clear here: set, it would swallow a driver's first reset pulse
+     * (Dangel's NAX' trips on that). The threshold starts at 128, what
+     * a register value of 0 gives; the register is write-only, so this is
+     * not measured either. */
     dev->pcm_ctrl = dev->pcm_mode = 0u;
     dev->pcm_mute                 = 0x00u;
-    dev->irq_rate                 = 0u;
+    dev->irq_rate                 = 128u;
     dev->dac_l = dev->dac_r = 0;
     dev->initialised        = 0;
     dev->id_mask            = 0u;
@@ -675,7 +778,7 @@ pc98_86_reset(void *priv)
     dev->joy_alias_addr     = 0u;
     dev->joy_alias_dir      = 0u;
     dev->joy_alias_select   = 0u;
-    dev->fm_irq = dev->pcm_irq = dev->pcm_line = dev->pcm_req = 0;
+    dev->fm_irq = dev->pcm_irq = dev->pcm_line = 0;
     memset(dev->vol, 0x0f, sizeof(dev->vol));
 
     pc98_86_update_irq(dev);
@@ -699,8 +802,9 @@ pc98_86_set_internal_enabled(int enable)
     }
 
     timer_stop(&dev->dac_timer);
-    dev->fm_irq = dev->pcm_irq = dev->pcm_line = dev->pcm_req = 0;
-    dev->head = dev->tail = dev->count = 0u;
+    dev->fm_irq = dev->pcm_irq = dev->pcm_line = 0;
+    dev->head = dev->count = 0u;
+    dev->fifo_ovf = 0;
     dev->dac_l = dev->dac_r = 0;
     memset(dev->pcm_buffer, 0, sizeof(dev->pcm_buffer));
     dev->pcm_buffer_pos = 0;

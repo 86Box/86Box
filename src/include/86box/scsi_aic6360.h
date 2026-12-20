@@ -2,6 +2,7 @@
 #ifndef EMU_SCSI_AIC6360_H
 #define EMU_SCSI_AIC6360_H
 
+extern const device_t ava1505_device;
 extern const device_t aha1520a_device;
 extern const device_t sb16_scsi_device;
 extern const device_t zipzoom_scsi_device;

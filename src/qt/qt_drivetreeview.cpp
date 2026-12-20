@@ -19,12 +19,14 @@
 #include <QFont>
 #include <QHash>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "qt_harddrive_common.hpp"
@@ -438,4 +440,28 @@ DriveTreeView::mouseDoubleClickEvent(QMouseEvent *event)
     }
 
     QTreeView::mouseDoubleClickEvent(event);
+}
+
+bool
+DriveTreeView::viewportEvent(QEvent *event)
+{
+    if ((event->type() != QEvent::ToolTip) || !rowToolTip)
+        return QTreeView::viewportEvent(event);
+
+    const auto *help = static_cast<QHelpEvent *>(event);
+    const auto  idx  = indexAt(help->pos());
+    QString     text;
+    if (idx.isValid() && !idx.siblingAtColumn(0).data(DataGroup).toBool())
+        text = rowToolTip(idx.siblingAtColumn(0));
+    if (text.isEmpty()) {
+        QToolTip::hideText();
+        event->ignore();
+    } else {
+        /* The tooltip stays while the pointer is on the same row. */
+        QRect row = visualRect(idx);
+        row.setLeft(0);
+        row.setRight(viewport()->width());
+        QToolTip::showText(help->globalPos(), text, viewport(), row);
+    }
+    return true;
 }

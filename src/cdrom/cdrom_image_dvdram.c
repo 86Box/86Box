@@ -71,17 +71,132 @@ dvdram_log(void *priv, const char *fmt, ...)
 #    define dvdram_log(priv, fmt, ...)
 #endif
 
+static const char *
+dvdram_strip_wp(const char *fn, int *force_wp)
+{
+    if (force_wp != NULL)
+        *force_wp = 0;
+
+    if ((fn != NULL) && (strstr(fn, "wp://") == fn)) {
+        if (force_wp != NULL)
+            *force_wp = 1;
+        return fn + 5;
+    }
+
+    return fn;
+}
+
+#define DVDRAM_VD_NONE 0
+#define DVDRAM_VD_ISO  1 /* ISO 9660 or High Sierra */
+#define DVDRAM_VD_UDF  2 /* ECMA-167 Volume Recognition Sequence */
+
+static int
+dvdram_has_pvd_at(FILE *fp, const uint64_t offset)
+{
+    uint8_t pvd[16];
+
+    if (fseeko64(fp, (int64_t) offset, SEEK_SET) != 0)
+        return DVDRAM_VD_NONE;
+    if (fread(pvd, 1, sizeof(pvd), fp) != sizeof(pvd))
+        return DVDRAM_VD_NONE;
+
+    if ((pvd[0] == 1) && !memcmp(&pvd[1], "CD001", 5) && (pvd[6] == 1))
+        return DVDRAM_VD_ISO;
+    if ((pvd[8] == 1) && !memcmp(&pvd[9], "CDROM", 5) && (pvd[14] == 1))
+        return DVDRAM_VD_ISO;
+    if ((pvd[0] == 0) && !memcmp(&pvd[1], "BEA01", 5) && (pvd[6] == 1))
+        return DVDRAM_VD_UDF;
+
+    return DVDRAM_VD_NONE;
+}
+
+/*
+ * A 2048-byte .iso is only taken as a DVD-RAM disc if it is blank or carries
+ * UDF alone, as one made with "New DVD-RAM image" and formatted by the guest
+ * would. An image with an ISO 9660 or High Sierra volume is an ordinary
+ * read-only disc: opening it as DVD-RAM would let the guest write to it.
+ */
+int
+cdrom_image_is_dvdram_iso(const char *fn)
+{
+    const char *path = dvdram_strip_wp(fn, NULL);
+    FILE       *fp;
+    int64_t     sz;
+    uint8_t     hdr[12];
+    static const uint8_t raw_sync[12] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                          0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
+    static const uint32_t non2048_strides[7] = { 2448, 2368, 2352, 2336, 2332, 2328, 2324 };
+
+    if ((path == NULL) || (path[0] == '\0'))
+        return 0;
+
+    if (strcasecmp(path_get_extension((char *) path), "iso") != 0)
+        return 0;
+
+    fp = plat_fopen64(path, "rb");
+    if (fp == NULL)
+        return 0;
+
+    if (fseeko64(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return 0;
+    }
+
+    sz = ftello64(fp);
+    if ((sz < COOKED_SECTOR_SIZE) || ((sz % COOKED_SECTOR_SIZE) != 0)) {
+        fclose(fp);
+        return 0;
+    }
+
+    /* Reject raw 2352-byte CD images with sync headers. */
+    if ((fseeko64(fp, 0, SEEK_SET) == 0) && (fread(hdr, 1, sizeof(hdr), fp) == sizeof(hdr)) &&
+        (memcmp(hdr, raw_sync, sizeof(raw_sync)) == 0)) {
+        fclose(fp);
+        return 0;
+    }
+
+    if (sz >= (int64_t) (17 * COOKED_SECTOR_SIZE)) {
+        const int vd = dvdram_has_pvd_at(fp, 16ULL * COOKED_SECTOR_SIZE);
+
+        if (vd == DVDRAM_VD_ISO) {
+            fclose(fp);
+            return 0;
+        }
+
+        /* No 2048-byte descriptor at sector 16: reject if a raw-sector one is present. */
+        if (vd == DVDRAM_VD_NONE) {
+            for (size_t i = 0; i < (sizeof(non2048_strides) / sizeof(non2048_strides[0])); i++) {
+                const uint32_t stride = non2048_strides[i];
+                if ((uint64_t) sz >= 17ULL * stride) {
+                    /* Raw Mode 1/2 user data starts at +16 or +24 inside raw sectors. */
+                    if (dvdram_has_pvd_at(fp, 16ULL * stride) ||
+                        dvdram_has_pvd_at(fp, 16ULL * stride + 16) ||
+                        dvdram_has_pvd_at(fp, 16ULL * stride + 24)) {
+                        fclose(fp);
+                        return 0;
+                    }
+                }
+            }
+        }
+    }
+
+    fclose(fp);
+    return 1;
+}
+
 int
 cdrom_image_is_dvdram(const char *fn)
 {
-    if ((fn == NULL) || (fn[0] == 0x00))
+    const char *path = dvdram_strip_wp(fn, NULL);
+
+    if ((path == NULL) || (path[0] == 0x00))
         return 0;
 
-    if (!strcasecmp(path_get_extension((char *) fn), "dvdram"))
+    if (!strcasecmp(path_get_extension((char *) path), "dvdram"))
         return 1;
 
     /* By extension only: the signature is checked when the image is opened. */
-    return image_is_vhd(fn, 0) || image_is_qcow2(fn, 0);
+    return image_is_vhd(path, 0) || image_is_qcow2(path, 0);
 }
 
 /*
@@ -445,30 +560,33 @@ static const cdrom_ops_t dvdram_ops = {
 void *
 dvdram_image_open(cdrom_t *dev, const char *path)
 {
-    const uint8_t    slot = HDD_DVDRAM_SLOT(dev->id);
-    hdd_image_info_t info = { 0 };
-    hard_disk_t     *hd   = &(hdd[slot]);
+    const uint8_t    slot     = HDD_DVDRAM_SLOT(dev->id);
+    hdd_image_info_t info     = { 0 };
+    hard_disk_t     *hd       = &(hdd[slot]);
+    int              force_wp = 0;
+    const char      *real_path = dvdram_strip_wp(path, &force_wp);
     dvdram_t        *img;
     char             n[64];
 
-    if (strlen(path) >= sizeof(hd->fn))
+    if ((real_path == NULL) || (strlen(real_path) >= sizeof(hd->fn)))
         return NULL;
 
     /* hdd_image_load() would create a missing image and die on a bad VHD. */
-    if (hdd_image_probe(path, &info) != HDD_IMAGE_OK) {
-        warning("Unable to open the DVD-RAM image \"%s\"\n", path);
+    if (hdd_image_probe(real_path, &info) != HDD_IMAGE_OK) {
+        warning("Unable to open the DVD-RAM image \"%s\"\n", real_path);
         return NULL;
     }
 
-    if ((info.sector_size != 512u) || (info.size_bytes < COOKED_SECTOR_SIZE)) {
-        warning("\"%s\" is not a usable DVD-RAM image\n", path);
+    if ((info.sector_size != 512u) || (info.size_bytes < COOKED_SECTOR_SIZE) ||
+        ((info.type == HDD_IMAGE_RAW) && ((info.size_bytes % COOKED_SECTOR_SIZE) != 0))) {
+        warning("\"%s\" is not a usable DVD-RAM image\n", real_path);
         return NULL;
     }
 
     /* It would also die on an image that is already in use. */
     for (int i = 0; i < HDD_SLOTS; i++) {
-        if ((i != slot) && (hdd[i].fn[0] != 0x00) && !strcmp(hdd[i].fn, path)) {
-            warning("The DVD-RAM image \"%s\" is already in use\n", path);
+        if ((i != slot) && (hdd[i].fn[0] != 0x00) && !strcmp(hdd[i].fn, real_path)) {
+            warning("The DVD-RAM image \"%s\" is already in use\n", real_path);
             return NULL;
         }
     }
@@ -477,7 +595,7 @@ dvdram_image_open(cdrom_t *dev, const char *path)
         hdd_image_close(slot);
 
     memset(hd, 0x00, sizeof(hard_disk_t));
-    strcpy(hd->fn, path);
+    strcpy(hd->fn, real_path);
     hd->bus_type = HDD_BUS_DISABLED;
 
     if (info.type == HDD_IMAGE_VHD) {
@@ -493,7 +611,7 @@ dvdram_image_open(cdrom_t *dev, const char *path)
 
     if (!hdd_image_load(slot) || !hdd_image_is_loaded(slot)) {
         memset(hd->fn, 0x00, sizeof(hd->fn));
-        warning("Unable to load the DVD-RAM image \"%s\"\n", path);
+        warning("Unable to load the DVD-RAM image \"%s\"\n", real_path);
         return NULL;
     }
 
@@ -510,11 +628,12 @@ dvdram_image_open(cdrom_t *dev, const char *path)
         return NULL;
     }
 
-    dev->ops        = &dvdram_ops;
-    dev->dvd_ram    = 1;
-    dev->dvd_ram_wp = hdd_image_is_read_only(slot) ? 1 : 0;
+    dev->ops         = &dvdram_ops;
+    dev->dvd_ram     = 1;
+    dev->dvd_ram_wp  = (force_wp || hdd_image_is_read_only(slot)) ? 1 : 0;
+    dev->sector_size = COOKED_SECTOR_SIZE;
 
-    dvdram_log(img->log, "Opened \"%s\": %u blocks%s\n", path, img->blocks,
+    dvdram_log(img->log, "Opened \"%s\": %u blocks%s\n", real_path, img->blocks,
                dev->dvd_ram_wp ? ", write-protected" : "");
 
     return img;

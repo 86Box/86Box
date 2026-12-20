@@ -78,6 +78,7 @@ extern "C" {
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 #include <86box/mouse.h>
 }
 
@@ -312,6 +313,12 @@ RendererStack::updateWindowTitle()
         title += QStringLiteral(" - ") + status;
     if (title != windowTitle())
         setWindowTitle(title);
+}
+
+bool
+RendererStack::wantsWindowShown() const
+{
+    return (m_monitor_index != 0) && show_second_monitors && m_settings && !m_settings->mon_window_hidden;
 }
 
 bool
@@ -687,11 +694,11 @@ RendererStack::createRenderer(Renderer renderer)
                     imagebufs        = rendererWindow->getBuffers();
                     switchInProgress = false;
                     emit rendererChanged();
-                    if (m_monitor_index != 0 && show_second_monitors)
+                    if (wantsWindowShown())
                         this->show();
 
                     QTimer::singleShot(1000, this, [this, generation] {
-                        if (generation == rendererGeneration && m_monitor_index != 0 && show_second_monitors)
+                        if (generation == rendererGeneration && wantsWindowShown())
                             this->show();
                     });
                 });
@@ -762,6 +769,7 @@ RendererStack::blit(int x, int y, int w, int h)
         QMetaObject::invokeMethod(this, [copy] { util::copyImageToClipboard(copy); }, Qt::QueuedConnection);
         --m_monitor->mon_screenshots_raw_clipboard;
     }
+    rendererWindow->setFrameStamp(currentBuf, video_record_frame_stamp(m_monitor));
     video_blit_complete_monitor(m_monitor);
     emit blitToRenderer(currentBuf, sx, sy, sw, sh);
     currentBuf = (currentBuf + 1) % imagebufs.size();
@@ -770,13 +778,13 @@ RendererStack::blit(int x, int y, int w, int h)
 void
 RendererStack::closeEvent(QCloseEvent *event)
 {
-    if (cpu_thread_run == 1 || is_quit == 0) {
-        event->accept();
-        main_window->ui->actionShow_non_primary_monitors->setChecked(false);
-        return;
-    }
-    event->ignore();
-    main_window->close();
+    /* Shutting down: QApplication::quit() asks every top-level window to
+       close first and gives up if one refuses, which would leave the
+       application running with this window open. Let it close, and do not
+       record it as the user hiding this monitor. */
+    event->accept();
+    if (!is_quit)
+        main_window->setSecondaryWindowHidden(this, true);
 }
 
 void

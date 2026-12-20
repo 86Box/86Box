@@ -36,7 +36,7 @@ removes handlers and MIDI input registration. Port and IRQ choices follow
 The built-in RS-232C port runs on the shared 8251 core (`serial_i8251.c`) on
 the COM1 slot: whatever is attached to COM1 in Ports is its peer, and PIT
 channel 2 sets its baud clock. COM2 and COM3 are the two channels of a
-PC-9861K expansion board (`serial_pc9861k.c`), fitted while either is
+PC-9861K expansion board (`serial_board_pc98.c`), fitted while either is
 enabled; their interrupt and bit-rate jumpers are machine settings, and COM2
 stays off until it is enabled. On the PC-9821Xe10, COM4 is the board's 2nd
 CCU, a 16550 at 238h-23Fh on INT1, off until it is enabled; the Ports dialog

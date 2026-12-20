@@ -21,7 +21,7 @@
  *          Copyright 2017-2019 Fred N. van Kempen.
  *          Copyright 2018-2019 David Hrdlička.
  *          Copyright 2021      Andreas J. Reichel.
- *          Copyright 2021-2025 Jasmine Iwanek.
+ *          Copyright 2021-2026 Jasmine Iwanek.
  *          Copyright 2026      Marcos Alves.
  *
  * NOTE:    Forcing config files to be in Unicode encoding breaks
@@ -529,6 +529,8 @@ load_monitor(ini_section_t section, monitor_settings_t *settings)
                &settings->mon_window_w, &settings->mon_window_h);
         settings->mon_window_maximized = !!ini_section_get_int(section, "window_maximized", 0);
     }
+    /* Whether a window is shown is not part of its remembered geometry. */
+    settings->mon_window_hidden = !!ini_section_get_int(section, "window_hidden", 0);
 }
 
 monitor_settings_t *
@@ -863,6 +865,9 @@ load_machine(void)
     if (IS_ARCH(machine, MACHINE_PC98) && mem_size < machine_get_min_ram(machine))
         mem_size = machine_get_min_ram(machine);
 
+    mem_ecc      = machine_has_flags_64(machine, MACHINE_ECC) && ini_section_get_int(cat, "mem_ecc", 0);
+    mem_ecc_rate = ini_section_get_int(cat, "mem_ecc_rate", 0);
+
     cpu_use_dynarec = !!ini_section_get_int(cat, "cpu_use_dynarec", 0);
     fpu_softfloat = !!ini_section_get_int(cat, "fpu_softfloat", 0);
     if ((fpu_type != FPU_NONE) && machine_has_flags(machine, MACHINE_SOFTFLOAT_ONLY))
@@ -1054,6 +1059,8 @@ load_input_devices(void)
             keyboard_type = KEYBOARD_TYPE_AX;
         else if (kbd == &keyboard_lk250_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
+        else if (kbd == &keyboard_mindset_device)
+            keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (machine_has_bus(machine, MACHINE_BUS_PS2_PORTS))
             keyboard_type = KEYBOARD_TYPE_PS2;
         else if (machine_has_bus(machine, MACHINE_BUS_ISA16) ||
@@ -1135,6 +1142,16 @@ load_input_devices(void)
         config_known(joystick_type[joy_insn], STRING_UNSUPPORTED_JOYSTICK, p);
 
     uint8_t gp = 0;
+
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        p = ini_section_get_string(cat, temp, NULL);
+        joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_COBRA;
+        if (p && !strcmp(p, "gamepad_i"))
+            joystick_state[gp][js].creative_pad_model = CREATIVE_PAD_GAMEPAD_I;
+        else if (p && strcmp(p, "cobra"))
+            pclog("Unknown Creative gamepad model '%s' for joystick %i; using Cobra\n", p, js);
+    }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[joy_insn]); js++) {
         sprintf(temp, "joystick_%i_nr", js);
@@ -1476,9 +1493,9 @@ load_network(void)
 /* Whether a COM port is enabled when the config doesn't say.  COM1 and COM2
  * are, except on a PC-98, where COM2 is a channel of an optional PC-9861K
  * expansion board and stays off until it is enabled.  On the PC-9821Xe10,
- * COM4 is the 2nd CCU on the mainboard, which its firmware reports whatever
- * the setting (the ITF sets bit 3 of F800:0E91h in shadow RAM, and Windows
- * 95's detection reads it), so it is on unless switched off. */
+ * COM4 is the 2nd CCU on the mainboard, so it is on unless switched off;
+ * switching it off also clears the board strap its firmware reports it from
+ * (m_pc98.c). */
 static int
 serial_default_enabled(int c)
 {
@@ -1512,6 +1529,15 @@ load_ports(void)
         jumpered_internal_ecp_dma = def_jumper;
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
+
+    int has_serial_board = 0;
+
+    p = ini_section_get_string(cat, "serial_board", NULL);
+    if (p != NULL) {
+        serial_board_type = serial_board_get_from_internal_name(p);
+        has_serial_board   = 1;
+    } else
+        serial_board_type = 0;
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
@@ -1571,6 +1597,35 @@ load_ports(void)
         else
             p = ini_section_get_string(cat, temp, "none");
         com_ports[c].device = config_known(char_get_from_internal_name(p, DEVICE_COM), STRING_UNSUPPORTED_SERIAL, p);
+    }
+
+    /* PC-98 configurations from before the Serial Board option fitted the
+       PC-9861K whenever COM2 or COM3 was enabled. */
+    if (machine_has_bus(machine, MACHINE_PC98)) {
+        const device_t *machine_dev = machine_get_device(machine);
+
+        if (!has_serial_board && (com_ports[1].enabled || com_ports[2].enabled))
+            serial_board_type = serial_board_get_from_internal_name("pc9861k");
+
+        if (machine_dev != NULL) {
+            static const char *const old_keys[] = {
+                "pc9861k_ch2_irq", "pc9861k_ch2_baud",
+                "pc9861k_ch3_irq", "pc9861k_ch3_baud"
+            };
+            static const char *const new_keys[] = {
+                "ch2_irq", "ch2_baud", "ch3_irq", "ch3_baud"
+            };
+
+            for (int i = 0; i < 4; i++) {
+                const int val = config_get_int((char *) machine_dev->name, (char *) old_keys[i], -1);
+
+                if (val >= 0) {
+                    if (config_get_string((char *) pc9861k_device.name, (char *) new_keys[i], NULL) == NULL)
+                        config_set_int((char *) pc9861k_device.name, (char *) new_keys[i], val);
+                    config_delete_var((char *) machine_dev->name, (char *) old_keys[i]);
+                }
+            }
+        }
     }
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
@@ -1675,6 +1730,12 @@ load_image_file(char *dest, char *p, uint8_t *ui_wp)
         prefix = "wp://";
         if (ui_wp != NULL)
             *ui_wp = 1;
+    } else if (strstr(p, "hsf://") == p) {
+        p += 6;
+        prefix = "hsf://";
+    } else if (strstr(p, "udf://") == p) {
+        p += 6;
+        prefix = "udf://";
     } else if ((ui_wp != NULL) && *ui_wp)
         prefix = "wp://";
 
@@ -2534,6 +2595,12 @@ load_floppy_and_cdrom_drives(void)
         sprintf(temp, "cdrom_%02i_scsi_id", c + 1);
         ini_section_delete_var(cat, temp);
 
+        sprintf(temp, "cdrom_%02i_pd_one_lun", c + 1);
+        cdrom[c].pd_one_lun = !!ini_section_get_int(cat, temp, 0);
+
+        sprintf(temp, "cdrom_%02i_pd_lun_1f_quirk", c + 1);
+        cdrom[c].pd_lun_1f_quirk = !!ini_section_get_int(cat, temp, 0);
+
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
         p = ini_section_get_string(cat, temp, "");
 
@@ -3231,7 +3298,17 @@ load_other_peripherals(void)
     /* The PC Card controller and the card in each socket. */
     {
         ini_section_t pc = ini_find_section(config, "PCMCIA");
-        pcmcia_enabled   = !!ini_section_get_int(pc, "controller", 0);
+        /* The PC Card bridge's internal name, or none; "1", from before
+           there was a choice, is the CL-PD6722. */
+        {
+            const int   has_int = machine_get_pcmcia_device(machine) != NULL;
+            const char *ctl     = ini_section_get_string(pc, "controller", has_int ? "internal" : "none");
+            pcmcia_enabled         = strcmp(ctl, "none") && strcmp(ctl, "0");
+            pcmcia_controller_type = pcmcia_enabled ? pcmcia_controller_get_from_internal_name(ctl) : 0;
+            /* "internal" on a machine without its own controller: none. */
+            if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type) && !has_int)
+                pcmcia_enabled = 0;
+        }
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
             char key[32];
             sprintf(key, "socket_%c", 'a' + s);
@@ -3518,6 +3595,7 @@ config_load(void)
             hdc_current[i]         = hdc_get_from_internal_name("none");
 
         jumpered_internal_ecp_dma = -1;
+        serial_board_type         = 0;
 
         com_ports[0].enabled = 1;
         com_ports[1].enabled = 1;
@@ -3542,6 +3620,8 @@ config_load(void)
         /* Unmute the CD audio on the first CD-ROM drive. */
         cdrom[0].sound_on = 1;
         mem_size          = 64;
+        mem_ecc           = 0;
+        mem_ecc_rate      = 0;
         isartc_type       = 0;
         for (i = 0; i < ISAROM_MAX; i++)
             isarom_type[i] = 0;
@@ -4084,6 +4164,11 @@ save_monitor_section(const char *name, const monitor_settings_t *ms)
         ini_section_delete_var(cat, "window_maximized");
     }
 
+    if (ms->mon_window_hidden)
+        ini_section_set_int(cat, "window_hidden", 1);
+    else
+        ini_section_delete_var(cat, "window_hidden");
+
     ini_delete_section_if_empty(config, cat);
 }
 
@@ -4164,6 +4249,16 @@ save_machine(void)
     /* Write the mem_size explicitly to the setttings in order to help managers
        to display it without having the actual machine table. */
     ini_section_set_int(cat, "mem_size", mem_size);
+
+    if (mem_ecc == 0)
+        ini_section_delete_var(cat, "mem_ecc");
+    else
+        ini_section_set_int(cat, "mem_ecc", mem_ecc);
+
+    if (mem_ecc_rate == 0)
+        ini_section_delete_var(cat, "mem_ecc_rate");
+    else
+        ini_section_set_int(cat, "mem_ecc_rate", mem_ecc_rate);
 
     ini_section_set_int(cat, "cpu_use_dynarec", cpu_use_dynarec);
 
@@ -4330,6 +4425,15 @@ save_input_devices(void)
     ini_section_set_string(cat, "tablet_type", tablet_get_internal_name(tablet_type));
 
     uint8_t joy_insn = 0;
+    for (int js = 0; js < MAX_JOYSTICKS; js++) {
+        sprintf(temp, "joystick_%i_creative_model", js);
+        if ((joystick_type[joy_insn] == joystick_get_from_internal_name("creative_cobra")) &&
+            (joystick_state[0][js].creative_pad_model == CREATIVE_PAD_GAMEPAD_I))
+            ini_section_set_string(cat, temp, "gamepad_i");
+        else
+            ini_section_delete_var(cat, temp);
+    }
+
     if (!joystick_type[joy_insn]) {
         ini_section_delete_var(cat, "joystick_type");
 
@@ -4632,6 +4736,14 @@ save_ports(void)
     } else
         ini_section_set_int(cat, "jumpered_internal_ecp_dma", jumpered_internal_ecp_dma);
 
+    if ((serial_board_type > 0) && (serial_board_type < serial_board_get_ndev()))
+        ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
+    else if (machine_has_bus(machine, MACHINE_PC98) && (com_ports[1].enabled || com_ports[2].enabled))
+        /* A missing key would make load_ports() fit a PC-9861K on the next boot. */
+        ini_section_set_string(cat, "serial_board", "none");
+    else
+        ini_section_delete_var(cat, "serial_board");
+
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
         if (com_ports[c].enabled == serial_default_enabled(c))
@@ -4761,6 +4873,12 @@ save_image_file(char *cat, char *var, char *src)
     if (strstr(src, "wp://") == src) {
         src    += 5;
         prefix  = "wp://";
+    } else if (strstr(src, "hsf://") == src) {
+        src    += 6;
+        prefix  = "hsf://";
+    } else if (strstr(src, "udf://") == src) {
+        src    += 6;
+        prefix  = "udf://";
     }
 
     if (strstr(src, "ioctl://") == src)
@@ -5063,7 +5181,9 @@ save_other_peripherals(void)
     {
         ini_section_t pc = ini_find_or_create_section(config, "PCMCIA");
         if (pcmcia_enabled)
-            ini_section_set_int(pc, "controller", 1);
+            ini_section_set_string(pc, "controller", (char *) pcmcia_controller_get_internal_name(pcmcia_controller_type));
+        else if (machine_get_pcmcia_device(machine) != NULL)
+            ini_section_set_string(pc, "controller", "none"); /* not the default here */
         else
             ini_section_delete_var(pc, "controller");
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
@@ -5556,6 +5676,18 @@ save_floppy_and_cdrom_drives(void)
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_string(cat, temp, hdd_lpt_bridge_get_internal_name(cdrom[c].lpt_bridge));
+
+        sprintf(temp, "cdrom_%02i_pd_one_lun", c + 1);
+        if ((cdrom[c].bus_type == 0) || !cdrom_is_pd(cdrom[c].type) || !cdrom[c].pd_one_lun)
+            ini_section_delete_var(cat, temp);
+        else
+            ini_section_set_int(cat, temp, cdrom[c].pd_one_lun);
+
+        sprintf(temp, "cdrom_%02i_pd_lun_1f_quirk", c + 1);
+        if ((cdrom[c].bus_type == 0) || !cdrom_is_pd(cdrom[c].type) || !cdrom[c].pd_lun_1f_quirk)
+            ini_section_delete_var(cat, temp);
+        else
+            ini_section_set_int(cat, temp, cdrom[c].pd_lun_1f_quirk);
 
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
         if ((cdrom[c].bus_type == 0) || (strlen(cdrom[c].image_path) == 0))

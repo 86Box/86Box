@@ -3186,7 +3186,7 @@ es1370_init(const device_t *info)
 
     for (int i = 0; i < 0x20; i++) {
         double attn                   = (12.0 - (i * 2.0));
-        akm4531_gain_2dbstep_5bits[i] = pow(10, attn / 10.) * 32767.0;
+        akm4531_gain_2dbstep_5bits[i] = pow(10, attn / 20.) * 32767.0; /* dB of amplitude */
     }
 
     return dev;

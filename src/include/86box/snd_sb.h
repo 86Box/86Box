@@ -278,6 +278,11 @@ typedef struct sb_t {
     /* The ES188x/ES186x secondary DAC's own source clock and period. */
     const int *dac2_clock;
     double     dac2_rate_latch;
+
+    /* SB Pro interface of a Crystal CS4232 or later: it plays through the
+       codec's DAC and its filter, there is no SB Pro output filter. */
+    uint8_t crystal_dac;
+    double  crystal_dac_z[2][2];
 } sb_t;
 
 typedef struct goldfinch_t {

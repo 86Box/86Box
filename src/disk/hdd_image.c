@@ -26,10 +26,13 @@
 #include <wchar.h>
 #include <errno.h>
 #if defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
+#include <winioctl.h>
 #define fsync(fd) _commit(fd)
 #endif
 #define HAVE_STDARG_H
@@ -852,6 +855,92 @@ hdd_image_create_qcow2(hdd_image_create_params_t *params, uint32_t sector_size)
     return HDD_IMAGE_OK;
 }
 
+/* Sets the size of a new image without writing its data area. A sparse
+   Windows file is marked as such first, as NTFS would otherwise allocate
+   all of it. The CRT's _chsize_s() is avoided: it grows a file by writing
+   zeros. */
+static int
+hdd_image_set_size(FILE *fp, uint64_t length, int sparse)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#ifdef _WIN32
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    LARGE_INTEGER pos;
+    DWORD         bytes;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    if (sparse)
+        (void) DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL);
+    pos.QuadPart = (LONGLONG) length;
+    return SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
+#else
+    (void) sparse;
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#endif
+}
+
+/* Reserves the space of a new image on the host without writing it, as
+   fallocate() does: reads return zeros, and later writes cannot run out of
+   space. Returns 0 where the host or file system cannot do that. */
+static int
+hdd_image_preallocate(FILE *fp, uint64_t length)
+{
+    if (fflush(fp) != 0)
+        return 0;
+#if defined(_WIN32)
+    HANDLE               handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    FILE_ALLOCATION_INFO info;
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    info.AllocationSize.QuadPart = (LONGLONG) length;
+    if (!SetFileInformationByHandle(handle, FileAllocationInfo, &info, sizeof(info)))
+        return 0;
+    return hdd_image_set_size(fp, length, 0);
+#elif defined(__APPLE__)
+    fstore_t store = { F_ALLOCATECONTIG | F_ALLOCATEALL, F_PEOFPOSMODE, 0, (off_t) length, 0 };
+
+    if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0) {
+        store.fst_flags = F_ALLOCATEALL;
+        if (fcntl(fileno(fp), F_PREALLOCATE, &store) != 0)
+            return 0;
+    }
+    return ftruncate(fileno(fp), (off_t) length) == 0;
+#elif defined(__unix__)
+    return posix_fallocate(fileno(fp), 0, (off_t) length) == 0;
+#else
+    (void) length;
+    return 0;
+#endif
+}
+
+static int
+hdd_image_write_zeros(FILE *fp, uint64_t size, hdd_image_progress_cb_t progress_cb, void *progress_priv)
+{
+    uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
+    int      io_ok    = 1;
+
+    if (!zero_buf)
+        return 0;
+
+    const uint64_t mib_blocks = size >> 20;
+    const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
+
+    if (rest_bytes)
+        io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
+
+    for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
+        if (fwrite(zero_buf, 1, 1048576, fp) != 1048576)
+            io_ok = 0;
+        else if (progress_cb)
+            progress_cb((int) ((i * 100ULL) / mib_blocks), progress_priv);
+    }
+    free(zero_buf);
+    return io_ok;
+}
+
 int
 hdd_image_create(hdd_image_create_params_t *params)
 {
@@ -980,35 +1069,20 @@ hdd_image_create(hdd_image_create_params_t *params)
     }
 
     if (io_ok) {
-#ifndef __unix__
-        uint8_t *zero_buf = (uint8_t *) calloc(1, 1048576);
-        if (!zero_buf) {
-            io_ok = 0;
-        } else {
-            const uint64_t mib_blocks = size >> 20;
-            const size_t   rest_bytes = (size_t) (size & 0xfffffULL);
-
-            if (rest_bytes)
-                io_ok = (fwrite(zero_buf, 1, rest_bytes, fp) == rest_bytes);
-
-            for (uint64_t i = 0; io_ok && (i < mib_blocks); i++) {
-                if (fwrite(zero_buf, 1, 1048576, fp) != 1048576) {
-                    io_ok = 0;
-                    break;
-                }
-                if (params->progress_cb)
-                    params->progress_cb((int) ((i * 100ULL) / mib_blocks), params->progress_priv);
-            }
-            free(zero_buf);
-            if (io_ok && params->progress_cb)
-                params->progress_cb(100, params->progress_priv);
-        }
+        int alloc = params->raw_alloc;
+        if (alloc == HDD_IMAGE_ALLOC_DEFAULT)
+#ifdef __unix__
+            alloc = HDD_IMAGE_ALLOC_SPARSE;
 #else
-        if (ftruncate(fileno(fp), (off_t) (base + size)) != 0)
-            io_ok = 0;
-        else if (params->progress_cb)
-            params->progress_cb(100, params->progress_priv);
+            alloc = HDD_IMAGE_ALLOC_ZERO;
 #endif
+        if (alloc == HDD_IMAGE_ALLOC_SPARSE)
+            io_ok = hdd_image_set_size(fp, base + size, 1);
+        else if ((alloc != HDD_IMAGE_ALLOC_PREALLOC) || !hdd_image_preallocate(fp, base + size))
+            /* Also where the host cannot reserve space without writing it. */
+            io_ok = hdd_image_write_zeros(fp, size, params->progress_cb, params->progress_priv);
+        if (io_ok && params->progress_cb)
+            params->progress_cb(100, params->progress_priv);
     }
 
     if (fflush(fp) != 0)

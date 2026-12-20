@@ -1010,7 +1010,9 @@ mystique_recalctimings(svga_t *svga)
         svga->lowres        = 0;
         svga->char_width    = 8;
         svga->hdisp         = (int) (((uint32_t) (svga->crtc[1] + 1)) << 3);
-        svga->hdisp_time    = svga->hdisp;
+        /* In character clocks, like htotal. In pixels, it exceeds htotal and horizontal
+           blanking takes no time, so the guest never sees display enable toggle on a line. */
+        svga->hdisp_time    = svga->crtc[1] + 1;
         svga->rowoffset     = svga->crtc[0x13] | ((mystique->crtcext_regs[0] & CRTCX_R0_OFFSET_MASK) << 4);
 
         svga->dots_per_clock  = 8;
@@ -2861,12 +2863,33 @@ mystique_accel_iload_write_l(UNUSED(uint32_t addr), uint32_t val, void *priv)
     }
 }
 
+/*
+ * The drawing engine FIFO holds 32 entries (64 on later chips), so on the
+ * chip the host is never far ahead of the engine when it next touches the
+ * frame buffer, and drivers rely on that: the Millennium Windows 9x driver
+ * composes each icon with the CPU in an off-screen scratch area and queues
+ * a blit of it to the screen, then composes the next icon without waiting
+ * for that blit. 86Box queues far more entries, so let the CPU's own frame
+ * buffer accesses wait for the queued commands. A host transfer in progress
+ * (ILOAD) waits for the CPU, so it is not waited for.
+ */
+static void
+mystique_cpu_vram_sync(svga_t *svga)
+{
+    mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!FIFO_EMPTY)
+        wait_fifo_idle(mystique);
+}
+
 static uint8_t
 mystique_readb_linear(uint32_t addr, void *priv)
 {
-    const svga_t *svga = (svga_t *) priv;
+    svga_t *svga = (svga_t *) priv;
 
     cycles -= video_timing_get(&svga->timing)->read_b;
+
+    mystique_cpu_vram_sync(svga);
 
     if (!svga->fast) {
         if (svga->chain2_read) {
@@ -2889,6 +2912,8 @@ mystique_readw_linear(uint32_t addr, void *priv)
 
     cycles -= video_timing_get(&svga->timing)->read_w;
 
+    mystique_cpu_vram_sync(svga);
+
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
         return 0xffff;
@@ -2903,6 +2928,8 @@ mystique_readl_linear(uint32_t addr, void *priv)
 
     cycles -= video_timing_get(&svga->timing)->read_l;
 
+    mystique_cpu_vram_sync(svga);
+
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
         return 0xffffffff;
@@ -2916,6 +2943,8 @@ mystique_writeb_linear(uint32_t addr, uint8_t val, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     cycles -= video_timing_get(&svga->timing)->write_b;
+
+    mystique_cpu_vram_sync(svga);
 
     if (!svga->fast) {
         if (svga->chain2_write) {
@@ -2939,6 +2968,8 @@ mystique_writew_linear(uint32_t addr, uint16_t val, void *priv)
 
     cycles -= video_timing_get(&svga->timing)->write_w;
 
+    mystique_cpu_vram_sync(svga);
+
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)
         return;
@@ -2953,6 +2984,8 @@ mystique_writel_linear(uint32_t addr, uint32_t val, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     cycles -= video_timing_get(&svga->timing)->write_l;
+
+    mystique_cpu_vram_sync(svga);
 
     addr &= svga->decode_mask;
     if (addr >= svga->vram_max)

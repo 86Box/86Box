@@ -251,12 +251,14 @@ spd_register(uint8_t ram_type, uint8_t slot_mask, uint16_t max_module_size)
                     edo_data->col_bits |= 9 << 4;                                              /* same as first row, but just in case */
                 }
                 edo_data->banks          = 2;
-                edo_data->data_width_lsb = 64;
+                edo_data->data_width_lsb = mem_ecc ? 72 : 64;
                 edo_data->signal_level   = SPD_SIGNAL_LVTTL;
                 edo_data->trac           = 50;
                 edo_data->tcac           = 13;
+                edo_data->config         = mem_ecc ? SPD_CONFIG_ECC : SPD_CONFIG_NONE;
                 edo_data->refresh_rate   = SPD_REFRESH_NORMAL;
                 edo_data->dram_width     = 8;
+                edo_data->ecc_width      = mem_ecc ? 8 : 0;
 
                 edo_data->spd_rev = 0x12;
                 for (int i = spd_write_part_no(edo_data->part_no, (ram_type == SPD_TYPE_FPM) ? "FPM" : "EDO", rows[row]);
@@ -286,12 +288,14 @@ spd_register(uint8_t ram_type, uint8_t slot_mask, uint16_t max_module_size)
                     sdram_data->col_bits |= 9 << 4;                                              /* same as first row, but just in case */
                 }
                 sdram_data->rows           = 2;
-                sdram_data->data_width_lsb = 64;
+                sdram_data->data_width_lsb = mem_ecc ? 72 : 64;
                 sdram_data->signal_level   = SPD_SIGNAL_LVTTL;
                 sdram_data->tclk           = 0x75; /* 7.5 ns = 133.3 MHz */
                 sdram_data->tac            = 0x10;
+                sdram_data->config         = mem_ecc ? SPD_CONFIG_ECC : SPD_CONFIG_NONE;
                 sdram_data->refresh_rate   = SPD_SDR_REFRESH_SELF | SPD_REFRESH_NORMAL;
                 sdram_data->sdram_width    = 8;
+                sdram_data->ecc_width      = mem_ecc ? 8 : 0;
                 sdram_data->tccd           = 1;
                 sdram_data->burst          = SPD_SDR_BURST_PAGE | 1 | 2 | 4 | 8;
                 sdram_data->banks          = 4;
