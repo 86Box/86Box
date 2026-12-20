@@ -291,6 +291,22 @@ main(void)
                  writelookup2[CPU_LINEAR >> 12] == (uintptr_t) &ram[(uintptr_t) HANDLER_PAGE - (uintptr_t) CPU_LINEAR]);
     drop_write_entry();
 
+    /* A timer can DMA into a page without a code mask while the CPU is idle. */
+    page_t *dma_page = &pages[EXEC_PAGE >> 12];
+    uint64_t *dirty_mask = dma_page->byte_dirty_mask;
+    dma_page->byte_dirty_mask = NULL;
+    mem_idle_track_set(1);
+    mem_idle_timers = 1;
+    mem_idle_dirty = 0;
+    CHECK(mem_write_phys_block(block_buf, EXEC_PAGE, sizeof(block_buf)) == sizeof(block_buf));
+    fails += row("W8 DMA block write wakes the idle watch without a code mask", mem_idle_dirty);
+    mem_idle_dirty = 0;
+    mem_writel_phys(EXEC_PAGE, 0x01020304);
+    fails += row("W9 DMA word write wakes the idle watch without a code mask", mem_idle_dirty);
+    mem_idle_timers = 0;
+    mem_idle_track_set(0);
+    dma_page->byte_dirty_mask = dirty_mask;
+
     for (uint32_t i = 0; i < RAM_PAGES; i++) {
         free(pages[i].byte_dirty_mask);
         free(pages[i].byte_code_present_mask);

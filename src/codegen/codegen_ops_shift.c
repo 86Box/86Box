@@ -39,6 +39,10 @@ emit_flags_rebuild_zpna(ir_data_t *ir)
                 break;
         }
     }
+    /*A full rebuild as uops leaves ZPNA as the call would: the rotate's own
+      flags op then decides CF and OF*/
+    if (codegen_flags_rebuild_known_optimized(ir, 0, 0))
+        return;
     /*For the op this pass runs after, known or not*/
     call_flags_rebuild(ir, jit_flags_rebuild_zpna_op[cpu_state.flags_op]);
 }
@@ -55,7 +59,7 @@ emit_flags_rebuild_mem(ir_data_t *ir)
         codegen_flags_known_use(ir, 0);
         return;
     }
-    if (!codegen_flags_rebuild_known(ir, 0))
+    if (!codegen_flags_rebuild_known_optimized(ir, 0, 1))
         uop_CALL_FUNC(ir, jit_flags_rebuild);
 }
 
@@ -487,9 +491,23 @@ rcx1_common(codeblock_t *block, ir_data_t *ir, uint32_t fetchdat, uint32_t op_32
     int     tmp_sz     = (size == 8) ? IREG_temp0_B : ((size == 16) ? IREG_temp0_W : IREG_temp0);
     int     dest       = fetchdat & 7;
     int     reg_sz     = (size == 8) ? IREG_8(dest) : ((size == 16) ? IREG_16(dest) : IREG_32(dest));
+    int     p6_mmx_shift = 0;
+
+    if (codegen_timing_current == &codegen_timing_p6) {
+        for (int c = 0; c < ir->wr_pos; c++) {
+            const uint32_t type = ir->uops[c].type & UOP_MASK;
+
+            /*A register-count MMX shift is a P6 decode boundary. Keep the
+              RCL/RCR rebuild on that side of the boundary too*/
+            if ((type >= (UOP_PSLLW & UOP_MASK)) && (type <= (UOP_PSRLQ & UOP_MASK))) {
+                p6_mmx_shift = 1;
+                break;
+            }
+        }
+    }
 
     codegen_mark_code_present(block, cs + op_pc, 1);
-    if (!codegen_flags_rebuild_known(ir, 0))
+    if (p6_mmx_shift || !codegen_flags_rebuild_known(ir, 0))
         uop_CALL_FUNC(ir, jit_flags_rebuild);
     if ((fetchdat & 0xc0) == 0xc0) {
         if (size == 32)
@@ -657,8 +675,18 @@ ropC1_l(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
     imm = fastreadb(cs + op_pc + 1) & 0x1f;
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
 
-    if (imm)
+    if (imm) {
+        /*A register rotated with its flags all written over before any is
+          read (codegen_flags_dead()): the rotate alone*/
+        if (((fetchdat & 0xc0) == 0xc0) && !(fetchdat & 0x30) && codegen_flags_dead(block, cs + op_pc + 2)) {
+            if (fetchdat & 0x08)
+                uop_ROR_IMM(ir, IREG_32(fetchdat & 7), IREG_32(fetchdat & 7), imm);
+            else
+                uop_ROL_IMM(ir, IREG_32(fetchdat & 7), IREG_32(fetchdat & 7), imm);
+            return op_pc + 2;
+        }
         return shift_common_32(ir, fetchdat, op_pc, target_seg, imm) + 1;
+    }
     /*A count of 0 shifts nothing: the next instruction is past the count*/
     return op_pc + 2;
 }
@@ -716,6 +744,14 @@ ropD1_l(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
         codegen_check_seg_write(block, ir, target_seg);
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 3);
         uop_MEM_LOAD_REG(ir, IREG_temp0, ireg_seg_base(target_seg), IREG_eaaddr);
+    } else if (!(fetchdat & 0x30) && codegen_flags_dead(block, cs + op_pc + 1)) {
+        /*A register rotated with its flags all written over before any is
+          read (codegen_flags_dead()): the rotate alone*/
+        if (fetchdat & 0x08)
+            uop_ROR_IMM(ir, IREG_32(fetchdat & 7), IREG_32(fetchdat & 7), 1);
+        else
+            uop_ROL_IMM(ir, IREG_32(fetchdat & 7), IREG_32(fetchdat & 7), 1);
+        return op_pc + 1;
     }
 
     return shift_common_32(ir, fetchdat, op_pc, target_seg, 1);

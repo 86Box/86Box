@@ -5,6 +5,7 @@
 #include <86box/plat_unused.h>
 
 #include "codegen.h"
+#include "codegen_backend.h"
 #include "codegen_ir.h"
 #include "codegen_ops.h"
 #include "codegen_ops_3dnow.h"
@@ -34,6 +35,26 @@
 #else
 #    define ARM64_ROP_PREFETCH NULL
 #    define ARM64_ROP_FEMMS    NULL
+#endif
+
+#ifdef CODEGEN_BACKEND_HAS_MMX_SHIFT_REG
+#    define ARM64_ROP_PSRLW ropPSRLW
+#    define ARM64_ROP_PSRLD ropPSRLD
+#    define ARM64_ROP_PSRLQ ropPSRLQ
+#    define ARM64_ROP_PSRAW ropPSRAW
+#    define ARM64_ROP_PSRAD ropPSRAD
+#    define ARM64_ROP_PSLLW ropPSLLW
+#    define ARM64_ROP_PSLLD ropPSLLD
+#    define ARM64_ROP_PSLLQ ropPSLLQ
+#else
+#    define ARM64_ROP_PSRLW NULL
+#    define ARM64_ROP_PSRLD NULL
+#    define ARM64_ROP_PSRLQ NULL
+#    define ARM64_ROP_PSRAW NULL
+#    define ARM64_ROP_PSRAD NULL
+#    define ARM64_ROP_PSLLW NULL
+#    define ARM64_ROP_PSLLD NULL
+#    define ARM64_ROP_PSLLQ NULL
 #endif
 
 RecompOpFn recomp_opcodes[512] = {
@@ -104,12 +125,12 @@ RecompOpFn recomp_opcodes_0f[512] = {
 /*b0*/  ropCMPXCHG_b,   ropCMPXCHG_w,   ropLSS_16,      ropBTR_w_r,     ropLFS_16,      ropLGS_16,      ropMOVZX_16_8,  ropMOV_r_w,     NULL,           NULL,           ropBA_w,        ropBTC_w_r,     ropBSF_w,       ropBSR_w,       ropMOVSX_16_8,  ropMOV_r_w,
 
 /*c0*/  ropXADD_b,      ropXADD_w,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,
-/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
-/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
-#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*d0*/  NULL,           ARM64_ROP_PSRLW,ARM64_ROP_PSRLD,ARM64_ROP_PSRLQ,NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
+/*e0*/  NULL,           ARM64_ROP_PSRAW,ARM64_ROP_PSRAD,NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
+#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM
+/*f0*/  NULL,           ARM64_ROP_PSLLW,ARM64_ROP_PSLLD,ARM64_ROP_PSLLQ,NULL,           NULL,           NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
 #else
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*f0*/  NULL,           ARM64_ROP_PSLLW,ARM64_ROP_PSLLD,ARM64_ROP_PSLLQ,NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
 #endif
 
         /*32-bit data*/
@@ -130,12 +151,12 @@ RecompOpFn recomp_opcodes_0f[512] = {
 /*b0*/  ropCMPXCHG_b,   ropCMPXCHG_l,   ropLSS_32,      ropBTR_l_r,     ropLFS_32,      ropLGS_32,      ropMOVZX_32_8,  ropMOVZX_32_16, NULL,           NULL,           ropBA_l,        ropBTC_l_r,     ropBSF_l,       ropBSR_l,       ropMOVSX_32_8,  ropMOVSX_32_16,
 
 /*c0*/  ropXADD_b,      ropXADD_l,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,
-/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
-/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
-#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*d0*/  NULL,           ARM64_ROP_PSRLW,ARM64_ROP_PSRLD,ARM64_ROP_PSRLQ,NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
+/*e0*/  NULL,           ARM64_ROP_PSRAW,ARM64_ROP_PSRAD,NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
+#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM
+/*f0*/  NULL,           ARM64_ROP_PSLLW,ARM64_ROP_PSLLD,ARM64_ROP_PSLLQ,NULL,           NULL,           NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
 #else
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*f0*/  NULL,           ARM64_ROP_PSLLW,ARM64_ROP_PSLLD,ARM64_ROP_PSLLQ,NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
 #endif
     // clang-format on
 };

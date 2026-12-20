@@ -928,6 +928,7 @@ opINVD(UNUSED(uint32_t fetchdat))
         return 1;
     }
     cpu_car_invalidate();
+    flushmmucache_nopc();
     CLOCK_CYCLES(1000);
     CPU_BLOCK_END();
     return 0;
@@ -940,6 +941,7 @@ opWBINVD(UNUSED(uint32_t fetchdat))
         return 1;
     }
     cpu_car_invalidate();
+    flushmmucache_nopc();
     CLOCK_CYCLES(10000);
     CPU_BLOCK_END();
     return 0;
@@ -1174,6 +1176,7 @@ opRDMSR(UNUSED(uint32_t fetchdat))
         if (cpu_use_dynarec && x86_was_reset)
             return 1;
 #endif
+        mem_idle_dirty = 1;
         CLOCK_CYCLES(9);
         return 0;
     }

@@ -44,6 +44,9 @@
 #include <86box/timer.h>
 #include <86box/video.h>
 #include <86box/vid_svga.h>
+#ifdef USE_DYNAREC
+#    include "codegen_public.h"
+#endif
 
 /* The opcode of the instruction currently being executed. */
 uint8_t opcode;
@@ -640,8 +643,12 @@ reset_common(int hard, int src)
 #endif
     cpu_flush_pending = 0;
     cpu_old_paging = 0;
-    if (!hard)
+    if (!hard) {
         flushmmucache();
+#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64))
+        codegen_idle_reset();
+#endif
+    }
     x86_was_reset = 1;
     cpu_alt_reset = 0;
 
