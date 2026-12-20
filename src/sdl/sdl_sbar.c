@@ -171,6 +171,8 @@ sdl_sbar_cdrom_icon(int type)
         return SDL_ICON_dvdram;
     if (cdrom_is_dvd(type))
         return SDL_ICON_dvdrom;
+    if (cdrom_is_pd(type))
+        return SDL_ICON_pd;
     if (cdrom_is_cdrw(type))
         return SDL_ICON_cdrw;
     if (cdrom_is_cdr(type))
