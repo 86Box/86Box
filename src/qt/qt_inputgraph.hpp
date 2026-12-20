@@ -20,7 +20,7 @@ enum Kind {
     Output, Pattern, Image, Video, Stream, Raw, Screen, Camera, Crop, Resize, Stretch,
     Split, Overlay, SideBySide, HostAudio, VideoAudio, Gain, Mix, HostMidi, MidiChannel, Merge,
     AudioSlot, MidiSlot, VideoSlot, DisplayCard, Monitor, AudioCard, HostPlayback, GuestMidi, MidiPlaybackDevice,
-    MonitorWindow
+    MonitorWindow, FileOutput, MainMix
 };
 
 /* Output pages use the native display, audio and MIDI configuration. */

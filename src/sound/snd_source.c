@@ -17,6 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef QT_RECORDING
+#    include <86box/recording.h>
+#endif
 #include <86box/86box.h>
 #include <86box/runctl.h>
 #include <86box/device.h>
@@ -416,6 +419,10 @@ sound_source_block(sound_source_t *src, const int frames)
     if ((src->cls != 0) && (frames == src->buffer_size))
         sound_source_class_tap(src);
 
+#ifdef QT_RECORDING
+    recording_audio(src, src->playback_route, src->key, src->buf, frames, src->sample_rate, src->gain, 1,
+                    !src->muted && (sound_playback_get_routes() & (1u << src->playback_route)));
+#endif
     if (src->muted || !(sound_playback_get_routes() & (1u << src->playback_route))) {
         memset(src->buf16, 0, frames * 2 * sizeof(*src->buf16));
         sound_source_give_buffer(src, src->buf16, frames);

@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QWidget>
 #include "qt_inputgraph.hpp"
+#include "qt_recording.hpp"
 #include <86box/vid_capture.h>
 
 class QLabel;
@@ -23,6 +24,7 @@ public:
     ~SettingsInputRouting() override;
     void setEndpoints(const InputGraph::Endpoints &endpoints);
     void setVideoEndpoints(InputGraph::Endpoints graphics, bool hasPci);
+    void setAudioFilePage(SettingsInputRouting *page) { audioFilePage = page; }
     void setSoundSettings(SettingsSound *sound);
     void setVideoPreviewSource(SettingsInputRouting *video);
     void setDisplayOutputCards(const QString &primary, const QString &secondary);
@@ -76,6 +78,14 @@ private:
     QStringList playbackTargets(int slot) const;
     void setPlaybackTargets(int slot, const QStringList &targets);
     void editPlaybackRoutes(int source = -1);
+
+    Recording::Targets files;
+    SettingsInputRouting *audioFilePage = nullptr;
+    bool filesDirty = false;
+    QString fileSource(const InputGraph::Node &source) const;
+    void restoreFiles();
+    void editFile(int index);
+    void disconnectFile(int source, int destination);
 
     int domain;
     InputGraph::Nodes nodes;

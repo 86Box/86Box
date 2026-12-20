@@ -39,6 +39,7 @@
 
 #include "qt_rendererstack.hpp"
 #include "qt_video_output.hpp"
+#include "qt_recording.hpp"
 #include "qt_renderercommon.hpp"
 
 #include "qt_cgasettingsdialog.hpp"
@@ -855,6 +856,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->stackedWidget, &RendererStack::rendererOptionsChanged, this, [this]() {
         ui->actionRenderer_options->setEnabled(ui->stackedWidget->hasOptions());
     });
+    recordingActions = Recording::install(this, ui->menuTools);
     videoOutput = std::make_unique<VideoOutputRouter>(this, ui->menuView);
     connect(ui->stackedWidget, &RendererStack::rendererSwitching, this, [this] {
         if (videoOutput)
@@ -1335,6 +1337,10 @@ MainWindow::updateShortcuts()
     ui->actionForce_interpretation->setShortcut(QKeySequence());
     ui->actionToggle_OSD->setShortcut(QKeySequence());
     ui->actionExit->setShortcut(QKeySequence());
+    for (auto *action : recordingActions)
+        action->setShortcut(QKeySequence());
+    for (auto *action : recordingActions)
+        action->setShortcut(FindAcceleratorSeq(action->objectName().toLatin1().constData()));
 
     int          accID;
     QKeySequence seq;
@@ -1677,6 +1683,7 @@ MainWindow::destroyRendererMonitorSlot(int monitor_index)
 
 MainWindow::~MainWindow()
 {
+    Recording::shutdown();
     videoOutput.reset();
     delete ui;
 }
@@ -2217,6 +2224,13 @@ MainWindow::eventFilter(QObject *receiver, QEvent *event)
         this->keyPressEvent(ke);
 
         if (event->type() == QEvent::KeyPress && video_fullscreen != 0) {
+            for (auto *action : recordingActions) {
+                if (action->isEnabled() && keyMatchesAccelerator(ke, action->objectName().toLatin1().constData())) {
+                    if (!ke->isAutoRepeat())
+                        action->trigger();
+                    return true;
+                }
+            }
             if (keyMatchesAccelerator(ke, "screenshot")) {
                 ui->actionTake_screenshot->trigger();
             }
@@ -2507,6 +2521,7 @@ void
 MainWindow::blitToWidget(int x, int y, int w, int h, monitor_t *monitor)
 {
     const std::shared_lock lock(monitorRoutingMutex);
+    Recording::capture(video_monitor_id(monitor), QRect(x, y, w, h), monitor->target_buffer);
     if (videoOutput)
         videoOutput->capture(video_monitor_id(monitor), QRect(x, y, w, h), monitor->target_buffer);
     auto *renderer = static_cast<RendererStack *>(monitor->ui_data);

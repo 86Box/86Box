@@ -46,6 +46,9 @@
 
 #define HAVE_STDARG_H
 #define PCLOG_IMPLEMENTATION
+#ifdef QT_RECORDING
+#    include <86box/recording.h>
+#endif
 #include <86box/86box.h>
 #include <86box/config.h>
 #include <86box/mem.h>
@@ -373,6 +376,21 @@ struct accelKey def_acc_keys[NUM_ACCELS] = {
         .name="exit",
         .desc="Exit",
         .seq=""
+    },
+    {
+        .name="record_start",
+        .desc="Start recording",
+        .seq="Ctrl+Shift+R"
+    },
+    {
+        .name="record_pause",
+        .desc="Pause or resume recording",
+        .seq="Ctrl+Shift+Space"
+    },
+    {
+        .name="record_stop",
+        .desc="Stop recording",
+        .seq="Ctrl+Shift+S"
     }
 };
 
@@ -2346,6 +2364,11 @@ pc_run(void)
 #endif
     joystick_process(0); // Gameport 0
     endblit();
+
+#ifdef QT_RECORDING
+    if (!debugger_stopped())
+        recording_tick(force_10ms ? 10 : 1);
+#endif
 
     /* Done with this frame, update statistics. */
     if (++framecountx >= (force_10ms ? 100 : 1000)) {

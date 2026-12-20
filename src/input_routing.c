@@ -14,7 +14,8 @@
 #define GRAPH_CHUNKS 1024
 
 static const char *sections[ROUTE_GRAPH_COUNT] = {
-    "Video Input Routing", "Audio Input Routing", "MIDI Input Routing", "Video Output Routing"
+    "Video Input Routing", "Audio Input Routing", "MIDI Input Routing", "Video Output Routing",
+    "Video File Outputs", "Audio File Outputs", "MIDI File Outputs"
 };
 
 static char *graphs[ROUTE_GRAPH_COUNT];

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "qt_settingsinputrouting.hpp"
+#include <QUuid>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -503,7 +504,7 @@ public:
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Empty") : node.value;
             else if (node.kind == HostAudio)
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Follow Sound settings") : node.value;
-            else if (node.kind == HostPlayback)
+            else if (node.kind == FileOutput || node.kind == HostPlayback)
                 subtitle = node.secondary;
             else if (node.kind == MidiPlaybackDevice)
                 subtitle = node.value;
@@ -625,6 +626,15 @@ public:
             wires.append({ source, destination, port, path });
             wires.last().updatePath();
         };
+        for (const auto &sink : page->nodes) {
+            if (sink.kind != FileOutput)
+                continue;
+            const auto &sources = page->files.at(sink.hardwareSlot).sources;
+            for (const auto &src : page->nodes) {
+                if (blocks.contains(src.id) && sources.contains(page->fileSource(src)))
+                    addWire(blocks.value(src.id), blocks.value(sink.id), 0, false, false, {});
+            }
+        }
         if (page->domain == AudioPlayback && !page->nodes.isEmpty()) {
             QHash<QString, RoutingBlock *> destinations;
             for (const auto &node : page->nodes)
@@ -722,6 +732,20 @@ protected:
         auto *block = event->reason() == QGraphicsSceneContextMenuEvent::Keyboard
                           ? blocks.value(page->selected) : blockAt(event->scenePos());
         QMenu menu(page);
+        const auto *cable = block ? nullptr : wireAt(event->scenePos());
+        if (block && block->kind == FileOutput) {
+            const int id = block->id;
+            menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, id] { page->editProperties(id); });
+            menu.addAction(SettingsInputRouting::tr("Delete"), page, [this, id] { page->removeBlock(id); });
+        } else if (cable && cable->destination->kind == FileOutput) {
+            menu.addAction(SettingsInputRouting::tr("Disconnect"), page,
+                           [this, src = cable->source->id, dst = cable->destination->id] { page->disconnectFile(src, dst); });
+        }
+        if (!menu.isEmpty()) {
+            event->accept();
+            menu.exec(event->screenPos());
+            return;
+        }
         if (page->domain == VideoPlayback) {
             menu.setToolTipsVisible(true);
             if (block) {
@@ -990,7 +1014,7 @@ private:
             const bool monitor = page->domain == VideoPlayback;
             const bool output = (!drop || anchor.port >= 0) && hasOutputSocket(block->kind) &&
                                 (!monitor || block->kind == Monitor);
-            const bool input = (!drop || anchor.port < 0) && (!monitor || block->kind == MonitorWindow);
+            const bool input = (!drop || anchor.port < 0) && (!monitor || block->kind == MonitorWindow || block->kind == FileOutput);
             const int count = input ? ports(block->kind) : 0;
             if (!output && !count)
                 continue;
@@ -1169,6 +1193,10 @@ private:
         if (rebuilding)
             return;
         page->node(item.id)->position = item.pos();
+        if (item.kind == FileOutput) {
+            page->files[page->node(item.id)->hardwareSlot].position = item.pos();
+            page->filesDirty = true;
+        }
         page->modified |= isInputPage(page->domain) || item.kind == MonitorWindow;
         for (const auto &wire : wires)
             if (wire.source == &item || wire.destination == &item)
@@ -1392,11 +1420,24 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
         host->setAutoDefault(false);
         layout->addWidget(host, 0, Qt::AlignRight);
         connect(host, &QPushButton::clicked, this, &SettingsInputRouting::sourceSettingsRequested);
-    } else if (domain == AudioPlayback) {
-        auto *outputs = new QPushButton(tr("Assign outputs…"), this);
-        outputs->setAutoDefault(false);
-        layout->addWidget(outputs, 0, Qt::AlignRight);
-        connect(outputs, &QPushButton::clicked, this, [this] { editPlaybackRoutes(); });
+    } else if (!isInputPage(domain)) {
+        files = Recording::load(domain - VideoPlayback);
+        auto *buttons = new QHBoxLayout;
+        layout->addLayout(buttons);
+        buttons->addStretch();
+        auto *file = new QPushButton(domain == VideoPlayback ? tr("Add video file…") :
+                                     domain == AudioPlayback ? tr("Add audio file…") : tr("Add MIDI file…"), this);
+        file->setAutoDefault(false);
+        buttons->addWidget(file);
+        connect(file, &QPushButton::clicked, this, [this] { editFile(-1); });
+        if (domain == AudioPlayback) {
+            auto *outputs = new QPushButton(tr("Assign outputs…"), this);
+            outputs->setAutoDefault(false);
+            buttons->addWidget(outputs);
+            connect(outputs, &QPushButton::clicked, this, [this] { editPlaybackRoutes(); });
+        }
+        if (domain == VideoPlayback)
+            restoreFiles();
     }
 
     if (legacy && domain == INPUT_ROUTE_VIDEO && video_input_mode != VIDEO_INPUT_OFF) {
@@ -1551,12 +1592,95 @@ SettingsInputRouting::setCaptureCard(int slot, int type)
     selectCaptureCard(slot, type);
 }
 
+QString
+SettingsInputRouting::fileSource(const Node &src) const
+{
+    if (src.kind == Monitor)
+        return QString::number(src.hardwareSlot);
+    if (src.kind == GuestMidi)
+        return "midi";
+    if (src.kind == MainMix)
+        return "mix";
+    if (src.kind != AudioCard)
+        return {};
+    int slot = src.hardwareSlot;
+    if (slot >= SubSourceRouteBase)
+        return "key:" + QString::fromUtf8(sound_source_get_key(subSources.at(slot - SubSourceRouteBase).sourceIndex));
+    return QStringLiteral("slot:%1").arg(slot >= CdromRouteBase ? int(SOUND_PLAYBACK_CD) : slot);
+}
+
+void
+SettingsInputRouting::restoreFiles()
+{
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [](const Node &n) { return n.kind == FileOutput; }), nodes.end());
+    for (int i = 0; i < files.size(); ++i) {
+        auto &file = files[i];
+        if (file.position.isNull() || std::any_of(nodes.cbegin(), nodes.cend(), [&](const Node &n) {
+                return qAbs(file.position.x() - n.position.x()) < cardWidth && qAbs(file.position.y() - n.position.y()) < cardHeight;
+            })) {
+            QPointF pos(domain == VideoPlayback ? 475 : domain == AudioPlayback ? 326 : 263, 16);
+            while (std::any_of(nodes.cbegin(), nodes.cend(), [&](const Node &n) {
+                return qAbs(pos.x() - n.position.x()) < 160 && qAbs(pos.y() - n.position.y()) < 76;
+            }))
+                pos.ry() += 80;
+            file.position = pos;
+        }
+        auto *sink = node(addNode(FileOutput, file.position));
+        if (!sink)
+            break;
+        sink->hardwareSlot = i;
+        sink->label = file.name;
+        sink->secondary = file.sources.isEmpty() ? tr("Disconnected") : Recording::summary(file);
+    }
+}
+
+void
+SettingsInputRouting::editFile(int index)
+{
+    if (index < 0 && files.size() >= Recording::MaxFiles) {
+        setStatus(tr("Remove a block before adding another."));
+        return;
+    }
+    const int media = domain - VideoPlayback;
+    auto draft = index < 0 ? Recording::defaults(media) : files.at(index);
+    if (index < 0) {
+        draft.id = QUuid::createUuid().toString();
+        if (!files.isEmpty())
+            draft.name += QStringLiteral(" %1").arg(files.size() + 1);
+    }
+    if (!Recording::edit(this, media, draft, audioFilePage ? audioFilePage->files : Recording::Targets{}))
+        return;
+    if (index < 0)
+        files.append(draft);
+    else
+        files[index] = draft;
+    filesDirty = true;
+    restoreFiles();
+    scene->rebuild();
+}
+
+void
+SettingsInputRouting::disconnectFile(int source, int destination)
+{
+    auto *src = node(source);
+    auto *sink = node(destination);
+    if (src && sink && sink->kind == FileOutput) {
+        auto &file = files[sink->hardwareSlot];
+        file.sources.removeAll(fileSource(*src));
+        if (file.sources.isEmpty())
+            sink->secondary = tr("Disconnected");
+        filesDirty = true;
+        scene->rebuild();
+    }
+}
+
 void
 SettingsInputRouting::refreshSoundOutput()
 {
     nodes.clear();
     if (domain == AudioPlayback) {
-        int row = 0;
+        addNode(MainMix, QPointF(16, 16));
+        int row = 1;
         const auto addSource = [&](int slot, const QString &card) {
             const int id = addNode(AudioCard, QPointF(16, 16 + row * 80), card);
             node(id)->hardwareSlot = slot;
@@ -1602,7 +1726,7 @@ SettingsInputRouting::refreshSoundOutput()
             appendSaved(sub.devices);
         devices.prepend(QString());
         for (int i = 0; i < devices.size(); ++i) {
-            const int id = addNode(HostPlayback, QPointF(326, 16 + i * 80), devices[i]);
+            const int id = addNode(HostPlayback, QPointF(326, 16 + (i + 1) * 80), devices[i]);
             auto *sink = node(id);
             sink->hardwareSlot = i;
             if (!i)
@@ -1623,6 +1747,7 @@ SettingsInputRouting::refreshSoundOutput()
                 }
         }
     }
+    restoreFiles();
     setStatus();
     scene->rebuild();
 }
@@ -1902,6 +2027,21 @@ SettingsInputRouting::restoreOutput(int id, const QPointF &position)
 void
 SettingsInputRouting::connectNodes(int source, int destination, int port, bool replace)
 {
+    if (auto *sink = node(destination); sink && sink->kind == FileOutput) {
+        const auto *src = node(source);
+        if (!src || fileSource(*src).isEmpty())
+            return;
+        auto &list = files[sink->hardwareSlot].sources;
+        const auto key = fileSource(*src);
+        if (replace || domain != AudioPlayback || key == "mix" || list.contains("mix"))
+            list.clear();
+        if (!list.contains(key))
+            list.append(key);
+        sink->secondary = Recording::summary(files[sink->hardwareSlot]);
+        filesDirty = true;
+        scene->rebuild();
+        return;
+    }
     if (domain == AudioPlayback) {
         const auto *card = node(source);
         const auto *sink = node(destination);
@@ -1990,6 +2130,14 @@ void
 SettingsInputRouting::removeBlock(int id)
 {
     const auto *active = node(id);
+    if (active && active->kind == FileOutput) {
+        files.removeAt(active->hardwareSlot);
+        filesDirty = true;
+        selected = 0;
+        restoreFiles();
+        scene->rebuild();
+        return;
+    }
     if (!active || isFixed(active->kind))
         return;
     deleteBlock(id, active->kind == Output);
@@ -2245,6 +2393,10 @@ void
 SettingsInputRouting::editProperties(int id)
 {
     auto *active = node(id);
+    if (active && active->kind == FileOutput) {
+        editFile(active->hardwareSlot);
+        return;
+    }
     if (!active)
         return;
     if (domain == AudioPlayback) {
@@ -2515,6 +2667,8 @@ SettingsInputRouting::editProperties(int id)
 int
 SettingsInputRouting::changed() const
 {
+    if (filesDirty)
+        return SETTINGS_ROUTING_CHANGED;
     if (domain == AudioPlayback) {
         for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
             if (playbackDevices[source] != outputNames(sound_playback_get_outputs(source)))
@@ -2547,6 +2701,19 @@ SettingsInputRouting::changed() const
 void
 SettingsInputRouting::save(int soft)
 {
+    if (audioFilePage) {
+        for (auto &file : files) {
+            if (!file.audio.isEmpty() && std::none_of(audioFilePage->files.cbegin(), audioFilePage->files.cend(),
+                                                      [&](const auto &t) { return t.id == file.audio; })) {
+                file.audio.clear();
+                filesDirty = true;
+            }
+        }
+    }
+    if (filesDirty) {
+        Recording::save(domain - VideoPlayback, files);
+        filesDirty = false;
+    }
     if (!changed())
         return;
     if (domain == VideoPlayback) {

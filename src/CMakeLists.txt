@@ -403,6 +403,7 @@ add_subdirectory(plat)
 
 if (QT)
     set(board_pack "${CMAKE_CURRENT_BINARY_DIR}/86Box-expansion.rcc")
+    set_property(SOURCE 86box.c APPEND PROPERTY COMPILE_DEFINITIONS QT_RECORDING)
     add_subdirectory(qt)
     if(APPLE AND CMAKE_MACOSX_BUNDLE)
         # Source properties must be visible in the directory that created 86Box.

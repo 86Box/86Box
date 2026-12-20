@@ -27,6 +27,8 @@ name(Kind kind)
         case VideoSlot: return QCoreApplication::translate("InputGraph", "Output");
         case DisplayCard: return QCoreApplication::translate("InputGraph", "Video card");
         case Monitor: return QCoreApplication::translate("InputGraph", "Monitor");
+        case MainMix: return QCoreApplication::translate("InputGraph", "Main mix");
+        case FileOutput: return QCoreApplication::translate("InputGraph", "File output");
         case MonitorWindow: return QCoreApplication::translate("InputGraph", "Monitor window");
         case AudioCard: return QCoreApplication::translate("InputGraph", "Sound card");
         case HostPlayback: return QCoreApplication::translate("InputGraph", "Host audio output");
@@ -64,6 +66,7 @@ ports(Kind kind)
         case AudioSlot:
         case VideoSlot:
         case Monitor:
+        case FileOutput:
         case MonitorWindow:
         case HostPlayback:
         case MidiPlaybackDevice:
@@ -108,7 +111,7 @@ isHardwareSlot(Kind kind)
 bool
 isOutput(Kind kind)
 {
-    return kind == Output || kind == Monitor || kind == MonitorWindow || kind == HostPlayback ||
+    return kind == Output || kind == FileOutput || kind == Monitor || kind == MonitorWindow || kind == HostPlayback ||
            kind == MidiPlaybackDevice || isHardwareSlot(kind);
 }
 
@@ -116,7 +119,7 @@ bool
 isFixed(Kind kind)
 {
     return isHardwareSlot(kind) || kind == DisplayCard || kind == Monitor || kind == AudioCard ||
-           kind == HostPlayback || kind == GuestMidi || kind == MidiPlaybackDevice;
+           kind == MainMix || kind == HostPlayback || kind == GuestMidi || kind == MidiPlaybackDevice;
 }
 
 Nodes
@@ -203,9 +206,11 @@ canConnect(const Nodes &nodes, int source, int destination, int port)
     if (source == 0)
         return true;
     const Node *start = find(nodes, source);
+    if (sink->kind == FileOutput)
+        return start && (start->kind == MainMix || start->kind == Monitor || start->kind == AudioCard || start->kind == GuestMidi);
     if (sink->kind == MonitorWindow)
         return start && start->kind == Monitor;
-    if (!start || isOutput(start->kind))
+    if (!start || start->kind == MainMix || isOutput(start->kind))
         return false;
 
     QSet<int> seen;

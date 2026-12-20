@@ -25,6 +25,9 @@
 #include <string.h>
 #define HAVE_STDARG_H
 
+#ifdef QT_RECORDING
+#    include <86box/recording.h>
+#endif
 #include <86box/86box.h>
 #include <86box/cdrom.h>
 #include <86box/device.h>
@@ -761,6 +764,12 @@ void
 sound_give(const void *buf, const uint8_t src, const int size)
 {
     automation_audio(src, buf, size);
+#ifdef QT_RECORDING
+    if (src < I_MAX && sound_stream_route[src])
+        recording_audio(&sound_streams[src], sound_stream_route[src], NULL, buf, size / 2,
+                        (int) src_freqs[src], sound_stream_gain[src], 0,
+                        !!(sound_playback_get_routes() & (1u << sound_stream_route[src])));
+#endif
 
     if (src >= I_MAX || !sound_stream_route[src] || runctl_mode() == RUN_MODE_FAST ||
         !(sound_playback_get_routes() & (1u << sound_stream_route[src])))

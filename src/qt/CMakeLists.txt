@@ -260,6 +260,9 @@ add_library(ui STATIC
     qt_inputgraph.cpp
     qt_settingsinputrouting.cpp
     qt_settingsinputrouting.hpp
+    qt_recording.hpp
+    qt_recording.cpp
+    qt_recording_options.cpp
     qt_video_output.hpp
     qt_video_output.cpp
     qt_settingsdisplay.hpp
@@ -855,6 +858,25 @@ if(BUILD_TESTING)
     add_dependencies(expansion_layout_tests expansion_art)
     add_test(NAME ExpansionLayout COMMAND expansion_layout_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${board_pack}")
+
+    add_executable(recording_tests
+        ../../tests/video/qt_recording_test.cpp
+        qt_recording.cpp qt_recording_options.cpp
+    )
+    target_include_directories(recording_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_link_libraries(recording_tests PRIVATE Qt${QT_MAJOR}::Widgets)
+    if(QT_STATIC)
+        if(USE_QT6)
+            qt_import_plugins(recording_tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+        else()
+            qt5_import_plugins(recording_tests INCLUDE Qt5::QOffscreenIntegrationPlugin)
+        endif()
+    endif()
+    add_test(NAME Recording COMMAND recording_tests)
 
     add_executable(debugger_commands_tests
         ../../tests/cpu/debugger_commands_test.cpp

@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QLabel>
+#include <QSettings>
 #include <QLineEdit>
 #include <QStringBuilder>
 #include <QVBoxLayout>
@@ -54,5 +55,7 @@ PreferencesVideoInput::save()
 {
     const QString path = ffmpegOverride->fileName();
     const QByteArray ffmpeg = path.isEmpty() ? QByteArray() : QFileInfo(path).absoluteFilePath().toUtf8();
+    if (ffmpeg != QByteArray(video_input_ffmpeg))
+        QSettings().setValue("Recording/FFmpeg", QString::fromUtf8(ffmpeg));
     std::snprintf(video_input_ffmpeg, sizeof(video_input_ffmpeg), "%s", ffmpeg.constData());
 }

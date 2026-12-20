@@ -15,6 +15,10 @@
 #          Copyright 2024-2026 Jasmine Iwanek.
 #
 
+if (QT)
+    set_property(SOURCE sound.c snd_source.c midi.c APPEND PROPERTY COMPILE_DEFINITIONS QT_RECORDING)
+endif()
+
 add_library(snd OBJECT
     sound.c
     snd_backend.c

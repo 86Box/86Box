@@ -23,6 +23,9 @@
 #include <string.h>
 #include <wchar.h>
 
+#ifdef QT_RECORDING
+#    include <86box/recording.h>
+#endif
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/midi.h>
@@ -501,6 +504,9 @@ midi_raw_out_thru_rt_byte(uint8_t val)
 void
 midi_stream_write(midi_t *stream, uint8_t val)
 {
+#ifdef QT_RECORDING
+    recording_midi(stream, val);
+#endif
     double pace_us;
 
     if (!midi_out || !midi_out->m_out_device)

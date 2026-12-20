@@ -211,6 +211,7 @@ private:
     int managerRow = 0;
     Ui::MainWindow                *ui;
     std::unique_ptr<VideoOutputRouter> videoOutput;
+    QList<QAction *> recordingActions;
     std::unique_ptr<MachineStatus> status;
     std::shared_ptr<MediaMenu>     mm;
     QByteArray                    appliedVideoInputFfmpegPath;

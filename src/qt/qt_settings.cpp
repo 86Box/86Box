@@ -550,6 +550,7 @@ Settings::ensurePage(int index)
                 midiOutputRouting = new SettingsInputRouting(InputGraph::MidiPlayback, routingTabs);
                 for (auto *page : { audioRouting, audioOutputRouting, midiRouting, midiOutputRouting })
                     page->setSoundSettings(sound);
+                videoOutputRouting->setAudioFilePage(audioOutputRouting);
                 audioRouting->setVideoPreviewSource(videoRouting);
                 for (auto *page : { videoRouting, videoOutputRouting })
                     connect(page, &SettingsInputRouting::displaySettingsRequested, this, [this] { openPageDialog(PAGE_DISPLAY); });
@@ -939,6 +940,7 @@ Settings::save(int soft)
     if (reopenInput)
         sound_reopen_input();
     midiRouting->save(soft);
+    midiOutputRouting->save(soft);
     videoOutputRouting->save(soft);
     network->save(soft);
     ports->save(soft);
@@ -989,6 +991,7 @@ Settings::accept()
     changed |= audioRouting->changed();
     changed |= audioOutputRouting->changed();
     changed |= midiRouting->changed();
+    changed |= midiOutputRouting->changed();
     changed |= videoOutputRouting->changed();
     changed |= network->changed();
     changed |= ports->changed();
