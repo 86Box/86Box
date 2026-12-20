@@ -202,7 +202,7 @@ matter for emulation.
 | Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
 | IDE | `ide_pc9821ap_device`, single channel, as the Ap2 |
 | Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
@@ -222,7 +222,7 @@ matter for emulation.
   the CPUs need no interposer model.
 * **Re-clocked CPUs.** Owners also ran 66 MHz parts in the An, at 60 MHz
   times their multiplier, and 86Box has no 60 MHz entries for those speeds.
-  The An offers three such table entries and runs each at the board's clock:
+  The An offers four such table entries and runs each at the board's clock:
   `machine_pc98_cpu_board_speed()` (`m_pc9821.c`) returns 60 MHz times the
   entry's multiplier, and `cpu_select_clock()` runs a copy of the entry at
   that clock, as it does for a slowed-down CPU. The entries skip the bus and
@@ -234,6 +234,7 @@ matter for emulation.
   | Pentium (P54C) 200 | 180 MHz (3x) | MTC-40001; one owner's everyday setup |
   | WinChip 2A 233 | 210 MHz (reads 1.5x as 3.5x) | drops in; owners ran Windows 95, 98 and NT 4.0 |
   | Cyrix MII 233 (PR300) | 210 MHz (3.5x) | A20 and voltage interposers; success high |
+  | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; owners set 5.5x for 330 MHz; success low |
 
   Each reaches the system disk prompt with no POST error and the CPU cache
   on. Left out: the new-core K6-2 (350 MHz and up, including the K6-2 366,
