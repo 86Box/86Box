@@ -1938,7 +1938,7 @@ pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
     unsigned active = (unsigned) g->vbp + g->al;
     unsigned top    = g->vbp;
 
-    if (!g->al || !g->vs || total <= active || total > 1024u) {
+    if (!g->al || !g->vs || total <= active) {
         total        = PC98_DEFAULT_TOTAL_LINES;
         active       = PC98_DEFAULT_ACTIVE_END;
         top          = PC98_DEFAULT_ACTIVE_START;
