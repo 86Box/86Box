@@ -214,7 +214,7 @@ const device_t pc9801da_device = {
 };
 
 static const device_t pc9801da_motherboard_device = {
-    .name          = "NEC PC-9801DA motherboard (experimental)",
+    .name          = "NEC PC-9801DA motherboard",
     .internal_name = "pc9801da_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -300,7 +300,7 @@ const device_t pc9801bx4_device = {
 };
 
 static const device_t pc9801bx4_motherboard_device = {
-    .name          = "NEC PC-9801BX4 legacy motherboard (experimental)",
+    .name          = "NEC PC-9801BX4 motherboard",
     .internal_name = "pc9801bx4_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -318,7 +318,7 @@ machine_pc9801bx4_init(const machine_t *model)
 {
     pc98_board_variant = PC98_VARIANT_BX4;
     if (!bios_only)
-        pclog("[PC98] BX4 experimental: running supplied BX4 firmware; PMC is not "
+        pclog("[PC98] BX4: running supplied BX4 firmware; PMC is not "
               "implemented; onboard IDE uses the Ap2 model\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;
@@ -371,7 +371,7 @@ const device_t pc9821xe10_device = {
 };
 
 static const device_t pc9821xe10_motherboard_device = {
-    .name          = "NEC PC-9821Xe10 motherboard (experimental)",
+    .name          = "NEC PC-9821Xe10 motherboard",
     .internal_name = "pc9821xe10_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -402,7 +402,7 @@ int
 machine_pc98_has_kbd_leds(int m)
 {
     return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
-           (machines[m].init == machine_pc9821ap2_init);
+           (machines[m].init == machine_pc9821ap2_init) || (machines[m].init == machine_pc9821an_init);
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
@@ -418,7 +418,7 @@ machine_pc9821xe10_init(const machine_t *model)
 {
     pc98_board_variant = PC98_VARIANT_XE10;
     if (!bios_only)
-        pclog("[PC98] Xe10 experimental: running supplied Xe10 firmware; PMC is not "
+        pclog("[PC98] Xe10: running supplied Xe10 firmware; PMC is not "
               "implemented\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;

@@ -24,6 +24,17 @@
  *            - 043Fh (W): A0h..AFh flushes/invalidates cache lines around
  *              CR0.CD/NW updates (Ap2 ITF 5F07h/5F1Dh, BIOS 15F83h).
  *
+ *          The PC-9821An ITF (Pentium) runs its cache tests with 32-byte
+ *          lines, expecting bit 2 = 1 where SI & 1Ch = 0 (the Ap2's ITF tests
+ *          SI & 0Ch, bank 4 offset 3061h).  It writes a pattern over 8000h..
+ *          49FFFh, then reads the last 8 KB, 48000h..49FFFh (An ITF bank 4
+ *          offsets 3022h..30C8h, CACHE ERROR otherwise).  After a 043Fh <- A0h
+ *          flush it reads 8000h..47FFFh twice for its 256 KiB L2, expecting a
+ *          miss on each line the first time and none the second (30CBh..
+ *          3187h, 2ND CACHE ERROR otherwise).  The tests are skipped unless
+ *          bit 0 of the byte read back from 56h:28h through ports A1h-A9h is
+ *          set.
+ *
  *          Ports 063Dh/063Fh (optional 2nd cache board) are left unclaimed so
  *          reads return FFh (no L2 cache board installed).
  *
@@ -43,13 +54,16 @@
 #include <86box/chipset.h>
 #include <86box/plat_unused.h>
 
-#define PC9821_CACHE_MAX_LINES (0x8000u / 16u)
+/* The largest window, the An's, in its 32-byte lines; at least the BX4's
+ * 32 KiB in 16-byte lines. */
+#define PC9821_CACHE_MAX_LINES (0x42000u / 32u)
 
 typedef struct pc9821_cache_t {
     uint32_t      base;
     uint32_t      size;
     uint8_t       lines[PC9821_CACHE_MAX_LINES / 8];
     uint8_t       miss;
+    uint8_t       line_shift;
     mem_mapping_t mon_map;
 } pc9821_cache_t;
 
@@ -71,7 +85,7 @@ static uint8_t
 pc9821_cache_read_b(uint32_t addr, void *priv)
 {
     pc9821_cache_t *dev  = (pc9821_cache_t *) priv;
-    const uint32_t  line = (addr - dev->base) >> 4;
+    const uint32_t  line = (addr - dev->base) >> dev->line_shift;
     const uint8_t   bit  = (uint8_t) (1u << (line & 7u));
 
     if (!(dev->lines[line >> 3] & bit)) {
@@ -138,9 +152,11 @@ pc9821_cache_init(const device_t *info)
         return NULL;
 
     /* local 0: Ap2 ITF, 8 KiB at 8000h.  local 1: BX4 ITF, up to 32 KiB at
-     * 58000h. */
-    dev->base = info->local ? 0x00058000u : 0x00008000u;
-    dev->size = info->local ? 0x00008000u : 0x00002000u;
+     * 58000h.  local 2: An ITF, 8000h..49FFFh in the Pentium's 32-byte
+     * lines. */
+    dev->base       = (info->local == 1) ? 0x00058000u : 0x00008000u;
+    dev->size       = (info->local == 1) ? 0x00008000u : ((info->local == 2) ? 0x00042000u : 0x00002000u);
+    dev->line_shift = (info->local == 2) ? 5u : 4u;
     mem_mapping_add(&dev->mon_map, dev->base, dev->size,
                     pc9821_cache_read_b, NULL, NULL,
                     NULL, NULL, NULL,
@@ -159,6 +175,20 @@ const device_t pc9821_cache_device = {
     .internal_name = "pc9821_cache",
     .flags         = 0,
     .local         = 0,
+    .init          = pc9821_cache_init,
+    .close         = pc9821_cache_close,
+    .reset         = pc9821_cache_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc9821an_cache_device = {
+    .name          = "NEC PC-9821An Cache Controller",
+    .internal_name = "pc9821an_cache",
+    .flags         = 0,
+    .local         = 2,
     .init          = pc9821_cache_init,
     .close         = pc9821_cache_close,
     .reset         = pc9821_cache_reset,

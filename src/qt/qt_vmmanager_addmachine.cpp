@@ -73,7 +73,7 @@ NameAndLocationPage::
 
 #ifdef CUSTOM_SYSTEM_LOCATION
     const auto chooseDirectoryButton = new QPushButton();
-    chooseDirectoryButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirIcon));
+    chooseDirectoryButton->setText(tr("Browse…"));
 #endif
 
     const auto systemNameLabel = new QLabel(tr("System name:"));

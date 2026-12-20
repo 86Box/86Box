@@ -292,7 +292,7 @@ DriveTreeView::regroup()
         const int bus     = idx.data(DataBus).toInt();
         const int channel = idx.data(DataChannel).toInt();
 
-        list.append({ items->itemFromIndex(idx), groups.groupOf(bus, channel, deviceType),
+        list.append({ items->itemFromIndex(idx), groups.groupOf(bus, channel, deviceType, idx.data(DataSlot).toInt()),
                       Harddrives::ControllerGroups::channelOrder(bus, channel), idx.data(DataSlot).toInt() });
     }
     std::stable_sort(list.begin(), list.end(), [&groups](const Drive &a, const Drive &b) {

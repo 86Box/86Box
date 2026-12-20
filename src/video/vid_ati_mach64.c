@@ -1220,10 +1220,10 @@ mach64_vblank_start(svga_t *svga)
     svga->overlay.cur_ysize = (mach64->overlay_y_x_end & 0x7ff) - svga->overlay.y + 1;
 
     if (mach64->type >= MACH64_GTB) {
-        svga->overlay.addr  = mach64->scaler_buf_offset[0] & 0x3fffff;
+        svga->overlay.addr  = mach64->scaler_buf_offset[0] & mach64->vram_mask & 0xffffffu;
         svga->overlay.pitch = mach64->scaler_buf_pitch & 0xfff;
     } else {
-        svga->overlay.addr  = mach64->buf_offset[0] & 0x3ffff8;
+        svga->overlay.addr  = mach64->buf_offset[0] & mach64->vram_mask & 0x3ffff8u;
         svga->overlay.pitch = mach64->buf_pitch[0] & 0xfff;
     }
 
@@ -5785,7 +5785,7 @@ const device_t mach64ragepro_onboard_device = {
 };
 
 const device_t mach64ragepro_v70ma_device = {
-    .name          = "ATI Rage Pro Turbo AGP (On-Board, Acer V70MA)",
+    .name          = "ATI Rage Pro Turbo AGP (On-Board) (Acer V70MA)",
     .internal_name = "mach64_ragepro_v70ma",
     .flags         = DEVICE_AGP,
     .local         = MACH64_GTB | MACH64_FLAG_RAGEPRO | MACH64_FLAG_ONBOARD | MACH64_FLAG_INTJMP,

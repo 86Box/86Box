@@ -27,6 +27,7 @@
 #include <86box/timer.h>
 #include <86box/sound.h>
 #include <86box/snd_sb.h>
+#include <86box/cdrom_mke.h>
 #include <86box/plat_unused.h>
 
 #define JAZZ16_CFG_PORT       0x0201
@@ -141,7 +142,7 @@ jazz16_config_read(UNUSED(uint16_t addr), UNUSED(void *priv))
 }
 
 static void *
-jazz16_init(UNUSED(const device_t *info))
+jazz16_init(const device_t *info)
 {
     jazz16_t *jazz = calloc(1, sizeof(jazz16_t));
     sb_t *sb = &jazz->sb;
@@ -200,6 +201,13 @@ jazz16_init(UNUSED(const device_t *info))
         sb->gameport_addr = 0x200;
     }
 
+    /* Optional Panasonic/MKE CD-ROM interface.  On Jazz16 boards this is a
+       separate jumper-selected port (300h-340h), not derived from the SB
+       base.  The IBM Jazz-16 documentation gives 340h as the default. */
+    if (device_get_config_int("cdrom_if") == 1)
+        sb->mke = mke_init_embedded(0, device_get_config_hex16("cdrom_base"),
+                                    info, device_get_instance());
+
     /* MVD1216B software configuration port. */
     io_sethandler(JAZZ16_CFG_PORT, 1,
                   jazz16_config_read, NULL, NULL,
@@ -216,6 +224,33 @@ static const device_config_t jazz16_config[] = {
     {
         .name = "gameport", .description = "Enable Game port",
         .type = CONFIG_BINARY, .default_int = 1
+    },
+    {
+        .name           = "cdrom_if",
+        .description    = "CD-ROM interface",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 1,
+        .selection      = {
+            { .description = "Disabled",         .value = 0 },
+            { .description = "Panasonic/MKE",    .value = 1 },
+            { .description = "",                 .value = 0 }
+        }
+    },
+    {
+        .name           = "cdrom_base",
+        .description    = "CD-ROM interface address",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0x340,
+        .selection      = {
+            { .description = "300H", .value = 0x300 },
+            { .description = "310H", .value = 0x310 },
+            { .description = "320H", .value = 0x320 },
+            { .description = "330H", .value = 0x330 },
+            { .description = "340H", .value = 0x340 },
+            { .description = "",     .value = 0     }
+        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };

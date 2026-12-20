@@ -26,7 +26,6 @@ VMManagerListViewDelegate::VMManagerListViewDelegate(QObject *parent)
     , m_ptr(new VMManagerListViewDelegateStyle)
 {
     default_icon = QIcon(":/settings/qt/icons/86Box-gray.ico");
-    stop_icon    = QApplication::style()->standardIcon(QStyle::SP_MediaStop);
     running_icon = QIcon(":/menuicons/qt/icons/run.ico");
     stopped_icon = QIcon(":/menuicons/qt/icons/acpi_shutdown.ico");
     paused_icon  = QIcon(":/menuicons/qt/icons/pause.ico");

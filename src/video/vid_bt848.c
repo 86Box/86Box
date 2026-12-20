@@ -13,8 +13,10 @@
  *
  *          The picture comes from the video input source (vid_video_input.c:
  *          colour bars or a raw YUYV file), or the chip's own colour bars
- *          (COLOR_CTL bit 6); with no source the decoder free-runs and
- *          delivers black. Each field is cropped and scaled as HDELAY,
+ *          (COLOR_CTL bit 6); with no source an untuned RF input delivers
+ *          snow with a drifting hum bar while disconnected Composite/S-Video
+ *          delivers black, and retuning or switching inputs disturbs the
+ *          picture for 18 fields as it locks in. Each field is cropped and scaled as HDELAY,
  *          HACTIVE, HSCALE, VDELAY, VACTIVE and VSCALE say, given the
  *          brightness, contrast, saturation and hue, converted to the
  *          field's colour format (RGB32/24/16/15, YUY2, BtYUV, Y8, RGB8,
@@ -270,6 +272,14 @@ typedef struct bt848_t {
     uint8_t bars[720 * 2];
     uint8_t black[720 * 2];
     uint8_t gamma[2][256];
+
+    uint32_t noise_rng;
+    uint32_t last_tune_gen;
+    uint16_t snow_bar_y;
+    uint8_t  last_mux;
+    uint8_t  had_capture;
+    uint8_t  trouble_fields;
+    uint8_t  trouble_total;
 } bt848_t;
 
 #ifdef ENABLE_BT848_LOG
@@ -1006,6 +1016,109 @@ bt_decimate(bt848_t *dev, int odd)
     return dev->dec_drop;
 }
 
+static uint32_t
+bt_noise_rng(bt848_t *dev)
+{
+    uint32_t x = dev->noise_rng;
+
+    if (!x)
+        x = 0x13579bdfu;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    dev->noise_rng = x;
+    return x;
+}
+
+/* Untuned RF static: 2-pixel YUYV snow with a drifting horizontal hum bar. */
+static void
+bt_fill_snow_line(bt848_t *dev, uint8_t *dst, unsigned line_y, unsigned field_h)
+{
+    const unsigned bar_dist = (line_y + field_h - dev->snow_bar_y) % field_h;
+    const int      hum_bias = (bar_dist < 9u) ? -28 : 0;
+
+    for (unsigned p = 0; p < (VIDEO_INPUT_RAW_WIDTH / 2u); p++) {
+        const uint32_t r  = bt_noise_rng(dev);
+        const int      y0 = 36 + (int) (r & 0xbfu) + hum_bias;
+        const int      y1 = 36 + (int) ((r >> 8) & 0xbfu) + hum_bias;
+        const int      u  = 128 + (((int) ((r >> 16) & 0x1fu)) - 16);
+        const int      v  = 128 + (((int) ((r >> 24) & 0x1fu)) - 16);
+
+        dst[p * 4u + 0] = (uint8_t) bt_clamp(y0, 16, 235);
+        dst[p * 4u + 1] = (uint8_t) u;
+        dst[p * 4u + 2] = (uint8_t) bt_clamp(y1, 16, 235);
+        dst[p * 4u + 3] = (uint8_t) v;
+    }
+}
+
+/* Lock-in disturbance on a live YUYV line: sync bar, horizontal AFC jitter,
+   chroma pull-in, and decaying snow (matching the Voodoo3 TV decoder). */
+static void
+bt_apply_trouble_line(bt848_t *dev, uint8_t *line, unsigned sev_q8, bool sync_band)
+{
+    const unsigned pairs = VIDEO_INPUT_RAW_WIDTH / 2u;
+
+    if (sync_band) {
+        for (unsigned p = 0; p < pairs; p++) {
+            const uint32_t r = bt_noise_rng(dev);
+
+            line[p * 4u + 0] = (uint8_t) (18u + (r & 0x0fu));
+            line[p * 4u + 1] = 0x80u;
+            line[p * 4u + 2] = (uint8_t) (18u + ((r >> 8) & 0x0fu));
+            line[p * 4u + 3] = 0x80u;
+        }
+        return;
+    }
+
+    const unsigned snow_q8    = (sev_q8 * sev_q8) >> 8;
+    const unsigned chroma_q8  = (sev_q8 > 100u) ? (256u - ((sev_q8 - 100u) * 256u) / 156u) : 256u;
+    const int      max_jitter = (int) ((sev_q8 * 8u) >> 8);
+    int            x_shift    = 0;
+    uint8_t        orig[VIDEO_INPUT_RAW_WIDTH * 2];
+
+    if (max_jitter > 0) {
+        const uint32_t r = bt_noise_rng(dev);
+
+        x_shift = (int) (r % (unsigned) (max_jitter * 2 + 1)) - max_jitter;
+    }
+    const uint8_t *base = x_shift ? orig : line;
+    if (x_shift)
+        memcpy(orig, line, sizeof(orig));
+
+    for (unsigned p = 0; p < pairs; p++) {
+        int src_p = (int) p + x_shift;
+        if (src_p < 0)
+            src_p += (int) pairs;
+        else if (src_p >= (int) pairs)
+            src_p -= (int) pairs;
+
+        const uint8_t *sp = base + (size_t) src_p * 4u;
+        int            y0 = sp[0];
+        int            u  = 128 + ((((int) sp[1] - 128) * (int) chroma_q8) >> 8);
+        int            y1 = sp[2];
+        int            v  = 128 + ((((int) sp[3] - 128) * (int) chroma_q8) >> 8);
+
+        if (snow_q8 > 8u) {
+            const uint32_t r = bt_noise_rng(dev);
+
+            if ((r & 0xffu) < snow_q8) {
+                const int n0 = 36 + (int) ((r >> 8) & 0xbfu);
+                const int n1 = 36 + (int) ((r >> 16) & 0xbfu);
+
+                y0 = ((y0 * (int) (256u - snow_q8)) + (n0 * (int) snow_q8)) >> 8;
+                y1 = ((y1 * (int) (256u - snow_q8)) + (n1 * (int) snow_q8)) >> 8;
+                u  = ((u * (int) (256u - snow_q8)) + (128 * (int) snow_q8)) >> 8;
+                v  = ((v * (int) (256u - snow_q8)) + (128 * (int) snow_q8)) >> 8;
+            }
+        }
+
+        line[p * 4u + 0] = (uint8_t) y0;
+        line[p * 4u + 1] = (uint8_t) u;
+        line[p * 4u + 2] = (uint8_t) y1;
+        line[p * 4u + 3] = (uint8_t) v;
+    }
+}
+
 /* The field just decoded goes into the FIFO and to the program. */
 static void
 bt_capture_field(bt848_t *dev, int odd)
@@ -1078,20 +1191,73 @@ bt_capture_field(bt848_t *dev, int odd)
         sr    = (0x2000 - g.vscale) & 0x1fff;
         n_in  = g.vactive >> 1;
         n_out = (n_in * 512 + (512 + sr) - 1) / (512 + sr);
-        uint8_t source_line[VIDEO_INPUT_RAW_WIDTH * 2];
+        uint8_t        source_line[VIDEO_INPUT_RAW_WIDTH * 2];
+        const uint8_t  mux      = (R8(0x004) >> 5) & 3;
+        const bool     rf_mode  = (mux == BT_TUNER_MUX);
+        const uint32_t tune_gen = philips_tuner_tune_generation(dev->tuner);
+        const unsigned field_h  = pal ? (VIDEO_INPUT_PAL_HEIGHT / 2u) : (VIDEO_INPUT_NTSC_HEIGHT / 2u);
+
+        if (!dev->had_capture) {
+            dev->had_capture = 1;
+            dev->last_mux    = mux;
+            if (tune_gen != dev->last_tune_gen) {
+                dev->last_tune_gen  = tune_gen;
+                dev->trouble_total  = 18;
+                dev->trouble_fields = 18;
+            }
+        } else if (tune_gen != dev->last_tune_gen || mux != dev->last_mux) {
+            dev->last_tune_gen  = tune_gen;
+            dev->last_mux       = mux;
+            dev->trouble_total  = 18;
+            dev->trouble_fields = 18;
+        }
+
+        const unsigned total   = dev->trouble_total ? dev->trouble_total : 1u;
+        const unsigned rem     = dev->trouble_fields;
+        const unsigned sev_q8  = rem ? (rem * 256u) / total : 0u;
+        const unsigned roll_y  = (sev_q8 > 24u) ? ((field_h * sev_q8) / 512u) : 0u;
+        const bool     has_sig = dev->input.frame.has_signal && dev->input.frame.data != NULL;
+        const int      src_h   = (has_sig && dev->input.frame.height >= 2) ? (int) (dev->input.frame.height / 2) : 0;
+
+        dev->snow_bar_y = (uint16_t) ((dev->snow_bar_y + 4u) % field_h);
 
         bt_q_mark(r, planar ? ST_FM3 : ST_FM1);
         for (int j = 0; j < n_out; j++) {
-            const int      l0  = bt_fmt_len(g.fmt, g.hactive, 0);
-            const int      l1  = bt_fmt_len(g.fmt, g.hactive, 1);
-            const int      sl  = ((g.vdelay - vd_nom) >> 1) + (j * (512 + sr)) / 512;
-            const uint8_t *src = dev->black;
+            const int      l0     = bt_fmt_len(g.fmt, g.hactive, 0);
+            const int      l1     = bt_fmt_len(g.fmt, g.hactive, 1);
+            const int      sl     = ((g.vdelay - vd_nom) >> 1) + (j * (512 + sr)) / 512;
+            const unsigned line_y = (unsigned) j % field_h;
+            const uint8_t *src    = dev->black;
             uint8_t       *b;
 
-            if (cctl & 0x40)
+            if (cctl & 0x40) {
                 src = dev->bars;
-            else if (sl >= 0 && video_input_field_yuyv_line(&dev->input, sl, source_line, VIDEO_INPUT_RAW_WIDTH))
-                src = source_line;
+            } else if (!has_sig) {
+                if (rf_mode) {
+                    bt_fill_snow_line(dev, source_line, line_y, field_h);
+                    src = source_line;
+                } else if (sev_q8 > 64u && ((line_y + field_h - dev->snow_bar_y) % field_h) < 5u) {
+                    for (unsigned p = 0; p < (VIDEO_INPUT_RAW_WIDTH / 2u); p++) {
+                        source_line[p * 4u + 0] = 0x18u;
+                        source_line[p * 4u + 1] = 0x80u;
+                        source_line[p * 4u + 2] = 0x18u;
+                        source_line[p * 4u + 3] = 0x80u;
+                    }
+                    src = source_line;
+                }
+            } else if (sl >= 0) {
+                const int fetch_sl = (rem && src_h > 0) ? ((sl + (int) roll_y) % src_h) : sl;
+
+                if (video_input_field_yuyv_line(&dev->input, (unsigned) fetch_sl, source_line, VIDEO_INPUT_RAW_WIDTH)) {
+                    if (rem) {
+                        const unsigned rolled_y  = ((unsigned) sl + roll_y) % field_h;
+                        const bool     sync_band = (sev_q8 > 64u) && (rolled_y < 5u);
+
+                        bt_apply_trouble_line(dev, source_line, sev_q8, sync_band);
+                    }
+                    src = source_line;
+                }
+            }
 
             b = bt_q_line(r, l0, l1, l1);
             if (!b)
@@ -1103,6 +1269,8 @@ bt_capture_field(bt848_t *dev, int odd)
                 bt_swap(b + l0 + l1, l1, bswap, wswap);
             }
         }
+        if (dev->trouble_fields > 0)
+            dev->trouble_fields--;
     }
 
     bt_q_mark(r, odd ? ST_VRO : ST_VRE);
@@ -1841,7 +2009,14 @@ bt_reset(void *priv)
 
     bt_decoder_reset(dev);
     philips_tuner_reset(dev->tuner);
-    dev->gpio_out      = 0;
+    dev->noise_rng      = 0x13579bdfu;
+    dev->last_tune_gen  = 0;
+    dev->snow_bar_y     = 0;
+    dev->last_mux       = (R8(0x004) >> 5) & 3;
+    dev->had_capture    = 0;
+    dev->trouble_fields = 0;
+    dev->trouble_total  = 0;
+    dev->gpio_out       = 0;
     dev->gpio_oe       = 0;
     dev->gpio_inp      = 0;
     dev->i2c           = 0x00000003;

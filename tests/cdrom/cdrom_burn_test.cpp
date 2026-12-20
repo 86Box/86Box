@@ -975,6 +975,7 @@ void dynld_close(void *h) { dlclose(h); }
 void config_save(void) {}
 void ui_sb_update_tip(int) {}
 void media_changed(media_kind_t, int) {}
+void media_reset_series(media_kind_t, int) {}
 void *ioctl_open(cdrom_t *, const char *) { return nullptr; }
 void *image_open(cdrom_t *, const char *) { return nullptr; }
 void *chd_image_open(cdrom_t *, const char *) { return nullptr; }

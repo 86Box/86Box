@@ -26,6 +26,8 @@ extern const device_t mitsumi_cdrom_vis_device;
 #define MITSUMI_HOSTED 2
 #ifndef IS_TEST
 extern const device_t mitsumi_cdrom_hosted_device;
+extern void *mitsumi_cdrom_init_embedded(uint16_t base, int irq, int dma, const device_t *owner, int owner_instance);
+extern void  mitsumi_cdrom_embedded_close(void *priv);
 #endif
 
 extern uint8_t mitsumi_cdrom_host_read(void *priv, int reg);

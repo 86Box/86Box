@@ -1439,6 +1439,31 @@ cdrom_interface_available(const int cdinterface)
 {
     return (device_available(controllers[cdinterface].device));
 }
+
+int
+cdrom_interface_hidden(const int cdinterface)
+{
+    if (cdinterface <= 0)
+        return 0;
+    const device_t *dev = cdrom_interface_get_device(cdinterface);
+    /* These two controllers model circuitry embedded in Sound Blaster
+       cards.  Keep them loadable for old configurations, but do not offer
+       them as separate add-in controllers in the UI. */
+    return (dev == &mke_cdrom_device) || (dev == &sony_creative_device);
+}
+
+int
+cdrom_interface_has_owner(const int i)
+{
+    return (i >= 0 && i < CDROM_NUM && cdrom[i].interface_owner != NULL);
+}
+
+void
+cdrom_interface_owner_get(const int i, const void **device, int *instance)
+{
+    *device   = (i >= 0 && i < CDROM_NUM) ? (const void *) cdrom[i].interface_owner : NULL;
+    *instance = (i >= 0 && i < CDROM_NUM) ? cdrom[i].interface_owner_instance : 0;
+}
 #endif
 
 char *
@@ -4275,6 +4300,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
         }
     }
 
+#ifndef IS_TEST
+    /* Not mounted through media.c, so it would go on with the set of the disc before. */
+    media_reset_series(MEDIA_CDROM, dev->id);
+#endif
     cdrom_media_changed(dev->id);
 
     return ret;
@@ -4478,15 +4507,11 @@ cdrom_hard_reset(void)
             }
         }
         if (!mitsumi_bus_found) {
-            bool mitsumi_bus_enabled = false;
-            for (uint8_t i = 0; i < CDROM_NUM; i++) {
-                if (!cdrom[i].bus_type) {
-                    mitsumi_bus_enabled = true;
-                    cdrom[i].bus_type = CDROM_BUS_MITSUMI;
-                    break;
-                }
-            }
-            if (!mitsumi_bus_enabled) {
+            uint8_t slot = 0;
+            while ((slot < CDROM_NUM) && cdrom[slot].bus_type)
+                slot++;
+            if (slot == CDROM_NUM) {
+                slot = 0;
                 cdrom[0].priv        = NULL;
                 cdrom[0].ops         = NULL;
                 cdrom[0].local       = NULL;
@@ -4494,11 +4519,11 @@ cdrom_hard_reset(void)
                 cdrom[0].close       = NULL;
                 cdrom[0].get_volume  = NULL;
                 cdrom[0].get_channel = NULL;
-                cdrom[0].bus_type    = CDROM_BUS_MITSUMI;
                 cdrom[0].res         = 0;
-                cdrom[0].speed       = 2;
-                cdrom[0].type        = 0;
             }
+            cdrom[slot].bus_type = CDROM_BUS_MITSUMI;
+            cdrom[slot].type     = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+            cdrom[slot].speed    = cdrom_get_speed(cdrom[slot].type);
         }
     }
 #endif

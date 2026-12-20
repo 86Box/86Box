@@ -293,14 +293,6 @@ HardwareChoices::populateMouse(QComboBox *combo, SettingsCompleter *search, int 
             continue;
         if (!device_is_valid(entry.dev, machineId))
             continue;
-        /* Sony P2B-AE: PS/2, USB and optional serial mice are possible.
-           ISA bus mice and QuickPort adapters are not on this motherboard. */
-        if (machines[machineId].init == machine_at_p2bae_init) {
-            const char *mouse_name = mouse_get_internal_name(entry.id);
-            if (std::strcmp(mouse_name, "none") && std::strcmp(mouse_name, "ps2") &&
-                std::strcmp(mouse_name, "usb_mouse") && !(entry.dev->flags & DEVICE_COM))
-                continue;
-        }
         const QString name = DeviceConfig::MouseName(entry.id, machineId);
         rows.add(name, entry.id);
         search->addDevice(nullptr, name);

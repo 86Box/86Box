@@ -27,6 +27,8 @@
 
 #define CDROM_NUM                   8
 
+struct _device_;
+
 #define CD_STATUS_EMPTY             0
 #define CD_STATUS_DATA_ONLY         1
 #define CD_STATUS_DVD               2
@@ -129,8 +131,12 @@ enum {
     CDROM_BUS_SONY     = 15
 };
 
+/* Legacy Mitsumi configurations have no model and report D10. */
+#define CDROM_MITSUMI_DEFAULT "mitsumi_fx001d"
+
 #define BUS_TYPE_PHILIPS            CDROM_BUS_PHILIPS
 #define BUS_TYPE_HITACHI            CDROM_BUS_HITACHI
+#define BUS_TYPE_MITSUMI            CDROM_BUS_MITSUMI
 #define BUS_TYPE_MKE                CDROM_BUS_MKE
 #define BUS_TYPE_IDE                CDROM_BUS_ATAPI
 #define BUS_TYPE_SCSI               CDROM_BUS_SCSI
@@ -190,6 +196,7 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_vendor;
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
+    const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
@@ -423,6 +430,9 @@ typedef struct cdrom {
     uint8_t           pd_one_lun;      /* 0 = TWO-LUN (default), 1 = ONE-LUN ("DOS mode") */
     uint8_t           pd_lun_1f_quirk; /* 0 = clean 0x7F on LUNs 2-7, 1 = LF-1195C 0x1F quirk */
     uint8_t           pd_wp;           /* 1 = PD cartridge write-protected */
+
+    const struct _device_ *interface_owner; /* Private interface owning this drive, or NULL. */
+    int               interface_owner_instance;
 } cdrom_t;
 
 extern cdrom_t cdrom[CDROM_NUM];

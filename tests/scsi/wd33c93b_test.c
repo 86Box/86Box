@@ -29,6 +29,22 @@ static int dma_ready;
 static uint8_t dma_to_host[1024], dma_from_host[1024];
 static unsigned dma_written, dma_read_pos, dma_limit;
 
+/* Record the requested delay and let the test expire the timer explicitly. */
+void timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, int start_timer) {
+    timer->callback = callback;
+    timer->priv     = priv;
+    timer->flags    = start_timer ? TIMER_ENABLED : 0;
+}
+
+void timer_on_auto(pc_timer_t *timer, double period) {
+    timer->period = period;
+    timer->flags |= TIMER_ENABLED;
+}
+
+void timer_stop(pc_timer_t *timer) {
+    timer->flags &= ~TIMER_ENABLED;
+}
+
 static void test_irq(void *priv, int state) {
     (void) priv;
     if (state && !irq_level) irq_rises++;
@@ -354,6 +370,43 @@ static void test_dma_read_write(void) {
     CHECK(wd.xfer_count == 0);
 }
 
+static void test_selection_timeout(void) {
+    const uint8_t busy = WD33C93B_ASR_BSY | WD33C93B_ASR_CIP;
+    pc_timer_t *timer = &wd.timeout_timer;
+
+    fixture_reset(20000000);
+    wr(WD33C93B_DEST_ID, 4); /* Only ID 3 is present. */
+    wr(WD33C93B_TIMEOUT, 0x10);
+    wr(WD33C93B_COMMAND, WD33C93B_CMD_SELECT);
+    CHECK(timer_is_enabled(timer) && timer->period == 64000.0);
+    CHECK((rd(WD33C93B_AUX_STATUS) & busy) == busy);
+    CHECK(!irq_level);
+    CHECK(timer->callback != NULL);
+    if (timer_is_enabled(timer) && timer->callback) {
+        timer_stop(timer);
+        timer->callback(timer->priv);
+    }
+    CHECK((rd(WD33C93B_AUX_STATUS) & busy) == 0);
+    CHECK(irq_level);
+    CHECK(rd(WD33C93B_SCSI_STATUS) == WD33C93B_CSR_SELECTION_TIMEOUT);
+    CHECK(!irq_level);
+
+    wr(WD33C93B_TIMEOUT, 0x3f);
+    start_sat(0, 4);
+    CHECK(timer_is_enabled(timer) && timer->period == 252000.0);
+    wd33c93b_reset(&wd);
+    CHECK(!timer_is_enabled(timer));
+    CHECK(rd(WD33C93B_SCSI_STATUS) == WD33C93B_CSR_RESET);
+    CHECK(!irq_level);
+
+    wr(WD33C93B_TIMEOUT, 0);
+    wr(WD33C93B_DEST_ID, 4);
+    wr(WD33C93B_COMMAND, WD33C93B_CMD_SELECT);
+    CHECK(!timer_is_enabled(timer));
+    CHECK((rd(WD33C93B_AUX_STATUS) & busy) == busy);
+    CHECK(!irq_level);
+}
+
 static void test_select_only_service_status(void) {
     fixture_reset(20000000);
     wr(WD33C93B_DEST_ID, 0x03);
@@ -544,6 +597,7 @@ int main(void) {
     test_identify_tags();
     test_fifo_status();
     test_dma_read_write();
+    test_selection_timeout();
     test_select_only_service_status();
     test_pio_read_write();
     test_queue_tag_transactions();

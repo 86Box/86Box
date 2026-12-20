@@ -93,6 +93,7 @@ xtide_log(void *priv, const char *fmt, ...)
 typedef struct xtide_t {
     void   *ide_board;
     uint8_t data_high;
+    uint8_t rev2;
     rom_t   bios_rom;
 
     mem_mapping_t jride_window_mapping;
@@ -112,7 +113,11 @@ xtide_write(uint16_t port, uint8_t val, void *priv)
 
     uint8_t reg = (port & 0xf);
 
-    xtide_log(xtide->log, "[%04X:%08X] [W] %04X = %02X\n", CS, cpu_state.pc, reg, val);
+    /* Rev 2 swaps A0 and A3 relative to the Rev 1 layout. */
+    if (xtide->rev2)
+        reg = (reg & 0x06) | ((reg & 0x01) << 3) | ((reg >> 3) & 0x01);
+
+    xtide_log(xtide->log, "[%04X:%08X] [W] %04X = %02X\n", CS, cpu_state.pc, port, val);
 
     switch (reg) {
         case 0x0:
@@ -144,6 +149,9 @@ xtide_read(uint16_t port, void *priv)
     uint8_t reg = (port & 0xf);
     uint16_t tempw = 0xffff;
 
+    if (xtide->rev2)
+        reg = (reg & 0x06) | ((reg & 0x01) << 3) | ((reg >> 3) & 0x01);
+
     switch (reg) {
         case 0x0:
             tempw            = ide_readw(0x0, xtide->ide_board);
@@ -171,6 +179,40 @@ xtide_read(uint16_t port, void *priv)
     return (tempw & 0xff);
 }
 
+/*
+   The XTIDE Universal BIOS keeps its controller setup in the ROM image (ROMVARS), which
+   XTIDECFG normally edits. Patch the first controller entry to Rev 2 at the configured
+   base and fix the checksum, so unmodified stock images can be used.
+ */
+#define XTIDE_ROMVARS_IDEVARS0   78
+#define XTIDE_DEVICE_8BIT_REV2   8
+/* A new device type was inserted ahead of the 8-bit ones in the XUB212 format. */
+#define XTIDE_DEVICE_8BIT_REV2_NEW 10
+
+static void
+xtide_patch_rev2(uint8_t *rom, uint16_t base)
+{
+    uint8_t *ide = &rom[XTIDE_ROMVARS_IDEVARS0];
+    uint8_t  sum = 0;
+
+    if ((rom[0] != 0x55) || (rom[1] != 0xaa) || (rom[2] != 0x10) || memcmp(&rom[6], "XUB21", 5))
+        return;
+
+    ide[0] = base & 0xff;
+    ide[1] = base >> 8;
+    ide[2] = (base + 8) & 0xff;
+    ide[3] = (base + 8) >> 8;
+    ide[4] = (rom[11] >= '2') ? XTIDE_DEVICE_8BIT_REV2_NEW : XTIDE_DEVICE_8BIT_REV2;
+    ide[5] = 0x00;
+
+    /* Same scheme as the XTIDE configurator for 8 kB images. */
+    for (uint16_t i = 0; i < 0x1ffd; i++)
+        sum += rom[i];
+    rom[0x1ffd] = -sum;
+    rom[0x1ffe] = sum;
+    rom[0x1fff] = -sum;
+}
+
 static void *
 xtide_init(const device_t *info)
 {
@@ -184,6 +226,9 @@ xtide_init(const device_t *info)
              device_get_bios_file(info, device_get_config_bios("bios"), 0),
              device_get_config_hex20("bios_addr"), 0x2000, 0x1fff, 0, MEM_MAPPING_EXTERNAL);
 
+    xtide->rev2      = info->local;
+    if (xtide->rev2)
+        xtide_patch_rev2(xtide->bios_rom.rom, device_get_config_hex16("base"));
     xtide->ide_board = ide_xtide_init();
 
     io_sethandler(device_get_config_hex16("base"), 16,
@@ -711,7 +756,7 @@ static const device_config_t jride_config[] = {
 // clang-format on
 
 const device_t xtide_device = {
-    .name          = "PC/XT XTIDE",
+    .name          = "PC/XT XTIDE Rev 1",
     .internal_name = "xtide",
     .flags         = DEVICE_ISA,
     .local         = 0,
@@ -723,6 +768,22 @@ const device_t xtide_device = {
     .force_redraw  = NULL,
     .config        = xtide_config,
     .short_name    = "XT-IDE",
+    .ide_boards    = ide_boards_primary
+};
+
+const device_t xtide_rev2_device = {
+    .name          = "PC/XT XTIDE Rev 2",
+    .internal_name = "xtide_rev2",
+    .flags         = DEVICE_ISA,
+    .local         = 1,
+    .init          = xtide_init,
+    .close         = xtide_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = xtide_config,
+    .short_name    = "XT-IDE Rev 2",
     .ide_boards    = ide_boards_primary
 };
 

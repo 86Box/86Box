@@ -29,6 +29,7 @@ static const struct {
     { &device_none                },
     { &ibm_at_serial_16450_device },
     { &ibm_pc_serial_8250_device  },
+    { &isa_serial_16550_device    },
     { &pc9861k_device             },
     { NULL                        }
     // clang-format on
@@ -80,6 +81,8 @@ serial_board_get_uart(int board)
             return &ns8250_device;
         case SERIAL_16450:
             return &ns16450_device;
+        case SERIAL_16550:
+            return &ns16550_device;
         default:
             return NULL;
     }
