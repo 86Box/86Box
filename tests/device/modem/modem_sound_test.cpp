@@ -13,6 +13,7 @@
  */
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <vector>
 
@@ -37,6 +38,21 @@ sound_source_add_stream(uint8_t, void (*get_buffer)(int32_t *, uint16_t, void *)
 void
 pclog(const char *, ...)
 {
+}
+
+static const char *system_language   = "";
+static const char *emulator_language = "";
+
+void
+plat_system_language(char *outbuf, int len)
+{
+    snprintf(outbuf, static_cast<size_t>(len), "%s", system_language);
+}
+
+void
+plat_ui_language(char *outbuf, int len)
+{
+    snprintf(outbuf, static_cast<size_t>(len), "%s", emulator_language);
 }
 
 /* The handshake itself is not under test here. */
@@ -275,6 +291,75 @@ TEST(ModemSound, DialToneFollowsTheRegionalCadence)
         }
     }
     modem_sound_close(sound);
+}
+
+TEST(ModemSound, SteadyDialToneIgnoresTheCadence)
+{
+    modem_line_tone_t tone;
+    modem_line_tone_init(&tone, MODEM_SOUND_REGION_ITALY, 8000);
+    tone.steady_dial = 1;
+    modem_line_tone_set_state(&tone, MODEM_LINE_TONE_DIAL);
+    for (int ms = 0; ms < 2000; ms += 50) {
+        int peak = 0;
+        for (int i = 0; i < 400; i++)
+            peak = std::max(peak, std::abs(static_cast<int>(modem_line_tone_sample(&tone))));
+        EXPECT_GT(peak, 5000);
+    }
+}
+
+TEST(ModemSound, AutomaticRegionFollowsTheLanguage)
+{
+    const struct {
+        const char *language;
+        int         region;
+    } languages[] = {
+        { "", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "C", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "C.UTF-8", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "POSIX", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "en-US", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "en-Latn-US", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "fr-CA", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "en", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "en-GB", MODEM_SOUND_REGION_UK },
+        { "en_AU.UTF-8", MODEM_SOUND_REGION_AUSTRALIA },
+        { "en_NZ:en_US", MODEM_SOUND_REGION_NEW_ZEALAND },
+        { "de-DE", MODEM_SOUND_REGION_EUROPE },
+        { "es-ES", MODEM_SOUND_REGION_EUROPE },
+        { "ca_ES@valencia", MODEM_SOUND_REGION_EUROPE },
+        { "pl", MODEM_SOUND_REGION_EUROPE },
+        { "en-ZW", MODEM_SOUND_REGION_EUROPE },
+        { "fil-PH", MODEM_SOUND_REGION_NORTH_AMERICA },
+        { "pt-BR", MODEM_SOUND_REGION_LATIN_AMERICA },
+        { "pt_BR.UTF-8", MODEM_SOUND_REGION_LATIN_AMERICA },
+        { "PT-br", MODEM_SOUND_REGION_LATIN_AMERICA },
+        { "pt-PT", MODEM_SOUND_REGION_EUROPE },
+        { "es-419", MODEM_SOUND_REGION_LATIN_AMERICA },
+        { "fi-FI", MODEM_SOUND_REGION_LATIN_AMERICA },
+        { "fr-FR", MODEM_SOUND_REGION_FRANCE },
+        { "it-IT", MODEM_SOUND_REGION_ITALY },
+        { "it-CH", MODEM_SOUND_REGION_EUROPE },
+        { "el-GR", MODEM_SOUND_REGION_GREECE },
+        { "sr_RS@latin", MODEM_SOUND_REGION_GREECE },
+        { "sr-Latn-RS", MODEM_SOUND_REGION_GREECE },
+        { "cs-CZ", MODEM_SOUND_REGION_CZECH },
+        { "uk-UA", MODEM_SOUND_REGION_RUSSIA },
+        { "ja-JP", MODEM_SOUND_REGION_JAPAN },
+        { "ko-KR", MODEM_SOUND_REGION_KOREA },
+        { "zh-Hans-CN", MODEM_SOUND_REGION_CHINA },
+        { "zh-Hant-HK", MODEM_SOUND_REGION_HONG_KONG },
+        { "zh", MODEM_SOUND_REGION_CHINA },
+        { "en-IN", MODEM_SOUND_REGION_SOUTHERN_AFRICA }
+    };
+    for (const auto &entry : languages) {
+        SCOPED_TRACE(entry.language);
+        system_language   = entry.language;
+        emulator_language = "ja-JP";
+        EXPECT_EQ(modem_sound_resolve_region(MODEM_SOUND_REGION_SYSTEM_LANGUAGE), entry.region);
+        EXPECT_EQ(modem_sound_resolve_region(MODEM_SOUND_REGION_EMULATOR_LANGUAGE), MODEM_SOUND_REGION_JAPAN);
+        EXPECT_EQ(modem_sound_resolve_region(MODEM_SOUND_REGION_UK), MODEM_SOUND_REGION_UK);
+    }
+    system_language = emulator_language = "";
 }
 
 TEST(ModemSound, RegionSelectsTheCompandingLaw)

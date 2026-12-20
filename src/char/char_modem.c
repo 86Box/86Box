@@ -4829,7 +4829,7 @@ modem_init(UNUSED(const device_t *info))
     modem->dte_baudrate = modem->baudrate;
     modem_pnp_init(&modem->pnp, device_get_config_int("serial_pnp"));
     modem->sound = modem_sound_init();
-    modem_sound_set_region(modem->sound, device_get_config_int("sound_region"));
+    modem_sound_set_region(modem->sound, modem_sound_resolve_region(device_get_config_int("sound_region")));
     modem_load_sound_config(modem->sound);
     sound_in_add_handler(modem_voice_capture, modem);
     modem->sound_source = sound_source_add_stream(I_NORMAL, modem_voice_playback, modem);
@@ -5016,7 +5016,7 @@ static const device_config_t modem_config[] = {
         .description    = "Telephone Tone Region",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = MODEM_SOUND_REGION_NORTH_AMERICA,
+        .default_int    = MODEM_SOUND_REGION_SYSTEM_LANGUAGE,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {

@@ -5263,6 +5263,12 @@ msgstr "Ενισχυμένο μόντεμ (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Περιοχή Τόνου Τηλεφώνου"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Βόρεια Αμερική"
 

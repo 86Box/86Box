@@ -5102,6 +5102,12 @@ msgstr "增强调制解调器 (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "电话提示音区域"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "北美"
 

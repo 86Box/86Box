@@ -5054,6 +5054,12 @@ msgstr "Leistungsstarkes Modem (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Telefon-Ton-Region"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Nord Amerika"
 

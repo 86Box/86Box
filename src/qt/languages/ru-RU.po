@@ -5083,6 +5083,12 @@ msgstr "Улучшенный модем (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr ""
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Сев. Америка"
 

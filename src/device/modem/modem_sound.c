@@ -15,6 +15,7 @@
  *          Copyright 2025-2026 Jasmine Iwanek.
  */
 
+#include <ctype.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -24,6 +25,7 @@
 #include <stdatomic.h>
 
 #include <86box/86box.h>
+#include <86box/plat.h>
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 #include <86box/modem/modem_sound.h>
@@ -152,6 +154,29 @@ static const modem_tone_profile_t modem_tone_profiles[MODEM_SOUND_REGION_COUNT] 
         .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 }, .dial_cadence = { 330, 330, 660, 660 },
         .ring_wait_ms = 5000, .busy_on_ms = 330, .busy_off_ms = 330, .law = V90M_LAW_ALAW
     }
+};
+
+/* Countries (upper case, and the codes used for Latin America as a whole) in each region, then
+   languages (lower case) for when the country is not known. Continental Europe has none listed, as
+   it stands in for everywhere else: 425 Hz is the most common tone and what ITU-T E.180 prefers.
+   Countries missing from the ITU's list go with their neighbors or former administrators. */
+static const char *const modem_region_codes[MODEM_SOUND_REGION_COUNT] = {
+    [MODEM_SOUND_REGION_NORTH_AMERICA]   = "US CA AG AI AS BB BM BS DM GD GU JM KN MP MS PH PR TC TT UM VG VI en",
+    [MODEM_SOUND_REGION_UK]              = "GB AC AE BW FK GG GI IM JE PG QA SC SH VC",
+    [MODEM_SOUND_REGION_JAPAN]           = "JP AO CL GH IL IQ MZ NG PK ST TH he ja th ur",
+    [MODEM_SOUND_REGION_FRANCE]          = "FR BJ BL CG CM GA GF GP HN KM MC MF MG MQ NC NE PF PM RE RW SN TD TF TG WF YT fr",
+    [MODEM_SOUND_REGION_LATIN_AMERICA]   = "BR MX 419 XL AD AR AX BO CO EC EE FI FO GL GT HU IS LT LV MM NI NP PA SR SV TN "
+                                           "et fi fo hu is lt lv my ne pt",
+    [MODEM_SOUND_REGION_RUSSIA]          = "RU AM AZ BY ET KG KZ MD TJ TM UA UZ WS am az be hy kk ky ru tg tk uk uz",
+    [MODEM_SOUND_REGION_CHINA]           = "CN BD CD CR GN SY bn zh",
+    [MODEM_SOUND_REGION_KOREA]           = "KR IO TW ko",
+    [MODEM_SOUND_REGION_HONG_KONG]       = "HK",
+    [MODEM_SOUND_REGION_AUSTRALIA]       = "AU BH CC CX FJ IE KE KH KI LC LK MY NF OM SG ga km ms si",
+    [MODEM_SOUND_REGION_NEW_ZEALAND]     = "NZ BN CK NR NU SB TK mi",
+    [MODEM_SOUND_REGION_SOUTHERN_AFRICA] = "ZA BT DO IN MV NA SZ TZ af gu hi kn ml mr pa sw ta te zu",
+    [MODEM_SOUND_REGION_ITALY]           = "IT MT SM VA it mt",
+    [MODEM_SOUND_REGION_GREECE]          = "GR BA GY HR ME MK RS SI XK bs el hr mk sl sr",
+    [MODEM_SOUND_REGION_CZECH]           = "CZ SK cs sk"
 };
 
 typedef struct {
@@ -990,6 +1015,60 @@ modem_line_tone_ring_ms(int region)
     return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * modem_cadence_ms(profile->ring_cadence);
 }
 
+/* Takes both pt-BR and POSIX's pt_BR.UTF-8, with or without a script in the middle. */
+static int
+modem_language_region(const char *language)
+{
+    const char *end = language + strcspn(language, ".@:");
+    char        code[4] = { 0 };
+    int         part    = 0;
+
+    while (language < end) {
+        size_t len     = strcspn(language, "-_.@:");
+        int    country = part && (len == 2 || (len == 3 && isdigit((unsigned char) language[0])));
+
+        /* No locale at all, as in "C" and "POSIX". */
+        if (!part && len != 2 && len != 3)
+            break;
+        if (!part || country) {
+            for (size_t i = 0; i < len; i++)
+                code[i] = (char) (part ? toupper((unsigned char) language[i]) : tolower((unsigned char) language[i]));
+            code[len] = '\0';
+        }
+        if (country)
+            break;
+        part++;
+        language += len;
+        if (language < end)
+            language++;
+    }
+    if (!code[0])
+        return MODEM_SOUND_REGION_NORTH_AMERICA;
+
+    for (int i = 0; i < MODEM_SOUND_REGION_COUNT; i++) {
+        if (modem_region_codes[i] && strstr(modem_region_codes[i], code))
+            return i;
+    }
+    return MODEM_SOUND_REGION_EUROPE;
+}
+
+int
+modem_sound_resolve_region(int region)
+{
+    char language[64] = { 0 };
+
+    if (region == MODEM_SOUND_REGION_SYSTEM_LANGUAGE)
+        plat_system_language(language, sizeof(language));
+    else if (region == MODEM_SOUND_REGION_EMULATOR_LANGUAGE)
+        plat_ui_language(language, sizeof(language));
+    else
+        return region;
+
+    region = modem_language_region(language);
+    pclog("Modem sound: tone region %d for language %s\n", region, language);
+    return region;
+}
+
 int
 modem_sound_region_law(int region)
 {
@@ -1012,7 +1091,7 @@ modem_line_tone_sample(modem_line_tone_t *lt)
 
     switch (lt->state) {
         case MODEM_LINE_TONE_DIAL:
-            if (modem_cadence_on(profile->dial_cadence, ms)) {
+            if (lt->steady_dial || modem_cadence_on(profile->dial_cadence, ms)) {
                 v = modem_oscillator(&lt->phase1, profile->dial_f1, lt->rate);
                 if (profile->dial_f2)
                     v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->dial_f2, lt->rate);

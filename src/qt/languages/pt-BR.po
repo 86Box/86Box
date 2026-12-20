@@ -5087,6 +5087,12 @@ msgstr "Modem avançado (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Região do Tom Telefônico"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "América do Norte"
 

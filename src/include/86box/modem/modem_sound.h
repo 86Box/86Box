@@ -40,7 +40,9 @@ typedef struct modem_sound_t modem_sound_t;
 
 /* The values are saved in configuration files. */
 enum {
-    MODEM_SOUND_REGION_NORTH_AMERICA = 0,
+    MODEM_SOUND_REGION_SYSTEM_LANGUAGE   = -2,
+    MODEM_SOUND_REGION_EMULATOR_LANGUAGE = -1,
+    MODEM_SOUND_REGION_NORTH_AMERICA     = 0,
     MODEM_SOUND_REGION_UK,
     MODEM_SOUND_REGION_EUROPE,
     MODEM_SOUND_REGION_JAPAN,
@@ -61,6 +63,8 @@ enum {
 
 /* device_config_selection_t entries for the region, shared by every modem. */
 #define MODEM_SOUND_REGION_SELECTION \
+    { .description = "Automatic (system language)",   .value = MODEM_SOUND_REGION_SYSTEM_LANGUAGE },   \
+    { .description = "Automatic (emulator language)", .value = MODEM_SOUND_REGION_EMULATOR_LANGUAGE }, \
     { .description = "North America",               .value = MODEM_SOUND_REGION_NORTH_AMERICA },   \
     { .description = "United Kingdom",              .value = MODEM_SOUND_REGION_UK },              \
     { .description = "Continental Europe",          .value = MODEM_SOUND_REGION_EUROPE },          \
@@ -141,6 +145,7 @@ typedef struct modem_line_tone_t {
     int      region;
     int      state;
     int      rate;
+    int      steady_dial; /* play the region's dial tone without its interruptions */
     uint32_t sample;
     double   phase1;
     double   phase2;
@@ -154,5 +159,7 @@ int      modem_line_tone_ring_on(int region, uint32_t ms);
 uint32_t modem_line_tone_ring_ms(int region);
 /* G.711 law of the region's digital network, as V90M_LAW_*. */
 int      modem_sound_region_law(int region);
+/* Turns a configured region into an actual one, looking up the language for the automatic settings. */
+int      modem_sound_resolve_region(int region);
 
 #endif /*EMU_MODEM_SOUND_H*/

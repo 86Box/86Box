@@ -5210,6 +5210,12 @@ msgstr "Uitgebreide modem (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Telefoontoonregio"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Noord America"
 

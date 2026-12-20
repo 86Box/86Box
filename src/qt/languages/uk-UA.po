@@ -5216,6 +5216,12 @@ msgstr "Покращений модем (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Регіон сигналів телефону"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Півн. Америка"
 

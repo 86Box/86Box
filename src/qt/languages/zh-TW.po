@@ -5093,6 +5093,12 @@ msgstr "增強型數據機 (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "電話音調區域"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "北美洲"
 

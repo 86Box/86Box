@@ -1721,7 +1721,7 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
     sm->waitingclientsocket = (SOCKET) -1;
     memset(sm->mac, 0xfc, sizeof(sm->mac));
 
-    sm->region          = device_get_config_int("sound_region");
+    sm->region          = modem_sound_resolve_region(device_get_config_int("sound_region"));
     sm->standard        = device_get_config_int("modem_standard");
     if (sm->standard <= MODEM_SOUND_STD_AUTO || sm->standard >= MODEM_SOUND_STD_COUNT)
         sm->standard = MODEM_SOUND_STD_V90;
@@ -1777,6 +1777,9 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
         sm_read_phonebook(sm, phonebook);
 
     modem_line_tone_init(&sm->line_tone, sm->region, SM_LINE_RATE);
+    /* Smart Link's driver reports NO DIALTONE on an interrupted one, so only play that
+       if the region was picked by hand. */
+    sm->line_tone.steady_dial = device_get_config_int("sound_region") < 0;
     sm->law = modem_sound_region_law(sm->region);
 
 #if defined(ENABLE_MODEM_LOG) && defined(ENABLE_MODEM_DEBUG)
@@ -1864,7 +1867,7 @@ const device_config_t softmodem_config[] = {
         .description    = "Telephone Tone Region",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = MODEM_SOUND_REGION_NORTH_AMERICA,
+        .default_int    = MODEM_SOUND_REGION_SYSTEM_LANGUAGE,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
