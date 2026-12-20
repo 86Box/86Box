@@ -202,7 +202,7 @@ matter for emulation.
 | Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 366 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
 | IDE | `ide_pc9821ap_device`, single channel, as the Ap2 |
 | Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
@@ -234,12 +234,13 @@ matter for emulation.
   | Pentium (P54C) 200 | 180 MHz (3x) | MTC-40001; one owner's everyday setup |
   | WinChip 2A 233 | 210 MHz (reads 1.5x as 3.5x) | drops in; owners ran Windows 95, 98 and NT 4.0 |
   | Cyrix MII 233 (PR300) | 210 MHz (3.5x) | A20 and voltage interposers; success high |
-  | AMD K6-2 366 | 330 MHz (5.5x) | PK-686P125, PL-K6-III, frame cutting, PSU load resistor; success low |
+  | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; owners set 5.5x for 330 MHz; success low |
 
   Each reaches the system disk prompt with no POST error and the CPU cache
-  on. Left out: the new-core K6-2, K6-III, K6-2+ and K6-III+, which give
-  `CACHE ERROR` on a real An with the usual interposers (86Box would boot
-  them clean); the Pentium MMX, which owners never got stable; and the
+  on. Left out: the new-core K6-2 (350 MHz and up, including the K6-2 366,
+  reset ID 058Ch), K6-III, K6-2+ and K6-III+, which give `CACHE ERROR` and
+  run with L1 off on a real An with the usual interposers; 86Box boots them
+  clean, as the An's cache test does not catch them here; the Pentium MMX, which owners never got stable; and the
   Melco N4's 480 MHz K6-III, whose card doubles the bus.
 * **CPU fallback.** The machine's CPU
   window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too, so
