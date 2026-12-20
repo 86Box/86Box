@@ -486,9 +486,9 @@ DECODE_YUYV422(uint32_t *buf, uint8_t *src)
         int     b;
 
         y1 = src[0];
-        Cr = src[1] - 0x80;
+        Cb = src[1] - 0x80;
         y2 = src[2];
-        Cb = src[3] - 0x80;
+        Cr = src[3] - 0x80;
 
         dR = (359 * Cr) >> 8;
         dG = (88 * Cb + 183 * Cr) >> 8;
@@ -500,7 +500,7 @@ DECODE_YUYV422(uint32_t *buf, uint8_t *src)
         g         = CLAMP(g);
         b         = y1 + dB;
         b         = CLAMP(b);
-        buf[wp++] = r | (g << 8) | (b << 16);
+        buf[wp++] = b | (g << 8) | (r << 16);
 
         r         = y2 + dR;
         r         = CLAMP(r);
@@ -508,7 +508,7 @@ DECODE_YUYV422(uint32_t *buf, uint8_t *src)
         g         = CLAMP(g);
         b         = y2 + dB;
         b         = CLAMP(b);
-        buf[wp++] = r | (g << 8) | (b << 16);
+        buf[wp++] = b | (g << 8) | (r << 16);
     } while (0);
 }
 
@@ -530,9 +530,9 @@ DECODE_YUYV422_16BPP(uint16_t *buf, uint8_t *src)
         int     b;
 
         y1 = src[0];
-        Cr = src[1] - 0x80;
+        Cb = src[1] - 0x80;
         y2 = src[2];
-        Cb = src[3] - 0x80;
+        Cr = src[3] - 0x80;
 
         dR = (359 * Cr) >> 8;
         dG = (88 * Cb + 183 * Cr) >> 8;
@@ -547,7 +547,7 @@ DECODE_YUYV422_16BPP(uint16_t *buf, uint8_t *src)
         b = y1 + dB;
         b = CLAMP(b);
         b >>= 3;
-        buf[wp++] = r | (g << 5) | (b << 11);
+        buf[wp++] = b | (g << 5) | (r << 11);
 
         r = y2 + dR;
         r = CLAMP(r);
@@ -558,7 +558,7 @@ DECODE_YUYV422_16BPP(uint16_t *buf, uint8_t *src)
         b = y2 + dB;
         b = CLAMP(b);
         b >>= 3;
-        buf[wp++] = r | (g << 5) | (b << 11);
+        buf[wp++] = b | (g << 5) | (r << 11);
     } while (0);
 }
 
