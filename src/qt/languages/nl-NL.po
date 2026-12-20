@@ -6734,3 +6734,12 @@ msgstr "Kan de bovenliggende schijfkopie niet lezen."
 msgid "The parent image of this disk image cannot be read."
 msgstr ""
 "De bovenliggende schijfkopie van deze schijfkopie kan niet worden gelezen."
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
+msgstr ""

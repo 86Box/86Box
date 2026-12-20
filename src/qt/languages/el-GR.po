@@ -6793,3 +6793,12 @@ msgstr "Αποτυχία ανάγνωσης της γονικής εικόνας
 msgid "The parent image of this disk image cannot be read."
 msgstr ""
 "Δεν είναι δυνατή η ανάγνωση της γονικής εικόνας αυτής της εικόνας δίσκου."
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
+msgstr ""

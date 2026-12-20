@@ -6597,3 +6597,12 @@ msgstr "无法读取父镜像。"
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "无法读取当前磁盘镜像的父镜像。"
+
+msgid "SB IRQ"
+msgstr "SB IRQ"
+
+msgid "SCSI address"
+msgstr "SCSI 地址"
+
+msgid "SCSI IRQ"
+msgstr "SCSI IRQ"

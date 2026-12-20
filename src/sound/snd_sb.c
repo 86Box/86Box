@@ -9212,7 +9212,7 @@ static const device_config_t sb_16_scsi2_config[] = {
     },
     {
         .name           = "irq",
-        .description    = "IRQ",
+        .description    = "SB IRQ",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 5,
@@ -9242,6 +9242,30 @@ static const device_config_t sb_16_scsi2_config[] = {
             { .description = ""                  }
         },
         .bios           = { { 0 } }
+    },
+    {
+        .name           = "scsi_base",
+        .description    = "SCSI address",
+        .type           = CONFIG_HEX16,
+        .default_int    = 0x340,
+        .selection      = {
+            { .description = "0x140", .value = 0x140 },
+            { .description = "0x340", .value = 0x340 },
+            { .description = "",      .value = 0     }
+        }
+    },
+    {
+        .name           = "scsi_irq",
+        .description    = "SCSI IRQ",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 11,
+        .selection      = {
+            { .description = "IRQ 9",  .value = 9  },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "",       .value = 0  }
+        }
     },
     {
         .name           = "dma16",
@@ -9342,30 +9366,6 @@ static const device_config_t sb_16_scsi2_config[] = {
             { .description = ""                               }
         },
         .bios           = { { 0 } }
-    },
-    {
-        .name           = "scsi_base",
-        .description    = "SCSI address",
-        .type           = CONFIG_HEX16,
-        .default_int    = 0x340,
-        .selection      = {
-            { .description = "0x140", .value = 0x140 },
-            { .description = "0x340", .value = 0x340 },
-            { .description = "",      .value = 0     }
-        }
-    },
-    {
-        .name           = "scsi_irq",
-        .description    = "SCSI IRQ",
-        .type           = CONFIG_SELECTION,
-        .default_int    = 11,
-        .selection      = {
-            { .description = "IRQ 9",  .value = 9  },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "",       .value = 0  }
-        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };

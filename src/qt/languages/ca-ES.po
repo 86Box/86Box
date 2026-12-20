@@ -6532,3 +6532,12 @@ msgstr ""
 
 msgid "The parent image of this disk image cannot be read."
 msgstr ""
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
+msgstr ""
