@@ -15,6 +15,9 @@ sid_init(uint8_t type, double range, int capacitance_pf)
     const double pf = capacitance_pf;
     sid->setAnalogCapacitors({ pf, pf });
     sid->setSamplingParameters(14318180.0 / 16.0, reSIDfp::RESAMPLE, 48000);
+    // The Entertainer shares the SSI-2001 output approximation pending
+    // documentation of its analog stage. Its SID filter caps are separate.
+    sid->setOutputBoard(reSIDfp::OutputBoard::SSI2001);
     sid->setAnalogMode(reSIDfp::AnalogMode::SpiceLite);
     sid->input(0);
 
