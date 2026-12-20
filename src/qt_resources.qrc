@@ -73,6 +73,11 @@
         <file>qt/icons/pcmcia.ico</file>
         <file>qt/icons/other_removable_devices.ico</file>
         <file>qt/icons/parallel_ports.ico</file>
+        <file>qt/icons/pd.ico</file>
+        <file>qt/icons/pd_unmute.ico</file>
+        <file>qt/icons/pd_image.ico</file>
+        <file>qt/icons/pd_folder.ico</file>
+        <file>qt/icons/pd_host.ico</file>
         <file>qt/icons/performance.ico</file>
         <file>qt/icons/ports.ico</file>
         <file>qt/icons/processor.ico</file>

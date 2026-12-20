@@ -491,6 +491,10 @@ MediaMenu::refresh(QMenu *parentMenu)
             img_icon          = QIcon(":/settings/qt/icons/dvdrom_image.ico");
             folder_icon       = QIcon(":/settings/qt/icons/dvdrom_folder.ico");
             host_icon         = QIcon(":/settings/qt/icons/dvdrom_host.ico");
+        } else if (cdrom_is_pd(t)) {
+            img_icon          = QIcon(":/settings/qt/icons/pd_image.ico");
+            folder_icon       = QIcon(":/settings/qt/icons/pd_folder.ico");
+            host_icon         = QIcon(":/settings/qt/icons/pd_host.ico");
         } else if (cdrom_is_cdrw(t)) {
             img_icon          = QIcon(":/settings/qt/icons/cdrw_image.ico");
             folder_icon       = QIcon(":/settings/qt/icons/cdrw_folder.ico");
@@ -507,6 +511,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         QIcon cdr_img_icon    = QIcon(":/settings/qt/icons/cdr_image.ico");
         QIcon cdrw_img_icon   = QIcon(":/settings/qt/icons/cdrw_image.ico");
         QIcon dvdram_img_icon = QIcon(":/settings/qt/icons/dvdram_image.ico");
+        QIcon pd_img_icon     = QIcon(":/settings/qt/icons/pd_image.ico");
         cdromMutePos[i] = menu->children().count();
         menu->addAction(QIcon(":/settings/qt/icons/cdrom_mute.ico"), tr("&Mute"), [this, i]() { cdromMute(i); })->setCheckable(true);
         if (cdrom_is_writable(t) || cdrom_is_dvdram(t) || cdrom_is_pd(t))
@@ -518,7 +523,7 @@ MediaMenu::refresh(QMenu *parentMenu)
         if (cdrom_is_dvd(t) && cdrom_is_dvdram(t))
             menu->addAction(getIconWithIndicator(dvdram_img_icon, pixmap_size, QIcon::Normal, New), tr("New &DVD-RAM image…"), [this, i]() { cdromNewDvdRam(i); })->setCheckable(false);
         if (cdrom_is_pd(t))
-            menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, New), tr("New &PD cartridge image…"), [this, i]() { cdromNewPd(i); })->setCheckable(false);
+            menu->addAction(getIconWithIndicator(pd_img_icon, pixmap_size, QIcon::Normal, New), tr("New &PD cartridge image…"), [this, i]() { cdromNewPd(i); })->setCheckable(false);
         menu->addSeparator();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cdromMount(i, 0, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount &folder…"), [this, i]() { cdromMount(i, 1, nullptr); })->setCheckable(false);
@@ -1269,6 +1274,10 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 img_icon          = QIcon(":/settings/qt/icons/dvdrom_image.ico");
                 folder_icon       = QIcon(":/settings/qt/icons/dvdrom_folder.ico");
                 host_icon         = QIcon(":/settings/qt/icons/dvdrom_host.ico");
+            } else if (cdrom_is_pd(t)) {
+                img_icon          = QIcon(":/settings/qt/icons/pd_image.ico");
+                folder_icon       = QIcon(":/settings/qt/icons/pd_folder.ico");
+                host_icon         = QIcon(":/settings/qt/icons/pd_host.ico");
             } else if (cdrom_is_cdrw(t)) {
                 img_icon          = QIcon(":/settings/qt/icons/cdrw_image.ico");
                 folder_icon       = QIcon(":/settings/qt/icons/cdrw_folder.ico");
@@ -1465,6 +1474,12 @@ MediaMenu::cdromUpdateMenu(int i)
         host_icon         = QIcon(":/settings/qt/icons/dvdrom_host.ico");
         unmute_icon       = QIcon(":/settings/qt/icons/dvdrom_unmute.ico");
         drv_icon          = QIcon(":/settings/qt/icons/dvdrom.ico");
+    } else if (cdrom_is_pd(t)) {
+        img_icon          = QIcon(":/settings/qt/icons/pd_image.ico");
+        folder_icon       = QIcon(":/settings/qt/icons/pd_folder.ico");
+        host_icon         = QIcon(":/settings/qt/icons/pd_host.ico");
+        unmute_icon       = QIcon(":/settings/qt/icons/pd_unmute.ico");
+        drv_icon          = QIcon(":/settings/qt/icons/pd.ico");
     } else if (cdrom_is_cdrw(t)) {
         img_icon          = QIcon(":/settings/qt/icons/cdrw_image.ico");
         folder_icon       = QIcon(":/settings/qt/icons/cdrw_folder.ico");

@@ -143,6 +143,8 @@ SettingsFloppyCDROM::setCDROMBus(QAbstractItemModel *model, const QModelIndex &i
                 icon = dvdram_icon;
             else if (cdrom_is_dvd(type))
                 icon = dvdrom_icon;
+            else if (cdrom_is_pd(type))
+                icon = pd_icon;
             else if (cdrom_is_cdrw(type))
                 icon = cdrw_icon;
             else if (cdrom_is_cdr(type))
@@ -473,6 +475,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     cdrw_icon           = QIcon(":/settings/qt/icons/cdrw.ico");
     dvdrom_icon         = QIcon(":/settings/qt/icons/dvdrom.ico");
     dvdram_icon         = QIcon(":/settings/qt/icons/dvdram.ico");
+    pd_icon             = QIcon(":/settings/qt/icons/pd.ico");
     hd_dvdrom_icon      = QIcon(":/settings/qt/icons/hd_dvdrom.ico");
     bdrom_icon          = QIcon(":/settings/qt/icons/bdrom.ico");
 
