@@ -509,23 +509,27 @@ void codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_dat
 #endif
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
-/*At most this many immediates wait for their store at once; one more stores
+/*At most this many immediates/copies wait for their store at once; one more stores
   the oldest*/
-#    define CODEGEN_LAZY_PENDING_MAX 8
+#    define CODEGEN_LAZY_PENDING_MAX 12
 #    define CODEGEN_LAZY_STORES_MAX  (CODEGEN_HOST_REGS + CODEGEN_HOST_FP_REGS + CODEGEN_LAZY_PENDING_MAX)
 /*Lazy sites a block may have; past them a site writes back as before*/
 #    define CODEGEN_LAZY_SITES_MAX 256
 /*host_reg for an immediate store*/
 #    define CODEGEN_LAZY_IMM 0xff
 
+/*copy_size values in codegen_lazy_store_t:
+  0 = native store (or LAZY_IMM / 32-bit LAZY_COPY)
+  1 = MOVZX 32<-16, 2 = MOVZX 32<-8 low, 3 = MOVZX 32<-8 high (host_reg|4)*/
 typedef struct codegen_lazy_store_t {
     uint32_t imm;
     uint8_t  ireg;
     uint8_t  host_reg;
+    uint8_t  copy_size;
 } codegen_lazy_store_t;
 
 /*The stores a fault at a lazy site makes before it leaves, in order:
-  the pending immediates, then the dirty registers*/
+  the pending immediates/copies, then the dirty registers*/
 typedef struct codegen_lazy_list_t {
     int                  nr;
     codegen_lazy_store_t stores[CODEGEN_LAZY_STORES_MAX];
@@ -538,6 +542,16 @@ extern codegen_lazy_list_t *codegen_lazy_site;
 /*Hold an immediate for a register not in a host register, in place of
   storing it now*/
 void codegen_reg_defer_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data);
+/*Drop any stale host slot holding ir_reg (refcount==0) and defer the immediate*/
+int  codegen_reg_drop_and_defer_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data);
+#    ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+/*Defer a MOV/MOVZX into IREG_flags_res/op1/op2 (refcount==0) when src is in a host GPR.
+  Returns 1 if deferred, 0 if caller should emit normally.*/
+int  codegen_reg_defer_copy(codeblock_t *block, ir_reg_t dest_ir, ir_reg_t src_ir, int is_movzx);
+/*Drop dead flags_* (bit 0=flags_op, 1=flags_res, 2=flags_op1, 3=flags_op2) from
+  lazy_pending and dead host slots without storing them.*/
+void codegen_reg_kill_dead_flags(uint8_t kill_mask);
+#    endif
 /*codegen_reg_flush for a lazy uop: the integer registers that a fault stub
   can store stay dirty, and go on its list with the pending immediates*/
 void codegen_reg_flush_lazy(struct ir_data_t *ir, codeblock_t *block);

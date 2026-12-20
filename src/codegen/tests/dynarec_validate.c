@@ -1358,6 +1358,252 @@ validate_m4_rdtsc_and_timer(void)
     return errs;
 }
 
+/* --------------------------------------------------------------------------
+ * 15. M5 Stress: Barrier-aware dead flags, LAZY_COPY, host EFLAGS fusion,
+ *     inline ROL/ROR rebuilds, cold-exit flag sinking, and #PF flag exactness
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m5_flags_eflags_stress(void)
+{
+    /* Paging enabled with 0x00400000 unmapped and IDT at 0x2000 for #PF */
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0x00400000u, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100c00u, 0);
+
+    /* Data scratch table at 0x201000..0x201fff */
+    for (uint32_t i = 0; i < 64u; i++)
+        harness_mem_w32(0x00201000u + i * 4u, 0x10203040u ^ (i * 0x01010101u));
+    /* Fault log counter at 0x20007c, fault EFLAGS log at 0x200080..0x20008f */
+    harness_mem_w32(0x0020007cu, 0);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    /* Output array at 0x200000 (160 bytes) */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200000u); /* EDI = out base */
+
+    /* ---- Part 1: 8/16/32-bit CMP (reg-reg, reg-imm) + TEST (reg, imm, AH/BH)
+     *              + all 16 SETcc + all 16 Jcc (warmed up in loop) ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xed);         /* XOR EBP, EBP (hash acc) */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0u);          /* ESI = iter 0..15 */
+    uint32_t p1_top = xb_here(&b);
+    /* Generate varied signed/unsigned/high-byte operands in EAX, EBX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);         /* MOV EAX, ESI */
+    xb_u8(&b, 0x69); xb_u8(&b, 0xc0); xb_u32(&b, 0x13579bdfu); /* IMUL EAX, EAX, const */
+    xb_u8(&b, 0x05); xb_u32(&b, 0x7fffff80u); /* ADD EAX, 0x7fffff80 */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf3);         /* MOV EBX, ESI */
+    xb_u8(&b, 0x69); xb_u8(&b, 0xdb); xb_u32(&b, 0x2468ace1u);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xc3); xb_u32(&b, 0x7fffff85u);
+
+    /* 32-bit CMP reg-reg + all 16 SETcc */
+    for (int cc = 0; cc < 16; cc++) {
+        xb_u8(&b, 0x39); xb_u8(&b, 0xd8);                     /* CMP EAX, EBX */
+        xb_u8(&b, 0x0f); xb_u8(&b, (uint8_t) (0x90 + cc)); xb_u8(&b, 0xc1); /* SETcc CL */
+        xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0xd1);    /* MOVZX EDX, CL */
+        xb_u8(&b, 0xc1); xb_u8(&b, 0xe5); xb_u8(&b, 1);       /* SHL EBP, 1 */
+        xb_u8(&b, 0x09); xb_u8(&b, 0xd5);                     /* OR EBP, EDX */
+    }
+    /* 32-bit CMP reg-imm + Jcc (L, LE, B, BE, E, NE, O, S) */
+    const uint8_t jccs[8] = { 0x7c, 0x7e, 0x72, 0x76, 0x74, 0x75, 0x70, 0x78 };
+    for (int i = 0; i < 8; i++) {
+        xb_u8(&b, 0x3d); xb_u32(&b, 0x80000000u); /* CMP EAX, 0x80000000 */
+        xb_u8(&b, jccs[i]); xb_u8(&b, 0x03);      /* Jcc +3 (skip ADD EBP, 1) */
+        xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 1); /* ADD EBP, 1 */
+        xb_u8(&b, 0xc1); xb_u8(&b, 0xc5); xb_u8(&b, 1); /* ROL EBP, 1 */
+    }
+    /* 8-bit high-byte TEST AH, imm8 & CMP AH, BH + Jcc/SETcc */
+    xb_u8(&b, 0xf6); xb_u8(&b, 0xc4); xb_u8(&b, 0x81); /* TEST AH, 0x81 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x94); xb_u8(&b, 0xc1); /* SETZ CL */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0xd1);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd5);                  /* XOR EBP, EDX */
+    xb_u8(&b, 0xf6); xb_u8(&b, 0xc4); xb_u8(&b, 0x80); /* TEST AH, 0x80 */
+    xb_u8(&b, 0x78); xb_u8(&b, 0x03);                  /* JS +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 7);
+    xb_u8(&b, 0x38); xb_u8(&b, 0xfc);                  /* CMP AH, BH */
+    xb_u8(&b, 0x7c); xb_u8(&b, 0x03);                  /* JL +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 13);
+    /* 16-bit CMP AX, imm16 & TEST AX, BX + Jcc */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x3d); xb_u16(&b, 0x8000u); /* CMP AX, 0x8000 */
+    xb_u8(&b, 0x7f); xb_u8(&b, 0x03);                      /* JG +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 19);
+    xb_u8(&b, 0x66); xb_u8(&b, 0x85); xb_u8(&b, 0xd8);     /* TEST AX, BX */
+    xb_u8(&b, 0x79); xb_u8(&b, 0x03);                      /* JNS +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 23);
+
+    xb_u8(&b, 0x46); /* INC ESI */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xfe); xb_u8(&b, 16); /* CMP ESI, 16 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x82);
+    uint32_t j_p1 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, j_p1, p1_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x2f); /* [0x200000] = EBP */
+
+    /* ---- Part 2: INC/DEC CF preservation with JB/JNB/JBE/JNBE ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd2); /* EDX = 0 */
+    xb_u8(&b, 0xf9);                  /* STC (CF=1) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0xffffffffu);
+    xb_u8(&b, 0x40);                  /* INC EAX -> 0 (ZF=1), CF MUST STAY 1 */
+    xb_u8(&b, 0x73); xb_u8(&b, 0x03); /* JNB +3 (not taken!) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xca); xb_u8(&b, 0x01); /* OR EDX, 1 */
+    xb_u8(&b, 0xf8);                  /* CLC (CF=0) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00000001u);
+    xb_u8(&b, 0x48);                  /* DEC EAX -> 0 (ZF=1), CF MUST STAY 0 */
+    xb_u8(&b, 0x72); xb_u8(&b, 0x03); /* JB +3 (not taken!) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xca); xb_u8(&b, 0x02); /* OR EDX, 2 */
+    xb_u8(&b, 0xf9);                  /* STC (CF=1) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 5u);
+    xb_u8(&b, 0x48);                  /* DEC EAX -> 4 (ZF=0, CF=1) */
+    xb_u8(&b, 0x77); xb_u8(&b, 0x03); /* JNBE +3 (not taken since CF=1!) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xca); xb_u8(&b, 0x04); /* OR EDX, 4 */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x04); /* [0x200004] = EDX */
+
+    /* ---- Part 3: Variable shift CL==0 preserves flags, CL!=0 updates ---- */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x7fffffffu);
+    xb_u8(&b, 0x05); xb_u32(&b, 1u);  /* OF=1, SF=1, AF=1, PF=1, ZF=0, CF=0 */
+    xb_u8(&b, 0xb1); xb_u8(&b, 0);    /* MOV CL, 0 */
+    xb_u8(&b, 0xd3); xb_u8(&b, 0xe8); /* SHR EAX, CL -> MUST NOT CHANGE FLAGS */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x58); /* PUSHFD; POP EAX */
+    xb_u8(&b, 0x25); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x08); /* [0x200008] = flags after CL=0 */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x80000003u);
+    xb_u8(&b, 0xb1); xb_u8(&b, 1);    /* MOV CL, 1 */
+    xb_u8(&b, 0xd3); xb_u8(&b, 0xe8); /* SHR EAX, CL -> CF=1, OF=1, SF=0 */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x58);
+    xb_u8(&b, 0x25); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x0c); /* [0x20000c] = flags after CL=1 */
+
+    /* ---- Part 4: Inline ROL/ROR rebuild_zpna & rebuild_c (8/16/32-bit) ---- */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x12345678u);
+    xb_u8(&b, 0x05); xb_u32(&b, 0x70000009u); /* ADD32 */
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xc0); xb_u8(&b, 3); /* ROL EAX, 3 (inline zpna) */
+    xb_u8(&b, 0x48);                  /* DEC EAX (inline rebuild_c from ROL32!) */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a); /* PUSHFD; POP EDX */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x10); /* [0x200010] */
+    xb_u8(&b, 0x2d); xb_u32(&b, 0x000000ffu); /* SUB32 */
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xc8); xb_u8(&b, 5); /* ROR EAX, 5 (inline zpna) */
+    xb_u8(&b, 0x40);                  /* INC EAX (inline rebuild_c from ROR32!) */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x14); /* [0x200014] */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00000081u);
+    xb_u8(&b, 0x04); xb_u8(&b, 0x05); /* ADD AL, 5 */
+    xb_u8(&b, 0xc0); xb_u8(&b, 0xc8); xb_u8(&b, 1); /* ROR AL, 1 */
+    xb_u8(&b, 0xfe); xb_u8(&b, 0xc0); /* INC AL (inline rebuild_c from ROR8!) */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x18); /* [0x200018] */
+
+    /* ---- Part 5: Cold-exit flag sinking (CMP + JA, TEST + JNZ) ---- */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x80000010u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x7ffffff5u);
+    xb_u8(&b, 0x39); xb_u8(&b, 0xcb); /* CMP EBX, ECX -> JA taken! (OF=1, AF=1, SF=0, CF=0) */
+    xb_u8(&b, 0x77);
+    uint32_t j_cold1 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    /* Fallthrough overwrites all flags (triggers cold_kill_after + cold_sink_uop!) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);
+    xb_u8(&b, 0xeb);
+    uint32_t j_cold1_end = xb_here(&b);
+    xb_u8(&b, 0x00);
+    uint32_t lbl_cold1 = xb_here(&b);
+    xb_patch_rel8(&b, j_cold1, lbl_cold1);
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x58); /* PUSHFD; POP EAX */
+    xb_u8(&b, 0x25); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x1c); /* [0x20001c] = sunk CMP flags */
+    uint32_t lbl_cold1_end = xb_here(&b);
+    xb_patch_rel8(&b, j_cold1_end, lbl_cold1_end);
+
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x00000083u);
+    xb_u8(&b, 0xf6); xb_u8(&b, 0xc1); xb_u8(&b, 0x81); /* TEST CL, 0x81 -> res=0x81 (SF=1, PF=1, ZF=0) */
+    xb_u8(&b, 0x75);
+    uint32_t j_cold2 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);
+    xb_u8(&b, 0xeb);
+    uint32_t j_cold2_end = xb_here(&b);
+    xb_u8(&b, 0x00);
+    uint32_t lbl_cold2 = xb_here(&b);
+    xb_patch_rel8(&b, j_cold2, lbl_cold2);
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x58);
+    xb_u8(&b, 0x25); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x20); /* [0x200020] = sunk TEST flags */
+    uint32_t lbl_cold2_end = xb_here(&b);
+    xb_patch_rel8(&b, j_cold2_end, lbl_cold2_end);
+
+    /* ---- Part 6: Unrolled loop mid-exit flag preservation ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0); /* EAX = 0 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 25u); /* ECX = 25 (exits mid-unroll!) */
+    uint32_t u_top = xb_here(&b);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xc8); /* ADD EAX, ECX */
+    xb_u8(&b, 0x49);                  /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_utop = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_utop, u_top);
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x5a); /* PUSHFD; POP EDX */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x24); /* [0x200024] = sum */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x28); /* [0x200028] = flags after DEC->0 */
+
+    /* ---- Part 7: Overwrite-on-load LAZY_COPY hazard (live & dead) ---- */
+    xb_u8(&b, 0xba); xb_u32(&b, 0x00000007u);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x0000003fu); /* AND EDX, 0x3f -> res=7 (PF=0, ZF=0) */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x14); xb_u8(&b, 0x95); xb_u32(&b, 0x00201000u); /* MOV EDX, [table + EDX*4] */
+    xb_u8(&b, 0x9c); xb_u8(&b, 0x58); /* PUSHFD; POP EAX (flags MUST still be from AND EDX, 0x3f!) */
+    xb_u8(&b, 0x25); xb_u32(&b, 0x000008d5u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x2c); /* [0x20002c] = loaded EDX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x30); /* [0x200030] = preserved flags */
+
+    /* ---- Part 8: 4 Protected-Mode #PF faults right after ALU ops whose
+     *              flags are immediately overwritten after the faulting op! ---- */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00400000u); /* EBX = unmapped page */
+    /* Fault 1: AND EDX, 0x3ff -> MOV EDX, [EBX] (#PF, overwrites EDX!) -> XOR EAX, EAX */
+    xb_u8(&b, 0xba); xb_u32(&b, 0x00000083u);
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe2); xb_u32(&b, 0x000003ffu); /* SF=0, ZF=0, PF=0, CF=0, OF=0 */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x13);                          /* MOV EDX, [EBX] (2B) -> #PF #0! */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);                          /* XOR EAX, EAX (kills flags!) */
+
+    /* Fault 2: ADD EAX, ECX (OF=1, SF=1, AF=1, PF=1) -> MOV ESI, [EBX] (#PF) -> XOR EAX, EAX */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x7fffffffu);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x00000001u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xc8);                          /* ADD EAX, ECX */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x33);                          /* MOV ESI, [EBX] (2B) -> #PF #1! */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);                          /* XOR EAX, EAX (kills flags!) */
+
+    /* Fault 3: SUB EAX, ECX (CF=1, SF=1, AF=1, PF=0) -> MOV [EBX], EAX (#PF store!) -> OR EAX, 1 */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00000005u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x00000007u);
+    xb_u8(&b, 0x29); xb_u8(&b, 0xc8);                          /* SUB EAX, ECX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x03);                          /* MOV [EBX], EAX (2B) -> #PF #2! */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc8); xb_u8(&b, 0x01);         /* OR EAX, 1 (kills flags!) */
+
+    /* Fault 4: SHR EAX, 1 (CF=1, PF=1, OF=1) -> MOV AL, [EBX] (partial 8-bit load #PF!) -> AND EAX, 0 */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x80000007u);
+    xb_u8(&b, 0xd1); xb_u8(&b, 0xe8);                          /* SHR EAX, 1 */
+    xb_u8(&b, 0x8a); xb_u8(&b, 0x03);                          /* MOV AL, [EBX] (2B) -> #PF #3! */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe0); xb_u8(&b, 0x00);         /* AND EAX, 0 (kills flags!) */
+
+    xb_exit(&b, 0);
+
+    /* #PF handler at 0x100c00: record pushed EFLAGS & 0x8d5, skip 2B faulting insn, IRETD */
+    x86_buf_t pf;
+    xb_init(&pf, harness_ram_ptr(0x00100c00u), 0x00100c00u, 256);
+    xb_u8(&pf, 0x50); /* PUSH EAX */
+    xb_u8(&pf, 0x52); /* PUSH EDX */
+    /* Stack: [ESP+0]=EDX, [ESP+4]=EAX, [ESP+8]=err, [ESP+12]=EIP, [ESP+16]=CS, [ESP+20]=EFLAGS */
+    xb_u8(&pf, 0x8b); xb_u8(&pf, 0x44); xb_u8(&pf, 0x24); xb_u8(&pf, 0x14); /* MOV EAX, [ESP+20] (EFLAGS) */
+    xb_u8(&pf, 0x25); xb_u32(&pf, 0x000008d5u);
+    xb_u8(&pf, 0x8b); xb_u8(&pf, 0x15); xb_u32(&pf, 0x0020007cu); /* MOV EDX, [count] */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x04); xb_u8(&pf, 0x95); xb_u32(&pf, 0x00200080u); /* [0x200080 + EDX*4] = EFLAGS */
+    xb_u8(&pf, 0x42); /* INC EDX */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x15); xb_u32(&pf, 0x0020007cu); /* [count] = EDX */
+    xb_u8(&pf, 0x83); xb_u8(&pf, 0x44); xb_u8(&pf, 0x24); xb_u8(&pf, 0x0c); xb_u8(&pf, 0x02); /* ADD [ESP+12], 2 */
+    xb_u8(&pf, 0x5a); /* POP EDX */
+    xb_u8(&pf, 0x58); /* POP EAX */
+    xb_u8(&pf, 0x83); xb_u8(&pf, 0xc4); xb_u8(&pf, 0x04); /* ADD ESP, 4 (pop err) */
+    xb_u8(&pf, 0xcf); /* IRETD */
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -1373,6 +1619,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m2_gpr_stress",    "pentium_p55c", setup_pm32_m2_gpr_stress,    0x00200100u, 96,  1, 0, 5000000 },
     { "pm32_m3_xmm_fpu_stress","k6_2",         setup_pm32_m3_xmm_fpu_stress,0x00200200u, 164, 1, 0, 5000000 },
     { "pm32_m4_direct_link",   "pentium_p55c", setup_pm32_m4_direct_link_stress, 0x00200040u, 44, 1, 0, 5000000 },
+    { "pm32_m5_flags_eflags",  "pentium_p55c", setup_pm32_m5_flags_eflags_stress, 0x00200000u, 144, 0, 0, 5000000 },
 };
 
 static int
@@ -1540,6 +1787,15 @@ dynarec_run_validation_suite(void)
                 errs += compare_snapshots(tc, &snap_interp, interp_mem, &snap_nofma, nofma_mem);
                 if (errs == 0)
                     printf("  PASS [pm32_m3_nofma_fallback] non-FMA3 Dekker FDIV fallback bit-exact\n");
+            }
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m5_flags_eflags") == 0) {
+            uint32_t pf_cnt;
+            memcpy(&pf_cnt, dyn_mem + 0x7c, 4);
+            if (pf_cnt != 4u) {
+                fprintf(stderr, "  FAIL [%s]: expected 4 #PF faults, got %u\n", tc->name, pf_cnt);
+                errs++;
             }
         }
 

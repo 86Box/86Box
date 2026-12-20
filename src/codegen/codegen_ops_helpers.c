@@ -802,25 +802,30 @@ flags_op_set_from(ir_data_t *ir, int start, int incdec_too)
     return 0;
 }
 
-/*flags_rebuild(), or flags_rebuild_c() if carry_only, as uops when the flags
-  op is known here and is one whose flags depend only on flags_res,
-  flags_op1, flags_op2 and the carry; returns 0, emitting nothing, otherwise.
-  Each flag is the expression CF_SET() .. VF_SET() in x86_flags.h use for
-  that op, on the same values, ORed into flags in place; a shift's count is
-  the constant its handler wrote to flags_op2. Uses temp1 and temp3 only:
-  callers hold operands in temp0 and shift counts in temp2.*/
+/*flags_rebuild() (mode 0), flags_rebuild_c() (mode 1), or
+  flags_rebuild_zpna() (mode 2), as uops when the flags op is known here and
+  is one whose flags depend only on flags_res, flags_op1, flags_op2 and the
+  carry; returns 0, emitting nothing, otherwise. Each flag is the expression
+  CF_SET() .. VF_SET() in x86_flags.h use for that op, on the same values,
+  ORed into flags in place; a shift's count is the constant its handler wrote
+  to flags_op2. Uses temp1 and temp3 only: callers hold operands in temp0 and
+  shift counts in temp2.*/
 int
-codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
+codegen_flags_rebuild_known(ir_data_t *ir, int mode)
 {
 #if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
-    int      start = ir->wr_pos;
-    int      op    = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
+    int      start      = ir->wr_pos;
+    int      op         = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
+    int      carry_only = (mode == 1);
+    int      zpna_only  = (mode == 2);
     int      is_add;
     int      is_sub;
     int      is_incdec;
     int      is_shl;
     int      is_shr;
     int      is_sar;
+    int      is_rol;
+    int      is_ror;
     int      width;
     int      cf_bit = -1;
     uint32_t count  = 0;
@@ -860,6 +865,27 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
             msb   = 0x80000000;
             width = 32;
             break;
+        case FLAGS_ROL8:
+        case FLAGS_ROR8:
+            if (!carry_only)
+                return 0;
+            msb   = 0x80;
+            width = 8;
+            break;
+        case FLAGS_ROL16:
+        case FLAGS_ROR16:
+            if (!carry_only)
+                return 0;
+            msb   = 0x8000;
+            width = 16;
+            break;
+        case FLAGS_ROL32:
+        case FLAGS_ROR32:
+            if (!carry_only)
+                return 0;
+            msb   = 0x80000000;
+            width = 32;
+            break;
         default:
             return 0;
     }
@@ -869,6 +895,8 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     is_shl    = (op == FLAGS_SHL8) || (op == FLAGS_SHL16) || (op == FLAGS_SHL32);
     is_shr    = (op == FLAGS_SHR8) || (op == FLAGS_SHR16) || (op == FLAGS_SHR32);
     is_sar    = (op == FLAGS_SAR8) || (op == FLAGS_SAR16) || (op == FLAGS_SAR32);
+    is_rol    = (op == FLAGS_ROL8) || (op == FLAGS_ROL16) || (op == FLAGS_ROL32);
+    is_ror    = (op == FLAGS_ROR8) || (op == FLAGS_ROR16) || (op == FLAGS_ROR32);
 
     /*flags_rebuild_c() leaves CF as it is after INC and DEC*/
     if (is_incdec && carry_only) {
@@ -883,7 +911,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         (reg_last_version[IREG_GET_REG(IREG_flags)] + 8 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_flags_op)] + 1 > REG_VERSION_MAX))
         return 0;
 
-    if (is_shl || is_shr || is_sar) {
+    if (!zpna_only && (is_shl || is_shr || is_sar)) {
         count = flags_known_count(ir, op);
         if (!count)
             return 0;
@@ -893,30 +921,39 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     if (!flags_known_record(ir, 0))
         return 0;
 
-    /*CF into temp1; INC and DEC keep the one in flags*/
-    if (op == FLAGS_ADD8 || op == FLAGS_ADD16) {
-        uop_ADD(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
-        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, (op == FLAGS_ADD8) ? 0x100 : 0x10000);
-        uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, (op == FLAGS_ADD8) ? 8 : 16);
-    } else if (op == FLAGS_ADD32)
-        uop_CMP_SET(ir, IREG_temp1, IREG_flags_res, IREG_flags_op1, UOP_CC_B);
-    else if (is_sub && !is_incdec)
-        uop_CMP_SET(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, UOP_CC_B);
-    else if (is_shl || is_shr || is_sar) {
-        /*The bit of op1 shifted out last. SHL: bit width-count of
-          op1 << (count - 1), none past the width. SAR: the sign
-          extension of op1 stands for every bit above width-1*/
-        if (is_shl)
-            cf_bit = (count <= (uint32_t) width) ? (width - (int) count) : -1;
-        else if (is_shr)
-            cf_bit = (int) count - 1;
-        else
-            cf_bit = ((int) count - 1 < width - 1) ? ((int) count - 1) : (width - 1);
-        if (cf_bit > 0) {
-            uop_SHR_IMM(ir, IREG_temp1, IREG_flags_op1, cf_bit);
+    /*CF into temp1; INC and DEC keep the one in flags; zpna_only skips CF*/
+    if (!zpna_only) {
+        if (op == FLAGS_ADD8 || op == FLAGS_ADD16) {
+            uop_ADD(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
+            uop_AND_IMM(ir, IREG_temp1, IREG_temp1, (op == FLAGS_ADD8) ? 0x100 : 0x10000);
+            uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, (op == FLAGS_ADD8) ? 8 : 16);
+        } else if (op == FLAGS_ADD32)
+            uop_CMP_SET(ir, IREG_temp1, IREG_flags_res, IREG_flags_op1, UOP_CC_B);
+        else if (is_sub && !is_incdec)
+            uop_CMP_SET(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, UOP_CC_B);
+        else if (is_rol) {
+            cf_bit = 0;
+            uop_AND_IMM(ir, IREG_temp1, IREG_flags_res, 1);
+        } else if (is_ror) {
+            cf_bit = width - 1;
+            uop_SHR_IMM(ir, IREG_temp1, IREG_flags_res, cf_bit);
             uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 1);
-        } else if (cf_bit == 0)
-            uop_AND_IMM(ir, IREG_temp1, IREG_flags_op1, 1);
+        } else if (is_shl || is_shr || is_sar) {
+            /*The bit of op1 shifted out last. SHL: bit width-count of
+              op1 << (count - 1), none past the width. SAR: the sign
+              extension of op1 stands for every bit above width-1*/
+            if (is_shl)
+                cf_bit = (count <= (uint32_t) width) ? (width - (int) count) : -1;
+            else if (is_shr)
+                cf_bit = (int) count - 1;
+            else
+                cf_bit = ((int) count - 1 < width - 1) ? ((int) count - 1) : (width - 1);
+            if (cf_bit > 0) {
+                uop_SHR_IMM(ir, IREG_temp1, IREG_flags_op1, cf_bit);
+                uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 1);
+            } else if (cf_bit == 0)
+                uop_AND_IMM(ir, IREG_temp1, IREG_flags_op1, 1);
+        }
     }
 
     if (carry_only) {
@@ -927,7 +964,9 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         return 1;
     }
 
-    if (is_incdec)
+    if (zpna_only)
+        uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~0xd4);
+    else if (is_incdec)
         uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~(0x8d5 & ~C_FLAG));
     else {
         uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~0x8d5);
@@ -938,27 +977,34 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     /*VF of a shift, from msb to bit 11, before PF uses temp3. SHL:
       ((op1 << count) ^ (op1 << (count - 1))) & msb, 0 past the width.
       SHR: msb of op1 when count is 1. SAR: 0*/
-    if (is_shl && (count <= (uint32_t) width)) {
-        int src = IREG_flags_op1;
+    if (!zpna_only) {
+        if (is_shl && (count <= (uint32_t) width)) {
+            int src = IREG_flags_op1;
 
-        if (count > 1) {
-            uop_SHL_IMM(ir, IREG_temp3, IREG_flags_op1, count - 1);
-            src = IREG_temp3;
+            if (count > 1) {
+                uop_SHL_IMM(ir, IREG_temp3, IREG_flags_op1, count - 1);
+                src = IREG_temp3;
+            }
+            uop_SHL_IMM(ir, IREG_temp1, src, 1);
+            uop_XOR(ir, IREG_temp1, IREG_temp1, src);
+            uop_AND_IMM(ir, IREG_temp1, IREG_temp1, msb);
+        } else if (is_shr && (count == 1))
+            uop_AND_IMM(ir, IREG_temp1, IREG_flags_op1, msb);
+        if ((is_shl && (count <= (uint32_t) width)) || (is_shr && (count == 1))) {
+            if (msb == 0x80)
+                uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 4);
+            else
+                uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, (msb == 0x8000) ? 4 : 20);
+            uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
         }
-        uop_SHL_IMM(ir, IREG_temp1, src, 1);
-        uop_XOR(ir, IREG_temp1, IREG_temp1, src);
-        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, msb);
-    } else if (is_shr && (count == 1))
-        uop_AND_IMM(ir, IREG_temp1, IREG_flags_op1, msb);
-    if ((is_shl && (count <= (uint32_t) width)) || (is_shr && (count == 1))) {
-        if (msb == 0x80)
-            uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 4);
-        else
-            uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, (msb == 0x8000) ? 4 : 20);
-        uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
     }
 
     /*PF: even parity of the low byte of flags_res, as znptable8[]*/
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+    uop_TEST_SET(ir, IREG_temp1, IREG_flags_res_B, UOP_CC_P);
+    uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 2);
+    uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
+#else
     uop_SHR_IMM(ir, IREG_temp1, IREG_flags_res, 4);
     uop_XOR(ir, IREG_temp1, IREG_temp1, IREG_flags_res);
     uop_SHR_IMM(ir, IREG_temp3, IREG_temp1, 2);
@@ -969,6 +1015,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     uop_XOR_IMM(ir, IREG_temp1, IREG_temp1, 1);
     uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 2);
     uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
+#endif
 
     /*AF: ((op1 & 0xf) +/- (op2 & 0xf)) & 0x10*/
     if (is_add || is_sub) {
@@ -995,7 +1042,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
 
     /*VF, moved from msb to bit 11. Add: !((op1 ^ op2) & msb) &&
       ((op1 ^ res) & msb). Sub: (op1 ^ op2) & (op1 ^ res) & msb.*/
-    if (is_add || is_sub) {
+    if (!zpna_only && (is_add || is_sub)) {
         uop_XOR(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
         if (is_add)
             uop_XOR_IMM(ir, IREG_temp1, IREG_temp1, msb);
@@ -1010,7 +1057,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     }
 
     uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
-    flags_inline_record(start, ir->wr_pos, is_incdec ? (0x8d5 & ~C_FLAG) : 0x8d5);
+    flags_inline_record(start, ir->wr_pos, zpna_only ? 0xd4 : (is_incdec ? (0x8d5 & ~C_FLAG) : 0x8d5));
     return 1;
 #else
     /*Other backends lack UOP_CMP_SET and UOP_TEST_SET*/

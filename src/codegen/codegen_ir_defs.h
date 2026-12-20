@@ -443,7 +443,24 @@
   UOP_FCOM_SIGNED_ZERO*/
 #define UOP_FCOM_CHKCOP (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xd4)
 
-#define UOP_MAX     0xd7
+/*Fused host-EFLAGS uops (CODEGEN_BACKEND_HAS_HOST_EFLAGS).
+  Condition code is stored in uop->cc (uop_cc_t).*/
+#define UOP_CMP_IMM_JCC_DEST  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xd7 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
+#define UOP_TEST_REG_JCC_DEST (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xd8 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
+#define UOP_TEST_IMM_JCC_DEST (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xd9 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
+#define UOP_ADD_JCC_DEST      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xda | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SUB_JCC_DEST      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xdb | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_AND_JCC_DEST      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xdc | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_OR_JCC_DEST       (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xdd | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_XOR_JCC_DEST      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xde | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_ADD_IMM_JCC_DEST  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xdf | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SUB_IMM_JCC_DEST  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe0 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_AND_IMM_JCC_DEST  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe1 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_CMP_IMM_SET       (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe2)
+#define UOP_TEST_REG_SET      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe3)
+#define UOP_TEST_IMM_SET      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe4)
+
+#define UOP_MAX     0xe5
 
 #define UOP_INVALID 0xff
 
@@ -462,6 +479,8 @@ typedef enum uop_cc_t {
     UOP_CC_NBE = 0x7,
     UOP_CC_S   = 0x8,
     UOP_CC_NS  = 0x9,
+    UOP_CC_P   = 0xa,
+    UOP_CC_NP  = 0xb,
     UOP_CC_L   = 0xc,
     UOP_CC_NL  = 0xd,
     UOP_CC_LE  = 0xe,
@@ -486,6 +505,7 @@ typedef struct uop_t {
     ir_host_reg_t dest_reg_a_real;
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
+    uint8_t       cc;
     int           jump_dest_uop;
     int           jump_list_next;
     void         *jump_dest;
@@ -578,6 +598,7 @@ uop_alloc(ir_data_t *ir, uint32_t uop_type)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
     uop->is_a16     = 0;
+    uop->cc         = 0;
     if (uop_type_can_fault(uop_type)) {
         uop->imm_data2 = codegen_exit_cycles(EXIT_FAULT_HELD);
         codegen_record_exit(ir->wr_pos - 1, EXIT_FAULT_HELD);
@@ -613,6 +634,7 @@ uop_alloc_unroll(ir_data_t *ir, uint32_t uop_type)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
     uop->is_a16     = 0;
+    uop->cc         = 0;
 
     uop->dest_reg_a = invalid_ir_reg;
     uop->src_reg_a  = invalid_ir_reg;

@@ -64,6 +64,10 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
    back before those branches (CMP_IMM_JZ_DEST, FCMP_JWITHIN_DEST), and makes
    the no-wait FERR# call unconditionally. */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
+/* Native host EFLAGS fusion uops (CMP/TEST/ALU + Jcc/SETcc) and parity
+   flag UOP_CC_P/NP support. */
+#define CODEGEN_BACKEND_HAS_HOST_EFLAGS
+void codegen_direct_write_32_zext(codeblock_t *block, void *p, int host_reg, int copy_size);
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop

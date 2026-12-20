@@ -234,6 +234,11 @@ host_x86_CALL(codeblock_t *block, void *p)
 }
 
 void
+host_x86_CMP8_REG_IMM(codeblock_t *block, int dst_reg, uint8_t imm_data)
+{
+    emit_alu8_imm(block, 0x3c, RM_OP_CMP, dst_reg, imm_data); /*CMP dst_reg, imm_data*/
+}
+void
 host_x86_CMP16_REG_IMM(codeblock_t *block, int dst_reg, uint16_t imm_data)
 {
     emit_alu16_imm(block, 0x3d, RM_OP_CMP, dst_reg, imm_data); /*CMP dst_reg, imm_data*/
@@ -447,6 +452,14 @@ host_x86_JZ_long(codeblock_t *block)
 {
     codegen_alloc_bytes(block, 6);
     codegen_addbyte2(block, 0x0f, 0x84); /*JZ*/
+    codegen_addlong(block, 0);
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+uint32_t *
+host_x86_Jcc_long(codeblock_t *block, int cc)
+{
+    codegen_alloc_bytes(block, 6);
+    codegen_addbyte2(block, 0x0f, 0x80 | (cc & 0xf)); /*Jcc rel32*/
     codegen_addlong(block, 0);
     return (uint32_t *) &block_write_data[block_pos - 4];
 }
@@ -1396,6 +1409,15 @@ host_x86_TEST32_REG_IMM(codeblock_t *block, int dst_reg, uint32_t imm_data)
     } else
         emit_ext(block, 0, 0, 0, 1, 0xf7, 0, dst_reg, 4, imm_data); /*TEST dst_reg, imm_data*/
 }
+void
+host_x86_TEST16_REG_IMM(codeblock_t *block, int dst_reg, uint16_t imm_data)
+{
+    if (dst_reg == REG_EAX) {
+        emit_head(block, 0x66, 0, 1, 0xa9, 2); /*TEST AX, imm_data*/
+        codegen_addword(block, imm_data);
+    } else
+        emit_ext(block, 0x66, 0, 0, 1, 0xf7, 0, dst_reg, 2, imm_data); /*TEST dst_reg, imm_data*/
+}
 /*TEST on the low byte of any register: SPL-DIL need a REX prefix, without
   one 4-7 would be AH-BH*/
 void
@@ -1408,6 +1430,16 @@ host_x86_TEST8_REG_IMM(codeblock_t *block, int dst_reg, uint8_t imm_data)
     emit_head(block, 0, rex, 1, 0xf6, 2);
     codegen_addbyte(block, 0xc0 | (dst_reg & 7)); /*TEST dst_reg, imm_data*/
     codegen_addbyte(block, imm_data);
+}
+/*TEST on a guest byte register (AL-BL, AH-BH as 4-7, R8B-R15B as 8-15)*/
+void
+host_x86_TEST8_B_IMM(codeblock_t *block, int dst_reg, uint8_t imm_data)
+{
+    if (dst_reg == REG_EAX) {
+        emit_head(block, 0, 0, 1, 0xa8, 1); /*TEST AL, imm_data*/
+        codegen_addbyte(block, imm_data);
+    } else
+        emit_ext(block, 0, 0, 1, 1, 0xf6, 0, dst_reg, 1, imm_data); /*TEST dst_reg, imm_data*/
 }
 
 void

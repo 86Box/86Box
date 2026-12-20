@@ -39,6 +39,8 @@ emit_flags_rebuild_zpna(ir_data_t *ir)
                 break;
         }
     }
+    if (codegen_flags_rebuild_known(ir, 2))
+        return;
     /*For the op this pass runs after, known or not*/
     call_flags_rebuild(ir, jit_flags_rebuild_zpna_op[cpu_state.flags_op]);
 }
