@@ -1912,6 +1912,17 @@ static int v90_select_info1a_baud(const v34_state_t *s)
     static const int preference[] = {
         V34_BAUD_RATE_3200, V34_BAUD_RATE_3000, V34_BAUD_RATE_3429
     };
+    /* Test hook: ME_V90_ANALOGUE_FORCE_3000=1 selects the optional 3000 baud
+       upstream (Table 10 bits 34:36 = 3) whenever INFO1d's 3000 row is
+       usable, as some analogue modems do, so the digital side's 3000 path
+       can be exercised against our own analogue role. */
+    const char *force_3000 = getenv("ME_V90_ANALOGUE_FORCE_3000");
+
+    if (force_3000  &&  force_3000[0] == '1'
+        &&  s->rx.info1c_received
+        &&  s->rx.info1c.rate_data[V34_BAUD_RATE_3000].max_bit_rate > 0)
+        return V34_BAUD_RATE_3000;
+    /*endif*/
 
     /* With the optional 3429 upstream enabled here, take it when INFO0d
        bit 40 says the digital modem can receive it and INFO1d's row is

@@ -2101,6 +2101,16 @@ static bool           g_v34_fallback_to_v22bis_pending = false;
  * after that, V.22bis as before. */
 static bool           g_training_fail_retrain_pending = false;
 static unsigned       g_training_fail_retrains = 0;
+/* This call has carried V.34 or V.90 data (set at data entry, cleared only at
+ * SIP media connect).  After that the peer is a V.34 modem mid-call, and the
+ * only ways on are retrain (V.34 11.5, V.90 9.5) or cleardown: V.22bis is
+ * chosen in Phase 1 (V.8), not reached from a failed retrain.  Live on the
+ * RasFinder (2026-12-20, five calls) the post-data fallback trained V.22bis on
+ * the peer's own V.34 retrain signals 1.6 s later, reported CONNECT 1200 and
+ * passed noise to the DTE. */
+static bool           g_call_had_v34_data = false;
+/* Set inside v34_rx(); the clear-down runs once me_rx_audio() has it back. */
+static bool           g_retrains_spent_hangup_pending = false;
 
 static unsigned me_v34_training_fail_retrains(void)
 {
@@ -13795,6 +13805,7 @@ static void v34_put_bit_cb(void *user_data, int bit)
                                                     g_calling_party);
                         }
                         g_state = ME_DATA;
+                        g_call_had_v34_data = true;
                         g_phase_start_ms = 0;
                         g_v34_data_entry_ms = trace_now_ms();
                         g_v34_data_entry_samples = g_rx_audio_samples;
@@ -13834,6 +13845,7 @@ static void v34_put_bit_cb(void *user_data, int bit)
                     }
                     ds_set_line_bit_rate(&g_data_stack, me_v34_lapm_clock_rate(0));
                     g_state = ME_DATA;
+                    g_call_had_v34_data = true;
                     g_phase_start_ms = 0;
                     g_v34_data_entry_ms = trace_now_ms();
                     g_v34_data_entry_samples = g_rx_audio_samples;
@@ -13880,6 +13892,20 @@ static void v34_put_bit_cb(void *user_data, int bit)
                 /* Inside v34_rx(): defer the restart, as the V.22bis handoff
                    below does. */
                 g_training_fail_retrain_pending = true;
+                return;
+            }
+            if (g_state == ME_TRAINING && (g_mod == ME_MOD_V34 || g_mod == ME_MOD_V90)
+                && g_call_had_v34_data) {
+                /* See g_call_had_v34_data: the retrains are spent, so clear
+                   down; the DTE sees NO CARRIER, never a CONNECT for a link
+                   the peer is not on. */
+                ME_LOG("[ME] V.34 retrain failed (%s) after this call carried "
+                       "data; clearing down, not falling back to V.22bis\n",
+                       signal_status_to_str(bit));
+                trace_phase("V34 retrain failed (%s) after data -> hangup",
+                            signal_status_to_str(bit));
+                g_retrains_spent_hangup_pending = true;
+                g_phase_start_ms = 0;
                 return;
             }
             if (g_state == ME_TRAINING && (g_mod == ME_MOD_V34 || g_mod == ME_MOD_V90)) {
@@ -17853,6 +17879,8 @@ void me_on_sip_connected(void)
     g_mh_hold_until_ms = 0;
     g_data_link_failed = false;
     g_data_connect_reported = false;
+    g_call_had_v34_data = false;
+    g_retrains_spent_hangup_pending = false;
     g_v90_answer_confirm_lapm = false;
 
     g_fax_legacy = false;
@@ -20249,6 +20277,14 @@ skip_8k_codewords:
                        the training timeout afresh rather than letting the
                        failed attempt's elapsed time end it. */
                     g_phase_start_ms = trace_now_ms();
+                    pthread_mutex_unlock(&g_state_mtx);
+                    return;
+                }
+                if (g_retrains_spent_hangup_pending) {
+                    g_retrains_spent_hangup_pending = false;
+                    g_hangup_cause = "retrain failed after data";
+                    v34_reneg_clear_locked();
+                    g_state = ME_HANGUP;
                     pthread_mutex_unlock(&g_state_mtx);
                     return;
                 }

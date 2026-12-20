@@ -21125,14 +21125,15 @@ SPAN_DECLARE(int) v34_v90_upstream_capture_early(v34_state_t *s)
     if (s->rx.v90_t3_active)
         return 0;
     /*endif*/
-    /* With the 3429 upstream enabled the call starts on the 3429/33600
-       profile (V.90 6.2), and 33600 has no V.34 Table 2 mapping at the 3000
-       or 3200 an analogue modem may still select: the B1 template model
-       below could not be built and the measurement was lost.  Cap the
-       receive rate at the selected symbol rate's maximum until MP sets it
+    /* The start profile's bit rate need not exist at the symbol rate the
+       analogue modem selected (V.90 6.2, INFO1a Table 10 bits 34:36): the
+       3200/31200 default has no V.34 Table 2 mapping at 3000 (maximum
+       28800), nor the 3429/33600 profile at 3000 or 3200.  The B1 template
+       model below could then not be built, the pre-MP measurement was lost
+       and every attempt restarted Phase 2.  Cap the receive rate at the
+       selected symbol rate's maximum until MP sets it
        (v34_v90_prepare_upstream_data()). */
-    if (s->tx.v90_upstream_3429
-        &&  s->rx.baud_rate >= V34_BAUD_RATE_2400
+    if (s->rx.baud_rate >= V34_BAUD_RATE_2400
         &&  s->rx.baud_rate <= V34_BAUD_RATE_3429
         &&  s->rx.bit_rate > baud_rate_parameters[s->rx.baud_rate].max_bit_rate_code)
     {
