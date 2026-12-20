@@ -1,5 +1,6 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
 #include "../../src/machine/m_pc98.c"
+#include "../../src/device/keyboard_pc98x1.c"
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
 
@@ -80,6 +81,11 @@ void
 timer_stop(pc_timer_t *timer)
 {
     timer_disable(timer);
+}
+
+void
+serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))
+{
 }
 
 void
@@ -284,15 +290,15 @@ read_nibble(pc98_mb_t *d, uint8_t select)
 }
 
 static void
-check_keyboard_byte(pc98_mb_t *board, uint8_t expected)
+check_keyboard_byte(pc98_kbd_t *board, uint8_t expected)
 {
-    CHECK(usart_kbd_in(0x43, board) & I8251_ST_RXRDY);
-    CHECK(usart_kbd_in(0x41, board) == expected);
-    CHECK(!(usart_kbd_in(0x43, board) & I8251_ST_RXRDY));
+    CHECK(pc98_kbd_in(0x43, board) & I8251_ST_RXRDY);
+    CHECK(pc98_kbd_in(0x41, board) == expected);
+    CHECK(!(pc98_kbd_in(0x43, board) & I8251_ST_RXRDY));
 }
 
 static void
-advance_keyboard(pc98_mb_t *board, unsigned ticks)
+advance_keyboard(pc98_kbd_t *board, unsigned ticks)
 {
     for (unsigned i = 0; i < ticks; i++)
         pc98_kbd_tick(board);
@@ -301,7 +307,9 @@ advance_keyboard(pc98_mb_t *board, unsigned ticks)
 static void
 test_keyboard(void)
 {
-    pc98_mb_t board = { 0 };
+    const unsigned first_repeat = PC98_KBD_TICKS(500u);
+    const unsigned repeat_rate  = PC98_KBD_TICKS(60u);
+    pc98_kbd_t     board        = { 0 };
 
     device_t uart = i8251_device;
     uart.local = 0xff;
@@ -314,8 +322,8 @@ test_keyboard(void)
     };
     serial_endpoint_attach_device(i8251_endpoint(board.usart_kbd), &keyboard);
     pc98_kbd_clear(&board);
-    usart_kbd_out(0x43, 0x5e, &board);
-    usart_kbd_out(0x43, 0x16, &board);
+    pc98_kbd_out(0x43, 0x5e, &board);
+    pc98_kbd_out(0x43, 0x16, &board);
 
     /* #9763: leave the make unread while the game masks IRQ1. The release
      * is still in the keyboard FIFO when the keyboard is reset. */
@@ -324,12 +332,12 @@ test_keyboard(void)
     pc98_keyboard_host(0x01, 0, &board);
     advance_keyboard(&board, 10);
     CHECK((pic.irr & 2) && board.kbd_count == 1);
-    usart_kbd_out(0x43, 0x3a, &board); /* VX BIOS keyboard reset sequence. */
-    usart_kbd_out(0x43, 0x32, &board);
-    usart_kbd_out(0x43, 0x16, &board);
+    pc98_kbd_out(0x43, 0x3a, &board); /* VX BIOS keyboard reset sequence. */
+    pc98_kbd_out(0x43, 0x32, &board);
+    pc98_kbd_out(0x43, 0x16, &board);
     advance_keyboard(&board, 2);
     CHECK(!(pic.irr & 2));
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     /* A key still held through reset must be reported exactly once. */
     pc98_keyboard_host(0x1c, 1, &board);
@@ -341,7 +349,7 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x9c);
     advance_keyboard(&board, 1);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14b, 1, &board); /* Host repeat must not toggle the VX BIOS bitmap. */
@@ -349,21 +357,21 @@ test_keyboard(void)
     CHECK(pic.irr & 2);
     check_keyboard_byte(&board, 0x3b);
     CHECK(!(pic.irr & 2));
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT - 2);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    advance_keyboard(&board, first_repeat - 2);
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x3b);
-    advance_keyboard(&board, PC98_KBD_REPEAT - 1);
+    advance_keyboard(&board, repeat_rate - 1);
     check_keyboard_byte(&board, 0xbb);
     pc98_keyboard_host(0x14b, 0, &board); /* Release during a queued repeat. */
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x3b);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    advance_keyboard(&board, first_repeat);
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14d, 1, &board);
@@ -372,23 +380,23 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x3c);
     pc98_keyboard_host(0x14d, 0, &board);
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT);
+    advance_keyboard(&board, first_repeat);
     check_keyboard_byte(&board, 0xbc); /* The preceding Left key never resumes repeating. */
-    advance_keyboard(&board, PC98_KBD_REPEAT);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    advance_keyboard(&board, repeat_rate);
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     pc98_keyboard_host(0x14b, 0, &board);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xbb);
 
     board.host_keyboard_layout = PC98_HOST_KEYS_US_PC98;
-    usart_kbd_out(0x43, 0x12, &board); /* Receiver disabled. */
+    pc98_kbd_out(0x43, 0x12, &board); /* Receiver disabled. */
     pc98_keyboard_host(0x1c, 1, &board);
     pc98_keyboard_host(0x11c, 1, &board); /* Keypad and main Enter share one code. */
     pc98_keyboard_host(0x11c, 0, &board);
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT * 2);
+    advance_keyboard(&board, first_repeat * 2);
     CHECK(board.kbd_count == 1); /* Pausing RX does not accumulate repeats. */
-    usart_kbd_out(0x43, 0x16, &board);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    pc98_kbd_out(0x43, 0x16, &board);
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x1c);
     pc98_keyboard_host(0x1c, 0, &board);
@@ -403,7 +411,7 @@ test_keyboard(void)
     pc98_keyboard_host(0x2a, 1, &board);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x70);
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT - 2);
+    advance_keyboard(&board, first_repeat - 2);
     check_keyboard_byte(&board, 0x82);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xf0);
@@ -421,7 +429,6 @@ test_keyboard(void)
     /* PC-9801-119 keys: VF5 always; right Shift apart and the Windows and
      * Application keys only on a 486 board after command 95h mode 3. */
     board.host_keyboard_layout = PC98_HOST_KEYS_NATIVE;
-    board.model                = PC98_MODEL_VX;
     pc98_keyboard_host(0x5d, 1, &board); /* F13 / VF5 */
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0x56);
@@ -430,7 +437,7 @@ test_keyboard(void)
     check_keyboard_byte(&board, 0xd6);
     pc98_kbd_dev_write(NULL, &board, 0x95); /* VX: no 9xh commands at all */
     advance_keyboard(&board, 1);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
     pc98_keyboard_host(0x15b, 1, &board);
     pc98_keyboard_host(0x15b, 0, &board);
     pc98_keyboard_host(0x036, 1, &board);
@@ -440,7 +447,8 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xf0);
 
-    board.model = PC98_MODEL_BX4;
+    board.is_486 = 1;
+    board.is_119 = 1;
     pc98_kbd_dev_write(NULL, &board, 0x95);
     advance_keyboard(&board, 1);
     check_keyboard_byte(&board, 0xfa);
@@ -464,8 +472,8 @@ test_keyboard(void)
         advance_keyboard(&board, 1);
         check_keyboard_byte(&board, mode3[i]);
     }
-    advance_keyboard(&board, PC98_KBD_FIRST_REPEAT); /* None of them repeats. */
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    advance_keyboard(&board, first_repeat); /* None of them repeats. */
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     pc98_kbd_dev_write(NULL, &board, 0x95); /* Mode 1, the Windows 95 default */
     pc98_kbd_dev_write(NULL, &board, 0x01);
@@ -493,7 +501,7 @@ test_keyboard(void)
     pc98_keyboard_host(0x15c, 1, &board);
     pc98_keyboard_host(0x15c, 0, &board);
     advance_keyboard(&board, 2);
-    CHECK(!(usart_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+    CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
     uart.close(board.usart_kbd);
     free(board.kbd_fifo);
@@ -502,7 +510,7 @@ test_keyboard(void)
 static void
 test_soft_keyboard(void)
 {
-    pc98_mb_t board;
+    pc98_kbd_t board;
     memset(&board, 0, sizeof(board));
     memset(board.host_code, 0xff, sizeof(board.host_code));
     memset(board.soft_code, 0xff, sizeof(board.soft_code));
@@ -510,7 +518,6 @@ test_soft_keyboard(void)
     board.kbd_repeat_delay_ms = 500;
     board.kbd_repeat_rate_ms  = 60;
     board.kbd_generation      = 42;
-    board.model               = PC98_MODEL_VX;
     board.host_keyboard_layout = PC98_HOST_KEYS_US_PC98;
 
     device_t uart = i8251_device;
@@ -524,12 +531,12 @@ test_soft_keyboard(void)
     };
     serial_endpoint_attach_device(i8251_endpoint(board.usart_kbd), &kbd_sd);
     /* Enable 8251 receiver */
-    usart_kbd_out(0x43, 0x00, &board);
-    usart_kbd_out(0x43, 0x00, &board);
-    usart_kbd_out(0x43, 0x00, &board);
-    usart_kbd_out(0x43, 0x40, &board);
-    usart_kbd_out(0x43, 0x5e, &board);
-    usart_kbd_out(0x43, 0x15, &board);
+    pc98_kbd_out(0x43, 0x00, &board);
+    pc98_kbd_out(0x43, 0x00, &board);
+    pc98_kbd_out(0x43, 0x00, &board);
+    pc98_kbd_out(0x43, 0x40, &board);
+    pc98_kbd_out(0x43, 0x5e, &board);
+    pc98_kbd_out(0x43, 0x15, &board);
 
     /* Direct PC-98 scancodes bypass host US ANSI translation. */
     pc98_kbd_soft_key_board(&board, 0x1a, 1); /* @ */
@@ -566,7 +573,8 @@ test_soft_keyboard(void)
     board.kbd_rp = board.kbd_count = 0;
 
     /* 486 BX4 in mode 3 (95h 03h): separate RShift (0x7d) & Win/App even with US layout. */
-    board.model    = PC98_MODEL_BX4;
+    board.is_486   = 1;
+    board.is_119   = 1;
     board.kbd_leds = 0x0c; /* CAPS + KANA */
     pc98_kbd_command(&board, 0x95);
     pc98_kbd_command(&board, 0x03);
@@ -600,7 +608,7 @@ test_soft_keyboard(void)
     board.kbd_repeat_wait_us       = 0;
     pc98_kbd_tick(&board);
     /* First byte (break 0x90) is immediately drained into the 8251; make 0x10 remains queued. */
-    CHECK(usart_kbd_in(0x41, &board) == 0x90);
+    CHECK(pc98_kbd_in(0x41, &board) == 0x90);
     CHECK(board.kbd_count == 1 && board.kbd_fifo[board.kbd_rp] == 0x10);
     pc98_kbd_soft_key_board(&board, 0x10, 0);
     keyboard_repeat_mode = saved_repeat_mode;

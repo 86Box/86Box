@@ -409,11 +409,30 @@ test_sasi_write(void *priv, unsigned unit, uint32_t lba, uint32_t count, const u
     return 1;
 }
 
+/* The same disk in 512-byte blocks, for a controller jumpered that way. */
+static int
+test_sasi_read_512(void *priv, unsigned unit, uint32_t lba, uint32_t count, uint8_t *buf)
+{
+    return test_sasi_read(priv, unit, lba * 2u, count * 2u, buf);
+}
+
+static int
+test_sasi_write_512(void *priv, unsigned unit, uint32_t lba, uint32_t count, const uint8_t *buf)
+{
+    return test_sasi_write(priv, unit, lba * 2u, count * 2u, buf);
+}
+
 static uint32_t
 test_sasi_capacity(void *priv, unsigned unit)
 {
     const sasi_test_ctx_t *ctx = (const sasi_test_ctx_t *) priv;
     return unit == 0u ? ctx->blocks : 0u;
+}
+
+static uint32_t
+test_sasi_capacity_512(void *priv, unsigned unit)
+{
+    return test_sasi_capacity(priv, unit) / 2u;
 }
 
 static int
@@ -499,14 +518,15 @@ test_sasi_request_sense(pc98_sasi_t *s)
 static void
 sasi_protocol_regressions(void)
 {
-    /* 1. All 7 connected DIP geometries (0..6), DT=7 disconnected, DT=4 bios_heads=8. */
+    /* 1. All 7 connected DIP geometries (0..6), DT=7 disconnected, DT=3/4 bios_heads=4. */
     for (unsigned dip = 0; dip < 7u; dip++)
         CHECK(pc98_sasi_dip_capacity(dip) > 0u);
     CHECK(pc98_sasi_dip_capacity(7u) == 0u);
-    CHECK(pc98_sasi_geometry[4].heads == 4u && pc98_sasi_geometry[4].bios_heads == 8u);
+    CHECK(pc98_sasi_geometry[3].heads == 8u && pc98_sasi_geometry[3].bios_heads == 4u);
+    CHECK(pc98_sasi_geometry[4].heads == 4u && pc98_sasi_geometry[4].bios_heads == 4u);
     CHECK(pc98_sasi_dip_for_geometry(664u, 4u, 33u, 87648u) == 4);
-    CHECK(pc98_sasi_dip_for_geometry(340u, 8u, 33u, 89760u) == 3);
-    CHECK(pc98_sasi_dip_for_geometry(310u, 8u, 33u, 81840u) == 3);
+    CHECK(pc98_sasi_dip_for_geometry(340u, 8u, 33u, 89760u) == 6);
+    CHECK(pc98_sasi_dip_for_geometry(310u, 8u, 33u, 81840u) == 6);
     CHECK(pc98_sasi_dip_for_geometry(310u, 6u, 33u, 61380u) == 2);
     CHECK(pc98_sasi_dip_for_geometry(615u, 6u, 33u, 121770u) == 5);
 
@@ -536,7 +556,7 @@ sasi_protocol_regressions(void)
         remove(p);
     }
 
-    /* 3. 20 MB MS-DOS import selects DT=3 (310/8/33, 8 heads) instead of DT=4. */
+    /* 3. 20 MB MS-DOS import produces a 310/8/33 image (attached as DT=6). */
     {
         const char *src20 = "pc98-20m-src.hdi", *dst20 = "pc98-20m-dst.hdi";
         char        err[256];
@@ -717,6 +737,57 @@ sasi_protocol_regressions(void)
         test_sasi_select_and_cdb(&s, wp_cmds[i], PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
         CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_CHECK);
         CHECK(test_sasi_request_sense(&s) == PC98_SASI_SENSE_WRITE_PROTECT);
+    }
+
+    /* A controller jumpered for 17 x 512, with a fixed-geometry PROM (Mindset). */
+    {
+        pc98_sasi_ops_t ops512 = ops;
+        uint8_t         data[2][512];
+        const uint8_t   write_cdb[6]  = { 0x0au, 0u, 0u, 40u, 2u, 0u };
+        const uint8_t   read_cdb[6]   = { 0x08u, 0u, 0u, 41u, 1u, 0u };
+        const uint8_t   format_cdb[6] = { 0x06u, 0u, 0u, 40u, 4u, 0u };
+        const uint8_t   init_cdb[6]   = { 0x0cu, 0u, 0u, 0u, 0u, 0u };
+
+        ctx.read_only       = 0;
+        ops512.read_blocks  = test_sasi_read_512;
+        ops512.write_blocks = test_sasi_write_512;
+        ops512.capacity     = test_sasi_capacity_512;
+        pc98_sasi_init(&s, &ops512);
+        pc98_sasi_set_format(&s, 512u, 17u);
+        s.fixed_geometry = 1u;
+
+        memset(ram_disk, 0x11, (size_t) ctx.blocks * 256u);
+        for (unsigned i = 0; i < sizeof(data); i++)
+            data[i / 512u][i % 512u] = (uint8_t) (i * 7u + (i >> 8));
+
+        test_sasi_select_and_cdb(&s, write_cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
+        for (unsigned i = 0; i < sizeof(data); i++)
+            pc98_sasi_data_out(&s, data[i / 512u][i % 512u]);
+        CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_GOOD);
+        CHECK(!memcmp(ram_disk + 40u * 512u, data, sizeof(data)));
+        CHECK(ram_disk[40u * 512u - 1u] == 0x11u && ram_disk[42u * 512u] == 0x11u);
+
+        test_sasi_select_and_cdb(&s, read_cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
+        int same = 1;
+        for (unsigned i = 0; i < 512u; i++)
+            same &= pc98_sasi_data_in(&s) == data[1][i];
+        CHECK(same);
+        CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_GOOD);
+
+        /* Block 40 is on the third track, blocks 34 to 50. */
+        test_sasi_select_and_cdb(&s, format_cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
+        CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_GOOD);
+        CHECK(ram_disk[34u * 512u - 1u] == 0x11u && ram_disk[34u * 512u] == 0xe5u);
+        CHECK(ram_disk[51u * 512u - 1u] == 0xe5u && ram_disk[51u * 512u] == 0x11u);
+
+        /* Parameters no drive could have. */
+        test_sasi_select_and_cdb(&s, init_cdb, PC98_SASI_CTL_B7 | PC98_SASI_CTL_STS);
+        for (unsigned i = 0; i < 8u; i++)
+            pc98_sasi_data_out(&s, 0x3fu);
+        CHECK(test_sasi_finish_status(&s, NULL) == PC98_SASI_GOOD);
+
+        pc98_sasi_reset(&s);
+        CHECK(s.block_size == 512u && s.track_blocks == 17u);
     }
     free(ram_disk);
 

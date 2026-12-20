@@ -43,12 +43,16 @@ typedef enum pc98_model_t {
 /* The 486 boards (PC-9821Ap2 and PC-9801BX4) share the newer system-board I/O. */
 #define PC98_MODEL_IS_486(m) (((m) == PC98_MODEL_AP2) || ((m) == PC98_MODEL_BX4))
 
-/* PC98_MODEL_BX4 is the board family of the PC-9801BX4 firmware, which NEC
- * also used on the PC-9821Xe10; both load the same ROM set.  The machine's
- * init selects the variant before the board is built. */
+/* The machine within a board family, which every machine's init selects
+ * before the board is built.  PC98_MODEL_BX4 is the board family of the
+ * PC-9801BX4 firmware, which NEC also used on the PC-9821Xe10; both load the
+ * same ROM set.  PC98_MODEL_AP2 is the A-Mate family: the PC-9821Ap2 and the
+ * PC-9821An, which load their own flash images. */
 typedef enum pc98_board_variant_t {
     PC98_VARIANT_BX4  = 0,
-    PC98_VARIANT_XE10 = 1
+    PC98_VARIANT_XE10 = 1,
+    PC98_VARIANT_AP2  = 2,
+    PC98_VARIANT_AN   = 3
 } pc98_board_variant_t;
 
 extern pc98_board_variant_t pc98_board_variant;
@@ -72,8 +76,11 @@ int      pc98_ipl_available(void);
 uint8_t *pc98_ipl_load(void);
 uint32_t pc98_ipl_window_offset(uint32_t addr);
 uint8_t *pc9821ap2_ipl_load(void);
-/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4. */
+/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4, or of
+ * the An's getitf98 set when pc98_board_variant is PC98_VARIANT_AN. */
 uint8_t *pc9821ap2_banks_load(void);
+/* Whether the An's firmware is present, whatever machine is selected. */
+int      pc9821an_ipl_available(void);
 
 /*
  * candidates is a NULL-terminated list of relative paths, most preferred

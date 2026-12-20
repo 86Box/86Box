@@ -27,6 +27,8 @@
 
 #define CDROM_NUM                   8
 
+struct _device_;
+
 #define CD_STATUS_EMPTY             0
 #define CD_STATUS_DATA_ONLY         1
 #define CD_STATUS_DVD               2
@@ -190,6 +192,7 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_vendor;
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
+    const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
@@ -304,6 +307,8 @@ typedef struct cdrom_ops_t {
     int      (*write_block)(const void *local, const uint8_t *buffer, const uint32_t sector);
     /** CDROM_MEDIA_CD_R or CDROM_MEDIA_CD_RW for images of recordable CDs; NULL if pressed CDs only. */
     int      (*get_cd_media_type)(const void *local);
+    /** Optional: called once when cdrom_load() is complete. The backend may call the core only after this. */
+    void     (*activate)(void *local);
 } cdrom_ops_t;
 
 typedef struct cdrom {
@@ -421,6 +426,9 @@ typedef struct cdrom {
     uint8_t           pd_one_lun;      /* 0 = TWO-LUN (default), 1 = ONE-LUN ("DOS mode") */
     uint8_t           pd_lun_1f_quirk; /* 0 = clean 0x7F on LUNs 2-7, 1 = LF-1195C 0x1F quirk */
     uint8_t           pd_wp;           /* 1 = PD cartridge write-protected */
+
+    const struct _device_ *interface_owner; /* Private interface owning this drive, or NULL. */
+    int               interface_owner_instance;
 } cdrom_t;
 
 extern cdrom_t cdrom[CDROM_NUM];

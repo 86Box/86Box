@@ -3105,9 +3105,9 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             int     r, g, b;                                     \
                                                                  \
             y1 = src[0];                                         \
-            Cr = src[1] - 0x80;                                  \
+            Cb = src[1] - 0x80;                                  \
             y2 = src[2];                                         \
-            Cb = src[3] - 0x80;                                  \
+            Cr = src[3] - 0x80;                                  \
             src += 4;                                            \
                                                                  \
             dR = (359 * Cr) >> 8;                                \
@@ -3120,7 +3120,7 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             CLAMP(g);                                            \
             b = y1 + dB;                                         \
             CLAMP(b);                                            \
-            buf[wp++] = r | (g << 8) | (b << 16);                \
+            buf[wp++] = b | (g << 8) | (r << 16);                \
                                                                  \
             r = y2 + dR;                                         \
             CLAMP(r);                                            \
@@ -3128,7 +3128,7 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             CLAMP(g);                                            \
             b = y2 + dB;                                         \
             CLAMP(b);                                            \
-            buf[wp++] = r | (g << 8) | (b << 16);                \
+            buf[wp++] = b | (g << 8) | (r << 16);                \
         }                                                        \
     } while (0)
 
@@ -3143,9 +3143,9 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             int     dR, dG, dB;                                  \
             int     r, g, b;                                     \
                                                                  \
-            Cr = src[0] - 0x80;                                  \
+            Cb = src[0] - 0x80;                                  \
             y1 = src[1];                                         \
-            Cb = src[2] - 0x80;                                  \
+            Cr = src[2] - 0x80;                                  \
             y2 = src[3];                                         \
             src += 4;                                            \
                                                                  \
@@ -3159,7 +3159,7 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             CLAMP(g);                                            \
             b = y1 + dB;                                         \
             CLAMP(b);                                            \
-            buf[wp++] = r | (g << 8) | (b << 16);                \
+            buf[wp++] = b | (g << 8) | (r << 16);                \
                                                                  \
             r = y2 + dR;                                         \
             CLAMP(r);                                            \
@@ -3167,7 +3167,7 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
             CLAMP(g);                                            \
             b = y2 + dB;                                         \
             CLAMP(b);                                            \
-            buf[wp++] = r | (g << 8) | (b << 16);                \
+            buf[wp++] = b | (g << 8) | (r << 16);                \
         }                                                        \
     } while (0)
 
@@ -3363,7 +3363,7 @@ banshee_chroma_key(banshee_t* banshee, uint32_t x, uint32_t y)
     switch (VIDPROCCFG_DESKTOP_PIX_FORMAT) {
         case PIX_FORMAT_8:
         {
-            desktop_pixel = banshee->svga.vram[src_addr_desktop + x];
+            desktop_pixel = banshee->svga.vram[(src_addr_desktop + x) & banshee->svga.vram_mask];
             res = (desktop_pixel & 0xFF) >= chromaKeyMinIndex && (desktop_pixel & 0xFF) <= chromaKeyMaxIndex;
             break;
         }
@@ -3385,9 +3385,9 @@ banshee_chroma_key(banshee_t* banshee, uint32_t x, uint32_t y)
                 desktop_pixel = *(uint16_t*)&banshee->svga.vram[(src_addr_desktop + x * 2) & banshee->svga.vram_mask];
             }
 
-            desktop_r = (desktop_pixel & 0x1f);
+            desktop_b = (desktop_pixel & 0x1f);
             desktop_g = (desktop_pixel & 0x7e0) >> 5;
-            desktop_b = (desktop_pixel & 0xf800) >> 11;
+            desktop_r = (desktop_pixel & 0xf800) >> 11;
 
             res = (desktop_r >= ((banshee->vidChromaKeyMin >> 11) & 0x1F) && desktop_r <= ((banshee->vidChromaKeyMax >> 11) & 0x1F)) &&
                 (desktop_g >= ((banshee->vidChromaKeyMin >> 5) & 0x3F) && desktop_g <= ((banshee->vidChromaKeyMax >> 5) & 0x3F)) &&
@@ -3396,9 +3396,9 @@ banshee_chroma_key(banshee_t* banshee, uint32_t x, uint32_t y)
         }
         case PIX_FORMAT_RGB24:
         {
-            desktop_r = banshee->svga.vram[(src_addr_desktop + x * 3) & banshee->svga.vram_mask];
+            desktop_b = banshee->svga.vram[(src_addr_desktop + x * 3) & banshee->svga.vram_mask];
             desktop_g = banshee->svga.vram[(src_addr_desktop + x * 3 + 1) & banshee->svga.vram_mask];
-            desktop_b = banshee->svga.vram[(src_addr_desktop + x * 3 + 2) & banshee->svga.vram_mask];
+            desktop_r = banshee->svga.vram[(src_addr_desktop + x * 3 + 2) & banshee->svga.vram_mask];
             res = (desktop_r >= ((banshee->vidChromaKeyMin >> 16) & 0xFF) && desktop_r <= ((banshee->vidChromaKeyMax >> 16) & 0xFF)) &&
                 (desktop_g >= ((banshee->vidChromaKeyMin >> 8) & 0xFF) && desktop_g <= ((banshee->vidChromaKeyMax >> 8) & 0xFF)) &&
                 (desktop_b >= ((banshee->vidChromaKeyMin) & 0xFF) && desktop_b <= ((banshee->vidChromaKeyMax) & 0xFF));
@@ -3406,9 +3406,9 @@ banshee_chroma_key(banshee_t* banshee, uint32_t x, uint32_t y)
         }
         case PIX_FORMAT_RGB32:
         {
-            desktop_r = banshee->svga.vram[(src_addr_desktop + x * 4) & banshee->svga.vram_mask];
+            desktop_b = banshee->svga.vram[(src_addr_desktop + x * 4) & banshee->svga.vram_mask];
             desktop_g = banshee->svga.vram[(src_addr_desktop + x * 4 + 1) & banshee->svga.vram_mask];
-            desktop_b = banshee->svga.vram[(src_addr_desktop + x * 4 + 2) & banshee->svga.vram_mask];
+            desktop_r = banshee->svga.vram[(src_addr_desktop + x * 4 + 2) & banshee->svga.vram_mask];
             res = (desktop_r >= ((banshee->vidChromaKeyMin >> 16) & 0xFF) && desktop_r <= ((banshee->vidChromaKeyMax >> 16) & 0xFF)) &&
                 (desktop_g >= ((banshee->vidChromaKeyMin >> 8) & 0xFF) && desktop_g <= ((banshee->vidChromaKeyMax >> 8) & 0xFF)) &&
                 (desktop_b >= ((banshee->vidChromaKeyMin) & 0xFF) && desktop_b <= ((banshee->vidChromaKeyMax) & 0xFF));

@@ -148,6 +148,9 @@ void timer_on_auto(pc_timer_t *t, double us) { (void) us; if (t) t->flags |= TIM
 void timer_disable(pc_timer_t *t) { if (t) t->flags &= ~TIMER_ENABLED; }
 
 uint32_t video_timing_generation = 1;
+/* Colour tables of the 15/16bpp renderers. */
+uint32_t *video_15to32;
+uint32_t *video_16to32;
 void video_timing_update(video_timing_t *timing) { timing->generation = video_timing_generation; }
 void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int type, monitor_t *monitor)
 {

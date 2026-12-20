@@ -23,13 +23,14 @@
 #define TWOPASSSINCRESAMPLER_H
 
 #include <cmath>
+#include <algorithm>
 
 #include <memory>
 
 #include "Resampler.h"
 #include "SincResampler.h"
 
-#include "../sidcxx11.h"
+#include "siddefs-fp.h"
 
 namespace reSIDfp
 {
@@ -39,6 +40,8 @@ namespace reSIDfp
  */
 class TwoPassSincResampler final : public Resampler
 {
+    friend class State;
+
 private:
     std::unique_ptr<SincResampler> const s1;
     std::unique_ptr<SincResampler> const s2;
@@ -68,16 +71,16 @@ public:
             + std::sqrt(2. * halfFreq * clockFrequency
                 * (samplingFrequency - 2. * halfFreq) / samplingFrequency);
 
-        return new TwoPassSincResampler(
-            clockFrequency, samplingFrequency, halfFreq, intermediateFrequency);
+        const double between = std::max(samplingFrequency, std::min(intermediateFrequency, clockFrequency));
+        return new TwoPassSincResampler(clockFrequency, samplingFrequency, halfFreq, between);
     }
 
-    bool input(int sample) override
+    bool input(int32_t sample) override
     {
         return s1->input(sample) && s2->input(s1->output());
     }
 
-    int output() const override
+    int32_t output() const override
     {
         return s2->output();
     }

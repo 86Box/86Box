@@ -25,6 +25,7 @@ fatal(const char *fmt, ...)
 /* MinGW retains references to other boards in the device tables. */
 const device_t pc9821a_e11_device      = { 0 };
 const device_t pc98_wab_b_device       = { 0 };
+const device_t pc98_iodata_ga1280a_device = { 0 };
 const device_t pc98_melco_wsn_v2_device = { 0 };
 const device_t pc98_melco_wsn_v4_device = { 0 };
 int machine_get_machine_from_internal_name(const char *name) { (void) name; return -1; }

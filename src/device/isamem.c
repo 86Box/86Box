@@ -99,8 +99,8 @@
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING  IN ANY  WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#define ENABLE_ISAMEM_LOG 1
-#define ISAMEM_DEBUG      1
+//#define ENABLE_ISAMEM_LOG 1
+//#define ISAMEM_DEBUG      1
 
 /* Port 0x61/0x62 hack to allow the RAMpage XT drivers to work on an AT class
    system (isamem_iab.c has its own switch for the IAB PC driver) */
@@ -1386,6 +1386,9 @@ isamem_init(const device_t *info)
                 tot                = device_get_config_int("length");
             dev->flags        |= (FLAG_EMS | FLAG_WIDE | FLAG_RAMPAGE_DUAL);
             dev->frame_addr[0] = device_get_config_hex20("frame");
+            /* The 128K frame of a 16-bit card can't be in E000-FFFF; older configurations may still have it. */
+            if (dev->frame_addr[0] >= 0xe0000)
+                dev->frame_addr[0] = 0xd0000;
             dev->rampage_linear_kb    = (uint16_t) tot;
             dev->rampage_switch_hi[1] = rampage_at_sw2_readback((uint16_t) dev->start_addr, (uint16_t) tot);
             if (!device_get_config_int("dual_page"))
@@ -2263,7 +2266,7 @@ static const device_config_t genumb_config[] = {
     GENUMB_RANGE_CONFIG(2, 800,   0),
     {
         .name           = "width",
-        .description    = "Bus Width",
+        .description    = "Bus width",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 8,
@@ -3678,13 +3681,12 @@ static const device_config_t rampageat_config[] = {
         .description    = "Frame Address",
         .type           = CONFIG_HEX20,
         .default_string = NULL,
-        .default_int    = 0xE0000,
+        .default_int    = 0xD0000,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
             { .description = "C000H", .value = 0xC0000 },
             { .description = "D000H", .value = 0xD0000 },
-            { .description = "E000H", .value = 0xE0000 },
             { .description = ""                      }
         },
         .bios           = { { 0 } }
@@ -3908,9 +3910,7 @@ static const struct {
     { &rampagextv1_device  },
     { &a6pakprem_device    },
     { &sixpak286_device    },
-#ifdef USE_ISAMEM_RAMPAGE
-    { &rampageat_device     },
-#endif /* USE_ISAMEM_RAMPAGE */
+    { &rampageat_device    },
     { &lotech_ems_device   },
     { &xtmax_ems_device    },
     { &mplus2_device       },

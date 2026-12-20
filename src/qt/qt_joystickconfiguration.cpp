@@ -13,6 +13,7 @@
  *          Copyright 2021 Joakim L. Gilje
  */
 #include "qt_joystickconfiguration.hpp"
+#include "qt_settingsinput.hpp"
 #include "ui_qt_joystickconfiguration.h"
 
 extern "C" {
@@ -122,7 +123,7 @@ JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
     }
     widgets.clear();
 
-    if (index == 0) {
+    if (index < 1) {
         return;
     }
 
@@ -146,7 +147,18 @@ JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
         }
 
         int nr_axes = plat_joystick_state[joystick].nr_axes;
-        int mapping = joystick_state[gameport_nr][joystick_nr].axis_mapping[c];
+        /* The slot's mapping for this pad and type, the one already chosen
+           or the one the configuration had; with none (a different host pad
+           or joystick type), or for an axis never set, the default for that
+           pad. (Loading reads the mappings only for the axes of the
+           configured type; keys left in the file for higher axes are not
+           read, so a type with more axes starts from the defaults.) */
+        const joystick_state_t *kept = settings_input_axis_mapping(type, gameport_nr, joystick_nr, index);
+        int                     mapping;
+        if (kept && !(kept->axis_mapping_unset & (1u << c)))
+            mapping = kept->axis_mapping[c];
+        else
+            mapping = joystick_default_axis(type, index, c);
         if (mapping & POV_X)
             cbox->setCurrentIndex(nr_axes + (mapping & 3) * 2);
         else if (mapping & POV_Y)

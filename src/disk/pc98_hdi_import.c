@@ -85,13 +85,13 @@ open_import_source(import_source_t *src, const char *path, char *error, size_t e
     if (!path || !*path)
         return 0;
 
-    if (!image_is_hdi(path) && !image_is_nhd(path, 0))
+    if (!image_is_pc98_native(path))
         return 0;
 
     if (hdd_image_probe(path, &src->info) != HDD_IMAGE_OK)
         return fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
 
-    if (src->info.type != HDD_IMAGE_HDI && src->info.type != HDD_IMAGE_NHD)
+    if (!HDD_IMAGE_IS_PC98_NATIVE(src->info.type))
         return fail(error, error_size, "Native disk container cannot be opened or has an invalid header.");
 
     src->f = plat_fopen(path, "rb");
@@ -286,7 +286,7 @@ source_marker(import_source_t *src, const import_plan_t *plan, uint8_t marker[32
     const int64_t end = ftello64(src->f);
     if (end < 0)
         return 0;
-    const size_t header_bytes = src->info.type == HDD_IMAGE_NHD ? 0x120 : 0x20;
+    const size_t header_bytes = (src->info.type == HDD_IMAGE_NHD) ? 0x120 : (src->info.type == HDD_IMAGE_HDI) ? 0x20 : src->info.base;
     if (!hash_range(src->f, 0, header_bytes, &hash) || !hash_range(src->f, src->info.base, boot_area_size(plan), &hash))
         return 0;
     for (unsigned i = 0; i < plan->count; i++)
@@ -442,7 +442,7 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
     if (out_path && out_size)
         out_path[0] = 0;
 
-    if (path && *path && (image_is_hdi(path) || image_is_nhd(path, 0))) {
+    if (path && *path && (image_is_hdi(path) || image_is_nhd(path, 0) || image_is_thd(path) || image_is_slh(path) || image_is_v98(path, 0))) {
         FILE *probe = plat_fopen(path, "rb");
         if (probe)
             fclose(probe);

@@ -46,8 +46,9 @@ extern "C" {
 #endif
 
 /* Compatibility switches for parity with older upstream Nuked-OPL3 commits.
- * Both default to 0, the behavior of upstream master (cfedb09). Enabled,
- * they reproduce the older behavior exactly.
+ * Both default to 0, the behavior of upstream master (267ec68). Enabled,
+ * each reproduces the older behavior of its own part; later upstream fixes
+ * elsewhere stay in.
  *
  * OPL3_COMPAT_OLD_EG=1 selects the envelope stepping from before upstream
  * commits e4afafc and cfedb09 (June/July 2024). OPL3_COMPAT_DEFERRED_4OP_ALG=1
@@ -124,8 +125,8 @@ struct _opl3_channel {
 #if OPL3_QUIRK_CHANNELSAMPLEDELAY
     /* Mix-pass pointer lists: identical to out[] except entries pointing at
      * a delayed slot's out are redirected to its prout, which holds the
-     * previous sample's out once all 36 slots are processed. out_left delays
-     * slots 15-35 and out_right delays 33-35, reproducing the
+     * previous sample's out once all 36 slots are processed. out_right delays
+     * slots 15-35 and out_left delays 33-35, reproducing the
      * CHANNELSAMPLEDELAY snapshots without staging slot processing around
      * the mixes. */
     int16_t      *out_left[4];
@@ -140,7 +141,9 @@ struct _opl3_channel {
 
     uint8_t  chtype;
     uint16_t f_num;
+    uint16_t f_num_reg;
     uint8_t  block;
+    uint8_t  block_reg;
     uint8_t  fb;
     uint8_t  con;
     uint8_t  alg;

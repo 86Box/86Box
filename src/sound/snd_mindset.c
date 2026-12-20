@@ -21,6 +21,7 @@
  *
  *          Copyright 2026 WNT50.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -40,26 +41,77 @@
 #define MIND_SND_ROM_FILE "roms/sound/mindset/U16_253006-001.bin"
 #define MIND_SND_ROM_SIZE 2048
 
-/* U16 runs from the board's 12 MHz crystal through a divide-by-two, so 6 MHz:
-   at fifteen clocks to the machine cycle that is 400000 cycles a second, or
-   two fifths of a cycle per microsecond. When no sound source is running
-   the firmware is advanced on demand, the way the system controller's is,
-   because it has nothing to do while the CPU is not talking to it. */
-#define MIND_SND_CYC_PER_SEC 400000
-#define MIND_SND_CYC_PER_US  2
+/* U16 runs straight from the board's 12 MHz crystal: fifteen clocks to the
+   machine cycle, so 800000 cycles a second (eight every five microseconds).
+   The pitch conversion factors in the Software Developer's Guide, table 5-2,
+   give a voice update rate of 10 kHz (8.16 kHz in mode 2), which the firmware
+   reaches in 80 machine cycles a round; 6 MHz would play an octave low. With
+   no sound source running the firmware is advanced on demand, converting the
+   emulated tsc time through TIMER_USEC. */
+#define MIND_SND_CYC_PER_SEC 800000
+#define MIND_SND_CYC_PER_US  8
 #define MIND_SND_US_PER_CYC  5
 #define MIND_SND_MAX_US      2000000
+
+/* The voices take turns on the one converter, so each of them is a
+   staircase that steps 10000 times a second (8160 in mode 2), and everything
+   the step edges add sits as images around 10000 Hz and its multiples: without
+   a reconstruction filter that is a 10 to 15 kHz tone under the music. Nothing
+   a voice plays is above half its update rate, the highest pitch the processor
+   can reach, so four low-pass sections of an eighth-order Butterworth response
+   cut at 5000 Hz take the images and leave the voices. */
+#define MIND_SND_LP_HZ 5000.0
+
+/* The Q of each second-order section of an eighth-order Butterworth response. */
+static const double mind_snd_lp_q[4] = { 0.50979558, 0.60134439, 0.89997622, 2.56291575 };
+
+typedef struct {
+    double b0, b1, b2, a1, a2; /* the response, normalized to a0 = 1 */
+    double z1, z2;             /* transposed direct form II state */
+} mind_snd_biquad_t;
+
+static void
+mind_snd_set_biquad(mind_snd_biquad_t *f, const double q, const double rate)
+{
+    const double w0 = 2.0 * 3.14159265358979323846 * MIND_SND_LP_HZ / rate;
+    const double al = sin(w0) / (2.0 * q);
+    const double cw = cos(w0);
+    const double a0 = 1.0 + al;
+
+    f->b0 = ((1.0 - cw) / 2.0) / a0;
+    f->b1 = (1.0 - cw) / a0;
+    f->b2 = f->b0;
+    f->a1 = (-2.0 * cw) / a0;
+    f->a2 = (1.0 - al) / a0;
+    f->z1 = 0.0;
+    f->z2 = 0.0;
+}
+
+static double
+mind_snd_biquad(mind_snd_biquad_t *f, const double x)
+{
+    const double y = (f->b0 * x) + f->z1;
+
+    f->z1 = (f->b1 * x) - (f->a1 * y) + f->z2;
+    f->z2 = (f->b2 * x) - (f->a2 * y);
+
+    return y;
+}
 
 typedef struct {
     upi42_t *mcu;
     uint8_t  rom[MIND_SND_ROM_SIZE];
     uint32_t sample_acc; /* cycles for the ones the audio clock owes */
-    uint32_t acc;        /* fractional machine cycles device is owed */
+    uint64_t acc;        /* fractional machine cycles device is owed */
     uint64_t tsc;        /* emulated time the firmware has been run to */
     int      module;     /* this instance is the stereo module, on the right */
     void    *source;     /* the mixer's input from P1 and P2 */
     uint8_t  p1;         /* the sample the D/A converter is holding */
     uint8_t  p2;         /* the volume it scales that sample by */
+    uint8_t  pend;       /* a sample P1 has taken that its volume has not */
+    int      pending;
+    int      filt_rate;  /* the rate filt was computed for; 0 until it is */
+    mind_snd_biquad_t filt[4]; /* the converter's reconstruction filter */
 } mindset_snd_t;
 
 /* The stereo module plugs into a module socket: the system controller's P2
@@ -68,6 +120,24 @@ typedef struct {
    flag and the presence of the second processor are file-wide. */
 static int mind_snd_windows_id; /* the sockets are in ID mode */
 static int mind_snd_stereo;     /* the second processor is plugged in */
+
+#ifdef ENABLE_MINDSET_SOUND_LOG
+int mind_snd_do_log = ENABLE_MINDSET_SOUND_LOG;
+
+static void
+mind_snd_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (mind_snd_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define mind_snd_log(fmt, ...)
+#endif
 
 /* Called from the system controller's output port. */
 void
@@ -79,8 +149,11 @@ mindset_sound_window_id_mode(int on)
 static void
 mind_snd_poll(mindset_snd_t *snd)
 {
-    uint64_t delta;
-    uint32_t cycles;
+    uint64_t  max = (uint64_t) (((uint128_t) TIMER_USEC * MIND_SND_MAX_US) >> 32);
+    uint64_t  delta;
+    uint64_t  denom;
+    uint128_t num;
+    uint32_t  cycles;
 
     if (snd->mcu == NULL)
         return;
@@ -92,30 +165,51 @@ mind_snd_poll(mindset_snd_t *snd)
         return;
 
     delta = tsc - snd->tsc;
-    if (delta > MIND_SND_MAX_US)
-        delta = MIND_SND_MAX_US;
+    if (delta > max)
+        delta = max;
 
     snd->tsc += delta;
 
-    snd->acc += (uint32_t) (delta * MIND_SND_CYC_PER_US);
-    cycles = snd->acc / MIND_SND_US_PER_CYC;
-    snd->acc %= MIND_SND_US_PER_CYC;
+    /* TIMER_USEC is tsc ticks per microsecond in 32.32 fixed point. */
+    denom    = (uint64_t) MIND_SND_US_PER_CYC * TIMER_USEC;
+    num      = (uint128_t) delta * MIND_SND_CYC_PER_US * ((uint128_t) 1 << 32);
+    num     += snd->acc;
+    cycles   = (uint32_t) (num / denom);
+    snd->acc = (uint64_t) (num % denom);
 
     if (cycles > 0)
         upi42_run(snd->mcu, cycles);
 }
 
 /* P1 and P2 are the two halves of the D/A converter's input: the sample and
-   the volume that scales it. */
+   the volume that scales it. The firmware writes the sample and its volume
+   three machine cycles apart, one voice after another; a sample taken in the
+   gap would pair the new sample with the previous voice's volume, and at the
+   audio rate the gap is a large part of a sample. So a sample on P1 waits until
+   its volume arrives on P2, or until the next sample on P1 tells that the voices
+   share one volume, and the converter keeps the last complete pair meanwhile. */
+static void
+mind_snd_commit(mindset_snd_t *snd)
+{
+    if (snd->pending) {
+        snd->pending = 0;
+        snd->p1      = snd->pend;
+    }
+}
+
 static void
 mind_snd_port_out(void *priv, int port, uint8_t val)
 {
     mindset_snd_t *snd = (mindset_snd_t *) priv;
 
-    if (port == 1)
-        snd->p1 = val;
-    else if (port == 2)
+    if (port == 1) {
+        mind_snd_commit(snd);
+        snd->pend    = val;
+        snd->pending = 1;
+    } else if (port == 2) {
+        mind_snd_commit(snd);
         snd->p2 = val;
+    }
 }
 
 static const upi42_hooks mind_snd_hooks = {
@@ -140,8 +234,15 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     if ((snd->mcu == NULL) || (rate <= 0))
         return;
 
+    if (snd->filt_rate != rate) {
+        for (int i = 0; i < 4; i++)
+            mind_snd_set_biquad(&snd->filt[i], mind_snd_lp_q[i], (double) rate);
+        snd->filt_rate = rate;
+    }
+
     for (uint16_t c = 0; c < len; c++) {
-        int32_t level;
+        int32_t  level;
+        double   sample;
         uint32_t cycles;
 
         snd->sample_acc += MIND_SND_CYC_PER_SEC;
@@ -151,26 +252,31 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         if (cycles > 0)
             upi42_run(snd->mcu, cycles);
 
-        /* The converter takes an unsigned byte and P2 scales it, so
-           the signal is the distance from mid scale; 40h matches the
-           amplitude the other eight-bit converters in the tree put out. */
+        /* The converter takes an unsigned byte and P2 scales it linearly
+           from silent at 00h to full at FFh, so the signal is the distance
+           from mid scale at full volume. */
         level = (int32_t) ((int8_t) (snd->p1 - 0x80)) * (int32_t) snd->p2 / 255;
         level *= 0x40;
+
+        /* The sections' Q values make the four of them a Butterworth response. */
+        sample = (double) level;
+        for (int i = 0; i < 4; i++)
+            sample = mind_snd_biquad(&snd->filt[i], sample);
 
         /* The second processor is the stereo module: it owns the right
            channel while the board's own one keeps the left. Without it
            the board is a mono machine and feeds both. */
         if (snd->module)
-            buffer[(c * 2) + 1] += level;
+            buffer[(c * 2) + 1] += (int32_t) sample;
         else if (mind_snd_stereo)
-            buffer[c * 2] += level;
+            buffer[c * 2] += (int32_t) sample;
         else {
-            buffer[c * 2]       += level;
-            buffer[(c * 2) + 1] += level;
+            buffer[c * 2]       += (int32_t) sample;
+            buffer[(c * 2) + 1] += (int32_t) sample;
         }
     }
 
-    snd->tsc += ((uint64_t) len * 1000000u) / (uint32_t) rate;
+    snd->tsc += (uint64_t) ((((uint128_t) len * 1000000u * TIMER_USEC) / (uint32_t) rate) >> 32);
 }
 
 /* 82A2h is the mailbox: the status byte the host polls before each transfer,
@@ -247,23 +353,6 @@ mind_snd_module_write(uint16_t port, uint8_t val, void *priv)
 
 static const device_t mindset_snd_module_device;
 
-static const device_config_t mind_snd_config[] = {
-  // clang-format off
-    {
-        .name           = "stereo_module",
-        .description    = "Stereo Sound Module",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-  // clang-format on
-};
-
 static void *
 mind_snd_init(const device_t *info)
 {
@@ -304,6 +393,8 @@ mind_snd_init(const device_t *info)
     snd->tsc        = tsc;
     snd->p1         = 0x80; /* the converter idles at mid scale */
     snd->p2         = 0x00; /* and the board comes up silent */
+    snd->pend       = 0x80;
+    snd->pending    = 0;
 
     if (snd->module) {
         /* The module answers its socket's window; the system controller
@@ -327,7 +418,7 @@ mind_snd_init(const device_t *info)
     if (snd->source != NULL)
         sound_source_set_label(snd->source, snd->module ? "Mindset Stereo Sound" : "Mindset Sound");
 
-    pclog("[MIND] sound: 253006 firmware at %s\n", snd->module ? "8080" : "82A0/82A2");
+    mind_snd_log("[MIND] sound: 253006 firmware at %s\n", snd->module ? "8080" : "82A0/82A2");
 
     /* The stereo module is an option of the board's own sound: it plugs into
        the first module socket and is a second copy of the same processor. */
@@ -366,7 +457,28 @@ mind_snd_reset(void *priv)
     snd->tsc        = tsc;
     snd->p1         = 0x80;
     snd->p2         = 0x00;
+    snd->pend       = 0x80;
+    snd->pending    = 0;
+    snd->filt_rate  = 0;
+    memset(snd->filt, 0x00, sizeof(snd->filt));
 }
+
+static const device_config_t mind_snd_config[] = {
+  // clang-format off
+    {
+        .name           = "stereo_module",
+        .description    = "Stereo Sound Module",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
 
 const device_t mindset_sound_device = {
     .name          = "Mindset Personal Computer Sound Module",

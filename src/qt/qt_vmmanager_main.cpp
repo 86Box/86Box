@@ -171,9 +171,9 @@ VMManagerMain::VMManagerMain(QWidget *parent)
             QAction setSystemIcon(tr("Set &icon…"));
             contextMenu.addAction(&setSystemIcon);
             connect(&setSystemIcon, &QAction::triggered, [this] {
-                IconSelectionDialog dialog(":/systemicons/");
+                IconSelectionDialog dialog(":/systemicons/", nullptr, selected_sysconfig->icon);
                 if (dialog.exec() == QDialog::Accepted) {
-                    const QString iconName = dialog.getSelectedIconName();
+                    const QString iconName = dialog.getSelectedIconName(this, selected_sysconfig->icon);
                     // A Blank iconName will cause setIcon to reset to the default
                     selected_sysconfig->setIcon(iconName);
                 }
@@ -406,7 +406,7 @@ illegal_chars:
     connect(vm_model, &VMManagerModel::globalConfigurationChanged, this, &VMManagerMain::onGlobalConfigurationChanged);
 
     // Initial default details view
-    vm_details = new VMManagerDetails(ui->detailsArea);
+    vm_details = new VMManagerDetails(ui->detailsArea, this);
     ui->detailsArea->layout()->addWidget(vm_details);
     const QItemSelectionModel *selection_model = ui->listView->selectionModel();
 

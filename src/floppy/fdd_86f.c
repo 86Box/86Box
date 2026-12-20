@@ -68,6 +68,8 @@ enum {
     STATE_11_READ_ID,
     STATE_11_FIND_DATA,
     STATE_11_SCAN_DATA,
+    STATE_SKIP_DATA,
+    STATE_SKIP_SCAN,
 
     /* 1 01 11 ??? */
     STATE_16_FIND_ID = 0xB8, /* VERIFY */
@@ -176,11 +178,13 @@ typedef struct d86f_t {
     uint8_t          format_state;
     uint8_t          error_condition;
     uint8_t          id_found;
-    uint8_t          id_crc_error[2];
+    uint8_t          decode_ids[2];
     uint16_t         version;
     uint16_t         disk_flags;
-    uint16_t         satisfying_bytes;
+    uint8_t          format_id_pos;
+    uint8_t          turbo_flags;
     uint16_t         turbo_pos;
+    uint16_t         gap_bits;
     uint16_t         cur_track;
     uint16_t         format_id_count;
     d86f_format_id_t format_ids[256];
@@ -191,7 +195,6 @@ typedef struct d86f_t {
     uint16_t         side_flags[2];
     uint16_t         preceding_bit[2];
     uint16_t         current_byte[2];
-    uint16_t         current_bit[2];
     uint16_t         last_word[2];
     int32_t          extra_bit_cells[2];
     uint32_t         file_size;
@@ -994,16 +997,16 @@ d86f_get_encoding(void *priv)
 static int
 d86f_use_turbo(fdd_drive_t *drv, const d86f_t *dev)
 {
-    /* A corrupt ID must be encountered in rotational order by the controller. */
-    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) || dev->id_crc_error[fdd_get_head(drv)] ||
-        (dev->state == STATE_SECTOR_NOT_FOUND))
+    /* READ TRACK depends on rotational order, including interleaved IDs.
+       Corrupt or missing address marks also need the bitstream decoder. */
+    if (!fdd_get_turbo(drv) || (dev->version != 0x0063) || dev->decode_ids[fdd_get_head(drv)] ||
+        ((dev->state & 0xf8) == STATE_09_FIND_ID) ||
+        ((dev->state & 0xf8) == STATE_02_SPIN_TO_INDEX) || (dev->state == STATE_SECTOR_NOT_FOUND))
         return 0;
 
-    /* PC-98 loaders such as MEG-DOS use consecutive READ ID commands to
-       observe the sector IDs passing the head. Use the track decoder and
-       its bit timing instead of returning the last cached sector ID. */
-    return ((dev->state != STATE_0A_FIND_ID) && (dev->state != STATE_0A_READ_ID)) ||
-           !drv->ctrl->is_pc98(drv->ctrl_priv);
+    /* READ ID must return the next ID passing the head, even when
+       there has been no preceding sector command to populate a cache. */
+    return dev->state != STATE_0A_FIND_ID && dev->state != STATE_0A_READ_ID;
 }
 
 uint64_t
@@ -1071,20 +1074,24 @@ d86f_is_mfm(void *priv)
     return ((d86f_track_flags(drv) & 0x18) == 0x08) ? 1 : 0;
 }
 
+static inline uint32_t
+d86f_sector_size(uint8_t n)
+{
+    /* The 765 counts 128-byte blocks in an eight-bit counter. */
+    return 128U << ((n < 8) ? n : 8);
+}
+
 uint32_t
 d86f_get_data_len(void *priv)
 {
-    fdd_drive_t * drv = (fdd_drive_t *) priv;
+    fdd_drive_t  *drv = (fdd_drive_t *) priv;
     const d86f_t *dev = (d86f_t *) drv->d86f_priv;
-    uint32_t      i;
-    uint32_t      ret = 128;
 
-    if (dev->req_sector.id.n)
-        ret = (uint32_t) 128 << dev->req_sector.id.n;
-    else if ((i = drv->xfer.dtl) < 128)
-        ret = i;
+    /* SCAN's last parameter is STP, not DTL. */
+    if (!dev->req_sector.id.n && dev->state != STATE_11_SCAN_DATA && drv->xfer.dtl < 128)
+        return drv->xfer.dtl;
 
-    return ret;
+    return d86f_sector_size(dev->req_sector.id.n);
 }
 
 uint32_t
@@ -1534,7 +1541,24 @@ d86f_word_is_aligned(void *priv, const int side, uint32_t base_pos)
     return 0;
 }
 
-/* State 1: Find sector ID */
+static void
+d86f_start_field(fdd_drive_t *drv, int side, int wrong_mark, int skip)
+{
+    d86f_t *dev = (d86f_t *) drv->d86f_priv;
+
+    if (wrong_mark) {
+        drv->ctrl->set_wrong_am(drv->ctrl_priv);
+        if (skip) {
+            dev->state = (dev->state == STATE_11_FIND_DATA) ? STATE_SKIP_SCAN : STATE_SKIP_DATA;
+            return;
+        }
+    }
+    dev->preceding_bit[side] = dev->last_word[side] & 1;
+    dev->state++;
+    if (dev->state == STATE_11_SCAN_DATA && !drv->xfer.dma)
+        drv->ctrl->write_sector_ready(drv->ctrl_priv);
+}
+
 void
 d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
                           const uint16_t req_am, const uint16_t other_am,
@@ -1552,8 +1576,7 @@ d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
         find->sync_marks = find->bits_obtained =
         find->bytes_obtained                   = 0;
         find->sync_pos                         = 0xFFFFFFFF;
-        dev->preceding_bit[side]               = dev->last_word[side] & 1;
-        dev->state++;
+        d86f_start_field(drv, side, 0, 0);
         return;
     }
 
@@ -1572,59 +1595,7 @@ d86f_find_address_mark_fm(void *priv, const int side, find_t *find,
                    &(dev->calc_crc));
         find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
         find->sync_pos                                                = 0xffffffff;
-        if (ignore_other_am & 1) {
-            const int scan       = (dev->state == STATE_11_FIND_DATA);
-            const int read_track = (dev->state == STATE_02_FIND_DATA);
-            /* Skip mode, let's go back to finding ID. */
-            drv->ctrl->set_wrong_am(drv->ctrl_priv);
-            dev->data_find.sync_marks = dev->data_find.bits_obtained  =
-                                        dev->data_find.bytes_obtained = 0;
-            dev->error_condition                                      = 0;
-            dev->state                                                = STATE_IDLE;
-            if (read_track)
-                drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-            else if (scan)
-                drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                         (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
-            else
-                drv->ctrl->sector_finishread(drv->ctrl_priv);
-        } else {
-            /* Not skip mode, process the sector anyway. */
-            drv->ctrl->set_wrong_am(drv->ctrl_priv);
-            dev->preceding_bit[side] = dev->last_word[side] & 1;
-            dev->state++;
-        }
-    }
-}
-
-/*
-   When writing in FM mode, we find the beginning of the address mark by looking for
-   352 (22 * 16) set bits (gap fill = 0xFF, 0xFFFF FM-encoded).
- */
-void
-d86f_write_find_address_mark_fm(void *priv, const int side, find_t *find)
-{
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    d86f_t *     dev = (d86f_t *) drv->d86f_priv;
-
-    d86f_get_bit(drv, side);
-
-    if (dev->last_word[side] & 1) {
-        find->sync_marks++;
-        if (find->sync_marks == 352) {
-            dev->calc_crc.word       = 0xffff;
-            dev->preceding_bit[side] = 1;
-            find->sync_marks         = 0;
-            dev->state++;
-            return;
-        }
-    }
-
-    /* If we hadn't found enough set bits but have found a clear bit, null the counter of set bits. */
-    if (!(dev->last_word[side] & 1)) {
-        find->sync_marks = find->bits_obtained =
-        find->bytes_obtained                   = 0;
-        find->sync_pos                         = 0xffffffff;
+        d86f_start_field(drv, side, 1, ignore_other_am & 1);
     }
 }
 
@@ -1661,8 +1632,7 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
             find->sync_marks = find->bits_obtained  =
                                find->bytes_obtained = 0;
             find->sync_pos                          = 0xffffffff;
-            dev->preceding_bit[side]                = dev->last_word[side] & 1;
-            dev->state++;
+            d86f_start_field(drv, side, 0, 0);
             return;
         }
     }
@@ -1675,28 +1645,7 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
                        &(dev->calc_crc));
             find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
             find->sync_pos                                                = 0xffffffff;
-            if (ignore_other_am & 1) {
-                const int scan       = (dev->state == STATE_11_FIND_DATA);
-                const int read_track = (dev->state == STATE_02_FIND_DATA);
-                /* Skip mode, let's go back to finding ID. */
-                drv->ctrl->set_wrong_am(drv->ctrl_priv);
-                dev->data_find.sync_marks = dev->data_find.bits_obtained  =
-                                            dev->data_find.bytes_obtained = 0;
-                dev->error_condition                                      = 0;
-                dev->state                                                = STATE_IDLE;
-                if (read_track)
-                    drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
-                else if (scan)
-                    drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                             (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
-                else
-                    drv->ctrl->sector_finishread(drv->ctrl_priv);
-            } else {
-                /* Not skip mode, process the sector anyway. */
-                drv->ctrl->set_wrong_am(drv->ctrl_priv);
-                dev->preceding_bit[side] = dev->last_word[side] & 1;
-                dev->state++;
-            }
+            d86f_start_field(drv, side, 1, ignore_other_am & 1);
             return;
         }
     }
@@ -1709,34 +1658,45 @@ d86f_find_address_mark_mfm(void *priv, const int side, find_t *find,
     }
 }
 
-/* When writing in MFM mode, we find the beginning of the address mark by looking for 3 0xA1 sync bytes. */
-void
-d86f_write_find_address_mark_mfm(void *priv, const int side, find_t *find)
+/* A write starts at a fixed offset from the ID CRC. The previous data
+   field may have no sync bytes or address mark to search for. */
+static void
+d86f_write_preamble(fdd_drive_t *drv, int side, int mfm)
 {
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    d86f_t *     dev = (d86f_t *) drv->d86f_priv;
+    d86f_t *dev  = (d86f_t *) drv->d86f_priv;
+    find_t *find = &dev->data_find;
+    const int sync = mfm ? 15 : 6;
 
-    d86f_get_bit(drv, side);
-
-    if (dev->last_word[side] == 0x4489) {
-        find->sync_marks++;
-        find->sync_pos = dev->track_pos;
-        if (find->sync_marks == 3) {
-            dev->calc_crc.word       = 0xcdb4;
-            dev->preceding_bit[side] = 1;
-            find->sync_marks         = 0;
-            dev->state++;
-            return;
-        }
+    if (find->bytes_obtained <= sync) {
+        const uint16_t word = (mfm && find->bytes_obtained <= 3) ? 0x4489 : 0xaaaa;
+        d86f_put_bit(drv, side, (word >> (15 - (find->bits_obtained & 15))) & 1);
     }
-
-    /* If we hadn't found enough address mark sync marks, null the counter. */
-    if (dev->last_word[side] != 0x4489) {
-        if (d86f_word_is_aligned(drv, side, find->sync_pos)) {
-            find->sync_marks = find->bits_obtained = find->bytes_obtained = 0;
-            find->sync_pos                                                = 0xffffffff;
-        }
+    if (!(++find->bits_obtained & 15) && !--find->bytes_obtained) {
+        find->bits_obtained      = 0;
+        dev->calc_crc.word       = mfm ? 0xcdb4 : 0xffff;
+        dev->preceding_bit[side] = mfm;
+        dev->state++;
     }
+}
+
+static void
+d86f_track_id(d86f_t *dev)
+{
+    if (dev->last_sector.dword != dev->req_sector.dword)
+        dev->error_condition |= 4;
+    dev->last_sector.id.n = dev->req_sector.id.n;
+}
+
+static void
+d86f_id_timeout(fdd_drive_t *drv, d86f_t *dev)
+{
+    dev->state = STATE_IDLE;
+    if (!dev->id_found)
+        drv->ctrl->noidam(drv->ctrl_priv);
+    else if (dev->error_condition & 0x18)
+        drv->ctrl->cylinder_error(drv->ctrl_priv, !!(dev->error_condition & 8), !!(dev->error_condition & 0x10));
+    else
+        drv->ctrl->nosector(drv->ctrl_priv);
 }
 
 /* State 2: Read sector ID and CRC*/
@@ -1785,12 +1745,7 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                                                      dev->last_sector.id.h,
                                                      dev->last_sector.id.r,
                                                      dev->last_sector.id.n);
-                        if ((dev->last_sector.id.c != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.c) ||
-                            (dev->last_sector.id.h != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.h) ||
-                            (dev->last_sector.id.n != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n)) {
-                            dev->error_condition |= 4;
-                            dev->last_sector.id.n = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n;
-                        }
+                        d86f_track_id(dev);
                         dev->state++;
                     }
                 } else if ((dev->calc_crc.word == dev->track_crc.word) &&
@@ -1814,27 +1769,16 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                                                      dev->last_sector.id.r,
                                                      dev->last_sector.id.n);
                         if (dev->state == STATE_02_READ_ID) {
-                            /* READ TRACK command, we need some special handling here.
-
-                               Code corrected: Only the C, H, and N portions of the
-                                               sector ID are compared, the R portion
-                                               (the sector number) is ignored.
-                             */
-                            if ((dev->last_sector.id.c != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.c) ||
-                                (dev->last_sector.id.h != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.h) ||
-                                (dev->last_sector.id.n != drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n)) {
-                                /* Mark that the sector ID is not the one expected by the FDC. */
-                                dev->error_condition |= 4;
-                                /* Make sure we use the sector size from the FDC. */
-                                dev->last_sector.id.n = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n;
-                            }
-
-                            /*
-                               If the two ID's are identical, then we do not need to do
-                               anything regarding the sector size.
-                             */
-                        } else if (!drv->xfer.dma && ((dev->state == STATE_05_READ_ID) || (dev->state == STATE_09_READ_ID)))
-                            drv->ctrl->write_sector_ready(drv->ctrl_priv);
+                            d86f_track_id(dev);
+                        } else if (dev->state == STATE_05_READ_ID || dev->state == STATE_09_READ_ID) {
+                            const int drive = drv->ctrl->real_drive(drv->ctrl_priv, drv->id);
+                            const int gap2  = drv->ctrl->get_gap2(drv->ctrl_priv, drive);
+                            /* This call already clocks the first bit of GAP2. */
+                            dev->data_find.bits_obtained  = 1;
+                            dev->data_find.bytes_obtained = gap2 + (d86f_is_mfm(drv) ? 15 : 6);
+                            if (!drv->xfer.dma)
+                                drv->ctrl->write_sector_ready(drv->ctrl_priv);
+                        }
                         dev->state++;
                     } else {
                         if (dev->last_sector.id.c != dev->req_sector.id.c) {
@@ -1857,21 +1801,15 @@ d86f_read_sector_id(void *priv, const int side, const int match)
     dev->id_find.bits_obtained++;
 }
 
-uint8_t
-d86f_get_data(void *priv, const int base)
+static uint8_t
+d86f_get_data(fdd_drive_t *drv, const uint32_t pos)
 {
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    d86f_t *    dev  = (d86f_t *) drv->d86f_priv;
-    int     data;
-    int     byte_count;
+    d86f_t        *dev = (d86f_t *) drv->d86f_priv;
+    const uint32_t len = d86f_get_data_len(drv);
+    int            data;
 
-    if (d86f_use_turbo(drv, dev))
-        byte_count = dev->turbo_pos;
-    else
-        byte_count = dev->data_find.bytes_obtained;
-
-    if (byte_count < (d86f_get_data_len(drv) + base)) {
-        data = drv->ctrl->getdata(drv->ctrl_priv, byte_count == (d86f_get_data_len(drv) + base - 1));
+    if (pos < len) {
+        data = drv->ctrl->getdata(drv->ctrl_priv, pos == len - 1);
         if ((data & DMA_OVER) || (data == -1)) {
             dev->dma_over++;
             if (data == -1)
@@ -1886,31 +1824,30 @@ d86f_get_data(void *priv, const int base)
     return data;
 }
 
-void
-d86f_compare_byte(void *priv, const uint8_t received_byte, const uint8_t disk_byte)
+static void
+d86f_finish_field(fdd_drive_t *drv, int crc_error)
 {
-    fdd_drive_t *drv = (fdd_drive_t *) priv;
-    d86f_t *     dev = (d86f_t *) drv->d86f_priv;
+    d86f_t       *dev   = (d86f_t *) drv->d86f_priv;
+    const uint8_t state = dev->state;
+    const uint8_t err   = dev->error_condition;
 
-    switch (drv->xfer.compare) {
-        case 0: /* SCAN EQUAL */
-            if ((received_byte == disk_byte) || (received_byte == 0xff))
-                dev->satisfying_bytes++;
-            break;
+    dev->data_find.sync_marks = dev->data_find.bits_obtained = dev->data_find.bytes_obtained = 0;
+    dev->error_condition = 0;
+    dev->state           = STATE_IDLE;
 
-        case 1: /* SCAN LOW OR EQUAL */
-            if ((received_byte <= disk_byte) || (received_byte == 0xff))
-                dev->satisfying_bytes++;
-            break;
+    if (state == STATE_02_READ_DATA)
+        drv->ctrl->track_finishread(drv->ctrl_priv, err | (crc_error ? 2 : 0));
+    else if (crc_error)
+        drv->ctrl->datacrcerror(drv->ctrl_priv);
+    else if (state == STATE_11_SCAN_DATA || state == STATE_SKIP_SCAN)
+        drv->ctrl->sector_finishcompare(drv->ctrl_priv, state == STATE_SKIP_SCAN ? FDD_SCAN_MISS : drv->xfer.scan_result);
+    else
+        drv->ctrl->sector_finishread(drv->ctrl_priv);
 
-        case 2: /* SCAN HIGH OR EQUAL */
-            if ((received_byte >= disk_byte) || (received_byte == 0xff))
-                dev->satisfying_bytes++;
-            break;
-
-        default:
-            break;
-    }
+    /* The controller starts the next ID search in the callback. GPL only
+       delays that search, never the result phase of the last sector. */
+    if (dev->state != STATE_IDLE)
+        dev->gap_bits = drv->ctrl->get_gap(drv->ctrl_priv) * 16;
 }
 
 /* State 4: Read sector data and CRC*/
@@ -1919,10 +1856,9 @@ d86f_read_sector_data(void *priv, const int side)
 {
     fdd_drive_t *drv        = (fdd_drive_t *) priv;
     d86f_t *     dev        = (d86f_t *) drv->d86f_priv;
-    uint32_t     sector_len = dev->last_sector.id.n;
+    uint32_t     sector_len = d86f_sector_size(dev->last_sector.id.n);
     uint32_t     crc_pos    = 0;
 
-    sector_len              = 1 << (7 + sector_len);
     crc_pos                 = sector_len + 2;
 
     if (dev->data_find.bits_obtained) {
@@ -1945,8 +1881,8 @@ d86f_read_sector_data(void *priv, const int side)
                 }
                 if (dev->state == STATE_11_SCAN_DATA) {
                     /* Scan/compare command. */
-                    const int recv_data = d86f_get_data(drv, 0);
-                    d86f_compare_byte(drv, recv_data, data);
+                    const int recv_data = d86f_get_data(drv, dev->data_find.bytes_obtained);
+                    fdd_scan_byte(&drv->xfer, recv_data, data);
                 } else {
                     if (dev->data_find.bytes_obtained < d86f_get_data_len(drv)) {
                         if (dev->state != STATE_16_VERIFY_DATA) {
@@ -1964,7 +1900,7 @@ d86f_read_sector_data(void *priv, const int side)
                 decodefm(drv, dev->last_word[side]);
             dev->data_find.bytes_obtained++;
 
-            if (dev->data_find.bytes_obtained == (crc_pos + drv->ctrl->get_gap(drv->ctrl_priv))) {
+            if (dev->data_find.bytes_obtained == crc_pos) {
                 /* We've got the data. */
                 if (drv->d86f_handler.data_crc_ok != NULL) {
                     const int crc_ok = drv->d86f_handler.data_crc_ok(drv, side);
@@ -1972,43 +1908,8 @@ d86f_read_sector_data(void *priv, const int side)
                     if (crc_ok >= 0)
                         dev->calc_crc.word = crc_ok ? dev->track_crc.word : (dev->track_crc.word ^ 1);
                 }
-                if ((dev->calc_crc.word != dev->track_crc.word) &&
-                    (dev->state != STATE_02_READ_DATA)) {
-                    d86f_log("86F: Data CRC error: %04X != %04X (%08X)\n", dev->track_crc.word,
-                             dev->calc_crc.word, dev->last_sector.dword);
-                    dev->data_find.sync_marks = dev->data_find.bits_obtained  =
-                                                dev->data_find.bytes_obtained = 0;
-                    dev->error_condition          = 0;
-                    dev->state                    = STATE_IDLE;
-                    drv->ctrl->datacrcerror(drv->ctrl_priv);
-                } else if ((dev->calc_crc.word != dev->track_crc.word) &&
-                           (dev->state == STATE_02_READ_DATA)) {
-                    const uint8_t err             = dev->error_condition | 2;
-                    dev->data_find.sync_marks = dev->data_find.bits_obtained  =
-                                                dev->data_find.bytes_obtained = 0;
-                    dev->error_condition          = 0;
-                    dev->state                    = STATE_IDLE;
-                    drv->ctrl->track_finishread(drv->ctrl_priv, err);
-                } else {
-                    /* CRC is valid. */
-                    const int scan       = (dev->state == STATE_11_SCAN_DATA);
-                    const int read_track = (dev->state == STATE_02_READ_DATA);
-                    const uint8_t err    = dev->error_condition;
-                    d86f_log("86F: Data CRC OK: %04X == %04X (%08X)\n",
-                             dev->track_crc.word, dev->calc_crc.word,
-                             dev->last_sector.dword);
-                    dev->data_find.sync_marks = dev->data_find.bits_obtained  =
-                                                dev->data_find.bytes_obtained = 0;
-                    dev->error_condition                                      = 0;
-                    dev->state                                                = STATE_IDLE;
-                    if (read_track)
-                        drv->ctrl->track_finishread(drv->ctrl_priv, err);
-                    else if (scan)
-                        drv->ctrl->sector_finishcompare(drv->ctrl_priv, (dev->satisfying_bytes ==
-                                                 (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
-                    else
-                        drv->ctrl->sector_finishread(drv->ctrl_priv);
-                }
+                d86f_finish_field(drv, dev->calc_crc.word != dev->track_crc.word);
+                return;
             }
         }
     }
@@ -2021,101 +1922,47 @@ d86f_read_sector_data(void *priv, const int side)
 void
 d86f_write_sector_data(void *priv, const int side, const int mfm, const uint16_t am)
 {
-    fdd_drive_t *drv        = (fdd_drive_t *) priv;
-    d86f_t  *    dev        = (d86f_t *) drv->d86f_priv;
-    uint32_t     sector_len = dev->last_sector.id.n;
-    uint32_t     crc_pos    = 0;
-    uint16_t temp;
+    fdd_drive_t   *drv = (fdd_drive_t *) priv;
+    d86f_t        *dev = (d86f_t *) drv->d86f_priv;
+    find_t        *pos = &dev->data_find;
+    const uint32_t len = d86f_sector_size(dev->last_sector.id.n);
+    const uint32_t n   = pos->bytes_obtained;
+    const unsigned bit = 15 - (pos->bits_obtained & 15);
 
-    sector_len              = (1 << (7 + sector_len)) + 1;
-    crc_pos                 = sector_len + 2;
+    if (bit == 15) {
+        if (!n)
+            crc16_calc(dev->crc_table, decodefm(drv, am), &dev->calc_crc);
+        else if (n <= len) {
+            dev->current_byte[side] = d86f_get_data(drv, n - 1);
+            if (!drv->ctrl->get_diswr(drv->ctrl_priv))
+                drv->d86f_handler.write_data(drv, side, n - 1, dev->current_byte[side]);
+            crc16_calc(dev->crc_table, dev->current_byte[side], &dev->calc_crc);
+        } else if (n <= len + 2)
+            dev->current_byte[side] = dev->calc_crc.bytes[len + 2 - n];
+        else
+            dev->current_byte[side] = mfm ? 0x4e : 0xff; /* One splice byte after the CRC. */
+    }
 
-    if (!(dev->data_find.bits_obtained & 15)) {
-        if (dev->data_find.bytes_obtained < crc_pos) {
-            if (!dev->data_find.bytes_obtained) {
-                /* We're writing the address mark. */
-                dev->current_byte[side] = am;
-            } else if (dev->data_find.bytes_obtained < sector_len) {
-                /* We're in the data field of the sector, read byte from FDC and request new byte. */
-                dev->current_byte[side] = d86f_get_data(drv, 1);
-                if ((drv->ctrl == NULL) || !drv->ctrl->get_diswr(drv->ctrl_priv))
-                    drv->d86f_handler.write_data(drv, side,
-                                                 dev->data_find.bytes_obtained - 1,
-                                                 dev->current_byte[side]);
-            } else {
-                /* We're in the data field of the sector, use a CRC byte. */
-                dev->current_byte[side] = dev->calc_crc.bytes[dev->data_find.bytes_obtained & 1];
-            }
-
-            dev->current_bit[side] = (15 - (dev->data_find.bits_obtained & 15)) >> 1;
-
-            /* Write the bit. */
-            temp = (dev->current_byte[side] >> dev->current_bit[side]) & 1;
-            if ((!temp && !dev->preceding_bit[side]) || !mfm) {
-                temp |= 2;
-            }
-
-            /* This is an even bit, so write the clock. */
-            if (!dev->data_find.bytes_obtained) {
-                /* Address mark, write bit directly. */
-                d86f_put_bit(drv, side, am >> 15);
-            } else {
-                d86f_put_bit(drv, side, temp >> 1);
-            }
-
-            if (dev->data_find.bytes_obtained < sector_len) {
-                /* This is a data byte, so CRC it. */
-                if (!dev->data_find.bytes_obtained)
-                    crc16_calc(dev->crc_table, decodefm(drv, am),
-                               &(dev->calc_crc));
-                else
-                    crc16_calc(dev->crc_table, dev->current_byte[side],
-                               &(dev->calc_crc));
-            }
-        }
+    if (!n) {
+        /* The address mark includes its missing clocks. */
+        d86f_put_bit(drv, side, (am >> bit) & 1);
+        if (!(bit & 1))
+            dev->preceding_bit[side] = (am >> bit) & 1;
     } else {
-        if (dev->data_find.bytes_obtained < crc_pos) {
-            /* Encode the bit. */
-            const uint16_t bit_pos = 15 - (dev->data_find.bits_obtained & 15);
-            dev->current_bit[side] = bit_pos >> 1;
-
-            temp = (dev->current_byte[side] >> dev->current_bit[side]) & 1;
-            if ((!temp && !dev->preceding_bit[side]) || !mfm) {
-                temp |= 2;
-            }
-
-            if (!dev->data_find.bytes_obtained) {
-                /* Address mark, write directly. */
-                d86f_put_bit(drv, side, am >> bit_pos);
-                if (!(bit_pos & 1))
-                    dev->preceding_bit[side] = am >> bit_pos;
-            } else {
-                if (bit_pos & 1)
-                    /* Clock bit */
-                    d86f_put_bit(drv, side, temp >> 1);
-                else {
-                    /* Data bit */
-                    d86f_put_bit(drv, side, temp & 1);
-                    dev->preceding_bit[side] = temp & 1;
-                }
-            }
-        }
-
-        if ((dev->data_find.bits_obtained & 15) == 15) {
-            dev->data_find.bytes_obtained++;
-
-            if (dev->data_find.bytes_obtained == (crc_pos + drv->ctrl->get_gap(drv->ctrl_priv))) {
-                /* We've written the data. */
-                dev->data_find.sync_marks = dev->data_find.bits_obtained = dev->data_find.bytes_obtained = 0;
-                dev->error_condition                                                                     = 0;
-                dev->state                                                                               = STATE_IDLE;
-                drv->ctrl->sector_finishread(drv->ctrl_priv);
-                return;
-            }
+        const uint8_t data = (dev->current_byte[side] >> (bit >> 1)) & 1;
+        if (bit & 1)
+            d86f_put_bit(drv, side, !mfm || (!data && !dev->preceding_bit[side]));
+        else {
+            d86f_put_bit(drv, side, data);
+            dev->preceding_bit[side] = data;
         }
     }
 
-    dev->data_find.bits_obtained++;
+    if (!(++pos->bits_obtained & 15) && ++pos->bytes_obtained == len + 4) {
+        if (drv->xfer.deleted)
+            dev->decode_ids[side] = 1;
+        d86f_finish_field(drv, 0);
+    }
 }
 
 void
@@ -2321,7 +2168,6 @@ d86f_format_track(void *priv, const int side, int do_write)
     int          gap_sizes[4] = { 0, 0, 0, 0 };
     int          am_len       = 0;
     int          sync_len     = 0;
-    static int   id_count     = 4;
     const int    mfm          = d86f_is_mfm(drv);
     uint16_t     max_len;
 
@@ -2332,35 +2178,30 @@ d86f_format_track(void *priv, const int side, int do_write)
     gap_sizes[3]              = drv->ctrl->get_gap(drv->ctrl_priv);
     sync_len                  = mfm ? 12 : 6;
     sc                        = drv->xfer.format_sectors;
-    dtl                       = 128 << drv->xfer.format_n;
+    dtl                       = d86f_sector_size(drv->xfer.format_n);
     gap_fill                  = mfm ? 0x4e : 0xff;
 
     /* HD-COPY's "Is the data rate correct?" format. */
     if ((dev->version == 0x0063) && (drv->xfer.format_n == 3) && (sc == 2))
         do_write = 0;
 
-    switch (dev->format_state) {
-        default:
-            break;
-        case FMT_PRETRK_GAP0:
-            id_count = 4;
-            break;
-    }
+    if (dev->format_state == FMT_PRETRK_GAP0)
+        dev->format_id_pos = 4;
 
-    if (id_count < 4) {
+    if (dev->format_id_pos < 4) {
         fdd_sector_id_t *fid = drv->xfer.format_id;
         if (drv->ctrl->data_available(drv->ctrl_priv)) {
-            int data = drv->ctrl->getdata(drv->ctrl_priv, 0);
+            int data = drv->ctrl->getdata(drv->ctrl_priv, dev->format_id_pos == 3);
             if (data != -1)
                 data &= 0xff;
-            if ((data == -1) && (id_count < 3))
+            if ((data == -1) && (dev->format_id_pos < 3))
                 data = 0;
-            fid->byte_array[id_count] = data & 0xff;
-            if (id_count == 3)
+            fid->byte_array[dev->format_id_pos] = data & 0xff;
+            if (dev->format_id_pos == 3)
                 drv->ctrl->stop_id_request(drv->ctrl_priv);
             else
                 drv->ctrl->request_next_sector_id(drv->ctrl_priv);
-            id_count++;
+            dev->format_id_pos++;
         }
     }
 
@@ -2523,22 +2364,17 @@ d86f_format_track(void *priv, const int side, int do_write)
                     return;
                 }
                 dev->sector_count++;
-                if (dev->sector_count < sc) {
-                    /* Sector within allotted amount, change state to SECTOR_ID_SYNC. */
-                    dev->format_state = FMT_SECTOR_ID_SYNC;
-                } else {
+                if (dev->sector_count >= sc || drv->ctrl->terminal_count(drv->ctrl_priv)) {
                     dev->format_state = FMT_POSTTRK_GAP4;
                     dev->sector_count = 0;
-                }
-                break;
-
-            case FMT_SECTOR_GAP3:
-                if ((dev->sector_count + 1) >= sc)
                     break;
+                }
+                /* Request the next ID only after checking TC for this sector. */
+                dev->format_state = FMT_SECTOR_ID_SYNC;
                 fallthrough;
             case FMT_PRETRK_GAP1:
-                if (id_count == 4) {
-                    id_count = 0;
+                if (dev->format_id_pos == 4) {
+                    dev->format_id_pos = 0;
                     drv->ctrl->request_next_sector_id(drv->ctrl_priv);
                 }
                 break;
@@ -2562,28 +2398,6 @@ d86f_initialize_last_sector_id(void *priv, const int c, const int h,
     dev->last_sector.id.n = n;
 }
 
-static uint8_t
-d86f_sector_flags(void *priv, const int side, const uint8_t c,
-                  const uint8_t h, const uint8_t r, const uint8_t n)
-{
-    fdd_drive_t * drv = (fdd_drive_t *) priv;
-    const d86f_t *dev = (d86f_t *) drv->d86f_priv;
-
-    if (dev->last_side_sector[side]) {
-        sector_t *s = dev->last_side_sector[side];
-        while (s) {
-            if ((s->c == c) && (s->h == h) && (s->r == r) && (s->n == n))
-                return s->flags;
-            if (!s->prev)
-                break;
-            sector_t *t = s->prev;
-            s = t;
-        }
-    }
-
-    return 0x00;
-}
-
 void
 d86f_turbo_read(void *priv, const int side)
 {
@@ -2598,8 +2412,8 @@ d86f_turbo_read(void *priv, const int side)
 
     if (dev->state == STATE_11_SCAN_DATA) {
         /* Scan/compare command. */
-        const int recv_data = d86f_get_data(drv, 0);
-        d86f_compare_byte(drv, recv_data, dat);
+        const int recv_data = d86f_get_data(drv, dev->turbo_pos);
+        fdd_scan_byte(&drv->xfer, recv_data, dat);
     } else if (dev->state != STATE_16_VERIFY_DATA) {
         /* DTL limits the transfer to the host, not the sector CRC check. */
         const uint32_t len = d86f_get_data_len(drv);
@@ -2612,40 +2426,20 @@ d86f_turbo_read(void *priv, const int side)
 
     dev->turbo_pos++;
 
-    if (dev->turbo_pos >= (128UL << dev->req_sector.id.n)) {
-        const uint8_t flags = d86f_sector_flags(drv, side,
-                                                dev->req_sector.id.c, dev->req_sector.id.h,
-                                                dev->req_sector.id.r, dev->req_sector.id.n);
-
+    if (dev->turbo_pos >= d86f_sector_size(dev->req_sector.id.n)) {
         dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                     dev->data_find.bytes_obtained = 0;
-        if ((flags & SECTOR_CRC_ERROR) && (dev->state != STATE_02_READ_DATA)) {
-#ifdef ENABLE_D86F_LOG
-            d86f_log("86F: Data CRC error in turbo mode (%02X)\n", dev->state);
-#endif
+        if (dev->turbo_flags & SECTOR_CRC_ERROR) {
             dev->error_condition = 0;
-            dev->state           = STATE_IDLE;
-            drv->ctrl->datacrcerror(drv->ctrl_priv);
-        } else if ((flags & SECTOR_CRC_ERROR) && (dev->state == STATE_02_READ_DATA)) {
-#ifdef ENABLE_D86F_LOG
-            d86f_log("86F: Data CRC error in turbo mode at READ TRACK command\n");
-#endif
-            dev->error_condition |= 2; /* Mark that there was a data error. */
             dev->state = STATE_IDLE;
-            drv->ctrl->track_finishread(drv->ctrl_priv, dev->error_condition);
+            drv->ctrl->datacrcerror(drv->ctrl_priv);
         } else {
-            /* CRC is valid. */
-#ifdef ENABLE_D86F_LOG
-            d86f_log("86F: Data CRC OK in turbo mode\n");
-#endif
             const int scan = (dev->state == STATE_11_SCAN_DATA);
 
             dev->error_condition = 0;
             dev->state           = STATE_IDLE;
             if (scan)
-                drv->ctrl->sector_finishcompare(drv->ctrl_priv,
-                                         (dev->satisfying_bytes ==
-                                          (128 << ((uint32_t) dev->last_sector.id.n))) ? 1 : 0);
+                drv->ctrl->sector_finishcompare(drv->ctrl_priv, drv->xfer.scan_result);
             else
                 drv->ctrl->sector_finishread(drv->ctrl_priv);
         }
@@ -2659,12 +2453,12 @@ d86f_turbo_write(void *priv, const int side)
     d86f_t *     dev = (d86f_t *) drv->d86f_priv;
     uint8_t      dat = 0;
 
-    dat = d86f_get_data(drv, 0);
+    dat = d86f_get_data(drv, dev->turbo_pos);
     drv->d86f_handler.write_data(drv, side, dev->turbo_pos, dat);
 
     dev->turbo_pos++;
 
-    if (dev->turbo_pos >= (128 << dev->last_sector.id.n)) {
+    if (dev->turbo_pos >= d86f_sector_size(dev->last_sector.id.n)) {
         /* We've written the data. */
         dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                     dev->data_find.bytes_obtained = 0;
@@ -2681,7 +2475,7 @@ d86f_turbo_format(void *priv, const int side, int nop)
     fdd_drive_t *  drv = (fdd_drive_t *) priv;
     d86f_t *       dev = (d86f_t *) drv->d86f_priv;
     const uint16_t sc  = drv->xfer.format_sectors;
-    const uint16_t dtl = 128 << drv->xfer.format_n;
+    const uint16_t dtl = d86f_sector_size(drv->xfer.format_n);
 
     /* HD-COPY's "Is the data rate correct?" format. */
     if ((dev->version == 0x0063) && (drv->xfer.format_n == 3) && (sc == 2))
@@ -2689,7 +2483,7 @@ d86f_turbo_format(void *priv, const int side, int nop)
 
     if (dev->datac <= 3) {
         fdd_sector_id_t *fid = drv->xfer.format_id;
-        int dat = drv->ctrl->getdata(drv->ctrl_priv, 0);
+        int dat = drv->ctrl->getdata(drv->ctrl_priv, dev->datac == 3);
         if (dat != -1)
             dat &= 0xff;
         if ((dat == -1) && (dev->datac < 3))
@@ -2721,7 +2515,7 @@ d86f_turbo_format(void *priv, const int side, int nop)
     if (dev->datac == 6) {
         dev->datac = 0;
 
-        if (dev->sector_count < sc) {
+        if (dev->sector_count < sc && !drv->ctrl->terminal_count(drv->ctrl_priv)) {
             /* Sector within allotted amount. */
             drv->ctrl->request_next_sector_id(drv->ctrl_priv);
         } else {
@@ -2731,25 +2525,21 @@ d86f_turbo_format(void *priv, const int side, int nop)
     }
 }
 
-int
-d86f_sector_is_present(void *priv, const int side, const uint8_t c, const uint8_t h,
-                       const uint8_t r, const uint8_t n)
+static int
+d86f_find_sector(d86f_t *dev, int side)
 {
-    fdd_drive_t * drv = (fdd_drive_t *) priv;
-    const d86f_t *dev = (d86f_t *) drv->d86f_priv;
-
-    if (dev->last_side_sector[side]) {
-        sector_t *s = dev->last_side_sector[side];
-        while (s) {
-            if ((s->c == c) && (s->h == h) && (s->r == r) && (s->n == n))
-                return 1;
-            if (!s->prev)
-                break;
-            sector_t *t = s->prev;
-            s = t;
+    for (const sector_t *s = dev->last_side_sector[side]; s; s = s->prev) {
+        if (s->flags & SECTOR_NO_ID)
+            continue;
+        dev->id_found = 1;
+        if (s->c != dev->req_sector.id.c)
+            dev->error_condition |= s->c == 0xff ? 8 : 0x10;
+        else if (s->h == dev->req_sector.id.h && s->r == dev->req_sector.id.r && s->n == dev->req_sector.id.n) {
+            dev->error_condition = 0;
+            dev->turbo_flags     = s->flags;
+            return 1;
         }
     }
-
     return 0;
 }
 
@@ -2775,151 +2565,85 @@ d86f_turbo_poll(void *priv, const int side)
         case STATE_0D_SPIN_TO_INDEX:
             dev->sector_count = 0;
             dev->datac        = 5;
-            fallthrough;
-
-        case STATE_02_SPIN_TO_INDEX:
             drv->ctrl->index_pulse(drv->ctrl_priv);
-            dev->state++;
-            return;
-
-        case STATE_02_FIND_ID:
-            if (!d86f_sector_is_present(drv, side,
-                                        drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.c,
-                                        drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.h,
-                                        drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.r,
-                                        drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n)) {
-                dev->id_find.sync_marks = dev->id_find.bits_obtained = dev->id_find.bytes_obtained = dev->error_condition = 0;
-                drv->ctrl->nosector(drv->ctrl_priv);
-                dev->state = STATE_IDLE;
-                return;
-            }
-            dev->last_sector.id.c = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.c;
-            dev->last_sector.id.h = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.h;
-            dev->last_sector.id.r = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.r;
-            dev->last_sector.id.n = drv->ctrl->get_read_track_sector(drv->ctrl_priv).id.n;
-            drv->d86f_handler.set_sector(drv, side,
-                                         dev->last_sector.id.c,
-                                         dev->last_sector.id.h,
-                                         dev->last_sector.id.r,
-                                         dev->last_sector.id.n);
-            dev->turbo_pos = 0;
             dev->state++;
             return;
 
         case STATE_05_FIND_ID:
-        case STATE_09_FIND_ID:
         case STATE_06_FIND_ID:
         case STATE_0C_FIND_ID:
         case STATE_11_FIND_ID:
         case STATE_16_FIND_ID: {
-            const int pcn = drv->ctrl->get_pcn(drv->ctrl_priv,
-                                               dev->req_sector.id.h);
-            if (!d86f_sector_is_present(drv, side,
-                                        dev->req_sector.id.c,
-                                        dev->req_sector.id.h,
-                                        dev->req_sector.id.r,
-                                        dev->req_sector.id.n)) {
-                dev->id_find.sync_marks = dev->id_find.bits_obtained  =
-                                          dev->id_find.bytes_obtained =
-                                          dev->error_condition        = 0;
-                if (d86f_sector_is_present(drv, side,
-                                           pcn,
-                                           dev->req_sector.id.h,
-                                           dev->req_sector.id.r,
-                                           dev->req_sector.id.n))
-                    drv->ctrl->wrongcylinder(drv->ctrl_priv);
-                else
-                    drv->ctrl->nosector(drv->ctrl_priv);
-                dev->state = STATE_IDLE;
-                return;
-            } else if (d86f_sector_flags(drv, side,
-                                         dev->req_sector.id.c,
-                                         dev->req_sector.id.h,
-                                         dev->req_sector.id.r,
-                                         dev->req_sector.id.n) & SECTOR_NO_ID) {
-                dev->id_find.sync_marks = dev->id_find.bits_obtained  =
-                dev->id_find.bytes_obtained =
-                dev->error_condition        = 0;
-                drv->ctrl->noidam(drv->ctrl_priv);
-                dev->state = STATE_IDLE;
+            if (!d86f_find_sector(dev, side)) {
+                d86f_id_timeout(drv, dev);
                 return;
             }
-            dev->last_sector.id.c = dev->req_sector.id.c;
-            dev->last_sector.id.h = dev->req_sector.id.h;
-            dev->last_sector.id.r = dev->req_sector.id.r;
-            dev->last_sector.id.n = dev->req_sector.id.n;
+            /* A normal write to a deleted or damaged sector must replace
+               its mark and CRC, not just change the backing data. */
+            if (dev->state == STATE_05_FIND_ID && (dev->turbo_flags & (SECTOR_DELETED_DATA | SECTOR_CRC_ERROR))) {
+                dev->decode_ids[side] = 1;
+                return;
+            }
+            dev->last_sector = dev->req_sector;
             drv->d86f_handler.set_sector(drv, side,
                                          dev->last_sector.id.c,
                                          dev->last_sector.id.h,
                                          dev->last_sector.id.r,
                                          dev->last_sector.id.n);
-            fallthrough;
-        }
-        case STATE_0A_FIND_ID:
             drv->ctrl->index_pulse(drv->ctrl_priv);
             dev->turbo_pos = 0;
             dev->state++;
             return;
-
-        case STATE_0A_READ_ID:
-            dev->id_find.sync_marks = dev->id_find.bits_obtained  =
-                                      dev->id_find.bytes_obtained =
-                                      dev->error_condition        = 0;
-            drv->ctrl->sectorid(drv->ctrl_priv, dev->last_sector.id.c, dev->last_sector.id.h,
-                                   dev->last_sector.id.r, dev->last_sector.id.n,
-                                   0, 0);
-            dev->state = STATE_IDLE;
-            break;
+        }
 
         case STATE_06_FIND_DATA:
+        case STATE_11_FIND_DATA:
         case STATE_0C_FIND_DATA: {
-            const uint8_t flags = d86f_sector_flags(drv, side,
-                                                    dev->req_sector.id.c, dev->req_sector.id.h,
-                                                    dev->req_sector.id.r, dev->req_sector.id.n);
-            if (!!(flags & SECTOR_DELETED_DATA) != (dev->state == STATE_0C_FIND_DATA)) {
+            if (!!(dev->turbo_flags & SECTOR_DELETED_DATA) != (dev->state == STATE_0C_FIND_DATA)) {
                 drv->ctrl->set_wrong_am(drv->ctrl_priv);
                 if (drv->xfer.sk) {
-                    dev->error_condition = 0;
-                    dev->state           = STATE_IDLE;
-                    drv->ctrl->sector_finishread(drv->ctrl_priv);
+                    const int scan = dev->state == STATE_11_FIND_DATA;
+                    dev->state = STATE_IDLE;
+                    if (scan)
+                        drv->ctrl->sector_finishcompare(drv->ctrl_priv, FDD_SCAN_MISS);
+                    else
+                        drv->ctrl->sector_finishread(drv->ctrl_priv);
                     return;
                 }
             }
+            if (dev->state == STATE_11_FIND_DATA && !drv->xfer.dma)
+                drv->ctrl->write_sector_ready(drv->ctrl_priv);
             dev->state++;
             break;
         }
 
         case STATE_05_READ_ID:
-        case STATE_09_READ_ID:
             if (!drv->xfer.dma)
                 drv->ctrl->write_sector_ready(drv->ctrl_priv);
             fallthrough;
-        case STATE_02_READ_ID: case STATE_02_FIND_DATA:
         case STATE_05_FIND_DATA:
         case STATE_06_READ_ID:
-        case STATE_09_FIND_DATA:
         case STATE_0C_READ_ID:
-        case STATE_11_READ_ID: case STATE_11_FIND_DATA:
-        case STATE_16_READ_ID: case STATE_16_FIND_DATA:
+        case STATE_11_READ_ID:
+        case STATE_16_READ_ID:
+        case STATE_16_FIND_DATA:
             dev->state++;
             break;
 
-        case STATE_02_READ_DATA:
         case STATE_06_READ_DATA:
         case STATE_0C_READ_DATA:
         case STATE_11_SCAN_DATA:
         case STATE_16_VERIFY_DATA:
             if (drv->xfer.dma)
-                for (int i = 0; i < (128 << dev->last_sector.id.n); i++)
+                for (uint32_t i = 0; i < d86f_sector_size(dev->last_sector.id.n); i++)
                     d86f_turbo_read(drv, side);
             else
                 d86f_turbo_read(drv, side);
             break;
 
         case STATE_05_WRITE_DATA:
-        case STATE_09_WRITE_DATA:
             if (drv->xfer.dma)
-                for (int i = 0; i < (128 << dev->last_sector.id.n); i++)
+                for (uint32_t i = 0; i < d86f_sector_size(dev->last_sector.id.n); i++)
                     d86f_turbo_write(drv, side);
             else
                 d86f_turbo_write(drv, side);
@@ -2987,6 +2711,11 @@ d86f_poll(void *priv)
         case STATE_0C_FIND_ID:
         case STATE_11_FIND_ID:
         case STATE_16_FIND_ID:
+            if (dev->gap_bits) {
+                dev->gap_bits--;
+                d86f_get_bit(drv, side);
+                break;
+            }
             if (mfm)
                 d86f_find_address_mark_mfm(drv, side, &(dev->id_find),0x5554, 0,
                                            0, 0);
@@ -3033,10 +2762,7 @@ d86f_poll(void *priv)
 
         case STATE_05_FIND_DATA:
         case STATE_09_FIND_DATA:
-            if (mfm)
-                d86f_write_find_address_mark_mfm(drv, side, &(dev->data_find));
-            else
-                d86f_write_find_address_mark_fm(drv, side, &(dev->data_find));
+            d86f_write_preamble(drv, side, mfm);
             break;
 
         case STATE_0C_FIND_DATA:
@@ -3048,6 +2774,15 @@ d86f_poll(void *priv)
                 d86f_find_address_mark_fm(drv, side, &(dev->data_find), 0xf56a,
                                           0xf56f, 0xf57e,
                                           drv->xfer.sk | 2);
+            break;
+
+        case STATE_SKIP_DATA:
+        case STATE_SKIP_SCAN:
+            /* Clock past the skipped data and CRC without looking for ID
+               patterns embedded in the payload or requesting host bytes. */
+            if (++dev->data_find.bits_obtained >= (d86f_sector_size(dev->last_sector.id.n) + 2) * 16) {
+                d86f_finish_field(drv, 0);
+            }
             break;
 
         case STATE_02_READ_DATA:
@@ -3113,6 +2848,8 @@ d86f_poll(void *priv)
                 drv->ctrl->nodataam(drv->ctrl_priv);
                 break;
 
+            case STATE_SKIP_DATA:
+            case STATE_SKIP_SCAN:
             case STATE_02_SPIN_TO_INDEX:
             case STATE_02_READ_DATA:
             case STATE_05_WRITE_DATA:
@@ -3130,19 +2867,7 @@ d86f_poll(void *priv)
                 break;
 
             default:
-                dev->state = STATE_IDLE;
-                if (dev->id_found) {
-                    if (dev->error_condition & 0x18) {
-                        if ((dev->error_condition & 0x18) == 0x08)
-                            drv->ctrl->badcylinder(drv->ctrl_priv);
-                        if ((dev->error_condition & 0x10) == 0x10)
-                            drv->ctrl->wrongcylinder(drv->ctrl_priv);
-                        else
-                            drv->ctrl->nosector(drv->ctrl_priv);
-                    } else
-                        drv->ctrl->nosector(drv->ctrl_priv);
-                } else
-                    drv->ctrl->noidam(drv->ctrl_priv);
+                d86f_id_timeout(drv, dev);
                 break;
         }
     }
@@ -3176,7 +2901,7 @@ d86f_prepare_pretrack(void *priv, const int side, const int iso)
         raw_size = (raw_size >> 4);
 
     dev->index_hole_pos[side] = 0;
-    dev->id_crc_error[side]   = 0;
+    dev->decode_ids[side]   = 0;
 
     d86f_destroy_linked_lists(drv, side);
 
@@ -3228,6 +2953,9 @@ d86f_prepare_sector(void *priv, const int side, const int prev_pos, uint8_t *id_
     /* Keep the turbo sector list whatever the drive's current turbo
        setting: turbo can be turned on while this track is under the
        head, and turbo reads look sectors up here without reseeking. */
+    if (flags & (SECTOR_NO_ID | SECTOR_NO_DATA))
+        dev->decode_ids[side] = 1;
+
     if (dev->version == 0x0063) {
         sector_t *s = (sector_t *) calloc(1, sizeof(sector_t));
         s->c     = id_buf[0];
@@ -3276,7 +3004,7 @@ d86f_prepare_sector(void *priv, const int side, const int prev_pos, uint8_t *id_
             d86f_calccrc(dev, id_buf[i]);
         }
         if (flags & SECTOR_ID_CRC_ERROR) {
-            dev->id_crc_error[side] = 1;
+            dev->decode_ids[side] = 1;
             dev->calc_crc.word ^= 1;
         }
         for (i = 1; i >= 0; i--) {
@@ -3574,7 +3302,7 @@ d86f_zero_track(void *priv)
     d86f_t *     dev   = (d86f_t *) drv->d86f_priv;
     const int    sides = d86f_get_sides(drv);
 
-    memset(dev->id_crc_error, 0, sizeof(dev->id_crc_error));
+    memset(dev->decode_ids, 0, sizeof(dev->decode_ids));
     for (int side = 0; side < sides; side++) {
         if (d86f_has_surface_desc(drv) && dev->track_surface_data[side])
             memset(dev->track_surface_data[side], 0, 106096);
@@ -3860,8 +3588,8 @@ d86f_common_command(void *priv, const int sector, const int track, const int sid
 
     dev->id_find.sync_marks = dev->id_find.bits_obtained = dev->id_find.bytes_obtained = 0;
     dev->data_find.sync_marks = dev->data_find.bits_obtained = dev->data_find.bytes_obtained = 0;
-    dev->index_count = dev->error_condition = dev->satisfying_bytes = 0;
-    dev->id_found                                                   = 0;
+    dev->index_count = dev->error_condition = 0;
+    dev->id_found = dev->gap_bits = 0;
     dev->dma_over                                                   = 0;
 
     return 1;
@@ -3970,8 +3698,8 @@ d86f_readaddress(void *priv, UNUSED(int side), UNUSED(int rate))
                               dev->id_find.bytes_obtained = 0;
     dev->data_find.sync_marks = dev->data_find.bits_obtained  =
                                 dev->data_find.bytes_obtained = 0;
-    dev->index_count = dev->error_condition = dev->satisfying_bytes = 0;
-    dev->id_found                                                   = 0;
+    dev->index_count = dev->error_condition = 0;
+    dev->id_found = dev->gap_bits = 0;
     dev->dma_over                                                   = 0;
 
     if (d86f_wrong_densel(drv)) {
@@ -4081,7 +3809,7 @@ d86f_common_format(void *priv, const int side, UNUSED(int rate), const uint8_t f
 
     dev->id_find.sync_marks = dev->id_find.bits_obtained = dev->id_find.bytes_obtained = 0;
     dev->data_find.sync_marks = dev->data_find.bits_obtained = dev->data_find.bytes_obtained = 0;
-    dev->index_count = dev->error_condition = dev->satisfying_bytes = dev->sector_count = 0;
+    dev->index_count = dev->error_condition = dev->sector_count = 0;
     dev->dma_over        = 0;
     dev->format_id_count = 0;
 

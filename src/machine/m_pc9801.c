@@ -17,24 +17,24 @@
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
 #include <86box/sound.h>
+#include <86box/scsi.h>
 
 /* PC-9801VX */
 static const device_config_t pc9801vx_config[] = {
     // clang-format off
+    /* Keep a non-BIOS option first so machine_available() also checks
+       the shared font ROMs and the exact sizes of the VX firmware files. */
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
+        .name        = "floppy_fixed_ports",
+        .description = "Floppy port switching (SW3-1)",
         .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
+        .default_int = 0,
         .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   }, /* Preserve the original PC-98 key-position mapping. */
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  }, /* Adapt US ANSI symbols for a PC-98 alphanumeric guest keymap. */
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO }, /* The tested Plamo installer exchanges the grave and tilde positions. */
-            { .description = ""                                                                 }
+            { .description = "Automatic port exchange", .value = 0 },
+            { .description = "Fixed port range",        .value = 1 },
+            { .description = ""                                    }
         }
     },
-    /* Keep the keyboard setting first so machine_available() also checks
-       the shared font ROMs and the exact sizes of the VX firmware files. */
     {
         .name           = "bios",
         .description    = "BIOS Version",
@@ -81,17 +81,6 @@ static const device_config_t pc9801vx_config[] = {
         }
     },
     {
-        .name        = "floppy_fixed_ports",
-        .description = "Floppy port switching (SW3-1)",
-        .type        = CONFIG_SELECTION,
-        .default_int = 0,
-        .selection   = {
-            { .description = "Automatic port exchange", .value = 0 },
-            { .description = "Fixed port range",        .value = 1 },
-            { .description = ""                                    }
-        }
-    },
-    {
         .name        = "floppy_startup_density",
         .description = "Floppy density preference (SW3-2)",
         .type        = CONFIG_SELECTION,
@@ -116,21 +105,6 @@ static const device_config_t pc9801vx_config[] = {
             { .description = "100%",       .value = 100 },
             { .description = ""                         }
         }
-    },
-    {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
-        .name = "",
-        .type = CONFIG_ADVANCED
     },
     {
         .name        = "gdc_clock_fast",
@@ -199,18 +173,6 @@ machine_pc9801vx_init(const machine_t *model)
 static const device_config_t pc9801da_config[] = {
     // clang-format off
     {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
-    {
         .name        = "initialize_memory_switch",
         .description = "Initialize memory switch on boot (SW3)",
         .type        = CONFIG_BINARY,
@@ -226,12 +188,6 @@ static const device_config_t pc9801da_config[] = {
         .name        = "",
         .description = "Compatibility",
         .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "continuous_vrtc",
-        .description = "Raise IRQ 2 on every vertical retrace",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
     },
     {
         .name        = "skip_timer_checks",
@@ -258,7 +214,7 @@ const device_t pc9801da_device = {
 };
 
 static const device_t pc9801da_motherboard_device = {
-    .name          = "NEC PC-9801DA motherboard (experimental)",
+    .name          = "NEC PC-9801DA motherboard",
     .internal_name = "pc9801da_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -286,6 +242,9 @@ machine_pc9801da_init(const machine_t *model)
     if (model->ide_device)
         device_add(model->ide_device);
 
+    if (scsi_card_current[0] == SCSI_CARD_INTERNAL)
+        device_add_inst(model->scsi_device, 1);
+
     /* Slot 1 is fixed onboard hardware. The front DIP SW7 is the
      * physical onboard-sound disconnect; System Setup only owns the
      * software sound BIOS/interrupt options. */
@@ -308,18 +267,6 @@ machine_pc9801da_init(const machine_t *model)
 /* PC-9801BX4 */
 static const device_config_t pc9801bx4_config[] = {
     // clang-format off
-    {
-        .name        = "host_keyboard_layout",
-        .description = "Host keyboard mapping",
-        .type        = CONFIG_SELECTION,
-        .default_int = PC98_HOST_KEYS_NATIVE,
-        .selection   = {
-            { .description = "PC-98 key positions",            .value = PC98_HOST_KEYS_NATIVE   },
-            { .description = "US ANSI symbols (PC-98 keymap)", .value = PC98_HOST_KEYS_US_PC98  },
-            { .description = "US ANSI symbols (Plamo Linux)",  .value = PC98_HOST_KEYS_US_PLAMO },
-            { .description = ""                                                                 }
-        }
-    },
     {
         .name        = "odd_line_brightness",
         .description = "Odd raster brightness (200-line mode)",
@@ -353,7 +300,7 @@ const device_t pc9801bx4_device = {
 };
 
 static const device_t pc9801bx4_motherboard_device = {
-    .name          = "NEC PC-9801BX4 legacy motherboard (experimental)",
+    .name          = "NEC PC-9801BX4 motherboard",
     .internal_name = "pc9801bx4_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -371,7 +318,7 @@ machine_pc9801bx4_init(const machine_t *model)
 {
     pc98_board_variant = PC98_VARIANT_BX4;
     if (!bios_only)
-        pclog("[PC98] BX4 experimental: running supplied BX4 firmware; PMC is not "
+        pclog("[PC98] BX4: running supplied BX4 firmware; PMC is not "
               "implemented; onboard IDE uses the Ap2 model\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;
@@ -424,7 +371,7 @@ const device_t pc9821xe10_device = {
 };
 
 static const device_t pc9821xe10_motherboard_device = {
-    .name          = "NEC PC-9821Xe10 motherboard (experimental)",
+    .name          = "NEC PC-9821Xe10 motherboard",
     .internal_name = "pc9821xe10_motherboard",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
     .local         = 0,
@@ -455,7 +402,7 @@ int
 machine_pc98_has_kbd_leds(int m)
 {
     return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
-           (machines[m].init == machine_pc9821ap2_init);
+           (machines[m].init == machine_pc9821ap2_init) || (machines[m].init == machine_pc9821an_init);
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
@@ -471,7 +418,7 @@ machine_pc9821xe10_init(const machine_t *model)
 {
     pc98_board_variant = PC98_VARIANT_XE10;
     if (!bios_only)
-        pclog("[PC98] Xe10 experimental: running supplied Xe10 firmware; PMC is not "
+        pclog("[PC98] Xe10: running supplied Xe10 firmware; PMC is not "
               "implemented\n");
     if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
         return 0;

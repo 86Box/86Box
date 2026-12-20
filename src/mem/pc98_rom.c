@@ -78,6 +78,8 @@ pc98_rom_find(const char *const *candidates, char *out, size_t out_len,
 #define PC9821AP2_FLASH_SIZE 0x80000u
 #define PC9821AP2_ITF_PATH   "roms/machines/pc9821ap2/itf.rom"
 #define PC9821AP2_BIOS_PATH  "roms/machines/pc9821ap2/bios.rom"
+/* PC-9821An: a getitf98 set, as for the BX4 (PC98BANK0.BIN..PC98BANK7.BIN). */
+#define PC9821AN_ROM_DIR     "roms/machines/pc9821an"
 /* PC-9801DA: 256 KiB firmware in two 27C010 EPROMs.  HRC02 carries the
  * even byte lane and HRC01 the odd one.  A ready-made 0x30000 IPL, a
  * merged 0x40000 image and split ITF/BIOS files are accepted as well. */
@@ -345,16 +347,24 @@ pc98_ipl_available(void)
            pc98_vx_rom_set(NULL) != NULL;
 }
 
+static int      pc98_getitf98_banks_available(const char *dir);
+static uint8_t *pc98_getitf98_banks_load(const char *dir);
+
 /* The Ap2's whole 512 KiB flash image. Its first eight 32 KiB banks follow the
  * same logical getitf98 layout as the BX4's: bank 3 the IDE BIOS (an
  * expansion-ROM header at offset 0), bank 4 the ITF (reset vector JMP
  * F800:0000), banks 5-7 BASIC and the system BIOS (reset vector JMP FD80:0000).
  * Banks 8-15 are outside the E0h..EEh selection decoded at 043Fh; banks 10
  * and 15 also end in ITF-style reset vectors, and what selects them is not
- * known. Like the BX4's, an image of any other size is rejected. */
+ * known. Like the BX4's, an image of any other size is rejected.  The An's
+ * firmware comes instead as a getitf98 set of logical banks 0-7, laid out as
+ * the Ap2's banks 0-7. */
 uint8_t *
 pc9821ap2_banks_load(void)
 {
+    if (pc98_board_variant == PC98_VARIANT_AN)
+        return pc98_getitf98_banks_load(PC9821AN_ROM_DIR);
+
     uint8_t *flash = malloc(PC9821AP2_FLASH_SIZE);
     uint8_t *banks;
 
@@ -387,7 +397,7 @@ pc9821ap2_ipl_load(void)
         return ipl;
     }
 
-    if (pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE)) {
+    if ((pc98_board_variant != PC98_VARIANT_AN) && pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE)) {
         if (!pc98_rom_read_exact(PC9821AP2_ITF_PATH, ipl + 0x10000u, 0x8000u) || !pc98_rom_read_exact(PC9821AP2_BIOS_PATH, ipl + 0x18000u, PC98_IPL_WINDOW_SIZE)) {
             free(ipl);
             return NULL;
@@ -400,8 +410,16 @@ pc9821ap2_ipl_load(void)
 }
 
 int
+pc9821an_ipl_available(void)
+{
+    return pc98_getitf98_banks_available(PC9821AN_ROM_DIR);
+}
+
+int
 pc9821ap2_ipl_available(void)
 {
+    if (pc98_board_variant == PC98_VARIANT_AN)
+        return pc9821an_ipl_available();
     return pc98_rom_has_size(PC9821AP2_FLASH_PATH, PC9821AP2_FLASH_SIZE) || (pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE));
 }
 
@@ -419,24 +437,32 @@ pc98_ipl_window_offset(uint32_t addr)
 
 pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
 
-/* The BX4 and the Xe10 run the same firmware, so both machines load the one
- * set under the dump author's getitf98 file names. */
+/* getitf98 writes logical banks 0-7 as PC98BANK0.BIN..PC98BANK7.BIN.  The BX4 and the Xe10 run the same firmware, so both
+ * machines load the one set. */
+#define PC98_BX4_ROM_DIR "roms/machines/pc9801bx4"
+
 static void
-pc98_bx4_bank_path(unsigned bank, char *path, size_t len)
+pc98_getitf98_bank_path(const char *dir, unsigned bank, char *path, size_t len)
 {
-    snprintf(path, len, "roms/machines/pc9801bx4/PC98BANK%u.BIN", bank);
+    snprintf(path, len, "%s/PC98BANK%u.BIN", dir, bank);
+}
+
+static int
+pc98_getitf98_banks_available(const char *dir)
+{
+    char path[PC98_ROM_PATH_MAX];
+    for (unsigned bank = 0; bank < 8; bank++) {
+        pc98_getitf98_bank_path(dir, bank, path, sizeof(path));
+        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
+            return 0;
+    }
+    return 1;
 }
 
 int
 pc98_bx4_banks_available(void)
 {
-    char path[PC98_ROM_PATH_MAX];
-    for (unsigned bank = 0; bank < 8; bank++) {
-        pc98_bx4_bank_path(bank, path, sizeof(path));
-        if (!pc98_rom_has_size(path, PC98_BX4_BANK_SIZE))
-            return 0;
-    }
-    return 1;
+    return pc98_getitf98_banks_available(PC98_BX4_ROM_DIR);
 }
 
 int
@@ -453,15 +479,15 @@ pc98_ipl_available_for_model(pc98_model_t model)
     return pc98_bx4_banks_available();
 }
 
-uint8_t *
-pc98_bx4_banks_load(void)
+static uint8_t *
+pc98_getitf98_banks_load(const char *dir)
 {
     uint8_t *banks = malloc(PC98_BX4_BANKS_SIZE);
     if (!banks)
         return NULL;
     char path[PC98_ROM_PATH_MAX];
     for (unsigned bank = 0; bank < 8; bank++) {
-        pc98_bx4_bank_path(bank, path, sizeof(path));
+        pc98_getitf98_bank_path(dir, bank, path, sizeof(path));
         if (!pc98_rom_read_exact(path, banks + bank * PC98_BX4_BANK_SIZE,
                                  PC98_BX4_BANK_SIZE)) {
             free(banks);
@@ -469,6 +495,12 @@ pc98_bx4_banks_load(void)
         }
     }
     return banks;
+}
+
+uint8_t *
+pc98_bx4_banks_load(void)
+{
+    return pc98_getitf98_banks_load(PC98_BX4_ROM_DIR);
 }
 
 uint8_t *

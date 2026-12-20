@@ -7,7 +7,8 @@
  *          This file is part of the 86Box distribution.
  *
  *          Creative Labs GamePad-I and Blaster GamePad Cobra (GamePad-II)
- *          digital gameport protocol emulation.
+ *          digital gameport protocol emulation. The Cobra 2 USB is in
+ *          joystick_usb.c with the other USB controllers.
  *
  * Authors: Jasmine Iwanek, <jriwanek@gmail.com>
  *

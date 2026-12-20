@@ -19,6 +19,8 @@
 #include <86box/pic.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_philips.h>
+#include <86box/cdrom_cm153.h>
+#include <86box/cdrom_interface.h>
 #include <86box/timer.h>
 #include <86box/ui.h>
 
@@ -45,6 +47,8 @@ typedef struct cm250_t {
     uint32_t   lba, remaining;
     uint8_t    sector[2352];
     unsigned   data_pos, data_len;
+    const device_t *owner_device;
+    int             owner_instance;
 } cm250_t;
 
 static int
@@ -910,29 +914,62 @@ cm_reset(void *priv)
 }
 
 static void *
-cm_init(UNUSED(const device_t *info))
+cm_init_common(uint16_t base, int irq, const device_t *owner, int owner_instance)
 {
     cm250_t *d = calloc(1, sizeof(*d));
-    d->base    = device_get_config_hex16("base");
-    d->irq     = device_get_config_int("irq");
+    int      external = 0;
+
+    d->base          = base;
+    d->irq           = irq;
+    d->owner_device  = owner;
+    d->owner_instance = owner_instance;
+    if ((owner != NULL) && (cdrom_interface_current > 0)) {
+        const device_t *selected = cdrom_interface_get_device(cdrom_interface_current);
+        external = (selected == &philips_cm153_device) || (selected == &philips_cm250_device);
+    }
     timer_add(&d->command_timer, cm_command_done, d, 0);
     timer_add(&d->sector_timer, cm_sector, d, 0);
     for (int i = 0; i < CDROM_NUM; i++) {
-        if (cdrom[i].bus_type == CDROM_BUS_PHILIPS) {
-            d->cd                = &cdrom[i];
-            d->ms                = !strcmp(cdrom_get_internal_name(d->cd->type), "philips_cm205ms");
-            d->cd->priv          = d;
-            d->cd->insert        = cm_insert;
-            d->cd->get_volume    = cm_volume;
-            d->cd->get_channel   = cm_channel;
-            d->cd->cached_sector = d->cd->subc_sector = -1;
-            d->cd->cur_speed                          = 1;
-            break;
+        if (cdrom[i].bus_type != CDROM_BUS_PHILIPS || cdrom[i].priv != NULL)
+            continue;
+        if (owner == NULL) {
+            if (cdrom[i].interface_owner != NULL)
+                continue;
+        } else {
+            if (external || (cdrom[i].interface_owner != NULL &&
+                             (cdrom[i].interface_owner != owner ||
+                              cdrom[i].interface_owner_instance != owner_instance)))
+                continue;
         }
+        d->cd                = &cdrom[i];
+        d->ms                = !strcmp(cdrom_get_internal_name(d->cd->type), "philips_cm205ms");
+        d->cd->priv          = d;
+        d->cd->insert        = cm_insert;
+        d->cd->get_volume    = cm_volume;
+        d->cd->get_channel   = cm_channel;
+        d->cd->cached_sector = d->cd->subc_sector = -1;
+        d->cd->cur_speed                          = 1;
+        if (owner != NULL) {
+            d->cd->interface_owner          = owner;
+            d->cd->interface_owner_instance = owner_instance;
+        }
+        break;
     }
     cm_reset(d);
     io_sethandler(d->base, 8, cm_in, NULL, NULL, cm_out, NULL, NULL, d);
     return d;
+}
+
+void *
+cm_init_embedded(uint16_t base, int irq, const device_t *owner, int owner_instance)
+{
+    return cm_init_common(base, irq, owner, owner_instance);
+}
+
+static void *
+cm_init(UNUSED(const device_t *info))
+{
+    return cm_init_common(device_get_config_hex16("base"), device_get_config_int("irq"), NULL, 0);
 }
 
 static void
@@ -946,8 +983,19 @@ cm_close(void *priv)
         d->cd->insert      = NULL;
         d->cd->get_volume  = NULL;
         d->cd->get_channel = NULL;
+        if (d->cd->interface_owner == d->owner_device &&
+            d->cd->interface_owner_instance == d->owner_instance) {
+            d->cd->interface_owner          = NULL;
+            d->cd->interface_owner_instance = 0;
+        }
     }
     free(d);
+}
+
+void
+cm_embedded_close(void *priv)
+{
+    cm_close(priv);
 }
 
 static const device_config_t cm250_config[] = {

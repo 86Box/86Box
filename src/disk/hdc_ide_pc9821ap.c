@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Implementation of the NEC PC-9821Ap/Ap2 onboard IDE interface.
+ *          Implementation of the NEC PC-9821Ap/Ap2/An onboard IDE interface.
  *
  *          NEC never documented these ports. This models only what the
  *          Ap2's IDE BIOS uses; where a value is needed it comes from
@@ -27,6 +27,19 @@
  *          models causes callers such as Windows NT 3.1 Setup's ATAPI
  *          probe (0432h <- 07h, checking read-back 01h) to select bank 1
  *          and strand the single-bank IDE BIOS off the primary disk.
+ *
+ *          The PC-9821An (ide_pc9821an_device) has the same IDE BIOS, which
+ *          never selects a bank either, but its board has the two-bank
+ *          interface: on a real An (AM432 probe, WDC AC14300R on bank 0)
+ *          0432h reads back 00h/01h as written, 07h as 01h, 11h and 21h as
+ *          written with bank 0 still addressed, and a write with bit 7 set
+ *          changes nothing; with bank 1 selected and nothing on it, 0644h-064Eh,
+ *          074Ch and 074Eh read FFh (0640h and 0642h were not read), and
+ *          0430h reads 40h.
+ *          Windows 2000's atapi.sys addresses four targets at 0640h through
+ *          0432h, so with one bank it saw each drive twice.  NT 3.1 Setup's
+ *          07h probe now finds two banks on the An, as it would on the real
+ *          board.
  *
  *          The PC-9801BX4 and PC-9821Xe10 (ide_pc9801bx4_device) have two
  *          banks, each an IDE channel behind the same task file: their IDE BIOS
@@ -106,12 +119,18 @@ pc9821ap_ide_log(const char *fmt, ...)
 #    define pc9821ap_ide_log(fmt, ...)
 #endif
 
+/* device_t.local */
+#define PC9821AP_IDE_DUAL_BANK     0x01u /* 0430h-0435h decoded, two banks */
+#define PC9821AP_IDE_EMPTY_FF      0x02u /* a bank with no drive reads FFh */
+
 typedef struct pc9821ap_ide_t {
     void         *boards[2]; /* [1] only on the dual-bank interface */
     uint8_t       banks;     /* 1 or 2 */
+    uint8_t       empty_ff;  /* PC9821AP_IDE_EMPTY_FF */
     uint8_t       bank;      /* 0432h: the bank the task file addresses */
     uint8_t       bank_reg;  /* 0432h as written (bits 6-4 and 0) */
-    uint8_t       bank_irq;  /* 0430h: bank that interrupted, bit 7 = unread */
+    uint8_t       bank_irq;  /* 0430h bit 0: the bank that last interrupted */
+                             /* (and bits 6-4 as last written) */
     uint8_t       hdd_presence; /* 0435h: bit 1 = 1 when no IDE drive present */
     uint8_t       gate;
     uint8_t       irq_lines[2];
@@ -122,6 +141,13 @@ typedef struct pc9821ap_ide_t {
 
 #define PC9821AP_IDE_BOARD(dev) ((dev)->boards[(dev)->bank])
 
+static int pc9821ap_ide_bank_present(unsigned b);
+
+/* An empty bank on the An floats to FFh (AM432: 0644h-064Eh, 074Ch and 074Eh
+   with bank 1 selected; 0640h and 0642h are assumed to float too); elsewhere
+   the IDE core answers. */
+#define PC9821AP_IDE_FLOATS(dev) ((dev)->empty_ff && !pc9821ap_ide_bank_present((dev)->bank))
+
 /* A channel's INTRQ as the IDE core gives it, already gated by nIEN.  Both
    banks share the one interrupt line. */
 static void
@@ -131,7 +157,7 @@ pc9821ap_ide_bank_irq(pc9821ap_ide_t *dev, unsigned bank, int set)
 
     dev->irq_lines[bank] = !!set;
     if (set && !was)
-        dev->bank_irq = (uint8_t) (0x80u | bank);
+        dev->bank_irq = (uint8_t) bank;
 
     const uint8_t line = dev->irq_lines[0] | dev->irq_lines[1];
     if (line != dev->irq_line) {
@@ -247,6 +273,9 @@ pc9821ap_ide_tf_inb(uint16_t port, void *priv)
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
+    if (PC9821AP_IDE_FLOATS(dev))
+        return 0xffu;
+
     return ide_readb(reg, PC9821AP_IDE_BOARD(dev));
 }
 
@@ -256,6 +285,8 @@ pc9821ap_ide_tf_inw(uint16_t port, void *priv)
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
     const uint16_t        reg = (uint16_t) ((port >> 1) & 7u);
 
+    if (PC9821AP_IDE_FLOATS(dev))
+        return 0xffffu;
     if (reg == PC9821AP_IDE_REG_DATA)
         return ide_readw(PC9821AP_IDE_REG_DATA, PC9821AP_IDE_BOARD(dev));
 
@@ -288,6 +319,9 @@ pc9821ap_ide_alt_inb(UNUSED(uint16_t port), void *priv)
 {
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
 
+    if (PC9821AP_IDE_FLOATS(dev))
+        return 0xffu;
+
     return ide_read_alt_status(0u, PC9821AP_IDE_BOARD(dev));
 }
 
@@ -299,31 +333,59 @@ pc9821ap_ide_devctl_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
     ide_write_devctl(0u, val, PC9821AP_IDE_BOARD(dev));
 }
 
-/* Dual-bank interface: 0432h selects the bank the task file addresses and
-   reads it back; 0430h reads the bank that last raised the interrupt, with
-   bit 7 set until this read.  A write with bit 7 set changes neither (the IDE
-   BIOS writes 80h before it reads 0432h).  Bit 6 of a select is kept for the
-   read-back, as NP2kai keeps it (dat & 71h); only bit 0 selects.
+/* Dual-bank interface.  Measured on a real Xe10 (MiSTer_PC9821
+   docs/probes/, cited by file) and a real An (the AM432 probe):
 
-   A write with bit 5 or 4 set programs a bank's PIO timing instead and
-   leaves the selection alone: the IDE BIOS builds those values as
+   0432h, a select (bits 7:4 clear): bit 0 picks the bank and 0432h reads
+   back bit 0 alone: 07h reads 01h on both, 04h and 06h read 00h on the Xe10
+   (KIT2-XE10-IDE2.TXT).  On the Xe10, bits 2:1 set seem to disconnect the
+   task file instead (02h and 04h read 00h everywhere, KIT1-XE10-IDE1.TXT,
+   KIT2-XE10-IDE2.TXT); that is not modelled.
+
+   0432h, bit 5 or 4 set: a PIO timing write.  The bank stays as it was and
+   0432h reads back the value less bit 3: 10h, 20h, 22h, 23h as written and
+   2Ah as 22h on the Xe10 (KIT2-XE10-IDE2.TXT, KIT1-XE10-IDE1.TXT), 11h and
+   21h as written on the An.  The IDE BIOS builds these values as
    ((unit / 2) + 1) << 4 | (PIO mode - 1) (flash bank 3 + 0EDDh..0EE7h, kept
-   at work RAM 2080h, written at 0CD4h..0CE2h), and NEC's NECCDM.SYS writes
-   1Fh + mode (22h for PIO mode 3) after SET FEATURES 03h and then clears
-   nIEN through 074Ch without selecting bank 1 again.  Taking 22h as a bank 0
-   select left the CD-ROM's nIEN set from the BIOS probe, so NECCDM waited
-   forever for its interrupt. */
+   at work RAM 2080h, written at 0CD4h..0CE2h), the An's uncalled routine
+   (bank 3 0DC3h) writes 11h/21h, and NEC's NECCDM.SYS writes 1Fh + mode
+   (22h for PIO mode 3) after SET FEATURES 03h and then clears nIEN through
+   074Ch without selecting bank 1 again.  Taking 22h as a bank 0 select left
+   the CD-ROM's nIEN set from the BIOS probe, so NECCDM waited forever for
+   its interrupt.
+
+   0432h, bit 6 set (bits 5:4 clear): 40h reads back FFh on the Xe10
+   (KIT2-XE10-IDE2.TXT), written with bank 0 already selected, so whether it
+   selects is unmeasured; bit 0 selects here as for any other select, as
+   NP2kai has it.  41h-47h are unmeasured.
+
+   0432h, bit 7 set: the bank stays and 0432h reads back the bank again:
+   01h after 01h then 80h (KIT1-XE10-IDEPROBE.TXT:14-15), 00h after 2Ah then
+   80h (KIT1-XE10-IDE1.TXT).  The Xe10 IDE BIOS writes 80h before it reads
+   0432h in its interrupt handler.
+
+   0430h reads with bit 6 set and bit 0 = the bank that last raised the
+   interrupt: 41h on the Xe10 with its disk on bank 1 (IDE.TXT), 40h with it
+   on bank 0 (XPORT-XE10-XPIDE.TXT:26) and on the An.  Bit 7 is unmeasured
+   while an interrupt is pending.  The BX4/Xe10 IDE BIOS reads 0430h first
+   thing in its interrupt handler (flash bank 3 19D2h) and compares it with
+   80h | the bank it is waiting on, but takes the same branch either way, so
+   NEC expected bit 7 with a pending interrupt.  NP2kai latches bit 7 until
+   0430h is read.  The An's IDE BIOS never reads 0430h, yet the first read
+   on a real An gave 40h after boot, when the BIOS had presumably taken disk
+   interrupts, which a bit latched until read would not give; so here bit 7
+   follows the interrupt line.  That is an inference until a read with an
+   interrupt pending is measured.  A write to 0430h is kept as NP2kai keeps
+   it (dat & 71h); nothing measured writes it. */
 static uint8_t
 pc9821ap_ide_bank_inb(uint16_t port, void *priv)
 {
-    pc9821ap_ide_t *dev = (pc9821ap_ide_t *) priv;
+    const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
 
     if (port == PC9821AP_IDE_PORT_BANK)
         return dev->bank_reg;
 
-    const uint8_t ret = dev->bank_irq;
-    dev->bank_irq &= 0x7fu;
-    return ret;
+    return (uint8_t) (0x40u | (dev->irq_line ? 0x80u : 0x00u) | dev->bank_irq);
 }
 
 static void
@@ -331,15 +393,20 @@ pc9821ap_ide_bank_outb(uint16_t port, uint8_t val, void *priv)
 {
     pc9821ap_ide_t *dev = (pc9821ap_ide_t *) priv;
 
-    if (val & 0x80u)
+    if (port != PC9821AP_IDE_PORT_BANK) {
+        if (!(val & 0x80u))
+            dev->bank_irq = val & 0x71u;
         return;
-    if (port == PC9821AP_IDE_PORT_BANK) {
-        if (val & 0x30u)
-            return; /* PIO timing, not emulated */
-        dev->bank_reg = val & 0x41u;
+    }
+
+    if (val & 0x80u)
+        dev->bank_reg = dev->bank;
+    else if (val & 0x30u)
+        dev->bank_reg = val & 0x37u; /* PIO timing, not emulated; bits 6 and 2 unmeasured */
+    else {
         dev->bank     = val & 0x01u;
-    } else
-        dev->bank_irq = val & 0x71u;
+        dev->bank_reg = (val & 0x40u) ? 0xffu : dev->bank;
+    }
 }
 
 /* Whether a disk or an ATAPI drive is configured on board b's channel. */
@@ -377,6 +444,10 @@ static uint8_t
 pc9821ap_ide_dir_inb(UNUSED(uint16_t port), void *priv)
 {
     const pc9821ap_ide_t *dev = (const pc9821ap_ide_t *) priv;
+
+    if (PC9821AP_IDE_FLOATS(dev))
+        return 0xffu;
+
     const uint8_t         sdh = ide_readb(6u, PC9821AP_IDE_BOARD(dev));
 
     /* Bit 6 = Write Gate (1 = normal), bits 5-2 = inverted head select,
@@ -516,7 +587,8 @@ pc9821ap_ide_init(const device_t *info)
     if (!dev)
         return NULL;
 
-    dev->banks = info->local ? 2 : 1;
+    dev->banks    = (info->local & PC9821AP_IDE_DUAL_BANK) ? 2 : 1;
+    dev->empty_ff = (uint8_t) (info->local & PC9821AP_IDE_EMPTY_FF);
     for (unsigned b = 0; b < dev->banks; b++) {
         dev->boards[b] = ide_pc98_init((int) b);
         if (!dev->boards[b]) {
@@ -566,7 +638,7 @@ const device_t ide_pc9801bx4_device = {
     .name          = "NEC PC-9801BX4/PC-9821Xe10 Onboard IDE",
     .internal_name = "ide_pc9801bx4",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .local         = 1,
+    .local         = PC9821AP_IDE_DUAL_BANK,
     .init          = pc9821ap_ide_init,
     .close         = pc9821ap_ide_close,
     .reset         = pc9821ap_ide_reset,
@@ -575,5 +647,23 @@ const device_t ide_pc9801bx4_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "PC-9801BX4 IDE",
+    .ide_boards    = ide_boards_pri_sec
+};
+
+/* PC-9821An: the two-bank interface under the Ap2's single-bank IDE BIOS; an
+   empty bank reads FFh. */
+const device_t ide_pc9821an_device = {
+    .name          = "NEC PC-9821An Onboard IDE",
+    .internal_name = "ide_pc9821an",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = PC9821AP_IDE_DUAL_BANK | PC9821AP_IDE_EMPTY_FF,
+    .init          = pc9821ap_ide_init,
+    .close         = pc9821ap_ide_close,
+    .reset         = pc9821ap_ide_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "PC-9821An IDE",
     .ide_boards    = ide_boards_pri_sec
 };

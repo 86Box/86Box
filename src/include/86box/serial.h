@@ -204,6 +204,9 @@ typedef struct serial_s {
     uint8_t baud_cycles;
     uint8_t txsr;
     uint8_t txsr_empty;
+    uint8_t tx_burst; /* FIFO mode: two bytes were in the transmit FIFO at once since THRE was last set. */
+    uint8_t tx_held;  /* FIFO mode: the transmit FIFO is empty, but THRE does not show it yet. */
+    uint8_t rx_wait;  /* Bit times until the next character from the host can have arrived. */
     uint8_t msr_set;
     uint8_t irq_state;
     uint8_t irq_direct; /* The interrupt output goes straight to the IRQ, not through OUT2. */
@@ -346,6 +349,7 @@ extern const char     *serial_board_get_internal_name(int board);
 extern int             serial_board_get_from_internal_name(const char *s);
 extern const device_t  ibm_at_serial_16450_device;
 extern const device_t  ibm_pc_serial_8250_device;
+extern const device_t  isa_serial_16550_device;
 extern const device_t  pc9861k_device;
 
 /* ------------------------------------------------------------------------ */

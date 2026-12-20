@@ -8,16 +8,14 @@
  *
  *          Emulation of the Everex EV-158A and EV-178 ISA memory boards.
  *
- *          EV-158A: up to 8 MB in 2 MB banks. Each 2 MB of EMS has its own
- *          gen-1 (Intel Above Board compatible) register set at consecutive
- *          I/O addresses from the table 208/218/258/268/2A8/2B8/2E8h.
+ *          EV-158A: up to 10 MB, with up to 8 MB of EMS. Each 2 MB of
+ *          EMS has its own gen-1 register set at consecutive I/O addresses
+ *          from the table 208/218/258/268/2A8/2B8/2E8h.
  *
- *          EV-178: Everex "AMZ" enhanced register set - 64 mapping registers,
- *          one per 16 KB of the first megabyte, 10-bit page numbers (16 MB),
- *          with switch and configuration readbacks.
+ *          EV-178: indexed translation table at 32A0h-3FA0h, with four
+ *          16 MB address spaces and 16 KB pages.
  *
- *          Register layouts are from the Everex EMM.SYS 4.01-4.05 drivers,
- *          see temporary/Everex_EMM_Spec.md. Both run Everex's own drivers.
+ *          Register layouts are from the Everex EMM.SYS 4.01-4.05 drivers.
  *
  * Authors: Jasmine Iwanek, <jriwanek@gmail.com>
  *
@@ -36,13 +34,15 @@
 #include <86box/mem.h>
 #include <86box/log.h>
 #include <86box/isamem.h>
+#include <stdbool.h>
+#include <86box/nmc93cxx.h>
 #include <86box/plat_unused.h>
 #include "cpu.h"
 
 #define EV_PG          0x4000u /* 16 KB */
 #define EV158_SETS     4       /* gen-1 register sets (2 MB each) */
-#define EV178_WINDOWS  64      /* 16 KB windows over 0-1 MB */
-#define EV178_CONV_WIN 40      /* windows 0-27h = 0-640 KB */
+#define EV178_WINDOWS  1024    /* 16 KB windows over 0-16 MB */
+#define EV178_TABLE    (4 * EV178_WINDOWS)
 
 #ifdef ENABLE_ISAMEM_EVEREX_LOG
 int isamem_everex_do_log = ENABLE_ISAMEM_EVEREX_LOG;
@@ -93,17 +93,22 @@ typedef struct everex_t {
 
     /* EV-158A */
     int         nsets;
+    uint32_t    ems_page_offset;
     ev158_set_t set[EV158_SETS];
 
     /* EV-178 */
     uint16_t  base;
-    uint8_t   id_state;
-    uint8_t   index;
-    uint16_t  map[EV178_WINDOWS];
+    uint16_t  index;
+    uint8_t   bank;
+    uint8_t   mode;
+    uint8_t   attr_idx;
+    uint8_t   attr[8];
+    uint16_t  map[EV178_TABLE];
     ev_win_t  win[EV178_WINDOWS];
-    uint8_t   sw8200;
-    uint8_t   sw8201;
-    uint8_t   cfgc200;
+    uint8_t   first_ems;
+    uint8_t   first_addr;
+
+    nmc93cxx_eeprom_t *eeprom;
 
     void     *log;
 } everex_t;
@@ -218,7 +223,7 @@ ev158_update(everex_t *dev, int s)
 
     for (int p = 0; p < 4; p++) {
         uint8_t  v   = set->reg[p];
-        uint8_t *ptr = (v & 0x80) ? ev_page(dev, (uint32_t) s * 128 + (v & 0x7f)) : NULL;
+        uint8_t *ptr = (v & 0x80) ? ev_page(dev, dev->ems_page_offset + (uint32_t) s * 128 + (v & 0x7f)) : NULL;
 
         ev_win_set(&set->win[p], ev158_window_addr(set->frame, p), ptr);
     }
@@ -263,15 +268,36 @@ ev158_out(uint16_t port, uint8_t val, void *priv)
 }
 
 /* ---------------------------------------------------------------- */
-/* EV-178 (AMZ enhanced registers)                                  */
+/* EV-178 translation registers                                    */
 /* ---------------------------------------------------------------- */
 static void
 ev178_update(everex_t *dev, int w)
 {
-    uint16_t v   = dev->map[w];
-    uint8_t *ptr = (v & 0x800) ? ev_page(dev, v & 0x3ff) : NULL;
+    uint16_t v   = dev->map[(dev->bank & 3) * EV178_WINDOWS + w];
+    uint8_t *ptr = ((dev->mode & 2) && !(v & 0x800)) ? ev_page(dev, v & 0x7ff) : NULL;
 
     ev_win_set(&dev->win[w], (uint32_t) w * EV_PG, ptr);
+}
+
+static void
+ev178_update_all(everex_t *dev)
+{
+    const int virt = !!(dev->mode & 2);
+
+    if (virt) {
+        if (dev->conv.size)
+            ev_win_set(&dev->conv, dev->conv.addr, NULL);
+        if (dev->ext.size)
+            ev_win_set(&dev->ext, dev->ext.addr, NULL);
+    }
+    for (int w = 0; w < EV178_WINDOWS; w++)
+        ev178_update(dev, w);
+    if (!virt) {
+        if (dev->conv.size)
+            ev_win_set(&dev->conv, dev->conv.addr, dev->ram);
+        if (dev->ext.size)
+            ev_win_set(&dev->ext, dev->ext.addr, dev->ram + dev->conv.size);
+    }
 }
 
 static uint8_t
@@ -279,37 +305,23 @@ ev178_in(uint16_t port, void *priv)
 {
     everex_t *dev = (everex_t *) priv;
     uint8_t   ret = 0xff;
-    int       odd = (port & 1);
 
-    switch (port >> 14) {
-        case 0:
-            if (odd)
-                ret = dev->index;
-            else if ((dev->id_state >= 2) && (dev->id_state < 5)) {
-                ret = (uint8_t) "AMZ"[dev->id_state - 2];
-                dev->id_state++;
-            } else
-                dev->id_state = 0;
-            break;
-        case 1: {
-            uint16_t v = dev->map[dev->index & 0x3f];
-
-            ret = odd ? (v >> 8) : (v & 0xff);
-            /* Bit 6 also steps the index after a high-byte read: EMML's
-               page-map restore (4E01h) reads the windows it keeps and
-               writes 0 to the rest in one auto-increment pass. */
-            if (odd && (dev->index & 0x40))
-                dev->index = (uint8_t) ((dev->index & 0xc0) | ((dev->index + 1) & 0x3f));
-            break;
-        }
+    switch (port - dev->base) {
+        case 0: ret = dev->index & 0xff; break;
+        case 1: ret = dev->index >> 8; break;
         case 2:
-            ret = odd ? dev->sw8201 : dev->sw8200;
-            break;
+        case 4: ret = dev->map[dev->index] & 0xff; break;
         case 3:
-            ret = odd ? 0xff : dev->cfgc200;
+        case 5:
+            ret = dev->map[dev->index] >> 8;
+            if ((port - dev->base) == 5)
+                dev->index = (dev->index + 1) & (EV178_TABLE - 1);
             break;
-        default:
-            break;
+        case 6: ret = dev->bank; break;
+        case 7: ret = dev->mode; break;
+        case 8: ret = dev->attr[dev->attr_idx]; break;
+        case 13: ret = (dev->first_ems & 0xfe) | (nmc93cxx_eeprom_read(dev->eeprom) ? 1 : 0); break;
+        case 14: ret = dev->first_addr; break;
     }
 
     everex_log(dev->log, "EV-178: in  %04X = %02X\n", port, ret);
@@ -321,34 +333,51 @@ static void
 ev178_out(uint16_t port, uint8_t val, void *priv)
 {
     everex_t *dev = (everex_t *) priv;
-    int       odd = (port & 1);
+    int       reg = port - dev->base;
 
     everex_log(dev->log, "EV-178: out %04X, %02X\n", port, val);
 
-    switch (port >> 14) {
-        case 0:
-            if (odd)
-                dev->index = val;
-            else if (val == 0xe5)
-                dev->id_state = 1;
-            else
-                dev->id_state = ((dev->id_state == 1) && (val == 0x5a)) ? 2 : 0;
-            break;
-        case 1: {
-            const int w = dev->index & 0x3f;
+    switch (reg) {
+        case 0: dev->index = (dev->index & 0xf00) | val; break;
+        case 1: dev->index = (dev->index & 0x0ff) | ((val & 0x0f) << 8); break;
+        case 2:
+        case 3:
+        case 4:
+        case 5: {
+            const uint16_t index = dev->index;
 
-            if (odd)
-                dev->map[w] = (uint16_t) ((dev->map[w] & 0x00ff) | (val << 8));
+            if (reg & 1)
+                dev->map[index] = (dev->map[index] & 0x00ff) | ((val & 0x0f) << 8);
             else
-                dev->map[w] = (uint16_t) ((dev->map[w] & 0xff00) | val);
-            ev178_update(dev, w);
-            /* Bit 6: auto-increment after the high byte (read or write). */
-            if (odd && (dev->index & 0x40))
-                dev->index = (uint8_t) ((dev->index & 0xc0) | ((dev->index + 1) & 0x3f));
+                dev->map[index] = (dev->map[index] & 0x0f00) | val;
+            if ((dev->mode & 2) && (index / EV178_WINDOWS == (dev->bank & 3)))
+                ev178_update(dev, index % EV178_WINDOWS);
+            if (reg == 5)
+                dev->index = (index + 1) & (EV178_TABLE - 1);
             break;
         }
-        default: /* B+8201h is written 00h by the driver; no effect known */
+        case 6:
+            if ((dev->bank & 3) != (val & 3)) {
+                dev->bank = val & 0x0f;
+                if (dev->mode & 2)
+                    ev178_update_all(dev);
+            } else
+                dev->bank = val & 0x0f;
             break;
+        case 7:
+            if ((dev->mode ^ val) & 2) {
+                dev->mode = val & 0x0f;
+                ev178_update_all(dev);
+            } else
+                dev->mode = val & 0x0f;
+            break;
+        /* Eight 2-bit registers: +8 selects, +9 writes, +8 reads (the test in the setup utility). */
+        case 8: dev->attr_idx = val & 7; break;
+        case 9: dev->attr[dev->attr_idx] = val & 3; break;
+        case 15: /* configuration EEPROM: bit 0 clock, 1 select, 2 data in */
+            nmc93cxx_eeprom_write(dev->eeprom, !!(val & 0x02), !!(val & 0x01), !!(val & 0x04));
+            break;
+        default: break;
     }
 }
 
@@ -366,6 +395,10 @@ everex_init(const device_t *info)
     dev->log      = log_open("Everex");
     dev->type     = (int) info->local;
     dev->ram_size = (uint32_t) device_get_config_int("size") << 10;
+    if ((dev->type == EV_178) && (dev->ram_size > (8192u << 10))) {
+        log_warning(dev->log, "EV-178: limiting installed memory to 8192 KB\n");
+        dev->ram_size = 8192u << 10;
+    }
     dev->wide     = is286 && (device_get_config_int("width") == 16);
     dev->ram      = (uint8_t *) calloc(1, dev->ram_size);
     dev->pages    = dev->ram_size / EV_PG;
@@ -381,6 +414,15 @@ everex_init(const device_t *info)
         ext_kb = (dev->ram_size >> 10) > conv_kb ? (dev->ram_size >> 10) - conv_kb : 0;
     if ((conv_kb << 10) > dev->ram_size)
         conv_kb = dev->ram_size >> 10;
+    if ((dev->type == EV_178) && ext_kb) {
+        uint32_t ext_start = (uint32_t) device_get_config_int("ext_start");
+        uint32_t available = ext_start < 16384 ? 16384 - ext_start : 0;
+
+        if (ext_kb > available) {
+            log_warning(dev->log, "EV-178: extended memory truncated at 16 MB\n");
+            ext_kb = available;
+        }
+    }
     used = 0;
 
     if (conv_kb) {
@@ -401,17 +443,25 @@ everex_init(const device_t *info)
     if (dev->type == EV_158A) {
         uint16_t base  = (uint16_t) device_get_config_hex16("base");
         int      first = 0;
+        uint32_t ems_kb = (dev->ram_size - used) >> 10;
 
         for (int i = 0; i < 7; i++)
             if (ev_ports[i] == base)
                 first = i;
 
-        /* One register set per 2 MB, at consecutive table addresses. */
-        dev->nsets = (int) ((dev->ram_size + (2048u << 10) - 1) / (2048u << 10));
+        /* Whole 2 MB blocks assigned to linear memory precede EMS port 1.
+           The driver skips any remainder using its port,page argument. */
+        dev->ems_page_offset = (used / (2048u << 10)) * 128;
+        dev->nsets = ems_kb ? (int) (((dev->ram_size - dev->ems_page_offset * EV_PG) +
+                                      (2048u << 10) - 1) / (2048u << 10)) : 0;
+        if (ems_kb > 8192)
+            log_warning(dev->log, "EV-158A: at most 8192 KB can be assigned to EMS\n");
         if (dev->nsets > EV158_SETS)
             dev->nsets = EV158_SETS;
-        if ((first + dev->nsets) > 7)
+        if ((first + dev->nsets) > 7) {
+            log_warning(dev->log, "EV-158A: insufficient consecutive EMS port addresses; some RAM is inaccessible\n");
             dev->nsets = 7 - first;
+        }
 
         for (int s = 0; s < dev->nsets; s++) {
             ev158_set_t *set = &dev->set[s];
@@ -425,35 +475,79 @@ everex_init(const device_t *info)
             everex_log(dev->log, "EV-158A: register set %d at %03X\n", s, set->base);
         }
     } else {
-        int conv_start_blk = conv_kb ? (int) ((640 - conv_kb) / 128) : 0;
-        int banks          = (int) ((dev->pages + 127) / 128);
-
+        /* No linear allocation must not report 640 KB: EMM 4.05 treats that
+           boundary as a zero-iteration LOOP and overwrites its own memory. */
+        uint32_t first_addr = conv_kb ? 640 - conv_kb :
+                              ext_kb ? (uint32_t) device_get_config_int("ext_start") : 1024;
         dev->base = (uint16_t) device_get_config_hex16("base");
+        if ((dev->base & 0x00ff) != 0xa0 || (dev->base < 0x32a0) ||
+            (dev->base > 0x3fa0) || (dev->base == 0x34a0) ||
+            (dev->base == 0x38a0) || (dev->base == 0x3ca0)) {
+            log_warning(dev->log, "EV-178: invalid control address %04X; using 33A0\n", dev->base);
+            dev->base = 0x33a0;
+        }
+        if (conv_kb && ext_kb && (dev->ext.addr != 0x100000))
+            log_warning(dev->log, "EV-178: EMM expects extended memory at 1024 KB when base memory is filled\n");
 
-        /* Switch readbacks are active low, in 128 KB units. */
-        dev->sw8200  = (uint8_t) ((conv_kb ? 0x80 : 0x00) | (~conv_start_blk & 0x7f));
-        /* B+8201h is the first board page given to EMS: everything below it
-           is conventional fill and extended memory (EMM 4.05 at 5660h builds
-           its page list from here). */
-        dev->sw8201  = (uint8_t) (0x80 | (~((conv_kb + ext_kb) / 128) & 0x7f));
-        dev->cfgc200 = (uint8_t) (0x08 | ((banks ? banks : 1) - 1));
+        /* AD and AE report counts and addresses in 128 KB units, shifted
+           left by one. Bit 0 of AD is the data output of the configuration
+           EEPROM, which only stores what the setup utility writes. */
+        dev->first_ems  = (uint8_t) (((conv_kb + ext_kb) / 128) << 1);
+        dev->first_addr = (uint8_t) ((first_addr / 128) << 1);
 
-        for (int w = 0; w < EV178_WINDOWS; w++)
-            ev_win_add(dev, &dev->win[w], (uint32_t) w * EV_PG, EV_PG);
+        for (int i = 0; i < EV178_TABLE; i++)
+            dev->map[i] = 0x800;
+        for (int bank = 0; bank < 4; bank++) {
+            for (uint32_t page = 0; page < conv_kb / 16; page++)
+                dev->map[bank * EV178_WINDOWS + (640 - conv_kb) / 16 + page] = (uint16_t) page;
+            for (uint32_t page = 0; page < ext_kb / 16; page++) {
+                uint32_t w = (dev->ext.addr / EV_PG) + page;
 
-        /* The board supplies its conventional fill from power-on, through
-           the window registers, from board page 0 up. The fill block set
-           up above is replaced by the per-window registers. */
-        if (conv_kb) {
-            ev_win_set(&dev->conv, dev->conv.addr, NULL);
-            for (int w = conv_start_blk * 8, pg = 0; w < EV178_CONV_WIN; w++, pg++) {
-                dev->map[w] = (uint16_t) (0x800 | pg);
-                ev178_update(dev, w);
+                if (w < EV178_WINDOWS)
+                    dev->map[bank * EV178_WINDOWS + w] = (uint16_t) (conv_kb / 16 + page);
             }
         }
 
-        for (int i = 0; i < 4; i++)
-            io_sethandler(dev->base + (i << 14), 2, ev178_in, NULL, NULL, ev178_out, NULL, NULL, dev);
+        for (int w = 0; w < EV178_WINDOWS; w++) {
+            ev_win_t *win = &dev->win[w];
+
+            win->addr = (uint32_t) w * EV_PG;
+            win->size = EV_PG;
+            mem_mapping_add(&win->mapping, win->addr, 0,
+                            ev_readb, dev->wide ? ev_readw : NULL, NULL,
+                            ev_writeb, dev->wide ? ev_writew : NULL, NULL,
+                            NULL, MEM_MAPPING_EXTERNAL, win);
+            mem_mapping_disable(&win->mapping);
+        }
+        io_sethandler(dev->base, 16, ev178_in, NULL, NULL, ev178_out, NULL, NULL, dev);
+
+        {
+            nmc93cxx_eeprom_params_t params;
+            char                     filename[1024] = { 0 };
+
+            snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr",
+                     info->internal_name, device_get_instance());
+            params.type            = NMC_93C46_x16_64;
+            params.default_content = NULL;
+            params.filename        = filename;
+            dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance(), &params);
+
+            /* The setup utility reads its defaults from the EEPROM. Word 1 mirrors AD/AE
+               (bit 8 marks it as programmed), word 2 is the product number (2, 4, 6 or
+               8 MB), and word 3F carries the EV-178 signature. Settings win over the
+               stored ones, as the emulation takes its layout from them. */
+            uint16_t *words = (uint16_t *) nmc93cxx_eeprom_data(dev->eeprom);
+            uint32_t  product = (dev->ram_size >> 20) / 2;
+
+            memset(words, 0x00, 64 * sizeof(uint16_t));
+            words[1]    = (uint16_t) ((dev->first_addr << 8) | dev->first_ems | 0x0100);
+            words[2]    = (uint16_t) (product ? product - 1 : 0);
+            words[0x3f] = 0x0178;
+
+            /* The utility assembles each word from the serial stream low byte first. */
+            for (int i = 0; i < 64; i++)
+                words[i] = (uint16_t) ((words[i] << 8) | (words[i] >> 8));
+        }
     }
 
     everex_log(dev->log, "%s: %u KB, conventional %u KB, extended %u KB, %u pages\n",
@@ -562,15 +656,34 @@ everex_close(void *priv)
     }
 
 static const device_config_t ev158a_config[] = {
-    EV_CFG_SIZE(2048, 8192),
+    EV_CFG_SIZE(2048, 10240),
     EV_CFG_BASE,
     EV_CFG_COMMON,
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t ev178_config[] = {
-    EV_CFG_SIZE(2048, 16384),
-    EV_CFG_BASE,
+    EV_CFG_SIZE(2048, 8192),
+    {
+        .name           = "base",
+        .description    = "Board control address",
+        .type           = CONFIG_HEX16,
+        .default_int    = 0x33a0,
+        .selection      = {
+            { .description = "32A0H", .value = 0x32a0 },
+            { .description = "33A0H", .value = 0x33a0 },
+            { .description = "35A0H", .value = 0x35a0 },
+            { .description = "36A0H", .value = 0x36a0 },
+            { .description = "37A0H", .value = 0x37a0 },
+            { .description = "39A0H", .value = 0x39a0 },
+            { .description = "3AA0H", .value = 0x3aa0 },
+            { .description = "3BA0H", .value = 0x3ba0 },
+            { .description = "3DA0H", .value = 0x3da0 },
+            { .description = "3EA0H", .value = 0x3ea0 },
+            { .description = "3FA0H", .value = 0x3fa0 },
+            { .description = "" }
+        }
+    },
     EV_CFG_COMMON,
     { .name = "", .description = "", .type = CONFIG_END }
 };

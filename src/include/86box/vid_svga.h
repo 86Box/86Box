@@ -62,6 +62,7 @@ typedef struct svga_t {
     uint8_t chain2_write;
     uint8_t chain2_page_select;
     uint8_t chain2_read;
+    uint8_t ibm_vga;
     uint8_t ext_overscan;
     uint8_t bus_size;
     uint8_t lowres;
@@ -259,8 +260,9 @@ typedef struct svga_t {
     uint32_t (*translate_address)(uint32_t addr, void *priv);
     /*If set then another device is driving the monitor output and the SVGA
       card should not attempt to display anything */
-    int   override;
-    void *priv;
+    int             override;
+    void           *priv;
+    const device_t *info; /* Device that owns this state. */
 
     int vga_enabled;
     /* The PS/55 POST BIOS has a special monitor detection for its internal VGA
@@ -325,6 +327,11 @@ typedef struct svga_t {
     int force_dword_mode;
 
     int force_old_addr;
+
+    /* Pixel shifter contents the renderers carry from one line to the next. */
+    uint32_t gfx_col;
+    uint32_t gfx_col2;
+    uint32_t text_col;
 
     int remap_required;
     uint32_t (*remap_func)(struct svga_t *svga, uint32_t in_addr);
@@ -475,6 +482,9 @@ enum {
 };
 
 uint32_t svga_lookup_lut_ram(svga_t* svga, uint32_t val);
+
+/* The default conv_16to32. */
+uint32_t svga_conv_16to32(struct svga_t *svga, uint16_t color, uint8_t bpp);
 
 /* We need a way to add a device with a pointer to a parent device so it can attach itself to it, and
    possibly also a second ATi 68860 RAM DAC type that auto-sets SVGA render on RAM DAC render change. */

@@ -28,6 +28,7 @@
 #include <math.h>
 #include <simde/x86/sse2.h>
 #include "vid_ati_mach64.h"
+#include "vid_ati_mach64_blend.h"
 #include <86box/dma.h>
 #include <86box/agpgart.h>
 
@@ -141,9 +142,16 @@
 /* The GT-B's horizontal scissors are 14 bits, as the 2D engine
    has them (vid_ati_mach64_accel.c): SC_RIGHT 1FFFh opens the scissor, where
    13 bits would make it -1 and clip every scaled or 3D pixel (Midway
-   TouchMaster II's display server sets SC_LEFT_RIGHT to 1FFF3FFFh). */
+   TouchMaster II's display server sets SC_LEFT_RIGHT to 1FFF3FFFh). A real
+   Rage II+ has 13 (SC_RIGHT 1FFFh clips everything, 2000h lets column 0
+   through), so 14 stay with the IIC and the Rage Pro family. */
 #define SC_X_BITS 14
 
+static inline int
+mach64_3d_sc_x_bits(const mach64_t *mach64)
+{
+    return mach64_rage2plus(mach64) ? 13 : SC_X_BITS;
+}
 
 /* Block 0 registers of the Rage Pro (atiregs.h "GTPro"). */
 #define RP_ALPHA_TST_CNTL      0x150
@@ -451,6 +459,24 @@ mach64_3d_s8_12_color(int64_t value)
     return (integer & 0x100) ? 0 : (int) integer;
 }
 
+/*
+ * The Rage II family's drawn color clamps at both ends: on a real II+DVD an
+ * integer part of 100h to 12Ch (bit 24 set) draws 255 and one of 1F8h to
+ * 1FFh draws 0. Where between the two it turns is unmeasured; it is taken
+ * here as the middle, bit 23, the field's last bit but the sign.
+ */
+static inline int
+mach64_3d_s8_12_color_sat(int64_t value, int saturate)
+{
+    uint32_t integer = ((uint32_t) value >> 16) & 0x1ff;
+
+    if (!(integer & 0x100))
+        return (int) integer;
+    if (!saturate || (integer & 0x080))
+        return 0;
+    return 255;
+}
+
 /* Z: S.16.12 in bits 28:0. */
 static int32_t
 mach64_3d_s16_12_decode(uint32_t raw)
@@ -464,13 +490,19 @@ mach64_3d_s16_12_encode(int64_t value)
     return (uint32_t) value & 0x1fffffff;
 }
 
-/* Likewise for Z: the depth compared is the field's, not the wide sum's. */
-static uint16_t
-mach64_3d_s16_12_depth(int64_t value)
+/* The Rage II family clamps Z as it clamps color: 65536 and up writes FFFFh
+   (a rising Z holds FFFFh from 65535 on), below 0 writes 0. The turn between
+   the two is taken at the middle, as for color. */
+static inline uint16_t
+mach64_3d_s16_12_depth_sat(int64_t value, int saturate)
 {
     uint32_t integer = ((uint32_t) value >> 12) & 0x1ffff;
 
-    return (integer & 0x10000) ? 0 : (uint16_t) integer;
+    if (!(integer & 0x10000))
+        return (uint16_t) integer;
+    if (!saturate || (integer & 0x08000))
+        return 0;
+    return 0xffff;
 }
 
 /*
@@ -775,6 +807,59 @@ mach64_3d_texture_palette_store(uint32_t *palette, uint32_t value)
     palette[value >> 24] = value & 0x00ffffff;
 }
 
+/*
+ * The Rage II family has no texture palette of its own: a real II+DVD colours
+ * a CL8 texture from the DAC's 256 entries, the screen's, and TEX_PALETTE
+ * loads those (they read back through the DAC ports). The entries are 8
+ * bits and the texture reads all 8; in 6-bit mode a DAC port byte is kept
+ * shifted up, which is how 86Box's 6-bit entries read here.
+ */
+static void
+mach64_3d_dac_palette_store(mach64_t *mach64, uint32_t value)
+{
+    svga_t  *svga  = &mach64->svga;
+    unsigned index = value >> 24;
+    uint8_t  r     = (value >> 16) & 0xff;
+    uint8_t  g     = (value >> 8) & 0xff;
+    uint8_t  b     = value & 0xff;
+
+    if (svga->ramdac_type == RAMDAC_8BIT) {
+        svga->vgapal[index].r = r;
+        svga->vgapal[index].g = g;
+        svga->vgapal[index].b = b;
+        svga->pallook[index]  = makecol32(r, g, b);
+    } else {
+        svga->vgapal[index].r = r >> 2;
+        svga->vgapal[index].g = g >> 2;
+        svga->vgapal[index].b = b >> 2;
+        svga->pallook[index]  = makecol32(video_6to8[r >> 2], video_6to8[g >> 2], video_6to8[b >> 2]);
+    }
+    if (svga->monitor)
+        svga->fullchange = svga->monitor->mon_changeframecount;
+}
+
+/* A CL8 texel's colour, 0xffRRGGBB. */
+static inline uint32_t
+mach64_3d_texture_palette_color(const mach64_3d_t *ctx, uint8_t index)
+{
+    const mach64_t *mach64 = ctx->mach64;
+
+    if (mach64_rage2_family(mach64)) {
+        const svga_t *svga = &mach64->svga;
+        unsigned      r    = svga->vgapal[index].r;
+        unsigned      g    = svga->vgapal[index].g;
+        unsigned      b    = svga->vgapal[index].b;
+
+        if (svga->ramdac_type != RAMDAC_8BIT) {
+            r = (r & 0x3f) << 2;
+            g = (g & 0x3f) << 2;
+            b = (b & 0x3f) << 2;
+        }
+        return 0xff000000 | (r << 16) | (g << 8) | b;
+    }
+    return 0xff000000 | (ctx->texture_palette[index] & 0x00ffffff);
+}
+
 static uint16_t
 mach64_3d_texture_palette_word(const mach64_3d_t *ctx, unsigned offset)
 {
@@ -929,7 +1014,7 @@ mach64_3d_unpack_argb(mach64_3d_t *ctx, int format, uint32_t raw, int source)
     switch (format) {
         case 2:
             if (source)
-                return 0xff000000 | (ctx->texture_palette[mach64_3d_texture_palette_texel_index(ctx->mach64->dp_pix_width, raw)] & 0x00ffffff);
+                return mach64_3d_texture_palette_color(ctx, mach64_3d_texture_palette_texel_index(ctx->mach64->dp_pix_width, raw));
             p = ctx->mach64->svga.pallook[raw & 0xff];
             return 0xff000000 | ((uint32_t) getcolr(p) << 16) | ((uint32_t) getcolg(p) << 8) | (uint32_t) getcolb(p);
         case 3:
@@ -1108,8 +1193,42 @@ mach64_3d_quantize_diffuse(int v, int bits, int *err)
     return q;
 }
 
+/*
+ * The Rage II family's "error diffusion" (DITHER_EN without SCALE_DITHER, the
+ * Mac OS driver's usual mode), as a real II+DVD does it at 555 and 565: the
+ * same M(v) as the ordered table's, with the rank replaced by a carry of
+ * M's low four bits, s = M + e, q = min(top, s >> 4), e = s & 15. The carry
+ * starts at 0 on each span's first pixel and runs in the fill direction
+ * (mach64_3d_draw_row), so it is the same for a span wherever it starts and
+ * DITHER_INIT changes nothing. Its mean is the truncation of M / 16, half a
+ * level below v / 8.
+ */
 static inline int
-mach64_3d_quantize(mach64_3d_dither_t *dither, uint32_t cntl, int measured, int v, int bits, int channel, int x, int y)
+mach64_3d_quantize_rage2_diffuse(int v, int bits, int channel, int *carry)
+{
+    int max = (1 << bits) - 1;
+    int m;
+    int s;
+    int q;
+
+    v = mach64_3d_clamp8(v);
+    if (bits == 6)
+        m = 4 * v - (v >> 4) + (v >> 6);
+    else {
+        m = 2 * v - (v >> 4) + (v >> 7);
+        if (channel == 1)
+            m -= (v >> 3) & ~(v >> 6) & 1;
+    }
+    s      = m + *carry;
+    q      = s >> 4;
+    *carry = s & 15;
+    return (q > max) ? max : q;
+}
+
+/* measured: the Rage Pro tables apply (a 15/16 bpp surface of a chip they
+   were measured on); rage2: so do the Rage II family's diffusion rules. */
+static inline int
+mach64_3d_quantize(mach64_3d_dither_t *dither, uint32_t cntl, int measured, int rage2, int v, int bits, int channel, int x, int y)
 {
     if (cntl & DITHER_EN) {
         if (cntl & SCALE_DITHER) {
@@ -1117,6 +1236,8 @@ mach64_3d_quantize(mach64_3d_dither_t *dither, uint32_t cntl, int measured, int 
                 return mach64_3d_quantize_bayer(v, bits, x, y);
             return (bits == 6) ? mach64_3d_quantize_ragepro565_green(v, x, y) : mach64_3d_quantize_ragepro555(v, channel, x, y);
         }
+        if (rage2)
+            return mach64_3d_quantize_rage2_diffuse(v, bits, channel, &dither->err[channel]);
         return mach64_3d_quantize_diffuse(v, bits, &dither->err[channel]);
     }
     if (cntl & ROUND_EN)
@@ -1129,6 +1250,7 @@ mach64_3d_pack(mach64_3d_t *ctx, mach64_3d_dither_t *dither, int format, rgba_t 
 {
     uint32_t cntl = ctx->regs[SCALE_3D_CNTL >> 2];
     int      measured = (ctx->mach64->ragepro || (ctx->mach64->type == MACH64_GTB)) && ((format == 3) || (format == 4));
+    int      rage2 = measured && mach64_rage2_family(ctx->mach64);
 #ifndef MACH64_RAGEPRO_ERROR_DIFFUSION
     int      track_diffusion = !ctx->mach64->ragepro;
 #else
@@ -1143,7 +1265,10 @@ mach64_3d_pack(mach64_3d_t *ctx, mach64_3d_dither_t *dither, int format, rgba_t 
     c.b = mach64_3d_clamp8(c.b);
     c.a = mach64_3d_clamp8(c.a);
 
-    if (!track_diffusion) {
+    if (rage2) {
+        /* The Rage II family's diffusion keeps its carry per span: the draw
+           clears it at each span's first pixel, nothing else does. */
+    } else if (!track_diffusion) {
         /* Keep ordered dithering and the normal ROUND_EN quantization. */
         if (!(cntl & SCALE_DITHER))
             cntl &= ~DITHER_EN;
@@ -1163,21 +1288,21 @@ mach64_3d_pack(mach64_3d_t *ctx, mach64_3d_dither_t *dither, int format, rgba_t 
 
     switch (format) {
         case 3:
-            r = mach64_3d_quantize(dither, cntl, measured, c.r, 5, 0, x, y);
-            g = mach64_3d_quantize(dither, cntl, measured, c.g, 5, 1, x, y);
-            b = mach64_3d_quantize(dither, cntl, measured, c.b, 5, 2, x, y);
+            r = mach64_3d_quantize(dither, cntl, measured, rage2, c.r, 5, 0, x, y);
+            g = mach64_3d_quantize(dither, cntl, measured, rage2, c.g, 5, 1, x, y);
+            b = mach64_3d_quantize(dither, cntl, measured, rage2, c.b, 5, 2, x, y);
             return ((c.a >= 128) ? 0x8000 : 0) | (r << 10) | (g << 5) | b;
         case 4:
-            r = mach64_3d_quantize(dither, cntl, measured, c.r, 5, 0, x, y);
-            g = mach64_3d_quantize(dither, cntl, measured, c.g, 6, 1, x, y);
-            b = mach64_3d_quantize(dither, cntl, measured, c.b, 5, 2, x, y);
+            r = mach64_3d_quantize(dither, cntl, measured, rage2, c.r, 5, 0, x, y);
+            g = mach64_3d_quantize(dither, cntl, measured, rage2, c.g, 6, 1, x, y);
+            b = mach64_3d_quantize(dither, cntl, measured, rage2, c.b, 5, 2, x, y);
             return (r << 11) | (g << 5) | b;
         case 6:
             return ((uint32_t) c.a << 24) | (c.r << 16) | (c.g << 8) | c.b;
         case 7:
-            r = mach64_3d_quantize(dither, cntl, measured, c.r, 3, 0, x, y);
-            g = mach64_3d_quantize(dither, cntl, measured, c.g, 3, 1, x, y);
-            b = mach64_3d_quantize(dither, cntl, measured, c.b, 2, 2, x, y);
+            r = mach64_3d_quantize(dither, cntl, measured, rage2, c.r, 3, 0, x, y);
+            g = mach64_3d_quantize(dither, cntl, measured, rage2, c.g, 3, 1, x, y);
+            b = mach64_3d_quantize(dither, cntl, measured, rage2, c.b, 2, 2, x, y);
             r = mach64_3d_rgb8_red_code(r, !!(cntl & DITHER_EN), !!(cntl & RED_DITHER_MAX));
             return (r << 5) | (g << 2) | b;
         case 8:
@@ -1187,9 +1312,9 @@ mach64_3d_pack(mach64_3d_t *ctx, mach64_3d_dither_t *dither, int format, rgba_t 
         case 5: /* Packed BGR24, scaler destination only. */
             return (c.r << 16) | (c.g << 8) | c.b;
         case 15:
-            r = mach64_3d_quantize(dither, cntl, measured, c.r, 4, 0, x, y);
-            g = mach64_3d_quantize(dither, cntl, measured, c.g, 4, 1, x, y);
-            b = mach64_3d_quantize(dither, cntl, measured, c.b, 4, 2, x, y);
+            r = mach64_3d_quantize(dither, cntl, measured, rage2, c.r, 4, 0, x, y);
+            g = mach64_3d_quantize(dither, cntl, measured, rage2, c.g, 4, 1, x, y);
+            b = mach64_3d_quantize(dither, cntl, measured, rage2, c.b, 4, 2, x, y);
             return ((c.a >> 4) << 12) | (r << 8) | (g << 4) | b;
         default:
             return 0;
@@ -1237,17 +1362,28 @@ mach64_3d_write_dst(mach64_3d_t *ctx, mach64_3d_dither_t *dither, uint32_t addr,
         return;
     }
 
+    /*
+     * The Rage II family writes alpha 0 with every 3D pixel: the ARGB1555 bit
+     * and the ARGB8888 byte are clear whatever the iterator, the texel, the
+     * blend or the destination held (a real II+DVD, 2D fills keeping theirs).
+     * Alpha is only a blend factor and, with TEX_AMASK_AEN, a pixel mask.
+     */
+    if (mach64_rage2_family(mach64))
+        c.a = 0;
+
     raw = mach64_3d_pack(ctx, dither, format, c, x, y);
 
     /*
      * A blended 15/16-bpp pixel through the dither table: a component equal
      * to the destination's keeps the destination's bits. The table would
      * otherwise raise an already quantized component even where the blend
-     * added nothing, as with a black additive texel. A Rage Pro does not: it
-     * dithers the blended value like any other, which can land a level off
-     * the stored one.
+     * added nothing, as with a black additive texel. Neither a Rage Pro nor a
+     * Rage II+ does: each dithers the blended value like any other, in either
+     * dither mode, which can land a level off the stored one (a real II+DVD
+     * expands the destination by bit replication, blends and quantizes).
      */
-    if (!mach64->ragepro && ((format == 3) || (format == 4)) && (((cntl >> ALPHA_FOG_SHIFT) & 3) == ALPHA_FOG_BLEND) &&
+    if (!mach64->ragepro && !mach64_rage2_family(mach64) && ((format == 3) || (format == 4)) &&
+        (((cntl >> ALPHA_FOG_SHIFT) & 3) == ALPHA_FOG_BLEND) &&
         ((cntl & (DITHER_EN | SCALE_DITHER)) == (DITHER_EN | SCALE_DITHER))) {
         uint32_t old  = mach64_3d_vram_read16(mach64, addr);
         rgba_t   dst  = mach64_3d_unpack(ctx, format, old, 0);
@@ -1340,6 +1476,70 @@ mach64_3d_blend_factor(int code, rgba_t src, rgba_t dst, int channel, int is_sou
         default:
             return 255;
     }
+}
+
+/*
+ * The Rage II family's blend, as a real II+DVD computes it: each side's
+ * color scaled by its factor on its own, T(x, f), the two added and
+ * saturated. T is (x (f + 1)) >> 8 or one below, by the card's measured
+ * table: not x f / 255 by any rounding, so alpha 127 and 128 scale most
+ * colors alike. The factors (ALPHA_BLEND_SRC/_DST) are 0, 255, the other
+ * side's color, 255 less it, the source alpha, 255 less it, and the Rage
+ * Pro's DSTALPHA/INVDSTALPHA codes 6 and 7 are bitwise: alpha OR the other
+ * color, 255 less (alpha AND it). No destination alpha is read.
+ */
+static inline int
+mach64_3d_rage2_product(int x, int f)
+{
+    return ((x * (f + 1)) >> 8) - (int) ((mach64_rage2_blend_below[x][f >> 5] >> (f & 31)) & 1);
+}
+
+static inline int
+mach64_3d_rage2_blend_factor(int code, int alpha, int other)
+{
+    switch (code) {
+        case 0:
+            return 0;
+        case 1:
+            return 255;
+        case 2:
+            return other;
+        case 3:
+            return 255 - other;
+        case 4:
+            return alpha;
+        case 5:
+            return 255 - alpha;
+        case 6:
+            return alpha | other;
+        default:
+            return 255 - (alpha & other);
+    }
+}
+
+/* dst is the destination's color, or the fog color for fog. */
+static rgba_t
+mach64_3d_rage2_blend(uint32_t cntl, rgba_t src, rgba_t dst)
+{
+    int    src_code = (cntl >> ALPHA_BLEND_SRC) & 7;
+    int    dst_code = (cntl >> ALPHA_BLEND_DST) & 7;
+    int    alpha    = mach64_3d_clamp8(src.a);
+    int    out[4];
+    rgba_t o;
+
+    for (int ch = 0; ch < 4; ch++) {
+        int s = mach64_3d_clamp8(mach64_3d_component(src, ch));
+        int d = mach64_3d_clamp8(mach64_3d_component(dst, ch));
+        int v = mach64_3d_rage2_product(s, mach64_3d_rage2_blend_factor(src_code, alpha, d)) +
+                mach64_3d_rage2_product(d, mach64_3d_rage2_blend_factor(dst_code, alpha, s));
+
+        out[ch] = (v > 255) ? 255 : v;
+    }
+    o.r = out[0];
+    o.g = out[1];
+    o.b = out[2];
+    o.a = out[3];
+    return o;
 }
 
 static rgba_t
@@ -1531,6 +1731,64 @@ mach64_3d_mip_lod(int64_t dsdx, int64_t dtdx, int64_t dsdy, int64_t dtdy, int co
     return result;
 }
 
+/*
+ * The Rage II family's level, as a real II+DVD picks it from rho, the
+ * largest of the four steps (S and T out of the pixel along the span, S and
+ * T down the rows), in coordinate units, coord_shift giving a texel of the
+ * largest map:
+ *  - it minifies from a step of exactly one texel on (0.998 still filters as
+ *    magnified, 1.0 doesn't);
+ *  - nearest_lod, for TEX_BLEND_FCN 0 and 2, is the largest level L with
+ *    rho >= 9/8 x 2^(L - 1) texels (level 1 from 1.125, 2 from 2.25, 3 from
+ *    4.5), not at the square root of two;
+ *  - floor_lod is floor(log2 rho), for FCN 1 and 3, and fraction their
+ *    weight of level floor_lod + 1 out of 256 by the eighth k of the octave
+ *    rho is in: 32 k - 16, or 0 in the first eighth.
+ */
+static mach64_3d_mip_lod_t
+mach64_3d_mip_lod_rage2(int64_t dsdx, int64_t dtdx, int64_t dsdy, int64_t dtdy, int coord_shift, int max_lod)
+{
+    mach64_3d_mip_lod_t result = { 0, 0, 0, 0 };
+    uint64_t            rho    = mach64_3d_abs64(dsdx);
+    uint64_t            texel;
+    uint64_t            scale;
+    int                 k;
+
+    if (mach64_3d_abs64(dtdx) > rho)
+        rho = mach64_3d_abs64(dtdx);
+    if (mach64_3d_abs64(dsdy) > rho)
+        rho = mach64_3d_abs64(dsdy);
+    if (mach64_3d_abs64(dtdy) > rho)
+        rho = mach64_3d_abs64(dtdy);
+    if (coord_shift < 0)
+        coord_shift = 0;
+    if (coord_shift > 32)
+        coord_shift = 32;
+    if (max_lod < 0)
+        max_lod = 0;
+    if (rho > (UINT64_C(1) << 40))
+        rho = UINT64_C(1) << 40;
+
+    texel = UINT64_C(1) << coord_shift;
+    if (rho < texel)
+        return result;
+    result.minifying = 1;
+
+    scale = texel;
+    while ((result.floor_lod < max_lod) && (rho >= (scale * 2))) {
+        scale *= 2;
+        result.floor_lod++;
+    }
+    k = (int) (((rho - scale) * 8) / scale);
+    if (k > 7)
+        k = 7;
+    result.fraction = k ? (32 * k - 16) : 0;
+
+    while ((result.nearest_lod < max_lod) && ((rho * 8) >= (9 * (texel << result.nearest_lod))))
+        result.nearest_lod++;
+    return result;
+}
+
 typedef enum mach64_3d_texture_filter_t {
     MACH64_3D_TEXTURE_FILTER_NONE = 0,
     MACH64_3D_TEXTURE_FILTER_NEAREST,
@@ -1556,6 +1814,18 @@ mach64_3d_texture_filter(int minifying, unsigned tex_blend_fcn, int bilinear_tex
     return ((tex_blend_fcn == 2) || (tex_blend_fcn == 3)) ? MACH64_3D_TEXTURE_FILTER_BILINEAR : MACH64_3D_TEXTURE_FILTER_NEAREST;
 }
 
+/* On a real II+DVD TEX_BLEND_FCN 2 without BILINEAR_TEX_EN point samples a
+   magnified texture, where it draws it. FCN 3 is as above (unmeasured). */
+static mach64_3d_texture_filter_t
+mach64_3d_texture_filter_rage2(int minifying, unsigned tex_blend_fcn, int bilinear_tex_en)
+{
+    tex_blend_fcn &= 3;
+
+    if (!minifying && !bilinear_tex_en && (tex_blend_fcn == 2))
+        return MACH64_3D_TEXTURE_FILTER_NEAREST;
+    return mach64_3d_texture_filter(minifying, tex_blend_fcn, bilinear_tex_en);
+}
+
 /*
  * A texture map: the largest, or the one a level selects. SCALE_PIX_EXPAND
  * and the texel color key hold through a draw, so they are taken with the
@@ -1573,6 +1843,7 @@ typedef struct mach64_3d_texture_t {
     int      width_mask;
     int      height_mask;
     int      coord_shift;
+    int      rage2; /* the Rage II family's filter and mask */
     uint32_t base;
     unsigned key_fcn;
     uint32_t key;
@@ -1584,6 +1855,7 @@ typedef struct mach64_3d_texel_t {
     uint32_t argb;
     int      nearest_inhibits;
     int      any_inhibits;
+    unsigned point_alpha; /* the alpha of the texel holding the coordinate */
 } mach64_3d_texel_t;
 
 /*
@@ -1629,6 +1901,7 @@ mach64_3d_texture_init(mach64_3d_t *ctx, int format, mach64_3d_texture_t *map)
         offsets[level] = ctx->regs[(TEX_0_OFF + (level << 2)) >> 2];
 
     map->format        = format;
+    map->rage2         = mach64_rage2_family(mach64);
     map->dynamic_range = !!(ctx->regs[SCALE_3D_CNTL >> 2] & SCALE_PIX_EXPAND);
     map->bpp           = mach64_3d_bytes_per_pixel(format);
     map->max_lod       = size_log2 - mach64_3d_mip_lowest_populated_level(offsets, size_log2);
@@ -1779,13 +2052,22 @@ mach64_3d_sample_map(mach64_3d_t *ctx, const mach64_3d_texture_t *map, int bilin
     if (!bilinear) {
         result.argb             = c00;
         result.nearest_inhibits = result.any_inhibits = i00;
+        result.point_alpha      = c00 >> 24;
         return result;
     }
 
-    u1  = (u + 1) & map->width_mask;
-    v1  = (v + 1) & map->height_mask;
-    fu  = (unsigned) (s >> (shift - 8)) & 255;
-    fv  = (unsigned) (t >> (shift - 8)) & 255;
+    u1 = (u + 1) & map->width_mask;
+    v1 = (v + 1) & map->height_mask;
+    if (map->rage2) {
+        /* A real II+DVD weighs the texels by eighths: three bits of the
+           fraction, truncated (every 1/256 of a texel, magnified 256 and
+           1024 times and minified). */
+        fu = ((unsigned) (s >> (shift - 3)) & 7) << 5;
+        fv = ((unsigned) (t >> (shift - 3)) & 7) << 5;
+    } else {
+        fu = (unsigned) (s >> (shift - 8)) & 255;
+        fv = (unsigned) (t >> (shift - 8)) & 255;
+    }
     c10 = mach64_3d_texel_at(ctx, map, u1, v, &i10);
     c01 = mach64_3d_texel_at(ctx, map, u, v1, &i01);
     c11 = mach64_3d_texel_at(ctx, map, u1, v1, &i11);
@@ -1796,6 +2078,15 @@ mach64_3d_sample_map(mach64_3d_t *ctx, const mach64_3d_texture_t *map, int bilin
         result.nearest_inhibits = (fu >= 128) ? i11 : i01;
     else
         result.nearest_inhibits = (fu >= 128) ? i10 : i00;
+
+    /* The texel point sampling would read, half a texel on: one of the four. */
+    {
+        int64_t half  = (int64_t) 1 << (shift - 1);
+        int     right = ((int) ((s + half) >> shift) & map->width_mask) != u;
+        int     below = ((int) ((t + half) >> shift) & map->height_mask) != v;
+
+        result.point_alpha = (below ? (right ? c11 : c01) : (right ? c10 : c00)) >> 24;
+    }
     return result;
 }
 
@@ -1821,23 +2112,79 @@ mach64_3d_minifying(int64_t dsdx, int64_t dtdx, int64_t dsdy, int64_t dtdy, int 
 }
 
 /*
+ * The Rage II family's texel, from a real II+DVD: the level and the blend
+ * between levels by mach64_3d_mip_lod_rage2, the filter by
+ * mach64_3d_texture_filter_rage2.
+ */
+static inline mach64_3d_texel_t
+mach64_3d_sample_texture_rage2(mach64_3d_t *ctx, const mach64_3d_texture_t *maps, uint32_t cntl, int64_t s, int64_t t,
+                               int64_t dsdx, int64_t dtdx, int64_t dsdy, int64_t dtdy, int *draw)
+{
+    const mach64_3d_texture_t *largest = &maps[0];
+    int                        blend   = (cntl >> TEX_BLEND_FCN) & 3;
+    mach64_3d_mip_lod_t        lod     = mach64_3d_mip_lod_rage2(dsdx, dtdx, dsdy, dtdy, largest->coord_shift, largest->max_lod);
+    mach64_3d_texture_filter_t filter  = mach64_3d_texture_filter_rage2(lod.minifying, blend, !!(cntl & BILINEAR_TEX_EN));
+    int                        bilinear = (filter == MACH64_3D_TEXTURE_FILTER_BILINEAR);
+    mach64_3d_texel_t          texel   = { 0, 0, 0, 0 };
+
+    if (filter == MACH64_3D_TEXTURE_FILTER_NONE) {
+        *draw = 0;
+        return texel;
+    }
+
+    if (!lod.minifying || (cntl & MIP_MAP_DISABLE))
+        return mach64_3d_sample_map(ctx, largest, bilinear, s, t);
+
+    if (blend == 1) {
+        /* The nearest texels of levels floor and floor + 1, the second
+           weighing the eighth of the octave. */
+        texel = mach64_3d_sample_map(ctx, &maps[lod.floor_lod], 0, s, t);
+        if ((lod.floor_lod < largest->max_lod) && lod.fraction) {
+            mach64_3d_texel_t b = mach64_3d_sample_map(ctx, &maps[lod.floor_lod + 1], 0, s, t);
+
+            texel.argb         = mach64_3d_lerp_texel(texel.argb, b.argb, lod.fraction);
+            texel.any_inhibits = texel.any_inhibits || b.any_inhibits;
+        }
+    } else if (blend == 3) {
+        /* Level floor, filtered, 256 less the weight FCN 1 would give
+           level floor + 1 as alpha (0 in the first eighth). */
+        texel      = mach64_3d_sample_map(ctx, &maps[lod.floor_lod], 1, s, t);
+        texel.argb = (texel.argb & 0x00ffffff) | ((uint32_t) ((256 - lod.fraction) & 0xff) << 24);
+    } else
+        texel = mach64_3d_sample_map(ctx, &maps[lod.nearest_lod], blend == 2, s, t);
+    return texel;
+}
+
+/*
  * The texel for a pixel, by the filter and mip map mode, from maps[0], the
  * largest map, or the level maps after it. *draw is cleared when the filter
  * draws nothing, *key_inhibit set when the source color key hides the pixel.
+ * *mask_alpha is the alpha of the texel the coordinate is in, which a Rage
+ * II masks the pixel by while filtering.
  */
 static inline uint32_t
 mach64_3d_sample_texture(mach64_3d_t *ctx, const mach64_3d_texture_t *maps, uint32_t cntl, int64_t s, int64_t t, int64_t dsdx,
-                         int64_t dtdx, int64_t dsdy, int64_t dtdy, int *draw, int *key_inhibit)
+                         int64_t dtdx, int64_t dsdy, int64_t dtdy, int *draw, int *key_inhibit, unsigned *mask_alpha)
 {
-    const mach64_3d_texture_t *largest   = &maps[0];
-    int                        blend     = (cntl >> TEX_BLEND_FCN) & 3;
-    int                        nearest   = !!(cntl & NEAREST_TEX_VIS);
-    int                        minifying = mach64_3d_minifying(dsdx, dtdx, dsdy, dtdy, largest->coord_shift);
-    mach64_3d_texture_filter_t filter    = mach64_3d_texture_filter(minifying, blend, !!(cntl & BILINEAR_TEX_EN));
+    const mach64_3d_texture_t *largest = &maps[0];
+    int                        blend   = (cntl >> TEX_BLEND_FCN) & 3;
+    int                        nearest = !!(cntl & NEAREST_TEX_VIS);
+    int                        minifying;
+    mach64_3d_texture_filter_t filter;
     mach64_3d_texel_t          texel;
 
     *draw        = 1;
     *key_inhibit = 0;
+    *mask_alpha  = 0;
+    if (largest->rage2) {
+        texel        = mach64_3d_sample_texture_rage2(ctx, maps, cntl, s, t, dsdx, dtdx, dsdy, dtdy, draw);
+        *mask_alpha  = texel.point_alpha;
+        *key_inhibit = mach64_3d_texel_visibility_inhibits(nearest, texel.nearest_inhibits, texel.any_inhibits);
+        return texel.argb;
+    }
+
+    minifying = mach64_3d_minifying(dsdx, dtdx, dsdy, dtdy, largest->coord_shift);
+    filter    = mach64_3d_texture_filter(minifying, blend, !!(cntl & BILINEAR_TEX_EN));
     if (filter == MACH64_3D_TEXTURE_FILTER_NONE) {
         *draw = 0;
         return 0;
@@ -1876,6 +2223,7 @@ mach64_3d_sample_texture(mach64_3d_t *ctx, const mach64_3d_texture_t *maps, uint
     }
 
     *key_inhibit = mach64_3d_texel_visibility_inhibits(nearest, texel.nearest_inhibits, texel.any_inhibits);
+    *mask_alpha  = texel.argb >> 24;
     return texel.argb;
 }
 
@@ -1983,7 +2331,32 @@ typedef struct mach64_3d_interp_t {
     int64_t ry, gy, by, ay, zy;
     int64_t sxi, syi, sx2, sy2, sxy2;
     int64_t txi, tyi, tx2, ty2, txy2;
+    int64_t st_mask; /* what of a first-order S/T increment a step adds */
 } mach64_3d_interp_t;
+
+/*
+ * The Rage II family adds a first-order S/T increment (XINC, Y_INC) without
+ * its low five bits at every step, along a span, down the rows and for a
+ * lead step; the second-order terms keep theirs and carry them into the
+ * increments, which keep all their bits (a real II+DVD, every pixel of 17
+ * fitted walks). S therefore keeps START's five clear low bits. A negative
+ * increment rounds down.
+ */
+#define MACH64_3D_ST_LOW_BITS (~(int64_t) 31)
+
+/* S or T and its increment n steps on, n < 0 stepping back. */
+static inline void
+mach64_3d_st_walk(int64_t *v, int64_t *inc, int64_t inc2, int64_t mask, int n)
+{
+    for (; n > 0; n--) {
+        *v += *inc & mask;
+        *inc += inc2;
+    }
+    for (; n < 0; n++) {
+        *inc -= inc2;
+        *v -= *inc & mask;
+    }
+}
 
 static void
 mach64_3d_interp_load(mach64_3d_t *ctx, mach64_3d_interp_t *p)
@@ -2017,6 +2390,7 @@ mach64_3d_interp_load(mach64_3d_t *ctx, mach64_3d_interp_t *p)
     p->tx2  = mach64_3d_s10_16_decode(regs[T_X_INC2 >> 2]);
     p->ty2  = mach64_3d_s10_16_decode(regs[T_Y_INC2 >> 2]);
     p->txy2 = mach64_3d_s10_16_decode(regs[T_XY_INC2 >> 2]);
+    p->st_mask = mach64_rage2_family(ctx->mach64) ? MACH64_3D_ST_LOW_BITS : ~(int64_t) 0;
 }
 
 static void
@@ -2027,10 +2401,10 @@ mach64_3d_interp_step_x(mach64_3d_interp_t *p)
     p->b += p->bx;
     p->a += p->ax;
     p->z += p->zx;
-    p->s += p->sxi;
+    p->s += p->sxi & p->st_mask;
     p->sxi += p->sx2;
     p->syi += p->sxy2;
-    p->t += p->txi;
+    p->t += p->txi & p->st_mask;
     p->txi += p->tx2;
     p->tyi += p->txy2;
 }
@@ -2043,10 +2417,10 @@ mach64_3d_interp_step_y(mach64_3d_interp_t *p)
     p->b += p->by;
     p->a += p->ay;
     p->z += p->zy;
-    p->s += p->syi;
+    p->s += p->syi & p->st_mask;
     p->syi += p->sy2;
     p->sxi += p->sxy2;
-    p->t += p->tyi;
+    p->t += p->tyi & p->st_mask;
     p->tyi += p->ty2;
     p->txi += p->txy2;
 }
@@ -2087,6 +2461,27 @@ mach64_3d_edge_step(int *x, int *err, int inc, int dec, int dir, int zero_negati
             break;
     }
     return *x - old;
+}
+
+/*
+ * The Rage II family's walker, as a real II+DVD walks it: the error is 18
+ * bits and its sums wrap, so a term the driver set outside the field still
+ * works (a DEC of -23280h is kept as 1CD80h and adds as the negative it
+ * was); X wraps at 13 bits. A DEC that never turns the error is cut off
+ * after a whole turn of X. Returns the X steps taken.
+ */
+static int
+mach64_3d_edge_step_rage2(int *x, int *err, int inc, int dec, int dir, int zero_negative)
+{
+    int steps = 0;
+
+    *err = mach64_3d_sign_extend((uint32_t) (*err + inc), 18);
+    while (((*err > 0) || ((*err == 0) && !zero_negative)) && (steps < 8192)) {
+        *x   = mach64_3d_sign_extend((uint32_t) (*x + dir), 13);
+        *err = mach64_3d_sign_extend((uint32_t) (*err + dec), 18);
+        steps++;
+    }
+    return steps;
 }
 
 /*
@@ -2131,6 +2526,70 @@ mach64_3d_trapezoid_clip_span(int lead, int trail, int fill_left_to_right, int s
     return 1;
 }
 
+/*
+ * The Rage II family's spans. A real II+DVD doesn't skip crossed edges: the
+ * row runs from the leading edge in the fill direction until X, wrapping at
+ * 13 bits, meets the trailing edge, so a crossed row draws everything but
+ * [trail, lead) (left to right) inside the scissors; lead == trail draws
+ * nothing. The pieces of the row inside the scissors, at most two, each
+ * with the X its interpolators count from: the lead, or the lead 8192 on
+ * for the piece past the wrap.
+ */
+static int
+mach64_3d_rage2_spans(int lead, int trail, int fill_left_to_right, int sc_left, int sc_right, int first[2], int end[2], int from[2])
+{
+    int lo[2];
+    int hi[2];
+    int base[2];
+    int pieces;
+    int n = 0;
+
+    if ((sc_left > sc_right) || (lead == trail))
+        return 0;
+
+    if (fill_left_to_right) {
+        lo[0]   = lead;
+        base[0] = lead;
+        if (lead < trail) {
+            hi[0]  = trail;
+            pieces = 1;
+        } else {
+            hi[0]   = 4096;
+            lo[1]   = -4096;
+            hi[1]   = trail;
+            base[1] = lead - 8192;
+            pieces  = 2;
+        }
+    } else {
+        hi[0]   = lead + 1;
+        base[0] = lead;
+        if (trail < lead) {
+            lo[0]  = trail + 1;
+            pieces = 1;
+        } else {
+            lo[0]   = -4096;
+            lo[1]   = trail + 1;
+            hi[1]   = 4096;
+            base[1] = lead + 8192;
+            pieces  = 2;
+        }
+    }
+
+    for (int i = 0; i < pieces; i++) {
+        if (lo[i] < sc_left)
+            lo[i] = sc_left;
+        if (hi[i] > (sc_right + 1))
+            hi[i] = sc_right + 1;
+        if (lo[i] < hi[i]) {
+            first[n] = lo[i];
+            end[n]   = hi[i];
+            from[n]  = base[i];
+            n++;
+        }
+    }
+    return n;
+}
+
 /* The destination of a draw, with the scissors cut to it. */
 typedef struct mach64_3d_dst_t {
     uint32_t base;
@@ -2149,21 +2608,32 @@ typedef struct mach64_3d_dst_t {
  * into the next rows, and a default scissor of 8191 pixels would turn a bad
  * draw into millions of host operations. Rows past the end of video memory
  * wrap to its start.
+ *
+ * The Rage II+ draws where its scissors say and nowhere else is it cut: X
+ * below 0 lands at the end of the row above, X past the pitch at the start
+ * of the next, and rows above 0 before the surface, every address wrapping
+ * through video memory (a real II+DVD; the Mac OS driver addresses its
+ * 32 bpp back buffer at Y 4CFDh, -13059, with a scissor top as negative).
+ * With 13-bit scissors a row is at most 8192 pixels.
  */
 static int
 mach64_3d_dst_init(mach64_t *mach64, mach64_3d_dst_t *dst)
 {
+    int sc_bits = mach64_3d_sc_x_bits(mach64);
+
     dst->format = mach64_3d_dst_format(mach64);
     dst->bpp    = mach64_3d_bytes_per_pixel(dst->format);
     dst->base   = (mach64->dst_off_pitch & 0xfffff) << 3;
     dst->pitch  = ((mach64->dst_off_pitch >> 22) & 0x3ff) << 3;
-    dst->left   = mach64_3d_sign_extend(mach64->sc_left_right, SC_X_BITS);
-    dst->right  = mach64_3d_sign_extend(mach64->sc_left_right >> 16, SC_X_BITS);
+    dst->left   = mach64_3d_sign_extend(mach64->sc_left_right, sc_bits);
+    dst->right  = mach64_3d_sign_extend(mach64->sc_left_right >> 16, sc_bits);
     dst->top    = mach64_3d_sign_extend(mach64->sc_top_bottom, 15);
     dst->bottom = mach64_3d_sign_extend(mach64->sc_top_bottom >> 16, 15);
     if (!dst->pitch)
         return 0;
 
+    if (mach64_rage2plus(mach64))
+        return 1;
     if (dst->left < 0)
         dst->left = 0;
     if (dst->top < 0)
@@ -2183,6 +2653,7 @@ typedef struct mach64_3d_pixel_t {
     int                 z_enabled;
     int                 z_write;
     int                 dst_compare;
+    int                 rage2; /* the Rage II family's pixel rules */
     uint32_t            dst_compare_mask;
     rgba_t              fog;
     mach64_3d_texture_t texture[11];
@@ -2200,6 +2671,7 @@ mach64_3d_pixel_init(mach64_3d_t *ctx, const mach64_3d_dst_t *dst, int z_pitch, 
     px->z_enabled        = (px->z_cntl & Z_EN) && z_pitch;
     px->z_write          = px->z_enabled && (px->z_cntl & Z_MASK);
     px->dst_compare      = mach64_3d_destination_compare_enabled(mach64->clr_cmp_cntl);
+    px->rage2            = mach64_rage2_family(mach64);
     px->dst_compare_mask = (dst->bpp == 1) ? 0xff : ((dst->bpp == 2) ? 0xffff : 0xffffffff);
     px->fog.r            = (mach64->dp_frgd_clr >> 16) & 0xff;
     px->fog.g            = (mach64->dp_frgd_clr >> 8) & 0xff;
@@ -2218,6 +2690,12 @@ mach64_3d_pixel_init(mach64_3d_t *ctx, const mach64_3d_dst_t *dst, int z_pitch, 
  * The source of a pixel: the shading, or the texel lit by it, then fog
  * (ALPHA_FOG_EN 2) blends towards DP_FRGD_CLR by the shading's alpha.
  * Returns 0 when the texture draws nothing there.
+ *
+ * On the Rage II family fog is the blend itself with the fog color in place
+ * of the destination, min(255, T(src, ALPHA_BLEND_SRC) + T(fog,
+ * ALPHA_BLEND_DST)): the Mac OS driver fogs with SRCALPHA/INVSRCALPHA and
+ * the fog color in DP_FRGD_CLR, and both factors ZERO fog to black. The
+ * destination isn't read.
  */
 static inline int
 mach64_3d_pixel_source(mach64_3d_t *ctx, const mach64_3d_pixel_t *px, rgba_t shade, int64_t s, int64_t t, int64_t dsdx,
@@ -2225,16 +2703,23 @@ mach64_3d_pixel_source(mach64_3d_t *ctx, const mach64_3d_pixel_t *px, rgba_t sha
 {
     *src = shade;
     if (px->textured) {
-        int    draw;
-        int    key_inhibit;
-        rgba_t texel = mach64_3d_argb_rgba(mach64_3d_sample_texture(ctx, px->texture, px->cntl, s, t, dsdx, dtdx, dsdy, dtdy, &draw, &key_inhibit));
+        int      draw;
+        int      key_inhibit;
+        unsigned mask_alpha = 0;
+        rgba_t   texel      = mach64_3d_argb_rgba(mach64_3d_sample_texture(ctx, px->texture, px->cntl, s, t, dsdx, dtdx, dsdy, dtdy, &draw,
+                                                                      &key_inhibit, &mask_alpha));
 
+        /* A real II+DVD masks a filtered pixel by the alpha bit of the texel
+           holding its coordinate, the one point sampling reads. The mask
+           replaces the texel's alpha, so only the bit read changes. */
+        if (px->rage2 && ((px->cntl & (TEX_MAP_AEN | TEX_AMASK_AEN)) == (TEX_MAP_AEN | TEX_AMASK_AEN)))
+            texel.a = (texel.a & ~1) | (mask_alpha & 1);
         if (!draw || key_inhibit || !mach64_3d_texture_alpha(px->cntl, &texel, shade.a))
             return 0;
         *src = mach64_3d_texture_light(px->cntl, texel, shade);
     }
     if (px->alpha_fog == ALPHA_FOG_FOG)
-        *src = mach64_3d_lerp(px->fog, *src, shade.a);
+        *src = px->rage2 ? mach64_3d_rage2_blend(px->cntl, *src, px->fog) : mach64_3d_lerp(px->fog, *src, shade.a);
     return 1;
 }
 
@@ -2244,17 +2729,63 @@ struct mach64_3d_rows_job_t {
     mach64_3d_pixel_t  px;
     mach64_3d_interp_t p; /* the increments; each row has its values */
     int                lead_dir;
+    int                fill_dir; /* TRAP_FILL_DIR: 1 left to right, -1 right to left */
     uint32_t           z_base;
     int                z_pitch;
     int                dp_constant;
     int                nrows;
 };
 
+/* A pixel of a row at x, y: its source, Z test, blend and write. */
+static inline void
+mach64_3d_draw_pixel(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, mach64_3d_dither_t *dither, uint32_t addr, uint32_t z_addr,
+                     int x, int y, rgba_t shade, int64_t z, int64_t s, int64_t t, int64_t dsdx, int64_t dtdx, int64_t dsdy, int64_t dtdy)
+{
+    mach64_t                *mach64 = ctx->mach64;
+    const mach64_3d_dst_t   *dst    = &job->dst;
+    const mach64_3d_pixel_t *px     = &job->px;
+    rgba_t                   src;
+    uint16_t                 depth = 0;
+    int                      draw  = mach64_3d_pixel_source(ctx, px, shade, s, t, dsdx, dtdx, dsdy, dtdy, &src);
+
+    if (draw && px->z_enabled) {
+        depth = mach64_3d_s16_12_depth_sat(z, px->rage2);
+        draw  = mach64_3d_z_test(depth, mach64_3d_vram_read16(mach64, z_addr), (px->z_cntl >> Z_TEST_SHIFT) & 7);
+    }
+    if (draw) {
+        uint32_t raw        = 0;
+        int      raw_source = 0;
+
+        if (px->alpha_fog == ALPHA_FOG_BLEND) {
+            rgba_t old = mach64_3d_read_dst(ctx, addr, dst->format);
+
+            src = px->rage2 ? mach64_3d_rage2_blend(px->cntl, src, old) : mach64_3d_blend(px->cntl, src, old);
+        }
+        if (job->dp_constant) {
+            raw        = mach64_3d_dp_select_source(mach64->dp_src, mach64->dp_bkgd_clr, mach64->dp_frgd_clr,
+                                                    mach64_3d_pack(ctx, dither, dst->format, src, x, y));
+            src        = mach64_3d_unpack(ctx, dst->format, raw, 0);
+            raw_source = 1;
+        }
+        if (px->dst_compare &&
+            mach64_3d_destination_compare_inhibits(mach64->clr_cmp_cntl, mach64->clr_cmp_clr, mach64->clr_cmp_mask,
+                                                   mach64_3d_vram_read(mach64, addr, dst->bpp), px->dst_compare_mask))
+            draw = 0;
+        if (draw) {
+            if (raw_source)
+                mach64_3d_write_dst_raw(ctx, addr, dst->format, raw);
+            else
+                mach64_3d_write_dst(ctx, dither, addr, dst->format, src, x, y);
+            if (px->z_write)
+                mach64_3d_vram_write(mach64, z_addr, depth, 2);
+        }
+    }
+}
+
 /* The pixels of a row, from its leading edge's interpolators. */
 static void
 mach64_3d_draw_row(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, const mach64_3d_row_t *row, mach64_3d_dither_t *dither)
 {
-    mach64_t                 *mach64   = ctx->mach64;
     const mach64_3d_dst_t    *dst      = &job->dst;
     const mach64_3d_pixel_t  *px       = &job->px;
     const mach64_3d_interp_t *p        = &job->p;
@@ -2288,40 +2819,9 @@ mach64_3d_draw_row(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, const mach
     }
 
     for (int x = row->first; x < row->end; x++) {
-        rgba_t   shade = { mach64_3d_s8_12_color(r), mach64_3d_s8_12_color(g), mach64_3d_s8_12_color(b), mach64_3d_s8_12_color(a) };
-        rgba_t   src;
-        uint16_t depth = 0;
-        int      draw  = mach64_3d_pixel_source(ctx, px, shade, s, t, dsdx, dtdx, dsdy, dtdy, &src);
+        rgba_t shade = { mach64_3d_s8_12_color(r), mach64_3d_s8_12_color(g), mach64_3d_s8_12_color(b), mach64_3d_s8_12_color(a) };
 
-        if (draw && px->z_enabled) {
-            depth = mach64_3d_s16_12_depth(z);
-            draw  = mach64_3d_z_test(depth, mach64_3d_vram_read16(mach64, z_addr), (px->z_cntl >> Z_TEST_SHIFT) & 7);
-        }
-        if (draw) {
-            uint32_t raw        = 0;
-            int      raw_source = 0;
-
-            if (px->alpha_fog == ALPHA_FOG_BLEND)
-                src = mach64_3d_blend(px->cntl, src, mach64_3d_read_dst(ctx, addr, dst->format));
-            if (job->dp_constant) {
-                raw        = mach64_3d_dp_select_source(mach64->dp_src, mach64->dp_bkgd_clr, mach64->dp_frgd_clr,
-                                                        mach64_3d_pack(ctx, dither, dst->format, src, x, y));
-                src        = mach64_3d_unpack(ctx, dst->format, raw, 0);
-                raw_source = 1;
-            }
-            if (px->dst_compare &&
-                mach64_3d_destination_compare_inhibits(mach64->clr_cmp_cntl, mach64->clr_cmp_clr, mach64->clr_cmp_mask,
-                                                       mach64_3d_vram_read(mach64, addr, dst->bpp), px->dst_compare_mask))
-                draw = 0;
-            if (draw) {
-                if (raw_source)
-                    mach64_3d_write_dst_raw(ctx, addr, dst->format, raw);
-                else
-                    mach64_3d_write_dst(ctx, dither, addr, dst->format, src, x, y);
-                if (px->z_write)
-                    mach64_3d_vram_write(mach64, z_addr, depth, 2);
-            }
-        }
+        mach64_3d_draw_pixel(ctx, job, dither, addr, z_addr, x, y, shade, z, s, t, dsdx, dtdx, dsdy, dtdy);
 
         addr += dst->bpp;
         if (px->z_enabled)
@@ -2340,6 +2840,77 @@ mach64_3d_draw_row(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, const mach
             dtdy += p->txy2 * lead_dir;
         }
     }
+}
+
+/*
+ * A row of the Rage II family, walked as a real II+DVD walks it: from the
+ * leading edge in the fill direction, the first-order S/T increments without
+ * their low bits at each step (mach64_3d_st_walk), colors and Z clamped at
+ * both ends, the dither's carry starting afresh at the span's first pixel.
+ * The mip level goes by the step out of the pixel along the span and the
+ * row's own Y increments. Pixels the scissors cut before the first drawn
+ * one aren't dithered: where the carry starts on a cut span is unmeasured.
+ */
+static void
+mach64_3d_draw_row_rage2(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, const mach64_3d_row_t *row, mach64_3d_dither_t *dither)
+{
+    const mach64_3d_dst_t    *dst      = &job->dst;
+    const mach64_3d_pixel_t  *px       = &job->px;
+    const mach64_3d_interp_t *p        = &job->p;
+    int                       lead_dir = job->lead_dir;
+    int                       dir      = job->fill_dir;
+    int                       step     = dir * lead_dir; /* along DST_X_DIR a pixel */
+    int                       y        = row->y;
+    int                       x        = (dir > 0) ? row->first : (row->end - 1);
+    int                       n        = (x - row->lead) * lead_dir;
+    int64_t                   r        = row->r + p->rx * n;
+    int64_t                   g        = row->g + p->gx * n;
+    int64_t                   b        = row->b + p->bx * n;
+    int64_t                   a        = row->a + p->ax * n;
+    int64_t                   z        = row->z + p->zx * n;
+    int64_t                   s        = row->s;
+    int64_t                   sxi      = row->sxi;
+    int64_t                   t        = row->t;
+    int64_t                   txi      = row->txi;
+    int32_t                   addr_step = dir * dst->bpp;
+    uint32_t                  addr      = dst->base + (y * dst->pitch + x) * dst->bpp;
+    uint32_t                  z_addr    = px->z_enabled ? (job->z_base + (y * job->z_pitch + x) * 2) : 0;
+
+    if (px->textured) {
+        mach64_3d_st_walk(&s, &sxi, p->sx2, p->st_mask, n);
+        mach64_3d_st_walk(&t, &txi, p->tx2, p->st_mask, n);
+    }
+    dither->err[0] = dither->err[1] = dither->err[2] = 0;
+
+    for (int i = row->end - row->first; i > 0; i--) {
+        rgba_t shade = { mach64_3d_s8_12_color_sat(r, 1), mach64_3d_s8_12_color_sat(g, 1), mach64_3d_s8_12_color_sat(b, 1),
+                         mach64_3d_s8_12_color_sat(a, 1) };
+
+        mach64_3d_draw_pixel(ctx, job, dither, addr, z_addr, x, y, shade, z, s, t, sxi, txi, row->syi, row->tyi);
+
+        x += dir;
+        addr += (uint32_t) addr_step;
+        if (px->z_enabled)
+            z_addr += (uint32_t) (dir * 2);
+        r += p->rx * step;
+        g += p->gx * step;
+        b += p->bx * step;
+        a += p->ax * step;
+        z += p->zx * step;
+        if (px->textured) {
+            mach64_3d_st_walk(&s, &sxi, p->sx2, p->st_mask, step);
+            mach64_3d_st_walk(&t, &txi, p->tx2, p->st_mask, step);
+        }
+    }
+}
+
+static inline void
+mach64_3d_draw_job_row(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, const mach64_3d_row_t *row, mach64_3d_dither_t *dither)
+{
+    if (job->px.rage2)
+        mach64_3d_draw_row_rage2(ctx, job, row, dither);
+    else
+        mach64_3d_draw_row(ctx, job, row, dither);
 }
 
 /* Whether two runs of video memory share a byte, each wrapping at its end
@@ -2387,7 +2958,8 @@ mach64_3d_rows_shared(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, uint32_
 
     if ((ctx->threads < 2) || (job->nrows < 2) || (pixels < MACH64_3D_SHARED_PIXELS))
         return 0;
-    if ((job->px.cntl & DITHER_EN) && !(job->px.cntl & SCALE_DITHER))
+    /* The Rage II family's carry starts afresh with each span. */
+    if ((job->px.cntl & DITHER_EN) && !(job->px.cntl & SCALE_DITHER) && !job->px.rage2)
         return 0;
 
     for (int i = 1; i < job->nrows; i++) {
@@ -2398,6 +2970,9 @@ mach64_3d_rows_shared(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, uint32_
         x_min = (row->first < x_min) ? row->first : x_min;
         x_max = (row->end > x_max) ? row->end : x_max;
     }
+    /* A Rage II+ row past either end of the pitch runs into the next. */
+    if ((y_min < 0) || (x_min < 0) || (x_max > job->dst.pitch))
+        return 0;
 
     dst_start = job->dst.base + ((uint64_t) y_min * job->dst.pitch + x_min) * job->dst.bpp;
     dst_len   = ((uint64_t) (y_max - y_min) * job->dst.pitch + (x_max - x_min)) * job->dst.bpp;
@@ -2474,7 +3049,7 @@ mach64_3d_helper_thread(void *param)
             mach64_rp_draw_spans(ctx, ctx->rp_job, helper->index, ctx->job_threads, &helper->dither, &helper->agp);
         else {
             for (int i = helper->index; i < ctx->job->nrows; i += ctx->job_threads)
-                mach64_3d_draw_row(ctx, ctx->job, &ctx->rows[i], &helper->dither);
+                mach64_3d_draw_job_row(ctx, ctx->job, &ctx->rows[i], &helper->dither);
         }
         atomic_fetch_sub(&ctx->job_left, 1);
     }
@@ -2538,7 +3113,7 @@ mach64_3d_draw_rows(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, uint32_t 
 
     if (!mach64_3d_rows_shared(ctx, job, pixels)) {
         for (int i = 0; i < job->nrows; i++)
-            mach64_3d_draw_row(ctx, job, &ctx->rows[i], &ctx->dither);
+            mach64_3d_draw_job_row(ctx, job, &ctx->rows[i], &ctx->dither);
         return;
     }
 
@@ -2553,7 +3128,7 @@ mach64_3d_draw_rows(mach64_3d_t *ctx, const mach64_3d_rows_job_t *job, uint32_t 
 
     own = ctx->dither;
     for (int i = 0; i < job->nrows; i += threads)
-        mach64_3d_draw_row(ctx, job, &ctx->rows[i], &own);
+        mach64_3d_draw_job_row(ctx, job, &ctx->rows[i], &own);
     while (atomic_load(&ctx->job_left))
         mach64_3d_pause();
 
@@ -2593,6 +3168,7 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
     int                  fill_l2r   = !!(mach64->dst_cntl & TRAP_FILL_DIR);
     int                  lead_zneg  = !!(mach64->dst_cntl & DST_BRES_SIGN);
     int                  trail_zneg = !!(mach64->dst_cntl & TRAIL_BRES_SIGN);
+    int                  rage2      = mach64_rage2_family(mach64);
     uint32_t             z_off_pitch;
     int                  initial_steps;
     uint32_t             batch = 0;
@@ -2602,6 +3178,10 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
     if (!len || !fcn || !mach64_3d_bytes_per_pixel(mach64_3d_dst_format(mach64)))
         return;
     if ((fcn == FCN_TEXTURE) && !mach64_3d_bytes_per_pixel(mach64_3d_src_format(mach64)))
+        return;
+    /* The Rage II family has no ARGB4444 destination: a real II+DVD's 3D
+       engine stalls on one (until an engine reset), drawing nothing. */
+    if (rage2 && (mach64_3d_dst_format(mach64) == 15))
         return;
 
     lead = mach64_3d_sign_extend(mach64->dst_y_x >> 16, 13);
@@ -2627,6 +3207,7 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
     job.z_pitch = ((z_off_pitch >> 22) & 0x3ff) << 3;
     job.nrows   = 0;
     job.lead_dir = lead_dir;
+    job.fill_dir = fill_l2r ? 1 : -1;
     mach64_3d_pixel_init(ctx, &job.dst, job.z_pitch, &job.px);
     mach64_3d_interp_load(ctx, p);
 
@@ -2641,37 +3222,60 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
      * be a point outside the triangle; the field wraps on the way to the
      * edge rather than clamping.
      */
-    initial_steps = (lead_dec < 0) ? mach64_3d_edge_step(&lead, &lead_err, 0, lead_dec, lead_dir, lead_zneg) : 0;
-    if (initial_steps < 0)
-        initial_steps = -initial_steps;
-    if (trail_dec < 0)
-        mach64_3d_edge_step(&trail, &trail_err, 0, trail_dec, trail_dir, trail_zneg);
+    if (rage2) {
+        initial_steps = (lead_dec < 0) ? mach64_3d_edge_step_rage2(&lead, &lead_err, 0, lead_dec, lead_dir, lead_zneg) : 0;
+        if (trail_dec < 0)
+            mach64_3d_edge_step_rage2(&trail, &trail_err, 0, trail_dec, trail_dir, trail_zneg);
+    } else {
+        initial_steps = (lead_dec < 0) ? mach64_3d_edge_step(&lead, &lead_err, 0, lead_dec, lead_dir, lead_zneg) : 0;
+        if (initial_steps < 0)
+            initial_steps = -initial_steps;
+        if (trail_dec < 0)
+            mach64_3d_edge_step(&trail, &trail_err, 0, trail_dec, trail_dir, trail_zneg);
+    }
     if (initial_steps) {
         p->r = mach64_3d_s8_12_decode((uint32_t) (p->r + p->rx * initial_steps));
         p->g = mach64_3d_s8_12_decode((uint32_t) (p->g + p->gx * initial_steps));
         p->b = mach64_3d_s8_12_decode((uint32_t) (p->b + p->bx * initial_steps));
         p->a = mach64_3d_s8_12_decode((uint32_t) (p->a + p->ax * initial_steps));
         p->z = mach64_3d_s16_12_decode((uint32_t) (p->z + p->zx * initial_steps));
-        p->s = mach64_3d_quad_at(p->s, p->sxi, p->sx2, initial_steps);
-        p->sxi += p->sx2 * initial_steps;
-        p->syi += p->sxy2 * initial_steps;
-        p->t = mach64_3d_quad_at(p->t, p->txi, p->tx2, initial_steps);
-        p->txi += p->tx2 * initial_steps;
-        p->tyi += p->txy2 * initial_steps;
+        if (rage2) {
+            for (int step = 0; step < initial_steps; step++) {
+                p->syi += p->sxy2;
+                p->tyi += p->txy2;
+            }
+            mach64_3d_st_walk(&p->s, &p->sxi, p->sx2, p->st_mask, initial_steps);
+            mach64_3d_st_walk(&p->t, &p->txi, p->tx2, p->st_mask, initial_steps);
+        } else {
+            p->s = mach64_3d_quad_at(p->s, p->sxi, p->sx2, initial_steps);
+            p->sxi += p->sx2 * initial_steps;
+            p->syi += p->sxy2 * initial_steps;
+            p->t = mach64_3d_quad_at(p->t, p->txi, p->tx2, initial_steps);
+            p->txi += p->tx2 * initial_steps;
+            p->tyi += p->txy2 * initial_steps;
+        }
     }
 
     for (int i = 0; i < len; i++) {
-        int first;
-        int end;
+        int first[2];
+        int end[2];
+        int from[2] = { lead, lead };
+        int pieces  = 0;
         int lead_steps;
 
-        if ((y >= job.dst.top) && (y <= job.dst.bottom) && mach64_3d_trapezoid_clip_span(lead, trail, fill_l2r, job.dst.left, job.dst.right, &first, &end)) {
+        if ((y >= job.dst.top) && (y <= job.dst.bottom)) {
+            if (rage2)
+                pieces = mach64_3d_rage2_spans(lead, trail, fill_l2r, job.dst.left, job.dst.right, first, end, from);
+            else
+                pieces = mach64_3d_trapezoid_clip_span(lead, trail, fill_l2r, job.dst.left, job.dst.right, &first[0], &end[0]);
+        }
+        for (int piece = 0; piece < pieces; piece++) {
             mach64_3d_row_t *row = &ctx->rows[job.nrows++];
 
             row->y     = y;
-            row->lead  = lead;
-            row->first = first;
-            row->end   = end;
+            row->lead  = from[piece];
+            row->first = first[piece];
+            row->end   = end[piece];
             row->r     = p->r;
             row->g     = p->g;
             row->b     = p->b;
@@ -2683,7 +3287,7 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
             row->t     = p->t;
             row->txi   = p->txi;
             row->tyi   = p->tyi;
-            batch += end - first;
+            batch += end[piece] - first[piece];
             if (job.nrows == MACH64_3D_ROWS) {
                 mach64_3d_draw_rows(ctx, &job, batch);
                 job.nrows = 0;
@@ -2693,14 +3297,21 @@ mach64_3d_draw_trapezoid(mach64_3d_t *ctx, uint32_t cmd)
 
         /* Down a scan line: one Y step of the interpolators, then an X
            step for each X step of the leading edge. */
-        lead_steps = mach64_3d_edge_step(&lead, &lead_err, lead_inc, lead_dec, lead_dir, lead_zneg);
-        if (lead_steps < 0)
-            lead_steps = -lead_steps;
-        mach64_3d_edge_step(&trail, &trail_err, trail_inc, trail_dec, trail_dir, trail_zneg);
+        if (rage2) {
+            lead_steps = mach64_3d_edge_step_rage2(&lead, &lead_err, lead_inc, lead_dec, lead_dir, lead_zneg);
+            mach64_3d_edge_step_rage2(&trail, &trail_err, trail_inc, trail_dec, trail_dir, trail_zneg);
+        } else {
+            lead_steps = mach64_3d_edge_step(&lead, &lead_err, lead_inc, lead_dec, lead_dir, lead_zneg);
+            if (lead_steps < 0)
+                lead_steps = -lead_steps;
+            mach64_3d_edge_step(&trail, &trail_err, trail_inc, trail_dec, trail_dir, trail_zneg);
+        }
         mach64_3d_interp_step_y(p);
         for (int step = 0; step < lead_steps; step++)
             mach64_3d_interp_step_x(p);
         y += y_dir;
+        if (rage2)
+            y = mach64_3d_sign_extend((uint32_t) y, 15);
     }
     if (job.nrows)
         mach64_3d_draw_rows(ctx, &job, batch);
@@ -2790,6 +3401,8 @@ mach64_3d_draw_line(mach64_3d_t *ctx, uint32_t cmd)
     /* Without a pixel type the line draws nothing, as for a trapezoid. */
     if (!len || !mach64_3d_bytes_per_pixel(mach64_3d_dst_format(mach64)))
         return;
+    if (mach64_rage2_family(mach64) && (mach64_3d_dst_format(mach64) == 15))
+        return;
     if ((((ctx->regs[SCALE_3D_CNTL >> 2] >> SCALE_3D_FCN_SHIFT) & 3) == FCN_TEXTURE) && !mach64_3d_bytes_per_pixel(mach64_3d_src_format(mach64)))
         return;
     if (!mach64_3d_dst_init(mach64, &dst))
@@ -2800,6 +3413,9 @@ mach64_3d_draw_line(mach64_3d_t *ctx, uint32_t cmd)
     z_pitch     = ((z_off_pitch >> 22) & 0x3ff) << 3;
     mach64_3d_pixel_init(ctx, &dst, z_pitch, &px);
     mach64_3d_interp_load(ctx, &p);
+    /* A line is one span to the Rage II family's dither carry. */
+    if (px.rage2)
+        ctx->dither.err[0] = ctx->dither.err[1] = ctx->dither.err[2] = 0;
 
     for (int i = 0; i < len; i++) {
         /* DST_LAST_PEL draws the last pixel. */
@@ -2809,8 +3425,8 @@ mach64_3d_draw_line(mach64_3d_t *ctx, uint32_t cmd)
             uint32_t addr   = dst.base + (y * dst.pitch + x) * dst.bpp;
             uint32_t z_addr = 0;
             uint16_t depth  = 0;
-            rgba_t   shade  = { mach64_3d_s8_12_color(p.r), mach64_3d_s8_12_color(p.g), mach64_3d_s8_12_color(p.b),
-                                mach64_3d_s8_12_color(p.a) };
+            rgba_t   shade  = { mach64_3d_s8_12_color_sat(p.r, px.rage2), mach64_3d_s8_12_color_sat(p.g, px.rage2),
+                                mach64_3d_s8_12_color_sat(p.b, px.rage2), mach64_3d_s8_12_color_sat(p.a, px.rage2) };
             rgba_t   src;
 
             draw = mach64_3d_pixel_source(ctx, &px, shade, p.s, p.t, p.sxi, p.txi, p.syi, p.tyi, &src);
@@ -2819,13 +3435,16 @@ mach64_3d_draw_line(mach64_3d_t *ctx, uint32_t cmd)
                     draw = 0;
                 else {
                     z_addr = z_base + (y * z_pitch + x) * 2;
-                    depth  = mach64_3d_s16_12_depth(p.z);
+                    depth  = mach64_3d_s16_12_depth_sat(p.z, px.rage2);
                     draw   = mach64_3d_z_test(depth, mach64_3d_vram_read16(mach64, z_addr), (px.z_cntl >> Z_TEST_SHIFT) & 7);
                 }
             }
             if (draw) {
-                if (px.alpha_fog == ALPHA_FOG_BLEND)
-                    src = mach64_3d_blend(px.cntl, src, mach64_3d_read_dst(ctx, addr, dst.format));
+                if (px.alpha_fog == ALPHA_FOG_BLEND) {
+                    rgba_t old = mach64_3d_read_dst(ctx, addr, dst.format);
+
+                    src = px.rage2 ? mach64_3d_rage2_blend(px.cntl, src, old) : mach64_3d_blend(px.cntl, src, old);
+                }
                 if (px.dst_compare &&
                     mach64_3d_destination_compare_inhibits(mach64->clr_cmp_cntl, mach64->clr_cmp_clr, mach64->clr_cmp_mask,
                                                            mach64_3d_vram_read(mach64, addr, dst.bpp), px.dst_compare_mask))
@@ -3381,12 +4000,18 @@ mach64_scaler_draw(mach64_3d_t *ctx)
     uint32_t        dst_base   = (mach64->dst_off_pitch & 0xfffff) << 3;
     int             dst_x      = mach64_3d_sign_extend(mach64->dst_y_x >> 16, 13);
     int             dst_y      = mach64_3d_sign_extend(mach64->dst_y_x, 15);
+    /* A real II+DVD scales to a 13-bit width and a 15-bit height, as its 2D
+       engine fills, inside 13-bit horizontal scissors (TouchMaster II's
+       SC_LEFT_RIGHT 1FFF3FFFh clips everything), and draws at negative X
+       and Y: X at the end of the row above, rows above the surface wrapping
+       through video memory. */
+    int             rage2plus  = mach64_rage2plus(mach64);
     int             dst_width  = (mach64->dst_height_width >> 16) & 0x1fff;
-    int             dst_height = mach64->dst_height_width & 0x1fff;
+    int             dst_height = mach64->dst_height_width & (rage2plus ? 0x7fff : 0x1fff);
     int             x_dir      = (mach64->dst_cntl & DST_X_DIR) ? 1 : -1;
     int             y_dir      = (mach64->dst_cntl & DST_Y_DIR) ? 1 : -1;
-    int             sc_left    = mach64_3d_sign_extend(mach64->sc_left_right, SC_X_BITS);
-    int             sc_right   = mach64_3d_sign_extend(mach64->sc_left_right >> 16, SC_X_BITS);
+    int             sc_left    = mach64_3d_sign_extend(mach64->sc_left_right, mach64_3d_sc_x_bits(mach64));
+    int             sc_right   = mach64_3d_sign_extend(mach64->sc_left_right >> 16, mach64_3d_sc_x_bits(mach64));
     int             sc_top     = mach64_3d_sign_extend(mach64->sc_top_bottom, 15);
     int             sc_bottom  = mach64_3d_sign_extend(mach64->sc_top_bottom >> 16, 15);
     uint64_t        vram_size  = (uint64_t) mach64->vram_mask + 1;
@@ -3421,6 +4046,11 @@ mach64_scaler_draw(mach64_3d_t *ctx)
                 src_y = src_height - 1;
             src_y_next = (src_y + 1 >= src_height) ? (src_height - 1) : (src_y + 1);
 
+            /* The Rage II family's diffusion carry starts afresh with
+               each row, as with a trapezoid's spans (not measured here). */
+            if (mach64_rage2_family(mach64))
+                ctx->dither.err[0] = ctx->dither.err[1] = ctx->dither.err[2] = 0;
+
             for (int dx = 0; dx < dst_width; dx++) {
                 int      x          = dst_x + dx * x_dir;
                 int32_t  h_acc      = h_start + (int32_t) (dx * x_inc);
@@ -3432,7 +4062,7 @@ mach64_scaler_draw(mach64_3d_t *ctx)
                 int64_t  addr;
                 rgba_t   src;
 
-                if ((x < 0) || (y < 0) || (x < sc_left) || (x > sc_right) || (y < sc_top) || (y > sc_bottom))
+                if ((!rage2plus && ((x < 0) || (y < 0))) || (x < sc_left) || (x > sc_right) || (y < sc_top) || (y > sc_bottom))
                     continue;
 
                 if (src_x < 0)
@@ -3499,6 +4129,8 @@ mach64_scaler_draw(mach64_3d_t *ctx)
                     inhibits = 0;
                 }
                 addr = (int64_t) dst_base + ((int64_t) y * dst_pitch + x) * dst_bpp;
+                if (rage2plus)
+                    addr &= (int64_t) mach64->vram_mask;
                 if ((addr < 0) || (((uint64_t) addr + dst_bpp) > vram_size))
                     continue;
                 resid = idct ? mach64_idct_residual(mach64, dx, dy) : 0;
@@ -3657,6 +4289,31 @@ mach64_3d_register(uint32_t reg)
            ((reg >= S_X_INC2) && (reg <= TEX_SIZE_PITCH)) || (reg == TEX_PALETTE) || ((reg >= RED_X_INC) && (reg <= ALPHA_START));
 }
 
+/* The registers a draw steps: the starts, the first-order S/T increments
+   (SCALE_Y_PITCH is S_Y_INC) and SCALE_VACC. */
+static int
+mach64_3d_accumulator(uint32_t reg)
+{
+    switch (reg) {
+        case RED_START:
+        case GREEN_START:
+        case BLUE_START:
+        case ALPHA_START:
+        case Z_START:
+        case S_START:
+        case T_START:
+        case S_XINC_START:
+        case T_XINC_START:
+        case S_Y_INC:
+        case T_Y_INC:
+        case SCALE_Y_PITCH:
+        case SCALE_VACC:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* SCALE_Y_PITCH, SCALE_X_INC and SCALE_Y_INC are also at S_Y_INC, RED_X_INC
    and GREEN_X_INC: one register at two addresses. */
 static uint32_t
@@ -3696,14 +4353,17 @@ mach64_3d_sync(mach64_3d_t *ctx)
  * GUI_STAT. Its free entry count is of the 48-entry FIFO, and the Windows 95
  * HAL waits for room for more than 32 before its first draw. The scissor
  * bits compare DST_X/DST_Y with the scissors at all times; the HAL reads them
- * while it sets the 3D engine up.
+ * while it sets the 3D engine up. A real II+DVD has them at bits 8-11, as
+ * the VT book does, compared with its 13-bit horizontal scissors.
  */
 static uint32_t
 mach64_3d_gui_stat(mach64_t *mach64)
 {
-    uint32_t used = mach64_status_fifo_used(mach64);
+    uint32_t used    = mach64_status_fifo_used(mach64);
     uint32_t ret;
-    int      busy = (used != 0);
+    int      busy    = (used != 0);
+    int      shift   = mach64_rage2plus(mach64) ? 4 : 0;
+    int      sc_bits = mach64_3d_sc_x_bits(mach64);
     int      dst_x;
     int      dst_y;
 
@@ -3713,15 +4373,57 @@ mach64_3d_gui_stat(mach64_t *mach64)
 
     dst_x = mach64_3d_sign_extend(mach64->dst_y_x >> 16, 13);
     dst_y = mach64_3d_sign_extend(mach64->dst_y_x, 15);
-    if (dst_x < mach64_3d_sign_extend(mach64->sc_left_right, SC_X_BITS))
-        ret |= 0x10; /* DSTX_LT_SCISSOR_LEFT */
-    if (dst_x > mach64_3d_sign_extend(mach64->sc_left_right >> 16, SC_X_BITS))
-        ret |= 0x20; /* DSTX_GT_SCISSOR_RIGHT */
+    if (dst_x < mach64_3d_sign_extend(mach64->sc_left_right, sc_bits))
+        ret |= 0x10 << shift; /* DSTX_LT_SCISSOR_LEFT */
+    if (dst_x > mach64_3d_sign_extend(mach64->sc_left_right >> 16, sc_bits))
+        ret |= 0x20 << shift; /* DSTX_GT_SCISSOR_RIGHT */
     if (dst_y < mach64_3d_sign_extend(mach64->sc_top_bottom, 15))
-        ret |= 0x40; /* DSTY_LT_SCISSOR_TOP */
+        ret |= 0x40 << shift; /* DSTY_LT_SCISSOR_TOP */
     if (dst_y > mach64_3d_sign_extend(mach64->sc_top_bottom >> 16, 15))
-        ret |= 0x80; /* DSTY_GT_SCISSOR_BOTTOM */
+        ret |= 0x80 << shift; /* DSTY_GT_SCISSOR_BOTTOM */
     return ret;
+}
+
+/*
+ * A real II+DVD reads its packed coordinate and scissor registers as 0, and
+ * their halves as their fields: DST_X, SC_LEFT and SC_RIGHT 13 bits, DST_Y,
+ * SC_TOP and SC_BOTTOM 15. Returns 0 for the other registers.
+ */
+static int
+mach64_3d_rage2plus_field_read(const mach64_t *mach64, uint32_t reg, uint32_t *val)
+{
+    switch (reg) {
+        case 0x10c: /* DST_Y_X */
+        case 0x118: /* DST_HEIGHT_WIDTH */
+        case 0x11c: /* DST_X_WIDTH */
+        case DST_Y_X_ALIAS:
+        case 0x2a8: /* SC_LEFT_RIGHT */
+        case 0x2b4: /* SC_TOP_BOTTOM */
+        case 0x2e8: /* DST_X_Y */
+        case 0x2ec: /* DST_WIDTH_HEIGHT */
+            *val = 0;
+            return 1;
+        case 0x104: /* DST_X */
+            *val = (mach64->dst_y_x >> 16) & 0x1fff;
+            return 1;
+        case 0x108: /* DST_Y */
+            *val = mach64->dst_y_x & 0x7fff;
+            return 1;
+        case 0x2a0: /* SC_LEFT */
+            *val = mach64->sc_left_right & 0x1fff;
+            return 1;
+        case 0x2a4: /* SC_RIGHT */
+            *val = (mach64->sc_left_right >> 16) & 0x1fff;
+            return 1;
+        case 0x2ac: /* SC_TOP */
+            *val = mach64->sc_top_bottom & 0x7fff;
+            return 1;
+        case 0x2b0: /* SC_BOTTOM */
+            *val = (mach64->sc_top_bottom >> 16) & 0x7fff;
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 static int mach64_3d_ragepro_register(uint32_t reg);
@@ -3736,6 +4438,12 @@ mach64_3d_read(mach64_t *mach64, uint32_t addr, uint32_t *val)
     mach64_3d_t *ctx  = mach64->gt3d;
     uint32_t     reg  = addr & 0x3fc;
     uint32_t     used = 0;
+
+    if (mach64_rage2plus(mach64) && mach64_3d_rage2plus_field_read(mach64, reg, val)) {
+        /* Again once the FIFO has run. */
+        mach64_3d_sync(ctx);
+        return mach64_3d_rage2plus_field_read(mach64, reg, val);
+    }
 
     switch (reg) {
         case GUI_STAT:
@@ -3807,6 +4515,9 @@ mach64_3d_write_length(mach64_3d_t *ctx, uint32_t addr, uint32_t val, uint32_t t
     mach64_t *mach64   = ctx->mach64;
     uint32_t  cmd      = mach64_3d_merge_write(ctx->regs[DST_BRES_LNTH >> 2], addr, val, type);
     int       complete = mach64_3d_write_complete(addr, type);
+
+    if (mach64_rage2plus(mach64))
+        mach64->dst_height_width = mach64_rage2plus_bres_lnth_size(cmd);
 
     if (complete) {
         /* A line command loads TRAIL_X, LINE_DIS ones included; a trapezoid
@@ -3911,8 +4622,12 @@ mach64_3d_write(mach64_t *mach64, uint32_t addr, uint32_t val, uint32_t type)
             return mach64_3d_write_length(ctx, addr, val, type);
         case TEX_PALETTE:
             ctx->regs[reg >> 2] = mach64_3d_merge_write(ctx->regs[reg >> 2], addr, val, type);
-            if (mach64_3d_write_complete(addr, type))
-                mach64_3d_texture_palette_store(ctx->texture_palette, ctx->regs[reg >> 2]);
+            if (mach64_3d_write_complete(addr, type)) {
+                if (mach64_rage2_family(mach64))
+                    mach64_3d_dac_palette_store(mach64, ctx->regs[reg >> 2]);
+                else
+                    mach64_3d_texture_palette_store(ctx->texture_palette, ctx->regs[reg >> 2]);
+            }
             return 1;
         default:
             break;
@@ -3920,6 +4635,11 @@ mach64_3d_write(mach64_t *mach64, uint32_t addr, uint32_t val, uint32_t type)
 
     if (!mach64_3d_register(reg))
         return 0;
+
+    /* With SCALE_3D_FCN 0 a real II+DVD's accumulators ignore writes, and
+       keep what the last draw left in them: SCALE_3D_CNTL comes first. */
+    if (mach64_rage2plus(mach64) && !((ctx->regs[SCALE_3D_CNTL >> 2] >> SCALE_3D_FCN_SHIFT) & 3) && mach64_3d_accumulator(reg))
+        return 1;
 
     /* The register keeps only its own field, after every partial write. */
     ctx->regs[reg >> 2] = mach64_3d_visible_reg(reg, mach64_3d_merge_write(ctx->regs[reg >> 2], addr, val, type));

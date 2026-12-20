@@ -40,6 +40,10 @@ static int failures;
 static int card_type = MACH64_GTB;
 static uint8_t test_agp[0x10000];
 
+/* The DAC's 6-bit to 8-bit table, for a Rage II's TEX_PALETTE writes. */
+static uint32_t test_6to8[64];
+uint32_t       *video_6to8 = test_6to8;
+
 /* Host services used by the Rage Pro path in the shared engine. */
 uint8_t
 log2i(uint32_t value)
@@ -193,6 +197,8 @@ card_create(void)
         fprintf(stderr, "Out of memory\n");
         exit(1);
     }
+    for (unsigned i = 0; i < 64; i++)
+        test_6to8[i] = (i << 2) | (i >> 4);
     mach64->vram_size = VRAM_SIZE >> 20; /* MiB */
     mach64->vram_mask = VRAM_SIZE - 1;
     mach64->type      = card_type;
@@ -279,14 +285,17 @@ field_tests(void)
     CHECK(mach64_3d_s16_12_decode(UINT32_C(0x10000000)) == -(INT32_C(1) << 28));
     CHECK(mach64_3d_s16_12_decode(UINT32_C(0xe0001000)) == 4096);
 
-    CHECK(mach64_3d_s16_12_depth(-1) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x0fffffff)) == 65535);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x10000000)) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_C(0x1fffffff)) == 0);
-    CHECK(mach64_3d_s16_12_depth((INT64_C(48443) + 131072) * 4096) == 48443);
-    CHECK(mach64_3d_s16_12_depth((INT64_C(23823) - 131072) * 4096) == 23823);
-    CHECK(mach64_3d_s16_12_depth(INT64_MIN) == 0);
-    CHECK(mach64_3d_s16_12_depth(INT64_MAX) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(-1, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x0fffffff), 0) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x10000000), 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x1fffffff), 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat((INT64_C(48443) + 131072) * 4096, 0) == 48443);
+    CHECK(mach64_3d_s16_12_depth_sat((INT64_C(23823) - 131072) * 4096, 0) == 23823);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_MIN, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_MAX, 0) == 0);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x10000000), 1) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x17ffffff), 1) == 65535);
+    CHECK(mach64_3d_s16_12_depth_sat(INT64_C(0x18000000), 1) == 0);
     wrong = 0;
     for (unsigned p = 0; p < sizeof(periods) / sizeof(periods[0]); p++) {
         for (unsigned integer = 0; integer < 131072; integer++) {
@@ -294,7 +303,7 @@ field_tests(void)
                 int64_t  value    = (int64_t) periods[p] * INT64_C(0x20000000) + (int64_t) integer * 4096 + fractional;
                 unsigned expected = (integer < 65536) ? integer : 0;
 
-                if (mach64_3d_s16_12_depth(value) != expected)
+                if (mach64_3d_s16_12_depth_sat(value, 0) != expected)
                     wrong++;
             }
         }
@@ -883,6 +892,9 @@ run_rgb_scaler_test(mach64_t *mach64)
     mach64->sc_left_right = 0x003f0000u;
     mach64->sc_top_bottom = 0x003f0000u;
 
+    /* SCALE_3D_CNTL first: with SCALE_3D_FCN 0 a Rage II+ ignores writes to
+       SCALE_PITCH, SCALE_VACC and SCALE_HACC (a real II+DVD). */
+    wrong += write_scaler_register(mach64, 0x1fc, 0x00000140u);
     wrong += write_scaler_register(mach64, 0x1c0, SOURCE_OFFSET);
     wrong += write_scaler_register(mach64, 0x1dc, SOURCE_SIZE);
     wrong += write_scaler_register(mach64, 0x1e0, SOURCE_SIZE);
@@ -891,7 +903,6 @@ run_rgb_scaler_test(mach64_t *mach64)
     wrong += write_scaler_register(mach64, 0x1f4, 0x00008000u);
     wrong += write_scaler_register(mach64, 0x1f8, 0);
     wrong += write_scaler_register(mach64, 0x3c8, 0);
-    wrong += write_scaler_register(mach64, 0x1fc, 0x00000140u);
 
     if (!mach64_3d_write(mach64, 0x118, 0x00400040u,
                          FIFO_WRITE_DWORD)) {
@@ -1455,8 +1466,24 @@ ragepro_palette_upload_tests(void)
     mach64_3d_write(m, S_X_INC2, 7, FIFO_WRITE_DWORD);
     CHECK(mach64_3d_read(m, S_X_INC2, &value));
     expect_u32("older chip keeps S_X_INC2 at 0x340", value, 7);
+    /* A Rage II's TEX_PALETTE loads the DAC's entries, which CL8 texels
+       read, all 8 bits in either DAC mode (a real II+DVD). */
+    m->svga.ramdac_type = RAMDAC_8BIT;
     mach64_3d_write(m, TEX_PALETTE, 0x9a123456, FIFO_WRITE_DWORD);
-    expect_u32("packed palette keeps its explicit index", ctx->texture_palette[0x9a], 0x123456);
+    expect_u32("TEX_PALETTE loads the DAC entry",
+               (uint32_t) m->svga.vgapal[0x9a].r << 16 | m->svga.vgapal[0x9a].g << 8 | m->svga.vgapal[0x9a].b, 0x123456);
+    expect_u32("the screen sees the entry", m->svga.pallook[0x9a] & 0x00ffffffu, 0x123456);
+    expect_u32("a CL8 texel reads the DAC entry", mach64_3d_texture_palette_color(ctx, 0x9a), 0xff123456u);
+    m->svga.ramdac_type = RAMDAC_6BIT;
+    mach64_3d_write(m, TEX_PALETTE, 0x9b123456, FIFO_WRITE_DWORD);
+    expect_u32("a 6-bit DAC keeps the top six bits",
+               (uint32_t) m->svga.vgapal[0x9b].r << 16 | m->svga.vgapal[0x9b].g << 8 | m->svga.vgapal[0x9b].b, 0x040d15);
+    expect_u32("a CL8 texel reads a 6-bit entry shifted up", mach64_3d_texture_palette_color(ctx, 0x9b), 0xff103454u);
+    /* The 3D Rage keeps a palette of its own. */
+    m->type = MACH64_GT;
+    mach64_3d_write(m, TEX_PALETTE, 0x9a654321, FIFO_WRITE_DWORD);
+    expect_u32("packed palette keeps its explicit index", ctx->texture_palette[0x9a], 0x654321);
+    expect_u32("a 3D Rage CL8 texel reads its own palette", mach64_3d_texture_palette_color(ctx, 0x9a), 0xff654321u);
     card_close(m);
 }
 
@@ -3445,6 +3472,51 @@ destination_bytes(int format)
     return format == 6 ? 4 : 2;
 }
 
+/* The Rage II family's 3D engine writes alpha 0 (a real II+DVD, in ARGB1555
+   and ARGB8888); the 3D Rage keeps what it draws. */
+static uint32_t
+written(const mach64_t *m, uint32_t color)
+{
+    return mach64_rage2_family(m) ? (color & 0x00ffffffu) : color;
+}
+
+/* A blend product on the Rage II family, from the table read off a real
+   II+DVD (vid_ati_mach64_blend.h): (x (f + 1)) >> 8 or one below. */
+static unsigned
+rage2_product(unsigned x, unsigned f)
+{
+    unsigned base = (x * (f + 1)) >> 8;
+
+    return base - ((mach64_rage2_blend_below[x & 255][(f & 255) >> 5] >> (f & 31)) & 1);
+}
+
+/* A 16 bpp pixel a Rage II blend leaves unchanged, written again: each
+   level expanded to 8 bits by bit replication and dithered by the ordered
+   table, M(v) plus the rank at X mod 4, Y mod 8, shifted down by 4. */
+static unsigned
+rage2_redither_level(unsigned level, unsigned bits, int green555, int x, int y)
+{
+    unsigned v   = bits == 6 ? ((level << 2) | (level >> 4)) : ((level << 3) | (level >> 2));
+    unsigned max = (1u << bits) - 1;
+    int      mv  = bits == 6 ? (int) (4 * v - (v >> 4) + (v >> 6)) : (int) (2 * v - (v >> 4) + (v >> 7));
+    unsigned q;
+
+    if (green555)
+        mv -= (v >> 3) & ~(v >> 6) & 1;
+    q = (unsigned) (mv + mach64_3d_dither_rank[y & 7][x & 3]) >> 4;
+    return q > max ? max : q;
+}
+
+static uint32_t
+rage2_redithered(int format, uint32_t pixel, int x, int y)
+{
+    if (format == 3)
+        return (pixel & 0x8000u) | rage2_redither_level((pixel >> 10) & 31, 5, 0, x, y) << 10 |
+               rage2_redither_level((pixel >> 5) & 31, 5, 1, x, y) << 5 | rage2_redither_level(pixel & 31, 5, 0, x, y);
+    return rage2_redither_level((pixel >> 11) & 31, 5, 0, x, y) << 11 | rage2_redither_level((pixel >> 5) & 63, 6, 0, x, y) << 5 |
+           rage2_redither_level(pixel & 31, 5, 0, x, y);
+}
+
 static uint32_t
 texture_color(int u, int v)
 {
@@ -3521,6 +3593,48 @@ polynomial(const int *c, int x, int y)
     return c[0] + (int64_t) x * c[1] + (int64_t) y * c[2] + (int64_t) x * (x - 1) / 2 * c[3] + (int64_t) y * (y - 1) / 2 * c[4] + (int64_t) x * y * c[5];
 }
 
+/* S or T where the walk leaves it. The Rage II family steps one pixel or row
+   at a time and adds a first-order increment without its low five bits:
+   initial steps along the leading edge to the first row, then for each row
+   a row down and slope steps along the leading edge, as the trapezoid
+   walker goes, then along the span to n. Elsewhere it is the polynomial. */
+static int64_t
+walked_from(const mach64_t *m, const int *c, int initial, int slope, int n, int row)
+{
+    int64_t value = c[0];
+    int64_t x_inc = c[1];
+    int64_t y_inc = c[2];
+
+    if (!mach64_rage2_family(m))
+        return polynomial(c, n, row);
+    for (int k = 0; k < initial; k++) {
+        value += x_inc & ~(int64_t) 31;
+        x_inc += c[3];
+        y_inc += c[5];
+    }
+    for (int r = 0; r < row; r++) {
+        value += y_inc & ~(int64_t) 31;
+        y_inc += c[4];
+        x_inc += c[5];
+        for (int k = 0; k < slope; k++) {
+            value += x_inc & ~(int64_t) 31;
+            x_inc += c[3];
+            y_inc += c[5];
+        }
+    }
+    for (int k = initial + slope * row; k < n; k++) {
+        value += x_inc & ~(int64_t) 31;
+        x_inc += c[3];
+    }
+    return value;
+}
+
+static int64_t
+walked(const mach64_t *m, const int *c, int slope, int n, int row)
+{
+    return walked_from(m, c, 0, slope, n, row);
+}
+
 static void
 set_texture_polynomial(mach64_t *m, unsigned base, const int *c)
 {
@@ -3546,9 +3660,9 @@ check_continuation(mach64_t *m, int ox, int oy, int dx, int dy,
     case_expect("alpha continuation", read_reg(m, ALPHA_START), 255u << 16);
     case_expect("depth continuation", read_reg(m, Z_START), (1000 + 3 * n + 5 * row) << 12);
     case_expect("S continuation", read_reg(m, S_START),
-                (uint32_t) polynomial(s_coeff, n, row) & 0x03ffffe0u);
+                (uint32_t) walked(m, s_coeff, slope, n, row) & 0x03ffffe0u);
     case_expect("T continuation", read_reg(m, T_START),
-                (uint32_t) polynomial(t_coeff, n, row) & 0x03ffffe0u);
+                (uint32_t) walked(m, t_coeff, slope, n, row) & 0x03ffffe0u);
     case_expect("S X derivative", read_reg(m, S_XINC_START), s_coeff[1] + n * s_coeff[3] + row * s_coeff[5]);
     case_expect("S Y derivative", read_reg(m, S_Y_INC), s_coeff[2] + n * s_coeff[5] + row * s_coeff[4]);
     case_expect("T X derivative", read_reg(m, T_XINC_START), t_coeff[1] + n * t_coeff[3] + row * t_coeff[5]);
@@ -3616,12 +3730,13 @@ triangle_case(mach64_t *m, int format, int textured, int dx, int dy,
             char     label[64];
             if (inside) {
                 if (textured) {
-                    int u = (int) (polynomial(s_coeff, n, r) >> 23) & 7;
-                    int v = (int) (polynomial(t_coeff, n, r) >> 23) & 7;
+                    int u = (int) (walked(m, s_coeff, slope, n, r) >> 23) & 7;
+                    int v = (int) (walked(m, t_coeff, slope, n, r) >> 23) & 7;
                     color = texture_color(u, v);
                 } else {
                     color = 0xff000000u | (unsigned) (32 + 2 * n + r) << 16 | (unsigned) (64 + n) << 8 | (unsigned) (96 + 2 * r);
                 }
+                color = written(m, color);
                 if (!additive)
                     depth = 1000 + 3 * n + 5 * r;
             }
@@ -3684,7 +3799,7 @@ preload_case(mach64_t *m, unsigned address, unsigned bytes, int shaded, int stal
             char label[64];
             snprintf(label, sizeof(label), "preloaded span at %d,%d", x, y);
             case_expect(label, load_pixel(m, (y * SIZE + x) * 4, 4),
-                        inside ? 0xff204060u : BACKGROUND);
+                        inside ? written(m, 0xff204060u) : BACKGROUND);
             case_expect("preloaded depth", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2),
                         inside ? 1000u : INITIAL_Z);
         }
@@ -3722,7 +3837,7 @@ depth_case(mach64_t *m, int format, int enabled, int write_enabled,
     for (int y = 0; y < SIZE; y++) {
         for (int x = 0; x < SIZE; x++) {
             int      inside = y >= 8 && y < 10 && x >= 8 && x < 12;
-            uint32_t color  = inside && passes_test ? 0xff204060u : BACKGROUND;
+            uint32_t color  = inside && passes_test ? written(m, 0xff204060u) : BACKGROUND;
             unsigned depth  = inside ? 1000 : INITIAL_Z;
             if (inside && passes_test && enabled && write_enabled)
                 depth = source_z;
@@ -3780,6 +3895,7 @@ visibility_case(mach64_t *m, int format, int mode)
                 if (visible) {
                     color = mode == 2 ? 0xff204060u : (x & 1) ? 0xff20c040u
                                                               : 0xffff00ffu;
+                    color = written(m, color);
                     depth = pass ? 900 : 1000;
                 }
                 case_expect("visibility color", load_pixel(m, (y * SIZE + x) * bytes, bytes), pack_color(color, format));
@@ -3824,11 +3940,15 @@ depth_field_case(mach64_t *m, int format, unsigned function, int writes, int dir
                 int physical = (30000 + column * 50000 - row * 40000) % 131072;
                 if (physical < 0)
                     physical += 131072;
+                /* The Rage II family saturates a Z past the field: 65536 and
+                   on to 0xffff, from 0x18000 (taken as the sign) to 0. */
                 unsigned incoming = physical < 65536 ? (unsigned) physical : 0;
+                if (mach64_rage2_family(m) && (physical >= 65536))
+                    incoming = physical < 0x18000 ? 0xffffu : 0;
                 unsigned relation = incoming < stored_z ? 0 : incoming == stored_z ? 1
                                                                                    : 2;
                 if ((passes[relation] >> function) & 1u) {
-                    color = 0xff204060u;
+                    color = written(m, 0xff204060u);
                     if (writes)
                         depth = incoming;
                 }
@@ -3866,7 +3986,8 @@ scissor_case(mach64_t *m, int mode, int line)
     m->sc_top_bottom = ((uint32_t) top & 0x7fffu) | ((uint32_t) bottom & 0x7fffu) << 16;
     write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
     unsigned expected_status = (8 < left ? 0x10u : 0) | (8 > right ? 0x20u : 0) | (8 < top ? 0x40u : 0) | (8 > bottom ? 0x80u : 0);
-    case_expect("signed GUI scissor comparisons", read_reg(m, 0x338) & 0xf0u, expected_status);
+    /* A Rage II+ has the flags at bits 8-11 (a real II+DVD). */
+    case_expect("signed GUI scissor comparisons", (read_reg(m, 0x338) >> (mach64_rage2plus(m) ? 4 : 0)) & 0xf0u, expected_status);
     if (line == 1) {
         m->dst_cntl |= DST_LAST_PEL;
         write_reg(m, DST_BRES_LNTH, 4);
@@ -3896,7 +4017,8 @@ scissor_case(mach64_t *m, int mode, int line)
         for (int x = 0; x < SIZE; x++) {
             int      inside = x >= 8 && x < 12 && y >= 8 && y < (line == 1 ? 9 : 10) && x >= left && x <= right && y >= top && y <= bottom;
             unsigned red    = 32 + (line ? 0 : y - 8);
-            uint32_t color  = inside ? 0xff004060u | red << 16 : BACKGROUND;
+            /* The scaler's alpha on the Rage II family is not measured. */
+            uint32_t color  = inside ? (line == 2 ? 0xff004060u | red << 16 : written(m, 0xff004060u | red << 16)) : BACKGROUND;
             case_expect("scissor write inhibition", load_pixel(m, (y * SIZE + x) * 4, 4), color);
             case_expect("scissor Z inhibition", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2),
                         inside && line != 2 ? 1000u + (unsigned) (line ? 0 : y - 8) : INITIAL_Z);
@@ -3934,7 +4056,7 @@ line_dispatch_case(mach64_t *m, int mode, unsigned alias)
     case_expect("dispatch uses ordered shared state", result, shaded || alias == LEAD_BRES_LNTH);
     case_expect("pending state was consumed before dispatch", fifo_shared_update, 0);
     case_expect("line dispatch pixel", load_pixel(m, (8 * SIZE + 8) * 4, 4),
-                shaded ? 0xff204060u : BACKGROUND);
+                shaded ? written(m, 0xff204060u) : BACKGROUND);
     case_expect("line dispatch depth", load_pixel(m, Z_BASE + (8 * SIZE + 8) * 2, 2),
                 shaded ? 1000 : INITIAL_Z);
     fifo_shared_update = 0;
@@ -3960,16 +4082,25 @@ ordered_blend_identity_case(mach64_t *m, int format, int mode)
     write_reg(m, ALPHA_START, 0);
     for (unsigned level = 0; level < levels; level++) {
         uint32_t background = format == 3 ? ((level << 10) | ((31 - level) << 5) | ((level * 7) & 31)) : (((level & 31) << 11) | ((63 - level) << 5) | ((level * 7) & 31));
+        uint32_t expected[4][4];
         for (int y = 8; y < 12; y++)
-            for (int x = 8; x < 12; x++)
+            for (int x = 8; x < 12; x++) {
                 store_pixel(m, (y * SIZE + x) * 2, 2, background);
+                expected[y - 8][x - 8] = mode == 2 ? (background | red_mask) : background;
+            }
         for (int pass = 0; pass < 4; pass++) {
             write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
             write_reg(m, DST_BRES_LNTH, LINE_DIS | (12u << 16) | DRAW_TRAP | 4);
             for (int y = 8; y < 12; y++)
-                for (int x = 8; x < 12; x++)
+                for (int x = 8; x < 12; x++) {
+                    /* A real II+DVD dithers a blend's result again, the
+                       destination expanded by bit replication: the level
+                       can move by one each pass. */
+                    if (mach64_rage2_family(m))
+                        expected[y - 8][x - 8] = rage2_redithered(format, expected[y - 8][x - 8], x, y);
                     case_expect("unchanged blend components", load_pixel(m, (y * SIZE + x) * 2, 2) & rgb_mask,
-                                mode == 2 ? (background | red_mask) : background);
+                                expected[y - 8][x - 8] & rgb_mask);
+                }
         }
     }
 }
@@ -3995,7 +4126,7 @@ blend_transition_case(mach64_t *m, int format)
                 int inside = y >= 8 && y < 10 && x >= 8 && x < 12;
                 /* For RGB565 the first pass expands to (16,32,49), so
                  * the additive blue sum is 113, which still packs to 112. */
-                uint32_t color = inside ? (pass == 1 ? 0xff305070u : source[pass]) : BACKGROUND;
+                uint32_t color = inside ? written(m, pass == 1 ? 0xff305070u : source[pass]) : BACKGROUND;
                 unsigned depth = inside ? (pass == 2 ? 500 : 1000) : INITIAL_Z;
                 case_expect("blend transition color", load_pixel(m, (y * SIZE + x) * bytes, bytes), pack_color(color, format));
                 case_expect("blend transition depth", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2), depth);
@@ -4053,13 +4184,18 @@ color_field_case(mach64_t *m, int format, int mode, int dx, int dy, int clip, in
                     if (value < 0)
                         value += 512;
                     component[c] = value < 256 ? (unsigned) value : 0;
+                    /* The Rage II family saturates the integer past 255 (a
+                       real II+DVD: 0x100 to 0x12c draw 255, 0x1f8 to 0x1ff 0);
+                       0x180 on is taken as below zero. */
+                    if (mach64_rage2_family(m) && (value >= 256) && (value < 384))
+                        component[c] = 255;
                 }
                 if (mode == 2) {
                     unsigned alpha = component[3];
                     for (unsigned c = 0; c < 4; c++)
-                        component[c] = (component[c] * alpha + 127) / 255;
+                        component[c] = mach64_rage2_family(m) ? rage2_product(component[c], alpha) : (component[c] * alpha + 127) / 255;
                 }
-                color = component[3] << 24 | component[0] << 16 | component[1] << 8 | component[2];
+                color = written(m, component[3] << 24 | component[0] << 16 | component[1] << 8 | component[2]);
             }
             case_expect("color-field pipeline", load_pixel(m, (y * SIZE + x) * bytes, bytes),
                         pack_color(color, format));
@@ -4085,14 +4221,17 @@ hidden_fraction_case(mach64_t *m)
     write_reg(m, DST_BRES_LNTH, LINE_DIS | (12u << 16) | DRAW_TRAP | 4);
     case_expect("readback excludes hidden fraction", read_reg(m, S_START), (1u << 23) - 32);
     write_reg(m, LEAD_BRES_LNTH, DRAW_TRAP | 4);
+    /* The Rage II family adds S_Y_INC without its low five bits: 7 adds
+       nothing, and S stays in texel 0. */
     for (int row = 0; row < 8; row++)
         for (int x = 8; x < 12; x++)
             case_expect("fraction crosses texel boundary after split",
-                        load_pixel(m, ((row + 8) * SIZE + x) * 4, 4), texture_color(row >= 5, 0));
+                        load_pixel(m, ((row + 8) * SIZE + x) * 4, 4),
+                        written(m, texture_color((row >= 5) && !mach64_rage2_family(m), 0)));
     /* A new START write must replace, not retain, the internal accumulator. */
     write_reg(m, S_START, 0);
     rectangle(m);
-    case_expect("guest START replaces hidden state", load_pixel(m, (8 * SIZE + 8) * 4, 4), texture_color(0, 0));
+    case_expect("guest START replaces hidden state", load_pixel(m, (8 * SIZE + 8) * 4, 4), written(m, texture_color(0, 0)));
 }
 
 static void
@@ -4105,14 +4244,14 @@ line_to_triangle_case(mach64_t *m, unsigned address, int last_pixel)
         m->dst_cntl |= DST_LAST_PEL;
     write_reg(m, DST_Y_X_ALIAS, xy(2, 2));
     write_reg(m, address, (12u << 16) | 2); /* Bit 31=0, bit 15=0. */
-    case_expect("shaded line still draws", load_pixel(m, (2 * SIZE + 2) * 4, 4), 0xff204060u);
+    case_expect("shaded line still draws", load_pixel(m, (2 * SIZE + 2) * 4, 4), written(m, 0xff204060u));
     case_expect("last-pixel selection preserved", load_pixel(m, (2 * SIZE + 3) * 4, 4),
-                last_pixel ? 0xff204060u : BACKGROUND);
+                last_pixel ? written(m, 0xff204060u) : BACKGROUND);
     case_expect("line endpoint preserved", m->dst_y_x, xy(3, 2));
     clear_surfaces(m, 6);
     write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
     write_reg(m, LEAD_BRES_LNTH, (2u << 16) | DRAW_TRAP | 1);
-    case_expect("triangle retains X loaded by line", load_pixel(m, (8 * SIZE + 11) * 4, 4), 0xff204060u);
+    case_expect("triangle retains X loaded by line", load_pixel(m, (8 * SIZE + 11) * 4, 4), written(m, 0xff204060u));
     case_expect("trailing edge excluded", load_pixel(m, (8 * SIZE + 12) * 4, 4), BACKGROUND);
 }
 
@@ -4136,7 +4275,7 @@ textured_line_case(mach64_t *m, unsigned address, int ymajor)
     for (int k = 0; k < 4; k++) {
         int x = ymajor ? 8 : 8 + k, y = ymajor ? 8 + k : 8;
         case_expect("textured line texel", load_pixel(m, (y * SIZE + x) * 4, 4),
-                    ymajor ? texture_color(0, k) : texture_color(k, 0));
+                    written(m, ymajor ? texture_color(0, k) : texture_color(k, 0)));
     }
     case_expect("pixel past the line untouched",
                 load_pixel(m, ((ymajor ? 12 : 8) * SIZE + (ymajor ? 8 : 12)) * 4, 4), BACKGROUND);
@@ -4228,7 +4367,7 @@ pixie_profile_case(mach64_t *m, int textured, int dx, int dy, int slope, int cli
             if (inside) {
                 int channels[3] = { 200 - 7 * n - 9 * r, 180 - 5 * n - 3 * r,
                                     160 - 2 * n + 4 * r };
-                case_expect("opaque RGB555 alpha", pixel >> 15, 1);
+                case_expect("opaque RGB555 alpha", pixel >> 15, !mach64_rage2_family(m));
                 for (int channel = 0; channel < 3; channel++) {
                     int quantized = (pixel >> (10 - 5 * channel)) & 31;
                     if (m->type == MACH64_GTB) {
@@ -4590,10 +4729,16 @@ initial_edge_texture_case(mach64_t *m, int dx, int dy, int zero_negative,
             uint32_t expected = BACKGROUND;
             unsigned z        = INITIAL_Z;
             if (inside) {
+                static const int s_terms[6] = { 0, 1 << 21, 1 << 21, 1 << 20, 1 << 19, 1 << 19 };
+                static const int t_terms[6] = { (1 << 23) - 32, 7, 5, 3, 2, 1 };
                 int64_t s = ((int64_t) n + row) * (1 << 21) + (int64_t) n * (n - 1) / 2 * (1 << 20) + ((int64_t) row * (row - 1) / 2 + n * row) * (1 << 19);
                 int64_t t = (1 << 23) - 32 + 7 * n + 5 * row + 3 * n * (n - 1) / 2 + row * (row - 1) + n * row;
-                expected  = texture_color((int) (s >> 23) & 7, (int) (t >> 23) & 7);
-                z         = 1000 - 3 * n + 5 * row;
+                if (mach64_rage2_family(m)) {
+                    s = walked_from(m, s_terms, leading_steps, 0, n, row);
+                    t = walked_from(m, t_terms, leading_steps, 0, n, row);
+                }
+                expected = written(m, texture_color((int) (s >> 23) & 7, (int) (t >> 23) & 7));
+                z        = 1000 - 3 * n + 5 * row;
             }
             case_expect("initial edge texture and coverage", load_pixel(m, (y * SIZE + x) * 4, 4), expected);
             case_expect("initial edge depth", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2), z);
@@ -4691,11 +4836,16 @@ bilinear_fraction_case(mach64_t *m, int axis, int wrap)
         write_reg(m, axis ? T_START : S_START, ((wrap ? 7u : 0u) << 23) | (fraction << 15));
         write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
         write_reg(m, DST_BRES_LNTH, LINE_DIS | (9u << 16) | DRAW_TRAP | 1);
-        /* Weight of the white texel at distance |fraction-128|/256 from its center. */
+        /* Weight of the white texel at distance |fraction-128|/256 from its
+           center. The Rage II family counts eighths of a texel, truncated
+           (a real II+DVD). */
         unsigned weight   = fraction < 128 ? fraction + 128 : 384 - fraction;
-        unsigned expected = (255u * weight + 128) / 256;
+        unsigned expected;
+        if (mach64_rage2_family(m))
+            weight = fraction < 128 ? ((fraction + 128) & ~31u) : 256 - ((fraction - 128) & ~31u);
+        expected = (255u * weight + 128) / 256;
         case_expect("binary texture fraction", load_pixel(m, (8 * SIZE + 8) * 4, 4),
-                    0xff000000u | expected * 0x010101u);
+                    written(m, 0xff000000u | expected * 0x010101u));
     }
 }
 
@@ -4726,7 +4876,7 @@ bilinear_wrap_edge_case(mach64_t *m, int bilinear)
         unsigned level = bilinear ? bilinear_levels[i] : 0;
         unsigned red = (255u * level + 128) / 256, other = (0x20u * level + 128) / 256;
         case_expect("wrapped edge row weight", load_pixel(m, (8 * SIZE + 8) * 4, 4),
-                    0xff000000u | red << 16 | other << 8 | other);
+                    written(m, 0xff000000u | red << 16 | other << 8 | other));
     }
 }
 
@@ -4761,7 +4911,7 @@ trapezoid_edge_field_case(mach64_t *m, int dx, int dy, int encoding, int split)
             int shift = (row + 1) / 2;
             int inside = row >= 0 && row < 4 && column >= shift && column < shift + 4;
             case_expect("18-bit edge coverage", load_pixel(m, (y * SIZE + x) * 4, 4),
-                        inside ? 0xff204060u : BACKGROUND);
+                        inside ? written(m, 0xff204060u) : BACKGROUND);
             case_expect("18-bit edge depth", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2),
                         inside ? 1000u : INITIAL_Z);
         }
@@ -4859,13 +5009,392 @@ draw_tests(void)
 }
 
 /*
+ * The Rage II family's rules, each from a measurement of a real RAGE II+DVD
+ * (pcipoke, the device tests of issue 9951's report), with the report's own
+ * examples where it gives them.
+ */
+
+/* One row from the lead at x0, filling right (dir 1) or left (-1), up to
+   the trail; a one-row trapezoid with vertical edges. */
+static void
+rage2_row(mach64_t *m, int x0, int y, int trail, int dir)
+{
+    m->dst_cntl = (dir > 0 ? DST_X_DIR | TRAIL_X_DIR | TRAP_FILL_DIR : 0) | DST_Y_DIR;
+    write_reg(m, DST_Y_X_ALIAS, xy(x0, y));
+    write_reg(m, DST_BRES_LNTH, LINE_DIS | ((uint32_t) trail & 0x1fffu) << 16 | DRAW_TRAP | 1);
+}
+
+/* A blend factor by its code: zero, one, the other color, one less it, the
+   source alpha, one less it, and the two bitwise codes. */
+static unsigned
+rage2_factor(unsigned code, unsigned alpha, unsigned other)
+{
+    switch (code & 7) {
+        case 0:
+            return 0;
+        case 1:
+            return 255;
+        case 2:
+            return other;
+        case 3:
+            return 255 - other;
+        case 4:
+            return alpha;
+        case 5:
+            return 255 - alpha;
+        case 6:
+            return alpha | other;
+        default:
+            return 255 - (alpha & other);
+    }
+}
+
+static void
+rage2_saturation_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II color and Z saturation");
+    cases++;
+    setup(m, 3);
+    write_reg(m, Z_CNTL, 0x171); /* always passes, writes */
+    /* A red of 300 falling by 8 a pixel draws 31 until it passes 255; a
+       green of 256 draws 31; a blue of -1 draws 0. */
+    write_reg(m, RED_START, 0x012c0000u);
+    write_reg(m, RED_X_INC, (uint32_t) (-8 * 65536));
+    write_reg(m, GREEN_START, 0x01000000u);
+    write_reg(m, BLUE_START, 0x01ff0000u);
+    /* Z 65520 rising by 1 a pixel writes 0xffff from 65535 on. */
+    write_reg(m, Z_START, 65520u << 12);
+    write_reg(m, Z_X_INC, 1u << 12);
+    rage2_row(m, 8, 8, 8 + 24, 1);
+    for (int n = 0; n < 24; n++) {
+        int      red   = 300 - 8 * n;
+        unsigned level = red > 255 ? 31 : (unsigned) red >> 3;
+        unsigned z     = 65520 + n > 65535 ? 65535 : 65520 + n;
+
+        case_expect("saturated color", load_pixel(m, (8 * SIZE + 8 + n) * 2, 2), level << 10 | 31u << 5);
+        case_expect("saturated Z", load_pixel(m, Z_BASE + (8 * SIZE + 8 + n) * 2, 2), z);
+    }
+    /* Z 4 falling by 1 writes 0 from 0 on. */
+    write_reg(m, Z_START, 4u << 12);
+    write_reg(m, Z_X_INC, (uint32_t) (-1 * 4096));
+    rage2_row(m, 8, 9, 8 + 8, 1);
+    for (int n = 0; n < 8; n++)
+        case_expect("Z below 0", load_pixel(m, Z_BASE + (9 * SIZE + 8 + n) * 2, 2), n < 4 ? 4u - (unsigned) n : 0);
+}
+
+/* DITHER_EN without SCALE_DITHER: a carry of M's low four bits along the
+   span from its lead. v 0x44 (M 132) draws level 9 every fourth pixel from
+   the fourth on, 8 elsewhere; v 0x47 (M 138) 8, 9, 8, 9, 9, 8, 9, 9
+   repeating; the same wherever the span starts, and from the right going
+   left. */
+static void
+rage2_diffusion_case(mach64_t *m, int x0, int dir)
+{
+    static const unsigned green[8] = { 8, 9, 8, 9, 9, 8, 9, 9 };
+
+    snprintf(case_name, sizeof(case_name), "Rage II diffusion x=%d dir=%d", x0, dir);
+    cases++;
+    setup(m, 3);
+    write_reg(m, Z_CNTL, 0);
+    write_reg(m, SCALE_3D_CNTL, SHADE | DITHER_EN);
+    write_reg(m, RED_START, 0x44u << 16);
+    write_reg(m, GREEN_START, 0x47u << 16);
+    write_reg(m, BLUE_START, 0x44u << 16);
+    for (int row = 0; row < 2; row++) {
+        rage2_row(m, x0, 8 + row, x0 + 16 * dir, dir);
+        for (int n = 0; n < 16; n++) {
+            unsigned level = (n % 4) == 3 ? 9 : 8;
+            unsigned pixel = load_pixel(m, ((8 + row) * SIZE + x0 + n * dir) * 2, 2);
+
+            case_expect("diffused red", (pixel >> 10) & 31, level);
+            case_expect("diffused green", (pixel >> 5) & 31, green[n % 8]);
+            case_expect("diffused blue", pixel & 31, level);
+        }
+    }
+}
+
+/* Two products from the measured table, added and saturated; fog is the
+   blend with DP_FRGD_CLR in the destination's place. */
+static void
+rage2_blend_case(mach64_t *m, unsigned src_code, unsigned dst_code, int fog)
+{
+    static const unsigned source[4] = { 200, 100, 50, 0x9c }; /* r, g, b, a */
+    static const unsigned dest[3]   = { 0x40, 0x60, 0x80 };
+    static const unsigned fog_rgb[3] = { 0x10, 0xe0, 0x30 };
+    uint32_t              expected = 0;
+
+    snprintf(case_name, sizeof(case_name), "Rage II blend src=%u dst=%u fog=%d", src_code, dst_code, fog);
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    m->dp_frgd_clr = fog_rgb[0] << 16 | fog_rgb[1] << 8 | fog_rgb[2];
+    write_reg(m, SCALE_3D_CNTL, SHADE | ((fog ? 2u : 1u) << 11) | src_code << 16 | dst_code << 19);
+    write_reg(m, RED_START, source[0] << 16);
+    write_reg(m, GREEN_START, source[1] << 16);
+    write_reg(m, BLUE_START, source[2] << 16);
+    write_reg(m, ALPHA_START, source[3] << 16);
+    store_pixel(m, (8 * SIZE + 8) * 4, 4, 0xff000000u | dest[0] << 16 | dest[1] << 8 | dest[2]);
+    rage2_row(m, 8, 8, 9, 1);
+    for (int c = 0; c < 3; c++) {
+        unsigned d = fog ? fog_rgb[c] : dest[c];
+        unsigned v = rage2_product(source[c], rage2_factor(src_code, source[3], d)) +
+                     rage2_product(d, rage2_factor(dst_code, source[3], source[c]));
+
+        expected |= (v > 255 ? 255 : v) << (16 - 8 * c);
+    }
+    /* Fog goes on to the destination as it is, unblended. */
+    case_expect("blended color, alpha 0", load_pixel(m, (8 * SIZE + 8) * 4, 4), expected);
+}
+
+/* The rows run from the lead in the fill direction until they meet the
+   trail, X wrapping at 13 bits: lead 0 with a trail of -16 fills the whole
+   scissor, a lead right of the trail everything but [trail, lead), and a
+   lead on the trail nothing. */
+static void
+rage2_crossed_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II crossed edges");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    rage2_row(m, 0, 8, -16, 1);
+    rage2_row(m, 40, 9, 8, 1);
+    rage2_row(m, 20, 10, 20, 1);
+    for (int x = 0; x < SIZE; x++) {
+        case_expect("lead 0, trail -16", load_pixel(m, (8 * SIZE + x) * 4, 4), 0x00204060u);
+        case_expect("lead 40, trail 8", load_pixel(m, (9 * SIZE + x) * 4, 4),
+                    (x < 8 || x >= 40) ? 0x00204060u : BACKGROUND);
+        case_expect("lead on the trail", load_pixel(m, (10 * SIZE + x) * 4, 4), BACKGROUND);
+    }
+}
+
+/* 13-bit horizontal scissors, and nothing else clipping: X below 0 lands at
+   the end of the row above. The IIC keeps 14 bits. */
+static void
+rage2_scissor_case(mach64_t *m)
+{
+    uint32_t value;
+
+    snprintf(case_name, sizeof(case_name), "Rage II+ 13-bit scissors");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    m->sc_left_right = 0x1fff0000u; /* SC_RIGHT -1 */
+    rage2_row(m, 0, 8, 8, 1);
+    m->sc_left_right = 0x20000000u; /* SC_RIGHT 0: bits above the field are ignored */
+    rage2_row(m, 0, 9, 8, 1);
+    m->sc_left_right = 0x003f1ffcu; /* SC_LEFT -4 */
+    rage2_row(m, -2, 10, 2, 1);
+    for (int x = 0; x < 8; x++) {
+        case_expect("SC_RIGHT 1FFFh clips everything", load_pixel(m, (8 * SIZE + x) * 4, 4), BACKGROUND);
+        case_expect("SC_RIGHT 2000h lets column 0 through", load_pixel(m, (9 * SIZE + x) * 4, 4), x == 0 ? 0x00204060u : BACKGROUND);
+        case_expect("X 0 and 1", load_pixel(m, (10 * SIZE + x) * 4, 4), x < 2 ? 0x00204060u : BACKGROUND);
+    }
+    case_expect("X -2 at the end of the row above", load_pixel(m, (9 * SIZE + 62) * 4, 4), 0x00204060u);
+    case_expect("X -1 at the end of the row above", load_pixel(m, (9 * SIZE + 63) * 4, 4), 0x00204060u);
+
+    /* The flags in GUI_STAT 11:8. */
+    m->dst_y_x       = xy(8, 8);
+    m->sc_left_right = 0x1fff0010u; /* left 16, right -1 */
+    m->sc_top_bottom = 0x7fff0010u; /* top 16, bottom -1 */
+    CHECK(mach64_3d_read(m, GUI_STAT, &value));
+    expect_u32("Rage II+ GUI_STAT scissor flags", value & 0xff0u, 0xf00u);
+
+    m->rage2c = 1;
+    expect_int("IIC horizontal scissor bits", mach64_3d_sc_x_bits(m), 14);
+    CHECK(mach64_3d_read(m, GUI_STAT, &value));
+    expect_u32("IIC GUI_STAT scissor flags", value & 0xff0u, 0x0d0u);
+    m->rage2c = 0;
+}
+
+/* The packed registers read 0, their halves their fields; with
+   SCALE_3D_FCN 0 the accumulators keep what they hold; a DST_BRES_LNTH
+   write sets DST_WIDTH and DST_HEIGHT. The IIC reads its registers. */
+static void
+rage2_register_case(mach64_t *m)
+{
+    static const uint32_t zero[] = { 0x10c, 0x118, 0x11c, DST_Y_X_ALIAS, 0x2a8, 0x2b4, 0x2e8, 0x2ec };
+    uint32_t              value;
+
+    snprintf(case_name, sizeof(case_name), "Rage II+ registers");
+    cases++;
+    setup(m, 6);
+    m->dst_y_x          = 0xffffffffu;
+    m->dst_height_width = 0x12345678u;
+    m->sc_left_right    = 0xffffffffu;
+    m->sc_top_bottom    = 0xffffffffu;
+    for (unsigned i = 0; i < sizeof(zero) / sizeof(zero[0]); i++)
+        case_expect("packed register reads 0", read_reg(m, zero[i]), 0);
+    case_expect("DST_X", read_reg(m, 0x104), 0x1fff);
+    case_expect("DST_Y", read_reg(m, 0x108), 0x7fff);
+    case_expect("SC_LEFT", read_reg(m, 0x2a0), 0x1fff);
+    case_expect("SC_RIGHT", read_reg(m, 0x2a4), 0x1fff);
+    case_expect("SC_TOP", read_reg(m, 0x2ac), 0x7fff);
+    case_expect("SC_BOTTOM", read_reg(m, 0x2b0), 0x7fff);
+    m->rage2c = 1;
+    CHECK(!mach64_3d_read(m, 0x10c, &value));
+    m->rage2c = 0;
+
+    write_reg(m, SCALE_3D_CNTL, 0);
+    write_reg(m, RED_START, 77u << 16);
+    write_reg(m, S_Y_INC, 0x1234);
+    write_reg(m, SCALE_Y_PITCH, 0x1234);
+    write_reg(m, RED_X_INC, 5u << 16);
+    case_expect("FCN 0 keeps RED_START", read_reg(m, RED_START), 32u << 16);
+    case_expect("FCN 0 keeps S_Y_INC", read_reg(m, S_Y_INC), 0);
+    case_expect("FCN 0 keeps SCALE_PITCH", read_reg(m, SCALE_Y_PITCH), 0);
+    case_expect("FCN 0 takes increments", read_reg(m, RED_X_INC), 5u << 16);
+    write_reg(m, SCALE_3D_CNTL, SHADE);
+    write_reg(m, RED_START, 77u << 16);
+    case_expect("FCN 3 takes RED_START", read_reg(m, RED_START), 77u << 16);
+
+    write_reg(m, SCALE_3D_CNTL, 0);
+    write_reg(m, LEAD_BRES_LNTH, 0x00230000u);
+    case_expect("DST_BRES_LNTH sets DST_WIDTH and DST_HEIGHT", m->dst_height_width, 0x00000023u);
+}
+
+/* The level, its weight and the filter, from the four steps. */
+static void
+rage2_lod_tests(void)
+{
+    static const unsigned weighted[8] = { 255, 239, 207, 175, 143, 112, 80, 48 };
+    const int64_t         texel       = INT64_C(1) << 20;
+    mach64_3d_mip_lod_t   lod;
+
+    lod = mach64_3d_mip_lod_rage2(texel - (texel >> 9), 0, 0, 0, 20, 6);
+    expect_int("0.998 texels a pixel magnifies", lod.minifying, 0);
+    lod = mach64_3d_mip_lod_rage2(0, 0, 0, texel, 20, 6);
+    expect_int("1.0 texels a pixel minifies", lod.minifying, 1);
+    expect_int("1.0 texels: level 0", lod.nearest_lod, 0);
+    lod = mach64_3d_mip_lod_rage2(0, texel * 9 / 8 - 1, 0, 0, 20, 6);
+    expect_int("just under 1.125 texels: level 0", lod.nearest_lod, 0);
+    lod = mach64_3d_mip_lod_rage2(0, texel * 9 / 8, 0, 0, 20, 6);
+    expect_int("1.125 texels: level 1", lod.nearest_lod, 1);
+    lod = mach64_3d_mip_lod_rage2(-texel * 9 / 4, 0, 0, 0, 20, 6);
+    expect_int("2.25 texels: level 2", lod.nearest_lod, 2);
+    expect_int("2.25 texels: blend from level 1", lod.floor_lod, 1);
+    lod = mach64_3d_mip_lod_rage2(0, 0, texel * 9 / 2, 0, 20, 6);
+    expect_int("4.5 texels: level 3", lod.nearest_lod, 3);
+    lod = mach64_3d_mip_lod_rage2(texel * 9, texel, texel, texel, 20, 6);
+    expect_int("9 texels: level 4", lod.nearest_lod, 4);
+    lod = mach64_3d_mip_lod_rage2(texel * 1000, 0, 0, 0, 20, 6);
+    expect_int("the last level", lod.nearest_lod, 6);
+    for (int k = 0; k < 8; k++) {
+        lod = mach64_3d_mip_lod_rage2(4 * texel + k * texel / 2, 0, 0, 0, 20, 6);
+        expect_int("an octave's level", lod.floor_lod, 2);
+        expect_int("FCN 1 weight", lod.fraction, k ? 32 * k - 16 : 0);
+        expect_u32("FCN 1 white towards black", mach64_3d_lerp_texel(0xffffffffu, 0, (unsigned) lod.fraction) & 0xff, weighted[k]);
+        expect_u32("FCN 3 alpha", (256u - (unsigned) lod.fraction) & 0xff, k ? 256u - (32u * k - 16u) : 0);
+    }
+
+    expect_int("BILINEAR_TEX_EN filters magnified",
+               mach64_3d_texture_filter_rage2(0, 0, 1), MACH64_3D_TEXTURE_FILTER_BILINEAR);
+    expect_int("BILINEAR_TEX_EN point samples minified",
+               mach64_3d_texture_filter_rage2(1, 0, 1), MACH64_3D_TEXTURE_FILTER_NEAREST);
+    expect_int("FCN 2 alone point samples magnified",
+               mach64_3d_texture_filter_rage2(0, 2, 0), MACH64_3D_TEXTURE_FILTER_NEAREST);
+    expect_int("FCN 2 filters minified",
+               mach64_3d_texture_filter_rage2(1, 2, 0), MACH64_3D_TEXTURE_FILTER_BILINEAR);
+}
+
+/* Filtering with the alpha mask on drops a pixel by the alpha bit of the
+   texel holding its coordinate, not by the filtered alpha. */
+static void
+rage2_alpha_mask_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II filtered alpha mask");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    for (int v = 0; v < 8; v++)
+        for (int u = 1; u < 8; u += 2)
+            store_pixel(m, TEX_BASE + (v * 8 + u) * 4, 4, texture_color(u, v) & 0x00ffffffu);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | BILINEAR_TEX_EN | TEX_MAP_AEN | TEX_AMASK_AEN);
+    write_reg(m, S_START, 0);
+    write_reg(m, S_XINC_START, 1u << 21); /* a quarter texel a pixel */
+    write_reg(m, T_START, 1u << 22);      /* the middle of row 0 */
+    rage2_row(m, 8, 8, 8 + 32, 1);
+    for (int n = 0; n < 32; n++)
+        case_expect("pixel kept by the texel holding it", load_pixel(m, (8 * SIZE + 8 + n) * 4, 4) != BACKGROUND,
+                    !((n / 4) & 1));
+}
+
+/* No ARGB4444 destination: a real II+DVD's 3D engine stalls on one. */
+static void
+rage2_argb4444_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II ARGB4444 destination");
+    cases++;
+    setup(m, 6);
+    m->dp_pix_width = (m->dp_pix_width & ~0xfu) | 15;
+    rectangle(m);
+    for (int y = 8; y < 10; y++)
+        for (int x = 8; x < 12; x++)
+            case_expect("nothing drawn", load_pixel(m, (y * SIZE + x) * 4, 4), BACKGROUND);
+}
+
+/* The scaler draws at negative X (the end of the row above) and takes a
+   15-bit height. */
+static void
+rage2_scaler_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II+ scaler fields");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    store_pixel(m, TEX_BASE, 4, 0xff204060u);
+    write_reg(m, SCALE_3D_CNTL, 0x140);
+    write_reg(m, 0x1c0, TEX_BASE);
+    write_reg(m, 0x1dc, 1);
+    write_reg(m, 0x1e0, 1);
+    write_reg(m, 0x1ec, 1);
+    write_reg(m, 0x1f0, 1u << 16);
+    write_reg(m, 0x1f4, 1u << 16);
+    write_reg(m, 0x1f8, 0);
+    write_reg(m, 0x3c8, 0);
+    m->sc_left_right = 0x003f1ffcu; /* -4 to 63 */
+    m->sc_top_bottom = 0x00090000u; /* 0 to 9 */
+    write_reg(m, DST_Y_X_ALIAS, xy(-2, 8));
+    write_reg(m, 0x118, (4u << 16) | 0x2002u);
+    case_expect("X -2", load_pixel(m, (7 * SIZE + 62) * 4, 4), 0xff204060u);
+    case_expect("X -1", load_pixel(m, (7 * SIZE + 63) * 4, 4), 0xff204060u);
+    case_expect("X 0", load_pixel(m, (8 * SIZE + 0) * 4, 4), 0xff204060u);
+    case_expect("X 1", load_pixel(m, (8 * SIZE + 1) * 4, 4), 0xff204060u);
+    case_expect("X 2", load_pixel(m, (8 * SIZE + 2) * 4, 4), BACKGROUND);
+    case_expect("a 15-bit height's second row", load_pixel(m, (9 * SIZE + 1) * 4, 4), 0xff204060u);
+}
+
+static void
+rage2_tests(void)
+{
+    mach64_t *m = card_create();
+
+    rage2_saturation_case(m);
+    rage2_diffusion_case(m, 8, 1);
+    rage2_diffusion_case(m, 11, 1);
+    rage2_diffusion_case(m, 40, -1);
+    for (unsigned src = 0; src < 8; src++)
+        for (unsigned dst = 0; dst < 8; dst++)
+            for (int fog = 0; fog <= 1; fog++)
+                rage2_blend_case(m, src, dst, fog);
+    rage2_crossed_case(m);
+    rage2_scissor_case(m);
+    rage2_register_case(m);
+    rage2_lod_tests();
+    rage2_alpha_mask_case(m);
+    rage2_argb4444_case(m);
+    rage2_scaler_case(m);
+    card_close(m);
+}
+
+/*
  * With no argument the whole suite runs. Each option selects the checks of
  * one area and any number of them can be given together; an unknown option is
  * an error, so a mistyped command line cannot fall through to the default run.
  */
 enum {
     MODE_VQ = 1 << 0, MODE_BILINEAR = 1 << 1, MODE_MODULATE = 1 << 2, MODE_COMPOSITE = 1 << 3,
-    MODE_MIP = 1 << 4, MODE_DITHER = 1 << 5, MODE_PALETTE = 1 << 6
+    MODE_MIP = 1 << 4, MODE_DITHER = 1 << 5, MODE_PALETTE = 1 << 6, MODE_RAGE2 = 1 << 7
 };
 
 static void
@@ -5029,6 +5558,7 @@ main(int argc, char **argv)
         { "--mip", MODE_MIP, "mip" },
         { "--dither", MODE_DITHER, "dither" },
         { "--palette", MODE_PALETTE, "palette" },
+        { "--rage2", MODE_RAGE2, "Rage II" },
     };
     unsigned selected = 0;
 
@@ -5071,6 +5601,8 @@ main(int argc, char **argv)
         }
         if (selected & MODE_COMPOSITE)
             composite_tests();
+        if (selected & MODE_RAGE2)
+            rage2_tests();
         if (selected & MODE_BILINEAR)
             ragepro_bilinear_tests();
         if (selected & MODE_MODULATE) {
@@ -5102,8 +5634,10 @@ main(int argc, char **argv)
         xl_idct_reconstruction_test();
         draw_tests();
     }
-    /* The Rage Pro's own paths are on the GT-B core. */
+    /* The Rage II+ (the GT-B card without the IIC or Pro flags). */
     card_type = MACH64_GTB;
+    rage2_tests();
+    /* The Rage Pro's own paths are on the GT-B core. */
     ragepro_point_coord_tests();
     ragepro_edge_step_tests();
     ragepro_parallel_dither_tests();

@@ -204,6 +204,7 @@ rage128_pm4_reset(rage128_t *dev)
                                    PM4_BUFFER_DL_WPTR_DELAY, p. 3-218 / PDF 236) */
     dev->pm4_micro_cntl     = 0;
     dev->pm4_microcode_addr = 0;
+    dev->cce_mode24         = 0;
     dev->pm4_rptr           = 0;
     dev->pm4_wptr           = 0;
     dev->pm4_rptr_addr      = 0;
@@ -2825,6 +2826,15 @@ rage128_pm4_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
                all 256 entries as high, low pairs (linux r128 DRM
                r128_cce.c r128_cce_load_microcode). */
             dev->pm4_microcode_addr = (dev->pm4_microcode_addr + 1) & 0xff;
+            /* The 24 bpp flag lives in a microcode RAM word that is 0 in
+               every image the drivers load (RE: ati2draa.dll @f024, a
+               file offset, the image of the Windows NT 4.0 driver
+               4.3.24: its SET_MODE_24BPP handler, entry 0x9c, stores the
+               payload in entry 0xf3), and the drivers load all 256
+               entries (RE: ati2draa.dll @baf5, a file offset), so a
+               load clears it. Which entry holds it differs between
+               images, so any entry written clears it here (modeled). */
+            dev->cce_mode24 = 0;
             return 1;
         case RAGE128_PM4_CMDFIFO_ADDR:
             return 1; /* RO */

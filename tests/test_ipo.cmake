@@ -3,6 +3,10 @@
 # discard unused entry points even when CMAKE_BUILD_TYPE is empty.
 function(enable_test_ipo target)
     set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    if(MINGW AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        # MinGW GCC processes LTO partitions serially. Parallelize across test targets instead.
+        target_link_options(${target} PRIVATE -flto-partition=one)
+    endif()
     if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
         set(opt "$<$<OR:$<CONFIG:Debug>,$<CONFIG:>>:-O1>")
         target_compile_options(${target} PRIVATE ${opt} -ffunction-sections -fdata-sections)

@@ -168,20 +168,27 @@ test_fi1236(void)
     assert(philips_tuner_is_tuned(tuner) && philips_tuner_select(tuner, true));
     printf("FI1236 ch3 N=%u low band: status 42h tuned\n", n3);
 
-    /* AFC steps: +-62.5 kHz off reads 03/01, +-125 kHz 04/00 (p. 11); one more step is off the station. */
+    /* AFC saturates at +/-125 kHz (p. 11), but the station remains in range
+       through +/-250 kHz. Status 40h alone cannot distinguish the two. */
     static const struct {
         int     steps;
         uint8_t st;
-    } afc[] = { { 1, 0x43 }, { -1, 0x41 }, { 2, 0x44 }, { -2, 0x40 }, { 3, 0x40 } };
+        bool    tuned;
+    } afc[] = {
+        { 1, 0x43, true  }, { -1, 0x41, true  },
+        { 2, 0x44, true  }, { -2, 0x40, true  },
+        { 3, 0x44, true  }, { -3, 0x40, true  },
+        { 4, 0x44, true  }, { -4, 0x40, true  },
+        { 5, 0x40, false }, { -5, 0x40, false }
+    };
     for (size_t i = 0; i < sizeof(afc) / sizeof(afc[0]); i++) {
         tune(FI1236_ADDR, (uint16_t) (n3 + afc[i].steps), CB_62K5, PB_LOW);
         advance(2000);
         assert(status(FI1236_ADDR) == afc[i].st);
+        assert(philips_tuner_is_tuned(tuner) == afc[i].tuned);
+        assert(philips_tuner_select(tuner, true) == afc[i].tuned);
         printf("FI1236 N=%u: status %02Xh\n", n3 + afc[i].steps, afc[i].st);
     }
-    tune(FI1236_ADDR, n3 + 3, CB_62K5, PB_LOW);
-    advance(2000);
-    assert(!philips_tuner_is_tuned(tuner) && !philips_tuner_select(tuner, true));
 
     /* Channel 4 is empty: the PLL locks (FL) but there is no station. */
     const uint16_t n4 = divider_for(67250);
