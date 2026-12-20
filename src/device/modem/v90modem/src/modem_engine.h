@@ -294,6 +294,10 @@ void me_set_analogue_network_access(bool analogue);
  * Overridden if the ME_V8BIS environment variable is explicitly set. */
 void me_set_v8bis(bool enabled);
 
+/* Whether a calling V.8 sends CI before the answer tone (reset by me_init()).
+ * ME_V8_NO_CI=1 turns it off regardless. */
+void me_set_v8_ci(bool enabled);
+
 /* Select V.90/V.92 analogue (true) vs digital (false) role (reset by me_init()).
  * Overridden if the ME_V90_ROLE environment variable is explicitly set. */
 void me_set_v90_analogue_role(bool analogue);

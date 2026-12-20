@@ -99,6 +99,7 @@ v90m_astore_rlx(v90m_atomic_u32_t *p, uint32_t v)
     void me_##px##_on_sip_disconnected(void);                                   \
     void me_##px##_set_law(me_law_t law);                                       \
     void me_##px##_set_v8bis(bool enabled);                                     \
+    void me_##px##_set_v8_ci(bool enabled);                                     \
     void me_##px##_set_v90_analogue_role(bool analogue);                        \
     void me_##px##_set_verbose(int verbose);
 
@@ -360,6 +361,9 @@ pair_worker_main(void *arg)
             me_p0_set_v90_analogue_role(true);
             me_p1_set_v90_analogue_role(false);
             me_p0_set_v8bis(new_v8bis);
+            /* No CI: it would start with the answer tone and briefly talk over it. The caller
+               waits for ANSam and answers it with CM, as it does after V.8bis. */
+            me_p0_set_v8_ci(false);
             me_p1_set_v8bis(new_v8bis);
             /* The caller receives downstream, the answerer sends it. */
             me_p0_set_modulation_limits(new_mode, true, 0, new_max_up, 0, new_max_down);

@@ -6908,6 +6908,7 @@ static int g_v8bis_ans_run = 0;
 static bool g_v8bis_ans_seen = false;
 static bool g_v8bis_probe = false;         /* ME_V8BIS_PROBE=1: the caller opens with CRd instead of only listening */
 static int g_v8bis_enabled_override = -1;  /* <0 = default off, 0 = off, >0 = on (ME_V8BIS env overrides) */
+static bool g_v8_send_ci = true;            /* a calling V.8 sends CI before ANSam (ME_V8_NO_CI=1 overrides) */
 static int16_t g_v8bis_ans_buf[160];
 static unsigned g_v8bis_ans_fill = 0;
 
@@ -7104,7 +7105,7 @@ static int me_start_or_restart_v8_locked(int answer_tone)
      * it -- measured against the HT802 leg, 3.7 s from starting V.8 to the CM
      * leaving, against an answerer whose CM-wait budget is 200 + 5000 ms.
      * ME_V8_NO_CI=1 skips CI so V8_AWAIT_ANSAM is entered directly. */
-    v8_parms.send_ci            = v8_calling && !me_v8_no_ci() && !g_v8bis_handoff;
+    v8_parms.send_ci            = v8_calling && g_v8_send_ci && !me_v8_no_ci() && !g_v8bis_handoff;
     g_v8bis_handoff = false;                    /* one start only: a V.8 retry announces itself again */
     /* V.92 Tables 5/14 QC/QCA: this endpoint is always the digital modem.
        The current Jp profile selects the mandatory 4-point TRN2u channel.
@@ -17270,6 +17271,7 @@ void me_init(void)
     pthread_mutex_init(&g_state_mtx, NULL);
     g_analogue_network_access = false;
     g_v8bis_enabled_override = -1;
+    g_v8_send_ci = true;
     g_v90_role_override = -1;
     vpcm_analogue_peer_reset(&g_v90a_peer);
     /* Report the arithmetic libspandsp was built with, not the flag this
@@ -26087,6 +26089,13 @@ void me_set_analogue_network_access(bool analogue)
     g_analogue_network_access = analogue;
     pthread_mutex_unlock(&g_state_mtx);
     ME_LOG("[ME] V.8 network access: %s\n", analogue ? "analogue" : "digital");
+}
+
+void me_set_v8_ci(bool enabled)
+{
+    pthread_mutex_lock(&g_state_mtx);
+    g_v8_send_ci = enabled;
+    pthread_mutex_unlock(&g_state_mtx);
 }
 
 void me_set_v8bis(bool enabled)
