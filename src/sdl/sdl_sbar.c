@@ -289,7 +289,7 @@ sdl_sbar_rebuild(void)
 
     for (int i = 0; i < MD_NUM; i++) {
         if ((md_drives[i].bus_type == MD_BUS_SCSI) && sdl_sbar_has_any_scsi())
-            sdl_sbar_add(IND_MD, i, SDL_ICON_mo, SDL_SBAR_STYLE_EMPTY_ACTIVE, 1);
+            sdl_sbar_add(IND_MD, i, SDL_ICON_md, SDL_SBAR_STYLE_EMPTY_ACTIVE, 1);
     }
 
     for (int i = 0; i < NET_CARD_MAX; i++) {

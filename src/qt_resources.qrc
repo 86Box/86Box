@@ -40,8 +40,14 @@
         <file>qt/icons/fast_forward.ico</file>
         <file>qt/icons/floppy_35.ico</file>
         <file>qt/icons/floppy_35_image.ico</file>
+        <file>qt/icons/floppy_35_folder.ico</file>
+        <file>qt/icons/floppy_35_host.ico</file>
+        <file>qt/icons/floppy_35_playlist.ico</file>
         <file>qt/icons/floppy_525.ico</file>
         <file>qt/icons/floppy_525_image.ico</file>
+        <file>qt/icons/floppy_525_folder.ico</file>
+        <file>qt/icons/floppy_525_host.ico</file>
+        <file>qt/icons/floppy_525_playlist.ico</file>
         <file>qt/icons/floppy_and_cdrom_drives.ico</file>
         <file>qt/icons/floppy_disabled.ico</file>
         <file>qt/icons/floppy_tab.ico</file>
@@ -63,9 +69,14 @@
         <file>qt/icons/settings.ico</file>
         <file>qt/icons/machine.ico</file>
         <file>qt/icons/machine_tab.ico</file>
+        <file>qt/icons/md.ico</file>
+        <file>qt/icons/md_image.ico</file>
+        <file>qt/icons/md_folder.ico</file>
+        <file>qt/icons/md_disabled.ico</file>
         <file>qt/icons/midi.ico</file>
         <file>qt/icons/mo.ico</file>
         <file>qt/icons/mo_image.ico</file>
+        <file>qt/icons/mo_folder.ico</file>
         <file>qt/icons/mo_disabled.ico</file>
         <file>qt/icons/monitor.ico</file>
         <file>qt/icons/network.ico</file>
@@ -85,6 +96,7 @@
         <file>qt/icons/serial_ports.ico</file>
         <file>qt/icons/rdisk.ico</file>
         <file>qt/icons/rdisk_image.ico</file>
+        <file>qt/icons/rdisk_folder.ico</file>
         <file>qt/icons/rdisk_disabled.ico</file>
         <file>qt/icons/rdisk_tab.ico</file>
         <file>qt/icons/tape.ico</file>
@@ -106,6 +118,7 @@
         <file>qt/icons/usb_tablet.ico</file>
         <file>qt/icons/zip.ico</file>
         <file>qt/icons/zip_image.ico</file>
+        <file>qt/icons/zip_folder.ico</file>
         <file>qt/icons/active.ico</file>
         <file>qt/icons/browse.ico</file>
         <file>qt/icons/eject.ico</file>
@@ -128,6 +141,7 @@
         <file>qt/icons/scroll_lock_on.ico</file>
         <file>qt/icons/jaz.ico</file>
         <file>qt/icons/jaz_image.ico</file>
+        <file>qt/icons/jaz_folder.ico</file>
         <file>qt/icons/syquest.ico</file>
         <file>qt/icons/syquest_image.ico</file>
     </qresource>
