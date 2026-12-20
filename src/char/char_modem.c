@@ -5020,10 +5020,7 @@ static const device_config_t modem_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "North America",      .value = MODEM_SOUND_REGION_NORTH_AMERICA },
-            { .description = "United Kingdom",     .value = MODEM_SOUND_REGION_UK },
-            { .description = "Continental Europe", .value = MODEM_SOUND_REGION_EUROPE },
-            { .description = "Japan",              .value = MODEM_SOUND_REGION_JAPAN },
+            MODEM_SOUND_REGION_SELECTION,
             { .description = "" }
         },
         .bios           = { { 0 } }

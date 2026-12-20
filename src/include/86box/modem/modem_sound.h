@@ -38,13 +38,39 @@
 
 typedef struct modem_sound_t modem_sound_t;
 
+/* The values are saved in configuration files. */
 enum {
     MODEM_SOUND_REGION_NORTH_AMERICA = 0,
     MODEM_SOUND_REGION_UK,
     MODEM_SOUND_REGION_EUROPE,
     MODEM_SOUND_REGION_JAPAN,
+    MODEM_SOUND_REGION_FRANCE,
+    MODEM_SOUND_REGION_LATIN_AMERICA,
+    MODEM_SOUND_REGION_RUSSIA,
+    MODEM_SOUND_REGION_CHINA,
+    MODEM_SOUND_REGION_KOREA,
+    MODEM_SOUND_REGION_HONG_KONG,
+    MODEM_SOUND_REGION_AUSTRALIA,
+    MODEM_SOUND_REGION_NEW_ZEALAND,
+    MODEM_SOUND_REGION_SOUTHERN_AFRICA,
     MODEM_SOUND_REGION_COUNT
 };
+
+/* device_config_selection_t entries for the region, shared by every modem. */
+#define MODEM_SOUND_REGION_SELECTION \
+    { .description = "North America",               .value = MODEM_SOUND_REGION_NORTH_AMERICA },   \
+    { .description = "United Kingdom",              .value = MODEM_SOUND_REGION_UK },              \
+    { .description = "Continental Europe",          .value = MODEM_SOUND_REGION_EUROPE },          \
+    { .description = "Nordic / Latin America",      .value = MODEM_SOUND_REGION_LATIN_AMERICA },   \
+    { .description = "France / francophone Africa", .value = MODEM_SOUND_REGION_FRANCE },          \
+    { .description = "Russia / CIS",                .value = MODEM_SOUND_REGION_RUSSIA },          \
+    { .description = "China",                       .value = MODEM_SOUND_REGION_CHINA },           \
+    { .description = "Hong Kong",                   .value = MODEM_SOUND_REGION_HONG_KONG },       \
+    { .description = "Japan",                       .value = MODEM_SOUND_REGION_JAPAN },           \
+    { .description = "Korea",                       .value = MODEM_SOUND_REGION_KOREA },           \
+    { .description = "Australia / Southeast Asia",  .value = MODEM_SOUND_REGION_AUSTRALIA },       \
+    { .description = "New Zealand / Pacific",       .value = MODEM_SOUND_REGION_NEW_ZEALAND },     \
+    { .description = "Southern Africa / India",     .value = MODEM_SOUND_REGION_SOUTHERN_AFRICA }
 
 enum {
     MODEM_SOUND_HANGUP = 0,
@@ -120,5 +146,7 @@ void     modem_line_tone_set_state(modem_line_tone_t *lt, int state);
 int16_t  modem_line_tone_sample(modem_line_tone_t *lt);
 int      modem_line_tone_ring_on(int region, uint32_t ms);
 uint32_t modem_line_tone_ring_ms(int region);
+/* G.711 law of the region's digital network, as V90M_LAW_*. */
+int      modem_sound_region_law(int region);
 
 #endif /*EMU_MODEM_SOUND_H*/

@@ -53,13 +53,6 @@
 #define TONE_LEVEL          (7000.0 * LINE_LEVEL)      /* as in modem_line_tone_sample() */
 #define DTMF_LEVEL          (30760.0 * LINE_LEVEL)     /* what Smart Link's driver dials with */
 
-enum {
-    RING_PATTERN_NORTH_AMERICA,
-    RING_PATTERN_UK,
-    RING_PATTERN_EUROPE,
-    RING_PATTERN_JAPAN
-};
-
 typedef struct {
     int dial_f1;
     int dial_f2;
@@ -67,34 +60,81 @@ typedef struct {
     int ring_f2;
     int busy_f1;
     int busy_f2;
-    int ring_pattern;
+    uint32_t ring_cadence[4]; /* ms on, off, on, off */
     uint32_t ring_wait_ms;
-    uint32_t ring_cycle_ms;
     uint32_t busy_on_ms;
     uint32_t busy_off_ms;
+    int law;
 } modem_tone_profile_t;
 
-/* Continental Europe uses the German 425 Hz profile as a representative. */
+/* Grouped from the national tones listed in the annex to ITU Operational Bulletin 955 (2010).
+   Each group takes the tones of its largest members, with a tone modulated by a low frequency
+   simplified to the plain tone. Continental Europe uses the German busy tone as a representative. */
 static const modem_tone_profile_t modem_tone_profiles[MODEM_SOUND_REGION_COUNT] = {
     [MODEM_SOUND_REGION_NORTH_AMERICA] = {
         .dial_f1 = 350, .dial_f2 = 440, .ring_f1 = 440, .ring_f2 = 480,
-        .busy_f1 = 480, .busy_f2 = 620, .ring_pattern = RING_PATTERN_NORTH_AMERICA,
-        .ring_wait_ms = 2600, .ring_cycle_ms = 6000, .busy_on_ms = 500, .busy_off_ms = 500
+        .busy_f1 = 480, .busy_f2 = 620, .ring_cadence = { 2000, 4000 },
+        .ring_wait_ms = 2600, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ULAW
     },
     [MODEM_SOUND_REGION_UK] = {
         .dial_f1 = 350, .dial_f2 = 440, .ring_f1 = 400, .ring_f2 = 450,
-        .busy_f1 = 400, .busy_f2 = 0, .ring_pattern = RING_PATTERN_UK,
-        .ring_wait_ms = 2900, .ring_cycle_ms = 3000, .busy_on_ms = 375, .busy_off_ms = 375
+        .busy_f1 = 400, .busy_f2 = 0, .ring_cadence = { 400, 200, 400, 2000 },
+        .ring_wait_ms = 2900, .busy_on_ms = 375, .busy_off_ms = 375, .law = V90M_LAW_ALAW
     },
     [MODEM_SOUND_REGION_EUROPE] = {
         .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
-        .busy_f1 = 425, .busy_f2 = 0, .ring_pattern = RING_PATTERN_EUROPE,
-        .ring_wait_ms = 5000, .ring_cycle_ms = 5000, .busy_on_ms = 480, .busy_off_ms = 480
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 },
+        .ring_wait_ms = 5000, .busy_on_ms = 480, .busy_off_ms = 480, .law = V90M_LAW_ALAW
     },
     [MODEM_SOUND_REGION_JAPAN] = {
         .dial_f1 = 400, .dial_f2 = 0, .ring_f1 = 400, .ring_f2 = 0,
-        .busy_f1 = 400, .busy_f2 = 0, .ring_pattern = RING_PATTERN_JAPAN,
-        .ring_wait_ms = 2800, .ring_cycle_ms = 3000, .busy_on_ms = 500, .busy_off_ms = 500
+        .busy_f1 = 400, .busy_f2 = 0, .ring_cadence = { 1000, 2000 },
+        .ring_wait_ms = 2800, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ULAW
+    },
+    [MODEM_SOUND_REGION_FRANCE] = {
+        .dial_f1 = 440, .dial_f2 = 0, .ring_f1 = 440, .ring_f2 = 0,
+        .busy_f1 = 440, .busy_f2 = 0, .ring_cadence = { 1500, 3500 },
+        .ring_wait_ms = 5000, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_LATIN_AMERICA] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 },
+        .ring_wait_ms = 5000, .busy_on_ms = 250, .busy_off_ms = 250, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_RUSSIA] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 800, 3200 },
+        .ring_wait_ms = 4000, .busy_on_ms = 400, .busy_off_ms = 400, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_CHINA] = {
+        .dial_f1 = 450, .dial_f2 = 0, .ring_f1 = 450, .ring_f2 = 0,
+        .busy_f1 = 450, .busy_f2 = 0, .ring_cadence = { 1000, 4000 },
+        .ring_wait_ms = 5000, .busy_on_ms = 350, .busy_off_ms = 350, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_KOREA] = {
+        .dial_f1 = 350, .dial_f2 = 440, .ring_f1 = 440, .ring_f2 = 480,
+        .busy_f1 = 480, .busy_f2 = 620, .ring_cadence = { 1000, 2000 },
+        .ring_wait_ms = 2800, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ULAW
+    },
+    [MODEM_SOUND_REGION_HONG_KONG] = {
+        .dial_f1 = 350, .dial_f2 = 440, .ring_f1 = 440, .ring_f2 = 480,
+        .busy_f1 = 480, .busy_f2 = 620, .ring_cadence = { 400, 200, 400, 3000 },
+        .ring_wait_ms = 3900, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ULAW
+    },
+    [MODEM_SOUND_REGION_AUSTRALIA] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 400, .ring_f2 = 450,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 400, 200, 400, 2000 },
+        .ring_wait_ms = 2900, .busy_on_ms = 375, .busy_off_ms = 375, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_NEW_ZEALAND] = {
+        .dial_f1 = 400, .dial_f2 = 0, .ring_f1 = 400, .ring_f2 = 450,
+        .busy_f1 = 400, .busy_f2 = 0, .ring_cadence = { 400, 200, 400, 2000 },
+        .ring_wait_ms = 2900, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_SOUTHERN_AFRICA] = {
+        .dial_f1 = 400, .dial_f2 = 0, .ring_f1 = 400, .ring_f2 = 0,
+        .busy_f1 = 400, .busy_f2 = 0, .ring_cadence = { 400, 200, 400, 2000 },
+        .ring_wait_ms = 2900, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
     }
 };
 
@@ -201,22 +241,20 @@ modem_dial_tone(modem_sound_t *sound)
     return modem_tone(sound, profile->dial_f1, profile->dial_f2);
 }
 
-static int
-modem_ring_cadence_on(const modem_tone_profile_t *profile, uint32_t ms)
+static uint32_t
+modem_cadence_ms(const uint32_t *cadence)
 {
-    const uint32_t cycle = ms % profile->ring_cycle_ms;
+    return cadence[0] + cadence[1] + cadence[2] + cadence[3];
+}
 
-    switch (profile->ring_pattern) {
-        case RING_PATTERN_UK:
-            return cycle < 400 || (cycle >= 600 && cycle < 1000);
-        case RING_PATTERN_EUROPE:
-            return cycle < 1000;
-        case RING_PATTERN_JAPAN:
-            return cycle < 1000;
-        case RING_PATTERN_NORTH_AMERICA:
-        default:
-            return cycle < 2000;
-    }
+static int
+modem_cadence_on(const uint32_t *cadence, uint32_t ms)
+{
+    ms %= modem_cadence_ms(cadence);
+    if (ms < cadence[0])
+        return 1;
+    ms -= cadence[0];
+    return ms >= cadence[1] && ms < cadence[1] + cadence[2];
 }
 
 static uint32_t
@@ -384,7 +422,7 @@ modem_sound_ring_ms(modem_sound_t *sound)
                                                 : &modem_tone_profiles[MODEM_SOUND_REGION_NORTH_AMERICA];
     if (MODEM_SOUND_RING_COUNT == 0)
         return 0;
-    return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * profile->ring_cycle_ms;
+    return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * modem_cadence_ms(profile->ring_cadence);
 }
 
 uint32_t
@@ -482,10 +520,6 @@ modem_sound_pair_end(modem_sound_t *sound)
 static void
 modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
 {
-    int region = atomic_load(&sound->region);
-    int law    = (region == MODEM_SOUND_REGION_UK || region == MODEM_SOUND_REGION_EUROPE)
-                     ? V90M_LAW_ALAW : V90M_LAW_ULAW;
-
     sound->pair_started = 0;
     sound->pair_pos     = 0.0;
     memset(sound->pair_hist, 0, sizeof(sound->pair_hist));
@@ -508,7 +542,7 @@ modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
     }
 
     sound->hs_cd    = (int) hs_carrier_ms(std, quick);
-    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], law, hs_pair_v8bis(std), quick);
+    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], modem_sound_profile(sound)->law, hs_pair_v8bis(std), quick);
     if (sound->pair_gen)
         pclog("Modem sound: %s handshake started%s\n", hs_pair_modes[std],
               (quick && std == MODEM_SOUND_STD_V92) ? " (Quick Connect)" : "");
@@ -614,7 +648,7 @@ modem_ringback(modem_sound_t *sound)
 {
     const modem_tone_profile_t *profile = modem_sound_profile(sound);
     const uint32_t ms = (uint32_t) (((uint64_t) sound->sample * 1000u) / sound->rate);
-    return modem_ring_cadence_on(profile, ms)
+    return modem_cadence_on(profile->ring_cadence, ms)
                ? modem_tone(sound, profile->ring_f1, profile->ring_f2)
                : 0.0;
 }
@@ -635,7 +669,7 @@ modem_ringing_tone(modem_sound_t *sound)
 {
     const modem_tone_profile_t *profile = modem_sound_profile(sound);
     const uint32_t ms = (uint32_t) (((uint64_t) sound->sample * 1000u) / sound->rate);
-    if (!modem_ring_cadence_on(profile, ms))
+    if (!modem_cadence_on(profile->ring_cadence, ms))
         return 0.0;
 
     /* A 20 Hz burst-gated dual tone gives the modem speaker a bell-like ring. */
@@ -922,7 +956,7 @@ modem_line_tone_set_state(modem_line_tone_t *lt, int state)
 int
 modem_line_tone_ring_on(int region, uint32_t ms)
 {
-    return modem_ring_cadence_on(modem_region_profile(region), ms);
+    return modem_cadence_on(modem_region_profile(region)->ring_cadence, ms);
 }
 
 uint32_t
@@ -931,7 +965,13 @@ modem_line_tone_ring_ms(int region)
     const modem_tone_profile_t *profile = modem_region_profile(region);
     if (MODEM_SOUND_RING_COUNT == 0)
         return 0;
-    return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * profile->ring_cycle_ms;
+    return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * modem_cadence_ms(profile->ring_cadence);
+}
+
+int
+modem_sound_region_law(int region)
+{
+    return modem_region_profile(region)->law;
 }
 
 int16_t
@@ -956,7 +996,7 @@ modem_line_tone_sample(modem_line_tone_t *lt)
             break;
 
         case MODEM_LINE_TONE_RINGBACK:
-            if (modem_ring_cadence_on(profile, ms)) {
+            if (modem_cadence_on(profile->ring_cadence, ms)) {
                 v = modem_oscillator(&lt->phase1, profile->ring_f1, lt->rate);
                 if (profile->ring_f2)
                     v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->ring_f2, lt->rate);

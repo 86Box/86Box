@@ -20,6 +20,7 @@
 
 extern "C" {
 #include <86box/modem/modem_sound.h>
+#include "../../../src/device/modem/v90modem/v90modem_bridge.h"
 
 int sound_sample_rate = 8000;
 static void (*sound_callback)(int32_t *, uint16_t, void *);
@@ -133,7 +134,16 @@ TEST(ModemSound, RingbackCountMatchesRegionalCadenceAndAnswerTiming)
         { MODEM_SOUND_REGION_NORTH_AMERICA, 2600, 6000, 2200 },
         { MODEM_SOUND_REGION_UK, 2900, 3000, 450 },
         { MODEM_SOUND_REGION_EUROPE, 5000, 5000, 1200 },
-        { MODEM_SOUND_REGION_JAPAN, 2800, 3000, 1200 }
+        { MODEM_SOUND_REGION_JAPAN, 2800, 3000, 1200 },
+        { MODEM_SOUND_REGION_FRANCE, 5000, 5000, 1700 },
+        { MODEM_SOUND_REGION_LATIN_AMERICA, 5000, 5000, 1200 },
+        { MODEM_SOUND_REGION_RUSSIA, 4000, 4000, 1000 },
+        { MODEM_SOUND_REGION_CHINA, 5000, 5000, 1200 },
+        { MODEM_SOUND_REGION_KOREA, 2800, 3000, 1200 },
+        { MODEM_SOUND_REGION_HONG_KONG, 3900, 4000, 450 },
+        { MODEM_SOUND_REGION_AUSTRALIA, 2900, 3000, 450 },
+        { MODEM_SOUND_REGION_NEW_ZEALAND, 2900, 3000, 450 },
+        { MODEM_SOUND_REGION_SOUTHERN_AFRICA, 2900, 3000, 450 }
     };
 
     modem_sound_t *sound = modem_sound_init();
@@ -155,7 +165,7 @@ TEST(ModemSound, RingbackCountMatchesRegionalCadenceAndAnswerTiming)
             render_ms(region.silence_ms - 200);
             EXPECT_LT(render_ms(50), 100);
             uint32_t elapsed = region.silence_ms + 50;
-            if (region.id == MODEM_SOUND_REGION_UK) {
+            if (region.silence_ms == 450) { /* double ring */
                 render_ms(700 - elapsed);
                 EXPECT_GT(render_ms(50), 300);
                 elapsed = 750;
@@ -182,7 +192,10 @@ TEST(ModemSound, BusyToneStopsAfterItsReportedLength)
         { MODEM_SOUND_REGION_NORTH_AMERICA, 3000, 2000 },
         { MODEM_SOUND_REGION_UK, 3000, 2250 },
         { MODEM_SOUND_REGION_EUROPE, 3840, 2880 },
-        { MODEM_SOUND_REGION_JAPAN, 3000, 2000 }
+        { MODEM_SOUND_REGION_JAPAN, 3000, 2000 },
+        { MODEM_SOUND_REGION_LATIN_AMERICA, 3000, 2500 },
+        { MODEM_SOUND_REGION_RUSSIA, 3200, 2400 },
+        { MODEM_SOUND_REGION_CHINA, 3500, 2800 }
     };
 
     modem_sound_t *sound = modem_sound_init();
@@ -198,6 +211,30 @@ TEST(ModemSound, BusyToneStopsAfterItsReportedLength)
         EXPECT_LT(render_ms(1000), 1);
     }
     modem_sound_close(sound);
+}
+
+TEST(ModemSound, EveryRegionHasTones)
+{
+    for (int region = 0; region < MODEM_SOUND_REGION_COUNT; region++) {
+        SCOPED_TRACE(region);
+        modem_line_tone_t tone;
+        modem_line_tone_init(&tone, region, 8000);
+        for (const int state : { MODEM_LINE_TONE_DIAL, MODEM_LINE_TONE_RINGBACK, MODEM_LINE_TONE_BUSY }) {
+            int peak = 0;
+            modem_line_tone_set_state(&tone, state);
+            for (int i = 0; i < 800; i++)
+                peak = std::max(peak, std::abs(static_cast<int>(modem_line_tone_sample(&tone))));
+            EXPECT_GT(peak, 5000);
+        }
+    }
+}
+
+TEST(ModemSound, RegionSelectsTheCompandingLaw)
+{
+    EXPECT_EQ(modem_sound_region_law(MODEM_SOUND_REGION_NORTH_AMERICA), V90M_LAW_ULAW);
+    EXPECT_EQ(modem_sound_region_law(MODEM_SOUND_REGION_JAPAN), V90M_LAW_ULAW);
+    EXPECT_EQ(modem_sound_region_law(MODEM_SOUND_REGION_UK), V90M_LAW_ALAW);
+    EXPECT_EQ(modem_sound_region_law(MODEM_SOUND_REGION_EUROPE), V90M_LAW_ALAW);
 }
 
 TEST(ModemSound, LineRateFollowsTheStandard)

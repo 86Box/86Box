@@ -1222,14 +1222,6 @@ sm_dtmf_callback(void *priv, const char *digits, int len)
     sm_log(sm->log, "Softmodem: DTMF '%.*s' (number so far: '%s')\n", len, digits, sm->dial_buf);
 }
 
-static int
-sm_region_law(int region)
-{
-    if (region == MODEM_SOUND_REGION_UK || region == MODEM_SOUND_REGION_EUROPE)
-        return V90M_LAW_ALAW;
-    return V90M_LAW_ULAW;
-}
-
 static const char *
 sm_standard_mode(int standard)
 {
@@ -1255,7 +1247,7 @@ sm_start_v90_answer(modem_softmodem_t *sm)
 
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_SILENCE);
     sm->state = SM_STATE_V90_TRAINING;
-    sm->law   = sm_region_law(sm->region);
+    sm->law   = modem_sound_region_law(sm->region);
     pclog("Softmodem: Answering call with v90modem (%s, mode=%s, V.8bis %s)\n",
           sm->law == V90M_LAW_ALAW ? "A-law" : "u-law",
           mode,
@@ -1785,7 +1777,7 @@ softmodem_init(softmodem_gpi_cb_t gpi_cb, void *gpi_priv)
         sm_read_phonebook(sm, phonebook);
 
     modem_line_tone_init(&sm->line_tone, sm->region, SM_LINE_RATE);
-    sm->law = sm_region_law(sm->region);
+    sm->law = modem_sound_region_law(sm->region);
 
 #if defined(ENABLE_MODEM_LOG) && defined(ENABLE_MODEM_DEBUG)
     verbose = softmodem_do_log ? 1 : 0;
@@ -1876,10 +1868,7 @@ const device_config_t softmodem_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "North America",      .value = MODEM_SOUND_REGION_NORTH_AMERICA },
-            { .description = "United Kingdom",     .value = MODEM_SOUND_REGION_UK },
-            { .description = "Continental Europe", .value = MODEM_SOUND_REGION_EUROPE },
-            { .description = "Japan",              .value = MODEM_SOUND_REGION_JAPAN },
+            MODEM_SOUND_REGION_SELECTION,
             { .description = "" }
         },
         .bios           = { { 0 } }
