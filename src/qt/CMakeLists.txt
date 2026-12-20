@@ -916,5 +916,5 @@ if(BUILD_TESTING)
 endif()
 
 if(PHYSICAL_STORAGE)
-    set_property(SOURCE qt_mediamenu.cpp qt_settingsfloppycdrom.cpp qt_settingssound.cpp qt_settingsinputrouting.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
+    set_property(SOURCE qt_mediamenu.cpp qt_settingsfloppycdrom.cpp qt_settingsharddisks.cpp qt_settingssound.cpp qt_settingsinputrouting.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHYSICAL_STORAGE)
 endif()

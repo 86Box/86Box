@@ -1851,7 +1851,7 @@ magnetic_sectors(uint8_t id,uint32_t sector,uint32_t count,uint8_t *buffer,int w
        (hdd[id].bus_type!=HDD_BUS_MFM && hdd[id].bus_type!=HDD_BUS_IDE))return 0;
     return storage_physics_sectors(id,hdd[id].hpc,hdd[id].spt,hdd[id].tracks,sector,count,buffer,write,
         hdd_images[id].is_block_device || hdd[id].raw_device ? NULL : hdd[id].fn,
-        hdd_images[id].read_only || hdd[id].wp);
+        hdd_images[id].read_only || hdd[id].wp, hdd[id].create_psflux);
 }
 
 static int track_requested(uint8_t id)

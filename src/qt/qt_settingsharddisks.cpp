@@ -89,6 +89,7 @@ const int DataSpeedPreset         = Qt::UserRole + 15;
 /** @} */
 /** @brief The image's format as the tooltip names it, read when the row is added; on ColumnFilename. */
 const int DataImageFormat         = Qt::UserRole + 16;
+const int DataCreatePSFlux        = Qt::UserRole + 17; /* ColumnBus */
 /** @brief The drive's index in hdd[]; a new drive takes the lowest free one. */
 const int DataSlot                = DriveTreeView::DataSlot;
 
@@ -363,6 +364,7 @@ SettingsHarddisks::addRow(void *priv, int slot)
     model->setData(filenameIndex, imageFormat(fileName, QString::fromUtf8(hd->qcow2_data_file), QString::fromUtf8(hd->vhd_parent)),
                    DataImageFormat);
     model->setData(busIndex, hd->safe_writes ? 1 : 0, DataSafeWrites);
+    model->setData(busIndex, hd->create_psflux != 0, DataCreatePSFlux);
 
     model->setData(busIndex, hd->tracks, DataTracks);
     model->setData(busIndex, hd->hpc, DataHeads);
@@ -472,6 +474,17 @@ SettingsHarddisks::SettingsHarddisks(QWidget *parent)
             model->setData(idx.siblingAtColumn(ColumnBus), checked ? 1 : 0, DataSafeWrites);
     });
 
+#ifdef PHYSICAL_STORAGE
+    checkBoxCreatePSFlux = new QCheckBox(tr("Create PSFlux sidecar"), ui->hdControls);
+    checkBoxCreatePSFlux->setToolTip(tr("Save magnetic state for supported drive profiles in a .psflux file beside the disk image. Existing recordings are used even when unchecked."));
+    ui->gridLayout->addWidget(checkBoxCreatePSFlux, ui->gridLayout->rowCount(), 0, 1, ui->gridLayout->columnCount());
+    connect(checkBoxCreatePSFlux, &QCheckBox::toggled, this, [this](bool checked) {
+        const auto idx = currentDisk();
+        if (idx.isValid())
+            model->setData(idx, checked, DataCreatePSFlux);
+    });
+#endif
+
     connect(ui->treeView, &DriveTreeView::currentDriveChanged, this, &SettingsHarddisks::onTableRowChanged);
     onTableRowChanged(QModelIndex());
 
@@ -516,6 +529,7 @@ SettingsHarddisks::changed()
         has_changed |= (hdd[i].audio_profile != idx.data(DataAudio).toUInt());
         has_changed |= (hdd[i].vhd_blocksize != idx.data(DataBlockSize).toUInt());
         has_changed |= (hdd[i].safe_writes   != idx.data(DataSafeWrites).toUInt());
+        has_changed |= (hdd[i].create_psflux != idx.data(DataCreatePSFlux).toBool());
         has_changed |= (QString::fromUtf8(hdd[i].custom_vendor) != idx.siblingAtColumn(ColumnBus).data(DataCustomVendor).toString());
         has_changed |= (QString::fromUtf8(hdd[i].custom_model) != idx.siblingAtColumn(ColumnBus).data(DataCustomModel).toString());
         has_changed |= (QString::fromUtf8(hdd[i].custom_version) != idx.siblingAtColumn(ColumnBus).data(DataCustomVersion).toString());
@@ -576,6 +590,7 @@ SettingsHarddisks::save(int soft)
         QByteArray parent = idx.siblingAtColumn(ColumnFilename).data(DataParent).toString().toUtf8();
         strncpy(hdd[i].vhd_parent, parent.data(), sizeof(hdd[i].vhd_parent) - 1);
         hdd[i].safe_writes = idx.data(DataSafeWrites).toUInt() ? 1 : 0;
+        hdd[i].create_psflux = idx.data(DataCreatePSFlux).toBool();
         hdd[i].priv = nullptr;
     }
 }
@@ -646,6 +661,7 @@ SettingsHarddisks::on_comboBoxBus_currentIndexChanged(int index)
            new one until a channel is picked below, or at all if none is
            free. */
         model->setData(col, ui->comboBoxBus->currentData(Qt::UserRole), DataBus);
+        updatePSFlux(col);
         model->setData(col, CHANNEL_NONE, DataBusChannel);
         model->setData(col, busChannelName(col), Qt::DisplayRole);
         const uint8_t prevChannel = model->data(col, DataBusChannelPrevious).toUInt();
@@ -888,6 +904,19 @@ SettingsHarddisks::on_comboBoxAudio_currentIndexChanged(int index)
 }
 
 void
+SettingsHarddisks::updatePSFlux(const QModelIndex &idx)
+{
+    if (!checkBoxCreatePSFlux)
+        return;
+    const QSignalBlocker blocker(checkBoxCreatePSFlux);
+    const auto bus = idx.data(DataBus).toUInt();
+    const auto path = idx.siblingAtColumn(ColumnFilename).data(Qt::UserRole).toString();
+    checkBoxCreatePSFlux->setVisible((bus == HDD_BUS_IDE || bus == HDD_BUS_MFM) &&
+                                     !path.endsWith(".86h", Qt::CaseInsensitive));
+    checkBoxCreatePSFlux->setChecked(idx.data(DataCreatePSFlux).toBool());
+}
+
+void
 SettingsHarddisks::onTableRowChanged(const QModelIndex &currentRow)
 {
     /* Moving the rows about in regroup() changes nothing. */
@@ -898,6 +927,7 @@ SettingsHarddisks::onTableRowChanged(const QModelIndex &currentRow)
     const QModelIndex current = (currentRow.isValid() && !currentRow.siblingAtColumn(ColumnBus).data(DriveTreeView::DataGroup).toBool())
         ? currentRow : QModelIndex();
 
+    updatePSFlux(current.siblingAtColumn(ColumnBus));
     bool hidden = !current.isValid();
     ui->labelBus->setHidden(hidden);
     ui->labelChannel->setHidden(hidden);

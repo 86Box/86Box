@@ -2452,6 +2452,9 @@ load_hard_disks(void)
         sprintf(temp, "hdd_%02i_safe_writes", c + 1);
         hdd[c].safe_writes = ini_section_get_int(cat, temp, 0) ? 1 : 0;
 
+        sprintf(temp, "hdd_%02i_create_psflux", c + 1);
+        hdd[c].create_psflux = ini_section_get_int(cat, temp, 0) == 1;
+
         /* Raw device flag - when set, path is treated as block device */
         sprintf(temp, "hdd_%02i_raw_device", c + 1);
         hdd[c].raw_device = ini_section_get_int(cat, temp, 0) ? 1 : 0;
@@ -5646,6 +5649,12 @@ save_hard_disks(void)
             path_normalize(hdd[c].qcow2_data_file);
             ini_section_set_string(cat, temp, hdd[c].qcow2_data_file);
         } else
+            ini_section_delete_var(cat, temp);
+
+        sprintf(temp, "hdd_%02i_create_psflux", c + 1);
+        if (hdd_is_valid(c) && hdd[c].create_psflux)
+            ini_section_set_int(cat, temp, 1);
+        else
             ini_section_delete_var(cat, temp);
 
         sprintf(temp, "hdd_%02i_safe_writes", c + 1);

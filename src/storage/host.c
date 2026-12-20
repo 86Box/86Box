@@ -744,7 +744,7 @@ double storage_track_delay(unsigned id,uint32_t lba,double after)
 }
 int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tracks,
                             uint32_t first,uint32_t sectors,uint8_t *data,int write,
-                            const char *image,int read_only)
+                            const char *image,int read_only,int create_psflux)
 {
     if(!flux_mode || !timeline || id>=HDD_COUNT || !heads || !spt || !tracks || !sectors ||
        *timeline<0 || *timeline>BLOCK)return 0;
@@ -783,8 +783,12 @@ int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tra
                     else snprintf(path,len,"%s.psflux",image);
                 }
             }
+            /* Existing recordings may hold state absent from the sector
+             * image. Only create a new store on request or in explicit
+             * continuous-track mode, where the store is the medium. */
+            int continuous=track_mode&&slot->bus_kind==PS_ST506;
             int attach=1;
-            if(read_only){
+            if(read_only||(!create_psflux&&!continuous&&!direct)){
                 FILE *existing=plat_fopen(path,"rb");
                 if(existing)fclose(existing);
                 else attach=0;

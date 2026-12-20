@@ -1,5 +1,9 @@
 # PSFlux continuous tracks
 
+In ordinary sector mode, 86Box opens IDE and MFM disk images without creating a `.psflux` file by default. To save magnetic state for a drive, enable **Hard disks → Properties → Create PSFlux sidecar** (`hdd_01_create_psflux = 1` for the first drive). Read-only images never create a new sidecar.
+
+Existing sidecars stay attached when creation is unchecked. Keep them with their disk images. Explicit MFM continuous-track modes still require a persistent medium for writes, as described in [Continuous tracks](CONTINUOUS_TRACKS.md).
+
 The viewer also opens binary 86H files. See [86H.md](86H.md) for single-file native writes, migration from legacy deltas, conversion and direct attachment instructions. Use **Save 86H** to pack or compact a recording. **Export PSFlux** writes a v3 sidecar with all committed changes.
 
 ## Viewer and conversion
