@@ -7096,6 +7096,11 @@ s3_accel_in(uint16_t port, void *priv)
                 return s3->accel.frgd_mix;
             }
             break;
+        case 0xb549:
+        case 0xb6e9:
+        case 0xb949:
+        case 0xbae9:
+            return (s3->card_type == S3_PC9801_85) ? 0x00 : 0xff;
 
         case 0xbd48:
         case 0xbee8:
@@ -7164,6 +7169,7 @@ s3_accel_in(uint16_t port, void *priv)
             break;
         case 0xbd49:
         case 0xbee9:
+            /* READ_SEL 5 returns PIX_CNTL with its write index A in bits 15-12. */
             if (s3->chip >= S3_86C928) {
                 if (s3_enable_fifo(s3))
                     s3_wait_fifo_idle(s3);
@@ -7182,7 +7188,7 @@ s3_accel_in(uint16_t port, void *priv)
                         case 0x4:
                             return s3->accel.multifunc[0x4] >> 8;
                         case 0x5:
-                            return s3->accel.multifunc[0xa] >> 8;
+                            return 0xa0 | ((s3->accel.multifunc[0xa] >> 8) & 0x0f);
                         case 0x6:
                             return s3->accel.multifunc[0xe] >> 8;
                         case 0x7:
@@ -7198,29 +7204,19 @@ s3_accel_in(uint16_t port, void *priv)
                             break;
                     }
                 } else {
+                    static const uint8_t indices[] = { 0, 1, 2, 3, 4, 0xa, 0xe };
+
                     temp = s3->accel.read_sel_reg & 7;
                     s3->accel.read_sel_reg = (s3->accel.read_sel_reg + 1) & 7;
-                    switch (temp) {
-                        case 0x0:
-                            return s3->accel.multifunc[0x0] >> 8;
-                        case 0x1:
-                            return s3->accel.multifunc[0x1] >> 8;
-                        case 0x2:
-                            return s3->accel.multifunc[0x2] >> 8;
-                        case 0x3:
-                            return s3->accel.multifunc[0x3] >> 8;
-                        case 0x4:
-                            return s3->accel.multifunc[0x4] >> 8;
-                        case 0x5:
-                            return s3->accel.multifunc[0xa] >> 8;
-                        case 0x6:
-                            return s3->accel.multifunc[0xe] >> 8;
-                        case 0x7:
-                            return (s3->accel.cmd >> 8) & ~0xf0;
+                    /* The 86C928 clears bits 15-13 of CMD, leaving bit 12 intact. */
+                    if (temp == 7)
+                        return (s3->accel.cmd >> 8) & ((s3->chip == S3_86C928) ? 0x1f : 0x0f);
 
-                        default:
-                            break;
-                    }
+                    const uint8_t index = indices[temp];
+                    temp2 = s3->accel.multifunc[index] >> 8;
+                    if (s3->card_type == S3_PC9801_85 || index == 0xa)
+                        return (index << 4) | (temp2 & 0x0f);
+                    return temp2;
                 }
                 return 0xff;
             }
@@ -11614,12 +11610,8 @@ pc98_s3_readb(uint32_t addr, void *priv)
 {
     s3_t *s3 = priv;
     unsigned off = addr & 0xfff;
-    if (s3->card_type == S3_PC9801_85) {
-        if (off == 2)
-            return s3->pc98_wab.io_enable;
-        if (!s3->pc98_wab.io_enable)
-            return 0xff;
-    }
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable)
+        return 0xff;
     if (off >= 0x1b0 && off <= 0x1df)
         return s3_in(off + 0x200, priv);
     uint16_t port = pc98_accel_port(off);
@@ -11633,6 +11625,7 @@ pc98_s3_writeb(uint32_t addr, uint8_t val, void *priv)
     unsigned off = addr & 0xfff;
     if (s3->card_type == S3_PC9801_85) {
         if (off == 2) {
+            /* POS gates access but reads FFh even when enabled. */
             s3->pc98_wab.io_enable = val & 1;
             return;
         }
@@ -11659,7 +11652,7 @@ static uint16_t
 pc98_s3_readw(uint32_t addr, void *priv)
 {
     s3_t *s3 = priv;
-    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable)
         return 0xffff;
 
     if ((addr & 0xfff) == 0x2e0)
@@ -11690,7 +11683,7 @@ static uint32_t
 pc98_s3_readl(uint32_t addr, void *priv)
 {
     s3_t *s3 = priv;
-    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable && (addr & 0xfff) != 2)
+    if (s3->card_type == S3_PC9801_85 && !s3->pc98_wab.io_enable)
         return 0xffffffff;
 
     if ((addr & 0xfff) == 0x2e0)
@@ -12532,7 +12525,7 @@ s3_init(const device_t *info)
 
         case S3_PC9801_85:
             svga->decode_mask = vram_size - 1;
-            s3->id = s3->id_ext = 0x91;
+            s3->id = s3->id_ext = 0x90;
             svga->ramdac = device_add(&bt481_ramdac_device);
             s3->ramdac_type = BT481;
             bt481_ramdac_set_6_8(svga->ramdac, svga, 1);
@@ -13042,6 +13035,8 @@ pc98_wab_b_in(uint16_t port, void *priv)
         return s3->pc98_wab.index;
     if (s3->pc98_wab.index == 0)
         return 0x20;
+    if (s3->pc98_wab.index == 2)
+        return 0xff;
     return s3->pc98_wab.index < sizeof(s3->pc98_wab.regs) ?
            s3->pc98_wab.regs[s3->pc98_wab.index] : 0xff;
 }
@@ -13057,8 +13052,7 @@ pc98_wab_b_out(uint16_t port, uint8_t val, void *priv)
     }
     switch (s3->pc98_wab.index) {
         case 1:
-        case 2:
-            s3->pc98_wab.regs[s3->pc98_wab.index] = val;
+            s3->pc98_wab.regs[1] = val;
             pc98_wab_b_update_window(s3);
             break;
         case 3:
@@ -13083,14 +13077,23 @@ pc98_wab_b_reset(void *priv)
     pc98_wab_b_select_output(s3, 0);
 }
 
+static void
+pc98_wab_b_init_registers(s3_t *s3)
+{
+    /* Use the PC-9801-85 IPL captures for the otherwise undefined MIX and PIX values. */
+    s3->accel.frgd_mix       = 0x02;
+    s3->accel.bkgd_mix       = 0x07;
+    s3->accel.multifunc[0xa] = 0x80;
+    s3->accel.advfunc_cntl   = 0x02;
+}
+
 static void *
 pc98_wab_b_init(const device_t *info)
 {
     s3_t *s3 = s3_init(info);
 
+    pc98_wab_b_init_registers(s3);
     s3_pc98_init_window(s3, &s3->pc98_wab.mapping);
-    /* Register 2 reads FFh in the board's DOS register capture. */
-    s3->pc98_wab.regs[2] = 0xff;
     io_sethandler(0xfa2, 2, pc98_wab_b_in, NULL, NULL, pc98_wab_b_out, NULL, NULL, s3);
     pc98_wab_b_select_output(s3, 0);
     *s3->reset_state = *s3;
