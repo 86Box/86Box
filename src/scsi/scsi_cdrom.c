@@ -854,6 +854,25 @@ scsi_cdrom_bus_speed(scsi_cdrom_t *dev)
     return ret;
 }
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+static int
+scsi_cdrom_media_read(const scsi_cdrom_t *dev)
+{
+    switch (dev->current_cdb[0]) {
+        case GPCMD_READ_6:
+        case GPCMD_READ_10:
+        case GPCMD_READ_12:
+        case GPCMD_READ_CD:
+        case GPCMD_READ_CD_MSF:
+        case GPCMD_READ_CD_OLD:
+        case GPCMD_READ_CD_MSF_OLD:
+            return 1;
+        default:
+            return 0;
+    }
+}
+#endif
+
 static void
 scsi_cdrom_set_period(scsi_cdrom_t *dev)
 {
@@ -935,6 +954,10 @@ scsi_cdrom_set_period(scsi_cdrom_t *dev)
                     break;
                 default:
                     active = cdrom_get_active_speed(dev->drv);
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                    if (dev->drv->bus_type == CDROM_BUS_ATAPI && scsi_cdrom_media_read(dev))
+                        active = storage_physics_optical_read_speed(dev->drv->id, active);
+#endif
                     break;
             }
             bytes_per_second = base_rate * (double) active;
@@ -2365,18 +2388,7 @@ storage_physics_atapi_pending(ide_t *ide)
         return cdrom_tray_moving(dev->id);
     if (dev->was_cached || (dev->packet_status != PHASE_DATA_IN &&
                             dev->packet_status != PHASE_DATA_IN_DMA)) return 0;
-    switch (dev->current_cdb[0]) {
-        case GPCMD_READ_6:
-        case GPCMD_READ_10:
-        case GPCMD_READ_12:
-        case GPCMD_READ_CD:
-        case GPCMD_READ_CD_MSF:
-        case GPCMD_READ_CD_OLD:
-        case GPCMD_READ_CD_MSF_OLD:
-            return storage_physics_optical_busy(dev->drv->id);
-        default:
-            return 0;
-    }
+    return scsi_cdrom_media_read(dev) && storage_physics_optical_busy(dev->drv->id);
 }
 #endif
 

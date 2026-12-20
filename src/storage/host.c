@@ -104,7 +104,7 @@ static void stop_worker(void);
  * in a stream do not incur a full audio block of latency per sector. */
 typedef struct optical_request {
     uint32_t lba, generation, published;
-    int speed;
+    int speed, read_speed;
     unsigned gate;
     uint64_t last, since;
 } optical_request;
@@ -116,11 +116,35 @@ static void publish_optical(void)
 {
     for (unsigned i=0;i<CD_COUNT;++i) {
         const drive_slot *slot=&slots[FDD_COUNT+HDD_COUNT+i];
-        if (!slot->drive || !slot->generation || requests[i].published==slot->generation) continue;
+        optical_request *r=&requests[i];
+        if (!slot->drive || !slot->generation || slot->generation!=r->generation) continue;
+        const int pending=r->published!=slot->generation;
+        if (!pending && (!r->read_speed || r->read_speed>=r->speed)) continue;
         ps_state state;
         ps_get_state(slot->drive,&state);
-        if (!state.locked || ps_optical_pending(slot->drive)) continue;
-        requests[i].published=slot->generation;
+        if (r->gate==PS_READ && !cdrom_image_optics(i)) {
+            /* The first plateau verifies the lead-in at 1x. Sector images
+             * can stream once that succeeds, while the spindle continues
+             * accelerating. Leave the motor target at the requested speed. */
+            ps_optical_state o;
+            if (!ps_get_optical(slot->drive,&o) || o.speed_stage<2 ||
+                !o.focus_locked || !o.tracking_locked) continue;
+            /* Map spindle progress onto the controller's configured rate.
+             * High-speed CAV profiles cap RPM below nominal_rpm * speed.
+             * A later seek need not repeat a completed spin-up. */
+            const double base=slot->config.nominal_rpm;
+            const double goal=fmin(o.requested_rpm,o.speed_limit);
+            int speed=r->speed;
+            if (!state.locked && r->read_speed<r->speed && goal>base) {
+                double progress=(state.rpm-base)/(goal-base);
+                speed=1+(int)((r->speed-1)*fmin(1.0,fmax(0.0,progress)));
+            }
+            if (trace && speed!=r->read_speed)
+                always_log("Storage optical %u transfer %dx at %.3f rpm\n",i,speed,state.rpm);
+            r->read_speed=speed;
+        } else if (!state.locked || ps_optical_pending(slot->drive)) continue;
+        if (!pending) continue;
+        r->published=slot->generation;
         if (trace) always_log("Storage optical %u ready at %.3f rpm, elapsed %.3f s\n",
                               i,state.rpm,(double)(elapsed-requests[i].since)/RATE);
     }
@@ -148,11 +172,24 @@ int storage_physics_fdd_flux(unsigned id, ps_floppy_flux *out)
     return 1;
 }
 
+int storage_physics_optical_read_speed(unsigned id, int requested)
+{
+    if (!timeline || id>=CD_COUNT || requested<=1 || cdrom_image_optics(id)) return requested;
+    const optical_request *r=&requests[id];
+    if (r->gate!=PS_READ) return requested;
+    if (!r->read_speed) return 1;
+    return r->read_speed<requested ? r->read_speed : requested;
+}
+
 int storage_physics_optical_busy(unsigned id)
 {
     if (!timeline || id>=CD_COUNT) return 0;
     const optical_request *r=&requests[id];
-    return r->gate==PS_READ && r->generation!=r->published && elapsed-r->since < RATE*12;
+    if (r->gate!=PS_READ || r->generation==r->published) return 0;
+    /* Signal images need full channel lock. For sector images bound
+     * initial acquisition so a stalled motor cannot time out the BIOS. */
+    if (cdrom_image_optics(id)) return elapsed-r->since < RATE*12;
+    return !r->read_speed && elapsed-r->since < RATE*2;
 }
 
 /* The strings are from the fixed drive profile tables. A user-specified
@@ -562,8 +599,10 @@ double storage_physics_access(unsigned id,double position,unsigned gate,double b
 
 double storage_physics_optical_wait(unsigned id)
 {
+    /* Predicting full lock here would charge the remaining spin-up
+     * on every seek. Logical images use the drive's normal seek table. */
+    if (!clock_pos || id>=CD_COUNT || !cdrom_image_optics(id)) return -1;
     synchronize();
-    if (!clock_pos || id >= CD_COUNT) return -1;
     drive_slot *slot = &slots[FDD_COUNT + HDD_COUNT + id];
     if (!slot->drive || !slot->running) return -1;
     advance(slot,(unsigned)*clock_pos);
@@ -932,6 +971,7 @@ double storage_physics_optical_tray(unsigned id,int open,int loaded,int dvd,int 
         if(kind==PS_CD) ps_optical_toc(slot->drive,slot->toc_tracks);
     }
     slot->idle=slot->running=0;
+    requests[id].read_speed=0;
     requests[id].speed=0;
     requests[id].gate=PS_IDLE;
     ps_load_state path;
@@ -968,7 +1008,9 @@ void storage_physics_optical(unsigned id,int dvd,uint32_t lba,uint32_t sectors,u
     if (!timeline || id>=CD_COUNT) return;
     optical_request *r=&requests[id];
     uint32_t gap=lba>=r->lba ? lba-r->lba : r->lba-lba;
-    const int acquire=!r->generation || gap>8 || speed!=r->speed || gate!=r->gate || elapsed-r->last>=RATE*8;
+    const int idle=elapsed-r->last>=RATE*8;
+    if (idle || gate!=PS_READ || speed!=r->speed) r->read_speed=0;
+    const int acquire=!r->generation || gap>8 || speed!=r->speed || gate!=r->gate || idle;
     if (acquire) {
         ++r->generation;
         r->since=elapsed;
@@ -994,6 +1036,7 @@ void storage_physics_optical(unsigned id,int dvd,uint32_t lba,uint32_t sectors,u
 void storage_physics_eject(unsigned id)
 {
     if (id>=CD_COUNT) return;
+    requests[id].read_speed=0;
     requests[id].speed=0;
     requests[id].gate=PS_IDLE;
     enqueue((drive_event){.op=OP_STOP,.id=id});

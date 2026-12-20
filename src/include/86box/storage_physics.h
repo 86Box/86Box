@@ -53,6 +53,7 @@ double storage_physics_access(unsigned id,double position,unsigned gate,double b
 struct ide_s;
 int storage_physics_atapi_pending(struct ide_s *ide);
 int storage_physics_optical_busy(unsigned id);
+int storage_physics_optical_read_speed(unsigned id, int requested);
 double storage_physics_optical_wait(unsigned id);
 void storage_physics_optical(unsigned id, int dvd, uint32_t lba, uint32_t sectors, unsigned gate, int speed);
 void storage_physics_eject(unsigned id);
