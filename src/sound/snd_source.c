@@ -31,6 +31,7 @@
 #include <86box/config.h>
 #include <stdio.h>
 #include <math.h>
+#include "snd_outputs.h"
 
 typedef struct sound_source_t {
     const char *           name;
@@ -45,7 +46,7 @@ typedef struct sound_source_t {
     int                    gain;       /* Per-source gain in dB. */
     int                    muted;      /* Per-source mute override. */
     int                    playback_route; /* Sound card slot or system playback route. */
-    char                   route_device[512]; /* Optional per-source host output override. */
+    sound_output_list_t    outputs;
     char                   key[64];    /* Configuration key of the gain. */
     char                   label[192]; /* What the user sees. */
     char                   what[32];   /* What the source is of its device (FM, PCM...). */
@@ -75,19 +76,19 @@ typedef struct sound_source_t {
 static sound_source_t *first_sound_source = NULL;
 static sound_source_t *last_sound_source  = NULL;
 static atomic_uint playback_routes = SOUND_PLAYBACK_ALL;
-static char playback_devices[SOUND_PLAYBACK_COUNT][sizeof(sound_output_device)];
+static sound_output_list_t playback_devices[SOUND_PLAYBACK_COUNT];
 
-const char *
-sound_playback_get_device(int route)
+const sound_output_list_t *
+sound_playback_get_outputs(int route)
 {
-    return (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? playback_devices[route] : "";
+    return (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? &playback_devices[route] : NULL;
 }
 
 void
-sound_playback_set_device(int route, const char *name)
+sound_playback_set_outputs(int route, const sound_output_list_t *outputs)
 {
-    if (route >= 0 && route < SOUND_PLAYBACK_COUNT)
-        snprintf(playback_devices[route], sizeof(playback_devices[route]), "%s", name ? name : "");
+    if (route >= 0 && route < SOUND_PLAYBACK_COUNT && outputs)
+        playback_devices[route] = *outputs;
 }
 
 unsigned
@@ -302,7 +303,7 @@ static void
 sound_source_do_init(sound_source_t *src)
 {
     src->src = sound_backend_init_source_for(src->sample_rate, src->buffer_size * 2,
-                                             src->playback_route, src->route_device);
+                                             src->playback_route, &src->outputs);
 }
 
 void
@@ -464,7 +465,7 @@ sound_source_switch_rate(sound_source_t *src)
     /* The old stream still has its last blocks queued: the new one takes over
        where they end instead of dropping them. */
     src->src = sound_backend_replace_source_for(old, src->sample_rate, src->buffer_size * 2,
-                                                src->playback_route, src->route_device);
+                                                src->playback_route, &src->outputs);
 
     /* The next sample at the new rate is one new period away. */
     if (timer_is_enabled(&src->timer))
@@ -666,8 +667,7 @@ sound_source_identify(sound_source_t *src)
 
     src->gain  = config_get_int("Sound gains", src->key, 0);
     src->muted = config_get_int("Sound source muted", src->key, 0) != 0;
-    const char *override_dev = config_get_string("Sound source devices", src->key, "");
-    snprintf(src->route_device, sizeof(src->route_device), "%s", override_dev ? override_dev : "");
+    sound_outputs_load(ini_find_section(config_get_ini(), "Sound source devices"), src->key, &src->outputs, 1);
 }
 
 void *
@@ -963,22 +963,19 @@ sound_source_set_muted(const int n, const int muted)
         src->muted = muted ? 1 : 0;
 }
 
-const char *
-sound_source_get_route_device(const int n)
+const sound_output_list_t *
+sound_source_get_outputs(const int n)
 {
     const sound_source_t *src = sound_source_nth(n);
-
-    return (src != NULL) ? src->route_device : "";
+    return src ? &src->outputs : NULL;
 }
 
 void
-sound_source_set_route_device(const int n, const char *device_name)
+sound_source_set_outputs(const int n, const sound_output_list_t *outputs)
 {
     sound_source_t *src = sound_source_nth(n);
-
-    if (src == NULL)
-        return;
-    snprintf(src->route_device, sizeof(src->route_device), "%s", device_name ? device_name : "");
+    if (src && outputs)
+        src->outputs = *outputs;
 }
 
 int
@@ -1017,14 +1014,15 @@ sound_source_save_gains(void)
 void
 sound_source_save_routes(void)
 {
+    ini_section_t devices = ini_find_section(config_get_ini(), "Sound source devices");
     for (const sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
         if (src->muted)
             config_set_int("Sound source muted", (char *) src->key, 1);
         else
             config_delete_var("Sound source muted", (char *) src->key);
-        if (src->route_device[0] != '\0')
-            config_set_string("Sound source devices", (char *) src->key, src->route_device);
-        else
-            config_delete_var("Sound source devices", (char *) src->key);
+        if (!devices && src->outputs.count)
+            devices = ini_find_or_create_section(config_get_ini(), "Sound source devices");
+        if (devices)
+            sound_outputs_save(devices, src->key, &src->outputs, 1);
     }
 }

@@ -33,6 +33,8 @@ ini_section_t ini_find_or_create_section(ini_t ini, const char *name) { return N
 int ini_section_get_int(ini_section_t section, const char *name, int def) { return def; }
 void ini_section_set_int(ini_section_t section, const char *name, int value) {}
 void ini_section_delete_var(ini_section_t section, const char *name) {}
+char *ini_section_get_string(ini_section_t section, const char *name, char *def) { return def; }
+void ini_section_set_string(ini_section_t section, const char *name, const char *value) {}
 int sound_stream_extra_count(void) { return 0; }
 const char *sound_stream_extra_label(int n) { return ""; }
 int sound_stream_extra_get_gain(int n) { return 0; }
@@ -46,7 +48,7 @@ static int samples[SOUND_PLAYBACK_COUNT];
 static int opens, closes;
 
 void *
-sound_backend_init_source(int rate, int size, int route)
+sound_backend_init_source_for(int rate, int size, int route, const sound_output_list_t *outputs)
 {
     ++opens;
     return &samples[route];
@@ -66,10 +68,10 @@ sound_backend_close_source(void *source)
 }
 
 void *
-sound_backend_replace_source(void *source, int rate, int size, int route)
+sound_backend_replace_source_for(void *source, int rate, int size, int route, const sound_output_list_t *outputs)
 {
     sound_backend_close_source(source);
-    return sound_backend_init_source(rate, size, route);
+    return sound_backend_init_source_for(rate, size, route, outputs);
 }
 
 static void
@@ -98,10 +100,12 @@ int
 main(void)
 {
     CHECK(sound_playback_get_routes() == SOUND_PLAYBACK_ALL);
-    sound_playback_set_device(SOUND_PLAYBACK_SPEAKER, "Headphones");
-    CHECK(!strcmp(sound_playback_get_device(SOUND_PLAYBACK_SPEAKER), "Headphones"));
-    CHECK(!*sound_playback_get_device(0));
-    CHECK(!*sound_playback_get_device(SOUND_PLAYBACK_COUNT));
+    sound_output_list_t devices = { 2, { "Headphones", "Speakers" } };
+    sound_playback_set_outputs(SOUND_PLAYBACK_SPEAKER, &devices);
+    CHECK(sound_playback_get_outputs(SOUND_PLAYBACK_SPEAKER)->count == 2);
+    CHECK(!strcmp(sound_playback_get_outputs(SOUND_PLAYBACK_SPEAKER)->names[1], "Speakers"));
+    CHECK(!sound_playback_get_outputs(0)->count);
+    CHECK(!sound_playback_get_outputs(SOUND_PLAYBACK_COUNT));
 
     sound_source_t *speaker = add(&speaker_device, 0);
     sound_source_t *other = add(NULL, 0);

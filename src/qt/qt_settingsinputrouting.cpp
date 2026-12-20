@@ -19,8 +19,11 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QLineF>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QSignalBlocker>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPathStroker>
@@ -39,6 +42,7 @@
 #include <cwchar>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include "qt_defs.hpp"
 #include "qt_deviceconfig.hpp"
 #include "qt_settingssound.hpp"
@@ -66,6 +70,8 @@ namespace {
 constexpr int cardWidth = 146;
 constexpr int cardHeight = 62;
 constexpr int portRadius = 5;
+constexpr int grabRadius = 17;
+constexpr int dropMargin = 18;
 const QSize thumbnailSize(120, 76);
 
 bool videoSource(Kind kind, int domain)
@@ -134,6 +140,28 @@ QString soundCardQuirkNote(int card)
     if (key.startsWith(QLatin1String("mmb")))
         return SettingsInputRouting::tr("Dual AY-3-8910");
     return {};
+}
+
+QStringList outputNames(const sound_output_list_t *outputs)
+{
+    QStringList names;
+    if (outputs) {
+        for (int i = 0; i < outputs->count; ++i)
+            names.append(QString::fromUtf8(outputs->names[i]));
+        names.removeDuplicates();
+    }
+    return names;
+}
+
+sound_output_list_t outputList(const QStringList &names)
+{
+    sound_output_list_t outputs{};
+    for (const auto &name : names) {
+        if (outputs.count == SOUND_ROUTE_OUTPUTS)
+            break;
+        qstrncpy(outputs.names[outputs.count++], name.toUtf8().constData(), sizeof(outputs.names[0]));
+    }
+    return outputs;
 }
 
 QString playbackName(int source)
@@ -255,7 +283,21 @@ public:
 
     QRectF boundingRect() const override
     {
-        return QRectF(-8, -2, cardWidth + 16, blockHeight(kind, domain) + 4);
+        return QRectF(-11, -2, cardWidth + 22, blockHeight(kind, domain) + 4);
+    }
+
+    QPointF socket(int port) const
+    {
+        return port < 0 ? QPointF(cardWidth, cardHeight / 2) : portPosition(port, ports(kind));
+    }
+
+    void highlightSocket(int port, bool allowed = true)
+    {
+        if (hotPort == port && valid == allowed)
+            return;
+        hotPort = port;
+        valid = allowed;
+        update();
     }
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *widget) override
@@ -275,7 +317,9 @@ public:
         const auto fill = endpoint ? tint(base, accent, 0.14) : base;
         const auto border = endpoint ? tint(mid, accent, 0.55) : mid;
         painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(isSelected() ? highlight : border, isSelected() ? 2 : 1));
+        const bool hot = hotPort != NoSocket;
+        const QColor focus = valid ? highlight : unresolvedColor;
+        painter->setPen(QPen(hot ? focus : isSelected() ? highlight : border, hot || isSelected() ? 2 : 1));
         painter->setBrush(fill);
         painter->drawRoundedRect(QRectF(0, 0, cardWidth, blockHeight(kind, domain)), 6, 6);
         painter->setPen(palette.color(QPalette::Text));
@@ -347,6 +391,11 @@ public:
         }
         if (hasOutputSocket(kind))
             painter->drawEllipse(QPointF(cardWidth, cardHeight / 2), portRadius, portRadius);
+        if (hot) {
+            painter->setBrush(Qt::NoBrush);
+            painter->setPen(QPen(focus, 2));
+            painter->drawEllipse(socket(hotPort), 9, 9);
+        }
         for (int port = 0; port < ports(kind); ++port)
             if (warningInputs & (1u << port))
                 drawWarning(painter, portPosition(port, ports(kind)) + QPointF(2, -11));
@@ -368,6 +417,9 @@ public:
         return QGraphicsItem::sceneEvent(event);
     }
 
+    static constexpr int NoSocket = -2;
+    int hotPort = NoSocket; // -1 is the output, nonnegative ports are inputs.
+    bool valid = true;
     int id;
     Kind kind;
     int domain;
@@ -432,8 +484,9 @@ public:
     {
         rebuilding = true;
         fitScene.stop();
-        preview = nullptr;
-        wireSource = 0;
+        cancelWire();
+        hoveredWire = nullptr;
+        hoveredSocket = nullptr;
         blocks.clear();
         wires.clear();
         clear();
@@ -505,6 +558,10 @@ public:
 
     void setFeedbackVisible(bool visible)
     {
+        if (!visible) {
+            clearHover();
+            cancelWire();
+        }
         if (feedback.isActive() == visible)
             return;
         if (visible) {
@@ -561,6 +618,8 @@ public:
                 destination->warningInputs |= 1u << port;
                 path->setToolTip(warning);
             }
+            if (!pending)
+                path->setToolTip(source->title + QStringLiteral(" → ") + destination->title);
             path->setZValue(-1);
             path->setAcceptedMouseButtons(Qt::NoButton);
             wires.append({ source, destination, port, path });
@@ -575,23 +634,11 @@ public:
                 if (node.kind != AudioCard)
                     continue;
                 const int slot = node.hardwareSlot;
-                if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + page->subSources.size()) {
-                    const auto &sub = page->subSources[slot - SubSourceRouteBase];
-                    const QString targetDev = sub.device.isEmpty() ? page->playbackDevices[sub.cardSlot] : sub.device;
-                    auto *destination = destinations.value(targetDev);
-                    const bool enabled = !sub.muted && (page->playbackRoutes & (1u << sub.cardSlot));
-                    if (destination && enabled)
-                        addWire(blocks.value(node.id), destination, 0, false, false, QString());
-                    continue;
+                for (const auto &name : page->playbackTargets(slot)) {
+                    if (auto *destination = destinations.value(name))
+                        addWire(blocks.value(node.id), destination, 0, slot < SOUND_CARD_MAX && node.value.isEmpty(),
+                                false, SettingsInputRouting::tr("This sound card slot is empty."));
                 }
-                const bool isCdrom = slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM;
-                const int routeSlot = isCdrom ? SOUND_PLAYBACK_CD : slot;
-                auto *destination = destinations.value(page->playbackDevices[routeSlot]);
-                const bool enabled = (page->playbackRoutes & (1u << routeSlot)) &&
-                                     (!isCdrom || page->cdromSoundOn[slot - CdromRouteBase]);
-                if (destination && enabled)
-                    addWire(blocks.value(node.id), destination, 0, slot < SOUND_CARD_MAX && node.value.isEmpty(), false,
-                            SettingsInputRouting::tr("This sound card slot is empty."));
             }
             return;
         }
@@ -620,6 +667,10 @@ public:
 protected:
     void helpEvent(QGraphicsSceneHelpEvent *event) override
     {
+        if (preview) {
+            event->accept();
+            return;
+        }
         for (const auto *block : blocks) {
             const auto local = event->scenePos() - block->pos();
             for (int port = 0; port < ports(block->kind); ++port) {
@@ -638,7 +689,9 @@ protected:
             }
             if (hasOutputSocket(block->kind) &&
                 QLineF(local, QPointF(cardWidth, cardHeight / 2)).length() <= portRadius + 3) {
-                QToolTip::showText(event->screenPos(), SettingsInputRouting::tr("%1 output").arg(block->title), page->view);
+                QToolTip::showText(event->screenPos(), page->domain == AudioPlayback ?
+                        SettingsInputRouting::tr("Drag to add an output. Shift-drag to replace all outputs.") :
+                        SettingsInputRouting::tr("%1 output").arg(block->title), page->view);
                 event->accept();
                 return;
             }
@@ -661,6 +714,11 @@ protected:
 
     void contextMenuEvent(QGraphicsSceneContextMenuEvent *event) override
     {
+        if (preview) {
+            cancelWire();
+            event->accept();
+            return;
+        }
         auto *block = event->reason() == QGraphicsSceneContextMenuEvent::Keyboard
                           ? blocks.value(page->selected) : blockAt(event->scenePos());
         QMenu menu(page);
@@ -707,10 +765,14 @@ protected:
             } else if (const auto *wire = wireAt(event->scenePos())) {
                 if (page->domain == AudioPlayback) {
                     const int slot = page->node(wire->source->id)->hardwareSlot;
-                    if (slot >= 0)
-                        menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, slot] {
-                            page->setPlaybackRoute(slot, false);
-                        });
+                    const QString name = page->node(wire->destination->id)->value;
+                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, slot, name] {
+                        auto targets = page->playbackTargets(slot);
+                        targets.removeAll(name);
+                        page->setPlaybackTargets(slot, targets);
+                        page->setStatus();
+                        rebuild();
+                    });
                 } else if (page->domain == MidiPlayback) {
                     menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this] {
                         page->soundSettings->selectMidiOutput(0);
@@ -819,6 +881,7 @@ protected:
 
     void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) override
     {
+        cancelWire();
         if (event->button() == Qt::LeftButton) {
             if (const auto *block = blockAt(event->scenePos())) {
                 event->accept();
@@ -829,19 +892,36 @@ protected:
         QGraphicsScene::mouseDoubleClickEvent(event);
     }
 
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (preview && event->key() == Qt::Key_Escape) {
+            cancelWire();
+            event->accept();
+            return;
+        }
+        QGraphicsScene::keyPressEvent(event);
+    }
+
     void mousePressEvent(QGraphicsSceneMouseEvent *event) override
     {
+        if (preview) {
+            if (clickConnect && event->button() == Qt::LeftButton)
+                finishWire(event);
+            else
+                cancelWire();
+            event->accept();
+            return;
+        }
+        clearHover();
         if (event->button() == Qt::LeftButton) {
-            for (auto *block : blocks) {
-                const auto from = block->pos() + QPointF(cardWidth, cardHeight / 2);
-                if (!hasOutputSocket(block->kind) || QLineF(event->scenePos(), from).length() > 10 ||
-                    (page->domain == VideoPlayback && block->kind != Monitor))
-                    continue;
-                wireSource = block->id;
-                wireStart = from;
-                preview = addPath(wirePath(from, event->scenePos()),
-                                  QPen(page->palette().color(QPalette::Active, QPalette::Highlight), 2, Qt::DashLine));
-                preview->setZValue(-1);
+            anchor = socketAt(event->scenePos(), false);
+            if (anchor.block) {
+                pressPosition = event->scenePos();
+                anchor.block->highlightSocket(anchor.port);
+                preview = addPath(QPainterPath());
+                preview->setZValue(1);
+                preview->setAcceptedMouseButtons(Qt::NoButton);
+                updateWire(event->scenePos());
                 event->accept();
                 return;
             }
@@ -851,12 +931,23 @@ protected:
 
     void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override
     {
-        if (!preview) {
-            QGraphicsScene::mouseMoveEvent(event);
+        if (preview) {
+            dragged |= (event->scenePos() - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+            updateWire(event->scenePos());
+            event->accept();
             return;
         }
-        preview->setPath(wirePath(wireStart, event->scenePos()));
-        event->accept();
+        if (!event->buttons()) {
+            const auto socket = socketAt(event->scenePos(), false);
+            if (hoveredSocket && socket.block != hoveredSocket)
+                hoveredSocket->highlightSocket(RoutingBlock::NoSocket);
+            hoveredSocket = socket.block;
+            if (hoveredSocket)
+                hoveredSocket->highlightSocket(socket.port);
+            const auto *wire = hoveredSocket || blockAt(event->scenePos()) ? nullptr : wireAt(event->scenePos());
+            highlightWire(wire ? wire->path : nullptr);
+        }
+        QGraphicsScene::mouseMoveEvent(event);
     }
 
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override
@@ -865,34 +956,142 @@ protected:
             QGraphicsScene::mouseReleaseEvent(event);
             return;
         }
-        delete preview;
-        preview = nullptr;
-        const int from = wireSource;
-        wireSource = 0;
-        for (auto *block : blocks) {
-            if (page->domain == VideoPlayback && block->kind != MonitorWindow)
-                continue;
-            for (int port = 0; port < ports(block->kind); ++port) {
-                const auto target = block->pos() + portPosition(port, ports(block->kind));
-                if (QLineF(event->scenePos(), target).length() <= 13) {
-                    page->connectNodes(from, block->id, port);
-                    event->accept();
-                    return;
-                }
-            }
-        }
+        if (!dragged && (event->scenePos() - pressPosition).manhattanLength() < QApplication::startDragDistance())
+            clickConnect = true;
+        else
+            finishWire(event);
         event->accept();
     }
 
 private:
+    struct Socket {
+        RoutingBlock *block = nullptr;
+        int port = -1;
+        QPointF position() const { return block->pos() + block->socket(port); }
+    };
+
+    Socket socketAt(const QPointF &position, bool drop) const
+    {
+        // Prefer the topmost block under the pointer. In the gap between
+        // blocks use distance to the actual connector, not hash iteration order.
+        Socket best;
+        qreal nearest = drop ? std::numeric_limits<qreal>::max() : grabRadius;
+        const int radius = drop ? dropMargin : grabRadius;
+        for (auto *item : items(QRectF(position - QPointF(radius, radius), QSizeF(radius * 2, radius * 2)))) {
+            auto *block = dynamic_cast<RoutingBlock *>(item);
+            if (!block || (drop && block == anchor.block))
+                continue;
+            const auto local = position - block->pos();
+            const QRectF body(0, 0, cardWidth, blockHeight(block->kind, block->domain));
+            const bool inside = drop && body.contains(local);
+            if (drop && !body.adjusted(-radius, -radius, radius, radius).contains(local))
+                continue;
+
+            const bool monitor = page->domain == VideoPlayback;
+            const bool output = (!drop || anchor.port >= 0) && hasOutputSocket(block->kind) &&
+                                (!monitor || block->kind == Monitor);
+            const bool input = (!drop || anchor.port < 0) && (!monitor || block->kind == MonitorWindow);
+            const int count = input ? ports(block->kind) : 0;
+            if (!output && !count)
+                continue;
+            if (inside)
+                nearest = std::numeric_limits<qreal>::max();
+            // Near the middle of a two-input block prefer the free socket.
+            // Dropping directly on a socket still selects that specific port.
+            const auto *node = inside && count == 2 && local.x() > grabRadius &&
+                               qAbs(local.y() - cardHeight / 2) <= 6 ? page->node(block->id) : nullptr;
+            for (int port = output ? -1 : 0; port < count; ++port) {
+                if (node && node->inputs[port] && !node->inputs[1 - port])
+                    continue;
+                const qreal distance = QLineF(local, block->socket(port)).length();
+                if (distance < nearest) {
+                    nearest = distance;
+                    best = { block, port };
+                }
+            }
+            if (inside)
+                break;
+        }
+        return best;
+    }
+
+    void updateWire(const QPointF &position)
+    {
+        const auto next = socketAt(position, true);
+        if (target.block && target.block != next.block)
+            target.block->highlightSocket(RoutingBlock::NoSocket);
+        target = next;
+        const bool reverse = anchor.port >= 0;
+        const Socket out = reverse ? target : anchor;
+        const Socket in = reverse ? anchor : target;
+        const bool valid = !target.block || canConnect(page->nodes, out.block->id, in.block->id, in.port);
+        if (target.block)
+            target.block->highlightSocket(target.port, valid);
+        auto color = page->palette().color(QPalette::Active, QPalette::Highlight);
+        if (in.block && in.block->kind == MidiSlot)
+            color = midiInputColors[in.port];
+        preview->setPen(QPen(valid ? color : unresolvedColor, 2, target.block && valid ? Qt::SolidLine : Qt::DashLine));
+        preview->setPath(wirePath(out.block ? out.position() : position, in.block ? in.position() : position));
+    }
+
+    void cancelWire()
+    {
+        if (anchor.block)
+            anchor.block->highlightSocket(RoutingBlock::NoSocket);
+        if (target.block)
+            target.block->highlightSocket(RoutingBlock::NoSocket);
+        anchor = {};
+        target = {};
+        dragged = clickConnect = false;
+        delete preview;
+        preview = nullptr;
+    }
+
+    void finishWire(QGraphicsSceneMouseEvent *event)
+    {
+        const auto other = socketAt(event->scenePos(), true);
+        const Socket out = anchor.port < 0 ? anchor : other;
+        const Socket in = anchor.port < 0 ? other : anchor;
+        cancelWire();
+        if (out.block && in.block)
+            page->connectNodes(out.block->id, in.block->id, in.port, event->modifiers() & Qt::ShiftModifier);
+    }
+
+    void clearHover()
+    {
+        if (hoveredSocket)
+            hoveredSocket->highlightSocket(RoutingBlock::NoSocket);
+        hoveredSocket = nullptr;
+        highlightWire(nullptr);
+    }
+
+    void highlightWire(QGraphicsPathItem *path)
+    {
+        if (path == hoveredWire)
+            return;
+        const auto emphasize = [](QGraphicsPathItem *item, bool on) {
+            if (!item)
+                return;
+            auto pen = item->pen();
+            pen.setWidth(on ? 4 : 2);
+            item->setPen(pen);
+            item->setZValue(on ? -0.5 : -1);
+        };
+        emphasize(hoveredWire, false);
+        hoveredWire = path;
+        emphasize(hoveredWire, true);
+    }
+
     const RoutingWire *wireAt(const QPointF &position) const
     {
         QPainterPathStroker hitArea;
-        hitArea.setWidth(14);
-        for (auto wire = wires.crbegin(); wire != wires.crend(); ++wire)
-            if (wire->path->boundingRect().adjusted(-7, -7, 7, 7).contains(position) &&
-                hitArea.createStroke(wire->path->path()).contains(position))
-                return &*wire;
+        for (int width : { 4, 10, 16 }) {
+            hitArea.setWidth(width);
+            for (auto wire = wires.crbegin(); wire != wires.crend(); ++wire)
+                if (wire->path->boundingRect().adjusted(-8, -8, 8, 8).contains(position) &&
+                    hitArea.createStroke(wire->path->path()).contains(position))
+                    return &*wire;
+        }
         return nullptr;
     }
 
@@ -1123,8 +1322,13 @@ private:
     QHash<int, RoutingBlock *> blocks;
     QList<RoutingWire> wires;
     bool rebuilding = false;
-    int wireSource = 0;
-    QPointF wireStart;
+    Socket anchor;
+    Socket target;
+    QPointF pressPosition;
+    bool clickConnect = false;
+    bool dragged = false;
+    RoutingBlock *hoveredSocket = nullptr;
+    QGraphicsPathItem *hoveredWire = nullptr;
     QGraphicsPathItem *preview = nullptr;
 };
 
@@ -1138,8 +1342,12 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
     if (domain == INPUT_ROUTE_VIDEO)
         std::copy_n(capture_cards, CAPTURE_CARD_MAX, captureCards);
     if (domain == AudioPlayback) {
-        for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
-            playbackDevices.append(QString::fromUtf8(sound_playback_get_device(source)));
+        for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
+            auto names = outputNames(sound_playback_get_outputs(source));
+            if (names.isEmpty())
+                names.append(QString());
+            playbackDevices.append(names);
+        }
         for (int i = 0; i < CDROM_NUM; ++i)
             cdromSoundOn[i] = cdromSoundInitial[i] = cdrom[i].sound_on ? 1 : 0;
         const int liveCount = sound_source_get_card_count();
@@ -1149,7 +1357,7 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
                 continue;
             const QString what = QString::fromUtf8(sound_source_get_what(i));
             const bool muted = sound_source_get_muted(i) != 0;
-            const QString dev = QString::fromUtf8(sound_source_get_route_device(i));
+            const auto dev = outputNames(sound_source_get_outputs(i));
             subSources.append({ i, route, what, muted, muted, dev, dev });
         }
     }
@@ -1158,6 +1366,7 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
     scene = new RoutingScene(this);
     view = new QGraphicsView(scene, this);
     view->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    view->setMouseTracking(true);
     view->setRenderHint(QPainter::Antialiasing);
     view->setMinimumSize(420, 140);
     view->setAccessibleName(isInputPage(domain) ? tr("Input routing blocks") : tr("Output routing blocks"));
@@ -1362,7 +1571,8 @@ SettingsInputRouting::refreshSoundOutput()
             for (int si = 0; si < subSources.size(); ++si)
                 if (subSources[si].cardSlot == slot)
                     liveForSlot.append(si);
-            if (liveForSlot.size() > 1) {
+            if (liveForSlot.size() > 1 || (!liveForSlot.isEmpty() &&
+                (!subSources[liveForSlot.first()].devices.isEmpty() || subSources[liveForSlot.first()].muted))) {
                 for (int si : liveForSlot)
                     addSource(SubSourceRouteBase + si, card);
             } else {
@@ -1381,12 +1591,15 @@ SettingsInputRouting::refreshSoundOutput()
         }
         auto devices = audioDevices(sound_backend_get_output_devices_of(sound_backend_current));
         const int detected = devices.size();
-        for (const auto &device : playbackDevices)
-            if (!device.isEmpty() && !devices.contains(device))
-                devices.append(device);
+        const auto appendSaved = [&](const QStringList &names) {
+            for (const auto &device : names)
+                if (!device.isEmpty() && !devices.contains(device))
+                    devices.append(device);
+        };
+        for (const auto &names : playbackDevices)
+            appendSaved(names);
         for (const auto &sub : subSources)
-            if (!sub.device.isEmpty() && !devices.contains(sub.device))
-                devices.append(sub.device);
+            appendSaved(sub.devices);
         devices.prepend(QString());
         for (int i = 0; i < devices.size(); ++i) {
             const int id = addNode(HostPlayback, QPointF(326, 16 + i * 80), devices[i]);
@@ -1414,30 +1627,55 @@ SettingsInputRouting::refreshSoundOutput()
     scene->rebuild();
 }
 
-void
-SettingsInputRouting::setPlaybackRoute(int slot, bool connected)
+QStringList
+SettingsInputRouting::playbackTargets(int slot) const
 {
-    if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size()) {
+    if (slot >= SubSourceRouteBase) {
+        const auto &sub = subSources[slot - SubSourceRouteBase];
+        if (sub.muted || !(playbackRoutes & (1u << sub.cardSlot)))
+            return {};
+        return sub.devices.isEmpty() ? playbackDevices[sub.cardSlot] : sub.devices;
+    }
+    if (slot >= CdromRouteBase) {
+        if (!cdromSoundOn[slot - CdromRouteBase])
+            return {};
+        slot = SOUND_PLAYBACK_CD;
+    }
+    return (playbackRoutes & (1u << slot)) ? playbackDevices[slot] : QStringList{};
+}
+
+void
+SettingsInputRouting::setPlaybackTargets(int slot, const QStringList &targets)
+{
+    const bool connected = !targets.isEmpty();
+    if (slot >= SubSourceRouteBase) {
         auto &sub = subSources[slot - SubSourceRouteBase];
         sub.muted = !connected;
-        if (connected)
+        if (connected) {
+            if (!(playbackRoutes & (1u << sub.cardSlot))) {
+                for (auto &other : subSources)
+                    if (&other != &sub && other.cardSlot == sub.cardSlot)
+                        other.muted = true;
+            }
+            sub.devices = targets == playbackDevices[sub.cardSlot] ? QStringList{} : targets;
             playbackRoutes |= 1u << sub.cardSlot;
-        scene->rebuild();
+        }
         return;
     }
-    if (slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM) {
-        const int cd = slot - CdromRouteBase;
-        cdromSoundOn[cd] = connected ? 1 : 0;
-        if (connected)
-            playbackRoutes |= 1u << SOUND_PLAYBACK_CD;
-        scene->rebuild();
-        return;
+    if (slot >= CdromRouteBase) {
+        if (connected && !(playbackRoutes & (1u << SOUND_PLAYBACK_CD)))
+            std::fill(std::begin(cdromSoundOn), std::end(cdromSoundOn), 0);
+        cdromSoundOn[slot - CdromRouteBase] = connected;
+        if (!connected)
+            return;
+        slot = SOUND_PLAYBACK_CD;
     }
-    if (slot < 0 || slot >= SOUND_PLAYBACK_COUNT)
-        return;
-    const unsigned bit = 1u << slot;
-    playbackRoutes = connected ? playbackRoutes | bit : playbackRoutes & ~bit;
-    scene->rebuild();
+    if (connected) {
+        playbackDevices[slot] = targets;
+        playbackRoutes |= 1u << slot;
+    } else {
+        playbackRoutes &= ~(1u << slot);
+    }
 }
 
 int
@@ -1662,23 +1900,27 @@ SettingsInputRouting::restoreOutput(int id, const QPointF &position)
 }
 
 void
-SettingsInputRouting::connectNodes(int source, int destination, int port)
+SettingsInputRouting::connectNodes(int source, int destination, int port, bool replace)
 {
     if (domain == AudioPlayback) {
         const auto *card = node(source);
         const auto *sink = node(destination);
         if (card && card->kind == AudioCard && sink && sink->kind == HostPlayback) {
-            if (card->hardwareSlot >= SubSourceRouteBase && card->hardwareSlot < SubSourceRouteBase + subSources.size()) {
-                auto &sub = subSources[card->hardwareSlot - SubSourceRouteBase];
-                sub.device = (sink->value == playbackDevices[sub.cardSlot]) ? QString() : sink->value;
-                setPlaybackRoute(card->hardwareSlot, true);
+            const int slot = card->hardwareSlot;
+            auto targets = replace ? QStringList{} : playbackTargets(slot);
+            if (targets.contains(sink->value))
+                return;
+            if (targets.size() >= SOUND_ROUTE_OUTPUTS) {
+                setStatus(tr("A source can use up to %1 outputs.").arg(SOUND_ROUTE_OUTPUTS));
                 return;
             }
-            const int routeSlot = (card->hardwareSlot >= CdromRouteBase) ? SOUND_PLAYBACK_CD : card->hardwareSlot;
-            if (routeSlot >= 0 && routeSlot < SOUND_PLAYBACK_COUNT) {
-                playbackDevices[routeSlot] = sink->value;
-                setPlaybackRoute(card->hardwareSlot, true);
-            }
+            if (sink->value.isEmpty())
+                targets.prepend(sink->value);
+            else
+                targets.append(sink->value);
+            setPlaybackTargets(slot, targets);
+            setStatus();
+            scene->rebuild();
         }
         return;
     }
@@ -1844,101 +2086,92 @@ SettingsInputRouting::editPlaybackRoutes(int source)
     QDialog dialog(window());
     dialog.setWindowTitle(tr("Assign audio outputs"));
     auto *layout = new QVBoxLayout(&dialog);
-    auto *form = new QFormLayout;
-    layout->addLayout(form);
-    QHash<int, QComboBox *> choices;
-    const auto addRow = [&](int slot, const QString &label, const QString &tip) {
-        if (source >= 0 && slot != source)
-            return;
-        const bool isSub = slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size();
-        const bool isCd  = !isSub && slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM;
-        const int  routeSlot = isSub ? subSources[slot - SubSourceRouteBase].cardSlot : (isCd ? SOUND_PLAYBACK_CD : slot);
-        auto *choice = new QComboBox(&dialog);
-        choices.insert(slot, choice);
-        choice->setObjectName(QStringLiteral("routingOutput%1").arg(slot));
-        choice->setMinimumContentsLength(32);
-        choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        choice->addItem(tr("Disconnected"));
-        const QString curDev = isSub && !subSources[slot - SubSourceRouteBase].device.isEmpty()
-                                   ? subSources[slot - SubSourceRouteBase].device
-                                   : playbackDevices[routeSlot];
-        const bool active = (playbackRoutes & (1u << routeSlot)) &&
-                            (!isCd || cdromSoundOn[slot - CdromRouteBase]) &&
-                            (!isSub || !subSources[slot - SubSourceRouteBase].muted);
-        for (const auto &sink : nodes) {
-            if (sink.kind != HostPlayback)
-                continue;
-            const auto title = sink.value.isEmpty() ? tr("Follow Preferences (%1)").arg(sink.secondary) : sink.secondary;
-            choice->addItem(title, sink.value);
-            if (active && curDev == sink.value)
-                choice->setCurrentIndex(choice->count() - 1);
-        }
-        if (!tip.isEmpty())
-            choice->setToolTip(tip);
-        form->addRow(label, choice);
+    auto *row = new QHBoxLayout;
+    layout->addLayout(row);
+    const auto list = [&](const QString &title) {
+        auto *box = new QGroupBox(title, &dialog);
+        auto *column = new QVBoxLayout(box);
+        auto *items = new QListWidget(box);
+        items->setAccessibleName(title);
+        items->setAlternatingRowColors(true);
+        items->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        items->setTextElideMode(Qt::ElideRight);
+        column->addWidget(items);
+        row->addWidget(box);
+        return items;
     };
-    addRow(SOUND_PLAYBACK_SPEAKER, playbackName(SOUND_PLAYBACK_SPEAKER), QString());
-    for (int slot = 0; slot < SOUND_CARD_MAX; ++slot) {
-        const auto card = soundSettings->soundCardName(slot);
-        QVector<int> liveForSlot;
-        for (int si = 0; si < subSources.size(); ++si)
-            if (subSources[si].cardSlot == slot)
-                liveForSlot.append(si);
-        if (liveForSlot.size() > 1) {
-            for (int si : liveForSlot)
-                addRow(SubSourceRouteBase + si, tr("Sound card %1 · %2").arg(slot + 1).arg(subSources[si].what), card);
-        } else if (!card.isEmpty() || source == slot) {
-            addRow(slot, card.isEmpty() ? playbackName(slot) + tr(" (empty)") : playbackName(slot), card);
+    auto *sources = list(tr("Source"));
+    auto *outputs = list(tr("Outputs"));
+    QHash<int, QStringList> draft;
+    for (const auto &block : nodes) {
+        if (block.kind == AudioCard && (source < 0 || block.hardwareSlot == source)) {
+            auto *item = new QListWidgetItem(nodeName(block), sources);
+            item->setData(Qt::UserRole, block.hardwareSlot);
+            item->setToolTip(block.value);
+            draft.insert(block.hardwareSlot, playbackTargets(block.hardwareSlot));
+        } else if (block.kind == HostPlayback) {
+            const QString title = block.value.isEmpty() ? tr("Follow Preferences (%1)").arg(block.secondary) : block.secondary;
+            auto *item = new QListWidgetItem(title, outputs);
+            item->setData(Qt::UserRole, block.value);
+            item->setToolTip(title);
+            item->setCheckState(Qt::Unchecked);
         }
     }
-    for (const auto &cd : cdromDrives) {
-        if (cd.first >= 0 && cd.first < CDROM_NUM)
-            addRow(CdromRouteBase + cd.first, playbackName(CdromRouteBase + cd.first), cd.second);
+    if (sources->count() == 0)
+        return;
+    if (sources->count() == 1) {
+        sources->parentWidget()->hide();
+        dialog.setWindowTitle(tr("Outputs for %1").arg(sources->item(0)->text()));
     }
-    for (int slot = SOUND_PLAYBACK_CD + 1; slot < SOUND_PLAYBACK_COUNT; ++slot) {
-#ifdef PHYSICAL_STORAGE
-        if (slot == SOUND_PLAYBACK_FDD)
-            continue;
-#endif
-        addRow(slot, playbackName(slot), QString());
-    }
+    row->setStretch(1, 2);
+    auto *note = new QLabel(&dialog);
+    layout->addWidget(note);
+    const auto refresh = [&] {
+        const QSignalBlocker guard(outputs);
+        const int slot = sources->currentItem()->data(Qt::UserRole).toInt();
+        const auto &targets = draft[slot];
+        for (int i = 0; i < outputs->count(); ++i) {
+            auto *item = outputs->item(i);
+            const bool checked = targets.contains(item->data(Qt::UserRole).toString());
+            item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+            item->setFlags(item->flags().setFlag(Qt::ItemIsEnabled, checked || targets.size() < SOUND_ROUTE_OUTPUTS));
+        }
+        note->setText(targets.size() >= SOUND_ROUTE_OUTPUTS ? tr("A source can use up to %1 outputs.").arg(SOUND_ROUTE_OUTPUTS) :
+                      slot >= CdromRouteBase && slot < SubSourceRouteBase ? tr("Enabled CD drives share the same outputs.") : QString());
+        note->setVisible(!note->text().isEmpty());
+    };
+    connect(sources, &QListWidget::currentRowChanged, &dialog, refresh);
+    connect(outputs, &QListWidget::itemChanged, &dialog, [&](QListWidgetItem *item) {
+        const int slot = sources->currentItem()->data(Qt::UserRole).toInt();
+        auto &targets = draft[slot];
+        const QString name = item->data(Qt::UserRole).toString();
+        if (item->checkState() == Qt::Unchecked)
+            targets.removeAll(name);
+        else if (name.isEmpty())
+            targets.prepend(name);
+        else
+            targets.append(name);
+        if (slot >= CdromRouteBase && slot < SubSourceRouteBase && !targets.isEmpty()) {
+            for (auto it = draft.begin(); it != draft.end(); ++it)
+                if (it.key() >= CdromRouteBase && it.key() < SubSourceRouteBase && !it.value().isEmpty())
+                    it.value() = targets;
+        }
+        refresh();
+    });
+    sources->setCurrentRow(0);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const int rows = std::max(sources->count(), outputs->count());
+    dialog.resize(sources->count() == 1 ? 420 : 640,
+                  108 + std::clamp(rows, 4, 12) * outputs->sizeHintForRow(0));
     if (dialog.exec() != QDialog::Accepted)
         return;
-    for (auto it = choices.cbegin(); it != choices.cend(); ++it) {
-        const int slot = it.key();
-        auto *choice = it.value();
-        if (slot >= SubSourceRouteBase && slot < SubSourceRouteBase + subSources.size()) {
-            auto &sub = subSources[slot - SubSourceRouteBase];
-            if (choice->currentIndex() > 0) {
-                const QString dev = choice->currentData().toString();
-                sub.muted = false;
-                sub.device = (dev == playbackDevices[sub.cardSlot]) ? QString() : dev;
-                playbackRoutes |= 1u << sub.cardSlot;
-            } else {
-                sub.muted = true;
-            }
-        } else if (slot >= CdromRouteBase && slot < CdromRouteBase + CDROM_NUM) {
-            const int cd = slot - CdromRouteBase;
-            if (choice->currentIndex() > 0) {
-                cdromSoundOn[cd] = 1;
-                playbackDevices[SOUND_PLAYBACK_CD] = choice->currentData().toString();
-                playbackRoutes |= 1u << SOUND_PLAYBACK_CD;
-            } else {
-                cdromSoundOn[cd] = 0;
-            }
-        } else if (slot >= 0 && slot < SOUND_PLAYBACK_COUNT) {
-            if (choice->currentIndex() > 0) {
-                playbackDevices[slot] = choice->currentData().toString();
-                playbackRoutes |= 1u << slot;
-            } else {
-                playbackRoutes &= ~(1u << slot);
-            }
-        }
-    }
+    for (auto it = draft.cbegin(); it != draft.cend(); ++it)
+        if (it.value() != playbackTargets(it.key()))
+            setPlaybackTargets(it.key(), it.value());
+    setStatus();
     scene->rebuild();
 }
 
@@ -2284,13 +2517,13 @@ SettingsInputRouting::changed() const
 {
     if (domain == AudioPlayback) {
         for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
-            if (playbackDevices[source] != QString::fromUtf8(sound_playback_get_device(source)))
+            if (playbackDevices[source] != outputNames(sound_playback_get_outputs(source)))
                 return SETTINGS_ROUTING_CHANGED;
         for (int i = 0; i < CDROM_NUM; ++i)
             if (cdromSoundOn[i] != cdromSoundInitial[i])
                 return SETTINGS_ROUTING_CHANGED;
         for (const auto &sub : subSources)
-            if (sub.muted != sub.initialMuted || sub.device != sub.initialDevice)
+            if (sub.muted != sub.initialMuted || sub.devices != sub.initialDevices)
                 return SETTINGS_ROUTING_CHANGED;
         return playbackRoutes != sound_playback_get_routes() ? SETTINGS_ROUTING_CHANGED : 0;
     }
@@ -2332,9 +2565,10 @@ SettingsInputRouting::save(int soft)
     if (domain == AudioPlayback) {
         bool moved = false;
         for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
-            if (playbackDevices[source] == QString::fromUtf8(sound_playback_get_device(source)))
+            if (playbackDevices[source] == outputNames(sound_playback_get_outputs(source)))
                 continue;
-            sound_playback_set_device(source, playbackDevices[source].toUtf8().constData());
+            const auto outputs = outputList(playbackDevices[source]);
+            sound_playback_set_outputs(source, &outputs);
             moved = true;
         }
         bool cdChanged = false;
@@ -2350,9 +2584,10 @@ SettingsInputRouting::save(int soft)
                 sound_source_set_muted(sub.sourceIndex, sub.muted ? 1 : 0);
                 sub.initialMuted = sub.muted;
             }
-            if (sub.device != sub.initialDevice) {
-                sound_source_set_route_device(sub.sourceIndex, sub.device.toUtf8().constData());
-                sub.initialDevice = sub.device;
+            if (sub.devices != sub.initialDevices) {
+                const auto outputs = outputList(sub.devices);
+                sound_source_set_outputs(sub.sourceIndex, &outputs);
+                sub.initialDevices = sub.devices;
                 moved = true;
             }
         }

@@ -72,8 +72,9 @@ private:
     void duplicateBlock(int id);
     void removeBlock(int id);
     void setStatus(const QString &message = {});
-    void connectNodes(int source, int destination, int port);
-    void setPlaybackRoute(int slot, bool connected);
+    void connectNodes(int source, int destination, int port, bool replace = false);
+    QStringList playbackTargets(int slot) const;
+    void setPlaybackTargets(int slot, const QStringList &targets);
     void editPlaybackRoutes(int source = -1);
 
     int domain;
@@ -89,12 +90,12 @@ private:
         QString what;
         bool    muted        = false;
         bool    initialMuted = false;
-        QString device;
-        QString initialDevice;
+        QStringList devices;
+        QStringList initialDevices;
     };
 
     unsigned playbackRoutes = 0;
-    QStringList playbackDevices;
+    QVector<QStringList> playbackDevices;
     QVector<SubSource> subSources;
     QVector<QPair<int, QString>> cdromDrives;
     static constexpr int MaxCdromDrives = 8;

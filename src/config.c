@@ -91,6 +91,7 @@
 #include <86box/scsi_tape.h>
 #include <86box/md.h>
 #include <86box/sound.h>
+#include "sound/snd_outputs.h"
 #ifdef PHYSICAL_STORAGE
 #    include <86box/storage_physics.h>
 #endif
@@ -1328,8 +1329,11 @@ load_playback(ini_section_t cat)
     unsigned cards = ini_section_get_int(cat, "playback_slots", PLAYBACK_CARD_MASK);
     unsigned system_mask = ini_section_get_int(cat, "playback_system", PLAYBACK_SYSTEM_MASK);
     sound_playback_set_routes((cards & PLAYBACK_CARD_MASK) | ((system_mask & PLAYBACK_SYSTEM_MASK) << SOUND_CARD_MAX));
-    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
-        sound_playback_set_device(source, ini_section_get_string(cat, playback_keys[source], ""));
+    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
+        sound_output_list_t outputs;
+        sound_outputs_load(cat, playback_keys[source], &outputs, 0);
+        sound_playback_set_outputs(source, &outputs);
+    }
 }
 
 /* Load "Sound" section. */
@@ -4708,13 +4712,8 @@ save_sound(void)
         ini_section_set_int(cat, "playback_system", routes >> SOUND_CARD_MAX);
     sound_source_save_routes();
 
-    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source) {
-        const char *device = sound_playback_get_device(source);
-        if (*device)
-            ini_section_set_string(cat, playback_keys[source], device);
-        else
-            ini_section_delete_var(cat, playback_keys[source]);
-    }
+    for (int source = 0; source < SOUND_PLAYBACK_COUNT; ++source)
+        sound_outputs_save(cat, playback_keys[source], sound_playback_get_outputs(source), 0);
 
     if (sound_card_current[0] == 0)
         ini_section_delete_var(cat, "sndcard");

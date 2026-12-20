@@ -63,12 +63,17 @@ typedef struct {
 typedef struct {
     void *device;
     void *voice;
+} playback_voice_t;
+
+typedef struct {
+    int              count;
+    playback_voice_t voices[SOUND_ROUTE_OUTPUTS];
 } playback_source_t;
 
 #define SOUND_OUTPUT_MAX (SOUND_PLAYBACK_COUNT + 24)
 static playback_device_t outputs[SOUND_OUTPUT_MAX];
 static int               output_count;
-static int               destinations[SOUND_PLAYBACK_COUNT];
+static sound_output_list_t destinations[SOUND_PLAYBACK_COUNT];
 /* The emulation, MIDI, CD and drive threads share the current AL context. */
 static mutex_t          *output_mutex;
 static mutex_t          *input_mutex;
@@ -212,7 +217,8 @@ sound_backend_give_buffer(void *src, const void *buf, const int size, const int 
         return;
 
     thread_wait_mutex(output_mutex);
-    CUR_BACKEND->give_buffer(source->device, source->voice, buf, size, gain);
+    for (int i = 0; i < source->count; ++i)
+        CUR_BACKEND->give_buffer(source->voices[i].device, source->voices[i].voice, buf, size, gain);
     thread_release_mutex(output_mutex);
 }
 
@@ -225,7 +231,8 @@ sound_backend_close_source(void *src)
         return;
 
     thread_wait_mutex(output_mutex);
-    CUR_BACKEND->close_source(source->device, source->voice);
+    for (int i = 0; i < source->count; ++i)
+        CUR_BACKEND->close_source(source->voices[i].device, source->voices[i].voice);
     thread_release_mutex(output_mutex);
     free(source);
 }
@@ -244,44 +251,63 @@ playback_open(int index)
             output->handle = CUR_BACKEND->init("");
     }
 
-    if (!output->handle && index)
-        return playback_open(0);
     return output->handle;
 }
 
-void *
-sound_backend_init_source_for(const int sample_rate, const int buffer_size, const int route, const char *device_name)
+static void
+playback_add_voice(playback_source_t *source, const char *name, int sample_rate, int buffer_size)
 {
-    playback_source_t *source = NULL;
+    int index = 0;
+    if (*name) {
+        while (index < output_count && strcmp(name, outputs[index].name))
+            ++index;
+        if (index == SOUND_OUTPUT_MAX)
+            return;
+        if (index == output_count) {
+            snprintf(outputs[index].name, sizeof(outputs[index].name), "%s", name);
+            ++output_count;
+        }
+    }
 
+    void *device = playback_open(index);
+    if (!device)
+        return;
+
+    /* Preferences and an explicit destination may resolve to the same device. */
+    for (int i = 0; i < source->count; ++i)
+        if (source->voices[i].device == device)
+            return;
+
+    void *voice = CUR_BACKEND->init_source(device, sample_rate, buffer_size);
+    if (voice)
+        source->voices[source->count++] = (playback_voice_t) { device, voice };
+}
+
+void *
+sound_backend_init_source_for(const int sample_rate, const int buffer_size, const int route,
+                              const sound_output_list_t *override_outputs)
+{
     if (!output_mutex || sample_rate <= 0 || buffer_size <= 0)
         return NULL;
 
+    playback_source_t *source = NULL;
     thread_wait_mutex(output_mutex);
-    if (output_count) {
-        int index = (route >= 0 && route < SOUND_PLAYBACK_COUNT) ? destinations[route] : 0;
-        if (device_name && *device_name) {
-            int found = 0;
-            while (found < output_count && strcmp(device_name, outputs[found].name))
-                found++;
-            if (found == output_count && output_count < SOUND_OUTPUT_MAX) {
-                snprintf(outputs[found].name, sizeof(outputs[found].name), "%s", device_name);
-                outputs[found].handle = NULL;
-                output_count++;
-            }
-            if (found < output_count)
-                index = found;
+    if (output_count)
+        source = calloc(1, sizeof(*source));
+    if (source) {
+        const sound_output_list_t *list = override_outputs;
+        if ((!list || !list->count) && route >= 0 && route < SOUND_PLAYBACK_COUNT)
+            list = &destinations[route];
+        if (list) {
+            for (int i = 0; i < list->count && i < SOUND_ROUTE_OUTPUTS; ++i)
+                playback_add_voice(source, list->names[i], sample_rate, buffer_size);
         }
-        void *device = playback_open(index);
-        if (device)
-            source = malloc(sizeof(*source));
-        if (source) {
-            source->device = device;
-            source->voice  = CUR_BACKEND->init_source(device, sample_rate, buffer_size);
-            if (!source->voice) {
-                free(source);
-                source = NULL;
-            }
+        /* An unplugged mirror must not also play on an unintended output. */
+        if (!source->count)
+            playback_add_voice(source, "", sample_rate, buffer_size);
+        if (!source->count) {
+            free(source);
+            source = NULL;
         }
     }
     thread_release_mutex(output_mutex);
@@ -298,21 +324,28 @@ sound_backend_init_source(const int sample_rate, const int buffer_size, const in
    old play what it still has queued first; otherwise that is dropped. */
 void *
 sound_backend_replace_source_for(void *old, const int sample_rate, const int buffer_size,
-                                 const int route, const char *device_name)
+                                 const int route, const sound_output_list_t *override_outputs)
 {
     playback_source_t *source = old;
     if (source && CUR_BACKEND->replace_source) {
         thread_wait_mutex(output_mutex);
-        source->voice = CUR_BACKEND->replace_source(source->device, source->voice, sample_rate, buffer_size);
+        int kept = 0;
+        for (int i = 0; i < source->count; ++i) {
+            playback_voice_t target = source->voices[i];
+            target.voice = CUR_BACKEND->replace_source(target.device, target.voice, sample_rate, buffer_size);
+            if (target.voice)
+                source->voices[kept++] = target;
+        }
+        source->count = kept;
         thread_release_mutex(output_mutex);
-        if (source->voice)
+        if (kept)
             return source;
         free(source);
         return NULL;
     }
 
     sound_backend_close_source(old);
-    return sound_backend_init_source_for(sample_rate, buffer_size, route, device_name);
+    return sound_backend_init_source_for(sample_rate, buffer_size, route, override_outputs);
 }
 
 void *
@@ -359,19 +392,8 @@ sound_backend_init(void)
         /* Snapshot the mapping for the lifetime of this backend. */
         snprintf(outputs[0].name, sizeof(outputs[0].name), "%s", sound_output_device);
         output_count = 1;
-        for (int route = 0; route < SOUND_PLAYBACK_COUNT; route++) {
-            const char *name = sound_playback_get_device(route);
-            int         index = 0;
-            if (name && *name) {
-                while (index < output_count && strcmp(name, outputs[index].name))
-                    index++;
-                if (index == output_count) {
-                    snprintf(outputs[index].name, sizeof(outputs[index].name), "%s", name);
-                    output_count++;
-                }
-            }
-            destinations[route] = index;
-        }
+        for (int route = 0; route < SOUND_PLAYBACK_COUNT; ++route)
+            destinations[route] = *sound_playback_get_outputs(route);
     }
     thread_release_mutex(output_mutex);
 

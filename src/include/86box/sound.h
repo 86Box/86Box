@@ -33,6 +33,14 @@ enum {
     SOUND_PLAYBACK_OTHER,
     SOUND_PLAYBACK_COUNT
 };
+/* An empty device name follows Preferences. A zero-length override inherits
+   the parent card's entire output list. */
+#define SOUND_ROUTE_OUTPUTS 8
+typedef struct sound_output_list_t {
+    int  count;
+    char names[SOUND_ROUTE_OUTPUTS][512];
+} sound_output_list_t;
+
 #define SOUND_PLAYBACK_ALL ((1u << SOUND_PLAYBACK_COUNT) - 1u)
 
 typedef struct _sound_backend_ {
@@ -91,9 +99,9 @@ extern void                  sound_backend_give_buffer(void *src, const void *bu
                                                        int size, int gain);
 extern void                  sound_backend_close_source(void *src);
 extern void *                sound_backend_init_source(int sample_rate, int buffer_size, int route);
-extern void *                sound_backend_init_source_for(int sample_rate, int buffer_size, int route, const char *device_name);
+extern void *                sound_backend_init_source_for(int sample_rate, int buffer_size, int route, const sound_output_list_t *outputs);
 extern void *                sound_backend_replace_source(void *old, int sample_rate, int buffer_size, int route);
-extern void *                sound_backend_replace_source_for(void *old, int sample_rate, int buffer_size, int route, const char *device_name);
+extern void *                sound_backend_replace_source_for(void *old, int sample_rate, int buffer_size, int route, const sound_output_list_t *outputs);
 extern void                  sound_backend_close(void);
 extern void                  sound_backend_init(void);
 
@@ -135,8 +143,8 @@ extern const char *    sound_source_get_what(int n);
 extern int             sound_source_get_playback_route(int n);
 extern int             sound_source_get_muted(int n);
 extern void            sound_source_set_muted(int n, int muted);
-extern const char *    sound_source_get_route_device(int n);
-extern void            sound_source_set_route_device(int n, const char *device_name);
+extern const sound_output_list_t *sound_source_get_outputs(int n);
+extern void            sound_source_set_outputs(int n, const sound_output_list_t *outputs);
 extern int             sound_source_get_gain(int n);
 extern void            sound_source_set_gain(int n, int gain);
 extern void            sound_source_save_gains(void);
@@ -144,8 +152,8 @@ extern void            sound_source_save_routes(void);
 extern unsigned        sound_playback_get_routes(void);
 extern void            sound_playback_set_routes(unsigned routes);
 /* Empty names follow the output chosen in Preferences. */
-extern const char *    sound_playback_get_device(int route);
-extern void            sound_playback_set_device(int route, const char *name);
+extern const sound_output_list_t *sound_playback_get_outputs(int route);
+extern void            sound_playback_set_outputs(int route, const sound_output_list_t *outputs);
 extern void            sound_playback_apply(void);
 extern int             sound_stream_extra_count(void);
 extern const char *    sound_stream_extra_label(int n);
