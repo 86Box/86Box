@@ -11883,7 +11883,7 @@ const machine_t machines[] = {
         .vid_device               = &gd5428_onboard_device,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .aliases                  = { "" }
+        .aliases                  = { "Compaq Presario 800", "" }
     },
     /* Has a VLSI VL82C113A SCAMP Combination I/O which holds the KBC. */
     {
@@ -19868,9 +19868,9 @@ const machine_t machines[] = {
         .bus_flags = MACHINE_PS2_PCI,
         .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
         .ram       = {
-            .min  = 8192,
+            .min  = 4096,
             .max  = 131072,
-            .step = 8192
+            .step = 4096
         },
         .nvrmask                  = 255,
         .jumpered_ecp_dma         = 0,
@@ -20806,7 +20806,7 @@ const machine_t machines[] = {
        Command 0xA0 copyright string: (C)1994 AMI .
        Yes, this is an Intel AMI BIOS with a fancy splash screen. */
     {
-        .name              = "[i430HX] Sony Vaio PCV-90",
+        .name              = "[i430HX] Sony VAIO PCV-90",
         .internal_name     = "pcv90",
         .type              = MACHINE_TYPE_SOCKET7,
         .chipset           = MACHINE_CHIPSET_INTEL_430HX,
@@ -20851,7 +20851,7 @@ const machine_t machines[] = {
         .vid_device               = &mach64gt_onboard_device,
         .snd_device               = &ymf701_device,
         .net_device               = NULL,
-        .aliases                  = { "Sony Vaio PCV-70", "Sony Vaio PCV-100", "Sony Vaio PCV-120", "Intel Agate", "Intel AG430HX", "" }
+        .aliases                  = { "Sony VAIO PCV-70", "Sony VAIO PCV-100", "Sony VAIO PCV-120", "Intel Agate", "Intel AG430HX", "" }
     },
     /* [TEST] The board doesn't seem to have a KBC at all, which probably means it's an on-chip one on the PC87306 SIO.
        A list on a Danish site shows the BIOS as having a -0 string, indicating non-AMI KBC firmware. */
@@ -26281,7 +26281,7 @@ const machine_t machines[] = {
     },
     /* Sony VAIO OEM ASUS P2B-AE; slocket-capable Slot 1 board with no ISA expansion slots. */
     {
-        .name              = "[i440BX] Sony VAIO / ASUS P2B-AE (P3B-1394)",
+        .name              = "[i440BX] Sony VAIO PCV-R6x",
         .internal_name     = "p2bae",
         .type              = MACHINE_TYPE_SLOT1,
         .chipset           = MACHINE_CHIPSET_INTEL_440BX,
@@ -26291,7 +26291,7 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            .package     = CPU_PKG_SLOT1 | CPU_PKG_SOCKET370,
+            .package     = CPU_PKG_SLOT1,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 66666667,
             .max_bus     = 100000000,
@@ -26324,9 +26324,9 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
-        .snd_device               = &vortex2_device,
+        .snd_device               = &vortex2_device, /* Onboard variant not yet emulated */
         .net_device               = NULL,
-        .aliases                  = { "" }
+        .aliases                  = { "Sony VAIO PCV-R7x", "ASUS P2B-AE", "" }
     },
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */

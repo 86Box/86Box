@@ -569,7 +569,7 @@ static const device_config_t prolineamt_config[] = {
         .selection      = { { 0 } },
         .bios           = {
             {
-                .name          = "Compaq 1993-09-29",
+                .name          = "Compaq BIOS - Revision 09/29/93",
                 .internal_name = "prolineamt_930929",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -578,7 +578,7 @@ static const device_config_t prolineamt_config[] = {
                 .files         = { "roms/machines/prolineamt/bios93.9.29.bin", "" }
             },
             {
-                .name          = "Compaq 1993-10-27",
+                .name          = "Compaq BIOS - Revision 10/27/93",
                 .internal_name = "prolineamt_931027",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -587,7 +587,7 @@ static const device_config_t prolineamt_config[] = {
                 .files         = { "roms/machines/prolineamt/bios93.10.27.bin", "" }
             },
             {
-                .name          = "Compaq 1994-05-02",
+                .name          = "Compaq BIOS - Revision 05/02/94",
                 .internal_name = "prolineamt_940502",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,

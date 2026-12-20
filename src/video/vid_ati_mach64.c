@@ -5785,7 +5785,7 @@ const device_t mach64ragepro_onboard_device = {
 };
 
 const device_t mach64ragepro_v70ma_device = {
-    .name          = "ATI Rage Pro Turbo AGP (On-Board, Acer V70MA)",
+    .name          = "ATI Rage Pro Turbo AGP (On-Board) (Acer V70MA)",
     .internal_name = "mach64_ragepro_v70ma",
     .flags         = DEVICE_AGP,
     .local         = MACH64_GTB | MACH64_FLAG_RAGEPRO | MACH64_FLAG_ONBOARD | MACH64_FLAG_INTJMP,
