@@ -311,6 +311,8 @@ static const SOUND_CARD sound_cards[] = {
     { &es1370_device                },
     { &es1371_device                },
     { &ess_solo1_device             },
+    { &ess_maestro2e_device         },
+    { &mx400_device                 },
     { &sb_awe64d_device             },
     { &es1373_device                },
     { &ct5880_device                },
