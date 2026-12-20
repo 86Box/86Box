@@ -578,7 +578,8 @@ int
 hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name)
 {
     return (controller_internal_name != NULL) &&
-           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801da_37_scsi"));
+           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801_92_scsi") ||
+            !strcmp(controller_internal_name, "pc9801da_37_scsi"));
 }
 
 int

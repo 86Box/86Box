@@ -581,6 +581,7 @@ sc98_close(void *priv)
     if (dev) {
         sc98_log("[SC98] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
         timer_disable(&dev->timer);
+        wd33c93b_shutdown(&dev->wd);
         io_removehandler(dev->io_base, 8, sc98_in, NULL, NULL, sc98_out, NULL, NULL, dev);
         dma_set_drq(dev->dma_channel, 0);
         sc98_irq(dev, 0);
