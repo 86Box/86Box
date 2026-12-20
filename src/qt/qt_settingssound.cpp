@@ -27,6 +27,7 @@ extern "C" {
 #include <86box/sound.h>
 #ifdef PHYSICAL_STORAGE
 #include <86box/storage_physics.h>
+#include "../storage/physical/physical_storage.h"
 #endif
 #include <86box/ini.h>
 #include <86box/config.h>
@@ -47,6 +48,17 @@ extern "C" {
 #include "qt_util.hpp"
 #include "ui_qt_settingssound.h"
 #include "qt_fmradiodialog.hpp"
+
+#ifdef PHYSICAL_STORAGE
+static const char *
+selectedFan(unsigned role, const QComboBox *combo, const QSpinBox *speed)
+{
+    if (!speed->value())
+        return nullptr;
+    const auto *model = ps_fan_profile_find(role, combo->currentData().toByteArray().constData());
+    return model ? model->id : nullptr;
+}
+#endif
 
 SettingsSound::SettingsSound(QWidget *parent)
     : QWidget(parent)
@@ -74,15 +86,28 @@ SettingsSound::SettingsSound(QWidget *parent)
         ui->comboBoxStorageCase->addItem(label, i);
     }
     ui->comboBoxStorageCase->setCurrentIndex(static_cast<int>(storage_case));
-    for (auto *fan : { ui->spinFanCpu, ui->spinFanPsu, ui->spinFanCase }) {
-        fan->setRange(0, FAN_RPM_MAX);
-        fan->setSingleStep(100);
-        fan->setSpecialValueText(tr("Off"));
-        fan->setSuffix(tr(" RPM"));
-    }
-    ui->spinFanCpu->setValue(fan_cpu_rpm);
-    ui->spinFanPsu->setValue(fan_psu_rpm);
-    ui->spinFanCase->setValue(fan_case_rpm);
+    auto setupFan = [this](unsigned role, QComboBox *combo, QSpinBox *speed, int rpm) {
+        speed->setRange(0, FAN_RPM_MAX);
+        speed->setSingleStep(100);
+        speed->setSpecialValueText(tr("Off"));
+        speed->setSuffix(tr(" RPM"));
+        speed->setValue(rpm);
+        combo->addItem(tr("Custom"), QByteArray());
+        for (unsigned j = 0; const auto *model = ps_fan_profile_at(role, j); ++j) {
+            combo->addItem(tr("%1 (%2 mm)").arg(QString::fromLatin1(model->name)).arg(model->width_mm),
+                           QByteArray(model->id));
+            if (model->id == fan_models[role])
+                combo->setCurrentIndex(combo->count() - 1);
+        }
+        connect(combo, QOverload<int>::of(&QComboBox::activated), speed, [role, combo, speed](int) {
+            const auto *model = ps_fan_profile_find(role, combo->currentData().toByteArray().constData());
+            if (model)
+                speed->setValue(model->rpm);
+        });
+    };
+    setupFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu, fan_cpu_rpm);
+    setupFan(PS_FAN_PSU, ui->comboFanPsu, ui->spinFanPsu, fan_psu_rpm);
+    setupFan(PS_FAN_CASE, ui->comboFanCase, ui->spinFanCase, fan_case_rpm);
 #else
     ui->tabWidgetSound->removeTab(ui->tabWidgetSound->indexOf(ui->tabFans));
     ui->labelStorageCase->hide();
@@ -257,6 +282,9 @@ SettingsSound::changed()
     has_changed |= fan_cpu_rpm != ui->spinFanCpu->value();
     has_changed |= fan_psu_rpm != ui->spinFanPsu->value();
     has_changed |= fan_case_rpm != ui->spinFanCase->value();
+    has_changed |= fan_models[PS_FAN_CPU] != selectedFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu);
+    has_changed |= fan_models[PS_FAN_PSU] != selectedFan(PS_FAN_PSU, ui->comboFanPsu, ui->spinFanPsu);
+    has_changed |= fan_models[PS_FAN_CASE] != selectedFan(PS_FAN_CASE, ui->comboFanCase, ui->spinFanCase);
 #endif
     has_changed  |= (fm_driver                  != ui->comboBoxFM->currentData().toInt());
     has_changed  |= (cms_legacy                 != ui->comboBoxCMS->currentData().toInt());
@@ -509,6 +537,9 @@ SettingsSound::save(int soft)
     fan_cpu_rpm  = ui->spinFanCpu->value();
     fan_psu_rpm  = ui->spinFanPsu->value();
     fan_case_rpm = ui->spinFanCase->value();
+    fan_models[PS_FAN_CPU] = selectedFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu);
+    fan_models[PS_FAN_PSU] = selectedFan(PS_FAN_PSU, ui->comboFanPsu, ui->spinFanPsu);
+    fan_models[PS_FAN_CASE] = selectedFan(PS_FAN_CASE, ui->comboFanCase, ui->spinFanCase);
 #endif
     fm_driver  = ui->comboBoxFM->currentData().toInt();
     cms_legacy = ui->comboBoxCMS->currentData().toInt();

@@ -44,6 +44,36 @@ int main(void)
     CHECK(pcm[0] == 1);
     ps_fans_destroy(NULL);
 
+    CHECK(!ps_fan_profile_at(PS_FAN_COUNT, 0));
+    CHECK(!ps_fan_profile_find(PS_FAN_CPU, "rotron-su2c1"));
+    CHECK(!ps_fan_profile_find(PS_FAN_PSU, NULL));
+    for (unsigned role = 0; role < PS_FAN_COUNT; ++role) {
+        const ps_fan_profile *model;
+        CHECK(ps_fan_profile_at(role, 0));
+        for (unsigned j = 0; (model = ps_fan_profile_at(role, j)); ++j) {
+            CHECK(ps_fan_profile_find(role, model->id) == model);
+            CHECK(model->width_mm > 0 && model->rpm > 0 && model->rpm <= 8000);
+            const char *ids[PS_FAN_COUNT] = {0};
+            int speeds[PS_FAN_COUNT] = {0};
+            ids[role] = model->id;
+            /* Vary AC shaft speed to separate fixed line hum from
+             * commutation at four times shaft frequency. */
+            speeds[role] = model->line_hz ? 1350 : model->rpm;
+            ps_fans *p = ps_fans_create_models(RATE, "bench", speeds[0], speeds[1], speeds[2], ids);
+            CHECK(p);
+            ps_fans_render(p, NULL, NULL, 4*RATE);
+            memset(pcm, 0, sizeof(pcm));
+            memset(load, 0, sizeof(load));
+            ps_fans_render(p, pcm, load, N);
+            double shaft = speeds[role] / 60.;
+            double passage = shaft * (model->blades ? model->blades : 7);
+            CHECK(band(pcm, passage) > 5 * band(pcm, passage + 48));
+            if (model->line_hz)
+                CHECK(band(load, 120) > 5 * band(load, 4 * shaft));
+            ps_fans_destroy(p);
+        }
+    }
+
     const int rpm[] = { 4500, 2400, 1600 };
     const int blades[] = { 7, 7, 9 };
     for (int j = 0; j < 3; ++j) {

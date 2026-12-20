@@ -4,6 +4,7 @@
 #include <stdint.h>
 extern unsigned storage_case;
 extern int fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+extern const char *fan_models[3];
 enum { FAN_RPM_MAX = 8000 };
 const char *storage_case_name(unsigned index);
 void storage_case_load(const char *name);

@@ -47,6 +47,10 @@
 #include <stdlib.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#    include "storage/physical/physical_storage.h" /* before cpu.h defines cycles */
+#endif
 #include "cpu.h"
 #include "pentium_stepping.h"
 #include <86box/device.h>
@@ -93,9 +97,6 @@
 #include <86box/md.h>
 #include <86box/sound.h>
 #include "sound/snd_outputs.h"
-#ifdef PHYSICAL_STORAGE
-#    include <86box/storage_physics.h>
-#endif
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
 #include <86box/video.h>
@@ -1342,22 +1343,32 @@ load_playback(ini_section_t cat)
 }
 
 #ifdef PHYSICAL_STORAGE
-int fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+int         fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+const char *fan_models[PS_FAN_COUNT];
 
 static int
-load_fan_rpm(ini_section_t cat, const char *key)
+load_fan(ini_section_t cat, unsigned role, const char *model_key, const char *rpm_key)
 {
-    int rpm = ini_section_get_int(cat, key, 0);
-    return rpm > 0 && rpm <= FAN_RPM_MAX ? rpm : 0;
+    const char *id = ini_section_get_string(cat, model_key, NULL);
+    const ps_fan_profile *model = ps_fan_profile_find(role, id);
+    int rpm = ini_section_get_int(cat, rpm_key, model ? model->rpm : 0);
+    if (rpm < 0 || rpm > FAN_RPM_MAX)
+        rpm = 0;
+    fan_models[role] = rpm && model ? model->id : NULL;
+    return rpm;
 }
 
 static void
-save_fan_rpm(ini_section_t cat, const char *key, int rpm)
+save_fan(ini_section_t cat, unsigned role, const char *model_key, const char *rpm_key, int rpm)
 {
-    if (rpm)
-        ini_section_set_int(cat, key, rpm);
+    if (rpm && fan_models[role])
+        ini_section_set_string(cat, model_key, fan_models[role]);
     else
-        ini_section_delete_var(cat, key);
+        ini_section_delete_var(cat, model_key);
+    if (rpm)
+        ini_section_set_int(cat, rpm_key, rpm);
+    else
+        ini_section_delete_var(cat, rpm_key);
 }
 #endif
 
@@ -1476,9 +1487,9 @@ load_sound(void)
 
 #ifdef PHYSICAL_STORAGE
     storage_case_load(ini_section_get_string(cat, "storage_case", "bench"));
-    fan_cpu_rpm  = load_fan_rpm(cat, "fan_cpu_rpm");
-    fan_psu_rpm  = load_fan_rpm(cat, "fan_psu_rpm");
-    fan_case_rpm = load_fan_rpm(cat, "fan_case_rpm");
+    fan_cpu_rpm  = load_fan(cat, PS_FAN_CPU, "fan_cpu_model", "fan_cpu_rpm");
+    fan_psu_rpm  = load_fan(cat, PS_FAN_PSU, "fan_psu_model", "fan_psu_rpm");
+    fan_case_rpm = load_fan(cat, PS_FAN_CASE, "fan_case_model", "fan_case_rpm");
 #endif
     p = ini_section_get_string(cat, "fm_driver", "nuked");
     if (!strcmp(p, "ymfm")) {
@@ -4853,9 +4864,9 @@ save_sound(void)
         ini_section_set_string(cat, "storage_case", storage_case_name(storage_case));
     else
         ini_section_delete_var(cat, "storage_case");
-    save_fan_rpm(cat, "fan_cpu_rpm", fan_cpu_rpm);
-    save_fan_rpm(cat, "fan_psu_rpm", fan_psu_rpm);
-    save_fan_rpm(cat, "fan_case_rpm", fan_case_rpm);
+    save_fan(cat, PS_FAN_CPU, "fan_cpu_model", "fan_cpu_rpm", fan_cpu_rpm);
+    save_fan(cat, PS_FAN_PSU, "fan_psu_model", "fan_psu_rpm", fan_psu_rpm);
+    save_fan(cat, PS_FAN_CASE, "fan_case_model", "fan_case_rpm", fan_case_rpm);
 #endif
     if (fm_driver == FM_DRV_NUKED)
         ini_section_delete_var(cat, "fm_driver");

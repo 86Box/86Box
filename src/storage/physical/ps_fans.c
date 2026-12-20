@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Reduced-order brushless cooling fans. All state belongs to the audio
+ * Reduced-order cooling fans. All state belongs to the audio
  * worker. Rotor dynamics are slow compared to the pressure waveform.
  */
 #include "ps_internal.h"
@@ -7,6 +7,48 @@
 #include <string.h>
 
 enum { CONTROL_FRAMES = 32 };
+
+/* Frame dimensions, nominal speeds and known blade counts are from
+ * period hardware reviews and component specifications. See FANS.md. */
+static const ps_fan_profile cpu_fans[] = {
+    { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 },
+    { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 },
+    { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 },
+    { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }
+};
+static const ps_fan_profile psu_fans[] = {
+    { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT)", 1900, 80, 0, 60 },
+    { "eg365p-ve-min", "Enermax EG365P-VE (min)", 1500, 80, 0, 0 },
+    { "eg365p-ve-max", "Enermax EG365P-VE (max)", 3000, 80, 0, 0 }
+};
+static const ps_fan_profile case_fans[] = {
+    { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 },
+    { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }
+};
+
+const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index)
+{
+    static const struct {
+        const ps_fan_profile *items;
+        unsigned count;
+    } catalog[PS_FAN_COUNT] = {
+        { cpu_fans, sizeof(cpu_fans) / sizeof(*cpu_fans) },
+        { psu_fans, sizeof(psu_fans) / sizeof(*psu_fans) },
+        { case_fans, sizeof(case_fans) / sizeof(*case_fans) }
+    };
+    if (role >= PS_FAN_COUNT || index >= catalog[role].count)
+        return NULL;
+    return &catalog[role].items[index];
+}
+
+const ps_fan_profile *ps_fan_profile_find(unsigned role, const char *id)
+{
+    const ps_fan_profile *p;
+    for (unsigned j = 0; id && (p = ps_fan_profile_at(role, j)); ++j)
+        if (!strcmp(p->id, id))
+            return p;
+    return NULL;
+}
 
 typedef struct {
     unsigned blades;
@@ -22,20 +64,28 @@ static const fan_model models[] = {
 };
 
 typedef struct {
-    const fan_model *model;
+    fan_model model;
+    uint32_t line_phase, line_step;
     uint32_t phase, step, random;
     float rated_step, dt, speed, tip_speed, drag;
     float pressure, air, bass, air_k, bass_k, wake;
 } rotor;
 
 struct ps_fans {
-    rotor fan[3];
+    rotor fan[PS_FAN_COUNT];
     unsigned count, remaining;
     float leak, cover, cover_k;
     struct ps_room *room;
 };
 
 ps_fans *ps_fans_create(uint32_t rate, const char *name, int cpu_rpm, int psu_rpm, int case_rpm)
+{
+    return ps_fans_create_models(rate, name, cpu_rpm, psu_rpm, case_rpm, NULL);
+}
+
+ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
+                               int cpu_rpm, int psu_rpm, int case_rpm,
+                               const char *const ids[PS_FAN_COUNT])
 {
     const int rpm[] = { cpu_rpm, psu_rpm, case_rpm };
     if (rate < 22050 || rate > 192000 || (!cpu_rpm && !psu_rpm && !case_rpm))
@@ -49,17 +99,25 @@ ps_fans *ps_fans_create(uint32_t rate, const char *name, int cpu_rpm, int psu_rp
     ps_fans *f = calloc(1, sizeof(*f));
     if (!f)
         return NULL;
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
         if (rpm[i] <= 0 || rpm[i] > 8000)
             continue;
         rotor *r = &f->fan[f->count++];
-        r->model = &models[i];
+        r->model = models[i];
+        const ps_fan_profile *p = ids ? ps_fan_profile_find(i, ids[i]) : NULL;
+        if (p) {
+            /* Frame width approximates swept diameter. Retain the
+             * generic mount and startup coefficients for this role. */
+            r->model.diameter_m = .001f * p->width_mm;
+            r->model.blades = p->blades ? (unsigned)p->blades : 7;
+            r->line_step = (uint32_t)(4294967296.0 * 2 * p->line_hz / rate);
+        }
         r->phase = 0x592f371bu * i;
         r->random = 0xd192ed03u ^ (i * 0x9e3779b9u);
-        r->dt = CONTROL_FRAMES / (rate * r->model->inertia_s);
+        r->dt = CONTROL_FRAMES / (rate * r->model.inertia_s);
         r->rated_step = (float)(4294967296.0 * rpm[i] / (60.0 * rate));
-        r->tip_speed = (float)(.5 * PS_TAU * r->model->diameter_m * rpm[i] / 60.);
-        r->wake = (float)(PS_TAU * r->model->wake_hz / rate);
+        r->tip_speed = (float)(.5 * PS_TAU * r->model.diameter_m * rpm[i] / 60.);
+        r->wake = (float)(PS_TAU * r->model.wake_hz / rate);
         r->bass_k = (float)-expm1(-PS_TAU * 120 / rate);
     }
     if (!f->count) {
@@ -147,8 +205,11 @@ void ps_fans_render(ps_fans *f, float *mix, float *load, uint32_t frames)
             rotor *r = &f->fan[j];
             r->phase += r->step;
             const float shaft = wave(r->phase);
-            const float poles = wave(r->phase * 4u);
-            const float blade = wave(r->phase * r->model->blades);
+            /* AC magnetic force varies at twice the line frequency,
+             * independent of shaft slip. DC commutation follows speed. */
+            r->line_phase += r->line_step;
+            const float poles = wave(r->line_step ? r->line_phase : r->phase * 4u);
+            const float blade = wave(r->phase * r->model.blades);
             /* Blade wakes modulate both the broadband turbulence and
              * tonal radiation. Shaft imbalance and commutation ripple
              * transmit through the mounting screws to the case. */
@@ -156,8 +217,8 @@ void ps_fans_render(ps_fans *f, float *mix, float *load, uint32_t frames)
             r->bass += r->bass_k * (r->air - r->bass);
             const float wake = (r->air - r->bass) * (1.f + .19f * blade);
             const float tone = blade * (1.f + .12f * shaft);
-            air += r->pressure * (wake + r->model->tone * tone + .055f * poles);
-            reaction += r->pressure * r->model->mount * (shaft + .22f * poles);
+            air += r->pressure * (wake + r->model.tone * tone + .055f * poles);
+            reaction += r->pressure * r->model.mount * (shaft + .22f * poles);
         }
         f->cover += f->cover_k * (air - f->cover);
         float out = f->leak * air + .47f * (1.f - f->leak) * f->cover;

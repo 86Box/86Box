@@ -451,7 +451,7 @@
        <item row="0" column="0" colspan="2">
         <widget class="QLabel" name="labelFanHelp">
          <property name="text">
-          <string>Set the running speed of each simulated fan. Enter 0 to switch it off. For a typical setup, try 4500 RPM for the CPU, 2400 for the power supply and 1600 for the case.</string>
+          <string>Choose a fan to load its rated speed, then adjust the RPM if needed. Custom uses a generic fan. Set the speed to 0 to switch a fan off.</string>
          </property>
          <property name="wordWrap">
           <bool>true</bool>
@@ -464,12 +464,19 @@
           <string>CPU fan</string>
          </property>
          <property name="buddy">
-          <cstring>spinFanCpu</cstring>
+          <cstring>comboFanCpu</cstring>
          </property>
         </widget>
        </item>
        <item row="1" column="1">
-        <widget class="QSpinBox" name="spinFanCpu"/>
+        <layout class="QHBoxLayout" name="layoutFanCpu" stretch="1,0">
+         <item>
+          <widget class="QComboBox" name="comboFanCpu"/>
+         </item>
+         <item>
+          <widget class="QSpinBox" name="spinFanCpu"/>
+         </item>
+        </layout>
        </item>
        <item row="2" column="0">
         <widget class="QLabel" name="labelFanPsu">
@@ -477,12 +484,19 @@
           <string>Power supply fan</string>
          </property>
          <property name="buddy">
-          <cstring>spinFanPsu</cstring>
+          <cstring>comboFanPsu</cstring>
          </property>
         </widget>
        </item>
        <item row="2" column="1">
-        <widget class="QSpinBox" name="spinFanPsu"/>
+        <layout class="QHBoxLayout" name="layoutFanPsu" stretch="1,0">
+         <item>
+          <widget class="QComboBox" name="comboFanPsu"/>
+         </item>
+         <item>
+          <widget class="QSpinBox" name="spinFanPsu"/>
+         </item>
+        </layout>
        </item>
        <item row="3" column="0">
         <widget class="QLabel" name="labelFanCase">
@@ -490,12 +504,19 @@
           <string>Case fan</string>
          </property>
          <property name="buddy">
-          <cstring>spinFanCase</cstring>
+          <cstring>comboFanCase</cstring>
          </property>
         </widget>
        </item>
        <item row="3" column="1">
-        <widget class="QSpinBox" name="spinFanCase"/>
+        <layout class="QHBoxLayout" name="layoutFanCase" stretch="1,0">
+         <item>
+          <widget class="QComboBox" name="comboFanCase"/>
+         </item>
+         <item>
+          <widget class="QSpinBox" name="spinFanCase"/>
+         </item>
+        </layout>
        </item>
       </layout>
      </widget>

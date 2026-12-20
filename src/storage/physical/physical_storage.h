@@ -175,6 +175,20 @@ PS_API void ps_render(ps_drive *drive, float *mono, uint32_t frames);
  * to omit that rotor. All disabled returns NULL. Both outputs are
  * additive, mono and optional. Submit the load before ps_surface_add. */
 typedef struct ps_fans ps_fans;
+enum ps_fan_role { PS_FAN_CPU, PS_FAN_PSU, PS_FAN_CASE, PS_FAN_COUNT };
+/* Static catalog in the DLL. Width is the frame size. Zero blades
+ * means the count is unverified. Only AC motors set line_hz. */
+typedef struct ps_fan_profile {
+    const char *id, *name;
+    int rpm, width_mm, blades, line_hz;
+} ps_fan_profile;
+PS_API const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index);
+PS_API const ps_fan_profile *ps_fan_profile_find(unsigned role, const char *id);
+/* Optional IDs in role order select geometry. RPM stays explicit,
+ * allowing the same fan to be operated below nominal speed. */
+PS_API ps_fans *ps_fans_create_models(uint32_t rate, const char *case_name,
+                                      int cpu_rpm, int psu_rpm, int case_rpm,
+                                      const char *const ids[PS_FAN_COUNT]);
 PS_API ps_fans *ps_fans_create(uint32_t rate, const char *case_name,
                                int cpu_rpm, int psu_rpm, int case_rpm);
 PS_API void ps_fans_destroy(ps_fans *fans);

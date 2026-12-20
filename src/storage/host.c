@@ -269,7 +269,7 @@ void storage_physics_start(const int *clock)
     if (timeline) {
         desk=ps_surface_create(RATE,active_case);
         if (fan_cpu_rpm || fan_psu_rpm || fan_case_rpm)
-            fans=ps_fans_create(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm);
+            fans=ps_fans_create_models(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
     }
     if (trace) always_log("Storage case %s\n",active_case);
     start_worker();
