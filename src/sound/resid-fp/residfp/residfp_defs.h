@@ -100,7 +100,7 @@ namespace reSIDfp
     enum class AnalogMode { Classic, SpiceLite };
 
     /** Output network downstream of the SID audio pin in SpiceLite. */
-    enum class OutputBoard { Auto, C64, C64C, Direct };
+    enum class OutputBoard { Auto, C64, C64C, Direct, SSI2001 };
 
     /** SpiceLite filter FET calibration for a measured specimen or reference curve. */
     enum class FilterProfile

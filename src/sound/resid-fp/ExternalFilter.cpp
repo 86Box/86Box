@@ -79,6 +79,32 @@ void ExternalFilter::recalcParams()
 
     const auto board = outputBoard == OutputBoard::Auto ?
         (chipModel == MOS6581 ? OutputBoard::C64 : OutputBoard::C64C) : outputBoard;
+    if (board == OutputBoard::SSI2001)
+    {
+        // Renovation SSI-2001, SID population (B. Freisen, 2020):
+        // https://github.com/roybaer/renovation_ssi_2001/tree/master/renovation_ssi_2001
+        // Input is the voltage at pin 27, already biased by R12 (1k).
+        // R11 feeds Q2, a PN2222A emitter follower with R13 to ground.
+        // Linearize about the nominal operating point. Beta and Vbe are
+        // estimates, as is half-supply bias for the optional 9V SID.
+        constexpr double base = 10e3, emitter = 1e3, coupling = 10e-6;
+        constexpr double beta = 100.0, vbe = 0.65, thermal = 0.02585;
+        const double bias = chipModel == MOS6581 ? 6.0 : 4.5;
+        const double reflected = base / (beta + 1.0);
+        const double current = (bias - vbe) / (emitter + reflected);
+        const double series = reflected + thermal / current;
+        const double gain = emitter / (emitter + series);
+        const double rout = series * gain; // series in parallel with R13
+
+        // C7 is unpopulated. Only C6 between the follower and RCA load
+        // stores charge. Reuse the DC state and its startup bias priming.
+        lowAlpha = 1.0;
+        cascade = 0.0;
+        dcAlpha = -std::expm1(-dt / getRC(rout + m_ext_res, coupling));
+        outputGain = gain * m_ext_res / (rout + m_ext_res);
+        return;
+    }
+
     const bool direct = board == OutputBoard::Direct;
     // The C64C bootstrap increases the buffer input impedance. These are
     // small-signal equivalent impedances around its normal bias.
