@@ -34,6 +34,11 @@ sound_source_add_stream(uint8_t, void (*get_buffer)(int32_t *, uint16_t, void *)
 }
 
 void
+pclog(const char *, ...)
+{
+}
+
+void
 sound_source_remove(void *source)
 {
     EXPECT_EQ(source, sound_callback_priv);
