@@ -53,6 +53,7 @@ class ObservedSubset:
         self.return_pc = None
         self.inactive_sources = inactive_sources
         self.masked_command = False
+        self.masked_read = False
 
     def fail(self, word, reason):
         raise Unsupported(f'PC={self.pc:03x}, instruction={word:08x}: {reason}')
@@ -277,7 +278,7 @@ class ObservedSubset:
             elif jdst == 6 and kdst == 3 and j == 0 and k == 0:
                 self.fifo.clear()
             elif jdst == 5 and kdst == 3 and (k == 0) and (j in (0x20, 0x30)):
-                if self.masked_command:
+                if self.masked_command or (j == 0x30 and self.masked_read and self.irq_mask & 0x80):
                     self.fail(word, 'pending-event unmasking is not modeled')
                 self.irq_enabled = j == 0x30
             else:
@@ -429,10 +430,13 @@ class ObservedSubset:
                 self.fail(word, 'pending-event mask updates are not modeled')
             mask = word & 255
             value = word >> 8 & 255
-            self.irq_mask = self.irq_mask & ~mask | value & mask
+            updated = self.irq_mask & ~mask | value & mask
+            if self.masked_read and self.irq_enabled and updated & 0x80:
+                self.fail(word, 'pending-read unmasking is not modeled')
+            self.irq_mask = updated
             self.irq_mask_known |= mask
         elif word == 0x68830000:
-            if self.masked_command:
+            if self.masked_command or (self.masked_read and self.irq_mask & 0x80):
                 self.fail(word, 'pending-event unmasking is not modeled')
             self.irq_enabled = True
         elif word == 0xa8080000:
@@ -472,7 +476,7 @@ class ObservedSubset:
         for count in range(limit):
             if self.irq_enabled and self.irq_mask_known != 255:
                 raise Unsupported('uninitialized interrupt-enable fields')
-            if self.irq_enabled and self.irq_mask & ~(0x40 | self.inactive_sources):
+            if self.irq_enabled and self.irq_mask & ~(0xc0 | self.inactive_sources):
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
             if self.irq_enabled and self.mul_control & self.mul_control_known & 0x24:
                 raise Unsupported('extended interrupt control fields are outside measured subset')
@@ -508,6 +512,25 @@ class ObservedSubset:
         else:
             self.masked_command = True
 
+    def host_read(self):
+        """Return the old output, then service its measured vector-5 event.
+
+        Only a read of the host output register 80h has this effect. Timing,
+        nested reads and pending-read unmasking remain outside the subset.
+        """
+        if self.return_pc is not None:
+            raise Unsupported('nested host read')
+        if self.output is None:
+            raise Unsupported('uninitialized output latch')
+        value = self.output
+        if self.irq_enabled and self.irq_mask & 0x80:
+            self.return_pc = self.pc
+            self.pc = 5
+            self.run()
+        else:
+            self.masked_read = True
+        return value
+
 def check_equal(actual, expected, context):
     if actual != expected:
         raise AssertionError((context, actual, expected))
@@ -524,7 +547,7 @@ def compare_cases(programs, measured, inactive_sources=0):
             cpu.run()
             if cpu.output is None:
                 raise Unsupported('uninitialized output latch')
-            check_equal(reference['reads'], [cpu.output] * 4, program['name'])
+            check_equal(reference['reads'], [cpu.host_read() for _ in reference['reads']], program['name'])
             for row in reference.get('inputs', []):
                 check_equal(row['before_run'], cpu.output, (program['name'], row))
                 cpu = ObservedSubset(bytes(program['packet']), row['data'], row['command'], inactive_sources)
@@ -532,15 +555,15 @@ def compare_cases(programs, measured, inactive_sources=0):
                 check_equal(row['after_run'], cpu.output, (program['name'], row))
             for row in reference.get('commands', []):
                 cpu.host_exchange(row['data'], row['command'])
-                check_equal(row['reply'], cpu.output, (program['name'], row))
+                check_equal(row['reply'], cpu.host_read(), (program['name'], row))
             for row in reference.get('events', []):
                 cpu.data = row['data']
                 cpu.run()
-                check_equal(row['after_data_write'], cpu.output, (program['name'], row))
+                check_equal(row['after_data_write'], cpu.host_read(), (program['name'], row))
                 cpu.host_exchange(row['data'], row['same_command'])
-                check_equal(row['after_command_write'], cpu.output, (program['name'], row))
+                check_equal(row['after_command_write'], cpu.host_read(), (program['name'], row))
                 cpu.run()
-                check_equal(row['reread'], cpu.output, (program['name'], row))
+                check_equal(row['reread'], cpu.host_read(), (program['name'], row))
             result.append({'name': program['name'], 'status': 'matched'})
         except Unsupported as error:
             result.append({'name': program['name'], 'status': 'unsupported', 'reason': str(error)})

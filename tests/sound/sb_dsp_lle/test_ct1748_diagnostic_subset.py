@@ -26,6 +26,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
         cls.case = next(group for group in fixture['groups'] if group['name'] == 'multiply')['cases'][0]
         irq = json.loads((FIXTURES / 'ct3990-csp-interrupt-reference.json').read_text())
         cls.irq_groups = {group['name']: group['cases'] for group in irq['groups']}
+        output = json.loads((FIXTURES / 'ct3990-csp-output-interrupt-reference.json').read_text())
+        cls.output_cases = output['groups'][0]['cases']
 
     def words(self):
         return [int(word, 16) for word in self.case['words']]
@@ -36,7 +38,7 @@ class DiagnosticSubsetTests(unittest.TestCase):
 
     def test_native_captures(self):
         for name in ('ct3990-csp-isa-reference.json', 'ct3990-csp-multiplier-reference.json',
-                     'ct3990-csp-interrupt-reference.json'):
+                     'ct3990-csp-interrupt-reference.json', 'ct3990-csp-output-interrupt-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -57,7 +59,7 @@ class DiagnosticSubsetTests(unittest.TestCase):
     def test_short_product_pipeline_rejected(self):
         words = self.words()
         position = words.index(0x74a90000)
-        words[position - 1] = 0x742b0000  # OPIM updates N immediately before the read.
+        words[position - 1] = 0x742b0000  # OPIM updates M/N immediately before the read.
         self.rejects(words, 'pipeline separation')
 
     def test_unmeasured_multiplier_control_rejected(self):
@@ -98,6 +100,27 @@ class DiagnosticSubsetTests(unittest.TestCase):
             self.assertEqual(case['observed']['reads'], [cpu.output] * 4)
             values[instruction] = cpu.output
         self.assertEqual(values, {0x68830000: 0x49, 0xeb630000: 0x69})
+
+    def test_host_read_returns_old_output_before_irq(self):
+        case = self.output_cases[0]
+        cpu = subset.ObservedSubset(packet([int(word, 16) for word in case['words']]))
+        cpu.run()
+        self.assertEqual(cpu.host_read(), case['observed']['reads'][0])
+        self.assertEqual(cpu.output, case['observed']['reads'][1])
+        self.assertEqual(cpu.host_read(), case['observed']['reads'][1])
+
+    def test_masked_read_unmasking_rejected(self):
+        cpu = subset.ObservedSubset(packet([0x742b0001, 0x62808088, 0x688e80ff, 0x68830000]))
+        for _ in range(3):
+            self.assertTrue(cpu.step())
+        self.assertEqual(cpu.host_read(), 1)
+        with self.assertRaisesRegex(subset.Unsupported, 'pending-event unmasking'):
+            cpu.step()
+
+    def test_other_peripheral_sources_still_rejected(self):
+        words = [int(word, 16) for word in self.output_cases[0]['words']]
+        words[words.index(0x688e80ff)] = 0x688e10ff
+        self.rejects(words, 'peripheral/external interrupt')
 
     def test_lsrb_zero_uses_nonzero_intermediate(self):
         for value in (0, 1):

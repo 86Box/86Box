@@ -9,7 +9,8 @@ The [initial reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp
 contains 256 diagnostic programs. The subsequent
 [multiplier/control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json)
 adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
-adds 223, for a total of 909 programs and their physical output bytes. These are
+adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
+adds six, for a total of 915 programs and their physical output bytes. These are
 sampled observations, not complete instruction-set coverage. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -99,7 +100,7 @@ interrupt behavior or multiple pending writes during service.
 Run the optional standard-library-only tool separately from the emulator:
 
 ```sh
-python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json
+python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json
 python tests/sound/sb_dsp_lle/test_ct1748_diagnostic_subset.py
 ```
 
@@ -282,3 +283,44 @@ L=0 and L=1 both have visible output zero, but their CCR high bytes are
 16-bit result. Correcting this also reproduces successive legacy-status
 reads inside the mailbox ISR without inventing CCR save/restore behavior.
 Full accumulator and T fractional feedback remain outside the subset.
+
+## Host-output read interrupt and initializer readback
+
+With enable bit 7 (80h), reading host output register 80h triggers vector 5.
+The host receives the old latch value; the interrupt can publish the next
+value afterward. A handler counter publishes 0, 1, 2, 3 on successive reads.
+Two 50 ms waits do not advance that counter, nor do isolated data/command
+writes. Registers 81h/82h return the measured version byte 10h in this running
+mode and do not produce the same output-read event. This does not replace
+the separate stopped RAM-mode alias observations.
+
+The event also occurs on repeated reads when vector 5 does not publish new
+output: a separate vector-4 command handler reveals its counter afterward.
+Source 40h remains the command-write event, independent of the read event.
+Six new programs varied the initial counter, increment, global enable and
+which handler publishes; all 48 initial-read/command-reply bytes matched
+predictions saved before their native execution. Timing, simultaneous events,
+nesting and pending-read unmasking remain unsupported. The evaluator now
+models settled host output reads explicitly instead of sampling a constant
+latch four times.
+
+Single-source probes with 10h and 20h entered vectors 2 and 3. Their timing,
+cause and acknowledgement are not established; the evaluator still rejects
+these enabled sources by default. Writing FFFFh through 63900000h before
+enable did not distinguish the single-source results. That word remains
+unsupported, not a NOP.
+
+The unchanged original IMA initializer returned AAh, 55h, 55h, 55h on the
+physical card. Subsequent synthetic read-only programs recovered all 40 X-RAM
+and 91 Y-RAM words initialized by that packet; all 262 bytes matched a projection
+saved before the hardware run. The original packet, checksum and program ID
+were retained byte for byte. The read-only programs did not rewrite the data
+RAM they inspected. This also directly measures the initialized data surviving
+replacement of code RAM in this sequence.
+
+That comparison explicitly used an untimed projection with no events from
+sources 10h/20h. It validates these initialized words and the sampled mailbox
+handshake, not complete peripheral IRQ behavior, codec execution or audio.
+Default inspection of the original packet still stops at PC 100h because
+those sources remain enabled and unmodeled. No original firmware is included
+in these synthetic fixtures or modified to bypass that stop.
