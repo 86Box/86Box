@@ -225,7 +225,11 @@ static rdv_result submit(void *user, const rdv_graphics_packet *p, uint64_t *tok
     }
     return rc;
 }
-static rdv_result poll(void *user, uint64_t token, bool *complete) {
+/* Not "poll": with link-time optimization (the Optimized build type), Apple's
+   linker bound the network backends' calls to poll(2) to this static
+   function of the same name, so net_null and net_slirp threads never slept
+   or saw their events, spinning, hanging on close and crashing. */
+static rdv_result software_poll(void *user, uint64_t token, bool *complete) {
     rdv_software_graphics *e = user;
     if (!e || !complete || !token || token > e->next_token)
         return RDV_ERR_CONFIG;
@@ -613,7 +617,7 @@ unsigned rdv_software_graphics_consume_draw_wait(rdv_software_graphics *e, unsig
         return 0u;
     const rdv_risc *r = e->risc;
     if (r->chip != RDV_CHIP_V1000 || r->graphics.user != e || r->graphics.tick != tick ||
-        r->graphics.poll != poll || r->graphics_fill.valid || r->graphics_tri.valid ||
+        r->graphics.poll != software_poll || r->graphics_fill.valid || r->graphics_tri.valid ||
         !r->graphics_draw.valid || r->graphics_draw.token != e->active_token ||
         e->active_token <= e->completed_token || e->active_token > e->next_token)
         return 0u;
@@ -983,6 +987,6 @@ rdv_result rdv_software_graphics_fast_fill(rdv_software_graphics *e, const rdv_g
 }
 
 rdv_graphics_interface rdv_software_graphics_interface(rdv_software_graphics *e) {
-    rdv_graphics_interface result = {e, submit, poll, tick};
+    rdv_graphics_interface result = {e, submit, software_poll, tick};
     return result;
 }
