@@ -70,9 +70,33 @@ int main(void)
             CHECK(band(pcm, passage) > 5 * band(pcm, passage + 48));
             if (model->line_hz)
                 CHECK(band(load, 120) > 5 * band(load, 4 * shaft));
+            else if (!strcmp(model->id, "sunon-kde1203pfb3-8"))
+                CHECK(band(load, 8 * shaft) > 5 * band(load, 4 * shaft));
+            else if (!strcmp(model->id, "sunon-kde1205phb2"))
+                CHECK(band(load, 4 * shaft) > 5 * band(load, 8 * shaft));
             ps_fans_destroy(p);
         }
     }
+
+    /* The two 50 mm P-22A rotors use the same primary model as a
+     * single 50 mm fan. Isolate the independent secondary contribution. */
+    const char *slot[] = { "p-22a", NULL, NULL };
+    const char *socket[] = { "fanp1003ld", NULL, NULL };
+    ps_fans *pair = ps_fans_create_models(RATE, "bench", 4500, 0, 0, slot);
+    ps_fans *single = ps_fans_create_models(RATE, "bench", 4500, 0, 0, socket);
+    CHECK(pair && single);
+    ps_fans_render(pair, NULL, NULL, 3*RATE);
+    ps_fans_render(single, NULL, NULL, 3*RATE);
+    memset(pcm, 0, sizeof(pcm));
+    ps_fans_render(pair, pcm, NULL, N);
+    ps_fans_render(single, other, NULL, N);
+    for (int i = 0; i < N; ++i)
+        pcm[i] -= other[i];
+    CHECK(band(pcm, 525) > 5 * band(pcm, 575));
+    CHECK(memcmp(pcm, other, sizeof(pcm)) != 0);
+    ps_fans_destroy(pair);
+    ps_fans_destroy(single);
+    memset(other, 0, sizeof(other));
 
     const int rpm[] = { 4500, 2400, 1600 };
     const int blades[] = { 7, 7, 9 };
@@ -128,6 +152,18 @@ int main(void)
             CHECK(fabsf(pcm[i]) < 1.f);
         ps_fans_destroy(f);
     }
+
+    /* Fully populated paired CPU and PSU with one case fan. */
+    const char *all[] = { "p-22a", "eg365p-ve-max", "panaflo-fba12g12l1a" };
+    ps_fans *five = ps_fans_create_models(RATE, "desktop", 4500, 3000, 1700, all);
+    CHECK(five);
+    ps_fans_render(five, NULL, NULL, 4 * RATE);
+    memset(pcm, 0, sizeof(pcm));
+    ps_fans_render(five, pcm, NULL, N);
+    CHECK(energy(pcm, N) > 0);
+    for (int i = 0; i < N; ++i)
+        CHECK(fabsf(pcm[i]) < 1.f);
+    ps_fans_destroy(five);
 
     /* Report throughput without a machine-dependent pass threshold. */
     ps_fans *f = ps_fans_create(RATE, "desktop", 4500, 2400, 1600);

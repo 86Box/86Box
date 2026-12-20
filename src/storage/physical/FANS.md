@@ -1,32 +1,114 @@
 # ImmersiveDynamics cooling fans
 
-In **Sound → Cooling fans**, enter the target speed of each fan in RPM.
-Zero turns a fan off. All three default to off. The controls are available
-with `PHYSICAL_STORAGE` enabled and apply on the next machine reset.
-Select the enclosure in **Sound → General → Case acoustics**.
+In **Sound → Cooling fans**, select a model to load its published speed.
+Change the RPM to override that speed, or choose **Custom** for a generic
+fan. Zero switches a fan off. All three default to off. These controls
+require `PHYSICAL_STORAGE` and apply on machine reset. The enclosure is
+under **Sound → General → Case acoustics**.
 
-Example VM configuration for three fans
+## Published specifications
+
+Speeds are nominal at the listed voltage or the documented controller
+setting. Real installations may run slower. The 1992 seller supplied
+assembly dimensions only. Other widths refer to the fan frame. The
+listed replacement coolers identify platform compatibility, without
+implying that every OEM used those parts.
+
+### CPU coolers
+
+| Model ID | Application | Width (mm) | Supply | RPM | Source |
+| --- | --- | ---: | --- | ---: | --- |
+| `486-clip-1992` | 486SX/DX clip-on | 40 | 12 V DC | 5000 | [1992 seller listing][486] |
+| `386-486-tape-1992` | 386/486 adhesive | 48 | 12 V DC | 5500 | [1992 seller listing][486] |
+| `fanp1003ld` | Socket 7/370 | 50 | 12 V DC | 4500 | [StarTech FANP1003LD](https://www.startech.com/en-eu/products/fanp1003ld) |
+| `p-22a` | Pentium II Slot 1 SECC or Athlon Slot A | 2 × 50 | 12 V DC | 4500 each | [Premier Computer P-22A](https://www.premiercomputer.de/productpc_info.php?idArticleNumber=752722&p=cpucooler) |
+| `fanp2secc` | Pentium II/III Slot 1 SECC2 | 50 | 12 V DC | 3500 | [StarTech FANP2SECC](https://media.startech.com/cms/pdfs/fanp2secc_datasheet.pdf) |
+| `fan370` | Socket 7/370 | 58 | 12 V DC | 5500 | [StarTech FAN370](https://media.startech.com/cms/pdfs/fan370_datasheet.pdf) |
+| `molex-371660003` | Molex 371660003 | 50 | 12 V DC | ~4800 | [FrostyTech specifications](https://www.frostytech.com/articles/755/index.html) and [seven blades](https://www.frostytech.com/articles/755/2.html) |
+| `delta-afb0612eh` | Thermalright SK-6 | 60 | 12 V DC | 6800 | [FrostyTech review](https://www.frostytech.com/articles/727/index.html) and [Delta AFB series](https://static.chipdip.ru/lib/491/DOC055491659.pdf) |
+| `vantec-gsn-7015` | Socket 478, YS Tech fan | 70 | 12 V DC | 5400 | [FrostyTech review sample](https://www.frostytech.com/articles/932/index.html) and [eleven blades](https://www.frostytech.com/articles/932/2.html) |
+
+[486]: https://groups.google.com/g/biz.comp.hardware/c/O-UYID6cPyc
+
+### Small DC fans by size
+
+The [September 2000 Sunon brushless fan catalog][sunon] supplies these
+individual parts, dimensions, voltages, speeds and motor pole counts.
+Use these as component choices for a custom CPU cooler. Their inclusion
+does not establish which processors shipped with them. Dimensions are
+square frame width × thickness.
+
+| Model ID | Size (mm) | DC supply | RPM | Poles |
+| --- | ---: | ---: | ---: | ---: |
+| `sunon-kd0502pfb3-8` | 25 × 10 | 5 V | 7000 | 8 |
+| `sunon-kde1203pfb3-8` | 30 × 10 | 12 V | 6500 | 8 |
+| `sunon-kde1235pfb2-8` | 35 × 10 | 12 V | 6000 | 8 |
+| `sunon-kde1204pfb2-8` | 40 × 10 | 12 V | 6100 | 8 |
+| `sunon-kde1245pfb2-8` | 45 × 10 | 12 V | 5500 | 8 |
+| `sunon-kde1205phb2` | 52 × 15 | 12 V | 5300 | 4 |
+| `sunon-kde1255pfb2-8` | 55 × 10 | 12 V | 5000 | 8 |
+
+[sunon]: https://www.suntekpc.com/image/fan-xxx-sunon-catalogue-dc-brushless-fan-kde-series-2000.pdf
+
+### Power supplies
+
+| Model ID | Installation | Width (mm) | Supply | RPM | Source |
+| --- | --- | ---: | --- | ---: | --- |
+| `rotron-su2c1` | US IBM PC/XT | 80 | 115 V AC, 60 Hz | 1900 | [5150/5160 fan identification](https://www.mattmillman.com/info/converting-an-ibm-5150-model-a-black-115v-power-supply-to-230v/) and [Rotron Sprite SU2C1 rating](https://datasheet.octopart.com/028270/SU2C1-Comair-Rotron-datasheet-75968.pdf) |
+| `adda-ad0812mx-a70gl` | Q-Technology QT-02300 | 80 | 12 V DC | 2400 | [ADDA rating](https://datasheet.octopart.com/AD0812MX-A70GL-ADDA-datasheet-12556289.pdf). The [2002 review](https://silentpcreview.com/q-technology-qt-02300-power-supply/) lists 2440 RPM and reports operation below 6 V in the PSU. |
+| `nmb-3110gl-b4w-b30` | Zalman ZM400B | 80 | 12 V DC | 2800 | [Silent PC Review](https://silentpcreview.com/zalman-zm400b-psu/) cites the catalog speed for a related current variant. [NMB frame code](https://www.100y.com.tw/pdf_file/16-NMB-3110GL.pdf) |
+| `eg365p-ve-min`, `eg365p-ve-max` | Enermax EG365P-VE | 80 + 92 | DC, voltage unspecified | 1500, 3000 | [Tom’s Hardware manual controller endpoints](https://www.tomshardware.com/reviews/select-case%2C468-6.html) |
+| `yate-loon-d12sm-12` | Nexus NX3500 | 120 | 12 V DC | 1650 | [Silent PC Review, 2003](https://silentpcreview.com/nexus-nx3500-120mm-psu/) |
+
+### Case fans
+
+| Model ID | Width (mm) | Supply | RPM | Source |
+| --- | ---: | --- | ---: | --- |
+| `sunon-kde1206ptb2-v` | 60 | 12 V DC | 4000 | [Sunon KDE1206PTB2 V][sunon] |
+| `panaflo-fba08a12l1a`, `panaflo-fba08a12h1a` | 80 | 12 V DC | 1900, 2950 | [Panasonic FBA08A](https://datasheet.octopart.com/FBA08A12H1A-Panasonic-datasheet-8779.pdf) |
+| `panaflo-fba09a12l` | 92 | 12 V DC | 2100 | [Panasonic FBA09A](https://datasheet.octopart.com/FBA09A24H1A-Panasonic-datasheet-40461.pdf) |
+| `panaflo-fba12g12l1a` | 120 | 12 V DC | 1700 | [DigiKey FBA12G12L1A](https://www.digikey.com/es/products/detail/nmb-technologies-corporation/FBA12G12L1A/102236) |
+
+## VM configuration
+
+The model key alone selects its nominal RPM. A saved RPM overrides it.
+RPM-only configurations keep the generic fan, as do unknown IDs with a
+valid speed. Speeds outside 0–8000 RPM disable the corresponding rotor.
+The following example runs the Panaflo at 1600 RPM.
 
 ```ini
 [Sound]
-fan_cpu_rpm = 4500
-fan_psu_rpm = 2400
+fan_cpu_model = molex-371660003
+fan_psu_model = eg365p-ve-min
+fan_case_model = panaflo-fba08a12l1a
 fan_case_rpm = 1600
 ```
 
-Speeds outside 0–8000 RPM disable the corresponding rotor. The model
-simulates sound and chassis vibration. Speeds are independent of guest
-sensors, firmware and host CPU load.
+## Model and assumptions
 
-## Model
+Frame width approximates swept diameter. Apart from the documented
+Molex and Vantec counts, presets use a seven-blade estimate. Custom CPU,
+PSU and case fans use 50, 80 and 92 mm with 7, 7 and 9 blades respectively.
+Motor inertia, acoustic levels, mounting and turbulence parameters are
+estimates. Startup time scales with frame width relative to the generic
+fan in each location. Voltage identifies the rated operating point.
+RPM overrides are direct speed targets. The emulator does not simulate
+the power rails, fan controller electronics or guest temperatures.
 
-The CPU, power supply and chassis use representative 50, 80 and 92 mm
-rotors with 7, 7 and 9 blades respectively. These are estimates. Each
-shaft accelerates from rest under motor torque, back EMF and quadratic
-air drag. Small drag changes produce independent speed drift. Blade
-passage follows shaft phase at `blades × RPM / 60` Hz. Tip speed sets
-the pressure scale. Filtered turbulence, motor ripple and rotor
-imbalance add broadband noise, harmonics and mounting forces.
+DC torque falls with back EMF. The commutation tone follows shaft
+speed at the estimated rate of one switching event per motor pole.
+Sunon specifies eight poles on the listed -8 models and four on the
+other two models. Four is the fallback for undocumented DC motors.
+The Sprite's [two-pole shaded-pole induction motor](https://docs.rs-online.com/6fb9/0900766b8001c37a.pdf)
+uses a linear approximation to torque versus slip at its rated speed
+and a 120 Hz magnetic force component at twice line frequency.
+
+All rotors accelerate against quadratic air drag. The two P-22A rotors
+and the two Enermax rotors each share their assembly's speed control
+but have independent phases, drag fluctuations and noise. Blade passage
+follows shaft phase at `blades × RPM / 60` Hz. Tip speed sets the pressure
+scale. Filtered turbulence and rotor imbalance add broadband noise
+and mounting forces.
 
 The existing mechanical audio worker advances motor speed every 32
 samples and synthesizes pressure at the mixer rate. The render loop
@@ -45,7 +127,7 @@ cmake --build build-fans --target ps_fans_test
 ctest --test-dir build-fans -R cooling_fans -V
 ```
 
-The test checks startup, rotor and blade frequencies, mixing across
+The test checks startup, rotor, motor and blade frequencies, dual fans, mixing across
 unequal block sizes, and every case preset. It reports the time to
 render 60 seconds of three fans on the dry desktop at 48 kHz. The
 timing excludes the rest of the emulator.

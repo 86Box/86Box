@@ -10,26 +10,53 @@ enum { CONTROL_FRAMES = 32 };
 
 /* Frame dimensions, nominal speeds and known blade counts are from
  * period hardware reviews and component specifications. See FANS.md. */
-static const ps_fan_profile cpu_fans[] = {
-    { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 },
-    { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 },
-    { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 },
-    { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }
+typedef struct {
+    ps_fan_profile profile;
+    unsigned poles;
+    int second_mm;
+} fan_entry;
+
+/* Electrical poles describe DC commutation, independent of blade count.
+ * Sunon specifies eight poles on -8 parts. Use four as a DC fallback.
+ * A second rotor shares the RPM control but has its own motor state. */
+static const fan_entry cpu_fans[] = {
+    { { "sunon-kd0502pfb3-8", "Sunon KD0502PFB3-8 (5 V)", 7000, 25, 0, 0 }, 8, 0 },
+    { { "sunon-kde1203pfb3-8", "Sunon KDE1203PFB3-8", 6500, 30, 0, 0 }, 8, 0 },
+    { { "sunon-kde1235pfb2-8", "Sunon KDE1235PFB2-8", 6000, 35, 0, 0 }, 8, 0 },
+    { { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 }, 4, 0 },
+    { { "sunon-kde1204pfb2-8", "Sunon KDE1204PFB2-8", 6100, 40, 0, 0 }, 8, 0 },
+    { { "sunon-kde1245pfb2-8", "Sunon KDE1245PFB2-8", 5500, 45, 0, 0 }, 8, 0 },
+    { { "386-486-tape-1992", "386/486 adhesive (1992)", 5500, 48, 0, 0 }, 4, 0 },
+    { { "fanp1003ld", "StarTech FANP1003LD Socket 7/370", 4500, 50, 0, 0 }, 4, 0 },
+    { { "p-22a", "Pentium II Slot 1 P-22A twin", 4500, 50, 0, 0 }, 4, 50 },
+    { { "fanp2secc", "Pentium II/III Slot 1 FANP2SECC", 3500, 50, 0, 0 }, 4, 0 },
+    { { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 }, 4, 0 },
+    { { "sunon-kde1205phb2", "Sunon KDE1205PHB2", 5300, 52, 0, 0 }, 4, 0 },
+    { { "sunon-kde1255pfb2-8", "Sunon KDE1255PFB2-8", 5000, 55, 0, 0 }, 8, 0 },
+    { { "fan370", "StarTech FAN370 Socket 7/370", 5500, 58, 0, 0 }, 4, 0 },
+    { { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 }, 4, 0 },
+    { { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }, 4, 0 }
 };
-static const ps_fan_profile psu_fans[] = {
-    { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT)", 1900, 80, 0, 60 },
-    { "eg365p-ve-min", "Enermax EG365P-VE (min)", 1500, 80, 0, 0 },
-    { "eg365p-ve-max", "Enermax EG365P-VE (max)", 3000, 80, 0, 0 }
+static const fan_entry psu_fans[] = {
+    { { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT, AC)", 1900, 80, 0, 60 }, 2, 0 },
+    { { "adda-ad0812mx-a70gl", "ADDA AD0812MX-A70GL (DC)", 2400, 80, 0, 0 }, 4, 0 },
+    { { "nmb-3110gl-b4w-b30", "NMB 3110GL-B4W-B30 (DC)", 2800, 80, 0, 0 }, 4, 0 },
+    { { "eg365p-ve-min", "Enermax EG365P-VE min + 92 mm", 1500, 80, 0, 0 }, 4, 92 },
+    { { "eg365p-ve-max", "Enermax EG365P-VE max + 92 mm", 3000, 80, 0, 0 }, 4, 92 },
+    { { "yate-loon-d12sm-12", "Yate Loon D12SM-12 (DC)", 1650, 120, 0, 0 }, 4, 0 }
 };
-static const ps_fan_profile case_fans[] = {
-    { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 },
-    { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }
+static const fan_entry case_fans[] = {
+    { { "sunon-kde1206ptb2-v", "Sunon KDE1206PTB2 V", 4000, 60, 0, 0 }, 4, 0 },
+    { { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 }, 4, 0 },
+    { { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }, 4, 0 },
+    { { "panaflo-fba09a12l", "Panaflo FBA09A12L", 2100, 92, 0, 0 }, 4, 0 },
+    { { "panaflo-fba12g12l1a", "Panaflo FBA12G12L1A", 1700, 120, 0, 0 }, 4, 0 }
 };
 
-const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index)
+static const fan_entry *entry_at(unsigned role, unsigned index)
 {
     static const struct {
-        const ps_fan_profile *items;
+        const fan_entry *items;
         unsigned count;
     } catalog[PS_FAN_COUNT] = {
         { cpu_fans, sizeof(cpu_fans) / sizeof(*cpu_fans) },
@@ -41,13 +68,25 @@ const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index)
     return &catalog[role].items[index];
 }
 
+static const fan_entry *find_entry(unsigned role, const char *id)
+{
+    const fan_entry *entry;
+    for (unsigned j = 0; id && (entry = entry_at(role, j)); ++j)
+        if (!strcmp(entry->profile.id, id))
+            return entry;
+    return NULL;
+}
+
+const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index)
+{
+    const fan_entry *entry = entry_at(role, index);
+    return entry ? &entry->profile : NULL;
+}
+
 const ps_fan_profile *ps_fan_profile_find(unsigned role, const char *id)
 {
-    const ps_fan_profile *p;
-    for (unsigned j = 0; id && (p = ps_fan_profile_at(role, j)); ++j)
-        if (!strcmp(p->id, id))
-            return p;
-    return NULL;
+    const fan_entry *entry = find_entry(role, id);
+    return entry ? &entry->profile : NULL;
 }
 
 typedef struct {
@@ -65,14 +104,15 @@ static const fan_model models[] = {
 
 typedef struct {
     fan_model model;
-    uint32_t line_phase, line_step;
+    uint32_t line_phase, line_step, poles;
+    float torque_slope;
     uint32_t phase, step, random;
     float rated_step, dt, speed, tip_speed, drag;
     float pressure, air, bass, air_k, bass_k, wake;
 } rotor;
 
 struct ps_fans {
-    rotor fan[PS_FAN_COUNT];
+    rotor fan[2 * PS_FAN_COUNT];
     unsigned count, remaining;
     float leak, cover, cover_k;
     struct ps_room *room;
@@ -102,23 +142,37 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
     for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
         if (rpm[i] <= 0 || rpm[i] > 8000)
             continue;
-        rotor *r = &f->fan[f->count++];
-        r->model = models[i];
-        const ps_fan_profile *p = ids ? ps_fan_profile_find(i, ids[i]) : NULL;
-        if (p) {
-            /* Frame width approximates swept diameter. Retain the
-             * generic mount and startup coefficients for this role. */
-            r->model.diameter_m = .001f * p->width_mm;
-            r->model.blades = p->blades ? (unsigned)p->blades : 7;
-            r->line_step = (uint32_t)(4294967296.0 * 2 * p->line_hz / rate);
+        const fan_entry *entry = ids ? find_entry(i, ids[i]) : NULL;
+        const unsigned rotors = entry && entry->second_mm ? 2 : 1;
+        for (unsigned j = 0; j < rotors; ++j) {
+            rotor *r = &f->fan[f->count++];
+            r->model = models[i];
+            r->poles = entry ? entry->poles : 4;
+            r->torque_slope = .35f;
+            if (entry) {
+                const ps_fan_profile *p = &entry->profile;
+                /* Frame width approximates swept diameter. Scale the
+                 * spin-up time with size at similar tip speeds. */
+                const float diameter = .001f * (j ? entry->second_mm : p->width_mm);
+                r->model.inertia_s *= diameter / r->model.diameter_m;
+                r->model.diameter_m = diameter;
+                r->model.blades = p->blades ? (unsigned)p->blades : 7;
+                if (p->line_hz) {
+                    /* Linearize induction torque against slip using
+                     * synchronous RPM = 120 * line frequency / poles. */
+                    r->torque_slope = p->rpm * r->poles / (120.f * p->line_hz);
+                    r->line_step = (uint32_t)(4294967296.0 * 2 * p->line_hz / rate);
+                }
+            }
+            const unsigned seed = i + j * PS_FAN_COUNT;
+            r->phase = 0x592f371bu * seed;
+            r->random = 0xd192ed03u ^ (seed * 0x9e3779b9u);
+            r->dt = CONTROL_FRAMES / (rate * r->model.inertia_s);
+            r->rated_step = (float)(4294967296.0 * rpm[i] / (60.0 * rate));
+            r->tip_speed = (float)(.5 * PS_TAU * r->model.diameter_m * rpm[i] / 60.);
+            r->wake = (float)(PS_TAU * r->model.wake_hz / rate);
+            r->bass_k = (float)-expm1(-PS_TAU * 120 / rate);
         }
-        r->phase = 0x592f371bu * i;
-        r->random = 0xd192ed03u ^ (i * 0x9e3779b9u);
-        r->dt = CONTROL_FRAMES / (rate * r->model.inertia_s);
-        r->rated_step = (float)(4294967296.0 * rpm[i] / (60.0 * rate));
-        r->tip_speed = (float)(.5 * PS_TAU * r->model.diameter_m * rpm[i] / 60.);
-        r->wake = (float)(PS_TAU * r->model.wake_hz / rate);
-        r->bass_k = (float)-expm1(-PS_TAU * 120 / rate);
     }
     if (!f->count) {
         free(f);
@@ -163,12 +217,13 @@ static inline float noise(rotor *r)
 
 static void advance_motor(rotor *r)
 {
-    /* Normalized drive torque falls with back EMF. Aerodynamic load
+    /* Torque falls with DC back EMF or reduced AC slip. Aerodynamic load
      * grows with speed squared. Small correlated drag variations allow
      * two fans at the same setpoint to drift in and out of phase. */
     r->drag += .011f * (.20f * noise(r) - r->drag);
     float x = r->speed;
-    x += r->dt * (1.f - .35f * x - (.65f + r->drag) * x * x);
+    const float slope = r->torque_slope;
+    x += r->dt * (1.f - slope * x - (1.f - slope + r->drag) * x * x);
     r->speed = x;
     r->step = (uint32_t)(x * r->rated_step);
 
@@ -208,7 +263,7 @@ void ps_fans_render(ps_fans *f, float *mix, float *load, uint32_t frames)
             /* AC magnetic force varies at twice the line frequency,
              * independent of shaft slip. DC commutation follows speed. */
             r->line_phase += r->line_step;
-            const float poles = wave(r->line_step ? r->line_phase : r->phase * 4u);
+            const float poles = wave(r->line_step ? r->line_phase : r->phase * r->poles);
             const float blade = wave(r->phase * r->model.blades);
             /* Blade wakes modulate both the broadband turbulence and
              * tonal radiation. Shaft imbalance and commutation ripple
