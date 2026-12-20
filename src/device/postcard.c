@@ -13,6 +13,7 @@
  *          Copyright 2020 RichardG.
  */
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -62,9 +63,20 @@ int postcard_do_log = 0;
 #    define postcard_log(fmt, ...)
 #endif
 
+/* Only the primary diagnostic latch drives the two-digit display.
+   The UI may read it while the emulation thread is running. */
+static atomic_int display_code = -1;
+
+int
+postcard_display_code(void)
+{
+    return atomic_load_explicit(&display_code, memory_order_relaxed);
+}
+
 static void
 postcard_setui(void)
 {
+    atomic_store_explicit(&display_code, postcard_written[0] ? postcard_codes[0] : -1, memory_order_relaxed);
     if (postcard_pc98_mode) {
         if (!postcard_written[0])
             snprintf(postcard_str, sizeof(postcard_str), "PC98D: -- --");
@@ -280,6 +292,7 @@ postcard_init(UNUSED(const device_t *info))
 static void
 postcard_close(UNUSED(void *priv))
 {
+    atomic_store_explicit(&display_code, -1, memory_order_relaxed);
     if (postcard_port)
         io_removehandler(postcard_port, postcard_ports_num,
                          NULL, NULL, NULL, postcard_write, NULL, NULL, NULL);

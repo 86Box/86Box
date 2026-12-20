@@ -1,0 +1,30 @@
+# Expansion card jumpers and DIP switches
+
+The component-side preview uses [card_switches.json](../src/qt/artwork/card_switches.json) alongside the physical card catalogue. Dimensions are in millimetres. Locations follow the board drawings and photographs, adapted to the space between components in each representative 86Box model. They are approximate, especially on cards that share artwork across revisions. The [sound](sound-card-references.md) and [I/O](io-card-references.md) catalogues identify the reference boards.
+
+## Reading a control
+
+Each device ID resolves to an array or an alias of another array. `ref` identifies the block and `replace` names an existing plain jumper to update. A missing replacement can be added in free space. A control that would overlap a component or extend outside the board is skipped.
+
+* `key` is the device configuration field. `value` is its initial 86Box value. Existing configuration takes precedence over that value. A single key can drive several physical controls.
+* `masks` maps numeric configuration values to installed shunts or closed switches. Keys accept decimal and 0x-prefixed values. Bit 0 is the leftmost position before clockwise rotation. For example, the CT1600 presents JP21 through JP18 from left to right, so IRQ 5 on JP20 has mask 2.
+* `x` and `y` locate the top-left corner of the rotated footprint. `count` counts switch positions or pin pairs on a 2.54 mm grid. With `adjacent`, two positions share the centre pin of a three-pin selector. Only one clip is fitted per selector.
+* `switch` gives the number of the first lever in a DIP block section. Contiguous sections form a single housing. The active end is the side opposite the numbers.
+* Software-only states with no physical setting have no mask. The preview leaves their controls unmarked. Configuration data remains authoritative. Never substitute a reserved combination.
+
+## Sources and revision choices
+
+| Device IDs | Wiring and references |
+| --- | --- |
+| `ssi2001` | [Innovation 88-1011](https://retronn.de/imports/hwgal/hw_sound_card_innovation_ssi_2001__front.html), [functions](https://vgmpf.com/Wiki/index.php/SSI_2001) and [decoder analysis](https://phantom.sannata.org/viewtopic.php?start=44&t=14626). JP2 enables the game port. JP3 selects the SID port in ascending order from 280h. The unexposed sensitivity block stays static. The JP numbers are local to the model. |
+| `sb`, `sb1.5` | [Creative CT1320](https://arvutimuuseum.ee/th99/i/C-D/50387.htm). JP1 enables the joystick. JP2 selects IRQ and JP3 selects one of six I/O addresses. |
+| `sb2.0` | [Creative CT1350](https://arvutimuuseum.ee/th99/i/C-D/50865.htm). JP1 and JP2 select the address, JP4 selects the IRQ and JP8 controls the game port. JP9 opens for the C/MS upgrade. |
+| `sbprov1`, `sbprov2` | [CT1330](https://arvutimuuseum.ee/th99/i/C-D/53880.htm), [CT1600](https://arvutimuuseum.ee/th99/i/C-D/50402.htm) and [CT1600 hardware photographs](https://dosdays.co.uk/topics/retro_review_ct1600_pt1.php). Both DMA banks follow the same channel, so changing DRQ also moves DACK. The IRQ header numbering descends across the board. |
+| `sb16` | [CT1740/CT1730](https://www.stason.org/TULARC/pc/sound-cards-multimedia/CREATIVE-LABS-INC-Sound-card-SOUNDBLASTER-16-ASP-C.html). Separate DAS and DBS pairs configure 8-bit and 16-bit DMA. IS controls IRQ and IOS controls base I/O. MSEL selects the MPU-401 port. This revision has no MSEL combination for disabled MIDI. |
+| `sbawe32` | [CT2760](https://stason.org/TULARC/pc/sound-cards-multimedia/CREATIVE-LABS-INC-Sound-card-SOUNDBLASTER-AWE32-CT-7.html). The audio address, game port, MIDI enable and port selection follow their corresponding settings. With MPUEN open, MSEL is parked open. JP2 selects the SIMM bank above the standard 512 KiB. CD-interface DMA and IRQ jumpers are independent of the audio resources. |
+| `gus`, `gusv34`, `gusv37`, `gusmax` | [UltraSound guide, Appendix A](https://www.urr.ca/dosdrivers/gravis%20ultrasound%20classic/Ultrasound.pdf#page=49). Pin pairs 4 through 7 encode the base address with active-low bits. DMA and IRQ are software configured. |
+| `gusace` | [ACE 1.0 table](https://www.stason.org/TULARC/pc/sound-cards-multimedia/ADVANCED-GRAVIS-COMPUTER-TECHNOLOGY-LTD-Sound-wave.html) and [installation guide](https://manuals.plus/m/45820eb30b7b707b58fdad61035bdf5c3d1a7faf4fbfa69dfe82568343698d61). JP1 uses one address clip, unlike Classic and MAX. JP2 opens to enable the AdLib ports. |
+| `thunderboard` | [Media Vision 650-0007-03](https://th99.bl4ckb0x.de/i/M-O/50503.htm) provides the switch numbers and the three active-low address bits. [DOS Days](https://dosdays.co.uk/topics/Manufacturers/mediavision/thunderboard.php) identifies the JOY and FM functions and the fixed ACD position. The sources differ on 210h. This drawing follows the 650-0007-03 table. The IRQ header is labelled J1 A–D to distinguish it from the audio jack in the catalogue. |
+| `wss` | [Windows Sound System](https://arvutimuuseum.ee/th99/i/C-D/53389.htm). Both three-pin selectors move with the chosen codec address. |
+| `ega` | [IBM installation instructions, table 1](https://minuszerodegrees.net/ibm_ega/IBM%20EGA%20-%20Installation%20Instructions.pdf#page=27). The switch bank reflects the selected primary monitor. The three emulated monochrome phosphors use the same physical position. |
+| `aha154xc`, `aha154xcf` | [AHA-1540C/1542C](https://www.stason.org/TULARC/pc/hard-disk-floppy-controllers/A-B/ADAPTEC-INC-Up-to-seven-SCSI-devices-AHA-1540C-AHA.html) and [Adaptec CF installation guide, section 7](https://www.artisantg.com/info/Adaptec_AHA_1540CF_1542CF_Installation_Guide.pdf#page=6). SW1 stays in software termination mode. SW2–4 select I/O and SW6–8 select the BIOS. SW5 is fixed to disabled on the C model. Both enabled floppy addresses on the CF use the same SW5 position. A disabled adapter I/O port has no switch encoding. IRQ and DMA are configured by software. The CP uses a different configuration mechanism. |

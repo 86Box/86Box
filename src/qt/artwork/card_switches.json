@@ -1,0 +1,127 @@
+{
+    "aha154xcf": [
+        {"ref":"SW2–4","label":"I/O address","key":"base","value":820,
+         "masks":{"0x330":0,"0x334":2,"0x230":4,"0x234":6,"0x130":8,"0x134":10},"x":3,"y":12,"count":4,"switch":1},
+        {"ref":"SW5","label":"Floppy controller","key":"fdc_addr","value":0,
+         "masks":{"0":1,"0x3f0":0,"0x370":0},"x":13.16,"y":12,"count":1,"switch":5},
+        {"ref":"SW6–8","label":"BIOS address","key":"bios_addr","value":0,
+         "masks":{"0":7,"0xdc000":0,"0xd8000":1,"0xd4000":2,"0xd0000":3,"0xcc000":4,"0xc8000":5},"x":15.7,"y":12,"count":3,"switch":6}
+    ],
+    "ssi2001": [
+        {"ref":"JP2","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":28.5,"y":74.8,"count":1,"rotate":90,"replace":"JP2"},
+        {"ref":"JP3","label":"Sound I/O address","key":"base","value":640,
+         "masks":{"0x280":1,"0x2a0":2,"0x2c0":4,"0x2e0":8},"x":52.8,"y":75.7,"count":4,"rotate":0,"replace":"JP3"}
+    ],
+    "sb": [
+        {"ref":"JP3","label":"I/O address","key":"base","value":544,
+         "masks":{"0x210":1,"0x220":2,"0x230":4,"0x240":8,"0x250":16,"0x260":32},"x":119,"y":48.5,"count":6,"rotate":0,"replace":"JP1"},
+        {"ref":"JP2","label":"Interrupt","key":"irq","value":7,
+         "masks":{"2":8,"3":4,"5":2,"7":1},"x":102.2,"y":67.1,"count":4,"rotate":90},
+        {"ref":"JP1","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":77.3,"y":69,"count":1,"rotate":90}
+    ],
+    "sb1.5": "sb",
+    "sb2.0": [
+        {"ref":"JP1–2","label":"I/O address","key":"base","value":544,
+         "masks":{"0x220":2,"0x240":1},"x":13,"y":86,"count":2,"rotate":0,"replace":"JP1"},
+        {"ref":"JP4","label":"Interrupt","key":"irq","value":5,
+         "masks":{"2":1,"3":2,"5":4,"7":8},"x":89.3,"y":89,"count":4},
+        {"ref":"JP8","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":49.4,"y":62.2,"count":1},
+        {"ref":"JP9","label":"C/MS upgrade","key":"cms","value":0,
+         "masks":{"0":1,"1":0},"x":52.05,"y":62.2,"count":1}
+    ],
+    "sbprov1": [
+        {"ref":"JP13–14","label":"I/O address","key":"base","value":544,
+         "masks":{"0x220":1,"0x240":2},"x":38.5,"y":66,"count":2,"rotate":0,"replace":"JP1.1"},
+        {"ref":"JP18–21","label":"Interrupt","key":"irq","value":7,
+         "masks":{"2":1,"5":2,"7":4,"10":8},"x":134,"y":83,"count":4,"rotate":0,"replace":"JP1.2"},
+        {"ref":"JP5–7","label":"DMA request","key":"dma","value":1,
+         "masks":{"0":1,"1":2,"3":4},"x":152,"y":83,"count":3,"rotate":0,"replace":"JP1.3"},
+        {"ref":"JP15–17","label":"DMA acknowledge","key":"dma","value":1,
+         "masks":{"0":1,"1":2,"3":4},"x":166,"y":83,"count":3},
+        {"ref":"JYEN","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":39,"y":53,"count":1}
+    ],
+    "sbprov2": [
+        {"ref":"JP13–14","label":"I/O address","key":"base","value":544,
+         "masks":{"0x220":1,"0x240":2},"x":38,"y":76,"count":2,"rotate":0,"replace":"JP1.1"},
+        {"ref":"JP18–21","label":"Interrupt","key":"irq","value":7,
+         "masks":{"2":1,"5":2,"7":4,"10":8},"x":102,"y":52,"count":4,"rotate":0,"replace":"JP1.2"},
+        {"ref":"JP5–7","label":"DMA request","key":"dma","value":1,
+         "masks":{"0":1,"1":2,"3":4},"x":102,"y":78,"count":3,"rotate":0,"replace":"JP1.3"},
+        {"ref":"JP15–17","label":"DMA acknowledge","key":"dma","value":1,
+         "masks":{"0":1,"1":2,"3":4},"x":121,"y":81,"count":3},
+        {"ref":"JP4","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":28,"y":58,"count":1}
+    ],
+    "sb16": [
+        {"ref":"MSEL","label":"MPU-401 I/O address","key":"base401","value":816,
+         "masks":{"0x300":0,"0x330":1},"x":44.675,"y":75.83,"count":1,"rotate":90,"replace":"JP1"},
+        {"ref":"DAS0–1","label":"8-bit DMA","key":"dma","value":1,
+         "masks":{"0":3,"1":2,"3":1},"x":44.675,"y":78.37,"count":2,"rotate":90},
+        {"ref":"DBS0–1","label":"16-bit DMA","key":"dma16","value":5,
+         "masks":{"5":3,"6":2,"7":1},"x":44.675,"y":83.45,"count":2,"rotate":90},
+        {"ref":"IS0–1","label":"Interrupt","key":"irq","value":5,
+         "masks":{"2":3,"5":2,"7":1,"10":0},"x":44.675,"y":88.53,"count":2,"rotate":90},
+        {"ref":"JYEN","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":100.34,"y":63.78,"count":1,"rotate":90,"replace":"JP2"},
+        {"ref":"IOS0–1","label":"I/O address","key":"base","value":544,
+         "masks":{"0x220":3,"0x240":2,"0x260":1,"0x280":0},"x":100.34,"y":66.32,"count":2,"rotate":90}
+    ],
+    "sbawe32": [
+        {"ref":"IOS0–1","label":"I/O address","key":"base","value":544,
+         "masks":{"0x220":3,"0x240":2,"0x260":1,"0x280":0},"x":226.1,"y":64.96,"count":2,"rotate":90,"replace":"JP1"},
+        {"ref":"MSEL","label":"MPU-401 I/O address","key":"base401","value":816,
+         "masks":{"0":0,"0x300":0,"0x330":1},"x":226.1,"y":70.04,"count":1,"rotate":90},
+        {"ref":"JYEN","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":0,"1":1},"x":218.19,"y":70.04,"count":1,"rotate":90},
+        {"ref":"JP2","label":"SIMM upgrade","key":"onboard_ram","value":512,
+         "masks":{"0":2,"512":2,"2048":1,"8192":1,"28672":1},"x":110,"y":51,"count":2,"rotate":0,"replace":"JP2","adjacent":true},
+        {"ref":"MPUEN","label":"MPU-401 enable","key":"base401","value":816,
+         "masks":{"0":0,"0x300":1,"0x330":1},"x":172.96,"y":95.9,"count":1,"rotate":90}
+    ],
+    "ega": [
+        {"ref":"SW1–4","label":"Monitor type","key":"monitor_type","value":9,
+         "masks":{"0x06":9,"0x07":8,"0x08":7,"0x09":6,"0x3b":4,"0x4b":4,"0x5b":4},"x":324.8,"y":12,"count":4,"rotate":90,"switch":1}
+    ],
+    "wss": [
+        {"ref":"JP1A","label":"I/O address","key":"base","value":1328,
+         "masks":{"0x530":1,"0x604":2,"0xe80":2,"0xf40":1},"x":11,"y":7,"count":2,"adjacent":true,"replace":"JP1"},
+        {"ref":"JP1B","label":"I/O address","key":"base","value":1328,
+         "masks":{"0x530":1,"0x604":2,"0xe80":1,"0xf40":2},"x":11,"y":9.54,"count":2,"adjacent":true}
+    ],
+    "gus": [
+        {"ref":"4–7","label":"Base port address","key":"base","value":544,
+         "masks":{"0x210":14,"0x220":13,"0x230":12,"0x240":11,"0x250":10,"0x260":9},"x":153,"y":81,"count":4,"replace":"JP1.1"}
+    ],
+    "gusv34": "gus",
+    "gusv37": "gus",
+    "gusmax": [
+        {"ref":"4–7","label":"Base port address","key":"base","value":544,
+         "masks":{"0x210":14,"0x220":13,"0x230":12,"0x240":11,"0x250":10,"0x260":9},"x":149.88,"y":84.46,"count":4,"replace":"JP1.1"}
+    ],
+    "gusace": [
+        {"ref":"JP1","label":"Base port address","key":"base","value":608,
+         "masks":{"0x210":1,"0x220":2,"0x230":4,"0x240":8,"0x250":16,"0x260":32},"x":104,"y":13,"count":6,"replace":"JP1"},
+        {"ref":"JP2","label":"AdLib ports","key":"adlib_ports","value":0,
+         "masks":{"0":1,"1":0},"x":125,"y":13,"count":1}
+    ],
+    "aha154xc": [
+        {"ref":"SW2–4","label":"I/O address","key":"base","value":820,
+         "masks":{"0x330":0,"0x334":2,"0x230":4,"0x234":6,"0x130":8,"0x134":10},"x":3,"y":12,"count":4,"switch":1},
+        {"ref":"SW6–8","label":"BIOS address","key":"bios_addr","value":0,
+         "masks":{"0":15,"0xdc000":1,"0xd8000":3,"0xd0000":7,"0xc8000":11},"x":13.16,"y":12,"count":4,"switch":5}
+    ],
+    "thunderboard": [
+        {"ref":"J1 A–D","label":"Interrupt","key":"irq","value":7,
+         "masks":{"2":1,"3":2,"5":4,"7":8},"x":29,"y":86,"count":4},
+        {"ref":"SW1.1–3","label":"I/O address","key":"base","value":544,
+         "masks":{"0x210":6,"0x220":5,"0x230":4,"0x240":3,"0x250":2,"0x260":1},"x":57,"y":73.62,"count":3,"switch":1,"rotate":-90},
+        {"ref":"SW1.4","label":"FM synthesizer","key":"opl","value":1,
+         "masks":{"0":0,"1":1},"x":57,"y":71.08,"count":1,"switch":4,"rotate":-90},
+        {"ref":"SW1.5","label":"Game port","key":"gameport","value":0,
+         "masks":{"0":2,"1":3},"x":57,"y":66,"count":2,"switch":5,"rotate":-90}
+    ]
+}

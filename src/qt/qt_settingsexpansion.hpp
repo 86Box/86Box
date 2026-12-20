@@ -16,6 +16,7 @@ class QGroupBox;
 class QTabBar;
 class Settings;
 class ExpansionPreview;
+struct _device_;
 
 class SettingsExpansion : public QWidget {
     Q_OBJECT
@@ -65,7 +66,8 @@ private:
     QString upstreamDescription() const;
     void applyLayout(const QString &path, const Expansion::Layout &parsed, bool fromConfig);
     void selectRow(int row);
-    QString assignedName(const QString &slot, Expansion::Physical *physical = nullptr) const;
+    QString assignedName(const QString &slot, Expansion::Physical *physical = nullptr,
+                         const _device_ **device = nullptr) const;
     int occupiedBay(const Expansion::Slot &slot) const;
     QByteArray section() const;
 

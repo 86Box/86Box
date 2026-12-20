@@ -97,6 +97,7 @@ const char *machine_chipset_description(int m);
 #include "qt_battery_art.hpp"
 #include "qt_memory_banks.hpp"
 #include "qt_card_catalog.hpp"
+#include "qt_card_preview.hpp"
 #include <QResource>
 namespace {
 using Expansion::BatteryStyle;
@@ -124,6 +125,50 @@ static int captureControlSlot(const QByteArray &control)
     bool ok = false;
     const int slot = control.mid(int(sizeof(capturePrefix) - 1)).toInt(&ok);
     return (ok && slot >= 0 && slot < CAPTURE_CARD_MAX) ? slot : -1;
+}
+
+static QString cardModelId(const QString &id)
+{
+    if (id!=voodoo_device.internal_name) return id;
+    const auto *type=config_get_string(voodoo_device.name,"type",nullptr);
+    return type && *type ? QString::fromUtf8(type) : id;
+}
+
+// Match the instance numbers used by the Display and Sound pages.
+// Browsing cards must not create or migrate configuration sections.
+static Expansion::CardArt::Model configuredCard(const Expansion::CardArt::Library &library,
+                                              const QString &id,const QByteArray &binding,
+                                              const device_t *device)
+{
+    auto model=library.resolve(cardModelId(id));
+    if (model.diagnostic) model.postCode=postcard_display_code();
+    const auto keys=model.keys();
+    if (keys.isEmpty() || !device || !device->config) return model;
+    int instance=0;
+    if (binding.startsWith("comboBoxSoundCard")) instance=binding.right(1).toInt();
+    else if (binding=="comboBoxVideo") instance=1;
+    else if (binding=="comboBoxVideoSecondary") instance=2;
+    else if (binding=="comboBoxVideoThird") instance=3;
+    else if (binding=="comboBoxVideoFourth") instance=4;
+    QByteArray section(device->name);
+    if (instance) section+=" #"+QByteArray::number(instance);
+    for (auto *option=device->config;option->type!=CONFIG_END;++option) {
+        const auto key=QString::fromUtf8(option->name);
+        if (!keys.contains(key)) continue;
+        int value=option->default_int;
+        const int type=option->type & CONFIG_TYPE_MASK;
+        if (type==CONFIG_HEX16)
+            value=config_get_hex16(section.data(),const_cast<char *>(option->name),value);
+        else if (type==CONFIG_HEX20)
+            value=config_get_hex20(section.data(),const_cast<char *>(option->name),value);
+        else if (type==CONFIG_BIOS) {
+            const auto *name=config_get_string(section.constData(),option->name,const_cast<char *>(option->default_string));
+            value=Expansion::CardArt::biosMemory(QString::fromUtf8(name));
+        } else
+            value=config_get_int(section.constData(),option->name,value);
+        model.setOption(key,value);
+    }
+    return model;
 }
 
 static bool savedVoodooSli()
@@ -636,6 +681,8 @@ public:
     QStringList tips;
     QVector<QColor> occupied;
     QVector<Physical> cardEdges;
+    const Expansion::CardArt::Library cardLibrary;
+    QVector<Expansion::CardArt::Model> cardModels;
     int selected=-1, hovered=-1, memoryCount=0;
     Expansion::Memory::Population memoryBanks;
     bool mainBoard=true;
@@ -912,8 +959,7 @@ protected:
         }
         const auto interior=edge.boundingRect().adjusted(3,3,-3,-3);
         for (int i=0;i<layout->connectors.size();++i) {
-            const auto &slot=layout->connectors[i];
-            auto body=placement.map(slot.footprint).boundingRect();
+            auto body=placement.map(layout->connectors[i].footprint).boundingRect();
             const auto center=body.center();
             if (body.width()>body.height()) body.setHeight(std::max(7.,body.height()));
             else body.setWidth(std::max(7.,body.width()));
@@ -923,26 +969,75 @@ protected:
             if (body.isEmpty()) continue;
             const int row=FirstSlot+i;
             hitAreas[row]=body;
-            auto color=occupied.value(i);
+        }
+        const bool reverse=layout->rear=="right" || layout->rear=="bottom";
+        const bool vertical=layout->rear=="top" || layout->rear=="bottom";
+        const auto mm=scale/layout->modelScale();
+        QVector<double> railWidths(layout->connectors.size(),0.);
+        QVector<Expansion::SlotArt::Mount> bays;
+        // Work in a rear-left frame for horizontal, mirrored and upright boards.
+        QTransform frame;
+        frame.translate(interior.center().x(),interior.center().y());
+        if (vertical) frame.rotate(90);
+        if (reverse) frame.rotate(180);
+        const auto local=frame.inverted();
+        const auto panel=local.mapRect(interior);
+        bool hasBracket=false;
+        for (int i=0;i<layout->connectors.size();++i) {
+            const auto &slot=layout->connectors.at(i);
+            const auto r=local.mapRect(hitAreas.at(FirstSlot+i));
+            if (r.isEmpty() || r.width()<r.height() || r.left()-panel.left()<12*mm || !slot.bay.isEmpty())
+                continue;
+            const bool mounted=occupied.value(i).isValid() && cardModels.at(i).bracket;
+            hasBracket|=mounted;
+            bays.append({i,r.center().y(),mounted});
+        }
+        if (hasBracket && mainBoard && bays.size()==layout->connectors.size()) {
+            ink.save();
+            ink.setWorldTransform(frame,true);
+            Expansion::SlotArt::drawRail(ink,bays,mm,panel,railWidths);
+            ink.restore();
+        }
+        for (int i=0;i<layout->connectors.size();++i) {
+            const auto &slot=layout->connectors.at(i);
+            const int row=FirstSlot+i;
+            const auto body=hitAreas.at(row);
+            if (body.isEmpty()) continue;
+            const auto color=occupied.value(i);
             ink.save();
             ink.translate(body.center());
             if (body.height()>body.width()) ink.rotate(90);
             qreal w=std::max(body.width(),body.height()),h=std::min(body.width(),body.height());
             const QRectF socket(-w/2,-h/2,w,h);
-            const bool reverse=layout->rear=="right" || layout->rear=="bottom";
-            const auto badge=slotArt.drawCard(ink,socket,slot.physical,cardEdges.value(i),color,reverse);
-            if (h>=11 && badge.width()>40) {
-                QFont f=font();
-                f.setBold(true);
-                f.setPixelSize(std::clamp(int(h)-3,9,13));
-                ink.setFont(f);
-                while (f.pixelSize()>10 && ink.fontMetrics().horizontalAdvance(captions.value(row))>badge.width()-4) {
-                    f.setPixelSize(f.pixelSize()-1);
-                    ink.setFont(f);
-                }
-                ink.setPen(Qt::white);
-                ink.drawText(badge,Qt::AlignCenter,ink.fontMetrics().elidedText(captions.value(row),Qt::ElideRight,int(badge.width())-4));
+            const auto transform=ink.worldTransform();
+            double rear=0,front=0;
+            if (color.isValid()) {
+                // In socket coordinates, find space for the bracket and the
+                // overhang without stealing another component's hit target.
+                const auto local=transform.inverted();
+                auto lane=local.mapRect(interior);
+                auto limit=[&](const QRectF &rect) {
+                    if (rect.isEmpty()) return;
+                    const auto obstacle=local.mapRect(rect).adjusted(-2,-2,2,2);
+                    if (obstacle.top()>=socket.bottom() || obstacle.bottom()<=socket.top()) return;
+                    if (obstacle.center().x()<0)
+                        lane.setLeft(std::max(lane.left(),obstacle.right()));
+                    else
+                        lane.setRight(std::min(lane.right(),obstacle.left()));
+                };
+                for (int j=FirstSlot;j<hitAreas.size();++j)
+                    if (j!=row) limit(hitAreas.at(j));
+                for (const auto &chip : chipAreas) limit(chip);
+                limit(cooler);
+                rear=std::max(0.,socket.left()-lane.left());
+                front=std::max(0.,lane.right()-socket.right());
+                if (reverse) std::swap(rear,front);
             }
+            const double rail=railWidths.at(i);
+            const double toEdge=local.mapRect(body).left()-panel.left();
+            const auto fitted=slotArt.drawCard(ink,socket,slot.physical,cardEdges.value(i),color,
+                                              reverse,&cardModels.at(i),rear,front,qAbs(toEdge-rear)<.1 ? rail : 0.);
+            if (!fitted.isEmpty()) hitAreas[row] |= transform.mapRect(fitted);
             ink.restore();
         }
         // Subtle corner mounting holes & faint silkscreen board model in unobstructed areas.
@@ -1340,15 +1435,16 @@ protected:
                     type.bus==Bus::Isa && type.width==8 ? .6 : 1.;
             qreal h=std::clamp(pitch*.45,6.,19.);
             QRectF socket(strip.left()+26,cy-h/2,maxWidth*k,h);
-            const auto badge=slotArt.drawCard(ink,socket,type,cardEdges.value(i),color);
+            slotArt.drawCard(ink,socket,type,cardEdges.value(i),color,false,&cardModels.at(i));
             label({left+3,strip.top(),21,strip.height()},QString::number(layout->slotNumber(i)),small,true,white);
             auto text=Expansion::slotName(slot).section(" (",0,0);
             if (type.bus==Bus::Isa) text=type.width==16 ? "ISA16" : "ISA8";
             if (type.bus==Bus::Pci) text=type.width==64 ? "PCI64" : "PCI";
             if (type.bus==Bus::Vlb) text="VLB";
             label({strip.right()-53,strip.top(),49,strip.height()},text,small,true,muted);
-            if (badge.height()>=12 && badge.width()>40)
-                label(badge,captions.value(i+FirstSlot),small,true,Qt::white);
+            if (color.isValid() && strip.height()>=h+24)
+                label({socket.left(),socket.bottom(),socket.width(),(strip.height()-h)/2},
+                      captions.value(i+FirstSlot),small,true,Qt::white);
         }
         const int n=blocks.size();
         const qreal step=std::min(plane.height()/std::max(1,n),mainBoard ? 72. : 105.);
@@ -1789,15 +1885,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
 {
     connect(settings->machine,&SettingsMachine::expansionUnitChanged,this,[this] { rebuildBoards(); });
     setObjectName("settingsExpansion");
-    // Only mount the installed pack, never a resource supplied by a VM.
-    QString path=QCoreApplication::applicationDirPath();
-#ifdef Q_OS_MACOS
-    if (path.endsWith("/Contents/MacOS")) path+="/../Resources";
-#endif
-    path+="/86Box-expansion.rcc";
-    if (QResource::registerResource(path))
-        connect(this,&QObject::destroyed,[path] { QResource::unregisterResource(path); });
-    else
+    if (!Expansion::CardArt::mountArtwork(this))
         qWarning("Expansion artwork unavailable. Using generic board components.");
     auto *page=new QVBoxLayout(this);
     page->setContentsMargins(0,0,0,0);
@@ -2158,7 +2246,7 @@ void SettingsExpansion::applyLayout(const QString &path, const Expansion::Layout
 }
 
 
-QString SettingsExpansion::assignedName(const QString &slot, Physical *physical) const
+QString SettingsExpansion::assignedName(const QString &slot, Physical *physical, const device_t **device) const
 {
     const auto a=assignments.value(slot);
     if (a.control.isEmpty()) return {};
@@ -2167,6 +2255,7 @@ QString SettingsExpansion::assignedName(const QString &slot, Physical *physical)
         return adapterName(a.control);
     }
     auto remember = [&](const device_t *dev) {
+        if (device) *device=dev;
         if (physical) *physical=Expansion::cardPhysical(a.card,dev->flags,layout.cardProfiles.value(a.card));
     };
     if (const int capSlot = captureControlSlot(a.control); capSlot >= 0) {
@@ -2632,6 +2721,7 @@ void SettingsExpansion::refresh()
     preview->mainBoard=!active;
     preview->occupied.clear();
     preview->cardEdges.clear();
+    preview->cardModels.clear();
     preview->tips.clear();
     preview->captions.clear();
     auto &blocks=preview->blocks;
@@ -2749,9 +2839,11 @@ void SettingsExpansion::refresh()
     for (const auto &slot : board().connectors) {
         auto a=assignments.value(slot.id);
         Physical edge;
-        auto name=slot.fixedCard.isEmpty() ? assignedName(slot.id, &edge) : slot.fixedCard;
+        const device_t *device=nullptr;
+        auto name=slot.fixedCard.isEmpty() ? assignedName(slot.id, &edge, &device) : slot.fixedCard;
         if (a.control==isaRiser) edge={Bus::Isa,slot.physical.width>=16 ? 16 : 8};
         preview->cardEdges.append(edge);
+        preview->cardModels.append(configuredCard(preview->cardLibrary,a.card,a.control,device));
         if (!name.isEmpty()) ++filled;
         if (slot.bay.isEmpty() || !sharedBays.contains(slot.bay)) ++positions;
         if (!slot.bay.isEmpty()) sharedBays.insert(slot.bay);
@@ -3254,6 +3346,7 @@ struct Choice {
     QVariant value;
     bool installed=false;
     QString replacesPrimary;
+    const device_t *device=nullptr;
 };
 
 class CardRowItem final : public QTreeWidgetItem {
@@ -3313,7 +3406,11 @@ public:
         categories->setMaximumWidth(195);
         categories->setIconSize(QSize(20,20));
         categories->setSpacing(1);
-        line->addWidget(categories);
+        auto *sidebar=new QVBoxLayout;
+        sidebar->addWidget(categories,1);
+        auto *thumbnail=new Expansion::CardArt::Preview;
+        sidebar->addWidget(thumbnail);
+        line->addLayout(sidebar);
         auto *items=new QVBoxLayout;
         auto *role=new QComboBox;
         role->setObjectName("expansionVideoRole");
@@ -3425,6 +3522,10 @@ public:
         auto update=[=,&choices] {
             auto *item=list->currentItem();
             choice=item ? item->data(0,Qt::UserRole).toInt() : -1;
+            if (choice>=0) {
+                const auto &card=choices[choice];
+                thumbnail->showModel(configuredCard(thumbnail->catalogue(),card.id,card.binding,card.device),card.title);
+            } else thumbnail->showModel({},{});
             apply->setEnabled(choice>=0 && !(replacing && choices[choice].installed));
             apply->setDefault(true);
             const bool replacePrimary=choice>=0 && !choices[choice].replacesPrimary.isEmpty();
@@ -3600,7 +3701,7 @@ void SettingsExpansion::chooseCard(int row)
                 physicalName(physical),meta.manufacturer,meta.chipset,meta.year,
                 control.single ? QVariant(true) : combo->itemData(i),
                 current && old.card==id,
-                replacePrimary ? cleanName(combo->currentText()) : QString()});
+                replacePrimary ? cleanName(combo->currentText()) : QString(),dev});
         }
     }
     if (!active || (fixedBridgeActive() && layout.riser)) {

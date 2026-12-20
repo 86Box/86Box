@@ -64,7 +64,7 @@ public:
 // Keep dimensions in board-view pixels. The mould radius, notch and lead
 // width depend on lead pitch instead of growing with the length of the IC.
 inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int pins,int rotation,int longSide,
-                        QSizeF mould = {}, qreal leadPitch = 0)
+                        QSizeF mould = {}, qreal leadPitch = 0, bool matte = false)
 {
     if (bounds.isEmpty()) return;
     p.save();
@@ -72,7 +72,7 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
     p.setPen(Qt::NoPen);
     p.translate(bounds.center());
     const bool dip=form=="dip" || form=="pdip" || form=="cerdip";
-    const bool dual=dip || form=="soic" || form=="sop" || form.endsWith("ssop") || form=="tsop";
+    const bool dual=dip || form=="soj" || form=="soic" || form=="sop" || form.endsWith("ssop") || form=="tsop";
     const bool ceramic=form=="clcc" || form=="cerdip";
     const bool carrier=form=="plcc" || form=="clcc";
     const bool quad=carrier || form.contains("qfp");
@@ -87,7 +87,7 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
     const double w=tall ? bounds.height() : bounds.width();
     const double h=tall ? bounds.width() : bounds.height();
     const double unit=std::min(w,h);
-    const double lead=!mould.isEmpty() ? (h-mould.height())*.5 : unit*(dip ? .135 : dual ? .19 : carrier ? .055 : quad ? .095 : 0.);
+    const double lead=!mould.isEmpty() ? (h-mould.height())*.5 : unit*(dip ? .135 : form=="soj" ? .105 : dual ? .19 : carrier ? .055 : quad ? .095 : 0.);
     const double end=!mould.isEmpty() ? (w-mould.width())*.5 : quad ? lead : unit*.035;
     const QRectF body(-w/2+end,-h/2+lead,w-2*end,h-2*lead);
     const double bevel=unit*.038;
@@ -116,8 +116,20 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
         }
         p.setBrush(metal);
         const double width=std::min(pitch*.60,lead*(dip ? .72 : .95));
-        for (int i=0;i<count;++i)
-            p.drawRect(QRectF(start+i*pitch-width/2,top,width,lead+bevel));
+        for (int i=0;i<count;++i) {
+            const double x=start+i*pitch;
+            if (dip && matte && pitch>=2.5) {
+                const double pad=std::min(.28*pitch,.47*lead);
+                p.setBrush(QColor("#ad985d"));
+                p.drawEllipse(QPointF(x,top+pad),pad,pad);
+                p.setBrush(metal);
+                p.drawEllipse(QPointF(x,top+pad),pad*.72,pad*.72);
+                p.drawRect(QRectF(x-width*.26,top+pad,width*.52,lead+bevel-pad));
+                p.drawRect(QRectF(x-width/2,top+lead*.65,width,lead*.35+bevel));
+            } else {
+                p.drawRect(QRectF(x-width/2,top,width,lead+bevel));
+            }
+        }
     };
     if (dual || quad) {
         for (int i=0;i<2;++i) {
@@ -129,9 +141,9 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
     p.setBrush(QColor("#15171a"));
     p.drawRoundedRect(body,bevel,bevel);
     QLinearGradient resin(body.topLeft(),body.bottomLeft());
-    resin.setColorAt(0,QColor("#55575b"));
-    resin.setColorAt(.16,ceramic ? QColor("#514953") : QColor("#36383b"));
-    resin.setColorAt(1,ceramic ? QColor("#362f3a") : QColor("#22242a"));
+    resin.setColorAt(0,matte ? QColor("#43433f") : QColor("#55575b"));
+    resin.setColorAt(.16,matte ? QColor("#30302f") : ceramic ? QColor("#514953") : QColor("#36383b"));
+    resin.setColorAt(1,matte ? QColor("#292928") : ceramic ? QColor("#362f3a") : QColor("#22242a"));
     p.setBrush(resin);
     p.drawRoundedRect(body.adjusted(bevel*.55,bevel*.55,-bevel*.55,-bevel),bevel,bevel);
     if (ceramic) {
@@ -140,7 +152,7 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
         p.fillRect(lid.adjusted(bevel,bevel,-bevel,-bevel),QColor("#d2b77f"));
     }
     if (unit>=7 && (dual || quad)) {
-        const double r=unit*(dip ? .095 : .039);
+        const double r=unit*(dip ? .095 : matte ? .031 : .039);
         const QPointF key=dip ? QPointF(body.left(),0) : body.topLeft()+QPointF(3*bevel,3*bevel);
         p.setClipRect(body,Qt::IntersectClip);
         p.setBrush(QColor("#777776"));
@@ -178,7 +190,7 @@ inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF
     }
     if (part.kind=="ic_chip") {
         drawPackage(p,box,profile.form,profile.pins,part.rotation,
-                    part.package.value("long_side").toInt());
+                    part.package.value("long_side").toInt(),{},0,part.package.value("matte").toBool());
         return;
     }
     const bool plcc=profile.form=="plcc";

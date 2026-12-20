@@ -1,0 +1,288 @@
+{
+    "models": {
+        "EtherLinkIII": {
+            "ids": ["3c509b"],
+            "edge": "isa16",
+            "offset": 23,
+            "size": [159,96],
+            "pcb": "#3b5f39",
+            "right": true,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,137,13,22,18],
+                ["J2","AUI","aui",15,142,34,17,39],
+                ["J3","Coax","bnc",0,139,79,20,16],
+                ["U1","EtherLink III controller","pqfp",100,67,57,24,24],
+                ["U2","Boot ROM socket","rom_socket",28,31,31,36,17],
+                ["U3","Serial EEPROM","soic",8,53,54,9,6],
+                ["U4","Transceiver","soic",16,106,46,12,15],
+                ["U5","Line driver","soic",16,86,31,10,14],
+                ["T1","Isolation transformer","transformer",0,115,10,20,12],
+                ["T2","Network filter","transformer",0,123,52,16,11],
+                ["T3","DC converter","transformer",0,123,73,14,12],
+                ["Y1","Crystal","crystal",0,74,34,6,16],
+                ["U6","Transceiver logic","soic",14,109,26,10,12]
+            ],
+            "details": [
+                ["mount",3,2,4,4],
+                ["mount",3,83,4,4],
+                ["mount",51,82,4,4]
+            ]
+        },
+        "EtherLinkXL": {
+            "ids": ["3c905b","3c905","3c900b"],
+            "edge": "pci5",
+            "offset": 41,
+            "size": [125,69],
+            "pcb": "#1b4334",
+            "tab": 16,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,0,17,19,17],
+                ["T1","Network magnetics","transformer",0,21,17,14,27],
+                ["U1","EtherLink XL ASIC","pqfp",144,62,23,33,33],
+                ["X1","Boot ROM","rom_socket",32,103,7,18,42],
+                ["U2","EEPROM","soic",8,16,55,7,7],
+                ["Y1","Clock oscillator","crystal",0,93,7,6,14],
+                ["U3","Line interface","soic",16,44,28,10,12]
+            ],
+            "details": [
+                ["mount",3,2,6,6],
+                ["mount",3,61,6,6],
+                ["mount",119,2,4,4]
+            ]
+        },
+        "Realtek8139": {
+            "ids": ["rtl8139c+"],
+            "edge": "pci5",
+            "offset": 41,
+            "size": [121,50],
+            "pcb": "#197454",
+            "tab": 14,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,0,14,17,19],
+                ["T1","Network magnetics","transformer",0,19,18,23,12],
+                ["U1","RTL8139C+","pqfp",100,71,18,24,20],
+                ["X1","Boot ROM","rom_socket",32,104,7,16,36],
+                ["Y1","Crystal","crystal",0,84,1,11,4],
+                ["U2","EEPROM","soic",8,43,37,8,6]
+            ],
+            "details": [
+                ["cap",46,28,5,5],
+                ["cap",30,43,5,5],
+                ["cap",37,43,5,5],
+                ["mount",3,3,5,5]
+            ]
+        },
+        "Realtek8029": {
+            "ids": ["ne2kpci"],
+            "edge": "pci5",
+            "offset": 43,
+            "size": [123,52],
+            "pcb": "#50783c",
+            "tab": 16,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,0,13,17,18],
+                ["J2","Coax","bnc",0,0,36,14,15],
+                ["T1","Isolation transformer","transformer",0,19,6,11,22],
+                ["T2","DC converter","transformer",0,34,2,35,18],
+                ["T3","Pulse transformer","transformer",0,39,29,10,20],
+                ["U1","RTL8029AS","pqfp",100,68,22,30,22],
+                ["U2","Coax transceiver","dip",16,25,30,11,20],
+                ["Y1","Clock oscillator","crystal",0,80,3,14,12],
+                ["X1","Boot ROM","rom_socket",28,102,3,18,36]
+            ],
+            "details": [
+                ["cap",110,40,5,5],
+                ["cap",110,46,5,5]
+            ]
+        },
+        "PCnetFastPlus": {
+            "ids": ["pcnetfastplus"],
+            "edge": "pciUniversal",
+            "offset": 46,
+            "size": [148,59],
+            "pcb": "#145031",
+            "tab": 19,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,0,38.6,27.2,20],
+                ["T1","Magnetics","transformer",0,0,10,18.6,12.9,2,0,14.3],
+                ["U1","Am79C972B","pqfp",160,84.4,17.2,32.9,34.3],
+                ["U2","Altima transceiver","pqfp",80,51.5,1.4,27.2,21.5,2,0,27.2],
+                ["U4","Line interface","pqfp",48,24.3,10,15.7,14.3],
+                ["X1","Boot ROM","socket",32,123,1.4,18.6,18.6],
+                ["Y","Crystal","crystal",0,42.9,10,5.7,12.9,2,0,28.6],
+                ["J2","Wake on LAN","header",3,124.94,38.83,7.62,2.54],
+                ["U5","EEPROM","soic",8,124.4,22.9,12.9,10]
+            ],
+            "details": [
+                ["cap",137.3,48.6,7.2,7.2],
+                ["cap",128.7,50.1,5.7,5.7],
+                ["mount",5.7,1.4,7.2,7.2]
+            ]
+        },
+        "PCnetISA": {
+            "ids": ["pcnetisaplus","pcnetisa","pcnetisa2"],
+            "edge": "isa16",
+            "offset": 21,
+            "size": [158,66],
+            "pcb": "#206948",
+            "right": true,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,139,1,19,15],
+                ["T1","Network magnetics","transformer",0,113,3,22,14],
+                ["X1","Boot ROM","rom_socket",28,6,9,18,36],
+                ["U1","PCnet ISA","pqfp",100,36,12,30,27],
+                ["Y1","Crystal","crystal",0,69,11,13,5],
+                ["JP1","Boot options","jumper",8,28.46,3.42,5.08,10.16]
+            ],
+            "details": [
+                ["mount",148,57,5,5],
+                ["mount",28,29,4,4]
+            ]
+        },
+        "Pro100Plus": {
+            "ids": ["i82558","i82557"],
+            "edge": "pciUniversal",
+            "offset": 41,
+            "size": [121,43],
+            "pcb": "#0e5a44",
+            "tab": 16,
+            "parts": [
+                ["J1","Twisted pair","rj45",8,0,17,18,17],
+                ["T1","Network magnetics","transformer",0,31,14,26,13],
+                ["U1","Ethernet controller","bga",196,73,19,16,16],
+                ["X1","Boot ROM","socket",32,106,22,14,15],
+                ["J2","Wake on LAN","header",3,115.23,10.19,2.54,7.62],
+                ["U2","EEPROM","soic",8,94,27,8,6],
+                ["Y1","Crystal","crystal",0,93,15,13,6]
+            ],
+            "details": [
+                ["mount",3,2,5,5],
+                ["mount",115,2,4,4]
+            ]
+        },
+        "AHA1542CF": {
+            "ids": ["aha154xcf","aha154xc","aha154xcp"],
+            "edge": "isa16",
+            "offset": 26,
+            "size": [165,99],
+            "pcb": "#284b40",
+            "right": true,
+            "parts": [
+                ["J1","SCSI","scsi",50,147,21,18,70],
+                ["J2","Floppy drive","idc",34,20.5,0.55,50.84,8.9],
+                ["J3","SCSI ribbon","idc",50,72.42,0.55,71.16,8.9],
+                ["U1","SCSI controller","pqfp",144,104,50,35,34],
+                ["U2","Bus interface","pqfp",100,26,21,28,27],
+                ["U3","Controller logic","plcc",68,75,20,20,22],
+                ["U4","Firmware ROM","dip",28,55,49,39,16,2,0,19],
+                ["U6","Static RAM","sop",28,31,53,21,12],
+                ["U7","Line buffer","soic",20,8,55,19,10],
+                ["U8.","Logic","soic",16,6,70,15,9,3,17,0],
+                ["U9.","Bus driver","soic",16,104,24,13,12,2,17,0],
+                ["Y1","Clock oscillator","crystal",0,96,50,6,13],
+                ["JP1","Activity LED header","header",4,5.42,4.23,10.16,2.54],
+                ["D1","Activity LED","led",0,25,12,5,5]
+            ],
+            "details": [
+                ["mount",17,2,5,5],
+                ["mount",57,90,5,5],
+                ["mount",140,90,5,5],
+                ["cap",39,13,6,6]
+            ]
+        },
+        "AHA2940": {
+            "ids": ["aha2940"],
+            "edge": "pci5",
+            "offset": 41,
+            "size": [146,81],
+            "pcb": "#2c4436",
+            "parts": [
+                ["J1","SCSI","scsi",50,0,11,13,49],
+                ["J2","Internal SCSI","idc",50,27.92,1.05,71.16,8.9],
+                ["JP1","LED header","header",4,122.92,3.73,10.16,2.54],
+                ["U1","AIC-7870","pqfp",160,59,34,35,34],
+                ["U2","BIOS","dip",28,105,30,37,18],
+                ["U3","Local RAM","soj",28,62,15,15,13],
+                ["U4","SCSI termination","soic",20,34,29,13,12],
+                ["U5","Support logic","plcc",32,34,49,14,14],
+                ["U6","Serial EEPROM","soic",8,129,61,9,10],
+                ["Y1","Oscillator","crystal",0,101,59,21,13],
+                ["D1","Activity LED","led",0,136,9,5,7]
+            ],
+            "details": [
+                ["mount",3,74,4,4],
+                ["mount",138,74,4,4],
+                ["cap",49,15,5,5],
+                ["cap",87,19,6,6],
+                ["cap",107,51,6,6],
+                ["cap",14,52,5,5]
+            ]
+        },
+        "AHA2940U": {
+            "base": "AHA2940",
+            "ids": ["aha2940u"],
+            "replace": {
+                "U1": ["U1","AIC-7880","pqfp",160,59,34,35,34]
+            }
+        },
+        "AHA2940U2W": {
+            "ids": ["aha2940u2"],
+            "edge": "pci5",
+            "offset": 44,
+            "size": [175,100],
+            "pcb": "#24573c",
+            "tab": 16,
+            "parts": [
+                ["J1","External wide SCSI","scsi",68,0,26,15,64],
+                ["J2","Internal wide SCSI","hd68",68,24.75,9.05,47.5,8.9],
+                ["J3","Internal SCSI","idc",50,89.92,15.05,71.16,8.9],
+                ["U1","AIC-7890","bga",272,66,50,32,32],
+                ["U2","Termination","plcc",32,149,48,17,17],
+                ["U3.","SCSI termination","soic",20,39,27,13,11,2,29,0],
+                ["U4","Line driver","soic",20,39,44,13,12],
+                ["U5","Logic","plcc",32,39,64,14,13],
+                ["U6","Support logic","plcc",32,127,79,12,13],
+                ["Y1","Oscillator","crystal",0,103,78,21,14],
+                ["JP1","LED header","header",4,162.42,21.23,10.16,2.54],
+                ["D1","Activity LED","led",0,163,32,7,5]
+            ],
+            "details": [
+                ["mount",5,9,5,5],
+                ["mount",166,8,5,5],
+                ["mount",165,92,5,5],
+                ["cap",27,28,5,5],
+                ["cap",82,32,6,6],
+                ["cap",92,32,6,6],
+                ["cap",60,87,6,6],
+                ["cap",70,87,6,6],
+                ["cap",96,87,6,6]
+            ]
+        },
+        "DC390F": {
+            "ids": ["ncr53c875"],
+            "edge": "pci5",
+            "offset": 41,
+            "size": [133,68],
+            "pcb": "#614a32",
+            "parts": [
+                ["J1","External wide SCSI","scsi",68,0,12,14,55],
+                ["J2","Internal wide SCSI","hd68",68,5.25,1.55,47.5,8.9],
+                ["J3","Internal SCSI","idc",50,59.42,1.55,71.16,8.9],
+                ["U1","53C875","pqfp",208,40,20,35,36],
+                ["U2","BIOS","dip",32,77,20,44,16],
+                ["U3.","SCSI terminator","soic",16,19,29,11,9,3,0,11],
+                ["U4.","RAM","soj",28,83,39,15,12,2,17,0],
+                ["U5","EEPROM","soic",8,120,40,10,9],
+                ["Y1","Clock oscillator","crystal",0,83,52,20,13],
+                ["D1","Activity LED","led",0,124,19,5,6]
+            ],
+            "details": [
+                ["mount",126,61,5,5],
+                ["cap",32,17,4,4],
+                ["cap",32,22,4,4],
+                ["cap",32,38,5,5],
+                ["cap",32,52,5,5]
+            ]
+        }
+    }
+}

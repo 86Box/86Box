@@ -226,15 +226,243 @@ checkCardEdges()
             QImage fitted = empty;
             QPainter a(&empty), b(&fitted);
             art.drawCard(a,socket,c.slot,{},QColor(),reverse);
-            const auto label = art.drawCard(b,socket,c.slot,c.card,QColor("#326294"),reverse);
+            const auto projection = art.drawCard(b,socket,c.slot,c.card,QColor("#326294"),reverse);
             a.end();
             b.end();
-            if (label.isEmpty() || !occupied.contains(label) || fitted == empty)
+            if (projection.isEmpty() || !occupied.contains(projection) || fitted == empty)
                 return false;
             for (int y=0; y<empty.height(); ++y)
                 for (int x=0; x<empty.width(); ++x)
                     if (!occupied.contains(x+.5,y+.5) && empty.pixel(x,y) != fitted.pixel(x,y))
                         return false;
+        }
+    }
+    return true;
+}
+
+static bool
+checkCardModels()
+{
+    CardArt::Library library;
+    SlotArt art;
+    if (library.resolve("missing").valid()) return false;
+    for (const auto &id : library.ids()) {
+        auto m=library.resolve(id);
+        if (!m.valid() || !QColor(m.board.pcbColour).isValid()) {
+            qWarning() << "Invalid expansion card" << id;
+            return false;
+        }
+        QSet<QString> refs;
+        QVector<QRectF> occupied;
+        int contacts=0;
+        for (const auto &part : m.board.components) {
+            const auto r=part.footprint.boundingRect();
+            if (part.kind=="edge") {
+                int count=0;
+                for (const auto &finger : m.fingers)
+                    if (r.adjusted(-.001,-.001,.001,.001).contains(finger)) ++count;
+                if (count*2!=part.package.value("pins").toInt()) {
+                    qWarning() << "Card edge outside tongue" << id;
+                    return false;
+                }
+                contacts+=count;
+                continue;
+            }
+            const int pins=part.package.value("pins").toInt();
+            const auto grid=CardArt::Header::profile(part.kind,pins);
+            if (grid.rows) {
+                const double length=std::max(r.width(),r.height());
+                const double width=std::min(r.width(),r.height());
+                const double pitch=part.kind=="header2" ? 2. : part.kind=="mezzanine" || part.kind=="hd68" ? 1.27 : 2.54;
+                if (pins!=grid.rows*grid.columns || qAbs(grid.pitch-pitch)>.001 ||
+                    (grid.columns-1)*pitch+grid.post+2*grid.wall>length+.001 ||
+                    (grid.rows-1)*pitch+grid.post+2*grid.wall>width+.001 ||
+                    (!grid.wall && (qAbs(length-grid.columns*pitch)>.001 || qAbs(width-grid.rows*pitch)>.001))) {
+                    qWarning() << "Header pitch or housing" << id << part.model;
+                    return false;
+                }
+            }
+            if ((part.kind=="power" || part.kind=="d2pak") && !(pins==3 || pins==5)) return false;
+            if (part.model.isEmpty() || refs.contains(part.model)) {
+                qWarning() << "Duplicate or missing card reference" << id << part.model;
+                return false;
+            }
+            for (const auto &other : occupied) {
+                const auto overlap=r.intersected(other);
+                if (overlap.width()>.01 && overlap.height()>.01) {
+                    qWarning() << "Overlapping card parts" << id << part.model;
+                    return false;
+                }
+            }
+            occupied.append(r);
+            refs.insert(part.model);
+        }
+        if (contacts!=m.fingers.size()) return false;
+        for (const auto &entry : m.memory.value("banks").toArray()) {
+            const auto bank=entry.toArray();
+            if (bank.size()<2 || m.memoryKey().isEmpty()) return false;
+            for (int i=1;i<bank.size();++i)
+                if (!refs.contains(bank.at(i).toString())) return false;
+        }
+    }
+    const auto probe=library.resolve("postcard");
+    if (!probe.diagnostic || probe.bracket || probe.postCode!=-1 ||
+        !library.resolve("postcard_asus").diagnostic || CardArt::segments(-1)) return false;
+    QSet<int> digits;
+    for (int i=0;i<16;++i) digits.insert(CardArt::segments(i));
+    if (digits.size()!=16 || digits.contains(0) || CardArt::segments(0)!=0x3f || CardArt::segments(8)!=0x7f)
+        return false;
+    auto component=[](const CardArt::Model &m,const QString &ref) -> Component {
+        for (const auto &part : m.board.components)
+            if (part.model==ref) return part;
+        return {};
+    };
+    auto ssi=library.resolve("ssi2001");
+    ssi.setOption("base",0x2e0);
+    ssi.setOption("gameport",1);
+    ssi.setOption("sid_config",1);
+    if (!component(ssi,"U10").label.contains("8580R5") ||
+        CardArt::Switches::mask(component(ssi,"JP2"))!=1 ||
+        CardArt::Switches::mask(component(ssi,"JP3"))!=8) return false;
+    ssi.setOption("sid_config",0);
+    if (!component(ssi,"U10").label.contains("6581R4")) return false;
+    auto v1000=library.resolve("verite_v1000");
+    for (int size : {2,4,2}) {
+        v1000.setMemory(size);
+        if (component(v1000,"U13").package.value("populated")!=QJsonValue(size==4)) return false;
+    }
+    auto thriller=library.resolve("rdv2x_thriller3d");
+    for (const auto &name : {"4mb","8mb","4mb"}) {
+        const auto size=CardArt::biosMemory(name);
+        thriller.setOption("bios",size);
+        if (!component(thriller,"U2").label.startsWith(QString::number(size/4)+" MiB")) return false;
+    }
+    // The covered socket retains its moulded walls. Only the edge of
+    // the PCB occupies the channel. The bracket extends to the rear stop.
+    const auto ether=library.resolve("3c509b");
+    const auto adlib=library.resolve("adlib");
+    const QRectF socket(80,4,320,24);
+    for (bool reverse : {false,true}) {
+        auto paint=[&](const CardArt::Model &card,QImage &image) {
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            return art.drawCard(p,socket,{Bus::Isa,16},{Bus::Isa,8},
+                                card.valid() ? QColor("#123456") : QColor(),reverse,&card,72,5);
+        };
+        QImage empty(480,32,QImage::Format_ARGB32_Premultiplied);
+        QImage full=empty,shortCard=empty;
+        paint({},empty);
+        const auto covered=paint(ether,full);
+        const auto partial=paint(adlib,shortCard);
+        const int tip=reverse ? 464 : 15;
+        const int end=reverse ? 115 : 365;
+        if (!covered.contains(socket) || !partial.contains(tip,16) || partial.contains(end,16) ||
+            !full.pixelColor(tip,16).alpha() || full.pixel(end,16)==empty.pixel(end,16) ||
+            shortCard.pixel(end,16)!=empty.pixel(end,16) ||
+            full.pixel(end,reverse ? 5 : 26)!=empty.pixel(end,reverse ? 5 : 26))
+            return false;
+    }
+    const auto agp=library.resolve("voodoo3_2k_agp");
+    if (agp.fingers.size()!=62 || agp.necks.size()!=62) return false;
+    for (int i=0;i<62;++i) {
+        const auto pad=agp.fingers.at(i);
+        const auto neck=agp.necks.at(i);
+        if (qAbs(pad.center().x()-neck.center().x())>.001 ||
+            qAbs(pad.width()-1.09)>.001 || qAbs(neck.width()-.60)>.001 ||
+            qAbs(i%2 ? pad.top()-neck.bottom() : pad.bottom()-neck.top())>.001 ||
+            (i && qAbs(pad.center().x()-agp.fingers.at(i-1).center().x()-(i==21 ? 5. : 1.))>.001))
+            return false;
+    }
+    for (const char *id : {"sbawe32","sbawe32_pnp","sbawe64","guspnp"}) {
+        auto m=library.resolve(id);
+        const auto before=m.bounds();
+        m.setMemory(QString::fromLatin1(id)=="guspnp" ? 3 : 8192);
+        if (before!=m.bounds()) return false;
+        int modules=0;
+        for (int i=0;i<m.board.components.size();++i) {
+            const auto &part=m.board.components.at(i);
+            if (part.kind!="simm") continue;
+            const auto box=m.visiblePart(i);
+            if (!before.contains(box) || !part.package.value("populated").toBool()) return false;
+            if (part.package.value("pins").toInt()!=26 && box==part.footprint.boundingRect()) return false;
+            ++modules;
+        }
+        if (modules!=2) return false;
+    }
+    const auto populated=[&](const char *id,int value) {
+        auto model=library.resolve(id);
+        model.setMemory(value);
+        int count=0;
+        for (const auto &part : model.board.components)
+            if (part.package.value("populated").toBool()) ++count;
+        return count;
+    };
+    if (populated("sbawe32",512)!=0 || populated("sbawe32",8192)!=2 ||
+        populated("s3_vision864_vlb",1)!=0 || populated("s3_vision864_vlb",2)!=2 ||
+        populated("guspnp",8)!=1 || populated("guspnp",3)!=2 ||
+        !library.resolve("aha2940u").valid() || library.resolve("pcnetfastplus").fingers.size()!=58)
+        return false;
+
+    const struct {
+        const char *id;
+        Physical type;
+        int contacts;
+    } cards[] = {
+        {"voodoo", {Bus::Pci,32,V50}, 60},
+        {"diamond_monster_3d", {Bus::Pci,32,V50}, 60},
+        {"voodoo_2", {Bus::Pci,32,V50}, 60},
+        {"diamond_monster_3d_2", {Bus::Pci,32,V50}, 60},
+        {"voodoo3_2k_agp", {Bus::Agp,32,V33}, 62},
+        {"voodoo3_3k_agp", {Bus::Agp,32,V33}, 62},
+        {"adlib", {Bus::Isa,8}, 31},
+        {"sb16", {Bus::Isa,16}, 49},
+        {"cl_gd5428_migrated_vlb", {Bus::Vlb,32}, 31+45+11}
+    };
+    for (const auto &card : cards) {
+        const auto m=library.resolve(card.id);
+        if (!m.valid() || m.fingers.size()!=card.contacts) return false;
+        int contacts=0, memory=0;
+        for (const auto &part : m.board.components) {
+            const auto r=part.footprint.boundingRect();
+            if (part.kind!="edge") {
+                if (!m.body().contains(r)) return false;
+                if (part.package.value("form").toString()=="soj") ++memory;
+                continue;
+            }
+            int pads=0;
+            for (const auto &finger : m.fingers) {
+                if (!r.adjusted(-.001,-.001,.001,.001).contains(finger)) continue;
+                ++pads;
+            }
+            if (pads*2!=part.package.value("pins").toInt()) return false;
+            contacts+=pads;
+        }
+        if (contacts!=card.contacts) return false;
+        if (QString::fromLatin1(card.id)=="voodoo") {
+            if (memory!=8 || qAbs(m.fingers[49].center().x()-m.fingers[48].center().x()-3.81)>.001)
+                return false;
+        }
+        const QRectF slot(5,4,300,18);
+        for (bool reverse : {false,true}) {
+            QImage standard(310,26,QImage::Format_ARGB32_Premultiplied);
+            standard.fill(Qt::transparent);
+            auto fitted=standard;
+            QPainter a(&standard), b(&fitted);
+            const QColor colour("#325892");
+            art.drawCard(a,slot,card.type,card.type,colour,reverse);
+            const auto projection=art.drawCard(b,slot,card.type,card.type,colour,reverse,&m);
+            a.end();
+            b.end();
+            if (!slot.contains(projection) || fitted==standard) return false;
+            if (card.type.bus==Bus::Vlb) {
+                QImage empty(standard.size(),standard.format());
+                empty.fill(Qt::transparent);
+                QPainter p(&empty);
+                art.drawCard(p,slot,card.type,{},QColor(),reverse);
+                p.end();
+                for (int y=4;y<22;++y)
+                    if (fitted.pixel(155,y)!=empty.pixel(155,y)) return false;
+            }
         }
     }
     return true;
@@ -664,6 +892,10 @@ main(int argc, char **argv)
     const auto pack = QString::fromLocal8Bit(argv[2]);
     if (!QResource::registerResource(pack) || !checkCardEdges()) {
         qCritical() << "Expansion card footprint or exposed contacts";
+        return 1;
+    }
+    if (!checkCardModels()) {
+        qCritical() << "Expansion card model or edge geometry";
         return 1;
     }
     if (!checkArt() || !checkFpuArt() || !checkPopulation() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {

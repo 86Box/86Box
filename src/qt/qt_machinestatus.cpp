@@ -17,12 +17,14 @@
  *          Copyright 2026 Marcos Alves
  */
 #include "qt_machinestatus.hpp"
+#include "qt_card_preview.hpp"
 
 extern "C" {
 #include <86box/86box.h>
 #include <86box/hdd.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/postcard.h>
 #include <86box/cartridge.h>
 #include <86box/cassette.h>
 #include <86box/cdrom.h>
@@ -555,7 +557,8 @@ struct MachineStatus::States {
     std::unique_ptr<ClickableLabel>            sound;
     std::unique_ptr<ClickableLabel>            dynarec;
     std::unique_ptr<ClickableLabel>            pccard;
-    std::unique_ptr<QLabel>                    text;
+    std::unique_ptr<ClickableLabel>            text;
+    QPointer<Expansion::CardArt::PostViewer>   postViewer;
 
     std::array<std::unique_ptr<QLabel>, BOARD_LED_MAX> board_leds;
     std::array<int, BOARD_LED_MAX>                     board_led_shown;
@@ -1435,7 +1438,30 @@ MachineStatus::refresh(QStatusBar *sbar)
        it a top-level window, which flashes on screen until it is reparented. */
     d->dynarec->setVisible(cpu_use_dynarec);
 
-    d->text = std::make_unique<QLabel>();
+    d->text = std::make_unique<ClickableLabel>();
+    d->text->setTextFormat(Qt::PlainText);
+    if (postcard_enabled) {
+        connect(d->text.get(), &ClickableLabel::clicked, this, [this, sbar](QPoint) {
+            if (!d->text->text().startsWith(QStringLiteral("POST:"))) return;
+            if (!d->postViewer) {
+                using namespace Expansion::CardArt;
+                QObject resources;
+                if (!mountArtwork(&resources)) return;
+                const Library cards;
+                auto probe=cards.resolve("postcard");
+                if (!probe.valid()) return;
+                probe.postCode=postcard_display_code();
+                d->postViewer=new PostViewer(sbar->window(),probe,cards.resolve("postcard_asus"));
+                d->postViewer->setAttribute(Qt::WA_DeleteOnClose);
+                connect(this,&QObject::destroyed,d->postViewer.data(),&QDialog::close);
+            }
+            d->postViewer->showNormal();
+            d->postViewer->raise();
+            d->postViewer->activateWindow();
+        });
+    } else if (d->postViewer) {
+        d->postViewer->close();
+    }
     sbar->addWidget(d->text.get());
 
     sbar_initialized = true;
@@ -1454,6 +1480,15 @@ void
 MachineStatus::message(const QString &msg)
 {
     d->text->setText(msg);
+    if (postcard_enabled) {
+        const bool post=msg.startsWith(QStringLiteral("POST:"));
+        if (post != (d->text->cursor().shape()==Qt::PointingHandCursor)) {
+            d->text->setCursor(post ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            d->text->setToolTip(post ? tr("View POST card") : QString());
+        }
+        // Already queued on the GUI thread by statusBarMessage. No polling.
+        if (d->postViewer) d->postViewer->setCode(postcard_display_code());
+    }
 }
 
 QString

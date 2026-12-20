@@ -1,0 +1,1585 @@
+{
+    "models": {
+        "verite1000": {
+            "ids": ["verite_v1000"],
+            "edge": "pci5",
+            "offset": 41.3,
+            "tab": 15.4,
+            "size": [175.3,98.6],
+            "pcb": "#17724f",
+            "copper": "#0c5940",
+            "parts": [
+                ["U8","Vérité V1000L-P","pqfp",240,69.5,56.7,36,36],
+                ["U2","Bt485AKPJ135 · RAMDAC","plcc",84,42.4,12.6,31.8,31.8],
+                ["U7","29EE512 · Video BIOS","plcc",32,84.8,12.7,13.6,16.4],
+                ["U9","512 KiB EDO DRAM","soj",40,113.5,8.5,26,12.2],
+                ["U10","512 KiB EDO DRAM","soj",40,113.5,31.6,26,12.2],
+                ["U11","512 KiB EDO DRAM","soj",40,113.5,54.6,26,12.2],
+                ["U12","512 KiB EDO DRAM","soj",40,113.5,77.6,26,12.2],
+                ["U13","512 KiB EDO DRAM","soj",40,143,8.5,26,12.2],
+                ["U14","512 KiB EDO DRAM","soj",40,143,31.6,26,12.2],
+                ["U15","512 KiB EDO DRAM","soj",40,143,54.6,26,12.2],
+                ["U16","512 KiB EDO DRAM","soj",40,143,77.6,26,12.2],
+                ["U17","LT1086 · Voltage regulator","d2pak",3,3.3,52.3,15,10.16],
+                ["U4","Support logic","soic",8,48,63.4,5,6.1],
+                ["U5","Support logic","soic",16,55.3,52.7,10,7.5],
+                ["U6","Clock generator","soic",20,40.5,80.8,13,11.2],
+                ["Y1","Clock crystal","crystal",0,27,85.3,4.9,11.4],
+                ["J1","VGA output","vga",15,0,17.6,15,31.8]
+            ],
+            "details": [
+                ["mount",2.1,1.8,3.6,3.6,2,167,0],
+                ["mount",169.1,92.9,3.6,3.6],
+                ["mount",58.5,85,4.3,4.3]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [[4,"U13","U14","U15","U16"]]
+            }
+        },
+        "ct6240": {
+            "ids": ["creative_ct6240"],
+            "edge": "pci5",
+            "offset": 41.4,
+            "tab": 14.8,
+            "size": [169,100],
+            "pcb": "#175b37",
+            "copper": "#0c402d",
+            "missingFingers": [[1,2],[7,10],[14,14],[25,25],[31,31],[36,36],[39,43],[52,52],[58,58]],
+            "parts": [
+                ["U4","Vérité V1000-E","pqfp",240,60.9,53.7,36,36],
+                ["U3","ATT21C505 · RAMDAC","plcc",84,34,7.5,31.8,31.8],
+                ["U5","29EE010 · Video BIOS","plcc",32,150,19,13.6,16.4],
+                ["U6","KM416C254DJ · 512 KiB EDO DRAM","soj",40,79.7,19.5,26.5,12.2],
+                ["U7","KM416C254DJ · 512 KiB EDO DRAM","soj",40,106.4,38,26.5,12.2],
+                ["U8","KM416C254DJ · 512 KiB EDO DRAM","soj",40,106.4,57.4,26.5,12.2],
+                ["U9","KM416C254DJ · 512 KiB EDO DRAM","soj",40,106.4,76.8,26.5,12.2],
+                ["U10","KM416C254DJ · 512 KiB EDO DRAM","soj",40,112.6,20.2,26.5,12.2],
+                ["U11","KM416C254DJ · 512 KiB EDO DRAM","soj",40,138.3,38,26.5,12.2],
+                ["U12","KM416C254DJ · 512 KiB EDO DRAM","soj",40,138.3,57.4,26.5,12.2],
+                ["U13","KM416C254DJ · 512 KiB EDO DRAM","soj",40,138.3,76.8,26.5,12.2],
+                ["U1","Clock generator","soic",20,28.5,70.5,11.2,13],
+                ["X1","Clock crystal","crystal",0,21.8,70.7,4.9,11.4],
+                ["P1","VGA output","vga",15,0,32.7,15.3,31.8]
+            ],
+            "details": [
+                ["mount",4.4,2.1,5.2,5.2],
+                ["mount",18,3.1,4,4,2,0,89.8],
+                ["mount",161.8,3.1,3.5,3.5,2,0,89.8]
+            ]
+        },
+        "stealth2s220": {
+            "ids": ["rdv2x_stealth_ii_s220"],
+            "edge": "pci5",
+            "offset": 41.5,
+            "tab": 15.5,
+            "size": [156.2,94.3],
+            "pcb": "#146535",
+            "copper": "#0d4825",
+            "missingFingers": [[1,2],[7,10],[14,14],[25,25],[31,31],[36,36],[39,43],[52,52],[58,58]],
+            "flipped": ["VR2"],
+            "parts": [
+                ["U1","Vérité V2100","bga",320,61,53.5,27,27],
+                ["U2","D4818150GF · 1 MiB SGRAM","tqfp",100,92.5,12.3,18,24],
+                ["U3","D4818150GF · 1 MiB SGRAM","tqfp",100,115.2,32.8,24,18],
+                ["U4","D4818150GF · 1 MiB SGRAM","tqfp",100,63.4,12.3,18,24],
+                ["U5","D4818150GF · 1 MiB SGRAM","tqfp",100,115.2,58.8,24,18],
+                ["U8","AT29LV010A · Video BIOS","plcc",32,127.5,9,16.4,13.6],
+                ["U11","HC74A · Flip-flop","soic",14,44,28.7,9,7.3],
+                ["U12","ADG431BR · Analog switch","soic",16,32,28.7,10,7.3],
+                ["VR2","SC1587CM · Voltage regulator","d2pak",3,24,77.5,15.8,10.16],
+                ["Y1","14.318 MHz crystal","crystal",0,41.5,48.2,11.4,4.9],
+                ["P1","VGA output","vga",15,0,33.2,14.4,31.8],
+                ["J1","Feature connector","header",26,14.1,5,33.02,5.08]
+            ],
+            "details": [
+                ["mount",3.3,10.3,3.7,3.7],
+                ["mount",149.4,3,3.7,3.7]
+            ]
+        },
+        "verite2200": {
+            "ids": ["rdv2x_v2200_experimental"],
+            "edge": "pciUniversal",
+            "offset": 40.5,
+            "tab": 14.5,
+            "size": [140,87],
+            "pcb": "#ac2f27",
+            "copper": "#7a2424",
+            "flipped": ["U9"],
+            "parts": [
+                ["U1","Vérité V2200","bga",320,66.4,52.3,27,27],
+                ["U2","SGRAM","tqfp",100,92.4,5.1,18,24],
+                ["U3","SGRAM","tqfp",100,110.8,31.8,24,18],
+                ["U4","SGRAM","tqfp",100,62,5.1,18,24],
+                ["U5","SGRAM","tqfp",100,110.8,56.2,24,18],
+                ["U6","VPX 3225D · Video decoder","plcc",44,32.8,55.8,18.6,18.6],
+                ["U7","Bt864AKPF · Video encoder","pqfp",52,28.5,15,18,18],
+                ["U8","29LE512 · Video BIOS","plcc",32,80.4,29.8,13.6,16.4],
+                ["U9","LT1086 · Voltage regulator","d2pak",3,118.3,3.8,10.16,15],
+                ["U10","Support logic","soic",14,21.5,8,6.1,8.7],
+                ["U11","Support logic","soic",14,22,64,6.1,8.7],
+                ["Y1","14.318 MHz crystal","crystal",0,59,37.4,11.4,4.9],
+                ["Y2","20.25 MHz crystal","crystal",0,38.5,46.6,11.4,4.9],
+                ["J1","Feature connector","header",26,20,0.5,33.02,5.08],
+                ["J2","S-Video output","minidin",4,0,6.8,13,13],
+                ["J3","Composite video output","rca",2,0,20.1,10.5,9.4],
+                ["J4","VGA output","vga",15,0,30,15,31.8],
+                ["J5","Composite video input","rca",2,0,62.2,10.5,9.4],
+                ["J6","S-Video input","minidin",4,0,72,13,13]
+            ],
+            "details": [
+                ["mount",133.8,1.3,3.4,3.4]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [[4,"U4","U5"]],
+                "chips": ["U2","U3","U4","U5"],
+                "densities": [[2,"1 MiB SGRAM"],[4,"1 MiB SGRAM"],[8,"2 MiB SGRAM"],[16,"4 MiB SGRAM"]]
+            }
+        },
+        "thriller3d": {
+            "ids": ["rdv2x_thriller3d"],
+            "edge": "pci5",
+            "offset": 41.5,
+            "tab": 15.5,
+            "size": [154,96.6],
+            "pcb": "#1b603e",
+            "copper": "#173d31",
+            "flipped": ["U9","U12"],
+            "parts": [
+                ["U1","Vérité V2200","bga",320,79.7,55.3,27,27],
+                ["U2","SGRAM","tqfp",100,99.2,11.6,18,24],
+                ["U3","SGRAM","tqfp",100,121.7,41.5,24,18],
+                ["U4","SGRAM","tqfp",100,70,11.6,18,24],
+                ["U5","SGRAM","tqfp",100,121.7,69.8,24,18],
+                ["U6","VPX 3225D · Video decoder","plcc",44,29,64.6,18.6,18.6],
+                ["U9","Voltage regulator","power",3,130.3,4.8,22.4,10.16],
+                ["U10","AT29LV512 · Video BIOS","plcc",32,130.2,17.6,16.4,13.6],
+                ["U11","Bt864AKPF · Video encoder","pqfp",52,31,23.6,18,18],
+                ["U12","Voltage regulator","d2pak",3,50.7,18.9,14.4,10.16],
+                ["U14","Support logic","soic",14,64,79.9,7.2,9],
+                ["U17","74F125 · Bus buffer","soic",14,53.1,79.9,7.2,9],
+                ["Y1","Clock crystal","crystal",0,73.2,44.1,11.4,4.9],
+                ["Y2","Video decoder crystal","crystal",0,23.6,66.8,4.9,11.4],
+                ["J1","Feature connector","header",26,20.8,3.5,33.02,5.08],
+                ["J3","S-Video input","minidin",4,0,84.6,13,12],
+                ["J4","Composite video input","rca",2,0,73.8,10,10],
+                ["J5","S-Video output","minidin",4,0,13,13,14.5],
+                ["J6","Composite video output","rca",2,0,28.9,10,10],
+                ["J7","Auxiliary header","header",4,3,8.4,10.16,2.54],
+                ["J8","VGA output","vga",15,0,41.6,15.7,31.8]
+            ],
+            "details": [
+                ["mount",1.3,1,3.5,3.5,2,147.9,0]
+            ],
+            "memory": {
+                "key": "bios",
+                "chips": ["U2","U3","U4","U5"],
+                "densities": [[4,"1 MiB SGRAM"],[8,"2 MiB SGRAM"]]
+            }
+        },
+        "vision864vl": {
+            "ids": ["s3_vision864_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [241,82],
+            "pcb": "#347549",
+            "right": true,
+            "parts": [
+                ["U1","Vision864","pqfp",208,20,15,34,32],
+                ["M11","Video RAM","soj",40,83,4,13,31],
+                ["X12","Video RAM expansion","soj_socket",40,98,3,15,33],
+                ["M13","Video RAM","soj",40,125,4,13,31],
+                ["X14","Video RAM expansion","soj_socket",40,141,3,15,33],
+                ["U3","Video BIOS","dip",28,136,63,38,16],
+                ["U2","RAMDAC","plcc",68,108,43,17,17],
+                ["P1","VGA output","vga",15,228,2,13,32],
+                ["J18","Feature connector","header",26,174.99,1.46,33.02,5.08],
+                ["JP19","Jumper block","jumper",32,165.68,10.46,40.64,5.08],
+                ["U20","Support logic","soic",20,15,53,14,10,4,16,0],
+                ["U21","Support logic","soic",20,15,67,14,10,4,16,0],
+                ["U22","Support logic","soic",16,77,52,10,9],
+                ["U23","Support logic","soic",16,181,67,14,10],
+                ["Y24","Clock oscillator","crystal",0,70,21,6,14]
+            ],
+            "details": [
+                ["mount",232,72,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X12","X14"]
+                ]
+            }
+        },
+        "s3805": {
+            "ids": ["s3_86c805_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [244,83],
+            "pcb": "#21553c",
+            "right": true,
+            "parts": [
+                ["U1","86C805","pqfp",208,111,25,32,32],
+                ["P1","VGA output","vga",15,229,4,15,30],
+                ["U3","Video BIOS","dip",28,161,63,40,16],
+                ["U2","RAMDAC","plcc",68,186,31,24,24],
+                ["Y14","Clock oscillator","crystal",0,165,43,17,11],
+                ["J15","Feature connector","header",26,180.49,7.46,33.02,5.08],
+                ["M16","Video RAM","soj",40,48,9,26,12,2,0,41],
+                ["X17","Video RAM expansion","ram_socket",20,6,10,10,26,4,10.5,0],
+                ["X18","Video RAM expansion","ram_socket",20,6,41,10,26,4,10.5,0],
+                ["JP19","Jumper block","jumper",10,229.46,35.65,5.08,12.7],
+                ["U20","Support logic","soic",16,148,19,12,9],
+                ["U21","Support logic","soic",16,143,61,11,9],
+                ["X22","Video RAM expansion","soj_socket",40,81,10,24,11,2,0,19]
+            ],
+            "details": [
+                ["mount",231,74,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X171","X172","X173","X174","X181","X182","X183","X184","X221","X222"]
+                ]
+            }
+        },
+        "trio": {
+            "ids": ["s3_trio64_pci","s3_trio32_pci","s3_trio64vplus_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [122,78],
+            "pcb": "#20764a",
+            "tab": 14,
+            "parts": [
+                ["U1","Trio graphics controller","pqfp",208,42,28,30,30],
+                ["M11","Video RAM","soj",40,89,29,27,12,2,0,20],
+                ["X12","Video RAM expansion","soj_socket",40,48,3,31,15,2,35,0],
+                ["P1","VGA output","vga",15,0,22,14,30],
+                ["U3","Video BIOS","dip",28,2,57,38,16],
+                ["J15","Feature connector","header",26,9.99,2.46,33.02,5.08],
+                ["U16","Support logic","soic",16,22,11,13,9],
+                ["Y17","Clock oscillator","crystal",0,23,21,14,7]
+            ],
+            "details": [
+                ["mount",4,3,3,3],
+                ["cap",116,17,4,4]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "triodx": {
+            "ids": ["s3_trio64v2dx_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [148,74],
+            "pcb": "#5a7738",
+            "tab": 14,
+            "parts": [
+                ["U1","Trio64V2/DX","pqfp",208,61,29,31,31],
+                ["M11","Video RAM","soj",40,115,38,28,12,2,0,18],
+                ["X12","Video RAM expansion","soj_socket",40,70,2,32,14,2,36,0],
+                ["U3","Video BIOS","dip",28,105,19,39,16],
+                ["J14","Feature connector","header",26,10.49,6.46,33.02,5.08],
+                ["JP15","Jumper block","jumper",6,50.69,5.96,7.62,5.08],
+                ["P1","VGA output","vga",15,0,31,14,30],
+                ["Y17","Clock oscillator","crystal",0,47,15,8,12]
+            ],
+            "details": [
+                ["cap",56,24,5,5],
+                ["cap",102,61,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "virgevx": {
+            "ids": ["virge_vx_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [183,104],
+            "pcb": "#1e633f",
+            "tab": 14,
+            "parts": [
+                ["U1","ViRGE/VX","bga",256,59,53,32,32],
+                ["U3","Video BIOS","dip",28,99,54,16,38],
+                ["M12","Video RAM","soj",40,140,5,30,16,4,0,23],
+                ["P1","VGA output","vga",15,0,74,15,30],
+                ["J14","Feature connector","header",26,30.99,11.46,33.02,5.08],
+                ["J15","Expansion connector","header2",40,27.5,26.0,40.0,4],
+                ["Y16","Clock oscillator","crystal",0,54,40,13,6],
+                ["J17","Expansion connector","mezzanine",80,125.96,23.33,5.08,53.34],
+                ["J18","Expansion connector","mezzanine",80,175.46,24.33,5.08,53.34],
+                ["JP19","Jumper block","jumper",6,34.19,93.96,7.62,5.08]
+            ],
+            "details": [
+                ["mount",177,96,4,4],
+                ["mount",174,3,4,4]
+            ]
+        },
+        "virgedx": {
+            "ids": ["virge_dx_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [128,68],
+            "pcb": "#386b37",
+            "tab": 14,
+            "parts": [
+                ["U1","ViRGE/DX","pqfp",208,69,30,32,32],
+                ["M11","Video RAM","soj",40,6,6,29,12,3,40,0],
+                ["M12","Video RAM","soj",40,112,32,12,28],
+                ["U3","Video BIOS","dip",28,20,51,39,15],
+                ["P1","VGA output","vga",15,0,29,15,31],
+                ["J15","Feature connector","header",26,21.49,27.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,58,27,9,4],
+                ["U17","Support logic","soic",16,116,21,9,7]
+            ],
+            "details": [
+                ["cap",122,5,4,4],
+                ["cap",122,61,4,4],
+                ["cap",61,61,4,4]
+            ]
+        },
+        "virgegx": {
+            "ids": ["virge385_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [175,87],
+            "pcb": "#344f34",
+            "tab": 14,
+            "parts": [
+                ["U1","ViRGE/GX","pqfp",208,61,42,32,32],
+                ["M11","Video RAM","tsop",50,111,39,22,19,2,34,0],
+                ["U3","Video BIOS","plcc",32,153,67,17,17],
+                ["J13","Expansion connector","header2",40,107.0,69.0,40.0,4],
+                ["P1","VGA output","vga",15,0,23,14,31],
+                ["Y15","Clock oscillator","crystal",0,22,56,12,6],
+                ["J16","Feature connector","header",26,40.49,8.46,33.02,5.08],
+                ["J17","Expansion connector","header2",40,97.0,10.0,40.0,4]
+            ],
+            "details": [
+                ["mount",8,4,5,5,2,155,0]
+            ]
+        },
+        "trio3d": {
+            "ids": ["trio3d2x_agp"],
+            "edge": "agp33",
+            "offset": 59,
+            "size": [135,68],
+            "pcb": "#265444",
+            "tab": 14,
+            "parts": [
+                ["U1","Trio3D/2X","pqfp",208,64,21,31,31],
+                ["M11","Video RAM","tsop",50,106,31,21,11,2,0,13],
+                ["P1","VGA output","vga",15,0,17,14,30],
+                ["J13","Feature connector","header",26,18.49,3.46,33.02,5.08],
+                ["U3","Video BIOS","dip",28,16,47,38,16],
+                ["Y15","Clock oscillator","crystal",0,59,12,11,5],
+                ["U16","Support logic","soic",16,32,32,14,10]
+            ],
+            "details": [
+                ["mount",4,4,4,4,2,121,0],
+                ["mount",4,59,4,4]
+            ]
+        },
+        "savagepci": {
+            "ids": ["savage4_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [141,74],
+            "pcb": "#213751",
+            "tab": 14,
+            "parts": [
+                ["HS1","Savage4 · Heat sink","sink",0,76,25,38,38],
+                ["M11","Video RAM","tsop",50,68,2,11,22,2,23,0],
+                ["M12","Video RAM","tsop",50,117,13,22,11,2,0,27],
+                ["P1","VGA output","vga",15,0,9,15,31],
+                ["Y14","Clock oscillator","crystal",0,66,54,9,5],
+                ["U15","Support logic","soic",16,44,42,15,14],
+                ["U3","Video BIOS","plcc",32,25,48,17,18],
+                ["VR17","Voltage regulator","power",3,36,6,11,10]
+            ],
+            "details": []
+        },
+        "savageagp": {
+            "ids": ["savage4_agp"],
+            "edge": "agp33",
+            "offset": 59,
+            "size": [151,66],
+            "pcb": "#155931",
+            "tab": 14,
+            "parts": [
+                ["HS1","Savage4 · Heat sink","sink",0,90,32,31,31],
+                ["M11","Video RAM","tsop",50,82,11,20,10,2,25,0],
+                ["M12","Video RAM","tsop",50,134,14,10,20,2,0,24],
+                ["P1","VGA output","vga",15,0,3,15,30],
+                ["J14","Feature connector","header",26,50.49,3.46,33.02,5.08],
+                ["Y15","Clock oscillator","crystal",0,77,55,11,6],
+                ["U3","Video BIOS","plcc",32,49,28,14,14],
+                ["VR17","Voltage regulator","power",3,127,3,13,9]
+            ],
+            "details": []
+        },
+        "gd540x": {
+            "ids": ["cl_gd5401_isa","cl_gd5402_isa"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [159,45],
+            "pcb": "#207145",
+            "right": true,
+            "parts": [
+                ["U1","GD540x","pqfp",132,76,4,34,34],
+                ["U3","Video BIOS","dip",28,3,4,37,15],
+                ["M12","Video RAM","soj",20,42,3,23,8,2,0,15],
+                ["U13","Logic","dip",20,3,27,26,9],
+                ["P1","VGA output","vga",15,145,3,14,30]
+            ],
+            "details": []
+        },
+        "gd542x": {
+            "ids": ["cl_gd5420_isa","cl_gd5422_migrated_isa","cl_gd5426_migrated_isa","cl_gd5428_isa","cl_gd5429_isa"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [160,65],
+            "pcb": "#8b8745",
+            "right": true,
+            "parts": [
+                ["U1","GD542x","pqfp",160,74,3,35,34],
+                ["U3","Video BIOS","dip",28,67,45,39,17],
+                ["M12","Video RAM","soj",40,3,3,12,26,4,17,0],
+                ["U13","Logic","dip",16,34,34,8,22,2,13,0],
+                ["J14","Feature connector","header",26,108.99,50.46,33.02,5.08],
+                ["P1","VGA output","vga",15,146,14,14,31]
+            ],
+            "details": [
+                ["cap",67,39,4,4],
+                ["cap",142,58,4,4]
+            ]
+        },
+        "et3000": {
+            "ids": ["et3000ax"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [239,98],
+            "pcb": "#224c47",
+            "right": true,
+            "parts": [
+                ["U1","ET3000AX","pqfp",132,69,31,32,31],
+                ["M11","Video RAM","dip",16,5,5,10,21,4,0,23],
+                ["M12","Video RAM","dip",16,18,5,10,21,4,0,23],
+                ["M13","Video RAM expansion","ram_socket",16,31,5,10,21,4,0,23],
+                ["M14","Video RAM expansion","ram_socket",16,44,5,10,21,4,0,23],
+                ["Y15","Clock oscillator","crystal",0,103,4,19,12,2,0,16],
+                ["Y16","Clock oscillator","crystal",0,125,4,19,12,2,0,16],
+                ["U3","Video BIOS","dip",28,153,29,39,16],
+                ["U18","Logic","dip",28,153,47,39,15],
+                ["P1","VGA output","vga",15,225,19,14,30],
+                ["P20","Digital monitor output","vga_in",9,225,62,14,30],
+                ["U21","Logic","dip",16,65,80,24,9,6,26,0],
+                ["U22","Logic","dip",16,103,34,22,8,2,0,11],
+                ["U23","Logic","dip",16,192,25,22,8,3,0,12]
+            ],
+            "details": [
+                ["mount",58,93,4,4]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [512,"M131","M132","M133","M134","M141","M142","M143","M144"]
+                ]
+            }
+        },
+        "et4000": {
+            "ids": ["et4000ax"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [214,98],
+            "pcb": "#aa9135",
+            "right": true,
+            "parts": [
+                ["U1","ET4000AX","pqfp",144,50,7,34,34],
+                ["M11","Video RAM","dip",20,7,5,26,9,4,0,10],
+                ["M12","Video RAM expansion","ram_socket",20,7,56,26,9,4,0,10],
+                ["U2","RAMDAC","dip",28,143,25,38,17],
+                ["U3","Video BIOS","dip",28,142,73,37,17],
+                ["U15","Logic","dip",28,142,55,37,16],
+                ["P1","VGA output","vga",15,200,18,14,31],
+                ["J17","Feature connector","header",26,165.49,3.46,33.02,5.08],
+                ["U18","Logic","dip",16,40,61,24,9,3,0,11],
+                ["U19","Logic","dip",16,72,72,24,9,2,0,11],
+                ["U20","Logic","dip",16,103,41,26,9,5,0,11],
+                ["U21","Logic","dip",16,183,52,25,9,4,0,11],
+                ["U22","Logic","dip",16,97,6,25,8,3,0,10],
+                ["U23","Logic","dip",16,127,6,21,8,2,0,10],
+                ["U24","Logic","dip",16,57,47,25,9]
+            ],
+            "details": [],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [1024,"M121","M122","M123","M124"]
+                ]
+            }
+        },
+        "w32vl": {
+            "ids": ["et4000w32_vlb","et4000w32i_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [240,98],
+            "pcb": "#827946",
+            "right": true,
+            "parts": [
+                ["U1","ET4000/W32 family","pqfp",208,134,31,35,35],
+                ["U3","Video BIOS","dip",28,199,67,39,16],
+                ["U2","RAMDAC","dip",28,180,25,39,17],
+                ["M13","Video RAM","soj",20,76,4,9,19,4,14,0],
+                ["M14","Video RAM","soj",20,76,25,9,19,4,14,0],
+                ["X15","Video RAM expansion","soj_socket",20,10,3,11,23,4,15,0],
+                ["X16","Video RAM expansion","soj_socket",20,10,31,11,23,4,15,0],
+                ["P1","VGA output","vga",15,226,16,14,31],
+                ["J18","Feature connector","header",26,173.99,2.96,33.02,5.08],
+                ["U19","Logic","dip",16,5,74,27,9,3,30,0],
+                ["U20","Logic","dip",16,5,85,27,9,3,30,0],
+                ["U21","Logic","dip",16,139,79,31,8,2,0,10],
+                ["U22","Logic","dip",16,136,6,24,8,2,0,10],
+                ["U23","Support logic","soic",16,79,50,20,7,2,28,0],
+                ["Y24","Clock oscillator","crystal",0,174,69,12,13]
+            ],
+            "details": [
+                ["mount",3,4,4,4,2,227,0]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X151","X152","X153","X154","X161","X162","X163","X164"]
+                ]
+            }
+        },
+        "w32pvl8": {
+            "ids": ["et4000w32p_migrated_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [240,76],
+            "pcb": "#237342",
+            "right": true,
+            "parts": [
+                ["U1","ET4000/W32p","pqfp",208,99,31,31,31],
+                ["M11","Video RAM","soj",20,3,4,8,25,8,10,0],
+                ["M12","Video RAM","soj",20,3,32,8,25,8,10,0],
+                ["U2","RAMDAC","plcc",68,176,18,20,20],
+                ["U3","Video BIOS","dip",28,139,57,36,15],
+                ["P1","VGA output","vga",15,226,22,14,30],
+                ["J16","Feature connector","header",26,142.99,3.46,33.02,5.08],
+                ["U17","Logic","dip",16,184,48,25,8,2,0,14],
+                ["U18","Support logic","soic",16,151,35,12,10],
+                ["JP19","Jumper block","jumper",6,84.46,19.19,5.08,7.62]
+            ],
+            "details": [
+                ["mount",3,1,3,3,2,228,0],
+                ["cap",204,14,5,5]
+            ],
+            "skipBanks": [1]
+        },
+        "w32pci": {
+            "ids": ["et4000w32p_migrated_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [158,83],
+            "pcb": "#153d34",
+            "tab": 14,
+            "parts": [
+                ["U1","ET4000/W32p","pqfp",208,81,40,34,34],
+                ["U2","RAMDAC","plcc",68,124,10,26,26],
+                ["U3","Video BIOS","dip",28,122,64,35,16],
+                ["P1","VGA output","vga",15,0,30,14,31],
+                ["J14","Feature connector","header",26,84.99,2.46,33.02,5.08],
+                ["M15","Video RAM","soj",20,41,17,10,20,2,0,32],
+                ["M16","Video RAM","soj",20,68,17,10,20,2,0,32],
+                ["X17","Video RAM expansion","soj_socket",20,24,10,11,27,2,0,32],
+                ["X18","Video RAM expansion","soj_socket",20,54,10,11,27,2,0,32],
+                ["Y19","Clock oscillator","crystal",0,151,15,5,11],
+                ["U20","Logic","dip",16,126,54,24,8]
+            ],
+            "details": [
+                ["mount",4,4,4,4,2,146,0]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X171","X172","X181","X182"]
+                ]
+            }
+        },
+        "wonder16": {
+            "ids": ["ati18800","ati18800w"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [221,102],
+            "pcb": "#266955",
+            "right": true,
+            "parts": [
+                ["U1","18800 family","pqfp",100,68,38,32,31],
+                ["U3","Video BIOS","dip",28,141,64,39,16],
+                ["U12","Logic","dip",28,141,82,39,16],
+                ["U13","Logic","dip",28,144,21,39,16],
+                ["M14","Video RAM","dip",20,2,18,24,9,8,0,10],
+                ["M15","Video RAM expansion","ram_socket",20,31,18,24,9,8,0,10],
+                ["P1","VGA output","vga",15,207,23,14,30],
+                ["P17","Digital monitor output","vga_in",9,207,73,14,28],
+                ["U18","Logic","dip",16,68,77,27,9,2,0,10],
+                ["U19","Logic","dip",16,109,55,26,9,4,0,11],
+                ["Y20","Clock oscillator","crystal",0,104,5,16,12],
+                ["J21","Feature connector","header",26,23.49,3.96,33.02,5.08]
+            ],
+            "details": [
+                ["cap",182,46,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [512,"M151","M152","M153","M154","M155","M156","M157","M158"]
+                ]
+            }
+        },
+        "wonderxl": {
+            "ids": ["ati28800_5","ati28800w","ati28800k"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [161,90],
+            "pcb": "#32704b",
+            "right": true,
+            "parts": [
+                ["U1","28800 family","pqfp",144,32,35,32,32],
+                ["M11","Video RAM","dip",20,1,1,24,8,4,0,9],
+                ["M12","Video RAM expansion","ram_socket",20,1,51,24,8,4,0,9],
+                ["U3","Video BIOS","dip",28,70,44,37,15],
+                ["U14","Logic","dip",28,70,61,37,15],
+                ["U2","RAMDAC","plcc",44,109,20,19,19],
+                ["P1","VGA output","vga",15,147,18,14,29],
+                ["P17","Digital monitor output","vga_in",9,147,56,14,31],
+                ["U18","Controller","plcc",44,48,13,14,14],
+                ["U19","Support logic","soic",16,31,70,14,10],
+                ["U20","Support logic","soic",16,51,70,14,10],
+                ["U21","Support logic","soic",16,112,54,14,9,2,0,15]
+            ],
+            "details": [],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [1024,"M121","M122","M123","M124"]
+                ]
+            }
+        },
+        "mach32isa": {
+            "ids": ["mach32_isa"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [159,99],
+            "pcb": "#476443",
+            "right": true,
+            "parts": [
+                ["U1","Mach32 ISA","pqfp",208,43,27,33,33],
+                ["U2","RAMDAC","plcc",84,91,47,37,37],
+                ["U3","Video BIOS","dip",28,43,62,15,35],
+                ["U13","Logic","dip",28,60,62,15,35],
+                ["P1","VGA output","vga",15,145,22,14,32],
+                ["M15","Video RAM","soj",40,3,3,36,8,10,0,9],
+                ["J16","Feature connector","header",26,75.99,2.46,33.02,5.08],
+                ["Y17","Clock oscillator","crystal",0,99,10,6,11],
+                ["U18","Support logic","soic",16,83,10,11,11],
+                ["U19","Logic","dip",16,49,2,23,9],
+                ["U20","Support logic","soic",16,79,86,13,9,3,17,0]
+            ],
+            "details": [
+                ["mount",149,3,4,4]
+            ]
+        },
+        "mach32pci": {
+            "ids": ["mach32_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [174,98],
+            "pcb": "#326036",
+            "tab": 14,
+            "parts": [
+                ["U1","Mach32 PCI","pqfp",208,55,55,33,33],
+                ["U2","RAMDAC","plcc",68,45,17,27,27],
+                ["J12","Feature connector","header",26,39.99,4.46,33.02,5.08],
+                ["Y13","Clock oscillator","crystal",0,88,31,12,6],
+                ["U3","Video BIOS","dip",28,22,61,16,36],
+                ["P1","VGA output","vga",15,0,22,14,30],
+                ["M16","Video RAM","soj",20,116,12,16,9,8,0,10],
+                ["X17","Video RAM expansion","ram_socket",20,136,12,25,9,8,0,10],
+                ["U18","Support logic","soic",16,89,20,13,9],
+                ["U19","Support logic","soic",16,20,8,10,12]
+            ],
+            "details": [
+                ["mount",4,3,5,5,2,158,0],
+                ["mount",4,91,5,5,2,158,0]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2048,"X171","X172","X173","X174","X175","X176","X177","X178"]
+                ]
+            }
+        },
+        "xpression": {
+            "ids": ["mach64_rage","mach64_rage2","mach64_rage2p"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [179,90],
+            "pcb": "#3c7541",
+            "tab": 14,
+            "parts": [
+                ["U1","3D Xpression family","pqfp",208,72,44,31,31],
+                ["M11","Video RAM","soj",40,126,22,19,11,4,0,16],
+                ["X12","Video RAM expansion","soj_socket",40,151,21,26,14,4,0,16],
+                ["U3","Video BIOS","dip",28,118,3,37,15],
+                ["P1","VGA output","vga",15,0,55,14,31],
+                ["P15","RCA jack","rca",0,0,5,12,12],
+                ["P16","RCA jack","rca",0,0,35,12,12],
+                ["J17","Feature connector","header",26,59.99,15.46,33.02,5.08],
+                ["Y18","Clock oscillator","crystal",0,22,15,11,15],
+                ["U19","Support logic","soic",16,34,35,11,10]
+            ],
+            "details": [
+                ["cap",22,49,5,5],
+                ["cap",93,80,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [4,"X121","X122","X123","X124"]
+                ]
+            }
+        },
+        "ragepro": {
+            "ids": ["mach64_ragepro"],
+            "edge": "agp33",
+            "offset": 59,
+            "size": [153,75],
+            "pcb": "#275536",
+            "tab": 14,
+            "parts": [
+                ["U1","Rage Pro AGP","bga",256,81,33,32,32],
+                ["M11","Video RAM","tsop",50,128,5,22,11,4,0,16],
+                ["U3","Video BIOS","plcc",32,101,6,19,18],
+                ["J13","Feature connector","header",40,39.1,4.46,50.8,5.08],
+                ["Y14","Clock oscillator","crystal",0,76,20,11,5],
+                ["P1","VGA output","vga",15,0,1,15,30],
+                ["VR16","Voltage regulator","power",3,57,56,9,7],
+                ["U17","Support logic","soic",16,46,43,9,10]
+            ],
+            "details": [
+                ["cap",123,59,5,5],
+                ["mount",39,65,5,5]
+            ]
+        },
+        "millennium": {
+            "ids": ["millennium"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [197,91],
+            "pcb": "#224435",
+            "tab": 14,
+            "parts": [
+                ["U1","MGA Millennium","pqfp",208,71,51,32,32],
+                ["U2","RAMDAC","plcc",128,30,18,32,33],
+                ["M12","Video RAM","soj",40,109,27,17,23,4,22,0],
+                ["J13","Expansion connector","mezzanine",80,126.33,10.46,53.34,5.08],
+                ["J14","Expansion connector","mezzanine",80,126.33,66.46,53.34,5.08],
+                ["J15","Feature connector","header",26,50.99,4.46,33.02,5.08],
+                ["P1","VGA output","vga",15,0,57,15,31],
+                ["P17","Digital monitor output","vga_in",15,0,15,15,34],
+                ["U18","Controller","plcc",44,89,23,16,16],
+                ["U19","Support logic","soic",16,65,32,17,12],
+                ["U20","Support logic","soic",16,38,67,13,10]
+            ],
+            "details": []
+        },
+        "millennium2": {
+            "ids": ["millennium_ii"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [200,83],
+            "pcb": "#205034",
+            "tab": 14,
+            "parts": [
+                ["U1","MGA Millennium II","bga",256,79,43,32,32],
+                ["U2","RAMDAC","plcc",128,34,10,33,34],
+                ["M12","Video RAM","soj",40,129,29,17,24,3,24,0],
+                ["J13","Expansion connector","mezzanine",80,126.33,6.96,53.34,5.08],
+                ["J14","Expansion connector","mezzanine",80,126.33,66.96,53.34,5.08],
+                ["P1","VGA output","vga",15,0,1,18,33],
+                ["U16","Controller","plcc",44,79,11,17,23],
+                ["U3","Video BIOS","plcc",32,48,56,16,16],
+                ["U18","Support logic","soic",16,50,48,14,6]
+            ],
+            "details": [
+                ["mount",33,74,5,5],
+                ["mount",192,4,5,5]
+            ]
+        },
+        "mystique": {
+            "ids": ["mystique","mystique_220"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [139,90],
+            "pcb": "#285545",
+            "tab": 14,
+            "parts": [
+                ["U1","MGA Mystique family","bga",256,55,51,30,30],
+                ["M11","Video RAM","tsop",50,81,21,19,26,2,30,0],
+                ["J12","Expansion connector","mezzanine",60,92.18,8.46,40.64,5.08],
+                ["J13","Expansion connector","mezzanine",60,92.18,63.96,40.64,5.08],
+                ["J14","Feature connector","header",26,29.49,15.46,33.02,5.08],
+                ["J15","Expansion connector","mezzanine",40,53.03,6.46,27.94,5.08],
+                ["P1","VGA output","vga",15,0,55,14,31],
+                ["P17","Digital monitor output","vga_in",15,0,11,14,34],
+                ["U18","Support logic","soic",16,43,31,14,11],
+                ["U19","Support logic","soic",16,61,28,14,13],
+                ["Y20","Clock oscillator","crystal",0,40,83,11,5],
+                ["U21","Support logic","soic",16,122,75,11,12]
+            ],
+            "details": []
+        },
+        "impression": {
+            "ids": ["mga_impression_plus_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [177,97],
+            "pcb": "#264d3e",
+            "tab": 14,
+            "parts": [
+                ["U1","MGA Impression Plus","pqfp",208,67,50,36,36],
+                ["U2","RAMDAC","plcc",128,26,19,34,34],
+                ["M12","Video RAM","soj",40,119,24,11,26,4,14,0],
+                ["M13","Video RAM","soj",40,119,54,11,26,4,14,0],
+                ["J14","Expansion connector","mezzanine",80,114.83,14.46,53.34,5.08],
+                ["J15","Expansion connector","mezzanine",80,114.83,86.96,53.34,5.08],
+                ["J16","Feature connector","header",26,50.99,5.46,33.02,5.08],
+                ["U3","Video BIOS","dip",28,15,80,37,15],
+                ["P1","VGA output","vga",15,0,52,15,30],
+                ["U19","Support logic","soic",16,19,7,13,10,2,17,0],
+                ["U20","Support logic","soic",16,35,62,14,12],
+                ["U21","Support logic","soic",16,89,31,15,11]
+            ],
+            "details": [
+                ["mount",4,3,5,5,2,165,0]
+            ]
+        },
+        "ibmcga": {
+            "ids": ["cga"],
+            "edge": "isa8",
+            "offset": 21.5,
+            "size": [336,102],
+            "pcb": "#405639",
+            "right": true,
+            "parts": [
+                ["U10","Logic","dip",16,7,5,8,21,24,13,0],
+                ["U11","Logic","dip",16,7,35,8,21,4,13,0],
+                ["U12","Character generator","dip",24,56,36,14,30],
+                ["U13","Logic","dip",16,72,41,9,29,4,15,0],
+                ["U14","CRT controller","dip",40,134,43,56,16],
+                ["U15","Logic","dip",16,197,41,9,27,2,14,0],
+                ["M16","Logic","dip",16,7,76,8,22,8,13,0],
+                ["M21","Video RAM","dip",16,111,76,8,22,8,13,0],
+                ["U17","Logic","dip",16,238,37,8,20,5,13,0],
+                ["U18","Logic","dip",16,238,61,8,20,5,13,0],
+                ["P19","Digital monitor output","vga_in",9,322,65,14,30],
+                ["P20","RCA jack","rca",0,324,33,12,13],
+                ["JP21","Jumper block","jumper",8,316.46,9.42,5.08,10.16]
+            ],
+            "details": [
+                ["mount",328,4,5,5]
+            ]
+        },
+        "ibmmda": {
+            "ids": ["mda"],
+            "edge": "isa8",
+            "offset": 21.5,
+            "size": [335,101],
+            "pcb": "#464939",
+            "right": true,
+            "parts": [
+                ["U10","Logic","dip",16,6,3,8,22,23,13,0],
+                ["U11","Logic","dip",16,6,40,8,23,10,13,0],
+                ["U12","Character generator","dip",24,139,36,14,30],
+                ["U13","CRT controller","dip",40,169,44,55,16],
+                ["U14","Logic","dip",16,236,34,8,22,6,13,0],
+                ["U15","Logic","dip",16,236,60,8,22,6,13,0],
+                ["U16","Logic","dip",16,6,73,8,23,18,13,0],
+                ["P17","Digital monitor output","vga_in",9,320,13,15,29],
+                ["P18","Parallel port","vga_in",25,320,48,15,51]
+            ],
+            "details": []
+        },
+        "ibmega": {
+            "ids": ["ega"],
+            "edge": "isa8",
+            "offset": 21.5,
+            "size": [335,102],
+            "pcb": "#275849",
+            "right": true,
+            "parts": [
+                ["U10","Logic","dip",40,20,32,55,15],
+                ["U11","Logic","dip",40,20,55,55,15],
+                ["U12","Logic","dip",40,82,55,55,15],
+                ["U13","Logic","dip",40,145,32,55,15],
+                ["U14","Logic","dip",40,145,55,55,15],
+                ["U15","Logic","dip",16,20,4,23,8,4,30,0],
+                ["U16","Logic","dip",16,20,16,23,8,4,30,0],
+                ["M17","Video RAM","dip",16,20,74,24,8,4,31,0],
+                ["M18","Video RAM","dip",16,20,85,24,8,4,31,0],
+                ["U19","Logic","dip",16,82,29,24,8,2,30,0],
+                ["U20","Logic","dip",16,82,41,24,8,2,30,0],
+                ["U21","Logic","dip",16,208,15,23,8,6,0,13],
+                ["U22","Logic","dip",16,239,15,23,8,6,0,13],
+                ["U23","Logic","dip",16,270,15,23,8,6,0,13],
+                ["U24","Logic","dip",28,151,78,40,16],
+                ["P25","Digital monitor output","vga_in",9,321,66,14,30],
+                ["P26","RCA jack","rca",0,322,29,13,13,2,0,18],
+                ["J27","Expansion connector","header",40,242.6,3.46,50.8,5.08]
+            ],
+            "details": []
+        },
+        "hgc": {
+            "ids": ["hercules","hercules_plus"],
+            "edge": "isa8",
+            "offset": 21.5,
+            "size": [335,99],
+            "pcb": "#2f835f",
+            "right": true,
+            "parts": [
+                ["U10","Logic","dip",40,42,15,55,14],
+                ["U11","Logic","dip",40,196,15,55,14],
+                ["U12","Logic","dip",24,163,15,30,14],
+                ["U13","Logic","dip",16,12,6,21,8,2,0,12],
+                ["U14","Logic","dip",16,106,5,23,8,7,0,12],
+                ["U15","Logic","dip",16,134,5,23,8,7,0,12],
+                ["U16","Logic","dip",16,163,36,23,8,5,0,12],
+                ["U17","Logic","dip",16,195,36,23,8,5,0,12],
+                ["M18","Video RAM","dip",16,223,36,23,8,5,0,12],
+                ["M19","Video RAM","dip",16,256,14,23,8,7,0,12],
+                ["M20","Video RAM","dip",16,284,14,23,8,7,0,12],
+                ["U21","Logic","dip",16,13,68,21,8,2,0,13],
+                ["U22","Logic","dip",16,41,68,21,8,2,0,13],
+                ["U23","Logic","dip",16,69,38,21,8,5,0,12],
+                ["U24","Logic","dip",16,40,41,24,8],
+                ["P25","Digital monitor output","vga_in",9,321,20,14,29],
+                ["P26","Parallel port","vga_in",25,321,54,14,44]
+            ],
+            "details": [
+                ["mount",318,6,5,5],
+                ["mount",310,90,5,5]
+            ]
+        },
+        "tvga": {
+            "ids": ["tvga8900","tvga9000b_migrated"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [209,96],
+            "pcb": "#616b41",
+            "right": true,
+            "parts": [
+                ["U1","TVGA family","pqfp",144,71,20,32,32],
+                ["U2","RAMDAC","plcc",28,134,32,39,16],
+                ["U3","Video BIOS","dip",28,111,53,39,16],
+                ["U13","Logic","dip",28,111,71,39,16],
+                ["P1","VGA output","vga",15,195,34,14,30],
+                ["M15","Video RAM","soj",20,3,5,9,23,4,12,0],
+                ["X16","Video RAM expansion","soj_socket",20,3,34,9,23,4,12,0],
+                ["Y17","Clock oscillator","crystal",0,89,4,18,10],
+                ["U18","Logic","dip",16,57,67,23,9,2,26,0],
+                ["U19","Logic","dip",16,57,79,23,9,2,26,0],
+                ["U20","Logic","dip",16,155,66,23,9,2,0,12],
+                ["JP21","Jumper block","jumper",6,176.96,19.19,5.08,7.62]
+            ],
+            "details": [],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [1024,"X161","X162","X163","X164"]
+                ]
+            }
+        },
+        "tgui": {
+            "ids": ["tgui9440_pci","tgui9660_pci","tgui9680_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [134,83],
+            "pcb": "#36574b",
+            "tab": 14,
+            "parts": [
+                ["U1","TGUI accelerator","pqfp",208,42,32,33,33],
+                ["M11","Video RAM","soj",40,50,7,26,12,2,40,0],
+                ["X12","Video RAM expansion","soj_socket",40,88,23,33,16,2,0,18],
+                ["P1","VGA output","vga",15,0,36,15,31],
+                ["J14","Feature connector","header",26,7.49,9.46,33.02,5.08],
+                ["U3","Video BIOS","dip",28,88,61,38,16],
+                ["Y16","Clock oscillator","crystal",0,26,18,15,10]
+            ],
+            "details": [
+                ["mount",3,3,4,4,2,122,0],
+                ["mount",127,76,4,4]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "wd90": {
+            "ids": ["wd90c30","wd90c31","wd90c33"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [164,77],
+            "pcb": "#3b7c42",
+            "right": true,
+            "parts": [
+                ["U1","WD90C series","pqfp",160,61,22,32,32],
+                ["M11","Video RAM","soj",20,3,28,19,9,4,0,12],
+                ["M12","Video RAM","soj",20,25,28,19,9,4,0,12],
+                ["U2","RAMDAC","plcc",44,110,15,18,19],
+                ["U3","Video BIOS","dip",28,107,38,41,16],
+                ["P1","VGA output","vga",15,150,9,14,30],
+                ["Y16","Clock oscillator","crystal",0,9,4,20,12],
+                ["J17","Feature connector","header",26,89.99,2.96,33.02,5.08],
+                ["U18","Support logic","soic",16,52,60,14,11,4,22,0],
+                ["U19","Support logic","soic",16,40,6,14,10,3,17,0]
+            ],
+            "details": []
+        },
+        "visionpci": {
+            "ids": ["s3_vision964_pci","s3_vision968_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [171,99],
+            "pcb": "#1a603f",
+            "tab": 14,
+            "parts": [
+                ["U1","Vision 96x","pqfp",208,52,57,33,33],
+                ["U2","RAMDAC","plcc",128,49,9,32,31],
+                ["M12","Video RAM","soj",40,88,24,14,26,4,21,0],
+                ["U3","Video BIOS","dip",28,10,77,39,16],
+                ["P1","VGA output","vga",15,0,31,15,31],
+                ["J15","Feature connector","header",26,14.99,2.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,74,43,11,5],
+                ["U17","Support logic","soic",16,28,16,13,10]
+            ],
+            "details": [
+                ["mount",5,3,4,4,2,155,0]
+            ]
+        },
+        "rage2c": {
+            "ids": ["mach64_rage2c"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [171,85],
+            "pcb": "#497349",
+            "tab": 14,
+            "parts": [
+                ["U1","Rage IIc PCI","bga",256,61,37,32,32],
+                ["M11","Video RAM","soj",40,109,14,23,11,4,0,16],
+                ["X12","Video RAM expansion","soj_socket",40,136,9,31,15,4,0,18],
+                ["U3","Video BIOS","plcc",32,79,7,18,18],
+                ["P1","VGA output","vga",15,0,48,15,31],
+                ["Y15","Clock oscillator","crystal",0,53,25,12,5],
+                ["J16","Feature connector","header",40,26.6,3.96,50.8,5.08],
+                ["VR17","Voltage regulator","power",3,42,44,12,9]
+            ],
+            "details": [],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [4,"X121","X122","X123","X124"]
+                ]
+            }
+        },
+        "triovl8": {
+            "ids": ["s3_trio64_vlb","s3_trio32_vlb","s3_trio64vplus_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [241,66],
+            "pcb": "#244c3e",
+            "right": true,
+            "parts": [
+                ["U1","Trio graphics controller","pqfp",208,86,17,32,32],
+                ["M11","Video RAM","soj",40,143,33,27,12,2,0,15],
+                ["X12","Video RAM expansion","soj_socket",40,140,1,33,15,2,0,16],
+                ["U3","Video BIOS","dip",28,179,39,37,16],
+                ["P1","VGA output","vga",15,227,8,14,30],
+                ["J15","Feature connector","header",26,179.99,2.46,33.02,5.08],
+                ["U16","Support logic","soic",16,186,12,13,9,2,0,12]
+            ],
+            "details": [
+                ["mount",231,58,4,4],
+                ["mount",231,2,4,4]
+            ],
+            "skipBanks": [1],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "virgeelsa": {
+            "ids": ["virge_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [184,89],
+            "pcb": "#6f7041",
+            "tab": 14,
+            "parts": [
+                ["U1","ViRGE","pqfp",208,59,48,32,32],
+                ["X11","Video RAM expansion","soj_socket",40,145,3,33,16,2,0,21],
+                ["X12","Video RAM expansion","soj_socket",40,145,48,33,16,2,0,18],
+                ["M13","Video RAM","soj",40,68,4,27,12,2,40,0],
+                ["M14","Video RAM","soj",40,109,49,27,12,2,0,17],
+                ["U3","Video BIOS","dip",28,99,31,37,16],
+                ["P1","VGA output","vga",15,0,35,14,31],
+                ["J17","Feature connector","header",50,30.25,21.46,63.5,5.08],
+                ["Y18","Clock oscillator","crystal",0,60,34,5,11],
+                ["U19","Support logic","soic",16,24,44,10,7]
+            ],
+            "details": [
+                ["mount",4,3,4,4,2,174,0],
+                ["mount",4,82,4,4,2,174,0]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [4,"X111","X112","X121","X122"]
+                ]
+            }
+        },
+        "rage128": {
+            "ids": ["ati_rage128_pro"],
+            "edge": "agp33",
+            "offset": 59,
+            "size": [169,88],
+            "pcb": "#236948",
+            "tab": 14,
+            "parts": [
+                ["U1","Rage 128 Pro","bga",256,88,45,33,33],
+                ["M11","Video RAM","tsop",50,84,11,22,16,2,30,0],
+                ["M12","Video RAM","tsop",50,149,10,16,23,2,0,30],
+                ["U3","Video BIOS","plcc",32,44,21,15,16],
+                ["P1","VGA output","vga",15,0,54,15,31],
+                ["P15","RCA jack","rca",0,0,10,12,12,2,0,15],
+                ["Y16","Clock oscillator","crystal",0,55,75,11,10],
+                ["U17","Support logic","soic",44,46,46,24,17],
+                ["J18","Feature connector","header",40,17.1,4.46,50.8,5.08]
+            ],
+            "details": []
+        },
+        "ragexl": {
+            "ids": ["mach64_ragexl_pci"],
+            "edge": "pciUniversal",
+            "offset": 40,
+            "size": [135,51],
+            "pcb": "#407241",
+            "tab": 14,
+            "parts": [
+                ["U1","Rage XL","bga",256,86,20,26,26],
+                ["U3","Video BIOS","dip",28,26,3,39,15],
+                ["M12","Video RAM","tsop",50,67,2,20,12,2,25,0],
+                ["M13","Video RAM","tsop",50,119,2,12,20,2,0,24],
+                ["P1","VGA output","vga",15,0,13,15,31],
+                ["Y15","Clock oscillator","crystal",0,72,18,11,5],
+                ["U16","Support logic","soic",16,47,35,10,7]
+            ],
+            "details": []
+        },
+        "gd544x": {
+            "ids": ["cl_gd5440_pci","cl_gd5446_migrated_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [139,85],
+            "pcb": "#287553",
+            "tab": 14,
+            "parts": [
+                ["U1","GD544x","pqfp",208,71,35,33,33],
+                ["M11","Video RAM","soj",40,43,4,27,12,2,37,0],
+                ["X12","Video RAM expansion","soj_socket",40,117,6,17,34,2,0,36],
+                ["P1","VGA output","vga",15,0,29,15,30],
+                ["U3","Video BIOS","dip",28,8,64,39,16],
+                ["J15","Feature connector","header",26,4.99,3.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,43,34,12,5]
+            ],
+            "details": [
+                ["cap",59,25,4,4],
+                ["cap",62,77,5,5],
+                ["cap",108,70,4,4]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "gd543x": {
+            "ids": ["cl_gd5430_pci","cl_gd5434_pci","cl_gd5436_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [129,85],
+            "pcb": "#1a4d39",
+            "tab": 14,
+            "parts": [
+                ["U1","GD543x","pqfp",208,69,46,30,30],
+                ["M11","Video RAM","soj",40,58,3,30,12,2,0,16],
+                ["X12","Video RAM expansion","soj_socket",40,95,2,31,15,2,0,16],
+                ["P1","VGA output","vga",15,0,38,15,30],
+                ["U3","Video BIOS","dip",28,29,10,16,37],
+                ["Y15","Clock oscillator","crystal",0,30,61,20,12],
+                ["J16","Feature connector","header",26,8.99,2.96,33.02,5.08]
+            ],
+            "details": [
+                ["mount",2,3,5,5],
+                ["mount",121,77,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "kelvinisa": {
+            "ids": ["cl_gd5434_migrated_isa"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [164,87],
+            "pcb": "#173834",
+            "right": true,
+            "parts": [
+                ["U1","GD5434 ISA","pqfp",208,55,26,34,34],
+                ["X11","Video RAM expansion","soj_socket",40,6,3,32,16,2,0,17],
+                ["M12","Video RAM","soj",40,8,40,28,12,2,0,18],
+                ["P1","VGA output","vga",15,150,29,14,30],
+                ["U3","Video BIOS","dip",28,103,63,38,16],
+                ["J15","Feature connector","header",26,101.99,3.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,56,66,19,12],
+                ["U17","Support logic","soic",16,133,35,12,8,2,0,10]
+            ],
+            "details": [
+                ["mount",153,3,5,5],
+                ["mount",153,78,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X111","X112"]
+                ]
+            }
+        },
+        "kelvinvl8": {
+            "ids": ["cl_gd5434_vlb","cl_gd5430_migrated_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [251,89],
+            "pcb": "#173c34",
+            "right": true,
+            "parts": [
+                ["U1","GD543x VLB","pqfp",208,96,28,35,35],
+                ["X11","Video RAM expansion","soj_socket",40,43,3,33,15,2,0,17],
+                ["M12","Video RAM","soj",40,44,40,30,12,2,0,17],
+                ["P1","VGA output","vga",15,237,30,14,32],
+                ["U3","Video BIOS","dip",28,153,65,39,16],
+                ["J15","Feature connector","header",26,178.99,3.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,97,72,20,12],
+                ["U17","Support logic","soic",16,209,36,13,9,2,0,13]
+            ],
+            "details": [
+                ["mount",239,3,6,6],
+                ["mount",239,80,6,6]
+            ],
+            "skipBanks": [1],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X111","X112"]
+                ]
+            }
+        },
+        "mach64gx": {
+            "ids": ["mach64gx_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [176,100],
+            "pcb": "#3b763f",
+            "tab": 14,
+            "parts": [
+                ["U1","Mach64 GX PCI","pqfp",208,58,59,34,34],
+                ["U2","RAMDAC","plcc",128,60,14,34,34],
+                ["M12","Video RAM","soj",40,111,19,13,27,4,15,0],
+                ["M13","Video RAM","soj",40,111,49,13,27,4,15,0],
+                ["U3","Video BIOS","dip",28,20,62,16,36],
+                ["P1","VGA output","vga",15,0,21,15,32],
+                ["J16","Feature connector","header",26,38.99,3.46,33.02,5.08],
+                ["J17","Expansion connector","mezzanine",80,112.83,9.46,53.34,5.08],
+                ["J18","Expansion connector","mezzanine",80,112.83,79.46,53.34,5.08],
+                ["U19","Support logic","soic",16,37,31,11,12]
+            ],
+            "details": [
+                ["cap",6,3,5,5],
+                ["cap",159,3,5,5],
+                ["cap",120,93,5,5]
+            ]
+        },
+        "mach64vl8": {
+            "ids": ["mach64gx_vlb","mach64gx_xpression_vlb"],
+            "edge": "vlb",
+            "offset": 21.5,
+            "size": [261,106],
+            "pcb": "#69713d",
+            "right": true,
+            "parts": [
+                ["U1","Mach64 GX VLB","pqfp",208,106,65,34,34],
+                ["U2","RAMDAC","plcc",128,154,23,34,34],
+                ["M12","Video RAM","soj",40,79,3,27,12,4,0,15],
+                ["M13","Video RAM","soj",40,110,3,27,12,4,0,15],
+                ["J14","Expansion connector","mezzanine",80,69.46,8.83,5.08,53.34],
+                ["J15","Expansion connector","mezzanine",80,142.46,8.83,5.08,53.34],
+                ["P1","VGA output","vga",15,247,22,14,31],
+                ["U3","Video BIOS","dip",28,207,69,39,16],
+                ["J18","Feature connector","header",26,169.99,3.46,33.02,5.08],
+                ["U19","Support logic","soic",16,59,75,14,10,2,0,13],
+                ["U20","Support logic","soic",16,79,75,14,10,2,0,13],
+                ["U21","Support logic","soic",16,182,72,14,11,2,0,13]
+            ],
+            "details": [
+                ["mount",3,3,5,5]
+            ],
+            "skipBanks": [1]
+        },
+        "mach64vt": {
+            "ids": ["mach64vt2"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [159,81],
+            "pcb": "#5e8748",
+            "tab": 14,
+            "parts": [
+                ["U1","Mach64 CT/VT family","pqfp",208,69,34,33,33],
+                ["X11","Video RAM expansion","soj_socket",40,84,7,32,16],
+                ["X12","Video RAM expansion","soj_socket",40,119,27,32,16],
+                ["M13","Video RAM","soj",40,123,46,27,12,2,0,16],
+                ["P1","VGA output","vga",15,0,33,14,31],
+                ["U3","Video BIOS","dip",28,119,7,38,16],
+                ["J16","Feature connector","header",26,42.49,2.96,33.02,5.08],
+                ["Y17","Clock oscillator","crystal",0,54,17,5,11],
+                ["U18","Support logic","soic",16,34,15,12,9]
+            ],
+            "details": [
+                ["mount",3,10,5,5],
+                ["mount",3,73,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [4,"X11","X12"]
+                ]
+            }
+        },
+        "vision86": {
+            "ids": ["s3_vision864_pci","s3_vision868_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [177,99],
+            "pcb": "#234837",
+            "tab": 14,
+            "parts": [
+                ["U1","Vision 86x","pqfp",208,83,46,34,34],
+                ["U2","RAMDAC","plcc",68,32,42,30,30],
+                ["X12","Video RAM expansion","soj_socket",40,68,4,17,33,2,21,0],
+                ["M13","Video RAM","soj",40,115,8,13,27,2,20,0],
+                ["P1","VGA output","vga",15,0,34,14,31],
+                ["U3","Video BIOS","dip",28,131,81,39,16],
+                ["J16","Feature connector","header",26,21.99,4.46,33.02,5.08],
+                ["Y17","Clock oscillator","crystal",0,33,85,11,5],
+                ["U18","Support logic","soic",16,28,18,14,9],
+                ["U19","Support logic","soic",16,159,35,11,15,2,0,31]
+            ],
+            "details": [
+                ["mount",169,4,5,5],
+                ["mount",4,91,5,5]
+            ],
+            "memory": {
+                "key": "memory",
+                "banks": [
+                    [2,"X121","X122"]
+                ]
+            }
+        },
+        "s3911": {
+            "ids": ["s3_86c911_isa","s3_86c924_isa"],
+            "edge": "isa16",
+            "offset": 21.5,
+            "size": [196,98],
+            "pcb": "#224532",
+            "right": true,
+            "parts": [
+                ["U1","86C91x / 924","pqfp",160,66,39,38,38],
+                ["U2","RAMDAC","dip",28,134,25,39,16],
+                ["P1","VGA output","vga",15,182,37,14,30],
+                ["U3","Video BIOS","dip",28,128,46,39,16],
+                ["U14","Logic","dip",28,128,66,39,16],
+                ["M15","Video RAM","soj",20,3,4,37,9,5,0,11],
+                ["U16","Logic","dip",16,79,4,24,8,2,0,12],
+                ["U17","Logic","dip",16,110,4,24,8,2,0,12],
+                ["J18","Feature connector","header",26,138.99,3.46,33.02,5.08],
+                ["U19","Logic","dip",16,14,84,25,9,2,31,0],
+                ["Y20","Clock oscillator","crystal",0,104,80,11,13]
+            ],
+            "details": [
+                ["cap",48,3,5,5],
+                ["cap",121,54,5,5]
+            ]
+        },
+        "s3928": {
+            "ids": ["s3_86c928_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [181,98],
+            "pcb": "#1c5838",
+            "tab": 14,
+            "parts": [
+                ["U1","86C928 PCI","pqfp",208,68,55,34,34],
+                ["U2","RAMDAC","plcc",68,26,42,24,24],
+                ["M12","Video RAM","soj",40,94,12,13,28,4,19,0],
+                ["U3","Video BIOS","dip",28,110,75,39,16],
+                ["P1","VGA output","vga",15,0,39,14,30],
+                ["J15","Feature connector","header",26,26.49,5.46,33.02,5.08],
+                ["U16","Support logic","soic",16,30,20,16,9],
+                ["U17","Support logic","soic",16,56,11,12,10],
+                ["U18","Support logic","soic",16,29,78,14,12],
+                ["U19","Support logic","soic",16,117,55,21,9]
+            ],
+            "details": [
+                ["mount",14,4,5,5]
+            ]
+        },
+        "v3pci": {
+            "ids": ["voodoo3_2k_pci","voodoo3_3k_pci","voodoo3_1k_pci"],
+            "edge": "pci5",
+            "offset": 40,
+            "size": [159,95],
+            "pcb": "#587534",
+            "tab": 14,
+            "parts": [
+                ["HS1","Voodoo3 PCI · Heat sink","sink",0,68,47,38,38],
+                ["M11","Video RAM","tsop",50,76,3,20,15,2,29,0],
+                ["M12","Video RAM","tsop",50,136,43,15,21,2,0,26],
+                ["P1","VGA output","vga",15,0,26,14,31],
+                ["U3","Video BIOS","plcc",32,32,53,14,14],
+                ["J15","Feature connector","header",26,33.99,2.46,33.02,5.08],
+                ["Y16","Clock oscillator","crystal",0,54,49,11,5],
+                ["VR17","Voltage regulator","power",3,10,8,19,10],
+                ["U18","Support logic","soic",16,32,81,11,11]
+            ],
+            "details": [
+                ["mount",3,2,4,4],
+                ["mount",151,88,5,5]
+            ]
+        },
+        "vga88": {
+            "base": "wonder16",
+            "ids": ["ati18800v"],
+            "replace": {
+                "U1": ["U1","18800-1","pqfp",100,68,38,32,31],
+                "M15": ["M15","Video RAM","dip",20,31,18,24,9,8,0,10]
+            },
+            "memory": null
+        },
+        "wonder1024": {
+            "base": "wonderxl",
+            "ids": ["ati28800_wonder1024d_xl_plus"],
+            "replace": {
+                "U1": ["U1","28800-6","pqfp",144,32,35,32,32],
+                "M12": ["M12","Video RAM","dip",20,1,51,24,8,4,0,9]
+            },
+            "memory": null
+        },
+        "trio3dpci": {
+            "base": "trio3d",
+            "ids": ["trio3d2x"],
+            "replace": {
+                "U1": ["U1","Trio3D/2X PCI","pqfp",208,64,21,31,31]
+            },
+            "edge": "pci5",
+            "offset": 40
+        },
+        "rageproPCI": {
+            "base": "ragepro",
+            "ids": ["mach64_ragepro_pci"],
+            "replace": {
+                "U1": ["U1","Rage Pro PCI","bga",256,81,33,32,32]
+            },
+            "edge": "pci5",
+            "offset": 40
+        },
+        "rage2cAGP": {
+            "base": "rage2c",
+            "ids": ["mach64_rage2c_agp"],
+            "replace": {
+                "U1": ["U1","Rage IIc AGP","bga",256,61,37,32,32]
+            },
+            "edge": "agp33",
+            "offset": 59
+        },
+        "mga2agp": {
+            "base": "millennium2",
+            "ids": ["millennium_ii_agp"],
+            "replace": {
+                "U1": ["U1","Millennium II AGP","bga",256,79,43,32,32]
+            },
+            "edge": "agp33",
+            "offset": 59
+        },
+        "w32isa": {
+            "base": "w32vl",
+            "ids": ["et4000w32","et4000w32i"],
+            "replace": {
+                "U1": ["U1","ET4000/W32 family ISA","pqfp",208,134,31,35,35]
+            },
+            "edge": "isa16"
+        },
+        "s3isa": {
+            "base": "s3805",
+            "ids": ["s3_86c801_isa","s3_86c805_isa"],
+            "replace": {
+                "U1": ["U1","86C80x ISA","pqfp",208,111,25,32,32]
+            },
+            "edge": "isa16"
+        },
+        "mach64ct": {
+            "base": "mach64vt",
+            "ids": ["mach64ct","mach64vt"],
+            "replace": {
+                "U1": ["U1","Mach64 CT/VT","pqfp",208,69,34,33,33]
+            },
+            "memory": null
+        },
+        "mach64isa": {
+            "base": "mach64vl8",
+            "ids": ["mach64gx_isa"],
+            "replace": {
+                "U1": ["U1","Mach64 GX ISA","pqfp",208,106,65,34,34]
+            },
+            "edge": "isa16",
+            "skipBanks": []
+        }
+    }
+}

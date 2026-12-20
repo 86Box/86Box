@@ -20,6 +20,7 @@
 #include "ui_qt_deviceconfig.h"
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
+#include "qt_card_preview.hpp"
 
 #include <QDebug>
 #include <QCoreApplication>
@@ -482,6 +483,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         }
                         if ((bios->files_no == -1) || (p == bios->files_no)) {
                             const int row = Models::AddEntry(model, tr(bios->name), q);
+                            model->setData(model->index(row,0),QString::fromUtf8(bios->internal_name),Expansion::CardArt::BiosNameRole);
                             if (!strcmp(selected.toUtf8().constData(), bios->internal_name))
                                 currentIndex = row;
                             else if (currentIndex == -1)
@@ -719,6 +721,24 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             };
             connect(model, qOverload<int>(&QComboBox::currentIndexChanged), &dc, updateSid);
             updateSid();
+        }
+    }
+    // The Expansion page mounts the artwork pack for its own lifetime.
+    const QString cardId = QString::fromUtf8(device->internal_name);
+    if (QFile::exists(":/expansion/card_models.json") && Expansion::CardArt::Library().contains(cardId)) {
+        auto *preview = new Expansion::CardArt::Preview;
+        dc.ui->formLayout->insertRow(0, preview);
+        if (device == &voodoo_device && cbox_bios && cfg_bios) {
+            // Use the unsaved selection so Cancel needs no special handling.
+            auto updateCard = [preview, box = cbox_bios, options = cfg_bios, &dc] {
+                if (box->currentIndex() < 0) return;
+                const auto index = box->currentData().toInt();
+                preview->showCard(QString::fromUtf8(options->bios[index].internal_name), box->currentText(), &dc);
+            };
+            connect(cbox_bios, qOverload<int>(&QComboBox::currentIndexChanged), preview, updateCard);
+            updateCard();
+        } else {
+            preview->showCard(cardId, DeviceName(device, device->internal_name, -1), &dc);
         }
     }
     if (device == &pc98_118_device)

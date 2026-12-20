@@ -3,6 +3,11 @@
         <file alias="fpu.json">artwork/fpu.json</file>
         <file alias="cpu.json">artwork/cpu.json</file>
         <file alias="scsi.json">artwork/scsi.json</file>
+        <file alias="card_models.json">artwork/card_models.json</file>
+        <file alias="sound_cards.json">artwork/sound_cards.json</file>
+        <file alias="video_cards.json">artwork/video_cards.json</file>
+        <file alias="card_switches.json">artwork/card_switches.json</file>
+        <file alias="io_cards.json">artwork/io_cards.json</file>
         <file alias="slots.json">artwork/slots.json</file>
     </qresource>
 </RCC>
