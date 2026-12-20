@@ -823,6 +823,12 @@ extern void            machine_at_ps2_ide_init(const machine_t *);
 /* CS4031 */
 extern int             machine_at_cs4031_init(const machine_t *);
 
+/* MIC 461 */
+#ifdef EMU_DEVICE_H
+extern const device_t  geminivl_device;
+#endif
+extern int             machine_at_geminivl_init(const machine_t *);
+
 /* OPTi 481 */
 extern int             machine_at_ga486l_init(const machine_t *);
 extern int             machine_at_vantage4865c_init(const machine_t *);

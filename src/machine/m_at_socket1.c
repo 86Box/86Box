@@ -688,3 +688,117 @@ machine_at_genoa486_init(const machine_t *model)
 
     return ret;
 }
+/* MIC 461 */
+static const device_config_t geminivl_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "geminivl_g222lb",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Phoenix ROM BIOS PLUS 0.10 G22-2LB",
+                .internal_name = "geminivl_g222lb",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/geminivl/G22-2LB.BIN", "" }
+            },
+            {
+                .name          = "Phoenix ROM BIOS PLUS 0.10 G26-2LB (Beta)",
+                .internal_name = "geminivl_g262lb",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/geminivl/G26-2LB.BIN", "" }
+            },
+            {
+                .name          = "Phoenix ROM BIOS PLUS 0.10 GLB05 (Gateway 2000)",
+                .internal_name = "geminivl_glb05",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/geminivl/GLB05.BIN", "" }
+            },
+            {
+                .name          = "MR BIOS V1.65",
+                .internal_name = "geminivl_mr",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/geminivl/micr330-690e569e076b8035671379.bin", "" }
+            },
+            {
+                .name          = "PhoenixBIOS v4.03 - M4GS25 (Micro Firmware)",
+                .internal_name = "geminivl_m4gs25",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/geminivl/M4GS25.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t geminivl_device = {
+    .name          = "Micronics Gemini VL-Bus",
+    .internal_name = "geminivl",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = geminivl_config
+};
+int
+machine_at_geminivl_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+	int is_m4gs25     = !strcmp(device_get_config_bios("bios"), "geminivl_m4gs25");
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+
+    ret = bios_load_linear(fn, is_m4gs25 ? 0x000e0000 : 0x000f0000, 131072, 0);
+
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&mic461_device);
+    device_add(&port_92_device);
+	device_add(&ide_vlb_2ch_device);
+    device_add(&gemini_io_device);
+
+    device_add_params(&pc873xx_device, (void *) (PCX730X_26E));
+
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    device_add(&intel_flash_bxt_device); /*Board photo shows an intel flash chip*/
+
+    return ret;
+}

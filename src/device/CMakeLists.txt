@@ -28,6 +28,7 @@ add_library(dev OBJECT
     clock_ics9xxx.c
     dell_jumper.c
     gal16v8.c
+	gemini_io.c
     hasp.c
     hwm.c
     hwm_gl518sm.c

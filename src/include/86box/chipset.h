@@ -456,4 +456,7 @@ extern const device_t ibm_pc700_power_device;
 extern const device_t radisys_config_device;
 
 extern const device_t zenith_scratchpad_device;
+
+extern const device_t gemini_io_device;
+extern const device_t mic461_device;
 #endif /*EMU_CHIPSET_H*/
