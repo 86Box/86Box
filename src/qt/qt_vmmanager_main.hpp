@@ -170,13 +170,15 @@ public:
 
         // Loop on all files and add them as items (icons) in QListWidget
         auto currentIconIndex = QModelIndex();
+        int  c                = 0;
         for (const QString &iconName : iconsDir.entryList()) {
             const auto item = new QListWidgetItem(QIcon(assetPath + iconName), iconName);
             // Set the UserRole to the resource bundle path
             item->setData(Qt::UserRole, assetPath + iconName);
             listWidget->addItem(item);
             if ((assetPath + iconName) == currentIcon)
-                currentIconIndex = listWidget->indexFromItem(item);
+                currentIconIndex = listWidget->model()->index(c, 0);
+            c++;
         }
 
         // Set up the custom icon browse button
