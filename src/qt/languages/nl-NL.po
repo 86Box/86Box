@@ -6658,9 +6658,6 @@ msgstr "0% (zwart)"
 msgid "Hardware Monitor"
 msgstr "Hardwaremonitor"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr "AS99127F-hardwaremonitor (experimenteel)"
-
 msgid "Generic"
 msgstr "Algemeen"
 

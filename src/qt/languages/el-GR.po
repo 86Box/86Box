@@ -6719,9 +6719,6 @@ msgstr "0% (μαύρο)"
 msgid "Hardware Monitor"
 msgstr "Παρακολούθηση Υλικού"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr "Ελεγκτής παρακολούθησης υλικού AS99127F (πειραματικό)"
-
 msgid "Generic"
 msgstr "Γενικό"
 
