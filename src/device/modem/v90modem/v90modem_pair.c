@@ -217,6 +217,7 @@ static bool            g_req_stop  = false;
 static char            g_req_mode[16];
 static int             g_req_law   = V90M_LAW_ULAW;
 static bool            g_req_v8bis = false;
+static bool            g_req_quick = false;
 
 static void
 pair_end_calls_locked_dsp(bool *call_active)
@@ -264,6 +265,7 @@ pair_worker_main(void *arg)
         char     new_mode[16];
         int      new_law   = V90M_LAW_ULAW;
         bool     new_v8bis = false;
+        bool     new_quick = false;
 
         pthread_mutex_lock(&g_pair_mtx);
         for (;;) {
@@ -279,6 +281,7 @@ pair_worker_main(void *arg)
                 snprintf(new_mode, sizeof(new_mode), "%s", g_req_mode);
                 new_law   = g_req_law;
                 new_v8bis = g_req_v8bis;
+                new_quick = g_req_quick;
                 break;
             }
             if (g_req_stop) {
@@ -323,10 +326,10 @@ pair_worker_main(void *arg)
             v250_ctl_reset(&g_peer_di[0].v250);
             v250_ctl_reset(&g_peer_di[1].v250);
             if (strcmp(new_mode, "v92") == 0) {
-                /* Enable V.92 Quick Connect short Phase 1 (+PQC=1), V.44 (+DS44=3),
-                   and PCM upstream (+PIG=0) between our two v90modem peers. */
-                g_peer_di[0].v250.pqc     = 1;
-                g_peer_di[1].v250.pqc     = 1;
+                /* Quick Connect shortens Phases 1 and 2 (+PQC=0, 3 turns it off). V.44 (+DS44=3)
+                   and PCM upstream (+PIG=0) are always on between our two v90modem peers. */
+                g_peer_di[0].v250.pqc     = new_quick ? 0 : 3;
+                g_peer_di[1].v250.pqc     = new_quick ? 0 : 3;
                 g_peer_di[0].v250.ds44[0] = 3;
                 g_peer_di[1].v250.ds44[0] = 3;
                 g_peer_di[0].v250.pig     = 0;
@@ -439,7 +442,7 @@ pair_ensure_thread_locked(void)
 }
 
 uint32_t
-v90m_pair_start(const char *mode, int law, bool v8bis)
+v90m_pair_start(const char *mode, int law, bool v8bis, bool quick)
 {
     uint32_t gen;
 
@@ -462,6 +465,7 @@ v90m_pair_start(const char *mode, int law, bool v8bis)
     g_req_gen   = gen;
     g_req_law   = law;
     g_req_v8bis = v8bis;
+    g_req_quick = quick;
     snprintf(g_req_mode, sizeof(g_req_mode), "%s", mode);
     g_req_start = true;
     g_req_stop  = false;

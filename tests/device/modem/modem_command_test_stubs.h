@@ -41,7 +41,7 @@ modem_sound_has_handshake(UNUSED(modem_sound_t *sound))
 }
 
 uint32_t
-modem_sound_handshake_for(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud))
+modem_sound_handshake_for(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud), UNUSED(int quick))
 {
     abort();
 }

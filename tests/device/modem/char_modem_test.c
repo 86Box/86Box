@@ -316,6 +316,7 @@ main(void)
 
     CHECK(test_modem_ati_commands(&modem) == 0);
     CHECK(test_modem_results_and_timers(&modem) == 0);
+    CHECK(test_modem_quick_connect(&modem) == 0);
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
     fifo8_destroy(&modem.char_tx_data);

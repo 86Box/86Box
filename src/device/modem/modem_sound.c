@@ -43,6 +43,7 @@
 /* Handshake audio from two back-to-back v90modem instances. */
 #define PAIR_RATE       8000
 #define PAIR_TIMEOUT_MS 5000   /* connect anyway this long after the expected carrier detect */
+#define PAIR_QC_CD_MS   8960   /* carrier detect time with V.92 Quick Connect, see hs_pair_cd_ms */
 #define PAIR_LP_HZ      3600.0 /* removes the images of the 8 kHz line audio */
 
 /* Speaker gain for each ATL level. At the default one the line audio comes out as loud as
@@ -347,7 +348,7 @@ static const uint32_t hs_pair_cd_ms[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_K56FLEX] = 23700,
     [MODEM_SOUND_STD_X2]      = 14780,
     [MODEM_SOUND_STD_V90]     = 15780,
-    [MODEM_SOUND_STD_V92]     = 10520
+    [MODEM_SOUND_STD_V92]     = 16820
 };
 
 /* Downstream rate the pair negotiates (both G.711 laws). */
@@ -363,6 +364,12 @@ static const uint32_t hs_pair_rates[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_V90]     = 56000,
     [MODEM_SOUND_STD_V92]     = 56000
 };
+
+static uint32_t
+hs_carrier_ms(int std, int quick)
+{
+    return (quick && std == MODEM_SOUND_STD_V92) ? PAIR_QC_CD_MS : hs_pair_cd_ms[std];
+}
 
 static int
 hs_pair_v8bis(int std)
@@ -397,11 +404,11 @@ modem_sound_line_rate(modem_sound_t *sound, uint32_t baud)
 }
 
 uint32_t
-modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud)
+modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud, int quick)
 {
     if (!modem_sound_has_handshake(sound))
         return 0;
-    return hs_pair_cd_ms[hs_resolve_standard(atomic_load(&sound->standard), baud)] + PAIR_TIMEOUT_MS;
+    return hs_carrier_ms(hs_resolve_standard(atomic_load(&sound->standard), baud), quick) + PAIR_TIMEOUT_MS;
 }
 
 int
@@ -473,7 +480,7 @@ modem_sound_pair_end(modem_sound_t *sound)
 }
 
 static void
-modem_sound_pair_begin(modem_sound_t *sound, int std)
+modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
 {
     int region = atomic_load(&sound->region);
     int law    = (region == MODEM_SOUND_REGION_UK || region == MODEM_SOUND_REGION_EUROPE)
@@ -500,10 +507,11 @@ modem_sound_pair_begin(modem_sound_t *sound, int std)
         sound->pair_bq[1] = sound->pair_bq[2] = sound->pair_bq[3] = sound->pair_bq[4] = 0.0;
     }
 
-    sound->hs_cd    = (int) hs_pair_cd_ms[std];
-    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], law, hs_pair_v8bis(std));
+    sound->hs_cd    = (int) hs_carrier_ms(std, quick);
+    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], law, hs_pair_v8bis(std), quick);
     if (sound->pair_gen)
-        pclog("Modem sound: %s handshake started\n", hs_pair_modes[std]);
+        pclog("Modem sound: %s handshake started%s\n", hs_pair_modes[std],
+              (quick && std == MODEM_SOUND_STD_V92) ? " (Quick Connect)" : "");
     else
         pclog("Modem sound: the handshake thread did not start, %s handshake is silent\n", hs_pair_modes[std]);
 }
@@ -520,7 +528,8 @@ modem_sound_start_handshake(modem_sound_t *sound, int arg, int seq)
     sound->hs_seq      = seq;
     sound->hs_answerer = !!(arg & MODEM_SOUND_ANSWER_ANSWERER);
     if (!sound->hs_off)
-        modem_sound_pair_begin(sound, hs_resolve_standard(atomic_load(&sound->standard), baud));
+        modem_sound_pair_begin(sound, hs_resolve_standard(atomic_load(&sound->standard), baud),
+                               !!(arg & MODEM_SOUND_ANSWER_QUICK));
 }
 
 static void

@@ -83,6 +83,45 @@ test_modem_ati_commands(modem_t *modem)
 }
 
 static int
+test_modem_quick_connect(modem_t *modem)
+{
+    /* Quick Connect follows a full connection to the same number. */
+    modem_set_last_number(modem, "0.0.0.0", "5550100");
+    if (modem->quick_connect)
+        return 1;
+    modem_enter_connected_state(modem);
+    modem_enter_idle_state(modem);
+    if (!modem->quick_connect)
+        return 1;
+    modem_set_last_number(modem, modem->lastnumber, "5550100");
+    if (!modem->quick_connect || strcmp(modem->lastnumber, "0.0.0.0"))
+        return 1;
+
+    /* Another number goes through a full connection, even if it maps to the same address. */
+    modem_set_last_number(modem, "0.0.0.0", "5550199");
+    if (modem->quick_connect)
+        return 1;
+
+    /* So does any number after ATZ. */
+    modem_enter_connected_state(modem);
+    if (!modem->quick_connect)
+        return 1;
+    modem_reset_profile(modem);
+    if (modem->quick_connect || modem->lastdialed[0])
+        return 1;
+
+    /* Voice and fax calls do not train the data mode. */
+    modem->voice_class = 8;
+    modem_enter_connected_state(modem);
+    modem->voice_class = 0;
+    if (modem->quick_connect)
+        return 1;
+    modem_enter_idle_state(modem);
+    fifo8_reset(&modem->data_pending);
+    return 0;
+}
+
+static int
 test_modem_results_and_timers(modem_t *modem)
 {
     fifo8_reset(&modem->data_pending);

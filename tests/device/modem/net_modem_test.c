@@ -317,7 +317,8 @@ main(void)
     host_to_modem_cb(&modem);
     if (receive_count != 3 || received != 0x41 || modem.data_idle_ms)
         return 1;
-    if (test_modem_ati_commands(&modem) || test_modem_results_and_timers(&modem))
+    if (test_modem_ati_commands(&modem) || test_modem_results_and_timers(&modem)
+        || test_modem_quick_connect(&modem))
         return 1;
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);

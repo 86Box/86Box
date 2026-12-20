@@ -28,10 +28,13 @@
      | (((s11) & 0xff) << 18) | (((detect) & 1) << 26))
 
 /* MODEM_SOUND_ANSWER argument: bit 0 is set on the modem that answers the call,
-   bits 8 and up carry the DTE speed divided by 100 (used to pick the standard). */
+   bit 1 makes a V.92 handshake use Quick Connect, bits 8 and up carry the DTE speed
+   divided by 100 (used to pick the standard). */
 #define MODEM_SOUND_ANSWER_ANSWERER    (1 << 0)
-#define MODEM_SOUND_ANSWER_ARG(answerer, baud) \
-    (((answerer) ? MODEM_SOUND_ANSWER_ANSWERER : 0) | ((int) ((baud) / 100) << 8))
+#define MODEM_SOUND_ANSWER_QUICK       (1 << 1)
+#define MODEM_SOUND_ANSWER_ARG(answerer, quick, baud) \
+    (((answerer) ? MODEM_SOUND_ANSWER_ANSWERER : 0) | ((quick) ? MODEM_SOUND_ANSWER_QUICK : 0) \
+     | ((int) ((baud) / 100) << 8))
 
 typedef struct modem_sound_t modem_sound_t;
 
@@ -92,7 +95,7 @@ uint32_t modem_sound_line_rate(modem_sound_t *sound, uint32_t baud);
 int modem_sound_carrier(modem_sound_t *sound);
 /* How long after the answer to connect without modem_sound_carrier(), should the audio have
    stalled. 0 when the handshake is off. */
-uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud);
+uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud, int quick);
 
 /* Reusable regional PSTN line tone generator (shared with AC'97 softmodem). */
 enum {

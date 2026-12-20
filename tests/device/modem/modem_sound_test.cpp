@@ -40,7 +40,7 @@ pclog(const char *, ...)
 
 /* The handshake itself is not under test here. */
 uint32_t
-v90m_pair_start(const char *, int, bool)
+v90m_pair_start(const char *, int, bool, bool)
 {
     return 0;
 }
@@ -210,6 +210,18 @@ TEST(ModemSound, LineRateFollowsTheStandard)
     EXPECT_EQ(modem_sound_line_rate(nullptr, 115200), 56000u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V32BIS);
     EXPECT_EQ(modem_sound_line_rate(sound, 115200), 14400u);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
+    modem_sound_close(sound);
+}
+
+TEST(ModemSound, QuickConnectOnlyShortensV92)
+{
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V92);
+    EXPECT_LT(modem_sound_handshake_for(sound, 115200, 1), modem_sound_handshake_for(sound, 115200, 0));
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V90);
+    EXPECT_EQ(modem_sound_handshake_for(sound, 115200, 1), modem_sound_handshake_for(sound, 115200, 0));
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
     modem_sound_close(sound);
 }
