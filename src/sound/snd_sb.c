@@ -117,9 +117,9 @@ enum {
    These are board variants, not interfaces that can be active at the same
    time.  An interface only claims drives not owned by another controller. */
 static void
-sb_init_cdrom_interface(sb_t *sb, const device_t *owner, int owner_instance, uint16_t addr)
+sb_init_cdrom_interface(sb_t *sb, const device_t *owner, int owner_instance, uint16_t addr, int cdrom_if)
 {
-    switch (device_get_config_int("cdrom_if")) {
+    switch (cdrom_if) {
         case SB_CDROM_IF_MKE:
             sb->mke = mke_init_embedded(1, (uint16_t) (addr + 0x10), owner, owner_instance);
             break;
@@ -5726,7 +5726,7 @@ sb_pro_v2_init(const device_t *info)
         sb->gameport_addr = 0x200;
     }
 
-    sb_init_cdrom_interface(sb, info, device_get_instance(), addr);
+    sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
 
     return sb;
 }
@@ -5878,7 +5878,7 @@ sb_16_init(const device_t *info)
     /* sb_16_init is also used by the ViBRA16S, which has no proprietary
        CD-ROM interface.  Expose the board variants only on generic SB16. */
     if (!strcmp(info->internal_name, "sb16"))
-        sb_init_cdrom_interface(sb, info, device_get_instance(), addr);
+        sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
 
     if (!strcmp(info->internal_name, "sb16_scsi2")) {
         const uint8_t scsi_bus = scsi_get_bus();
@@ -6708,7 +6708,15 @@ sb_awe32_init(const device_t *info)
         sb->gameport_addr = 0x200;
     }
 
-    sb_init_cdrom_interface(sb, info, device_get_instance(), addr);
+    /* The early non-PnP AWE32 boards (CT2760/CT3780) only had Creative/MKE,
+       Sony and Mitsumi proprietary headers.  Philips/LMSI CD-ROM was
+       never offered on an AWE32; the later CT3900 had IDE plus a single
+       MKE/Creative header instead.  Treat a legacy cdrom_if=4 setting as
+       disabled instead of creating hardware this board never had. */
+    int cdrom_if = device_get_config_int("cdrom_if");
+    if (cdrom_if == SB_CDROM_IF_PHILIPS)
+        cdrom_if = SB_CDROM_IF_NONE;
+    sb_init_cdrom_interface(sb, info, device_get_instance(), addr, cdrom_if);
 
     return sb;
 }
@@ -9939,7 +9947,6 @@ static const device_config_t sb_awe32_config[] = {
             { .description = "Panasonic/MKE",        .value = SB_CDROM_IF_MKE     },
             { .description = "Sony CDU-31A",         .value = SB_CDROM_IF_SONY    },
             { .description = "Mitsumi",              .value = SB_CDROM_IF_MITSUMI },
-            { .description = "Philips/LMSI CM250",   .value = SB_CDROM_IF_PHILIPS },
             { .description = ""                                        }
         },
         .bios           = { { 0 } }

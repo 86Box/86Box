@@ -849,7 +849,10 @@ soundCDInterfaceDraft(const device_t *dev, int instance, int *bus)
             case 1: draft = CDROM_BUS_MKE; break;
             case 2: draft = CDROM_BUS_SONY; break;
             case 3: draft = CDROM_BUS_MITSUMI; break;
-            case 4: draft = CDROM_BUS_PHILIPS; break;
+            /* No AWE32 had the Philips/LMSI interface; a stale value
+               from old configs must preview as disabled, just as the
+               runtime ignores it. */
+            case 4: draft = strcmp(dev->internal_name, "sbawe32") ? CDROM_BUS_PHILIPS : CDROM_BUS_DISABLED; break;
             default: break;
         }
     }
