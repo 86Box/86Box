@@ -2491,6 +2491,8 @@ load_floppy_and_cdrom_drives(void)
             d = fdd_get_from_internal_name("525_2hd");
         else if (!strcmp(p, "35_2hd_ps2"))
             d = fdd_get_from_internal_name("35_2hd");
+        else if (!strcmp(p, "35_2hd_nec"))
+            d = fdd_get_from_internal_name("35_2hd_3mode");
         else
             d = fdd_get_from_internal_name(p);
         fdd_set_type(&drives[c], d);
