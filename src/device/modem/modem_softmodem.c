@@ -1488,7 +1488,10 @@ sm_tick_1ms(void *priv)
             sm->clientsocket   = (SOCKET) -1;
             sm->tcp_connecting = false;
             sm->tcp_connected  = false;
-            if (sm->state == SM_STATE_RINGBACK) {
+            /* Nobody picked up: keep ringing until the driver gives up with NO ANSWER. */
+            if (status == -2)
+                sm_log(sm->log, "Softmodem: No answer\n");
+            else if (sm->state == SM_STATE_RINGBACK) {
                 sm->state = SM_STATE_BUSY;
                 modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_BUSY);
             }

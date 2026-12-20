@@ -221,8 +221,31 @@ test_modem_results_and_timers(modem_t *modem)
     if (!modem->call_progress_active)
         return 1;
     modem->answer_side = false;
+    modem->call_answer_sound_started = true;
     modem_carrier_wait_tick(modem);
     if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
+        return 1;
+
+    /* S7 runs out while the far end is still ringing: NO ANSWER, NO CARRIER below X4. */
+    for (int x = 4; x >= 3; x--) {
+        modem->result_mode = x;
+        modem->call_progress_active = true;
+        modem->call_answer_sound_started = false;
+        modem->call_progress_elapsed_ms = 1100;
+        modem_carrier_wait_tick(modem);
+        if (modem->call_progress_active
+            || test_modem_output(modem, (x == 4) ? "\r\nNO ANSWER\r\n" : "\r\nNO CARRIER\r\n"))
+            return 1;
+    }
+    modem->result_mode = MODEM_DEFAULT_X;
+
+    /* Or during the busy tone: BUSY. */
+    modem->call_progress_active = true;
+    modem->call_progress_elapsed_ms = 1100;
+    modem->call_busy_end_ms = 5000;
+    modem_carrier_wait_tick(modem);
+    if (modem->call_progress_active || modem->call_busy_end_ms
+        || test_modem_output(modem, "\r\nBUSY\r\n"))
         return 1;
 
     /* A call that fails while dialing is over after the dialing and the busy tone. */

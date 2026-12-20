@@ -2237,15 +2237,23 @@ modem_call_busy_tick(modem_t *modem)
     }
 }
 
+/* S7 runs out: NO ANSWER (NO CARRIER below X4) while the far end is still ringing, BUSY if the busy
+   tone is playing, NO CARRIER if it answered but the handshake did not finish. */
 static void
 modem_carrier_wait_tick(modem_t *modem)
 {
     if (modem->call_progress_active && !modem->answer_side
         && modem->call_progress_elapsed_ms >= modem->call_dial_end_ms
            + (uint32_t) modem->reg[MREG_CARRIER_WAIT] * 1000u) {
-        modem->end_reason = "S7 carrier wait expired";
+        ResTypes res = ResNOCARRIER;
+
+        if (modem->call_busy_end_ms)
+            res = ResBUSY;
+        else if (!modem->local_ip_dialing && !modem->call_answer_sound_started)
+            res = ResNOANSWER;
+        modem->end_reason = (res == ResNOANSWER) ? "S7 expired without an answer" : "S7 carrier wait expired";
         modem_enter_idle_state(modem);
-        modem_send_res(modem, ResNOCARRIER);
+        modem_send_res(modem, res);
     }
 }
 
@@ -4629,29 +4637,21 @@ modem_cmdpause_timer_callback(void *priv)
     }
 
     if (modem->tcpIpConnInProgress) {
-        do {
-            int status = plat_netsocket_connected(modem->clientsocket);
+        int status = plat_netsocket_connected(modem->clientsocket);
 
-            if (status == -1) {
-                modem_call_failed(modem);
-                break;
-            } else if (status == 1) {
-                modem->tcpIpConnInProgress = 0;
-                modem->tcpIpSocketConnected = true;
-                modem_cid_send(modem);
-                break;
-            }
-
-            if (status < 0) {
-                plat_netsocket_close(modem->clientsocket);
-                modem->clientsocket = -1;
-                modem_enter_idle_state(modem);
-                modem_send_res(modem, ResNOANSWER);
-                modem->tcpIpConnInProgress = 0;
-                modem->tcpIpMode           = 0;
-                break;
-            }
-        } while (0);
+        if (status == -2) {
+            /* Nobody picked up: keep ringing until S7 runs out. */
+            modem_log(modem->log, "No answer\n");
+            plat_netsocket_close(modem->clientsocket);
+            modem->clientsocket        = (SOCKET) -1;
+            modem->tcpIpConnInProgress = 0;
+        } else if (status < 0)
+            modem_call_failed(modem);
+        else if (status == 1) {
+            modem->tcpIpConnInProgress  = 0;
+            modem->tcpIpSocketConnected = true;
+            modem_cid_send(modem);
+        }
     }
 
     if (modem->call_progress_active) {
