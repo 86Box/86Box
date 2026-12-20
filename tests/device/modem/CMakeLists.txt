@@ -185,10 +185,9 @@ if(BUILD_TESTING)
         ../../../src/network/services/net_smb_fs.c
         ../../../src/network/services/net_smb_rap.c
         ../../../src/network/services/net_ftp.c
-        ../../../src/network/services/net_tftp.c
         ../../../src/device/modem/modem_crypto.c
     )
-    target_compile_definitions(modem_file_services_tests PRIVATE ENABLE_VSERVER_FTP ENABLE_VSERVER_TFTP)
+    target_compile_definitions(modem_file_services_tests PRIVATE ENABLE_VSERVER_FTP)
     add_modem_test(modem_cslip_tests modem_cslip_test.cpp
         ../../../src/device/modem/modem_cslip.c
     )

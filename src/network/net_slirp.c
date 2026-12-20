@@ -510,19 +510,9 @@ net_slirp_send_packet(const void *qp, size_t pkt_len, void *opaque)
         return -1;
 
     memcpy(slirp->pkt.data, (uint8_t *) qp, pkt_len);
-#if defined(ENABLE_VSERVER_WINS) || defined(ENABLE_VSERVER_TFTP)
+#ifdef ENABLE_VSERVER_WINS
     if (slirp->vserver)
-        net_slirp_dhcp_add_vserver_options(slirp->pkt.data, &frame_len, NET_MAX_FRAME, slirp->vserver_ip,
-#    ifdef ENABLE_VSERVER_WINS
-                                           true,
-#    else
-                                           false,
-#    endif
-#    ifdef ENABLE_VSERVER_TFTP
-                                           true, VSERVER_TFTP_BOOT_FILE_NAME);
-#    else
-                                           false, NULL);
-#    endif
+        net_slirp_dhcp_add_wins_options(slirp->pkt.data, &frame_len, NET_MAX_FRAME, slirp->vserver_ip);
 #endif
     slirp_log_packet_summary("from SLiRP", slirp->pkt.data, frame_len);
     if (slirp->use_8023_rx)
@@ -1167,11 +1157,6 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
                                           false,
 #    endif
 #    ifdef ENABLE_VSERVER_FTP
-                                          true,
-#    else
-                                          false,
-#    endif
-#    ifdef ENABLE_VSERVER_TFTP
                                           true,
 #    else
                                           false,

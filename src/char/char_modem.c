@@ -1348,11 +1348,6 @@ modem_ppp_serial_push(void *priv, const uint8_t *data, int len)
 #    else
 #        define VSERVER_FTP_ENABLED false
 #    endif
-#    ifdef ENABLE_VSERVER_TFTP
-#        define VSERVER_TFTP_ENABLED true
-#    else
-#        define VSERVER_TFTP_ENABLED false
-#    endif
 
 /* Packets from the virtual server reach the guest like any others from the network. */
 static void
@@ -2501,7 +2496,7 @@ modem_start_local_ip_connection(modem_t *modem)
 #    endif
             if (!modem->vserver) {
                 modem->vserver = vserver_init(modem->log, wins_ip, VSERVER_WINS_ENABLED, VSERVER_SMB_ENABLED,
-                                              VSERVER_FTP_ENABLED, VSERVER_TFTP_ENABLED, modem_vserver_output, modem);
+                                              VSERVER_FTP_ENABLED, modem_vserver_output, modem);
 #ifdef ENABLE_VSERVER_PPTP
                 if (modem->vserver)
                     pptp_attach(modem->vserver, modem->log, MODEM_PPTP_NETBEUI, MODEM_PPTP_IPX);

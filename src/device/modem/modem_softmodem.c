@@ -110,11 +110,6 @@
 #    else
 #        define SM_VSERVER_FTP_ENABLED false
 #    endif
-#    ifdef ENABLE_VSERVER_TFTP
-#        define SM_VSERVER_TFTP_ENABLED true
-#    else
-#        define SM_VSERVER_TFTP_ENABLED false
-#    endif
 #endif
 
 #ifdef ENABLE_MODEM_LOG
@@ -1007,7 +1002,7 @@ sm_start_data_layer(modem_softmodem_t *sm)
             if (!sm->vserver) {
                 sm->vserver = vserver_init(sm->log, wins_ip, SM_VSERVER_WINS_ENABLED,
                                            SM_VSERVER_SMB_ENABLED, SM_VSERVER_FTP_ENABLED,
-                                           SM_VSERVER_TFTP_ENABLED, sm_vserver_output, sm);
+                                           sm_vserver_output, sm);
 #    ifdef ENABLE_VSERVER_PPTP
                 if (sm->vserver)
                     pptp_attach(sm->vserver, sm->log, SM_PPTP_NETBEUI, SM_PPTP_IPX);
