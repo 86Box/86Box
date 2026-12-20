@@ -143,8 +143,8 @@ host_x86_LDMXCSR(codeblock_t *block, void *p)
     if (offset >= INT32_MIN && offset <= INT32_MAX)
         emit_mem(block, 0, 0, 0, 2, 0x0fae, 2, REG_RBP, NO_INDEX, 0, (int32_t) offset, DISP_AUTO, 0, 0);
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0, 0, 0, 2, 0x0fae, 2, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0);
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 2, 0x0fae, 2, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0);
     }
 }
 

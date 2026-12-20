@@ -113,8 +113,9 @@ is_imm8(uint32_t imm_data)
 /*Instruction encoding. Every emitter below goes through these, so any
   general purpose register, R8-R15 included, can be passed to any of them.
   Byte registers 4-7 are AH-BH; those have no encoding in an instruction
-  that carries a REX prefix, so the allocator never places a register that
-  is accessed by byte in R8-R15.*/
+  that carries a REX prefix, so when a byte op mixes AH-BH with R8B-R15B
+  the reg operand is bounced through CL (REG_ECX, which needs no REX and
+  is never allocated to a guest register).*/
 #    define DISP_AUTO 0 /*shortest displacement that encodes*/
 #    define DISP_8    1 /*at least disp8*/
 #    define DISP_32   2
@@ -179,6 +180,16 @@ emit_rr(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uint
 {
     uint8_t rex = rex_prefix(w, reg, 0, rm);
 
+    if (is_byte && rex && (((reg >= 4) && (reg < 8)) || ((rm >= 4) && (rm < 8)))) {
+        /*AH-BH (4..7) cannot be encoded with a REX prefix. Move the read-only
+          ModRM.reg operand into CL (1), which encodes both with and without REX
+          and does not affect flags.*/
+        uint8_t mov_rex = rex_prefix(0, reg, 0, REG_ECX);
+        emit_head(block, 0, mov_rex, 1, 0x88, 1); /*MOV CL, reg*/
+        codegen_addbyte(block, 0xc0 | ((reg & 7) << 3) | (REG_ECX & 7));
+        reg = REG_ECX;
+        rex = rex_prefix(w, reg, 0, rm);
+    }
     if (is_byte) {
         check_byte_reg(rex, reg);
         check_byte_reg(rex, rm);

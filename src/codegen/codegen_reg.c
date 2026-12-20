@@ -20,17 +20,22 @@ reg_version_t reg_version[IREG_COUNT][256];
 
 ir_reg_t invalid_ir_reg = { IREG_INVALID };
 
-ir_reg_t       _host_regs[CODEGEN_HOST_REGS];
-static uint8_t _host_reg_dirty[CODEGEN_HOST_REGS];
+ir_reg_t        _host_regs[CODEGEN_HOST_REGS];
+static uint8_t  _host_reg_dirty[CODEGEN_HOST_REGS];
+static uint32_t _host_reg_last_use[CODEGEN_HOST_REGS];
 
-ir_reg_t       host_fp_regs[CODEGEN_HOST_FP_REGS];
-static uint8_t host_fp_reg_dirty[CODEGEN_HOST_FP_REGS];
+ir_reg_t        host_fp_regs[CODEGEN_HOST_FP_REGS];
+static uint8_t  host_fp_reg_dirty[CODEGEN_HOST_FP_REGS];
+static uint32_t host_fp_reg_last_use[CODEGEN_HOST_FP_REGS];
 
 typedef struct host_reg_set_t {
     ir_reg_t       *regs;
     uint8_t        *dirty;
+    uint32_t       *last_use;
     host_reg_def_t *reg_list;
+    uint32_t        use_clock;
     uint16_t        locked;
+    uint16_t        disabled;
     int             nr_regs;
     /*Bit c set while regs[c] holds a version of that IR register, so a
       search for one visits only the host registers that hold it, in the
@@ -313,37 +318,29 @@ codegen_reg_mark_as_required(void)
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
 }
 
-/*IR registers that some uOP reads or writes by byte: the guest's AL-BH,
-  the flags operands, the temporaries, the byte-sized state, and the
-  registers with a byte view defined (IREG_fpu_op_b, IREG_sf_exc_b).*/
+/*IR registers that may be accessed via AH-BH high-byte subregisters: only
+  guest EAX, ECX, EDX and EBX ever carry IREG_SIZE_BH.*/
 int
-ireg_is_byte_accessed(int ireg)
+ireg_is_high_byte_accessed(int ireg)
 {
     switch (ireg) {
         case IREG_EAX:
         case IREG_ECX:
         case IREG_EDX:
         case IREG_EBX:
-        case IREG_flags_res:
-        case IREG_flags_op1:
-        case IREG_flags_op2:
-        case IREG_temp0:
-        case IREG_temp1:
-        case IREG_temp2:
-        case IREG_temp3:
-        case IREG_fpu_op:
-        case IREG_sf_exc:
             return 1;
 
         default:
-            return (ireg_data[ireg].native_size == REG_BYTE) || (ireg_data[ireg].native_size == REG_FPU_ST_BYTE);
+            return 0;
     }
 }
 
 static inline int
 host_reg_can_hold(const host_reg_set_t *reg_set, int c, ir_reg_t ir_reg)
 {
-    return !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_BYTE) || !ireg_is_byte_accessed(IREG_GET_REG(ir_reg.reg));
+    if (reg_set->disabled & (1 << c))
+        return 0;
+    return !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE) || !ireg_is_high_byte_accessed(IREG_GET_REG(ir_reg.reg));
 }
 
 int
@@ -381,19 +378,48 @@ codegen_check_regs(void)
 }
 
 void
+codegen_reg_disable_host_reg(int host_reg)
+{
+    for (int c = 0; c < host_reg_set.nr_regs; c++) {
+        if (host_reg_set.reg_list[c].reg == host_reg) {
+            host_reg_set.disabled |= (1 << c);
+            return;
+        }
+    }
+}
+
+uint16_t
+codegen_reg_live_host_mask(void)
+{
+    uint16_t mask = 0;
+
+    for (int c = 0; c < host_reg_set.nr_regs; c++) {
+        if (!ir_reg_is_invalid(host_reg_set.regs[c]))
+            mask |= (uint16_t) (1u << host_reg_set.reg_list[c].reg);
+    }
+    return mask;
+}
+
+void
 codegen_reg_reset(void)
 {
     int c;
 
     host_reg_set.regs        = _host_regs;
     host_reg_set.dirty       = _host_reg_dirty;
+    host_reg_set.last_use    = _host_reg_last_use;
     host_reg_set.reg_list    = codegen_host_reg_list;
+    host_reg_set.use_clock   = 0;
     host_reg_set.locked      = 0;
+    host_reg_set.disabled    = 0;
     host_reg_set.nr_regs     = CODEGEN_HOST_REGS;
     host_fp_reg_set.regs     = host_fp_regs;
     host_fp_reg_set.dirty    = host_fp_reg_dirty;
+    host_fp_reg_set.last_use = host_fp_reg_last_use;
     host_fp_reg_set.reg_list = codegen_host_fp_reg_list;
+    host_fp_reg_set.use_clock = 0;
     host_fp_reg_set.locked   = 0;
+    host_fp_reg_set.disabled = 0;
     host_fp_reg_set.nr_regs  = CODEGEN_HOST_FP_REGS;
 
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
@@ -412,11 +438,13 @@ codegen_reg_reset(void)
     }
     for (c = 0; c < CODEGEN_HOST_REGS; c++) {
         host_reg_assign(&host_reg_set, c, invalid_ir_reg);
-        host_reg_set.dirty[c] = 0;
+        host_reg_set.dirty[c]    = 0;
+        host_reg_set.last_use[c] = 0;
     }
     for (c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
         host_reg_assign(&host_fp_reg_set, c, invalid_ir_reg);
-        host_fp_reg_set.dirty[c] = 0;
+        host_fp_reg_set.dirty[c]    = 0;
+        host_fp_reg_set.last_use[c] = 0;
     }
 
     reg_dead_list        = 0;
@@ -989,6 +1017,60 @@ codegen_reg_alloc_register(ir_reg_t dest_reg_a, ir_reg_t src_reg_a, ir_reg_t src
         alloc_dest_reg(dest_reg_a, dest_reference);
 }
 
+static inline int
+host_reg_needs_writeback(const host_reg_set_t *reg_set, int c)
+{
+    int ir_reg;
+
+    if (!reg_set->dirty[c] || ir_reg_is_invalid(reg_set->regs[c]))
+        return 0;
+    ir_reg = IREG_GET_REG(reg_set->regs[c].reg);
+    return ir_get_refcount(reg_set->regs[c]) || !ireg_data[ir_reg].is_volatile;
+}
+
+/*Pick a host register slot for ir_reg:
+  1. First unused compatible slot (NO_HIGH_BYTE slots appear first in the list).
+  2. Ranked eviction among unlocked compatible slots:
+       tier 0: no spill needed & refcount == 0 (dead clean / dead volatile temp)
+       tier 1: no spill needed & refcount > 0  (clean live)
+       tier 2: spill needed    & refcount == 0 (dirty permanent, no future reads)
+       tier 3: spill needed    & refcount > 0  (dirty live)
+     Within each tier, prefer NO_HIGH_BYTE slots when ir_reg does not need
+     high-byte access (preserving EBX/EAX/EDX for IREG_EAX..EBX), and break
+     ties by LRU (smallest last_use).*/
+static int
+host_reg_pick_victim(const host_reg_set_t *reg_set, ir_reg_t ir_reg)
+{
+    int      c;
+    int      best      = reg_set->nr_regs;
+    int      best_rank = 100;
+    uint32_t best_use  = UINT32_MAX;
+    int      incoming_hb = ireg_is_high_byte_accessed(IREG_GET_REG(ir_reg.reg));
+
+    for (c = 0; c < reg_set->nr_regs; c++) {
+        if (ir_reg_is_invalid(reg_set->regs[c]) && host_reg_can_hold(reg_set, c, ir_reg))
+            return c;
+    }
+
+    for (c = 0; c < reg_set->nr_regs; c++) {
+        if ((reg_set->locked & (1 << c)) || !host_reg_can_hold(reg_set, c, ir_reg))
+            continue;
+        int      needs_wb   = host_reg_needs_writeback(reg_set, c) ? 1 : 0;
+        int      live_ref   = ir_get_refcount(reg_set->regs[c]) ? 1 : 0;
+        int      tier       = (needs_wb << 1) | live_ref;
+        int      protect_hb = (!incoming_hb && !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE)) ? 1 : 0;
+        int      rank       = (tier << 1) | protect_hb;
+        uint32_t use        = reg_set->last_use[c];
+
+        if ((rank < best_rank) || ((rank == best_rank) && (use < best_use))) {
+            best      = c;
+            best_rank = rank;
+            best_use  = use;
+        }
+    }
+    return best;
+}
+
 ir_host_reg_t
 codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_idx)
 {
@@ -1018,30 +1100,12 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
     }
 
     if (c == reg_set->nr_regs) {
-        /*Search for unused registers*/
-        for (c = 0; c < reg_set->nr_regs; c++) {
-            if (ir_reg_is_invalid(reg_set->regs[c]) && host_reg_can_hold(reg_set, c, ir_reg))
-                break;
-        }
-        if (c == reg_set->nr_regs) {
-            /*No unused registers. Search for an unlocked register with no pending reads*/
-            for (c = 0; c < reg_set->nr_regs; c++) {
-                if (!(reg_set->locked & (1 << c)) && IREG_GET_REG(reg_set->regs[c].reg) != IREG_INVALID && !ir_get_refcount(reg_set->regs[c]) && host_reg_can_hold(reg_set, c, ir_reg))
-                    break;
-            }
-        }
-        if (c == reg_set->nr_regs) {
-            /*Search for any unlocked register*/
-            for (c = 0; c < reg_set->nr_regs; c++) {
-                if (!(reg_set->locked & (1 << c)) && host_reg_can_hold(reg_set, c, ir_reg))
-                    break;
-            }
+        c = host_reg_pick_victim(reg_set, ir_reg);
 #ifndef RELEASE_BUILD
-            if (c == reg_set->nr_regs)
-                fatal("codegen_reg_alloc_read_reg - out of registers\n");
+        if (c == reg_set->nr_regs)
+            fatal("codegen_reg_alloc_read_reg - out of registers\n");
 #endif
-        }
-        if (reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             if (reg_set == &host_fp_reg_set)
                 codegen_profile.xmm_spills++;
@@ -1068,6 +1132,8 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
             codegen_profile.gpr_hits++;
     }
 #endif
+
+    reg_set->last_use[c] = ++reg_set->use_clock;
 
     reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount--;
 #ifndef RELEASE_BUILD
@@ -1104,7 +1170,8 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
 #endif
 
         host_reg_assign(reg_set, c, ir_reg);
-        reg_set->dirty[c] = 1;
+        reg_set->dirty[c]    = 1;
+        reg_set->last_use[c] = ++reg_set->use_clock;
         return reg_set->reg_list[c].reg | IREG_GET_SIZE(ir_reg.reg);
     }
 
@@ -1124,31 +1191,19 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
     }
 
     if (c == reg_set->nr_regs) {
-        /*Search for unused registers*/
-        for (c = 0; c < reg_set->nr_regs; c++) {
-            if (ir_reg_is_invalid(reg_set->regs[c]) && host_reg_can_hold(reg_set, c, ir_reg))
-                break;
-        }
-
-        if (c == reg_set->nr_regs) {
-            /*No unused registers. Search for an unlocked register*/
-            for (c = 0; c < reg_set->nr_regs; c++) {
-                if (!(reg_set->locked & (1 << c)) && host_reg_can_hold(reg_set, c, ir_reg))
-                    break;
-            }
+        c = host_reg_pick_victim(reg_set, ir_reg);
 #ifndef RELEASE_BUILD
-            if (c == reg_set->nr_regs)
-                fatal("codegen_reg_alloc_write_reg - out of registers\n");
+        if (c == reg_set->nr_regs)
+            fatal("codegen_reg_alloc_write_reg - out of registers\n");
 #endif
-            if (reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
-                if (reg_set == &host_fp_reg_set)
-                    codegen_profile.xmm_spills++;
-                else
-                    codegen_profile.gpr_spills++;
+            if (reg_set == &host_fp_reg_set)
+                codegen_profile.xmm_spills++;
+            else
+                codegen_profile.gpr_spills++;
 #endif
-                codegen_reg_writeback(reg_set, block, c, 1);
-            }
+            codegen_reg_writeback(reg_set, block, c, 1);
         }
     }
 #ifdef CODEGEN_PROFILE
@@ -1164,7 +1219,8 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
     lazy_pending_drop(IREG_GET_REG(ir_reg.reg));
 #endif
     host_reg_assign(reg_set, c, ir_reg);
-    reg_set->dirty[c] = 1;
+    reg_set->dirty[c]    = 1;
+    reg_set->last_use[c] = ++reg_set->use_clock;
     return reg_set->reg_list[c].reg | IREG_GET_SIZE(ir_reg.reg);
 }
 
@@ -1222,7 +1278,8 @@ codegen_reg_rename(codeblock_t *block, ir_reg_t src, ir_reg_t dst)
     lazy_pending_drop(IREG_GET_REG(dst.reg));
 #endif
     host_reg_assign(reg_set, target, dst);
-    reg_set->dirty[target] = 1;
+    reg_set->dirty[target]    = 1;
+    reg_set->last_use[target] = ++reg_set->use_clock;
 #if 0
     pclog("renamed reg %i dest=%i.%i\n", target, dst.reg, dst.version);
 #endif
@@ -1261,12 +1318,13 @@ codegen_reg_flush(UNUSED(ir_data_t *ir), codeblock_t *block)
 #endif
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             codegen_profile.gpr_flushes++;
 #endif
             codegen_reg_writeback(reg_set, block, c, 0);
-        }
+        } else
+            reg_set->dirty[c] = 0;
         /*The C code behind an ordered access (a memory access's slow path,
           a device's handler) charges its own cycles to cpu_state._cycles: a
           copy kept past it would be written back over them*/
@@ -1387,9 +1445,13 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
 static struct {
     ir_reg_t regs[CODEGEN_HOST_REGS];
     uint8_t  dirty[CODEGEN_HOST_REGS];
+    uint32_t last_use[CODEGEN_HOST_REGS];
+    uint32_t use_clock;
     uint16_t slots[IREG_COUNT];
     ir_reg_t fp_regs[CODEGEN_HOST_FP_REGS];
     uint8_t  fp_dirty[CODEGEN_HOST_FP_REGS];
+    uint32_t fp_last_use[CODEGEN_HOST_FP_REGS];
+    uint32_t fp_use_clock;
     uint16_t fp_slots[IREG_COUNT];
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     struct {
@@ -1409,9 +1471,13 @@ codegen_reg_cold_snapshot(void)
 {
     memcpy(cold_state.regs, host_reg_set.regs, sizeof(cold_state.regs));
     memcpy(cold_state.dirty, host_reg_set.dirty, sizeof(cold_state.dirty));
+    memcpy(cold_state.last_use, host_reg_set.last_use, sizeof(cold_state.last_use));
+    cold_state.use_clock = host_reg_set.use_clock;
     memcpy(cold_state.slots, host_reg_set.slots, sizeof(cold_state.slots));
     memcpy(cold_state.fp_regs, host_fp_reg_set.regs, sizeof(cold_state.fp_regs));
     memcpy(cold_state.fp_dirty, host_fp_reg_set.dirty, sizeof(cold_state.fp_dirty));
+    memcpy(cold_state.fp_last_use, host_fp_reg_set.last_use, sizeof(cold_state.fp_last_use));
+    cold_state.fp_use_clock = host_fp_reg_set.use_clock;
     memcpy(cold_state.fp_slots, host_fp_reg_set.slots, sizeof(cold_state.fp_slots));
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     memcpy(cold_state.lazy_pending, lazy_pending, sizeof(cold_state.lazy_pending));
@@ -1429,9 +1495,13 @@ codegen_reg_cold_restore(void)
 {
     memcpy(host_reg_set.regs, cold_state.regs, sizeof(cold_state.regs));
     memcpy(host_reg_set.dirty, cold_state.dirty, sizeof(cold_state.dirty));
+    memcpy(host_reg_set.last_use, cold_state.last_use, sizeof(cold_state.last_use));
+    host_reg_set.use_clock = cold_state.use_clock;
     memcpy(host_reg_set.slots, cold_state.slots, sizeof(cold_state.slots));
     memcpy(host_fp_reg_set.regs, cold_state.fp_regs, sizeof(cold_state.fp_regs));
     memcpy(host_fp_reg_set.dirty, cold_state.fp_dirty, sizeof(cold_state.fp_dirty));
+    memcpy(host_fp_reg_set.last_use, cold_state.fp_last_use, sizeof(cold_state.fp_last_use));
+    host_fp_reg_set.use_clock = cold_state.fp_use_clock;
     memcpy(host_fp_reg_set.slots, cold_state.fp_slots, sizeof(cold_state.fp_slots));
     host_reg_set.locked    = 0;
     host_fp_reg_set.locked = 0;
@@ -1543,7 +1613,7 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
 #endif
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             codegen_profile.gpr_flushes++;
 #endif

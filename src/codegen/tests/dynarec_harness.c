@@ -220,7 +220,7 @@ harness_setup_real_mode(uint16_t cs_sel, uint16_t ip, uint16_t ds_sel, uint16_t 
     stack32       = 0;
     cpu_state.pc  = ip;
     ESP           = sp;
-    cpu_cur_status = CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS;
+    cpu_cur_status = CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTFLATES;
     x86_setopcodes(ops_386, ops_386_0f, dynarec_ops_386, dynarec_ops_386_0f);
     flushmmucache();
     codegen_reset();
@@ -398,7 +398,7 @@ harness_setup_v86(uint32_t gdt_base, uint32_t idt_base, uint32_t tss_base,
     stack32       = 0;
     cpu_state.pc  = v86_ip;
     ESP           = v86_sp;
-    cpu_cur_status = CPU_STATUS_V86 | CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS;
+    cpu_cur_status = CPU_STATUS_V86 | CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTFLATES;
     x86_setopcodes(ops_386, ops_386_0f, dynarec_ops_386, dynarec_ops_386_0f);
     flushmmucache();
     codegen_reset();

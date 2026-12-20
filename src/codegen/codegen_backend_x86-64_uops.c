@@ -25,7 +25,7 @@
 #    define STACK_ARG3        (12)
 
 /*AH-BH exist only for the first four registers; the allocator keeps
-  registers accessed by byte out of R8-R15 (HOST_REG_FLAG_NO_BYTE).*/
+  registers accessed via AH-BH (IREG_EAX..EBX) out of R8-R15 (HOST_REG_FLAG_NO_HIGH_BYTE).*/
 static inline int
 host_reg_get(int reg)
 {
@@ -415,50 +415,77 @@ codegen_CALL_FUNC(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
-/*An order barrier leaves the cached registers loaded, and EAX and EDX are
-  not preserved by the callee, so they are saved around the call. Two pushes
-  keep RSP 16-byte aligned; Windows also needs the 32-byte home area below
-  them, so the callee does not overwrite the saved values.*/
+/*An order barrier leaves the cached registers loaded, and EAX, EDX, R8-R10
+  are not preserved by the callee. Save only the subset currently holding a
+  live IR register, keeping RSP 16-byte aligned (plus Windows' 32-byte home
+  area).*/
+static const int ordered_call_volatile_regs[5] = { REG_RAX, REG_RDX, REG_R8, REG_R9, REG_R10 };
+
+static int
+ordered_call_save_regs(codeblock_t *block, uint16_t live_mask, int saved[5])
+{
+    int n = 0;
+
+    for (int i = 0; i < 5; i++) {
+        int r = ordered_call_volatile_regs[i];
+        if (live_mask & (1u << r)) {
+            host_x86_PUSH(block, r);
+            saved[n++] = r;
+        }
+    }
+#    if _WIN64
+    host_x86_SUB64_REG_IMM(block, REG_RSP, (n & 1) ? 0x28 : 0x20);
+#    else
+    if (n & 1)
+        host_x86_SUB64_REG_IMM(block, REG_RSP, 0x8);
+#    endif
+    return n;
+}
+
+static void
+ordered_call_restore_regs(codeblock_t *block, const int saved[5], int n)
+{
+#    if _WIN64
+    host_x86_ADD64_REG_IMM(block, REG_RSP, (n & 1) ? 0x28 : 0x20);
+#    else
+    if (n & 1)
+        host_x86_ADD64_REG_IMM(block, REG_RSP, 0x8);
+#    endif
+    for (int i = n - 1; i >= 0; i--)
+        host_x86_POP(block, saved[i]);
+}
+
 static int
 codegen_CALL_FUNC_ORDERED(codeblock_t *block, uop_t *uop)
 {
-    host_x86_PUSH(block, REG_RAX);
-    host_x86_PUSH(block, REG_RDX);
-#    if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
-#    endif
+    int saved[5];
+    int n = ordered_call_save_regs(block, codegen_reg_live_host_mask(), saved);
+
     host_x86_CALL(block, uop->p);
-#    if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
-#    endif
-    host_x86_POP(block, REG_RDX);
-    host_x86_POP(block, REG_RAX);
+    ordered_call_restore_regs(block, saved, n);
 
     return 0;
 }
 
-/*As codegen_CALL_FUNC_ORDERED. The result goes through ESI, which is not
-  allocated, so that EAX and EDX can be put back before dest_reg is set; if
-  dest_reg is one of them, its old contents were written back before the
-  call and are not needed.*/
+/*As codegen_CALL_FUNC_ORDERED. dest_reg is about to be written with the
+  return value, so it does not need to be saved or restored.*/
 static int
 codegen_CALL_FUNC_RESULT_ORDERED(codeblock_t *block, uop_t *uop)
 {
-    int dest_reg = HOST_REG_GET(uop->dest_reg_a_real);
+    int      dest_reg = HOST_REG_GET(uop->dest_reg_a_real);
+    int      saved[5];
+    uint16_t live = codegen_reg_live_host_mask() & ~(uint16_t) (1u << dest_reg);
+    int      n    = ordered_call_save_regs(block, live, saved);
 
-    host_x86_PUSH(block, REG_RAX);
-    host_x86_PUSH(block, REG_RDX);
-#    if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
-#    endif
     host_x86_CALL(block, uop->p);
-#    if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
-#    endif
-    host_x86_MOV32_REG_REG(block, REG_ESI, REG_EAX);
-    host_x86_POP(block, REG_RDX);
-    host_x86_POP(block, REG_RAX);
-    host_x86_MOV32_REG_REG(block, dest_reg, REG_ESI);
+    if (n == 0) {
+        if (dest_reg != REG_EAX)
+            host_x86_MOV32_REG_REG(block, dest_reg, REG_EAX);
+    } else {
+        host_x86_MOV32_REG_REG(block, REG_ESI, REG_EAX);
+        ordered_call_restore_regs(block, saved, n);
+        host_x86_MOV32_REG_REG(block, dest_reg, REG_ESI);
+    }
 
     return 0;
 }
@@ -494,28 +521,27 @@ codegen_CALL_INSTRUCTION_FUNC(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
-/*The REP routine keeps RBX, RBP and R12-R15 but not the cached EAX and EDX,
-  which are saved around it as for an ordered call. Its result goes through
-  ESI, which is not allocated, so the saved registers can be put back first.*/
+/*The REP routine keeps RBX, RBP and R12-R15; save only live caller-saved
+  cached registers around it as for an ordered call.*/
 static int
 codegen_CALL_REP_STRING(codeblock_t *block, uop_t *uop)
 {
-    host_x86_PUSH(block, REG_RAX);
-    host_x86_PUSH(block, REG_RDX);
+    int saved[5];
+    int n = ordered_call_save_regs(block, codegen_reg_live_host_mask(), saved);
+
 #    if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data);
 #    else
     host_x86_MOV32_REG_IMM(block, REG_EDI, uop->imm_data);
 #    endif
     host_x86_CALL(block, uop->p);
-#    if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
-#    endif
-    host_x86_MOV32_REG_REG(block, REG_ESI, REG_EAX);
-    host_x86_POP(block, REG_RDX);
-    host_x86_POP(block, REG_RAX);
-    host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
+    if (n == 0) {
+        host_x86_TEST32_REG(block, REG_EAX, REG_EAX);
+    } else {
+        host_x86_MOV32_REG_REG(block, REG_ESI, REG_EAX);
+        ordered_call_restore_regs(block, saved, n);
+        host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
+    }
     codegen_exit_Jcc(block, uop, codegen_exit_rout, host_x86_JNZ_long, host_x86_JZ_long);
 
     return 0;
@@ -864,6 +890,9 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
         if ((c != q_reg) && (c != num_reg) && (c != den_reg))
             w[nr_w++] = c;
     }
+    host_x86_PUSH(block, REG_R8);
+    host_x86_PUSH(block, REG_R9);
+    host_x86_PUSH(block, REG_R10);
     for (int c = 1; c < 5; c++)
         host_x86_MOVQ_REG_XREG(block, REG_R8 + c - 1, w[c]);
 
@@ -905,6 +934,9 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     host_x86_MOVQ_REG_XREG(block, REG_RCX, w[1]);
     for (int c = 1; c < 5; c++)
         host_x86_MOVQ_XREG_REG(block, w[c], REG_R8 + c - 1);
+    host_x86_POP(block, REG_R10);
+    host_x86_POP(block, REG_R9);
+    host_x86_POP(block, REG_R8);
 
     host_x86_MOVQ_REG_XREG(block, REG_RSI, num_reg);
     host_x86_SHR64_IMM(block, REG_RSI, 63);
@@ -913,21 +945,20 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     host_x86_XOR32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHL32_IMM(block, REG_EDI, 9);
     host_x86_OR32_REG_IMM(block, REG_EDI, FPU_SW_Precision);
-    if (pc24) {
-        /* zero below the single's midpoint bit: fraction bits 28..0 = 1 0...0 */
-        host_x86_MOVD_REG_XREG(block, REG_R8, q_reg);
-        host_x86_AND32_REG_IMM(block, REG_R8, 0x1fffffff);
-        host_x86_XOR32_REG_IMM(block, REG_R8, 0x10000000);
-        host_x86_MOV32_REG_IMM(block, REG_R9, 1);
-    }
     host_x86_MOV64_REG_IMM(block, REG_RSI, 0x7fffffffffffffffull);
     host_x86_MOV32_REG_IMM(block, dest_reg, 0);
     host_x86_TEST64_REG(block, REG_RSI, REG_RCX);
     host_x86_CMOVNZ32_REG_REG(block, dest_reg, REG_EDI);
     if (pc24) {
-        /* with r == 0 the midpoint is no concern: R9 stays 1 */
-        host_x86_CMOVNZ32_REG_REG(block, REG_R9, REG_R8);
-        host_x86_TEST32_REG(block, REG_R9, REG_R9);
+        /* zero below the single's midpoint bit: fraction bits 28..0 = 1 0...0;
+           with r == 0 (dest_reg == 0) the midpoint is no concern: ESI stays 1 */
+        host_x86_MOVD_REG_XREG(block, REG_R11, q_reg);
+        host_x86_AND32_REG_IMM(block, REG_R11, 0x1fffffff);
+        host_x86_XOR32_REG_IMM(block, REG_R11, 0x10000000);
+        host_x86_MOV32_REG_IMM(block, REG_ESI, 1);
+        host_x86_TEST32_REG(block, dest_reg, dest_reg);
+        host_x86_CMOVNZ32_REG_REG(block, REG_ESI, REG_R11);
+        host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
         fail_mid = host_x86_JZ_long(block);
         host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, q_reg);
         host_x86_MOVD_REG_XREG(block, REG_ECX, REG_XMM_TEMP);
@@ -1710,7 +1741,7 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
   done inline, the same way the load/store routines start. Anything else
   calls the routine, which looks the page up again and takes its slow path.
   In: ESI = address (and for stores ECX or XMM_TEMP = data). Clobbers RCX,
-  RSI, RDI and R8.*/
+  RSI, RDI and R11.*/
 enum {
     MEM_B,
     MEM_W,
@@ -2018,7 +2049,7 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, void *r
 
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R8, writelookup2, REG_RSI);
+    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R11, writelookup2, REG_RSI);
     if (mem_access_size(kind) != 1) {
         host_x86_TEST8_REG_IMM(block, REG_EDI, mem_access_size(kind) - 1);
         misaligned_p = host_x86_JNZ_long(block);
@@ -2045,14 +2076,32 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, void *r
     codegen_mem_slow_add(block, uop, misaligned_p, miss_p, kind, src_reg, 1, 0, rout);
 }
 
+static inline void
+codegen_mem_addr_reg(codeblock_t *block, const uop_t *uop, int addr_reg)
+{
+    if (ir_reg_is_invalid(uop->src_reg_a)) {
+        if (uop->imm_data)
+            host_x86_LEA_REG_IMM(block, REG_ESI, addr_reg, uop->imm_data);
+        else
+            host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    } else {
+        int seg_reg = HOST_REG_GET(uop->src_reg_a_real);
+        host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+        if (uop->imm_data)
+            host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    }
+}
+
 static int
 codegen_MEM_LOAD_ABS(codeblock_t *block, uop_t *uop)
 {
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
-    int seg_reg   = HOST_REG_GET(uop->src_reg_a_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_x86_LEA_REG_IMM(block, REG_ESI, seg_reg, uop->imm_data);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_IMM(block, REG_ESI, uop->imm_data);
+    else
+        host_x86_LEA_REG_IMM(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), uop->imm_data);
     if (REG_IS_B(dest_size)) {
         codegen_mem_load(block, uop, MEM_B, dest_reg, codegen_mem_load_byte);
     } else if (REG_IS_W(dest_size)) {
@@ -2071,16 +2120,12 @@ static int
 codegen_MEM_LOAD_REG(codeblock_t *block, uop_t *uop)
 {
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
-    int seg_reg   = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data) {
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
-        if (uop->is_a16) {
-            host_x86_AND32_REG_IMM(block, REG_ESI, 0x0000ffff);
-        }
+    codegen_mem_addr_reg(block, uop, addr_reg);
+    if (uop->imm_data && uop->is_a16) {
+        host_x86_AND32_REG_IMM(block, REG_ESI, 0x0000ffff);
     }
     if (REG_IS_B(dest_size)) {
         codegen_mem_load(block, uop, MEM_B, dest_reg, codegen_mem_load_byte);
@@ -2102,11 +2147,13 @@ static int
 codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
 {
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
-    int seg_reg   = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    else
+        host_x86_LEA_REG_REG(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), addr_reg);
     if (REG_IS_W(dest_size))
         codegen_mem_load(block, uop, MEM_W, dest_reg, codegen_mem_load_word_ea);
     else if (REG_IS_L(dest_size))
@@ -2120,7 +2167,6 @@ static int
 codegen_MEM_LOAD_SINGLE(codeblock_t *block, uop_t *uop)
 {
     int dest_reg = HOST_REG_GET(uop->dest_reg_a_real);
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
 
 #    ifdef RECOMPILER_DEBUG
@@ -2128,9 +2174,7 @@ codegen_MEM_LOAD_SINGLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(dest_size))
         fatal("MEM_LOAD_SINGLE - %02x\n", uop->dest_reg_a_real);
 #    endif
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data)
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    codegen_mem_addr_reg(block, uop, addr_reg);
     codegen_mem_load(block, uop, MEM_SINGLE, dest_reg, codegen_mem_load_single);
 
     return 0;
@@ -2139,7 +2183,6 @@ static int
 codegen_MEM_LOAD_DOUBLE(codeblock_t *block, uop_t *uop)
 {
     int dest_reg = HOST_REG_GET(uop->dest_reg_a_real);
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
 
 #    ifdef RECOMPILER_DEBUG
@@ -2147,9 +2190,7 @@ codegen_MEM_LOAD_DOUBLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(dest_size))
         fatal("MEM_LOAD_DOUBLE - %02x\n", uop->dest_reg_a_real);
 #    endif
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data)
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    codegen_mem_addr_reg(block, uop, addr_reg);
     codegen_mem_load(block, uop, MEM_DOUBLE, dest_reg, codegen_mem_load_double);
 
     return 0;
@@ -2158,11 +2199,13 @@ codegen_MEM_LOAD_DOUBLE(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_ABS(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
 
-    host_x86_LEA_REG_IMM(block, REG_ESI, seg_reg, uop->imm_data);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_IMM(block, REG_ESI, uop->imm_data);
+    else
+        host_x86_LEA_REG_IMM(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), uop->imm_data);
     if (REG_IS_B(src_size)) {
         codegen_mem_store(block, uop, MEM_B, src_reg, codegen_mem_store_byte);
     } else if (REG_IS_W(src_size)) {
@@ -2181,10 +2224,12 @@ codegen_MEM_STORE_ABS(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_IMM_8(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    else
+        host_x86_LEA_REG_REG(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), addr_reg);
     host_x86_MOV8_REG_IMM(block, REG_ECX, uop->imm_data);
     codegen_mem_store(block, uop, MEM_B, REG_ECX, codegen_mem_store_byte);
 
@@ -2193,10 +2238,12 @@ codegen_MEM_STORE_IMM_8(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_IMM_16(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    else
+        host_x86_LEA_REG_REG(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), addr_reg);
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data & 0xffff); /*only CX is stored*/
     codegen_mem_store(block, uop, MEM_W, REG_ECX, codegen_mem_store_word);
 
@@ -2205,10 +2252,12 @@ codegen_MEM_STORE_IMM_16(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_IMM_32(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
+    if (ir_reg_is_invalid(uop->src_reg_a))
+        host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    else
+        host_x86_LEA_REG_REG(block, REG_ESI, HOST_REG_GET(uop->src_reg_a_real), addr_reg);
     host_x86_MOV32_REG_IMM(block, REG_ECX, uop->imm_data);
     codegen_mem_store(block, uop, MEM_L, REG_ECX, codegen_mem_store_long);
 
@@ -2218,14 +2267,11 @@ codegen_MEM_STORE_IMM_32(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_REG(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
     int src_reg  = HOST_REG_GET(uop->src_reg_c_real);
     int src_size = IREG_GET_SIZE(uop->src_reg_c_real);
 
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data)
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    codegen_mem_addr_reg(block, uop, addr_reg);
     if (REG_IS_B(src_size)) {
         codegen_mem_store(block, uop, MEM_B, src_reg, codegen_mem_store_byte);
     } else if (REG_IS_W(src_size)) {
@@ -2246,7 +2292,6 @@ codegen_MEM_STORE_REG(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
     int src_reg  = HOST_REG_GET(uop->src_reg_c_real);
 
@@ -2255,9 +2300,7 @@ codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(src_size))
         fatal("MEM_STORE_SINGLE - %02x\n", uop->src_reg_b_real);
 #    endif
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data)
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    codegen_mem_addr_reg(block, uop, addr_reg);
     host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, src_reg);
     codegen_mem_store(block, uop, MEM_SINGLE, REG_XMM_TEMP, codegen_mem_store_single);
 
@@ -2266,7 +2309,6 @@ codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
 static int
 codegen_MEM_STORE_DOUBLE(codeblock_t *block, uop_t *uop)
 {
-    int seg_reg  = HOST_REG_GET(uop->src_reg_a_real);
     int addr_reg = HOST_REG_GET(uop->src_reg_b_real);
     int src_reg  = HOST_REG_GET(uop->src_reg_c_real);
 
@@ -2275,9 +2317,7 @@ codegen_MEM_STORE_DOUBLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(src_size))
         fatal("MEM_STORE_DOUBLE - %02x\n", uop->src_reg_b_real);
 #    endif
-    host_x86_LEA_REG_REG(block, REG_ESI, seg_reg, addr_reg);
-    if (uop->imm_data)
-        host_x86_ADD32_REG_IMM(block, REG_ESI, uop->imm_data);
+    codegen_mem_addr_reg(block, uop, addr_reg);
     codegen_mem_store(block, uop, MEM_DOUBLE, src_reg, codegen_mem_store_double);
 
     return 0;
@@ -3577,18 +3617,23 @@ codegen_ROL(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
         host_x86_ROL32_CL(block, dest_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
         host_x86_ROL16_CL(block, dest_reg);
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        if (uop->dest_reg_a_real != uop->src_reg_a_real)
+        if (uop->dest_reg_a_real != uop->src_reg_a_real) {
+            host_x86_MOV32_REG_REG(block, REG_ESI, shift_reg);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+        } else
+            host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         host_x86_ROL8_CL(block, dest_reg);
     }
 #    ifdef RECOMPILER_DEBUG
@@ -3633,18 +3678,23 @@ codegen_ROR(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
         host_x86_ROR32_CL(block, dest_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
         host_x86_ROR16_CL(block, dest_reg);
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        if (uop->dest_reg_a_real != uop->src_reg_a_real)
+        if (uop->dest_reg_a_real != uop->src_reg_a_real) {
+            host_x86_MOV32_REG_REG(block, REG_ESI, shift_reg);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+        } else
+            host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         host_x86_ROR8_CL(block, dest_reg);
     }
 #    ifdef RECOMPILER_DEBUG
@@ -3690,18 +3740,23 @@ codegen_SAR(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
         host_x86_SAR32_CL(block, dest_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
         host_x86_SAR16_CL(block, dest_reg);
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        if (uop->dest_reg_a_real != uop->src_reg_a_real)
+        if (uop->dest_reg_a_real != uop->src_reg_a_real) {
+            host_x86_MOV32_REG_REG(block, REG_ESI, shift_reg);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+        } else
+            host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         host_x86_SAR8_CL(block, dest_reg);
     }
 #    ifdef RECOMPILER_DEBUG
@@ -3746,18 +3801,23 @@ codegen_SHL(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
         host_x86_SHL32_CL(block, dest_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
         host_x86_SHL16_CL(block, dest_reg);
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        if (uop->dest_reg_a_real != uop->src_reg_a_real)
+        if (uop->dest_reg_a_real != uop->src_reg_a_real) {
+            host_x86_MOV32_REG_REG(block, REG_ESI, shift_reg);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+        } else
+            host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         host_x86_SHL8_CL(block, dest_reg);
     }
 #    ifdef RECOMPILER_DEBUG
@@ -3802,18 +3862,23 @@ codegen_SHR(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
         host_x86_SHR32_CL(block, dest_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         if (uop->dest_reg_a_real != uop->src_reg_a_real)
             host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
         host_x86_SHR16_CL(block, dest_reg);
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        if (uop->dest_reg_a_real != uop->src_reg_a_real)
+        if (uop->dest_reg_a_real != uop->src_reg_a_real) {
+            host_x86_MOV32_REG_REG(block, REG_ESI, shift_reg);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+        } else
+            host_x86_MOV32_REG_REG(block, REG_ECX, shift_reg);
         host_x86_SHR8_CL(block, dest_reg);
     }
 #    ifdef RECOMPILER_DEBUG
@@ -3876,15 +3941,22 @@ codegen_SUB(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     /*dest == src_b: moving src_a into dest first would clobber src_b, so
-      src_b goes to the scratch register first*/
+      src_b goes to the scratch register first. For 8-bit SUB, hold src_b in
+      ESI across MOV8 (which may bounce through CL for AH-BH + R8B-R15B).*/
     if ((dest_reg == src_reg_b) && (dest_reg != src_reg_a)) {
-        if (REG_IS_L(src_size_b))
+        if (REG_IS_L(src_size_b)) {
             host_x86_MOV32_REG_REG(block, REG_ECX, src_reg_b);
-        else if (REG_IS_W(src_size_b))
+            src_reg_b = REG_ECX;
+        } else if (REG_IS_W(src_size_b)) {
             host_x86_MOV16_REG_REG(block, REG_ECX, src_reg_b);
-        else
-            host_x86_MOV8_REG_REG(block, REG_ECX, src_reg_b);
-        src_reg_b = REG_ECX;
+            src_reg_b = REG_ECX;
+        } else if (REG_IS_B(dest_size) && REG_IS_B(src_size_a) && REG_IS_B(src_size_b)) {
+            host_x86_MOVZX_REG_32_8(block, REG_ESI, src_reg_b);
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg_a);
+            host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
+            host_x86_SUB8_REG_REG(block, dest_reg, REG_ECX);
+            return 0;
+        }
     }
 
     if (REG_IS_L(dest_size) && REG_IS_L(src_size_a) && REG_IS_L(src_size_b)) {

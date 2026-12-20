@@ -48,9 +48,9 @@ call(codeblock_t *block, uintptr_t func)
         codegen_addlong(block, (uint32_t) diff);
     } else {
         codegen_alloc_bytes(block, 13);
-        codegen_addbyte2(block, 0x49, 0xb9); /*MOV R9, func*/
+        codegen_addbyte2(block, 0x49, 0xbb); /*MOV R11, func*/
         codegen_addquad(block, func);
-        codegen_addbyte3(block, 0x41, 0xff, 0xd1); /*CALL R9*/
+        codegen_addbyte3(block, 0x41, 0xff, 0xd3); /*CALL R11*/
     }
 }
 
@@ -67,9 +67,9 @@ jmp(codeblock_t *block, uintptr_t func)
         codegen_addlong(block, (uint32_t) diff);
     } else {
         codegen_alloc_bytes(block, 13);
-        codegen_addbyte2(block, 0x49, 0xb9); /*MOV R9, func*/
+        codegen_addbyte2(block, 0x49, 0xbb); /*MOV R11, func*/
         codegen_addquad(block, func);
-        codegen_addbyte3(block, 0x41, 0xff, 0xe1); /*JMP R9*/
+        codegen_addbyte3(block, 0x41, 0xff, 0xe3); /*JMP R11*/
     }
 }
 
@@ -458,7 +458,7 @@ void
 host_x86_LEA_REG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint32_t offset)
 {
     /*LEA dst_reg, [offset+src_reg]*/
-    emit_mem(block, 0, 0, 0, 1, 0x8d, dst_reg, src_reg, NO_INDEX, 0, offset, offset ? DISP_32 : DISP_AUTO, 0, 0);
+    emit_mem(block, 0, 0, 0, 1, 0x8d, dst_reg, src_reg, NO_INDEX, 0, offset, DISP_AUTO, 0, 0);
 }
 void
 host_x86_LEA_REG_REG(codeblock_t *block, int dst_reg, int src_reg_a, int src_reg_b)
@@ -611,11 +611,19 @@ host_x86_MOV8_REG_ABS(codeblock_t *block, int dst_reg, void *p)
         emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV dst_reg, offset[RBP]*/
     else if (fits_disp32(offset))
         emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV dst_reg, offset[RBP]*/
-    else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
-        emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
-    else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV dst_reg, [R9]*/
+    else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES)) {
+        if ((dst_reg >= 4) && (dst_reg < 8)) {
+            emit_mem(block, 0, 0, 1, 1, 0x8a, REG_ECX, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV CL, ram_offset[R12]*/
+            emit_rr(block, 0, 0, 1, 1, 0x88, REG_ECX, dst_reg); /*MOV dst_reg, CL*/
+        } else
+            emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
+    } else {
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        if ((dst_reg >= 4) && (dst_reg < 8)) {
+            emit_mem(block, 0, 0, 1, 1, 0x8a, REG_ECX, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV CL, [R11]*/
+            emit_rr(block, 0, 0, 1, 1, 0x88, REG_ECX, dst_reg); /*MOV dst_reg, CL*/
+        } else
+            emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV dst_reg, [R11]*/
     }
 }
 void
@@ -631,8 +639,8 @@ host_x86_MOV16_REG_ABS(codeblock_t *block, int dst_reg, void *p)
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0);
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0);
     }
 }
 void
@@ -648,8 +656,8 @@ host_x86_MOV32_REG_ABS(codeblock_t *block, int dst_reg, void *p)
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV dst_reg, [R9]*/
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV dst_reg, [R11]*/
     }
 }
 void
@@ -856,6 +864,11 @@ emit_extend8(codeblock_t *block, uint8_t prefix, uint8_t op, int dst_reg, int sr
 {
     uint8_t rex = rex_prefix(0, dst_reg, 0, src_reg);
 
+    if (rex && (src_reg >= 4) && (src_reg < 8)) {
+        emit_rr(block, 0, 0, 1, 1, 0x88, src_reg, REG_ECX); /*MOV CL, src_reg*/
+        src_reg = REG_ECX;
+        rex     = rex_prefix(0, dst_reg, 0, src_reg);
+    }
     check_byte_reg(rex, src_reg);
     emit_head(block, prefix, rex, 2, 0x0f00 | op, 1);
     codegen_addbyte(block, 0xc0 | ((dst_reg & 7) << 3) | (src_reg & 7));
@@ -929,6 +942,14 @@ host_x86_BT64_REG_REG(codeblock_t *block, int base_reg, int bit_reg)
     emit_rr(block, 0, 1, 0, 2, 0x0fa3, bit_reg, base_reg); /*BT base_reg, bit_reg (64-bit): CF = bit (bit_reg & 63)*/
 }
 void
+host_x86_BT64_BASE_OFFSET_REG(codeblock_t *block, int base_reg, int offset, int bit_reg)
+{
+    if (offset >= -128 && offset <= 127)
+        emit_mem(block, 0, 1, 0, 2, 0x0fa3, bit_reg, base_reg, NO_INDEX, 0, offset, DISP_8, 0, 0); /*BT Q[base_reg + offset], bit_reg (bit_reg must be 0..63)*/
+    else
+        fatal("BT64_BASE_OFFSET_REG - offset %i\n", offset);
+}
+void
 host_x86_BSF32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 2, 0x0fbc, dst_reg, src_reg); /*BSF dst_reg, src_reg*/
@@ -973,8 +994,8 @@ host_x86_MOVZX_REG_ABS_16_8(codeblock_t *block, int dst_reg, void *p)
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r9]*/
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r11]*/
     }
 }
 void
@@ -990,8 +1011,8 @@ host_x86_MOVZX_REG_ABS_32_8(codeblock_t *block, int dst_reg, void *p)
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r9]*/
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r11]*/
     }
 }
 void
@@ -1007,8 +1028,8 @@ host_x86_MOVZX_REG_ABS_32_16(codeblock_t *block, int dst_reg, void *p)
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
     else {
-        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
-        emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r9]*/
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_R11, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVZX dst_reg, [r11]*/
     }
 }
 

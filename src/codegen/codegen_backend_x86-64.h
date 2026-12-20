@@ -20,6 +20,10 @@
 #define BLOCK_MAX   0x3c0
 
 #define CODEGEN_BACKEND_HAS_MOV_IMM
+/* UOP_MEM_* handlers accept src_reg_a == IREG_INVALID when the segment base
+   is known to be flat zero (DS/SS/ES), avoiding pinning a host GPR for a
+   constant 0 base. */
+#define CODEGEN_BACKEND_HAS_FLAT_SEG_MEM
 /* The integer uops of the SETcc, BSWAP, BSF/BSR, CMPXCHG and multiply
    handlers: CMP_SET, TEST_SET, BSF, BSR, BSWAP, IMUL, IMUL_HI, IMUL_OV and
    MUL_HI. A backend without them leaves those instructions to the

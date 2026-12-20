@@ -29,9 +29,10 @@ void codegen_mmx_unavailable(void);
 
 /*Register will not be preserved across function calls*/
 #define HOST_REG_FLAG_VOLATILE (1 << 0)
-/*Register has no byte forms usable here (x86-64 R8-R15: AH-BH can't be
-  encoded next to them), so it never holds a register accessed by byte*/
-#define HOST_REG_FLAG_NO_BYTE (1 << 1)
+/*Register has no AH-BH high-byte subregister (x86-64 R8-R15), so it never
+  holds an IR register accessed via AH-BH (IREG_EAX..EBX). Low-byte accesses
+  (AL-BL, R8B-R15B) are supported.*/
+#define HOST_REG_FLAG_NO_HIGH_BYTE (1 << 1)
 
 typedef struct host_reg_def_t {
     int reg;

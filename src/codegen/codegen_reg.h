@@ -420,7 +420,7 @@ codegen_reg_read_uncounted(int reg)
 }
 
 int reg_is_native_size(ir_reg_t ir_reg);
-int ireg_is_byte_accessed(int ireg);
+int ireg_is_high_byte_accessed(int ireg);
 
 /*The x87 tags the block's code so far has left valid and empty, one bit per
   IREG_tag0 + n: what holds on every path through it that is still in the
@@ -483,6 +483,10 @@ ir_reg_is_invalid(ir_reg_t ir_reg)
 struct ir_data_t;
 
 void codegen_reg_reset(void);
+/*Disable a host integer register for the current block (e.g. R12 in NO_IMMEDIATES)*/
+void codegen_reg_disable_host_reg(int host_reg);
+/*Bitmask of host integer register numbers (1 << reg) currently holding a valid IR register*/
+uint16_t codegen_reg_live_host_mask(void);
 /*Write back all dirty registers*/
 void codegen_reg_flush(struct ir_data_t *ir, codeblock_t *block);
 /*Write back and evict all registers*/

@@ -86,18 +86,21 @@ static int link_site;
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
-  /*R13-R15 are callee-saved and already saved by the block prologue. They
-  come first so that registers never accessed by byte settle there, leaving
-  the three with byte forms to the rest*/
-    {REG_R13,  HOST_REG_FLAG_NO_BYTE},
-    { REG_R14, HOST_REG_FLAG_NO_BYTE},
-    { REG_R15, HOST_REG_FLAG_NO_BYTE},
-  /*Note: while EAX and EDX are normally volatile registers under x86
-  calling conventions, the recompiler will explicitly save and restore
-  them across funcion calls*/
-    { REG_EAX, 0},
-    { REG_EBX, 0},
-    { REG_EDX, 0}
+  /*Callee-saved NO_HIGH_BYTE registers first (R14/R15 ahead of R13/R12 to avoid
+    disp8=0/SIB encoding overhead on hot addressing regs; R12 is disabled per-block
+    when CODEBLOCK_NO_IMMEDIATES), followed by caller-saved R8-R10.*/
+    { REG_R14, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R15, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R13, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R12, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R8,  HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R9,  HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R10, HOST_REG_FLAG_NO_HIGH_BYTE },
+  /*High-byte-capable registers (AH-BH) last. While EAX and EDX are volatile
+    under x86-64 ABIs, the recompiler saves and restores them across calls.*/
+    { REG_EBX, 0                          },
+    { REG_EAX, 0                          },
+    { REG_EDX, 0                          }
 };
 
 /* The Windows x64 frame: the 32 bytes of home space a called function may
@@ -258,15 +261,15 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     if (ea_rule)
         *misaligned_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) misaligned_offset) - 1;
     c_path = &block_write_data[block_pos];
+    /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.*/
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
+    host_x86_PUSH(block, REG_R8);
+    host_x86_PUSH(block, REG_R9);
+    host_x86_PUSH(block, REG_R10);
 #    if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x28);
-    // host_x86_MOV32_REG_REG(block, REG_ECX, uop->imm_data);
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
 #    else
-    /* Align RSP to 16: entry RSP%16=8 (after CALL from JIT block), two PUSHes
-       leave it at 8; subtract 8 more to satisfy the SysV ABI before calling C. */
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x8);
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ECX);
 #    endif
     if (size == 1 && !is_float) {
@@ -287,10 +290,11 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
         host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RAX);
     }
 #    if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x28);
-#    else
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x8);
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
 #    endif
+    host_x86_POP(block, REG_R10);
+    host_x86_POP(block, REG_R9);
+    host_x86_POP(block, REG_R8);
     host_x86_POP(block, REG_RDX);
     host_x86_POP(block, REG_RAX);
     host_x86_MOVZX_REG_ABS_32_8(block, REG_ESI, &cpu_state.abrt);
@@ -324,6 +328,9 @@ build_store_data(codeblock_t *block, int size)
     else
         host_x86_MOV32_BASE_INDEX_REG(block, REG_R9, REG_R8, REG_ECX);
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+    host_x86_POP(block, REG_R10);
+    host_x86_POP(block, REG_R9);
+    host_x86_POP(block, REG_R8);
     host_x86_RET(block);
 }
 
@@ -338,7 +345,7 @@ build_store_data(codeblock_t *block, int size)
   Corrupts RSI, R8-R11, and RCX and RDI once the data is stored.
   Returns the number of to_c[] jumps.*/
 static int
-build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
+build_store_tracked(codeblock_t *block, int size, uint32_t **to_c, uint32_t **to_c_nopop)
 {
     uint32_t *done[3];
     uint32_t *marked[2];
@@ -365,35 +372,40 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     /*No armed debug breakpoint is tested for: arming one empties page_lookup
       (cpu_dr7_update() -> flushmmucache_nopc()), and addwritelookup_remapped()
       makes no entry while one is armed, so a page found here has none.
-      RSI = page*/
+      RSI = page. Tier 1 uses only RSI and R11 (zero pushes/pops).*/
     host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R8, page_lookup, REG_RSI);
+    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R11, page_lookup, REG_RSI);
     host_x86_TEST64_REG(block, REG_RSI, REG_RSI);
-    to_c[nr_to_c++] = host_x86_JZ_long(block);
+    *to_c_nopop = host_x86_JZ_long(block);
 
     /*A chunk in store_full_mask holds no code and all its bytes are dirty:
-      the marking below would change nothing, so only the data is stored. A
-      bit is only set on a RAM page with the RAM write handlers, and cleared
-      before either changes (mem_set_page_byte_masks()), so neither needs
-      testing here. Compiled code never runs while codegen_in_recompile is
-      set. mem_logical_addr is not written: every reader of it is reached
-      through a caller that writes it first.
-      R9 = page->mem, R10 = chunk; BT takes its bit number modulo 64*/
-    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_RSI, offsetof(page_t, mem));
-    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R8, REG_RSI, offsetof(page_t, store_full_mask));
-    host_x86_MOV32_REG_REG(block, REG_R10, REG_EDI);
-    host_x86_SHR32_IMM(block, REG_R10, 6);
-    host_x86_BT64_REG_REG(block, REG_R8, REG_R10);
+      the marking below would change nothing, so only the data is stored.
+      R11 = chunk & 63 (0..63 so BT m64, r64 stays inside the qword).*/
+    host_x86_MOV32_REG_REG(block, REG_R11, REG_EDI);
+    host_x86_SHR32_IMM(block, REG_R11, 6);
+    host_x86_AND32_REG_IMM(block, REG_R11, 63);
+    host_x86_BT64_BASE_OFFSET_REG(block, REG_RSI, offsetof(page_t, store_full_mask), REG_R11);
     tier2 = host_x86_JNB_long(block);
-    build_store_data(block, size);
+    host_x86_MOV64_REG_BASE_OFFSET(block, REG_RSI, REG_RSI, offsetof(page_t, mem));
+    host_x86_MOV8_ABS_IMM(block, &high_page, 0);
+    host_x86_MOV32_REG_REG(block, REG_R11, REG_EDI);
+    host_x86_AND32_REG_IMM(block, REG_R11, 0xfff);
+    if (size == 1)
+        host_x86_MOV8_BASE_INDEX_REG(block, REG_RSI, REG_R11, REG_ECX);
+    else if (size == 2)
+        host_x86_MOV16_BASE_INDEX_REG(block, REG_RSI, REG_R11, REG_ECX);
+    else
+        host_x86_MOV32_BASE_INDEX_REG(block, REG_RSI, REG_R11, REG_ECX);
+    host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+    host_x86_RET(block);
 
-    /*A chunk in store_fast_mask holds no code and is dirty: when the store's
-      bytes are dirty too, the same holds. R8 = the store's bits in the
-      byte_dirty_mask dword holding them (SHL takes its count modulo 32; an
-      aligned store never crosses a dword of the mask). ECX is kept in R11
-      meanwhile.*/
+    /*Tier 2 and dirty-marking path: preserve allocatable R8-R10.*/
     jump_long_here(tier2);
+    host_x86_PUSH(block, REG_R8);
+    host_x86_PUSH(block, REG_R9);
+    host_x86_PUSH(block, REG_R10);
+    host_x86_MOV32_REG_REG(block, REG_R10, REG_R11);
     host_x86_MOV64_REG_BASE_OFFSET(block, REG_R8, REG_RSI, offsetof(page_t, store_fast_mask));
     host_x86_BT64_REG_REG(block, REG_R8, REG_R10);
     marked[0] = host_x86_JNB_long(block);
@@ -515,20 +527,18 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     host_x86_TEST64_REG(block, REG_RDI, REG_R11);
     done[2] = host_x86_JZ_long(block);
     jump_long_here(add_evict);
+    /*Entry RSP%16==8; R8-R10 (3 pushes) + RAX/RDX (2 pushes) = 5 pushes -> 16-byte aligned.*/
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
 #        if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x28);
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
     host_x86_MOV64_REG_REG(block, REG_RCX, REG_RSI);
 #        else
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x8);
     host_x86_MOV64_REG_REG(block, REG_RDI, REG_RSI);
 #        endif
     host_x86_CALL(block, (void *) page_add_to_evict_list);
 #        if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x28);
-#        else
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x8);
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
 #        endif
     host_x86_POP(block, REG_RDX);
     host_x86_POP(block, REG_RAX);
@@ -536,6 +546,9 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     for (int c = 0; c < 3; c++)
         jump_long_here(done[c]);
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+    host_x86_POP(block, REG_R10);
+    host_x86_POP(block, REG_R9);
+    host_x86_POP(block, REG_R8);
     host_x86_RET(block);
 
     return nr_to_c;
@@ -553,7 +566,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
   called without it.
   In - EDI = address, ECX or XMM_TEMP = data
   Out - ESI = 0
-  Corrupts RSI, R8*/
+  Corrupts RSI, R11*/
 static void
 build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_path)
 {
@@ -561,38 +574,38 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pa
     uint8_t  *charge = NULL;
     uint8_t  *skip   = NULL;
 
-    host_x86_MOV32_REG_REG(block, REG_R8, REG_EDI);
-    host_x86_AND32_REG_IMM(block, REG_R8, 0xfff);
-    host_x86_CMP32_REG_IMM(block, REG_R8, 0x1000 - size);
+    host_x86_MOV32_REG_REG(block, REG_R11, REG_EDI);
+    host_x86_AND32_REG_IMM(block, REG_R11, 0xfff);
+    host_x86_CMP32_REG_IMM(block, REG_R11, 0x1000 - size);
     to_c[0] = host_x86_JNBE_long(block);
     host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) writelookup2);
-    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
+    host_x86_MOV64_REG_IMM(block, REG_R11, (uint64_t) (uintptr_t) writelookup2);
+    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R11, REG_RSI, 3);
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     to_c[1] = host_x86_JZ_long(block);
 
     host_x86_MOV8_ABS_IMM(block, &high_page, 0);
 
     if (size != 8) {
-        host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
-        host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R8, 0);
-        host_x86_TEST32_REG(block, REG_R8, REG_R8);
+        host_x86_MOV64_REG_IMM(block, REG_R11, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
+        host_x86_MOV32_REG_BASE_OFFSET(block, REG_R11, REG_R11, 0);
+        host_x86_TEST32_REG(block, REG_R11, REG_R11);
         charge = host_x86_JZ_short(block);
-        host_x86_MOV32_REG_REG(block, REG_R8, REG_EDI);
-        host_x86_AND32_REG_IMM(block, REG_R8, 7);
+        host_x86_MOV32_REG_REG(block, REG_R11, REG_EDI);
+        host_x86_AND32_REG_IMM(block, REG_R11, 7);
         if (size == 2) {
-            host_x86_CMP32_REG_IMM(block, REG_R8, 7);
+            host_x86_CMP32_REG_IMM(block, REG_R11, 7);
             skip = host_x86_JNZ_short(block);
         } else {
-            host_x86_CMP32_REG_IMM(block, REG_R8, 4);
+            host_x86_CMP32_REG_IMM(block, REG_R11, 4);
             skip = host_x86_JBE_short(block);
         }
         *charge = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) charge) - 1;
     }
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) &timing_misaligned);
-    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R8, 0);
-    host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_R8);
+    host_x86_MOV64_REG_IMM(block, REG_R11, (uint64_t) (uintptr_t) &timing_misaligned);
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R11, REG_R11, 0);
+    host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_R11);
     if (skip)
         *skip = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) skip) - 1;
 
@@ -645,8 +658,8 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     */
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) writelookup2);
-    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
+    host_x86_MOV64_REG_IMM(block, REG_R11, (uint64_t) (uintptr_t) writelookup2);
+    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R11, REG_RSI, 3);
     if (size != 1) {
         host_x86_TEST32_REG_IMM(block, REG_EDI, size - 1);
 #    if !defined(USE_GDBSTUB)
@@ -677,6 +690,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
 #    if !defined(USE_GDBSTUB)
     if (size <= 4 && !is_float) {
         uint32_t *to_c[6];
+        uint32_t *to_c_nopop = NULL;
         int       nr_to_c;
 
         /*The entry a block's store calls once its own writelookup2 test has
@@ -692,18 +706,26 @@ build_store_routine(codeblock_t *block, int size, int is_float)
             misaligned_entry = host_x86_JNZ_long(block);
         }
         *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
-        nr_to_c = build_store_tracked(block, size, to_c);
+        nr_to_c = build_store_tracked(block, size, to_c, &to_c_nopop);
 
         for (int c = 0; c < nr_to_c; c++)
             jump_long_here(to_c[c]);
+        host_x86_POP(block, REG_R10);
+        host_x86_POP(block, REG_R9);
+        host_x86_POP(block, REG_R8);
+        jump_long_here(to_c_nopop);
     } else
 #    endif
         *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
     c_path = &block_write_data[block_pos];
+    /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.*/
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
+    host_x86_PUSH(block, REG_R8);
+    host_x86_PUSH(block, REG_R9);
+    host_x86_PUSH(block, REG_R10);
 #    if _WIN64
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x28);
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x20);
     if (size == 4 && is_float)
         host_x86_MOVD_REG_XREG(block, REG_EDX, REG_XMM_TEMP); // data
     else if (size == 8)
@@ -712,8 +734,6 @@ build_store_routine(codeblock_t *block, int size, int is_float)
         host_x86_MOV32_REG_REG(block, REG_EDX, REG_ECX); // data
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_EDI);     // address
 #    else
-    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x8);
-    // host_x86_MOV32_REG_REG(block, REG_EDI, REG_ECX);  //address
     if (size == 4 && is_float)
         host_x86_MOVD_REG_XREG(block, REG_ESI, REG_XMM_TEMP); // data
     else if (size == 8)
@@ -730,10 +750,11 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     else if (size == 8)
         host_x86_CALL(block, (void *) writememql);
 #    if _WIN64
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x28);
-#    else
-    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x8);
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x20);
 #    endif
+    host_x86_POP(block, REG_R10);
+    host_x86_POP(block, REG_R9);
+    host_x86_POP(block, REG_R8);
     host_x86_POP(block, REG_RDX);
     host_x86_POP(block, REG_RAX);
     host_x86_MOVZX_REG_ABS_32_8(block, REG_ESI, &cpu_state.abrt);
@@ -770,34 +791,34 @@ routine_start(codeblock_t *block, int size)
 static void
 build_loadstore_routines(codeblock_t *block)
 {
-    codegen_mem_load_byte = routine_start(block, 0x80);
+    codegen_mem_load_byte = routine_start(block, 0xa0);
     build_load_routine(block, 1, 0, 0);
-    codegen_mem_load_word = routine_start(block, 0xc0);
+    codegen_mem_load_word = routine_start(block, 0xe0);
     build_load_routine(block, 2, 0, 0);
-    codegen_mem_load_long = routine_start(block, 0xc0);
+    codegen_mem_load_long = routine_start(block, 0xe0);
     build_load_routine(block, 4, 0, 0);
-    codegen_mem_load_quad = routine_start(block, 0xc0);
+    codegen_mem_load_quad = routine_start(block, 0xe0);
     build_load_routine(block, 8, 0, 0);
-    codegen_mem_load_single = routine_start(block, 0xc0);
+    codegen_mem_load_single = routine_start(block, 0xe0);
     build_load_routine(block, 4, 1, 0);
-    codegen_mem_load_double = routine_start(block, 0xc0);
+    codegen_mem_load_double = routine_start(block, 0xe0);
     build_load_routine(block, 8, 1, 0);
-    codegen_mem_load_word_ea = routine_start(block, 0x80);
+    codegen_mem_load_word_ea = routine_start(block, 0xa0);
     build_load_routine(block, 2, 0, 1);
-    codegen_mem_load_long_ea = routine_start(block, 0x80);
+    codegen_mem_load_long_ea = routine_start(block, 0xa0);
     build_load_routine(block, 4, 0, 1);
 
-    codegen_mem_store_byte = routine_start(block, 0x80);
+    codegen_mem_store_byte = routine_start(block, 0xa0);
     build_store_routine(block, 1, 0);
-    codegen_mem_store_word = routine_start(block, 0xe0);
+    codegen_mem_store_word = routine_start(block, 0x100);
     build_store_routine(block, 2, 0);
-    codegen_mem_store_long = routine_start(block, 0xe0);
+    codegen_mem_store_long = routine_start(block, 0x100);
     build_store_routine(block, 4, 0);
-    codegen_mem_store_quad = routine_start(block, 0xe0);
+    codegen_mem_store_quad = routine_start(block, 0x100);
     build_store_routine(block, 8, 0);
-    codegen_mem_store_single = routine_start(block, 0xe0);
+    codegen_mem_store_single = routine_start(block, 0x100);
     build_store_routine(block, 4, 1);
-    codegen_mem_store_double = routine_start(block, 0xe0);
+    codegen_mem_store_double = routine_start(block, 0x100);
     build_store_routine(block, 8, 1);
 }
 
@@ -2843,8 +2864,10 @@ codegen_backend_prologue(codeblock_t *block)
         host_x86_SUB32_REG_IMM(block, REG_EAX, block->TOP);
         host_x86_MOV32_BASE_OFFSET_REG(block, REG_RSP, IREG_TOP_diff_stack_offset, REG_EAX);
     }
-    if (block->flags & CODEBLOCK_NO_IMMEDIATES)
+    if (block->flags & CODEBLOCK_NO_IMMEDIATES) {
+        codegen_reg_disable_host_reg(REG_R12);
         host_x86_MOV64_REG_IMM(block, REG_R12, ((uintptr_t) ram) + 2147483648ULL);
+    }
 }
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
