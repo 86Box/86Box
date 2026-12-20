@@ -6,6 +6,49 @@ joystick_state_t joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 uint64_t tsc;
 uint64_t TIMER_USEC;
 
+/* USB descriptors share this source file; this harness tests only gameport pads. */
+const device_t gamepad_cobra2_usb_device = { 0 };
+const device_t gamepad_cobra2_usb_2_device = { 0 };
+
+void *
+joystick_usb_init(UNUSED(uint8_t gp))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+    return NULL;
+}
+
+void
+joystick_usb_close(UNUSED(void *priv))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+}
+
+uint8_t
+joystick_usb_read(UNUSED(void *priv))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+    return 0xff;
+}
+
+void
+joystick_usb_write(UNUSED(void *priv))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+}
+
+int
+joystick_usb_read_axis(UNUSED(void *priv), UNUSED(int axis))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+    return AXIS_NOT_PRESENT;
+}
+
+void
+joystick_usb_a0_over(UNUSED(void *priv))
+{
+    assert(0 && "unexpected USB callback in gameport test");
+}
+
 static void
 check_buttons(void)
 {
