@@ -2592,17 +2592,17 @@ modem_dial(modem_t *modem, const char *str)
         modem->call_answer_sound_started = false;
         modem->call_progress_elapsed_ms = 0;
         modem->call_answer_at_ms = 0;
-        modem->call_dial_end_ms = modem_dial_sound_ms(modem, MODEM_LOCAL_DIAL_SOUND_NUMBER);
+        modem->call_dial_end_ms = modem_dial_sound_ms(modem, sound_number);
         modem->call_connect_at_ms = modem->call_dial_end_ms + MODEM_LOCAL_DIAL_CONNECT_DELAY_MS;
         if (modem_sound_has_handshake(modem->sound)) {
             /* Dial, ringback, answer tone and handshake, then connect. */
             modem->call_answer_at_ms = modem->call_dial_end_ms + modem_sound_ring_ms(modem->sound);
             modem->call_connect_at_ms = modem->call_answer_at_ms
                                         + modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
-            modem_sound_event(modem->sound, MODEM_SOUND_DIAL, MODEM_LOCAL_DIAL_SOUND_NUMBER,
+            modem_sound_event(modem->sound, MODEM_SOUND_DIAL, sound_number,
                               modem_dial_sound_arg(modem));
         } else
-        modem_sound_event(modem->sound, MODEM_SOUND_DIAL, MODEM_LOCAL_DIAL_SOUND_NUMBER,
+        modem_sound_event(modem->sound, MODEM_SOUND_DIAL, sound_number,
                           modem_dial_sound_arg(modem) | MODEM_SOUND_DIAL_CONNECT_AFTER);
     } else {
         char buf[NUMBER_BUFFER_SIZE] = "";
