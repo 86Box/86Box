@@ -462,15 +462,21 @@
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="comboBoxSpeed">
+              <widget class="ElidingComboBox" name="comboBoxSpeed">
+               <property name="sizeAdjustPolicy">
+                <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+               </property>
+               <property name="minimumContentsLength">
+                <number>10</number>
+               </property>
+               <property name="maxVisibleItems">
+                <number>30</number>
+               </property>
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                  <horstretch>0</horstretch>
                  <verstretch>0</verstretch>
                 </sizepolicy>
-               </property>
-               <property name="maxVisibleItems">
-                <number>30</number>
                </property>
               </widget>
              </item>
@@ -778,7 +784,14 @@ Fast: Only updates the counters on demand, which may break timing-sensitive soft
   <tabstop>checkBoxFPUSoftfloat</tabstop>
   <tabstop>checkBoxAccurateFPUEnvironment</tabstop>
   <tabstop>checkBoxDebugRegs486</tabstop>
-       </tabstops>
+ </tabstops>
+ <customwidgets>
+  <customwidget>
+   <class>ElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
  <buttongroups>

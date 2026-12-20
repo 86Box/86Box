@@ -1733,3 +1733,9 @@ qt_video_input_shutdown()
     fm_radio_close();
     fm_radio_set_host_ops(nullptr);
 }
+
+QString
+qt_video_input_ffmpeg_executable()
+{
+    return resolveFfmpegExecutable(video_input_ffmpeg);
+}

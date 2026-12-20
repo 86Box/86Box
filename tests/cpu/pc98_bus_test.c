@@ -10,7 +10,8 @@ cpu_family_t   *cpu_f;
 const machine_t machines[] = {
     { .internal_name = "pc9801vx",  .bus_flags = MACHINE_PC98 },
     { .internal_name = "pc9801bx4", .bus_flags = MACHINE_PC98 },
-    { .internal_name = "ibmat",     .bus_flags = MACHINE_AT   }
+    { .internal_name = "ibmat",     .bus_flags = MACHINE_AT   },
+    { .internal_name = "pc9801da",  .bus_flags = MACHINE_PC98 }
 };
 static unsigned checks, failures;
 #define CHECK(e)                                                    \
@@ -166,6 +167,28 @@ stock_vx_waits(void)
     machine = 0;
 }
 
+/* The PC-9801DA reaches its legacy peripherals over C-BUS as well.  Its 486
+ * upgrade needs the same wait: without it the Linux/98 boot setup's five
+ * back-to-back CURD reads outrun the uPD7220's four-clock data-register refill. */
+static void
+pc9801da_cbus_waits(void)
+{
+    machine = 3; /* pc9801da */
+    cpu_s   = NULL;
+    cpu_f   = NULL;
+    TIMER_USEC = 100ULL << 32; /* 100 MHz iDX4 */
+    timer_target = ~(uint64_t) 0;
+    cycles = 1000;
+    tsc    = 1000;
+    cpu_pc98_io_wait(0x60, 1); /* text GDC status */
+    CHECK(tsc == 1120 && cycles == 880);
+    cpu_pc98_io_wait(0x4a4, 2); /* EGC port: not behind the C-BUS wait */
+    CHECK(tsc == 1120 && cycles == 880);
+    cpu_pc98_io_wait(0x3fd9, 1); /* C-BUS window */
+    CHECK(tsc == 1240 && cycles == 760);
+    machine = 0;
+}
+
 int
 main(void)
 {
@@ -197,6 +220,7 @@ main(void)
     cpu_bus_retire(-1, tsc);
     CHECK(tsc == 1047);
     stock_vx_waits();
+    pc9801da_cbus_waits();
     overdue_bus_wait();
     printf("PC-98 CPU bus accounting: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

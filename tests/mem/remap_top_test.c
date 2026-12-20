@@ -7,7 +7,7 @@ int         cpu_16bitbus, is286 = 1, is6117, cpu_use_exec;
 int         is_pcjr, is_cxsmm;
 cpu_events_t cpu_events;
 __thread int is_cpu_thread = 1;
-int          cpl_override, is386ex;
+int          cpl_override, cpl_override_wp_exempt, is386ex;
 uintptr_t    mmut_hit_r, mmut_hit_r2, mmut_hit_w;
 uint32_t     mmut_hit_r_page, mmut_hit_r2_page, mmut_hit_w_page;
 

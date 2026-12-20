@@ -224,6 +224,14 @@ timer_disable(pc_timer_t *t)
     t->flags &= ~TIMER_ENABLED;
 }
 void
+timer_on_auto(pc_timer_t *t, double period)
+{
+    if (period > 0.0)
+        timer_set_delay_u64(t, (uint64_t) (period * TIMER_USEC));
+    else
+        timer_disable(t);
+}
+void
 timer_add(pc_timer_t *t, void (*cb)(void *), void *p, int start)
 {
     t->callback = cb;
@@ -321,6 +329,11 @@ void
 pc98_26k_set_internal_bios(int enable)
 {
     (void) enable;
+}
+void
+pc9801_video_memsw_commit(void *priv)
+{
+    (void) priv;
 }
 void
 pc9801_video_set_display_freq(void *priv, uint8_t freq)
@@ -480,6 +493,23 @@ nvr_path(char *p)
 {
     return p;
 }
+
+/* The BX4 calendar ports share the motherboard's NVR clock. */
+int              nvr_dosave;
+static struct tm rtc_time = { .tm_year = 100, .tm_mday = 1, .tm_wday = 6 };
+
+void
+nvr_time_get(void *priv)
+{
+    *(struct tm *) priv = rtc_time;
+}
+
+void
+nvr_time_set(void *priv)
+{
+    rtc_time = *(const struct tm *) priv;
+}
+
 static char rtc_nvr_request[64];
 static char sdip_test_file[64];
 FILE *
@@ -575,6 +605,7 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     board->dsw3 = PC98_VX_DSW3_DEFAULT;
     timer_add(&board->seek_irq_timer[0], pc98_seek_irq_640_tick, board, 0);
     timer_add(&board->seek_irq_timer[1], pc98_seek_irq_1mb_tick, board, 0);
+    timer_add(&board->rtc_tp_timer, pc98_rtc_tp_tick, board, 0);
     fdd_set_type(&drives[0], fdd_get_from_internal_name("35_2hd_nec"));
     fdc_reset(fdc);
     pc98_mb_reset(board);
@@ -1931,9 +1962,30 @@ test_ready_change_attention(void)
 }
 
 static void
-test_model_a20_ports(void)
+test_model_cpu_ports(void)
 {
     pc98_mb_t b = { 0 };
+
+    /* Write bit 0 selects the CPU, bit 2 selects refresh. Bit 1 is ignored. */
+    static const uint8_t vx_status[] = { 0x09, 0x0b, 0x09, 0x0b, 0x0d, 0x0f, 0x0d, 0x0f };
+
+    b.model = PC98_MODEL_VX;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x09);
+    for (unsigned value = 0; value < 256; value++) {
+        const unsigned before = cpu_resets;
+
+        rammask = 0xffffffffu;
+        pc98_cpu_reset_out(0xf0, value, &b);
+        CHECK(cpu_resets == before + 1);
+        CHECK(a20_in(0xf2, &b) == 0xff);
+        CHECK(pc98_cpu_itf_in(0xf0, &b) == vx_status[value & 7]);
+    }
+
+    b.model = PC98_MODEL_DA;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0xe9); /* No internal SASI or SCSI. */
+    b.model = PC98_MODEL_AP2;
+    CHECK(pc98_cpu_itf_in(0xf0, &b) == 0x40);
+
     for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
         b.model = model;
         for (unsigned enabled = 0; enabled < 2; enabled++) {
@@ -2079,17 +2131,24 @@ test_bx4_simm_and_ports(void)
     CHECK(cal_irq_in(0x0128, &b) == 0xffu);
     pc98_mbcfg_out(0x0413, 0x01u, &b);
 
-    /* 0022h mode gate on 0020h, and 0128h calendar timer IRQ clear. */
+    /* Port 0020h still accepts RTC commands in extended mode. */
     rtc_out(0x0020, 0x23u, &b);
     CHECK(b.rtc_ctrl == 0x23u);
     rtc_ext_mode_out(0x0022, 0x10u, &b);
     CHECK(rtc_ext_mode_in(0x0022, &b) == 0x10u);
-    rtc_out(0x0020, 0x00u, &b);
-    CHECK(b.rtc_ctrl == 0x23u);
-    rtc_ext_mode_out(0x0022, 0x00u, &b);
-    asserted_irqs |= (1u << 15);
+
+    /* Strobe command 4 (64 Hz) and acknowledge the pulse at 0128h. */
     cal_irq_out(0x0128, 0x01u, &b);
+    rtc_out(0x0020, 0x04u, &b);
+    rtc_out(0x0020, 0x0cu, &b);
+    rtc_out(0x0020, 0x04u, &b);
+    CHECK(!(asserted_irqs & (1u << 15)));
+    const uint64_t start = tsc;
+    fire(&b.rtc_tp_timer);
+    CHECK(tsc - start == 15625);
+    CHECK(asserted_irqs & (1u << 15));
     CHECK(cal_irq_in(0x0128, &b) == 0x01u && !(asserted_irqs & (1u << 15)));
+    rtc_ext_mode_out(0x0022, 0x00u, &b);
 
     /* 98D7h mouse IRQ select & mask. */
     pc98_mouse_irq_out(0x98d7, 0x09u, &b); /* vec 4 -> IRQ 10, enabled */
@@ -2138,7 +2197,7 @@ main(void)
     test_ready_change_attention();
     test_rtc_reset();
     test_dma_address_gate();
-    test_model_a20_ports();
+    test_model_cpu_ports();
     test_kbd_commands();
     test_bx4_reset_latches();
     test_bx4_sdip();

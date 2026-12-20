@@ -1880,6 +1880,15 @@ extern const device_t  tandy_1000sl_video_device;
 #endif
 extern int             machine_tandy1000sl2_init(const machine_t *);
 
+/* m_mindset.c */
+#ifdef EMU_DEVICE_H
+extern const device_t  kbc_mindset_device;
+extern const device_t  mindset_video_device;
+extern const device_t  mindset_sound_device;
+extern const device_t  keyboard_mindset_device;
+#endif
+extern int             machine_mindset_init(const machine_t *);
+
 /* m_tandy2k.c */
 #ifdef EMU_DEVICE_H
 extern const device_t  tandy_2000_device;

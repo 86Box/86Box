@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 11:41+0000\n"
+"PO-Revision-Date: 2026-12-16 15:05+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -16,13 +16,19 @@ msgid "&Action"
 msgstr "&Eylem"
 
 msgid "&Keyboard requires capture"
-msgstr "&Klavye yakalama gerektirsin"
+msgstr "&Klavye girdisi için yakalama gereksin"
 
 msgid "&Right CTRL is left ALT"
-msgstr "&Sağ CTRL yerine sol ALT"
+msgstr "&Sağ CTRL'yi sol ALT'a ayarla"
 
 msgid "&Hard reset"
-msgstr "Yeniden başlamaya &zorla"
+msgstr "&Yeniden başlat"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr "&Kurulum için yeniden başlat (HELP'i basılı tut)"
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr "Kurulum menüsüne girmek için HELP tuşunu basılı tutarak yeniden başlat"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -49,7 +55,7 @@ msgid "&Hide status bar"
 msgstr "&Durum çubuğunu gizle"
 
 msgid "Show US&B activity"
-msgstr "US&B etkiniğini göster"
+msgstr "&USB etkinliğini göster"
 
 msgid "Hide &toolbar"
 msgstr "Araç &çubuğunu gizle"
@@ -58,10 +64,10 @@ msgid "&Resizable window"
 msgstr "&Boyutlandırılabilir pencere"
 
 msgid "R&emember size && position"
-msgstr "&Pencere boyut ve pozisyonunu hatırla"
+msgstr "Belirlenen &pencere boyut ve pozisyonunu hatırla"
 
 msgid "Remember size && position"
-msgstr "Pencere boyut ve pozisyonunu hatırla"
+msgstr "Belirlenen pencere boyut ve pozisyonunu hatırla"
 
 msgid "Re&nderer"
 msgstr "Derley&ici"
@@ -112,7 +118,7 @@ msgid "Hi&DPI scaling"
 msgstr "HiDPI boyutlandır&ması"
 
 msgid "&Fullscreen"
-msgstr "Tam ekran"
+msgstr "&Tam ekran"
 
 msgid "Fullscreen &stretch mode"
 msgstr "Tam e&kran germe modu"
@@ -184,7 +190,7 @@ msgid "Disable pixel and line doubling"
 msgstr "Piksel ve satır katlamasını devre dışı bırak"
 
 msgid "Video capture card:"
-msgstr "Video yakalama kartı:"
+msgstr "Video kayıt kartı:"
 
 msgid "Video input"
 msgstr "Video girişi"
@@ -205,19 +211,21 @@ msgstr ""
 "kanal."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "En-boy oranı:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Görsellerden, video dosyalarından ve yayın akışlarından elde edilen "
+"görüntülerin 4:3 video çerçevesine nasıl sığdırıldığı."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Mektup kutusu"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "4:3 oranına ger"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "16:9 oranına ger (mektup kutusu)"
 
 msgid "Image file:"
 msgstr "Görüntü dosyası:"
@@ -270,7 +278,7 @@ msgid "Channel %1"
 msgstr "Kanal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kablo %1"
 
 msgid "TV Stations"
 msgstr "TV İstasyonları"
@@ -307,7 +315,7 @@ msgid "Two stations are on %1. Give each station its own channel."
 msgstr "%1 kanalında iki istasyon var. Her istasyona kendi kanalını verin."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 ve %2 aynı frekansta. Lütfen her istasyona farklı bir frekans verin."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
@@ -464,10 +472,10 @@ msgid "Mount &folder…"
 msgstr "&Klasör bağla…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Klasör bağla (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Klasör bağla (sadece &UDF)…"
 
 msgid "Preferences"
 msgstr "Tercihler"
@@ -570,6 +578,15 @@ msgstr "Hız:"
 
 msgid "Frequency:"
 msgstr "Saat hızı:"
+
+msgid "Underclocked"
+msgstr "Hız düşürtülmüş"
+
+msgid "Overclocked"
+msgstr "Hız aşırtılmış"
+
+msgid "Engineering Sample"
+msgstr "Mühendislik Örneği"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -691,13 +708,13 @@ msgid "Keyboard:"
 msgstr "Klavye:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Tuş tekrarı:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emüle edilen klavye"
 
 msgid "Keyboard"
 msgstr "Klavye"
@@ -772,7 +789,7 @@ msgid "FM synth driver:"
 msgstr "FM sentez sürücüsü:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "C/MS sentez sürücüsü:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (daha hassas)"
@@ -781,10 +798,10 @@ msgid "YMFM (faster)"
 msgstr "YMFM (daha hızlı)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (daha hassas)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Eski"
 
 msgid "FM Radio Stations"
 msgstr "FM Radyo İstasyonları"
@@ -943,7 +960,6 @@ msgstr "Bellenim Sürümü"
 msgid "DSP Version"
 msgstr "DSP Sürümü"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "&Yeni…"
 
@@ -952,7 +968,7 @@ msgid "Add &existing…"
 msgstr "&Görüntü dosyası seç…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Ekle…"
 
 msgid "&Remove"
 msgstr "&Kaldır"
@@ -973,13 +989,13 @@ msgid "Onboard"
 msgstr "Entegre"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Entegre %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Entegre denetleyici"
 
 msgid "No controller"
-msgstr ""
+msgstr "Denetleyici yok"
 
 msgid "Size"
 msgstr "Boyut"
@@ -1385,13 +1401,13 @@ msgid "Click to capture mouse"
 msgstr "Farenin yakalanması için tıklayın"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Girdinin yakalanması için tıklayın"
 
 msgid "Press %1 to release mouse"
 msgstr "Farenin serbest bırakılması için %1 tuşuna basın"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Girdinin serbest bırakılması için %1 tuşuna basın"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Farenin bırakılması için %1 ya da tekerlek tuşuna basın"
@@ -1534,7 +1550,7 @@ msgid "Flux images"
 msgstr "Flux görüntüleri"
 
 msgid "Are you sure you want to hard reset the emulated machine?"
-msgstr "Makineyi yeniden başlamaya zorlamak istediğinizden emin misiniz?"
+msgstr "Makineyi yeniden başlatmak istediğinize emin misiniz?"
 
 msgid "Are you sure you want to exit 86Box?"
 msgstr "86Box'tan çıkmak istediğinize emin misiniz?"
@@ -1705,8 +1721,8 @@ msgstr "\"%s\" RTC kartı"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
-"\"%s\" imajı bu sürücünün maksimum kapasitesini aşmakta ve bu nedenle göz "
-"ardı edilmektedir."
+"\"%s\" görüntüsü bu sürücünün maksimum kapasitesini aşmakta ve bu nedenle "
+"göz ardı edilmektedir."
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr "%s bağlanamadı: bu makinede bulunan tüm USB portları kullanımda."
@@ -1720,7 +1736,7 @@ msgid "Do you want to save the settings?"
 msgstr "Ayarları kaydetmek istediğinizden emin misiniz?"
 
 msgid "This will hard reset the emulated machine."
-msgstr "Bu işlem makineyi yeniden başlamaya zorlayacak."
+msgstr "Bu işlem emüle edilen makineyi yeniden başlatacak."
 
 msgid "Save"
 msgstr "Kaydet"
@@ -1758,49 +1774,51 @@ msgid "CD-ROM images"
 msgstr "CD-ROM görüntüleri"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM görüntüleri"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAM görüntüsü"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "ISO DVD-RAM görüntüleri"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Ham DVD-RAM görüntüleri"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PD kartuş görüntüsü"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PD kartuş görüntüleri"
 
 msgid "&New CD-R image…"
-msgstr "&Yeni CD-R imajı…"
+msgstr "&Yeni CD-R görüntüsü…"
 
 msgid "New CD-R&W image…"
-msgstr "Yeni CD-R&W imajı…"
+msgstr "Yeni CD-R&W görüntüsü…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Yeni &DVD-RAM görüntüsü…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Yeni &PD kartuş görüntüsü…"
 
 msgid "CD-RW image"
-msgstr "CD-RW imajı"
+msgstr "CD-RW görüntüsü"
 
 msgid "CD-R image"
-msgstr "CD-R imajı"
+msgstr "CD-R görüntüsü"
 
 msgid "Aaru images"
-msgstr "Aaru imajları"
+msgstr "Aaru görüntüleri"
 
 msgid "Unable to create image"
-msgstr "İmaj oluşturulamadı"
+msgstr "Görüntü oluşturulamadı"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"DVD-RAM görüntüsü oluşturulamadı:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
@@ -1812,22 +1830,22 @@ msgid "Compatibility"
 msgstr "Uyumluluk"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Ana sistem klavye eşlemesi"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "PC-98 tuş pozisyonları"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "US ANSI sembolleri (PC-98 tuş haritası)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "US ANSI sembolleri (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Önyükleme sırasında bellek anahtarını başlat (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Entegre FM ses (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Disket port değişimi (SW3-1)"
@@ -1869,7 +1887,7 @@ msgid "Unit 0 drive type switches"
 msgstr "Birim 0 sürücü tipi anahtarları"
 
 msgid "Automatic from image"
-msgstr "İmajdan otomatik"
+msgstr "Görüntüden otomatik"
 
 msgid "Disconnected"
 msgstr "Bağlantı kesildi"
@@ -1950,7 +1968,7 @@ msgid "Monitor in sleep mode"
 msgstr "Monitör uyku modunda"
 
 msgid "No signal"
-msgstr ""
+msgstr "Sinyal yok"
 
 msgid "GLSL shaders"
 msgstr "GLSL gölgelendiricileri"
@@ -2007,7 +2025,7 @@ msgid "Press Ctrl+Alt+Esc"
 msgstr "Ctrl+Alt+Esc tuşlarına bas"
 
 msgid "Hard reset"
-msgstr "Yeniden başlamaya zorla"
+msgstr "Yeniden başlat"
 
 msgid "Force shutdown"
 msgstr "Kapanmaya zorla"
@@ -2324,10 +2342,10 @@ msgid "Audio:"
 msgstr "Ses:"
 
 msgid "ACPI shutdown"
-msgstr "ACPI ile kapat"
+msgstr "ACPI kullanarak kapat"
 
 msgid "&ACPI shutdown"
-msgstr "&ACPI ile kapat"
+msgstr "&ACPI kullanarak kapat"
 
 msgid "Power off"
 msgstr "Gücü kapat"
@@ -2350,10 +2368,10 @@ msgid "Hard disk (%1)"
 msgstr "Sabit disk (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "Kart LED'si"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "Kart LED %1"
 
 msgid "Custom…"
 msgstr "Diğer…"
@@ -2455,7 +2473,7 @@ msgid "HDX image"
 msgstr "HDX görüntüsü"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dinamik VHD görüntüleri"
 
 msgid "Fixed-size VHD"
 msgstr "Sabit boyutlu VHD"
@@ -2467,7 +2485,7 @@ msgid "Differencing VHD"
 msgstr "Farklandıran VHD"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2 görüntüleri"
 
 msgid "(N/A)"
 msgstr "(yok)"
@@ -2672,22 +2690,295 @@ msgid "%1 (Y axis)"
 msgstr "1 (Y ekseni)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Herhangi bir aygıt yok."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Genişleme aygıtları"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Genişleme aygıtları…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Dosyayı indir"
 
 msgid "Show non-&primary monitors"
 msgstr "Birincil olmayan monitörleri göster"
 
 msgid "Open screenshots &folder…"
 msgstr "Ekran görüntüsü klasörünü aç…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "Pencere büyütüldüğünde tam ekran germe modunu uygula"
@@ -2852,7 +3143,7 @@ msgid "PS/55 Keyboard"
 msgstr "PS/55 Klavye"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "USB Klavye"
 
 msgid "Keys"
 msgstr "Tuşlar"
@@ -2885,13 +3176,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "PS/2 QuickPort Fare"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "USB Fare"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (seri)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB Tablet"
 
 msgid "Default Baud rate"
 msgstr "Varsayılan Baud hızı"
@@ -2918,7 +3209,7 @@ msgid "System MIDI"
 msgstr "Sistem MIDI'si"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB Hoparlör"
 
 msgid "MIDI Input Device"
 msgstr "MIDI Giriş Aygıtı"
@@ -3068,7 +3359,7 @@ msgid "Output Gain"
 msgstr "Çıkış Sesi Artışı"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM klasörü"
 
 msgid "Chorus"
 msgstr "Koro"
@@ -3215,25 +3506,25 @@ msgid "SB Address"
 msgstr "SB adresi"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "SB Adresi (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "İlk DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "OPN'yi Etkinleştir (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "OPN Adresi (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "ASP'yi Etkinleştir (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "AdLib adresi"
@@ -3380,7 +3671,7 @@ msgid "Start Address"
 msgstr "Başlangıç adresi"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Belleğin sistem ROM'una kadar genişlemesine izin ver"
 
 msgid "Contiguous Size"
 msgstr "Bitişik boyut"
@@ -3903,7 +4194,7 @@ msgid "Ask for confirmation before saving settings"
 msgstr "Ayarları kaydetmeden once onay için sor"
 
 msgid "Ask for confirmation before hard resetting"
-msgstr "Yeniden başlamaya zorlamadan önce onay için sor"
+msgstr "Yeniden başlatmadan önce onay için sor"
 
 msgid "Ask for confirmation before quitting"
 msgstr "Çıkış yapmadan once onay için sor"
@@ -4047,10 +4338,10 @@ msgid "Toggle mute"
 msgstr "Sessize almayı ayarla"
 
 msgid "Toggle on-screen display"
-msgstr "Ekran üstü göstergeyi ayarla"
+msgstr "Ekran üstü gösterge (OSD)"
 
 msgid "Toggle &on-screen display"
-msgstr "Ekran üstü &göstergeyi ayarla"
+msgstr "Ekran üstü &gösterge (OSD)"
 
 msgid "Text files"
 msgstr "Metin dosyaları"
@@ -4186,7 +4477,7 @@ msgid "The system will not be added."
 msgstr "Sistem eklenmeyecek."
 
 msgid "&Update mouse every CPU frame"
-msgstr "Fareyi her işlemci karesinde güncelle"
+msgstr "&Fareyi her işlemci karesinde güncelle"
 
 msgid "Hue"
 msgstr "Renk tonu"
@@ -4255,7 +4546,7 @@ msgid "Allow recompilation"
 msgstr "Derlemeye izin ver"
 
 msgid "&Force interpretation"
-msgstr "&Yorumlamaya zorla"
+msgstr "Yorumlamaya &zorla"
 
 msgid "&Allow recompilation"
 msgstr "&Derlemeye izin ver"
@@ -4267,10 +4558,10 @@ msgid "Fast forward"
 msgstr "İleri sar"
 
 msgid "&Non-maskable interrupt"
-msgstr "&Maskelendirilemeyen kesinti"
+msgstr "&Maskelenemez kesinti"
 
 msgid "Non-maskable interrupt"
-msgstr "Maskelendirilemeyen kesinti"
+msgstr "Maskelenemez kesinti"
 
 msgid "To change the system directory, stop all running machines."
 msgstr "Sistem dizinini değiştirmek için çalışan tüm makineleri durdurun."
@@ -4566,7 +4857,7 @@ msgid "Software-initiated poweroff device (IBM 5140)"
 msgstr ""
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "&Bellek görüntüleyici"
 
 msgid "The emulator is busy; the memory view was not updated."
 msgstr ""
@@ -4650,7 +4941,7 @@ msgid "Dump memory from here…"
 msgstr ""
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Bellek görüntüleyici"
 
 msgid "Pause / Resume"
 msgstr ""
@@ -4665,7 +4956,7 @@ msgid "Instructions per step"
 msgstr ""
 
 msgid "Physical"
-msgstr ""
+msgstr "Fiziksel"
 
 msgid "Address, register or seg:off"
 msgstr ""
@@ -4854,7 +5145,7 @@ msgid "Unknown offset \"%1\"."
 msgstr ""
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "Doğrusal adres fiziksel bellek ile eşlenmedi."
 
 msgid "\"%1\" is not an address or a register."
 msgstr ""
@@ -4863,7 +5154,7 @@ msgid "Usage: %1"
 msgstr ""
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "Seçim fiziksel; doğrusal bir adres kullanın ya da doğrusal alana geçin."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
 msgstr ""
@@ -5134,19 +5425,19 @@ msgid "USB Mass Storage"
 msgstr "USB Yığın Depolama"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Klasörü geçici bir disket olarak bağla"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Seçili sürücü klasör bağlamayı desteklemiyor."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
 msgstr "İçeriklerin boyutu kurulu disket sürücüsünün kapasitesini aşıyor."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Klasörü geçici bir çıkarılabilir disk olarak bağla"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Klasör veya arşiv bağlanamıyor"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
 msgstr ""
@@ -6295,10 +6586,10 @@ msgid "Separate monitor"
 msgstr ""
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Alt &çizgi gönder"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Bir alt çizgi girdisi yapar (Shift+RO)"
 
 msgid "%1x"
 msgstr ""
@@ -6445,16 +6736,76 @@ msgid "Reported by the chipset; memory contents are not changed."
 msgstr ""
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "Ekran &klavyesi"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Ekran Klavyesi"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Düzen:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Otomatik (makineyle eşleşen)"
 
 msgid "Release All"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
 msgstr ""

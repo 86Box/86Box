@@ -565,24 +565,28 @@ test_86_pcm_irq(void)
     outb(0xa46a, 0x60); /* 8-bit mono */
     outb(0xa468, 0x27); /* IRQ enable, slowest rate */
     outb(0xa46a, 0x00); /* threshold: 128 bytes */
-    for (int i = 0; i < 4; i++)
+
+    /* Starting below 127 bytes does not latch an interrupt. A write
+     * reaching 127 (threshold - 1) during playback does. */
+    for (int i = 0; i < 126; i++)
         outb(0xa46c, 0x80);
     outb(0xa468, 0xa7);
-    advance(300);
+    CHECK(irq_lines == 0);
+    CHECK(!(inb(0xa468) & 0x10));
+    outb(0xa46c, 0x80);
     CHECK(irq_lines == (1u << 12));
     CHECK(inb(0xa468) & 0x10);
 
-    /* Acknowledged with the FIFO still low and nothing written: no new
-     * request, however long the DAC runs. */
+    /* Acknowledge, then drain one byte (one frame takes about 242 us).
+     * Moving from 127 to 126 must not retrigger the interrupt. */
     outb(0xa468, 0xa7);
     CHECK(irq_lines == 0);
-    advance(5000);
+    advance(250);
     CHECK(irq_lines == 0);
     CHECK(!(inb(0xa468) & 0x10));
 
-    /* A refill arms the next one. */
+    /* Refill to 127 bytes for another interrupt. */
     outb(0xa46c, 0x80);
-    advance(300);
     CHECK(irq_lines == (1u << 12));
 
     /* OS/2 Warp's handler acknowledges by turning the interrupt off and on
@@ -593,10 +597,16 @@ test_86_pcm_irq(void)
     outb(0xa468, 0xb7);
     CHECK(irq_lines == 0);
     CHECK(inb(0xa468) & 0x10);
-    advance(5000);
-    CHECK(irq_lines == 0);
+
+    /* Fill to 129 bytes. Draining to 128 must leave the line low,
+     * then draining to 127 must raise it again. */
     outb(0xa46c, 0x80);
-    advance(300);
+    outb(0xa46c, 0x80);
+    CHECK(irq_lines == 0);
+    advance(250);
+    CHECK(irq_lines == 0);
+    CHECK(inb(0xa468) & 0x10);
+    advance(250);
     CHECK(irq_lines == (1u << 12));
 
     pc98_86_device.close(dev);

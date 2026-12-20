@@ -1482,6 +1482,7 @@ void ymf288::reset()
 	m_fm.reset();
 	m_ssg.reset();
 	m_adpcm_a.reset();
+	m_last_fm.clear();
 
 	// configure ADPCM percussion sounds; these are present in an embedded ROM
 	m_adpcm_a.set_start_end(0, 0x0000, 0x01bf); // bass drum
@@ -1549,8 +1550,8 @@ uint8_t ymf288::read_data()
 	}
 	else if (m_address == 0xff)
 	{
-		// FF: ID code
-		result = 2;
+		// FF: OPNA ID in compatibility mode, OPN3-L ID in NEW mode
+		result = ymf288_mode() ? 2 : 1;
 	}
 	else if (ymf288_mode())
 	{
@@ -1654,6 +1655,8 @@ void ymf288::write_data(uint8_t data)
 	{
 		// 10-1F: write to ADPCM-A
 		m_adpcm_a.write(m_address & 0x0f, data);
+		// Unlike YM2608, YMF288 exposes this register file for readback.
+		m_fm.write(m_address, data);
 		busy_cycles = 32 * m_fm.clock_prescale();
 	}
 	else if (m_address == 0x27)
@@ -1666,6 +1669,7 @@ void ymf288::write_data(uint8_t data)
 	{
 		// 29: special IRQ mask register
 		m_irq_enable = data;
+		m_fm.write(m_address, data);
 		m_fm.set_irq_mask(m_irq_enable & ~m_flag_control & 0x03);
 	}
 	else
@@ -1855,6 +1859,254 @@ void ymf288::clock_fm_and_adpcm()
 	m_adpcm_a.output(m_last_fm, 0x3f);
 }
 
+
+
+//*********************************************************
+//  YMF297
+//*********************************************************
+
+//-------------------------------------------------
+//  ymf297 - constructor
+//-------------------------------------------------
+
+ymf297::ymf297(ymfm_interface &intf) :
+	m_intf(intf),
+	m_opn_intf(*this, 0),
+	m_opl_intf(*this, 1),
+	m_opn(m_opn_intf),
+	m_opl3(m_opl_intf),
+	m_opl_phase(0),
+	m_fidelity(OPN_FIDELITY_MAX),
+	m_opn_frame(OPN_FRAME_CLOCKS),
+	m_opl_frame(OPL_FRAME_CLOCKS),
+	m_opl_step_num(0),
+	m_opl_step_den(0)
+{
+	m_opl_last.clear();
+	update_opl_step();
+}
+
+uint32_t ymf297::section_interface::master_clocks(uint32_t clocks) const
+{
+	uint32_t numerator = m_section ? m_owner.m_opl_frame : m_owner.m_opn_frame;
+	uint32_t denominator = m_section ? 288 : OPN_MODEL_CLOCKS;
+	return (uint32_t)(((uint64_t)clocks * numerator + denominator - 1) / denominator);
+}
+
+void ymf297::section_interface::ymfm_set_timer(uint32_t tnum, int32_t clocks)
+{
+	// Keep the phase-correction bit and give each section two timer slots.
+	uint32_t timer = (tnum & 0x8000) | ((tnum & 1) + 2 * m_section);
+	if (clocks > 0)
+		clocks = master_clocks(clocks);
+	m_owner.m_intf.ymfm_set_timer(timer, clocks);
+}
+
+void ymf297::section_interface::ymfm_set_busy_end(uint32_t clocks)
+{
+	m_owner.m_intf.ymfm_set_busy_end(master_clocks(clocks));
+}
+
+void ymf297::section_interface::ymfm_update_irq(bool asserted)
+{
+	m_owner.m_irq[m_section] = asserted;
+	m_owner.m_intf.ymfm_update_irq(m_owner.m_irq[0] || m_owner.m_irq[1]);
+}
+
+void ymf297::timer_expired(uint32_t tnum)
+{
+	if (tnum < 2)
+		m_opn_intf.timer_expired(tnum);
+	else if (tnum < 4)
+		m_opl_intf.timer_expired(tnum - 2);
+}
+
+
+//-------------------------------------------------
+//  set_fidelity - configure the OPN fidelity
+//-------------------------------------------------
+
+void ymf297::set_fidelity(opn_fidelity fidelity)
+{
+	m_fidelity = fidelity;
+	m_opn.set_fidelity(fidelity);
+	update_opl_step();
+}
+
+
+void ymf297::set_opn_frame_clocks(uint32_t clocks)
+{
+	if (clocks != 0)
+	{
+		m_opn_frame = clocks;
+		update_opl_step();
+	}
+}
+
+
+void ymf297::set_opl_frame_clocks(uint32_t clocks)
+{
+	if (clocks != 0)
+	{
+		m_opl_frame = clocks;
+		update_opl_step();
+	}
+}
+
+
+//-------------------------------------------------
+//  update_opl_step - compute the fractional OPL3
+//  divider for the current OPN output rate
+//-------------------------------------------------
+
+void ymf297::update_opl_step()
+{
+	// the chip produces one OPN sample every opn_frame clocks and one
+	// OPL3 sample every opl_frame clocks; the ymf288 model oversamples
+	// by 9 at max fidelity, so compare against the rate it generates at
+	uint32_t oversample = (m_fidelity == OPN_FIDELITY_MAX) ? 9 : 1;
+	uint32_t num = m_opn_frame;
+	uint32_t den = m_opl_frame * oversample;
+
+	// reduce the fraction
+	uint32_t a = num, b = den;
+	while (b != 0)
+	{
+		uint32_t t = a % b;
+		a = b;
+		b = t;
+	}
+	m_opl_step_num = num / a;
+	m_opl_step_den = den / a;
+}
+
+
+//-------------------------------------------------
+//  reset - reset the system
+//-------------------------------------------------
+
+void ymf297::reset()
+{
+	m_irq[0] = m_irq[1] = false;
+	m_opn_address = m_opl_address = 0;
+	m_opl_mode = false;
+	m_opn_return = false;
+	m_opn.reset();
+	m_opl3.reset();
+	m_opl_phase = 0;
+	m_opl_last.clear();
+}
+
+
+//-------------------------------------------------
+//  save_restore - save or restore the data
+//-------------------------------------------------
+
+void ymf297::save_restore(ymfm_saved_state &state)
+{
+	state.save_restore(m_irq[0]);
+	state.save_restore(m_irq[1]);
+	state.save_restore(m_opn_address);
+	state.save_restore(m_opl_address);
+	state.save_restore(m_opl_mode);
+	state.save_restore(m_opn_return);
+	m_opn.save_restore(state);
+	m_opl3.save_restore(state);
+	state.save_restore(m_opl_phase);
+	state.save_restore(m_opl_last.data);
+	state.save_restore(m_opl_step_num);
+	state.save_restore(m_opl_step_den);
+}
+
+
+//-------------------------------------------------
+//  read - handle a read from the device
+//-------------------------------------------------
+
+uint8_t ymf297::read(uint32_t offset)
+{
+	// offsets 0-3 access the OPN3-L section, 4-7 the OPL3 section
+	if (offset & 4)
+		return (offset & 1) ? m_opl3.register_data() : m_opl3.read(offset & 3);
+	return m_opn.read(offset & 3);
+}
+
+
+//-------------------------------------------------
+//  write - handle a write to the register
+//  interface
+//-------------------------------------------------
+
+void ymf297::write(uint32_t offset, uint8_t data)
+{
+	// offsets 0-3 access the OPN3-L section, 4-7 the OPL3 section
+	if (offset & 4)
+	{
+		if (!(offset & 1))
+		{
+			m_opl_address = data | ((offset & 2) ? 0x100 : 0);
+			if (!(m_opl3.register_data(0x105) & 1) && m_opl_address != 0x105)
+				m_opl_address &= 0xff;
+		}
+		else if (m_opl_address == 0xf7 && (m_opl3.register_data(0x105) & 4))
+		{
+			// Chip measurements: NEW3 + an OPL F7 write selects OPL.
+			// An OPNA-compatible entry cannot return to OPN until reset.
+			m_opl_mode = true;
+		}
+		m_opl3.write(offset & 3, data);
+	}
+	else
+	{
+		if (!(offset & 1))
+			m_opn_address = data | ((offset & 2) ? 0x100 : 0);
+		// With N/L low, NEW in OPN 20h enables return from OPL mode.
+		else if (m_opn_address == 0x20 && !m_opl_mode)
+			m_opn_return = (data & 2) != 0;
+		else if (m_opn_address == 0xf7 && m_opn_return)
+			m_opl_mode = false;
+		m_opn.write(offset & 3, data);
+	}
+}
+
+
+//-------------------------------------------------
+//  generate - generate one sample of sound
+//-------------------------------------------------
+
+void ymf297::generate(output_data *output, uint32_t numsamples)
+{
+	// generate the OPN samples in blocks; calling the core one sample at a
+	// time breaks the SSG resampler's fractional index accounting
+	ymf288::output_data opn[64];
+
+	while (numsamples > 0)
+	{
+		uint32_t chunk = (numsamples < 64) ? numsamples : 64;
+		m_opn.generate(opn, chunk);
+
+		for (uint32_t samp = 0; samp < chunk; samp++)
+		{
+			// clock the OPL3 section at its own rate; hold the last
+			// sample until the accumulator reaches the next one
+			m_opl_phase += m_opl_step_num;
+			while (m_opl_phase >= m_opl_step_den)
+			{
+				m_opl_phase -= m_opl_step_den;
+				m_opl3.generate(&m_opl_last, 1);
+			}
+
+			// F7 switches the DAC source without clearing either register
+			// file. OPN and OPL are alternative modes, not extra voices.
+			output[samp].data[0] = m_opl_mode ? m_opl_last.data[0] : opn[samp].data[0];
+			output[samp].data[1] = m_opl_mode ? m_opl_last.data[1] : opn[samp].data[1];
+			output[samp].data[2] = m_opl_mode ? 0 : opn[samp].data[2];
+		}
+
+		output += chunk;
+		numsamples -= chunk;
+	}
+}
 
 
 //*********************************************************

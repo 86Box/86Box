@@ -11,6 +11,9 @@ MoltenVK
 qt5
 wget
 fluidsynth
+libvpx
+libwebm
+libopus
 ghostscript
 libslirp
 vde2

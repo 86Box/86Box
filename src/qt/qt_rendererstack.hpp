@@ -126,6 +126,9 @@ public:
     /* Reload the renderer itself */
     bool reloadRendererOption() { return rendererWindow ? rendererWindow->reloadRendererOption() : false; }
 
+    /* The size in device pixels of the picture as drawn. */
+    QSize pictureSize() const { return rendererWindow ? rendererWindow->pictureSize() : QSize(); }
+
     void setFocusRenderer();
     void onResize(int width, int height);
 

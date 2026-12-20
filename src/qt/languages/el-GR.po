@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 17:26+0000\n"
+"PO-Revision-Date: 2026-12-16 15:06+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -23,6 +23,14 @@ msgstr "&Αντιστοίχιση Right CTRL σε left ALT"
 
 msgid "&Hard reset"
 msgstr "&Ολική επανεκκίνηση"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr "Επανεκκίνηση υλικού στο &Setup (κράτημα του HELP)"
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
+"Επανεκκίνηση υλικού κρατώντας πατημένο το πλήκτρο HELP, για είσοδο στο μενού "
+"ρυθμίσεων"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -578,6 +586,15 @@ msgstr "Ταχύτητα:"
 
 msgid "Frequency:"
 msgstr "Συχνότητα:"
+
+msgid "Underclocked"
+msgstr "Υποχρονισμένο"
+
+msgid "Overclocked"
+msgstr "Υπερχρονισμένο"
+
+msgid "Engineering Sample"
+msgstr "Δείγμα Mηχανικής"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -2674,6 +2691,279 @@ msgstr "Εμφάνιση μη-&κύριων οθονών"
 
 msgid "Open screenshots &folder…"
 msgstr "Άνοιγμα &φακέλου στιγμιότυπων…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "&Εφαρμογή πλήρους οθόνης σε τέντωμα κατα την μεγιστοποίηση"
@@ -6403,214 +6693,218 @@ msgid "Any bit rate"
 msgstr "Οποιοσδήποτε ρυθμός bit"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "PC-9861K serial board"
-msgstr ""
+msgstr "Σειριακή πλακέτα PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Διακοπή καναλιού 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Ρυθμός bit καναλιού 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Διακοπή καναλιού 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Ρυθμός bit καναλιού 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Πλακέτα Επιτάχυνσης Παραθύρων PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] Πλακέτα Επιτάχυνσης Παραθύρων NEC B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 msgstr ""
+"[C-BUS] Πλακέτα Επιτάχυνσης Παραθύρων B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 msgstr ""
+"[MATE Local] Πλακέτα Επιτάχυνσης Παραθύρων NEC A2 (PC-9821A-E11, Matrox MGA-"
+"II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Διεύθυνση παραθύρου VRAM B3 (SW1-1, SW1-2)"
 
 msgid "OPN timer flag compatibility"
-msgstr ""
+msgstr "Συμβατότητα σημαίας χρονοδιακόπτη OPN"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Φάκελος TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Αρχείο εκκίνησης:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Επιλογή φακέλου TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Επιλογή αρχείου εκκίνησης"
 
 msgid "Display output"
-msgstr ""
+msgstr "Έξοδος εικόνας"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Διέλευση VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Ξεχωριστή οθόνη"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Αποστολή &κάτω παύλας"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Πληκτρολόγηση κάτω παύλας (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Ιδιότητες"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Αρχείο δεδομένων: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Γονικό: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Δίσκος κεντρικού υπολογιστή"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Διαδρομή αρχείου: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Μοντέλο: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Ταχύτητα: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Μορφή εικόνας: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Μέσα"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "απεριόριστη ανάγνωση"
 
 msgid "read"
-msgstr ""
+msgstr "ανάγνωση"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x ανάγνωση"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x εγγραφή"
 
 msgid "write"
-msgstr ""
+msgstr "εγγραφή"
 
 msgid "read/write"
-msgstr ""
+msgstr "ανάγνωση/εγγραφή"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "απεριόριστη ανάγνωση/εγγραφή"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x ανάγνωση/εγγραφή"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας δισκέτας"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Ιδιότητες σκληρού δίσκου"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Ιδιότητες μαγνητοοπτικής μονάδας"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας αφαιρούμενου δίσκου"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Ιδιότητες μονάδας κασέτας"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας δισκέτας"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Προσθήκη νέας μαγνητοοπτικής μονάδας"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας αφαιρούμενου δίσκου"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Προσθήκη νέας μονάδας κασέτας"
 
 msgid "No drives"
-msgstr ""
+msgstr "Καμία μονάδα"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Κανένα ελεύθερο κανάλι"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Παράλληλη θύρα"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Διεπαφή Mitsumi (φιλοξενούμενη)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Διεπαφή Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Διεπαφή SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Διεπαφή SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Διεπαφή TEAC CD-55A (8-bit)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Διεπαφή TEAC CD-55A (16-bit)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "RAM πακέτων"
 
 msgid "When \"None\" is selected, the network card will not be used."
 msgstr ""
+"Όταν είναι επιλεγμένο το «Κανένα», η κάρτα δικτύου δεν θα χρησιμοποιείται."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Ρυθμός διορθώσιμων σφαλμάτων:"
 
 msgid " per hour"
-msgstr ""
+msgstr " ανα ώρα"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Αναφέρεται από το chipset; τα περιεχόμενα της μνήμης δεν αλλάζουν."
 
 msgid "Software &keyboard"
 msgstr ""
@@ -6625,4 +6919,64 @@ msgid "Auto (match machine)"
 msgstr ""
 
 msgid "Release All"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Host machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "INT0 (IRQ 3)"
+msgstr ""
+
+msgid "INT41 (IRQ 10)"
+msgstr ""
+
+msgid "INT5 (IRQ 12)"
+msgstr ""
+
+msgid "INT6 (IRQ 13)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "INT1 (IRQ 5)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "NEC PC-9801-118"
 msgstr ""

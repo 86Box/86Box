@@ -90,6 +90,7 @@ typedef struct pc98_video_t {
     bool    pegc_first_r;
     bool    pegc_first_w;
     uint8_t pegc_shift_cnt;
+    uint8_t pegc_latch_width;
     uint8_t pegc_shift_buf[64];
     uint8_t ext2_ff;
     uint8_t display_freq;
