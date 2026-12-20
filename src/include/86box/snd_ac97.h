@@ -162,9 +162,8 @@ extern void    ac97_via_remap_modem_sgd(void *priv, uint16_t new_io_base, uint8_
 extern void    ac97_via_remap_audio_codec(void *priv, uint16_t new_io_base, uint8_t enable);
 extern void    ac97_via_remap_modem_codec(void *priv, uint16_t new_io_base, uint8_t enable);
 
-extern ac97_codec_t **ac97_codec;
-extern int            ac97_codec_count;
-extern int            ac97_codec_id;
+extern void ac97_codec_attach(ac97_codec_t **slots, int count);
+extern void ac97_codec_reset_controllers(void);
 
 #ifdef EMU_DEVICE_H
 extern const device_t ad1819_device;

@@ -1973,9 +1973,7 @@ vortex2_init(UNUSED(const device_t *info))
     mem_mapping_disable(&dev->mmio);
 
     /* SigmaTel STAC9708, as on the SQ2500. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(&stac9708_device);
 
     dev->src_snd = sound_source_add_stream(I_NORMAL, vortex2_get_buffer, dev);

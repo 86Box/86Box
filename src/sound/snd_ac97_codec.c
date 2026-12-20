@@ -186,9 +186,16 @@ static const int32_t codec_attn[] = {
     // clang-format on
 };
 
-ac97_codec_t **ac97_codec             = NULL;
-int            ac97_codec_count       = 0;
-int            ac97_codec_id          = 0;
+/* Controllers waiting for codecs, latest on top. A controller that adds its own codec right away
+   comes off again, leaving the slots of an earlier one (such as a chipset's AC-link) available to
+   codecs added later on as cards. */
+#define AC97_CONTROLLERS_MAX 8
+static struct {
+    ac97_codec_t **slots;
+    int            count;
+    int            id;
+} ac97_controllers[AC97_CONTROLLERS_MAX];
+static int ac97_controllers_num = 0;
 
 static void ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags);
 
@@ -868,26 +875,25 @@ ac97_codec_init(const device_t *info)
             break;
     }
     if (dev->model >= (sizeof(ac97_codecs) / sizeof(ac97_codecs[0]))) {
-        fatal("AC97 Codec %d: Unknown ID %c%c%c%02X\n", ac97_codec_id, (uint32_t) ((info->local >> 24) & 0xff), (uint32_t) ((info->local >> 16) & 0xff), (uint32_t) ((info->local >> 8) & 0xff), (uint32_t) (info->local & 0xff));
+        fatal("AC97 Codec: Unknown ID %c%c%c%02X\n", (uint32_t) ((info->local >> 24) & 0xff), (uint32_t) ((info->local >> 16) & 0xff), (uint32_t) ((info->local >> 8) & 0xff), (uint32_t) (info->local & 0xff));
         free(dev);
         return NULL;
     }
-    ac97_codec_log("AC97 Codec %d: init(%c%c%c%02X)\n", ac97_codec_id,
+    ac97_codec_log("AC97 Codec: init(%c%c%c%02X)\n",
                    (ac97_codecs[dev->model].device->local >> 24) & 0xff, (ac97_codecs[dev->model].device->local >> 16) & 0xff,
                    (ac97_codecs[dev->model].device->local >> 8) & 0xff, ac97_codecs[dev->model].device->local & 0xff);
 
-    /* Associate this codec to the current controller. */
-    if (!ac97_codec || (ac97_codec_count <= 0)) {
-        pclog("AC97 Codec %d: No controller to associate codec\n", ac97_codec_id);
+    /* Associate this codec to the latest controller with a free slot. */
+    if (!ac97_controllers_num) {
+        pclog("AC97 Codec: No controller to associate codec\n");
         free(dev);
         return NULL;
     }
-    *ac97_codec = dev;
-    if (--ac97_codec_count == 0)
-        ac97_codec = NULL;
-    else
-        ac97_codec++;
-    dev->codec_id  = ac97_codec_id++;
+    int top = ac97_controllers_num - 1;
+    *ac97_controllers[top].slots++ = dev;
+    dev->codec_id = ac97_controllers[top].id++;
+    if (--ac97_controllers[top].count == 0)
+        ac97_controllers_num--;
     dev->vendor_id = info->local;
 
     /* Allocate vendor-specific register pages if required. */
@@ -919,6 +925,29 @@ ac97_codec_init(const device_t *info)
     ac97_codec_reset(dev);
 
     return dev;
+}
+
+/* Offer a controller's codec slots to the codecs added next. */
+void
+ac97_codec_attach(ac97_codec_t **slots, int count)
+{
+    if (count <= 0)
+        return;
+    if (ac97_controllers_num == AC97_CONTROLLERS_MAX) {
+        memmove(&ac97_controllers[0], &ac97_controllers[1], (AC97_CONTROLLERS_MAX - 1) * sizeof(ac97_controllers[0]));
+        ac97_controllers_num--;
+    }
+    ac97_controllers[ac97_controllers_num].slots = slots;
+    ac97_controllers[ac97_controllers_num].count = count;
+    ac97_controllers[ac97_controllers_num].id    = 0;
+    ac97_controllers_num++;
+}
+
+/* Forget the controllers of the previous machine on hard reset. */
+void
+ac97_codec_reset_controllers(void)
+{
+    ac97_controllers_num = 0;
 }
 
 static void
