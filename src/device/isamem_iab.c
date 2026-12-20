@@ -116,9 +116,7 @@ iab_win_readb(uint32_t addr, void *priv)
 static uint16_t
 iab_win_readw(uint32_t addr, void *priv)
 {
-    const iab_win_t *w = (iab_win_t *) priv;
-
-    return w->ptr ? *(uint16_t *) &w->ptr[addr & 0x3ffe] : 0xffff;
+    return iab_win_readb(addr, priv) | ((uint16_t) iab_win_readb(addr + 1, priv) << 8);
 }
 
 static void
@@ -133,10 +131,8 @@ iab_win_writeb(uint32_t addr, uint8_t val, void *priv)
 static void
 iab_win_writew(uint32_t addr, uint16_t val, void *priv)
 {
-    const iab_win_t *w = (iab_win_t *) priv;
-
-    if (w->ptr)
-        *(uint16_t *) &w->ptr[addr & 0x3ffe] = val;
+    iab_win_writeb(addr, val & 0xff, priv);
+    iab_win_writeb(addr + 1, val >> 8, priv);
 }
 
 /* Linear (extended / 286 conventional) RAM. The mapping's base is the

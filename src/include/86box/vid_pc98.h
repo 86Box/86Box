@@ -218,10 +218,14 @@ int pc98_video_text_screen(uint8_t *chars, uint8_t *attrs, int max_cols, int max
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801_video_device;
 extern const device_t pc9821ap2_video_device;
+extern const device_t pc9821an_video_device;
 extern const device_t pc9801bx4_video_device;
 extern const device_t pc9821xe10_video_device;
 extern const device_t pc9801da_video_device;
 extern int            pc9801_video_firmware_available(void);
+/* The character generator as the PC-98 addresses it, for devices that print
+   its characters, or NULL if its ROMs are not there. The caller frees it. */
+extern uint8_t       *pc9801_video_load_font_rom(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);
 pc98_model_t          pc9801_video_get_model(void *priv);

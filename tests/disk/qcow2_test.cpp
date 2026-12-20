@@ -627,7 +627,7 @@ TEST_F(Qcow2, QemuDirtyImageIsRepaired)
     const auto file = path("dirty.qcow2");
     ASSERT_EQ(run("create -q -f qcow2 -o lazy_refcounts=on " + file + " 1M"), 0);
     const std::string cmd = std::string(QEMU_IO) + " -c 'write -P 0x5a 0 512' -c 'sigraise 9' " + file + " >/dev/null 2>&1";
-    (void) std::system(cmd.c_str());
+    ASSERT_NE(std::system(cmd.c_str()), -1) << "Could not start the shell for qemu-io";
     ASSERT_EQ(peek(file, 72, 8) & 1, 1u) << "qemu-io did not leave the image dirty";
     ASSERT_NE(run("check -q " + file), 0) << "The refcounts were expected to be stale";
 

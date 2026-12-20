@@ -23,6 +23,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <86box/86box.h>
+#include "cpu.h"
 #include <86box/nmi.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
@@ -46,6 +47,7 @@
 #include <86box/nvr.h>
 #include <86box/chipset.h>
 #include <86box/port_6x.h>
+#include <86box/plat_unused.h>
 #include <86box/video.h>
 
 /* 8088 */
@@ -2028,6 +2030,15 @@ const device_t vendex_device = {
     .config        = vendex_config
 };
 
+/* Port C0h: the BIOSes write 3, then 1 for turbo and 2, then 1 for 4.77 MHz
+   (Ctrl+Alt+keypad - and +; GLaBIOS, VEN888_SET_SPEED). */
+static void
+vendex_speed_write(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
+{
+    if (val & 0x02)
+        cpu_set_turbo(val & 0x01);
+}
+
 int
 machine_xt_vendex_init(const machine_t *model)
 {
@@ -2047,6 +2058,8 @@ machine_xt_vendex_init(const machine_t *model)
         return ret;
 
     machine_xt_clone_init(model, 1);
+
+    io_sethandler(0x00c0, 0x0001, NULL, NULL, NULL, vendex_speed_write, NULL, NULL, NULL);
 
     device_add(&vendex_xt_rtc_onboard_device);
 

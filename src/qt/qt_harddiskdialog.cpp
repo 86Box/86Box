@@ -28,7 +28,6 @@ extern "C" {
 
 #include <QMessageBox>
 #include <QHBoxLayout>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDebug>
 
@@ -75,10 +74,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
     scSpeed = new SettingsCompleter(ui->comboBoxSpeed, nullptr);
 
     /* Before the format list: filling it already selects a format. */
-    checkQcow2Preallocate = new QCheckBox(tr("Preallocate metadata"), this);
-    checkQcow2Preallocate->setToolTip(tr("Allocate every mapping table now, so that the image never has to add one later."));
-    checkQcow2Version2 = new QCheckBox(tr("Version 2"), this);
-    checkQcow2Version2->setToolTip(tr("Readable by QEMU versions older than 1.1; zeroed areas then take space."));
     comboBoxAllocation = new QComboBox(this);
     comboBoxAllocation->addItem(tr("Sparse"), HDD_IMAGE_ALLOC_SPARSE);
     comboBoxAllocation->setItemData(0, tr("Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."), Qt::ToolTipRole);
@@ -92,8 +87,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         layout->setContentsMargins(0, 0, 0, 0);
         ui->gridLayout->removeWidget(ui->comboBoxBlockSize);
         layout->addWidget(ui->comboBoxBlockSize, 1);
-        layout->addWidget(checkQcow2Preallocate);
-        layout->addWidget(checkQcow2Version2);
         layout->addWidget(comboBoxAllocation, 1);
         ui->gridLayout->addWidget(row, 6, 1, 1, 5);
     }
@@ -120,8 +113,6 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
 
     ui->comboBoxBlockSize->hide();
     ui->labelBlockSize->hide();
-    checkQcow2Preallocate->hide();
-    checkQcow2Version2->hide();
     comboBoxAllocation->hide();
 
     Harddrives::populateBuses(ui->comboBoxBus->model());
@@ -152,7 +143,7 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
 
     if (existing) {
-        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
         setWindowTitle(tr("Add Existing Hard Disk"));
         ui->lineEditCylinders->setEnabled(false);
@@ -273,8 +264,6 @@ HarddiskDialog::on_comboBoxFormat_currentIndexChanged(int index)
     else
         ui->labelBlockSize->setText(tr("Block Size:"));
     ui->labelBlockSize->setVisible(rawData || blockSize);
-    checkQcow2Preallocate->setVisible(qcow2);
-    checkQcow2Version2->setVisible(qcow2);
     comboBoxAllocation->setVisible(rawData);
     ui->fileField->setselectedFilter(filters.value(index));
 }
@@ -322,7 +311,7 @@ HarddiskDialog::relinkQcow2Parent(const QByteArray &fileName)
     const int res = hdd_image_qcow2_relink(fileName.constData(), parent.toUtf8().constData());
     if (res != HDD_IMAGE_OK) {
         QMessageBox::critical(this, tr("Unable to write file"),
-                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A QCOW2 image needs a QCOW2, VHD or raw parent image.")
+                              (res == HDD_IMAGE_ERR_UNSUPPORTED) ? tr("A differencing QCOW2 image needs a QCOW2, VHD or raw parent image.")
                                                                  : tr("Could not change the parent image."));
         return false;
     }
@@ -479,8 +468,6 @@ HarddiskDialog::onCreateNewFile()
     if ((img_format == IMG_FMT_QCOW2) || (img_format == IMG_FMT_QCOW2_DIFF)) {
         params.vhd_blocksize      = HDD_VHD_BLOCK_LARGE;
         params.qcow2_cluster_size = ui->comboBoxBlockSize->currentData().toUInt();
-        params.qcow2_preallocate  = checkQcow2Preallocate->isChecked() ? 1 : 0;
-        params.qcow2_version      = checkQcow2Version2->isChecked() ? 2 : 0;
     } else
         params.vhd_blocksize = (ui->comboBoxBlockSize->currentIndex() == 0) ? HDD_VHD_BLOCK_LARGE : HDD_VHD_BLOCK_SMALL;
     params.vhd_parent    = vhdParentUtf8.isEmpty() ? nullptr : vhdParentUtf8.constData();
@@ -582,7 +569,7 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
-    if (sector_size == 256 && (info.type == HDD_IMAGE_HDI || info.type == HDD_IMAGE_NHD)) {
+    if (sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
         const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
         if (sasiIndex >= 0)
             ui->comboBoxBus->setCurrentIndex(sasiIndex);
@@ -616,7 +603,17 @@ HarddiskDialog::sectorSize() const
     if (existingImageDialog)
         return existingSectorSize_;
 
-    return (bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) ? 256u : 512u;
+    return (bus() == HDD_BUS_SASI && sasiIsPc98() && imageFormat() == IMG_FMT_HDI) ? 256u : 512u;
+}
+
+/* Whether SASI disks are for the PC-9801-27, with its 256-byte sectors, and not
+   for a machine's own SASI controller. */
+bool
+HarddiskDialog::sasiIsPc98() const
+{
+    bus_owner_t owner = {};
+
+    return !Harddrives::hdcPlan(&owner, HDD_BUS_SASI) || !owner.onboard;
 }
 
 void
@@ -699,6 +696,19 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
                 max_sectors   = 255;
                 max_heads     = 255;
                 max_cylinders = 266305;
+            } else if (!sasiIsPc98()) {
+                /* The Mindset: 512-byte sectors, 17 to the track. Start with
+                 * the 10 MB drive, the smallest its cartridge knows. */
+                max_sectors   = 17;
+                max_heads     = 8;
+                max_cylinders = 1024;
+                cylinders_    = 306;
+                heads_        = 4;
+                sectors_      = 17;
+                ui->lineEditCylinders->setText(QString::number(cylinders_));
+                ui->lineEditHeads->setText(QString::number(heads_));
+                ui->lineEditSectors->setText(QString::number(sectors_));
+                recalcSelection();
             } else {
                 max_sectors   = 33;
                 max_heads     = 8;
@@ -837,7 +847,7 @@ HarddiskDialog::on_lineEditSize_textEdited(const QString &text)
 {
     disallowSizeModifications = true;
     uint32_t size             = text.toUInt();
-    if (!existingImageDialog && bus() == HDD_BUS_SASI && imageFormat() == IMG_FMT_HDI) {
+    if (!existingImageDialog && bus() == HDD_BUS_SASI && sasiIsPc98() && imageFormat() == IMG_FMT_HDI) {
         /* The board BIOS offers clean 5/10/15/20/30/40 MB user geometries.
          * Keep a newly made SASI HDI on one of them instead of calculating
          * a PC/AT CHS. */

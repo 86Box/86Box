@@ -149,9 +149,9 @@ typedef struct device_config_selection_t {
 } device_config_selection_t;
 
 typedef struct device_config_spinner_t {
-    int16_t min;
-    int16_t max;
-    int16_t step;
+    int min;
+    int max;
+    int step;
 } device_config_spinner_t;
 
 typedef struct device_config_bios_t {

@@ -32,6 +32,7 @@ public:
     void save(int soft);
 
     bool isLightPenUsable();
+    bool isEgaLightPenUsable();
 
 public slots:
     void onCurrentMachineChanged(int machineId);

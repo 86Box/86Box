@@ -43,11 +43,19 @@ typedef struct pc98_kbd_state_t {
     uint8_t  host_down[128]; /* non-zero if scancode is held by host / non-soft source */
 } pc98_kbd_state_t;
 
+typedef struct pc98_kbd_t pc98_kbd_t;
+
+#define PC98_KBD_CFG_486 0x01u
+#define PC98_KBD_CFG_119 0x02u
+
 void   *pc98_mb_init(const device_t *info);
 void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);
 void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
+
+void pc98_kbd_reset(pc98_kbd_t *kbd);
+void pc98_kbd_set_help_at_reset(void);
 
 void pc98_kbd_soft_key(uint8_t code, int down);
 void pc98_kbd_soft_release_all(void);

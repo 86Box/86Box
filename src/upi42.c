@@ -97,6 +97,7 @@ struct upi42 {
 
     uint8_t pend_data; /* latched master write */
     uint8_t pend_cmd;  /* 0 = none, 1 = data, 2 = command */
+    uint32_t credit;   /* cycles a previous upi42_run() could not fit an instruction into */
 
     upi42_hooks hooks; /* external signal callbacks */
     void       *hpriv; /* callback private data */
@@ -290,7 +291,7 @@ upi42_op_MOV_STS_A(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 static int
 upi42_op_MOVP_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->a = upi42->rom[(upi42->pc & 0xff00) | upi42->a];
+    upi42->a = upi42->rom[((upi42->pc & 0xff00) | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 1;
 }
@@ -298,7 +299,7 @@ upi42_op_MOVP_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 static int
 upi42_op_MOVP3_A_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->a = upi42->rom[0x300 | upi42->a];
+    upi42->a = upi42->rom[(0x300 | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 1;
 }
@@ -821,11 +822,11 @@ upi42_op_CALL_imm(upi42_t *upi42, uint32_t fetchdat)
 static int
 upi42_op_RET(upi42_t *upi42, uint32_t fetchdat)
 {
-    /* Pop frame off the stack. */
-    uint8_t sp     = (upi42->psw & 0x07) << 1;
-    uint8_t frame1 = upi42->ram[8 + --sp];
-    uint8_t frame0 = upi42->ram[8 + --sp];
-    upi42->psw     = (upi42->psw & 0xf8) | (sp >> 1);
+    /* Pop frame off the stack, wrapping around the 8-level stack. */
+    uint8_t sp     = (uint8_t) ((((upi42->psw & 0x07) << 1) - 2) & 0x0f);
+    uint8_t frame0 = upi42->ram[8 + sp];
+    uint8_t frame1 = upi42->ram[8 + sp + 1];
+    upi42->psw     = (uint8_t) ((upi42->psw & 0xf8) | (sp >> 1));
 
     /* Load new program counter. */
     upi42->pc = ((frame1 & 0x0f) << 8) | frame0;
@@ -852,7 +853,11 @@ upi42_op_JMP_imm(upi42_t *upi42, uint32_t fetchdat)
 static int
 upi42_op_JMPP_indA(upi42_t *upi42, UNUSED(uint32_t fetchdat))
 {
-    upi42->pc = (upi42->pc & 0xff00) | upi42->a;
+    /* An indirect jump: A points at a byte in the current page, and that
+       byte becomes the low half of the program counter. */
+    const uint16_t page = upi42->pc & 0xff00;
+
+    upi42->pc = page | upi42->rom[(page | upi42->a) & upi42->rommask];
     upi42->cycs--;
     return 0;
 }
@@ -1061,6 +1066,11 @@ upi42_step(upi42_t *upi42)
 void
 upi42_run(upi42_t *upi42, uint32_t cycles)
 {
+    /* What the last call left over belongs to this one, so that short and
+       frequent calls do not lose a share of the clock. */
+    cycles += upi42->credit;
+    upi42->credit = 0;
+
     while (cycles > 0) {
         int cost = upi42_step(upi42);
 
@@ -1068,10 +1078,12 @@ upi42_run(upi42_t *upi42, uint32_t cycles)
         if (cost <= 0)
             break;
 
-        /* The last instruction may overshoot the budget; do not let the
-           unsigned subtraction wrap around. */
-        if ((uint32_t) cost >= cycles)
+        /* The next instruction is more than the budget that is left: keep the
+           remainder for the next call instead of dropping it. */
+        if ((uint32_t) cost > cycles) {
+            upi42->credit = cycles;
             break;
+        }
 
         cycles -= (uint32_t) cost;
     }
@@ -1200,6 +1212,7 @@ upi42_reset(upi42_t *upi42)
     upi42->suspend = 0;   /* 80C42 suspend flag */
 
     upi42->pend_cmd = 0;  /* drop any latched master write */
+    upi42->credit   = 0;
 
     upi42->prescaler      = 0;
     upi42->skip_timer_inc = 0;
@@ -1329,7 +1342,7 @@ main(int argc, char **argv)
     int  val, go_until = -1;
     while (1) {
         /* Output status. */
-        upi42_log("PC=%04X I=%02X(%02X)  A=%02X", upi42->pc, upi42->rom[upi42->pc], upi42->rom[upi42->pc + 1], upi42->a);
+        upi42_log("PC=%04X I=%02X(%02X)  A=%02X", upi42->pc, upi42->rom[upi42->pc & upi42->rommask], upi42->rom[(upi42->pc + 1) & upi42->rommask], upi42->a);
         for (val = 0; val < 8; val++)
             upi42_log(" R%d=%02X", val, UPI42_REG(upi42, val, ));
         upi42_log("  T=%02X PSW=%02X TF=%d I=%d TCNTI=%d", upi42->t, upi42->psw, upi42->tf, upi42->i, upi42->tcnti);

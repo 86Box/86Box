@@ -5,7 +5,6 @@
 
 #include <QDialog>
 
-class QCheckBox;
 class QComboBox;
 
 namespace Ui {
@@ -64,12 +63,10 @@ private:
 
     QStringList filters;
 
-    /* The Block Size row holds the VHD block size or the QCOW2 cluster
-       size, with the QCOW2 options beside it. */
-    QCheckBox *checkQcow2Preallocate = nullptr;
-    QCheckBox *checkQcow2Version2    = nullptr;
-    QComboBox *comboBoxAllocation    = nullptr;
-    int        blockSizeKind         = -1;
+    /* The Block Size row holds the VHD block size, the QCOW2 cluster size
+       or the allocation of a raw image. */
+    QComboBox *comboBoxAllocation = nullptr;
+    int        blockSizeKind      = -1;
     void       populateBlockSizes(bool qcow2);
     bool       relinkQcow2Parent(const QByteArray &fileName);
 
@@ -80,6 +77,7 @@ private:
     bool checkAndAdjustHeads();
     bool checkAndAdjustSectors();
     uint32_t sectorSize() const;
+    bool sasiIsPc98() const;
     void recalcSize();
     void recalcSelection();
     void refreshSpeeds();

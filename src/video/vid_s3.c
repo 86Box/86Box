@@ -479,6 +479,12 @@ typedef struct s3_t {
         int vga_line_rep; /* displayed lines per VGA row (double scan) */
     } streams;
 
+    /* Secondary stream line being drawn: source pixels (RGB and stored YUV bytes) and the source pixel of each output
+       pixel. */
+    uint32_t ovl_pix[2056];
+    uint32_t ovl_key[2056];
+    int16_t  ovl_map[2056];
+
     fifo_entry_t fifo[FIFO_SIZE];
     ATOMIC_INT   fifo_read_idx, fifo_write_idx;
 
@@ -503,6 +509,8 @@ typedef struct s3_t {
     int        color_16bit;
     int        is_24bpp;
     ATOMIC_INT force_busy;
+
+    uint8_t vse_3c3; /* Trio64V+/V2 Video Subsystem Enable, 3C3h bit 0 */
 
     bool color_key_enabled;
 
@@ -2959,162 +2967,123 @@ s3_hwcursor_draw(svga_t *svga, int displine)
 #define OVL(n)   svga->vram[(src + (n)) & svga->vram_mask]
 #define OVL16(n) (OVL(n) | (OVL((n) + 1) << 8))
 
-#define DECODE_YCbCr()                      \
-    do {                                    \
-        int c;                              \
-                                            \
-        for (c = 0; c < 2; c++) {           \
-            uint8_t y1, y2;                 \
-            int8_t  Cr, Cb;                 \
-            int     dR, dG, dB;             \
-                                            \
-            y1 = OVL(0);                    \
-            Cr = OVL(1) - 0x80;             \
-            y2 = OVL(2);                    \
-            Cb = OVL(3) - 0x80;             \
-            src += 4;                       \
-                                            \
-            dR = (359 * Cr) >> 8;           \
-            dG = (88 * Cb + 183 * Cr) >> 8; \
-            dB = (453 * Cb) >> 8;           \
-                                            \
-            r[x_write] = y1 + dR;           \
-            CLAMP(r[x_write]);              \
-            g[x_write] = y1 - dG;           \
-            CLAMP(g[x_write]);              \
-            b[x_write] = y1 + dB;           \
-            CLAMP(b[x_write]);              \
-                                            \
-            r[x_write + 1] = y2 + dR;       \
-            CLAMP(r[x_write + 1]);          \
-            g[x_write + 1] = y2 - dG;       \
-            CLAMP(g[x_write + 1]);          \
-            b[x_write + 1] = y2 + dB;       \
-            CLAMP(b[x_write + 1]);          \
-                                            \
-            x_write = (x_write + 2) & 7;    \
-        }                                   \
+/* The stored Y, U/Cb and V/Cr bytes of a pixel, laid out like the chroma key registers, for chroma keying (the 16-bit
+   RGB formats keep their stored value there for the key bit). */
+#define YUV_RAW(i, y, u, v) kyuv[i] = ((uint32_t) (y) << 16) | ((uint32_t) (u) << 8) | (uint32_t) (v)
+
+/* One pixel from luma and colour differences scaled by 256. r[] holds the low byte of the 0x00RRGGBB output (blue)
+   and b[] the high byte (red), as in the RGB decoders. */
+#define YUV_PIXEL(i, y, dr, dg, db)     \
+    do {                                \
+        b[i] = ((y) + (dr) + 128) >> 8; \
+        CLAMP(b[i]);                    \
+        g[i] = ((y) - (dg) + 128) >> 8; \
+        CLAMP(g[i]);                    \
+        r[i] = ((y) + (db) + 128) >> 8; \
+        CLAMP(r[i]);                    \
     } while (0)
 
-/*Both YUV formats are untested*/
-#define DECODE_YUV211()                  \
-    do {                                 \
-        uint8_t y1, y2, y3, y4;          \
-        int8_t  U, V;                    \
-        int     dR, dG, dB;              \
-                                         \
-        U  = OVL(0) - 0x80;              \
-        y1 = (298 * (OVL(1) - 16)) >> 8; \
-        y2 = (298 * (OVL(2) - 16)) >> 8; \
-        V  = OVL(3) - 0x80;              \
-        y3 = (298 * (OVL(4) - 16)) >> 8; \
-        y4 = (298 * (OVL(5) - 16)) >> 8; \
-        src += 6;                        \
-                                         \
-        dR = (309 * V) >> 8;             \
-        dG = (100 * U + 208 * V) >> 8;   \
-        dB = (516 * U) >> 8;             \
-                                         \
-        r[x_write] = y1 + dR;            \
-        CLAMP(r[x_write]);               \
-        g[x_write] = y1 - dG;            \
-        CLAMP(g[x_write]);               \
-        b[x_write] = y1 + dB;            \
-        CLAMP(b[x_write]);               \
-                                         \
-        r[x_write + 1] = y2 + dR;        \
-        CLAMP(r[x_write + 1]);           \
-        g[x_write + 1] = y2 - dG;        \
-        CLAMP(g[x_write + 1]);           \
-        b[x_write + 1] = y2 + dB;        \
-        CLAMP(b[x_write + 1]);           \
-                                         \
-        r[x_write + 2] = y3 + dR;        \
-        CLAMP(r[x_write + 2]);           \
-        g[x_write + 2] = y3 - dG;        \
-        CLAMP(g[x_write + 2]);           \
-        b[x_write + 2] = y3 + dB;        \
-        CLAMP(b[x_write + 2]);           \
-                                         \
-        r[x_write + 3] = y4 + dR;        \
-        CLAMP(r[x_write + 3]);           \
-        g[x_write + 3] = y4 - dG;        \
-        CLAMP(g[x_write + 3]);           \
-        b[x_write + 3] = y4 + dB;        \
-        CLAMP(b[x_write + 3]);           \
-                                         \
-        x_write = (x_write + 4) & 7;     \
+/* YCbCr-16 (4:2:2), 16-240 input range: Y0 Cb Y1 Cr, ITU-R BT.601 studio range (as measured on a Trio64V+ and a
+   ViRGE/VX). x256: luma 1.164, Cr to red 1.596, Cb and Cr to green 0.392 and 0.813, Cb to blue 2.017. */
+#define DECODE_YCbCr()                                    \
+    do {                                                  \
+        for (int c = 0; c < 2; c++) {                     \
+            int y0 = 298 * (OVL(0) - 16);                 \
+            int cb = OVL(1) - 128;                        \
+            int y1 = 298 * (OVL(2) - 16);                 \
+            int cr = OVL(3) - 128;                        \
+            YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));     \
+            YUV_RAW(x_write + 1, OVL(2), OVL(1), OVL(3)); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 409 * cr,              \
+                      100 * cb + 208 * cr, 516 * cb);     \
+            YUV_PIXEL(x_write + 1, y1, 409 * cr,          \
+                      100 * cb + 208 * cr, 516 * cb);     \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
-#define DECODE_YUV422()                      \
-    do {                                     \
-        int c;                               \
-                                             \
-        for (c = 0; c < 2; c++) {            \
-            uint8_t y1, y2;                  \
-            int8_t  U, V;                    \
-            int     dR, dG, dB;              \
-                                             \
-            U  = OVL(0) - 0x80;              \
-            y1 = (298 * (OVL(1) - 16)) >> 8; \
-            V  = OVL(2) - 0x80;              \
-            y2 = (298 * (OVL(3) - 16)) >> 8; \
-            src += 4;                        \
-                                             \
-            dR = (309 * V) >> 8;             \
-            dG = (100 * U + 208 * V) >> 8;   \
-            dB = (516 * U) >> 8;             \
-                                             \
-            r[x_write] = y1 + dR;            \
-            CLAMP(r[x_write]);               \
-            g[x_write] = y1 - dG;            \
-            CLAMP(g[x_write]);               \
-            b[x_write] = y1 + dB;            \
-            CLAMP(b[x_write]);               \
-                                             \
-            r[x_write + 1] = y2 + dR;        \
-            CLAMP(r[x_write + 1]);           \
-            g[x_write + 1] = y2 - dG;        \
-            CLAMP(g[x_write + 1]);           \
-            b[x_write + 1] = y2 + dB;        \
-            CLAMP(b[x_write + 1]);           \
-                                             \
-            x_write = (x_write + 2) & 7;     \
-        }                                    \
+/* YUV (2:1:1): Y0 U Y2 V for four pixels, each luma sample shown on two pixels, U and V as in YUV-16 (as measured on a
+   Trio64V+ and a ViRGE/VX). */
+#define DECODE_YUV211()                                                 \
+    do {                                                                \
+        int y0 = OVL(0) << 8;                                           \
+        int u  = (int8_t) OVL(1);                                       \
+        int y2 = OVL(2) << 8;                                           \
+        int v  = (int8_t) OVL(3);                                       \
+        YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));                       \
+        YUV_RAW(x_write + 1, OVL(0), OVL(1), OVL(3));                   \
+        YUV_RAW(x_write + 2, OVL(2), OVL(1), OVL(3));                   \
+        YUV_RAW(x_write + 3, OVL(2), OVL(1), OVL(3));                   \
+        src += 4;                                                       \
+                                                                        \
+        YUV_PIXEL(x_write, y0, 359 * v, 88 * u + 183 * v, 454 * u);     \
+        YUV_PIXEL(x_write + 1, y0, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 2, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+        YUV_PIXEL(x_write + 3, y2, 359 * v, 88 * u + 183 * v, 454 * u); \
+                                                                        \
+        x_write = (x_write + 4) & 7;                                    \
     } while (0)
 
-#define DECODE_RGB555()                                                      \
-    do {                                                                     \
-        int c;                                                               \
-                                                                             \
-        for (c = 0; c < 4; c++) {                                            \
-            uint16_t dat;                                                    \
-                                                                             \
-            dat = OVL16(0);                                                  \
-            src += 2;                                                        \
-                                                                             \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
-            g[x_write + c] = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
-            b[x_write + c] = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
-        }                                                                    \
-        x_write = (x_write + 4) & 7;                                         \
+/* YUV-16 (4:2:2): Y0 U Y1 V, full-range luma and signed U and V, BT.601 matrix (as measured on a Trio64V+ and a
+   ViRGE/VX; DB018 only says "0-255 input range", the ViRGE book "-128 to 127"). x256: V to red 1.402, U and V to green
+   0.344 and 0.714, U to blue 1.772. */
+#define DECODE_YUV422()                                   \
+    do {                                                  \
+        for (int c = 0; c < 2; c++) {                     \
+            int y0 = OVL(0) << 8;                         \
+            int u  = (int8_t) OVL(1);                     \
+            int y1 = OVL(2) << 8;                         \
+            int v  = (int8_t) OVL(3);                     \
+            YUV_RAW(x_write, OVL(0), OVL(1), OVL(3));     \
+            YUV_RAW(x_write + 1, OVL(2), OVL(1), OVL(3)); \
+            src += 4;                                     \
+                                                          \
+            YUV_PIXEL(x_write, y0, 359 * v,               \
+                      88 * u + 183 * v, 454 * u);         \
+            YUV_PIXEL(x_write + 1, y1, 359 * v,           \
+                      88 * u + 183 * v, 454 * u);         \
+                                                          \
+            x_write = (x_write + 2) & 7;                  \
+        }                                                 \
     } while (0)
 
-#define DECODE_RGB565()                                                      \
-    do {                                                                     \
-        int c;                                                               \
-                                                                             \
-        for (c = 0; c < 4; c++) {                                            \
-            uint16_t dat;                                                    \
-                                                                             \
-            dat = OVL16(0);                                                  \
-            src += 2;                                                        \
-                                                                             \
-            r[x_write + c] = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
-            g[x_write + c] = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
-            b[x_write + c] = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
-        }                                                                    \
-        x_write = (x_write + 4) & 7;                                         \
+#define DECODE_RGB555()                                                         \
+    do {                                                                        \
+        int c;                                                                  \
+                                                                                \
+        for (c = 0; c < 4; c++) {                                               \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = OVL16(0);                                                     \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x03e0) >> 2) | ((dat & 0x03e0) >> 7);  \
+            b[x_write + c]    = ((dat & 0x7c00) >> 7) | ((dat & 0x7c00) >> 12); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
+    } while (0)
+
+#define DECODE_RGB565()                                                         \
+    do {                                                                        \
+        int c;                                                                  \
+                                                                                \
+        for (c = 0; c < 4; c++) {                                               \
+            uint16_t dat;                                                       \
+                                                                                \
+            dat = OVL16(0);                                                     \
+            src += 2;                                                           \
+                                                                                \
+            r[x_write + c]    = ((dat & 0x001f) << 3) | ((dat & 0x001f) >> 2);  \
+            g[x_write + c]    = ((dat & 0x07e0) >> 3) | ((dat & 0x07e0) >> 9);  \
+            b[x_write + c]    = ((dat & 0xf800) >> 8) | ((dat & 0xf800) >> 13); \
+            kyuv[x_write + c] = dat;                                            \
+        }                                                                       \
+        x_write = (x_write + 4) & 7;                                            \
     } while (0)
 
 #define DECODE_RGB888()              \
@@ -3171,6 +3140,91 @@ s3_hwcursor_draw(svga_t *svga, int displine)
         }                           \
     } while (0)
 
+/* Blend modes (MM81A0 26-24 = 010b, 011b): (Pp x Kp + Ps x Ks) / 8 per colour. */
+static uint32_t
+s3_trio64v_blend(uint32_t pri, uint32_t sec, int kp, int ks)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = ((((pri >> sh) & 0xff) * kp) + (((sec >> sh) & 0xff) * ks)) >> 3;
+
+        out |= (uint32_t) MIN(c, 0xff) << sh;
+    }
+
+    return out;
+}
+
+/* 2x stretch of the primary stream (MM8180 30-28): 001 replicates the pixels, 010 interpolates them. */
+static bool
+s3_trio64v_pri_stretch(const s3_t *s3)
+{
+    const int psfc = (s3->streams.pri_ctrl >> 28) & 7;
+
+    return (psfc == 1) || (psfc == 2);
+}
+
+static uint32_t
+s3_trio64v_pri_pixel(const s3_t *s3, uint32_t addr)
+{
+    svga_t        *svga = (svga_t *) &s3->svga;
+    const uint32_t mask = svga->vram_display_mask;
+    const uint32_t b0   = svga->vram[addr & mask];
+    const uint32_t b1   = svga->vram[(addr + 1) & mask];
+    const uint32_t b2   = svga->vram[(addr + 2) & mask];
+
+    switch ((s3->streams.pri_ctrl >> 24) & 7) {
+        case 0: /* RGB-8 (CLUT) */
+            return svga->map8[b0 & svga->dac_mask];
+        case 3: /* KRGB-16 (1.5.5.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 15);
+        case 5: /* RGB-16 (5.6.5) */
+            return svga->conv_16to32(svga, b0 | (b1 << 8), 16);
+        default: /* RGB-24 (8.8.8), XRGB-32 (X.8.8.8) */
+            return b0 | (b1 << 8) | (b2 << 16);
+    }
+}
+
+/* One line of a primary stream stretched by 2 (as measured on a Trio64V+): every stored pixel on two output pixels, or
+   with interpolation the stored pixel and its average with the next one. The first stored line is shown once and the
+   others twice; linedbl repeats every line, so the odd output lines take the next one. */
+static void
+s3_trio64v_render_pri_stretch(svga_t *svga)
+{
+    static const uint8_t bytes[8] = { 1, 1, 1, 2, 1, 2, 3, 4 };
+    const s3_t          *s3       = (const s3_t *) svga->priv;
+    const int            bpp      = bytes[(s3->streams.pri_ctrl >> 24) & 7];
+    const bool           interp   = ((s3->streams.pri_ctrl >> 28) & 7) == 2;
+    const uint32_t       addr     = svga->memaddr + ((svga->displine & 1) ? s3->streams.pri_stride : 0);
+    const uint32_t       last     = addr + (((uint32_t) svga->hdisp >> 1) * bpp);
+    const int            y        = svga->displine + svga->y_add;
+    bitmap_t            *target   = svga->monitor->target_buffer;
+    bool                 changed  = !!svga->fullchange;
+    uint32_t            *p;
+    uint32_t             px;
+
+    if ((target == NULL) || (y < 0) || (y >= target->h) || (target->line[y] == NULL))
+        return;
+
+    for (uint32_t page = addr >> 12; page <= (last >> 12); page++)
+        changed |= !!svga->changedvram[page & (svga->vram_display_mask >> 12)];
+    if (!changed)
+        return;
+
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    p  = &target->line[y][svga->x_add];
+    px = s3_trio64v_pri_pixel(s3, addr);
+    for (int x = 0; (x < svga->hdisp) && ((svga->x_add + x + 1) < target->w); x += 2) {
+        const uint32_t next = s3_trio64v_pri_pixel(s3, addr + ((x >> 1) + 1) * bpp);
+
+        p[x]     = px;
+        p[x + 1] = interp ? s3_trio64v_blend(px, next, 4, 4) : px;
+        px       = next;
+    }
+}
 
 static bool
 s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
@@ -3182,15 +3236,26 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     uint8_t shift = ((s3->streams.chroma_ctrl >> 24) & 7) ^ 7;
     bool is15bpp = false;
 
-    uint32_t base_addr = svga->memaddr_latch << 2;
-    uint32_t stride = s3->streams.pri_stride;
+    uint32_t  base_addr = svga->memaddr_latch << 2;
+    uint32_t  stride    = s3->streams.pri_stride;
+    const int format    = (s3->streams.pri_ctrl >> 24) & 7;
 
     if (!s3->color_key_enabled)
         return true;
 
     if (y > 2048)
         return true;
+    if (s3_trio64v_pri_stretch(s3)) {
+        x >>= 1;
+        y = (y + 1) >> 1;
+    }
     if (!(s3->streams.chroma_ctrl & (1 << 28))) {
+        /* Key disabled: the K bit of a KRGB-16 pixel decides, 0 shows the secondary stream. The chip takes the top bit of
+           an RGB-16 pixel (red) or of an 8 bpp index the same way (as measured on a Trio64V+). */
+        if ((format == 3) || (format == 5))
+            return !(svga->vram[(base_addr + (stride * y) + x * 2 + 1) & svga->vram_mask] & 0x80);
+        if (format == 0)
+            return !(svga->vram[(base_addr + (stride * y) + x) & svga->vram_mask] & 0x80);
         return true;
     }
 
@@ -3198,10 +3263,14 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     comp_g = (s3->streams.chroma_ctrl >> 8) & 0xFF;
     comp_b = (s3->streams.chroma_ctrl) & 0xFF;
 
-    if (svga->render == svga_render_32bpp_highres) bytes_per_pel = 4;
-    if (svga->render == svga_render_24bpp_highres) bytes_per_pel = 3;
-    if (svga->render == svga_render_16bpp_highres) bytes_per_pel = 2;
-    if (svga->render == svga_render_15bpp_highres) { bytes_per_pel = 2; is15bpp = true; }
+    if (format == 7)
+        bytes_per_pel = 4;
+    else if (format == 6)
+        bytes_per_pel = 3;
+    else if ((format == 5) || (format == 3)) {
+        bytes_per_pel = 2;
+        is15bpp       = (format == 3);
+    }
 
     switch (bytes_per_pel) {
         default:
@@ -3252,8 +3321,10 @@ s3_trio64v_colorkey(s3_t* s3, uint32_t x, uint32_t y)
     return !!(r == comp_r && g == comp_g && b == comp_b);
 }
 
-/* Color key against a VGA background pixel, as the RAMDAC put it out: the
-   key is an RGB 8.8.8 value compared to the given number of bits. */
+/* Color key against a VGA background pixel: the key is an RGB 8.8.8 value
+   compared to the given number of bits. The pixel is a 6-bit palette entry
+   widened with zeros, as for an 8 bpp primary stream (measured on a
+   Trio64V+), so leave out the two bits the palette conversion filled in. */
 static bool
 s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
 {
@@ -3264,9 +3335,130 @@ s3_trio64v_colorkey_vga(const s3_t *s3, uint32_t pixel)
     if (!s3->color_key_enabled || !(key & (1 << 28)))
         return true;
 
+    pixel &= 0xfcfcfc;
+
     return ((((pixel >> 16) ^ (key >> 16)) & mask) == 0) &&
            ((((pixel >> 8) ^ (key >> 8)) & mask) == 0) &&
            (((pixel ^ key) & mask) == 0);
+}
+
+/* Colour or chroma key on the secondary stream (MM81A0 26-24 = 110b): a YUV or YCbCr pixel matches when its stored
+   bytes lie within MM8184 and MM8194 (inclusive, the precision field is not used), an RGB pixel when it equals the
+   colour in MM8184 in the bits the precision field selects.
+   With the key disabled (MM8184 bit 28 = 0) the K bit of a KRGB-16 pixel decides: 0 shows the primary stream. The chip
+   takes bit 15 of the stored 16 bits also in the other 16-bit formats (as measured on a Trio64V+): the top bit of red in
+   RGB-16, and of U/Cb for the first and V/Cr for the second pixel of a 4:2:2 pair (i = source pixel). */
+static bool
+s3_trio64v_sec_key(const s3_t *s3, uint32_t sec, uint32_t yuv, int i)
+{
+    const uint32_t lo   = s3->streams.chroma_ctrl;
+    const uint32_t hi   = s3->streams.chroma_upper_bound;
+    const int      sdif = s3->streams.sdif;
+
+    if (!s3->color_key_enabled)
+        return false;
+
+    if (!(lo & (1 << 28))) {
+        if ((sdif == 3) || (sdif == 5))
+            return !(yuv & 0x8000);
+        if ((sdif == 1) || (sdif == 2))
+            return !(yuv & ((i & 1) ? 0x0080 : 0x8000));
+        return false;
+    }
+
+    if ((sdif == 1) || (sdif == 2) || (sdif == 4)) {
+        for (int sh = 0; sh < 24; sh += 8) {
+            const uint32_t c = (yuv >> sh) & 0xff;
+
+            if ((c < ((lo >> sh) & 0xff)) || (c > ((hi >> sh) & 0xff)))
+                return false;
+        }
+        return true;
+    }
+
+    const int      shift = ((lo >> 24) & 7) ^ 7;
+    const uint32_t mask  = ((0xffu >> shift) << shift) * 0x010101u;
+
+    return (sec & mask) == (lo & mask);
+}
+
+/* 001b (primary stream on top) shows the secondary stream only outside the primary stream window, which is not
+   displayed here (the picture is the primary stream window); 100b and 111b are reserved. */
+static bool
+s3_trio64v_secondary_shown(const s3_t *s3)
+{
+    const int compose = (s3->streams.blend_ctrl >> 24) & 7;
+
+    return (compose != 0b001) && (compose != 0b100) && (compose != 0b111);
+}
+
+/* Decodes the secondary stream pixels of one line: ovl_pix[i] (RGB) and ovl_key[i] (stored YUV bytes) for source pixel
+   i, and ovl_map[x], the source pixel of output pixel x from the horizontal DDA (Bresenham from the initial value
+   2(W0-1) - (W1-1): test, then add 2 K2 and go to the next source pixel, or add 2 K1). Includes the source pixel after
+   the last one shown. Returns the number of source pixels decoded. */
+static int
+s3_trio64v_overlay_fetch(s3_t *s3, uint32_t src, int x_size)
+{
+    const svga_t *svga = &s3->svga;
+    int           r[8];
+    int           g[8];
+    int           b[8];
+    uint32_t      kyuv[8] = { 0 };
+    int           x_read  = 4;
+    int           x_write = 4;
+    int           acc     = s3->streams.dda_horiz_accumulator;
+    int           n       = 0;
+
+    OVERLAY_SAMPLE();
+    s3->ovl_pix[0] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+    s3->ovl_key[0] = kyuv[x_read];
+
+    for (int x = 0; x < x_size; x++) {
+        s3->ovl_map[x] = n;
+        if (acc >= 0) {
+            if ((x_read ^ (x_read + 1)) & ~3)
+                OVERLAY_SAMPLE();
+
+            x_read = (x_read + 1) & 7;
+            n++;
+            s3->ovl_pix[n] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+            s3->ovl_key[n] = kyuv[x_read];
+
+            acc += 2 * s3->streams.k2_horiz_scale;
+        } else
+            acc += 2 * s3->streams.k1_horiz_scale;
+    }
+
+    return n + 1;
+}
+
+/* Weight in eighths of the next source pixel for output position k of a run of n output pixels showing the same source
+   pixel: about 8k/n, at most 5, as measured on a Trio64V+ for runs of 1 to 4 (0, 4; 0, 3, 5; 0, 2, 4, 5). */
+static int
+s3_trio64v_run_weight(int k, int n)
+{
+    return k ? MIN((16 * k + n) / (2 * n), 5) : 0;
+}
+
+/* Weighted sum (weights in eighths, total 8) of the pixels around output pixel x. */
+static uint32_t
+s3_trio64v_filter(const s3_t *s3, int x, int x_size, const int *w, int taps)
+{
+    uint32_t out = 0;
+
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = 0;
+
+        for (int t = 0; t < taps; t++) {
+            const int xt = MIN(MAX(x + t - (taps / 2), 0), x_size - 1);
+
+            c += ((s3->ovl_pix[s3->ovl_map[xt]] >> sh) & 0xff) * w[t];
+        }
+
+        out |= (uint32_t) MIN(c >> 3, 0xff) << sh;
+    }
+
+    return out;
 }
 
 static void
@@ -3276,21 +3468,20 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     const int   vga_bg = s3->streams.vga_bg;
     const int   pri_x  = vga_bg ? 1 : s3->streams.pri_x;
     const int   pri_w  = vga_bg ? (svga->hdisp - 1) : s3->streams.pri_w;
-    int         offset = (s3->streams.sec_x - pri_x) + 1;
-    int         r[8];
-    int         g[8];
-    int         b[8];
+    /* Both start registers hold X + 1 (DB018 MM81F0/MM81F8), so their difference is the screen position. */
+    const int   offset = s3->streams.sec_x - pri_x;
+    const int   mode   = (s3->streams.blend_ctrl >> 24) & 7;
+    const int   kp     = (s3->streams.blend_ctrl >> 10) & 7;
+    const int   ks     = (s3->streams.blend_ctrl >> 2) & 7;
+    const int   sfc    = (s3->streams.sec_ctrl >> 28) & 7; /* horizontal filter */
     int         x_size;
-    int         x_read = 4;
-    int         x_write = 4;
-    uint32_t    src     = svga->overlay_latch.addr;
-    bitmap_t   *target  = svga->monitor->target_buffer;
-    uint32_t   *line    = NULL;
+    int         ns;
+    int         run_start = 0;
+    int         run_len   = 0;
+    bitmap_t   *target    = svga->monitor->target_buffer;
+    uint32_t   *line      = NULL;
     int         left;
     int         right;
-
-    if (vga_bg)
-        offset--; /* the VGA display starts at the window's own origin */
 
     /* Draw only within the picture and the target buffer. The window
        registers can change while the overlay is on, and a window that
@@ -3302,43 +3493,73 @@ s3_trio64v_overlay_draw(svga_t *svga, int displine)
     right = (target != NULL) ? MIN(svga->x_add + svga->hdisp + svga->scrollcache, target->w) : 0;
 
     if ((offset + s3->streams.sec_w) > pri_w)
-        x_size = (pri_w - (vga_bg ? offset : s3->streams.sec_x)) + 1;
+        x_size = (pri_w - offset) + 1;
     else
         x_size = s3->streams.sec_w + 1;
+    x_size = MIN(x_size, 2048);
 
-    /* Each line starts the horizontal DDA from its initial value. */
-    svga->overlay_latch.h_acc = s3->streams.dda_horiz_accumulator;
-
-    OVERLAY_SAMPLE();
+    ns = s3_trio64v_overlay_fetch(s3, svga->overlay_latch.addr, x_size);
 
     for (int x = 0; x < x_size; x++) {
-        const int pos = svga->x_add + offset + x;
+        static const int linear2[3] = { 2, 4, 2 };
+        static const int linear4[5] = { 1, 2, 2, 2, 1 };
+        const int        pos        = svga->x_add + offset + x;
+        const int        i          = s3->ovl_map[x];
+        uint32_t         sec        = s3->ovl_pix[i];
+        int              wn;
 
-        if ((line != NULL) && (pos >= left) && (pos < right) && (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add)))
-            line[pos] = r[x_read] | (g[x_read] << 8) | (b[x_read] << 16);
+        switch (sfc) {
+            case 1: /* linear 0-2-4-2-0 over the replicated pixels */
+                sec = s3_trio64v_filter(s3, x, x_size, linear2, 3);
+                break;
+            case 2: /* bi-linear: weight of the next source pixel by the position in the run */
+                if ((x == 0) || (i != s3->ovl_map[x - 1])) {
+                    run_start = x;
+                    run_len   = 1;
+                    while (((x + run_len) < x_size) && (s3->ovl_map[x + run_len] == i))
+                        run_len++;
+                }
+                wn  = s3_trio64v_run_weight(x - run_start, run_len);
+                sec = s3_trio64v_blend(sec, s3->ovl_pix[MIN(i + 1, ns - 1)], 8 - wn, wn);
+                break;
+            case 3: /* linear 1-2-2-2-1 over the replicated pixels */
+                sec = s3_trio64v_filter(s3, x, x_size, linear4, 5);
+                break;
+            default:
+                break;
+        }
 
-        svga->overlay_latch.h_acc += s3->streams.k1_horiz_scale;
-        if (svga->overlay_latch.h_acc >= 0) {
-            if ((x_read ^ (x_read + 1)) & ~3)
-                OVERLAY_SAMPLE();
-
-            x_read = (x_read + 1) & 7;
-
-            svga->overlay_latch.h_acc += (s3->streams.k2_horiz_scale - s3->streams.k1_horiz_scale);
+        if ((line != NULL) && (pos >= left) && (pos < right)) {
+            switch (mode) {
+                case 0b010: /* Dissolve: the 3-bit weight 8 - Kp is 0 for Kp = 0 (black on a Trio64V+) */
+                    line[pos] = s3_trio64v_blend(line[pos], sec, kp, (8 - kp) & 7);
+                    break;
+                case 0b011: /* Fade */
+                    line[pos] = s3_trio64v_blend(line[pos], sec, kp, ks);
+                    break;
+                case 0b110: /* Key on the secondary stream: on a match the primary stream pixel stays */
+                    if (!s3_trio64v_sec_key(s3, sec, s3->ovl_key[i], i))
+                        line[pos] = sec;
+                    break;
+                case 0b101: /* Colour key on the primary stream */
+                    if (vga_bg ? s3_trio64v_colorkey_vga(s3, line[pos]) : s3_trio64v_colorkey(s3, offset + x, displine - svga->y_add))
+                        line[pos] = sec;
+                    break;
+                default: /* 000: opaque, the key is only compared in 101 and 110 (DB018 10.3.3) */
+                    line[pos] = sec;
+                    break;
+            }
         }
     }
 
-    if (vga_bg && (s3->streams.vga_line_rep > 1)) {
-        const int line = displine - svga->y_add - svga->overlay_latch.y;
-
-        if (((line + 1) % s3->streams.vga_line_rep) != 0)
-            return; /* the VGA row goes on */
-    }
-
-    svga->overlay_latch.v_acc += s3->streams.k1_vert_scale;
+    /* From the initial value -(H1-1): add 2 K1, then on >= 0 add 2 (K2 - K1) and go to the next source line. Over a VGA
+       mode background a source line lasts until the end of a VGA row: a step on another scan line of the row is lost
+       (as measured on a Trio64V+ in mode 13h). */
+    svga->overlay_latch.v_acc += 2 * s3->streams.k1_vert_scale;
     if (svga->overlay_latch.v_acc >= 0) {
-        svga->overlay_latch.v_acc += (s3->streams.k2_vert_scale - s3->streams.k1_vert_scale);
-        svga->overlay_latch.addr += s3->streams.sec_stride;
+        svga->overlay_latch.v_acc += 2 * (s3->streams.k2_vert_scale - s3->streams.k1_vert_scale);
+        if (!vga_bg || (((displine - svga->y_add + 1) % s3->streams.vga_line_rep) == 0))
+            svga->overlay_latch.addr += s3->streams.sec_stride;
     }
 }
 
@@ -3551,6 +3772,49 @@ s3_ma_ext(const s3_t *s3)
     return s3->ma_ext69 ? s3->ma_ext69 : s3->ma_ext;
 }
 
+/* Work out the 64 KB page at A0000h from the plain CR35/CR51/CR6A registers and
+   apply it. CR35, CR51 and CR6A stay plain registers (svga->crtc[]); the page is
+   computed here, in one place. On the chips with CR6A (Vision864/868/964/968 and
+   the Trio family, everything >= S3_VISION964 in the enum) a non-zero CR6A field
+   holds CPU base address bits and takes priority over the CR35 bits 3-0 / CR51
+   bits 3-2 fields: bits 6-0 (0x7F) on Vision964/968, bits 5-0 (0x3F) on
+   Vision864/868 and the Trios. CR31 bit 0 = 0 disables the bank registers on
+   these chips, in enhanced mode (CR31 bit 3) as well as in normal VGA mode. */
+static void
+s3_update_bank(s3_t *s3)
+{
+    svga_t *svga = &s3->svga;
+    uint8_t bank = 0;
+
+    if (s3->chip >= S3_TRIO32) {
+        if (svga->crtc[0x31] & 0x01) {
+            if (svga->crtc[0x6a] & 0x3f)
+                bank = svga->crtc[0x6a] & 0x3f;
+            else
+                bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+        }
+    } else if (s3->chip >= S3_VISION964) {
+        const uint8_t cr6a_mask = ((s3->chip == S3_VISION864) || (s3->chip == S3_VISION868)) ? 0x3f : 0x7f;
+
+        if (svga->crtc[0x31] & 0x01) {
+            if (svga->crtc[0x6a] & cr6a_mask)
+                bank = svga->crtc[0x6a] & cr6a_mask;
+            else
+                bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+        }
+    } else if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) || (s3->chip == S3_86C805I)) {
+        bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x04) << 2);
+    } else {
+        bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+    }
+
+    s3->bank = bank;
+    if (svga->chain4)
+        svga->write_bank = svga->read_bank = bank << 16;
+    else
+        svga->write_bank = svga->read_bank = bank << 14;
+}
+
 /* SR15 bit 4 divides DCLK by 2 on the Trio32/64 and Trio64V+, which halves the
    pixel rate. In the clock-doubled 8-bit mode (SR18 bit 7 set), DCLK / 2 is VCLK
    and the undivided DCLK clocks the pixels out, so the pixel rate stays at DCLK. */
@@ -3563,6 +3827,95 @@ s3_dclk_div2(const s3_t *s3)
         return 0;
 
     return (((svga->miscout >> 2) & 3) == 3) && (svga->seqregs[0x15] & 0x10) && !(svga->seqregs[0x18] & 0x80);
+}
+
+/* Vision964/968/864/868 and Trio32/64 have one setup register. CR65 bit 2
+   relocates it between 46E8h and 3C3h; bit 3 is AD DEC at either address
+   (Vision964 p. 14-39, Vision864 p. 14-39, Trio32/64 p. 14-48). */
+static int
+s3_has_setup_enable(const s3_t *s3)
+{
+    return !s3_is_pc98(s3) && (s3->chip >= S3_VISION964) && (s3->chip < S3_TRIO64V);
+}
+
+/* Trio64V+ and V2/DX instead have a separate Video Subsystem Enable register
+   at 3C3h. Bit 0 is VGA ENB and CR65 bits 2-0 are reserved (Trio64V+ p. 16-4;
+   Trio64V2 1.5 and 4.1 inherit it unchanged). */
+static int
+s3_has_vse_3c3(const s3_t *s3)
+{
+    return !s3_is_pc98(s3) && (s3->chip >= S3_TRIO64V);
+}
+
+/* The setup family's AD DEC bit disables all video I/O and memory decoding.
+   The V+/V2 book only defines VGA ENB as a VGA display enable, so it does not
+   gate the accelerator, MMIO or linear windows here. */
+static int
+s3_video_decoding_enabled(const s3_t *s3)
+{
+    if (s3_has_setup_enable(s3))
+        return !!(s3->accel.setup_md & 0x0008);
+
+    return 1;
+}
+
+static int
+s3_vga_decoding_enabled(const s3_t *s3)
+{
+    if (s3_has_vse_3c3(s3))
+        return !!s3->vse_3c3;
+
+    return s3_video_decoding_enabled(s3);
+}
+
+/* Recompute I/O and memory decoding from the family-specific enable and PCI
+   COMMAND. All writers converge here, so neither a PCI config write nor a
+   sequencer write can undo an enable write. Only the selected setup port stays
+   decoded while that family is disabled; V+/V2 retain 3C3h under the same PCI
+   I/O gate so the guest can turn VGA back on. */
+static void
+s3_update_decoding(s3_t *s3)
+{
+    svga_t *svga      = &s3->svga;
+    int     video_ena = s3_video_decoding_enabled(s3);
+    int     vga_ena   = s3_vga_decoding_enabled(s3);
+    int     pci_io    = !s3->pci || (s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO);
+    int     io_on     = video_ena && pci_io;
+
+    if (s3_is_pc98(s3)) {
+        s3_updatemapping(s3);
+        return;
+    }
+
+    if (!io_on) {
+        s3_io_remove(s3);
+        if (pci_io && s3_has_setup_enable(s3)) {
+            if (svga->crtc[0x65] & 0x04)
+                io_sethandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+            else
+                io_sethandler(0x46e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+        }
+    } else {
+        s3_io_set(s3);
+        if (s3_has_setup_enable(s3)) {
+            if (svga->crtc[0x65] & 0x04)
+                io_removehandler(0x46e8, 0x0002, s3_accel_in, NULL, NULL, s3_accel_out, NULL, NULL, s3);
+            else
+                io_removehandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        } else if (s3_has_vse_3c3(s3) && !vga_ena) {
+            io_removehandler(0x03a0, 0x0040, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+            io_sethandler(0x03c3, 0x0001, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        }
+    }
+
+    if (s3->chip >= S3_TRIO64V) {
+        io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+        if (io_on && !(svga->crtc[0x6f] & 0x04))
+            io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
+    }
+
+    s3_updatemapping(s3);
 }
 
 static void
@@ -3588,6 +3941,18 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         icd2061_write(svga->clock_gen, svga->crtc[0x42] & 0x0f);
                 }
                 break;
+
+        case 0x3c3:
+            if (s3_has_vse_3c3(s3)) {
+                s3->vse_3c3 = !!(val & 0x01);
+                s3_update_decoding(s3);
+            } else if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04)) {
+                /* CR65 relocates the same SETUP_MD register, including AD DEC
+                   on bit 3, rather than selecting a different enable bit. */
+                s3->accel.setup_md = (s3->accel.setup_md & 0xff00) | val;
+                s3_update_decoding(s3);
+            }
+            break;
 
         case 0x3c5:
             if (s3->chip == S3_TRIO64V2) {
@@ -3616,16 +3981,16 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             {
                 svga->chain2_write = !(val & 4);
                 svga->chain4 = (svga->chain4 & ~8) | (val & 8);
-                if (svga->chain4)
-                    svga->write_bank = svga->read_bank = s3->bank << 16;
-                else
-                    svga->write_bank = svga->read_bank = s3->bank << 14;
+                s3_update_bank(s3);
 
                 s3_log("Chain4=%02x.\n", svga->chain4);
                 svga_recalctimings(svga);
             } else if (svga->seqaddr == 9) {
                 svga->seqregs[9] = val & 0x80;
-                s3_io_set(s3);
+                if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+                    s3_update_decoding(s3);
+                else
+                    s3_io_set(s3);
                 return;
             } else if (svga->seqaddr == 0xa) {
                 svga->seqregs[0xa] = val & 0x80;
@@ -3743,6 +4108,9 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x31:
                     s3->ma_ext             = (s3->ma_ext & 0x1c) | ((val & 0x30) >> 4);
                     svga->force_dword_mode = !!(val & 0x08);
+                    /* Bit 0 disables the bank registers, so the page must be
+                       worked out again on a write, not only in recalctimings. */
+                    s3_update_bank(s3);
                     /* Bit 3 selects the enhanced (64k at A0000) window instead of the
                        GR06-mapped one; leaving enhanced mode must bring the VGA window
                        back when linear addressing is off (e.g. Win98 full-screen DOS box). */
@@ -3789,38 +4157,23 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x35:
-                    s3->bank = (s3->bank & 0x70) | (val & 0xf);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = s3->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = s3->bank << 14;
+                    s3_update_bank(s3);
 
                     s3_log("CRTC35 Chain4=%x, Bank=%02x.\n", svga->chain4, s3->bank);
                     break;
 
                 case 0x51:
-                    if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) ||
-                        (s3->chip == S3_86C805I)) {
-                        s3->bank   = (s3->bank & 0x6f) | ((val & 0x4) << 2);
+                    if ((s3->chip == S3_86C801) || (s3->chip == S3_86C805) || (s3->chip == S3_86C805I)) {
                         s3->ma_ext = (s3->ma_ext & ~0x4) | ((val & 1) << 2);
                     } else {
-                        s3->bank   = (s3->bank & 0x4f) | ((val & 0xc) << 2);
                         s3->ma_ext = (s3->ma_ext & ~0xc) | ((val & 3) << 2);
                     }
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = s3->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = s3->bank << 14;
+                    s3_update_bank(s3);
                     break;
 
                 case 0x6a:
-                    if (s3->chip >= S3_VISION964) {
-                        s3->bank = val;
-                        if (svga->chain4)
-                            svga->write_bank = svga->read_bank = s3->bank << 16;
-                        else
-                            svga->write_bank = svga->read_bank = s3->bank << 14;
-                    }
+                    if (s3->chip >= S3_VISION964)
+                        s3_update_bank(s3);
                     break;
 
                 case 0x45:
@@ -3954,6 +4307,11 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     old        = ~val; /* force recalc */
                     break;
 
+                case 0x65:
+                    if (((old ^ val) & 0x04) && s3_has_setup_enable(s3))
+                        s3_update_decoding(s3);
+                    break;
+
                 case 0x67:
                     if (s3->chip >= S3_TRIO32) {
                         switch (val >> 4) {
@@ -4068,6 +4426,13 @@ s3_in(uint16_t addr, void *priv)
             }
             if (s3->chip <= S3_86C924)
                 return svga_in(addr, svga) | 0x10;
+            break;
+
+        case 0x3c3:
+            if (s3_has_vse_3c3(s3))
+                return s3->vse_3c3 & 0x01;
+            if (s3_has_setup_enable(s3))
+                return 0xff; /* SETUP_MD is write-only at either address. */
             break;
 
         case 0x3c5:
@@ -4191,13 +4556,13 @@ s3_in(uint16_t addr, void *priv)
                 case 0x31:
                     return (svga->crtc[0x31] & 0xcf) | ((s3->ma_ext & 3) << 4);
                 case 0x35:
-                    return (svga->crtc[0x35] & 0xf0) | (s3->bank & 0xf);
+                    return svga->crtc[0x35];
                 case 0x45:
                     s3->hwc_col_stack_fg_pos = 0;
                     s3->hwc_col_stack_bg_pos = 0;
                     return svga->crtc[0x45];
                 case 0x51:
-                    return (svga->crtc[0x51] & 0xf0) | ((s3->bank >> 2) & 0xc) | ((s3->ma_ext >> 2) & 3);
+                    return svga->crtc[0x51];
                 case 0x5c: /* General Output Port Register */
                     temp = svga->crtc[0x5c] & 0xf0;
                     if (((svga->miscout >> 2) & 3) == 0x03)
@@ -4213,7 +4578,8 @@ s3_in(uint16_t addr, void *priv)
                 case 0x69:
                     return s3->ma_ext69;
                 case 0x6a:
-                    return s3->bank;
+                    /* Plain register readback on the chips that have CR6A. */
+                    return (s3->chip >= S3_VISION964) ? svga->crtc[0x6a] : s3->bank;
                 /* Phoenix S3 video BIOS'es seem to expect CRTC registers 6B and 6C
                    to be mirrors of 59 and 5A. */
                 case 0x6b:
@@ -5696,10 +6062,8 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.v_acc = s3->streams.dda_vert_accumulator;
         svga->rowoffset     = (int32_t) (s3->streams.pri_stride >> 3);
 
-        if (svga->overlay.ena) {
-            svga->overlay.ena = (((s3->streams.blend_ctrl >> 24) & 7) == 0b000) ||
-                                (((s3->streams.blend_ctrl >> 24) & 7) == 0b101);
-        }
+        if (svga->overlay.ena)
+            svga->overlay.ena = s3_trio64v_secondary_shown(s3);
         switch ((s3->streams.pri_ctrl >> 24) & 0x7) {
             case 0: /*RGB-8 (CLUT)*/
                 svga->render = svga_render_8bpp_highres;
@@ -5721,6 +6085,11 @@ s3_trio64v_recalctimings(svga_t *svga)
 
             default:
                 break;
+        }
+        if (s3_trio64v_pri_stretch(s3)) {
+            /* MM81F4 holds the size after the stretch. */
+            svga->render  = s3_trio64v_render_pri_stretch;
+            svga->linedbl = 1;
         }
         svga->vram_display_mask = s3->vram_mask;
     }
@@ -5744,9 +6113,9 @@ s3_trio64v_recalctimings(svga_t *svga)
     s3->streams.vga_bg = ((svga->crtc[0x67] & 0x0c) == 0x04);
     if (s3->streams.vga_bg) {
         /* The VGA display is the primary stream: the window coordinates
-           count from its first pixel and line (1, 1), and a secondary line
-           lasts as long as a VGA row, so the double scan of modes 13h and
-           the like repeats it. */
+           count from its first pixel and line (1, 1), and the next secondary
+           line only starts with a VGA row, so the double scan of modes 13h
+           and the like repeats it. */
         s3->streams.vga_line_rep = ((svga->crtc[9] & 0x80) ? 2 : 1) *
                                    ((svga->gdcreg[6] & 1) ? ((svga->crtc[9] & 0x1f) + 1) : 1);
 
@@ -5756,9 +6125,7 @@ s3_trio64v_recalctimings(svga_t *svga)
         svga->overlay.addr      = s3_secondary_addr(s3);
         svga->overlay.h_acc     = s3->streams.dda_horiz_accumulator;
         svga->overlay.v_acc     = s3->streams.dda_vert_accumulator;
-        svga->overlay.ena       = (svga->overlay.x >= 0) && (svga->overlay.y >= 0) &&
-                                  ((((s3->streams.blend_ctrl >> 24) & 7) == 0b000) ||
-                                   (((s3->streams.blend_ctrl >> 24) & 7) == 0b101));
+        svga->overlay.ena       = (svga->overlay.x >= 0) && (svga->overlay.y >= 0) && s3_trio64v_secondary_shown(s3);
     } else if ((svga->crtc[0x67] & 0x0c) != 0x0c)
         svga->overlay.ena = 0;
 }
@@ -5833,7 +6200,7 @@ s3_updatemapping(s3_t *s3)
         return;
     }
 
-    if (s3->pci && !(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM)) {
+    if (!s3_video_decoding_enabled(s3) || (s3->pci && !(s3->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))) {
         mem_mapping_disable(&svga->mapping);
         mem_mapping_disable(&s3->linear_mapping);
         mem_mapping_disable(&s3->mmio_mapping);
@@ -5842,7 +6209,9 @@ s3_updatemapping(s3_t *s3)
     }
 
     /*Banked framebuffer*/
-    if (svga->crtc[0x31] & 0x08) /*Enhanced mode mappings*/
+    if (!s3_vga_decoding_enabled(s3))
+        mem_mapping_disable(&svga->mapping);
+    else if (svga->crtc[0x31] & 0x08) /*Enhanced mode mappings*/
     {
         s3_log("Enhanced Mode Mapping, gdc6=%02x.\n", svga->gdcreg[6] & 0xc);
         /* Enhanced mode forces 64kb at 0xa0000*/
@@ -5899,7 +6268,7 @@ s3_updatemapping(s3_t *s3)
             s3_log("First LinearBase update=%x, size=%x, mmio1=%02x, mmio2=%02x, mapenable=%x.\n", s3->linear_base, s3->linear_size, svga->crtc[0x53] & 0x10, s3->accel.advfunc_cntl & 0x20, svga->mapping.enable);
             if ((s3->linear_base == 0xa0000) || (s3->linear_size == 0x10000)) {
                 mem_mapping_disable(&s3->linear_mapping);
-                if (!(svga->crtc[0x53] & 0x10)) {
+                if (!(svga->crtc[0x53] & 0x10) && s3_vga_decoding_enabled(s3)) {
                     mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
                     svga->banked_mask = 0xffff;
                     s3_log("Actually enable banked mapping=%d.\n", svga->mapping.enable);
@@ -6020,10 +6389,18 @@ s3_accel_out(uint16_t port, uint8_t val, void *priv)
                 break;
             case 0x45e8:
             case 0x46e8:
+                if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04))
+                    break; /* CR65 has relocated SETUP_MD to 3C3h. */
                 s3->accel.setup_md = (s3->accel.setup_md & 0xff00) | val;
+                if (s3_has_setup_enable(s3))
+                    s3_update_decoding(s3);
+                /* On V+/V2 this is not an enable register; CR65 bits 2-0 are
+                   reserved and 3C3h bit 0 alone controls VGA ENB. */
                 break;
             case 0x45e9:
             case 0x46e9:
+                if (s3_has_setup_enable(s3) && (svga->crtc[0x65] & 0x04))
+                    break;
                 s3->accel.setup_md = (s3->accel.setup_md & 0xff) | (val << 8);
                 break;
             case 0x4948:
@@ -11013,27 +11390,12 @@ s3_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             break;
 
         case PCI_REG_COMMAND:
-            if (!s3_is_pc98(s3)) {
-                if (val & PCI_COMMAND_IO) {
-                    s3_io_set(s3);
-                    if (s3->chip >= S3_TRIO64V) {
-                        if (!(svga->crtc[0x6f] & 0x04))
-                            io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                    }
-                } else {
-                    s3_io_remove(s3);
-                    if (s3->chip >= S3_TRIO64V) {
-                        io_removehandler(0x00e2, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                        io_removehandler(0x00e8, 0x0002, s3_in, NULL, NULL, s3_out, NULL, NULL, s3);
-                    }
-                }
-            }
             if (s3->chip >= S3_TRIO64V)
                 s3->pci_regs[PCI_REG_COMMAND] = (val & 0x27);
             else
                 s3->pci_regs[PCI_REG_COMMAND] = (val & 0x23);
 
-            s3_updatemapping(s3);
+            s3_update_decoding(s3);
             return;
 
         case 0x07:
@@ -11131,7 +11493,14 @@ mach64_fifo_thread(void *param)
                     s3_accel_write_fifo_l(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
                     break;
                 case FIFO_OUT_BYTE:
-                    s3_accel_out_fifo(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
+                    /* WSN-V drivers finish odd-byte monochrome rows with a lone
+                       low byte in 16-bit, byte-swapped PIX_TRANS mode. */
+                    if (((fifo->addr_type & FIFO_ADDR) == 0xe2e8) && s3_is_pc98_wsn_v(s3) &&
+                        ((s3->accel.cmd & 0xff02) == 0x5302) && ((s3->accel.multifunc[0xa] & 0xc0) == 0x80) &&
+                        (s3->accel.sx < 8))
+                        s3_accel_out_fifo_w(s3, 0xe2e8, fifo->val);
+                    else
+                        s3_accel_out_fifo(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
                     break;
                 case FIFO_OUT_WORD:
                     s3_accel_out_fifo_w(s3, fifo->addr_type & FIFO_ADDR, fifo->val);
@@ -11174,7 +11543,7 @@ static int vram_sizes[] = {
 static void
 s3_disable_handlers(s3_t *s3)
 {
-    if (s3->pci)
+    if (s3->pci || s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
         s3_io_remove(s3);
 
     mem_mapping_disable(&s3->linear_mapping);
@@ -11222,6 +11591,8 @@ s3_reset(void *priv)
             s3->reset_state->pci_slot = s3->pci_slot;
 
         *s3 = *s3->reset_state;
+        if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+            s3_update_decoding(s3);
     } else
         s3_log("NULL reset.\n");
 }
@@ -11979,6 +12350,13 @@ s3_init(const device_t *info)
 
     s3->chip = chip;
 
+    /* The card comes up with its decoders on; the BIOS switches them through
+       the family-specific enable if it wants them off (the power-on default
+       of 00h is a board matter, not emulated here). AD DEC and VGA ENB start
+       set, so relocating SETUP_MD alone cannot disable the card. */
+    s3->accel.setup_md |= 0x0008;
+    s3->vse_3c3 = 1;
+
     s3_io_set(s3);
 
     s3->pci_regs[PCI_REG_COMMAND] = 7;
@@ -12582,6 +12960,8 @@ s3_init(const device_t *info)
         }
     }
 
+    if (s3_has_setup_enable(s3) || s3_has_vse_3c3(s3))
+        s3_update_decoding(s3);
     *s3->reset_state = *s3;
 
     return s3;

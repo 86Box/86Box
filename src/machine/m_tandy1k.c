@@ -778,6 +778,7 @@ tandy_write(uint16_t addr, uint8_t val, void *priv)
                                      ((val >> 1) & 7) * 128 * 1024, 0x20000);
             }
             if (dev->is_hx) {
+                tandy_recalc_address(dev);
                 io_removehandler(0x03d0, 16,
                                  tandy_vid_in, NULL, NULL, tandy_vid_out, NULL, NULL, dev);
                 if (val & 0x01)
@@ -934,9 +935,11 @@ machine_tandy1k_init(const machine_t *model, int type)
      */
     dev->base = (mem_size - 128) * 1024;
     dev->mask = 0x1ffff;
+    /* HX POST temporarily maps the shared RAM at 60000h-9FFFFh even
+       when part of that address range lies above installed memory. */
     mem_mapping_add(&dev->ram_mapping, 0x60000, 0x20000,
                     read_ram, NULL, NULL, write_ram, NULL, NULL, NULL,
-                    MEM_MAPPING_INTERNAL, dev);
+                    (type == TYPE_TANDY1000HX) ? 0 : MEM_MAPPING_INTERNAL, dev);
     mem_mapping_set_addr(&ram_low_mapping, 0, dev->base);
 
     device_add(&kbc_tandy_device);

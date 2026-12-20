@@ -374,6 +374,12 @@ pc98_86_dac_tick(void *priv)
     if ((dev->pcm_ctrl & PC98_86_CTL_PAUS) || !(dev->pcm_ctrl & PC98_86_CTL_RUN))
         return;
 
+    /* A FIFO held in reset does not drain. Kuro no Danshou stops a sample
+     * by writing 8Bh and leaving it there, playback bit and all; draining
+     * would loop the stale 32 KiB in the RAM until the next sample. */
+    if (dev->pcm_ctrl & PC98_86_CTL_RST)
+        return;
+
     /* The DAC drains an empty FIFO too: the count wraps to FFFFh and the
      * read address carries on through the RAM. Dangel's CD-ROM release
      * (Mink, 1996) relies on it: its driver writes 32 KiB with playback
@@ -609,9 +615,11 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
             if (((val & PC98_86_CTL_RATE) != (dev->pcm_ctrl & PC98_86_CTL_RATE)) || !dev->initialised)
                 pc98_86_set_rate(dev, val);
 
-            /* The FIFO resets as bit 3 goes high. Whether holding it high
-             * keeps the FIFO in reset is not measured; every driver seen
-             * writes it high and straight back low. */
+            /* The FIFO resets as bit 3 goes high, and does not play while
+             * it stays high (see pc98_86_dac_tick). That comes from how
+             * Kuro no Danshou uses it, not from a probe. Nor is it
+             * measured whether A46Ch writes are dropped meanwhile; they
+             * are taken here. */
             if ((val & PC98_86_CTL_RST) && !(dev->pcm_ctrl & PC98_86_CTL_RST)) {
                 dev->head = dev->count = 0u;
                 dev->fifo_ovf          = 0;
@@ -832,7 +840,6 @@ pc98_86_init(const device_t *info)
         free(dev);
         return NULL;
     }
-    pc98_opn_set_timer_compat(dev->opn, device_get_config_int("timer_compat"));
 
     dev->src_fm = sound_source_add_stream(I_NORMAL, pc98_86_get_buffer, dev);
     sound_source_set_label(dev->src_fm, "FM");
@@ -1005,17 +1012,6 @@ static const device_config_t pc98_86_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
-    {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "timer_compat",
-        .description = "OPN timer flag compatibility",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -1034,21 +1030,6 @@ const device_t pc98_86_device = {
     .config        = pc98_86_config
 };
 
-static const device_config_t pc98_86_internal_config[] = {
-    {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "timer_compat",
-        .description = "OPN timer flag compatibility",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-};
-
 const device_t pc98_86_internal_device = {
     .name          = "NEC PC-9821 (Yamaha YM2608)",
     .internal_name = "pc9821_sound",
@@ -1057,5 +1038,5 @@ const device_t pc98_86_internal_device = {
     .init          = pc98_86_init,
     .close         = pc98_86_close,
     .reset         = pc98_86_reset,
-    .config        = pc98_86_internal_config
+    .config        = NULL
 };

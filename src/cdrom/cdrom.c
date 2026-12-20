@@ -4156,6 +4156,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
             cdrom_insert(dev->id);
     }
 
+#ifndef IS_TEST
+    /* Not mounted through media.c, so it would go on with the set of the disc before. */
+    media_reset_series(MEDIA_CDROM, dev->id);
+#endif
     cdrom_media_changed(dev->id);
 
     return ret;
@@ -4316,6 +4320,10 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
         if (was_empty)
             cdrom_insert(dev->id);
     }
+
+    /* Everything is set up, so the backend may report changes from here on. */
+    if ((dev->local != NULL) && (dev->ops != NULL) && (dev->ops->activate != NULL))
+        dev->ops->activate(dev->local);
 
     return ret;
 }

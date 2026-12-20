@@ -77,7 +77,9 @@ static SCSI_CARD scsi_cards[] = {
     /* ISA/Sidecar */
     { &scsi_ls2000_device,       },
     /* ISA16 */
+    { &ac520_device,             },
     { &ava1505_device,           },
+    { &ava1505a_device,          },
     { &aha1520a_device,          },
     { &aha154xa_device,          },
     { &aha154xb_device,          },

@@ -60,10 +60,12 @@ extern "C" {
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/scsi.h>
+#include <86box/sound.h>
 }
 
 #include "qt_filefield.hpp"
 #include "qt_elidingcombobox.hpp"
+#include "qt_deviceconfig_pc98_118.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_preferences.hpp"
@@ -229,7 +231,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     auto         *device_context = static_cast<device_context_t *>(dc);
     const auto   *config         = static_cast<const _device_config_ *>(c);
     const QString blank          = "";
-    const QString colon          = (Preferences::languageIdToCode(lang_id).startsWith("fr-") ? " :" : ":");
+    const QString colon          = Preferences::labelColon();
     int           bios           = -1;
     int           p;
     int           q;
@@ -698,7 +700,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
 
     const _device_config_ *config = device->config;
 
-    if (dc.ProcessConfig(&device_context, config, false)) {
+    const bool has_pages = dc.ProcessConfig(&device_context, config, false);
+    if (device == &pc98_118_device)
+        pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
+
+    if (has_pages) {
         const QSize preferredSize = dc.sizeHint();
         auto *scroll = new QScrollArea;
         scroll->setFrameShape(QFrame::NoFrame);

@@ -36,6 +36,13 @@
 #define HDD_IMAGE_VHD       3
 #define HDD_IMAGE_NHD       4
 #define HDD_IMAGE_QCOW2     5
+#define HDD_IMAGE_THD       6 /* T98: 256-byte header, fixed 33x8 SASI geometry */
+#define HDD_IMAGE_SLH       7 /* SL9821 */
+#define HDD_IMAGE_V98       8 /* Virtual98 (.hdd) */
+
+/* A PC-98 container: a header with the geometry, then flat sectors. */
+#define HDD_IMAGE_IS_PC98_NATIVE(t) (((t) == HDD_IMAGE_HDI) || ((t) == HDD_IMAGE_NHD) || ((t) == HDD_IMAGE_THD) || \
+                                     ((t) == HDD_IMAGE_SLH) || ((t) == HDD_IMAGE_V98))
 
 #define HDD_VHD_BLOCK_LARGE 4096
 #define HDD_VHD_BLOCK_SMALL 1024
@@ -312,8 +319,6 @@ typedef struct hdd_image_create_params_t {
     uint32_t                vhd_blocksize;
     const char             *vhd_parent;         /* Also the backing file of IMG_FMT_QCOW2_DIFF. */
     uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
-    int                     qcow2_version;      /* 0 or 3; 2 for very old readers. */
-    int                     qcow2_preallocate;  /* Allocate all metadata up front. */
     int                     raw_alloc;          /* HDD_IMAGE_ALLOC_*. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
@@ -370,8 +375,6 @@ extern int      hdd_image_create(hdd_image_create_params_t *params);
 extern int      hdd_image_flush(uint8_t id);
 /* Releases sectors the guest no longer uses, where the format can. */
 extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);
-/* The QCOW2 image of a loaded disk, or NULL. */
-extern struct qcow2_t *hdd_image_get_qcow2(uint8_t id);
 /* A short description of an image for tooltips; 0 if there is nothing
    to add to the file name. */
 extern int      hdd_image_describe(const char *path, char *buf, size_t size);
@@ -397,6 +400,10 @@ extern int image_is_hdx(const char *s, int check_signature);
 extern int image_is_vhd(const char *s, int check_signature);
 extern int image_is_nhd(const char *s, int check_signature);
 extern int image_is_qcow2(const char *s, int check_signature);
+extern int image_is_thd(const char *s);
+extern int image_is_slh(const char *s);
+extern int image_is_v98(const char *s, int check_signature);
+extern int image_is_pc98_native(const char *s);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);

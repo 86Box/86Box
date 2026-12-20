@@ -23,6 +23,7 @@ typedef struct t1kvid_t {
     int     array_index;
     uint8_t array[256];
     int     memctrl;
+    uint8_t ext_page;
     uint8_t mode;
     uint8_t col;
     uint8_t status;
@@ -99,4 +100,5 @@ uint8_t tandy_vid_in(uint16_t addr, void* priv);
 void tandy_vid_out(uint16_t addr, uint8_t val, void *priv);
 
 void tandy_vid_close(void* priv);
+void tandy_recalc_address(tandy_t* dev);
 void tandy_recalc_address_sl(tandy_t* dev); //this function is needed by both m_ and vid_tandy1k.c

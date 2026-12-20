@@ -66,6 +66,19 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(isamem_everex_tests
+        isamem_everex_test.c
+        ../../src/mem/nmc93cxx.c
+    )
+    target_include_directories(isamem_everex_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_everex COMMAND isamem_everex_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(ibm_pc700_power_tests
         ibm_pc700_power_test.cpp
         ../../src/device/ibm_pc700_power.c

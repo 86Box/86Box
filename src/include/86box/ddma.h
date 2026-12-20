@@ -37,6 +37,10 @@ extern void ddma_update_io_mapping(ddma_t *dev, uint8_t ch, uint8_t base_l, uint
 /* a PCI device decoding a DDMA slave of its own at base (16 bytes)
    claims it, so the chipset's stand-in slave keeps off that range. */
 extern void ddma_claim_slave(uint16_t base, int claim);
+/* whether the chipset's DDMA master sends the given legacy channel to a
+   slave at base: what a DDMA slave needs to receive its channel's
+   transfers. */
+extern int  ddma_channel_is_mapped(uint8_t ch, uint16_t base);
 
 #ifdef __cplusplus
 }

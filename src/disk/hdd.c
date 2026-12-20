@@ -577,7 +577,8 @@ hdd_preset_default_nec_scsi1(void)
 int
 hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name)
 {
-    return (controller_internal_name != NULL) && !strcmp(controller_internal_name, "pc9801_55_scsi");
+    return (controller_internal_name != NULL) &&
+           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801da_37_scsi"));
 }
 
 int
@@ -612,7 +613,7 @@ hdd_preset_apply(int hdd_id)
     uint32_t     spt;
     uint32_t     zone_sectors;
 
-    if (hd->speed_preset >= hdd_preset_get_num())
+    if (hd->speed_preset >= (uint32_t) hdd_preset_get_num())
         hd->speed_preset = 0;
 
     const hdd_preset_t *preset = &hdd_speed_presets[hd->speed_preset];

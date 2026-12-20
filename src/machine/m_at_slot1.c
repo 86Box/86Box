@@ -34,6 +34,7 @@
 #include <86box/video.h>
 #include <86box/thread.h>
 #include <86box/timer.h>
+#include <86box/nvr.h>
 #include <86box/network.h>
 #include "cpu.h"
 #include <86box/machine.h>
@@ -1150,6 +1151,97 @@ machine_at_ma30d_init(const machine_t *model)
 }
 
 /* i440EX */
+static const device_config_t acerv65ma_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "acerv65ma",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Acer BIOS V3.2 - Release 1.0 A4",
+                .internal_name = "acerv65ma_r01",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/acerv65ma/acer01a4.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS V3.2 - Release 3.0 A0",
+                .internal_name = "acerv65ma",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/acerv65ma/65m3a0s0.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t acerv65ma_device = {
+    .name          = "Acer V65MA",
+    .internal_name = "acerv65ma",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = acerv65ma_config
+};
+
+int
+machine_at_acerv65ma_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+    device_add(&w83781d_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX7));
+    device_add_params(&winbond_flash_w29c020_device, (void *) SST_FORCE_128);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 128);
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
 static const device_config_t in440ex_config[] = {
     // clang-format off
     {
@@ -2366,6 +2458,138 @@ machine_at_p2bls_init(const machine_t *model)
     return ret;
 }
 
+/* Sony VAIO PCV-R / ASUS P2B-AE (P3B-1394 OEM variant). */
+static const device_config_t p2bae_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "p2bae",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony)",
+                .internal_name = "p2bae",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p2bae/3005u.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony) [Patched by ROM.by 4.23]",
+                .internal_name = "p2bae_romby",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p2bae/3005u_romby.bin", "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    {
+        .name           = "enable_hwm",
+        .description    = "AS99127F hardware monitor (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t p2bae_device = {
+    .name          = "Sony VAIO PCV-R6x",
+    .internal_name = "p2bae",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = p2bae_config
+};
+
+int
+machine_at_p2bae_init(const machine_t *model)
+{
+    int         ret;
+    int         romby_bios;
+    uint8_t     enable_hwm;
+    const char *fn;
+    const char *bios_choice;
+    nvr_t      *sony_nvr;
+
+    if (!device_available(model->device))
+        return 0;
+
+    device_context(model->device);
+    bios_choice = device_get_config_bios("bios");
+    romby_bios  = !strcmp(bios_choice, "p2bae_romby");
+    fn          = device_get_bios_file(machine_get_device(machine), bios_choice, 0);
+    ret         = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    enable_hwm  = machine_get_config_int("enable_hwm");
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    /* Sony BIOS $PIR table slot assignments. */
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x05, PCI_CARD_SOUND,       4, 1, 2, 3);
+    /* Device 0x06: onboard IEEE 1394 controller not currently emulated. */
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+
+    /* Sony's BIOS and the optional ROM.by-patched BIOS need distinct CMOS
+       defaults on a brand-new VM. Never overwrite existing CMOS settings. */
+    sony_nvr = device_get_priv(&nvr_at_device);
+    if ((sony_nvr != NULL) && sony_nvr->is_new) {
+        const char *default_nvr = romby_bios
+            ? "roms/machines/p2bae/default_romby.nvr"
+            : "roms/machines/p2bae/default.nvr";
+        (void) nvr_load_default(sony_nvr, default_nvr);
+    }
+
+    /* W83977EF Super I/O, 2-Mbit BIOS flash, and two SDRAM DIMM sockets.
+       The flash vendor and PANSWOUT# power-button wiring are provisional. */
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR | W83977_PANSWOUT_PWRBTN));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+
+    /* AS99127F is documented on the related ASUS P3B-1394. It is optional
+       until the specific Sony OEM hardware-monitor variant is confirmed. */
+    if (enable_hwm) {
+        device_add(&as99127f_device);
+        hwm_values.voltages[4] = hwm_values.voltages[5];
+    }
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
 static const device_config_t p3bf_config[] = {
     // clang-format off
     {
@@ -3192,6 +3416,9 @@ machine_at_se440bx2_init(const machine_t *model)
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
     device_add(&lm78_al440lx_device); /* Probably NOT the correct HWM, but it works! */
 
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
     return ret;
 }
 
@@ -3973,7 +4200,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/W6199VC8.BIN", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq, patched for large drives)",
+                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq) [Patched for large drives]",
                 .internal_name = "ms6199va_200p",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
