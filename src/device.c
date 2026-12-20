@@ -278,6 +278,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "CMD PCI-0648 (Tertiary and Quaternary)", .new = "CMD PCI-0648 (tertiary and quaternary)" },
         { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
         { .old = "NEC PC-9861K", .new = "NEC PC-9861K RS-232C Expansion Board" },
+        { .old = "NEC PC-9801-92 SCSI (WD33C93)", .new = "NEC PC-9801-92 SCSI (WD33C93B)" },
         { 0 }
     };
 
