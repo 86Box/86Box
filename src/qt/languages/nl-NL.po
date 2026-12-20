@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 10:52+0000\n"
+"PO-Revision-Date: 2026-12-20 11:47+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -5898,31 +5898,31 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (vaste IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Toerental van de 1,2MB-disketteaandrijving"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Enkelvoudige snelheid"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Tweevoudige snelheid"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Type station op positie 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Geen station / Overig (720 kB, 8 inch)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB of 1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Type station op positie 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Type station op positie 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Type station op positie 3"
 
 msgid "Zero wait state"
 msgstr "Nul-wachttoestand"
@@ -6347,7 +6347,7 @@ msgid "EISA slot"
 msgstr "EISA-slot"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Type EISA-configuratie-ID"
 
 msgid "Slot 1"
 msgstr "Slot 1"
@@ -6365,22 +6365,22 @@ msgid "Boot ROM"
 msgstr "Opstart-ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Geheugenadres"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Opstarten op afstand (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Time-out voor opstarten op afstand (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 seconden"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 seconden"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Boot-ROM-schijfkopie"
 
 msgid "Duplex (EEPROM)"
 msgstr "Duplex (EEPROM)"
@@ -6662,7 +6662,7 @@ msgid "Hardware Monitor"
 msgstr "Hardwaremonitor"
 
 msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
+msgstr "AS99127F-hardwaremonitor (experimenteel)"
 
 msgid "Generic"
 msgstr "Algemeen"
@@ -6899,19 +6899,19 @@ msgid "Release All"
 msgstr "Geef alles vrij"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Houd \"%1\" ingedrukt"
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Indeling"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Alle ingedrukte toetsen loslaten"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (Classic / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (Extended / Hiragana)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
