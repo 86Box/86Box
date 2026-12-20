@@ -502,7 +502,7 @@ struct Output {
 
     bool mux()
     {
-        const auto suffix = linkedExtension(file, audio->file);
+        const auto suffix = extension(file);
         QStringList args{ "-i", path, "-i", audio->path, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", stem + "." + suffix };
         if (audio->failed || !encoder.start(program, args) || !encoder.finish())
             return false;
@@ -667,11 +667,19 @@ QString begin(const QVector<Group> &groups, bool startup)
             outputs.push_back(std::move(out));
             return outputs.back().get();
         };
-        auto *track = g.track.id.isEmpty() ? nullptr : add(Audio, g.track, !g.keepTrack);
+        // Encode each requested codec once from the original mix. The
+        // standalone audio file keeps its own format, even for MP4 + AAC.
+        QHash<QString, Output *> tracks;
+        if (g.keepTrack)
+            tracks.insert(g.track.codec, add(Audio, g.track));
         for (const auto &t : g.files) {
             auto *out = add(g.media, t);
-            if (track) {
-                out->audio = track;
+            if (!g.track.id.isEmpty()) {
+                auto mix = g.track;
+                mix.codec = embeddedCodec(t, mix);
+                if (!tracks.contains(mix.codec))
+                    tracks.insert(mix.codec, add(Audio, mix, true));
+                out->audio = tracks.value(mix.codec);
                 out->path = out->stem + ".video." + extension(t);
             }
         }

@@ -45,13 +45,30 @@ int main(int argc, char **argv)
     auto v = load(Video).first(), a = load(Audio).first(), m = load(Midi).first();
     CHECK(v.audio == a.id && v.sources.contains("0") && a.sources.contains("mix"));
     CHECK(v.policy == Manual && a.policy == Manual && m.policy == Manual);
-    CHECK(linkedExtension(v, a) == "mkv");
+    CHECK(extension(v) == "mp4" && embeddedCodec(v, a) == "aac" && a.codec == "flac");
+    auto archive = v;
+    archive.container = "mkv";
+    CHECK(extension(archive) == "mkv" && embeddedCodec(archive, a) == "flac");
+    archive.codec = "libvpx-vp9";
+    archive.container = "webm";
+    CHECK(embeddedCodec(archive, a) == "libopus");
+    archive.container = "mp4";
+    archive.trackCodec = "aac";
+    CHECK(extension(archive) == "webm" && embeddedCodec(archive, a) == "libopus");
     CHECK(v.scaling == ScaleBilinear && v.aspect == AspectAuto);
     Target copy = v;
     QTimer::singleShot(0, [] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!dialog)
             qFatal("Missing properties dialog");
+        auto *container = dialog->findChild<QComboBox *>("recordingContainer");
+        auto *encoder = dialog->findChild<QComboBox *>("recordingTrackCodec");
+        if (!container || !encoder || container->currentData() != "mp4" || !encoder->currentText().contains("AAC"))
+            qFatal("Expected MP4 and automatic AAC");
+        container->setCurrentIndex(container->findData("mkv"));
+        if (!encoder->currentText().contains("FLAC"))
+            qFatal("Expected original FLAC in MKV");
+        encoder->setCurrentIndex(encoder->findData("pcm_s16le"));
         for (auto *combo : dialog->findChildren<QComboBox *>()) {
             if (combo->findText("Always on") >= 0)
                 combo->setCurrentIndex(Delayed);
@@ -72,6 +89,7 @@ int main(int argc, char **argv)
     save(Video, { copy });
     CHECK(load(Video).first().scaling == ScaleLanczos);
     CHECK(load(Video).first().aspect == AspectFourThree);
+    CHECK(load(Video).first().container == "mkv" && load(Video).first().trackCodec == "pcm_s16le");
     auto extra = a;
     extra.id = "wav";
     extra.codec = "pcm_s16le";
@@ -86,7 +104,12 @@ int main(int argc, char **argv)
     a.policy = Automatic;
     v.policy = Automatic;
     v.codec = "mpeg4";
+    v.container = "mp4";
+    archive = v;
+    archive.container = "mkv";
+    archive.name = archive.id = "Archive";
     auto second = v;
+    second.container = "mkv";
     second.id = "copy";
     second.name = "Second";
     second.codec = "ffv1";
@@ -97,13 +120,13 @@ int main(int argc, char **argv)
     second.policy = Manual;
     const bool av = !qt_video_input_ffmpeg_executable({}).isEmpty();
     save(Audio, av ? Targets{ a, extra, disabled } : Targets{ disabled });
-    save(Video, av ? Targets{ v, second } : Targets{});
+    save(Video, av ? Targets{ v, archive, second } : Targets{});
     Target background = m;
     background.id = "background";
     background.name = "Continuous";
     background.policy = Automatic;
     save(Midi, { m, background });
-    CHECK(load(Video).size() == (av ? 2 : 0));
+    CHECK(load(Video).size() == (av ? 3 : 0));
     CHECK(load(Audio).last().policy == Off);
     QMenu menu;
     const auto actions = install(&menu, &menu);
@@ -176,6 +199,7 @@ int main(int argc, char **argv)
     QDirIterator it(root.path(), QDir::Files, QDirIterator::Subdirectories);
     int files = 0;
     bool continuous = false, first = false, secondTake = false;
+    bool mp4 = false, mkv = false, flac = false;
     while (it.hasNext()) {
         QFile f(it.next());
         qInfo().noquote() << f.fileName() << f.size();
@@ -194,6 +218,18 @@ int main(int argc, char **argv)
                 CHECK(events == "8148c0098374ff2f00");
                 secondTake = true;
             }
+        } else if (f.fileName().endsWith(".mp4") || f.fileName().endsWith("-Archive.mkv")) {
+            const bool isMp4 = f.fileName().endsWith(".mp4");
+            QProcess probe;
+            probe.start(qt_video_input_ffmpeg_executable({}),
+                        QStringList{ "-hide_banner", "-i", f.fileName(), "-map", "0:a:0", "-c", "copy", "-f", "null", "-" });
+            CHECK(probe.waitForFinished() && probe.exitCode() == 0);
+            CHECK(probe.readAllStandardError().contains(isMp4 ? "Audio: aac" : "Audio: flac"));
+            mp4 |= isMp4;
+            mkv |= !isMp4;
+        } else if (f.fileName().endsWith(".flac")) {
+            CHECK(f.read(4) == "fLaC");
+            flac = true;
         } else if (f.fileName().endsWith("-Second.mkv")) {
             // The lossless integer-scaled take switches from 320 to 161
             // pixels wide. Check the last frame for exact 2x centered edges.
@@ -212,6 +248,7 @@ int main(int argc, char **argv)
         }
         ++files;
     }
-    CHECK(continuous && first && secondTake && files == (av ? 7 : 3));
+    CHECK(!av || (mp4 && mkv && flac));
+    CHECK(continuous && first && secondTake && files == (av ? 8 : 3));
     return 0;
 }

@@ -17,6 +17,7 @@ extern "C" {
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QLabel>
 
 namespace Recording {
@@ -57,6 +58,38 @@ const Format &format(const Target &file)
         if (file.codec == f.encoder)
             return f;
     return formats[0];
+}
+
+// The first entry is the default for new recordings and older VM files.
+// Only these known suffixes may reach a recording path.
+QStringList containers(const Target &video)
+{
+    const QString native = format(video).suffix;
+    QStringList result{ native };
+    if (native != "mkv")
+        result << "mkv";
+    if (video.codec == "libsvtav1")
+        result << "mp4" << "webm";
+    if (video.codec == "mpeg4")
+        result << "mp4";
+    if (video.codec == "ffv1")
+        result << "avi";
+    return result;
+}
+
+QStringList trackCodecs(const QString &container)
+{
+    if (container == "mp4")
+        return { "aac", "alac", "libmp3lame" };
+    if (container == "webm")
+        return { "libopus", "libvorbis" };
+    if (container == "avi")
+        return { "pcm_s16le", "libmp3lame" };
+    QStringList result;
+    for (const auto &f : formats)
+        if (f.media == Audio)
+            result << f.encoder;
+    return result;
 }
 
 QString policyName(int policy)
@@ -100,6 +133,14 @@ Targets load(int media)
         if (t.id.isEmpty() || t.codec != format(t).encoder || format(t).media != media)
             continue;
         t.audio = o["audio"].toString();
+        if (media == Video) {
+            const QString container = o["container"].toString();
+            if (containers(t).contains(container))
+                t.container = container;
+            const QString codec = o["trackCodec"].toString();
+            if (trackCodecs(extension(t)).contains(codec))
+                t.trackCodec = codec;
+        }
         t.sources = o["sources"].toVariant().toStringList();
         t.position = QPointF(o["x"].toInt(), o["y"].toInt());
         t.policy = qBound(0, o["policy"].toInt(), int(Automatic));
@@ -125,15 +166,22 @@ Targets load(int media)
 void save(int media, const Targets &files)
 {
     QJsonArray list;
-    for (const auto &t : files)
-        list.append(QJsonObject{
+    for (const auto &t : files) {
+        QJsonObject entry{
             { "id", t.id }, { "name", t.name }, { "codec", t.codec }, { "audio", t.audio },
             { "sources", QJsonArray::fromStringList(t.sources) }, { "policy", t.policy },
             { "x", int(t.position.x()) }, { "y", int(t.position.y()) }, { "seconds", t.seconds },
             { "fps", t.fps }, { "height", t.height }, { "quality", t.quality },
             { "scaling", int(t.scaling) }, { "aspect", int(t.aspect) },
             { "bitrate", t.bitrate }, { "speed", t.speed }
-        });
+        };
+        if (media == Video) {
+            entry["container"] = extension(t);
+            if (!t.trackCodec.isEmpty())
+                entry["trackCodec"] = t.trackCodec;
+        }
+        list.append(entry);
+    }
     input_route_set_graph(ROUTE_FILE_VIDEO + media, QJsonDocument(list).toJson(QJsonDocument::Compact).toBase64().constData());
     refresh();
 }
@@ -148,17 +196,20 @@ QString summary(const Target &t)
 
 QString extension(const Target &file)
 {
+    if (!file.container.isEmpty() && format(file).media == Video && containers(file).contains(file.container))
+        return file.container;
     return format(file).suffix;
 }
 
-QString linkedExtension(const Target &video, const Target &audio)
+QString embeddedCodec(const Target &video, const Target &audio)
 {
     const auto suffix = extension(video);
-    const auto &codec = audio.codec;
-    if ((suffix == "mp4" && (codec == "aac" || codec == "alac" || codec == "libmp3lame")) ||
-        (suffix == "webm" && (codec == "libopus" || codec == "libvorbis")))
-        return suffix;
-    return "mkv";
+    const auto permitted = trackCodecs(suffix);
+    if (permitted.contains(video.trackCodec))
+        return video.trackCodec;
+    if (suffix != "mp4" && permitted.contains(audio.codec))
+        return audio.codec;
+    return permitted.first();
 }
 
 QStringList options(const Target &t)
@@ -209,7 +260,8 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
     auto *codec = new QComboBox(&dialog);
     for (const auto &f : formats)
         if (f.media == media)
-            codec->addItem(QStringLiteral("%1 (.%2)").arg(f.label, f.suffix), f.encoder);
+            codec->addItem(media == Video ? QString::fromLatin1(f.label) :
+                           QStringLiteral("%1 (.%2)").arg(f.label, f.suffix), f.encoder);
     codec->setCurrentIndex(codec->findData(t.codec));
     codec->setVisible(media != Midi);
     if (media != Midi)
@@ -230,8 +282,24 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
     auto *scaling = new QComboBox(&dialog);
     auto *aspect = new QComboBox(&dialog);
     auto *track = new QComboBox(&dialog);
-    auto *container = new QLabel(&dialog);
+    auto *container = new QComboBox(&dialog);
+    auto *trackCodec = new QComboBox(&dialog);
     if (media == Video) {
+        container->setObjectName("recordingContainer");
+        trackCodec->setObjectName("recordingTrackCodec");
+        auto updateContainers = [=] {
+            QSignalBlocker blocker(container);
+            Target draft;
+            draft.codec = codec->currentData().toString();
+            const auto previous = container->count() ? container->currentData().toString() : extension(t);
+            container->clear();
+            for (const auto &suffix : containers(draft))
+                container->addItem(suffix.toUpper(), suffix);
+            container->setCurrentIndex(qMax(0, container->findData(previous)));
+        };
+        updateContainers();
+        QObject::connect(codec, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, updateContainers);
+        form->addRow(QCoreApplication::translate("SettingsInputRouting", "File type:"), container);
         fps->setRange(1, 120);
         fps->setValue(t.fps);
         fps->setSuffix(" fps");
@@ -260,8 +328,30 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Scaling:"), scaling);
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Frame rate:"), fps);
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Audio track:"), track);
-        form->addRow(QCoreApplication::translate("SettingsInputRouting", "File type:"), container);
-        track->setToolTip(QCoreApplication::translate("SettingsInputRouting", "Uses the selected mix and codec. The video controls when its audio track is recorded."));
+        form->addRow(QCoreApplication::translate("SettingsInputRouting", "Audio codec:"), trackCodec);
+        auto updateTrack = [=] {
+            const int index = track->currentIndex() - 1;
+            trackCodec->setEnabled(index >= 0);
+            if (index < 0)
+                return;
+            Target draft;
+            draft.codec = codec->currentData().toString();
+            draft.container = container->currentData().toString();
+            const auto previous = trackCodec->count() ? trackCodec->currentData().toString() : t.trackCodec;
+            Target mix = audio.at(index);
+            mix.codec = embeddedCodec(draft, mix);
+            trackCodec->clear();
+            trackCodec->addItem(QCoreApplication::translate("SettingsInputRouting", "Automatic") +
+                                QStringLiteral(" (%1)").arg(format(mix).label), QString());
+            const auto permitted = trackCodecs(draft.container);
+            for (const auto &f : formats)
+                if (f.media == Audio && permitted.contains(f.encoder))
+                    trackCodec->addItem(f.label, f.encoder);
+            trackCodec->setCurrentIndex(qMax(0, trackCodec->findData(previous)));
+        };
+        for (auto *combo : { codec, container, track })
+            QObject::connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, updateTrack);
+        updateTrack();
     } else {
         fps->hide();
         size->hide();
@@ -269,6 +359,7 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         aspect->hide();
         track->hide();
         container->hide();
+        trackCodec->hide();
     }
     form->addRow(QCoreApplication::translate("SettingsInputRouting", "Bit rate:"), rate);
     form->addRow(qualityLabel, quality);
@@ -280,10 +371,6 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         Target draft;
         draft.codec = codec->currentData().toString();
         const auto mode = format(draft).setting;
-        if (media == Video) {
-            const int index = track->currentIndex() - 1;
-            container->setText((index < 0 ? extension(draft) : linkedExtension(draft, audio.at(index))).toUpper());
-        }
         for (QWidget *w : QList<QWidget *>{ rate, quality, speed }) {
             bool visible = w == rate ? mode == Rate : mode == Crf || (w == quality && mode == Quantizer);
             form->labelForField(w)->setVisible(visible);
@@ -294,7 +381,7 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         quality->setToolTip(QCoreApplication::translate("SettingsInputRouting", "Lower values give higher quality."));
         quality->setRange(mode == Quantizer ? 2 : 1, mode == Quantizer ? 31 : 51);
     };
-    for (auto *combo : { policy, unit, codec, track })
+    for (auto *combo : { policy, unit, codec })
         QObject::connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, update);
     update();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -318,6 +405,8 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         t.scaling = static_cast<Scaling>(scaling->currentData().toInt());
         t.aspect = static_cast<Aspect>(aspect->currentData().toInt());
         t.audio = track->currentData().toString();
+        t.container = container->currentData().toString();
+        t.trackCodec = t.audio.isEmpty() ? QString() : trackCodec->currentData().toString();
     }
     return true;
 }

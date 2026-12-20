@@ -20,6 +20,7 @@ constexpr int MaxFiles = 8;
 
 struct Target {
     QString id, name, codec, audio;
+    QString container, trackCodec;
     QStringList sources;
     QPointF position;
     int policy = Manual;
@@ -40,7 +41,7 @@ void save(int media, const Targets &files);
 QString summary(const Target &file);
 bool edit(QWidget *parent, int media, Target &file, const Targets &audio);
 QString extension(const Target &file);
-QString linkedExtension(const Target &video, const Target &audio);
+QString embeddedCodec(const Target &video, const Target &audio);
 QStringList options(const Target &file);
 
 QList<QAction *> install(QWidget *owner, QMenu *tools);
