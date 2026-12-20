@@ -19,6 +19,7 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include <86box/plat.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
+#include <86box/hdd.h>
 
 enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = 88, CD_COUNT = 8 };
 typedef struct {
@@ -219,12 +220,79 @@ void storage_physics_mount_speaker(void *source)
     if (trace && speaker_source) always_log("Storage PC speaker mounted on case\n");
 }
 
+/* A board reset drops controller and image handles, not spindle power.
+ * Keep only the mechanical object between sound_close and hdd_audio_reset.
+ * The identity was captured at attachment, before Settings could edit it. */
+static void advance(drive_slot *slot, unsigned end);
+static struct powered_hdd {
+    char *path;
+    unsigned bus, preset, profile, rpm, enclosure;
+    drive_slot saved;
+} powered[HDD_COUNT];
+
+void storage_physics_preserve_hdds(void)
+{
+    if (!timeline) return;
+    synchronize();
+    stop_worker();
+    for (unsigned i=0;i<HDD_COUNT;i++) {
+        drive_slot *slot=&slots[FDD_COUNT+i];
+        if (!powered[i].path || !slot->drive || !slot->running) continue;
+        advance(slot,(unsigned)render_frame);
+        powered[i].saved=*slot;
+        slot->drive=NULL;
+    }
+}
+
+void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsigned preset,
+                              unsigned profile, unsigned rpm)
+{
+    if (!timeline || id>=HDD_COUNT) return;
+    synchronize();
+    struct powered_hdd *p=&powered[id];
+    drive_slot *slot=&slots[FDD_COUNT+id];
+    if (p->saved.drive && !slot->drive && p->bus==bus && p->preset==preset &&
+        p->profile==profile && p->rpm==rpm && p->enclosure==storage_case && !strcmp(p->path,path)) {
+        *slot=p->saved;
+        p->saved.drive=NULL;
+        slot->rendered=slot->idle=0;
+        ps_access(slot->drive,slot->position,PS_IDLE,1);
+        if (trace) {
+            ps_state state;
+            ps_get_state(slot->drive,&state);
+            always_log("Storage HDD %u resumed at %.3f rpm after reset\n",id,state.rpm);
+        }
+        return;
+    }
+    ps_destroy(p->saved.drive);
+    free(p->path);
+    *p=(struct powered_hdd){.path=strdup(path),.bus=bus,.preset=preset,.profile=profile,
+                            .rpm=rpm,.enclosure=storage_case};
+    storage_physics_hdd(id,bus==HDD_BUS_MFM,rpm,0,0);
+}
+
+void storage_physics_release_hdds(void)
+{
+    for (unsigned i=0;i<HDD_COUNT;i++) {
+        if (!powered[i].saved.drive) continue;
+        ps_destroy(powered[i].saved.drive);
+        free(powered[i].path);
+        powered[i]=(struct powered_hdd){0};
+    }
+}
+
 void storage_physics_close(void)
 {
     stop_worker();
     ps_fans_destroy(fans);
     fans=NULL;
-    for(unsigned i=0;i<HDD_COUNT;i++)storage_physics_unmount(i);
+    for(unsigned i=0;i<HDD_COUNT;i++) {
+        storage_physics_unmount(i);
+        if (!powered[i].saved.drive) {
+            free(powered[i].path);
+            powered[i].path=NULL;
+        }
+    }
     ps_surface_destroy(desk);
     desk=NULL;
     speaker_source=NULL;

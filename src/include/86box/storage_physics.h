@@ -15,6 +15,10 @@ void storage_physics_select(unsigned id, int hard_disk, const char *name);
 void storage_physics_scsi_select(unsigned id, const char *preset);
 void storage_physics_scsi_motor(unsigned id, int start);
 unsigned storage_physics_scsi_sense(unsigned id);
+void storage_physics_preserve_hdds(void);
+void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsigned preset,
+                              unsigned profile, unsigned rpm);
+void storage_physics_release_hdds(void);
 void storage_physics_close(void);
 void storage_physics_mix(int32_t *buffer, uint16_t frames, void *priv);
 void storage_physics_pulse(unsigned id, int direction);

@@ -93,6 +93,9 @@
 #include <86box/fdc_ext.h>
 #include <86box/hdd.h>
 #include <86box/hdd_audio.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
 #include <86box/scsi.h>
@@ -1977,7 +1980,10 @@ pc_reset_hard_close(void)
     nvr_close();
 
     mouse_close();
-    
+
+#ifdef PHYSICAL_STORAGE
+    storage_physics_preserve_hdds();
+#endif
     sound_close();
 
     device_close_all();

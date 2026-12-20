@@ -471,10 +471,12 @@ hdd_audio_reset(void)
             storage_physics_select(i, 1, name);
             if (hdd[i].bus_type == HDD_BUS_SCSI)
                 storage_physics_scsi_select(i, hdd_preset_get_internal_name(hdd[i].speed_preset));
-            storage_physics_hdd(i, hdd[i].bus_type == HDD_BUS_MFM, hdd[i].rpm, 0, 0);
+            storage_physics_bind_hdd(i, hdd[i].fn, hdd[i].bus_type, hdd[i].speed_preset,
+                                     hdd[i].audio_profile, hdd[i].rpm);
             storage_physics_travel(i, hdd[i].phy_cyl, hdd[i].cyl_switch_usec, hdd[i].full_stroke_usec);
         }
     }
+    storage_physics_release_hdds();
     return;
 #endif
     hdd_audio_log("HDD Audio: Reset\n");
