@@ -6493,9 +6493,6 @@ msgstr "0% (preto)"
 msgid "Hardware Monitor"
 msgstr "Monitor de Hardware"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr "Monitor de hardware AS99127F (experimental)"
-
 msgid "Generic"
 msgstr "Genérico"
 

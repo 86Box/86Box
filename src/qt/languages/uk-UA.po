@@ -6670,9 +6670,6 @@ msgstr "0% (чорний)"
 msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr "Апаратний монітор AS99127F (експериментальний)"
-
 msgid "Generic"
 msgstr "Звичайний"
 

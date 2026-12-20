@@ -6511,9 +6511,6 @@ msgstr "0% (黑)"
 msgid "Hardware Monitor"
 msgstr "硬體監測"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr "通用"
 
