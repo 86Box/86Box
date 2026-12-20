@@ -737,6 +737,10 @@ modem_sound_pair_begin(modem_sound_t *sound, int std)
         return;
     sound->pair_gen = v90m_pair_start(hs_pair_modes[std], law, hs_pair_v8bis(std));
     sound->hs_pair  = sound->pair_gen != 0;
+    if (sound->hs_pair)
+        pclog("Modem sound: %s handshake from the softmodem\n", hs_pair_modes[std]);
+    else
+        pclog("Modem sound: synthetic handshake, the softmodem thread did not start\n");
 }
 #endif
 
@@ -760,6 +764,8 @@ modem_sound_start_handshake(modem_sound_t *sound, int arg)
             sound->hs_state[i].rng = 0x9e3779b9u * (uint32_t) (i + 1) + 12345u;
 #ifdef USE_SOFTMODEM
         modem_sound_pair_begin(sound, std);
+#else
+        pclog("Modem sound: synthetic handshake, built without SOFTMODEM\n");
 #endif
     }
 }
@@ -1116,6 +1122,7 @@ modem_sound_pair_sample(modem_sound_t *sound, int mode, uint32_t ms)
     if (sound->pair_gen) {
         if (!v90m_pair_status(sound->pair_gen, &cd, &fin, NULL)) {
             /* Another modem took over the pair; the imitation plays the rest. */
+            pclog("Modem sound: synthetic handshake from %u ms, another modem took over the softmodem\n", ms);
             sound->pair_gen = 0;
             sound->hs_pair  = 0;
             return 0.0;
