@@ -142,8 +142,10 @@ vid_out(uint16_t addr, uint8_t val, void *priv)
                 pcjr->array[pcjr->array_index & 0x1f] = val;
                 if ((pcjr->array_index & 0x1f) == 0x02)
                     update_cga16_color(pcjr->array[0], val & 0xf);
-                else if (!(pcjr->array_index & 0x1f))
+                else if (!(pcjr->array_index & 0x1f)) {
                     update_cga16_color(val, pcjr->array[2] & 0xf);
+                    pcjr_recalc_timings(pcjr);
+                }
             }
             pcjr->array_ff = !pcjr->array_ff;
             break;
