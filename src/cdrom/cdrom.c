@@ -4156,6 +4156,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
             cdrom_insert(dev->id);
     }
 
+#ifndef IS_TEST
+    /* Not mounted through media.c, so it would go on with the set of the disc before. */
+    media_reset_series(MEDIA_CDROM, dev->id);
+#endif
     cdrom_media_changed(dev->id);
 
     return ret;

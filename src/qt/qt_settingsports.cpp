@@ -37,6 +37,7 @@ extern "C" {
 
 #include "qt_deviceconfig.hpp"
 #include "qt_models_common.hpp"
+#include "qt_preferences.hpp"
 
 #include "qt_defs.hpp"
 
@@ -96,6 +97,7 @@ SettingsPorts::SettingsPorts(QWidget *parent)
     , ui(new Ui::SettingsPorts)
 {
     ui->setupUi(this);
+    ui->labelSerialBoard->setText(ui->labelSerialBoard->text() + Preferences::labelColon());
 
     for (int i = 0; i < PARALLEL_MAX; i++) {
         scLpt[i]                  = new SettingsCompleter(findChild<QComboBox *>(QString("comboBoxLpt%1").arg(i + 1)), nullptr);

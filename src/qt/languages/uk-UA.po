@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 23:03+0000\n"
+"PO-Revision-Date: 2026-12-19 19:21+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -465,6 +465,18 @@ msgstr "&Образ…"
 msgid "E&xport to 86F…"
 msgstr "&Експорт в 86F…"
 
+msgid "Nex&t disk"
+msgstr "Наступ&ний диск"
+
+msgid "Nex&t disc"
+msgstr "Наступ&ний оптичний диск"
+
+msgid "Pre&vious disk"
+msgstr "Попе&редній диск"
+
+msgid "Pre&vious disc"
+msgstr "Попе&редній оптичний диск"
+
 msgid "&Mute"
 msgstr "&Відключити звук"
 
@@ -830,11 +842,17 @@ msgstr "Програма"
 msgid "Stereo"
 msgstr "Стерео"
 
+msgid "Stereo Sound Module"
+msgstr "Модуль стереозвуку"
+
 msgid "&Add"
 msgstr "&Додати"
 
 msgid "Audio file"
 msgstr "Аудіофайл"
+
+msgid "Audio and video files"
+msgstr "Аудіо- та відеофайли"
 
 msgid "Network stream"
 msgstr "Мережевий потік"
@@ -1049,7 +1067,7 @@ msgid "Image Format:"
 msgstr "Тип образу:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Виділення місця:"
 
 msgid "Cluster size:"
 msgstr "Розмір кластеру:"
@@ -1396,15 +1414,15 @@ msgstr "Не вдалося використати %1 як образ картк
 msgid "PCMCIA"
 msgstr "PCMCIA"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "Контролер PC Card (Cirrus Logic CL-PD6722, ISA, порти 3E0h-3E1h)"
+msgid "PC Card bridge:"
+msgstr "Міст PC Card:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 "Контролер PC Card (PCMCIA), сумісний з Intel 82365SL і оснащений двома "
 "слотами; зустрічаються в ноутбуках, а також на адаптерах PC Card.\n"
 "Він розпізнається службами роботи з картами та слотами в DOS, а також у "
-"Windows 95/98 і Linux (драйвер i82365)."
+"Windows 95/98 і Linux."
 
 msgid "Network:"
 msgstr "Мережа:"
@@ -1414,6 +1432,24 @@ msgstr "Слот %1"
 
 msgid "Socket %1: %2"
 msgstr "Слот %1: %2"
+
+msgid "PC Cards"
+msgstr "PC-картки"
+
+msgid "PC Card &%1 (%2) %3"
+msgstr "PC-картка &%1 (%2) %3"
+
+msgid "PC Card %1 (%2) %3"
+msgstr "PC-картка %1 (%2) %3"
+
+msgid "Interrupt wiring"
+msgstr "Проводка ланцюга переривання"
+
+msgid "ISA IRQs (laptop)"
+msgstr "IRQ ISA (ноутбучні)"
+
+msgid "PCI INTA# (add-in card)"
+msgstr "PCI INTA# (плата розширення)"
 
 msgid "Other devices"
 msgstr "Інші пристрої"
@@ -1838,6 +1874,11 @@ msgstr ""
 "Не вдалося створити образ DVD-RAM:\n"
 "%1"
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+"Не вдалося створити образ картриджу PD:\n"
+"%1"
+
 msgid "%1 Device Configuration"
 msgstr "Конфігурація пристрою %1"
 
@@ -1913,9 +1954,6 @@ msgstr "Перемикачі типу дисководу 1"
 msgid "BIOS ROM address switches"
 msgstr "Перемикачі адреси ПЗП BIOS"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "ПЗП на платі (8 КБ, потрібні дві мікросхеми)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (тактовий сигнал миші для PC-98)"
 
@@ -1960,9 +1998,6 @@ msgstr "Портова база"
 
 msgid "Interrupt level"
 msgstr "Рівень переривань"
-
-msgid "Sound BIOS address"
-msgstr "Адреса звукового BIOS"
 
 msgid "20 MB (8-head)"
 msgstr "20 МБ (8 головок)"
@@ -2531,6 +2566,17 @@ msgstr "Образ QCOW2 (.qcow2)"
 msgid "Differencing QCOW2 image (.qcow2)"
 msgstr "Диференційований образ QCOW2 (.qcow2)"
 
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+"Безпечний запис (QCOW2): впорядковує кожну операцію запису на хостовому "
+"диску, але повільніше"
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+"Забезпечує цілісність образу в разі збою або втрати живлення на основній "
+"системі, а також гарантує завершення операцій скидання кешу гостя лише після "
+"того, як дані будуть записані на диск основної системи."
+
 msgid "Large blocks (2 MB)"
 msgstr "Великі блоки (2 МБ)"
 
@@ -2684,6 +2730,22 @@ msgstr "Інструмент для планшета"
 msgid "Joystick configuration"
 msgstr "Конфігурація джойстика"
 
+msgid "GamePad model"
+msgstr "Модель GamePad"
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+"Слоти 3 і 4 підключені послідовно за слотами 1 і 2. GamePad-I не може бути "
+"хостом такого контролера."
+
+msgid "GamePad configuration"
+msgstr "Налаштування GamePad"
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+"GamePad-I у слоті %1 не може хостувати підключений до нього контролер. "
+"Контролер у слоті %2 буде недоступний."
+
 msgid "Device"
 msgstr "Пристрій"
 
@@ -2705,8 +2767,14 @@ msgstr "&Пристрої на шинах розширення…"
 msgid "Download file"
 msgstr "Скачати файл"
 
+msgid "Main window monitor"
+msgstr "Монітор головного вікна"
+
 msgid "Show non-&primary monitors"
 msgstr "Показати неосновні монітори"
+
+msgid "Non-primary monitors"
+msgstr "Неосновні монітори"
 
 msgid "Open screenshots &folder…"
 msgstr "Відкрийте папку скріншотів…"
@@ -2811,8 +2879,8 @@ msgstr "Переміщена"
 msgid "I Copied It"
 msgstr "Скопійована"
 
-msgid "86Box Monitor #%1"
-msgstr "Монітор 86Box %1"
+msgid "Monitor #%1"
+msgstr "Монітор %1"
 
 msgid "MiB"
 msgstr "МіБ"
@@ -2942,6 +3010,9 @@ msgstr "Динамік USB"
 
 msgid "MIDI Input Device"
 msgstr "Пристрій введення MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr "Емулювати затримку MIDI-кабелю"
 
 msgid "BIOS file"
 msgstr "Файл BIOS"
@@ -3437,6 +3508,108 @@ msgstr "Розмір пам'яті EMS 1"
 
 msgid "EMS 2 Memory Size"
 msgstr "Розмір пам'яті EMS 2"
+
+msgid "Range 1 start address (KB)"
+msgstr "Початкова адреса діапазону 1 (в КБ)"
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr "Розмір діапазону 1 (в КБ, 0 = немає)"
+
+msgid "Range 2 start address (KB)"
+msgstr "Початкова адреса діапазону 2 (в КБ)"
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr "Розмір діапазону 2 (в КБ, 0 = немає)"
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr "Швидкий режим EMS (16 біт)"
+
+msgid "Off (8-bit)"
+msgstr "Вимкнено (8 біт)"
+
+msgid "On (16-bit)"
+msgstr "Увімкнено (16 біт)"
+
+msgid "Dual Page Mode"
+msgstr "Двосторінковий режим"
+
+msgid "Conventional Memory Starting Address"
+msgstr "Початкова адреса основної області пам'яті"
+
+msgid "Memory used for Base 640K"
+msgstr "Пам'ять, що використовується для базових 640 КБ"
+
+msgid "Up to 256K"
+msgstr "До 256 КБ"
+
+msgid "Up to 512K"
+msgstr "До 512 КБ"
+
+msgid "Up to 768K"
+msgstr "До 768 КБ"
+
+msgid "Conventional Memory"
+msgstr "Основна область пам'яті"
+
+msgid "260H (default)"
+msgstr "260H (звичайна)"
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ, 0 = не заповнювати)"
+
+msgid "Extended memory start (KB)"
+msgstr "Початок розширеної пам'яті (в КБ)"
+
+msgid "Extended memory size (KB)"
+msgstr "Розмір розширеної пам'яті (в КБ)"
+
+msgid "EMS transfer width"
+msgstr "Ширина передачі EMS"
+
+msgid "Board control address"
+msgstr "Адреса контролюванням плати"
+
+msgid "I/O address (switches)"
+msgstr "Адреса введення-виведення (перемикачі)"
+
+msgid "I/O address (new EEPROM)"
+msgstr "Адреса введення-виведення (новий EEPROM)"
+
+msgid "268H (factory)"
+msgstr "268H (заводська)"
+
+msgid "Bus (PC selection plug)"
+msgstr "Шина (штекер вибору ПК)"
+
+msgid "8-bit (plug fitted)"
+msgstr "8 біт (з підключеним штекером)"
+
+msgid "16-bit (no plug)"
+msgstr "16 біт (без штекера)"
+
+msgid "Conventional fill (new EEPROM)"
+msgstr "Заповнення основної пам'яті (новий EEPROM)"
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr "Початок розширеної пам'яті в КБ (новий EEPROM, 0 = немає)"
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr "Розмір розширеної пам'яті в КБ (новий EEPROM)"
+
+msgid "ASIC revision"
+msgstr "Ревізія ASIC"
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr "Ревізія 1 (розширена гранулярність 512 КБ)"
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr "Ревізія 2 (розширена гранулярність 128 КБ)"
+
+msgid "6MB Piggyback Option"
+msgstr "Опція розширення «Piggyback» на 6 МБ"
+
+msgid "Board number (jumper E9-E12)"
+msgstr "Номер плати (перемичка E9–E12)"
 
 msgid "Enable EMS"
 msgstr "Увімкнути EMS"
@@ -4230,6 +4403,9 @@ msgstr "Налаштування композитного відео CGA"
 msgid "Monitor EDID"
 msgstr "EDID монітора"
 
+msgid "VGA Interrupt"
+msgstr "Переривання VGA"
+
 msgid "Export…"
 msgstr "Експорт…"
 
@@ -4392,6 +4568,15 @@ msgstr "Формат Legal (горизонтальний)"
 msgid "B4 (sideways)"
 msgstr "Формат B4 (горизонтальний)"
 
+msgid "A4 (sideways)"
+msgstr "Формат A4 (горизонтальний)"
+
+msgid "Continuous, 10 x 11 inches"
+msgstr "Безперервний формат, 10 x 11 дюймів"
+
+msgid "Continuous, 15 x 11 inches"
+msgstr "Безперервний формат, 15 x 11 дюймів"
+
 msgid "Quality"
 msgstr "Якість"
 
@@ -4403,6 +4588,15 @@ msgstr "Висока"
 
 msgid "Auto LF"
 msgstr "Автоматичне перенесення"
+
+msgid "Mincho font"
+msgstr "Шрифт Mincho"
+
+msgid "Gothic font"
+msgstr "Шрифт Gothic"
+
+msgid "ESC/P (Japanese)"
+msgstr "ESC/P (японський)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Клон Tandy PSSJ"
@@ -4712,7 +4906,7 @@ msgid "Instructions per step"
 msgstr "Інструкції за крок"
 
 msgid "Physical"
-msgstr ""
+msgstr "Фізичні"
 
 msgid "Address, register or seg:off"
 msgstr "Адреса, регістр або seg:off"
@@ -4947,6 +5141,25 @@ msgstr ""
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
 msgstr ""
+"Числа є шістнадцятковими, а кількість кроків - десятковою. Адреси приймають "
+"регістри й seg:off.\n"
+". позначає вибір у Hex-форматі; він використовується для пропущених адрес "
+"пам'яті.\n"
+"help | clear | refresh | regs\n"
+"run | pause | step [кількість]\n"
+"space physical|linear | goto address | db [адреса [довжина]] (макс. 1000 Hex-"
+"байтів)\n"
+"write address byte [байт ...] | dump (відкриває експорт вибору)\n"
+"dbio [address [адреса [довжина]] | writeio address byte [байт ...] (побічні "
+"ефекти пристроїв; потребує призупинення)\n"
+"u address (лінійна дизасембляція) | follow on|off\n"
+"bp address | bc address|all | bl (лінійні точки зупину)\n"
+"r [регістр [значення]] (read/set; значення в Hex); help registers перечислює "
+"імена\n"
+"peek port [b|w|d] | poke port value [b|w|d]\n"
+"Запис до регістрів/пам’яті, а також операції введення-виведення, потребують "
+"паузи. Операції введення-виведення викликають обробники пристроїв, що може "
+"призводити до побічних ефектів під час зчитування."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
 msgstr ""
@@ -4981,10 +5194,10 @@ msgid "Breakpoint %1 at %2."
 msgstr "Точка зупину %1 у %2."
 
 msgid "set"
-msgstr ""
+msgstr "набір"
 
 msgid "cleared"
-msgstr ""
+msgstr "очищено"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
@@ -5271,6 +5484,12 @@ msgstr "Не вдалося прочитати теку або архів."
 msgid "Archives"
 msgstr "Архіви"
 
+msgid "Playlists"
+msgstr "Плейлісти"
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr "Не вдалося прочитати плейліст, або в ньому немає образів."
+
 msgid "New USB flash drive"
 msgstr "Новий флеш-накопичувач USB"
 
@@ -5454,6 +5673,12 @@ msgstr "Керування живленням"
 msgid "USB controller"
 msgstr "USB-контролер"
 
+msgid "HID version"
+msgstr "Версія HID"
+
+msgid "Keyboard type"
+msgstr "Вид клавіатури"
+
 msgid "AGP card"
 msgstr "AGP-карта"
 
@@ -5628,6 +5853,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr "Plug and Play"
 
+msgid "ISA Plug and Play"
+msgstr "Plug and Play по ISA"
+
+msgid "Default/legacy address"
+msgstr "Стандартна (застаріла) адреса"
+
+msgid "Default/legacy IRQ"
+msgstr "Стандартний (застарілий) IRQ"
+
+msgid "IRQ (jumper)"
+msgstr "IRQ (перемичка)"
+
+msgid "Address (jumper)"
+msgstr "Адреса (перемичка)"
+
+msgid "DMA (jumper)"
+msgstr "DMA (перемичка)"
+
 msgid "Chipset register address (JP3)"
 msgstr "Адреса регістру чипсета (JP3)"
 
@@ -5654,6 +5897,36 @@ msgstr "DMA вторинного контролера"
 
 msgid "Floppy controller enabled (jumper)"
 msgstr "Перемичка вмикання контролера гнучких дисків"
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr "DMA 2 (фіксований IRQ 6)"
+
+msgid "1.2MB Spindle Speed"
+msgstr "Швидкість шпинделя 1,2 МБ"
+
+msgid "Single Speed"
+msgstr "Одинарна швидкість"
+
+msgid "Dual Speed"
+msgstr "Подвійна швидкість"
+
+msgid "Drive Position 0 Type"
+msgstr "Тип диску на позиції 0"
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr "Без диску / інший (720 КБ, 8 дюймів)"
+
+msgid "360KB or 1.2MB"
+msgstr "360 КБ або 1.2 МБ"
+
+msgid "Drive Position 1 Type"
+msgstr "Тип диску на позиції 1"
+
+msgid "Drive Position 2 Type"
+msgstr "Тип диску на позиції 2"
+
+msgid "Drive Position 3 Type"
+msgstr "Тип диску на позиції 3"
 
 msgid "Zero wait state"
 msgstr "Нульовий стан очікування"
@@ -5747,25 +6020,29 @@ msgstr ""
 "вимкнено)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Режим стану ключа MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Пропонувати без збереження стану"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Пропонувати зі збереженням стану"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Вимагати без збереження стану"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Вимагати зі збереженням стану"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
 msgstr ""
+"Автоузгодження (переважно без збереження стану; інакше — зі збереженням "
+"стану)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
 msgstr ""
+"Автоузгодження (переважно зі збереженням стану; інакше — без збереження "
+"стану)"
 
 msgid "MPPE specification format"
 msgstr "Формат специфікацій MPPE"
@@ -5897,19 +6174,19 @@ msgid "Operation mode (DS1-4,5)"
 msgstr "Режим роботи (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Точка"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Пригнічений"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Змінити поток"
 
 msgid "Stream"
-msgstr ""
+msgstr "Поток"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Віддалений запит"
 
 msgid "Origin type (DS1-6)"
 msgstr "Тип походження (DS1-6)"
@@ -6073,6 +6350,9 @@ msgstr "B (шрифт 24)"
 msgid "EISA slot"
 msgstr "Слот EISA"
 
+msgid "EISA configuration ID type"
+msgstr "Тип ID конфігурації EISA"
+
 msgid "Slot 1"
 msgstr "Слот 1"
 
@@ -6087,6 +6367,24 @@ msgstr "Слот 4"
 
 msgid "Boot ROM"
 msgstr "ПЗП завантаження"
+
+msgid "Memory Address"
+msgstr "Адреса пам'яті"
+
+msgid "Remote boot (SW6)"
+msgstr "Віддалене завантаження (SW6)"
+
+msgid "Remote boot timeout (SW7)"
+msgstr "Час очікування віддаленого завантаження (SW7)"
+
+msgid "30 seconds"
+msgstr "30 секунд"
+
+msgid "150 seconds"
+msgstr "150 секунд"
+
+msgid "Boot ROM image"
+msgstr "Образ ПЗП для завантаження"
 
 msgid "Duplex (EEPROM)"
 msgstr "Дуплекс (EEPROM)"
@@ -6366,6 +6664,9 @@ msgstr "0% (чорний)"
 msgid "Hardware Monitor"
 msgstr "Монітор апаратного обладнання"
 
+msgid "AS99127F hardware monitor (experimental)"
+msgstr "Апаратний монітор AS99127F (експериментальний)"
+
 msgid "Generic"
 msgstr "Звичайний"
 
@@ -6600,6 +6901,21 @@ msgstr "Автоматична (співпадати з платою)"
 msgid "Release All"
 msgstr "Відпустити все"
 
+msgid "Hold \"%1\" down"
+msgstr "Утримуйте \"%1\""
+
+msgid "&Layout"
+msgstr "&Розкладка"
+
+msgid "&Release all held keys"
+msgstr "&Відпустити усі утримувані клавіші"
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr "PC-9801 (класична / катакана)"
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr "PC-9801-119 (розширена / хіраґана)"
+
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
 
@@ -6694,11 +7010,6 @@ msgstr ""
 "%1\n"
 "\n"
 "Чи бажаєте знайти його?"
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
-"Для образу QCOW2 потрібен батьківський образ QCOW2, VHD або необроблений "
-"образ."
 
 msgid "Could not change the parent image."
 msgstr "Не вдалося змінити батьківський образ."

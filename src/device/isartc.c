@@ -2012,6 +2012,7 @@ static const struct {
     { &mplus2_device   },
     { &mm58167_device  },
     { &iabclock_device },
+    { &nvr_rtc8088_device },
     { NULL             }
     // clang-format on
 };

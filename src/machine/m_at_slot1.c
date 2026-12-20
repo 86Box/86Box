@@ -2472,7 +2472,7 @@ static const device_config_t p2bae_config[] = {
         .selection      = { { 0 } },
         .bios           = {
             {
-                .name          = "AwardBIOS v4.51PG - Sony Revision 3005U",
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony)",
                 .internal_name = "p2bae",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -2481,7 +2481,7 @@ static const device_config_t p2bae_config[] = {
                 .files         = { "roms/machines/p2bae/3005u.bin", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Sony Revision 3005U (ROM.by 4.23 patched)",
+                .name          = "AwardBIOS v4.51PG - Revision 3005U (Sony) [Patched by ROM.by 4.23]",
                 .internal_name = "p2bae_romby",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -2508,7 +2508,7 @@ static const device_config_t p2bae_config[] = {
 };
 
 const device_t p2bae_device = {
-    .name          = "Sony VAIO / ASUS P2B-AE",
+    .name          = "Sony VAIO PCV-R6x",
     .internal_name = "p2bae",
     .flags         = 0,
     .local         = 0,
@@ -4200,7 +4200,7 @@ static const device_config_t ms6199va_config[] = {
                 .files         = { "roms/machines/ms6199va/W6199VC8.BIN", "" }
             },
             {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq, patched for large drives)",
+                .name          = "AwardBIOS v4.51PG - Revision 2.0 (Compaq) [Patched for large drives]",
                 .internal_name = "ms6199va_200p",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,

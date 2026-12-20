@@ -26,7 +26,7 @@ else()
     set(PLAT posix)
 endif()
 
-target_sources(plat_common PRIVATE netsocket_${PLAT}.c)
+target_sources(plat_common PRIVATE netsocket_${PLAT}.c plat_dir.c)
 
 if(NOT CPPTHREADS)
     target_sources(plat_common PRIVATE thread_${PLAT}.c)
