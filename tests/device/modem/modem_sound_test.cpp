@@ -143,7 +143,8 @@ TEST(ModemSound, RingbackCountMatchesRegionalCadenceAndAnswerTiming)
         { MODEM_SOUND_REGION_HONG_KONG, 3900, 4000, 450 },
         { MODEM_SOUND_REGION_AUSTRALIA, 2900, 3000, 450 },
         { MODEM_SOUND_REGION_NEW_ZEALAND, 2900, 3000, 450 },
-        { MODEM_SOUND_REGION_SOUTHERN_AFRICA, 2900, 3000, 450 }
+        { MODEM_SOUND_REGION_SOUTHERN_AFRICA, 2900, 3000, 450 },
+        { MODEM_SOUND_REGION_ITALY, 5000, 5000, 1200 }
     };
 
     modem_sound_t *sound = modem_sound_init();
@@ -195,7 +196,8 @@ TEST(ModemSound, BusyToneStopsAfterItsReportedLength)
         { MODEM_SOUND_REGION_JAPAN, 3000, 2000 },
         { MODEM_SOUND_REGION_LATIN_AMERICA, 3000, 2500 },
         { MODEM_SOUND_REGION_RUSSIA, 3200, 2400 },
-        { MODEM_SOUND_REGION_CHINA, 3500, 2800 }
+        { MODEM_SOUND_REGION_CHINA, 3500, 2800 },
+        { MODEM_SOUND_REGION_CZECH, 3300, 2640 }
     };
 
     modem_sound_t *sound = modem_sound_init();
@@ -227,6 +229,52 @@ TEST(ModemSound, EveryRegionHasTones)
             EXPECT_GT(peak, 5000);
         }
     }
+}
+
+TEST(ModemSound, DialToneFollowsTheRegionalCadence)
+{
+    struct Cadence {
+        int region;
+        std::vector<int> edges_ms; /* alternately on and off, two cycles */
+    };
+    const Cadence cadences[] = {
+        { MODEM_SOUND_REGION_EUROPE, { 4000 } },
+        { MODEM_SOUND_REGION_ITALY, { 200, 200, 600, 1000, 200, 200, 600, 1000 } },
+        { MODEM_SOUND_REGION_GREECE, { 200, 300, 700, 800, 200, 300, 700, 800 } },
+        { MODEM_SOUND_REGION_CZECH, { 330, 330, 660, 660, 330, 330, 660, 660 } }
+    };
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    for (const auto &cadence : cadences) {
+        SCOPED_TRACE(cadence.region);
+        /* To the driver, then to the speaker. */
+        modem_line_tone_t tone;
+        modem_line_tone_init(&tone, cadence.region, 8000);
+        modem_line_tone_set_state(&tone, MODEM_LINE_TONE_DIAL);
+        modem_sound_set_region(sound, cadence.region);
+        modem_sound_event(sound, MODEM_SOUND_DIAL, "", MODEM_SOUND_DIAL_ARG(4, 0, 90, 0, 0));
+        bool on = true;
+        for (const int length : cadence.edges_ms) {
+            int peak = 0;
+            for (int i = 0; i < length * 8; i++) {
+                const int sample = std::abs(static_cast<int>(modem_line_tone_sample(&tone)));
+                if (i >= 80 && i < length * 8 - 80)
+                    peak = std::max(peak, sample);
+            }
+            render_ms(10);
+            const int32_t speaker = render_ms(length - 20);
+            render_ms(10);
+            if (on) {
+                EXPECT_GT(peak, 5000);
+                EXPECT_GT(speaker, 300);
+            } else {
+                EXPECT_EQ(peak, 0);
+                EXPECT_LT(speaker, 100);
+            }
+            on = !on;
+        }
+    }
+    modem_sound_close(sound);
 }
 
 TEST(ModemSound, RegionSelectsTheCompandingLaw)

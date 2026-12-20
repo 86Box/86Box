@@ -5219,6 +5219,15 @@ msgstr "Verenigd Koninkrijk"
 msgid "Continental Europe"
 msgstr "Continentaal Europa"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

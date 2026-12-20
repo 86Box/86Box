@@ -5096,6 +5096,15 @@ msgstr "Reino Unido"
 msgid "Continental Europe"
 msgstr "Europa Continental"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

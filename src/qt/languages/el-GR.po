@@ -5272,6 +5272,15 @@ msgstr "Ηνωμένο Βασίλειο"
 msgid "Continental Europe"
 msgstr "Ηπειρωτική Ευρώπη"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

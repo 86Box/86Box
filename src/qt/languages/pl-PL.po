@@ -5204,6 +5204,15 @@ msgstr "Wielka Brytania"
 msgid "Continental Europe"
 msgstr "Europa kontynentalna"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

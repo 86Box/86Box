@@ -5225,6 +5225,15 @@ msgstr "Велика Британія"
 msgid "Continental Europe"
 msgstr "Конт. Європа"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

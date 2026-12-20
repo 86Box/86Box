@@ -5111,6 +5111,15 @@ msgstr "英国"
 msgid "Continental Europe"
 msgstr "欧洲"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
 msgid "Nordic / Latin America"
 msgstr ""
 

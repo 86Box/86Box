@@ -53,6 +53,9 @@ enum {
     MODEM_SOUND_REGION_AUSTRALIA,
     MODEM_SOUND_REGION_NEW_ZEALAND,
     MODEM_SOUND_REGION_SOUTHERN_AFRICA,
+    MODEM_SOUND_REGION_ITALY,
+    MODEM_SOUND_REGION_GREECE,
+    MODEM_SOUND_REGION_CZECH,
     MODEM_SOUND_REGION_COUNT
 };
 
@@ -63,6 +66,9 @@ enum {
     { .description = "Continental Europe",          .value = MODEM_SOUND_REGION_EUROPE },          \
     { .description = "Nordic / Latin America",      .value = MODEM_SOUND_REGION_LATIN_AMERICA },   \
     { .description = "France / francophone Africa", .value = MODEM_SOUND_REGION_FRANCE },          \
+    { .description = "Italy",                       .value = MODEM_SOUND_REGION_ITALY },           \
+    { .description = "Greece / former Yugoslavia",  .value = MODEM_SOUND_REGION_GREECE },          \
+    { .description = "Czech Republic / Slovakia",   .value = MODEM_SOUND_REGION_CZECH },           \
     { .description = "Russia / CIS",                .value = MODEM_SOUND_REGION_RUSSIA },          \
     { .description = "China",                       .value = MODEM_SOUND_REGION_CHINA },           \
     { .description = "Hong Kong",                   .value = MODEM_SOUND_REGION_HONG_KONG },       \

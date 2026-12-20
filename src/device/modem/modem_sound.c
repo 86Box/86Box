@@ -61,6 +61,7 @@ typedef struct {
     int busy_f1;
     int busy_f2;
     uint32_t ring_cadence[4]; /* ms on, off, on, off */
+    uint32_t dial_cadence[4]; /* likewise, all 0 for a continuous tone */
     uint32_t ring_wait_ms;
     uint32_t busy_on_ms;
     uint32_t busy_off_ms;
@@ -135,6 +136,21 @@ static const modem_tone_profile_t modem_tone_profiles[MODEM_SOUND_REGION_COUNT] 
         .dial_f1 = 400, .dial_f2 = 0, .ring_f1 = 400, .ring_f2 = 0,
         .busy_f1 = 400, .busy_f2 = 0, .ring_cadence = { 400, 200, 400, 2000 },
         .ring_wait_ms = 2900, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_ITALY] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 }, .dial_cadence = { 200, 200, 600, 1000 },
+        .ring_wait_ms = 5000, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_GREECE] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 }, .dial_cadence = { 200, 300, 700, 800 },
+        .ring_wait_ms = 5000, .busy_on_ms = 500, .busy_off_ms = 500, .law = V90M_LAW_ALAW
+    },
+    [MODEM_SOUND_REGION_CZECH] = {
+        .dial_f1 = 425, .dial_f2 = 0, .ring_f1 = 425, .ring_f2 = 0,
+        .busy_f1 = 425, .busy_f2 = 0, .ring_cadence = { 1000, 4000 }, .dial_cadence = { 330, 330, 660, 660 },
+        .ring_wait_ms = 5000, .busy_on_ms = 330, .busy_off_ms = 330, .law = V90M_LAW_ALAW
     }
 };
 
@@ -234,13 +250,6 @@ modem_tone(modem_sound_t *sound, int f1, int f2)
     return value;
 }
 
-static double
-modem_dial_tone(modem_sound_t *sound)
-{
-    const modem_tone_profile_t *profile = modem_sound_profile(sound);
-    return modem_tone(sound, profile->dial_f1, profile->dial_f2);
-}
-
 static uint32_t
 modem_cadence_ms(const uint32_t *cadence)
 {
@@ -250,11 +259,24 @@ modem_cadence_ms(const uint32_t *cadence)
 static int
 modem_cadence_on(const uint32_t *cadence, uint32_t ms)
 {
-    ms %= modem_cadence_ms(cadence);
+    uint32_t cycle = modem_cadence_ms(cadence);
+
+    if (!cycle)
+        return 1;
+    ms %= cycle;
     if (ms < cadence[0])
         return 1;
     ms -= cadence[0];
     return ms >= cadence[1] && ms < cadence[1] + cadence[2];
+}
+
+static double
+modem_dial_tone(modem_sound_t *sound, uint32_t ms)
+{
+    const modem_tone_profile_t *profile = modem_sound_profile(sound);
+    return modem_cadence_on(profile->dial_cadence, ms)
+               ? modem_tone(sound, profile->dial_f1, profile->dial_f2)
+               : 0.0;
 }
 
 static uint32_t
@@ -789,7 +811,7 @@ modem_sound_sample(modem_sound_t *sound, int mode)
             if (dialing) {
                 switch (step->kind) {
                     case STEP_TONE:
-                        sound->out_r = TONE_LEVEL * modem_dial_tone(sound);
+                        sound->out_r = TONE_LEVEL * modem_dial_tone(sound, (uint32_t) (((uint64_t) elapsed * 1000u) / sound->rate));
                         break;
                     case STEP_DTMF:
                         sound->out_l = DTMF_LEVEL * modem_dtmf(sound, step->digit);
@@ -990,9 +1012,11 @@ modem_line_tone_sample(modem_line_tone_t *lt)
 
     switch (lt->state) {
         case MODEM_LINE_TONE_DIAL:
-            v = modem_oscillator(&lt->phase1, profile->dial_f1, lt->rate);
-            if (profile->dial_f2)
-                v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->dial_f2, lt->rate);
+            if (modem_cadence_on(profile->dial_cadence, ms)) {
+                v = modem_oscillator(&lt->phase1, profile->dial_f1, lt->rate);
+                if (profile->dial_f2)
+                    v = 0.5 * v + 0.5 * modem_oscillator(&lt->phase2, profile->dial_f2, lt->rate);
+            }
             break;
 
         case MODEM_LINE_TONE_RINGBACK:
