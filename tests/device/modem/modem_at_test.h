@@ -182,6 +182,36 @@ test_modem_results_and_timers(modem_t *modem)
     if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
         return 1;
 
+    /* A call that fails while dialing is over after the dialing and the busy tone. */
+    modem->reg[MREG_CARRIER_WAIT] = MODEM_DEFAULT_S7;
+    modem->call_progress_active = true;
+    modem->call_dial_end_ms = 1000;
+    modem->call_progress_elapsed_ms = 10;
+    modem_call_failed(modem);
+    modem->call_progress_elapsed_ms = 3999;
+    modem_call_busy_tick(modem);
+    if (!modem->call_progress_active || fifo8_num_used(&modem->data_pending))
+        return 1;
+    modem->call_progress_elapsed_ms = 4000;
+    modem_call_busy_tick(modem);
+    if (modem->call_progress_active || modem->call_busy_end_ms
+        || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
+        return 1;
+
+    /* One that fails later is over after the busy tone. */
+    modem->call_progress_active = true;
+    modem->call_dial_end_ms = 1000;
+    modem->call_progress_elapsed_ms = 5000;
+    modem_call_failed(modem);
+    modem->call_progress_elapsed_ms = 7999;
+    modem_call_busy_tick(modem);
+    if (!modem->call_progress_active || fifo8_num_used(&modem->data_pending))
+        return 1;
+    modem->call_progress_elapsed_ms = 8000;
+    modem_call_busy_tick(modem);
+    if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
+        return 1;
+
     modem->connected = true;
     modem->tcpIpMode = true;
     modem->mode = MODEM_MODE_DATA;

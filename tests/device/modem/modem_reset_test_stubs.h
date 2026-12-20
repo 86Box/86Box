@@ -19,6 +19,7 @@ void modem_sound_speaker(UNUSED(modem_sound_t *sound), int mode, int level)
     test_speaker_mode = mode;
     test_speaker_level = level;
 }
+uint32_t modem_sound_busy_ms(UNUSED(modem_sound_t *sound)) { return 3000; }
 void ppp_close(UNUSED(ppp_ctx_t *ctx)) {}
 void slip_auth_close(UNUSED(slip_auth_ctx_t *ctx)) {}
 void ppp_rx_byte(UNUSED(ppp_ctx_t *ctx), UNUSED(uint8_t byte)) { abort(); }

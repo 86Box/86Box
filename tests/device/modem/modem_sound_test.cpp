@@ -170,3 +170,32 @@ TEST(ModemSound, RingbackCountMatchesRegionalCadenceAndAnswerTiming)
     EXPECT_EQ(modem_sound_ring_ms(nullptr), default_wait);
     modem_sound_close(sound);
 }
+
+TEST(ModemSound, BusyToneStopsAfterItsReportedLength)
+{
+    struct Region {
+        int id;
+        uint32_t length_ms;
+        uint32_t last_beep_ms;
+    };
+    const Region regions[] = {
+        { MODEM_SOUND_REGION_NORTH_AMERICA, 3000, 2000 },
+        { MODEM_SOUND_REGION_UK, 3000, 2250 },
+        { MODEM_SOUND_REGION_EUROPE, 3840, 2880 },
+        { MODEM_SOUND_REGION_JAPAN, 3000, 2000 }
+    };
+
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    for (const auto &region : regions) {
+        SCOPED_TRACE(region.id);
+        modem_sound_set_region(sound, region.id);
+        EXPECT_EQ(modem_sound_busy_ms(sound), region.length_ms);
+        modem_sound_event(sound, MODEM_SOUND_BUSY, NULL, 0);
+        render_ms(region.last_beep_ms + 50);
+        EXPECT_GT(render_ms(100), 300);
+        render_ms(region.length_ms - region.last_beep_ms - 150);
+        EXPECT_LT(render_ms(1000), 1);
+    }
+    modem_sound_close(sound);
+}

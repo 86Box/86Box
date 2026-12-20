@@ -39,6 +39,7 @@
 #define EVENT_QUEUE_SIZE 16
 #define MAX_STEPS 2048
 #define DIAL_TONE_MS 800
+#define BUSY_TONE_MS 3000
 /* Handshake audio from two back-to-back v90modem instances. */
 #define PAIR_RATE       8000
 #define PAIR_TIMEOUT_MS 5000   /* connect anyway this long after the expected carrier detect */
@@ -363,6 +364,16 @@ modem_sound_ring_ms(modem_sound_t *sound)
     if (MODEM_SOUND_RING_COUNT == 0)
         return 0;
     return profile->ring_wait_ms + (MODEM_SOUND_RING_COUNT - 1) * profile->ring_cycle_ms;
+}
+
+uint32_t
+modem_sound_busy_ms(modem_sound_t *sound)
+{
+    const modem_tone_profile_t *profile = sound ? modem_sound_profile(sound)
+                                                : &modem_tone_profiles[MODEM_SOUND_REGION_NORTH_AMERICA];
+    uint32_t cycle = profile->busy_on_ms + profile->busy_off_ms;
+
+    return ((BUSY_TONE_MS + cycle - 1) / cycle) * cycle;
 }
 
 uint32_t
@@ -752,7 +763,7 @@ modem_sound_sample(modem_sound_t *sound, int mode)
         if (dialing)
             sound->out_r = TONE_LEVEL * modem_ringback(sound);
     } else if (sound->phase == PH_BUSY) {
-        if (ms >= 3000)
+        if (ms >= modem_sound_busy_ms(sound))
             sound->phase = PH_IDLE;
         else if (dialing)
             sound->out_r = TONE_LEVEL * modem_busy_tone(sound);

@@ -84,6 +84,8 @@ void modem_sound_set_handshake(modem_sound_t *sound, int handshake, int standard
 int modem_sound_has_handshake(modem_sound_t *sound);
 uint32_t modem_sound_dial_ms(const char *number, int s6, int s8, int s11, int pulse, int detect);
 uint32_t modem_sound_ring_ms(modem_sound_t *sound);
+/* Length of the busy tone, in whole cycles. */
+uint32_t modem_sound_busy_ms(modem_sound_t *sound);
 /* The handshake of the call last answered has reached its data phase: time for CONNECT. */
 int modem_sound_carrier(modem_sound_t *sound);
 /* How long after the answer to connect without modem_sound_carrier(), should the audio have

@@ -427,6 +427,7 @@ typedef struct modem_t {
     uint32_t call_progress_elapsed_ms;
     uint32_t call_answer_at_ms;
     uint32_t call_connect_at_ms;
+    uint32_t call_busy_end_ms; /* the call has failed: NO CARRIER is due here */
     int      pulse_dial;
     int      speaker_mode;
     int      speaker_level;
@@ -2116,6 +2117,7 @@ modem_idle_impl(modem_t *modem)
     modem->call_dial_end_ms = 0;
     modem->call_answer_at_ms = 0;
     modem->call_connect_at_ms = 0;
+    modem->call_busy_end_ms = 0;
 
     /* Clean up PPP state */
     if (modem->ppp_ctx) {
@@ -2208,6 +2210,30 @@ modem_call_has_carrier(modem_t *modem)
 {
     return modem->call_progress_elapsed_ms >= modem->call_connect_at_ms
            || (modem->call_answer_sound_started && modem_sound_carrier(modem->sound));
+}
+
+/* The call did not go through. The busy tone follows the dialing, and the modem takes until
+   its end to give up. */
+static void
+modem_call_failed(modem_t *modem)
+{
+    if (modem->clientsocket != (SOCKET) -1)
+        plat_netsocket_close(modem->clientsocket);
+    modem->clientsocket        = (SOCKET) -1;
+    modem->tcpIpConnInProgress = false;
+    modem->call_busy_end_ms    = MAX(modem->call_progress_elapsed_ms, modem->call_dial_end_ms)
+                                 + modem_sound_busy_ms(modem->sound);
+    modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
+}
+
+static void
+modem_call_busy_tick(modem_t *modem)
+{
+    if (modem->call_busy_end_ms && modem->call_progress_elapsed_ms >= modem->call_busy_end_ms) {
+        modem->end_reason = "the call did not go through";
+        modem_enter_idle_state(modem);
+        modem_send_res(modem, ResNOCARRIER);
+    }
 }
 
 static void
@@ -2541,6 +2567,7 @@ modem_dial(modem_t *modem, const char *str)
     modem->tcpIpMode        = false;
     /* Dialling out makes the line busy, so the server's call back fails. */
     modem->callback_wait_ms = 0;
+    modem->call_busy_end_ms = 0;
     if (modem->callback_call) {
         modem->callback_call = false;
         modem->ringing       = false;
@@ -2596,16 +2623,13 @@ modem_dial(modem_t *modem, const char *str)
         modem->clientsocket        = plat_netsocket_create(NET_SOCKET_TCP);
         if (modem->clientsocket == -1) {
             modem_log(modem->log, "Failed to create client socket\n");
-            modem_send_res(modem, ResNOCARRIER);
-            modem_enter_idle_state(modem);
+            modem_call_failed(modem);
             return;
         }
 
         if (-1 == plat_netsocket_connect(modem->clientsocket, buf, port)) {
             modem_log(modem->log, "Failed to connect to %s\n", buf);
-            modem_send_res(modem, ResNOCARRIER);
-            modem_enter_idle_state(modem);
-            modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
+            modem_call_failed(modem);
             return;
         }
         modem->tcpIpConnInProgress = 1;
@@ -3637,6 +3661,8 @@ modem_do_command(modem_t *modem, int repeat)
                             modem_enter_idle_state(modem);
                             return;
                         }
+                        if (modem->call_progress_active)
+                            modem_enter_idle_state(modem);
                         // else return ok
                 }
                 break;
@@ -4430,12 +4456,7 @@ modem_cmdpause_timer_callback(void *priv)
             int status = plat_netsocket_connected(modem->clientsocket);
 
             if (status == -1) {
-                plat_netsocket_close(modem->clientsocket);
-                modem->clientsocket = -1;
-                modem_enter_idle_state(modem);
-                modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
-                modem_send_res(modem, ResNOCARRIER);
-                modem->tcpIpConnInProgress = 0;
+                modem_call_failed(modem);
                 break;
             } else if (status == 1) {
                 modem->tcpIpConnInProgress = 0;
@@ -4485,6 +4506,7 @@ modem_cmdpause_timer_callback(void *priv)
                     modem->in_warmup = 250;
             }
         }
+        modem_call_busy_tick(modem);
         modem_carrier_wait_tick(modem);
     }
 
