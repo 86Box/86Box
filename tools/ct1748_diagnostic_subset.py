@@ -51,6 +51,7 @@ class ObservedSubset:
         self.irq_mask_known = 0
         self.irq_enabled = False
         self.return_pc = None
+        self.irq_vector = None
         self.inactive_sources = inactive_sources
         self.masked_command = False
         self.masked_read = False
@@ -108,7 +109,9 @@ class ObservedSubset:
         return self.fifo.pop(0)[0]
 
     def load_multiplier(self, register, value):
-        if self.return_pc is not None:
+        if self.irq_vector == 5:
+            value = None
+        elif self.return_pc is not None:
             if not self.mul_control_known & 1:
                 value = None
             elif not self.mul_control & 1:
@@ -444,6 +447,7 @@ class ObservedSubset:
                 self.fail(word, 'RTI without a supported mailbox exchange')
             next_pc = self.return_pc
             self.return_pc = None
+            self.irq_vector = None
         elif word >> 29 == 4:
             if word & 0x1040003f:
                 self.fail(word, 'return/stack/pointer branch fields')
@@ -483,7 +487,7 @@ class ObservedSubset:
             state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
-                     self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc)
+                     self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector)
             if state in seen:
                 if self.return_pc is not None:
                     raise Unsupported('repeating state inside an interrupt handler')
@@ -507,6 +511,7 @@ class ObservedSubset:
         self.command = command
         if self.irq_enabled and self.irq_mask & 0x40:
             self.return_pc = self.pc
+            self.irq_vector = 4
             self.pc = 4
             self.run()
         else:
@@ -525,6 +530,10 @@ class ObservedSubset:
         value = self.output
         if self.irq_enabled and self.irq_mask & 0x80:
             self.return_pc = self.pc
+            self.irq_vector = 5
+            # Input gating/retention was measured for vector 4 only. Do not
+            # extend it to this source until a product diagnostic isolates it.
+            self.m = self.n = None
             self.pc = 5
             self.run()
         else:

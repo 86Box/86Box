@@ -304,6 +304,11 @@ nesting and pending-read unmasking remain unsupported. The evaluator now
 models settled host output reads explicitly instead of sampling a constant
 latch four times.
 
+Multiplier gating and retention were measured for vector 4 only. Entry to
+vector 5 invalidates tracked M/N, and loads inside it remain unknown. A later
+product requires newly established foreground inputs; read-interrupt support
+does not silently generalize the vector-4 multiplier observations.
+
 Single-source probes with 10h and 20h entered vectors 2 and 3. Their timing,
 cause and acknowledgement are not established; the evaluator still rejects
 these enabled sources by default. Writing FFFFh through 63900000h before

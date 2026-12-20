@@ -117,6 +117,17 @@ class DiagnosticSubsetTests(unittest.TestCase):
         with self.assertRaisesRegex(subset.Unsupported, 'pending-event unmasking'):
             cpu.step()
 
+    def test_output_irq_invalidates_unmeasured_multiplier_inputs(self):
+        case = self.output_cases[0]
+        cpu = subset.ObservedSubset(packet([int(word, 16) for word in case['words']]))
+        cpu.run()
+        cpu.m = cpu.n = 0x4000
+        cpu.bsc = cpu.mul_delay = 0
+        self.assertEqual(cpu.product(0x04a90000), 0x20000000)
+        cpu.host_read()
+        with self.assertRaisesRegex(subset.Unsupported, 'uninitialized multiplier input'):
+            cpu.product(0x04a90000)
+
     def test_other_peripheral_sources_still_rejected(self):
         words = [int(word, 16) for word in self.output_cases[0]['words']]
         words[words.index(0x688e80ff)] = 0x688e10ff
