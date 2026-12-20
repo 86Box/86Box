@@ -50,6 +50,9 @@ sid_init(int type, double curve)
         else if (type == SID_8580_R5_1489)
             sid.setFilterProfile(reSIDfp::CSG8580, reSIDfp::FilterProfile::R5_1489);
     }
+    // The Entertainer shares the SSI-2001 output approximation pending
+    // documentation of its analog stage. Its SID filter caps are separate.
+    sid.setOutputBoard(reSIDfp::OutputBoard::SSI2001);
     sid.setAnalogMode(reSIDfp::AnalogMode::SpiceLite);
     sid.input(0);
     return psid;

@@ -1,8 +1,55 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <vector>
+#include <resid-fp/sid.h>
 #include <86box/snd_resid.h>
+
+// A 10k line input and C6 give a time constant of about 101 ms.
+// With C7 absent, a step must pass immediately and decay to zero.
+static bool
+check_output_stage()
+{
+    using namespace reSIDfp;
+    constexpr double clock = 14318180.0 / 16.0;
+    for (auto model : { MOS6581, CSG8580 }) {
+        ExternalFilter output;
+        output.setClockFrequency(clock);
+        output.setOutputBoard(OutputBoard::SSI2001, model);
+        for (int load : { 0, 1 }) {
+            output.setExtResistance(load);
+            output.reset();
+            if (output.clockSpice(-3000) != 0)
+                return false;
+            const int step = output.clockSpice(7000);
+            const int expected = load ? 8280 : 8970;
+            if (std::abs(step - expected) > 40)
+                return false;
+            const int ticks = static_cast<int>(clock * (load ? 0.01095 : 0.10095));
+            for (int i = 1; i < ticks; ++i)
+                output.clockSpice(7000);
+            if (std::abs(output.clockSpice(7000) - step / std::exp(1.0)) > 5)
+                return false;
+        }
+    }
+
+    SID sid;
+    sid.setSamplingParameters(clock, RESAMPLE, 48000);
+    sid.setAnalogMode(AnalogMode::SpiceLite);
+    if (!sid.setOutputBoard(OutputBoard::SSI2001))
+        return false;
+    sid.setChipModel(CSG8580);
+    sid.reset();
+    std::vector<char> state(State::size(sid));
+    const int size = State::saveState(sid, state.data(), static_cast<int>(state.size()));
+    if (size <= 0)
+        return false;
+    sid.setOutputBoard(OutputBoard::C64C);
+    State::restoreState(sid, state.data(), size);
+    return sid.getOutputBoard() == OutputBoard::SSI2001;
+}
 
 static auto
 render(int type, int pf, bool strong, int chunk = 4096)
@@ -29,6 +76,9 @@ render(int type, int pf, bool strong, int chunk = 4096)
 int
 main()
 {
+    if (!check_output_stage())
+        return 10;
+
     auto *first = sid_init(SID_6581_R4_AR, 0.5);
     auto *other = sid_init(SID_8580_R5_1088, 0.5);
     sid_reset(first);

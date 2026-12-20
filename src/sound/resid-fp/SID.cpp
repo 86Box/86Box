@@ -252,6 +252,7 @@ bool SID::setOutputBoard(OutputBoard board)
     case OutputBoard::C64:
     case OutputBoard::C64C:
     case OutputBoard::Direct:
+    case OutputBoard::SSI2001:
         externalFilter.setOutputBoard(board, model);
         return true;
     }
