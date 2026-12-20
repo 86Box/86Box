@@ -175,6 +175,7 @@ static int             mouse_old_b;
 static void           *mouse_priv;
 static void           *mouse_ex_priv;
 static int             mouse_nbut;
+static int             tablet_nbut;
 static int             mouse_raw;
 static int (*mouse_dev_poll)(void *priv);
 static int (*mouse_poll_ex)(void *priv) = NULL;
@@ -718,6 +719,15 @@ mouse_set_buttons(int buttons)
         mouse_nbut = buttons;
 }
 
+/* The same for tablets, touch screens and light pens, which are counted apart
+   from the mouse: only one of the two gets the host's buttons at a time. */
+void
+tablet_set_buttons(int buttons)
+{
+    if (tablet_nbut < buttons)
+        tablet_nbut = buttons;
+}
+
 void
 mouse_get_abs_coords(double *x_abs, double *y_abs)
 {
@@ -823,16 +833,20 @@ mouse_get_buttons(void)
    the thumb buttons take over, and once the guest can see those as well, there
    is no button left to spare and only the keyboard shortcut remains.
 
+   Only the device selected by mouse_input_mode counts, as the other one does
+   not get any buttons.
+
    The returned masks are mutually exclusive by construction.
  */
 int
 mouse_get_release_buttons(void)
 {
-    int ret = 0x00;
+    int nbut = (mouse_input_mode >= 1) ? tablet_nbut : mouse_nbut;
+    int ret  = 0x00;
 
-    if (mouse_nbut < 3)
+    if (nbut < 3)
         ret = MOUSE_RELEASE_MIDDLE;
-    else if (mouse_nbut < 5)
+    else if (nbut < 5)
         ret = MOUSE_RELEASE_THUMB;
 
     return ret;
@@ -939,6 +953,7 @@ mouse_close(void)
     mouse_priv     = NULL;
     mouse_ex_priv  = NULL;
     mouse_nbut     = 0;
+    tablet_nbut    = 0;
     mouse_dev_poll = NULL;
     mouse_poll_ex  = NULL;
 
@@ -959,5 +974,6 @@ mouse_init(void)
     mouse_type     = MOUSE_TYPE_NONE;
     mouse_priv     = NULL;
     mouse_nbut     = 0;
+    tablet_nbut    = 0;
     mouse_dev_poll = NULL;
 }

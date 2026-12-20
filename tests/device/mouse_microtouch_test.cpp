@@ -89,7 +89,7 @@ mouse_get_abs_coords(double *x, double *y)
     *y = g_y;
 }
 
-void mouse_set_buttons(int) { }
+void tablet_set_buttons(int) { }
 
 void
 mouse_set_poll_ex(int (*f)(void *), void *arg)

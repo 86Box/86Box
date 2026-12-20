@@ -137,6 +137,7 @@ extern int             tablet_take_pressed(void);
 extern void            mouse_set_sample_rate(double new_rate);
 extern void            mouse_update_sample_rate(void);
 extern void            mouse_set_buttons(int buttons);
+extern void            tablet_set_buttons(int buttons);
 extern void            mouse_get_abs_coords(double *x_abs, double *y_abs);
 extern void            mouse_process(void);
 extern void            mouse_set_poll_ex(int (*poll_ex)(void*), void *arg);

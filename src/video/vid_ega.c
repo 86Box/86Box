@@ -1945,7 +1945,7 @@ et2000_standalone_available(void)
 static void *
 ega_lightpen_init(UNUSED(const device_t *info))
 {
-    mouse_set_buttons(2);
+    tablet_set_buttons(2);
     mouse_set_poll_ex(NULL, NULL);
     ega_luma_threshold   = device_get_config_int("luma_thresh") / 100.0f;
     ega_lightpen_enabled = 1;
