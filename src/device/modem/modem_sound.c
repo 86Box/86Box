@@ -336,7 +336,7 @@ static const char *const hs_pair_modes[MODEM_SOUND_STD_COUNT] = {
 
 /* Carrier detect time of the pair in ms after answer. The pair is deterministic, so the
    virtual ISP can schedule CONNECT ahead of time; these match what it measures (in 20 ms
-   blocks, both G.711 laws), with V.8bis on for K56flex, V.90 and V.92. */
+   blocks, both G.711 laws), with V.8bis on for K56flex and V.92. */
 static const uint32_t hs_pair_cd_ms[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_V21]     = 6480,
     [MODEM_SOUND_STD_V22]     = 9560,
@@ -346,7 +346,7 @@ static const uint32_t hs_pair_cd_ms[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_V34]     = 13500,
     [MODEM_SOUND_STD_K56FLEX] = 23700,
     [MODEM_SOUND_STD_X2]      = 14780,
-    [MODEM_SOUND_STD_V90]     = 18320,
+    [MODEM_SOUND_STD_V90]     = 15780,
     [MODEM_SOUND_STD_V92]     = 10520
 };
 
@@ -367,7 +367,7 @@ static const uint32_t hs_pair_rates[MODEM_SOUND_STD_COUNT] = {
 static int
 hs_pair_v8bis(int std)
 {
-    return std == MODEM_SOUND_STD_K56FLEX || std == MODEM_SOUND_STD_V90 || std == MODEM_SOUND_STD_V92;
+    return std == MODEM_SOUND_STD_K56FLEX || std == MODEM_SOUND_STD_V92;
 }
 
 uint32_t
