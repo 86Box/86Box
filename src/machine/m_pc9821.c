@@ -179,7 +179,7 @@ machine_pc9821an_init(const machine_t *model)
     if (bios_only)
         return 1;
 
-    pclog("[PC98] An experimental: Ap2 board model with the An's firmware\n");
+    pclog("[PC98] An: Ap2 board model with the An's firmware\n");
 
     void *video = device_add(model->vid_device);
     if (!video)

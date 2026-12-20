@@ -6469,9 +6469,6 @@ msgstr "彩色圖形選項"
 msgid "Video input decoder"
 msgstr "視訊輸入解碼器"
 
-msgid "Model experimental RISC cache timing"
-msgstr "模擬實驗性的 RISC 快取時序"
-
 msgid "Model shared VRAM timing"
 msgstr "模擬共用 VRAM 時序"
 

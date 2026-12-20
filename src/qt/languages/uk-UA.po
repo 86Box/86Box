@@ -6627,9 +6627,6 @@ msgstr "Опція кольорової графіки"
 msgid "Video input decoder"
 msgstr "Декодер відеовходу"
 
-msgid "Model experimental RISC cache timing"
-msgstr "Змоделювати експеріментальний таймінг кешу RISC"
-
 msgid "Model shared VRAM timing"
 msgstr "Змоделювати спільну синхронізацію відеопам'яті"
 
