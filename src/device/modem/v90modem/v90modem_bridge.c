@@ -219,9 +219,11 @@ v90m_start_call(int law, const char *mode)
 
     v250_ctl_reset(&g_v250_settings);
     if (mode && strcmp(mode, "v92") == 0) {
-        /* Enable V.92 Quick Connect short Phase 1 (+PQC=1) and offer V.44
-           compression with V.42bis fallback (+DS44=3,0). */
+        /* Enable V.92 Quick Connect short Phase 1 (+PQC=1) and PCM upstream
+           (+PIG=0), and offer V.44 compression with V.42bis fallback
+           (+DS44=3,0). */
         g_v250_settings.pqc     = 1;
+        g_v250_settings.pig     = 0;
         g_v250_settings.ds44[0] = 3;
     }
     memset(&g_report, 0, sizeof(g_report));
