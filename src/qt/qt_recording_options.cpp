@@ -106,6 +106,12 @@ Targets load(int media)
         t.seconds = qBound(1, o["seconds"].toInt(), 86400);
         t.fps = qBound(1, o["fps"].toInt(), 120);
         t.height = qBound(0, o["height"].toInt(), 2160);
+        const int scaling = o["scaling"].toInt();
+        if (scaling >= ScaleBilinear && scaling <= ScaleArea)
+            t.scaling = static_cast<Scaling>(scaling);
+        const int aspect = o["aspect"].toInt();
+        if (aspect >= AspectAuto && aspect <= AspectWide)
+            t.aspect = static_cast<Aspect>(aspect);
         t.quality = qBound(1, o["quality"].toInt(), 51);
         t.bitrate = qBound(32, o["bitrate"].toInt(), media == Video ? 100000 : 320);
         t.speed = qBound(0, o["speed"].toInt(), 3);
@@ -125,9 +131,11 @@ void save(int media, const Targets &files)
             { "sources", QJsonArray::fromStringList(t.sources) }, { "policy", t.policy },
             { "x", int(t.position.x()) }, { "y", int(t.position.y()) }, { "seconds", t.seconds },
             { "fps", t.fps }, { "height", t.height }, { "quality", t.quality },
+            { "scaling", int(t.scaling) }, { "aspect", int(t.aspect) },
             { "bitrate", t.bitrate }, { "speed", t.speed }
         });
     input_route_set_graph(ROUTE_FILE_VIDEO + media, QJsonDocument(list).toJson(QJsonDocument::Compact).toBase64().constData());
+    refresh();
 }
 
 QString summary(const Target &t)
@@ -219,6 +227,8 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
     speed->setCurrentIndex(t.speed);
     auto *fps = new QSpinBox(&dialog);
     auto *size = new QComboBox(&dialog);
+    auto *scaling = new QComboBox(&dialog);
+    auto *aspect = new QComboBox(&dialog);
     auto *track = new QComboBox(&dialog);
     auto *container = new QLabel(&dialog);
     if (media == Video) {
@@ -229,11 +239,25 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
         for (int h : { 480, 720, 1080, 1440, 2160 })
             size->addItem(QString::number(h) + "p", h);
         size->setCurrentIndex(qMax(0, size->findData(t.height)));
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Bilinear"), ScaleBilinear);
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Nearest neighbor (fast)"), ScaleNearest);
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Integer (nearest neighbor)"), ScaleInteger);
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Bicubic"), ScaleBicubic);
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Lanczos"), ScaleLanczos);
+        scaling->addItem(QCoreApplication::translate("SettingsInputRouting", "Area averaging"), ScaleArea);
+        scaling->setCurrentIndex(scaling->findData(t.scaling));
+        aspect->addItem(QCoreApplication::translate("SettingsInputRouting", "Automatic"), AspectAuto);
+        aspect->addItem(QCoreApplication::translate("SettingsInputRouting", "Square pixels"), AspectSquare);
+        aspect->addItem("4:3", AspectFourThree);
+        aspect->addItem("16:9", AspectWide);
+        aspect->setCurrentIndex(aspect->findData(t.aspect));
         track->addItem(QCoreApplication::translate("SettingsInputRouting", "None"), QString());
         for (const auto &a : audio)
             track->addItem(a.name, a.id);
         track->setCurrentIndex(qMax(0, track->findData(t.audio)));
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Resolution:"), size);
+        form->addRow(QCoreApplication::translate("SettingsInputRouting", "Aspect ratio:"), aspect);
+        form->addRow(QCoreApplication::translate("SettingsInputRouting", "Scaling:"), scaling);
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Frame rate:"), fps);
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "Audio track:"), track);
         form->addRow(QCoreApplication::translate("SettingsInputRouting", "File type:"), container);
@@ -241,6 +265,8 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
     } else {
         fps->hide();
         size->hide();
+        scaling->hide();
+        aspect->hide();
         track->hide();
         container->hide();
     }
@@ -289,6 +315,8 @@ bool edit(QWidget *parent, int media, Target &t, const Targets &audio)
     if (media == Video) {
         t.fps = fps->value();
         t.height = size->currentData().toInt();
+        t.scaling = static_cast<Scaling>(scaling->currentData().toInt());
+        t.aspect = static_cast<Aspect>(aspect->currentData().toInt());
         t.audio = track->currentData().toString();
     }
     return true;

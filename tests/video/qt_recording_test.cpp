@@ -11,6 +11,7 @@
 #include <QThread>
 #include <QDebug>
 #include <QStandardPaths>
+#include <QProcess>
 #include <array>
 #include <cstring>
 
@@ -45,6 +46,7 @@ int main(int argc, char **argv)
     CHECK(v.audio == a.id && v.sources.contains("0") && a.sources.contains("mix"));
     CHECK(v.policy == Manual && a.policy == Manual && m.policy == Manual);
     CHECK(linkedExtension(v, a) == "mkv");
+    CHECK(v.scaling == ScaleBilinear && v.aspect == AspectAuto);
     Target copy = v;
     QTimer::singleShot(0, [] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -53,6 +55,10 @@ int main(int argc, char **argv)
         for (auto *combo : dialog->findChildren<QComboBox *>()) {
             if (combo->findText("Always on") >= 0)
                 combo->setCurrentIndex(Delayed);
+            if (combo->findText("Lanczos") >= 0)
+                combo->setCurrentIndex(combo->findData(ScaleLanczos));
+            if (combo->findText("4:3") >= 0)
+                combo->setCurrentIndex(combo->findData(AspectFourThree));
             if (combo->findText("Minutes") >= 0)
                 combo->setCurrentIndex(1);
             if (combo->findData("ffv1") >= 0)
@@ -62,6 +68,10 @@ int main(int argc, char **argv)
     });
     CHECK(edit(nullptr, Video, copy, { a }));
     CHECK(copy.policy == Delayed && copy.seconds == 600 && copy.audio == a.id && copy.codec == "ffv1");
+    CHECK(copy.scaling == ScaleLanczos);
+    save(Video, { copy });
+    CHECK(load(Video).first().scaling == ScaleLanczos);
+    CHECK(load(Video).first().aspect == AspectFourThree);
     auto extra = a;
     extra.id = "wav";
     extra.codec = "pcm_s16le";
@@ -81,17 +91,33 @@ int main(int argc, char **argv)
     second.name = "Second";
     second.codec = "ffv1";
     second.fps = 30;
+    second.scaling = ScaleInteger;
+    second.height = 480;
     second.audio = extra.id;
     second.policy = Manual;
     const bool av = !qt_video_input_ffmpeg_executable({}).isEmpty();
     save(Audio, av ? Targets{ a, extra, disabled } : Targets{ disabled });
     save(Video, av ? Targets{ v, second } : Targets{});
-    save(Midi, { m });
+    Target background = m;
+    background.id = "background";
+    background.name = "Continuous";
+    background.policy = Automatic;
+    save(Midi, { m, background });
     CHECK(load(Video).size() == (av ? 2 : 0));
     CHECK(load(Audio).last().policy == Off);
     QMenu menu;
     const auto actions = install(&menu, &menu);
     CHECK(actions.size() >= 3);
+    CHECK(actions[0]->isEnabled() && !actions[1]->isEnabled() && !actions[2]->isEnabled());
+    auto midiMenu = [&] { return menu.findChild<QMenu *>("2/" + m.id); };
+    auto autoMenu = [&] { return menu.findChild<QMenu *>("2/" + background.id); };
+    CHECK(midiMenu() && autoMenu());
+    CHECK(midiMenu()->actions()[0]->isEnabled() && autoMenu()->actions()[2]->isEnabled());
+    if (av) {
+        auto *pair = menu.findChild<QMenu *>("0/" + v.id);
+        CHECK(pair && pair->title().contains(a.name));
+        CHECK(!menu.findChild<QMenu *>("1/" + a.id));
+    }
     std::array<quint32, 320 * 240> pixels{};
     bitmap_t screen{};
     screen.w = 320;
@@ -110,8 +136,24 @@ int main(int argc, char **argv)
         }
         if (ms == 400 || ms == 600)
             actions[1]->trigger();
-        if (ms == 500)
-            recording_midi(nullptr, 0xff);
+        if (ms == 500) {
+            CHECK(!autoMenu()->actions()[1]->isChecked());
+            recording_midi(nullptr, 0xc0);
+            recording_midi(nullptr, 7);
+        }
+        if (ms == 1200) {
+            midiMenu()->actions()[2]->trigger();
+            CHECK(actions[0]->isEnabled());
+            CHECK(autoMenu()->actions()[2]->isEnabled());
+        }
+        if (ms == 1300)
+            midiMenu()->actions()[0]->trigger();
+        if (ms == 1400 || ms == 1600)
+            midiMenu()->actions()[1]->trigger();
+        if (ms == 1500 || ms == 1700) {
+            recording_midi(nullptr, 0xc0);
+            recording_midi(nullptr, ms == 1500 ? 8 : 9);
+        }
         if (ms == 700) {
             for (auto c : { 0x80, 60, 0, 61, 0, 0xf0, 1, 2, 0xf7 })
                 recording_midi(nullptr, c);
@@ -124,10 +166,16 @@ int main(int argc, char **argv)
         recording_tick(10);
     }
     actions[2]->trigger();
+    CHECK(autoMenu()->actions()[2]->isEnabled());
+    CHECK(!actions[2]->isEnabled());
+    for (int i = 0; i < 10; ++i) {
+        recording_audio(&tone, 0, "source", tone.data(), 480, 48000, 0, 1, 1);
+        recording_tick(10);
+    }
     shutdown();
     QDirIterator it(root.path(), QDir::Files, QDirIterator::Subdirectories);
     int files = 0;
-    bool midi = false;
+    bool continuous = false, first = false, secondTake = false;
     while (it.hasNext()) {
         QFile f(it.next());
         qInfo().noquote() << f.fileName() << f.size();
@@ -135,16 +183,35 @@ int main(int argc, char **argv)
         CHECK(!f.fileName().contains("Do not create"));
         CHECK(!f.fileName().contains(".track.") && !f.fileName().contains(".video."));
         if (f.fileName().endsWith(".mid")) {
-            midi = true;
-            const auto body = f.readAll();
-            CHECK(body.mid(22).toHex() == "00903c7f00903d6e822c803c0000803d0000f0030102f78b5cff2f00");
+            const auto events = f.readAll().mid(22).toHex();
+            if (f.fileName().contains("Continuous")) {
+                CHECK(events == "8148903c7f00903d6e822cc0078148803c0000803d0000f0030102f78620c0088148c0098458ff2f00");
+                continuous = true;
+            } else if (events.startsWith("0090")) {
+                CHECK(events == "00903c7f00903d6e822c803c0000803d0000f0030102f78374ff2f00");
+                first = true;
+            } else {
+                CHECK(events == "8148c0098374ff2f00");
+                secondTake = true;
+            }
+        } else if (f.fileName().endsWith("-Second.mkv")) {
+            // The lossless integer-scaled take switches from 320 to 161
+            // pixels wide. Check the last frame for exact 2x centered edges.
+            QProcess decoder;
+            decoder.start(qt_video_input_ffmpeg_executable({}),
+                          QStringList{ "-v", "error", "-i", f.fileName(), "-an", "-pix_fmt", "gray", "-f", "rawvideo", "-" });
+            CHECK(decoder.waitForFinished() && decoder.exitCode() == 0);
+            const auto data = decoder.readAllStandardOutput();
+            CHECK(data.size() == 54 * 640 * 480);
+            const auto row = data.right(640 * 480).mid(240 * 640, 640);
+            CHECK(row[158] == 0 && row[159] != 0 && row[480] != 0 && row[481] == 0);
         } else if (f.fileName().endsWith(".wav")) {
-            CHECK(f.size() >= 192000 && f.size() < 193000);
+            CHECK(f.size() >= 249600 && f.size() < 250600);
             CHECK(f.seek(f.size() - 4));
             CHECK(f.readAll().toHex() == "e110e110");
         }
         ++files;
     }
-    CHECK(midi && files == (av ? 5 : 1));
+    CHECK(continuous && first && secondTake && files == (av ? 7 : 3));
     return 0;
 }

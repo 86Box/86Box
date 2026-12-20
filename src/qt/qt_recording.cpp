@@ -16,10 +16,15 @@
 #include <QStatusBar>
 #include <QToolButton>
 #include <QSettings>
-#include <QPainter>
+#include <QImage>
+#include <QtEndian>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QPointer>
+#include <QUuid>
+#include <algorithm>
+#include <functional>
 #include <QUrl>
 
 #include <array>
@@ -54,42 +59,132 @@ struct Byte {
     qint64 time;
 };
 struct Batch {
-    qint64 time = 0, manual = -1, bytes = 0;
+    qint64 time = 0, bytes = 0;
     QVector<AudioBlock> audio;
     QVector<Byte> midi;
     std::array<QImage, 2> images;
 };
 
-constexpr qint64 MaxQueued = 64 * 1024 * 1024;
-enum Tap { Sound = 1, Events = 2, FirstScreen = 4, SecondScreen = 8, Clock = 16 };
-struct Pipeline {
-    std::mutex lock;
-    std::condition_variable changed;
-    std::deque<Batch> queue;
-    Batch pending;
-    qint64 time = 0, manual = -1, queued = 0;
-    std::atomic_bool closing{false};
-    bool paused = false;
-    unsigned mask = 0, manualMask = 0;
-    QVector<QPair<qint64, unsigned>> delayed;
-    std::atomic<qint64> elapsed{0};
-    std::atomic_uint active{0};
-    std::atomic_bool done{false};
-    std::thread worker;
-    QStringList errors;
-    int reported = 0;
+// An embedded track always belongs to its video. A standalone audio file
+// can share that encoder when it has the same recording schedule.
+struct Group {
+    int media;
+    Targets files;
+    Target track;
+    bool keepTrack = false;
 
-    void submit()
+    const Target &first() const { return files.first(); }
+    QString key() const { return QString::number(media) + "/" + first().id; }
+
+    QString title() const
     {
-        pending.time = time;
-        pending.manual = manual;
-        queued += pending.bytes;
-        queue.emplace_back(std::move(pending));
-        pending = {};
-        changed.notify_one();
+        QStringList names;
+        for (const auto &file : files)
+            names << file.name;
+        if (keepTrack)
+            names << track.name;
+        return names.join(QStringLiteral(" + "));
     }
 };
-Pipeline pipeState;
+
+bool sameSchedule(const Target &a, const Target &b)
+{
+    return a.policy == b.policy && (a.policy != Delayed || a.seconds == b.seconds);
+}
+
+QVector<Group> configuredGroups()
+{
+    QVector<Group> groups;
+    const auto audio = load(Audio);
+    for (const auto &video : load(Video)) {
+        if (video.policy == Off || video.sources.isEmpty())
+            continue;
+        Group g{ Video, { video }, {} };
+        for (const auto &a : audio) {
+            if (a.id == video.audio && !a.sources.isEmpty()) {
+                g.track = a;
+                g.keepTrack = sameSchedule(video, a);
+                break;
+            }
+        }
+        auto linked = std::find_if(groups.begin(), groups.end(), [&](const Group &other) {
+            return !g.track.id.isEmpty() && other.track.id == g.track.id && sameSchedule(other.first(), video);
+        });
+        if (linked != groups.end())
+            linked->files.append(video);
+        else
+            groups.append(g);
+    }
+    for (const auto &a : audio) {
+        if (a.policy == Off || a.sources.isEmpty())
+            continue;
+        if (std::none_of(groups.cbegin(), groups.cend(), [&](const Group &g) { return g.keepTrack && g.track.id == a.id; }))
+            groups.append(Group{ Audio, { a }, {} });
+    }
+    for (const auto &m : load(Midi))
+        if (m.policy != Off && !m.sources.isEmpty())
+            groups.append(Group{ Midi, { m }, {} });
+    return groups;
+}
+
+constexpr qint64 MaxQueued = 64 * 1024 * 1024;
+enum Tap { Sound = 1, Events = 2, FirstScreen = 4, SecondScreen = 8, Clock = 16 };
+
+struct Pipeline {
+    Group group;
+    std::condition_variable ready;
+    std::deque<Batch> queue;
+    Batch pending;
+    qint64 time = 0, delay = 0;
+    bool closing = false, paused = false, done = false;
+    unsigned mask = 0;
+    std::thread worker;
+
+    unsigned taps() const
+    {
+        if (closing || paused)
+            return 0;
+        return time < delay ? unsigned(Clock) : mask;
+    }
+};
+
+// Only the UI creates and retires pipelines. Capture callbacks share the
+// sample buffers and images across queues, each with its own local clock.
+struct Capture {
+    std::mutex lock;
+    std::condition_variable space;
+    std::vector<std::unique_ptr<Pipeline>> sessions;
+    qint64 queued = 0;
+    std::atomic_uint active{0};
+    QStringList errors;
+
+    void updateTaps()
+    {
+        unsigned mask = 0;
+        for (const auto &p : sessions)
+            mask |= p->taps();
+        active = mask;
+        space.notify_all();
+    }
+
+    void submit(Pipeline &p)
+    {
+        p.pending.time = p.time;
+        queued += p.pending.bytes;
+        p.queue.emplace_back(std::move(p.pending));
+        p.pending = {};
+        p.ready.notify_one();
+    }
+
+    void close(Pipeline &p)
+    {
+        if (!p.closing) {
+            p.closing = true;
+            submit(p);
+        }
+    }
+};
+Capture hub;
 
 // One track, 500 ticks per quarter at the SMF default tempo (1 ms per tick).
 class MidiTrack {
@@ -264,6 +359,69 @@ public:
     }
 };
 
+// CGA supplies single scanlines in 640x200 mode (656x208 with overscan).
+// Apply the same geometry to the initial canvas and to subsequent mode changes.
+static QSize canvas(const Target &file, QSize size)
+{
+    if (file.aspect == AspectFourThree)
+        size.setHeight(qRound(size.width() * 3.0 / 4));
+    else if (file.aspect == AspectWide)
+        size.setHeight(qRound(size.width() * 9.0 / 16));
+    else if (file.aspect == AspectAuto && (size == QSize(640, 200) || size == QSize(656, 208)))
+        size.rheight() *= 2;
+    if (file.height)
+        size.scale(file.height * 2, file.height, Qt::KeepAspectRatio);
+    return QSize(qMax(2, (size.width() + 1) & ~1), qMax(2, (size.height() + 1) & ~1));
+}
+
+// The filter is re-evaluated at each mode change. Fit the corrected picture
+// directly into the fixed canvas in one resampling step.
+static QString videoFilter(const Target &file, const QSize &size)
+{
+    QString filter = "bilinear";
+    switch (file.scaling) {
+        case ScaleInteger:
+        case ScaleNearest: filter = "neighbor"; break;
+        case ScaleBicubic: filter = "bicubic"; break;
+        case ScaleLanczos: filter = "lanczos"; break;
+        case ScaleArea: filter = "area"; break;
+        case ScaleBilinear: break;
+    }
+    QString height = "ih";
+    if (file.aspect == AspectAuto)
+        height = "(ih*(1+eq(iw,640)*eq(ih,200)+eq(iw,656)*eq(ih,208)))";
+    else if (file.aspect == AspectFourThree)
+        height = "(iw*3/4)";
+    else if (file.aspect == AspectWide)
+        height = "(iw*9/16)";
+
+    QString factor = QStringLiteral("min(%1/iw,%2/%3)").arg(size.width()).arg(size.height()).arg(height);
+    // Keep fractional reductions when even 1x would crop the picture.
+    if (file.scaling == ScaleInteger)
+        factor = QStringLiteral("if(lt(%1,1),%1,floor(%1))").arg(factor);
+    return QStringLiteral("scale='max(1,round(iw*%1))':'max(1,round(%2*%1))':flags=%3,"
+                          "pad=%4:%5:(ow-iw)/2:(oh-ih)/2,setsar=1")
+        .arg(factor, height, filter).arg(size.width()).arg(size.height());
+}
+
+// A top-down, uncompressed BMP header lets image2pipe read each frame's
+// dimensions without re-encoding or copying the RGB32 pixel buffer.
+static std::array<uchar, 54> bitmapHeader(const QImage &frame)
+{
+    std::array<uchar, 54> header{};
+    header[0] = 'B';
+    header[1] = 'M';
+    qToLittleEndian<quint32>(header.size() + frame.sizeInBytes(), header.data() + 2);
+    qToLittleEndian<quint32>(header.size(), header.data() + 10);
+    qToLittleEndian<quint32>(40, header.data() + 14);
+    qToLittleEndian<qint32>(frame.width(), header.data() + 18);
+    qToLittleEndian<qint32>(-frame.height(), header.data() + 22);
+    header[26] = 1;
+    header[28] = 32;
+    qToLittleEndian<quint32>(frame.sizeInBytes(), header.data() + 34);
+    return header;
+}
+
 struct Output {
     int media;
     Target file;
@@ -275,12 +433,9 @@ struct Output {
     MidiTrack midi;
     Mixer mixer;
     QImage frame;
-    QSize size;
 
     bool push(const Batch &batch)
     {
-        if (file.policy == Manual && start < 0)
-            start = batch.manual;
         if (start < 0 || batch.time <= start)
             return true;
         if (media == Video) {
@@ -290,33 +445,26 @@ struct Output {
             if (frame.isNull() && batch.time - start < 500)
                 return true;
             if (!opened) {
-                size = frame.isNull() ? QSize(640, 480) : frame.size();
-                if (file.height)
-                    size.scale(file.height * 2, file.height, Qt::KeepAspectRatio);
-                size = QSize((size.width()+1) & ~1, (size.height()+1) & ~1);
-                QStringList args{ "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size",
-                                  QString("%1x%2").arg(size.width()).arg(size.height()),
-                                  "-framerate", QString::number(file.fps), "-i", "pipe:0" };
+                if (frame.isNull()) {
+                    frame = QImage(640, 480, QImage::Format_RGB32);
+                    if (frame.isNull())
+                        return false;
+                    frame.fill(Qt::black);
+                }
+                const auto size = canvas(file, frame.size());
+                QStringList args{ "-filter_threads", "2", "-f", "image2pipe", "-c:v", "bmp",
+                                  "-threads", "1", "-probesize", "32", "-framerate", QString::number(file.fps),
+                                  "-i", "pipe:0", "-vf", videoFilter(file, size) };
                 opened = encoder.start(program, args + options(file) + QStringList{ path });
                 if (!opened)
                     return false;
             }
             if (count * 1000 >= (batch.time - start) * file.fps)
                 return true;
-            QImage converted = frame;
-            if (frame.size() != size) {
-                converted = QImage(size, QImage::Format_RGB32);
-                if (converted.isNull())
-                    return false;
-                converted.fill(Qt::black);
-                if (!frame.isNull()) {
-                    QRect box(QPoint(), frame.size().scaled(size, Qt::KeepAspectRatio));
-                    box.moveCenter(converted.rect().center());
-                    QPainter(&converted).drawImage(box, frame);
-                }
-            }
+            const auto header = bitmapHeader(frame);
             while (count * 1000 < (batch.time - start) * file.fps) {
-                if (!encoder.send(converted.constBits(), converted.sizeInBytes()))
+                if (!encoder.send(header.data(), header.size()) ||
+                    !encoder.send(frame.constBits(), frame.sizeInBytes()))
                     return false;
                 ++count;
             }
@@ -365,43 +513,43 @@ struct Output {
 
 using Outputs = std::vector<std::unique_ptr<Output>>;
 
-void run(Outputs outputs)
+void run(Pipeline &p, Outputs outputs)
 {
-    auto &p = pipeState;
     auto fail = [&](Output &out) {
         out.failed = true;
         QString message = out.encoder.error;
         if (message.isEmpty())
             message = QCoreApplication::translate("MainWindow", "Recording failed.");
-        std::lock_guard<std::mutex> guard(p.lock);
-        p.errors << out.file.name + ": " + message;
+        std::lock_guard<std::mutex> guard(hub.lock);
+        hub.errors << out.file.name + ": " + message;
     };
     qint64 time = 0;
     for (;;) {
         Batch batch;
         {
-            std::unique_lock<std::mutex> guard(p.lock);
-            p.changed.wait(guard, [&] { return p.closing || !p.queue.empty(); });
+            std::unique_lock<std::mutex> guard(hub.lock);
+            p.ready.wait(guard, [&] { return p.closing || !p.queue.empty(); });
             if (p.queue.empty())
                 break;
             batch = std::move(p.queue.front());
             p.queue.pop_front();
-            p.queued -= batch.bytes;
-            p.changed.notify_all();
+            hub.queued -= batch.bytes;
+            hub.space.notify_all();
         }
         time = batch.time;
         bool viable = false;
         for (auto &out : outputs) {
             if (!out->failed && !out->push(batch))
                 fail(*out);
-            viable |= !out->failed;
+            viable |= !out->failed && !out->temporary;
         }
         if (!viable) {
-            std::lock_guard<std::mutex> guard(p.lock);
-            p.active = 0;
+            std::lock_guard<std::mutex> guard(hub.lock);
             p.closing = true;
+            for (const auto &queued : p.queue)
+                hub.queued -= queued.bytes;
             p.queue.clear();
-            p.changed.notify_all();
+            hub.updateTaps();
             break;
         }
     }
@@ -411,10 +559,11 @@ void run(Outputs outputs)
     for (auto &out : outputs)
         if (!out->failed && out->opened && out->audio && !out->mux())
             fail(*out);
-    if (p.errors.isEmpty())
+    if (std::none_of(outputs.begin(), outputs.end(), [](const auto &out) { return out->failed; }))
         for (auto &out : outputs)
             if (out->temporary && out->opened)
                 QFile::remove(out->path);
+    std::lock_guard<std::mutex> guard(hub.lock);
     p.done = true;
 }
 
@@ -423,132 +572,151 @@ QString folder()
     return QDir(QString::fromUtf8(usr_path)).absoluteFilePath("recordings");
 }
 
-bool begin(bool manual, QString &error)
+// A stop only detaches its own taps. Finalization, including the last mux,
+// happens on that recording's worker while other captures keep running.
+QStringList reap(bool shutdown = false)
 {
-    auto &p = pipeState;
-    const auto audio = load(Audio);
-    const auto video = load(Video);
-    const auto midi = load(Midi);
-    const auto armed = [manual](const Target &t) {
-        return !t.sources.isEmpty() && (t.policy == Automatic || t.policy == Delayed || (manual && t.policy == Manual));
-    };
-    if (!std::any_of(audio.cbegin(), audio.cend(), armed) &&
-        !std::any_of(video.cbegin(), video.cend(), armed) &&
-        !std::any_of(midi.cbegin(), midi.cend(), armed)) {
-        if (manual)
-            error = QCoreApplication::translate("MainWindow", "No file outputs are enabled.");
-        return false;
+    std::vector<std::unique_ptr<Pipeline>> finished;
+    {
+        std::lock_guard<std::mutex> guard(hub.lock);
+        auto &sessions = hub.sessions;
+        for (auto it = sessions.begin(); it != sessions.end();) {
+            if (!shutdown && !(*it)->done) {
+                ++it;
+                continue;
+            }
+            hub.close(**it);
+            finished.push_back(std::move(*it));
+            it = sessions.erase(it);
+        }
+        if (!finished.empty())
+            hub.updateTaps();
     }
+    for (auto &p : finished)
+        p->worker.join();
+    std::lock_guard<std::mutex> guard(hub.lock);
+    QStringList errors;
+    errors.swap(hub.errors);
+    return errors;
+}
 
-    QDir root(folder());
-    const QString stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss-zzz");
-    if (!root.mkpath(".") || !root.mkdir(stamp) || !root.cd(stamp)) {
-        error = QCoreApplication::translate("MainWindow", "Cannot create recording folder.") + "\n" + folder();
-        return false;
+Pipeline *running(const QString &key)
+{
+    for (const auto &p : hub.sessions)
+        if (!p->closing && p->group.key() == key)
+            return p.get();
+    return nullptr;
+}
+
+// Allow an immediate second take while the first file is being muxed,
+// but bound the number of finalizing encoders on rapid stop/start.
+bool available(const QString &key)
+{
+    int finishing = 0;
+    for (const auto &p : hub.sessions) {
+        if (p->group.key() == key && (!p->closing || ++finishing >= 2))
+            return false;
     }
+    return true;
+}
+
+QString begin(const QVector<Group> &groups, bool startup)
+{
+    if (groups.isEmpty())
+        return {};
+    QDir root(folder());
+    QString stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss-zzz");
+    if (root.exists(stamp))
+        stamp += "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!root.mkpath(".") || !root.mkdir(stamp) || !root.cd(stamp))
+        return QCoreApplication::translate("MainWindow", "Cannot create recording folder.") + "\n" + folder();
+
     // Older VM files can supply a legacy FFmpeg override. Only run a custom
     // path unattended once the user has selected it in host preferences.
     const auto configured = QString::fromUtf8(video_input_ffmpeg);
     const auto approved = configured.isEmpty() ? QString() : QSettings().value("Recording/FFmpeg").toString();
     const auto program = qt_video_input_ffmpeg_executable(configured == approved ? configured : QString());
-    Outputs outputs;
-    p.mask = Clock;
-    p.manualMask = 0;
-    p.delayed.clear();
-    p.elapsed = 0;
-    auto add = [&](int media, const Target &t, bool temporary = false) -> Output * {
-        if (t.policy == Off || t.sources.isEmpty())
-            return nullptr;
-        if (media != Midi && program.isEmpty()) {
-            if (armed(t))
-                error = QCoreApplication::translate("MainWindow", "FFmpeg was not found.");
-            return nullptr;
-        }
-        auto out = std::make_unique<Output>();
-        out->file = t;
-        out->media = media;
-        out->program = program;
-        out->temporary = temporary;
-        out->start = t.policy == Manual ? -1 : t.policy == Delayed ? 1000LL * t.seconds : 0;
-        QString safe = t.name;
-        safe.replace(QRegularExpression(QStringLiteral("[^\\p{L}\\p{N} _-]")), "_");
-        out->stem = root.absoluteFilePath(QString::number(outputs.size() + 1) + "-" + safe);
-        out->path = out->stem + (temporary ? ".track." : ".") + extension(t);
-        const unsigned tap = media == Audio ? Sound : media == Midi ? Events :
-                             t.sources.first() == "1" ? SecondScreen : FirstScreen;
-        if (t.policy == Manual)
-            p.manualMask |= tap;
-        else if (t.policy == Delayed)
-            p.delayed.append(qMakePair(out->start, tap));
-        else
-            p.mask |= tap;
-        outputs.push_back(std::move(out));
-        return outputs.back().get();
-    };
-    for (const auto &t : audio)
-        add(Audio, t);
-    for (const auto &t : midi)
-        add(Midi, t);
-    for (const auto &t : video) {
-        auto *out = add(Video, t);
-        if (!out || t.audio.isEmpty())
+    QString error;
+    int number = 0;
+    std::lock_guard<std::mutex> guard(hub.lock);
+    for (const auto &g : groups) {
+        if (!available(g.key()))
             continue;
-        for (auto a : audio) {
-            if (a.id != t.audio || a.sources.isEmpty())
-                continue;
-            // Share the encoded stream only when the two timelines agree.
-            for (const auto &other : outputs)
-                if (other->media == Audio && other->file.id == a.id && other->start == out->start)
-                    out->audio = other.get();
-            if (!out->audio) {
-                a.policy = t.policy;
-                a.seconds = t.seconds;
-                out->audio = add(Audio, a, true);
-            }
-            out->path = out->stem + ".video." + extension(t);
-            break;
+        if (g.media != Midi && program.isEmpty()) {
+            error = QCoreApplication::translate("MainWindow", "FFmpeg was not found.");
+            continue;
         }
+        auto p = std::make_unique<Pipeline>();
+        p->group = g;
+        if (startup && g.first().policy == Delayed)
+            p->delay = 1000LL * g.first().seconds;
+        Outputs outputs;
+        auto add = [&](int media, const Target &t, bool temporary = false) {
+            auto out = std::make_unique<Output>();
+            out->file = t;
+            out->media = media;
+            out->program = program;
+            out->temporary = temporary;
+            out->start = p->delay;
+            QString safe = t.name;
+            safe.replace(QRegularExpression(QStringLiteral("[^\\p{L}\\p{N} _-]")), "_");
+            out->stem = root.absoluteFilePath(QString::number(++number) + "-" + safe);
+            out->path = out->stem + (temporary ? ".track." : ".") + extension(t);
+            p->mask |= media == Audio ? Sound : media == Midi ? Events :
+                       t.sources.first() == "1" ? SecondScreen : FirstScreen;
+            outputs.push_back(std::move(out));
+            return outputs.back().get();
+        };
+        auto *track = g.track.id.isEmpty() ? nullptr : add(Audio, g.track, !g.keepTrack);
+        for (const auto &t : g.files) {
+            auto *out = add(g.media, t);
+            if (track) {
+                out->audio = track;
+                out->path = out->stem + ".video." + extension(t);
+            }
+        }
+        p->worker = std::thread(run, std::ref(*p), std::move(outputs));
+        hub.sessions.push_back(std::move(p));
     }
-    if (manual)
-        p.mask |= p.manualMask;
-    if (outputs.empty() || (p.mask == Clock && p.delayed.isEmpty()))
-        return false;
-    std::sort(p.delayed.begin(), p.delayed.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
-    std::lock_guard<std::mutex> guard(p.lock);
-    p.closing = p.paused = p.done = false;
-    p.time = p.queued = 0;
-    p.manual = manual ? 0 : -1;
-    p.pending = {};
-    p.errors.clear();
-    p.reported = 0;
-    p.worker = std::thread(run, std::move(outputs));
-    p.active = p.mask;
-    return true;
+    hub.updateTaps();
+    return error;
 }
 
-void stop()
-{
-    auto &p = pipeState;
-    std::lock_guard<std::mutex> guard(p.lock);
-    p.active = 0;
-    if (p.worker.joinable() && !p.closing) {
-        p.closing = true;
-        p.submit();
-    }
-}
-
-struct Controls : QObject {
-    QWidget *owner;
+struct Buttons {
     QAction *record, *pause, *finish;
-    QTimer timer;
-    QToolButton *indicator = nullptr;
-
-    explicit Controls(QWidget *window, QMenu *tools) : QObject(window), owner(window)
+    QMenu *menu;
+    explicit Buttons(QMenu *menu) : menu(menu)
     {
-        auto *menu = tools->addMenu(QCoreApplication::translate("MainWindow", "Recording"));
         record = menu->addAction(QIcon(":/settings/qt/icons/record.ico"), QCoreApplication::translate("MainWindow", "&Record"));
         pause = menu->addAction(QIcon(":/menuicons/qt/icons/pause.ico"), QCoreApplication::translate("MainWindow", "&Pause"));
         finish = menu->addAction(QIcon(":/menuicons/qt/icons/stop.ico"), QCoreApplication::translate("MainWindow", "Stop"));
+        for (auto *action : { record, pause, finish })
+            action->setAutoRepeat(false);
+        pause->setCheckable(true);
+    }
+
+    void state(bool canStart, bool busy, bool paused)
+    {
+        record->setEnabled(canStart);
+        pause->setEnabled(busy);
+        pause->setChecked(busy && paused);
+        finish->setEnabled(busy);
+    }
+};
+
+struct Controls : QObject {
+    QWidget *owner;
+    Buttons all;
+    QTimer timer;
+    QToolButton *indicator = nullptr;
+    QAction *divider;
+    QVector<Group> groups;
+    QVector<Buttons> individual;
+
+    explicit Controls(QWidget *window, QMenu *tools)
+        : QObject(window), owner(window), all(tools->addMenu(QCoreApplication::translate("MainWindow", "Recording")))
+    {
+        auto *menu = all.menu;
         if (auto *main = qobject_cast<QMainWindow *>(owner)) {
             indicator = new QToolButton(main);
             indicator->setAutoRaise(true);
@@ -559,51 +727,26 @@ struct Controls : QObject {
             main->statusBar()->addPermanentWidget(indicator);
             indicator->hide();
         }
-        record->setObjectName("record_start");
-        pause->setObjectName("record_pause");
-        finish->setObjectName("record_stop");
-        for (auto *action : { record, pause, finish })
-            action->setAutoRepeat(false);
-        pause->setCheckable(true);
+        all.record->setObjectName("record_start");
+        all.pause->setObjectName("record_pause");
+        all.finish->setObjectName("record_stop");
+        menu->insertSection(all.record, QCoreApplication::translate("SettingsInputRouting", "User controlled"));
+        connectButtons(all, {});
         menu->addSeparator();
+        divider = menu->addSeparator();
         auto *open = menu->addAction(QCoreApplication::translate("MainWindow", "Open recordings folder"));
         connect(open, &QAction::triggered, this, [] {
             if (QDir().mkpath(folder()))
                 QDesktopServices::openUrl(QUrl::fromLocalFile(folder()));
         });
-        connect(record, &QAction::triggered, this, [this] { start(true); });
-        connect(pause, &QAction::triggered, this, [this](bool checked) {
-            auto &p = pipeState;
-            std::lock_guard<std::mutex> guard(p.lock);
-            p.paused = checked;
-            if (!p.closing)
-                p.active = checked ? 0 : p.mask;
-            update();
-        });
-        connect(finish, &QAction::triggered, this, [this] { stop(); update(); });
         connect(&timer, &QTimer::timeout, this, [this] {
-            auto &p = pipeState;
-            if (indicator && p.worker.joinable() && !p.closing) {
-                const auto seconds = p.elapsed.load() / 1000;
-                indicator->setText(QStringLiteral("%1:%2:%3").arg(seconds / 3600, 2, 10, QLatin1Char('0'))
-                                   .arg(seconds / 60 % 60, 2, 10, QLatin1Char('0')).arg(seconds % 60, 2, 10, QLatin1Char('0')));
-            }
-            if (!p.worker.joinable() || p.done) {
-                timer.stop();
-                if (p.worker.joinable())
-                    p.worker.join();
-                update();
-            }
-            QStringList messages;
-            {
-                std::lock_guard<std::mutex> guard(p.lock);
-                messages = p.errors.mid(p.reported);
-                p.reported = p.errors.size();
-            }
-            if (!messages.isEmpty())
-                warning(messages.join('\n'));
+            const auto errors = reap();
+            update();
+            if (!errors.isEmpty())
+                warning(errors.join('\n'));
         });
-        start(false);
+        refresh();
+        start({}, true);
     }
 
     void warning(const QString &message)
@@ -614,66 +757,162 @@ struct Controls : QObject {
         box->open();
     }
 
-    void start(bool manual)
+    void refresh()
     {
-        auto &p = pipeState;
-        if (p.worker.joinable()) {
-            std::lock_guard<std::mutex> guard(p.lock);
-            p.manual = p.time;
-            p.mask |= p.manualMask;
-            if (!p.closing && !p.paused)
-                p.active = p.mask;
-        } else {
-            QString error;
-            if (begin(manual, error))
-                timer.start(200);
-            if (!error.isEmpty())
-                warning(error);
+        groups = configuredGroups();
+        // Keep a running take reachable even if its route was removed.
+        {
+            std::lock_guard<std::mutex> guard(hub.lock);
+            for (const auto &p : hub.sessions) {
+                if (p->closing)
+                    continue;
+                auto it = std::find_if(groups.begin(), groups.end(), [&](const Group &g) { return g.key() == p->group.key(); });
+                if (it == groups.end())
+                    groups.append(p->group);
+                else
+                    *it = p->group;
+            }
         }
+        for (const auto &buttons : individual) {
+            all.menu->removeAction(buttons.menu->menuAction());
+            buttons.menu->setObjectName({});
+            buttons.menu->deleteLater();
+        }
+        individual.clear();
+        for (const auto &g : groups) {
+            auto *menu = new QMenu(g.title().replace("&", "&&"), all.menu);
+            menu->setObjectName(g.key());
+            all.menu->insertMenu(divider, menu);
+            individual.append(Buttons(menu));
+            connectButtons(individual.last(), g.key());
+        }
+        update();
+    }
+
+    // The top-level actions and their keyboard shortcuts only address manual
+    // outputs. A named submenu always addresses exactly one linked group.
+    static bool matches(const Group &g, const QString &key)
+    {
+        return key.isEmpty() ? g.first().policy == Manual : g.key() == key;
+    }
+
+    void connectButtons(const Buttons &buttons, const QString &key)
+    {
+        connect(buttons.record, &QAction::triggered, this, [this, key] { start(key); });
+        connect(buttons.pause, &QAction::triggered, this, [this, key](bool paused) { change(key, false, paused); });
+        connect(buttons.finish, &QAction::triggered, this, [this, key] { change(key, true, false); });
+    }
+
+    void change(const QString &key, bool stop, bool paused)
+    {
+        {
+            std::lock_guard<std::mutex> guard(hub.lock);
+            for (auto &p : hub.sessions) {
+                if (p->closing || !matches(p->group, key))
+                    continue;
+                if (stop)
+                    hub.close(*p);
+                else
+                    p->paused = paused;
+            }
+            hub.updateTaps();
+        }
+        if (stop)
+            refresh();
+        else
+            update();
+    }
+
+    void start(const QString &key, bool startup = false)
+    {
+        QVector<Group> selected;
+        {
+            std::lock_guard<std::mutex> guard(hub.lock);
+            for (const auto &g : groups)
+                if ((startup ? g.first().policy != Manual : matches(g, key)) && available(g.key()))
+                    selected.append(g);
+        }
+        const auto error = begin(selected, startup);
+        if (!error.isEmpty())
+            warning(error);
         update();
     }
 
     void update()
     {
-        const auto &p = pipeState;
-        const bool running = p.worker.joinable() && !p.closing;
-        record->setEnabled(!p.worker.joinable() || (running && p.manualMask && p.manual == -1 && !p.paused));
-        pause->setEnabled(running);
-        pause->setChecked(running && p.paused);
-        finish->setEnabled(running);
-        if (indicator) {
-            indicator->setIcon(p.paused ? pause->icon() : record->icon());
-            indicator->setVisible(p.worker.joinable());
-            if (!running)
-                indicator->setText(QStringLiteral("…"));
-            else if (!p.elapsed)
-                indicator->setText(QStringLiteral("00:00:00"));
+        bool canStart = false, busy = false, paused = true;
+        bool any = false, allPaused = true;
+        qint64 elapsed = 0;
+        struct State { bool available, running, paused; };
+        QVector<State> states;
+        states.reserve(groups.size());
+        bool pending;
+        {
+            std::lock_guard<std::mutex> guard(hub.lock);
+            pending = !hub.sessions.empty();
+            for (const auto &g : groups) {
+                const auto key = g.key();
+                const auto *p = running(key);
+                states.append(State{ !p && available(key), p != nullptr, p && p->paused });
+                if (p)
+                    elapsed = qMax(elapsed, p->time - p->delay);
+            }
         }
+        // QAction changes can invoke slots synchronously. Keep the capture
+        // callbacks free to enqueue samples during UI updates.
+        for (int i = 0; i < states.size(); ++i) {
+            const auto &s = states.at(i);
+            auto &buttons = individual[i];
+            buttons.state(s.available, s.running, s.paused);
+            buttons.menu->setIcon(!s.running ? QIcon() : s.paused ? all.pause->icon() : all.record->icon());
+            if (groups.at(i).first().policy == Manual) {
+                canStart |= s.available;
+                busy |= s.running;
+                paused &= !s.running || s.paused;
+            }
+            any |= s.running;
+            allPaused &= !s.running || s.paused;
+        }
+        all.state(canStart, busy, paused);
+        if (indicator) {
+            indicator->setIcon(allPaused && any ? all.pause->icon() : all.record->icon());
+            indicator->setVisible(pending);
+            const auto seconds = elapsed / 1000;
+            indicator->setText(!any ? QStringLiteral("…") :
+                QStringLiteral("%1:%2:%3").arg(seconds / 3600, 2, 10, QLatin1Char('0'))
+                    .arg(seconds / 60 % 60, 2, 10, QLatin1Char('0')).arg(seconds % 60, 2, 10, QLatin1Char('0')));
+        }
+        if (!pending)
+            timer.stop();
+        else if (!timer.isActive())
+            timer.start(200);
     }
 };
+QPointer<Controls> controls;
 }
 
 QList<QAction *> install(QWidget *owner, QMenu *tools)
 {
-    auto *controls = new Controls(owner, tools);
+    controls = new Controls(owner, tools);
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, owner, &shutdown);
-    return { controls->record, controls->pause, controls->finish };
+    return { controls->all.record, controls->all.pause, controls->all.finish };
+}
+
+void refresh()
+{
+    if (controls)
+        controls->refresh();
 }
 
 void shutdown()
 {
-    auto &p = pipeState;
-    stop();
-    if (p.worker.joinable())
-        p.worker.join();
-    for (const auto &message : p.errors)
+    for (const auto &message : reap(true))
         qWarning().noquote() << message;
 }
 
 void capture(int monitor, const QRect &rect, const bitmap_t *picture)
 {
-    auto &p = pipeState;
-    if (monitor < 0 || monitor > 1 || !(p.active.load() & (FirstScreen << monitor)) ||
+    if (monitor < 0 || monitor > 1 || !(hub.active.load() & (FirstScreen << monitor)) ||
         !picture || rect.isEmpty() || !QRect(0, 0, qMin(picture->w, 2048), qMin(picture->h, 2048)).contains(rect))
         return;
     QImage frame(rect.size(), QImage::Format_RGB32);
@@ -681,11 +920,13 @@ void capture(int monitor, const QRect &rect, const bitmap_t *picture)
         return;
     for (int y = 0; y < rect.height(); ++y)
         video_copy(frame.scanLine(y), picture->line[rect.y() + y] + rect.x(), rect.width() * 4);
-    std::lock_guard<std::mutex> guard(p.lock);
-    if (p.active & (FirstScreen << monitor)) {
-        auto &last = p.pending.images[monitor];
-        p.pending.bytes += frame.sizeInBytes() - last.sizeInBytes();
-        last = std::move(frame);
+    std::lock_guard<std::mutex> guard(hub.lock);
+    for (const auto &p : hub.sessions) {
+        if (!(p->taps() & (FirstScreen << monitor)))
+            continue;
+        auto &last = p->pending.images[monitor];
+        p->pending.bytes += frame.sizeInBytes() - last.sizeInBytes();
+        last = frame;
     }
 }
 }
@@ -695,17 +936,20 @@ recording_audio(const void *stream, int slot, const char *key, const void *sampl
                 int gain, int wide, int audible)
 {
     using namespace Recording;
-    auto &p = pipeState;
-    if (!(p.active & Sound) || !samples || frames <= 0 || frames > 262144 || rate < 1000)
+    if (!(hub.active & Sound) || !samples || frames <= 0 || frames > 262144 || rate < 1000)
         return;
     const int bytes = frames * (wide ? 8 : 4);
-    std::lock_guard<std::mutex> guard(p.lock);
-    if ((p.active & Sound) && p.pending.bytes < MaxQueued) {
-        p.pending.audio.append({ stream, QStringLiteral("slot:%1").arg(slot),
-                                 key && *key ? "key:" + QString::fromUtf8(key) : QString(),
-                                 QByteArray(static_cast<const char *>(samples), bytes),
-                                 rate, gain, bool(wide), bool(audible), p.time });
-        p.pending.bytes += bytes;
+    AudioBlock block{ stream, QStringLiteral("slot:%1").arg(slot),
+                      key && *key ? "key:" + QString::fromUtf8(key) : QString(),
+                      QByteArray(static_cast<const char *>(samples), bytes),
+                      rate, gain, bool(wide), bool(audible), 0 };
+    std::lock_guard<std::mutex> guard(hub.lock);
+    for (const auto &p : hub.sessions) {
+        if ((p->taps() & Sound) && p->pending.bytes < MaxQueued) {
+            block.time = p->time;
+            p->pending.audio.append(block);
+            p->pending.bytes += bytes;
+        }
     }
 }
 
@@ -713,13 +957,14 @@ extern "C" void
 recording_midi(const void *port, unsigned char byte)
 {
     using namespace Recording;
-    auto &p = pipeState;
-    if (!(p.active & Events))
+    if (!(hub.active & Events))
         return;
-    std::lock_guard<std::mutex> guard(p.lock);
-    if ((p.active & Events) && p.pending.midi.size() < 65536) {
-        p.pending.midi.append({ port, byte, p.time });
-        p.pending.bytes += sizeof(Byte);
+    std::lock_guard<std::mutex> guard(hub.lock);
+    for (const auto &p : hub.sessions) {
+        if ((p->taps() & Events) && p->pending.midi.size() < 65536) {
+            p->pending.midi.append({ port, byte, p->time });
+            p->pending.bytes += sizeof(Byte);
+        }
     }
 }
 
@@ -727,23 +972,22 @@ extern "C" void
 recording_tick(int milliseconds)
 {
     using namespace Recording;
-    auto &p = pipeState;
-    if (!p.active)
+    if (!hub.active)
         return;
-    std::unique_lock<std::mutex> guard(p.lock);
-    if (!p.active)
-        return;
-    auto before = p.time;
-    p.time += milliseconds;
-    p.elapsed = p.time;
-    while (!p.delayed.isEmpty() && p.time >= p.delayed.last().first) {
-        p.mask |= p.delayed.takeLast().second;
-        p.active = p.mask;
-    }
-    if (p.mask == Clock || before / 10 == p.time / 10)
-        return;
+    std::unique_lock<std::mutex> guard(hub.lock);
     // Backpressure only between CPU quanta, never inside a sound or video callback.
-    p.changed.wait(guard, [&] { return p.closing || (p.queued < MaxQueued && p.queue.size() < 100); });
-    if (!p.closing)
-        p.submit();
+    hub.space.wait(guard, [] {
+        return !hub.active || (hub.queued < MaxQueued &&
+            std::none_of(hub.sessions.begin(), hub.sessions.end(), [](const auto &p) { return p->queue.size() >= 100; }));
+    });
+    for (auto &p : hub.sessions) {
+        if (!p->taps())
+            continue;
+        const auto before = p->time;
+        p->time += milliseconds;
+        if (before < p->delay && p->time >= p->delay)
+            hub.updateTaps();
+        if (p->time > p->delay && before / 10 != p->time / 10)
+            hub.submit(*p);
+    }
 }

@@ -14,6 +14,8 @@ struct bitmap_t;
 namespace Recording {
 enum Media { Video, Audio, Midi };
 enum Policy { Manual, Delayed, Off, Automatic };
+enum Scaling { ScaleBilinear, ScaleNearest, ScaleInteger, ScaleBicubic, ScaleLanczos, ScaleArea };
+enum Aspect { AspectAuto, AspectSquare, AspectFourThree, AspectWide };
 constexpr int MaxFiles = 8;
 
 struct Target {
@@ -24,6 +26,8 @@ struct Target {
     int seconds = 10;
     int fps = 60;
     int height = 0;
+    Scaling scaling = ScaleBilinear;
+    Aspect aspect = AspectAuto;
     int quality = 20;
     int bitrate = 192;
     int speed = 1;
@@ -40,6 +44,7 @@ QString linkedExtension(const Target &video, const Target &audio);
 QStringList options(const Target &file);
 
 QList<QAction *> install(QWidget *owner, QMenu *tools);
+void refresh();
 void shutdown();
 void capture(int monitor, const QRect &rect, const bitmap_t *picture);
 }
