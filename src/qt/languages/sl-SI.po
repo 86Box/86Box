@@ -461,9 +461,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Utišaj"
 
-msgid "E&mpty"
-msgstr "&Prazen"
-
 msgid "Reload previous image"
 msgstr "Naloži zadnjo sliko"
 
@@ -503,14 +500,8 @@ msgstr "V redu"
 msgid "Cancel"
 msgstr "Prekliči"
 
-msgid "&Default"
-msgstr "Privzeto"
-
 msgid "Language:"
 msgstr "Jezik:"
-
-msgid "Gain"
-msgstr "Ojačanje"
 
 msgid "File name:"
 msgstr "Ime datoteke:"
@@ -520,9 +511,6 @@ msgstr "Velikost diska:"
 
 msgid "RPM mode:"
 msgstr "Način števila obratov:"
-
-msgid "Progress:"
-msgstr "Napredek:"
 
 msgid "Width:"
 msgstr "Širina:"
@@ -545,12 +533,6 @@ msgstr "Učinkovitost"
 msgid "Machine type:"
 msgstr "Vrsta sistema:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 in 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (razno)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (enonapetostni)"
 
@@ -571,9 +553,6 @@ msgstr "Procesor:"
 
 msgid "CPU type:"
 msgstr "Vrsta procesorja:"
-
-msgid "Speed:"
-msgstr "Hitrost:"
 
 msgid "Frequency:"
 msgstr "Takt:"
@@ -779,9 +758,6 @@ msgstr "Izhod MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Samostojen MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Uporabi FLOAT32 za zvok"
-
 msgid "FM synth driver:"
 msgstr "Gonilnik sintetizacije FM:"
 
@@ -947,12 +923,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "Trdi diski:"
-
-msgid "Firmware Version"
-msgstr "Različica programske opreme"
-
 msgid "DSP Version"
 msgstr "Različica DSP-ja"
 
@@ -1012,9 +982,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektorji:"
 
@@ -1069,11 +1036,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1261,9 +1225,6 @@ msgstr "Zvok"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Omrežje"
 
@@ -1422,9 +1383,6 @@ msgstr "Pritisnite %1 ali srednji gumb za izpust miške"
 
 msgid "Press %1 or side button to release mouse"
 msgstr ""
-
-msgid "Bus"
-msgstr "Vodilo"
 
 msgid "File"
 msgstr "Datoteka"
@@ -2192,6 +2150,12 @@ msgstr "Izberi &ikono…"
 msgid "Select an icon"
 msgstr "Izberi ikono"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&loniraj…"
 
@@ -2240,12 +2204,6 @@ msgstr "Napaka pri odstranjevanju imenika"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Nekaterih datotek v imeniku naprave ni bilo mogoče izbrisati. Prosimo, izbrišite jih ročno."
 
-msgid "Build"
-msgstr "Kompilacija"
-
-msgid "Version"
-msgstr "Različica"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Posodobitev programa 86Box je na voljo: %1 %2"
 
@@ -2281,12 +2239,6 @@ msgstr "Ni zajemov zaslona"
 
 msgid "Search"
 msgstr "Išči"
-
-msgid "Searching for VMs…"
-msgstr "Iskanje navideznih naprav…"
-
-msgid "Found %1"
-msgstr "%1 najden"
 
 msgid "System"
 msgstr "Sistem"
@@ -2363,14 +2315,8 @@ msgstr "Ne morem prebrati datoteke"
 msgid "Unable to write file"
 msgstr "Ne morem pisati v datoteko"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Slike HDI ali HDX, ki nimajo sektorjev velikosti 512 bajtov, niso podprte."
-
 msgid "Disk image file already exists"
 msgstr "Datoteka s sliko diska že obstaja"
-
-msgid "Please specify a valid file name."
-msgstr "Prosim, navedite veljavno ime datoteke."
 
 msgid "Disk image created"
 msgstr "Slika diska ustvarjena"
@@ -3133,9 +3079,6 @@ msgstr "Revizija"
 msgid "Controller"
 msgstr "Krmilnik"
 
-msgid "Show Crosshair"
-msgstr "Prikaži križišče"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3238,12 +3181,6 @@ msgstr "Naslov Adlib"
 msgid "Use EEPROM setting"
 msgstr "Uporabi nastavitve z EEPROM-a"
 
-msgid "WSS IRQ"
-msgstr "IRQ WSS"
-
-msgid "WSS DMA"
-msgstr "DMA WSS"
-
 msgid "RTC IRQ"
 msgstr "IRQ ure v realnem času"
 
@@ -3261,9 +3198,6 @@ msgstr "Omogoči OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Vhod MIDI za sprejem (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Nizki DMA SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Različica 6CH (6-kanalni)"
@@ -3298,9 +3232,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Vrsta GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Omogoči ukaz 0x04 \"Zapusti 86Box\""
 
@@ -3330,12 +3261,6 @@ msgstr "Nabor znakov"
 
 msgid "XGA type"
 msgstr "Vrsta kartice XGA"
-
-msgid "Instance"
-msgstr "Primerek"
-
-msgid "MMIO Address"
-msgstr "Naslov MMIO"
 
 msgid "RAMDAC type"
 msgstr "Vrsta RAMDAC"
@@ -3516,9 +3441,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Omogoči EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Naslov za > 2 MB"
@@ -4456,9 +4378,6 @@ msgstr "Desni kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Dovoli posodobitev BIOS-a preko Flash-a"
 
-msgid "Slot #"
-msgstr "Slot št."
-
 msgid "Parallel Port"
 msgstr "Paralelna vrata"
 
@@ -4579,9 +4498,6 @@ msgstr "932 (japonščina)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (tradicionalna kitajščina)"
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4589,9 +4505,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -5033,9 +4946,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5049,9 +4959,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6377,9 +6284,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6419,9 +6323,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6440,7 +6341,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

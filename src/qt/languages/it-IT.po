@@ -461,9 +461,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Muto"
 
-msgid "E&mpty"
-msgstr "&Espelli"
-
 msgid "Reload previous image"
 msgstr "Ricarica l'immagine precedente"
 
@@ -503,14 +500,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Annulla"
 
-msgid "&Default"
-msgstr "&Predefinito"
-
 msgid "Language:"
 msgstr "Lingua:"
-
-msgid "Gain"
-msgstr "Guadagno"
 
 msgid "File name:"
 msgstr "Nome file:"
@@ -520,9 +511,6 @@ msgstr "Dimensioni disco:"
 
 msgid "RPM mode:"
 msgstr "Modalità RPM:"
-
-msgid "Progress:"
-msgstr "Progresso:"
 
 msgid "Width:"
 msgstr "Larghezza:"
@@ -545,12 +533,6 @@ msgstr "Prestazioni"
 msgid "Machine type:"
 msgstr "Tipo di macchina:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 e 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (vari)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (a una tensione)"
 
@@ -571,9 +553,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "Tipo di CPU:"
-
-msgid "Speed:"
-msgstr "Velocità:"
 
 msgid "Frequency:"
 msgstr "Frequenza:"
@@ -779,9 +758,6 @@ msgstr "Uscita MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Scheda dedicata MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Usa suono FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Driver sintetizzatore FM:"
 
@@ -947,12 +923,6 @@ msgstr "Turbo IDE"
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr "Rimuove il limite di velocità del trasferimento dei dati sull'interfaccia IDE. Saranno comunque rispettati i tempi di accesso per i dischi rigidi e le unità CD-ROM."
 
-msgid "Hard disks:"
-msgstr "Dischi rigidi:"
-
-msgid "Firmware Version"
-msgstr "Versione firmware"
-
 msgid "DSP Version"
 msgstr "Versione DSP"
 
@@ -1012,9 +982,6 @@ msgstr "Questi controller IDE richiedono canali già occupati da un altro dispos
 msgid "Do you want to save the configuration anyway?"
 msgstr "Vuoi salvare comunque la configurazione?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Settori:"
 
@@ -1069,11 +1036,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1267,9 +1231,6 @@ msgstr "Audio"
 msgid "%1 (not detected)"
 msgstr "%1 (non rilevato)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (sarà ricampionato dal sistema)"
-
 msgid "Network"
 msgstr "Rete"
 
@@ -1432,9 +1393,6 @@ msgstr "Premi %1 o pulsante centrale per rilasciare il mouse"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Premi %1 o il pulsante laterale per rilasciare il mouse"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "File"
@@ -2234,6 +2192,12 @@ msgstr "Imposta &icona…"
 msgid "Select an icon"
 msgstr "Seleziona un'icona"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "C&lona…"
 
@@ -2282,12 +2246,6 @@ msgstr "Rimozione directory non riuscita"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Non è stato possibile eliminare alcuni file nella directory della macchina. Sarà necessario eliminarli manualmente."
 
-msgid "Build"
-msgstr "Build"
-
-msgid "Version"
-msgstr "Versione"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "È disponibile un aggiornamento per 86Box: %1 %2"
 
@@ -2329,12 +2287,6 @@ msgstr "Nessuna istantanea dello schermo"
 
 msgid "Search"
 msgstr "Cerca"
-
-msgid "Searching for VMs…"
-msgstr "Ricerca delle macchine virtuali…"
-
-msgid "Found %1"
-msgstr "Trovato %1"
 
 msgid "System"
 msgstr "Sistema"
@@ -2411,14 +2363,8 @@ msgstr "Impossibile leggere il file"
 msgid "Unable to write file"
 msgstr "Impossibile scrivere il file"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Le immagini HDI o HDX con settori di dimensioni diverse da 512 non sono supportati."
-
 msgid "Disk image file already exists"
 msgstr "L'immagine disco esiste già"
-
-msgid "Please specify a valid file name."
-msgstr "Specifica un nome file valido."
 
 msgid "Disk image created"
 msgstr "Immagine disco creata"
@@ -3218,9 +3164,6 @@ msgstr "Revisione"
 msgid "Controller"
 msgstr "Controller"
 
-msgid "Show Crosshair"
-msgstr "Mostra mirino"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3323,12 +3266,6 @@ msgstr "Indirizzo Adlib"
 msgid "Use EEPROM setting"
 msgstr "Utilizza impostazione EEPROM"
 
-msgid "WSS IRQ"
-msgstr "IRQ WSS"
-
-msgid "WSS DMA"
-msgstr "DMA WSS"
-
 msgid "RTC IRQ"
 msgstr "IRQ dell'ora in tempo reale"
 
@@ -3346,9 +3283,6 @@ msgstr "Abilita OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Ricezione dell'ingresso MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "DMA basso SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Variante 6CH (6 canali)"
@@ -3383,9 +3317,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Tipo di GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Abilita il comando 0x04 \"Esci da 86Box\""
 
@@ -3415,12 +3346,6 @@ msgstr "Set di caratteri"
 
 msgid "XGA type"
 msgstr "Tipo di XGA"
-
-msgid "Instance"
-msgstr "Istanza"
-
-msgid "MMIO Address"
-msgstr "Indirizzo MMIO"
 
 msgid "RAMDAC type"
 msgstr "Tipo di RAMDAC"
@@ -3601,9 +3526,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Abilita EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Indirizzo per > 2 MB"
@@ -4563,9 +4485,6 @@ msgstr "Canale destro"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permetti aggiornamenti di BIOS via Flash"
 
-msgid "Slot #"
-msgstr "Slot nr."
-
 msgid "Parallel Port"
 msgstr "Porta parallela"
 
@@ -4686,9 +4605,6 @@ msgstr "932 (giapponese)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (cinese tradizionale)"
 
-msgid "Sample rate:"
-msgstr "Frequenza di campionamento:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Abilita ingresso audio (microfono/ingresso di linea)"
 
@@ -4697,9 +4613,6 @@ msgstr "Dispositivo di ingresso audio:"
 
 msgid "Audio input sample rate:"
 msgstr "Frequenza di ingresso audio:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Frequenza di campionamento del missaggio sonoro dell'emulatore inviato al dispositivo di uscita audio di sistema."
 
 msgid ""
 "Rate the host input capture device is opened at.\n"
@@ -5200,9 +5113,6 @@ msgstr "Esporta immagine della memoria"
 msgid "Start (hex, register or seg:off):"
 msgstr "Inizio (indirizzo, registro o segmento:scostamento):"
 
-msgid "Length (hex bytes):"
-msgstr "Lunghezza (byte esadecimali):"
-
 msgid "Address space:"
 msgstr "Spazio degli indirizzi:"
 
@@ -5217,9 +5127,6 @@ msgstr "Vengono letti solo la RAM e altri tipi di memoria mappati direttamente. 
 
 msgid "Binary files"
 msgstr "File binari"
-
-msgid "The length must be a hex number above 0."
-msgstr "La lunghezza deve essere un numero esadecimale maggiore di 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "Il byte di riempimento deve essere un numero esadecimale compreso tra 00 e FF."
@@ -6544,9 +6451,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6586,9 +6490,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6607,7 +6508,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

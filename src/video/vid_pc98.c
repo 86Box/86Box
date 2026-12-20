@@ -1938,7 +1938,7 @@ pc98_raster_limits(const pc98_86box_t *d, uint16_t *total_lines,
     unsigned active = (unsigned) g->vbp + g->al;
     unsigned top    = g->vbp;
 
-    if (!g->al || !g->vs || total <= active || total > 1024u) {
+    if (!g->al || !g->vs || total <= active) {
         total        = PC98_DEFAULT_TOTAL_LINES;
         active       = PC98_DEFAULT_ACTIVE_END;
         top          = PC98_DEFAULT_ACTIVE_START;
@@ -2956,7 +2956,7 @@ static const device_config_t pc9801bx4_video_config[] = {
 };
 
 const device_t pc9801bx4_video_device = {
-    .name          = "NEC PC-9801BX4 legacy graphics (experimental)",
+    .name          = "NEC PC-9801BX4 graphics",
     .internal_name = "pc9801bx4_video",
     .flags         = DEVICE_ONBOARD,
     .local         = PC98_MODEL_BX4,
@@ -2981,7 +2981,7 @@ static const device_config_t pc9821xe10_video_config[] = {
 };
 
 const device_t pc9821xe10_video_device = {
-    .name          = "NEC PC-9821Xe10 graphics (experimental)",
+    .name          = "NEC PC-9821Xe10 graphics",
     .internal_name = "pc9821xe10_video",
     .flags         = DEVICE_ONBOARD,
     .local         = PC98_MODEL_BX4,
@@ -2997,7 +2997,7 @@ const device_t pc9821xe10_video_device = {
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
  * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */
 const device_t pc9801da_video_device = {
-    .name          = "NEC PC-9801DA dual GDC + GRCG/EGC (experimental)",
+    .name          = "NEC PC-9801DA dual GDC + GRCG/EGC",
     .internal_name = "pc9801da_video",
     .flags         = DEVICE_ONBOARD,
     .local         = PC98_MODEL_DA,

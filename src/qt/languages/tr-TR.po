@@ -474,9 +474,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Sessize al"
 
-msgid "E&mpty"
-msgstr "Görüntüyü &çıkar"
-
 msgid "Reload previous image"
 msgstr "Önceki görüntüyü yeniden seç"
 
@@ -516,14 +513,8 @@ msgstr "Tamam"
 msgid "Cancel"
 msgstr "İptal et"
 
-msgid "&Default"
-msgstr "&Varsayılan"
-
 msgid "Language:"
 msgstr "Dil:"
-
-msgid "Gain"
-msgstr "Artış düzeyi"
 
 msgid "File name:"
 msgstr "Dosya adı:"
@@ -533,9 +524,6 @@ msgstr "Disk boyutu:"
 
 msgid "RPM mode:"
 msgstr "RPM modu:"
-
-msgid "Progress:"
-msgstr "İşlem:"
 
 msgid "Width:"
 msgstr "Genişlik:"
@@ -558,12 +546,6 @@ msgstr "Performans"
 msgid "Machine type:"
 msgstr "Makine tipi:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 ve 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Diğer)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (Tek Voltaj)"
 
@@ -584,9 +566,6 @@ msgstr "İşlemci:"
 
 msgid "CPU type:"
 msgstr "İşlemci tipi:"
-
-msgid "Speed:"
-msgstr "Hız:"
 
 msgid "Frequency:"
 msgstr "Saat hızı:"
@@ -794,9 +773,6 @@ msgstr "MIDI Çıkış:"
 msgid "Standalone MPU-401"
 msgstr "Bağımsız MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "FLOAT32 ses kullan"
-
 msgid "FM synth driver:"
 msgstr "FM sentez sürücüsü:"
 
@@ -969,12 +945,6 @@ msgstr ""
 "IDE aktarım modu hız sınırını kaldırır. Sabit disk ve CD-ROM sürücüsü "
 "zamanlamaları hala geçerliliğini korur."
 
-msgid "Hard disks:"
-msgstr "Sabit diskler:"
-
-msgid "Firmware Version"
-msgstr "Bellenim Sürümü"
-
 msgid "DSP Version"
 msgstr "DSP Sürümü"
 
@@ -1035,9 +1005,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Yine de yapılandırmayı kaydetmek ister misiniz?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektörler:"
 
@@ -1092,11 +1059,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1291,9 +1255,6 @@ msgstr "Ses"
 msgid "%1 (not detected)"
 msgstr "%1 (tespit edilemedi)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (ana sistem yeniden örnekleyecek)"
-
 msgid "Network"
 msgstr "Ağ"
 
@@ -1456,9 +1417,6 @@ msgstr "Farenin bırakılması için %1 ya da tekerlek tuşuna basın"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Farenin serbest bırakılması için %1 veya yan tuşa basın"
-
-msgid "Bus"
-msgstr "Veri yolu"
 
 msgid "File"
 msgstr "Dosya"
@@ -2259,6 +2217,12 @@ msgstr "S&imge seç…"
 msgid "Select an icon"
 msgstr "Bir simge seç"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&lonla…"
 
@@ -2307,12 +2271,6 @@ msgstr "Dizin kaldırılamadı"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Makinenin dizinindeki bazı dosyalar silinemedi. Lütfen bu dosyaları elle siliniz."
 
-msgid "Build"
-msgstr "Yapı"
-
-msgid "Version"
-msgstr "Sürüm"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "86Box için bir güncelleme bulunmakta: %1 %2"
 
@@ -2352,12 +2310,6 @@ msgstr "Ekran görüntüsü yok"
 
 msgid "Search"
 msgstr "Ara"
-
-msgid "Searching for VMs…"
-msgstr "Sanal makineler aranıyor…"
-
-msgid "Found %1"
-msgstr "%1 bulundu"
 
 msgid "System"
 msgstr "Sistem"
@@ -2436,15 +2388,8 @@ msgstr "Dosya okunamıyor"
 msgid "Unable to write file"
 msgstr "Dosyanın üzerine yazılamıyor"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr ""
-"512 dışında sektör boyutu olan HDI veya HDX görüntüleri desteklenmemektedir."
-
 msgid "Disk image file already exists"
 msgstr "Disk görüntü dosyası zaten mevcut"
-
-msgid "Please specify a valid file name."
-msgstr "Lütfen geçerli bir dosya ismi belirleyin."
 
 msgid "Disk image created"
 msgstr "Disk görüntüsü oluşturuldu"
@@ -3235,9 +3180,6 @@ msgstr "Sürüm"
 msgid "Controller"
 msgstr "Denetleyici"
 
-msgid "Show Crosshair"
-msgstr "Nişangahı Göster"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3340,12 +3282,6 @@ msgstr "AdLib adresi"
 msgid "Use EEPROM setting"
 msgstr "EEPROM ayarını kullan"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
@@ -3363,9 +3299,6 @@ msgstr "OPL'yi etkinleştir"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "MIDI girişi al (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB düşük DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH varyantı (6 kanallı)"
@@ -3400,9 +3333,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "GUS türü"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "0x04 \"86Box'tan çık\" komutunu etkinleştir"
 
@@ -3432,12 +3362,6 @@ msgstr "Karakter seti"
 
 msgid "XGA type"
 msgstr "XGA türü"
-
-msgid "Instance"
-msgstr "Örnek"
-
-msgid "MMIO Address"
-msgstr "MMIO adresi"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC türü"
@@ -3618,9 +3542,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "EMS'yi etkinleştir"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 MB için adres"
@@ -4566,9 +4487,6 @@ msgstr "Sağ Kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash BIOS güncellemelerine izin ver"
 
-msgid "Slot #"
-msgstr "Slot #"
-
 msgid "Parallel Port"
 msgstr "Paralel Bağlantı Noktası"
 
@@ -4689,9 +4607,6 @@ msgstr "932 (Japonca)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Geleneksel Çince)"
 
-msgid "Sample rate:"
-msgstr "Örnekleme hızı:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Ses girişini etkinleştir (mikrofon/hat girişi)"
 
@@ -4700,10 +4615,6 @@ msgstr "Ses giriş aygıtı:"
 
 msgid "Audio input sample rate:"
 msgstr "Ses girişi örnekleme hızı:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr ""
-"Emülatörün ses örnekleme hızını ana sistemin çıkış aygıtına göre ayarlar."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5145,9 +5056,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5161,9 +5069,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6489,9 +6394,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6531,9 +6433,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr "Donanım İzleyici"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6552,7 +6451,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

@@ -106,6 +106,8 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 
 /* ---- A host source whose audio is either constant or a ramp ---- */
 static int     g_ramp;
+static uint8_t g_test_frame[720 * 480 * 2];
+static bool    g_send_frame;
 
 /* TV station programmes "station-a" and "station-b" have their own sound. */
 static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
@@ -119,7 +121,22 @@ static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
 }
 static void  src_close(void *c) { (void) c; }
 static bool  src_signal(void *c) { return c != NULL; }
-static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref) { (void) c; (void) t; (void) out; (void) ref; return false; }
+static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref)
+{
+    (void) c; (void) t;
+    if (!g_send_frame || !out)
+        return false;
+    *out = (video_input_frame_t) {
+        .data       = g_test_frame,
+        .width      = 720,
+        .height     = 480,
+        .stride     = 720 * 2,
+        .has_signal = true,
+    };
+    if (ref)
+        *ref = NULL;
+    return true;
+}
 static size_t
 src_audio(void *c, int16_t *buf, size_t frames, uint64_t first)
 {
@@ -524,6 +541,141 @@ test_878a_capture(void)
     video_input_set_emu_time_override(false, 0);
 }
 
+static void
+capture_test_lines(bt848_t *dev, uint8_t *out_yuyv, uint32_t lines, bool odd)
+{
+    /* Write one SOL|EOL YUY2 line per active line, looping back after VRO/VRE. */
+    const uint32_t stride = 720u * 2u;
+    const uint32_t mark   = odd ? ST_VRO : ST_VRE;
+    uint32_t       p      = PROG;
+
+    put32(p, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
+    put32(p + 4u, 0);
+    p += 8u;
+    for (uint32_t i = 0; i < lines; i++) {
+        put32(p, (OP_WRITE << 28) | (1u << 27) | (1u << 26) | stride);
+        put32(p + 4u, DATA + (i % 4u) * stride);
+        p += 8u;
+    }
+    put32(p, ((uint32_t) OP_SYNC << 28) | mark);
+    put32(p + 4u, 0);
+    put32(p + 8u, (uint32_t) OP_JUMP << 28);
+    put32(p + 12u, PROG);
+
+    memset(out_yuyv, 0, lines * stride);
+    dev->video.dma_ctl = DMA_FIFO_ENABLE | DMA_RISC_ENABLE;
+    dev->video.start   = PROG;
+    dev->video.pc      = PROG;
+    dev->video.halted  = 0;
+    dev->video.abort_sync = 0;
+    dev->video.line_open  = 0;
+    dev->video.line_short = 0;
+    bt_q_flush(&dev->video);
+
+    dev->blanking = 0;
+    dev->field    = odd ? 0 : 1;
+    bt_field_timer(dev);
+    memcpy(out_yuyv, &g_ram[DATA], 4u * stride);
+}
+
+static void
+test_rf_static(const device_t *info)
+{
+    static uint8_t field_a[4u * 720u * 2u];
+    static uint8_t field_b[4u * 720u * 2u];
+    static uint8_t clean[4u * 720u * 2u];
+    const uint32_t stride = 720u * 2u;
+
+    /* Solid mid-grey UYVY source frame with distinct chroma on odd lines. */
+    for (uint32_t y = 0; y < 480u; y++) {
+        uint8_t *row = g_test_frame + y * stride;
+        for (uint32_t p = 0; p < 360u; p++) {
+            row[p * 4u + 0] = (uint8_t) ((y & 1u) ? 160u : 128u); /* U */
+            row[p * 4u + 1] = 120u;                               /* Y0 */
+            row[p * 4u + 2] = (uint8_t) ((y & 1u) ? 100u : 128u); /* V */
+            row[p * 4u + 3] = 120u;                               /* Y1 */
+        }
+    }
+
+    video_input_standard   = VIDEO_INPUT_NTSC;
+    video_input_rf_channel = 3;
+    video_input_apply();
+    video_input_set_emu_time_override(true, 1000);
+    g_send_frame = true;
+
+    bt848_t *dev = bt_init(info);
+    dev->pci[0][0x04] = 0x06; /* memory, bus master */
+    /* Full 720x480 YUY2, nominal NTSC H/V delays, color bars off, RF mux. */
+    bt_w(dev, 0, 0x004, 2u << 5);
+    bt_w(dev, 0, 0x00c, 0x12); /* HACTIVE[9:8]=2 (720), VACTIVE[9:8]=1 (480) */
+    bt_w(dev, 0, 0x010, 0x1a);
+    bt_w(dev, 0, 0x014, 0xe0);
+    bt_w(dev, 0, 0x018, 135);
+    bt_w(dev, 0, 0x01c, 0xd0);
+    bt_w(dev, 0, 0x020, 0x00);
+    bt_w(dev, 0, 0x024, 0x00);
+    bt_w(dev, 0, 0x08c, 0x12);
+    bt_w(dev, 0, 0x090, 0x1a);
+    bt_w(dev, 0, 0x094, 0xe0);
+    bt_w(dev, 0, 0x098, 135);
+    bt_w(dev, 0, 0x09c, 0xd0);
+    bt_w(dev, 0, 0x0a0, 0x00);
+    bt_w(dev, 0, 0x0a4, 0x00);
+    bt_w(dev, 0, 0x0d4, 0x44); /* YUY2 */
+    bt_w(dev, 0, 0x0d8, 0x10); /* gamma bypass, bars off */
+    bt_w(dev, 0, 0x0dc, 0x03); /* odd + even image capture */
+
+    /* Untuned RF: must emit varying snow (not flat black) while DSTATUS stays unlocked. */
+    bt_tuner_write(dev, 0x8e, 0xa0);
+    bt_tuner_write(dev, 1824 >> 8, 1824 & 0xff);
+    video_input_set_emu_time_override(true, 2200);
+    capture_test_lines(dev, field_a, 4u, true);
+    capture_test_lines(dev, field_b, 4u, false);
+    assert(!(bt_video_read(dev, 0x000) & 0xc0));
+    bool varied = false;
+    for (uint32_t i = 0; i < stride; i += 2u) {
+        if (field_a[i] != 16u)
+            varied = true;
+    }
+    assert(varied);
+    assert(memcmp(field_a, field_b, stride) != 0);
+    assert(dev->snow_bar_y == 8u);
+
+    /* Color bars override untuned RF snow cleanly. */
+    bt_w(dev, 0, 0x0d8, 0x50);
+    capture_test_lines(dev, field_a, 4u, true);
+    assert(field_a[0] == 235u && field_a[1] == 128u);
+    bt_w(dev, 0, 0x0d8, 0x10);
+
+    /* Disconnected Composite/S-Video stays flat black once past the switch sync bar. */
+    g_send_frame = false;
+    bt_w(dev, 0, 0x004, 3u << 5);
+    for (int i = 0; i < 18; i++)
+        capture_test_lines(dev, field_a, 4u, (i & 1) == 0);
+    capture_test_lines(dev, field_a, 4u, true);
+    for (uint32_t i = 0; i < stride; i += 2u)
+        assert(field_a[i] == 16u && field_a[i + 1u] == 128u);
+
+    /* Retune onto NTSC channel 3 with a live frame: disturbed at first, clean after 18 fields. */
+    g_send_frame = true;
+    bt_w(dev, 0, 0x004, 2u << 5);
+    bt_tuner_write(dev, 1712 >> 8, 1712 & 0xff);
+    video_input_set_emu_time_override(true, 3400);
+    capture_test_lines(dev, field_a, 4u, true);
+    assert((bt_video_read(dev, 0x000) & 0xc0) == 0xc0);
+    assert(dev->trouble_fields == 17);
+    for (int i = 0; i < 17; i++)
+        capture_test_lines(dev, field_b, 4u, (i & 1) == 0);
+    assert(dev->trouble_fields == 0);
+    capture_test_lines(dev, clean, 4u, true);
+    assert(memcmp(field_a, clean, stride) != 0);
+    assert(clean[0] == 120u && clean[1] == 160u && clean[2] == 120u && clean[3] == 100u);
+
+    g_send_frame = false;
+    bt_close(dev);
+    video_input_set_emu_time_override(false, 0);
+}
+
 int
 main(void)
 {
@@ -547,6 +699,8 @@ main(void)
         test_tuner_channels(&bt848_device);
         test_tv_stations(&bt848_device);
         test_tv_stations(&cx878a_device);
+        test_rf_static(&bt848_device);
+        test_rf_static(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }

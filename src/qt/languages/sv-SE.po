@@ -459,9 +459,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Tysta"
 
-msgid "E&mpty"
-msgstr "T&om"
-
 msgid "Reload previous image"
 msgstr "Ladda om föregående avbildning"
 
@@ -501,14 +498,8 @@ msgstr "Okej"
 msgid "Cancel"
 msgstr "Avbryt"
 
-msgid "&Default"
-msgstr "&Standard"
-
 msgid "Language:"
 msgstr "Språk:"
-
-msgid "Gain"
-msgstr "Förstärkning"
 
 msgid "File name:"
 msgstr "Filnamn:"
@@ -518,9 +509,6 @@ msgstr "Storlek på disk:"
 
 msgid "RPM mode:"
 msgstr "Varvtalsläge:"
-
-msgid "Progress:"
-msgstr "Framsteg:"
 
 msgid "Width:"
 msgstr "Bredd:"
@@ -543,12 +531,6 @@ msgstr "Prestanda"
 msgid "Machine type:"
 msgstr "Maskintyp:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Sockel 168 och 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (övriga)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Sockel 7 (enkelspänning)"
 
@@ -569,9 +551,6 @@ msgstr "Processor:"
 
 msgid "CPU type:"
 msgstr "Processortyp:"
-
-msgid "Speed:"
-msgstr "Hastighet:"
 
 msgid "Frequency:"
 msgstr "Frekvens:"
@@ -778,9 +757,6 @@ msgstr "MIDI-utgång:"
 msgid "Standalone MPU-401"
 msgstr "Fristående MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Använd FLOAT32-ljud"
-
 msgid "FM synth driver:"
 msgstr "Drivrutin för FM-synt:"
 
@@ -948,12 +924,6 @@ msgstr ""
 "Tar bort hastighetsbegränsningen för överföringsläget på IDE. Hårddiskars "
 "och CD-ROM-enheters timing tillämpas fortfarande."
 
-msgid "Hard disks:"
-msgstr "Hårddiskar:"
-
-msgid "Firmware Version"
-msgstr "Firmware-version"
-
 msgid "DSP Version"
 msgstr "DSP-version"
 
@@ -1015,9 +985,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Vill du spara konfigurationen ändå?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektorer:"
 
@@ -1072,11 +1039,8 @@ msgstr "3.5-tums 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5-tums 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5-tums 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5-tums 1.44M 300/360 varv/min"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5-tums 1.44M/1.25M 300/360 varv/min"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5-tums 2.88M"
@@ -1266,9 +1230,6 @@ msgstr "Ljud"
 msgid "%1 (not detected)"
 msgstr "%1 (ej upptäckt)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (värd kommer att omsampla)"
-
 msgid "Network"
 msgstr "Nätverk"
 
@@ -1430,9 +1391,6 @@ msgstr "Tryck på %1 eller mellersta musknappen för att släppa musen"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Tryck på %1 eller sidoknapp för att släppa musen"
-
-msgid "Bus"
-msgstr "Buss"
 
 msgid "File"
 msgstr "Fil"
@@ -2211,6 +2169,12 @@ msgstr "Ställ in &ikon…"
 msgid "Select an icon"
 msgstr "Välj en ikon"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&lona…"
 
@@ -2259,12 +2223,6 @@ msgstr "Kunde inte ta bort mapp"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Några filer i maskinens mapp kunde inte tas bort. Ta bort de manuellt."
 
-msgid "Build"
-msgstr "Version"
-
-msgid "Version"
-msgstr "Version"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "En uppdatering till 86Box är tillgänglig: %1 %2"
 
@@ -2300,12 +2258,6 @@ msgstr "Inga skärmbilder"
 
 msgid "Search"
 msgstr "Sök"
-
-msgid "Searching for VMs…"
-msgstr "Söker efter VM…"
-
-msgid "Found %1"
-msgstr "Hittade %1"
 
 msgid "System"
 msgstr "System"
@@ -2384,14 +2336,8 @@ msgstr "Kan inte läsa fil"
 msgid "Unable to write file"
 msgstr "Kan inte skriva till fil"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "HDI- eller HDX-avbildningar med en sektorstorlek annat än 512 stöds inte."
-
 msgid "Disk image file already exists"
 msgstr "Avbildningsfil finns redan"
-
-msgid "Please specify a valid file name."
-msgstr "Vänligen ange ett giltigt filnamn."
 
 msgid "Disk image created"
 msgstr "Avbildning skapad"
@@ -3154,9 +3100,6 @@ msgstr "Revidering"
 msgid "Controller"
 msgstr "Styrenhet"
 
-msgid "Show Crosshair"
-msgstr "Visa hårkors"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3259,12 +3202,6 @@ msgstr "Adlib-adress"
 msgid "Use EEPROM setting"
 msgstr "Använd EEPROM-inställning"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ för RTC"
 
@@ -3282,9 +3219,6 @@ msgstr "Aktivera OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Ta emot MIDI-indata (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Låg DMA för SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH-variant (6-kanals)"
@@ -3319,9 +3253,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "GUS-typ"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Aktivera kommandot 0x04 \"Avsluta 86Box\""
 
@@ -3351,12 +3282,6 @@ msgstr "Teckenuppsättning"
 
 msgid "XGA type"
 msgstr "XGA-typ"
-
-msgid "Instance"
-msgstr "Instans"
-
-msgid "MMIO Address"
-msgstr "Adress för MMIO"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC-typ"
@@ -3537,9 +3462,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Aktivera EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Adress till > 2 MB"
@@ -4477,9 +4399,6 @@ msgstr "Högra kanalen"
 msgid "Allow Flash BIOS Updates"
 msgstr "Tillåt flashning av BIOS-uppdateringar"
 
-msgid "Slot #"
-msgstr "Slot nr"
-
 msgid "Parallel Port"
 msgstr "Parallellport"
 
@@ -4600,9 +4519,6 @@ msgstr "932 (Japansk)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Traditionell kinesiska)"
 
-msgid "Sample rate:"
-msgstr "Samplingsfrekvens:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Aktivera ljudingång (mik/linjeingång)"
 
@@ -4611,9 +4527,6 @@ msgstr "Ljudingångsenhet:"
 
 msgid "Audio input sample rate:"
 msgstr "Ljudingång samplingsfrekvens:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Frekvens med vilken emulatorn blandar till värdens utgångsenhet."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5114,9 +5027,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5130,9 +5040,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6458,9 +6365,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6500,9 +6404,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6521,7 +6422,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

@@ -453,9 +453,6 @@ msgstr ""
 msgid "&Mute"
 msgstr ""
 
-msgid "E&mpty"
-msgstr ""
-
 msgid "Reload previous image"
 msgstr ""
 
@@ -495,13 +492,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-msgid "&Default"
-msgstr ""
-
 msgid "Language:"
-msgstr ""
-
-msgid "Gain"
 msgstr ""
 
 msgid "File name:"
@@ -511,9 +502,6 @@ msgid "Disk size:"
 msgstr ""
 
 msgid "RPM mode:"
-msgstr ""
-
-msgid "Progress:"
 msgstr ""
 
 msgid "Width:"
@@ -537,12 +525,6 @@ msgstr ""
 msgid "Machine type:"
 msgstr ""
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr ""
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr ""
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr ""
 
@@ -562,9 +544,6 @@ msgid "CPU:"
 msgstr ""
 
 msgid "CPU type:"
-msgstr ""
-
-msgid "Speed:"
 msgstr ""
 
 msgid "Frequency:"
@@ -771,9 +750,6 @@ msgstr ""
 msgid "Standalone MPU-401"
 msgstr ""
 
-msgid "Use FLOAT32 sound"
-msgstr ""
-
 msgid "FM synth driver:"
 msgstr ""
 
@@ -939,12 +915,6 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr ""
-
-msgid "Firmware Version"
-msgstr ""
-
 msgid "DSP Version"
 msgstr ""
 
@@ -1002,9 +972,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr ""
-
 msgid "Sectors:"
 msgstr ""
 
@@ -1059,10 +1026,7 @@ msgstr ""
 msgid "3.5\" 1.44M"
 msgstr ""
 
-msgid "3.5\" 1.25M PC-98"
-msgstr ""
-
-msgid "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
 msgstr ""
 
 msgid "3.5\" 2.88M"
@@ -1251,9 +1215,6 @@ msgstr ""
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr ""
 
@@ -1411,9 +1372,6 @@ msgid "Press %1 or middle button to release mouse"
 msgstr ""
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
-
-msgid "Bus"
 msgstr ""
 
 msgid "File"
@@ -2167,6 +2125,12 @@ msgstr ""
 msgid "Select an icon"
 msgstr ""
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr ""
 
@@ -2215,12 +2179,6 @@ msgstr ""
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr ""
 
-msgid "Build"
-msgstr ""
-
-msgid "Version"
-msgstr ""
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr ""
 
@@ -2255,12 +2213,6 @@ msgid "No screenshot"
 msgstr ""
 
 msgid "Search"
-msgstr ""
-
-msgid "Searching for VMs…"
-msgstr ""
-
-msgid "Found %1"
 msgstr ""
 
 msgid "System"
@@ -2338,13 +2290,7 @@ msgstr ""
 msgid "Unable to write file"
 msgstr ""
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr ""
-
 msgid "Disk image file already exists"
-msgstr ""
-
-msgid "Please specify a valid file name."
 msgstr ""
 
 msgid "Disk image created"
@@ -3103,9 +3049,6 @@ msgstr ""
 msgid "Controller"
 msgstr ""
 
-msgid "Show Crosshair"
-msgstr ""
-
 msgid "DMA"
 msgstr ""
 
@@ -3208,12 +3151,6 @@ msgstr ""
 msgid "Use EEPROM setting"
 msgstr ""
 
-msgid "WSS IRQ"
-msgstr ""
-
-msgid "WSS DMA"
-msgstr ""
-
 msgid "RTC IRQ"
 msgstr ""
 
@@ -3230,9 +3167,6 @@ msgid "Enable OPL"
 msgstr ""
 
 msgid "Receive MIDI input (MPU-401)"
-msgstr ""
-
-msgid "SB low DMA"
 msgstr ""
 
 msgid "6CH variant (6-channel)"
@@ -3268,9 +3202,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr ""
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr ""
 
@@ -3299,12 +3230,6 @@ msgid "Character set"
 msgstr ""
 
 msgid "XGA type"
-msgstr ""
-
-msgid "Instance"
-msgstr ""
-
-msgid "MMIO Address"
 msgstr ""
 
 msgid "RAMDAC type"
@@ -3485,9 +3410,6 @@ msgid "6MB Piggyback Option"
 msgstr ""
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
-
-msgid "Enable EMS"
 msgstr ""
 
 msgid "Address for > 2 MB"
@@ -4418,9 +4340,6 @@ msgstr ""
 msgid "Allow Flash BIOS Updates"
 msgstr ""
 
-msgid "Slot #"
-msgstr ""
-
 msgid "Parallel Port"
 msgstr ""
 
@@ -4541,9 +4460,6 @@ msgstr ""
 msgid "938 (Traditional Chinese)"
 msgstr ""
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4551,9 +4467,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -4992,9 +4905,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5008,9 +4918,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6336,9 +6243,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6378,9 +6282,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6399,7 +6300,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

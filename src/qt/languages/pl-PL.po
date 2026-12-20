@@ -473,9 +473,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Wycisz"
 
-msgid "E&mpty"
-msgstr "P&usty"
-
 msgid "Reload previous image"
 msgstr "Przeładuj poprzedni obraz"
 
@@ -515,14 +512,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Anuluj"
 
-msgid "&Default"
-msgstr "&Domyślny"
-
 msgid "Language:"
 msgstr "Język:"
-
-msgid "Gain"
-msgstr "Wzmacniacz"
 
 msgid "File name:"
 msgstr "Nazwa pliku:"
@@ -532,9 +523,6 @@ msgstr "Rozmiar dysku:"
 
 msgid "RPM mode:"
 msgstr "Tryb RPM:"
-
-msgid "Progress:"
-msgstr "Postęp:"
 
 msgid "Width:"
 msgstr "Szerokość:"
@@ -557,12 +545,6 @@ msgstr "Wydajność"
 msgid "Machine type:"
 msgstr "Rodzaj maszyny:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 oraz 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Inne)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (jednonapięciowe)"
 
@@ -583,9 +565,6 @@ msgstr "Procesor:"
 
 msgid "CPU type:"
 msgstr "Rodzaj procesora:"
-
-msgid "Speed:"
-msgstr "Szybkość:"
 
 msgid "Frequency:"
 msgstr "Taktowanie:"
@@ -793,9 +772,6 @@ msgstr "Wyjście MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Samodzielne urządzenie MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Użyj dźwięku FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Sterownik syntezy FM:"
 
@@ -971,12 +947,6 @@ msgstr ""
 "Zdejmuje ograniczenie prędkości trybu transferowego IDE. Timingi dysków "
 "twardych i napędów CD-ROM wciąż obowiązują."
 
-msgid "Hard disks:"
-msgstr "Dyski twarde:"
-
-msgid "Firmware Version"
-msgstr "Wersja firmware'u"
-
 msgid "DSP Version"
 msgstr "Wersja DSP"
 
@@ -1038,9 +1008,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Czy mimo to chcesz zapisać konfigurację?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektory:"
 
@@ -1095,11 +1062,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1289,9 +1253,6 @@ msgstr "Dźwięk"
 msgid "%1 (not detected)"
 msgstr "%1 (nie wykryto)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (resampling przez hosta)"
-
 msgid "Network"
 msgstr "Sieć"
 
@@ -1454,9 +1415,6 @@ msgstr "Naciśnij %1 lub środkowy przycisk, by wypuścić mysz"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Naciśnij klawisz %1 lub przycisk boczny, aby zwolnić mysz"
-
-msgid "Bus"
-msgstr "Magistrala"
 
 msgid "File"
 msgstr "Plik"
@@ -2254,6 +2212,12 @@ msgstr "&Ustaw ikonę…"
 msgid "Select an icon"
 msgstr "Wybierz ikonę"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "&Klonuj…"
 
@@ -2302,12 +2266,6 @@ msgstr "Nieudane usunięcie folderu"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Nie udało się usunąć niektórych plików w folderze maszyny wirtualnej. Proszę usunąć je ręcznie."
 
-msgid "Build"
-msgstr "Kompilacja"
-
-msgid "Version"
-msgstr "Wersja"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Dostępna jest aktualizacja 86Boxa: %1 %2"
 
@@ -2343,12 +2301,6 @@ msgstr "Brak zrzutów ekranu"
 
 msgid "Search"
 msgstr "Szukanie"
-
-msgid "Searching for VMs…"
-msgstr "Szukanie maszyn wirtualnych…"
-
-msgid "Found %1"
-msgstr "Znaleziono %1"
 
 msgid "System"
 msgstr "System"
@@ -2427,14 +2379,8 @@ msgstr "Nie można odczytać pliku"
 msgid "Unable to write file"
 msgstr "Nie można zapisać pliku"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Obrazy HDI lub HDX z rozmiarem sektora innym niż 512 nie są wspierane."
-
 msgid "Disk image file already exists"
 msgstr "Plik obrazu dysku już istnieje"
-
-msgid "Please specify a valid file name."
-msgstr "Określ prawidłową nazwę pliku."
 
 msgid "Disk image created"
 msgstr "Utworzono obraz dysku"
@@ -3197,9 +3143,6 @@ msgstr "Rewizja"
 msgid "Controller"
 msgstr "Kontroler"
 
-msgid "Show Crosshair"
-msgstr "Pokaż celownik"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3302,12 +3245,6 @@ msgstr "Adres Adlib"
 msgid "Use EEPROM setting"
 msgstr "Użyj ustawień z EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
@@ -3325,9 +3262,6 @@ msgstr "Włącz OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Odbiór wejścia MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Low DMA SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Wariant 6CH (6-kanałowy)"
@@ -3362,9 +3296,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Typ GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Włącz polecenie 0x04 „Wyjdź z 86Boxa”"
 
@@ -3394,12 +3325,6 @@ msgstr "Zestaw znaków"
 
 msgid "XGA type"
 msgstr "Typ XGA"
-
-msgid "Instance"
-msgstr "Instancja"
-
-msgid "MMIO Address"
-msgstr "Adres MMIO"
 
 msgid "RAMDAC type"
 msgstr "Typ RAMDAC"
@@ -3580,9 +3505,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Włącz EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Adres dla > 2 MB"
@@ -4520,9 +4442,6 @@ msgstr "Prawy kanał"
 msgid "Allow Flash BIOS Updates"
 msgstr "Zezwól na aktualizację flashu BIOS"
 
-msgid "Slot #"
-msgstr "Slot #"
-
 msgid "Parallel Port"
 msgstr "Port równoległy"
 
@@ -4643,9 +4562,6 @@ msgstr "932 (japoński)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (chiński uproszczony)"
 
-msgid "Sample rate:"
-msgstr "Częstotliwość próbkowania:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Włącz wejście audio (mikrofon/wejście liniowe)"
 
@@ -4654,9 +4570,6 @@ msgstr "Urządzenie wejściowe audio:"
 
 msgid "Audio input sample rate:"
 msgstr "Częstotliwość próbkowania audio wejściowego:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Częstotliwość miksowania emulatora dla urządzenia wyjściowego hosta."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5197,9 +5110,6 @@ msgstr "Zrzuć pamięć"
 msgid "Start (hex, register or seg:off):"
 msgstr "Start (hex, rejestr lub segment:przesunięcie):"
 
-msgid "Length (hex bytes):"
-msgstr "Długość (bajty hex):"
-
 msgid "Address space:"
 msgstr "Przestrzeń adresowa:"
 
@@ -5217,9 +5127,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Pliki binarne"
-
-msgid "The length must be a hex number above 0."
-msgstr "Długość musi być liczbą hex większą od 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "Bajt wypełnienia musi być liczbą hex od 00 do FF."
@@ -6560,9 +6467,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6602,9 +6506,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6623,7 +6524,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

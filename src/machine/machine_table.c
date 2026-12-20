@@ -26279,7 +26279,8 @@ const machine_t machines[] = {
         .scsi_device              = &aic7890_pci_device,
         .aliases                  = { "" }
     },
-    /* Sony VAIO OEM ASUS P2B-AE; slocket-capable Slot 1 board with no ISA expansion slots. */
+    /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
+       firmware. */
     {
         .name              = "[i440BX] Sony VAIO PCV-R6x",
         .internal_name     = "p2bae",
@@ -26300,8 +26301,7 @@ const machine_t machines[] = {
             .min_multi   = 1.5,
             .max_multi   = 8.0
         },
-        /* No physical ISA slots. Keep the logical AT KBC flag for PS/2 keyboard validity. */
-        .bus_flags = (MACHINE_PS2_AGP | MACHINE_BUS_USB) & ~(MACHINE_BUS_ISA | MACHINE_BUS_ISA16),
+        .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_GAMEPORT,
         .ram       = {
             .min  = 8192,

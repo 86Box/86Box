@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 19:21+0000\n"
+"PO-Revision-Date: 2026-12-20 14:24+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -482,9 +482,6 @@ msgstr "Προηγού&μενος δίσκος"
 msgid "&Mute"
 msgstr "&Σίγαση"
 
-msgid "E&mpty"
-msgstr "&Κενό"
-
 msgid "Reload previous image"
 msgstr "Επαναφώρτωση προηγύμενης εικόνας"
 
@@ -524,14 +521,8 @@ msgstr "ΟΚ"
 msgid "Cancel"
 msgstr "Άκυρο"
 
-msgid "&Default"
-msgstr "&Προεπιλογή"
-
 msgid "Language:"
 msgstr "Γλώσσα:"
-
-msgid "Gain"
-msgstr "Ενίσχυση"
 
 msgid "File name:"
 msgstr "Όνομα αρχείου:"
@@ -541,9 +532,6 @@ msgstr "Μέγεθος δίσκου:"
 
 msgid "RPM mode:"
 msgstr "Λειτουργία RPM:"
-
-msgid "Progress:"
-msgstr "Πρόοδος:"
 
 msgid "Width:"
 msgstr "Πλάτος:"
@@ -566,12 +554,6 @@ msgstr "Απόδοση"
 msgid "Machine type:"
 msgstr "Τύπος συστήματος:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 και 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Ανάμεικτα)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (Μονό Voltage)"
 
@@ -592,9 +574,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "Τύπος CPU:"
-
-msgid "Speed:"
-msgstr "Ταχύτητα:"
 
 msgid "Frequency:"
 msgstr "Συχνότητα:"
@@ -805,9 +784,6 @@ msgstr "MIDI Out:"
 msgid "Standalone MPU-401"
 msgstr "Ξέχωρο MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Χρήση ήχου FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Οδηγός FM synth:"
 
@@ -983,12 +959,6 @@ msgstr ""
 "Καταργεί το όριο ταχύτητας λειτουργίας μεταφοράς IDE. Οι χρονισμοί του "
 "σκληρού δίσκου και της μονάδας CD-ROM εξακολουθούν να ισχύουν."
 
-msgid "Hard disks:"
-msgstr "Σκληροί δίσκοι:"
-
-msgid "Firmware Version"
-msgstr "Έκδοση Firmware"
-
 msgid "DSP Version"
 msgstr "Έκδοση DSP"
 
@@ -1048,9 +1018,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Θέλετε να αποθηκεύσετε τη διαμόρφωση ούτως ή άλλως;"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Τομείς:"
 
@@ -1105,11 +1072,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1299,9 +1263,6 @@ msgstr "Ήχος"
 msgid "%1 (not detected)"
 msgstr "%1 (δεν εντοπίστηκε)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (ο κεντρικός υπολογιστής θα κάνει επαναδειγματοληψία)"
-
 msgid "Network"
 msgstr "Δίκτυο"
 
@@ -1465,9 +1426,6 @@ msgstr "Πατήστε %1 ή το μεσαίο κουμπί για απαγκί�
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Πατήστε %1 ή το πλευρικό κουμπί για απαγκίστρωση ποντικιού"
-
-msgid "Bus"
-msgstr "Δίαυλος"
 
 msgid "File"
 msgstr "Αρχείο"
@@ -2256,6 +2214,12 @@ msgstr "Ορισμός &εικονιδίου…"
 msgid "Select an icon"
 msgstr "Επιλέξτε εικονίδιο"
 
+msgid "Use a custom icon:"
+msgstr "Χρήση προσαρμοσμένου εικονιδίου:"
+
+msgid "Could not open the icon file."
+msgstr "Δεν ήταν δυνατό το άνοιγμα του αρχείου εικονιδίου."
+
 msgid "C&lone…"
 msgstr "&Κλωνοποίηση…"
 
@@ -2304,12 +2268,6 @@ msgstr "Αποτυχία αφαίρεσης καταλόγου"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Ορισμένα αρχεία στον κατάλογο μηχανής ήταν αδύνατο να διαγραφούν. Παρακαλώ διαγράψτε τα χειροκίνητα."
 
-msgid "Build"
-msgstr "Δομή"
-
-msgid "Version"
-msgstr "Έκδοση"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Μία ενημέρωση είναι διαθέσιμη για το 86Box: %1 %2"
 
@@ -2345,12 +2303,6 @@ msgstr "Κανένα στιγμιότυπο"
 
 msgid "Search"
 msgstr "Αναζήτηση"
-
-msgid "Searching for VMs…"
-msgstr "Αναζήτηση για VMs…"
-
-msgid "Found %1"
-msgstr "Βρέθηκε %1"
 
 msgid "System"
 msgstr "Σύστημα"
@@ -2429,14 +2381,8 @@ msgstr "Αδυναμία ανάγνωσης αρχείου"
 msgid "Unable to write file"
 msgstr "Αδυναμία εγγραφής αρχείου"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Δεν υποστηρίζονται εικόνες HDI ή HDX με μέγεθος sector διαφορετικό από 512."
-
 msgid "Disk image file already exists"
 msgstr "Το αρχείο εικόνας δίσκου υπάρχει ήδη"
-
-msgid "Please specify a valid file name."
-msgstr "Παρακαλώ ορίστε άνα έγκυρο όνομα αρχείου."
 
 msgid "Disk image created"
 msgstr "Η εικόνα δίσκου δημιουργήθηκε"
@@ -3236,9 +3182,6 @@ msgstr "Αναθεώρηση"
 msgid "Controller"
 msgstr "Controller"
 
-msgid "Show Crosshair"
-msgstr "Εμφάνιση στόχαστρου"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3341,12 +3284,6 @@ msgstr "Διεύθυνση Adlib"
 msgid "Use EEPROM setting"
 msgstr "Χρήση ρύθμισης EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
@@ -3364,9 +3301,6 @@ msgstr "Ενεργοποίηση OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Λήψη εισαγωγής MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "χαμηλό DMA της SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Παραλλαγή 6CH (6-κάναλο)"
@@ -3401,9 +3335,6 @@ msgstr "Ενεργοποίηση ήχου παλαιού τύπου κατά τ�
 msgid "Connect SB-Link cable with supported boards"
 msgstr "Σύνδεση καλωδίου SB-Link με υποστηριζόμενες πλακέτες"
 
-msgid "GUS type"
-msgstr "Τύπος GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Ενεργοποίηση εντολής 0x04 \"Έξοδος 86Box\""
 
@@ -3433,12 +3364,6 @@ msgstr "Σετ χαρακτήρων"
 
 msgid "XGA type"
 msgstr "Τύπος XGA"
-
-msgid "Instance"
-msgstr "Παράδειγμα"
-
-msgid "MMIO Address"
-msgstr "Διεύθυνση MMIO"
 
 msgid "RAMDAC type"
 msgstr "Τύπος RAMDAC"
@@ -3619,9 +3544,6 @@ msgstr "Επιλογή Piggyback 6MB"
 
 msgid "Board number (jumper E9-E12)"
 msgstr "Αριθμός πλακέτας (βραχυκυκλωτήρας E9-E12)"
-
-msgid "Enable EMS"
-msgstr "Ενεργοποίηση EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Διεύθυνση για > 2 MB"
@@ -4581,9 +4503,6 @@ msgstr "Δεξί κανάλι"
 msgid "Allow Flash BIOS Updates"
 msgstr "Να επιτρέπονται οι ενημερώσεις Flash BIOS"
 
-msgid "Slot #"
-msgstr "Υποδοχή #"
-
 msgid "Parallel Port"
 msgstr "Παράλληλη Πόρτα"
 
@@ -4704,9 +4623,6 @@ msgstr "932 (Ιαπωνικά)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Παραδοσιακά Κινέζικα)"
 
-msgid "Sample rate:"
-msgstr "Ρυθμός δειγματοληψίας:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Ενεργοποίηση εισόδου ήχου (mic/line-in)"
 
@@ -4715,11 +4631,6 @@ msgstr "Συσκευή εισόδου ήχου:"
 
 msgid "Audio input sample rate:"
 msgstr "Ρυθμός δειγματοληψίας εισόδου ήχου:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr ""
-"Ρυθμίστε τις μίξεις του εξομοιωτή στη συσκευή εξόδου του συστήματος "
-"οικοδεσπότη ."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5268,9 +5179,6 @@ msgstr "Εξαγωγή μνήμης"
 msgid "Start (hex, register or seg:off):"
 msgstr "Έναρξη (δεκαεξαδικό, καταχωρητής ή seg:off):"
 
-msgid "Length (hex bytes):"
-msgstr "Μήκος (δεκαεξαδικά bytes):"
-
 msgid "Address space:"
 msgstr "Χώρος διευθύνσεων:"
 
@@ -5288,9 +5196,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Δυαδικά αρχεία"
-
-msgid "The length must be a hex number above 0."
-msgstr "Το μήκος πρέπει να είναι ένας δεκαεξαδικός αριθμός άνω του 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr ""
@@ -6674,9 +6579,6 @@ msgstr "Επιλογή Έγχρωμων Γραφικών"
 msgid "Video input decoder"
 msgstr "Αποκωδικοποιητής εισόδου βίντεο"
 
-msgid "Model experimental RISC cache timing"
-msgstr "Μοντελοποίηση πειραματικού χρονισμού κρυφής μνήμης RISC"
-
 msgid "Model shared VRAM timing"
 msgstr "Μοντελοποίηση χρονισμού κοινόχρηστης VRAM"
 
@@ -6716,9 +6618,6 @@ msgstr "0% (μαύρο)"
 msgid "Hardware Monitor"
 msgstr "Παρακολούθηση Υλικού"
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr "Ελεγκτής παρακολούθησης υλικού AS99127F (πειραματικό)"
-
 msgid "Generic"
 msgstr "Γενικό"
 
@@ -6737,8 +6636,8 @@ msgstr "PC-1 (31250 bps, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "Σειριακή πλακέτα PC-9861K"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "Πλακέτα επέκτασης RS-232C NEC PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Διακοπή καναλιού 2 (COM2)"

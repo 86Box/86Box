@@ -478,9 +478,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "&Silencia"
 
-msgid "E&mpty"
-msgstr "&CDROM buit"
-
 msgid "Reload previous image"
 msgstr "Recarrega imatge prèvia"
 
@@ -520,14 +517,8 @@ msgstr "D'acord"
 msgid "Cancel"
 msgstr "Anuŀla"
 
-msgid "&Default"
-msgstr "&Per defecte"
-
 msgid "Language:"
 msgstr "Idioma:"
-
-msgid "Gain"
-msgstr "Guany"
 
 msgid "File name:"
 msgstr "Nom de fitxer:"
@@ -537,9 +528,6 @@ msgstr "Mida del disc:"
 
 msgid "RPM mode:"
 msgstr "Modalitat RPM:"
-
-msgid "Progress:"
-msgstr "Progrés:"
 
 msgid "Width:"
 msgstr "Amplada:"
@@ -562,12 +550,6 @@ msgstr "Rendiment"
 msgid "Machine type:"
 msgstr "Tipus de màquina:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 i 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (diversos)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (monotensió)"
 
@@ -588,9 +570,6 @@ msgstr "Processador:"
 
 msgid "CPU type:"
 msgstr "Tipus del CPU:"
-
-msgid "Speed:"
-msgstr "Velocitat:"
 
 msgid "Frequency:"
 msgstr "Freqüència:"
@@ -801,9 +780,6 @@ msgstr "Sortida MIDI:"
 msgid "Standalone MPU-401"
 msgstr "MPU-401 independent"
 
-msgid "Use FLOAT32 sound"
-msgstr "Utilitza so FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Manejador de síntesi FM:"
 
@@ -980,12 +956,6 @@ msgstr ""
 "Elimina el límit de velocitat del mode de transferència IDE. Els temps de "
 "resposta del disc dur i de la unitat de CD-ROM continuen aplicant-se."
 
-msgid "Hard disks:"
-msgstr "Discs durs:"
-
-msgid "Firmware Version"
-msgstr "Versió del firmware"
-
 msgid "DSP Version"
 msgstr "Versió del DSP"
 
@@ -1045,9 +1015,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Vols desar la configuració igualment?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sectors:"
 
@@ -1102,11 +1069,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1296,9 +1260,6 @@ msgstr "So"
 msgid "%1 (not detected)"
 msgstr "%1 (no detectat)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (l'amfitrió reescalarà)"
-
 msgid "Network"
 msgstr "Xarxa"
 
@@ -1462,9 +1423,6 @@ msgstr "Premeu %1 o bé el botó central per alliberar el ratolí"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Premeu %1 o el botó lateral per alliberar el ratolí"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "Fitxer"
@@ -2232,6 +2190,12 @@ msgstr "Estableix &icona…"
 msgid "Select an icon"
 msgstr "Tria una icona"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "C&lona…"
 
@@ -2280,12 +2244,6 @@ msgstr "Error en suprimir el directori"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "No fou possible suprimir alguns fitxers al directori de la màquina. Si us plau, suprimiu-los manualment."
 
-msgid "Build"
-msgstr "Compilació"
-
-msgid "Version"
-msgstr "Versió"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Està disponible una actualització pel 86Box: %1 %2"
 
@@ -2321,12 +2279,6 @@ msgstr "Sense captures de pantalla"
 
 msgid "Search"
 msgstr "Cerca"
-
-msgid "Searching for VMs…"
-msgstr "Cerca per MV…"
-
-msgid "Found %1"
-msgstr "%1 trobada"
 
 msgid "System"
 msgstr "Sistema"
@@ -2403,14 +2355,8 @@ msgstr "No s'ha pogut llegir el fitxer"
 msgid "Unable to write file"
 msgstr "No s'ha pogut escriure el fitxer"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Les imatges HDI o bé HDX amb una mida de sector diferent a 512 no estan suportades."
-
 msgid "Disk image file already exists"
 msgstr "La imatge de disc ja existeix"
-
-msgid "Please specify a valid file name."
-msgstr "Si us plau, especifiqueu un nom de fitxer vàlid."
 
 msgid "Disk image created"
 msgstr "Imatge de disc creada"
@@ -3173,9 +3119,6 @@ msgstr "Revisió"
 msgid "Controller"
 msgstr "Controlador"
 
-msgid "Show Crosshair"
-msgstr "Mostrar mirada creuada"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3278,12 +3221,6 @@ msgstr "Adreça de l'Adlib"
 msgid "Use EEPROM setting"
 msgstr "Uitilitza la configuració de l'EEPROM"
 
-msgid "WSS IRQ"
-msgstr "IRQ del WSS"
-
-msgid "WSS DMA"
-msgstr "DMA del WSS"
-
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
@@ -3301,9 +3238,6 @@ msgstr "Activa OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Rebre entrada MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "DMA baix de la SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Variant 6CH (6 canals)"
@@ -3338,9 +3272,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Tipus de GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Activa ordre 0x04 \"Surt de 86Box\""
 
@@ -3370,12 +3301,6 @@ msgstr "Conjunt de caràcters"
 
 msgid "XGA type"
 msgstr "Tipus de XGA"
-
-msgid "Instance"
-msgstr "Instància"
-
-msgid "MMIO Address"
-msgstr "Adreça del MMIO"
 
 msgid "RAMDAC type"
 msgstr "Tipus de RAMDAC"
@@ -3556,9 +3481,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Activa EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Adreça per a > 2 MB"
@@ -4494,9 +4416,6 @@ msgstr "Canal dret"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permetre actualitzacions del BIOS mitjançant Flash"
 
-msgid "Slot #"
-msgstr "Slot núm."
-
 msgid "Parallel Port"
 msgstr "Puerto paral·lel"
 
@@ -4617,9 +4536,6 @@ msgstr "932 (japonès)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (xinès tradicional)"
 
-msgid "Sample rate:"
-msgstr ""
-
 msgid "Enable audio input (mic/line-in)"
 msgstr ""
 
@@ -4627,9 +4543,6 @@ msgid "Audio input device:"
 msgstr ""
 
 msgid "Audio input sample rate:"
-msgstr ""
-
-msgid "Rate the emulator mixes to the host output device."
 msgstr ""
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
@@ -5069,9 +4982,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5085,9 +4995,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6413,9 +6320,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6455,9 +6359,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6476,7 +6377,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"

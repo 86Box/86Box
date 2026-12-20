@@ -464,9 +464,6 @@ msgstr ""
 msgid "&Mute"
 msgstr "Tắt tiến&g"
 
-msgid "E&mpty"
-msgstr "Làm trố&ng đĩa"
-
 msgid "Reload previous image"
 msgstr "Load đĩa trước đó"
 
@@ -506,14 +503,8 @@ msgstr "Đồng ý"
 msgid "Cancel"
 msgstr "Thôi"
 
-msgid "&Default"
-msgstr "&Mặc định"
-
 msgid "Language:"
 msgstr "Ngôn ngữ:"
-
-msgid "Gain"
-msgstr "Tăng"
 
 msgid "File name:"
 msgstr "Tên tập tin:"
@@ -523,9 +514,6 @@ msgstr "Kích thước đĩa:"
 
 msgid "RPM mode:"
 msgstr "Tốc độ vòng quay:"
-
-msgid "Progress:"
-msgstr "Tiến trình:"
 
 msgid "Width:"
 msgstr "Chiều rộng:"
@@ -548,12 +536,6 @@ msgstr "Hiệu suất"
 msgid "Machine type:"
 msgstr "Loại máy:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 và 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Khác)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (hiệu điện thế đơn)"
 
@@ -574,9 +556,6 @@ msgstr "CPU:"
 
 msgid "CPU type:"
 msgstr "Loại CPU:"
-
-msgid "Speed:"
-msgstr "Tốc độ:"
 
 msgid "Frequency:"
 msgstr "Tần số xung:"
@@ -782,9 +761,6 @@ msgstr "MIDI out:"
 msgid "Standalone MPU-401"
 msgstr "MPU-401 độc lập"
 
-msgid "Use FLOAT32 sound"
-msgstr "Dùng âm FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Driver bộ tổng hợp âm FM:"
 
@@ -952,12 +928,6 @@ msgstr ""
 "Loại bỏ giới hạn tốc độ của chế độ truyền tải IDE. Định thời cho ổ cứng và "
 "CD-ROM vẫn được áp dụng."
 
-msgid "Hard disks:"
-msgstr "Đĩa cứng:"
-
-msgid "Firmware Version"
-msgstr "Phiên bản firmware"
-
 msgid "DSP Version"
 msgstr "Phiên bản DSP"
 
@@ -1017,9 +987,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sector:"
 
@@ -1074,11 +1041,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1266,9 +1230,6 @@ msgstr "Âm thanh"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Nối mạng"
 
@@ -1427,9 +1388,6 @@ msgstr "Nhấn %1 hoặc nhấp chuột giữa để thả chuột"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Nhấn %1 hoặc phím cạnh để thả chuột"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "File"
@@ -2182,6 +2140,12 @@ msgstr "Đặt biểu trưng…"
 msgid "Select an icon"
 msgstr "Chọn một biểu trưng"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "Tạo bản sao…"
 
@@ -2230,12 +2194,6 @@ msgstr "Không thể loại bỏ thư mục"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Một số tập tin trong thư mục máy ảo không thể xóa. Bạn hãy tự xóa ở vị trí đó."
 
-msgid "Build"
-msgstr "Bản dựng"
-
-msgid "Version"
-msgstr "Phiên bản"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Có cập nhật mới cho 86Box: %1 %2"
 
@@ -2271,12 +2229,6 @@ msgstr "Không có ảnh chụp màn hình"
 
 msgid "Search"
 msgstr "Tìm"
-
-msgid "Searching for VMs…"
-msgstr "Đang tìm máy ảo…"
-
-msgid "Found %1"
-msgstr "Đã thấy %1"
 
 msgid "System"
 msgstr "Hệ thống"
@@ -2355,14 +2307,8 @@ msgstr "Không đọc được file"
 msgid "Unable to write file"
 msgstr "Không ghi được vào file"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Ảnh đĩa HDI hoặc HDX với kích thước sector khác 512 không được hỗ trợ."
-
 msgid "Disk image file already exists"
 msgstr "Đã có file ảnh đĩa rồi"
-
-msgid "Please specify a valid file name."
-msgstr "Vui lòng đặt tên hợp lệ."
 
 msgid "Disk image created"
 msgstr "Đã tạo ảnh đĩa"
@@ -3125,9 +3071,6 @@ msgstr "Bản sửa đổi"
 msgid "Controller"
 msgstr "Bộ điều khiển"
 
-msgid "Show Crosshair"
-msgstr "Hiển thị hình chữ thập"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3230,12 +3173,6 @@ msgstr "Địa chỉ AdLib"
 msgid "Use EEPROM setting"
 msgstr "Dùng cài đặt EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ của RTC"
 
@@ -3253,9 +3190,6 @@ msgstr "Bật OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Nhận đầu vào MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB DMA thấp"
 
 msgid "6CH variant (6-channel)"
 msgstr "Biến thể 6CH (6 kênh)"
@@ -3290,9 +3224,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Loại Gus"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Bật lệnh 0x04 \" Thoát 86box \""
 
@@ -3322,12 +3253,6 @@ msgstr "Bộ ký tự"
 
 msgid "XGA type"
 msgstr "Loại XGA"
-
-msgid "Instance"
-msgstr "Bản chạy"
-
-msgid "MMIO Address"
-msgstr "Địa chỉ MMIO"
 
 msgid "RAMDAC type"
 msgstr "Loại RAMDAC"
@@ -3508,9 +3433,6 @@ msgstr ""
 
 msgid "Board number (jumper E9-E12)"
 msgstr ""
-
-msgid "Enable EMS"
-msgstr "Kích hoạt EMS"
 
 msgid "Address for > 2 MB"
 msgstr "Địa chỉ cho > 2 MB"
@@ -4446,9 +4368,6 @@ msgstr "Kênh phải"
 msgid "Allow Flash BIOS Updates"
 msgstr "Cho phép flash cập nhật BIOS"
 
-msgid "Slot #"
-msgstr "Khe #"
-
 msgid "Parallel Port"
 msgstr "Cổng song song"
 
@@ -4569,9 +4488,6 @@ msgstr "932 (tiếng Nhật)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Trung phồn thể)"
 
-msgid "Sample rate:"
-msgstr "Tần số lấy mẫu:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Cho dùng đầu vào âm thanh (mic/line-in)"
 
@@ -4580,9 +4496,6 @@ msgstr "Thiết bị đầu vào âm thanh:"
 
 msgid "Audio input sample rate:"
 msgstr "Tần số lấy mẫu âm thanh vào:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Chỉnh tần số lấy mẫu giả lập như của thiết bị host."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5035,9 +4948,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -5051,9 +4961,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -6379,9 +6286,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6421,9 +6325,6 @@ msgstr ""
 msgid "Hardware Monitor"
 msgstr ""
 
-msgid "AS99127F hardware monitor (experimental)"
-msgstr ""
-
 msgid "Generic"
 msgstr ""
 
@@ -6442,7 +6343,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
