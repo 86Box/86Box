@@ -776,6 +776,9 @@ scsi_cdrom_update_request_length(scsi_cdrom_t *dev, int len, const int block_len
                 /* Round to sector length. */
                 const double dlen     = ((double) dev->max_transfer_len) / ((double) block_len);
                 dev->max_transfer_len = ((uint16_t) floor(dlen)) * block_len;
+            } else if ((dev->drv->bus_type == CDROM_BUS_ATAPI) && cdrom_drive_types[dev->drv->type].single_sector_pio) {
+                /* NECCDD.SYS expects a fresh DRQ after each sector on the early NEC 260. */
+                dev->max_transfer_len = block_len;
             } else {
                 /* Round it to the nearest 2048 bytes. */
                 dev->max_transfer_len = (dev->max_transfer_len / dev->drv->sector_size) * dev->drv->sector_size;
