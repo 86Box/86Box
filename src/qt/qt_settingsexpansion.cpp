@@ -3410,6 +3410,13 @@ public:
         sidebar->addWidget(categories,1);
         auto *thumbnail=new Expansion::CardArt::Preview;
         sidebar->addWidget(thumbnail);
+        auto *placeholder=new QLabel(tr("Preview unavailable"));
+        placeholder->setFixedHeight(thumbnail->height());
+        placeholder->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        placeholder->setAlignment(Qt::AlignCenter);
+        placeholder->setWordWrap(true);
+        placeholder->setEnabled(false);
+        sidebar->addWidget(placeholder);
         line->addLayout(sidebar);
         auto *items=new QVBoxLayout;
         auto *role=new QComboBox;
@@ -3526,6 +3533,7 @@ public:
                 const auto &card=choices[choice];
                 thumbnail->showModel(configuredCard(thumbnail->catalogue(),card.id,card.binding,card.device),card.title);
             } else thumbnail->showModel({},{});
+            placeholder->setVisible(thumbnail->isHidden());
             apply->setEnabled(choice>=0 && !(replacing && choices[choice].installed));
             apply->setDefault(true);
             const bool replacePrimary=choice>=0 && !choices[choice].replacesPrimary.isEmpty();
