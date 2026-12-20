@@ -2182,6 +2182,12 @@ msgstr "Đặt biểu trưng…"
 msgid "Select an icon"
 msgstr "Chọn một biểu trưng"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "Tạo bản sao…"
 

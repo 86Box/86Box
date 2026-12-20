@@ -2240,6 +2240,12 @@ msgstr "Stel &icoon in…"
 msgid "Select an icon"
 msgstr "Selecteer een icoon"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&lonen…"
 

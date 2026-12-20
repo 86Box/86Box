@@ -2246,6 +2246,12 @@ msgstr "Setează &pictograma…"
 msgid "Select an icon"
 msgstr "Selectează o pictogramă"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "Cl&onează…"
 

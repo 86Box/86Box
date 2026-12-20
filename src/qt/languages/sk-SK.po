@@ -2185,6 +2185,12 @@ msgstr "Nastaviť &ikonu…"
 msgid "Select an icon"
 msgstr "Vyberte ikonu"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&lonovať…"
 

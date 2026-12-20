@@ -2204,6 +2204,12 @@ msgstr "设置图标(&I)…"
 msgid "Select an icon"
 msgstr "选择一个图标"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "克隆(&L)…"
 

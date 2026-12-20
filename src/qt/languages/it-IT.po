@@ -2234,6 +2234,12 @@ msgstr "Imposta &icona…"
 msgid "Select an icon"
 msgstr "Seleziona un'icona"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "C&lona…"
 

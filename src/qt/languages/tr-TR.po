@@ -2259,6 +2259,12 @@ msgstr "S&imge seç…"
 msgid "Select an icon"
 msgstr "Bir simge seç"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&lonla…"
 

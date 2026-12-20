@@ -2185,6 +2185,12 @@ msgstr "Definir &ícone…"
 msgid "Select an icon"
 msgstr "Seleccionar um ícone"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "C&lonar…"
 

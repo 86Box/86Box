@@ -2256,6 +2256,12 @@ msgstr "Ορισμός &εικονιδίου…"
 msgid "Select an icon"
 msgstr "Επιλέξτε εικονίδιο"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "&Κλωνοποίηση…"
 

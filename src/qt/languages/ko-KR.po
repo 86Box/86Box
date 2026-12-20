@@ -2217,6 +2217,12 @@ msgstr "아이콘 설정(&I)…"
 msgid "Select an icon"
 msgstr "아이콘을 선택하세요"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "클론(&L)…"
 

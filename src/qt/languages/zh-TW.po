@@ -2213,6 +2213,12 @@ msgstr "設定圖示(&I)…"
 msgid "Select an icon"
 msgstr "選取圖示"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "複製(&L)…"
 

@@ -2174,6 +2174,12 @@ msgstr "アイコンを設定(&I)…"
 msgid "Select an icon"
 msgstr "アイコンを選択してください"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "クローン(&L)…"
 
