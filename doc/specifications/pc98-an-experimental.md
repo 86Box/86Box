@@ -126,9 +126,16 @@ layout. Code from 3:0856 on is the Ap2's shifted by 6 bytes.
 * Its drive-name table gained "Conner Peripherals 340MB - CFA340A" (3:1919),
   but the table count at 3:17B5 is still 9, so the entry is never searched.
 * The only use of 0432h (with 043Dh) is a routine with no callers, in both
-  firmwares (An 3:0DC3, Ap2 3:0DBD). 0430h, 0433h, 0435h and 074Eh are never
-  touched, so the An's IDE is single-channel like the Ap2's and needs no
-  dual-bank model.
+  firmwares (An 3:0DC3, Ap2 3:0DBD): for a Conner CP30544 in PIO mode 2 it
+  writes 0432h <- 11h or 21h (PIO timing) and ORs 10h into 043Dh. 0430h,
+  0433h, 0435h and 074Eh are never touched, so the IDE BIOS drives only
+  bank 0. The board still has the two-bank interface of the BX4 and Xe10:
+  on a real An (the AM432 probe, a WDC AC14300R on bank 0), 0432h reads back
+  00h/01h as written and 07h as 01h, 11h and 21h read back as written with
+  bank 0 still addressed, a write with bit 7 set changes nothing, 0430h
+  reads 40h, and with bank 1 selected (nothing on it) 0644h-064Eh, 074Ch and
+  074Eh read FFh; 0640h and 0642h were not read. Windows 2000's atapi.sys addresses four targets
+  at 0640h through 0432h, so a single-bank model showed each drive twice.
 
 ### ITF (bank 4)
 
@@ -203,7 +210,7 @@ matter for emulation.
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
 | CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
-| IDE | `ide_pc9821ap_device`, single channel, as the Ap2 |
+| IDE | `ide_pc9821an_device`: the BX4's two-bank interface (0430h-0435h); an empty bank reads FFh |
 | Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
 
