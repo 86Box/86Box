@@ -417,8 +417,8 @@ pc98_92_in(uint16_t port, void *priv)
 
         case 4:
             /* Bits 7,5-2 read back high on real hardware; the low two bits
-               are the raw SW1 7-8 switch code: 0=DMA #0, 1=disabled,
-               2=DMA #2, 3=DMA #3. Real probe: #3 -> BFh, ON-OFF -> BDh. */
+               are the raw SW1 7-8 switch code: 0=DMA 0, 1=disabled,
+               2=DMA 2, 3=DMA 3. Real probe: DMA 3 -> BFh, ON-OFF -> BDh. */
             return (uint8_t) (0xbc | (dev->dma_switch & 0x03));
 
         default:
@@ -900,10 +900,10 @@ static const device_config_t pc98_92_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "DMA #0 (OFF-OFF)", .value = 0 },
+            { .description = "DMA 0 (OFF-OFF)", .value = 0 },
             { .description = "Disabled (ON-OFF)", .value = 1 },
-            { .description = "DMA #2 (OFF-ON)", .value = 2 },
-            { .description = "DMA #3 (ON-ON)", .value = 3 },
+            { .description = "DMA 2 (OFF-ON)", .value = 2 },
+            { .description = "DMA 3 (ON-ON)", .value = 3 },
             { .description = "", .value = 0 }
         },
         .bios           = { { 0 } }
