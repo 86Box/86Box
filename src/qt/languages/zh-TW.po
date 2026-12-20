@@ -6685,9 +6685,6 @@ msgstr "雙通道"
 msgid "FM interrupt (SW5/SW6)"
 msgstr "FM 音源中斷 (SW5/SW6)"
 
-msgid "INT%1 (IRQ %2)"
-msgstr "INT%1 (IRQ%2)"
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr "PCM 中斷 (SW/8/SW9)"
 

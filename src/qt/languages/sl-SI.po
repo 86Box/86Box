@@ -6599,9 +6599,6 @@ msgstr ""
 msgid "FM interrupt (SW5/SW6)"
 msgstr ""
 
-msgid "INT%1 (IRQ %2)"
-msgstr ""
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr ""
 

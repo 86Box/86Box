@@ -6833,9 +6833,6 @@ msgstr "Twee kanalen"
 msgid "FM interrupt (SW5/SW6)"
 msgstr "FM-interrupt (SW5/SW6)"
 
-msgid "INT%1 (IRQ %2)"
-msgstr "INT%1 (IRQ %2)"
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr "PCM-interrupt (SW8/SW9)"
 

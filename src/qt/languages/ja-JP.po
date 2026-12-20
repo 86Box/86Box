@@ -6574,9 +6574,6 @@ msgstr "2チャネル"
 msgid "FM interrupt (SW5/SW6)"
 msgstr "FM音源部の割り込みレベル（SW5、SW6）"
 
-msgid "INT%1 (IRQ %2)"
-msgstr "INT%1（IRQ %2）"
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr "PCM録再の割り込みレベル（SW8、SW9）"
 

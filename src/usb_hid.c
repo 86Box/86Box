@@ -1775,7 +1775,7 @@ hid_tablet_init(const device_t *info)
     usb_dev_init(&dev->usb);
     hid_tablet_reset(&dev->usb);
 
-    mouse_set_buttons(3);
+    tablet_set_buttons(3);
 
     usb_dev_add(&dev->usb, info);
 
