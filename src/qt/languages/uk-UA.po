@@ -6916,3 +6916,12 @@ msgstr "Не вдалося прочитати батьківський обра
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "Не вдається прочитати батьківський образ цього образу диска."
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
+msgstr ""

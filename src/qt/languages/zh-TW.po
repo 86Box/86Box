@@ -6751,3 +6751,12 @@ msgstr "讀取父映像失敗。"
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "此映像的父映像無法被讀取。"
+
+msgid "SB IRQ"
+msgstr "SB IRQ"
+
+msgid "SCSI address"
+msgstr "SCSI 位址"
+
+msgid "SCSI IRQ"
+msgstr "SCSI IRQ"

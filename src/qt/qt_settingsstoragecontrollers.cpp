@@ -234,7 +234,7 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
     Models::Batch cdInterfaceRows(model);
     for (const auto &cdInterface : Models::Devices(cdrom_interface_get_device, cdrom_interface_get_internal_name,
                                                    cdrom_interface_available, 1)) {
-        if (cdInterface.available && device_is_valid(cdInterface.dev, machineId)) {
+        if (cdInterface.available && !cdrom_interface_hidden(cdInterface.id) && device_is_valid(cdInterface.dev, machineId)) {
             int row = cdInterfaceRows.add(cdInterface.name, cdInterface.id);
             scCDInterface->addDevice(nullptr, cdInterface.name);
             if (cdInterface.id == cdromInterfaceCurrent) {

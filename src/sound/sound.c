@@ -264,6 +264,7 @@ static const SOUND_CARD sound_cards[] = {
     { &opti_82c930_device           },
     { &opti_82c931_device           },
     { &sb_16_device                 },
+    { &sb_16_scsi2_device           },
     { &sb_16_pnp_device             },
     { &sb_16_pnp_ide_device         },
     { &sb_32_pnp_device             },

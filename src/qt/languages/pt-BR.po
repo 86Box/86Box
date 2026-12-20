@@ -6729,3 +6729,12 @@ msgstr "Falha ao ler a imagem pai."
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "A imagem pai dessa imagem de disco não pôde ser lida."
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
+msgstr ""
