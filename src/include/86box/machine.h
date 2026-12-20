@@ -910,6 +910,10 @@ extern int             machine_at_valuepoint433_init(const machine_t *);
 extern int             machine_at_monsoon_init(const machine_t *);
 extern int             machine_at_martin_init(const machine_t *);
 extern int             machine_at_martin_scsi_init(const machine_t *);
+#ifdef EMU_DEVICE_H
+extern const device_t  prolineamt_device;
+#endif
+extern int             machine_at_prolineamt_init(const machine_t *);
 
 /* VLSI 82C486 */
 extern int             machine_at_sensation2_init(const machine_t *);
