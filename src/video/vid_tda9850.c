@@ -268,6 +268,14 @@ tda9850_set_video_source(tda9850_t *dev, struct video_input_consumer_t *source)
     }
 }
 
+void
+tda9850_set_audio_id(tda9850_t *dev, const char *id)
+{
+    if (!dev)
+        return;
+    sound_in_set_source_id(tda9850_audio_mix, dev, id);
+}
+
 tda9850_t *
 tda9850_init(void *bus, uint8_t addr7, bool (*input_enabled)(void *priv), void *input_priv)
 {

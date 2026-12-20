@@ -483,7 +483,21 @@
             </property>
            </widget>
           </item>
-          <item row="8" column="0" colspan="2">
+          <item row="8" column="0">
+           <widget class="QLabel" name="labelVideoInputLineIn">
+            <property name="text">
+             <string>Line-in source:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputLineIn">
+            <property name="toolTip">
+             <string>Selects which card's audio output is connected to the sound card's Line-In.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="9" column="0" colspan="2">
            <widget class="QLabel" name="labelVideoInputStatus">
             <property name="wordWrap">
              <bool>true</bool>

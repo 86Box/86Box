@@ -2126,6 +2126,7 @@ bt_init(const device_t *info)
         timer_on_auto(&dev->audio_timer, 1000.0);
 
     sound_in_add_source(bt_line_out_mix, dev);
+    sound_in_set_source_id(bt_line_out_mix, dev, info->internal_name);
 
     return dev;
 }

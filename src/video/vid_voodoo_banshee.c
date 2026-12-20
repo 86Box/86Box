@@ -4293,6 +4293,7 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
         }
         /* The board's audio out (MSP SCART1) goes to the sound card's line in. */
         msp3405d_audio_attach(&banshee->msp);
+        msp3405d_audio_set_id(&banshee->msp, info->internal_name);
     }
     if (tv)
         timer_on_auto(&banshee->vmi_timer, banshee_vmi_period(banshee));

@@ -137,6 +137,7 @@ bool video_input_has_host_backend(void);
 
 /* Shared capability resolver used by both Display settings UI and runtime. */
 bool video_input_device_is_capable(const struct _device_ *dev, int instance);
+bool video_input_device_has_line_in(const struct _device_ *dev, int instance);
 bool video_input_vm_is_capable(int machine_id, const int *cards);
 
 /* VM-wide lifecycle & source control. */

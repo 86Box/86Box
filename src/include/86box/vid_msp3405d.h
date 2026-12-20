@@ -135,6 +135,7 @@ void     msp3405d_set_video_source(msp3405d_t *msp, struct video_input_consumer_
 /* Cables the SCART1 output to the sound cards' line in, fed from the
  * VM-wide video input's audio. */
 void     msp3405d_audio_attach(msp3405d_t *msp);
+void     msp3405d_audio_set_id(msp3405d_t *msp, const char *id);
 void     msp3405d_audio_detach(msp3405d_t *msp);
 
 #ifdef __cplusplus

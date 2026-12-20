@@ -288,21 +288,31 @@ void sound_source_remove(void *src) { abort(); }
 static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
 static void *g_line_in_priv                               = NULL;
 static int   g_line_in_sources                            = 0;
+static char  g_line_in_id[64]                             = "";
 
 void
 sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
-    g_line_in_mix  = mix;
-    g_line_in_priv = priv;
+    g_line_in_mix   = mix;
+    g_line_in_priv  = priv;
+    g_line_in_id[0] = '\0';
     g_line_in_sources++;
+}
+
+void
+sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv, const char *id)
+{
+    if (mix == g_line_in_mix && priv == g_line_in_priv)
+        snprintf(g_line_in_id, sizeof(g_line_in_id), "%s", id ? id : "");
 }
 
 void
 sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
     if (mix == g_line_in_mix && priv == g_line_in_priv) {
-        g_line_in_mix  = NULL;
-        g_line_in_priv = NULL;
+        g_line_in_mix   = NULL;
+        g_line_in_priv  = NULL;
+        g_line_in_id[0] = '\0';
         g_line_in_sources--;
     }
 }
@@ -638,6 +648,7 @@ test_voodoo3_msp(banshee_t *b)
      * setting (SCART source, STEREO, prescale 0 dB, linear 40h = 0 dB) gives
      * the 1 Vrms source at half scale, resampled to the card's rate. */
     assert(g_line_in_sources == 1 && g_line_in_mix && g_line_in_priv == &b->msp);
+    assert(strcmp(g_line_in_id, voodoo_3_3500_agp_device.internal_name) == 0);
     sw_msp_write(&pins, 0x12u, 0x000au, 0x0220u);
     sw_msp_write(&pins, 0x12u, 0x000du, 0x1900u);
     sw_msp_write(&pins, 0x12u, 0x0007u, 0x4000u);

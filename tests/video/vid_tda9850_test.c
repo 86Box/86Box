@@ -62,21 +62,31 @@ int            device_available(const device_t *d) { return d != NULL; }
 static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
 static void *g_line_in_priv                               = NULL;
 static int   g_line_in_sources                            = 0;
+static char  g_line_in_id[64]                             = "";
 
 void
 sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
-    g_line_in_mix  = mix;
-    g_line_in_priv = priv;
+    g_line_in_mix   = mix;
+    g_line_in_priv  = priv;
+    g_line_in_id[0] = '\0';
     g_line_in_sources++;
+}
+
+void
+sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv, const char *id)
+{
+    if ((mix == g_line_in_mix) && (priv == g_line_in_priv))
+        snprintf(g_line_in_id, sizeof(g_line_in_id), "%s", id ? id : "");
 }
 
 void
 sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
     if ((mix == g_line_in_mix) && (priv == g_line_in_priv)) {
-        g_line_in_mix  = NULL;
-        g_line_in_priv = NULL;
+        g_line_in_mix   = NULL;
+        g_line_in_priv  = NULL;
+        g_line_in_id[0] = '\0';
         g_line_in_sources--;
     }
 }

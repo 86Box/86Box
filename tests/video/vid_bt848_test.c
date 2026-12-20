@@ -83,21 +83,31 @@ void     dma_bm_write(uint32_t pa, const uint8_t *src, uint32_t ts, int tsz) { (
 static void (*g_line_in_mix)(int16_t *, int, int, void *) = NULL;
 static void *g_line_in_priv                               = NULL;
 static int   g_line_in_sources                            = 0;
+static char  g_line_in_id[64]                             = "";
 
 void
 sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
-    g_line_in_mix  = mix;
-    g_line_in_priv = priv;
+    g_line_in_mix   = mix;
+    g_line_in_priv  = priv;
+    g_line_in_id[0] = '\0';
     g_line_in_sources++;
+}
+
+void
+sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv, const char *id)
+{
+    if ((mix == g_line_in_mix) && (priv == g_line_in_priv))
+        snprintf(g_line_in_id, sizeof(g_line_in_id), "%s", id ? id : "");
 }
 
 void
 sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
     if ((mix == g_line_in_mix) && (priv == g_line_in_priv)) {
-        g_line_in_mix  = NULL;
-        g_line_in_priv = NULL;
+        g_line_in_mix   = NULL;
+        g_line_in_priv  = NULL;
+        g_line_in_id[0] = '\0';
         g_line_in_sources--;
     }
 }
@@ -388,6 +398,7 @@ test_line_out(const device_t *info)
 
     bt_w(dev, 0, 0x004, 3u << 5); /* External composite. */
     assert(g_line_in_sources == 1 && g_line_in_mix == bt_line_out_mix && g_line_in_priv == dev);
+    assert(strcmp(g_line_in_id, info->internal_name) == 0);
     for (int pass = 0; pass < 2; ++pass) { /* the first primes the resampler */
         for (int i = 0; i < 64 * 2; ++i)
             line_in[i] = 100;

@@ -39,6 +39,7 @@ static char        stub_cfg_bios[64]    = "4mb";
 static int         stub_cfg_vpx         = 0;
 static int         stub_cfg_mx2         = 0;
 static int         stub_cfg_mx2_vpx     = 0;
+static int         stub_cfg_decoder     = 0;
 static const device_t *stub_internal_dev = NULL;
 static const device_t *stub_card_devs[11] = { NULL };
 
@@ -119,6 +120,8 @@ int ini_section_get_int(ini_section_t section, const char *name, int def)
             return stub_cfg_mx2;
         if (name && strcmp(name, "scenic_mx2_vpx") == 0)
             return stub_cfg_mx2_vpx;
+        if (name && strcmp(name, "video_decoder") == 0)
+            return stub_cfg_decoder;
         return def;
     }
     char *sv = ini_section_get_string(section, name, NULL);
@@ -471,16 +474,35 @@ test_capability_resolver(void)
 #endif
 
     /* Voodoo3 3500 variants vs Compaq OEM */
+    stub_cfg_decoder = 0;
     strcpy(stub_cfg_bios, "voodoo3_3500_agp_ntsc");
     assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
+    assert(video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
     strcpy(stub_cfg_bios, "voodoo3_3500_agp_pal");
     assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
+    assert(video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
     strcpy(stub_cfg_bios, "voodoo3_3500_se_agp");
     assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
+    assert(video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
     strcpy(stub_cfg_bios, "voodoo3_3500_si_agp");
     assert(video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
+    assert(video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
+    stub_cfg_decoder = 1;
+    assert(!video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
+    stub_cfg_decoder = 0;
     strcpy(stub_cfg_bios, "compaq_voodoo3_3500_agp");
     assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 4, 0 }));
+    assert(!video_input_device_has_line_in(&voodoo_3_3500_agp_device, 1));
+
+    const device_t aiw_dev    = { .internal_name = "ati_aiw128_pci" };
+    const device_t bt848_dev  = { .internal_name = "bt848" };
+    const device_t cx878a_dev = { .internal_name = "cx878a" };
+    const device_t plain_dev  = { .internal_name = "s3_virge" };
+    assert(video_input_device_has_line_in(&aiw_dev, 1));
+    assert(video_input_device_has_line_in(&bt848_dev, 0));
+    assert(video_input_device_has_line_in(&cx878a_dev, 0));
+    assert(!video_input_device_has_line_in(&plain_dev, 1));
+    assert(!video_input_device_has_line_in(&gd5446_pci_device, 1));
 
     /* GD5446 / GD5480 opt-in */
     stub_cfg_vpx = 0;

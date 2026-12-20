@@ -1263,6 +1263,12 @@ sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *pri
 }
 
 void
+sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv, const char *id)
+{
+    (void) mix; (void) priv; (void) id;
+}
+
+void
 sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
 {
     (void) mix; (void) priv;

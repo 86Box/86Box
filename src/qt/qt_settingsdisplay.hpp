@@ -3,6 +3,7 @@
 
 #include <QWidget>
 
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -92,6 +93,9 @@ private:
     void updateAccelerators();
     void configureVideoCard(int slot);
     void updateVideoInputVisibility();
+    void updateVideoInputLineIn();
+    std::vector<std::pair<QString, QString>> lineInSources() const;
+    QString selectedVideoInputLineIn() const;
     void updateCaptureCardConfigure();
     int  selectedCaptureCard() const;
     void updateVideoInputControls();

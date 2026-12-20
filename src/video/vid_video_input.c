@@ -579,6 +579,28 @@ video_input_device_is_capable(const device_t *dev, int instance)
     return (dev->flags & DEVICE_VIDEO_IN) != 0;
 }
 
+bool
+video_input_device_has_line_in(const device_t *dev, int instance)
+{
+    if (!dev || !dev->internal_name)
+        return false;
+
+    if (dev == &voodoo_3_3500_agp_device) {
+        device_context_t ctx;
+        device_set_context(&ctx, dev, instance);
+        const char *bios = config_get_string(ctx.name, "bios", "voodoo3_3500_si_agp");
+        if (bios != NULL && strcmp(bios, "compaq_voodoo3_3500_agp") == 0)
+            return false;
+        return config_get_int(ctx.name, "video_decoder", 0) != 1;
+    }
+
+    return strcmp(dev->internal_name, "ati_aiw128_pci") == 0 ||
+           strcmp(dev->internal_name, "bt848") == 0 ||
+           strcmp(dev->internal_name, "bt848a") == 0 ||
+           strcmp(dev->internal_name, "bt849a") == 0 ||
+           strcmp(dev->internal_name, "cx878a") == 0;
+}
+
 static const device_t *
 video_input_slot_device(int machine_id, int card, int slot)
 {

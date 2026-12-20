@@ -76,6 +76,8 @@ void       tda9850_close(tda9850_t *dev);
 void       tda9850_reset(tda9850_t *dev);
 /* Takes the audio from what the consumer receives (the tuned TV station). */
 void       tda9850_set_video_source(tda9850_t *dev, struct video_input_consumer_t *source);
+/* Tags OUTL/OUTR's line-in source with its card's internal_name. */
+void       tda9850_set_audio_id(tda9850_t *dev, const char *id);
 
 /* Register value by subaddress (CON1-ALI3), for card code and tests. */
 uint8_t    tda9850_reg(const tda9850_t *dev, uint8_t subaddress);

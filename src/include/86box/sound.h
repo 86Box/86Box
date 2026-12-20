@@ -203,8 +203,11 @@ extern uint64_t sound_poll_offset_delay(struct pc_timer_t *timer, uint64_t latch
    selector hear these on Line In only; see sound_in_add_split_handler. */
 extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                 void *priv);
+extern void sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
+                                   void *priv, const char *id);
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
+extern char sound_line_in_source[64]; /* (C) internal name of the card cabled to line in, or "" for all mixed */
 /* While a mix() runs: when its first frame is heard, in emulated microseconds
    from now. The line in is taken in emulated time, one block of the poll
    period at a time, and played by the monitors at the time it is meant for,

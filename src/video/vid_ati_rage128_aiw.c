@@ -323,7 +323,9 @@ rage128_aiw_init(rage128_t *dev)
 
     aiw->tda = tda9850_init(dev->mm_i2c, TDA9850_ADDR_MAD_GND, aiw_tuner_audio, aiw);
     tda9850_set_video_source(aiw->tda, aiw->tuner_vin);
+    tda9850_set_audio_id(aiw->tda, "ati_aiw128_pci");
     sound_in_add_source(aiw_line_audio, aiw);
+    sound_in_set_source_id(aiw_line_audio, aiw, "ati_aiw128_pci");
 
     /* The decoder on the low byte of the capture port, clocked from PCLK:
        the supplement's usual wiring for an 8-bit decoder (Video Capture:

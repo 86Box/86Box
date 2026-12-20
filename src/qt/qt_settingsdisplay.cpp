@@ -28,6 +28,7 @@ extern "C" {
 #include <86box/config.h>
 #include <86box/device.h>
 #include <86box/machine.h>
+#include <86box/sound.h>
 #include <86box/video.h>
 #include <86box/vid_ega.h>
 #include <86box/vid_8514a_device.h>
@@ -264,7 +265,8 @@ SettingsDisplay::changed()
             video_input_rf_channel_for(video_input_standard, video_input_rf_channel) ||
         ui->fileFieldVideoInputImage->fileName() != QString::fromUtf8(video_input_image) ||
         ui->fileFieldVideoInputFile->fileName() != QString::fromUtf8(video_input_file) ||
-        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url) || tvStationsChanged()) {
+        ui->lineEditVideoInputUrl->text() != QString::fromUtf8(video_input_url) ||
+        selectedVideoInputLineIn() != QString::fromUtf8(sound_line_in_source) || tvStationsChanged()) {
         changed |= SETTINGS_VIDEO_INPUT_CHANGED;
     }
     return changed;
@@ -310,6 +312,10 @@ SettingsDisplay::save(int soft)
     video_input_file[sizeof(video_input_file) - 1] = '\0';
     strncpy(video_input_url, newUrl.constData(), sizeof(video_input_url) - 1);
     video_input_url[sizeof(video_input_url) - 1] = '\0';
+
+    const QByteArray newLineIn = selectedVideoInputLineIn().toUtf8();
+    strncpy(sound_line_in_source, newLineIn.constData(), sizeof(sound_line_in_source) - 1);
+    sound_line_in_source[sizeof(sound_line_in_source) - 1] = '\0';
 
     if (soft && videoInputChanged)
         video_input_apply();
@@ -456,6 +462,72 @@ SettingsDisplay::updateVideoInputVisibility()
     const bool capable = selectedCaptureCard() != CAPTURE_CARD_NONE ||
                          video_input_vm_is_capable(machineId, videoCard);
     ui->groupBoxVideoInput->setVisible(capable);
+    updateVideoInputLineIn();
+}
+
+std::vector<std::pair<QString, QString>>
+SettingsDisplay::lineInSources() const
+{
+    std::vector<std::pair<QString, QString>> sources;
+
+    auto addSource = [&sources](const device_t *dev) {
+        if (!dev || !dev->internal_name)
+            return;
+        const QString id = QString::fromUtf8(dev->internal_name);
+        for (const auto &existing : sources) {
+            if (existing.second == id)
+                return;
+        }
+        sources.emplace_back(DeviceConfig::DeviceName(dev, dev->internal_name, 0), id);
+    };
+
+    for (int slot = 0; slot < GFXCARD_MAX; slot++) {
+        const bool      internal = (slot == 0 && videoCard[slot] == VID_INTERNAL);
+        const device_t *dev      = internal ? machine_get_vid_device(machineId)
+                                            : (videoCard[slot] > VID_EXTERNAL ? video_card_getdevice(videoCard[slot]) : nullptr);
+        if (dev && (!internal || device_available(dev)) && video_input_device_has_line_in(dev, internal ? 0 : slot + 1))
+            addSource(dev);
+    }
+
+    const int capCard = selectedCaptureCard();
+    if (capCard != CAPTURE_CARD_NONE) {
+        const device_t *dev = capture_card_get_device(capCard);
+        if (video_input_device_has_line_in(dev, 0))
+            addSource(dev);
+    }
+
+    return sources;
+}
+
+void
+SettingsDisplay::updateVideoInputLineIn()
+{
+    const auto sources     = lineInSources();
+    const bool hasMultiple = sources.size() >= 2;
+    const bool hadMultiple = ui->comboBoxVideoInputLineIn->count() >= 3;
+    const QString preferred = hadMultiple ? ui->comboBoxVideoInputLineIn->currentData().toString()
+                                          : QString::fromUtf8(sound_line_in_source);
+
+    const QSignalBlocker blockSignals(ui->comboBoxVideoInputLineIn);
+    ui->comboBoxVideoInputLineIn->clear();
+    if (hasMultiple) {
+        ui->comboBoxVideoInputLineIn->addItem(tr("All (mixed)"), QString());
+        for (const auto &src : sources)
+            ui->comboBoxVideoInputLineIn->addItem(src.first, src.second);
+        const int idx = ui->comboBoxVideoInputLineIn->findData(preferred);
+        ui->comboBoxVideoInputLineIn->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+
+    ui->labelVideoInputLineIn->setVisible(hasMultiple);
+    ui->comboBoxVideoInputLineIn->setVisible(hasMultiple);
+}
+
+QString
+SettingsDisplay::selectedVideoInputLineIn() const
+{
+    if (ui->comboBoxVideoInputLineIn->count() < 3)
+        return QString::fromUtf8(sound_line_in_source);
+    return ui->comboBoxVideoInputLineIn->currentData().toString();
 }
 
 void

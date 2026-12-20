@@ -57,6 +57,7 @@ typedef struct {
 typedef struct {
     void (*mix)(int16_t *buffer, int frames, int rate, void *priv);
     void *priv;
+    char  id[64];
 } sound_in_source_t;
 
 int  sound_card_current[SOUND_CARD_MAX] = { 0, 0, 0, 0 };
@@ -71,6 +72,7 @@ int  sound_gain                         = 0;
 int  cms_legacy                         = 0;
 char sound_output_device[512]           = { 0 };
 char sound_resampler[128]               = { 0 };
+char sound_line_in_source[64]           = { 0 };
 
 static void sound_stream_load_gains(void);
 static void *sound_streams[I_MAX]                = { NULL };
@@ -858,9 +860,49 @@ sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *pri
         return;
     }
 
-    sound_in_sources[sound_in_sources_num].mix  = mix;
-    sound_in_sources[sound_in_sources_num].priv = priv;
+    sound_in_sources[sound_in_sources_num].mix   = mix;
+    sound_in_sources[sound_in_sources_num].priv  = priv;
+    sound_in_sources[sound_in_sources_num].id[0] = '\0';
     sound_in_sources_num++;
+}
+
+void
+sound_in_set_source_id(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv, const char *id)
+{
+    for (uint8_t c = 0; c < sound_in_sources_num; c++) {
+        if ((sound_in_sources[c].mix == mix) && (sound_in_sources[c].priv == priv)) {
+            if (id != NULL)
+                snprintf(sound_in_sources[c].id, sizeof(sound_in_sources[c].id), "%s", id);
+            else
+                sound_in_sources[c].id[0] = '\0';
+            return;
+        }
+    }
+}
+
+static void
+sound_in_mix_sources(int16_t *buffer, int frames, int rate)
+{
+    char selected[sizeof(sound_line_in_source)];
+    int  filter = 0;
+
+    memcpy(selected, sound_line_in_source, sizeof(selected));
+    selected[sizeof(selected) - 1] = '\0';
+
+    if (selected[0] != '\0') {
+        for (uint8_t c = 0; c < sound_in_sources_num; c++) {
+            if ((sound_in_sources[c].id[0] != '\0') && !strcmp(sound_in_sources[c].id, selected)) {
+                filter = 1;
+                break;
+            }
+        }
+    }
+
+    for (uint8_t c = 0; c < sound_in_sources_num; c++) {
+        if (filter && strcmp(sound_in_sources[c].id, selected))
+            continue;
+        sound_in_sources[c].mix(buffer, frames, rate, sound_in_sources[c].priv);
+    }
 }
 
 void
@@ -1301,8 +1343,7 @@ sound_in_poll(UNUSED(void *priv))
                 memset(sound_input_line_buffer, 0x00, n * 2 * sizeof(int16_t));
                 if (sound_in_sources_num > 0) {
                     sound_in_lead_us = lead;
-                    for (uint8_t c = 0; c < sound_in_sources_num; c++)
-                        sound_in_sources[c].mix(sound_input_line_buffer, (int) n, fill_rate, sound_in_sources[c].priv);
+                    sound_in_mix_sources(sound_input_line_buffer, (int) n, fill_rate);
                     sound_in_lead_us = 0;
                     if (sound_line_monitors_num > 0)
                         sound_line_push(sound_input_line_buffer, n, fill_rate, at);
@@ -1327,8 +1368,7 @@ sound_in_poll(UNUSED(void *priv))
 
             sound_in_fifo_len = 0;
             memset(sound_input_line_buffer, 0x00, want * 2 * sizeof(int16_t));
-            for (uint8_t c = 0; c < sound_in_sources_num; c++)
-                sound_in_sources[c].mix(sound_input_line_buffer, (int) want, SOUND_FREQ, sound_in_sources[c].priv);
+            sound_in_mix_sources(sound_input_line_buffer, (int) want, SOUND_FREQ);
             sound_line_push(sound_input_line_buffer, want, SOUND_FREQ, timer_get_now_u64());
         } else
             sound_in_fifo_len = 0;

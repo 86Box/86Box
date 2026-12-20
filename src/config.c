@@ -1429,6 +1429,11 @@ load_sound(void)
     if (sb_input_rate != FREQ_44100 && sb_input_rate != FREQ_48000)
         sb_input_rate = FREQ_44100;
 
+    memset(sound_line_in_source, '\0', sizeof(sound_line_in_source));
+    p = ini_section_get_string(cat, "sound_line_in_source", "");
+    if ((p != NULL) && (strlen(p) < sizeof(sound_line_in_source)))
+        memcpy(sound_line_in_source, p, strlen(p));
+
     fm_radio_load_ini(config);
 }
 
@@ -4739,6 +4744,11 @@ save_sound(void)
         ini_section_delete_var(cat, "sound_input_rate");
     else
         ini_section_set_int(cat, "sound_input_rate", sb_input_rate);
+
+    if (sound_line_in_source[0] == '\0')
+        ini_section_delete_var(cat, "sound_line_in_source");
+    else
+        ini_section_set_string(cat, "sound_line_in_source", sound_line_in_source);
 
     ini_delete_section_if_empty(config, cat);
 

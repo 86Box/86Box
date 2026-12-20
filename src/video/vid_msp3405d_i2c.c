@@ -208,6 +208,14 @@ msp3405d_audio_attach(msp3405d_t *msp)
 }
 
 void
+msp3405d_audio_set_id(msp3405d_t *msp, const char *id)
+{
+    if (!msp || !msp->audio_attached)
+        return;
+    sound_in_set_source_id(msp3405d_audio_mix, msp, id);
+}
+
+void
 msp3405d_audio_detach(msp3405d_t *msp)
 {
     if (!msp || !msp->audio_attached)
