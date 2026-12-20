@@ -885,58 +885,74 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     if (!(REG_IS_L(dest_size) && REG_IS_D(q_size) && REG_IS_D(num_size) && REG_IS_D(den_size)))
         fatal("FDIV_FLAGS_JSLOW_DEST %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
 
-    w[0] = REG_XMM_TEMP;
-    for (int c = REG_XMM1; (c <= REG_XMM7) && (nr_w < 5); c++) {
-        if ((c != q_reg) && (c != num_reg) && (c != den_reg))
-            w[nr_w++] = c;
-    }
-    host_x86_PUSH(block, REG_R8);
-    host_x86_PUSH(block, REG_R9);
-    host_x86_PUSH(block, REG_R10);
-    for (int c = 1; c < 5; c++)
-        host_x86_MOVQ_REG_XREG(block, REG_R8 + c - 1, w[c]);
+    if (codegen_x86_64_has_fma) {
+        /* Exact r = num - q * den in one FMA3 instruction. */
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, q_reg);
+        host_x86_VFNMADD213SD_XREG_XREG_XREG(block, REG_XMM_TEMP, den_reg, num_reg);
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+    } else {
+        static const int spill_gprs[4] = { REG_R11, REG_R8, REG_R9, REG_R10 };
+        uint16_t         live_fp       = codegen_reg_live_fp_host_mask() | (1u << q_reg) | (1u << num_reg) | (1u << den_reg);
+        int              saved_w[4];
+        int              nr_saved = 0;
 
-    /* split = 2^27 + 1 */
-    host_x86_MOV64_REG_IMM(block, REG_RCX, 0x41a0000002000000ull);
-    host_x86_MOVQ_XREG_REG(block, w[0], REG_RCX);
-    host_x86_MOVQ_XREG_XREG(block, w[1], q_reg);
-    host_x86_MULSD_XREG_XREG(block, w[1], w[0]);
-    host_x86_MOVQ_XREG_XREG(block, w[2], w[1]);
-    host_x86_SUBSD_XREG_XREG(block, w[2], q_reg);
-    host_x86_SUBSD_XREG_XREG(block, w[1], w[2]); /* qh */
-    host_x86_MOVQ_XREG_XREG(block, w[2], q_reg);
-    host_x86_SUBSD_XREG_XREG(block, w[2], w[1]); /* ql */
-    host_x86_MOVQ_XREG_XREG(block, w[3], den_reg);
-    host_x86_MULSD_XREG_XREG(block, w[3], w[0]);
-    host_x86_MOVQ_XREG_XREG(block, w[4], w[3]);
-    host_x86_SUBSD_XREG_XREG(block, w[4], den_reg);
-    host_x86_SUBSD_XREG_XREG(block, w[3], w[4]); /* bh */
-    host_x86_MOVQ_XREG_XREG(block, w[0], den_reg);
-    host_x86_SUBSD_XREG_XREG(block, w[0], w[3]); /* bl */
-    host_x86_MOVQ_XREG_XREG(block, w[4], q_reg);
-    host_x86_MULSD_XREG_XREG(block, w[4], den_reg); /* p */
-    host_x86_MOVQ_REG_XREG(block, REG_RSI, w[0]);
-    host_x86_MOVQ_XREG_XREG(block, w[0], w[1]);
-    host_x86_MULSD_XREG_XREG(block, w[0], w[3]);
-    host_x86_SUBSD_XREG_XREG(block, w[0], w[4]); /* qh * bh - p */
-    host_x86_MOVQ_REG_XREG(block, REG_RDI, w[4]);
-    host_x86_MOVQ_XREG_REG(block, w[4], REG_RSI);
-    host_x86_MULSD_XREG_XREG(block, w[1], w[4]);
-    host_x86_ADDSD_XREG_XREG(block, w[0], w[1]); /* + qh * bl */
-    host_x86_MULSD_XREG_XREG(block, w[3], w[2]);
-    host_x86_ADDSD_XREG_XREG(block, w[0], w[3]); /* + ql * bh */
-    host_x86_MULSD_XREG_XREG(block, w[2], w[4]);
-    host_x86_ADDSD_XREG_XREG(block, w[0], w[2]); /* + ql * bl = e */
-    host_x86_MOVQ_XREG_REG(block, w[3], REG_RDI);
-    host_x86_MOVQ_XREG_XREG(block, w[1], num_reg);
-    host_x86_SUBSD_XREG_XREG(block, w[1], w[3]);
-    host_x86_SUBSD_XREG_XREG(block, w[1], w[0]); /* r = (num - p) - e */
-    host_x86_MOVQ_REG_XREG(block, REG_RCX, w[1]);
-    for (int c = 1; c < 5; c++)
-        host_x86_MOVQ_XREG_REG(block, w[c], REG_R8 + c - 1);
-    host_x86_POP(block, REG_R10);
-    host_x86_POP(block, REG_R9);
-    host_x86_POP(block, REG_R8);
+        w[0] = REG_XMM_TEMP;
+        for (int c = REG_XMM1; (c <= REG_XMM15) && (nr_w < 5); c++) {
+            if (!(live_fp & (1u << c)))
+                w[nr_w++] = c;
+        }
+        for (int c = REG_XMM1; (c <= REG_XMM15) && (nr_w < 5); c++) {
+            if ((c != q_reg) && (c != num_reg) && (c != den_reg) && (live_fp & (1u << c))) {
+                w[nr_w++]          = c;
+                saved_w[nr_saved++] = c;
+            }
+        }
+        for (int c = 1; c < nr_saved; c++)
+            host_x86_PUSH(block, spill_gprs[c]);
+        for (int c = 0; c < nr_saved; c++)
+            host_x86_MOVQ_REG_XREG(block, spill_gprs[c], saved_w[c]);
+
+        /* split = 2^27 + 1 */
+        host_x86_MOV64_REG_IMM(block, REG_RCX, 0x41a0000002000000ull);
+        host_x86_MOVQ_XREG_REG(block, w[0], REG_RCX);
+        host_x86_MOVQ_XREG_XREG(block, w[1], q_reg);
+        host_x86_MULSD_XREG_XREG(block, w[1], w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[2], w[1]);
+        host_x86_SUBSD_XREG_XREG(block, w[2], q_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[2]); /* qh */
+        host_x86_MOVQ_XREG_XREG(block, w[2], q_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[2], w[1]); /* ql */
+        host_x86_MOVQ_XREG_XREG(block, w[3], den_reg);
+        host_x86_MULSD_XREG_XREG(block, w[3], w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[4], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[4], den_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[3], w[4]); /* bh */
+        host_x86_MOVQ_XREG_XREG(block, w[0], den_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[0], w[3]); /* bl */
+        host_x86_MOVQ_XREG_XREG(block, w[4], q_reg);
+        host_x86_MULSD_XREG_XREG(block, w[4], den_reg); /* p */
+        host_x86_MOVQ_REG_XREG(block, REG_RSI, w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[0], w[1]);
+        host_x86_MULSD_XREG_XREG(block, w[0], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[0], w[4]); /* qh * bh - p */
+        host_x86_MOVQ_REG_XREG(block, REG_RDI, w[4]);
+        host_x86_MOVQ_XREG_REG(block, w[4], REG_RSI);
+        host_x86_MULSD_XREG_XREG(block, w[1], w[4]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[1]); /* + qh * bl */
+        host_x86_MULSD_XREG_XREG(block, w[3], w[2]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[3]); /* + ql * bh */
+        host_x86_MULSD_XREG_XREG(block, w[2], w[4]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[2]); /* + ql * bl = e */
+        host_x86_MOVQ_XREG_REG(block, w[3], REG_RDI);
+        host_x86_MOVQ_XREG_XREG(block, w[1], num_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[0]); /* r = (num - p) - e */
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, w[1]);
+        for (int c = 0; c < nr_saved; c++)
+            host_x86_MOVQ_XREG_REG(block, saved_w[c], spill_gprs[c]);
+        for (int c = nr_saved - 1; c >= 1; c--)
+            host_x86_POP(block, spill_gprs[c]);
+    }
 
     host_x86_MOVQ_REG_XREG(block, REG_RSI, num_reg);
     host_x86_SHR64_IMM(block, REG_RSI, 63);
@@ -1276,6 +1292,42 @@ codegen_CMP_JZ_DEST(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/* True when writing a full 32-bit zero-extended value to the host GPR
+   holding ir_reg cannot clobber any guest-observable upper bits. */
+static inline int
+ireg_can_clobber_upper(ir_reg_t ir_reg)
+{
+    int r = IREG_GET_REG(ir_reg.reg);
+
+    return (r >= IREG_temp0 && r <= IREG_temp3) ||
+           (r >= IREG_CS_seg && r <= IREG_SS_seg) ||
+           (r >= IREG_tag0 && r <= IREG_tag7) ||
+           r == IREG_NPXCx || r == IREG_NPXSx ||
+           r == IREG_flagsx || r == IREG_eflagsx ||
+           r == IREG_ssegsx || r == IREG_eaa16 ||
+           r == IREG_fpu_op || r == IREG_fpu_CS;
+}
+
+static _Alignas(16) const uint64_t fpu_abs_mask[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };
+static _Alignas(16) const uint64_t fpu_chs_mask[2] = { 0x8000000000000000ull, 0x8000000000000000ull };
+
+static void
+emit_fcom_cc(codeblock_t *block, int dest_reg, int zext, int src_reg_a, int src_reg_b)
+{
+    int out_reg = zext ? dest_reg : REG_R11;
+
+    host_x86_MOV32_REG_IMM(block, REG_ECX, FPU_SW_C0);
+    host_x86_MOV32_REG_IMM(block, REG_ESI, FPU_SW_C3);
+    host_x86_MOV32_REG_IMM(block, REG_EDI, FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
+    host_x86_XOR32_REG_REG(block, out_reg, out_reg);
+    host_x86_COMISD_XREG_XREG(block, src_reg_a, src_reg_b);
+    host_x86_CMOVB32_REG_REG(block, out_reg, REG_ECX);
+    host_x86_CMOVE32_REG_REG(block, out_reg, REG_ESI);
+    host_x86_CMOVP32_REG_REG(block, out_reg, REG_EDI);
+    if (!zext)
+        host_x86_MOV16_REG_REG(block, dest_reg, out_reg);
+}
+
 static int
 codegen_FABS(codeblock_t *block, uop_t *uop)
 {
@@ -1285,10 +1337,9 @@ codegen_FABS(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
-        host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
-        host_x86_MOV64_REG_IMM(block, REG_RCX, 0x7fffffffffffffff);
-        host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
-        host_x86_PAND_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        if (dest_reg != src_reg_a)
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+        host_x86_ANDPD_XREG_ABS(block, dest_reg, fpu_abs_mask);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1305,10 +1356,9 @@ codegen_FCHS(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
-        host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
-        host_x86_MOV64_REG_IMM(block, REG_RCX, 0x8000000000000000);
-        host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
-        host_x86_PXOR_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+        if (dest_reg != src_reg_a)
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+        host_x86_XORPD_XREG_ABS(block, dest_reg, fpu_chs_mask);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1385,16 +1435,7 @@ codegen_FTST(codeblock_t *block, uop_t *uop)
 
     if (REG_IS_W(dest_size) && REG_IS_D(src_size_a)) {
         host_x86_PXOR_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
-        if (dest_reg != REG_EAX)
-            host_x86_MOV32_REG_REG(block, REG_ECX, REG_EAX);
-        host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
-        host_x86_COMISD_XREG_XREG(block, src_reg_a, REG_XMM_TEMP);
-        host_x86_LAHF(block);
-        host_x86_AND16_REG_IMM(block, REG_EAX, FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
-        if (dest_reg != REG_EAX) {
-            host_x86_MOV16_REG_REG(block, dest_reg, REG_EAX);
-            host_x86_MOV32_REG_REG(block, REG_EAX, REG_ECX);
-        }
+        emit_fcom_cc(block, dest_reg, ireg_can_clobber_upper(uop->dest_reg_a), src_reg_a, REG_XMM_TEMP);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1433,16 +1474,7 @@ codegen_FCOM(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     if (REG_IS_W(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
-        if (dest_reg != REG_EAX)
-            host_x86_MOV32_REG_REG(block, REG_ECX, REG_EAX);
-        host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
-        host_x86_COMISD_XREG_XREG(block, src_reg_a, src_reg_b);
-        host_x86_LAHF(block);
-        host_x86_AND16_REG_IMM(block, REG_EAX, FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
-        if (dest_reg != REG_EAX) {
-            host_x86_MOV16_REG_REG(block, dest_reg, REG_EAX);
-            host_x86_MOV32_REG_REG(block, REG_EAX, REG_ECX);
-        }
+        emit_fcom_cc(block, dest_reg, ireg_can_clobber_upper(uop->dest_reg_a), src_reg_a, src_reg_b);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1778,13 +1810,9 @@ codegen_FCOM_SIGNED_ZERO(codeblock_t *block, uop_t *uop)
     if (REG_IS_W(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
         uint32_t *not_neg_zero_p;
         uint32_t *not_pos_zero_p;
+        int       zext = ireg_can_clobber_upper(uop->dest_reg_a);
 
-        if (dest_reg != REG_EAX)
-            host_x86_MOV32_REG_REG(block, REG_ECX, REG_EAX);
-        host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
-        host_x86_COMISD_XREG_XREG(block, src_reg_a, src_reg_b);
-        host_x86_LAHF(block);
-        host_x86_AND16_REG_IMM(block, REG_EAX, FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
+        emit_fcom_cc(block, dest_reg, zext, src_reg_a, src_reg_b);
         host_x86_MOVQ_REG_XREG(block, REG_RSI, src_reg_a);
         host_x86_MOV64_REG_IMM(block, REG_RDI, 0x8000000000000000ULL);
         host_x86_CMP64_REG_REG(block, REG_RSI, REG_RDI);
@@ -1792,13 +1820,12 @@ codegen_FCOM_SIGNED_ZERO(codeblock_t *block, uop_t *uop)
         host_x86_MOVQ_REG_XREG(block, REG_RSI, src_reg_b);
         host_x86_TEST64_REG(block, REG_RSI, REG_RSI);
         not_pos_zero_p = host_x86_JNZ_long(block);
-        host_x86_MOV32_REG_IMM(block, REG_EAX, FPU_SW_C0);
+        if (zext)
+            host_x86_MOV32_REG_IMM(block, dest_reg, FPU_SW_C0);
+        else
+            host_x86_MOV16_REG_IMM(block, dest_reg, FPU_SW_C0);
         jump_here(not_neg_zero_p);
         jump_here(not_pos_zero_p);
-        if (dest_reg != REG_EAX) {
-            host_x86_MOV16_REG_REG(block, dest_reg, REG_EAX);
-            host_x86_MOV32_REG_REG(block, REG_EAX, REG_ECX);
-        }
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1859,6 +1886,7 @@ typedef struct mem_slow_t {
     void                *ret;
     void                *rout;
     codegen_lazy_list_t *lazy;
+    uint16_t             live_fp;
     int                  kind;
     int                  reg;
     int                  store;
@@ -1869,25 +1897,13 @@ typedef struct mem_slow_t {
 static mem_slow_t mem_slow[MEM_SLOW_MAX];
 static int        nr_mem_slow;
 
-/* True when writing a full 32-bit zero-extended value to the host GPR
-   holding ir_reg cannot clobber any guest-observable upper bits. */
-static inline int
-ireg_can_clobber_upper(ir_reg_t ir_reg)
-{
-    int r = IREG_GET_REG(ir_reg.reg);
-
-    return (r >= IREG_temp0 && r <= IREG_temp3) ||
-           (r >= IREG_CS_seg && r <= IREG_SS_seg) ||
-           (r >= IREG_tag0 && r <= IREG_tag7) ||
-           r == IREG_NPXCx || r == IREG_NPXSx ||
-           r == IREG_flagsx || r == IREG_eflagsx ||
-           r == IREG_ssegsx || r == IREG_eaa16 ||
-           r == IREG_fpu_op || r == IREG_fpu_CS;
-}
-
 static void
 codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
 {
+    int saved_fp[16];
+    int nr_fp    = 0;
+    int fp_frame = 0;
+
     if (slow->misaligned_p)
         jump_here(slow->misaligned_p);
     jump_here(slow->miss_p);
@@ -1914,6 +1930,14 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
                 break;
         }
     }
+    for (uint16_t m = slow->live_fp; m; m &= (uint16_t) (m - 1))
+        saved_fp[nr_fp++] = __builtin_ctz(m);
+    if (nr_fp) {
+        fp_frame = ((nr_fp * 8) + 15) & ~15;
+        host_x86_SUB64_REG_IMM(block, REG_RSP, fp_frame);
+        for (int i = 0; i < nr_fp; i++)
+            host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, i * 8, saved_fp[i]);
+    }
     /*A byte, word or long store goes straight to its routine's entry behind
       the writelookup2 test, which the block has just done*/
     if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
@@ -1925,6 +1949,11 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     else {
         host_x86_MOV32_REG_REG(block, REG_ESI, slow->store ? REG_EDI : REG_ECX);
         host_x86_CALL(block, slow->rout);
+    }
+    if (nr_fp) {
+        for (int i = 0; i < nr_fp; i++)
+            host_x86_MOVQ_XREG_BASE_OFFSET(block, saved_fp[i], REG_RSP, i * 8);
+        host_x86_ADD64_REG_IMM(block, REG_RSP, fp_frame);
     }
     host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
     codegen_exit_Jcc_add(block, slow->add, codegen_exit_rout, host_x86_JNZ_long, host_x86_JZ_long);
@@ -1965,6 +1994,7 @@ codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uin
     slow->miss_p       = miss_p;
     slow->rout         = rout;
     slow->lazy         = codegen_lazy_site;
+    slow->live_fp      = codegen_reg_live_call_volatile_fp_mask();
     slow->kind         = kind;
     slow->reg          = reg;
     slow->store        = store;

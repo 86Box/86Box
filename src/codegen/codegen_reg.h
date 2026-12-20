@@ -487,6 +487,12 @@ void codegen_reg_reset(void);
 void codegen_reg_disable_host_reg(int host_reg);
 /*Bitmask of host integer register numbers (1 << reg) currently holding a valid IR register*/
 uint16_t codegen_reg_live_host_mask(void);
+/*Bitmask of host FP register numbers (1 << reg) currently holding a valid IR register*/
+uint16_t codegen_reg_live_fp_host_mask(void);
+/*Bitmask of host FP register numbers (1 << reg) currently live and HOST_REG_FLAG_CALL_VOLATILE*/
+uint16_t codegen_reg_live_call_volatile_fp_mask(void);
+/*Invalidate clean FP host registers marked HOST_REG_FLAG_CALL_VOLATILE after an ordered C call flush*/
+void codegen_reg_invalidate_call_volatile_fp(void);
 /*Write back all dirty registers*/
 void codegen_reg_flush(struct ir_data_t *ir, codeblock_t *block);
 /*Write back and evict all registers*/
@@ -506,7 +512,7 @@ void codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_dat
 /*At most this many immediates wait for their store at once; one more stores
   the oldest*/
 #    define CODEGEN_LAZY_PENDING_MAX 8
-#    define CODEGEN_LAZY_STORES_MAX  (CODEGEN_HOST_REGS + CODEGEN_LAZY_PENDING_MAX)
+#    define CODEGEN_LAZY_STORES_MAX  (CODEGEN_HOST_REGS + CODEGEN_HOST_FP_REGS + CODEGEN_LAZY_PENDING_MAX)
 /*Lazy sites a block may have; past them a site writes back as before*/
 #    define CODEGEN_LAZY_SITES_MAX 256
 /*host_reg for an immediate store*/

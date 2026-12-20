@@ -64,6 +64,7 @@ void *codegen_load_seg_rout[5];
 void *codegen_retf_rout[2][2];
 void *codegen_call_far_rout[2][2];
 int   codegen_x86_64_has_sse41 = 0;
+int   codegen_x86_64_has_fma   = 0;
 
 /*Entries to the exit routines that take 1..n cycles off cycles first, one
   per routine and count, so an exit that charges them keeps its single
@@ -105,28 +106,107 @@ host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
 
 /* The Windows x64 frame: the 32 bytes of home space a called function may
    store its arguments in, the block temporaries above them (codegen_reg.c,
-   ending at 0x50), then XMM6 and XMM7 as the caller left them. 0x78 keeps
-   RSP 16-byte aligned after the eight pushes and the return address. */
-#define CODEGEN_WIN64_FRAME 0x78
-#define CODEGEN_XMM6_SAVE   0x50
-#define CODEGEN_XMM7_SAVE   0x60
+   ending at 0x50), then XMM6-XMM15 (10 * 16 = 0xa0 bytes) as the caller left
+   them. 0xf8 keeps RSP 16-byte aligned after the eight pushes and the return
+   address. */
+#define CODEGEN_WIN64_FRAME   0xf8
+#define CODEGEN_XMM_SAVE_BASE 0x50
 
 host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
 #    if _WIN64
-  /*Windows x86-64 calling convention preserves XMM6-XMM15*/
-    {REG_XMM6,  0                     },
-    { REG_XMM7, 0                     },
+  /*Windows x86-64 calling convention preserves XMM6-XMM15 (prefer XMM6/XMM7
+    first since they need no REX byte), while XMM1-XMM5 are caller-saved across
+    direct ordered C calls (cold memory/REP stubs preserve them).*/
+    { REG_XMM6,  0                           },
+    { REG_XMM7,  0                           },
+    { REG_XMM8,  0                           },
+    { REG_XMM9,  0                           },
+    { REG_XMM10, 0                           },
+    { REG_XMM11, 0                           },
+    { REG_XMM12, 0                           },
+    { REG_XMM13, 0                           },
+    { REG_XMM14, 0                           },
+    { REG_XMM15, 0                           },
+    { REG_XMM1,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM2,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM3,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM4,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM5,  HOST_REG_FLAG_CALL_VOLATILE }
 #    else
-    /*System V AMD64 calling convention does not preserve any XMM registers*/
-    { REG_XMM6, HOST_REG_FLAG_VOLATILE },
-    { REG_XMM7, HOST_REG_FLAG_VOLATILE },
+  /*System V AMD64 calling convention does not preserve XMM registers across C
+    calls, so cold memory/REP stubs save/restore XMM1-XMM15 and direct ordered
+    C calls invalidate them. Prefer XMM1-XMM7 first (no REX prefix overhead).*/
+    { REG_XMM1,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM2,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM3,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM4,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM5,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM6,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM7,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM8,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM9,  HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM10, HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM11, HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM12, HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM13, HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM14, HOST_REG_FLAG_CALL_VOLATILE },
+    { REG_XMM15, HOST_REG_FLAG_CALL_VOLATILE }
 #    endif
-    { REG_XMM1, HOST_REG_FLAG_VOLATILE},
-    { REG_XMM2, HOST_REG_FLAG_VOLATILE},
-    { REG_XMM3, HOST_REG_FLAG_VOLATILE},
-    { REG_XMM4, HOST_REG_FLAG_VOLATILE},
-    { REG_XMM5, HOST_REG_FLAG_VOLATILE}
 };
+
+static void
+jump_long_here(uint32_t *jump_p)
+{
+    *jump_p = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) jump_p + 4);
+}
+
+/*Save/restore low 64 bits of C-ABI caller-saved allocatable XMM registers
+  around cold C calls in memory/REP slow paths. Caller must have RSP 16-byte
+  aligned before emit_save_volatile_xmm(); on Win64 the frame also provides
+  the 32-byte home space at [RSP+0..0x1f].*/
+static void
+emit_save_volatile_xmm(codeblock_t *block)
+{
+#    if _WIN64
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x50);
+    for (int r = REG_XMM1; r <= REG_XMM5; r++)
+        host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, 0x20 + (r - REG_XMM1) * 8, r);
+#    else
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x80);
+    for (int r = REG_XMM1; r <= REG_XMM15; r++)
+        host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, (r - REG_XMM1) * 8, r);
+#    endif
+}
+
+static void
+emit_restore_volatile_xmm(codeblock_t *block)
+{
+#    if _WIN64
+    for (int r = REG_XMM1; r <= REG_XMM5; r++)
+        host_x86_MOVQ_XREG_BASE_OFFSET(block, r, REG_RSP, 0x20 + (r - REG_XMM1) * 8);
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x50);
+#    else
+    for (int r = REG_XMM1; r <= REG_XMM15; r++)
+        host_x86_MOVQ_XREG_BASE_OFFSET(block, r, REG_RSP, (r - REG_XMM1) * 8);
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x80);
+#    endif
+}
+
+#    ifdef _WIN64
+static void
+emit_win64_save_xmm(codeblock_t *block)
+{
+    for (int r = REG_XMM6; r <= REG_XMM15; r++)
+        host_x86_MOVDQU_BASE_OFFSET_XREG(block, REG_RSP, CODEGEN_XMM_SAVE_BASE + (r - REG_XMM6) * 16, r);
+}
+
+static void
+emit_win64_restore_xmm(codeblock_t *block)
+{
+    for (int r = REG_XMM6; r <= REG_XMM15; r++)
+        host_x86_MOVDQU_XREG_BASE_OFFSET(block, r, REG_RSP, CODEGEN_XMM_SAVE_BASE + (r - REG_XMM6) * 16);
+}
+#    endif
 
 /*A misaligned load that stays inside its page and has a read lookup: what
   readmemwl(), readmemll() and readmemql() do on their in-page branch, the
@@ -139,16 +219,16 @@ host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
 static void
 build_load_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_path)
 {
-    uint8_t *to_c[2];
-    uint8_t *charge = NULL;
-    uint8_t *skip   = NULL;
+    uint32_t *to_c[2];
+    uint8_t  *charge = NULL;
+    uint8_t  *skip   = NULL;
 
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ECX);
     host_x86_AND32_REG_IMM(block, REG_EDI, 0xfff);
     host_x86_CMP32_REG_IMM(block, REG_EDI, 0x1000 - size);
-    to_c[0] = host_x86_JNBE_short(block);
+    to_c[0] = host_x86_JNBE_long(block);
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
-    to_c[1] = host_x86_JZ_short(block);
+    to_c[1] = host_x86_JZ_long(block);
 
     /*readmem*l() clears high_page on every call; checkio()'s I/O map read
       through readmemw_n() does not and would see a stale one*/
@@ -189,7 +269,7 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pat
     host_x86_RET(block);
 
     for (int c = 0; c < 2; c++)
-        *to_c[c] = (uint8_t) ((uintptr_t) c_path - (uintptr_t) to_c[c]) - 1;
+        *to_c[c] = (uint32_t) ((uintptr_t) c_path - ((uintptr_t) to_c[c] + 4));
 }
 
 /*ea_rule: take the direct load whenever the address is aligned or at most
@@ -199,31 +279,13 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pat
 static void
 build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 {
-    uint8_t *branch_offset;
-    uint8_t *misaligned_offset = NULL;
-    uint8_t *aligned_offset;
-    uint8_t *c_path;
+    uint8_t  *branch_offset;
+    uint32_t *misaligned_offset = NULL;
+    uint8_t  *aligned_offset;
+    uint8_t  *c_path;
 
     /*In - ESI = address
       Out - ECX = data, ESI = abrt*/
-    /*MOV ECX, ESI
-      SHR ESI, 12
-      MOV RSI, [readlookup2+ESI*4]
-      CMP ESI, -1
-      JNZ +
-      MOVZX ECX, B[RSI+RCX]
-      XOR ESI,ESI
-      RET
-    * PUSH EAX
-      PUSH EDX
-      PUSH ECX
-      CALL readmembl
-      POP ECX
-      POP EDX
-      POP EAX
-      MOVZX ECX, AL
-      RET
-    */
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
     host_x86_MOV64_REG_IMM(block, REG_RDI, (uint64_t) (uintptr_t) readlookup2);
@@ -234,11 +296,11 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
         host_x86_MOV32_REG_REG(block, REG_EDI, REG_ECX);
         host_x86_AND32_REG_IMM(block, REG_EDI, 0xfff);
         host_x86_CMP32_REG_IMM(block, REG_EDI, 0xffc);
-        misaligned_offset = host_x86_JNBE_short(block);
+        misaligned_offset = host_x86_JNBE_long(block);
         *aligned_offset   = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) aligned_offset) - 1;
     } else if (size != 1) {
         host_x86_TEST32_REG_IMM(block, REG_ECX, size - 1);
-        misaligned_offset = host_x86_JNZ_short(block);
+        misaligned_offset = host_x86_JNZ_long(block);
     }
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     branch_offset = host_x86_JZ_short(block);
@@ -259,9 +321,11 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 
     *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
     if (ea_rule)
-        *misaligned_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) misaligned_offset) - 1;
+        jump_long_here(misaligned_offset);
     c_path = &block_write_data[block_pos];
-    /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.*/
+    /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.
+      Live call-volatile XMMs (if any) are saved by the caller's out-of-line
+      codegen_mem_slow stub, keeping integer-only page misses zero-overhead.*/
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
     host_x86_PUSH(block, REG_R8);
@@ -301,17 +365,13 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     host_x86_RET(block);
 
     if (!ea_rule && size != 1) {
-        *misaligned_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) misaligned_offset) - 1;
+        codegen_alloc(block, 0x90);
+        jump_long_here(misaligned_offset);
         build_load_misaligned(block, size, is_float, c_path);
     }
 }
 
 #    if !defined(USE_GDBSTUB)
-static void
-jump_long_here(uint32_t *jump_p)
-{
-    *jump_p = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) jump_p + 4);
-}
 
 /*R9 = page->mem: high_page = 0 as writemem*l() leaves it, the data stored at
   R9 + (EDI & 0xfff), ESI = 0 (no abort), return*/
@@ -628,47 +688,22 @@ static void
 build_store_routine(codeblock_t *block, int size, int is_float)
 {
     uint8_t  *branch_offset;
-    uint8_t  *misaligned_offset = NULL;
+    uint32_t *misaligned_long = NULL;
     uint8_t  *c_path;
 #    if !defined(USE_GDBSTUB)
-    uint32_t *misaligned_long  = NULL;
     uint32_t *misaligned_entry = NULL;
 #    endif
 
     /*In - ECX = data, ESI = address
       Out - ESI = abrt
       Corrupts EDI*/
-    /*MOV EDI, ESI
-      SHR ESI, 12
-      MOV ESI, [writelookup2+ESI*4]
-      CMP ESI, -1
-      JNZ +
-      MOV [RSI+RDI], ECX
-      XOR ESI,ESI
-      RET
-    * PUSH EAX
-      PUSH EDX
-      PUSH ECX
-      CALL writemembl
-      POP ECX
-      POP EDX
-      POP EAX
-      MOVZX ECX, AL
-      RET
-    */
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
     host_x86_MOV64_REG_IMM(block, REG_R11, (uint64_t) (uintptr_t) writelookup2);
     host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R11, REG_RSI, 3);
     if (size != 1) {
         host_x86_TEST32_REG_IMM(block, REG_EDI, size - 1);
-#    if !defined(USE_GDBSTUB)
-        /*The tracked path lies between this jump and the C path*/
-        if (size <= 4 && !is_float)
-            misaligned_long = host_x86_JNZ_long(block);
-        else
-#    endif
-            misaligned_offset = host_x86_JNZ_short(block);
+        misaligned_long = host_x86_JNZ_long(block);
     }
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     branch_offset = host_x86_JZ_short(block);
@@ -761,15 +796,13 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     host_x86_RET(block);
 
     if (size != 1) {
+        /*At most 117 bytes, in one chunk for the short jumps*/
+        codegen_alloc(block, 0x90);
+        jump_long_here(misaligned_long);
 #    if !defined(USE_GDBSTUB)
-        if (misaligned_long) {
-            /*At most 117 bytes, in one chunk for the short jumps*/
-            codegen_alloc(block, 0x90);
-            jump_long_here(misaligned_long);
+        if (misaligned_entry)
             jump_long_here(misaligned_entry);
-        } else
 #    endif
-            *misaligned_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) misaligned_offset) - 1;
         build_store_misaligned(block, size, is_float, c_path);
     }
 }
@@ -1493,7 +1526,9 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     rx_rr(block, 0, 0, 0x89, RX_END, REG_RSI);
 #    endif
     rx_mov_ri64(block, REG_RAX, (uint64_t) (uintptr_t) run_func);
+    emit_save_volatile_xmm(block);
     rx_rr(block, 0, 0, 0xff, 2, REG_RAX); /*CALL RAX*/
+    emit_restore_volatile_xmm(block);
     /*The call does not keep R8-R11 and has stepped the guest registers and
       the cycle count, so they are read back*/
     rx_load_regs(block, is_stos, a32);
@@ -2428,8 +2463,7 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
 #        endif
 #        ifdef _WIN64
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM6, REG_RSP, CODEGEN_XMM6_SAVE);
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM7, REG_RSP, CODEGEN_XMM7_SAVE);
+    emit_win64_restore_xmm(block);
     host_x86_ADD64_REG_IMM(block, REG_RSP, CODEGEN_WIN64_FRAME);
 #        else
     host_x86_ADD64_REG_IMM(block, REG_RSP, 0x48);
@@ -2667,7 +2701,7 @@ codegen_backend_init(void)
     block_write_data                        = codeblock[block_current].data;
     build_loadstore_routines(&codeblock[block_current]);
 
-    codegen_gpf_rout = routine_start(block, 0x80);
+    codegen_gpf_rout = routine_start(block, 0x100);
 #    if _WIN64
     host_x86_XOR32_REG_REG(block, REG_ECX, REG_ECX);
     host_x86_XOR32_REG_REG(block, REG_EDX, REG_EDX);
@@ -2682,10 +2716,9 @@ codegen_backend_init(void)
     host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
 #    endif
 #ifdef _WIN64
-    /* XMM6 and XMM7 hold guest FPU/MMX values in blocks, and the Windows
+    /* XMM6-XMM15 hold guest FPU/MMX values in blocks, and the Windows
        x64 ABI makes them the caller's: put back what the caller had. */
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM6, REG_RSP, CODEGEN_XMM6_SAVE);
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM7, REG_RSP, CODEGEN_XMM7_SAVE);
+    emit_win64_restore_xmm(block);
     host_x86_ADD64_REG_IMM(block, REG_RSP, CODEGEN_WIN64_FRAME);
 #else
     host_x86_ADD64_REG_IMM(block, REG_RSP, 0x48);
@@ -2767,6 +2800,20 @@ codegen_backend_init(void)
                          : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
 #    endif
         codegen_x86_64_has_sse41 = (ecx & (1u << 19)) ? 1 : 0;
+        codegen_x86_64_has_fma   = 0;
+        if ((ecx & ((1u << 12) | (1u << 27) | (1u << 28))) == ((1u << 12) | (1u << 27) | (1u << 28))) {
+            uint32_t xcr0_lo = 0, xcr0_hi = 0;
+#    ifdef _MSC_VER
+            xcr0_lo = (uint32_t) _xgetbv(0);
+            (void) xcr0_hi;
+#    else
+            __asm__ volatile("xgetbv"
+                             : "=a"(xcr0_lo), "=d"(xcr0_hi)
+                             : "c"(0));
+#    endif
+            if ((xcr0_lo & 0x6u) == 0x6u)
+                codegen_x86_64_has_fma = 1;
+        }
     }
 }
 
@@ -2831,8 +2878,7 @@ codegen_backend_prologue(codeblock_t *block)
     host_x86_PUSH(block, REG_R15);
 #ifdef _WIN64
     host_x86_SUB64_REG_IMM(block, REG_RSP, CODEGEN_WIN64_FRAME);
-    host_x86_MOVDQU_BASE_OFFSET_XREG(block, REG_RSP, CODEGEN_XMM6_SAVE, REG_XMM6);
-    host_x86_MOVDQU_BASE_OFFSET_XREG(block, REG_RSP, CODEGEN_XMM7_SAVE, REG_XMM7);
+    emit_win64_save_xmm(block);
 #else
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
@@ -2898,10 +2944,9 @@ codegen_backend_epilogue(codeblock_t *block)
     }
 #    endif
 #ifdef _WIN64
-    /* XMM6 and XMM7 hold guest FPU/MMX values in blocks, and the Windows
+    /* XMM6-XMM15 hold guest FPU/MMX values in blocks, and the Windows
        x64 ABI makes them the caller's: put back what the caller had. */
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM6, REG_RSP, CODEGEN_XMM6_SAVE);
-    host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM7, REG_RSP, CODEGEN_XMM7_SAVE);
+    emit_win64_restore_xmm(block);
     host_x86_ADD64_REG_IMM(block, REG_RSP, CODEGEN_WIN64_FRAME);
 #else
     host_x86_ADD64_REG_IMM(block, REG_RSP, 0x48);

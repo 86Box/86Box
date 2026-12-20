@@ -17,6 +17,10 @@
 #include <string.h>
 
 #include "dynarec_harness.h"
+#include "cpu.h"
+#include "codegen.h"
+#include "codegen_backend.h"
+#include "codegen_backend_x86-64_ops_sse.h"
 
 typedef struct validate_case_t {
     const char *name;
@@ -729,6 +733,261 @@ setup_pm32_m2_gpr_stress(void)
     xb_exit(&b, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 13. M3 XMM8-XMM15, persistent XMM across slow paths, FMA3/non-FMA3 FDIV,
+ *     FABS/FCHS, FCOM/FTST, and lazy FP writeback on #PF fault
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m3_xmm_fpu_stress(void)
+{
+    /* Enable paging with page 0x00400000 unmapped and IDT #PF handler at 0x100800 */
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0x00400000u, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00100800u, 0);
+
+    /* Input data at 0x200000 */
+    static const uint64_t mm_init[8] = {
+        0x3f80000040000000ull, /* {2.0f, 1.0f} */
+        0x40400000bf800000ull, /* {-1.0f, 3.0f} */
+        0x0010fffe00050003ull,
+        0x00020004fffd0007ull,
+        0x1122334455667788ull,
+        0x99aabbccddeeff00ull,
+        0x4080000040a00000ull, /* {5.0f, 4.0f} */
+        0x0102030405060708ull
+    };
+    memcpy(harness_ram_ptr(0x00200000u), mm_init, sizeof(mm_init));
+
+    /* Doubles at 0x200080:
+       [0]=-3.5, [1]=7.25, [2]=-0.0, [3]=+0.0, [4]=1.0, [5]=3.0, [6]=10.0, [7]=NaN */
+    static const uint64_t fpu_init[8] = {
+        0xc00c000000000000ull, /* -3.5 */
+        0x401d000000000000ull, /* +7.25 */
+        0x8000000000000000ull, /* -0.0 */
+        0x0000000000000000ull, /* +0.0 */
+        0x3ff0000000000000ull, /* 1.0 */
+        0x4008000000000000ull, /* 3.0 */
+        0x4024000000000000ull, /* 10.0 */
+        0x7ff8000000000000ull  /* qNaN */
+    };
+    memcpy(harness_ram_ptr(0x00200080u), fpu_init, sizeof(fpu_init));
+
+    /* Control words at 0x2000c0: PC=64 (0x037f), PC=24 (0x007f), PC=53 (0x027f) */
+    harness_mem_w16(0x002000c0u, 0x037fu);
+    harness_mem_w16(0x002000c2u, 0x007fu);
+    harness_mem_w16(0x002000c4u, 0x027fu);
+
+    /* Misaligned / page-crossing data at 0x200FF8..0x201008 */
+    harness_mem_w64(0x00200ff8u, 0x0123456789abcdefull);
+    harness_mem_w64(0x00201000u, 0xfedcba9876543210ull);
+
+    /* Output buffer at 0x200200 (256 bytes, zeroed) */
+    memset(harness_ram_ptr(0x00200200u), 0, 256);
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00200000u); /* ESI = input base */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200200u); /* EDI = output base */
+
+    /* ---- Part 1: Load all 8 MMX registers (MM0..MM7) and keep them live
+       across fast-path, misaligned, page-crossing C slow-path, code-page
+       tracked store, REP MOVSB slow-path, and ordered C flag rebuild ---- */
+    for (int i = 0; i < 8; i++) {
+        xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, (uint8_t) (0x46 | (i << 3))); xb_u8(&b, (uint8_t) (i * 8)); /* MOVQ MMi, [ESI+i*8] */
+    }
+    /* 3DNow! & MMX ops across all 8 regs (forces XMM8 allocation!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xc1); xb_u8(&b, 0xb4); /* PFMUL MM0, MM1 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xf0); xb_u8(&b, 0x9e); /* PFADD MM6, MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xc6); xb_u8(&b, 0x9a); /* PFSUB MM0, MM6 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0f); xb_u8(&b, 0xc8); xb_u8(&b, 0x1d); /* PF2ID MM1, MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xf5); xb_u8(&b, 0xd3);                  /* PMADDWD MM2, MM3 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x63); xb_u8(&b, 0xe5);                  /* PACKSSWB MM4, MM5 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x68); xb_u8(&b, 0xef);                  /* PUNPCKHBW MM5, MM7 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x72); xb_u8(&b, 0xf2); xb_u8(&b, 0x03); /* PSLLD MM2, 3 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x71); xb_u8(&b, 0xd7); xb_u8(&b, 0x02); /* PSRLW MM7, 2 */
+
+    /* Page-crossing dword load & store (hits readmemll / writememll C path!) */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x86); xb_u32(&b, 0x0ffdu); /* MOV EAX, [ESI+0xFFD] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x86); xb_u32(&b, 0x0ffdu); /* MOV [ESI+0xFFD], EAX */
+    /* Misaligned qword load/store across page boundary (readmemql / writememql!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xfe); xb_u8(&b, 0xdc);     /* PADDD MM3, MM4 (keep MM3/MM4 live) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x86); xb_u32(&b, 0x0ffcu); /* MOVQ [ESI+0xFFC], MM0 (page crossing!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x86); xb_u32(&b, 0x0ffcu); /* MOVQ MM0, [ESI+0xFFC] (page crossing!) */
+
+    /* Store to code page (0x100700) to hit tracked-page write path */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x05); xb_u32(&b, 0x00100700u); /* MOV [0x100700], EAX */
+
+    /* REP MOVSB across page boundary (hits build_rep_routine C slow path!) */
+    xb_u8(&b, 0x56); xb_u8(&b, 0x57);                      /* PUSH ESI; PUSH EDI */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00200ff8u);              /* ESI = 0x200FF8 */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00201ff9u);              /* EDI = 0x201FF9 (page crossing!) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 16u);                      /* ECX = 16 */
+    xb_u8(&b, 0xf3); xb_u8(&b, 0xa4);                      /* REP MOVSB */
+    xb_u8(&b, 0x5f); xb_u8(&b, 0x5e);                      /* POP EDI; POP ESI */
+
+    /* Ordered C flag-rebuild call (ADD then INC) while MM0..MM7 are live */
+    xb_u8(&b, 0x05); xb_u32(&b, 0x12345678u);              /* ADD EAX, imm */
+    xb_u8(&b, 0x40);                                       /* INC EAX */
+    xb_u8(&b, 0x48);                                       /* DEC EAX */
+
+    /* Store all 8 MM0..MM7 to [EDI+0x00..0x3f] and EMMS */
+    for (int i = 0; i < 8; i++) {
+        xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, (uint8_t) (0x47 | (i << 3))); xb_u8(&b, (uint8_t) (i * 8)); /* MOVQ [EDI+i*8], MMi */
+    }
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x77);                      /* EMMS */
+
+    /* ---- Part 2: x87 FABS, FCHS, FTST, FCOM/FCOMPP (-0/+0/NaN), FDIV PC=64 & PC=24 ---- */
+    /* FABS(-3.5) -> +3.5; FCHS(+7.25) -> -7.25 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x80u);   /* FLD qword [ESI+0x80] (-3.5) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe1);                      /* FABS (+3.5) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe4);                      /* FTST (>0) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                      /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x40); /* [EDI+0x40] = SW */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x48);     /* FSTP qword [EDI+0x48] */
+
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x88u);   /* FLD qword [ESI+0x88] (+7.25) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe0);                      /* FCHS (-7.25) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe4);                      /* FTST (<0) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                      /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x42); /* [EDI+0x42] = SW */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x50);     /* FSTP qword [EDI+0x50] */
+
+    /* FCOMPP(-0.0, +0.0) signed-zero test + FCOM with NaN */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x98u);   /* FLD +0.0 -> ST1 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x90u);   /* FLD -0.0 -> ST0 */
+    xb_u8(&b, 0xde); xb_u8(&b, 0xd9);                      /* FCOMPP */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                      /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x44); /* [EDI+0x44] = SW */
+
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0xb8u);   /* FLD qNaN */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0x96); xb_u32(&b, 0xa0u);   /* FCOM 1.0 (unordered!) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                      /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x46); /* [EDI+0x46] = SW */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd8);                      /* FSTP ST0 */
+
+    /* FDIV PC=53 (inline FMA3 / Dekker pc24=0: 1.0/3.0 rounds down C1=0, 7.25/3.0 rounds up C1=1) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0xc4u);   /* FLDCW PC=53 */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0xe2);                      /* FNCLEX */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0xa0u);   /* FLD 1.0 */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0xb6); xb_u32(&b, 0xa8u);   /* FDIV 3.0 (C1=0, PE=1) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);                      /* FNSTSW AX */
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x58);
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x60);     /* FSTP [EDI+0x60] */
+
+    xb_u8(&b, 0xdb); xb_u8(&b, 0xe2);                      /* FNCLEX */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x88u);   /* FLD +7.25 */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0xb6); xb_u32(&b, 0xa8u);   /* FDIV 3.0 (2.41666... -> C1=1, PE=1) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x5a);
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x68);     /* FSTP [EDI+0x68] */
+
+    /* PC=24 FDIV */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0xc2u);   /* FLDCW PC=24 */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0xe2);                      /* FNCLEX */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0xb0u);   /* FLD 10.0 */
+    xb_u8(&b, 0xdc); xb_u8(&b, 0xb6); xb_u32(&b, 0xa8u);   /* FDIV 3.0 (PC=24!) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);
+    xb_u8(&b, 0x66); xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x5c);
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x70);     /* FSTP [EDI+0x70] */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0xc0u);   /* FLDCW PC=64 */
+
+    /* ---- Part 3: Dirty x87 stack (4 live ST regs) + lazy FP writeback on #PF ---- */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x80u);   /* FLD -3.5 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe1);                      /* FABS -> +3.5 (dirty in XMM!) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0x88u);   /* FLD +7.25 */
+    xb_u8(&b, 0xd8); xb_u8(&b, 0xc1);                      /* FADD ST0, ST1 -> 10.75 (dirty!) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0xa8u);   /* FLD 3.0 */
+    xb_u8(&b, 0xd8); xb_u8(&b, 0xc9);                      /* FMUL ST0, ST1 -> 32.25 (dirty!) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x86); xb_u32(&b, 0xb0u);   /* FLD 10.0 */
+    xb_u8(&b, 0xd8); xb_u8(&b, 0xe1);                      /* FSUB ST0, ST1 -> -22.25 (dirty!) */
+    /* Trigger #PF on FLD from unmapped page 0x00400000 while all 4 ST regs are dirty in XMMs! */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00400000u);
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x03);                      /* FLD qword [EBX] -> #PF! */
+    xb_exit(&b, 99);
+
+    /* #PF handler at 0x100800: pop ST0..ST3 into [EDI+0x80..0x9f] and exit cleanly */
+    x86_buf_t h;
+    xb_init(&h, harness_ram_ptr(0x00100800u), 0x00100800u, 256);
+    xb_u8(&h, 0xdd); xb_u8(&h, 0x9f); xb_u32(&h, 0x80u);   /* FSTP qword [EDI+0x80] (ST0 = -22.25) */
+    xb_u8(&h, 0xdd); xb_u8(&h, 0x9f); xb_u32(&h, 0x88u);   /* FSTP qword [EDI+0x88] (ST1 = 32.25) */
+    xb_u8(&h, 0xdd); xb_u8(&h, 0x9f); xb_u32(&h, 0x90u);   /* FSTP qword [EDI+0x90] (ST2 = 10.75) */
+    xb_u8(&h, 0xdd); xb_u8(&h, 0x9f); xb_u32(&h, 0x98u);   /* FSTP qword [EDI+0x98] (ST3 = 3.5) */
+    xb_u8(&h, 0x0f); xb_u8(&h, 0x20); xb_u8(&h, 0xd0);     /* MOV EAX, CR2 */
+    xb_u8(&h, 0x89); xb_u8(&h, 0x87); xb_u32(&h, 0xa0u);   /* [EDI+0xa0] = CR2 */
+    xb_exit(&h, 0);
+}
+
+/* Direct unit test verifying emitted x86-64 machine code bytes for XMM8-XMM15
+   REX encoding, VFNMADD213SD VEX encoding, and MOVDQU disp8/disp32 encoding. */
+static int
+validate_sse_xmm8_15_encodings(void)
+{
+    uint8_t     buf[256];
+    codeblock_t dummy_block;
+    uint8_t    *saved_write_data = block_write_data;
+    int         saved_block_pos  = block_pos;
+    int         errs             = 0;
+
+    memset(&dummy_block, 0, sizeof(dummy_block));
+    block_write_data = buf;
+
+#define CHECK_EMIT(label, emit_call, ...)                                                                        \
+    do {                                                                                                         \
+        static const uint8_t exp[] = { __VA_ARGS__ };                                                            \
+        block_pos                  = 0;                                                                          \
+        emit_call;                                                                                               \
+        if (block_pos != (int) sizeof(exp) || memcmp(buf, exp, sizeof(exp)) != 0) {                              \
+            fprintf(stderr, "  FAIL [sse_enc:%s]: got %d bytes (", label, block_pos);                            \
+            for (int _i = 0; _i < block_pos; _i++)                                                               \
+                fprintf(stderr, "%s%02x", _i ? " " : "", buf[_i]);                                               \
+            fprintf(stderr, "), expected %zu bytes (", sizeof(exp));                                             \
+            for (size_t _i = 0; _i < sizeof(exp); _i++)                                                          \
+                fprintf(stderr, "%s%02x", _i ? " " : "", exp[_i]);                                               \
+            fprintf(stderr, ")\n");                                                                              \
+            errs++;                                                                                              \
+        }                                                                                                        \
+    } while (0)
+
+    /* ADDSD XMM8, XMM15: F2 45 0F 58 C7 */
+    CHECK_EMIT("ADDSD_XMM8_XMM15", host_x86_ADDSD_XREG_XREG(&dummy_block, REG_XMM8, REG_XMM15),
+               0xf2, 0x45, 0x0f, 0x58, 0xc7);
+    /* MULSD XMM12, XMM3: F2 44 0F 59 E3 */
+    CHECK_EMIT("MULSD_XMM12_XMM3", host_x86_MULSD_XREG_XREG(&dummy_block, REG_XMM12, REG_XMM3),
+               0xf2, 0x44, 0x0f, 0x59, 0xe3);
+    /* MOVQ XMM2, XMM14: F3 41 0F 7E D6 */
+    CHECK_EMIT("MOVQ_XMM2_XMM14", host_x86_MOVQ_XREG_XREG(&dummy_block, REG_XMM2, REG_XMM14),
+               0xf3, 0x41, 0x0f, 0x7e, 0xd6);
+    /* PSLLD XMM13, 5: 66 41 0F 72 F5 05 */
+    CHECK_EMIT("PSLLD_XMM13_5", host_x86_PSLLD_XREG_IMM(&dummy_block, REG_XMM13, 5),
+               0x66, 0x41, 0x0f, 0x72, 0xf5, 0x05);
+    /* CMPPS XMM9, XMM14, 6: 45 0F C2 CE 06 */
+    CHECK_EMIT("CMPPS_XMM9_XMM14", host_x86_CMPPS_XREG_XREG(&dummy_block, REG_XMM9, REG_XMM14, CMPPS_NLE),
+               0x45, 0x0f, 0xc2, 0xce, 0x06);
+    /* PACKSSWB XMM10, XMM11: 66 45 0F 63 D3 ; 66 45 0F 70 D2 88 */
+    CHECK_EMIT("PACKSSWB_XMM10_XMM11", host_x86_PACKSSWB_XREG_XREG(&dummy_block, REG_XMM10, REG_XMM11),
+               0x66, 0x45, 0x0f, 0x63, 0xd3, 0x66, 0x45, 0x0f, 0x70, 0xd2, 0x88);
+    /* MOVQ [RSP+0x70], XMM15: 66 44 0F D6 7C 24 70 */
+    CHECK_EMIT("MOVQ_RSP_XMM15", host_x86_MOVQ_BASE_OFFSET_XREG(&dummy_block, REG_RSP, 0x70, REG_XMM15),
+               0x66, 0x44, 0x0f, 0xd6, 0x7c, 0x24, 0x70);
+    /* MOVDQU [RSP+0x80], XMM9: F3 44 0F 7F 8C 24 80 00 00 00 */
+    CHECK_EMIT("MOVDQU_RSP_XMM9", host_x86_MOVDQU_BASE_OFFSET_XREG(&dummy_block, REG_RSP, 0x80, REG_XMM9),
+               0xf3, 0x44, 0x0f, 0x7f, 0x8c, 0x24, 0x80, 0x00, 0x00, 0x00);
+    /* VFNMADD213SD XMM0, XMM9, XMM14: C4 C2 B1 AD C6 */
+    CHECK_EMIT("VFNMADD213SD_0_9_14", host_x86_VFNMADD213SD_XREG_XREG_XREG(&dummy_block, REG_XMM0, REG_XMM9, REG_XMM14),
+               0xc4, 0xc2, 0xb1, 0xad, 0xc6);
+    /* VFNMADD213SD XMM12, XMM3, XMM15: C4 42 E1 AD E7 */
+    CHECK_EMIT("VFNMADD213SD_12_3_15", host_x86_VFNMADD213SD_XREG_XREG_XREG(&dummy_block, REG_XMM12, REG_XMM3, REG_XMM15),
+               0xc4, 0x42, 0xe1, 0xad, 0xe7);
+#undef CHECK_EMIT
+
+    block_write_data = saved_write_data;
+    block_pos        = saved_block_pos;
+
+    if (!errs)
+        printf("  PASS [sse_xmm8_15_enc       ] 10/10 XMM8-15 & VFNMADD213SD encodings verified\n");
+    return errs;
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -742,6 +1001,7 @@ static const validate_case_t g_validate_cases[] = {
     { "v86_mode",              "pentium_p55c", setup_v86_mode,              0x00200000u, 16,  0, 0, 5000000 },
     { "pm32_m1_edge_cases",    "k6_2",         setup_pm32_m1_edge_cases,    0x00200080u, 112, 1, 0, 5000000 },
     { "pm32_m2_gpr_stress",    "pentium_p55c", setup_pm32_m2_gpr_stress,    0x00200100u, 96,  1, 0, 5000000 },
+    { "pm32_m3_xmm_fpu_stress","k6_2",         setup_pm32_m3_xmm_fpu_stress,0x00200200u, 164, 1, 0, 5000000 },
 };
 
 static int
@@ -826,6 +1086,8 @@ dynarec_run_validation_suite(void)
     const char  *cur_cpu = NULL;
 
     printf("Running x86-64 dynarec CPU validation suite (%zu tests, dynarec vs interpreter)...\n", n);
+    if (validate_sse_xmm8_15_encodings() != 0)
+        failures++;
     for (size_t i = 0; i < n; i++) {
         const validate_case_t *tc = &g_validate_cases[i];
         guest_state_snapshot_t snap_interp, snap_dyn;
@@ -877,6 +1139,34 @@ dynarec_run_validation_suite(void)
             if ((v86_eflags & 0x00020000u) == 0) {
                 fprintf(stderr, "  FAIL [%s]: expected VM=1 in pushed EFLAGS, got 0x%08x\n", tc->name, v86_eflags);
                 errs++;
+            }
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m3_xmm_fpu_stress") == 0) {
+            uint32_t cr2;
+            memcpy(&cr2, dyn_mem + 0xa0, 4);
+            if (cr2 != 0x00400000u) {
+                fprintf(stderr, "  FAIL [%s]: expected CR2=0x00400000, got 0x%08x\n", tc->name, cr2);
+                errs++;
+            }
+            /* Also exercise non-FMA3 FDIV fallback path when host has FMA3 */
+            if (errs == 0 && codegen_x86_64_has_fma) {
+                guest_state_snapshot_t snap_nofma;
+                uint8_t                nofma_mem[256];
+                int                    saved_fma = codegen_x86_64_has_fma;
+
+                codegen_x86_64_has_fma = 0;
+                harness_reset_state();
+                tc->setup();
+                (void) harness_run(1, tc->max_cycles);
+                harness_capture_state(&snap_nofma);
+                if (tc->out_len)
+                    memcpy(nofma_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
+                codegen_x86_64_has_fma = saved_fma;
+
+                errs += compare_snapshots(tc, &snap_interp, interp_mem, &snap_nofma, nofma_mem);
+                if (errs == 0)
+                    printf("  PASS [pm32_m3_nofma_fallback] non-FMA3 Dekker FDIV fallback bit-exact\n");
             }
         }
 

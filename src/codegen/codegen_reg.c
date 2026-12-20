@@ -90,8 +90,9 @@ static uint8_t ireg_lazy_deferrable[IREG_COUNT];
 static uint8_t ireg_imm_direct[IREG_COUNT];
 /*Bit j of ireg_mem_overlap[i] set when j's memory overlaps i's*/
 static uint64_t ireg_mem_overlap[IREG_COUNT][2];
-/*Integer host registers a C call does not preserve*/
+/*Integer and FP host registers a C call does not preserve (HOST_REG_FLAG_VOLATILE)*/
 static uint16_t lazy_volatile_slots;
+static uint16_t lazy_fp_volatile_slots;
 
 static void codegen_reg_lazy_init(void);
 #endif
@@ -400,6 +401,48 @@ codegen_reg_live_host_mask(void)
     return mask;
 }
 
+uint16_t
+codegen_reg_live_fp_host_mask(void)
+{
+    uint16_t mask = 0;
+
+    for (int c = 0; c < host_fp_reg_set.nr_regs; c++) {
+        if (!ir_reg_is_invalid(host_fp_reg_set.regs[c]))
+            mask |= (uint16_t) (1u << host_fp_reg_set.reg_list[c].reg);
+    }
+    return mask;
+}
+
+uint16_t
+codegen_reg_live_call_volatile_fp_mask(void)
+{
+    uint16_t mask = 0;
+
+    for (int c = 0; c < host_fp_reg_set.nr_regs; c++) {
+        if (!ir_reg_is_invalid(host_fp_reg_set.regs[c]) &&
+            (host_fp_reg_set.reg_list[c].flags & HOST_REG_FLAG_CALL_VOLATILE))
+            mask |= (uint16_t) (1u << host_fp_reg_set.reg_list[c].reg);
+    }
+    return mask;
+}
+
+void
+codegen_reg_invalidate_call_volatile_fp(void)
+{
+    host_reg_set_t *reg_set = &host_fp_reg_set;
+
+    for (int c = 0; c < reg_set->nr_regs; c++) {
+        if (reg_set->reg_list[c].flags & HOST_REG_FLAG_CALL_VOLATILE) {
+#ifdef CODEGEN_PROFILE
+            if (!ir_reg_is_invalid(reg_set->regs[c]))
+                codegen_profile.xmm_evictions++;
+#endif
+            host_reg_assign(reg_set, c, invalid_ir_reg);
+            reg_set->dirty[c] = 0;
+        }
+    }
+}
+
 void
 codegen_reg_reset(void)
 {
@@ -595,12 +638,15 @@ codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int in
     /*The lazy uop's dest allocation evicting a register on its list: it is
       in memory now, and its host register may be loaded with another before
       the uop's exit branch*/
-    if (codegen_lazy_site && (reg_set == &host_reg_set)) {
+    if (codegen_lazy_site) {
         codegen_lazy_list_t *list = codegen_lazy_site;
+        int                  type = (reg_set == &host_reg_set) ? REG_INTEGER : REG_FP;
         int                  i    = 0;
 
         while (i < list->nr) {
-            if (list->stores[i].host_reg == reg_set->reg_list[c].reg) {
+            if ((list->stores[i].host_reg != CODEGEN_LAZY_IMM) &&
+                (list->stores[i].host_reg == reg_set->reg_list[c].reg) &&
+                (ireg_data[list->stores[i].ireg].type == type)) {
                 list->nr--;
                 for (int j = i; j < list->nr; j++)
                     list->stores[j] = list->stores[j + 1];
@@ -800,6 +846,11 @@ codegen_reg_lazy_init(void)
         if (codegen_host_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
             lazy_volatile_slots |= (1 << c);
     }
+    lazy_fp_volatile_slots = 0;
+    for (int c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
+        if (codegen_host_fp_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
+            lazy_fp_volatile_slots |= (1 << c);
+    }
 
     for (int i = 0; i < IREG_COUNT; i++) {
         ireg_lazy_deferrable[i] = 0;
@@ -809,6 +860,10 @@ codegen_reg_lazy_init(void)
                 case REG_WORD:
                 case REG_DWORD:
                 case REG_POINTER:
+                case REG_QWORD:
+                case REG_DOUBLE:
+                case REG_FPU_ST_QWORD:
+                case REG_FPU_ST_DOUBLE:
                     ireg_lazy_deferrable[i] = (uintptr_t) ireg_data[i].p >= 256;
                     break;
                 default:
@@ -920,6 +975,24 @@ lazy_store_host(codeblock_t *block, int ireg, int host_reg)
             break;
         case REG_POINTER:
             codegen_direct_write_ptr(block, p, host_reg);
+            break;
+        case REG_QWORD:
+            codegen_direct_write_64(block, p, host_reg);
+            break;
+        case REG_DOUBLE:
+            codegen_direct_write_double(block, p, host_reg);
+            break;
+        case REG_FPU_ST_QWORD:
+            if (block->flags & CODEBLOCK_STATIC_TOP)
+                codegen_direct_write_64(block, &cpu_state.MM[ireg & 7], host_reg);
+            else
+                codegen_direct_write_st_64(block, &cpu_state.MM[0], ireg & 7, host_reg);
+            break;
+        case REG_FPU_ST_DOUBLE:
+            if (block->flags & CODEBLOCK_STATIC_TOP)
+                codegen_direct_write_double(block, &cpu_state.ST[ireg & 7], host_reg);
+            else
+                codegen_direct_write_st_double(block, &cpu_state.ST[0], ireg & 7, host_reg);
             break;
         default:
             fatal("lazy_store_host - native_size=%i\n", ireg_data[ireg].native_size);
@@ -1337,12 +1410,13 @@ codegen_reg_flush(UNUSED(ir_data_t *ir), codeblock_t *block)
 
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             codegen_profile.xmm_flushes++;
 #endif
             codegen_reg_writeback(reg_set, block, c, 0);
-        }
+        } else
+            reg_set->dirty[c] = 0;
         if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
 #ifdef CODEGEN_PROFILE
             if (!ir_reg_is_invalid(reg_set->regs[c]))
@@ -1361,8 +1435,10 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
     host_reg_set_t      *reg_set;
     codegen_lazy_list_t *list;
     int                  c;
-    uint16_t             deferred = 0;
-    uint16_t             written  = 0;
+    uint16_t             deferred    = 0;
+    uint16_t             written     = 0;
+    uint16_t             fp_deferred = 0;
+    uint16_t             fp_written  = 0;
 
     codegen_lazy_site = NULL;
     if (nr_lazy_lists == CODEGEN_LAZY_SITES_MAX) {
@@ -1379,8 +1455,12 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
             if (!(lazy_volatile_slots & (1 << c)) && ireg_lazy_deferrable[IREG_GET_REG(reg_set->regs[c].reg)])
                 deferred |= (1 << c);
-            else
+            else if (!(lazy_volatile_slots & (1 << c)) && ireg_data[IREG_GET_REG(reg_set->regs[c].reg)].is_volatile)
+                ; /*Non-evicted volatile temp stays dirty in host GPR*/
+            else if (host_reg_needs_writeback(reg_set, c))
                 written |= (1 << c);
+            else
+                reg_set->dirty[c] = 0;
         }
     }
     for (; written; written &= written - 1) {
@@ -1398,19 +1478,32 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
         if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-#ifdef CODEGEN_PROFILE
-            codegen_profile.xmm_flushes++;
-#endif
-            codegen_reg_writeback(reg_set, block, c, 0);
+            int ireg = IREG_GET_REG(reg_set->regs[c].reg);
+
+            if (!(lazy_fp_volatile_slots & (1 << c)) && ireg_lazy_deferrable[ireg])
+                fp_deferred |= (1 << c);
+            else if (!(lazy_fp_volatile_slots & (1 << c)) && ireg_data[ireg].is_volatile)
+                ; /*Non-evicted volatile FP temp stays dirty in host XMM*/
+            else if (host_reg_needs_writeback(reg_set, c))
+                fp_written |= (1 << c);
+            else
+                reg_set->dirty[c] = 0;
         }
-        if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
+    }
+    for (; fp_written; fp_written &= fp_written - 1) {
 #ifdef CODEGEN_PROFILE
-            if (!ir_reg_is_invalid(reg_set->regs[c]))
-                codegen_profile.xmm_evictions++;
+        codegen_profile.xmm_flushes++;
 #endif
-            host_reg_assign(reg_set, c, invalid_ir_reg);
-            reg_set->dirty[c] = 0;
-        }
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(fp_written), 0);
+    }
+    for (uint16_t dropped = lazy_fp_volatile_slots; dropped; dropped &= dropped - 1) {
+        c = __builtin_ctz(dropped);
+#ifdef CODEGEN_PROFILE
+        if (!ir_reg_is_invalid(reg_set->regs[c]))
+            codegen_profile.xmm_evictions++;
+#endif
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        reg_set->dirty[c] = 0;
     }
 
     list     = &lazy_lists[nr_lazy_lists];
@@ -1424,6 +1517,14 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
     reg_set = &host_reg_set;
     for (; deferred; deferred &= deferred - 1) {
         c = __builtin_ctz(deferred);
+        list->stores[list->nr].ireg     = IREG_GET_REG(reg_set->regs[c].reg);
+        list->stores[list->nr].host_reg = reg_set->reg_list[c].reg;
+        list->stores[list->nr].imm      = 0;
+        list->nr++;
+    }
+    reg_set = &host_fp_reg_set;
+    for (; fp_deferred; fp_deferred &= fp_deferred - 1) {
+        c = __builtin_ctz(fp_deferred);
         list->stores[list->nr].ireg     = IREG_GET_REG(reg_set->regs[c].reg);
         list->stores[list->nr].host_reg = reg_set->reg_list[c].reg;
         list->stores[list->nr].imm      = 0;
@@ -1625,7 +1726,7 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
 
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
+        if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             codegen_profile.xmm_flushes++;
 #endif

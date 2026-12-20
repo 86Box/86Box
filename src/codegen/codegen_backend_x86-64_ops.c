@@ -171,10 +171,14 @@ host_x86_ADD32_REG_IMM(codeblock_t *block, int dst_reg, uint32_t imm_data)
 void
 host_x86_ADD64_REG_IMM(codeblock_t *block, int dst_reg, uint64_t imm_data)
 {
-    if (is_imm8(imm_data))
-        emit_ext(block, 0, 1, 0, 1, 0x83, RM_OP_ADD, dst_reg, 1, imm_data & 0xff); /*ADD dst_reg, imm_data*/
+    int64_t s = (int64_t) imm_data;
+
+    if (s >= -128 && s <= 127)
+        emit_ext(block, 0, 1, 0, 1, 0x83, RM_OP_ADD, dst_reg, 1, (uint8_t) s); /*ADD dst_reg, imm8*/
+    else if (s >= INT32_MIN && s <= INT32_MAX)
+        emit_ext(block, 0, 1, 0, 1, 0x81, RM_OP_ADD, dst_reg, 4, (uint32_t) s); /*ADD dst_reg, imm32*/
     else
-        fatal("ADD64_REG_IMM !is_imm8 %016" PRIx64 "\n", imm_data);
+        fatal("ADD64_REG_IMM out of imm32 range %016" PRIx64 "\n", imm_data);
 }
 void
 host_x86_ADD8_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
@@ -960,9 +964,24 @@ host_x86_BSR32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0, 0, 0, 2, 0x0fbd, dst_reg, src_reg); /*BSR dst_reg, src_reg*/
 }
 void
+host_x86_CMOVB32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f42, dst_reg, src_reg); /*CMOVB dst_reg, src_reg*/
+}
+void
+host_x86_CMOVE32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f44, dst_reg, src_reg); /*CMOVE dst_reg, src_reg*/
+}
+void
 host_x86_CMOVNZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 2, 0x0f45, dst_reg, src_reg); /*CMOVNZ dst_reg, src_reg*/
+}
+void
+host_x86_CMOVP32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f4a, dst_reg, src_reg); /*CMOVP dst_reg, src_reg*/
 }
 void
 host_x86_BSWAP32_REG(codeblock_t *block, int reg)
@@ -1310,10 +1329,14 @@ host_x86_SUB32_REG_IMM(codeblock_t *block, int dst_reg, uint32_t imm_data)
 void
 host_x86_SUB64_REG_IMM(codeblock_t *block, int dst_reg, uint64_t imm_data)
 {
-    if (is_imm8(imm_data))
-        emit_ext(block, 0, 1, 0, 1, 0x83, RM_OP_SUB, dst_reg, 1, imm_data & 0xff); /*SUB dst_reg, imm_data*/
+    int64_t s = (int64_t) imm_data;
+
+    if (s >= -128 && s <= 127)
+        emit_ext(block, 0, 1, 0, 1, 0x83, RM_OP_SUB, dst_reg, 1, (uint8_t) s); /*SUB dst_reg, imm8*/
+    else if (s >= INT32_MIN && s <= INT32_MAX)
+        emit_ext(block, 0, 1, 0, 1, 0x81, RM_OP_SUB, dst_reg, 4, (uint32_t) s); /*SUB dst_reg, imm32*/
     else
-        fatal("SUB64_REG_IMM !is_imm8 %016" PRIx64 "\n", imm_data);
+        fatal("SUB64_REG_IMM out of imm32 range %016" PRIx64 "\n", imm_data);
 }
 void
 host_x86_SUB32_ABS_REG(codeblock_t *block, void *p, int src_reg)

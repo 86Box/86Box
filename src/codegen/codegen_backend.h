@@ -33,6 +33,9 @@ void codegen_mmx_unavailable(void);
   holds an IR register accessed via AH-BH (IREG_EAX..EBX). Low-byte accesses
   (AL-BL, R8B-R15B) are supported.*/
 #define HOST_REG_FLAG_NO_HIGH_BYTE (1 << 1)
+/*FP register preserved by memory/REP fast paths (cold C stubs save/restore it),
+  but caller-saved across direct ordered C calls (UOP_CALL_FUNC*_ORDERED).*/
+#define HOST_REG_FLAG_CALL_VOLATILE (1 << 2)
 
 typedef struct host_reg_def_t {
     int reg;

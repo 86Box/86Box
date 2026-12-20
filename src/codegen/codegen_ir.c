@@ -1010,6 +1010,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 else
 #endif
                     codegen_reg_flush(ir, block);
+                if (((uop->type & UOP_MASK) == (UOP_CALL_FUNC_ORDERED & UOP_MASK)) ||
+                    ((uop->type & UOP_MASK) == (UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK)))
+                    codegen_reg_invalidate_call_volatile_fp();
             }
 #ifdef CODEGEN_BACKEND_HAS_COLD_REGION
             if (uop->type & UOP_TYPE_COLD) {

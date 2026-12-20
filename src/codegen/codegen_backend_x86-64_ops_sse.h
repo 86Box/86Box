@@ -1,5 +1,6 @@
 void host_x86_ADDPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_ADDSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_ANDPD_XREG_ABS(codeblock_t *block, int dst_reg, const void *p);
 
 #define CMPPS_EQ  0
 #define CMPPS_NLT 5
@@ -117,3 +118,5 @@ void host_x86_SUBPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_SUBSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_UNPCKLPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_VFNMADD213SD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg_a, int src_reg_b);
+void host_x86_XORPD_XREG_ABS(codeblock_t *block, int dst_reg, const void *p);
