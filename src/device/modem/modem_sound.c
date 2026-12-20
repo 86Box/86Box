@@ -204,6 +204,9 @@ struct modem_sound_t {
     atomic_int region;
     atomic_int off;
     atomic_int standard;
+    atomic_int ms_standard; /* +MS override, MODEM_SOUND_STD_AUTO for none */
+    atomic_int ms_down;     /* rate it connects at */
+    atomic_int ms_up;       /* upstream limit, 0 for none */
     int in_use;
     void *source;
     int phase;
@@ -450,6 +453,69 @@ static const uint32_t hs_pair_rates[MODEM_SOUND_STD_COUNT] = {
     [MODEM_SOUND_STD_V92]     = 56000
 };
 
+/* Downstream rates the pair can be limited to: low to high bit/s, in steps of a third of step3. */
+static const struct {
+    uint32_t low;
+    uint32_t high;
+    uint32_t step3;
+} hs_pair_ladders[MODEM_SOUND_STD_COUNT] = {
+    [MODEM_SOUND_STD_V21]     = {   300,   300, 900 },
+    [MODEM_SOUND_STD_V22]     = {  1200,  1200, 3600 },
+    [MODEM_SOUND_STD_V22BIS]  = {  1200,  2400, 3600 },
+    [MODEM_SOUND_STD_V32]     = {  4800,  9600, 14400 },
+    [MODEM_SOUND_STD_V32BIS]  = {  4800, 14400, 7200 },
+    [MODEM_SOUND_STD_V34]     = {  4800, 33600, 7200 },
+    [MODEM_SOUND_STD_K56FLEX] = { 32000, 56000, 6000 },
+    [MODEM_SOUND_STD_X2]      = { 32000, 56000, 4000 },
+    [MODEM_SOUND_STD_V90]     = { 28000, 56000, 4000 },
+    [MODEM_SOUND_STD_V92]     = { 28000, 56000, 4000 }
+};
+
+/* Next standard down for automode. */
+static const int hs_pair_fallback[MODEM_SOUND_STD_COUNT] = {
+    [MODEM_SOUND_STD_V32]     = MODEM_SOUND_STD_V22BIS,
+    [MODEM_SOUND_STD_V32BIS]  = MODEM_SOUND_STD_V22BIS,
+    [MODEM_SOUND_STD_V34]     = MODEM_SOUND_STD_V32BIS,
+    [MODEM_SOUND_STD_K56FLEX] = MODEM_SOUND_STD_V34,
+    [MODEM_SOUND_STD_X2]      = MODEM_SOUND_STD_V34,
+    [MODEM_SOUND_STD_V90]     = MODEM_SOUND_STD_V34,
+    [MODEM_SOUND_STD_V92]     = MODEM_SOUND_STD_V90
+};
+
+/* Fastest downstream rate of a standard within the limits, 0 if there is none. */
+static uint32_t
+hs_down_rate(int std, uint32_t min, uint32_t max)
+{
+    uint32_t best = 0;
+
+    if (!max && hs_pair_rates[std] >= min)
+        return hs_pair_rates[std];
+    for (uint32_t step = 0;; step++) {
+        uint32_t rate = hs_pair_ladders[std].low + step * hs_pair_ladders[std].step3 / 3;
+
+        if (rate > hs_pair_ladders[std].high || (max && rate > max))
+            break;
+        /* The x2 rates below 40000 are 4000 apart. */
+        if (std == MODEM_SOUND_STD_X2 && rate < 40000 && rate % 4000)
+            continue;
+        best = rate;
+    }
+    return best >= min ? best : 0;
+}
+
+/* Fastest upstream rate of V.34 and the PCM standards, 0 if it can't be as low as max. */
+static uint32_t
+hs_up_rate(int std, uint32_t max)
+{
+    uint32_t top = (std == MODEM_SOUND_STD_V34) ? 33600 : 31200;
+
+    if (std == MODEM_SOUND_STD_V92 && (!max || max >= 48000))
+        return 48000; /* PCM upstream */
+    if (!max || max >= top)
+        return top;
+    return max < 4800 ? 0 : max / 2400 * 2400;
+}
+
 static uint32_t
 hs_carrier_ms(int std, int quick)
 {
@@ -482,10 +548,65 @@ modem_sound_busy_ms(modem_sound_t *sound)
     return ((BUSY_TONE_MS + cycle - 1) / cycle) * cycle;
 }
 
+int
+modem_sound_standard(modem_sound_t *sound, uint32_t baud)
+{
+    int standard = sound ? atomic_load(&sound->ms_standard) : MODEM_SOUND_STD_AUTO;
+
+    if (sound && standard == MODEM_SOUND_STD_AUTO)
+        standard = atomic_load(&sound->standard);
+    return hs_resolve_standard(standard, baud);
+}
+
 uint32_t
 modem_sound_line_rate(modem_sound_t *sound, uint32_t baud)
 {
-    return hs_pair_rates[hs_resolve_standard(sound ? atomic_load(&sound->standard) : MODEM_SOUND_STD_AUTO, baud)];
+    if (sound && atomic_load(&sound->ms_standard) != MODEM_SOUND_STD_AUTO)
+        return (uint32_t) atomic_load(&sound->ms_down);
+    return hs_pair_rates[modem_sound_standard(sound, baud)];
+}
+
+int
+modem_sound_set_modulation(modem_sound_t *sound, const modem_sound_modulation_t *modulation)
+{
+    int      std  = modulation ? modulation->standard : MODEM_SOUND_STD_AUTO;
+    uint32_t down = 0;
+    uint32_t up   = 0;
+
+    if (modulation) {
+        while (std != MODEM_SOUND_STD_AUTO) {
+            if (std <= MODEM_SOUND_STD_V32BIS) {
+                /* The same rate both ways. */
+                uint32_t min = MAX(modulation->min_tx, modulation->min_rx);
+                uint32_t max = MIN(modulation->max_tx, modulation->max_rx);
+
+                if (!max)
+                    max = MAX(modulation->max_tx, modulation->max_rx);
+                up = down = hs_down_rate(std, min, max);
+            } else {
+                down = hs_down_rate(std, modulation->min_rx, modulation->max_rx);
+                up   = hs_up_rate(std, modulation->max_tx);
+                if (up < modulation->min_tx)
+                    up = 0;
+            }
+            if (down && up)
+                break;
+            std = modulation->automode ? hs_pair_fallback[std] : MODEM_SOUND_STD_AUTO;
+        }
+        if (std == MODEM_SOUND_STD_AUTO)
+            return 0;
+        if (std == MODEM_SOUND_STD_V22BIS && down == 1200)
+            std = MODEM_SOUND_STD_V22;
+        if (std > MODEM_SOUND_STD_V32BIS && !modulation->max_tx)
+            up = 0;
+    }
+
+    if (sound) {
+        atomic_store(&sound->ms_down, (int) down);
+        atomic_store(&sound->ms_up, (int) up);
+        atomic_store(&sound->ms_standard, std);
+    }
+    return 1;
 }
 
 uint32_t
@@ -493,7 +614,7 @@ modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud, int quick)
 {
     if (!modem_sound_has_handshake(sound))
         return 0;
-    return hs_carrier_ms(hs_resolve_standard(atomic_load(&sound->standard), baud), quick) + PAIR_TIMEOUT_MS;
+    return hs_carrier_ms(modem_sound_standard(sound, baud), quick) + PAIR_TIMEOUT_MS;
 }
 
 int
@@ -567,6 +688,14 @@ modem_sound_pair_end(modem_sound_t *sound)
 static void
 modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
 {
+    int max_down = 0;
+    int max_up   = 0;
+
+    if (atomic_load(&sound->ms_standard) != MODEM_SOUND_STD_AUTO) {
+        max_down = atomic_load(&sound->ms_down);
+        max_up   = atomic_load(&sound->ms_up);
+    }
+
     sound->pair_started = 0;
     sound->pair_pos     = 0.0;
     memset(sound->pair_hist, 0, sizeof(sound->pair_hist));
@@ -589,10 +718,12 @@ modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
     }
 
     sound->hs_cd    = (int) hs_carrier_ms(std, quick);
-    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], modem_sound_profile(sound)->law, hs_pair_v8bis(std), quick);
+    sound->pair_gen = v90m_pair_start(hs_pair_modes[std], modem_sound_profile(sound)->law, hs_pair_v8bis(std), quick,
+                                      max_down, max_up);
     if (sound->pair_gen)
-        pclog("Modem sound: %s handshake started%s\n", hs_pair_modes[std],
-              (quick && std == MODEM_SOUND_STD_V92) ? " (Quick Connect)" : "");
+        pclog("Modem sound: %s handshake started%s, %u bps\n", hs_pair_modes[std],
+              (quick && std == MODEM_SOUND_STD_V92) ? " (Quick Connect)" : "",
+              max_down ? (uint32_t) max_down : hs_pair_rates[std]);
     else
         pclog("Modem sound: the handshake thread did not start, %s handshake is silent\n", hs_pair_modes[std]);
 }
@@ -609,7 +740,7 @@ modem_sound_start_handshake(modem_sound_t *sound, int arg, int seq)
     sound->hs_seq      = seq;
     sound->hs_answerer = !!(arg & MODEM_SOUND_ANSWER_ANSWERER);
     if (!sound->hs_off)
-        modem_sound_pair_begin(sound, hs_resolve_standard(atomic_load(&sound->standard), baud),
+        modem_sound_pair_begin(sound, modem_sound_standard(sound, baud),
                                !!(arg & MODEM_SOUND_ANSWER_QUICK));
 }
 

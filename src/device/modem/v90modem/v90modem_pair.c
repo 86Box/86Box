@@ -89,7 +89,9 @@ v90m_astore_rlx(v90m_atomic_u32_t *p, uint32_t v)
     void me_##px##_destroy(void);                                               \
     void me_##px##_dial(const char *uri);                                       \
     void me_##px##_hangup(void);                                                \
-    int  me_##px##_set_modulation_offer(const char *mode, bool automode);       \
+    int  me_##px##_set_modulation_limits(const char *mode, bool automode,       \
+                                         int min_tx, int max_tx,                \
+                                         int min_rx, int max_rx);               \
     void me_##px##_rx_g711(const uint8_t *codewords, int count);                \
     int  me_##px##_tx_g711(uint8_t *codewords, int count);                      \
     void me_##px##_replay_wait_workers(void);                                   \
@@ -111,6 +113,7 @@ DECLARE_PEER_ME(p1)
 #define V90M_PAIR_HIGH_WATER    (V90M_PAIR_RING_FRAMES - V90M_PAIR_BLOCK_8K)
 #define V90M_PAIR_LOW_WATER     (V90M_PAIR_RING_FRAMES / 2)
 #define V90M_PAIR_MAX_SAMPLES   (45 * 8000) /* 45 s safety cap */
+#define V90M_PAIR_PCM_UP_BPS    48000       /* V.92 PCM upstream */
 #define V90M_PAIR_TAIL_SAMPLES  (500 * 8)   /* 500 ms post-CD tail */
 
 typedef struct {
@@ -218,6 +221,8 @@ static char            g_req_mode[16];
 static int             g_req_law   = V90M_LAW_ULAW;
 static bool            g_req_v8bis = false;
 static bool            g_req_quick = false;
+static int             g_req_max_down = 0;
+static int             g_req_max_up   = 0;
 
 static void
 pair_end_calls_locked_dsp(bool *call_active)
@@ -266,6 +271,8 @@ pair_worker_main(void *arg)
         int      new_law   = V90M_LAW_ULAW;
         bool     new_v8bis = false;
         bool     new_quick = false;
+        int      new_max_down = 0;
+        int      new_max_up   = 0;
 
         pthread_mutex_lock(&g_pair_mtx);
         for (;;) {
@@ -282,6 +289,8 @@ pair_worker_main(void *arg)
                 new_law   = g_req_law;
                 new_v8bis = g_req_v8bis;
                 new_quick = g_req_quick;
+                new_max_down = g_req_max_down;
+                new_max_up   = g_req_max_up;
                 break;
             }
             if (g_req_stop) {
@@ -327,13 +336,16 @@ pair_worker_main(void *arg)
             v250_ctl_reset(&g_peer_di[1].v250);
             if (strcmp(new_mode, "v92") == 0) {
                 /* Quick Connect shortens Phases 1 and 2 (+PQC=0, 3 turns it off). V.44 (+DS44=3)
-                   and PCM upstream (+PIG=0) are always on between our two v90modem peers. */
+                   is always on between our two v90modem peers, and so is PCM upstream (+PIG=0)
+                   unless the upstream is limited, which only works with a V.34 upstream. */
+                int pig = (new_max_up > 0) && (new_max_up < V90M_PAIR_PCM_UP_BPS);
+
                 g_peer_di[0].v250.pqc     = new_quick ? 0 : 3;
                 g_peer_di[1].v250.pqc     = new_quick ? 0 : 3;
                 g_peer_di[0].v250.ds44[0] = 3;
                 g_peer_di[1].v250.ds44[0] = 3;
-                g_peer_di[0].v250.pig     = 0;
-                g_peer_di[1].v250.pig     = 0;
+                g_peer_di[0].v250.pig     = pig;
+                g_peer_di[1].v250.pig     = pig;
             }
 
             idle_cw = (cur_law == V90M_LAW_ALAW) ? linear_to_alaw(0) : linear_to_ulaw(0);
@@ -349,8 +361,9 @@ pair_worker_main(void *arg)
             me_p1_set_v90_analogue_role(false);
             me_p0_set_v8bis(new_v8bis);
             me_p1_set_v8bis(new_v8bis);
-            me_p0_set_modulation_offer(new_mode, true);
-            me_p1_set_modulation_offer(new_mode, true);
+            /* The caller receives downstream, the answerer sends it. */
+            me_p0_set_modulation_limits(new_mode, true, 0, new_max_up, 0, new_max_down);
+            me_p1_set_modulation_limits(new_mode, true, 0, new_max_down, 0, new_max_up);
 
             /* Caller (p0) originates; answerer (p1) answers. */
             me_p0_dial("peer");
@@ -442,7 +455,7 @@ pair_ensure_thread_locked(void)
 }
 
 uint32_t
-v90m_pair_start(const char *mode, int law, bool v8bis, bool quick)
+v90m_pair_start(const char *mode, int law, bool v8bis, bool quick, int max_down, int max_up)
 {
     uint32_t gen;
 
@@ -466,6 +479,8 @@ v90m_pair_start(const char *mode, int law, bool v8bis, bool quick)
     g_req_law   = law;
     g_req_v8bis = v8bis;
     g_req_quick = quick;
+    g_req_max_down = max_down;
+    g_req_max_up   = max_up;
     snprintf(g_req_mode, sizeof(g_req_mode), "%s", mode);
     g_req_start = true;
     g_req_stop  = false;

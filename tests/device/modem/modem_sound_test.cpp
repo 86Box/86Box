@@ -57,7 +57,7 @@ plat_ui_language(char *outbuf, int len)
 
 /* The handshake itself is not under test here. */
 uint32_t
-v90m_pair_start(const char *, int, bool, bool)
+v90m_pair_start(const char *, int, bool, bool, int, int)
 {
     return 0;
 }
@@ -380,6 +380,50 @@ TEST(ModemSound, LineRateFollowsTheStandard)
     EXPECT_EQ(modem_sound_line_rate(nullptr, 115200), 56000u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V32BIS);
     EXPECT_EQ(modem_sound_line_rate(sound, 115200), 14400u);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
+    modem_sound_close(sound);
+}
+
+TEST(ModemSound, ModulationLimitsTheLineRate)
+{
+    const struct {
+        modem_sound_modulation_t modulation;
+        int      standard; /* AUTO if it must be refused */
+        uint32_t rate;
+    } cases[] = {
+        { { MODEM_SOUND_STD_V21, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_V21, 300 },
+        { { MODEM_SOUND_STD_V22BIS, 0, 0, 1200, 0, 1200 }, MODEM_SOUND_STD_V22, 1200 },
+        { { MODEM_SOUND_STD_V32BIS, 0, 0, 12000, 0, 14400 }, MODEM_SOUND_STD_V32BIS, 12000 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 0, 0, 0 }, MODEM_SOUND_STD_V34, 33600 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 28800, 0, 30000 }, MODEM_SOUND_STD_V34, 28800 },
+        { { MODEM_SOUND_STD_V34, 1, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_V22BIS, 2400 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_AUTO, 0 },
+        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_K56FLEX, 52000 },
+        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 56000 }, MODEM_SOUND_STD_K56FLEX, 56000 },
+        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 38666 }, MODEM_SOUND_STD_X2, 36000 },
+        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 41333 }, MODEM_SOUND_STD_X2, 41333 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 0, 0, 45000 }, MODEM_SOUND_STD_V90, 44000 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 54666 }, MODEM_SOUND_STD_V90, 54666 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_V34, 14400 },
+        { { MODEM_SOUND_STD_V90, 0, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_AUTO, 0 },
+        { { MODEM_SOUND_STD_V90, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_AUTO, 0 },
+        { { MODEM_SOUND_STD_V92, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_V92, 56000 },
+        { { MODEM_SOUND_STD_V92, 1, 0, 1200, 0, 0 }, MODEM_SOUND_STD_V22, 1200 }
+    };
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V32);
+    for (const auto &c : cases) {
+        SCOPED_TRACE(testing::Message() << "standard " << c.modulation.standard << " max " << c.modulation.max_tx
+                                        << "/" << c.modulation.max_rx);
+        modem_sound_set_modulation(sound, nullptr);
+        EXPECT_EQ(modem_sound_set_modulation(sound, &c.modulation), c.standard != MODEM_SOUND_STD_AUTO);
+        /* A refused modulation leaves the configured standard alone. */
+        EXPECT_EQ(modem_sound_standard(sound, 115200), c.rate ? c.standard : MODEM_SOUND_STD_V32);
+        EXPECT_EQ(modem_sound_line_rate(sound, 115200), c.rate ? c.rate : 9600u);
+    }
+    modem_sound_set_modulation(sound, nullptr);
+    EXPECT_EQ(modem_sound_line_rate(sound, 115200), 9600u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
     modem_sound_close(sound);
 }

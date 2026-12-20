@@ -113,6 +113,16 @@ enum {
     MODEM_SOUND_STD_COUNT
 };
 
+/* Modulation selected with +MS. Rates are in bit/s, 0 for no limit. */
+typedef struct modem_sound_modulation_t {
+    int      standard; /* MODEM_SOUND_STD_*, except for AUTO */
+    int      automode; /* may fall back to a lower standard to stay within the limits */
+    uint32_t min_tx;
+    uint32_t max_tx;
+    uint32_t min_rx;
+    uint32_t max_rx;
+} modem_sound_modulation_t;
+
 modem_sound_t *modem_sound_init(void);
 void modem_sound_close(modem_sound_t *sound);
 void modem_sound_event(modem_sound_t *sound, int type, const char *number, int arg);
@@ -121,6 +131,11 @@ void modem_sound_set_region(modem_sound_t *sound, int region);
 /* handshake is MODEM_SOUND_HANDSHAKE_*; standard is MODEM_SOUND_STD_*. */
 void modem_sound_set_handshake(modem_sound_t *sound, int handshake, int standard);
 int modem_sound_has_handshake(modem_sound_t *sound);
+/* Override the configured standard, until called with NULL. Returns 0 and changes nothing if
+   no connection is possible within the limits. */
+int modem_sound_set_modulation(modem_sound_t *sound, const modem_sound_modulation_t *modulation);
+/* Modulation standard in use, MODEM_SOUND_STD_* except for AUTO. */
+int modem_sound_standard(modem_sound_t *sound, uint32_t baud);
 uint32_t modem_sound_dial_ms(const char *number, int s6, int s8, int s11, int pulse, int detect);
 uint32_t modem_sound_ring_ms(modem_sound_t *sound);
 /* Length of the busy tone, in whole cycles. */

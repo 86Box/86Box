@@ -428,6 +428,7 @@ typedef struct modem_t {
     uint32_t call_progress_elapsed_ms;
     uint32_t call_answer_at_ms;
     uint32_t call_connect_at_ms;
+    modem_sound_modulation_t modulation; /* +MS, MODEM_SOUND_STD_AUTO while not set */
     bool     quick_connect; /* V.92: the last call trained in full, the next one can be quick */
     uint32_t call_busy_end_ms; /* the call has failed: NO CARRIER is due here */
     int      pulse_dial;
@@ -2292,6 +2293,13 @@ modem_enter_connected_state(modem_t *modem)
     char_update_status(modem->char_port);
 }
 
+static void
+modem_reset_modulation(modem_t *modem)
+{
+    memset(&modem->modulation, 0, sizeof(modem->modulation));
+    modem_sound_set_modulation(modem->sound, NULL);
+}
+
 void
 modem_reset(modem_t *modem)
 {
@@ -2303,6 +2311,7 @@ modem_reset(modem_t *modem)
     modem->lastnumber[0]       = 0;
     modem->lastdialed[0]       = 0;
     modem->quick_connect       = false;
+    modem_reset_modulation(modem);
     modem->numberinprogress[0] = 0;
     modem->flowcontrol         = 0;
     modem->cmdpause            = 0;
@@ -3089,6 +3098,148 @@ invalid:
     return 1;
 }
 
+/* +MS carrier names, with the codes used by Rockwell modems before V.250. */
+static const struct {
+    const char *name;
+    int         standard;
+} modem_ms_carriers[] = {
+    { "V21",     MODEM_SOUND_STD_V21     },
+    { "V22",     MODEM_SOUND_STD_V22     },
+    { "V22B",    MODEM_SOUND_STD_V22BIS  },
+    { "V32",     MODEM_SOUND_STD_V32     },
+    { "V32B",    MODEM_SOUND_STD_V32BIS  },
+    { "V34",     MODEM_SOUND_STD_V34     },
+    { "K56",     MODEM_SOUND_STD_K56FLEX },
+    { "X2",      MODEM_SOUND_STD_X2      },
+    { "V90",     MODEM_SOUND_STD_V90     },
+    { "V92",     MODEM_SOUND_STD_V92     },
+    /* Only the names above are reported. */
+    { "V22BIS",  MODEM_SOUND_STD_V22BIS  },
+    { "V32BIS",  MODEM_SOUND_STD_V32BIS  },
+    { "V34B",    MODEM_SOUND_STD_V34     },
+    { "K56FLEX", MODEM_SOUND_STD_K56FLEX },
+    { "0",       MODEM_SOUND_STD_V21     },
+    { "1",       MODEM_SOUND_STD_V22     },
+    { "2",       MODEM_SOUND_STD_V22BIS  },
+    { "9",       MODEM_SOUND_STD_V32     },
+    { "10",      MODEM_SOUND_STD_V32BIS  },
+    { "11",      MODEM_SOUND_STD_V34     },
+    { "12",      MODEM_SOUND_STD_V90     },
+    { "56",      MODEM_SOUND_STD_K56FLEX }
+};
+#define MODEM_MS_MAX_RATE 56000
+
+/* Value of +MS=, which is <carrier>[,<automode>[,<min>[,<max>]]], or with <min_tx>,<max_tx>,
+   <min_rx>,<max_rx> for the rates. */
+static bool
+modem_ms_set(modem_t *modem, char **scanbuf)
+{
+    modem_sound_modulation_t modulation = { .automode = 1 };
+    char                    *p          = *scanbuf;
+    bool                     quoted     = *p == '"';
+    uint32_t                 values[5]  = { 1, 0, 0, 0, 0 }; /* automode, then the rates */
+    int                      count      = 0;
+    size_t                   length;
+
+    if (quoted)
+        p++;
+    length = strcspn(p, quoted ? "\"" : ",;");
+    for (size_t i = 0; i < sizeof(modem_ms_carriers) / sizeof(modem_ms_carriers[0]); i++) {
+        if (strlen(modem_ms_carriers[i].name) == length && !strncmp(p, modem_ms_carriers[i].name, length))
+            modulation.standard = modem_ms_carriers[i].standard;
+    }
+    if (modulation.standard == MODEM_SOUND_STD_AUTO)
+        return false;
+    p += length;
+    if (quoted && *p++ != '"')
+        return false;
+
+    while (*p == ',') {
+        char *start = ++p;
+
+        if (count == 5)
+            return false;
+        uint32_t value = modem_scan_number(&p);
+        if (p - start > 5 || value > (count ? MODEM_MS_MAX_RATE : 1))
+            return false;
+        if (p != start)
+            values[count] = value;
+        count++;
+    }
+    if (*p && *p != ';')
+        return false;
+
+    modulation.automode = (int) values[0];
+    modulation.max_tx   = values[2];
+    if (count > 3) {
+        modulation.min_tx = values[1];
+        modulation.min_rx = values[3];
+        modulation.max_rx = values[4];
+    } else {
+        /* Don't hold the upstream to the minimum, PCM standards are much slower that way. */
+        modulation.min_rx = values[1];
+        modulation.max_rx = values[2];
+    }
+    if ((modulation.max_tx && modulation.min_tx > modulation.max_tx)
+        || (modulation.max_rx && modulation.min_rx > modulation.max_rx)
+        || !modem_sound_set_modulation(modem->sound, &modulation))
+        return false;
+
+    modem->modulation    = modulation;
+    modem->quick_connect = false;
+    *scanbuf             = p;
+    return true;
+}
+
+/* V.250 modulation selection. Returns 0 if this is another command, 1 to go on with the
+   command line or -1 for an error. */
+static int
+modem_ms_param(modem_t *modem, char **scanbuf)
+{
+    char *p = *scanbuf + 2;
+    char  response[128];
+
+    if (strncmp(*scanbuf, "MS", 2) != 0 || (*p != '?' && *p != '='))
+        return 0;
+
+    if (*p == '=' && p[1] != '?') {
+        p++;
+        if (!modem_ms_set(modem, &p))
+            return -1;
+    } else {
+        bool test = *p == '=';
+
+        p += test ? 2 : 1;
+        if (*p && *p != ';')
+            return -1;
+        if (test) {
+            snprintf(response, sizeof(response), "+MS: (");
+            for (int i = 0; i < MODEM_SOUND_STD_COUNT - 1; i++)
+                snprintf(response + strlen(response), sizeof(response) - strlen(response), "%s%s",
+                         i ? "," : "", modem_ms_carriers[i].name);
+            snprintf(response + strlen(response), sizeof(response) - strlen(response),
+                     "),(0,1),(0-%d),(0-%d),(0-%d),(0-%d)", MODEM_MS_MAX_RATE, MODEM_MS_MAX_RATE,
+                     MODEM_MS_MAX_RATE, MODEM_MS_MAX_RATE);
+        } else {
+            modem_sound_modulation_t modulation = modem->modulation;
+            int                      i          = 0;
+
+            if (modulation.standard == MODEM_SOUND_STD_AUTO) {
+                modulation.standard = modem_sound_standard(modem->sound, modem->dte_baudrate);
+                modulation.automode = 1;
+            }
+            while (modem_ms_carriers[i].standard != modulation.standard)
+                i++;
+            snprintf(response, sizeof(response), "+MS: %s,%d,%u,%u,%u,%u", modem_ms_carriers[i].name,
+                     modulation.automode, modulation.min_tx, modulation.max_tx,
+                     modulation.min_rx, modulation.max_rx);
+        }
+        modem_send_line(modem, response);
+    }
+    *scanbuf = p;
+    return 1;
+}
+
 static void
 modem_begin_ringing(modem_t *modem)
 {
@@ -3286,6 +3437,14 @@ modem_do_command(modem_t *modem, int repeat)
                     return;
                 if (modem_cid_param(modem, &scanbuf, false))
                     return;
+                {
+                    int result = modem_ms_param(modem, &scanbuf);
+                    if (result < 0) {
+                        modem_send_res(modem, ResERROR);
+                        return;
+                    } else if (result)
+                        break;
+                }
                 {
                     char response[32];
                     int result = modem_fclass_command(scanbuf, modem->fax_support,
@@ -3851,6 +4010,7 @@ modem_do_command(modem_t *modem, int repeat)
                                 return;
                             }
                             modem_profile_factory(&modem->profile, modem_profile_state(modem));
+                            modem_reset_modulation(modem);
                             modem_update_dcd(modem);
                             modem_update_flow(modem);
                             modem_sound_speaker(modem->sound, modem->speaker_mode, modem->speaker_level);

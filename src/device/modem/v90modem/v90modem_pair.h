@@ -29,9 +29,12 @@ extern "C" {
  *   law:   0 = u-law, 1 = A-law.
  *   v8bis: enable V.8bis negotiation before V.8 where applicable.
  *   quick: V.92 Quick Connect (short Phase 1 and Phase 2) instead of the full startup.
+ *   max_down, max_up: highest rates in bit/s towards and from the caller, 0 for no limit.
+ *          The call must be able to connect within them.
  * Returns a non-zero session generation ID, or 0 if the worker thread could
  * not be started. The audio stops 500 ms after both peers report CONNECT. */
-uint32_t v90m_pair_start(const char *mode, int law, bool v8bis, bool quick);
+uint32_t v90m_pair_start(const char *mode, int law, bool v8bis, bool quick,
+                         int max_down, int max_up);
 
 /* Stop the active session (if gen == 0 or matches the active session). */
 void     v90m_pair_stop(uint32_t gen);
