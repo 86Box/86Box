@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 19:21+0000\n"
+"PO-Revision-Date: 2026-12-20 14:24+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -2215,10 +2215,10 @@ msgid "Select an icon"
 msgstr "Επιλέξτε εικονίδιο"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Χρήση προσαρμοσμένου εικονιδίου:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Δεν ήταν δυνατό το άνοιγμα του αρχείου εικονιδίου."
 
 msgid "C&lone…"
 msgstr "&Κλωνοποίηση…"
