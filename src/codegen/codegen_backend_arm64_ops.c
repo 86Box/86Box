@@ -1053,6 +1053,14 @@ host_arm64_CCMN_IMM_CS(codeblock_t *block, int src_n_reg, uint32_t imm_data, int
         fatal("CCMN_IMM_CS %08x\n", imm_data);
     codegen_addlong(block, OPCODE_CCMN_IMM | (imm_data << 16) | CSEL_COND(COND_CS) | Rn(src_n_reg) | nzcv);
 }
+/*64-bit CCMN: the flags of src_n_reg + imm_data when EQ holds, else nzcv*/
+void
+host_arm64_CCMNX_IMM_EQ(codeblock_t *block, int src_n_reg, uint32_t imm_data, int nzcv)
+{
+    if (imm_data > 0x1f)
+        fatal("CCMNX_IMM_EQ %08x\n", imm_data);
+    codegen_addlong(block, OPCODE_CCMN_IMM | (1u << 31) | (imm_data << 16) | CSEL_COND(COND_EQ) | Rn(src_n_reg) | nzcv);
+}
 /*64-bit CCMP: the flags of src_n_reg compared with src_m_reg when EQ holds, else nzcv*/
 void
 host_arm64_CCMPX_REG_EQ(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv)
