@@ -461,12 +461,34 @@ codegen_link_reset(void)
 #    endif
 }
 
+#    if defined(__aarch64__) || defined(_M_ARM64)
+uint32_t codegen_link_epoch[2] __attribute__((aligned(8))) = { 1, 0 };
+
+/*It is 0 now: no slot may hold a value it takes again*/
+void
+codegen_link_epoch_wrap(void)
+{
+    codegen_link_epoch[0] = 1;
+    codegen_link_reset();
+}
+
+void
+codegen_link_epoch_move(void)
+{
+    if (is_cpu_thread)
+        codegen_link_epoch_move_cpu();
+    else
+        __atomic_store_n(&codegen_link_epoch[1], 1, __ATOMIC_RELEASE);
+}
+#    endif
+
 void
 codegen_link_block_changed(codeblock_t *block)
 {
     if (!codegen_block_link)
         return;
 
+    codegen_link_epoch_move_cpu();
     link_gen_last++;
     if (!link_gen_last) {
         /*Wrapped. Empty every slot and renumber every block, so no value
@@ -500,6 +522,13 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     uintptr_t           *xlat     = NULL;
     uintptr_t            xlat_val = 0;
     codegen_link_slot_t *slot;
+
+#    if defined(__aarch64__) || defined(_M_ARM64)
+    if (__atomic_load_n(&codegen_link_epoch[1], __ATOMIC_RELAXED)) {
+        (void) __atomic_exchange_n(&codegen_link_epoch[1], 0, __ATOMIC_ACQUIRE);
+        codegen_link_epoch_move_cpu();
+    }
+#    endif
 
     /*Only a compiled block the hash already points to.*/
     if ((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED)
@@ -544,7 +573,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->status     = cpu_cur_status;
     slot->npxc       = npxc;
     slot->cr0_bits   = cr0_bits;
-    slot->virt       = virt;
+    slot->epoch      = 0;
     slot->phys_page  = page;
     slot->rammask    = rammask;
     slot->xlat       = xlat;

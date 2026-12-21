@@ -312,6 +312,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     uint32_t *fast_skip[4];
     uint32_t *full_skip;
     uint32_t *add_evict;
+    uint32_t *same_epoch;
     int       nr_to_c   = 0;
     int       byte_mask = (1 << size) - 1;
     void     *write_fn;
@@ -397,6 +398,11 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
         host_arm64_LDR_REG(block, REG_W7, REG_X5, REG_X6);
     host_arm64_CMP_REG(block, REG_W7, REG_W1);
     done[0] = host_arm64_BEQ_(block);
+    /*W14 = the next link epoch, to store at X15; its wrap is left to C*/
+    host_arm64_MOVX_IMM(block, REG_X15, (uint64_t) &codegen_link_epoch[0]);
+    host_arm64_LDR_IMM_W(block, REG_W14, REG_X15, 0);
+    host_arm64_ADD_IMM(block, REG_W14, REG_W14, 1);
+    to_c[nr_to_c++] = host_arm64_CBZ_(block, REG_W14);
     if (size == 1)
         host_arm64_STRB_REG(block, REG_W1, REG_X5, REG_X6);
     else if (size == 2)
@@ -404,13 +410,15 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     else
         host_arm64_STR_REG(block, REG_W1, REG_X5, REG_X6);
 
-    /*W6 = 64-byte chunk, X7 = its dirty_mask bit*/
+    /*W6 = 64-byte chunk, X7 = its dirty_mask bit, X5 = the dirty bits that
+      were clear*/
     host_arm64_UBFX(block, REG_W6, REG_W0, 6, 6);
     host_arm64_MOVZ_IMM(block, REG_X7, 1);
     host_arm64_LSLX(block, REG_X7, REG_X7, REG_X6);
     host_arm64_LDR_IMM_X(block, REG_X8, REG_X4, offsetof(page_t, dirty_mask));
-    host_arm64_ORRX_REG(block, REG_X8, REG_X8, REG_X7, 0);
-    host_arm64_STR_IMM_Q(block, REG_X8, REG_X4, offsetof(page_t, dirty_mask));
+    host_arm64_ORRX_REG(block, REG_X3, REG_X8, REG_X7, 0);
+    host_arm64_EORX_REG(block, REG_X5, REG_X3, REG_X8, 0);
+    host_arm64_STR_IMM_Q(block, REG_X3, REG_X4, offsetof(page_t, dirty_mask));
 
     /*W9 = byte in chunk, X10 = byte_mask, W13 = chunk word offset*/
     host_arm64_AND_IMM(block, REG_W9, REG_W0, 63);
@@ -419,9 +427,14 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
     host_arm64_MOV_REG(block, REG_W13, REG_W6, 3);
     host_arm64_LDR_IMM_X(block, REG_X11, REG_X4, offsetof(page_t, byte_dirty_mask));
     host_arm64_ADDX_REG_UXTW(block, REG_X11, REG_X11, REG_W13);
-    host_arm64_LDR_IMM_X(block, REG_X12, REG_X11, 0);
-    host_arm64_ORRX_REG(block, REG_X12, REG_X12, REG_X10, 0);
+    host_arm64_LDR_IMM_X(block, REG_X3, REG_X11, 0);
+    host_arm64_ORRX_REG(block, REG_X12, REG_X3, REG_X10, 0);
+    host_arm64_EORX_REG(block, REG_X3, REG_X12, REG_X3, 0);
+    host_arm64_ORRX_REG(block, REG_X5, REG_X5, REG_X3, 0);
     host_arm64_STR_IMM_Q(block, REG_X12, REG_X11, 0);
+    same_epoch = host_arm64_CBZ_(block, REG_X5);
+    host_arm64_STR_IMM_W(block, REG_W14, REG_X15, 0);
+    host_arm64_branch_set_offset(same_epoch, &block_write_data[block_pos]);
 
     /*The chunk's dirty bit is set now: one with no code of either kind, of a
       page with its own byte masks, goes into store_fast_mask*/

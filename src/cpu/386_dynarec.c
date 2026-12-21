@@ -817,6 +817,7 @@ exec386_dynarec_dyn(const int dbg)
                 if (valid_block) {
                     block = new_block;
                     codeblock_hash[hash] = get_block_nr(block);
+                    codegen_link_epoch_move();
                 }
             }
         }

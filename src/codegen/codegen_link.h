@@ -16,6 +16,15 @@
   and link_gen changes whenever the target block is freed, recompiled or has
   any field below changed.*/
 
+/*codegen_link_epoch (ARM64 only) moves after every change that can make a
+  check of the target fail: the block itself, its codeblock_hash[] entry,
+  _mem_exec[], readlookup2[], rammask, or a dirty bit that gets set. A target
+  that passed at one epoch passes for as long as it stays.
+
+  [0] is the epoch, moved by the CPU thread only, never 0. Other threads set
+  [1], which stops every match until codegen_link_patch() turns it into a
+  move.*/
+
 /*Three per block, one each for its end and two mid-block exits; a fourth
   exit shares the first.*/
 #define CODEGEN_LINK_SLOTS 3
@@ -29,7 +38,8 @@ typedef struct codegen_link_slot_t {
     uint16_t     status;      /*cpu_cur_status after the FPU refresh*/
     uint16_t     npxc;        /*cpu_state.npxc & 0x0f00*/
     uint32_t     cr0_bits;    /*cr0 & 0xc0000000 (CD can only be clear here)*/
-    uint32_t     virt;        /*exit_cs + exit_pc*/
+    uint32_t     epoch;       /*codegen_link_epoch[0] when the target last passed
+                                its own checks, 0 = not yet (arm64 only)*/
     uint32_t     phys_page;   /*get_phys(virt) & ~0xfff*/
     uint32_t     rammask;     /*rammask, compared when paging is off*/
     uintptr_t   *xlat;        /*&readlookup2[virt >> 12], compared when paging is on*/
