@@ -101,6 +101,9 @@ static uint8_t     last_slot_number;
 static uint8_t     pci_dropped_num;
 /* A card's remembered slot was written to the config in the last pass. */
 static int         pci_pins_changed;
+/* The slot the bridge will take when the add-in cards overflow, kept free
+   until the bridge is added (PCI_IGNORE_NO_SLOT when none is coming). */
+static uint8_t     pci_bridge_slot_held = PCI_IGNORE_NO_SLOT;
 static uint8_t     pci_pmc = 0;
 static uint8_t     last_pci_card = 0;
 static uint8_t     last_normal_pci_card = 0;
@@ -1398,6 +1401,10 @@ pci_pin_place(void)
     for (uint8_t i = 0; i < next_pci_card; i++)
         requests[i] = pci_card_descs[i].pin_request;
 
+    /* A pinned card can take a slot before the cards that come ahead of it,
+       so first-fit could reach the bridge's slot before the bridge does. */
+    pci_bridge_slot_held = bridge ? last_normal_pci_card_id : PCI_IGNORE_NO_SLOT;
+
     pci_pin_assign(slots, last_pci_card, requests, next_pci_card, out);
 
     for (uint8_t i = 0; i < next_pci_card; i++) {
@@ -1525,7 +1532,7 @@ pci_register_card(int pci_card)
 
         if (last_pci_card) {
             /* First, find the next available slot. */
-            i = pci_find_slot(dev->type, 0xff);
+            i = pci_find_slot(dev->type, pci_bridge_slot_held);
 
             if (i != PCI_CARD_INVALID) {
                 card = &pci_cards[i];
@@ -1696,10 +1703,15 @@ pci_register_cards(void)
                 next_normal_pci_card++;
 
             /* If this is a normal card and the next one is going to be beyond the last slot,
-               add the bridge. */
-            if (normal && (next_normal_pci_card >= last_normal_pci_card) &&
-                (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES))
+               add the bridge. Pinned cards can fill the slots before that: add it as well
+               when a card going first-fit finds no slot but the one kept for the bridge. */
+            if ((normal && (next_normal_pci_card >= last_normal_pci_card) &&
+                 (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES)) ||
+                (normal && !pci_card_descs[i].pinned && (pci_bridge_slot_held != PCI_IGNORE_NO_SLOT) &&
+                 (pci_find_slot(pci_card_descs[i].type, pci_bridge_slot_held) == PCI_CARD_INVALID))) {
+                pci_bridge_slot_held = PCI_IGNORE_NO_SLOT;
                 device_add_inst(&dec21150_device, last_pci_bus);
+            }
 
             if (pci_card_descs[i].pinned)
                 continue;
@@ -1710,6 +1722,7 @@ pci_register_cards(void)
         }
     }
 
+    pci_bridge_slot_held = PCI_IGNORE_NO_SLOT;
     pci_pin_save();
     pci_pin_free();
 
