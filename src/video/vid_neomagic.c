@@ -153,6 +153,7 @@ typedef struct neomagic_t {
     int           applied_controls;
     int           instance;
     uint64_t      panel_tsc;
+    uint64_t      panel_retrace_end;
     uint8_t       gr[256];
     uint8_t       pci_slot;
     uint8_t       pci_command;
@@ -162,8 +163,28 @@ typedef struct neomagic_t {
     uint32_t      rom_bar;
     /* Device reset clears everything from here to the end of the structure. */
     uint64_t vram_write_deadline;
+    uint64_t write_done[3];
+    uint64_t read_done;
+    uint8_t  read_width;
+    uint8_t  single_write;
     uint32_t vram_write_addr;
+    uint32_t vram_read_addr;
     int      vram_read_turnaround;
+    uint8_t  vram_stream_count;
+    uint8_t  vram_read_stream;
+    int      vram_cycle_rem;
+    uint8_t  scanout_enabled;
+    int      scanout_total_lines;
+    int      scanout_start_line;
+    int      scanout_end_line;
+    int      scanout_write_fp;
+    int      scanout_read_fp;
+    int      unbursted_write_fp;
+    int      linear_write_w_fp;
+    int      linear_write_l_fp;
+    int      paced_read_fp;
+    int      idle_read_fp;
+    int      turnaround_fp;
     uint32_t blt_control;
     uint16_t blt_key_writes;
     uint8_t  blt_key_written;
@@ -227,17 +248,139 @@ neomagic_planar_dword(svga_t *svga, uint32_t addr, unsigned int width, int linea
            !svga->chain4 && !svga->fb_only && !svga->chain2_read && !svga->chain2_write;
 }
 
+static int
+neomagic_scanout_active(const neomagic_t *dev, const svga_t *svga)
+{
+    if (!dev->scanout_enabled)
+        return 0;
+    if (dev->scanout_total_lines > 0) {
+        if (svga->vtotal <= 0)
+            return 0;
+        const int vsync = (svga->vsyncstart > 0 && svga->vsyncstart < svga->vtotal) ? svga->vsyncstart : 0;
+        const int since = (svga->vc >= vsync) ? (svga->vc - vsync) : (svga->vtotal - vsync + svga->vc);
+        const int pline = (since * dev->scanout_total_lines) / svga->vtotal;
+
+        return pline >= dev->scanout_start_line && pline < dev->scanout_end_line;
+    }
+    return svga->dispon;
+}
+
+/* Carry fractional service time between accesses, in 1/256 CPU cycles. */
+static int
+neomagic_service_cycles(neomagic_t *dev, int cost_fp)
+{
+    const int total = dev->vram_cycle_rem + cost_fp;
+
+    dev->vram_cycle_rem = total & 0xff;
+    return total >> 8;
+}
+
+static int
+neomagic_linear_access(const neomagic_t *dev, uint32_t addr, unsigned int width, int linear)
+{
+    return linear && !(dev->gr[0x10] & 0x30) && (width == 2 || width == 4) && !(addr & (width - 1));
+}
+
+/*
+ * Only the timing is posted. The SVGA handlers still update memory on issue.
+ * Three completion times approximate the overlap measured with short bursts
+ * of aligned linear writes on a 380D. Track each transfer separately so a
+ * width or scanout change cannot alter the cost of a store already in flight.
+ */
+static int
+neomagic_post_write(neomagic_t *dev, uint64_t now, unsigned int width, int active)
+{
+    const uint64_t first = dev->write_done[0];
+    const uint64_t last  = dev->write_done[2];
+    int            cost  = (width == 2) ? dev->linear_write_w_fp : dev->linear_write_l_fp;
+
+    if (active)
+        cost += dev->scanout_write_fp >> 3;
+
+    dev->single_write  = last <= now;
+    dev->write_done[0] = dev->write_done[1];
+    dev->write_done[1] = last;
+    dev->write_done[2] = MAX(now, last) + neomagic_service_cycles(dev, cost);
+    return first > now ? (int) (first - now) : 0;
+}
+
+static int
+neomagic_drain_writes(neomagic_t *dev, uint64_t now)
+{
+    const uint64_t last = dev->write_done[2];
+
+    memset(dev->write_done, 0, sizeof(dev->write_done));
+    dev->single_write = 0;
+    return last > now ? (int) (last - now) : 0;
+}
+
+/* A remap, bank switch or change of burst policy ends the current stream. */
+static void
+neomagic_end_stream(neomagic_t *dev)
+{
+    if (dev->write_done[2])
+        cycles -= neomagic_drain_writes(dev, cpu_bus_timestamp());
+    dev->vram_write_deadline = 0;
+    dev->vram_stream_count   = 0;
+    dev->vram_read_stream    = 0;
+    dev->read_done           = 0;
+}
+
+/* Interpolate the measured active-display wait by time since the last
+   completed read. The idle intervals are expressed in PCI clocks. */
+static int
+neomagic_read_service(const neomagic_t *dev, uint64_t now, unsigned int width)
+{
+    const int dense = dev->scanout_read_fp;
+
+    if (!dev->read_done || width != dev->read_width || now <= dev->read_done)
+        return dense;
+
+    const uint64_t idle  = now - dev->read_done;
+    const int      begin = neomagic_pci_cycles(22);
+    const int      peak  = neomagic_pci_cycles(28);
+    const int      decay = neomagic_pci_cycles(34);
+    const int      end   = neomagic_pci_cycles(45);
+
+    if (idle <= (uint64_t) begin)
+        return dense;
+    if (idle < (uint64_t) peak)
+        return dense + (dev->paced_read_fp - dense) * ((int) idle - begin) / (peak - begin);
+    if (idle <= (uint64_t) decay)
+        return dev->paced_read_fp;
+    if (idle < (uint64_t) end)
+        return dev->paced_read_fp + (dev->idle_read_fp - dev->paced_read_fp) * ((int) idle - decay) / (end - decay);
+    return dev->idle_read_fp;
+}
+
 static void
 neomagic_vram_read_timing(svga_t *svga, uint32_t addr, unsigned int width, int linear)
 {
-    neomagic_t *dev = svga->priv;
+    neomagic_t    *dev      = svga->priv;
+    const uint32_t prev     = dev->vram_read_addr;
+    const uint32_t distance = addr > prev ? addr - prev : prev - addr;
+    const uint64_t now      = cpu_bus_timestamp();
+    const int      aligned  = svga->fast && neomagic_linear_access(dev, addr, width, linear);
+    const int      single   = dev->single_write;
+    const int      pending  = neomagic_drain_writes(dev, now);
+    int            wait     = pending;
+
+    dev->vram_stream_count = 0;
+    dev->vram_read_addr    = addr;
+    if (distance == width) {
+        if (dev->vram_read_stream < 32)
+            dev->vram_read_stream++;
+    } else {
+        dev->vram_read_stream = 0;
+    }
 
     if (svga->fast) {
-        if (dev->vram_write_deadline) {
-            const int64_t remaining = dev->vram_write_deadline - cpu_bus_timestamp();
+        /* Turnaround starts when the last posted transfer completes. */
+        const uint64_t ready = now + pending;
+        if (dev->vram_write_deadline > ready) {
+            const uint64_t remaining = dev->vram_write_deadline - ready;
 
-            if (remaining > 0)
-                cycles -= (remaining < dev->vram_read_turnaround) ? (int) remaining : dev->vram_read_turnaround;
+            wait += MIN(remaining, (uint64_t) dev->vram_read_turnaround);
         }
         if (width == 4 && (addr & 3)) {
             /* A split dword needs a second bus read and turnaround. */
@@ -247,59 +390,106 @@ neomagic_vram_read_timing(svga_t *svga, uint32_t addr, unsigned int width, int l
                 split_cost = 74;
             else if ((addr & 3) == 1 && (addr & 31) + width <= 32)
                 split_cost = 64;
-            cycles -= neomagic_pci_cycles(split_cost);
+            wait += neomagic_pci_cycles(split_cost);
         }
     } else if (neomagic_planar_dword(svga, addr, width, linear)) {
-        /* S3 T4, VBE 0102h: one 15-clock read even in planar graphics. */
+        /* 800x600 16-colour planar graphics: one 15-clock read per aligned dword. */
         const video_timing_t *timing = video_timing_get(&svga->timing);
 
         cycles += 4 * timing->read_b - timing->read_l;
     }
+
+    if (dev->scanout_read_fp && neomagic_scanout_active(dev, svga)) {
+        if (aligned) {
+            /* Scanout can overlap the drain. A lone outstanding store has
+               an additional active-display penalty in the 380D measurements. */
+            int service = neomagic_read_service(dev, now, width);
+
+            service = MAX(0, service - wait * 256);
+            if (single && pending)
+                service += dev->turnaround_fp;
+            wait += neomagic_service_cycles(dev, service);
+        } else if (dev->vram_read_stream >= 32 && (svga->fast || neomagic_planar_dword(svga, addr, width, linear)))
+            wait += neomagic_service_cycles(dev, dev->scanout_read_fp);
+    }
+    cycles -= wait;
     dev->vram_write_deadline = 0;
+    dev->read_done           = 0;
+    if (aligned) {
+        const video_timing_t *timing = video_timing_get(&svga->timing);
+
+        dev->read_done  = now + wait + ((width == 4) ? timing->read_l : timing->read_w);
+        dev->read_width = width;
+    }
 }
 
 static int
 neomagic_vram_write_timing(svga_t *svga, uint32_t addr, unsigned int width, int linear, int base_cost)
 {
-    neomagic_t *dev  = svga->priv;
-    int         cost = base_cost;
+    neomagic_t    *dev     = svga->priv;
+    const uint64_t now     = cpu_bus_timestamp();
+    const int      aligned = svga->fast && neomagic_linear_access(dev, addr, width, linear);
+    const int      drain   = aligned ? 0 : neomagic_drain_writes(dev, now);
+    int            cost    = base_cost;
 
+    dev->read_done        = 0;
+    dev->vram_read_stream = 0;
     if (!svga->fast) {
         dev->vram_write_deadline = 0;
+        dev->vram_stream_count   = 0;
         if (neomagic_planar_dword(svga, addr, width, linear)) {
-            /* S3 T4, VBE 0102h: about 5.5 PCI clocks per dword above RAM. */
+            /* 800x600 16-colour planar graphics: about 5.5 PCI clocks per dword above RAM. */
             const video_timing_t *timing = video_timing_get(&svga->timing);
 
-            return neomagic_pci_cycles(22) - 4 * timing->write_b;
+            return drain + neomagic_pci_cycles(22) - 4 * timing->write_b;
         }
-        return 0;
+        return drain;
     }
 
-    const uint64_t now      = cpu_bus_timestamp();
     const uint32_t prev     = dev->vram_write_addr;
     const uint32_t distance = addr > prev ? addr - prev : prev - addr;
-    const int      posted   = dev->vram_write_deadline && (int64_t) (dev->vram_write_deadline - now) > 0;
+    const int      posted   = dev->vram_write_deadline > now + drain;
     const int      new_page = posted && (addr >> 12) != (prev >> 12);
 
-    /* Successive packed stores can keep a stream going. The byte stride
-       sweep also shows this for writes to the same lane of adjacent dwords. */
-    if (posted && width == 1 && distance == 4)
-        cost = neomagic_pci_cycles(6);
-    else if (!posted || distance != width)
-        cost = neomagic_pci_cycles(new_page ? 12 : 11);
+    /*
+     * Both VBIOSes set GR10 bits 5:4 for bursting in 8/15/16-bit modes.
+     * They clear them for 24-bit mode, as does the Windows 98 driver for
+     * linear copies. Banked and split stores pay their cost on issue.
+     */
+    if (aligned) {
+        dev->vram_stream_count = 0;
+        cost                   = neomagic_post_write(dev, now, width, neomagic_scanout_active(dev, svga));
+    } else if (!(dev->gr[0x10] & 0x30)) {
+        int extra_fp = dev->unbursted_write_fp;
 
-    /* T6b's misaligned page-stride burst shows less extra cost per
-       split store than the burst whose stores stay within one page. */
+        dev->vram_stream_count = 0;
+        if (neomagic_scanout_active(dev, svga))
+            extra_fp += dev->scanout_write_fp >> 3;
+        cost = neomagic_service_cycles(dev, extra_fp);
+    } else if (posted && (distance == width || (width == 1 && distance == 4))) {
+        if (width == 1 && distance == 4)
+            cost = neomagic_pci_cycles(6);
+        if (dev->vram_stream_count < 32)
+            dev->vram_stream_count++;
+        else if (dev->scanout_write_fp && neomagic_scanout_active(dev, svga))
+            cost += neomagic_service_cycles(dev, dev->scanout_write_fp);
+    } else {
+        dev->vram_stream_count = 0;
+        cost                   = neomagic_pci_cycles(new_page ? 12 : 11);
+    }
+
+    /* Misaligned page-stride bursts pay less extra cost per split store
+       than bursts whose stores stay within one page. */
     if (width == 4 && (addr & 3))
         cost += neomagic_pci_cycles(new_page && distance != width ? 8 : 16);
 
-    /* The CPU pays the posted store cost up front. Work that can overlap
-       intervening instructions survives for a further six PCI clocks.
-       Both this window and the read turnaround are fits to T6b. */
+    /* After completion, the measured turnaround decays within six PCI clocks. */
+    const uint64_t complete = aligned ? dev->write_done[2] : now + drain + cost;
+
     dev->vram_write_addr      = addr;
-    dev->vram_write_deadline  = now + cost + neomagic_pci_cycles(24);
+    dev->vram_write_deadline  = complete + neomagic_pci_cycles(24);
     dev->vram_read_turnaround = neomagic_pci_cycles(posted ? 17 : 14);
-    return cost - base_cost;
+    return drain + cost - base_cost;
 }
 
 #define NM_VRAM_HANDLERS(size, type, width, suffix, linear, lane)                    \
@@ -361,6 +551,8 @@ neomagic_output_update(neomagic_t *dev)
     const uint8_t out = dev->gr[0x20];
     const int off = !(out & 0x02) && !((out & 0x01) && dev->monitor);
 
+    if (!(out & 0x02))
+        dev->panel_retrace_end = 0;
     if (!(out & 0x02) && dev->dstn && dev->panel_tsc) {
         dstn_reset(dev->dstn);
         dev->panel_tsc = 0;
@@ -387,7 +579,7 @@ neomagic_ddc_update(neomagic_t *dev)
 static void
 neomagic_mapping(neomagic_t *dev)
 {
-    dev->vram_write_deadline = 0;
+    neomagic_end_stream(dev);
     if ((dev->pci_command & PCI_COMMAND_MEM) && (dev->gr[0x11] & 0x80) && dev->fb_bar)
         mem_mapping_set_addr(&dev->linear_mapping, dev->fb_bar, 0x200000);
     else
@@ -657,6 +849,36 @@ neomagic_dstn_set(const monitor_t *monitor, int brightness, int contrast, int sa
 }
 
 #define NM2093_LCD_FRAME_HZ 60.45
+#define NM2093_LCD_VBLANK_LINES 28
+
+/*
+ * The 380D reports about 96-111 us of retrace at both 640 and 800 pixels.
+ * Approximate this as four panel lines (105 us at 628 lines per frame).
+ * Keep the rising edge tied to the frame latch. CR11 ends the source
+ * CRTC pulse independently, including when the source is centered.
+ */
+static void
+neomagic_vsync(svga_t *svga)
+{
+    neomagic_t *dev = svga->priv;
+    int         pw, ph;
+
+    if (dev->gr[0x20] & 0x02) {
+        neomagic_panel_size(dev->panel_id, &pw, &ph);
+        const double line_hz = (ph + NM2093_LCD_VBLANK_LINES) * NM2093_LCD_FRAME_HZ;
+
+        dev->panel_retrace_end = cpu_bus_timestamp() + (uint64_t) (4.0 * cpuclock / line_hz + 0.5);
+    }
+}
+
+static uint8_t
+neomagic_status(const neomagic_t *dev, uint8_t status)
+{
+    if (!(dev->gr[0x20] & 0x02))
+        return status;
+
+    return (status & ~0x08) | ((cpu_bus_timestamp() < dev->panel_retrace_end) ? 0x08 : 0);
+}
 
 /* Supply native panel pixels. Without expansion the LCD has black borders,
    with larger modes clipped at the right and bottom. */
@@ -1645,7 +1867,7 @@ neomagic_mmio_writel(uint32_t addr, uint32_t val, void *priv)
  * inferred from the VBIOS values, which give the standard VGA, 40 and 65 MHz
  * clocks. Not measured on hardware.
  */
-static void
+static double
 neomagic_vclk(const neomagic_t *dev, svga_t *svga)
 {
     const unsigned select = (svga->miscout >> 2) & 3;
@@ -1655,7 +1877,7 @@ neomagic_vclk(const neomagic_t *dev, svga_t *svga)
 
     /* Not programmed yet (before VBIOS POST): keep the VGA clock. */
     if (!num && !den)
-        return;
+        return (cpuclock * (double) (1ULL << 32)) / svga->clock;
 
     freq = 14318181.0 * ((num & 0x7f) + 1) / ((den & 0x1f) + 1);
     if (num & 0x80)
@@ -1680,6 +1902,109 @@ neomagic_vclk(const neomagic_t *dev, svga_t *svga)
             freq = dots * NM2093_LCD_FRAME_HZ;
     }
     svga->clock = (cpuclock * (double) (1ULL << 32)) / freq;
+    return freq;
+}
+
+/* Effective bandwidth and read headroom fitted to the 380D's banked
+   transfer rates. Both are in bytes per second. */
+#define NM2093_DRAM_BYTES_PER_SEC 253e6
+#define NM2093_READ_SLACK_BPS     12.2e6
+
+static void
+neomagic_update_scanout_timing(neomagic_t *dev, svga_t *svga, double dot_freq)
+{
+    dev->read_done           = 0;
+    dev->linear_write_w_fp   = (int) (pci_timing * 4.45 * 256.0 + 0.5);
+    dev->linear_write_l_fp   = (int) (pci_timing * 4.95 * 256.0 + 0.5);
+    dev->unbursted_write_fp  = (int) (pci_timing * 3.6 * 256.0 + 0.5);
+    dev->scanout_enabled     = 0;
+    dev->scanout_total_lines = 0;
+    dev->scanout_start_line  = 0;
+    dev->scanout_end_line    = 0;
+    dev->scanout_write_fp    = 0;
+    dev->scanout_read_fp     = 0;
+
+    if (svga->dpms || (svga->scrblank & 0x20) || !(svga->gdcreg[6] & 1) ||
+        svga->render == svga_render_blank || svga->dispend <= 0 || svga->vtotal <= 0 || svga->hdisp <= 0)
+        return;
+
+    int scan_bytes;
+    switch (dev->gr[0x90] & 7) {
+        case 1:
+            scan_bytes = svga->hdisp;
+            break;
+        case 2:
+        case 3:
+            scan_bytes = svga->hdisp * 2;
+            break;
+        case 4:
+            scan_bytes = svga->hdisp * 3;
+            break;
+        default:
+            scan_bytes = svga->chain4 ? (svga->lowres ? (svga->hdisp >> 1) : svga->hdisp) : (svga->hdisp >> 1);
+            break;
+    }
+    if (scan_bytes <= 0)
+        return;
+
+    double line_hz = 0.0;
+    if (dev->gr[0x20] & 0x02) {
+        int pw = 800;
+        int ph = 600;
+
+        neomagic_panel_size(dev->panel_id, &pw, &ph);
+        const int panel_vtotal = ph + NM2093_LCD_VBLANK_LINES;
+        const int active_lines = (svga->dispend < ph) ? svga->dispend : ph;
+        const int border_top   = (ph > active_lines) ? ((ph - active_lines) / 2) : 0;
+
+        /*
+         * Center smaller modes inside the panel frame, splitting the 28-line
+         * vertical blanking period into 10 front-porch lines before VSYNC and
+         * 18 sync/back-porch lines after VSYNC (matching the 640x480 CRTC
+         * dispend=480, vsyncstart=490 split).
+         */
+        dev->scanout_total_lines = panel_vtotal;
+        dev->scanout_start_line  = 18 + border_top;
+        dev->scanout_end_line    = dev->scanout_start_line + active_lines;
+        line_hz                  = (double) panel_vtotal * NM2093_LCD_FRAME_HZ;
+    } else {
+        const double line_dots = (double) svga->htotal * svga->char_width * ((svga->seqregs[1] & 8) ? 2.0 : 1.0);
+
+        if (line_dots > 0.0 && dot_freq > 0.0)
+            line_hz = dot_freq / line_dots;
+    }
+    if (line_hz <= 0.0)
+        return;
+
+    double b_scan = (double) scan_bytes * line_hz;
+    if (b_scan > 0.75 * NM2093_DRAM_BYTES_PER_SEC)
+        b_scan = 0.75 * NM2093_DRAM_BYTES_PER_SEC;
+
+    const double w_extra  = (pci_timing * 2.8) * (b_scan / (NM2093_DRAM_BYTES_PER_SEC - b_scan));
+    const double b_eff    = (b_scan > NM2093_READ_SLACK_BPS) ? (b_scan - NM2093_READ_SLACK_BPS) : 0.0;
+    const double pressure = 15.0 * b_eff / (NM2093_DRAM_BYTES_PER_SEC - b_eff);
+    const double r_extra  = pci_timing * pressure;
+
+    dev->scanout_enabled  = 1;
+    dev->scanout_write_fp = (int) (w_extra * 256.0 + 0.5);
+    dev->scanout_read_fp  = (int) (r_extra * 256.0 + 0.5);
+
+    /*
+     * Interpolate the 380D active-minus-retrace waits for linear reads.
+     * Use the dense read cost in PCI clocks as the measure of scanout
+     * demand. At low demand the measured wait stays near the dense cost.
+     * At intermediate demand a short idle interval increases contention,
+     * while at higher demand the same interval reduces it. Bound the
+     * corrections outside the measured range. The turnaround after one
+     * outstanding write peaks in the same intermediate region.
+     */
+    const double middle = MIN(1.0, MAX(0.0, (pressure - 1.0) / 1.5));
+    const double high   = MIN(1.0, MAX(0.0, pressure - 2.5));
+    const double scale  = pci_timing * 256.0;
+
+    dev->paced_read_fp = (int) ((pressure + middle - 3.25 * high) * scale + 0.5);
+    dev->idle_read_fp  = (int) ((pressure - middle) * scale + 0.5);
+    dev->turnaround_fp = (int) (3.5 * (middle - high) * scale + 0.5);
 }
 
 static void
@@ -1701,7 +2026,7 @@ neomagic_recalctimings(svga_t *svga)
             svga->vtotal = svga->vsyncstart + 27;
     }
 
-    neomagic_vclk(dev, svga);
+    const double dot_freq = neomagic_vclk(dev, svga);
 
     svga->rowoffset |= (dev->gr[0x0f] & 0x0f) << 8;
     svga->memaddr_latch = (svga->crtc[0x0c] << 8) | svga->crtc[0x0d] | ((dev->gr[0x0e] & 0x0f) << 16);
@@ -1736,6 +2061,7 @@ neomagic_recalctimings(svga_t *svga)
             svga->dots_per_clock >>= 1;
         }
     }
+    neomagic_update_scanout_timing(dev, svga, dot_freq);
 }
 
 static uint8_t
@@ -1825,6 +2151,8 @@ neomagic_in(uint16_t addr, void *priv)
             return (svga->crtc[0x27] & ~0x02) | (dev->monitor ? 0x00 : 0x02);
         return svga->crtc[svga->crtcreg];
     }
+    if (addr == 0x3da)
+        return neomagic_status(dev, svga_in(addr, svga));
     return svga_in(addr, svga);
 }
 
@@ -1851,6 +2179,8 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
         neomagic_log("NM2093 %04x:%08x GR%02x <- %02x (lock %02x)\n",
                      CS, cpu_state.pc, index, val, dev->gr[9]);
         if (index == 9 || dev->gr[9] == 0x26) {
+            if (index == 0x10 && ((dev->gr[index] ^ val) & 0x30))
+                neomagic_end_stream(dev);
             dev->gr[index] = val;
             if (index == 0x82) {
                 dev->cursor_regs[0] = val;
@@ -1878,11 +2208,13 @@ neomagic_out(uint16_t addr, uint8_t val, void *priv)
              * bit 4, suspend bit 5, off both, which matches the usual DPMS
              * horizontal and vertical sync disables (inferred).
              */
-            if (index == 0x1a || index == 0x20)
+            if (index == 0x1a || index == 0x20) {
                 neomagic_output_update(dev);
+                svga_recalctimings(svga);
+            }
             if (index == 0x15) {
+                neomagic_end_stream(dev);
                 svga->read_bank = svga->write_bank = (uint32_t) val << 14;
-                dev->vram_write_deadline = 0;
             }
             if (index >= 0xb0 && index <= 0xc7) {
                 if (index == 0xb0 && (val & NM_OVERLAY_ENABLE) && !neomagic_overlay_supported(dev->gr))
@@ -2073,7 +2405,8 @@ neomagic_reset(void *priv)
            sizeof(*dev) - offsetof(neomagic_t, vram_write_deadline));
     if (dev->dstn)
         dstn_reset(dev->dstn);
-    dev->panel_tsc = 0;
+    dev->panel_tsc         = 0;
+    dev->panel_retrace_end = 0;
     memset(dev->gr, 0, sizeof(dev->gr));
     /* The ThinkPad 380D reads 02h from CR1B after a cold boot. */
     if (dev->onboard)
@@ -2127,6 +2460,7 @@ neomagic_init(const device_t *info)
               neomagic_inb_timed, neomagic_outb_timed, neomagic_cursor_draw, neomagic_overlay_draw);
     dev->svga.vram_max           = NM2093_VRAM_SIZE;
     dev->svga.decode_mask        = 0x1fffff;
+    dev->svga.vsync_callback     = neomagic_vsync;
     dev->svga.panel_blit         = neomagic_panel_blit;
     dev->svga.adv_flags |= FLAG_CHAIN2_LATCH | FLAG_NM_WIDE_READ;
     dev->svga.packed_chain4      = 1;
@@ -2184,8 +2518,11 @@ static void
 neomagic_speed_changed(void *priv)
 {
     neomagic_t *dev = priv;
-    dev->vram_write_deadline = 0;
-    dev->panel_tsc = 0;
+
+    neomagic_end_stream(dev);
+    dev->vram_cycle_rem    = 0;
+    dev->panel_tsc         = 0;
+    dev->panel_retrace_end = 0;
     svga_recalctimings(&dev->svga);
 }
 
