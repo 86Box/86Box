@@ -358,6 +358,12 @@ Build `kbc_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir bui
 
 The tests build `src/device/kbc_ec1834.c` with the real 8255 of `src/ppi.c` and mocked timers, interrupts and I/O bus. They cover the DIP switch S1 readout, ports B and C, the `/IOCHCK` latch with the NMI address register and the NMI mask, and the keyboard: reset handshake, acknowledgement through PB7, KBCLK hold and the 16-byte FIFO.
 
+# EC 1834 serial adapter (ASK)
+
+Build `serial_board_ask_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^serial_board_ask$'`.
+
+The tests drive the adapter through its ports, with the real Z80 SIO and 8255 and mocked timers and interrupts: the way DCP's ASKORG detects it, the loopback of the test mode, formats, transfers and modem lines of an attached host port, the FIFO overrun, interrupt vectors, priorities and the return from interrupt, the counters, and the ports of the primary and the secondary adapter.
+
 # MicroTouch
 
 The MicroTouch tests exercise `src/device/mouse_microtouch_touchscreen.c` in isolation against the MicroTouch Touch Controllers Reference Guide: serial port, timers and host mouse are mocked, commands go in byte by byte and each byte slot of the controller's transmit timer is stepped by hand. They cover the data formats (Tablet, Decimal, Hexadecimal, Binary, Zone, Raw), the operating modes (Stream, Point, Down/Up, Polled, Inactive, Status), calibration acknowledgements, NOVRAM settings across a power cycle, Restore Defaults and the status commands.
