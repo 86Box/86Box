@@ -16,6 +16,8 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QPushButton>
+#include <QTimer>
 #include <QGroupBox>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -157,22 +159,27 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
 
     tree->navigate = [this](int board, int row) { show(board, row); };
     tree->activate = [this](int board, int row) {
-        show(board, row);
-        if (row >= 0) {
-            this->page->editRow(row);
-            return;
-        }
-        if (row > OtherRow)
-            return; // A bus or a heading.
-        const auto other = others.value(OtherRow - row);
-        if (!other.target || !Settings::settings)
-            return;
-        Settings::settings->showManagerProperty(other.target, other.index);
-        /* The drive pages list the drives under their controllers. */
-        if (other.view) {
-            if (auto *view = this->page->window()->findChild<DriveTreeView *>(other.view))
-                view->setCurrentDrive(view->driveInSlot(other.drive));
-        }
+        const bool machine = board == 0 && row == -1;
+        const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other { };
+        if (row < 0 && !machine && !other.target)
+            return false; // A bus or a heading.
+        QTimer::singleShot(0, this, [this, board, row, machine, other] {
+            show(board, row);
+            if (row >= 0)
+                this->page->editRow(row);
+            else if (machine) {
+                if (auto *button = this->page->findChild<QPushButton *>("expansionMachine"))
+                    button->click();
+            } else if (Settings::settings) {
+                Settings::settings->showManagerProperty(other.target, other.index);
+                /* The drive pages list the drives under their controllers. */
+                if (other.view) {
+                    if (auto *view = this->page->window()->findChild<DriveTreeView *>(other.view))
+                        view->setCurrentDrive(view->driveInSlot(other.drive));
+                }
+            }
+        });
+        return true;
     };
     tree->contextMenu = [this](int board, int row, const QPoint &pos) {
         show(board, row);

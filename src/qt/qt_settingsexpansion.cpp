@@ -2103,6 +2103,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     auto *sysLayout = new QVBoxLayout(systemActions);
     sysLayout->setContentsMargins(0, 4, 0, 0);
     auto *sysMachine = new QPushButton(settingsIcon("machine"), tr("Machine…"));
+    sysMachine->setObjectName("expansionMachine");
     connect(sysMachine, &QPushButton::clicked, this, [this] { settings->openPageDialog(Settings::PAGE_MACHINE); });
     auto *sysDrives = new QPushButton(settingsIcon("hard_disk"), tr("Drives"));
     auto *drivesMenu = new QMenu(sysDrives);

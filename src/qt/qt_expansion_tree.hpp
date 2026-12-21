@@ -60,11 +60,12 @@ public:
     /* Select the node for this board and row without calling navigate. */
     void select(int board, int row);
 
-    /* A node was selected, or double-clicked: called for every node, the
-       receiver ignores the rows it has nothing for. The context menu is
-       only asked for the rows from 0 up. */
+    /* A node was selected, or double-clicked: called for every node.
+       activate returns whether it opens something for the node, and does
+       that later, as it may rebuild the tree; otherwise the node opens or
+       closes. The context menu is only asked for the rows from 0 up. */
     std::function<void(int board, int row)>                          navigate;
-    std::function<void(int board, int row)>                          activate;
+    std::function<bool(int board, int row)>                          activate;
     std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
 
 private:

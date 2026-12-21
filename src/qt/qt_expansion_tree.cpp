@@ -64,6 +64,7 @@ DeviceTree::DeviceTree(QWidget *parent)
     tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree->setUniformRowHeights(true);
     tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree->setExpandsOnDoubleClick(false); // See activate.
     layout->addWidget(tree, 1);
 
     connect(views, &QButtonGroup::idClicked, this, [this](int id) {
@@ -80,10 +81,12 @@ DeviceTree::DeviceTree(QWidget *parent)
         QTimer::singleShot(0, this, [this, board, row] { navigate(board, row); });
     });
     connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
-        if (!item || !activate)
+        if (!item)
             return;
         const int board = item->data(0, BoardRole).toInt(), row = item->data(0, RowRole).toInt();
-        QTimer::singleShot(0, this, [this, board, row] { activate(board, row); });
+        /* A node that opens nothing opens or closes instead. */
+        if (!activate || !activate(board, row))
+            item->setExpanded(!item->isExpanded());
     });
     connect(tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         auto *item = tree->itemAt(pos);

@@ -20,7 +20,8 @@
  *          - the row numbers: 0 processor, 1 memory, 2 and up the slots of
  *            the shown board, then its components;
  *          - the object names expansionCanvas, a scroll area inside a
- *            group box with a vertical layout, and expansionBoards;
+ *            group box with a vertical layout, expansionBoards, and
+ *            expansionMachine, the button that opens the Machine page;
  *          - three calls from SettingsExpansion: the constructor creates
  *            the binding, refresh() calls refresh(), selectRow() calls
  *            selected();
