@@ -2426,6 +2426,44 @@ codegen_MOV_DOUBLE_INT(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+/*dest_reg = src_reg converted in the guest's RC. uop->imm_data is the RC the
+  instruction was compiled with: under nearest or chop, and while it holds,
+  CVT(T)SD2SI needs no LDMXCSR. Otherwise new_fp_control is loaded around it*/
+static void
+codegen_fp_to_int(codeblock_t *block, uop_t *uop, int dest_reg, int src_reg, int is_64)
+{
+    uint32_t *slow = NULL;
+    uint32_t *done = NULL;
+
+    if ((uop->imm_data == X87_ROUNDING_NEAREST) || (uop->imm_data == X87_ROUNDING_CHOP)) {
+        host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+        host_x86_AND32_REG_IMM(block, REG_ESI, 0x6000);
+        if (uop->imm_data == X87_ROUNDING_CHOP) {
+            host_x86_CMP32_REG_IMM(block, REG_ESI, 0x6000);
+            slow = host_x86_JNZ_long(block);
+            if (is_64)
+                host_x86_CVTTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+            else
+                host_x86_CVTTSD2SI_REG_XREG(block, dest_reg, src_reg);
+        } else {
+            slow = host_x86_JNZ_long(block);
+            if (is_64)
+                host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+            else
+                host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+        }
+        done  = host_x86_JMP_long(block);
+        *slow = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) slow) - 4;
+    }
+    host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+    if (is_64)
+        host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+    if (done)
+        *done = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) done) - 4;
+}
 static int
 codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
 {
@@ -2435,12 +2473,9 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_L(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        codegen_fp_to_int(block, uop, dest_reg, src_reg, 0);
     } else if (REG_IS_W(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, REG_ECX, src_reg);
+        codegen_fp_to_int(block, uop, REG_ECX, src_reg, 0);
         /* A word overflow stores the integer indefinite, not the low
            word of the dword conversion. This also catches NaN/infinity. */
         host_x86_MOVSX_REG_32_16(block, REG_ESI, REG_ECX);
@@ -2449,7 +2484,6 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
         host_x86_MOV32_REG_IMM(block, REG_ECX, 0x8000);
         *in_range = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) in_range) - 4;
         host_x86_MOV16_REG_REG(block, dest_reg, REG_ECX);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -2476,9 +2510,7 @@ codegen_MOV_INT_DOUBLE_64(codeblock_t *block, uop_t *uop)
         host_x86_TEST8_REG(block, tag_reg, tag_reg);
         branch_offset = host_x86_JS_long(block);
 
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG64_XREG(block, REG_RCX, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        codegen_fp_to_int(block, uop, REG_RCX, src_reg, 1);
         host_x86_MOVQ_XREG_REG(block, dest_reg, REG_RCX);
 
         *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
