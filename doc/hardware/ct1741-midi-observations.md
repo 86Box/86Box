@@ -62,6 +62,23 @@ attribution. Neither observation has been compared against the same stimulus
 on a physical card. In particular, these command-38h results should not be
 generalized to all MPU-401/game-port Hanging Note behavior or CT1747 variants.
 
+## Physical CT3990 register baseline
+
+A separate idle-card measurement on a physical CT3990 / DSP 4.13 returned
+`FBh` for XDATA `05h` and `F8h` for XDATA `09h` on four consecutive pairs of
+reads through the original firmware. No X-bus register writes or explicit
+DSP reset were issued. The ALSA module parameters, PnP resources and saved
+mixer state were verified restored afterward.
+
+The model currently returns zero for register `05h`; its full status/mode
+readback semantics are not implemented. The native idle value alone does
+not establish those semantics across modes, ASICs or firmware versions.
+Consequently, the traced 4.12 transmission of `00h` is not proof of a
+byte-identical physical-card failure: the firmware's R0 preservation error
+is traced, but the resulting byte depends on external register readback.
+Register `09h` now returns the stored sample-clock divisor, consistent with
+the measured idle value and the original-ROM integration tests.
+
 ## Regression coverage
 
 `tools/test_mcs51.c` checks INT1 entry/RETI with a small synthetic ISR. Saving

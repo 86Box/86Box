@@ -219,6 +219,12 @@ no firmware or host DSP-command substitution is involved. Each original SB16
 ROM now tests both its F8h cold-start value and a programmed 7Ch value through
 its own 0Eh/0Fh command handlers.
 
+Four consecutive read pairs on the physical CT3990 / DSP 4.13 returned
+05h=FBh and 09h=F8h. The native probe performed no X-bus register writes or
+explicit DSP reset; driver parameters, PnP resources and mixer state were
+verified restored. Register 05h readback remains incomplete in the model;
+the idle measurement does not establish its full status/mode semantics.
+
 With this repair, the offscreen Windows 98/AWE64 Gold guest passed all six
 playback formats and three capture formats above, including queued-buffer
 completion, pause/restart and reset/reopen. The probe reported 456 successful
@@ -231,6 +237,12 @@ from 498.1 to 499.7 Hz. Constant held DAC values at reset/reopen boundaries
 were excluded from pitch measurement. These results apply to this driver and
 configuration, not every Windows driver or Creative card. The source VM's
 configuration and hard disk were verified unchanged.
+
+After merging upstream `a3061d1daf6`, the rebuilt executable repeated the
+Windows probe with the same 456 passes, zero failures/skips and exact 576-byte
+MIDI capture. The project-wide CTest run completed 973 entries: 957 passed,
+14 QEMU-dependent image checks skipped, two benchmarks disabled, no failures.
+These project tests are separate from the original-ROM and guest-audio runs.
 
 ## Remaining scope
 
