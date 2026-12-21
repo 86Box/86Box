@@ -84,8 +84,8 @@ typedef struct chips_69000_bitblt_t
 #pragma pack(pop)
 
 typedef struct chips_69000_t {
+    svga_t        svga; /* Must be first: the linear mapping handlers cast priv to svga_t. */
     struct chips_69000_t *reset_state;
-    svga_t        svga;
     uint8_t       pci_conf_status;
     uint8_t       slot, irq_state;
     uint8_t       pci_line_interrupt;
