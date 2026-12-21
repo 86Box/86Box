@@ -140,17 +140,18 @@ const DrivePage drivePages[] = {
    of cards add a card to the first empty slot instead. */
 struct CategoryPage {
     const char *category;
-    const char *target; // Of Settings::showManagerProperty().
+    const char *target;        // Of Settings::showManagerProperty(),
+    const char *tab = nullptr; // and the tab to open.
 };
 const CategoryPage categoryPages[] = {
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"),        "Disks"    },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"),     "Floppy"   },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"),     "CD"       },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"),   "RDisk"    },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"),         "MO"       },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),       "Tape"     },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Input devices"),     "Keyboard" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Ports (COM & LPT)"), "Serial"   },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"), "Disks" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"), "Floppy" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"), "CD" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"), "RDisk" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"), "MO" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"), "Tape" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB"), "Serial", "tabUsb" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Ports (COM & LPT)"), "Serial" },
 };
 
 QString
@@ -201,25 +202,8 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
             else if (machine) {
                 if (auto *button = this->page->findChild<QPushButton *>("expansionMachine"))
                     button->click();
-            } else if (Settings::settings) {
-                Settings::settings->showManagerProperty(other.target, other.index);
-                /* A page with tabs opens on the one asked for. */
-                if (other.tab) {
-                    if (auto *tab = this->page->window()->findChild<QWidget *>(other.tab)) {
-                        for (auto *up = tab->parentWidget(); up; up = up->parentWidget()) {
-                            if (auto *tabs = qobject_cast<QTabWidget *>(up)) {
-                                tabs->setCurrentWidget(tab);
-                                break;
-                            }
-                        }
-                    }
-                }
-                /* The drive pages list the drives under their controllers. */
-                if (other.view) {
-                    if (auto *view = this->page->window()->findChild<DriveTreeView *>(other.view))
-                        view->setCurrentDrive(view->driveInSlot(other.drive));
-                }
-            }
+            } else
+                open(other);
         });
         return true;
     };
@@ -227,6 +211,31 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
         show(board, row);
         this->page->showSlotContextMenu(row, pos);
     };
+}
+
+/* Opens the page of an entry that another page edits. */
+void
+ExpansionTreeBinding::open(const Other &other)
+{
+    if (!other.target || !Settings::settings)
+        return;
+    Settings::settings->showManagerProperty(other.target, other.index);
+    /* A page with tabs opens on the one asked for. */
+    if (other.tab) {
+        if (auto *tab = page->window()->findChild<QWidget *>(other.tab)) {
+            for (auto *up = tab->parentWidget(); up; up = up->parentWidget()) {
+                if (auto *tabs = qobject_cast<QTabWidget *>(up)) {
+                    tabs->setCurrentWidget(tab);
+                    break;
+                }
+            }
+        }
+    }
+    /* The drive pages list the drives under their controllers. */
+    if (other.view) {
+        if (auto *view = page->window()->findChild<DriveTreeView *>(other.view))
+            view->setCurrentDrive(view->driveInSlot(other.drive));
+    }
 }
 
 /* Add works on a bus with a free slot, an empty slot, and, later, a
@@ -239,19 +248,19 @@ ExpansionTreeBinding::updateAdd()
     int        board = 0, row = -1;
     const bool any  = tree->current(board, row);
     const auto node = qMakePair(board, row);
-    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || toDo.contains(node) || categoryTarget() || cardCategory()));
+    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || toDo.contains(node) || addOpens.contains(node) || categoryPage() >= 0 || cardCategory()));
 }
 
 /* The page that adds to the selected category heading, if it has one. */
-const char *
-ExpansionTreeBinding::categoryTarget() const
+int
+ExpansionTreeBinding::categoryPage() const
 {
     const auto category = tree->currentCategory();
-    for (const auto &c : categoryPages) {
-        if (!category.isEmpty() && category == tr(c.category))
-            return c.target;
+    for (int i = 0; i < int(std::size(categoryPages)); i++) {
+        if (!category.isEmpty() && category == tr(categoryPages[i].category))
+            return i;
     }
-    return nullptr;
+    return -1;
 }
 
 /* Whether the selected heading is a category of cards, with a slot free. */
@@ -282,8 +291,12 @@ ExpansionTreeBinding::addDevice()
         page->editRow(slot);
         return;
     }
-    if (const char *target = categoryTarget(); target && Settings::settings) {
-        Settings::settings->showManagerProperty(target, 0);
+    if (const int c = categoryPage(); c >= 0) {
+        open({ categoryPages[c].target, 0, categoryPages[c].tab });
+        return;
+    }
+    if (const auto opens = addOpens.constFind(node); opens != addOpens.cend()) {
+        open(*opens);
         return;
     }
     if (cardCategory()) {
@@ -745,6 +758,9 @@ ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
         return;
 
     const int hub = usbEntry(controller, "usb_hub_4port", tr("Root hub"), { }, "Serial");
+    /* Add on either opens the USB tab, where USB devices are added. */
+    for (const int node : { controller, hub })
+        addOpens.insert({ entries[node].board, entries[node].row }, { "Serial", 0, "tabUsb" });
     if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbHub"); combo && combo->currentData().toInt() > 0)
         usbEntry(hub, "usb_hub_4port", tr("Hub"), combo->currentText(), "Serial");
     if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbMsd"); combo && combo->currentData().toInt() > 0) {
@@ -879,6 +895,7 @@ ExpansionTreeBinding::refresh()
     others.clear();
     freeSlots.clear();
     toDo.clear();
+    addOpens.clear();
     emptySlots.clear();
     cardNodes.clear();
     lptNodes.clear();

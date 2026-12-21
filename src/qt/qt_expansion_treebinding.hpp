@@ -80,19 +80,19 @@ public:
     void selected(int row);
 
 private:
-    void        show(int board, int row);
-    void        updateAdd();
-    void        addDevice();
-    const char *categoryTarget() const;
-    bool        cardCategory() const;
-    void        addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
-    void        addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
-    void        addPorts(QVector<Expansion::TreeEntry> &entries);
-    void        addUsb(QVector<Expansion::TreeEntry> &entries);
-    void        addPcmcia(QVector<Expansion::TreeEntry> &entries);
-    void        addDrives(QVector<Expansion::TreeEntry> &entries);
-    int         addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
-                         int index);
+    void show(int board, int row);
+    void updateAdd();
+    void addDevice();
+    int  categoryPage() const; // Index in categoryPages, or -1.
+    bool cardCategory() const;
+    void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
+    void addPorts(QVector<Expansion::TreeEntry> &entries);
+    void addUsb(QVector<Expansion::TreeEntry> &entries);
+    void addPcmcia(QVector<Expansion::TreeEntry> &entries);
+    void addDrives(QVector<Expansion::TreeEntry> &entries);
+    int  addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
+                  int index);
 
     /* An entry edited on another page: the target and row of
        Settings::showManagerProperty(), and the drive it is, if any. */
@@ -104,6 +104,7 @@ private:
         int         drive = -1;      // and its slot there.
     };
     QVector<Other> others;
+    void           open(const Other &other);
     /* Where the onboard devices go: the motherboard's first bus, and its
        ISA bus for the ports. Entry indices, 0 for the machine. */
     int systemNode = 0;
@@ -117,6 +118,7 @@ private:
        on a storage controller or the memory, a note saying so. */
     QHash<QPair<int, int>, QVector<int>> freeSlots;
     QHash<QPair<int, int>, QString>      toDo;
+    QHash<QPair<int, int>, Other>        addOpens;   // Pages Add opens.
     QVector<QPair<int, int>>             emptySlots; // In the order shown.
     QPushButton                         *add = nullptr;
 
