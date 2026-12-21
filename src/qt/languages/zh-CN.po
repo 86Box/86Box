@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-21 09:37+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1239,7 +1239,7 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "将 IPv4 和 ARP 作为 802.3 LLC/SNAP 接收"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "子网:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
@@ -5115,10 +5115,10 @@ msgid "Telephone Tone Region"
 msgstr "电话提示音区域"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "自动 (系统语言)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "自动 (模拟器语言)"
 
 msgid "North America"
 msgstr "北美"
@@ -5130,28 +5130,28 @@ msgid "Continental Europe"
 msgstr "欧洲"
 
 msgid "Italy"
-msgstr ""
+msgstr "意大利"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "希腊 / 前南斯拉夫"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "捷克共和国 / 斯洛伐克共和国"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "北欧 / 拉美"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "法国 / 非洲法语国家"
 
 msgid "Russia / CIS"
-msgstr "俄罗斯 / 前苏联"
+msgstr "俄罗斯 / 独联体"
 
 msgid "China"
 msgstr "中国大陆"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "中国香港"
 
 msgid "Korea"
 msgstr "韩国"
@@ -5163,7 +5163,7 @@ msgid "New Zealand / Pacific"
 msgstr "新西兰 / 太平洋地区"
 
 msgid "Southern Africa / India"
-msgstr "南非 / 印度"
+msgstr "南部非洲 / 印度"
 
 msgid "Japan"
 msgstr "日本"
