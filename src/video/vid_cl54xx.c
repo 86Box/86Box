@@ -5122,7 +5122,7 @@ gd543x_mmio_readl(uint32_t addr, void *priv)
               (gd543x_mmio_read(addr + 3, gd54xx) << 24);
     else if (gd54xx->mmio_vram_overlap)
         ret = gd54xx_read(addr, svga) | (gd54xx_read(addr + 1, svga) << 8) |
-              (gd54xx_read(addr + 2, gd54xx) << 16) | (gd54xx_read(addr + 3, gd54xx) << 24);
+              (gd54xx_read(addr + 2, svga) << 16) | (gd54xx_read(addr + 3, svga) << 24);
     else if (gd54xx->countminusone && gd54xx->blt.ms_is_dest &&
              !(gd54xx->blt.status & CIRRUS_BLT_PAUSED)) {
         ret = gd543x_mmio_read(addr, priv);
