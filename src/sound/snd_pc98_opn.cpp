@@ -33,7 +33,10 @@ extern "C" {
 #include <86box/plat_unused.h>
 }
 
-#define RSM_FRAC 10
+/* Fraction bits of the chip-to-host rate ratio. At 10, truncating e.g.
+ * 48000 / 998400 played the OPNA 0.47% (8 cents) sharp; at 24 the error is
+ * under 1 ppm, and the counters stay well inside their types. */
+#define RSM_FRAC 24
 
 namespace {
 
