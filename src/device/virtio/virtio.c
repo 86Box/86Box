@@ -142,6 +142,12 @@ virtio_writew(uint32_t addr, uint16_t val)
     virtio_phys_write(addr, &val, 2);
 }
 
+static void
+virtio_writel(uint32_t addr, uint32_t val)
+{
+    virtio_phys_write(addr, &val, 4);
+}
+
 /* The interrupt: edge-triggered on the PCI INTx the card is wired to. */
 static void
 virtio_update_irq(virtio_t *vdev)
@@ -249,8 +255,12 @@ virtio_queue_used(virtio_t *vdev, virtio_queue_t *vq, uint16_t head, uint32_t le
 {
     uint32_t slot = vq->used_addr + 4 + (uint32_t) (vq->last_used & (vq->num - 1)) * 8;
 
-    virtio_writew(slot, head);
-    virtio_writew(slot + 4, len);
+    /* The used ring element is a 32-bit id and a 32-bit length; writing only
+       the low halves would report a truncated length for any transfer of
+       64K or more and would leave the upper halves to whatever the driver
+       happened to leave in the ring. */
+    virtio_writel(slot, head);
+    virtio_writel(slot + 4, len);
 
     vq->last_used++;
     virtio_writew(vq->used_addr + 2, vq->last_used);
@@ -339,7 +349,11 @@ virtio_chain_read(virtio_chain_t *chain, void *buf, uint32_t len)
 
         if (chain->offset >= desc.len) {
             if (!(desc.flags & VRING_DESC_F_NEXT)) {
-                chain->valid = 0;
+                /* The chain ends here.  That is only a broken chain if more
+                   was asked for than it holds; a request that ends exactly
+                   on the last descriptor is perfectly normal. */
+                if (done < len)
+                    chain->valid = 0;
                 break;
             }
 
@@ -349,6 +363,31 @@ virtio_chain_read(virtio_chain_t *chain, void *buf, uint32_t len)
     }
 
     return done;
+}
+
+/* Move the cursor to the next descriptor, dropping whatever is left in the
+   one it is on.  A driver may leave padding after a request header (QEMU
+   carries a workaround for the same thing); the payload of such a request
+   starts at the next descriptor, not right after the header. */
+void
+virtio_chain_skip(virtio_chain_t *chain)
+{
+    virtio_t       *vdev = chain->vdev;
+    virtio_queue_t *vq   = &vdev->vq[chain->queue];
+    virtio_desc_t   desc;
+
+    if (!chain->valid)
+        return;
+
+    virtio_desc_get(vdev, vq, chain->cur, &desc);
+
+    if (!(desc.flags & VRING_DESC_F_NEXT)) {
+        chain->offset = desc.len;
+        return;
+    }
+
+    chain->cur    = desc.next;
+    chain->offset = 0;
 }
 
 /* How much room the rest of the chain gives the device to write into. */
@@ -435,7 +474,10 @@ virtio_chain_write(virtio_chain_t *chain, const void *buf, uint32_t len)
 
         if (chain->offset >= desc.len) {
             if (!(desc.flags & VRING_DESC_F_NEXT)) {
-                chain->valid = 0;
+                /* As in virtio_chain_read: running out of chain is only an
+                   error when the caller wanted more than it holds. */
+                if (done < len)
+                    chain->valid = 0;
                 break;
             }
 
@@ -578,12 +620,19 @@ virtio_legacy_write(virtio_t *vdev, uint32_t off, int len, uint32_t val)
             break;
 
         case 0x10: /* queue notify */
-        case 0x11:
             vdev->legacy = 1;
 
-            /* The value written is the queue that was kicked. */
+            /* The value written is the queue that was kicked, in the low
+               byte.  A 16-bit write arrives here as two byte writes (0x10
+               and 0x11), and the high byte is *not* a queue number of its
+               own: acting on it would kick queue 0 - the control queue of a
+               virtio-scsi device - on every notification.  QEMU ignores
+               writes to 0x11 the same way. */
             if (val < (uint32_t) vdev->num_queues)
                 vdev->queue_notify(vdev->priv, (int) (val & 0xff));
+            break;
+
+        case 0x11: /* high byte of the notify register: nothing to do */
             break;
 
         case 0x12: /* device status */

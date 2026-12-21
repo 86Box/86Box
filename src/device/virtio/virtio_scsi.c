@@ -128,6 +128,12 @@ virtio_scsi_log(const char *fmt, ...)
    CDB.  It is not a whole number of words, so it is read as bytes. */
 #define VIRTIO_SCSI_REQ_HDR 19
 
+/* The task management request: type, subtype, LUN and tag.  Only the first
+   three fields are looked at here, but the whole request is read so that the
+   response lands in the buffer that follows it. */
+#define VIRTIO_SCSI_TMF_REQ_SIZE 24
+#define VIRTIO_SCSI_TMF_REQ_HDR  16
+
 typedef struct virtio_scsi_t {
     virtio_t vdev;
 
@@ -227,8 +233,15 @@ virtio_scsi_cmd(virtio_scsi_t *scsi, virtio_chain_t *chain, uint8_t *req,
     lun    = ((unsigned int) (req[2] & 0x3f) << 8) | req[3];
 
     memset(cdb, 0x00, sizeof(cdb));
-    if (req_len > VIRTIO_SCSI_REQ_HDR)
-        memcpy(cdb, &req[VIRTIO_SCSI_REQ_HDR], req_len - VIRTIO_SCSI_REQ_HDR);
+    if (req_len > VIRTIO_SCSI_REQ_HDR) {
+        uint32_t cdb_len = req_len - VIRTIO_SCSI_REQ_HDR;
+
+        /* A driver may leave padding after the CDB; never copy more than the
+           CDB itself into the local buffer. */
+        if (cdb_len > VIRTIO_SCSI_CDB_SIZE)
+            cdb_len = VIRTIO_SCSI_CDB_SIZE;
+        memcpy(cdb, &req[VIRTIO_SCSI_REQ_HDR], cdb_len);
+    }
 
     if (target >= scsi->targets) {
         virtio_scsi_log("virtio-scsi: target %u out of range\n", target);
@@ -314,14 +327,24 @@ virtio_scsi_cmd(virtio_scsi_t *scsi, virtio_chain_t *chain, uint8_t *req,
 static void
 virtio_scsi_ctrl(virtio_scsi_t *scsi, virtio_chain_t *chain)
 {
-    uint8_t      req[16];
+    uint8_t      req[VIRTIO_SCSI_TMF_REQ_SIZE];
     uint8_t      resp = VIRTIO_SCSI_S_FUNCTION_REJECTED;
     uint32_t     type;
     uint32_t     subtype;
+    uint16_t     req_desc;
     unsigned int target;
     unsigned int lun;
+    uint32_t     got;
 
-    if (virtio_chain_read(chain, req, sizeof(req)) == sizeof(req)) {
+    req_desc = chain->cur;
+    got      = virtio_chain_read(chain, req, sizeof(req));
+
+    if (got >= VIRTIO_SCSI_TMF_REQ_HDR) {
+        /* Anything left in the request buffer is padding: the response goes
+           into the buffer after it. */
+        if (chain->cur == req_desc)
+            virtio_chain_skip(chain);
+
         type    = virtio_scsi_le32(&req[0]);
         subtype = virtio_scsi_le32(&req[4]);
         target  = req[8 + 1];
@@ -364,14 +387,42 @@ virtio_scsi_request(virtio_scsi_t *scsi, virtio_chain_t *chain)
     uint8_t  resp[12 + VIRTIO_SCSI_SENSE_SIZE];
     uint32_t req_len;
     uint32_t avail;
+    uint32_t written;
+    uint16_t req_desc;
+    uint16_t resp_desc;
+    uint32_t resp_off;
     uint8_t  status;
 
     memset(resp, 0x00, sizeof(resp));
 
-    avail   = virtio_chain_read_avail(chain);
-    req_len = (avail > sizeof(req)) ? (uint32_t) sizeof(req) : avail;
+    req_desc = chain->cur;
+    avail    = virtio_chain_read_avail(chain);
+    req_len  = (avail > sizeof(req)) ? (uint32_t) sizeof(req) : avail;
 
     if (virtio_chain_read(chain, req, req_len) != req_len) {
+        virtio_chain_end(chain);
+        return;
+    }
+
+    /* A driver may leave padding after the request header, in which case the
+       payload starts at the next descriptor rather than right after the
+       header (QEMU carries a workaround for the same thing). */
+    if (chain->cur == req_desc)
+        virtio_chain_skip(chain);
+
+    /* The response is the *first* device-writable buffer and the data-in
+       follows it: the layout of a virtio-scsi request is request, data-out,
+       response, data-in (spec 5.6.6.1), which is also what the Linux driver
+       builds and what QEMU expects.  The response area is therefore reserved
+       here and written for real once the command has run, so that the data
+       the command produces lands after it. */
+    resp_desc = chain->cur;
+    resp_off  = chain->offset;
+    written   = chain->written;
+    virtio_chain_write(chain, resp, sizeof(resp));
+
+    if (!chain->valid) {
+        virtio_scsi_log("virtio-scsi: response buffer too small\n");
         virtio_chain_end(chain);
         return;
     }
@@ -382,8 +433,16 @@ virtio_scsi_request(virtio_scsi_t *scsi, virtio_chain_t *chain)
     else
         resp[11] = status;
 
-    /* The response is the last buffer of the chain. */
-    virtio_chain_write(chain, resp, sizeof(resp));
+    /* Put the real response where the placeholder went, and report the total
+       the device wrote (response plus data) in the used ring. */
+    {
+        uint32_t data_len = chain->written - written - (uint32_t) sizeof(resp);
+
+        chain->cur     = resp_desc;
+        chain->offset  = resp_off;
+        chain->written = written + data_len;
+        virtio_chain_write(chain, resp, sizeof(resp));
+    }
 
     virtio_chain_end(chain);
 }

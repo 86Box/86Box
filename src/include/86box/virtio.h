@@ -212,6 +212,7 @@ extern uint16_t virtio_queue_size(virtio_t *vdev, int queue);
 extern int      virtio_chain_begin(virtio_t *vdev, int queue, virtio_chain_t *chain);
 extern uint32_t virtio_chain_read(virtio_chain_t *chain, void *buf, uint32_t len);
 extern uint32_t virtio_chain_write(virtio_chain_t *chain, const void *buf, uint32_t len);
+extern void     virtio_chain_skip(virtio_chain_t *chain);
 extern uint32_t virtio_chain_read_avail(virtio_chain_t *chain);
 extern uint32_t virtio_chain_write_avail(virtio_chain_t *chain);
 extern void     virtio_chain_end(virtio_chain_t *chain);

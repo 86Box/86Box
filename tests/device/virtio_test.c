@@ -924,9 +924,12 @@ test_scsi(void)
     guest_ram[req + 19]     = 0x12; /* INQUIRY */
     guest_ram[req + 19 + 4] = 36;
 
+    /* The response is the first device-writable buffer and the data-in comes
+       after it, as spec 5.6.6.1 lays a request out (request, dataout,
+       response, datain) and as the Linux driver builds it. */
     desc_set(base, 0, req, 51, VRING_DESC_F_NEXT, 1);
-    desc_set(base, 1, data, 36, VRING_DESC_F_WRITE | VRING_DESC_F_NEXT, 2);
-    desc_set(base, 2, resp, 108, VRING_DESC_F_WRITE, 0);
+    desc_set(base, 1, resp, 108, VRING_DESC_F_WRITE | VRING_DESC_F_NEXT, 2);
+    desc_set(base, 2, data, 36, VRING_DESC_F_WRITE, 0);
     avail_push(base, VIRTIO_SCSI_QNUM, 0);
     legacy_kick(io, VIRTIO_SCSI_VQ_REQUEST);
 
@@ -964,8 +967,26 @@ test_scsi(void)
         disk_image[i] = (uint8_t) (i & 0xff);
 
     desc_set(base, 0, req, 51, VRING_DESC_F_NEXT, 1);
-    desc_set(base, 1, data, 1024, VRING_DESC_F_WRITE | VRING_DESC_F_NEXT, 2);
-    desc_set(base, 2, resp, 108, VRING_DESC_F_WRITE, 0);
+    desc_set(base, 1, resp, 108, VRING_DESC_F_WRITE | VRING_DESC_F_NEXT, 2);
+    desc_set(base, 2, data, 1024, VRING_DESC_F_WRITE, 0);
+    avail_push(base, VIRTIO_SCSI_QNUM, 0);
+    legacy_kick(io, VIRTIO_SCSI_VQ_REQUEST);
+
+    CHECK(guest_ram[resp + 11] == VIRTIO_SCSI_S_OK);
+    CHECK(guest_ram[data] == 0);
+    CHECK(guest_ram[data + 300] == (uint8_t) (300 & 0xff));
+
+    /* A driver that leaves padding after the request header (QEMU works
+       around the same thing) must still get its data and response in the
+       buffers that follow the request. */
+    memset(&guest_ram[data], 0, 1024);
+    memset(&guest_ram[resp], 0, 108);
+    for (int i = 51; i < 83; i++)
+        guest_ram[req + i] = 0xa5; /* padding */
+
+    desc_set(base, 0, req, 83, VRING_DESC_F_NEXT, 1);
+    desc_set(base, 1, resp, 108, VRING_DESC_F_WRITE | VRING_DESC_F_NEXT, 2);
+    desc_set(base, 2, data, 1024, VRING_DESC_F_WRITE, 0);
     avail_push(base, VIRTIO_SCSI_QNUM, 0);
     legacy_kick(io, VIRTIO_SCSI_VQ_REQUEST);
 
