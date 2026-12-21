@@ -491,7 +491,21 @@ static __inline struct uint128 softfloat_mul64ByShifted32To128(uint64_t a, uint3
 /*----------------------------------------------------------------------------
 | Returns the 128-bit product of 'a' and 'b'.
 *----------------------------------------------------------------------------*/
+#if defined(__SIZEOF_INT128__)
+/* One 64x64 multiply instruction pair (MUL/UMULH, or MUL) where the
+   compiler has a 128-bit integer: the same product. */
+#define softfloat_mul64To128 softfloat_mul64To128
+static inline struct uint128 softfloat_mul64To128(uint64_t a, uint64_t b)
+{
+    unsigned __int128 p = (unsigned __int128) a * b;
+    struct uint128    z;
+    z.v64 = (uint64_t) (p >> 64);
+    z.v0  = (uint64_t) p;
+    return z;
+}
+#else
 struct uint128 softfloat_mul64To128(uint64_t a, uint64_t b);
+#endif
 
 /*----------------------------------------------------------------------------
 | Returns the product of the 128-bit integer formed by concatenating 'a64' and
