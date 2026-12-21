@@ -47,6 +47,19 @@ add_library(cpu OBJECT
 
 # The XTCE-Blue cores (src/cpu/xtce) are C++20.
 target_compile_features(cpu PRIVATE cxx_std_20)
+
+# The x87 emulation computes in host doubles and relies on each operation being
+# rounded on its own (and on fma() only where it asks for one): no contraction of
+# a*b+c into fused multiply-adds. GCC contracts by default in the GNU C dialect
+# CMake selects, Clang within an expression, and ARM64 and x86-64 with FMA have
+# the instruction, so results could otherwise differ between hosts and compilers.
+# MSVC (Visual Studio 2022 and later) contracts only with /fp:contract; clang-cl
+# contracts as clang does.
+if(NOT MSVC)
+    target_compile_options(cpu PRIVATE -ffp-contract=off)
+elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(cpu PRIVATE /clang:-ffp-contract=off)
+endif()
 target_include_directories(cpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xtce)
 
 if(DYNAREC)
