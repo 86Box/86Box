@@ -151,14 +151,49 @@ fan in each location. Voltage identifies the rated operating point.
 The model uses average drive over each PWM cycle. It omits switching
 waveforms, rail sag and the detailed electrical response of each motor.
 
-Every 100 ms of guest audio time the emulator estimates load from guest
-cycles spent in HLT and ACPI sleep. Busy loops count as work. CPU cores
-without halt accounting appear busy. A two-node thermal model exchanges
-heat between the processor and enclosure, with airflow based on actual
-rotor speeds. It assumes 24 °C ambient, 4–28 W processor dissipation and
-12 W of other heat. An unconfigured CPU cooler assumes 1 W/K conductance.
-These are representative values shared across processors. Temperature
-feeds the sensors and fan model only. There is no CPU throttling or damage.
+### Heat transfer
+
+At 10 Hz of guest time the model solves for package, heatsink and enclosure
+temperatures using a three-node backward Euler step. The room is held at
+24 °C. Heat capacities are in J/K, conductances in W/K. Frame size and
+assembly type select estimated sink mass, contact resistance and convection.
+A missing CPU fan leaves an implicit passive cooling path. Disabling all
+fans still skips the simulation. No throttling or damage is simulated.
+
+The reference points in [thermal.h](../thermal.h) are representative family
+estimates. Anchors include the [100 MHz Pentium active power limit](https://datasheets.chipdb.org/Intel/x86/Pentium/24199708.PDF#page=31)
+and [450 MHz Pentium II design power](https://datasheets.chipdb.org/Intel/x86/Pentium%20II/24365702.pdf#page=46).
+These are different specifications, not measurements of a common workload.
+The active increment over idle scales with configured frequency and the
+square of the core voltage ratio. Idle scales linearly with voltage. With
+no voltage data the reference voltage applies. The standalone
+`ps_fans_control` retains a 4–28 W reference CPU and 12 W board load so
+comparisons between coolers have a fixed power source.
+
+HLT and ACPI sleep cycles reduce load. Once per guest execution block the
+adapter samples the instruction address. If over 75% of adjacent samples
+stay within 32 bytes, estimated switching drops by up to 25%. A tight
+compute loop can resemble polling and older cores may lack HLT accounting.
+Chipset and graphics heat are estimates by installed hardware, including
+an optional second Voodoo. HDD heat uses motor state, drive class, nominal
+speed and recent access. No graphics workload counters are inferred.
+Set `86BOX_STORAGE_TRACE=1` to see these inputs in watts.
+
+Each rotor has a free-air flow Q0 (CFM) and shutoff pressure P0 (Pa).
+The [installed operating point](https://www.ebmpapst.com/us/en/support/faq.html)
+intersects an approximate fan curve P0 × (1 − (Q/Q0)²) with a quadratic
+flow restriction K × Q². The pressure and system loss both scale with
+speed squared. The intersection therefore needs solving only at creation,
+then delivered flow scales with actual RPM. CPU rotors feed separate
+sections of fins. Paired PSU rotors share a duct with a reduced combined
+flow. The case presets have different restriction, bypass, passive heat
+loss and capacity. Room reflections do not affect those parameters.
+
+The [FANP1003LD](https://www.startech.com/en-ca/products/fanp1003ld) supplies
+the 8.84 CFM reference and the [Panasonic FBA08A ratings](https://datasheet.octopart.com/FBA08A12H1A-Panasonic-datasheet-8779.pdf)
+supply the L and H fan endpoints. Missing pressure and airflow data, sink
+properties, coupling and case resistance are engineering estimates. Use
+the results for relative comparisons, not hardware temperature limits.
 
 The cooler's thermistor samples inlet air with a two-second lag and
 10% recirculated exhaust. The speed ramp from 30 to 39 °C uses

@@ -24,7 +24,11 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include <86box/device.h>
 #include <86box/hwm.h>
 #include <86box/cpu_events.h>
-#include "../cpu/cpu_table.h"
+#include "thermal.h"
+#include <86box/ini.h>
+#include <86box/config.h>
+#include <86box/machine.h>
+#include <86box/video.h>
 
 enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = 88, CD_COUNT = 8 };
 typedef struct {
@@ -242,6 +246,69 @@ static void publish_rpm(const ps_cooling *state)
 }
 static int controlled, cpu_control;
 static uint32_t fan_frames, last_idle;
+static thermal_activity activity;
+static ps_heat heat;
+
+void storage_physics_sample_cpu(uint32_t address)
+{
+    if (controlled && !power_cut) thermal_sample(&activity,address);
+}
+
+/* Resolve board and adapter identities once, after machine_init. */
+static float chipset_heat(void)
+{
+    switch (machine_get_chipset(machine)) {
+        case MACHINE_CHIPSET_INTEL_440BX: case MACHINE_CHIPSET_INTEL_440GX:
+        case MACHINE_CHIPSET_INTEL_440LX: case MACHINE_CHIPSET_INTEL_440ZX: return 7.f;
+        case MACHINE_CHIPSET_INTEL_430FX: case MACHINE_CHIPSET_INTEL_430HX:
+        case MACHINE_CHIPSET_INTEL_430VX: case MACHINE_CHIPSET_INTEL_430TX: return 4.5f;
+        case MACHINE_CHIPSET_ALI_ALADDIN_IV_PLUS: case MACHINE_CHIPSET_ALI_ALADDIN_V: return 5.f;
+        default: break;
+    }
+    const int type = machine_get_type(machine);
+    return type <= MACHINE_TYPE_286 ? 2.f : type <= MACHINE_TYPE_SOCKET3_4 ? 3.f :
+           type < MACHINE_TYPE_SOCKET8 ? 5.f : 7.f;
+}
+
+static float graphics_heat(void)
+{
+    float watts = 0.f;
+    for (unsigned i=0; i<GFXCARD_MAX; ++i) {
+        const int card=gfxcard[i];
+        if (card <= VID_NONE) continue;
+        if (card == VID_INTERNAL) {
+            watts += 1.5f;
+            continue;
+        }
+        const char *id=video_get_internal_name(card);
+        if (!id) continue;
+        if (strstr(id,"voodoo") || strstr(id,"banshee") || strstr(id,"tnt")) watts += 12.f;
+        else if (strstr(id,"virge") || strstr(id,"riva") || strstr(id,"v1000") ||
+                 strstr(id,"v2x00") || strstr(id,"rage")) watts += 7.f;
+        else if (strstr(id,"mda") || strstr(id,"cga") || strstr(id,"hercules")) watts += 1.5f;
+        else watts += 3.f;
+    }
+    if (voodoo_enabled)
+        watts += config_get_int(voodoo_device.name,"sli",0) ? 20.f : 10.f;
+    return watts;
+}
+
+static float disk_heat(void)
+{
+    float watts = 0.f;
+    for (unsigned i=0; i<HDD_COUNT; ++i) {
+        const drive_slot *slot = &slots[FDD_COUNT+i];
+        if (!slot->drive) continue;
+        if (!slot->running) {
+            watts += .8f;
+            continue;
+        }
+        const float rpm = slot->config.nominal_rpm;
+        watts += slot->bus_kind == PS_ST506 ? 12.f : 2.f + .00065f * rpm;
+        if (slot->idle) watts += 2.f; /* recent head activity */
+    }
+    return watts;
+}
 
 _Static_assert((int)PS_FAN_CPU == (int)HWM_FAN_CPU && (int)PS_FAN_PSU == (int)HWM_FAN_PSU &&
                (int)PS_FAN_CASE == (int)HWM_FAN_CASE, "Fan roles must match HWM channels");
@@ -257,7 +324,17 @@ static void update_cooling(unsigned frames)
     const float dt = (float)fan_frames / RATE;
     fan_frames = 0;
     const float cycles_in_window = cpu_s ? cpu_s->rspeed * dt : 0.f;
-    float load = cycles_in_window > idle ? 1.f - idle / cycles_in_window : 0.f;
+    const float load = thermal_load(&activity, idle, cycles_in_window);
+    if (!heat.chipset) {
+        heat.chipset = chipset_heat();
+        heat.graphics = graphics_heat();
+    }
+    if (cpu_s) {
+        const thermal_point point = thermal_cpu(cpu_s, hwm_get_vcore());
+        heat.cpu_idle = point.idle;
+        heat.cpu_active = point.active;
+    }
+    heat.disks = disk_heat();
 
     ps_cooling sample;
     ps_fans_sample(fans,&sample);
@@ -273,11 +350,12 @@ static void update_cooling(unsigned frames)
         manual |= 1u << PS_FAN_CPU;
         duty[PS_FAN_CPU] = 255;
     }
-    ps_fans_control(fans,dt,load,manual,duty);
+    ps_fans_control_heat(fans,dt,load,manual,duty,&heat);
     if (trace)
-        always_log("Cooling load %.3f CPU %.2f C case %.2f C rpm %u/%u/%u duty %u/%u/%u manual %u\n",
+        always_log("Cooling load %.3f CPU %.2f C case %.2f C rpm %u/%u/%u duty %u/%u/%u manual %u W idle/active %.2f/%.2f chipset/GPU/HDD %.2f/%.2f/%.2f\n",
                    load,sample.cpu_c,sample.case_c,sample.rpm[0],sample.rpm[1],sample.rpm[2],
-                   sample.duty[0],sample.duty[1],sample.duty[2],manual);
+                   sample.duty[0],sample.duty[1],sample.duty[2],manual,heat.cpu_idle,heat.cpu_active,
+                   heat.chipset,heat.graphics,heat.disks);
 }
 static void *speaker_source;
 static int32_t speaker_block[2*BLOCK];
@@ -486,6 +564,8 @@ void storage_physics_start(const int *clock)
         }
     }
     controlled = fans != NULL;
+    heat = (ps_heat){0};
+    activity = (thermal_activity){0};
     cpu_control = fan_control;
     fan_frames = 0;
     last_idle = cpu_events.hlt_cycles;

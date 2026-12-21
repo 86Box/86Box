@@ -2360,6 +2360,9 @@ pc_run(void)
         acpi_sleep_run(block_cycles);
     } else
         debugger_cpu_exec(block_cycles);
+#ifdef PHYSICAL_STORAGE
+    storage_physics_sample_cpu(cs + cpu_state.pc);
+#endif
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
     /* Start or stop the emulated keyboard's repeat for keys the UI thread
        pressed or released during the block. */

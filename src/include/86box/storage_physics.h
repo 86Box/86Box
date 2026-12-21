@@ -11,6 +11,7 @@ const char *storage_case_name(unsigned index);
 void storage_case_load(const char *name);
 /* Emulation-thread adapter. The clock pointer belongs to sound_source. */
 void storage_physics_start(const int *clock);
+void storage_physics_sample_cpu(uint32_t address);
 void storage_physics_mount_speaker(void *source);
 void storage_physics_select(unsigned id, int hard_disk, const char *name);
 void storage_physics_scsi_select(unsigned id, const char *preset);

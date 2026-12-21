@@ -14,43 +14,44 @@ typedef struct {
     ps_fan_profile profile;
     unsigned poles;
     int second_mm;
+    float free_cfm, shutoff_pa; /* per rotor at catalogue RPM */
 } fan_entry;
 
 /* Electrical poles describe DC commutation, independent of blade count.
  * Sunon specifies eight poles on -8 parts. Use four as a DC fallback.
  * A second rotor shares the RPM control but has its own motor state. */
 static const fan_entry cpu_fans[] = {
-    { { "sunon-kd0502pfb3-8", "Sunon KD0502PFB3-8 (5 V)", 7000, 25, 0, 0 }, 8, 0 },
-    { { "sunon-kde1203pfb3-8", "Sunon KDE1203PFB3-8", 6500, 30, 0, 0 }, 8, 0 },
-    { { "sunon-kde1235pfb2-8", "Sunon KDE1235PFB2-8", 6000, 35, 0, 0 }, 8, 0 },
-    { { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 }, 4, 0 },
-    { { "sunon-kde1204pfb2-8", "Sunon KDE1204PFB2-8", 6100, 40, 0, 0 }, 8, 0 },
-    { { "sunon-kde1245pfb2-8", "Sunon KDE1245PFB2-8", 5500, 45, 0, 0 }, 8, 0 },
-    { { "386-486-tape-1992", "386/486 adhesive (1992)", 5500, 48, 0, 0 }, 4, 0 },
-    { { "fanp1003ld", "StarTech FANP1003LD Socket 7/370", 4500, 50, 0, 0 }, 4, 0 },
-    { { "p-22a", "Pentium II Slot 1 P-22A twin", 4500, 50, 0, 0 }, 4, 50 },
-    { { "fanp2secc", "Pentium II/III Slot 1 FANP2SECC", 3500, 50, 0, 0 }, 4, 0 },
-    { { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 }, 4, 0 },
-    { { "sunon-kde1205phb2", "Sunon KDE1205PHB2", 5300, 52, 0, 0 }, 4, 0 },
-    { { "sunon-kde1255pfb2-8", "Sunon KDE1255PFB2-8", 5000, 55, 0, 0 }, 8, 0 },
-    { { "fan370", "StarTech FAN370 Socket 7/370", 5500, 58, 0, 0 }, 4, 0 },
-    { { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 }, 4, 0 },
-    { { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }, 4, 0 }
+    { { "sunon-kd0502pfb3-8", "Sunon KD0502PFB3-8 (5 V)", 7000, 25, 0, 0 }, 8, 0, 2.2f, 32 },
+    { { "sunon-kde1203pfb3-8", "Sunon KDE1203PFB3-8", 6500, 30, 0, 0 }, 8, 0, 3.5f, 28 },
+    { { "sunon-kde1235pfb2-8", "Sunon KDE1235PFB2-8", 6000, 35, 0, 0 }, 8, 0, 5, 30 },
+    { { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 }, 4, 0, 6, 21 },
+    { { "sunon-kde1204pfb2-8", "Sunon KDE1204PFB2-8", 6100, 40, 0, 0 }, 8, 0, 7.7f, 34 },
+    { { "sunon-kde1245pfb2-8", "Sunon KDE1245PFB2-8", 5500, 45, 0, 0 }, 8, 0, 8, 28 },
+    { { "386-486-tape-1992", "386/486 adhesive (1992)", 5500, 48, 0, 0 }, 4, 0, 9, 24 },
+    { { "fanp1003ld", "StarTech FANP1003LD Socket 7/370", 4500, 50, 0, 0 }, 4, 0, 8.84f, 22 },
+    { { "p-22a", "Pentium II Slot 1 P-22A twin", 4500, 50, 0, 0 }, 4, 50, 8.84f, 22 },
+    { { "fanp2secc", "Pentium II/III Slot 1 FANP2SECC", 3500, 50, 0, 0 }, 4, 0, 7.2f, 14 },
+    { { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 }, 4, 0, 10, 24 },
+    { { "sunon-kde1205phb2", "Sunon KDE1205PHB2", 5300, 52, 0, 0 }, 4, 0, 12, 32 },
+    { { "sunon-kde1255pfb2-8", "Sunon KDE1255PFB2-8", 5000, 55, 0, 0 }, 8, 0, 13, 30 },
+    { { "fan370", "StarTech FAN370 Socket 7/370", 5500, 58, 0, 0 }, 4, 0, 15, 36 },
+    { { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 }, 4, 0, 38, 95 },
+    { { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }, 4, 0, 34, 55 }
 };
 static const fan_entry psu_fans[] = {
-    { { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT, AC)", 1900, 80, 0, 60 }, 2, 0 },
-    { { "adda-ad0812mx-a70gl", "ADDA AD0812MX-A70GL (DC)", 2400, 80, 0, 0 }, 4, 0 },
-    { { "nmb-3110gl-b4w-b30", "NMB 3110GL-B4W-B30 (DC)", 2800, 80, 0, 0 }, 4, 0 },
-    { { "eg365p-ve-min", "Enermax EG365P-VE min + 92 mm", 1500, 80, 0, 0 }, 4, 92 },
-    { { "eg365p-ve-max", "Enermax EG365P-VE max + 92 mm", 3000, 80, 0, 0 }, 4, 92 },
-    { { "yate-loon-d12sm-12", "Yate Loon D12SM-12 (DC)", 1650, 120, 0, 0 }, 4, 0 }
+    { { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT, AC)", 1900, 80, 0, 60 }, 2, 0, 18, 13 },
+    { { "adda-ad0812mx-a70gl", "ADDA AD0812MX-A70GL (DC)", 2400, 80, 0, 0 }, 4, 0, 31, 26 },
+    { { "nmb-3110gl-b4w-b30", "NMB 3110GL-B4W-B30 (DC)", 2800, 80, 0, 0 }, 4, 0, 35, 33 },
+    { { "eg365p-ve-min", "Enermax EG365P-VE min + 92 mm", 1500, 80, 0, 0 }, 4, 92, 19, 10 },
+    { { "eg365p-ve-max", "Enermax EG365P-VE max + 92 mm", 3000, 80, 0, 0 }, 4, 92, 38, 40 },
+    { { "yate-loon-d12sm-12", "Yate Loon D12SM-12 (DC)", 1650, 120, 0, 0 }, 4, 0, 70, 22 }
 };
 static const fan_entry case_fans[] = {
-    { { "sunon-kde1206ptb2-v", "Sunon KDE1206PTB2 V", 4000, 60, 0, 0 }, 4, 0 },
-    { { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 }, 4, 0 },
-    { { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }, 4, 0 },
-    { { "panaflo-fba09a12l", "Panaflo FBA09A12L", 2100, 92, 0, 0 }, 4, 0 },
-    { { "panaflo-fba12g12l1a", "Panaflo FBA12G12L1A", 1700, 120, 0, 0 }, 4, 0 }
+    { { "sunon-kde1206ptb2-v", "Sunon KDE1206PTB2 V", 4000, 60, 0, 0 }, 4, 0, 20, 35 },
+    { { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 }, 4, 0, 24, 15.4f },
+    { { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }, 4, 0, 39.6f, 37.1f },
+    { { "panaflo-fba09a12l", "Panaflo FBA09A12L", 2100, 92, 0, 0 }, 4, 0, 42, 22 },
+    { { "panaflo-fba12g12l1a", "Panaflo FBA12G12L1A", 1700, 120, 0, 0 }, 4, 0, 69, 23 }
 };
 
 static const fan_entry *entry_at(unsigned role, unsigned index)
@@ -106,6 +107,7 @@ typedef struct {
     fan_model model;
     unsigned role;
     float drive;
+    float flow_cfm; /* installed flow at configured maximum RPM */
     uint32_t line_phase, line_step, poles;
     float torque_slope;
     uint32_t phase, step, random;
@@ -119,12 +121,84 @@ struct ps_fans {
     const fan_entry *entries[PS_FAN_COUNT];
     rotor *primary[PS_FAN_COUNT];
     int rated[PS_FAN_COUNT];
-    float cpu_c, case_c, inlet_c;
+    float cpu_c, sink_c, case_c, inlet_c;
+    float sink_mass, contact, passive, forced;
+    float vent, case_mass, exchange;
     uint8_t duty[PS_FAN_COUNT];
     int unpowered;
     float leak, cover, cover_k;
     struct ps_room *room;
 };
+
+/* The acoustic room variants share the physical enclosure. Resistance is
+ * in Pa / CFM^2. Exchange accounts for bypass and recirculation. */
+static const struct enclosure_heat {
+    float resistance, passive, capacity, exchange;
+} enclosures[] = {
+    { .002f, 3.3f,  65, .041f }, /* bench */
+    { .045f, 1.3f,  68, .091f }, /* PB300SX */
+    { .022f, 1.8f,  85, .087f }, /* desktop */
+    { .010f, 2.2f, 120, .090f }, /* tower */
+    { .055f, 1.2f, 105, .078f }  /* damped */
+};
+
+/* Solve P0 (1 - (Q/Q0)^2) = K Q^2 once. By the fan laws,
+ * Q0 scales with RPM and P0 with RPM squared, so the installed flow
+ * then scales linearly with actual shaft speed. */
+static float installed_flow(const rotor *r, const fan_entry *entry, int rpm,
+                            const struct enclosure_heat *box)
+{
+    const float d = r->model.diameter_m;
+    const float ratio = entry ? d * 1000.f / entry->profile.width_mm : d / .05f;
+    const float speed = (float)rpm / (entry ? entry->profile.rpm : 4500);
+    const float q = (entry ? entry->free_cfm : 9.f) * ratio * ratio * ratio;
+    const float p = (entry ? entry->shutoff_pa : 22.f) * ratio * ratio;
+    const float area = (.05f * .05f) / (d * d);
+    const float loss = r->role == PS_FAN_CPU ? .14f * area * area :
+                       box->resistance + (r->role == PS_FAN_PSU ? .018f : .004f);
+    return speed * q / sqrtf(1.f + loss * q * q / p);
+}
+
+static void setup_heat(ps_fans *f, unsigned enclosure)
+{
+    const struct enclosure_heat *box = &enclosures[enclosure];
+    f->case_mass = box->capacity;
+    f->vent = box->passive;
+    f->exchange = box->exchange;
+    for (unsigned j = 0; j < f->count; ++j) {
+        rotor *r = &f->fan[j];
+        r->flow_cfm = installed_flow(r, f->entries[r->role], f->rated[r->role], box);
+    }
+
+    /* Estimated aluminium sink capacity (J/K), package-to-sink conductance
+     * (W/K), natural convection and forced convection per sqrt(CFM). */
+    const fan_entry *cpu = f->entries[PS_FAN_CPU];
+    const float size = cpu ? cpu->profile.width_mm / 50.f : 1.f;
+    f->sink_mass = 32.f * size * size;
+    f->contact = 4.f * size;
+    f->passive = .22f * size;
+    f->forced = .35f * sqrtf(size);
+    if (!f->primary[PS_FAN_CPU]) {
+        /* Leave the board's implicit cooling in place when only a PSU
+         * or chassis fan is modelled. */
+        f->passive = 1.25f;
+    } else if (cpu && cpu->second_mm) {
+        f->sink_mass = 66.f;
+        f->contact = 5.f;
+        f->passive = .34f;
+        f->forced = .40f;
+    } else if (cpu && !strcmp(cpu->profile.id, "fanp2secc")) {
+        f->sink_mass = 58.f;
+        f->contact = 4.5f;
+        f->passive = .32f;
+    } else if (cpu && !strcmp(cpu->profile.id, "vantec-gsn-7015")) {
+        f->sink_mass = 98.f;
+        f->contact = 6.f;
+        f->passive = .38f;
+    } else if (cpu && !strcmp(cpu->profile.id, "386-486-tape-1992")) {
+        f->contact = 1.8f;
+    }
+}
 
 ps_fans *ps_fans_create(uint32_t rate, const char *name, int cpu_rpm, int psu_rpm, int case_rpm)
 {
@@ -149,7 +223,7 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
         return NULL;
     f->rate = rate;
     f->enclosure = index;
-    f->cpu_c = 33.f;
+    f->cpu_c = f->sink_c = 33.f;
     f->case_c = f->inlet_c = 27.f;
     for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
         if (rpm[i] <= 0 || rpm[i] > 8000)
@@ -203,6 +277,7 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
      * room returns for all fans, independent of drive count. */
     static const float leak[] = { 1, .32f, .29f, .34f, .16f };
     const unsigned room = ps_room_index(index);
+    setup_heat(f, room ? room : index);
     f->leak = leak[room ? room : index];
     f->cover_k = (float)-expm1(-PS_TAU * 950 / rate);
     if (room) {
@@ -232,26 +307,45 @@ void ps_fans_sample(const ps_fans *f, ps_cooling *out)
     }
 }
 
-static float airflow(const ps_fans *f, unsigned role)
-{
-    return f->primary[role] ? f->primary[role]->speed : 0.f;
-}
-
 void ps_fans_control(ps_fans *f, float seconds, float load, unsigned manual,
                      const uint8_t duty[PS_FAN_COUNT])
 {
-    if (!f || !(seconds > 0.f && seconds <= 1.f) || !isfinite(load)) return;
+    const ps_heat reference = { 4, 28, 4, 3, 5 };
+    ps_fans_control_heat(f, seconds, load, manual, duty, &reference);
+}
 
-    /* Two lumped heat capacities, heatsink and enclosure. Power in W,
-     * conductance in W/K, heat capacity in J/K. These are representative
-     * desktop values. Use actual rotor speeds so coast-down still cools. */
-    const float power = 4.f + 24.f * fminf(1.f, fmaxf(0.f, load));
-    /* An unconfigured cooler leaves the board's default cooling intact. */
-    const float sink = f->primary[PS_FAN_CPU] ? .26f + .82f * airflow(f, PS_FAN_CPU) : 1.f;
-    const float vent = 1.8f + 1.6f * airflow(f, PS_FAN_CASE) + .9f * airflow(f, PS_FAN_PSU);
-    const float transfer = (f->cpu_c - f->case_c) * sink;
-    f->cpu_c += (power - transfer) * seconds / 11.f;
-    f->case_c += (12.f + transfer - (f->case_c - 24.f) * vent) * seconds / 85.f;
+void ps_fans_control_heat(ps_fans *f, float seconds, float load, unsigned manual,
+                          const uint8_t duty[PS_FAN_COUNT], const ps_heat *heat)
+{
+    if (!f || f->unpowered || !heat || !(seconds > 0.f && seconds <= 1.f) || !isfinite(load)) return;
+    const float power = heat->cpu_idle + (heat->cpu_active - heat->cpu_idle) * fminf(1.f, fmaxf(0.f, load));
+    const float other = heat->chipset + heat->graphics + heat->disks;
+    if (!isfinite(power) || !isfinite(other) || power < 0 || other < 0) return;
+
+    float flow[PS_FAN_COUNT] = {0};
+    for (unsigned j = 0; j < f->count; ++j) {
+        const rotor *r = &f->fan[j];
+        flow[r->role] += r->flow_cfm * r->speed;
+    }
+    /* The PSU pair ventilates one duct. Side-by-side CPU fans each
+     * ventilate their own part of the heatsink. */
+    const fan_entry *psu = f->entries[PS_FAN_PSU];
+    const float exhaust = flow[PS_FAN_PSU] * (psu && psu->second_mm ? .6f : 1.f);
+    const float vent = f->vent + f->exchange * (flow[PS_FAN_CASE] + .72f * exhaust);
+    const float sink = f->passive + f->forced * sqrtf(flow[PS_FAN_CPU]);
+
+    /* Backward Euler on package -> sink -> case -> room. Eliminate
+     * the two outer nodes before solving for the sink. Stable even
+     * at the API's one-second step with a small cooler. */
+    const float chip = 4.f / seconds, mass = f->sink_mass / seconds, box = f->case_mass / seconds;
+    const float a = f->contact / (chip + f->contact);
+    const float b = sink / (box + vent + sink);
+    const float cpu_rhs = chip * f->cpu_c + power;
+    const float case_rhs = box * f->case_c + other + 24.f * vent;
+    f->sink_c = (mass * f->sink_c + a * cpu_rhs + b * case_rhs)
+              / (mass + a * chip + b * (box + vent));
+    f->cpu_c = (cpu_rhs + f->contact * f->sink_c) / (chip + f->contact);
+    f->case_c = (case_rhs + sink * f->sink_c) / (box + vent + sink);
 
     /* Inlet thermistor on the CPU cooler. A small fraction of warm
      * exhaust recirculates. The sensor responds more slowly than air. */
@@ -276,6 +370,7 @@ void ps_fans_resume(ps_fans *f, ps_fans *previous)
     if (!f || !previous || f == previous || f->rate != previous->rate) return;
     f->remaining = previous->remaining;
     f->cpu_c = previous->cpu_c;
+    f->sink_c = previous->sink_c;
     f->case_c = previous->case_c;
     f->inlet_c = previous->inlet_c;
     for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
@@ -289,7 +384,9 @@ void ps_fans_resume(ps_fans *f, ps_fans *previous)
             rotor *r = &f->primary[i][j];
             const uint32_t line_step = r->line_step;
             const float drive = r->drive;
+            const float flow = r->flow_cfm;
             *r = previous->primary[i][j];
+            r->flow_cfm = flow;
             /* A power cycle restores motor voltage, including AC excitation.
              * A reset without power loss preserves the previous PWM instead. */
             if (previous->unpowered) {

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "physical_storage.h"
+#include "../thermal.h"
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -140,8 +141,67 @@ static int test_reset(void)
     return 0;
 }
 
+static ps_cooling compare_cooler(const char *id, int rpm, const char *box, const ps_heat *heat)
+{
+    const char *ids[] = { id, "adda-ad0812mx-a70gl", "panaflo-fba08a12l1a" };
+    ps_fans *fans = ps_fans_create_models(RATE, box, rpm, 2400, 1900, ids);
+    ps_cooling sample = {0};
+    if (!fans) return sample;
+    for (unsigned i = 0; i < 1200; ++i) {
+        if (heat) ps_fans_control_heat(fans, .1f, 1, 0, NULL, heat);
+        else ps_fans_control(fans, .1f, 1, 0, NULL);
+        ps_fans_render(fans, NULL, NULL, RATE/10);
+    }
+    ps_fans_sample(fans, &sample);
+    ps_fans_destroy(fans);
+    printf("%s %s %d -> %u RPM, CPU %.2f C case %.2f C\n", box, id, rpm,
+           sample.rpm[0], sample.cpu_c, sample.case_c);
+    return sample;
+}
+
+static int test_heat(void)
+{
+    ps_cooling normal = compare_cooler("fanp1003ld", 4500, "desktop", NULL);
+    ps_cooling twin = compare_cooler("p-22a", 4500, "desktop", NULL);
+    ps_cooling slow = compare_cooler("fanp1003ld", 2250, "desktop", NULL);
+    ps_cooling small = compare_cooler("sunon-kd0502pfb3-8", 7000, "desktop", NULL);
+    ps_cooling large = compare_cooler("vantec-gsn-7015", 5400, "desktop", NULL);
+    CHECK(normal.enabled == 7 && twin.enabled == 7 && slow.enabled == 7 &&
+          small.enabled == 7 && large.enabled == 7);
+    CHECK(slow.cpu_c > normal.cpu_c + 2 && twin.cpu_c < normal.cpu_c - 2);
+    CHECK(small.cpu_c > normal.cpu_c && large.cpu_c < normal.cpu_c);
+    ps_cooling closed = compare_cooler("fanp1003ld", 4500, "damped", NULL);
+    CHECK(closed.case_c > normal.case_c && closed.cpu_c > normal.cpu_c);
+
+    CPU p54 = { .cpu_type=CPU_PENTIUM, .voltage=3300, .rspeed=100000000 };
+    thermal_point base = thermal_cpu(&p54, 3300), raised = thermal_cpu(&p54, 3630);
+    CHECK(fabsf(base.active - 10.1f) < .001f);
+    CHECK(fabsf((raised.active-raised.idle)/(base.active-base.idle) - 1.21f) < .001f);
+    p54.rspeed /= 2;
+    CHECK(fabsf(thermal_cpu(&p54, 3300).active - (base.active+base.idle)*.5f) < .001f);
+    const CPU p2 = { .cpu_type=CPU_PENTIUM2D, .voltage=2000, .rspeed=450000000 };
+    CHECK(thermal_cpu(&p2, 2000).active > base.active * 2);
+    ps_heat heat = { base.idle, base.active, 4, 3, 5 };
+    ps_cooling cool = compare_cooler("fanp1003ld", 4500, "desktop", &heat);
+    CHECK(cool.enabled == 7 && cool.cpu_c < normal.cpu_c - 5);
+    heat.disks += 8;
+    heat.graphics += 10;
+    heat.chipset += 3;
+    ps_cooling extra = compare_cooler("fanp1003ld", 4500, "desktop", &heat);
+    CHECK(extra.case_c > cool.case_c + 2 && extra.cpu_c > cool.cpu_c);
+
+    thermal_activity activity = {0};
+    for (int i = 0; i < 100; ++i) thermal_sample(&activity, 100 + (i % 5));
+    CHECK(thermal_load(&activity, 0, 100) == .75f);
+    for (int i = 0; i < 100; ++i) thermal_sample(&activity, i * 128);
+    CHECK(thermal_load(&activity, 0, 100) == 1.f);
+    CHECK(thermal_load(&activity, 100, 100) == 0.f);
+    return 0;
+}
+
 int main(void)
 {
+    CHECK(test_heat() == 0);
     CHECK(test_reset() == 0);
     CHECK(test_control() == 0);
     CHECK(!ps_fans_create(RATE, "bench", 0, 0, 0));
@@ -281,6 +341,7 @@ int main(void)
     for (int i = 0; i < 240; ++i) {
         memset(pcm, 0, sizeof(pcm));
         memset(load, 0, sizeof(load));
+        ps_fans_control(f, (float)N / RATE, 1.f, 0, NULL);
         ps_fans_render(f, pcm, load, N);
     }
     printf("Three fans at 48 kHz, dry desktop, 60 s rendered in %.3f s\n",

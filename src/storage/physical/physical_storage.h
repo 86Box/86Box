@@ -200,6 +200,13 @@ typedef struct ps_cooling {
     unsigned enabled;
 } ps_cooling;
 PS_API void ps_fans_sample(const ps_fans *fans, ps_cooling *out);
+/* Average heat sources in watts. The host supplies machine-specific
+ * values at the control rate. The standalone API uses a reference PC. */
+typedef struct ps_heat {
+    float cpu_idle, cpu_active, chipset, graphics, disks;
+} ps_heat;
+PS_API void ps_fans_control_heat(ps_fans *fans, float seconds, float load, unsigned manual,
+                                 const uint8_t duty[PS_FAN_COUNT], const ps_heat *heat);
 PS_API void ps_fans_control(ps_fans *fans, float seconds, float load, unsigned manual,
                             const uint8_t duty[PS_FAN_COUNT]);
 /* Transfer running motors and heat across a board reset at the same sample rate.
