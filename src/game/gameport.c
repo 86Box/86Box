@@ -301,6 +301,19 @@ joystick_get_axis_rest(int js, int axis)
     return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
 }
 
+/* Whether button mapping `mapping` is pressed on host pad `host`: nonzero when
+   it is. A mapping can be JOY_MAP_NONE, or name a button the pad does not have
+   (a joystick type with more buttons than the pad, or a configuration made with
+   another pad); both read released. */
+int
+joystick_get_host_button(const plat_joystick_state_t *host, int mapping)
+{
+    if ((mapping < 0) || (mapping >= host->nr_buttons))
+        return 0;
+
+    return host->b[mapping];
+}
+
 /* The host axis each guest axis of joystick type `type` takes by default
    on host pad `plat_nr` (1-based). A guest axis with a role takes the host
    axis the backend reports with that role, so a pad whose backend lists its
