@@ -18,11 +18,12 @@
  */
 #include "qt_expansion_tree.hpp"
 
-#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
 #include <QMap>
-#include <QRadioButton>
 #include <QSet>
 #include <QTreeWidget>
 #include <QTimer>
@@ -32,8 +33,9 @@
 namespace Expansion {
 
 namespace {
-    constexpr int BoardRole = Qt::UserRole;
-    constexpr int RowRole   = Qt::UserRole + 1;
+    constexpr int BoardRole    = Qt::UserRole;
+    constexpr int RowRole      = Qt::UserRole + 1;
+    constexpr int CategoryRole = Qt::UserRole + 2; // On the category headings.
 }
 
 DeviceTree::DeviceTree(QWidget *parent)
@@ -43,17 +45,15 @@ DeviceTree::DeviceTree(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    auto *bar          = new QHBoxLayout;
-    auto *byConnection = new QRadioButton(tr("By &connection"));
-    auto *byType       = new QRadioButton(tr("By c&ategory"));
-    byConnection->setObjectName("expansionTreeByConnection");
-    byType->setObjectName("expansionTreeByType");
-    byConnection->setChecked(true);
-    views = new QButtonGroup(this);
-    views->addButton(byConnection, int(View::Connection));
-    views->addButton(byType, int(View::Type));
-    bar->addWidget(byConnection);
-    bar->addWidget(byType);
+    auto *bar   = new QHBoxLayout;
+    auto *label = new QLabel(tr("&View:"));
+    auto *views = new QComboBox;
+    views->setObjectName("expansionTreeView");
+    views->addItem(tr("Connections"), int(View::Connection));
+    views->addItem(tr("Categories"), int(View::Type));
+    label->setBuddy(views);
+    bar->addWidget(label);
+    bar->addWidget(views);
     bar->addStretch();
     layout->addLayout(bar);
 
@@ -67,10 +67,21 @@ DeviceTree::DeviceTree(QWidget *parent)
     tree->setExpandsOnDoubleClick(false); // See activate.
     layout->addWidget(tree, 1);
 
-    connect(views, &QButtonGroup::idClicked, this, [this](int id) {
-        if (View(id) == view)
-            return;
-        view = View(id);
+    /* Below the tree: the receiver's buttons on the left, the filter on
+       the right. */
+    footerRow       = new QHBoxLayout;
+    auto *hideEmpty = new QCheckBox(tr("&Hide empty slots"));
+    hideEmpty->setObjectName("expansionTreeHideEmpty");
+    footerRow->addStretch();
+    footerRow->addWidget(hideEmpty);
+    layout->addLayout(footerRow);
+
+    connect(views, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, views](int index) {
+        view = View(views->itemData(index).toInt());
+        rebuild();
+    });
+    connect(hideEmpty, &QCheckBox::toggled, this, [this](bool checked) {
+        hidingEmpty = checked;
         rebuild();
     });
     connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
@@ -171,6 +182,11 @@ DeviceTree::buildConnection()
     QVector<QTreeWidgetItem *> items;
     items.reserve(entries.size());
     for (const auto &entry : entries) {
+        /* An empty slot holds nothing, so hiding it hides no other node. */
+        if (hidingEmpty && entry.empty) {
+            items.append(nullptr);
+            continue;
+        }
         auto *parent = entry.parent >= 0 && entry.parent < items.size() ? items[entry.parent] : nullptr;
         items.append(addItem(parent, entry, entry.name, entry.value));
     }
@@ -191,6 +207,7 @@ DeviceTree::buildType()
             group.row  = -2 - int(categories.size());
             group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
             heading    = addItem(nullptr, group, entry.category, { });
+            heading->setData(0, CategoryRole, entry.category);
         }
         addItem(heading, entry, displayName(entry), location(entry));
     }
@@ -230,6 +247,13 @@ DeviceTree::current(int &board, int &row) const
     board = item->data(0, BoardRole).toInt();
     row   = item->data(0, RowRole).toInt();
     return true;
+}
+
+QString
+DeviceTree::currentCategory() const
+{
+    const auto *item = tree->currentItem();
+    return item ? item->data(0, CategoryRole).toString() : QString();
 }
 
 /* A device by its name, or by its role if it has none, e.g. a bridge. */

@@ -22,7 +22,7 @@
 
 #include <functional>
 
-class QButtonGroup;
+class QHBoxLayout;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -61,6 +61,10 @@ public:
     void select(int board, int row);
     /* The board and row of the selected node, if any. */
     bool current(int &board, int &row) const;
+    /* The category of the selected heading in the category view. */
+    QString currentCategory() const;
+    /* The row below the tree, for the receiver's buttons. */
+    QHBoxLayout *footer() const { return footerRow; }
 
     /* A node was selected, or double-clicked: called for every node.
        activate returns whether it opens something for the node, and does
@@ -82,10 +86,11 @@ private:
     static QString   key(const QTreeWidgetItem *item);
 
     QTreeWidget       *tree;
-    QButtonGroup      *views;
+    QHBoxLayout       *footerRow;
     QVector<TreeEntry> entries;
-    View               view     = View::Connection;
-    bool               updating = false;
+    View               view        = View::Connection;
+    bool               updating    = false;
+    bool               hidingEmpty = false;
 };
 
 }

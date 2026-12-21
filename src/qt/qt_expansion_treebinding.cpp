@@ -131,6 +131,23 @@ const DrivePage drivePages[] = {
     { "treeViewTape",   "Tape",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),     "tape"                    },
 };
 
+/* The pages that add to a category of the category view. The categories
+   of cards add a card to the first empty slot instead. */
+struct CategoryPage {
+    const char *category;
+    const char *target; // Of Settings::showManagerProperty().
+};
+const CategoryPage categoryPages[] = {
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"),        "Disks"    },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"),     "Floppy"   },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"),     "CD"       },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"),   "RDisk"    },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"),         "MO"       },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),       "Tape"     },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Input devices"),     "Keyboard" },
+    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Ports (COM & LPT)"), "Serial"   },
+};
+
 QString
 comboText(QWidget *page, const char *name)
 {
@@ -156,7 +173,7 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
             layout->addWidget(tree, 1);
             add = new QPushButton(tr("&Add…"), group);
             add->setObjectName("expansionTreeAdd");
-            layout->addWidget(add, 0, Qt::AlignLeft);
+            tree->footer()->insertWidget(0, add);
             connect(add, &QPushButton::clicked, this, &ExpansionTreeBinding::addDevice);
         }
     }
@@ -206,7 +223,33 @@ ExpansionTreeBinding::updateAdd()
     int        board = 0, row = -1;
     const bool any  = tree->current(board, row);
     const auto node = qMakePair(board, row);
-    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || storage.contains(node)));
+    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || toDo.contains(node) || categoryTarget() || cardCategory()));
+}
+
+/* The page that adds to the selected category heading, if it has one. */
+const char *
+ExpansionTreeBinding::categoryTarget() const
+{
+    const auto category = tree->currentCategory();
+    for (const auto &c : categoryPages) {
+        if (!category.isEmpty() && category == tr(c.category))
+            return c.target;
+    }
+    return nullptr;
+}
+
+/* Whether the selected heading is a category of cards, with a slot free. */
+bool
+ExpansionTreeBinding::cardCategory() const
+{
+    const auto category = tree->currentCategory();
+    if (category.isEmpty() || emptySlots.isEmpty())
+        return false;
+    for (const auto &c : categories) {
+        if (category == tr(c.name))
+            return true;
+    }
+    return false;
 }
 
 void
@@ -223,9 +266,26 @@ ExpansionTreeBinding::addDevice()
         page->editRow(slot);
         return;
     }
-    if (storage.contains(node)) {
+    if (const char *target = categoryTarget(); target && Settings::settings) {
+        Settings::settings->showManagerProperty(target, 0);
+        return;
+    }
+    if (cardCategory()) {
+        /* A slot of the motherboard before one behind a bridge. */
+        auto slot = emptySlots.first();
+        for (const auto &empty : emptySlots) {
+            if (empty.first == 0) {
+                slot = empty;
+                break;
+            }
+        }
+        show(slot.first, slot.second);
+        page->editRow(slot.second);
+        return;
+    }
+    if (const auto todo = toDo.value(node); !todo.isEmpty()) {
         QMenu menu;
-        menu.addAction(tr("Adding drives here: to do"))->setEnabled(false);
+        menu.addAction(todo)->setEnabled(false);
         menu.exec(add->mapToGlobal(QPoint(0, add->height())));
     }
 }
@@ -368,9 +428,10 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             if (entry.empty && slot.fixedCard.isEmpty()) {
                 freeSlots[{ board, entries[node[group]].row }].append(entry.row);
                 freeSlots[{ board, entry.row }].append(entry.row);
+                emptySlots.append({ board, entry.row });
             }
             if (entry.category == tr("Storage controllers"))
-                storage.insert({ board, entry.row });
+                toDo.insert({ board, entry.row }, tr("Adding drives here: to do"));
 
             /* Only the motherboard has cards that carry another board. */
             if (board == 0) {
@@ -429,6 +490,7 @@ ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, SettingsMachine *ma
     unsigned package = 0;
     if (auto *family = machine->findChild<QComboBox *>("comboBoxCPU"); family && family->currentData().isValid())
         package = cpu_families[family->currentData().toInt()].package;
+    toDo.insert({ 0, MemoryRow }, tr("Adding memory here: to do"));
     const auto &layout = page->layout;
     const auto  banks  = Expansion::Memory::populate(layout, page->machine, package, machine->currentRamKiB(),
                                                      machine_get_max_ram(id));
@@ -472,6 +534,7 @@ ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, SettingsMachine *ma
             entry.value = label == type ? tr("Empty") : tr("Empty · %1").arg(type);
             entry.empty = true;
         }
+        toDo.insert({ 0, entry.row }, tr("Adding memory here: to do"));
         entries.append(entry);
     }
 }
@@ -656,7 +719,7 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
                         controller.categoryIcon = controller.icon;
                     }
                     parent = addOther(entries, controller, target, index);
-                    storage.insert({ 0, entries[parent].row });
+                    toDo.insert({ 0, entries[parent].row }, tr("Adding drives here: to do"));
                 }
                 controllers.insert(group, parent);
             }
@@ -686,6 +749,13 @@ ExpansionTreeBinding::refresh()
     if (group)
         group->setTitle(tr("Devices"));
 
+    others.clear();
+    freeSlots.clear();
+    toDo.clear();
+    emptySlots.clear();
+    cardNodes.clear();
+    lptNodes.clear();
+    systemNode = isaNode = 0;
     QVector<TreeEntry> entries;
     auto              *machine = page->window()->findChild<SettingsMachine *>();
     if (!machine)
@@ -718,12 +788,6 @@ ExpansionTreeBinding::refresh()
     entries.append(memory);
     addMemory(entries, machine, int(entries.size() - 1));
 
-    others.clear();
-    freeSlots.clear();
-    storage.clear();
-    cardNodes.clear();
-    lptNodes.clear();
-    systemNode = isaNode = 0;
     addBoard(entries, 0, 0);
 
     /* A secondary board the machine supplies has no host slot. */

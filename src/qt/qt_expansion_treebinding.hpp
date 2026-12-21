@@ -77,15 +77,17 @@ public:
     void selected(int row);
 
 private:
-    void show(int board, int row);
-    void updateAdd();
-    void addDevice();
-    void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
-    void addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
-    void addPorts(QVector<Expansion::TreeEntry> &entries);
-    void addDrives(QVector<Expansion::TreeEntry> &entries);
-    int  addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
-                  int index);
+    void        show(int board, int row);
+    void        updateAdd();
+    void        addDevice();
+    const char *categoryTarget() const;
+    bool        cardCategory() const;
+    void        addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void        addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
+    void        addPorts(QVector<Expansion::TreeEntry> &entries);
+    void        addDrives(QVector<Expansion::TreeEntry> &entries);
+    int         addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
+                         int index);
 
     /* An entry edited on another page: the target and row of
        Settings::showManagerProperty(), and the drive it is, if any. */
@@ -105,10 +107,11 @@ private:
     QHash<int, int>              lptNodes; // LPT port index -> entry index.
     bool                         echo = true;
     /* What Add does on a node, by its board and row: the free slots of a
-       bus or the empty slot itself, or nothing yet on a storage
-       controller. */
+       bus or the empty slot itself, or, where it is still to do, such as
+       on a storage controller or the memory, a note saying so. */
     QHash<QPair<int, int>, QVector<int>> freeSlots;
-    QSet<QPair<int, int>>                storage;
+    QHash<QPair<int, int>, QString>      toDo;
+    QVector<QPair<int, int>>             emptySlots; // In the order shown.
     QPushButton                         *add = nullptr;
 
     SettingsExpansion     *page;
