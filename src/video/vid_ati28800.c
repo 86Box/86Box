@@ -490,8 +490,11 @@ ati28800_recalctimings(svga_t *svga)
         clock_sel |= 0x08;
 
     svga->interlace = !!(ati28800->regs[0xbe] & 0x02);
-    if (svga->interlace)
+    if (svga->interlace) {
         svga->dispend >>= 1;
+        /* svga->split already has the +1 of the line compare */
+        svga->split = ((svga->split - 1) >> 1) + 1;
+    }
 
     if (ati28800->regs[0xa3] & 0x10)
         svga->memaddr_latch |= 0x10000;
