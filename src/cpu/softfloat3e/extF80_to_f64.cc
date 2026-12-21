@@ -105,11 +105,11 @@ float64 extF80_to_f64(extFloat80_t a, struct softfloat_status_t *status)
         sigRef = sig;
         sig = (sig + roundIncrement)>>10;
         sig &= ~(uint64_t) (! (roundBits ^ 0x200) & roundNearEven);
-        if (! sig) exp = 0;
-        if (roundBits) {
-            softfloat_raiseFlags(status, softfloat_flag_inexact);
-            if ((sig << 10) > sigRef) softfloat_setRoundingUp(status);
-        }
+        /* Branchless, as softfloat_roundPackToExtF80_fast: the exponent of
+           a zero, the inexact flag and C1 */
+        exp &= -(int32_t) (sig != 0);
+        status->softfloat_exceptionFlags |= ((roundBits != 0) * softfloat_flag_inexact) |
+                                            (((roundBits != 0) & ((sig << 10) > sigRef)) * RAISE_SW_C1);
         return packToF64UI(sign, exp, sig);
     }
 }

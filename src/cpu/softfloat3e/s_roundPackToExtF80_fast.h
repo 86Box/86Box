@@ -71,6 +71,9 @@ softfloat_roundPackToExtF80_fast(bool sign, int32_t exp, uint64_t sig, uint64_t 
         sig |= (sigExtra != 0);
         if (!roundNearEven && (roundingMode != softfloat_round_near_maxMag))
             roundIncrement = (roundingMode == (sign ? softfloat_round_min : softfloat_round_max)) ? roundMask : 0;
+        /* Branchless where the decision follows the data (the inexact
+           flag, the tie, C1), which a predictor gets wrong half the time
+           on real data; a branch only for the rare carry out */
         roundBits = sig & roundMask;
         sigExact  = sig;
         sig       = (uint64_t) (sig + roundIncrement);
@@ -80,33 +83,30 @@ softfloat_roundPackToExtF80_fast(bool sign, int32_t exp, uint64_t sig, uint64_t 
             sigExact >>= 1;
         }
         roundIncrement = roundMask + 1;
-        if (roundNearEven && (roundBits << 1 == roundIncrement))
-            roundMask |= roundIncrement;
+        roundMask |= (uint64_t) (-(int64_t) (roundNearEven & ((roundBits << 1) == roundIncrement))) & roundIncrement;
         sig &= ~roundMask;
-        if (roundBits) {
-            softfloat_raiseFlags(status, softfloat_flag_inexact);
-            if (sig > sigExact)
-                softfloat_setRoundingUp(status);
-        }
+        status->softfloat_exceptionFlags |= ((roundBits != 0) * softfloat_flag_inexact) |
+                                            (((roundBits != 0) & (sig > sigExact)) * RAISE_SW_C1);
     } else {
-        bool doIncrement = (UINT64_C(0x8000000000000000) <= sigExtra);
+        uint64_t doIncrement = sigExtra >> 63;
+        uint64_t sigInc;
         if (!roundNearEven && (roundingMode != softfloat_round_near_maxMag))
-            doIncrement = (roundingMode == (sign ? softfloat_round_min : softfloat_round_max)) && sigExtra;
-        if (sigExtra)
-            softfloat_raiseFlags(status, softfloat_flag_inexact);
-        if (doIncrement) {
-            sigExact = sig;
-            ++sig;
-            if (!sig) {
-                ++exp;
-                sig = UINT64_C(0x8000000000000000);
-                sigExact >>= 1;
-            } else
-                sig &= ~(uint64_t) (!(sigExtra & UINT64_C(0x7FFFFFFFFFFFFFFF)) & roundNearEven);
-            if (sig > sigExact)
-                softfloat_setRoundingUp(status);
-        } else if (!sig)
-            exp = 0;
+            doIncrement = (roundingMode == (sign ? softfloat_round_min : softfloat_round_max)) & (sigExtra != 0);
+        status->softfloat_exceptionFlags |= (sigExtra != 0) * softfloat_flag_inexact;
+        sigInc = sig + doIncrement;
+        if (sigInc < sig) {
+            /* An all-ones significand rounded up: the next exponent */
+            ++exp;
+            sig = UINT64_C(0x8000000000000000);
+            status->softfloat_exceptionFlags |= RAISE_SW_C1;
+        } else {
+            /* A tie rounds to even: the bit the increment set comes off */
+            sigInc &= ~(uint64_t) (doIncrement & roundNearEven & ((sigExtra << 1) == 0));
+            status->softfloat_exceptionFlags |= (sigInc > sig) * RAISE_SW_C1;
+            /* A zero significand without an increment: a zero */
+            exp &= -(int32_t) !((sigInc == 0) & !doIncrement);
+            sig = sigInc;
+        }
     }
     z.signExp = packToExtF80UI64(sign, exp);
     z.signif  = sig;
