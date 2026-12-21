@@ -8,6 +8,8 @@
         <file>qt/icons/cassette.ico</file>
         <file>qt/icons/cdr.ico</file>
         <file>qt/icons/cdr_small.ico</file>
+        <file>qt/icons/cf_card.ico</file>
+        <file>qt/icons/cf_card_small.ico</file>
         <file>qt/icons/cdrom.ico</file>
         <file>qt/icons/cdrom_disabled.ico</file>
         <file>qt/icons/cdrom_mute.ico</file>
