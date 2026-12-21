@@ -79,6 +79,7 @@ test_pnp_profiles_output(void)
     port.com.stop_bits = 1;
     fifo8_create(&modem.data_pending, 256);
     fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.line_tx_data, 65536);
     fifo8_create(&modem.char_tx_data, 256);
     for (size_t i = 0; i < sizeof(test_pnp_profiles) / sizeof(test_pnp_profiles[0]); i++) {
         modem_pnp_init(&modem.pnp, test_pnp_profiles[i].value);
@@ -99,6 +100,7 @@ test_pnp_profiles_output(void)
     }
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.line_tx_data);
     fifo8_destroy(&modem.char_tx_data);
     log_length = 0;
     log_buffer[0] = '\0';
@@ -115,6 +117,116 @@ nvr_fopen(UNUSED(char *str), UNUSED(char *mode))
 
 /* Commands change volatile settings only; they must not be written to the profile,
    and ATZ must return echo and result codes to their defaults. */
+/* Run a data call for the given time with both directions busy, and count the bytes. */
+static void
+test_line_run(modem_t *modem, uint32_t ms, uint32_t *received, uint32_t *sent)
+{
+    double   next = 0.0;
+    uint8_t  byte;
+
+    *received = *sent = 0;
+    for (uint32_t now = 0; now < ms; now++) {
+        for (; next < (now + 1) * 1000.0; next += timer_period) {
+            while (fifo8_num_used(&modem->rx_data) < 64)
+                fifo8_push(&modem->rx_data, 'R');
+            host_to_modem_cb(modem);
+            *received += (uint32_t) modem_char_read(&byte, 1, modem);
+        }
+        while (modem->char_status & CHAR_COM_CTS)
+            modem_data_mode_process_byte(modem, 'S');
+        modem_line_tx_tick(modem);
+        *sent += modem->tx_count;
+        modem->tx_count = 0;
+    }
+}
+
+static int
+test_line_speed(void)
+{
+    static const struct {
+        uint32_t dte;
+        uint32_t rx_rate;
+        uint32_t tx_rate;
+        uint32_t received; /* bytes in 10 seconds */
+        uint32_t sent;
+    } cases[] = {
+        { 115200, 56000, 31200, 70000, 39000 },
+        { 115200, 33600, 33600, 42000, 42000 },
+        { 57600,   2400,  2400,  3000,  3000 },
+        { 115200,   300,   300,   300,   300 },
+        /* The serial port is the slower one: 9 bit times per byte. */
+        { 9600,   33600, 33600, 10667, 42000 }
+    };
+    modem_t     modem = { 0 };
+    char_port_t port  = { 0 };
+    uint32_t    received;
+    uint32_t    sent;
+
+    modem.char_port    = &port;
+    modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
+    fifo8_create(&modem.data_pending, 256);
+    fifo8_create(&modem.rx_data, 16384);
+    fifo8_create(&modem.line_tx_data, 65536);
+    fifo8_create(&modem.char_tx_data, 256);
+    modem_reset(&modem);
+    CHECK(modem.flowcontrol == MODEM_FLOW_HARDWARE);
+
+    /* Responses do not wait for RTS, data does. */
+    modem.dte_baudrate = 115200;
+    modem_send_res(&modem, ResOK);
+    host_to_modem_cb(&modem);
+    CHECK(fifo8_num_used(&modem.char_tx_data) == 1);
+    modem.char_rts = true;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        test_line_rate     = cases[i].rx_rate;
+        test_line_tx_rate  = cases[i].tx_rate;
+        modem.dte_baudrate = cases[i].dte;
+        modem_enter_connected_state(&modem);
+        fifo8_reset(&modem.data_pending);
+        fifo8_reset(&modem.char_tx_data);
+        modem.cooldown = false;
+        test_line_run(&modem, 10000, &received, &sent);
+        CHECK(received + 20 >= cases[i].received && received <= cases[i].received + 20);
+        CHECK(sent + 20 >= cases[i].sent && sent <= cases[i].sent + 20);
+
+        /* The guest is held off well before anything is lost. */
+        CHECK(!(modem.char_status & CHAR_COM_CTS));
+        CHECK(fifo8_num_used(&modem.line_tx_data) <= 4096);
+
+        /* Hanging up drops what is left. */
+        CHECK(!fifo8_is_empty(&modem.rx_data) && !fifo8_is_empty(&modem.line_tx_data));
+        modem_enter_idle_state(&modem);
+        CHECK(fifo8_is_empty(&modem.rx_data) && fifo8_is_empty(&modem.line_tx_data));
+        CHECK(modem.char_status & CHAR_COM_CTS);
+    }
+    test_line_rate = test_line_tx_rate = 33600;
+
+    /* The escape sequence works right away, no matter what is waiting for the line. */
+    modem_enter_connected_state(&modem);
+    for (int i = 0; i < 1000; i++)
+        modem_data_mode_process_byte(&modem, 'S');
+    modem.plusinc = 1;
+    for (int i = 0; i < 3; i++)
+        modem_data_mode_process_byte(&modem, modem.reg[MREG_ESCAPE_CHAR]);
+    CHECK(modem.plusinc == 4 && fifo8_num_used(&modem.line_tx_data) == 1003);
+    modem_enter_idle_state(&modem);
+
+    /* Fax and voice calls are not slowed down. */
+    modem.fax_class = 1;
+    modem_enter_connected_state(&modem);
+    modem_data_mode_process_byte(&modem, 'F');
+    CHECK(modem.tx_count == 1 && fifo8_is_empty(&modem.line_tx_data));
+    modem_enter_idle_state(&modem);
+    status_updates = 0;
+
+    fifo8_destroy(&modem.data_pending);
+    fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.line_tx_data);
+    fifo8_destroy(&modem.char_tx_data);
+    return 0;
+}
+
 static int
 test_volatile_settings_not_saved_by_commands(void)
 {
@@ -125,6 +237,7 @@ test_volatile_settings_not_saved_by_commands(void)
     modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
     fifo8_create(&modem.data_pending, 256);
     fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.line_tx_data, 65536);
     fifo8_create(&modem.char_tx_data, 256);
     modem_reset(&modem);
     modem_profile_init(&modem.profile, modem_profile_state(&modem), "test", "char", 0);
@@ -138,6 +251,7 @@ test_volatile_settings_not_saved_by_commands(void)
 
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.line_tx_data);
     fifo8_destroy(&modem.char_tx_data);
     return 0;
 }
@@ -180,6 +294,7 @@ test_modulation_selection(void)
     modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
     fifo8_create(&modem.data_pending, 256);
     fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.line_tx_data, 65536);
     fifo8_create(&modem.char_tx_data, 256);
     modem_reset(&modem);
     modem_profile_init(&modem.profile, modem_profile_state(&modem), "test", "char", 0);
@@ -216,6 +331,7 @@ test_modulation_selection(void)
 
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.line_tx_data);
     fifo8_destroy(&modem.char_tx_data);
     status_updates = 0;
     return 0;
@@ -230,6 +346,7 @@ main(void)
 
     CHECK(test_modem_config() == 0);
     CHECK(test_modulation_selection() == 0);
+    CHECK(test_line_speed() == 0);
     CHECK(test_pnp_profiles_output() == 0);
     modem.char_port = &port;
     modem.baudrate = modem.dte_baudrate = 115200;
@@ -238,6 +355,7 @@ main(void)
     modem.reg[MREG_LF_CHAR] = '\n';
     fifo8_create(&modem.data_pending, 256);
     fifo8_create(&modem.rx_data, 16384);
+    fifo8_create(&modem.line_tx_data, 65536);
     fifo8_create(&modem.char_tx_data, 256);
 
     modem.char_status = CHAR_COM_CTS | CHAR_COM_DSR | CHAR_COM_RI;
@@ -437,6 +555,7 @@ main(void)
     CHECK(test_modem_quick_connect(&modem) == 0);
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.line_tx_data);
     fifo8_destroy(&modem.char_tx_data);
     CHECK(test_volatile_settings_not_saved_by_commands() == 0);
     return 0;

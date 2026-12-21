@@ -566,6 +566,16 @@ modem_sound_line_rate(modem_sound_t *sound, uint32_t baud)
     return hs_pair_rates[modem_sound_standard(sound, baud)];
 }
 
+uint32_t
+modem_sound_line_tx_rate(modem_sound_t *sound, uint32_t baud)
+{
+    const int std = modem_sound_standard(sound, baud);
+
+    if (sound && atomic_load(&sound->ms_standard) != MODEM_SOUND_STD_AUTO && atomic_load(&sound->ms_up))
+        return (uint32_t) atomic_load(&sound->ms_up);
+    return (std <= MODEM_SOUND_STD_V32BIS) ? hs_pair_rates[std] : hs_up_rate(std, 0);
+}
+
 int
 modem_sound_set_modulation(modem_sound_t *sound, const modem_sound_modulation_t *modulation)
 {
