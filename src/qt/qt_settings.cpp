@@ -198,9 +198,12 @@ Settings::Settings(QWidget *parent, int layout)
         connect(back, &QPushButton::clicked, this, [this] {
             showPage(directPage >= 0 ? directPage : PAGE_EXPANSION);
         });
-        // The device tree lists the ports and drives of these pages.
-        if (treeMode)
+        // The device tree lists the ports, drives and input devices of these pages.
+        if (treeMode) {
             ensurePage(PAGE_HARDDISKS);
+            ensurePage(PAGE_INPUT);
+            ensurePage(PAGE_STORAGE);
+        }
         showPage(PAGE_EXPANSION);
     } else {
         showFirstPage();

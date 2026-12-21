@@ -23,7 +23,7 @@
  *            the binding, refresh() calls refresh(), selectRow() calls
  *            selected();
  *          - from the Machine page: comboBoxMachine, comboBoxCPU,
- *            comboBoxSpeed and spinBoxRAM;
+ *            comboBoxSpeed, and spinBoxRAM;
  *          - Settings::currentMachine() and machine_chipset_description()
  *            of machine_table.c.
  *
@@ -32,6 +32,9 @@
  *
  *          - from the Ports page: checkBoxSerial1-4, comboBoxCom1-4,
  *            checkBoxParallel1-4 and comboBoxLpt1-4;
+ *          - from the Input page: comboBoxKeyboard, comboBoxMouse,
+ *            comboBoxTablet and comboBoxJoystick0;
+ *          - from the Storage controllers page: checkBoxCassette;
  *          - the DriveTreeView of each drive page, by its object name,
  *            and Harddrives::ControllerGroups for the controller that
  *            owns each drive;

@@ -28,7 +28,9 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/machine.h>
+#include <86box/device.h>
 #include <86box/hdd.h>
+#include <86box/mouse.h>
 /* Defined in machine_table.c, declared by the Expansion page. */
 const char *machine_chipset_description(int m);
 }
@@ -366,35 +368,135 @@ ExpansionTreeBinding::addOther(QVector<TreeEntry> &entries, TreeEntry entry, con
     return int(entries.size() - 1);
 }
 
-/* The serial and parallel ports the machine has turned on, with what is
-   plugged into them. */
+/* A pointing device chosen on the Input page, and the serial port it
+   takes, if any. */
+struct Pointer {
+    QString     name;
+    const char *target; // Of Settings::showManagerProperty().
+    uint32_t    flags;
+    int         port = -1;
+};
+
+static QVector<Pointer>
+pointers(QWidget *window)
+{
+    QVector<Pointer> list;
+    for (const bool tablet : { false, true }) {
+        auto *combo = window->findChild<QComboBox *>(tablet ? "comboBoxTablet" : "comboBoxMouse");
+        if (!combo || combo->currentData().toInt() <= 0)
+            continue;
+        const int       type   = combo->currentData().toInt();
+        const device_t *device = tablet ? tablet_get_device(type) : mouse_get_device(type);
+        if (!device)
+            continue;
+        Pointer pointer { combo->currentText(), tablet ? "Tablet" : "Mouse", device->flags };
+        if (device->flags & DEVICE_COM) {
+            device_context(device);
+            pointer.port = device_get_config_int("port");
+            device_context_restore();
+        }
+        list.append(pointer);
+    }
+    return list;
+}
+
+/* Every port the machine has, with what is plugged into it or None: the
+   keyboard and mouse ports, the serial and parallel ports turned on, and
+   the game port. They hang off the ISA bus, as the chips behind them. */
 void
 ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
 {
-    auto *window = page->window();
+    auto      *window  = page->window();
+    const int  id      = Settings::settings ? Settings::settings->currentMachine() : -1;
+    const auto devices = pointers(window);
+    auto       port    = [&](const QString &name, const char *iconName, const QString &device, const char *target,
+                             int index, const QString &category = { }) {
+        TreeEntry entry;
+        entry.parent = isaNode;
+        entry.icon   = icon(iconName);
+        entry.name   = name;
+        entry.value  = device.isEmpty() ? tr("None") : device;
+        if (!device.isEmpty() && !category.isEmpty()) {
+            entry.category     = category;
+            entry.categoryIcon = entry.icon;
+            entry.typeName     = device;
+        }
+        return addOther(entries, entry, target, index);
+    };
+    if (id < 0)
+        return;
+
+    /* The keyboard port, and the mouse beside it. */
+    QString keyboardPort = tr("Keyboard");
+    if (machine_has_bus(id, MACHINE_BUS_PS2_PORTS))
+        keyboardPort = tr("PS/2 keyboard port");
+    else if (machine_has_bus(id, MACHINE_BUS_AT_KBD))
+        keyboardPort = tr("AT keyboard port");
+    else if (machine_has_bus(id, MACHINE_BUS_XT_KBD))
+        keyboardPort = tr("XT keyboard port");
+    else if (machine_has_bus(id, MACHINE_BUS_HIL))
+        keyboardPort = tr("HIL port");
+    if (auto *keyboard = window->findChild<QComboBox *>("comboBoxKeyboard"))
+        port(keyboardPort, "input_devices", keyboard->currentText(), "Keyboard", 0, tr("Keyboards"));
+
+    /* The cassette port of the IBM PC and PCjr. */
+    if (machine_has_bus(id, MACHINE_BUS_CASSETTE)) {
+        auto *cassette = window->findChild<QCheckBox *>("checkBoxCassette");
+        port(tr("Cassette port"), "cassette", cassette && cassette->isChecked() ? tr("Cassette recorder") : QString(),
+             "StorageController", 0, tr("Tape drives"));
+    }
+
+    const QString mice = tr("Mice and other pointing devices");
+    if (machine_has_bus(id, MACHINE_BUS_PS2_PORTS)) {
+        QString mouse;
+        for (const auto &d : devices) {
+            if (d.flags & DEVICE_PS2_KBC)
+                mouse = d.name;
+        }
+        port(tr("PS/2 mouse port"), "input_devices", mouse, "Mouse", 0, mice);
+    }
+    /* A mouse on a bus card, the HIL or a port of the machine's own. */
+    for (const auto &d : devices) {
+        if (d.flags & (DEVICE_COM | DEVICE_PS2_KBC | DEVICE_USB))
+            continue;
+        const QString name = (d.flags & DEVICE_HIL) ? tr("HIL port") : (d.flags & DEVICE_ISA) ? tr("Bus mouse")
+                                                                                              : tr("Mouse port");
+        port(name, "input_devices", d.name, d.target, 0, mice);
+    }
+
     for (const bool serial : { true, false }) {
         for (int i = 0; i < 4; i++) {
             auto *on     = window->findChild<QCheckBox *>(QString(serial ? "checkBoxSerial%1" : "checkBoxParallel%1").arg(i + 1));
             auto *device = window->findChild<QComboBox *>(QString(serial ? "comboBoxCom%1" : "comboBoxLpt%1").arg(i + 1));
             if (!on || !device || !on->isEnabled() || !on->isChecked())
                 continue;
-            TreeEntry entry;
-            entry.parent   = isaNode;
-            entry.icon     = icon("ports");
-            entry.name     = (serial ? tr("COM%1") : tr("LPT%1")).arg(i + 1);
-            entry.typeName = (serial ? tr("Serial port (%1)") : tr("Parallel port (%1)")).arg(entry.name);
-            /* A port the mouse or a network link holds has no choice left. */
+            QString attached;
             if (device->currentData().toInt() > 0)
-                entry.value = device->currentText();
-            else if (!device->isEnabled() && device->count() > 1)
-                entry.value = tr("In use");
-            entry.category     = tr("Ports (COM & LPT)");
-            entry.categoryIcon = entry.icon;
-            const int index    = addOther(entries, entry, serial ? "Serial" : "Parallel", i);
+                attached = device->currentText();
+            for (const auto &d : devices) {
+                if (serial && (d.flags & DEVICE_COM) && d.port == i)
+                    attached = d.name;
+            }
+            /* What holds it otherwise, such as a network link. */
+            if (attached.isEmpty() && !device->isEnabled() && device->count() > 1)
+                attached = tr("In use");
+            const QString name          = (serial ? tr("COM%1") : tr("LPT%1")).arg(i + 1);
+            const int     index         = port(name, serial ? "serial_ports" : "parallel_ports", attached,
+                                               serial ? "Serial" : "Parallel", i);
+            entries[index].category     = tr("Ports (COM & LPT)");
+            entries[index].categoryIcon = entries[index].icon;
+            entries[index].typeName     = (serial ? tr("Serial port (%1)") : tr("Parallel port (%1)")).arg(name);
             if (!serial)
                 lptNodes.insert(i, index);
         }
     }
+
+    /* The game port of the machine's own, or the one a joystick is on. */
+    auto      *joystick = window->findChild<QComboBox *>("comboBoxJoystick0");
+    const bool chosen   = joystick && joystick->currentData().toInt() > 0;
+    if (chosen || machine_has_flags(id, MACHINE_GAMEPORT))
+        port(tr("Game port"), "usb_gamepad", chosen ? joystick->currentText() : QString(), "Joystick", 0,
+             tr("Human Interface Devices"));
 }
 
 /* Each drive under its controller: the card in a slot, the parallel port,
