@@ -16,10 +16,13 @@ class QGroupBox;
 class QTabBar;
 class Settings;
 class ExpansionPreview;
+class ExpansionTreeBinding;
 struct _device_;
 
 class SettingsExpansion : public QWidget {
     Q_OBJECT
+    // The device tree layout reads this page; see qt_expansion_treebinding.hpp.
+    friend class ExpansionTreeBinding;
 
 public:
     explicit SettingsExpansion(Settings *parent);
@@ -106,6 +109,7 @@ private:
     Expansion::Layout layout;
     QHash<QString, Assignment> assignments;
     QHash<QString, Assignment> savedAssignments;
+    ExpansionTreeBinding *treeBinding = nullptr;
 };
 
 #endif

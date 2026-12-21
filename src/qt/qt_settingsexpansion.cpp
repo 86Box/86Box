@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "qt_settingsexpansion.hpp"
+#include "qt_expansion_treebinding.hpp"
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsmachine.hpp"
@@ -2149,6 +2150,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     connect(removeCard,&QPushButton::clicked,this,[this] {
         removeSlot(currentRow());
     });
+    if (settings->treeMode) treeBinding=new ExpansionTreeBinding(this);
 }
 
 const Expansion::Layout &SettingsExpansion::board() const
@@ -2637,6 +2639,7 @@ void SettingsExpansion::selectRow(int row)
         row=-1;
     preview->selected=row;
     preview->update();
+    if (treeBinding) treeBinding->selected(row);
     if (row<0) {
         noteIcon->setPixmap(settingsIcon(active ? "isa_memory" : "machine").pixmap(24,24));
         noteTitle->setText(active ? tabs->tabText(active) : tr("System"));
@@ -3133,6 +3136,7 @@ void SettingsExpansion::refresh()
     if (!unplaced.isEmpty()) warnings << tr("No compatible slot: %1").arg(unplaced.join(", "));
     status->setText(warnings.join("\n"));
     status->setVisible(!warnings.isEmpty());
+    if (treeBinding) treeBinding->refresh();
     selectRow(currentRow());
 }
 
