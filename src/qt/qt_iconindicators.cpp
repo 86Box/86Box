@@ -29,7 +29,7 @@ getIndicatorIcon(IconIndicator indicator)
         case Eject:
             return QIcon(":/settings/qt/icons/eject.ico");
         case Export:
-            return QIcon(":/settings/qt/icons/eject.ico");
+            return QIcon(":/settings/qt/icons/export.ico");
         default:
             return QIcon();
     }
