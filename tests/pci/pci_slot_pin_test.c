@@ -1,5 +1,19 @@
-/* Check that add-in PCI cards that remember a slot get it back, and what
-   happens when they cannot. */
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Tests of pinning add-in PCI cards to the slot they were last in:
+ *          the cards that remember a slot get it back, and what happens when
+ *          they cannot.
+ *
+ * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
+ *
+ *          Copyright 2026 lotarkiss.
+ */
 #include <stdio.h>
 #include <86box/pci_slot_pin.h>
 

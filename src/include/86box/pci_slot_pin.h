@@ -7,6 +7,10 @@
  *          This file is part of the 86Box distribution.
  *
  *          Pinning add-in PCI cards to the slot they were last in.
+ *
+ * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
+ *
+ *          Copyright 2026 lotarkiss.
  */
 #ifndef EMU_PCI_SLOT_PIN_H
 #define EMU_PCI_SLOT_PIN_H

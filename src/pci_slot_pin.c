@@ -14,6 +14,10 @@
  *          down, to another device number and IRQ, and the guest sees new
  *          hardware. With a slot remembered per card, the cards that have
  *          one are placed first, and only the rest go first-fit.
+ *
+ * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
+ *
+ *          Copyright 2026 lotarkiss.
  */
 #include <stdint.h>
 #include <86box/pci_slot_pin.h>
