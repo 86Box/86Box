@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QMap>
 #include <QSet>
+#include <QStyle>
 #include <QTreeWidget>
 #include <QTimer>
 #include <QTreeWidgetItemIterator>
@@ -137,8 +138,12 @@ DeviceTree::addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QStri
     item->setText(1, value);
     item->setData(0, BoardRole, entry.board);
     item->setData(0, RowRole, entry.row);
-    if (entry.empty)
+    /* An empty slot or socket is greyed, so what the machine holds stands out. */
+    if (entry.empty) {
+        const int size = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, tree);
+        item->setIcon(0, QIcon(entry.icon.pixmap(QSize(size, size), devicePixelRatioF(), QIcon::Disabled)));
         item->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
+    }
     return item;
 }
 
