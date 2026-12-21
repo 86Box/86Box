@@ -31,6 +31,9 @@
 #include <86box/device.h>
 #include <86box/dma.h>
 #include <86box/pci.h>
+#include <86box/pci_slot_pin.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/chipset.h>
 #include <86box/keyboard.h>
 #include <86box/plat_unused.h>
@@ -59,6 +62,14 @@ typedef struct pci_card_desc_t {
     void        (*write)(int func, int addr, int len, uint8_t val, void *priv);
     uint8_t     (*read)(int func, int addr, int len, void *priv);
     uint8_t     *slot;
+    /* Slot pinning, for an add-in card only: the config section of the
+       device instance that added it (NULL if none), the key the slot number
+       is kept under there, the slot number asked for (0 for none), and
+       whether the pinning pass has placed the card. */
+    char   *pin_section;
+    char    pin_key[24];
+    uint8_t pin_request;
+    uint8_t pinned;
 } pci_card_desc_t;
 
 typedef struct pci_mirq_t {
@@ -88,6 +99,8 @@ static const char *pci_dropped_cards[PCI_CARDS_NUM];
 /* Numbering of the add-in slots, in the order the machine registers them. */
 static uint8_t     last_slot_number;
 static uint8_t     pci_dropped_num;
+/* A card's remembered slot was written to the config in the last pass. */
+static int         pci_pins_changed;
 static uint8_t     pci_pmc = 0;
 static uint8_t     last_pci_card = 0;
 static uint8_t     last_normal_pci_card = 0;
@@ -1329,6 +1342,130 @@ pci_find_slot(uint8_t add_type, uint8_t ignore_slot)
     return ret;
 }
 
+/* Note where an add-in card's slot is remembered: in the config section of
+   the device instance adding it, as pci_slot (pci_slot_2, ... for a further
+   card the same instance adds), and read the slot asked for. */
+static void
+pci_pin_prepare(pci_card_desc_t *dev)
+{
+    const char *section = device_context_get_name();
+    int         nth     = 0;
+    int         req;
+
+    dev->pin_section = NULL;
+    dev->pin_request = 0;
+    dev->pinned      = 0;
+
+    if (section == NULL)
+        return;
+
+    for (uint8_t i = 0; i < next_pci_card; i++) {
+        if ((pci_card_descs[i].pin_section != NULL) && !strcmp(pci_card_descs[i].pin_section, section))
+            nth++;
+    }
+
+    dev->pin_section = strdup(section);
+    if (dev->pin_section == NULL)
+        return;
+
+    if (nth > 0)
+        snprintf(dev->pin_key, sizeof(dev->pin_key), "pci_slot_%i", nth + 1);
+    else
+        snprintf(dev->pin_key, sizeof(dev->pin_key), "pci_slot");
+
+    req              = config_get_int(dev->pin_section, dev->pin_key, 0);
+    dev->pin_request = ((req > 0) && (req < 256)) ? (uint8_t) req : 0;
+}
+
+/* Place the add-in cards that remember a slot, before any card goes
+   first-fit. The slot a bridge will take when the cards overflow is kept
+   free for it. */
+static void
+pci_pin_place(void)
+{
+    pci_pin_slot_t slots[PCI_CARDS_NUM];
+    uint8_t        requests[PCI_CARDS_NUM];
+    int            out[PCI_CARDS_NUM];
+    int            bridge = (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES);
+
+    for (uint8_t i = 0; i < last_pci_card; i++) {
+        const pci_card_t *card = &pci_cards[i];
+
+        slots[i].number = card->slot_number;
+        slots[i].usable = (card->type == PCI_CARD_NORMAL) && !card->read && !card->write && !(bridge && (i == last_normal_pci_card_id));
+    }
+
+    for (uint8_t i = 0; i < next_pci_card; i++)
+        requests[i] = pci_card_descs[i].pin_request;
+
+    pci_pin_assign(slots, last_pci_card, requests, next_pci_card, out);
+
+    for (uint8_t i = 0; i < next_pci_card; i++) {
+        pci_card_desc_t *dev = &pci_card_descs[i];
+        pci_card_t      *card;
+
+        if (out[i] < 0)
+            continue;
+
+        card        = &pci_cards[out[i]];
+        card->read  = dev->read;
+        card->write = dev->write;
+        card->priv  = dev->priv;
+        card->type |= (dev->type & PCI_CARD_VFIO);
+
+        *(dev->slot) = (uint8_t) out[i];
+        dev->pinned  = 1;
+        pci_log("pci_pin_place(): %s pinned to slot %i\n", dev->pin_section, dev->pin_request);
+    }
+}
+
+/* Remember the slot each add-in card ended up in, so that it stays there
+   when other cards come and go. */
+static void
+pci_pin_save(void)
+{
+    for (uint8_t i = 0; i < next_pci_card; i++) {
+        const pci_card_desc_t *dev = &pci_card_descs[i];
+        uint8_t                s;
+
+        if (dev->pin_section == NULL)
+            continue;
+
+        s = *(dev->slot);
+        if ((s == PCI_CARD_INVALID) || (s >= last_pci_card) || (pci_cards[s].slot_number == 0))
+            continue;
+
+        if (pci_cards[s].slot_number != dev->pin_request) {
+            if (dev->pin_request != 0)
+                pci_log("pci_pin_save(): %s asked for slot %i, got slot %i\n",
+                        dev->pin_section, dev->pin_request, pci_cards[s].slot_number);
+            config_set_int(dev->pin_section, (char *) dev->pin_key, pci_cards[s].slot_number);
+            pci_pins_changed = 1;
+        }
+    }
+}
+
+static void
+pci_pin_free(void)
+{
+    for (uint8_t i = 0; i < PCI_CARDS_NUM; i++) {
+        free(pci_card_descs[i].pin_section);
+        pci_card_descs[i].pin_section = NULL;
+        pci_card_descs[i].pin_request = 0;
+        pci_card_descs[i].pinned      = 0;
+    }
+}
+
+int
+pci_slot_pins_changed(void)
+{
+    int ret = pci_pins_changed;
+
+    pci_pins_changed = 0;
+
+    return ret;
+}
+
 /* Add a PCI card. */
 void
 pci_add_card(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, void *priv),
@@ -1348,6 +1485,14 @@ pci_add_card(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, void
         dev->slot  = slot;
 
         *(dev->slot) = PCI_CARD_INVALID;
+
+        if (add_type == PCI_ADD_NORMAL)
+            pci_pin_prepare(dev);
+        else {
+            dev->pin_section = NULL;
+            dev->pin_request = 0;
+            dev->pinned      = 0;
+        }
 
         next_pci_card++;
         if (add_type == PCI_ADD_NORMAL)
@@ -1537,6 +1682,8 @@ pci_register_cards(void)
     next_normal_pci_card = 0;
 
     if (next_pci_card > 0) {
+        pci_pin_place();
+
         for (uint8_t i = 0; i < next_pci_card; i++) {
 #ifdef ENABLE_PCI_LOG
             type = pci_card_descs[i].type;
@@ -1554,11 +1701,17 @@ pci_register_cards(void)
                 (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES))
                 device_add_inst(&dec21150_device, last_pci_bus);
 
+            if (pci_card_descs[i].pinned)
+                continue;
+
             pci_register_card(i);
             pci_log("pci_register_cards(): PCI card #%02i: type = %02X, pci device = %02X:%02X\n",
                     i, type, pci_cards[*slot].bus, pci_cards[*slot].id);
         }
     }
+
+    pci_pin_save();
+    pci_pin_free();
 
     if (pci_dropped_num > 0) {
         char message[4096];
@@ -1604,6 +1757,7 @@ pci_slots_clear(void)
     next_pci_card        = 0;
     normal_pci_cards     = 0;
     next_normal_pci_card = 0;
+    pci_pin_free();
 
     for (i = 0; i < PCI_CARDS_NUM; i++)
         pci_clear_slot(i);

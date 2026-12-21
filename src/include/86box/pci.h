@@ -329,6 +329,8 @@ extern void        pci_add_bridge(uint8_t agp, uint8_t (*read)(int func, int add
 
 /* Register the cards that have been added into slots. */
 extern void        pci_register_cards(void);
+/* 1 if the last pci_register_cards() wrote a card's remembered slot to the config. */
+extern int         pci_slot_pins_changed(void);
 
 /* Enumerate the registered slots for the UI: a slot is reported when a card
    has been bound to it, together with the bus number the guest sees it on and
