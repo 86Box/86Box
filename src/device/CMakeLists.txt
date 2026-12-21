@@ -58,6 +58,7 @@ add_library(dev OBJECT
     kbc_ps2_m25.c
     kbc_tvis.c
     kbc_xt.c
+    kbc_ec1834.c
     keyboard.c
     keyboard_dev_at.c
     keyboard_dev_xt.c

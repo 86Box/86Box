@@ -334,6 +334,12 @@ Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
 ctest --test-dir build --output-on-failure -R '^CartridgeTest\.'
 ```
 
+# EC 1834 system board
+
+Build `kbc_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^kbc_ec1834$'`.
+
+The tests build `src/device/kbc_ec1834.c` with the real 8255 of `src/ppi.c` and mocked timers, interrupts and I/O bus. They cover the DIP switch S1 readout, ports B and C, the `/IOCHCK` latch with the NMI address register and the NMI mask, and the keyboard: reset handshake, acknowledgement through PB7, KBCLK hold and the 16-byte FIFO.
+
 # MicroTouch
 
 The MicroTouch tests exercise `src/device/mouse_microtouch_touchscreen.c` in isolation against the MicroTouch Touch Controllers Reference Guide: serial port, timers and host mouse are mocked, commands go in byte by byte and each byte slot of the controller's transmit timer is stepped by hand. They cover the data formats (Tablet, Decimal, Hexadecimal, Binary, Zone, Raw), the operating modes (Stream, Point, Down/Up, Polled, Inactive, Status), calibration acknowledgements, NOVRAM settings across a power cycle, Restore Defaults and the status commands.

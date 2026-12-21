@@ -17,9 +17,18 @@
 
 #define EC1834_CPU_CLOCK 4915200 /* 14.7456 MHz crystal / 3 */
 
+/* For an adapter that pulls /IOCHCK low on accesses to I/O ports it does not
+   allow. Returns 0, and does nothing, if the machine is not an EC 1834; a size
+   of 0 only asks that. */
+extern int ec1834_iochck_range(uint16_t base, uint16_t size);
+
 #ifdef EMU_DEVICE_H
 /* KR580IK57 (8257) DMA controller with the board's page registers. */
 extern const device_t dma_i8257_ec1834_device;
+/* System board PPI: DIP switches, keyboard interface, NMI sources. */
+extern const device_t kbc_ec1834_device;
+/* K 7673 keyboard. kbc_ec1834_device emulates it, this only names it. */
+extern const device_t keyboard_k7673_device;
 #endif
 
 #endif /*EMU_EC1834_H*/

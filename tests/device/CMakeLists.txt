@@ -79,6 +79,19 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(kbc_ec1834_tests
+        kbc_ec1834_test.c
+        ../../src/ppi.c
+    )
+    target_include_directories(kbc_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME kbc_ec1834 COMMAND kbc_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(ibm_pc700_power_tests
         ibm_pc700_power_test.cpp
         ../../src/device/ibm_pc700_power.c
