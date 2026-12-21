@@ -711,6 +711,54 @@ test_gdc_clock_domains(void)
 }
 
 static void
+test_gdc_pram_burst(void)
+{
+    pc98_86box_t  *d         = new_video_core();
+    const uint64_t saved_tsc = tsc, saved_usec = TIMER_USEC;
+    TIMER_USEC = 21ULL << 32;
+    tsc        = 0;
+    setup_clock_test(d);
+
+    /* Policenauts ends a screen shake with two sets of indexed PRAM writes.
+     * Both repeat the last byte. Losing the second SAD low byte leaves 0040h. */
+    static const uint8_t scroll[][8] = {
+        { 0x40, 0x01, 0x80, 0x18, 0, 0, 0x80, 0 },
+        { 0x00, 0x00, 0x00, 0x19, 0, 0, 0x00, 0 }
+    };
+    for (unsigned i = 0; i < 2; i++) {
+        for (unsigned j = 0; j < 9; j++) {
+            unsigned addr = j < 8 ? j : 7;
+            pc98_outb(0xa2, 0x70 + addr, d);
+            tsc += 30;
+            pc98_outb(0xa0, scroll[i][addr], d);
+            tsc += 30;
+        }
+    }
+    tsc += 2000;
+    pc98_gdc_sync(d);
+    upd7220_partition_t area;
+    upd7220_get_graphics_partition(&d->core.graph_gdc, 0, &area);
+    CHECK(area.sad == 0 && area.len == 400);
+
+    /* The two chips can accept commands independently. Their data ports
+     * share the respective command port's recovery time. */
+    uint64_t start = tsc;
+    uint64_t text  = pc98_gdc_deadline(d, 0, 4);
+    uint64_t graph = pc98_gdc_deadline(d, 1, 4);
+    pc98_outb(0xa2, 0x70, d);
+    pc98_outb(0x62, 0x70, d);
+    CHECK(tsc == start);
+    pc98_outb(0x60, 0, d);
+    CHECK(tsc == start + text);
+    pc98_outb(0xa0, 0, d);
+    CHECK(tsc == start + graph);
+
+    free_video_core(d);
+    tsc        = saved_tsc;
+    TIMER_USEC = saved_usec;
+}
+
+static void
 test_gdc_vertical_blank_status(void)
 {
     pc98_86box_t *d     = new_video_core();
@@ -1277,6 +1325,7 @@ main(void)
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();
     test_gdc_clock_domains();
+    test_gdc_pram_burst();
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
     test_ap2_backup_ram();
