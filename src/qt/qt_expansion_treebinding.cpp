@@ -36,6 +36,7 @@ extern "C" {
 #include <86box/hdd.h>
 #include <86box/keyboard.h>
 #include <86box/mouse.h>
+#include <86box/pcmcia.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
 /* Defined in machine_table.c, declared by the Expansion page. */
@@ -764,6 +765,47 @@ ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
     }
 }
 
+/* The PC Card bridge and its sockets, with the card in each. A bridge of
+   the machine's own or on PCI sits on the first bus, one on ISA on the
+   ISA bus. */
+void
+ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
+{
+    auto *bridge = page->window()->findChild<QComboBox *>("comboBoxPcmciaController");
+    if (!bridge || !Settings::settings)
+        return;
+    const int type = bridge->currentData().toInt();
+    if (type < 0)
+        return;
+    const QString category = tr("PCMCIA");
+
+    TreeEntry controller;
+    controller.parent       = pcmcia_controller_is_internal(type) || pcmcia_controller_is_pci(type) ? systemNode : isaNode;
+    controller.icon         = icon("pcmcia");
+    controller.name         = tr("PC Card bridge");
+    controller.value        = bridge->currentText();
+    controller.category     = category;
+    controller.categoryIcon = controller.icon;
+    const int parent        = addOther(entries, controller, "IsaRtc", 0);
+    others.last().tab       = "tabPcmcia";
+
+    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        const int card = Settings::settings->currentPcmciaCard(s);
+        TreeEntry socket;
+        socket.parent = parent;
+        socket.icon   = icon("pcmcia");
+        socket.name   = tr("Socket %1").arg(QChar('A' + s));
+        if (card > 0) {
+            socket.value        = QString::fromUtf8(pcmcia_card_get_name(card));
+            socket.category     = category;
+            socket.categoryIcon = socket.icon;
+        } else
+            socket.value = tr("None");
+        addOther(entries, socket, "IsaRtc", 0);
+        others.last().tab = "tabPcmcia";
+    }
+}
+
 /* Each drive under its controller: the card in a slot, the parallel port,
    or else a controller of the machine's own on its first bus. */
 void
@@ -891,6 +933,7 @@ ExpansionTreeBinding::refresh()
 
     addPorts(entries);
     addUsb(entries);
+    addPcmcia(entries);
     addDrives(entries);
 
     tree->setEntries(entries);

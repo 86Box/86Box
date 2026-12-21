@@ -39,6 +39,8 @@
  *          - from the Input page: comboBoxKeyboard, comboBoxMouse,
  *            comboBoxTablet and comboBoxJoystick0;
  *          - from the Storage controllers page: checkBoxCassette;
+ *          - from the PCMCIA tab, tabPcmcia: comboBoxPcmciaController,
+ *            and Settings::currentPcmciaCard();
  *          - the DriveTreeView of each drive page, by its object name,
  *            and Harddrives::ControllerGroups for the controller that
  *            owns each drive;
@@ -87,6 +89,7 @@ private:
     void        addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
     void        addPorts(QVector<Expansion::TreeEntry> &entries);
     void        addUsb(QVector<Expansion::TreeEntry> &entries);
+    void        addPcmcia(QVector<Expansion::TreeEntry> &entries);
     void        addDrives(QVector<Expansion::TreeEntry> &entries);
     int         addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
                          int index);
