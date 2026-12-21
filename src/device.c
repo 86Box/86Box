@@ -1408,6 +1408,17 @@ device_context_get_device(void)
     return device_current.dev;
 }
 
+/* The config section of the device instance being set up, or NULL when
+   no device is: what its own options are kept under. */
+const char *
+device_context_get_name(void)
+{
+    if ((device_current.dev == NULL) || (device_current.name[0] == '\0'))
+        return NULL;
+
+    return device_current.name;
+}
+
 const device_t device_none = {
     .name          = "None",
     .internal_name = "none",
