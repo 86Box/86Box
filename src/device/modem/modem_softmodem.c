@@ -1628,16 +1628,13 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
 
 void
 softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
-                 int16_t *rx_sample, int *monitor_audio)
+                 int16_t *rx_sample)
 {
     int16_t out_rx = 0;
-    int     mon    = 0;
 
     if (!sm || !sm->off_hook) {
         if (rx_sample)
             *rx_sample = 0;
-        if (monitor_audio)
-            *monitor_audio = 0;
         return;
     }
 
@@ -1676,14 +1673,8 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
         sm->rx_ring_rd++;
     }
 
-    /* Send audio to host from unhook to CONNECT, silent once in data mode. */
-    if (sm->off_hook && sm->state != SM_STATE_V90_DATA && sm->state != SM_STATE_ON_HOOK && sm->state != SM_STATE_HUNGUP)
-        mon = 1;
-
     if (rx_sample)
         *rx_sample = out_rx;
-    if (monitor_audio)
-        *monitor_audio = mon;
 }
 
 void

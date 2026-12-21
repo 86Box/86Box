@@ -38,10 +38,9 @@ void softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo);
 
 /* Exchange one linear 16-bit PCM sample at the codec's current sample rate.
    tx_sample: sample from guest softmodem DAC (Slot 5 out).
-   *rx_sample: sample to guest softmodem ADC (Slot 5 in).
-   *monitor_audio: non-zero from off-hook until CONNECT (for host stereo monitor). */
+   *rx_sample: sample to guest softmodem ADC (Slot 5 in). */
 void softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
-                      int16_t *rx_sample, int *monitor_audio);
+                      int16_t *rx_sample);
 
 #ifdef EMU_DEVICE_H
 extern const device_config_t softmodem_config[];

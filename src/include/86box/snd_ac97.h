@@ -148,8 +148,8 @@ extern uint32_t        ac97_codec_getrate(void *priv, uint8_t reg);
 extern void            ac97_codec_setgpi(void *priv, uint16_t gpi);
 extern void            ac97_codec_setgpo(void *priv, uint16_t gpo);
 #ifdef USE_SOFTMODEM
-extern void            ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample,
-                                               int16_t *rx_sample, int *monitor_audio);
+extern void            ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample, int16_t *rx_sample,
+                                               int16_t *aout_tx, int16_t *aout_rx);
 #endif
 extern const device_t *ac97_codec_get(uint32_t id);
 

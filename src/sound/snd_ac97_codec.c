@@ -850,17 +850,28 @@ ac97_codec_setgpo(void *priv, uint16_t gpo)
 }
 
 #ifdef USE_SOFTMODEM
+/* Exchange one sample with the line. *aout_tx and *aout_rx are the transmit
+   and receive paths of the call progress monitor output (AOUT), which a board
+   wires to the Phone input of its audio codec (MONO_PHONE on the AMR riser).
+   The Si3036 sets their levels in 5Ch, which the PCTEL and Smart Link drivers
+   write to switch the speaker as ATM asks: bits 15:14 for the receive path
+   and 13:12 for the transmit path, each 0, -6 or -12 dB or mute (inferred from
+   the drivers' writes, matching the AOUT fields of the other Silicon Labs
+   DAAs). */
 void
-ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample,
-                        int16_t *rx_sample, int *monitor_audio)
+ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample, int16_t *rx_sample,
+                        int16_t *aout_tx, int16_t *aout_rx)
 {
     if (dev && dev->softmodem) {
-        softmodem_sample((modem_softmodem_t *) dev->softmodem, tx_sample, rx_sample, monitor_audio);
+        softmodem_sample((modem_softmodem_t *) dev->softmodem, tx_sample, rx_sample);
+
+        uint16_t aout     = dev->regs[0x5c >> 1];
+        uint8_t  rx_level = (aout >> 14) & 3;
+        uint8_t  tx_level = (aout >> 12) & 3;
+        *aout_tx          = (tx_level == 3) ? 0 : (tx_sample >> tx_level);
+        *aout_rx          = (rx_level == 3) ? 0 : (*rx_sample >> rx_level);
     } else {
-        if (rx_sample)
-            *rx_sample = 0;
-        if (monitor_audio)
-            *monitor_audio = 0;
+        *rx_sample = *aout_tx = *aout_rx = 0;
     }
 }
 #endif

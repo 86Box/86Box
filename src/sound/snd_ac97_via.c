@@ -683,9 +683,16 @@ ac97_via_update_stereo(ac97_via_t *dev, ac97_via_sgd_t *sgd)
 static void
 ac97_via_update_modem(ac97_via_t *dev, ac97_via_sgd_t *sgd)
 {
+    /* The modem's speaker output goes through the Phone input of the audio
+       codec on the same AC-link. With none, as with the audio on a card,
+       play it at the levels the modem codec gives it. */
+    if (dev->audio_codec) {
+        ac97_via_update_stereo(dev, sgd);
+        return;
+    }
+
     int clk = SOUND_CLOCK(sgd->clock, sound_pos_global);
 
-    (void) dev;
     for (; sgd->pos < clk; sgd->pos++) {
         sgd->buffer[sgd->pos * 2]     = sgd->out_l;
         sgd->buffer[sgd->pos * 2 + 1] = sgd->out_r;
@@ -944,15 +951,16 @@ ac97_via_poll_modem(void *priv)
     ac97_via_sgd_t *sgd    = (ac97_via_sgd_t *) priv;
     ac97_via_t     *dev    = sgd->dev;
     ac97_via_sgd_t *cap    = &dev->sgd[5];
-    int16_t         tx_smp = 0;
-    int16_t         rx_smp = 0;
-    int             mon    = 0;
+    int16_t         tx_smp  = 0;
+    int16_t         rx_smp  = 0;
+    int16_t         aout_tx = 0;
+    int16_t         aout_rx = 0;
 
     /* Schedule next run if modem playback/capture is enabled. */
     if (dev->modem_enabled)
         timer_advance_u64(&sgd->poll_timer, sgd->timer_latch);
 
-    /* Update modem host monitor audio buffer (L = guest TX, R = remote RX). */
+    /* Update the speaker output buffer (L = transmit path, R = receive path). */
     ac97_via_update_modem(dev, sgd);
 
     /* Pull next 16-bit mono TX sample from SGD 4 FIFO. */
@@ -963,7 +971,7 @@ ac97_via_poll_modem(void *priv)
 
 #ifdef USE_SOFTMODEM
     if (dev->modem_codec)
-        ac97_codec_modem_sample(dev->modem_codec, tx_smp, &rx_smp, &mon);
+        ac97_codec_modem_sample(dev->modem_codec, tx_smp, &rx_smp, &aout_tx, &aout_rx);
 #endif
 
     /* Push 16-bit mono RX sample into SGD 5 capture FIFO. */
@@ -972,9 +980,9 @@ ac97_via_poll_modem(void *priv)
         cap->fifo_pos += 2;
     }
 
-    /* Send stereo monitor audio from unhook to CONNECT, one channel per side. */
-    sgd->out_l = mon ? tx_smp : 0;
-    sgd->out_r = mon ? rx_smp : 0;
+    /* Play the modem codec's speaker output, one channel per path. */
+    sgd->out_l = aout_tx;
+    sgd->out_r = aout_rx;
 }
 
 static void
