@@ -25,6 +25,7 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/sound.h>
+#include <86box/snd_speaker.h>
 #ifdef PHYSICAL_STORAGE
 #include <86box/storage_physics.h>
 #include "cpu_table.h"
@@ -68,6 +69,12 @@ SettingsSound::SettingsSound(QWidget *parent)
 {
     inMachineChange = true;
     ui->setupUi(this);
+    ui->comboBoxSpeakerProfile->addItem(tr("Default"), SPEAKER_DEFAULT);
+    ui->comboBoxSpeakerProfile->addItem(tr("Front panel piezo"), SPEAKER_FRONT_PIEZO);
+    ui->comboBoxSpeakerProfile->addItem(tr("Front panel speaker"), SPEAKER_FRONT_CONE);
+    ui->comboBoxSpeakerProfile->addItem(tr("Bottom panel speaker"), SPEAKER_BOTTOM_CONE);
+    ui->comboBoxSpeakerProfile->addItem(tr("Onboard piezo"), SPEAKER_ONBOARD_PIEZO);
+    ui->comboBoxSpeakerProfile->setCurrentIndex(ui->comboBoxSpeakerProfile->findData(speaker_profile));
 #ifdef PHYSICAL_STORAGE
     for (unsigned i = 0; storage_case_name(i); ++i) {
         const QByteArray id(storage_case_name(i));
@@ -303,6 +310,7 @@ SettingsSound::changed()
         has_changed     |= sound_card_cfg_changed[i];
     }
 
+    has_changed |= speaker_profile != ui->comboBoxSpeakerProfile->currentData().toInt();
 #ifdef PHYSICAL_STORAGE
     has_changed |= storage_case != ui->comboBoxStorageCase->currentData().toUInt();
     has_changed |= fan_control != ui->comboFanControl->currentData().toInt();
@@ -559,6 +567,7 @@ SettingsSound::save(int soft)
         sound_card_current[i] = cbox->currentData().toInt();
     }
 
+    speaker_profile = ui->comboBoxSpeakerProfile->currentData().toInt();
 #ifdef PHYSICAL_STORAGE
     storage_case = ui->comboBoxStorageCase->currentData().toUInt();
     fan_control  = ui->comboFanControl->currentData().toInt();
@@ -596,6 +605,8 @@ SettingsSound::onCurrentMachineChanged(const int machineId)
 {
     inMachineChange = true;
     this->machineId = machineId;
+    ui->comboBoxSpeakerProfile->setEnabled(!IS_ARCH(machineId, MACHINE_PC98));
+    ui->labelSpeakerProfile->setEnabled(ui->comboBoxSpeakerProfile->isEnabled());
 
     int c;
     int selectedRow;

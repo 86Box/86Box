@@ -362,7 +362,10 @@ static int32_t speaker_block[2*BLOCK];
 
 void storage_physics_mount_speaker(void *source)
 {
-    if (desk && speaker_mount_case(source)) speaker_source=source;
+    if (desk && speaker_mount_case(source)) {
+        ps_surface_speaker_mount(desk,speaker_profile_name(speaker_profile));
+        speaker_source=source;
+    }
     if (trace && speaker_source) always_log("Storage PC speaker mounted on case\n");
 }
 

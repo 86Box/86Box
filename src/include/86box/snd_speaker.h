@@ -19,6 +19,17 @@
 
 extern int speaker_mute;
 
+enum {
+    SPEAKER_DEFAULT,
+    SPEAKER_FRONT_PIEZO,
+    SPEAKER_FRONT_CONE,
+    SPEAKER_BOTTOM_CONE,
+    SPEAKER_ONBOARD_PIEZO,
+    SPEAKER_PROFILE_COUNT
+};
+extern int         speaker_profile;
+extern const char *speaker_profile_name(int profile);
+
 /* Timer gate and speaker data bits, as last set by speaker_set_input(). */
 extern int speaker_gated;
 extern int speaker_enable;

@@ -96,6 +96,7 @@
 #include <86box/scsi_tape.h>
 #include <86box/md.h>
 #include <86box/sound.h>
+#include <86box/snd_speaker.h>
 #include "sound/snd_outputs.h"
 #include <86box/midi.h>
 #include <86box/snd_mpu401.h>
@@ -1484,6 +1485,14 @@ load_sound(void)
 
 
     ini_section_delete_var(cat, "sound_type");
+
+    const char *spk = ini_section_get_string(cat, "speaker_profile", "default");
+    speaker_profile = SPEAKER_DEFAULT;
+    for (int i = 1; i < SPEAKER_PROFILE_COUNT; ++i)
+        if (!strcmp(spk, speaker_profile_name(i))) {
+            speaker_profile = i;
+            break;
+        }
 
 #ifdef PHYSICAL_STORAGE
     storage_case_load(ini_section_get_string(cat, "storage_case", "bench"));
@@ -5010,6 +5019,11 @@ save_sound(void)
     }
 
     ini_section_delete_var(cat, "sound_type");
+
+    if (speaker_profile == SPEAKER_DEFAULT)
+        ini_section_delete_var(cat, "speaker_profile");
+    else
+        ini_section_set_string(cat, "speaker_profile", speaker_profile_name(speaker_profile));
 
 #ifdef PHYSICAL_STORAGE
     if (storage_case)

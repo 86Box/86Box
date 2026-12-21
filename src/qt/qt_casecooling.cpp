@@ -293,7 +293,7 @@ bool SettingsSound::editCooling(QWidget *parent)
     page->addWidget(box);
     auto *caseView=new Illustration(box);
     caseView->enclosure=true;
-    layout->addWidget(caseView,0,0,2,1);
+    layout->addWidget(caseView,0,0,3,1);
     auto *cases=new QComboBox(box);
     auto *acoustics=new QComboBox(box);
     cases->setObjectName("coolingCase");
@@ -328,6 +328,15 @@ bool SettingsSound::editCooling(QWidget *parent)
     layout->addWidget(cases,0,2);
     layout->addWidget(label(tr("Environment"),acoustics),1,1);
     layout->addWidget(acoustics,1,2);
+    auto *speaker=new QComboBox(box);
+    speaker->setObjectName("coolingSpeaker");
+    speaker->setModel(ui->comboBoxSpeakerProfile->model());
+    speaker->setCurrentIndex(ui->comboBoxSpeakerProfile->currentIndex());
+    speaker->setEnabled(ui->comboBoxSpeakerProfile->isEnabled());
+    auto *speakerLabel=label(tr("PC speaker"),speaker);
+    speakerLabel->setEnabled(speaker->isEnabled());
+    layout->addWidget(speakerLabel,2,1);
+    layout->addWidget(speaker,2,2);
     layout->setColumnStretch(2,1);
 
     auto *fans=new QGroupBox(tr("Cooling fans"),&dlg);
@@ -405,6 +414,7 @@ bool SettingsSound::editCooling(QWidget *parent)
         source[i]->setCurrentIndex(qMax(0,model[i]->currentIndex()-1));
         speed[i]->setValue(model[i]->currentIndex() ? rpm[i]->value() : 0);
     }
+    ui->comboBoxSpeakerProfile->setCurrentIndex(speaker->currentIndex());
     ui->comboFanControl->setCurrentIndex(control->currentIndex());
     return true;
 }

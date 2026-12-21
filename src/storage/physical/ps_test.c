@@ -267,6 +267,26 @@ int main(void)
                 if (j>9*rate/10) final+=again[j]*again[j]+wet[j]*wet[j];
             }
             CHECK(reaction>1e-8 && tail>1e-7 && final<tail*1e-6);
+
+            /* Mount projection only. Drive each mounting point with the
+             * same diaphragm signal and compare desk loads. */
+            static const char *mounts[]={"front-piezo","front-cone","bottom-cone","board-piezo"};
+            double load_energy[4]={0};
+            for (int mount=0;mount<4;mount++) {
+                s=ps_surface_create(rate,"tower-coupled");
+                CHECK(s);
+                ps_surface_speaker_mount(s,mounts[mount]);
+                memset(direct,0,sizeof(direct));
+                memset(again,0,sizeof(again));
+                ps_surface_speaker(s,again,direct,beep,rate/8);
+                for (unsigned j=0;j<rate/8;j++) {
+                    CHECK(isfinite(again[j]) && fabs(again[j])<1);
+                    load_energy[mount]+=direct[j]*direct[j];
+                }
+                ps_surface_destroy(s);
+            }
+            CHECK(load_energy[2]>load_energy[1] && load_energy[1]>load_energy[0]);
+            CHECK(load_energy[0]>load_energy[3] && load_energy[3]>0);
             /* A quiet excitation scales linearly. Exceeding breakaway
              * changes the waveform, not just its loudness. */
             for (unsigned j=0;j<rate;++j)
