@@ -2757,19 +2757,19 @@ svga_writeb_linear(uint32_t addr, uint8_t val, void *priv)
    raster-op) path. On an ISA or MCA card it crosses the bus once at the
    card's word/dword timing even though the card splits it into byte
    operations (a 32-bit write to a 16-bit card is two 16-bit bus cycles, not
-   four byte ones). On the other buses a card's word/dword timing can be
-   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), where
-   a single charge would make a dword cheaper than one byte, so the slow
-   path keeps one byte charge per byte. */
+   four byte ones). On the other buses it is a single bus access as well,
+   so it is charged once too; but there a card's word/dword timing can be
+   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), so
+   the charge is never less than that of one byte. */
 static __inline int
-svga_slow_charge(const svga_t *svga, int timing, int timing_b, int nbytes)
+svga_slow_charge(const svga_t *svga, int timing, int timing_b)
 {
     const video_timings_t *t = svga->timing.desc;
 
     if (t && ((t->type == VIDEO_ISA) || (t->type == VIDEO_MCA)))
         return timing;
 
-    return timing_b * nbytes;
+    return (timing > timing_b) ? timing : timing_b;
 }
 
 /* A word or dword in write modes 0-3 with the standard four-plane
@@ -2849,7 +2849,7 @@ svga_writew_common(uint32_t addr, uint16_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_w, video_timing_get(&svga->timing)->write_b, 2);
+        int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_w, video_timing_get(&svga->timing)->write_b);
         if ((svga->writemode < 4) && !(svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_ADDR_BY16 | FLAG_LATCH8 | FLAG_EXT_WRITE)))
             svga_write_planar(svga, addr, val, 2, linear);
         else {
@@ -2911,7 +2911,7 @@ svga_writel_common(uint32_t addr, uint32_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_l, video_timing_get(&svga->timing)->write_b, 4);
+        int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_l, video_timing_get(&svga->timing)->write_b);
         if ((svga->writemode < 4) && !(svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_ADDR_BY16 | FLAG_LATCH8 | FLAG_EXT_WRITE)))
             svga_write_planar(svga, addr, val, 4, linear);
         else {
@@ -3003,7 +3003,7 @@ svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_w, video_timing_get(&svga->timing)->read_b, 2);
+        int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_w, video_timing_get(&svga->timing)->read_b);
         uint16_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8);
         cycles              = bus_cycles;
         return ret;
@@ -3055,7 +3055,7 @@ svga_readl_common(uint32_t addr, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_l, video_timing_get(&svga->timing)->read_b, 4);
+        int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_l, video_timing_get(&svga->timing)->read_b);
         uint32_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8) | (svga_read_common(addr + 2, linear, priv) << 16) | (svga_read_common(addr + 3, linear, priv) << 24);
         cycles              = bus_cycles;
         return ret;
