@@ -3142,7 +3142,7 @@ ppp_process_one(ppp_ctx_t *ctx, const uint8_t *frame, int frame_len, bool reasse
         data_offset += 2;
     }
 
-    if (protocol == PPP_PROTO_LCP && !ac_present)
+    if (protocol == PPP_PROTO_LCP && !ac_present && (!compression_active || !ctx->our_acfc))
         return;
     const uint8_t *data     = frame + data_offset;
     int            data_len = frame_len - data_offset;

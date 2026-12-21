@@ -2457,9 +2457,7 @@ ymf7xx_init(const device_t *info)
     dev->gameport = gameport_add(&gameport_pnp_1io_device);
 
     /* AC'97 codec. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(ac97_codec_get(codec));
 
     mem_mapping_add(&dev->mmio, 0, 0,

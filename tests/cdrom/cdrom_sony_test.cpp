@@ -7,6 +7,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/cdrom.h>
+#include <86box/cdrom_interface.h>
 #include <86box/cdrom_sony.h>
 #include <86box/dma.h>
 #include <86box/timer.h>
@@ -609,6 +610,12 @@ TEST_F(SonyTest, InterfaceWithoutDriveNeverRespondsToProbe)
 
 extern "C" {
 cdrom_t  cdrom[CDROM_NUM];
+int      cdrom_interface_current = 0;
+const device_t *
+cdrom_interface_get_device(const int)
+{
+    return nullptr;
+}
 double cdrom_seek_time_to(cdrom_t *, uint32_t) { return 0.0; }
 uint64_t TIMER_USEC = 1ULL << 32;
 uint64_t tsc, timer_target;

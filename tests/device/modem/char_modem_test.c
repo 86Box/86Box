@@ -9,6 +9,7 @@
  */
 #include "../../../src/char/char_modem.c"
 #include "modem_reset_test_stubs.h"
+#include "modem_command_test_stubs.h"
 #include "modem_config_test.h"
 #include "modem_at_test.h"
 
@@ -104,6 +105,122 @@ test_pnp_profiles_output(void)
     return 0;
 }
 
+/* Profile writes go to a temporary file so that a successful save updates the
+   stored profile, as it would on a real machine. */
+FILE *
+nvr_fopen(UNUSED(char *str), UNUSED(char *mode))
+{
+    return tmpfile();
+}
+
+/* Commands change volatile settings only; they must not be written to the profile,
+   and ATZ must return echo and result codes to their defaults. */
+static int
+test_volatile_settings_not_saved_by_commands(void)
+{
+    modem_t     modem = { 0 };
+    char_port_t port  = { 0 };
+
+    modem.char_port    = &port;
+    modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
+    fifo8_create(&modem.data_pending, 256);
+    fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.char_tx_data, 256);
+    modem_reset(&modem);
+    modem_profile_init(&modem.profile, modem_profile_state(&modem), "test", "char", 0);
+
+    modem_char_write((uint8_t *) "ATE0Q1\r", 7, &modem);
+    /* saved[7] is the stored echo setting. */
+    CHECK(!modem.echo && modem.doresponse == 1 && modem.profile.saved[7] == 1);
+
+    modem_char_write((uint8_t *) "ATZ\r", 4, &modem);
+    CHECK(modem.echo && modem.doresponse == 0);
+
+    fifo8_destroy(&modem.data_pending);
+    fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.char_tx_data);
+    return 0;
+}
+
+static int
+test_modulation_selection(void)
+{
+    static const struct {
+        const char              *command;
+        const char              *expected;
+        modem_sound_modulation_t modulation;
+    } cases[] = {
+        { "AT+MS?\r", "\r\n+MS: V90,1,0,0,0,0\r\n\r\nOK\r\n", { 0 } },
+        { "AT+MS=?\r", "\r\n+MS: (V21,V22,V22B,V32,V32B,V34,K56,X2,V90,V92),(0,1),"
+                       "(0-56000),(0-56000),(0-56000),(0-56000)\r\n\r\nOK\r\n", { 0 } },
+        { "AT+MS=V34\r", "\r\nOK\r\n", { MODEM_SOUND_STD_V34, 1, 0, 0, 0, 0 } },
+        { "AT+MS=\"v32b\",0\r", "\r\nOK\r\n", { MODEM_SOUND_STD_V32BIS, 0, 0, 0, 0, 0 } },
+        { "AT+MS=11,1,300,28800\r", "\r\nOK\r\n", { MODEM_SOUND_STD_V34, 1, 0, 28800, 300, 28800 } },
+        { "AT+MS=V90,,,44000\r", "\r\nOK\r\n", { MODEM_SOUND_STD_V90, 1, 0, 44000, 0, 44000 } },
+        { "AT+MS=V90,0,4800,14400,28000,50666;+MS?\r",
+          "\r\n+MS: V90,0,4800,14400,28000,50666\r\n\r\nOK\r\n",
+          { MODEM_SOUND_STD_V90, 0, 4800, 14400, 28000, 50666 } },
+        { "AT+MS=V92;E0\r", "\r\nOK\r\n", { MODEM_SOUND_STD_V92, 1, 0, 0, 0, 0 } },
+        { "AT+MS\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V33\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=\"V34\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,2\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,1,X\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,1,0,56001\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,1,0,4294967297\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,1,33600,28800\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS=V34,1,0,0,0,0,0\r", "\r\nERROR\r\n", { 0 } },
+        { "AT+MS?X\r", "\r\nERROR\r\n", { 0 } }
+    };
+    modem_t     modem = { 0 };
+    char_port_t port  = { 0 };
+
+    modem.char_port    = &port;
+    modem.clientsocket = modem.serversocket = modem.waitingclientsocket = -1;
+    fifo8_create(&modem.data_pending, 256);
+    fifo8_create(&modem.rx_data, 256);
+    fifo8_create(&modem.char_tx_data, 256);
+    modem_reset(&modem);
+    modem_profile_init(&modem.profile, modem_profile_state(&modem), "test", "char", 0);
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        modem_reset(&modem);
+        modem.echo = false;
+        fifo8_reset(&modem.data_pending);
+        modem_char_write((uint8_t *) cases[i].command, (uint32_t) strlen(cases[i].command), &modem);
+        CHECK(test_modem_output(&modem, cases[i].expected) == 0);
+        CHECK(!memcmp(&test_modulation, &cases[i].modulation, sizeof(test_modulation)));
+        CHECK(!memcmp(&modem.modulation, &cases[i].modulation, sizeof(test_modulation)));
+    }
+
+    /* A new modulation trains in full, one that can't connect changes nothing. */
+    modem_char_write((uint8_t *) "AT+MS=V92\r", 10, &modem);
+    modem.quick_connect = true;
+    test_modulation_refused = 1;
+    fifo8_reset(&modem.data_pending);
+    modem_char_write((uint8_t *) "AT+MS=V90,0,0,2400\r", 19, &modem);
+    test_modulation_refused = 0;
+    CHECK(test_modem_output(&modem, "\r\nERROR\r\n") == 0);
+    CHECK(modem.quick_connect && modem.modulation.standard == MODEM_SOUND_STD_V92);
+    modem_char_write((uint8_t *) "AT+MS=V92\r", 10, &modem);
+    CHECK(!modem.quick_connect);
+
+    /* ATZ and AT&F go back to the configured standard. */
+    modem_char_write((uint8_t *) "ATZ\r", 4, &modem);
+    CHECK(!modem.modulation.standard && !test_modulation.standard);
+    modem_char_write((uint8_t *) "AT+MS=V34\r", 10, &modem);
+    CHECK(test_modulation.standard == MODEM_SOUND_STD_V34);
+    modem_char_write((uint8_t *) "AT&F\r", 5, &modem);
+    CHECK(!modem.modulation.standard && !test_modulation.standard);
+
+    fifo8_destroy(&modem.data_pending);
+    fifo8_destroy(&modem.rx_data);
+    fifo8_destroy(&modem.char_tx_data);
+    status_updates = 0;
+    return 0;
+}
+
 int
 main(void)
 {
@@ -112,6 +229,7 @@ main(void)
     uint8_t bytes[64];
 
     CHECK(test_modem_config() == 0);
+    CHECK(test_modulation_selection() == 0);
     CHECK(test_pnp_profiles_output() == 0);
     modem.char_port = &port;
     modem.baudrate = modem.dte_baudrate = 115200;
@@ -316,8 +434,10 @@ main(void)
 
     CHECK(test_modem_ati_commands(&modem) == 0);
     CHECK(test_modem_results_and_timers(&modem) == 0);
+    CHECK(test_modem_quick_connect(&modem) == 0);
     fifo8_destroy(&modem.data_pending);
     fifo8_destroy(&modem.rx_data);
     fifo8_destroy(&modem.char_tx_data);
+    CHECK(test_volatile_settings_not_saved_by_commands() == 0);
     return 0;
 }

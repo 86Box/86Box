@@ -221,41 +221,6 @@ test_adds_only_missing_option(void)
 }
 
 static void
-test_adds_tftp_boot_options(void)
-{
-    uint8_t       frame[512];
-    const char    boot_file[] = "boot.img";
-    const char    tftp_server[] = "10.0.2.4";
-    size_t        length = make_reply(frame, 2, 2, true, false);
-    const size_t  old_length = length;
-    const uint8_t *option_value;
-    uint8_t        option_length;
-    uint8_t       *bootp;
-    uint8_t       *udp;
-
-    assert(net_slirp_dhcp_add_vserver_options(frame, &length, sizeof(frame), 0x0A000204, true, true,
-                                              boot_file));
-    assert(length == old_length + sizeof(boot_file) + sizeof(tftp_server) + 11);
-    bootp = frame + ETHERNET_HEADER_LENGTH + IPV4_HEADER_LENGTH + UDP_HEADER_LENGTH;
-    assert(bootp[20] == 10 && bootp[21] == 0 && bootp[22] == 2 && bootp[23] == 4);
-    assert(strcmp((const char *) bootp + 108, boot_file) == 0);
-    assert(count_option(frame, 44, &option_value, NULL) == 1);
-    assert(count_option(frame, 46, &option_value, NULL) == 1);
-    assert(count_option(frame, 66, &option_value, &option_length) == 1);
-    assert(option_length == sizeof(tftp_server) - 1);
-    assert(memcmp(option_value, tftp_server, sizeof(tftp_server) - 1) == 0);
-    assert(count_option(frame, 67, &option_value, &option_length) == 1);
-    assert(option_length == sizeof(boot_file) - 1);
-    assert(memcmp(option_value, boot_file, sizeof(boot_file) - 1) == 0);
-
-    udp = frame + ETHERNET_HEADER_LENGTH + IPV4_HEADER_LENGTH;
-    assert(checksum(pseudo_header_sum(frame + ETHERNET_HEADER_LENGTH, get_be16(udp + 4)), udp,
-                    get_be16(udp + 4)) == 0);
-    assert(!net_slirp_dhcp_add_vserver_options(frame, &length, sizeof(frame), 0x0A000204, true, true,
-                                               boot_file));
-}
-
-static void
 test_bootp_requests_are_forwarded_as_dhcp_discover(void)
 {
     uint8_t      frame[512];
@@ -313,7 +278,6 @@ main(void)
     test_offer_and_ack(true, 5);
     test_ignored_packets_are_unchanged();
     test_adds_only_missing_option();
-    test_adds_tftp_boot_options();
     test_bootp_requests_are_forwarded_as_dhcp_discover();
     test_capacity_and_malformed_options();
     return 0;

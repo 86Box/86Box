@@ -5093,6 +5093,12 @@ msgstr "增強型數據機 (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "電話音調區域"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "北美洲"
 
@@ -5101,6 +5107,42 @@ msgstr "英國"
 
 msgid "Continental Europe"
 msgstr "歐陸"
+
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
 
 msgid "Japan"
 msgstr "日本"
@@ -6685,23 +6727,8 @@ msgstr "雙通道"
 msgid "FM interrupt (SW5/SW6)"
 msgstr "FM 音源中斷 (SW5/SW6)"
 
-msgid "INT0 (IRQ 3)"
-msgstr "INT0 (IRQ3)"
-
-msgid "INT41 (IRQ 10)"
-msgstr "INT41 (IRQ 10)"
-
-msgid "INT5 (IRQ 12)"
-msgstr "INT5 (IRQ12)"
-
-msgid "INT6 (IRQ 13)"
-msgstr "INT6 (IRQ13)"
-
 msgid "PCM interrupt (SW8/SW9)"
 msgstr "PCM 中斷 (SW/8/SW9)"
-
-msgid "INT1 (IRQ 5)"
-msgstr "INT1 (IRQ9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
 msgstr "啟用 MIDI 中斷 (SW10 關閉)"
@@ -6766,3 +6793,12 @@ msgstr "讀取父映像失敗。"
 
 msgid "The parent image of this disk image cannot be read."
 msgstr "此映像的父映像無法被讀取。"
+
+msgid "SB IRQ"
+msgstr "SB IRQ"
+
+msgid "SCSI address"
+msgstr "SCSI 位址"
+
+msgid "SCSI IRQ"
+msgstr "SCSI IRQ"

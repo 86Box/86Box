@@ -35,8 +35,6 @@
 #include <86box/hdd_audio.h>
 #include "cpu.h"
 
-#define HDD_OVERHEAD_TIME 50.0
-
 hard_disk_t hdd[HDD_SLOTS];
 
 int
@@ -261,6 +259,29 @@ hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_
     }
 
     return seek_time;
+}
+
+/* Uncached media access. Zero means keep the controller's untimed path.
+   The controller owns the transfer handshake; the drive owns head motion. */
+double
+hdd_timing(int id, uint32_t lba, unsigned sectors, uint8_t operation, uint8_t continuous)
+{
+    hard_disk_t *hd = &hdd[id];
+
+    if (hd->speed_preset) {
+        double usec = hdd_seek_get_time(hd, lba, operation, continuous, 0.0);
+        for (unsigned i = 1; i < sectors; i++)
+            usec += hdd_seek_get_time(hd, lba + i, operation, 1, 0.0);
+        return usec;
+    }
+
+    /* Explicit seeks can still move the heads with timing disabled. */
+    if (operation == HDD_OP_SEEK) {
+        uint32_t cylinder = lba / (hd->hpc * hd->spt);
+        hdd_audio_seek(hd, cylinder);
+        hd->cur_cylinder = cylinder;
+    }
+    return 0.0;
 }
 
 static void
@@ -578,7 +599,8 @@ int
 hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name)
 {
     return (controller_internal_name != NULL) &&
-           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801da_37_scsi"));
+           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801_92_scsi") ||
+            !strcmp(controller_internal_name, "pc9801da_37_scsi"));
 }
 
 int
@@ -678,6 +700,17 @@ hdd_preset_apply(int hdd_id)
 
     hdd_zones_init(hd);
     hdd_cache_init(hd);
+}
+
+int
+hdd_image_load_with_preset(int id)
+{
+    if (!hdd_image_load(id))
+        return 0;
+
+    /* Image metadata can override the configured geometry. */
+    hdd_preset_apply(id);
+    return 1;
 }
 
 void

@@ -19,6 +19,11 @@
 
 extern const device_t mke_cdrom_device;
 extern const device_t mke_cdrom_noncreative_device;
+/* An MKE interface built into another device. flags bit 0 is Sound Blaster
+   mode, bit 1 selects the word-wide data port, and bit 2 selects the CT2720
+   PC-98 address layout (register number in the high byte, low byte from base). */
+extern void *mke_init_embedded(uint8_t flags, uint16_t base, const device_t *owner, int owner_instance);
+extern void  mke_close(void *priv);
 extern const device_t teac_cdrom_device;
 extern const device_t teac_cdrom_16bit_device;
 

@@ -27,6 +27,7 @@ extern "C" {
 #include <86box/cassette.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_interface.h>
+#include <86box/cdrom_mke.h>
 #include <86box/fdd.h>
 #include <86box/lpt.h>
 #include <86box/hdc.h>
@@ -123,6 +124,7 @@ struct Pixmaps {
     PixmapSetEmptyActive cdrw;
     PixmapSetEmptyActive dvdrom;
     PixmapSetEmptyActive dvdram;
+    PixmapSetEmptyActive pd;
     PixmapSetEmptyActive hd_dvdrom;
     PixmapSetEmptyActive bdrom;
     PixmapSetEmptyActive rdisk_disabled;
@@ -385,6 +387,7 @@ struct MachineStatus::States {
         pixmaps.cdrw.load(QIcon(":/settings/qt/icons/cdrw.ico"));
         pixmaps.dvdrom.load(QIcon(":/settings/qt/icons/dvdrom.ico"));
         pixmaps.dvdram.load(QIcon(":/settings/qt/icons/dvdram.ico"));
+        pixmaps.pd.load(QIcon(":/settings/qt/icons/pd.ico"));
         pixmaps.hd_dvdrom.load(QIcon(":/settings/qt/icons/hd_dvdrom.ico"));
         pixmaps.bdrom.load(QIcon(":/settings/qt/icons/bdrom.ico"));
         pixmaps.rdisk_disabled.normal                  = QIcon(":/settings/qt/icons/rdisk_disabled.ico").pixmap(pixmap_size);
@@ -400,7 +403,7 @@ struct MachineStatus::States {
         pixmaps.syquest.load(QIcon(":/settings/qt/icons/syquest.ico"));
         pixmaps.mo.load(QIcon(":/settings/qt/icons/mo.ico"));
         pixmaps.tape.load(QIcon(":/settings/qt/icons/tape.ico"));
-        pixmaps.md.load(QIcon(":/settings/qt/icons/mo.ico"));
+        pixmaps.md.load(QIcon(":/settings/qt/icons/md.ico"));
         pixmaps.hd.load(QIcon(":/settings/qt/icons/hard_disk.ico"));
         pixmaps.net.load(QIcon(":/settings/qt/icons/network.ico"));
         /* One icon per USB device kind, named after the device; a flash
@@ -686,6 +689,7 @@ MachineStatus::iterateCDROM(const std::function<void(int)> &cb)
         if ((cdrom[i].bus_type == CDROM_BUS_SCSI) && !hasAnySCSI())
             continue;
         if ((cdrom[i].bus_type == CDROM_BUS_SONY || cdrom[i].bus_type == CDROM_BUS_CM100 || cdrom[i].bus_type == CDROM_BUS_PHILIPS || cdrom[i].bus_type == CDROM_BUS_HITACHI || cdrom[i].bus_type == CDROM_BUS_MITSUMI || cdrom[i].bus_type == CDROM_BUS_MKE) && (cdrom_interface_current == 0) &&
+            !cdrom_interface_has_owner(i) &&
             !((cdrom[i].bus_type == CDROM_BUS_MITSUMI) && (machines[machine].init == machine_at_tandy_vis_init)) &&
             /* A Mitsumi drive behind a parallel port pod has no card either. */
             !((cdrom[i].bus_type == CDROM_BUS_MITSUMI) && (cdrom[i].priv != NULL)))
@@ -1107,6 +1111,8 @@ MachineStatus::refresh(QStatusBar *sbar)
             d->cdrom[i].pixmaps = &d->pixmaps.dvdram;
         else if (cdrom_is_dvd(t))
             d->cdrom[i].pixmaps = &d->pixmaps.dvdrom;
+        else if (cdrom_is_pd(t))
+            d->cdrom[i].pixmaps = &d->pixmaps.pd;
         else if (cdrom_is_cdrw(t))
             d->cdrom[i].pixmaps = &d->pixmaps.cdrw;
         else if (cdrom_is_cdr(t))

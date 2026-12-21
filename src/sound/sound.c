@@ -264,6 +264,7 @@ static const SOUND_CARD sound_cards[] = {
     { &opti_82c930_device           },
     { &opti_82c931_device           },
     { &sb_16_device                 },
+    { &sb_16_scsi2_device           },
     { &sb_16_pnp_device             },
     { &sb_16_pnp_ide_device         },
     { &sb_32_pnp_device             },
@@ -1377,6 +1378,8 @@ sound_reset(void)
     sound_in_started_input = 0;
     memset(sound_in_handlers, 0x00, NUM_SOUND_IN_HANDLERS * sizeof(sound_in_handler_t));
     sound_backend_input_close();
+
+    ac97_codec_reset_controllers();
 
     filter_cd_audio   = NULL;
     filter_cd_audio_p = NULL;

@@ -91,10 +91,10 @@ static SCSI_CARD scsi_cards[] = {
     { &buslogic_545s_device,     },
     { &buslogic_545c_device,     },
     { &maynard_wd33c93_device,   },
-    { &sb16_scsi_device,         },
     { &zipzoom_scsi_device,      },
     /* NEC PC-98 C-BUS */
     { &scsi_pc9801_55_device,    },
+    { &scsi_pc9801_92_device,    },
     { &scsi_iodata_sc98_device,  },
     /* EISA */
     { &aha1740_device,           },

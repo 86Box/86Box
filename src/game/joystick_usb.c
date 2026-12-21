@@ -426,6 +426,25 @@ const joystick_t joystick_logitech_wingman_gamepad_usb = {
     .usb_device    = { &gamepad_logitech_wingman_gamepad_device, &gamepad_logitech_wingman_gamepad_2_device }
 };
 
+const joystick_t joystick_creative_cobra2_usb = {
+    .name          = "Creative Labs GamePad Cobra 2 USB",
+    .internal_name = "creative_cobra2_usb",
+    .init          = joystick_usb_init,
+    .close         = joystick_usb_close,
+    .read          = joystick_usb_read,
+    .write         = joystick_usb_write,
+    .read_axis     = joystick_usb_read_axis,
+    .a0_over       = joystick_usb_a0_over,
+    .axis_count    = 3,
+    .button_count  = 12,
+    .pov_count     = 0,
+    .max_joysticks = 2,
+    .axis_names    = { "D-pad X", "D-pad Y", "Throttle" },
+    .button_names  = { "A", "B", "C", "X", "Y", "Z", "L1", "R1", "Start", "Select", "L2", "R2" },
+    .pov_names     = { NULL },
+    .usb_device    = { &gamepad_cobra2_usb_device, &gamepad_cobra2_usb_2_device }
+};
+
 const joystick_t joystick_usb_gamepad_2axis_8button = {
     .name          = "USB gamepad (2-axis, 8-button)",
     .internal_name = "usb_gamepad_2axis_8button",

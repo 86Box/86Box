@@ -1469,7 +1469,7 @@ elo_init(UNUSED(const device_t *info))
     dev->ser1      = (uint8_t) ((dev->ser1 & ~7) | elo_baud_index(dev->baud_rate));
     dev->baud_rate = elo_baud_table[dev->ser1 & 7];
 
-    mouse_set_buttons(2);
+    tablet_set_buttons(2);
     mouse_set_poll_ex(elo_poll, dev);
 
     return dev;

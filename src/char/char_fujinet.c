@@ -116,7 +116,7 @@ char_fujinet_poll_connect(char_fujinet_t *dev)
                 dev->state = FUJINET_STATE_CONNECTED;
                 char_fujinet_log(dev->log, "Connected\n");
                 char_update_status(dev->port);
-            } else if (connected == -1) {
+            } else if (connected < 0) {
                 char_fujinet_log(dev->log, "Connection attempt failed\n");
                 char_fujinet_disconnect(dev);
                 dev->next_attempt = now;

@@ -19,6 +19,18 @@ void modem_sound_speaker(UNUSED(modem_sound_t *sound), int mode, int level)
     test_speaker_mode = mode;
     test_speaker_level = level;
 }
+uint32_t modem_sound_busy_ms(UNUSED(modem_sound_t *sound)) { return 3000; }
+uint32_t modem_sound_line_rate(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud)) { return 33600; }
+static modem_sound_modulation_t test_modulation;
+static int                      test_modulation_refused;
+int modem_sound_set_modulation(UNUSED(modem_sound_t *sound), const modem_sound_modulation_t *modulation)
+{
+    if (modulation && test_modulation_refused)
+        return 0;
+    test_modulation = modulation ? *modulation : (modem_sound_modulation_t) { 0 };
+    return 1;
+}
+int modem_sound_standard(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud)) { return MODEM_SOUND_STD_V90; }
 void ppp_close(UNUSED(ppp_ctx_t *ctx)) {}
 void slip_auth_close(UNUSED(slip_auth_ctx_t *ctx)) {}
 void ppp_rx_byte(UNUSED(ppp_ctx_t *ctx), UNUSED(uint8_t byte)) { abort(); }

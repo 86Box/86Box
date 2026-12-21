@@ -56,8 +56,9 @@
  *          on the audio path. MZTVOL.EXE is a TSR that polls it from the timer
  *          interrupt and copies the levels to the codec.
  *
- *          The CD-ROM interfaces are not emulated, their settings are only
- *          latched. A standalone CD-ROM interface can be used instead.
+ *          The CD-ROM interface selection in MC1/MC2 is decoded into the
+ *          existing MKE, Sony and Mitsumi backends; secondary/primary IDE
+ *          selections remain outside this audio device model.
  *
  * Authors: Franck Talbart, <franck.talbart@gmail.com>
  *
@@ -79,6 +80,9 @@
 #include <86box/snd_ad1848.h>
 #include <86box/snd_opl.h>
 #include <86box/snd_sb.h>
+#include <86box/cdrom_mke.h>
+#include <86box/cdrom_sony.h>
+#include <86box/cdrom_mitsumi.h>
 #include <86box/plat_unused.h>
 #include <86box/filters.h>
 
@@ -141,6 +145,15 @@ typedef struct mozart_t {
     sb_t    *sb;
     mpu_t   *mpu;
     void    *gameport;
+
+    /* Optional CD-ROM interface selected by the MC1/MC2 registers. */
+    const device_t *owner;
+    int             owner_instance;
+    void           *cdrom;
+    uint8_t         cdrom_type;
+    uint16_t        cdrom_base;
+    int             cdrom_irq;
+    int             cdrom_dma;
 } mozart_t;
 
 static void
@@ -410,6 +423,77 @@ mozart_mixer_write(uint16_t addr, uint8_t val, void *priv)
 
 /* Applies the port decoding selected by MC1, MC3 and MC5. */
 static void
+mozart_cdrom_close(mozart_t *dev)
+{
+    if (dev->cdrom == NULL)
+        return;
+
+    switch (dev->cdrom_type) {
+        case 0x04:
+            mitsumi_cdrom_embedded_close(dev->cdrom);
+            break;
+        case 0x02:
+            sony_embedded_close(dev->cdrom);
+            break;
+        case 0x06:
+            mke_close(dev->cdrom);
+            break;
+        default:
+            break;
+    }
+    dev->cdrom = NULL;
+}
+
+static void
+mozart_update_cdrom(mozart_t *dev)
+{
+    static const uint16_t bases[4] = { 0x340, 0x330, 0x360, 0x320 };
+    static const int irqs[8] = { -1, 5, 7, 3, 9, 10, 11, -1 };
+    const uint8_t  type     = dev->regs[MC1] & 0x0e;
+    const uint16_t base     = bases[(dev->regs[MC2] >> 6) & 3];
+    const int      irq      = irqs[(dev->regs[MC2] >> 2) & 7];
+    int            dma;
+
+    if (type == 0x04)
+        dma = (dev->regs[MC2] & 3) == 3 ? -1 : 5 + (dev->regs[MC2] & 3);
+    else
+        dma = (dev->regs[MC2] & 3) == 3 ? -1 : 3 - (dev->regs[MC2] & 3);
+
+    if ((type != 0x02) && (type != 0x04) && (type != 0x06)) {
+        mozart_cdrom_close(dev);
+        dev->cdrom_type = type;
+        dev->cdrom_base = base;
+        dev->cdrom_irq = irq;
+        dev->cdrom_dma = dma;
+        return;
+    }
+
+    if ((dev->cdrom != NULL) && (dev->cdrom_type == type) && (dev->cdrom_base == base) &&
+        (dev->cdrom_irq == irq) && (dev->cdrom_dma == dma))
+        return;
+
+    mozart_cdrom_close(dev);
+    dev->cdrom_type = type;
+    dev->cdrom_base = base;
+    dev->cdrom_irq = irq;
+    dev->cdrom_dma = dma;
+
+    switch (type) {
+        case 0x04:
+            dev->cdrom = mitsumi_cdrom_init_embedded(base, irq, dma, dev->owner, dev->owner_instance);
+            break;
+        case 0x02:
+            dev->cdrom = sony_init_embedded(base, dev->owner, dev->owner_instance);
+            break;
+        case 0x06:
+            dev->cdrom = mke_init_embedded(0, base, dev->owner, dev->owner_instance);
+            break;
+        default:
+            break;
+    }
+}
+
+static void
 mozart_remap(mozart_t *dev)
 {
     sb_t          *sb       = dev->sb;
@@ -454,6 +538,8 @@ mozart_remap(mozart_t *dev)
     }
 
     gameport_remap(dev->gameport, (mc1 & MC1_GAME_DISABLE) ? 0x000 : 0x200);
+
+    mozart_update_cdrom(dev);
 }
 
 static void
@@ -499,6 +585,10 @@ mozart_reg_write(uint16_t addr, uint8_t val, void *priv)
             mozart_remap(dev);
             break;
 
+        case MC2:
+            mozart_update_cdrom(dev);
+            break;
+
         case MC8:
             mozart_update_mpu(dev);
             break;
@@ -534,14 +624,16 @@ mozart_reg_read(uint16_t addr, void *priv)
 }
 
 static void *
-mozart_init(UNUSED(const device_t *info))
+mozart_init(const device_t *info)
 {
     mozart_t  *dev        = calloc(1, sizeof(mozart_t));
     sb_t      *sb         = calloc(1, sizeof(sb_t));
     const int  codec_type = device_get_config_int("codec");
 
-    dev->sb   = sb;
-    dev->chip = device_get_config_int("chip");
+    dev->sb     = sb;
+    dev->chip   = device_get_config_int("chip");
+    dev->owner  = info;
+    dev->owner_instance = device_get_instance();
 
     /* MZTINIT.SYS sets all of these. Power-on values are not known, these
        give the settings that the installer proposes by default. */
@@ -620,6 +712,7 @@ mozart_close(void *priv)
     sound_source_remove(dev->src_music);
     sound_source_remove(dev->src_dsp);
     sound_line_monitor_remove(dev->line_mon);
+    mozart_cdrom_close(dev);
     sb_close(dev->sb);
     free(dev->mpu);
     free(dev);
