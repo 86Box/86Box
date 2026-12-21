@@ -108,6 +108,7 @@ uint16_t ht216_inw(uint16_t addr, void *priv);
 
 void     ht216_disable(void *priv, uint16_t port);
 void     ht216_enable(void *priv, uint16_t port);
+static void ht216_sleep(ht216_t *ht216);
 
 #define BIOS_G2_GC205_PATH              "roms/video/video7/BIOS.BIN"
 #define BIOS_VIDEO7_VGA_1024I_219_PATH  "roms/video/video7/Video Seven VGA 1024i - BIOS - v2.19 - 435-0062-05 - U17 - 27C256.BIN"
@@ -216,20 +217,8 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
             ht216->pos_regs[2] = val;
 
-            if ((old ^ val) & 0x01) {
-                ht216_disable(priv, addr);
-
-                if (val & 0x01) {
-                    if (!(ht216->ctl & 0x0010)) {
-                        if (!(ht216->misc & 0x01))
-                            io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-
-                        io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-                        if (ht216->ctl & 0x0008)
-                            ht216_enable(priv, addr);
-                    }
-                }
-            }
+            if ((old ^ val) & 0x01)
+                ht216_sleep(ht216);
             return;
         case 0x104:
             if (ht216->pos_regs[2] == 0x05)
@@ -557,6 +546,23 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
     svga_out(addr, val, svga);
 }
 
+/* The card answers when port 46E8h's bit 3 (enable) is set, its bit 4 (setup)
+   is not, and port 102h's bit 0 is set. Off, it ignores every memory and I/O
+   access but to those two, and its registers keep their values. */
+static void
+ht216_sleep(ht216_t *ht216)
+{
+    ht216_disable(ht216, 0x46e8);
+
+    if ((ht216->pos_regs[2] & 0x01) && ((ht216->ctl & 0x0018) == 0x0008)) {
+        if (!(ht216->misc & 0x01))
+            io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
+
+        io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
+        ht216_enable(ht216, 0x46e8);
+    }
+}
+
 void
 ht216_outw(uint16_t addr, uint16_t val, void *priv)
 {
@@ -565,20 +571,8 @@ ht216_outw(uint16_t addr, uint16_t val, void *priv)
 
     ht216->ctl = val;
 
-    if ((old ^ val) & 0x0008) {
-        ht216_disable(priv, addr);
-
-        if (ht216->pos_regs[2] & 0x01) {
-            if (!(val & 0x0010)) {
-                if (!(ht216->misc & 0x01))
-                    io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-
-                io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-                if (val & 0x0008)
-                    ht216_enable(priv, addr);
-            }
-        }
-    }
+    if ((old ^ val) & 0x0018)
+        ht216_sleep(ht216);
 }
 
 uint8_t
@@ -785,9 +779,6 @@ ht216_disable(void *priv, uint16_t port)
                 xga->on = 1;
         }
         svga_recalctimings(svga);
-    } else {
-        svga->miscout &= ~0x01;
-        ht216->misc &= ~0x01;
     }
 }
 
@@ -812,9 +803,6 @@ ht216_enable(void *priv, uint16_t port)
                 xga->on = 0;
         }
         svga_recalctimings(svga);
-    } else {
-        svga->miscout |= 0x01;
-        ht216->misc |= 0x01;
     }
 }
 
