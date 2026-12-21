@@ -1422,6 +1422,12 @@ cdrom_is_early(const int type)
     return (cdrom_drive_types[type].scsi_std == 1);
 }
 
+int
+cdrom_is_legacy_atapi(const int type)
+{
+    return cdrom_drive_types[type].legacy_atapi;
+}
+
 /**
  * @brief A drive type's read speed for a disc type.
  *
