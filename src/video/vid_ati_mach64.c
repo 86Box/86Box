@@ -571,11 +571,20 @@ mach64_recalctimings(svga_t *svga)
 
         svga->vram_display_mask = mach64->vram_mask;
 
-        svga->border_override         = 1;
-        svga->border_left             = (mach64->ovr_wid_left_right & 0x0f) * 8;
-        svga->border_top              = mach64->ovr_wid_top_bottom & 0xff;
-        svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & 0x0f) * 8;
-        svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & 0xff);
+        /* OVR_WID_LEFT/RIGHT are 4 bits (characters) and OVR_WID_TOP/BOTTOM
+           8 bits (lines) up to the Rage Pro (RRG 3-74); the Rage LT Pro and
+           the Rage XL widen them to 6 and 9 bits for LCD centring (Rage LT
+           Pro RRG 4-50, Rage XL RRG 4-60). */
+        {
+            const uint32_t wid_h = MACH64_LT_REGS(mach64) ? 0x3f : 0x0f;
+            const uint32_t wid_v = MACH64_LT_REGS(mach64) ? 0x1ff : 0xff;
+
+            svga->border_override         = 1;
+            svga->border_left             = (mach64->ovr_wid_left_right & wid_h) * 8;
+            svga->border_top              = mach64->ovr_wid_top_bottom & wid_v;
+            svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & wid_h) * 8;
+            svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & wid_v);
+        }
     } else {
         /* The VGA display address counter covers 256K of memory, 64K a plane,
            unless ATI36 bit 0 on the GX (VGA Register Guide 5-21) or, from the
