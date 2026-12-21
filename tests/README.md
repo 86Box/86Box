@@ -42,6 +42,16 @@ In the Cobra input configuration, each controller slot has a GamePad model
 selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
 cannot host a chained controller.
 
+# EC 1834 DMA controller (8257)
+
+Build `dma_i8257_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^dma_i8257$' --output-on-failure`.
+It drives the 8257 through its ports and through `dma.h`: the EC 1834 BIOS's
+register test, refresh and floppy set-up, First/Last, read, write and verify
+transfers, terminal count with and without TC STOP, auto load, the page
+registers and the CPU clocks charged. Memory, I/O space and CPU are stubs; it
+does not boot a machine.
+
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
