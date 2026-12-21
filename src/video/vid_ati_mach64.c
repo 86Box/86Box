@@ -439,9 +439,14 @@ mach64_render_4bpp(svga_t *svga)
 
 /* The accelerator CRTC's border (RRG 3-72 to 3-74): OVR_WID_LEFT (3:0)
    and OVR_WID_RIGHT (19:16) characters, OVR_WID_TOP (7:0) and
-   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR -- the palette entry
-   OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8, 23:16, 31:24)
-   above that. Outside it the display is blank. */
+   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR. Outside it the display is
+   blank. On the GX the colour goes out through the external DAC: the
+   palette entry OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8,
+   23:16, 31:24) above that. From the CT the DAC is internal and the
+   monitor always gets the true colour OVR_CLR_B/G/R; OVR_CLR_8 only goes
+   to the feature connector with 4/8 bpp data (VT/RAGE RRG 4-31, Rage LT
+   Pro RRG 4-50, which also drops the index field, as does the Rage XL's,
+   RRG 4-59). */
 static void
 mach64_update_overscan(mach64_t *mach64)
 {
@@ -453,7 +458,7 @@ mach64_update_overscan(mach64_t *mach64)
         return;
     }
 
-    if (svga->bpp <= 8)
+    if ((mach64->type == MACH64_GX) && (svga->bpp <= 8))
         svga->overscan_color = svga->pallook[mach64->ovr_clr & 0xff];
     else
         svga->overscan_color = makecol32((mach64->ovr_clr >> 24) & 0xff, (mach64->ovr_clr >> 16) & 0xff, (mach64->ovr_clr >> 8) & 0xff);
