@@ -74,7 +74,9 @@ public:
 
         timer_add(&m_timers[0], pc98_opn_chip::timer_callback<0>, this, 0);
         timer_add(&m_timers[1], pc98_opn_chip::timer_callback<1>, this, 0);
-        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            timer_add(&m_timers[2], pc98_opn_chip::timer_callback<2>, this, 0);
+        } else if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
             timer_add(&m_timers[2], pc98_opn_chip::timer_callback<2>, this, 0);
             timer_add(&m_timers[3], pc98_opn_chip::timer_callback<3>, this, 0);
         }
@@ -95,6 +97,10 @@ public:
         for (auto &timer : m_timers)
             timer_disable(&timer);
         timer_disable(&m_busy_timer);
+        if (m_irq_asserted && m_irq) {
+            m_irq_asserted = false;
+            m_irq(m_priv, 0);
+        }
         std::free(m_ram);
     }
 
@@ -333,6 +339,7 @@ public:
     void
     ymfm_update_irq(bool asserted) override
     {
+        m_irq_asserted = asserted;
         if (m_irq)
             m_irq(m_priv, asserted ? 1 : 0);
     }
@@ -435,7 +442,7 @@ private:
     void
     expire_timer(uint32_t tnum)
     {
-        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>)
+        if constexpr (std::is_same_v<ChipType, ymfm::ymf297> || std::is_same_v<ChipType, ymfm::ym2608>)
             m_chip.timer_expired(tnum);
         else
             m_engine->engine_timer_expired(tnum);
@@ -471,6 +478,7 @@ private:
 
     void (*m_irq)(void *, int) = nullptr;
     void *m_priv               = nullptr;
+    bool  m_irq_asserted       = false;
 
     const uint8_t *m_adpcm_rom      = nullptr;
     uint32_t       m_adpcm_rom_len  = 0u;
@@ -482,7 +490,9 @@ private:
     uint8_t        m_irq_enable     = 0x1fu;
     uint8_t        m_board_irq      = 3u;
 
-    static constexpr uint32_t TIMER_COUNT = std::is_same_v<ChipType, ymfm::ymf297> ? 4 : 2;
+    static constexpr uint32_t TIMER_COUNT =
+        std::is_same_v<ChipType, ymfm::ymf297> ? 4 :
+        (std::is_same_v<ChipType, ymfm::ym2608> ? 3 : 2);
     pc_timer_t m_timers[TIMER_COUNT] { };
     pc_timer_t m_busy_timer { };
 };
