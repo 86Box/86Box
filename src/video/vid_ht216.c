@@ -93,6 +93,7 @@ typedef struct ht216_t {
 
 /*Enables A[14:15] of VRAM address in chain-4 modes*/
 #define HT_REG_FC_ECOLRE (1 << 2)
+#define HT_REG_FC_SEQOE  (1 << 4)
 
 #define HT_REG_FE_FBRC   (1 << 1)
 #define HT_REG_FE_FBMC   (3 << 2)
@@ -1109,6 +1110,23 @@ extalu(int op, uint8_t input_a, uint8_t input_b)
     return val;
 }
 
+/* FCh bit 4: in odd/even mode the CPU's bytes go to the planes' consecutive
+   addresses (offset >> 1) instead of every other one; the BIOSes of the HT209
+   and HT216 set it with the CRTC in byte mode for their text modes. */
+static int
+ht216_seq_oddeven(const ht216_t *ht216)
+{
+    const svga_t *svga = &ht216->svga;
+
+    return (ht216->ht_regs[0xfc] & HT_REG_FC_SEQOE) && !svga->chain4 && (svga->crtc[0x17] != 0xeb);
+}
+
+static uint32_t
+ht216_seq_oddeven_addr(uint32_t addr)
+{
+    return (addr & ~0x1ffff) | ((addr & 0x1fffe) >> 1);
+}
+
 static void
 ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_unexpanded)
 {
@@ -1144,7 +1162,10 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
         if (addr & 1)
             writemask2 <<= 1;
 
-        addr &= ~1;
+        if (ht216_seq_oddeven(ht216))
+            addr = ht216_seq_oddeven_addr(addr);
+        else
+            addr &= ~1;
         addr <<= 2;
     } else
         addr <<= 2;
@@ -1561,7 +1582,8 @@ ht216_write(uint32_t addr, uint8_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb)) {
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216))) {
         svga_write_linear(addr, val, svga);
     } else
         ht216_write_common(ht216, addr, val);
@@ -1585,7 +1607,8 @@ ht216_writew(uint32_t addr, uint16_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb))
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216)))
         svga_writew_linear(addr, val, svga);
     else {
         ht216_write_common(ht216, addr, val);
@@ -1613,7 +1636,8 @@ ht216_writel(uint32_t addr, uint32_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb))
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216)))
         svga_writel_linear(addr, val, svga);
     else {
         ht216_write_common(ht216, addr, val);
@@ -1716,7 +1740,10 @@ ht216_read_common(ht216_t *ht216, uint32_t addr)
         addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
     } else if (svga->chain2_read && (svga->crtc[0x17] != 0xeb)) {
         readplane = (readplane & 2) | (addr & 1);
-        addr &= ~1;
+        if (ht216_seq_oddeven(ht216))
+            addr = ht216_seq_oddeven_addr(addr);
+        else
+            addr &= ~1;
         addr <<= 2;
     } else
         addr <<= 2;
