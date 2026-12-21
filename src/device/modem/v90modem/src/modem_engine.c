@@ -19809,6 +19809,27 @@ skip_8k_codewords:
             trace_phase("TRAINING timeout after %llums mod=%s",
                         (unsigned long long)elapsed, me_mod_to_str(g_mod));
             g_phase_start_ms = 0;
+            if ((g_mod == ME_MOD_V34 || g_mod == ME_MOD_V90) && g_call_had_v34_data) {
+                /* A retrain taken from data (V.34 11.5, V.90 9.5) that has not
+                 * trained in the whole window: the peer is still a V.34/V.90
+                 * modem, so neither the start-up ladder below (Table 11 V.34,
+                 * then V.22bis) nor another window applies.  Clear down, as
+                 * 736f028b does when the retrains are spent.  Before this a
+                 * Diva MLPPP member's failed V.90 retrain held its bundle
+                 * 100-140 s (docs/eicon_mlppp_20261107.md, open issue 3). */
+                ME_LOG("[ME] %s retrain did not train within %llu ms after this "
+                       "call carried data; clearing down\n",
+                       g_mod == ME_MOD_V90 ? "V.90" : "V.34",
+                       (unsigned long long)training_limit);
+                trace_phase("%s retrain timeout after data -> hangup",
+                            g_mod == ME_MOD_V90 ? "V90" : "V34");
+                pthread_mutex_lock(&g_state_mtx);
+                g_hangup_cause = "retrain timed out after data";
+                v34_reneg_clear_locked();
+                g_state = ME_HANGUP;
+                pthread_mutex_unlock(&g_state_mtx);
+                return;
+            }
             if (g_mod == ME_MOD_V90 && me_v90_analogue_role() && g_v34
                 && !g_v90a_v34_forced_by_timeout) {
                 /* V.90 has no V.22bis after Phase 2.  The analogue modem's
@@ -21706,6 +21727,7 @@ static void me_v92a_progress_locked(void)
         g_report_tx_rate = upstream;
         g_report_rx_rate = downstream;
         g_state = ME_DATA;
+        g_call_had_v34_data = true;
         g_phase_start_ms = 0;
         v92a4_set_data_source(p4, v92a_data_bit, NULL);
         ME_LOG("[ME] V.92 analogue B1u/B1d complete: upstream=%d downstream=%d\n",
@@ -22691,6 +22713,7 @@ static void enter_v90_data_locked(void)
     g_report_tx_rate = downstream_rate;
     g_report_rx_rate = upstream_rate;
     g_state = ME_DATA;
+    g_call_had_v34_data = true;
     g_phase_start_ms = 0;
     /* Shared DATA-entry epoch for the §9.5/§11.5 disruption probe.  Plain
        V.34 set it at its handover, but the native V.90 handover did not, so
@@ -23891,6 +23914,7 @@ static void me_v90_analogue_rx_codewords_locked(const uint8_t *codewords, int co
         g_report_tx_rate = upstream_rate;
         g_report_rx_rate = downstream_rate;
         g_state = ME_DATA;
+        g_call_had_v34_data = true;
         g_phase_start_ms = 0;
         ME_LOG("[ME] V.90 analogue startup complete after B1d "
                "(upstream V.34 %d bps, downstream PCM %d bps)\n",
