@@ -25,6 +25,7 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/ec1834.h>
 #include <86box/pcmcia.h>
 #include <86box/mouse.h>
 #include <86box/chipset.h>
@@ -3378,6 +3379,52 @@ const machine_t machines[] = {
         .kbd_device               = &keyboard_pc_xt_device,
         .fdc_device               = NULL,
         .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
+        .name              = "[8086] Robotron EC 1834",
+        .internal_name     = "ec1834",
+        .type              = MACHINE_TYPE_8086,
+        .chipset           = MACHINE_CHIPSET_DISCRETE,
+        .init              = machine_xt_ec1834_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_8086_MAZOVIA,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 4915200,
+            .max_bus     = 4915200,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_SOFTFLOAT_ONLY,
+        .ram       = {
+            .min  = 256,
+            .max  = 640,
+            .step = 384
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_ec1834_device,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ec1834_device,
+        .kbd_device               = &keyboard_k7673_device,
+        .fdc_device               = &fdc_ec1834_device,
+        .vid_device               = &ec1834_col_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "" }

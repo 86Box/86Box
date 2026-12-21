@@ -77,7 +77,8 @@ float64 softfloat_roundPackToF64(bool sign, int16_t exp, uint64_t sig, struct so
                         softfloat_raiseFlags(status, softfloat_flag_underflow | softfloat_flag_inexact);
                         return packToF64UI(sign, 0, 0);
                     }
-                    if (roundBits) softfloat_raiseFlags(status, softfloat_flag_underflow);
+                    if (roundBits || status->softfloat_underflow_when_exact)
+                        softfloat_raiseFlags(status, softfloat_flag_underflow);
                 }
             }
         } else if ((0x7FD < exp) || (UINT64_C(0x8000000000000000) <= sig + roundIncrement)) {

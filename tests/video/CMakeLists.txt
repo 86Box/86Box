@@ -1,5 +1,28 @@
 if(BUILD_TESTING)
     add_subdirectory(pc98)
+
+    add_executable(vid_upd7220_tests
+        vid_upd7220_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
+
+    # The COL adapter is included as C.
+    add_executable(vid_ec1834_col_tests
+        vid_ec1834_col_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_ec1834_col_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_ec1834_col_tests PRIVATE m)
+    endif()
+    add_test(NAME EC1834.COL COMMAND vid_ec1834_col_tests)
+
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         add_executable(ega_secondary_tests vid_ega_secondary_test.c)
         target_include_directories(ega_secondary_tests PRIVATE
