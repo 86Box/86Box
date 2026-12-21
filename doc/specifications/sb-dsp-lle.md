@@ -169,6 +169,69 @@ device deactivation and resumed without losing their 4096-byte/2048-word
 transfer counts. The DSP I/O base also moved between 220h and 240h while a
 transfer was pending. No guest operating-system PnP driver was involved.
 
+An eight-second full diagnostic on that same revision subsequently found
+DSP command-38h MIDI corruption on original 4.12 and 4.13. The matrix reported
+167 passes, 23 inapplicable checks and two MIDI differences. Four separate
+120-second DSP/MPU cases on 4.05/4.13 matched 51848 bytes each. A 4.12
+instruction trace identifies R0 being saved after it is changed by the original
+INT1 handler; the emulator retains that behavior. See
+[`ct1741-midi-observations.md`](../hardware/ct1741-midi-observations.md) for
+the exact stimulus, ROM identity, trace and limits. Earlier passing runs do
+not supersede this result.
+
+### Windows MME probe
+
+`tools/test_sb_dsp_win32.c` is an optional, CRT-free Win32 guest program.
+It logs to `A:\DSPWIN.TXT`, selecting Creative playback/capture devices by
+their reported `MM_CREATIVE` manufacturer ID rather than the system mapper.
+It checks six PCM formats, queued buffers, pause/restart, reset/reopen, three
+capture formats, and external MIDI during playback when such a Creative
+endpoint is present. Raw input files are `CAP0.PCM` (11025 Hz, unsigned 8-bit
+mono), `CAP1.PCM` (22050 Hz, signed 16-bit mono) and `CAP2.PCM` (44100 Hz,
+signed 16-bit stereo). File completion alone does not verify their audio.
+
+Build with GCC/binutils supporting `i386pe` and a 1.44 MB FAT12 template:
+
+```sh
+python tools/build_sb_dsp_win32.py --template /path/to/fat12.img \
+  --output build/mme-probe.img
+```
+
+The template supplies filesystem geometry only. The resulting data disk has
+no operating system; mount it after booting a private Windows 98 VM. The
+builder targets i386 instructions and Windows subsystem 4.0, and imports only
+Kernel32/WinMM. It changes the volume serial when the program changes so that
+Windows does not reuse cached sectors from an earlier probe disk.
+
+Inject a known ADC tone through automation before starting `A:\DSPWIN.EXE`;
+capture raw MIDI and audio independently on the host. A missing Creative
+device fails readiness checks. A missing external MIDI endpoint is explicitly
+skipped. This program is separate from the host CTest suite and does not prove
+that a guest's installed drivers or PnP configuration are working.
+
+The initial Windows 98 image had a separate Code 15 resource conflict between
+MPU ports 300h-301h and a stale NE2000 device. Removing that device on a private
+copy cleared the conflict. HLE then exposed working Creative wave endpoints,
+while original DSP 4.16 still failed to start with Code 10. A driver-start trace
+ended at an X-bus 09h probe: the clock divisor was stored on writes but reads
+fell through to FFh. Returning the stored divisor fixes that missing readback;
+no firmware or host DSP-command substitution is involved. Each original SB16
+ROM now tests both its F8h cold-start value and a programmed 7Ch value through
+its own 0Eh/0Fh command handlers.
+
+With this repair, the offscreen Windows 98/AWE64 Gold guest passed all six
+playback formats and three capture formats above, including queued-buffer
+completion, pause/restart and reset/reopen. The probe reported 456 successful
+API/status checks, zero failures and zero skips. Host capture matched all
+576 MIDI bytes through the MCU UART. The three one-second input files had
+the expected sizes, with at least 99.7% of AC energy in the injected 1 kHz
+tone on each channel. All six output tone segments were present in both
+channels; complete-cycle measurements of the nominal 500 Hz waveform ranged
+from 498.1 to 499.7 Hz. Constant held DAC values at reset/reopen boundaries
+were excluded from pitch measurement. These results apply to this driver and
+configuration, not every Windows driver or Creative card. The source VM's
+configuration and hard disk were verified unchanged.
+
 ## Remaining scope
 
 This remains experimental. The ASP/CSP host memory window and version

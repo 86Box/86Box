@@ -174,6 +174,23 @@ main(int argc, char **argv)
     send(d, 0xe1);
     assert(receive(d) == atoi(argv[2]));
     assert(receive(d) == atoi(argv[3]));
+    if (!classic) {
+        /* Windows reads the sample-clock divisor through the original
+           firmware's 0Fh X-bus command. Read back the actual register,
+           including a value programmed through 0Eh, rather than FFh. */
+        send(d, 0x0f);
+        send(d, 0x09);
+        assert(receive(d) == 0xf8); /* Original cold-boot initialization. */
+        send(d, 0x0e);
+        send(d, 0x09);
+        send(d, 0x7c);
+        send(d, 0x0f);
+        send(d, 0x09);
+        assert(receive(d) == 0x7c);
+        send(d, 0x0e);
+        send(d, 0x09);
+        send(d, 0xf8);
+    }
     send(d, 0xe0);
     send(d, 0x5a);
     assert(receive(d) == 0xa5);

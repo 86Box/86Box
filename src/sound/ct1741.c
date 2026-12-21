@@ -122,6 +122,8 @@ xdata_read(void *priv, uint16_t addr)
             return 0;
         case 0x08:
             return d->ctrl8;
+        case 0x09:
+            return d->freq;
         case 0x0a:
             return count8_read(d);
         case 0x0d:
