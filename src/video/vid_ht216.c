@@ -867,7 +867,12 @@ ht216_recalctimings(svga_t *svga)
     if (ht216->ht_regs[0xf6] & 0x80)
         svga->memaddr_latch = ((ht216->ht_regs[0xf6] & 0x30) << 12);
 
-    svga->interlace = ht216->ht_regs[0xe0] & 0x01;
+    /* The GC205 has no E0h; its BIOS sets F8h bit 3 for its 1024x768 modes
+       alone, with 384 lines a field. */
+    if (ht216->id == 0x7070)
+        svga->interlace = !!(ht216->ht_regs[0xf8] & 0x08);
+    else
+        svga->interlace = ht216->ht_regs[0xe0] & 0x01;
 
     if (svga->interlace)
         high_res_256 = (svga->htotal << 3) > (svga->vtotal << 2);
@@ -988,6 +993,16 @@ ht216_recalctimings(svga_t *svga)
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
             else
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
+        } else if (ht216->id == 0x7070) {
+            /* The GC205's clocks: those of the Video 7 boards (VGADOC), but
+               2 and 4, which its BIOS's modes need to be 44.9 and 50.35 MHz
+               (1024x768 interlaced at 87 Hz, 640x400 and 640x480 in 256
+               colours at the VGA's rates). */
+            static const double g2_clocks[8] = {
+                25175000.0, 28322000.0, 44900000.0, 32514000.0, 50350000.0, 36000000.0, 38000000.0, 40000000.0
+            };
+
+            svga->clock = (cpuclock * (double) (1ULL << 32)) / g2_clocks[ht216->clk_sel & 0x07];
         } else
             svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
     }
