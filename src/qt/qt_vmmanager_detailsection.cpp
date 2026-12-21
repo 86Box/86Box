@@ -15,6 +15,7 @@
 #include "qt_vmmanager_detailsection.hpp"
 #include <QClipboard>
 #include <QMenu>
+#include <QVBoxLayout>
 #include "ui_qt_vmmanager_detailsection.h"
 
 #include <QPushButton>
@@ -61,58 +62,71 @@ VMManagerDetailSection::addSection(const QString &name, const QString &value, VM
 void
 VMManagerDetailSection::setSections()
 {
-    int  row   = 0;
-    bool empty = true;
-
+    constexpr int visibleLimit = 4;
+    int row = 0;
+    frameGridLayout->setColumnStretch(1, 1);
     for (const auto &section : sections) {
-        QStringList sectionsToAdd = section.value.split(sectionSeparator);
-        QLabel     *labelKey      = nullptr;
+        const auto lines = section.value.split(sectionSeparator, Qt::SkipEmptyParts);
+        if (lines.isEmpty())
+            continue;
 
-        int item = 0;
-        for (const auto &line : sectionsToAdd) {
-            if (line.isEmpty()) {
-                // Don't bother adding entries if the values are blank
-                continue;
-            }
+        auto *key = new QLabel;
+        key->setTextFormat(Qt::PlainText);
+        key->setText(QCoreApplication::translate("", (section.name + ":").toUtf8().constData()));
+        frameGridLayout->addWidget(key, row, 0, Qt::AlignLeft | Qt::AlignTop);
 
-            const auto labelValue = new QLabel();
-            labelValue->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-            const auto field = section.field;
-            const int index = item++;
-            labelValue->setTextFormat(Qt::RichText);
-            labelValue->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-            labelValue->setFocusPolicy(Qt::StrongFocus);
-            labelValue->setText(QStringLiteral("<a href=\"settings\" style=\"text-decoration:none\">%1</a>").arg(line.toHtmlEscaped()));
-            labelValue->setToolTip(tr("Open Settings"));
-            connect(labelValue, &QLabel::linkActivated, this, [this, field, index] {
+        auto *values = new QWidget;
+        auto *list = new QVBoxLayout(values);
+        list->setContentsMargins(0, 0, 0, 0);
+        list->setSpacing(frameGridLayout->verticalSpacing());
+        frameGridLayout->addWidget(values, row++, 1);
+
+        auto addDevice = [this, field = section.field, list](const QString &line, int index) {
+            auto *label = new QLabel;
+            label->setTextFormat(Qt::RichText);
+            label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+            label->setFocusPolicy(Qt::StrongFocus);
+            label->setText(QStringLiteral("<a href=\"settings\" style=\"text-decoration:none\">%1</a>").arg(line.toHtmlEscaped()));
+            label->setToolTip(tr("Open Settings"));
+            connect(label, &QLabel::linkActivated, this, [this, field, index] {
                 emit propertyActivated(field, index);
             });
-            labelValue->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(labelValue, &QLabel::customContextMenuRequested, this, [labelValue, line](const QPoint &pos) {
+            label->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(label, &QLabel::customContextMenuRequested, this, [label, line](const QPoint &pos) {
                 QMenu menu;
                 auto *copy = menu.addAction(tr("Copy value"));
-                if (menu.exec(labelValue->mapToGlobal(pos)) == copy)
+                if (menu.exec(label->mapToGlobal(pos)) == copy)
                     QApplication::clipboard()->setText(line);
             });
-            frameGridLayout->addWidget(labelValue, row, 1, Qt::AlignLeft);
+            list->insertWidget(index, label, 0, Qt::AlignLeft);
+        };
+        const int count = lines.size();
+        for (int i = 0; i < qMin(count, visibleLimit); ++i)
+            addDevice(lines.at(i), i);
 
-            if (!labelKey) {
-                labelKey = new QLabel();
-                labelKey->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-                labelKey->setTextFormat(Qt::PlainText);
-                labelKey->setText(QCoreApplication::translate("", QString(section.name + ":").toUtf8().data()));
-                frameGridLayout->addWidget(labelKey, row, 0, Qt::AlignLeft);
-            }
-
-            const auto hSpacer = new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum);
-            frameGridLayout->addItem(hSpacer, row, 2);
-            empty = false;
-            row++;
+        if (count > visibleLimit) {
+            auto *toggle = new QLabel;
+            toggle->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+            toggle->setFocusPolicy(Qt::StrongFocus);
+            list->addWidget(toggle, 0, Qt::AlignLeft);
+            const auto update = [toggle, count](bool expanded) {
+                const auto text = expanded ? tr("Show fewer") : tr("Show %1 more").arg(count - visibleLimit);
+                toggle->setText(QStringLiteral("<a href=\"toggle\">%1</a>").arg(text.toHtmlEscaped()));
+            };
+            update(false);
+            connect(toggle, &QLabel::linkActivated, toggle, [list, count, lines, addDevice, update, expanded = false]() mutable {
+                expanded = !expanded;
+                for (int i = visibleLimit; i < count; ++i) {
+                    if (i == list->count() - 1)
+                        addDevice(lines.at(i), i);
+                    else
+                        list->itemAt(i)->widget()->setVisible(expanded);
+                }
+                update(expanded);
+            });
         }
     }
-
-    if (!empty)
-        setVisible(true);
+    setVisible(row != 0);
 }
 void
 VMManagerDetailSection::clear()
