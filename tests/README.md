@@ -241,6 +241,12 @@ The tests use the real FDC/FDD/IMG/D86F path to check immediate missing-head err
 
 The same fixture checks zero-step SEEK completion with `FDC_FLAG_IRQ_ON_NOOP_SEEK` enabled and disabled, including the DOR interrupt gate and successful Sense Interrupt Status without head movement. The default retains the polled compatibility behavior introduced by commit `e140db7d1` for 386BSD and 1B/V3. The Convertible opts into interrupts because its BIOS power-on recovery waits for IRQ6 even when restoring cylinder zero.
 
+# EC 1834 floppy disk adapter
+
+Build `ec1834_fdc_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^ec1834_fdc$'`.
+
+The tests replay the port sequences of the EC 1834 BIOS of 9 December 1988 on the adapter's own registers (3F0h, 3F1h, 3F4h, 3F6h): reset and sense interrupt, specify, recalibrate, seek, read ID, read, verify, write and format, on generated 720 KB images and on 360 KB images with double stepping. The BIOS also formats the track between two tracks of a 360 KB disk, which must leave the image alone. They also cover the interrupt and DMA gate, the configuration switches, a missing drive, an empty drive, write protection and the fourth drive. The 765 core, the drives and the image code are the real ones; DMA channel 2 is a small model, and the ROM itself is not needed.
+
 # Cartridges
 
 The cartridge tests compile `src/device/cartridge.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.

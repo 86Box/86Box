@@ -29,6 +29,9 @@ extern const device_t dma_i8257_ec1834_device;
 extern const device_t kbc_ec1834_device;
 /* K 7673 keyboard. kbc_ec1834_device emulates it, this only names it. */
 extern const device_t keyboard_k7673_device;
+/* Floppy adapter: 765 at 3F0h/3F1h, control 3F4h, motors 3F6h. local = 1 for
+   the 8 MHz version of the controller. */
+extern const device_t fdc_ec1834_device;
 #endif
 
 #endif /*EMU_EC1834_H*/
