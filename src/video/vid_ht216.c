@@ -1936,6 +1936,10 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     svga->bpp     = 8;
     svga->miscout = 0;
     ht216->misc   = svga->miscout;
+    /* The G-2 GC205's switch 4, read back in F7h bit 3: its BIOS uses the
+       extended registers (1024x768, 256 colours) only when it reads 1. */
+    if (ht216->id == 0x7070)
+        ht216->ht_regs[0xf7] = 0x08;
     svga->hwcursor.cur_ysize = 32;
     ht216->vram_mask         = mem_size - 1;
     svga->decode_mask        = mem_size - 1;
