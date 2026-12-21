@@ -599,8 +599,8 @@ ati28800_recalctimings(svga_t *svga)
                     default:
                         break;
                 }
-            } else if (!svga->ati_4color)
-                svga->hoverride = 0;
+            } else
+                svga->hoverride = !!(ati28800->regs[0xb6] & 0x18);
         } else
             svga->hoverride = 0;
     }
