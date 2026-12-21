@@ -70,7 +70,7 @@ machine_at_fw6400gx_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9250_08));
     device_add(&sst_flash_29ee020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 512);
-    device_add(&w83781d_device);       /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CASE, HWM_FAN_PSU, HWM_FAN_CPU);
     hwm_values.temperatures[3] = 0;    /* unused */
     hwm_values.voltages[1]     = 1500; /* Vtt */
 

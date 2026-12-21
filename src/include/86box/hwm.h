@@ -44,7 +44,20 @@ extern void    lm75_remap(lm75_t *dev, uint8_t addr);
 extern uint8_t lm75_read(lm75_t *dev, uint8_t reg);
 extern uint8_t lm75_write(lm75_t *dev, uint8_t reg, uint8_t val);
 
+enum { HWM_FAN_CPU, HWM_FAN_PSU, HWM_FAN_CASE, HWM_FAN_NONE };
+typedef unsigned (*hwm_fan_control_t)(void *priv, unsigned enabled, uint8_t duty[3]);
+extern void hwm_fan_attach(void *priv, unsigned cpu_sensor, unsigned fan1, unsigned fan2, unsigned fan3,
+                           unsigned outputs, hwm_fan_control_t control);
+extern void hwm_fan_detach(void *priv);
+extern unsigned hwm_fan_capabilities(void);
+extern int hwm_fan_live(void *priv, unsigned pin);
+/* Emulation thread only. Input and return masks use 1 << HWM_FAN_*.
+ * Only returned duty entries are valid. A zero mask restores defaults. */
+extern unsigned hwm_fan_update(unsigned enabled, uint8_t cpu_c, const uint16_t rpm[3], uint8_t duty[3]);
+extern void gl518sm_fan_wiring(void *priv, unsigned fan1, unsigned fan2);
+
 /* hwm_lm78.c */
+extern void lm78_fan_wiring(void *priv, unsigned cpu_sensor, unsigned fan1, unsigned fan2, unsigned fan3);
 extern uint8_t lm78_isa_read(uint16_t port, void *priv);
 extern uint8_t lm78_as99127f_read(void *priv, uint8_t reg);
 extern uint8_t lm78_as99127f_write(void *priv, uint8_t reg, uint8_t val);

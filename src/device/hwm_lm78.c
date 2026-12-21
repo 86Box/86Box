@@ -79,7 +79,74 @@ typedef struct lm78_t {
     uint8_t i2c_enabled : 1;
 
     uint8_t dxp;
+
+    uint8_t tach[3], pwm_written;
 } lm78_t;
+
+static unsigned
+lm78_control(void *priv, unsigned enabled, uint8_t duty[3])
+{
+    lm78_t *dev = priv;
+    unsigned manual = 0;
+
+    if (dev->local & (LM78_W83781D | LM78_W83782D)) {
+        /* W83781D 8.17 and W83782D/G 7.17. Each tach pin can be
+         * changed to an on/off output. Model the reference circuit
+         * PMOS gates on 1/3 and NMOS on 2. PWM2 borrows FAN3's pin. */
+        const int pwm2 = (dev->local & LM78_W83782D) && (dev->regs[0x5c] & 8) &&
+                         !(dev->regs[0x4d] & 0x10);
+        for (unsigned pin = 0; pin < 3; ++pin) {
+            unsigned role = dev->tach[pin];
+            unsigned mode = dev->regs[0x4d] >> (pin * 2);
+            if ((mode & 1) || !(enabled & (1u << role)) || (pin == 2 && pwm2))
+                continue;
+            duty[role] = (!!(mode & 2) == (pin == 1)) ? 255 : 0;
+            manual |= 1u << role;
+        }
+
+        /* W83782D ISA mode uses D0/D1 for data, so PWM3/4 have no
+         * pins. Assume PWM1 goes to CPU and PWM2 to chassis where
+         * populated. The board independently maps the tach inputs.
+         * An explicit FF write requests full speed, reset does not. */
+        unsigned written = enabled & dev->pwm_written;
+        if (written & (1u << HWM_FAN_CPU)) {
+            duty[HWM_FAN_CPU] = dev->regs[0x5b];
+            manual |= 1u << HWM_FAN_CPU;
+        }
+        if (pwm2 && (written & (1u << HWM_FAN_CASE))) {
+            duty[HWM_FAN_CASE] = dev->regs[0x5a];
+            manual |= 1u << HWM_FAN_CASE;
+        }
+    } else if (dev->local & LM78_AS99127F_REV1) {
+        /* ASUS P3B-F, lm-sensors ticket 2350 (Linux hwmon/w83781d).
+         * CPU header voltage in mV for 80h..8Fh. Express filtered DC
+         * as a fraction of 12 V. 5Ah controls PWR, never the case. */
+        static const uint16_t mv[] = { 20, 20, 232, 1200, 2310, 3440, 4620, 5810,
+                                       7010, 8220, 9420, 10600, 11900, 12400, 12400, 12400 };
+        uint8_t value = dev->regs[0x59];
+        if ((dev->pwm_written & enabled) && (value & 0xf0) == 0x80) {
+            unsigned v = mv[value & 15];
+            duty[HWM_FAN_CPU] = v >= 12000 ? 255 : (v * 255 + 6000) / 12000;
+            manual |= 1u << HWM_FAN_CPU;
+        }
+    }
+    return manual;
+}
+
+void
+lm78_fan_wiring(void *priv, unsigned cpu_sensor, unsigned fan1, unsigned fan2, unsigned fan3)
+{
+    lm78_t *dev = priv;
+    if (!dev)
+        return;
+    dev->tach[0] = fan1;
+    dev->tach[1] = fan2;
+    dev->tach[2] = fan3;
+    unsigned outputs = 1u << HWM_FAN_CPU;
+    if (dev->local & (LM78_W83781D | LM78_W83782D))
+        outputs |= 1u << HWM_FAN_CASE;
+    hwm_fan_attach(dev, cpu_sensor, fan1, fan2, fan3, outputs, lm78_control);
+}
 
 static void lm78_remap(lm78_t *dev, uint8_t addr);
 
@@ -251,6 +318,7 @@ lm78_reset(void *priv)
 {
     lm78_t *dev            = (lm78_t *) priv;
     uint8_t initialization = dev->regs[0x40] & 0x80;
+    dev->pwm_written = 0;
 
     if (dev->local & LM78_SIS5595) {
         memset(dev->regs, 0, 256);
@@ -327,6 +395,10 @@ lm78_reset(void *priv)
             dev->regs[0x58] = 0x10;
         } else if (dev->local & LM78_W83782D) {
             dev->regs[0x58] = 0x30;
+            /* W83782D/G 7.25-30 and 7.52. Outputs default to 100%. */
+            dev->regs[0x5a] = dev->regs[0x5b] = 0xff;
+            dev->regs[0x5e] = dev->regs[0x5f] = 0xff;
+            dev->regs[0x5c] = dev->w83782d.regs[0][0x0c] = 0x11;
         }
     } else {
         dev->regs[0x49] = 0x40;
@@ -389,6 +461,10 @@ lm78_read(lm78_t *dev, uint8_t reg, uint8_t bank)
     uint8_t ret = 0;
     uint8_t masked_reg = reg;
     uint8_t bankswitched = ((reg & 0xf8) == 0x50);
+    /* W83782D/G 7.18 banks all of 50h-5Fh. The existing LM75s
+     * only occupy the low half. Do not alias PWM across banks. */
+    if ((dev->local & LM78_W83782D) && bank && reg >= 0x58 && reg <= 0x5f)
+        return (bank == 4 && reg == 0x5c) ? dev->w83782d.regs[0][0x0c] : 0;
 
     if (dev->local & LM78_SIS5595) {
         ret = sis5595_dam_read(dev, reg);
@@ -426,7 +502,16 @@ lm78_read(lm78_t *dev, uint8_t reg, uint8_t bank)
             ret = (dev->regs[((reg & 3) == 2) ? 0x4b : 0x47] >> ((reg & 3) ? 6 : 4)) & 0x03; /* bits [1:0] */
             if (dev->local & LM78_W83782D)
                 ret |= (dev->regs[0x5d] >> (3 + (reg & 3))) & 0x04; /* bit 2 */
-            ret = LM78_RPM_TO_REG(dev->values->fans[reg & 3], 1 << ret);
+            unsigned pin = reg & 3;
+            uint16_t rpm = dev->values->fans[pin];
+            /* Stopped live fans and outputs in place of tach inputs
+             * produce an overflow count. Preserve disconnected legacy
+             * readings when no simulated fan is attached. */
+            if (((dev->local & (LM78_W83781D | LM78_W83782D)) && !(dev->regs[0x4d] & (1u << (pin * 2)))) ||
+                (!rpm && hwm_fan_live(dev, pin)))
+                ret = 0xff;
+            else
+                ret = LM78_RPM_TO_REG(rpm, (1 << ret));
         } else if ((reg == 0x4f) && (dev->local & LM78_WINBOND)) /* two-byte vendor ID register */
             ret = (dev->regs[0x4e] & 0x80) ? (uint8_t) (LM78_WINBOND_VENDOR_ID >> 8) : (uint8_t) LM78_WINBOND_VENDOR_ID;
         else
@@ -520,6 +605,22 @@ lm78_write(lm78_t *dev, uint8_t reg, uint8_t val, uint8_t bank)
 
     if (dev->local & LM78_SIS5595)
         return sis5595_dam_write(dev, reg, val);
+
+    if (dev->local & LM78_W83782D) {
+        if (bank && reg >= 0x58 && reg <= 0x5f) {
+            if (bank != 4 || reg != 0x5c)
+                return 0;
+            dev->w83782d.regs[0][0x0c] = val & 0x77;
+            return 1;
+        }
+        if (reg == 0x5c)
+            val &= 0x7f;
+        else if (reg == 0x5b)
+            dev->pwm_written |= 1u << HWM_FAN_CPU;
+        else if (reg == 0x5a)
+            dev->pwm_written |= 1u << HWM_FAN_CASE;
+    } else if ((dev->local & LM78_AS99127F_REV1) && bank != 3 && reg == 0x59)
+        dev->pwm_written |= 1u << HWM_FAN_CPU;
 
     if ((dev->local & LM78_AS99127F) && (bank == 3) && (reg != 0x4e)) {
         /* AS99127F additional registers */
@@ -843,6 +944,8 @@ lm78_close(void *priv)
     uint16_t isa_io = dev->local & 0xffff;
     if (isa_io)
         io_removehandler(isa_io, 8, lm78_isa_read, NULL, NULL, lm78_isa_write, NULL, NULL, dev);
+
+    hwm_fan_detach(dev);
 
     if (dev->as99127f.nvram_updated)
         lm78_nvram(dev, 1);

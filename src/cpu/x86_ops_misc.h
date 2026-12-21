@@ -719,6 +719,7 @@ opHLT(UNUSED(uint32_t fetchdat))
         enter_smm_check(1);
     else if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
         CLOCK_CYCLES_ALWAYS(100);
+        cpu_events.hlt_cycles += 100;
         if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
             cpu_state.pc--;
             cpu_halted = 1; /* an interrupt taken here returns past the HLT */

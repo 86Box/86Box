@@ -1,5 +1,22 @@
 if(BUILD_TESTING)
     add_subdirectory(pc98)
+    add_executable(hwm_fan_tests
+        hwm_fan_test.c
+        ../../src/device/hwm.c
+        ../../src/device/hwm_gl518sm.c
+        ../../src/device/hwm_lm78.c
+        ../../src/device/hwm_lm75.c
+        ../../src/device/i2c.c
+    )
+    target_include_directories(hwm_fan_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(hwm_fan_tests PRIVATE m)
+    endif()
+    add_test(NAME hwm_fans COMMAND hwm_fan_tests)
     add_executable(cartridge_tests
         cartridge_test.cpp
         ../../src/device/cartridge.c

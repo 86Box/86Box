@@ -2354,10 +2354,12 @@ pc_run(void)
     startblit();
     /* In an ACPI sleeping state the CPU stays stopped and only the timers
        run, until a wake event. */
-    if (acpi_sleeping && !debugger_stopped())
-        acpi_sleep_run(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
-    else
-        debugger_cpu_exec(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
+    const int32_t block_cycles = pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000);
+    if (acpi_sleeping && !debugger_stopped()) {
+        cpu_events.hlt_cycles += block_cycles;
+        acpi_sleep_run(block_cycles);
+    } else
+        debugger_cpu_exec(block_cycles);
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
     /* Start or stop the emulated keyboard's repeat for keys the UI thread
        pressed or released during the block. */

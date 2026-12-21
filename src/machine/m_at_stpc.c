@@ -70,7 +70,7 @@ machine_at_itoxstar_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977F | W83977_AMI));
     device_add(&stpc_client_device);
     device_add(&sst_flash_29ee020_device);
-    device_add(&w83781d_device);    /* fans: Chassis, CPU, unused; temperatures: Chassis, CPU, unused */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_NONE);
     hwm_values.fans[2]         = 0; /* unused */
     hwm_values.temperatures[2] = 0; /* unused */
     hwm_values.voltages[0]     = 0; /* Vcore unused */

@@ -451,7 +451,7 @@
        <item row="0" column="0" colspan="2">
         <widget class="QLabel" name="labelFanHelp">
          <property name="text">
-          <string>Choose a fan to load its rated speed, then adjust the RPM if needed. Custom uses a generic fan. Set the speed to 0 to switch a fan off.</string>
+          <string>Set the maximum RPM or use 0 to switch a fan off. The power supply fan runs at a fixed speed. The motherboard controls the case fan where supported.</string>
          </property>
          <property name="wordWrap">
           <bool>true</bool>
@@ -517,6 +517,23 @@
           <widget class="QSpinBox" name="spinFanCase"/>
          </item>
         </layout>
+       </item>
+       <item row="4" column="0">
+        <widget class="QLabel" name="labelFanControl">
+         <property name="text">
+          <string>CPU fan control</string>
+         </property>
+         <property name="buddy">
+          <cstring>comboFanControl</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="1">
+        <widget class="QComboBox" name="comboFanControl">
+         <property name="toolTip">
+          <string>Automatic uses the fan thermistor until the motherboard sets a speed. Motherboard mode runs at full speed without a control signal.</string>
+         </property>
+        </widget>
        </item>
       </layout>
      </widget>

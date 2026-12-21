@@ -175,7 +175,7 @@ machine_at_p5a_init(const machine_t *model)
     device_add(&ali1543c_device); /* +0 */
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 512);
-    device_add(&w83781d_p5a_device); /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    lm78_fan_wiring(device_add(&w83781d_p5a_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         machine_snd = device_add(machine_get_snd_device(machine));

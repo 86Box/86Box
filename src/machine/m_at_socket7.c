@@ -1557,7 +1557,7 @@ machine_at_nupro592_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x3, 128);
-    device_add(&w83781d_device);    /* fans: CPU1, unused, unused; temperatures: System, CPU1, unused */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_NONE);
     hwm_values.temperatures[2] = 0; /* unused */
     hwm_values.fans[1]         = 0; /* unused */
     hwm_values.fans[2]         = 0; /* unused */
@@ -1598,7 +1598,7 @@ machine_at_tx97_init(const machine_t *model)
     device_add_params(&w83877_device, (void *) (W83877TF | W83877_3F0));
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x3, 128);
-    device_add(&w83781d_device);    /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    lm78_fan_wiring(device_add(&w83781d_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
     hwm_values.temperatures[1] = 0; /* unused */
     /* CPU offset */
     if (hwm_values.temperatures[2] < 32) /* prevent underflow */

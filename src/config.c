@@ -1343,7 +1343,7 @@ load_playback(ini_section_t cat)
 }
 
 #ifdef PHYSICAL_STORAGE
-int         fan_cpu_rpm, fan_psu_rpm, fan_case_rpm;
+int         fan_cpu_rpm, fan_psu_rpm, fan_case_rpm, fan_control;
 const char *fan_models[PS_FAN_COUNT];
 
 static int
@@ -1487,6 +1487,10 @@ load_sound(void)
 
 #ifdef PHYSICAL_STORAGE
     storage_case_load(ini_section_get_string(cat, "storage_case", "bench"));
+    const char *control = ini_section_get_string(cat, "cpu_fan_control", "auto");
+    fan_control = !strcmp(control, "thermistor") ? FAN_THERMISTOR :
+                  !strcmp(control, "motherboard") ? FAN_MOTHERBOARD :
+                  !strcmp(control, "fixed") ? FAN_FIXED : FAN_AUTO;
     fan_cpu_rpm  = load_fan(cat, PS_FAN_CPU, "fan_cpu_model", "fan_cpu_rpm");
     fan_psu_rpm  = load_fan(cat, PS_FAN_PSU, "fan_psu_model", "fan_psu_rpm");
     fan_case_rpm = load_fan(cat, PS_FAN_CASE, "fan_case_model", "fan_case_rpm");
@@ -4864,6 +4868,11 @@ save_sound(void)
         ini_section_set_string(cat, "storage_case", storage_case_name(storage_case));
     else
         ini_section_delete_var(cat, "storage_case");
+    if (fan_control == FAN_AUTO)
+        ini_section_delete_var(cat, "cpu_fan_control");
+    else
+        ini_section_set_string(cat, "cpu_fan_control", fan_control == FAN_THERMISTOR ? "thermistor" :
+                              fan_control == FAN_MOTHERBOARD ? "motherboard" : "fixed");
     save_fan(cat, PS_FAN_CPU, "fan_cpu_model", "fan_cpu_rpm", fan_cpu_rpm);
     save_fan(cat, PS_FAN_PSU, "fan_psu_model", "fan_psu_rpm", fan_psu_rpm);
     save_fan(cat, PS_FAN_CASE, "fan_case_model", "fan_case_rpm", fan_case_rpm);

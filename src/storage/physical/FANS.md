@@ -6,6 +6,26 @@ fan. Zero switches a fan off. All three default to off. These controls
 require `PHYSICAL_STORAGE` and apply on machine reset. The enclosure is
 under **Sound → General → Case acoustics**.
 
+## Fan control
+
+RPM sets the full-speed operating point. The PSU always runs at that
+setting. The case fan uses it until a wired motherboard output takes
+control. Choose **CPU fan control** in Sound or set `cpu_fan_control` in
+the VM's `[Sound]` section.
+
+| Mode | Value | CPU fan behavior |
+| --- | --- | --- |
+| Automatic | `auto` | Use the inlet thermistor until the guest programs a connected output. |
+| Fan thermistor | `thermistor` | Use the fan's inlet sensor even when the guest writes a speed. |
+| Motherboard | `motherboard` | Follow the board output, defaulting to full speed without a signal. |
+| Fixed speed | `fixed` | Always use the configured speed. |
+
+A zero duty request to a controlled fan lets the rotor coast to a stop.
+Where connected, guest tachometers follow actual shaft speed. Setting
+RPM to zero in Sound removes the simulated fan and keeps the original
+board reading. See [guest fan controls](../../device/HWM_FANS.md) for
+supported chips, header assignments and wiring assumptions.
+
 ## Published specifications
 
 Speeds are nominal at the listed voltage or the documented controller
@@ -92,8 +112,22 @@ PSU and case fans use 50, 80 and 92 mm with 7, 7 and 9 blades respectively.
 Motor inertia, acoustic levels, mounting and turbulence parameters are
 estimates. Startup time scales with frame width relative to the generic
 fan in each location. Voltage identifies the rated operating point.
-RPM overrides are direct speed targets. The emulator does not simulate
-the power rails, fan controller electronics or guest temperatures.
+The model uses average drive over each PWM cycle. It omits switching
+waveforms, rail sag and the detailed electrical response of each motor.
+
+Every 100 ms of guest audio time the emulator estimates load from guest
+cycles spent in HLT and ACPI sleep. Busy loops count as work. CPU cores
+without halt accounting appear busy. A two-node thermal model exchanges
+heat between the processor and enclosure, with airflow based on actual
+rotor speeds. It assumes 24 °C ambient, 4–28 W processor dissipation and
+12 W of other heat. An unconfigured CPU cooler assumes 1 W/K conductance.
+These are representative values shared across processors. Temperature
+feeds the sensors and fan model only. There is no CPU throttling or damage.
+
+The cooler's thermistor samples inlet air with a two-second lag and
+10% recirculated exhaust. The speed ramp from 30 to 39 °C uses
+[Intel's boxed Pentium D example, §7.3.2, Table 7-2](https://www.intel.com/Assets/PDF/datasheet/307506.pdf#page=95).
+The 45% minimum speed and inlet mixing are estimates shared by the presets.
 
 DC torque falls with back EMF. The commutation tone follows shaft
 speed at the estimated rate of one switching event per motor pole.
@@ -128,7 +162,8 @@ ctest --test-dir build-fans -R cooling_fans -V
 ```
 
 The test checks startup, rotor, motor and blade frequencies, dual fans, mixing across
-unequal block sizes, and every case preset. It reports the time to
+unequal block sizes, every case preset, thermal recovery, fan stop and restart,
+and fixed PSU speed. It reports the time to
 render 60 seconds of three fans on the dry desktop at 48 kHz. The
 timing excludes the rest of the emulator.
 

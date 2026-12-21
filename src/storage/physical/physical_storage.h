@@ -191,6 +191,17 @@ PS_API ps_fans *ps_fans_create_models(uint32_t rate, const char *case_name,
                                       const char *const ids[PS_FAN_COUNT]);
 PS_API ps_fans *ps_fans_create(uint32_t rate, const char *case_name,
                                int cpu_rpm, int psu_rpm, int case_rpm);
+/* At an audio block boundary, sample the primary rotor of each assembly
+ * and advance the thermal network by elapsed guest time (seconds). */
+typedef struct ps_cooling {
+    float cpu_c, case_c;
+    uint16_t rpm[PS_FAN_COUNT];
+    uint8_t duty[PS_FAN_COUNT];
+    unsigned enabled;
+} ps_cooling;
+PS_API void ps_fans_sample(const ps_fans *fans, ps_cooling *out);
+PS_API void ps_fans_control(ps_fans *fans, float seconds, float load, unsigned manual,
+                            const uint8_t duty[PS_FAN_COUNT]);
 PS_API void ps_fans_destroy(ps_fans *fans);
 PS_API void ps_fans_render(ps_fans *fans, float *mix, float *load, uint32_t frames);
 

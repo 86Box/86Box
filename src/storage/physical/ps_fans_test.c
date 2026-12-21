@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "physical_storage.h"
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -34,8 +35,61 @@ static double band(const float *signal, double hz)
     return power;
 }
 
+static ps_cooling run_for(ps_fans *fans, unsigned ticks, float load, unsigned manual,
+                           const uint8_t duty[PS_FAN_COUNT])
+{
+    for (unsigned i = 0; i < ticks; ++i) {
+        ps_fans_control(fans, .1f, load, manual, duty);
+        ps_fans_render(fans, NULL, NULL, RATE / 10);
+    }
+    ps_cooling state;
+    ps_fans_sample(fans, &state);
+    return state;
+}
+
+static int test_control(void)
+{
+    /* A DC PSU must stay at rated RPM, including on an all-zero write. */
+    const char *models[] = { "p-22a", "adda-ad0812mx-a70gl", "panaflo-fba08a12l1a" };
+    ps_fans *fans = ps_fans_create_models(RATE, "bench", 4500, 2400, 1900, models);
+    CHECK(fans);
+    ps_cooling idle = run_for(fans, 300, 0, 0, NULL);
+    CHECK(idle.enabled == 7 && idle.rpm[0] > 1900 && idle.rpm[0] < 2150);
+    CHECK(abs(idle.rpm[1] - 2400) < 40 && abs(idle.rpm[2] - 1900) < 40);
+    ps_cooling hot = run_for(fans, 900, 1, 0, NULL);
+    CHECK(hot.cpu_c > idle.cpu_c + 15 && hot.case_c > idle.case_c + 3);
+    CHECK(hot.rpm[0] > idle.rpm[0] + 800);
+    CHECK(abs(hot.rpm[1] - idle.rpm[1]) < 40 && abs(hot.rpm[2] - idle.rpm[2]) < 40);
+    ps_cooling cold = run_for(fans, 1000, 0, 0, NULL);
+    CHECK(cold.rpm[0] < hot.rpm[0] && cold.cpu_c < hot.cpu_c);
+    printf("CPU idle / load / recovery: %.1f C %u rpm / %.1f C %u rpm / %.1f C %u rpm\n",
+           idle.cpu_c, idle.rpm[0], hot.cpu_c, hot.rpm[0], cold.cpu_c, cold.rpm[0]);
+    uint8_t pwm[] = { 0, 0, 0 };
+    ps_cooling coast = run_for(fans, 1, 0, 7, pwm);
+    CHECK(coast.rpm[0] && coast.rpm[0] < cold.rpm[0]);
+    ps_cooling stopped = run_for(fans, 150, 0, 7, pwm);
+    CHECK(!stopped.rpm[0] && !stopped.rpm[2] && abs(stopped.rpm[1] - 2400) < 40);
+    pwm[0] = 128;
+    ps_cooling half = run_for(fans, 70, 0, 7, pwm);
+    CHECK(half.rpm[0] > 2200 && half.rpm[0] < 3300 && !half.rpm[2]);
+    pwm[0] = pwm[2] = 255;
+    ps_cooling full = run_for(fans, 70, 0, 7, pwm);
+    CHECK(abs(full.rpm[0] - 4500) < 50 && abs(full.rpm[2] - 1900) < 40);
+    CHECK(abs(full.rpm[1] - 2400) < 40);
+    ps_fans_destroy(fans);
+
+    fans = ps_fans_create(RATE, "bench", 0, 2400, 0);
+    CHECK(fans);
+    ps_cooling psu = run_for(fans, 1200, 1, 7, pwm);
+    CHECK(psu.enabled == (1u << PS_FAN_PSU) && !psu.rpm[0] && !psu.rpm[2]);
+    CHECK(psu.cpu_c >= 45 && psu.cpu_c < 80 && abs(psu.rpm[1] - 2400) < 40);
+    ps_fans_destroy(fans);
+    return 0;
+}
+
 int main(void)
 {
+    CHECK(test_control() == 0);
     CHECK(!ps_fans_create(RATE, "bench", 0, 0, 0));
     CHECK(!ps_fans_create(RATE, "bench", -1, 0, 8001));
     CHECK(!ps_fans_create(0, "bench", 2000, 0, 0));

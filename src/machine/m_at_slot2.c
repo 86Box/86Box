@@ -206,7 +206,7 @@ machine_at_6gxu_init(const machine_t *model)
     if ((scsi_card_current[0] == SCSI_CARD_INTERNAL) && machine_get_scsi_device(machine))
         device_add(machine_get_scsi_device(machine));
     spd_register(SPD_TYPE_SDRAM, 0xF, 512);
-    device_add(&w83782d_device);       /* fans: CPU, Power, System; temperatures: System, CPU, unused */
+    lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_CPU, HWM_FAN_PSU, HWM_FAN_CASE);
     hwm_values.temperatures[2] = 0;    /* unused */
     hwm_values.voltages[1]     = 1500; /* VGTL */
 
@@ -311,7 +311,7 @@ machine_at_s2dg_common_init(const machine_t *model)
 
         ioapic_set_legacy_irq_routing(ioapic, &s2dge_irq_routing);
     }
-    device_add(&w83781d_device);    /* fans: CPU1, CPU2, Thermal Control; temperatures: unused, CPU1, CPU2? */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_NONE);
     hwm_values.fans[1]         = 0; /* no CPU2 fan */
     hwm_values.temperatures[0] = 0; /* unused */
     hwm_values.temperatures[2] = 0; /* CPU2? */

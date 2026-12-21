@@ -48,7 +48,7 @@ typedef struct cpu_events_t {
     uint8_t          irq;
     uint8_t          irq_pad[3];
     volatile int32_t debugger;
-    int32_t          pad;
+    uint32_t         hlt_cycles; /* Guest idle time, wraps modulo 2^32. */
     int32_t          stpclk;
     int32_t          throttle_run;
 } cpu_events_t;

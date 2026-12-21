@@ -20,6 +20,10 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/hdd.h>
+#include <86box/device.h>
+#include <86box/hwm.h>
+#include <86box/cpu_events.h>
+#include "../cpu/cpu_table.h"
 
 enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = 88, CD_COUNT = 8 };
 typedef struct {
@@ -211,6 +215,44 @@ static float mix[BLOCK];
 static float mount_load[BLOCK];
 static ps_surface *desk;
 static ps_fans *fans;
+static int controlled, cpu_control;
+static uint32_t fan_frames, last_idle;
+
+_Static_assert((int)PS_FAN_CPU == (int)HWM_FAN_CPU && (int)PS_FAN_PSU == (int)HWM_FAN_PSU &&
+               (int)PS_FAN_CASE == (int)HWM_FAN_CASE, "Fan roles must match HWM channels");
+
+/* Called on the emulation thread after the preceding mixer block has
+ * completed. No worker accesses guest registers or CPU state. */
+static void update_cooling(unsigned frames)
+{
+    fan_frames += frames;
+    if (fan_frames < RATE / 10) return;
+    const uint32_t idle = cpu_events.hlt_cycles - last_idle;
+    last_idle = cpu_events.hlt_cycles;
+    const float dt = (float)fan_frames / RATE;
+    fan_frames = 0;
+    const float cycles_in_window = cpu_s ? cpu_s->rspeed * dt : 0.f;
+    float load = cycles_in_window > idle ? 1.f - idle / cycles_in_window : 0.f;
+
+    ps_cooling sample;
+    ps_fans_sample(fans,&sample);
+    uint8_t duty[PS_FAN_COUNT] = {0};
+    /* Signed, whole-degree temperature sensors saturate on fan failure. */
+    const uint8_t cpu_c = sample.cpu_c >= 127.f ? 127 : (uint8_t)(sample.cpu_c + .5f);
+    unsigned manual = hwm_fan_update(sample.enabled,cpu_c,sample.rpm,duty);
+    manual &= (1u << PS_FAN_CPU) | (1u << PS_FAN_CASE);
+    if (cpu_control == FAN_THERMISTOR)
+        manual &= ~(1u << PS_FAN_CPU);
+    if (cpu_control == FAN_FIXED || (cpu_control == FAN_MOTHERBOARD && !(manual & (1u << PS_FAN_CPU)))) {
+        manual |= 1u << PS_FAN_CPU;
+        duty[PS_FAN_CPU] = 255;
+    }
+    ps_fans_control(fans,dt,load,manual,duty);
+    if (trace)
+        always_log("Cooling load %.3f CPU %.2f C case %.2f C rpm %u/%u/%u duty %u/%u/%u manual %u\n",
+                   load,sample.cpu_c,sample.case_c,sample.rpm[0],sample.rpm[1],sample.rpm[2],
+                   sample.duty[0],sample.duty[1],sample.duty[2],manual);
+}
 static void *speaker_source;
 static int32_t speaker_block[2*BLOCK];
 
@@ -284,6 +326,12 @@ void storage_physics_release_hdds(void)
 void storage_physics_close(void)
 {
     stop_worker();
+    if (controlled) {
+        uint16_t rpm[PS_FAN_COUNT] = {0};
+        uint8_t duty[PS_FAN_COUNT] = {0};
+        hwm_fan_update(0,0,rpm,duty);
+        controlled = 0;
+    }
     ps_fans_destroy(fans);
     fans=NULL;
     for(unsigned i=0;i<HDD_COUNT;i++) {
@@ -339,6 +387,10 @@ void storage_physics_start(const int *clock)
         if (fan_cpu_rpm || fan_psu_rpm || fan_case_rpm)
             fans=ps_fans_create_models(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
     }
+    controlled = fans != NULL;
+    cpu_control = fan_control;
+    fan_frames = 0;
+    last_idle = cpu_events.hlt_cycles;
     if (trace) always_log("Storage case %s\n",active_case);
     start_worker();
 }
@@ -1116,6 +1168,7 @@ void storage_physics_mix(int32_t *buffer,uint16_t frames,void *priv)
     /* The PIT and speaker integrator belong to the emulation thread.
      * Wait for the previous worker read before reusing its input. */
     if (worker) finish_block();
+    if (controlled) update_cooling(frames);
     if (speaker_source) {
         memset(speaker_block,0,2*frames*sizeof(*speaker_block));
         speaker_render_case(speaker_source,speaker_block,frames);

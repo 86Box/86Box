@@ -104,6 +104,8 @@ static const fan_model models[] = {
 
 typedef struct {
     fan_model model;
+    unsigned role;
+    float drive;
     uint32_t line_phase, line_step, poles;
     float torque_slope;
     uint32_t phase, step, random;
@@ -114,6 +116,10 @@ typedef struct {
 struct ps_fans {
     rotor fan[2 * PS_FAN_COUNT];
     unsigned count, remaining;
+    rotor *primary[PS_FAN_COUNT];
+    int rated[PS_FAN_COUNT];
+    float cpu_c, case_c, inlet_c;
+    uint8_t duty[PS_FAN_COUNT];
     float leak, cover, cover_k;
     struct ps_room *room;
 };
@@ -139,6 +145,8 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
     ps_fans *f = calloc(1, sizeof(*f));
     if (!f)
         return NULL;
+    f->cpu_c = 33.f;
+    f->case_c = f->inlet_c = 27.f;
     for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
         if (rpm[i] <= 0 || rpm[i] > 8000)
             continue;
@@ -147,6 +155,13 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
         for (unsigned j = 0; j < rotors; ++j) {
             rotor *r = &f->fan[f->count++];
             r->model = models[i];
+            r->role = i;
+            r->drive = 1.f;
+            if (!j) {
+                f->primary[i] = r;
+                f->rated[i] = rpm[i];
+                f->duty[i] = 255;
+            }
             r->poles = entry ? entry->poles : 4;
             r->torque_slope = .35f;
             if (entry) {
@@ -197,6 +212,60 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
     return f;
 }
 
+void ps_fans_sample(const ps_fans *f, ps_cooling *out)
+{
+    if (!out) return;
+    *out = (ps_cooling){0};
+    if (!f) return;
+    out->cpu_c = f->cpu_c;
+    out->case_c = f->case_c;
+    for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
+        if (!f->primary[i]) continue;
+        out->enabled |= 1u << i;
+        out->rpm[i] = (uint16_t)(f->rated[i] * f->primary[i]->speed + .5f);
+        out->duty[i] = f->duty[i];
+    }
+}
+
+static float airflow(const ps_fans *f, unsigned role)
+{
+    return f->primary[role] ? f->primary[role]->speed : 0.f;
+}
+
+void ps_fans_control(ps_fans *f, float seconds, float load, unsigned manual,
+                     const uint8_t duty[PS_FAN_COUNT])
+{
+    if (!f || !(seconds > 0.f && seconds <= 1.f) || !isfinite(load)) return;
+
+    /* Two lumped heat capacities, heatsink and enclosure. Power in W,
+     * conductance in W/K, heat capacity in J/K. These are representative
+     * desktop values. Use actual rotor speeds so coast-down still cools. */
+    const float power = 4.f + 24.f * fminf(1.f, fmaxf(0.f, load));
+    /* An unconfigured cooler leaves the board's default cooling intact. */
+    const float sink = f->primary[PS_FAN_CPU] ? .26f + .82f * airflow(f, PS_FAN_CPU) : 1.f;
+    const float vent = 1.8f + 1.6f * airflow(f, PS_FAN_CASE) + .9f * airflow(f, PS_FAN_PSU);
+    const float transfer = (f->cpu_c - f->case_c) * sink;
+    f->cpu_c += (power - transfer) * seconds / 11.f;
+    f->case_c += (12.f + transfer - (f->case_c - 24.f) * vent) * seconds / 85.f;
+
+    /* Inlet thermistor on the CPU cooler. A small fraction of warm
+     * exhaust recirculates. The sensor responds more slowly than air. */
+    const float inlet = f->case_c + .10f * (f->cpu_c - f->case_c);
+    f->inlet_c += (inlet - f->inlet_c) * seconds / (2.f + seconds);
+    const float fraction = fminf(1.f, fmaxf(0.f, (f->inlet_c - 30.f) / 9.f));
+    /* Invert the DC torque balance to get a linear speed ramp. */
+    const float speed = .45f + .55f * fraction;
+    const float drive = .35f * speed + .65f * speed * speed;
+    f->duty[PS_FAN_CPU] = (uint8_t)(255.f * drive + .5f);
+    f->duty[PS_FAN_PSU] = f->duty[PS_FAN_CASE] = 255;
+    if (duty && (manual & (1u << PS_FAN_CPU))) f->duty[PS_FAN_CPU] = duty[PS_FAN_CPU];
+    if (duty && (manual & (1u << PS_FAN_CASE))) f->duty[PS_FAN_CASE] = duty[PS_FAN_CASE];
+    for (unsigned j = 0; j < f->count; ++j) {
+        rotor *r = &f->fan[j];
+        r->drive = f->duty[r->role] / 255.f;
+    }
+}
+
 void ps_fans_destroy(ps_fans *f)
 {
     if (f) {
@@ -223,7 +292,8 @@ static void advance_motor(rotor *r)
     r->drag += .011f * (.20f * noise(r) - r->drag);
     float x = r->speed;
     const float slope = r->torque_slope;
-    x += r->dt * (1.f - slope * x - (1.f - slope + r->drag) * x * x);
+    x += r->dt * (r->drive - slope * x - (1.f - slope + r->drag) * x * x);
+    if (!r->drive && x < .002f) x = 0.f;
     r->speed = x;
     r->step = (uint32_t)(x * r->rated_step);
 

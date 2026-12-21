@@ -71,7 +71,7 @@ machine_at_s370slm_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&w83781d_device);    /* fans: CPU, Fan 2, Chassis; temperatures: unused, CPU, unused */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_CASE);
     hwm_values.temperatures[0] = 0; /* unused */
     hwm_values.temperatures[2] = 0; /* unused */
 
@@ -232,7 +232,7 @@ machine_at_bp6_init(const machine_t *model)
 
     ioapic_set_legacy_irq_routing(ioapic, &bp6_irq_routing);
 
-    device_add(&w83782d_device); /* fans: CPU2, CPU1, unused; temperatures: CPU2, CPU1, system */
+    lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_NONE, HWM_FAN_CPU, HWM_FAN_NONE);
     hwm_values.fans[0]         = 0;    /* disables CPU2 reading since there is no second CPU */
     hwm_values.temperatures[0] = 0;    /* same as above */
     hwm_values.voltages[1]     = 1500; /* VTT value, without any it defaults to 0V */
@@ -306,7 +306,7 @@ machine_at_ambx133_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&gl518sm_2d_device); /* fans: CPUFAN1, CPUFAN2; temperature: CPU */
+    gl518sm_fan_wiring(device_add(&gl518sm_2d_device), HWM_FAN_CPU, HWM_FAN_NONE);
     hwm_values.fans[1] += 500;
     hwm_values.temperatures[0] += 4;                         /* CPU offset */
     hwm_values.voltages[1] = RESISTOR_DIVIDER(12000, 10, 2); /* different 12V divider in BIOS (10K/2K?) */
@@ -349,7 +349,7 @@ machine_at_cubx_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9250_08));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-    device_add(&as99127f_device); /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU */
+    hwm_fan_attach(device_add(&as99127f_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU, 0, NULL);
 
     return ret;
 }
@@ -869,7 +869,7 @@ machine_at_m773_init(const machine_t *model)
     device_add(&it8671f_device);
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x3, 256);
-    device_add(&gl520sm_2d_device);  /* fans: CPU, Chassis; temperature: System */
+    gl518sm_fan_wiring(device_add(&gl520sm_2d_device), HWM_FAN_CPU, HWM_FAN_CASE);
     hwm_values.temperatures[0] += 2; /* System offset */
     hwm_values.temperatures[1] += 2; /* CPU offset */
     hwm_values.voltages[0] = 3300;   /* Vcore and 3.3V are swapped */
@@ -945,7 +945,7 @@ machine_at_p6bap_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&gl520sm_2d_device);  /* fans: CPU, Chassis; temperature: System */
+    gl518sm_fan_wiring(device_add(&gl520sm_2d_device), HWM_FAN_CPU, HWM_FAN_CASE);
     hwm_values.temperatures[0] += 2; /* System offset */
     hwm_values.temperatures[1] += 2; /* CPU offset */
     hwm_values.voltages[0] = 3300;   /* Vcore and 3.3V are swapped */
@@ -1027,7 +1027,7 @@ machine_at_cuv4xls_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9250_18));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 1024);
-    device_add(&as99127f_device); /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU */
+    hwm_fan_attach(device_add(&as99127f_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU, 0, NULL);
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));

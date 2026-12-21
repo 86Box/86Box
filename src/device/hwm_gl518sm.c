@@ -42,11 +42,46 @@ typedef struct gl518sm_t {
 
     uint16_t regs[32];
     uint8_t  addr_register : 5;
+    uint8_t  fan1_role, fan1_on, fan1_programmed;
 
     uint8_t i2c_addr : 7;
     uint8_t i2c_state : 2;
     uint8_t i2c_enabled : 1;
 } gl518sm_t;
+
+/* GL518SM rev 1.17 sections 5 and 0Fh, D3. FAN1ON is a
+ * thermostat with hysteresis, not an arbitrary PWM duty register. */
+static unsigned
+gl518sm_control(void *priv, unsigned enabled, uint8_t duty[3])
+{
+    gl518sm_t *dev = priv;
+    unsigned role = dev->fan1_role;
+    if (!dev->fan1_programmed || !(enabled & (1u << role)))
+        return 0;
+    if (dev->local & GL520SM) {
+        /* Linux hwmon gl520sm fan1_off_store uses CR0F[3:2] = 00
+         * for on and 01 for off. Other modes are undocumented. */
+        if (dev->regs[0x0f] & 8)
+            return 0;
+        dev->fan1_on = !(dev->regs[0x0f] & 4);
+    } else if (!(dev->regs[0x0f] & 8) || dev->values->temperatures[0] > 30)
+        dev->fan1_on = 1;
+    else if (dev->values->temperatures[0] < 25)
+        dev->fan1_on = 0;
+    duty[role] = dev->fan1_on ? 255 : 0;
+    return 1u << role;
+}
+
+void
+gl518sm_fan_wiring(void *priv, unsigned fan1, unsigned fan2)
+{
+    gl518sm_t *dev = priv;
+    if (!dev)
+        return;
+    dev->fan1_role = fan1;
+    hwm_fan_attach(dev, (dev->local & GL520SM) ? 1 : 0, fan1, fan2, HWM_FAN_NONE,
+                   1u << fan1, gl518sm_control);
+}
 
 static uint8_t  gl518sm_i2c_start(void *bus, uint8_t addr, uint8_t read, void *priv);
 static uint8_t  gl518sm_i2c_read(void *bus, uint8_t addr, void *priv);
@@ -133,7 +168,8 @@ gl518sm_read(gl518sm_t *dev, uint8_t reg)
 
         case 0x07: /* fan speeds */
             ret = GL518SM_RPM_TO_REG(dev->values->fans[0], (dev->regs[0x0f] >> 6) & 0x3) << 8;
-            ret |= GL518SM_RPM_TO_REG(dev->values->fans[1], (dev->regs[0x0f] >> 4) & 0x3);
+            if ((dev->local & GL520SM) || !(dev->regs[0x03] & 0x10)) /* NoFan2 */
+                ret |= GL518SM_RPM_TO_REG(dev->values->fans[1], (dev->regs[0x0f] >> 4) & 0x3);
             break;
 
         case 0x0d: /* VIN3 */
@@ -227,7 +263,8 @@ gl518sm_write(gl518sm_t *dev, uint8_t reg, uint16_t val)
             break;
 
         case 0x0f:
-            dev->regs[reg] = val & 0xf8;
+            dev->regs[reg] = val & ((dev->local & GL520SM) ? 0xfc : 0xf8);
+            dev->fan1_programmed = 1;
             break;
 
         case 0x11:
@@ -263,6 +300,8 @@ gl518sm_reset(gl518sm_t *dev)
     dev->regs[0x0b] = 0xdac5;
     dev->regs[0x0c] = 0xdac5;
     dev->regs[0x0f] = 0x00;
+    dev->fan1_on = 1;
+    dev->fan1_programmed = 0;
 
     gl518sm_remap(dev, dev->i2c_addr | (dev->i2c_enabled ? 0x00 : 0x80));
 }
@@ -272,6 +311,7 @@ gl518sm_close(void *priv)
 {
     gl518sm_t *dev = (gl518sm_t *) priv;
 
+    hwm_fan_detach(dev);
     gl518sm_remap(dev, 0);
 
     free(dev);

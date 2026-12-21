@@ -249,7 +249,7 @@ machine_at_prosignias31x_bx_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&winbond_flash_w29c020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&gl520sm_2d_device);  /* fans: CPU, Chassis; temperature: System */
+    gl518sm_fan_wiring(device_add(&gl520sm_2d_device), HWM_FAN_CPU, HWM_FAN_CASE);
     hwm_values.temperatures[0] += 2; /* System offset */
     hwm_values.temperatures[1] += 2; /* CPU offset */
     hwm_values.voltages[0] = 3300;   /* Vcore and 3.3V are swapped */
@@ -328,7 +328,7 @@ machine_at_p6bat_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&gl520sm_2d_device);  /* fans: CPU, Chassis; temperature: System */
+    gl518sm_fan_wiring(device_add(&gl520sm_2d_device), HWM_FAN_CPU, HWM_FAN_CASE);
     hwm_values.temperatures[0] += 2; /* System offset */
     hwm_values.temperatures[1] += 2; /* CPU offset */
     hwm_values.voltages[0] = 3300;   /* Vcore and 3.3V are swapped */

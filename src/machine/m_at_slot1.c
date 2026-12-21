@@ -1103,7 +1103,7 @@ machine_at_ms6117_init(const machine_t *model)
        It is not shown in any of the setup menus in AwardBIOS, possibly indicating MSI only included this
        feature on so few boards that they didn't bother supporting it on all BIOS versions. */
     if (enable_hwm) {
-        device_add(&w83781d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+        lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CASE, HWM_FAN_PSU, HWM_FAN_CPU);
         hwm_values.voltages[1] = 1500; /* VTT */
     }
 
@@ -1858,7 +1858,7 @@ machine_at_p6i440e2_init(const machine_t *model)
 
     /* The W83781D Hardware Monitor on this board is optional. */
     if (enable_hwm) {
-        device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+        lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_CASE, HWM_FAN_PSU);
         hwm_values.temperatures[0] = 0;    /* unused */
         hwm_values.voltages[1]     = 1500; /* CPUVTT */
     }
@@ -2036,7 +2036,7 @@ machine_at_be6ii_init(const machine_t *model)
     device_add(machine_get_ide_device(machine));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&w83782d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+    lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_CASE, HWM_FAN_PSU, HWM_FAN_CPU);
     hwm_values.temperatures[2] = 0;
 
     return ret;
@@ -2184,7 +2184,7 @@ machine_at_be6ii_12_20_init(const machine_t *model)
     device_add(machine_get_ide_device(machine));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&w83782d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+    lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_CASE, HWM_FAN_PSU, HWM_FAN_CPU);
     hwm_values.temperatures[2] = 0;
 
     return ret;
@@ -2436,7 +2436,7 @@ machine_at_p2bls_init(const machine_t *model)
 #endif
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    lm78_fan_wiring(device_add(&w83781d_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
 
@@ -2638,7 +2638,7 @@ machine_at_p3bf_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9250_08));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-    device_add(&as99127f_device);                    /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU */
+    lm78_fan_wiring(device_add(&as99127f_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
     hwm_values.voltages[4] = hwm_values.voltages[5]; /* +12V reading not in line with other boards; appears to be close to the -12V reading */
 
     return ret;
@@ -2736,7 +2736,7 @@ machine_at_ax6bc_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_29ee020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&gl518sm_2d_device); /* fans: System, CPU; temperature: CPU; no reporting in BIOS */
+    gl518sm_fan_wiring(device_add(&gl518sm_2d_device), HWM_FAN_CASE, HWM_FAN_CPU);
 
     return ret;
 }
@@ -3008,7 +3008,7 @@ machine_at_ga686_init(const machine_t *model)
 
     /* The W83781D Hardware Monitor on this board is optional. */
     if (enable_hwm) {
-        device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+        lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_NONE);
         hwm_values.temperatures[0] = 0;  /* unused */
         hwm_values.temperatures[1] += 4; /* CPU offset */
         hwm_values.temperatures[2] = 0;  /* unused */
@@ -3103,7 +3103,7 @@ machine_at_pavilion85xx_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9248_39));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    lm78_fan_wiring(device_add(&w83781d_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
 
@@ -3677,7 +3677,7 @@ machine_at_p6sba_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&intel_flash_bxt_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-    device_add(&w83781d_device);   /* fans: CPU1, CPU2, Thermal Control; temperatures: unused, CPU1, CPU2 */
+    lm78_fan_wiring(device_add(&w83781d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_NONE);
     hwm_values.voltages[1] = 1500; /* potentially Vtt; Leadtek BIOS calls it CPUi/o; Supermicro BIOS calls it CPU2 and reads a voltage this low as N/A */
 
     return ret;
@@ -4105,7 +4105,7 @@ machine_at_p3v133_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9248_39));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 512);
-    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    lm78_fan_wiring(device_add(&w83781d_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU);
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
 
@@ -4230,7 +4230,7 @@ machine_at_ms6199va_init(const machine_t *model)
 
     /* The W83782D Hardware Monitor on this board is optional. */
     if (enable_hwm) {
-        device_add(&w83782d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
+        lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_CASE, HWM_FAN_PSU, HWM_FAN_CPU);
         hwm_values.temperatures[2] = 0; /* unused */
     }
 
@@ -4274,7 +4274,7 @@ machine_at_p3v4x_init(const machine_t *model)
     device_add(ics9xxx_get(ICS9250_18));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 1024);
-    device_add(&as99127f_device); /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU */
+    hwm_fan_attach(device_add(&as99127f_device), 2, HWM_FAN_CASE, HWM_FAN_CPU, HWM_FAN_PSU, 0, NULL);
 
     return ret;
 }
@@ -4306,7 +4306,7 @@ machine_at_gt694va_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 1024);
-    device_add(&w83782d_device);       /* fans: CPU, unused, unused; temperatures: System, CPU1, unused */
+    lm78_fan_wiring(device_add(&w83782d_device), 1, HWM_FAN_CPU, HWM_FAN_NONE, HWM_FAN_NONE);
     hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
     hwm_values.fans[0]         = 4500; /* BIOS does not display <4411 RPM */
     hwm_values.fans[1]         = 0;    /* unused */
