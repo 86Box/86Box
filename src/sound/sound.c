@@ -1379,6 +1379,8 @@ sound_reset(void)
     memset(sound_in_handlers, 0x00, NUM_SOUND_IN_HANDLERS * sizeof(sound_in_handler_t));
     sound_backend_input_close();
 
+    ac97_codec_reset_controllers();
+
     filter_cd_audio   = NULL;
     filter_cd_audio_p = NULL;
 

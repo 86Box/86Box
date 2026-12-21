@@ -1972,7 +1972,9 @@ pipc_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 break;
 
             case 0x41:
-                dev->ac97_regs[func][addr] = val;
+                /* One AC-link, one control register: the modem function sees the audio
+                   function's PCM and FM output bits, and keeps them when it updates it. */
+                dev->ac97_regs[0][addr] = dev->ac97_regs[1][addr] = val;
                 ac97_via_write_control(dev->ac97, val);
                 break;
 

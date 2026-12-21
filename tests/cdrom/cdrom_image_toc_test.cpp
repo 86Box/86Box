@@ -10,6 +10,7 @@
 #include <vector>
 extern "C" {
 #include <86box/86box.h>
+#include <86box/timer.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
 }
@@ -170,6 +171,60 @@ TEST_F(TocTest, AudioFileByteOffsetAndStartAdd)
     write_image("audio.bin", 2352, 100);
     ASSERT_TRUE(open("CD_DA\nTRACK AUDIO\nFILE \"audio.bin\" #23520 00:00:05\n"));
     EXPECT_EQ(file_sector(0, true), 15u);
+}
+
+TEST_F(TocTest, EarlyNec260ReportsPickupMotionAfterAudioEnds)
+{
+    write_image("audio.bin", 2352, 100);
+    ASSERT_TRUE(open("CD_DA\nTRACK AUDIO\nFILE \"audio.bin\" 0 00:01:25\n"));
+    const int early = cdrom_get_from_internal_name("nec_260_early");
+    const int later = cdrom_get_from_internal_name("nec_260");
+    ASSERT_GE(early, 0);
+    ASSERT_GE(later, 0);
+    dev.type      = early;
+    dev.is_bcd    = 1;
+    dev.cd_status = CD_STATUS_STOPPED;
+    dev.sound_on  = 1;
+    ASSERT_TRUE(cdrom_audio_play(&dev, 0, 80, 0));
+    std::array<int16_t, 1176> samples{};
+    for (int i = 0; i < 80; i++)
+        ASSERT_TRUE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
+
+    auto position = [this](int msf = 1) {
+        std::array<uint8_t, 12> q{ 1 };
+        cdrom_get_current_subchannel(&dev, q.data(), msf);
+        return q;
+    };
+    const auto last = position();
+    EXPECT_EQ(last[10], 0x01);
+    EXPECT_EQ(last[11], 0x04);
+    EXPECT_FALSE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
+    EXPECT_EQ(cdrom_get_current_status(&dev), 0x13);
+
+    // The test clock counts microseconds. Frame 17 wraps to 0 at 240 ms.
+    tsc = 230000;
+    EXPECT_EQ(position(), last);
+    tsc = 240000;
+    const auto held = position();
+    EXPECT_EQ(held[2], 1);
+    EXPECT_EQ(held[6], 0x02);
+    EXPECT_EQ(held[7], 0x62);
+    EXPECT_EQ(held[10], 0x00);
+    EXPECT_EQ(held[11], 0x62);
+    EXPECT_EQ(position(0)[7], 62);
+    EXPECT_EQ(position(), held);
+    EXPECT_EQ(dev.seek_pos, 80u);
+
+    dev.type = later;
+    EXPECT_EQ(position(), last);
+    tsc = 0;
+
+    // A short play at the start of the track must not wrap into the pregap.
+    dev.type = early;
+    ASSERT_TRUE(cdrom_audio_play(&dev, 0, 1, 0));
+    ASSERT_TRUE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
+    EXPECT_FALSE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
+    EXPECT_EQ(position(0)[7], 0);
 }
 
 TEST_F(TocTest, DataTrackFollowedByAudioTrackInOtherFile)

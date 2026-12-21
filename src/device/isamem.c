@@ -1400,7 +1400,13 @@ isamem_init(const device_t *info)
             dev->total_size     = device_get_config_int("size");
             if (!!device_get_config_int("start"))
                 dev->start_addr = device_get_config_int("start");
-            if ((dev->start_addr >= 1024) && (dev->start_addr < 14336))
+            if ((dev->start_addr > 0) && (dev->start_addr < 640)) {
+                /* Backfill: conventional memory stops at 640 KB and the
+                   rest of the board stays EMS. */
+                tot = device_get_config_int("length");
+                if ((dev->start_addr + tot) > 640)
+                    tot = 640 - dev->start_addr;
+            } else if ((dev->start_addr >= 1024) && (dev->start_addr < 14336))
                 tot                = device_get_config_int("length");
             dev->frame_addr[0]  = device_get_config_hex20("frame");
             dev->flags         |= FLAG_EMS;

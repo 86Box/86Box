@@ -5673,7 +5673,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                         dev->buffer[7] = 0x88;
                 } else {
                     dev->buffer[2] = 0x00;
-                    dev->buffer[3] = 0x21;
+                    dev->buffer[3] = cdrom_is_legacy_atapi(dev->drv->type) ? 0x00 : 0x21;
                 }
 
                 if (cdrom_is_generic(dev->drv->type)) {
@@ -6503,6 +6503,25 @@ scsi_cdrom_identify(const ide_t *ide, UNUSED(const int ide_has_dma))
 
     scsi_cdrom_log(dev->log, "ATAPI Identify: %s\n", model);
 
+    if (cdrom_is_legacy_atapi(dev->drv->type)) {
+        /* Reproduces the IDENTIFY PACKET DEVICE data of a real NEC CDR-260, strings unswapped. */
+        char legacy_model[64] = { 0 };
+        char inq_model[32]    = { 0 };
+
+        cdrom_get_inquiry_model(dev->drv->type, inq_model, dev->id);
+        snprintf(legacy_model, sizeof(legacy_model), "%-20s%s",
+                 cdrom_get_inquiry_vendor(dev->drv->type), inq_model);
+
+        ide->buffer[0] = 0x8080;
+        ide_padstr8((uint8_t *) (ide->buffer + 10), 20, "");
+        ide_padstr8((uint8_t *) (ide->buffer + 23), 8, cdrom_get_revision(dev->drv->type));
+        ide_padstr8((uint8_t *) (ide->buffer + 27), 40, legacy_model);
+        ide->buffer[50] = 0x0700;
+        ide->buffer[62] = 0x0007;
+        ide->buffer[63] = 0x0007;
+        return;
+    }
+
     if (dev->drv->is_early)
         ide->buffer[0] = 0x8000 | (5 << 8) | 0x80 | (1 << 5); /* ATAPI device, CD-ROM drive, removable media, interrupt DRQ */
     else
@@ -6619,6 +6638,7 @@ scsi_cdrom_drive_reset(const int c)
             id->read                   = scsi_cdrom_read;
             id->write                  = NULL;
             id->interrupt_drq          = dev->drv->is_early;
+            id->legacy_atapi           = cdrom_is_legacy_atapi(dev->drv->type);
 
             valid = 1;
 
@@ -6759,6 +6779,7 @@ scsi_cdrom_drive_reset(const int c)
             id->read                   = scsi_cdrom_read;
             id->write                  = scsi_cdrom_write;
             id->interrupt_drq          = dev->drv->is_early;
+            id->legacy_atapi           = cdrom_is_legacy_atapi(dev->drv->type);
 
             if (cdrom_is_writable(dev->drv->type)) {
                 dev->ms_page_flags         = scsi_cdrom_ms_page_flags_cdrw;

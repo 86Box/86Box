@@ -85,7 +85,7 @@
 #include <86box/modem/modem_flow.h>
 #include <86box/modem/modem_debug.h>
 
-/* Keep the COM-device entry points distinct from the network modem. */
+/* Keep the generic names out of the global namespace. */
 #define modem_send_res char_modem_send_res
 #define modem_enter_connected_state char_modem_enter_connected_state
 #define modem_reset char_modem_reset
@@ -98,14 +98,14 @@
 #define trim char_modem_trim
 
 #ifdef ENABLE_MODEM_LOG
-uint8_t char_modem_do_log = ENABLE_MODEM_LOG;
+uint8_t modem_do_log = ENABLE_MODEM_LOG;
 
 static void
 modem_log(void *priv, const char *fmt, ...)
 {
     va_list ap;
 
-    if (char_modem_do_log) {
+    if (modem_do_log) {
         va_start(ap, fmt);
         log_out(priv, fmt, ap);
         va_end(ap);
@@ -396,6 +396,7 @@ typedef struct modem_t {
     char     prevcmdbuf[MODEM_COMMAND_BUFFER_SIZE];
     char     numberinprogress[MODEM_NUMBER_BUFFER_SIZE];
     char     lastnumber[MODEM_NUMBER_BUFFER_SIZE];
+    char     lastdialed[MODEM_NUMBER_BUFFER_SIZE]; /* lastnumber as it was typed, before the phonebook */
     char     dial_sound_number[MODEM_NUMBER_BUFFER_SIZE];
     uint32_t cmdpos;
     uint32_t port;
@@ -427,6 +428,9 @@ typedef struct modem_t {
     uint32_t call_progress_elapsed_ms;
     uint32_t call_answer_at_ms;
     uint32_t call_connect_at_ms;
+    modem_sound_modulation_t modulation; /* +MS, MODEM_SOUND_STD_AUTO while not set */
+    bool     quick_connect; /* V.92: the last call trained in full, the next one can be quick */
+    uint32_t call_busy_end_ms; /* the call has failed: BUSY is due here */
     int      pulse_dial;
     int      speaker_mode;
     int      speaker_level;
@@ -1345,11 +1349,6 @@ modem_ppp_serial_push(void *priv, const uint8_t *data, int len)
 #    else
 #        define VSERVER_FTP_ENABLED false
 #    endif
-#    ifdef ENABLE_VSERVER_TFTP
-#        define VSERVER_TFTP_ENABLED true
-#    else
-#        define VSERVER_TFTP_ENABLED false
-#    endif
 
 /* Packets from the virtual server reach the guest like any others from the network. */
 static void
@@ -1996,7 +1995,10 @@ modem_send_res(modem_t *modem, const ResTypes response)
     uint32_t    code                      = -1;
 
     const ResTypes actual = modem_result_for_mode(response, modem->result_mode);
-    const uint32_t reported_baudrate = modem_nominal_baudrate(modem->dte_baudrate);
+    /* W0 and W1 give the serial port speed in CONNECT, W2 gives the line speed. */
+    uint32_t       line_rate         = modem_sound_line_rate(modem->sound, modem->dte_baudrate);
+    uint32_t       reported_baudrate = (modem->connect_report == 2)
+        ? line_rate : modem_nominal_baudrate(modem->dte_baudrate);
     if (modem->result_mode == 0)
         snprintf(response_str_connect, sizeof(response_str_connect), "CONNECT");
     else
@@ -2052,7 +2054,7 @@ modem_send_res(modem_t *modem, const ResTypes response)
         } else if (response_str != NULL) {
             if (response == ResCONNECT && modem->result_mode && modem->connect_report == 1) {
                 char carrier[64];
-                snprintf(carrier, sizeof(carrier), "CARRIER %u", reported_baudrate);
+                snprintf(carrier, sizeof(carrier), "CARRIER %u", line_rate);
                 modem_send_line(modem, carrier);
                 modem_send_line(modem, "PROTOCOL: NONE");
                 modem_send_line(modem, "COMPRESSION: NONE");
@@ -2116,6 +2118,7 @@ modem_idle_impl(modem_t *modem)
     modem->call_dial_end_ms = 0;
     modem->call_answer_at_ms = 0;
     modem->call_connect_at_ms = 0;
+    modem->call_busy_end_ms = 0;
 
     /* Clean up PPP state */
     if (modem->ppp_ctx) {
@@ -2201,15 +2204,56 @@ modem_carrier_loss_tick(modem_t *modem)
     }
 }
 
+/* The far end has answered and the handshake heard on the speaker is over. The time limit
+   connects without a handshake, or one whose audio has stalled. */
+static bool
+modem_call_has_carrier(modem_t *modem)
+{
+    return modem->call_progress_elapsed_ms >= modem->call_connect_at_ms
+           || (modem->call_answer_sound_started && modem_sound_carrier(modem->sound));
+}
+
+/* The call did not go through. The busy tone follows the dialing, and the modem takes until
+   its end to report BUSY (NO CARRIER at X0 to X2, like the softmodem drivers). */
+static void
+modem_call_failed(modem_t *modem)
+{
+    if (modem->clientsocket != (SOCKET) -1)
+        plat_netsocket_close(modem->clientsocket);
+    modem->clientsocket        = (SOCKET) -1;
+    modem->tcpIpConnInProgress = false;
+    modem->call_busy_end_ms    = MAX(modem->call_progress_elapsed_ms, modem->call_dial_end_ms)
+                                 + modem_sound_busy_ms(modem->sound);
+    modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
+}
+
+static void
+modem_call_busy_tick(modem_t *modem)
+{
+    if (modem->call_busy_end_ms && modem->call_progress_elapsed_ms >= modem->call_busy_end_ms) {
+        modem->end_reason = "the call did not go through";
+        modem_enter_idle_state(modem);
+        modem_send_res(modem, ResBUSY);
+    }
+}
+
+/* S7 runs out: NO ANSWER (NO CARRIER below X4) while the far end is still ringing, BUSY if the busy
+   tone is playing, NO CARRIER if it answered but the handshake did not finish. */
 static void
 modem_carrier_wait_tick(modem_t *modem)
 {
     if (modem->call_progress_active && !modem->answer_side
         && modem->call_progress_elapsed_ms >= modem->call_dial_end_ms
            + (uint32_t) modem->reg[MREG_CARRIER_WAIT] * 1000u) {
-        modem->end_reason = "S7 carrier wait expired";
+        ResTypes res = ResNOCARRIER;
+
+        if (modem->call_busy_end_ms)
+            res = ResBUSY;
+        else if (!modem->local_ip_dialing && !modem->call_answer_sound_started)
+            res = ResNOANSWER;
+        modem->end_reason = (res == ResNOANSWER) ? "S7 expired without an answer" : "S7 carrier wait expired";
         modem_enter_idle_state(modem);
-        modem_send_res(modem, ResNOCARRIER);
+        modem_send_res(modem, res);
     }
 }
 
@@ -2231,6 +2275,8 @@ void
 modem_enter_connected_state(modem_t *modem)
 {
     modem_sound_event(modem->sound, MODEM_SOUND_CONNECT, NULL, 0);
+    if (!modem->voice_class && !modem->fax_class)
+        modem->quick_connect = true;
     if (modem->voice_class)
         modem_voice_result(modem, "VCON");
     else
@@ -2255,6 +2301,13 @@ modem_enter_connected_state(modem_t *modem)
     char_update_status(modem->char_port);
 }
 
+static void
+modem_reset_modulation(modem_t *modem)
+{
+    memset(&modem->modulation, 0, sizeof(modem->modulation));
+    modem_sound_set_modulation(modem->sound, NULL);
+}
+
 void
 modem_reset(modem_t *modem)
 {
@@ -2264,6 +2317,9 @@ modem_reset(modem_t *modem)
     modem->cmdbuf[0]           = 0;
     modem->prevcmdbuf[0]       = 0;
     modem->lastnumber[0]       = 0;
+    modem->lastdialed[0]       = 0;
+    modem->quick_connect       = false;
+    modem_reset_modulation(modem);
     modem->numberinprogress[0] = 0;
     modem->flowcontrol         = 0;
     modem->cmdpause            = 0;
@@ -2457,7 +2513,7 @@ modem_start_local_ip_connection(modem_t *modem)
 #    endif
             if (!modem->vserver) {
                 modem->vserver = vserver_init(modem->log, wins_ip, VSERVER_WINS_ENABLED, VSERVER_SMB_ENABLED,
-                                              VSERVER_FTP_ENABLED, VSERVER_TFTP_ENABLED, modem_vserver_output, modem);
+                                              VSERVER_FTP_ENABLED, modem_vserver_output, modem);
 #ifdef ENABLE_VSERVER_PPTP
                 if (modem->vserver)
                     pptp_attach(modem->vserver, modem->log, MODEM_PPTP_NETBEUI, MODEM_PPTP_IPX);
@@ -2521,6 +2577,17 @@ modem_dial_sound_arg(const modem_t *modem)
                                 modem->result_mode == 2 || modem->result_mode == 4);
 }
 
+/* Remember the number for redialing. Another number is another modem to train with in full. */
+static void
+modem_set_last_number(modem_t *modem, const char *number, const char *dialed)
+{
+    if (strcmp(modem->lastdialed, dialed))
+        modem->quick_connect = false;
+    snprintf(modem->lastdialed, sizeof(modem->lastdialed), "%s", dialed);
+    if (number != modem->lastnumber)
+        snprintf(modem->lastnumber, sizeof(modem->lastnumber), "%s", number);
+}
+
 void
 modem_dial(modem_t *modem, const char *str)
 {
@@ -2528,10 +2595,12 @@ modem_dial(modem_t *modem, const char *str)
     snprintf(sound_number, sizeof(sound_number), "%s",
              modem->dial_sound_number[0] ? modem->dial_sound_number : str);
     modem->dial_sound_number[0] = 0;
+    modem_set_last_number(modem, str, sound_number);
     modem->tcpIpConnCounter = 0;
     modem->tcpIpMode        = false;
     /* Dialling out makes the line busy, so the server's call back fails. */
     modem->callback_wait_ms = 0;
+    modem->call_busy_end_ms = 0;
     if (modem->callback_call) {
         modem->callback_call = false;
         modem->ringing       = false;
@@ -2546,22 +2615,21 @@ modem_dial(modem_t *modem, const char *str)
         modem->call_answer_sound_started = false;
         modem->call_progress_elapsed_ms = 0;
         modem->call_answer_at_ms = 0;
-        modem->call_dial_end_ms = modem_dial_sound_ms(modem, MODEM_LOCAL_DIAL_SOUND_NUMBER);
+        modem->call_dial_end_ms = modem_dial_sound_ms(modem, sound_number);
         modem->call_connect_at_ms = modem->call_dial_end_ms + MODEM_LOCAL_DIAL_CONNECT_DELAY_MS;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             /* Dial, ringback, answer tone and handshake, then connect. */
             modem->call_answer_at_ms = modem->call_dial_end_ms + modem_sound_ring_ms(modem->sound);
             modem->call_connect_at_ms = modem->call_answer_at_ms
-                                        + modem_sound_connect_for(modem->sound, modem->dte_baudrate);
-            modem_sound_event(modem->sound, MODEM_SOUND_DIAL, MODEM_LOCAL_DIAL_SOUND_NUMBER,
+                                        + modem_sound_handshake_for(modem->sound, modem->dte_baudrate, modem->quick_connect);
+            modem_sound_event(modem->sound, MODEM_SOUND_DIAL, sound_number,
                               modem_dial_sound_arg(modem));
         } else
-        modem_sound_event(modem->sound, MODEM_SOUND_DIAL, MODEM_LOCAL_DIAL_SOUND_NUMBER,
+        modem_sound_event(modem->sound, MODEM_SOUND_DIAL, sound_number,
                           modem_dial_sound_arg(modem) | MODEM_SOUND_DIAL_CONNECT_AFTER);
     } else {
         char buf[NUMBER_BUFFER_SIZE] = "";
         strncpy(buf, str, sizeof(buf) - 1);
-        strncpy(modem->lastnumber, str, sizeof(modem->lastnumber) - 1);
         modem_log(modem->log, "Connecting to %s...\n", buf);
 
         // Scan host for port
@@ -2581,22 +2649,19 @@ modem_dial(modem_t *modem, const char *str)
         modem->call_dial_end_ms = modem_dial_sound_ms(modem, sound_number);
         modem->call_answer_at_ms = modem->call_dial_end_ms + modem_sound_ring_ms(modem->sound);
         modem->call_connect_at_ms = modem->call_answer_at_ms
-                                    + modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
+                                    + modem_sound_handshake_for(modem->sound, modem->dte_baudrate, modem->quick_connect);
         modem_sound_event(modem->sound, MODEM_SOUND_DIAL, sound_number,
                   modem_dial_sound_arg(modem));
         modem->clientsocket        = plat_netsocket_create(NET_SOCKET_TCP);
         if (modem->clientsocket == -1) {
             modem_log(modem->log, "Failed to create client socket\n");
-            modem_send_res(modem, ResNOCARRIER);
-            modem_enter_idle_state(modem);
+            modem_call_failed(modem);
             return;
         }
 
         if (-1 == plat_netsocket_connect(modem->clientsocket, buf, port)) {
             modem_log(modem->log, "Failed to connect to %s\n", buf);
-            modem_send_res(modem, ResNOCARRIER);
-            modem_enter_idle_state(modem);
-            modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
+            modem_call_failed(modem);
             return;
         }
         modem->tcpIpConnInProgress = 1;
@@ -2979,18 +3044,23 @@ modem_cid_parse(modem_t *modem)
 static void
 modem_cid_report(modem_t *modem)
 {
-    char    line[80];
-    time_t  now;
-    struct tm *tm;
+    char      line[80];
+    time_t    now;
+    struct tm tm;
+    int       have_time;
 
     if (!modem->cid_mode || !modem->cid_have)
         return;
     now = time(NULL);
-    tm  = localtime(&now);
-    if (tm) {
-        snprintf(line, sizeof(line), "DATE = %02d%02d", tm->tm_mon + 1, tm->tm_mday);
+#ifdef _WIN32
+    have_time = (localtime_s(&tm, &now) == 0);
+#else
+    have_time = (localtime_r(&now, &tm) != NULL);
+#endif
+    if (have_time) {
+        snprintf(line, sizeof(line), "DATE = %02d%02d", tm.tm_mon + 1, tm.tm_mday);
         modem_send_line(modem, line);
-        snprintf(line, sizeof(line), "TIME = %02d%02d", tm->tm_hour, tm->tm_min);
+        snprintf(line, sizeof(line), "TIME = %02d%02d", tm.tm_hour, tm.tm_min);
         modem_send_line(modem, line);
     }
     snprintf(line, sizeof(line), "NMBR = %s", modem->rx_cid_number[0] ? modem->rx_cid_number : "P");
@@ -3038,6 +3108,148 @@ modem_cid_param(modem_t *modem, char **scanbuf, bool rockwell)
     return 1;
 invalid:
     modem_send_res(modem, ResERROR);
+    return 1;
+}
+
+/* +MS carrier names, with the codes used by Rockwell modems before V.250. */
+static const struct {
+    const char *name;
+    int         standard;
+} modem_ms_carriers[] = {
+    { "V21",     MODEM_SOUND_STD_V21     },
+    { "V22",     MODEM_SOUND_STD_V22     },
+    { "V22B",    MODEM_SOUND_STD_V22BIS  },
+    { "V32",     MODEM_SOUND_STD_V32     },
+    { "V32B",    MODEM_SOUND_STD_V32BIS  },
+    { "V34",     MODEM_SOUND_STD_V34     },
+    { "K56",     MODEM_SOUND_STD_K56FLEX },
+    { "X2",      MODEM_SOUND_STD_X2      },
+    { "V90",     MODEM_SOUND_STD_V90     },
+    { "V92",     MODEM_SOUND_STD_V92     },
+    /* Only the names above are reported. */
+    { "V22BIS",  MODEM_SOUND_STD_V22BIS  },
+    { "V32BIS",  MODEM_SOUND_STD_V32BIS  },
+    { "V34B",    MODEM_SOUND_STD_V34     },
+    { "K56FLEX", MODEM_SOUND_STD_K56FLEX },
+    { "0",       MODEM_SOUND_STD_V21     },
+    { "1",       MODEM_SOUND_STD_V22     },
+    { "2",       MODEM_SOUND_STD_V22BIS  },
+    { "9",       MODEM_SOUND_STD_V32     },
+    { "10",      MODEM_SOUND_STD_V32BIS  },
+    { "11",      MODEM_SOUND_STD_V34     },
+    { "12",      MODEM_SOUND_STD_V90     },
+    { "56",      MODEM_SOUND_STD_K56FLEX }
+};
+#define MODEM_MS_MAX_RATE 56000
+
+/* Value of +MS=, which is <carrier>[,<automode>[,<min>[,<max>]]], or with <min_tx>,<max_tx>,
+   <min_rx>,<max_rx> for the rates. */
+static bool
+modem_ms_set(modem_t *modem, char **scanbuf)
+{
+    modem_sound_modulation_t modulation = { .automode = 1 };
+    char                    *p          = *scanbuf;
+    bool                     quoted     = *p == '"';
+    uint32_t                 values[5]  = { 1, 0, 0, 0, 0 }; /* automode, then the rates */
+    int                      count      = 0;
+    size_t                   length;
+
+    if (quoted)
+        p++;
+    length = strcspn(p, quoted ? "\"" : ",;");
+    for (size_t i = 0; i < sizeof(modem_ms_carriers) / sizeof(modem_ms_carriers[0]); i++) {
+        if (strlen(modem_ms_carriers[i].name) == length && !strncmp(p, modem_ms_carriers[i].name, length))
+            modulation.standard = modem_ms_carriers[i].standard;
+    }
+    if (modulation.standard == MODEM_SOUND_STD_AUTO)
+        return false;
+    p += length;
+    if (quoted && *p++ != '"')
+        return false;
+
+    while (*p == ',') {
+        char *start = ++p;
+
+        if (count == 5)
+            return false;
+        uint32_t value = modem_scan_number(&p);
+        if (p - start > 5 || value > (count ? MODEM_MS_MAX_RATE : 1))
+            return false;
+        if (p != start)
+            values[count] = value;
+        count++;
+    }
+    if (*p && *p != ';')
+        return false;
+
+    modulation.automode = (int) values[0];
+    modulation.max_tx   = values[2];
+    if (count > 3) {
+        modulation.min_tx = values[1];
+        modulation.min_rx = values[3];
+        modulation.max_rx = values[4];
+    } else {
+        /* Don't hold the upstream to the minimum, PCM standards are much slower that way. */
+        modulation.min_rx = values[1];
+        modulation.max_rx = values[2];
+    }
+    if ((modulation.max_tx && modulation.min_tx > modulation.max_tx)
+        || (modulation.max_rx && modulation.min_rx > modulation.max_rx)
+        || !modem_sound_set_modulation(modem->sound, &modulation))
+        return false;
+
+    modem->modulation    = modulation;
+    modem->quick_connect = false;
+    *scanbuf             = p;
+    return true;
+}
+
+/* V.250 modulation selection. Returns 0 if this is another command, 1 to go on with the
+   command line or -1 for an error. */
+static int
+modem_ms_param(modem_t *modem, char **scanbuf)
+{
+    char *p = *scanbuf + 2;
+    char  response[128];
+
+    if (strncmp(*scanbuf, "MS", 2) != 0 || (*p != '?' && *p != '='))
+        return 0;
+
+    if (*p == '=' && p[1] != '?') {
+        p++;
+        if (!modem_ms_set(modem, &p))
+            return -1;
+    } else {
+        bool test = *p == '=';
+
+        p += test ? 2 : 1;
+        if (*p && *p != ';')
+            return -1;
+        if (test) {
+            snprintf(response, sizeof(response), "+MS: (");
+            for (int i = 0; i < MODEM_SOUND_STD_COUNT - 1; i++)
+                snprintf(response + strlen(response), sizeof(response) - strlen(response), "%s%s",
+                         i ? "," : "", modem_ms_carriers[i].name);
+            snprintf(response + strlen(response), sizeof(response) - strlen(response),
+                     "),(0,1),(0-%d),(0-%d),(0-%d),(0-%d)", MODEM_MS_MAX_RATE, MODEM_MS_MAX_RATE,
+                     MODEM_MS_MAX_RATE, MODEM_MS_MAX_RATE);
+        } else {
+            modem_sound_modulation_t modulation = modem->modulation;
+            int                      i          = 0;
+
+            if (modulation.standard == MODEM_SOUND_STD_AUTO) {
+                modulation.standard = modem_sound_standard(modem->sound, modem->dte_baudrate);
+                modulation.automode = 1;
+            }
+            while (modem_ms_carriers[i].standard != modulation.standard)
+                i++;
+            snprintf(response, sizeof(response), "+MS: %s,%d,%u,%u,%u,%u", modem_ms_carriers[i].name,
+                     modulation.automode, modulation.min_tx, modulation.max_tx,
+                     modulation.min_rx, modulation.max_rx);
+        }
+        modem_send_line(modem, response);
+    }
+    *scanbuf = p;
     return 1;
 }
 
@@ -3238,6 +3450,14 @@ modem_do_command(modem_t *modem, int repeat)
                     return;
                 if (modem_cid_param(modem, &scanbuf, false))
                     return;
+                {
+                    int result = modem_ms_param(modem, &scanbuf);
+                    if (result < 0) {
+                        modem_send_res(modem, ResERROR);
+                        return;
+                    } else if (result)
+                        break;
+                }
                 {
                     char response[32];
                     int result = modem_fclass_command(scanbuf, modem->fax_support,
@@ -3477,6 +3697,8 @@ modem_do_command(modem_t *modem, int repeat)
                             modem_send_res(modem, ResERROR);
                         else {
                             modem_log(modem->log, "Redialing number %s\n", modem->lastnumber);
+                            snprintf(modem->dial_sound_number, sizeof(modem->dial_sound_number), "%s",
+                                     modem->lastdialed);
                             modem_dial(modem, modem->lastnumber);
                         }
                         return;
@@ -3628,6 +3850,8 @@ modem_do_command(modem_t *modem, int repeat)
                             modem_enter_idle_state(modem);
                             return;
                         }
+                        if (modem->call_progress_active)
+                            modem_enter_idle_state(modem);
                         // else return ok
                 }
                 break;
@@ -3799,6 +4023,7 @@ modem_do_command(modem_t *modem, int repeat)
                                 return;
                             }
                             modem_profile_factory(&modem->profile, modem_profile_state(modem));
+                            modem_reset_modulation(modem);
                             modem_update_dcd(modem);
                             modem_update_flow(modem);
                             modem_sound_speaker(modem->sound, modem->speaker_mode, modem->speaker_level);
@@ -4324,7 +4549,7 @@ modem_accept_incoming_call(modem_t *modem)
         modem->callback_call = false;
         modem->ringing       = false;
         modem->callback_done = true;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             /* Answer-side handshake first; the tick starts the session when it ends. */
             modem->answer_side = true;
             modem->call_progress_active = true;
@@ -4332,7 +4557,7 @@ modem_accept_incoming_call(modem_t *modem)
             modem->call_answer_sound_started = false;
             modem->call_progress_elapsed_ms = 0;
             modem->call_answer_at_ms = 0;
-            modem->call_connect_at_ms = modem_sound_connect_for(modem->sound, modem->dte_baudrate);
+            modem->call_connect_at_ms = modem_sound_handshake_for(modem->sound, modem->dte_baudrate, modem->quick_connect);
             return;
         }
         modem_start_local_ip_connection(modem);
@@ -4342,7 +4567,7 @@ modem_accept_incoming_call(modem_t *modem)
     if (modem->waitingclientsocket != -1) {
         modem->clientsocket        = modem->waitingclientsocket;
         modem->waitingclientsocket = -1;
-        if (modem_sound_full(modem->sound)) {
+        if (modem_sound_has_handshake(modem->sound)) {
             modem->answer_side = true;
             modem->ringing = false;
             modem->tcpIpSocketConnected = true;
@@ -4350,7 +4575,7 @@ modem_accept_incoming_call(modem_t *modem)
             modem->call_answer_sound_started = false;
             modem->call_progress_elapsed_ms = 0;
             modem->call_answer_at_ms = 0;
-            modem->call_connect_at_ms = modem_sound_handshake_for(modem->sound, modem->dte_baudrate);
+            modem->call_connect_at_ms = modem_sound_handshake_for(modem->sound, modem->dte_baudrate, modem->quick_connect);
             return;
         }
         modem_enter_connected_state(modem);
@@ -4417,55 +4642,43 @@ modem_cmdpause_timer_callback(void *priv)
     }
 
     if (modem->tcpIpConnInProgress) {
-        do {
-            int status = plat_netsocket_connected(modem->clientsocket);
+        int status = plat_netsocket_connected(modem->clientsocket);
 
-            if (status == -1) {
-                plat_netsocket_close(modem->clientsocket);
-                modem->clientsocket = -1;
-                modem_enter_idle_state(modem);
-                modem_sound_event(modem->sound, MODEM_SOUND_BUSY, NULL, 0);
-                modem_send_res(modem, ResNOCARRIER);
-                modem->tcpIpConnInProgress = 0;
-                break;
-            } else if (status == 1) {
-                modem->tcpIpConnInProgress = 0;
-                modem->tcpIpSocketConnected = true;
-                modem_cid_send(modem);
-                break;
-            }
-
-            if (status < 0) {
-                plat_netsocket_close(modem->clientsocket);
-                modem->clientsocket = -1;
-                modem_enter_idle_state(modem);
-                modem_send_res(modem, ResNOANSWER);
-                modem->tcpIpConnInProgress = 0;
-                modem->tcpIpMode           = 0;
-                break;
-            }
-        } while (0);
+        if (status == -2) {
+            /* Nobody picked up: keep ringing until S7 runs out. */
+            modem_log(modem->log, "No answer\n");
+            plat_netsocket_close(modem->clientsocket);
+            modem->clientsocket        = (SOCKET) -1;
+            modem->tcpIpConnInProgress = 0;
+        } else if (status < 0)
+            modem_call_failed(modem);
+        else if (status == 1) {
+            modem->tcpIpConnInProgress  = 0;
+            modem->tcpIpSocketConnected = true;
+            modem_cid_send(modem);
+        }
     }
 
     if (modem->call_progress_active) {
         modem->call_progress_elapsed_ms++;
-        if (modem->local_ip_dialing
-            && modem->call_progress_elapsed_ms >= modem->call_connect_at_ms) {
+        if (modem->local_ip_dialing && modem_call_has_carrier(modem)) {
             modem->call_progress_active = false;
             modem->local_ip_dialing = false;
             modem->answer_side = false;
             modem_start_local_ip_connection(modem);
         } else {
             if ((modem->tcpIpSocketConnected
-                 || (modem->local_ip_dialing && modem_sound_full(modem->sound)))
+                 || (modem->local_ip_dialing && modem_sound_has_handshake(modem->sound)))
                 && !modem->call_answer_sound_started
                 && modem->call_progress_elapsed_ms >= modem->call_answer_at_ms) {
                 modem_sound_event(modem->sound, MODEM_SOUND_ANSWER,
-                                  NULL, MODEM_SOUND_ANSWER_ARG(modem->answer_side, modem->dte_baudrate));
+                                  NULL, MODEM_SOUND_ANSWER_ARG(modem->answer_side, modem->quick_connect,
+                                                               modem->dte_baudrate));
                 modem->call_answer_sound_started = true;
+                modem->call_connect_at_ms = modem->call_progress_elapsed_ms
+                                            + modem_sound_handshake_for(modem->sound, modem->dte_baudrate, modem->quick_connect);
             }
-            if (modem->tcpIpSocketConnected
-                && modem->call_progress_elapsed_ms >= modem->call_connect_at_ms) {
+            if (modem->tcpIpSocketConnected && modem_call_has_carrier(modem)) {
                 const bool answered = modem->answer_side;
 
                 modem->call_progress_active = false;
@@ -4476,6 +4689,7 @@ modem_cmdpause_timer_callback(void *priv)
                     modem->in_warmup = 250;
             }
         }
+        modem_call_busy_tick(modem);
         modem_carrier_wait_tick(modem);
     }
 
@@ -4780,7 +4994,7 @@ modem_init(UNUSED(const device_t *info))
     modem->dte_baudrate = modem->baudrate;
     modem_pnp_init(&modem->pnp, device_get_config_int("serial_pnp"));
     modem->sound = modem_sound_init();
-    modem_sound_set_region(modem->sound, device_get_config_int("sound_region"));
+    modem_sound_set_region(modem->sound, modem_sound_resolve_region(device_get_config_int("sound_region")));
     modem_load_sound_config(modem->sound);
     sound_in_add_handler(modem_voice_capture, modem);
     modem->sound_source = sound_source_add_stream(I_NORMAL, modem_voice_playback, modem);
@@ -4967,14 +5181,11 @@ static const device_config_t modem_config[] = {
         .description    = "Telephone Tone Region",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = MODEM_SOUND_REGION_NORTH_AMERICA,
+        .default_int    = MODEM_SOUND_REGION_SYSTEM_LANGUAGE,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "North America",      .value = MODEM_SOUND_REGION_NORTH_AMERICA },
-            { .description = "United Kingdom",     .value = MODEM_SOUND_REGION_UK },
-            { .description = "Continental Europe", .value = MODEM_SOUND_REGION_EUROPE },
-            { .description = "Japan",              .value = MODEM_SOUND_REGION_JAPAN },
+            MODEM_SOUND_REGION_SELECTION,
             { .description = "" }
         },
         .bios           = { { 0 } }
@@ -4989,8 +5200,7 @@ static const device_config_t modem_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Off",               .value = MODEM_SOUND_HANDSHAKE_OFF },
-            { .description = "Simple",            .value = MODEM_SOUND_HANDSHAKE_SIMPLE },
+            { .description = "Off",                                    .value = MODEM_SOUND_HANDSHAKE_OFF },
             { .description = "Full (answer tone, negotiation and training)", .value = MODEM_SOUND_HANDSHAKE_FULL },
             { .description = "" }
         },

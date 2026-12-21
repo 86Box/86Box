@@ -84,8 +84,8 @@ typedef struct chips_69000_bitblt_t
 #pragma pack(pop)
 
 typedef struct chips_69000_t {
+    svga_t        svga; /* Must be first: the linear mapping handlers cast priv to svga_t. */
     struct chips_69000_t *reset_state;
-    svga_t        svga;
     uint8_t       pci_conf_status;
     uint8_t       slot, irq_state;
     uint8_t       pci_line_interrupt;
@@ -138,8 +138,8 @@ typedef struct chips_69000_t {
         /* Byte counter for BitBLT port writes. */
         uint8_t bytes_written;
         uint8_t bytes_skip;
-        uint32_t mono_bytes_pitch;
         uint8_t mono_bits_skip_left;
+        int mono_discard; /* The first line's initial discard. */
         uint32_t bytes_counter;
         uint32_t bytes_in_line_written;
         uint8_t bytes_port[256];
@@ -1353,6 +1353,32 @@ chips_69000_recalc_banking(chips_69000_t *chips)
     }*/
 }
 
+/* The BitBLT engine only addresses video memory: addresses wrap at its end
+   rather than reaching the registers past 4 MB. */
+static inline uint8_t
+chips_69000_blt_readb(uint32_t addr, chips_69000_t *chips)
+{
+    return chips_69000_readb_linear(addr & chips->svga.vram_mask, chips);
+}
+
+static inline uint16_t
+chips_69000_blt_readw(uint32_t addr, chips_69000_t *chips)
+{
+    return chips_69000_readw_linear(addr & chips->svga.vram_mask, chips);
+}
+
+static inline uint32_t
+chips_69000_blt_readl(uint32_t addr, chips_69000_t *chips)
+{
+    return chips_69000_readl_linear(addr & chips->svga.vram_mask, chips);
+}
+
+static inline void
+chips_69000_blt_writeb(uint32_t addr, uint8_t val, chips_69000_t *chips)
+{
+    chips_69000_writeb_linear(addr & chips->svga.vram_mask, val, chips);
+}
+
 void
 chips_69000_process_pixel(chips_69000_t* chips, uint32_t pixel)
 {
@@ -1368,20 +1394,20 @@ chips_69000_process_pixel(chips_69000_t* chips, uint32_t pixel)
     switch (chips->bitblt_running.bytes_per_pixel) {
         case 1: /* 8 bits-per-pixel. */
             {
-                dest_pixel = chips_69000_readb_linear(dest_addr, chips);
+                dest_pixel = chips_69000_blt_readb(dest_addr, chips);
                 break;
             }
         case 2: /* 16 bits-per-pixel. */
             {
-                dest_pixel = chips_69000_readb_linear(dest_addr, chips);
-                dest_pixel |= chips_69000_readb_linear(dest_addr + 1, chips) << 8;
+                dest_pixel = chips_69000_blt_readb(dest_addr, chips);
+                dest_pixel |= chips_69000_blt_readb(dest_addr + 1, chips) << 8;
                 break;
             }
         case 3: /* 24 bits-per-pixel. */
             {
-                dest_pixel = chips_69000_readb_linear(dest_addr, chips);
-                dest_pixel |= chips_69000_readb_linear(dest_addr + 1, chips) << 8;
-                dest_pixel |= chips_69000_readb_linear(dest_addr + 2, chips) << 16;
+                dest_pixel = chips_69000_blt_readb(dest_addr, chips);
+                dest_pixel |= chips_69000_blt_readb(dest_addr + 1, chips) << 8;
+                dest_pixel |= chips_69000_blt_readb(dest_addr + 2, chips) << 16;
                 break;
             }
     }
@@ -1394,9 +1420,10 @@ chips_69000_process_pixel(chips_69000_t* chips, uint32_t pixel)
         if (chips->bitblt_running.bitblt.bitblt_control & (1 << 19))
             pattern_data = 0;
         else
-            pattern_data = chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr + ((vert_pat_alignment + (chips->bitblt_running.y & 7)) & 7), chips);
+            pattern_data = chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr + ((vert_pat_alignment + (chips->bitblt_running.y & 7)) & 7), chips);
 
-        is_true = !!(pattern_data & (1 << (7 - ((chips->bitblt_running.bitblt.destination_addr + chips->bitblt_running.x) & 7))));
+        /* The column counts pixels: at 24 bpp the address is three bytes a pixel (at 16 bpp it was halved above). */
+        is_true = !!(pattern_data & (1 << (7 - ((chips->bitblt_running.bitblt.destination_addr / ((chips->bitblt_running.bytes_per_pixel == 3) ? 3 : 1) + chips->bitblt_running.x) & 7))));
 
         if (!is_true && (chips->bitblt_running.bitblt.bitblt_control & (1 << 17))) {
             if (chips->bitblt_running.bytes_per_pixel == 2) {
@@ -1411,29 +1438,29 @@ chips_69000_process_pixel(chips_69000_t* chips, uint32_t pixel)
         pattern_pixel &= (1 << (8 * (chips->bitblt_running.bytes_per_pixel))) - 1;
     } else {
         if (chips->bitblt_running.bytes_per_pixel == 1) {
-            pattern_pixel = chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel = chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7)
                                                         + (((chips->bitblt_running.bitblt.destination_addr & 7) + chips->bitblt_running.x) & 7), chips);
         }
         if (chips->bitblt_running.bytes_per_pixel == 2) {
-            pattern_pixel = chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel = chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + (2 * 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7))
                                                         + (2 * (((chips->bitblt_running.bitblt.destination_addr & 7) + chips->bitblt_running.x) & 7)), chips);
 
-            pattern_pixel |= chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel |= chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + (2 * 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7))
                                                         + (2 * (((chips->bitblt_running.bitblt.destination_addr & 7) + chips->bitblt_running.x) & 7)) + 1, chips) << 8;
         }
         if (chips->bitblt_running.bytes_per_pixel == 3) {
-            pattern_pixel = chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel = chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + (4 * 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7))
                                                         + (3 * ((((chips->bitblt_running.bitblt.destination_addr / 3) & 7) + chips->bitblt_running.x) & 7)), chips);
 
-            pattern_pixel |= chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel |= chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + (4 * 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7))
                                                         + (3 * ((((chips->bitblt_running.bitblt.destination_addr / 3) & 7) + chips->bitblt_running.x) & 7)) + 1, chips) << 8;
 
-            pattern_pixel |= chips_69000_readb_linear(chips->bitblt_running.bitblt.pat_addr
+            pattern_pixel |= chips_69000_blt_readb(chips->bitblt_running.bitblt.pat_addr
                                                         + (4 * 8 * ((vert_pat_alignment + chips->bitblt_running.y) & 7))
                                                         + (3 * ((((chips->bitblt_running.bitblt.destination_addr / 3) & 7) + chips->bitblt_running.x) & 7)) + 2, chips) << 16;
         }
@@ -1503,23 +1530,43 @@ chips_69000_process_pixel(chips_69000_t* chips, uint32_t pixel)
     switch (chips->bitblt_running.bytes_per_pixel) {
         case 1: /* 8 bits-per-pixel. */
             {
-                chips_69000_writeb_linear(dest_addr, dest_pixel & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr, dest_pixel & 0xFF, chips);
                 break;
             }
         case 2: /* 16 bits-per-pixel. */
             {
-                chips_69000_writeb_linear(dest_addr, dest_pixel & 0xFF, chips);
-                chips_69000_writeb_linear(dest_addr + 1, (dest_pixel >> 8) & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr, dest_pixel & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr + 1, (dest_pixel >> 8) & 0xFF, chips);
                 break;
             }
         case 3: /* 24 bits-per-pixel. */
             {
-                chips_69000_writeb_linear(dest_addr, dest_pixel & 0xFF, chips);
-                chips_69000_writeb_linear(dest_addr + 1, (dest_pixel >> 8) & 0xFF, chips);
-                chips_69000_writeb_linear(dest_addr + 2, (dest_pixel >> 16) & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr, dest_pixel & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr + 1, (dest_pixel >> 8) & 0xFF, chips);
+                chips_69000_blt_writeb(dest_addr + 2, (dest_pixel >> 16) & 0xFF, chips);
                 break;
             }
     }
+}
+
+/* BR03 13-8: the bits dropped after each line's own. Bits left over in the last
+   byte (word, ...) of an aligned line are dropped anyway: only what reaches into
+   further ones counts. */
+static int
+chips_69000_mono_right_clip(const chips_69000_t *chips)
+{
+    const int clip  = chips->bitblt_running.bitblt.monochrome_source_right_clip;
+    const int align = chips->bitblt_running.bitblt.monochrome_source_alignment;
+    int       used;
+    int       unit;
+
+    if (!clip || (align == 0))
+        return 0; /* A line's start comes from the source span. */
+    if (align == 1)
+        return clip;
+    unit = 4 << (align - 1);
+    used = chips->bitblt_running.actual_destination_width + chips->bitblt_running.bitblt.monochrome_source_left_clip + chips->bitblt_running.mono_discard;
+    return ((used + clip + unit - 1) & ~(unit - 1)) - ((used + unit - 1) & ~(unit - 1));
 }
 
 void
@@ -1564,7 +1611,8 @@ advance:
         chips->bitblt_running.y += chips->bitblt_running.y_dir * 1;
         chips->bitblt_running.count_x = 0;
         chips->bitblt_running.x = 0;
-        chips->bitblt_running.mono_bits_skip_left = chips->bitblt_running.bitblt.monochrome_source_left_clip;
+        chips->bitblt_running.mono_bits_skip_left = chips->bitblt_running.bitblt.monochrome_source_left_clip + chips_69000_mono_right_clip(chips);
+        chips->bitblt_running.mono_discard = 0;
         if (chips->bitblt_running.count_y >= (chips->bitblt_running.actual_destination_height))
             chips_69000_bitblt_interrupt(chips);
     }
@@ -1586,7 +1634,6 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
     chips->bitblt_running.bytes_counter = 0;
     chips->bitblt_running.bytes_in_line_written = 0;
     chips->bitblt_running.bytes_skip = 0;
-    chips->bitblt_running.mono_bytes_pitch = 0;
     chips->bitblt_running.mono_bits_skip_left = 0;
     int orig_cycles = cycles;
 
@@ -1649,6 +1696,12 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
     }
 #endif
 
+    chips->bitblt_running.mono_discard = chips->bitblt_running.bitblt.monochrome_source_initial_discard;
+
+    /* Every line is clipped on the left, the first one of a source in memory too. */
+    if (chips->bitblt_running.bitblt.bitblt_control & (1 << 12))
+        chips->bitblt_running.mono_bits_skip_left = chips->bitblt_running.bitblt.monochrome_source_left_clip;
+
     if (chips->bitblt_running.bitblt.bitblt_control & (1 << 10)) {
         chips->bitblt_running.bitblt.source_addr &= 7;
         if (!(chips->bitblt_running.bitblt.bitblt_control & (1 << 12))) {
@@ -1658,14 +1711,9 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
             if ((chips->bitblt_running.bitblt.source_addr + (chips->bitblt_running.bitblt.destination_width)) > ((chips->bitblt_running.bitblt.destination_width + 7) & ~7))
                 chips->bitblt_running.bytes_skip = 8 + (((chips->bitblt_running.bitblt.destination_width + 7) & ~7) - chips->bitblt_running.bitblt.destination_width);
         } else {
-            chips->bitblt_running.mono_bits_skip_left = chips->bitblt_running.bitblt.monochrome_source_left_clip;
-
-            if (chips->bitblt_running.bitblt.monochrome_source_alignment == 5)
-                chips->bitblt_running.bitblt.monochrome_source_alignment = 0;
-
-            if (chips->bitblt_running.bitblt.monochrome_source_alignment == 0) {
-                chips->bitblt_running.mono_bytes_pitch = ((chips->bitblt_running.actual_destination_width + chips->bitblt_running.bitblt.monochrome_source_left_clip + 63) & ~63) / 8;
-            }
+            /* From the BitBLT port, the reserved alignment 0 means quadwords. */
+            if (chips->bitblt_running.bitblt.monochrome_source_alignment == 0)
+                chips->bitblt_running.bitblt.monochrome_source_alignment = 5;
         }
 
         return;
@@ -1684,7 +1732,7 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
                         uint32_t orig_source_addr = chips->bitblt_running.bitblt.source_addr;
                         while (orig_count_y == chips->bitblt_running.count_y) {
                             int i = 0;
-                            uint8_t data = chips_69000_readb_linear(orig_source_addr, chips);
+                            uint8_t data = chips_69000_blt_readb(orig_source_addr, chips);
                             orig_source_addr++;
                             for (i = 0; i < 8; i++) {
                                 chips_69000_process_mono_bit(chips, !!(data & (1 << (7 - i))));
@@ -1703,14 +1751,14 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
                 case 1: /* Bit-aligned */
                 case 2: /* Byte-aligned */
                     {
-                        uint32_t data = chips_69000_readb_linear(source_addr, chips);
+                        uint32_t data = chips_69000_blt_readb(source_addr, chips);
                         chips_69000_bitblt_write(chips, data & 0xFF);
                         source_addr += 1;
                         break;
                     }
                 case 3: /* Word-aligned*/
                     {
-                        uint32_t data = chips_69000_readw_linear(source_addr, chips);
+                        uint32_t data = chips_69000_blt_readw(source_addr, chips);
                         chips_69000_bitblt_write(chips, data & 0xFF);
                         chips_69000_bitblt_write(chips, (data >> 8) & 0xFF);
                         source_addr += 2;
@@ -1718,7 +1766,7 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
                     }
                 case 4: /* Doubleword-aligned*/
                     {
-                        uint32_t data = chips_69000_readl_linear(source_addr, chips);
+                        uint32_t data = chips_69000_blt_readl(source_addr, chips);
                         chips_69000_bitblt_write(chips, data & 0xFF);
                         chips_69000_bitblt_write(chips, (data >> 8) & 0xFF);
                         chips_69000_bitblt_write(chips, (data >> 16) & 0xFF);
@@ -1728,7 +1776,7 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
                     }
                 case 5: /* Quadword-aligned*/
                     {
-                        uint64_t data = (uint64_t)chips_69000_readl_linear(source_addr, chips) | ((uint64_t)chips_69000_readl_linear(source_addr + 4, chips) << 32ull);
+                        uint64_t data = (uint64_t)chips_69000_blt_readl(source_addr, chips) | ((uint64_t)chips_69000_blt_readl(source_addr + 4, chips) << 32ull);
                         chips_69000_bitblt_write(chips, data & 0xFF);
                         chips_69000_bitblt_write(chips, (data >> 8) & 0xFF);
                         chips_69000_bitblt_write(chips, (data >> 16) & 0xFF);
@@ -1753,20 +1801,20 @@ chips_69000_setup_bitblt(chips_69000_t* chips)
             switch (chips->bitblt_running.bytes_per_pixel) {
                 case 1: /* 8 bits-per-pixel. */
                     {
-                        pixel = chips_69000_readb_linear(source_addr, chips);
+                        pixel = chips_69000_blt_readb(source_addr, chips);
                         break;
                     }
                 case 2: /* 16 bits-per-pixel. */
                     {
-                        pixel = chips_69000_readb_linear(source_addr, chips);
-                        pixel |= chips_69000_readb_linear(source_addr + 1, chips) << 8;
+                        pixel = chips_69000_blt_readb(source_addr, chips);
+                        pixel |= chips_69000_blt_readb(source_addr + 1, chips) << 8;
                         break;
                     }
                 case 3: /* 24 bits-per-pixel. */
                     {
-                        pixel = chips_69000_readb_linear(source_addr, chips);
-                        pixel |= chips_69000_readb_linear(source_addr + 1, chips) << 8;
-                        pixel |= chips_69000_readb_linear(source_addr + 2, chips) << 16;
+                        pixel = chips_69000_blt_readb(source_addr, chips);
+                        pixel |= chips_69000_blt_readb(source_addr + 1, chips) << 8;
+                        pixel |= chips_69000_blt_readb(source_addr + 2, chips) << 16;
                         break;
                     }
             }
@@ -1801,22 +1849,7 @@ chips_69000_bitblt_write(chips_69000_t* chips, uint8_t data) {
             for (i = 0; i < 8; i++) {
                 chips_69000_process_mono_bit(chips, !!(val & (1 << (7 - i))));
             }
-        } else if (chips->bitblt_running.bitblt.monochrome_source_alignment == 0 && chips->bitblt_running.mono_bytes_pitch && chips->bitblt_running.mono_bytes_pitch == chips->bitblt_running.bytes_written) {
-            int orig_count_y = chips->bitblt_running.count_y;
-            int i = 0, j = 0;
-            chips->bitblt_running.bytes_written = 0;
-
-            for (j = 0; j < chips->bitblt_running.mono_bytes_pitch; j++) {
-                for (i = 0; i < 8; i++) {
-                    chips_69000_process_mono_bit(chips, !!(chips->bitblt_running.bytes_port[j] & (1 << (7 - i))));
-                    if (orig_count_y != chips->bitblt_running.count_y) {
-                        cycles = orig_cycles;
-                        return;
-                    }
-                }
-            }
-        }
-        else if ((chips->bitblt_running.bitblt.monochrome_source_alignment == 0 && !chips->bitblt_running.mono_bytes_pitch)
+        } else if ((chips->bitblt_running.bitblt.monochrome_source_alignment == 0)
         || chips->bitblt_running.bitblt.monochrome_source_alignment == 2) {
             int orig_count_y = chips->bitblt_running.count_y;
             int i = 0;

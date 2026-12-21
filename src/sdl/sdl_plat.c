@@ -273,6 +273,12 @@ plat_language_code_r(UNUSED(int id), UNUSED(char *outbuf), UNUSED(int len))
 void
 plat_ui_language(char *outbuf, int len)
 {
+    plat_system_language(outbuf, len);
+}
+
+void
+plat_system_language(char *outbuf, int len)
+{
     static const char *vars[] = { "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG" };
     outbuf[0]                 = '\0';
     for (size_t i = 0; i < (sizeof(vars) / sizeof(vars[0])); i++) {

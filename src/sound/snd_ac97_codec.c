@@ -24,6 +24,9 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/snd_ac97.h>
+#ifdef USE_SOFTMODEM
+#    include <86box/modem/modem_softmodem.h>
+#endif
 #include <86box/plat_fallthrough.h>
 
 static const struct {
@@ -146,7 +149,7 @@ static const struct {
         .modem_flags = AC97_LIN1 | AC97_LIN2,
         .gpi_mask    = 0xe83a,
         .gpo_mask    = 0xfc3f,
-        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x5a, 0x0142, 0x0000}, {0, 0x5c, 0xf010, 0xfefd}, {0, 0x5e, 0x004c, 0x0000}, {0, 0x62, 0x0000, 0x01f8}, {0, 0x64, 0x0080, 0x0000}, {0}}
+        .vendor_regs = (const ac97_vendor_reg_t[]) {{0, 0x5a, 0x0142, 0x0000}, {0, 0x5c, 0xf010, 0xfefd}, {0, 0x5e, 0x004c, 0x0000}, {0, 0x62, 0x2000, 0x01f8}, {0, 0x64, 0x0080, 0x0000}, {0}}
     }
 #endif
   // clang-format on
@@ -183,9 +186,16 @@ static const int32_t codec_attn[] = {
     // clang-format on
 };
 
-ac97_codec_t **ac97_codec             = NULL;
-int            ac97_codec_count       = 0;
-int            ac97_codec_id          = 0;
+/* Controllers waiting for codecs, latest on top. A controller that adds its own codec right away
+   comes off again, leaving the slots of an earlier one (such as a chipset's AC-link) available to
+   codecs added later on as cards. */
+#define AC97_CONTROLLERS_MAX 8
+static struct {
+    ac97_codec_t **slots;
+    int            count;
+    int            id;
+} ac97_controllers[AC97_CONTROLLERS_MAX];
+static int ac97_controllers_num = 0;
 
 static void ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags);
 
@@ -540,7 +550,9 @@ modem_gain:
             break;
 
         case 0x54: /* GPIO Pin Status */
-            val = dev->regs[reg >> 1] & ~val; /* clear sticky inputs */
+            /* Output-configured pins (reg 4Ch bit = 0) drive GPO directly. */
+            ac97_codec_setgpo(dev, (dev->gpo & dev->regs[0x4c >> 1]) | (val & ~dev->regs[0x4c >> 1]));
+            val = dev->regs[reg >> 1] & ~(val & dev->regs[0x4c >> 1]); /* clear sticky inputs */
             break;
 
         case 0x60 ... 0x6e: /* Extended */
@@ -598,6 +610,11 @@ modem_gain:
     }
 
     dev->regs[reg >> 1] = val;
+
+#ifdef USE_SOFTMODEM
+    if ((reg == 0x40) && dev->softmodem)
+        softmodem_set_rate((modem_softmodem_t *) dev->softmodem, val);
+#endif
 
     /* Analog Devices: generator 1 (7A) is the DAC rate at 2C, generator 0 (78)
        the ADC rate at 32; 76 says which one each converter runs from. */
@@ -702,8 +719,8 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
     }
 
     /* Set vendor ID. */
-    dev->regs[0x7c >> 1] = ac97_codecs[dev->model].device->local >> 16;
-    dev->regs[0x7e >> 1] = ac97_codecs[dev->model].device->local;
+    dev->regs[0x7c >> 1] = dev->vendor_id >> 16;
+    dev->regs[0x7e >> 1] = dev->vendor_id;
 
     /* Set vendor-specific registers. */
     if (ac97_codecs[dev->model].vendor_regs) {
@@ -715,8 +732,15 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
         }
     }
 
-    if (flags & AC97_MODEM)
+    if (flags & AC97_MODEM) {
         dev->gpi = dev->gpo = 0;
+#ifdef USE_SOFTMODEM
+        if (dev->softmodem) {
+            softmodem_reset((modem_softmodem_t *) dev->softmodem);
+            softmodem_set_rate((modem_softmodem_t *) dev->softmodem, dev->regs[0x40 >> 1]);
+        }
+#endif
+    }
 }
 
 void
@@ -819,7 +843,38 @@ ac97_codec_setgpo(void *priv, uint16_t gpo)
     ac97_codec_log("AC97 Codec %d: setgpo(%04X)\n", dev->codec_id, gpo);
 
     dev->gpo = gpo & ac97_codecs[dev->model].gpo_mask;
+#ifdef USE_SOFTMODEM
+    if (dev->softmodem)
+        softmodem_set_gpo((modem_softmodem_t *) dev->softmodem, dev->gpo);
+#endif
 }
+
+#ifdef USE_SOFTMODEM
+/* Exchange one sample with the line. *aout_tx and *aout_rx are the transmit
+   and receive paths of the call progress monitor output (AOUT), which a board
+   wires to the Phone input of its audio codec (MONO_PHONE on the AMR riser).
+   The Si3036 sets their levels in 5Ch, which the PCTEL and Smart Link drivers
+   write to switch the speaker as ATM asks: bits 15:14 for the receive path
+   and 13:12 for the transmit path, each 0, -6 or -12 dB or mute (inferred from
+   the drivers' writes, matching the AOUT fields of the other Silicon Labs
+   DAAs). */
+void
+ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample, int16_t *rx_sample,
+                        int16_t *aout_tx, int16_t *aout_rx)
+{
+    if (dev && dev->softmodem) {
+        softmodem_sample((modem_softmodem_t *) dev->softmodem, tx_sample, rx_sample);
+
+        uint16_t aout     = dev->regs[0x5c >> 1];
+        uint8_t  rx_level = (aout >> 14) & 3;
+        uint8_t  tx_level = (aout >> 12) & 3;
+        *aout_tx          = (tx_level == 3) ? 0 : (tx_sample >> tx_level);
+        *aout_rx          = (rx_level == 3) ? 0 : (*rx_sample >> rx_level);
+    } else {
+        *rx_sample = *aout_tx = *aout_rx = 0;
+    }
+}
+#endif
 
 static void *
 ac97_codec_init(const device_t *info)
@@ -831,26 +886,26 @@ ac97_codec_init(const device_t *info)
             break;
     }
     if (dev->model >= (sizeof(ac97_codecs) / sizeof(ac97_codecs[0]))) {
-        fatal("AC97 Codec %d: Unknown ID %c%c%c%02X\n", ac97_codec_id, (uint32_t) ((info->local >> 24) & 0xff), (uint32_t) ((info->local >> 16) & 0xff), (uint32_t) ((info->local >> 8) & 0xff), (uint32_t) (info->local & 0xff));
+        fatal("AC97 Codec: Unknown ID %c%c%c%02X\n", (uint32_t) ((info->local >> 24) & 0xff), (uint32_t) ((info->local >> 16) & 0xff), (uint32_t) ((info->local >> 8) & 0xff), (uint32_t) (info->local & 0xff));
         free(dev);
         return NULL;
     }
-    ac97_codec_log("AC97 Codec %d: init(%c%c%c%02X)\n", ac97_codec_id,
+    ac97_codec_log("AC97 Codec: init(%c%c%c%02X)\n",
                    (ac97_codecs[dev->model].device->local >> 24) & 0xff, (ac97_codecs[dev->model].device->local >> 16) & 0xff,
                    (ac97_codecs[dev->model].device->local >> 8) & 0xff, ac97_codecs[dev->model].device->local & 0xff);
 
-    /* Associate this codec to the current controller. */
-    if (!ac97_codec || (ac97_codec_count <= 0)) {
-        pclog("AC97 Codec %d: No controller to associate codec\n", ac97_codec_id);
+    /* Associate this codec to the latest controller with a free slot. */
+    if (!ac97_controllers_num) {
+        pclog("AC97 Codec: No controller to associate codec\n");
         free(dev);
         return NULL;
     }
-    *ac97_codec = dev;
-    if (--ac97_codec_count == 0)
-        ac97_codec = NULL;
-    else
-        ac97_codec++;
-    dev->codec_id = ac97_codec_id++;
+    int top = ac97_controllers_num - 1;
+    *ac97_controllers[top].slots++ = dev;
+    dev->codec_id = ac97_controllers[top].id++;
+    if (--ac97_controllers[top].count == 0)
+        ac97_controllers_num--;
+    dev->vendor_id = info->local;
 
     /* Allocate vendor-specific register pages if required. */
     if (ac97_codecs[dev->model].vendor_regs) {
@@ -869,10 +924,41 @@ ac97_codec_init(const device_t *info)
         }
     }
 
+#ifdef USE_SOFTMODEM
+    if (info->local == AC97_CODEC_SI3036) {
+        /* Drivers insist on the silicon revision they were made for. */
+        dev->vendor_id = (dev->vendor_id & ~0xff) | (device_get_config_int("codec_revision") & 0xff);
+        dev->softmodem = softmodem_init(ac97_codec_setgpi, dev);
+    }
+#endif
+
     /* Initialize codec registers. */
     ac97_codec_reset(dev);
 
     return dev;
+}
+
+/* Offer a controller's codec slots to the codecs added next. */
+void
+ac97_codec_attach(ac97_codec_t **slots, int count)
+{
+    if (count <= 0)
+        return;
+    if (ac97_controllers_num == AC97_CONTROLLERS_MAX) {
+        memmove(&ac97_controllers[0], &ac97_controllers[1], (AC97_CONTROLLERS_MAX - 1) * sizeof(ac97_controllers[0]));
+        ac97_controllers_num--;
+    }
+    ac97_controllers[ac97_controllers_num].slots = slots;
+    ac97_controllers[ac97_controllers_num].count = count;
+    ac97_controllers[ac97_controllers_num].id    = 0;
+    ac97_controllers_num++;
+}
+
+/* Forget the controllers of the previous machine on hard reset. */
+void
+ac97_codec_reset_controllers(void)
+{
+    ac97_controllers_num = 0;
 }
 
 static void
@@ -883,6 +969,13 @@ ac97_codec_close(void *priv)
         return;
 
     ac97_codec_log("AC97 Codec %d: close()\n", dev->codec_id);
+
+#ifdef USE_SOFTMODEM
+    if (dev->softmodem) {
+        softmodem_close((modem_softmodem_t *) dev->softmodem);
+        dev->softmodem = NULL;
+    }
+#endif
 
     if (dev->vendor_reg_pages)
         free(dev->vendor_reg_pages);
@@ -1083,6 +1176,6 @@ const device_t si3036_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = softmodem_config
 };
 #endif
