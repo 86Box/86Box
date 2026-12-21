@@ -101,6 +101,7 @@
       <widget class="QComboBox" name="comboBoxExpansionMode">
        <item><property name="text"><string>Classic</string></property></item>
        <item><property name="text"><string>Expansion</string></property></item>
+       <item><property name="text"><string>Device tree</string></property></item>
       </widget>
      </item>
      <item row="2" column="2">

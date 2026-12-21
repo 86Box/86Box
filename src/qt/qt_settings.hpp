@@ -67,7 +67,7 @@ private:
         PAGE_COUNT
     };
 
-    Settings(QWidget *parent, bool useExpansion);
+    Settings(QWidget *parent, int layout); // 0 classic, 1 board, 2 device tree
     QSize aboutToShowPage(int index, int previous) override;
     QWidget *pageWidget(int index) const;
     void placePage(int index, QWidget *page);
@@ -84,6 +84,7 @@ private:
     void openRouting(int tab = -1);
 
     const bool                  expansionMode;
+    const bool                  treeMode;
     QSize                       boardSize;
     QSize                       editorSize;
     SettingsMachine            *machine;

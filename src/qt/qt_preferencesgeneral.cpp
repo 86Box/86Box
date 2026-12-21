@@ -38,9 +38,10 @@ PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     ui->comboBoxExpansionMode->setCurrentIndex(expansion_mode);
 #ifdef EXPANSION_CALLOUTS
     ui->checkBoxExpansionLabels->setChecked(expansion_labels);
-    ui->checkBoxExpansionLabels->setEnabled(expansion_mode);
+    // Board labels belong to the board view only.
+    ui->checkBoxExpansionLabels->setEnabled(expansion_mode == 1);
     connect(ui->comboBoxExpansionMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            ui->checkBoxExpansionLabels, &QWidget::setEnabled);
+            ui->checkBoxExpansionLabels, [this](int mode) { ui->checkBoxExpansionLabels->setEnabled(mode == 1); });
 #else
     ui->checkBoxExpansionLabels->hide();
 #endif

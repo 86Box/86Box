@@ -1,0 +1,227 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Device tree view of the Expansion settings.
+ *
+ *          Like the Device Manager of Windows, the same devices can be
+ *          shown by connection (what is plugged into what) or by type.
+ *
+ * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
+ *
+ *          Copyright 2026 lotarkiss.
+ */
+#include "qt_expansion_tree.hpp"
+
+#include <QButtonGroup>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QMap>
+#include <QPersistentModelIndex>
+#include <QRadioButton>
+#include <QSet>
+#include <QTreeWidget>
+#include <QTimer>
+#include <QTreeWidgetItemIterator>
+#include <QVBoxLayout>
+
+namespace Expansion {
+
+namespace {
+    constexpr int BoardRole = Qt::UserRole;
+    constexpr int RowRole   = Qt::UserRole + 1;
+}
+
+DeviceTree::DeviceTree(QWidget *parent)
+    : QWidget(parent)
+{
+    setObjectName("expansionDeviceTree");
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    auto *bar          = new QHBoxLayout;
+    auto *byConnection = new QRadioButton(tr("Devices by &connection"));
+    auto *byType       = new QRadioButton(tr("Devices by &type"));
+    byConnection->setObjectName("expansionTreeByConnection");
+    byType->setObjectName("expansionTreeByType");
+    byConnection->setChecked(true);
+    views = new QButtonGroup(this);
+    views->addButton(byConnection, int(View::Connection));
+    views->addButton(byType, int(View::Type));
+    bar->addWidget(byConnection);
+    bar->addWidget(byType);
+    bar->addStretch();
+    layout->addLayout(bar);
+
+    tree = new QTreeWidget;
+    tree->setObjectName("expansionTree");
+    tree->setColumnCount(2);
+    tree->header()->setStretchLastSection(true);
+    tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    tree->setUniformRowHeights(true);
+    tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    layout->addWidget(tree, 1);
+
+    connect(views, &QButtonGroup::idClicked, this, [this](int id) {
+        if (View(id) == view)
+            return;
+        view = View(id);
+        rebuild();
+    });
+    connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+        if (updating || !item || !navigate)
+            return;
+        /* A board switch rebuilds the tree. Drop stale requests after a
+           refresh or rapid keyboard navigation. */
+        const QPersistentModelIndex index(tree->indexFromItem(item));
+        QTimer::singleShot(0, this, [this, index] {
+            if (index.isValid() && index == tree->currentIndex().siblingAtColumn(0))
+                navigate(index.data(BoardRole).toInt(), index.data(RowRole).toInt());
+        });
+    });
+    connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
+        const int row = item ? item->data(0, RowRole).toInt() : -1;
+        if (row < 0 || !activate)
+            return;
+        const int board = item->data(0, BoardRole).toInt();
+        QTimer::singleShot(0, this, [this, board, row] {
+            const auto *selected = tree->currentItem();
+            if (selected && selected->data(0, BoardRole).toInt() == board &&
+                selected->data(0, RowRole).toInt() == row)
+                activate(board, row);
+        });
+    });
+    connect(tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        auto *item = tree->itemAt(pos);
+        if (!item || item->data(0, RowRole).toInt() < 0 || !contextMenu)
+            return;
+        tree->setCurrentItem(item);
+        contextMenu(item->data(0, BoardRole).toInt(), item->data(0, RowRole).toInt(),
+                    tree->viewport()->mapToGlobal(pos));
+    });
+}
+
+QString
+DeviceTree::key(const QTreeWidgetItem *item)
+{
+    return QStringLiteral("%1:%2:%3")
+        .arg(item->data(0, BoardRole).toInt())
+        .arg(item->data(0, RowRole).toInt())
+        .arg(item->text(0));
+}
+
+QTreeWidgetItem *
+DeviceTree::find(int board, int row) const
+{
+    for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+        if ((*it)->data(0, BoardRole).toInt() == board && (*it)->data(0, RowRole).toInt() == row)
+            return *it;
+    }
+    return nullptr;
+}
+
+QTreeWidgetItem *
+DeviceTree::addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name, const QString &value)
+{
+    auto *item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
+    item->setIcon(0, entry.icon);
+    item->setText(0, name);
+    item->setText(1, value);
+    item->setData(0, BoardRole, entry.board);
+    item->setData(0, RowRole, entry.row);
+    if (entry.empty)
+        item->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
+    return item;
+}
+
+void
+DeviceTree::setEntries(const QVector<TreeEntry> &list)
+{
+    entries = list;
+    rebuild();
+}
+
+void
+DeviceTree::rebuild()
+{
+    updating = true;
+    QSet<QString> collapsed;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+        if ((*it)->childCount() && !(*it)->isExpanded())
+            collapsed.insert(key(*it));
+    }
+    const auto *current = tree->currentItem();
+    const int   board   = current ? current->data(0, BoardRole).toInt() : 0;
+    const int   row     = current ? current->data(0, RowRole).toInt() : -1;
+
+    tree->clear();
+    if (view == View::Type)
+        buildType();
+    else
+        buildConnection();
+
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        (*it)->setExpanded(!collapsed.contains(key(*it)));
+    if (auto *item = find(board, row))
+        tree->setCurrentItem(item);
+    updating = false;
+}
+
+void
+DeviceTree::buildConnection()
+{
+    tree->setHeaderLabels({ tr("Connector"), tr("Device") });
+    QVector<QTreeWidgetItem *> items;
+    items.reserve(entries.size());
+    for (const auto &entry : entries) {
+        auto *parent = entry.parent >= 0 && entry.parent < items.size() ? items[entry.parent] : nullptr;
+        items.append(addItem(parent, entry, entry.name, entry.value));
+    }
+}
+
+void
+DeviceTree::buildType()
+{
+    tree->setHeaderLabels({ tr("Device"), tr("Location") });
+    /* Categories and the devices in them sorted by name, as Windows does. */
+    QMap<QString, QTreeWidgetItem *> categories;
+    for (const auto &entry : entries) {
+        if (entry.category.isEmpty() || entry.empty)
+            continue;
+        auto *&heading = categories[entry.category];
+        if (!heading) {
+            TreeEntry group;
+            group.row  = -2 - int(categories.size());
+            group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
+            heading    = addItem(nullptr, group, entry.category, { });
+        }
+        /* A device on a secondary board names the card it is on. */
+        QString location = entry.name;
+        if (entry.parent >= 0 && entry.parent < entries.size() && entries[entry.parent].parent >= 0) {
+            const auto &host = entries[entry.parent];
+            location = tr("%1 on %2").arg(entry.name, host.value.isEmpty() ? host.name : host.value);
+        }
+        addItem(heading, entry, entry.value, location);
+    }
+    tree->sortItems(0, Qt::AscendingOrder);
+    for (auto *heading : categories)
+        heading->sortChildren(0, Qt::AscendingOrder);
+}
+
+void
+DeviceTree::select(int board, int row)
+{
+    auto *item = find(board, row);
+    if (!item || item == tree->currentItem())
+        return;
+    updating = true;
+    tree->setCurrentItem(item);
+    tree->scrollToItem(item);
+    updating = false;
+}
+
+}

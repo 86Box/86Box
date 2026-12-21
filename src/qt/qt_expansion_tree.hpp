@@ -1,0 +1,84 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          Device tree view of the Expansion settings.
+ *
+ * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
+ *
+ *          Copyright 2026 lotarkiss.
+ */
+#ifndef QT_EXPANSION_TREE_HPP
+#define QT_EXPANSION_TREE_HPP
+
+#include <QIcon>
+#include <QString>
+#include <QVector>
+#include <QWidget>
+
+#include <functional>
+
+class QButtonGroup;
+class QTreeWidget;
+class QTreeWidgetItem;
+
+namespace Expansion {
+
+/* One node of the connection tree. The board and row name the same
+   selection the board view uses: board 0 is the motherboard, higher numbers
+   are the secondary boards in tab order. Row -1 selects the board itself;
+   any other negative row is a heading that selects nothing. */
+struct TreeEntry {
+    int     board  = 0;
+    int     row    = -1;
+    int     parent = -1; // Index of the entry this one is connected to, or -1.
+    QIcon   icon;
+    QString name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
+    QString value;    // What is installed there, e.g. the card's name.
+    QString category; // Device type for the type view; empty if not a device.
+    QIcon   categoryIcon;
+    bool    empty = false;
+};
+
+/* The device manager: the same entries shown by connection or by type. */
+class DeviceTree : public QWidget {
+    Q_OBJECT
+
+public:
+    enum class View { Connection,
+                      Type };
+
+    explicit DeviceTree(QWidget *parent = nullptr);
+
+    /* Rebuild the tree, keeping the selection and collapsed nodes. */
+    void setEntries(const QVector<TreeEntry> &entries);
+    /* Select the node for this board and row without calling navigate. */
+    void select(int board, int row);
+
+    std::function<void(int board, int row)>                          navigate;
+    std::function<void(int board, int row)>                          activate;
+    std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
+
+private:
+    void             rebuild();
+    void             buildConnection();
+    void             buildType();
+    QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name,
+                             const QString &value);
+    QTreeWidgetItem *find(int board, int row) const;
+    static QString   key(const QTreeWidgetItem *item);
+
+    QTreeWidget       *tree;
+    QButtonGroup      *views;
+    QVector<TreeEntry> entries;
+    View               view     = View::Connection;
+    bool               updating = false;
+};
+
+}
+
+#endif

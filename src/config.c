@@ -184,7 +184,7 @@ load_global_general(void)
 
     expansion_labels = !!ini_section_get_int(cat, "expansion_labels", 1);
     expansion_mode = ini_section_get_int(cat, "expansion_mode", 0);
-    if (expansion_mode != 1)
+    if (expansion_mode < 0 || expansion_mode > 2)
         expansion_mode = 0;
 
     p = ini_section_get_string(cat, "ui_style", NULL);
@@ -4163,7 +4163,7 @@ save_global_general(void)
         ini_section_delete_var(cat, "color_scheme");
 
     if (expansion_mode)
-        ini_section_set_int(cat, "expansion_mode", 1);
+        ini_section_set_int(cat, "expansion_mode", expansion_mode);
     else
         ini_section_delete_var(cat, "expansion_mode");
     if (expansion_labels)
