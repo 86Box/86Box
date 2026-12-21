@@ -4,6 +4,7 @@
  *          SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
+#include "qt_asset_pack.hpp"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -31,30 +32,7 @@ inline const QHash<QString, Entry> &entries()
 {
     static const QHash<QString, Entry> table = [] {
         QHash<QString, Entry> result;
-        QString path;
-        char assetPath[1024] = {};
-        if (asset_getfile("assets/cards.json", assetPath, sizeof(assetPath))) {
-            path = QString::fromUtf8(assetPath);
-        } else {
-            const QStringList candidates = {
-                QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/assets/cards.json",
-                QCoreApplication::applicationDirPath() + "/assets/cards.json",
-                QCoreApplication::applicationDirPath() + "/cards.json"
-            };
-            for (const auto &candidate : candidates) {
-                if (QFileInfo::exists(candidate)) {
-                    path = candidate;
-                    break;
-                }
-            }
-        }
-        if (path.isEmpty())
-            return result;
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly))
-            return result;
-        const auto doc = QJsonDocument::fromJson(file.readAll());
-        const auto cards = doc.object().value("cards").toObject();
+        const auto cards = assetCatalog(QStringLiteral("cards.json")).value("cards").toObject();
         result.reserve(cards.size());
         for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
             const auto obj = it.value().toObject();

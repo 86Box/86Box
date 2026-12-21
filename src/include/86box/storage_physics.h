@@ -15,6 +15,7 @@ void storage_physics_sample_cpu(uint32_t address);
 void storage_physics_mount_speaker(void *source);
 void storage_physics_select(unsigned id, int hard_disk, const char *name);
 void storage_physics_scsi_select(unsigned id, const char *preset);
+void storage_physics_hdd_motor(unsigned id, int start);
 void storage_physics_scsi_motor(unsigned id, int start);
 unsigned storage_physics_scsi_sense(unsigned id);
 /* Called while the VM is stopped for a hardware configuration change. */

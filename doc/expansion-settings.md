@@ -19,7 +19,7 @@ Choose **Expansion boards** in a compatible slot. A DEC 21150 occupies one PCI p
 
 ## Board layouts
 
-Expansion loads the installed **86Box-expansion.rcc** pack while Settings is open. Keep it beside the executable or in the app bundle’s Resources folder on macOS. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
+The Qt frontend registers **86Box-expansion.rcc** at startup and reads entries on demand. See [Drive power and asset overrides](ide-power.md). Keep it beside the executable or in the app bundle’s Resources folder on macOS. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
 
 Machines without a physical layout use a schematic showing supported buses. Its connector count does not establish how many slots a real board has. Package artwork and clearances are illustrative. The emulator does not run an image detector.
 

@@ -969,14 +969,14 @@ then
 	exit 5
 fi
 
-# Download assets if we're making a release build.
+# Non-Qt release builds still need loose assets.
 git_repo=$(git remote get-url origin 2> /dev/null)
 if [ "$CI" = "true" ]
 then
 	# Backup strategy when running under Jenkins.
 	[ -z "$git_repo" ] && git_repo=$GIT_URL
 fi
-if grep -qiE "^BUILD_TYPE:[^=]+=release" build/CMakeCache.txt 2> /dev/null
+if [ ! -f build/src/86Box-expansion.rcc ] && grep -qiE "^BUILD_TYPE:[^=]+=release" build/CMakeCache.txt 2> /dev/null
 then
 	if [ -n "$git_repo" ]
 	then
@@ -1079,6 +1079,9 @@ then
 		done
 	fi
 
+	if [ -f build/src/86Box-expansion.rcc ]; then
+		cp -p build/src/86Box-expansion.rcc archive_tmp/ || exit 7
+	fi
 	# Archive executable, while also stripping it if requested.
 	if [ $strip -ne 0 ]
 	then
@@ -1245,6 +1248,9 @@ else
 
 	# Archive executable, while also stripping it if requested.
 	mkdir -p archive_tmp/usr/local/bin
+	if [ -f build/src/86Box-expansion.rcc ]; then
+		cp -p build/src/86Box-expansion.rcc archive_tmp/usr/local/bin/ || exit 7
+	fi
 	if [ $strip -ne 0 ]
 	then
 		"$strip_binary" -o "archive_tmp/usr/local/bin/$project" "build/src/$project"

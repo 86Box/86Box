@@ -106,6 +106,60 @@ test_fixed_disk(void *board)
     CHECK(ide_readb(7, board) == 0x50);
 }
 
+extern int ide_test_motor, ide_test_flush_error;
+extern double ide_test_timer_us(void);
+
+static void
+test_power(void *board)
+{
+    ide_writeb(7, 0xe5, board);
+    CHECK(ide_readb(2, board) == 0xff && ide_test_motor);
+    ide_test_flush_error = 1;
+    ide_writeb(7, 0xe0, board);
+    CHECK((ide_readb(7, board) & 1) && ide_test_motor);
+    ide_test_flush_error = 0;
+
+    static const struct { int code, seconds; } timers[] = {
+        { 1, 5 }, { 240, 1200 }, { 241, 1800 }, { 251, 19800 },
+        { 252, 1260 }, { 253, 28800 }, { 255, 1275 }, { 0, 0 }
+    };
+    for (unsigned i = 0; i < sizeof(timers) / sizeof(timers[0]); ++i) {
+        ide_writeb(2, timers[i].code, board);
+        ide_writeb(7, 0xe3, board);
+        CHECK(ide_readb(7, board) == 0x50 && ide_test_motor);
+        CHECK(ide_test_timer_us() == timers[i].seconds * 1000000.0);
+    }
+    ide_writeb(2, 254, board);
+    ide_writeb(7, 0xe2, board);
+    CHECK((ide_readb(7, board) & 1) && ide_test_motor);
+    ide_writeb(2, 1, board);
+    ide_writeb(7, 0x97, board);
+    ide_writeb(7, 0xe5, board);
+    CHECK(ide_readb(2, board) == 0x80);
+    ide_test_run_timer();
+    CHECK(!ide_test_motor);
+    ide_writeb(2, 0x55, board);
+    ide_writeb(7, 0x98, board);
+    CHECK(ide_readb(7, board) == 0x50 && !ide_readb(2, board) && !ide_test_motor);
+
+    ide_writeb(2, 0, board);
+    ide_writeb(7, 0xe2, board);
+    CHECK(!ide_test_motor);
+    test_fixed_disk(board); /* PIO write wakes it */
+    CHECK(ide_test_motor && !ide_test_timer_us());
+    ide_writeb(7, 0x94, board);
+    CHECK(!ide_test_motor);
+    ide_writeb(7, 0xe1, board);
+    CHECK(ide_test_motor);
+    ide_writeb(7, 0xe6, board);
+    ide_writeb(7, 0x20, board);
+    CHECK(!ide_test_motor && !ide_test_timer_us());
+    ide_write_devctl(0, 4, board);
+    ide_write_devctl(0, 0, board);
+    ide_test_run_timer();
+    CHECK(ide_test_motor && ide_readb(7, board) == 0x50);
+}
+
 int
 main(void)
 {
@@ -136,7 +190,8 @@ main(void)
     void *fixed = open_fixed_disk();
     void *dev = pccard_cf_device.init(&pccard_cf_device);
     if (!dev || !card) {
-        ide_xtide_close();
+        test_power(fixed);
+    ide_xtide_close();
         remove(image);
         return 1;
     }

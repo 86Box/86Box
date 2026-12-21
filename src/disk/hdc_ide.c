@@ -48,6 +48,8 @@
 #    include <86box/storage_physics.h>
 #endif
 #include <86box/hdd.h>
+#include <86box/hdd_audio.h>
+#include <86box/ide_power.h>
 #include <86box/lpt.h>
 #include <86box/sound.h>
 #include <86box/rdisk.h>
@@ -108,7 +110,7 @@
 #define WIN_WRITE_DMA_ALT              0xcb
 #define WIN_STANDBYNOW1                0xe0
 #define WIN_IDLENOW1                   0xe1
-#define WIN_CFA_SETSTANDBY             0xe2
+#define WIN_STANDBY                    0xe2
 #define WIN_SETIDLE1                   0xe3
 #define WIN_CHECKPOWERMODE1            0xe5
 #define WIN_SLEEP1                     0xe6
@@ -897,6 +899,185 @@ ide_is_fixed_hdd(const ide_t *ide)
     return (ide->type == IDE_HDD) && !ide->cf && !ide->removable;
 }
 
+/* Fixed disks have a separate, normally disarmed guest-time timer. CHECK
+   POWER MODE and register polling must never extend the inactivity period. */
+enum ide_power_mode { IDE_ACTIVE, IDE_IDLE, IDE_STANDBY, IDE_SLEEP };
+
+typedef struct {
+    ide_power_profile_t profile;
+    pc_timer_t          timer;
+    enum ide_power_mode mode;
+    uint32_t            standby_s;
+    uint8_t             apm;
+    uint8_t             starting;
+    uint8_t             waking;
+} ide_power_t;
+
+static ide_power_t ide_power[IDE_NUM];
+void (*ide_power_load_profile)(const char *, ide_power_profile_t *);
+
+static void
+ide_power_arm(ide_power_t *p)
+{
+    uint32_t seconds = p->standby_s;
+    uint32_t apm = p->apm < 128 ? p->profile.apm[p->apm] : 0;
+    if (apm && (!seconds || apm < seconds))
+        seconds = apm;
+    /* timer_on_auto splits long periods. Stop first to restart from now
+       rather than advancing from the previous split's deadline. */
+    timer_stop(&p->timer);
+    if (seconds && p->mode < IDE_STANDBY && !p->waking)
+        timer_on_auto(&p->timer, seconds * 1000000.0);
+}
+
+static void
+ide_power_mode(ide_t *ide, enum ide_power_mode mode)
+{
+    ide_power_t *p = &ide_power[ide->channel];
+    const int start = mode < IDE_STANDBY;
+    if (start != (p->mode < IDE_STANDBY)) {
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+        storage_physics_hdd_motor(ide->hdd_num, start);
+        p->starting = start && hdd[ide->hdd_num].speed_preset;
+#else
+        if (start)
+            hdd_audio_spinup_drive(ide->hdd_num);
+        else
+            hdd_audio_spindown_drive(ide->hdd_num);
+#endif
+    }
+    p->mode = mode;
+    ide_power_arm(p);
+}
+
+static void
+ide_standby_expired(void *priv)
+{
+    ide_t *ide = priv;
+    ide_power_t *p = &ide_power[ide->channel];
+    if (p->mode >= IDE_STANDBY)
+        return;
+    if ((ide->tf->atastat & (BSY_STAT | DRQ_STAT)) || hdd_image_flush(ide->hdd_num) < 0) {
+        ide_power_arm(p);
+        return;
+    }
+    ide_power_mode(ide, IDE_STANDBY);
+}
+
+static void
+ide_power_init(ide_t *ide)
+{
+    ide_power_t *p = &ide_power[ide->channel];
+    memset(p, 0, sizeof(*p));
+    timer_add(&p->timer, ide_standby_expired, ide, 0);
+
+    /* ATA/ATAPI-6 table 30, also used without a frontend or resource pack. */
+    ide_power_profile_t *profile = &p->profile;
+    profile->idle_report = 0x80;
+    for (unsigned i = 1; i <= 240; i++)
+        profile->standby[i] = i * 5;
+    for (unsigned i = 241; i <= 251; i++)
+        profile->standby[i] = (i - 240) * 1800;
+    profile->standby[252] = 1260;
+    profile->standby[253] = 28800;
+    profile->standby[254] = UINT32_MAX;
+    profile->standby[255] = 1275;
+    for (unsigned i = 1; i < 128; i++)
+        profile->apm[i] = i < 32 ? 30 : i < 64 ? 60 : i < 96 ? 300 : 600;
+
+    if (ide_power_load_profile) {
+        const char *id = hdd_preset_get_internal_name(hdd[ide->hdd_num].speed_preset);
+        ide_power_load_profile(id, profile);
+    }
+    profile->standard_timer = 1;
+    for (unsigned i = 1; i <= 251; i++) {
+        if (profile->standby[i] != (i <= 240 ? i * 5 : (i - 240) * 1800))
+            profile->standard_timer = 0;
+    }
+    if (profile->standby[252] != 1260 || profile->standby[253] < 28800 ||
+        profile->standby[253] > 43200 || profile->standby[255] != 1275)
+        profile->standard_timer = 0;
+    p->apm = ide_is_ata4(ide_drive_board(ide)) ? profile->initial_apm : 0;
+    p->standby_s = profile->standby[profile->initial_timer];
+    ide_power_arm(p);
+}
+
+static void
+ide_power_reset(ide_t *ide)
+{
+    if (!ide_is_fixed_hdd(ide))
+        return;
+    ide_power_t *p = &ide_power[ide->channel];
+    p->waking = 0;
+    const int stopped = p->mode >= IDE_STANDBY && p->profile.sleep_to_standby;
+    ide_power_mode(ide, stopped ? IDE_STANDBY : IDE_ACTIVE);
+}
+
+static int
+ide_power_command(ide_t *ide, uint8_t command)
+{
+    ide_power_t *p = &ide_power[ide->channel];
+    /* Earlier ATA drives also use the 94h..99h command set. */
+    if (command >= 0x94 && command <= 0x99) {
+        static const uint8_t legacy[] = { WIN_STANDBYNOW1, WIN_IDLENOW1, WIN_STANDBY,
+                                          WIN_SETIDLE1, WIN_CHECKPOWERMODE1, WIN_SLEEP1 };
+        command = legacy[command - 0x94];
+    }
+
+    uint32_t seconds = p->standby_s;
+    if (command == WIN_STANDBY || command == WIN_SETIDLE1) {
+        seconds = p->profile.standby[ide->tf->secount];
+        if (seconds == UINT32_MAX)
+            goto abort_command;
+    }
+    switch (command) {
+        case WIN_CHECKPOWERMODE1:
+            ide->tf->secount = p->mode == IDE_STANDBY ? 0 : p->mode == IDE_IDLE ? p->profile.idle_report : 0xff;
+            break;
+        case WIN_STANDBYNOW1:
+        case WIN_STANDBY:
+        case WIN_SLEEP1:
+            if (p->mode < IDE_STANDBY && hdd_image_flush(ide->hdd_num) < 0)
+                goto abort_command;
+            p->standby_s = seconds;
+            ide_power_mode(ide, command == WIN_SLEEP1 ? IDE_SLEEP : IDE_STANDBY);
+            break;
+        case WIN_IDLENOW1:
+        case WIN_SETIDLE1:
+            p->standby_s = seconds;
+            ide_power_mode(ide, IDE_IDLE);
+            break;
+        default:
+            return 0;
+    }
+    ide->tf->atastat = DRDY_STAT | DSC_STAT;
+    ide_irq_raise(ide);
+    return 1;
+
+abort_command:
+    ide->tf->atastat = DRDY_STAT | DSC_STAT | ERR_STAT;
+    ide->tf->error = ABRT_ERR;
+    ide_irq_raise(ide);
+    return 1;
+}
+
+static int
+ide_media_command(uint8_t command)
+{
+    switch (command) {
+        case WIN_RECAL ... 0x1f:
+        case WIN_SEEK ... 0x7f:
+        case WIN_READ: case WIN_READ_NORETRY: case WIN_READ_MULTIPLE:
+        case WIN_READ_DMA: case WIN_READ_DMA_ALT:
+        case WIN_WRITE: case WIN_WRITE_NORETRY: case WIN_WRITE_MULTIPLE:
+        case WIN_WRITE_DMA: case WIN_WRITE_DMA_ALT:
+        case WIN_VERIFY: case WIN_VERIFY_ONCE: case WIN_FORMAT:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static uint64_t
 ide_hdd_sectors(const ide_t *ide)
 {
@@ -1453,6 +1634,18 @@ ide_hd_identify(const ide_t *ide)
     }
 
     if (ide_is_fixed_hdd(ide)) {
+        const ide_power_t *p = &ide_power[ide->channel];
+        if (p->profile.standard_timer)
+            ide->buffer[49] |= 1 << 13;
+        ide->buffer[82] |= 1 << 3; /* Power Management */
+        ide->buffer[85] |= 1 << 3;
+        if (ata4) {
+            ide->buffer[83] |= 1 << 3; /* Advanced Power Management */
+            if (p->apm) {
+                ide->buffer[86] |= 1 << 3;
+                ide->buffer[91] = p->apm;
+            }
+        }
         /* S.M.A.R.T. feature set supported, and enabled if so, with error
            logging and self-tests. */
         ide->buffer[82] |= 0x0001;
@@ -1784,6 +1977,7 @@ loadhd(ide_t *ide, int d, UNUSED(const char *fn))
     ide->hdd_num            = d;
 
     ide_smart_reset(ide);
+    ide_power_init(ide);
 }
 
 void
@@ -1822,6 +2016,15 @@ ide_set_features(ide_t *ide)
         return 1;
 
     switch (features) {
+        case 0x05: /* Enable Advanced Power Management */
+        case 0x85: /* Disable Advanced Power Management */
+            if (!ide_is_fixed_hdd(ide) || !ide_is_ata4(ide_drive_board(ide)) ||
+                (features == 0x05 && (!features_data || features_data == 0xff)))
+                return 0;
+            ide_power[ide->channel].apm = features == 0x05 ? features_data : 0;
+            ide_power_arm(&ide_power[ide->channel]);
+            return 1;
+
         case FEATURE_SET_TRANSFER_MODE: /* Set transfer mode. */
             ide_log("Transfer mode %02X\n", features_data >> 3);
 
@@ -2584,6 +2787,7 @@ static void
 dev_reset(ide_t *ide)
 {
     ide_async_read_discard(ide);
+    ide_power_reset(ide);
     ide_set_signature(ide);
 
     if (ide->cf) {
@@ -2826,23 +3030,20 @@ ide_hob_latch(ide_t *ide, const uint16_t reg)
     }
 }
 
-void
-ide_writeb(uint16_t addr, uint8_t val, void *priv)
+static void
+ide_write_register(ide_board_t *dev, int ch, uint16_t addr, uint8_t val)
 {
-    ide_board_t *dev = (ide_board_t *) priv;
     ide_t *ide;
     ide_t *ide_other;
-    int    ch;
     int    bad = 0;
     int    reset = 0;
     int    prev;
 
-    ch        = dev->cur_dev;
     ide       = dev->ide[ch & 1];
     ide_other = dev->ide[(ch ^ 1) & 1];
     prev      = ide->command;
 
-    ide_log("[%04X:%08X] ide_writeb(%04X, %02X, %08X)\n", CS, cpu_state.pc, addr, val, priv);
+    ide_log("[%04X:%08X] ide_writeb(%04X, %02X, %08X)\n", CS, cpu_state.pc, addr, val, dev);
 
     addr &= 0x7;
 
@@ -2963,6 +3164,8 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x7: /* Command register */
+            if (ide_is_fixed_hdd(ide) && ide_power[ch].mode == IDE_SLEEP && val != WIN_SRST)
+                break;
             /* Workaround for Cobalt Qube 3 BIOS issuing IDENTIFY but only reading 2 words,
                resulting in the next command (IDENTIFY by Linux kernel) reading bogus data
                from the partial transfer. Needs to be validated against relevant ATA specs. */
@@ -2985,9 +3188,19 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
 
             ide->tf->error = 0;
 
+            if (ide_is_fixed_hdd(ide)) {
+                if (ide_power_command(ide, val))
+                    break;
+                if (val == WIN_SRST)
+                    ide_power_reset(ide);
+            }
+
             if (ide->removable && ide_ata_removable_command(ide, val))
                 break;
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+            const uint8_t opcode = val;
+#endif
             ide->lba48     = 0;
             ide->lba48_oor = 0;
             if (ide_lba48_base_command(val) != -1) {
@@ -2999,6 +3212,27 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                     ide->command = val;
                 } else
                     val = WIN_INVALID;
+            }
+
+            if (ide_is_fixed_hdd(ide) && ide_media_command(val)) {
+                ide_power_t *p = &ide_power[ch];
+                if (p->mode != IDE_ACTIVE)
+                    ide_power_mode(ide, IDE_ACTIVE);
+                else if (p->standby_s || p->apm)
+                    ide_power_arm(p);
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+                /* Never expose DRQ, start DMA or issue a host read while the
+                   disk is coming back up. Keep the original EXT opcode. */
+                if (p->starting && !(storage_physics_hdd_lines(ide->hdd_num) & STORAGE_DRDY)) {
+                    p->waking = 1;
+                    timer_stop(&p->timer);
+                    ide->command = opcode;
+                    ide->tf->atastat = BSY_STAT;
+                    ide_set_callback(ide, 10000.0);
+                    break;
+                }
+                p->starting = 0;
+#endif
             }
 
             switch (val) {
@@ -3233,7 +3467,7 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
                 case WIN_CFA_STANDBY:
                 case WIN_CFA_IDLE:
                 case WIN_CFA_CHECKPOWERMODE:
-                case WIN_CFA_SETSTANDBY:
+                case WIN_STANDBY:
                     if (!ide->cf) {
                         bad = 1;
                         break;
@@ -3287,6 +3521,13 @@ ide_writeb(uint16_t addr, uint8_t val, void *priv)
         default:
             break;
     }
+}
+
+void
+ide_writeb(uint16_t addr, uint8_t val, void *priv)
+{
+    ide_board_t *dev = priv;
+    ide_write_register(dev, dev->cur_dev, addr, val);
 }
 
 static uint16_t
@@ -3359,6 +3600,11 @@ ide_read_data_width(ide_t *ide, unsigned width)
                     }
                 } else {
                     ide_disk_activity(ide, 0, 0);
+                    if (ide_is_fixed_hdd(ide)) {
+                        ide_power_t *p = &ide_power[ide->channel];
+                        if (p->standby_s || p->apm)
+                            ide_power_arm(p);
+                    }
                     ide->command = WIN_INVALID;
                 }
             } else {
@@ -3415,8 +3661,9 @@ ide_status(ide_t *ide, UNUSED(ide_t *ide_other), UNUSED(int ch))
         ret = 0x00;
     } else {
         ret = ide->tf->atastat;
-#ifdef PHYSICAL_STORAGE
-        if (ide_is_fixed_hdd(ide) && hdd[ide->hdd_num].speed_preset) {
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+        if (ide_is_fixed_hdd(ide) && ide_power[ide->channel].mode < IDE_STANDBY &&
+            hdd[ide->hdd_num].speed_preset) {
             const uint8_t pins = storage_physics_hdd_lines(ide->hdd_num);
             /* ATA reports command status, not the raw ST-506 pins. A cache
              * hit can finish while read-ahead is moving the actuator.
@@ -3685,6 +3932,21 @@ ide_callback(void *priv)
 
     ide_log("ide_callback(%i): %02X\n", ide->channel, ide->command);
 
+#if defined(PHYSICAL_STORAGE) && !defined(TEST)
+    if (ide_is_fixed_hdd(ide) && ide_power[ide->channel].waking) {
+        if (!(storage_physics_hdd_lines(ide->hdd_num) & STORAGE_DRDY)) {
+            ide_set_callback(ide, 10000.0);
+            return;
+        }
+        ide_power[ide->channel].waking = 0;
+        ide_power[ide->channel].starting = 0;
+        ide->tf->atastat = DRDY_STAT | DSC_STAT;
+        ide_write_register(ide_drive_board(ide), ide->channel, 7, ide->command);
+        return;
+    }
+#endif
+
+    const uint8_t issued = ide->command;
     switch (ide->command) {
         case WIN_SEEK ... 0x7f:
             chk_chs = !ide->tf->lba;
@@ -4212,6 +4474,11 @@ ide_callback(void *priv)
 
         ide_irq_raise(ide);
     }
+    if (ide_is_fixed_hdd(ide) && !(ide->tf->atastat & (BSY_STAT | DRQ_STAT)) && ide_media_command(issued)) {
+        ide_power_t *p = &ide_power[ide->channel];
+        if (p->standby_s || p->apm)
+            ide_power_arm(p);
+    }
 }
 
 uint8_t
@@ -4441,6 +4708,8 @@ ide_board_close(int board)
         dev = ide_drives[c];
 
         if (dev != NULL) {
+            timer_stop(&dev->timer);
+            timer_stop(&ide_power[c].timer);
             ide_async_read_close(dev);
 
             if ((dev->type == IDE_HDD) && (dev->hdd_num != -1))
@@ -5327,6 +5596,7 @@ ide_drive_reset(int d)
     ide_drives[d]->board        = d >> 1;
     ide_drives[d]->selected     = !(d & 1);
     timer_stop(&ide_drives[d]->timer);
+    ide_power_reset(ide_drives[d]);
 
     if (ide_boards[d >> 1]) {
         ide_boards[d >> 1]->cur_dev = d & ~1;

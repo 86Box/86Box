@@ -793,17 +793,22 @@ static void apply_hdd(unsigned id, int stepper, unsigned rpm, double position, u
     slot->idle = gate ? RATE/10 : 0;
     if (trace) always_log("Storage HDD %u gate %u position %.6f\n",id,gate,slot->position);
 }
-void storage_physics_scsi_motor(unsigned id,int start)
+void storage_physics_hdd_motor(unsigned id,int start)
 {
-    if (!timeline || id>=HDD_COUNT || !scsi_models[id]) return;
+    if (!timeline || id>=HDD_COUNT) return;
     synchronize();
     drive_slot *slot=&slots[FDD_COUNT+id];
     if (!slot->drive || slot->running==!!start) return;
     advance(slot,(unsigned)render_frame);
-    scsi_stopped[id]=!start;
+    if (scsi_models[id]) scsi_stopped[id]=!start;
     slot->running=!!start;
     slot->idle=0;
     ps_access(slot->drive,slot->position,PS_IDLE,slot->running);
+}
+
+void storage_physics_scsi_motor(unsigned id,int start)
+{
+    if (id<HDD_COUNT && scsi_models[id]) storage_physics_hdd_motor(id,start);
 }
 
 unsigned storage_physics_scsi_sense(unsigned id)

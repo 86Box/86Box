@@ -48,6 +48,14 @@ lpt_port_t lpt_ports[PARALLEL_MAX];
 
 static pc_timer_t *pending_timer;
 static uint8_t fixed_sector[512];
+static double pending_us;
+int ide_test_motor = 1;
+int ide_test_flush_error;
+
+const char *hdd_preset_get_internal_name(UNUSED(int preset)) { return "1997_5400rpm"; }
+void hdd_audio_spinup_drive(int id) { if (id) abort(); ide_test_motor = 1; }
+void hdd_audio_spindown_drive(int id) { if (id) abort(); ide_test_motor = 0; }
+double ide_test_timer_us(void) { return pending_timer ? pending_us : 0; }
 
 void
 ide_test_run_timer(void)
@@ -66,10 +74,10 @@ timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, UNUSED(int st
     timer->priv = priv;
 }
 
-void timer_on_auto(pc_timer_t *timer, UNUSED(double period)) { pending_timer = timer; }
+void timer_on_auto(pc_timer_t *timer, double period) { pending_timer = timer; pending_us = period; }
 void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer = NULL; }
 
-int hdd_image_flush(int id) { return id == 0; }
+int hdd_image_flush(int id) { return id || ide_test_flush_error ? -1 : 0; }
 int hdd_image_load(int id) { return id == 0; }
 void hdd_image_close(int id) { if (id != 0) abort(); }
 uint32_t hdd_image_get_last_sector(int id) { if (id != 0) abort(); return 15; }
@@ -82,6 +90,10 @@ hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
     memcpy(buffer, fixed_sector, sizeof(fixed_sector));
     return 0;
 }
+
+/* This host stub has no async worker. */
+int hdd_image_read_backend(UNUSED(int id), UNUSED(uint32_t sector), UNUSED(uint32_t count), UNUSED(uint8_t *buffer)) { abort(); }
+int hdd_image_finish_read(UNUSED(int id), UNUSED(uint32_t sector), UNUSED(uint32_t count), UNUSED(uint8_t *buffer)) { abort(); }
 
 int
 hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer)

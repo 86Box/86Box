@@ -86,6 +86,7 @@ extern "C" {
 #include <memory>
 
 #include "qt_defs.hpp"
+#include "qt_asset_pack.hpp"
 #include "qt_mainwindow.hpp"
 #include "qt_preferences.hpp"
 #include "qt_settings.hpp"
@@ -523,6 +524,7 @@ main(int argc, char *argv[])
     QSurfaceFormat::setDefaultFormat(fmt);
 
     QApplication app(argc, argv);
+    initializeAssetPack();
     QLocale::setDefault(QLocale::C);
     setlocale(LC_NUMERIC, "C");
 

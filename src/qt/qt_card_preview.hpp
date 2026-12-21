@@ -25,6 +25,7 @@ namespace CardArt {
 
 inline bool mountArtwork(QObject *owner)
 {
+    if (QFile::exists(":/expansion/card_models.json")) return true;
     // Only the installed pack, never a resource supplied by a VM.
     QString path=QCoreApplication::applicationDirPath();
 #ifdef Q_OS_MACOS
