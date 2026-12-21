@@ -80,19 +80,20 @@ public:
     void selected(int row);
 
 private:
-    void show(int board, int row);
-    void updateAdd();
-    void addDevice();
-    int  categoryPage() const; // Index in categoryPages, or -1.
-    bool cardCategory() const;
-    void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
-    void addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
-    void addPorts(QVector<Expansion::TreeEntry> &entries);
-    void addUsb(QVector<Expansion::TreeEntry> &entries);
-    void addPcmcia(QVector<Expansion::TreeEntry> &entries);
-    void addDrives(QVector<Expansion::TreeEntry> &entries);
-    int  addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
-                  int index);
+    void    show(int board, int row);
+    void    updateAdd();
+    void    addDevice();
+    int     categoryPage() const; // Index in categoryPages, or -1.
+    QString categoryToDo() const;
+    bool    cardCategory() const;
+    void    addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void    addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
+    void    addPorts(QVector<Expansion::TreeEntry> &entries);
+    void    addUsb(QVector<Expansion::TreeEntry> &entries);
+    void    addPcmcia(QVector<Expansion::TreeEntry> &entries);
+    void    addDrives(QVector<Expansion::TreeEntry> &entries);
+    int     addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
+                     int index);
 
     /* An entry edited on another page: the target and row of
        Settings::showManagerProperty(), and the drive it is, if any. */

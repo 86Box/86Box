@@ -248,7 +248,7 @@ ExpansionTreeBinding::updateAdd()
     int        board = 0, row = -1;
     const bool any  = tree->current(board, row);
     const auto node = qMakePair(board, row);
-    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || toDo.contains(node) || addOpens.contains(node) || categoryPage() >= 0 || cardCategory()));
+    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || toDo.contains(node) || addOpens.contains(node) || categoryPage() >= 0 || !categoryToDo().isEmpty() || cardCategory()));
 }
 
 /* The page that adds to the selected category heading, if it has one. */
@@ -261,6 +261,16 @@ ExpansionTreeBinding::categoryPage() const
             return i;
     }
     return -1;
+}
+
+/* A category whose devices go on more than one kind of port: which one is
+   for the user to say, still to do. */
+QString
+ExpansionTreeBinding::categoryToDo() const
+{
+    if (tree->currentCategory() == tr("Input devices"))
+        return tr("Adding input devices here: to do");
+    return { };
 }
 
 /* Whether the selected heading is a category of cards, with a slot free. */
@@ -312,7 +322,7 @@ ExpansionTreeBinding::addDevice()
         page->editRow(slot.second);
         return;
     }
-    if (const auto todo = toDo.value(node); !todo.isEmpty()) {
+    if (const auto todo = toDo.value(node, categoryToDo()); !todo.isEmpty()) {
         QMenu menu;
         menu.addAction(todo)->setEnabled(false);
         menu.exec(add->mapToGlobal(QPoint(0, add->height())));
