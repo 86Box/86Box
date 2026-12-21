@@ -233,6 +233,7 @@ enum {
     STATE_RECEIVED_DATA,
     STATE_SEND_DATA,
     STATE_SENT_DATA,
+    STATE_FORMAT_DRIVE,
     STATE_COMPLETION_BYTE,
     STATE_DONE
 };
@@ -288,6 +289,9 @@ typedef struct hdc_t {
     int     cylinder;
     int     count;
     uint8_t compl ; /* current request completion code */
+
+    uint32_t format_lba;
+    uint32_t format_tracks;
 
     int buff_pos; /* pointers to the RAM buffer */
     int buff_cnt;
@@ -522,7 +526,6 @@ st506_callback(void *priv)
     hdc_t   *dev = (hdc_t *) priv;
     drive_t *drive;
     off64_t  addr;
-    uint32_t capac;
     int      val;
     double   delay;
 
@@ -638,35 +641,53 @@ st506_callback(void *priv)
 
         case CMD_FORMAT_DRIVE:
             switch (dev->state) {
-                case STATE_START_COMMAND:
-                    (void) get_chs(dev, drive);
+                case STATE_START_COMMAND: {
+                    int valid = get_chs(dev, drive);
                     st506_xt_log("ST506: FORMAT_DRIVE(%i) interleave=%i\n",
                                  dev->drive_sel, dev->command[4]);
-                    ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 1);
-                    timer_advance_u64(&dev->timer, ST506_TIME);
-                    dev->state = STATE_SEND_DATA;
-                    break;
-
-                case STATE_SEND_DATA: /* wrong, but works */
                     if (!get_sector(dev, drive, &addr)) {
-                        ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
                         st506_error(dev, dev->error);
                         st506_complete(dev);
                         return;
                     }
 
-                    /* FIXME: should be drive->capac, not ->spt */
-                    capac = (drive->tracks - 1) * drive->hpc * drive->spt;
-                    hdd_image_zero(drive->hdd_num, addr, capac);
+                    /* Keep the reserved cylinder and the ST-11 starting offset. */
+                    if (!valid || !drive->spt || !drive->hpc || !drive->tracks) {
+                        st506_error(dev, ERR_ILLEGAL_ADDR);
+                        st506_complete(dev);
+                        return;
+                    }
+                    dev->format_lba    = addr;
+                    dev->format_tracks = (drive->tracks - 1) * drive->hpc;
+                    if ((uint64_t) addr + dev->format_tracks * drive->spt >
+                        (uint64_t) hdd_image_get_last_sector(drive->hdd_num) + 1) {
+                        st506_error(dev, ERR_ILLEGAL_ADDR);
+                        st506_complete(dev);
+                        return;
+                    }
 
-                    /* Wait 20msec per cylinder. */
-                    delay = hdd_timing(drive->hdd_num, addr, 1, HDD_OP_SEEK, 0);
-                    timer_advance_u64(&dev->timer, ST506_TIME_MS * 20 + (uint64_t) (delay * TIMER_USEC));
-
-                    dev->state = STATE_SENT_DATA;
+                    ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 1);
+                    dev->state = STATE_FORMAT_DRIVE;
+                    timer_advance_u64(&dev->timer, ST506_TIME);
                     break;
+                }
 
-                case STATE_SENT_DATA:
+                case STATE_FORMAT_DRIVE:
+                    /* Formatting a whole magnetic image in one callback stops
+                       the CPU and every other timer. Yield after each track
+                       and spread the 20 ms cylinder time across its heads. */
+                    if (dev->format_tracks) {
+                        delay = 0;
+                        if (!(dev->format_tracks % drive->hpc))
+                            delay = hdd_timing(drive->hdd_num, dev->format_lba, 1, HDD_OP_SEEK, 0);
+                        if (hdd_image_zero(drive->hdd_num, dev->format_lba, drive->spt) == 0) {
+                            dev->format_lba += drive->spt;
+                            dev->format_tracks--;
+                            timer_advance_u64(&dev->timer, ST506_TIME_MS * 20 / drive->hpc + (uint64_t) (delay * TIMER_USEC));
+                            break;
+                        }
+                        st506_error(dev, ERR_WR_FAULT);
+                    }
                     ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
                     st506_complete(dev);
                     break;
@@ -1404,6 +1425,11 @@ st506_write(uint16_t port, uint8_t val, void *priv)
     hdc_t *dev = (hdc_t *) priv;
 
     st506_xt_log("ST506: write(%04x, %02x)\n", port, val);
+    if (dev->state == STATE_FORMAT_DRIVE && ((port & 3) == 1 || (port & 3) == 2)) {
+        timer_disable(&dev->timer);
+        ui_sb_update_icon_write(SB_HDD | HDD_BUS_MFM, 0);
+        dev->state = STATE_IDLE;
+    }
     switch (port & 3) {
         case 0: /* write data */
             switch (dev->state) {
