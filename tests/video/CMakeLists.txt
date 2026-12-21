@@ -1,5 +1,13 @@
 if(BUILD_TESTING)
     add_subdirectory(pc98)
+
+    add_executable(vid_upd7220_tests
+        vid_upd7220_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
+
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         add_executable(ega_secondary_tests vid_ega_secondary_test.c)
         target_include_directories(ega_secondary_tests PRIVATE

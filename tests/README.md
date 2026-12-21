@@ -142,6 +142,16 @@ drivers and checks exact CD file copies on both adapter layouts for either
 drive model. See [CD-200 protocol and validation notes](../doc/hardware/cd200-cdrom.md)
 for the archive evidence and the limits of guest-driver validation.
 
+# NEC uPD7220 display controller
+
+Build `vid_upd7220_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^Upd7220$' --output-on-failure`.
+It runs the EC 1834 COL adapter's sync settings and checks SYNC, CURS and WDAT
+side effects, the raster lines open to DMA, latched display areas, and wide
+display with a text cursor. It compares the WDAT fill and DMA rates with those
+measured on the real adapter. The PC-98 graphics tests cover the rest of the
+controller.
+
 # WD90C31 graphics
 
 Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
