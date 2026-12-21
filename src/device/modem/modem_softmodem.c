@@ -1242,19 +1242,37 @@ sm_standard_mode(int standard)
 }
 
 static void
-sm_start_v90_answer(modem_softmodem_t *sm)
+sm_start_v90_call(modem_softmodem_t *sm, bool originate)
 {
     const char *mode = sm_standard_mode(sm->standard);
+
+    /* A caller to a modem on an analog line has one as well, which leaves V.34 as
+       the fastest standard, as the PCM ones need a digital end. This matters, as
+       C-Media's PCTel driver never gets data through if it answers a V.90 call. */
+    if (originate) {
+        switch (sm->standard) {
+            case MODEM_SOUND_STD_K56FLEX:
+            case MODEM_SOUND_STD_X2:
+            case MODEM_SOUND_STD_V90:
+            case MODEM_SOUND_STD_V92:
+                mode = sm_standard_mode(MODEM_SOUND_STD_V34);
+                break;
+
+            default:
+                break;
+        }
+    }
 
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_SILENCE);
     sm->state = SM_STATE_V90_TRAINING;
     sm->law   = modem_sound_region_law(sm->region);
-    pclog("Softmodem: Answering call with v90modem (%s, mode=%s, V.8bis %s)\n",
+    pclog("Softmodem: %s with v90modem (%s, mode=%s, V.8bis %s)\n",
+          originate ? "Calling" : "Answering call",
           sm->law == V90M_LAW_ALAW ? "A-law" : "u-law",
           mode,
           sm->v8bis ? "on" : "off");
     v90m_set_v8bis(sm->v8bis);
-    v90m_start_call(sm->law, mode);
+    v90m_start_call(sm->law, mode, originate);
 }
 
 static void
@@ -1405,7 +1423,7 @@ sm_process_block_8k(modem_softmodem_t *sm, const int16_t *tx_8k, int16_t *rx_8k)
                 rx_8k[i] = modem_line_tone_sample(&sm->line_tone);
             sm->ring_elapsed_ms += 20;
             if (sm->ring_elapsed_ms >= sm->ring_answer_ms && (sm->is_local_ip || sm->tcp_connected))
-                sm_start_v90_answer(sm);
+                sm_start_v90_call(sm, false);
             break;
 
         case SM_STATE_BUSY:
@@ -1630,7 +1648,7 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
             sm->waitingclientsocket = (SOCKET) -1;
             sm->is_local_ip         = false;
             sm->tcp_connected       = true;
-            sm_start_v90_answer(sm);
+            sm_start_v90_call(sm, true); /* the guest is the one answering */
         } else {
             sm->state = SM_STATE_DIAL_TONE;
             modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_DIAL);

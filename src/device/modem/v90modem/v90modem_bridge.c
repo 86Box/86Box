@@ -248,7 +248,7 @@ v90m_set_v8bis(bool enabled)
 }
 
 void
-v90m_start_call(int law, const char *mode)
+v90m_start_call(int law, const char *mode, bool originate)
 {
     if (!g_engine_inited)
         return;
@@ -275,7 +275,9 @@ v90m_start_call(int law, const char *mode)
     else
         me_reset_modulation_offer();
 
-    /* Answering digital modem (ISP/server side). */
+    /* Digital modem (ISP/server side), answering unless a dial comes first. */
+    if (originate)
+        me_dial("guest");
     me_on_sip_connected();
     g_ring_cap    = me_put_space();
     g_call_active = true;
