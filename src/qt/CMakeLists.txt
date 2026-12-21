@@ -863,6 +863,21 @@ if(BUILD_TESTING)
     add_test(NAME ExpansionLayout COMMAND expansion_layout_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${board_pack}")
 
+    add_executable(expansion_tree_tests
+        ../../tests/qt/qt_expansion_tree_test.cpp
+        qt_expansion_tree.cpp
+    )
+    target_include_directories(expansion_tree_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(expansion_tree_tests PRIVATE Qt${QT_MAJOR}::Widgets)
+    if(QT_STATIC)
+        if(USE_QT6)
+            qt_import_plugins(expansion_tree_tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+        else()
+            qt5_import_plugins(expansion_tree_tests INCLUDE Qt5::QOffscreenIntegrationPlugin)
+        endif()
+    endif()
+    add_test(NAME ExpansionTree COMMAND expansion_tree_tests)
+
     add_executable(recording_tests
         ../../tests/video/qt_recording_test.cpp
         qt_recording.cpp qt_recording_options.cpp
