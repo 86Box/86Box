@@ -373,10 +373,12 @@ public:
         const double start=span.left()<=socket.left() ? span.left()-space : span.left();
         const double flange=!bracket ? 0. : rail>0 ? rail : std::min(h*.68,(span.right()-start)*.18);
         const double pcb=start+flange;
-        const double extra=bracket && span.right()>=socket.right() ? front : 0.;
+        // The finger span fixes the minimum length, not the PCB outline.
+        // An XT card can extend over the AT and VL extensions of a longer slot.
         const bool known=model && model->valid();
+        const double limit=known && bracket ? socket.right()+front : span.right();
         const double length=std::clamp(known ? model->body().width()*mm : span.width(),
-                                       span.right()-pcb,span.right()+extra-pcb);
+                                       span.right()-pcb,limit-pcb);
         const QRectF bounds(start,span.top(),length+flange,h);
         ink.setClipRect(bounds,Qt::IntersectClip);
         // A VLB adapter with XT fingers leaves the AT extension visible.

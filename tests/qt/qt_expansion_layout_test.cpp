@@ -518,6 +518,26 @@ checkCardModels()
             full.pixel(end,reverse ? 5 : 26)!=empty.pixel(end,reverse ? 5 : 26))
             return false;
     }
+    // A full-length 8-bit board uses the same bracket and length on an
+    // XT, AT, EISA or VLB connector. A narrow case clips only the overhang.
+    const auto cga=library.resolve("cga");
+    if (!cga.valid() || cga.body().width()!=336) return false;
+    for (Physical slot : {Physical{Bus::Isa,8}, {Bus::Isa,16}, {Bus::Eisa,32}, {Bus::Vlb,32}}) {
+        const double w=slot.bus==Bus::Vlb ? 440 : slot.width==8 ? 170 : 280;
+        for (bool reverse : {false,true}) {
+            for (double available : {520.,740.}) {
+                QImage image(840,48,QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                QPainter painter(&image);
+                const double x=reverse ? 800-w : 40;
+                const auto bounds=art.drawCard(painter,{x,10,w,24},slot,{Bus::Isa,8},
+                                               Qt::green,reverse,&cga,34,available-w,6,2);
+                if (qAbs(bounds.width()-std::min(678.,available+34))>.001 ||
+                    qAbs((reverse ? 840-bounds.right() : bounds.left())-6)>.001)
+                    return false;
+            }
+        }
+    }
     const auto agp=library.resolve("voodoo3_2k_agp");
     if (agp.fingers.size()!=62 || agp.necks.size()!=62) return false;
     for (int i=0;i<62;++i) {
