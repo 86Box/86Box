@@ -660,6 +660,18 @@ then
 	# Enable MoltenVK.
 	cmake_flags_extra="$cmake_flags_extra -D MOLTENVK=ON -D \"MOLTENVK_INCLUDE_DIR=$macports\""
 
+	# Bundle the last MoltenVK release to support macOS 10.15 (x86_64) and 11 (arm64), as
+	# 1.4.1 requires macOS 11 and 1.4.2 requires macOS 12. MacPorts only has the latest
+	# version, which is also an official binary and thus ignores our deployment target.
+	prefix="$cache_dir/moltenvk-1.4.0/MoltenVK"
+	if [ ! -d "$prefix" ]
+	then
+		rm -rf "$cache_dir/moltenvk-"* # remove old versions
+		mkdir -p "$(dirname "$prefix")"
+		download_source https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.0/MoltenVK-macos.tar "$prefix" || exit 99
+	fi
+	cmake_flags_extra="$cmake_flags_extra -D \"MOLTENVK_LIB=$prefix/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib\""
+
 	# Enable libserialport.
 	cmake_flags_extra="$cmake_flags_extra -D \"LIBSERIALPORT_ROOT=$macports\""
 
