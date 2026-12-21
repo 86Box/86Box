@@ -2618,6 +2618,32 @@ gd54xx_in(uint16_t addr, void *priv)
                             ret = gd543x_mmio_read(0xb8007, gd54xx);
                             break;
 
+                        case 0x16: /* active display line readback, byte 0 */
+                            if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446)
+                                ret = svga->vc & 0xff;
+                            break;
+                        case 0x18: /* extended DRAM controls / memory option */
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = svga->gdcreg[0x18] & 0xe8;
+                            else if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5436)
+                                ret = svga->gdcreg[0x18] & 0x7f;
+                            else if (svga->crtc[0x27] == CIRRUS_ID_CLGD5430) /* and the 5440 */
+                                ret = svga->gdcreg[0x18] & 0x03;
+                            break;
+                        case 0x19: /* GPIO port configuration */
+                        case 0x1a: /* scratch pads 4 and 5 */
+                        case 0x1b:
+                            if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446)
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+                        case 0x1c: /* chroma key */
+                        case 0x1d:
+                        case 0x1e:
+                        case 0x1f:
+                            if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5440) || (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446))
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+
                         case 0x20:
                             ret = gd543x_mmio_read(0xb8008, gd54xx);
                             break;
@@ -2696,6 +2722,17 @@ gd54xx_in(uint16_t addr, void *priv)
 
                         case 0x39:
                             ret = gd543x_mmio_read(0xb8021, gd54xx);
+                            break;
+
+                        case 0x2b: /* 5480: BLT command list offset, stream engine fill value bytes 2 and 3 */
+                        case 0x3a:
+                        case 0x3b:
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+                        case 0x40 ... 0x4f: /* 5480: BLT X-Y positions and clip rectangle */
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = gd543x_mmio_read(0xb8028 + (svga->gdcaddr & 0x0f), gd54xx);
                             break;
 
                         case 0x17:
