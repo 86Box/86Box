@@ -37,6 +37,7 @@ const char *machine_chipset_description(int m);
 
 #include "qt_drivetreeview.hpp"
 #include "qt_harddrive_common.hpp"
+#include "qt_memory_banks.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsmachine.hpp"
@@ -359,6 +360,64 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
     }
 }
 
+/* The memory sockets of the motherboard, filled the way the board view
+   fills them. Each is a row of the page, after the slots. */
+void
+ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, SettingsMachine *machine, int parent)
+{
+    const int id = Settings::settings ? Settings::settings->currentMachine() : -1;
+    if (id < 0)
+        return;
+    unsigned package = 0;
+    if (auto *family = machine->findChild<QComboBox *>("comboBoxCPU"); family && family->currentData().isValid())
+        package = cpu_families[family->currentData().toInt()].package;
+    const auto &layout = page->layout;
+    const auto  banks  = Expansion::Memory::populate(layout, page->machine, package, machine->currentRamKiB(),
+                                                     machine_get_max_ram(id));
+
+    QString bank;
+    for (int i = 0; i < layout.components.size(); i++) {
+        const auto &part = layout.components[i];
+        if (part.type != Expansion::Part::Memory)
+            continue;
+        /* The chips of a DIP bank, labelled "bank · chip", are one row. */
+        QString label = part.label;
+        if (part.kind == "ram_dip_socket" && label.contains(QStringLiteral(" · "))) {
+            label = label.section(QStringLiteral(" · "), 0, 0);
+            if (label == bank)
+                continue;
+            bank = label;
+        }
+        QString type = part.kind.mid(4).toUpper().replace('_', ' ');
+        if (part.kind == "ram_dimm" || part.kind == "ram_dimm168")
+            type = tr("168-pin DIMM");
+        else if (part.kind == "ram_simm72")
+            type = tr("72-pin SIMM");
+        else if (part.kind == "ram_simm30")
+            type = tr("30-pin SIMM");
+        else if (part.kind == "ram_dip_socket")
+            type = tr("DIP");
+
+        const int size = banks.capacityKiB.value(i);
+        TreeEntry entry;
+        entry.row    = FirstSlot + int(layout.connectors.size()) + i;
+        entry.parent = parent;
+        entry.icon   = icon("memory_module");
+        entry.name   = label.isEmpty() ? type : label;
+        if (size) {
+            const QString capacity = size % 1024 ? tr("%1 KB").arg(size) : tr("%1 MB").arg(size / 1024);
+            entry.value            = label == type ? capacity : tr("%1 · %2").arg(capacity, type);
+            entry.typeName         = tr("%1 · %2").arg(type, capacity);
+            entry.category         = tr("Memory");
+            entry.categoryIcon     = entry.icon;
+        } else {
+            entry.value = label == type ? tr("Empty") : tr("Empty · %1").arg(type);
+            entry.empty = true;
+        }
+        entries.append(entry);
+    }
+}
+
 int
 ExpansionTreeBinding::addOther(QVector<TreeEntry> &entries, TreeEntry entry, const char *target, int index)
 {
@@ -598,6 +657,7 @@ ExpansionTreeBinding::refresh()
     if (auto *ram = machine->findChild<QSpinBox *>("spinBoxRAM"))
         memory.value = ram->text();
     entries.append(memory);
+    addMemory(entries, machine, int(entries.size() - 1));
 
     others.clear();
     cardNodes.clear();

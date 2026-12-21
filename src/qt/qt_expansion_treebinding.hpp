@@ -15,15 +15,17 @@
  *            of each assignment;
  *          - assignedName(), currentRow(), selectRow(), editRow() and
  *            showSlotContextMenu();
+ *          - the members machine and the layout's components, and
+ *            Expansion::Memory::populate() for the memory sockets;
  *          - the row numbers: 0 processor, 1 memory, 2 and up the slots of
- *            the shown board;
+ *            the shown board, then its components;
  *          - the object names expansionCanvas, a scroll area inside a
  *            group box with a vertical layout, and expansionBoards;
  *          - three calls from SettingsExpansion: the constructor creates
  *            the binding, refresh() calls refresh(), selectRow() calls
  *            selected();
  *          - from the Machine page: comboBoxMachine, comboBoxCPU,
- *            comboBoxSpeed, and spinBoxRAM;
+ *            comboBoxSpeed, spinBoxRAM and currentRamKiB();
  *          - Settings::currentMachine() and machine_chipset_description()
  *            of machine_table.c.
  *
@@ -54,6 +56,7 @@
 #include "qt_expansion_tree.hpp"
 
 class SettingsExpansion;
+class SettingsMachine;
 struct _device_;
 class QGroupBox;
 class QTabBar;
@@ -72,6 +75,7 @@ public:
 private:
     void show(int board, int row);
     void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
     void addPorts(QVector<Expansion::TreeEntry> &entries);
     void addDrives(QVector<Expansion::TreeEntry> &entries);
     int  addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
