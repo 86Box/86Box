@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 09:37+0000\n"
+"PO-Revision-Date: 2026-12-21 09:55+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -2668,13 +2668,13 @@ msgid "Download file"
 msgstr "下載檔案"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "主監視器"
 
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "非主監視器"
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
@@ -2704,10 +2704,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "主機 CD/DVD 光碟機 (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "此光碟機被其他應用程式使用中。請關閉後再次選取。"
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "無法開啟此光碟機。參閱記錄以取得更多資訊。"
 
 msgid "Unknown Bus"
 msgstr "不明匯流排"
@@ -2917,7 +2917,7 @@ msgid "MIDI Input Device"
 msgstr "MIDI 輸入裝置"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "模擬 MIDI 連接線延遲"
 
 msgid "BIOS file"
 msgstr "BIOS 檔案"
@@ -3853,7 +3853,7 @@ msgid "Loopback Type"
 msgstr "回送型式"
 
 msgid "Parallel cable"
-msgstr "並列纜線"
+msgstr "並列埠連接線"
 
 msgid "Unidirectional (8-bit) / LapLink (4-bit)"
 msgstr "單向 (8位元) / LapLink (4位元)"
