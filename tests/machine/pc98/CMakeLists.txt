@@ -98,4 +98,7 @@ target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu "${
 enable_test_ipo(pc98_video_mapping_tests)
 target_compile_features(pc98_video_mapping_tests PRIVATE c_std_11)
 target_compile_definitions(pc98_video_mapping_tests PRIVATE "$<$<CONFIG:Release>:RELEASE_BUILD>")
+if(NOT MSVC)
+    target_link_libraries(pc98_video_mapping_tests PRIVATE m)
+endif()
 add_test(NAME pc98_video_mapping COMMAND pc98_video_mapping_tests)

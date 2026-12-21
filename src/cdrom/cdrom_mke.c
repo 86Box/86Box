@@ -201,6 +201,11 @@ typedef struct mke_interface_t {
 
     uint8_t    drvsel;
     uint8_t    data_select;
+
+    uint16_t   base;
+    uint8_t    pc98_addressing;
+    const device_t *owner_device;
+    int        owner_instance;
 } mke_interface_t;
 
 #ifdef ENABLE_MKE_LOG
@@ -490,7 +495,7 @@ mke_disc_info(mke_t *mke, unsigned char *b)
     b[3] = 0;
     b[4] = 0;
     b[5] = 0;
-    blk_to_msf(dev->cdrom_capacity, &b[3]);
+    blk_to_msf(dev->cdrom_capacity + 1, &b[3]);
     mke_log("mke_disc_info: 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X\n",
             b[0], b[1], b[2], b[3], b[4], b[5]);
     return 1;
@@ -505,7 +510,7 @@ mke_disc_capacity(cdrom_t *dev, unsigned char *b)
     b[3] = 0x08;
     b[4] = 0x00;
 
-    blk_to_msf(dev->cdrom_capacity, &b[0]);
+    blk_to_msf(dev->cdrom_capacity + 1, &b[0]);
     mke_log("mke_disc_capacity: 0x%02X 0x%02X 0x%02X 0x%02X 0x%02X\n",
             b[0], b[1], b[2], b[3], b[4]);
     return 1;
@@ -1901,7 +1906,7 @@ mke_write(uint16_t port, uint8_t val, void *priv)
 
     mke_log("[%04X:%08X] [W] %04X = %02X\n", CS, cpu_state.pc, port, val);
 
-    /* if (mke->present || ((port & 0x0003) == 0x0003)) */  switch (port & 0x0003) {
+    /* if (mke->present || ((port & 0x0003) == 0x0003)) */  switch (mki->pc98_addressing ? ((port >> 8) & 0x0003) : (port & 0x0003)) {
         case 0:
             if (mke->present)
                 mke_command(mke, val);
@@ -1936,7 +1941,7 @@ mke_read(uint16_t port, void *priv)
     mke_t           *mke = &(mki->mke[mki->drvsel & 0x03]);
     uint8_t          ret = 0x00;
 
-    if (mke->present)  switch (port & 0x0003) {
+    if (mke->present)  switch (mki->pc98_addressing ? ((port >> 8) & 0x0003) : (port & 0x0003)) {
         case 0:
             /* Info */
             if (mki->is_sb && mki->data_select)
@@ -2016,6 +2021,14 @@ mke_close(void *priv)
 {
     mke_interface_t *mki = (mke_interface_t *) priv;
 
+    if (mki->pc98_addressing) {
+        for (uint8_t i = 0; i < 4; i++)
+            io_removehandler(((0x30 + i) << 8) | (mki->base & 0xff), 1, mke_read, NULL, NULL, mke_write, NULL, NULL, mki);
+    } else {
+        io_removehandler(mki->base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL,
+                         mke_write, NULL, NULL, mki);
+    }
+
     for (uint8_t i = 0; i < 4; i++) {
         mke_t *mke = &(mki->mke[i]);
 
@@ -2024,20 +2037,50 @@ mke_close(void *priv)
 
             fifo8_destroy(&mke->data_fifo);
             fifo8_destroy(&mke->info_fifo);
+
+            cdrom_t *cd = mke->cdrom_dev;
+            if (cd != NULL && cd->priv == mke) {
+                cd->priv          = NULL;
+                cd->insert        = NULL;
+                cd->get_volume    = NULL;
+                cd->get_channel   = NULL;
+                if (cd->interface_owner == mki->owner_device &&
+                    cd->interface_owner_instance == mki->owner_instance) {
+                    cd->interface_owner          = NULL;
+                    cd->interface_owner_instance = 0;
+                }
+            }
         }
     }
 
     free(mki);
 }
 
+static int
+mke_external_selected(void)
+{
+    if (cdrom_interface_current <= 0)
+        return 0;
+
+    const device_t *selected = cdrom_interface_get_device(cdrom_interface_current);
+    return (selected == &mke_cdrom_device || selected == &mke_cdrom_noncreative_device);
+}
+
 void *
-mke_init(const device_t *info)
+mke_init_embedded(uint8_t flags, uint16_t base, const device_t *owner, int owner_instance)
 {
     mke_interface_t *mki = (mke_interface_t *) calloc(1, sizeof(mke_interface_t));
     int              num = 0;
 
+    mki->owner_device   = owner;
+    mki->owner_instance = owner_instance;
+
     for (uint8_t i = 0; i < CDROM_NUM; i++) {
-        if (cdrom[i].bus_type == CDROM_BUS_MKE) {
+        if (cdrom[i].bus_type == CDROM_BUS_MKE &&
+            ((owner == NULL && cdrom[i].interface_owner == NULL) ||
+             (owner != NULL && !mke_external_selected() && (cdrom[i].interface_owner == NULL ||
+                                (cdrom[i].interface_owner == owner &&
+                                 cdrom[i].interface_owner_instance == owner_instance))))) {
             cdrom_t *dev = &cdrom[i];
 
             mke_t *mke = &(mki->mke[dev->mke_channel]);
@@ -2084,6 +2127,10 @@ mke_init(const device_t *info)
             dev->get_channel   = mke_get_channel;
             dev->cached_sector = -1;
             dev->subc_sector = -1;
+            if (owner != NULL) {
+                dev->interface_owner          = owner;
+                dev->interface_owner_instance = owner_instance;
+            }
 
             timer_add(&mke->timer, mke_command_callback, mke, 0);
             if (mke->family2 || mke->teac)
@@ -2096,13 +2143,25 @@ mke_init(const device_t *info)
         }
     }
 
-    mki->is_sb                  = info->local & 1;
-    mki->word_data              = info->local & 2;
+    mki->is_sb                  = flags & 1;
+    mki->word_data              = flags & 2;
+    mki->base                   = base;
+    mki->pc98_addressing             = (flags & 4) != 0;
 
-    uint16_t base = device_get_config_hex16("base");
-    io_sethandler(base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL, mke_write, NULL, NULL, mki);
+    if (mki->pc98_addressing) {
+        for (uint8_t i = 0; i < 4; i++)
+            io_sethandler(((0x30 + i) << 8) | (base & 0xff), 1, mke_read, NULL, NULL, mke_write, NULL, NULL, mki);
+    } else {
+        io_sethandler(base, 4, mke_read, mki->word_data ? mke_readw : NULL, NULL, mke_write, NULL, NULL, mki);
+    }
 
     return mki;
+}
+
+void *
+mke_init(const device_t *info)
+{
+    return mke_init_embedded(info->local & 3, device_get_config_hex16("base"), NULL, 0);
 }
 
 static const device_config_t mke_config[] = {

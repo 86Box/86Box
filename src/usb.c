@@ -1997,7 +1997,6 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         return 0;
 
     snprintf(msg, sizeof(msg), plat_get_string(wired ? STRING_USB_NO_PORT : STRING_USB_NO_CONTROLLER), udev->name);
-    pclog("USB: %s\n", msg);
     ui_msgbox_header(MBX_WARNING, NULL, msg);
 
     return 0;
@@ -2108,7 +2107,8 @@ typedef struct usb_slot_t {
 } usb_slot_t;
 
 static const char *const usb_slot_names[USB_SLOTS] = {
-    "usb_hub_4port", "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd"
+    "usb_hub_4port", "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd",
+    "usb_gamepad", "usb_gamepad_2"
 };
 
 static usb_slot_t usb_slots[USB_SLOTS];

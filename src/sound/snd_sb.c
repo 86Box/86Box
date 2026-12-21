@@ -37,6 +37,10 @@
 #include <86box/isapnp.h>
 #include <86box/hdc_ide.h>
 #include <86box/io.h>
+#include <86box/cdrom_mke.h>
+#include <86box/cdrom_sony.h>
+#include <86box/cdrom_philips.h>
+#include <86box/cdrom_mitsumi.h>
 #include <86box/mca.h>
 #include <86box/mem.h>
 #include <86box/midi.h>
@@ -50,6 +54,8 @@
 #include <86box/plat_unused.h>
 #include <86box/snd_azt2316a.h>
 #include <86box/snd_pc98_opn.h>
+#include <86box/scsi.h>
+#include <86box/scsi_aic6360.h>
 
 #define PNP_ROM_SB_16_PNP_NOIDE  "roms/sound/creative/CT2941 PnP.BIN"
 #define PNP_ROM_SB_16_PNP_IDE    "roms/sound/creative/CTL0024A.BIN" /* CT2940 */
@@ -98,6 +104,46 @@ enum {
     SB_AWE64_IDE,
     SB_AWE64_GOLD
 };
+
+enum {
+    SB_CDROM_IF_NONE = 0,
+    SB_CDROM_IF_MKE,
+    SB_CDROM_IF_SONY,
+    SB_CDROM_IF_MITSUMI,
+    SB_CDROM_IF_PHILIPS
+};
+
+/* Optional proprietary CD-ROM interfaces on non-PnP Sound Blaster cards.
+   These are board variants, not interfaces that can be active at the same
+   time.  An interface only claims drives not owned by another controller. */
+static void
+sb_init_cdrom_interface(sb_t *sb, const device_t *owner, int owner_instance, uint16_t addr, int cdrom_if)
+{
+    switch (cdrom_if) {
+        case SB_CDROM_IF_MKE:
+            sb->mke = mke_init_embedded(1, (uint16_t) (addr + 0x10), owner, owner_instance);
+            break;
+        case SB_CDROM_IF_SONY:
+            sb->sony = sony_init_embedded((uint16_t) (addr + 0x10), owner, owner_instance);
+            break;
+        case SB_CDROM_IF_MITSUMI:
+            sb->mitsumi = mitsumi_cdrom_init_embedded(0x0310, 10, 5, owner, owner_instance);
+            break;
+        case SB_CDROM_IF_PHILIPS:
+            sb->philips = cm_init_embedded(0x0340, 5, owner, owner_instance);
+            break;
+        default:
+            break;
+    }
+}
+
+/* The AIC-6360 is a complete second function on CT1770/CT1779, with its own
+   I/O and IRQ settings.  It is not another CD-ROM bus selection. */
+static uint32_t
+sb16_scsi2_scsi_buses(UNUSED(const device_t *info))
+{
+    return 1;
+}
 
 /* 0 to 7 -> -14dB to 0dB i 2dB steps. 8 to 15 -> 0 to +14dB in 2dB steps.
    Note that for positive dB values, this is not amplitude, it is amplitude - 1. */
@@ -5548,7 +5594,7 @@ sb_pro_v1_opl_write(uint16_t port, uint8_t val, void *priv)
 }
 
 static void *
-sb_pro_v1_init(UNUSED(const device_t *info))
+sb_pro_v1_init(const device_t *info)
 {
     /* SB Pro port mappings, 220h or 240h.
        2x0 to 2x3 -> FM chip, Left and Right (9*2 voices)
@@ -5615,11 +5661,14 @@ sb_pro_v1_init(UNUSED(const device_t *info))
         sb->gameport_addr = 0x200;
     }
 
+    if (device_get_config_int("cdrom"))
+        sb->mke = mke_init_embedded(1, (uint16_t) (addr + 0x10), info, device_get_instance());
+
     return sb;
 }
 
 static void *
-sb_pro_v2_init(UNUSED(const device_t *info))
+sb_pro_v2_init(const device_t *info)
 {
     /* SB Pro 2 port mappings, 220h or 240h.
        2x0 to 2x3 -> FM chip (18 voices)
@@ -5676,6 +5725,8 @@ sb_pro_v2_init(UNUSED(const device_t *info))
         sb->gameport      = gameport_add(&gameport_200_device);
         sb->gameport_addr = 0x200;
     }
+
+    sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
 
     return sb;
 }
@@ -5751,7 +5802,7 @@ sb_pro_compat_init(UNUSED(const device_t *info))
 }
 
 static void *
-sb_16_init(UNUSED(const device_t *info))
+sb_16_init(const device_t *info)
 {
     sb_t          *sb       = calloc(1, sizeof(sb_t));
     const uint16_t addr     = device_get_config_hex16("base");
@@ -5824,6 +5875,17 @@ sb_16_init(UNUSED(const device_t *info))
         }
     }
 
+    /* sb_16_init is also used by the ViBRA16S, which has no proprietary
+       CD-ROM interface.  Expose the board variants only on generic SB16. */
+    if (!strcmp(info->internal_name, "sb16"))
+        sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
+
+    if (!strcmp(info->internal_name, "sb16_scsi2")) {
+        const uint8_t scsi_bus = scsi_get_bus();
+        sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, device_get_config_hex16("scsi_base"),
+                                           (uint8_t) device_get_config_int("scsi_irq"));
+    }
+
     return sb;
 }
 
@@ -5832,7 +5894,8 @@ sb_16_init(UNUSED(const device_t *info))
    DMA wiring follow the PC-98 board, not the ISA SB16 configuration.
    References: j02.nobody.jp/jto98/n_desk_sound/ct2720s.htm,
    NP21/W cbus/ct1741io.c and sound/ct1741c.c, and MAME sb16_ct2720.cpp.
-   The proprietary CD-ROM interface is not emulated. */
+   Its Creative/Panasonic CD-ROM interface is the same MKE register set as
+   the standalone controller and can be switched off when unused. */
 typedef struct sb_ct2720_t {
     sb_t        sb; /* Shared mixer/source callbacks take an sb_t pointer. */
     mpu_t       mpu;
@@ -5848,6 +5911,7 @@ typedef struct sb_ct2720_t {
     uint8_t     opn_irq;
     uint8_t     sb_irq_state;
     uint8_t     opn_irq_state;
+    void       *mke; /* Optional built-in Creative CD-ROM interface. */
 } sb_ct2720_t;
 
 static const uint8_t sb_ct2720_irq[4] = { 3, 10, 12, 5 };
@@ -6115,7 +6179,7 @@ sb_ct2720_reset(void *priv)
 }
 
 static void *
-sb_ct2720_init(UNUSED(const device_t *info))
+sb_ct2720_init(const device_t *info)
 {
     sb_ct2720_t *dev = calloc(1, sizeof(sb_ct2720_t));
     sb_t *sb;
@@ -6178,6 +6242,8 @@ sb_ct2720_init(UNUSED(const device_t *info))
     for (unsigned int i = 0; i < sizeof(sb_ct2720_ports); i++)
         io_sethandler((sb_ct2720_ports[i] << 8) | (dev->base & 0xff), 1,
                       sb_ct2720_read, NULL, NULL, sb_ct2720_write, NULL, NULL, dev);
+    if (device_get_config_int("cdrom"))
+        dev->mke = mke_init_embedded(1 | 4, dev->base, info, device_get_instance());
     sb_ct2720_reset(dev);
     return dev;
 }
@@ -6205,6 +6271,10 @@ sb_ct2720_close(void *priv)
     timer_disable(&dev->sb.dsp.wb_timer);
     timer_disable(&dev->sb.dsp.irq_timer);
     timer_disable(&dev->sb.dsp.irq16_timer);
+    if (dev->mke != NULL) {
+        mke_close(dev->mke);
+        dev->mke = NULL;
+    }
     dev->sb_irq_state = dev->opn_irq_state = 0;
     sb_ct2720_update_irq(dev);
     sb_close(&dev->sb);
@@ -6565,7 +6635,7 @@ sb_awe64_gold_available(void)
 }
 
 static void *
-sb_awe32_init(UNUSED(const device_t *info))
+sb_awe32_init(const device_t *info)
 {
     sb_t    *sb          = calloc(1, sizeof(sb_t));
     uint16_t addr        = device_get_config_hex16("base");
@@ -6637,6 +6707,16 @@ sb_awe32_init(UNUSED(const device_t *info))
         sb->gameport      = gameport_add(&gameport_200_device);
         sb->gameport_addr = 0x200;
     }
+
+    /* The early non-PnP AWE32 boards (CT2760/CT3780) only had Creative/MKE,
+       Sony and Mitsumi proprietary headers.  Philips/LMSI CD-ROM was
+       never offered on an AWE32; the later CT3900 had IDE plus a single
+       MKE/Creative header instead.  Treat a legacy cdrom_if=4 setting as
+       disabled instead of creating hardware this board never had. */
+    int cdrom_if = device_get_config_int("cdrom_if");
+    if (cdrom_if == SB_CDROM_IF_PHILIPS)
+        cdrom_if = SB_CDROM_IF_NONE;
+    sb_init_cdrom_interface(sb, info, device_get_instance(), addr, cdrom_if);
 
     return sb;
 }
@@ -8053,6 +8133,27 @@ sb_close(void *priv)
 
     sb_dsp_close(&sb->dsp);
 
+    if (sb->mke != NULL) {
+        mke_close(sb->mke);
+        sb->mke = NULL;
+    }
+    if (sb->sony != NULL) {
+        sony_embedded_close(sb->sony);
+        sb->sony = NULL;
+    }
+    if (sb->mitsumi != NULL) {
+        mitsumi_cdrom_embedded_close(sb->mitsumi);
+        sb->mitsumi = NULL;
+    }
+    if (sb->philips != NULL) {
+        cm_embedded_close(sb->philips);
+        sb->philips = NULL;
+    }
+    if (sb->aic6360 != NULL) {
+        aic6360_sb16_scsi_close(sb->aic6360);
+        sb->aic6360 = NULL;
+    }
+
     free(sb);
 }
 
@@ -8602,6 +8703,12 @@ static const device_config_t sb_pro_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "cdrom",
+        .description    = "Enable Creative CD-ROM interface (MKE)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 1
+    },
+    {
         .name           = "dspver",
         .description    = "DSP Version",
         .type           = CONFIG_SELECTION,
@@ -8713,6 +8820,24 @@ static const device_config_t sb_pro_v2_config[] = {
             { .description = "3.01", .value = SBPRO_DSP_301 },
             { .description = "3.02", .value = SBPRO_DSP_302 },
             { .description = ""                             }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "cdrom_if",
+        .description    = "CD-ROM interface",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = SB_CDROM_IF_MKE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled",             .value = SB_CDROM_IF_NONE    },
+            { .description = "Panasonic/MKE",        .value = SB_CDROM_IF_MKE     },
+            { .description = "Sony CDU-31A",         .value = SB_CDROM_IF_SONY    },
+            { .description = "Mitsumi",              .value = SB_CDROM_IF_MITSUMI },
+            { .description = "Philips/LMSI CM250",   .value = SB_CDROM_IF_PHILIPS },
+            { .description = ""                                        }
         },
         .bios           = { { 0 } }
     },
@@ -8829,6 +8954,12 @@ static const device_config_t sb_ct2720_config[] = {
         .default_int    = 0
     },
     {
+        .name           = "cdrom",
+        .description    = "Enable Creative CD-ROM interface (MKE)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 1
+    },
+    {
         .name           = "control_pc_speaker",
         .description    = "Control PC speaker",
         .type           = CONFIG_BINARY,
@@ -8929,6 +9060,220 @@ static const device_config_t sb_16_config[] = {
             { .description = ""                  }
         },
         .bios           = { { 0 } }
+    },
+    {
+        .name           = "dma16",
+        .description    = "High DMA",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 5,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "DMA 5", .value = 5 },
+            { .description = "DMA 6", .value = 6 },
+            { .description = "DMA 7", .value = 7 },
+            { .description = ""                  }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "gameport",
+        .description    = "Enable Game port",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "opl",
+        .description    = "Enable OPL",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "control_pc_speaker",
+        .description    = "Control PC speaker",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "control_midi",
+        .description    = "Control MIDI volume",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+{
+        .name           = "receive_input",
+        .description    = "Receive MIDI input",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "receive_input401",
+        .description    = "Receive MIDI input (MPU-401)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "dspver",
+        .description    = "DSP Version",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = SB16_DSP_405,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "4.04", .value = SB16_DSP_404    },
+            { .description = "4.05", .value = SB16_DSP_405    },
+            { .description = "4.11", .value = SB16_DSP_411    },
+            { .description = "4.12", .value = SBAWE32_DSP_412 },
+            { .description = "4.13", .value = SBAWE32_DSP_413 },
+            { .description = ""                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "cdrom_if",
+        .description    = "CD-ROM interface",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = SB_CDROM_IF_NONE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled",             .value = SB_CDROM_IF_NONE    },
+            { .description = "Panasonic/MKE",        .value = SB_CDROM_IF_MKE     },
+            { .description = "Sony CDU-31A",         .value = SB_CDROM_IF_SONY    },
+            { .description = "Mitsumi",              .value = SB_CDROM_IF_MITSUMI },
+            { .description = "Philips/LMSI CM250",   .value = SB_CDROM_IF_PHILIPS },
+            { .description = ""                                        }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+/* Configured I/O and IRQ belong to the AIC-6360, never to the SB16 audio
+   section.  Selecting this model enables the CT1770/CT1779 SCSI function. */
+static const device_config_t sb_16_scsi2_config[] = {
+    {
+        .name           = "base",
+        .description    = "Address",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0x220,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "0x220", .value = 0x220 },
+            { .description = "0x240", .value = 0x240 },
+            { .description = "0x260", .value = 0x260 },
+            { .description = "0x280", .value = 0x280 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "base401",
+        .description    = "MPU-401 Address",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0x330,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled", .value =     0 },
+            { .description = "0x300",    .value = 0x300 },
+            { .description = "0x330",    .value = 0x330 },
+            { .description = ""                         }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "irq",
+        .description    = "SB IRQ",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 5,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "IRQ 2", .value =  2 },
+            { .description =  "IRQ 5", .value =  5 },
+            { .description =  "IRQ 7", .value =  7 },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "dma",
+        .description    = "Low DMA",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "DMA 0", .value = 0 },
+            { .description = "DMA 1", .value = 1 },
+            { .description = "DMA 3", .value = 3 },
+            { .description = ""                  }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "scsi_base",
+        .description    = "SCSI address",
+        .type           = CONFIG_HEX16,
+        .default_int    = 0x340,
+        .selection      = {
+            { .description = "0x140", .value = 0x140 },
+            { .description = "0x340", .value = 0x340 },
+            { .description = "",      .value = 0     }
+        }
+    },
+    {
+        .name           = "scsi_irq",
+        .description    = "SCSI IRQ",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 11,
+        .selection      = {
+            { .description = "IRQ 9",  .value = 9  },
+            { .description = "IRQ 10", .value = 10 },
+            { .description = "IRQ 11", .value = 11 },
+            { .description = "IRQ 12", .value = 12 },
+            { .description = "",       .value = 0  }
+        }
     },
     {
         .name           = "dma16",
@@ -9586,6 +9931,23 @@ static const device_config_t sb_awe32_config[] = {
             { .description = "4.12", .value = SBAWE32_DSP_412 },
             { .description = "4.13", .value = SBAWE32_DSP_413 },
             { .description = ""                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "cdrom_if",
+        .description    = "CD-ROM interface",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = SB_CDROM_IF_NONE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled",             .value = SB_CDROM_IF_NONE    },
+            { .description = "Panasonic/MKE",        .value = SB_CDROM_IF_MKE     },
+            { .description = "Sony CDU-31A",         .value = SB_CDROM_IF_SONY    },
+            { .description = "Mitsumi",              .value = SB_CDROM_IF_MITSUMI },
+            { .description = ""                                        }
         },
         .bios           = { { 0 } }
     },
@@ -10437,6 +10799,21 @@ const device_t sb_16_device = {
     .config        = sb_16_config
 };
 
+const device_t sb_16_scsi2_device = {
+    .name          = "Sound Blaster 16 SCSI-2 (CT1770/CT1779)",
+    .internal_name = "sb16_scsi2",
+    .flags         = DEVICE_ISA16 | DEVICE_AUDIO_IN,
+    .local         = FM_YMF262,
+    .init          = sb_16_init,
+    .close         = sb_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = sb_speed_changed,
+    .force_redraw  = NULL,
+    .scsi_buses    = sb16_scsi2_scsi_buses,
+    .config        = sb_16_scsi2_config
+};
+
 const device_t sb_vibra16c_onboard_device = {
     .name          = "Sound Blaster ViBRA 16C (On-Board)",
     .internal_name = "sb_vibra16c_onboard",
@@ -10504,7 +10881,7 @@ const device_t sb_vibra16s_onboard_device = {
     .available     = NULL,
     .speed_changed = sb_speed_changed,
     .force_redraw  = NULL,
-    .config        = sb_16_config
+    .config        = sb_vibra16_config
 };
 
 const device_t sb_vibra16s_device = {

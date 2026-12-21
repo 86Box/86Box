@@ -56,6 +56,12 @@ typedef struct ega_t {
 
     uint16_t light_pen;
 
+    /* Light pen: character cell found under the pen during this frame. */
+    uint32_t lp_latch_found_memaddr;
+    int      lp_latch_found_x;
+    int      lp_latch_found_y;
+    bool     lp_latch_found;
+
     int vidclock;
     int fast;
     int extvram;
@@ -165,6 +171,10 @@ extern const device_t jvga_device;
 #endif
 
 extern int update_overscan;
+
+/* Set by the "EGA lightpen" mouse device while it is selected. */
+extern bool  ega_lightpen_enabled;
+extern float ega_luma_threshold;
 
 #define DISPLAY_RGB          0
 #define DISPLAY_COMPOSITE    1

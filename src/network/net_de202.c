@@ -319,7 +319,7 @@ static const device_config_t de202_config[] = {
     },
     {
         .name        = "buffer_size",
-        .description = "RAM Size",
+        .description = "RAM size",
         .type        = CONFIG_SELECTION,
         .default_int = 64,
         .selection   = {
@@ -344,7 +344,7 @@ static const device_config_t de202_config[] = {
     },
     {
         .name        = "rom_installed",
-        .description = "Boot ROM installed",
+        .description = "Boot ROM",
         .type        = CONFIG_BINARY,
         .default_int = 1
     },

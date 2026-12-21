@@ -104,6 +104,7 @@
 #define AC97_CIDR (1 << 7) /* special case: not part of register 3C, but rather 56 bit 13 */
 
 /* Codec IDs. */
+#define AC97_CODEC_AD1819   AC97_VENDOR_ID('A', 'D', 'S', 0x03)
 #define AC97_CODEC_AD1881   AC97_VENDOR_ID('A', 'D', 'S', 0x40)
 #define AC97_CODEC_AK4540   AC97_VENDOR_ID('A', 'K', 'M', 0x00)
 #define AC97_CODEC_ALC100   AC97_VENDOR_ID('A', 'L', 'C', 0x20)
@@ -158,6 +159,7 @@ extern int            ac97_codec_count;
 extern int            ac97_codec_id;
 
 #ifdef EMU_DEVICE_H
+extern const device_t ad1819_device;
 extern const device_t ad1881_device;
 extern const device_t ak4540_device;
 extern const device_t alc100_device;

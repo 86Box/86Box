@@ -2024,20 +2024,23 @@ athena_start(athena_t *athena)
     }
 }
 
-/* YDST holds a line number: the chip scales it by the PITCH and adds the
-   YDSTORG in force when the engine starts, so a PITCH or YDSTORG written
-   after YDST still applies. The NT 3.5x/4.0 MGA.DLL relies on this when it
-   loads a colour brush into its off-screen cache: it writes YDST with the
-   cache line (in units of a 32-pixel pitch) and only then PITCH = 32 with
-   GO to start the ILOAD. */
+/* YDST holds a 24-bit signed coordinate (ydst<23:0>); XYSTRT sign-extends
+   a 16-bit y into it. The chip scales YDST by the PITCH and adds the YDSTORG
+   in force when the engine starts, so a PITCH or YDSTORG written after YDST
+   still applies. The NT 3.5x/4.0 MGA.DLL relies on both when it loads a
+   colour brush into its off-screen cache: it writes YDST with the cache line
+   in units of a 32-pixel pitch (0xA000..0xFFF8 at 1280x1024 on a 2 MB card)
+   and only then PITCH = 32 with GO (without ylin at 8bpp) to start the
+   ILOAD. Treating YDST as 16-bit signed turns 0xA000 into -24576 and clips
+   the write out against CYTOP. */
 static void
 athena_relin_ydst(athena_dwg_t *dw)
 {
     if (dw->pitch & 0x8000)
         /* Linear format: Y x pitch >> 5. */
-        dw->ydst_lin = (sext24(dw->ydst) << 5) + dw->ydstorg;
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) << 5) + (int32_t) dw->ydstorg;
     else
-        dw->ydst_lin = (int32_t) (int16_t) dw->ydst * (int32_t) (dw->pitch & 0x1fe0) + dw->ydstorg;
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) * (uint32_t) (dw->pitch & 0x1fe0)) + (int32_t) dw->ydstorg;
 }
 
 static void

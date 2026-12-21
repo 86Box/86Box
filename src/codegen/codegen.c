@@ -1127,6 +1127,44 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
     return 1;
 }
 
+/* As codegen_fpu_rc_nearest(), for an instruction whose interpreted form
+   gives the round to nearest result whatever RC says: FSUB, FSUBR, FMUL,
+   FADD of two registers, FSQRT and FST m32 (x87_ops_arith.h,
+   x87_ops_loadstore.h). Compiling it under a directed RC then changes
+   nothing a guest can see, and keeps a game that renders with RC set to
+   chop or up (Quake) out of the interpreter. Never returns 0.
+   With RC other than nearest its check holds both classes to what they
+   are now, PC24 and RC_NZ, so an RC-dependent instruction after it in the
+   block (FADD m32, FDIV...), which compiles only for RC nearest, still
+   cannot run under RC_NZ: the block's key keeps it out. */
+int
+codegen_fpu_rc_any(ir_data_t *ir)
+{
+    int jump_uop;
+
+    if (!((cpu_state.npxc >> 10) & 3))
+        return codegen_fpu_rc_nearest(ir);
+    if (!codegen_fpu_class_dirty)
+        return 1;
+    codegen_fpu_class_dirty = 0;
+    codegen_accumulate_flush(ir);
+    uop_MOV_IMM(ir, IREG_pc, codegen_instr_pc);
+    uop_MOVZX(ir, IREG_temp0, IREG_NPXC);
+    /* RC still other than nearest */
+    uop_AND_IMM(ir, IREG_temp1, IREG_temp0, 0xc00);
+    uop_CMP_IMM_JZ(ir, IREG_temp1, 0, codegen_exit_rout);
+    /* PC24 as it is now */
+    uop_AND_IMM(ir, IREG_temp1, IREG_temp0, 0x300);
+    if (!(cpu_state.npxc & 0x300)) {
+        jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp1, 0);
+        uop_JMP(ir, codegen_exit_rout);
+        codegen_exit_stamp(ir, EXIT_FAULT_HELD);
+        uop_set_jump_dest(ir, jump_uop);
+    } else
+        uop_CMP_IMM_JZ(ir, IREG_temp1, 0, codegen_exit_rout);
+    return 1;
+}
+
 /* Whether the interpreter's fetch of len bytes at addr, an instruction's or
    a prefix's first byte, reads from the block's second page, and where it
    first does (*walk): addr, or the page's first byte, which a read split at

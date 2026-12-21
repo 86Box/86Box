@@ -17,6 +17,8 @@
 
 add_library(scsi OBJECT
     scsi.c
+    ac520.c
+    ac520_data.c
     scsi_device.c
     scsi_cdrom.c
     scsi_pd.c
@@ -36,6 +38,7 @@ add_library(scsi OBJECT
     scsi_wd33c93b.c
     scsi_pcscsi.c
     scsi_pc9801_55.c
+    scsi_pc9801_92.c
     scsi_iodata_sc98.c
     scsi_ql1xxx.c
     scsi_spock.c

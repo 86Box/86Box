@@ -250,20 +250,27 @@ reset_figs(upd7220_t *g)
     g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
 }
 
+/* A programmed zero selects the full range of a vertical counter. */
+static uint16_t
+vertical_count(uint16_t value, uint16_t limit)
+{
+    return value ? value : limit;
+}
+
 static void
 decode_timing(upd7220_t *g)
 {
     g->mode = g->pr[0];
-    g->aw   = (uint16_t) g->pr[1] + 2;
+    g->aw   = (g->pr[1] & 0xfe) + 2;
     g->hs   = (uint16_t) (g->pr[2] & 0x1f) + 1;
-    g->vs   = (uint16_t) (((g->pr[3] & 0x03) << 3) | (g->pr[2] >> 5));
+    g->vs   = vertical_count(((g->pr[3] & 0x03) << 3) | (g->pr[2] >> 5), 32);
     g->hfp  = (uint16_t) (g->pr[3] >> 2) + 1;
     g->hbp  = (uint16_t) (g->pr[4] & 0x3f) + 1;
-    g->vfp  = (uint16_t) (g->pr[5] & 0x3f);
+    g->vfp  = vertical_count(g->pr[5] & 0x3f, 64);
     g->vh   = (uint8_t) (g->pr[5] >> 7);
-    g->al   = (uint16_t) (((g->pr[7] & 0x03) << 8) | g->pr[6]);
-    g->al += (uint16_t) ((g->pr[5] >> 6) & 1);
-    g->vbp   = (uint16_t) (g->pr[7] >> 2);
+    /* VL (P6 bit 6) selects interlaced frame parity, independent of AL. */
+    g->al    = vertical_count(((g->pr[7] & 0x03) << 8) | g->pr[6], 1024);
+    g->vbp   = vertical_count(g->pr[7] >> 2, 64);
     g->pitch = (uint16_t) ((((uint16_t) g->pr[4] & 0x40) << 2) | (g->aw & 0xff));
 
     /* SYNC/RESET P5 bit 7 selects the uPD7220A draw-wait input. */
@@ -962,7 +969,7 @@ accept_param(upd7220_t *g, uint8_t data)
         if (g->param_ptr >= 2) {
             g->ctop = (uint8_t) (g->pr[1] & 0x1f);
             g->sc   = (uint8_t) !!(g->pr[1] & 0x20);
-            g->br   = (uint8_t) (g->pr[1] >> 6);
+            g->br   = (uint8_t) ((g->br & 0x1c) | (g->pr[1] >> 6));
         }
         if (g->param_ptr >= 3) {
             g->br   = (uint8_t) (((g->pr[2] & 7) << 2) | (g->pr[1] >> 6));

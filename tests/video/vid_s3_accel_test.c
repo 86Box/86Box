@@ -55,7 +55,10 @@
 #define C_TRIO64   (1 << 12)
 #define C_TRIO64V  (1 << 13)
 #define C_TRIO64V2 (1 << 14)
-#define C_ALL      ((1 << 15) - 1)
+#define C_ALL          ((1 << 15) - 1)
+#define C_SETUP_DECODE (C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64)
+#define C_VSE_DECODE   (C_TRIO64V | C_TRIO64V2)
+#define C_DECODE       (C_SETUP_DECODE | C_VSE_DECODE)
 
 typedef struct {
     int         chip;
@@ -91,8 +94,8 @@ uint32_t *video_15to32, *video_16to32;
 int       xga_active;
 
 static s3_t      s3;
-static uint8_t   vram[VRAM_SIZE];
-static uint8_t   changed[VRAM_SIZE >> 12];
+static uint8_t   vram[VRAM_SIZE + 4096]; /* As svga_init() allocates. */
+static uint8_t   changed[(VRAM_SIZE >> 12) + 1];
 static monitor_t monitor;
 static int       fifo_waits;
 static char      wake_event, not_full_event;
@@ -159,8 +162,42 @@ void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr
                              void (*write_w)(uint32_t addr, uint16_t val, void *priv),
                              void (*write_l)(uint32_t addr, uint32_t val, void *priv)) { }
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { }
-static int dac_writes; /* Writes that reach the DAC (3C6h-3C9h) */
-void svga_out(uint16_t addr, uint8_t val, void *priv) { dac_writes += (addr >= 0x3c6) && (addr <= 0x3c9); }
+static int dac_writes;  /* Writes that reach the DAC (3C6h-3C9h) */
+static int attr_writes; /* Writes that reach the attribute controller (3C0h-3C1h) */
+void svga_out(uint16_t addr, uint8_t val, void *priv) {
+    svga_t *svga = priv;
+    dac_writes  += (addr >= 0x3c6) && (addr <= 0x3c9);
+    attr_writes += (addr == 0x3c0) || (addr == 0x3c1);
+    /* The GDC index/data registers and GR06's window remap, as the real
+       svga_out() does them (vid_svga.c): the CR53 MMIO window test exercises
+       that remap, which is what re-enables the VGA window behind the MMIO
+       window. */
+    if (addr == 0x3ce)
+        svga->gdcaddr = val;
+    else if (addr == 0x3cf) {
+        if (((svga->gdcaddr & 15) == 6) && ((svga->gdcreg[6] ^ val) & 0x0c)) {
+            switch (val & 0xc) {
+                case 0x0:
+                    mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x20000);
+                    svga->banked_mask = 0xffff;
+                    break;
+                case 0x4:
+                    mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
+                    svga->banked_mask = 0xffff;
+                    break;
+                case 0x8:
+                    mem_mapping_set_addr(&svga->mapping, 0xb0000, 0x08000);
+                    svga->banked_mask = 0x7fff;
+                    break;
+                case 0xc:
+                    mem_mapping_set_addr(&svga->mapping, 0xb8000, 0x08000);
+                    svga->banked_mask = 0x7fff;
+                    break;
+            }
+        }
+        svga->gdcreg[svga->gdcaddr & 15] = val;
+    }
+}
 void svga_recalctimings(svga_t *svga) { }
 void svga_vert_int_crtc_write(svga_t *svga) { }
 int svga_vert_int_active(const svga_t *svga) { return 0; }
@@ -295,6 +332,13 @@ crtc_w(uint8_t index, uint8_t val)
     s3_out(0x3d5, val, &s3);
 }
 
+static uint8_t
+crtc_r(uint8_t index)
+{
+    s3_out(0x3d4, index, &s3);
+    return s3_in(0x3d5, &s3);
+}
+
 /* As the I/O bus does it: a port without a word handler takes two byte accesses. */
 static void
 port_w(uint16_t port, uint16_t val)
@@ -327,8 +371,11 @@ port_r(uint16_t port)
     drain();
     if (io[port].inw)
         val = io[port].inw(port, &s3);
-    else if (io[port].inb)
-        val = io[port].inb(port, &s3) | ((io[port + 1].inb ? io[port + 1].inb(port + 1, &s3) : 0xff) << 8);
+    else if (io[port].inb) {
+        /* Reading the high byte of BEE8h advances READ_SEL. */
+        val = io[port].inb(port, &s3);
+        val |= (io[port + 1].inb ? io[port + 1].inb(port + 1, &s3) : 0xff) << 8;
+    }
     return val;
 }
 
@@ -432,9 +479,12 @@ card_setup(const chip_t *c, int bpp)
     s3.fifo_not_full_event       = &not_full_event;
     s3.mmio_mapping.base         = 0xa0000; /* As s3_init() adds it */
     s3.mmio_mapping.size         = 0x10000;
+    s3.accel.setup_md            = 0x0008; /* AD DEC starts set, as in s3_init(). */
+    s3.vse_3c3                   = 1;      /* V+/V2 VGA ENB starts set. */
+    s3.pci_regs[PCI_REG_COMMAND] = 7;
 
     memset(io, 0, sizeof(io));
-    s3_io_set(&s3);
+    s3_update_decoding(&s3);
     crtc_w(0x38, 0x48); /* Unlock the S3 registers */
     crtc_w(0x39, 0xa5);
     crtc_w(0x40, 0x01); /* Enhanced register access */
@@ -498,6 +548,56 @@ print_matrix(void)
         printf("\n");
     }
     printf("o = passes, F = fails, x = fails on a chip the test isn't asserted on\n");
+}
+
+static void
+test_pc98_wab_b_readback(void)
+{
+    asserted = 1;
+    card_setup(&chips[2], 8);
+    s3.card_type = S3_PC9801_85;
+    pc98_wab_b_init_registers(&s3);
+
+    pc98_wab_b_out(0xfa2, 2, &s3);
+    pc98_wab_b_out(0xfa3, 0, &s3);
+    check(pc98_wab_b_in(0xfa3, &s3) == 0xff, "WAB-B register 02h after writing zero");
+    check(pc98_s3_readb(0xdf002, &s3) == 0xff, "WAB-B POS before enable");
+    pc98_s3_writeb(0xdf002, 1, &s3);
+    check(pc98_s3_readb(0xdf002, &s3) == 0xff, "WAB-B POS after enable");
+    check(pc98_s3_readw(0xdf2b8, &s3) == 0x0002, "WAB-B initial FRGD_MIX");
+    check(pc98_s3_readw(0xdf2b4, &s3) == 0x0007, "WAB-B initial BKGD_MIX");
+    check(pc98_s3_readw(0xdf248, &s3) == 0x0002, "WAB-B initial ADVFUNC_CNTL");
+    pc98_s3_writew(0xdf2bc, 0xf005, &s3);
+    check(pc98_s3_readw(0xdf2bc, &s3) == 0xa080, "WAB-B initial PIX_CNTL");
+
+    /* Supply the captured contents explicitly, including MULT_MISC after card_setup's WRT_MASK. */
+    static const uint16_t regs[] = { 0x0f6f, 0x1c42, 0x22e4, 0x3798, 0x4920, 0xa080, 0xe000, 0x120b };
+    for (unsigned i = 0; i < 7; i++)
+        pc98_s3_writew(0xdf2bc, regs[i], &s3);
+    pc98_s3_writew(0xdf298, regs[7], &s3);
+    for (unsigned i = 0; i < 8; i++) {
+        pc98_s3_writew(0xdf2bc, 0xf000 | i, &s3);
+        uint16_t value = pc98_s3_readw(0xdf2bc, &s3);
+        check(value == regs[i], "WAB-B direct READ_SEL %u: %04x, expected %04x", i, value, regs[i]);
+    }
+    pc98_s3_writew(0xdf2bc, 0xf000, &s3);
+    for (unsigned i = 0; i < 8; i++) {
+        uint16_t value = pc98_s3_readw(0xdf2bc, &s3);
+        check(value == regs[i], "WAB-B sequential READ_SEL %u: %04x, expected %04x", i, value, regs[i]);
+    }
+    check(pc98_s3_readw(0xdf2bc, &s3) == regs[0], "WAB-B READ_SEL wraps to zero");
+
+    pc98_s3_writew(0xdf2b8, 0x0027, &s3);
+    check(pc98_s3_readw(0xdf2b8, &s3) == 0x0027, "WAB-B FRGD_MIX word");
+    crtc_w(0x40, 0x08);
+    pc98_s3_writew(0xdf2bc, 0xa000, &s3);
+    pc98_s3_writew(0xdf2b8, 0x0000, &s3);
+    check(pc98_s3_readw(0xdf2b8, &s3) == 0xffff, "WAB-B disabled FRGD_MIX");
+    crtc_w(0x40, 0x01);
+    check(pc98_s3_readw(0xdf2b8, &s3) == 0x0027, "WAB-B disabled write changed FRGD_MIX");
+    pc98_s3_writeb(0xdf002, 0, &s3);
+    check(pc98_s3_readw(0xdf2b8, &s3) == 0xffff, "WAB-B POS disable");
+    check(pc98_s3_readb(0xdf002, &s3) == 0xff, "WAB-B POS after disable");
 }
 
 static void
@@ -587,6 +687,143 @@ test_init_io(void)
     check((n + bytes) == 1, "a word write to B2E8h runs %d times (%d word handlers)", n + bytes, n);
 }
 
+static void
+check_mapped_bank(uint8_t expected, const char *what)
+{
+    const uint32_t addr = (uint32_t) expected << 16; /* These tests select chain-4. */
+
+    check(s3.svga.write_bank == addr && s3.svga.read_bank == addr && s3_decode_addr(&s3.svga, 0, 1) == addr && s3_decode_addr(&s3.svga, 0, 0) == addr,
+          "%s: bank %02X should map to %08X, write bank is %08X", what, expected, addr, s3.svga.write_bank);
+}
+
+static void
+check_bank(uint8_t expected, const char *what)
+{
+    check_mapped_bank(expected, what);
+    check(s3.bank == expected, "%s: computed bank is %02X, not %02X", what, s3.bank, expected);
+}
+
+static void
+bank_setup(int enhanced)
+{
+    s3.svga.gdcreg[6]  = 0x04;                   /* 64 KB at A0000h; enhanced mode forces the same map mode. */
+    s3.svga.crtc[0x3a] = enhanced ? 0x10 : 0x00; /* Enhanced 8bpp path; see the recalc comment below. */
+    s3.svga.lowres     = 0;
+    crtc_w(0x31, enhanced ? 0x09 : 0x01);
+    crtc_w(0x35, 0x00);
+    crtc_w(0x51, 0x00);
+    crtc_w(0x6a, 0x02);
+    s3.svga.seqaddr = 4;
+    s3_out(0x3c5, 0x08, &s3); /* Chain-4, and apply its bank shift. */
+    check_mapped_bank(0x02, "bank setup");
+}
+
+/* CR6A takes priority over later CR35/CR51 writes in normal and enhanced
+   modes; zero falls back to the old bank fields (Trio32/64 CR6A, Vision864
+   CR6A, Vision964 CR6A). */
+static void
+test_bank_priority(void)
+{
+    if (cur_chip->chip < S3_VISION964)
+        return;
+
+    for (int enhanced = 0; enhanced <= 1; enhanced++) {
+        bank_setup(enhanced);
+        crtc_w(0x35, 0x05);
+        check_bank(0x02, enhanced ? "enhanced CR35 priority" : "normal CR35 priority");
+        crtc_w(0x51, 0x0c);
+        check_bank(0x02, enhanced ? "enhanced CR51 priority" : "normal CR51 priority");
+        crtc_w(0x6a, 0x00);
+        check_bank(0x35, enhanced ? "enhanced zero fallback" : "normal zero fallback");
+    }
+}
+
+/* Model the existing non-enhanced recalculation side effect of a changed CR31
+   write with bit 0 clear. The acceleration harness stubs recalculation, so the
+   normal-mode test applies that side effect itself. The enhanced setup selects
+   CR3A bit 4 with lowres clear (enhanced_8bpp_modes): both old recalculation
+   implementations then leave the banks alone, so the CR31 write handler itself
+   must clear them and this case is checked without the model. */
+static void
+bank_model_recalc_disable(int enhanced)
+{
+    if (!enhanced) {
+        s3.svga.write_bank = 0;
+        s3.svga.read_bank  = 0;
+    }
+}
+
+/* Bit 0 gates bank writes immediately, including a same-value CR6A rewrite
+   (whose old == new tail skips recalculation), and re-enabling restores the
+   selected page on the CR31 write itself, in normal and enhanced modes. */
+static void
+test_bank_enable_write(void)
+{
+    if (cur_chip->chip < S3_VISION964)
+        return;
+
+    for (int enhanced = 0; enhanced <= 1; enhanced++) {
+        const uint8_t off = enhanced ? 0x08 : 0x00;
+        const uint8_t on  = enhanced ? 0x09 : 0x01;
+
+        bank_setup(enhanced);
+        crtc_w(0x31, off);
+        bank_model_recalc_disable(enhanced);
+        check_mapped_bank(0x00, enhanced ? "enhanced bit 0 clear on write" : "normal bit 0 clear");
+        crtc_w(0x31, on);
+        check_mapped_bank(0x02, enhanced ? "enhanced re-enable" : "normal re-enable");
+
+        crtc_w(0x31, off);
+        bank_model_recalc_disable(enhanced);
+        check_mapped_bank(0x00, enhanced ? "enhanced second bit 0 clear" : "normal second bit 0 clear");
+        crtc_w(0x6a, 0x02); /* Same value: the generic recalc tail is skipped. */
+        check_mapped_bank(0x00, enhanced ? "enhanced same-value rewrite" : "normal same-value rewrite");
+    }
+}
+
+/* CR35, CR51 and CR6A read back their own bits, not the computed bank. */
+static void
+test_bank_readback(void)
+{
+    if (cur_chip->chip < S3_VISION964)
+        return;
+
+    bank_setup(0);
+    crtc_w(0x35, 0x05);
+    crtc_w(0x51, 0x08);
+    crtc_w(0x6a, 0x12); /* Last: the old computed bank cannot alias CR35/CR51. */
+    check(crtc_r(0x35) == 0x05, "CR35 readback is %02X, not 05h", crtc_r(0x35));
+    check(crtc_r(0x51) == 0x08, "CR51 readback is %02X, not 08h", crtc_r(0x51));
+    check(crtc_r(0x6a) == 0x12, "CR6A readback is %02X, not 12h", crtc_r(0x6a));
+    crtc_w(0x35, 0x05); /* Same value: old code still changes its computed bank. */
+    check(crtc_r(0x6a) == 0x12, "CR6A readback after CR35 is %02X, not 12h", crtc_r(0x6a));
+    crtc_w(0x6a, 0x00);
+    check(crtc_r(0x6a) == 0x00, "CR6A zero readback is %02X", crtc_r(0x6a));
+    check_bank(0x25, "readback fallback");
+}
+
+/* Vision964/968 use CR6A bits 6-0. Vision864/868 and the Trios use bits 5-0;
+   a bit outside that field does not take priority over the old bank fields. */
+static void
+test_bank_masks(void)
+{
+    int wide;
+
+    if (cur_chip->chip < S3_VISION964)
+        return;
+
+    wide = (cur_chip->chip == S3_VISION964) || (cur_chip->chip == S3_VISION968);
+    bank_setup(0);
+    crtc_w(0x35, 0x05);
+    crtc_w(0x51, 0x00);
+    crtc_w(0x6a, 0x40);
+    check_bank(wide ? 0x40 : 0x05, wide ? "Vision bit 6" : "narrow bit 6 is outside CR6A");
+    crtc_w(0x6a, 0x80);
+    check_bank(0x05, "bit 7 is outside CR6A on every chip");
+    crtc_w(0x6a, 0x7f);
+    check_bank(wide ? 0x7f : 0x3f, wide ? "Vision mask 7Fh" : "narrow mask 3Fh");
+}
+
 /* CR33 bit 4 disables writes to the RAMDAC, 3C6h-3C9h: 86C928 p. 7-3, Vision864 p. 15-3, Trio32/64
    p. 15-4, Trio64V+ pp. 14-2 and 17-5, S3.TXT line 171. A real Trio64V+ drops all four. */
 static void
@@ -600,6 +837,309 @@ test_dac_lock(void)
             check(dac_writes == !lock, "CR33 bit 4 = %d: a write to %03Xh reaches the DAC %d times", lock, port, dac_writes);
         }
     }
+}
+
+/* CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock the timing registers:
+   86C928 pp. 7-5, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864
+   Table 10-1, Vision964 Table 10-1. HTMG locks CR0-CR5 and CR17 bit 2; VTMG
+   locks CR6, CR7 bits 7/5/3/2/0, CR9 bit 5, CR10, CR11 bits 3-0, CR15 and
+   CR16. */
+static void
+test_timing_locks(void)
+{
+    svga_t *svga = &s3.svga;
+
+    /* CR35 bit 5 (LOCK HTMG): CR0-CR5 fully locked, CR17 bit 2 locked. */
+    for (int lock = 0; lock <= 1; lock++) {
+        /* Set known initial values while unlocked. */
+        crtc_w(0x35, 0x00);
+        for (uint8_t reg = 0x00; reg <= 0x05; reg++)
+            crtc_w(reg, 0x00);
+        crtc_w(0x17, 0x00);
+        crtc_w(0x06, 0x00);
+        /* Enable the lock and try to write new values. */
+        crtc_w(0x35, lock ? 0x20 : 0x00);
+        for (uint8_t reg = 0x00; reg <= 0x05; reg++) {
+            crtc_w(reg, 0xff);
+            check(svga->crtc[reg] == (lock ? 0x00 : 0xff),
+                  "CR35 bit 5 = %d: CR%02X is %02X", lock, reg, svga->crtc[reg]);
+        }
+        /* CR17: only bit 2 is locked; the other bits stay writable. */
+        crtc_w(0x17, 0xff);
+        check(svga->crtc[0x17] == (lock ? 0xfb : 0xff),
+              "CR35 bit 5 = %d: CR17 is %02X", lock, svga->crtc[0x17]);
+        /* CR6 is a vertical timing register, not locked by HTMG. */
+        crtc_w(0x06, 0xff);
+        check(svga->crtc[0x06] == 0xff,
+              "CR35 bit 5 = %d: CR6 is %02X (not an HTMG register)", lock, svga->crtc[0x06]);
+    }
+    crtc_w(0x35, 0x00);
+
+    /* CR35 bit 4 (LOCK VTMG): CR6, CR10, CR15, CR16 fully locked;
+       CR7 bits 7/5/3/2/0, CR9 bit 5, CR11 bits 3-0 locked. */
+    for (int lock = 0; lock <= 1; lock++) {
+        /* Set known initial values while unlocked. */
+        crtc_w(0x35, 0x00);
+        crtc_w(0x06, 0x00);
+        crtc_w(0x10, 0x00);
+        crtc_w(0x15, 0x00);
+        crtc_w(0x16, 0x00);
+        crtc_w(0x07, 0x00);
+        crtc_w(0x09, 0x00);
+        crtc_w(0x11, 0x00);
+        crtc_w(0x00, 0x00);
+        /* Enable the lock and try to write new values. */
+        crtc_w(0x35, lock ? 0x10 : 0x00);
+        crtc_w(0x06, 0xff);
+        check(svga->crtc[0x06] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR6 is %02X", lock, svga->crtc[0x06]);
+        crtc_w(0x10, 0xff);
+        check(svga->crtc[0x10] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR10 is %02X", lock, svga->crtc[0x10]);
+        crtc_w(0x15, 0xff);
+        check(svga->crtc[0x15] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR15 is %02X", lock, svga->crtc[0x15]);
+        crtc_w(0x16, 0xff);
+        check(svga->crtc[0x16] == (lock ? 0x00 : 0xff),
+              "CR35 bit 4 = %d: CR16 is %02X", lock, svga->crtc[0x16]);
+        /* CR7: bits 7/5/3/2/0 locked (mask 0xAD), bits 6/4/1 writable. */
+        crtc_w(0x07, 0xff);
+        check(svga->crtc[0x07] == (lock ? 0x52 : 0xff),
+              "CR35 bit 4 = %d: CR7 is %02X", lock, svga->crtc[0x07]);
+        /* CR9: only bit 5 locked. */
+        crtc_w(0x09, 0xff);
+        check(svga->crtc[0x09] == (lock ? 0xdf : 0xff),
+              "CR35 bit 4 = %d: CR9 is %02X", lock, svga->crtc[0x09]);
+        /* CR11: bits 3-0 locked, bits 7-4 writable. Use 0x7F (bit 7 clear)
+           so the CR11 bit 7 protect does not block the CR0 check below. */
+        crtc_w(0x11, 0x7f);
+        check(svga->crtc[0x11] == (lock ? 0x70 : 0x7f),
+              "CR35 bit 4 = %d: CR11 is %02X", lock, svga->crtc[0x11]);
+        /* CR0 is a horizontal timing register, not locked by VTMG. */
+        crtc_w(0x00, 0xff);
+        check(svga->crtc[0x00] == 0xff,
+              "CR35 bit 4 = %d: CR0 is %02X (not a VTMG register)", lock, svga->crtc[0x00]);
+    }
+    crtc_w(0x35, 0x00);
+}
+
+/* CR33 bit 1 (DIS VDE) releases CR7 bits 1 and 6 from the CR11 bit 7 write
+   protect: 86C928 p. 7-3, Trio32/64 p. 12-1, Trio64V+ p. 14-1, Vision864/964
+   p. 10-1. Without DIS VDE, CR11 bit 7 leaves only CR7 bit 4 writable; with
+   it, bits 1, 4 and 6 are writable. */
+static void
+test_cr7_dis_vde(void)
+{
+    svga_t *svga = &s3.svga;
+
+    for (int dis_vde = 0; dis_vde <= 1; dis_vde++) {
+        /* Set a known CR7 value while CR11 bit 7 is clear. */
+        crtc_w(0x11, 0x00);
+        crtc_w(0x07, 0x00);
+        /* Set CR11 bit 7 (write protect) and CR33 bit 1 (DIS VDE). */
+        crtc_w(0x11, 0x80);
+        crtc_w(0x33, dis_vde ? 0x02 : 0x00);
+        /* Write all-ones to CR7: only the writable bits should change. */
+        crtc_w(0x07, 0xff);
+        /* CR11.7 alone: only bit 4 writable -> 0x10.
+           CR11.7 + CR33.1: bits 1, 4, 6 writable -> 0x52. */
+        check(svga->crtc[0x07] == (dis_vde ? 0x52 : 0x10),
+              "CR33 bit 1 = %d: CR7 is %02X after write with CR11.7 set",
+              dis_vde, svga->crtc[0x07]);
+    }
+    crtc_w(0x11, 0x00);
+    crtc_w(0x33, 0x00);
+}
+
+/* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
+   86C928 p. 7-3, Trio32/64 Table 12-1, Trio64V+ Table 14-1, Vision864/964
+   Table 10-1. Only the data write is locked; the index write (attrff = 0) and
+   AR10-AR14 always go through. A locked data write must still toggle attrff. */
+static void
+test_palette_lock(void)
+{
+    svga_t *svga = &s3.svga;
+
+    for (int lock = 0; lock <= 1; lock++) {
+        crtc_w(0x33, lock ? 0x40 : 0x00);
+
+        /* Index write (attrff = 0): always reaches the attribute controller. */
+        svga->attrff = 0;
+        attr_writes  = 0;
+        s3_out(0x3C0, 0x05, &s3);
+        check(attr_writes == 1,
+              "CR33 bit 6 = %d: index write reaches svga_out %d times", lock, attr_writes);
+
+        /* Data write to AR00-AR0F (attrff = 1, attraddr < 0x10). */
+        svga->attrff   = 1;
+        svga->attraddr = 0x05;
+        attr_writes    = 0;
+        s3_out(0x3C0, 0xaa, &s3);
+        if (lock) {
+            /* Locked: svga_out not called, but attrff still toggles (1 -> 0). */
+            check(attr_writes == 0,
+                  "CR33 bit 6 = 1: locked AR05 data write reaches svga_out %d times", attr_writes);
+            check(svga->attrff == 0,
+                  "CR33 bit 6 = 1: locked AR05 data write leaves attrff = %d", svga->attrff);
+        } else {
+            check(attr_writes == 1,
+                  "CR33 bit 6 = 0: AR05 data write reaches svga_out %d times", attr_writes);
+        }
+
+        /* Data write to AR10 (attrff = 1, attraddr >= 0x10): never locked. */
+        svga->attrff   = 1;
+        svga->attraddr = 0x10;
+        attr_writes    = 0;
+        s3_out(0x3C0, 0xbb, &s3);
+        check(attr_writes == 1,
+              "CR33 bit 6 = %d: AR10 data write reaches svga_out %d times", lock, attr_writes);
+
+        /* Same checks through 3C1h, which shares the attribute controller. */
+        svga->attrff   = 1;
+        svga->attraddr = 0x0f;
+        attr_writes    = 0;
+        s3_out(0x3C1, 0xcc, &s3);
+        if (lock) {
+            check(attr_writes == 0,
+                  "CR33 bit 6 = 1: locked AR0F data write via 3C1h reaches svga_out %d times", attr_writes);
+            check(svga->attrff == 0,
+                  "CR33 bit 6 = 1: locked AR0F data write via 3C1h leaves attrff = %d", svga->attrff);
+        } else {
+            check(attr_writes == 1,
+                  "CR33 bit 6 = 0: AR0F data write via 3C1h reaches svga_out %d times", attr_writes);
+        }
+    }
+    crtc_w(0x33, 0x00);
+    svga->attrff = 0;
+}
+
+/* A GR06 write must not bring the VGA window back over a region the MMIO
+   window or linear addressing has taken, but it also must not kill a VGA
+   window that does not overlap the taken region. The shared svga_out()
+   remaps svga->mapping on GR06 bits 3-2, so s3_out() re-runs
+   s3_updatemapping() after the write, and s3_updatemapping() turns the
+   VGA window off only when it overlaps the taken region: MMIO at
+   A0000h-AFFFFh (Trio32/64 book 13.3.1, Vision964 CR53 bit 4), MMIO at
+   B8000h-BFFFFh on the Trio64V+/V2 with CR53 bit 5 (which leaves
+   A0000h-B7FFFh free for VGA memory, Trio64V+ 15.3.1 and CR53 bit 5), and
+   linear addressing, which takes only A0000h-AFFFFh (Trio32/64 CR58 bit
+   4). With neither enabled, GR06 maps the VGA window as usual. */
+static void
+test_gr06_mmio_window(void)
+{
+    svga_t *svga = &s3.svga;
+
+    /* card_setup() leaves CR53 = 10h and GR06 = 00h: the MMIO window is at
+       A0000h and the 128K VGA window overlaps it, so the VGA window is off.
+       A mode 3 set writes GR06 = 04h (then 0Eh) for the font load. */
+    check(!svga->mapping.enable && s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: setup leaves the MMIO window at A0000h");
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x04, &s3);
+    /* GR06 = 04h: 64K at A0000h still overlaps the MMIO window, so the VGA
+       window stays off. */
+    check(!svga->mapping.enable, "CR53 = 10h: GR06 = 04h re-enables the VGA window at %05Xh",
+          svga->mapping.base);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: GR06 = 04h moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+    check(svga->gdcreg[6] == 0x04, "CR53 = 10h: GR06 reads back %02Xh", svga->gdcreg[6]);
+    /* GR06 = 0Eh: 32K at B8000h does not overlap the MMIO window at
+       A0000h-AFFFFh, so the VGA window comes back at B8000h. */
+    s3_out(0x3cf, 0x0e, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xb8000) && (svga->mapping.size == 0x8000),
+          "CR53 = 10h: GR06 = 0Eh gives VGA window %05Xh/%05Xh, not B8000h/8000h",
+          svga->mapping.base, svga->mapping.size);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "CR53 = 10h: GR06 = 0Eh moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+
+    /* Trio64V+/V2, CR53 bit 5: the MMIO window moves to B8000h-BFFFFh and
+       A0000h-B7FFFh is left free for VGA memory, so GR06 = 04h (64K at
+       A0000h) must map VGA. GR06 is 0Eh here, so 04h changes its bits 3-2
+       and exercises the remap. */
+    if (s3.chip >= S3_TRIO64V) {
+        crtc_w(0x53, 0x30);
+        s3_out(0x3ce, 6, &s3);
+        s3_out(0x3cf, 0x04, &s3);
+        check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+              "CR53 = 30h: GR06 = 04h gives VGA window %05Xh/%05Xh, not A0000h/10000h",
+              svga->mapping.base, svga->mapping.size);
+        check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xb8000),
+              "CR53 = 30h: GR06 = 04h moves the MMIO window to %05Xh", s3.mmio_mapping.base);
+    }
+
+    /* CR58 bit 4 (linear addressing) takes only A0000h-AFFFFh, so GR06 =
+       0Eh (32K at B8000h) stays mapped. A 2MB linear window at 400000h
+       keeps the 64K-at-A0000h banking exception from applying; the base
+       stays below 1000000h so the 24-bit mask the 86C928/801/805 apply
+       to the linear base does not clear it. On the Trio64V+/V2 GR06 is
+       04h here, so the 0Eh write moves the window; on the other chips it
+       is already 0Eh and the CR58 write above ran the recalc with the
+       B8000h window. */
+    crtc_w(0x53, 0x00);
+    crtc_w(0x59, 0x00);
+    crtc_w(0x5a, 0x40);
+    crtc_w(0x58, 0x12);
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x0e, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xb8000) && (svga->mapping.size == 0x8000),
+          "CR58 = 12h: GR06 = 0Eh gives VGA window %05Xh/%05Xh, not B8000h/8000h",
+          svga->mapping.base, svga->mapping.size);
+    check(s3.linear_mapping.enable && (s3.linear_mapping.base == 0x400000),
+          "CR58 = 12h: linear window is at %05Xh, not 400000h", s3.linear_mapping.base);
+    crtc_w(0x58, 0x00);
+
+    /* MMIO and linear both off: GR06 maps the VGA window as usual. GR06 is
+       0Eh here, so 00h changes its bits 3-2 on every chip. */
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x00, &s3);
+    check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x20000) && !s3.mmio_mapping.enable,
+          "CR53 = 00h: GR06 = 00h gives VGA window %05Xh/%05Xh, MMIO %d",
+          svga->mapping.base, svga->mapping.size, s3.mmio_mapping.enable);
+}
+
+/* Linear addressing with a 64K window at A0000h leaves A0000h-AFFFFh to
+   the banked VGA window (Trio32/64 CR58 bit 4), so s3_updatemapping() maps
+   the VGA window there whatever GR06 selects. MMIO turned on through
+   4AE8h bit 5 instead of CR53 bit 4 ("ORed with bit 4 of CR53 and is
+   equivalent to it", Trio32/64 4AE8h bit 5) must still take that window
+   away: the overlap test has to use the A0000h window, not the B8000h one
+   GR06 selects. On the Trio64V+/V2, CR53 bit 5 puts the MMIO window at
+   B8000h instead, so the banked window at A0000h stays. */
+static void
+test_banked_linear_mmio_window(void)
+{
+    svga_t *svga = &s3.svga;
+
+    crtc_w(0x53, 0x00);
+    s3_out(0x3ce, 6, &s3);
+    s3_out(0x3cf, 0x0e, &s3); /* 32K at B8000h */
+    crtc_w(0x59, 0x00);
+    crtc_w(0x5a, 0x0a); /* Linear base A0000h */
+    crtc_w(0x58, 0x10); /* Linear addressing, 64K window */
+    check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+          "64K linear window at A0000h: VGA window %05Xh/%05Xh, not A0000h/10000h",
+          svga->mapping.base, svga->mapping.size);
+
+    s3_accel_out(0x4ae8, 0x21, &s3); /* 4AE8h bit 5: MMIO */
+    check(!svga->mapping.enable, "4AE8h bit 5: the VGA window stays at %05Xh over the MMIO window",
+          svga->mapping.base);
+    check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xa0000),
+          "4AE8h bit 5: MMIO window %d at %05Xh, not at A0000h", s3.mmio_mapping.enable, s3.mmio_mapping.base);
+
+    if (s3.chip >= S3_TRIO64V) {
+        crtc_w(0x53, 0x20); /* MMIO window at B8000h */
+        check(svga->mapping.enable && (svga->mapping.base == 0xa0000) && (svga->mapping.size == 0x10000),
+              "4AE8h bit 5, CR53 = 20h: VGA window %d at %05Xh/%05Xh, not A0000h/10000h",
+              svga->mapping.enable, svga->mapping.base, svga->mapping.size);
+        check(s3.mmio_mapping.enable && (s3.mmio_mapping.base == 0xb8000),
+              "4AE8h bit 5, CR53 = 20h: MMIO window %d at %05Xh, not at B8000h",
+              s3.mmio_mapping.enable, s3.mmio_mapping.base);
+        crtc_w(0x53, 0x00);
+    }
+
+    s3_accel_out(0x4ae8, 0x01, &s3);
+    crtc_w(0x58, 0x00);
+    crtc_w(0x5a, 0x00);
 }
 
 /* CUR_X and CUR_Y (86E8h, 82E8h) are read/write: 86C928 p. 10-5, Vision864 p. 18-4,
@@ -632,6 +1172,23 @@ test_bee8_port(void)
     port_w(0xbee8, 0x0000 | 7);
     port_w(0x9ae8, 0x40b1);
     check_rows(8);
+}
+
+static void
+test_pix_cntl_readback(void)
+{
+    port_w(0xbee8, 0xa000);
+    port_w(0xbee8, 0xf005);
+    if (cur_chip->bit & (C_911 | C_924)) {
+        check(port_r(0xbee8) == 0xffff, "unexpected PIX_CNTL readback");
+        return;
+    }
+    check(port_r(0xbee8) == 0xa000, "PIX_CNTL index");
+    port_w(0xbee8, 0xa084);
+    port_w(0xbee8, 0xe020);
+    port_w(0xbee8, 0xf005);
+    check(port_r(0xbee8) == 0xa084, "PIX_CNTL index and data");
+    check(port_r(0xbee8) == 0x0020, "READ_SEL advances to MULT_MISC");
 }
 
 /* A doubleword store to BEE8h in the standard MMIO window writes one 16-bit register:
@@ -1143,6 +1700,22 @@ test_pc98_melco_wsn_v(void)
         pc98_wsn_v_f1_writew(0xf103d4, 0x0059, &s3);
         pc98_wsn_v_f1_writew(0xf103d4, 0x405a, &s3);
 
+        /* The Windows 95 driver ends odd-byte monochrome rows with a byte at PIX_TRANS. */
+        port_w(0xbae8, 0x0027);
+        port_w(0xb6e8, 0x0007);
+        color_w(0xa6e8, color());
+        color_w(0xa2e8, 0);
+        port_w(0xbee8, 0xa080);
+        xfer_start(24, CMD_XFER | CMD_PX_MD | 0x200);
+        for (int y = 0; y < XH; y++) {
+            pc98_wsn_v_f1_writew(0xf1e2e8, 0x0080 >> y, &s3);
+            pc98_wsn_v_f1_writeb(0xf1e2e8, 0x01 << y, &s3);
+        }
+        for (int y = 0; y < XH; y++)
+            for (int x = 0; x <= 24; x++)
+                check(pix(XX + x, XY + y) == ((x == y || x == 23 - y) ? color() : 0),
+                      "WSN-V%d: mixed word/byte PIX_TRANS at (%d, %d)", is_v4 ? 4 : 2, x, y);
+
         /* Program 53E2h VRAM bank = 0x80 (bank 0) and MMIO bank = 0x15 (0xA8000). */
         pc98_wsn_v_port_out(0x53e3, 0xff, &s3);
         pc98_wsn_v_port_out(0x53e2, 0x80, &s3);
@@ -1231,6 +1804,13 @@ test_xfer_end_11b(void)
 
 /* Chips with a databook here, whose BitBLT examples the BitBLT tests encode. */
 #define C_BOOK (C_928 | C_928PCI | C_864 | C_964 | C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2)
+
+/* Chips with the CR33/CR35 write-protection locks: the 86C928 (pp. 7-3
+   and 7-5), Vision864/964 and Trio32/64/V+ books document them, and the
+   Vision868/968 and Trio64V2 books, which describe only how those chips
+   differ, list no change to CR33 or CR35. S3_HAS_CR33_CR35_LOCKS() in
+   vid_s3.c has the details. */
+#define C_CR33_CR35_LOCKS (C_928 | C_928PCI | C_BUS32)
 
 /* BitBLT, draw, write, X major (bit 6 = 0); bits 7 and 5 are the Y and X directions. */
 #define CMD_BLT 0xc011
@@ -3008,19 +3588,371 @@ test_packed_err_term2(void)
     check(diff, "a wrong ERR_TERM2 draws the same trapezoid");
 }
 
+static int
+setup_decode_family(void)
+{
+    return (cur_chip->chip >= S3_VISION964) && (cur_chip->chip < S3_TRIO64V);
+}
+
+static int
+vse_decode_family(void)
+{
+    return cur_chip->chip >= S3_TRIO64V;
+}
+
+static void
+check_mappings_off(void)
+{
+    check(!s3.svga.mapping.enable && !s3.linear_mapping.enable && !s3.mmio_mapping.enable && !s3.new_mmio_mapping.enable,
+          "a memory mapping is still enabled while decoding is off");
+}
+
+static void
+check_setup_decode_off(void)
+{
+    check(io[0x3d4].outb == NULL && io[0x42e8].outb == NULL,
+          "video I/O is still decoded while AD DEC is clear");
+    if (s3.svga.crtc[0x65] & 0x04) {
+        check(io[0x3c3].outb != NULL, "the relocated 3C3h setup port is not decoded");
+        check(io[0x46e8].outb == NULL, "46E8h is decoded although CR65 relocates setup to 3C3h");
+    } else {
+        check(io[0x46e8].outb != NULL, "the 46E8h setup port is not decoded");
+        check(io[0x3c3].outb == NULL, "3C3h is decoded although CR65 selects 46E8h");
+    }
+    check_mappings_off();
+}
+
+static void
+check_vse_decode_off(void)
+{
+    check(io[0x3d4].outb == NULL && io[0x3c5].outb == NULL,
+          "standard VGA I/O is still decoded while VGA ENB is clear");
+    check(io[0x3c3].outb != NULL, "3C3h is not decoded so VGA ENB can be set again");
+    check(io[0x46e8].outb != NULL && io[0x42e8].outb != NULL,
+          "VGA ENB incorrectly removed the independent accelerator ports");
+    check(s3_in(0x3c3, &s3) == 0, "3C3h does not read back VGA ENB = 0");
+}
+
+static void
+check_decode_on(void)
+{
+    check(io[0x3d4].outb != NULL && io[0x42e8].outb != NULL,
+          "the card did not return to enabled I/O decoding");
+    if (setup_decode_family()) {
+        if (s3.svga.crtc[0x65] & 0x04) {
+            check(io[0x3c3].outb != NULL && io[0x46e8].outb == NULL,
+                  "CR65 did not leave setup relocated to 3C3h");
+        } else {
+            check(io[0x46e8].outb != NULL && io[0x3c3].outb == NULL,
+                  "CR65 did not leave setup at 46E8h");
+        }
+    } else if (vse_decode_family()) {
+        check(io[0x3c3].outb != NULL && io[0x46e8].outb != NULL,
+              "V+/V2 lost either its VGA enable or accelerator register port");
+        check(s3_in(0x3c3, &s3) == 1, "3C3h does not read back VGA ENB = 1");
+    }
+}
+
+static void
+write_decode_enable(int enabled)
+{
+    if (vse_decode_family())
+        s3_out(0x3c3, enabled ? 0x01 : 0x00, &s3);
+    else if (s3.svga.crtc[0x65] & 0x04)
+        s3_out(0x3c3, enabled ? 0x08 : 0x00, &s3);
+    else
+        s3_accel_out(0x46e8, enabled ? 0x08 : 0x00, &s3);
+}
+
+/* Vision/Trio32/Trio64 with CR65 bit 2 clear: 46E8h bit 3 is AD DEC. The
+   unselected 3C3h address is not another enable register. */
+static void
+test_decode_46e8(void)
+{
+    if (!setup_decode_family())
+        return;
+
+    check_decode_on();
+    uint16_t saved = s3.accel.setup_md;
+    s3_out(0x3c3, 0x00, &s3);
+    check(s3.accel.setup_md == saved, "an unselected 3C3h write changed SETUP_MD");
+    check_decode_on();
+
+    s3_accel_out(0x46e8, 0x00, &s3);
+    check_setup_decode_off();
+    s3_accel_out(0x46e8, 0x10, &s3); /* Setup mode, but AD DEC is still clear. */
+    check_setup_decode_off();
+    check((s3.accel.setup_md & 0xff) == 0x10, "the repeated off write did not store SETUP_MD");
+
+    /* SR9 writes used to call s3_io_set() directly and undo the disable. */
+    s3_out(0x3c4, 0x09, &s3);
+    s3_out(0x3c5, 0x00, &s3);
+    check_setup_decode_off();
+
+    s3_accel_out(0x46e8, 0x08, &s3);
+    check_decode_on();
+    check(s3.mmio_mapping.enable, "MMIO was not restored after repeated off writes");
+}
+
+/* CR65 bit 2 relocates the same SETUP_MD register to 3C3h. Bit 3 remains AD
+   DEC: 01h turns decoding off and 08h turns it on (Trio32/64 14.6). */
+static void
+test_decode_3c3_relocated(void)
+{
+    if (!setup_decode_family())
+        return;
+
+    crtc_w(0x65, 0x04);
+    check_decode_on();
+    uint16_t saved = s3.accel.setup_md;
+    s3_accel_out(0x46e8, 0x00, &s3);
+    check(s3.accel.setup_md == saved, "an unselected 46E8h write changed the relocated register");
+    check_decode_on();
+
+    s3_out(0x3c3, 0x01, &s3);
+    check_setup_decode_off();
+    check((s3.accel.setup_md & 0xff) == 0x01, "3C3h bit 0 was incorrectly treated as the enable");
+    s3_out(0x3c3, 0x10, &s3);
+    check_setup_decode_off();
+    s3_out(0x3c3, 0x08, &s3);
+    check_decode_on();
+    check(s3.mmio_mapping.enable, "MMIO was not restored by 3C3h AD DEC");
+
+    crtc_w(0x65, 0x00);
+    check_decode_on();
+    check((s3.accel.setup_md & 0xff) == 0x08, "relocating setup did not preserve AD DEC");
+    saved = s3.accel.setup_md;
+    s3_out(0x3c3, 0x00, &s3);
+    check(s3.accel.setup_md == saved, "3C3h changed SETUP_MD while 46E8h was selected");
+    check_decode_on();
+}
+
+/* Trio64V+/V2: 3C3h bit 0 is VGA ENB, CR65 bits 2-0 are reserved, and 46E8h
+   bit 3 is not an enable. The V2 booklet inherits this from the V+ book. */
+static void
+test_decode_vse_3c3(void)
+{
+    if (!vse_decode_family())
+        return;
+
+    check_decode_on();
+    crtc_w(0x65, 0x07);
+    check_decode_on();
+    s3_accel_out(0x46e8, 0x00, &s3);
+    check_decode_on();
+
+    s3_out(0x3c3, 0x00, &s3);
+    check_vse_decode_off();
+    check(s3.mmio_mapping.enable, "VGA ENB incorrectly disabled the independent MMIO window");
+    s3_accel_out(0x46e8, 0x08, &s3);
+    check_vse_decode_off();
+    s3_out(0x3c3, 0x00, &s3);
+    check_vse_decode_off();
+
+    s3_out(0x3c4, 0x09, &s3);
+    s3_out(0x3c5, 0x00, &s3);
+    check_vse_decode_off();
+    s3_out(0x3c3, 0x01, &s3);
+    check_decode_on();
+    check(s3.mmio_mapping.enable, "MMIO did not survive the VGA disable/enable pair");
+    crtc_w(0x65, 0x00);
+    check_decode_on();
+}
+
+/* The V+ book calls bit 0 a VGA display enable but does not define it as an
+   accelerator/MMIO/linear enable. Only standard VGA I/O and the banked VGA
+   aperture are gated; the other windows keep their existing controls. */
+static void
+test_decode_vse_scope(void)
+{
+    if (!vse_decode_family())
+        return;
+
+    s3.pci = 1;
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    crtc_w(0x58, 0x11); /* Linear framebuffer, 1 MB. */
+    crtc_w(0x59, 0x10); /* Linear base 10000000h. */
+    crtc_w(0x53, 0x18); /* Standard and linear-base MMIO windows. */
+    check(s3.linear_mapping.enable && s3.mmio_mapping.enable && s3.new_mmio_mapping.enable,
+          "the test could not enable its linear and MMIO windows");
+
+    s3_out(0x3c3, 0x00, &s3);
+    check_vse_decode_off();
+    check(s3.linear_mapping.enable && s3.mmio_mapping.enable && s3.new_mmio_mapping.enable,
+          "VGA ENB disabled an accelerator memory window");
+    s3_out(0x3c3, 0x01, &s3);
+
+    crtc_w(0x58, 0x00);
+    crtc_w(0x53, 0x00);
+    check(s3.svga.mapping.enable && !s3.linear_mapping.enable && !s3.mmio_mapping.enable && !s3.new_mmio_mapping.enable,
+          "the test could not select only the banked VGA aperture");
+    s3_out(0x3c3, 0x00, &s3);
+    check_vse_decode_off();
+    check(!s3.svga.mapping.enable, "VGA ENB left the banked VGA aperture enabled");
+    s3_out(0x3c3, 0x01, &s3);
+    check_decode_on();
+    check(s3.svga.mapping.enable, "the banked VGA aperture was not restored");
+}
+
+/* PCI COMMAND is a second enable, not a way to override AD DEC. */
+static void
+test_decode_pci_command(void)
+{
+    if (!setup_decode_family())
+        return;
+
+    s3.pci = 1;
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    s3_accel_out(0x46e8, 0x00, &s3);
+    check_setup_decode_off();
+
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    check_setup_decode_off();
+    s3_pci_write(0, 0x13, 1, 0x10, &s3);
+    check_mappings_off();
+
+    s3_accel_out(0x46e8, 0x08, &s3);
+    check_decode_on();
+    check(s3.mmio_mapping.enable, "the card did not re-enable with PCI memory on");
+
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_MEM, &s3);
+    check(io[0x3d4].outb == NULL && io[0x46e8].outb == NULL && io[0x3c3].outb == NULL && io[0x42e8].outb == NULL,
+          "PCI COMMAND.I/O clear left an I/O port decoded");
+    check(s3.mmio_mapping.enable, "PCI COMMAND.I/O clear disabled memory decoding");
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    check_decode_on();
+
+    s3_accel_out(0x46e8, 0x00, &s3);
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO, &s3);
+    check_setup_decode_off();
+    s3_accel_out(0x46e8, 0x08, &s3);
+    check_decode_on();
+    check_mappings_off();
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    check(s3.mmio_mapping.enable, "PCI COMMAND.MEM set did not restore MMIO");
+}
+
+/* V+/V2 PCI I/O removes every port, including 3C3h. PCI memory and VGA ENB
+   remain independent, and a config write cannot revive standard VGA I/O. */
+static void
+test_decode_vse_pci_command(void)
+{
+    if (!vse_decode_family())
+        return;
+
+    s3.pci = 1;
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    s3_out(0x3c3, 0x00, &s3);
+    check_vse_decode_off();
+    check(s3.mmio_mapping.enable, "the test could not enable MMIO");
+
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    check_vse_decode_off();
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_MEM, &s3);
+    check(io[0x3d4].outb == NULL && io[0x3c3].outb == NULL && io[0x46e8].outb == NULL && io[0x42e8].outb == NULL,
+          "PCI COMMAND.I/O clear left a V+/V2 port decoded");
+    check(s3.mmio_mapping.enable, "PCI COMMAND.I/O clear disabled V+/V2 memory decoding");
+
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO, &s3);
+    check_vse_decode_off();
+    check_mappings_off();
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    check_vse_decode_off();
+    check(s3.mmio_mapping.enable, "PCI COMMAND.MEM did not restore the independent MMIO window");
+    s3_out(0x3c3, 0x01, &s3);
+    check_decode_on();
+}
+
+/* Re-enable recomputes all setup-family windows from persistent registers and
+   PCI COMMAND; it does not restore a snapshot taken by an earlier off write. */
+static void
+test_decode_restore(void)
+{
+    if (!setup_decode_family())
+        return;
+
+    s3.pci = 1;
+    s3_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &s3);
+    crtc_w(0x58, 0x11);
+    crtc_w(0x59, 0x10);
+    crtc_w(0x53, 0x18);
+    check(s3.linear_mapping.enable && s3.mmio_mapping.enable && s3.new_mmio_mapping.enable,
+          "the test could not enable its linear and MMIO windows");
+
+    s3_accel_out(0x46e8, 0x00, &s3);
+    check_setup_decode_off();
+    s3_accel_out(0x46e8, 0x10, &s3);
+    check_setup_decode_off();
+    s3_accel_out(0x46e8, 0x08, &s3);
+    check_decode_on();
+    check(s3.linear_mapping.enable, "the linear window was not restored");
+    check(s3.mmio_mapping.enable, "the standard MMIO window was not restored");
+    check(s3.new_mmio_mapping.enable, "the linear-base MMIO window was not restored");
+}
+
+/* A reset copies the initialization state back over a currently disabled
+   card. Non-PCI handlers must be recomputed too, while the saved mapping and
+   timer list links remain intact. */
+static void
+test_decode_reset(void)
+{
+    if (cur_chip->chip < S3_VISION964)
+        return;
+
+    s3_t reset_state;
+    s3.pci = 0;
+    write_decode_enable(1);
+    check_decode_on();
+    s3.reset_state = &reset_state;
+    reset_state    = s3;
+
+    write_decode_enable(0);
+    if (vse_decode_family())
+        check_vse_decode_off();
+    else
+        check_setup_decode_off();
+
+    s3_reset(&s3);
+    check_decode_on();
+    check(s3.mmio_mapping.enable, "reset did not recompute the restored MMIO mapping");
+    if (vse_decode_family())
+        check(s3.vse_3c3 == 1, "reset did not restore V+/V2 VGA ENB");
+    else
+        check(s3.accel.setup_md & 0x0008, "reset did not restore AD DEC");
+}
+
 int
 main(int argc, char **argv)
 {
     verbose = (argc > 1) && !strcmp(argv[1], "-v");
 
     test_init_io();
+    test_pc98_wab_b_readback();
     test_pc98_linear_window();
     test_pc98_host_data();
     test_pc98_melco_wsn_v();
 
     run("dac_lock", test_dac_lock, C_ALL);
+    run("gr06_mmio_window", test_gr06_mmio_window, C_MMIO);
+    run("banked_linear_mmio_window", test_banked_linear_mmio_window, C_MMIO);
+    run("decode_46e8", test_decode_46e8, C_SETUP_DECODE);
+    run("decode_3c3_relocated", test_decode_3c3_relocated, C_SETUP_DECODE);
+    run("decode_vse_3c3", test_decode_vse_3c3, C_VSE_DECODE);
+    run("decode_vse_scope", test_decode_vse_scope, C_VSE_DECODE);
+    run("decode_pci_command", test_decode_pci_command, C_SETUP_DECODE);
+    run("decode_vse_pci_command", test_decode_vse_pci_command, C_VSE_DECODE);
+    run("decode_restore", test_decode_restore, C_SETUP_DECODE);
+    run("decode_reset", test_decode_reset, C_DECODE);
+    run("timing_locks", test_timing_locks, C_CR33_CR35_LOCKS);
+    run("cr7_dis_vde", test_cr7_dis_vde, C_CR33_CR35_LOCKS);
+    run("palette_lock", test_palette_lock, C_CR33_CR35_LOCKS);
     run("cur_xy", test_cur_xy, C_ALL);
+    run("bank_priority", test_bank_priority, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("bank_enable_write", test_bank_enable_write, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("bank_readback", test_bank_readback, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("bank_masks", test_bank_masks, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("bee8_port", test_bee8_port, C_ALL);
+    run("pix_cntl_readback", test_pix_cntl_readback, C_ALL);
     run("bee8_mmio32", test_bee8_mmio32,
         C_928 | C_928PCI | C_864 | C_868 | C_964 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("packed_mmio", test_packed_mmio, C_868 | C_968 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);

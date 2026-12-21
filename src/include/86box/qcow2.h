@@ -44,8 +44,7 @@ typedef enum qcow2_result_t {
     QCOW2_ERR_BACKING       = -10,
     QCOW2_ERR_EXISTS        = -11,
     QCOW2_ERR_TOO_LARGE     = -12,
-    QCOW2_ERR_DATA_FILE     = -14, /* The external data file is missing or was not allowed. */
-    QCOW2_ERR_NOT_FOUND     = -15  /* No bitmap with that name. */
+    QCOW2_ERR_DATA_FILE     = -14  /* The external data file is missing or was not allowed. */
 } qcow2_result_t;
 
 /* Why an image is read-only; a bit mask, 0 when the image is writable. */
@@ -83,16 +82,12 @@ typedef struct qcow2_create_params_t {
     const char *backing_file;
     /* Fail with QCOW2_ERR_EXISTS instead of replacing an existing file. */
     int exclusive;
-    /* 0 or 3: version 3; 2: version 2, for very old readers. */
-    int version;
-    /* Allocate every L2 table up front. */
-    int preallocate_metadata;
-    /* Subclusters (version 3, clusters of at least 16 KiB). */
+    /* Subclusters (clusters of at least 16 KiB). */
     int extended_l2;
-    /* 0: deflate, 1: zstd (version 3). */
+    /* 0: deflate, 1: zstd. */
     int compression_type;
     /* Reference count width in bits, a power of two from 1 to 64; 0
-       selects 16. Version 2 images always use 16. */
+       selects 16. */
     int refcount_bits;
 } qcow2_create_params_t;
 
@@ -169,40 +164,17 @@ extern int qcow2_write_compressed(qcow2_t *q, uint64_t offset, const void *buffe
 extern int qcow2_grow(qcow2_t *q, uint64_t new_size);
 extern int qcow2_shrink(qcow2_t *q, uint64_t new_size);
 
-/* Persistent dirty bitmaps, as 'qemu-img bitmap' manages them. An enabled
-   bitmap records every write while the image is open in 86Box. */
-typedef struct qcow2_bitmap_info_t {
-    char     name[1024];
-    uint64_t granularity; /* Guest bytes per bit. */
-    int      enabled;     /* Records writes (QEMU's "auto" flag). */
-    int      in_use;      /* Left inconsistent by a program that did not save it. */
-    int      foreign;     /* Of a kind this backend does not understand; kept as it is. */
-    uint64_t dirty_bytes; /* Guest bytes marked as written; UINT64_MAX if unknown. */
-} qcow2_bitmap_info_t;
-
-extern int qcow2_bitmap_count(const qcow2_t *q);
-extern int qcow2_bitmap_get(qcow2_t *q, int index, qcow2_bitmap_info_t *info);
-/* granularity 0 selects the cluster size. */
-extern int qcow2_bitmap_add(qcow2_t *q, const char *name, uint64_t granularity, int enabled);
-extern int qcow2_bitmap_remove(qcow2_t *q, const char *name);
-extern int qcow2_bitmap_enable(qcow2_t *q, const char *name, int enabled);
-extern int qcow2_bitmap_clear(qcow2_t *q, const char *name);
-/* Adds the bits of source to target; granularities may differ. */
-extern int qcow2_bitmap_merge(qcow2_t *q, const char *target, const char *source);
-
 /* Compares every reference count with the references found, as
    'qemu-img check' does. With repair, rebuilds the reference counts of a
    writable image when they differ. */
 extern int qcow2_check(qcow2_t *q, int repair, qcow2_check_result_t *result);
 
-/* Writes every cluster the image maps into its backing image, then empties
-   the image. The backing image must be writable. */
-extern int qcow2_commit(qcow2_t *q);
 /* Points the image at another backing file (format NULL to probe it).
    name NULL or empty removes the backing file; the image must then hold
    all its data. The new backing file is opened before the header changes. */
 extern int qcow2_set_backing(qcow2_t *q, const char *name, const char *format);
 
+/* Creates a version 3 image. */
 extern int         qcow2_create(const qcow2_create_params_t *params);
 extern const char *qcow2_strerror(int error);
 

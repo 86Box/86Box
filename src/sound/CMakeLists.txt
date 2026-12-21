@@ -55,6 +55,9 @@ add_library(snd OBJECT
     snd_csm.c
     snd_cmi8x38.c
     snd_solo1.c
+    snd_maestro.c
+    snd_maestro_core.c
+    snd_maestro_dsp.c
     snd_covox.c
     snd_cs423x.c
     snd_ibm_speech.c
@@ -104,6 +107,7 @@ add_library(snd OBJECT
     snd_sensation.c
     snd_ymf701.c
     snd_ymf71x.c
+    snd_ymf7xx.c
     sound_util.c
     # NEC PC-9801-26K / PC-9801-86
     snd_pc98_opn.cpp
@@ -283,4 +287,5 @@ if(SERIALPORT_FOUND OR DEFINED LIBSERIALPORT_ROOT)
 endif()
 
 add_subdirectory(resid-fp)
+set_property(SOURCE snd_resid.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
 target_link_libraries(86Box resid-fp)

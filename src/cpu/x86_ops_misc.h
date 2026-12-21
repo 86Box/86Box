@@ -363,7 +363,7 @@ opF7_w_a16(uint32_t fetchdat)
             PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x30: /*DIV AX,w*/
-            templ = (DX << 16) | AX;
+            templ = ((uint32_t) DX << 16) | AX;
             if (dst)
                 templ2 = templ / dst;
             if (dst && !(templ2 & 0xffff0000)) {
@@ -477,7 +477,7 @@ opF7_w_a32(uint32_t fetchdat)
             PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x30: /*DIV AX,w*/
-            templ = (DX << 16) | AX;
+            templ = ((uint32_t) DX << 16) | AX;
             if (dst)
                 templ2 = templ / dst;
             if (dst && !(templ2 & 0xffff0000)) {
@@ -1199,6 +1199,23 @@ static int
 opRSM(UNUSED(uint32_t fetchdat))
 {
     if (in_smm) {
+        leave_smm();
+        if (smi_latched)
+            enter_smm(smm_in_hlt);
+        CPU_BLOCK_END();
+        return 0;
+    }
+    cpu_state.pc = cpu_state.oldpc;
+    x86illegal();
+    return 1;
+}
+
+/* The AMD Am486DXL/DXL2 leave SMM with 0F 07 (LOADALL386 from ES:EDI). */
+static int
+opRSM_am486dxl(uint32_t fetchdat)
+{
+    if (is_am486dxl && in_smm) {
+        opLOADALL386(fetchdat);
         leave_smm();
         if (smi_latched)
             enter_smm(smm_in_hlt);

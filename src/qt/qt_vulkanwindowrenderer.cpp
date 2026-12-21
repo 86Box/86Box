@@ -45,6 +45,8 @@ extern "C"
 #    include "qt_osd.hpp"
 #    include "qt_slangp.hpp"
 
+using namespace vma86box;
+
 extern "C" {
 #    include <86box/86box.h>
 #    include <86box/path.h>

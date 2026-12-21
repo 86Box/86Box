@@ -1,9 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2013 Leandro Nini <drfiemost@users.sourceforge.net>
- * Copyright 2007-2010 Antti Lankila
- * Copyright (C) 2004  Dag Lem <resid@nimrod.no>
+ * Copyright 2026 Leandro Nini <drfiemost@users.sourceforge.net>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,29 +18,39 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-#ifndef POTENTIOMETER_H
-#define POTENTIOMETER_H
+#ifndef PASSTHROUGH_H
+#define PASSTHROUGH_H
+
+#include "Resampler.h"
 
 namespace reSIDfp
 {
 
 /**
- * Potentiometer representation.
- *
- * This class will probably never be implemented in any real way.
- *
- * @author Ken Händel
- * @author Dag Lem
+ * Pass through with no resampling.
  */
-class Potentiometer
+class PassThrough final : public Resampler
 {
+    friend class State;
+
+private:
+    /// Last sample
+    int32_t outputValue = 0;
+
 public:
-    /**
-     * Read paddle value. Not modeled.
-     *
-     * @return paddle value (always 0xff)
-     */
-    unsigned char readPOT() const { return 0xff; }
+    bool input(int32_t sample) override
+    {
+        outputValue = sample;
+
+        return true;
+    }
+
+    int32_t output() const override { return outputValue; }
+
+    void reset() override
+    {
+        outputValue = 0;
+    }
 };
 
 } // namespace reSIDfp
