@@ -20,7 +20,13 @@ static unsigned    failures;
         }                                                           \
     } while (0)
 
-#ifndef _WIN32
+#ifdef _WIN32
+size_t
+mbstoc16s(uint16_t dst[], const char src[], int len)
+{
+    return MultiByteToWideChar(CP_UTF8, 0, src, -1, (LPWSTR) dst, len);
+}
+#else
 #    include <strings.h>
 int
 stricmp(const char *a, const char *b)
