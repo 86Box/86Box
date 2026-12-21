@@ -12,7 +12,7 @@ sf_F2XM1(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     result = (fpu_type == FPU_387) ? f2xm1_387(FPU_read_regi(0), &status)
                                    : f2xm1(FPU_read_regi(0), &status);
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0))
@@ -38,7 +38,7 @@ sf_FYL2X(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 1, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     result = fyl2x(FPU_read_regi(0), FPU_read_regi(1), &status);
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
         FPU_pop();
@@ -77,7 +77,7 @@ sf_FPTAN(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     y      = FPU_read_regi(0);
     if (ftan(&y, &status) == -1) {
         fpu_state.swd |= FPU_SW_C2;
@@ -131,7 +131,7 @@ sf_FPATAN(uint32_t fetchdat)
         FPU_save_regi(a, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     result = fpatan(a, b, &status);
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
         FPU_pop();
@@ -172,7 +172,7 @@ sf_FXTRACT(uint32_t fetchdat)
         goto next_ins;
     }
 
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = extF80_extract(&a, &status);
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0)) {
@@ -207,7 +207,7 @@ sf_FPREM1(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(1);
     flags  = floatx80_ieee754_remainder(a, b, &result, &quotient, &status);
@@ -255,7 +255,7 @@ sf_FPREM(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(1);
     // handle unsupported extended double-precision floating encodings
@@ -298,7 +298,7 @@ sf_FYL2XP1(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 1, 1);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     /* Intel's own FYL2XP1 results sit below the correctly rounded value: both of CHKCOP's
        reference results (8087/287 and 387) are the exact value truncated, not rounded
        (fractions .658 and .502 ulp). Round toward zero to match. */
@@ -344,7 +344,7 @@ sf_FSINCOS(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     y      = FPU_read_regi(0);
     if (fsincos(y, &sin_y, &cos_y, &status) == -1) {
         fpu_state.swd |= FPU_SW_C2;
@@ -377,7 +377,7 @@ sf_FSCALE(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     result = extF80_scale(FPU_read_regi(0), FPU_read_regi(1), &status);
     if (!FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0))
         FPU_save_regi(result, 0);
@@ -404,7 +404,7 @@ sf_FSIN(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     y      = FPU_read_regi(0);
     if (fsin(&y, &status) == -1) {
         fpu_state.swd |= FPU_SW_C2;
@@ -434,7 +434,7 @@ sf_FCOS(uint32_t fetchdat)
         FPU_stack_underflow(fetchdat, 0, 0);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word() | FPU_PR_80_BITS);
+    status = i387cw_to_sf_status(i387_get_control_word() | FPU_PR_80_BITS);
     y      = FPU_read_regi(0);
     if (fcos(&y, &status) == -1) {
         fpu_state.swd |= FPU_SW_C2;
