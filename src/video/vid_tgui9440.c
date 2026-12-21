@@ -768,8 +768,13 @@ tgui_recalctimings(svga_t *svga)
     if ((tgui->type >= TGUI_9440) && (svga->bpp >= 24))
         svga->hdisp = (svga->crtc[1] + 1) << 3;
 
-    if (((svga->crtc[0x29] & 0x30) && (svga->bpp >= 15)) || !svga->rowoffset)
+    /* CR29 bit 4 is bit 8 of the offset, bit 5 (96xx) its bit 9, in every colour depth. */
+    if (svga->crtc[0x29] & 0x10)
         svga->rowoffset |= 0x100;
+    if ((tgui->type >= TGUI_9660) && (svga->crtc[0x29] & 0x20))
+        svga->rowoffset |= 0x200;
+    if (!svga->rowoffset)
+        svga->rowoffset = 0x100;
 
 #if 0
     pclog("BPP=%d, DataWidth=%02x, CRTC29 bit 4-5=%02x, pixbusmode=%02x, rowoffset=%02x, doublerowoffset=%x.\n", svga->bpp, svga->crtc[0x2a] & 0x40, svga->crtc[0x29] & 0x30, svga->crtc[0x38], svga->rowoffset, svga->gdcreg[0x2f] & 4);
