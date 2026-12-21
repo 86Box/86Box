@@ -1084,13 +1084,13 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
         int  internal;
         char category[32];
         snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
-        char key[20];
+        char key[24];
         while (1) {
-            sprintf(key, "%d_protocol", i);
+            snprintf(key, sizeof(key), "%d_protocol", i);
             udp = strcmp(config_get_string(category, key, "tcp"), "udp") == 0;
-            sprintf(key, "%d_external", i);
+            snprintf(key, sizeof(key), "%d_external", i);
             external = config_get_int(category, key, 0);
-            sprintf(key, "%d_internal", i);
+            snprintf(key, sizeof(key), "%d_internal", i);
             internal = config_get_int(category, key, 0);
             if ((external <= 0) && (internal <= 0))
                 break;
