@@ -774,7 +774,7 @@ SettingsNetwork::on_slirpSubnetChanged(const QString &text)
     int c = parts[2].toInt();
 
     bool hardError = (a == 127) ||
-                     (a >= 224 && a <= 239) ||
+                     (a >= 224) ||
                      (a == 0 && b == 0 && c == 0);  // Technically should work
                                                     // but libslirp doesn't like it
 
@@ -783,7 +783,7 @@ SettingsNetwork::on_slirpSubnetChanged(const QString &text)
                      (a == 192 && b == 168) ||               // 192.168.0.0/16
                      // Documentation ranges in RFC 5737
                      (a == 192 && b == 0 && c == 2) ||       // 192.0.2.0/24
-                     (a == 198 && b == 51 && c == 100) ||    // 192.51.100.0/24
+                     (a == 198 && b == 51 && c == 100) ||    // 198.51.100.0/24
                      (a == 203 && b == 0 && c == 113);       // 203.0.113.0/24
 
     QIcon icon;
@@ -791,12 +791,12 @@ SettingsNetwork::on_slirpSubnetChanged(const QString &text)
     QString styleSheet;
 
     if (hardError) {
-        styleSheet = "QLineEdit { background-color: #ffcccc; }";
-        tip = tr("Loopback (127.0.0.0/8), multicast (224.0.0.0/4), and "
+        styleSheet = "QLineEdit { background-color: #ffcccc; color: black; }";
+        tip = tr("Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and "
                  "this network (0.0.0.0/24) prefixes are not permitted.");
         icon = this->style()->standardIcon(QStyle::SP_MessageBoxCritical);
     } else if (!privateOk) {
-        styleSheet = "QLineEdit { background-color: #fff3cd; }";
+        styleSheet = "QLineEdit { background-color: #fff3cd; color: black; }";
         tip = tr("This prefix is outside the private ranges (10.0.0.0/8, "
                  "172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired.");
         icon = this->style()->standardIcon(QStyle::SP_MessageBoxWarning);
