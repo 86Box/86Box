@@ -1,0 +1,5 @@
+if(BUILD_TESTING)
+    add_executable(pci_slot_pin_test pci_slot_pin_test.c ${PROJECT_SOURCE_DIR}/src/pci_slot_pin.c)
+    target_include_directories(pci_slot_pin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    add_test(NAME pci_slot_pin_test COMMAND pci_slot_pin_test)
+endif()

@@ -46,6 +46,7 @@ add_executable(86Box
     port_92.c
     ppi.c
     pci.c
+    pci_slot_pin.c
     eisa.c
     mca.c
     usb.c
