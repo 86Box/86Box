@@ -94,6 +94,9 @@ public:
     void usbToggle(int slot);
     void usbUpdateMenu(int slot);
 
+    /* Shows the separators between the groups that have entries. */
+    void updateSeparators();
+
     /* USB ports: plug a flash drive into port, or swap or unplug it. */
     void    usbPortMenusFollow(int n);
     void    usbPortUpdateMenu(int port);
