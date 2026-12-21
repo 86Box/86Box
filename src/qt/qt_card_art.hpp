@@ -269,6 +269,8 @@ public:
                 part.package.insert("pins",a.at(3));
                 part.model=a.at(0).toString();
                 if (count>1) part.model+=QString::number(i+1);
+                const auto finish=def.value("finishes").toObject().value(part.model);
+                if (finish.isString()) part.package.insert("finish",finish);
                 if (def.value("flipped").toArray().contains(part.model)) part.rotation=180;
                 const auto selector=def.value("selectors").toObject().value(part.model);
                 if (selector.isObject()) {

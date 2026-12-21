@@ -46,6 +46,7 @@ private:
     void loadLayout();
     void ensureCardPages();
     void chooseCard(int row);
+    bool removePrimaryVideo();
     void removeSlot(int row);
     void showSlotContextMenu(int row, const QPoint &globalPos);
     void toggleBattery();

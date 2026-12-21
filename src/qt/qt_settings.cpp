@@ -46,6 +46,7 @@ extern "C" {
 #include <86box/pcmcia.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
+#include <86box/scsi_tape.h>
 #include <86box/hdc_ide.h>
 #include <86box/fdc_ext.h>
 #include <86box/lpt.h>
@@ -58,6 +59,8 @@ extern "C" {
 #include <86box/machine.h>
 }
 
+#include <QFileInfo>
+#include <QMultiMap>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 
@@ -354,6 +357,74 @@ Settings::pageWidget(int index) const
         case PAGE_OTHER:        return otherPeripherals;
         case PAGE_EXPANSION:    return expansion;
         default:                return nullptr;
+    }
+}
+
+// Read the same pending rows as Properties, including removable drives on
+// the same cable. A controller card can own a disabled onboard channel.
+Settings::HeaderDrives
+Settings::headerDrives(int page, int channel)
+{
+    const bool floppy = page == PAGE_FLOPPYCDROM;
+    if (floppy) {
+        if (currentFdc() != FDC_INTERNAL && !IS_ARCH(currentMachine(), MACHINE_PC98))
+            return { tr("Disabled") };
+    } else {
+        ide_owner_t owners[IDE_BUS_MAX];
+        if (channel < 0 || channel >= Harddrives::idePlan(owners) || !owners[channel].onboard)
+            return { tr("Disabled") };
+    }
+
+    // The three drive pages share channel tracking and are created together.
+    ensurePage(page);
+    HeaderDrives result;
+    QMultiMap<int, QString> lines;
+    int first = CHANNEL_NONE;
+    for (int source : { PAGE_HARDDISKS, PAGE_FLOPPYCDROM, PAGE_REMOVABLE }) {
+        for (auto *tree : pageWidget(source)->findChildren<DriveTreeView *>()) {
+            for (const auto &row : tree->drives()) {
+                const int bus  = row.data(DriveTreeView::DataBus).toInt();
+                const int unit = row.data(DriveTreeView::DataChannel).toInt();
+                if (unit == CHANNEL_NONE || unit < 0)
+                    continue;
+                if (floppy ? (bus != TAPE_BUS_FDC || unit / 4 != channel)
+                           : ((bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI) || unit / 2 != channel))
+                    continue;
+
+                QString name = row.siblingAtColumn(1).data().toString();
+                if (tree->device() == DEV_HDD) {
+                    name = QFileInfo(name).fileName();
+                } else if (tree->device() == DEV_CDROM) {
+                    char model[512] = {};
+                    cdrom_get_name(row.data(Qt::UserRole + 2).toInt(), model);
+                    name = QString::fromUtf8(model);
+                }
+                lines.insert(unit, Harddrives::channelName(bus, unit) + QStringLiteral(" · ") + name);
+                if (tree->device() == (floppy ? DEV_FDD : DEV_HDD) && unit < first) {
+                    result.slot = row.data(DriveTreeView::DataSlot).toInt();
+                    first = unit;
+                }
+            }
+        }
+    }
+    result.text = lines.isEmpty() ? tr("Empty") : QStringList(lines.values()).join(QLatin1Char('\n'));
+    return result;
+}
+
+void
+Settings::openDriveHeader(int page, int channel)
+{
+    const bool floppy = page == PAGE_FLOPPYCDROM;
+    const auto drives = headerDrives(page, channel);
+    openPageDialog(page, floppy ? QStringLiteral("tabFloppy") : QString());
+    // Showing the page can regroup the rows. Resolve the slot afterwards.
+    if (auto *tree = pageWidget(page)->findChild<DriveTreeView *>(floppy ? "treeViewFloppy" : "treeView")) {
+        const auto row = tree->driveInSlot(drives.slot);
+        tree->clearSelection();
+        tree->setCurrentDrive(row);
+        if (row.isValid())
+            tree->scrollTo(row);
+        tree->setFocus(Qt::OtherFocusReason);
     }
 }
 

@@ -8,6 +8,7 @@
         <file alias="video_cards.json">artwork/video_cards.json</file>
         <file alias="card_switches.json">artwork/card_switches.json</file>
         <file alias="io_cards.json">artwork/io_cards.json</file>
+        <file alias="board_hints.json">artwork/board_hints.json</file>
         <file alias="slots.json">artwork/slots.json</file>
     </qresource>
 </RCC>

@@ -87,7 +87,7 @@ inline QString familyKey(unsigned pkg, const QString &id)
 // Owned by the preview. Neither VM execution nor Classic settings load this.
 class Catalog {
     QHash<QString,Model> models;
-    const Model fallback{"soldered",Flat,25,25,20,100,{},{},{},{}};
+    const Model fallback{"soldered",Flat,22.86,22.86,19.05,100,{},{},{},{}};
 
 public:
     Catalog()

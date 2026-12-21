@@ -63,8 +63,23 @@ public:
 
 // Keep dimensions in board-view pixels. The mould radius, notch and lead
 // width depend on lead pitch instead of growing with the length of the IC.
+inline void drawHeatSlug(QPainter &p,const QRectF &body)
+{
+    // V1000-E top view: the flush insert spans ~96 of 124 body pixels.
+    const double r=.388*std::min(body.width(),body.height());
+    const auto c=body.center();
+    QLinearGradient metal(c-QPointF(.7*r,r),c+QPointF(.7*r,r));
+    metal.setColorAt(0,QColor("#b2a7a4"));
+    metal.setColorAt(.32,QColor("#d7cecb"));
+    metal.setColorAt(.55,QColor("#eee9e6"));
+    metal.setColorAt(.83,QColor("#cec4c1"));
+    metal.setColorAt(1,QColor("#b5aaa7"));
+    p.setBrush(metal);
+    p.drawEllipse(c,r,r);
+}
+
 inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int pins,int rotation,int longSide,
-                        QSizeF mould = {}, qreal leadPitch = 0, bool matte = false)
+                        QSizeF mould = {}, qreal leadPitch = 0, bool matte = false, bool slug = false)
 {
     if (bounds.isEmpty()) return;
     p.save();
@@ -87,7 +102,7 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
     const double w=tall ? bounds.height() : bounds.width();
     const double h=tall ? bounds.width() : bounds.height();
     const double unit=std::min(w,h);
-    const double lead=!mould.isEmpty() ? (h-mould.height())*.5 : unit*(dip ? .135 : form=="soj" ? .105 : dual ? .19 : carrier ? .055 : quad ? .095 : 0.);
+    const double lead=!mould.isEmpty() ? (h-mould.height())*.5 : unit*(dip ? .135 : form=="soj" ? .105 : dual ? .19 : carrier ? .055 : quad ? (slug ? .056 : .095) : 0.);
     const double end=!mould.isEmpty() ? (w-mould.width())*.5 : quad ? lead : unit*.035;
     const QRectF body(-w/2+end,-h/2+lead,w-2*end,h-2*lead);
     const double bevel=unit*.038;
@@ -151,7 +166,17 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
         p.fillRect(lid,QColor("#aa8f58"));
         p.fillRect(lid.adjusted(bevel,bevel,-bevel,-bevel),QColor("#d2b77f"));
     }
-    if (unit>=7 && (dual || quad)) {
+    if (slug) drawHeatSlug(p,body);
+    if (slug && quad && unit>=7) {
+        const double r=unit*.042;
+        for (double side : {-1.,1.}) {
+            const QPointF d(side*body.width()*.36,side*body.height()*.36);
+            p.setBrush(QColor("#19191b"));
+            p.drawEllipse(d,r,r);
+            p.setBrush(QColor("#353537"));
+            p.drawEllipse(d+QPointF(0,r*.12),r*.94,r*.94);
+        }
+    } else if (unit>=7 && (dual || quad)) {
         const double r=unit*(dip ? .095 : matte ? .031 : .039);
         const QPointF key=dip ? QPointF(body.left(),0) : body.topLeft()+QPointF(3*bevel,3*bevel);
         p.setClipRect(body,Qt::IntersectClip);
@@ -168,6 +193,7 @@ inline void drawPackage(QPainter &p,const QRectF &bounds,const QString &form,int
 inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF &box) const
 {
     const auto profile=package(part);
+    const bool slug=part.package.value("finish").toString()=="round_slug";
     const auto span = part.package.value("span_mm").toArray();
     const auto body = part.package.value("body_mm").toArray();
     if (span.size() == 2 && body.size() == 2) {
@@ -176,7 +202,8 @@ inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF
         if (size.isEmpty() || mould.isEmpty())
             return;
         const int angle = part.rotation < 0 ? (box.height() > box.width() ? 90 : 0) : part.rotation;
-        const auto scale = box.width() / (angle % 180 == 90 ? size.height() : size.width());
+        const auto projected=angle%180==90 ? size.transposed() : size;
+        const auto scale=std::min(box.width()/projected.width(),box.height()/projected.height());
         p.save();
         p.translate(box.center());
         p.rotate(angle);
@@ -184,20 +211,21 @@ inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF
                             size.width()*scale, size.height()*scale);
         drawPackage(p, bounds, profile.form, profile.pins, 0,
                     part.package.value("leads_per_side").toArray().at(0).toInt(),
-                    mould*scale, part.package.value("pitch_mm").toDouble()*scale);
+                    mould*scale, part.package.value("pitch_mm").toDouble()*scale,false,slug);
         p.restore();
         return;
     }
     if (part.kind=="ic_chip") {
         drawPackage(p,box,profile.form,profile.pins,part.rotation,
-                    part.package.value("long_side").toInt(),{},0,part.package.value("matte").toBool());
+                    part.package.value("long_side").toInt(),{},0,part.package.value("matte").toBool(),slug);
         return;
     }
     const bool plcc=profile.form=="plcc";
     const bool quad=plcc || profile.form.contains("qfp");
     const bool flat=part.kind=="onboard_scsi" && !quad;
-    p.translate(box.topLeft());
-    p.scale(box.width()/100., box.height()/100.);
+    const auto side=std::min(box.width(),box.height());
+    p.translate(box.center()-QPointF(side/2,side/2));
+    p.scale(side/100.,side/100.);
     p.setPen(Qt::NoPen);
     const QColor shadow("#11151a");
     if (quad) {
@@ -263,6 +291,7 @@ inline void BoardArt::drawLogic(QPainter &p, const Component &part, const QRectF
         resin.setColorAt(1,QColor("#414143"));
     }
     mould(lip+(flat ? 2. : 3.3),resin);
+    if (slug) drawHeatSlug(p,{lip,lip,100-2*lip,100-2*lip});
     auto recess = [&](qreal x, qreal y, qreal r) {
         p.setBrush(QColor("#606166"));
         p.drawEllipse(QPointF(x,y+.65),r,r);

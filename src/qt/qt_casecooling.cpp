@@ -241,6 +241,24 @@ public:
 };
 }
 
+// Socket heatsinks have their own stationary geometry. Only invalidate
+// the opaque portion of the fan when its angular position changes.
+QRect CoolingArt::paintRotor(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle)
+{
+    if (box.isEmpty() || mm<=0) return {};
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(box.center());
+    const double scale=qMin(box.width(),box.height())*.01;
+    p.scale(scale,scale);
+    const auto shape=fanShape(id,mm);
+    rotor(p,shape,{},98,true,angle);
+    const QRect moving=scale>=.6 && shape.mount!=Open && shape.mount!=Sprite
+                     ? p.worldTransform().mapRect(QRectF(-46,-46,92,92)).toRect() : QRect();
+    p.restore();
+    return moving;
+}
+
 QRect CoolingArt::paint(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle)
 {
     p.save();

@@ -7,6 +7,7 @@
 #include "qt_expansion_layout.hpp"
 #include <algorithm>
 #include <functional>
+#include <86box/spd_population.h>
 extern "C" {
 #include "cpu_table.h"
 }
@@ -15,6 +16,10 @@ namespace Expansion {
 namespace Memory {
 struct Population {
     QVector<int> capacityKiB; // Indexed by component. For DIP arrays this is the bank capacity.
+    QVector<int> physicalOrder;
+    QVector<int> socket;
+    QVector<int> bank;
+    bool custom = false;
     int fitted = 0;
     int totalKiB = 0;
 };
@@ -53,50 +58,102 @@ inline DimmLimits dimmLimits(const QString &machine, int count, int maxKiB)
     return {count, std::clamp(maxKiB / 1024, 8, 1024)};
 }
 
-// Whole banks only. Use the same descending power-of-two allocation as
-// spd_populate, splitting large SDRAM modules into vacant sockets.
-inline QVector<int> banks(int total, int count, int minimum, int maximum, bool split)
-{
-    QVector<int> sizes;
-    if (total <= 0 || count <= 0 || total % minimum) return sizes;
-    for (int size = maximum; size >= minimum; size /= 2) {
-        while (total >= size && sizes.size() < count) {
-            sizes.append(size);
-            total -= size;
-        }
-    }
-    if (total) return {};
-    while (split && sizes.size() < count && sizes.first() > minimum * 2) {
-        const int half = sizes.first()/2;
-        sizes.first() = half;
-        sizes.append(half);
-        std::sort(sizes.begin(), sizes.end(), std::greater<int>());
-    }
-    return sizes;
-}
+struct Group {
+    QVector<int> indices;
+    int width;
+    int perBank;
+    int maximum;
+    int mask;
+    QByteArray prefix;
+    int minimum;
+    QByteArray combo;
 
-inline Population populate(const Layout &layout, const QString &machine, unsigned package,
-                           int ramKiB, int maxKiB)
+    int count() const { return std::min(int(indices.size()) / perBank, SPD_MAX_SLOTS); }
+
+    bool valid(int kib) const {
+        if (!kib) return true;
+        if (kib < 0 || kib > maximum) return false;
+        if (width == 64) return spd_valid_dimm(kib, maximum / 1024, mask != 0);
+        if (!combo.isEmpty() && !spd_combo_simm(combo.constData(), kib*perBank)) return false;
+        if (width == 8) return kib == 256 || kib == 1024 || kib == 4096 || kib == 16384;
+        return kib >= 1024 && !(kib & (kib-1));
+    }
+
+    QVector<int> choices() const {
+        QVector<int> result;
+        for (int kib = 256; kib <= maximum; kib *= 2) {
+            if (valid(kib)) result.append(kib);
+            if (mask)
+                for (int rank = 8192; rank < kib; rank *= 2)
+                    if (valid(kib + rank)) result.append(kib + rank);
+        }
+        return result;
+    }
+
+    // Module capacity in KiB per bank. A 72-pin pair on a Pentium
+    // shares one bank, so this value is half that bank's capacity.
+    QVector<int> automatic(int total) const {
+        QVector<int> result(count(), 0);
+        if (!count() || total <= 0) return {};
+        if (width == 64) {
+            if (total % 1024 || total < 8192) return {};
+            uint16_t rows[SPD_MAX_SLOTS];
+            spd_populate(rows, count(), total / 1024, minimum, maximum / 1024, 1);
+            for (int i = 0; i < count(); ++i) {
+                result[i] = rows[i] * 1024;
+                total -= result[i];
+            }
+        } else {
+            auto sizes = choices();
+            int filled = 0;
+            while (!sizes.isEmpty() && total > 0) {
+                const int size = sizes.takeLast();
+                while (total >= size * perBank && filled < count()) {
+                    result[filled++] = size;
+                    total -= size * perBank;
+                }
+            }
+        }
+        if (total) return {};
+        return result;
+    }
+
+    QVector<int> decode(const QByteArray &key, int total) const {
+        spd_banks_t saved;
+        if (!spd_parse_banks(&saved, key.constData(), total) || saved.width != width ||
+            saved.count > count()) return {};
+        QVector<int> result(count(), 0);
+        for (int i = 0; i < saved.count; ++i) {
+            if (saved.kib[i] % perBank) return {};
+            result[i] = saved.kib[i] / perBank;
+            if (!valid(result[i])) return {};
+        }
+        return result;
+    }
+};
+
+inline QVector<Group> groups(const Layout &layout, const QString &machine, unsigned package,
+                             int maxKiB, const QJsonObject &hints)
 {
-    Population result;
-    result.capacityKiB.fill(0, layout.components.size());
-    QVector<int> dimm, simm72, simm30, dip;
+    QVector<int> dimm, simm72, simm30;
     for (int i = 0; i < layout.components.size(); ++i) {
         const auto &part = layout.components[i];
         if (part.type != Part::Memory) continue;
         if (part.kind.startsWith("ram_dimm")) dimm.append(i);
         else if (part.kind == "ram_simm72") simm72.append(i);
         else if (part.kind == "ram_simm30") simm30.append(i);
-        else if (part.kind == "ram_dip_socket") dip.append(i);
     }
 
-    // Detector output order need not match physical order. Keep a pair
-    // together even when the JSON lists the sockets in random order.
-    auto fit = [&](QVector<int> &rows, int width, int minimum, int maximum, int count) {
+    const auto limits = dimmLimits(machine, dimm.size(), maxKiB);
+    const int mask = hints.value("spd_mask").toInt();
+    const int maxDimm = hints.value("spd_max_mb").toInt(limits.maxMiB);
+    const int count = hints.value("sdram").toInt(hints.value("edo").toInt(limits.count));
+    QVector<Group> result;
+    auto add = [&](QVector<int> &rows, int width, int maxSize, int n, const QByteArray &prefix) {
         const int group = std::max(1, busWidth(package) / width);
-        const auto sizes = banks(ramKiB, std::min(int(rows.size()), count) / group,
-                                 minimum * group, maximum * group, width == 64);
-        if (sizes.isEmpty()) return false;
+        if (rows.size() < group || n < group) return;
+        // A detector may enumerate sockets in arbitrary order. Group by
+        // physical position, keeping adjacent SIMMs in the same bank.
         const auto first = layout.components[rows.first()].footprint.boundingRect();
         const bool vertical = first.height() > first.width();
         std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) {
@@ -104,24 +161,57 @@ inline Population populate(const Layout &layout, const QString &machine, unsigne
             const auto y = layout.components[b].footprint.boundingRect().center();
             return vertical ? x.x() < y.x() : x.y() < y.y();
         });
-        for (int size : sizes) {
-            for (int i = 0; i < group; ++i)
-                result.capacityKiB[rows[result.fitted++]] = size / group;
-            result.totalKiB += size;
+        QByteArray combo;
+        if (mask && width != 64) {
+            combo = machine.toUtf8();
+            if (width != 32 || group != 2 || !spd_combo_simm(combo.constData(),0)) return;
+            n = std::min(n,4);
         }
-        return true;
+        result.append(Group{rows.mid(0,n), width, group, std::min(maxSize, maxKiB/group),
+                            width == 64 ? mask : 0, prefix,
+                            hints.contains("edo") ? SPD_MIN_SIZE_EDO : SPD_MIN_SIZE_SDRAM, combo});
     };
+    add(dimm, 64, maxDimm * 1024, count, "dimm:");
+    add(simm72, 32, 128*1024, simm72.size(), "simm72:");
+    add(simm30, 8, 16*1024, simm30.size(), "simm30:");
+    return result;
+}
 
-    // Alternative SIMM and DIMM banks may be electrically shared. Never
-    // combine them solely to make a requested size fit.
-    const auto limits = dimmLimits(machine, dimm.size(), maxKiB);
-    int maxDimm = 8192;
-    while (maxDimm <= limits.maxMiB * 512) maxDimm *= 2;
-    if (fit(dimm, 64, 8192, maxDimm, limits.count) ||
-        fit(simm72, 32, 1024, 128*1024, simm72.size()) ||
-        fit(simm30, 8, 256, 16*1024, simm30.size()))
-        return result;
-
+inline Population populate(const Layout &layout, const QString &machine, unsigned package,
+                           int ramKiB, int maxKiB, const QJsonObject &hints = {},
+                           const QByteArray &custom = {})
+{
+    Population result;
+    result.capacityKiB.fill(0, layout.components.size());
+    result.bank.fill(0, layout.components.size());
+    result.socket.fill(0, layout.components.size());
+    const auto families = groups(layout, machine, package, maxKiB, hints);
+    // SIMM and DIMM banks on a combination board can be electrically
+    // shared. Only populate one family at a time.
+    for (const auto &g : families)
+        for (int i = 0; i < g.count() * g.perBank; ++i) {
+            result.physicalOrder.append(g.indices[i]);
+            result.bank[g.indices[i]] = i / g.perBank + 1;
+            result.socket[g.indices[i]] = i + 1;
+        }
+    for (int pass = custom.isEmpty() ? 1 : 0; pass <= 1; ++pass) {
+        for (const auto &g : families) {
+            const auto sizes = pass ? g.automatic(ramKiB) : g.decode(custom, ramKiB);
+            if (sizes.isEmpty()) continue;
+            for (int i = 0; i < sizes.size(); ++i) {
+                if (!sizes[i]) continue;
+                for (int j = 0; j < g.perBank; ++j)
+                    result.capacityKiB[g.indices[i*g.perBank+j]] = sizes[i];
+                result.fitted += g.perBank;
+                result.totalKiB += sizes[i] * g.perBank;
+            }
+            result.custom = !pass;
+            return result;
+        }
+    }
+    QVector<int> dip;
+    for (int i = 0; i < layout.components.size(); ++i)
+        if (layout.components[i].kind == "ram_dip_socket") dip.append(i);
     // IBM layouts list parity chips in bank order. The original PC's
     // first 16 KiB are soldered, outside the three socketed rows.
     if (!dip.isEmpty()) {

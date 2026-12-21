@@ -74,6 +74,12 @@ private:
     void ensurePage(int index);
     void ensureAllPages();
     void openPageDialog(int index, const QString &tab = {}, int tabIndex = -1);
+    struct HeaderDrives {
+        QString text;
+        int     slot = -1;
+    };
+    HeaderDrives headerDrives(int page, int channel);
+    void openDriveHeader(int page, int channel);
     void openPorts(const QString &tab = {});
     void openRouting(int tab = -1);
 

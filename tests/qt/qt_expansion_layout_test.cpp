@@ -18,12 +18,133 @@ extern "C" {
 #include "qt_fpu_art.hpp"
 #include "qt_slot_art.hpp"
 #include "qt_board_art.hpp"
+#include "qt_board_storage.hpp"
 #include "qt_battery_art.hpp"
 #include "qt_memory_banks.hpp"
 #include <QDebug>
 #include <algorithm>
 
 using namespace Expansion;
+
+static bool
+checkTemplates()
+{
+    using namespace Templates;
+    if (!regulatorFor(Supply::Legacy,5000,5000,true,{}).isEmpty() ||
+        !regulatorFor(Supply::Socket7,3300,3300,false,{}).isEmpty() ||
+        regulatorFor(Supply::Socket7,3300,3300,true,{})!="vrm_linear" ||
+        regulatorFor(Supply::Socket7,2100,3500,true,"m5ata")!="vrm_split" ||
+        regulatorFor(Supply::Cartridge,1800,3500,false,"se440bx2")!="vrm_slot" ||
+        regulatorFor(Supply::Cartridge,1800,3500,false,"ax6bc")!="vrm_slot_long" ||
+        regulatorFor(Supply::Socket370,1300,3500,false,"ms6318")!="vrm_socket") return false;
+    for (QString kind : {"vrm","vrm_linear","vrm_single","vrm_split","vrm_socket","vrm_slot",
+                         "vrm_slot_long","vrm_dual","vrm_triple"}) {
+        const auto size=connectorSize(kind);
+        if (size.isEmpty()) return false;
+        for (auto axes : {size,size.transposed()}) {
+            QImage image((axes*3).toSize()+QSize(8,8),QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            if (!drawConnector(p,QRectF(QPointF(4,4),axes*3),kind)) return false;
+            p.end();
+            for (int x=0;x<image.width();++x)
+                if (image.pixel(x,2) || image.pixel(x,image.height()-3)) return false;
+            for (int y=0;y<image.height();++y)
+                if (image.pixel(2,y) || image.pixel(image.width()-3,y)) return false;
+        }
+    }
+    for (auto form : {Form::XT, Form::AT, Form::BabyAT, Form::ATX, Form::MicroATX,
+                      Form::MiniITX, Form::FlexATX, Form::LPX, Form::NLX, Form::BTX,
+                      Form::MicroBTX, Form::NanoBTX, Form::PicoBTX}) {
+        const auto p=profile(form);
+        Layout board;
+        board.metric=true;
+        board.outline=QPolygonF(QRectF(0,0,p.depth,p.width));
+        const bool legacy=form==Form::XT || form==Form::AT || form==Form::BabyAT;
+        const int pci=legacy ? 0 : std::min(p.bays,4);
+        expansionRows(board,p,{pci,false,legacy,legacy && form!=Form::XT,form==Form::BabyAT,false,false,false});
+        const auto &host=board.host();
+        if (host.connectors.size()!=(legacy ? p.bays : pci) || bool(board.riser)!=p.riser) return false;
+        for (int i=0;i<host.connectors.size();++i) {
+            const auto &slot=host.connectors[i];
+            const auto r=slot.footprint.boundingRect();
+            if (!host.outline.boundingRect().contains(r)) return false;
+            if (i && qAbs(qAbs(slot.transverse-host.connectors[i-1].transverse)-20.32)>.001) return false;
+            if (i<pci && slot.id!=(i ? QString("bus.pci.%1").arg(i+1) : QString("bus.pci"))) return false;
+            if (form==Form::BabyAT && i<3 && (slot.physical.bus!=Bus::Vlb || r.width()<210)) return false;
+        }
+    }
+    Layout measured;
+    measured.metric=true;
+    measured.outline=QPolygonF(QRectF(0,0,222,180));
+    measured.connectors={{"first","pci","",QPolygonF(QRectF(34,90,90,11)),{Bus::Pci,32,V50}},
+                         {"second","pci","shared",QPolygonF(QRectF(35,111,85,11)),{Bus::Pci,32,V50}},
+                         {"third","isa_16","shared",QPolygonF(QRectF(20,126,150,10)),{Bus::Isa,16}}};
+    alignRails(measured,20.32);
+    const auto &a=measured.connectors[0], &b=measured.connectors[1];
+    if (b.id!="second" || b.bay!="shared" || qAbs(b.transverse-a.transverse-20.32)>.001 ||
+        a.footprint.boundingRect().left()!=b.footprint.boundingRect().left()) return false;
+    for (auto bus : {Bus::Isa,Bus::Vlb,Bus::Eisa}) {
+        for (bool upright : {false,true}) {
+            auto test=measured;
+            test.connectors[1].bay.clear();
+            test.connectors[2].bay.clear();
+            test.connectors[2].physical.bus=bus;
+            if (upright) {
+                test.rear="bottom";
+                for (auto &slot : test.connectors)
+                    slot.footprint=QTransform().rotate(-90).map(slot.footprint);
+            }
+            auto separate=test;
+            separate.connectors[2].footprint.translate(upright ? 20.32 : 0,upright ? 0 : 20.32);
+            inferSharedBracket(separate);
+            if (!separate.connectors[2].bay.isEmpty()) return false;
+            inferSharedBracket(test);
+            if (test.connectors[1].bay.isEmpty() || test.connectors[1].bay!=test.connectors[2].bay ||
+                !test.connectors[0].bay.isEmpty()) return false;
+        }
+    }
+    Layout mixed;
+    mixed.metric=true;
+    mixed.rear="left";
+    mixed.outline=QPolygonF(QRectF(0,0,244,244));
+    expansionRows(mixed,profile(Form::MicroATX),{4,false,true,true,false,false,false,false});
+    if (mixed.connectors.size()!=5 || mixed.connectors[3].bay.isEmpty() ||
+        mixed.connectors[3].bay!=mixed.connectors[4].bay) return false;
+    Placement free(mixed);
+    free.reserveBrackets(mixed);
+    placeStorage(mixed,free,{{Part::Header,"header_fdc"},{Part::Header,"header_ide"},
+                              {Part::Header,"header_ide"}},{},false);
+    if (mixed.components.size()!=3 || mixed.components.back().kind!="header_fdc") return false;
+    const auto edge=mixed.components.first().footprint.boundingRect().top();
+    for (const auto &c : mixed.components) {
+        const auto box=c.footprint.boundingRect();
+        if (box.height()<=box.width() || qAbs(box.top()-edge)>.001) return false;
+    }
+    Layout inset;
+    inset.metric=true;
+    inset.outline=QPolygonF(QRectF(0,0,220,180));
+    inset.connectors={{"pci","pci","",QPolygonF(QRectF(54,85,87,9)),{Bus::Pci,32,V50}},
+                      {"legacy","isa_16","",QPolygonF(QRectF(38,99,124,9)),{Bus::Isa,16}}};
+    alignRails(inset,20.32);
+    if (inset.connectors[0].footprint.boundingRect()!=QRectF(36,85,86,9) ||
+        inset.connectors[1].footprint.boundingRect()!=QRectF(20,99,138,9) ||
+        inset.connectors[0].bay.isEmpty()) return false;
+    QVector<SlotArt::Mount> openings={{0,30,true},{1,50.32,false}};
+    QVector<double> widths(2);
+    QImage rail(100,100,QImage::Format_ARGB32_Premultiplied);
+    rail.fill(Qt::transparent);
+    QPainter painter(&rail);
+    SlotArt::drawRail(painter,openings,1.,QRectF(0,0,100,100),widths);
+    if (openings[0].flange.isEmpty() || !openings[1].flange.isEmpty() || widths[0]<=0) return false;
+    Placement plan(measured);
+    const auto socket=plan.take({65,65},{84,45},false,5);
+    const auto ide=plan.take(connectorSize("header_ide"),socket.center(),true);
+    const auto fdc=plan.take(connectorSize("header_fdc"),ide.center(),true);
+    return !socket.isEmpty() && !ide.isEmpty() && !fdc.isEmpty() &&
+           !socket.intersects(ide) && !ide.intersects(fdc) &&
+           plan.take({230,80},{0,0},true).isEmpty();
+}
 
 static bool
 checkArt()
@@ -49,6 +170,26 @@ checkArt()
         schematic("asus386",CPU_PKG_386DX,"am386dx").style!=Pga ||
         schematic("megapc",CPU_PKG_386SX,"i386sx").style!=Flat)
         return false;
+    const auto &sx=schematic("megapc",CPU_PKG_386SX,"i386sx");
+    if (sx.pins!=100 || qAbs(sx.w-22.86)>.001 || qAbs(sx.body-19.05)>.001) return false;
+    QImage package(458,458,QImage::Format_ARGB32_Premultiplied);
+    package.fill(Qt::transparent);
+    QPainter view(&package);
+    ProcessorArt::draw(view,package.rect(),sx,"i386sx","Intel",false,Qt::green);
+    view.end();
+    // Four projecting guards and 25 individually visible feet between them.
+    for (int j=0;j<4;++j) {
+        if (!qAlpha(package.pixel(22,2)) || qAlpha(package.pixel(229,2))) return false;
+        int feet=0;
+        bool last=false;
+        for (int x=60;x<398;++x) {
+            const bool pin=qAlpha(package.pixel(x,11))>127;
+            feet+=pin && !last;
+            last=pin;
+        }
+        if (feet!=25) return false;
+        package=package.transformed(QTransform().rotate(90));
+    }
     if (catalog.resolve("cpu_pga68", CPU_PKG_286, "286", "clcc68_lid").style != Clcc ||
         Early::pgaContacts(68).size() != 68 || Early::pgaContacts(132).size() != 132)
         return false;
@@ -246,6 +387,21 @@ checkCardModels()
     CardArt::Library library;
     SlotArt art;
     if (library.resolve("missing").valid()) return false;
+    const auto verite=library.resolve("creative_ct6240");
+    bool foundSlug=false;
+    for (const auto &part : verite.board.components) {
+        if (part.package.value("finish").toString()!="round_slug") continue;
+        if (part.model!="U4") return false;
+        foundSlug=true;
+        QImage image(360,360,QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        BoardArt().drawLogic(p,part,image.rect());
+        p.end();
+        // 78% of the 32 mm moulding is just under 25 mm across.
+        if (qGray(image.pixel(68,180))<150 || qGray(image.pixel(43,180))>120) return false;
+    }
+    if (!foundSlug) return false;
     for (const auto &id : library.ids()) {
         auto m=library.resolve(id);
         if (!m.valid() || !QColor(m.board.pcbColour).isValid()) {
@@ -495,6 +651,25 @@ checkPopulation()
     if (Memory::populate(dimms, {}, CPU_PKG_SLOT1, 0, 524288).fitted) return false;
     if (Memory::populate(dimms, {}, CPU_PKG_SLOT1, 65536, 524288).capacityKiB.count(16384) != 4)
         return false;
+    const QJsonObject limits{{"spd_mask",7},{"sdram",3},{"spd_max_mb",128}};
+    const auto custom = Memory::populate(dimms, {}, CPU_PKG_SLOT1, 90112, 524288, limits,
+                                         "dimm:65536,0,24576");
+    if (!custom.custom || custom.fitted != 2 || custom.capacityKiB != QVector<int>({65536,0,24576,0}))
+        return false;
+    // 120 MiB in three sockets needs at least one asymmetric DIMM.
+    const auto asym = Memory::populate(dimms, {}, CPU_PKG_SLOT1, 122880, 524288, limits);
+    if (asym.capacityKiB != QVector<int>({65536,32768,24576,0})) return false;
+    for (const char *bad : {"dimm:0,0,0,65536", "dimm:65536,", "dimm:8192,-1",
+                            "dimm:1024,64512", "dimm:57344,8192", "dimm:32768",
+                            "dimm:65536,0,0,0,0,0,0,0,0", "dimm:4294967296000"}) {
+        const auto fallback = Memory::populate(dimms, {}, CPU_PKG_SLOT1, 65536, 524288, limits, bad);
+        if (fallback.custom || fallback.totalKiB != 65536) return false;
+    }
+    const auto pair = Memory::populate(wide, {}, CPU_PKG_SOCKET5_7, 24576, 65536, {}, "simm72:8192,16384");
+    if (!pair.custom || pair.capacityKiB != QVector<int>({4096,4096,8192,8192})) return false;
+    const auto quad = Memory::populate(narrow, {}, CPU_PKG_386DX, 20480, 65536, {}, "simm30:4096,16384");
+    if (!quad.custom || quad.capacityKiB.count(1024) != 4 || quad.capacityKiB.count(4096) != 4 ||
+        quad.capacityKiB[7] != 1024 || quad.bank[7] != 1 || quad.bank[0] != 2) return false;
     return true;
 }
 
@@ -898,6 +1073,7 @@ main(int argc, char **argv)
         qCritical() << "Expansion card model or edge geometry";
         return 1;
     }
+    if (!checkTemplates()) { qWarning() << "Invalid board template"; return 1; }
     if (!checkArt() || !checkFpuArt() || !checkPopulation() || !checkBatteryArt() || !checkBoardArt() || !checkTraces() || !checkExpansionBoards(directory)) {
         qWarning() << "Invalid expansion artwork or resource lifetime" << pack;
         return 1;

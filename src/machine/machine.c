@@ -36,6 +36,7 @@
 #include "cpu.h"
 #include <86box/video.h>
 #include <86box/machine.h>
+#include <86box/spd.h>
 #include <86box/isamem.h>
 #include <86box/isarom.h>
 #include <86box/pci.h>
@@ -174,6 +175,7 @@ machine_init(void)
 {
     bios_only = 0;
 
+    spd_load_banks();
     machine_set_p1_default(machines[machine].kbc_p1);
     machine_set_ps2();
 

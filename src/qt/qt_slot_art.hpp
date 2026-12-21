@@ -297,6 +297,7 @@ public:
         int row;
         double centre;
         bool fitted;
+        QRectF flange;
     };
 
     static void drawRail(QPainter &ink, QVector<Mount> &bays, double mm,
@@ -323,11 +324,14 @@ public:
         steel.setColorAt(1,QColor("#a8aba7"));
         ink.fillRect(rail,steel);
         for (int i=0;i<bays.size();++i) {
-            const auto &bay=bays.at(i);
+            auto &bay=bays[i];
             widths[bay.row]=depth;
             ink.save();
             ink.translate(rail.left(),start+i*pitch);
-            if (bay.fitted) backplate(ink,depth,width);
+            if (bay.fitted) {
+                bay.flange=QRectF(rail.left(),start+i*pitch-width/2,depth,width);
+                backplate(ink,depth,width);
+            }
             else {
                 ink.setBrush(QColor("#464c4c"));
                 ink.drawEllipse(QPointF(depth*.44,0),mm*1.9,mm*1.9);
@@ -344,7 +348,7 @@ public:
     QRectF drawCard(QPainter &ink, const QRectF &socket, const Physical &slot,
                     Physical card, const QColor &colour, bool reverse = false,
                     const CardArt::Model *model = nullptr, double rear = 0, double front = 0,
-                    double rail = 0) const
+                    double rail = 0, double pixelsPerMm = 0) const
     {
         if (socket.isEmpty()) return {};
         ink.save();
@@ -362,7 +366,7 @@ public:
         if (card.bus==Bus::Isa && model && model->edgeId=="isa16" && slot.width>=16)
             card.width=16;
         const auto span=cardSpan(socket,slot,card);
-        const double h=socket.height(), mm=h/10.5;
+        const double h=socket.height(), mm=pixelsPerMm>0 ? pixelsPerMm : h/10.5;
         const bool isa=slot.bus==Bus::Isa || slot.bus==Bus::Vlb || slot.bus==Bus::Eisa;
         const bool bracket=!model || model->bracket;
         const double space=bracket ? rear : std::min(std::max(0.,rear-rail),16.*mm);

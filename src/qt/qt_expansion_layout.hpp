@@ -57,6 +57,7 @@ struct Layout {
     bool metric = false;
     double pixelsPerMm = 0;
     std::shared_ptr<const Layout> riser;
+    QString estimatedForm;
     const Layout &host() const { return riser ? *riser : *this; }
     int slotNumber(int index) const {
         return connectors[index].number ? connectors[index].number : index+1;
