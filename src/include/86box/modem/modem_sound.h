@@ -149,6 +149,9 @@ int modem_sound_carrier(modem_sound_t *sound);
 /* How long after the answer to connect without modem_sound_carrier(), should the audio have
    stalled. 0 when the handshake is off. */
 uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud, int quick);
+/* A softmodem starts (1) or is done (0) making noise. Its audio comes from the guest, so it
+   takes the speaker and the DSP time from any other modem, which goes on in silence. */
+void modem_sound_softmodem(int active);
 
 /* Reusable regional PSTN line tone generator (shared with AC'97 softmodem). */
 enum {
