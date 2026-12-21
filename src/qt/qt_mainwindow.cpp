@@ -54,6 +54,7 @@ extern "C" {
 #include <86box/ui.h>
 #include <86box/runctl.h>
 #include <86box/video.h>
+#include <86box/vid_neomagic.h>
 #include <86box/vid_video_input.h>
 #include <86box/mouse.h>
 #include <86box/machine.h>
@@ -102,10 +103,13 @@ extern bool cpu_thread_running;
 #include <QUrl>
 #include <QMenuBar>
 #include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QSlider>
 #ifdef RDV2X_DEBUG_MENU
-#    include <QDialogButtonBox>
 #    include <QDoubleSpinBox>
-#    include <QFormLayout>
 #    include <QSpinBox>
 #    include <86box/vid_rdv2x_debug.h>
 #endif
@@ -261,6 +265,62 @@ MainWindow::MainWindow(QWidget *parent)
     updateSecondaryMonitorsMenu();
     /* Devices name their monitors after the windows exist, so label on opening. */
     connect(ui->menuMain_monitor, &QMenu::aboutToShow, this, &MainWindow::updateMainMonitorMenu);
+    auto *dstnSettings = new QAction(tr("DSTN panel settings…"), this);
+    dstnSettings->setVisible(false);
+    ui->menuView->insertAction(ui->actionCGA_composite_settings, dstnSettings);
+    connect(ui->menuView, &QMenu::aboutToShow, this, [this, dstnSettings] {
+        dstnSettings->setVisible(neomagic_dstn_get(ui->stackedWidget->monitor(), nullptr, nullptr));
+    });
+    connect(dstnSettings, &QAction::triggered, this, [this] {
+        const auto *monitor = ui->stackedWidget->monitor();
+        int initialBrightness, initialContrast;
+        if (!neomagic_dstn_get(monitor, &initialBrightness, &initialContrast))
+            return;
+
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("DSTN panel settings"));
+        QFormLayout form(&dialog);
+        auto addSlider = [&](const QString &title, int value) {
+            auto *row = new QHBoxLayout;
+            auto *slider = new QSlider(Qt::Horizontal, &dialog);
+            slider->setRange(0, 100);
+            slider->setValue(value);
+            slider->setMinimumWidth(200);
+            slider->setAccessibleName(title);
+            auto *number = new QLabel(QString::number(value), &dialog);
+            number->setMinimumWidth(number->fontMetrics().horizontalAdvance(QStringLiteral("100")));
+            connect(slider, &QSlider::valueChanged, number, [number](int level) { number->setNum(level); });
+            row->addWidget(slider);
+            row->addWidget(number);
+            form.addRow(title, row);
+            return slider;
+        };
+        auto *brightness = addSlider(tr("Brightness"), initialBrightness);
+        auto *contrast = addSlider(tr("Contrast"), initialContrast);
+        auto preview = [=] {
+            neomagic_dstn_set(monitor, brightness->value(), contrast->value(), 0);
+        };
+        connect(brightness, &QSlider::valueChanged, &dialog, preview);
+        connect(contrast, &QSlider::valueChanged, &dialog, preview);
+
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                                 QDialogButtonBox::RestoreDefaults, &dialog);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(buttons.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog, [=] {
+            brightness->setValue(50);
+            contrast->setValue(50);
+        });
+        form.addRow(&buttons);
+        isNonPause = true;
+        if (dialog.exec() == QDialog::Accepted) {
+            neomagic_dstn_set(monitor, brightness->value(), contrast->value(), 1);
+            config_save();
+        } else {
+            neomagic_dstn_set(monitor, initialBrightness, initialContrast, 0);
+        }
+        isNonPause = false;
+    });
     connect(ui->menuSecondary_monitors, &QMenu::aboutToShow, this, &MainWindow::updateSecondaryMonitorsMenu);
     connect(ui->menuSecondary_monitors, &QMenu::triggered, this, [this](QAction *action) {
         const int slot = action->data().toInt();

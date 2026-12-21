@@ -235,6 +235,10 @@ add_library(vid OBJECT
     vid_mga.c
     vid_mga_athena.c
 
+    # NeoMagic
+    vid_neomagic.c
+    vid_dstn.c
+
     # NVidia (pending)
     nv/nv_rivatimer.c
 
@@ -243,6 +247,8 @@ add_library(vid OBJECT
     vid_cyrix_gxm.c
     vid_hd44780.c
 )
+
+set_source_files_properties(vid_dstn.c PROPERTIES COMPILE_DEFINITIONS DSTN_THREADS)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_include_directories(vid PRIVATE /usr/local/include)
