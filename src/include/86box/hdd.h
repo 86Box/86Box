@@ -55,13 +55,13 @@
    pass sector I/O on that slot to the cartridge image (rdisk_ata_*()). They
    are never configured, saved or listed as hard disks.
  */
-#define HDD_RDISK_SLOTS     4
+#define HDD_RDISK_SLOTS     88
 /*
    Slots after those, one per CD-ROM drive (CDROM_NUM): a DVD-RAM disc in
    the drive is kept in a hard disk image and loaded into its drive's slot.
    They are never configured, saved or listed as hard disks either.
  */
-#define HDD_DVDRAM_SLOTS    8
+#define HDD_DVDRAM_SLOTS    88
 #define HDD_DVDRAM_SLOT(n)  (HDD_NUM + HDD_RDISK_SLOTS + (n))
 #define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS + HDD_DVDRAM_SLOTS)
 #define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < (HDD_NUM + HDD_RDISK_SLOTS)))
