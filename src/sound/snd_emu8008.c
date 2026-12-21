@@ -1074,9 +1074,7 @@ emu8008_init(UNUSED(const device_t *info))
     pci_add_card(PCI_ADD_NORMAL, emu8008_pci_read, emu8008_pci_write, dev, &dev->pci_slot);
 
     /* Attach AC97 codec, MPU-401 UART, and legacy SB16 emulation */
-    ac97_codec       = &dev->ac97_codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->ac97_codec, 1);
     device_add(&ct1297_device);
     dev->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     if (dev->mpu)

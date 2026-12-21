@@ -5216,6 +5216,12 @@ msgstr "Покращений модем (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Регіон сигналів телефону"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Півн. Америка"
 
@@ -5224,6 +5230,42 @@ msgstr "Велика Британія"
 
 msgid "Continental Europe"
 msgstr "Конт. Європа"
+
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
 
 msgid "Japan"
 msgstr "Японія"

@@ -211,7 +211,7 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
 
                 case NET_TYPE_SLIRP: {
                     const char *nic_name = network_card_get_internal_name(nic);
-                    const bool ethernet = nic_name && strcmp(nic_name, "modem") && strcmp(nic_name, "plip");
+                    const bool ethernet = nic_name && strcmp(nic_name, "plip");
                     option_list_label->setVisible(ethernet);
                     option_list_line->setVisible(ethernet);
                     slirp_8023_rx->setVisible(ethernet);
