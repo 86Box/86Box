@@ -2094,6 +2094,7 @@ modem_idle_impl(modem_t *modem)
     modem->callback_call       = false;
     modem->callback_done       = false;
     modem->mode                = MODEM_MODE_COMMAND;
+    fifo8_reset(&modem->rx_data);
     modem->fax_tx_pending_dle   = false;
     modem->fax_rx_active        = false;
     modem->fax_rx_pending_dle   = false;
@@ -2274,6 +2275,8 @@ modem_data_idle_tick(modem_t *modem)
 void
 modem_enter_connected_state(modem_t *modem)
 {
+    /* Do not carry queued serial data over from a previous call. */
+    fifo8_reset(&modem->rx_data);
     modem_sound_event(modem->sound, MODEM_SOUND_CONNECT, NULL, 0);
     if (!modem->voice_class && !modem->fax_class)
         modem->quick_connect = true;
@@ -2386,8 +2389,6 @@ modem_start_local_ip_connection(modem_t *modem)
 {
     modem_enter_connected_state(modem);
     modem->numberinprogress[0] = 0;
-    /* Do not carry queued serial data over from a previous IP session. */
-    fifo8_reset(&modem->rx_data);
 
     if (modem->connection_type == MODEM_TYPE_RAS) {
         modem->tcpIpMode = false;
