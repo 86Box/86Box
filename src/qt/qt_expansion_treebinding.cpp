@@ -71,29 +71,29 @@ struct Category {
     const char *icon;
 };
 
-/* Device types as the Windows Device Manager names them. Device controls
-   are the ones SettingsExpansion assigns to slots. */
+/* Device categories, named after the settings pages that edit them.
+   Device controls are the ones SettingsExpansion assigns to slots. */
 const Category categories[] = {
-    { "comboBoxVideo",       QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
-    { "checkBoxPowerVR",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
-    { "checkBox8514",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
-    { "checkBoxXga",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
-    { "checkBoxDa2",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
-    { "comboBoxSoundCard",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "sound"               },
-    { "checkBoxMPU401",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "midi"                },
-    { "captureCard",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "record"              },
-    { "comboBoxNIC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Network adapters"),                  "network"             },
-    { "comboBoxHD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disk controllers"),             "storage_controllers" },
-    { "comboBoxCDInterface", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disk controllers"),             "cdrom"               },
-    { "comboBoxSCSI",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "SCSI controllers"),                  "scsi_controllers"    },
-    { "comboBoxFD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy disk controllers"),           "floppy_35"           },
-    { "comboBoxUsbCard",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB controllers"),                   "usb_port"            },
-    { "comboBoxMemExpCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Memory"),                            "memory_module"       },
-    { "comboBoxRTC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "clock_card"          },
-    { "comboBoxIsaRomCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_rom"             },
-    { "dec21150",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
-    { "isa_riser",           QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
-    { "ibm_5161",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
+    { "comboBoxVideo",       QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBoxPowerVR",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBox8514",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBoxXga",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBoxDa2",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "comboBoxSoundCard",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"),               "sound"               },
+    { "checkBoxMPU401",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"),               "midi"                },
+    { "captureCard",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Video capture"),       "record"              },
+    { "comboBoxNIC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Network"),             "network"             },
+    { "comboBoxHD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "storage_controllers" },
+    { "comboBoxCDInterface", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "cdrom"               },
+    { "comboBoxSCSI",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "scsi_controllers"    },
+    { "comboBoxFD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "floppy_35"           },
+    { "comboBoxUsbCard",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB"),                 "usb_port"            },
+    { "comboBoxMemExpCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Memory"),              "memory_module"       },
+    { "comboBoxRTC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "clock_card"          },
+    { "comboBoxIsaRomCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_rom"             },
+    { "dec21150",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
+    { "isa_riser",           QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
+    { "ibm_5161",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
 };
 
 void
@@ -107,12 +107,12 @@ categorize(TreeEntry &entry, const QByteArray &control)
             return;
         }
     }
-    entry.category = ExpansionTreeBinding::tr("Other devices");
+    entry.category = ExpansionTreeBinding::tr("Other peripherals");
     entry.icon     = icon("other_peripherals");
 }
 
-/* The drive lists, as the drive pages name them, and the Device Manager
-   names their drives. */
+/* The drive lists, as the drive pages name them, and the category of
+   their drives. */
 struct DrivePage {
     const char *view;
     const char *target; // Of Settings::showManagerProperty().
@@ -120,12 +120,12 @@ struct DrivePage {
     const char *icon;
 };
 const DrivePage drivePages[] = {
-    { "treeView",       "Disks",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Disk drives"),            "hard_disk"               },
-    { "treeViewFloppy", "Floppy", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy disk drives"),     "floppy_35"               },
-    { "treeViewCDROM",  "CD",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "DVD/CD-ROM drives"),      "cdrom"                   },
-    { "treeViewRDisk",  "RDisk",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disk drives"),  "other_removable_devices" },
-    { "treeViewMO",     "MO",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Magneto-optical drives"), "mo"                      },
-    { "treeViewTape",   "Tape",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),            "tape"                    },
+    { "treeView",       "Disks",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"),      "hard_disk"               },
+    { "treeViewFloppy", "Floppy", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"),   "floppy_35"               },
+    { "treeViewCDROM",  "CD",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"),   "cdrom"                   },
+    { "treeViewRDisk",  "RDisk",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"), "other_removable_devices" },
+    { "treeViewMO",     "MO",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"),       "mo"                      },
+    { "treeViewTape",   "Tape",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),     "tape"                    },
 };
 
 QString
@@ -212,7 +212,7 @@ ExpansionTreeBinding::selected(int row)
 
 /* The slots of a board under the buses they are on, with any secondary
    board under the card that provides it. On a PCI machine the other buses
-   hang off the PCI bus, as Windows shows them: AGP behind the host bridge,
+   hang off the PCI bus, as on the hardware: AGP behind the host bridge,
    ISA and EISA behind a bridge of their own. A VESA local bus and a Micro
    Channel stand beside it. A secondary board has no bridges of its own. */
 void
@@ -272,7 +272,7 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
     for (int i = 0; i < layout.connectors.size(); i++)
         members[groupOf(layout.connectors[i])].append(i);
 
-    /* Where each group goes, created in the order Windows lists them. */
+    /* Where each group goes: the PCI bus first, then what hangs off it. */
     int node[GroupCount];
     std::fill(std::begin(node), std::end(node), -1);
     auto busNode = [&](int group, int under) {
@@ -329,18 +329,18 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
         busNode(GroupPci, parent);
         const char *chipset = machine_chipset_description(id);
         addHeading(node[GroupPci], "machine", tr("Host bridge"), chipset ? QString::fromUtf8(chipset) : QString(),
-                   tr("System devices"));
+                   tr("Buses and bridges"));
         addSlots(GroupPci);
         if (!members[GroupAgp].isEmpty()) {
             busNode(GroupAgp, node[GroupPci]);
             addSlots(GroupAgp);
         }
         if (!members[GroupIsa].isEmpty() || machine_has_bus(id, MACHINE_BUS_ISA)) {
-            busNode(GroupIsa, addHeading(node[GroupPci], "isa_memory", tr("PCI-ISA bridge"), { }, tr("System devices")));
+            busNode(GroupIsa, addHeading(node[GroupPci], "isa_memory", tr("PCI-ISA bridge"), { }, tr("Buses and bridges")));
             addSlots(GroupIsa);
         }
         if (!members[GroupEisa].isEmpty()) {
-            busNode(GroupEisa, addHeading(node[GroupPci], "isa_memory", tr("PCI-EISA bridge"), { }, tr("System devices")));
+            busNode(GroupEisa, addHeading(node[GroupPci], "isa_memory", tr("PCI-EISA bridge"), { }, tr("Buses and bridges")));
             addSlots(GroupEisa);
         }
     }
@@ -496,7 +496,7 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
     else if (machine_has_bus(id, MACHINE_BUS_HIL))
         keyboardPort = tr("HIL port");
     if (auto *keyboard = window->findChild<QComboBox *>("comboBoxKeyboard"))
-        port(keyboardPort, "input_devices", keyboard->currentText(), "Keyboard", 0, tr("Keyboards"));
+        port(keyboardPort, "input_devices", keyboard->currentText(), "Keyboard", 0, tr("Input devices"));
 
     /* The cassette port of the IBM PC and PCjr. */
     if (machine_has_bus(id, MACHINE_BUS_CASSETTE)) {
@@ -505,7 +505,7 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
              "StorageController", 0, tr("Tape drives"));
     }
 
-    const QString mice = tr("Mice and other pointing devices");
+    const QString mice = tr("Input devices");
     if (machine_has_bus(id, MACHINE_BUS_PS2_PORTS)) {
         QString mouse;
         for (const auto &d : devices) {
@@ -555,7 +555,7 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
     const bool chosen   = joystick && joystick->currentData().toInt() > 0;
     if (chosen || machine_has_flags(id, MACHINE_GAMEPORT))
         port(tr("Game port"), "usb_gamepad", chosen ? joystick->currentText() : QString(), "Joystick", 0,
-             tr("Human Interface Devices"));
+             tr("Input devices"));
 }
 
 /* Each drive under its controller: the card in a slot, the parallel port,
@@ -643,7 +643,7 @@ ExpansionTreeBinding::refresh()
     cpu.icon         = icon("processor");
     cpu.name         = tr("Processor");
     cpu.value        = comboText(machine, "comboBoxCPU");
-    cpu.category     = tr("Processors");
+    cpu.category     = tr("Processor");
     cpu.categoryIcon = cpu.icon;
     if (const auto speed = comboText(machine, "comboBoxSpeed"); !speed.isEmpty())
         cpu.value += tr(" · %1 MHz").arg(speed);

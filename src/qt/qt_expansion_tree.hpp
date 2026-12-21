@@ -45,7 +45,7 @@ struct TreeEntry {
     bool    empty = false;
 };
 
-/* The device manager: the same entries shown by connection or by type. */
+/* The device tree: the same entries shown by connection or by category. */
 class DeviceTree : public QWidget {
     Q_OBJECT
 

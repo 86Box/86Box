@@ -8,8 +8,9 @@
  *
  *          Device tree view of the Expansion settings.
  *
- *          Like the Device Manager of Windows, the same devices can be
- *          shown by connection (what is plugged into what) or by type.
+ *          Inspired by the Device Manager of Windows: the same devices
+ *          can be shown by connection (what is plugged into what) or by
+ *          category.
  *
  * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
  *
@@ -43,8 +44,8 @@ DeviceTree::DeviceTree(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
 
     auto *bar          = new QHBoxLayout;
-    auto *byConnection = new QRadioButton(tr("Devices by &connection"));
-    auto *byType       = new QRadioButton(tr("Devices by &type"));
+    auto *byConnection = new QRadioButton(tr("By &connection"));
+    auto *byType       = new QRadioButton(tr("By c&ategory"));
     byConnection->setObjectName("expansionTreeByConnection");
     byType->setObjectName("expansionTreeByType");
     byConnection->setChecked(true);
@@ -176,7 +177,7 @@ void
 DeviceTree::buildType()
 {
     tree->setHeaderLabels({ tr("Device"), tr("Location") });
-    /* Categories and the devices in them sorted by name, as Windows does. */
+    /* Categories and the devices in them, sorted by name. */
     QMap<QString, QTreeWidgetItem *> categories;
     for (const auto &entry : entries) {
         if (entry.category.isEmpty() || entry.empty)
