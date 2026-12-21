@@ -32,6 +32,8 @@ extern const device_t keyboard_k7673_device;
 /* Floppy adapter: 765 at 3F0h/3F1h, control 3F4h, motors 3F6h. local = 1 for
    the 8 MHz version of the controller. */
 extern const device_t fdc_ec1834_device;
+/* COL colour graphics adapter. */
+extern const device_t ec1834_col_device;
 #endif
 
 #endif /*EMU_EC1834_H*/

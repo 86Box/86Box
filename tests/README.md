@@ -162,6 +162,18 @@ display with a text cursor. It compares the WDAT fill and DMA rates with those
 measured on the real adapter. The PC-98 graphics tests cover the rest of the
 controller.
 
+# EC 1834 COL adapter
+
+Build `vid_ec1834_col_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^EC1834.COL$' --output-on-failure`.
+It sets every BIOS video mode through the ports as the BIOS does and compares
+each dot of the picture with one worked out from the video RAM: attributes,
+blinking, the cursor, colour selection, display areas, wrap and zoom. It also
+checks the character generator loader, the status bits the power-on test polls,
+the frame rates, the plane selection and DMA in both directions. Run by hand
+with a directory, and optionally a 4 KB font, the program writes a PPM picture
+of each mode there. Snow and CPU wait states are not covered.
+
 # WD90C31 graphics
 
 Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
