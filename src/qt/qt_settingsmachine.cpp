@@ -288,14 +288,16 @@ SettingsMachine::selectedRamKiB() const
 }
 
 /* ECC modules only for machines whose chipset emulates ECC; the error rate
-   only with them. */
+   only with them. The Acer M21A's BIOS defaults to ECC mode and POSTs with
+   "RAM Parity Error" unless it is given ECC modules, so ECC is forced on. */
 void
 SettingsMachine::updateEccControls(int machineId)
 {
-    const bool hasEcc = machine_has_flags_64(machineId, MACHINE_ECC);
+    const bool hasEcc  = machine_has_flags_64(machineId, MACHINE_ECC);
+    const bool forceEcc = hasEcc && (machines[machineId].init == machine_at_acerm21a_init);
 
-    ui->checkBoxECC->setEnabled(hasEcc);
-    ui->checkBoxECC->setChecked(hasEcc && preferEcc);
+    ui->checkBoxECC->setEnabled(hasEcc && !forceEcc);
+    ui->checkBoxECC->setChecked(forceEcc || (hasEcc && preferEcc));
     ui->labelECCRate->setEnabled(ui->checkBoxECC->isChecked());
     ui->spinBoxECCRate->setEnabled(ui->checkBoxECC->isChecked());
 }
