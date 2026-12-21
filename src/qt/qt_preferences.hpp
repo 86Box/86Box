@@ -6,7 +6,7 @@
 #include "qt_pageddialog.hpp"
 
 extern "C" int expansion_labels;
-extern "C" int expansion_mode; // 0 classic, 1 board-based settings
+extern "C" int expansion_mode; // 0 classic, 1 board-based settings, 2 device tree
 
 class PreferencesGeneral;
 class PreferencesEmulator;

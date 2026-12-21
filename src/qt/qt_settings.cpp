@@ -132,28 +132,29 @@ Settings *Settings::settings = nullptr;
 
 // A running VM may have missed a layout change made in another instance.
 // Read only the UI choice and keep it stable while lazy pages are built.
-static bool
-useExpansionLayout()
+static int
+settingsLayout()
 {
     if (!settings_only) {
         if (ini_t prefs = ini_read(global_cfg_path)) {
-            const bool enabled = ini_get_int(prefs, "General", "expansion_mode", 0) == 1;
+            const int mode = ini_get_int(prefs, "General", "expansion_mode", 0);
             ini_close(prefs);
-            return enabled;
+            return mode == 1 || mode == 2 ? mode : 0;
         }
     }
-    return expansion_mode != 0;
+    return expansion_mode;
 }
 
 Settings::Settings(QWidget *parent)
-    : Settings(parent, useExpansionLayout())
+    : Settings(parent, settingsLayout())
 {
 }
 
-Settings::Settings(QWidget *parent, bool useExpansion)
-    : PagedDialog(tr("Settings"), useExpansion ? QSize(1000, 764) : QSize(720, 472),
-                  useExpansion ? settingsPages : settingsPages.mid(0, PAGE_EXPANSION), parent)
-    , expansionMode(useExpansion)
+Settings::Settings(QWidget *parent, int layout)
+    : PagedDialog(tr("Settings"), layout != 0 ? QSize(1000, 764) : QSize(720, 472),
+                  layout != 0 ? settingsPages : settingsPages.mid(0, PAGE_EXPANSION), parent)
+    , expansionMode(layout != 0)
+    , treeMode(layout == 2)
     , editorSize(540, 472)
 {
     Settings::settings = this;
