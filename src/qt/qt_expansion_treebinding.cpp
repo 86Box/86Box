@@ -39,43 +39,50 @@ icon(const char *name)
     return QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(QLatin1String(name)));
 }
 
-/* Icons by the control SettingsExpansion assigns to a slot. A numbered
-   control matches by its start. */
-const struct {
-    const char *control;
+struct Category {
+    const char *prefix; // Control name, or its start for numbered controls.
+    const char *name;
     const char *icon;
-} icons[] = {
-    { "comboBoxVideo",       "display"             },
-    { "checkBoxPowerVR",     "display"             },
-    { "checkBox8514",        "display"             },
-    { "checkBoxXga",         "display"             },
-    { "checkBoxDa2",         "display"             },
-    { "comboBoxSoundCard",   "sound"               },
-    { "checkBoxMPU401",      "midi"                },
-    { "captureCard",         "record"              },
-    { "comboBoxNIC",         "network"             },
-    { "comboBoxHD",          "storage_controllers" },
-    { "comboBoxCDInterface", "cdrom"               },
-    { "comboBoxSCSI",        "scsi_controllers"    },
-    { "comboBoxFD",          "floppy_35"           },
-    { "comboBoxUsbCard",     "usb_port"            },
-    { "comboBoxMemExpCard",  "memory_module"       },
-    { "comboBoxRTC",         "clock_card"          },
-    { "comboBoxIsaRomCard",  "isa_rom"             },
-    { "checkBoxPOSTCard",    "diagnostics"         },
-    { "dec21150",            "isa_memory"          },
-    { "isa_riser",           "isa_memory"          },
-    { "ibm_5161",            "isa_memory"          },
 };
 
-QIcon
-controlIcon(const QByteArray &control)
+/* Device types as the Windows Device Manager names them. Device controls
+   are the ones SettingsExpansion assigns to slots. */
+const Category categories[] = {
+    { "comboBoxVideo",       QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
+    { "checkBoxPowerVR",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
+    { "checkBox8514",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
+    { "checkBoxXga",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
+    { "checkBoxDa2",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display adapters"),                  "display"             },
+    { "comboBoxSoundCard",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "sound"               },
+    { "checkBoxMPU401",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "midi"                },
+    { "captureCard",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound, video and game controllers"), "record"              },
+    { "comboBoxNIC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Network adapters"),                  "network"             },
+    { "comboBoxHD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disk controllers"),             "storage_controllers" },
+    { "comboBoxCDInterface", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disk controllers"),             "cdrom"               },
+    { "comboBoxSCSI",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "SCSI controllers"),                  "scsi_controllers"    },
+    { "comboBoxFD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy disk controllers"),           "floppy_35"           },
+    { "comboBoxUsbCard",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB controllers"),                   "usb_port"            },
+    { "comboBoxMemExpCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Memory"),                            "memory_module"       },
+    { "comboBoxRTC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "clock_card"          },
+    { "comboBoxIsaRomCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_rom"             },
+    { "dec21150",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
+    { "isa_riser",           QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
+    { "ibm_5161",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "System devices"),                    "isa_memory"          },
+};
+
+void
+categorize(TreeEntry &entry, const QByteArray &control)
 {
-    for (const auto &c : icons) {
-        if (control.startsWith(c.control))
-            return icon(c.icon);
+    for (const auto &c : categories) {
+        if (control.startsWith(c.prefix)) {
+            entry.category     = ExpansionTreeBinding::tr(c.name);
+            entry.icon         = icon(c.icon);
+            entry.categoryIcon = entry.icon;
+            return;
+        }
     }
-    return icon("other_peripherals");
+    entry.category = ExpansionTreeBinding::tr("Other devices");
+    entry.icon     = icon("other_peripherals");
 }
 
 QString
@@ -160,7 +167,7 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             entry.empty = true;
             entry.icon  = icon("isa_memory");
         } else
-            entry.icon = controlIcon(page->assignments.value(slot.id).control);
+            categorize(entry, page->assignments.value(slot.id).control);
         const int index = entries.size();
         entries.append(entry);
 
@@ -193,11 +200,13 @@ ExpansionTreeBinding::refresh()
     entries.append(root);
 
     TreeEntry cpu;
-    cpu.row    = CpuRow;
-    cpu.parent = 0;
-    cpu.icon   = icon("processor");
-    cpu.name   = tr("Processor");
-    cpu.value  = comboText(machine, "comboBoxCPU");
+    cpu.row          = CpuRow;
+    cpu.parent       = 0;
+    cpu.icon         = icon("processor");
+    cpu.name         = tr("Processor");
+    cpu.value        = comboText(machine, "comboBoxCPU");
+    cpu.category     = tr("Processors");
+    cpu.categoryIcon = cpu.icon;
     if (const auto speed = comboText(machine, "comboBoxSpeed"); !speed.isEmpty())
         cpu.value += tr(" · %1 MHz").arg(speed);
     entries.append(cpu);

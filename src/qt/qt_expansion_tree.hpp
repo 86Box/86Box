@@ -22,6 +22,7 @@
 
 #include <functional>
 
+class QButtonGroup;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -36,16 +37,21 @@ struct TreeEntry {
     int     row    = -1;
     int     parent = -1; // Index of the entry this one is connected to, or -1.
     QIcon   icon;
-    QString name;  // The connector or role, e.g. "Slot 3 · 32-bit PCI".
-    QString value; // What is installed there, e.g. the card's name.
+    QString name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
+    QString value;    // What is installed there, e.g. the card's name.
+    QString category; // Device type for the type view; empty if not a device.
+    QIcon   categoryIcon;
     bool    empty = false;
 };
 
-/* The device manager: devices shown by what they are connected to. */
+/* The device manager: the same entries shown by connection or by type. */
 class DeviceTree : public QWidget {
     Q_OBJECT
 
 public:
+    enum class View { Connection,
+                      Type };
+
     explicit DeviceTree(QWidget *parent = nullptr);
 
     /* Rebuild the tree, keeping the selection and collapsed nodes. */
@@ -58,12 +64,19 @@ public:
     std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
 
 private:
-    QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry);
+    void             rebuild();
+    void             buildConnection();
+    void             buildType();
+    QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name,
+                             const QString &value);
     QTreeWidgetItem *find(int board, int row) const;
     static QString   key(const QTreeWidgetItem *item);
 
-    QTreeWidget *tree;
-    bool         updating = false;
+    QTreeWidget       *tree;
+    QButtonGroup      *views;
+    QVector<TreeEntry> entries;
+    View               view     = View::Connection;
+    bool               updating = false;
 };
 
 }
