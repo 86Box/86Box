@@ -189,15 +189,30 @@ DeviceTree::buildType()
             group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
             heading    = addItem(nullptr, group, entry.category, { });
         }
-        /* A device on a secondary board names the card it is on. */
-        QString location = entry.name;
-        if (entry.parent >= 0 && entry.parent < entries.size() && entries[entry.parent].parent >= 0)
-            location = tr("%1 on %2").arg(entry.name, entries[entry.parent].value);
-        addItem(heading, entry, entry.value, location);
+        /* A device known only by its role, such as a bridge, goes by that. */
+        addItem(heading, entry, entry.value.isEmpty() ? entry.name : entry.value, location(entry));
     }
     tree->sortItems(0, Qt::AscendingOrder);
     for (auto *heading : categories)
         heading->sortChildren(0, Qt::AscendingOrder);
+}
+
+/* Where a device is plugged in: its connector, the bus that is on, and
+   the card that carries it, if any, e.g. "Slot 2 · PCI bus on DEC 21150". */
+QString
+DeviceTree::location(const TreeEntry &entry) const
+{
+    QString where = entry.name;
+    int     up    = entry.parent;
+    if (up >= 0 && up < entries.size() && entries[up].category.isEmpty() && entries[up].parent >= 0) {
+        where = tr("%1 · %2").arg(where, entries[up].name);
+        up    = entries[up].parent;
+    }
+    for (; up >= 0 && up < entries.size(); up = entries[up].parent) {
+        if (!entries[up].category.isEmpty() && !entries[up].empty && !entries[up].value.isEmpty())
+            return tr("%1 on %2").arg(where, entries[up].value);
+    }
+    return where;
 }
 
 void

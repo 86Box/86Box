@@ -23,7 +23,9 @@
  *            the binding, refresh() calls refresh(), selectRow() calls
  *            selected();
  *          - from the Machine page: comboBoxMachine, comboBoxCPU,
- *            comboBoxSpeed and spinBoxRAM.
+ *            comboBoxSpeed and spinBoxRAM;
+ *          - Settings::currentMachine() and machine_chipset_description()
+ *            of machine_table.c.
  *
  * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
  *

@@ -21,6 +21,17 @@
 #include <QTabBar>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <iterator>
+
+extern "C" {
+#include <86box/86box.h>
+#include <86box/machine.h>
+/* Defined in machine_table.c, declared by the Expansion page. */
+const char *machine_chipset_description(int m);
+}
+
+#include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsmachine.hpp"
 
@@ -32,6 +43,10 @@ namespace {
 constexpr int CpuRow    = 0;
 constexpr int MemoryRow = 1;
 constexpr int FirstSlot = 2;
+
+/* Rows of the buses and bridges, which the page has no row for: they
+   select nothing. Each board counts down from its own hundred. */
+constexpr int HeadingRow = -1000;
 
 QIcon
 icon(const char *name)
@@ -148,34 +163,141 @@ ExpansionTreeBinding::selected(int row)
     tree->select(page->active, row);
 }
 
-/* The slots of a board, with any secondary board under the card that
-   provides it. */
+/* The slots of a board under the buses they are on, with any secondary
+   board under the card that provides it. On a PCI machine the other buses
+   hang off the PCI bus, as Windows shows them: AGP behind the host bridge,
+   ISA and EISA behind a bridge of their own. A VESA local bus and a Micro
+   Channel stand beside it. A secondary board has no bridges of its own. */
 void
 ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int parent)
 {
-    const auto &layout = board ? page->children.at(board - 1) : page->layout;
-    for (int i = 0; i < layout.connectors.size(); i++) {
-        const auto &slot = layout.connectors[i];
-        TreeEntry   entry;
-        entry.board  = board;
-        entry.row    = FirstSlot + i;
-        entry.parent = parent;
-        entry.name   = tr("Slot %1 · %2").arg(layout.slotNumber(i)).arg(Expansion::slotName(slot));
-        entry.value  = slot.fixedCard.isEmpty() ? page->assignedName(slot.id) : slot.fixedCard;
-        if (entry.value.isEmpty()) {
-            entry.value = tr("Empty");
-            entry.empty = true;
-            entry.icon  = icon("isa_memory");
-        } else
-            categorize(entry, page->assignments.value(slot.id).control);
-        const int index = entries.size();
-        entries.append(entry);
+    using Expansion::Bus;
+    const auto &layout  = board ? page->children.at(board - 1) : page->layout;
+    const int   id      = Settings::settings ? Settings::settings->currentMachine() : -1;
+    const bool  pci     = board == 0 && id >= 0 && machine_has_bus(id, MACHINE_BUS_PCI);
+    int         heading = HeadingRow - 100 * board;
 
-        /* Only the motherboard has cards that carry another board. */
-        if (board == 0) {
-            const int child = page->hosts.indexOf(slot.id);
-            if (child >= 0)
-                addBoard(entries, child + 1, index);
+    auto addHeading = [&](int under, const char *iconName, const QString &name, const QString &value = { },
+                          const QString &category = { }) {
+        TreeEntry entry;
+        entry.board  = board;
+        entry.row    = heading--;
+        entry.parent = under;
+        entry.icon   = icon(iconName);
+        entry.name   = name;
+        entry.value  = value;
+        if (!category.isEmpty()) {
+            entry.category     = category;
+            entry.categoryIcon = entry.icon;
+        }
+        entries.append(entry);
+        return int(entries.size() - 1);
+    };
+
+    /* The bus a slot is on, as one of a few groups. */
+    enum Group { GroupPci,
+                 GroupAgp,
+                 GroupIsa,
+                 GroupEisa,
+                 GroupVlb,
+                 GroupMca,
+                 GroupCount };
+    auto groupOf = [](const Expansion::Slot &slot) {
+        switch (slot.physical.bus) {
+            case Bus::Agp:
+                return GroupAgp;
+            case Bus::Isa:
+                return GroupIsa;
+            case Bus::Eisa:
+                return GroupEisa;
+            case Bus::Vlb:
+                return GroupVlb;
+            case Bus::Mca:
+                return GroupMca;
+            default: /* PCI, PCI-X, PCIe and the AMR, CNR and ACR risers. */
+                return GroupPci;
+        }
+    };
+    const QString busNames[GroupCount] = { tr("PCI bus"), tr("AGP bus"), tr("ISA bus"),
+                                           tr("EISA bus"), tr("VESA local bus"), tr("Micro Channel bus") };
+
+    QVector<int> members[GroupCount];
+    for (int i = 0; i < layout.connectors.size(); i++)
+        members[groupOf(layout.connectors[i])].append(i);
+
+    /* Where each group goes, created in the order Windows lists them. */
+    int node[GroupCount];
+    std::fill(std::begin(node), std::end(node), -1);
+    auto busNode = [&](int group, int under) {
+        /* The slot type goes with the bus when all its slots share it. */
+        QString common;
+        for (int i : members[group]) {
+            const auto type = Expansion::slotName(layout.connectors[i]);
+            if (common.isNull())
+                common = type;
+            else if (common != type) {
+                common.clear();
+                break;
+            }
+        }
+        node[group] = addHeading(under, "isa_memory", busNames[group], common);
+    };
+
+    /* The slots of a group under its bus, in the order of the board. */
+    auto addSlots = [&](int group) {
+        for (int i : members[group]) {
+            const auto &slot = layout.connectors[i];
+            TreeEntry   entry;
+            entry.board  = board;
+            entry.row    = FirstSlot + i;
+            entry.parent = node[group];
+            entry.name   = entries[node[group]].value.isEmpty()
+                ? tr("Slot %1 · %2").arg(layout.slotNumber(i)).arg(Expansion::slotName(slot))
+                : tr("Slot %1").arg(layout.slotNumber(i));
+            entry.value  = slot.fixedCard.isEmpty() ? page->assignedName(slot.id) : slot.fixedCard;
+            if (entry.value.isEmpty()) {
+                entry.value = tr("Empty");
+                entry.empty = true;
+                entry.icon  = icon("isa_memory");
+            } else
+                categorize(entry, page->assignments.value(slot.id).control);
+            const int index = entries.size();
+            entries.append(entry);
+
+            /* Only the motherboard has cards that carry another board. */
+            if (board == 0) {
+                const int child = page->hosts.indexOf(slot.id);
+                if (child >= 0)
+                    addBoard(entries, child + 1, index);
+            }
+        }
+    };
+
+    /* An entry's parent must come before it, so each bus is listed whole:
+       the PCI bus with its host bridge and slots, then what hangs off it. */
+    if (pci) {
+        busNode(GroupPci, parent);
+        const char *chipset = machine_chipset_description(id);
+        addHeading(node[GroupPci], "machine", tr("Host bridge"), chipset ? QString::fromUtf8(chipset) : QString(),
+                   tr("System devices"));
+        addSlots(GroupPci);
+        if (!members[GroupAgp].isEmpty()) {
+            busNode(GroupAgp, node[GroupPci]);
+            addSlots(GroupAgp);
+        }
+        if (!members[GroupIsa].isEmpty() || machine_has_bus(id, MACHINE_BUS_ISA)) {
+            busNode(GroupIsa, addHeading(node[GroupPci], "isa_memory", tr("PCI-ISA bridge"), { }, tr("System devices")));
+            addSlots(GroupIsa);
+        }
+        if (!members[GroupEisa].isEmpty()) {
+            busNode(GroupEisa, addHeading(node[GroupPci], "isa_memory", tr("PCI-EISA bridge"), { }, tr("System devices")));
+            addSlots(GroupEisa);
+        }
+    }
+    for (int group = 0; group < GroupCount; group++) {
+        if (node[group] < 0 && !members[group].isEmpty()) {
+            busNode(group, parent);
+            addSlots(group);
         }
     }
 }

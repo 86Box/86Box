@@ -70,6 +70,7 @@ private:
     QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name,
                              const QString &value);
     QTreeWidgetItem *find(int board, int row) const;
+    QString          location(const TreeEntry &entry) const;
     static QString   key(const QTreeWidgetItem *item);
 
     QTreeWidget       *tree;
