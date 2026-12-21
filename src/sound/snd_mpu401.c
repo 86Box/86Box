@@ -809,7 +809,15 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
         if (mpu->tx_cb != NULL) {
             mpu->tx_cb(mpu->tx_priv, val);
-        } else if (mpu->tx.count < mpu->tx_limit) {
+        } else if (!mpu->tx.count) {
+            /* Hand UART bytes on at once, as before the per-port transmit
+               clock. Clocking them made the port report busy after two
+               bytes and let a reset discard queued bytes, which breaks the
+               MT-32 music in The Secret of Monkey Island. With nothing
+               queued, the status stays ready. */
+            midi_stream_write(&mpu->tx.stream, val);
+        } else {
+            /* Keep the order behind bytes the MPU itself still has queued. */
             midi_tx_write(&mpu->tx, val);
         }
         return;
