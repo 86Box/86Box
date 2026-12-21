@@ -20,7 +20,7 @@
 #ifndef EMU_MO_H
 #define EMU_MO_H
 
-#define MO_NUM   4
+#define MO_NUM   88
 
 #define BUF_SIZE 32768
 

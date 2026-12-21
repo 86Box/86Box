@@ -16,7 +16,7 @@
 #ifndef EMU_SCSI_TAPE_H
 #define EMU_SCSI_TAPE_H
 
-#define TAPE_NUM           4
+#define TAPE_NUM           88
 #define TAPE_BUF_SIZE      65536
 #define TAPE_MAX_TRANSFER  0x00ffffffU
 #define TAPE_TIME          10.0

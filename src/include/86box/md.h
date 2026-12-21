@@ -15,7 +15,7 @@
 #ifndef EMU_MD_H
 #define EMU_MD_H
 
-#define MD_NUM           4
+#define MD_NUM           88
 
 #define MD_TIME          10.0
 

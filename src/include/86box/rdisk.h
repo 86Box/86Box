@@ -18,7 +18,7 @@
 #ifndef EMU_RDISK_H
 #define EMU_RDISK_H
 
-#define RDISK_NUM                  4
+#define RDISK_NUM                 88
 
 #define BUF_SIZE               32768
 

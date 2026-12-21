@@ -25,7 +25,7 @@
 #define EMU_VERSION_EX    "3.50" /* frozen due to IDE re-detection behavior on Windows */
 #endif
 
-#define CDROM_NUM                   8
+#define CDROM_NUM                   88
 
 struct _device_;
 
