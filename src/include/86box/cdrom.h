@@ -197,6 +197,7 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
     const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
+    const uint8_t audio_hold_frames; /**< Frames per pickup revolution after CD-DA playback, or zero for a fixed position. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
