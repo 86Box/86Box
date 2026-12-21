@@ -262,8 +262,10 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "Adaptec AHA-2940 Ultra", .new = "Adaptec AHA-2940 Ultra (AIC-7880)" },
         { .old = "Adaptec AHA-2944 Ultra Wide (differential)", .new = "Adaptec AHA-2944UW" },
         { .old = "Cirrus Logic GD5428 (MCA)", .new = "Cirrus Logic GD5428 (MCA) (US/EMEA)" },
-        { .old = "ATI Mach64GX ISA", .new = "ATI Graphics Pro Turbo (Mach64GX) ISA" },
-        { .old = "ATI Mach64GX VLB", .new = "ATI Graphics Pro Turbo (Mach64GX) VLB" },
+        { .old = "ATI Mach64GX ISA", .new = "ATI Mach64GX (Graphics Pro Turbo) ISA" },
+        { .old = "ATI Mach64GX VLB", .new = "ATI Mach64GX (Graphics Pro Turbo) VLB" },
+        { .old = "ATI Graphics Pro Turbo (Mach64GX) ISA", .new = "ATI Mach64GX (Graphics Pro Turbo) ISA" }, // pre-7.0
+        { .old = "ATI Graphics Pro Turbo (Mach64GX) VLB", .new = "ATI Mach64GX (Graphics Pro Turbo) VLB" }, // pre-7.0
         { .old = "ATI Rage Fury Pro AGP", .new = "ATI Rage 128 Pro (Fury Pro)" },
         { .old = "ATI Xpert 128 PCI", .new = "ATI Rage 128 (Xpert 128)" }, // pre-7.0
         { .old = "ATI Rage 128 (Xpert 128)", .new = "ATI Rage 128 GL PCI (Xpert 128)" },
