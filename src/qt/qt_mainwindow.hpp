@@ -207,6 +207,12 @@ private slots:
     void on_actionCGA_composite_settings_triggered();
 
 private:
+    void setupFrontPanel();
+    void updateFrontPanel(bool off);
+    class QLabel *powerScreen = nullptr;
+    class QTimer *coastTimer = nullptr;
+    QAction *frontPower = nullptr;
+    QAction *liveBoard = nullptr;
     QString managerTarget;
     int managerRow = 0;
     Ui::MainWindow                *ui;

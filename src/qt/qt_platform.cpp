@@ -164,6 +164,11 @@ extern "C" {
 #include <86box/hdd.h>
 #include <86box/ui.h>
 #include <86box/runctl.h>
+#ifdef PHYSICAL_STORAGE
+extern "C" {
+#    include <86box/storage_physics.h>
+}
+#endif
 
 #include <86box/plat.h>
 
@@ -883,7 +888,7 @@ run_state_changed(void)
         QString pausedText = QObject::tr(" - PAUSED");
         if (title.contains(pausedText))
             title = title.left(title.indexOf(pausedText));
-        emit main_window->setTitle(paused ? title.append(pausedText) : title);
+        emit main_window->setTitle(paused && !(runctl_pause_reasons() & RUN_PAUSE_POWER) ? title.append(pausedText) : title);
     }
 
     main_window->updateUiPauseState();
@@ -941,6 +946,20 @@ ui_notify(int what)
 void
 plat_power_off(void)
 {
+    if (expansion_mode && main_window && !(runctl_pause_reasons() & RUN_PAUSE_POWER)) {
+        runctl_pause(RUN_PAUSE_POWER);
+        // Flush only after the current instruction and device handler return.
+        runctl_call([](void *) {
+            ide_wait_for_async_reads();
+            hdd_image_sync_all();
+            nvr_save();
+#ifdef PHYSICAL_STORAGE
+            storage_physics_coasting();
+#endif
+        }, nullptr);
+        return;
+    }
+    if (runctl_pause_reasons() & RUN_PAUSE_POWER) return;
     plat_mouse_capture(0);
     plat_clean_up();
     confirm_exit_cmdl = 0;

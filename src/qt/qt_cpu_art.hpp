@@ -6,6 +6,17 @@
 #include "qt_expansion_cpu.hpp"
 #include "qt_cardedge.hpp"
 #include "qt_cpu_sockets.hpp"
+#include "qt_cpu_socket8.hpp"
+
+namespace ProcessorArt {
+// The cam shelf belongs to the socket, outside the installed package.
+inline QPointF packageCenter(const Model &m)
+{
+    if (m.pins==387) return Socket8::center;
+    return {m.w/2,m.style==Zif ? m.h-m.w/2 : m.h/2};
+}
+}
+
 #include "qt_cpu_early.hpp"
 #include "qt_cpu_late.hpp"
 
@@ -103,26 +114,29 @@ inline void bare(QPainter &p,const Model &m,QColor board)
     p.setBrush(gold);p.drawPolygon(QPolygonF{{2,top+.4},{4.1,top+.4},{2,top+2.5}});
 }
 
-inline void draw(QPainter &p,QRectF target,const Model &m,const QString &id,
+inline QPointF draw(QPainter &p,QRectF target,const Model &m,const QString &id,
                  const QString &vendor,bool empty,QColor board,const QString &speed={},const QString &finish={},int rotation=-1)
 {
-    if (target.isEmpty()) return;
+    if (target.isEmpty()) return {};
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.setClipRect(target,Qt::IntersectClip);
-    p.translate(target.center());
+    QTransform placement;
+    placement.translate(target.center().x(),target.center().y());
     if (rotation>=0 && rotation%90==0 && (m.style==Pga || m.wide486() || m.pins==321)) {
-        p.rotate(rotation);
+        placement.rotate(rotation);
         if (rotation%180) target=target.transposed();
-    } else if (target.width()>target.height()*1.08 && m.h>m.w) {p.rotate(90);target=target.transposed();}
+    } else if (target.width()>target.height()*1.08 && m.h>m.w) {placement.rotate(90);target=target.transposed();}
     const double scale=std::min(target.width()/m.w,target.height()/m.h);
-    p.scale(scale,scale);
-    p.translate(-m.w/2,-m.h/2);
+    placement.scale(scale,scale);
+    placement.translate(-m.w/2,-m.h/2);
+    p.setTransform(placement,true);
     if (empty && m.style!=Flat) bare(p,m,board.isValid()?board:QColor("#476b5d"));
     else if (m.style==Clcc) Early::clcc(p,m,true,finish);
     else if (m.style==Cartridge || (m.style==Zif && m.pins!=169 && !m.wide486()))
         paintLate(p,m,id,vendor,speed,finish);
     else paintEarly(p,m,id,vendor,finish);
     p.restore();
+    return placement.map(packageCenter(m));
 }
 }

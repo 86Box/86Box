@@ -141,15 +141,8 @@ inline int optionValue(const QComboBox *box)
     return bios.isValid() ? biosMemory(bios.toString()) : box->currentData().toInt();
 }
 
-inline void inspect(QWidget *parent,Model model,const QString &title,QWidget *form=nullptr)
+inline void populateInspector(QDialog &dialog,Model &model,const QString &title,QWidget *form)
 {
-    if (!model.valid()) return;
-    if (model.diagnostic) {
-        PostViewer dialog(parent,model,Library().resolve("postcard_asus"));
-        dialog.exec();
-        return;
-    }
-    QDialog dialog(parent);
     dialog.setObjectName("expansionCardInspector");
     dialog.setWindowTitle(title);
     auto *page=new QVBoxLayout(&dialog);
@@ -244,6 +237,18 @@ inline void inspect(QWidget *parent,Model model,const QString &title,QWidget *fo
     page->addLayout(footer);
     const auto bounds=model.bounds();
     dialog.resize(780,qRound(750*bounds.height()/bounds.width())+100+(editable ? grid->sizeHint().height()+10 : 0));
+}
+
+inline void inspect(QWidget *parent,Model model,const QString &title,QWidget *form=nullptr)
+{
+    if (!model.valid()) return;
+    if (model.diagnostic) {
+        PostViewer dialog(parent,model,Library().resolve("postcard_asus"));
+        dialog.exec();
+        return;
+    }
+    QDialog dialog(parent);
+    populateInspector(dialog,model,title,form);
     dialog.exec();
 }
 

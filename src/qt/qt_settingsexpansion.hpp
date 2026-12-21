@@ -23,6 +23,7 @@ class SettingsExpansion : public QWidget {
 
 public:
     explicit SettingsExpansion(Settings *parent);
+    static void openLive(QWidget *parent);
     int changed() const;
     void save();
     void refresh();

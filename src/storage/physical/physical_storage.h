@@ -202,6 +202,10 @@ typedef struct ps_cooling {
 PS_API void ps_fans_sample(const ps_fans *fans, ps_cooling *out);
 PS_API void ps_fans_control(ps_fans *fans, float seconds, float load, unsigned manual,
                             const uint8_t duty[PS_FAN_COUNT]);
+/* Transfer running motors and heat across a board reset at the same sample rate.
+ * The caller still owns both objects and must destroy the previous one. */
+PS_API void ps_fans_resume(ps_fans *fans, ps_fans *previous);
+PS_API void ps_fans_power_cut(ps_fans *fans);
 PS_API void ps_fans_destroy(ps_fans *fans);
 PS_API void ps_fans_render(ps_fans *fans, float *mix, float *load, uint32_t frames);
 

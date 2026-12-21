@@ -16,7 +16,12 @@ void storage_physics_select(unsigned id, int hard_disk, const char *name);
 void storage_physics_scsi_select(unsigned id, const char *preset);
 void storage_physics_scsi_motor(unsigned id, int start);
 unsigned storage_physics_scsi_sense(unsigned id);
-void storage_physics_preserve_hdds(void);
+/* Called while the VM is stopped for a hardware configuration change. */
+void storage_physics_restart_fans_on_reset(void);
+void storage_physics_preserve_motors(void);
+int storage_physics_coasting(void);
+int storage_fan_rpm(unsigned role);
+int sound_coast_tick(void);
 void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsigned preset,
                               unsigned profile, unsigned rpm);
 void storage_physics_release_hdds(void);

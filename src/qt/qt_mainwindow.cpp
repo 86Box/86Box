@@ -23,6 +23,7 @@
 #include <QDebug>
 
 #include "qt_mainwindow.hpp"
+#include <atomic>
 #include "ui_qt_mainwindow.h"
 
 #include "qt_specifydimensions.h"
@@ -132,6 +133,18 @@ void qt_set_sequence_auto_mnemonic(bool b);
 #include <unordered_map>
 
 #include "qt_settings.hpp"
+#include "qt_settingsexpansion.hpp"
+#include <QToolButton>
+#include <QFontDatabase>
+extern "C" {
+#include <86box/mem.h>
+#include <86box/rom.h>
+#ifdef PHYSICAL_STORAGE
+#    include <86box/storage_physics.h>
+#endif
+int acpi_front_button_handled(void);
+void acpi_front_override(void);
+}
 #include "qt_about.hpp"
 #include "qt_pccard_menu.hpp"
 #include "qt_machinestatus.hpp"
@@ -504,6 +517,7 @@ MainWindow::MainWindow(QWidget *parent)
     toolbar_label_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     ui->toolBar->addWidget(toolbar_label_widget);
+    setupFrontPanel();
 
     this->setWindowFlag(Qt::CustomizeWindowHint, true);
     this->setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, vid_resize != 1);
@@ -1846,6 +1860,8 @@ MainWindow::setVmmSupervised(bool supervised)
 void
 MainWindow::on_actionSettings_triggered()
 {
+    if (runctl_pause_reasons() & RUN_PAUSE_POWER) return;
+    if (auto *live=findChild<QDialog *>("expansionLive")) live->close();
     runctl_sync_pause();
     Settings settings(this);
     settings.showManagerProperty(managerTarget, managerRow);
@@ -1861,6 +1877,10 @@ MainWindow::on_actionSettings_triggered()
             break;
         case QDialog::Accepted:
             settings.save(0);
+#ifdef PHYSICAL_STORAGE
+            // Settings accepts only changes that require a hardware reset.
+            storage_physics_restart_fans_on_reset();
+#endif
             config_changed = 2;
             emit vmmConfigurationChanged();
             pc_reset_hard();
@@ -2404,7 +2424,7 @@ MainWindow::updatePowerOffAction()
         ui->actionACPI_Shutdown->setText(tr("&ACPI shutdown"));
         ui->actionACPI_Shutdown->setToolTip(tr("ACPI shutdown"));
     }
-    ui->actionACPI_Shutdown->setEnabled(type >= 0);
+    ui->actionACPI_Shutdown->setEnabled(type >= 0 && !(runctl_pause_reasons() & RUN_PAUSE_POWER));
 }
 
 void
@@ -3263,6 +3283,8 @@ MainWindow::updateUiPauseState()
     run_status_t st;
     runctl_status(&st);
     /* Locked while automation has the controls or a blocking reason (debugger, sync, fatal) is set. */
+    updateFrontPanel((st.pause_reasons & RUN_PAUSE_POWER) != 0);
+    if (frontPower) frontPower->setEnabled(!st.claims && st.state != RUN_STOPPING);
     ui->actionPause->setEnabled(runctl_can_toggle_pause(&st));
     const auto pause_icon   = dopause ? QIcon(":/menuicons/qt/icons/run.ico") : QIcon(":/menuicons/qt/icons/pause.ico");
     const auto tooltip_text = dopause ? QString(tr("Resume execution")) : QString(tr("Pause execution"));
@@ -3280,7 +3302,7 @@ MainWindow::updateUiFastForwardState()
 {
     run_status_t st;
     runctl_status(&st);
-    ui->actionFast_forward->setEnabled(runctl_can_toggle_fast_forward(&st));
+    ui->actionFast_forward->setEnabled(!(st.pause_reasons & RUN_PAUSE_POWER) && runctl_can_toggle_fast_forward(&st));
     ui->actionFast_forward->setChecked(st.mode == RUN_MODE_FAST);
     if (status)
         status->updateSoundIcon();
@@ -3745,4 +3767,155 @@ MainWindow::on_actionCGA_composite_settings_triggered()
     dialog.exec();
     isNonPause = false;
     config_save();
+}
+
+
+// Extract the 8x16 ASCII glyphs from the installed IBM VGA option ROM.
+// If the ROM is absent the message remains available in the system fixed font.
+static QPixmap
+powerMessage()
+{
+    FILE *fp = rom_fopen("roms/video/vga/ibm_vga.bin", const_cast<char *>("rb"));
+    if (!fp) return {};
+    unsigned char font[128][16];
+    const bool ok = !fseek(fp, 0x6eba, SEEK_SET) && fread(font, 1, sizeof(font), fp) == sizeof(font);
+    fclose(fp);
+    if (!ok || font['A'][4] != 0x6c) return {};
+    const QByteArray text("VM is powered off");
+    QImage image(text.size() * 9, 16, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    for (int i=0;i<text.size();++i)
+        for (int y=0;y<16;++y)
+            for (int x=0;x<8;++x)
+                if (font[static_cast<unsigned char>(text.at(i))][y] & (128 >> x))
+                    image.setPixel(i*9+x,y,qRgb(170,170,170));
+    return QPixmap::fromImage(image.scaled(image.size()*2,Qt::IgnoreAspectRatio,Qt::FastTransformation));
+}
+
+#ifdef PHYSICAL_STORAGE
+// A VM has one front panel. Keep at most one audio tick outstanding, and
+// never wait for the mixer or retain a window pointer on the CPU thread.
+enum class CoastState { Idle, Ready, Pending };
+static std::atomic<CoastState> coastState{CoastState::Idle};
+#endif
+
+void MainWindow::setupFrontPanel()
+{
+    if (!expansion_mode) return;
+    powerScreen = new QLabel(ui->centralwidget);
+    powerScreen->setObjectName("poweredOffScreen");
+    powerScreen->setAlignment(Qt::AlignCenter);
+    powerScreen->setStyleSheet("background: black; color: #aaa;");
+    powerScreen->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+    const auto message=powerMessage();
+    powerScreen->setAccessibleName(tr("VM is powered off"));
+    if (!message.isNull()) powerScreen->setPixmap(message);
+    else {
+        powerScreen->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        powerScreen->setText(tr("VM is powered off"));
+    }
+    ui->verticalLayout->addWidget(powerScreen);
+    powerScreen->hide();
+
+    frontPower = new QAction(ui->actionACPI_Shutdown->icon(),tr("Power"),this);
+    frontPower->setObjectName("frontPower");
+    frontPower->setToolTip(tr("Power button (hold for 4 seconds to force power off)"));
+    ui->menuAction->insertAction(ui->actionACPI_Shutdown,frontPower);
+    auto *button=new QToolButton(ui->toolBar);
+    auto sync=[this,button] {
+        button->setIcon(frontPower->icon());
+        button->setToolTip(frontPower->toolTip());
+        button->setAccessibleName(frontPower->text());
+        button->setEnabled(frontPower->isEnabled());
+    };
+    sync();
+    connect(frontPower,&QAction::changed,button,sync);
+    button->setIconSize(ui->toolBar->iconSize());
+    connect(ui->toolBar,&QToolBar::iconSizeChanged,button,&QToolButton::setIconSize);
+    ui->toolBar->insertWidget(ui->actionPause,button);
+    ui->toolBar->removeAction(ui->actionACPI_Shutdown);
+    auto *hold=new QTimer(this);
+    hold->setTimerType(Qt::PreciseTimer);
+    hold->setSingleShot(true);
+    hold->setInterval(4000);
+    connect(frontPower,&QAction::triggered,this,[this] {
+        runctl_call([](void *) {
+            if (runctl_pause_reasons() & RUN_PAUSE_POWER) {
+                pc_reset_hard();
+                runctl_resume(RUN_PAUSE_USER);
+                runctl_resume(RUN_PAUSE_SLEEP);
+                runctl_resume(RUN_PAUSE_POWER);
+            } else if (machine_power_button_type()==POWER_BUTTON_ACPI && acpi_front_button_handled()) {
+                machine_power_button_press();
+                runctl_resume(RUN_PAUSE_SLEEP);
+            } else {
+                plat_power_off();
+            }
+        },nullptr);
+    });
+    button->setObjectName("frontPowerButton");
+    connect(button,&QToolButton::pressed,this,[this,hold] {
+        if (!(runctl_pause_reasons() & RUN_PAUSE_POWER) && machine_power_button_type()==POWER_BUTTON_ACPI)
+            hold->start();
+        frontPower->trigger();
+    });
+    connect(button,&QToolButton::released,hold,&QTimer::stop);
+    connect(hold,&QTimer::timeout,this,[button] {
+        if (button->isDown()) runctl_call([](void *) {
+            if (!(runctl_pause_reasons() & RUN_PAUSE_POWER)) acpi_front_override();
+        },nullptr);
+    });
+    liveBoard=new QAction(QIcon(":/settings/qt/icons/machine.ico"),tr("Live view"),this);
+    liveBoard->setObjectName("liveBoard");
+    ui->menuTools->addAction(liveBoard);
+    ui->toolBar->insertAction(ui->actionSettings,liveBoard);
+    connect(liveBoard,&QAction::triggered,this,[this] {
+        if (auto *opened=findChild<QDialog *>("expansionLive")) {
+            opened->showNormal();
+            opened->raise();
+            opened->activateWindow();
+        } else SettingsExpansion::openLive(this);
+    });
+    coastTimer=new QTimer(this);
+#ifdef PHYSICAL_STORAGE
+    coastTimer->setTimerType(Qt::PreciseTimer);
+    connect(coastTimer,&QTimer::timeout,this,[this] {
+        auto expected=CoastState::Ready;
+        if (!coastState.compare_exchange_strong(expected,CoastState::Pending)) {
+            if (expected==CoastState::Idle) coastTimer->stop();
+            return;
+        }
+        runctl_call([](void *) {
+            const bool more=runctl_state()==RUN_PAUSED &&
+                            (runctl_pause_reasons() & RUN_PAUSE_POWER) && sound_coast_tick();
+            auto pending=CoastState::Pending;
+            coastState.compare_exchange_strong(pending,more ? CoastState::Ready : CoastState::Idle);
+        },nullptr);
+    });
+#endif
+}
+
+void MainWindow::updateFrontPanel(bool off)
+{
+    if (!frontPower || off==!powerScreen->isHidden()) return;
+    if (off) {
+        if (mouse_capture) plat_mouse_capture(0);
+#ifdef PHYSICAL_STORAGE
+        coastState=CoastState::Ready;
+        coastTimer->start(20);
+#endif
+    } else {
+        coastTimer->stop();
+    }
+    toolbar_label->setVisible(!off);
+    powerScreen->setVisible(off);
+    ui->stackedWidget->setVisible(!off);
+    frontPower->setText(off ? tr("Power on") : tr("Power"));
+    frontPower->setToolTip(off ? tr("Power on") : tr("Power button (hold for 4 seconds to force power off)"));
+    frontPower->setIcon(off ? QIcon(":/menuicons/qt/icons/run.ico") : ui->actionACPI_Shutdown->icon());
+    for (auto *action:{ui->actionHard_Reset,ui->actionHard_reset_into_setup,ui->actionCtrl_Alt_Del,
+                       ui->actionCtrl_Alt_Esc,ui->actionNon_maskable_interrupt,ui->actionSettings})
+        action->setEnabled(!off);
+    if (off) ui->actionACPI_Shutdown->setEnabled(false);
+    else updatePowerOffAction();
 }

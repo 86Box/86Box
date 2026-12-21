@@ -24,6 +24,8 @@ public:
     explicit SettingsSound(QWidget *parent = nullptr);
     ~SettingsSound();
 
+    bool editCooling(QWidget *parent);
+    QPair<QByteArray, int> cpuCooling() const;
     int  changed();
     bool inputChanged() const;
 

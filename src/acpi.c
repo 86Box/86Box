@@ -2918,6 +2918,15 @@ acpi_pwrbut_hold(void)
     acpi_pwrbut_hold_req = 1;
 }
 
+/* A front-panel switch is momentary once firmware has armed the
+ * power button SMI or the OS owns ACPI. Sleeping machines always wake. */
+int
+acpi_front_button_handled(void)
+{
+    return acpi_active && (acpi_active->sleeping || (acpi_active->regs.pmcntrl & 1) ||
+                           (acpi_active->regs.pmen & PWRBTN_EN));
+}
+
 /* A press of the power button. It always sets PWRBTN_STS; PWRBTN_EN
    only decides whether it raises SCI (ACPI 1.0 Table 4-9), or SMI# in legacy
    mode (acpi_legacy_pending()). While the machine sleeps a press wakes it,
@@ -2963,6 +2972,14 @@ acpi_pwrbtn_override(acpi_t *dev)
     acpi_log("ACPI: power button override, soft off\n");
     plat_power_off();
     return 1;
+}
+
+void
+acpi_front_override(void)
+{
+    /* The front panel can still cut power if firmware masked the override. */
+    if (!acpi_active || !acpi_pwrbtn_override(acpi_active))
+        plat_power_off();
 }
 
 void

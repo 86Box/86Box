@@ -90,7 +90,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         p.restore();p.restore();return;
     }
 
-    const double centerY=zif?h-(w-b)/2-b/2:h/2;
+    const double centerY=packageCenter(m).y();
     if (zif) {
         const bool wide=m.wide486();
         panel({.22,.22,w-.44,h-.44},cream,bronze,1.1);

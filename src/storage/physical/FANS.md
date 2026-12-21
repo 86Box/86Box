@@ -6,6 +6,35 @@ fan. Zero switches a fan off. All three default to off. These controls
 require `PHYSICAL_STORAGE` and apply on machine reset. The enclosure is
 under **Sound → General → Case acoustics**.
 
+In Expansion mode, **Case & cooling** edits the same settings. **Live view**
+opens a read-only snapshot of the installed boards and cards. Double-click
+a modeled card or choose **View card** to inspect its components in a
+separate window. Settings shows the saved cooler at rest. Select the CPU
+to cycle between cooler, processor and bare socket. The guest
+pauses briefly while the snapshot is taken. Each speed reading comes from
+the simulation. The intake-side illustration turns counterclockwise at
+1/100 speed, capped at 12 degrees per frame to avoid apparent reversal.
+On a socketed processor the fan follows the installed CPU's center and
+rotation offset. Slot cartridges retain their edge view, with a separate
+front view of the fan assembly in the sidebar.
+
+The drawings use shared frame and rotor shapes. Blade profiles, hubs,
+clips and unspecified dimensions are approximate. Visual references include
+the StarTech [FAN370](https://media.startech.com/cms/pdfs/fan370_datasheet.pdf),
+[FANP1003LD](https://media.startech.com/cms/pdfs/fanp1003ld_datasheet.pdf),
+[FANP2SECC](https://media.startech.com/cms/pdfs/fanp2secc_datasheet.pdf)
+and [P-22A](https://www.premiercomputer.de/productpc_info.php?idArticleNumber=752722&p=cpucooler).
+
+An ordinary hard reset preserves fan speed, heat and enclosure state.
+Applying a hardware change that requires a reset starts all configured
+fans from rest. Settings that apply immediately leave them alone. An
+unchanged hard drive keeps spinning through either reset. The Expansion toolbar power button cuts power
+immediately on a machine without an active ACPI handler. With a handler,
+a short press sends the guest a button event. Hold for four seconds to
+force power off. While powered off, the window stays open and the mechanical
+mixer continues until the motors stop (up to 30 seconds). Press Power again
+to start a fresh boot.
+
 ## Fan control
 
 RPM sets the full-speed operating point. The PSU always runs at that
@@ -163,7 +192,7 @@ ctest --test-dir build-fans -R cooling_fans -V
 
 The test checks startup, rotor, motor and blade frequencies, dual fans, mixing across
 unequal block sizes, every case preset, thermal recovery, fan stop and restart,
-and fixed PSU speed. It reports the time to
+fixed PSU speed, sample continuity across hard reset and coast-down after a power cut. It reports the time to
 render 60 seconds of three fans on the dry desktop at 48 kHz. The
 timing excludes the rest of the emulator.
 

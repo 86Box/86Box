@@ -150,7 +150,6 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
     const double s=m.body,t=pro?Socket8::packageLength:s, margin=(w-s)*.5, top=h-t-margin;
     if (pro) {
         Socket8::housing(p,m.artwork);
-        p.translate(Socket8::center);
     } else {
         box(ext,finish(ext,ivory,109),seam,1);
         const QRectF hinge(1,.85,w-2,top-1.6);
@@ -163,9 +162,8 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         const QRectF lever(.18,top-2,1.32,t-1.3);
         box(lever,finish(lever,silver,130),seam,.55);
         box(QRectF(.15,h-9,2,4.25),ivory,seam);
-
-        p.translate(w/2,top+t/2);
     }
+    p.translate(packageCenter(m));
     const QRectF body(-s/2,-t/2,s,t);
     if (K5::matches(id)) {
         K5::paint(p,body,variant.isEmpty() ? K5::defaultGold(id) : variant=="gold");

@@ -115,7 +115,8 @@ typedef struct {
 
 struct ps_fans {
     rotor fan[2 * PS_FAN_COUNT];
-    unsigned count, remaining;
+    unsigned count, remaining, enclosure, rate;
+    const fan_entry *entries[PS_FAN_COUNT];
     rotor *primary[PS_FAN_COUNT];
     int rated[PS_FAN_COUNT];
     float cpu_c, case_c, inlet_c;
@@ -145,12 +146,15 @@ ps_fans *ps_fans_create_models(uint32_t rate, const char *name,
     ps_fans *f = calloc(1, sizeof(*f));
     if (!f)
         return NULL;
+    f->rate = rate;
+    f->enclosure = index;
     f->cpu_c = 33.f;
     f->case_c = f->inlet_c = 27.f;
     for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
         if (rpm[i] <= 0 || rpm[i] > 8000)
             continue;
         const fan_entry *entry = ids ? find_entry(i, ids[i]) : NULL;
+        f->entries[i] = entry;
         const unsigned rotors = entry && entry->second_mm ? 2 : 1;
         for (unsigned j = 0; j < rotors; ++j) {
             rotor *r = &f->fan[f->count++];
@@ -266,6 +270,41 @@ void ps_fans_control(ps_fans *f, float seconds, float load, unsigned manual,
     }
 }
 
+void ps_fans_resume(ps_fans *f, ps_fans *previous)
+{
+    if (!f || !previous || f == previous || f->rate != previous->rate) return;
+    f->remaining = previous->remaining;
+    f->cpu_c = previous->cpu_c;
+    f->case_c = previous->case_c;
+    f->inlet_c = previous->inlet_c;
+    for (unsigned i = 0; i < PS_FAN_COUNT; ++i) {
+        if (!f->primary[i] || !previous->primary[i] ||
+            f->entries[i] != previous->entries[i] || f->rated[i] != previous->rated[i])
+            continue;
+        /* Paired fans occupy consecutive rotor slots. Copy their complete
+         * state so even a reset between motor updates preserves phase. */
+        const unsigned count = f->entries[i] && f->entries[i]->second_mm ? 2 : 1;
+        memcpy(f->primary[i], previous->primary[i], count * sizeof(rotor));
+        f->duty[i] = previous->duty[i];
+    }
+    if (f->enclosure == previous->enclosure) {
+        f->cover = previous->cover;
+        free(f->room);
+        f->room = previous->room;
+        previous->room = NULL;
+    }
+}
+
+void ps_fans_power_cut(ps_fans *f)
+{
+    if (!f) return;
+    memset(f->duty, 0, sizeof(f->duty));
+    for (unsigned j = 0; j < f->count; ++j) {
+        f->fan[j].drive = 0;
+        f->fan[j].line_step = 0;
+    }
+}
+
 void ps_fans_destroy(ps_fans *f)
 {
     if (f) {
@@ -314,44 +353,70 @@ static inline float wave(uint32_t phase)
     return y * (.775f + .225f * fabsf(y));
 }
 
+/* Evaluate independent harmonics in batches between motor updates.
+ * Keep the recursive noise filters in sample order, separate from the
+ * vectorizable pressure and mounting force calculations. */
+static void render_rotor(rotor *r, float *air, float *reaction, unsigned n)
+{
+    float turbulence[CONTROL_FRAMES];
+    for (unsigned i = 0; i < n; ++i) {
+        r->air += r->air_k * (noise(r) - r->air);
+        r->bass += r->bass_k * (r->air - r->bass);
+        turbulence[i] = r->air - r->bass;
+    }
+
+    /* AC magnetic force varies at twice the line frequency, independent
+     * of shaft slip. DC commutation follows the mechanical phase. */
+    const uint32_t step = r->step;
+    uint32_t phase = r->phase;
+    uint32_t blade_phase = phase * r->model.blades;
+    const uint32_t blade_step = step * r->model.blades;
+    uint32_t pole_phase = r->line_step ? r->line_phase : r->phase * r->poles;
+    const uint32_t pole_step = r->line_step ? r->line_step : step * r->poles;
+    for (unsigned i = 0; i < n; ++i) {
+        phase += step;
+        pole_phase += pole_step;
+        blade_phase += blade_step;
+        const float shaft = wave(phase);
+        const float poles = wave(pole_phase);
+        const float blade = wave(blade_phase);
+        /* Blade wakes modulate both the broadband turbulence and
+         * tonal radiation. Shaft imbalance and commutation ripple
+         * transmit through the mounting screws to the case. */
+        const float wake = turbulence[i] * (1.f + .19f * blade);
+        const float tone = blade * (1.f + .12f * shaft);
+        air[i] += r->pressure * (wake + r->model.tone * tone + .055f * poles);
+        reaction[i] += r->pressure * r->model.mount * (shaft + .22f * poles);
+    }
+    r->phase = phase;
+    r->line_phase += n * r->line_step;
+}
+
 void ps_fans_render(ps_fans *f, float *mix, float *load, uint32_t frames)
 {
     if (!f)
         return;
-    for (uint32_t i = 0; i < frames; ++i) {
+    for (uint32_t offset = 0; offset < frames; ) {
         if (!f->remaining) {
             for (unsigned j = 0; j < f->count; ++j)
                 advance_motor(&f->fan[j]);
             f->remaining = CONTROL_FRAMES;
         }
-        --f->remaining;
-        float air = 0, reaction = 0;
-        for (unsigned j = 0; j < f->count; ++j) {
-            rotor *r = &f->fan[j];
-            r->phase += r->step;
-            const float shaft = wave(r->phase);
-            /* AC magnetic force varies at twice the line frequency,
-             * independent of shaft slip. DC commutation follows speed. */
-            r->line_phase += r->line_step;
-            const float poles = wave(r->line_step ? r->line_phase : r->phase * r->poles);
-            const float blade = wave(r->phase * r->model.blades);
-            /* Blade wakes modulate both the broadband turbulence and
-             * tonal radiation. Shaft imbalance and commutation ripple
-             * transmit through the mounting screws to the case. */
-            r->air += r->air_k * (noise(r) - r->air);
-            r->bass += r->bass_k * (r->air - r->bass);
-            const float wake = (r->air - r->bass) * (1.f + .19f * blade);
-            const float tone = blade * (1.f + .12f * shaft);
-            air += r->pressure * (wake + r->model.tone * tone + .055f * poles);
-            reaction += r->pressure * r->model.mount * (shaft + .22f * poles);
+        const unsigned n = frames - offset < f->remaining ? frames - offset : f->remaining;
+        float air[CONTROL_FRAMES] = {0}, reaction[CONTROL_FRAMES] = {0};
+        for (unsigned j = 0; j < f->count; ++j)
+            render_rotor(&f->fan[j], air, reaction, n);
+        for (unsigned i = 0; i < n; ++i) {
+            f->cover += f->cover_k * (air[i] - f->cover);
+            float out = f->leak * air[i] + .47f * (1.f - f->leak) * f->cover;
+            if (f->room)
+                out = (float)ps_room_tick(f->room, out, air[i]);
+            if (mix)
+                mix[offset + i] += out;
+            if (load)
+                load[offset + i] += reaction[i];
         }
-        f->cover += f->cover_k * (air - f->cover);
-        float out = f->leak * air + .47f * (1.f - f->leak) * f->cover;
-        if (f->room)
-            out = (float)ps_room_tick(f->room, out, air);
-        if (mix)
-            mix[i] += out;
-        if (load)
-            load[i] += reaction;
+        f->remaining -= n;
+        offset += n;
     }
 }

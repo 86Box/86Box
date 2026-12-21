@@ -622,7 +622,7 @@ static void
 idle_hard_reset(void)
 {
     /* Trigger a hard reset if one is pending. */
-    if (hard_reset_pending) {
+    if (hard_reset_pending && !(runctl_pause_reasons() & RUN_PAUSE_POWER)) {
         hard_reset_pending = 0;
         debugger_reset_begin();
         pc_reset_hard_close();

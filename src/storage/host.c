@@ -13,6 +13,7 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include "physical/physical_media.h"
 #include "physical/physical_st412.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -214,7 +215,21 @@ void storage_physics_scsi_select(unsigned id,const char *preset)
 static float mix[BLOCK];
 static float mount_load[BLOCK];
 static ps_surface *desk;
-static ps_fans *fans;
+static ps_fans *fans, *powered_fans;
+static atomic_int fan_tach[PS_FAN_COUNT];
+static unsigned coast_frames;
+static int power_cut, coast_drain;
+
+int storage_fan_rpm(unsigned role)
+{
+    return role < PS_FAN_COUNT ? atomic_load_explicit(&fan_tach[role], memory_order_relaxed) : 0;
+}
+
+static void publish_rpm(const ps_cooling *state)
+{
+    for (unsigned i=0; i<PS_FAN_COUNT; ++i)
+        atomic_store_explicit(&fan_tach[i], state ? state->rpm[i] : 0, memory_order_relaxed);
+}
 static int controlled, cpu_control;
 static uint32_t fan_frames, last_idle;
 
@@ -236,6 +251,7 @@ static void update_cooling(unsigned frames)
 
     ps_cooling sample;
     ps_fans_sample(fans,&sample);
+    publish_rpm(&sample);
     uint8_t duty[PS_FAN_COUNT] = {0};
     /* Signed, whole-degree temperature sensors saturate on fan failure. */
     const uint8_t cpu_c = sample.cpu_c >= 127.f ? 127 : (uint8_t)(sample.cpu_c + .5f);
@@ -272,11 +288,25 @@ static struct powered_hdd {
     drive_slot saved;
 } powered[HDD_COUNT];
 
-void storage_physics_preserve_hdds(void)
+static int restart_fans;
+
+void storage_physics_restart_fans_on_reset(void)
 {
-    if (!timeline) return;
+    restart_fans = 1;
+}
+
+void storage_physics_preserve_motors(void)
+{
+    const int keep_fans = !restart_fans;
+    restart_fans = 0;
+    if (!timeline || power_cut) return;
     synchronize();
     stop_worker();
+    if (keep_fans) {
+        powered_fans = fans;
+        fans = NULL;
+    } else if (trace && fans)
+        always_log("Cooling restart after hardware change\n");
     for (unsigned i=0;i<HDD_COUNT;i++) {
         drive_slot *slot=&slots[FDD_COUNT+i];
         if (!powered[i].path || !slot->drive || !slot->running) continue;
@@ -334,6 +364,9 @@ void storage_physics_close(void)
     }
     ps_fans_destroy(fans);
     fans=NULL;
+    publish_rpm(NULL);
+    power_cut=coast_drain=0;
+    coast_frames=0;
     for(unsigned i=0;i<HDD_COUNT;i++) {
         storage_physics_unmount(i);
         if (!powered[i].saved.drive) {
@@ -386,6 +419,19 @@ void storage_physics_start(const int *clock)
         desk=ps_surface_create(RATE,active_case);
         if (fan_cpu_rpm || fan_psu_rpm || fan_case_rpm)
             fans=ps_fans_create_models(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
+    }
+    if (powered_fans) {
+        ps_fans_resume(fans, powered_fans);
+        ps_fans_destroy(powered_fans);
+        powered_fans = NULL;
+        if (fans) {
+            ps_cooling state;
+            ps_fans_sample(fans, &state);
+            publish_rpm(&state);
+            if (trace)
+                always_log("Cooling resumed CPU %.2f C rpm %u/%u/%u after reset\n",
+                           state.cpu_c, state.rpm[0], state.rpm[1], state.rpm[2]);
+        }
     }
     controlled = fans != NULL;
     cpu_control = fan_control;
@@ -770,6 +816,7 @@ static void render_block(int32_t *buffer, uint16_t frames, void *priv)
     (void)priv;
     if (frames > BLOCK) return;
     for (unsigned i = 0; i < sizeof(slots)/sizeof(slots[0]); ++i) {
+        if (!slots[i].drive) continue;
         advance(&slots[i], frames);
         slots[i].rendered = 0;
     }
@@ -808,7 +855,7 @@ static unsigned count, batch_count;
 static thread_t *worker;
 static event_t *wake, *done;
 static int busy, quitting;
-static int32_t ready[2*BLOCK], delay[4*BLOCK];
+static int32_t delay[2*BLOCK];
 static unsigned batch_frames, buffered;
 
 static void dispatch(const drive_event *events, unsigned n)
@@ -840,8 +887,11 @@ static void render_storage(void *unused)
         thread_reset_event(wake);
         if (quitting) return;
         dispatch(batch,batch_count);
-        memset(ready,0,sizeof(ready));
-        render_block(ready,batch_frames,NULL);
+        /* Dispatch consumes exactly batch_frames from the delay line.
+         * Its vacant tail belongs to the worker until done is signalled. */
+        int32_t *out = delay + buffered;
+        memset(out,0,2*batch_frames*sizeof(*out));
+        render_block(out,batch_frames,NULL);
         thread_set_event(done);
     }
 }
@@ -851,10 +901,11 @@ static void finish_block(void)
     if (!busy) return;
     thread_wait_event(done,-1);
     thread_reset_event(done);
-    memcpy(delay+buffered,ready,2*batch_frames*sizeof(*ready));
     buffered+=2*batch_frames;
-    publish_optical();
-    publish_floppy_flux();
+    if (!power_cut) {
+        publish_optical();
+        publish_floppy_flux();
+    }
     busy=0;
 }
 
@@ -863,7 +914,6 @@ static void start_worker(void)
     count=busy=quitting=0;
     buffered=2*BLOCK;
     memset(delay,0,sizeof(delay));
-    memset(ready,0,sizeof(ready));
     if (!timeline || getenv("86BOX_STORAGE_INLINE")) return;
     wake=thread_create_event();
     done=thread_create_event();
@@ -1161,17 +1211,71 @@ void storage_physics_eject(unsigned id)
     requests[id].gate=PS_IDLE;
     enqueue((drive_event){.op=OP_STOP,.id=id});
 }
+/* The CPU is parked. Only passive mechanics get a 20 ms host clock until
+ * the last motor has stopped. No guest timers or disk transfers advance. */
+int storage_physics_coasting(void)
+{
+    if (!timeline) return 0;
+    finish_block();
+    if (!power_cut) {
+        synchronize();
+        power_cut = 1;
+        speaker_source = NULL;
+        ps_fans_power_cut(fans);
+        for (unsigned i=0; i<sizeof(slots)/sizeof(slots[0]); ++i) {
+            drive_slot *slot = &slots[i];
+            if (!slot->drive) continue;
+            slot->running = slot->idle = 0;
+            ps_access(slot->drive,slot->position,PS_IDLE,0);
+        }
+    }
+    ps_cooling state = {0};
+    if (fans) {
+        ps_fans_sample(fans,&state);
+        publish_rpm(&state);
+    }
+    double peak = 0;
+    for (unsigned i=0; i<sizeof(slots)/sizeof(slots[0]); ++i) {
+        if (!slots[i].drive) continue;
+        ps_state motor;
+        ps_get_state(slots[i].drive,&motor);
+        if (motor.rpm > peak) peak = motor.rpm;
+    }
+    if (trace && !(coast_frames % RATE))
+        always_log("Cooling power cut %u ms rpm %u/%u/%u spindle %.1f\n",
+                   coast_frames / (RATE / 1000),state.rpm[0],state.rpm[1],state.rpm[2],peak);
+    if (coast_frames < 30*RATE && (peak > 1 || state.rpm[0] || state.rpm[1] || state.rpm[2]))
+        return 1;
+    publish_rpm(NULL);
+    /* Play the last completed block without scheduling another one. */
+    if (worker && coast_frames && buffered) {
+        coast_drain = 1;
+        return 1;
+    }
+    stop_worker();
+    return 0;
+}
+
 void storage_physics_mix(int32_t *buffer,uint16_t frames,void *priv)
 {
     if (!timeline || !frames || frames>BLOCK) return;
-    elapsed+=frames;
+    if (!power_cut) elapsed+=frames;
     /* The PIT and speaker integrator belong to the emulation thread.
      * Wait for the previous worker read before reusing its input. */
-    if (worker) finish_block();
-    if (controlled) update_cooling(frames);
-    if (speaker_source) {
-        memset(speaker_block,0,2*frames*sizeof(*speaker_block));
-        speaker_render_case(speaker_source,speaker_block,frames);
+    finish_block();
+    if (power_cut) {
+        if (!worker) {
+            render_block(buffer,frames,priv);
+            coast_frames+=frames;
+            return;
+        }
+        if (!coast_drain) coast_frames+=frames;
+    } else {
+        if (controlled) update_cooling(frames);
+        if (speaker_source) {
+            memset(speaker_block,0,2*frames*sizeof(*speaker_block));
+            speaker_render_case(speaker_source,speaker_block,frames);
+        }
     }
     if (!worker) {
         synchronize();
@@ -1180,13 +1284,17 @@ void storage_physics_mix(int32_t *buffer,uint16_t frames,void *priv)
         publish_floppy_flux();
         return;
     }
-    for (unsigned i=0;i<2u*frames;++i) buffer[i]+=delay[i];
-    buffered-=2*frames;
-    memmove(delay,delay+2*frames,buffered*sizeof(*delay));
+    const unsigned samples = buffered < 2u*frames ? buffered : 2u*frames;
+    for (unsigned i=0;i<samples;++i) buffer[i]+=delay[i];
+    buffered-=samples;
+    if (buffered) memmove(delay,delay+samples,buffered*sizeof(*delay));
+    if (coast_drain) return;
     batch_frames=frames;
-    memcpy(batch,pending,count*sizeof(*batch));
-    batch_count=count;
-    count=0;
+    batch_count=power_cut ? 0 : count;
+    if (batch_count) {
+        memcpy(batch,pending,batch_count*sizeof(*batch));
+        count=0;
+    }
     busy=1;
     thread_set_event(wake);
 }

@@ -87,8 +87,50 @@ static int test_control(void)
     return 0;
 }
 
+static int test_reset(void)
+{
+    const char *models[] = { "p-22a", "eg365p-ve-max", "panaflo-fba08a12l1a" };
+    ps_fans *a = ps_fans_create_models(RATE, "desktop-coupled", 4500, 3000, 1900, models);
+    ps_fans *b = ps_fans_create_models(RATE, "desktop-coupled", 4500, 3000, 1900, models);
+    CHECK(a && b);
+    const uint8_t duty[] = { 135, 0, 190 };
+    run_for(a, 50, 1, 5, duty);
+    run_for(b, 50, 1, 5, duty);
+    ps_fans_render(a, NULL, NULL, 137);
+    ps_fans_render(b, NULL, NULL, 137);
+    ps_fans *fresh = ps_fans_create_models(RATE, "desktop-coupled", 4500, 3000, 1900, models);
+    CHECK(fresh);
+    ps_fans_resume(fresh, b);
+    ps_fans_destroy(b);
+    ps_fans_render(a, pcm, load, N);
+    ps_fans_render(fresh, other, other_load, N);
+    CHECK(energy(pcm, N) > 0 && !memcmp(pcm, other, sizeof(pcm)));
+    CHECK(!memcmp(load, other_load, sizeof(load)));
+    ps_cooling before, after;
+    ps_fans_sample(fresh, &before);
+    b = ps_fans_create_models(RATE, "tower", 4500, 2400, 0, models);
+    CHECK(b);
+    ps_fans_resume(b, fresh);
+    ps_fans_sample(b, &after);
+    CHECK(before.cpu_c == after.cpu_c && before.case_c == after.case_c);
+    CHECK(before.rpm[0] == after.rpm[0] && after.rpm[0] && !after.rpm[1] && !after.rpm[2]);
+    ps_fans_power_cut(fresh);
+    ps_fans_render(fresh, NULL, NULL, RATE/10);
+    ps_fans_sample(fresh, &after);
+    for (int i=0; i<PS_FAN_COUNT; ++i)
+        CHECK(after.rpm[i] > 0 && after.rpm[i] < before.rpm[i]);
+    ps_fans_render(fresh, NULL, NULL, 18*RATE);
+    ps_fans_sample(fresh, &after);
+    CHECK(!after.rpm[0] && !after.rpm[1] && !after.rpm[2]);
+    ps_fans_destroy(a);
+    ps_fans_destroy(b);
+    ps_fans_destroy(fresh);
+    return 0;
+}
+
 int main(void)
 {
+    CHECK(test_reset() == 0);
     CHECK(test_control() == 0);
     CHECK(!ps_fans_create(RATE, "bench", 0, 0, 0));
     CHECK(!ps_fans_create(RATE, "bench", -1, 0, 8001));
@@ -142,6 +184,7 @@ int main(void)
     ps_fans_render(pair, NULL, NULL, 3*RATE);
     ps_fans_render(single, NULL, NULL, 3*RATE);
     memset(pcm, 0, sizeof(pcm));
+    memset(other, 0, sizeof(other));
     ps_fans_render(pair, pcm, NULL, N);
     ps_fans_render(single, other, NULL, N);
     for (int i = 0; i < N; ++i)
@@ -150,7 +193,6 @@ int main(void)
     CHECK(memcmp(pcm, other, sizeof(pcm)) != 0);
     ps_fans_destroy(pair);
     ps_fans_destroy(single);
-    memset(other, 0, sizeof(other));
 
     const int rpm[] = { 4500, 2400, 1600 };
     const int blades[] = { 7, 7, 9 };
@@ -176,8 +218,9 @@ int main(void)
 
     /* Rendering must depend on sample time alone. Exercise a room and
      * an uneven mixer cadence, including existing drive contributions. */
-    ps_fans *a = ps_fans_create(RATE, "tower-coupled", 4500, 2400, 1600);
-    ps_fans *b = ps_fans_create(RATE, "tower-coupled", 4500, 2400, 1600);
+    const char *ac[] = { NULL, "rotron-su2c1", NULL };
+    ps_fans *a = ps_fans_create_models(RATE, "tower-coupled", 4500, 1900, 1600, ac);
+    ps_fans *b = ps_fans_create_models(RATE, "tower-coupled", 4500, 1900, 1600, ac);
     CHECK(a && b);
     memset(pcm, 0, sizeof(pcm));
     memset(load, 0, sizeof(load));

@@ -97,9 +97,9 @@ machine_init_ex(int m)
 
     is_pcjr = !!machine_has_bus(machine, MACHINE_BUS_SIDECAR);
 
-    machine_set_power_button(-1, NULL, NULL);
-
     if (!bios_only) {
+        /* Availability probes must leave the running machine's button wired. */
+        machine_set_power_button(-1, NULL, NULL);
         machine_log("Initializing as \"%s\"\n", machine_getname(machine));
 
         machine_init_p1();

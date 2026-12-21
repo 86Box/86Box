@@ -1982,7 +1982,7 @@ pc_reset_hard_close(void)
     mouse_close();
 
 #ifdef PHYSICAL_STORAGE
-    storage_physics_preserve_hdds();
+    storage_physics_preserve_motors();
 #endif
     sound_close();
 

@@ -6,6 +6,11 @@
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsmachine.hpp"
+#ifdef PHYSICAL_STORAGE
+#    include "qt_casecooling.hpp"
+#    include "qt_settings_completer.hpp"
+#    include "qt_settingssound.hpp"
+#endif
 #include "qt_machine_selector.hpp"
 #include "qt_preferences.hpp"
 
@@ -16,6 +21,18 @@
 #include <limits>
 
 #include <QApplication>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QPaintEvent>
+#include "qt_mainwindow.hpp"
+#include <QTabWidget>
+#include <86box/runctl.h>
+#ifdef PHYSICAL_STORAGE
+#    include "../storage/physical/physical_storage.h"
+extern "C" {
+#    include <86box/storage_physics.h>
+}
+#endif
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -676,6 +693,15 @@ public:
         setFocusPolicy(Qt::StrongFocus);
     }
 
+    Expansion::Layout ownedLayout;
+#ifdef PHYSICAL_STORAGE
+    QByteArray fanId;
+    QRectF fanBox;
+    QRect rotorArea;
+    int fanWidth=0;
+    bool showCooler=true;
+    double fanAngle=0;
+#endif
     const Expansion::Layout *layout=nullptr;
     QVector<Block> blocks;
     QStringList tips;
@@ -760,8 +786,21 @@ public:
 protected:
 #ifndef EXPANSION_BLOCK_DIAGRAM
     // All screen geometry and pointer targets use the same transform.
-    void paintEvent(QPaintEvent *) override
+    void paintEvent(QPaintEvent *event) override
     {
+#ifdef PHYSICAL_STORAGE
+        // Normal repaints (including hover, resize and selection) rebuild
+        // geometry. A rotor-only tick leaves every hit area intact.
+        if (!rotorArea.isEmpty() && event->rect()==rotorArea) {
+            QPainter ink(this);
+            CoolingArt::paint(ink,fanBox,fanId,fanWidth,fanAngle);
+            return;
+        }
+        fanBox={};
+        rotorArea={};
+#else
+        Q_UNUSED(event)
+#endif
         hitAreas.clear();
         chipAreas.clear();
         labels.clear();
@@ -832,7 +871,15 @@ protected:
                 body.moveCenter(center);
                 const bool empty=socketOnly || cpuId.isEmpty() || i!=primary;
                 const auto finish=processorFinish();
-                ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
+                [[maybe_unused]] const auto packageCenter=ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
+#ifdef PHYSICAL_STORAGE
+                if (fanWidth && showCooler && !empty && model.style!=ProcessorArt::Cartridge) {
+                    fanBox=body;
+                    fanBox.moveCenter(packageCenter);
+                    rotorArea=CoolingArt::paint(ink,fanBox,fanId,fanWidth,fanAngle);
+                    if (!edge.contains(QRectF(rotorArea))) rotorArea={};
+                }
+#endif
                 if (model.style==ProcessorArt::Cartridge && !empty) {
                     // The cartridge faces the RAM bank. Compress only the
                     // illustrated depth when the chipset limits the clearance.
@@ -1897,6 +1944,18 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     bold.setBold(true);
     summary->setFont(bold);
     bar->addWidget(summary,1);
+#ifdef PHYSICAL_STORAGE
+    auto *cooling = new QPushButton(CoolingArt::icon(),tr("Case && cooling"),this);
+    cooling->setObjectName("expansionCoolingButton");
+    bar->addWidget(cooling);
+    connect(cooling,&QPushButton::clicked,this,[this] {
+        settings->ensurePage(Settings::PAGE_SOUND);
+        if (!settings->sound->editCooling(this)) return;
+        preview->showCooler=true;
+        preview->socketOnly=false;
+        refresh();
+    });
+#endif
     auto *routingBar=new QPushButton(settingsIcon("routing"),tr("Routing"),this);
     routingBar->setObjectName("expansionRouting");
     bar->addWidget(routingBar);
@@ -1999,7 +2058,15 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     preview->toggleSocket->setObjectName("expansionSocketView");
     actions->addWidget(preview->toggleSocket);
     connect(preview->toggleSocket,&QPushButton::clicked,this,[this] {
-        preview->socketOnly=!preview->socketOnly;
+#ifdef PHYSICAL_STORAGE
+        if (preview->fanWidth && preview->primary>=0 &&
+            preview->modelFor(preview->layout->components.at(preview->primary)).style!=ProcessorArt::Cartridge) {
+            const bool cooler=preview->showCooler;
+            preview->showCooler=preview->socketOnly;
+            preview->socketOnly=!cooler && !preview->showCooler;
+        } else
+#endif
+            preview->socketOnly=!preview->socketOnly;
         selectRow(currentRow());
     });
 #endif
@@ -2696,7 +2763,14 @@ void SettingsExpansion::selectRow(int row)
         const bool primary=cpu && row-preview->blockStart()==preview->primary;
         if (primary && preview->modelFor(part).style!=ProcessorArt::Flat && !preview->cpuId.isEmpty()) {
             const bool cartridge=preview->modelFor(part).style==ProcessorArt::Cartridge;
-            preview->toggleSocket->setText(preview->socketOnly ? tr("Show processor") : cartridge ? tr("Show slot") : tr("Show socket"));
+            QString action=preview->socketOnly ? tr("Show processor") : cartridge ? tr("Show slot") : tr("Show socket");
+#ifdef PHYSICAL_STORAGE
+            if (preview->fanWidth && !cartridge) {
+                if (preview->socketOnly) action=tr("Show cooler");
+                else if (preview->showCooler) action=tr("Show processor");
+            }
+#endif
+            preview->toggleSocket->setText(action);
             preview->toggleSocket->show();
         }
         const bool fpu=part.kind.startsWith("fpu_");
@@ -2719,6 +2793,13 @@ void SettingsExpansion::refresh()
     syncDevices();
     preview->layout=&board();
     preview->mainBoard=!active;
+#ifdef PHYSICAL_STORAGE
+    const auto cooling=settings->sound ? settings->sound->cpuCooling()
+                                       : qMakePair(QByteArray(fan_models[PS_FAN_CPU]),fan_cpu_rpm);
+    preview->fanId=cooling.first;
+    const auto *fan=ps_fan_profile_find(PS_FAN_CPU,preview->fanId.constData());
+    preview->fanWidth=!active && cooling.second ? (fan ? fan->width_mm : 50) : 0;
+#endif
     preview->occupied.clear();
     preview->cardEdges.clear();
     preview->cardModels.clear();
@@ -4094,4 +4175,292 @@ void SettingsExpansion::save()
             config_set_string(target.constData(), allocationKey(it.key()).constData(), value.constData());
         }
     }
+}
+
+
+// The live window owns copies of board geometry and card artwork. No settings
+// widgets, device pointers, or editor callbacks survive the snapshot.
+namespace {
+class LiveCard final : public QDialog {
+    Expansion::CardArt::Model card;
+public:
+    LiveCard(QWidget *parent, const Expansion::CardArt::Model &model, const QString &title)
+        : QDialog(parent), card(model)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        Expansion::CardArt::populateInspector(*this,card,title,nullptr);
+        if (card.diagnostic) {
+            auto *timer=new QTimer(this);
+            connect(timer,&QTimer::timeout,this,[this] {
+                const int code=postcard_display_code();
+                if (card.postCode==code) return;
+                card.postCode=code;
+                update();
+            });
+            timer->start(100);
+        }
+    }
+};
+
+#ifdef PHYSICAL_STORAGE
+class LiveWindow final : public QDialog {
+public:
+    using QDialog::QDialog;
+    QTimer clock;
+
+    void wake()
+    {
+        if (isVisible() && !isMinimized() && !clock.isActive() && clock.interval())
+            clock.start();
+    }
+
+protected:
+    void showEvent(QShowEvent *e) override
+    {
+        QDialog::showEvent(e);
+        wake();
+    }
+    void changeEvent(QEvent *e) override
+    {
+        QDialog::changeEvent(e);
+        if (e->type()==QEvent::WindowStateChange) {
+            if (isMinimized()) clock.stop();
+            else QTimer::singleShot(0,this,[this] { wake(); });
+        }
+    }
+    void hideEvent(QHideEvent *e) override
+    {
+        clock.stop();
+        QDialog::hideEvent(e);
+    }
+};
+
+class LiveFan : public QWidget {
+public:
+    int role=0, mm=0, rpm=0;
+    double phase=0;
+    QByteArray id;
+    QLabel *readout=nullptr;
+    using QWidget::QWidget;
+    void refresh(int ms)
+    {
+        const int next=storage_fan_rpm(role);
+        if (next!=rpm) {
+            rpm=next;
+            readout->setText(tr("%1 RPM").arg(rpm));
+        }
+        if (!rpm) return;
+        // Display at 1/100 speed. Stay below half a blade pitch even on
+        // the eleven-blade rotor if a frame arrives late.
+        phase=std::fmod(phase+std::min(12.,rpm*ms*.00006),360.);
+        update();
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        CoolingArt::paint(p,rect(),id,mm,phase);
+    }
+};
+#endif
+}
+
+void SettingsExpansion::openLive(QWidget *parent)
+{
+    if (Settings::settings) return;
+#ifdef PHYSICAL_STORAGE
+    auto *dialog=new LiveWindow(parent);
+#else
+    auto *dialog=new QDialog(parent);
+#endif
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("expansionLive");
+    dialog->setWindowTitle(tr("Live view"));
+    dialog->setWindowIcon(settingsIcon("machine"));
+    Expansion::CardArt::mountArtwork(dialog);
+    auto *row=new QHBoxLayout(dialog);
+    auto *boards=new QTabWidget(dialog);
+    row->addWidget(boards,1);
+    auto *side=new QVBoxLayout;
+    row->addLayout(side);
+    auto *cards=new QListWidget(dialog);
+    cards->setObjectName("liveCards");
+    const int sidebarWidth=std::max(246,dialog->fontMetrics().horizontalAdvance(QLatin1Char('M'))*22);
+    cards->setFixedWidth(sidebarWidth);
+    auto *previewButton=new QPushButton(tr("View card…"),dialog);
+    previewButton->setObjectName("liveCardPreview");
+    previewButton->setAutoDefault(false);
+    previewButton->setEnabled(false);
+    auto *caption=new QLabel(dialog);
+    auto *connection=new QLabel(dialog);
+    for (auto *label : {caption,connection}) {
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setAlignment(Qt::AlignTop|Qt::AlignLeft);
+        label->setFixedSize(sidebarWidth,2*label->fontMetrics().lineSpacing()+4);
+    }
+    side->addWidget(new QLabel(tr("Installed cards"),dialog));
+    side->addWidget(cards,1);
+    side->addWidget(previewButton,0,Qt::AlignRight);
+    side->addWidget(caption);
+    side->addWidget(connection);
+
+    // Reuse the same resolution of layouts, CPU finishes, bridges and slot
+    // assignments as Settings, then release the editor before running again.
+    runctl_sync_pause();
+    {
+        Settings snapshot(parent,true);
+        auto *source=snapshot.expansion;
+        for (int i=0;i<source->tabs->count();++i) {
+            source->showBoard(i);
+            auto *src=source->preview;
+            auto *view=new ExpansionPreview(boards);
+            view->ownedLayout=*src->layout;
+            view->layout=&view->ownedLayout;
+            view->blocks=src->blocks;
+            view->tips=src->tips;
+            view->occupied=src->occupied;
+            view->cardEdges=src->cardEdges;
+            view->cardModels=src->cardModels;
+            view->memoryCount=src->memoryCount;
+            view->memoryBanks=src->memoryBanks;
+            view->mainBoard=src->mainBoard;
+            view->cpuPackage=src->cpuPackage;
+            view->cpuId=src->cpuId;
+            view->cpuVendor=src->cpuVendor;
+            view->cpuSpeed=src->cpuSpeed;
+            view->chipsetHint=src->chipsetHint;
+            view->boardStamp=src->boardStamp;
+            view->chipsetIcs=src->chipsetIcs;
+            view->machineId=src->machineId;
+            view->stepping=src->stepping;
+            view->appearances=src->appearances;
+            view->primary=src->primary;
+            view->x87=src->x87;
+            view->weitek=src->weitek;
+            view->machineName=src->machineName;
+            view->captions=src->captions;
+#ifndef EXPANSION_BLOCK_DIAGRAM
+            view->connectionText=connection;
+#endif
+            boards->addTab(view,source->tabs->tabIcon(i),source->tabs->tabText(i));
+            view->navigate=[view,previewButton,caption,cards](int index) {
+                if (index<0 || index>=view->tips.size()) return;
+                view->selected=index;
+                view->update();
+                caption->setText(view->captions.value(index));
+                const int slot=index-FirstSlot;
+                previewButton->setEnabled(view->occupied.value(slot).isValid() && view->cardModels.value(slot).valid());
+                QSignalBlocker guard(cards);
+                cards->setCurrentRow(-1);
+                for (int j=0;j<cards->count();++j)
+                    if (cards->item(j)->data(Qt::UserRole).toInt()==index)
+                        cards->setCurrentRow(j);
+            };
+            view->activate=[dialog,view,i](int index) {
+                const int slot=index-FirstSlot;
+                if (!view->occupied.value(slot).isValid() || !view->cardModels.value(slot).valid()) return;
+                const QString key=QStringLiteral("liveCard_%1_%2").arg(i).arg(slot);
+                auto *child=dialog->findChild<QDialog *>(key);
+                if (!child) {
+                    child=new LiveCard(dialog,view->cardModels.at(slot),view->captions.value(index));
+                    child->setObjectName(key);
+                }
+                child->showNormal();
+                child->raise();
+                child->activateWindow();
+            };
+        }
+    }
+#ifdef PHYSICAL_STORAGE
+    const int speeds[]={fan_cpu_rpm,fan_psu_rpm,fan_case_rpm};
+    const QString roles[]={tr("CPU fan"),tr("Power supply fan"),tr("Case fan")};
+    QList<LiveFan *> running;
+    for (int i=0;i<PS_FAN_COUNT;i++) {
+        if (!speeds[i]) continue;
+        auto *graphic=new LiveFan(dialog);
+        graphic->role=i;
+        graphic->id=fan_models[i] ? fan_models[i] : "";
+        const auto *model=ps_fan_profile_find(i,fan_models[i]);
+        graphic->mm=model ? model->width_mm : i==0 ? 50 : i==1 ? 80 : 92;
+        graphic->setFixedSize(106,74);
+        graphic->setObjectName(QStringLiteral("liveFan%1").arg(i));
+        if (model) graphic->setToolTip(QString::fromLatin1(model->name));
+        auto *fanRow=new QHBoxLayout;
+        fanRow->addWidget(graphic);
+        auto *text=new QVBoxLayout;
+        text->addStretch();
+        text->addWidget(new QLabel(roles[i],dialog));
+        graphic->readout=new QLabel(tr("0 RPM"),dialog);
+        text->addWidget(graphic->readout);
+        text->addStretch();
+        fanRow->addLayout(text,1);
+        side->addLayout(fanRow);
+        running.append(graphic);
+        if (i==PS_FAN_CPU) {
+            auto *view=static_cast<ExpansionPreview *>(boards->widget(0));
+            view->fanId=graphic->id;
+            view->fanWidth=graphic->mm;
+        }
+    }
+    if (!running.isEmpty()) {
+        auto *clock=&dialog->clock;
+        clock->setInterval(40);
+        clock->setTimerType(Qt::PreciseTimer);
+        if (auto *window=qobject_cast<MainWindow *>(parent))
+            connect(window,&MainWindow::vmmRunningStateChanged,dialog,[dialog] { dialog->wake(); });
+        QElapsedTimer elapsed;
+        elapsed.start();
+        connect(clock,&QTimer::timeout,dialog,[dialog,running,boards,elapsed]() mutable {
+            const int ms=int(elapsed.restart());
+            const bool off=runctl_pause_reasons() & RUN_PAUSE_POWER;
+            if (dialog->isMinimized() || (runctl_paused() && !off)) {
+                dialog->clock.stop();
+                return;
+            }
+            bool moving=false;
+            for (auto *fan:running) {
+                fan->refresh(std::min(ms,100));
+                moving |= fan->rpm>0;
+            }
+            if (off && !moving) dialog->clock.stop();
+            auto *cpu=running.first();
+            if (cpu->role==PS_FAN_CPU && cpu->rpm && boards->currentIndex()==0) {
+                auto *view=static_cast<ExpansionPreview *>(boards->widget(0));
+                view->fanAngle=cpu->phase;
+                if (!view->rotorArea.isEmpty()) view->update(view->rotorArea);
+                else if (!view->fanBox.isEmpty()) view->update(view->fanBox.toAlignedRect().adjusted(-2,-2,2,2));
+            }
+        });
+    }
+#endif
+    runctl_sync_resume();
+    connect(cards,&QListWidget::currentRowChanged,dialog,[boards,cards](int j) {
+        if (auto *item=cards->item(j))
+            static_cast<ExpansionPreview *>(boards->currentWidget())->navigate(item->data(Qt::UserRole).toInt());
+    });
+    auto openCard=[boards,cards] {
+        if (const auto *item=cards->currentItem())
+            static_cast<ExpansionPreview *>(boards->currentWidget())->activate(item->data(Qt::UserRole).toInt());
+    };
+    connect(previewButton,&QPushButton::clicked,dialog,openCard);
+    connect(cards,&QListWidget::itemActivated,dialog,openCard);
+    auto switchBoard=[boards,cards,caption,previewButton,connection](int i) {
+        if (i<0) return;
+        auto *view=static_cast<ExpansionPreview *>(boards->widget(i));
+        cards->clear();
+        caption->clear();
+        connection->clear();
+        previewButton->setEnabled(false);
+        for (int j=0;j<view->occupied.size();++j) {
+            if (!view->occupied[j].isValid()) continue;
+            auto *item=new QListWidgetItem(view->captions.value(j+FirstSlot),cards);
+            item->setData(Qt::UserRole,j+FirstSlot);
+        }
+        if (cards->count()) cards->setCurrentRow(0);
+        else caption->setText(tr("No cards installed"));
+    };
+    connect(boards,&QTabWidget::currentChanged,dialog,switchBoard);
+    switchBoard(0);
+    dialog->resize(960,680);
+    dialog->show();
 }

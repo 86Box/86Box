@@ -235,6 +235,8 @@ extern void    acpi_pwrbut_press(void);
 /* Holds the power button until the 4 s override (or 5 s where the chip has
    it turned off), from any thread. */
 extern void    acpi_pwrbut_hold(void);
+extern int     acpi_front_button_handled(void);
+extern void    acpi_front_override(void);
 /* Runs the machine's timers for cycs CPU cycles without the CPU. */
 extern void    acpi_sleep_run(int32_t cycs);
 /* An event on a general-purpose input of the board's ACPI chip. */

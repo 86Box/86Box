@@ -118,6 +118,15 @@ typedef struct sound_class_mix_t {
 
 static sound_class_mix_t class_mix[I_MAX] = { 0 };
 
+static void
+sound_source_clip(int16_t *out, const int32_t *in, int len)
+{
+    for (int c = 0; c < len; c++) {
+        const int32_t v = in[c];
+        out[c] = (int16_t) ((v > 32767) ? 32767 : ((v < -32768) ? -32768 : v));
+    }
+}
+
 static void sound_source_identify(sound_source_t *src);
 
 static int
@@ -184,15 +193,7 @@ sound_source_class_tap(sound_source_t *src)
     if (++mix->done < sound_source_class_count(src->cls))
         return;
 
-    {
-        int16_t *out = (int16_t *) mix->out;
-
-        for (int c = 0; c < len; c++) {
-            int32_t v = mix->buf[c];
-
-            out[c] = (int16_t) ((v > 32767) ? 32767 : ((v < -32768) ? -32768 : v));
-        }
-    }
+    sound_source_clip(mix->out, mix->buf, len);
 
     automation_audio(stream, mix->out, len);
 
@@ -404,7 +405,7 @@ sound_source_gain_factor(const int gain)
 }
 
 static void
-sound_source_block(sound_source_t *src, const int frames)
+sound_source_block(sound_source_t *src, const int frames, const int coasting)
 {
     memset(src->buf, 0x00, frames * 2 * sizeof(int32_t));
 
@@ -416,12 +417,13 @@ sound_source_block(sound_source_t *src, const int frames)
 
     /* A block cut short by a rate change stays out of the automation tap,
        which mixes the sources of a class whole block by whole block. */
-    if ((src->cls != 0) && (frames == src->buffer_size))
+    if (!coasting && (src->cls != 0) && (frames == src->buffer_size))
         sound_source_class_tap(src);
 
 #ifdef QT_RECORDING
-    recording_audio(src, src->playback_route, src->key, src->buf, frames, src->sample_rate, src->gain, 1,
-                    !src->muted && (sound_playback_get_routes() & (1u << src->playback_route)));
+    if (!coasting)
+        recording_audio(src, src->playback_route, src->key, src->buf, frames, src->sample_rate, src->gain, 1,
+                        !src->muted && (sound_playback_get_routes() & (1u << src->playback_route)));
 #endif
     if (src->muted || !(sound_playback_get_routes() & (1u << src->playback_route))) {
         memset(src->buf16, 0, frames * 2 * sizeof(*src->buf16));
@@ -429,14 +431,16 @@ sound_source_block(sound_source_t *src, const int frames)
         return;
     }
 
-    const int    gained = (src->gain != 0);
-    const double factor = gained ? sound_source_gain_factor(src->gain) : 1.0;
+    if (!src->gain) {
+        sound_source_clip(src->buf16, src->buf, frames * 2);
+        sound_source_give_buffer(src, src->buf16, frames);
+        return;
+    }
+
+    const double factor = sound_source_gain_factor(src->gain);
 
     for (uint32_t c = 0; c < (uint32_t) (frames * 2); c++) {
-        double v = (double) src->buf[c];
-
-        if (gained)
-            v *= factor;
+        double v = (double) src->buf[c] * factor;
         if (v > 32767.0)
             v = 32767.0;
         if (v < -32768.0)
@@ -448,6 +452,20 @@ sound_source_block(sound_source_t *src, const int frames)
     sound_source_give_buffer(src, src->buf16, frames);
 }
 
+#ifdef PHYSICAL_STORAGE
+int
+sound_coast_tick(void)
+{
+    if (!storage_physics_coasting()) return 0;
+    for (sound_source_t *src = first_sound_source; src; src = src->next) {
+        if (src->get_buffer != storage_physics_mix) continue;
+        sound_source_block(src, src->buffer_size, 1);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /* Takes the requested rate now. What the running block holds so far, all at
    the old rate, is handed out first, as a shorter block. */
 static void
@@ -456,7 +474,7 @@ sound_source_switch_rate(sound_source_t *src)
     void *old;
 
     if (src->pos > 0)
-        sound_source_block(src, src->pos);
+        sound_source_block(src, src->pos, 0);
 
     old      = src->src;
     src->src = NULL;
@@ -489,7 +507,7 @@ sound_source_poll(void *priv)
     src->pos++;
 
     if (src->pos == src->buffer_size) {
-        sound_source_block(src, src->buffer_size);
+        sound_source_block(src, src->buffer_size, 0);
 
         src->pos = 0;
 
