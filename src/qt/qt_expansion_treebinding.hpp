@@ -27,6 +27,16 @@
  *          - Settings::currentMachine() and machine_chipset_description()
  *            of machine_table.c.
  *
+ *          The ports and drives come from the pages that edit them, which
+ *          the device tree layout builds on opening, and open there:
+ *
+ *          - from the Ports page: checkBoxSerial1-4, comboBoxCom1-4,
+ *            checkBoxParallel1-4 and comboBoxLpt1-4;
+ *          - the DriveTreeView of each drive page, by its object name,
+ *            and Harddrives::ControllerGroups for the controller that
+ *            owns each drive;
+ *          - Settings::showManagerProperty() to edit them.
+ *
  * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
  *
  *          Copyright 2026 lotarkiss.
@@ -34,12 +44,14 @@
 #ifndef QT_EXPANSION_TREEBINDING_HPP
 #define QT_EXPANSION_TREEBINDING_HPP
 
+#include <QHash>
 #include <QObject>
 #include <QVector>
 
 #include "qt_expansion_tree.hpp"
 
 class SettingsExpansion;
+struct _device_;
 class QGroupBox;
 class QTabBar;
 
@@ -57,6 +69,28 @@ public:
 private:
     void show(int board, int row);
     void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void addPorts(QVector<Expansion::TreeEntry> &entries);
+    void addDrives(QVector<Expansion::TreeEntry> &entries);
+    int  addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
+                  int index);
+
+    /* An entry edited on another page: the target and row of
+       Settings::showManagerProperty(), and the drive it is, if any. */
+    struct Other {
+        const char *target;
+        int         index;
+        const char *view  = nullptr; // The DriveTreeView of a drive,
+        int         drive = -1;      // and its slot there.
+    };
+    QVector<Other> others;
+    /* Where the onboard devices go: the motherboard's first bus, and its
+       ISA bus for the ports. Entry indices, 0 for the machine. */
+    int systemNode = 0;
+    int isaNode    = 0;
+    /* The slot entry of each card, by its device, to hang its drives on. */
+    QHash<const _device_ *, int> cardNodes;
+    QHash<int, int>              lptNodes; // LPT port index -> entry index.
+    bool                         echo = true;
 
     SettingsExpansion     *page;
     Expansion::DeviceTree *tree;

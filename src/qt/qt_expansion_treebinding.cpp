@@ -14,6 +14,7 @@
  */
 #include "qt_expansion_treebinding.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
 #include <QScrollArea>
@@ -27,10 +28,13 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/machine.h>
+#include <86box/hdd.h>
 /* Defined in machine_table.c, declared by the Expansion page. */
 const char *machine_chipset_description(int m);
 }
 
+#include "qt_drivetreeview.hpp"
+#include "qt_harddrive_common.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsmachine.hpp"
@@ -47,6 +51,10 @@ constexpr int FirstSlot = 2;
 /* Rows of the buses and bridges, which the page has no row for: they
    select nothing. Each board counts down from its own hundred. */
 constexpr int HeadingRow = -1000;
+
+/* Rows of the ports and drives, which other pages edit: OtherRow - n is
+   entry n of ExpansionTreeBinding::others. */
+constexpr int OtherRow = -100000;
 
 QIcon
 icon(const char *name)
@@ -100,6 +108,23 @@ categorize(TreeEntry &entry, const QByteArray &control)
     entry.icon     = icon("other_peripherals");
 }
 
+/* The drive lists, as the drive pages name them, and the Device Manager
+   names their drives. */
+struct DrivePage {
+    const char *view;
+    const char *target; // Of Settings::showManagerProperty().
+    const char *category;
+    const char *icon;
+};
+const DrivePage drivePages[] = {
+    { "treeView",       "Disks",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Disk drives"),            "hard_disk"               },
+    { "treeViewFloppy", "Floppy", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy disk drives"),     "floppy_35"               },
+    { "treeViewCDROM",  "CD",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "DVD/CD-ROM drives"),      "cdrom"                   },
+    { "treeViewRDisk",  "RDisk",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disk drives"),  "other_removable_devices" },
+    { "treeViewMO",     "MO",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Magneto-optical drives"), "mo"                      },
+    { "treeViewTape",   "Tape",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),            "tape"                    },
+};
+
 QString
 comboText(QWidget *page, const char *name)
 {
@@ -130,7 +155,21 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
     tree->navigate = [this](int board, int row) { show(board, row); };
     tree->activate = [this](int board, int row) {
         show(board, row);
-        this->page->editRow(row);
+        if (row >= 0) {
+            this->page->editRow(row);
+            return;
+        }
+        if (row > OtherRow)
+            return; // A bus or a heading.
+        const auto other = others.value(OtherRow - row);
+        if (!other.target || !Settings::settings)
+            return;
+        Settings::settings->showManagerProperty(other.target, other.index);
+        /* The drive pages list the drives under their controllers. */
+        if (other.view) {
+            if (auto *view = this->page->window()->findChild<DriveTreeView *>(other.view))
+                view->setCurrentDrive(view->driveInSlot(other.drive));
+        }
     };
     tree->contextMenu = [this](int board, int row, const QPoint &pos) {
         show(board, row);
@@ -143,12 +182,17 @@ ExpansionTreeBinding::show(int board, int row)
 {
     if (tabs && board != page->active)
         tabs->setCurrentIndex(board); // Rebuilds the page for that board.
+    /* A row the page has none for shows the board; keep it selected. */
+    echo = row >= 0;
     page->selectRow(row < 0 ? -1 : row);
+    echo = true;
 }
 
 void
 ExpansionTreeBinding::selected(int row)
 {
+    if (!echo)
+        return;
     /* A secondary board in a slot is shown as that slot's card. */
     if (row < 0 && page->active > 0) {
         const auto &host       = page->hosts.value(page->active - 1);
@@ -248,13 +292,14 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
         for (int i : members[group]) {
             const auto &slot = layout.connectors[i];
             TreeEntry   entry;
-            entry.board  = board;
-            entry.row    = FirstSlot + i;
-            entry.parent = node[group];
-            entry.name   = entries[node[group]].value.isEmpty()
+            entry.board            = board;
+            entry.row              = FirstSlot + i;
+            entry.parent           = node[group];
+            entry.name             = entries[node[group]].value.isEmpty()
                 ? tr("Slot %1 · %2").arg(layout.slotNumber(i)).arg(Expansion::slotName(slot))
                 : tr("Slot %1").arg(layout.slotNumber(i));
-            entry.value  = slot.fixedCard.isEmpty() ? page->assignedName(slot.id) : slot.fixedCard;
+            const _device_ *device = nullptr;
+            entry.value            = slot.fixedCard.isEmpty() ? page->assignedName(slot.id, nullptr, &device) : slot.fixedCard;
             if (entry.value.isEmpty()) {
                 entry.value = tr("Empty");
                 entry.empty = true;
@@ -263,6 +308,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
                 categorize(entry, page->assignments.value(slot.id).control);
             const int index = entries.size();
             entries.append(entry);
+            if (device && !cardNodes.contains(device))
+                cardNodes.insert(device, index);
 
             /* Only the motherboard has cards that carry another board. */
             if (board == 0) {
@@ -298,6 +345,114 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
         if (node[group] < 0 && !members[group].isEmpty()) {
             busNode(group, parent);
             addSlots(group);
+        }
+    }
+
+    if (board == 0) {
+        for (int group = 0; group < GroupCount && systemNode == 0; group++) {
+            if (node[group] >= 0)
+                systemNode = node[group];
+        }
+        isaNode = node[GroupIsa] >= 0 ? node[GroupIsa] : systemNode;
+    }
+}
+
+int
+ExpansionTreeBinding::addOther(QVector<TreeEntry> &entries, TreeEntry entry, const char *target, int index)
+{
+    entry.row = OtherRow - others.size();
+    others.append({ target, index });
+    entries.append(entry);
+    return int(entries.size() - 1);
+}
+
+/* The serial and parallel ports the machine has turned on, with what is
+   plugged into them. */
+void
+ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
+{
+    auto *window = page->window();
+    for (const bool serial : { true, false }) {
+        for (int i = 0; i < 4; i++) {
+            auto *on     = window->findChild<QCheckBox *>(QString(serial ? "checkBoxSerial%1" : "checkBoxParallel%1").arg(i + 1));
+            auto *device = window->findChild<QComboBox *>(QString(serial ? "comboBoxCom%1" : "comboBoxLpt%1").arg(i + 1));
+            if (!on || !device || !on->isEnabled() || !on->isChecked())
+                continue;
+            TreeEntry entry;
+            entry.parent   = isaNode;
+            entry.icon     = icon("ports");
+            entry.name     = (serial ? tr("COM%1") : tr("LPT%1")).arg(i + 1);
+            entry.typeName = (serial ? tr("Serial port (%1)") : tr("Parallel port (%1)")).arg(entry.name);
+            /* A port the mouse or a network link holds has no choice left. */
+            if (device->currentData().toInt() > 0)
+                entry.value = device->currentText();
+            else if (!device->isEnabled() && device->count() > 1)
+                entry.value = tr("In use");
+            entry.category     = tr("Ports (COM & LPT)");
+            entry.categoryIcon = entry.icon;
+            const int index    = addOther(entries, entry, serial ? "Serial" : "Parallel", i);
+            if (!serial)
+                lptNodes.insert(i, index);
+        }
+    }
+}
+
+/* Each drive under its controller: the card in a slot, the parallel port,
+   or else a controller of the machine's own on its first bus. */
+void
+ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
+{
+    Harddrives::ControllerGroups groups;
+    QHash<int, int>              controllers; // Group -> entry index.
+    auto                        *window = page->window();
+
+    for (const auto &kind : drivePages) {
+        auto *view = window->findChild<DriveTreeView *>(kind.view);
+        if (!view)
+            continue;
+        for (const auto &drive : view->drives()) {
+            const int bus     = drive.data(DriveTreeView::DataBus).toInt();
+            const int channel = drive.data(DriveTreeView::DataChannel).toInt();
+            const int slot    = drive.data(DriveTreeView::DataSlot).toInt();
+            const int group   = groups.groupOf(bus, channel, view->device(), slot);
+
+            int parent = controllers.value(group, -1);
+            if (parent < 0) {
+                if (const auto card = cardNodes.constFind(groups.owner(group)); card != cardNodes.cend())
+                    parent = *card;
+                else {
+                    TreeEntry   controller;
+                    const char *target = "StorageController";
+                    int         index  = 1; // The first hard disk controller.
+                    controller.parent  = systemNode;
+                    if (bus == HDD_BUS_LPT && groups.owner(group) == nullptr) {
+                        controller.parent = lptNodes.value(channel & 3, systemNode);
+                        target            = "Parallel";
+                        index             = channel & 3;
+                    }
+                    controller.icon = icon("storage_controllers");
+                    controller.name = groups.title(group);
+                    if (controller.parent == systemNode) {
+                        controller.category     = tr("Storage controllers");
+                        controller.categoryIcon = controller.icon;
+                    }
+                    parent = addOther(entries, controller, target, index);
+                }
+                controllers.insert(group, parent);
+            }
+
+            TreeEntry entry;
+            entry.parent       = parent;
+            entry.icon         = drive.data(Qt::DecorationRole).value<QIcon>();
+            entry.name         = drive.data().toString();
+            entry.value        = drive.siblingAtColumn(1).data().toString();
+            entry.category     = tr(kind.category);
+            entry.categoryIcon = icon(kind.icon);
+            if (entry.icon.isNull())
+                entry.icon = entry.categoryIcon;
+            addOther(entries, entry, kind.target, 0);
+            others.last().view  = kind.view;
+            others.last().drive = slot;
         }
     }
 }
@@ -342,6 +497,10 @@ ExpansionTreeBinding::refresh()
         memory.value = ram->text();
     entries.append(memory);
 
+    others.clear();
+    cardNodes.clear();
+    lptNodes.clear();
+    systemNode = isaNode = 0;
     addBoard(entries, 0, 0);
 
     /* A secondary board the machine supplies has no host slot. */
@@ -357,6 +516,9 @@ ExpansionTreeBinding::refresh()
         entries.append(board);
         addBoard(entries, i + 1, index);
     }
+
+    addPorts(entries);
+    addDrives(entries);
 
     tree->setEntries(entries);
     tree->select(page->active, page->currentRow());

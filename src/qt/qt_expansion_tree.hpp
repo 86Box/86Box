@@ -40,6 +40,7 @@ struct TreeEntry {
     QString name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
     QString value;    // What is installed there, e.g. the card's name.
     QString category; // Device type for the type view; empty if not a device.
+    QString typeName; // Its name in the type view, if not the value.
     QIcon   categoryIcon;
     bool    empty = false;
 };
@@ -59,6 +60,9 @@ public:
     /* Select the node for this board and row without calling navigate. */
     void select(int board, int row);
 
+    /* A node was selected, or double-clicked: called for every node, the
+       receiver ignores the rows it has nothing for. The context menu is
+       only asked for the rows from 0 up. */
     std::function<void(int board, int row)>                          navigate;
     std::function<void(int board, int row)>                          activate;
     std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
@@ -71,6 +75,7 @@ private:
                              const QString &value);
     QTreeWidgetItem *find(int board, int row) const;
     QString          location(const TreeEntry &entry) const;
+    static QString   displayName(const TreeEntry &entry);
     static QString   key(const QTreeWidgetItem *item);
 
     QTreeWidget       *tree;

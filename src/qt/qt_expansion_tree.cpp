@@ -79,10 +79,9 @@ DeviceTree::DeviceTree(QWidget *parent)
         QTimer::singleShot(0, this, [this, board, row] { navigate(board, row); });
     });
     connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
-        const int row = item ? item->data(0, RowRole).toInt() : -1;
-        if (row < 0 || !activate)
+        if (!item || !activate)
             return;
-        const int board = item->data(0, BoardRole).toInt();
+        const int board = item->data(0, BoardRole).toInt(), row = item->data(0, RowRole).toInt();
         QTimer::singleShot(0, this, [this, board, row] { activate(board, row); });
     });
     connect(tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
@@ -189,8 +188,7 @@ DeviceTree::buildType()
             group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
             heading    = addItem(nullptr, group, entry.category, { });
         }
-        /* A device known only by its role, such as a bridge, goes by that. */
-        addItem(heading, entry, entry.value.isEmpty() ? entry.name : entry.value, location(entry));
+        addItem(heading, entry, displayName(entry), location(entry));
     }
     tree->sortItems(0, Qt::AscendingOrder);
     for (auto *heading : categories)
@@ -204,15 +202,28 @@ DeviceTree::location(const TreeEntry &entry) const
 {
     QString where = entry.name;
     int     up    = entry.parent;
-    if (up >= 0 && up < entries.size() && entries[up].category.isEmpty() && entries[up].parent >= 0) {
+    /* A device known by its role alone is placed by its bus. */
+    if (displayName(entry) == entry.name && up >= 0 && up < entries.size() && entries[up].parent >= 0) {
+        where = entries[up].name;
+        up    = entries[up].parent;
+    } else if (up >= 0 && up < entries.size() && entries[up].category.isEmpty() && entries[up].parent >= 0) {
         where = tr("%1 · %2").arg(where, entries[up].name);
         up    = entries[up].parent;
     }
     for (; up >= 0 && up < entries.size(); up = entries[up].parent) {
-        if (!entries[up].category.isEmpty() && !entries[up].empty && !entries[up].value.isEmpty())
-            return tr("%1 on %2").arg(where, entries[up].value);
+        if (!entries[up].category.isEmpty() && !entries[up].empty)
+            return tr("%1 on %2").arg(where, displayName(entries[up]));
     }
     return where;
+}
+
+/* A device by its name, or by its role if it has none, e.g. a bridge. */
+QString
+DeviceTree::displayName(const TreeEntry &entry)
+{
+    if (!entry.typeName.isEmpty())
+        return entry.typeName;
+    return entry.value.isEmpty() ? entry.name : entry.value;
 }
 
 void

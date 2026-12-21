@@ -108,6 +108,8 @@ public:
     int     groupOf(int bus, int channel, int device = 0, int slot = -1);
     QString title(int group) const;
     bool    unowned(int group) const { return groups[group].type == GroupNone; }
+    /** @brief The card or onboard device that owns a group, or nullptr. */
+    const device_t *owner(int group) const { return groups[group].device; }
     /**
      * @brief Sort key of a group.
      *
