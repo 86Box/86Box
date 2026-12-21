@@ -1054,7 +1054,10 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
     svga_t *svga = &gd54xx->svga;
     int     bpp  = svga->bpp;
 
-    svga->overlay.cur_ysize     = gd54xx->overlay.wve - gd54xx->overlay.wvs + 1;
+    /* CR37-CR39 count the scanline counter, which CR17 bit 2 clocks every second line. */
+    const int vscale            = (svga->crtc[0x17] & 0x04) ? 2 : 1;
+
+    svga->overlay.cur_ysize     = (gd54xx->overlay.wve - gd54xx->overlay.wvs + 1) * vscale;
     gd54xx->overlay.hzoom       = svga->crtc[0x31] == 0 ? 256 : svga->crtc[0x31];
     gd54xx->overlay.vzoom       = svga->crtc[0x32] == 0 ? 256 : svga->crtc[0x32];
     if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446) {
@@ -1067,7 +1070,7 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
         gd54xx->overlay.r2adjust  = 0;
         gd54xx->overlay.start_lsb = 0;
     }
-    svga->overlay.y = gd54xx->overlay.wvs;
+    svga->overlay.y = gd54xx->overlay.wvs * vscale;
 
     gd54xx->overlay.region1size = 32 * gd54xx->overlay.r1sz / bpp +
                                   (gd54xx->overlay.r1adjust * 8 / bpp);
@@ -2233,6 +2236,10 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                     cl54xx_log("CL54xx: CR%02X %02X -> %02X\n", svga->crtcreg, old, val);
                 /* Overlay registers */
                 switch (svga->crtcreg) {
+                    case 0x17: /* bit 2 changes what the window's vertical registers count */
+                        if ((old ^ val) & 0x04)
+                            gd54xx_update_overlay(gd54xx);
+                        break;
                     case 0x1d:
                         if (((old >> 3) & 7) != ((val >> 3) & 7)) {
                             gd54xx->overlay.colorkeymode = (val >> 3) & 7;
