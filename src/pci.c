@@ -1382,7 +1382,20 @@ pci_pin_prepare(pci_card_desc_t *dev)
 
 /* Place the add-in cards that remember a slot, before any card goes
    first-fit. The slot a bridge will take when the cards overflow is kept
-   free for it. */
+   free for it.
+
+   Pinning only changes the order the slots are given out, not how many
+   cards fit: a card whose slot does not exist, is taken or is kept for the
+   bridge goes first-fit, and is dropped only where it would be without
+   pinning. A dropped card keeps the slot it remembers.
+
+   The slots behind a bridge go on with the machine's slot numbering, and
+   they do not exist yet here, so a pin to one of them is never honoured:
+   those cards go first-fit behind the bridge, in the order they were added.
+   On a machine change the numbers stay as they are: cards in 1, 2, 3 and
+   5, 6 behind a bridge in slot 4 keep 1, 2, 3, 5, 6 on a machine with 8
+   slots, with slot 4 left empty. tests/pci/pci_slot_pin_machine_test.c
+   checks these cases. */
 static void
 pci_pin_place(void)
 {
