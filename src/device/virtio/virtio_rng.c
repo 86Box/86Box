@@ -111,6 +111,7 @@ virtio_rng_init(UNUSED(const device_t *info))
 
     rng->vdev.name                     = "VirtIO RNG";
     rng->vdev.device_type              = VIRTIO_ID_RNG;
+    rng->vdev.legacy_id                = VIRTIO_LEGACY_ID_RNG;
     rng->vdev.revision                 = 1;
     rng->vdev.pci_class                = 0x00;
     rng->vdev.pci_subclass             = 0x00;

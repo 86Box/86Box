@@ -508,6 +508,20 @@ legacy_kick(uint16_t io, int queue)
     io_outw(io + 0x10, (uint16_t) queue, io_priv);
 }
 
+/* The PCI IDs a transitional device reports: the legacy 0.9.5 number as the
+   device ID (which is what a BIOS or a legacy-only driver keys off) and the
+   virtio 1.0 type as the subsystem device ID. */
+static void
+check_pci_ids(uint8_t legacy_id, uint8_t device_type)
+{
+    uint16_t device = VIRTIO_PCI_LEGACY_ID + legacy_id;
+
+    CHECK(pci_read_cb(0, 0x02, 1, pci_priv) == (device & 0xff));
+    CHECK(pci_read_cb(0, 0x03, 1, pci_priv) == (device >> 8));
+    CHECK(pci_read_cb(0, 0x2e, 1, pci_priv) == device_type);
+    CHECK(pci_read_cb(0, 0x2f, 1, pci_priv) == 0x00);
+}
+
 static uint32_t mmio_bar;
 
 static void
@@ -608,7 +622,7 @@ test_rng_legacy(void)
     CHECK(pci_read_cb != NULL);
     CHECK(pci_read_cb(0, 0x00, 1, pci_priv) == 0xf4);
     CHECK(pci_read_cb(0, 0x01, 1, pci_priv) == 0x1a);
-    CHECK(pci_read_cb(0, 0x02, 1, pci_priv) == ((VIRTIO_PCI_LEGACY_ID + VIRTIO_ID_RNG) & 0xff));
+    check_pci_ids(VIRTIO_LEGACY_ID_RNG, VIRTIO_ID_RNG);
 
     legacy_start(&rng->vdev, io, base);
 
@@ -743,6 +757,7 @@ test_blk(void)
 
     blk = virtio_blk_init(&info);
     CHECK(blk != NULL);
+    check_pci_ids(VIRTIO_LEGACY_ID_BLOCK, VIRTIO_ID_BLOCK);
 
     legacy_start(&blk->vdev, io, base);
 
@@ -824,6 +839,7 @@ test_net(void)
 
     net = virtio_net_init(&info);
     CHECK(net != NULL);
+    check_pci_ids(VIRTIO_LEGACY_ID_NET, VIRTIO_ID_NET);
     CHECK(net->mac[0] == 0x52);
     CHECK(net->mac[1] == 0x54);
     CHECK(net->mac[2] == 0x00);
@@ -904,6 +920,7 @@ test_scsi(void)
 
     scsi = virtio_scsi_init(&info);
     CHECK(scsi != NULL);
+    check_pci_ids(VIRTIO_LEGACY_ID_SCSI, VIRTIO_ID_SCSI);
     CHECK(scsi->vdev.num_queues == 3);
 
     legacy_start(&scsi->vdev, io, base);
@@ -1036,6 +1053,8 @@ test_balloon(void)
     irq_line = irq_count = 0;
 
     balloon = virtio_balloon_init(&info);
+    CHECK(balloon != NULL);
+    check_pci_ids(VIRTIO_LEGACY_ID_BALLOON, VIRTIO_ID_BALLOON);
 
     legacy_start(&balloon->vdev, io, base);
 

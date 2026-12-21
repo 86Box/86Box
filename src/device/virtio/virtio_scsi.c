@@ -496,6 +496,7 @@ virtio_scsi_init(const device_t *info)
 
     scsi->vdev.name           = "VirtIO SCSI";
     scsi->vdev.device_type    = VIRTIO_ID_SCSI;
+    scsi->vdev.legacy_id      = VIRTIO_LEGACY_ID_SCSI;
     scsi->vdev.revision       = 1;
     scsi->vdev.pci_class      = 0x01;
     scsi->vdev.pci_subclass   = 0x00; /* SCSI storage controller */

@@ -229,6 +229,7 @@ virtio_net_init(const device_t *info)
 
     net->vdev.name                        = "VirtIO Net";
     net->vdev.device_type                 = VIRTIO_ID_NET;
+    net->vdev.legacy_id                   = VIRTIO_LEGACY_ID_NET;
     net->vdev.revision                    = 1;
     net->vdev.pci_class                   = 0x02;
     net->vdev.pci_subclass                = 0x00; /* Ethernet */

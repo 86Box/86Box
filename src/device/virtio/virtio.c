@@ -1162,6 +1162,15 @@ virtio_pci_bars(virtio_t *vdev)
         mem_mapping_disable(&vdev->mmio);
 }
 
+/* The PCI device ID of a transitional device: 0x1000 plus the legacy 0.9.5
+   device number, which is what a BIOS or a legacy-only driver keys off.
+   The subsystem device ID carries the virtio 1.0 type instead. */
+static uint16_t
+virtio_pci_device_id(const virtio_t *vdev)
+{
+    return VIRTIO_PCI_LEGACY_ID + vdev->legacy_id;
+}
+
 static uint8_t
 virtio_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 {
@@ -1173,9 +1182,9 @@ virtio_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x01:
             return VIRTIO_PCI_VENDOR_ID >> 8;
         case 0x02:
-            return (VIRTIO_PCI_LEGACY_ID + vdev->device_type) & 0xff;
+            return virtio_pci_device_id(vdev) & 0xff;
         case 0x03:
-            return (VIRTIO_PCI_LEGACY_ID + vdev->device_type) >> 8;
+            return virtio_pci_device_id(vdev) >> 8;
         case 0x04 ... 0x05:
         case 0x06 ... 0x07:
         case 0x0c ... 0x0d:
@@ -1256,9 +1265,10 @@ virtio_pci_update(virtio_t *vdev)
     vdev->pci_conf[0x0e] = 0x00; /* single function, header type 0 */
     vdev->pci_conf[0x2c] = VIRTIO_PCI_VENDOR_ID & 0xff;
     vdev->pci_conf[0x2d] = VIRTIO_PCI_VENDOR_ID >> 8;
-    /* For a transitional device the subsystem device ID is the virtio
-       device type, which is what the driver takes it for; the 0x1040 range
-       of PCI device IDs is only for modern-only ones. */
+    /* For a transitional device the subsystem device ID is the virtio 1.0
+       device type, which is what the driver takes it for; the PCI device ID
+       above is the legacy number, and the 0x1040 range of PCI device IDs is
+       only for modern-only ones. */
     vdev->pci_conf[0x2e] = vdev->device_type;
     vdev->pci_conf[0x2f] = 0x00;
     vdev->pci_conf[0x34] = VIRTIO_CAP_BASE;
@@ -1357,7 +1367,7 @@ virtio_init(virtio_t *vdev, const device_t *info, int pci_type)
     virtio_pci_reset(vdev);
 
     virtio_log("%s: initialized as %04X:%04X, %i queues\n", vdev->name,
-               VIRTIO_PCI_VENDOR_ID, VIRTIO_PCI_LEGACY_ID + vdev->device_type,
+               VIRTIO_PCI_VENDOR_ID, virtio_pci_device_id(vdev),
                vdev->num_queues);
 }
 

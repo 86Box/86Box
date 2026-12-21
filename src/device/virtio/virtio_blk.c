@@ -325,6 +325,7 @@ virtio_blk_init(const device_t *info)
 
     blk->vdev.name           = "VirtIO Block";
     blk->vdev.device_type    = VIRTIO_ID_BLOCK;
+    blk->vdev.legacy_id      = VIRTIO_LEGACY_ID_BLOCK;
     blk->vdev.revision       = 1;
     blk->vdev.pci_class      = 0x01;
     blk->vdev.pci_subclass   = 0x00; /* mass storage */

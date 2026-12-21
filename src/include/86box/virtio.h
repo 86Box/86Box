@@ -53,14 +53,12 @@
 #include <86box/device.h>
 #include <86box/mem.h>
 
-/* The vendor of the (virtual) PCI function.  The device ID is 0x1000 plus
-   the virtio device type for a transitional device, the subsystem ID is
-   0x1040 plus it, which is how a driver tells a modern-capable one. */
+/* The vendor of the (virtual) PCI function. */
 #define VIRTIO_PCI_VENDOR_ID 0x1AF4
-/* A transitional device has 0x1000 plus the virtio device type as its PCI
-   device ID, and the type itself as its subsystem device ID, which is how
-   the driver tells what it is.  Modern-only devices use the 0x1040 range
-   for the PCI device ID instead. */
+/* A transitional device has 0x1000 plus its legacy 0.9.5 device number as
+   the PCI device ID and the virtio 1.0 device type as its subsystem device
+   ID, which is how the driver tells what it is.  Modern-only devices use
+   the 0x1040 range for the PCI device ID instead. */
 #define VIRTIO_PCI_LEGACY_ID 0x1000
 #define VIRTIO_PCI_MODERN_ID 0x1040
 
@@ -70,6 +68,17 @@
 #define VIRTIO_ID_RNG     4
 #define VIRTIO_ID_BALLOON 5
 #define VIRTIO_ID_SCSI    8
+
+/* The legacy 0.9.5 device numbers, which are what a transitional device
+   puts into its PCI device ID (a BIOS or a legacy-only driver keys off
+   those).  They are not the 1.0 types: legacy block is 1 and rng is 5,
+   while the 1.0 types are 2 and 4. */
+#define VIRTIO_LEGACY_ID_NET     0
+#define VIRTIO_LEGACY_ID_BLOCK   1
+#define VIRTIO_LEGACY_ID_BALLOON 2
+#define VIRTIO_LEGACY_ID_CONSOLE 3
+#define VIRTIO_LEGACY_ID_SCSI    4
+#define VIRTIO_LEGACY_ID_RNG     5
 
 /* Device status bits (VIRTIO_CONFIG_S_*). */
 #define VIRTIO_STATUS_ACKNOWLEDGE 0x01
@@ -155,6 +164,7 @@ struct virtio_t {
        end before virtio_init(). */
     const char *name;
     uint8_t     device_type; /* VIRTIO_ID_* */
+    uint8_t     legacy_id;   /* VIRTIO_LEGACY_ID_* */
     uint8_t     revision;
     uint8_t     pci_class; /* 0x00 for most, 0x01 storage, 0x02 network */
     uint8_t     pci_subclass;

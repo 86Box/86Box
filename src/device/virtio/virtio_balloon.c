@@ -147,6 +147,7 @@ virtio_balloon_init(UNUSED(const device_t *info))
 
     balloon->vdev.name           = "VirtIO Balloon";
     balloon->vdev.device_type    = VIRTIO_ID_BALLOON;
+    balloon->vdev.legacy_id      = VIRTIO_LEGACY_ID_BALLOON;
     balloon->vdev.revision       = 1;
     balloon->vdev.pci_class      = 0x00;
     balloon->vdev.pci_subclass   = 0x00;
