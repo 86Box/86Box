@@ -2,6 +2,7 @@
  * Embedded stdio filter for vendored v90modem and SpanDSP inside 86Box.
  * Force-included on vendored sources so unconditional stderr/stdout debug
  * logging becomes a zero-overhead no-op unless verbose DSP logging is enabled.
+ * Also replaces the library calls which are unsafe to use as is.
  */
 #ifndef V90M_EMBED_H
 #define V90M_EMBED_H
@@ -19,8 +20,17 @@
 
 #    include <stdio.h>
 #    include <stdarg.h>
+#    include <time.h>
 
 extern int g_v90m_verbose;
+
+/* The diagnostic dumps the environment variables ask for hold call data, so
+   create them readable and writable by the user alone. */
+FILE *v90m_fopen(const char *path, const char *mode);
+#    define fopen(path, mode) v90m_fopen((path), (mode))
+
+/* gmtime() without the buffer shared between threads. */
+struct tm *v90m_gmtime(const time_t *t, struct tm *out);
 
 int v90m_stderr_fprintf(FILE *fp, const char *fmt, ...);
 int v90m_stderr_vfprintf(FILE *fp, const char *fmt, va_list ap);

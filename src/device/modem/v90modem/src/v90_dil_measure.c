@@ -45,11 +45,11 @@ double v90_dil_codec_flip_sigma(v90_law_t law, const double up[V90_DIL_UCODES],
         double sigma = 0.5*(lo + hi), expected = 0.0;
 
         for (int u = 0; u < V90_DIL_UCODES; u++) {
-            if (up[u] > 0.0 && u < V90_DIL_UCODES - 1)
+            if (u < V90_DIL_UCODES - 1 && up[u] > 0.0)
                 expected += up[u]*0.5*erfc(0.5*(ucode_abs_level(law, u + 1)
                                                 - ucode_abs_level(law, u))
                                            /(sigma*sqrt(2.0)));
-            if (down[u] > 0.0 && u > 0)
+            if (u > 0 && down[u] > 0.0)
                 expected += down[u]*0.5*erfc(0.5*(ucode_abs_level(law, u)
                                                   - ucode_abs_level(law, u - 1))
                                              /(sigma*sqrt(2.0)));

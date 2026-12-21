@@ -126,6 +126,7 @@ SPAN_DECLARE(int) span_log(logging_state_t *s, int level, const char *format, ..
     va_list arg_ptr;
     int len;
     struct tm *tim;
+    struct tm tim_buf;
     struct timeval nowx;
     time_t now;
 
@@ -139,7 +140,7 @@ SPAN_DECLARE(int) span_log(logging_state_t *s, int level, const char *format, ..
             {
                 gettimeofday(&nowx, NULL);
                 now = nowx.tv_sec;
-                tim = gmtime(&now);
+                tim = v90m_gmtime(&now, &tim_buf);
                 len += snprintf(msg + len,
                                 1024 - len,
                                 "%04d/%02d/%02d %02d:%02d:%02d.%03d ",
@@ -155,7 +156,7 @@ SPAN_DECLARE(int) span_log(logging_state_t *s, int level, const char *format, ..
             if ((s->level & SPAN_LOG_SHOW_SAMPLE_TIME))
             {
                 now = s->elapsed_samples/s->samples_per_second;
-                tim = gmtime(&now);
+                tim = v90m_gmtime(&now, &tim_buf);
                 len += snprintf(msg + len,
                                 1024 - len,
                                 "%02d:%02d:%02d.%03d ",

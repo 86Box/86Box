@@ -341,7 +341,7 @@ static size_t help_row(size_t i, char *buf, size_t len)
     size_t a_used = 0;
     const char *autos = !available(i) ? "-" : carriers[i].mode_exact ? "0,1" : "1";
 
-    for (size_t a = 0; a < 3 && carriers[i].alias[a]; a++)
+    for (size_t a = 0; a < 3 && carriers[i].alias[a] && a_used < sizeof(aliases); a++)
         a_used += (size_t) snprintf(aliases + a_used, sizeof(aliases) - a_used,
                                     "%s%s", a ? "," : "", carriers[i].alias[a]);
     return (size_t) snprintf(buf, len, "  %-8s %-16s %-5s %9d  %s\r\n",

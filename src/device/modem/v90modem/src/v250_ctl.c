@@ -385,7 +385,7 @@ v250_ctl_result_t v250_ctl_command(v250_ctl_t *c, const char *text,
 
     if (info_len > 0)
         info[0] = '\0';
-    while (text[n] && isalnum((unsigned char) text[n]) && n < sizeof(name) - 1) {
+    while (n < sizeof(name) - 1 && text[n] && isalnum((unsigned char) text[n])) {
         name[n] = (char) toupper((unsigned char) text[n]);
         n++;
     }

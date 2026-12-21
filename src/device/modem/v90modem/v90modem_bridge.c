@@ -19,6 +19,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #    include "src/v90m_compat.h"
@@ -26,7 +27,9 @@ typedef DWORD dsp_tid_t;
 #    define dsp_self()      GetCurrentThreadId()
 #    define dsp_is_self(t)  ((t) == GetCurrentThreadId())
 #else
+#    include <fcntl.h>
 #    include <pthread.h>
+#    include <unistd.h>
 typedef pthread_t dsp_tid_t;
 #    define dsp_self()      pthread_self()
 #    define dsp_is_self(t)  pthread_equal((t), pthread_self())
@@ -137,6 +140,39 @@ v90m_stdout_printf(const char *fmt, ...)
     ret = vprintf(fmt, ap);
     va_end(ap);
     return ret;
+}
+
+/* fopen() for the vendored sources: a file it creates is only accessible to the user. */
+FILE *
+v90m_fopen(const char *path, const char *mode)
+{
+#ifndef _WIN32
+    if (mode[0] != 'r') {
+        int   flags = O_CREAT | O_CLOEXEC | (strchr(mode, '+') ? O_RDWR : O_WRONLY) | ((mode[0] == 'a') ? O_APPEND : O_TRUNC);
+        int   fd    = open(path, flags, 0600);
+        FILE *fp;
+
+        if (fd < 0)
+            return NULL;
+        fp = fdopen(fd, mode);
+        if (!fp)
+            close(fd);
+        return fp;
+    }
+#endif
+    return fopen(path, mode);
+}
+
+struct tm *
+v90m_gmtime(const time_t *t, struct tm *out)
+{
+    memset(out, 0, sizeof(*out));
+#ifdef _WIN32
+    (void) gmtime_s(out, t);
+#else
+    (void) gmtime_r(t, out);
+#endif
+    return out;
 }
 
 void

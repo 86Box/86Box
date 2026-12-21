@@ -190,7 +190,7 @@ static int open_regular(const char *path)
 {
     /* Reject pipes/devices: a diagnostic FIFO must not block setup or send
      * SIGPIPE into the modem. O_NONBLOCK has no effect on regular file I/O. */
-    int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
+    int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0600);
     if (fd < 0)
         return -1;
     struct stat st;

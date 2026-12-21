@@ -4728,7 +4728,7 @@ static void viterbi_update_path_metrics(viterbi_t *s,
         {2, 3, 0, 1},
         {5, 6, 7, 4}
     };
-    int16_t state;
+    int state;
     int16_t k0;
     int16_t k1;
     uint32_t curr_min_metric;
@@ -6866,7 +6866,7 @@ static void put_info_bit(v34_rx_state_t *s, int bit, int time_offset)
                 if (nbytes > 25) nbytes = 25;
                 char hexbuf[80];
                 int hoff = 0;
-                for (int hh = 0; hh < nbytes; hh++)
+                for (int hh = 0; hh < nbytes && hoff < (int) sizeof(hexbuf); hh++)
                     hoff += snprintf(hexbuf + hoff, sizeof(hexbuf) - hoff, " %02x", s->info_buf[hh]);
                 V34_RX_LOG(s->logging, SPAN_LOG_FLOW, "Rx - info raw bytes:%s\n", hexbuf);
             }
@@ -7803,7 +7803,7 @@ static void create_godard_coeffs(ted_t *coeffs, float carrier, float baud_rate, 
     coeffs->high_band_edge_coeff[1] = -alpha*alpha;
     coeffs->low_band_edge_coeff[2] = -alpha*sin(low_edge);
     coeffs->high_band_edge_coeff[2] = -alpha*sin(high_edge);
-    coeffs->mixed_edges_coeff_3 = -alpha*alpha*(sin(high_edge)*cos(low_edge) - sin(low_edge)*cos(high_edge));
+    coeffs->mixed_edges_coeff_3 = coeffs->low_band_edge_coeff[1]*(sin(high_edge)*cos(low_edge) - sin(low_edge)*cos(high_edge));
 #endif
 }
 /*- End of function --------------------------------------------------------*/
@@ -13758,7 +13758,7 @@ static bool v90_t3_fit_solve(v34_rx_state_t *s, int64_t first, bool conjugate,
     int row;
     int column;
 
-    if ((matrix = (double *) calloc(N*N, sizeof(double))) == NULL)
+    if ((matrix = (double *) calloc((size_t) N*N, sizeof(double))) == NULL)
         return false;
     /*endif*/
     memset(rhs, 0, sizeof(rhs));
@@ -15611,7 +15611,7 @@ static float v90_t3_train_4point(v34_rx_state_t *s,
        one it cannot. */
     {
         /* 54 kB at 41 taps: not for a media thread's stack */
-        double *matrix = (double *) calloc(N*N, sizeof(double));
+        double *matrix = (double *) calloc((size_t) N*N, sizeof(double));
         double rhs[NMAX];
         double solution[NMAX];
         double trace = 0.0;
@@ -21219,7 +21219,7 @@ static float v90_t3_4point_err_tracked(v34_rx_state_t *s,
     if (total < 4*V90_T3_FSE_N(s))
         return 1.0e9f;
     /*endif*/
-    if ((matrix = (double *) calloc(N*N, sizeof(double))) == NULL)
+    if ((matrix = (double *) calloc((size_t) N*N, sizeof(double))) == NULL)
         return 1.0e9f;
     /*endif*/
     memset(rhs, 0, sizeof(rhs));
