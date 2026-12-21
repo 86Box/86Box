@@ -116,6 +116,9 @@
 
 #define IRQ_PCMOUT     0x00000020 /* DMA page completed (interrupt-enabled channel) */
 #define IRQ_TIMER      0x00001000
+/* Timer period width: bit 16 counts (0x10064 fired after 65,636 samples),
+   bit 20 does not (0x100064 fired after 100); bits 17-19 untested. */
+#define TIMER_MASK     0x0001ffffu
 #define IRQ_ALWAYS     0x00004000 /* set in every read during operation; meaning unknown */
 
 #define EQ_BASE        0x2b000
@@ -171,6 +174,7 @@ typedef struct v2_dma_t {
     uint8_t  touched; /* driver has started it since reset */
     uint8_t  stopped; /* stopped by the driver, FIFO playing out */
     uint32_t pos;     /* byte offset in the current page */
+    uint32_t org;     /* where in the page the stream entered it (fetch bursts count from here) */
     uint8_t  fifo[FIFO_LEN];
     uint32_t frd, fn;
     float    frame[FRAME_RING][4]; /* recent frames, shared by the routes reading them */
@@ -626,10 +630,42 @@ dma_fmt(v2_chip_t *c, const v2_dma_t *d)
     return (R(dma_ctrl(d)) >> 14) & 0xf;
 }
 
+/* The DMA format field (control bits 17-14), read on a real card with a
+   byte ramp (dmaprobe formats, 2026-12-21): 1 and 5 unsigned 8-bit, 2 mu-law,
+   3 and 7 A-law, 8, 10, 12 and 14 signed 16-bit little-endian, 9 and 13
+   signed 16-bit big-endian. Codes 0, 4, 6, 11 and 15 gave a non-linear
+   decode that no driver is known to use; they stay 16-bit little-endian. */
+enum { DFMT_S16LE,
+       DFMT_S16BE,
+       DFMT_U8,
+       DFMT_ULAW,
+       DFMT_ALAW };
+
+static inline int
+dma_kind(int fmt)
+{
+    switch (fmt) {
+        case 1:
+        case 5:
+            return DFMT_U8;
+        case 2:
+            return DFMT_ULAW;
+        case 3:
+        case 7:
+            return DFMT_ALAW;
+        case 9:
+        case 13:
+            return DFMT_S16BE;
+        default:
+            return DFMT_S16LE;
+    }
+}
+
 static inline int
 dma_bps(int fmt)
 {
-    return (fmt == 1 || fmt == 2 || fmt == 3) ? 1 : 2;
+    int k = dma_kind(fmt);
+    return (k == DFMT_U8 || k == DFMT_ULAW || k == DFMT_ALAW) ? 1 : 2;
 }
 
 #ifdef ENABLE_VORTEX2_LOG
@@ -664,6 +700,7 @@ dma_enter_page(v2_chip_t *c, v2_dma_t *d, int page)
 {
     d->page  = page & 3;
     d->pos   = 0;
+    d->org   = 0;
     d->state = DMA_RUN;
 }
 
@@ -715,6 +752,7 @@ dma_begin(v2_chip_t *c, v2_dma_t *d, int cont)
     }
     d->page  = (R(dma_start(d)) >> ((15 - (d->ch & 15)) * 2)) & 3;
     d->pos   = R(dma_ctrl(d)) & 0xfff;
+    d->org     = d->pos;
     d->state = DMA_RUN;
     d->stopped = 0;
 #ifdef ENABLE_VORTEX2_LOG
@@ -761,7 +799,23 @@ dma_fill(v2_chip_t *c, v2_dma_t *d, uint32_t need)
             n = need - d->fn; /* fetch what was asked for, like the card */
         if (n == 0)
             return;
-        c->host.mem_read(c->host.priv, R(dma_base(d) + d->page * 4) + d->pos, tmp, n);
+        /* The card fetches in 64-byte bursts counted from where the stream
+           entered the page, and forms each burst's address from the page's
+           4 KB block plus the low 12 bits of (page base + burst offset);
+           within a burst the address counts on normally. So a burst that
+           starts at or past a 4 KB boundary wraps to the start of the
+           page's own block, while one that straddles it crosses. Every
+           stream and wavetable channel does this (dmaprobe on a real card,
+           2026-12-21: 292 page starts, 64 bytes the only burst size that
+           fits; the Windows 9x driver splits its pages at 4 KB boundaries,
+           so it never meets it). */
+        uint32_t base = R(dma_base(d) + d->page * 4);
+        uint32_t org  = (d->pos >= d->org) ? d->org : 0;
+        uint32_t bst  = org + ((d->pos - org) & ~63u);
+        if (n > bst + 64 - d->pos)
+            n = bst + 64 - d->pos;
+        uint32_t addr = ((base & ~0xfffu) | ((base + bst) & 0xfffu)) + (d->pos - bst);
+        c->host.mem_read(c->host.priv, addr, tmp, n);
         for (uint32_t i = 0; i < n; i++)
             d->fifo[(d->frd + d->fn + i) & (FIFO_LEN - 1)] = tmp[i];
         d->fn += n;
@@ -840,18 +894,19 @@ dma_next_frame(v2_chip_t *c, v2_dma_t *d, int nch)
         d->frame_no++;
         return;
     }
+    int kind = dma_kind(fmt);
     for (int i = 0; i < nch; i++) {
         float v;
-        if (fmt == 1)
+        if (kind == DFMT_U8)
             v = ((float) fifo_pop(d) - 128.0f) / 128.0f;
-        else if (fmt == 2)
-            v = alaw_dec(fifo_pop(d));
-        else if (fmt == 3)
+        else if (kind == DFMT_ULAW)
             v = ulaw_dec(fifo_pop(d));
+        else if (kind == DFMT_ALAW)
+            v = alaw_dec(fifo_pop(d));
         else {
-            uint8_t lo = fifo_pop(d);
-            uint8_t hi = fifo_pop(d);
-            v          = (float) (int16_t) (lo | (hi << 8)) / 32768.0f;
+            uint8_t b0 = fifo_pop(d);
+            uint8_t b1 = fifo_pop(d);
+            v          = (float) (int16_t) (kind == DFMT_S16BE ? (b1 | (b0 << 8)) : (b0 | (b1 << 8))) / 32768.0f;
         }
         fr[i] = v;
     }
@@ -1346,13 +1401,15 @@ src_run(v2_chip_t *c, int s, float *out)
    output to the 16-bit step.
 
    A current gain takes its target's value, in one step, at the next
-   zero crossing of the signal it scales (the chip keeps the previous
-   sample's sign beside each current gain; there is no ramp, so a driver
-   that wants one writes the targets in small steps). Here a sample of
-   exactly zero also counts as a crossing, so that a silent input does
-   not hold its old gain for ever, and gains nothing listens to (input
-   disabled, or the mixer's output unrouted) follow their targets at
-   once. */
+   change of sign of the signal it scales, in either direction; there is
+   no ramp, so a driver that wants one writes the targets in small steps.
+   Measured on a real card (edgeprobe gain, 2026-12-21): a constant that
+   never changes sign keeps the old gain, input and output gains alike; a
+   sample of exactly 0 counts as positive, so + to 0 is not a crossing;
+   the chip keeps the last sign in bit 8 of the current-gain word; a write
+   to the current word takes effect at once and is replaced by the target
+   at the next crossing. Gains nothing listens to (input disabled, or the
+   mixer's output unrouted) follow their targets at once (not measured). */
 static inline int
 mix_cross(v2_chip_t *c, int idx, const float *x)
 {
@@ -1360,7 +1417,7 @@ mix_cross(v2_chip_t *c, int idx, const float *x)
 
     for (int n = 0; n < B; n++) {
         int s = x[n] < 0.0f;
-        if ((s != sg || x[n] == 0.0f) && n0 == B)
+        if (s != sg && n0 == B)
             n0 = n;
         sg = s;
     }
@@ -2724,12 +2781,15 @@ v2_read(v2_chip_t *c, uint32_t addr)
             break;
         case SMP_TIMER:
             /* bit 31: timer has fired; the read acknowledges it */
-            /* bits 15-0: samples left in the current period */
+            /* bits 15-0: samples left in the current period, counting
+               down and reloading (edgeprobe timer, 2026-12-21: 0x7d0 two
+               samples after writing 2000; after a firing it reloads and the
+               timer fires again every period without a rewrite) */
             v = (c->timer_fired ? 0x80000000u : 0);
-            if ((c->timer_last & 0xffff) && c->host.clock) {
-                uint32_t n  = c->timer_last & 0xffff;
+            if ((c->timer_last & TIMER_MASK) && c->host.clock) {
+                uint32_t n  = c->timer_last & TIMER_MASK;
                 uint32_t el = ((c->host.clock(c->host.priv) - c->timer_t0) >> 8) % n;
-                v |= n - el;
+                v |= (n - el) & 0xffff;
             }
             c->timer_fired = 0;
 #ifdef ENABLE_VORTEX2_LOG
@@ -2878,17 +2938,20 @@ v2_write(v2_chip_t *c, uint32_t addr, uint32_t val)
             }
             break;
         case SMP_TIMER:
-            if (!(val & 0xffff) && (c->timer_last & 0xffff)) {
+            if (!(val & TIMER_MASK) && (c->timer_last & TIMER_MASK)) {
                 /* The driver computes the next period as "deadline minus
                    now" and writes 0 when the deadline has already passed.
                    A real card then fires at once: in a Half-Life session
                    (A3D) all 21,510 zero writes were followed by a fired
-                   timer about 0.13 ms later, before the next write. */
+                   timer about 0.13 ms later, before the next write, and
+                   written directly a 0 fired at the next sample tick
+                   (edgeprobe timer, 2026-12-21). What period follows is not
+                   known; a 0 with no period running stays off. */
 #ifdef ENABLE_VORTEX2_LOG
                 if (c->n_zero_timer++ < 20)
                     v2_log(c, "Vortex2: [%9.3f] driver wrote 0 to the sample timer; firing at once\n", v2_now(c));
 #endif
-                val = (val & ~0xffffu) | 1;
+                val = (val & ~TIMER_MASK) | 1;
             }
             c->timer_last  = val;
             c->timer_t0    = c->host.clock ? c->host.clock(c->host.priv) : 0;
@@ -2896,11 +2959,14 @@ v2_write(v2_chip_t *c, uint32_t addr, uint32_t val)
             c->irq_src &= ~IRQ_TIMER;
             update_irq(c);
             if (c->host.timer_arm)
-                c->host.timer_arm(c->host.priv, val & 0xffff);
+                c->host.timer_arm(c->host.priv, val & TIMER_MASK);
             break;
         case IRQ_SOURCE:
+            /* Writing a bit clears it (the page interrupt 0x20 and 0x8 on a
+               real card), except the timer's, which only a read of the
+               timer word acknowledges (edgeprobe, 2026-12-21). */
             R(addr) = old;
-            c->irq_src &= ~val;
+            c->irq_src &= ~(val & ~IRQ_TIMER);
             update_irq(c);
             break;
         case IRQ_CTRL:
