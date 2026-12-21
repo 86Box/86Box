@@ -50,6 +50,7 @@ typedef struct ht216_t {
 
     uint32_t vram_mask, linear_base;
     uint8_t  adjust_cursor, monitor_type;
+    uint8_t  start_x2;
     uint8_t  clk_sel;
 
     int ext_reg_enable;
@@ -179,6 +180,21 @@ ht216_recalc_bank_regs(ht216_t *ht216, int mode)
             ht216->write_bank_reg[1] |= ((ht216->ht_regs[0xf9] & 1) << 4);
         }
     }
+}
+
+/* The display start: the CRTC's, doubled where the address counter counts
+   in units of 8 bytes (the VRAM II's 256-colour modes), with F6h bits 5-4,
+   the 256 KB bank the display is in, above it. (F6h bit 7 is the split
+   screen's wrap at the bank boundary, not a start address.) */
+static void
+ht216_set_start_address(ht216_t *ht216)
+{
+    svga_t *svga = &ht216->svga;
+
+    svga->memaddr_latch = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
+    if (ht216->start_x2)
+        svga->memaddr_latch <<= 1;
+    svga->memaddr_latch += ((ht216->ht_regs[0xf6] & 0x30) << 12);
 }
 
 void
@@ -520,7 +536,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                 if (svga->crtcreg < 0xe || svga->crtcreg > 0x10) {
                     if ((svga->crtcreg == 0xc) || (svga->crtcreg == 0xd)) {
                         svga->fullchange = 3;
-                        svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
+                        ht216_set_start_address(ht216);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -862,10 +878,7 @@ ht216_recalctimings(svga_t *svga)
         }
     }
 
-    svga->memaddr_latch |= ((ht216->ht_regs[0xf6] & 0x30) << 12);
-
-    if (ht216->ht_regs[0xf6] & 0x80)
-        svga->memaddr_latch = ((ht216->ht_regs[0xf6] & 0x30) << 12);
+    ht216->start_x2 = 0;
 
     svga->interlace = ht216->ht_regs[0xe0] & 0x01;
 
@@ -925,6 +938,7 @@ ht216_recalctimings(svga_t *svga)
                         svga->hdisp++;
                         svga->hdisp *= svga->dots_per_clock;
                         svga->rowoffset <<= 1;
+                        ht216->start_x2 = 1;
                         if ((svga->crtc[0x17] & 0x60) == 0x20) /*Would result in a garbled screen with trailing cursor glitches*/
                             svga->crtc[0x17] |= 0x40;
                     }
@@ -992,10 +1006,14 @@ ht216_recalctimings(svga_t *svga)
             svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
     }
 
+    ht216_set_start_address(ht216);
+
+    /* F6h bit 6 clear keeps the display address within 256 KB; that is the
+       bank of bits 5-4, which the mask cannot hold, so it stays unmasked then. */
     if (svga->crtc[0x17] == 0xeb) /*Looks like 1024x768 mono mode expects 512K of video memory*/
         svga->vram_display_mask = 0x7ffff;
     else
-        svga->vram_display_mask = (ht216->ht_regs[0xf6] & 0x40) ? ht216->vram_mask : 0x3ffff;
+        svga->vram_display_mask = (ht216->ht_regs[0xf6] & 0x70) ? ht216->vram_mask : 0x3ffff;
 }
 
 static void
