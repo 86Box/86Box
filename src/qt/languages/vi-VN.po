@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 11:34+0000\n"
+"PO-Revision-Date: 2026-12-21 12:44+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
 "vi/>\n"
@@ -243,28 +243,30 @@ msgid "TV Stations…"
 msgstr "Đài truyền hình…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Thẻ thử hình"
 
 msgid "Image"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Local video"
-msgstr ""
+msgstr "Video cục bộ"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Tập tin YUYV thô"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Nhật Bản (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 hình/giây)"
 
 msgid "Images"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Các đài truyền hình ảo được bộ dò truyền hình giả lập nhận,\n"
+"như các bộ dò của card 3dfx Voodoo3 3500 TV và Bt848."
 
 msgid "Raw YUYV video"
 msgstr "Video YUYV thô"
@@ -289,37 +291,40 @@ msgstr ""
 "không có đài nào, đầu vào hình ảnh được phát sóng trên kênh RF của nó."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (không có trong chuẩn này)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Image file"
-msgstr ""
+msgstr "Tập tin hình ảnh"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Nhiều thanh màu, hoặc #RRGGBB để có màu đơn thuần"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Select image"
-msgstr ""
+msgstr "Chọn hình ảnh"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Chọn tập tin video"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Đang có hai đài trên %1. Hãy cho mỗi đài một kênh riêng."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 và %2 đang bị trùng tần số. Hãy cho mỗi đài một tần số riêng."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Đài trên %1 không có gì để phát. Chọn một tập tin, luồng phát hoặc hình ảnh."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Thẻ thử màu trên %1 nhận màu dưới định dạng #RRGGBB, hoặc để không để sử "
+"dụng nhiều thanh màu."
 
 msgid "The station on %1: %2"
 msgstr ""
