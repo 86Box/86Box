@@ -44,10 +44,9 @@ extern extFloat80_t softfloat_addMagsExtF80(uint16_t, uint64_t, uint16_t, uint64
 extern extFloat80_t softfloat_subMagsExtF80(uint16_t, uint64_t, uint16_t, uint64_t, bool, struct softfloat_status_t *);
 
 /*----------------------------------------------------------------------------
-| The add and subtract of two normal operands (exponent 1 to 7FFEh, integer
-| bit set), which take nothing of softfloat_addMagsExtF80's and
-| softfloat_subMagsExtF80's handling of the other encodings: their own
-| steps for such operands, inline, with softfloat_normRoundPackToExtF80's.
+| Two normal operands (exponent 1 to 7FFEh, integer bit set), which take
+| nothing of softfloat_addMagsExtF80's and softfloat_subMagsExtF80's handling
+| of the other encodings.
 *----------------------------------------------------------------------------*/
 static inline bool extF80_isNormalPair(extFloat80_t a, extFloat80_t b)
 {
@@ -55,92 +54,64 @@ static inline bool extF80_isNormalPair(extFloat80_t a, extFloat80_t b)
            (a.signif & b.signif & UINT64_C(0x8000000000000000));
 }
 
+/*----------------------------------------------------------------------------
+| a + b, with b's sign flipped when negB, for two normal operands with
+| exponents less than 64 apart. Forms both the sum and the difference and
+| takes one, to avoid unpredictable branches.
+*----------------------------------------------------------------------------*/
 static inline extFloat80_t
- addMagsNormal(int32_t expA, uint64_t sigA, int32_t expB, uint64_t sigB, bool signZ, struct softfloat_status_t *status)
+ addSubNormal(extFloat80_t a, extFloat80_t b, bool negB, struct softfloat_status_t *status)
 {
-    int32_t expDiff = expA - expB;
-    int32_t expZ;
-    uint64_t sigZ, sigZExtra;
-    struct uint64_extra sig64Extra;
+    const bool     signA = signExtF80UI64(a.signExp);
+    const bool     signB = signExtF80UI64(b.signExp) ^ negB;
+    const int32_t  expA  = expExtF80UI64(a.signExp);
+    const int32_t  expB  = expExtF80UI64(b.signExp);
+    const uint64_t sigA  = a.signif;
+    const uint64_t sigB  = b.signif;
+    const bool     sub   = signA != signB;
+    const bool     bBig  = (expB > expA) | ((expB == expA) & (sigB > sigA));
+    const int32_t  expX  = bBig ? expB : expA;
+    const int32_t  expY  = bBig ? expA : expB;
+    const uint64_t sigX  = bBig ? sigB : sigA;
+    const uint64_t sigY  = bBig ? sigA : sigB;
+    const bool     signX = bBig ? signB : signA;
+    const uint32_t dist  = (uint32_t) (expX - expY);
+    uint64_t       yHi, yLo, sum, sumSig, sumExtra, dHi, dLo, dSig, dExtra, sig, extra;
+    int32_t        sumExp, dExp, exp;
+    bool           carry, hiZero;
+    uint8_t        shiftDist;
 
-    if (! expDiff) {
-        sigZ = sigA + sigB;
-        sigZExtra = 0;
-        expZ = expA;
-        goto shiftRight1;
-    }
-    if (expDiff < 0) {
-        expZ = expB;
-        sig64Extra = softfloat_shiftRightJam64Extra(sigA, 0, -expDiff);
-        sigA = sig64Extra.v;
-        sigZExtra = sig64Extra.extra;
-    } else {
-        expZ = expA;
-        sig64Extra = softfloat_shiftRightJam64Extra(sigB, 0, expDiff);
-        sigB = sig64Extra.v;
-        sigZExtra = sig64Extra.extra;
-    }
-    sigZ = sigA + sigB;
-    if (sigZ & UINT64_C(0x8000000000000000)) goto roundAndPack;
- shiftRight1:
-    sig64Extra = softfloat_shortShiftRightJam64Extra(sigZ, sigZExtra, 1);
-    sigZ = sig64Extra.v | UINT64_C(0x8000000000000000);
-    sigZExtra = sig64Extra.extra;
-    ++expZ;
- roundAndPack:
-    return softfloat_roundPackToExtF80_fast(signZ, expZ, sigZ, sigZExtra, softfloat_extF80_roundingPrecision(status), status);
-}
+    if (dist >= 64)
+        return sub ? softfloat_subMagsExtF80(a.signExp, a.signif, b.signExp ^ (negB << 15), b.signif, signA, status)
+                   : softfloat_addMagsExtF80(a.signExp, a.signif, b.signExp ^ (negB << 15), b.signif, signA, status);
+    if (sub & (sigX == sigY) & (expX == expY))
+        return packToExtF80((softfloat_getRoundingMode(status) == softfloat_round_min), 0, 0);
 
-static inline extFloat80_t
- subMagsNormal(int32_t expA, uint64_t sigA, int32_t expB, uint64_t sigB, bool signZ, struct softfloat_status_t *status)
-{
-    int32_t expDiff = expA - expB;
-    int32_t expZ;
-    uint64_t sigExtra;
-    struct uint128 sig128;
-    uint64_t sig;
-    int8_t shiftDist;
+    yHi = sigY >> dist;
+    yLo = (sigY << (63 - dist)) << 1;
 
-    if (0 < expDiff) goto expABigger;
-    if (expDiff < 0) goto expBBigger;
-    expZ = expA;
-    sigExtra = 0;
-    if (sigB < sigA) goto aBigger;
-    if (sigA < sigB) goto bBigger;
-    return packToExtF80((softfloat_getRoundingMode(status) == softfloat_round_min), 0, 0);
- expBBigger:
-    sig128 = softfloat_shiftRightJam128(sigA, 0, -expDiff);
-    sigA = sig128.v64;
-    sigExtra = sig128.v0;
-    expZ = expB;
- bBigger:
-    signZ = ! signZ;
-    sig128 = softfloat_sub128(sigB, 0, sigA, sigExtra);
-    goto normRoundPack;
- expABigger:
-    sig128 = softfloat_shiftRightJam128(sigB, 0, expDiff);
-    sigB = sig128.v64;
-    sigExtra = sig128.v0;
-    expZ = expA;
- aBigger:
-    sig128 = softfloat_sub128(sigA, 0, sigB, sigExtra);
- normRoundPack:
-    /* softfloat_normRoundPackToExtF80 */
-    sig = sig128.v64;
-    sigExtra = sig128.v0;
-    if (! sig) {
-        expZ -= 64;
-        sig = sigExtra;
-        sigExtra = 0;
-    }
-    shiftDist = softfloat_countLeadingZeros64(sig);
-    expZ -= shiftDist;
-    if (shiftDist) {
-        sig128 = softfloat_shortShiftLeft128(sig, sigExtra, shiftDist);
-        sig = sig128.v64;
-        sigExtra = sig128.v0;
-    }
-    return softfloat_roundPackToExtF80_fast(signZ, expZ, sig, sigExtra, softfloat_extF80_roundingPrecision(status), status);
+    /* The sum: shifted right once on a carry, the bit out sticky */
+    sum      = sigX + yHi;
+    carry    = sum < sigX;
+    sumSig   = carry ? ((sum >> 1) | UINT64_C(0x8000000000000000)) : sum;
+    sumExtra = carry ? ((sum << 63) | (yLo != 0)) : yLo;
+    sumExp   = expX + carry;
+
+    /* The difference, X - Y in 128 bits, normalized */
+    dLo       = 0 - yLo;
+    dHi       = sigX - yHi - (yLo != 0);
+    hiZero    = (dHi == 0);
+    dSig      = hiZero ? dLo : dHi;
+    dExtra    = hiZero ? 0 : dLo;
+    shiftDist = softfloat_countLeadingZeros64(dSig);
+    dExp      = expX - (hiZero ? 64 : 0) - shiftDist;
+    dSig      = (dSig << shiftDist) | ((dExtra >> (63 - shiftDist)) >> 1);
+    dExtra    = dExtra << shiftDist;
+
+    sig   = sub ? dSig : sumSig;
+    extra = sub ? dExtra : sumExtra;
+    exp   = sub ? dExp : sumExp;
+    return softfloat_roundPackToExtF80_fast(signX, exp, sig, extra, softfloat_extF80_roundingPrecision(status), status);
 }
 
 extFloat80_t extF80_add(extFloat80_t a, extFloat80_t b, struct softfloat_status_t *status)
@@ -152,12 +123,8 @@ extFloat80_t extF80_add(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     uint64_t uiB0;
     bool signB;
 
-    if (extF80_isNormalPair(a, b)) {
-        const bool signA = signExtF80UI64(a.signExp);
-        if (signA == signExtF80UI64(b.signExp))
-            return addMagsNormal(expExtF80UI64(a.signExp), a.signif, expExtF80UI64(b.signExp), b.signif, signA, status);
-        return subMagsNormal(expExtF80UI64(a.signExp), a.signif, expExtF80UI64(b.signExp), b.signif, signA, status);
-    }
+    if (extF80_isNormalPair(a, b))
+        return addSubNormal(a, b, false, status);
 
     // handle unsupported extended double-precision floating encodings
     if (extF80_isUnsupported(a) || extF80_isUnsupported(b)) {
@@ -191,12 +158,8 @@ extFloat80_t extF80_sub(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     uint64_t uiB0;
     bool signB;
 
-    if (extF80_isNormalPair(a, b)) {
-        const bool signA = signExtF80UI64(a.signExp);
-        if (signA == signExtF80UI64(b.signExp))
-            return subMagsNormal(expExtF80UI64(a.signExp), a.signif, expExtF80UI64(b.signExp), b.signif, signA, status);
-        return addMagsNormal(expExtF80UI64(a.signExp), a.signif, expExtF80UI64(b.signExp), b.signif, signA, status);
-    }
+    if (extF80_isNormalPair(a, b))
+        return addSubNormal(a, b, true, status);
 
     // handle unsupported extended double-precision floating encodings
     if (extF80_isUnsupported(a) || extF80_isUnsupported(b)) {
