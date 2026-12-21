@@ -281,6 +281,18 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
         { .old = "NEC PC-9861K", .new = "NEC PC-9861K RS-232C Expansion Board" },
         { .old = "NEC PC-9801-92 SCSI (WD33C93)", .new = "NEC PC-9801-92 SCSI (WD33C93B)" },
+        { .old = "Pro Audio Spectrum", .new = "Media Vision Pro Audio Spectrum" },
+        { .old = "Pro Audio Spectrum Plus", .new = "Media Vision Pro Audio Spectrum Plus" },
+        { .old = "Pro Audio Spectrum 16", .new = "Media Vision Pro Audio Spectrum 16" },
+        { .old = "Pro Audio Spectrum 16D", .new = "Media Vision Pro Audio Spectrum 16D" },
+        { .old = "MediaVision ThunderBoard", .new = "Media Vision Thunder Board" },
+        { .old = "PC/XT XTIDE", .new = "PC/XT XTIDE Rev 1" },
+        { .old = "ATI-18800", .new = "ATI VGA Wonder 16" },
+        { .old = "ATI-28800 (VGA Wonder XL24)", .new = "ATI 28800-6 (VGA Wonder XL24)" },
+        { .old = "ATI Mach8 (ATI Graphics Ultra) (ISA)", .new = "ATI Mach8 (ISA)" },
+        { .old = "Tseng Labs ET4000AX (ISA)", .new = "Tseng Labs ET4000AX" },
+        { .old = "Tseng Labs ET4000AX (MCA)", .new = "Tseng Labs ET4000AX" },
+        { .old = "Video 7 VGA 1024i (HT208)", .new = "Headland HT208 (Video 7 VGA 1024i)" },
         { 0 }
     };
 
