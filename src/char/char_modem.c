@@ -3044,18 +3044,23 @@ modem_cid_parse(modem_t *modem)
 static void
 modem_cid_report(modem_t *modem)
 {
-    char    line[80];
-    time_t  now;
-    struct tm *tm;
+    char      line[80];
+    time_t    now;
+    struct tm tm;
+    int       have_time;
 
     if (!modem->cid_mode || !modem->cid_have)
         return;
     now = time(NULL);
-    tm  = localtime(&now);
-    if (tm) {
-        snprintf(line, sizeof(line), "DATE = %02d%02d", tm->tm_mon + 1, tm->tm_mday);
+#ifdef _WIN32
+    have_time = (localtime_s(&tm, &now) == 0);
+#else
+    have_time = (localtime_r(&now, &tm) != NULL);
+#endif
+    if (have_time) {
+        snprintf(line, sizeof(line), "DATE = %02d%02d", tm.tm_mon + 1, tm.tm_mday);
         modem_send_line(modem, line);
-        snprintf(line, sizeof(line), "TIME = %02d%02d", tm->tm_hour, tm->tm_min);
+        snprintf(line, sizeof(line), "TIME = %02d%02d", tm.tm_hour, tm.tm_min);
         modem_send_line(modem, line);
     }
     snprintf(line, sizeof(line), "NMBR = %s", modem->rx_cid_number[0] ? modem->rx_cid_number : "P");
