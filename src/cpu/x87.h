@@ -238,7 +238,7 @@ is_IA_masked(void)
 }
 
 struct softfloat_status_t i387cw_to_softfloat_status_word(uint16_t control_word);
-uint16_t              FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store);
+uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);
 void                  FPU_stack_overflow(uint32_t fetchdat);
@@ -321,6 +321,28 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
     fpu_state.st_space[(stnr + fpu_state.tos) & 7] = reg;
     x87_sf_written |= 1 << ((stnr + fpu_state.tos) & 7);
     FPU_settagi(tag, stnr);
+}
+
+/* The exceptions a softfloat operation left. Nearly every instruction
+   raises nothing, or only exceptions the control word masks (an inexact
+   result, mostly): with neither IE nor ZE, FPU_exception_raise would only
+   set the flags, clear C1 for a precision loss rounded down, drop a held
+   store exception and return 0. That much is done here, in the handler. */
+void x87_ferr_store_hold(int was_es, uint16_t unmasked);
+
+static __inline uint16_t
+FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
+{
+    if (!(exceptions & (FPU_EX_Invalid | FPU_EX_Zero_Div)) &&
+        !(exceptions & ~fpu_state.cwd & FPU_CW_Exceptions_Mask)) {
+        exceptions &= FPU_SW_Exceptions_Mask;
+        fpu_state.swd |= exceptions;
+        if ((exceptions & (FPU_EX_Precision | FPU_SW_C1)) == FPU_EX_Precision)
+            fpu_state.swd &= ~FPU_SW_C1;
+        x87_ferr_store_hold(0, 0);
+        return 0;
+    }
+    return FPU_exception_raise(fetchdat, exceptions, store);
 }
 
 #ifdef FPU_8087

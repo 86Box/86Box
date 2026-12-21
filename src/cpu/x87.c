@@ -396,7 +396,7 @@ FPU_exception_record(uint16_t exceptions, int store)
    exceptions masked, or only precision unmasked) raises it once the write
    is done (FPU_store_done): a faulting write leaves the status as it was. */
 uint16_t
-FPU_exception(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
+FPU_exception_raise(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
 {
     const int was_es = fpu_state.swd & FPU_SW_Summary;
     uint16_t  raised = (exceptions & FPU_SW_Exceptions_Mask) & ~fpu_state.cwd & FPU_CW_Exceptions_Mask;
