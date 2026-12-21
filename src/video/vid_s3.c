@@ -8110,6 +8110,9 @@ s3_accel_read(uint32_t addr, void *priv)
                 return s3->subsys_stat;
             case 0x8505:
                 return s3->subsys_cntl;
+            case 0x18080 ... 0x1809f:
+                /* Video Engine registers: ELSA's NT 4.0 driver polls the busy bit with a byte read of 1809Fh. */
+                return s3_accel_read_l(addr & ~3, priv) >> ((addr & 3) * 8);
             default:
                 return s3_accel_in(addr & 0xffff, priv);
         }
