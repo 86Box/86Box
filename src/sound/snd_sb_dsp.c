@@ -120,6 +120,13 @@ lle_timer(void *priv)
 }
 
 void
+sb_dsp_lle_sync(sb_dsp_t *dsp)
+{
+    if (dsp->lle)
+        lle_sync(dsp->lle);
+}
+
+void
 sb_dsp_lle_irq_refresh(sb_dsp_t *dsp)
 {
     dsp->irq_update(dsp->irq_priv, (dsp->sb_irq8 && !dsp->sb_irqm8) || (dsp->sb_irq16 && !dsp->sb_irqm16) || (dsp->sb_irq401 && !dsp->sb_irqm401));
@@ -152,9 +159,9 @@ lle_drq(void *priv, int drq8, int drq16)
         return;
     const int hi       = lle_dma16_channel(dsp);
     uint8_t   channels = 0;
-    if (drq8 && dsp->sb_8_dmanum >= 0 && dsp->sb_8_dmanum < 8)
+    if (drq8 && dsp->sb_8_dmanum >= 0 && dsp->sb_8_dmanum < 8 && dsp->sb_8_dmanum != ISAPNP_DMA_DISABLED)
         channels |= 1 << dsp->sb_8_dmanum;
-    if (drq16 && hi >= 0 && hi < 8)
+    if (drq16 && hi >= 0 && hi < 8 && hi != ISAPNP_DMA_DISABLED)
         channels |= 1 << hi;
     const uint8_t changed = channels ^ dsp->lle->drq_channels;
     for (int i = 0; i < 8; i++) {
@@ -164,10 +171,22 @@ lle_drq(void *priv, int drq8, int drq16)
     dsp->lle->drq_channels = channels;
 }
 
+void
+sb_dsp_lle_dma_refresh(sb_dsp_t *dsp)
+{
+    if (dsp->lle) {
+        const int drq = dsp->lle->classic ? ct1351_drq_state(dsp->lle->classic) : ct1741_drq_state(dsp->lle->chip);
+        lle_drq(dsp, drq & 1, (drq >> 1) & 1);
+    }
+}
+
 static int
 lle_dma_read(void *priv, int word)
 {
     sb_dsp_t *dsp = priv;
+    const int channel = word ? lle_dma16_channel(dsp) : dsp->sb_8_dmanum;
+    if (channel < 0 || channel >= 8 || channel == ISAPNP_DMA_DISABLED)
+        return DMA_NODATA;
     return word ? dsp->dma_readw(dsp->dma_priv) : dsp->dma_readb(dsp->dma_priv);
 }
 
@@ -175,6 +194,9 @@ static int
 lle_dma_write(void *priv, int word, uint16_t data)
 {
     sb_dsp_t *dsp    = priv;
+    const int channel = word ? lle_dma16_channel(dsp) : dsp->sb_8_dmanum;
+    if (channel < 0 || channel >= 8 || channel == ISAPNP_DMA_DISABLED)
+        return 0;
     const int result = word ? dsp->dma_writew(dsp->dma_priv, data) : dsp->dma_writeb(dsp->dma_priv, data);
     return result != DMA_NODATA && result != 1;
 }
@@ -416,6 +438,7 @@ void
 sb_dsp_close(sb_dsp_t *dsp)
 {
     if (dsp->lle) {
+        dsp->irq_update(dsp->irq_priv, 0);
         lle_drq(dsp, 0, 0);
         timer_stop(&dsp->lle->timer);
         ct1741_destroy(dsp->lle->chip);

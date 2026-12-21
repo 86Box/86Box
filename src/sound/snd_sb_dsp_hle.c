@@ -27,6 +27,7 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/snd_sb.h>
+#include <86box/snd_sb_dsp_lle.h>
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 #include "cpu.h"
@@ -305,12 +306,12 @@ sb_dsp_log(const char *fmt, ...)
 
 #define ESSreg(reg) (dsp)->ess_regs[reg - 0xA0]
 
-extern void sb_dsp_lle_irq_refresh(sb_dsp_t *dsp);
-
 static void
 sb_irq_update_pic(void *priv, const int set)
 {
     const sb_dsp_t *dsp = (sb_dsp_t *) priv;
+    if (dsp->lle && (dsp->sb_irqnum <= 0 || dsp->sb_irqnum > 15))
+        return;
     if (set)
         picint(1 << dsp->sb_irqnum);
     else
@@ -1158,8 +1159,16 @@ sb_ess_update_irq_drq_readback_regs(sb_dsp_t *dsp, bool legacy)
 void
 sb_dsp_setirq(sb_dsp_t *dsp, int irq)
 {
+    const int changed = dsp->sb_irqnum != irq;
+    if (dsp->lle) {
+        sb_dsp_lle_sync(dsp);
+        if (changed)
+            dsp->irq_update(dsp->irq_priv, 0);
+    }
     sb_dsp_log("IRQ now: %i\n", irq);
     dsp->sb_irqnum = irq;
+    if (dsp->lle && changed)
+        sb_dsp_lle_irq_refresh(dsp);
 
     if (IS_ESS(dsp)) {
         sb_ess_update_irq_drq_readback_regs(dsp, true);
@@ -1173,8 +1182,12 @@ sb_dsp_setirq(sb_dsp_t *dsp, int irq)
 void
 sb_dsp_setdma8(sb_dsp_t *dsp, int dma)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("8-bit DMA now: %i\n", dma);
     dsp->sb_8_dmanum = dma;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 
     if (IS_ESS(dsp))
         sb_ess_update_irq_drq_readback_regs(dsp, true);
@@ -1183,36 +1196,56 @@ sb_dsp_setdma8(sb_dsp_t *dsp, int dma)
 void
 sb_dsp_setdma16(sb_dsp_t *dsp, int dma)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("16-bit DMA now: %i\n", dma);
     dsp->sb_16_dmanum = dma;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 }
 
 void
 sb_dsp_setdma16_8(sb_dsp_t *dsp, int dma)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("16-bit to 8-bit translation DMA now: %i\n", dma);
     dsp->sb_16_8_dmanum = dma;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 }
 
 void
 sb_dsp_setdma16_enabled(sb_dsp_t *dsp, int enabled)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("16-bit DMA now: %sabled\n", enabled ? "en" : "dis");
     dsp->sb_16_dma_enabled = enabled;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 }
 
 void
 sb_dsp_setdma16_supported(sb_dsp_t *dsp, int supported)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("16-bit DMA now: %ssupported\n", supported ? "" : "not ");
     dsp->sb_16_dma_supported = supported;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 }
 
 void
 sb_dsp_setdma16_translate(sb_dsp_t *dsp, const int translate)
 {
+    if (dsp->lle)
+        sb_dsp_lle_sync(dsp);
     sb_dsp_log("16-bit to 8-bit translation now: %sabled\n", translate ? "en" : "dis");
     dsp->sb_16_dma_translate = translate;
+    if (dsp->lle)
+        sb_dsp_lle_dma_refresh(dsp);
 }
 
 static void

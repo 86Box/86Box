@@ -79,6 +79,14 @@ Each DMA terminal count generates an INT1 edge, including when the other
 DMA engine completes during an interrupt handler. Host acknowledgement of
 IRQ8 preserves pending IRQ16, and vice versa.
 
+IRQ and DMA resource changes synchronize elapsed MCU time before changing
+the route. Pending requests move to the new channel immediately, releasing
+the old channel without resetting firmware, FIFO contents or transfer counts.
+Disabled IRQ 0 does not drive the PIC, and disabled DMA 4 (the cascade channel)
+and FFh do not reach the DMA controller. Re-enabling a valid resource restores
+the pending signal. The existing 16-bit shared-low-channel and translated DMA
+selections remain available. Closing the firmware backend releases IRQ and DRQ.
+
 The settings dialog disables and unchecks firmware execution when the selected
 version has no mapped, readable ROM of the required size. Switching back to
 an available version within the dialog restores the previous preference,
@@ -105,6 +113,14 @@ SB16 checks signed stereo/FIFO playback and capture, auto-init capture with
 pause/resume, independent IRQ8/IRQ16 acknowledgement, simultaneous 8/16-bit
 playback/capture in both directions, and the firmware MPU UART connection.
 Assertions remain active in Release builds. No ROM is embedded in a test.
+
+Each supplied ROM also enables a resource-routing test using the original MCU
+firmware and production DSP/DMA adapters with passive PIC and DMA endpoints.
+It covers pending IRQ migration, disable/re-enable, DMA remapping while
+transferring, and synchronization against the previous route. SB16 also checks
+16-bit/translated/shared-low DMA and simultaneous playback/capture in both
+directions while two request sources share a channel. These are adapter tests;
+they do not replace a complete PnP OS/driver compatibility test.
 
 For DSP 4.04 through 4.13, a second test replays CT3990 CSP memory traces
 through the original MCU firmware. It checks the 2048-byte window, 32-bit
@@ -144,12 +160,21 @@ absence. ISA and C-Bus integration covered 8/16-bit DMA playback, firmware
 MPU TX, and left/right FM capture selection. ESS/Aztech HLE playback was
 checked separately. These private VM scripts and ROMs are not in the PR.
 
+The 2026-12-21 resource change also passed 480 adapter checks across all eight
+ROMs and reran the VM12 boot diagnostic with DSP 4.13: 23 checks passed and
+the inapplicable legacy high-speed DMA check was skipped. A separate
+isolated SB16 PnP VM exercised the real ISA PnP configuration ports: active
+8-bit DMA moved from channel 1 to 3, 16-bit DMA from 5 to 6, both paused during
+device deactivation and resumed without losing their 4096-byte/2048-word
+transfer counts. The DSP I/O base also moved between 220h and 240h while a
+transfer was pending. No guest operating-system PnP driver was involved.
+
 ## Remaining scope
 
 This remains experimental. The ASP/CSP host memory window and version
 register are connected; the separate signal processor, mailbox protocol
-and audio algorithms remain unimplemented. PnP resource changes during an active
-transfer and long-running DOS/Windows driver compatibility still need
-validation. Passing these tests does not establish compatibility with every
+and audio algorithms remain unimplemented. Full PnP activation and resource
+assignment by guest operating systems, and long-running DOS/Windows driver
+compatibility, still need validation. Passing these tests does not establish compatibility with every
 game, driver or analog mixer configuration. Original ROM bugs are retained;
 the emulator does not patch their code.
