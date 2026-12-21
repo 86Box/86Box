@@ -61,6 +61,11 @@ typedef struct ad1848_t {
     uint8_t mce;
     uint8_t wten : 1;
 
+    /* The ThinkPad 380D's codec reads I18/I19 back as they stand, rather than
+       as the FM or wavetable volume those writes are remapped to. */
+    uint8_t line_reads_own : 1;
+    uint8_t line_readback[2];
+
     int16_t out_l;
     int16_t out_r;
     int8_t  cd_vol_reg;

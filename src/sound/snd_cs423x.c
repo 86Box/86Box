@@ -1137,6 +1137,8 @@ cs423x_reset(void *priv)
            I18/I19 = 07h, I23 = F0h, I26 = 63h, control +1 = 84h (bit 2 follows the EEPROM
            data line, high when idle), control +3 = 00h. */
         dev->ad1848.regs[18] = dev->ad1848.regs[19] = 0x07;
+        dev->ad1848.line_reads_own                        = 1;
+        dev->ad1848.line_readback[0] = dev->ad1848.line_readback[1] = 0x07;
         dev->ad1848.regs[23] = 0xf0;
         dev->ad1848.regs[26] = 0x63;
         dev->regs[1]         = 0x84;
