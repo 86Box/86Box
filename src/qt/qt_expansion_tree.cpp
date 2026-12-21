@@ -221,6 +221,17 @@ DeviceTree::location(const TreeEntry &entry) const
     return where;
 }
 
+bool
+DeviceTree::current(int &board, int &row) const
+{
+    const auto *item = tree->currentItem();
+    if (!item)
+        return false;
+    board = item->data(0, BoardRole).toInt();
+    row   = item->data(0, RowRole).toInt();
+    return true;
+}
+
 /* A device by its name, or by its role if it has none, e.g. a bridge. */
 QString
 DeviceTree::displayName(const TreeEntry &entry)

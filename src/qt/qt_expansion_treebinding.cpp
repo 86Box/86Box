@@ -16,6 +16,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QMenu>
 #include <QPushButton>
 #include <QTimer>
 #include <QGroupBox>
@@ -151,13 +152,21 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
     group        = canvas ? qobject_cast<QGroupBox *>(canvas->parentWidget()) : nullptr;
     tree         = new Expansion::DeviceTree(group);
     if (group) {
-        if (auto *layout = qobject_cast<QVBoxLayout *>(group->layout()))
+        if (auto *layout = qobject_cast<QVBoxLayout *>(group->layout())) {
             layout->addWidget(tree, 1);
+            add = new QPushButton(tr("&Add…"), group);
+            add->setObjectName("expansionTreeAdd");
+            layout->addWidget(add, 0, Qt::AlignLeft);
+            connect(add, &QPushButton::clicked, this, &ExpansionTreeBinding::addDevice);
+        }
     }
     if (canvas)
         canvas->hide();
 
-    tree->navigate = [this](int board, int row) { show(board, row); };
+    tree->navigate = [this](int board, int row) {
+        show(board, row);
+        updateAdd();
+    };
     tree->activate = [this](int board, int row) {
         const bool machine = board == 0 && row == -1;
         const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other { };
@@ -187,6 +196,40 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
     };
 }
 
+/* Add works on a bus with a free slot, an empty slot, and, later, a
+   storage controller; on anything else it is greyed out. */
+void
+ExpansionTreeBinding::updateAdd()
+{
+    if (!add)
+        return;
+    int        board = 0, row = -1;
+    const bool any  = tree->current(board, row);
+    const auto node = qMakePair(board, row);
+    add->setEnabled(any && (!freeSlots.value(node).isEmpty() || storage.contains(node)));
+}
+
+void
+ExpansionTreeBinding::addDevice()
+{
+    int board = 0, row = -1;
+    if (!tree->current(board, row))
+        return;
+    const auto node = qMakePair(board, row);
+    if (const auto free = freeSlots.value(node); !free.isEmpty()) {
+        /* The card picker of the first free slot. */
+        const int slot = free.first();
+        show(board, slot);
+        page->editRow(slot);
+        return;
+    }
+    if (storage.contains(node)) {
+        QMenu menu;
+        menu.addAction(tr("Adding drives here: to do"))->setEnabled(false);
+        menu.exec(add->mapToGlobal(QPoint(0, add->height())));
+    }
+}
+
 void
 ExpansionTreeBinding::show(int board, int row)
 {
@@ -210,11 +253,13 @@ ExpansionTreeBinding::selected(int row)
         for (int i = 0; !host.isEmpty() && i < connectors.size(); i++) {
             if (connectors[i].id == host) {
                 tree->select(0, FirstSlot + i);
+                updateAdd();
                 return;
             }
         }
     }
     tree->select(page->active, row);
+    updateAdd();
 }
 
 /* The slots of a board under the buses they are on, with any secondary
@@ -320,6 +365,12 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             entries.append(entry);
             if (device && !cardNodes.contains(device))
                 cardNodes.insert(device, index);
+            if (entry.empty && slot.fixedCard.isEmpty()) {
+                freeSlots[{ board, entries[node[group]].row }].append(entry.row);
+                freeSlots[{ board, entry.row }].append(entry.row);
+            }
+            if (entry.category == tr("Storage controllers"))
+                storage.insert({ board, entry.row });
 
             /* Only the motherboard has cards that carry another board. */
             if (board == 0) {
@@ -605,6 +656,7 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
                         controller.categoryIcon = controller.icon;
                     }
                     parent = addOther(entries, controller, target, index);
+                    storage.insert({ 0, entries[parent].row });
                 }
                 controllers.insert(group, parent);
             }
@@ -667,6 +719,8 @@ ExpansionTreeBinding::refresh()
     addMemory(entries, machine, int(entries.size() - 1));
 
     others.clear();
+    freeSlots.clear();
+    storage.clear();
     cardNodes.clear();
     lptNodes.clear();
     systemNode = isaNode = 0;
@@ -691,4 +745,5 @@ ExpansionTreeBinding::refresh()
 
     tree->setEntries(entries);
     tree->select(page->active, page->currentRow());
+    updateAdd();
 }

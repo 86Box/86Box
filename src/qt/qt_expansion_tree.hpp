@@ -59,6 +59,8 @@ public:
     void setEntries(const QVector<TreeEntry> &entries);
     /* Select the node for this board and row without calling navigate. */
     void select(int board, int row);
+    /* The board and row of the selected node, if any. */
+    bool current(int &board, int &row) const;
 
     /* A node was selected, or double-clicked: called for every node.
        activate returns whether it opens something for the node, and does

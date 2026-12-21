@@ -52,6 +52,8 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPair>
+#include <QSet>
 #include <QVector>
 
 #include "qt_expansion_tree.hpp"
@@ -60,6 +62,7 @@ class SettingsExpansion;
 class SettingsMachine;
 struct _device_;
 class QGroupBox;
+class QPushButton;
 class QTabBar;
 
 class ExpansionTreeBinding : public QObject {
@@ -75,6 +78,8 @@ public:
 
 private:
     void show(int board, int row);
+    void updateAdd();
+    void addDevice();
     void addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
     void addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
     void addPorts(QVector<Expansion::TreeEntry> &entries);
@@ -99,6 +104,12 @@ private:
     QHash<const _device_ *, int> cardNodes;
     QHash<int, int>              lptNodes; // LPT port index -> entry index.
     bool                         echo = true;
+    /* What Add does on a node, by its board and row: the free slots of a
+       bus or the empty slot itself, or nothing yet on a storage
+       controller. */
+    QHash<QPair<int, int>, QVector<int>> freeSlots;
+    QSet<QPair<int, int>>                storage;
+    QPushButton                         *add = nullptr;
 
     SettingsExpansion     *page;
     Expansion::DeviceTree *tree;
