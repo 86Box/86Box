@@ -301,13 +301,24 @@ joystick_get_axis_rest(int js, int axis)
     return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
 }
 
+/* How far past its center a host axis presses a button mapped to it, the same
+   distance the backends ask of an axis mapped to a hat direction. A trigger
+   rests at -32768, so this is three quarters of its pull. It has to be past
+   the center: with SDL and Raw Input a trigger can read 0 until its first
+   input, and a stick, offered too on a pad whose backend cannot tell the
+   triggers apart, rests near 0. */
+#define JOY_AXIS_PRESSED 16384
+
 /* Whether button mapping `mapping` is pressed on host pad `host`: nonzero when
-   it is. A mapping can be JOY_MAP_NONE, or name a button the pad does not have
-   (a joystick type with more buttons than the pad, or a configuration made with
-   another pad); both read released. */
+   it is. A mapping can be JOY_MAP_NONE, or name a button or axis the pad does
+   not have (a joystick type with more buttons than the pad, or a configuration
+   made with another pad); both read released. */
 int
 joystick_get_host_button(const plat_joystick_state_t *host, int mapping)
 {
+    if ((mapping >= JOY_MAP_BUTTON_AXIS) && (mapping < (JOY_MAP_BUTTON_AXIS + host->nr_axes)))
+        return host->a[host->axis[mapping - JOY_MAP_BUTTON_AXIS].id] > JOY_AXIS_PRESSED;
+
     if ((mapping < 0) || (mapping >= host->nr_buttons))
         return 0;
 

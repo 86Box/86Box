@@ -47,6 +47,10 @@
    the POV bits set, so it is compared for before those are tested. */
 #define JOY_MAP_NONE        (-1)
 
+/* A guest button mapped to host axis n, for a trigger, holds this plus n; a
+   value from 0 up to it is a host button. */
+#define JOY_MAP_BUTTON_AXIS 0x100
+
 #define AXIS_NOT_PRESENT    -99999
 
 /* What a pad axis is for, where a joystick type or a host backend knows it.

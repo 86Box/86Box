@@ -169,6 +169,10 @@ static const char *xinput_button_names[JOYSTICK_XINPUT_BUTTONS] = {
 static const char *xinput_axis_names[JOYSTICK_XINPUT_AXES] = {
     "X", "Y", "RX", "RY", "Left trigger", "Right trigger"
 };
+static const int xinput_axis_roles[JOYSTICK_XINPUT_AXES] = {
+    JOY_AXIS_ROLE_LEFT_X, JOY_AXIS_ROLE_LEFT_Y, JOY_AXIS_ROLE_RIGHT_X, JOY_AXIS_ROLE_RIGHT_Y,
+    JOY_AXIS_ROLE_LEFT_TRIGGER, JOY_AXIS_ROLE_RIGHT_TRIGGER
+};
 
 /* We only use the first 32 buttons reported, from Usage ID 1-128 */
 void
@@ -552,7 +556,8 @@ joystick_xinput_scan(void)
             joy->nr_axes = JOYSTICK_XINPUT_AXES;
             for (int axis_nr = 0; axis_nr < JOYSTICK_XINPUT_AXES; axis_nr++) {
                 snprintf(joy->axis[axis_nr].name, sizeof(joy->axis[axis_nr].name), "%s", xinput_axis_names[axis_nr]);
-                joy->axis[axis_nr].id = axis_nr;
+                joy->axis[axis_nr].id   = axis_nr;
+                joy->axis[axis_nr].role = xinput_axis_roles[axis_nr];
             }
             joy->nr_buttons = JOYSTICK_XINPUT_BUTTONS;
             for (int button_nr = 0; button_nr < JOYSTICK_XINPUT_BUTTONS; button_nr++)

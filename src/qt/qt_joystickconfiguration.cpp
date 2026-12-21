@@ -194,6 +194,16 @@ JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
             Models::AddEntry(model, plat_joystick_state[joystick].button[d].name, d);
         }
 
+        /* The triggers, which are axes on the host pad. An axis with no role
+           may be one (Raw Input gives no axis a role), so only the sticks are
+           left out. */
+        for (int d = 0; d < plat_joystick_state[joystick].nr_axes; d++) {
+            const int role = plat_joystick_state[joystick].axis[d].role;
+
+            if ((role < JOY_AXIS_ROLE_LEFT_X) || (role > JOY_AXIS_ROLE_RIGHT_Y))
+                Models::AddEntry(model, plat_joystick_state[joystick].axis[d].name, JOY_MAP_BUTTON_AXIS + d);
+        }
+
         selectMapping(cbox, joystick_state[gameport_nr][joystick_nr].button_mapping[c]);
 
         ui->ct->addWidget(label, row, 0);
