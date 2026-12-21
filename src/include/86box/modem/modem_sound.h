@@ -142,11 +142,16 @@ uint32_t modem_sound_ring_ms(modem_sound_t *sound);
 uint32_t modem_sound_busy_ms(modem_sound_t *sound);
 /* Speed at which the modulation standard in use connects. */
 uint32_t modem_sound_line_rate(modem_sound_t *sound, uint32_t baud);
+/* The same for the data sent by the guest. */
+uint32_t modem_sound_line_tx_rate(modem_sound_t *sound, uint32_t baud);
 /* The handshake of the call last answered has reached its data phase: time for CONNECT. */
 int modem_sound_carrier(modem_sound_t *sound);
 /* How long after the answer to connect without modem_sound_carrier(), should the audio have
    stalled. 0 when the handshake is off. */
 uint32_t modem_sound_handshake_for(modem_sound_t *sound, uint32_t baud, int quick);
+/* A softmodem starts (1) or is done (0) making noise. Its audio comes from the guest, so it
+   takes the speaker and the DSP time from any other modem, which goes on in silence. */
+void modem_sound_softmodem(int active);
 
 /* Reusable regional PSTN line tone generator (shared with AC'97 softmodem). */
 enum {

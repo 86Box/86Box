@@ -267,21 +267,30 @@ TEST(ModemPpp, EnforcesNegotiatedMruInBothDirections)
     tx.state = PPP_STATE_NETWORK;
     tx.modem = &wire;
     tx.serial_push = capture_serial;
-    tx.peer_mru = 6;
+    tx.peer_mru = 4;
     const std::vector<uint8_t> oversized = { 1, 2, 3, 4, 5 };
 
     ppp_send_frame(&tx, PPP_PROTO_IP, oversized.data(), static_cast<int>(oversized.size()));
 
     EXPECT_TRUE(wire.empty());
 
+    /* The protocol field does not count. */
+    tx.peer_mru = 5;
+    ppp_send_frame(&tx, PPP_PROTO_IP, oversized.data(), static_cast<int>(oversized.size()));
+    EXPECT_FALSE(wire.empty());
+
     ppp_ctx_t rx = make_context();
     std::vector<uint8_t> received;
     rx.state = PPP_STATE_NETWORK;
     rx.modem = &received;
     rx.network_send_ip = capture_network;
-    rx.our_mru = 6;
+    rx.our_mru = 4;
     send_frame(&rx, oversized, false, PPP_PROTO_IP);
     EXPECT_TRUE(received.empty());
+
+    rx.our_mru = 5;
+    send_frame(&rx, oversized, false, PPP_PROTO_IP);
+    EXPECT_FALSE(received.empty());
 }
 
 TEST(ModemPpp, NaksMruBelowRfcMinimum)

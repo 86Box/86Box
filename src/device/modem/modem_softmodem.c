@@ -213,6 +213,7 @@ struct modem_softmodem_t {
     /* Call state & telephony DSP */
     int               state;
     bool              off_hook;
+    bool              speaker; /* keeping the other modems silent */
     uint32_t          codec_rate;
     modem_line_tone_t line_tone;
     v90m_dtmf_t      *dtmf;
@@ -1342,6 +1343,19 @@ sm_resolve_and_dial(modem_softmodem_t *sm)
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_RINGBACK);
 }
 
+/* Keep the other modems silent from going off-hook until the call goes through or fails. */
+static void
+sm_update_speaker(modem_softmodem_t *sm)
+{
+    bool speaker = sm->off_hook && sm->state != SM_STATE_ON_HOOK && sm->state != SM_STATE_V90_DATA
+        && sm->state != SM_STATE_HUNGUP;
+
+    if (speaker != sm->speaker) {
+        sm->speaker = speaker;
+        modem_sound_softmodem(speaker);
+    }
+}
+
 static void
 sm_hangup(modem_softmodem_t *sm)
 {
@@ -1355,6 +1369,7 @@ sm_hangup(modem_softmodem_t *sm)
     sm->inter_digit_ms  = 0;
     sm->ring_elapsed_ms = 0;
     sm->is_local_ip     = false;
+    sm_update_speaker(sm);
     sm_update_gpi(sm, sm->gpi_state & ~(SM_GPIO_LINE1_LCS | SM_GPIO_LINE1_RI));
 }
 
@@ -1620,6 +1635,7 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
             sm->state = SM_STATE_DIAL_TONE;
             modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_DIAL);
         }
+        sm_update_speaker(sm);
     } else {
         sm_log(sm->log, "Softmodem: ON-HOOK\n");
         sm_hangup(sm);
@@ -1651,6 +1667,7 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
         int16_t rx_8k[SM_BLOCK_8K];
 
         sm_process_block_8k(sm, sm->tx_8k_buf, rx_8k);
+        sm_update_speaker(sm);
         sm->tx_8k_count -= SM_BLOCK_8K;
         if (sm->tx_8k_count > 0)
             memmove(sm->tx_8k_buf, &sm->tx_8k_buf[SM_BLOCK_8K],

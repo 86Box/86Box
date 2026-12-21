@@ -244,6 +244,44 @@ struct modem_sound_t {
 
 static modem_sound_t *modem_speakers[MODEM_SOUND_SLOTS];
 
+/* Only one modem is heard at a time: several of them dialing at once (Multilink PPP) would be
+   a mess, and there is only one pair for the handshake. */
+static _Atomic(modem_sound_t *) modem_speaker_owner;
+static modem_sound_t            modem_speaker_softmodem; /* stands for the softmodems as the owner */
+static int                      modem_speaker_softmodems;
+
+static void
+modem_speaker_release(modem_sound_t *sound)
+{
+    modem_sound_t *owner = sound;
+
+    atomic_compare_exchange_strong(&modem_speaker_owner, &owner, NULL);
+}
+
+/* First come, first served. A modem that is kept silent goes through its calls all the same. */
+static int
+modem_speaker_claim(modem_sound_t *sound)
+{
+    modem_sound_t *owner = NULL;
+
+    /* Leave it to the others when the speaker is off (ATM0). */
+    if (!atomic_load(&sound->mode)) {
+        modem_speaker_release(sound);
+        return 0;
+    }
+    return atomic_compare_exchange_strong(&modem_speaker_owner, &owner, sound) || owner == sound;
+}
+
+void
+modem_sound_softmodem(int active)
+{
+    if (active) {
+        modem_speaker_softmodems++;
+        atomic_store(&modem_speaker_owner, &modem_speaker_softmodem);
+    } else if (--modem_speaker_softmodems == 0)
+        modem_speaker_release(&modem_speaker_softmodem);
+}
+
 static double
 modem_oscillator(double *phase, double frequency, int rate)
 {
@@ -566,6 +604,16 @@ modem_sound_line_rate(modem_sound_t *sound, uint32_t baud)
     return hs_pair_rates[modem_sound_standard(sound, baud)];
 }
 
+uint32_t
+modem_sound_line_tx_rate(modem_sound_t *sound, uint32_t baud)
+{
+    const int std = modem_sound_standard(sound, baud);
+
+    if (sound && atomic_load(&sound->ms_standard) != MODEM_SOUND_STD_AUTO && atomic_load(&sound->ms_up))
+        return (uint32_t) atomic_load(&sound->ms_up);
+    return (std <= MODEM_SOUND_STD_V32BIS) ? hs_pair_rates[std] : hs_up_rate(std, 0);
+}
+
 int
 modem_sound_set_modulation(modem_sound_t *sound, const modem_sound_modulation_t *modulation)
 {
@@ -717,7 +765,6 @@ modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
         sound->pair_bq[1] = sound->pair_bq[2] = sound->pair_bq[3] = sound->pair_bq[4] = 0.0;
     }
 
-    sound->hs_cd    = (int) hs_carrier_ms(std, quick);
     sound->pair_gen = v90m_pair_start(hs_pair_modes[std], modem_sound_profile(sound)->law, hs_pair_v8bis(std), quick,
                                       max_down, max_up);
     if (sound->pair_gen)
@@ -731,17 +778,23 @@ modem_sound_pair_begin(modem_sound_t *sound, int std, int quick)
 static void
 modem_sound_start_handshake(modem_sound_t *sound, int arg, int seq)
 {
-    const uint32_t baud = (uint32_t) (arg >> 8) * 100u;
+    const uint32_t baud  = (uint32_t) (arg >> 8) * 100u;
+    const int      std   = modem_sound_standard(sound, baud);
+    const int      quick = !!(arg & MODEM_SOUND_ANSWER_QUICK);
 
-    modem_sound_pair_end(sound);
     sound->phase       = PH_HANDSHAKE;
     sound->sample      = 0;
     sound->hs_off      = atomic_load(&sound->off);
     sound->hs_seq      = seq;
     sound->hs_answerer = !!(arg & MODEM_SOUND_ANSWER_ANSWERER);
-    if (!sound->hs_off)
-        modem_sound_pair_begin(sound, modem_sound_standard(sound, baud),
-                               !!(arg & MODEM_SOUND_ANSWER_QUICK));
+    sound->hs_cd       = (int) hs_carrier_ms(std, quick);
+    if (sound->hs_off)
+        modem_speaker_release(sound);
+    else if (modem_speaker_claim(sound))
+        modem_sound_pair_begin(sound, std, quick);
+    else
+        pclog("Modem sound: %s handshake is silent, %s\n", hs_pair_modes[std],
+              atomic_load(&sound->mode) ? "another modem is using the speaker" : "the speaker is off");
 }
 
 static void
@@ -753,20 +806,24 @@ modem_sound_apply_event(modem_sound_t *sound, int type, int arg, int seq)
             modem_sound_start_handshake(sound, arg, seq);
             break;
         case MODEM_SOUND_CONNECT:
+            modem_speaker_release(sound);
             sound->phase = PH_ONLINE;
             sound->sample = 0;
             break;
         case MODEM_SOUND_BUSY:
+            modem_speaker_claim(sound);
             sound->phase = PH_BUSY;
             sound->sample = 0;
             break;
         case MODEM_SOUND_RINGING:
+            modem_speaker_claim(sound);
             sound->phase = PH_RINGING;
             sound->sample = 0;
             sound->phase1 = sound->phase2 = sound->phase3 = 0.0;
             break;
         case MODEM_SOUND_HANGUP:
         default:
+            modem_speaker_release(sound);
             sound->phase = PH_IDLE;
             sound->sample = 0;
             break;
@@ -792,6 +849,7 @@ modem_sound_take_events(modem_sound_t *sound)
         switch (event->type) {
             case MODEM_SOUND_DIAL:
                 modem_sound_pair_end(sound);
+                modem_speaker_claim(sound);
                 modem_build_dial(sound, event->number, (event->arg >> 10) & 0xff,
                                  event->arg & 0xff, (event->arg >> 18) & 0xff,
                                  (event->arg >> 8) & 1, (event->arg >> 26) & 1);
@@ -937,10 +995,8 @@ modem_sound_handshake_sample(modem_sound_t *sound, int mode, uint32_t ms)
     bool   cd  = false;
     bool   fin = false;
 
-    if (sound->pair_gen && !v90m_pair_status(sound->pair_gen, &cd, &fin, NULL)) {
-        pclog("Modem sound: silent from %u ms, another modem's handshake took over\n", ms);
+    if (sound->pair_gen && !v90m_pair_status(sound->pair_gen, &cd, &fin, NULL))
         sound->pair_gen = 0;
-    }
     if (!sound->pair_gen)
         cd = ms >= (uint32_t) sound->hs_cd;
     if (cd)
@@ -989,6 +1045,7 @@ modem_sound_sample(modem_sound_t *sound, int mode)
         } else {
             if (sound->dial_connect_after) {
                 sound->dial_connect_after = 0;
+                modem_speaker_release(sound);
                 sound->phase = PH_ONLINE;
                 sound->sample = 0;
             } else if (sound->pending_event >= 0) {
@@ -1004,9 +1061,10 @@ modem_sound_sample(modem_sound_t *sound, int mode)
         if (dialing)
             sound->out_r = TONE_LEVEL * modem_ringback(sound);
     } else if (sound->phase == PH_BUSY) {
-        if (ms >= modem_sound_busy_ms(sound))
+        if (ms >= modem_sound_busy_ms(sound)) {
+            modem_speaker_release(sound);
             sound->phase = PH_IDLE;
-        else if (dialing)
+        } else if (dialing)
             sound->out_r = TONE_LEVEL * modem_busy_tone(sound);
     } else if (sound->phase == PH_RINGING) {
         if (mode != 0)
@@ -1024,12 +1082,19 @@ modem_sound_get_buffer(int32_t *buffer, uint16_t length, void *priv)
         return;
     sound->rate = sound_sample_rate;
     modem_sound_take_events(sound);
+    if (sound->pair_gen && atomic_load(&modem_speaker_owner) != sound) {
+        /* The rest of the handshake goes by its usual length. */
+        pclog("Modem sound: the handshake is silent from now on, a softmodem took over\n");
+        modem_sound_pair_end(sound);
+    }
     const int mode = atomic_load(&sound->mode);
     const int level = atomic_load(&sound->level);
     static const double gains[4] = { 0.30, 0.30, 0.55, 0.85 };
     const double gain = mode ? SPEAKER_GAIN(gains[level]) : 0.0;
     for (uint16_t i = 0; i < length; i++) {
         modem_sound_sample(sound, mode);
+        if (atomic_load(&modem_speaker_owner) != sound)
+            continue;
         buffer[(i << 1)] += (int32_t) (sound->out_l * gain);
         buffer[(i << 1) + 1] += (int32_t) (sound->out_r * gain);
     }
@@ -1083,6 +1148,7 @@ modem_sound_close(modem_sound_t *sound)
         if (sound->pair_gen)
             v90m_pair_stop(sound->pair_gen);
         sound->pair_gen = 0;
+        modem_speaker_release(sound);
         for (int i = 0; i < MODEM_SOUND_SLOTS; i++) {
             if (modem_speakers[i] && modem_speakers[i]->in_use)
                 return;
