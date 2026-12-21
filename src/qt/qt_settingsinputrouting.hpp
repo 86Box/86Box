@@ -8,6 +8,7 @@
 #include "qt_inputgraph.hpp"
 #include "qt_recording.hpp"
 #include <86box/vid_capture.h>
+#include <86box/media.h>
 
 class QLabel;
 class QDialog;
@@ -108,9 +109,8 @@ private:
     QVector<QStringList> playbackDevices;
     QVector<SubSource> subSources;
     QVector<QPair<int, QString>> cdromDrives;
-    static constexpr int MaxCdromDrives = 8;
-    uint8_t cdromSoundOn[MaxCdromDrives]{};
-    uint8_t cdromSoundInitial[MaxCdromDrives]{};
+    uint8_t cdromSoundOn[MEDIA_MAX_DRIVES]{};
+    uint8_t cdromSoundInitial[MEDIA_MAX_DRIVES]{};
     int captureCards[CAPTURE_CARD_MAX]{};
     bool modified = false;
     bool routingChanged = false;

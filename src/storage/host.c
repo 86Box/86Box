@@ -30,7 +30,7 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include <86box/machine.h>
 #include <86box/video.h>
 
-enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = 88, CD_COUNT = 8 };
+enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = HDD_NUM, CD_COUNT = MEDIA_MAX_DRIVES };
 typedef struct {
     ps_drive *drive;
     ps_config config;
@@ -68,11 +68,10 @@ void hdd_image_track_attempt(uint8_t id,unsigned attempt){
 int hdd_image_track_bad_id(uint8_t id){
     return id<HDD_COUNT&&ps_port_bad_id(ports[id]);
 }
-extern int hdd_image_read_backend(uint8_t,uint32_t,uint32_t,uint8_t *);
 extern int hdd_image_track_mirror(void *,uint32_t,unsigned,const uint8_t *);
 static int legacy_track(void *user,uint32_t first,unsigned count,uint8_t *data)
 {
-    return hdd_image_read_backend((uint8_t)(uintptr_t)user,first,count,data)==0;
+    return hdd_image_read_backend((int)(uintptr_t)user,first,count,data)==0;
 }
 int storage_track_mode(void){return track_mode;}
 int storage_track_attached(unsigned id){return id<HDD_COUNT&&ports[id]!=NULL;}
