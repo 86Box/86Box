@@ -421,11 +421,11 @@ void
 MediaMenu::mediaChanged()
 {
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
-        const auto kind = static_cast<media_kind_t>(k);
-        uint32_t   mask = media_take_changed(kind);
+        const auto kind    = static_cast<media_kind_t>(k);
+        const auto changes = media_take_changed(kind);
 
-        for (int id = 0; mask != 0; id++, mask >>= 1) {
-            if (!(mask & 1))
+        for (int id = 0, count = media_drive_count(kind); id < count; id++) {
+            if (!media_was_changed(&changes, id))
                 continue;
             recordHistory(kind, id);
             updateMenu(kind, id);
@@ -442,11 +442,11 @@ MediaMenu::refresh(QMenu *parentMenu)
        what is in the drives now. The set of images a drive goes through starts over too if it has another
        image; a drive that was emptied keeps it, as after an eject. */
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
-        const auto kind = static_cast<media_kind_t>(k);
-        uint32_t   mask = media_take_changed(kind);
+        const auto kind    = static_cast<media_kind_t>(k);
+        const auto changes = media_take_changed(kind);
 
-        for (int id = 0; id < media_drive_count(kind); id++, mask >>= 1) {
-            if (mask & 1)
+        for (int id = 0, count = media_drive_count(kind); id < count; id++) {
+            if (media_was_changed(&changes, id))
                 recordHistory(kind, id);
 
             /* The drivers and the configuration don't agree on the separators. */

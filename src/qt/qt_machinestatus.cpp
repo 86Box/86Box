@@ -1475,8 +1475,8 @@ MachineStatus::getMessage()
 void
 MachineStatus::updateTip(int tag)
 {
-    int category = tag & 0xfffffff0;
-    int item     = tag & 0xf;
+    int category = tag & ~SB_INDEX_MASK;
+    int item     = tag & SB_INDEX_MASK;
     if (!MediaMenu::ptr)
         return;
     switch (category) {
