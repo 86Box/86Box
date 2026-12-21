@@ -244,8 +244,10 @@ run(uint64_t us, int stop_on_irq)
         pc_timer_t *next = timer_is_enabled(&core->timer) ? &core->timer : NULL;
 
         for (int i = 0; i < 4; i++) {
-            pc_timer_t *t[3] = { &drives[i].poll_time, &drives[i].seek_timer, &drives[i].ready_timer };
-            for (int j = 0; j < 3; j++) {
+            /* An unselected drive counts STEP pulses on the controller timer. */
+            pc_timer_t *t[] = { &drives[i].poll_time, &drives[i].seek_timer,
+                                &drives[i].ready_timer, &core->seek_slot[i].timer };
+            for (size_t j = 0; j < sizeof(t) / sizeof(t[0]); j++) {
                 if (timer_is_enabled(t[j]) && ((next == NULL) || (t[j]->ts_integer < next->ts_integer)))
                     next = t[j];
             }
