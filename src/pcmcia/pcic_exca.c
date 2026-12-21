@@ -179,6 +179,15 @@ exca_status_change(exca_t *dev, int s, uint8_t bits)
     exca_irq_refresh(dev);
 }
 
+/* The Vcc switch: Power Control's bit, as far as the chip lets it. */
+static int
+exca_vcc_on(const exca_t *dev, int s)
+{
+    if (!(dev->reg[s][EXCA_POWER] & EXCA_POWER_VCC))
+        return 0;
+    return !dev->chip->vcc_gate || dev->chip->vcc_gate(dev, s);
+}
+
 /* The card is live when powered, its outputs enabled and RESET released;
    going live or dropping out of it resets the card.  Live, its READY comes
    up: a ready change. */
@@ -186,8 +195,7 @@ void
 exca_card_power_update(exca_t *dev, int s)
 {
     exca_socket_t *sock = &dev->sock[s];
-    const int      live = sock->card &&
-                         ((dev->reg[s][EXCA_POWER] & (EXCA_POWER_VCC | EXCA_POWER_OUT)) == (EXCA_POWER_VCC | EXCA_POWER_OUT)) &&
+    const int      live = sock->card && exca_vcc_on(dev, s) && (dev->reg[s][EXCA_POWER] & EXCA_POWER_OUT) &&
                          (dev->reg[s][EXCA_INTCTL] & EXCA_INTCTL_NRESET);
 
     if (live != sock->live) {
@@ -436,6 +444,13 @@ exca_reg_read(exca_t *dev, int s, int r)
     const exca_socket_t *sock = &dev->sock[s];
     uint8_t              ret;
 
+    if (dev->chip->reg_read) {
+        const int v = dev->chip->reg_read(dev, s, r);
+
+        if (v >= 0)
+            return (uint8_t) v;
+    }
+
     switch (r) {
         case EXCA_IDENT:
             return dev->chip->ident;
@@ -445,7 +460,7 @@ exca_reg_read(exca_t *dev, int s, int r)
             if (!sock->card)
                 return dev->chip->status_set;
             ret = STATUS_CD | STATUS_BVD | dev->chip->status_set;
-            if (dev->reg[s][EXCA_POWER] & EXCA_POWER_VCC)
+            if (exca_vcc_on(dev, s))
                 ret |= STATUS_POWER;
             if (sock->live)
                 ret |= STATUS_READY;

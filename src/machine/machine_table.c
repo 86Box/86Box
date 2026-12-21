@@ -25,6 +25,7 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/pcmcia.h>
 #include <86box/mouse.h>
 #include <86box/chipset.h>
 #include <86box/cyrix_gxm.h>
@@ -19530,7 +19531,7 @@ const machine_t machines[] = {
             .min_multi   = 1.5,
             .max_multi   = 3.0
         },
-        .bus_flags = MACHINE_PS2_PCI, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
+        .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_PCMCIA, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: C&T F65548 (not yet implemented) */
         .ram       = {
             .min  = 8192,
@@ -19555,6 +19556,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .pcmcia_device            = &pcic_vg469_onboard_device,
         .aliases                  = { "" }
     },
 
@@ -27864,7 +27866,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_SUPER_IO | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27914,7 +27916,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -28014,7 +28016,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,

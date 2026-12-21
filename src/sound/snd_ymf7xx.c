@@ -2453,13 +2453,12 @@ ymf7xx_init(const device_t *info)
     sb_dsp_dma_attach(&dev->sb->dsp, ymf_sb_dma_readb, ymf_sb_dma_readw,
                       ymf_sb_dma_writeb, ymf_sb_dma_writew, dev);
     mpu401_irq_attach(dev->sb->mpu, ymf_mpu_irq, ymf_mpu_irq_pending, dev);
+    dev->sb->mpu->tx_limit = 16; /* 16-byte transmit FIFO */
 
     dev->gameport = gameport_add(&gameport_pnp_1io_device);
 
     /* AC'97 codec. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(ac97_codec_get(codec));
 
     mem_mapping_add(&dev->mmio, 0, 0,

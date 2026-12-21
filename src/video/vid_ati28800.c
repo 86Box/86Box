@@ -490,13 +490,17 @@ ati28800_recalctimings(svga_t *svga)
         clock_sel |= 0x08;
 
     svga->interlace = !!(ati28800->regs[0xbe] & 0x02);
-    if (svga->interlace)
+    if (svga->interlace) {
         svga->dispend >>= 1;
+        /* svga->split already has the +1 of the line compare */
+        svga->split = ((svga->split - 1) >> 1) + 1;
+    }
 
-    if (ati28800->regs[0xa3] & 0x10)
+    /* Start address bit 16 is in B0h bit 6, bit 17 in A3h bit 4. */
+    if (ati28800->regs[0xb0] & 0x40)
         svga->memaddr_latch |= 0x10000;
 
-    if (ati28800->regs[0xb0] & 0x40)
+    if (ati28800->regs[0xa3] & 0x10)
         svga->memaddr_latch |= 0x20000;
 
     if ((ati28800->regs[0xb6] & 0x18) >= 0x10) {
@@ -599,8 +603,8 @@ ati28800_recalctimings(svga_t *svga)
                     default:
                         break;
                 }
-            } else if (!svga->ati_4color)
-                svga->hoverride = 0;
+            } else
+                svga->hoverride = !!(ati28800->regs[0xb6] & 0x18);
         } else
             svga->hoverride = 0;
     }

@@ -251,6 +251,28 @@ tvis_decode_ext(svga_t *svga, const uint8_t *buf, uint32_t *p, int n)
     }
 }
 
+/* The firmware programs a TV field, 262 lines, in every mode. More lines are a
+   VGA monitor's timing, which has the VGA's clocks. */
+static int
+tvis_is_tv(const svga_t *svga)
+{
+    const int vt = svga->crtc[6] | ((svga->crtc[7] & 0x01) << 8) | ((svga->crtc[7] & 0x20) << 4);
+
+    return svga->crtc[0x30] || (vt < 400);
+}
+
+/* The video clocks come from the 14.31818 MHz crystal (4x the NTSC colour
+   subcarrier), in the 256-colour mode from twice that, whatever the clock
+   select bits say. The firmware's horizontal totals give the TV's line rate
+   (15.7 kHz, 60 fields a second) only with these: 113 characters of 8 dots at
+   14.3 MHz in the 16-colour modes, 226 (or 113 of twice as many) at 28.6 MHz
+   in the 256-colour ones. */
+static double
+tvis_tv_clock(const svga_t *svga)
+{
+    return (svga->seqregs[0x1f] & 0x10) ? 28636363.0 : 14318181.5;
+}
+
 /* Sequencer register 0x1F bit 4 selects the 256-colour mode: it forces
    dword addressing and the 256-colour shifter regardless of the CRTC and
    GDC settings. Each pixel is then one byte shifted out over two dots, so
@@ -261,11 +283,10 @@ tvis_recalctimings(svga_t *svga)
     tvis_vid_t *vga = (tvis_vid_t *) svga->priv;
     int         tv_halved;
 
-    /* CRTC register 0x30 selects TV scanning: the vertical registers count
-       lines per field, and unless sequencer register 0x25 bit 5 is set the
-       horizontal registers are programmed at twice the character rate, so
-       each character clock carries half as many dots. With bit 4 set the
-       fields are interlaced (odd field one row down).
+    /* The vertical registers count lines per field, and in the 256-colour mode
+       the horizontal registers are programmed at twice the character rate, so
+       each character clock carries half as many dots. With CRTC register 0x30
+       bit 4 set the fields are interlaced (odd field one row down).
 
        The VIS only drives a TV, and the firmware programs a 262-line total
        in every mode, so a non-interlaced mode is a TV field whose lines each
@@ -273,16 +294,11 @@ tvis_recalctimings(svga_t *svga)
        200-line mode such as the firmware logo comes out at half height. */
     svga->interlace        = !!(svga->crtc[0x30] & 0x10);
 
-    /* The video clocks come from the 14.31818 MHz crystal. Clock select 1 is
-       twice that (8x the NTSC colour subcarrier); in TV scanning the encoder
-       needs that clock, so it is used whatever the clock select bits say.
-       The interlaced modes keep the VGA clock select 0 (miscellaneous output
-       0xE3) and would otherwise run at 53 Hz instead of 60. */
-    if (svga->crtc[0x30] || svga->vidclock)
-        svga->clock = (cpuclock * (double) (1ULL << 32)) / 28636363.0;
+    if (tvis_is_tv(svga))
+        svga->clock = (cpuclock * (double) (1ULL << 32)) / tvis_tv_clock(svga);
 
     svga->vertical_linedbl = !svga->interlace && (svga->vtotal < 400) && !disable_doubling;
-    tv_halved              = svga->crtc[0x30] && !(svga->seqregs[0x25] & 0x20);
+    tv_halved              = tvis_is_tv(svga) && (svga->seqregs[0x1f] & 0x10);
     if (tv_halved && (svga->render != svga_render_blank)) {
         svga->hdisp >>= 1;
         svga->dots_per_clock >>= 1;
@@ -307,8 +323,10 @@ tvis_recalctimings(svga_t *svga)
         }
         svga->render = tvis_render_ext;
     } else if (svga->seqregs[1] & 8) {
-        svga->hdisp >>= 1;
-        svga->dots_per_clock >>= 1;
+        if (!tv_halved) {
+            svga->hdisp >>= 1;
+            svga->dots_per_clock >>= 1;
+        }
         svga->render = svga_render_8bpp_lowres;
     } else
         svga->render = svga_render_8bpp_highres;
@@ -352,8 +370,14 @@ tvis_out(uint16_t addr, uint8_t val, void *priv)
                                         !(svga->adv_flags & FLAG_ADDR_BY8);
                     break;
 
-                case 0x18 ... 0x1d:
+                case 0x18 ... 0x1e:
                     tvis_recalc_banks(vga);
+                    break;
+
+                case 0x25:
+                    tvis_recalc_banks(vga);
+                    if (o != val)
+                        svga_recalctimings(svga);
                     break;
 
                 case 0x1f:

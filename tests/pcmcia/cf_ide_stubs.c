@@ -69,13 +69,13 @@ timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, UNUSED(int st
 void timer_on_auto(pc_timer_t *timer, UNUSED(double period)) { pending_timer = timer; }
 void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer = NULL; }
 
-int hdd_image_flush(uint8_t id) { return id == 0; }
+int hdd_image_flush(int id) { return id == 0; }
 int hdd_image_load(int id) { return id == 0; }
-void hdd_image_close(uint8_t id) { if (id != 0) abort(); }
-uint32_t hdd_image_get_last_sector(uint8_t id) { if (id != 0) abort(); return 15; }
+void hdd_image_close(int id) { if (id != 0) abort(); }
+uint32_t hdd_image_get_last_sector(int id) { if (id != 0) abort(); return 15; }
 
 int
-hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     if (id != 0 || sector != 0 || count != 1)
         abort();
@@ -84,7 +84,7 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 int
-hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     if (id != 0 || sector != 0 || count != 1)
         abort();
@@ -92,7 +92,7 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     return 0;
 }
 
-int hdd_image_zero(UNUSED(uint8_t id), UNUSED(uint32_t sector), UNUSED(uint32_t count)) { abort(); }
+int hdd_image_zero(UNUSED(int id), UNUSED(uint32_t sector), UNUSED(uint32_t count)) { abort(); }
 void hdd_preset_apply(UNUSED(int id)) { }
 double hdd_timing_read(UNUSED(hard_disk_t *disk), UNUSED(uint32_t addr), UNUSED(uint32_t len)) { return 0; }
 double hdd_timing_write(UNUSED(hard_disk_t *disk), UNUSED(uint32_t addr), UNUSED(uint32_t len)) { return 0; }

@@ -95,6 +95,7 @@ extern void          ini_visit_sections(ini_t ini, void (*visit)(const char *nam
 extern ini_section_t ini_find_section(ini_t ini, const char *name);
 extern ini_section_t ini_find_or_create_section(ini_t ini, const char *name);
 extern void          ini_rename_section(ini_section_t section, const char *name);
+extern void          ini_copy_section(ini_section_t dst, ini_section_t src);
 extern void          ini_delete_section_if_empty(ini_t ini, ini_section_t section);
 
 #ifdef __cplusplus
