@@ -28,6 +28,7 @@ public:
     void save();
     void refresh();
     bool validateSlots();
+    bool commitBatteryReset();
     bool selectManagerDevice(const QString &target, const QByteArray &control);
     bool voodooSli() const { return sli; }
     void setVoodooSli(bool enabled) { sli = enabled; }

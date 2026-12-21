@@ -38,6 +38,7 @@ extern "C" {
 #include <QCryptographicHash>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -3969,8 +3970,8 @@ void SettingsExpansion::removeSlot(int row)
 void SettingsExpansion::toggleBattery()
 {
     preview->batteryRemoved = !preview->batteryRemoved;
-    if (preview->batteryRemoved)
-        nvrResetPending = true;
+    // Removing it again cancels a pending clear. Only a complete cycle counts.
+    nvrResetPending = !preview->batteryRemoved;
     refresh();
 }
 
@@ -4124,26 +4125,42 @@ int SettingsExpansion::changed() const
     return 0;
 }
 
-void SettingsExpansion::save()
+bool SettingsExpansion::commitBatteryReset()
 {
-    if (nvrResetPending) {
+    if (!nvrResetPending)
+        return true;
+
+    const int mid = settings->currentMachine();
+    const QString name = QString::fromUtf8(machine_get_nvr_name_ex(mid));
+    const QDir folder(QDir(QString::fromUtf8(usr_path)).filePath(QStringLiteral(NVR_PATH)));
+    auto fail = [this](const QString &reason) {
+        QMessageBox::warning(this, tr("CMOS battery"), tr("Could not clear CMOS / NVR.\n%1").arg(reason));
+        return false;
+    };
+    if (name.isEmpty() || QFileInfo(name).fileName() != name)
+        return fail(tr("Invalid NVR file name."));
+
+    const QFileInfo dirInfo(folder.absolutePath());
+    if (dirInfo.exists() && (!dirInfo.isDir() || !dirInfo.isReadable()))
+        return fail(QDir::toNativeSeparators(folder.absolutePath()));
+
+    // An absent file already gives us factory defaults. Keep the running
+    // RTC attached until the on-disk clear succeeds, so a failed save can retry.
+    QFile file(folder.filePath(name + QStringLiteral(".nvr")));
+    const QFileInfo info(file);
+    if ((info.exists() || info.isSymLink()) && !file.remove())
+        return fail(QDir::toNativeSeparators(file.fileName()) + QLatin1Char('\n') + file.errorString());
+
+    if (mid == ::machine) {
         nvr_close();
         nvr_dosave = 0;
-        const int mid = settings->currentMachine();
-        char fn[512];
-        if (const char *name = machine_get_nvr_name_ex(mid); name && *name) {
-            snprintf(fn, sizeof(fn), "%s.nvr", name);
-            QFile::remove(QString::fromUtf8(nvr_path(fn)));
-        }
-        if (mid == ::machine) {
-            if (const char *cur = machine_get_nvr_name(); cur && *cur) {
-                snprintf(fn, sizeof(fn), "%s.nvr", cur);
-                QFile::remove(QString::fromUtf8(nvr_path(fn)));
-            }
-        }
-        nvrResetPending = false;
-        preview->batteryRemoved = false;
     }
+    nvrResetPending = false;
+    return true;
+}
+
+void SettingsExpansion::save()
+{
     syncDevices();
     if (sli!=savedVoodooSli()) config_set_int(voodoo_device.name,"sli",sli);
     const auto target = section();

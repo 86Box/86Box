@@ -1013,7 +1013,7 @@ Settings::accept()
         chkbox->setChecked(!confirm_save);
         QObject::connect(chkbox, &QCheckBox::CHECK_STATE_CHANGED, [](int state) { confirm_save = (state == Qt::CheckState::Unchecked); });
         questionbox.exec();
-        if (questionbox.result() == QMessageBox::Cancel) {
+        if (questionbox.result() != QMessageBox::Save) {
             confirm_save = true;
             return;
         }
@@ -1045,6 +1045,10 @@ Settings::accept()
         return;
     }
 
+    // All validation and save prompts have succeeded. On a filesystem error
+    // leave the dialog open before any settings are applied.
+    if (expansion && !expansion->commitBatteryReset())
+        return;
     QDialog::accept();
 }
 
