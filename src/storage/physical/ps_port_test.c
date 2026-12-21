@@ -37,7 +37,7 @@ static int one(unsigned fmt,unsigned mode){
     CHECK(ps_media_pass(src,&p,NULL,.5));
     uint8_t bytes[512],dst[512],pairs[52]={0};
     char path[128];
-    snprintf(path,sizeof path,"probe-%u-%u-%lld-%lu.psflux",fmt,mode,(long long)time(NULL),(unsigned long)clock());
+    snprintf(path,sizeof path,"probe-%u-%u-%lld-%lu.86d",fmt,mode,(long long)time(NULL),(unsigned long)clock());
     ps_port *port=ps_port_open(src,path,615,0,NULL,NULL);
     unsigned first=(304*4+2)*spt;
     CHECK(port);
@@ -143,6 +143,11 @@ static int one(unsigned fmt,unsigned mode){
         CHECK(ps_port_sector(port,lba,dst,0,&p,&tr)&&dst[0]==(uint8_t)lba);
     }
     printf("format %u mode %u sequential %.0f sectors/s\n",fmt,mode,320.*CLOCKS_PER_SEC/((clock()-t)+1));
+    /* A temporary track store still mirrors writes into the disk image. */
+    CHECK(ps_port_mirror(port,replay_mirror,dst));
+    memset(dst,0,512);
+    CHECK(ps_port_sector(port,first,bytes,1,&p,&tr)&&!memcmp(dst,bytes,512));
+    CHECK(!fopen(path,"rb"));
     ps_port_close(port);ps_media_destroy(src);return 0;
 }
 int main(void){

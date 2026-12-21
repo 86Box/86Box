@@ -32,8 +32,9 @@ PS_API void ps_media_destroy(ps_medium *m);
 /* Attach before the first sector. UTF-8 path. Use the same geometry on
  * reopen. A backed store omits redundant 512-byte image data and therefore
  * needs backing supplied on cache misses. Standalone stores are self-contained.
- * The timestamp uses UTC unless PS_STORE_MANUAL is set on creation and reopen. */
-enum ps_store_flags { PS_STORE_BACKED=1, PS_STORE_READONLY=2, PS_STORE_MANUAL=4 };
+ * The timestamp uses UTC unless PS_STORE_MANUAL is set on creation and reopen.
+ * PS_STORE_EXISTING allows updates but never creates a missing recording. */
+enum ps_store_flags { PS_STORE_BACKED=1, PS_STORE_READONLY=2, PS_STORE_MANUAL=4, PS_STORE_EXISTING=8 };
 PS_API int ps_media_attach(ps_medium *m,const char *path,unsigned tracks,unsigned flags);
 /* Reopen an existing sidecar using its saved geometry for offline work.
  * The returned medium is owned by the caller. */

@@ -1,10 +1,10 @@
 # Continuous magnetic tracks in 86Box
 
-This build enables a circular medium for 512-byte, image-backed ST-506/ST-412 hard drives. The first controller tested end to end is the AT WD1003. The DLL also exposes a blank medium and a timed pulse interface independent of 86Box. ATA drive encoding choices are unchanged.
+This build enables a circular medium for 512-byte, image-backed ST-506/ST-412 hard drives. The first controller tested end to end is the AT WD1003. The DLL also exposes a blank medium and a timed pulse interface independent of 86Box. Only MFM/RLL disks use 86D recordings.
 
 ## Compact storage and viewer
 
-The [Qt viewer](PSFLUX.md) reads PSFlux v2, v3 and [86H](86H.md). Use **Save 86H** to convert to a single file with a native write journal. The historical measurements below describe the PSFlux database formats.
+The [Qt viewer](86D.md) reads 86D v2, v3 and [86H](86H.md). Use **Save 86H** to convert to a single file with a native write journal. The historical measurements below describe the 86D database formats.
 
 On the formatted 615 × 4 ST-225 example, 146,617,258 boundaries in 157,440 tiles occupied 2,501,398,528 bytes in the original database and 648,810,496 bytes in the compact copy. The WAL was excluded. The reverse conversion matched the original tile rows and metadata. Exact file sizes vary with the recording. Keep the snapshot separate from the live VM. It is a point-in-time copy.
 
@@ -22,7 +22,9 @@ Build 86Box with `-DPHYSICAL_STORAGE=ON`. Set these variables before starting th
 
 The normal player retains the previous sector path unless a tracks mode is selected. Keep using tracks mode once a VM has been converted. A 26-sector ST-506 geometry selects RLL(2,7). This is a channel selection and does not establish that a given physical MFM drive is qualified for RLL.
 
-**Keep the disk image and its .psflux together.** Close the VM before copying. After an interrupted run retain the SQLite -wal and -shm files with the database until recovery. The sidecar holds the authoritative written arcs. A logical disk image alone loses malformed IDs, ECC discrepancies, interleave, adjacent damage and residual magnetization. Avoid concurrent writers, external changes to the backing image, old players, or toggling to a sector-only mode. Blank origin is recorded on creation. Changing the environment later does not reformat the medium.
+Both track modes honor **Hard disks → Properties → Create 86D sidecar**. With the box unchecked and no existing recording, sector writes go to the image. Track-specific details such as interleave, malformed IDs and magnetic damage are lost on unmount. If you also set `86BOX_STORAGE_BLANK=1`, the next mount starts blank again. Enable sidecar creation before formatting if you need to keep those details.
+
+**Keep the disk image and its existing .86d together.** Close the VM before copying. After an interrupted run retain the SQLite -wal and -shm files with the database until recovery. The sidecar holds the authoritative written arcs. A logical disk image alone loses malformed IDs, ECC discrepancies, interleave, adjacent damage and residual magnetization. Avoid concurrent writers, external changes to the backing image, old players, or toggling to a sector-only mode. Blank origin is recorded on creation. Changing the environment later does not reformat the medium.
 
 ## How a transfer works
 

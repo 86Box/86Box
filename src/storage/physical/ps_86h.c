@@ -489,7 +489,7 @@ done:
 }
 /* Use the physical predictor for dense tiles. The original packed v3
  * stream wins for short, noisy or unsupported regions. Tag 2 is private
- * to the 86H journal, never emitted to a PSFlux sidecar. */
+ * to the 86H journal, never emitted to a 86D sidecar. */
 unsigned h_tile_pack(ps_h *h,unsigned band,const ps_domain *v,unsigned n,byte *out,unsigned standard){
     if(n<256||n>4096||standard<64)return standard;
     size_t bound=8192+36*n;

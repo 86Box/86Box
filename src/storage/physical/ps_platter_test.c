@@ -369,7 +369,7 @@ int main(void)
     runout();
     rollback();
     char name[128];
-    snprintf(name,sizeof name,"angular-%llu-%lu.psflux",(unsigned long long)time(NULL),(unsigned long)clock());
+    snprintf(name,sizeof name,"angular-%llu-%lu.86d",(unsigned long long)time(NULL),(unsigned long)clock());
     FILE *f=fopen(name,"wbx");CHECK(f);fclose(f);
     radial(name);
     interrupted_neighbors(name);

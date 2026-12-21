@@ -1096,7 +1096,7 @@ double storage_track_delay(unsigned id,uint32_t lba,double after)
 }
 int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tracks,
                             uint32_t first,uint32_t sectors,uint8_t *data,int write,
-                            const char *image,int read_only,int create_psflux)
+                            const char *image,int read_only,int create_86d)
 {
     if(!flux_mode || !timeline || id>=HDD_COUNT || !heads || !spt || !tracks || !sectors ||
        *timeline<0 || *timeline>BLOCK)return 0;
@@ -1115,51 +1115,46 @@ int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tra
         config.fidelity=flux_mode==2 ? PS_DETAILED : PS_REALTIME;
         media[id]=ps_media_create(&config,fmt,heads,spt,64);
         if(!media[id])return -1;
-        if(image&&*image){
-            size_t len=strlen(image)+sizeof(".psflux");
+        /* Sidecars belong to MFM/RLL disks, regardless of which mechanical
+         * profile is selected for an ATA drive. */
+        if(slot->bus_kind==PS_ST506&&image&&*image){
+            size_t n=strlen(image);
+            size_t len=n+sizeof(".psflux");
             char *path=malloc(len);
             if(!path){storage_physics_unmount(id);return -1;}
-            size_t n=strlen(image);
             int direct=n>=4&&(!strcmp(image+n-4,".86h")||!strcmp(image+n-4,".86H"));
-            snprintf(path,len,direct?"%s":"%s.psflux",image);
-            /* Legacy state takes precedence. An explicitly installed 86H
-             * base has its own writable delta and never replaces an existing
-             * PSFlux recording. */
-            if(!direct&&track_mode&&slot->bus_kind==PS_ST506){
-                FILE *legacy=plat_fopen(path,"rb");
-                if(legacy)fclose(legacy);
-                else {
-                    snprintf(path,len,"%s.86h",image);
-                    FILE *base=plat_fopen(path,"rb");
-                    if(base)fclose(base);
-                    else snprintf(path,len,"%s.psflux",image);
+            memcpy(path,image,n+1);
+            /* Prefer 86D, then a legacy recording, then an installed 86H.
+             * Only a new 86D may be created. A missing recording must not
+             * be recreated between the probe and either SQLite open. */
+            int existing=direct;
+            if(!direct){
+                static const char *const suffix[]={".86d",".psflux",".86h"};
+                for(unsigned i=0;i<(track_mode?3u:2u);i++){
+                    strcpy(path+n,suffix[i]);
+                    if(plat_file_check(path)){existing=1;break;}
                 }
             }
-            /* Existing recordings may hold state absent from the sector
-             * image. Only create a new store on request or in explicit
-             * continuous-track mode, where the store is the medium. */
-            int continuous=track_mode&&slot->bus_kind==PS_ST506;
-            int attach=1;
-            if(read_only||(!create_psflux&&!continuous&&!direct)){
-                FILE *existing=plat_fopen(path,"rb");
-                if(existing)fclose(existing);
-                else attach=0;
-            }
-            if(direct&&!attach){free(path);storage_physics_unmount(id);return -1;}
+            int create=!existing&&!read_only&&create_86d==1;
+            if(create)strcpy(path+n,".86d");
+            int attach=existing||create;
             if(attach&&!ps_media_attach(media[id],path,tracks,
-                         PS_STORE_BACKED|(read_only?PS_STORE_READONLY:0))){
+                         PS_STORE_BACKED|(read_only?PS_STORE_READONLY:0)|(create?0:PS_STORE_EXISTING))){
                 always_log("Cannot open magnetic state %s for HDD %u. Check profile, geometry and permissions.\n",path,id);
                 free(path);storage_physics_unmount(id);return -1;
             }
             if(trace&&attach)always_log("Storage HDD %u magnetic state %s%s\n",id,path,read_only?" (read-only)":"");
-            if(track_mode&&slot->bus_kind==PS_ST506){
+            /* Temporary tracks still mirror sector writes to the image. */
+            if(track_mode){
+                /* Existing tracks carry their own blank/imported origin. */
+                int blank=blank_media&&!existing;
                 ports[id]=ps_port_open(media[id],attach?path:NULL,tracks,attach&&read_only,
-                                        (direct||blank_media)?NULL:legacy_track,(void *)(uintptr_t)id);
+                                        (direct||blank)?NULL:legacy_track,(void *)(uintptr_t)id);
                 if(!ports[id]||(!direct&&!read_only&&!ps_port_mirror(ports[id],hdd_image_track_mirror,(void *)(uintptr_t)id))){
                     always_log("Cannot mount physical tracks on HDD %u\n",id);
                     free(path);storage_physics_unmount(id);return -1;
                 }
-                if(trace)always_log("Track HDD %u circular medium %s\n",id,blank_media?"blank":"image");
+                if(trace)always_log("Track HDD %u circular medium %s\n",id,existing?"existing":blank?"blank":"image");
             }
             free(path);
         }

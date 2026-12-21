@@ -41,7 +41,7 @@ double storage_physics_optical_tray_remaining(unsigned id);
 void storage_physics_hdd(unsigned id, int stepper, unsigned rpm, double position, unsigned gate);
 int storage_physics_sectors(unsigned id, unsigned heads, unsigned spt, unsigned tracks,
                             uint32_t first, uint32_t count, uint8_t *data, int write,
-                            const char *image, int read_only, int create_psflux);
+                            const char *image, int read_only, int create_86d);
 void storage_physics_unmount(unsigned id);
 int storage_track_mode(void);
 int storage_track_attached(unsigned id);

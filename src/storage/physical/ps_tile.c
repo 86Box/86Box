@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Reversible circular magnetic storage. No synthetic transitions on read.
- * All bit fields are least significant bit first. See PSFLUX.md. */
+ * All bit fields are least significant bit first. See 86D.md. */
 #include "ps_tile.h"
 #include <string.h>
 

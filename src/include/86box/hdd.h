@@ -221,7 +221,7 @@ typedef struct hard_disk_t {
                                         (e.g. /dev/sdX, /dev/diskN) */
     uint8_t            lpt_bridge;   /* Bus LPT: HDD_LPT_* */
     uint8_t            safe_writes;  /* QCOW2: sync points between write steps */
-    uint8_t            create_psflux; /* Allow a new magnetic state sidecar */
+    uint8_t            create_86d; /* Allow a new magnetic state sidecar */
 
     void              *priv;
 

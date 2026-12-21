@@ -83,7 +83,7 @@ static void exercise(unsigned fmt){
     char old[96],base[96],delta[110],fold[96];
     unsigned spt=fmt==PS_MFM?17:26;
     unsigned stamp=(unsigned)time(NULL)^next_word();
-    snprintf(old,sizeof old,"h-test-%u.psflux",stamp);
+    snprintf(old,sizeof old,"h-test-%u.86d",stamp);
     snprintf(base,sizeof base,"h-test-%u.86h",stamp);
     snprintf(fold,sizeof fold,"h-fold-%u.86h",stamp);
     snprintf(delta,sizeof delta,"%s.delta",base);
@@ -104,7 +104,7 @@ static void exercise(unsigned fmt){
     fseek(out,0,SEEK_END);long size=ftell(out);
     fclose(out);fclose(img);sqlite3_close(db);
     f=fopen(old,"rb");CHECK(f);fseek(f,0,SEEK_END);
-    printf("%s random payloads, sparse tracks: %ld PSFlux bytes, %ld 86H incl. image\n",
+    printf("%s random payloads, sparse tracks: %ld 86D bytes, %ld 86H incl. image\n",
            fmt==PS_MFM?"MFM":"RLL",ftell(f),size);fclose(f);
     for(int stage=0;stage<3;stage++){
         const char *path=stage==2?fold:base;

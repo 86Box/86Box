@@ -88,7 +88,7 @@ public:
     std::array<Tile,64> tiles{};
     double start=0,span=1,rpm=3600;
     int selected=-1;
-    QString empty="Open an .86h or .psflux file or drop it here";
+    QString empty="Open an .86h or .86d file or drop it here";
     std::function<void()> changed;
     std::function<void(int)> inspected;
     explicit Scope(QWidget *p):QWidget(p){
@@ -280,7 +280,7 @@ class Window:public QMainWindow {
     QProcess *process;
 public:
     Window(){
-        resize(1300,800);setWindowTitle("PSFlux Viewer");setAcceptDrops(true);
+        resize(1300,800);setWindowTitle("86D Viewer");setAcceptDrops(true);
         auto *bar=addToolBar("Recording");bar->setMovable(false);bar->setIconSize(QSize(16,16));
         auto *file=menuBar()->addMenu("&File"),*view=menuBar()->addMenu("&View");
         auto action=[&](QMenu *menu,QString s,QKeySequence k,auto fun){
@@ -288,7 +288,7 @@ public:
             connect(a,&QAction::triggered,this,fun);return a;
         };
         auto *openFile=action(file,"&Open…",QKeySequence::Open,[this]{
-            QString path=QFileDialog::getOpenFileName(this,"Open recording",{},"Magnetic recordings (*.psflux *.86h);;All files (*)");
+            QString path=QFileDialog::getOpenFileName(this,"Open recording",{},"Magnetic recordings (*.86d *.86h *.psflux);;All files (*)");
             if(!path.isEmpty())load(path);
         });
         openFile->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
@@ -409,19 +409,19 @@ public:
     bool load(const QString &path,bool quiet=false){
         auto r=std::make_unique<Recording>();
         if(!r->open(path)){
-            if(!quiet)QMessageBox::warning(this,"Cannot open recording","Choose an 86H or v2/v3 PSFlux continuous track recording. Check that any .delta belongs to this base.");
+            if(!quiet)QMessageBox::warning(this,"Cannot open recording","Choose an 86H or v2/v3 86D continuous track recording. Check that any .delta belongs to this base.");
             return false;
         }
         rec=std::move(r);
         QSignalBlocker a(cyl),b(head);
         cyl->setRange(0,rec->cylinders-1);head->setRange(0,rec->heads-1);
         cyl->setValue(rec->firstBand/rec->heads);head->setValue(rec->firstBand%rec->heads);
-        setWindowTitle(QFileInfo(path).fileName()+" — PSFlux Viewer");
+        setWindowTitle(QFileInfo(path).fileName()+" — 86D Viewer");
         mode->setText(QString("%1   •   %2   •   %3 × %4   •   Read only")
             .arg(h_legacy(rec->base)?QString("86H + legacy delta"):rec->base?QString("86H v1"):QString("v%1").arg(rec->version)).arg(rec->code==1?"MFM":rec->code==2?"RLL (2,7)":"Raw")
             .arg(rec->cylinders).arg(rec->heads));
         compact->setEnabled(process->state()==QProcess::NotRunning);
-        compact->setText(rec->base?"Export PSFlux…":"Compact copy…");
+        compact->setText(rec->base?"Export 86D…":"Compact copy…");
         if(h_legacy(rec->base))statusBar()->showMessage("Legacy delta loaded. Use Save 86H to create a writable single file.");
         else if(h_incomplete(rec->base))statusBar()->showMessage("Interrupted write. Displaying the last complete transaction.");
         else statusBar()->showMessage("Click to inspect   •   Wheel to zoom   •   Drag to pan   •   Double-click for domains   •   F to fit disc");
@@ -503,14 +503,15 @@ public:
     void convert(bool toH=false){
         if(!rec||process->state()!=QProcess::NotRunning)return;
         auto dest=QFileDialog::getSaveFileName(this,"Save recording to a new file (stop VM before switching)",
-                   rec->file+(toH?".86h":".compact.psflux"),toH?"86H (*.86h)":"PSFlux (*.psflux)",nullptr,QFileDialog::DontConfirmOverwrite);
+                   rec->file+(toH?".86h":".compact.86d"),toH?"86H (*.86h)":"86D (*.86d)",nullptr,QFileDialog::DontConfirmOverwrite);
         if(dest.isEmpty())return;
         if(QFile::exists(dest)){QMessageBox::warning(this,"Choose a new file","The converter preserves existing files.");return;}
         QStringList args{rec->file,dest};
         if(toH){
             args.prepend("pack");
-            if(!rec->base&&rec->file.endsWith(".img.psflux",Qt::CaseInsensitive)){
-                QString img=rec->file.chopped(7);
+            if(!rec->base&&(rec->file.endsWith(".img.86d",Qt::CaseInsensitive)||
+                            rec->file.endsWith(".img.psflux",Qt::CaseInsensitive))){
+                QString img=rec->file.left(rec->file.lastIndexOf('.'));
                 if(QFileInfo::exists(img)&&QMessageBox::question(this,"Include disk image",
                     "Embed the matching raw disk image too? Stop the VM first.\n"+img)==QMessageBox::Yes)args.append(img);
             }
