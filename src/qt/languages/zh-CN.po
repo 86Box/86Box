@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 10:52+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-21 09:37+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -5145,25 +5145,25 @@ msgid "France / francophone Africa"
 msgstr ""
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "俄罗斯 / 前苏联"
 
 msgid "China"
-msgstr ""
+msgstr "中国大陆"
 
 msgid "Hong Kong"
 msgstr ""
 
 msgid "Korea"
-msgstr ""
+msgstr "韩国"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "澳大利亚 / 东南亚"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "新西兰 / 太平洋地区"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "南非 / 印度"
 
 msgid "Japan"
 msgstr "日本"
