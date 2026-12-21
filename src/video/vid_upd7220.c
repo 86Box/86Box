@@ -473,8 +473,15 @@ dma_request_update(upd7220_t *g)
     int request = !!(g->sr & UPD7220_SR_DMA) && g->dma_bytes_left;
     if (request && bus_timing_valid(g)) {
         /* Manual 5-3: DREQ is inhibited throughout horizontal blank and
-         * VFP/VS. Flashless DMA is confined to the vertical back porch. */
-        request = g->bus_hclock < 2u * g->aw && g->bus_line < (uint32_t) g->vbp + g->al && (!(g->mode & 0x10u) || !g->de || g->bus_line < g->vbp);
+         * VFP/VS. Flashless DMA is confined to the vertical back porch.
+         * On the EC 1834 COL adapter it was measured to run in the front
+         * porch and VSYNC lines as well. */
+        const uint32_t active_end = (uint32_t) g->vbp + g->al;
+        const int      in_porch   = g->bus_line < g->vbp;
+        const int      in_active  = !in_porch && g->bus_line < active_end;
+        request = g->bus_hclock < 2u * g->aw &&
+                  (in_porch || (in_active ? (!(g->mode & 0x10u) || !g->de)
+                                          : (g->options & UPD7220_OPT_DMA_ALL_VBLANK) != 0));
     }
     set_drq(g, request);
 }
@@ -1099,6 +1106,7 @@ upd7220_reset(upd7220_t *g)
     upd7220_vram_write_cb     wr                 = g->vram_write;
     upd7220_timing_changed_cb tc                 = g->timing_changed;
     upd7220_signal_cb         drq                = g->drq_changed;
+    uint32_t                  options            = g->options;
     uint8_t                   bus_timing_enabled = g->bus_timing_enabled;
 
     if (drq && (g->sr & UPD7220_SR_DMA))
@@ -1110,6 +1118,7 @@ upd7220_reset(upd7220_t *g)
     g->vram_write         = wr ? wr : dummy_write;
     g->timing_changed     = tc;
     g->drq_changed        = drq;
+    g->options            = options;
     g->bus_timing_enabled = bus_timing_enabled;
     g->fifo_dir           = FIFO_WRITE;
     g->sr                 = UPD7220_SR_EMPTY;
@@ -1118,6 +1127,13 @@ upd7220_reset(upd7220_t *g)
     g->lpen_age           = 2;
     reset_figs(g);
     fifo_clear(g);
+}
+
+void
+upd7220_set_options(upd7220_t *g, unsigned options)
+{
+    g->options = options;
+    dma_request_update(g);
 }
 
 /* Start the next byte or memory cycle only when its predecessor finished.
@@ -1373,26 +1389,112 @@ upd7220_next_event(const upd7220_t *g)
     return next;
 }
 
+static void
+decode_partition(const uint8_t *ra, unsigned index, int text,
+                 upd7220_partition_t *out)
+{
+    const uint8_t *p = &ra[(index & 3) * 4];
+
+    if (text)
+        out->sad = (uint32_t) p[0] | ((uint32_t) (p[1] & 0x1f) << 8);
+    else
+        out->sad = (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) (p[2] & 3) << 16);
+    out->len = (uint16_t) (((p[3] & 0x3f) << 4) | (p[2] >> 4));
+    out->im  = (uint8_t) ((p[3] >> 6) & 1);
+    out->wd  = (uint8_t) ((p[3] >> 7) & 1);
+}
+
 void
 upd7220_get_graphics_partition(const upd7220_t *g, unsigned index,
                                upd7220_partition_t *out)
 {
-    index &= 3;
-    const unsigned p = index * 4;
-    out->sad         = (uint32_t) g->ra[p] | ((uint32_t) g->ra[p + 1] << 8) | ((uint32_t) (g->ra[p + 2] & 3) << 16);
-    out->len         = (uint16_t) (((g->ra[p + 3] & 0x3f) << 4) | (g->ra[p + 2] >> 4));
-    out->im          = (uint8_t) ((g->ra[p + 3] >> 6) & 1);
-    out->wd          = (uint8_t) ((g->ra[p + 3] >> 7) & 1);
+    decode_partition(g->ra, index, 0, out);
 }
 
 void
 upd7220_get_text_partition(const upd7220_t *g, unsigned index,
                            upd7220_partition_t *out)
 {
-    index &= 3;
-    const unsigned p = index * 4;
-    out->sad         = (uint32_t) g->ra[p] | ((uint32_t) (g->ra[p + 1] & 0x1f) << 8);
-    out->len         = (uint16_t) (((g->ra[p + 3] & 0x3f) << 4) | (g->ra[p + 2] >> 4));
-    out->im          = (uint8_t) ((g->ra[p + 3] >> 6) & 1);
-    out->wd          = (uint8_t) ((g->ra[p + 3] >> 7) & 1);
+    decode_partition(g->ra, index, 1, out);
+}
+
+void
+upd7220_latch_partitions(upd7220_t *g, unsigned areas)
+{
+    for (unsigned area = 0; area < 4; area++) {
+        if (areas & (1u << area))
+            memcpy(&g->ra_display[area * 4], &g->ra[area * 4], 4);
+    }
+}
+
+void
+upd7220_get_latched_graphics_partition(const upd7220_t *g, unsigned index,
+                                       upd7220_partition_t *out)
+{
+    decode_partition(g->ra_display, index, 0, out);
+}
+
+void
+upd7220_get_latched_text_partition(const upd7220_t *g, unsigned index,
+                                   upd7220_partition_t *out)
+{
+    decode_partition(g->ra_display, index, 1, out);
+}
+
+int
+upd7220_get_display_line(const upd7220_t *g, unsigned line,
+                         upd7220_display_line_t *out)
+{
+    const int      text  = (g->mode & 0x22) == 0x20;
+    const int      mixed = (g->mode & 0x22) == 0x00;
+    const unsigned zoom  = (unsigned) g->disp + 1u;
+    /* RA8 to RA15 hold the drawing pattern outside character mode. */
+    const unsigned areas = text ? 4 : 2;
+    unsigned       first = 0;
+
+    /* Zoom repeats every line, so count in unzoomed lines from here on. */
+    line /= zoom;
+    for (unsigned index = 0; index < areas; index++) {
+        upd7220_partition_t area;
+        decode_partition(g->ra_display, index, text, &area);
+        const unsigned len = area.len ? area.len : (text ? 0u : 1024u);
+        if (line - first >= len) {
+            first += len;
+            continue;
+        }
+
+        /* An image area in mixed mode is scanned once per line; everywhere
+         * else CCHAR sets the lines per row (Design Manual 2.9.1). IM makes
+         * the address advance every other display cycle. In graphics mode it
+         * has no influence on the rows. */
+        const int      hold  = !text && area.im;
+        const unsigned lr    = (mixed && area.im) || !g->lr ? 1u : g->lr;
+        const unsigned phase = first % lr;
+        const unsigned pos   = phase + line - first;
+        const uint32_t pitch = hold ? g->pitch >> 1 : g->pitch;
+        const unsigned cycle = zoom << hold;
+
+        out->step      = (uint8_t) (area.wd + 1u);
+        out->addr      = (area.sad + (pos / lr) * pitch) & (text ? 0x1fffu : 0x3ffffu);
+        out->words     = (uint16_t) (((g->aw + cycle - 1u) / cycle) * out->step);
+        out->area      = (uint8_t) index;
+        out->row_line  = (uint8_t) (pos % lr);
+        out->character = (uint8_t) (text || (mixed && !area.im));
+        return 1;
+    }
+    return 0;
+}
+
+int
+upd7220_cursor_visible(const upd7220_t *g, const upd7220_display_line_t *line,
+                       uint32_t addr, uint32_t frame)
+{
+    const uint32_t bits = (g->mode & 0x22) == 0x20 ? 0x1fffu : 0x3ffffu;
+
+    if (!g->de || !g->dc || !line->character || ((addr ^ g->ead) & bits))
+        return 0;
+    if (line->row_line < g->ctop || line->row_line > g->cbot)
+        return 0;
+    /* On and off for 2 * BR frames each. */
+    return g->sc || !((frame / (2u * (g->br ? g->br : 1u))) & 1u);
 }

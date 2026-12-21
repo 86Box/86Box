@@ -3899,6 +3899,8 @@ static const struct {
     { &ibmat_2mb_device    },
     { &ibmat_device        },
     { &genericat_device    },
+    // Bank switched RAM Expansion Cards
+    { &ec1834_mem_device   },
     // UMB Cards
     { &genumb_device       },
     // EMS Cards

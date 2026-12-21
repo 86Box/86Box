@@ -54,6 +54,7 @@
 #include "cpu.h"
 #include "pentium_stepping.h"
 #include <86box/device.h>
+#include <86box/ec1834.h>
 #include <86box/timer.h>
 #include <86box/cassette.h>
 #include <86box/cartridge.h>
@@ -1167,6 +1168,8 @@ load_input_devices(void)
         else if (kbd == &keyboard_lk250_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (kbd == &keyboard_mindset_device)
+            keyboard_type = KEYBOARD_TYPE_INTERNAL;
+        else if (kbd == &keyboard_k7673_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (machine_has_bus(machine, MACHINE_BUS_PS2_PORTS))
             keyboard_type = KEYBOARD_TYPE_PS2;

@@ -57,6 +57,7 @@ struct softfloat_status_t
 
     bool softfloat_denormals_are_zeros;
     bool softfloat_flush_underflow_to_zero;
+    bool softfloat_underflow_when_exact; /* 8087: masked underflow is flagged without loss of accuracy too */
 
     /*----------------------------------------------------------------------------
     | Rounding precision for 80-bit extended double-precision floating-point.
