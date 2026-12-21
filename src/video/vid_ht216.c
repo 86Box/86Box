@@ -184,7 +184,8 @@ ht216_recalc_bank_regs(ht216_t *ht216, int mode)
 
 /* The display start: the CRTC's, doubled where the address counter counts
    in units of 8 bytes (the VRAM II's 256-colour modes), with F6h bits 5-4,
-   the 256 KB bank the display is in, above it. */
+   the 256 KB bank the display is in, above it. (F6h bit 7 is the split
+   screen's wrap at the bank boundary, not a start address.) */
 static void
 ht216_set_start_address(ht216_t *ht216)
 {
@@ -194,9 +195,6 @@ ht216_set_start_address(ht216_t *ht216)
     if (ht216->start_x2)
         svga->memaddr_latch <<= 1;
     svga->memaddr_latch += ((ht216->ht_regs[0xf6] & 0x30) << 12);
-
-    if (ht216->ht_regs[0xf6] & 0x80)
-        svga->memaddr_latch = ((ht216->ht_regs[0xf6] & 0x30) << 12);
 }
 
 void
