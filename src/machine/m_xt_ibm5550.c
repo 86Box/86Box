@@ -505,7 +505,7 @@ The IBM 5550 has different IRQ assignments like the 6580 Displaywriter System.
 | 80000h        | 128 KB Expansion RAM Card | /                         | 
 | A0000h        | Video RAM (Font 16: 144 KB, Font 24: 256 KB)          | 
 | E0000h        | 4 KB Code/Attribute Buffer                            | 
-| E8000h        | ? KB Hard Disk Control Local Memory (not implemented) | 
+| E8000h        | 512B Hard Disk Control Local Memory (not implemented) | 
 | F0000h        | Kanji Font Card                                       | 
 | F8000h        | 32 KB IPL ROM                                         | 
 | FC000h        | 16 KB IPL ROM                                         | 
@@ -2044,11 +2044,12 @@ xxxx x111: Main RAM 256 KB
 xxxx x110: Main RAM 384 KB
 xxxx x100: Main RAM 512 KB
 xxxx x000: Main RAM 640 KB
-xxxx 1xxx: Serial port 3f8h
-xxx1 xxxx: Serial port 2f8h
+xxxx 0xxx: Serial port COM1 3f8h
+xxx0 xxxx: Serial port COM2 2f8h (option card)
+xx0x xxxx: Printer port?
 */
         case 0xA3:
-            ret = 0x08;
+            ret = 0xD0;
             if (mem_size < 384)
                 ret |= 0x07;
             else if (mem_size < 512)
@@ -2068,7 +2069,7 @@ xxx1 xxxx: Serial port 2f8h
         case 0xA7:
             ret = 0;
             break;
-        /* 5535-M memory configuration block. */
+        /* 5550-M, 5535-M memory configuration block. */
         case 0x284: /* block-present bitmap, low half */
         case 0x285: /* block-present bitmap, high half */
             ret = (port & 1) ? (epoch->mem_present >> 8) : (epoch->mem_present & 0xff);
@@ -2154,7 +2155,7 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
                Value 0x4F is also the POST restart command: it resets the
                processor, but only after the IPL has named the stage it wants
                to resume at (F9128/other checkpoints write other values). 
-               xxx0 xxxx: Testmode LED (5551-M) */
+               xxx0 xxxx: Testmode LED On (5551-M) */
             if ((epoch_is_5535 || epoch_is_5550m) && epoch->resetarmed && (val == 0x4f)) {
                 epoch->resetarmed = 0;
                 epoch->warmstart  = 1;
@@ -2167,7 +2168,8 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
             epoch->parityerror = 0;
             break;
         case 0xA4:
-            epoch->bat_count = 80 * (val & 0x0F);
+            if (epoch_is_5550m)
+                epoch->bat_count = 80 * (val & 0x0F);
             break;
         case 0xA6:
             /* Software timer (IRQ7) arm/ack. Bit 0 set arms it; a write
@@ -2467,10 +2469,12 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
 }
 
 /*
-I/O 61h R
-xxxx xx1x: Beep input?
+I/O 60h R Data    (Mirror: 64h, also 60-67h mirrored in 68-6Fh, 70-77h, 78-7Fh)
+I/O 61h R Control (Mirror: 65h)
+xxxx xx1x: Beep input
 xxxx x1xx: KB -CLK?
 xxxx 1xxx: KB -DATA?
+I/O 66h R Key Lock
 */
 static uint8_t
 kbd_read(uint16_t port, void *priv)
@@ -2520,6 +2524,9 @@ kbd_read(uint16_t port, void *priv)
                 ret |= 0x02;
 
             break;
+        case 0x62 ... 0x67: /* 0x66 bit 0: -Key Lock on the front panel */
+            ret = 0xff;
+            break;
         default:
             break;
     }
@@ -2547,7 +2554,7 @@ kbd_init(const device_t *info)
 
     kbd = (epochkbd_t *) calloc(1, sizeof(epochkbd_t));
 
-    io_sethandler(0x0060, 4,
+    io_sethandler(0x0060, 8,
                   kbd_read, NULL, NULL, kbd_write, NULL, NULL, kbd);
     keyboard_send = kbd_adddata_ex;
     kbd_reset(kbd);
@@ -3233,10 +3240,14 @@ epoch_fontcard_init(epoch_t *epoch)
                     epoch_fontcard_readw, NULL, epoch_fontcard_writeb,
                     epoch_fontcard_writew, NULL, NULL, MEM_MAPPING_EXTERNAL,
                     epoch);
-    mem_mapping_disable(&epoch->fontcard_map);
     io_sethandler(0x160, 0x000b, epoch_fontcard_in, NULL, NULL,
                   epoch_fontcard_out, NULL, NULL, epoch);
     epoch_fontcard_set_page(epoch, 0);
+    
+    /* The 3477's font ROM window always appears. */
+    if (!epoch_is_3477)
+        mem_mapping_disable(&epoch->fontcard_map);
+
     epoch_log("font card: %s, %u pages installed\n", path, epoch->fontcard_pages);
 }
 
@@ -3264,13 +3275,10 @@ epoch_ibm5550m_init(epoch_t *epoch)
     /* Only the 5535-M has the memory configuration block at 0x280-0x28A. */
     io_sethandler(0x280, 0x000B,
                   epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
-    /* One 128 KB block per bitmap bit; the IPL walks the bits that are
-       clear, so a present block is a zero bit. */
-    epoch->mem_present = (uint16_t) ~((1u << (mem_size >> 7)) - 1u);
 
-    /* Only the 5535-M's IPL uses the status register file at 0x368/0x36A. */
-    // io_sethandler(0x368, 0x0003,
-    //               epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+    /* The real 5550-M returns this value at 0x284 */
+    epoch->mem_present = 0xfffe;
+
     io_sethandler(0x0390, 0x0006, epoch_misc_in, NULL, NULL,
                   epoch_misc_out, NULL, NULL, epoch);
 
@@ -3442,7 +3450,7 @@ epoch_close(void *priv)
     }
     fp = fopen("ram_low.dmp", "wb");
     if (fp != NULL) {
-        fwrite(ram, 0x100000, 1, fp);
+        fwrite(ram, 0x40000, 1, fp);
         fclose(fp);
     }
     epoch_log("closed %04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X ES=%04X DI=%04X DS=%04X SI=%04X\n",

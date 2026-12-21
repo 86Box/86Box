@@ -1221,6 +1221,18 @@ msgstr ""
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr ""
 
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), multicast (224.0.0.0/4), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+
 msgid "Ports (COM & LPT)"
 msgstr ""
 
@@ -6600,22 +6612,7 @@ msgstr ""
 msgid "FM interrupt (SW5/SW6)"
 msgstr ""
 
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
-
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
 msgstr ""
 
 msgid "Enable MIDI interrupt (SW10 off)"
@@ -6678,32 +6675,11 @@ msgstr ""
 msgid "The parent image of this disk image cannot be read."
 msgstr ""
 
-msgid "Board ROM (128 KiB)"
+msgid "SB IRQ"
 msgstr ""
 
-msgid "Host SCSI ID (SW1 1-3)"
+msgid "SCSI address"
 msgstr ""
 
-msgid "IRQ (SW1 4-6)"
-msgstr ""
-
-msgid "INT2 (IRQ 6)"
-msgstr ""
-
-msgid "INT3 (IRQ 9)"
-msgstr ""
-
-msgid "DMA switch (SW1 7-8)"
-msgstr ""
-
-msgid "ROM window address (SW2 1-7)"
-msgstr ""
-
-msgid "ROM accessible at power-on (SW2-8)"
-msgstr ""
-
-msgid "I/O base (SW3/SW4)"
-msgstr ""
-
-msgid "Transfer mode (SW5)"
+msgid "SCSI IRQ"
 msgstr ""

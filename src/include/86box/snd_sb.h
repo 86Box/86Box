@@ -283,6 +283,16 @@ typedef struct sb_t {
        codec's DAC and its filter, there is no SB Pro output filter. */
     uint8_t crystal_dac;
     double  crystal_dac_z[2][2];
+
+    /* Optional proprietary CD-ROM interface variants.  Only one of these
+       is populated, according to the card's selected board variant. */
+    void   *mke;
+    void   *sony;
+    void   *mitsumi;
+    void   *philips;
+
+    /* AIC-6360 child on the Sound Blaster 16 SCSI-2 (CT1770/CT1779). */
+    void   *aic6360;
 } sb_t;
 
 typedef struct goldfinch_t {

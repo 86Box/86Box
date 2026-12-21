@@ -114,7 +114,7 @@ constexpr unsigned int OSC_DAC_BITS = 12;
  */
 //@{
 constexpr unsigned int OFFSET_6581 = 0x380;
-constexpr unsigned int OFFSET_8580 = 0x9c0;
+MAYBE_UNUSED constexpr unsigned int OFFSET_8580 = 0x9c0;
 //@}
 
 
@@ -252,6 +252,7 @@ bool SID::setOutputBoard(OutputBoard board)
     case OutputBoard::C64:
     case OutputBoard::C64C:
     case OutputBoard::Direct:
+    case OutputBoard::SSI2001:
         externalFilter.setOutputBoard(board, model);
         return true;
     }

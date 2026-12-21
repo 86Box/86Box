@@ -211,7 +211,7 @@ void* pxl380_init(const device_t* info)
 
     pxl380->luma_thresh = device_get_config_int("luma_thresh") / 100.;
 
-    mouse_set_buttons(2);
+    tablet_set_buttons(2);
     mouse_set_poll_ex(NULL, NULL);
 
     return pxl380;
