@@ -19843,7 +19843,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &neomagic_nm2093_onboard_device,
-        .snd_device               = &cs4236_tp380d_device, /* CS4236, confirmed by I25 = 03 [M]; power-on mixer state as measured */
+        .snd_device               = &cs4236b_tp380d_device, /* CS4236B: control index 1 reads CBh [M]; power-on mixer state as measured */
         .net_device               = NULL,
         .pcmcia_device            = &pcic_pd6729_onboard_device,
         .aliases                  = { "IBM 2635", "" }

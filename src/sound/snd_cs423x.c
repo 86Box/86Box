@@ -47,6 +47,7 @@
 
 #define CRYSTAL_NOEEPROM 0x100
 #define CRYSTAL_TP380D   0x200 /* power-on mixer state measured on the ThinkPad 380D */
+#define TP380D_CHIP_ID   0xcb  /* C1/X25 on the 380D: CS4236B, revision C/D */
 
 enum {
     CRYSTAL_CS4232  = 0x32, /* no chip ID; dummy value */
@@ -208,7 +209,7 @@ cs423x_read(uint16_t addr, void *priv)
 
         case 4: /* Control Indirect Data Register (CS4236B+) / Control Data Register (CS4236) */
             if (dev->type >= CRYSTAL_CS4236B)
-                ret = dev->indirect_regs[dev->regs[3]];
+                ret = dev->indirect_regs[dev->regs[3] & 0x0f]; /* the 380D keeps all eight index bits */
             break;
 
         case 5: /* Control/RAM Access */
@@ -349,7 +350,7 @@ cs423x_write(uint16_t addr, uint8_t val, void *priv)
                 case 9: /* Power Management (CS4235+) */
                     if (dev->type < CRYSTAL_CS4235)
                         return;
-                    if ((dev->indirect_regs[dev->regs[3]] & 0x80) && !(val & 0x80)) {
+                    if ((dev->indirect_regs[dev->regs[3] & 0x0f] & 0x80) && !(val & 0x80)) {
                         cs423x_reset(dev);
                         return;
                     }
@@ -359,7 +360,7 @@ cs423x_write(uint16_t addr, uint8_t val, void *priv)
                 default:
                     break;
             }
-            dev->indirect_regs[dev->regs[3]] = val;
+            dev->indirect_regs[dev->regs[3] & 0x0f] = val;
             break;
 
         case 5: /* Control/RAM Access */
@@ -1108,7 +1109,7 @@ cs423x_reset(void *priv)
     memset(dev->regs, 0, sizeof(dev->regs));
     dev->regs[1] = 0x80;
     memset(dev->indirect_regs, 0, sizeof(dev->indirect_regs));
-    dev->indirect_regs[1] = dev->type;
+    dev->indirect_regs[1] = dev->tp380d ? TP380D_CHIP_ID : dev->type;
     if (dev->type == CRYSTAL_CS4238B)
         dev->indirect_regs[2] = 0x20;
 
@@ -1178,7 +1179,7 @@ cs423x_init(const device_t *info)
             dev->ad1848_type = (dev->type >= CRYSTAL_CS4235) ? AD1848_TYPE_CS4235 : ((dev->type >= CRYSTAL_CS4236B) ? AD1848_TYPE_CS4236B : (dev->type >= CRYSTAL_CS4236) ? AD1848_TYPE_CS4236 : AD1848_TYPE_CS4232);
 
             /* Different Chip Version and ID values (N/A on CS4236), which shouldn't be reset by ad1848_init. */
-            dev->ad1848.xregs[25] = dev->type;
+            dev->ad1848.xregs[25] = dev->tp380d ? TP380D_CHIP_ID : dev->type;
 
             /* Same EEPROM structure on CS4236+. CS4232 is different. */
             if (dev->type == CRYSTAL_CS4232)
@@ -1462,11 +1463,11 @@ const device_t cs4235_onboard_device = {
     .config        = NULL
 };
 
-const device_t cs4236_tp380d_device = {
-    .name          = "Crystal CS4236 (ThinkPad 380D On-Board)",
-    .internal_name = "cs4236_tp380d",
+const device_t cs4236b_tp380d_device = {
+    .name          = "Crystal CS4236B (ThinkPad 380D On-Board)",
+    .internal_name = "cs4236b_tp380d",
     .flags         = DEVICE_ISA16 | DEVICE_AUDIO_IN,
-    .local         = CRYSTAL_CS4236 | CRYSTAL_NOEEPROM | CRYSTAL_TP380D,
+    .local         = CRYSTAL_CS4236B | CRYSTAL_NOEEPROM | CRYSTAL_TP380D,
     .init          = cs423x_init,
     .close         = cs423x_close,
     .reset         = cs423x_reset,
