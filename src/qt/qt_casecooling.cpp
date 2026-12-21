@@ -339,13 +339,15 @@ bool SettingsSound::editCooling(QWidget *parent)
     QLabel *titles[]={ui->labelFanCpu,ui->labelFanPsu,ui->labelFanCase};
     QComboBox *model[PS_FAN_COUNT];
     QSpinBox *rpm[PS_FAN_COUNT];
+    const int first=ui->comboFanCpu->isHidden() ? PS_FAN_PSU : PS_FAN_CPU;
     auto *control=new QComboBox(fans);
+    if (first!=PS_FAN_CPU) control->hide();
     control->setObjectName("coolingControl");
     control->setModel(ui->comboFanControl->model());
     control->setCurrentIndex(ui->comboFanControl->currentIndex());
     control->setToolTip(ui->comboFanControl->toolTip());
-    for (int i=0;i<PS_FAN_COUNT;i++) {
-        int row=i*3;
+    for (int i=first;i<PS_FAN_COUNT;i++) {
+        int row=(i-first)*3;
         auto *view=new Illustration(fans);
         auto *picker=model[i]=new QComboBox(fans);
         auto *spin=rpm[i]=new QSpinBox(fans);
@@ -399,7 +401,7 @@ bool SettingsSound::editCooling(QWidget *parent)
     for (int j=0;j<ui->comboBoxStorageCase->count();++j)
         if (selected==storage_case_name(ui->comboBoxStorageCase->itemData(j).toUInt()))
             ui->comboBoxStorageCase->setCurrentIndex(j);
-    for (int i=0;i<PS_FAN_COUNT;i++) {
+    for (int i=first;i<PS_FAN_COUNT;i++) {
         source[i]->setCurrentIndex(qMax(0,model[i]->currentIndex()-1));
         speed[i]->setValue(model[i]->currentIndex() ? rpm[i]->value() : 0);
     }

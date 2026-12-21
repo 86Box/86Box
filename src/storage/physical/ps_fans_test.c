@@ -119,6 +119,18 @@ static int test_reset(void)
     ps_fans_sample(fresh, &after);
     for (int i=0; i<PS_FAN_COUNT; ++i)
         CHECK(after.rpm[i] > 0 && after.rpm[i] < before.rpm[i]);
+    ps_fans *restarted = ps_fans_create_models(RATE, "desktop-coupled", 4500, 3000, 1900, models);
+    CHECK(restarted);
+    ps_fans_resume(restarted, fresh);
+    ps_cooling powered;
+    ps_fans_sample(restarted, &powered);
+    for (int i=0; i<PS_FAN_COUNT; ++i)
+        CHECK(powered.rpm[i] == after.rpm[i] && powered.duty[i] == 255);
+    ps_fans_render(restarted, NULL, NULL, RATE/10);
+    ps_fans_sample(restarted, &powered);
+    for (int i=0; i<PS_FAN_COUNT; ++i)
+        CHECK(powered.rpm[i] > after.rpm[i]);
+    ps_fans_destroy(restarted);
     ps_fans_render(fresh, NULL, NULL, 18*RATE);
     ps_fans_sample(fresh, &after);
     CHECK(!after.rpm[0] && !after.rpm[1] && !after.rpm[2]);

@@ -33,9 +33,16 @@ immediately on a machine without an active ACPI handler. With a handler,
 a short press sends the guest a button event. Hold for four seconds to
 force power off. While powered off, the window stays open and the mechanical
 mixer continues until the motors stop (up to 30 seconds). Press Power again
-to start a fresh boot.
+to start a fresh boot. If the motors are still turning, the fans and hard
+drives accelerate from their remaining speed. Floppy and optical drives
+continue coasting until their controllers request motion.
 
 ## Fan control
+
+CPU cooling is optional on socketed 386DX-class upgrades, 486 sockets,
+Pentium sockets and Slot 1/2. Earlier packages and soldered processors
+without these mounts omit the CPU cooler. A stale CPU fan configuration
+does not start its motor. PSU and case fans remain available independently.
 
 RPM sets the full-speed operating point. The PSU always runs at that
 setting. The case fan uses it until a wired motherboard output takes
@@ -192,7 +199,8 @@ ctest --test-dir build-fans -R cooling_fans -V
 
 The test checks startup, rotor, motor and blade frequencies, dual fans, mixing across
 unequal block sizes, every case preset, thermal recovery, fan stop and restart,
-fixed PSU speed, sample continuity across hard reset and coast-down after a power cut. It reports the time to
+fixed PSU speed, sample continuity across hard reset, coast-down after a power
+cut and acceleration when power returns mid-coast. It reports the time to
 render 60 seconds of three fans on the dry desktop at 48 kHz. The
 timing excludes the rest of the emulator.
 

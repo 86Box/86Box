@@ -220,6 +220,16 @@ static atomic_int fan_tach[PS_FAN_COUNT];
 static unsigned coast_frames;
 static int power_cut, coast_drain;
 
+/* Socketed 386 upgrades and later desktop coolers. Use the actual
+ * installed package, not the board's list of possible upgrades. */
+int storage_cpu_fan_supported(uint32_t package)
+{
+    return !!(package & (CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386 | CPU_PKG_486DLC |
+                         CPU_PKG_486BL | CPU_PKG_SOCKET1 | CPU_PKG_SOCKET3 |
+                         CPU_PKG_SOCKET3_PC330 | CPU_PKG_SOCKET4 | CPU_PKG_SOCKET5_7 |
+                         CPU_PKG_SOCKET8 | CPU_PKG_SLOT1 | CPU_PKG_SLOT2 | CPU_PKG_SOCKET370));
+}
+
 int storage_fan_rpm(unsigned role)
 {
     return role < PS_FAN_COUNT ? atomic_load_explicit(&fan_tach[role], memory_order_relaxed) : 0;
@@ -288,7 +298,14 @@ static struct powered_hdd {
     drive_slot saved;
 } powered[HDD_COUNT];
 
+static drive_slot coasting_media[FDD_COUNT + CD_COUNT];
 static int restart_fans;
+
+static int spinning(const drive_slot *slot)
+{
+    ps_state state;
+    return slot->drive && ps_get_state(slot->drive,&state) && state.rpm > 1.;
+}
 
 void storage_physics_restart_fans_on_reset(void)
 {
@@ -297,20 +314,39 @@ void storage_physics_restart_fans_on_reset(void)
 
 void storage_physics_preserve_motors(void)
 {
-    const int keep_fans = !restart_fans;
+    const int hardware_change = restart_fans;
     restart_fans = 0;
-    if (!timeline || power_cut) return;
-    synchronize();
+    if (!timeline) return;
+    /* During power-off the coast mixer owns time. The frozen guest clock
+     * must not advance a second partial block when the power returns. */
+    if (!power_cut) synchronize();
     stop_worker();
-    if (keep_fans) {
+    if (power_cut && (coast_drain || coast_frames >= 30*RATE)) return;
+    ps_cooling state = {0};
+    if (power_cut && fans) ps_fans_sample(fans,&state);
+    if (!hardware_change && (!power_cut || state.rpm[0] || state.rpm[1] || state.rpm[2])) {
         powered_fans = fans;
         fans = NULL;
-    } else if (trace && fans)
+    } else if (trace && fans && hardware_change)
         always_log("Cooling restart after hardware change\n");
+    if (power_cut && !hardware_change) {
+        /* Removable mechanisms coast until the new controller asserts its
+         * motor line. Discard old read requests and their completion IDs. */
+        for (unsigned i=0;i<FDD_COUNT+CD_COUNT;i++) {
+            drive_slot *slot=&slots[i<FDD_COUNT ? i : i+HDD_COUNT];
+            if (!spinning(slot)) continue;
+            if (i>=FDD_COUNT) ps_optical_observe(slot->drive,NULL);
+            slot->generation=slot->rendered=0;
+            slot->floppy_rpm=0;
+            coasting_media[i]=*slot;
+            slot->drive=NULL;
+        }
+    }
     for (unsigned i=0;i<HDD_COUNT;i++) {
         drive_slot *slot=&slots[FDD_COUNT+i];
-        if (!powered[i].path || !slot->drive || !slot->running) continue;
-        advance(slot,(unsigned)render_frame);
+        if (!powered[i].path || !slot->drive) continue;
+        if (power_cut ? !spinning(slot) : !slot->running) continue;
+        if (!power_cut) advance(slot,(unsigned)render_frame);
         powered[i].saved=*slot;
         slot->drive=NULL;
     }
@@ -328,6 +364,7 @@ void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsig
         *slot=p->saved;
         p->saved.drive=NULL;
         slot->rendered=slot->idle=0;
+        slot->running=1;
         ps_access(slot->drive,slot->position,PS_IDLE,1);
         if (trace) {
             ps_state state;
@@ -417,8 +454,23 @@ void storage_physics_start(const int *clock)
     active_case=ps_case_name(storage_case);
     if (timeline) {
         desk=ps_surface_create(RATE,active_case);
-        if (fan_cpu_rpm || fan_psu_rpm || fan_case_rpm)
-            fans=ps_fans_create_models(RATE,active_case,fan_cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
+        const int cpu_rpm = cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0;
+        if (cpu_rpm || fan_psu_rpm || fan_case_rpm)
+            fans=ps_fans_create_models(RATE,active_case,cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
+    }
+    for (unsigned i=0;i<FDD_COUNT+CD_COUNT;i++) {
+        drive_slot *saved=&coasting_media[i];
+        if (!saved->drive) continue;
+        if (timeline) {
+            slots[i<FDD_COUNT ? i : i+HDD_COUNT]=*saved;
+            if (trace) {
+                ps_state state;
+                ps_get_state(saved->drive,&state);
+                always_log("Storage %s %u coasting at %.3f rpm after power-on\n",
+                           i<FDD_COUNT ? "FDD" : "optical", i<FDD_COUNT ? i : i-FDD_COUNT,state.rpm);
+            }
+        } else ps_destroy(saved->drive);
+        *saved=(drive_slot){0};
     }
     if (powered_fans) {
         ps_fans_resume(fans, powered_fans);

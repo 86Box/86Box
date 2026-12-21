@@ -20,6 +20,7 @@ unsigned storage_physics_scsi_sense(unsigned id);
 void storage_physics_restart_fans_on_reset(void);
 void storage_physics_preserve_motors(void);
 int storage_physics_coasting(void);
+int storage_cpu_fan_supported(uint32_t package);
 int storage_fan_rpm(unsigned role);
 int sound_coast_tick(void);
 void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsigned preset,

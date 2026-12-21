@@ -27,6 +27,7 @@ extern "C" {
 #include <86box/sound.h>
 #ifdef PHYSICAL_STORAGE
 #include <86box/storage_physics.h>
+#include "cpu_table.h"
 #include "../storage/physical/physical_storage.h"
 #endif
 #include <86box/ini.h>
@@ -45,6 +46,7 @@ extern "C" {
 #include "qt_settings_completer.hpp"
 
 #include "qt_settingssound.hpp"
+#include "qt_settingsmachine.hpp"
 #include "qt_util.hpp"
 #include "ui_qt_settingssound.h"
 #include "qt_fmradiodialog.hpp"
@@ -113,6 +115,25 @@ SettingsSound::SettingsSound(QWidget *parent)
     setupFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu, fan_cpu_rpm);
     setupFan(PS_FAN_PSU, ui->comboFanPsu, ui->spinFanPsu, fan_psu_rpm);
     setupFan(PS_FAN_CASE, ui->comboFanCase, ui->spinFanCase, fan_case_rpm);
+
+    auto *page = parent ? parent->findChild<SettingsMachine *>() : nullptr;
+    auto *family = page ? page->findChild<QComboBox *>("comboBoxCPU") : nullptr;
+    const auto updateCooling = [this, family] {
+        const auto *selected = family && family->currentData().isValid()
+                               ? &cpu_families[family->currentData().toInt()] : cpu_f;
+        const bool available = selected && storage_cpu_fan_supported(selected->package);
+        ui->labelFanCpu->setVisible(available);
+        ui->comboFanCpu->setVisible(available);
+        ui->spinFanCpu->setVisible(available);
+        ui->labelFanControl->setVisible(available);
+        ui->comboFanControl->setVisible(available);
+    };
+    if (family) {
+        connect(family, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateCooling);
+        // Repopulating the family list blocks the combo's own signal.
+        connect(page, &SettingsMachine::currentMachineChanged, this, updateCooling);
+    }
+    updateCooling();
 #else
     ui->tabWidgetSound->removeTab(ui->tabWidgetSound->indexOf(ui->tabFans));
     ui->labelStorageCase->hide();
@@ -541,10 +562,10 @@ SettingsSound::save(int soft)
 #ifdef PHYSICAL_STORAGE
     storage_case = ui->comboBoxStorageCase->currentData().toUInt();
     fan_control  = ui->comboFanControl->currentData().toInt();
-    fan_cpu_rpm  = ui->spinFanCpu->value();
+    fan_cpu_rpm  = ui->comboFanCpu->isHidden() ? 0 : ui->spinFanCpu->value();
     fan_psu_rpm  = ui->spinFanPsu->value();
     fan_case_rpm = ui->spinFanCase->value();
-    fan_models[PS_FAN_CPU] = selectedFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu);
+    fan_models[PS_FAN_CPU] = fan_cpu_rpm ? selectedFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu) : nullptr;
     fan_models[PS_FAN_PSU] = selectedFan(PS_FAN_PSU, ui->comboFanPsu, ui->spinFanPsu);
     fan_models[PS_FAN_CASE] = selectedFan(PS_FAN_CASE, ui->comboFanCase, ui->spinFanCase);
 #endif

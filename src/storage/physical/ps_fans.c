@@ -121,6 +121,7 @@ struct ps_fans {
     int rated[PS_FAN_COUNT];
     float cpu_c, case_c, inlet_c;
     uint8_t duty[PS_FAN_COUNT];
+    int unpowered;
     float leak, cover, cover_k;
     struct ps_room *room;
 };
@@ -284,8 +285,19 @@ void ps_fans_resume(ps_fans *f, ps_fans *previous)
         /* Paired fans occupy consecutive rotor slots. Copy their complete
          * state so even a reset between motor updates preserves phase. */
         const unsigned count = f->entries[i] && f->entries[i]->second_mm ? 2 : 1;
-        memcpy(f->primary[i], previous->primary[i], count * sizeof(rotor));
-        f->duty[i] = previous->duty[i];
+        for (unsigned j = 0; j < count; ++j) {
+            rotor *r = &f->primary[i][j];
+            const uint32_t line_step = r->line_step;
+            const float drive = r->drive;
+            *r = previous->primary[i][j];
+            /* A power cycle restores motor voltage, including AC excitation.
+             * A reset without power loss preserves the previous PWM instead. */
+            if (previous->unpowered) {
+                r->line_step = line_step;
+                r->drive = drive;
+            }
+        }
+        if (!previous->unpowered) f->duty[i] = previous->duty[i];
     }
     if (f->enclosure == previous->enclosure) {
         f->cover = previous->cover;
@@ -298,6 +310,7 @@ void ps_fans_resume(ps_fans *f, ps_fans *previous)
 void ps_fans_power_cut(ps_fans *f)
 {
     if (!f) return;
+    f->unpowered = 1;
     memset(f->duty, 0, sizeof(f->duty));
     for (unsigned j = 0; j < f->count; ++j) {
         f->fan[j].drive = 0;

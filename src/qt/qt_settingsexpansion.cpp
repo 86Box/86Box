@@ -232,13 +232,15 @@ static QVector<Control> cardControls(int machine)
         {"checkBoxXga", tr("Graphics"), "display", nullptr, &xga_device, xga_standalone_enabled, Editor::DISPLAY},
         {"checkBoxDa2", tr("Graphics"), "display", nullptr, &ps55da2_device, da2_standalone_enabled, Editor::DISPLAY},
         {"comboBoxUsbCard", tr("USB"), "usb_port", usb_card_get_device, nullptr, usb_card_type, Editor::PORTS},
-        {"comboBoxFD", tr("Floppy controllers"), "floppy_35", fdc_card_getdevice, nullptr, fdc_current[0], Editor::STORAGE},
         {"comboBoxCDInterface", tr("CD-ROM interfaces"), "cdrom", cdrom_interface_get_device, nullptr, cdrom_interface_current, Editor::STORAGE},
         {"comboBoxRTC", tr("Clock cards"), "clock_card", isartc_get_device, nullptr, isartc_type, Editor::OTHER},
         {"checkBoxPOSTCard", tr("Diagnostics"), "diagnostics", nullptr, &postcard_device, postcard_enabled, Editor::OTHER},
         {"checkBoxKeyCard", tr("Other peripherals"), "other_peripherals", nullptr, &novell_keycard_device, novell_keycard_enabled, Editor::OTHER},
         {"checkBoxMPU401", tr("MIDI"), "midi", nullptr, mca ? &mpu401_mca_device : &mpu401_device, mpu401_standalone_enable, Editor::SOUND},
     };
+    // PC-98 always uses its native FDC, even with a stale PC card selection.
+    if (!IS_ARCH(machine, MACHINE_PC98))
+        result.append({"comboBoxFD", tr("Floppy controllers"), "floppy_35", fdc_card_getdevice, nullptr, fdc_current[0], Editor::STORAGE});
     for (int i = 1; i <= 4; ++i) {
         const auto digit = QByteArray::number(i);
         result.append({"comboBoxSoundCard" + digit, tr("Sound"), "sound", sound_card_getdevice, nullptr, sound_card_current[i-1], Editor::SOUND});
@@ -2793,13 +2795,6 @@ void SettingsExpansion::refresh()
     syncDevices();
     preview->layout=&board();
     preview->mainBoard=!active;
-#ifdef PHYSICAL_STORAGE
-    const auto cooling=settings->sound ? settings->sound->cpuCooling()
-                                       : qMakePair(QByteArray(fan_models[PS_FAN_CPU]),fan_cpu_rpm);
-    preview->fanId=cooling.first;
-    const auto *fan=ps_fan_profile_find(PS_FAN_CPU,preview->fanId.constData());
-    preview->fanWidth=!active && cooling.second ? (fan ? fan->width_mm : 50) : 0;
-#endif
     preview->occupied.clear();
     preview->cardEdges.clear();
     preview->cardModels.clear();
@@ -2833,6 +2828,14 @@ void SettingsExpansion::refresh()
         if (w->isEnabled() && w->isChecked())
             preview->weitek=preview->coprocessors.lookup(weitek_4167_supported(&selected,id)?"4167":"3167");
     }
+#ifdef PHYSICAL_STORAGE
+    const auto cooling=settings->sound ? settings->sound->cpuCooling()
+                                       : qMakePair(QByteArray(fan_models[PS_FAN_CPU]),fan_cpu_rpm);
+    preview->fanId=cooling.first;
+    const auto *fan=ps_fan_profile_find(PS_FAN_CPU,preview->fanId.constData());
+    preview->fanWidth=!active && cooling.second && storage_cpu_fan_supported(preview->cpuPackage)
+                      ? (fan ? fan->width_mm : 50) : 0;
+#endif
     // Reserve separate bays on the estimated layout. A measured board only
     // receives a companion at a matching, explicitly identified footprint.
     if (schematic && !active) {
@@ -3428,6 +3431,7 @@ struct Choice {
     bool installed=false;
     QString replacesPrimary;
     const device_t *device=nullptr;
+    bool replacesInternal=false;
 };
 
 class CardRowItem final : public QTreeWidgetItem {
@@ -3618,7 +3622,10 @@ public:
             apply->setEnabled(choice>=0 && !(replacing && choices[choice].installed));
             apply->setDefault(true);
             const bool replacePrimary=choice>=0 && !choices[choice].replacesPrimary.isEmpty();
-            apply->setText(replacePrimary ? tr("Replace primary") : replacing ? tr("Change card") : tr("Add card"));
+            apply->setText(replacePrimary ? tr("Replace primary") :
+                           choice>=0 && choices[choice].replacesInternal ? tr("Replace internal FDC") :
+                           replacing ? tr("Change card") : tr("Add card"));
+            apply->setMinimumWidth(apply->sizeHint().width());
         };
         auto refill=[=,&choices] {
             QSignalBlocker block(list);
@@ -3737,6 +3744,14 @@ int SettingsExpansion::occupiedBay(const Expansion::Slot &slot) const
     return 0;
 }
 
+static int emptyCardSelection(const QByteArray &binding)
+{
+    // Removing the add-in card restores the machine default. Respect an
+    // explicitly disabled controller when undoing an addition in Settings.
+    if (binding=="comboBoxFD" && fdc_current[0]!=FDC_NONE) return FDC_INTERNAL;
+    return 0;
+}
+
 void SettingsExpansion::chooseCard(int row)
 {
     if (row<0 || row>=board().connectors.size()) return;
@@ -3771,7 +3786,11 @@ void SettingsExpansion::chooseCard(int row)
         const bool replacePrimary=control.name=="comboBoxVideo" && !current && combo && combo->currentData().toInt()!=VID_NONE;
         if (control.single) {
             if (!check || !check->isEnabled() || (!current && check->isChecked())) continue;
-        } else if (!combo || !combo->isEnabled() || (!current && !replacePrimary && combo->currentData().toInt()!=0)) continue;
+        } else if (!combo || !combo->isEnabled()) continue;
+        // Internal is the default even on an XT. It occupies no slot, but
+        // selecting an external FDC must replace it, never add a second one.
+        const bool replaceFdc=control.name=="comboBoxFD" && combo->currentData().toInt()==FDC_INTERNAL;
+        if (!control.single && !current && !replacePrimary && !replaceFdc && combo->currentData().toInt()!=0) continue;
         for (int i=0;i<(control.single ? 1 : combo->count());++i) {
             const device_t *dev=control.single ? control.single : cardAt(combo,control,i);
             if (!dev || !dev->internal_name) continue;
@@ -3790,7 +3809,7 @@ void SettingsExpansion::chooseCard(int row)
                 physicalName(physical),meta.manufacturer,meta.chipset,meta.year,
                 control.single ? QVariant(true) : combo->itemData(i),
                 current && old.card==id,
-                replacePrimary ? cleanName(combo->currentText()) : QString(),dev});
+                replacePrimary ? cleanName(combo->currentText()) : QString(),dev,replaceFdc});
         }
     }
     if (!active || (fixedBridgeActive() && layout.riser)) {
@@ -3870,7 +3889,7 @@ void SettingsExpansion::chooseCard(int row)
         QMessageBox::question(this,tr("Voodoo SLI"),tr("Remove both Voodoo cards? To keep one, turn off SLI in the Voodoo settings."),
                               QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
         return;
-    if ((different && !setDevice(old.control,0)) || !setDevice(chosen.binding,chosen.value)) {
+    if ((different && !setDevice(old.control,emptyCardSelection(old.control))) || !setDevice(chosen.binding,chosen.value)) {
         setDevice(old.control,restore);
         QMessageBox::information(this,tr("Expansion card"),tr("This device is required or its configuration changed. The previous selection was kept."));
         refresh();
@@ -3928,7 +3947,7 @@ void SettingsExpansion::removeSlot(int row)
         } else if (auto *combo = settings->findChild<QComboBox *>(name)) {
             if (!combo->isEnabled())
                 return;
-            const int idx = combo->findData(0);
+            const int idx = combo->findData(emptyCardSelection(old.control));
             if (idx < 0) {
                 QMessageBox::information(this, tr("Expansion card"), tr("This device is required and cannot be removed."));
                 return;
@@ -4372,7 +4391,8 @@ void SettingsExpansion::openLive(QWidget *parent)
         }
     }
 #ifdef PHYSICAL_STORAGE
-    const int speeds[]={fan_cpu_rpm,fan_psu_rpm,fan_case_rpm};
+    const int speeds[]={cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0,
+                        fan_psu_rpm,fan_case_rpm};
     const QString roles[]={tr("CPU fan"),tr("Power supply fan"),tr("Case fan")};
     QList<LiveFan *> running;
     for (int i=0;i<PS_FAN_COUNT;i++) {
