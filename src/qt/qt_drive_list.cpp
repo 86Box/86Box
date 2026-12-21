@@ -112,7 +112,7 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
     }
     controls->hide();
 
-    auto edit = [view, page, controls, snapshot, device] {
+    auto edit = [view, page, controls, snapshot, device](QWidget *owner) {
         const auto idx = view->currentDrive();
         if (!idx.isValid())
             return;
@@ -129,7 +129,7 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
         for (int i = 0; i < model->columnCount(); ++i)
             values.append(model->itemData(idx.siblingAtColumn(i)));
 
-        QDialog dialog(page);
+        QDialog dialog(owner);
         dialog.setWindowTitle(propertiesTitle(device));
         dialog.setWindowIcon(idx.data(Qt::DecorationRole).value<QIcon>());
         auto *form = new QVBoxLayout(&dialog);
@@ -160,8 +160,8 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
         }
         view->setFocus();
     };
-    QObject::connect(properties, &QPushButton::clicked, view, edit);
-    QObject::connect(view, &DriveTreeView::driveActivated, view, edit);
+    QObject::connect(properties, &QPushButton::clicked, view, [view] { emit view->propertiesRequested(view); });
+    QObject::connect(view, &DriveTreeView::propertiesRequested, view, edit);
     auto update = [view, remove, properties] {
         const auto idx = view->currentDrive();
         remove->setEnabled(idx.isValid());
@@ -192,7 +192,7 @@ Harddrives::DriveList::DriveList(DriveTreeView *view, QWidget *controls, const Q
     actions->addWidget(erase);
     actions->addStretch();
     static_cast<QVBoxLayout *>(page->layout())->addLayout(actions);
-    connect(create, &QPushButton::clicked, this, &DriveList::add);
+    connect(create, &QPushButton::clicked, this, [this] { add(this->view); });
     connect(erase, &QPushButton::clicked, this, &DriveList::remove);
     setupDriveView(view, controls, actions, erase, [this](int slot) -> Rollback {
         const auto undo = snapshot ? snapshot(slot) : Rollback();
@@ -282,13 +282,45 @@ Harddrives::selectFreeChannel(QComboBox *channels, int bus)
     return false;
 }
 
-void
-Harddrives::DriveList::add()
+QIcon
+Harddrives::DriveList::addIcon() const
 {
-    if (view->freeSlot(count) < 0)
+    return driveIcon(device);
+}
+
+// IDE and ATAPI share the same two positions on each ribbon.
+static bool
+matchesBus(int requested, int bus)
+{
+    return requested < 0 || requested == bus || (requested == HDD_BUS_IDE && bus == HDD_BUS_ATAPI);
+}
+
+bool
+Harddrives::DriveList::canAdd(int bus, int unit) const
+{
+    if (create->isHidden() || !create->isEnabled())
+        return false;
+    if (!buses)
+        return bus == TAPE_BUS_FDC && unit >= 0 && unit < count;
+    for (int i = 0; i < buses->count(); ++i)
+        if (matchesBus(bus, buses->itemData(i).toInt()))
+            return true;
+    return false;
+}
+
+bool
+Harddrives::DriveList::canRemove() const
+{
+    return !erase->isHidden();
+}
+
+void
+Harddrives::DriveList::add(QWidget *owner, int requestedBus, int unit)
+{
+    if (view->freeSlot(count) < 0 || (requestedBus >= 0 && !canAdd(requestedBus, unit)))
         return;
 
-    QDialog dialog(view);
+    QDialog dialog(owner);
     dialog.setWindowTitle(title);
     dialog.setWindowIcon(driveIcon(device));
     dialog.resize(680, 460);
@@ -299,7 +331,9 @@ Harddrives::DriveList::add()
     auto *channel = new QComboBox(&dialog);
     if (buses) {
         for (int i = 0; i < buses->count(); ++i)
-            bus->addItem(buses->itemText(i), buses->itemData(i));
+            if (matchesBus(requestedBus, buses->itemData(i).toInt()))
+                bus->addItem(buses->itemText(i), buses->itemData(i));
+        bus->setEnabled(bus->count() > 1);
     } else {
         /* Floppy drives are only ever on the FDC. */
         bus->addItem(QStringLiteral("FDC"), TAPE_BUS_FDC);
@@ -478,6 +512,11 @@ Harddrives::DriveList::add()
         /* On the floppy page the channel is the drive line, which is the slot. */
         if (!buses)
             channel->model()->removeRows(count, qMax(0, channel->count() - count));
+        if (unit >= 0) {
+            for (int i = channel->count() - 1; i >= 0; --i)
+                if (channel->itemData(i).toInt() != unit)
+                    channel->removeItem(i);
+        }
         const bool available = selectFreeChannel(channel, id);
         if (single || !available) {
             channel->clear();
@@ -485,7 +524,7 @@ Harddrives::DriveList::add()
                                         : QCoreApplication::translate("DriveList", "No free channels");
             channel->addItem(text, available ? QVariant(0) : QVariant());
         }
-        channel->setEnabled(available && !single);
+        channel->setEnabled(available && !single && unit < 0);
         const bool pickable = available && rows.size() > 1;
         search->setEnabled(pickable);
         vendorFilter->setEnabled(pickable);

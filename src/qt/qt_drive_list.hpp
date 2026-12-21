@@ -28,6 +28,8 @@ using Snapshot = std::function<Rollback(int slot)>;
  * picked, which is its slot.
  */
 class DriveList final : public QObject {
+    Q_OBJECT
+
 public:
     /** @brief Lists the drive types for a bus in a box. */
     using Types = std::function<void(QComboBox &, int)>;
@@ -51,9 +53,15 @@ public:
     std::function<void(QComboBox *, int, int)> restrictChannels;
     void                                       refresh(bool editable = true);
 
-private:
-    void add();
+    // A motherboard header uses the same catalog and pending rows as the page.
+    QString addTitle() const { return title; }
+    QIcon addIcon() const;
+    bool canAdd(int bus, int unit) const;
+    bool canRemove() const;
+    void add(QWidget *owner, int bus = -1, int unit = -1);
     void remove();
+
+private:
     void track(const QModelIndex &index, bool active);
 
     DriveTreeView *view;

@@ -2769,7 +2769,12 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
     layout = {};
     assignments.clear();
     savedAssignments.clear();
-    if (!savedPath.isEmpty()) {
+    // Older builds stored the absolute path of the shipped layout. Resolve
+    // it again after an upgrade to a pack-only installation.
+    const auto bundled = QStringLiteral(":/assets/expansion/") + machine + ".json";
+    const bool missingDefault = !savedPath.isEmpty() && !QFileInfo::exists(savedPath) &&
+        QDir::fromNativeSeparators(savedPath).endsWith(bundled.mid(1)) && QFile::exists(bundled);
+    if (!savedPath.isEmpty() && savedPath != bundled && !missingDefault) {
         QString error;
         Expansion::Layout parsed;
         if (readBoardLayout(savedPath,id,parsed,error)) {
@@ -2800,7 +2805,8 @@ void SettingsExpansion::onCurrentMachineChanged(int id)
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/assets/expansion/" + machine + ".json",
         QCoreApplication::applicationDirPath() + "/assets/expansion/" + machine + ".json",
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/expansion/" + machine + ".json",
-        QCoreApplication::applicationDirPath() + "/expansion/" + machine + ".json"
+        QCoreApplication::applicationDirPath() + "/expansion/" + machine + ".json",
+        bundled
     };
     for (const auto &path : candidates) {
         QString error;
@@ -3315,8 +3321,10 @@ void SettingsExpansion::selectRow(int row)
         if (b.driveChannel>=0) {
             noteIcon->setPixmap(settingsIcon(b.icon).pixmap(24,24));
             noteTitle->setText(b.label);
-            description->setText(settings->headerDrives(b.page,b.driveChannel).text);
-            assign->setText(b.page==Settings::PAGE_HARDDISKS ? tr("Hard disks…") : tr("Floppy drives…"));
+            const auto drives = settings->headerDrives(b.page, b.driveChannel);
+            description->setText(drives.text);
+            assign->setText(tr("Drives…"));
+            assign->setEnabled(!drives.units.isEmpty());
             return;
         }
         bool cpu=part.type==Expansion::Part::Cpu;

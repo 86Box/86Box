@@ -1010,29 +1010,35 @@ SettingsHarddisks::addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskD
 void
 SettingsHarddisks::on_pushButtonNew_clicked()
 {
-    HarddiskDialog dialog(false, this);
-    switch (dialog.exec()) {
-        case QDialog::Accepted:
-            addDriveFromDialog(ui, dialog);
-            reloadBusChannels();
-            break;
-    }
+    addDisk(this, false);
 }
 
 void
 SettingsHarddisks::on_pushButtonExisting_clicked()
 {
-    HarddiskDialog dialog(true, this);
-    switch (dialog.exec()) {
-        case QDialog::Accepted:
-            addDriveFromDialog(ui, dialog);
-            reloadBusChannels();
-            break;
+    addDisk(this, true);
+}
+
+void
+SettingsHarddisks::addDisk(QWidget *owner, bool existing, int ideUnit)
+{
+    HarddiskDialog dialog(existing, owner);
+    if (ideUnit >= 0 && !dialog.selectIdeUnit(ideUnit))
+        return;
+    if (dialog.exec() == QDialog::Accepted) {
+        addDriveFromDialog(ui, dialog);
+        reloadBusChannels();
     }
 }
 
 void
 SettingsHarddisks::on_pushButtonRemove_clicked()
+{
+    removeDisk();
+}
+
+void
+SettingsHarddisks::removeDisk()
 {
     auto idx = currentDisk();
     if (!idx.isValid())

@@ -15,6 +15,8 @@ public:
     explicit SettingsHarddisks(QWidget *parent = nullptr);
     ~SettingsHarddisks();
     void reloadBusChannels();
+    void addDisk(QWidget *owner, bool existing, int ideUnit = -1);
+    void removeDisk();
 
     int  changed();
 
