@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdint.h>
 #include "internals.h"
 #include "primitives.h"
+#include "s_roundPackToExtF80_fast.h"
 #include "specialize.h"
 #include "softfloat.h"
 
@@ -131,7 +132,7 @@ extFloat80_t extF80_mul(extFloat80_t a, extFloat80_t b, struct softfloat_status_
         sig128Z = softfloat_add128(sig128Z.v64, sig128Z.v0, sig128Z.v64, sig128Z.v0);
     }
     return
-        softfloat_roundPackToExtF80(signZ, expZ, sig128Z.v64, sig128Z.v0, softfloat_extF80_roundingPrecision(status), status);
+        softfloat_roundPackToExtF80_fast(signZ, expZ, sig128Z.v64, sig128Z.v0, softfloat_extF80_roundingPrecision(status), status);
     /*------------------------------------------------------------------------
     *------------------------------------------------------------------------*/
  propagateNaN:

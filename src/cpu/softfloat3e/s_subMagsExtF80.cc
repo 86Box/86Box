@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdint.h>
 #include "internals.h"
 #include "primitives.h"
+#include "s_roundPackToExtF80_fast.h"
 #include "specialize.h"
 #include "softfloat.h"
 
@@ -87,11 +88,11 @@ extFloat80_t
                     normExpSig = softfloat_normSubnormalExtF80Sig(sigB);
                     expB = normExpSig.exp + 1;
                     sigB = normExpSig.sig;
-                    return softfloat_roundPackToExtF80(signZ ^ 1, expB, sigB, 0, softfloat_extF80_roundingPrecision(status), status);
+                    return softfloat_roundPackToExtF80_fast(signZ ^ 1, expB, sigB, 0, softfloat_extF80_roundingPrecision(status), status);
                 }
                 return packToExtF80((softfloat_getRoundingMode(status) == softfloat_round_min), 0, 0);
             }
-            return softfloat_roundPackToExtF80(signZ ^ 1, expB, sigB, 0, softfloat_extF80_roundingPrecision(status), status);
+            return softfloat_roundPackToExtF80_fast(signZ ^ 1, expB, sigB, 0, softfloat_extF80_roundingPrecision(status), status);
         }
         softfloat_raiseFlags(status, softfloat_flag_denormal);
         normExpSig = softfloat_normSubnormalExtF80Sig(sigA);
@@ -102,7 +103,7 @@ extFloat80_t
     *------------------------------------------------------------------------*/
     if (! expB) {
         if (! sigB)
-            return softfloat_roundPackToExtF80(signZ, expA, sigA, 0, softfloat_extF80_roundingPrecision(status), status);
+            return softfloat_roundPackToExtF80_fast(signZ, expA, sigA, 0, softfloat_extF80_roundingPrecision(status), status);
 
         softfloat_raiseFlags(status, softfloat_flag_denormal);
         normExpSig = softfloat_normSubnormalExtF80Sig(sigB);

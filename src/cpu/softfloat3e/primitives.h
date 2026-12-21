@@ -97,6 +97,26 @@ static __inline uint64_t softfloat_shiftRightJam64(uint64_t a, uint32_t dist)
 | into the number of leading 0 bits before the most-significant 1 of that
 | integer.  For integer zero (index 0), the corresponding table element is 8.
 *----------------------------------------------------------------------------*/
+#if defined(__GNUC__) || defined(__clang__)
+/* The count in one instruction (CLZ, LZCNT or BSR) where the compiler has
+   it: the same counts, 16, 32 or 64 for zero as the table gives */
+#define softfloat_countLeadingZeros16 softfloat_countLeadingZeros16
+static __inline uint8_t softfloat_countLeadingZeros16(uint16_t a)
+{
+    return a ? (uint8_t) (__builtin_clz(a) - 16) : 16;
+}
+#define softfloat_countLeadingZeros32 softfloat_countLeadingZeros32
+static __inline uint8_t softfloat_countLeadingZeros32(uint32_t a)
+{
+    return a ? (uint8_t) __builtin_clz(a) : 32;
+}
+#define softfloat_countLeadingZeros64 softfloat_countLeadingZeros64
+static __inline uint8_t softfloat_countLeadingZeros64(uint64_t a)
+{
+    return a ? (uint8_t) __builtin_clzll(a) : 64;
+}
+#endif
+
 extern const uint_least8_t softfloat_countLeadingZeros8[256];
 
 #ifndef softfloat_countLeadingZeros16
