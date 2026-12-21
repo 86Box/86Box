@@ -193,6 +193,7 @@ jazz16_init(const device_t *info)
            201h configuration sequence assigns 300h/310h/320h/330h.  FBh then
            supplies its IRQ. */
         mpu401_init(sb->mpu, 0, 0, M_UART, 1);
+        sb->mpu->tx_limit = 8; /* 8-byte transmit FIFO */
     }
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 

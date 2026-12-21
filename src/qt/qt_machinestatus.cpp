@@ -485,7 +485,7 @@ struct MachineStatus::States {
 
     /* The USB icon's menu lists every working port by its own submenu from
        the Media menu, in port order, with a separator where the ports go
-       from the board to a PCI card or a hub. It is made each time it opens,
+       from the board to a PCI card. It is made each time it opens,
        as ports switch on and off and devices come and go. */
     void popupUsbMenu(QPoint pos)
     {
@@ -501,9 +501,12 @@ struct MachineStatus::States {
             QMenu *menu = MediaMenu::ptr->usbPortMenus[k];
             MediaMenu::ptr->usbPortUpdateMenu(k);
             setUsbPortIcon(menu, ports[k]);
-            if ((where >= 0) && (ports[k].where != where))
-                usbMenu->addSeparator();
-            where = ports[k].where;
+            /* A hub's ports stay with the port it is in. */
+            if (ports[k].where != USB_PORT_ON_HUB) {
+                if ((where >= 0) && (ports[k].where != where))
+                    usbMenu->addSeparator();
+                where = ports[k].where;
+            }
             usbMenu->addMenu(menu);
         }
         if (!usbMenu->isEmpty())
@@ -878,6 +881,7 @@ MachineStatus::refreshIcons()
             d->setUsbPortIcon(menu, ports[k]);
             on = on || shown;
         }
+        MediaMenu::ptr->updateSeparators();
         if (d->usb->isHidden() == on)
             d->usb->setHidden(!on);
     }
