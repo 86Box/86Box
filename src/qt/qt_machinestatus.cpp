@@ -881,6 +881,7 @@ MachineStatus::refreshIcons()
             d->setUsbPortIcon(menu, ports[k]);
             on = on || shown;
         }
+        MediaMenu::ptr->updateSeparators();
         if (d->usb->isHidden() == on)
             d->usb->setHidden(!on);
     }
