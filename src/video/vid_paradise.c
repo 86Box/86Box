@@ -571,6 +571,14 @@ paradise_recalctimings(svga_t *svga)
 
     svga->lowres = !(svga->gdcreg[0x0e] & 0x01);
 
+    /* The PVGA1A's BIOS ends the horizontal blanking where the character
+       counter wraps (mode 58h: total 128, blanking end 0). The blanking is
+       over by the line's first character then, which svga.c would count as
+       blanked and take off the display: 792 dots instead of 800. */
+    if ((paradise->type == PVGA1A) && ((svga->hblank_end_val & 0x3f) == (svga->htotal & 0x3f)) &&
+        (svga->hblankstart < svga->htotal))
+        svga->hblank_end_val = (svga->htotal - 1) & 0x3f;
+
     /* Flat panel mode: the panel supplies the timing, so the BIOS leaves the CRTC
        totals and the visible height zeroed. Fill only what is zero, so a mode the
        guest programs itself is left alone. */
