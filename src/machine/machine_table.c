@@ -19820,7 +19820,7 @@ const machine_t machines[] = {
             .min_multi   = 2.5,
             .max_multi   = 2.5
         },
-        .bus_flags = MACHINE_PS2_PCI,
+        .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_PCMCIA,
         .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_APM,
         .ram       = {
             .min  = 16384,
