@@ -45,6 +45,7 @@ add_library(dev OBJECT
     mcamem.c
     isamem.c
     isamem_iab.c
+    isamem_ec1834.c
     isamem_everex.c
     isamem_sixpak286.c
     isarom.c

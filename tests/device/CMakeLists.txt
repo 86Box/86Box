@@ -79,6 +79,16 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(isamem_ec1834_tests isamem_ec1834_test.c)
+    target_include_directories(isamem_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_ec1834 COMMAND isamem_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(kbc_ec1834_tests
         kbc_ec1834_test.c
         ../../src/ppi.c
