@@ -774,7 +774,7 @@ SettingsNetwork::on_slirpSubnetChanged(const QString &text)
     int c = parts[2].toInt();
 
     bool hardError = (a == 127) ||
-                     (a >= 224 && a <= 239) ||
+                     (a >= 224) ||
                      (a == 0 && b == 0 && c == 0);  // Technically should work
                                                     // but libslirp doesn't like it
 
@@ -792,7 +792,7 @@ SettingsNetwork::on_slirpSubnetChanged(const QString &text)
 
     if (hardError) {
         styleSheet = "QLineEdit { background-color: #ffcccc; color: black; }";
-        tip = tr("Loopback (127.0.0.0/8), multicast (224.0.0.0/4), and "
+        tip = tr("Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and "
                  "this network (0.0.0.0/24) prefixes are not permitted.");
         icon = this->style()->standardIcon(QStyle::SP_MessageBoxCritical);
     } else if (!privateOk) {
