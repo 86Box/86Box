@@ -22,6 +22,7 @@
 #include <QGroupBox>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTabBar>
 #include <QVBoxLayout>
 
@@ -33,7 +34,10 @@ extern "C" {
 #include <86box/machine.h>
 #include <86box/device.h>
 #include <86box/hdd.h>
+#include <86box/keyboard.h>
 #include <86box/mouse.h>
+#include <86box/mem.h>
+#include <86box/usb.h>
 /* Defined in machine_table.c, declared by the Expansion page. */
 const char *machine_chipset_description(int m);
 }
@@ -198,6 +202,17 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
                     button->click();
             } else if (Settings::settings) {
                 Settings::settings->showManagerProperty(other.target, other.index);
+                /* A page with tabs opens on the one asked for. */
+                if (other.tab) {
+                    if (auto *tab = this->page->window()->findChild<QWidget *>(other.tab)) {
+                        for (auto *up = tab->parentWidget(); up; up = up->parentWidget()) {
+                            if (auto *tabs = qobject_cast<QTabWidget *>(up)) {
+                                tabs->setCurrentWidget(tab);
+                                break;
+                            }
+                        }
+                    }
+                }
                 /* The drive pages list the drives under their controllers. */
                 if (other.view) {
                     if (auto *view = this->page->window()->findChild<DriveTreeView *>(other.view))
@@ -616,8 +631,13 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
         keyboardPort = tr("XT keyboard port");
     else if (machine_has_bus(id, MACHINE_BUS_HIL))
         keyboardPort = tr("HIL port");
-    if (auto *keyboard = window->findChild<QComboBox *>("comboBoxKeyboard"))
-        port(keyboardPort, "input_devices", keyboard->currentText(), "Keyboard", 0, tr("Input devices"));
+    if (auto *keyboard = window->findChild<QComboBox *>("comboBoxKeyboard")) {
+        /* A USB keyboard is on the USB, leaving the port free. */
+        const auto *device = keyboard_get_device(keyboard->currentData().toInt());
+        const bool  usb    = device && (device->flags & DEVICE_USB);
+        port(keyboardPort, "input_devices", usb ? QString() : keyboard->currentText(), "Keyboard", 0,
+             tr("Input devices"));
+    }
 
     /* The cassette port of the IBM PC and PCjr. */
     if (machine_has_bus(id, MACHINE_BUS_CASSETTE)) {
@@ -677,6 +697,71 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
     if (chosen || machine_has_flags(id, MACHINE_GAMEPORT))
         port(tr("Game port"), "usb_gamepad", chosen ? joystick->currentText() : QString(), "Joystick", 0,
              tr("Input devices"));
+}
+
+/* The USB host controller, the machine's own or a card's, with its root
+   hub and what is plugged into it: a hub, mass storage, and a keyboard,
+   mouse or tablet that is USB. Which port each is on is only known when
+   the machine runs. */
+void
+ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
+{
+    auto     *window = page->window();
+    const int id     = Settings::settings ? Settings::settings->currentMachine() : -1;
+    if (id < 0)
+        return;
+    auto usbEntry = [&](int parent, const char *iconName, const QString &name, const QString &value,
+                        const char *target) {
+        TreeEntry entry;
+        entry.parent = parent;
+        entry.icon   = icon(iconName);
+        entry.name   = name;
+        entry.value  = value;
+        if (!value.isEmpty()) {
+            entry.category     = tr("USB");
+            entry.categoryIcon = icon("usb_port");
+            entry.typeName     = value;
+        }
+        const int index = addOther(entries, entry, target, 0);
+        if (QByteArray(target) == "Serial")
+            others.last().tab = "tabUsb";
+        return index;
+    };
+
+    /* The controller: the machine's own, else a card's. */
+    int controller = -1;
+    if (machine_has_bus(id, MACHINE_BUS_USB) || machine_has_flags(id, MACHINE_USB)) {
+        controller                   = usbEntry(systemNode, "usb_port", tr("USB host controller"), tr("Onboard"), "Serial");
+        entries[controller].typeName = tr("Onboard USB host controller");
+    }
+    auto *card = window->findChild<QComboBox *>("comboBoxUsbCard");
+    if (controller < 0 && card && card->currentData().toInt() > 0) {
+        controller = cardNodes.value(usb_card_get_device(card->currentData().toInt()), -1);
+        if (controller < 0)
+            controller = usbEntry(systemNode, "usb_port", tr("USB host controller"), card->currentText(), "Serial");
+    }
+    if (controller < 0)
+        return;
+
+    const int hub = usbEntry(controller, "usb_hub_4port", tr("Root hub"), { }, "Serial");
+    if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbHub"); combo && combo->currentData().toInt() > 0)
+        usbEntry(hub, "usb_hub_4port", tr("Hub"), combo->currentText(), "Serial");
+    if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbMsd"); combo && combo->currentData().toInt() > 0) {
+        const int msd = usbEntry(hub, "usb_msd", tr("Mass storage"), combo->currentText(), "Serial");
+        /* Its drives hang under it. */
+        cardNodes.insert(usb_msd_get_device(combo->currentData().toInt()), msd);
+    }
+    if (auto *keyboard = window->findChild<QComboBox *>("comboBoxKeyboard")) {
+        const auto *device = keyboard_get_device(keyboard->currentData().toInt());
+        if (device && (device->flags & DEVICE_USB))
+            usbEntry(hub, "usb_keyboard", tr("Keyboard"), keyboard->currentText(), "Keyboard");
+    }
+    for (const auto &d : pointers(window)) {
+        if (!(d.flags & DEVICE_USB))
+            continue;
+        const bool tablet = QByteArray(d.target) == "Tablet";
+        usbEntry(hub, tablet ? "usb_tablet" : "usb_mouse", tablet ? tr("Tablet") : tr("Mouse"), d.name, d.target);
+    }
 }
 
 /* Each drive under its controller: the card in a slot, the parallel port,
@@ -805,6 +890,7 @@ ExpansionTreeBinding::refresh()
     }
 
     addPorts(entries);
+    addUsb(entries);
     addDrives(entries);
 
     tree->setEntries(entries);

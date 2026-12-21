@@ -34,7 +34,8 @@
  *          the device tree layout builds on opening, and open there:
  *
  *          - from the Ports page: checkBoxSerial1-4, comboBoxCom1-4,
- *            checkBoxParallel1-4 and comboBoxLpt1-4;
+ *            checkBoxParallel1-4, comboBoxLpt1-4, comboBoxUsbCard,
+ *            comboBoxUsbHub, comboBoxUsbMsd and the tab tabUsb;
  *          - from the Input page: comboBoxKeyboard, comboBoxMouse,
  *            comboBoxTablet and comboBoxJoystick0;
  *          - from the Storage controllers page: checkBoxCassette;
@@ -85,6 +86,7 @@ private:
     void        addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
     void        addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
     void        addPorts(QVector<Expansion::TreeEntry> &entries);
+    void        addUsb(QVector<Expansion::TreeEntry> &entries);
     void        addDrives(QVector<Expansion::TreeEntry> &entries);
     int         addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
                          int index);
@@ -94,7 +96,8 @@ private:
     struct Other {
         const char *target;
         int         index;
-        const char *view  = nullptr; // The DriveTreeView of a drive,
+        const char *tab   = nullptr; // The tab to show on the page,
+        const char *view  = nullptr; // or the DriveTreeView of a drive,
         int         drive = -1;      // and its slot there.
     };
     QVector<Other> others;
