@@ -1001,8 +1001,15 @@ ht216_recalctimings(svga_t *svga)
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 48540000.0; /*DOC-70 from the Video 7 VGA 1024i board*/
             else if ((ht216->clk_sel == 1) && !(ht216->ht_regs[0xf8] & 0x01))
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
-            else
-                svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
+            else {
+                /* The Video 7 boards' own clock generator, as measured in VGADOC;
+                   the CH9201's order is the later HT216 one. */
+                static const double v7_clocks[8] = {
+                    25175000.0, 28322000.0, 30000000.0, 32514000.0, 34000000.0, 36000000.0, 38000000.0, 40000000.0
+                };
+
+                svga->clock = (cpuclock * (double) (1ULL << 32)) / v7_clocks[ht216->clk_sel & 0x07];
+            }
         } else if (ht216->id == 0x7152) {
             if ((ht216->clk_sel == 1) && !(ht216->ht_regs[0xf8] & 0x01))
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
