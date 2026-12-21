@@ -185,19 +185,19 @@
  * model and is not confirmed by it.
  */
 
-#define EMS_MAXSIZE            (2048 << 10) /* max EMS memory size */
-#define EMS_EV159_MAXSIZE      (3072 << 10) /* max EMS memory size for EV-159 cards */
-#define EMS_LOTECH_MAXSIZE     (4096 << 10) /* max EMS memory size for lotech cards */
+#define EMS_MAXSIZE            (2048 << 10)  /* max EMS memory size */
+#define EMS_EV159_MAXSIZE      (3072 << 10)  /* max EMS memory size for EV-159 cards */
+#define EMS_LOTECH_MAXSIZE     (4096 << 10)  /* max EMS memory size for lotech cards */
 #define EMS_XTMAX_MAXSIZE      (32768 << 10) /* max EMS memory size for XTMax cards */
-#define EMS_PGSIZE             (16 << 10)   /* one page is this big */
-#define EMS_MAXPAGE            4            /* number of viewport pages */
+#define EMS_PGSIZE             (16 << 10)    /* one page is this big */
+#define EMS_MAXPAGE            4             /* number of viewport pages */
 
 #define EXTRAM_CONVENTIONAL    0
 #define EXTRAM_HIGH            1
 #define EXTRAM_XMS             2
 
-#define UMB_MAX_RANGES         2            /* Generic UMB card: RAM ranges */
-#define UMB_GRAN               (16 << 10)   /* range granularity */
+#define UMB_MAX_RANGES         2             /* Generic UMB card: RAM ranges */
+#define UMB_GRAN               (4 << 10)     /* Range granularity: 4k */
 
 typedef struct emsreg_t {
     int8_t        enabled; /* 1=ENABLED */
@@ -1963,7 +1963,6 @@ genumb_close(void *priv)
     isamem_close(priv);
 }
 
-
 static const device_config_t ibmxt_32k_config[] = {
   // clang-format off
     {
@@ -2242,9 +2241,9 @@ static const device_t genericxt_device = {
         .default_int    = def_start,                             \
         .file_filter    = NULL,                                  \
         .spinner        = {                                      \
-            .min  =  640,                                        \
-            .max  = 1008,                                        \
-            .step =   16                                         \
+            .min  = 640,                                         \
+            .max  = 960,                                         \
+            .step =   4                                          \
         },                                                       \
         .selection      = { { 0 } },                             \
         .bios           = { { 0 } }                              \
@@ -2259,7 +2258,7 @@ static const device_t genericxt_device = {
         .spinner        = {                                      \
             .min  =   0,                                         \
             .max  = 384,                                         \
-            .step =  16                                          \
+            .step =  4                                           \
         },                                                       \
         .selection      = { { 0 } },                             \
         .bios           = { { 0 } }                              \
@@ -2267,9 +2266,10 @@ static const device_t genericxt_device = {
 
 static const device_config_t genumb_config[] = {
   // clang-format off
-    /* Default D0000-EFFFF, the range in the USE!UMBS.SYS example. */
-    GENUMB_RANGE_CONFIG(1, 832, 128),
-    GENUMB_RANGE_CONFIG(2, 800,   0),
+    /* Default C8000-EFFFF, on by default */
+    GENUMB_RANGE_CONFIG(1, 800, 160),
+    /* Default Range B0000-B7FFF (If set to 32k), off by default */
+    GENUMB_RANGE_CONFIG(2, 704,  0),
     {
         .name           = "width",
         .description    = "Bus width",
