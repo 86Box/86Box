@@ -972,6 +972,8 @@ ac97_via_poll_modem(void *priv)
 #ifdef USE_SOFTMODEM
     if (dev->modem_codec)
         ac97_codec_modem_sample(dev->modem_codec, tx_smp, &rx_smp, &aout_tx, &aout_rx);
+#else
+    (void) tx_smp;
 #endif
 
     /* Push 16-bit mono RX sample into SGD 5 capture FIFO. */
