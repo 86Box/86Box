@@ -24,6 +24,7 @@
 #include <86box/rom.h>
 #include <86box/pci.h>
 #include <86box/device.h>
+#include <86box/pcmcia.h>
 #include <86box/chipset.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
@@ -1550,7 +1551,9 @@ machine_at_op47_init(const machine_t *model)
     device_add_inst_params(&i82091aa_device, 2, (void *) I82091AA_26E);
     device_add(&intel_flash_bxt_device);
 
-    /* TODO: Implement the VADEM VG-469 PCMCIA controller. */
+    /* The VADEM VG-469 PC Card controller, on the board at 0x3E0. */
+    if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+        device_add(machine_get_pcmcia_device(machine));
 
     return ret;
 }

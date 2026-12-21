@@ -25,6 +25,7 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/pcmcia.h>
 #include <86box/mouse.h>
 #include <86box/chipset.h>
 #include <86box/cyrix_gxm.h>
@@ -19491,6 +19492,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .pcmcia_device            = &pcic_vg469_onboard_device,
         .aliases                  = { "" }
     },
 
