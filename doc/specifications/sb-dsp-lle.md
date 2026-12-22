@@ -90,7 +90,14 @@ extra unit. Exact FIFO clock crossings and native partial-DAC analog timing
 remain unvalidated.
 
 Each DMA terminal count generates an INT1 edge, including when the other
-DMA engine completes during an interrupt handler. Host acknowledgement of
+DMA engine completes during an interrupt handler. It is not deferred until
+DAC output drains. Native analog loopback of 128-unit single-cycle blocks
+leaves two channel samples pending in bypass and eighteen with FIFO, for
+both sample widths and channel modes. The original ISR can discard that
+tail; auto-init preserves it. The model counts DAC channel samples rather
+than stereo frames. P2.4 also reflects the MCU clock-state latch, allowing
+the original firmware to cache rates in IRAM 37h until DMA start.
+Host acknowledgement of
 IRQ8 preserves pending IRQ16, and vice versa.
 
 IRQ and DMA resource changes synchronize elapsed MCU time before changing
@@ -206,9 +213,10 @@ flag and stale-byte transmission. Those tests are still reported as stream
 differences. The public empty-input test preserves the firmware behavior;
 physical-card byte-for-byte Hanging Note validation remains separate.
 
-The ADC FIFO/length suite additionally runs 188 cases for each of the six
-original SB16 ROMs: byte/word mono/stereo drain boundaries and single-cycle
-capture/playback lengths 1 through 17. This covers 1128 cases alongside the
+The ADC/DAC FIFO suite runs 206 cases for each of the six original SB16
+ROMs, plus the 4.13 clock-cache check: byte/word mono/stereo drain boundaries,
+single-cycle transfer lengths, completion IRQ timing and DAC tail versus
+auto-init output. This covers 1237 cases alongside the
 existing 480 resource-routing checks, without embedding firmware in a test.
 
 ### Windows MME probe

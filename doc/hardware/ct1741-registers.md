@@ -160,9 +160,76 @@ the original firmware's false-ready behavior from accidental emulator fixes.
 See [`ct1741-midi-observations.md`](ct1741-midi-observations.md) for instruction
 traces and the distinction from a physical-card Hanging Note reproduction.
 
-`tools/test_sb_dsp_adc_fifo.c` adds 188 FIFO and transfer-length cases per
-original SB16 ROM: 52 byte/word mono/stereo drains, 68 capture lengths and
-68 playback lengths. Across six supplied SB16 ROMs this is 1128 cases. The
+`tools/test_sb_dsp_adc_fifo.c` runs 206 cases per original SB16 ROM: the
+188 ADC/transfer-length cases, 16 DAC tail/auto-init combinations and two
+DMA-completion IRQ checks. Original 4.13 additionally checks clock caching,
+giving 1237 cases across the six supplied SB16 ROMs. The
 previous implementation fails both the stable FIFO-state check and a
 one-byte stereo playback request by consuming two bytes. Existing stereo
 capture, duplex, pause/resume and resource-routing tests run alongside it.
+
+## Firmware clock latch and DMA completion
+
+The `clock-cache` group uses the original F9h handler to read IRAM 37h;
+it does not write IRAM or program code. For both playback and capture,
+41h/42h at 8000, 22050 and 44100 Hz updates 37h to 45, 124 and 248 while
+09h stays F8h. Starting the transfer then applies that cached divisor to
+09h. The model previously forced P2.4 low and skipped this firmware path.
+P2.4 now reads back its MCU output latch; the other modeled inputs are
+unchanged. The firmware still decides when to change the clock.
+
+The `dma-irq` group records DMA-5 progress and the kernel's sole IRQ-5
+SoundBlaster counter in bounded polling intervals. At divisor 1, an eight-word
+FIFO transfer has completed and raised IRQ by about 4.6 ms, before even two
+output sample periods. Its interrupt cannot wait for all eight DAC samples
+to drain. The model now signals MCU INT1 at DMA terminal count, including
+when another channel completes while the ISR is running. No host-side
+delay substitutes for the original ISR.
+
+## Analog DAC tail measurements
+
+[`ct3990-dac-tail-reference.json`](ct3990-dac-tail-reference.json) contains
+the exact four C programs and 55 captures. CN3 Line Out was connected to
+CN1 Line In. Line playback monitoring was disabled before sending a signal;
+only Line capture remained selected. Bass/treble were set to neutral and
+playback gain was reduced. The safe mixer state was restored after each
+successful group, with Line monitoring still disabled for the connected cable.
+
+ALSA owns both mapped, pinned buffers. The probe uses 128-unit single-mode
+playback DMA, never rewrites DMA addresses/pages, and captures 2048 mono
+samples at 22050 Hz. Eight-bit playback uses DMA 1 and 16-bit capture; word
+playback uses DMA 5 and 8-bit capture. Prepared-buffer prefetch offsets are
+accounted for before placing or reading the test pattern.
+
+Moving positive markers through the end of a 128-unit block gives:
+
+| Single-cycle playback | Last emitted mono unit, zero based | Last emitted stereo pair | Pending channel samples |
+| --- | ---: | --- | ---: |
+| Bypass, B0h/C0h | 125 | 124/125 | 2 |
+| FIFO, B2h/C2h | 109 | 108/109 | 18 |
+
+The following marker positions are absent. Auto-init B4h/C4h and B6h/C6h
+retain the final marker at unit 127 after the bounded host DMA stops.
+Positive and negative auto-init controls distinguish a lost marker from a
+missing recording path. Both playback widths and channel modes agree.
+The mono input mixes the selected Line channels; this is a tail-boundary
+measurement, not independent analog calibration of each output channel.
+
+Of the 55 captures, 52 use 128-unit blocks. Their held tails agree with the
+table: the mean after the burst, relative to the later zero baseline, has
+the expected positive, negative or zero sign. The remaining one/two-unit
+observations are retained without asserting a universal silence rule;
+short-transfer visibility depends on DMA/MCU/sample-clock phase.
+
+The model represents two pending channel samples in bypass and sixteen
+additional FIFO samples. It no longer allocates sixteen stereo frames or
+postpones completion until the queue drains. The unchanged firmware can
+clear the pending single-cycle tail; auto-init preserves it. These effective
+capacities do not establish the ASIC's internal pipeline layout or exact
+clock-domain crossing delays. Odd terminal channel updates and format changes
+with queued data remain outside this analog measurement.
+
+Old waveform tests incorrectly required the last single-cycle sample.
+They now check the measured truncation separately from complete auto-init
+waveforms. The new 16-combination test covers byte/word, mono/stereo and
+FIFO/bypass with both completion modes, for every supplied SB16 ROM.

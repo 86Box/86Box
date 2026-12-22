@@ -263,7 +263,9 @@ main(int argc, char **argv)
     send(d, 0x10);
     send(d, 0x90);
     assert(t.last_l == 4096 && t.last_r == 4096);
-    for (int word = 0; !classic && word < 2; word++) {
+    for (int variant = 0; !classic && variant < 4; variant++) {
+        const int word = variant & 1;
+        const int automatic = variant >> 1;
         t.armed = 0;
         reset(d);
         t.reads = t.outputs = 0;
@@ -271,7 +273,7 @@ main(int argc, char **argv)
         send(d, 0x41);
         send(d, 0x56);
         send(d, 0x22); /* 22050 Hz */
-        send(d, word ? 0xb0 : 0xc0);
+        send(d, (word ? 0xb0 : 0xc0) | (automatic ? 4 : 0));
         send(d, 0x10);
         send(d, 31);
         t.armed = 1;
@@ -279,11 +281,11 @@ main(int argc, char **argv)
         run(d, 20000);
         assert(t.reads == 32);
         assert(word ? t.irq16 : t.irq8);
-        int found_last = 0;
+        /* Native CT3990: single-cycle completion discards the two pending
+           channel samples even in bypass. Auto-init preserves that tail. */
+        assert(t.outputs == (automatic ? 32 : 30));
         for (int i = 0; i < t.outputs; i++)
-            if (t.output[i] == 8192)
-                found_last = 1;
-        assert(found_last);
+            assert(t.output[i] == (i + 1) * 256);
     }
     const int commands[] = { 0x14, 0x75, 0x77, 0x17 };
     for (unsigned k = 0; k < sizeof(commands) / sizeof(commands[0]); k++) {
@@ -300,7 +302,7 @@ main(int argc, char **argv)
         run(d, 100000);
         fprintf(stderr, "command %02x: DMA=%d samples=%d IRQ=%d\n", commands[k], t.reads, t.outputs, t.irq8);
         assert(t.reads == 32 && t.irq8);
-        const int samples[] = { 32, 63, 94, 125 };
+        const int samples[] = { classic ? 32 : 30, 63, 94, 125 };
         assert(t.outputs == samples[k]);
         if (k) {
             for (int i = 0; i < t.outputs; i++)
@@ -316,7 +318,7 @@ main(int argc, char **argv)
             send(d, 0x41);
             send(d, 0x56);
             send(d, 0x22);
-            send(d, word ? 0xb2 : 0xc2); /* FIFO, signed stereo */
+            send(d, word ? 0xb6 : 0xc6); /* FIFO, auto-init, signed stereo */
             send(d, 0x30);
             send(d, 31);
             t.armed = 1;
@@ -472,11 +474,11 @@ main(int argc, char **argv)
             send(d, 0x41);
             send(d, 0x56);
             send(d, 0x22);
-            send(d, play_word ? 0xc8 : 0xb8);
+            send(d, play_word ? 0xcc : 0xbc); /* Auto-init duplex: preserve the output tail. */
             send(d, play_word ? 0 : 0x10);
             send(d, 31);
             send(d, 0);
-            send(d, play_word ? 0xb0 : 0xc0);
+            send(d, play_word ? 0xb4 : 0xc4);
             send(d, 0x10);
             send(d, 31);
             t.armed = 1;

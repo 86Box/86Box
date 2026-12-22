@@ -17,6 +17,7 @@
 
 #define BIT(v, n) (((v) >> (n)) & 1)
 #define FIFO_SIZE 16
+#define DAC_FIFO_SIZE (FIFO_SIZE + 2)
 
 struct ct1741_t {
     mcs51_t           *cpu;
@@ -32,14 +33,13 @@ struct ct1741_t {
     uint16_t           len8, len16;
     uint32_t           count8, count16;
     uint8_t            done8, done16, irq8, irq16, drq8, drq16;
-    uint8_t            dac_done_pending;
     uint8_t            reported_drq;
-    uint8_t            dac_fifo[FIFO_SIZE][4];
+    uint16_t           dac_fifo[DAC_FIFO_SIZE];
     uint16_t           adc_fifo[FIFO_SIZE], adc_out, adc_left, adc_right;
     int16_t            dac_right;
     uint8_t            dac_head, dac_tail, adc_head, adc_tail;
     uint8_t            dac_count, adc_count;
-    uint8_t            dac_r, adc_out_ready, adc_ready, adc_bypass_r, adc_input_r;
+    uint8_t            adc_out_ready, adc_ready, adc_bypass_r, adc_input_r;
     uint64_t           sample_phase, cycles;
     sb_dsp_uart_t      uart;
     uint8_t            mpu_uart, mpu_in_full, mpu_out_full, mpu_in, mpu_out;
@@ -73,7 +73,10 @@ port_read(void *priv, int port)
     if (port == 1)
         return d->data_out | (d->data_in << 1) | (d->mpu_uart << 6);
     if (port == 2)
-        return 0;
+        /* P2.4 reads the firmware's clock-state latch, not a forced zero.
+           Native 41h/42h writes update RAM 37h before the DMA start applies
+           that divisor to register 09h. Other inputs retain their model. */
+        return 0x10;
     if (port == 3)
         return 0xfe | d->uart.line;
     return 0xff;
@@ -225,7 +228,7 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
         case 0x0e:
             if (((d->dac_ctrl & 1) && !(data & 1)) || (!(d->dac_ctrl & 4) && (data & 4))) {
                 d->dac_head = 0;
-                d->dac_tail = d->dac_r = 0;
+                d->dac_tail = 0;
                 d->dac_count           = 0;
             }
             d->dac_ctrl = data & 7;
@@ -278,16 +281,6 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
 static void
 dma_done(ct1741_t *d, int word)
 {
-    /* The stock firmware resets the DAC FIFO in its completion ISR.
-       Deliver completion after the last queued frame reaches the DAC. */
-    if ((word ? BIT(d->mode, 0) : !BIT(d->mode, 0)) && d->dac_count) {
-        d->dac_done_pending |= word ? 2 : 1;
-        if (word)
-            d->drq16 = 0;
-        else
-            d->drq8 = 0;
-        return;
-    }
     if (word) {
         d->done16 = 1;
         d->drq16  = 0;
@@ -306,36 +299,15 @@ dma_done(ct1741_t *d, int word)
 static void
 dack_write(ct1741_t *d, int word, uint16_t data)
 {
-    uint8_t  *sample = d->dac_fifo[d->dac_head];
-    const int done   = word ? !--d->count16 : !--d->count8;
-    const int mono   = d->mode & (word ? 0x80 : 0x40);
-    if (word) {
-        sample[d->dac_r * 2]     = data;
-        sample[d->dac_r * 2 + 1] = data >> 8;
-    } else
-        sample[d->dac_r * 2] = data;
-    if (!mono) {
-        d->dac_r ^= 1;
-        if (d->dac_r) {
-            if (!done)
-                return;
-            /* A terminal count may follow only the left channel. Do not
-               fetch a nonexistent right-channel DMA unit to finish a frame. */
-            uint16_t right = (uint16_t) d->dac_right;
-            if (!(d->mode & (word ? 0x20 : 0x10)))
-                right ^= 0x8000;
-            sample[2] = word ? right : right >> 8;
-            sample[3] = right >> 8;
-            d->dac_r  = 0;
-        }
-    }
-    d->dac_head = (d->dac_head + 1) % FIFO_SIZE;
+    const int done = word ? !--d->count16 : !--d->count8;
+    d->dac_fifo[d->dac_head] = data;
+    d->dac_head = (d->dac_head + 1) % DAC_FIFO_SIZE;
     d->dac_count++;
     if (done) {
         dma_done(d, word);
         return;
     }
-    if ((d->dac_ctrl & 4) || (d->dac_count == FIFO_SIZE)) {
+    if (d->dac_count == ((d->dac_ctrl & 4) ? 2 : DAC_FIFO_SIZE)) {
         if (word)
             d->drq16 = 0;
         else
@@ -429,7 +401,7 @@ dma_service(ct1741_t *d, int word)
     if (word ? BIT(d->mode, 0) : !BIT(d->mode, 0)) {
         if (d->dac_ctrl & 1)
             return;
-        if (d->dac_count >= ((d->dac_ctrl & 4) ? 1 : FIFO_SIZE))
+        if (d->dac_count >= ((d->dac_ctrl & 4) ? 2 : DAC_FIFO_SIZE))
             return;
         const int data = d->cb.dma_read ? d->cb.dma_read(d->cb.priv, word) : -1;
         if (data != -1)
@@ -461,38 +433,26 @@ sample_tick(ct1741_t *d)
         mcs51_set_irq_line(d->cpu, MCS51_INT0_LINE, 1);
         return;
     }
-    const uint8_t *sample = d->dac_fifo[d->dac_tail];
-    const int      word   = BIT(d->mode, 0);
-    const int      mono   = d->mode & (word ? 0x80 : 0x40);
-    uint16_t       left   = sample[0] << (word ? 0 : 8);
-    uint16_t       right  = sample[2] << (word ? 0 : 8);
-    if (word) {
-        left |= sample[1] << 8;
-        right |= sample[3] << 8;
-    }
-    if (mono)
-        right = left;
-    if (!(d->mode & (word ? 0x20 : 0x10))) {
-        left ^= 0x8000;
-        right ^= 0x8000;
-    }
-    if (d->dac_count) {
+    const int word = BIT(d->mode, 0);
+    const int mono = d->mode & (word ? 0x80 : 0x40);
+    /* CT3990 analog loopback: two channel samples remain pending in bypass,
+       eighteen with FIFO enabled, independently of mono/stereo. DMA terminal
+       count interrupts the MCU immediately; its unmodified single-cycle
+       handler can discard that tail. Auto-init lets the queue drain. */
+    if (d->dac_count && (mono || d->dac_count >= 2 || (word ? d->done16 : d->done8))) {
+        const uint16_t sign = (d->mode & (word ? 0x20 : 0x10)) ? 0 : 0x8000;
+        uint16_t left = (d->dac_fifo[d->dac_tail] << (word ? 0 : 8)) ^ sign;
+        d->dac_tail = (d->dac_tail + 1) % DAC_FIFO_SIZE;
+        d->dac_count--;
+        uint16_t right = mono ? left : (uint16_t) d->dac_right;
+        if (!mono && d->dac_count) {
+            right = (d->dac_fifo[d->dac_tail] << (word ? 0 : 8)) ^ sign;
+            d->dac_tail = (d->dac_tail + 1) % DAC_FIFO_SIZE;
+            d->dac_count--;
+        }
         d->dac_right = right;
         if (d->cb.output)
             d->cb.output(d->cb.priv, left, right);
-    }
-
-    if (d->dac_count) {
-        d->dac_tail = (d->dac_tail + 1) % FIFO_SIZE;
-        d->dac_count--;
-    }
-    if (!d->dac_count && d->dac_done_pending) {
-        const uint8_t pending = d->dac_done_pending;
-        d->dac_done_pending   = 0;
-        if (pending & 1)
-            dma_done(d, 0);
-        if (pending & 2)
-            dma_done(d, 1);
     }
 
     if (!(d->ctrl8 & 2) && !d->done8 && d->count8)
@@ -547,10 +507,9 @@ ct1741_reset(ct1741_t *d)
     d->adc_head = d->dac_head = 0;
     d->adc_tail = d->dac_tail = 0;
     d->adc_count = d->dac_count = 0;
-    d->dac_r = d->adc_out_ready = d->adc_ready = d->adc_bypass_r = d->adc_input_r = 0;
+    d->adc_out_ready = d->adc_ready = d->adc_bypass_r = d->adc_input_r = 0;
     d->done8 = d->done16 = d->irq8 = d->irq16 = d->drq8 = d->drq16 = 0;
     d->sample_phase                                                = 0;
-    d->dac_done_pending                                            = 0;
     d->dac_right                                                   = 0;
     d->reported_drq                                                = 0xff;
     drq_update(d);
