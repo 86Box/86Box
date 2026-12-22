@@ -244,6 +244,20 @@ test_identify(void)
     CHECK(reg(0, 0x2e) == 0x0a, "extended index reads back");
 }
 
+/* The Cirrus timer sets at 3Ah-3Fh (Setup, Command, Recovery Timing 0 and
+   1), read/write and per socket on the PD672x as on the PD6729. */
+static void
+test_timing(void)
+{
+    for (int r = 0x3a; r <= 0x3f; r++) {
+        setreg(0, r, 0xa5 ^ r);
+        setreg(1, r, 0x5a ^ r);
+    }
+    for (int r = 0x3a; r <= 0x3f; r++)
+        CHECK(reg(0, r) == (0xa5 ^ r) && reg(1, r) == (0x5a ^ r),
+              "timing register %02Xh reads back per socket (%02X %02X)", r, reg(0, r), reg(1, r));
+}
+
 static void
 test_card_detect(void)
 {
@@ -440,6 +454,7 @@ main(void)
     CHECK(inits == 1 && pcmcia_controller_present(), "the controller (%d)", inits);
 
     test_identify();
+    test_timing();
     test_card_detect();
     test_power();
     test_memory_window();

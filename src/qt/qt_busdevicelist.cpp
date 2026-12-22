@@ -146,6 +146,8 @@ pci_type_name(uint8_t type)
             return QObject::tr("USB card");
         case PCI_CARD_BRIDGE:
             return QObject::tr("PCI bridge");
+        case PCI_CARD_CARDBUS:
+            return QObject::tr("CardBus card");
         default:
             return QObject::tr("Unknown");
     }
@@ -247,7 +249,8 @@ add_pci_devices(QListWidget *list, const QString &prefix)
             uint16_t vendor = pci_get_slot_config(i, func, 0x00) | (pci_get_slot_config(i, func, 0x01) << 8);
             uint16_t device = pci_get_slot_config(i, func, 0x02) | (pci_get_slot_config(i, func, 0x03) << 8);
 
-            if ((func > 0) && (vendor == 0xffff))
+            /* A CardBus bridge's empty socket answers with no vendor at all. */
+            if (((func > 0) || (type == PCI_CARD_CARDBUS)) && (vendor == 0xffff))
                 continue;
 
             QString line = prefix
