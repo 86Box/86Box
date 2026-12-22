@@ -380,6 +380,8 @@ typedef struct modem_t {
     uint32_t cid_wait_ms;
     int      cid_len;
     uint8_t  cid_buf[96];
+    uint8_t  early_rx_buf[4096]; /* sent by an incoming caller before we answered */
+    int      early_rx_count;
     char     cid_number[33];
     char     cid_name[33];
     char     rx_cid_number[33];
@@ -2193,6 +2195,7 @@ modem_idle_impl(modem_t *modem)
     modem->tx_stall_ms = 0;
     modem->data_idle_ms = 0;
     modem->cid_pending = false;
+    modem->early_rx_count = 0;
     modem_flow_disconnect(&modem->flow);
     modem_voice_capture_set(modem, false);
     modem->voice_playback_head = modem->voice_playback_tail = modem->voice_playback_count = 0;
@@ -2716,6 +2719,7 @@ modem_dial(modem_t *modem, const char *str)
     /* Dialling out makes the line busy, so the server's call back fails. */
     modem->callback_wait_ms = 0;
     modem->call_busy_end_ms = 0;
+    modem->early_rx_count   = 0;
     if (modem->callback_call) {
         modem->callback_call = false;
         modem->ringing       = false;
@@ -3366,6 +3370,57 @@ modem_ms_param(modem_t *modem, char **scanbuf)
     }
     *scanbuf = p;
     return 1;
+}
+
+/* Whether an incoming caller is still there. A disconnection only shows up once everything sent
+   before it has been read, so that is kept for when the call gets through. */
+static bool
+modem_caller_waiting(modem_t *modem)
+{
+    int wouldblock = 0;
+    int want       = (int) sizeof(modem->early_rx_buf) - modem->early_rx_count;
+    int res;
+
+    if (want <= 0)
+        return true;
+
+    res = plat_netsocket_receive(modem->waitingclientsocket, &modem->early_rx_buf[modem->early_rx_count],
+                                 (unsigned int) want, &wouldblock);
+    if (res > 0)
+        modem->early_rx_count += res;
+    return res > 0 || (res < 0 && wouldblock);
+}
+
+static void
+modem_caller_gone(modem_t *modem)
+{
+    modem_log(modem->log, "Caller hung up before the call was answered\n");
+    plat_netsocket_close(modem->waitingclientsocket);
+    modem->waitingclientsocket = (SOCKET) -1;
+    modem->early_rx_count      = 0;
+    if (modem->ringing) {
+        modem->ringing = false;
+        modem_sound_event(modem->sound, MODEM_SOUND_HANGUP, NULL, 0);
+        if (modem->char_status & CHAR_COM_RI) {
+            modem->char_status &= ~CHAR_COM_RI;
+            char_update_status(modem->char_port);
+        }
+    }
+}
+
+/* Receive from the other end of a call, starting with what it sent before we answered. */
+static int
+modem_call_receive(modem_t *modem, uint8_t *data, int size, int *wouldblock)
+{
+    int len = MIN(size, modem->early_rx_count);
+
+    if (len <= 0)
+        return plat_netsocket_receive(modem->clientsocket, data, (unsigned int) size, wouldblock);
+
+    memcpy(data, modem->early_rx_buf, len);
+    modem->early_rx_count -= len;
+    memmove(modem->early_rx_buf, &modem->early_rx_buf[len], modem->early_rx_count);
+    return len;
 }
 
 static void
@@ -4824,7 +4879,10 @@ modem_cmdpause_timer_callback(void *priv)
             if (res > 0)
                 modem->cid_len += res;
             state = modem_cid_parse(modem);
-            if (state != 0 || res == 0 || (res < 0 && !wouldblock) || --modem->cid_wait_ms == 0) {
+            if (res == 0 || (res < 0 && !wouldblock && modem->cid_len < (int) sizeof(modem->cid_buf))) {
+                modem->cid_pending = false;
+                modem_caller_gone(modem);
+            } else if (state != 0 || --modem->cid_wait_ms == 0) {
                 modem->cid_pending = false;
                 modem->cid_have    = state == 1;
                 modem_log(modem->log, "Caller ID: %s\n",
@@ -4837,6 +4895,7 @@ modem_cmdpause_timer_callback(void *priv)
     if (!modem->connected && !modem->call_progress_active
         && modem->waitingclientsocket == -1 && modem->serversocket != -1) {
         modem->waitingclientsocket = plat_netsocket_accept(modem->serversocket);
+        modem->early_rx_count      = 0;
         if (modem->waitingclientsocket != -1) {
             if (modem->dtrstate == 0 && modem->dtrmode != 0) {
                 modem_enter_idle_state(modem);
@@ -4846,6 +4905,8 @@ modem_cmdpause_timer_callback(void *priv)
                 modem->cid_wait_ms = 400;
                 modem->cid_len     = 0;
                 modem->cid_have    = false;
+            } else if (!modem_caller_waiting(modem)) {
+                modem_caller_gone(modem);
             } else {
                 modem_begin_ringing(modem);
             }
@@ -4864,6 +4925,10 @@ modem_cmdpause_timer_callback(void *priv)
             modem->reg[MREG_RING_COUNT] = 0;
         }
     }
+
+    if (modem->ringing && !modem->call_progress_active && modem->waitingclientsocket != (SOCKET) -1
+        && !modem_caller_waiting(modem))
+        modem_caller_gone(modem);
 
     if (modem->ringing) {
         if (modem->ringtimer <= 0) {
@@ -4946,7 +5011,7 @@ modem_cmdpause_timer_callback(void *priv)
                 recv        = MIN(recv, (int) ((used < limit) ? (limit - used) : 0));
                 undelivered = used && modem->mode == MODEM_MODE_DATA && modem_can_send(modem);
             }
-            int     res        = recv > 0 ? plat_netsocket_receive(modem->clientsocket, buffer, recv, &wouldblock) : -1;
+            int     res        = recv > 0 ? modem_call_receive(modem, buffer, recv, &wouldblock) : -1;
             if (recv == 0)
                 wouldblock = 1;
 
