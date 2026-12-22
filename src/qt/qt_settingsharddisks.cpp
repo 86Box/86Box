@@ -292,17 +292,15 @@ modelName(const QModelIndex &idx)
         if (!custom.isEmpty())
             return custom.join(QLatin1Char(' '));
     }
-    return ((preset >= 0) && (preset < hdd_preset_get_num())) ? QObject::tr(hdd_preset_getname(preset)) : QString();
+    const char *name = hdd_preset_getname(preset);
+    return name ? QObject::tr(name) : QString();
 }
 
 /** @brief The preset's spindle speed. */
 static QString
 speedFigures(int preset)
 {
-    if ((preset < 0) || (preset >= hdd_preset_get_num()))
-        return {};
-
-    const uint32_t rpm = hdd_speed_presets[preset].rpm;
+    const uint32_t rpm = hdd_preset_get_rpm(preset);
     return rpm ? SettingsHarddisks::tr("%1 RPM").arg(rpm) : QString();
 }
 

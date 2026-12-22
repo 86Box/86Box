@@ -594,59 +594,62 @@ hdd_preset_get_num(void)
     return hdd_speed_presets_num;
 }
 
+const hdd_preset_t *
+hdd_preset_get(int preset)
+{
+    if (preset < 0 || preset >= hdd_speed_presets_num)
+        return NULL;
+    return &hdd_speed_presets[preset];
+}
+
 const char *
 hdd_preset_getname(int preset)
 {
-    return hdd_speed_presets[preset].name;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->name : NULL;
 }
 
 const char *
 hdd_preset_get_internal_name(int preset)
 {
-    return hdd_speed_presets[preset].internal_name;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->internal_name : NULL;
 }
 
 uint32_t
 hdd_preset_get_rpm(int preset)
 {
-    if (preset < 0 || preset >= hdd_preset_get_num())
-        return 0;
-    return hdd_speed_presets[preset].rpm;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->rpm : 0;
 }
 
 uint32_t
 hdd_preset_get_tracks(int preset)
 {
-    if (preset < 0 || preset >= hdd_preset_get_num())
-        return 0;
-    return hdd_speed_presets[preset].tracks;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->tracks : 0;
 }
 
 uint32_t
 hdd_preset_get_hpc(int preset)
 {
-    if (preset < 0 || preset >= hdd_preset_get_num())
-        return 0;
-    return hdd_speed_presets[preset].hpc;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->hpc : 0;
 }
 
 uint32_t
 hdd_preset_get_spt(int preset)
 {
-    if (preset < 0 || preset >= hdd_preset_get_num())
-        return 0;
-    return hdd_speed_presets[preset].spt;
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive ? drive->spt : 0;
 }
 
 int
-hdd_preset_get_from_internal_name(char *s)
+hdd_preset_get_from_internal_name(const char *s)
 {
-    int c = 0;
-
     for (int i = 0; i < hdd_speed_presets_num; i++) {
-        if (!strcmp(hdd_speed_presets[c].internal_name, s))
-            return c;
-        c++;
+        if (!strcmp(hdd_speed_presets[i].internal_name, s))
+            return i;
     }
 
     return 0;
@@ -655,17 +658,15 @@ hdd_preset_get_from_internal_name(char *s)
 int
 hdd_preset_is_generic(int preset)
 {
-    return (preset >= 0 && preset < hdd_preset_get_num() &&
-            !strncmp(hdd_speed_presets[preset].name, "[Generic]", 9));
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive && drive->generic;
 }
 
 int
 hdd_preset_is_nec_scsi1(int preset)
 {
-    return (preset >= 0) && (preset < hdd_preset_get_num()) &&
-           !strncmp(hdd_speed_presets[preset].name, "[SCSI-1] NEC ", 13) &&
-           (hdd_speed_presets[preset].vendor != NULL) &&
-           !strcmp(hdd_speed_presets[preset].vendor, "NEC");
+    const hdd_preset_t *drive = hdd_preset_get(preset);
+    return drive && (drive->scsi_std == 1) && drive->vendor && !strcmp(drive->vendor, "NEC");
 }
 
 int

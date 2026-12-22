@@ -200,21 +200,6 @@ extractYearFromLabel(const QString &label)
 }
 
 inline Entry
-lookupHdd(int preset, const QString &label)
-{
-    Entry meta;
-    if (preset >= 0 && preset < hdd_preset_get_num()) {
-        if (const char *internal = hdd_preset_get_internal_name(preset))
-            meta = tables().hdd.value(QString::fromUtf8(internal));
-    }
-    if (meta.manufacturer.isEmpty() && label.startsWith(QStringLiteral("[Generic]")))
-        meta.manufacturer = QStringLiteral("Generic");
-    if (meta.year == 0)
-        meta.year = extractYearFromLabel(label);
-    return meta;
-}
-
-inline Entry
 lookupDrive(int device, int typeId, const QString &label)
 {
     Entry meta;
@@ -314,19 +299,21 @@ pickHddPreset(QWidget *parent, QComboBox *combo)
     rows.reserve(combo->count());
     QSet<QString> vendors;
     for (int i = 0; i < combo->count(); ++i) {
-        const int     preset   = combo->itemData(i).toInt();
-        const QString label    = combo->itemText(i);
-        const auto    meta     = lookupHdd(preset, label);
-        const char   *internal = (preset >= 0 && preset < hdd_preset_get_num()) ? hdd_preset_get_internal_name(preset) : nullptr;
-        const uint32_t rpm     = (preset >= 0 && preset < hdd_preset_get_num()) ? hdd_preset_get_rpm(preset) : 0;
-        const uint64_t trk     = (preset >= 0 && preset < hdd_preset_get_num()) ? hdd_preset_get_tracks(preset) : 0;
-        const uint64_t hpc     = (preset >= 0 && preset < hdd_preset_get_num()) ? hdd_preset_get_hpc(preset) : 0;
-        const uint64_t spt     = (preset >= 0 && preset < hdd_preset_get_num()) ? hdd_preset_get_spt(preset) : 0;
-        const uint64_t bytes   = trk * hpc * spt * 512ULL;
+        const int           preset = combo->itemData(i).toInt();
+        const QString       label  = combo->itemText(i);
+        const hdd_preset_t *drive  = hdd_preset_get(preset);
+        const QString       id     = drive ? QString::fromUtf8(drive->internal_name) : QString();
+        const uint32_t      rpm    = drive ? drive->rpm : 0;
+        const uint64_t      bytes  = drive ? 512ULL * drive->tracks * drive->hpc * drive->spt : 0;
+
+        Entry meta = tables().hdd.value(id);
+        if (meta.manufacturer.isEmpty() && drive && drive->generic)
+            meta.manufacturer = QStringLiteral("Generic");
+        if (meta.year == 0)
+            meta.year = extractYearFromLabel(label);
         if (!meta.manufacturer.isEmpty())
             vendors.insert(meta.manufacturer);
-        rows.append({ i, preset, label, internal ? QString::fromUtf8(internal) : QString(),
-                      meta.manufacturer, meta.year, rpm, bytes, formatCapacity(bytes) });
+        rows.append({ i, preset, label, id, meta.manufacturer, meta.year, rpm, bytes, formatCapacity(bytes) });
     }
 
     QDialog dialog(parent);

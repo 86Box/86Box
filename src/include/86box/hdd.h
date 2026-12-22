@@ -148,7 +148,9 @@ typedef struct hdd_preset_t {
     const char *vendor;
     const char *model;
     const char *version;
-    uint32_t    tracks; /* Default image geometry; 0 = unknown. */
+    uint8_t     generic;  /* Accept user-supplied drive identity. */
+    uint8_t     scsi_std; /* SCSI standard, 0 for non-SCSI presets. */
+    uint32_t    tracks;   /* Default image geometry; 0 = unknown. */
     uint32_t    hpc;
     uint32_t    spt;
     uint32_t    zones;
@@ -430,6 +432,7 @@ extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t le
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing(int id, uint32_t lba, unsigned sectors, uint8_t operation, uint8_t continuous);
 extern double      hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_t continuous, double max_seek_time);
+extern const hdd_preset_t *hdd_preset_get(int preset);
 int                hdd_preset_get_num(void);
 const char        *hdd_preset_getname(int preset);
 extern const char *hdd_preset_get_internal_name(int preset);
@@ -438,7 +441,7 @@ extern uint32_t    hdd_preset_get_rpm(int preset);
 extern uint32_t    hdd_preset_get_tracks(int preset);
 extern uint32_t    hdd_preset_get_hpc(int preset);
 extern uint32_t    hdd_preset_get_spt(int preset);
-extern int         hdd_preset_get_from_internal_name(char *s);
+extern int         hdd_preset_get_from_internal_name(const char *s);
 extern int         hdd_preset_is_nec_scsi1(int preset);
 extern int         hdd_preset_default_nec_scsi1(void);
 extern int         hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name);

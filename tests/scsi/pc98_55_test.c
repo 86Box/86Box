@@ -791,6 +791,46 @@ test_irq_jumper_readback(void)
     configured_irq          = 5;
     configured_id           = 7;
 }
+
+static void
+test_preset_identity(void)
+{
+    CHECK(hdd_preset_get(-1) == NULL);
+    CHECK(hdd_preset_get_internal_name(hdd_preset_get_num()) == NULL);
+    CHECK(hdd_preset_get_rpm(-1) == 0);
+    CHECK(!hdd_preset_is_generic(-1));
+    CHECK(!hdd_preset_is_generic(hdd_preset_get_num()));
+    CHECK(!hdd_preset_is_nec_scsi1(-1));
+    CHECK(!hdd_preset_is_nec_scsi1(hdd_preset_get_num()));
+
+    const int nec = hdd_preset_get_from_internal_name("D3835");
+    CHECK(nec > 0);
+    if (!nec)
+        return;
+
+    /* Exchanging the display labels must not affect controller compatibility. */
+    const hdd_preset_t saved = hdd_speed_presets[nec];
+    const char        *label = hdd_speed_presets[0].name;
+    hdd_speed_presets[nec].name = label;
+    hdd_speed_presets[0].name   = saved.name;
+    CHECK(hdd_preset_is_generic(0));
+    CHECK(!hdd_preset_is_generic(nec));
+    CHECK(hdd_preset_is_nec_scsi1(nec));
+    CHECK(!hdd_preset_is_nec_scsi1(0));
+    hdd_speed_presets[0].name = label;
+
+    hdd_speed_presets[nec].name     = saved.name;
+    hdd_speed_presets[nec].scsi_std = 2;
+    CHECK(!hdd_preset_is_nec_scsi1(nec));
+    hdd_speed_presets[nec].scsi_std = 1;
+    hdd_speed_presets[nec].vendor   = NULL;
+    CHECK(!hdd_preset_is_nec_scsi1(nec));
+    hdd_speed_presets[nec] = saved;
+    const int seagate = hdd_preset_get_from_internal_name("ST225N");
+    CHECK(seagate > 0 && hdd_preset_get(seagate)->scsi_std == 1);
+    CHECK(!hdd_preset_is_nec_scsi1(seagate));
+}
+
 static void
 test_nec_scsi1_presets_and_restrictions(void)
 {
@@ -812,9 +852,7 @@ test_nec_scsi1_presets_and_restrictions(void)
     CHECK(!strcmp(hdd_preset_get_internal_name(def_nec), "D3835"));
 
     for (size_t i = 0; i < sizeof(nec_models) / sizeof(nec_models[0]); i++) {
-        char name_buf[16];
-        snprintf(name_buf, sizeof(name_buf), "%s", nec_models[i]);
-        const int idx = hdd_preset_get_from_internal_name(name_buf);
+        const int idx = hdd_preset_get_from_internal_name(nec_models[i]);
         CHECK(idx > 0);
         CHECK(hdd_preset_is_nec_scsi1(idx));
         CHECK(strstr(hdd_preset_getname(idx), "RPM)") != NULL);
@@ -822,7 +860,7 @@ test_nec_scsi1_presets_and_restrictions(void)
         CHECK(hdd_preset_resolve_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name) == idx);
     }
 
-    const int ibm_scsi2 = hdd_preset_get_from_internal_name((char *) "DPES30540");
+    const int ibm_scsi2 = hdd_preset_get_from_internal_name("DPES30540");
     CHECK(ibm_scsi2 > 0);
     CHECK(!hdd_preset_is_nec_scsi1(ibm_scsi2));
     CHECK(hdd_preset_allowed_for_scsi_controller(0, scsi_pc9801_55_device.internal_name));
@@ -858,7 +896,7 @@ test_nec_scsi1_presets_and_restrictions(void)
     CHECK(hdd[0].model != NULL && !strcmp(hdd[0].model, "D3835"));
 
     hdd_init();
-    const int d5892     = hdd_preset_get_from_internal_name((char *) "D5892");
+    const int d5892     = hdd_preset_get_from_internal_name("D5892");
     hdd[0].tracks       = 306;
     hdd[0].hpc          = 4;
     hdd[0].spt          = 17;
@@ -964,6 +1002,7 @@ main(void)
     CHECK(dev != NULL); /* saved missing 55L selection falls back to 55U */
     if (dev)
         close_adapter(dev);
+    test_preset_identity();
     test_nec_scsi1_presets_and_restrictions();
     test_da37();
     printf("PC-9801-55: %u checks, %u failures\n", checks, failures);
