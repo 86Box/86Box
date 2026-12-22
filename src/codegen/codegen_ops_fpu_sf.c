@@ -58,19 +58,33 @@ sf_guard(ir_data_t *ir)
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp0);
 }
 
-/* To the handler too unless ST(st) is tagged valid (00b), ORed into temp3.
-   In: temp0 = stack top, temp1 = tag word. Uses temp2 */
+/* What the tag of ST(st) rules out, ORed into temp3: not valid (00b), empty
+   (11b), or for a push not empty. In: temp0 = stack top, temp1 = tag word.
+   Uses temp2 */
+enum {
+    SF_TAG_VALID,
+    SF_TAG_NOT_EMPTY,
+    SF_TAG_EMPTY
+};
+
 static void
-sf_guard_valid(ir_data_t *ir, int st)
+sf_guard_tag(ir_data_t *ir, int st, int want)
 {
     if (st) {
-        uop_ADD_IMM(ir, IREG_temp2, IREG_temp0, st);
+        uop_ADD_IMM(ir, IREG_temp2, IREG_temp0, st & 7);
         uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 7);
         uop_ADD(ir, IREG_temp2, IREG_temp2, IREG_temp2);
     } else
         uop_ADD(ir, IREG_temp2, IREG_temp0, IREG_temp0);
     uop_SHR(ir, IREG_temp2, IREG_temp1, IREG_temp2);
     uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 3);
+    if (want == SF_TAG_EMPTY)
+        uop_XOR_IMM(ir, IREG_temp2, IREG_temp2, 3);
+    else if (want == SF_TAG_NOT_EMPTY) {
+        /* 1 for 11b, 0 for the rest */
+        uop_ADD_IMM(ir, IREG_temp2, IREG_temp2, 1);
+        uop_SHR_IMM(ir, IREG_temp2, IREG_temp2, 2);
+    }
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp2);
 }
 
@@ -110,6 +124,113 @@ sf_fxch(ir_data_t *ir, int i)
     uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp1, IREG_temp2, 2);
     uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp3, IREG_temp0, 2);
 #    endif
+}
+
+/* The register moves (FLD ST(i), FST(P) ST(i), FLDZ, FLD1, FCHS, FABS)
+   without a call. The guard leaves a stack fault to the handler; the rest
+   raises nothing */
+
+/* The tag of the physical register in reg set to valid (00b), and with pop
+   the one in temp0, the stack top, to empty (11b), in that order
+   (FPU_save_regi, FPU_pop): the same register for FSTP ST(0). Uses temp1
+   and temp2 */
+static void
+sf_tag_valid(ir_data_t *ir, int reg, int pop)
+{
+    uop_MOVZX_REG_PTR_16(ir, IREG_temp1, &fpu_state.tag);
+    uop_MOV_IMM(ir, IREG_temp2, 3);
+    uop_SHL(ir, IREG_temp2, IREG_temp2, reg);
+    uop_SHL(ir, IREG_temp2, IREG_temp2, reg);
+    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
+    uop_XOR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
+    if (pop) {
+        uop_MOV_IMM(ir, IREG_temp2, 3);
+        uop_SHL(ir, IREG_temp2, IREG_temp2, IREG_temp0);
+        uop_SHL(ir, IREG_temp2, IREG_temp2, IREG_temp0);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
+    }
+    uop_STORE_PTR_REG(ir, &fpu_state.tag, IREG_temp1, 2);
+}
+
+/* Register src_reg's 80 bits into register dst_reg (physical numbers),
+   which are left as their offsets */
+static void
+sf_copy_reg(ir_data_t *ir, int src_reg, int dst_reg)
+{
+    uop_SHL_IMM(ir, src_reg, src_reg, 4);
+    uop_SHL_IMM(ir, dst_reg, dst_reg, 4);
+    uop_LOAD_PTR_IDX(ir, IREG_temp0_Q, SF_SIGNIF, src_reg, 8);
+    uop_STORE_PTR_IDX(ir, SF_SIGNIF, dst_reg, IREG_temp0_Q, 8);
+    uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNEXP, src_reg, 2);
+    uop_STORE_PTR_IDX(ir, SF_SIGNEXP, dst_reg, IREG_temp1, 2);
+}
+
+/* FLD ST(i): sf_FLD_sti */
+static void
+sf_fld_sti(ir_data_t *ir, int i)
+{
+    sf_clear_c1(ir);
+    /* temp3 = the push destination, the new stack top; temp2 = ST(i),
+       read before the push */
+    uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+    uop_ADD_IMM(ir, IREG_temp3, IREG_temp0, 7);
+    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, 7);
+    uop_STORE_PTR_REG(ir, &fpu_state.tos, IREG_temp3, 1);
+    sf_tag_valid(ir, IREG_temp3, 0);
+    uop_ADD_IMM(ir, IREG_temp2, IREG_temp0, i);
+    uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 7);
+    sf_copy_reg(ir, IREG_temp2, IREG_temp3);
+}
+
+/* FST ST(i) and FSTP ST(i): sf_FST_sti, sf_FSTP_sti */
+static void
+sf_fst_sti(ir_data_t *ir, int i, int pop)
+{
+    sf_clear_c1(ir);
+    /* temp0 = ST(0), temp3 = ST(i) */
+    uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+    uop_ADD_IMM(ir, IREG_temp3, IREG_temp0, i);
+    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, 7);
+    sf_tag_valid(ir, IREG_temp3, pop);
+    if (pop) {
+        uop_ADD_IMM(ir, IREG_temp2, IREG_temp0, 1);
+        uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 7);
+        uop_STORE_PTR_REG(ir, &fpu_state.tos, IREG_temp2, 1);
+    }
+    sf_copy_reg(ir, IREG_temp0, IREG_temp3);
+}
+
+/* FLDZ and FLD1: sf_FLDZ, sf_FLD1 (Const_Z, Const_1) */
+static void
+sf_fld_const(ir_data_t *ir, const floatx80 *c)
+{
+    sf_clear_c1(ir);
+    uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+    uop_ADD_IMM(ir, IREG_temp3, IREG_temp0, 7);
+    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, 7);
+    uop_STORE_PTR_REG(ir, &fpu_state.tos, IREG_temp3, 1);
+    sf_tag_valid(ir, IREG_temp3, 0);
+    uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 4);
+    uop_MOV_REG_PTR(ir, IREG_temp0_Q, (void *) &c->signif);
+    uop_STORE_PTR_IDX(ir, SF_SIGNIF, IREG_temp3, IREG_temp0_Q, 8);
+    uop_MOV_IMM(ir, IREG_temp1, c->signExp);
+    uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp3, IREG_temp1, 2);
+}
+
+/* FCHS and FABS: sf_FCHS, sf_FABS (floatx80_chs, floatx80_abs) */
+static void
+sf_sign(ir_data_t *ir, int chs)
+{
+    sf_clear_c1(ir);
+    uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+    sf_tag_valid(ir, IREG_temp0, 0);
+    uop_SHL_IMM(ir, IREG_temp3, IREG_temp0, 4);
+    uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNEXP, IREG_temp3, 2);
+    if (chs)
+        uop_XOR_IMM(ir, IREG_temp1, IREG_temp1, 0x8000);
+    else
+        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x7fff);
+    uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp3, IREG_temp1, 2);
 }
 
 /* A word or doubleword operand at an address off its alignment goes to the
@@ -382,6 +503,31 @@ sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, uint32_t 
     uop_CALL_FUNC(ir, op->fn);
 }
 
+/* The register move the escape's low three bits and ModR/M (x87_op) name,
+   by its first encoding, or 0 */
+static int
+sf_move_form(uint16_t escape)
+{
+    switch (escape & 0x7f8) {
+        case 0x1c0: /* FLD ST(i) */
+        case 0x1c8: /* FXCH */
+        case 0x5d0: /* FST ST(i) */
+        case 0x5d8: /* FSTP ST(i) */
+            return escape & 0x7f8;
+        default:
+            break;
+    }
+    switch (escape) {
+        case 0x1e0: /* FCHS */
+        case 0x1e1: /* FABS */
+        case 0x1e8: /* FLD1 */
+        case 0x1ee: /* FLDZ */
+            return escape;
+        default:
+            return 0;
+    }
+}
+
 /* Whether the block's temporaries in place have versions left for one more
    instruction (REG_VERSION_MAX): the most any writes each, of temp1 by far
    the most FLD and FST(P) m64 made in the block (fast). They are written by
@@ -403,23 +549,30 @@ sf_versions_left(int fast)
 int
 codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchdat), uint32_t fetchdat, x86seg *target_seg, uint32_t pc)
 {
-    const int          fxch    = (x87_op & 0x7f8) == 0x1c8;
+    const int          move    = sf_move_form(x87_op);
     const int          i       = fetchdat & 7;
-    const sf_jit_op_t *op      = fxch ? NULL : sf_jit_lookup(handler);
+    const sf_jit_op_t *op      = move ? NULL : sf_jit_lookup(handler);
     const int          checked = target_seg->checked;
     int                jump_fast;
     int                jump_end;
 
-    if (!fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL) || (!fxch && !op) || !sf_versions_left(op && op->fast))
+    if (!fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL) || (!move && !op) || !sf_versions_left(op && op->fast))
         return 0;
 
     codegen_reg_in_place = 1;
     sf_guard(ir);
-    if (fxch) {
+    if (move) {
         uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
         uop_MOVZX_REG_PTR_16(ir, IREG_temp1, &fpu_state.tag);
-        sf_guard_valid(ir, 0);
-        sf_guard_valid(ir, i);
+        if (move == 0x1c8) {
+            sf_guard_tag(ir, 0, SF_TAG_VALID);
+            sf_guard_tag(ir, i, SF_TAG_VALID);
+        } else {
+            if ((move != 0x1e8) && (move != 0x1ee))
+                sf_guard_tag(ir, (move == 0x1c0) ? i : 0, SF_TAG_NOT_EMPTY);
+            if ((move == 0x1c0) || (move == 0x1e8) || (move == 0x1ee))
+                sf_guard_tag(ir, -1, SF_TAG_EMPTY);
+        }
     } else if ((op->size == 2) || (op->size == 4))
         sf_guard_aligned(ir, target_seg, op->size);
     jump_fast = uop_CMP_IMM_JZ_DEST(ir, IREG_temp3, 0);
@@ -430,10 +583,28 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
     /* No cycles: the recompiler's handlers take none (CLOCK_CYCLES_FPU
        is nothing in 386_dynarec_ops.c), the block's timing model prices
        the instruction */
-    if (fxch)
-        sf_fxch(ir, i);
-    else
-        sf_core_call(block, ir, op, fetchdat, target_seg);
+    switch (move) {
+        case 0:
+            sf_core_call(block, ir, op, fetchdat, target_seg);
+            break;
+        case 0x1c0:
+            sf_fld_sti(ir, i);
+            break;
+        case 0x1c8:
+            sf_fxch(ir, i);
+            break;
+        case 0x5d0:
+        case 0x5d8:
+            sf_fst_sti(ir, i, move == 0x5d8);
+            break;
+        case 0x1e8:
+        case 0x1ee:
+            sf_fld_const(ir, (move == 0x1e8) ? &Const_1 : &Const_Z);
+            break;
+        default:
+            sf_sign(ir, move == 0x1e0);
+            break;
+    }
     /* As the handler leaves it, in memory: the block's IREG_pc keeps the
        version it has with the call */
     uop_STORE_PTR_IMM(ir, &cpu_state.pc, pc + 1);
