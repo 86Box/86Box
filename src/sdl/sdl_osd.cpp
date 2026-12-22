@@ -36,6 +36,8 @@ static bool osd_visible        = false;
 static bool pending_close      = false;
 static bool mouse_was_captured = false;
 static int  osd_font_pixel_size = 0;
+static bool osd_drawing        = false;
+static bool osd_input_stale    = false;
 
 static void osd_set_scale(float scale)
 {
@@ -199,11 +201,29 @@ void osd_present(int output_w, int output_h)
     sdl_imgui_select(osd_ctx);
     osd_set_scale(osd_core_layout_scale_for_output(output_w, output_h));
 
+    if (osd_input_stale) {
+        osd_input_stale = false;
+        ImGui::GetIO().ClearInputKeys();
+        ImGui::GetIO().ClearInputMouse();
+    }
+
     if (!sdl_imgui_begin_frame(osd_ctx))
         return;
+    osd_drawing = true;
     if (osd_visible && !osd_core_build_ui())
         pending_close = true;
     osd_core_draw_indicators();
     osd_core_draw_message();
+    osd_drawing = false;
     sdl_imgui_end_frame(osd_ctx);
+}
+
+int osd_in_frame(void)
+{
+    return osd_drawing;
+}
+
+void osd_reset_input(void)
+{
+    osd_input_stale = true;
 }
