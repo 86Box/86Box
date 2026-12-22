@@ -289,7 +289,9 @@ CardPicker::CardPicker(QWidget *parent, const QVector<CardChoice> &cards, const 
         populateVendors();
         refill();
     } else {
-        categories->setCurrentRow(initial);
+        // The category view may have narrowed the picker to graphics with
+        // only primary replacements. All categories omits those by design.
+        categories->setCurrentRow(groups.size() == 1 ? 1 : initial);
     }
     search->setFocus();
 }

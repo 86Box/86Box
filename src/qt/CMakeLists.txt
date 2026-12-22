@@ -212,6 +212,8 @@ add_library(ui STATIC
     qt_expansion_controls.cpp
     qt_expansion_controls.hpp
     qt_settingsexpansion.cpp
+    qt_expansion_assignment.cpp
+    qt_expansion_assignment.hpp
     qt_settingsexpansion.hpp
     qt_expansion_layout.cpp
     qt_expansion_layout.hpp

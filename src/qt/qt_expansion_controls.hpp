@@ -50,12 +50,36 @@ struct CardBinding {
     int  captureSlot() const { return kind == CardKind::Capture ? instance - 1 : -1; }
 };
 
+enum class TreeCategory {
+    Uncategorized,
+    Bridges,
+    Processor,
+    Memory,
+    Display,
+    Capture,
+    Sound,
+    Network,
+    Storage,
+    Disks,
+    Floppy,
+    Cdrom,
+    Removable,
+    Mo,
+    Md,
+    Tape,
+    Input,
+    Ports,
+    Usb,
+    Pcmcia,
+    Other
+};
+
 struct CardStyle {
-    const char *category;
-    const char *treeCategory;
-    const char *icon;
-    QColor      color;
-    int         routingTab = -1;
+    const char  *category;
+    TreeCategory treeCategory;
+    const char  *icon;
+    QColor       color;
+    int          routingTab = -1;
 };
 
 const QVector<CardBinding> &cardBindings();

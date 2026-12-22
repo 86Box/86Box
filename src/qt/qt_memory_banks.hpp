@@ -185,6 +185,17 @@ inline Population populate(const Layout &layout, const QString &machine, unsigne
     result.capacityKiB.fill(0, layout.components.size());
     result.bank.fill(0, layout.components.size());
     result.socket.fill(0, layout.components.size());
+    // The original PC also has 16 KiB soldered outside its three socketed banks.
+    // DIP layouts enumerate chips in bank order, including parity. Number even
+    // unpopulated banks so the tree and board view use the same grouping.
+    const int chips = machine == "ibmat" || busWidth(package) == 16 ? 18 : 9;
+    QVector<int> dip;
+    for (int i = 0; i < layout.components.size(); ++i) {
+        if (layout.components[i].kind == "ram_dip_socket") {
+            result.bank[i] = dip.size() / chips + 1;
+            dip.append(i);
+        }
+    }
     const auto families = groups(layout, machine, package, maxKiB, hints);
     // SIMM and DIMM banks on a combination board can be electrically
     // shared. Only populate one family at a time.
@@ -209,22 +220,17 @@ inline Population populate(const Layout &layout, const QString &machine, unsigne
             return result;
         }
     }
-    QVector<int> dip;
-    for (int i = 0; i < layout.components.size(); ++i)
-        if (layout.components[i].kind == "ram_dip_socket") dip.append(i);
-    // IBM layouts list parity chips in bank order. The original PC's
-    // first 16 KiB are soldered, outside the three socketed rows.
-    if (!dip.isEmpty()) {
-        const int chips = machine == "ibmat" || busWidth(package) == 16 ? 18 : 9;
-        if (machine == "ibmpc") result.totalKiB = std::min(16, ramKiB);
-        for (int i = 0; i+chips <= dip.size(); i += chips) {
-            const int size = machine == "ibmpc" ? 16 :
-                             machine == "ibmat" || (machine == "ibmxt86" && i < 18) ? 256 : 64;
-            if (result.totalKiB + size > ramKiB) break;
-            for (int j = 0; j < chips; ++j)
-                result.capacityKiB[dip[result.fitted++]] = size;
-            result.totalKiB += size;
-        }
+    if (!dip.isEmpty() && machine == "ibmpc")
+        result.totalKiB = std::min(16, ramKiB);
+    for (int i = 0; i + chips <= dip.size(); i += chips) {
+        const int size = machine == "ibmpc" ? 16 :
+                         machine == "ibmat" || (machine == "ibmxt86" && i < 18) ? 256 : 64;
+        if (result.totalKiB + size > ramKiB)
+            break;
+        for (int j = 0; j < chips; ++j)
+            result.capacityKiB[dip[i + j]] = size;
+        result.fitted += chips;
+        result.totalKiB += size;
     }
     return result;
 }

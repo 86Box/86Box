@@ -778,7 +778,10 @@ schematicLayout(int machine)
     if (!bank.isEmpty()) {
         const bool horizontal = bank.width() > bank.height();
         for (int i = 0; i < stacks * count; ++i) {
-            QRectF r(i % count * pitch + .6, i / count * (length + 2) + 1, pitch - 1.2, length);
+            // Keep each column of nine DRAM chips together in bank order.
+            const int column = dip ? i / stacks : i % count;
+            const int row = dip ? i % stacks : i / count;
+            QRectF r(column * pitch + .6, row * (length + 2) + 1, pitch - 1.2, length);
             if (horizontal)
                 r = { r.y(), r.x(), r.height(), r.width() };
             result.components.append(component(Part::Memory, memory, dip ? tr("DRAM") : tr("System memory"),

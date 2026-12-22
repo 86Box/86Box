@@ -46,10 +46,12 @@ const char *machine_chipset_description(int m);
 
 #include "qt_drivetreeview.hpp"
 #include "qt_harddrive_common.hpp"
+#include "qt_memory_banks.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsmachine.hpp"
 
+using Expansion::TreeCategory;
 using Expansion::TreeEntry;
 
 namespace {
@@ -78,14 +80,14 @@ categorize(TreeEntry &entry, const QByteArray &control)
 {
     if (const auto *binding = Expansion::cardBinding(control)) {
         const auto style = Expansion::cardStyle(binding->kind);
-        entry.category   = ExpansionTreeBinding::tr(style.treeCategory);
+        entry.categoryId = style.treeCategory;
         entry.icon       = icon(style.icon);
     } else if (control == Expansion::pciBridge || control == Expansion::isaRiser || control == Expansion::ibm5161) {
-        entry.category = ExpansionTreeBinding::tr("Buses and bridges");
-        entry.icon     = icon("isa_memory");
+        entry.categoryId = TreeCategory::Bridges;
+        entry.icon       = icon("isa_memory");
     } else {
-        entry.category = ExpansionTreeBinding::tr("Other peripherals");
-        entry.icon     = icon("other_peripherals");
+        entry.categoryId = TreeCategory::Other;
+        entry.icon       = icon("other_peripherals");
     }
     entry.categoryIcon = entry.icon;
 }
@@ -93,39 +95,19 @@ categorize(TreeEntry &entry, const QByteArray &control)
 /* The drive lists, as the drive pages name them, and the category of
    their drives. */
 struct DrivePage {
-    const char *view;
-    const char *target; // Of Settings::showManagerProperty().
-    const char *category;
-    const char *icon;
+    const char  *view;
+    const char  *target; // Of Settings::showManagerProperty().
+    TreeCategory category;
+    const char  *icon;
 };
 const DrivePage drivePages[] = {
-    { "treeView",       "Disks",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"),      "hard_disk"               },
-    { "treeViewFloppy", "Floppy", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"),   "floppy_35"               },
-    { "treeViewCDROM",  "CD",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"),   "cdrom"                   },
-    { "treeViewRDisk",  "RDisk",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"), "other_removable_devices" },
-    { "treeViewMO",     "MO",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"),       "mo"                      },
-    { "treeViewMD",     "MD",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MD DATA drives"),  "md"                      },
-    { "treeViewTape",   "Tape",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"),     "tape"                    },
-};
-
-/* The pages that add to a category of the category view. The categories
-   of cards add a card to the first empty slot instead. */
-struct CategoryPage {
-    const char *category;
-    const char *target;        // Of Settings::showManagerProperty(),
-    const char *tab = nullptr; // and the tab to open.
-};
-const CategoryPage categoryPages[] = {
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Hard disks"), "Disks" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Floppy drives"), "Floppy" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "CD-ROM drives"), "CD" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Removable disks"), "RDisk" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MO drives"), "MO" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Input devices"), "Keyboard" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "MD DATA drives"), "MD" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tape drives"), "Tape" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB"), "Serial", "tabUsb" },
-    { QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Ports (COM & LPT)"), "Serial" },
+    { "treeView",       "Disks",  TreeCategory::Disks,     "hard_disk"               },
+    { "treeViewFloppy", "Floppy", TreeCategory::Floppy,    "floppy_35"               },
+    { "treeViewCDROM",  "CD",     TreeCategory::Cdrom,     "cdrom"                   },
+    { "treeViewRDisk",  "RDisk",  TreeCategory::Removable, "other_removable_devices" },
+    { "treeViewMO",     "MO",     TreeCategory::Mo,        "mo"                      },
+    { "treeViewMD",     "MD",     TreeCategory::Md,        "md"                      },
+    { "treeViewTape",   "Tape",   TreeCategory::Tape,      "tape"                    },
 };
 
 QString
@@ -162,11 +144,10 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
 
     tree->navigate = [this](int board, int row) {
         show(board, row);
-        updateAdd();
     };
     tree->activate = [this](int board, int row) {
         const bool machine = board == 0 && row == -1;
-        const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other { };
+        const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other {};
         if (row < 0 && !machine && !other.target)
             return false; // A bus or a heading.
         QTimer::singleShot(0, this, [this, board, row, machine, other] {
@@ -218,36 +199,52 @@ ExpansionTreeBinding::updateAdd()
     if (!add)
         return;
     int        board = 0, row = -1;
-    const bool any  = tree->current(board, row);
-    const auto node = qMakePair(board, row);
-    add->setEnabled(any && (freeSlots.contains(node) || memoryRows.contains(node) || addOpens.contains(node) ||
-                            categoryPage() >= 0 || tree->currentCategory() == tr("Memory") || cardCategory()));
+    const bool any    = tree->current(board, row);
+    const auto node   = qMakePair(board, row);
+    const bool memory = memoryRows.contains(node) || tree->currentCategoryId() == TreeCategory::Memory;
+    add->setEnabled(any && (memory || addOpens.contains(node) || categoryPage().target || availableSlot(node).second >= FirstSlot));
 }
 
 /* The page that adds to the selected category heading, if it has one. */
-int
+ExpansionTreeBinding::Other
 ExpansionTreeBinding::categoryPage() const
 {
-    const auto category = tree->currentCategory();
-    for (int i = 0; i < int(std::size(categoryPages)); i++) {
-        if (!category.isEmpty() && category == tr(categoryPages[i].category))
-            return i;
+    const auto category = tree->currentCategoryId();
+    for (const auto &drive : drivePages)
+        if (category == drive.category)
+            return { drive.target, 0 };
+    switch (category) {
+        case TreeCategory::Input:
+            return { "Keyboard", 0 };
+        case TreeCategory::Usb:
+            return { "Serial", 0, "tabUsb" };
+        case TreeCategory::Ports:
+            return { "Serial", 0 };
+        default:
+            return {};
     }
-    return -1;
 }
 
-/* Whether the selected heading is a category of cards, with a slot free. */
-bool
-ExpansionTreeBinding::cardCategory() const
+QPair<int, int>
+ExpansionTreeBinding::availableSlot(const QPair<int, int> &node) const
 {
-    const auto category = tree->currentCategory();
-    if (category.isEmpty() || emptySlots.isEmpty())
-        return false;
-    for (const auto &binding : Expansion::cardBindings()) {
-        if (category == tr(Expansion::cardStyle(binding.kind).treeCategory))
-            return true;
+    const auto category = tree->currentCategoryId();
+    if (!page->layoutError.isEmpty() || emptySlots.isEmpty() || (category == TreeCategory::Uncategorized && !freeSlots.contains(node)))
+        return { -1, -1 };
+    page->ensureCardPages();
+    if (category == TreeCategory::Uncategorized) {
+        const auto free = freeSlots.value(node);
+        for (int row : free)
+            if (page->cardChoices(node.first, row - FirstSlot, category))
+                return { node.first, row };
+    } else {
+        // Prefer a motherboard slot over a slot behind a bridge.
+        for (const bool host : { true, false })
+            for (const auto &slot : emptySlots)
+                if ((slot.first == hostBoard()) == host && page->cardChoices(slot.first, slot.second - FirstSlot, category))
+                    return slot;
     }
-    return false;
+    return { -1, -1 };
 }
 
 void
@@ -257,38 +254,24 @@ ExpansionTreeBinding::addDevice()
     if (!tree->current(board, row))
         return;
     const auto node = qMakePair(board, row);
-    if (memoryRows.contains(node) || tree->currentCategory() == tr("Memory")) {
+    if (memoryRows.contains(node) || tree->currentCategoryId() == TreeCategory::Memory) {
         show(0, MemoryRow);
         page->editSystem(true);
         return;
     }
-    if (const auto free = freeSlots.value(node); !free.isEmpty()) {
-        /* The card picker of the first free slot. */
-        const int slot = free.first();
-        show(board, slot);
-        page->editRow(slot);
-        return;
-    }
-    if (const int c = categoryPage(); c >= 0) {
-        open({ categoryPages[c].target, 0, categoryPages[c].tab });
+    if (const auto target = categoryPage(); target.target) {
+        open(target);
         return;
     }
     if (const auto opens = addOpens.constFind(node); opens != addOpens.cend()) {
         open(*opens);
         return;
     }
-    if (cardCategory()) {
-        /* A slot of the motherboard before one behind a bridge. */
-        auto slot = emptySlots.first();
-        for (const auto &empty : emptySlots) {
-            if (empty.first == hostBoard()) {
-                slot = empty;
-                break;
-            }
-        }
+    const auto category = tree->currentCategoryId();
+    const auto slot     = availableSlot(node);
+    if (slot.second >= FirstSlot) {
         show(slot.first, slot.second);
-        page->editRow(slot.second);
-        return;
+        page->chooseCard(slot.second - FirstSlot, category);
     }
 }
 
@@ -352,8 +335,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
     const bool  pci     = board == 0 && id >= 0 && machine_has_bus(id, MACHINE_BUS_PCI);
     int         heading = HeadingRow - 100 * board;
 
-    auto addHeading = [&](int under, const char *iconName, const QString &name, const QString &value = { },
-                          const QString &category = { }) {
+    auto addHeading = [&](int under, const char *iconName, const QString &name, const QString &value = {},
+                          TreeCategory category = TreeCategory::Uncategorized) {
         TreeEntry entry;
         entry.board  = board;
         entry.row    = heading--;
@@ -361,8 +344,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
         entry.icon   = icon(iconName);
         entry.name   = name;
         entry.value  = value;
-        if (!category.isEmpty()) {
-            entry.category     = category;
+        if (category != TreeCategory::Uncategorized) {
+            entry.categoryId   = category;
             entry.categoryIcon = entry.icon;
         }
         entries.append(entry);
@@ -427,8 +410,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             entry.row              = FirstSlot + i;
             entry.parent           = node[group];
             entry.name             = entries[node[group]].value.isEmpty()
-                ? tr("Slot %1 · %2").arg(layout.slotNumber(i)).arg(Expansion::slotName(slot))
-                : tr("Slot %1").arg(layout.slotNumber(i));
+                            ? tr("Slot %1 · %2").arg(layout.slotNumber(i)).arg(Expansion::slotName(slot))
+                            : tr("Slot %1").arg(layout.slotNumber(i));
             const _device_ *device = nullptr;
             entry.value            = slot.fixedCard.isEmpty() ? page->assignedName(slot.id, nullptr, &device) : slot.fixedCard;
             if (entry.value.isEmpty()) {
@@ -441,8 +424,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             entries.append(entry);
             if (device) {
                 // Numbered selectors carry the same one-based instance as the bus planners.
-                const auto *binding = Expansion::cardBinding(page->assignments.value(slot.id).control);
-                const int instance = binding ? binding->instance : 0;
+                const auto *binding  = Expansion::cardBinding(page->assignments.value(slot.id).control);
+                const int   instance = binding ? binding->instance : 0;
                 cardNodes.insert({ device, instance }, index);
             }
             if (entry.empty && slot.fixedCard.isEmpty() && !page->occupiedBay(slot)) {
@@ -467,18 +450,18 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
         busNode(GroupPci, parent);
         const char *chipset = machine_chipset_description(id);
         addHeading(node[GroupPci], "machine", tr("Host bridge"), chipset ? QString::fromUtf8(chipset) : QString(),
-                   tr("Buses and bridges"));
+                   TreeCategory::Bridges);
         addSlots(GroupPci);
         if (!members[GroupAgp].isEmpty()) {
             busNode(GroupAgp, node[GroupPci]);
             addSlots(GroupAgp);
         }
         if (!members[GroupIsa].isEmpty() || machine_has_bus(id, MACHINE_BUS_ISA)) {
-            busNode(GroupIsa, addHeading(node[GroupPci], "isa_memory", tr("PCI-ISA bridge"), { }, tr("Buses and bridges")));
+            busNode(GroupIsa, addHeading(node[GroupPci], "isa_memory", tr("PCI-ISA bridge"), {}, TreeCategory::Bridges));
             addSlots(GroupIsa);
         }
         if (!members[GroupEisa].isEmpty()) {
-            busNode(GroupEisa, addHeading(node[GroupPci], "isa_memory", tr("PCI-EISA bridge"), { }, tr("Buses and bridges")));
+            busNode(GroupEisa, addHeading(node[GroupPci], "isa_memory", tr("PCI-EISA bridge"), {}, TreeCategory::Bridges));
             addSlots(GroupEisa);
         }
     }
@@ -504,21 +487,22 @@ void
 ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, int parent)
 {
     memoryRows.insert({ 0, MemoryRow });
-    const auto &layout = page->layout;
-    const auto  sizes  = page->memoryCapacities();
-
-    QString bank;
+    const auto &layout     = page->layout;
+    const auto  population = page->memoryPopulation();
+    QSet<int>   banks;
     for (int i = 0; i < layout.components.size(); i++) {
         const auto &part = layout.components[i];
         if (part.type != Expansion::Part::Memory)
             continue;
-        /* The chips of a DIP bank, labelled "bank · chip", are one row. */
         QString label = part.label;
-        if (part.kind == "ram_dip_socket" && label.contains(QStringLiteral(" · "))) {
-            label = label.section(QStringLiteral(" · "), 0, 0);
-            if (label == bank)
+        if (part.kind == "ram_dip_socket") {
+            const int bank = population.bank.value(i);
+            if (bank && banks.contains(bank))
                 continue;
-            bank = label;
+            if (bank) {
+                banks.insert(bank);
+                label = tr("DRAM bank %1").arg(bank);
+            }
         }
         QString type = part.kind.mid(4).toUpper().replace('_', ' ');
         if (part.kind == "ram_dimm" || part.kind == "ram_dimm168")
@@ -530,7 +514,7 @@ ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, int parent)
         else if (part.kind == "ram_dip_socket")
             type = tr("DIP");
 
-        const int size = sizes.value(i);
+        const int size = population.capacityKiB.value(i);
         TreeEntry entry;
         entry.row    = FirstSlot + int(layout.connectors.size()) + i;
         entry.parent = parent;
@@ -540,7 +524,7 @@ ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, int parent)
             const QString capacity = size % 1024 ? tr("%1 KB").arg(size) : tr("%1 MB").arg(size / 1024);
             entry.value            = label == type ? capacity : tr("%1 · %2").arg(capacity, type);
             entry.typeName         = tr("%1 · %2").arg(type, capacity);
-            entry.category         = tr("Memory");
+            entry.categoryId       = TreeCategory::Memory;
             entry.categoryIcon     = entry.icon;
         } else {
             entry.value = label == type ? tr("Empty") : tr("Empty · %1").arg(type);
@@ -602,14 +586,14 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
     const int  id      = Settings::settings ? Settings::settings->currentMachine() : -1;
     const auto devices = pointers(window);
     auto       port    = [&](const QString &name, const char *iconName, const QString &device, const char *target,
-                             int index, const QString &category = { }) {
+                    int index, TreeCategory category = TreeCategory::Uncategorized) {
         TreeEntry entry;
         entry.parent = isaNode;
         entry.icon   = icon(iconName);
         entry.name   = name;
         entry.value  = device.isEmpty() ? tr("None") : device;
-        if (!device.isEmpty() && !category.isEmpty()) {
-            entry.category     = category;
+        if (!device.isEmpty() && category != TreeCategory::Uncategorized) {
+            entry.categoryId   = category;
             entry.categoryIcon = entry.icon;
             entry.typeName     = device;
         }
@@ -633,17 +617,17 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
         const auto *device = keyboard_get_device(keyboard->currentData().toInt());
         const bool  usb    = device && (device->flags & DEVICE_USB);
         port(keyboardPort, "input_devices", usb ? QString() : keyboard->currentText(), "Keyboard", 0,
-             tr("Input devices"));
+             TreeCategory::Input);
     }
 
     /* The cassette port of the IBM PC and PCjr. */
     if (machine_has_bus(id, MACHINE_BUS_CASSETTE)) {
         auto *cassette = window->findChild<QCheckBox *>("checkBoxCassette");
         port(tr("Cassette port"), "cassette", cassette && cassette->isChecked() ? tr("Cassette recorder") : QString(),
-             "StorageController", 0, tr("Tape drives"));
+             "StorageController", 0, TreeCategory::Tape);
     }
 
-    const QString mice = tr("Input devices");
+    constexpr auto mice = TreeCategory::Input;
     if (machine_has_bus(id, MACHINE_BUS_PS2_PORTS)) {
         QString mouse;
         for (const auto &d : devices) {
@@ -679,8 +663,8 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
                 attached = tr("In use");
             const QString name          = (serial ? tr("COM%1") : tr("LPT%1")).arg(i + 1);
             const int     index         = port(name, serial ? "serial_ports" : "parallel_ports", attached,
-                                               serial ? "Serial" : "Parallel", i);
-            entries[index].category     = tr("Ports (COM & LPT)");
+                                   serial ? "Serial" : "Parallel", i);
+            entries[index].categoryId   = TreeCategory::Ports;
             entries[index].categoryIcon = entries[index].icon;
             entries[index].typeName     = (serial ? tr("Serial port (%1)") : tr("Parallel port (%1)")).arg(name);
             if (!serial)
@@ -693,7 +677,7 @@ ExpansionTreeBinding::addPorts(QVector<TreeEntry> &entries)
     const bool chosen   = joystick && joystick->currentData().toInt() > 0;
     if (chosen || machine_has_flags(id, MACHINE_GAMEPORT))
         port(tr("Game port"), "usb_gamepad", chosen ? joystick->currentText() : QString(), "Joystick", 0,
-             tr("Input devices"));
+             TreeCategory::Input);
 }
 
 /* The USB host controller, the machine's own or a card's, with its root
@@ -715,7 +699,7 @@ ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
         entry.name   = name;
         entry.value  = value;
         if (!value.isEmpty()) {
-            entry.category     = tr("USB");
+            entry.categoryId   = TreeCategory::Usb;
             entry.categoryIcon = icon("usb_port");
             entry.typeName     = value;
         }
@@ -740,7 +724,7 @@ ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
     if (controller < 0)
         return;
 
-    const int hub = usbEntry(controller, "usb_hub_4port", tr("Root hub"), { }, "Serial");
+    const int hub = usbEntry(controller, "usb_hub_4port", tr("Root hub"), {}, "Serial");
     /* Add on either opens the USB tab, where USB devices are added. */
     for (const int node : { controller, hub })
         addOpens.insert({ entries[node].board, entries[node].row }, { "Serial", 0, "tabUsb" });
@@ -776,14 +760,14 @@ ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
     const int type = bridge->currentData().toInt();
     if (type < 0)
         return;
-    const QString category = tr("PCMCIA");
+    constexpr auto category = TreeCategory::Pcmcia;
 
     TreeEntry controller;
     controller.parent       = pcmcia_controller_is_internal(type) || pcmcia_controller_is_pci(type) ? systemNode : isaNode;
     controller.icon         = icon("pcmcia");
     controller.name         = tr("PC Card bridge");
     controller.value        = bridge->currentText();
-    controller.category     = category;
+    controller.categoryId   = category;
     controller.categoryIcon = controller.icon;
     const int parent        = addOther(entries, controller, "IsaRtc", 0);
     others.last().tab       = "tabPcmcia";
@@ -796,7 +780,7 @@ ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
         socket.name   = tr("Socket %1").arg(QChar('A' + s));
         if (card > 0) {
             socket.value        = QString::fromUtf8(pcmcia_card_get_name(card));
-            socket.category     = category;
+            socket.categoryId   = category;
             socket.categoryIcon = socket.icon;
         } else
             socket.value = tr("None");
@@ -844,7 +828,7 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
                     controller.icon = icon("storage_controllers");
                     controller.name = groups.title(group);
                     if (controller.parent == systemNode) {
-                        controller.category     = tr("Storage controllers");
+                        controller.categoryId   = TreeCategory::Storage;
                         controller.categoryIcon = controller.icon;
                     }
                     parent = addOther(entries, controller, target, index);
@@ -857,7 +841,7 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
             entry.icon         = drive.data(Qt::DecorationRole).value<QIcon>();
             entry.name         = drive.data().toString();
             entry.value        = drive.siblingAtColumn(1).data().toString();
-            entry.category     = tr(kind.category);
+            entry.categoryId   = kind.category;
             entry.categoryIcon = icon(kind.icon);
             if (entry.icon.isNull())
                 entry.icon = entry.categoryIcon;
@@ -897,7 +881,7 @@ ExpansionTreeBinding::refresh()
     cpu.icon         = icon("processor");
     cpu.name         = tr("Processor");
     cpu.value        = comboText(machine, "comboBoxCPU");
-    cpu.category     = tr("Processor");
+    cpu.categoryId   = TreeCategory::Processor;
     cpu.categoryIcon = cpu.icon;
     if (const auto speed = comboText(machine, "comboBoxSpeed"); !speed.isEmpty())
         cpu.value += tr(" · %1 MHz").arg(speed);
@@ -915,8 +899,8 @@ ExpansionTreeBinding::refresh()
     addMemory(entries, memoryNode);
     /* Without a fitted socket the memory itself goes in the categories. */
     if (std::none_of(entries.cbegin() + memoryNode, entries.cend(),
-                     [](const TreeEntry &entry) { return !entry.category.isEmpty(); })) {
-        entries[memoryNode].category     = tr("Memory");
+                     [](const TreeEntry &entry) { return entry.categoryId != TreeCategory::Uncategorized; })) {
+        entries[memoryNode].categoryId   = TreeCategory::Memory;
         entries[memoryNode].categoryIcon = entries[memoryNode].icon;
     }
 

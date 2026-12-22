@@ -15,6 +15,8 @@
 #ifndef QT_EXPANSION_TREE_HPP
 #define QT_EXPANSION_TREE_HPP
 
+#include "qt_expansion_controls.hpp"
+
 #include <QIcon>
 #include <QString>
 #include <QVector>
@@ -33,16 +35,19 @@ namespace Expansion {
    are the secondary boards in tab order. Row -1 selects the board itself;
    any other negative row is a heading that selects nothing. */
 struct TreeEntry {
-    int     board  = 0;
-    int     row    = -1;
-    int     parent = -1; // Index of the entry this one is connected to, or -1.
-    QIcon   icon;
-    QString name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
-    QString value;    // What is installed there, e.g. the card's name.
-    QString category; // Device type for the type view; empty if not a device.
-    QString typeName; // Its name in the type view, if not the value.
-    QIcon   categoryIcon;
-    bool    empty = false;
+    int          board  = 0;
+    int          row    = -1;
+    int          parent = -1; // Index of the entry this one is connected to, or -1.
+    QIcon        icon;
+    QString      name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
+    QString      value;    // What is installed there, e.g. the card's name.
+    QString      category; // Display label for custom device groups.
+    QString      typeName; // Its name in the type view, if not the value.
+    QIcon        categoryIcon;
+    bool         empty      = false;
+    TreeCategory categoryId = TreeCategory::Uncategorized;
+
+    bool hasCategory() const { return categoryId != TreeCategory::Uncategorized || !category.isEmpty(); }
 };
 
 /* The device tree: the same entries shown by connection or by category. */
@@ -62,7 +67,8 @@ public:
     /* The board and row of the selected node, if any. */
     bool current(int &board, int &row) const;
     /* The category of the selected heading in the category view. */
-    QString currentCategory() const;
+    QString      currentCategory() const;
+    TreeCategory currentCategoryId() const;
     /* The row below the tree, for the receiver's buttons. */
     QHBoxLayout *footer() const { return footerRow; }
 

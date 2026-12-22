@@ -19,6 +19,7 @@
 #include "qt_expansion_tree.hpp"
 
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -38,6 +39,55 @@ namespace {
     constexpr int BoardRole    = Qt::UserRole;
     constexpr int RowRole      = Qt::UserRole + 1;
     constexpr int CategoryRole = Qt::UserRole + 2; // On the category headings.
+
+    QString categoryTitle(TreeCategory category)
+    {
+        switch (category) {
+            case TreeCategory::Uncategorized:
+                return {};
+            case TreeCategory::Bridges:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Buses and bridges");
+            case TreeCategory::Processor:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Processor");
+            case TreeCategory::Memory:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Memory");
+            case TreeCategory::Display:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Display");
+            case TreeCategory::Capture:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Video capture");
+            case TreeCategory::Sound:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Sound");
+            case TreeCategory::Network:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Network");
+            case TreeCategory::Storage:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Storage controllers");
+            case TreeCategory::Disks:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Hard disks");
+            case TreeCategory::Floppy:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Floppy drives");
+            case TreeCategory::Cdrom:
+                return QCoreApplication::translate("ExpansionTreeBinding", "CD-ROM drives");
+            case TreeCategory::Removable:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Removable disks");
+            case TreeCategory::Mo:
+                return QCoreApplication::translate("ExpansionTreeBinding", "MO drives");
+            case TreeCategory::Md:
+                return QCoreApplication::translate("ExpansionTreeBinding", "MD DATA drives");
+            case TreeCategory::Tape:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Tape drives");
+            case TreeCategory::Input:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Input devices");
+            case TreeCategory::Ports:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Ports (COM & LPT)");
+            case TreeCategory::Usb:
+                return QCoreApplication::translate("ExpansionTreeBinding", "USB");
+            case TreeCategory::Pcmcia:
+                return QCoreApplication::translate("ExpansionTreeBinding", "PCMCIA");
+            case TreeCategory::Other:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Other peripherals");
+        }
+        Q_UNREACHABLE();
+    }
 }
 
 DeviceTree::DeviceTree(QWidget *parent)
@@ -211,17 +261,18 @@ DeviceTree::buildType()
 {
     tree->setHeaderLabels({ tr("Device"), tr("Location") });
     /* Categories and the devices in them, sorted by name. */
-    QMap<QString, QTreeWidgetItem *> categories;
+    QMap<QPair<TreeCategory, QString>, QTreeWidgetItem *> categories;
     for (const auto &entry : entries) {
-        if (entry.category.isEmpty() || entry.empty)
+        if (!entry.hasCategory() || entry.empty)
             continue;
-        auto *&heading = categories[entry.category];
+        auto *&heading = categories[qMakePair(entry.categoryId, entry.category)];
         if (!heading) {
             TreeEntry group;
-            group.row  = -2 - int(categories.size());
+            group.row  = entry.categoryId == TreeCategory::Uncategorized ? -2 - int(TreeCategory::Other) - categories.size()
+                                                                         : -2 - int(entry.categoryId);
             group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
-            heading    = addItem(nullptr, group, entry.category, { });
-            heading->setData(0, CategoryRole, entry.category);
+            heading    = addItem(nullptr, group, entry.category.isEmpty() ? categoryTitle(entry.categoryId) : entry.category, {});
+            heading->setData(0, CategoryRole, int(entry.categoryId));
         }
         addItem(heading, entry, displayName(entry), location(entry));
     }
@@ -241,12 +292,12 @@ DeviceTree::location(const TreeEntry &entry) const
     if (displayName(entry) == entry.name && up >= 0 && up < entries.size() && entries[up].parent >= 0) {
         where = entries[up].name;
         up    = entries[up].parent;
-    } else if (up >= 0 && up < entries.size() && entries[up].category.isEmpty() && entries[up].parent >= 0) {
+    } else if (up >= 0 && up < entries.size() && !entries[up].hasCategory() && entries[up].parent >= 0) {
         where = tr("%1 · %2").arg(where, entries[up].name);
         up    = entries[up].parent;
     }
     for (; up >= 0 && up < entries.size(); up = entries[up].parent) {
-        if (!entries[up].category.isEmpty() && !entries[up].empty)
+        if (entries[up].hasCategory() && !entries[up].empty)
             return tr("%1 on %2").arg(where, displayName(entries[up]));
     }
     return where;
@@ -267,7 +318,14 @@ QString
 DeviceTree::currentCategory() const
 {
     const auto *item = tree->currentItem();
-    return item ? item->data(0, CategoryRole).toString() : QString();
+    return item && item->data(0, CategoryRole).isValid() ? item->text(0) : QString();
+}
+
+TreeCategory
+DeviceTree::currentCategoryId() const
+{
+    const auto *item = tree->currentItem();
+    return item ? TreeCategory(item->data(0, CategoryRole).toInt()) : TreeCategory::Uncategorized;
 }
 
 /* A device by its name, or by its role if it has none, e.g. a bridge. */

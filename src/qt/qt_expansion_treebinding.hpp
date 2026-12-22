@@ -15,7 +15,7 @@
  *            and the control of each assignment;
  *          - assignedName(), currentRow(), selectRow(), editRow() and
  *            showSlotContextMenu();
- *          - the layout's components and memoryCapacities() for the memory
+ *          - the layout's components and memoryPopulation() for the memory
  *            sockets;
  *          - the row numbers: 0 processor, 1 memory, 2 and up the slots of
  *            the shown board, then its components;
@@ -78,28 +78,28 @@ public:
     void selected(int row);
 
 private:
-    void    show(int board, int row);
-    int     hostBoard() const;
-    void    updateAdd();
-    void    addDevice();
-    int     categoryPage() const; // Index in categoryPages, or -1.
-    bool    cardCategory() const;
-    void    addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
-    void    addMemory(QVector<Expansion::TreeEntry> &entries, int parent);
-    void    addPorts(QVector<Expansion::TreeEntry> &entries);
-    void    addUsb(QVector<Expansion::TreeEntry> &entries);
-    void    addPcmcia(QVector<Expansion::TreeEntry> &entries);
-    void    addDrives(QVector<Expansion::TreeEntry> &entries);
-    int     addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
-                     int index);
+    void            show(int board, int row);
+    int             hostBoard() const;
+    void            updateAdd();
+    void            addDevice();
+    QPair<int, int> availableSlot(const QPair<int, int> &node) const;
+    void            addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
+    void            addMemory(QVector<Expansion::TreeEntry> &entries, int parent);
+    void            addPorts(QVector<Expansion::TreeEntry> &entries);
+    void            addUsb(QVector<Expansion::TreeEntry> &entries);
+    void            addPcmcia(QVector<Expansion::TreeEntry> &entries);
+    void            addDrives(QVector<Expansion::TreeEntry> &entries);
+    int             addOther(QVector<Expansion::TreeEntry> &entries, Expansion::TreeEntry entry, const char *target,
+                             int index);
 
     /* An entry edited on another page: the target and row of
        Settings::showManagerProperty(). */
     struct Other {
         const char *target;
         int         index;
-        const char *tab   = nullptr; // Optional tab on the destination page.
+        const char *tab = nullptr; // Optional tab on the destination page.
     };
+    Other          categoryPage() const;
     QVector<Other> others;
     void           open(Other other);
     /* Where the onboard devices go: the motherboard's first bus, and its
@@ -108,8 +108,8 @@ private:
     int isaNode    = 0;
     /* The slot entry of each card, by device and instance, to hang its drives on. */
     QHash<QPair<const _device_ *, int>, int> cardNodes;
-    QHash<int, int>              lptNodes; // LPT port index -> entry index.
-    bool                         echo = true;
+    QHash<int, int>                          lptNodes; // LPT port index -> entry index.
+    bool                                     echo = true;
     /* What Add does on a node, by its board and row: the free slots of a
        bus or the empty slot itself, a memory socket or a settings page. */
     QHash<QPair<int, int>, QVector<int>> freeSlots;

@@ -83,35 +83,35 @@ cardStyle(CardKind kind)
         case CardKind::IBM8514:
         case CardKind::Xga:
         case CardKind::Da2:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Graphics"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"), "display", video, 0 };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Graphics"), TreeCategory::Display, "display", video, 0 };
         case CardKind::Capture:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Video capture"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Video capture"), "record", video, 0 };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Video capture"), TreeCategory::Capture, "record", video, 0 };
         case CardKind::Sound:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Sound"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"), "sound", sound, 1 };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Sound"), TreeCategory::Sound, "sound", sound, 1 };
         case CardKind::Midi:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "MIDI"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"), "midi", sound, 2 };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "MIDI"), TreeCategory::Sound, "midi", sound, 2 };
         case CardKind::Network:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Network"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Network"), "network", QColor(27, 128, 104) };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Network"), TreeCategory::Network, "network", QColor(27, 128, 104) };
         case CardKind::HardDisk:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Disk controllers"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "storage_controllers", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Disk controllers"), TreeCategory::Storage, "storage_controllers", other };
         case CardKind::Scsi:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "SCSI controllers"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "scsi_controllers", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "SCSI controllers"), TreeCategory::Storage, "scsi_controllers", other };
         case CardKind::Floppy:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Floppy controllers"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "floppy_35", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Floppy controllers"), TreeCategory::Storage, "floppy_35", other };
         case CardKind::CdInterface:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "CD-ROM interfaces"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "cdrom", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "CD-ROM interfaces"), TreeCategory::Storage, "cdrom", other };
         case CardKind::Usb:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "USB"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB"), "usb_port", QColor(174, 64, 112) };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "USB"), TreeCategory::Usb, "usb_port", QColor(174, 64, 112) };
         case CardKind::Memory:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Memory"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Memory"), "memory_module", memory };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Memory"), TreeCategory::Memory, "memory_module", memory };
         case CardKind::Rom:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "ROM cards"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"), "isa_rom", memory };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "ROM cards"), TreeCategory::Bridges, "isa_rom", memory };
         case CardKind::Clock:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Clock cards"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"), "clock_card", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Clock cards"), TreeCategory::Bridges, "clock_card", other };
         case CardKind::Post:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Diagnostics"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Other peripherals"), "diagnostics", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Diagnostics"), TreeCategory::Other, "diagnostics", other };
         case CardKind::Key:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Other peripherals"), QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Other peripherals"), "other_peripherals", other };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Other peripherals"), TreeCategory::Other, "other_peripherals", other };
     }
     Q_UNREACHABLE();
 }

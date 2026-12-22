@@ -6,6 +6,7 @@
 #define QT_SETTINGSEXPANSION_HPP
 
 #include "qt_expansion_layout.hpp"
+#include "qt_expansion_controls.hpp"
 
 #include <QWidget>
 
@@ -18,6 +19,12 @@ class Settings;
 class ExpansionPreview;
 class ExpansionTreeBinding;
 struct _device_;
+namespace Expansion {
+struct CardChoice;
+namespace Memory {
+struct Population;
+}
+}
 
 class SettingsExpansion : public QWidget {
     Q_OBJECT
@@ -48,7 +55,9 @@ private:
 
     void loadLayout();
     void ensureCardPages();
-    void chooseCard(int row);
+    bool cardChoices(int boardIndex, int row, Expansion::TreeCategory filter,
+                     QVector<Expansion::CardChoice> *output = nullptr) const;
+    void chooseCard(int row, Expansion::TreeCategory category = Expansion::TreeCategory::Uncategorized);
     bool removePrimaryVideo();
     void removeSlot(int row);
     void showSlotContextMenu(int row, const QPoint &globalPos);
@@ -66,7 +75,7 @@ private:
     QPushButton *configuration(int row) const;
     const Expansion::Layout &board() const;
     int currentRow() const;
-    QVector<int> memoryCapacities() const; // KiB by component of the motherboard.
+    Expansion::Memory::Population memoryPopulation() const;
     int hostSlot() const;
     bool fixedBridgeActive() const;
     QString boardName() const;
