@@ -556,6 +556,7 @@ typedef struct modem_t {
     int              ppp_callback_delay; /* seconds */
     bool             callback_call;      /* the pending RING is the callback, not a network call */
     bool             callback_done;      /* this session is the callback; do not negotiate another */
+    int              callback_hangup_ms; /* time the guest has left to hang up first */
     int              callback_wait_ms;   /* time until the callback rings */
     char             ppp_multilink_group[64];
     char             username[64];
@@ -1180,20 +1181,17 @@ modem_ppp_check_dead(modem_t *modem)
 {
     if (modem->ppp_active && modem->ppp_ctx
         && modem->ppp_ctx->state == PPP_STATE_DEAD) {
-        bool callback_requested = modem->ppp_ctx->callback_pending;
-        int  callback_delay_s   = modem->ppp_ctx->callback_delay_s
-                                      ? modem->ppp_ctx->callback_delay_s
-                                      : modem->ppp_callback_delay;
+        /* The caller hangs up by itself to wait for the callback. Windows 2000
+           takes losing the carrier before that as an error. */
+        if (modem->ppp_ctx->callback_pending && modem->callback_hangup_ms) {
+            modem->callback_hangup_ms--;
+            return;
+        }
 
         modem_log(modem->log, "PPP session ended\n");
         modem->end_reason = "PPP session ended (terminated, lost or failed)";
         modem_send_res(modem, ResNOCARRIER);
         modem_enter_idle_state(modem);
-        if (callback_requested) {
-            /* The caller asked to be called back: the line drops now and rings again later. */
-            modem_log(modem->log, "PPP callback requested; ringing in %d s\n", callback_delay_s);
-            modem->callback_wait_ms = callback_delay_s * 1000;
-        }
     }
 }
 
@@ -2240,6 +2238,13 @@ modem_idle_impl(modem_t *modem)
 
     /* Clean up PPP state */
     if (modem->ppp_ctx) {
+        if (modem->ppp_ctx->callback_pending) {
+            /* The caller asked to be called back: the line dropped and rings again later. */
+            int callback_delay_s = modem->ppp_ctx->callback_delay_s ? modem->ppp_ctx->callback_delay_s
+                                                                    : modem->ppp_callback_delay;
+            modem_log(modem->log, "PPP callback requested; ringing in %d s\n", callback_delay_s);
+            modem->callback_wait_ms = callback_delay_s * 1000;
+        }
         ppp_close(modem->ppp_ctx);
         modem->ppp_ctx = NULL;
     }
@@ -2624,6 +2629,7 @@ modem_start_local_ip_connection(modem_t *modem)
         /* The callback session itself never negotiates callback again. */
         modem->ppp_ctx->ppp_callback_mode = modem->callback_done ? (uint8_t) PPP_CALLBACK_DISABLED
                                                                  : (uint8_t) modem->ppp_callback;
+        modem->callback_hangup_ms = MODEM_CALLBACK_HANGUP_MS;
         modem->ppp_ctx->ppp_callback_delay_s = (uint8_t) modem->ppp_callback_delay;
         modem->ppp_ctx->ppp_acfc_mode = (uint8_t) modem->ppp_acfc;
         modem->ppp_ctx->ppp_pfc_mode = (uint8_t) modem->ppp_pfc;
