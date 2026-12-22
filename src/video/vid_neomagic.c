@@ -1039,6 +1039,33 @@ neomagic_panel_blit(svga_t *svga, int x_start, int y_start, int src_w, int src_h
     return 1;
 }
 
+static int64_t
+neomagic_ceil_div(int64_t a, int64_t b)
+{
+    return a >= 0 ? (a + b - 1) / b : -((-a) / b);
+}
+
+/* With Native Panel Scaling and Fn+F8 expansion on, the overlay is stepped in
+   panel pixels (the driver programs 95/800 of a pixel per panel pixel for a
+   640-wide destination on the 800x600 panel) while the destination rectangle
+   stays in desktop coordinates. The panel copy replicates one desktop pixel
+   over the panel pixels that map to it, so sample the overlay at the first
+   panel pixel and line of each desktop pixel. Same conditions as the copy. */
+static int
+neomagic_overlay_stretch(svga_t *svga, int *pw, int *ph, int *sw, int *sh)
+{
+    neomagic_t *dev = svga->priv;
+
+    if (!dev->panel_scaling || !(dev->gr[0x20] & 0x02) || (dev->gr[0x30] & 0x10) || svga->dpms || svga->scrblank)
+        return 0;
+    neomagic_panel_size(dev->panel_id, pw, ph);
+    *sw = svga->hdisp;
+    *sh = svga->vdisp;
+    if (*sw <= 0 || *sh <= 0 || *sw > *pw || *sh > *ph || (*sw == *pw && *sh == *ph))
+        return 0;
+    return 1;
+}
+
 static void
 neomagic_overlay_draw(svga_t *svga, int displine)
 {
@@ -1051,10 +1078,15 @@ neomagic_overlay_draw(svga_t *svga, int displine)
     int               start   = overlay->x;
     int               end     = overlay->x + overlay->cur_xsize;
     uint64_t          row;
+    int               pw = 0, ph = 0, sw = 0, sh = 0;
+    int               stretch = neomagic_overlay_stretch(svga, &pw, &ph, &sw, &sh);
+    int64_t           pline   = line;
 
     if (line < 0 || displine < 0 || displine >= 2048 || !svga->monitor->target_buffer || !svga->monitor->target_buffer->line[displine])
         return;
-    row = (uint64_t) overlay->addr + (((uint64_t) line * vstep) >> 12) * overlay->pitch;
+    if (stretch)
+        pline = neomagic_ceil_div((int64_t) svga->displine * ph, sh) - neomagic_ceil_div((int64_t) overlay->y * ph, sh);
+    row = (uint64_t) overlay->addr + (((uint64_t) pline * vstep) >> 12) * overlay->pitch;
     if (start < -svga->x_add)
         start = -svga->x_add;
     if (end > svga->hdisp)
@@ -1070,11 +1102,17 @@ neomagic_overlay_draw(svga_t *svga, int displine)
     uint32_t pixels = rgb ? bytes / 2 : (bytes / 4) * 2;
 
     for (int x = start; x < end; x++) {
-        uint32_t pos  = (x - overlay->x) * hstep;
-        uint32_t sx   = pos >> 12;
-        uint32_t frac = pos & 0xfff;
+        int64_t  dx   = x - overlay->x;
+        uint32_t pos;
+        uint32_t sx;
+        uint32_t frac;
         uint32_t colour;
 
+        if (stretch)
+            dx = neomagic_ceil_div((int64_t) x * pw, sw) - neomagic_ceil_div((int64_t) overlay->x * pw, sw);
+        pos  = (uint32_t) (dx * hstep);
+        sx   = pos >> 12;
+        frac = pos & 0xfff;
         if (sx >= pixels)
             break;
         if ((gr[0xb0] & NM_OVERLAY_KEYED) && !neomagic_overlay_key_match(dev, x))
