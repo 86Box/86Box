@@ -4,6 +4,12 @@
 #include <QModelIndex>
 #include <QWidget>
 
+extern "C" {
+#include <86box/hdd.h>
+}
+
+class HarddiskDialog;
+
 namespace Ui {
 class SettingsHarddisks;
 }
@@ -15,8 +21,10 @@ public:
     explicit SettingsHarddisks(QWidget *parent = nullptr);
     ~SettingsHarddisks();
     void reloadBusChannels();
-    void addDisk(QWidget *owner, bool existing, int ideUnit = -1);
+    void addDisk(QWidget *owner, bool existing, int unit = -1, int bus = HDD_BUS_IDE);
     void removeDisk();
+    /** @brief A listed drive's model: its own vendor, model and revision if set, or else the preset's name. */
+    static QString modelName(const QModelIndex &idx);
 
     int  changed();
 

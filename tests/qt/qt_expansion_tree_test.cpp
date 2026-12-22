@@ -13,6 +13,7 @@
 #include <QDebug>
 #include <QImage>
 #include <QPixmap>
+#include <QScrollBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 
@@ -36,7 +37,7 @@ sample()
 {
     QVector<TreeEntry> list;
     auto               add = [&list](int board, int row, int parent, const QString &name, const QString &value,
-                                     const QString &category = { }, bool empty = false) {
+                                     TreeCategory category = TreeCategory::Uncategorized, bool empty = false) {
         TreeEntry entry;
         entry.board    = board;
         entry.row      = row;
@@ -44,22 +45,23 @@ sample()
         entry.icon     = swatch(empty ? Qt::green : Qt::red);
         entry.name     = name;
         entry.value    = value;
-        entry.category = category;
+        entry.categoryId = category;
         entry.empty    = empty;
+        entry.bus      = name == "PCI bus";
         list.append(entry);
         return int(list.size()) - 1;
     };
-    const int root = add(0, -1, -1, "Test board", { });
-    const int pci  = add(0, -1000, root, "PCI bus", "32-bit PCI");
-    add(0, -1001, pci, "Host bridge", "Intel 430VX", "Buses and bridges");
-    add(0, 2, pci, "Slot 1", "S3 ViRGE", "Display");
-    add(0, 3, pci, "Slot 2", "Empty", { }, true);
-    const int bridge = add(0, 4, pci, "Slot 3", "DEC 21150", "Buses and bridges");
-    const int child  = add(1, -1100, bridge, "PCI bus", "32-bit PCI");
-    const int scsi   = add(1, 2, child, "Slot 2", "AMD 53c974", "Storage controllers");
-    add(0, -100001, scsi, "SCSI 0:03", "CD-ROM", "CD-ROM drives");
-    const int fdc = add(0, -100002, pci, "Onboard controller (FDC 0)", { }, "Storage controllers");
-    add(0, -100003, fdc, "FDC 0:1", "5.25\" 360k", "Floppy drives");
+    const int root = add(0, -1, -1, "Test board", { }, TreeCategory::Motherboard);
+    const int pci  = add(0, -1000, root, "PCI bus", "32-bit PCI", TreeCategory::Bridges);
+    add(0, -1001, pci, "Host bridge", "Intel 430VX", TreeCategory::Bridges);
+    add(0, 2, pci, "Slot 1", "S3 ViRGE", TreeCategory::Display);
+    add(0, 3, pci, "Slot 2", "Empty", TreeCategory::Uncategorized, true);
+    const int bridge = add(0, 4, pci, "Slot 3", "DEC 21150", TreeCategory::Bridges);
+    const int child  = add(1, -1100, bridge, "PCI bus", "32-bit PCI", TreeCategory::Bridges);
+    const int scsi   = add(1, 2, child, "Slot 2", "AMD 53c974", TreeCategory::Storage);
+    add(0, -100001, scsi, "SCSI 0:03", "CD-ROM", TreeCategory::Cdrom);
+    const int fdc = add(0, -100002, pci, "Onboard controller (FDC 0)", { }, TreeCategory::Storage);
+    add(0, -100003, fdc, "FDC 0:1", "5.25\" 360k", TreeCategory::Floppy);
     add(0, -100004, pci, "COM1", "None");
     return list;
 }
@@ -185,15 +187,18 @@ checkCategories()
 {
     Fixture f;
     f.views->setCurrentIndex(1);
-    const QStringList headings { "Buses and bridges", "CD-ROM drives", "Display", "Floppy drives", "Storage controllers" };
+    const QStringList headings { "Buses and bridges", "CD-ROM drives", "Display", "Floppy drives", "Motherboard", "Storage controllers" };
     if (f.widget->topLevelItemCount() != headings.size())
         return fail("wrong number of categories");
     for (int i = 0; i < headings.size(); i++) {
         if (f.widget->topLevelItem(i)->text(0) != headings[i])
             return fail("categories not sorted by name");
     }
-    if (f.item(0, 3) || f.item(0, -100004) || f.item(0, -1000))
-        return fail("empty slot, port or bus listed as a device");
+    if (f.item(0, 3) || f.item(0, -100004))
+        return fail("empty slot or port without a category listed as a device");
+    if (!f.item(0, -1000) || f.item(0, -1000)->text(1) != "32-bit PCI · Onboard" || !f.item(1, -1100)
+        || f.item(1, -1100)->text(1) != "32-bit PCI on DEC 21150")
+        return fail("bus missing, or without its type and its card");
     const auto *storage = f.named("Storage controllers");
     if (storage->childCount() != 2 || storage->child(0)->text(0) != "AMD 53c974")
         return fail("devices not sorted in their category");
@@ -216,10 +221,13 @@ checkCategories()
         }
     }
     f.widget->setCurrentItem(f.named("Display"));
-    if (f.tree.currentCategory() != "Display")
+    if (f.tree.currentCategory() != "Display" || f.tree.currentCategoryId() != TreeCategory::Display)
         return fail("selected heading gives no category");
+    f.tree.setEntries(sample());
+    if (f.tree.currentCategoryId() != TreeCategory::Display)
+        return fail("rebuilding loses the selected heading");
     f.widget->setCurrentItem(f.named("S3 ViRGE"));
-    if (!f.tree.currentCategory().isEmpty())
+    if (!f.tree.currentCategory().isEmpty() || f.tree.currentCategoryId() != TreeCategory::Uncategorized)
         return fail("a device gives a category");
     return true;
 }
@@ -252,6 +260,12 @@ checkSelection()
     QCoreApplication::processEvents();
     if (rows != QList<int> { 4 })
         return fail("the user's selection is not passed on");
+
+    rows.clear();
+    f.tree.select(0, 3);
+    f.hideEmpty->setChecked(true);
+    if (!f.tree.current(board, row) || row != -1 || rows != QList<int> { -1 })
+        return fail("a selection that is hidden does not go to the machine");
     return true;
 }
 
@@ -293,6 +307,86 @@ checkSwitching()
     return f.tree.current(board, row) && board == 1 && row == 2 ? true : fail("selection lost while switching");
 }
 
+/* An empty port is greyed among the connections but still a device, and
+   what is plugged into it goes by its own category. */
+bool
+checkPorts()
+{
+    Fixture f;
+    auto    list         = sample();
+    list.last().value    = "Empty";
+    list.last().empty    = true;
+    list.last().categoryId = TreeCategory::Ports;
+    list.last().typeName = "Serial port (COM1)";
+    f.tree.setEntries(list);
+    if (f.item(0, -100004)->foreground(1).style() == Qt::NoBrush)
+        return fail("empty port not greyed");
+    f.views->setCurrentIndex(1);
+    auto *port = f.named("Serial port (COM1)");
+    if (!port || port->text(1) != "PCI bus" || port->foreground(1).style() != Qt::NoBrush)
+        return fail("empty port missing from its category, or greyed there");
+
+    list.last().value.clear();
+    list.last().empty = false;
+    TreeEntry modem;
+    modem.row      = -100005;
+    modem.parent   = int(list.size()) - 1;
+    modem.name     = "Modem";
+    modem.categoryId = TreeCategory::Network;
+    list.append(modem);
+    f.tree.heading = [](TreeCategory category) { return qMakePair(swatch(Qt::blue), categoryTitle(category) + " note"); };
+    f.tree.setEntries(list);
+    auto *item = f.named("Modem");
+    if (!f.named("Serial port (COM1)") || !item || !item->parent() || item->parent()->text(0) != "Network"
+        || item->text(1) != "COM1 · PCI bus")
+        return fail("modem not in its category with its port");
+    if (item->parent()->text(1) != "Network note" || item->parent()->icon(0).pixmap(16, 16).toImage().pixelColor(8, 8) != QColor(Qt::blue))
+        return fail("heading without its icon or note");
+    return true;
+}
+
+/* A node with only empty places starts closed, stays as the user leaves it,
+   and opens when something is put in it. */
+bool
+checkEmptyNodes()
+{
+    Fixture   f; // It opens with a drive on the floppy controller.
+    const int fdc  = -100002;
+    auto      full = sample();
+    full[0].name   = "Another board";
+    auto list      = full;
+    list[10].empty = true; // The floppy drive.
+    f.tree.setEntries(list);
+    if (f.item(0, fdc)->isExpanded() || !f.item(0, -1000)->isExpanded())
+        return fail("another machine does not start with just its empty nodes closed");
+    f.item(0, fdc)->setExpanded(true);
+    f.tree.setEntries(list);
+    if (!f.item(0, fdc)->isExpanded())
+        return fail("a node the user opened closes again");
+    f.item(0, fdc)->setExpanded(false);
+    f.tree.setEntries(full);
+    if (!f.item(0, fdc)->isExpanded())
+        return fail("a node stays closed over its first device");
+    return true;
+}
+
+/* A rebuild leaves the view scrolled where it was. */
+bool
+checkScroll()
+{
+    Fixture f;
+    f.tree.resize(300, 160);
+    f.tree.show();
+    QCoreApplication::processEvents();
+    auto *bar = f.widget->verticalScrollBar();
+    bar->setValue(bar->maximum());
+    const int value = bar->value();
+    f.tree.setEntries(sample());
+    if (!value || bar->value() != value)
+        return fail("rebuilding scrolls the tree");
+    return true;
+}
+
 }
 
 int
@@ -302,7 +396,7 @@ main(int argc, char **argv)
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
-    const bool   ok = checkCardBindings() && checkConnections() && checkHideEmpty() && checkCategories() && checkSelection()
+    const bool   ok = checkCardBindings() && checkPorts() && checkEmptyNodes() && checkScroll() && checkConnections() && checkHideEmpty() && checkCategories() && checkSelection()
         && checkActivate() && checkSwitching();
     return ok ? 0 : 1;
 }

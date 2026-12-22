@@ -315,6 +315,9 @@ add_library(ui STATIC
     qt_expansion_tree.hpp
     qt_expansion_treebinding.cpp
     qt_expansion_treebinding.hpp
+    qt_expansion_treecommon.hpp
+    qt_expansion_treeentries.cpp
+    qt_expansion_treeactions.cpp
     qt_drive_list.hpp
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp

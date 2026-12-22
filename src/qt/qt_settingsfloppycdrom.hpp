@@ -18,6 +18,8 @@ public:
     explicit SettingsFloppyCDROM(QWidget *parent = nullptr);
     ~SettingsFloppyCDROM();
     void reloadBusChannels();
+    /** @brief The model of a listed optical drive. */
+    static QString modelName(const QModelIndex &idx);
 
     int  changed();
 

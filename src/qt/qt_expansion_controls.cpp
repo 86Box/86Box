@@ -85,7 +85,7 @@ cardStyle(CardKind kind)
         case CardKind::Da2:
             return { QT_TRANSLATE_NOOP("SettingsExpansion", "Graphics"), TreeCategory::Display, "display", video, 0 };
         case CardKind::Capture:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Video capture"), TreeCategory::Capture, "record", video, 0 };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Video capture"), TreeCategory::Capture, "video_input", video, 0 };
         case CardKind::Sound:
             return { QT_TRANSLATE_NOOP("SettingsExpansion", "Sound"), TreeCategory::Sound, "sound", sound, 1 };
         case CardKind::Midi:

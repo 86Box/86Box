@@ -52,6 +52,7 @@ struct CardBinding {
 
 enum class TreeCategory {
     Uncategorized,
+    Motherboard,
     Bridges,
     Processor,
     Memory,
@@ -69,6 +70,7 @@ enum class TreeCategory {
     Tape,
     Input,
     Ports,
+    Printers,
     Usb,
     Pcmcia,
     Other

@@ -43,12 +43,15 @@ struct TreeEntry {
     QString      value;    // What is installed there, e.g. the card's name.
     QString      category; // Display label for custom device groups.
     QString      typeName; // Its name in the type view, if not the value.
-    QIcon        categoryIcon;
-    bool         empty      = false;
+    bool         empty      = false; // Holds nothing. With a category it is a device all the same, as a port is.
+    bool         bus        = false; // Carries devices, but is on a card or bridge itself.
     TreeCategory categoryId = TreeCategory::Uncategorized;
 
     bool hasCategory() const { return categoryId != TreeCategory::Uncategorized || !category.isEmpty(); }
 };
+
+/* What the heading of a category says. */
+QString categoryTitle(TreeCategory category);
 
 /* The device tree: the same entries shown by connection or by category. */
 class DeviceTree : public QWidget {
@@ -60,7 +63,8 @@ public:
 
     explicit DeviceTree(QWidget *parent = nullptr);
 
-    /* Rebuild the tree, keeping the selection and collapsed nodes. */
+    /* Rebuild the tree, keeping the selection and, for the same machine,
+       what is open. Nodes with only empty places in them start closed. */
     void setEntries(const QVector<TreeEntry> &entries);
     /* Select the node for this board and row without calling navigate. */
     void select(int board, int row);
@@ -75,13 +79,15 @@ public:
     /* A node was selected, or double-clicked: called for every node.
        activate returns whether it opens something for the node, and does
        that later, as it may rebuild the tree; otherwise the node opens or
-       closes. The context menu is only asked for the rows from 0 up. */
+       closes. The context menu is asked for every node. */
     std::function<void(int board, int row)>                          navigate;
     std::function<bool(int board, int row)>                          activate;
     std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
+    /* The icon of a category's heading, and what to say beside its name. */
+    std::function<QPair<QIcon, QString>(TreeCategory category)> heading;
 
 private:
-    void             rebuild();
+    void             rebuild(bool keepOpened = true);
     void             buildConnection();
     void             buildType();
     QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name,

@@ -3,6 +3,8 @@
 
 #include <QWidget>
 
+#include "qt_expansion_controls.hpp"
+
 #define SERIAL_MAX_UI 4
 
 namespace Ui {
@@ -15,6 +17,14 @@ class SettingsPorts : public QWidget {
 public:
     /* The drive pages that can hold a USB mass storage device's drives. */
     enum class DrivePage { HardDisks, Cdrom, Removable };
+
+    /* What a device on a serial or parallel port is for. */
+    struct Family {
+        QString                 name;
+        QString                 icon;
+        Expansion::TreeCategory treeCategory = Expansion::TreeCategory::Uncategorized;
+    };
+    static Family deviceFamily(const struct _device_ *dev);
 
     SettingsPorts(QWidget *parent, bool useExpansion);
     ~SettingsPorts();
@@ -32,9 +42,14 @@ public:
      * @param port Port number, 0 for LPT1.
      */
     bool lptEnabled(int port) const;
+    /* Which ports take a device, after a change on the Network or Input page. */
+    void updatePortControls();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+
+protected:
+    void showEvent(QShowEvent *event) override;
 
 signals:
     /* The USB card choice changed which USB devices the machine can take. */

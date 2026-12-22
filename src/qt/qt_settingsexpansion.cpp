@@ -3150,7 +3150,7 @@ void SettingsExpansion::toggleBattery()
     refresh();
 }
 
-void SettingsExpansion::showSlotContextMenu(int row, const QPoint &globalPos)
+void SettingsExpansion::showSlotContextMenu(int row, const QPoint &globalPos, const QList<QAction *> &first)
 {
     if (row >= preview->blockStart()) {
         const int idx = row - preview->blockStart();
@@ -3197,6 +3197,7 @@ void SettingsExpansion::showSlotContextMenu(int row, const QPoint &globalPos)
     const auto &slot = board().connectors[i];
     const auto a = assignments.value(slot.id);
     QMenu menu(this);
+    menu.addActions(first);
     if (slot.fixedCard.isEmpty()) {
         auto *pick = menu.addAction(a.control.isEmpty() ? tr("Add card…") : tr("Change card…"), this, [this, i] { chooseCard(i); });
         pick->setEnabled(layoutError.isEmpty() && !occupiedBay(slot));

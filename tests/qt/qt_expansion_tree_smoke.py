@@ -12,6 +12,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -34,9 +35,40 @@ cdrom_02_parameters = 0, scsi
 cdrom_02_scsi_location = 0:03
 """
 
+# Drives to add with the Add button: the free place, and the menu entry.
+ADD = {
+    "plain": "IDE 0:1=CD-ROM;FDC 0:2=Floppy",
+    "bridge": "IDE 0:0=CD-ROM;SCSI 0:05=MO",
+}
+
+# Devices to plug in: the node, the device, and the entry it must show in.
+# "None" takes it out, and "!" is for what must not be offered: anything for a
+# port in use, and a second mouse.
+PLUG = {
+    # A parallel port takes a drive or another device; it must be free first.
+    # The dialogs of the drives take the first free port, whichever was clicked.
+    "adapters": "LPT1=Printer=LPT1;LPT1=!new CD-ROM=LPT1=Printer;LPT1=None=LPT1;LPT1=new CD-ROM=LPT1=(LPT1);"
+                "LPT1=!Printer=LPT1=(LPT1);LPT3=new removable=LPT2=(LPT2);LPT4=new tape=LPT3=Iomega;LPT3=!Printer=LPT3=Iomega",
+    # A port is free as soon as the card or mouse on it is gone, saved or not.
+    "ports": "LPT1=None=LPT1;LPT1=Covox=LPT1;LPT1=!Parallel Line=LPT1=Covox;LPT1=None=LPT1;LPT1=Printer=LPT1;LPT1=None=LPT1;"
+             "COM1=None=COM1;COM1=Modem=COM1;COM1=None=COM1;LPT1=Parallel Line=LPT1",
+    "usb": "Root hub=USB Mouse=Mouse;USB port=USB Gamepad=Game controller;Root hub=Mass Storage=Mass storage",
+    "saved": "COM1=Microsoft Serial Mouse=COM1",
+    "plain": "COM1=Microsoft Serial Mouse=COM1;COM2=!Microsoft Serial Mouse=COM2=Empty;"
+             "PS/2 mouse port=!PS/2 Mouse=PS/2 mouse port=Empty;COM1=None=COM1;PS/2 mouse port=PS/2 Mouse=PS/2 mouse port;LPT1=Printer=LPT1;"
+             "Root hub=USB Keyboard=Keyboard;AT keyboard port=PS/2 Keyboard=AT keyboard port;"
+             "USB port=USB Gamepad=Game controller;Root hub=Speaker=Speaker;Root hub=Mass Storage=Mass storage",
+}
+
+# What Settings must write when accepted.
+SAVED = {
+    "saved": ["mouse_type = msserial"],
+}
+
 # Name: machine, the rest of its configuration, and text the tree must hold.
 CONFIGS = {
-    "plain": ("p55t2p4", "", []),
+    "saved": ("p55t2p4", "", ["AT keyboard port"]),
+    "plain": ("p55t2p4", "", ["IDE 0:0 · Primary master | Empty", "FDC 0:2 | Empty", "AT keyboard port"]),
     "bridge": ("p55t2p4", f"""
 [Video]
 gfxcard = virge325_pci
@@ -49,8 +81,14 @@ net_01_net_type = slirp
 scsicard_1 = ncr53c810
 [Ports (COM & LPT)]
 usb_card = usb
+serial2_device = char_modem
+[Input devices]
+keyboard_type = usb_keyboard
+mouse_type = msserial
 [PCMCIA]
-controller = pd6722
+controller = pcic_pd6722
+socket_a = 3c589d
+socket_b = apa1460
 {DRIVES}
 [Expansion p55t2p4]
 {slot("pci-2")} = dec21150|dec21150
@@ -76,11 +114,130 @@ md_01_scsi_location = 1:04
 {slot("pci-2")} = comboBoxSCSI2|ncr53c810
 """, ["SCSI 0:03", "SCSI 1:04"]),
     "schematic": ("ap5s", "", []),
+    "pcjr": ("ibmpcjr", "\n[Storage controllers]\ncassette_enabled = 1\n", ["Cassette recorder", "Cartridge slot 2 | Empty"]),
+    "onboard": ("optiplexgxl", "\n[Video]\ngfxcard = internal\n[Sound]\nmidi_device = system_midi\n", ["MIDI out", "Onboard video", "Onboard sound", "Onboard network"]),
+    "weitek": ("martin_scsi", "", ["Weitek socket", "Coprocessor | Empty"]),
     "5161": ("ibmxt", f"""
 [Expansion ibmxt]
 {slot("isa_8-8")} = ibm_5161|ibm_5161
 """, ["5161"]),
+    # What is on a port goes by its kind, and a network card on a parallel
+    # port is named under it.
+    "adapters": ("p55t2p4", "".join(["\n[Ports (COM & LPT)]\n"] + [f"lpt{n}_enabled = 1\n" for n in range(1, 5)]),
+                 ["left LPT1 | Empty", "left LPT3 | Empty"]),
+    # Drives on a parallel port hang under their bridge there.
+    "parallel": ("p55t2p4", """
+[Ports (COM & LPT)]
+lpt2_enabled = 1
+lpt3_enabled = 1
+lpt4_enabled = 1
+serial1_device = pipe
+[Hard disks]
+hdd_01_parameters = 17, 4, 615, 0, lpt
+hdd_01_fn = parallel.img
+hdd_01_lpt_port = 0
+hdd_01_lpt_bridge = on26
+[Floppy and CD-ROM drives]
+cdrom_01_parameters = 1, lpt
+cdrom_01_lpt_port = 1
+cdrom_01_lpt_bridge = bpck
+[Other removable devices]
+rdisk_01_parameters = 1, lpt
+rdisk_01_lpt_port = 2
+tape_01_parameters = 5, lpt
+tape_01_lpt_port = 3
+""", ["OnSpec 90c26 (LPT1)", "MicroSolutions BackPack (LPT2)", "parallel.img | , left LPT1 | Empty", "3.50 | , left LPT2 | Empty"]),
+    "usb": ("p55t2p4", "\n[Ports (COM & LPT)]\nusb_card = usb\n", ["Root hub"]),
+    "ports": ("p55t2p4", """
+[Input devices]
+mouse_type = msserial
+[Network]
+net_01_card = plip
+net_01_net_type = slirp
+[Ports (COM & LPT)]
+serial2_device = char_modem
+lpt2_enabled = 1
+lpt2_device = lpt_dac
+""", ["LPT1 | ", "Parallel Line Internet Protocol"]),
+    # A drive goes by its model, its own or that of its preset, and a hard
+    # disk by its image as well.
+    "models": ("p55t2p4", """
+[Hard disks]
+hdd_01_parameters = 17, 4, 306, 0, ide
+hdd_01_fn = preset.img
+hdd_01_ide_channel = 0:0
+hdd_01_speed = PYXIS7
+hdd_02_parameters = 17, 4, 306, 0, ide
+hdd_02_fn = custom.img
+hdd_02_ide_channel = 0:1
+hdd_02_speed = 1997_5400rpm
+hdd_02_vendor = ACME
+hdd_02_model = Anvil
+hdd_03_parameters = 17, 4, 306, 0, ide
+hdd_03_fn = generic.img
+hdd_03_ide_channel = 1:0
+hdd_03_speed = 1997_5400rpm
+[Floppy and CD-ROM drives]
+cdrom_01_parameters = 1, atapi
+cdrom_01_ide_channel = 1:1
+cdrom_01_type = hitachi_2000
+""", ["Primary master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary slave | ACME Anvil · custom.img",
+      "Secondary master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary slave | HITACHI DVD-ROM"]),
+    # More cards than slots, and drives without their controller.
+    "crowded": ("martin_scsi", """
+[Sound]
+sndcard = sb16
+sndcard2 = gus
+sndcard3 = adlib
+sndcard4 = cms
+[Network]
+net_01_card = ne2k
+net_01_net_type = slirp
+net_02_card = 3c503
+net_02_net_type = slirp
+net_03_card = ne1k
+net_03_net_type = slirp
+[Storage controllers]
+scsicard_1 = aha154xcf
+scsicard_2 = bt545s
+[Hard disks]
+hdd_01_parameters = 17, 4, 615, 0, mfm
+hdd_01_fn = old_mfm.img
+hdd_01_mfm_channel = 0:0
+[Floppy and CD-ROM drives]
+cdrom_01_parameters = 0, scsi
+cdrom_01_scsi_location = 3:03
+""", ["No compatible slot: ", "No controller", "MFM/RLL 0:0"]),
 }
+
+
+# The icon a drive has, by its place: that of its medium, as in the Media menu.
+ICONS = {"models": "Secondary slave=dvdrom", "twins": "SCSI 0:03=cdrom",
+         "ports": "Modem=network;Covox Speech Thing=sound",
+         "parallel": "90c26 (LPT1)=storage_controllers;BackPack (LPT2)=storage_controllers;EPAT (LPT3)=storage_controllers;"
+                     "Named Pipe=other_peripherals"}
+
+
+# The category a device on a port is listed in.
+# What Remove must take out, besides what it finds by itself.
+REMOVED = {
+    "ports": ["LPT DAC / Covox Speech Thing", "Standard Hayes-compliant Modem", "Parallel Line Internet Protocol"],
+    "usb": ["USB Mouse", "USB Gamepad", "Mass Storage"],
+}
+
+CATEGORIES = {"ports": {"Standard Hayes-compliant Modem": "Network", "Parallel Line Internet Protocol": "Network",
+                        "LPT DAC": "Sound"},
+              "parallel": {"OnSpec 90c26": "Storage controllers", "BackPack": "Storage controllers", "EPAT": "Storage controllers",
+                           "Ditto": "Tape drives"}}
+
+
+def controls():
+    """The controls of the settings pages that the tree finds by name, from its
+    own source: renaming one there would drop its entry without a word."""
+    source = Path(__file__).parents[2] / "src" / "qt"
+    code = "".join(path.read_text() for path in sorted(source.glob("qt_expansion_tree*.?pp")))
+    names = set(re.findall(r'"((?:comboBox|checkBox|spinBox|treeView|tab[A-Z]|expansion(?!Tree))[A-Za-z0-9]*(?:%1)?)"', code))
+    return sorted(name.replace("%1", "1") for name in names)
 
 
 def build(folder):
@@ -101,7 +258,14 @@ def run(args, folder, library, name, step=0, offset=0):
     settings = vm / "global.cfg"
     settings.write_text("[General]\nexpansion_mode = 2\n")
     env = dict(os.environ, LD_PRELOAD=str(library), QT_QPA_PLATFORM="offscreen", LC_ALL="C.UTF-8",
-               SMOKE_VERBOSE="1", SMOKE_STEP=str(step), SMOKE_OFFSET=str(offset))
+               SMOKE_VERBOSE="1", SMOKE_ADD="" if step else ADD.get(name, ""),
+               SMOKE_PLUG="" if step else PLUG.get(name, ""),
+               SMOKE_CONTROLS=";".join(controls()) if name == "plain" and not step else "",
+               SMOKE_ICONS="" if step else ICONS.get(name, ""),
+               SMOKE_STEP=str(step), SMOKE_OFFSET=str(offset))
+    if name in SAVED:
+        env["SMOKE_SAVE"] = "1"
+    before = (vm / "86box.cfg").read_text()
     env.pop("VMM_86BOX_SOCKET", None)
     env.pop("VMM_86BOX_PROPERTY", None)
     try:
@@ -114,13 +278,32 @@ def run(args, folder, library, name, step=0, offset=0):
         output, code = (e.stdout or b"").decode(errors="replace"), "timeout"
     lines = [line for line in output.splitlines() if line.startswith("smoke: ")]
     missing = [text for text in expected if not any(text in line for line in lines)]
+    after = (vm / "86box.cfg").read_text()
+    missing += [f"{text!r} in 86box.cfg" for text in SAVED.get(name, []) if text not in after]
+    if name not in SAVED and after != before:
+        missing.append("86box.cfg as it was")
+    heading, listed = "", set()
+    for line in lines:
+        text = line.split(": ", 1)[1]
+        if not text.startswith(" "):
+            heading = text.split(" | ")[0]
+        listed.add((heading, text.split(" | ")[0].strip()))
+    missing += [f"{device} in {category}" for device, category in ({} if step else CATEGORIES.get(name, {})).items()
+                if not any(where == category and device in what for where, what in listed)]
+    missing += [f"{device} removed" for device in ([] if step else REMOVED.get(name, []))
+                if not any(line.startswith("smoke: removed") and device.lower() in line.lower() for line in lines)]
     if name == "twins":
-        # Identical devices must be distinguished by instance. Each drive is
-        # the only child of its controller in this fixture.
-        for slot_no, address in [(1, "0:03"), (2, "1:04")]:
-            if not any(f"Slot {slot_no} | NCR 53c810" in card and f"SCSI {address} |" in drive
-                       for card, drive in zip(lines, lines[1:])):
-                missing.append(f"SCSI {address} under slot {slot_no}")
+        # Identical devices must be distinguished by instance. Each has one
+        # drive in this fixture, among its free places.
+        card, drives = None, []
+        for line in lines:
+            if " | NCR 53c810" in line:
+                card = line.split(":", 1)[1].split("|")[0].strip()
+            elif "SCSI " in line and " | Empty" not in line and " on " not in line:
+                drives.append((card, line.split(":", 1)[1].split("|")[0].strip()))
+        for place in [("Slot 1", "SCSI 0:03"), ("Slot 2", "SCSI 1:04")]:
+            if place not in drives:
+                missing.append("%s under %s" % place[::-1])
     ok = code == 0 and any(line.startswith("smoke: PASS") for line in lines) and not missing
     print(f"{'PASS' if ok else 'FAIL'} {name} ({machine})" + (f", other machines {offset + 1}/{step}" if step else "")
           + ("" if ok else f": exit {code}, missing {missing}"),

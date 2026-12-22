@@ -49,6 +49,8 @@ extern "C" {
 #include "qt_settings_bus_tracking.hpp"
 #include "qt_harddrive_common.hpp"
 
+#include "qt_settings.hpp"
+#include "qt_settingsnetwork.hpp"
 #include "qt_settingsports.hpp"
 #include "ui_qt_settingsports.h"
 
@@ -65,41 +67,31 @@ extern "C" {
 #include <QStyle>
 #include <QTreeWidget>
 
-static int
-configured_port(const device_t *device, int instance)
-{
-    if (!device)
-        return -1;
-
-    if (instance > 0)
-        device_context_inst(device, instance);
-    else
-        device_context(device);
-
-    const int port = device_get_config_int("port");
-    device_context_restore();
-    return port;
-}
-
 static bool
 port_used_by_network_or_mouse(bool parallel, int port)
 {
     const uint32_t bus_flag = parallel ? DEVICE_LPT : DEVICE_COM;
 
+    /* As chosen in the dialog, saved or not, once those pages are there. */
+    const auto *settings = Settings::settings;
+    const auto *network  = settings ? settings->findChild<SettingsNetwork *>() : nullptr;
+    const auto *mouse    = settings ? settings->findChild<QComboBox *>("comboBoxMouse") : nullptr;
+    const auto *tablet   = settings ? settings->findChild<QComboBox *>("comboBoxTablet") : nullptr;
+
     for (int i = 0; i < NET_CARD_MAX; i++) {
-        const device_t *device = network_card_getdevice(net_cards_conf[i].device_num);
+        const device_t *device = network_card_getdevice(network ? network->netCard(i) : net_cards_conf[i].device_num);
         if (device && (device->flags & bus_flag)
-            && configured_port(device, i + 1) == port)
+            && DeviceConfig::ConfiguredPort(device, i + 1) == port)
             return true;
     }
 
     const device_t *mouse_devices[] = {
-        mouse_get_device(mouse_type),
-        tablet_get_device(tablet_type)
+        mouse_get_device(mouse ? mouse->currentData().toInt() : mouse_type),
+        tablet_get_device(tablet ? tablet->currentData().toInt() : tablet_type)
     };
     for (const device_t *device : mouse_devices) {
         if (device && (device->flags & bus_flag)
-            && configured_port(device, 0) == port)
+            && DeviceConfig::ConfiguredPort(device, 0) == port)
             return true;
     }
 
@@ -112,6 +104,30 @@ portIcon(const QString &name)
     if (name.startsWith(":/"))
         return QIcon(name);
     return QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(name));
+}
+
+SettingsPorts::Family
+SettingsPorts::deviceFamily(const device_t *dev)
+{
+    if (dev == &lpt_prt_text_device || dev == &lpt_prt_escp_device ||
+        dev == &lpt_prt_ps_device || dev == &lpt_prt_pcl_device)
+        return { tr("Printers"), ":/menuicons/qt/icons/documentation.ico", Expansion::TreeCategory::Printers };
+    if (dev == &lpt_bpfdd_device || dev == &lpt_bpmcd_device || dev == &lpt_ditto_device)
+        return { tr("Storage"), "floppy_and_cdrom_drives", Expansion::TreeCategory::Storage };
+    if (dev == &char_modem_device || dev == &char_fujinet_com_device)
+        return { tr("Networking"), "network", Expansion::TreeCategory::Network };
+    if (dev == &char_loopback_com_device || dev == &char_loopback_lpt_device)
+        return { tr("Diagnostics"), "diagnostics", Expansion::TreeCategory::Other };
+    if (dev == &char_serial_passthrough_com_device || dev == &char_stdio_com_device ||
+        dev == &char_pipe_lpt_device || dev == &char_pipe_com_device ||
+        dev == &char_file_lpt_device || dev == &char_file_com_device)
+        return { tr("Host connections"), "ports", Expansion::TreeCategory::Other };
+    if (dev == &char_midi_com_device || dev == &dss_device || dev == &lpt_dac_device ||
+        dev == &lpt_dac_stereo_device || dev == &lpt_dac_ftl_device || dev == &lpt_dac_soundjr_device ||
+        dev == &lpt_msound_device || dev == &lpt_adlipt_device || dev == &lpt_opl3_device ||
+        dev == &lpt_cms_device || dev == &lpt_tnd_device)
+        return { tr("Audio"), "sound", Expansion::TreeCategory::Sound };
+    return { tr("Other devices"), "other_peripherals", Expansion::TreeCategory::Other };
 }
 
 /* The existing controls own the pending selections, including the USB card
@@ -237,34 +253,9 @@ public:
     }
 
 private:
-    struct Family {
-        QString name;
-        QString icon;
-    };
-
     static Family family(const Port &p, const device_t *dev)
     {
-        if (!p.enabled)
-            return { p.name, p.icon };
-        if (dev == &lpt_prt_text_device || dev == &lpt_prt_escp_device ||
-            dev == &lpt_prt_ps_device || dev == &lpt_prt_pcl_device)
-            return { tr("Printers"), ":/menuicons/qt/icons/documentation.ico" };
-        if (dev == &lpt_bpfdd_device || dev == &lpt_bpmcd_device || dev == &lpt_ditto_device)
-            return { tr("Storage"), "floppy_and_cdrom_drives" };
-        if (dev == &char_modem_device || dev == &char_fujinet_com_device)
-            return { tr("Networking"), "network" };
-        if (dev == &char_loopback_com_device || dev == &char_loopback_lpt_device)
-            return { tr("Diagnostics"), "diagnostics" };
-        if (dev == &char_serial_passthrough_com_device || dev == &char_stdio_com_device ||
-            dev == &char_pipe_lpt_device || dev == &char_pipe_com_device ||
-            dev == &char_file_lpt_device || dev == &char_file_com_device)
-            return { tr("Host connections"), "ports" };
-        if (dev == &char_midi_com_device || dev == &dss_device || dev == &lpt_dac_device ||
-            dev == &lpt_dac_stereo_device || dev == &lpt_dac_ftl_device || dev == &lpt_dac_soundjr_device ||
-            dev == &lpt_msound_device || dev == &lpt_adlipt_device || dev == &lpt_opl3_device ||
-            dev == &lpt_cms_device || dev == &lpt_tnd_device)
-            return { tr("Audio"), "sound" };
-        return { tr("Other devices"), "other_peripherals" };
+        return p.enabled ? deviceFamily(dev) : Family { p.name, p.icon };
     }
 
     int current() const { return table->indexOfTopLevelItem(table->currentItem()); }
@@ -579,6 +570,22 @@ SettingsPorts::updateLptPortControls(int i)
     }
     if (lptList)
         lptList->refresh();
+}
+
+void
+SettingsPorts::updatePortControls()
+{
+    for (int i = 0; i < PARALLEL_MAX; i++)
+        updateLptPortControls(i);
+    for (int i = 0; i < SERIAL_MAX_UI; i++)
+        updateComPortControls(i);
+}
+
+void
+SettingsPorts::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    updatePortControls();
 }
 
 void
