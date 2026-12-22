@@ -609,7 +609,7 @@ cs423x_fm_present(const cs423x_t *dev)
     if (dev->type <= CRYSTAL_CS4236)
         return 1;
 
-    return (dev->ad1848.xregs[4] & 0x10) && !(dev->indirect_regs[2] & 0x85); /* CS4236B+ */
+    return !!(dev->ad1848.xregs[4] & 0x10); /* CS4236B+: IFM */
 }
 
 static void
