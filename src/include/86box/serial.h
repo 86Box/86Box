@@ -343,6 +343,10 @@ extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_
 /* ------------------------------------------------------------------------ */
 
 extern int             serial_board_get_ndev(void);
+extern int             serial_board_is_valid(int m, int board);
+extern int             serial_board_get_ports(int m, int board);
+extern int             serial_default_ports(int m);
+extern int             serial_board_get_default(int m, int enabled);
 extern const device_t *serial_board_get_uart(int board);
 extern const device_t *serial_board_get_device(int board);
 extern const char     *serial_board_get_internal_name(int board);
