@@ -310,6 +310,14 @@ FPU_write_eflags_fpu_compare(int float_relation)
     }
 }
 
+uint32_t sf_jit_guard;
+
+void
+sf_jit_guard_update(void)
+{
+    sf_jit_guard = (fpu_state.swd & FPU_SW_Summary) | fpu_ignne | (cr0 & 0xc);
+}
+
 static uint16_t
 FPU_exception_record(uint16_t exceptions, int store)
 {
@@ -330,6 +338,7 @@ FPU_exception_record(uint16_t exceptions, int store)
     /* Set summary bits if exception isn't masked */
     if (unmasked) {
         fpu_state.swd |= (FPU_SW_Summary | FPU_SW_Backward);
+        sf_jit_guard = 1;
     }
 
     if (exceptions & FPU_EX_Invalid) {

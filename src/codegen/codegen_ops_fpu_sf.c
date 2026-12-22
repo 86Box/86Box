@@ -42,13 +42,30 @@ _Static_assert(offsetof(floatx80, signExp) == 8, "softfloat sign and exponent");
 #    define SF_SIGNIF  ((void *) &fpu_state.st_space[0].signif)
 #    define SF_SIGNEXP ((void *) &fpu_state.st_space[0].signExp)
 
+/* Whether sf_jit_guard is known to hold at this point of the block: an
+   instruction compiled here before this one left it right. It stops at any
+   other interpreted instruction, which may change IGNNE# or CR0, and at LMSW
+   (MOV CR0 ends the block); ES sets it itself */
+static int sf_guard_known;
+
+void
+codegen_fpu_sf_reset(void)
+{
+    sf_guard_known = 0;
+}
+
 /* What keeps any instruction from its compiled form, into temp3: ES set
    (FPU_check_pending_exceptions), IGNNE# asserted, which the handler's check
-   would drop, and EM or TS (#NM, FP_ENTER). Worked out in temp0, which the
-   compiled forms write least (sf_versions_left) */
+   would drop, and EM or TS (#NM, FP_ENTER). Kept in sf_jit_guard for the
+   instructions after it. Worked out in temp0, which the compiled forms write
+   least (sf_versions_left) */
 static void
 sf_guard(ir_data_t *ir)
 {
+    if (sf_guard_known) {
+        uop_MOV_REG_PTR(ir, IREG_temp3, &sf_jit_guard);
+        return;
+    }
     uop_MOVZX_REG_PTR_16(ir, IREG_temp0, &fpu_state.swd);
     uop_AND_IMM(ir, IREG_temp0, IREG_temp0, FPU_SW_Summary);
     uop_MOV_REG_PTR(ir, IREG_temp1, &fpu_ignne);
@@ -56,6 +73,7 @@ sf_guard(ir_data_t *ir)
     uop_MOV_REG_PTR(ir, IREG_temp0, &cr0);
     uop_AND_IMM(ir, IREG_temp0, IREG_temp0, 0xc);
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp0);
+    uop_STORE_PTR_REG(ir, &sf_jit_guard, IREG_temp3, 4);
 }
 
 /* What the tag of ST(st) rules out, ORed into temp3: not valid (00b), empty
@@ -608,6 +626,7 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
         sf_guard_aligned(ir, target_seg, op->size);
     jump_fast = uop_CMP_IMM_JZ_DEST(ir, IREG_temp3, 0);
     uop_CALL_INSTRUCTION_FUNC(ir, handler, fetchdat);
+    uop_CALL_FUNC(ir, sf_jit_guard_update);
     jump_end = uop_JMP_DEST(ir);
     uop_set_jump_dest(ir, jump_fast);
 
@@ -643,6 +662,7 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
     uop_NOP_BARRIER(ir);
     uop_set_jump_dest(ir, jump_end);
     codegen_reg_in_place = 0;
+    sf_guard_known       = 1;
 
     target_seg->checked = checked;
 
@@ -650,6 +670,11 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
 }
 
 #else
+
+void
+codegen_fpu_sf_reset(void)
+{
+}
 
 int
 codegen_fpu_sf(UNUSED(codeblock_t *block), UNUSED(ir_data_t *ir), UNUSED(int (*handler)(uint32_t fetchdat)), UNUSED(uint32_t fetchdat), UNUSED(x86seg *target_seg), UNUSED(uint32_t pc))

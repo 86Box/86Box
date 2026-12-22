@@ -143,6 +143,7 @@ codegen_generate_reset(void)
     last_op_ea_seg = NULL;
     last_op_32     = -1;
     has_ea         = 0;
+    codegen_fpu_sf_reset();
 }
 
 void
@@ -2042,6 +2043,8 @@ codegen_skip:
       for the displacement*/
     if (!is_fpu || lock_illegal || codegen_fetch_walk_deferred || !codegen_fpu_sf(block, ir, op, fetchdat, op_ea_seg, op_pc + pc_off))
         uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
+    if (!is_fpu)
+        codegen_fpu_sf_reset();
     /*The interpreted loop's RF handling after the op (RSM and LOADALL386
       load RF, which it then clears). An op that ends the block with its
       answer leaves before this, and the dispatch loop consumes what it

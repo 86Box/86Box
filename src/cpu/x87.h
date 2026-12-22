@@ -283,6 +283,13 @@ typedef struct sf_jit_op_t {
 } sf_jit_op_t;
 const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
 extern uint64_t    sf_jit_operand;
+/* Nonzero when a softfloat instruction has to go to its handler: ES set,
+   IGNNE# asserted, EM or TS. A block works it out at its first such
+   instruction, and again after LMSW or an interpreted one not the FPU's;
+   later ones only test it (codegen_ops_fpu_sf.c). What sets ES sets it, and
+   the call of a handler from the block is followed by its update */
+extern uint32_t    sf_jit_guard;
+extern void        sf_jit_guard_update(void);
 
 uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);

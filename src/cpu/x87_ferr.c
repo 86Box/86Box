@@ -234,6 +234,7 @@ x87_sf_status_es(int was_es, uint16_t op)
 
     if (unmasked) {
         fpu_state.swd |= (FPU_SW_Summary | FPU_SW_Backward);
+        sf_jit_guard = 1;
         x87_ferr_raised(was_es, unmasked, op);
     } else {
         fpu_state.swd &= ~(FPU_SW_Summary | FPU_SW_Backward);
