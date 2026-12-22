@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 03:57+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-22 16:05+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -2023,18 +2023,18 @@ msgstr "關閉電源"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 執行中"
+msgstr[0] "%n 台執行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 已暫停"
+msgstr[0] "%n 台已暫停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 等待中"
+msgstr[0] "%n 台等待中"
 
 msgid "%1 total"
-msgstr "%1 總計"
+msgstr "總計 %1 台"
 
 msgid "VMs: %1"
 msgstr "虛擬機器: %1"
