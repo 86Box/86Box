@@ -41,7 +41,7 @@ The optional `qt/qt_expansion_tree_smoke.py --emulator build/src/86Box --roms
 path/to/roms` runs the real Settings dialog, on Linux with Qt 6 as shared
 libraries: it selects and opens every node of a few
 machines, with cards behind a PCI bridge, an ISA riser and an IBM 5161, and
-closes the dialog. `--all` also switches through every machine (some minutes).
+closes the dialog. `--all` also switches through every machine (a minute or two).
 It is not part of `ctest`, as it needs ROMs. It does not save settings or
 start a machine.
 

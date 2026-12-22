@@ -9,6 +9,7 @@ pkg-config, a build with Qt 6 as shared libraries, and the ROMs of the
 machines. All writes go to a temporary directory.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -80,15 +81,15 @@ def build(folder):
     return library
 
 
-def run(args, folder, library, name, step):
+def run(args, folder, library, name, step=0, offset=0):
     machine, extra, expected = CONFIGS[name]
-    vm = folder / name
+    vm = folder / f"{name}-{step}-{offset}"
     vm.mkdir()
     (vm / "86box.cfg").write_text(f"[Machine]\nmachine = {machine}\n{extra}")
-    settings = folder / "global.cfg"
+    settings = vm / "global.cfg"
     settings.write_text("[General]\nexpansion_mode = 2\n")
     env = dict(os.environ, LD_PRELOAD=str(library), QT_QPA_PLATFORM="offscreen", LC_ALL="C.UTF-8",
-               SMOKE_VERBOSE="1", SMOKE_STEP=str(step))
+               SMOKE_VERBOSE="1", SMOKE_STEP=str(step), SMOKE_OFFSET=str(offset))
     env.pop("VMM_86BOX_SOCKET", None)
     env.pop("VMM_86BOX_PROPERTY", None)
     try:
@@ -102,7 +103,8 @@ def run(args, folder, library, name, step):
     lines = [line for line in output.splitlines() if line.startswith("smoke: ")]
     missing = [text for text in expected if not any(text in line for line in lines)]
     ok = code == 0 and any(line.startswith("smoke: PASS") for line in lines) and not missing
-    print(f"{'PASS' if ok else 'FAIL'} {name} ({machine})" + ("" if ok else f": exit {code}, missing {missing}"),
+    print(f"{'PASS' if ok else 'FAIL'} {name} ({machine})" + (f", other machines {offset + 1}/{step}" if step else "")
+          + ("" if ok else f": exit {code}, missing {missing}"),
           flush=True)
     if args.verbose or not ok:
         print("\n".join(lines if args.verbose else output.splitlines()[-15:]))
@@ -114,8 +116,11 @@ def main():
     parser.add_argument("--emulator", required=True, type=Path)
     parser.add_argument("--roms", required=True, type=Path)
     parser.add_argument("--all", action="store_true", help="also switch through every machine that has its ROMs")
+    parser.add_argument("--workers", type=int, default=4, help="86Box processes at a time")
     parser.add_argument("--verbose", action="store_true", help="print the trees")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("Invalid worker count")
     args.emulator = args.emulator.resolve(strict=True)
     args.roms = args.roms.resolve(strict=True)
     for name in [os.environ.get("CXX", "c++"), "pkg-config"]:
@@ -124,7 +129,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="expansion-tree-smoke-") as temp:
         folder = Path(temp)
         library = build(folder)
-        results = [run(args, folder, library, name, 1 if args.all and name == "plain" else 0) for name in CONFIGS]
+        cases = [(name,) for name in CONFIGS]
+        if args.all:
+            cases += [("plain", args.workers, offset) for offset in range(args.workers)]
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            results = list(pool.map(lambda case: run(args, folder, library, *case), cases))
     return 0 if all(results) else 1
 
 

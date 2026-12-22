@@ -187,13 +187,16 @@ struct Smoke {
         activateAll(first);
         fprintf(stderr, "smoke: %s: %d nodes, %d dialogs\n", qPrintable(first), int(nodes().size()), opened);
 
-        /* Then other machines in the same dialog: every nth of each type. */
-        const int step = qEnvironmentVariableIntValue("SMOKE_STEP");
-        int       done = 0;
+        /* Then other machines in the same dialog: every nth, from an offset. */
+        const int step   = qEnvironmentVariableIntValue("SMOKE_STEP");
+        const int offset = qEnvironmentVariableIntValue("SMOKE_OFFSET");
+        int       index = 0, done = 0;
         for (int t = 0; step > 0 && t < types->count(); t++) {
             types->setCurrentIndex(t);
             settle();
-            for (int m = 0; m < machines->count(); m += step) {
+            for (int m = 0; m < machines->count(); m++) {
+                if (index++ % step != offset)
+                    continue;
                 machines->setCurrentIndex(m);
                 settle();
                 if (qEnvironmentVariableIsSet("SMOKE_VERBOSE"))
