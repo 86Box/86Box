@@ -377,6 +377,7 @@ typedef struct modem_t {
     bool     cid_enabled;
     bool     cid_pending;
     bool     cid_have;
+    bool     ring_sent; /* the guest was told about this call */
     uint32_t cid_wait_ms;
     int      cid_len;
     uint8_t  cid_buf[96];
@@ -1931,7 +1932,7 @@ host_to_modem_cb(void *priv)
     if (!fifo8_num_free(&modem->char_tx_data))
         goto no_write_to_machine;
 
-    if (modem_pnp_pending(&modem->pnp) && (modem->connected || modem->ringing
+    if (modem_pnp_pending(&modem->pnp) && (modem->connected
         || modem->call_progress_active || modem->mode != MODEM_MODE_COMMAND
         || modem->cmdpos || fifo8_num_used(&modem->data_pending))) {
 #ifdef ENABLE_MODEM_RAW_CAPTURE
@@ -3438,15 +3439,35 @@ modem_call_receive(modem_t *modem, uint8_t *data, int size, int *wouldblock)
     return len;
 }
 
+/* Whether a program has the port open, or DTR is being ignored. */
+static bool
+modem_dtr_ready(const modem_t *modem)
+{
+    return modem->dtrstate || !modem->dtrmode;
+}
+
+static void
+modem_ring(modem_t *modem)
+{
+    /* RING would only pile up while nothing is there to read it, or
+       corrupt the Plug and Play ID. The ring indicator always works. */
+    if (modem_dtr_ready(modem) && !modem_pnp_pending(&modem->pnp)) {
+        modem_send_res(modem, ResRING);
+        if (!modem->ring_sent && !modem->callback_call)
+            modem_cid_report(modem);
+        modem->ring_sent = true;
+    }
+    modem->char_status ^= CHAR_COM_RI;
+    char_update_status(modem->char_port);
+}
+
 static void
 modem_begin_ringing(modem_t *modem)
 {
-    modem->ringing = true;
+    modem->ringing   = true;
+    modem->ring_sent = false;
     modem_sound_event(modem->sound, MODEM_SOUND_RINGING, NULL, 0);
-    modem_send_res(modem, ResRING);
-    modem_cid_report(modem);
-    modem->char_status ^= CHAR_COM_RI;
-    char_update_status(modem->char_port);
+    modem_ring(modem);
     modem->ringtimer            = 3000;
     modem->reg[MREG_RING_COUNT] = 0;
 }
@@ -4325,7 +4346,7 @@ modem_char_read(uint8_t *buf, size_t len, void *priv)
         buf[count++] = val;
     }
     if (modem->pnp_char_ready && modem_pnp_pending(&modem->pnp)) {
-        if (modem->connected || modem->ringing || modem->call_progress_active
+        if (modem->connected || modem->call_progress_active
             || modem->in_warmup || modem->mode != MODEM_MODE_COMMAND
             || modem->cmdpos || fifo8_num_used(&modem->data_pending)) {
 #ifdef ENABLE_MODEM_RAW_CAPTURE
@@ -4370,7 +4391,7 @@ modem_char_control(uint32_t flags, void *priv)
     modem_t *modem = (modem_t *) priv;
     const bool dtr = !!(flags & CHAR_COM_DTR);
 
-    bool eligible = !modem->connected && !modem->ringing && !modem->call_progress_active
+    bool eligible = !modem->connected && !modem->call_progress_active
                     && !modem->in_warmup && modem->mode == MODEM_MODE_COMMAND
                     && !modem->cmdpos && !fifo8_num_used(&modem->data_pending)
                     && !fifo8_num_used(&modem->char_tx_data);
@@ -4779,7 +4800,7 @@ modem_cmdpause_timer_callback(void *priv)
     uint32_t guard_threshold = 0;
     timer_on_auto(&modem->cmdpause_timer, 1000);
     modem_carrier_loss_tick(modem);
-    const bool pnp_eligible = !modem->connected && !modem->ringing
+    const bool pnp_eligible = !modem->connected
                               && !modem->call_progress_active && !modem->in_warmup
                               && modem->mode == MODEM_MODE_COMMAND && !modem->cmdpos
                               && !fifo8_num_used(&modem->data_pending);
@@ -4912,9 +4933,7 @@ modem_cmdpause_timer_callback(void *priv)
         modem->waitingclientsocket = plat_netsocket_accept(modem->serversocket);
         modem->early_rx_count      = 0;
         if (modem->waitingclientsocket != -1) {
-            if (modem->dtrstate == 0 && modem->dtrmode != 0) {
-                modem_enter_idle_state(modem);
-            } else if (modem->cid_enabled) {
+            if (modem->cid_enabled) {
                 /* Hold the first RING briefly so the caller's ID can arrive. */
                 modem->cid_pending = true;
                 modem->cid_wait_ms = 400;
@@ -4931,13 +4950,7 @@ modem_cmdpause_timer_callback(void *priv)
         && !modem->ringing && modem->waitingclientsocket == (SOCKET) -1) {
         if (--modem->callback_wait_ms == 0) {
             modem->callback_call = true;
-            modem->ringing       = true;
-            modem_sound_event(modem->sound, MODEM_SOUND_RINGING, NULL, 0);
-            modem_send_res(modem, ResRING);
-            modem->char_status ^= CHAR_COM_RI;
-            char_update_status(modem->char_port);
-            modem->ringtimer            = 3000;
-            modem->reg[MREG_RING_COUNT] = 0;
+            modem_begin_ringing(modem);
         }
     }
 
@@ -4948,7 +4961,7 @@ modem_cmdpause_timer_callback(void *priv)
     if (modem->ringing) {
         if (modem->ringtimer <= 0) {
             modem->reg[MREG_RING_COUNT]++;
-            if ((modem->reg[MREG_AUTOANSWER_COUNT] > 0) && (modem->reg[MREG_RING_COUNT] >= modem->reg[MREG_AUTOANSWER_COUNT])) {
+            if (modem_dtr_ready(modem) && (modem->reg[MREG_AUTOANSWER_COUNT] > 0) && (modem->reg[MREG_RING_COUNT] >= modem->reg[MREG_AUTOANSWER_COUNT])) {
                 modem_accept_incoming_call(modem);
                 return;
             }
@@ -4963,9 +4976,7 @@ modem_cmdpause_timer_callback(void *priv)
                 }
                 return;
             }
-            modem_send_res(modem, ResRING);
-            modem->char_status ^= CHAR_COM_RI;
-            char_update_status(modem->char_port);
+            modem_ring(modem);
 
             modem->ringtimer = 3000;
         }
