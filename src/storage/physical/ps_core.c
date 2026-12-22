@@ -51,7 +51,7 @@ static void converter_init(ps_converter *v,uint32_t rate)
 
 ps_drive *ps_create(const ps_config *c)
 {
-    if (!c || (c->profile && (!ps_voice_get(c->profile) || ps_voice_get(c->profile)->kind!=c->kind)) ||
+    if (!c || (c->profile && (!ps_voice_get(c->profile) || ps_voice_get(c->profile)->spec.kind!=c->kind)) ||
         (c->balls && (c->balls<3 || c->balls>24 ||
          !RANGE(c->ball_ratio,.02,sin(PS_TAU/(2*c->balls))) || !RANGE(c->contact_angle,0,1.3))) ||
         c->kind >= PS_KIND_COUNT || c->fidelity > PS_DETAILED ||
@@ -212,28 +212,28 @@ void ps_reset(ps_drive *d)
         d->quick_tray=c.kind>=PS_CD && !!custom_voice.quick_tray;
         d->slim_start=c.kind>=PS_CD && !!custom_voice.slim_start;
     } else if(c.kind>=PS_CD && voice) {
-        d->quick_tray=!strcmp(voice->id,"cd-quicktray") || !strcmp(voice->id,"dvd-quicktray");
-        d->slim_start=!strcmp(voice->id,"cd-slim") || !strcmp(voice->id,"dvd-slim");
+        d->quick_tray=ps_profile_is_quicktray(c.profile);
+        d->slim_start=ps_profile_is_slim(c.profile);
     }
     if (c.kind>=PS_CD) ps_pickup_init(d);
     d->commutation_sector=-1;
     d->static_preload=1;
-    d->self_bias=!has_custom_voice && voice && !strcmp(voice->id,"seagate-st225");
-    d->index_recal=has_custom_voice ? !!custom_voice.index_recal : (voice && voice->index_recal);
+    d->self_bias=!has_custom_voice && c.profile == PS_PROFILE_SEAGATE_ST225;
+    d->index_recal=has_custom_voice ? !!custom_voice.index_recal : (voice && voice->spec.index_recal);
     d->single_hall=has_custom_voice ? !!custom_voice.single_hall : ps_single_hall(voice);
     d->brake_torque=d->index_recal ? .020 :
-        voice && !strcmp(voice->id,"miniscribe-8425sa") ? .013 : 0;
+        c.profile == PS_PROFILE_MINISCRIBE_8425SA ? .013 : 0;
     /* Power-off topology. Do not stack a shunt on the spring brake,
      * ST-225 self-bias circuit or measured 8425SA net stopping torque.
      * Model the later dynamic-brake revision of the ST-412. */
     d->brake_limit=c.max_current;
     if ((c.kind==PS_HDD || c.kind==PS_ST506) && !d->self_bias && !d->brake_torque) {
         d->brake_ohms=.12;
-        if (voice && !strcmp(voice->id,"quantum-bigfoot")) {
+        if (c.profile == PS_PROFILE_QUANTUM_BIGFOOT) {
             /* Very light electrical load. Most measured deceleration
              * is already accounted for by platter and bearing drag. */
             d->brake_ohms=112.;
-        } else if (c.kind==PS_HDD && !(voice && !strcmp(voice->id,"seagate-st3120a"))) {
+        } else if (c.kind==PS_HDD && c.profile != PS_PROFILE_SEAGATE_ST3120A) {
             /* Effective return path inferred from the ST314220A shaft
              * sweep. The peak generator current recirculates locally,
              * outside the powered drive's supply current limiter. */

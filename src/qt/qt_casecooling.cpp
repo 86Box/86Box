@@ -23,34 +23,18 @@ extern "C" {
 }
 
 namespace {
-enum Mount { Square, Open, Clip, Tape, Slot, Twin, Dual, Sprite, Copper, Sink };
+using Shape = ps_fan_appearance;
 
-struct Shape {
-    Mount mount;
-    int blades;
-    double hub, pitch;
-    QColor badge;
-};
-
-Shape fanShape(const QByteArray &id, int mm)
+bool openFrame(const Shape &shape)
 {
-    if (id.startsWith("sunon-"))
-        return {Square, mm <= 30 ? 5 : 7, mm < 40 ? 25. : 21., mm < 40 ? .80 : .82, 0x44484a};
-    if (id == "486-clip-1992") return {Clip, 7, 22, .80, 0x56595c};
-    if (id == "386-486-tape-1992") return {Tape, 5, 23, .81, 0x35373a};
-    if (id == "fanp1003ld") return {Open, 7, 20, .80, 0xdedfdc};
-    if (id == "fan370") return {Sink, 11, 19, .83, 0xf0f0ec};
-    if (id == "fanp2secc") return {Slot, 7, 23, .80, 0xeeeef1};
-    if (id == "p-22a") return {Twin, 7, 21, .80, 0x373c40};
-    if (id == "molex-371660003") return {Open, 7, 22, .80, 0xcacbc9};
-    if (id == "vantec-gsn-7015") return {Copper, 11, 20, .86, 0x90979b};
-    if (id == "delta-afb0612eh") return {Square, 7, 26, 50./60, 0x2e3337};
-    if (id == "rotron-su2c1") return {Sprite, 5, 27, .89, 0x363739};
-    if (id == "adda-ad0812mx-a70gl") return {Square, 7, 21, 71.5/80, 0x373839};
-    if (id == "nmb-3110gl-b4w-b30") return {Square, 7, 24, 71.5/80, 0x191d21};
-    if (id.startsWith("eg365p-ve-")) return {Dual, 7, 21, .894, 0x343b3c};
-    if (id.startsWith("panaflo-")) return {Square, 7, mm == 120 ? 19. : 22.5, mm == 80 ? 71.5/80 : mm == 92 ? 82.5/92 : .875, 0x242727};
-    return {Square, 7, 18, .875, 0x232528};
+    return shape.mount == PS_MOUNT_OPEN || shape.mount == PS_MOUNT_OPEN_BLACK;
+}
+
+const Shape &fanShape(const QByteArray &id)
+{
+    static const Shape fallback = {PS_MOUNT_SQUARE, 7, 18, .875, 0x232528};
+    const auto *shape = ps_fan_appearance_find(id.constData());
+    return shape ? *shape : fallback;
 }
 
 QLinearGradient finish(qreal x, qreal y, qreal w, qreal h, QColor light, QColor dark)
@@ -69,8 +53,8 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     const QColor edge(17,19,21);
     p.setPen(QPen(edge,1));
     p.setBrush(finish(-40,-50,60,100,0x535659,0x171a1d));
-    const double pitch = 50*s.pitch;
-    if (s.mount == Open) {
+    const double pitch = 50*s.screw_pitch;
+    if (openFrame(s)) {
         for (int i=0;i<4;i++) {
             p.drawRoundedRect(QRectF(pitch-13,pitch-13,22,22),8,8);
             p.rotate(90);
@@ -91,7 +75,7 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     // Intake view. The hub badge turns with the blades, the struts stay fixed.
     p.save();
     p.rotate(-angle);
-    const double h = s.hub;
+    const double h = s.hub_radius;
     const double bladeWidth = s.blades == 11 ? .69 : s.blades == 5 ? 1.15 : 1.;
     QPainterPath blade;
     blade.moveTo(-5,-h+3);
@@ -115,9 +99,9 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     p.setPen(Qt::NoPen);
     p.setBrush(finish(-h,-h,h,h*2,0x55595b,0x171a1d));
     p.drawEllipse(QPointF(),h,h);
-    p.setBrush(s.badge);
+    p.setBrush(QColor::fromRgb(s.badge_rgb));
     p.drawEllipse(QPointF(),h*.82,h*.82);
-    if (s.mount==Slot || s.mount==Sink) {
+    if (s.mount==PS_MOUNT_SLOT || s.mount==PS_MOUNT_SINK) {
         p.setPen(QPen(QColor(68,173,196),h*.2));
         p.drawArc(QRectF(-h*.70,-h*.70,h*1.4,h*1.4),30*16,108*16);
         p.drawArc(QRectF(-h*.70,-h*.70,h*1.4,h*1.4),210*16,108*16);
@@ -139,42 +123,41 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     p.restore();
 }
 
-void drawFan(QPainter &p, const QByteArray &id, int mm, double angle=0)
+void drawFan(QPainter &p, const Shape &s, double angle=0)
 {
-    const Shape s=fanShape(id,mm);
-    if (s.mount==Dual) {
+    if (s.mount==PS_MOUNT_DUAL) {
         rotor(p,s,{-47,0},80,false,angle);
         rotor(p,s,{41,0},92,false,angle);
         return;
     }
-    if (s.mount==Square || s.mount==Sprite) {
+    if (s.mount==PS_MOUNT_SQUARE || s.mount==PS_MOUNT_SPRITE) {
         rotor(p,s,{},98,false,angle);
         return;
     }
-    const bool wide=s.mount==Twin || s.mount==Slot;
-    const bool copper=s.mount==Copper;
+    const bool wide=s.mount==PS_MOUNT_TWIN || s.mount==PS_MOUNT_SLOT;
+    const bool copper=s.mount==PS_MOUNT_COPPER;
     double w=wide ? 174 : 96, h=wide ? 84 : 100;
     p.setPen(QPen(QColor(32,34,35),1));
-    p.setBrush(s.mount==Slot ? finish(-87,-42,130,100,0xf2f2eb,0x999fa2)
+    p.setBrush(s.mount==PS_MOUNT_SLOT ? finish(-87,-42,130,100,0xf2f2eb,0x999fa2)
                               : finish(-48,-50,68,85,0x484745,0x1d1d1d));
     p.drawRoundedRect(QRectF(-w/2,-h/2,w,h),2,2);
-    if (s.mount!=Slot) {
+    if (s.mount!=PS_MOUNT_SLOT) {
         for (int i=2;i<w-1;i+=4)
             p.fillRect(QRectF(i-w/2,-h/2+1,2,h-2),copper ? QColor(205,128,75) :
-                       s.mount==Sink || s.mount==Open ? QColor(85,89,93) : QColor(177,181,182));
+                       s.mount==PS_MOUNT_SINK || openFrame(s) ? QColor(85,89,93) : QColor(177,181,182));
     }
-    if (s.mount==Twin) {
+    if (s.mount==PS_MOUNT_TWIN) {
         rotor(p,s,{-42,0},78,true,angle);
         rotor(p,s,{42,0},78,true,angle);
-    } else if (s.mount==Slot) {
+    } else if (s.mount==PS_MOUNT_SLOT) {
         p.fillRect(QRectF(17,-22,4,44),QColor(106,110,113));
         rotor(p,s,{-26,0},76,true,angle);
     } else {
-        if (s.mount!=Tape) {
+        if (s.mount!=PS_MOUNT_TAPE) {
             p.fillRect(QRectF(-58,-7,116,14),finish(0,-7,0,14,0xd7d8d6,0x737779));
             for (int x : {-56,49}) p.fillRect(QRectF(x,-4,7,8),QColor(41,42,44));
         }
-        rotor(p,s,{},s.mount==Clip ? 78 : 88,true,angle);
+        rotor(p,s,{},s.mount==PS_MOUNT_CLIP ? 78 : 88,true,angle);
     }
 }
 
@@ -232,10 +215,10 @@ public:
         const double scale=qMin(width()/180.,height()/110.);
         p.scale(scale,scale);
         if (enclosure) chassis(p,id);
-        else if (widthMM) drawFan(p,id,widthMM);
+        else if (widthMM) drawFan(p,fanShape(id));
         else {
             p.setOpacity(.26);
-            rotor(p,fanShape({},80),{},92,false);
+            rotor(p,fanShape({}),{},92,false);
         }
     }
 };
@@ -251,28 +234,29 @@ QRect CoolingArt::paintRotor(QPainter &p, const QRectF &box, const QByteArray &i
     p.translate(box.center());
     const double scale=qMin(box.width(),box.height())*.01;
     p.scale(scale,scale);
-    const auto shape=fanShape(id,mm);
+    const auto &shape=fanShape(id);
     rotor(p,shape,{},98,true,angle);
-    const QRect moving=scale>=.6 && shape.mount!=Open && shape.mount!=Sprite
+    const QRect moving=scale>=.6 && !openFrame(shape) && shape.mount!=PS_MOUNT_SPRITE
                      ? p.worldTransform().mapRect(QRectF(-46,-46,92,92)).toRect() : QRect();
     p.restore();
     return moving;
 }
 
-QRect CoolingArt::paint(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle)
+QRect CoolingArt::paint(QPainter &p, const QRectF &box, const QByteArray &id, int /*mm*/, double angle)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.translate(box.center());
-    const bool wide=id=="p-22a" || id=="fanp2secc" || id.startsWith("eg365p-ve-");
+    const auto &shape = fanShape(id);
+    const auto mount = shape.mount;
+    const bool wide = mount == PS_MOUNT_TWIN || mount == PS_MOUNT_SLOT || mount == PS_MOUNT_DUAL;
     const double scale=qMin(box.width()/(wide?180.:116.),box.height()/104.);
     p.scale(scale,scale);
-    drawFan(p,id,mm,angle);
+    drawFan(p,shape,angle);
     // Only the interior of a fully opaque housing may be painted in
     // isolation. A small or open frame needs its backing drawn as well.
-    const auto mount=fanShape(id,mm).mount;
     const QRectF interior=wide ? QRectF(-84,-40,168,80) : QRectF(-46,-46,92,92);
-    const QRect moving=scale>=.6 && mount!=Sprite && mount!=Dual
+    const QRect moving=scale>=.6 && mount!=PS_MOUNT_SPRITE && mount!=PS_MOUNT_DUAL
                      ? p.worldTransform().mapRect(interior).toRect() : QRect();
     p.restore();
     return moving;
@@ -288,7 +272,7 @@ QIcon CoolingArt::icon()
         p.setRenderHint(QPainter::Antialiasing);
         p.translate(size*.5,size*.5);
         p.scale(size/102.,size/102.);
-        rotor(p,{Square,5,21,.82,0xb7bdbe},{},98,false);
+        rotor(p,{PS_MOUNT_SQUARE,5,21,.82,0xb7bdbe},{},98,false);
         result.addPixmap(pix);
     }
     return result;

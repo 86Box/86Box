@@ -233,7 +233,7 @@ if(PHYSICAL_STORAGE)
     if(STORAGE_DETAILED)
         set_source_files_properties(storage/host.c PROPERTIES COMPILE_DEFINITIONS STORAGE_DETAILED)
     endif()
-    target_sources(86Box PRIVATE storage/host.c)
+    target_sources(86Box PRIVATE storage/host.c storage/host_cooling.c storage/host_motors.c)
     target_link_libraries(86Box physical_storage)
     if(WIN32)
         add_custom_command(TARGET 86Box POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different

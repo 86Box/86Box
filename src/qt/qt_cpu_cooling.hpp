@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "qt_expansion_cpu.hpp"
+#include "../storage/physical/physical_storage.h"
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <cmath>
@@ -105,7 +106,7 @@ inline void clip(QPainter &p,double x,double start,double length)
 // their published plan dimensions. Other extrusions and clips are estimates.
 // The live view overlays the selected fan using its existing rotor painter.
 inline QRectF socketSink(QPainter &p,const QRectF &body,QPointF center,
-                         const Model &m,const QByteArray &id,int fanWidth)
+                         const Model &m,ps_fan_mount mount,int fanWidth)
 {
     if (fanWidth<=0 || body.isEmpty() || !body.contains(center) ||
         (m.style!=Zif && !(m.style==Pga && (m.pins==132 || m.pins==168))))
@@ -113,9 +114,9 @@ inline QRectF socketSink(QPainter &p,const QRectF &body,QPointF center,
 
     const bool pro=m.pins==387;
     const bool early=m.pins<=238;
-    const bool adhesive=id=="386-486-tape-1992";
-    const bool copper=id=="vantec-gsn-7015";
-    const bool large=id=="fan370" || (m.pins==370 && id!="fanp1003ld");
+    const bool adhesive=mount == PS_MOUNT_TAPE;
+    const bool copper=mount == PS_MOUNT_COPPER;
+    const bool large=mount == PS_MOUNT_SINK || (m.pins==370 && mount != PS_MOUNT_OPEN_BLACK);
     const bool sideways=body.width()>body.height() && m.h>m.w;
     const double face=early ? (adhesive ? 48. : 40.) : m.pins==273 ? 54. : large ? 58. : 50.;
     const double w=pro ? 62. : std::max(face,double(fanWidth));
@@ -130,7 +131,7 @@ inline QRectF socketSink(QPainter &p,const QRectF &body,QPointF center,
     p.scale(scale,scale);
     if (sideways) p.rotate(90);
     p.translate(-w/2,-h/2);
-    const bool black=early || id=="fanp1003ld" || id=="fan370";
+    const bool black=early || mount == PS_MOUNT_OPEN_BLACK || mount == PS_MOUNT_SINK;
     const QColor metal(copper ? 0xb66536 : black ? 0x494e51 : 0x9ca5ab);
     const QColor base(metal.darker(250));
     p.setPen(QPen(base,.45));
@@ -317,7 +318,7 @@ inline QRectF footprint(const QRectF &slot,const Model &m,const QString &variant
 }
 
 inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &variant,bool reverse,
-                const QByteArray &fanId={})
+                ps_fan_mount mount=PS_MOUNT_SQUARE)
 {
     const auto s=sink(m,variant);
     p.save();
@@ -326,8 +327,8 @@ inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &varian
     if (reverse) p.rotate(180);
     p.scale(std::max(r.width(),r.height())/s.width,std::min(r.width(),r.height())/s.depth);
     p.translate(-s.width/2,-s.depth/2);
-    const bool twin=fanId=="p-22a";
-    const double fanDepth=s.fan ? (fanId=="fanp2secc" ? 10. : 11.) : 0.;
+    const bool twin=mount == PS_MOUNT_TWIN;
+    const double fanDepth=s.fan ? (mount == PS_MOUNT_SLOT ? 10. : 11.) : 0.;
     const double base=s.depth-3.6;
     p.fillRect(QRectF(0,base,s.width,3.6),QColor("#85898c"));
     p.fillRect(QRectF(0,base+1,s.width,.65),QColor("#dadee1"));

@@ -49,7 +49,7 @@ int storage_track_attached(unsigned id);
 int storage_track_fault(unsigned id);
 void storage_track_controller(unsigned id,int precomp);
 double storage_track_delay(unsigned id,uint32_t lba,double after);
-void storage_physics_travel(unsigned id, uint32_t cylinders, double adjacent_us, double full_us);
+void storage_physics_travel(unsigned id, int preset, uint32_t cylinders, double adjacent_us, double full_us);
 /* Active-high drive pins. An unavailable mechanism leaves the adapter
  * unchanged. The caller must handle absent units separately. */
 enum { STORAGE_DRDY = 0x40, STORAGE_DSC = 0x10, STORAGE_BOTH = STORAGE_DRDY | STORAGE_DSC };

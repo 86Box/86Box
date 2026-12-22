@@ -795,9 +795,12 @@ protected:
                 const bool empty=socketOnly || cpuId.isEmpty() || i!=primary;
                 const auto finish=processorFinish();
                 [[maybe_unused]] const auto packageCenter=ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
+                auto fanMount = PS_MOUNT_SQUARE;
 #ifdef PHYSICAL_STORAGE
+                if (const auto *shape = ps_fan_appearance_find(fanId.constData()))
+                    fanMount = shape->mount;
                 if (fanWidth && showCooler && !empty && model.style!=ProcessorArt::Cartridge) {
-                    fanBox=ProcessorArt::Cooling::socketSink(ink,body,packageCenter,model,fanId,fanWidth);
+                    fanBox=ProcessorArt::Cooling::socketSink(ink,body,packageCenter,model,fanMount,fanWidth);
                     rotorArea=CoolingArt::paintRotor(ink,fanBox,fanId,fanWidth,fanAngle);
                     if (!edge.contains(QRectF(rotorArea))) rotorArea={};
                     rotorClip=QRegion(rotorArea);
@@ -833,7 +836,7 @@ protected:
                                 limit(placement.map(other.footprint).boundingRect());
                         if ((vertical ? sink.width() : sink.height())<depth*.30 ||
                             !edge.contains(sink.adjusted(-1,-1,1,1))) continue;
-                        ProcessorArt::Cooling::top(ink,sink,model,finish,reverse,fanId);
+                        ProcessorArt::Cooling::top(ink,sink,model,finish,reverse,fanMount);
                         cooler=sink;
                         break;
                     }

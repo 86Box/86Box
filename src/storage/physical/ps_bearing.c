@@ -4,6 +4,7 @@
  * or distinguish a ball pass line from an electromagnetic force.
  */
 #include "ps_bearing.h"
+#include "ps_profiles.h"
 #include <math.h>
 #include <string.h>
 
@@ -74,7 +75,7 @@ wave(double turns)
  * the loaded zone. Long-period waviness is already in the order model.
  * These lengths, loss factors and radiation strengths are acoustic fit
  * parameters, not teardown measurements of the bearing or lubricant. */
-static void surface_init(ps_bearing *b,const ps_config *c,const char *name)
+static void surface_init(ps_bearing *b,const ps_config *c)
 {
     if(c->kind!=PS_HDD && c->kind!=PS_ST506) return;
     const int old=c->kind==PS_ST506;
@@ -83,13 +84,13 @@ static void surface_init(ps_bearing *b,const ps_config *c,const char *name)
     double coarse=old?1350:2300, fine=old?3450:4950;
     b->transmitted=old?.0044:.0025;
     b->fine_share=.58;
-    if(name && !strcmp(name,"seagate-st3120a")){
+    if(c->profile == PS_PROFILE_SEAGATE_ST3120A){
         coarse=2030; fine=5940; b->fine_share=.85; b->transmitted=.0046;
-    }else if(name && !strcmp(name,"seagate-st225")){
+    }else if(c->profile == PS_PROFILE_SEAGATE_ST225){
         coarse=920; fine=3220; b->fine_share=.53; b->transmitted=.00455;
-    }else if(name && !strcmp(name,"seagate-st506")){
+    }else if(c->profile == PS_PROFILE_SEAGATE_ST506){
         coarse=830; fine=1960; b->fine_share=.67; b->transmitted=.0107;
-    }else if(name && !strcmp(name,"quantum-bigfoot")) b->transmitted=.0015;
+    }else if(c->profile == PS_PROFILE_QUANTUM_BIGFOOT) b->transmitted=.0015;
     /* Effective rolling kinematics for profiles without explicit races.
      * The relative speed fitted for the ST3120A is inner ring to cage. */
     b->cage_ratio=c->balls?.5*(1-c->ball_ratio*cos(c->contact_angle)):
@@ -179,11 +180,10 @@ void
 ps_bearing_init(ps_bearing *b, const ps_config *c)
 {
     const race_fit *f = &family[c->kind];
-    const char *name = c->profile ? ps_profile_name(c->profile) : NULL;
-    if (name && !strcmp(name, "seagate-st3120a")) f = &st3120;
-    if (name && !strcmp(name, "miniscribe-35-1988")) f = &mini;
+    if (c->profile == PS_PROFILE_SEAGATE_ST3120A) f = &st3120;
+    if (c->profile == PS_PROFILE_MINISCRIBE_35_1988) f = &mini;
 
-    if (name && !strcmp(name, "miniscribe-8425sa")) f = &mini_sa;
+    if (c->profile == PS_PROFILE_MINISCRIBE_8425SA) f = &mini_sa;
 
     memset(b, 0, sizeof(*b));
     b->key = c->seed * UINT32_C(0x9e3779b9) ^ UINT32_C(0x742f6a63);
@@ -191,13 +191,13 @@ ps_bearing_init(ps_bearing *b, const ps_config *c)
     /* Repeated 32.38 Hz spacing at 3211 rpm. Treat this as a fitted
      * relative race/cage speed, not an identification of the bearing. */
     if (f==&st3120) b->race_ratio=(uint32_t)(32.38*60/f->rpm*65536+.5);
-    b->slim=name && (!strcmp(name,"cd-slim") || !strcmp(name,"dvd-slim"));
+    b->slim=ps_profile_is_slim(c->profile);
     if(b->slim) f=&slim_optical;
     b->inv_rpm = 1 / (b->slim ? f->rpm : c->nominal_rpm);
     b->inv_rate = 1.0 / c->sample_rate;
     b->k_slip = 1 - exp(-b->inv_rate / .062);
     b->k_load = 1 - exp(-b->inv_rate / .007);
-    surface_init(b,c,name);
+    surface_init(b,c);
     b->slow = sqrt(3 * b->k_slip * (2 - b->k_slip));
     b->fast = sqrt(3 * b->k_load * (2 - b->k_load));
     double power = 0;

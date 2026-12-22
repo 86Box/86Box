@@ -422,30 +422,20 @@ order(double phase, double turns_per_sample, double multiplier)
     return h<=.375 ? value : value * clip((.47 - h) / .09, 0, 1);
 }
 
-static const ps_voice *
-resolve_voice(const ps_audio *a, const ps_config *c, ps_voice *tmp)
+/* Optical profiles select loader behaviour only. Custom voices and
+ * the built-in catalog use the same representation on the sample path. */
+static inline const ps_voice *
+audio_profile(const ps_audio *a, const ps_config *c)
 {
-    if (a && a->has_custom_voice) {
-        const ps_voice_spec *sv = &a->custom_voice;
-        tmp->id = "custom";
-        tmp->kind = sv->kind;
-        tmp->rpm = sv->rpm;
-        tmp->finish_mm = sv->finish_mm;
-        tmp->finish_gain = sv->finish_gain;
-        memcpy(tmp->hz, sv->hz, sizeof(tmp->hz));
-        memcpy(tmp->weight, sv->weight, sizeof(tmp->weight));
-        memcpy(tmp->decay_ms, sv->decay_ms, sizeof(tmp->decay_ms));
-        memcpy(tmp->order, sv->order, sizeof(tmp->order));
-        memcpy(tmp->level, sv->level, sizeof(tmp->level));
-        tmp->motor = sv->motor;
-        tmp->surface = sv->surface;
-        tmp->step = sv->step;
-        tmp->slide = sv->slide;
-        tmp->soft_carriage = sv->soft_carriage;
-        tmp->index_recal = sv->index_recal;
-        return tmp;
-    }
-    return c->kind>=PS_CD ? NULL : ps_voice_get(c->profile);
+    return a->has_custom_voice || c->kind >= PS_CD ? NULL : ps_voice_get(c->profile);
+}
+
+static inline const ps_voice_spec *
+resolve_voice(const ps_audio *a, const ps_voice *profile)
+{
+    if (a->has_custom_voice)
+        return &a->custom_voice;
+    return profile ? &profile->spec : NULL;
 }
 
 int
@@ -480,17 +470,15 @@ ps_audio_init(ps_audio *a, const ps_config *c)
 {
     const int has_cv = a->has_custom_voice;
     const ps_voice_spec cv = a->custom_voice;
-    ps_voice tmp_voice;
     const acoustic_body *body = &bodies[c->kind];
     memset(a, 0, sizeof(*a));
     a->has_custom_voice = has_cv;
     a->custom_voice = cv;
-    const ps_voice *v = resolve_voice(a, c, &tmp_voice);
-    const char *optical_id=c->kind>=PS_CD ? ps_profile_name(c->profile) : NULL;
-    a->slim = has_cv ? (c->kind>=PS_CD && cv.slim_start) :
-              (optical_id && (!strcmp(optical_id,"cd-slim") || !strcmp(optical_id,"dvd-slim")));
+    const ps_voice      *profile = audio_profile(a, c);
+    const ps_voice_spec *v       = resolve_voice(a, profile);
+    a->slim = c->kind >= PS_CD && (has_cv ? cv.slim_start : ps_profile_is_slim(c->profile));
     ps_bearing_init(&a->bearing_model,c);
-    a->single_hall = has_cv ? !!cv.single_hall : ps_single_hall(v);
+    a->single_hall = v && v->single_hall;
     a->count        = c->fidelity == PS_DETAILED ? PS_AUDIO_MODES : 8;
     a->noise_key    = c->seed ^ (UINT32_C(0x9e3779b9) * (c->kind + 1));
     a->rate         = c->sample_rate;
@@ -562,36 +550,27 @@ ps_audio_init(ps_audio *a, const ps_config *c)
         a->guide_mm=.080;
         a->k_shock=1-exp(-PS_TAU*1350*a->inv_rate);
     }
-    if (v && !strcmp(v->id,"panasonic-ju475")) {
-        a->step_path=.17;
-    }
-    if (c->kind==PS_HDD) {
-        /* Three pivot modes use the otherwise idle carriage state.
-         * Signed residues describe torque transmission to the cover.
-         * ST3120A estimates exclude the open ST3144A excerpt. */
-        static const step_body pivot[]={
-            {{681,1128,1932},{7,6,4},{.037,-.054,.051},{0}},
-            {{1131,1310,2390},{5.4,4.0,3.0},{.037,-.020,-.064},{0}},
-            {{952,1375,2555},{10,7,5},{.045,-.082,.057},{0}},
-            {{503,1209,1475},{9,7,4},{.027,-.068,.055},{0}}
+    if (profile && profile->step_path)
+        a->step_path = profile->step_path;
+
+    if (c->kind == PS_HDD) {
+        /* Three pivot modes use the otherwise idle carriage state. */
+        static const ps_pivot generic = {
+            {681,1128,1932}, {7,6,4}, {.037,-.054,.051}, .032, .53
         };
-        const unsigned which=!v ? 0 : !strcmp(v->id,"seagate-st3120a") ? 1 :
-            !strcmp(v->id,"quantum-bigfoot") ? 2 : !strcmp(v->id,"seagate-st314220a") ? 3 : 0;
-        const step_body *body_pivot=&pivot[which];
-        a->pivot_path=which==1 ? .016 : .032;
-        /* Relative transmission from the bracket to the baseplate. */
-        static const double base_path[]={.53,.96,.63,.69};
-        a->frame_path=base_path[which];
+        const ps_pivot *pivot = profile && profile->pivot ? profile->pivot : &generic;
+        a->pivot_path = pivot->pivot_path;
+        a->frame_path = pivot->frame_path;
         /* Load transfer through the pivot seat and slower flex loop. */
         a->pivot_k=a->inv_rate/(.000115+a->inv_rate);
         a->flex_k=a->inv_rate/(.00062+a->inv_rate);
         for (int i=0;i<3;i++) {
             ps_audio_mode *m=&a->carriage[i];
-            const double w=PS_TAU*body_pivot->hz[i]*a->inv_rate;
-            const double r=exp(-1000*a->inv_rate*(.85+.30*c->mounting)/body_pivot->ms[i]);
+            const double w=PS_TAU*pivot->hz[i]*a->inv_rate;
+            const double r=exp(-1000*a->inv_rate*(.85+.30*c->mounting)/pivot->ms[i]);
             m->re=r*cos(w);
             m->im=r*sin(w);
-            m->gain=body_pivot->drive[i];
+            m->gain=pivot->drive[i];
         }
     }
 
@@ -615,21 +594,21 @@ ps_audio_init(ps_audio *a, const ps_config *c)
      * the same contact force into these modes. A fixed seat mobility
      * spans the falling outer-race line during coast without retuning
      * the cage. Reduce the upper plate response near inner orders 3/9. */
-    const int st225=v && !strcmp(v->id,"seagate-st225");
+    const int fitted_seat = profile && profile->fitted_seat;
     if (c->balls) {
         const double center[]={619,1100,1665,135,413}, width[]={72,95,145,32,55};
         const double gain[]={1.65,.55,1.16};
         const double seat_gain[]={1.04,.94,.22,.46,1.40};
-        a->support_count=st225 ? 5 : 3;
+        a->support_count=fitted_seat ? 5 : 3;
         for (unsigned i=0;i<a->support_count;i++) {
             ps_audio_mode *m=&a->support[i];
             const double w=PS_TAU*center[i]*a->inv_rate;
             const double r=exp(-PS_TAU*width[i]*a->inv_rate*(.6+.6*c->mounting));
             m->re=r*cos(w); m->im=r*sin(w);
-            m->gain=st225 ? seat_gain[i] : gain[i]; m->harmonic=2*(1-r);
+            m->gain=fitted_seat ? seat_gain[i] : gain[i]; m->harmonic=2*(1-r);
         }
     }
-    if (st225) {
+    if (fitted_seat) {
         /* Equivalent mount, fixture and acoustic pickup. The MP3's 1x
          * sweep peaks and valleys recur at the same speeds on the way
          * down. Fit four damped mobilities to both sweeps. These are
@@ -667,7 +646,7 @@ ps_audio_init(ps_audio *a, const ps_config *c)
     a->wind_gain=c->wind_gain;
     a->step_gap = 1;
     if (c->kind == PS_FLOPPY_35 || c->kind == PS_FLOPPY_525) {
-        if (v && (!strcmp(v->id,"epson-sd800") || !strcmp(v->id,"epson-sd700"))) {
+        if (profile && profile->compliant_guide) {
             /* The Epson samples share a housing and a 250-253 Hz band.
              * Model a compliant guide support as one possible source.
              * The damping and impulse transfer are estimates. */
@@ -736,8 +715,8 @@ ps_audio_init(ps_audio *a, const ps_config *c)
          * weakly to the spindle in the supplied run-up. Keep their full
          * actuator transfer even while the motor sweeps through them. */
         m->spindle = shapes[i].spindle;
-        if (i<2 && v && !strcmp(v->id,"seagate-st3120a"))
-            m->spindle *= .24;
+        if (i < 2 && profile && profile->low_spindle)
+            m->spindle *= profile->low_spindle;
         /* ST-225. The isolated early commutations excite the 1.13 kHz
          * cover mode about 6 dB above the 585 Hz base mode. Estimate
          * participation at the winding seat separately from imbalance,
@@ -776,8 +755,8 @@ float
 ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_sq,
               double loader_sound, double loader_kick)
 {
-    ps_voice tmp_voice;
-    const ps_voice *v = resolve_voice(a, c, &tmp_voice);
+    const ps_voice      *profile = audio_profile(a, c);
+    const ps_voice_spec *v       = resolve_voice(a, profile);
     const acoustic_body *b = &bodies[c->kind];
     const uint32_t key = (uint32_t) s->frame ^ (uint32_t) (s->frame >> 32) ^ a->noise_key;
     const double rolling_sound=ps_bearing_surface(&a->bearing_model,c,s);

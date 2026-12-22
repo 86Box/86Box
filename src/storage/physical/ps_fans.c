@@ -15,43 +15,73 @@ typedef struct {
     unsigned poles;
     int second_mm;
     float free_cfm, shutoff_pa; /* per rotor at catalogue RPM */
+    ps_fan_appearance appearance;
+    /* Optional thermal overrides. Zero keeps frame-size scaling. */
+    float sink_mass, contact, passive, forced;
 } fan_entry;
 
 /* Electrical poles describe DC commutation, independent of blade count.
  * Sunon specifies eight poles on -8 parts. Use four as a DC fallback.
  * A second rotor shares the RPM control but has its own motor state. */
 static const fan_entry cpu_fans[] = {
-    { { "sunon-kd0502pfb3-8", "Sunon KD0502PFB3-8 (5 V)", 7000, 25, 0, 0 }, 8, 0, 2.2f, 32 },
-    { { "sunon-kde1203pfb3-8", "Sunon KDE1203PFB3-8", 6500, 30, 0, 0 }, 8, 0, 3.5f, 28 },
-    { { "sunon-kde1235pfb2-8", "Sunon KDE1235PFB2-8", 6000, 35, 0, 0 }, 8, 0, 5, 30 },
-    { { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 }, 4, 0, 6, 21 },
-    { { "sunon-kde1204pfb2-8", "Sunon KDE1204PFB2-8", 6100, 40, 0, 0 }, 8, 0, 7.7f, 34 },
-    { { "sunon-kde1245pfb2-8", "Sunon KDE1245PFB2-8", 5500, 45, 0, 0 }, 8, 0, 8, 28 },
-    { { "386-486-tape-1992", "386/486 adhesive (1992)", 5500, 48, 0, 0 }, 4, 0, 9, 24 },
-    { { "fanp1003ld", "StarTech FANP1003LD Socket 7/370", 4500, 50, 0, 0 }, 4, 0, 8.84f, 22 },
-    { { "p-22a", "Pentium II Slot 1 P-22A twin", 4500, 50, 0, 0 }, 4, 50, 8.84f, 22 },
-    { { "fanp2secc", "Pentium II/III Slot 1 FANP2SECC", 3500, 50, 0, 0 }, 4, 0, 7.2f, 14 },
-    { { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 }, 4, 0, 10, 24 },
-    { { "sunon-kde1205phb2", "Sunon KDE1205PHB2", 5300, 52, 0, 0 }, 4, 0, 12, 32 },
-    { { "sunon-kde1255pfb2-8", "Sunon KDE1255PFB2-8", 5000, 55, 0, 0 }, 8, 0, 13, 30 },
-    { { "fan370", "StarTech FAN370 Socket 7/370", 5500, 58, 0, 0 }, 4, 0, 15, 36 },
-    { { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 }, 4, 0, 38, 95 },
-    { { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }, 4, 0, 34, 55 }
+    { { "sunon-kd0502pfb3-8", "Sunon KD0502PFB3-8 (5 V)", 7000, 25, 0, 0 }, 8, 0, 2.2f, 32,
+      { PS_MOUNT_SQUARE, 5, 25, .80, 0x44484a } },
+    { { "sunon-kde1203pfb3-8", "Sunon KDE1203PFB3-8", 6500, 30, 0, 0 }, 8, 0, 3.5f, 28,
+      { PS_MOUNT_SQUARE, 5, 25, .80, 0x44484a } },
+    { { "sunon-kde1235pfb2-8", "Sunon KDE1235PFB2-8", 6000, 35, 0, 0 }, 8, 0, 5, 30,
+      { PS_MOUNT_SQUARE, 7, 25, .80, 0x44484a } },
+    { { "486-clip-1992", "486 clip-on (1992)", 5000, 40, 0, 0 }, 4, 0, 6, 21,
+      { PS_MOUNT_CLIP, 7, 22, .80, 0x56595c } },
+    { { "sunon-kde1204pfb2-8", "Sunon KDE1204PFB2-8", 6100, 40, 0, 0 }, 8, 0, 7.7f, 34,
+      { PS_MOUNT_SQUARE, 7, 21, .82, 0x44484a } },
+    { { "sunon-kde1245pfb2-8", "Sunon KDE1245PFB2-8", 5500, 45, 0, 0 }, 8, 0, 8, 28,
+      { PS_MOUNT_SQUARE, 7, 21, .82, 0x44484a } },
+    { { "386-486-tape-1992", "386/486 adhesive (1992)", 5500, 48, 0, 0 }, 4, 0, 9, 24,
+      { PS_MOUNT_TAPE, 5, 23, .81, 0x35373a }, .contact = 1.8f },
+    { { "fanp1003ld", "StarTech FANP1003LD Socket 7/370", 4500, 50, 0, 0 }, 4, 0, 8.84f, 22,
+      { PS_MOUNT_OPEN_BLACK, 7, 20, .80, 0xdedfdc } },
+    { { "p-22a", "Pentium II Slot 1 P-22A twin", 4500, 50, 0, 0 }, 4, 50, 8.84f, 22,
+      { PS_MOUNT_TWIN, 7, 21, .80, 0x373c40 }, 66, 5, .34f, .40f },
+    { { "fanp2secc", "Pentium II/III Slot 1 FANP2SECC", 3500, 50, 0, 0 }, 4, 0, 7.2f, 14,
+      { PS_MOUNT_SLOT, 7, 23, .80, 0xeeeef1 }, 58, 4.5f, .32f, 0 },
+    { { "molex-371660003", "Molex 371660003", 4800, 50, 7, 0 }, 4, 0, 10, 24,
+      { PS_MOUNT_OPEN, 7, 22, .80, 0xcacbc9 } },
+    { { "sunon-kde1205phb2", "Sunon KDE1205PHB2", 5300, 52, 0, 0 }, 4, 0, 12, 32,
+      { PS_MOUNT_SQUARE, 7, 21, .82, 0x44484a } },
+    { { "sunon-kde1255pfb2-8", "Sunon KDE1255PFB2-8", 5000, 55, 0, 0 }, 8, 0, 13, 30,
+      { PS_MOUNT_SQUARE, 7, 21, .82, 0x44484a } },
+    { { "fan370", "StarTech FAN370 Socket 7/370", 5500, 58, 0, 0 }, 4, 0, 15, 36,
+      { PS_MOUNT_SINK, 11, 19, .83, 0xf0f0ec } },
+    { { "delta-afb0612eh", "Delta AFB0612EH", 6800, 60, 0, 0 }, 4, 0, 38, 95,
+      { PS_MOUNT_SQUARE, 7, 26, 50./60, 0x2e3337 } },
+    { { "vantec-gsn-7015", "Vantec GSN-7015", 5400, 70, 11, 0 }, 4, 0, 34, 55,
+      { PS_MOUNT_COPPER, 11, 20, .86, 0x90979b }, 98, 6, .38f, 0 }
 };
 static const fan_entry psu_fans[] = {
-    { { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT, AC)", 1900, 80, 0, 60 }, 2, 0, 18, 13 },
-    { { "adda-ad0812mx-a70gl", "ADDA AD0812MX-A70GL (DC)", 2400, 80, 0, 0 }, 4, 0, 31, 26 },
-    { { "nmb-3110gl-b4w-b30", "NMB 3110GL-B4W-B30 (DC)", 2800, 80, 0, 0 }, 4, 0, 35, 33 },
-    { { "eg365p-ve-min", "Enermax EG365P-VE min + 92 mm", 1500, 80, 0, 0 }, 4, 92, 19, 10 },
-    { { "eg365p-ve-max", "Enermax EG365P-VE max + 92 mm", 3000, 80, 0, 0 }, 4, 92, 38, 40 },
-    { { "yate-loon-d12sm-12", "Yate Loon D12SM-12 (DC)", 1650, 120, 0, 0 }, 4, 0, 70, 22 }
+    { { "rotron-su2c1", "Rotron Sprite SU2C1 (IBM PC/XT, AC)", 1900, 80, 0, 60 }, 2, 0, 18, 13,
+      { PS_MOUNT_SPRITE, 5, 27, .89, 0x363739 } },
+    { { "adda-ad0812mx-a70gl", "ADDA AD0812MX-A70GL (DC)", 2400, 80, 0, 0 }, 4, 0, 31, 26,
+      { PS_MOUNT_SQUARE, 7, 21, 71.5/80, 0x373839 } },
+    { { "nmb-3110gl-b4w-b30", "NMB 3110GL-B4W-B30 (DC)", 2800, 80, 0, 0 }, 4, 0, 35, 33,
+      { PS_MOUNT_SQUARE, 7, 24, 71.5/80, 0x191d21 } },
+    { { "eg365p-ve-min", "Enermax EG365P-VE min + 92 mm", 1500, 80, 0, 0 }, 4, 92, 19, 10,
+      { PS_MOUNT_DUAL, 7, 21, .894, 0x343b3c } },
+    { { "eg365p-ve-max", "Enermax EG365P-VE max + 92 mm", 3000, 80, 0, 0 }, 4, 92, 38, 40,
+      { PS_MOUNT_DUAL, 7, 21, .894, 0x343b3c } },
+    { { "yate-loon-d12sm-12", "Yate Loon D12SM-12 (DC)", 1650, 120, 0, 0 }, 4, 0, 70, 22,
+      { PS_MOUNT_SQUARE, 7, 18, .875, 0x232528 } }
 };
 static const fan_entry case_fans[] = {
-    { { "sunon-kde1206ptb2-v", "Sunon KDE1206PTB2 V", 4000, 60, 0, 0 }, 4, 0, 20, 35 },
-    { { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 }, 4, 0, 24, 15.4f },
-    { { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }, 4, 0, 39.6f, 37.1f },
-    { { "panaflo-fba09a12l", "Panaflo FBA09A12L", 2100, 92, 0, 0 }, 4, 0, 42, 22 },
-    { { "panaflo-fba12g12l1a", "Panaflo FBA12G12L1A", 1700, 120, 0, 0 }, 4, 0, 69, 23 }
+    { { "sunon-kde1206ptb2-v", "Sunon KDE1206PTB2 V", 4000, 60, 0, 0 }, 4, 0, 20, 35,
+      { PS_MOUNT_SQUARE, 7, 21, .82, 0x44484a } },
+    { { "panaflo-fba08a12l1a", "Panaflo FBA08A12L1A", 1900, 80, 0, 0 }, 4, 0, 24, 15.4f,
+      { PS_MOUNT_SQUARE, 7, 22.5, 71.5/80, 0x242727 } },
+    { { "panaflo-fba08a12h1a", "Panaflo FBA08A12H1A", 2950, 80, 0, 0 }, 4, 0, 39.6f, 37.1f,
+      { PS_MOUNT_SQUARE, 7, 22.5, 71.5/80, 0x242727 } },
+    { { "panaflo-fba09a12l", "Panaflo FBA09A12L", 2100, 92, 0, 0 }, 4, 0, 42, 22,
+      { PS_MOUNT_SQUARE, 7, 22.5, 82.5/92, 0x242727 } },
+    { { "panaflo-fba12g12l1a", "Panaflo FBA12G12L1A", 1700, 120, 0, 0 }, 4, 0, 69, 23,
+      { PS_MOUNT_SQUARE, 7, 19, .875, 0x242727 } }
 };
 
 static const fan_entry *entry_at(unsigned role, unsigned index)
@@ -88,6 +118,17 @@ const ps_fan_profile *ps_fan_profile_find(unsigned role, const char *id)
 {
     const fan_entry *entry = find_entry(role, id);
     return entry ? &entry->profile : NULL;
+}
+
+const ps_fan_appearance *
+ps_fan_appearance_find(const char *id)
+{
+    for (unsigned role = 0; role < PS_FAN_COUNT; ++role) {
+        const fan_entry *entry = find_entry(role, id);
+        if (entry)
+            return &entry->appearance;
+    }
+    return NULL;
 }
 
 typedef struct {
@@ -182,21 +223,15 @@ static void setup_heat(ps_fans *f, unsigned enclosure)
         /* Leave the board's implicit cooling in place when only a PSU
          * or chassis fan is modelled. */
         f->passive = 1.25f;
-    } else if (cpu && cpu->second_mm) {
-        f->sink_mass = 66.f;
-        f->contact = 5.f;
-        f->passive = .34f;
-        f->forced = .40f;
-    } else if (cpu && !strcmp(cpu->profile.id, "fanp2secc")) {
-        f->sink_mass = 58.f;
-        f->contact = 4.5f;
-        f->passive = .32f;
-    } else if (cpu && !strcmp(cpu->profile.id, "vantec-gsn-7015")) {
-        f->sink_mass = 98.f;
-        f->contact = 6.f;
-        f->passive = .38f;
-    } else if (cpu && !strcmp(cpu->profile.id, "386-486-tape-1992")) {
-        f->contact = 1.8f;
+    } else if (cpu) {
+        if (cpu->sink_mass)
+            f->sink_mass = cpu->sink_mass;
+        if (cpu->contact)
+            f->contact = cpu->contact;
+        if (cpu->passive)
+            f->passive = cpu->passive;
+        if (cpu->forced)
+            f->forced = cpu->forced;
     }
 }
 

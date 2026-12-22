@@ -52,6 +52,7 @@ extern const device_t verite_hercules_thriller3d_device;
 typedef struct video_card_t {
     const device_t *device;
     int             flags;
+    float           watts; /* Estimated board heat. Zero selects the adapter class default. */
 } VIDEO_CARD;
 
 typedef struct video_card_migrate_t {
@@ -187,27 +188,27 @@ video_cards[] = {
     { .device = &et4000w32p_vlb_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     /* PCI */
 #ifdef RDV2X_RESEARCH_CARD
-    { .device = &verite_v1000_device,                           .flags = VIDEO_FLAG_TYPE_SPECIAL   },
-    { .device = &creative_ct6240_device,                        .flags = VIDEO_FLAG_TYPE_SPECIAL   },
-    { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &verite_v1000_device,                           .flags = VIDEO_FLAG_TYPE_SPECIAL, .watts = 7.0f },
+    { .device = &creative_ct6240_device,                        .flags = VIDEO_FLAG_TYPE_SPECIAL, .watts = 7.0f },
+    { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL, .watts = 7.0f },
 #endif
-    { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_1000_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_2000_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_3000_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64gt_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64rage2_device,                            .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64gtb_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64ragepro_pci_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_1000_device,                          .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_2000_device,                          .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_3000_device,                          .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &mach64gt_device,                               .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64rage2_device,                            .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64gtb_device,                              .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64ragepro_pci_device,                      .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
     { .device = &mach32_pci_device,                             .flags = VIDEO_FLAG_TYPE_8514      },
     { .device = &mach64gx_pci_device,                           .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64ct_device,                               .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &mach64vt_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64vt2_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &ati_xpert128_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &ati_aiw128_pci_device,                         .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64gtc_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64ragexl_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &ati_xpert128_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &ati_aiw128_pci_device,                         .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64gtc_device,                              .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64ragexl_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
     { .device = &bochs_svga_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &chips_69000_device,                            .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5430_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -217,8 +218,8 @@ video_cards[] = {
     { .device = &gd5446_pci_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &gd5480_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
 #ifdef RDV2X_RESEARCH_CARD
-    { .device = &verite_diamond_s220_device,                    .flags = VIDEO_FLAG_TYPE_SPECIAL   },
-    { .device = &verite_hercules_thriller3d_device,             .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &verite_diamond_s220_device,                    .flags = VIDEO_FLAG_TYPE_SPECIAL, .watts = 7.0f },
+    { .device = &verite_hercules_thriller3d_device,             .flags = VIDEO_FLAG_TYPE_SPECIAL, .watts = 7.0f },
 #endif
     { .device = &mga_impression_plus_pci_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &millennium_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },
@@ -232,11 +233,11 @@ video_cards[] = {
     { .device = &s3_trio64_pci_device,                          .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_trio64vplus_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_trio64v2dx_pci_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &s3_virge_pci_device,                           .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &s3_virge_dx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &s3_virge_gx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &s3_virge_gx2_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
-    { .device = &s3_virge_vx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &s3_virge_pci_device,                           .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &s3_virge_dx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &s3_virge_gx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &s3_virge_gx2_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE, .watts = 7.0f },
+    { .device = &s3_virge_vx_pci_device,                        .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
     { .device = &s3_vision864_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_vision964_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_vision868_pci_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -248,27 +249,27 @@ video_cards[] = {
     { .device = &p9100_viper_se_pci_device,                     .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &p9100_papilio_pci_device,                      .flags = VIDEO_FLAG_TYPE_NONE      },
     /* AGP */
-    { .device = &velocity_100_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &velocity_200_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_banshee_agp_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_1000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_2000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_3000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &voodoo_3_3500_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64ragepro_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &ati_rage128_pro_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &velocity_100_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &velocity_200_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_banshee_agp_device,                     .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_1000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_2000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_3000_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &voodoo_3_3500_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC, .watts = 12.0f },
+    { .device = &mach64ragepro_device,                          .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &ati_rage128_pro_device,                        .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
 #ifdef USE_RAGE128_MAXX
-    { .device = &ati_rage128_maxx_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &ati_rage128_maxx_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
 #endif /* USE_RAGE128_MAXX */
-    { .device = &mach64gtc_agp_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
-    { .device = &mach64ragelt_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &mach64gtc_agp_device,                          .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
+    { .device = &mach64ragelt_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC, .watts = 7.0f },
     { .device = &millennium_ii_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
 #ifdef USE_G100
     { .device = &productiva_g100_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
 #endif /*USE_G100 */
     { .device = &s3_savage4_agp_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_trio3d2x_agp_device,                        .flags = VIDEO_FLAG_TYPE_NONE      },
-    { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE, .watts = 7.0f },
     /* LPT */
     { .device = &hd44780_device,                                .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = NULL,                                           .flags = VIDEO_FLAG_TYPE_NONE      }
@@ -680,6 +681,20 @@ int
 video_card_get_flags(int card)
 {
     return video_cards[card].flags;
+}
+
+float
+video_card_get_heat(int card)
+{
+    if (card <= VID_NONE || (size_t) card >= sizeof(video_cards) / sizeof(video_cards[0]) ||
+        !video_cards[card].device)
+        return 0.0f;
+    if (video_cards[card].watts)
+        return video_cards[card].watts;
+    if (card == VID_INTERNAL || video_cards[card].flags == VIDEO_FLAG_TYPE_MDA ||
+        video_cards[card].flags == VIDEO_FLAG_TYPE_CGA)
+        return 1.5f;
+    return 3.0f;
 }
 
 const device_t *

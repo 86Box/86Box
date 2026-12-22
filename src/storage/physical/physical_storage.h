@@ -184,6 +184,19 @@ typedef struct ps_fan_profile {
 } ps_fan_profile;
 PS_API const ps_fan_profile *ps_fan_profile_at(unsigned role, unsigned index);
 PS_API const ps_fan_profile *ps_fan_profile_find(unsigned role, const char *id);
+/* Drawing dimensions in frame coordinates. Blade count includes estimates
+ * where the mechanical profile has no verified count. */
+enum ps_fan_mount {
+    PS_MOUNT_SQUARE, PS_MOUNT_OPEN, PS_MOUNT_CLIP, PS_MOUNT_TAPE, PS_MOUNT_SLOT,
+    PS_MOUNT_TWIN, PS_MOUNT_DUAL, PS_MOUNT_SPRITE, PS_MOUNT_COPPER, PS_MOUNT_SINK, PS_MOUNT_OPEN_BLACK
+};
+typedef struct ps_fan_appearance {
+    enum ps_fan_mount mount;
+    int blades;
+    double hub_radius, screw_pitch;
+    uint32_t badge_rgb;
+} ps_fan_appearance;
+PS_API const ps_fan_appearance *ps_fan_appearance_find(const char *id);
 /* Optional IDs in role order select geometry. RPM stays explicit,
  * allowing the same fan to be operated below nominal speed. */
 PS_API ps_fans *ps_fans_create_models(uint32_t rate, const char *case_name,

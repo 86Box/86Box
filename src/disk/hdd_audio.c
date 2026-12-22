@@ -457,23 +457,18 @@ hdd_audio_reset(void)
         if (hdd[i].bus_type != HDD_BUS_DISABLED && hdd[i].fn[0] &&
             (hdd[i].bus_type != HDD_BUS_SCSI || hdd[i].priv) &&
             (hdd[i].rpm || !hdd[i].speed_preset)) {
-            const char *name = hdd_audio_get_profile_internal_name(hdd[i].audio_profile);
-            if (!hdd[i].audio_profile && hdd[i].speed_preset < (unsigned)hdd_preset_get_num()) {
-                const char *model = hdd_preset_get_internal_name(hdd[i].speed_preset);
-                if (!strcmp(model, "ST3120A")) name = "seagate-st3120a";
-                else if (!strcmp(model, "ST225")) name = "seagate-st225";
-                else if (!strcmp(model, "ST506")) name = "seagate-st506";
-                else if (!strcmp(model, "ST412")) name = "seagate-st412";
-                else if (!strcmp(model, "ST251")) name = "seagate-st251";
-                else if (!strcmp(model, "MNS4020")) name = "miniscribe-4020";
-                else if (!strcmp(model, "MNS8425")) name = "miniscribe-8425";
-            }
+            const hdd_preset_t *preset = hdd_preset_get(hdd[i].speed_preset);
+            const char         *name   = hdd_audio_get_profile_internal_name(hdd[i].audio_profile);
+
+            if (!hdd[i].audio_profile && preset && preset->mechanism)
+                name = preset->mechanism;
             storage_physics_select(i, 1, name);
             if (hdd[i].bus_type == HDD_BUS_SCSI)
-                storage_physics_scsi_select(i, hdd_preset_get_internal_name(hdd[i].speed_preset));
+                storage_physics_scsi_select(i, preset ? preset->internal_name : NULL);
             storage_physics_bind_hdd(i, hdd[i].fn, hdd[i].bus_type, hdd[i].speed_preset,
                                      hdd[i].audio_profile, hdd[i].rpm);
-            storage_physics_travel(i, hdd[i].phy_cyl, hdd[i].cyl_switch_usec, hdd[i].full_stroke_usec);
+            storage_physics_travel(i, hdd[i].speed_preset, hdd[i].phy_cyl,
+                                   hdd[i].cyl_switch_usec, hdd[i].full_stroke_usec);
         }
     }
     storage_physics_release_hdds();

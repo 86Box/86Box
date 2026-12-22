@@ -162,6 +162,7 @@ typedef struct hdd_preset_t {
     uint32_t    max_multiple;
     double      full_stroke_ms;
     double      track_seek_ms;
+    const char *mechanism; /* Matching physical drive profile, NULL for generic. */
 } hdd_preset_t;
 
 typedef struct hdd_cache_seg_t {

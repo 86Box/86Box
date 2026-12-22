@@ -13,33 +13,19 @@ extern ps_86o *cdrom_image_optics(unsigned id);
 #include "physical/physical_media.h"
 #include "physical/physical_st412.h"
 #include <math.h>
-#include <stdatomic.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <86box/plat.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
-#include <86box/hdd.h>
+#include "host.h"
 #include <86box/device.h>
-#include <86box/hwm.h>
-#include <86box/cpu_events.h>
 #include "thermal.h"
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/machine.h>
-#include <86box/video.h>
 
-enum { RATE = 48000, BLOCK = 960, FDD_COUNT = 8, HDD_COUNT = HDD_NUM, CD_COUNT = MEDIA_MAX_DRIVES };
-typedef struct {
-    ps_drive *drive;
-    ps_config config;
-    uint32_t idle, generation;
-    unsigned rendered, bus_kind, last_controller, toc_tracks;
-    double position;
-    int running, muted, floppy_rpm, loading_known;
-    unsigned last_lines;
-} drive_slot;
 static drive_slot slots[FDD_COUNT + HDD_COUNT + CD_COUNT];
 /* The FDC only sees completed blocks, never a worker-owned drive.
  * The bit clock can tick millions of times per second. It must not
@@ -219,143 +205,9 @@ static float mix[BLOCK];
 static float mount_load[BLOCK];
 static ps_surface *desk;
 static ps_fans *fans, *powered_fans;
-static atomic_int fan_tach[PS_FAN_COUNT];
 static unsigned coast_frames;
 static int power_cut, coast_drain;
 
-/* Socketed 386 upgrades and later desktop coolers. Use the actual
- * installed package, not the board's list of possible upgrades. */
-int storage_cpu_fan_supported(uint32_t package)
-{
-    return !!(package & (CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386 | CPU_PKG_486DLC |
-                         CPU_PKG_486BL | CPU_PKG_SOCKET1 | CPU_PKG_SOCKET3 |
-                         CPU_PKG_SOCKET3_PC330 | CPU_PKG_SOCKET4 | CPU_PKG_SOCKET5_7 |
-                         CPU_PKG_SOCKET8 | CPU_PKG_SLOT1 | CPU_PKG_SLOT2 | CPU_PKG_SOCKET370));
-}
-
-int storage_fan_rpm(unsigned role)
-{
-    return role < PS_FAN_COUNT ? atomic_load_explicit(&fan_tach[role], memory_order_relaxed) : 0;
-}
-
-static void publish_rpm(const ps_cooling *state)
-{
-    for (unsigned i=0; i<PS_FAN_COUNT; ++i)
-        atomic_store_explicit(&fan_tach[i], state ? state->rpm[i] : 0, memory_order_relaxed);
-}
-static int controlled, cpu_control;
-static uint32_t fan_frames, last_idle;
-static thermal_activity activity;
-static ps_heat heat;
-
-void storage_physics_sample_cpu(uint32_t address)
-{
-    if (controlled && !power_cut) thermal_sample(&activity,address);
-}
-
-/* Resolve board and adapter identities once, after machine_init. */
-static float chipset_heat(void)
-{
-    switch (machine_get_chipset(machine)) {
-        case MACHINE_CHIPSET_INTEL_440BX: case MACHINE_CHIPSET_INTEL_440GX:
-        case MACHINE_CHIPSET_INTEL_440LX: case MACHINE_CHIPSET_INTEL_440ZX: return 7.f;
-        case MACHINE_CHIPSET_INTEL_430FX: case MACHINE_CHIPSET_INTEL_430HX:
-        case MACHINE_CHIPSET_INTEL_430VX: case MACHINE_CHIPSET_INTEL_430TX: return 4.5f;
-        case MACHINE_CHIPSET_ALI_ALADDIN_IV_PLUS: case MACHINE_CHIPSET_ALI_ALADDIN_V: return 5.f;
-        default: break;
-    }
-    const int type = machine_get_type(machine);
-    return type <= MACHINE_TYPE_286 ? 2.f : type <= MACHINE_TYPE_SOCKET3_4 ? 3.f :
-           type < MACHINE_TYPE_SOCKET8 ? 5.f : 7.f;
-}
-
-static float graphics_heat(void)
-{
-    float watts = 0.f;
-    for (unsigned i=0; i<GFXCARD_MAX; ++i) {
-        const int card=gfxcard[i];
-        if (card <= VID_NONE) continue;
-        if (card == VID_INTERNAL) {
-            watts += 1.5f;
-            continue;
-        }
-        const char *id=video_get_internal_name(card);
-        if (!id) continue;
-        if (strstr(id,"voodoo") || strstr(id,"banshee") || strstr(id,"tnt")) watts += 12.f;
-        else if (strstr(id,"virge") || strstr(id,"riva") || strstr(id,"v1000") ||
-                 strstr(id,"v2x00") || strstr(id,"rage")) watts += 7.f;
-        else if (strstr(id,"mda") || strstr(id,"cga") || strstr(id,"hercules")) watts += 1.5f;
-        else watts += 3.f;
-    }
-    if (voodoo_enabled)
-        watts += config_get_int(voodoo_device.name,"sli",0) ? 20.f : 10.f;
-    return watts;
-}
-
-static float disk_heat(void)
-{
-    float watts = 0.f;
-    for (unsigned i=0; i<HDD_COUNT; ++i) {
-        const drive_slot *slot = &slots[FDD_COUNT+i];
-        if (!slot->drive) continue;
-        if (!slot->running) {
-            watts += .8f;
-            continue;
-        }
-        const float rpm = slot->config.nominal_rpm;
-        watts += slot->bus_kind == PS_ST506 ? 12.f : 2.f + .00065f * rpm;
-        if (slot->idle) watts += 2.f; /* recent head activity */
-    }
-    return watts;
-}
-
-_Static_assert((int)PS_FAN_CPU == (int)HWM_FAN_CPU && (int)PS_FAN_PSU == (int)HWM_FAN_PSU &&
-               (int)PS_FAN_CASE == (int)HWM_FAN_CASE, "Fan roles must match HWM channels");
-
-/* Called on the emulation thread after the preceding mixer block has
- * completed. No worker accesses guest registers or CPU state. */
-static void update_cooling(unsigned frames)
-{
-    fan_frames += frames;
-    if (fan_frames < RATE / 10) return;
-    const uint32_t idle = cpu_events.hlt_cycles - last_idle;
-    last_idle = cpu_events.hlt_cycles;
-    const float dt = (float)fan_frames / RATE;
-    fan_frames = 0;
-    const float cycles_in_window = cpu_s ? cpu_s->rspeed * dt : 0.f;
-    const float load = thermal_load(&activity, idle, cycles_in_window);
-    if (!heat.chipset) {
-        heat.chipset = chipset_heat();
-        heat.graphics = graphics_heat();
-    }
-    if (cpu_s) {
-        const thermal_point point = thermal_cpu(cpu_s, hwm_get_vcore());
-        heat.cpu_idle = point.idle;
-        heat.cpu_active = point.active;
-    }
-    heat.disks = disk_heat();
-
-    ps_cooling sample;
-    ps_fans_sample(fans,&sample);
-    publish_rpm(&sample);
-    uint8_t duty[PS_FAN_COUNT] = {0};
-    /* Signed, whole-degree temperature sensors saturate on fan failure. */
-    const uint8_t cpu_c = sample.cpu_c >= 127.f ? 127 : (uint8_t)(sample.cpu_c + .5f);
-    unsigned manual = hwm_fan_update(sample.enabled,cpu_c,sample.rpm,duty);
-    manual &= (1u << PS_FAN_CPU) | (1u << PS_FAN_CASE);
-    if (cpu_control == FAN_THERMISTOR)
-        manual &= ~(1u << PS_FAN_CPU);
-    if (cpu_control == FAN_FIXED || (cpu_control == FAN_MOTHERBOARD && !(manual & (1u << PS_FAN_CPU)))) {
-        manual |= 1u << PS_FAN_CPU;
-        duty[PS_FAN_CPU] = 255;
-    }
-    ps_fans_control_heat(fans,dt,load,manual,duty,&heat);
-    if (trace)
-        always_log("Cooling load %.3f CPU %.2f C case %.2f C rpm %u/%u/%u duty %u/%u/%u manual %u W idle/active %.2f/%.2f chipset/GPU/HDD %.2f/%.2f/%.2f\n",
-                   load,sample.cpu_c,sample.case_c,sample.rpm[0],sample.rpm[1],sample.rpm[2],
-                   sample.duty[0],sample.duty[1],sample.duty[2],manual,heat.cpu_idle,heat.cpu_active,
-                   heat.chipset,heat.graphics,heat.disks);
-}
 static void *speaker_source;
 static int32_t speaker_block[2*BLOCK];
 
@@ -368,24 +220,7 @@ void storage_physics_mount_speaker(void *source)
     if (trace && speaker_source) always_log("Storage PC speaker mounted on case\n");
 }
 
-/* A board reset drops controller and image handles, not spindle power.
- * Keep only the mechanical object between sound_close and hdd_audio_reset.
- * The identity was captured at attachment, before Settings could edit it. */
-static void advance(drive_slot *slot, unsigned end);
-static struct powered_hdd {
-    char *path;
-    unsigned bus, preset, profile, rpm, enclosure;
-    drive_slot saved;
-} powered[HDD_COUNT];
-
-static drive_slot coasting_media[FDD_COUNT + CD_COUNT];
 static int restart_fans;
-
-static int spinning(const drive_slot *slot)
-{
-    ps_state state;
-    return slot->drive && ps_get_state(slot->drive,&state) && state.rpm > 1.;
-}
 
 void storage_physics_restart_fans_on_reset(void)
 {
@@ -409,27 +244,7 @@ void storage_physics_preserve_motors(void)
         fans = NULL;
     } else if (trace && fans && hardware_change)
         always_log("Cooling restart after hardware change\n");
-    if (power_cut && !hardware_change) {
-        /* Removable mechanisms coast until the new controller asserts its
-         * motor line. Discard old read requests and their completion IDs. */
-        for (unsigned i=0;i<FDD_COUNT+CD_COUNT;i++) {
-            drive_slot *slot=&slots[i<FDD_COUNT ? i : i+HDD_COUNT];
-            if (!spinning(slot)) continue;
-            if (i>=FDD_COUNT) ps_optical_observe(slot->drive,NULL);
-            slot->generation=slot->rendered=0;
-            slot->floppy_rpm=0;
-            coasting_media[i]=*slot;
-            slot->drive=NULL;
-        }
-    }
-    for (unsigned i=0;i<HDD_COUNT;i++) {
-        drive_slot *slot=&slots[FDD_COUNT+i];
-        if (!powered[i].path || !slot->drive) continue;
-        if (power_cut ? !spinning(slot) : !slot->running) continue;
-        if (!power_cut) advance(slot,(unsigned)render_frame);
-        powered[i].saved=*slot;
-        slot->drive=NULL;
-    }
+    host_motors_preserve(slots, power_cut, hardware_change, (unsigned) render_frame);
 }
 
 void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsigned preset,
@@ -437,60 +252,21 @@ void storage_physics_bind_hdd(unsigned id, const char *path, unsigned bus, unsig
 {
     if (!timeline || id>=HDD_COUNT) return;
     synchronize();
-    struct powered_hdd *p=&powered[id];
-    drive_slot *slot=&slots[FDD_COUNT+id];
-    if (p->saved.drive && !slot->drive && p->bus==bus && p->preset==preset &&
-        p->profile==profile && p->rpm==rpm && p->enclosure==storage_case && !strcmp(p->path,path)) {
-        *slot=p->saved;
-        p->saved.drive=NULL;
-        slot->rendered=slot->idle=0;
-        slot->running=1;
-        ps_access(slot->drive,slot->position,PS_IDLE,1);
-        if (trace) {
-            ps_state state;
-            ps_get_state(slot->drive,&state);
-            always_log("Storage HDD %u resumed at %.3f rpm after reset\n",id,state.rpm);
-        }
-        return;
-    }
-    ps_destroy(p->saved.drive);
-    free(p->path);
-    *p=(struct powered_hdd){.path=strdup(path),.bus=bus,.preset=preset,.profile=profile,
-                            .rpm=rpm,.enclosure=storage_case};
-    storage_physics_hdd(id,bus==HDD_BUS_MFM,rpm,0,0);
-}
-
-void storage_physics_release_hdds(void)
-{
-    for (unsigned i=0;i<HDD_COUNT;i++) {
-        if (!powered[i].saved.drive) continue;
-        ps_destroy(powered[i].saved.drive);
-        free(powered[i].path);
-        powered[i]=(struct powered_hdd){0};
-    }
+    if (!host_motor_bind(&slots[FDD_COUNT + id], id, path, bus, preset, profile, rpm, trace))
+        storage_physics_hdd(id, bus == HDD_BUS_MFM, rpm, 0, 0);
 }
 
 void storage_physics_close(void)
 {
     stop_worker();
-    if (controlled) {
-        uint16_t rpm[PS_FAN_COUNT] = {0};
-        uint8_t duty[PS_FAN_COUNT] = {0};
-        hwm_fan_update(0,0,rpm,duty);
-        controlled = 0;
-    }
+    host_cooling_close();
     ps_fans_destroy(fans);
     fans=NULL;
-    publish_rpm(NULL);
     power_cut=coast_drain=0;
     coast_frames=0;
-    for(unsigned i=0;i<HDD_COUNT;i++) {
+    for (unsigned i = 0; i < HDD_COUNT; i++)
         storage_physics_unmount(i);
-        if (!powered[i].saved.drive) {
-            free(powered[i].path);
-            powered[i].path=NULL;
-        }
-    }
+    host_motors_close();
     ps_surface_destroy(desk);
     desk=NULL;
     speaker_source=NULL;
@@ -538,20 +314,7 @@ void storage_physics_start(const int *clock)
         if (cpu_rpm || fan_psu_rpm || fan_case_rpm)
             fans=ps_fans_create_models(RATE,active_case,cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
     }
-    for (unsigned i=0;i<FDD_COUNT+CD_COUNT;i++) {
-        drive_slot *saved=&coasting_media[i];
-        if (!saved->drive) continue;
-        if (timeline) {
-            slots[i<FDD_COUNT ? i : i+HDD_COUNT]=*saved;
-            if (trace) {
-                ps_state state;
-                ps_get_state(saved->drive,&state);
-                always_log("Storage %s %u coasting at %.3f rpm after power-on\n",
-                           i<FDD_COUNT ? "FDD" : "optical", i<FDD_COUNT ? i : i-FDD_COUNT,state.rpm);
-            }
-        } else ps_destroy(saved->drive);
-        *saved=(drive_slot){0};
-    }
+    host_motors_restore(slots, timeline != NULL, trace);
     if (powered_fans) {
         ps_fans_resume(fans, powered_fans);
         ps_fans_destroy(powered_fans);
@@ -559,22 +322,17 @@ void storage_physics_start(const int *clock)
         if (fans) {
             ps_cooling state;
             ps_fans_sample(fans, &state);
-            publish_rpm(&state);
+            host_cooling_publish(&state);
             if (trace)
                 always_log("Cooling resumed CPU %.2f C rpm %u/%u/%u after reset\n",
                            state.cpu_c, state.rpm[0], state.rpm[1], state.rpm[2]);
         }
     }
-    controlled = fans != NULL;
-    heat = (ps_heat){0};
-    activity = (thermal_activity){0};
-    cpu_control = fan_control;
-    fan_frames = 0;
-    last_idle = cpu_events.hlt_cycles;
+    host_cooling_start(fans);
     if (trace) always_log("Storage case %s\n",active_case);
     start_worker();
 }
-static void advance(drive_slot *slot, unsigned end)
+void host_drive_advance(drive_slot *slot, unsigned end)
 {
     float buf[BLOCK], load[BLOCK];
     if (!slot->drive || end > BLOCK) return;
@@ -687,7 +445,7 @@ static drive_slot *get_slot(unsigned index, unsigned kind, unsigned rpm, int tra
 {
     if (!clock_pos || *clock_pos < 0 || *clock_pos > BLOCK) return NULL;
     drive_slot *slot = &slots[index];
-    advance(slot, (unsigned)*clock_pos);
+    host_drive_advance(slot, (unsigned)*clock_pos);
     if (!slot->drive || slot->bus_kind != kind) {
         if(index>=FDD_COUNT && index<FDD_COUNT+HDD_COUNT)
             storage_physics_unmount(index-FDD_COUNT);
@@ -752,7 +510,7 @@ static void apply_pulse(unsigned id, int direction)
 {
     if (id < FDD_COUNT && clock_pos && slots[id].drive) {
         drive_slot *slot = &slots[id];
-        advance(slot,(unsigned)*clock_pos);
+        host_drive_advance(slot,(unsigned)*clock_pos);
         /* FDC timer already supplies the exact spacing between pulses. */
         ps_floppy_pulses(slot->drive,direction,250);
         if (trace) always_log("Storage STEP %u %d\n",id,direction);
@@ -799,7 +557,7 @@ void storage_physics_hdd_motor(unsigned id,int start)
     synchronize();
     drive_slot *slot=&slots[FDD_COUNT+id];
     if (!slot->drive || slot->running==!!start) return;
-    advance(slot,(unsigned)render_frame);
+    host_drive_advance(slot,(unsigned)render_frame);
     if (scsi_models[id]) scsi_stopped[id]=!start;
     slot->running=!!start;
     slot->idle=0;
@@ -819,19 +577,21 @@ unsigned storage_physics_scsi_sense(unsigned id)
     drive_slot *slot=&slots[FDD_COUNT+id];
     synchronize();
     if (!slot->drive) return 0;
-    advance(slot,(unsigned)render_frame);
+    host_drive_advance(slot,(unsigned)render_frame);
     return (ps_hdd_lines(slot->drive)&PS_HDD_READY) ? 0 : 1;
 }
 
-static void apply_travel(unsigned id, uint32_t cylinders, double adjacent_us, double full_us)
+static void apply_travel(unsigned id, int preset, uint32_t cylinders, double adjacent_us, double full_us)
 {
     if (id >= HDD_COUNT) return;
     drive_slot *slot = &slots[FDD_COUNT + id];
-    if (!slot->drive) return;
-    const char *profile = ps_profile_name(slot->config.profile);
-    /* A profile explicitly auditioned on another bus keeps its own
-     * actuator. Generic disks inherit the 86Box preset's travel limits. */
-    if (!profile || (!strcmp(profile,"seagate-st3120a") && slot->config.nominal_rpm == 3211 && full_us == 32000))
+    if (!slot->drive || slot->config.kind != PS_HDD) return;
+
+    /* Only the preset's own mechanism and generic disks inherit its
+     * travel. An override (including the environment) keeps its actuator. */
+    const hdd_preset_t *model = hdd_preset_get(preset);
+    const char         *profile = ps_profile_name(slot->config.profile);
+    if (!profile || (model && model->mechanism && !strcmp(profile, model->mechanism)))
         ps_set_travel(slot->drive,cylinders,adjacent_us,full_us);
 }
 
@@ -846,7 +606,7 @@ uint8_t storage_physics_hdd_lines(unsigned id)
     drive_slot *slot = &slots[FDD_COUNT + id];
     if (!slot->drive)
         return STORAGE_BOTH;
-    advance(slot, (unsigned) render_frame);
+    host_drive_advance(slot, (unsigned) render_frame);
     unsigned pins = ps_hdd_lines(slot->drive);
     if(track_mode&&slot->config.kind==PS_ST506){
         ps_state st;ps_get_state(slot->drive,&st);
@@ -878,7 +638,7 @@ double storage_physics_access(unsigned id,double position,unsigned gate,double b
     if (!clock_pos || id >= HDD_COUNT) return -1;
     drive_slot *slot = &slots[FDD_COUNT + id];
     if (!slot->drive) return -1;
-    advance(slot,(unsigned)*clock_pos);
+    host_drive_advance(slot,(unsigned)*clock_pos);
     position = position > 1 ? 1 : position;
     double us = spt ? ps_scsi_sector_us(slot->drive,position,gate,sector,spt) : -1;
     if (us>=0) overhead=0; /* Already includes the sector wait. */
@@ -910,7 +670,7 @@ double storage_physics_optical_wait(unsigned id)
     synchronize();
     drive_slot *slot = &slots[FDD_COUNT + HDD_COUNT + id];
     if (!slot->drive || !slot->running) return -1;
-    advance(slot,(unsigned)*clock_pos);
+    host_drive_advance(slot,(unsigned)*clock_pos);
     return ps_seek_time_us(slot->drive,slot->position,PS_READ);
 }
 
@@ -946,7 +706,7 @@ static void apply_eject(unsigned id)
     if (id >= CD_COUNT || !clock_pos) return;
     drive_slot *slot = &slots[FDD_COUNT + HDD_COUNT + id];
     if (!slot->drive || !slot->running) return;
-    advance(slot, (unsigned)*clock_pos);
+    host_drive_advance(slot, (unsigned)*clock_pos);
     slot->idle = slot->running = 0;
     ps_access(slot->drive, slot->position, PS_IDLE, 0);
 }
@@ -956,7 +716,7 @@ static void render_block(int32_t *buffer, uint16_t frames, void *priv)
     if (frames > BLOCK) return;
     for (unsigned i = 0; i < sizeof(slots)/sizeof(slots[0]); ++i) {
         if (!slots[i].drive) continue;
-        advance(&slots[i], frames);
+        host_drive_advance(&slots[i], frames);
         slots[i].rendered = 0;
     }
     if (fans) ps_fans_render(fans,mix,desk ? mount_load : NULL,frames);
@@ -1006,7 +766,7 @@ static void dispatch(const drive_event *events, unsigned n)
             case OP_PULSE: apply_pulse(p->id,p->a); break;
             case OP_FDD: apply_fdd(p->id,p->a,p->b,p->c,p->d,p->e,p->f); break;
             case OP_HDD: apply_hdd(p->id,p->a,p->b,p->x,p->c); break;
-            case OP_TRAVEL: apply_travel(p->id,p->lba,p->x,p->y); break;
+            case OP_TRAVEL: apply_travel(p->id,p->a,p->lba,p->x,p->y); break;
             case OP_MEDIA:
                 apply_optical(p->id,p->a,p->lba,p->sectors,p->b,p->c);
                 slots[FDD_COUNT+HDD_COUNT+p->id].generation=p->generation;
@@ -1091,7 +851,7 @@ double storage_track_delay(unsigned id,uint32_t lba,double after)
     synchronize();
     drive_slot *slot=&slots[FDD_COUNT+id];
     if(!slot->drive||!ports[id])return 0;
-    advance(slot,(unsigned)render_frame);
+    host_drive_advance(slot,(unsigned)render_frame);
     ps_state state;ps_get_state(slot->drive,&state);
     double wait=ps_port_wait(ports[id],lba,state.phase,state.rpm,after);
     if(trace)always_log("Track phase HDD %u LBA %u phase=%.9f rpm=%.5f after=%.3f wait=%.3f\n",
@@ -1167,7 +927,7 @@ int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tra
             fmt==PS_MFM?"MFM":"RLL(2,7)",config.fidelity?"detailed":"realtime");
     }
     if(!data)return 0;
-    advance(slot,(unsigned)render_frame);
+    host_drive_advance(slot,(unsigned)render_frame);
     ps_state state;
     ps_get_state(slot->drive,&state);
     const ps_config *c=&slot->config;
@@ -1304,9 +1064,9 @@ void storage_physics_hdd(unsigned id,int stepper,unsigned rpm,double position,un
 {
     enqueue((drive_event){.op=OP_HDD,.id=id,.a=stepper,.b=rpm,.x=position,.c=gate});
 }
-void storage_physics_travel(unsigned id,uint32_t cylinders,double adjacent_us,double full_us)
+void storage_physics_travel(unsigned id, int preset, uint32_t cylinders,double adjacent_us,double full_us)
 {
-    enqueue((drive_event){.op=OP_TRAVEL,.id=id,.lba=cylinders,.x=adjacent_us,.y=full_us});
+    enqueue((drive_event){.op=OP_TRAVEL,.id=id,.a=preset,.lba=cylinders,.x=adjacent_us,.y=full_us});
 }
 void storage_physics_optical(unsigned id,int dvd,uint32_t lba,uint32_t sectors,unsigned gate,int speed)
 {
@@ -1356,7 +1116,7 @@ int storage_physics_coasting(void)
         synchronize();
         power_cut = 1;
         speaker_source = NULL;
-        ps_fans_power_cut(fans);
+        host_cooling_cut_power(fans);
         for (unsigned i=0; i<sizeof(slots)/sizeof(slots[0]); ++i) {
             drive_slot *slot = &slots[i];
             if (!slot->drive) continue;
@@ -1367,7 +1127,7 @@ int storage_physics_coasting(void)
     ps_cooling state = {0};
     if (fans) {
         ps_fans_sample(fans,&state);
-        publish_rpm(&state);
+        host_cooling_publish(&state);
     }
     double peak = 0;
     for (unsigned i=0; i<sizeof(slots)/sizeof(slots[0]); ++i) {
@@ -1381,7 +1141,7 @@ int storage_physics_coasting(void)
                    coast_frames / (RATE / 1000),state.rpm[0],state.rpm[1],state.rpm[2],peak);
     if (coast_frames < 30*RATE && (peak > 1 || state.rpm[0] || state.rpm[1] || state.rpm[2]))
         return 1;
-    publish_rpm(NULL);
+    host_cooling_publish(NULL);
     /* Play the last completed block without scheduling another one. */
     if (worker && coast_frames && buffered) {
         coast_drain = 1;
@@ -1406,7 +1166,8 @@ void storage_physics_mix(int32_t *buffer,uint16_t frames,void *priv)
         }
         if (!coast_drain) coast_frames+=frames;
     } else {
-        if (controlled) update_cooling(frames);
+        if (fans)
+            host_cooling_update(fans, &slots[FDD_COUNT], frames, trace);
         if (speaker_source) {
             memset(speaker_block,0,2*frames*sizeof(*speaker_block));
             speaker_render_case(speaker_source,speaker_block,frames);
