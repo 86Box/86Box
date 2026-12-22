@@ -30,6 +30,7 @@ if(DYNAREC)
         codegen_ops_fpu_constant.c
         codegen_ops_fpu_loadstore.c
         codegen_ops_fpu_misc.c
+        codegen_ops_fpu_sf.c
         codegen_ops_helpers.c
         codegen_ops_jump.c
         codegen_ops_logic.c

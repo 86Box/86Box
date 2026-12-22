@@ -2037,7 +2037,11 @@ codegen_skip:
                                        fpu_softfloat && hasfpu && (op != dynarec_fpu_illegal_a16) && (op != dynarec_fpu_illegal_a32));
     if (held_cycles)
         codegen_accumulate(ir, ACCREG_cycles, held_cycles);
-    uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
+    /*An x87 instruction the softfloat FPU has a compiled form of has it
+      beside the call. Not where the handler would walk to the second page
+      for the displacement*/
+    if (!is_fpu || lock_illegal || codegen_fetch_walk_deferred || !codegen_fpu_sf(block, ir, op, fetchdat, op_ea_seg, op_pc + pc_off))
+        uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
     /*The interpreted loop's RF handling after the op (RSM and LOADALL386
       load RF, which it then clears). An op that ends the block with its
       answer leaves before this, and the dispatch loop consumes what it

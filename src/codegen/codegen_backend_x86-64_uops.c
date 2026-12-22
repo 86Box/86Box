@@ -2294,6 +2294,71 @@ codegen_MOV_PTR(codeblock_t *block, uop_t *uop)
     return 0;
 }
 static int
+codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int idx_reg   = HOST_REG_GET(uop->src_reg_a_real);
+
+    /*The pointer may be anywhere in the address space. The index register
+      holds a 32-bit value, zero-extended, as every 32-bit op leaves it*/
+    host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
+        host_x86_MOVQ_XREG_BASE_INDEX(block, dest_reg, REG_ECX, idx_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
+        host_x86_MOV32_REG_BASE_INDEX(block, dest_reg, REG_ECX, idx_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(dest_size))
+        host_x86_MOVZX_BASE_INDEX_32_16(block, dest_reg, REG_ECX, idx_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(dest_size))
+        host_x86_MOVZX_BASE_INDEX_32_8(block, dest_reg, REG_ECX, idx_reg);
+    else
+        fatal("LOAD_PTR_IDX %02x %i\n", uop->dest_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int idx_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_x86_MOVQ_BASE_INDEX_XREG(block, REG_ECX, idx_reg, src_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_x86_MOV32_BASE_INDEX_REG(block, REG_ECX, idx_reg, src_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_x86_MOV16_BASE_INDEX_REG(block, REG_ECX, idx_reg, src_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_x86_MOV8_BASE_INDEX_REG(block, REG_ECX, idx_reg, src_reg);
+    else
+        fatal("STORE_PTR_IDX %02x %i\n", uop->src_reg_b_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size))) {
+        host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+        host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_ECX, 0, src_reg);
+    } else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_x86_MOV32_ABS_REG(block, uop->p, src_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_x86_MOV16_ABS_REG(block, uop->p, src_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_x86_MOV8_ABS_REG(block, uop->p, src_reg);
+    else
+        fatal("STORE_PTR_REG %02x %i\n", uop->src_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+
+static int
 codegen_MOV_REG_PTR(codeblock_t *block, uop_t *uop)
 {
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
@@ -4251,6 +4316,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_MOV_REG_PTR &
         UOP_MASK]
     = codegen_MOV_REG_PTR,
+    [UOP_LOAD_PTR_IDX & UOP_MASK]  = codegen_LOAD_PTR_IDX,
+    [UOP_STORE_PTR_IDX & UOP_MASK] = codegen_STORE_PTR_IDX,
+    [UOP_STORE_PTR_REG & UOP_MASK] = codegen_STORE_PTR_REG,
     [UOP_MOVZX_REG_PTR_8 &
         UOP_MASK]
     = codegen_MOVZX_REG_PTR_8,

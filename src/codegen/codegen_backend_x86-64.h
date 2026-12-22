@@ -60,6 +60,9 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
    back before those branches (CMP_IMM_JZ_DEST, FCMP_JWITHIN_DEST), and makes
    the no-wait FERR# call unconditionally. */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
+/*LOAD_PTR_IDX, STORE_PTR_IDX and STORE_PTR_REG: what compiles softfloat x87
+  instructions (codegen_ops_fpu_sf.c)*/
+#define CODEGEN_BACKEND_HAS_PTR_IDX
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop

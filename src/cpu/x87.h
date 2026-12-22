@@ -266,6 +266,18 @@ i387cw_to_sf_status(uint16_t control_word)
     return status;
 }
 
+/* A softfloat instruction the recompiler compiles: its function, and the
+   operand's size in bytes, 0 for a register form. Operands pass through
+   sf_jit_operand. A store answers the status word to leave after the write,
+   plus SF_JIT_STORE_FERR, or SF_JIT_STORE_SKIP to write nothing. fast: the
+   block makes the common case itself */
+typedef struct sf_jit_op_t {
+    int (*fn)(uint32_t fetchdat);
+    int size;
+} sf_jit_op_t;
+const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
+extern uint64_t    sf_jit_operand;
+
 uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);

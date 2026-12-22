@@ -1866,6 +1866,17 @@ host_arm64_STR_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset)
         fatal("host_arm64_STR_IMM_W out of range12 %i\n", offset);
     codegen_addlong(block, OPCODE_STR_IMM_W | OFFSET12_W(offset) | Rn(base_reg) | Rt(dest_reg));
 }
+/*The 128 bits of vector register reg at [base_reg]*/
+void
+host_arm64_LDR_Q128_BASE(codeblock_t *block, int reg, int base_reg)
+{
+    codegen_addlong(block, 0x3dc00000 | Rn(base_reg) | Rt(reg)); /*LDR Qt, [Xn]*/
+}
+void
+host_arm64_STR_Q128_BASE(codeblock_t *block, int reg, int base_reg)
+{
+    codegen_addlong(block, 0x3d800000 | Rn(base_reg) | Rt(reg)); /*STR Qt, [Xn]*/
+}
 void
 host_arm64_STR_IMM_Q(codeblock_t *block, int dest_reg, int base_reg, int offset)
 {
