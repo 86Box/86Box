@@ -65,6 +65,9 @@ plat_netsocket_create_server(int type, unsigned short port)
     sock_addr.sin_addr.s_addr = INADDR_ANY;
     sock_addr.sin_port        = htons(port);
 
+    /* Don't let the remains of closed connections keep us from listening again. */
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (char *) &yes, sizeof(yes));
+
     if (bind(fd, (struct sockaddr *) &sock_addr, sizeof(struct sockaddr_in)) == -1) {
         plat_netsocket_close(fd);
         return (SOCKET) -1;
