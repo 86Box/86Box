@@ -1135,12 +1135,12 @@ sf_FCMOV(NU)
 static int
 sf_jit_FILDiw(uint32_t fetchdat)
 {
-    return sf_core_FILDiw(fetchdat, (int16_t) sf_jit_operand);
+    return sf_core_FILDiw(fetchdat, (int16_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FILDil(uint32_t fetchdat)
 {
-    return sf_core_FILDil(fetchdat, (int32_t) sf_jit_operand);
+    return sf_core_FILDil(fetchdat, (int32_t) sf_jit_operand_32());
 }
 static int
 sf_jit_FILDiq(uint32_t fetchdat)
@@ -1150,7 +1150,7 @@ sf_jit_FILDiq(uint32_t fetchdat)
 static int
 sf_jit_FLDs(uint32_t fetchdat)
 {
-    return sf_core_FLDs(fetchdat, (float32) sf_jit_operand);
+    return sf_core_FLDs(fetchdat, (float32) sf_jit_operand_32());
 }
 static int
 sf_jit_FLDd(uint32_t fetchdat)

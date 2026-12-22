@@ -1025,6 +1025,17 @@ next_ins:
 
 uint64_t sf_jit_operand;
 
+/* One of 4 bytes or less, which the compiled code stored as 4: a host can't
+   forward them from that store to a load of all 8, which then waits for it */
+static __inline uint32_t
+sf_jit_operand_32(void)
+{
+    uint32_t operand;
+
+    memcpy(&operand, &sf_jit_operand, sizeof(operand));
+    return operand;
+}
+
 static __inline void
 sf_jit_fast_status(int flags)
 {
@@ -1035,7 +1046,7 @@ sf_jit_fast_status(int flags)
 #    define sf_JIT_MEM(name, optype, load, opname, op, rev)                                                \
         static int sf_jit_##opname##name(uint32_t fetchdat)                                               \
         {                                                                                                  \
-            const optype temp = (optype) sf_jit_operand;                                                   \
+            const optype temp = (sizeof(optype) <= 4) ? (optype) sf_jit_operand_32() : (optype) sf_jit_operand; \
             floatx80     b, result;                                                                        \
             int          flags;                                                                            \
                                                                                                            \
@@ -1076,7 +1087,7 @@ sf_jit_fast_status(int flags)
 #    define sf_JIT_CORE(name, optype, opname)                                  \
         static int sf_jit_##opname##name(uint32_t fetchdat)                   \
         {                                                                      \
-            return sf_core_##opname##name(fetchdat, (optype) sf_jit_operand); \
+            return sf_core_##opname##name(fetchdat, (sizeof(optype) <= 4) ? (optype) sf_jit_operand_32() : (optype) sf_jit_operand); \
         }
 
 // clang-format off
