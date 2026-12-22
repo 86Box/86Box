@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 02:41+0000\n"
+"PO-Revision-Date: 2026-12-22 06:06+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
 "vi/>\n"
@@ -387,16 +387,16 @@ msgid "Send MIDI &command"
 msgstr "Gửi &lệnh MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "Hệ thống &GM bật"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "Đặt lại G%S"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "Hệ thống &XG bật"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "Đặt lại &MT-32"
 
 msgid "All &notes off"
 msgstr ""
@@ -603,28 +603,28 @@ msgid "GB"
 msgstr ""
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Bộ nhớ (RAM):"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Đồng bộ đồng hồ với máy host"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Múi giờ:"
 
 msgid "Local"
-msgstr ""
+msgstr "Địa phương"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Ngày:"
 
 msgid "Match the host"
 msgstr "Chung với máy host"
@@ -696,7 +696,7 @@ msgid "Keyboard:"
 msgstr "Bàn phím:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Lặp lại phím:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
