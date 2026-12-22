@@ -1064,7 +1064,9 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
     host_reg_set_t *reg_set = get_reg_set(ir_reg);
     int             c;
 
-    if (!reg_is_native_size(ir_reg)) {
+    /*An x87 tag is a byte written as 32 bits, the whole of its host register:
+      nothing of the old one is left to read in*/
+    if (!reg_is_native_size(ir_reg) && !((ireg_data[IREG_GET_REG(ir_reg.reg)].native_size == REG_FPU_ST_BYTE) && (IREG_GET_SIZE(ir_reg.reg) == IREG_SIZE_L))) {
         /*Read in parent register so we can do partial accesses to it*/
         ir_reg_t parent_reg;
 
