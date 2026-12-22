@@ -242,6 +242,14 @@ DeviceConfig::GreyOutTakenEisaSlots(QComboBox *cbox, int instance)
     }
 }
 
+/* These legacy values are migrated by Settings > MIDI input: the dialog has
+   no control for them, neither to fill nor to read. */
+static bool
+isMidiInputOption(const _device_config_ *config)
+{
+    return config->name && (!strcmp(config->name, "receive_input") || !strcmp(config->name, "receive_input401"));
+}
+
 bool
 DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 {
@@ -259,8 +267,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         return false;
 
     for (; config->type != CONFIG_END; ++config) {
-        /* These legacy values are migrated by Settings > MIDI input. */
-        if (config->name && (!strcmp(config->name, "receive_input") || !strcmp(config->name, "receive_input401")))
+        if (isMidiInputOption(config))
             continue;
         const int config_type = config->type & CONFIG_TYPE_MASK;
 
@@ -863,7 +870,8 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
 
         for (config = device->config; config->type != CONFIG_END; ++config) {
             const int config_type = config->type & CONFIG_TYPE_MASK;
-            if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT)
+            if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT ||
+                isMidiInputOption(config))
                 continue;
 
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
