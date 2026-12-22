@@ -80,6 +80,7 @@ extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
+extern const device_t pcic_vg469_device;
 
 int pcmcia_controller_type;
 
@@ -89,6 +90,7 @@ static const struct {
 } controllers[] = {
     // clang-format off
     { &pcic_pd6722_device, 0 },
+    { &pcic_vg469_device,  0 },
     { &pcic_pd6729_device, 1 },
     { &device_internal,    0 }, /* the machine's own: machine_t.pcmcia_device */
     { NULL,                0 }

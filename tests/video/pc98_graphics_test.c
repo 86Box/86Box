@@ -26,6 +26,8 @@ typedef struct fixture_t {
 
 static fixture_t    f;
 static pc98_video_t v;
+static uint8_t      font[PC98_FONT_ADDRESS_SIZE];
+
 static uint16_t
 rd(void *p, uint32_t a)
 {
@@ -1019,10 +1021,38 @@ external_memory_ownership(void)
 }
 
 static void
+cg_window_halves(void)
+{
+    pc98_video_init(&v);
+    v.font_rom = font;
+    /* Blackthorne reads both halves of its border through the odd lane. */
+    pc98_video_out8(&v, 0xa1, 0x27);
+    for (unsigned row = 0x0c; row <= 0x0f; row++) {
+        const unsigned off = ((row << 8) | 0x27) * 32 + 6;
+
+        font[off]     = 0x01;
+        font[off + 1] = 0x80;
+        pc98_video_out8(&v, 0xa3, row);
+        pc98_video_out8(&v, 0xa5, 0x20);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x01);
+        pc98_video_out8(&v, 0xa5, 0x00);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x80);
+    }
+
+    /* Ordinary kanji still use the two byte lanes of the same word. */
+    font[0x1027 * 32 + 6] = 0x12;
+    font[0x1027 * 32 + 7] = 0x34;
+    pc98_video_out8(&v, 0xa3, 0x10);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x34);
+    pc98_video_out8(&v, 0xa5, 0x00);
+    CHECK(pc98_cg_window_read(&v, 6) == 0x12);
+    pc98_video_destroy(&v);
+}
+
+static void
 text_glyph_rows(void)
 {
-    static uint8_t font[PC98_FONT_ADDRESS_SIZE];
-
     pc98_video_init(&v);
     v.font_rom = font;
     /* FMP Music Disk Vol. 7 erases a falling star with 2100h/A100h.
@@ -1325,6 +1355,7 @@ main(void)
     dma_blanking_windows();
     dma_ack_preserves_command_clocks();
     external_memory_ownership();
+    cg_window_halves();
     text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();

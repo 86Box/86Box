@@ -234,6 +234,7 @@ typedef struct athena_dwg_t {
     uint32_t sgn;
     uint32_t len;
     int32_t  ar[7];
+    uint32_t spage; /* AR3 bits 26:24, source address bits 26:24 */
     uint32_t pitch;
     uint32_t ydst;
     int32_t  ydst_lin;
@@ -1653,7 +1654,11 @@ athena_draw_bitblt(athena_t *athena)
                 switch (bltmod) {
                     case DWG_BMONO:
                         {
-                            uint32_t s   = (uint32_t) src & 0xffffff;
+                            /* A 27-bit bit address: spage supplies bits 26:24,
+                               which a 4 MB board needs above 2 MB (the text
+                               cache at 1024x768 32bpp). ALU updates of AR3
+                               leave spage alone. */
+                            uint32_t s   = ((uint32_t) src & 0xffffff) | (dw->spage << 24);
                             int      bit = (athena->svga.vram[(s >> 3) & athena->vram_mask] >> (s & 7)) & 1;
 
                             if (bit || !transc)
@@ -2130,6 +2135,7 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
         case REG_AR3:
             dw->ar[3] = sext24(val);
             dw->ar[1] = dw->ar[3];
+            dw->spage = (val >> 24) & 7;
             break;
         case REG_AR4:
             dw->ar[4] = sext18(val);

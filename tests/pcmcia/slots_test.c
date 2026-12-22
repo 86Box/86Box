@@ -60,6 +60,7 @@ static int  controllers;
 int         pcmcia_controller_present(void) { return controllers > 0; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
+const device_t pcic_vg469_device  = { .name = "VG-469", .internal_name = "pcic_vg469", .init = controller_init };
 const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
 
 uint8_t scsi_get_bus(void) { return 2; }

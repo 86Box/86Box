@@ -5812,6 +5812,14 @@ sb_pro_compat_init(UNUSED(const device_t *info))
     return sb;
 }
 
+/* Creative's SB16 DSP firmware (4.04 to 4.16) takes a byte out of the
+   MPU-401 data latch only once its serial port has sent the previous one,
+   so one byte can wait in the latch while one goes out. */
+#define SB16_MPU_TX_LIMIT 2
+
+/* MPU-401 transmit FIFO of the ESS ES1688, as listed in ALSA's MPU-401 driver. */
+#define ES1688_MPU_TX_LIMIT 12
+
 static void *
 sb_16_init(const device_t *info)
 {
@@ -5868,6 +5876,7 @@ sb_16_init(const device_t *info)
         sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
         mpu401_init(sb->mpu, device_get_config_hex16("base401"), 0, M_UART,
                     device_get_config_int("receive_input401"));
+        sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     } else
         sb->mpu = NULL;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
@@ -6229,6 +6238,7 @@ sb_ct2720_init(const device_t *info)
 
     sb->mpu = &dev->mpu;
     mpu401_init(sb->mpu, 0, 0, M_UART | M_PC98, 0);
+    sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &sb->dsp);
@@ -6319,6 +6329,7 @@ sb_16_reply_mca_init(UNUSED(const device_t *info))
 
     sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(sb->mpu, 0, 0, M_UART, device_get_config_int("receive_input401"));
+    sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     if (device_get_config_int("receive_input"))
@@ -6379,6 +6390,7 @@ sb_16_pnp_init(UNUSED(const device_t *info))
 
     sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(sb->mpu, 0, 0, M_UART, device_get_config_int("receive_input401"));
+    sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     if (device_get_config_int("receive_input"))
@@ -6487,6 +6499,7 @@ sb_vibra16_pnp_init(UNUSED(const device_t *info))
 
     sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(sb->mpu, 0, 0, M_UART, device_get_config_int("receive_input401"));
+    sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     if (device_get_config_int("receive_input"))
@@ -6704,6 +6717,7 @@ sb_awe32_init(const device_t *info)
         sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
         mpu401_init(sb->mpu, device_get_config_hex16("base401"), 0, M_UART,
                     device_get_config_int("receive_input401"));
+        sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     } else
         sb->mpu = NULL;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
@@ -6812,6 +6826,7 @@ sb_awe32_pnp_init(const device_t *info)
 
     sb->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(sb->mpu, 0, 0, M_UART, device_get_config_int("receive_input401"));
+    sb->mpu->tx_limit = SB16_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     emu8k_init(&sb->emu8k, 0, onboard_ram);
@@ -7115,6 +7130,7 @@ ess_x688_init(UNUSED(const device_t *info))
         /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
          * It will be later initialized by the guest OS's drivers. */
         mpu401_init(ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+        ess->mpu->tx_limit = ES1688_MPU_TX_LIMIT;
         sb_dsp_set_mpu(&ess->dsp, ess->mpu);
     }
 
@@ -7212,6 +7228,8 @@ ess_x688_pnp_init(UNUSED(const device_t *info))
     /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
      * It will be later initialized by the guest OS's drivers. */
     mpu401_init(ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+    if (ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1688)
+        ess->mpu->tx_limit = ES1688_MPU_TX_LIMIT;
     sb_dsp_set_mpu(&ess->dsp, ess->mpu);
 
     ess->gameport = gameport_add(&gameport_pnp_device);
@@ -7322,6 +7340,7 @@ ess_x688_mca_init(UNUSED(const device_t *info))
     if (info->local) {
         ess->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
         mpu401_init(ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+        ess->mpu->tx_limit = ES1688_MPU_TX_LIMIT;
         sb_dsp_set_mpu(&ess->dsp, ess->mpu);
     }
 
@@ -7430,6 +7449,10 @@ ess_1x88_onboard_init(const device_t *info)
     /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
      * It will be later initialized by the guest OS's drivers. */
     mpu401_init(ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+    if (ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1688)
+        ess->mpu->tx_limit = ES1688_MPU_TX_LIMIT;
+    else if (ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1888)
+        ess->mpu->tx_limit = 8; /* ES1888: 8-byte transmit FIFO */
     sb_dsp_set_mpu(&ess->dsp, ess->mpu);
 
     if (device_get_config_int("control_midi"))
@@ -7564,6 +7587,7 @@ ess_186x_init(const device_t *info)
     /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
      * It will be later initialized by the guest OS's drivers. */
     mpu401_init(ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+    ess->mpu->tx_limit = 8; /* ES1868/ES1869: 8-byte transmit FIFO */
     sb_dsp_set_mpu(&ess->dsp, ess->mpu);
 
     ess->gameport = gameport_add(&gameport_pnp_device);

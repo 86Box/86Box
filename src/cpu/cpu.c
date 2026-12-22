@@ -712,6 +712,12 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if (machine_s->init == machine_pc9801vx_init && ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0))
         return 0;
 
+    /* The EC 1834 runs its K1810WM86 at 4.9152 MHz. The bus tolerance can't
+       tell that from the Mazovia 1016's 4.77 MHz. */
+    if ((cpu_family->package & CPU_PKG_8086_MAZOVIA) &&
+        ((machine_s->init == machine_xt_ec1834_init) != (cpu_s->rspeed == 4915200)))
+        return 0;
+
     if (machine_s->init == machine_pc9801da_init) {
         const device_t *cfg_device = machine_get_device(machine);
         const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);

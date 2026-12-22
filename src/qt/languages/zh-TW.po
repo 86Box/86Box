@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 09:37+0000\n"
+"PO-Revision-Date: 2026-12-21 11:34+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1255,8 +1255,8 @@ msgstr ""
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
-"此網路前綴不在私有 IP 規範內 (10.0.0.0/8，172.16.0.0/12，192.168.0.0/16)。  "
-"網際網路存取可能會發生障礙。"
+"此網路前綴不在私有位址規範內 (10.0.0.0/8，172.16.0.0/12，192.168.0.0/16)。網"
+"際網路存取可能會發生障礙。"
 
 msgid "Ports (COM & LPT)"
 msgstr "連接埠 (COM 和 LPT)"
@@ -2668,13 +2668,13 @@ msgid "Download file"
 msgstr "下載檔案"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "主監視器"
 
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "非主監視器"
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
@@ -2704,10 +2704,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "主機 CD/DVD 光碟機 (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "此光碟機被其他應用程式使用中。請關閉後再次選取。"
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "無法開啟此光碟機。參閱記錄以取得更多資訊。"
 
 msgid "Unknown Bus"
 msgstr "不明匯流排"
@@ -2917,7 +2917,7 @@ msgid "MIDI Input Device"
 msgstr "MIDI 輸入裝置"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "模擬 MIDI 連接線延遲"
 
 msgid "BIOS file"
 msgstr "BIOS 檔案"
@@ -3394,106 +3394,106 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 2 記憶體大小"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "範圍 1 起始位址 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "範圍 1 大小 (KB，0 = 不使用)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "範圍 2 起始位址 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "範圍 2 大小 (KB，0 = 不使用)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "EMS 快速模式 (16 位元 EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "關閉 (8 位元)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "開啟 (16 位元)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "雙頁模式"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "傳統記憶體起始位址"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "用於基本 640K 記憶體"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "至多 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "至多 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "至多 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "傳統記憶體"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (預設)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "充填基本記憶體起始自 (KB，0 = 不充填)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "延伸記憶體起始自 (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "延伸記憶體大小 (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "EMS 傳輸寛度"
 
 msgid "Board control address"
-msgstr ""
+msgstr "板卡控制位址"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "I/O 位址 (指撥開關)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "I/O 位址 (新 EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (出廠預設)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "匯流排 (PC 選擇插頭)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 位元 (插頭插上)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 位元 (插頭未插)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "傳統記憶體充填 (新 EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "延伸記憶體起始自 (KB，新 EEPROM，0 = 不使用)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "延伸記憶體大小 (KB，新 EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "ASIC 修訂版本"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "修訂版 1 (512K 延伸配置單位)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "修訂版 2 (128K 延伸配置單位)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "6MB 子板選配"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "板卡號 (跳線 E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 MB 的位址"
@@ -3853,7 +3853,7 @@ msgid "Loopback Type"
 msgstr "回送型式"
 
 msgid "Parallel cable"
-msgstr "並列纜線"
+msgstr "並列埠連接線"
 
 msgid "Unidirectional (8-bit) / LapLink (4-bit)"
 msgstr "單向 (8位元) / LapLink (4位元)"
@@ -4289,7 +4289,7 @@ msgid "Monitor EDID"
 msgstr "監視器的 EDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "VGA 中斷"
 
 msgid "Export…"
 msgstr "匯出…"
@@ -4446,13 +4446,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (橫向)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (橫印)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "連續報表紙，10 × 11 英吋"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "連續報表紙，15 × 11英吋"
 
 msgid "Quality"
 msgstr "品質"
@@ -4467,13 +4467,13 @@ msgid "Auto LF"
 msgstr "自動送行"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "明朝體"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "黑體"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (日文)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ 相容品"
@@ -5114,10 +5114,10 @@ msgid "Telephone Tone Region"
 msgstr "電話音調區域"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "自動 (系統語言)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "自動 (模擬器語言)"
 
 msgid "North America"
 msgstr "北美洲"
@@ -5129,40 +5129,40 @@ msgid "Continental Europe"
 msgstr "歐陸"
 
 msgid "Italy"
-msgstr ""
+msgstr "義大利"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "希臘 / 前南斯拉夫"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "捷克共和國 / 斯洛伐克"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "北歐 / 拉丁美洲"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "法國 / 非洲法語區"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "俄羅斯 / 獨立國協"
 
 msgid "China"
-msgstr ""
+msgstr "中國"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "香港"
 
 msgid "Korea"
-msgstr ""
+msgstr "韓國"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "澳大利亞 / 東南亞"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "紐西蘭 / 太平洋地區"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "南方非洲 / 印度"
 
 msgid "Japan"
 msgstr "日本"
@@ -5324,10 +5324,10 @@ msgid "Archives"
 msgstr "壓縮檔"
 
 msgid "Playlists"
-msgstr ""
+msgstr "播放清單"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "無法讀取播放清單，或清單為空。"
 
 msgid "New USB flash drive"
 msgstr "新 USB 快閃碟"
@@ -5497,10 +5497,10 @@ msgid "USB controller"
 msgstr "USB 控制器"
 
 msgid "HID version"
-msgstr ""
+msgstr "HID 版本"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "鍵盤類型"
 
 msgid "AGP card"
 msgstr "AGP 卡"
@@ -5674,22 +5674,22 @@ msgid "Plug and Play"
 msgstr "隨插即用"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA 隨插即用"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "預設/傳統位址"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "預設/傳統 IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (跳線)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "位址 (跳線)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (跳線)"
 
 msgid "Chipset register address (JP3)"
 msgstr "晶片組暫存器位址 (JP3)"
@@ -5719,16 +5719,16 @@ msgid "Floppy controller enabled (jumper)"
 msgstr "啟用軟碟控制器 (跳線帽)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (固定 IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "1.2MB 軟碟機軸轉速"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "單倍速"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "雙倍速"
 
 msgid "Drive Position 0 Type"
 msgstr ""

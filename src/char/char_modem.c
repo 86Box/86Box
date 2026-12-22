@@ -353,6 +353,13 @@ typedef struct modem_t {
     uint32_t     baudrate;
     uint32_t     dte_baudrate;
 
+    /* Phone line speed of the current data call, as the time a byte takes in each direction,
+       and the time not yet used up by one. */
+    double line_rx_byte_us;
+    double line_tx_byte_us;
+    double line_rx_credit_us;
+    double line_tx_credit_us;
+
     modem_mode_t mode;
 
     uint8_t    esc_character_expected;
@@ -387,6 +394,7 @@ typedef struct modem_t {
     bool     flow_char_ready;
 
     Fifo8   rx_data; /* Data received from the network. */
+    Fifo8   line_tx_data; /* Data from the guest waiting for the phone line. */
     uint8_t reg[MODEM_REGS];
 
     Fifo8 data_pending; /* Data yet to be sent to the host. */
@@ -586,15 +594,66 @@ modem_update_dcd(modem_t *modem)
     char_update_status(modem->char_port);
 }
 
+/* Data calls run at the speed of the phone line. Fax and voice calls have their own timing. */
+static bool
+modem_line_throttled(const modem_t *modem)
+{
+    return modem->connected && !modem->fax_class && !modem->voice_class
+           && modem->line_rx_byte_us > 0.0 && modem->line_tx_byte_us > 0.0;
+}
+
+/* Error correction (V.42) drops the start and stop bits, which V.21 is too old for. */
+static double
+modem_line_byte_us(uint32_t rate)
+{
+    return ((rate > 300) ? 8000000.0 : 10000000.0) / (double) rate;
+}
+
+/* Bytes that cross the line in ms, but no less than min. */
+static uint32_t
+modem_line_bytes(double byte_us, uint32_t ms, uint32_t min)
+{
+    const uint32_t bytes = (uint32_t) (((double) ms * 1000.0) / byte_us);
+
+    return MAX(bytes, min);
+}
+
+/* Nothing carries over from one call to the next. */
+static void
+modem_line_reset(modem_t *modem)
+{
+    fifo8_reset(&modem->rx_data);
+    fifo8_reset(&modem->line_tx_data);
+    modem->line_rx_byte_us   = 0.0;
+    modem->line_tx_byte_us   = 0.0;
+    modem->line_rx_credit_us = 0.0;
+    modem->line_tx_credit_us = 0.0;
+}
+
+/* RTS only matters while online: software may leave it low until then. */
+static bool
+modem_can_send(const modem_t *modem)
+{
+    return modem_flow_can_send(&modem->flow, modem->char_rts || modem->mode == MODEM_MODE_COMMAND);
+}
+
 static void
 modem_update_flow(modem_t *modem)
 {
+    uint32_t queued = fifo8_num_used(&modem->line_tx_data);
+    uint32_t high   = MODEM_FLOW_HIGH_WATER;
+
     if (!modem_flow_set_mode(&modem->flow, modem->flowcontrol)) {
         pclog("Modem: unsupported saved &K%d flow control; disabling it\n", modem->flowcontrol);
         modem->flowcontrol = MODEM_FLOW_NONE;
         modem_flow_set_mode(&modem->flow, modem->flowcontrol);
     }
-    modem_flow_update(&modem->flow, modem->connected && modem->tcpIpMode, modem->tx_count);
+    /* Outside of tcpIpMode, tx_pkt_ser_line has an incomplete SLIP frame. */
+    if (modem->tcpIpMode)
+        queued += modem->tx_count;
+    if (modem_line_throttled(modem))
+        high = modem_line_bytes(modem->line_tx_byte_us, 500, 256);
+    modem_flow_update(&modem->flow, modem->connected, queued, high);
     const bool hold = !modem_flow_cts(&modem->flow);
     if (hold != modem->tx_cts_held) {
         modem->tx_cts_held = hold;
@@ -604,7 +663,7 @@ modem_update_flow(modem_t *modem)
             modem->char_status |= CHAR_COM_CTS;
         char_update_status(modem->char_port);
     }
-    if (modem->tx_count < sizeof(modem->tx_pkt_ser_line))
+    if (queued < high)
         modem->tx_overflow_reported = false;
 }
 
@@ -1742,21 +1801,10 @@ modem_fax_rate_supported(uint32_t rate, bool hdlc)
     }
 }
 
+/* A byte from the guest has made it across the phone line. */
 static void
-modem_data_mode_process_byte(modem_t *modem, uint8_t data)
+modem_line_send_byte(modem_t *modem, uint8_t data)
 {
-    if (modem->connected && modem->mode == MODEM_MODE_DATA)
-        modem->data_idle_ms = 0;
-    if (modem->mode != MODEM_MODE_FAX_TX && !modem->fax_rx_active
-        && !modem->fax_rx_complete_pending && modem->reg[MREG_ESCAPE_CHAR] <= 127) {
-        if (modem->plusinc >= 1 && modem->plusinc <= 3 && modem->reg[MREG_ESCAPE_CHAR] == data) {
-            modem->plusinc++;
-        } else {
-            modem->plusinc = 0;
-        }
-    }
-    modem->cmdpause = 0;
-
     if (modem->slip_auth_ctx && modem->slip_auth_ctx->ignore_lf) {
         if (data == '\n') {
             slip_auth_rx_byte(modem->slip_auth_ctx, data);
@@ -1808,6 +1856,66 @@ modem_data_mode_process_byte(modem_t *modem, uint8_t data)
 }
 
 static void
+modem_data_mode_process_byte(modem_t *modem, uint8_t data)
+{
+    if (modem->connected && modem->mode == MODEM_MODE_DATA)
+        modem->data_idle_ms = 0;
+    if (modem->mode != MODEM_MODE_FAX_TX && !modem->fax_rx_active
+        && !modem->fax_rx_complete_pending && modem->reg[MREG_ESCAPE_CHAR] <= 127) {
+        if (modem->plusinc >= 1 && modem->plusinc <= 3 && modem->reg[MREG_ESCAPE_CHAR] == data) {
+            modem->plusinc++;
+        } else {
+            modem->plusinc = 0;
+        }
+    }
+    modem->cmdpause = 0;
+
+    if (!modem_line_throttled(modem)) {
+        modem_line_send_byte(modem, data);
+        return;
+    }
+
+    if (fifo8_num_free(&modem->line_tx_data))
+        fifo8_push(&modem->line_tx_data, data);
+    else if (!modem->tx_overflow_reported) {
+        pclog("Modem: guest transmit buffer overflow; data lost\n");
+        modem->tx_overflow_reported = true;
+    }
+    modem_update_flow(modem);
+}
+
+/* Every millisecond. */
+static void
+modem_line_tx_tick(modem_t *modem)
+{
+    if (!modem->connected || modem->in_warmup || modem->carrier_loss_ms)
+        return;
+
+    modem->line_tx_credit_us = MIN(modem->line_tx_credit_us, modem->line_tx_byte_us) + 1000.0;
+    if (fifo8_is_empty(&modem->line_tx_data))
+        return;
+    /* The byte can end the call, which empties the queue. */
+    while (!fifo8_is_empty(&modem->line_tx_data) && modem->line_tx_credit_us >= modem->line_tx_byte_us) {
+        modem->line_tx_credit_us -= modem->line_tx_byte_us;
+        modem_line_send_byte(modem, fifo8_pop(&modem->line_tx_data));
+    }
+    modem_update_flow(modem);
+}
+
+/* Whether the next byte of rx_data has made it across the phone line. */
+static bool
+modem_line_rx_ready(modem_t *modem)
+{
+    if (!modem_line_throttled(modem))
+        return true;
+    /* Don't get ahead of the serial port, should that be the slower one. */
+    if (modem->line_rx_credit_us < modem->line_rx_byte_us || fifo8_num_used(&modem->char_tx_data) >= 16)
+        return false;
+    modem->line_rx_credit_us -= modem->line_rx_byte_us;
+    return true;
+}
+
+static void
 host_to_modem_cb(void *priv)
 {
     modem_t *modem = (modem_t *) priv;
@@ -1837,7 +1945,7 @@ host_to_modem_cb(void *priv)
         modem->pnp_char_ready = true;
         goto no_write_to_machine;
     }
-    if (!modem_flow_can_send(&modem->flow, modem->char_rts))
+    if (!modem_can_send(modem))
         goto no_write_to_machine;
 
     if ((modem->mode == MODEM_MODE_DATA || modem->mode == MODEM_MODE_VOICE_RX
@@ -1846,9 +1954,11 @@ host_to_modem_cb(void *priv)
         && !modem->cooldown
         && (!(modem->fax_rx_active || modem->fax_rx_complete_pending)
             || !fifo8_num_used(&modem->data_pending))) {
-        fifo8_push(&modem->char_tx_data, fifo8_pop(&modem->rx_data));
-        if (modem->connected && modem->mode == MODEM_MODE_DATA)
-            modem->data_idle_ms = 0;
+        if (modem_line_rx_ready(modem)) {
+            fifo8_push(&modem->char_tx_data, fifo8_pop(&modem->rx_data));
+            if (modem->connected && modem->mode == MODEM_MODE_DATA)
+                modem->data_idle_ms = 0;
+        }
     } else if (fifo8_num_used(&modem->data_pending)) {
         uint8_t val = fifo8_pop(&modem->data_pending);
         fifo8_push(&modem->char_tx_data, val);
@@ -1880,9 +1990,12 @@ no_write_to_machine:
         const double voice_byte_us = 1000000.0 * 8.0
                                    / ((double) modem->voice_rate * (double) bits_per_sample);
         timer_on_auto(&modem->host_to_serial_timer, voice_byte_us);
-    } else
-        timer_on_auto(&modem->host_to_serial_timer,
-                      (1000000.0 / (double) modem->dte_baudrate) * 9.0);
+    } else {
+        const double period_us = (1000000.0 / (double) modem->dte_baudrate) * 9.0;
+
+        modem->line_rx_credit_us = MIN(modem->line_rx_credit_us, modem->line_rx_byte_us) + period_us;
+        timer_on_auto(&modem->host_to_serial_timer, period_us);
+    }
 }
 
 static void
@@ -2094,6 +2207,7 @@ modem_idle_impl(modem_t *modem)
     modem->callback_call       = false;
     modem->callback_done       = false;
     modem->mode                = MODEM_MODE_COMMAND;
+    modem_line_reset(modem);
     modem->fax_tx_pending_dle   = false;
     modem->fax_rx_active        = false;
     modem->fax_rx_pending_dle   = false;
@@ -2274,6 +2388,9 @@ modem_data_idle_tick(modem_t *modem)
 void
 modem_enter_connected_state(modem_t *modem)
 {
+    modem_line_reset(modem);
+    modem->line_rx_byte_us = modem_line_byte_us(modem_sound_line_rate(modem->sound, modem->dte_baudrate));
+    modem->line_tx_byte_us = modem_line_byte_us(modem_sound_line_tx_rate(modem->sound, modem->dte_baudrate));
     modem_sound_event(modem->sound, MODEM_SOUND_CONNECT, NULL, 0);
     if (!modem->voice_class && !modem->fax_class)
         modem->quick_connect = true;
@@ -2321,7 +2438,7 @@ modem_reset(modem_t *modem)
     modem->quick_connect       = false;
     modem_reset_modulation(modem);
     modem->numberinprogress[0] = 0;
-    modem->flowcontrol         = 0;
+    modem->flowcontrol         = MODEM_FLOW_HARDWARE;
     modem->cmdpause            = 0;
     modem->plusinc             = 0;
     modem->dtrmode             = 2;
@@ -2386,8 +2503,6 @@ modem_start_local_ip_connection(modem_t *modem)
 {
     modem_enter_connected_state(modem);
     modem->numberinprogress[0] = 0;
-    /* Do not carry queued serial data over from a previous IP session. */
-    fifo8_reset(&modem->rx_data);
 
     if (modem->connection_type == MODEM_TYPE_RAS) {
         modem->tcpIpMode = false;
@@ -4130,7 +4245,7 @@ modem_char_read(uint8_t *buf, size_t len, void *priv)
         }
         modem->flow_char_ready = false;
     }
-    while (count < len && modem_flow_can_send(&modem->flow, modem->char_rts)
+    while (count < len && modem_can_send(modem)
            && !fifo8_is_empty(&modem->char_tx_data)) {
         uint8_t val = fifo8_pop(&modem->char_tx_data);
 #ifdef ENABLE_MODEM_RAW_CAPTURE
@@ -4421,6 +4536,8 @@ modem_rx_queue_full(modem_t *modem, int extra)
     if (!modem->rx_queue_limit_ms)
         return false;
     bytes_per_s = (modem->dte_baudrate ? modem->dte_baudrate : 9600) / 10;
+    if (modem_line_throttled(modem))
+        bytes_per_s = MIN(bytes_per_s, modem_line_bytes(modem->line_rx_byte_us, 1000, 0));
     cap         = (uint32_t) (((uint64_t) bytes_per_s * modem->rx_queue_limit_ms) / 1000);
     if (cap < 3000)
         cap = 3000; /* always room for a couple of full-size packets */
@@ -4775,11 +4892,14 @@ modem_cmdpause_timer_callback(void *priv)
         --modem->ringtimer;
     }
 
+    modem_line_tx_tick(modem);
+
     if (modem->in_warmup) {
         modem->in_warmup--;
         if (modem->in_warmup == 0) {
             modem->tx_count = 0;
             fifo8_reset(&modem->rx_data);
+            fifo8_reset(&modem->line_tx_data);
         }
     } else if (modem->connected && modem->tcpIpMode && !modem->carrier_loss_ms) {
         if (!modem->tx_count)
@@ -4816,6 +4936,16 @@ modem_cmdpause_timer_callback(void *priv)
             uint8_t buffer[1024];
             int     wouldblock = 0;
             int     recv       = MIN(modem->rx_data.capacity - modem->rx_data.num, sizeof(buffer));
+            bool    undelivered = false;
+
+            if (modem_line_throttled(modem)) {
+                /* Leave what the line can't take yet with the sender. */
+                const uint32_t limit = modem_line_bytes(modem->line_rx_byte_us, 250, 256);
+                const uint32_t used  = fifo8_num_used(&modem->rx_data);
+
+                recv        = MIN(recv, (int) ((used < limit) ? (limit - used) : 0));
+                undelivered = used && modem->mode == MODEM_MODE_DATA && modem_can_send(modem);
+            }
             int     res        = recv > 0 ? plat_netsocket_receive(modem->clientsocket, buffer, recv, &wouldblock) : -1;
             if (recv == 0)
                 wouldblock = 1;
@@ -4854,6 +4984,8 @@ modem_cmdpause_timer_callback(void *priv)
                     modem_process_telnet(modem, buffer, res);
                 else
                     fifo8_push_all(&modem->rx_data, buffer, res);
+            } else if (undelivered) {
+                /* If the remote end has hung up, the guest still gets what it had sent. */
             } else if (res == 0) {
                 modem_carrier_lost(modem, "remote end closed the connection");
             } else if (!wouldblock) {
@@ -5068,6 +5200,7 @@ modem_init(UNUSED(const device_t *info))
 
     fifo8_create(&modem->data_pending, MODEM_DATA_FIFO_SIZE);
     fifo8_create(&modem->rx_data, MODEM_DATA_FIFO_SIZE);
+    fifo8_create(&modem->line_tx_data, sizeof(modem->tx_pkt_ser_line));
     fifo8_create(&modem->char_tx_data, MODEM_DATA_FIFO_SIZE);
 
     timer_add(&modem->dtr_timer, modem_dtr_callback_timer, modem, 0);
@@ -5151,6 +5284,7 @@ modem_close(void *priv)
     log_close(modem->log);
     fifo8_destroy(&modem->data_pending);
     fifo8_destroy(&modem->rx_data);
+    fifo8_destroy(&modem->line_tx_data);
     fifo8_destroy(&modem->char_tx_data);
     netcard_close(modem->card);
     free(priv);
@@ -5771,7 +5905,7 @@ static const device_config_t modem_config[] = {
         .description    = "Network to guest queue limit (back-pressure)",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = 0,
+        .default_int    = 1000,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {

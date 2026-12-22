@@ -1,15 +1,15 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"PO-Revision-Date: 2026-12-21 12:44+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
-"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/vi/"
-">\n"
+"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
+"vi/>\n"
 "Language: vi-VN\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: vi_VN\n"
 "X-Source-Language: en_US\n"
 
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "Buộc khởi độn&g lại"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Buộc khởi động lại vào trình &Setup (giữ nút HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Buộc khởi động lại bằng cách giữ nút HELP, để vào menu trình setup"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -188,13 +188,13 @@ msgid "Change contrast for monochrome display"
 msgstr "Chỉnh tương phản cho màn hình đơn sắc"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Tắt nhân đôi điểm ảnh và dòng"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Card thu hình video:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình"
 
 msgid "Source:"
 msgstr "Nguồn:"
@@ -237,85 +237,94 @@ msgid "Stream URL:"
 msgstr "URL luồng phát:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Đài truyền hình:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Đài truyền hình…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Thẻ thử hình"
 
 msgid "Image"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Local video"
-msgstr ""
+msgstr "Video cục bộ"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Tập tin YUYV thô"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Nhật Bản (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 hình/giây)"
 
 msgid "Images"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Các đài truyền hình ảo được bộ dò truyền hình giả lập nhận,\n"
+"như các bộ dò của card 3dfx Voodoo3 3500 TV và Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Video YUYV thô"
 
 msgid "Video files"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kênh %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cáp %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Đài truyền hình"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Các đài truyền hình phát sóng vào bộ dò đài truyền hình của máy, trên các "
+"kênh của chuẩn phát hình được cài đặt trong phần cài đặt đầu vào hình ảnh. "
+"Tập tin video và luồng phát trên mạng được giải mã bằng công cụ FFmpeg. Nếu "
+"không có đài nào, đầu vào hình ảnh được phát sóng trên kênh RF của nó."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (không có trong chuẩn này)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Image file"
-msgstr ""
+msgstr "Tập tin hình ảnh"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Nhiều thanh màu, hoặc #RRGGBB để có màu đơn thuần"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Select image"
-msgstr ""
+msgstr "Chọn hình ảnh"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Chọn tập tin video"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Đang có hai đài trên %1. Hãy cho mỗi đài một kênh riêng."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 và %2 đang bị trùng tần số. Hãy cho mỗi đài một tần số riêng."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Đài trên %1 không có gì để phát. Chọn một tập tin, luồng phát hoặc hình ảnh."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Thẻ thử màu trên %1 nhận màu dưới định dạng #RRGGBB, hoặc để không để sử "
+"dụng nhiều thanh màu."
 
 msgid "The station on %1: %2"
 msgstr ""
@@ -363,7 +372,7 @@ msgid "S&ound"
 msgstr "&Âm thanh"
 
 msgid "&Preferences…"
-msgstr "&Tùy biến…"
+msgstr "Cà&i đặt ứng dụng…"
 
 msgid "Sound &gain…"
 msgstr "Bộ &tăng âm…"
@@ -477,7 +486,7 @@ msgid "Mount folder (&UDF only)…"
 msgstr ""
 
 msgid "Preferences"
-msgstr "Tùy biến"
+msgstr "Cài đặt ứng dụng"
 
 msgid "Sound Gain"
 msgstr "Tăng âm"

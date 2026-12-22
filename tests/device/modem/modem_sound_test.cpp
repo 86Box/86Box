@@ -56,15 +56,21 @@ plat_ui_language(char *outbuf, int len)
 }
 
 /* The handshake itself is not under test here. */
+static int      pair_starts;
+static int      pair_stops;
+static uint32_t pair_gen;
+
 uint32_t
 v90m_pair_start(const char *, int, bool, bool, int, int)
 {
-    return 0;
+    pair_starts++;
+    return pair_gen;
 }
 
 void
 v90m_pair_stop(uint32_t)
 {
+    pair_stops++;
 }
 
 void
@@ -79,17 +85,19 @@ v90m_pair_pop_sample(uint32_t, int16_t *, int16_t *)
 }
 
 bool
-v90m_pair_status(uint32_t, bool *, bool *, int *)
+v90m_pair_status(uint32_t gen, bool *, bool *, int *)
 {
-    return false;
+    return gen && gen == pair_gen;
 }
 
 void
 sound_source_remove(void *source)
 {
-    EXPECT_EQ(source, sound_callback_priv);
-    sound_callback = nullptr;
-    sound_callback_priv = nullptr;
+    EXPECT_NE(source, nullptr);
+    if (source == sound_callback_priv) {
+        sound_callback = nullptr;
+        sound_callback_priv = nullptr;
+    }
 }
 }
 
@@ -378,6 +386,10 @@ TEST(ModemSound, LineRateFollowsTheStandard)
     EXPECT_EQ(modem_sound_line_rate(sound, 38400), 33600u);
     EXPECT_EQ(modem_sound_line_rate(sound, 2400), 2400u);
     EXPECT_EQ(modem_sound_line_rate(nullptr, 115200), 56000u);
+    EXPECT_EQ(modem_sound_line_tx_rate(sound, 115200), 31200u);
+    EXPECT_EQ(modem_sound_line_tx_rate(sound, 38400), 33600u);
+    EXPECT_EQ(modem_sound_line_tx_rate(sound, 2400), 2400u);
+    EXPECT_EQ(modem_sound_line_tx_rate(nullptr, 115200), 31200u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_V32BIS);
     EXPECT_EQ(modem_sound_line_rate(sound, 115200), 14400u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
@@ -390,25 +402,26 @@ TEST(ModemSound, ModulationLimitsTheLineRate)
         modem_sound_modulation_t modulation;
         int      standard; /* AUTO if it must be refused */
         uint32_t rate;
+        uint32_t tx_rate;
     } cases[] = {
-        { { MODEM_SOUND_STD_V21, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_V21, 300 },
-        { { MODEM_SOUND_STD_V22BIS, 0, 0, 1200, 0, 1200 }, MODEM_SOUND_STD_V22, 1200 },
-        { { MODEM_SOUND_STD_V32BIS, 0, 0, 12000, 0, 14400 }, MODEM_SOUND_STD_V32BIS, 12000 },
-        { { MODEM_SOUND_STD_V34, 0, 0, 0, 0, 0 }, MODEM_SOUND_STD_V34, 33600 },
-        { { MODEM_SOUND_STD_V34, 0, 0, 28800, 0, 30000 }, MODEM_SOUND_STD_V34, 28800 },
-        { { MODEM_SOUND_STD_V34, 1, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_V22BIS, 2400 },
-        { { MODEM_SOUND_STD_V34, 0, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_AUTO, 0 },
-        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_K56FLEX, 52000 },
-        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 56000 }, MODEM_SOUND_STD_K56FLEX, 56000 },
-        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 38666 }, MODEM_SOUND_STD_X2, 36000 },
-        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 41333 }, MODEM_SOUND_STD_X2, 41333 },
-        { { MODEM_SOUND_STD_V90, 1, 0, 0, 0, 45000 }, MODEM_SOUND_STD_V90, 44000 },
-        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 54666 }, MODEM_SOUND_STD_V90, 54666 },
-        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_V34, 14400 },
-        { { MODEM_SOUND_STD_V90, 0, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_AUTO, 0 },
-        { { MODEM_SOUND_STD_V90, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_AUTO, 0 },
-        { { MODEM_SOUND_STD_V92, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_V92, 56000 },
-        { { MODEM_SOUND_STD_V92, 1, 0, 1200, 0, 0 }, MODEM_SOUND_STD_V22, 1200 }
+        { { MODEM_SOUND_STD_V21, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_V21, 300, 300 },
+        { { MODEM_SOUND_STD_V22BIS, 0, 0, 1200, 0, 1200 }, MODEM_SOUND_STD_V22, 1200, 1200 },
+        { { MODEM_SOUND_STD_V32BIS, 0, 0, 12000, 0, 14400 }, MODEM_SOUND_STD_V32BIS, 12000, 12000 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 0, 0, 0 }, MODEM_SOUND_STD_V34, 33600, 33600 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 28800, 0, 30000 }, MODEM_SOUND_STD_V34, 28800, 28800 },
+        { { MODEM_SOUND_STD_V34, 1, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_V22BIS, 2400, 2400 },
+        { { MODEM_SOUND_STD_V34, 0, 0, 2400, 0, 2400 }, MODEM_SOUND_STD_AUTO, 0, 0 },
+        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 0 }, MODEM_SOUND_STD_K56FLEX, 52000, 31200 },
+        { { MODEM_SOUND_STD_K56FLEX, 1, 0, 0, 0, 56000 }, MODEM_SOUND_STD_K56FLEX, 56000, 31200 },
+        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 38666 }, MODEM_SOUND_STD_X2, 36000, 31200 },
+        { { MODEM_SOUND_STD_X2, 1, 0, 0, 0, 41333 }, MODEM_SOUND_STD_X2, 41333, 31200 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 0, 0, 45000 }, MODEM_SOUND_STD_V90, 44000, 31200 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 54666 }, MODEM_SOUND_STD_V90, 54666, 14400 },
+        { { MODEM_SOUND_STD_V90, 1, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_V34, 14400, 14400 },
+        { { MODEM_SOUND_STD_V90, 0, 0, 14400, 0, 14400 }, MODEM_SOUND_STD_AUTO, 0, 0 },
+        { { MODEM_SOUND_STD_V90, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_AUTO, 0, 0 },
+        { { MODEM_SOUND_STD_V92, 0, 33600, 0, 0, 0 }, MODEM_SOUND_STD_V92, 56000, 48000 },
+        { { MODEM_SOUND_STD_V92, 1, 0, 1200, 0, 0 }, MODEM_SOUND_STD_V22, 1200, 1200 }
     };
     modem_sound_t *sound = modem_sound_init();
     ASSERT_NE(sound, nullptr);
@@ -421,10 +434,116 @@ TEST(ModemSound, ModulationLimitsTheLineRate)
         /* A refused modulation leaves the configured standard alone. */
         EXPECT_EQ(modem_sound_standard(sound, 115200), c.rate ? c.standard : MODEM_SOUND_STD_V32);
         EXPECT_EQ(modem_sound_line_rate(sound, 115200), c.rate ? c.rate : 9600u);
+        EXPECT_EQ(modem_sound_line_tx_rate(sound, 115200), c.rate ? c.tx_rate : 9600u);
     }
     modem_sound_set_modulation(sound, nullptr);
     EXPECT_EQ(modem_sound_line_rate(sound, 115200), 9600u);
     modem_sound_set_handshake(sound, MODEM_SOUND_HANDSHAKE_FULL, MODEM_SOUND_STD_AUTO);
+    modem_sound_close(sound);
+}
+
+TEST(ModemSound, OnlyOneModemIsHeardAtATime)
+{
+    modem_sound_t *first  = modem_sound_init();
+    modem_sound_t *second = modem_sound_init();
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    const auto render = [](modem_sound_t *sound, uint32_t ms) {
+        sound_callback_priv = sound;
+        return render_ms(ms);
+    };
+    const int dial   = MODEM_SOUND_DIAL_ARG(1, 0, 50, 0, 0);
+    const int answer = MODEM_SOUND_ANSWER_ARG(0, 0, 115200);
+
+    /* The first modem to dial has the speaker until its call goes through. */
+    pair_starts = 0;
+    modem_sound_event(first, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_GT(render(first, 500), 300);
+    modem_sound_event(second, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_EQ(render(second, 5000), 0);
+    EXPECT_GT(render(first, 5000), 300);
+    modem_sound_event(second, MODEM_SOUND_ANSWER, nullptr, answer);
+    EXPECT_EQ(render(second, 15000), 0);
+    EXPECT_EQ(pair_starts, 0);
+    EXPECT_FALSE(modem_sound_carrier(second));
+    modem_sound_event(first, MODEM_SOUND_ANSWER, nullptr, answer);
+    render(first, 1000);
+    EXPECT_EQ(pair_starts, 1);
+
+    /* The silent one takes as long to connect, and leaves the speaker alone. */
+    render(second, 1000);
+    EXPECT_TRUE(modem_sound_carrier(second));
+    modem_sound_event(second, MODEM_SOUND_HANGUP, nullptr, 0);
+    modem_sound_event(second, MODEM_SOUND_RINGING, nullptr, 0);
+    EXPECT_EQ(render(second, 1000), 0);
+
+    /* The speaker is free once the first one is online. */
+    modem_sound_event(first, MODEM_SOUND_CONNECT, nullptr, 0);
+    render(first, 10);
+    modem_sound_event(second, MODEM_SOUND_ANSWER, nullptr, answer);
+    render(second, 10);
+    EXPECT_EQ(pair_starts, 2);
+
+    /* So it is after the busy tone, and when the modem goes away. */
+    modem_sound_event(second, MODEM_SOUND_BUSY, nullptr, 0);
+    EXPECT_GT(render(second, 5000), 300);
+    modem_sound_event(first, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_GT(render(first, 500), 300);
+    modem_sound_close(first);
+
+    /* A modem with its speaker off does not keep it from the others. */
+    first = modem_sound_init();
+    ASSERT_NE(first, nullptr);
+    modem_sound_speaker(second, 0, 2);
+    modem_sound_event(second, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_EQ(render(second, 500), 0);
+    modem_sound_event(first, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_GT(render(first, 500), 300);
+    modem_sound_speaker(second, 1, 2);
+    modem_sound_close(first);
+    modem_sound_close(second);
+}
+
+TEST(ModemSound, SoftmodemTakesOverFromADialingModem)
+{
+    modem_sound_t *sound = modem_sound_init();
+    ASSERT_NE(sound, nullptr);
+    const int dial   = MODEM_SOUND_DIAL_ARG(1, 0, 50, 0, 0);
+    const int answer = MODEM_SOUND_ANSWER_ARG(0, 0, 115200);
+
+    /* While dialing, and for the handshake that follows. */
+    pair_starts = pair_stops = 0;
+    pair_gen    = 1;
+    modem_sound_event(sound, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_GT(render_ms(500), 300);
+    modem_sound_softmodem(1);
+    EXPECT_EQ(render_ms(5000), 0);
+    modem_sound_event(sound, MODEM_SOUND_ANSWER, nullptr, answer);
+    render_ms(10);
+    EXPECT_EQ(pair_starts, 0);
+    modem_sound_softmodem(0);
+
+    /* During the handshake. The call still gets its carrier at the usual time. */
+    modem_sound_event(sound, MODEM_SOUND_ANSWER, nullptr, answer);
+    render_ms(5000);
+    EXPECT_EQ(pair_starts, 1);
+    EXPECT_EQ(pair_stops, 0);
+    modem_sound_softmodem(1);
+    EXPECT_EQ(render_ms(5000), 0);
+    EXPECT_EQ(pair_stops, 1);
+    EXPECT_FALSE(modem_sound_carrier(sound));
+    render_ms(10000);
+    EXPECT_TRUE(modem_sound_carrier(sound));
+
+    /* It is not given back before the last softmodem is done. */
+    modem_sound_softmodem(1);
+    modem_sound_softmodem(0);
+    modem_sound_event(sound, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_EQ(render_ms(500), 0);
+    modem_sound_softmodem(0);
+    modem_sound_event(sound, MODEM_SOUND_DIAL, "12", dial);
+    EXPECT_GT(render_ms(500), 300);
+    pair_gen = 0;
     modem_sound_close(sound);
 }
 

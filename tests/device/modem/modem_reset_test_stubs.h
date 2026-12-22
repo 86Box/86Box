@@ -20,7 +20,10 @@ void modem_sound_speaker(UNUSED(modem_sound_t *sound), int mode, int level)
     test_speaker_level = level;
 }
 uint32_t modem_sound_busy_ms(UNUSED(modem_sound_t *sound)) { return 3000; }
-uint32_t modem_sound_line_rate(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud)) { return 33600; }
+static uint32_t test_line_rate    = 33600;
+static uint32_t test_line_tx_rate = 33600;
+uint32_t modem_sound_line_rate(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud)) { return test_line_rate; }
+uint32_t modem_sound_line_tx_rate(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud)) { return test_line_tx_rate; }
 static modem_sound_modulation_t test_modulation;
 static int                      test_modulation_refused;
 int modem_sound_set_modulation(UNUSED(modem_sound_t *sound), const modem_sound_modulation_t *modulation)
