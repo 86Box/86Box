@@ -15,13 +15,23 @@
 #include "qt_expansion_treecommon.hpp"
 #include "qt_expansion_controls.hpp"
 
+#include <QCheckBox>
 #include <QGroupBox>
+#include <QMenu>
 #include <QPushButton>
+#include <QTimer>
 #include <QScrollArea>
 #include <QTabBar>
 #include <QTabWidget>
-#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <iterator>
+
+extern "C" {
+#include <86box/86box.h>
+#include <86box/device.h>
+}
 
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
@@ -46,7 +56,24 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
             add = new QPushButton(tr("&Add…"), group);
             add->setObjectName("expansionTreeAdd");
             tree->footer()->insertWidget(0, add);
-            connect(add, &QPushButton::clicked, this, &ExpansionTreeBinding::addDevice);
+            connect(add, &QPushButton::clicked, this, [this] {
+                if (!add->menu()) // Else Qt opens that.
+                    addDevice();
+            });
+            /* As wide with the arrow of a menu as without. */
+            QMenu none;
+            add->setMenu(&none);
+            add->setMinimumWidth(add->sizeHint().width());
+            add->setMenu(nullptr);
+            remove = new QPushButton(tr("&Remove"), group);
+            remove->setObjectName("expansionTreeRemove");
+            tree->footer()->insertWidget(1, remove);
+            connect(remove, &QPushButton::clicked, this, &ExpansionTreeBinding::removeDevice);
+            /* As they are on the screen: before the filter. */
+            if (auto *filter = tree->findChild<QCheckBox *>("expansionTreeHideEmpty")) {
+                QWidget::setTabOrder(add, remove);
+                QWidget::setTabOrder(remove, filter);
+            }
         }
     }
     if (canvas)
@@ -54,11 +81,20 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
 
     tree->navigate = [this](int board, int row) {
         show(board, row);
+        updateButtons();
     };
     tree->activate = [this](int board, int row) {
+        /* A category heading and a bus add to it, as the button does. */
+        const bool category = tree->currentCategoryId() != TreeCategory::Uncategorized;
+        if ((category || busRows.contains({ board, row })) && add && add->isEnabled()) {
+            QTimer::singleShot(0, this, [this] { addDevice(); });
+            return true;
+        }
+        if (category)
+            return openCategory();
         const bool machine = board == 0 && row == -1;
-        const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other {};
-        if (row < 0 && !machine && !other.target)
+        const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other { };
+        if (row < 0 && !machine && !other.target && other.bus < 0)
             return false; // A bus or a heading.
         QTimer::singleShot(0, this, [this, board, row, machine, other] {
             /* Not if another node was selected since. */
@@ -76,15 +112,32 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
         });
         return true;
     };
+    tree->heading = [this](TreeCategory category) {
+        const auto *found = categoryOf(category);
+        return qMakePair(found ? icon(found->icon) : QIcon(),
+                         found && found->plug == PlugMemory ? memoryTotal : QString());
+    };
     tree->contextMenu = [this](int board, int row, const QPoint &pos) {
         show(board, row);
-        this->page->showSlotContextMenu(row, pos);
+        showMenu(board, row, pos);
     };
 }
 
-/* Opens the page of an entry that another page edits. */
+/* Edits an entry that another page holds: with a choice of the tree's own
+   for a free place or port, else on that page. */
 void
-ExpansionTreeBinding::open(Other other)
+ExpansionTreeBinding::open(const Other &other)
+{
+    if (other.plug == PlugProcessor)
+        page->editRow(CpuRow);
+    else if (other.plug || (!other.target && other.bus >= 0))
+        offer(other);
+    else
+        openPage(other);
+}
+
+void
+ExpansionTreeBinding::openPage(const Other &other)
 {
     if (!other.target || !Settings::settings)
         return;
@@ -102,37 +155,51 @@ ExpansionTreeBinding::open(Other other)
     }
 }
 
-/* Only offer Add for actions that can open an editor. */
+/* Add works on a bus or category with a free slot that takes a card, that
+   slot, the memory, a storage controller with a free place and that place;
+   else it is greyed out. */
 void
-ExpansionTreeBinding::updateAdd()
+ExpansionTreeBinding::updateButtons()
 {
-    if (!add)
+    if (!add || !remove)
         return;
     int        board = 0, row = -1;
-    const bool any    = tree->current(board, row);
-    const auto node   = qMakePair(board, row);
-    const bool memory = memoryRows.contains(node) || tree->currentCategoryId() == TreeCategory::Memory;
-    add->setEnabled(any && (memory || addOpens.contains(node) || categoryPage().target || availableSlot(node).second >= FirstSlot));
+    const bool any  = tree->current(board, row);
+    const auto node = qMakePair(board, row);
+    remove->setEnabled(any && canRemove(board, row));
+    const auto other = addTarget();
+    add->setEnabled(any && (onMemory() || other.target || other.plug || other.bus >= 0 || availableSlot(node).second >= FirstSlot));
+    /* The menu drops down from the button, with an arrow to tell. */
+    if (auto *old = add->menu()) {
+        add->setMenu(nullptr);
+        old->deleteLater();
+    }
+    if (add->isEnabled())
+        add->setMenu(choiceMenu(other));
+    add->setToolTip(busRows.contains(node) && !freeSlots.contains(node) ? tr("No free slot on this bus") : QString());
 }
 
-/* The page that adds to the selected category heading, if it has one. */
-ExpansionTreeBinding::Other
-ExpansionTreeBinding::categoryPage() const
+/* What a category heading opens when there is no slot to add a card to. */
+bool
+ExpansionTreeBinding::openCategory()
 {
-    const auto category = tree->currentCategoryId();
-    for (const auto &drive : drivePages)
-        if (category == drive.category)
-            return { drive.target, 0 };
-    switch (category) {
-        case TreeCategory::Input:
-            return { "Keyboard", 0 };
-        case TreeCategory::Usb:
-            return { "Serial", 0, "tabUsb" };
-        case TreeCategory::Ports:
-            return { "Serial", 0 };
-        default:
-            return {};
-    }
+    const auto *found = categoryOf(tree->currentCategoryId());
+    if (!found || found->page < 0)
+        return false;
+    QTimer::singleShot(0, this, [this, found] {
+        Settings::settings->openPageDialog(found->page, QString::fromLatin1(found->tab));
+        page->refresh();
+    });
+    return true;
+}
+
+bool
+ExpansionTreeBinding::onMemory() const
+{
+    int board = 0, row = -1;
+    if (!tree->current(board, row))
+        return false;
+    return memoryRows.contains({ board, row }) || tree->currentCategoryId() == TreeCategory::Memory;
 }
 
 QPair<int, int>
@@ -157,6 +224,17 @@ ExpansionTreeBinding::availableSlot(const QPair<int, int> &node) const
     return { -1, -1 };
 }
 
+ExpansionTreeBinding::Other
+ExpansionTreeBinding::addTarget() const
+{
+    int board = 0, row = -1;
+    if (!tree->current(board, row) || onMemory() || freeSlots.contains({ board, row }))
+        return { };
+    if (const auto *found = categoryOf(tree->currentCategoryId()); found && found->target)
+        return { found->target, 0, found->tab, nullptr, -1, -1, -1, found->plug };
+    return addOpens.value({ board, row });
+}
+
 void
 ExpansionTreeBinding::addDevice()
 {
@@ -164,17 +242,13 @@ ExpansionTreeBinding::addDevice()
     if (!tree->current(board, row))
         return;
     const auto node = qMakePair(board, row);
-    if (memoryRows.contains(node) || tree->currentCategoryId() == TreeCategory::Memory) {
+    if (onMemory()) {
         show(0, MemoryRow);
         page->editSystem(true);
         return;
     }
-    if (const auto target = categoryPage(); target.target) {
-        open(target);
-        return;
-    }
-    if (const auto opens = addOpens.constFind(node); opens != addOpens.cend()) {
-        open(*opens);
+    if (const auto other = addTarget(); other.target || other.plug || other.bus >= 0) {
+        open(other);
         return;
     }
     const auto category = tree->currentCategoryId();
@@ -206,13 +280,23 @@ ExpansionTreeBinding::show(int board, int row)
     page->selectRow(row < 0 ? -1 : row);
     echo = true;
     tree->select(board, row);
-    updateAdd();
+    updateButtons();
+}
+
+/* The page has no row for a bus, a port or a drive: when it has none
+   selected, one of those stays selected in the tree, rather than the board
+   the page falls back to. */
+bool
+ExpansionTreeBinding::keepsSelection(int row) const
+{
+    int treeBoard = 0, treeRow = 0;
+    return row < 0 && tree->current(treeBoard, treeRow) && treeRow < 0;
 }
 
 void
 ExpansionTreeBinding::selected(int row)
 {
-    if (!echo)
+    if (!echo || keepsSelection(row))
         return;
     /* A secondary board in a slot is shown as that slot's card. */
     if (row < 0 && page->active > 0) {
@@ -222,11 +306,83 @@ ExpansionTreeBinding::selected(int row)
         for (int i = 0; !host.isEmpty() && i < connectors.size(); i++) {
             if (connectors[i].id == host) {
                 tree->select(parent, FirstSlot + i);
-                updateAdd();
+                updateButtons();
                 return;
             }
         }
     }
     tree->select(page->active, row);
-    updateAdd();
+    updateButtons();
+}
+
+/* What can be done with a node. The menu of a slot is the board view's. */
+void
+ExpansionTreeBinding::showMenu(int board, int row, const QPoint &pos)
+{
+    const auto node    = qMakePair(board, row);
+    const auto other   = row <= OtherRow ? others.value(OtherRow - row) : Other { };
+    const bool heading = tree->currentCategoryId() != TreeCategory::Uncategorized;
+    const bool drives  = addOpens.contains(node);
+    QMenu      menu;
+    QAction   *adds = nullptr, *changes = nullptr, *edits = nullptr, *removes = nullptr, *pages = nullptr;
+    /* The menu of the Add button is here too, where it has one. */
+    const auto addMenu = [&](const QString &name) {
+        if (auto *offered = add ? add->menu() : nullptr) {
+            offered->setTitle(name);
+            return menu.addMenu(offered);
+        }
+        return menu.addAction(name);
+    };
+
+    if (row >= FirstSlot && !memoryRows.contains(node)) {
+        if (drives) {
+            adds = addMenu(tr("Add drive…"));
+            if (!adds->menu())
+                connect(adds, &QAction::triggered, this, [this] { addDevice(); }, Qt::QueuedConnection);
+        }
+        page->showSlotContextMenu(row, pos, menu.actions());
+        return;
+    }
+    if (other.view) {
+        edits   = menu.addAction(tr("Properties…"));
+        removes = menu.addAction(tr("&Remove"));
+        removes->setEnabled(canRemove(board, row));
+    } else if (memoryRows.contains(node))
+        changes = menu.addAction(tr("Change memory…"));
+    else if (row == CpuRow)
+        changes = menu.addAction(tr("Change processor…"));
+    else if (heading) {
+        adds = addMenu(tr("&Add…"));
+        adds->setEnabled(add->isEnabled());
+    } else if (busRows.contains(node)) {
+        adds = menu.addAction(freeSlots.contains(node) ? tr("Add card…") : tr("No free slot on this bus"));
+        adds->setEnabled(add->isEnabled());
+    } else if (board == 0 && row == -1)
+        changes = menu.addAction(tr("Change machine…"));
+    else {
+        if (drives)
+            adds = addMenu(addOpens.value(node).bus >= 0 ? tr("Add drive…") : tr("&Add…"));
+        if (other.target && !(drives && other.plug)) // Nothing to change on a free port.
+            changes = menu.addAction(tr("Change…"));
+        /* Change on a port in use opens the page already. */
+        if (other.plug == PlugKeyboard || (drives && other.plug))
+            pages = menu.addAction(tr("Settings page…"));
+        if (canRemove(board, row))
+            removes = menu.addAction(tr("&Remove"));
+    }
+    if (menu.isEmpty())
+        return;
+    const auto *chosen = menu.exec(pos);
+    if (!chosen)
+        return;
+    if (chosen == adds)
+        addDevice();
+    else if (chosen == changes)
+        tree->activate(board, row);
+    else if (chosen == pages)
+        openPage(other);
+    else if (chosen == edits)
+        editDrive(other);
+    else if (chosen == removes)
+        removeDevice();
 }
