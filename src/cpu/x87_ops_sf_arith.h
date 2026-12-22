@@ -1021,128 +1021,103 @@ next_ins:
 /* For the recompiler: a memory form takes its operand from sf_jit_operand.
    FADD, FMUL, FSUB and FSUBR do their common case here (sf_fast_arith); the
    rest goes to the core, as in the handler */
+#    include "x87_sf_fast.h"
+
 uint64_t sf_jit_operand;
 
-static int
-sf_jit_FADDs(uint32_t fetchdat)
+static __inline void
+sf_jit_fast_status(int flags)
 {
-    return sf_core_FADDs(fetchdat, (float32) sf_jit_operand);
+    fpu_state.swd = (fpu_state.swd & ~FPU_SW_C1) | flags;
+    x87_ferr_store_clear();
 }
-static int
-sf_jit_FMULs(uint32_t fetchdat)
-{
-    return sf_core_FMULs(fetchdat, (float32) sf_jit_operand);
-}
-static int
-sf_jit_FSUBs(uint32_t fetchdat)
-{
-    return sf_core_FSUBs(fetchdat, (float32) sf_jit_operand);
-}
-static int
-sf_jit_FSUBRs(uint32_t fetchdat)
-{
-    return sf_core_FSUBRs(fetchdat, (float32) sf_jit_operand);
-}
-static int
-sf_jit_FDIVs(uint32_t fetchdat)
-{
-    return sf_core_FDIVs(fetchdat, (float32) sf_jit_operand);
-}
-static int
-sf_jit_FDIVRs(uint32_t fetchdat)
-{
-    return sf_core_FDIVRs(fetchdat, (float32) sf_jit_operand);
-}
-static int
-sf_jit_FADDd(uint32_t fetchdat)
-{
-    return sf_core_FADDd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FMULd(uint32_t fetchdat)
-{
-    return sf_core_FMULd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FSUBd(uint32_t fetchdat)
-{
-    return sf_core_FSUBd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FSUBRd(uint32_t fetchdat)
-{
-    return sf_core_FSUBRd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FDIVd(uint32_t fetchdat)
-{
-    return sf_core_FDIVd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FDIVRd(uint32_t fetchdat)
-{
-    return sf_core_FDIVRd(fetchdat, (float64) sf_jit_operand);
-}
-static int
-sf_jit_FADDiw(uint32_t fetchdat)
-{
-    return sf_core_FADDiw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FMULiw(uint32_t fetchdat)
-{
-    return sf_core_FMULiw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FSUBiw(uint32_t fetchdat)
-{
-    return sf_core_FSUBiw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FSUBRiw(uint32_t fetchdat)
-{
-    return sf_core_FSUBRiw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FDIViw(uint32_t fetchdat)
-{
-    return sf_core_FDIViw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FDIVRiw(uint32_t fetchdat)
-{
-    return sf_core_FDIVRiw(fetchdat, (uint16_t) sf_jit_operand);
-}
-static int
-sf_jit_FADDil(uint32_t fetchdat)
-{
-    return sf_core_FADDil(fetchdat, (uint32_t) sf_jit_operand);
-}
-static int
-sf_jit_FMULil(uint32_t fetchdat)
-{
-    return sf_core_FMULil(fetchdat, (uint32_t) sf_jit_operand);
-}
-static int
-sf_jit_FSUBil(uint32_t fetchdat)
-{
-    return sf_core_FSUBil(fetchdat, (uint32_t) sf_jit_operand);
-}
-static int
-sf_jit_FSUBRil(uint32_t fetchdat)
-{
-    return sf_core_FSUBRil(fetchdat, (uint32_t) sf_jit_operand);
-}
-static int
-sf_jit_FDIVil(uint32_t fetchdat)
-{
-    return sf_core_FDIVil(fetchdat, (uint32_t) sf_jit_operand);
-}
-static int
-sf_jit_FDIVRil(uint32_t fetchdat)
-{
-    return sf_core_FDIVRil(fetchdat, (uint32_t) sf_jit_operand);
-}
+
+#    define sf_JIT_MEM(name, optype, load, opname, op, rev)                                                \
+        static int sf_jit_##opname##name(uint32_t fetchdat)                                               \
+        {                                                                                                  \
+            const optype temp = (optype) sf_jit_operand;                                                   \
+            floatx80     b, result;                                                                        \
+            int          flags;                                                                            \
+                                                                                                           \
+            if (!IS_TAG_EMPTY(0) && load(temp, &b)) {                                                      \
+                flags = rev ? sf_fast_arith(op, b, FPU_read_regi(0), i387_get_control_word(), &result)     \
+                            : sf_fast_arith(op, FPU_read_regi(0), b, i387_get_control_word(), &result);    \
+                if (flags >= 0) {                                                                          \
+                    sf_jit_fast_status(flags);                                                             \
+                    FPU_save_regi(result, 0);                                                              \
+                    return 0;                                                                              \
+                }                                                                                          \
+            }                                                                                              \
+            return sf_core_##opname##name(fetchdat, temp);                                                 \
+        }
+
+#    define sf_JIT_REG(name, op, a_st, b_st, dst_st, pop)                                                   \
+        static int sf_jit_##name(uint32_t fetchdat)                                                        \
+        {                                                                                                  \
+            const int i = fetchdat & 7;                                                                    \
+            floatx80  result;                                                                              \
+            int       flags;                                                                               \
+                                                                                                           \
+            if (!IS_TAG_EMPTY(0) && !IS_TAG_EMPTY(i)) {                                                    \
+                flags = sf_fast_arith(op, FPU_read_regi(a_st), FPU_read_regi(b_st),                        \
+                                      i387_get_control_word(), &result);                                   \
+                if (flags >= 0) {                                                                          \
+                    sf_jit_fast_status(flags);                                                             \
+                    FPU_save_regi(result, dst_st);                                                         \
+                    if (pop)                                                                               \
+                        FPU_pop();                                                                         \
+                    return 0;                                                                              \
+                }                                                                                          \
+            }                                                                                              \
+            return sf_core_##name(fetchdat);                                                               \
+        }
+
+/* The core alone, for FDIV and FDIVR */
+#    define sf_JIT_CORE(name, optype, opname)                                  \
+        static int sf_jit_##opname##name(uint32_t fetchdat)                   \
+        {                                                                      \
+            return sf_core_##opname##name(fetchdat, (optype) sf_jit_operand); \
+        }
+
+// clang-format off
+sf_JIT_MEM(s, float32, sf_fast_load_f32, FADD, SF_FAST_ADD, 0)
+sf_JIT_MEM(s, float32, sf_fast_load_f32, FMUL, SF_FAST_MUL, 0)
+sf_JIT_MEM(s, float32, sf_fast_load_f32, FSUB, SF_FAST_SUB, 0)
+sf_JIT_MEM(s, float32, sf_fast_load_f32, FSUBR, SF_FAST_SUB, 1)
+sf_JIT_CORE(s, float32, FDIV)
+sf_JIT_CORE(s, float32, FDIVR)
+sf_JIT_MEM(d, float64, sf_fast_load_f64, FADD, SF_FAST_ADD, 0)
+sf_JIT_MEM(d, float64, sf_fast_load_f64, FMUL, SF_FAST_MUL, 0)
+sf_JIT_MEM(d, float64, sf_fast_load_f64, FSUB, SF_FAST_SUB, 0)
+sf_JIT_MEM(d, float64, sf_fast_load_f64, FSUBR, SF_FAST_SUB, 1)
+sf_JIT_CORE(d, float64, FDIV)
+sf_JIT_CORE(d, float64, FDIVR)
+sf_JIT_MEM(iw, uint16_t, sf_fast_load_i16, FADD, SF_FAST_ADD, 0)
+sf_JIT_MEM(iw, uint16_t, sf_fast_load_i16, FMUL, SF_FAST_MUL, 0)
+sf_JIT_MEM(iw, uint16_t, sf_fast_load_i16, FSUB, SF_FAST_SUB, 0)
+sf_JIT_MEM(iw, uint16_t, sf_fast_load_i16, FSUBR, SF_FAST_SUB, 1)
+sf_JIT_CORE(iw, uint16_t, FDIV)
+sf_JIT_CORE(iw, uint16_t, FDIVR)
+sf_JIT_MEM(il, uint32_t, sf_fast_load_i32, FADD, SF_FAST_ADD, 0)
+sf_JIT_MEM(il, uint32_t, sf_fast_load_i32, FMUL, SF_FAST_MUL, 0)
+sf_JIT_MEM(il, uint32_t, sf_fast_load_i32, FSUB, SF_FAST_SUB, 0)
+sf_JIT_MEM(il, uint32_t, sf_fast_load_i32, FSUBR, SF_FAST_SUB, 1)
+sf_JIT_CORE(il, uint32_t, FDIV)
+sf_JIT_CORE(il, uint32_t, FDIVR)
+
+sf_JIT_REG(FADD_st0_stj, SF_FAST_ADD, 0, i, 0, 0)
+sf_JIT_REG(FADD_sti_st0, SF_FAST_ADD, i, 0, i, 0)
+sf_JIT_REG(FADDP_sti_st0, SF_FAST_ADD, i, 0, i, 1)
+sf_JIT_REG(FMUL_st0_stj, SF_FAST_MUL, 0, i, 0, 0)
+sf_JIT_REG(FMUL_sti_st0, SF_FAST_MUL, 0, i, i, 0)
+sf_JIT_REG(FMULP_sti_st0, SF_FAST_MUL, i, 0, i, 1)
+sf_JIT_REG(FSUB_st0_stj, SF_FAST_SUB, 0, i, 0, 0)
+sf_JIT_REG(FSUB_sti_st0, SF_FAST_SUB, i, 0, i, 0)
+sf_JIT_REG(FSUBP_sti_st0, SF_FAST_SUB, i, 0, i, 1)
+sf_JIT_REG(FSUBR_st0_stj, SF_FAST_SUB, i, 0, 0, 0)
+sf_JIT_REG(FSUBR_sti_st0, SF_FAST_SUB, 0, i, i, 0)
+sf_JIT_REG(FSUBRP_sti_st0, SF_FAST_SUB, 0, i, i, 1)
+// clang-format on
 
 /* The loads and stores (x87_ops_sf_load_store.h) */
 static const sf_jit_op_t *sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat));
@@ -1204,22 +1179,22 @@ sf_jit_lookup(int (*handler)(uint32_t fetchdat))
         { sf_FDIVil_a32, { sf_jit_FDIVil, 4 } },
         { sf_FDIVRil_a16, { sf_jit_FDIVRil, 4 } },
         { sf_FDIVRil_a32, { sf_jit_FDIVRil, 4 } },
-        { sf_FADD_st0_stj, { sf_core_FADD_st0_stj, 0 } },
-        { sf_FADD_sti_st0, { sf_core_FADD_sti_st0, 0 } },
-        { sf_FMUL_st0_stj, { sf_core_FMUL_st0_stj, 0 } },
-        { sf_FMUL_sti_st0, { sf_core_FMUL_sti_st0, 0 } },
-        { sf_FSUB_st0_stj, { sf_core_FSUB_st0_stj, 0 } },
-        { sf_FSUB_sti_st0, { sf_core_FSUB_sti_st0, 0 } },
-        { sf_FSUBR_st0_stj, { sf_core_FSUBR_st0_stj, 0 } },
-        { sf_FSUBR_sti_st0, { sf_core_FSUBR_sti_st0, 0 } },
+        { sf_FADD_st0_stj, { sf_jit_FADD_st0_stj, 0 } },
+        { sf_FADD_sti_st0, { sf_jit_FADD_sti_st0, 0 } },
+        { sf_FMUL_st0_stj, { sf_jit_FMUL_st0_stj, 0 } },
+        { sf_FMUL_sti_st0, { sf_jit_FMUL_sti_st0, 0 } },
+        { sf_FSUB_st0_stj, { sf_jit_FSUB_st0_stj, 0 } },
+        { sf_FSUB_sti_st0, { sf_jit_FSUB_sti_st0, 0 } },
+        { sf_FSUBR_st0_stj, { sf_jit_FSUBR_st0_stj, 0 } },
+        { sf_FSUBR_sti_st0, { sf_jit_FSUBR_sti_st0, 0 } },
         { sf_FDIV_st0_stj, { sf_core_FDIV_st0_stj, 0 } },
         { sf_FDIV_sti_st0, { sf_core_FDIV_sti_st0, 0 } },
         { sf_FDIVR_st0_stj, { sf_core_FDIVR_st0_stj, 0 } },
         { sf_FDIVR_sti_st0, { sf_core_FDIVR_sti_st0, 0 } },
-        { sf_FADDP_sti_st0, { sf_core_FADDP_sti_st0, 0 } },
-        { sf_FMULP_sti_st0, { sf_core_FMULP_sti_st0, 0 } },
-        { sf_FSUBP_sti_st0, { sf_core_FSUBP_sti_st0, 0 } },
-        { sf_FSUBRP_sti_st0, { sf_core_FSUBRP_sti_st0, 0 } },
+        { sf_FADDP_sti_st0, { sf_jit_FADDP_sti_st0, 0 } },
+        { sf_FMULP_sti_st0, { sf_jit_FMULP_sti_st0, 0 } },
+        { sf_FSUBP_sti_st0, { sf_jit_FSUBP_sti_st0, 0 } },
+        { sf_FSUBRP_sti_st0, { sf_jit_FSUBRP_sti_st0, 0 } },
         { sf_FDIVP_sti_st0, { sf_core_FDIVP_sti_st0, 0 } },
         { sf_FDIVRP_sti_st0, { sf_core_FDIVRP_sti_st0, 0 } },
         { sf_FSQRT, { sf_core_FSQRT, 0 } },

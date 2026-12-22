@@ -85,5 +85,31 @@ float32 extF80_to_f32(extFloat80_t a, struct softfloat_status_t *status)
     if (sizeof (int16_t) < sizeof (int32_t)) {
         if (exp < -0x1000) exp = -0x1000;
     }
-    return softfloat_roundPackToF32(sign, exp, sig32, status);
+    {
+        /* softfloat_roundPackToF32 inline for a result in range, its own
+           steps; the function for one that may underflow or overflow */
+        const int16_t exp16 = (int16_t) exp;
+        uint8_t       roundingMode;
+        bool          roundNearEven;
+        uint8_t       roundIncrement, roundBits;
+        uint32_t      sigRef;
+
+        if (0xFD <= (uint16_t) exp16)
+            return softfloat_roundPackToF32(sign, exp16, sig32, status);
+        roundingMode   = softfloat_getRoundingMode(status);
+        roundNearEven  = (roundingMode == softfloat_round_near_even);
+        roundIncrement = 0x40;
+        if (! roundNearEven && (roundingMode != softfloat_round_near_maxMag))
+            roundIncrement = (roundingMode == (sign ? softfloat_round_min : softfloat_round_max)) ? 0x7F : 0;
+        roundBits = sig32 & 0x7F;
+        sigRef = sig32;
+        sig32 = (sig32 + roundIncrement)>>7;
+        sig32 &= ~(uint32_t) (! (roundBits ^ 0x40) & roundNearEven);
+        /* Branchless, as extF80_to_f64: the exponent of a zero, the
+           inexact flag and C1 */
+        exp &= -(int32_t) (sig32 != 0);
+        status->softfloat_exceptionFlags |= ((roundBits != 0) * softfloat_flag_inexact) |
+                                            (((roundBits != 0) & ((sig32 << 7) > sigRef)) * RAISE_SW_C1);
+        return packToF32UI(sign, exp, sig32);
+    }
 }

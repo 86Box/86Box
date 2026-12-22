@@ -406,6 +406,17 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
    store exception and return 0. That much is done here, in the handler. */
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 
+/* x87_ferr_store_hold(0, 0), inline */
+extern uint16_t x87_ferr_store_unmasked;
+extern int      x87_ferr_store_was_es;
+
+static __inline void
+x87_ferr_store_clear(void)
+{
+    x87_ferr_store_unmasked = 0;
+    x87_ferr_store_was_es   = 0;
+}
+
 static __inline uint16_t
 FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
 {
@@ -415,7 +426,7 @@ FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
         fpu_state.swd |= exceptions;
         if ((exceptions & (FPU_EX_Precision | FPU_SW_C1)) == FPU_EX_Precision)
             fpu_state.swd &= ~FPU_SW_C1;
-        x87_ferr_store_hold(0, 0);
+        x87_ferr_store_clear();
         return 0;
     }
     return FPU_exception_raise(fetchdat, exceptions, store);
