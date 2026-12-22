@@ -144,6 +144,10 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         form->addRow(QString(), k.slirpFwd);
 
         layout->addWidget(k.group);
+        /* Sockets C and D only on a machine with a second controller (a
+           docking station's): shown after the hard reset that makes it.
+           Hidden, a socket keeps its setting. */
+        k.group->setVisible(s < pcmcia_socket_count());
 
         connect(k.card, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) {
             sock[s].cfgChanged = 0;

@@ -241,7 +241,7 @@ static struct {
     uint8_t (*read)(int, int, int, void *);
     void (*write)(int, int, int, uint8_t, void *);
     void *priv;
-} cb_slot[2];
+} cb_slot[4];   /* two controllers' */
 static int     n_cb;
 static uint8_t bus_number[8];
 static int     buses_made, cb_slots_made;
@@ -966,6 +966,51 @@ test_interrupts(void)
     memwl(BAR1 + 0x00, 0x0f);
 }
 
+/* A second controller, as in a ThinkPad 380D's port replicator (the first
+   is the 380D's own): it has sockets C and D, and the CardBus cards for them
+   go to it.  Its configuration space is the one cfg() reaches from now on. */
+#define BAR2 0xd0002000u
+#define BAR3 0xd0003000u
+
+static void
+test_second_controller(void)
+{
+    void *dev2;
+
+    /* The first controller's registers where test_config_space() put them. */
+    setcfgl(0, 0x10, BAR0);
+    setcfgl(1, 0x10, BAR1);
+    setcfg(0, 0x04, 0x02);
+    setcfg(1, 0x04, 0x02);
+    CHECK(memrl(BAR1 + 0x08) == 0x30000006, "B empty (%08X)", memrl(BAR1 + 0x08));
+    cardbus_insert(3, &cb_card);   /* before the controller, as at a hard reset */
+    CHECK(!(memrl(BAR1 + 0x08) & 0x30), "a card for D is not in the first controller's B (%08X)", memrl(BAR1 + 0x08));
+    dev2 = device_add(&pcic_pci1131_device);
+    CHECK(pcmcia_socket_count() == 4, "four sockets (%d)", pcmcia_socket_count());
+    CHECK(n_cb == 4, "two more CardBus slots (%d)", n_cb);
+    setcfgl(0, 0x10, BAR2);
+    setcfgl(1, 0x10, BAR3);
+    setcfg(0, 0x04, 0x02);
+    setcfg(1, 0x04, 0x02);
+    CHECK(memrl(BAR2 + 0x08) == 0x30000006, "C empty (%08X)", memrl(BAR2 + 0x08));
+    CHECK((memrl(BAR3 + 0x08) & 0x36) == 0x20, "D holds the CardBus card (%08X)", memrl(BAR3 + 0x08));
+
+    pcmcia_insert(2, &card);
+    CHECK((memrl(BAR2 + 0x08) & 0x36) == 0x10, "a 16-bit card in C (%08X)", memrl(BAR2 + 0x08));
+    cardbus_insert(2, &cb_card);
+    CHECK((memrl(BAR2 + 0x08) & 0x36) == 0x10, "a CardBus card for C refused while it holds one");
+    CHECK(memrl(BAR0 + 0x08) == 0x30000006, "and A, the first controller's, still empty (%08X)", memrl(BAR0 + 0x08));
+    pcmcia_insert(2, NULL);
+    cardbus_insert(3, NULL);
+    CHECK(memrl(BAR3 + 0x08) == 0x30000006, "D's card out");
+
+    /* No memory access after this: the test's map keeps the closed one's. */
+    pcic_pci1131_device.close(dev2);
+    CHECK(pcmcia_socket_count() == 2, "closed: two sockets again");
+    cardbus_insert(2, &cb_card);   /* nothing has C now */
+    cardbus_insert(2, NULL);
+}
+
 int
 main(void)
 {
@@ -981,6 +1026,7 @@ main(void)
     test_interrupts();
     test_cardbus();
     test_windows(dev);
+    test_second_controller();
     pcic_pci1131_device.close(dev);
     CHECK(!pcmcia_controller_present(), "closed");
     CHECK(inb(LEGACY) == 0xff, "and its legacy ports gone");
