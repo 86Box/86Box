@@ -332,12 +332,15 @@ ExpansionTreeBinding::addDevice()
 void
 ExpansionTreeBinding::show(int board, int row)
 {
+    /* Showing another board rebuilds the page and the tree, and a row the
+       page has none for shows the board: keep the row asked for selected. */
+    echo = false;
     if (tabs && board != page->active)
-        tabs->setCurrentIndex(board); // Rebuilds the page for that board.
-    /* A row the page has none for shows the board; keep it selected. */
-    echo = row >= 0;
+        tabs->setCurrentIndex(board);
     page->selectRow(row < 0 ? -1 : row);
     echo = true;
+    tree->select(board, row);
+    updateAdd();
 }
 
 void
