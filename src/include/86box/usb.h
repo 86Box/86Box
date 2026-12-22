@@ -49,8 +49,9 @@ extern int             usb_msd_get_from_internal_name(const char *s);
 extern void            usb_msd_hard_reset(void);
 /* USB ports, as the status bar shows them: the root ports of every
    controller the chipset has wired up, numbered "1", "2", ... in
-   controller order, then the ports of a hub, "<its root port>.<n>". The
-   GUI reads a copy, which the emulation thread keeps current. */
+   controller order, each followed by the ports of the hub on it,
+   "<its root port>.<n>". The GUI reads a copy, which the emulation thread
+   keeps current. */
 #define USB_PORTS_MAX     24
 /* Room for "%i.%i" with any two ints, so the compiler can see that a
    label always fits; the labels in use are much shorter. */

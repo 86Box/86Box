@@ -84,6 +84,13 @@ machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double 
     return 0;
 }
 int
+machine_xt_ec1834_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
+int
 machine_at_nupro592_init(const machine_t *m)
 {
     (void) m;

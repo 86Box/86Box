@@ -16,7 +16,9 @@
 #ifndef EMU_SCSI_TAPE_H
 #define EMU_SCSI_TAPE_H
 
-#define TAPE_NUM           4
+#include <86box/media.h>
+
+#define TAPE_NUM           MEDIA_MAX_DRIVES
 #define TAPE_BUF_SIZE      65536
 #define TAPE_MAX_TRANSFER  0x00ffffffU
 #define TAPE_TIME          10.0

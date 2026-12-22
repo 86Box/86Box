@@ -114,10 +114,9 @@
 
 enum {
     STATE_IDLE = 0,
-    STATE_RECV,
+    STATE_MEDIA,
     STATE_RDATA,
     STATE_RDONE,
-    STATE_SEND,
     STATE_SDATA,
     STATE_SDONE,
     STATE_COMPL
@@ -268,6 +267,7 @@ typedef struct hdc_t {
     uint8_t  sector; /* requested sector# */
     uint8_t  comp;   /* operation completion byte */
     int count;       /* requested sector count */
+    uint32_t lba;    /* validated sector pending media access */
 
     drive_t drives[XTA_NUM]; /* the attached drive(s) */
 
@@ -309,9 +309,15 @@ set_intr(hdc_t *dev)
     }
 }
 
+static uint32_t
+track_start(const hdc_t *dev, const drive_t *drive, uint8_t head)
+{
+    return ((uint32_t) dev->track * drive->hpc + head) * drive->spt;
+}
+
 /* Get the logical (block) address of a CHS triplet. */
 static int
-get_sector(hdc_t *dev, drive_t *drive, off64_t *addr)
+get_sector(hdc_t *dev, const drive_t *drive)
 {
     if (drive->cur_cyl != dev->track) {
         xta_log("%s: get_sector: wrong cylinder %d/%d\n",
@@ -332,8 +338,8 @@ get_sector(hdc_t *dev, drive_t *drive, off64_t *addr)
         return 1;
     }
 
-    /* Calculate logical address (block number) of desired sector. */
-    *addr = ((((off64_t) dev->track * drive->hpc) + dev->head) * drive->spt) + dev->sector;
+    /* XTA sectors are numbered from zero. */
+    dev->lba = track_start(dev, drive, dev->head) + dev->sector;
 
     return 0;
 }
@@ -364,6 +370,29 @@ do_seek(hdc_t *dev, drive_t *drive, int cyl)
         drive->cur_cyl = dev->track;
 }
 
+static int
+sector_count(const dcb_t *dcb)
+{
+    return dcb->count ? dcb->count : 256;
+}
+
+/* Keep the controller's command and bus delays separate from media access.
+   An untimed drive proceeds in this callback, as before. */
+static int
+wait_for_media(hdc_t *dev, const drive_t *drive, uint32_t lba, uint8_t operation)
+{
+    uint8_t continuous = (operation != HDD_OP_SEEK) && (dev->count < sector_count(&dev->dcb));
+    double  delay      = hdd_timing(drive->hdd_num, lba, 1, operation, continuous);
+
+    if (delay == 0.0)
+        return 0;
+
+    dev->state  = STATE_MEDIA;
+    dev->status = STAT_BSY | STAT_DCB;
+    timer_advance_u64(&dev->timer, (uint64_t) (delay * TIMER_USEC));
+    return 1;
+}
+
 /* Format a track or an entire drive. */
 static void
 do_format(hdc_t *dev, drive_t *drive, dcb_t *dcb)
@@ -372,7 +401,6 @@ do_format(hdc_t *dev, drive_t *drive, dcb_t *dcb)
     int     end_cyl;
     int     start_hd;
     int     end_hd;
-    off64_t addr;
 
     /* Get the parameters from the DCB. */
     if (dcb->cmd == CMD_FORMAT_DRIVE) {
@@ -396,7 +424,12 @@ do_format(hdc_t *dev, drive_t *drive, dcb_t *dcb)
 
             /* Activate the status icon. */
             ui_sb_update_icon_write(SB_HDD | HDD_BUS_XTA, 1);
+            if ((dev->track == drive->cur_cyl) && (start_hd < drive->hpc) &&
+                wait_for_media(dev, drive, track_start(dev, drive, start_hd), HDD_OP_SEEK))
+                return;
+            fallthrough;
 
+        case STATE_MEDIA:
 do_fmt:
             /*
              * For now, we don't use the interleave factor (in
@@ -414,11 +447,11 @@ do_fmt:
                     dev->sector = s;
 
                     /* Get address of sector to write. */
-                    if (get_sector(dev, drive, &addr))
+                    if (get_sector(dev, drive))
                         break;
 
                     /* Write the block to the image. */
-                    if (hdd_image_write(drive->hdd_num, addr, 1,
+                    if (hdd_image_write(drive->hdd_num, dev->lba, 1,
                                         (uint8_t *) dev->sector_buf) < 0)
                         dev->sense = ERR_BADTRK;
                 }
@@ -437,6 +470,7 @@ do_fmt:
 
     /* De-activate the status icon. */
     ui_sb_update_icon_write(SB_HDD | HDD_BUS_XTA, 0);
+    set_intr(dev);
 }
 
 /* Execute the DCB we just received. */
@@ -447,7 +481,6 @@ hdc_callback(void *priv)
     dcb_t        *dcb = &dev->dcb;
     drive_t      *drive;
     const dprm_t *params;
-    off64_t       addr;
     int           no_data = 0;
     int           val;
 
@@ -465,11 +498,21 @@ hdc_callback(void *priv)
             break;
 
         case CMD_RECALIBRATE:
+        case CMD_SEEK:
             if (!drive->present) {
                 dev->comp |= COMP_ERR;
                 dev->sense = ERR_NOTRDY;
-            } else {
-                dev->track = drive->cur_cyl = 0;
+            } else if (dev->state == STATE_IDLE) {
+                if (dcb->cmd == CMD_RECALIBRATE)
+                    dev->track = drive->cur_cyl = 0;
+                else
+                    do_seek(dev, drive, dcb->cyl_low | (dcb->cyl_high << 8));
+
+                if (dev->track != drive->cur_cyl) {
+                    dev->comp |= COMP_ERR;
+                    dev->sense = ERR_SEEK;
+                } else if (wait_for_media(dev, drive, track_start(dev, drive, 0), HDD_OP_SEEK))
+                    return;
             }
             set_intr(dev);
             break;
@@ -518,21 +561,14 @@ hdc_callback(void *priv)
                     dev->head   = dcb->head;
                     dev->sector = dcb->sector;
 
-                    /* Get sector count; count=0 means 256. */
-                    dev->count = (int) dcb->count;
-                    if (dev->count == 0)
-                        dev->count = 256;
+                    dev->count   = sector_count(dcb);
                     dev->buf_len = 512;
 
-                    dev->state = STATE_SEND;
-                    fallthrough;
-
-                case STATE_SEND:
                     /* Activate the status icon. */
                     ui_sb_update_icon(SB_HDD | HDD_BUS_XTA, 1);
 do_send:
                     /* Get address of sector to load. */
-                    if (get_sector(dev, drive, &addr)) {
+                    if (get_sector(dev, drive)) {
 read_error:
                         /* De-activate the status icon. */
                         ui_sb_update_icon(SB_HDD | HDD_BUS_XTA, 0);
@@ -540,9 +576,13 @@ read_error:
                         set_intr(dev);
                         return;
                     }
+                    if (wait_for_media(dev, drive, dev->lba, HDD_OP_READ))
+                        return;
+                    fallthrough;
 
+                case STATE_MEDIA:
                     /* Read the block from the image. */
-                    if (hdd_image_read(drive->hdd_num, addr, 1,
+                    if (hdd_image_read(drive->hdd_num, dev->lba, 1,
                                        (uint8_t *) dev->sector_buf) < 0) {
                         dev->sense = ERR_BADTRK;
                         goto read_error;
@@ -602,11 +642,8 @@ read_error:
                         return;
                     }
 
-                    /* Addvance to next sector. */
+                    /* Advance to next sector. */
                     next_sector(dev, drive);
-
-                    /* This saves us a LOT of code. */
-                    dev->state = STATE_SEND;
                     goto do_send;
 
                 default:
@@ -630,16 +667,9 @@ read_error:
                     dev->head   = dcb->head;
                     dev->sector = dcb->sector;
 
-                    /* Get sector count; count=0 means 256. */
-                    dev->count = (int) dev->dcb.count;
-                    if (dev->count == 0)
-                        dev->count = 256;
+                    dev->count   = sector_count(dcb);
                     dev->buf_len = 512;
 
-                    dev->state = STATE_RECV;
-                    fallthrough;
-
-                case STATE_RECV:
                     /* Activate the status icon. */
                     ui_sb_update_icon_write(SB_HDD | HDD_BUS_XTA, 1);
 do_recv:
@@ -687,7 +717,7 @@ do_recv:
                                dev->buf_len);
 
                     /* Get address of sector to write. */
-                    if (get_sector(dev, drive, &addr)) {
+                    if (get_sector(dev, drive)) {
 write_error:
                         /* De-activate the status icon. */
                         ui_sb_update_icon_write(SB_HDD | HDD_BUS_XTA, 0);
@@ -696,9 +726,13 @@ write_error:
                         set_intr(dev);
                         return;
                     }
+                    if (wait_for_media(dev, drive, dev->lba, HDD_OP_WRITE))
+                        return;
+                    fallthrough;
 
+                case STATE_MEDIA:
                     /* Write the block to the image. */
-                    if (hdd_image_write(drive->hdd_num, addr, 1,
+                    if (hdd_image_write(drive->hdd_num, dev->lba, 1,
                                         (uint8_t *) dev->sector_buf) < 0) {
                         dev->sense = ERR_BADTRK;
                         goto write_error;
@@ -715,9 +749,6 @@ write_error:
 
                     /* Advance to next sector. */
                     next_sector(dev, drive);
-
-                    /* This saves us a LOT of code. */
-                    dev->state = STATE_RECV;
                     goto do_recv;
 
                 default:
@@ -727,29 +758,13 @@ write_error:
 
         case CMD_FORMAT_DRIVE:
         case CMD_FORMAT_TRACK:
-            if (drive->present) {
+            if (drive->present)
                 do_format(dev, drive, dcb);
-            } else {
+            else {
                 dev->comp |= COMP_ERR;
                 dev->sense = ERR_NOTRDY;
+                set_intr(dev);
             }
-            set_intr(dev);
-            break;
-
-        case CMD_SEEK:
-            /* Seek to cylinder. */
-            val = (dcb->cyl_low | (dcb->cyl_high << 8));
-            if (drive->present) {
-                do_seek(dev, drive, val);
-                if (val != drive->cur_cyl) {
-                    dev->comp |= COMP_ERR;
-                    dev->sense = ERR_SEEK;
-                }
-            } else {
-                dev->comp |= COMP_ERR;
-                dev->sense = ERR_NOTRDY;
-            }
-            set_intr(dev);
             break;
 
         case CMD_SET_DRIVE_PARAMS:
@@ -935,6 +950,27 @@ hdc_read(uint16_t port, void *priv)
     return ret;
 }
 
+/* A reset or a new DCB must not resume a pending media operation. */
+static void
+cancel_command(hdc_t *dev)
+{
+    timer_disable(&dev->timer);
+    if (!(dev->status & STAT_DCB))
+        return;
+
+    switch (dev->dcb.cmd) {
+        case CMD_READ_SECTORS:
+        case CMD_READ_VERIFY:
+            ui_sb_update_icon(SB_HDD | HDD_BUS_XTA, 0);
+            break;
+        case CMD_WRITE_SECTORS:
+        case CMD_FORMAT_TRACK:
+        case CMD_FORMAT_DRIVE:
+            ui_sb_update_icon_write(SB_HDD | HDD_BUS_XTA, 0);
+            break;
+    }
+}
+
 /* Write to one of the controller registers. */
 static void
 hdc_write(uint16_t port, uint8_t val, void *priv)
@@ -974,11 +1010,14 @@ hdc_write(uint16_t port, uint8_t val, void *priv)
             break;
 
         case 1: /* RESET register */
+            cancel_command(dev);
+            dev->status = 0;
             dev->sense = 0x00;
             dev->state = STATE_IDLE;
             break;
 
         case 2: /* "controller-select" */
+            cancel_command(dev);
             /* Reset the DCB buffer. */
             dev->buf_idx = 0;
             dev->buf_len = sizeof(dcb_t);
@@ -1108,7 +1147,7 @@ xta_init_common(const device_t *info, int type)
             else
                 drive = &dev->drives[hdd[i].xta_channel];
 
-            if (!hdd_image_load(i)) {
+            if (!hdd_image_load_with_preset(i)) {
                 drive->present = 0;
                 continue;
             }

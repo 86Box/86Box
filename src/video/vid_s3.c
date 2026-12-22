@@ -452,6 +452,9 @@ typedef struct s3_t {
         int        input;
         int        len, start;
         int        odf, idf, yuv;
+        uint32_t   mask[(0x1000 + 0x40) / 32];
+        int        mask_count, mask_need, line_pending;
+        int32_t    idx[0x1000 * 2 + 2];
         ATOMIC_INT busy;
     } videoengine;
 
@@ -599,8 +602,44 @@ static uint32_t s3_accel_in_l(uint16_t port, void *priv);
 static uint8_t  s3_pci_read(int func, int addr, int len, void *priv);
 static void     s3_pci_write(int func, int addr, int len, uint8_t val, void *priv);
 static void     s3_visionx68_video_engine_op(uint32_t cpu_dat, s3_t *s3);
+static void     s3_visionx68_video_engine_line(s3_t *s3);
 static void     s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_dat, void *priv);
 static void     s3_short_stroke_start(s3_t *s3, uint8_t ssv);
+
+/* Video Engine pixel formats (8088h bits 22-20 input, 18-16 output): bytes per pixel and, for RGB, each component's
+   shift and width (000 RGB 3-3-2, 011 x-8-8-8, 110 5-5-5, 111 5-6-5; 100 YCbCr/YUV 4:2:2 and 101 raw are 16-bit;
+   001 and 010 are reserved). */
+static const uint8_t s3_ve_bytes[8]    = { 1, 1, 1, 4, 2, 2, 2, 2 };
+static const uint8_t s3_ve_shift[8][3] = {
+    { 5,  2, 0 },
+    { 5,  2, 0 },
+    { 5,  2, 0 },
+    { 16, 8, 0 },
+    { 0,  0, 0 },
+    { 0,  0, 0 },
+    { 10, 5, 0 },
+    { 11, 5, 0 }
+};
+static const uint8_t s3_ve_width[8][3] = {
+    { 3, 3, 2 },
+    { 3, 3, 2 },
+    { 3, 3, 2 },
+    { 8, 8, 8 },
+    { 8, 8, 8 },
+    { 8, 8, 8 },
+    { 5, 5, 5 },
+    { 5, 6, 5 }
+};
+static const uint8_t s3_ve_bayer[8][8] = {
+    { 0,  32, 8,  40, 2,  34, 10, 42 },
+    { 48, 16, 56, 24, 50, 18, 58, 26 },
+    { 12, 44, 4,  36, 14, 46, 6,  38 },
+    { 60, 28, 52, 20, 62, 30, 54, 22 },
+    { 3,  35, 11, 43, 1,  33, 9,  41 },
+    { 51, 19, 59, 27, 49, 17, 57, 25 },
+    { 15, 47, 7,  39, 13, 45, 5,  37 },
+    { 63, 31, 55, 23, 61, 29, 53, 21 }
+};
 
 /* This is needed in order to shorten the obnoxiously long type name. */
 #define eep_params_t nmc93cxx_eeprom_params_t
@@ -2670,7 +2709,17 @@ static void
 s3_accel_write_fifo_l(s3_t *s3, uint32_t addr, uint32_t val)
 {
     if ((addr & 0x1fffc) >= 0x10000 && (addr & 0x1fffc) < 0x18000) {
-        s3_visionx68_video_engine_op(val, s3);
+        if (((s3->chip == S3_VISION868) || (s3->chip == S3_VISION968)) && !s3->videoengine.host_data) {
+            /* Key mask data for the line started by the last 809Ch write. */
+            if (s3->videoengine.line_pending) {
+                s3->videoengine.mask[s3->videoengine.mask_count++] = val;
+                if (s3->videoengine.mask_count >= s3->videoengine.mask_need) {
+                    s3->videoengine.line_pending = 0;
+                    s3_visionx68_video_engine_line(s3);
+                }
+            }
+        } else
+            s3_visionx68_video_engine_op(val, s3);
     } else if ((addr & 0x1fffc) < 0x8000) {
         s3_accel_out_pixtrans_l(s3, val);
     } else if ((addr & 0x1fffc) >= 0x18000) {
@@ -2716,6 +2765,17 @@ s3_accel_write_fifo_l(s3_t *s3, uint32_t addr, uint32_t val)
 
             case 0x1809c:
                 s3->videoengine.dest_base = val & 0xffffff;
+                /* With display memory as the source, the destination address starts a line; with the key mask on
+                   it waits for one mask bit per pixel from the start of the destination's 8 bytes. */
+                if (((s3->chip == S3_VISION868) || (s3->chip == S3_VISION968)) && !s3->videoengine.host_data) {
+                    const int lead = (s3->videoengine.dest_base & 7) / s3_ve_bytes[s3->videoengine.odf];
+
+                    s3->videoengine.mask_count   = 0;
+                    s3->videoengine.mask_need    = (lead + (s3->videoengine.crop & 0xfff) + 31) >> 5;
+                    s3->videoengine.line_pending = (s3->videoengine.cntl & (1 << 26)) && s3->videoengine.mask_need;
+                    if (!s3->videoengine.line_pending)
+                        s3_visionx68_video_engine_line(s3);
+                }
                 break;
 
             default:
@@ -8110,6 +8170,9 @@ s3_accel_read(uint32_t addr, void *priv)
                 return s3->subsys_stat;
             case 0x8505:
                 return s3->subsys_cntl;
+            case 0x18080 ... 0x1809f:
+                /* Video Engine registers: ELSA's NT 4.0 driver polls the busy bit with a byte read of 1809Fh. */
+                return s3_accel_read_l(addr & ~3, priv) >> ((addr & 3) * 8);
             default:
                 return s3_accel_in(addr & 0xffff, priv);
         }
@@ -9641,6 +9704,322 @@ convert_from_rgb32(const int idf, const int odf, const int is_yuv, uint32_t *val
         default:
             break;
     }
+}
+
+static uint32_t
+s3_visionx68_video_engine_read(const s3_t *s3, uint32_t addr, int bytes)
+{
+    uint32_t val = 0;
+
+    for (int b = 0; b < bytes; b++)
+        val |= s3->svga.vram[(addr + b) & s3->vram_mask] << (8 * b);
+    return val;
+}
+
+/* Source pixel j of the line at 8098h: its components widened to 8 bits with zeros (RGB), or Y, Cb, Cr (U, V) of
+   its pair (4:2:2: bytes Y0 Cb Y1 Cr). */
+static void
+s3_visionx68_video_engine_fetch(const s3_t *s3, int fmt, int j, int *c)
+{
+    const uint32_t base = s3->videoengine.src_base;
+
+    if (fmt == 4) {
+        c[0] = s3->svga.vram[(base + (j * 2)) & s3->vram_mask];
+        c[1] = s3->svga.vram[(base + ((j >> 1) * 4) + 1) & s3->vram_mask];
+        c[2] = s3->svga.vram[(base + ((j >> 1) * 4) + 3) & s3->vram_mask];
+        return;
+    }
+
+    const uint32_t val = s3_visionx68_video_engine_read(s3, base + (j * s3_ve_bytes[fmt]), s3_ve_bytes[fmt]);
+
+    for (int i = 0; i < 3; i++)
+        c[i] = ((val >> s3_ve_shift[fmt][i]) & ((1 << s3_ve_width[fmt][i]) - 1)) << (8 - s3_ve_width[fmt][i]);
+}
+
+/* A chroma term of the YCbCr conversion: k / 2^n times c, rounded in sign and magnitude. */
+static int
+s3_visionx68_video_engine_term(int k, int n, int c)
+{
+    const int m = ((k * abs(c)) + (1 << (n - 1))) >> n;
+
+    return (c < 0) ? -m : m;
+}
+
+/* Colour space conversion (8088h bit 30) to RGB 8-8-8, measured on a real Vision968:
+   - YCbCr (bit 19 = 0): Y clamped to 16..235, Cb and Cr to 16..240, then BT.601 with these integer terms, each
+     rounded on its own (exact on all measured pixels; red's and blue's chroma terms have one bit less).
+   - YUV (bit 19 = 1): U and V are signed bytes, Y is taken as it is, coefficients close to full-range BT.601. The
+     chip's rounding is not known: this linear fit is within 1 of the measured values for 97 % of them. */
+static void
+s3_visionx68_video_engine_csc(int yuv, const int *c, int *rgb)
+{
+    int r;
+    int g;
+    int b;
+
+    if (yuv) {
+        const int u = (int8_t) c[1];
+        const int v = (int8_t) c[2];
+
+        r = c[0] + (((1422 * v) + 1402) >> 10);
+        g = c[0] + (((-346 * u) - (725 * v) - 530) >> 10);
+        b = c[0] + (((1800 * u) + 1640) >> 10);
+    } else {
+        const int y  = MIN(MAX(c[0], 16), 235) - 16;
+        const int cb = MIN(MAX(c[1], 16), 240) - 128;
+        const int cr = MIN(MAX(c[2], 16), 240) - 128;
+        const int f  = ((2385 * y) + 986) >> 11;
+
+        r = f + (2 * s3_visionx68_video_engine_term(6537, 13, cr));
+        g = f - s3_visionx68_video_engine_term(801, 11, cb) - s3_visionx68_video_engine_term(6677, 13, cr);
+        b = f + (2 * s3_visionx68_video_engine_term(4131, 12, cb));
+    }
+    rgb[0] = MIN(MAX(r, 0), 255);
+    rgb[1] = MIN(MAX(g, 0), 255);
+    rgb[2] = MIN(MAX(b, 0), 255);
+}
+
+/* RGB 8-8-8 to an output format. With dithering (8088h bit 29) the 8x8 Bayer value of the pixel (line counter and
+   pixel in the line), scaled to the component's step, is added before cutting. With 8088h bit 28 3-3-2 goes through
+   the output table: 256 values onto palette entries 10-245, 20 adjacent pairs merged. */
+static uint32_t
+s3_visionx68_video_engine_pack(const s3_t *s3, int fmt, const int *rgb, int k)
+{
+    const int dither = s3->videoengine.dither ? s3_ve_bayer[s3->videoengine.dm_index & 7][k & 7] : 0;
+    uint32_t  val    = 0;
+
+    if (fmt == 3)
+        return (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+
+    for (int i = 0; i < 3; i++) {
+        const int w = s3_ve_width[fmt][i];
+
+        val |= MIN((rgb[i] + ((dither << (8 - w)) >> 6)) >> (8 - w), (1 << w) - 1) << s3_ve_shift[fmt][i];
+    }
+    if ((fmt == 0) && (s3->videoengine.cntl & (1 << 28)))
+        val = 10 + val - (((val * 20) + 124) >> 8);
+    return val;
+}
+
+typedef struct s3_ve_dda_t {
+    int32_t e;
+    int32_t k1;
+    int32_t k2;
+    int32_t i;
+    int     shrink;
+} s3_ve_dda_t;
+
+/* The source pixel for the next destination pixel. Stretch (808Ch bit 31 = 0): source pixel i, then if the
+   accumulator is >= 0 i advances and K2 is added, else K1. Shrink: the same per source pixel j: if the accumulator
+   is >= 0 pixel j - 1 is written (none at j = 0) and K2 is added, else K1. */
+static int32_t
+s3_visionx68_video_engine_dda(s3_ve_dda_t *dda)
+{
+    if (dda->shrink) {
+        for (int guard = 0; guard < 0x10000; guard++) {
+            const int32_t j = dda->i++;
+
+            if (dda->e >= 0) {
+                dda->e += dda->k2;
+                if (j > 0)
+                    return j - 1;
+            } else
+                dda->e += dda->k1;
+        }
+        return dda->i;
+    }
+
+    const int32_t i = dda->i;
+
+    if (dda->e >= 0) {
+        dda->i++;
+        dda->e += dda->k2;
+    } else
+        dda->e += dda->k1;
+    return i;
+}
+
+/* Video Engine with display memory as the source (808Ch bit 30 = 0): each 809Ch write draws one line, a horizontal
+   stretch or shrink from 8098h to 809Ch; the driver does the vertical scaling by choosing the lines. Measured on a
+   real Vision968 (SPEA V7-Mercury P-64V) with SPEA's and ELSA's DirectDraw blits and sweeps of the registers:
+   - DDA (s3_visionx68_video_engine_dda()): the accumulator starts at half of 8088h bits 11-0 (signed); K1 and K2 are
+     808Ch bits 26-16 and 10-0 (signed). A stretch reads source pixels up to K1 - 1 and repeats the last; 4:2:2
+     repeats the last pair instead, its two Y values in turn. A shrink reads on.
+   - 8094h: the first START (bits 27-16) pixels of the DDA's sequence are skipped, then LENGTH (bits 11-0) pixels
+     are written from 809Ch on.
+   - Filter (8088h bit 31) on the input's components widened to 8 bits (Y, Cb, Cr before a conversion), over the
+     stretched pixels r[]: 01 = 2-4-2 of r[k-1..k+1], 10 = 1-2-2-2-1 of r[k-2..k+2], 00 = bilinear between source
+     pixels i and i + 1, weight 0 at the first pixel taken from a source pixel and round(8 * j / L) eighths, at
+     most 5, at its j-th repeat of L; the first source pixel of a line ramps up to 5/8 instead. The sum of eighths
+     is rounded at a half and cut back to the component's width.
+   - The same format in and out is copied (unused bits 0); others go through RGB 8-8-8, see the helpers above.
+   - Key mask (8088h bit 26): one bit per pixel from the start of the 8 bytes the destination starts in, sent to
+     the data window after the 809Ch write; a pixel is written where its bit equals 808Ch bit 29 (the opposite of
+     the book's description of that bit).
+   - The dithering matrix index (8088h bits 25-23) counts the lines.
+   Not modelled: with the accumulator starting at 0 or more (no driver does that), the real engine sometimes reads
+   source pixel K1 too; a shrink to 1 or 2 pixels leaves it busy for good; 8090h steps other than the drivers' 8/8
+   are not measured. */
+static void
+s3_visionx68_video_engine_line(s3_t *s3)
+{
+    svga_t     *svga      = &s3->svga;
+    int32_t    *idx       = s3->videoengine.idx;
+    const int   idf       = s3->videoengine.idf;
+    const int   odf       = s3->videoengine.odf;
+    const int   bytes     = s3_ve_bytes[odf];
+    const int   mode      = (s3->videoengine.cntl & 0x80000000) ? ((s3->videoengine.stretch_filt_const >> 14) & 3) : 3;
+    const int   csc       = (idf == 4) && (s3->videoengine.cntl & (1 << 30)) && (odf != 4) && (odf != 5);
+    const int   len       = s3->videoengine.crop & 0xfff;
+    const int   start     = (s3->videoengine.crop >> 16) & 0xfff;
+    const int   n         = start + len + 2;
+    const int   lead      = (s3->videoengine.dest_base & 7) / bytes;
+    const int   sense     = !!(s3->videoengine.stretch_filt_const & (1 << 29));
+    s3_ve_dda_t dda       = { 0 };
+    int32_t     last      = 0;
+    int         run_start = 0;
+    int         run_len   = 0;
+
+    dda.e      = s3->videoengine.cntl & 0xfff;
+    dda.k1     = (s3->videoengine.stretch_filt_const >> 16) & 0x7ff;
+    dda.k2     = s3->videoengine.stretch_filt_const & 0x7ff;
+    dda.shrink = s3->videoengine.scale_down;
+    if (dda.e & 0x800)
+        dda.e -= 0x1000;
+    if (dda.k1 & 0x400)
+        dda.k1 -= 0x800;
+    if (dda.k2 & 0x400)
+        dda.k2 -= 0x800;
+    /* Halving rounds down. */
+    dda.e = (dda.e >= 0) ? (dda.e / 2) : -((1 - dda.e) / 2);
+    last  = dda.k1 - 1;
+
+    /* Formats the book has no path for: RGB to 4:2:2 or raw, raw to anything else. */
+    if (!len || (dda.k1 <= 0) || ((idf != 4) && (idf != 5) && ((odf == 4) || (odf == 5))) || ((idf == 5) != (odf == 5)))
+        return;
+
+    s3->videoengine.busy = 1;
+
+    /* RGB repeats its last source pixel; 4:2:2 is clamped by pairs when it is read. */
+    for (int k = 0; k < n; k++) {
+        idx[k] = s3_visionx68_video_engine_dda(&dda);
+        if (!dda.shrink && (idf != 4))
+            idx[k] = MIN(idx[k], last);
+    }
+
+    for (int k = start; k < (start + len); k++) {
+        const int p    = k - start;
+        int       c[3] = { 0, 0, 0 };
+        uint32_t  out;
+
+        if ((k == 0) || (idx[k] != idx[k - 1])) {
+            /* A new source pixel: find how many destination pixels take it. */
+            run_start = k;
+            run_len   = 1;
+            while (((k + run_len) < n) && (idx[k + run_len] == idx[k]))
+                run_len++;
+            if ((k + run_len) == n) {
+                /* The run goes on past the pixels computed: follow the DDA further. */
+                s3_ve_dda_t more = dda;
+
+                while (run_len < 0x2000) {
+                    int32_t j = s3_visionx68_video_engine_dda(&more);
+
+                    if (!more.shrink && (idf != 4))
+                        j = MIN(j, last);
+                    if (j != idx[k])
+                        break;
+                    run_len++;
+                }
+            }
+        }
+
+        if ((s3->videoengine.cntl & (1 << 26)) && (((s3->videoengine.mask[(lead + p) >> 5] >> ((lead + p) & 31)) & 1) != sense))
+            continue;
+
+        if (idf == 5)
+            out = s3_visionx68_video_engine_read(s3, s3->videoengine.src_base + (idx[k] * 2), 2);
+        else {
+            int px[5][3];
+            int w[5];
+            int taps;
+            int first;
+
+            if (mode == 1) {
+                taps  = 3;
+                first = -1;
+                w[0]  = 2;
+                w[1]  = 4;
+                w[2]  = 2;
+            } else if (mode == 2) {
+                taps  = 5;
+                first = -2;
+                w[0]  = 1;
+                w[1]  = 2;
+                w[2]  = 2;
+                w[3]  = 2;
+                w[4]  = 1;
+            } else if (mode == 0) {
+                const int j = k - run_start;
+
+                taps  = 2;
+                first = 0;
+                w[1]  = (run_start == 0) ? MAX(0, 5 - (run_len - 1 - j)) : MIN(5, ((16 * j) + run_len) / (2 * run_len));
+                w[0]  = 8 - w[1];
+            } else {
+                taps  = 1;
+                first = 0;
+                w[0]  = 8;
+            }
+
+            for (int t = 0; t < taps; t++) {
+                /* Bilinear takes the next source pixel, the others neighbouring destination pixels. */
+                int32_t j = (mode == 0) ? (idx[k] + t) : idx[MAX(k + first + t, 0)];
+
+                if (!dda.shrink) {
+                    if (idf == 4)
+                        j = (MIN(j >> 1, last >> 1) * 2) + (j & 1);
+                    else
+                        j = MIN(j, last);
+                }
+                s3_visionx68_video_engine_fetch(s3, idf, j, px[t]);
+            }
+            for (int i = 0; i < 3; i++) {
+                int sum = 0;
+
+                for (int t = 0; t < taps; t++)
+                    sum += w[t] * px[t][i];
+                c[i] = (sum + 4) >> 3;
+            }
+
+            if (idf == 4) {
+                if (csc) {
+                    int rgb[3];
+
+                    s3_visionx68_video_engine_csc(s3->videoengine.yuv, c, rgb);
+                    out = s3_visionx68_video_engine_pack(s3, odf, rgb, p);
+                } else /* 4:2:2 to 4:2:2: Y and the chroma byte of this pixel's half of the pair (not measured). */
+                    out = c[0] | (c[(p & 1) ? 2 : 1] << 8);
+            } else if (idf == odf) {
+                /* Dithering changes nothing here; the output table is taken to apply as for other inputs. */
+                out = 0;
+                for (int i = 0; i < 3; i++)
+                    out |= (c[i] >> (8 - s3_ve_width[odf][i])) << s3_ve_shift[odf][i];
+                if ((odf == 0) && (s3->videoengine.cntl & (1 << 28)))
+                    out = 10 + out - (((out * 20) + 124) >> 8);
+            } else
+                out = s3_visionx68_video_engine_pack(s3, odf, c, p);
+        }
+
+        const uint32_t addr = s3->videoengine.dest_base + (p * bytes);
+
+        for (int b = 0; b < bytes; b++)
+            svga->vram[(addr + b) & s3->vram_mask] = out >> (8 * b);
+        svga->changedvram[(addr & s3->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+    }
+
+    s3->videoengine.dm_index = (s3->videoengine.dm_index + 1) & 7;
+    s3->videoengine.busy     = 0;
 }
 
 /*To Do: Dithering, color space conversion.*/

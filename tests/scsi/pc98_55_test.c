@@ -48,6 +48,14 @@ static scsi_common_t  target_common;
         }                                                              \
     } while (0)
 
+int
+hdd_image_load(int id)
+{
+    (void) id;
+    CHECK(0 && "Synthetic SCSI targets must not load disk images");
+    return 0;
+}
+
 void(pclog)(const char *fmt, ...) { (void) fmt; }
 void(pclog_ex)(const char *fmt, va_list ap)
 {

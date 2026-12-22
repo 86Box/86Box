@@ -33,7 +33,10 @@ extern "C" {
 #include <86box/plat_unused.h>
 }
 
-#define RSM_FRAC 10
+/* Fraction bits of the chip-to-host rate ratio. At 10, truncating e.g.
+ * 48000 / 998400 played the OPNA 0.47% (8 cents) sharp; at 24 the error is
+ * under 1 ppm, and the counters stay well inside their types. */
+#define RSM_FRAC 24
 
 namespace {
 
@@ -51,6 +54,8 @@ public:
     virtual void set_board_irq(int irq)                          = 0;
     virtual void set_extended(bool enabled)                      = 0;
     virtual void set_output_enabled(bool enabled)                = 0;
+    virtual void set_output_gain(int32_t gain)                   = 0;
+    virtual void set_ssg_gain(int32_t gain)                      = 0;
     virtual bool set_adpcm_ram(bool enabled)                     = 0;
 
     uint8_t port_a = 0xffu;
@@ -74,7 +79,9 @@ public:
 
         timer_add(&m_timers[0], pc98_opn_chip::timer_callback<0>, this, 0);
         timer_add(&m_timers[1], pc98_opn_chip::timer_callback<1>, this, 0);
-        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            timer_add(&m_timers[2], pc98_opn_chip::timer_callback<2>, this, 0);
+        } else if constexpr (std::is_same_v<ChipType, ymfm::ymf297>) {
             timer_add(&m_timers[2], pc98_opn_chip::timer_callback<2>, this, 0);
             timer_add(&m_timers[3], pc98_opn_chip::timer_callback<3>, this, 0);
         }
@@ -95,6 +102,10 @@ public:
         for (auto &timer : m_timers)
             timer_disable(&timer);
         timer_disable(&m_busy_timer);
+        if (m_irq_asserted && m_irq) {
+            m_irq_asserted = false;
+            m_irq(m_priv, 0);
+        }
         std::free(m_ram);
     }
 
@@ -192,6 +203,24 @@ public:
     {
         update_to(now());
         m_output_enabled = enabled;
+    }
+
+    void
+    set_output_gain(int32_t gain) override
+    {
+        if (gain == m_output_gain)
+            return;
+        update_to(now());
+        m_output_gain = gain;
+    }
+
+    void
+    set_ssg_gain(int32_t gain) override
+    {
+        if (gain == m_ssg_gain)
+            return;
+        update_to(now());
+        m_ssg_gain = gain;
     }
 
     bool
@@ -300,8 +329,8 @@ public:
             const int32_t l = (int32_t) ((m_oldsamples[0] * (int64_t) (m_rateratio - m_samplecnt) + m_samples[0] * (int64_t) m_samplecnt) / m_rateratio);
             const int32_t r = (int32_t) ((m_oldsamples[1] * (int64_t) (m_rateratio - m_samplecnt) + m_samples[1] * (int64_t) m_samplecnt) / m_rateratio);
 
-            buf[i * 2]     = m_output_enabled ? l : 0;
-            buf[i * 2 + 1] = m_output_enabled ? r : 0;
+            buf[i * 2]     = m_output_enabled ? (int32_t) (((int64_t) l * m_output_gain) / PC98_OPN_GAIN_UNITY) : 0;
+            buf[i * 2 + 1] = m_output_enabled ? (int32_t) (((int64_t) r * m_output_gain) / PC98_OPN_GAIN_UNITY) : 0;
 
             m_samplecnt += 1 << RSM_FRAC;
         }
@@ -333,6 +362,7 @@ public:
     void
     ymfm_update_irq(bool asserted) override
     {
+        m_irq_asserted = asserted;
         if (m_irq)
             m_irq(m_priv, asserted ? 1 : 0);
     }
@@ -420,11 +450,13 @@ private:
         } else if constexpr (ChipType::OUTPUTS == 3) {
             /*
              * YM2608: data[0]/data[1] are FM left/right and data[2] is the
-             * mono SSG, which feeds both sides.
+             * mono SSG, which feeds both sides. The board's analog summing
+             * sets the SSG's level against the rest: by default an eighth,
+             * scaled by the board's SSG gain.
              */
-            const int32_t ssg = out.data[2] / 2;
-            m_samples[0]      = out.data[0] + (ssg >> 2);
-            m_samples[1]      = out.data[1] + (ssg >> 2);
+            const int32_t ssg = (int32_t) (((int64_t) out.data[2] * m_ssg_gain) / (8 * PC98_OPN_GAIN_UNITY));
+            m_samples[0]      = out.data[0] + ssg;
+            m_samples[1]      = out.data[1] + ssg;
         } else {
             /* YM3438: stereo FM/DAC, with no SSG output. */
             m_samples[0] = out.data[0];
@@ -435,7 +467,7 @@ private:
     void
     expire_timer(uint32_t tnum)
     {
-        if constexpr (std::is_same_v<ChipType, ymfm::ymf297>)
+        if constexpr (std::is_same_v<ChipType, ymfm::ymf297> || std::is_same_v<ChipType, ymfm::ym2608>)
             m_chip.timer_expired(tnum);
         else
             m_engine->engine_timer_expired(tnum);
@@ -471,18 +503,23 @@ private:
 
     void (*m_irq)(void *, int) = nullptr;
     void *m_priv               = nullptr;
+    bool  m_irq_asserted       = false;
 
     const uint8_t *m_adpcm_rom      = nullptr;
     uint32_t       m_adpcm_rom_len  = 0u;
     uint8_t       *m_ram            = nullptr;
     bool           m_extended       = false;
     bool           m_output_enabled = true;
+    int32_t        m_output_gain    = PC98_OPN_GAIN_UNITY;
+    int32_t        m_ssg_gain       = PC98_OPN_GAIN_UNITY;
     uint32_t       m_address_port   = 0u;
     uint8_t        m_address_data   = 0u;
     uint8_t        m_irq_enable     = 0x1fu;
     uint8_t        m_board_irq      = 3u;
 
-    static constexpr uint32_t TIMER_COUNT = std::is_same_v<ChipType, ymfm::ymf297> ? 4 : 2;
+    static constexpr uint32_t TIMER_COUNT =
+        std::is_same_v<ChipType, ymfm::ymf297> ? 4 :
+        (std::is_same_v<ChipType, ymfm::ym2608> ? 3 : 2);
     pc_timer_t m_timers[TIMER_COUNT] { };
     pc_timer_t m_busy_timer { };
 };
@@ -581,6 +618,20 @@ pc98_opn_set_output_enabled(pc98_opn_t *chip, int enabled)
 {
     if (chip && chip->chip)
         chip->chip->set_output_enabled(enabled != 0);
+}
+
+void
+pc98_opn_set_output_gain(pc98_opn_t *chip, int32_t gain)
+{
+    if (chip && chip->chip)
+        chip->chip->set_output_gain(gain);
+}
+
+void
+pc98_opn_set_ssg_gain(pc98_opn_t *chip, int32_t gain)
+{
+    if (chip && chip->chip)
+        chip->chip->set_ssg_gain(gain);
 }
 
 int

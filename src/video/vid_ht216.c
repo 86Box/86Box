@@ -50,6 +50,7 @@ typedef struct ht216_t {
 
     uint32_t vram_mask, linear_base;
     uint8_t  adjust_cursor, monitor_type;
+    uint8_t  start_x2;
     uint8_t  clk_sel;
 
     int ext_reg_enable;
@@ -92,6 +93,7 @@ typedef struct ht216_t {
 
 /*Enables A[14:15] of VRAM address in chain-4 modes*/
 #define HT_REG_FC_ECOLRE (1 << 2)
+#define HT_REG_FC_SEQOE  (1 << 4)
 
 #define HT_REG_FE_FBRC   (1 << 1)
 #define HT_REG_FE_FBMC   (3 << 2)
@@ -106,6 +108,7 @@ uint16_t ht216_inw(uint16_t addr, void *priv);
 
 void     ht216_disable(void *priv, uint16_t port);
 void     ht216_enable(void *priv, uint16_t port);
+static void ht216_sleep(ht216_t *ht216);
 
 #define BIOS_G2_GC205_PATH              "roms/video/video7/BIOS.BIN"
 #define BIOS_VIDEO7_VGA_1024I_219_PATH  "roms/video/video7/Video Seven VGA 1024i - BIOS - v2.19 - 435-0062-05 - U17 - 27C256.BIN"
@@ -181,6 +184,21 @@ ht216_recalc_bank_regs(ht216_t *ht216, int mode)
     }
 }
 
+/* The display start: the CRTC's, doubled where the address counter counts
+   in units of 8 bytes (the VRAM II's 256-colour modes), with F6h bits 5-4,
+   the 256 KB bank the display is in, above it. (F6h bit 7 is the split
+   screen's wrap at the bank boundary, not a start address.) */
+static void
+ht216_set_start_address(ht216_t *ht216)
+{
+    svga_t *svga = &ht216->svga;
+
+    svga->memaddr_latch = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
+    if (ht216->start_x2)
+        svga->memaddr_latch <<= 1;
+    svga->memaddr_latch += ((ht216->ht_regs[0xf6] & 0x30) << 12);
+}
+
 void
 ht216_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -199,20 +217,8 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
             ht216->pos_regs[2] = val;
 
-            if ((old ^ val) & 0x01) {
-                ht216_disable(priv, addr);
-
-                if (val & 0x01) {
-                    if (!(ht216->ctl & 0x0010)) {
-                        if (!(ht216->misc & 0x01))
-                            io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-
-                        io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-                        if (ht216->ctl & 0x0008)
-                            ht216_enable(priv, addr);
-                    }
-                }
-            }
+            if ((old ^ val) & 0x01)
+                ht216_sleep(ht216);
             return;
         case 0x104:
             if (ht216->pos_regs[2] == 0x05)
@@ -520,7 +526,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
                 if (svga->crtcreg < 0xe || svga->crtcreg > 0x10) {
                     if ((svga->crtcreg == 0xc) || (svga->crtcreg == 0xd)) {
                         svga->fullchange = 3;
-                        svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
+                        ht216_set_start_address(ht216);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -540,6 +546,23 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
     svga_out(addr, val, svga);
 }
 
+/* The card answers when port 46E8h's bit 3 (enable) is set, its bit 4 (setup)
+   is not, and port 102h's bit 0 is set. Off, it ignores every memory and I/O
+   access but to those two, and its registers keep their values. */
+static void
+ht216_sleep(ht216_t *ht216)
+{
+    ht216_disable(ht216, 0x46e8);
+
+    if ((ht216->pos_regs[2] & 0x01) && ((ht216->ctl & 0x0018) == 0x0008)) {
+        if (!(ht216->misc & 0x01))
+            io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
+
+        io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
+        ht216_enable(ht216, 0x46e8);
+    }
+}
+
 void
 ht216_outw(uint16_t addr, uint16_t val, void *priv)
 {
@@ -548,20 +571,8 @@ ht216_outw(uint16_t addr, uint16_t val, void *priv)
 
     ht216->ctl = val;
 
-    if ((old ^ val) & 0x0008) {
-        ht216_disable(priv, addr);
-
-        if (ht216->pos_regs[2] & 0x01) {
-            if (!(val & 0x0010)) {
-                if (!(ht216->misc & 0x01))
-                    io_sethandler(0x03a0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-
-                io_sethandler(0x03c0, 0x0020, ht216_in, NULL, NULL, ht216_out, NULL, NULL, ht216);
-                if (val & 0x0008)
-                    ht216_enable(priv, addr);
-            }
-        }
-    }
+    if ((old ^ val) & 0x0018)
+        ht216_sleep(ht216);
 }
 
 uint8_t
@@ -768,9 +779,6 @@ ht216_disable(void *priv, uint16_t port)
                 xga->on = 1;
         }
         svga_recalctimings(svga);
-    } else {
-        svga->miscout &= ~0x01;
-        ht216->misc &= ~0x01;
     }
 }
 
@@ -795,9 +803,6 @@ ht216_enable(void *priv, uint16_t port)
                 xga->on = 0;
         }
         svga_recalctimings(svga);
-    } else {
-        svga->miscout |= 0x01;
-        ht216->misc |= 0x01;
     }
 }
 
@@ -862,12 +867,14 @@ ht216_recalctimings(svga_t *svga)
         }
     }
 
-    svga->memaddr_latch |= ((ht216->ht_regs[0xf6] & 0x30) << 12);
+    ht216->start_x2 = 0;
 
-    if (ht216->ht_regs[0xf6] & 0x80)
-        svga->memaddr_latch = ((ht216->ht_regs[0xf6] & 0x30) << 12);
-
-    svga->interlace = ht216->ht_regs[0xe0] & 0x01;
+    /* The GC205 has no E0h; its BIOS sets F8h bit 3 for its 1024x768 modes
+       alone, with 384 lines a field. */
+    if (ht216->id == 0x7070)
+        svga->interlace = !!(ht216->ht_regs[0xf8] & 0x08);
+    else
+        svga->interlace = ht216->ht_regs[0xe0] & 0x01;
 
     if (svga->interlace)
         high_res_256 = (svga->htotal << 3) > (svga->vtotal << 2);
@@ -925,6 +932,7 @@ ht216_recalctimings(svga_t *svga)
                         svga->hdisp++;
                         svga->hdisp *= svga->dots_per_clock;
                         svga->rowoffset <<= 1;
+                        ht216->start_x2 = 1;
                         if ((svga->crtc[0x17] & 0x60) == 0x20) /*Would result in a garbled screen with trailing cursor glitches*/
                             svga->crtc[0x17] |= 0x40;
                     }
@@ -981,21 +989,42 @@ ht216_recalctimings(svga_t *svga)
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 48540000.0; /*DOC-70 from the Video 7 VGA 1024i board*/
             else if ((ht216->clk_sel == 1) && !(ht216->ht_regs[0xf8] & 0x01))
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
-            else
-                svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
+            else {
+                /* The Video 7 boards' own clock generator, as measured in VGADOC;
+                   the CH9201's order is the later HT216 one. */
+                static const double v7_clocks[8] = {
+                    25175000.0, 28322000.0, 30000000.0, 32514000.0, 34000000.0, 36000000.0, 38000000.0, 40000000.0
+                };
+
+                svga->clock = (cpuclock * (double) (1ULL << 32)) / v7_clocks[ht216->clk_sel & 0x07];
+            }
         } else if (ht216->id == 0x7152) {
             if ((ht216->clk_sel == 1) && !(ht216->ht_regs[0xf8] & 0x01))
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
             else
                 svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
+        } else if (ht216->id == 0x7070) {
+            /* The GC205's clocks: those of the Video 7 boards (VGADOC), but
+               2 and 4, which its BIOS's modes need to be 44.9 and 50.35 MHz
+               (1024x768 interlaced at 87 Hz, 640x400 and 640x480 in 256
+               colours at the VGA's rates). */
+            static const double g2_clocks[8] = {
+                25175000.0, 28322000.0, 44900000.0, 32514000.0, 50350000.0, 36000000.0, 38000000.0, 40000000.0
+            };
+
+            svga->clock = (cpuclock * (double) (1ULL << 32)) / g2_clocks[ht216->clk_sel & 0x07];
         } else
             svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(ht216->clk_sel, svga->clock_gen);
     }
 
+    ht216_set_start_address(ht216);
+
+    /* F6h bit 6 clear keeps the display address within 256 KB; that is the
+       bank of bits 5-4, which the mask cannot hold, so it stays unmasked then. */
     if (svga->crtc[0x17] == 0xeb) /*Looks like 1024x768 mono mode expects 512K of video memory*/
         svga->vram_display_mask = 0x7ffff;
     else
-        svga->vram_display_mask = (ht216->ht_regs[0xf6] & 0x40) ? ht216->vram_mask : 0x3ffff;
+        svga->vram_display_mask = (ht216->ht_regs[0xf6] & 0x70) ? ht216->vram_mask : 0x3ffff;
 }
 
 static void
@@ -1091,6 +1120,23 @@ extalu(int op, uint8_t input_a, uint8_t input_b)
     return val;
 }
 
+/* FCh bit 4: in odd/even mode the CPU's bytes go to the planes' consecutive
+   addresses (offset >> 1) instead of every other one; the BIOSes of the HT209
+   and HT216 set it with the CRTC in byte mode for their text modes. */
+static int
+ht216_seq_oddeven(const ht216_t *ht216)
+{
+    const svga_t *svga = &ht216->svga;
+
+    return (ht216->ht_regs[0xfc] & HT_REG_FC_SEQOE) && !svga->chain4 && (svga->crtc[0x17] != 0xeb);
+}
+
+static uint32_t
+ht216_seq_oddeven_addr(uint32_t addr)
+{
+    return (addr & ~0x1ffff) | ((addr & 0x1fffe) >> 1);
+}
+
 static void
 ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_unexpanded)
 {
@@ -1126,7 +1172,10 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
         if (addr & 1)
             writemask2 <<= 1;
 
-        addr &= ~1;
+        if (ht216_seq_oddeven(ht216))
+            addr = ht216_seq_oddeven_addr(addr);
+        else
+            addr &= ~1;
         addr <<= 2;
     } else
         addr <<= 2;
@@ -1543,7 +1592,8 @@ ht216_write(uint32_t addr, uint8_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb)) {
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216))) {
         svga_write_linear(addr, val, svga);
     } else
         ht216_write_common(ht216, addr, val);
@@ -1567,7 +1617,8 @@ ht216_writew(uint32_t addr, uint16_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb))
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216)))
         svga_writew_linear(addr, val, svga);
     else {
         ht216_write_common(ht216, addr, val);
@@ -1595,7 +1646,8 @@ ht216_writel(uint32_t addr, uint32_t val, void *priv)
     else if (svga->chain4 && ((ht216->ht_regs[0xfc] & 0x06) == 0x06))
         addr = (addr & 0xfffeffff) | (prev_addr & 0x10000);
 
-    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb))
+    if (!ht216->ht_regs[0xcd] && !ht216->ht_regs[0xfe] && !(ht216->ht_regs[0xf3] & 0x01) && (svga->crtc[0x17] != 0xeb) &&
+        !(svga->chain2_write && ht216_seq_oddeven(ht216)))
         svga_writel_linear(addr, val, svga);
     else {
         ht216_write_common(ht216, addr, val);
@@ -1698,7 +1750,10 @@ ht216_read_common(ht216_t *ht216, uint32_t addr)
         addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
     } else if (svga->chain2_read && (svga->crtc[0x17] != 0xeb)) {
         readplane = (readplane & 2) | (addr & 1);
-        addr &= ~1;
+        if (ht216_seq_oddeven(ht216))
+            addr = ht216_seq_oddeven_addr(addr);
+        else
+            addr &= ~1;
         addr <<= 2;
     } else
         addr <<= 2;
@@ -1936,6 +1991,10 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     svga->bpp     = 8;
     svga->miscout = 0;
     ht216->misc   = svga->miscout;
+    /* The G-2 GC205's switch 4, read back in F7h bit 3: its BIOS uses the
+       extended registers (1024x768, 256 colours) only when it reads 1. */
+    if (ht216->id == 0x7070)
+        ht216->ht_regs[0xf7] = 0x08;
     svga->hwcursor.cur_ysize = 32;
     ht216->vram_mask         = mem_size - 1;
     svga->decode_mask        = mem_size - 1;

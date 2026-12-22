@@ -1,15 +1,15 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"PO-Revision-Date: 2026-12-22 06:55+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
-"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/vi/"
-">\n"
+"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
+"vi/>\n"
 "Language: vi-VN\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: vi_VN\n"
 "X-Source-Language: en_US\n"
 
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "Buộc khởi độn&g lại"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Buộc khởi động lại vào trình &Setup (giữ nút HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Buộc khởi động lại bằng cách giữ nút HELP, để vào menu trình setup"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -92,7 +92,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Giữ nguyên khung hình &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Ép giữ tỷ lệ k&hung hình máy"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Giữ nguyên khung hình &%1:%2"
@@ -188,13 +188,13 @@ msgid "Change contrast for monochrome display"
 msgstr "Chỉnh tương phản cho màn hình đơn sắc"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Tắt nhân đôi điểm ảnh và dòng"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Card thu hình video:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình"
 
 msgid "Source:"
 msgstr "Nguồn:"
@@ -237,88 +237,98 @@ msgid "Stream URL:"
 msgstr "URL luồng phát:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Đài truyền hình:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Đài truyền hình…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Thẻ thử hình"
 
 msgid "Image"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Local video"
-msgstr ""
+msgstr "Video cục bộ"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Tập tin YUYV thô"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Nhật Bản (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 hình/giây)"
 
 msgid "Images"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Các đài truyền hình ảo được bộ dò truyền hình giả lập nhận,\n"
+"như các bộ dò của card 3dfx Voodoo3 3500 TV và Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Video YUYV thô"
 
 msgid "Video files"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kênh %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cáp %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Đài truyền hình"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Các đài truyền hình phát sóng vào bộ dò đài truyền hình của máy, trên các "
+"kênh của chuẩn phát hình được cài đặt trong phần cài đặt đầu vào tín hiệu "
+"hình. Tập tin video và luồng phát trên mạng được giải mã bằng công cụ "
+"FFmpeg. Nếu không có đài nào, đầu vào hình ảnh được phát sóng trên kênh RF "
+"của nó."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (không có trong chuẩn này)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Image file"
-msgstr ""
+msgstr "Tập tin hình ảnh"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Nhiều thanh màu, hoặc #RRGGBB để có màu đơn thuần"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Select image"
-msgstr ""
+msgstr "Chọn hình ảnh"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Chọn tập tin video"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Đang có hai đài trên %1. Hãy cho mỗi đài một kênh riêng."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 và %2 đang bị trùng tần số. Hãy cho mỗi đài một tần số riêng."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Đài trên %1 không có gì để phát. Chọn một tập tin, luồng phát hoặc hình ảnh."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Thẻ thử màu trên %1 nhận màu dưới định dạng #RRGGBB, hoặc để không để sử "
+"dụng nhiều thanh màu."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Đài trên %1: %2"
 
 msgid "&Media"
 msgstr "&Phương tiện"
@@ -363,7 +373,7 @@ msgid "S&ound"
 msgstr "&Âm thanh"
 
 msgid "&Preferences…"
-msgstr "&Tùy biến…"
+msgstr "Cà&i đặt ứng dụng…"
 
 msgid "Sound &gain…"
 msgstr "Bộ &tăng âm…"
@@ -375,34 +385,34 @@ msgid "Restart &device"
 msgstr "Khởi động lại t&hiết bị"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Gửi &lệnh MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "Hệ thống &GM bật"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "Đặt lại G%S"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "Hệ thống &XG bật"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "Đặt lại &MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Tắt tất cả các &nốt"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Hiện &LCD MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "LCD MIDI"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Luôn &trên cùng"
 
 msgid "&Close"
-msgstr ""
+msgstr "Đón&g"
 
 msgid "Begin trace"
 msgstr "Bắt đầu dò"
@@ -450,16 +460,16 @@ msgid "E&xport to 86F…"
 msgstr "Xuất ra f&ile 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Đĩa mềm &tiếp theo"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Đĩa quang &tiếp theo"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Đĩa mềm trướ&c"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Đĩa quang trướ&c"
 
 msgid "&Mute"
 msgstr "Tắt tiến&g"
@@ -471,13 +481,13 @@ msgid "Mount &folder…"
 msgstr "Gắn thư mụ&c…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Gắn thư mục (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Gắn thư mục (chỉ &UDF)…"
 
 msgid "Preferences"
-msgstr "Tùy biến"
+msgstr "Cài đặt ứng dụng"
 
 msgid "Sound Gain"
 msgstr "Tăng âm"
@@ -486,10 +496,10 @@ msgid "New Image"
 msgstr "Ảnh đĩa mới"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Loại đĩa tháo rời được:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Loại đĩa MO:"
 
 msgid "Settings"
 msgstr "Cài đặt"
@@ -561,13 +571,13 @@ msgid "Frequency:"
 msgstr "Tần số xung:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Hạ xung"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Ép xung"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Mẫu kỹ thuật"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -576,7 +586,7 @@ msgid "FPU:"
 msgstr "FPU:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Đồng vi xử lý Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
@@ -594,28 +604,28 @@ msgid "GB"
 msgstr ""
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Bộ nhớ (RAM):"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Đồng bộ đồng hồ với máy host"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Múi giờ:"
 
 msgid "Local"
-msgstr ""
+msgstr "Địa phương"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Ngày:"
 
 msgid "Match the host"
 msgstr "Chung với máy host"
@@ -687,13 +697,15 @@ msgid "Keyboard:"
 msgstr "Bàn phím:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Lặp lại phím:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Chọn cách thiết lập phím khi nhấn giữ, theo hệ thời gian giả lập hoặc theo "
+"cơ chế lặp phím của máy host."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Bàn phím giả lập"
 
 msgid "Keyboard"
 msgstr "Bàn phím"
@@ -765,7 +777,7 @@ msgid "FM synth driver:"
 msgstr "Driver bộ tổng hợp âm FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Trình điều khiển bộ tổng hợp C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (chính xác hơn)"
@@ -774,16 +786,19 @@ msgid "YMFM (faster)"
 msgstr "YMFM (nhanh hơn)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (chính xác hơn)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Bản cũ"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Đài vô tuyến điện FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Các đài phát sóng vào bộ dò FM giả lập của máy. Các tập tin âm thanh và "
+"luồng phát mạng được giải mã bằng công cụ FFmpeg (trong cài đặt đầu vào tín "
+"hiệu hình)."
 
 msgid "Frequency (MHz)"
 msgstr ""
@@ -822,7 +837,7 @@ msgid "Stream URL (http://, https://, rtp://…)"
 msgstr ""
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Âm thanh của đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Tone frequency in Hz (1000 if empty)"
 msgstr ""
@@ -1234,6 +1249,18 @@ msgid "Network"
 msgstr "Nối mạng"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
+msgstr ""
+
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
 
 msgid "Ports (COM & LPT)"
@@ -5299,6 +5326,12 @@ msgstr ""
 msgid "Telephone Tone Region"
 msgstr ""
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr ""
 
@@ -5306,6 +5339,42 @@ msgid "United Kingdom"
 msgstr ""
 
 msgid "Continental Europe"
+msgstr ""
+
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
 msgstr ""
 
 msgid "Japan"

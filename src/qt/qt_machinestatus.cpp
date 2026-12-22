@@ -124,6 +124,7 @@ struct Pixmaps {
     PixmapSetEmptyActive cdrw;
     PixmapSetEmptyActive dvdrom;
     PixmapSetEmptyActive dvdram;
+    PixmapSetEmptyActive pd;
     PixmapSetEmptyActive hd_dvdrom;
     PixmapSetEmptyActive bdrom;
     PixmapSetEmptyActive rdisk_disabled;
@@ -386,6 +387,7 @@ struct MachineStatus::States {
         pixmaps.cdrw.load(QIcon(":/settings/qt/icons/cdrw.ico"));
         pixmaps.dvdrom.load(QIcon(":/settings/qt/icons/dvdrom.ico"));
         pixmaps.dvdram.load(QIcon(":/settings/qt/icons/dvdram.ico"));
+        pixmaps.pd.load(QIcon(":/settings/qt/icons/pd.ico"));
         pixmaps.hd_dvdrom.load(QIcon(":/settings/qt/icons/hd_dvdrom.ico"));
         pixmaps.bdrom.load(QIcon(":/settings/qt/icons/bdrom.ico"));
         pixmaps.rdisk_disabled.normal                  = QIcon(":/settings/qt/icons/rdisk_disabled.ico").pixmap(pixmap_size);
@@ -401,7 +403,7 @@ struct MachineStatus::States {
         pixmaps.syquest.load(QIcon(":/settings/qt/icons/syquest.ico"));
         pixmaps.mo.load(QIcon(":/settings/qt/icons/mo.ico"));
         pixmaps.tape.load(QIcon(":/settings/qt/icons/tape.ico"));
-        pixmaps.md.load(QIcon(":/settings/qt/icons/mo.ico"));
+        pixmaps.md.load(QIcon(":/settings/qt/icons/md.ico"));
         pixmaps.hd.load(QIcon(":/settings/qt/icons/hard_disk.ico"));
         pixmaps.net.load(QIcon(":/settings/qt/icons/network.ico"));
         /* One icon per USB device kind, named after the device; a flash
@@ -483,7 +485,7 @@ struct MachineStatus::States {
 
     /* The USB icon's menu lists every working port by its own submenu from
        the Media menu, in port order, with a separator where the ports go
-       from the board to a PCI card or a hub. It is made each time it opens,
+       from the board to a PCI card. It is made each time it opens,
        as ports switch on and off and devices come and go. */
     void popupUsbMenu(QPoint pos)
     {
@@ -499,9 +501,12 @@ struct MachineStatus::States {
             QMenu *menu = MediaMenu::ptr->usbPortMenus[k];
             MediaMenu::ptr->usbPortUpdateMenu(k);
             setUsbPortIcon(menu, ports[k]);
-            if ((where >= 0) && (ports[k].where != where))
-                usbMenu->addSeparator();
-            where = ports[k].where;
+            /* A hub's ports stay with the port it is in. */
+            if (ports[k].where != USB_PORT_ON_HUB) {
+                if ((where >= 0) && (ports[k].where != where))
+                    usbMenu->addSeparator();
+                where = ports[k].where;
+            }
             usbMenu->addMenu(menu);
         }
         if (!usbMenu->isEmpty())
@@ -876,6 +881,7 @@ MachineStatus::refreshIcons()
             d->setUsbPortIcon(menu, ports[k]);
             on = on || shown;
         }
+        MediaMenu::ptr->updateSeparators();
         if (d->usb->isHidden() == on)
             d->usb->setHidden(!on);
     }
@@ -1109,6 +1115,8 @@ MachineStatus::refresh(QStatusBar *sbar)
             d->cdrom[i].pixmaps = &d->pixmaps.dvdram;
         else if (cdrom_is_dvd(t))
             d->cdrom[i].pixmaps = &d->pixmaps.dvdrom;
+        else if (cdrom_is_pd(t))
+            d->cdrom[i].pixmaps = &d->pixmaps.pd;
         else if (cdrom_is_cdrw(t))
             d->cdrom[i].pixmaps = &d->pixmaps.cdrw;
         else if (cdrom_is_cdr(t))
@@ -1467,8 +1475,8 @@ MachineStatus::getMessage()
 void
 MachineStatus::updateTip(int tag)
 {
-    int category = tag & 0xfffffff0;
-    int item     = tag & 0xf;
+    int category = tag & ~SB_INDEX_MASK;
+    int item     = tag & SB_INDEX_MASK;
     if (!MediaMenu::ptr)
         return;
     switch (category) {

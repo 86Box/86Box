@@ -50,7 +50,7 @@
 typedef struct dvdram_t {
     cdrom_t *dev;
     void    *log;
-    uint8_t  slot;
+    int      slot;
     uint32_t blocks;
 } dvdram_t;
 
@@ -560,7 +560,7 @@ static const cdrom_ops_t dvdram_ops = {
 void *
 dvdram_image_open(cdrom_t *dev, const char *path)
 {
-    const uint8_t    slot     = HDD_DVDRAM_SLOT(dev->id);
+    const int        slot     = HDD_DVDRAM_SLOT(dev->id);
     hdd_image_info_t info     = { 0 };
     hard_disk_t     *hd       = &(hdd[slot]);
     int              force_wp = 0;

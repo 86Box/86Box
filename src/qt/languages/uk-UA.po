@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
+"PO-Revision-Date: 2026-12-21 17:25+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -1275,6 +1275,24 @@ msgstr "Мережа"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "Отримувати IPv4 й ARP як 802.3 LLC/SNAP"
+
+msgid "Subnet:"
+msgstr "Підмережа:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+"Власна підмережа /24 для цього адаптера SLiRP; тут вказано лише перші три "
+"октети. Залиште поле порожнім, щоб використовувати значення за замовчуванням."
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"Префікси лупбеку (127.0.0.0/8), класів D/E (224.0.0.0/3) та цієї мережі "
+"(0.0.0.0/24) не дозволені."
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"Цей префікс знаходиться за межами приватних діапазонів (10.0.0.0/8, "
+"172.16.0.0/12, 192.168.0.0/16).  Доступ до Інтернету може бути порушений."
 
 msgid "Ports (COM & LPT)"
 msgstr "Порти (COM и LPT)"
@@ -5489,6 +5507,12 @@ msgstr "Покращений модем (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Регіон сигналів телефону"
 
+msgid "Automatic (system language)"
+msgstr "Автоматично (системна мова)"
+
+msgid "Automatic (emulator language)"
+msgstr "Автоматично (мова емулятору)"
+
 msgid "North America"
 msgstr "Півн. Америка"
 
@@ -5497,6 +5521,42 @@ msgstr "Велика Британія"
 
 msgid "Continental Europe"
 msgstr "Конт. Європа"
+
+msgid "Italy"
+msgstr "Італія"
+
+msgid "Greece / former Yugoslavia"
+msgstr "Греція, колишня Югославія"
+
+msgid "Czech Republic / Slovakia"
+msgstr "Чехія, Словаччина"
+
+msgid "Nordic / Latin America"
+msgstr "Скандинавія / Латинська Америка"
+
+msgid "France / francophone Africa"
+msgstr "Франція, франкомовна Африка"
+
+msgid "Russia / CIS"
+msgstr "Росія, країни СНД"
+
+msgid "China"
+msgstr "Китай"
+
+msgid "Hong Kong"
+msgstr "Гонконг"
+
+msgid "Korea"
+msgstr "Корея"
+
+msgid "Australia / Southeast Asia"
+msgstr "Австралія / Південно-Східна Азія"
+
+msgid "New Zealand / Pacific"
+msgstr "Нова Зеландія, Тихий океан"
+
+msgid "Southern Africa / India"
+msgstr "Південна Африка / Індія"
 
 msgid "Japan"
 msgstr "Японія"
@@ -7191,10 +7251,10 @@ msgid "The parent image of this disk image cannot be read."
 msgstr "Не вдається прочитати батьківський образ цього образу диска."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "IRQ для SB"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Адреса SCSI"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "IRQ для SCSI"
