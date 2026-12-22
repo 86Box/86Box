@@ -270,6 +270,7 @@ Settings::showManagerProperty(const QString &target, int row)
         { "RDisk", { PAGE_REMOVABLE, "tabRDisk", "treeViewRDisk" } },
         { "MO", { PAGE_REMOVABLE, "tabMO", "treeViewMO" } },
         { "Tape", { PAGE_REMOVABLE, "tabTape", "treeViewTape" } },
+        { "MD", { PAGE_REMOVABLE, "tabMD", "treeViewMD" } },
         { "Serial", { PAGE_PORTS, "tabSerial" } },
         { "Parallel", { PAGE_PORTS, "tabParallel" } },
         { "IsaRtc", { PAGE_OTHER, "tabGeneral" } },

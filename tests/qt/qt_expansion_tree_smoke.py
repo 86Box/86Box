@@ -63,6 +63,18 @@ sndcard = sb16
 {slot("isa_16-2")} = isa_riser|isa_riser
 {slot("secondary.isa.3")} = comboBoxSoundCard1|sb16
 """, ["ISA expansion riser"]),
+    "twins": ("p55t2p4", f"""
+[Storage controllers]
+scsicard_1 = ncr53c810
+scsicard_2 = ncr53c810
+{DRIVES}
+[Other removable devices]
+md_01_parameters = 01, scsi
+md_01_scsi_location = 1:04
+[Expansion p55t2p4]
+{slot("pci-1")} = comboBoxSCSI1|ncr53c810
+{slot("pci-2")} = comboBoxSCSI2|ncr53c810
+""", ["SCSI 0:03", "SCSI 1:04"]),
     "schematic": ("ap5s", "", []),
     "5161": ("ibmxt", f"""
 [Expansion ibmxt]
@@ -102,6 +114,13 @@ def run(args, folder, library, name, step=0, offset=0):
         output, code = (e.stdout or b"").decode(errors="replace"), "timeout"
     lines = [line for line in output.splitlines() if line.startswith("smoke: ")]
     missing = [text for text in expected if not any(text in line for line in lines)]
+    if name == "twins":
+        # Identical devices must be distinguished by instance. Each drive is
+        # the only child of its controller in this fixture.
+        for slot_no, address in [(1, "0:03"), (2, "1:04")]:
+            if not any(f"Slot {slot_no} | NCR 53c810" in card and f"SCSI {address} |" in drive
+                       for card, drive in zip(lines, lines[1:])):
+                missing.append(f"SCSI {address} under slot {slot_no}")
     ok = code == 0 and any(line.startswith("smoke: PASS") for line in lines) and not missing
     print(f"{'PASS' if ok else 'FAIL'} {name} ({machine})" + (f", other machines {offset + 1}/{step}" if step else "")
           + ("" if ok else f": exit {code}, missing {missing}"),

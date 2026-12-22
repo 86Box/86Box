@@ -146,7 +146,11 @@ DeviceTree::addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QStri
     /* An empty slot or socket is greyed, so what the machine holds stands out. */
     if (entry.empty) {
         const int size = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, tree);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         item->setIcon(0, QIcon(entry.icon.pixmap(QSize(size, size), devicePixelRatioF(), QIcon::Disabled)));
+#else
+        item->setIcon(0, QIcon(entry.icon.pixmap(QSize(size, size), QIcon::Disabled)));
+#endif
         item->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
     }
     return item;

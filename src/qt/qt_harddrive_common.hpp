@@ -110,6 +110,8 @@ public:
     bool    unowned(int group) const { return groups[group].type == GroupNone; }
     /** @brief The card or onboard device that owns a group, or nullptr. */
     const device_t *owner(int group) const { return groups[group].device; }
+    int ownerInstance(int group) const { return groups[group].instance; }
+    bool onboard(int group) const { return groups[group].onboard; }
     /**
      * @brief Sort key of a group.
      *

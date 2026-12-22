@@ -287,13 +287,6 @@ scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int
             scsi_plan_take(owners, &next, scsi_plan_buses(dev, i + 1, 0), dev, i + 1, 0);
         }
     }
-    for (int i = 0; i < NET_CARD_MAX; i++) {
-        if (net[i] > NET_INTERNAL) {
-            const device_t *dev = network_card_getdevice(net[i]);
-
-            scsi_plan_take(owners, &next, scsi_plan_buses(dev, i + 1, 0), dev, i + 1, 0);
-        }
-    }
     for (int i = 0; i < SCSI_CARD_MAX; i++) {
         if (scsi[i] > SCSI_CARD_INTERNAL) {
             const device_t *dev = scsi_card_getdevice(scsi[i]);

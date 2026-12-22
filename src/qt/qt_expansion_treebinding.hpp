@@ -83,7 +83,6 @@ private:
     void    updateAdd();
     void    addDevice();
     int     categoryPage() const; // Index in categoryPages, or -1.
-    QString categoryToDo() const;
     bool    cardCategory() const;
     void    addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
     void    addMemory(QVector<Expansion::TreeEntry> &entries, int parent);
@@ -95,29 +94,26 @@ private:
                      int index);
 
     /* An entry edited on another page: the target and row of
-       Settings::showManagerProperty(), and the drive it is, if any. */
+       Settings::showManagerProperty(). */
     struct Other {
         const char *target;
         int         index;
-        const char *tab   = nullptr; // The tab to show on the page,
-        const char *view  = nullptr; // or the DriveTreeView of a drive,
-        int         drive = -1;      // and its slot there.
+        const char *tab   = nullptr; // Optional tab on the destination page.
     };
     QVector<Other> others;
-    void           open(const Other &other);
+    void           open(Other other);
     /* Where the onboard devices go: the motherboard's first bus, and its
        ISA bus for the ports. Entry indices, 0 for the machine. */
     int systemNode = 0;
     int isaNode    = 0;
-    /* The slot entry of each card, by its device, to hang its drives on. */
-    QHash<const _device_ *, int> cardNodes;
+    /* The slot entry of each card, by device and instance, to hang its drives on. */
+    QHash<QPair<const _device_ *, int>, int> cardNodes;
     QHash<int, int>              lptNodes; // LPT port index -> entry index.
     bool                         echo = true;
     /* What Add does on a node, by its board and row: the free slots of a
-       bus or the empty slot itself, or, where it is still to do, such as
-       on a storage controller or the memory, a note saying so. */
+       bus or the empty slot itself, a memory socket or a settings page. */
     QHash<QPair<int, int>, QVector<int>> freeSlots;
-    QHash<QPair<int, int>, QString>      toDo;
+    QSet<QPair<int, int>>                memoryRows;
     QHash<QPair<int, int>, Other>        addOpens;   // Pages Add opens.
     QVector<QPair<int, int>>             emptySlots; // In the order shown.
     QPushButton                         *add = nullptr;
