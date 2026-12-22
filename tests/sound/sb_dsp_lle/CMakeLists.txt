@@ -25,6 +25,8 @@ add_executable(sb_dsp_firmware_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_lle.c")
 target_link_libraries(sb_dsp_firmware_tests PRIVATE sb_dsp_mcu_test_core)
 add_executable(sb_dsp_midi_empty_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_midi_empty.c")
 target_link_libraries(sb_dsp_midi_empty_tests PRIVATE sb_dsp_mcu_test_core)
+add_executable(sb_dsp_adc_fifo_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_adc_fifo.c")
+target_link_libraries(sb_dsp_adc_fifo_tests PRIVATE sb_dsp_mcu_test_core)
 include("${SB_DSP_ROOT}/tests/test_ipo.cmake")
 add_executable(sb_dsp_resource_tests resources_test.c)
 target_include_directories(sb_dsp_resource_tests PRIVATE
@@ -41,6 +43,11 @@ function(add_sb_firmware_test name file major minor)
         add_test(NAME "sb_dsp_resources_${name}" COMMAND sb_dsp_resource_tests
             "${SB_DSP_FIRMWARE_DIR}/${file}" "${major}" "${minor}")
         set_tests_properties("sb_dsp_resources_${name}" PROPERTIES TIMEOUT 15)
+        if(major EQUAL 4)
+            add_test(NAME "sb_dsp_adc_fifo_${name}" COMMAND sb_dsp_adc_fifo_tests
+                "${SB_DSP_FIRMWARE_DIR}/${file}" "${minor}")
+            set_tests_properties("sb_dsp_adc_fifo_${name}" PROPERTIES TIMEOUT 30)
+        endif()
         if(major EQUAL 4 AND (minor EQUAL 13 OR minor EQUAL 16))
             add_test(NAME "sb_dsp_empty_mpu_${name}" COMMAND sb_dsp_midi_empty_tests
                 "${SB_DSP_FIRMWARE_DIR}/${file}" "${minor}")

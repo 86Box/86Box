@@ -34,10 +34,12 @@ struct ct1741_t {
     uint8_t            done8, done16, irq8, irq16, drq8, drq16;
     uint8_t            dac_done_pending;
     uint8_t            reported_drq;
-    uint8_t            dac_fifo[FIFO_SIZE][4], adc_fifo[FIFO_SIZE][4];
+    uint8_t            dac_fifo[FIFO_SIZE][4];
+    uint16_t           adc_fifo[FIFO_SIZE], adc_out, adc_left, adc_right;
+    int16_t            dac_right;
     uint8_t            dac_head, dac_tail, adc_head, adc_tail;
     uint8_t            dac_count, adc_count;
-    uint8_t            dac_r, dac_h, adc_r, adc_h;
+    uint8_t            dac_r, adc_out_ready, adc_ready, adc_bypass_r, adc_input_r;
     uint64_t           sample_phase, cycles;
     sb_dsp_uart_t      uart;
     uint8_t            mpu_uart, mpu_in_full, mpu_out_full, mpu_in, mpu_out;
@@ -93,10 +95,7 @@ port_write(void *priv, int port, uint8_t data)
 static uint16_t
 count8_read(const ct1741_t *d)
 {
-    uint32_t count = d->count8;
-    if (!(d->mode & 0x40))
-        count <<= 1;
-    return count - 1;
+    return d->count8 - 1;
 }
 
 static uint8_t
@@ -139,7 +138,8 @@ xdata_read(void *priv, uint16_t addr)
         case 0x16:
             return 0xf8 | d->adc_ctrl;
         case 0x17:
-            return (d->mode & 1) ? 0x80 : 0;
+            return 0x3c | (d->adc_count == FIFO_SIZE)
+                | (!d->adc_count << 1) | (d->adc_out_ready << 6) | (d->adc_ready << 7);
         case 0x1b:
             {
                 int16_t left = 0, right = 0;
@@ -196,7 +196,7 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
             break;
         case 0x08:
             if (data & 4) {
-                d->count8 = ((uint32_t) d->len8 >> !(d->mode & 0x40)) + 1;
+                d->count8 = (uint32_t) d->len8 + 1;
                 d->done8  = 0;
                 d->drq8   = 0;
                 if (!d->done16)
@@ -225,8 +225,8 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
         case 0x0e:
             if (((d->dac_ctrl & 1) && !(data & 1)) || (!(d->dac_ctrl & 4) && (data & 4))) {
                 d->dac_head = 0;
-                d->dac_tail = d->dac_r = d->dac_h = 0;
-                d->dac_count                      = 0;
+                d->dac_tail = d->dac_r = 0;
+                d->dac_count           = 0;
             }
             d->dac_ctrl = data & 7;
             if (d->cb.speaker)
@@ -234,7 +234,7 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
             break;
         case 0x10:
             if (data & 4) {
-                d->count16 = ((uint32_t) d->len16 >> !(d->mode & 0x80)) + 1;
+                d->count16 = (uint32_t) d->len16 + 1;
                 d->done16  = 0;
                 d->drq16   = 0;
                 if (!d->done8)
@@ -255,10 +255,10 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
             d->len16 = (d->len16 & 0x00ff) | (data << 8);
             break;
         case 0x16:
-            if (((d->adc_ctrl & 1) && !(data & 1)) || (!(d->adc_ctrl & 4) && (data & 4))) {
+            if ((d->adc_ctrl & 1) && !(data & 1)) {
                 d->adc_head = 0;
-                d->adc_tail = d->adc_r = d->adc_h = 0;
-                d->adc_count                      = 0;
+                d->adc_tail = d->adc_count = 0;
+                d->adc_out_ready = d->adc_ready = d->adc_input_r = d->adc_bypass_r = 0;
             }
             d->adc_ctrl = data & 7;
             break;
@@ -306,31 +306,32 @@ dma_done(ct1741_t *d, int word)
 static void
 dack_write(ct1741_t *d, int word, uint16_t data)
 {
-    uint8_t *sample = d->dac_fifo[d->dac_head];
+    uint8_t  *sample = d->dac_fifo[d->dac_head];
+    const int done   = word ? !--d->count16 : !--d->count8;
+    const int mono   = d->mode & (word ? 0x80 : 0x40);
     if (word) {
         sample[d->dac_r * 2]     = data;
         sample[d->dac_r * 2 + 1] = data >> 8;
-        if (!(d->mode & 0x80)) {
-            d->dac_r ^= 1;
-            if (d->dac_r)
+    } else
+        sample[d->dac_r * 2] = data;
+    if (!mono) {
+        d->dac_r ^= 1;
+        if (d->dac_r) {
+            if (!done)
                 return;
-        }
-    } else {
-        sample[d->dac_h + d->dac_r * 2] = data;
-        if (d->mode & 1) {
-            d->dac_h ^= 1;
-            if (d->dac_h)
-                return;
-        }
-        if (!(d->mode & ((d->mode & 1) ? 0x80 : 0x40))) {
-            d->dac_r ^= 1;
-            if (d->dac_r)
-                return;
+            /* A terminal count may follow only the left channel. Do not
+               fetch a nonexistent right-channel DMA unit to finish a frame. */
+            uint16_t right = (uint16_t) d->dac_right;
+            if (!(d->mode & (word ? 0x20 : 0x10)))
+                right ^= 0x8000;
+            sample[2] = word ? right : right >> 8;
+            sample[3] = right >> 8;
+            d->dac_r  = 0;
         }
     }
     d->dac_head = (d->dac_head + 1) % FIFO_SIZE;
     d->dac_count++;
-    if (word ? !--d->count16 : !--d->count8) {
+    if (done) {
         dma_done(d, word);
         return;
     }
@@ -345,35 +346,62 @@ dack_write(ct1741_t *d, int word, uint16_t data)
 static void
 dack_read_advance(ct1741_t *d, int word)
 {
-    if (word) {
-        if (!(d->mode & 0x80)) {
-            d->adc_r ^= 1;
-            if (d->adc_r)
-                return;
-        }
-    } else {
-        if (!(d->mode & 1)) {
-            d->adc_h ^= 1;
-            if (d->adc_h)
-                return;
-        }
-        if (!(d->mode & ((d->mode & 1) ? 0x40 : 0x80))) {
-            d->adc_r ^= 1;
-            if (d->adc_r)
-                return;
-        }
-    }
-    d->adc_tail = (d->adc_tail + 1) % FIFO_SIZE;
-    d->adc_count--;
+    d->adc_out_ready = 0;
     if (word ? !--d->count16 : !--d->count8) {
         dma_done(d, word);
         return;
     }
-    if ((d->adc_ctrl & 4) || !d->adc_count) {
-        if (word)
-            d->drq16 = 0;
-        else
-            d->drq8 = 0;
+    if (word)
+        d->drq16 = 0;
+    else
+        d->drq8 = 0;
+}
+
+static void
+adc_prefetch(ct1741_t *d)
+{
+    /* Native CT3990: sixteen channel samples plus a readable output latch,
+       independently of mono/stereo and byte/word DMA. With the sample clock
+       stopped, the existing output can be consumed but no next word loads. */
+    if (d->freq && !(d->adc_ctrl & 1) && !d->adc_out_ready && d->adc_count) {
+        d->adc_out  = d->adc_fifo[d->adc_tail];
+        d->adc_tail = (d->adc_tail + 1) % FIFO_SIZE;
+        d->adc_count--;
+        d->adc_out_ready = 1;
+        d->adc_ready     = 0;
+    }
+    if (d->adc_out_ready) {
+        if ((d->mode & 1) && !(d->mode & 2) && !(d->ctrl8 & 2) && !d->done8 && d->count8)
+            d->drq8 = 1;
+        if (!(d->mode & 1) && !(d->ctrl16 & 2) && !d->done16 && d->count16)
+            d->drq16 = 1;
+    }
+}
+
+static void
+adc_sample(ct1741_t *d)
+{
+    /* Bit 1 holds input in FIFO mode; native bypass mode ignores it.
+       Acquisition runs independently of the host DMA pause state. */
+    if ((d->adc_ctrl & 1) || (!(d->adc_ctrl & 4) && (d->adc_ctrl & 2)))
+        return;
+    int16_t l = 0, r = 0;
+    if (d->cb.input)
+        d->cb.input(d->cb.priv, &l, &r);
+    d->adc_left               = l;
+    d->adc_right              = r;
+    const int      word       = !(d->mode & 1);
+    const int      mono       = d->mode & (word ? 0x80 : 0x40);
+    const uint16_t samples[2] = { (uint16_t) l, (uint16_t) r };
+    for (int channel = 0; channel < (mono ? 1 : 2); channel++) {
+        d->adc_ready = 1;
+        if (d->adc_count >= ((d->adc_ctrl & 4) ? 1 : FIFO_SIZE))
+            break;
+        d->adc_fifo[d->adc_head] = samples[mono ? 0 : d->adc_input_r];
+        d->adc_head              = (d->adc_head + 1) % FIFO_SIZE;
+        d->adc_count++;
+        d->adc_input_r = mono ? 0 : !d->adc_input_r;
+        adc_prefetch(d);
     }
 }
 
@@ -409,20 +437,23 @@ dma_service(ct1741_t *d, int word)
     } else {
         if (d->adc_ctrl & 1)
             return;
-        if (!d->adc_count)
+        if (!d->adc_out_ready)
             return;
-        const uint8_t *sample = d->adc_fifo[d->adc_tail];
-        uint16_t       data   = sample[d->adc_r * 2 + d->adc_h];
-        if (word)
-            data = sample[d->adc_r * 2] | (sample[d->adc_r * 2 + 1] << 8);
-        if (d->cb.dma_write && d->cb.dma_write(d->cb.priv, word, data))
+        const int      mono   = d->mode & (word ? 0x80 : 0x40);
+        const uint16_t sample = (d->adc_ctrl & 4) ? ((d->adc_bypass_r && !mono) ? d->adc_right : d->adc_left) : d->adc_out;
+        const uint16_t data   = word ? sample ^ ((d->mode & 0x20) ? 0 : 0x8000)
+                                     : (sample >> 8) ^ ((d->mode & 0x10) ? 0 : 0x80);
+        if (d->cb.dma_write && d->cb.dma_write(d->cb.priv, word, data)) {
+            d->adc_bypass_r = mono ? 0 : !d->adc_bypass_r;
             dack_read_advance(d, word);
+        }
     }
 }
 
 static void
 sample_tick(ct1741_t *d)
 {
+    adc_sample(d);
     if (d->mode & 2) {
         /* INT0 is clocked once per sample. Older ROMs use edge-triggered
            INT0 without writing the later firmware's register-05 clear. */
@@ -445,8 +476,11 @@ sample_tick(ct1741_t *d)
         left ^= 0x8000;
         right ^= 0x8000;
     }
-    if (d->dac_count && d->cb.output)
-        d->cb.output(d->cb.priv, left, right);
+    if (d->dac_count) {
+        d->dac_right = right;
+        if (d->cb.output)
+            d->cb.output(d->cb.priv, left, right);
+    }
 
     if (d->dac_count) {
         d->dac_tail = (d->dac_tail + 1) % FIFO_SIZE;
@@ -465,25 +499,6 @@ sample_tick(ct1741_t *d)
         d->drq8 = 1;
     if (!(d->ctrl16 & 2) && !d->done16 && d->count16)
         d->drq16 = 1;
-    if (!(word ? d->ctrl8 & 2 : d->ctrl16 & 2) && (d->adc_count < ((d->adc_ctrl & 4) ? 1 : FIFO_SIZE))) {
-        int16_t l = 0, r = 0;
-        if (d->cb.input)
-            d->cb.input(d->cb.priv, &l, &r);
-        uint8_t *adc = d->adc_fifo[d->adc_head];
-        if (word) {
-            adc[0] = (l >> 8) ^ ((d->mode & 0x10) ? 0 : 0x80);
-            adc[2] = (r >> 8) ^ ((d->mode & 0x10) ? 0 : 0x80);
-        } else {
-            const uint16_t a = l ^ ((d->mode & 0x20) ? 0 : 0x8000);
-            const uint16_t b = r ^ ((d->mode & 0x20) ? 0 : 0x8000);
-            adc[0]           = a;
-            adc[1]           = a >> 8;
-            adc[2]           = b;
-            adc[3]           = b >> 8;
-        }
-        d->adc_head = (d->adc_head + 1) % FIFO_SIZE;
-        d->adc_count++;
-    }
 }
 
 static void
@@ -503,13 +518,14 @@ cycle_tick(void *priv)
     ct1741_t *d = priv;
     d->cycles++;
     sb_dsp_uart_tick(&d->uart);
-    if (d->freq && (!(d->ctrl8 & 2) || !(d->ctrl16 & 2) || (d->mode & 2) || d->dac_count)) {
+    if (d->freq) {
         d->sample_phase += UINT64_C(46615120) * d->freq;
         if (d->sample_phase >= UINT64_C(2000000) * 262144) {
             d->sample_phase -= UINT64_C(2000000) * 262144;
             sample_tick(d);
         }
     }
+    adc_prefetch(d);
     drq_update(d);
     dma_service(d, 0);
     dma_service(d, 1);
@@ -531,10 +547,11 @@ ct1741_reset(ct1741_t *d)
     d->adc_head = d->dac_head = 0;
     d->adc_tail = d->dac_tail = 0;
     d->adc_count = d->dac_count = 0;
-    d->dac_r = d->adc_r = d->dac_h = d->adc_h = 0;
+    d->dac_r = d->adc_out_ready = d->adc_ready = d->adc_bypass_r = d->adc_input_r = 0;
     d->done8 = d->done16 = d->irq8 = d->irq16 = d->drq8 = d->drq16 = 0;
     d->sample_phase                                                = 0;
     d->dac_done_pending                                            = 0;
+    d->dac_right                                                   = 0;
     d->reported_drq                                                = 0xff;
     drq_update(d);
     memset(d->adc_fifo, 0, sizeof(d->adc_fifo));

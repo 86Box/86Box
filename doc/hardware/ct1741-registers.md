@@ -80,9 +80,9 @@ not evidence that the FIFO stores one word. FIFO-enabled cases read FDh
 before the word and BDh afterward; FIFO-disabled cases read FCh then BCh.
 06h/07h remain F0h in these snapshots.
 
-The current model does not implement all native 0Fh/17h flag transitions,
-clock-domain handshakes or 07h phase semantics. Those observations are kept
-as reference data, not asserted as passing full-device fidelity tests.
+Further probes below establish the stable ADC FIFO states. Exact transient
+clock-domain handshakes, the complete 0Fh flag map and 07h phase semantics
+remain outside this validation.
 
 An earlier 8-bit FIFO observation ended with probe exit 5; it is excluded
 from the successful fixture. The first variable-length DMA attempt stopped
@@ -90,6 +90,61 @@ at its initial-count guard because a prepare interval had already moved DMA;
 its partial transcript is also excluded. The successful version records the
 current address and validates that the remaining pinned buffer is sufficient.
 All of these attempts restored the driver, resources and mixer.
+
+## Controlled ADC drain and exact DMA lengths
+
+The subsequent `fifo-dma-clock` probe keeps 09h running at divisor 1 and tests
+16h bit 1 separately. With FIFO enabled and bit 1 set, both mono and stereo
+drain exactly 17 channel samples before becoming empty. In bypass mode, that
+bit does not stop new acquisition. Merely toggling DMA pause does not make a
+clock-stopped FIFO continue draining.
+
+The word-DMA `fifo-dma-depth` and byte-DMA `fifo-dma-byte-reserved` groups each
+test 13 requested lengths in mono and stereo. Their results agree exactly:
+
+| Successful DMA units after a full FIFO | Stable 17h after the drain |
+| --- | --- |
+| 1 through 15 | 7Ch |
+| 16 | 7Eh |
+| 17 | 3Eh |
+| Requests larger than 17 | Stop at 17; 17h remains 3Eh |
+
+The byte test reserves the unused 16-bit PCM direction with an open,
+non-started handle, so the Linux v4.9 driver selects its documented 8-bit DMA
+capture path. Its first unreserved attempt was rejected by ALSA's format
+selection before any probe DMA; that failed attempt is excluded.
+
+The model now stores channel samples rather than stereo frames in the ADC
+queue. It represents the 17 readable samples as a 16-entry queue and output
+latch, preserves channel order under backpressure, and permits the existing
+output to be consumed when the sample clock is stopped. It models the measured
+input hold and stable ready/empty/full flags. Conversion to the selected
+signedness/width occurs at the DMA bus, with a separate current-channel bypass
+path. Its prefetch timing is not a cycle-accurate characterization of the
+physical ASIC's clock crossings.
+
+The `fifo-raw` and `fifo-repeat` groups also record that direct 1Bh reads and
+16h=4 writes do not clear a full FIFO in the tested sequences. The model no
+longer clears the ADC queue merely on the transition to bypass. The measured
+16h=1 then 0 reset sequence still clears it.
+
+Native single-cycle capture and muted playback additionally test lengths
+1, 2, 3, 5, 7, 8, 9, 15, 16 and 17 in mono/stereo. They use pinned ALSA
+buffers, with playback speaker-off verified before unmasking DMA. Word-DMA
+playback and byte/word capture matched the programmed lengths, including odd
+stereo lengths. The first byte-playback sweep has one anomalous stereo
+16-byte request that advanced by one byte; its transcript remains included,
+and its cause is not assigned. It is not a universal expected-result table.
+An additional 60-case byte-playback run adds clock/counter readback and
+matches all 60 programmed lengths. The added polling changes MCU phase;
+it does not establish the cause of the earlier one-byte observation.
+One combined before-counter telemetry value in that repeat is negative and
+is incomplete; it is preserved and excluded from counter-readback claims.
+The confirmed odd-length cases do not round up to a complete stereo frame.
+The model's two counters
+now count byte/word bus units; a terminal left-only DAC update does not fetch
+an additional right-channel unit. The model holds the prior right output for
+that partial update; native DAC edge timing/analog behavior was not recorded.
 
 ## Regression coverage
 
@@ -104,3 +159,10 @@ with PCM active; original 4.16 remains silent in both conditions. This protects
 the original firmware's false-ready behavior from accidental emulator fixes.
 See [`ct1741-midi-observations.md`](ct1741-midi-observations.md) for instruction
 traces and the distinction from a physical-card Hanging Note reproduction.
+
+`tools/test_sb_dsp_adc_fifo.c` adds 188 FIFO and transfer-length cases per
+original SB16 ROM: 52 byte/word mono/stereo drains, 68 capture lengths and
+68 playback lengths. Across six supplied SB16 ROMs this is 1128 cases. The
+previous implementation fails both the stable FIFO-state check and a
+one-byte stereo playback request by consuming two bytes. Existing stereo
+capture, duplex, pause/resume and resource-routing tests run alongside it.

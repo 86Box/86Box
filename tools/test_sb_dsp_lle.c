@@ -395,8 +395,11 @@ main(int argc, char **argv)
         run(d, 100000);
         assert(t.writes == 32 && (word ? t.irq16 : t.irq8));
         fprintf(stderr, "ADC%d: first=%04x\n", word ? 16 : 8, t.captured[0]);
-        for (int i = 0; i < 32; i++)
+        for (int i = 0; i < 32; i++) {
+            if (t.captured[i] != (word ? 0x1200 : 0x92))
+                fprintf(stderr, "ADC%d sample %d=%04x\n", word ? 16 : 8, i, t.captured[i]);
             assert(t.captured[i] == (word ? 0x1200 : 0x92));
+        }
     }
     if (atoi(argv[2]) == 3) {
         t.armed = 0;
@@ -432,8 +435,11 @@ main(int argc, char **argv)
             send(d, 0);
             run(d, 20000);
             assert(t.writes == 32 && (word ? t.irq16 : t.irq8));
-            for (int i = 0; i < 32; i++)
+            for (int i = 0; i < 32; i++) {
+                if (t.captured[i] != ((i & 1) ? (word ? 0xcc00 : 0xcc) : (word ? 0x1200 : 0x12)))
+                    fprintf(stderr, "ADC stereo%d sample %d=%04x\n", word ? 16 : 8, i, t.captured[i]);
                 assert(t.captured[i] == ((i & 1) ? (word ? 0xcc00 : 0xcc) : (word ? 0x1200 : 0x12)));
+            }
             t.armed = 0;
             reset(d);
             t.writes = 0;
@@ -528,7 +534,8 @@ main(int argc, char **argv)
             reset(d);
             send(d, 0x0f);
             send(d, 0x05);
-            const int warm_bits = atoi(argv[3]) == 13 ? 2 : atoi(argv[3]) == 16 ? 3 : 0;
+            const int warm_bits = atoi(argv[3]) == 13 ? 2 : atoi(argv[3]) == 16 ? 3
+                                                                                : 0;
             assert(receive(d) == (value | warm_bits | 0xf8));
             send(d, 0x0f);
             send(d, 0x09);
@@ -593,7 +600,7 @@ main(int argc, char **argv)
                 run(d, 10000);
                 assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
             }
-            const uint8_t posted[] = {0, 0x5a, 0xa5, 0xfe};
+            const uint8_t posted[] = { 0, 0x5a, 0xa5, 0xfe };
             for (unsigned i = 0; i < sizeof(posted); i++) {
                 send(d, 0x0e);
                 send(d, 2);

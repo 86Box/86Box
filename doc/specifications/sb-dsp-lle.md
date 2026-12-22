@@ -82,6 +82,13 @@ while firmware-specific DEh/DFh and warm-boot writes remain in the original ROM.
 See [`ct1741-registers.md`](../hardware/ct1741-registers.md) for exact probes and
 the remaining FIFO flag/clock-handshake limitations.
 
+The ADC FIFO stores channel samples rather than complete stereo frames; the
+native 8/16-bit mono/stereo drain boundary is 17 samples. Input hold, output
+readiness and stable 17h empty/full states follow the CT3990 probes. Both DMA
+engines count byte/word bus units, so odd stereo lengths do not consume an
+extra unit. Exact FIFO clock crossings and native partial-DAC analog timing
+remain unvalidated.
+
 Each DMA terminal count generates an INT1 edge, including when the other
 DMA engine completes during an interrupt handler. Host acknowledgement of
 IRQ8 preserves pending IRQ16, and vice versa.
@@ -199,6 +206,11 @@ flag and stale-byte transmission. Those tests are still reported as stream
 differences. The public empty-input test preserves the firmware behavior;
 physical-card byte-for-byte Hanging Note validation remains separate.
 
+The ADC FIFO/length suite additionally runs 188 cases for each of the six
+original SB16 ROMs: byte/word mono/stereo drain boundaries and single-cycle
+capture/playback lengths 1 through 17. This covers 1128 cases alongside the
+existing 480 resource-routing checks, without embedding firmware in a test.
+
 ### Windows MME probe
 
 `tools/test_sb_dsp_win32.c` is an optional, CRT-free Win32 guest program.
@@ -229,6 +241,23 @@ device fails readiness checks. A missing external MIDI endpoint is explicitly
 skipped. This program is separate from the host CTest suite and does not prove
 that a guest's installed drivers or PnP configuration are working.
 
+Validate the written disk, main audio capture and the JSON response from
+`midi trace read` with the optional standard-library-only host tool:
+
+```sh
+python tools/analyze_sb_dsp_win32.py --image DSP-MME.img \
+  --audio capture/main.wav --midi-json midi-capture.json --output report
+```
+
+It checks the guest log, exact ADC lengths and injected 1 kHz energy, all 576
+MIDI bytes and their MCU origin, and six long bipolar 500 Hz output segments.
+Five-ms windows separate the intentional short abort/reopen tone from full
+queued playback. Both channels require at least 300 complete-cycle crossings,
+pitch within 10 Hz and no internal period over 3 ms in the measured segment.
+The tool rejects `python -O`; assertions must remain active. A negative control
+that removes 200 ms from one full test tone is rejected despite an unchanged
+successful guest log, ADC files and MIDI trace.
+
 The initial Windows 98 image had a separate Code 15 resource conflict between
 MPU ports 300h-301h and a stale NE2000 device. Removing that device on a private
 copy cleared the conflict. HLE then exposed working Creative wave endpoints,
@@ -242,8 +271,8 @@ its own 0Eh/0Fh command handlers.
 Four consecutive read pairs on the physical CT3990 / DSP 4.13 returned
 05h=FBh and 09h=F8h. The native probe performed no X-bus register writes or
 explicit DSP reset; driver parameters, PnP resources and mixer state were
-verified restored. Register 05h readback remains incomplete in the model;
-the idle measurement does not establish its full status/mode semantics.
+verified restored. At that revision only the idle readback was established;
+the subsequent complete low-bit sweep and repair are documented above.
 
 With this repair, the offscreen Windows 98/AWE64 Gold guest passed all six
 playback formats and three capture formats above, including queued-buffer
