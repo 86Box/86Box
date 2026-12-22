@@ -1604,11 +1604,9 @@ sb_ct1335_mixer_write(uint16_t addr, uint8_t val, void *priv)
         mixer->regs[0x01] = val;
     } else {
         if (mixer->index == 0) {
-            /* Reset */
+            /* Reset: master and MIDI at level 4 (-11 dB), CD and voice at 0 (-46 dB) */
             mixer->regs[0x02] = mixer->regs[0x06] = 0x08;
-            mixer->regs[0x08]                     = 0x00;
-            /* Changed default from -46dB to 0dB*/
-            mixer->regs[0x0a] = 0x06;
+            mixer->regs[0x08] = mixer->regs[0x0a] = 0x00;
         } else {
             mixer->regs[mixer->index] = val;
             switch (mixer->index) {
@@ -1680,10 +1678,18 @@ sb_ct1345_mixer_write(uint16_t addr, uint8_t val, void *priv)
             /* Reset */
             mixer->regs[0x0a] = mixer->regs[0x0c] = 0x00;
             mixer->regs[0x0e]                     = 0x00;
-            /* Changed default from -11dB to 0dB */
-            mixer->regs[0x04] = mixer->regs[0x22] = 0xee;
-            mixer->regs[0x26] = mixer->regs[0x28] = 0xee;
-            mixer->regs[0x2e]                     = 0x00;
+            if (sb->creative_mixer) {
+                /* Voice, master and MIDI at level 4 (-11 dB), CD and line in
+                   at 0 (-46 dB), unused bits set. */
+                mixer->regs[0x04] = mixer->regs[0x22] = 0x99;
+                mixer->regs[0x26]                     = 0x99;
+                mixer->regs[0x28] = mixer->regs[0x2e] = 0x11;
+            } else {
+                /* The compatible chips' defaults are often not documented: 0 dB. */
+                mixer->regs[0x04] = mixer->regs[0x22] = 0xee;
+                mixer->regs[0x26] = mixer->regs[0x28] = 0xee;
+                mixer->regs[0x2e]                     = 0x00;
+            }
             sb_dsp_set_stereo(&sb->dsp, mixer->regs[0x0e] & 2);
         } else if (sb->dsp.sb_subtype == SB_SUBTYPE_CLONE_AZTPR16_0X09) {
             mixer->regs[mixer->index] = val;
@@ -1947,21 +1953,35 @@ sb_ct1745_mixer_write(uint16_t addr, uint8_t val, void *priv)
         sb_log("CT1745: [W] %02X = %02X\n", mixer->index, val);
 
         if (mixer->index == 0) {
-            /* Reset: Changed defaults from -14dB to 0dB */
+            /* Reset */
+            if (sb->creative_mixer) {
+                /* Master, voice and MIDI at level 24 (-14 dB), CD, line in and
+                   microphone at 0 (-62 dB), PC speaker at 0 (-18 dB). */
+                mixer->regs[0x30] = mixer->regs[0x31] = 0xc0;
+                mixer->regs[0x32] = mixer->regs[0x33] = 0xc0;
+                mixer->regs[0x34] = mixer->regs[0x35] = 0xc0;
+                mixer->regs[0x36] = mixer->regs[0x37] = 0x00;
+                mixer->regs[0x3b]                     = 0x00;
 
-            mixer->regs[0x30] = mixer->regs[0x31] = 0xf8;
-            mixer->regs[0x32] = mixer->regs[0x33] = 0xf8;
-            mixer->regs[0x34] = mixer->regs[0x35] = 0xf8;
-            mixer->regs[0x36] = mixer->regs[0x37] = 0xf8;
+                mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L);
+                mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R);
+            } else {
+                /* The compatible chips' defaults are not documented: 0 dB. */
+                mixer->regs[0x30] = mixer->regs[0x31] = 0xf8;
+                mixer->regs[0x32] = mixer->regs[0x33] = 0xf8;
+                mixer->regs[0x34] = mixer->regs[0x35] = 0xf8;
+                mixer->regs[0x36] = mixer->regs[0x37] = 0xf8;
+                /* Speaker control - it appears to be in steps of 64. */
+                mixer->regs[0x3b] = 0x80;
+
+                mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L | INPUT_MIDI_L);
+                mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R | INPUT_MIDI_R);
+            }
             mixer->regs[0x38] = mixer->regs[0x39] = 0x00;
 
             mixer->regs[0x3a] = 0x00;
-            /* Speaker control - it appears to be in steps of 64. */
-            mixer->regs[0x3b] = 0x80;
 
             mixer->regs[0x3c] = (OUTPUT_MIC | OUTPUT_CD_R | OUTPUT_CD_L | OUTPUT_LINE_R | OUTPUT_LINE_L);
-            mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L | INPUT_MIDI_L);
-            mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R | INPUT_MIDI_R);
 
             mixer->regs[0x3f] = mixer->regs[0x40] = 0x00;
             mixer->regs[0x41] = mixer->regs[0x42] = 0x00;
