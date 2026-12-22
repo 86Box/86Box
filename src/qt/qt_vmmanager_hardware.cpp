@@ -1,5 +1,6 @@
 /* Hardware and storage pages for the classic 86Box new machine wizard. */
 #include "qt_vmmanager_addmachine.hpp"
+#include "qt_vmmanager_storage.hpp"
 #include "qt_machine_selector.hpp"
 #include "qt_filefield.hpp"
 #include "qt_harddrive_common.hpp"
@@ -397,6 +398,10 @@ public:
                 disk.read_only = 1;
             }
         }
+        if (create->isChecked() && !differencing() && !fits(geometry())) {
+            QMessageBox::warning(this, tr("Hard disk"), tr("The selected disk size is not supported by %1.").arg(bus->currentText()));
+            return false;
+        }
         if (!isoPath().isEmpty() && !validFile(isoPath())) {
             QMessageBox::warning(this, tr("CD-ROM drive"), tr("Select a readable ISO image or clear the path."));
             return false;
@@ -518,9 +523,12 @@ private:
     hdd_image_info_t geometry() const
     {
         hdd_image_info_t d{};
-        d.sector_size = type() == HDD_BUS_SASI ? 256 : 512;
-        if (type() == HDD_BUS_SASI)
+        const bool pc98Sasi = type() == HDD_BUS_SASI && adapter().id != HDC_INTERNAL;
+        d.sector_size = pc98Sasi ? 256 : 512;
+        if (pc98Sasi)
             Harddrives::sasiGeometry(size->value(), d.cylinders, d.heads, d.spt);
+        else if (type() == HDD_BUS_MFM)
+            VMManager::Storage::mfmGeometry(size->value(), d.cylinders, d.heads, d.spt);
         else
             hdd_image_calc_chs(&d.cylinders, &d.heads, &d.spt, size->value());
         return d;

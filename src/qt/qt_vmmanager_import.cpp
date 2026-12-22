@@ -2,6 +2,7 @@
  * 86Box VM Manager - import a copy of an existing machine
  */
 #include "qt_vmmanager_addmachine.hpp"
+#include "qt_vmmanager_storage.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -171,7 +172,8 @@ public:
 
 class ImportReview final : public QWizardPage {
     ImportSource *source;
-    QLabel *from = new QLabel, *to = new QLabel, *contents = new QLabel;
+    QLabel *from = new QLabel, *to = new QLabel, *contents = new QLabel, *notice = new QLabel;
+    QByteArray config;
 public:
     explicit ImportReview(ImportSource *input) : source(input)
     {
@@ -179,7 +181,7 @@ public:
         setSubTitle(tr("A new machine will be created in your library."));
         auto *form = new QFormLayout(this);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        for (auto *label : { from, to, contents }) {
+        for (auto *label : { from, to, contents, notice }) {
             label->setTextFormat(Qt::PlainText);
             label->setWordWrap(true);
             label->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -187,8 +189,6 @@ public:
         form->addRow(tr("Source:"), from);
         form->addRow(tr("Destination:"), to);
         form->addRow(tr("Contents:"), contents);
-        auto *notice = new QLabel(tr("Absolute paths still point to the original files. Check disk paths before starting the machine."));
-        notice->setWordWrap(true);
         form->addRow(notice);
         auto *settings = new QCheckBox(tr("&Open settings after import"));
         registerField("openSettings", settings);
@@ -198,7 +198,21 @@ public:
     void initializePage() override
     {
         from->setText(source->mode->currentIndex() == ImportSource::Paste ? tr("Pasted configuration") : source->path->text());
-        to->setText(QDir::toNativeSeparators(destination(wizard())));
+        const QDir target(destination(wizard()));
+        to->setText(QDir::toNativeSeparators(target.path()));
+        if (source->mode->currentIndex() == ImportSource::Folder) {
+            QStringList external;
+            config = VMManager::Storage::rebaseMedia(source->config, source->root, target, external);
+            notice->setText(external.isEmpty() ? QString()
+                : tr("Media outside the folder will not be copied. Writes can affect the original files (%1).")
+                    .arg(QDir::toNativeSeparators(external.first()) + (external.size() > 1 ? "…" : "")));
+            notice->setToolTip(external.join('\n'));
+        } else {
+            config = source->config;
+            notice->setText(tr("Absolute paths still point to the original files. Check disk paths before starting the machine."));
+            notice->setToolTip({});
+        }
+        notice->setVisible(!notice->text().isEmpty());
         contents->setText(source->files.isEmpty() ? tr("Configuration only")
             : tr("%1 files (%2)").arg(source->files.size() + 1).arg(QLocale().formattedDataSize(source->bytes)));
     }
@@ -215,7 +229,7 @@ public:
             return fail(tr("Choose an unused machine name in an existing folder."));
         if (source->mode->currentIndex() == ImportSource::Folder) {
             const auto relative = source->root.relativeFilePath(parent.canonicalPath());
-            if (!QDir::isAbsolutePath(relative) && relative != ".." && !relative.startsWith("../"))
+            if (!VMManager::Storage::outsideFolder(relative))
                 return fail(tr("The destination cannot be inside the source folder."));
         }
         // Publish the machine only after its complete file tree is ready.
@@ -252,7 +266,7 @@ public:
         }
         QFile cfg(temp.filePath(CONFIG_FILE));
         if (!cfg.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
-            cfg.write(source->config) != source->config.size() || !cfg.flush())
+            cfg.write(config) != config.size() || !cfg.flush())
             return fail(cfg.errorString());
         cfg.close();
         if (!QDir().rename(stage.path(), target))

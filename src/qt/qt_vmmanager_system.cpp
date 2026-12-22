@@ -27,6 +27,7 @@
 #include <QWindow>
 #include "qt_util.hpp"
 #include "qt_vmmanager_system.hpp"
+#include "qt_vmmanager_storage.hpp"
 // #include "qt_vmmanager_details_section.hpp"
 #include "qt_vmmanager_detailsection.hpp"
 
@@ -56,6 +57,7 @@ extern "C" {
 #include <86box/fdd.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdc.h>
+#include <86box/hdd.h>
 #include <86box/gameport.h>
 #include <86box/isartc.h>
 #include <86box/isamem.h>
@@ -866,65 +868,30 @@ VMManagerSystem::setupVars()
     }
     display_table[VMManager::Display::Name::Voodoo] = voodoo_name;
 
-    // Drives
-    // First the number of disks
-    QMap<QString, int> disks;
-    for (const auto &key : disk_config.keys()) {
-        // Assuming the format hdd_NN_*
-        if (!key.startsWith("hdd_") || !key.endsWith("_parameters") || disk_config.value(key).isEmpty())
-            continue;
-        QStringList pieces = key.split('_');
-        QString     disk   = QString("%1_%2").arg(pieces.at(0), pieces.at(1));
-        if (!disk.isEmpty()) {
-            disks[disk] = 1;
+    // Disk slots in a saved configuration need not be consecutive.
+    const auto disks = Storage::diskRows(disk_config, HDD_NUM);
+    QStringList diskDevices;
+    for (const auto &disk : disks) {
+        unsigned sectorSize = 512;
+        if (disk.bus == "SASI") {
+            // The sector size is stored in the image, not in hdd_NN_parameters.
+            const auto path = config_file.absoluteDir().absoluteFilePath(disk.path).toUtf8();
+            if (disk.path.isEmpty() || image_is_pc98_native(path.constData())) {
+                hdd_image_info_t info{};
+                if (!disk.path.isEmpty() && hdd_image_probe(path.constData(), &info) == HDD_IMAGE_OK)
+                    sectorSize = info.sector_size;
+                else if (ci >= 0 && IS_ARCH(ci, MACHINE_PC98))
+                    sectorSize = 256;
+            }
         }
+        const auto mib = disk.sizeMiB(sectorSize);
+        const auto capacity = mib > 1000 ? QString::number(mib / 1024.0, 'f', 1) + " " + tr("GiB")
+                                         : QString::number(mib) + " " + tr("MiB");
+        const auto prefix = disks.size() > 1 ? tr("Disk %1:").arg(disk.slot + 1) + " " : QString();
+        diskDevices.append(QString("%1%2 (%3)").arg(prefix, capacity, disk.bus));
+        propertyRows[Field::Disks].append(disk.slot);
     }
-    // Next, the types
-    QHash<QString, int> bus_types;
-    for (const auto &key : disks.keys()) {
-        auto        disk_parameter_key = QString("%1_parameters").arg(key);
-        QStringList pieces             = disk_config[disk_parameter_key].split(",");
-        QString     bus_type           = pieces.value(pieces.length() - 1).trimmed();
-        bus_types[bus_type]            = 1;
-    }
-    QString disks_display = tr("%n disk(s)", "", disks.count());
-    if (disks.count()) {
-        disks_display.append(" / ").append(bus_types.keys().join(", ").toUpper());
-    }
-    //    display_table[VMManager::Display::Name::Disks] = disks_display;
-
-    // Drives
-    QString new_disk_display;
-    for (const auto &key : disks.keys()) {
-        auto disk_parameter_key = QString("%1_parameters").arg(key);
-        // Converting a string to an int back to a string to remove the zero (e.g. 01 to 1)
-        auto        disk_number = QString::number(key.split("_").last().toInt());
-        QStringList pieces      = disk_config[disk_parameter_key].split(",");
-        QString     sectors     = pieces.value(0).trimmed();
-        QString     heads       = pieces.value(1).trimmed();
-        QString     cylinders   = pieces.value(2).trimmed();
-        QString     bus_type    = pieces.value(pieces.length() - 1).trimmed();
-        // Add separator for each subsequent value, skipping the first
-        if (!new_disk_display.isEmpty()) {
-            new_disk_display.append(QString("%1").arg(VMManagerDetailSection::sectionSeparator));
-        }
-        int     diskSizeRaw = (cylinders.toInt() * heads.toInt() * sectors.toInt()) >> 11;
-        QString diskSizeFinal;
-        QString unit = tr("MiB");
-        if (diskSizeRaw > 1000) {
-            unit          = tr("GiB");
-            diskSizeFinal = QString::number(diskSizeRaw * 1.0 / 1024, 'f', 1);
-        } else {
-            diskSizeFinal = QString::number(diskSizeRaw);
-        }
-        // Only prefix each disk when there are multiple disks
-        QString diskNumberDisplay = disks.count() > 1 ? tr("Disk %1:").arg(disk_number).append(" ") : "";
-        new_disk_display.append(QString("%1%2 %3 (%4)").arg(diskNumberDisplay, diskSizeFinal, unit, bus_type.toUpper()));
-    }
-    if (new_disk_display.isEmpty()) {
-        new_disk_display = tr("No disks");
-    }
-    display_table[VMManager::Display::Name::Disks] = new_disk_display;
+    display_table[Field::Disks] = diskDevices.isEmpty() ? tr("No disks") : diskDevices.join(VMManagerDetailSection::sectionSeparator);
 
     // Floppy & CD-ROM
     QStringList floppyDevices;
