@@ -1155,6 +1155,10 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
     int interp;
     int filt;
 
+    double vol_mic   = 1.0;
+    double vol_linel = 1.0;
+    double vol_liner = 1.0;
+
     /* sb_freq is 0 until the guest programs a rate  */
     if (rate <= 0)
         return;
@@ -1196,12 +1200,21 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
     sel_r_linel = (mixer->input_selector_right & INPUT_LINE_L) != 0;
     sel_r_liner = (mixer->input_selector_right & INPUT_LINE_R) != 0;
 
+    /* The CT1745 records the sources after their volumes, but not through the
+       output switches that line_l and line_r include. The microphone's AGC
+       (43h) is not emulated. */
+    if (sb->creative_mixer) {
+        vol_mic   = mixer->mic;
+        vol_linel = sb_att_2dbstep_5bits[mixer->regs[0x38] >> 3] / 32768.0;
+        vol_liner = sb_att_2dbstep_5bits[mixer->regs[0x39] >> 3] / 32768.0;
+    }
+
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) line[c];
-        const int32_t cap_r = (int32_t) line[c + 1];
+        const int32_t cap_l = (int32_t) lrint(line[c] * vol_linel);
+        const int32_t cap_r = (int32_t) lrint(line[c + 1] * vol_liner);
 
         /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
-        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
+        const int32_t mic = (int32_t) lrint((((int32_t) host[c] + (int32_t) host[c + 1]) / 2) * vol_mic);
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel) + (cap_r * sel_l_liner);
         int32_t mix_r = (mic * sel_r_mic) + (cap_l * sel_r_linel) + (cap_r * sel_r_liner);
@@ -5724,6 +5737,7 @@ sb_16_init(const device_t *info)
     sb_dsp_setdma16(&sb->dsp, device_get_config_int("dma16"));
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     if (sb->opl_enabled) {
@@ -6104,6 +6118,7 @@ sb_ct2720_init(const device_t *info)
     fm_driver_get_cs(FM_YMF262, &sb->opl);
     sb_dsp_init(&sb->dsp, device_get_config_int("dspver"), SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_set_real_opl(&sb->dsp, 1);
+    sb->creative_mixer   = 1;
     sb->dsp.asp_disabled = !device_get_config_int("asp");
     sb_dsp_irq_attach(&sb->dsp, sb_ct2720_sb_irq, dev);
     sb_dsp_dma_attach(&sb->dsp, sb_ct2720_dma_readb, sb_ct2720_dma_readw,
@@ -6197,6 +6212,7 @@ sb_16_reply_mca_init(UNUSED(const device_t *info))
     sb_dsp_init(&sb->dsp, SB16_DSP_405, SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6258,6 +6274,7 @@ sb_16_pnp_init(UNUSED(const device_t *info))
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init(&sb->dsp, dspver, SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6367,6 +6384,7 @@ sb_vibra16_pnp_init(UNUSED(const device_t *info))
     sb_dsp_init(&sb->dsp, (info->local == SB_VIBRA16XV) ? SBAWE64_DSP_416 : SBAWE32_DSP_413, SB_SUBTYPE_DEFAULT, sb);
     /* The ViBRA 16XV does 16-bit DMA through 8-bit DMA. */
     sb_dsp_setdma16_supported(&sb->dsp, info->local != SB_VIBRA16XV);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6564,6 +6582,7 @@ sb_awe32_init(const device_t *info)
     sb_dsp_setdma16(&sb->dsp, device_get_config_int("dma16"));
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     if (sb->opl_enabled) {
@@ -6693,6 +6712,7 @@ sb_awe32_pnp_init(const device_t *info)
     sb_dsp_init(&sb->dsp, (info->local >= SB_AWE64_VALUE) ?
                 SBAWE64_DSP_416 : SBAWE32_DSP_413, SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
@@ -11360,6 +11380,7 @@ sb_emu8008_legacy_init(UNUSED(const device_t *info))
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init(&sb->dsp, SBAWE64_DSP_416, SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
