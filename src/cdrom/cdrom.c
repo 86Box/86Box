@@ -2823,9 +2823,7 @@ cdrom_read_pma(const cdrom_t *dev, uint8_t *b, const int max_len)
 int
 cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
 {
-    if (max_len < 28)
-        return -1;
-
+    /* The length is that of the whole ATIP, even if not all of it is transferred. */
     b[ 0] = 0x00; /* ATIP Data Length (MSB) */
     b[ 1] = 0x1a; /* ATIP Data Length (LSB) */
     b[ 2] = 0x00; /* Reserved */
@@ -2862,7 +2860,7 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     b[26] = 0x80; /* A3 Values */
     b[27] = 0x00; /* Reserved */
 
-    return 28;
+    return MIN(28, max_len);
 }
 
 int
