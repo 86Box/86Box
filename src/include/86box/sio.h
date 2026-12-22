@@ -114,6 +114,7 @@ extern const device_t i82091aa_device;
 
 #define PC87310_ALI          0x00004
 #define PC87332              PC87310_ALI
+#define PC87338              0x00008 /* index range to 52h, PnP base registers, no IDE */
 
 extern const device_t pc87310_device;
 

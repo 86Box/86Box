@@ -38,6 +38,7 @@
 #include <86box/pci.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
+#include <86box/nmi.h>
 #include <86box/plat.h>
 #include <86box/port_92.h>
 #include <86box/scsi_device.h>
@@ -86,7 +87,23 @@ typedef struct _piix_ {
     piix_io_trap_t io_traps[26];
     port_92_t     *port_92;
     pc_timer_t     fast_off_timer;
+    /* MPIIX (type PIIX_TYPE_MPIIX) only; its registers are regs[0]. */
+    void         (*pcs_cb)(uint16_t base, uint16_t size, int enable, void *priv);
+    void          *pcs_priv;
+    void         (*smout_cb)(uint8_t val, void *priv);
+    void          *smout_priv;
+    void         (*suspend_cb)(int suspended); /* The embedded controller drives SRBTN#. */
+    pc_timer_t     swsmi_timer;
+    uint8_t        shdw_index; /* The next shadow register SHDW reads. */
+    uint8_t        wake_armed; /* Suspended with every key up: the next press resumes. */
+    uint8_t        resuming;   /* In the reset that ends a suspend. */
+    uint8_t        suspended;  /* In suspend: SRBTN# resumes. */
+    uint8_t        srbtn_wake; /* SRBTN# was asserted while suspended. */
 } piix_t;
+
+/* 82371MX: one PCI function with its own register map, sharing the PIIX
+   state, entry points and device plumbing. */
+#define PIIX_TYPE_MPIIX 6
 
 #ifdef ENABLE_PIIX_LOG
 int piix_do_log = ENABLE_PIIX_LOG;
@@ -159,6 +176,23 @@ piix_ide_handlers(piix_t *dev, int bus)
 {
     uint16_t main;
     uint16_t side;
+
+    if (dev->type == PIIX_TYPE_MPIIX) {
+        /* One PIO-only channel (IDE board 0), decoded at the primary or the
+           secondary addresses as IDETIM bit 14 selects [D]. */
+        const uint16_t idetim = dev->regs[0][0x6c] | (dev->regs[0][0x6d] << 8);
+        const int      sec    = !!(idetim & 0x4000);
+
+        ide_pri_disable();
+        ide_set_base(0, sec ? HDC_SECONDARY_BASE : HDC_PRIMARY_BASE);
+        ide_set_side(0, sec ? HDC_SECONDARY_SIDE : HDC_PRIMARY_SIDE);
+        ide_set_irq(0, sec ? HDC_SECONDARY_IRQ : HDC_PRIMARY_IRQ);
+        if (idetim & 0x8000) {
+            piix_log("MPIIX: IDE decode enabled, %s\n", sec ? "secondary" : "primary");
+            ide_pri_enable();
+        }
+        return;
+    }
 
     if (bus & 0x01) {
         piix_log("Disabling primary IDE...\n");
@@ -655,12 +689,436 @@ slc90e66_usb_smi(void *priv, int level)
     dev->usb_smi_level = !!level;
 }
 
+/*
+ * Intel 82371MX Mobile PCI I/O IDE Xcelerator (MPIIX), PCI device 1 on the
+ * 430MX PCIset (Intel 290525-001).
+ *
+ * The MPIIX is a single-function PCI device. It integrates the AT core (DMA,
+ * PIC, PIT, port 61h/92h, CF9h, APM), one PIO-only IDE channel, PIRQ/MIRQ
+ * steering, the forwarding ranges to the Extended I/O bus and the power
+ * management/SMI block. It has no RTC and no keyboard controller, only chip
+ * selects for them.
+ *
+ * Not modelled yet (stored and logged only): the forwarding enables decode
+ * nothing positively, so the devices behind them stay reachable at their
+ * fixed ports; BIOSE does not gate the flash; the local and global standby
+ * timers, the hardware suspend request inputs and resume masks, the
+ * clock-throttle machinery, the local traps and the peripheral access detect
+ * logic.
+ *
+ * Suspend (CCh, SUSRSMC1) stops the CPU with memory kept; a resume is a
+ * CPU and PCI reset with CCh/CDh kept, after which the BIOS finds SUS_STAT
+ * set. SHDW (E0h) reads back the write-only AT registers the suspend code
+ * has to save.
+ */
+
+static void
+mpiix_swsmi_expire(void *priv)
+{
+    piix_t *dev = (piix_t *) priv;
+
+    dev->regs[0][0xc6] |= 0x40;
+    dev->regs[0][0xc8] |= 0x40; /* SWEXT_STAT */
+    if ((dev->regs[0][0xc0] & 0x03) == 0x03)
+        smi_raise();
+}
+
+/*
+   A board device asserts SRBTN# (the 380D's embedded controller does, to report an event
+   [I: the BIOS enables only this and BATLOW# of the hardware SMI inputs]). While suspended
+   that resumes the system [D: 82371MX 4.8.4]; otherwise it is an SMI if C2h bit 2
+   (SUSP_SMI_EN_SRBTN) and C3h bit 1 (SUSP_SMI_EN) allow it, with SUSP_STAT_SRBTN in C7h
+   and SUSP_STAT in C8h [D: 3.2.50-3.2.54].
+ */
+void
+mpiix_srbtn(void *priv)
+{
+    piix_t *dev = (piix_t *) priv;
+
+    if (dev->suspended) {
+        dev->srbtn_wake = 1;
+        return;
+    }
+    if (!(dev->regs[0][0xc2] & 0x04) || !(dev->regs[0][0xc3] & 0x02))
+        return;
+
+    dev->regs[0][0xc7] |= 0x04;
+    dev->regs[0][0xc8] |= 0x02;
+    if ((dev->regs[0][0xc0] & 0x03) == 0x03)
+        smi_raise();
+}
+
+/*
+   The shadowed AT write-only registers, by the index written to SHDW
+   [D: 82371MX 3.2.68, tables 3-5]. The COM port FIFO control shadows
+   (32h-35h) and the RTC address (31h bits 6:0) read as zero here.
+ */
+static uint8_t
+mpiix_shadow_read(uint8_t index)
+{
+    uint8_t  ret = 0x00;
+    uint16_t word;
+    int      ch;
+
+    if (index < 0x10) {
+        /* DMA channels 0-3: base address, then base count, low byte first. */
+        ch   = index >> 2;
+        word = (index & 0x02) ? dma[ch].cb : (uint16_t) dma[ch].ab;
+        ret  = (index & 0x01) ? (word >> 8) : (word & 0xff);
+    } else if ((index >= 0x16) && (index < 0x22)) {
+        /* Channels 5-7: word addresses, so A16:A1. */
+        ch   = 5 + ((index - 0x16) >> 2);
+        word = ((index - 0x16) & 0x02) ? dma[ch].cb : (uint16_t) (dma[ch].ab >> 1);
+        ret  = ((index - 0x16) & 0x01) ? (word >> 8) : (word & 0xff);
+    } else
+        switch (index) {
+            case 0x10:
+                ret = dma_get_command(0);
+                break;
+            case 0x11 ... 0x14:
+                ret = (dma[index - 0x11].mode & 0xfc) | (index - 0x11);
+                break;
+            case 0x15:
+                ret = dma_m & 0x0f;
+                break;
+            case 0x22:
+                ret = dma_get_command(1);
+                break;
+            case 0x23 ... 0x25:
+                ret = (dma[5 + (index - 0x23)].mode & 0xfc) | (index - 0x22);
+                break;
+            case 0x26:
+                ret = dma_m >> 4;
+                break;
+            case 0x27:
+                ret = pic.icw1;
+                break;
+            case 0x28:
+                ret = pic.icw2;
+                break;
+            case 0x29:
+                ret = pic.icw3;
+                break;
+            case 0x2a:
+                ret = pic.icw4;
+                break;
+            case 0x2b:
+                ret = pic.ocw2;
+                break;
+            case 0x2c:
+                ret = pic2.icw1;
+                break;
+            case 0x2d:
+                ret = pic2.icw2;
+                break;
+            case 0x2e:
+                ret = pic2.icw3;
+                break;
+            case 0x2f:
+                ret = pic2.icw4;
+                break;
+            case 0x30:
+                ret = pic2.ocw2;
+                break;
+            case 0x31:
+                ret = nmi_mask ? 0x00 : 0x80;
+                break;
+            case 0x36:
+            case 0x37:
+                if (pit_devs[0].data != NULL) {
+                    const pit_t *pit = (const pit_t *) pit_devs[0].data;
+
+                    ret = pit->counters[0].l >> ((index & 0x01) ? 8 : 0);
+                }
+                break;
+            case 0x38:
+                ret = pic.ocw3;
+                break;
+            case 0x39:
+                ret = pic2.ocw3;
+                break;
+            default:
+                break;
+        }
+
+    return ret;
+}
+
+static int
+mpiix_key_down(void)
+{
+    for (uint16_t key = 1; key < 0x200; key++) {
+        if (keyboard_recv(key))
+            return 1;
+    }
+
+    return 0;
+}
+
+/* With a machine-specific wake source, wait for SRBTN# instead of any key. */
+void
+mpiix_set_suspend_handler(void *priv, void (*cb)(int suspended))
+{
+    piix_t *dev = (piix_t *) priv;
+
+    dev->suspend_cb = cb;
+}
+
+/*
+   Polled while suspended. On the real machine SRBTN#, EXTSMI#, COMRI# or the
+   RTC alarm resume (82371MX 4.8.4), which the laptop's lid, power switch and
+   embedded controller drive; here any new key press stands in for those [I].
+   The resume itself is the reset sequence the resume logic runs, with the
+   resume well (CCh/CDh) keeping its contents [D].
+ */
+static int
+mpiix_resume_poll(void *priv)
+{
+    piix_t *dev = (piix_t *) priv;
+
+    if (dev->srbtn_wake) {
+        dev->srbtn_wake = 0;
+    } else if (dev->suspend_cb)
+        return 0;
+    else if (!mpiix_key_down()) {
+        dev->wake_armed = 1;
+        return 0;
+    } else if (!dev->wake_armed)
+        return 0;
+
+    piix_log("MPIIX: resume\n");
+    if (dev->suspend_cb)
+        dev->suspend_cb(0);
+    dev->suspended       = 0;
+    dev->resuming        = 1;
+    acpi_external_resume = 1;
+
+    dma_reset();
+    dma_set_at(1);
+    device_reset_all(DEVICE_ALL);
+
+    cpu_alt_reset = 0;
+
+    pci_reset();
+
+    mem_a20_alt = 0;
+    mem_a20_recalc();
+
+    flushmmucache();
+    resetx86();
+
+    dev->resuming        = 0;
+    acpi_external_resume = 0;
+
+    return 1;
+}
+
+static void
+mpiix_suspend(piix_t *dev)
+{
+    piix_log("MPIIX: suspend, mode %d\n", dev->regs[0][0xcc] & 0x03);
+    dev->wake_armed = 0;
+    dev->srbtn_wake = 0;
+    dev->suspended  = 1;
+    if (dev->suspend_cb)
+        dev->suspend_cb(1);
+    acpi_sleep_external(mpiix_resume_poll, dev);
+}
+
+void
+mpiix_set_pcs_handler(void *priv, void (*cb)(uint16_t base, uint16_t size, int enable, void *cb_priv), void *cb_priv)
+{
+    piix_t *dev = (piix_t *) priv;
+
+    dev->pcs_cb   = cb;
+    dev->pcs_priv = cb_priv;
+}
+
+/* Called with the new SMOUT value (0CEh) after every software write and at reset. */
+void
+mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void *cb_priv)
+{
+    piix_t *dev = (piix_t *) priv;
+
+    dev->smout_cb   = cb;
+    dev->smout_priv = cb_priv;
+    if (cb)
+        cb(dev->regs[0][0xce], cb_priv);
+}
+
+/* Reset values of the 82371MX's own registers; the PCI IDs come from
+   piix_reset_hard()'s shared setup. */
+static void
+mpiix_reset_regs(piix_t *dev)
+{
+    uint8_t *regs = dev->regs[0];
+
+    regs[0x04] = 0x07;
+    regs[0x06] = 0x80;
+    regs[0x07] = 0x02;
+    regs[0x08] = dev->rev; /* Stepping measured on the 380D [M]. */
+    regs[0x0a] = 0x80;
+    regs[0x0b] = 0x06;
+    regs[0x4c] = 0x48;
+    regs[0x4e] = 0x08;
+    regs[0x4f] = 0x21;
+    regs[0x60] = regs[0x61] = 0x80;
+    regs[0x6a] = 0x00; /* MSTAT bit 0: SYSCLK strap, 0 = PCI/4 (30 or 33 MHz PCI). */
+    regs[0x70] = 0x80;
+    regs[0x76] = regs[0x77] = regs[0x78] = 0x04;
+    regs[0x7f] = 0xe0;
+    regs[0x88] = regs[0x89] = 0x08;
+    regs[0xc0] = 0x04;
+    regs[0xcc] = 0x70;
+    regs[0xce] = 0x3f;
+}
+
+/* The registers the 82371MX shares with the PIIX family (command, status,
+   IORT, XBCS, PIRQ and MIRQ routing, ISA clock/DMA control): piix_write()
+   handles those. */
+static int
+mpiix_shared_reg(int addr)
+{
+    return ((addr >= 0x04) && (addr <= 0x07)) || (addr == 0x4c) || (addr == 0x4e) || (addr == 0x4f) ||
+           (addr == 0x60) || (addr == 0x61) || (addr == 0x70) || ((addr >= 0x76) && (addr <= 0x78));
+}
+
+/* Everything else in the 82371MX's single configuration space: IDETIM,
+   chip selects, power management and SMI control, SMOUT and SHDW. Registers
+   that are not listed are reserved or read-only [D]. */
+static void
+mpiix_write_reg(piix_t *dev, int addr, uint8_t val)
+{
+    uint8_t *regs = dev->regs[0];
+    uint8_t  old  = regs[addr];
+
+    switch (addr) {
+        case 0x49:
+            regs[addr] = val & 0x7f;
+            break;
+        case 0x6c:
+            regs[addr] = val & 0x77;
+            piix_ide_handlers(dev, 0x01);
+            break;
+        case 0x6d:
+            regs[addr] = val & 0xf3;
+            piix_ide_handlers(dev, 0x01);
+            break;
+        case 0x7e:
+            regs[addr] = val & 0x8c;
+            break;
+        case 0x7f:
+            regs[addr] = val & 0xe0;
+            break;
+        case 0x9d:
+            regs[addr] = val & 0x03;
+            break;
+        case 0x90: /* Chip select decode. */
+        case 0x92:
+        case 0x93:
+        case 0x9a:
+            regs[addr] = val;
+            {
+                const uint16_t base = regs[0x92] | (regs[0x93] << 8);
+                const uint16_t mask = regs[0x9a] & 0x0f;
+                const int      en   = regs[0x90] & 0x01;
+
+                piix_log("MPIIX: PCSC %s, base %04X, mask %X\n", en ? "on" : "off", base, mask);
+                if (dev->pcs_cb)
+                    dev->pcs_cb(base & ~mask, mask + 1, en, dev->pcs_priv);
+            }
+            break;
+        case 0xc0:
+            regs[addr] = val & 0x07;
+            /* An APMC write raises an SMI only with SM_EN, SMI_GATE and APMC_SMI_EN all set. */
+            apm_set_do_smi(dev->apm, ((regs[0xc0] & 0x03) == 0x03) && (regs[0xc1] & 0x40));
+            break;
+        case 0xc1:
+            regs[addr] = val & 0x7f;
+            apm_set_do_smi(dev->apm, ((regs[0xc0] & 0x03) == 0x03) && (regs[0xc1] & 0x40));
+            break;
+        case 0xc2:
+            regs[addr] = val & 0x0e;
+            break;
+        case 0xc3:
+            regs[addr] = val & 0xdf;
+            if ((val & 0x01) && !(old & 0x01)) {
+                /* Software SMI: delayed by SESMIT, in ms (00h is illegal; use 1). */
+                timer_on_auto(&dev->swsmi_timer, 1000.0 * (regs[0xbc] ? regs[0xbc] : 1));
+            }
+            break;
+        case 0xcc:
+            regs[addr] = val;
+            /* SUS_REF also sets SUS_STAT, which starts the suspend when a mode
+               (10 = to DRAM, 11 = to disk) is selected [82371MX 3.2.55]. */
+            if (regs[0xcc] & 0x08)
+                regs[0xcc] |= 0x04;
+            if ((regs[0xcc] & 0x04) && !(old & 0x04) && (regs[0xcc] & 0x02))
+                mpiix_suspend(dev);
+            break;
+        case 0xcd:
+            regs[addr] = val & 0x01;
+            break;
+        case 0xce:
+            regs[addr] = val & 0x3f;
+            if (dev->smout_cb)
+                dev->smout_cb(regs[0xce], dev->smout_priv);
+            break;
+        case 0xd4:
+            regs[addr] = val & 0x9f;
+            break;
+        case 0xe0: /* SHDW: a write sets which shadow register is read next. */
+            dev->shdw_index = val;
+            break;
+
+        /* Write-0-to-clear status registers. */
+        case 0xae:
+        case 0xb2:
+            regs[addr] &= val;
+            break;
+        case 0xc6:
+            regs[addr] &= (val | 0x80);
+            break;
+        case 0xc7: /* Bit 3 is a plain read/write flag; bits 2:1 are write-0-to-clear. */
+            regs[addr] = (old & val & 0x06) | (val & 0x08);
+            break;
+        case 0xc8:
+            regs[addr] &= (val | 0x01);
+            break;
+
+        /* Fully writable. */
+        case 0x80:
+        case 0x88 ... 0x8f:
+        case 0x91:
+        case 0x94 ... 0x99:
+        case 0x9b ... 0x9c:
+        case 0xa0 ... 0xab:
+        case 0xb0 ... 0xb1:
+        case 0xb4 ... 0xbf:
+        case 0xd0 ... 0xd3:
+        case 0xd6 ... 0xda:
+        case 0xe4 ... 0xea:
+        case 0xec ... 0xf2:
+            regs[addr] = val;
+            break;
+        default:
+            piix_log("MPIIX: write %02X = %02X ignored (reserved or read-only)\n", addr, val);
+            break;
+    }
+}
+
 static void
 piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
     piix_t  *dev = (piix_t *) priv;
     uint8_t *fregs;
     uint16_t base;
+
+    const int mx = (dev->type == PIIX_TYPE_MPIIX);
+
+    /* The 82371MX is a single-function device. */
+    if (mx && (func != 0))
+        return;
 
     /* Dell OptiPlex Gn+ shows that register 02:FF is aliased in 01:FF. */
     if ((dev->type == 4) && (func == 1) && (addr == 0xff))
@@ -690,17 +1148,22 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
     piix_log("PIIX function %i write: %02X to %02X\n", func, val, addr);
     fregs = (uint8_t *) dev->regs[func];
 
+    if (mx && !mpiix_shared_reg(addr)) {
+        mpiix_write_reg(dev, addr, val);
+        return;
+    }
+
     if (func == 0)
         switch (addr) {
             case 0x04:
                 fregs[0x04] = (val & 0x08) | 0x07;
                 break;
             case 0x05:
-                if (dev->type > 1)
+                if ((dev->type > 1) && !mx)
                     fregs[0x05] = (val & 0x01);
                 break;
             case 0x07:
-                if ((val & 0x40) && (dev->type > 1))
+                if ((val & 0x40) && (dev->type > 1) && !mx)
                     fregs[0x07] &= 0xbf;
                 if (val & 0x20)
                     fregs[0x07] &= 0xdf;
@@ -708,16 +1171,16 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     fregs[0x07] &= 0xef;
                 if (val & 0x08)
                     fregs[0x07] &= 0xf7;
-                if (val & 0x04)
+                if ((val & 0x04) && !mx)
                     fregs[0x07] &= 0xfb;
                 break;
             case 0x4c:
-                fregs[0x4c] = val;
+                fregs[0x4c] = mx ? (val & 0x78) : val;
                 if (dev->type > 1)
                     dma_alias_remove();
                 else
                     dma_alias_remove_piix();
-                if (!(val & 0x80)) {
+                if (!(fregs[0x4c] & 0x80)) {
                     if (dev->type > 1)
                         dma_alias_set();
                     else
@@ -725,12 +1188,19 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 }
                 break;
             case 0x4e:
-                fregs[0x4e] = val;
-                if (dev->type >= 4)
+                fregs[0x4e] = mx ? (val & 0xfc) : val;
+                if ((dev->type >= 4) && !mx)
                     kbc_alias_update_io_mapping(dev);
+                if (mx) {
+                    /* What the flash is selected for changed. */
+                    flash_bios_decode_changed();
+                    flushmmucache_nopc();
+                }
                 break;
             case 0x4f:
-                if (dev->type > 3)
+                if (mx)
+                    fregs[0x4f] = val & 0xfb;
+                else if (dev->type > 3)
                     fregs[0x4f] = val & 0x07;
                 else if (dev->type == 3)
                     fregs[0x4f] = val & 0x01;
@@ -739,6 +1209,8 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             case 0x61:
             case 0x62:
             case 0x63:
+                if (mx && (addr & 0x02))
+                    break;
                 piix_log("Set IRQ routing: INT %c -> %02X\n", 0x41 + (addr & 0x03), val);
                 fregs[addr] = val & 0x8f;
                 if (val & 0x80)
@@ -794,9 +1266,9 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             case 0x71:
                 if ((dev->type > 1) && (addr == 0x71))
                     break;
-                if (dev->type < 4) {
+                if ((dev->type < 4) || mx) {
                     piix_log("Set MIRQ routing: MIRQ%i -> %02X\n", addr & 0x01, val);
-                    if (dev->type > 1)
+                    if ((dev->type > 1) && !mx)
                         fregs[addr] = val & 0xef;
                     else
                         fregs[addr] = val & 0xcf;
@@ -829,7 +1301,9 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 break;
             case 0x78:
             case 0x79:
-                if (dev->type < 4)
+                if (mx)
+                    fregs[addr] = val & 0x87;
+                else if (dev->type < 4)
                     fregs[addr] = val;
                 break;
             case 0x80:
@@ -1406,6 +1880,13 @@ piix_read(int func, int addr, UNUSED(int len), void *priv)
     uint8_t        ret = 0xff;
     const uint8_t *fregs;
 
+    if (dev->type == PIIX_TYPE_MPIIX) {
+        if (func != 0)
+            return ret;
+        /* SHDW steps to the next shadow register on each read. */
+        return (addr == 0xe0) ? mpiix_shadow_read(dev->shdw_index++) : dev->regs[0][addr];
+    }
+
     /* Dell OptiPlex Gn+ shows that register 02:FF is aliased in 01:FF. */
     if ((dev->type == 4) && (func == 1) && (addr == 0xff))
         func = 2;
@@ -1429,11 +1910,14 @@ static void
 piix_reset_hard(piix_t *dev)
 {
     uint8_t *fregs;
+    const int mx = (dev->type == PIIX_TYPE_MPIIX);
 
-    sff_bus_master_reset(dev->bm[0]);
-    sff_bus_master_reset(dev->bm[1]);
+    if (!mx) {
+        sff_bus_master_reset(dev->bm[0]);
+        sff_bus_master_reset(dev->bm[1]);
+    }
 
-    if (dev->type >= 4) {
+    if ((dev->type >= 4) && !mx) {
         sff_set_slot(dev->bm[0], dev->pci_slot);
         sff_set_irq_pin(dev->bm[0], PCI_INTA);
         sff_set_irq_line(dev->bm[0], 14);
@@ -1451,7 +1935,7 @@ piix_reset_hard(piix_t *dev)
     ide_pri_disable();
     ide_sec_disable();
 
-    if (dev->type > 3) {
+    if ((dev->type > 3) && !mx) {
         nvr_at_handler(0, 0x0072, dev->nvr);
         nvr_wp_set(0, 0, dev->nvr);
         nvr_wp_set(0, 1, dev->nvr);
@@ -1478,6 +1962,18 @@ piix_reset_hard(piix_t *dev)
             dev->regs[i][0x02] = (dev->func0_id & 0xff) + (i << dev->func_shift);
             dev->regs[i][0x03] = (dev->func0_id >> 8);
         }
+    }
+
+    if (mx) {
+        mpiix_reset_regs(dev);
+        /* BIOSE is back at its default, which leaves the lower BIOS unselected. */
+        flash_bios_decode_changed();
+        flushmmucache_nopc();
+        dev->max_func = 0;
+        pci_set_irq_routing(PCI_INTA, PCI_IRQ_DISABLED);
+        pci_set_irq_routing(PCI_INTB, PCI_IRQ_DISABLED);
+        pci_set_mirq_routing(PCI_MIRQ0, PCI_IRQ_DISABLED);
+        return;
     }
 
     /* Function 0: PCI to ISA Bridge */
@@ -1638,7 +2134,9 @@ piix_apm_out(UNUSED(uint16_t port), UNUSED(uint8_t val), void *priv)
     piix_t *dev = (piix_t *) priv;
 
     if (dev->apm->do_smi) {
-        if (dev->type < 4)
+        if (dev->type == PIIX_TYPE_MPIIX)
+            dev->regs[0][0xc8] |= 0x20; /* APM_STAT */
+        else if (dev->type < 4)
             dev->regs[0][0xaa] |= 0x80;
     }
 }
@@ -1669,6 +2167,30 @@ static void
 piix_reset(void *priv)
 {
     piix_t *dev = (piix_t *) priv;
+
+    if (dev->type == PIIX_TYPE_MPIIX) {
+        /* A resume from suspend is a reset that keeps CCh/CDh, after which
+           the BIOS finds SUS_STAT set. */
+        const uint8_t cc = dev->regs[0][0xcc];
+        const uint8_t cd = dev->regs[0][0xcd];
+
+        timer_disable(&dev->swsmi_timer);
+        if (!dev->resuming)
+            dev->suspended = 0;
+        piix_reset_hard(dev);
+        if (dev->resuming) {
+            dev->regs[0][0xcc] = cc;
+            dev->regs[0][0xcd] = cd;
+        } else
+            acpi_sleep_external(NULL, NULL);
+        if (dev->smout_cb)
+            dev->smout_cb(dev->regs[0][0xce], dev->smout_priv);
+
+        piix_write(0, 0x6c, 1, dev->regs[0][0x6c], priv);
+        piix_write(0, 0x90, 1, dev->regs[0][0x90], priv);
+        piix_write(0, 0xc0, 1, dev->regs[0][0xc0], priv);
+        return;
+    }
 
     if (dev->type > 3) {
         piix_write(3, 0x04, 1, 0x00, priv);
@@ -1751,6 +2273,30 @@ piix_reset(void *priv)
         sff_set_irq_mode(dev->bm[1], IRQ_MODE_MIRQ_0);
 }
 
+/* BIOSCS# for a read: the MPIIX claims the lower 64K of the BIOS space only
+   while BIOSE (4Eh) enables it -- bits 5 and 4 for 0E0000h-0E3FFFh, bit 6 for
+   0E4000h-0EFFFFh, with the same alias at FFFE0000h -- and the extended 128K
+   at FFFC0000h with bit 7 (82371MX 3.2.10, 4.1.3). A cycle nothing claims
+   reads as FFh. The 380D's BIOS enables the lower half for the POST code that
+   runs there (BIOSE 78h) and turns it off again at the end of POST (08h) [E:
+   register sampling through POST], so after POST the E segment reads FFh [M],
+   which EMM386 sees as free upper memory. The top 64K is left selected: the
+   BIOS leaves bit 3 set and the PAM shadows it. */
+static int
+mpiix_bios_read_gate(uint32_t addr, void *priv)
+{
+    const piix_t  *dev   = (const piix_t *) priv;
+    const uint8_t  biose = dev->regs[0][0x4e];
+    const uint32_t low   = addr & 0xffff;
+
+    if (((addr >= 0x000e0000) && (addr <= 0x000effff)) || ((addr >= 0xfffe0000) && (addr <= 0xfffeffff)))
+        return (low < 0x4000) ? ((biose & 0x30) == 0x30) : !!(biose & 0x40);
+    if ((addr >= 0xfffc0000) && (addr <= 0xfffdffff))
+        return !!(biose & 0x80);
+
+    return 1;
+}
+
 /* BIOSCS# for a write: the PIIX4 asserts it only while XBCS bit 2, BIOSCS#
    Write Protect Enable, is set, and only in the BIOS space the XBCS decodes
    -- the top 64K always, the lower 64K with bit 6, the extended 384K with
@@ -1786,9 +2332,16 @@ piix_close(void *priv)
 {
     piix_t *dev = (piix_t *) priv;
 
+    if (dev->type == PIIX_TYPE_MPIIX)
+        acpi_sleep_external(NULL, NULL);
+
     if (flash_bios_write_gate_priv == dev) {
         flash_bios_write_gate      = NULL;
         flash_bios_write_gate_priv = NULL;
+    }
+    if (flash_bios_read_gate_priv == dev) {
+        flash_bios_read_gate      = NULL;
+        flash_bios_read_gate_priv = NULL;
     }
 
     if (dev->type < 4)
@@ -1848,8 +2401,16 @@ piix_init(const device_t *info)
         flash_bios_write_gate_priv = dev;
     }
 
-    dev->bm[0] = device_add_inst(&sff8038i_device, 1);
-    dev->bm[1] = device_add_inst(&sff8038i_device, 2);
+    if (dev->type == PIIX_TYPE_MPIIX) {
+        flash_bios_read_gate      = mpiix_bios_read_gate;
+        flash_bios_read_gate_priv = dev;
+        /* The one PIO-only IDE channel; its decode stays off until IDETIM enables it. */
+        device_add(&ide_pci_device);
+        timer_add(&dev->swsmi_timer, mpiix_swsmi_expire, dev, 0);
+    } else {
+        dev->bm[0] = device_add_inst(&sff8038i_device, 1);
+        dev->bm[1] = device_add_inst(&sff8038i_device, 2);
+    }
     if ((dev->type == 1) && (dev->rev == 2)) {
         /* PIIX rev. 02 has faulty bus mastering on real hardware,
            so set our devices IDE devices to force ATA-3 (no DMA). */
@@ -1857,12 +2418,14 @@ piix_init(const device_t *info)
         ide_board_set_force_ata3(1, 1);
     }
 
-    sff_set_irq_mode(dev->bm[0], IRQ_MODE_LEGACY);
+    if (dev->type != PIIX_TYPE_MPIIX) {
+        sff_set_irq_mode(dev->bm[0], IRQ_MODE_LEGACY);
 
-    if (dev->no_mirq0 || (dev->type >= 4))
-        sff_set_irq_mode(dev->bm[1], IRQ_MODE_LEGACY);
-    else
-        sff_set_irq_mode(dev->bm[1], IRQ_MODE_MIRQ_0);
+        if (dev->no_mirq0 || (dev->type >= 4))
+            sff_set_irq_mode(dev->bm[1], IRQ_MODE_LEGACY);
+        else
+            sff_set_irq_mode(dev->bm[1], IRQ_MODE_MIRQ_0);
+    }
 
     if ((dev->type >= 3) && !dev->no_usb) {
         dev->usb   = device_add(&usb_device);
@@ -1874,7 +2437,9 @@ piix_init(const device_t *info)
         }
     }
 
-    if (dev->type > 3) {
+    if (dev->type == PIIX_TYPE_MPIIX) {
+        /* No NVR, ACPI or fast-off timer: its power management is mpiix_write_reg(). */
+    } else if (dev->type > 3) {
         if (info->local & PIIX4_NVR_AMI_1995J)
             dev->nvr   = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_PIIX4_AMI_1995J);
         else if (info->local & PIIX4_NVR_AMI_1995)
@@ -1923,7 +2488,7 @@ piix_init(const device_t *info)
         cpu_fast_off_val = cpu_fast_off_count = 0;
 
     /* On PIIX4, PIIX4E, and SMSC, APM is added by the ACPI device. */
-    if (dev->type < 4) {
+    if ((dev->type < 4) || (dev->type == PIIX_TYPE_MPIIX)) {
         dev->apm = device_add(&apm_pci_device);
         /* APM intercept handler to update PIIX/PIIX3 and PIIX4/4E/SMSC ACPI SMI status on APM SMI. */
         io_sethandler(0x00b2, 0x0001, NULL, NULL, NULL, piix_apm_out, NULL, NULL, dev);
@@ -1941,10 +2506,14 @@ piix_init(const device_t *info)
     else
         dma_alias_set_piix();
 
-    if (dev->type < 4)
+    if ((dev->type < 4) || (dev->type == PIIX_TYPE_MPIIX))
         pci_enable_mirq(0);
     if (dev->type < 3)
         pci_enable_mirq(1);
+
+    /* Applies IDETIM, the chip selects and the SMI gate now that the APM device exists. */
+    if (dev->type == PIIX_TYPE_MPIIX)
+        piix_reset(dev);
 
 #if 0
     device_add(&i8254_sec_device);
@@ -2061,6 +2630,20 @@ const device_t slc90e66_device = {
     .reset         = piix_reset,
     .available     = NULL,
     .speed_changed = piix_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t mpiix_device = {
+    .name          = "Intel 82371MX (MPIIX)",
+    .internal_name = "mpiix",
+    .flags         = DEVICE_PCI,
+    .local         = 0x12340036 | PIIX4_NO_USB, /* ID 8086:1234, stepping 3 */
+    .init          = piix_init,
+    .close         = piix_close,
+    .reset         = piix_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };

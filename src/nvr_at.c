@@ -305,6 +305,8 @@ typedef struct local_t {
 
     uint8_t  wp[2];
     uint8_t  bank[8];
+    /* Optional second 128-byte bank that replaces the data port while set (nvr_at_set_alt_bank()). */
+    uint8_t *alt_data;
     uint8_t *lock;
 
     /* National PC873xx RTC: registers 40h-7Fh of banks 1 and 2, unless the
@@ -744,6 +746,11 @@ nvr_write(uint16_t addr, uint8_t val, void *priv)
     if (local->bank[addr_id] == 0xff)
         return;
 
+    if ((addr & 1) && (local->alt_data != NULL)) {
+        local->alt_data[local->addr[addr_id] & 0x7f] = val;
+        return;
+    }
+
     if (addr & 1) {
 #if 0
         if (local->bank[addr_id] == 0xff)
@@ -802,6 +809,8 @@ nvr_read(uint16_t addr, void *priv)
 
     if (local->bank[addr_id] == 0xff)
         ret = 0xff;
+    else if ((addr & 1) && (local->alt_data != NULL))
+        ret = local->alt_data[local->addr[addr_id] & 0x7f];
     else if ((addr & 1) && (nvr_rtc_bank_reg(nvr, (local_t *) local, local->addr[addr_id]) != NULL)) {
         if (local->bank_read != NULL)
             ret = local->bank_read(nvr_rtc_bank(nvr, local), local->addr[addr_id], local->bank_priv);
@@ -1189,6 +1198,18 @@ nvr_via_wp_set(int set, int reg, nvr_t *nvr)
         local->wp_0d = set;
     else
         local->wp_32 = set;
+}
+
+/* While data is not NULL, the data port reads and writes these 128 bytes
+   instead of the RTC/CMOS (index port unchanged); NULL restores the CMOS.
+   For a machine that switches the port to a second memory with a chipset
+   output pin, such as the ThinkPad 380D's MPIIX SMOUT bit 3. */
+void
+nvr_at_set_alt_bank(nvr_t *nvr, uint8_t *data)
+{
+    local_t *local = (local_t *) nvr->data;
+
+    local->alt_data = data;
 }
 
 void
