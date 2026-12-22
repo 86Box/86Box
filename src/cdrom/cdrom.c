@@ -2885,12 +2885,11 @@ cdrom_read_toc(const cdrom_t *dev, uint8_t *b, const int type,
             return 0;
     }
 
-    len = MIN(len, max_len);
-
+    /* The length is that of the whole TOC, even if not all of it is transferred. */
     b[0] = (uint8_t) (((len - 2) >> 8) & 0xff);
     b[1] = (uint8_t) ((len - 2) & 0xff);
 
-    return len;
+    return MIN(len, max_len);
 }
 
 int
