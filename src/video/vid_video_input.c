@@ -352,6 +352,16 @@ static const rf_run_t oirt_vhf[] = {
     { 5, 5, 93250000, 0 },
     { 6, 12, 175250000, 8000000 }
 };
+/* China mainland DS channels: 8 MHz raster with gaps between DS5/6 and
+ * DS12/13. The table lists picture carriers, 1.25 MHz above each lower
+ * band edge; the sound carrier is 6.5 MHz above the picture. */
+static const rf_run_t china_ds[] = {
+    { 1, 3, 49750000, 8000000 },
+    { 4, 5, 77250000, 8000000 },
+    { 6, 12, 168250000, 8000000 },
+    { 13, 24, 471250000, 8000000 },
+    { 25, 68, 607250000, 8000000 }
+};
 /* France: L' in band I, L in band III, and the UHF. */
 static const rf_run_t fr_band1[] = {
     { 2, 2, 55750000, 0 },
@@ -377,7 +387,8 @@ enum {
     RF_PLAN_OIRT_VHF,
     RF_PLAN_FR_VHF,
     RF_PLAN_FR_L,
-    RF_PLAN_UHF
+    RF_PLAN_UHF,
+    RF_PLAN_CHINA_DS
 };
 
 static const rf_plan_t rf_plans[] = {
@@ -391,7 +402,8 @@ static const rf_plan_t rf_plans[] = {
                                                  { "E", false, RF_RUNS(ccir_vhf) } } },
     [RF_PLAN_FR_VHF]    = { 2, { { "", false, RF_RUNS(fr_band1) } } },
     [RF_PLAN_FR_L]      = { 36, { { "", false, RF_RUNS(fr_band3_uhf) } } },
-    [RF_PLAN_UHF]       = { 36, { { "E", false, RF_RUNS(eu_uhf) } } }
+    [RF_PLAN_UHF]       = { 36, { { "E", false, RF_RUNS(eu_uhf) } } },
+    [RF_PLAN_CHINA_DS]  = { 1, { { "DS-", false, RF_RUNS(china_ds) } } }
 };
 
 static int
@@ -409,6 +421,8 @@ rf_plan_index(int standard)
         case VIDEO_INPUT_PAL_B:
         case VIDEO_INPUT_SECAM_B:
             return RF_PLAN_CCIR_VHF;
+        case VIDEO_INPUT_PAL_DK:
+            return RF_PLAN_CHINA_DS;
         case VIDEO_INPUT_PAL_D:
         case VIDEO_INPUT_SECAM_D:
             return RF_PLAN_OIRT_VHF;

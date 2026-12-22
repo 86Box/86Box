@@ -282,7 +282,7 @@ test_tuner_standards(const device_t *info)
         { VIDEO_INPUT_SECAM_B, 55250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
         { VIDEO_INPUT_SECAM_H, 591250, 38900 },  { VIDEO_INPUT_SECAM_D, 49750, 38900 },
         { VIDEO_INPUT_SECAM_K, 591250, 38900 },  { VIDEO_INPUT_SECAM_L, 591250, 38900 },
-        { VIDEO_INPUT_SECAM_LC, 55750, 33950 }
+        { VIDEO_INPUT_SECAM_LC, 55750, 33950 },  { VIDEO_INPUT_PAL_DK, 49750, 38900 }
     };
     uint64_t now = 1000;
 
@@ -342,7 +342,8 @@ test_tuner_channels(const device_t *info)
         { VIDEO_INPUT_PAL_B, 12, 224250, 38900, 0x90 },   { VIDEO_INPUT_PAL_D, 5, 93250, 38900, 0xa0 },
         { VIDEO_INPUT_SECAM_D, 12, 223250, 38900, 0x90 }, { VIDEO_INPUT_NTSC_M, 4, 67250, 45750, 0xa0 },
         { VIDEO_INPUT_NTSC_M_JP, 2, 97250, 58750, 0xa0 }, { VIDEO_INPUT_SECAM_LC, 4, 63750, 33950, 0xa0 },
-        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }
+        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }, { VIDEO_INPUT_PAL_DK, 12, 216250, 38900, 0x90 },
+        { VIDEO_INPUT_PAL_DK, 25, 607250, 38900, 0x30 }
     };
     uint64_t now = 1000;
 

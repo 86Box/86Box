@@ -91,6 +91,7 @@ philips_tuner_station(uint32_t picture_hz)
             station.system = TUNER_SYSTEM_I;
             break;
         case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_PAL_DK:
         case VIDEO_INPUT_SECAM_D:
         case VIDEO_INPUT_SECAM_K:
             station.system = TUNER_SYSTEM_DK;
