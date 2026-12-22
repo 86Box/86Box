@@ -941,9 +941,7 @@ maestro_init(const device_t *info)
        stands in. The MX400 carries an ESS ES1921S, which identifies itself
        as a SigmaTel STAC9721/23 (vendor ID 83847609h, read from a real
        card), so the STAC9721 model is the real thing there. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add((dev->model == MST_MODEL_MX400) ? &stac9721_device : &ak4540_device);
 
     dev->src_snd = sound_source_add_stream(I_NORMAL, maestro_get_buffer, dev);
