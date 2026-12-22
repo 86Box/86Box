@@ -29176,7 +29176,7 @@ const machine_t machines[] = {
     /* 430MX, MPIIX and PC87338; a generic KBC stands in
        for IBM's keyboard controller. */
     {
-        .name              = "[i430MX] IBM ThinkPad 380D",
+        .name              = "[i430MX] IBM ThinkPad 380D/380ED",
         .internal_name     = "tp380d",
         .type              = MACHINE_TYPE_MISC,
         .chipset           = MACHINE_CHIPSET_INTEL_430FX,
@@ -29187,10 +29187,10 @@ const machine_t machines[] = {
         .gpio_acpi_handler = NULL,
         .cpu               = {
             .package     = CPU_PKG_SOCKET5_7,
-            .block       = CPU_BLOCK_NONE,
+            .block       = CPU_BLOCK(CPU_K6, CPU_K6_2, CPU_K6_2P, CPU_K6_3, CPU_K6_3P),
             .min_bus     = 60000000,
-            .max_bus     = 60000000,
-            .min_voltage = 2665,
+            .max_bus     = 66666667,
+            .min_voltage = 1935,
             .max_voltage = 2665,
             .min_multi   = 2.5,
             .max_multi   = 2.5
@@ -29221,7 +29221,7 @@ const machine_t machines[] = {
         .snd_device               = &cs4236b_tp380d_device, /* CS4236B: control index 1 reads CBh [M]; power-on mixer state as measured */
         .net_device               = NULL,
         .pcmcia_device            = &pcic_pd6729_onboard_device,
-        .aliases                  = { "IBM 2635", "" }
+        .aliases                  = { "IBM 2635", "IBM ThinkPad 380D", "IBM ThinkPad 380ED", "" }
     },
 
     {
