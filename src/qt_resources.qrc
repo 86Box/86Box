@@ -90,6 +90,7 @@
         <file>qt/icons/usb_port.ico</file>
         <file>qt/icons/usb_speaker.ico</file>
         <file>qt/icons/usb_tablet.ico</file>
+        <file>qt/icons/video_input.ico</file>
         <file>qt/icons/zip.ico</file>
         <file>qt/icons/zip_small.ico</file>
         <file>qt/icons/active.ico</file>
