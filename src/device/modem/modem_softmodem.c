@@ -90,6 +90,7 @@
 #define SM_RX_BACKPRESSURE    8192  /* pause SLiRP delivery when downstream FIFO >= 8 KB */
 #define SM_DIAL_TIMEOUT_MS    1500
 #define SM_TCP_TX_BUF_SIZE    65536
+#define SM_EARLY_RX_BUF_SIZE  4096
 #define SM_GPIO_LINE1_OH      0x0001
 #define SM_GPIO_LINE1_RI      0x0002
 #define SM_GPIO_LINE1_LCS     0x0008
@@ -249,6 +250,8 @@ struct modem_softmodem_t {
     sm_telnet_t        telnet;
     uint8_t            tcp_tx_buf[SM_TCP_TX_BUF_SIZE];
     int                tcp_tx_count;
+    uint8_t            early_rx_buf[SM_EARLY_RX_BUF_SIZE]; /* sent by an incoming caller before we answered */
+    int                early_rx_count;
     Fifo8              rx_data; /* downstream bytes -> v90modem -> guest */
     uint8_t            slip_tx_buf[0x10000];
     int                slip_tx_count;
@@ -867,6 +870,7 @@ sm_teardown_data(modem_softmodem_t *sm)
     sm->tx_stall_ms    = 0;
     sm->tcp_tx_count   = 0;
     sm->slip_tx_count  = 0;
+    sm->early_rx_count = 0;
 
     if (sm->ppp_ctx) {
         ppp_close(sm->ppp_ctx);
@@ -1470,6 +1474,25 @@ sm_process_block_8k(modem_softmodem_t *sm, const int16_t *tx_8k, int16_t *rx_8k)
     }
 }
 
+/* Whether an incoming caller is still there. A disconnection only shows up once everything sent
+   before it has been read, so that is kept for when the call gets through. */
+static bool
+sm_caller_waiting(modem_softmodem_t *sm)
+{
+    int wouldblock = 0;
+    int want       = SM_EARLY_RX_BUF_SIZE - sm->early_rx_count;
+    int res;
+
+    if (want <= 0)
+        return true;
+
+    res = plat_netsocket_receive(sm->waitingclientsocket, &sm->early_rx_buf[sm->early_rx_count],
+                                 (unsigned int) want, &wouldblock);
+    if (res > 0)
+        sm->early_rx_count += res;
+    return res > 0 || (res < 0 && wouldblock);
+}
+
 /* 1 ms periodic timer for PPP/SLIP/VServer/TCP socket polling and incoming ring. */
 static void
 sm_tick_1ms(void *priv)
@@ -1559,6 +1582,14 @@ sm_tick_1ms(void *priv)
             }
         }
 
+        if (sm->early_rx_count > 0) {
+            if (sm->telnet_mode)
+                sm_process_telnet(sm, sm->early_rx_buf, sm->early_rx_count);
+            else
+                sm_push_downstream(sm, sm->early_rx_buf, sm->early_rx_count);
+            sm->early_rx_count = 0;
+        }
+
         if (sm->clientsocket != (SOCKET) -1) {
             uint8_t buf[1024];
             int     wouldblock = 0;
@@ -1589,8 +1620,17 @@ sm_tick_1ms(void *priv)
             if (sm->waitingclientsocket != (SOCKET) -1) {
                 sm->incoming_ringing = true;
                 sm->incoming_ring_ms = 0;
+                sm->early_rx_count   = 0;
                 sm_log(sm->log, "Softmodem: Incoming TCP call -> RING\n");
             }
+        }
+        if (sm->incoming_ringing && !sm_caller_waiting(sm)) {
+            sm_log(sm->log, "Softmodem: Caller hung up before the call was answered\n");
+            plat_netsocket_close(sm->waitingclientsocket);
+            sm->waitingclientsocket = (SOCKET) -1;
+            sm->incoming_ringing    = false;
+            sm->early_rx_count      = 0;
+            sm_update_gpi(sm, sm->gpi_state & ~SM_GPIO_LINE1_RI);
         }
         if (sm->incoming_ringing) {
             int      ri_on = modem_line_tone_ring_on(sm->region, sm->incoming_ring_ms);
