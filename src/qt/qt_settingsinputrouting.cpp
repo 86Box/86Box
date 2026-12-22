@@ -1950,7 +1950,7 @@ SettingsInputRouting::editMonitorWindow(const Node &block, QDialog &dialog, QVBo
     source->setCurrentIndex(source->findData(block.inputs[0]));
     form->addRow(tr("Source"), source);
 
-    const auto cropField = [this, &dialog, form](const QString &name, int min, int max, int value) {
+    const auto cropField = [&dialog, form](const QString &name, int min, int max, int value) {
         auto *field = new QSpinBox(&dialog);
         field->setRange(min, max);
         field->setSuffix(tr("%"));
