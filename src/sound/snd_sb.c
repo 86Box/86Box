@@ -418,19 +418,21 @@ sb_get_music_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
     sb->opl.reset_buffer(sb->opl.priv);
 }
 
+/* The CT1335 of the SB 2.0's CD interface is a mono mixer without filters.
+   Without that interface the CD audio doesn't pass the card. */
 static void
-sb2_filter_cd_audio(UNUSED(int channel), double *buffer, void *priv)
+sb2_filter_cd_audio(int channel, double *buffer, void *priv)
 {
     const sb_t              *sb    = (sb_t *) priv;
     const sb_ct1335_mixer_t *mixer = &sb->mixer_sb2;
-    double                   c;
 
-    if (sb->mixer_enabled) {
-        c       = ((sb_iir(2, 0, *buffer) / 1.3) * mixer->cd) / 3.0;
-        *buffer = c * mixer->master;
-    } else {
-        c       = (((sb_iir(2, 0, (*buffer)) / 1.3) * 65536) / 3.0) / 65536.0;
-        *buffer = c;
+    if (!sb->mixer_enabled)
+        *buffer /= 3.0;
+    else if (channel == 0) {
+        /* The left channel comes first, with the right one next to it. */
+        const double mono = (buffer[0] + buffer[1]) / 2.0;
+
+        buffer[0] = buffer[1] = ((mono * mixer->cd) / 3.0) * mixer->master;
     }
 }
 
