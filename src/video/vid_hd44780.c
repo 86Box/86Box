@@ -27,6 +27,7 @@
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/char_lcd.h>
 #include <86box/timer.h>
 #include <86box/device.h>
 #include <86box/keyboard.h>
@@ -699,11 +700,23 @@ hd44780_shift(hd44780_lcd_t *lcd, int delta)
 static void
 hd44780_render(hd44780_t *dev)
 {
+    bitmap_t       *target = dev->monitor->target_buffer;
+    char_lcd_cell_t cell   = {
+        .cols    = CHAR_W,
+        .rows    = CHAR_H,
+        .dot_w   = dev->dot_size,
+        .dot_h   = dev->dot_size,
+        .pitch_x = LCD_SCALE,
+        .pitch_y = LCD_SCALE,
+        .lit     = hd44780_palettes[dev->palette].on,
+        .unlit   = hd44780_palettes[dev->palette].off
+    };
+
     for (int y = 0; y < dev->render_h; y++)
-        memset(dev->monitor->target_buffer->line[y], 0x00, dev->render_w * sizeof(uint32_t));
+        memset(target->line[y], 0x00, dev->render_w * sizeof(uint32_t));
 
     for (int y = 0; y < (dev->render_h - (2 * dev->y_offset)); y++) {
-        uint32_t *line = &(dev->monitor->target_buffer->line[y + dev->y_offset][dev->x_offset]);
+        uint32_t *line = &(target->line[y + dev->y_offset][dev->x_offset]);
         for (int x = 0; x < (dev->render_w - (2 * dev->x_offset)); x++)
             line[x] = hd44780_palettes[dev->palette].panel;
     }
@@ -713,36 +726,30 @@ hd44780_render(hd44780_t *dev)
         /* Each of the controller's two lines runs on, past the first two rows, onto the next two. */
         int base = ((row % dev->rows_per_controller) >> 1) * dev->cols;
         for (int col = 0; col < dev->cols; col++) {
-            int            addr      = ((row & 1) ? HD44780_LINE_LEN : 0) + ((base + col + lcd->shift) % HD44780_LINE_LEN);
-            int            at_cursor = (hd44780_ddram_index(lcd->addr & 0x7f) == addr);
-            int            is_cursor = at_cursor && (lcd->config[1] & 0x02);
-            int            is_blink  = at_cursor && (lcd->config[1] & 0x01) && (lcd->frames < 30);
-            uint8_t        ch        = lcd->ddram[addr];
-            /* Codes 0x00-0x07 and 0x08-0x0F both select the 8 CGRAM characters. */
-            const uint8_t *glyph     = ((ch & 0xf0) == 0x00) ? &lcd->cgram[(ch & 0x07) << 3] : dev->font[ch];
-            for (int dy = 0; dy < CHAR_H; dy++) {
-                uint8_t bits;
-                if (!(row & 1) && !(lcd->config[2] & 0x20)) /* uninitialized state */
-                    bits = 0xff;
-                else if (!(lcd->config[1] & 0x04)) /* render blank if D cleared */
-                    bits = 0x00;
-                else if (is_blink)
-                    bits = 0xff;
-                else
-                    bits = ((dy == (CHAR_H - 1)) && is_cursor) ? 0xff : glyph[dy];
-                for (int dx = 0; dx < CHAR_W; dx++) {
-                    uint32_t color = (bits & (0x10 >> dx)) ? hd44780_palettes[dev->palette].on : hd44780_palettes[dev->palette].off;
-                    int      px    = dev->x_offset + (MARGIN_DOTS * LCD_SCALE) + (((col * CELL_W) + dx) * LCD_SCALE);
-                    int      py    = dev->y_offset + (MARGIN_DOTS * LCD_SCALE) + (((row * CELL_H) + dy) * LCD_SCALE);
+            int     addr      = ((row & 1) ? HD44780_LINE_LEN : 0) + ((base + col + lcd->shift) % HD44780_LINE_LEN);
+            int     at_cursor = (hd44780_ddram_index(lcd->addr & 0x7f) == addr);
+            int     is_cursor = at_cursor && (lcd->config[1] & 0x02);
+            int     is_blink  = at_cursor && (lcd->config[1] & 0x01) && (lcd->frames < 30);
+            uint8_t ch        = lcd->ddram[addr];
+            uint8_t glyph[CHAR_H];
 
-                    for (int sy = 0; sy < dev->dot_size; sy++) {
-                        uint32_t *line = &(dev->monitor->target_buffer->line[py + sy][px]);
-
-                        for (int sx = 0; sx < dev->dot_size; sx++)
-                            line[sx] = color;
-                    }
-                }
+            if (!(row & 1) && !(lcd->config[2] & 0x20)) { /* uninitialized state */
+                memset(glyph, 0xff, sizeof(glyph));
+            } else if (!(lcd->config[1] & 0x04)) { /* render blank if D cleared */
+                memset(glyph, 0x00, sizeof(glyph));
+            } else if (is_blink) {
+                memset(glyph, 0xff, sizeof(glyph));
+            } else {
+                /* Codes 0x00-0x07 and 0x08-0x0F both select the 8 CGRAM characters. */
+                memcpy(glyph, ((ch & 0xf0) == 0x00) ? &lcd->cgram[(ch & 0x07) << 3] : dev->font[ch], sizeof(glyph));
+                if (is_cursor)
+                    glyph[CHAR_H - 1] = 0xff;
             }
+
+            char_lcd_draw(target->dat, target->w,
+                          dev->x_offset + ((MARGIN_DOTS + (col * CELL_W)) * LCD_SCALE),
+                          dev->y_offset + ((MARGIN_DOTS + (row * CELL_H)) * LCD_SCALE),
+                          glyph, &cell);
         }
     }
 }
