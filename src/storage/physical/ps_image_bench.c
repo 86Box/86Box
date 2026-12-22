@@ -37,7 +37,7 @@ static int compare(const void *x,const void *y){
     double a=*(const double*)x,b=*(const double*)y;
     return (a>b)-(a<b);
 }
-static void run(unsigned fmt,unsigned mode){
+static void run(unsigned fmt,unsigned mode,unsigned sweeps){
     unsigned spt=fmt==PS_MFM?17:26;
     char side[100],image[100];
     snprintf(image,sizeof image,"ps-bench-%u-%u-%lld-%lu.img",fmt,mode,(long long)time(NULL),(unsigned long)clock());
@@ -57,15 +57,17 @@ static void run(unsigned fmt,unsigned mode){
         CHECK(port&&ps_port_mirror(port,store,f));
         int write=stage==1||stage==3;
         unsigned n=(stage==1||stage==2)?TRACKS*4:TRACKS*spt;
-        double times[MAX_SECTORS];
+        if(stage==3)n*=sweeps;
+        double *times=malloc(n*sizeof(*times));
+        CHECK(times);
         unsigned digest=0;
         double start=seconds();
         for(unsigned i=0;i<n;i++){
-            unsigned lba=(stage==1||stage==2)?(i%TRACKS)*spt+((i%TRACKS)*7+3*(i/TRACKS))%spt:i;
+            unsigned lba=(stage==1||stage==2)?(i%TRACKS)*spt+((i%TRACKS)*7+3*(i/TRACKS))%spt:i%(TRACKS*spt);
             ps_pass pass;ps_transfer report;
             CHECK(ps_media_pass(m,&pass,NULL,(double)(lba/spt/4)/3));
             unsigned char buf[512];
-            if(write){payload(lba,stage);memcpy(buf,ref[lba],512);}
+            if(write){payload(lba,stage+i/(TRACKS*spt));memcpy(buf,ref[lba],512);}
             double t=seconds();
             ps_port_attempt(port,0);
             CHECK(ps_port_wait(port,lba,(double)(lba%spt)/spt,3600,0)>=0);
@@ -77,10 +79,15 @@ static void run(unsigned fmt,unsigned mode){
             digest=(digest*16777619u)^report.pulses;
         }
         double elapsed=seconds()-start;
-        qsort(times,n,sizeof *times,compare);
-        printf("%s_%s_%u %.3f %.3f %08x\n",fmt==PS_MFM?"MFM":"RLL",names[stage],mode,n/elapsed,1000*times[99*n/100],digest);
-        fflush(stdout);
+        /* A host sync can fall outside both the p99 and the timed loop. */
         ps_port_close(port);ps_media_destroy(m);
+        double total=seconds()-start;
+        qsort(times,n,sizeof *times,compare);
+        printf("%s_%s_%u %.3f %.3f %08x incl_close=%.3f max_ms=%.3f\n",
+               fmt==PS_MFM?"MFM":"RLL",names[stage],mode,n/elapsed,
+               1000*times[99*n/100],digest,n/total,1000*times[n-1]);
+        free(times);
+        fflush(stdout);
     }
     for(unsigned k=0;k<TRACKS*spt;k++){
         uint8_t bytes[512];CHECK(load(f,k,1,bytes)&&!memcmp(bytes,ref[k],512));
@@ -88,7 +95,9 @@ static void run(unsigned fmt,unsigned mode){
     fclose(f);CHECK(!remove(image));CHECK(!remove(side));
 }
 int main(int argc,char **argv){
+    int sweeps=argc>2?atoi(argv[2]):1;
+    CHECK(sweeps>=1&&sweeps<=16);
     for(unsigned mode=0;mode<2;mode++)if(argc<2||atoi(argv[1])==(int)mode)
-        for(unsigned fmt=PS_MFM;fmt<=PS_RLL27;fmt++)run(fmt,mode);
+        for(unsigned fmt=PS_MFM;fmt<=PS_RLL27;fmt++)run(fmt,mode,(unsigned)sweeps);
     return 0;
 }

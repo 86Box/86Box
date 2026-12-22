@@ -5,10 +5,7 @@
 #include "physical_track.h"
 #include "ps_arc.h"
 #include "ps_tile.h"
-#include "ps_schema.h"
-#include "ps_86h.h"
-#include "ps_checkpoint.h"
-#include <sqlite3.h>
+#include "ps_native.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -25,12 +22,8 @@ typedef struct {
 } band;
 struct ps_platter {
     unsigned cylinders,heads,capacity;
-    int readonly,has_tiles,version;
-    sqlite3 *db;
+    int readonly,borrowed;
     ps_h *base;
-    int borrowed;
-    sqlite3_stmt *tiles,*list,*save,*stage,*replay,*ack;
-    ps_checkpoint *checkpoint;
     uint64_t clock,revision;
     ps_seed_track seed;
     ps_arc_seed seed_arc;
@@ -45,39 +38,19 @@ struct ps_platter {
     band tracks[];
 };
 
-static int run(ps_platter *p,const char *sql){
-    return sqlite3_exec(p->db,sql,NULL,NULL,NULL)==SQLITE_OK;
-}
-static int prep(ps_platter *p,sqlite3_stmt **q,const char *sql){
-    return sqlite3_prepare_v2(p->db,sql,-1,q,NULL)==SQLITE_OK;
-}
-static int scalar(ps_platter *p,const char *sql){
-    sqlite3_stmt *q=NULL;
-    int rc=-1;
-    if(prep(p,&q,sql)&&sqlite3_step(q)==SQLITE_ROW)rc=sqlite3_column_int(q,0);
-    sqlite3_finalize(q);return rc;
-}
 uint64_t ps_platter_revision(const ps_platter *p){
     return p?p->revision:0;
 }
 /* The platter has one owner. Publish after commit only, independently
- * of LRU stamps, background checkpoints, or sector layout. */
+ * of LRU stamps or sector layout. */
 static void publish(ps_platter *p){
     ++p->revision;
-    ps_checkpoint_notify(p->checkpoint);
 }
 void ps_platter_close(ps_platter *p){
     if(!p)return;
-    ps_checkpoint_stop(p->checkpoint);
-    sqlite3_finalize(p->tiles);
-    sqlite3_finalize(p->list);
-    sqlite3_finalize(p->save);
-    sqlite3_finalize(p->stage);
-    sqlite3_finalize(p->replay);
-    sqlite3_finalize(p->ack);
     for(unsigned i=0;i<p->capacity;i++)free(p->tracks[i].v);
-    if(p->borrowed)h_release(p->base);
-    else{sqlite3_close(p->db);h_close(p->base);}
+    if(p->borrowed)n_detach(p->base);
+    else n_close(p->base);
     free(p->scratch);free(p->work);free(p->blob);free(p);
 }
 ps_platter *ps_platter_open(const char *path,unsigned cylinders,unsigned heads,
@@ -96,50 +69,17 @@ ps_platter *ps_platter_open_shared(const char *path,unsigned cylinders,unsigned 
     p->scratch=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     p->work=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     p->blob=malloc(PS_TILE_CAPACITY);
-    int flags=ro?SQLITE_OPEN_READONLY:SQLITE_OPEN_READWRITE;
-    if(!ro&&!existing)flags|=SQLITE_OPEN_CREATE;
     if(!p->scratch||!p->work||!p->blob)goto fail;
+    int blank=!seed;
     if(shared){
-        if(!h_borrow(shared,path,ro,&p->db))goto fail;
+        if(!n_attach(shared,path,ro,cylinders,heads,&blank))goto fail;
         p->base=shared;p->borrowed=1;
-    }else if(!h_open(path?path:"",flags,&p->db,&p->base))goto fail;
-    sqlite3_busy_timeout(p->db,250);
-    sqlite3_limit(p->db,SQLITE_LIMIT_LENGTH,4*1024*1024);
-    if(!run(p,"PRAGMA trusted_schema=OFF;PRAGMA cache_size=-1024;"))goto fail;
-    int tag=scalar(p,"PRAGMA application_id");
-    if(tag==0&&(flags&SQLITE_OPEN_CREATE)&&scalar(p,"PRAGMA page_count")==0){
-        if(!run(p,"PRAGMA application_id=1347634738"))goto fail;
-    }else if(tag!=1347634737&&tag!=1347634738)goto fail;
-    if(!ro&&!p->base){
-        if(!run(p,"PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;"
-            "BEGIN IMMEDIATE;"
-            PS_RING_SCHEMA))goto fail;
-        char sql[192];
-        sqlite3_snprintf(sizeof sql,sql,"INSERT OR IGNORE INTO ring_meta VALUES(1,3,%u,%u);"
-                         "INSERT OR IGNORE INTO ring_origin VALUES(1,%d);COMMIT;",cylinders,heads,seed==NULL);
-        if(!run(p,sql))goto fail;
+    }else{
+        p->base=n_open(path,ro,existing,cylinders,heads,blank,NULL);
+        if(!n_attach(p->base,path,ro,cylinders,heads,&blank))goto fail;
     }
-    p->has_tiles=scalar(p,"SELECT count(*) FROM sqlite_master WHERE name='ring_meta'")==1;
-    if(!p->has_tiles&&ro&&seed)return p;
-    p->version=scalar(p,"SELECT version FROM ring_meta WHERE id=1");
-    if((p->version!=2&&p->version!=PS_TILE_VERSION)||
-       scalar(p,"SELECT cylinders FROM ring_meta WHERE id=1")!=(int)cylinders||
-       scalar(p,"SELECT heads FROM ring_meta WHERE id=1")!=(int)heads)goto fail;
-    int blank=scalar(p,"SELECT blank FROM ring_origin WHERE id=1");
-    if(blank==1)p->seed=NULL;
-    if(blank==0&&!p->seed&&!h_standalone(p->base))goto fail;
-    p->has_scars=scalar(p,"SELECT EXISTS(SELECT 1 FROM ring_scars)");
-    if(p->has_scars<0)goto fail;
-    if(!prep(p,&p->tiles,"SELECT tile,passes,crc,data FROM ring_tiles WHERE band=? AND tile BETWEEN ? AND ? ORDER BY tile")||
-       !prep(p,&p->list,"SELECT tile FROM ring_tiles WHERE band=?")||
-       (!ro&&!prep(p,&p->save,p->base?
-         "INSERT OR REPLACE INTO ring_tiles VALUES(?1,?2,?3,?4,ps86h_row(8,?1,?2,?3,?4,?5))":
-         "INSERT OR REPLACE INTO ring_tiles VALUES(?,?,?,?,?)")))goto fail;
-    if(path&&!ro&&!p->base)p->checkpoint=ps_checkpoint_start(sqlite3_db_filename(p->db,"main"));
-    /* A synchronous checkpoint at 1000 WAL pages can stall the guest
-     * during sustained writes. Let the dedicated worker normally handle
-     * that work, retaining a fallback threshold if it falls behind. */
-    if(p->checkpoint)sqlite3_wal_autocheckpoint(p->db,8192);
+    if(blank)p->seed=NULL;
+    p->has_scars=n_scars(p->base)!=0;
     return p;
 fail:
     ps_platter_close(p);return NULL;
@@ -185,66 +125,26 @@ static int save_token(ps_platter *p){
     if(!p->pending)return 1;
     if(!h_mirror(p->base,p->pending,p->pending_len))return 0;
     if(p->internal_mirror)return 1;
-    if(!p->stage&&!prep(p,&p->stage,"INSERT INTO ring_redo VALUES(1,?,?)"))return 0;
-    sqlite3_stmt *q=p->stage;
-    sqlite3_bind_int64(q,1,ps_tile_digest(p->pending,p->pending_len));
-    int ok=sqlite3_bind_blob(q,2,p->pending,p->pending_len,SQLITE_STATIC)==SQLITE_OK&&
-           sqlite3_step(q)==SQLITE_DONE;
-    sqlite3_reset(q);sqlite3_clear_bindings(q);return ok;
+    n_value row[]={N_U(1),N_U(ps_tile_digest(p->pending,p->pending_len)),N_B(p->pending,p->pending_len)};
+    return n_stage(p->base,N_REDO,row);
 }
 int ps_ring_replay(ps_platter *p,int (*apply)(void *,const uint8_t *,unsigned),void *user){
-    if(!p->replay&&!prep(p,&p->replay,"SELECT hash,token FROM ring_redo WHERE id=1"))return 0;
-    sqlite3_stmt *q=p->replay;
-    int result=sqlite3_step(q),ok=result==SQLITE_DONE;
-    if(result==SQLITE_ROW){
-        const uint8_t *token=sqlite3_column_blob(q,1);
-        unsigned bytes=sqlite3_column_bytes(q,1);
-        ok=token&&ps_tile_digest(token,bytes)==(uint32_t)sqlite3_column_int64(q,0)&&apply(user,token,bytes);
-    }
-    sqlite3_reset(q);
-    if(!ok||result==SQLITE_DONE)return ok;
-    if(!p->ack&&!prep(p,&p->ack,"DELETE FROM ring_redo WHERE id=1"))return 0;
-    ok=sqlite3_step(p->ack)==SQLITE_DONE;
-    sqlite3_reset(p->ack);
-    return ok;
-}
-static int load_tiles(ps_platter *p,band *b,unsigned first,unsigned last){
-    sqlite3_stmt *q=p->tiles;
-    if(!q)return 1;
-    sqlite3_bind_int(q,1,b->cyl*p->heads+b->head);
-    sqlite3_bind_int(q,2,first);sqlite3_bind_int(q,3,last);
-    int rc;
-    while((rc=sqlite3_step(q))==SQLITE_ROW){
-        unsigned tile=sqlite3_column_int(q,0);
-        if(tile>=64)break;
-        uint64_t bit=UINT64_C(1)<<tile;
-        if(b->loaded&bit)continue;
-        const unsigned char *src=sqlite3_column_blob(q,3);
-        unsigned len=sqlite3_column_bytes(q,3);
-        if(sqlite3_column_type(q,3)!=SQLITE_BLOB||(!src&&len)||
-           ps_tile_digest(src,len)!=sqlite3_column_int64(q,2))break;
-        int n=ps_tile_decode(p->version,tile,src,len,p->work);
-        uint64_t lo=tile*TILE,hi=lo+TILE;
-        if(n<0||!splice(b,lower(b->v,b->n,lo),lower(b->v,b->n,hi),p->work,(unsigned)n))break;
-        b->passes[tile]=(uint32_t)sqlite3_column_int64(q,1);
-        b->loaded|=bit;
-    }
-    sqlite3_reset(q);return rc==SQLITE_DONE;
+    n_value row[3];
+    int rc=n_get(p->base,N_REDO,1,row);
+    if(rc<=0)return rc==0;
+    if(p->readonly||!apply(user,row[2].data,row[2].len))return 0;
+    return n_put(p->base,N_ACK,row);
 }
 static int save_tiles(ps_platter *p,band *b,uint64_t mask){
-    sqlite3_stmt *q=p->save;
-    if(!q)return 0;
     b->saved|=mask;b->loaded|=mask;
     int ok=1;
     for(unsigned t=0;mask&&ok;t++,mask>>=1)if(mask&1){
         unsigned i=lower(b->v,b->n,t*TILE),j=lower(b->v,b->n,(t+1)*TILE);
-        unsigned len=ps_tile_encode(p->version,b->v?b->v+i:NULL,j-i,p->blob);
-        if(p->base&&j>i)len=h_tile_pack(p->base,b->cyl*p->heads+b->head,b->v+i,j-i,p->blob,len);
+        unsigned len=h_tile_pack(p->base,b->cyl*p->heads+b->head,b->v?b->v+i:NULL,j-i,p->blob);
         if(b->passes[t]<UINT32_MAX)b->passes[t]++;
-        sqlite3_bind_int(q,1,b->cyl*p->heads+b->head);sqlite3_bind_int(q,2,t);
-        sqlite3_bind_int64(q,3,b->passes[t]);sqlite3_bind_int64(q,4,ps_tile_digest(p->blob,len));
-        ok=sqlite3_bind_blob(q,5,p->blob,len,SQLITE_STATIC)==SQLITE_OK&&sqlite3_step(q)==SQLITE_DONE;
-        sqlite3_reset(q);sqlite3_clear_bindings(q);
+        n_value row[]={N_U(b->cyl*p->heads+b->head),N_U(t),N_U(b->passes[t]),
+                       N_U(ps_tile_digest(p->blob,len)),N_B(p->blob,len)};
+        ok=n_stage(p->base,N_TILE,row);
     }
     return ok;
 }
@@ -262,7 +162,14 @@ static int fill_arc(ps_platter *p,band *b,unsigned arc){
     unsigned first=(unsigned)(lo/TILE),last=(unsigned)((hi-1)/TILE);
     uint64_t mask=(UINT64_MAX<<first)&(UINT64_MAX>>(63-last));
     if(mask&b->saved&~b->loaded){
-        if(!load_tiles(p,b,first,last)||(mask&b->saved&~b->loaded))return 0;
+        for(unsigned t=first;t<=last;t++){
+            uint64_t bit=UINT64_C(1)<<t;
+            if(!(bit&b->saved&~b->loaded))continue;
+            int n=n_tile(p->base,b->cyl*p->heads+b->head,t,&b->passes[t],p->work);
+            unsigned at=lower(b->v,b->n,t*TILE);
+            if(n<0||!splice(b,at,at,p->work,(unsigned)n))return 0;
+            b->loaded|=bit;
+        }
     }
     if(mask&~b->saved){
         int n=p->seed_arc(p->user,b->cyl,b->head,(unsigned)(b-p->tracks),
@@ -316,27 +223,16 @@ static band *fetch(ps_platter *p,unsigned cyl,unsigned head){
         if(t->stamp<b->stamp)b=t;
     }
     b->stamp=0;b->n=0;b->head=head;b->cyl=cyl;
-    b->arcs=b->imported=0;b->filled=b->loaded=b->saved=0;
+    b->arcs=b->imported=0;b->filled=b->saved=b->loaded=0;
     memset(b->passes,0,sizeof b->passes);
-    if(p->base){
-        h_track t;
-        if(!h_read(p->base,p->db,3,cyl*p->heads+head,&t,p->work)||!reserve(b,t.n))return NULL;
-        if(t.n)memcpy(b->v,p->work,t.n*sizeof *b->v);
-        b->n=t.n;b->loaded=b->saved=t.mask;memcpy(b->passes,t.passes,sizeof b->passes);
-    }else if(p->list){
-        sqlite3_stmt *q=p->list;
-        sqlite3_bind_int(q,1,cyl*p->heads+head);
-        int rc;
-        while((rc=sqlite3_step(q))==SQLITE_ROW){
-            sqlite3_int64 t=sqlite3_column_int64(q,0);
-            if(t<0||t>=64)break;
-            b->saved|=UINT64_C(1)<<t;
-        }
-        sqlite3_reset(q);
-        if(rc!=SQLITE_DONE)return NULL;
+    if(p->seed&&p->arcs&&n_lazy_mask(p->base,cyl*p->heads+head,&b->saved)&&b->saved!=UINT64_MAX){
+        b->arcs=p->arcs;b->stamp=++p->clock;return b;
     }
-    /* A fully recorded track needs no seeding. A single ordered query
-     * avoids locking and re-reading the B-tree on every sequential arc. */
+    h_track t;
+    if(!n_read(p->base,cyl*p->heads+head,&t,p->work,p->scratch)||!reserve(b,t.n))return NULL;
+    if(t.n)memcpy(b->v,p->work,t.n*sizeof *b->v);
+    b->n=t.n;b->loaded=b->saved=t.mask;memcpy(b->passes,t.passes,sizeof b->passes);
+    /* Reconstruct only intervals absent from the saved track. */
     if(p->seed&&p->arcs&&b->saved!=UINT64_MAX){
         b->arcs=p->arcs;b->stamp=++p->clock;return b;
     }
@@ -345,18 +241,12 @@ static band *fetch(ps_platter *p,unsigned cyl,unsigned head){
         if(n<0||!reserve(b,(unsigned)n))return NULL;
         for(int i=0;i<n;i++)if(p->scratch[i].at>=PS_TURN||
                (i&&p->scratch[i].at<=p->scratch[i-1].at))return NULL;
-        if(p->base){
-            for(unsigned t=0;t<64;t++)if(!(b->saved&(UINT64_C(1)<<t))){
-                unsigned i=lower(p->scratch,n,t*TILE),j=lower(p->scratch,n,(t+1)*TILE);
-                unsigned at=lower(b->v,b->n,t*TILE);
-                if(!splice(b,at,at,p->scratch+i,j-i))return NULL;
-            }
-        }else{
-            if(n)memcpy(b->v,p->scratch,n*sizeof(ps_domain));
-            b->n=n;
+        for(unsigned tile=0;tile<64;tile++)if(!(b->saved&(UINT64_C(1)<<tile))){
+            unsigned i=lower(p->scratch,n,tile*TILE),j=lower(p->scratch,n,(tile+1)*TILE);
+            unsigned at=lower(b->v,b->n,tile*TILE);
+            if(!splice(b,at,at,p->scratch+i,j-i))return NULL;
         }
     }
-    if(b->saved&&!p->base&&!load_tiles(p,b,0,63))return NULL;
     b->stamp=++p->clock;return b;
 }
 
@@ -365,14 +255,12 @@ int ps_ring_import(ps_platter *p,unsigned band,unsigned spt,uint8_t *dst){
 }
 static int scars(ps_platter *p,unsigned c,unsigned h,uint64_t start,ps_domain *d,unsigned n){
     if(!p->has_scars)return 1;
-    sqlite3_stmt *q=NULL;
-    if(!prep(p,&q,"SELECT at,span,depth FROM ring_scars WHERE ? BETWEEN c0 AND c1 AND ? BETWEEN h0 AND h1"))return 0;
-    sqlite3_bind_int(q,1,c);sqlite3_bind_int(q,2,h);
-    int rc;
-    while((rc=sqlite3_step(q))==SQLITE_ROW){
-        uint64_t a=sqlite3_column_int64(q,0),len=sqlite3_column_int64(q,1);
-        double depth=sqlite3_column_double(q,2);
-        if(!len||len>PS_TURN||!(depth>=0&&depth<=1))break;
+    for(unsigned i=0;i<n_scars(p->base);i++){
+        n_value row[7];
+        if(n_get(p->base,N_SCAR,i,row)!=1)return 0;
+        if(c<row[0].u||c>row[1].u||h<row[2].u||h>row[3].u)continue;
+        uint64_t a=row[4].u,len=row[5].u;
+        double depth=row[6].d;
         for(unsigned j=0;j<n;j++){
             uint64_t x=(start+d[j].at-a)&PS_MASK;
             if(x<len){
@@ -381,19 +269,14 @@ static int scars(ps_platter *p,unsigned c,unsigned h,uint64_t start,ps_domain *d
             }
         }
     }
-    sqlite3_finalize(q);return rc==SQLITE_DONE;
+    return 1;
 }
 int ps_platter_scar(ps_platter *p,unsigned c0,unsigned c1,unsigned h0,unsigned h1,
                      uint64_t at,uint64_t span,double depth){
     if(!p||p->readonly||c0>c1||h0>h1||c1>=p->cylinders||h1>=p->heads||
        !span||span>PS_TURN||!(depth>0&&depth<=1))return 0;
-    sqlite3_stmt *q=NULL;
-    if(!prep(p,&q,"INSERT INTO ring_scars VALUES(?,?,?,?,?,?,?)"))return 0;
-    sqlite3_bind_int(q,1,c0);sqlite3_bind_int(q,2,c1);sqlite3_bind_int(q,3,h0);sqlite3_bind_int(q,4,h1);
-    sqlite3_bind_int64(q,5,at&PS_MASK);sqlite3_bind_int64(q,6,span);sqlite3_bind_double(q,7,depth);
-    int ok=sqlite3_step(q)==SQLITE_DONE;
-    int rc=sqlite3_finalize(q);
-    if(!ok||rc!=SQLITE_OK)return 0;
+    n_value row[]={N_U(c0),N_U(c1),N_U(h0),N_U(h1),N_U(at&PS_MASK),N_U(span),N_D(depth)};
+    if(!n_put(p->base,N_SCAR,row))return 0;
     p->has_scars=1;
     publish(p);
     return 1;
@@ -528,7 +411,6 @@ int ps_platter_write(ps_platter *p,unsigned cyl,unsigned head,const ps_gate *g,
     if(!p||p->readonly||cyl>=p->cylinders||head>=p->heads||!valid_gate(g)||n>PS_DOMAIN_LIMIT||(!seq&&n))return 0;
     for(unsigned i=0;i<n;i++)if(seq[i].at>=g->length||(i&&seq[i].at<=seq[i-1].at))return 0;
     if(!g->powered||g->current_ma<.63*g->coercive_ma)return 1;
-    if(!run(p,"BEGIN IMMEDIATE"))return 0;
     int ok=1,touched=0;
     for(int delta=-2;ok&&delta<=2;delta++){
         int tc=(int)cyl+delta;
@@ -536,11 +418,11 @@ int ps_platter_write(ps_platter *p,unsigned cyl,unsigned head,const ps_gate *g,
         ok=write_one(p,(unsigned)tc,head,g,delta,seq,n);
         touched=1;
     }
-    if(ok&&save_token(p)&&run(p,"COMMIT")){
+    if(ok&&save_token(p)&&n_commit(p->base)){
         if(touched)publish(p);
         return 1;
     }
-    run(p,"ROLLBACK");
+    n_cancel(p->base);
     for(unsigned i=0;i<p->capacity;i++)p->tracks[i].stamp=0;
     return 0;
 }

@@ -100,8 +100,8 @@ static int convert(int argc,char **argv){
     unsigned target=3;
     if(argc==4&&!strcmp(argv[1],"--v2")){target=2;argv++;argc--;}
     if(argc!=3){
-        fprintf(stderr,"usage: ps_compact [--v2] source.86d NEW.86d\n"
-                "Stop the VM before replacing a sidecar. Keep the original with its disk image.\n");
+        fprintf(stderr,"usage: ps_compact [--v2] legacy.86d NEW-LEGACY.86d\n"
+                "For native sidecars use ps_86h pack instead. Stop the VM before conversion.\n");
         return 2;
     }
     sqlite3 *a=NULL,*b=NULL;

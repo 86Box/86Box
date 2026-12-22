@@ -1130,7 +1130,7 @@ int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tra
             memcpy(path,image,n+1);
             /* Prefer 86D, then a legacy recording, then an installed 86H.
              * Only a new 86D may be created. A missing recording must not
-             * be recreated between the probe and either SQLite open. */
+             * be recreated between the probe and the recording open. */
             int existing=direct;
             if(!direct){
                 static const char *const suffix[]={".86d",".psflux",".86h"};
@@ -1143,8 +1143,9 @@ int storage_physics_sectors(unsigned id,unsigned heads,unsigned spt,unsigned tra
             if(create)strcpy(path+n,".86d");
             int attach=existing||create;
             if(attach&&!ps_media_attach(media[id],path,tracks,
-                         PS_STORE_BACKED|(read_only?PS_STORE_READONLY:0)|(create?0:PS_STORE_EXISTING))){
-                always_log("Cannot open magnetic state %s for HDD %u. Check profile, geometry and permissions.\n",path,id);
+                         PS_STORE_BACKED|(read_only?PS_STORE_READONLY:0)|(create?0:PS_STORE_EXISTING)|
+                         (create&&track_mode&&blank_media?PS_STORE_BLANK:0))){
+                always_log("Cannot open magnetic state %s for HDD %u. Check profile, geometry and permissions. Convert legacy recordings with ps_86h pack.\n",path,id);
                 free(path);storage_physics_unmount(id);return -1;
             }
             if(trace&&attach)always_log("Storage HDD %u magnetic state %s%s\n",id,path,read_only?" (read-only)":"");

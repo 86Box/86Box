@@ -3,7 +3,7 @@
  * interleave, sector framing and precompensation belong above the medium.
  */
 #include "physical_st412.h"
-#include "ps_86h.h"
+#include "ps_native.h"
 #include "ps_media_internal.h"
 #include "ps_separator.h"
 #include "ps_footprint.h"
@@ -143,10 +143,9 @@ ps_port *ps_port_open(ps_medium *source,const char *path,unsigned cylinders,int 
     if(b->unit*source->size>slot_start(b,1)){free(b);return NULL;}
     b->buf=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     int seed=importer||h_path(path);
-    /* A mounted store already opened the recording. Never recreate it if
-     * it disappeared before the platter's second connection. */
+    /* Sector and track writes must share a single journal and index. */
     b->disk=ps_platter_open_shared(path,cylinders,source->heads,TRACK_CACHE,ro,seed?seed_track:NULL,b,
-                                  h_path(path)?ps_store_base(source->store):NULL,path&&source->store);
+                                  path?ps_store_base(source->store):NULL,path&&source->store);
     if(seed)ps_platter_lazy(b->disk,source->spt,seed_arc);
     if(!b->disk||!b->buf){ps_port_close(b);return NULL;}
     return b;

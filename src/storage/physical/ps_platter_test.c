@@ -373,8 +373,7 @@ int main(void)
     FILE *f=fopen(name,"wbx");CHECK(f);fclose(f);
     radial(name);
     interrupted_neighbors(name);
-    /* A read-only SQLite connection cannot remove its empty WAL or SHM.
-     * Let a last normal close checkpoint this scratch database. */
+    /* A writable mount must still work after closing a read-only one. */
     ps_platter *finish=ps_platter_open(name,7,3,1,0,NULL,NULL);
     CHECK(finish);
     ps_platter_close(finish);

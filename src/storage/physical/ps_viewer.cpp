@@ -418,10 +418,10 @@ public:
         cyl->setValue(rec->firstBand/rec->heads);head->setValue(rec->firstBand%rec->heads);
         setWindowTitle(QFileInfo(path).fileName()+" — 86D Viewer");
         mode->setText(QString("%1   •   %2   •   %3 × %4   •   Read only")
-            .arg(h_legacy(rec->base)?QString("86H + legacy delta"):rec->base?QString("86H v1"):QString("v%1").arg(rec->version)).arg(rec->code==1?"MFM":rec->code==2?"RLL (2,7)":"Raw")
+            .arg(h_legacy(rec->base)?QString("86H + legacy delta"):rec->base?QString("86BH v1"):QString("Legacy v%1").arg(rec->version)).arg(rec->code==1?"MFM":rec->code==2?"RLL (2,7)":"Raw")
             .arg(rec->cylinders).arg(rec->heads));
         compact->setEnabled(process->state()==QProcess::NotRunning);
-        compact->setText(rec->base?"Export 86D…":"Compact copy…");
+        compact->setText(rec->base?"Export legacy 86D…":"Compact legacy copy…");
         if(h_legacy(rec->base))statusBar()->showMessage("Legacy delta loaded. Use Save 86H to create a writable single file.");
         else if(h_incomplete(rec->base))statusBar()->showMessage("Interrupted write. Displaying the last complete transaction.");
         else statusBar()->showMessage("Click to inspect   •   Wheel to zoom   •   Drag to pan   •   Double-click for domains   •   F to fit disc");
@@ -503,13 +503,13 @@ public:
     void convert(bool toH=false){
         if(!rec||process->state()!=QProcess::NotRunning)return;
         auto dest=QFileDialog::getSaveFileName(this,"Save recording to a new file (stop VM before switching)",
-                   rec->file+(toH?".86h":".compact.86d"),toH?"86H (*.86h)":"86D (*.86d)",nullptr,QFileDialog::DontConfirmOverwrite);
+                   rec->file+(toH?".86h":".compact.86d"),toH?"Native recording (*.86h *.86d)":"Legacy SQLite (*.86d)",nullptr,QFileDialog::DontConfirmOverwrite);
         if(dest.isEmpty())return;
         if(QFile::exists(dest)){QMessageBox::warning(this,"Choose a new file","The converter preserves existing files.");return;}
         QStringList args{rec->file,dest};
         if(toH){
             args.prepend("pack");
-            if(!rec->base&&(rec->file.endsWith(".img.86d",Qt::CaseInsensitive)||
+            if(!h_embedded(rec->base)&&(rec->file.endsWith(".img.86d",Qt::CaseInsensitive)||
                             rec->file.endsWith(".img.psflux",Qt::CaseInsensitive))){
                 QString img=rec->file.left(rec->file.lastIndexOf('.'));
                 if(QFileInfo::exists(img)&&QMessageBox::question(this,"Include disk image",

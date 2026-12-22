@@ -47,7 +47,9 @@ static inline uint64_t span(unsigned q,unsigned grid){
 }
 static inline unsigned quant(uint64_t dt,unsigned grid){
     if(dt>=(UINT64_C(1)<<35))return 0;
-    unsigned q=(unsigned)((dt*500000+((uint64_t)grid<<31))/((uint64_t)grid<<32));
+    /* Only 10 and 15 MHz grids reach here. Avoid a 64-bit divide per edge. */
+    unsigned scaled=(unsigned)((dt*500000+((uint64_t)grid<<31))>>32);
+    unsigned q=grid==2?scaled/2:scaled/3;
     return q<(1u<<20)&&dt-span(q,grid)<=1?q:0;
 }
 static unsigned grid_for(const ps_domain *v,unsigned n){
@@ -65,7 +67,16 @@ static unsigned bin(unsigned q){return (q+2048)>>12;}
 typedef struct {
     unsigned width,lo,hi,shift,nb;
 } entry;
-static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out){
+/* The native journal has a short code for clocked, alternating flux.
+ * MFM uses gaps of 2..4 cells and RLL(2,7) uses 3..8. Any phase farther
+ * than 1/16 cell from a nominal gap, off-grid pulse or repeated polarity
+ * remains an exact 42-bit literal with an explicit sign. */
+static inline unsigned gap_code(unsigned q,unsigned grid,int flip){
+    unsigned cell=(q+4096)>>16;
+    if(!flip||((q+4096)&65535)>=8192||cell<5-grid||cell>(grid==2?8u:4u))return 0;
+    return cell-(4-grid);
+}
+static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out,int native){
     if(n<8)return 0;
     unsigned grid=grid_for(v,n),nbin=0,nw=0,alt=1;
     unsigned char bins[257]={0},widths[256]={0};
@@ -73,18 +84,29 @@ static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out){
     entry dict[MAX_DICT];
     uint32_t epoch=v[0].born,last=epoch;
     uint64_t maxdt=0;
+    /* Cache quantization between the statistics and output passes.
+     * Dense or irregular inputs still work without unbounded scratch. */
+    enum { CACHE=1024 };
+    unsigned phase[CACHE],gap_bits=0,literals=0;
     for(unsigned i=0;i<n;i++){
         if(v[i].born<epoch)epoch=v[i].born;
         if(v[i].born>last)last=v[i].born;
         if(i){
             uint64_t dt=v[i].at-v[i-1].at;
             if(dt>maxdt)maxdt=dt;
-            if((v[i].level<0)==(v[i-1].level<0))alt=0;
+            int flip=(v[i].level<0)!=(v[i-1].level<0);
+            if(!flip)alt=0;
             if(grid){
                 unsigned q=quant(dt,grid);
+                if(i<CACHE)phase[i]=q;
+                if(native){
+                    unsigned code=gap_code(q,grid,flip);
+                    gap_bits+=(code?16:45)+(grid==2&&(!code||code>3)?2:0);
+                }
                 if(q&&!bins[bin(q)]&&nbin<MAX_DICT){
                     centers[nbin]=bin(q);bins[bin(q)]=(unsigned char)++nbin;
                 }
+                if(!q||!bins[bin(q)])literals++;
             }
         }
         unsigned j=v[i].width&255;
@@ -102,9 +124,12 @@ static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out){
         }
     }
     unsigned age=bits(last-epoch),wb=bits(nw-1),db=grid?bits(nbin):bits(maxdt);
+    unsigned old_bits=9*nbin+(db+!alt+13)*(n-1)+29*literals;
+    int compact=native&&grid&&gap_bits<old_bits;
     writer w={out,out+n*14,0,0};
 #define PUT(x,b) do { if(!put(&w,(x),(b)))return 0; } while(0)
-    PUT(1,8);PUT(n,18);PUT(grid,2);PUT(nbin,6);PUT(db,6);
+    if(compact){nbin=0;db=0;alt=1;}
+    PUT(compact?3:1,8);PUT(n,18);PUT(grid,2);PUT(nbin,6);PUT(db,6);
     PUT(nw,6);PUT(alt,1);PUT(v[0].level<0,1);PUT(epoch,32);PUT(age,6);PUT(v[0].at,48);
     for(unsigned i=0;i<nbin;i++)PUT(centers[i],9);
     for(unsigned i=0;i<nw;i++){
@@ -114,8 +139,18 @@ static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out){
     for(unsigned i=0;i<n;i++){
         if(i){
             uint64_t dt=v[i].at-v[i-1].at;
-            if(grid){
-                unsigned q=quant(dt,grid),id=q?bins[bin(q)]:0;
+            unsigned q=grid?(i<CACHE?phase[i]:quant(dt,grid)):0;
+            if(compact){
+                unsigned code=gap_code(q,grid,(v[i].level<0)!=(v[i-1].level<0));
+                if(code){
+                    unsigned delta=(((q+4096)&8191)<<1)|(unsigned)(dt-span(q,grid));
+                    if(code<=3)PUT((delta<<2)|code,16);
+                    else PUT((delta<<4)|((code-3)<<2),18);
+                }else{
+                    PUT(0,grid==2?4:2);PUT(dt,42);PUT(v[i].level<0,1);
+                }
+            }else if(grid){
+                unsigned id=q?bins[bin(q)]:0;
                 PUT(id,db);
                 if(id){
                     PUT((q+2048)&4095,12);PUT(dt-span(q,grid),1);
@@ -134,8 +169,8 @@ static unsigned packed(const ps_domain *v,unsigned n,unsigned char *out){
     return (unsigned)(w.p-out);
 }
 unsigned ps_tile_encode(unsigned version,const ps_domain *v,unsigned n,unsigned char *out){
-    if(version==3){
-        unsigned len=packed(v,n,out);
+    if(version==3||version==PS_TILE_NATIVE){
+        unsigned len=packed(v,n,out,version==PS_TILE_NATIVE);
         if(len)return len;
         *out++=0;
     }
@@ -146,14 +181,16 @@ unsigned ps_tile_encode(unsigned version,const ps_domain *v,unsigned n,unsigned 
         out[8]=(unsigned char)v[i].width;out[9]=v[i].width>>8;
         for(unsigned j=0;j<4;j++)out[10+j]=(unsigned char)(v[i].born>>(8*j));
     }
-    return 14*n+(version==3);
+    return 14*n+(version==3||version==PS_TILE_NATIVE);
 }
 int ps_tile_decode(unsigned version,unsigned tile,const unsigned char *p,unsigned bytes,ps_domain *out){
     if(tile>=64||bytes>PS_TILE_CAPACITY||(!p&&bytes))return -1;
     uint64_t lo=tile*SPAN,hi=lo+SPAN;
-    if(version==3){
-        if(!bytes||*p>1)return -1;
-        if(*p++==1){
+    if(version==3||version==PS_TILE_NATIVE){
+        if(!bytes)return -1;
+        int compact=version==PS_TILE_NATIVE&&*p==3;
+        if(!compact&&*p>1)return -1;
+        if(*p++){
             reader r={p,p+bytes-1,0,0,0};
             unsigned n=get(&r,18),grid=get(&r,2),nbin=get(&r,6),db=get(&r,6);
             unsigned nw=get(&r,6),alt=get(&r,1),sign=get(&r,1);
@@ -161,7 +198,8 @@ int ps_tile_decode(unsigned version,unsigned tile,const unsigned char *p,unsigne
             unsigned age=get(&r,6);
             uint64_t at=get(&r,48);
             if(r.bad||!n||n>PS_DOMAIN_LIMIT||grid==1||nbin>MAX_DICT||
-               (grid?(db!=bits(nbin)||!nbin):(nbin||!db||db>42))||
+               (compact?(!grid||nbin||db||!alt):
+                grid?(db!=bits(nbin)||!nbin):(nbin||!db||db>42))||
                !nw||nw>MAX_DICT||age>32||at<lo||at>=hi)return -1;
             unsigned centers[MAX_DICT],wb=bits(nw-1);
             for(unsigned i=0;i<nbin;i++){
@@ -176,18 +214,36 @@ int ps_tile_decode(unsigned version,unsigned tile,const unsigned char *p,unsigne
             }
             for(unsigned i=0;i<n;i++){
                 if(i){
-                    uint64_t dt=get(&r,db);
-                    if(grid){
-                        if(dt>nbin)return -1;
-                        if(dt){
-                            unsigned q=centers[dt-1]*4096+(unsigned)get(&r,12)-2048;
-                            if(!q||q>=(1u<<20))return -1;
-                            dt=span(q,grid)+get(&r,1);
-                        }else dt=get(&r,42);
+                    uint64_t dt;
+                    if(compact){
+                        unsigned code=(unsigned)get(&r,2);
+                        if(grid==2&&!code){
+                            code=(unsigned)get(&r,2);
+                            if(code)code+=3;
+                        }
+                        if(code){
+                            unsigned phase=(unsigned)get(&r,14);
+                            unsigned q=((code+4-grid)<<16)+(phase>>1)-4096;
+                            dt=span(q,grid)+(phase&1);
+                            sign=!sign;
+                        }else{
+                            dt=get(&r,42);
+                            sign=(unsigned)get(&r,1);
+                        }
+                    }else{
+                        dt=get(&r,db);
+                        if(grid){
+                            if(dt>nbin)return -1;
+                            if(dt){
+                                unsigned q=centers[dt-1]*4096+(unsigned)get(&r,12)-2048;
+                                if(!q||q>=(1u<<20))return -1;
+                                dt=span(q,grid)+get(&r,1);
+                            }else dt=get(&r,42);
+                        }
+                        sign=alt?!sign:(unsigned)get(&r,1);
                     }
                     at+=dt;
                     if(!dt||at>=hi)return -1;
-                    sign=alt?!sign:(unsigned)get(&r,1);
                 }
                 unsigned j=get(&r,wb);
                 if(j>=nw)return -1;

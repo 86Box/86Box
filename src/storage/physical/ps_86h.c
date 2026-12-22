@@ -3,6 +3,9 @@
  * followed by native append-only transactions in this same file.
  * No SQL text, schemas or native structs are deserialized from the image. */
 #ifndef _WIN32
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1
+#endif
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
 #endif
@@ -42,37 +45,23 @@ struct ps_h {
     ps_domain *cache;
     unsigned current;
     h_track track;
-    Buffer pending;
     uint64_t end;
     byte identity[16];
-    char *path;
-    int native,writable,torn,failed,attached;
+    int native,torn;
 };
+#include "ps_86h_format.h"
 int h_path(const char *s){
     size_t n=s?strlen(s):0;
-    return n>=4&&s[n-4]=='.'&&s[n-3]=='8'&&s[n-2]=='6'&&tolower((unsigned char)s[n-1])=='h';
+    if(n>=4&&s[n-4]=='.'&&s[n-3]=='8'&&s[n-2]=='6'&&tolower((unsigned char)s[n-1])=='h')return 1;
+    /* Native and legacy sidecars share the .86d extension. */
+    if(!n)return 0;
+    FILE *f=h_file(s,"rb");
+    if(!f)return 0;
+    byte magic[4];
+    int native=fread(magic,1,sizeof magic,f)==sizeof magic&&!memcmp(magic,"86BH",4);
+    fclose(f);
+    return native;
 }
-FILE *h_file(const char *path,const char *mode){
-#ifdef _WIN32
-    int len=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
-    wchar_t *w=len?malloc(sizeof *w*len):NULL;
-    FILE *f=NULL;
-    if(w&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,w,len))
-        f=!strcmp(mode,"r+b")?_wfsopen(w,L"r+b",_SH_DENYWR):
-            _wfopen(w,!strcmp(mode,"rb")?L"rb":L"wbx");
-    int err=errno;free(w);errno=err;return f;
-#else
-    FILE *f=fopen(path,mode);
-    if(f&&!strcmp(mode,"r+b")&&flock(fileno(f),LOCK_EX|LOCK_NB)){fclose(f);return NULL;}
-    return f;
-#endif
-}
-static uint32_t u32(const byte *p){
-    return p[0]|(p[1]<<8)|(p[2]<<16)|((uint32_t)p[3]<<24);
-}
-static uint64_t u64(const byte *p){return u32(p)|((uint64_t)u32(p+4)<<32);}
-static void wr(byte *p,uint32_t x){for(int i=0;i<4;i++)p[i]=(byte)(x>>(8*i));}
-static void wide(byte *p,uint64_t x){wr(p,(uint32_t)x);wr(p+4,(uint32_t)(x>>32));}
 static int sql(sqlite3 *d,const char *s){return sqlite3_exec(d,s,NULL,NULL,NULL)==SQLITE_OK;}
 static int prep(sqlite3 *d,sqlite3_stmt **q,const char *s){
     return sqlite3_prepare_v2(d,s,-1,q,NULL)==SQLITE_OK;
@@ -81,17 +70,6 @@ static int val(sqlite3 *d,const char *s){
     sqlite3_stmt *q=NULL;int v=-1;
     if(prep(d,&q,s)&&sqlite3_step(q)==SQLITE_ROW)v=sqlite3_column_int(q,0);
     sqlite3_finalize(q);return v;
-}
-static int add(Buffer *b,const void *p,unsigned n){
-    if(n>META_MAX-b->n)return 0;
-    if(b->n+n>b->cap){
-        b->cap=(b->n+n)*2;
-        byte *tmp=realloc(b->data,b->cap);
-        if(!tmp)return 0;
-        b->data=tmp;
-    }
-    if(n)memcpy(b->data+b->n,p,n);
-    b->n+=n;return 1;
 }
 static const char *names[]={"ring_meta","ring_origin","ring_scars","ring_redo","medium","recording","coating","h_sectors","ring_tiles"};
 static const int fields[]={4,2,7,3,11,20,4,3,5,1,1};
@@ -187,7 +165,7 @@ void h_close(ps_h *h){
         munmap((void *)h->map,h->mapped);
 #endif
     }
-    if(h){if(h->f)fclose(h->f);sqlite3_free(h->path);free(h->pending.data);free(h->cache);free(h->dir);free(h);}
+    if(h){if(h->f)fclose(h->f);free(h->cache);free(h->dir);free(h);}
 }
 static void map_base(ps_h *h,uint64_t len){
     if(len>SIZE_MAX)return;
@@ -214,123 +192,9 @@ static int check_meta(sqlite3 *d,const byte *head){
 /* Native journal. The memory database is a disposable index. No SQL,
  * pager frames, host structs or absolute paths are written to the file.
  * Tile data stays on disk. A live index entry is its payload offset. */
-enum { JHEAD=36, JTAIL=12, JMAX=16*1024*1024 };
-static int unpack_journal(ps_h *h,sqlite3 *db,uint64_t length){
-    while(h->end<length){
-        byte header[JHEAD],footer[JTAIL];
-        uint64_t room=length-h->end;
-        if(fseeko(h->f,h->end,SEEK_SET))return 0;
-        size_t want=room<JHEAD?(size_t)room:JHEAD;
-        if(fread(header,1,want,h->f)!=want||memcmp(header,"86HJ",want<4?want:4))return 0;
-        if(want<JHEAD){h->torn=1;break;}
-        unsigned len=u32(header+28);
-        if(memcmp(header+4,h->identity,16)||u64(header+20)!=h->end||
-            !len||len>JMAX||u32(header+32)!=ps_tile_digest(header,32))return 0;
-        if(room<JHEAD+len+JTAIL){h->torn=1;break;}
-        byte *payload=malloc(len);
-        if(!payload)return 0;
-        int ok=fread(payload,1,len,h->f)==len&&fread(footer,1,JTAIL,h->f)==JTAIL&&
-            !memcmp(footer,"86HC",4)&&u32(footer+4)==len&&
-            u32(footer+8)==ps_tile_digest(payload,len)&&
-            rows(db,payload,len,h->flags,h,h->end+JHEAD);
-        free(payload);
-        if(!ok)return 0;
-        h->end+=JHEAD+len+JTAIL;
-    }
-    return 1;
+static int replay_rows(ps_h *h,const byte *payload,unsigned len,uint64_t offset){
+    return rows(h->db,payload,len,h->flags,h,offset);
 }
-static void discard_tx(void *user){
-    ps_h *h=user;h->pending.n=0;
-}
-static int sync_file(FILE *fp){
-    if(fflush(fp))return 0;
-#ifdef _WIN32
-    return !_commit(_fileno(fp));
-#else
-    return !fsync(fileno(fp));
-#endif
-}
-static int trim_tail(ps_h *h){
-    if(fseeko(h->f,h->end,SEEK_SET))return 0;
-#ifdef _WIN32
-    return !_chsize_s(_fileno(h->f),h->end);
-#else
-    return !ftruncate(fileno(h->f),h->end);
-#endif
-}
-/* The commit hook performs only file I/O. A failed append vetoes the
- * memory transaction, including write counts, controller redo and LBAs. */
-static int commit_tx(void *user){
-    ps_h *h=user;
-    unsigned n=h->pending.n;
-    if(!n)return 0;
-    if(h->failed||n>JMAX)return 1;
-    byte header[JHEAD],footer[JTAIL];
-    memcpy(header,"86HJ",4);memcpy(header+4,h->identity,16);wide(header+20,h->end);
-    wr(header+28,n);wr(header+32,ps_tile_digest(header,32));
-    memcpy(footer,"86HC",4);wr(footer+4,n);wr(footer+8,ps_tile_digest(h->pending.data,n));
-    if((h->torn&&!trim_tail(h))||fseeko(h->f,h->end,SEEK_SET)||
-       fwrite(header,1,JHEAD,h->f)!=JHEAD||fwrite(h->pending.data,1,n,h->f)!=n||
-       fwrite(footer,1,JTAIL,h->f)!=JTAIL||!sync_file(h->f)){
-        h->failed=1;
-        clearerr(h->f);
-        if(trim_tail(h))sync_file(h->f);
-        return 1;
-    }
-    h->torn=0;h->end+=JHEAD+n+JTAIL;h->pending.n=0;
-    return 0;
-}
-/* Same type tags as base metadata. IDs 7/8 are compatibility sectors
- * and angular tiles, 9/10 remove redo and coating rows respectively. */
-static void stage_row(sqlite3_context *ctx,int argc,sqlite3_value **argv){
-    ps_h *h=sqlite3_user_data(ctx);
-    Buffer *b=&h->pending;
-    int k=argc?sqlite3_value_int(argv[0]):-1;
-    unsigned before=b->n;
-    byte id=(byte)k;
-    if(h->failed||k<2||k>10||argc!=fields[k]+1||!add(b,&id,1))goto fail;
-    for(int j=1;j<argc;j++){
-        byte type=(byte)sqlite3_value_type(argv[j]),tmp[8];
-        if(!add(b,&type,1))goto fail;
-        if(type==SQLITE_INTEGER||type==SQLITE_FLOAT){
-            uint64_t x;
-            if(type==SQLITE_FLOAT){double d=sqlite3_value_double(argv[j]);memcpy(&x,&d,8);}
-            else x=(uint64_t)sqlite3_value_int64(argv[j]);
-            wide(tmp,x);if(!add(b,tmp,8))goto fail;
-        }else if(type!=SQLITE_NULL){
-            const void *p=sqlite3_value_blob(argv[j]);
-            unsigned n=sqlite3_value_bytes(argv[j]);wr(tmp,n);
-            if((!p&&n)||!add(b,tmp,4))goto fail;
-            if(k==8)sqlite3_result_int64(ctx,(sqlite3_int64)(h->end+JHEAD+b->n));
-            if(!add(b,p,n))goto fail;
-        }
-    }
-    if(b->n<=JMAX)return;
-fail:
-    b->n=before;
-    sqlite3_result_error(ctx,"Cannot stage 86H changes",-1);
-}
-static int watch(ps_h *h,sqlite3 *db){
-    if(sqlite3_create_function(db,"ps86h_row",-1,SQLITE_UTF8|SQLITE_INNOCUOUS,h,stage_row,NULL,NULL)!=SQLITE_OK)return 0;
-    if(!sql(db,
-        "CREATE TEMP TRIGGER jscar AFTER INSERT ON ring_scars BEGIN SELECT ps86h_row(2,new.c0,new.c1,new.h0,new.h1,new.at,new.span,new.depth);END;"
-        "CREATE TEMP TRIGGER jredo AFTER INSERT ON ring_redo BEGIN SELECT ps86h_row(3,new.id,new.hash,new.token);END;"
-        "CREATE TEMP TRIGGER jack AFTER DELETE ON ring_redo BEGIN SELECT ps86h_row(9,old.id);END;"
-        "CREATE TEMP TRIGGER jsector AFTER INSERT ON h_sectors BEGIN SELECT ps86h_row(7,new.lba,new.data,new.hash);END;"))return 0;
-    if((h->flags&MEDIA)&&!sql(db,
-        "CREATE TEMP TRIGGER jage AFTER UPDATE ON medium BEGIN SELECT ps86h_row(4,new.id,new.profile,new.code,new.heads,new.spt,new.tracks,new.flags,new.seed,new.wear,new.epoch,new.extra);END;"
-        "CREATE TEMP TRIGGER jrecord AFTER INSERT ON recording BEGIN SELECT ps86h_row(5,new.lba,new.fingerprint,new.digest,new.born,new.rpm,new.radius,new.current,new.spacing,new.offset,new.clock,new.nominal,new.rise,new.hc,new.precomp,new.pw50,new.age,new.center,new.width,new.depth,new.stimulus);END;"
-        "CREATE TEMP TRIGGER jcoat AFTER INSERT ON coating BEGIN SELECT ps86h_row(6,new.lba,new.center,new.width,new.depth);END;"
-        "CREATE TEMP TRIGGER jclear AFTER DELETE ON coating BEGIN SELECT ps86h_row(10,old.lba);END;"))return 0;
-    sqlite3_rollback_hook(db,discard_tx,h);
-    sqlite3_commit_hook(db,commit_tx,h);
-    return 1;
-}
-int h_borrow(ps_h *h,const char *path,int ro,sqlite3 **db){
-    if(!h||!path||!h->path||strcmp(h->path,path)||h->attached||(!ro&&!h->writable))return 0;
-    h->attached=1;*db=h->db;return 1;
-}
-void h_release(ps_h *h){if(h)h->attached=0;}
 static const byte *journal_tile(ps_h *h,sqlite3_int64 position,unsigned *len,byte **allocated){
     byte size[4];
     if(position<4||(uint64_t)position>=h->end)return NULL;
@@ -347,6 +211,7 @@ static const byte *journal_tile(ps_h *h,sqlite3_int64 position,unsigned *len,byt
 }
 int h_open(const char *path,int flags,sqlite3 **db,ps_h **base){
     if(base)*base=NULL;
+    if(flags!=SQLITE_OPEN_READONLY)return 0;
     if(!h_path(path))return sqlite3_open_v2(path,db,flags,NULL)==SQLITE_OK;
     ps_h *h=calloc(1,sizeof *h);
     byte head[HEADER],*meta=NULL;
@@ -354,31 +219,11 @@ int h_open(const char *path,int flags,sqlite3 **db,ps_h **base){
     char *delta=sqlite3_mprintf("%s.delta",path);
     sqlite3_stmt *q=NULL;
     *db=NULL;
-    if(!delta||!h||(!ro&&!base)||!(h->f=h_file(path,ro?"rb":"r+b"))||fread(head,1,HEADER,h->f)!=HEADER||
-       memcmp(head,"86BH\1\0\200\0",8)||u32(head+124)!=ps_tile_digest(head,124))goto done;
-    unsigned cyl=u32(head+12),heads=u32(head+16),size=u32(head+28);
-    h->spt=u32(head+20);h->flags=u32(head+8);h->current=UINT32_MAX;
-    h->params=(h_params){u32(head+24),h->spt,u32(head+56),0};
-    if(!cyl||cyl>65536||!heads||heads>256||size>META_MAX||!size||h->flags>7||
-       h->spt>64||((h->flags&IMAGE)&&!h->spt))goto done;
-    h->bands=cyl*heads;
-    uint64_t off=HEADER+size+ENTRY*h->bands;
-    if(fseeko(h->f,0,SEEK_END)||ftello(h->f)<0)goto done;
+    if(!delta||!h||!(h->f=h_file(path,"rb"))||fseeko(h->f,0,SEEK_END)||ftello(h->f)<0)goto done;
     uint64_t length=ftello(h->f);
-    h->end=u64(head+40);
-    memcpy(h->identity,head+64,16);h->path=sqlite3_mprintf("%s",path);
-    if(!h->path||h->end<off||length<h->end||fseeko(h->f,HEADER,SEEK_SET))goto done;
-    meta=malloc(size);h->dir=malloc(ENTRY*h->bands);
-    if(!meta||!h->dir||fread(meta,1,size,h->f)!=size||fread(h->dir,ENTRY,h->bands,h->f)!=h->bands||
-        ps_tile_digest(meta,size)!=u32(head+32)||ps_tile_digest(h->dir,ENTRY*h->bands)!=u32(head+36))goto done;
-    for(unsigned b=0;b<h->bands;b++){
-        const byte *d=h->dir+ENTRY*b;
-        unsigned len=u32(d+8),img=u32(d+16);
-        if(!!img!=!!(h->flags&IMAGE)||img>65536||len>TRACK+ZSTD_compressBound(H_RAW_MAX)||
-           (len&&len<=TRACK)||(!len&&(h->flags&COMPLETE))||u64(d)!=off)goto done;
-        off+=len+img;
-    }
-    if(off!=h->end)goto done;
+    meta=read_directory(h,head,length);
+    if(!meta)goto done;
+    unsigned size=u32(head+28);
     errno=0;
     FILE *probe=h_file(delta,"rb");
     if(!probe&&errno!=ENOENT)goto done;
@@ -390,52 +235,23 @@ int h_open(const char *path,int flags,sqlite3 **db,ps_h **base){
         if(!ro||length!=h->end)goto done;
     }
     if(sqlite3_open_v2(h->native?":memory:":delta,db,h->native?SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE:SQLITE_OPEN_READONLY,NULL)!=SQLITE_OK)goto done;
-    sqlite3 *d=*db;sqlite3_busy_timeout(d,500);
+    sqlite3 *d=*db;h->db=d;sqlite3_busy_timeout(d,500);
     if(!sql(d,"PRAGMA trusted_schema=OFF;"))goto done;
     if(h->native){
         if(!sql(d,"PRAGMA temp_store=MEMORY;BEGIN")||!install(d,meta,size,h->flags)||
            !sql(d,"CREATE TABLE h_sectors(lba INTEGER PRIMARY KEY,data BLOB,hash INTEGER)")||
-           !unpack_journal(h,d,length)||!sql(d,"COMMIT")||!check_meta(d,head))goto done;
-        if(!ro){
-            if(!watch(h,d))goto done;
-            h->writable=1;
-        }
+           !unpack_journal(h,length,replay_rows)||!sql(d,"COMMIT")||!check_meta(d,head))goto done;
     }else{
         if(!prep(d,&q,"SELECT id FROM h_base")||sqlite3_step(q)!=SQLITE_ROW||sqlite3_column_bytes(q,0)!=HEADER||
            !sqlite3_column_blob(q,0)||memcmp(sqlite3_column_blob(q,0),head,HEADER)||!check_meta(d,head))goto done;
     }
     if(ro&&!sql(d,"PRAGMA query_only=ON"))goto done;
-    if(base){if(ro&&!h->torn)map_base(h,length);h->db=d;*base=h;h=NULL;}
+    if(base){if(ro&&!h->torn)map_base(h,length);*base=h;h=NULL;}
     ok=1;
 done:
     sqlite3_finalize(q);sqlite3_free(delta);free(meta);h_close(h);
     if(!ok){sqlite3_close(*db);*db=NULL;}
     return ok;
-}
-static int frame(FILE *f,uint64_t offset,unsigned len,unsigned digest,byte *dst,unsigned bytes){
-    byte *src=malloc(len);
-    int ok=src&&!fseeko(f,offset,SEEK_SET)&&fread(src,1,len,f)==len&&
-        ps_tile_digest(src,len)==digest&&ZSTD_decompress(dst,bytes,src,len)==bytes;
-    free(src);return ok;
-}
-int h_embedded(ps_h *h){return h&&!!(h->flags&IMAGE);}
-/* Part of the same transaction as the changed flux tiles and redo token. */
-int h_mirror(ps_h *h,const uint8_t *token,unsigned n){
-    if(!h_embedded(h))return 1;
-    if(n<516||(n-4)%512)return 0;
-    unsigned first=u32(token),count=(n-4)/512;
-    if((uint64_t)first+count>(uint64_t)h->spt*h->bands)return 0;
-    sqlite3_stmt *q=NULL;
-    if(!prep(h->db,&q,"INSERT OR REPLACE INTO h_sectors VALUES(?,?,?)"))return 0;
-    int ok=1;
-    for(unsigned i=0;i<count&&ok;i++){
-        const byte *p=token+4+512*i;
-        ok=sqlite3_bind_int64(q,1,first+i)==SQLITE_OK&&
-           sqlite3_bind_blob(q,2,p,512,SQLITE_STATIC)==SQLITE_OK&&
-           sqlite3_bind_int64(q,3,ps_tile_digest(p,512))==SQLITE_OK&&sqlite3_step(q)==SQLITE_DONE;
-        sqlite3_reset(q);
-    }
-    sqlite3_finalize(q);return ok;
 }
 int h_import(ps_h *h,unsigned band,unsigned spt,uint8_t *dst){
     if(!h||!(h->flags&IMAGE)||band>=h->bands||spt!=h->spt)return 0;
@@ -453,74 +269,6 @@ int h_import(ps_h *h,unsigned band,unsigned spt,uint8_t *dst){
         memcpy(dst+slot*512,p,512);
     }
     sqlite3_finalize(q);return rc==SQLITE_DONE;
-}
-static int read_base(ps_h *h,unsigned band){
-    if(band>=h->bands)return 0;
-    if(h->current==band)return 1;
-    h->current=UINT32_MAX;
-    byte *d=h->dir+band*ENTRY;
-    unsigned len=u32(d+8);
-    h_track *t=&h->track;memset(t,0,sizeof *t);
-    if(!len){h->current=band;return 1;}
-    byte *tmp=NULL,*raw=NULL;
-    const byte *buf;
-    int ok=0;
-    if(h->map)buf=h->map+u64(d);
-    else{
-        tmp=malloc(len);
-        if(!tmp||fseeko(h->f,u64(d),SEEK_SET)||fread(tmp,1,len,h->f)!=len)goto done;
-        buf=tmp;
-    }
-    if(ps_tile_digest(buf,len)!=u32(d+12)||memcmp(buf,"TRK1",4)||u32(buf+4)!=band)goto done;
-    unsigned n=u32(buf+16),size=u32(buf+20);
-    t->mask=u64(buf+8);t->n=n;
-    if(!t->mask||((h->flags&COMPLETE)&&t->mask!=UINT64_MAX)||n>PS_DOMAIN_LIMIT||!size||size>H_RAW_MAX)goto done;
-    for(unsigned i=0;i<64;i++)t->passes[i]=u32(buf+32+i*4);
-    if(!h->cache)h->cache=malloc(sizeof(ps_domain)*PS_DOMAIN_LIMIT);
-    raw=malloc(size>14*n?size:14*n);
-    if(!h->cache||!raw||ZSTD_decompress(raw,size,buf+TRACK,len-TRACK)!=size||
-       !h_decode(raw,size,h->cache,n))goto done;
-    for(unsigned i=0;i<n;i++)if(!(t->mask&(UINT64_C(1)<<(h->cache[i].at/TILE))))goto done;
-    ps_tile_encode(2,h->cache,n,raw);
-    if(ps_tile_digest(raw,n*14)!=u32(buf+24))goto done;
-    h->current=band;ok=1;
-done:
-    free(raw);free(tmp);return ok;
-}
-/* Use the physical predictor for dense tiles. The original packed v3
- * stream wins for short, noisy or unsupported regions. Tag 2 is private
- * to the 86H journal, never emitted to a 86D sidecar. */
-unsigned h_tile_pack(ps_h *h,unsigned band,const ps_domain *v,unsigned n,byte *out,unsigned standard){
-    if(n<256||n>4096||standard<64)return standard;
-    size_t bound=8192+36*n;
-    byte *raw=malloc(bound),*compressed=malloc(standard);
-    if(raw&&compressed){
-        h_params p=h->params;p.band=band;
-        unsigned size=h_encode(p,v,n,raw);
-        if(size&&size<=bound&&raw[0]==1){
-            size_t len=ZSTD_compress(compressed+13,standard-13,raw,size,1);
-            if(!ZSTD_isError(len)&&len+13<standard){
-                compressed[0]=2;wr(compressed+1,n);wr(compressed+5,size);
-                ps_tile_encode(2,v,n,raw);
-                wr(compressed+9,ps_tile_digest(raw,n*14));
-                standard=(unsigned)len+13;memcpy(out,compressed,standard);
-            }
-        }
-    }
-    free(raw);free(compressed);return standard;
-}
-static int decode_journal_tile(unsigned tile,const byte *b,unsigned len,ps_domain *v){
-    if(len<14||b[0]!=2)return ps_tile_decode(3,tile,b,len,v);
-    unsigned n=u32(b+1),size=u32(b+5);
-    if(n<256||n>4096||!size||size>8192+36*n)return -1;
-    byte *buf=malloc(8192+36*n);
-    int ok=buf&&ZSTD_decompress(buf,size,b+13,len-13)==size&&h_decode(buf,size,v,n)&&
-           v[0].at/TILE==tile&&v[n-1].at/TILE==tile;
-    if(ok){
-        ps_tile_encode(2,v,n,buf);
-        ok=ps_tile_digest(buf,14*n)==u32(b+9);
-    }
-    free(buf);return ok?(int)n:-1;
 }
 /* Merge complete replacement tiles, including explicit erasures. */
 int h_read(ps_h *h,sqlite3 *db,unsigned version,unsigned band,h_track *t,ps_domain *v){
@@ -608,11 +356,11 @@ int h_export(FILE *fp,sqlite3 *db,ps_h *base,FILE *image){
         p.code=val(db,"SELECT code FROM medium WHERE id=1");
         p.seed=val(db,"SELECT seed FROM medium WHERE id=1");
         p.spt=val(db,"SELECT spt FROM medium WHERE id=1");
-        if(!p.spt||p.spt>64||val(db,"SELECT heads FROM medium WHERE id=1")!=(int)h||
+        if(!p.spt||p.spt>255||val(db,"SELECT heads FROM medium WHERE id=1")!=(int)h||
            val(db,"SELECT tracks FROM medium WHERE id=1")!=(int)c)return 0;
     }
     if(image){
-        if(!p.spt||fseeko(image,0,SEEK_END)||ftello(image)!=(int64_t)bands*p.spt*512||fseeko(image,0,SEEK_SET))return 0;
+        if(!p.spt||p.spt>64||fseeko(image,0,SEEK_END)||ftello(image)!=(int64_t)bands*p.spt*512||fseeko(image,0,SEEK_SET))return 0;
         flags|=IMAGE;
     }else if(base&&(base->flags&IMAGE))flags|=IMAGE;
     byte head[HEADER]={0},*dir=calloc(bands,ENTRY),*buf=malloc(TRACK+ZSTD_compressBound(H_RAW_MAX)),*raw=malloc(H_RAW_MAX);

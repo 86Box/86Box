@@ -8,7 +8,7 @@
 #include "ps_86o.h"
 #include "ps_optical_channel.h"
 #include "ps_master.h"
-#include "ps_86h.h" /* h_file: same UTF-8 and exclusive creation as 86H */
+#include "ps_native.h" /* h_file: same UTF-8 and exclusive creation as 86H */
 #include "ps_tile.h"
 #include <stdio.h>
 #include <stdlib.h>
