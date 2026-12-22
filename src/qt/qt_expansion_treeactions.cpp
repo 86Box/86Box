@@ -21,6 +21,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScreen>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -47,6 +48,7 @@ extern "C" {
 #include "qt_harddrive_common.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsharddisks.hpp"
+#include "qt_util.hpp"
 
 using Expansion::TreeCategory;
 using namespace Expansion::Tree;
@@ -92,6 +94,35 @@ ExpansionTreeBinding::pick(const QString &title, const QVector<Choice> &choices)
     return dialog.exec() == QDialog::Accepted ? list->currentRow() : -1;
 }
 
+namespace {
+/* On narrow screens Qt can slide a wide submenu back over the Add button. */
+class DeviceSubmenu final : public QMenu {
+public:
+    DeviceSubmenu(const QString &title, QMenu *parent, QPushButton *button)
+        : QMenu(title, parent), button(button)
+    {
+    }
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QMenu::showEvent(event);
+        const QRect anchor(button->mapToGlobal(QPoint()), button->size());
+        if (!geometry().intersects(anchor))
+            return;
+
+        const QRect area = util::screenOfWidget(button)->availableGeometry();
+        if (anchor.top() - height() >= area.top())
+            move(x(), anchor.top() - height());
+        else if (anchor.bottom() + height() <= area.bottom())
+            move(x(), anchor.bottom() + 1);
+    }
+
+private:
+    QPushButton *button;
+};
+}
+
 /* The same choices in a menu for the Add button, or nullptr where Add opens a
    dialog. Devices of several kinds go by category, with the whole list a click
    away. */
@@ -114,7 +145,10 @@ ExpansionTreeBinding::choiceMenu(const Other &other)
                 if (kinds.size() == 1)
                     menu->addSeparator();
                 const auto *category = categoryOf(choice.category);
-                kind                 = menu->addMenu(category ? icon(category->icon) : QIcon(), Expansion::categoryTitle(choice.category));
+                kind = new DeviceSubmenu(Expansion::categoryTitle(choice.category), menu, add);
+                if (category)
+                    kind->setIcon(icon(category->icon));
+                menu->addMenu(kind);
             }
             under = kind;
         }
