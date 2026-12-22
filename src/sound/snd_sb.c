@@ -329,9 +329,9 @@ sb_get_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
                  It is unclear from the docs if it has a filter, but it probably does. */
         /* TODO: Recording: Mic and line In with AGC. */
         if (sb->mixer_enabled)
-            out_mono = (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice) / 3.9;
+            out_mono = (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice) / 3.0;
         else
-            out_mono = (((sb_iir(0, 0, (double) sb->dsp.buffer[c]) / 1.3) * 65536.0) / 3.0) / 65536.0;
+            out_mono = sb_iir(0, 0, (double) sb->dsp.buffer[c]) / 3.0;
         out_l += out_mono;
         out_r += out_mono;
 
@@ -454,8 +454,8 @@ sb_get_buffer_sbpro(int32_t *buffer, const uint16_t len, void *priv)
             out_l += (crystal_dac_iir(sb->crystal_dac_z[0], (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
             out_r += (crystal_dac_iir(sb->crystal_dac_z[1], (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
         } else if (mixer->output_filter) {
-            out_l += (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.9;
-            out_r += (sb_iir(0, 1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.9;
+            out_l += (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
+            out_r += (sb_iir(0, 1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
         } else {
             out_l += (sb->dsp.buffer[c] * mixer->voice_l) / 3.0;
             out_r += (sb->dsp.buffer[c + 1] * mixer->voice_r) / 3.0;
